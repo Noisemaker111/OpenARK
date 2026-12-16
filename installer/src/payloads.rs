@@ -439,7 +439,72 @@ fn verify_signed_ase_pair(version: u64, dll_path: &Path, manifest_path: &Path) -
             actual_sha
         ));
     }
+    // Full Ed25519 verification (not just the 128-hex-char shape): the same canonical-message
+    // verifier `ark-loader` and `payload_release` use, against the baked owner key. A bundle
+    // with a forged/garbage signature fails here, at installer preflight, instead of staging
+    // silently and degrading to stock ARK when the loader later refuses it at game boot.
+    crate::payload_release::verify_manifest(raw.as_bytes(), version, &crate::payload_release::owner_pubkey())
+        .map_err(|e| {
+            format!(
+                "ASE payload Ed25519 signature verification failed for {}: {e}",
+                manifest_path.display()
+            )
+        })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn signed_manifest(sk: &SigningKey, version: u64, dll: &[u8]) -> String {
+        let sha = crate::manifest::sha256_bytes(dll);
+        let msg = format!(
+            "ark-render-payload-v1\nversion={version}\nsha256={sha}\nsize={}\nabi=1\nmin_loader=1\nbuilt_at=1797190925\nnote=preflight test\n",
+            dll.len()
+        );
+        let sig: String = sk.sign(msg.as_bytes()).to_bytes().iter().map(|b| format!("{b:02x}")).collect();
+        format!(
+            "{{\"version\":{version},\"sha256\":\"{sha}\",\"size\":{},\"abi\":1,\"min_loader\":1,\"built_at\":1797190925,\"note\":\"preflight test\",\"sig\":\"{sig}\"}}",
+            dll.len()
+        )
+    }
+
+    fn bundle(dir: &Path, manifest: &str, dll: &[u8]) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("payload-v1017.dll"), dll).unwrap();
+        fs::write(dir.join("payload-v1017.manifest.json"), manifest).unwrap();
+    }
+
+    #[test]
+    fn bad_signature_bundle_is_rejected_before_staging() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dll = b"MZ payload-bytes-for-preflight";
+        // Signed by a foreign key: valid Ed25519 shape, not the owner's.
+        let foreign = SigningKey::from_bytes(&[9u8; 32]);
+        let dir = tmp.path().join("ark-payload");
+        bundle(&dir, &signed_manifest(&foreign, 1017, dll), dll);
+        let err = find_signed_ase_payload_bundle(&[tmp.path().to_path_buf()]).unwrap_err();
+        assert!(err.contains("Ed25519"), "foreign-signed bundle rejected: {err}");
+        // Right shape, garbage signature bytes.
+        let mut m = signed_manifest(&foreign, 1017, dll);
+        let start = m.rfind("\"sig\":\"").unwrap() + 7;
+        m.replace_range(start..start + 8, "deadbeef");
+        bundle(&dir, &m, dll);
+        let err = find_signed_ase_payload_bundle(&[tmp.path().to_path_buf()]).unwrap_err();
+        assert!(err.contains("Ed25519"), "garbage-signature bundle rejected: {err}");
+    }
+
+    #[test]
+    fn tampered_dll_is_rejected_even_with_a_well_formed_manifest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dll = b"original payload bytes";
+        let sk = SigningKey::from_bytes(&[9u8; 32]);
+        let dir = tmp.path().join("ark-payload");
+        bundle(&dir, &signed_manifest(&sk, 1017, dll), b"tampered payload bytes!");
+        assert!(find_signed_ase_payload_bundle(&[tmp.path().to_path_buf()]).is_err());
+    }
 }
 
 /// Discovers and verifies the highest-version Ed25519-signed ASE `ark-payload/` bundle in `roots`.

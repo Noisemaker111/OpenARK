@@ -52,11 +52,12 @@ fn check(_: &Ctx) -> Result<Option<ReleaseCandidate>, String> {
     Err("Updates require Windows.".into())
 }
 #[cfg(windows)]
-fn install(ctx: &Ctx, c: &ReleaseCandidate) -> Result<(String, Vec<String>), String> {
+fn install(ctx: &Ctx, c: &ReleaseCandidate) -> Result<(String, Vec<String>, bool), String> {
     if c.payload.is_none() {
         let tag = releases::install_update(c)?;
         let live = if !super::launch::own_game_pids(ctx).is_empty() { live_from_new_exe(ctx) } else { Vec::new() };
-        return Ok((tag, live));
+        // Self-replaced on disk: this headless process still runs the old in-memory VERSION.
+        return Ok((tag, live, true));
     }
     let st = crate::patcher::inspect_status(&ctx.cfg, ctx.game);
     let targets = crate::payload_release::install_targets(&st);
@@ -66,10 +67,10 @@ fn install(ctx: &Ctx, c: &ReleaseCandidate) -> Result<(String, Vec<String>), Str
     if !targets.is_empty() && super::launch::own_game_pids(ctx).is_empty() {
         super::install::Repair::run(ctx, Default::default())?;
     }
-    Ok((c.tag.clone(), Vec::new()))
+    Ok((c.tag.clone(), Vec::new(), false))
 }
 #[cfg(not(windows))]
-fn install(_: &Ctx, _: &ReleaseCandidate) -> Result<(String, Vec<String>), String> {
+fn install(_: &Ctx, _: &ReleaseCandidate) -> Result<(String, Vec<String>, bool), String> {
     Err("Updates require Windows.".into())
 }
 
@@ -135,6 +136,9 @@ pub struct UpdateInstallOut {
     pub exe: Option<std::path::PathBuf>,
     /// The running process keeps the old version; the next start runs the new one.
     pub relaunched: bool,
+    /// True when a new OpenARK.exe was self-installed headless: callers must restart the
+    /// app instead of continuing on the old in-memory `VERSION` (payload-only updates: false).
+    pub restart_required: bool,
     /// One line per installed game copy when ARK was running: sent for a live swap, or why not.
     pub live_swap: Vec<String>,
 }
@@ -147,15 +151,16 @@ impl Command for UpdateInstall {
     const SUMMARY: &'static str = "Download, verify and install the latest release: a new OpenARK.exe (size + SHA-256, self-replace) or signed game fixes (Ed25519); a running ARK swaps the new payload in live; relaunches nothing";
     const ARGS: &'static [Arg] = &[];
     fn run(ctx: &Ctx, _: NoArgs) -> Result<UpdateInstallOut, String> {
-        let (installed, live_swap) = match check(ctx)? {
-            Some(c) => install(ctx, &c).map(|(t, l)| (Some(t), l))?,
-            None => (None, Vec::new()),
+        let (installed, live_swap, restart_required) = match check(ctx)? {
+            Some(c) => install(ctx, &c).map(|(t, l, r)| (Some(t), l, r))?,
+            None => (None, Vec::new(), false),
         };
         Ok(UpdateInstallOut {
             previous_version: releases::VERSION.to_string(),
             installed,
             exe: std::env::current_exe().ok(),
             relaunched: false,
+            restart_required,
             live_swap,
         })
     }

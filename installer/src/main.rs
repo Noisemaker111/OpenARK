@@ -81,7 +81,7 @@ fn main() -> ExitCode {
             #[cfg(windows)]
             {
                 ark_patcher::app_crash::install();
-                ark_patcher::app_crash::note(format!("start v{}", env!("CARGO_PKG_VERSION")));
+                ark_patcher::app_crash::note(format!("start v{}", ark_patcher::releases::VERSION));
                 if let Err(e) = ark_patcher::gui::run_gui(gui_args) {
                     ark_patcher::app_crash::note(format!("GUI error: {e}"));
                     ark_patcher::app_crash::show_error(&format!("OpenARK could not open its window: {e}"));

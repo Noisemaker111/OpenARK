@@ -29,6 +29,7 @@ pub mod integrity;
 mod steam;
 
 pub use install::{install_modules, uninstall_modules};
+pub(crate) use install::write_atomic;
 pub use integrity::{IntegrityIssue, IntegrityKind, IntegrityScope};
 pub use steam::inspect_status;
 
@@ -123,6 +124,49 @@ fn resolve_game_dir(cfg: &PatcherConfig, game: Game) -> (Option<PathBuf>, Option
     (None, None)
 }
 
+/// True when `dir` really is a Tiny install (or an install in progress): it exists and holds
+/// the game exe, a Tiny receipt/config/manifest, or copied Steam depot manifests. A remembered
+/// `tiny-folder.json` hint pointing at a deleted/emptied folder fails this and must not override
+/// real discovery (sibling `<steam_common>/ARK (Stream)` or the library scan below).
+pub fn is_valid_tiny_dir(dir: &Path) -> bool {
+    if !dir.is_dir() {
+        return false;
+    }
+    let win64 = dir.join("ShooterGame").join("Binaries").join("Win64");
+    if win64.join("ShooterGame.exe").is_file()
+        || win64.join("ark-stream.json").is_file()
+        || win64.join("ark-stream-manifest.json").is_file()
+        || win64.join("openark-manifest.json").is_file()
+        || dir.join(STREAM_RECEIPT_FILENAME).is_file()
+        || dir.join(".ark-patcher-stream.json").is_file()
+    {
+        return true;
+    }
+    // Install-in-progress: manifests were copied in before the core/peers land.
+    let steam_dir = dir.join(STEAM_MANIFEST_DIR);
+    fs::read_dir(&steam_dir).into_iter().flatten().flatten().any(|e| {
+        e.path().is_file() && e.file_name().to_string_lossy().ends_with(".manifest")
+    })
+}
+
+/// The hinted Tiny dir when it still validates ([`is_valid_tiny_dir`]); a stale hint is logged
+/// and demoted to `None` so callers fall through to sibling/library discovery.
+pub fn validated_tiny_dir(dir: &Path) -> Option<PathBuf> {
+    if is_valid_tiny_dir(dir) {
+        Some(dir.to_path_buf())
+    } else {
+        crate::app_crash::note(format!(
+            "warning: stale Tiny folder hint {} ignored (missing or not a Tiny install); rediscovering",
+            dir.display()
+        ));
+        eprintln!(
+            "warning: stale Tiny folder {} ignored (missing or not a Tiny install); rediscovering",
+            dir.display()
+        );
+        None
+    }
+}
+
 /// Resolve the separate Tiny Install folder for `game`.
 /// Defaults to sibling `<SteamLibrary>\steamapps\common\ARK (Stream)`
 /// so an existing full Steam install is NEVER modified or deleted.
@@ -133,7 +177,36 @@ pub fn resolve_stream_dir(
     full_game_dir: Option<&Path>,
 ) -> Option<PathBuf> {
     if let Some(dir) = &cfg.stream_dir_override {
-        return Some(dir.clone());
+        // A remembered hint (tiny-folder.json) is only honored while it still points at a real
+        // Tiny install; a stale/deleted override falls through to sibling/library discovery.
+        // An explicit fresh destination (not yet populated, or a folder a Tiny install is just
+        // starting in) is honored so `tiny install` can still create it.
+        if is_valid_tiny_dir(dir) {
+            return Some(dir.clone());
+        }
+        if dir.exists() && fs::read_dir(dir).is_ok_and(|mut r| r.next().is_some()) {
+            // Non-empty but no Tiny markers: a stale hint (or wrong folder) — demote it.
+            crate::app_crash::note(format!(
+                "warning: stale Tiny folder hint {} ignored; rediscovering",
+                dir.display()
+            ));
+            eprintln!(
+                "warning: stale Tiny folder {} ignored (not a Tiny install); rediscovering",
+                dir.display()
+            );
+        } else if !dir.exists() {
+            crate::app_crash::note(format!(
+                "warning: stale Tiny folder hint {} ignored (folder is gone); rediscovering",
+                dir.display()
+            ));
+            eprintln!(
+                "warning: stale Tiny folder {} ignored (folder is gone); rediscovering",
+                dir.display()
+            );
+        } else {
+            // Exists but empty: a fresh destination chosen for a new Tiny install — honor it.
+            return Some(dir.clone());
+        }
     }
     let folder_name = game.default_stream_folder_name();
     if let Some(gdir) = full_game_dir {
@@ -435,5 +508,62 @@ mod origin_tests {
             assert!(validate_stream_origin_url(Some(bad)).is_err(), "{bad}");
         }
         assert_eq!(steam_manifest_file_name(346_111, 7), "346111_7.manifest");
+    }
+}
+
+#[cfg(test)]
+mod tiny_dir_tests {
+    use super::*;
+
+    fn root_with_full_and_hint(name: &str, hint_setup: &dyn Fn(&Path)) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let full = tmp.path().join("common").join("ARK");
+        fs::create_dir_all(&full).unwrap();
+        let hint = tmp.path().join("Nowhere").join("ARK (Stream)");
+        hint_setup(&hint);
+        let _ = name;
+        (tmp, full, hint)
+    }
+
+    #[test]
+    fn stale_tiny_folder_hint_to_deleted_dir_is_demoted_to_sibling() {
+        let (_tmp, full, hint) = root_with_full_and_hint("deleted", &|_| {});
+        assert!(!hint.exists());
+        let cfg = PatcherConfig { stream_dir_override: Some(hint.clone()), ..Default::default() };
+        let resolved = resolve_stream_dir(&cfg, Game::Ase, None, Some(&full)).unwrap();
+        assert_eq!(resolved, full.parent().unwrap().join("ARK (Stream)"), "deleted hint falls through to sibling");
+        assert_eq!(validated_tiny_dir(&hint), None);
+    }
+
+    #[test]
+    fn stale_tiny_folder_hint_to_nonempty_non_tiny_dir_is_demoted() {
+        let (_tmp, full, hint) = root_with_full_and_hint("junk", &|p: &Path| {
+            fs::create_dir_all(p).unwrap();
+            fs::write(p.join("readme.txt"), b"not tiny").unwrap();
+        });
+        let cfg = PatcherConfig { stream_dir_override: Some(hint.clone()), ..Default::default() };
+        let resolved = resolve_stream_dir(&cfg, Game::Ase, None, Some(&full)).unwrap();
+        assert_eq!(resolved, full.parent().unwrap().join("ARK (Stream)"));
+    }
+
+    #[test]
+    fn valid_tiny_folder_hint_is_honored() {
+        let (_tmp, full, hint) = root_with_full_and_hint("valid", &|p: &Path| {
+            let win64 = p.join("ShooterGame/Binaries/Win64");
+            fs::create_dir_all(&win64).unwrap();
+            fs::write(win64.join("ark-stream.json"), b"{}").unwrap();
+        });
+        assert!(is_valid_tiny_dir(&hint));
+        let cfg = PatcherConfig { stream_dir_override: Some(hint.clone()), ..Default::default() };
+        assert_eq!(resolve_stream_dir(&cfg, Game::Ase, None, Some(&full)), Some(hint));
+    }
+
+    #[test]
+    fn empty_fresh_tiny_destination_is_honored_for_install() {
+        let (_tmp, full, hint) = root_with_full_and_hint("fresh", &|p: &Path| {
+            fs::create_dir_all(p).unwrap();
+        });
+        let cfg = PatcherConfig { stream_dir_override: Some(hint.clone()), ..Default::default() };
+        assert_eq!(resolve_stream_dir(&cfg, Game::Ase, None, Some(&full)), Some(hint));
     }
 }

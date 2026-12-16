@@ -56,7 +56,9 @@ pub fn verify(ctx: &Ctx) -> VerifyOut {
         .collect();
     let repair_command = (!issues.is_empty() || mismatch).then(|| "OpenARK.exe repair".to_string());
     VerifyOut {
-        ok: issues.is_empty(),
+        // A payload-version mismatch is a failed verify even when every receipt hash matches:
+        // stale-but-receipt-valid must report not-ok so callers repair instead of launching.
+        ok: issues.is_empty() && !mismatch,
         checks: CHECKS,
         issues,
         bundled_payload: bundled,

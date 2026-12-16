@@ -15,6 +15,7 @@ mod game_log;
 mod logs;
 mod mods;
 pub mod mcp;
+pub(crate) mod preflight;
 pub(crate) mod paths;
 pub mod process;
 mod servers;
