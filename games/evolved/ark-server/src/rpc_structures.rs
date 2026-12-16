@@ -7,12 +7,15 @@
 //! demolish, decay, beds/fast-travel, turret config) and `ark_gameplay::structures`
 //! (ownership, cascading collapse).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ark_gameplay::structures::{
     PlayerId, Structure, StructureId, StructureWorld, TribeRegistry,
 };
-use ark_gameplay::structures_full::{self, Bed, Turret, TurretRange, TurretTargeting};
+use ark_gameplay::structures_full::{
+    self, Bed, BedKind, PowerNetwork, Turret, TurretKind, TurretRange, TurretTargeting,
+    WaterNetwork,
+};
 
 #[derive(Clone, Debug)]
 pub enum StructureServerRpc {
@@ -43,6 +46,9 @@ pub enum StructureClientEvent {
     LockToggled { structure_id: StructureId, locked: bool },
     ActivationToggled { structure_id: StructureId, active: bool },
     TurretConfigUpdated { structure_id: StructureId },
+    /// Turret acquired a target and is counting down its warning delay
+    /// (`APrimalStructureTurret` warning before `ClientsFireProjectile`).
+    TurretWarning { structure_id: StructureId, target_id: Option<u64>, remaining_secs: f32 },
     Renamed { structure_id: StructureId, name: String },
     BedSpawnAllowed { structure_id: StructureId, player_id: PlayerId },
     FastTravelCompleted { player_id: PlayerId, from: StructureId, to: StructureId, dropped_at_origin: Vec<String> },
@@ -60,11 +66,32 @@ pub struct StructureRpcDispatcher {
     pub player_inventory: HashMap<PlayerId, Vec<String>>,
     pub always_allow_pickup: bool,
     pub pvp: bool,
+    /// Stage 150-B: set on any placement/demolition/pickup/activation change so
+    /// `live_world_sync::LiveDispatchers::tick_all_subsystems` re-solves the
+    /// electrical/water BFS on the next 1 Hz step instead of trusting a stale
+    /// powered set.
+    pub grid_dirty: bool,
+    /// Seconds accumulated toward the next 1 Hz grid re-solve.
+    pub power_accum_secs: f32,
+    /// Last solved powered structure ids (generators, cables, outlets, consumers).
+    pub powered_structures: HashSet<StructureId>,
+    /// Last solved irrigated/watered structure ids.
+    pub watered_structures: HashSet<StructureId>,
+    /// Persistent electrical graph (fuel state survives re-solves).
+    pub power_network: PowerNetwork,
+    /// Persistent water graph (crop growth survives re-solves).
+    pub water_network: WaterNetwork,
 }
 
 impl StructureRpcDispatcher {
     pub fn new(pvp: bool) -> Self {
-        Self { pvp, ..Self::default() }
+        Self { pvp, grid_dirty: true, ..Self::default() }
+    }
+
+    /// Marks the electrical/water grids stale (generator toggle, cable/pipe
+    /// placement, demolish, pickup). Called by every topology-changing RPC.
+    pub fn mark_grid_dirty(&mut self) {
+        self.grid_dirty = true;
     }
 
     fn access_ok(&self, tribes: &TribeRegistry, player_id: PlayerId, s: &Structure) -> bool {
@@ -86,8 +113,42 @@ impl StructureRpcDispatcher {
                 if let Err(reason) = structures_full::can_place(world, &structure, tribes, is_ceiling) {
                     return vec![StructureClientEvent::Rejected { structure_id: structure.id, reason }];
                 }
+                let class_name = structure.class_name.clone();
+                let location = structure.location;
+                let team = structure.targeting_team;
+                let placer = structure.original_placer_player_id;
                 match world.place_structure(*structure, link_to, tribes) {
-                    Ok(id) => vec![StructureClientEvent::Placed { structure_id: id }],
+                    Ok(id) => {
+                        // Stage 150-B: a freshly placed turret/bed enters the live
+                        // tick maps immediately (was: only hydration created
+                        // them, so placed turrets never fired).
+                        let lower = class_name.to_ascii_lowercase();
+                        if lower.contains("turret") {
+                            let kind = if lower.contains("tek") {
+                                TurretKind::Tek
+                            } else if lower.contains("heavy") {
+                                TurretKind::Heavy
+                            } else {
+                                TurretKind::Auto
+                            };
+                            self.turrets.entry(id).or_insert_with(|| Turret::new(kind, location, team));
+                        }
+                        if lower.contains("bed") || lower.contains("sleepingbag") {
+                            let kind = if lower.contains("sleepingbag") {
+                                BedKind::SleepingBag
+                            } else if lower.contains("bunk") {
+                                BedKind::BunkBed
+                            } else {
+                                BedKind::SimpleBed
+                            };
+                            self.beds.entry(id).or_insert_with(|| Bed::new(kind, team, placer));
+                        }
+                        if lower.contains("generator") {
+                            self.activated.entry(id).or_insert(false);
+                        }
+                        self.mark_grid_dirty();
+                        vec![StructureClientEvent::Placed { structure_id: id }]
+                    }
                     Err(reason) => vec![StructureClientEvent::Rejected { structure_id: 0, reason }],
                 }
             }
@@ -102,6 +163,9 @@ impl StructureRpcDispatcher {
                 let destroyed = structures_full::cascade_destroy(world, structure_id, tribes);
                 self.turrets.retain(|id, _| !destroyed.contains(id));
                 self.beds.retain(|id, _| !destroyed.contains(id));
+                self.activated.retain(|id, _| !destroyed.contains(id));
+                self.warning_override.retain(|id, _| !destroyed.contains(id));
+                self.mark_grid_dirty();
                 vec![StructureClientEvent::Demolished { structure_id, destroyed, returned_items: returned }]
             }
             StructureServerRpc::Pickup { player_id, structure_id, at_time } => {
@@ -121,6 +185,11 @@ impl StructureRpcDispatcher {
                         n.linked_structures.retain(|&x| x != structure_id);
                     }
                 }
+                self.turrets.remove(&structure_id);
+                self.beds.remove(&structure_id);
+                self.activated.remove(&structure_id);
+                self.warning_override.remove(&structure_id);
+                self.mark_grid_dirty();
                 vec![StructureClientEvent::PickedUp { structure_id }]
             }
             StructureServerRpc::SetPin { player_id, structure_id, pin } => {
@@ -167,6 +236,8 @@ impl StructureRpcDispatcher {
                     return rejected(structure_id, "activation rank not met");
                 }
                 self.activated.insert(structure_id, active);
+                // Generator on/off changes the whole powered set (Stage 150-B).
+                self.mark_grid_dirty();
                 vec![StructureClientEvent::ActivationToggled { structure_id, active }]
             }
             StructureServerRpc::SetTurretRange { player_id, structure_id, range } => {
@@ -305,6 +376,28 @@ mod tests {
         // Immediate respawn attempt is on cooldown.
         let ev = d.handle(StructureServerRpc::BedRespawn { player_id: 10, structure_id: 1, player_team: 1, at_time: 110.0 }, &tribes, &mut world, 110.0);
         assert!(matches!(ev[0], StructureClientEvent::Rejected { .. }));
+    }
+
+    #[test]
+    fn place_turret_enters_live_map_and_activation_dirties_grid() {
+        let (tribes, mut world, mut d) = setup();
+        d.handle(StructureServerRpc::Place { structure: Box::new(found(1)), link_to: None, is_ceiling: false }, &tribes, &mut world, 0.0);
+        d.grid_dirty = false;
+        let mut turret = found(2);
+        turret.class_name = "TurretHeavy_C".into();
+        turret.is_foundation = false;
+        let ev = d.handle(StructureServerRpc::Place { structure: Box::new(turret), link_to: None, is_ceiling: false }, &tribes, &mut world, 1.0);
+        assert_eq!(ev, vec![StructureClientEvent::Placed { structure_id: 2 }]);
+        assert_eq!(d.turrets[&2].kind, TurretKind::Heavy, "placed heavy turret enters the live tick map");
+        assert!(d.grid_dirty, "placement dirty-flags the grid");
+        d.grid_dirty = false;
+        let ev = d.handle(StructureServerRpc::ToggleActivation { player_id: 10, structure_id: 2, active: true }, &tribes, &mut world, 2.0);
+        assert!(matches!(ev[0], StructureClientEvent::ActivationToggled { active: true, .. }));
+        assert!(d.grid_dirty, "activation toggle dirty-flags the grid");
+        // Pickup removes the live turret entry again (no stale ticking).
+        let ev = d.handle(StructureServerRpc::Pickup { player_id: 10, structure_id: 2, at_time: 3.0 }, &tribes, &mut world, 3.0);
+        assert!(matches!(ev[0], StructureClientEvent::PickedUp { .. }));
+        assert!(!d.turrets.contains_key(&2), "picked-up turret leaves the live map");
     }
 
     #[test]

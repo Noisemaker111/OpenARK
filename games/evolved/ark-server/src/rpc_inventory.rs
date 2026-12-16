@@ -93,6 +93,9 @@ pub struct InventoryRpcDispatcher {
     pub crafting_speed_display: f32,
     pub use_craft_queue: bool,
     pub power_active: bool,
+    /// Stage 150-B: seconds accumulated toward the next 1 Hz spoilage step in
+    /// `live_world_sync::tick_all_subsystems`.
+    pub spoilage_accum_secs: f32,
 }
 
 impl InventoryRpcDispatcher {
@@ -108,6 +111,45 @@ impl InventoryRpcDispatcher {
 
     fn qty(inv: &FullInventory, id: ItemId) -> u32 {
         inv.find_item(id).map_or(0, |i| i.quantity)
+    }
+
+    /// Stage 150-B: accurate post-op delta for one stack — `ItemRemoved` when
+    /// the stack is gone (never a quantity-0 update the client must guess at),
+    /// else `ItemQuantityUpdated` with the real remaining quantity.
+    fn qty_or_removed_event(inv: &FullInventory, id: ItemId) -> InventoryClientEvent {
+        let q = Self::qty(inv, id);
+        if q == 0 {
+            InventoryClientEvent::ItemRemoved { id }
+        } else {
+            InventoryClientEvent::ItemQuantityUpdated { id, quantity: q }
+        }
+    }
+
+    /// `ItemAdded` events for stacks that appeared/grew in `inv` vs the
+    /// pre-transfer snapshot (destination side of a remote transfer, where the
+    /// moved stack may land under a fresh id).
+    fn gained_events(before: &std::collections::HashMap<ItemId, u32>, inv: &FullInventory) -> Vec<InventoryClientEvent> {
+        let mut out = Vec::new();
+        for it in inv.inv.items.iter().chain(inv.inv.equipped.iter()) {
+            let prev = before.get(&it.id).copied().unwrap_or(0);
+            if it.quantity > prev {
+                out.push(InventoryClientEvent::ItemAdded {
+                    id: it.id,
+                    class: it.class_name.clone(),
+                    quantity: it.quantity - prev,
+                });
+            }
+        }
+        out
+    }
+
+    fn snapshot_qtys(inv: &FullInventory) -> std::collections::HashMap<ItemId, u32> {
+        inv.inv
+            .items
+            .iter()
+            .chain(inv.inv.equipped.iter())
+            .map(|i| (i.id, i.quantity))
+            .collect()
     }
 
     fn bag_event(bag: &DroppedBag) -> InventoryClientEvent {
@@ -136,26 +178,27 @@ impl InventoryRpcDispatcher {
                         quantity: moved,
                         to_remote: true,
                     },
-                    InventoryClientEvent::ItemQuantityUpdated {
-                        id: *item_id,
-                        quantity: Self::qty(player, *item_id),
-                    },
+                    Self::qty_or_removed_event(player, *item_id),
                 ])
             }
             InventoryServerRpc::TransferFromRemote { item_id, quantity } => {
                 let remote = remote.ok_or(InvOpError::PermissionDenied)?;
+                let before = Self::snapshot_qtys(player);
                 let moved = remote.transfer_quantity_to(player, *item_id, *quantity)?;
-                Ok(vec![
-                    InventoryClientEvent::Transferred {
-                        item_id: *item_id,
-                        quantity: moved,
-                        to_remote: false,
-                    },
-                    InventoryClientEvent::ItemQuantityUpdated {
+                let mut evs = vec![InventoryClientEvent::Transferred {
+                    item_id: *item_id,
+                    quantity: moved,
+                    to_remote: false,
+                }];
+                // Destination gained stacks (possibly under fresh ids).
+                evs.extend(Self::gained_events(&before, player));
+                if moved == 0 {
+                    evs.push(InventoryClientEvent::ItemQuantityUpdated {
                         id: *item_id,
                         quantity: Self::qty(player, *item_id),
-                    },
-                ])
+                    });
+                }
+                Ok(evs)
             }
             InventoryServerRpc::TransferAllToRemote { include, exclude } => {
                 let remote = remote.ok_or(InvOpError::PermissionDenied)?;
@@ -305,14 +348,27 @@ impl InventoryRpcDispatcher {
                         self.use_craft_queue,
                     )?,
                 };
-                Ok(vec![
-                    InventoryClientEvent::CraftQueueUpdated {
-                        entries: player.inv.craft_queue.len(),
-                    },
-                    InventoryClientEvent::CraftCompleted {
-                        instant: outcome == CraftOutcome::Instant,
-                    },
-                ])
+                // Stage 150-B: a queued craft has NOT completed — only the
+                // queue delta goes out now; completion is emitted by the
+                // tick driver when the queue entry actually finishes.
+                let mut evs = vec![InventoryClientEvent::CraftQueueUpdated {
+                    entries: player.inv.craft_queue.len(),
+                }];
+                if outcome == CraftOutcome::Instant {
+                    // The finished output landed in `player` (or the remote
+                    // station partner): name it so clients add the actor item.
+                    for it in player.inv.items.iter().chain(player.inv.equipped.iter()) {
+                        if it.class_name == full.recipe.output_class {
+                            evs.push(InventoryClientEvent::ItemAdded {
+                                id: it.id,
+                                class: it.class_name.clone(),
+                                quantity: it.quantity,
+                            });
+                        }
+                    }
+                    evs.push(InventoryClientEvent::CraftCompleted { instant: true });
+                }
+                Ok(evs)
             }
             InventoryServerRpc::ClearCraftQueue => {
                 player.cancel_all_crafts();
@@ -326,10 +382,7 @@ impl InventoryRpcDispatcher {
                 player.use_item(*item_id)?;
                 Ok(vec![
                     InventoryClientEvent::ItemUsed { id: *item_id },
-                    InventoryClientEvent::ItemQuantityUpdated {
-                        id: *item_id,
-                        quantity: Self::qty(player, *item_id),
-                    },
+                    Self::qty_or_removed_event(player, *item_id),
                 ])
             }
             InventoryServerRpc::GrindItem { item_id } => {
@@ -481,6 +534,44 @@ mod tests {
             vec![InventoryClientEvent::DroppedBagSpawned { life_secs: 1800.0, item_count: 50 }]
         );
         assert!(player.inv.items.is_empty());
+    }
+
+    #[test]
+    fn rpc_queued_craft_emits_no_completion_until_queue_finishes() {
+        let mut player = player_with();
+        let mut d = InventoryRpcDispatcher::new();
+        d.learned_engrams.insert(7);
+        d.recipes.push(hatchet_recipe());
+        let events = d
+            .dispatch(&mut player, None, &InventoryServerRpc::CraftItem { recipe_index: 0, count: 1 })
+            .unwrap();
+        assert!(
+            !events.iter().any(|e| matches!(e, InventoryClientEvent::CraftCompleted { .. })),
+            "queued craft must not claim completion: {events:?}"
+        );
+        assert!(events.iter().any(|e| matches!(e, InventoryClientEvent::CraftQueueUpdated { entries: 1 })));
+    }
+
+    #[test]
+    fn rpc_transfer_all_out_emits_item_removed_for_emptied_stack() {
+        let mut player = player_with();
+        let mut remote = FullInventory::new(20, 500.0, ContainerSpoilPreset::PlayerOrGround);
+        let id = player.inv.items[0].id;
+        let mut d = InventoryRpcDispatcher::new();
+        let events = d
+            .dispatch(&mut player, Some(&mut remote), &InventoryServerRpc::TransferToRemote { item_id: id, quantity: 50 })
+            .unwrap();
+        assert!(
+            events.iter().any(|e| matches!(e, InventoryClientEvent::ItemRemoved { id: rid } if *rid == id)),
+            "emptied stack reports ItemRemoved, not quantity 0: {events:?}"
+        );
+        assert_eq!(remote.inv.items.iter().map(|i| i.quantity).sum::<u32>(), 50);
+        // ...and transferring back reports the gained stack as ItemAdded.
+        let remote_id = remote.inv.items[0].id;
+        let events = d
+            .dispatch(&mut player, Some(&mut remote), &InventoryServerRpc::TransferFromRemote { item_id: remote_id, quantity: 50 })
+            .unwrap();
+        assert!(events.iter().any(|e| matches!(e, InventoryClientEvent::ItemAdded { quantity: 50, .. })), "gained stack reported: {events:?}");
     }
 
     #[test]

@@ -1016,6 +1016,17 @@ fn every_outbound_client_rpc_encodes_with_exact_stock_params() {
         OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::UploadedCharactersListing { player_ids: vec![player] }),
         OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::DownloadedDino { key: "rex#42".into(), dino_id: 42 }),
         OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::ArkTributeLimits { no_tribute_downloads: true, allow_element_transfer: false }),
+        // Stage 150-B unified-tick emitters (must also encode with 0 failures).
+        OutboundClientEvent::Inventory(InvE::ItemRemoved { id: item_id }),
+        OutboundClientEvent::Structure(StructE::TurretWarning { structure_id: 77, target_id: Some(player), remaining_secs: 1.5 }),
+        OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::TurretFired { structure_id: 77, target: player, damage: 15.0, ammo_spent: 1 }),
+        OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::AmmoUpdated { player, loaded_ammo: 5, reserve_ammo: 19 }),
+        OutboundClientEvent::Combat(ark_server::rpc_combat::CombatClientEvent::BuffExpired { target: player, class: "PrimalBuff_Bola_C".into() }),
+        OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::EggLaid { species: "Dodo_C".into() }),
+        OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::EggHatched { dino_id: 4242, species: "Para_Character_BP_C".into() }),
+        OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::GestationStarted { species: "Equus_C".into(), duration_secs: 3600.0 }),
+        OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::BabyBorn { dino_id: 4243, species: "Equus_C".into() }),
+        OutboundClientEvent::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::BabyGrown { dino_id: 4244 }),
     ];
     let sent = emit_client_events(&mut srv, cid, &events, 30.0);
     assert_eq!(sent, events.len(), "0 encode failures: every outbound emitter must return true ({sent}/{} encoded)", events.len());
@@ -1139,4 +1150,212 @@ fn every_outbound_client_rpc_encodes_with_exact_stock_params() {
     assert_eq!(parsed.tribe_log().len(), 5, "tribe log persisted: {:?}", parsed.tribe_log());
     assert_eq!(parsed.set_government(), Some(true), "government persisted");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Stage 150-B E2E (in-process, no UDP boot): `tick_all_subsystems` drives the
+/// whole split-brain set — powered turret fires/consumes ammo/damages/emits,
+/// unpowered turret stays silent, fertilized egg incubates & hatches, mating
+/// lays an egg, a powered fridge spoils meat far slower than unpowered
+/// inventory, and a queued craft completes with `CraftCompleted` + added item.
+#[test]
+fn stage150b_tick_all_subsystems_drives_every_engine() {
+    use ark_gameplay::dinos_breeding_cluster::{DinoRecord, FertilizedEgg, Sex};
+    use ark_gameplay::inventory::{ContainerSpoilPreset, PrimalItem};
+    use ark_gameplay::status::{CharacterStatus, STAT_COUNT, Stat, StatMultipliers, StatusSpeciesDefaults};
+    use ark_gameplay::structures_full::{TargetCategory, TurretTarget};
+    use ark_server::live_world_sync::OutboundClientEvent as ObE;
+    use ark_server::rpc_combat::CombatClientEvent as CombatE;
+
+    let (mut world, fx) = build_fixture();
+    let profiles: HashMap<String, ArkProfile> = [(STEAM_ID.to_string(), make_profile())].into_iter().collect();
+    let tribe_files: HashMap<i32, ArkTribe> = [(TRIBE_ID, make_tribe())].into_iter().collect();
+    let mut live = LiveDispatchers::new();
+    let report = hydrate_live_dispatchers_from_world(&world, &profiles, &tribe_files, &TribeRegistry::new(), &mut live);
+    assert_eq!(report.powered_turrets, 1, "fixture generator powers the turret at hydration");
+    let mut gp = GameplayWorld::new(ServerRules::default());
+    gp.profiles.insert(STEAM_ID.to_string(), make_profile());
+    let _ = hydrate_player_into_live(&world, &gp, 1, STEAM_ID, &mut live);
+
+    let turret_sid = fx.turret.index + 1;
+    let gen_sid = live
+        .structure_world
+        .structures
+        .iter()
+        .find(|(_, s)| s.class_name.to_ascii_lowercase().contains("generator"))
+        .map(|(id, _)| *id)
+        .expect("fixture generator");
+    let enemy_pos = Vec3::new(2_500.0, 0.0, 100.0);
+    {
+        let status = CharacterStatus::new(StatusSpeciesDefaults::human_player(), [0; STAT_COUNT], false, &StatMultipliers::official_defaults());
+        let mut enemy = ark_gameplay::combat_full::Combatant::new(2, "Enemy", "Player", status);
+        enemy.position = enemy_pos;
+        live.combat.register_player(enemy, ark_gameplay::combat_full::WeaponDef::simple_pistol(), 24, 100.0);
+    }
+    let full_health = live.combat.players[&2].combatant.status.current_values[Stat::Health.index()];
+    let targets = [TurretTarget::new(2, TargetCategory::PlayerOnFoot, 0, enemy_pos, true)];
+    let ammo0 = live.structures.turrets[&turret_sid].ammo;
+    assert!(ammo0 > 0, "fixture turret loaded");
+
+    let mut now = 100.0f64;
+    // Tick 1: Medium range warning is counting down (or already fired).
+    live.outbound.clear();
+    let ev1 = live.tick_all_subsystems(&mut world, 1.0, now, &targets);
+    assert_eq!(live.outbound.len(), ev1.len(), "tick events queued 1:1 for emit_queued_client_events");
+    now += 1.0;
+    let ev2 = live.tick_all_subsystems(&mut world, 1.0, now, &targets);
+    let fired: Vec<_> = ev1.iter().chain(ev2.iter()).filter(|e| matches!(e, ObE::Combat(CombatE::TurretFired { .. }))).collect();
+    assert!(!fired.is_empty(), "powered turret must fire at the enemy within 2 ticks: {ev1:?} {ev2:?}");
+    assert!(live.structures.turrets[&turret_sid].powered, "turret powered after grid solve");
+    assert!(live.structures.powered_structures.contains(&turret_sid), "powered set contains turret");
+    let ammo1 = live.structures.turrets[&turret_sid].ammo;
+    assert!(ammo1 < ammo0, "turret consumed ammo: {ammo0} -> {ammo1}");
+    let hp = live.combat.players[&2].combatant.status.current_values[Stat::Health.index()];
+    assert!(hp < full_health && hp > 0.0, "turret damaged the enemy: {full_health} -> {hp}");
+
+    // Unpower the generator: the grid solve unpowers the turret and it goes silent.
+    let ev = live.structures.handle(
+        StructureServerRpc::ToggleActivation { player_id: PLAYER_DATA_ID, structure_id: gen_sid, active: false },
+        &live.tribes.clone(),
+        &mut live.structure_world,
+        now,
+    );
+    assert!(matches!(ev.first(), Some(ark_server::rpc_structures::StructureClientEvent::ActivationToggled { active: false, .. })), "{ev:?}");
+    assert!(live.structures.grid_dirty, "generator toggle dirty-flags the grid");
+    now += 1.0;
+    let ev3 = live.tick_all_subsystems(&mut world, 1.0, now, &targets);
+    now += 1.0;
+    let ev4 = live.tick_all_subsystems(&mut world, 1.0, now, &targets);
+    assert!(!live.structures.turrets[&turret_sid].powered, "unpowered generator: turret.powered=false after solve");
+    assert_eq!(live.structures.turrets[&turret_sid].ammo, ammo1, "unpowered turret consumes no ammo");
+    assert!(
+        !ev3.iter().chain(&ev4).any(|e| matches!(e, ObE::Combat(CombatE::TurretFired { .. }))),
+        "unpowered turret stays silent"
+    );
+
+    // Repower: firing resumes.
+    let _ = live.structures.handle(
+        StructureServerRpc::ToggleActivation { player_id: PLAYER_DATA_ID, structure_id: gen_sid, active: true },
+        &live.tribes.clone(),
+        &mut live.structure_world,
+        now,
+    );
+    now += 1.0;
+    let _ = live.tick_all_subsystems(&mut world, 1.0, now, &targets);
+    assert!(live.structures.turrets[&turret_sid].ammo < ammo1, "repowered turret fires again");
+
+    // --- Breeding: near-hatch egg incubates & hatches; mating pair lays an egg.
+    live.dinos.eggs.push(FertilizedEgg {
+        species: "Para_Character_BP_C".into(),
+        sex: Sex::Female,
+        incubation_progress: 0.9999,
+        health: 1.0,
+        temp_min: 20.0,
+        temp_max: 30.0,
+        mother_wild_points: [1; STAT_COUNT],
+        father_wild_points: [1; STAT_COUNT],
+        mother_colors: [0; 6],
+        father_colors: [0; 6],
+        owner_player_id: PLAYER_DATA_ID,
+        tribe_id: TRIBE_ID as u64,
+        spoiled: false,
+    });
+    let mk = |id: u64, sex: Sex, progress: f32| {
+        let mut d = DinoRecord::new(id, "Dodo_C", sex);
+        d.tamed = true;
+        d.owner_player_id = PLAYER_DATA_ID;
+        d.tribe_id = TRIBE_ID as u64;
+        d.enable_mating = true;
+        d.mating_progress = progress;
+        d.location = [2_600.0, 0.0, 100.0];
+        d
+    };
+    live.dinos.add_dino(mk(5001, Sex::Female, 0.99));
+    live.dinos.add_dino(mk(5002, Sex::Male, 0.0));
+    now += 1.0;
+    let evb = live.tick_all_subsystems(&mut world, 1.0, now, &[]);
+    assert!(
+        evb.iter().any(|e| matches!(e, ObE::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::EggHatched { species, .. }) if species == "Para_Character_BP_C")),
+        "fertilized egg hatched over ticks: {evb:?}"
+    );
+    assert!(
+        live.dinos.dinos.iter().any(|d| d.species == "Para_Character_BP_C" && d.is_baby),
+        "hatched baby entered the live dino registry"
+    );
+    assert!(
+        evb.iter().any(|e| matches!(e, ObE::DinoCluster(ark_server::rpc_dinos_cluster::DinoClusterClientEvent::EggLaid { .. }))
+            || !live.dinos.eggs.is_empty()),
+        "mating pair laid an egg: {evb:?} eggs={:?}", live.dinos.eggs.len()
+    );
+
+    // --- Crafting: queued craft completes over ticks and adds the output item.
+    {
+        let inv = live.inventories.get_mut(&1).expect("player inventory");
+        let recipe = ark_gameplay::inventory::CraftingRecipe {
+            output_class: "StoneHatchet_C".into(),
+            output_quantity: 1,
+            output_max_stack: 1,
+            output_weight: 1.0,
+            craft_time_secs: 2.0,
+            crafting_xp: 4.0,
+            requires_active_fuel: false,
+            requirements: vec![ark_gameplay::inventory::CraftingRequirement {
+                item_class: "PrimalItemResource_Stone_C".into(),
+                quantity: 3,
+            }],
+        };
+        assert!(inv.inv.queue_craft_two_way(None, recipe, 1), "craft queued against held stone");
+    }
+    let mut completed = false;
+    let mut added = false;
+    for _ in 0..6 {
+        now += 1.0;
+        let evc = live.tick_all_subsystems(&mut world, 1.0, now, &[]);
+        completed |= evc.iter().any(|e| matches!(e, ObE::Inventory(ark_server::rpc_inventory::InventoryClientEvent::CraftCompleted { instant: false })));
+        added |= evc.iter().any(|e| matches!(e, ObE::Inventory(ark_server::rpc_inventory::InventoryClientEvent::ItemAdded { class, .. }) if class == "StoneHatchet_C"));
+        if completed {
+            break;
+        }
+    }
+    assert!(completed, "queued craft completed over ticks");
+    assert!(added, "craft completion emitted ItemAdded (ClientAddActorItem delta)");
+    assert!(
+        live.inventories[&1].inv.items.iter().any(|i| i.class_name == "StoneHatchet_C"),
+        "crafted hatchet is in the live inventory"
+    );
+
+    // --- Spoilage: powered fridge (100x spoil time) vs unpowered (1x). ---
+    let meat = |active: bool| {
+        let mut inv = FullInventory::new(50, 500.0, ContainerSpoilPreset::Refrigerator);
+        inv.inv.container_active = active;
+        let mut m = PrimalItem::resource(0, "PrimalItemConsumable_RawMeat_C", 10, 100, 0.5);
+        m.base_spoiling_time = 100.0;
+        inv.inv.add_item(m, 1.0);
+        inv.inv.items[0].remaining_spoil_time = 5.0;
+        inv
+    };
+    let (powered_key, plain_key) = (
+        ObjectId { index: 9001, generation: 0 },
+        ObjectId { index: 9002, generation: 0 },
+    );
+    live.container_inventories.insert(powered_key, meat(true));
+    live.container_inventories.insert(plain_key, meat(false));
+    assert_eq!(
+        live.container_inventories[&powered_key].inv.effective_spoil_multiplier("PrimalItemConsumable_RawMeat_C", 1.0),
+        100.0,
+        "powered fridge multiplier"
+    );
+    assert_eq!(
+        live.container_inventories[&plain_key].inv.effective_spoil_multiplier("PrimalItemConsumable_RawMeat_C", 1.0),
+        1.0,
+        "unpowered multiplier"
+    );
+    now += 150.0;
+    let _ = live.tick_all_subsystems(&mut world, 150.0, now, &[]);
+    let powered_qty = live.container_inventories[&powered_key].inv.items.first().map_or(0, |i| i.quantity);
+    let plain_qty = live.container_inventories[&plain_key].inv.items.first().map_or(0, |i| i.quantity);
+    assert_eq!(powered_qty, 9, "powered fridge spoiled exactly one meat in 150 s");
+    assert_eq!(plain_qty, 8, "unpowered inventory spoiled two meat in 150 s (100x slower preserved)");
+    let powered_left = live.container_inventories[&powered_key].inv.items[0].remaining_spoil_time;
+    let plain_left = live.container_inventories[&plain_key].inv.items[0].remaining_spoil_time;
+    assert!(powered_left > plain_left, "powered fridge retains far more spoil time: {powered_left} vs {plain_left}");
 }
