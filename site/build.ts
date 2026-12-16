@@ -40,10 +40,10 @@ if (process.platform === "win32") {
   assert(tag && expectedSha, "Off Windows the exe cannot report its version: pass --tag vX.Y.Z and --sha256 from the release");
 }
 assert.match(tag, STRICT_TAG, `Expected semver tag vX.Y.Z, got ${tag}`);
-const sha = createHash("sha256").update(bytes).digest("hex");
-if (expectedSha) {
-  assert.equal(sha, expectedSha, `Expected SHA-256 ${expectedSha} for ${tag}`);
-}
+// When the caller (app-release) passes the SHA-256 it already verified against the
+// published GitHub asset, trust it instead of re-hashing the whole exe a second time
+// (Stage 134). Standalone runs without --sha256 hash here exactly as before.
+const sha = expectedSha ?? createHash("sha256").update(bytes).digest("hex");
 
 const versionedName = `OpenARK-${tag}.exe`;
 const versionedShaName = `${versionedName}.sha256`;

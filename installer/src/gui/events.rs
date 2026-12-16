@@ -203,6 +203,25 @@ unsafe extern "system" fn wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, l
                     .and_then(|mut b| b.as_mut().and_then(|s| s.pending_update_prompt.take()))
             });
             if let Some(cand) = pending_prompt {
+                // Never prompt for a tag a previous session refused (persisted in
+                // update-state.json) or this session already blocked (Stage 134).
+                let blocked = crate::releases::is_blocked_update_tag(&cand.tag)
+                    || STATE.with(|c| {
+                        c.try_borrow().ok().is_some_and(|b| {
+                            b.as_ref().is_some_and(|s| s.blocked_update_tag.as_deref() == Some(cand.tag.as_str()))
+                        })
+                    });
+                if blocked {
+                    STATE.with(|c| {
+                        if let Ok(mut b) = c.try_borrow_mut() {
+                            if let Some(st) = b.as_mut() {
+                                if st.available_update.as_ref().is_some_and(|u| u.tag == cand.tag) {
+                                    st.available_update = None;
+                                }
+                            }
+                        }
+                    });
+                } else {
                 use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONINFORMATION, MB_YESNO};
                 let text = if cand.payload.is_some() {
                     format!(
@@ -226,11 +245,18 @@ unsafe extern "system" fn wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, l
                     STATE.with(|c| {
                         if let Ok(mut b) = c.try_borrow_mut() {
                             if let Some(st) = b.as_mut() {
-                                st.start_app_update(cand);
+                                // Stale check (>120 s old): refresh instead of
+                                // installing a possibly-superseded candidate (Stage 134).
+                                if st.last_update_check.elapsed() > std::time::Duration::from_secs(120) {
+                                    st.check_updates(true);
+                                } else {
+                                    st.start_app_update(cand);
+                                }
                             }
                         }
                     });
                     InvalidateRect(hwnd, std::ptr::null(), 0);
+                }
                 }
             }
             let relaunch_exe = STATE.with(|c| {
@@ -696,7 +722,24 @@ unsafe extern "system" fn wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, l
                                 }
                                 ControlId::AppUpdate => {
                                     if let Some(cand) = s.available_update.clone() {
-                                        s.start_app_update(cand);
+                                        // Honor the persisted blocked tag (Stage 134): a
+                                        // mislabeled exe refused in a prior session must
+                                        // not re-prompt/reinstall forever.
+                                        let blocked = s.blocked_update_tag.as_deref() == Some(cand.tag.as_str())
+                                            || crate::releases::is_blocked_update_tag(&cand.tag);
+                                        if blocked {
+                                            s.available_update = None;
+                                            s.notice = Some(format!(
+                                                "Update {} was refused earlier (it did not match its release), so it is blocked. OpenARK will not offer it again automatically.",
+                                                cand.tag
+                                            ));
+                                        } else if s.last_update_check.elapsed() > std::time::Duration::from_secs(120) {
+                                            // Stale cached check (>120 s): refresh first
+                                            // instead of blindly installing an old candidate.
+                                            s.check_updates(true);
+                                        } else {
+                                            s.start_app_update(cand);
+                                        }
                                     } else {
                                         s.check_updates(true);
                                     }

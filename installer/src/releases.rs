@@ -65,6 +65,31 @@ struct SiteVersion {
     asset: String,
     sha256: String,
     size: u64,
+    /// Advanced by payload-only site-feed deploys (tools/app-release.ts `site-feed`).
+    #[serde(default)]
+    payload_code: Option<u64>,
+    #[serde(default)]
+    payload_tag: Option<String>,
+    #[serde(default)]
+    payload_dll_sha256: Option<String>,
+    #[serde(default)]
+    payload_manifest_sha256: Option<String>,
+}
+
+/// Parsed site `version.json`: the exe candidate fields plus the payload feed
+/// fields a payload-only release advances without shipping a new exe (Stage 134).
+pub struct SiteFeed {
+    pub candidate: Option<ReleaseCandidate>,
+    pub payload_code: Option<u64>,
+    pub payload_tag: Option<String>,
+    pub payload_dll_sha256: Option<String>,
+    pub payload_manifest_sha256: Option<String>,
+}
+
+/// The `payload_code` a site `version.json` advertises (loose parse: `None` when
+/// absent or unreadable — an exe-only feed must never break the update check).
+pub fn site_payload_code(raw: &[u8]) -> Option<u64> {
+    serde_json::from_slice::<SiteVersion>(raw).ok().and_then(|v| v.payload_code)
 }
 
 pub fn parse_version(s: &str) -> Result<Version, String> {
@@ -122,14 +147,31 @@ fn select_github(release: Release, current: &str) -> Result<Option<ReleaseCandid
 }
 
 pub fn select_site(raw: &[u8], current: &str) -> Result<Option<ReleaseCandidate>, String> {
+    Ok(select_site_feed(raw, current)?.candidate)
+}
+
+/// Full site-feed parse: exe candidate (when newer) plus any payload feed fields.
+pub fn select_site_feed(raw: &[u8], current: &str) -> Result<SiteFeed, String> {
     let parsed: SiteVersion =
         serde_json::from_slice(raw).map_err(|_| "Could not read release metadata.".to_string())?;
+    let payload_code = parsed.payload_code;
+    let payload_tag = parsed.payload_tag.clone();
+    let payload_dll_sha256 = parsed.payload_dll_sha256.clone();
+    let payload_manifest_sha256 = parsed.payload_manifest_sha256.clone();
     let next = parse_version(&parsed.tag)?;
     if parsed.tag != format!("v{next}") || !next.pre.is_empty() || !next.build.is_empty() {
         return Err("Invalid release tag".into());
     }
     if next <= parse_version(current)? {
-        return Ok(None);
+        // Exe is current, but a payload-only site feed may still be ahead: surface
+        // its payload_code so the caller can persist it as the freshness target.
+        return Ok(SiteFeed {
+            candidate: None,
+            payload_code,
+            payload_tag,
+            payload_dll_sha256,
+            payload_manifest_sha256,
+        });
     }
     let tag = parsed.tag.clone();
     if parsed.asset != format!("OpenARK-{tag}.exe") && parsed.asset != "OpenARK.exe" {
@@ -139,13 +181,19 @@ pub fn select_site(raw: &[u8], current: &str) -> Result<Option<ReleaseCandidate>
         return Err("No verified Windows asset".into());
     }
     let sha256 = validated_sha256(&parsed.sha256)?;
-    Ok(Some(ReleaseCandidate {
-        tag: tag.clone(),
-        url: format!("{SITE_ORIGIN}/{}", parsed.asset),
-        size: parsed.size,
-        sha256,
-        payload: None,
-    }))
+    Ok(SiteFeed {
+        candidate: Some(ReleaseCandidate {
+            tag: tag.clone(),
+            url: format!("{SITE_ORIGIN}/{}", parsed.asset),
+            size: parsed.size,
+            sha256,
+            payload: None,
+        }),
+        payload_code,
+        payload_tag,
+        payload_dll_sha256,
+        payload_manifest_sha256,
+    })
 }
 
 /// True when the running build is at least the tag that was just installed.
@@ -199,13 +247,49 @@ pub fn update_state_path() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK").join("update-state.json"))
 }
 
-pub fn load_update_state_at(path: &Path) -> UpdateState {
+/// Serializes every `update-state.json` read-modify-write in this process: preflight
+/// and the GUI can both touch the file, and an unguarded load→modify→save from two
+/// threads loses whichever field the other wrote. Writes themselves go through
+/// `patcher::write_atomic` (sibling temp + fsync + rename), so a crash mid-write
+/// can never truncate the last known-good state (Stage 134).
+static UPDATE_STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn update_state_lock() -> std::sync::MutexGuard<'static, ()> {
+    UPDATE_STATE_LOCK.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn load_update_state_inner(path: &Path) -> UpdateState {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-pub fn save_update_state_at(path: &Path, state: &UpdateState) -> Result<(), String> {
+fn save_update_state_inner(path: &Path, state: &UpdateState) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(state).map_err(|e| format!("update-state serialize: {e}"))?;
     crate::patcher::write_atomic(path, &bytes)
+}
+
+pub fn load_update_state_at(path: &Path) -> UpdateState {
+    let _guard = update_state_lock();
+    load_update_state_inner(path)
+}
+
+pub fn save_update_state_at(path: &Path, state: &UpdateState) -> Result<(), String> {
+    let _guard = update_state_lock();
+    save_update_state_inner(path, state)
+}
+
+/// Atomic load→mutate→save under the state lock (temp+rename write, no torn file,
+/// no lost update between concurrent preflight/GUI writers).
+fn mutate_update_state_at(path: &Path, f: impl FnOnce(&mut UpdateState)) -> Result<(), String> {
+    let _guard = update_state_lock();
+    let mut state = load_update_state_inner(path);
+    f(&mut state);
+    save_update_state_inner(path, &state)
+}
+
+fn mutate_update_state(f: impl FnOnce(&mut UpdateState)) {
+    if let Some(path) = update_state_path() {
+        let _ = mutate_update_state_at(&path, f);
+    }
 }
 
 pub fn load_update_state() -> UpdateState {
@@ -223,10 +307,19 @@ pub fn blocked_update_tag() -> Option<String> {
     load_update_state().blocked_update_tag
 }
 
+/// True when `tag` was refused by a previous session (persisted `blocked_update_tag`),
+/// so the GUI must not re-prompt for a mislabeled exe forever (Stage 134).
+pub fn is_blocked_update_tag(tag: &str) -> bool {
+    is_blocked_update_tag_in(&load_update_state(), tag)
+}
+
+pub fn is_blocked_update_tag_in(state: &UpdateState, tag: &str) -> bool {
+    state.blocked_update_tag.as_deref() == Some(tag)
+}
+
 pub fn persist_blocked_update_tag(tag: &str) {
-    let mut state = load_update_state();
-    state.blocked_update_tag = Some(tag.to_string());
-    save_update_state(&state);
+    let tag = tag.to_string();
+    mutate_update_state(|state| state.blocked_update_tag = Some(tag.clone()));
     crate::app_crash::note(format!("update blocked for tag {tag}; persisted to update-state.json"));
 }
 
@@ -236,12 +329,24 @@ pub fn last_known_payload() -> Option<u64> {
 }
 
 fn persist_last_known(candidate: &ReleaseCandidate) {
-    let mut state = load_update_state();
-    state.last_known_tag = Some(candidate.tag.clone());
-    if let Some(p) = candidate.payload.as_ref() {
-        state.last_known_payload = Some(state.last_known_payload.unwrap_or(0).max(p.code));
+    let tag = candidate.tag.clone();
+    let payload_code = candidate.payload.as_ref().map(|p| p.code);
+    mutate_update_state(|state| {
+        state.last_known_tag = Some(tag);
+        if let Some(code) = payload_code {
+            state.last_known_payload = Some(state.last_known_payload.unwrap_or(0).max(code));
+        }
+    });
+}
+
+/// Persist the site feed's `payload_code` as the offline freshness target (Stage 134):
+/// a payload-only release advances it without any new exe candidate to persist from.
+fn persist_site_payload_code(payload_code: Option<u64>) {
+    if let Some(code) = payload_code {
+        mutate_update_state(|state| {
+            state.last_known_payload = Some(state.last_known_payload.unwrap_or(0).max(code));
+        });
     }
-    save_update_state(&state);
 }
 
 /// True when a `--version` (or similar) output names a version at least `tag`:
@@ -350,13 +455,12 @@ fn fetch_github_cached(agent: &ureq::Agent) -> Result<Vec<Release>, String> {
             releases: releases.clone(),
         });
     }
-    // Persist ETag + release list (keeping blocked/last-known fields) across restarts.
-    {
-        let mut state = load_update_state();
-        state.etag = next_etag;
+    // Persist ETag + release list (keeping blocked/last-known fields) across restarts,
+    // as one locked read-modify-write so a concurrent blocked-tag persist is not lost.
+    mutate_update_state(|state| {
+        state.etag = next_etag.clone();
         state.releases = releases.clone();
-        save_update_state(&state);
-    }
+    });
     Ok(releases)
 }
 
@@ -411,33 +515,57 @@ pub fn check_available(payload_floor: u64) -> Result<Option<ReleaseCandidate>, S
     check_available_within(payload_floor, 15)
 }
 
-/// [`check_available`] with a bounded network timeout (preflight uses 3 s so a launch never
-/// hangs on a dead feed; the persisted last-known-good state covers the offline case).
-#[cfg(windows)]
-pub fn check_available_within(payload_floor: u64, timeout_secs: u64) -> Result<Option<ReleaseCandidate>, String> {
-    let agent = update_agent(timeout_secs);
-    let github = fetch_github_cached(&agent).map(|list| candidates_from_list(&list, VERSION, payload_floor));
-    let site = (|| {
-        let data = fetch(&agent, SITE_VERSION_JSON, 1024 * 1024)?;
-        select_site(&data, VERSION)
-    })();
-    let picked = match (github, site) {
-        // Site first: on a tie the exe candidate wins over a payload of the same tag.
-        (Ok(g), Ok(s)) => pick_newest(s.into_iter().chain(g).collect()),
+/// Merges the two parallel feed results into one candidate (Stage 134): site first
+/// so an exe wins a same-tag tie over a payload; a single-feed failure degrades to
+/// the other feed (loudly logged); both failing is an error.
+pub fn merge_feed_candidates(
+    github: Result<Vec<ReleaseCandidate>, String>,
+    site: Result<Option<ReleaseCandidate>, String>,
+) -> Result<Option<ReleaseCandidate>, String> {
+    match (github, site) {
+        (Ok(g), Ok(s)) => Ok(pick_newest(s.into_iter().chain(g).collect())),
         (Ok(g), Err(e)) => {
             let msg = format!("warning: site version.json unusable ({e}); using GitHub releases");
             crate::app_crash::note(msg.clone());
             eprintln!("{msg}");
-            pick_newest(g)
+            Ok(pick_newest(g))
         }
         (Err(e), Ok(s)) => {
             let msg = format!("warning: GitHub release list unusable ({e}); using site version.json");
             crate::app_crash::note(msg.clone());
             eprintln!("{msg}");
-            s
+            Ok(s)
         }
-        (Err(e), _) => return Err(e),
+        (Err(e), _) => Err(e),
+    }
+}
+
+/// [`check_available`] with a bounded network timeout (preflight uses 3 s so a launch never
+/// hangs on a dead feed; the persisted last-known-good state covers the offline case).
+/// GitHub releases and the site `version.json` are fetched IN PARALLEL (scoped threads,
+/// one agent each) instead of sequentially — the check takes the slower feed, not both.
+#[cfg(windows)]
+pub fn check_available_within(payload_floor: u64, timeout_secs: u64) -> Result<Option<ReleaseCandidate>, String> {
+    let (github, site) = std::thread::scope(|scope| {
+        let github = scope.spawn(|| {
+            let agent = update_agent(timeout_secs);
+            fetch_github_cached(&agent).map(|list| candidates_from_list(&list, VERSION, payload_floor))
+        });
+        let site = scope.spawn(|| {
+            let agent = update_agent(timeout_secs);
+            let data = fetch(&agent, SITE_VERSION_JSON, 1024 * 1024)?;
+            select_site_feed(&data, VERSION)
+        });
+        let github = github.join().unwrap_or_else(|_| Err("GitHub release check thread panicked.".to_string()));
+        let site = site.join().unwrap_or_else(|_| Err("site version check thread panicked.".to_string()));
+        (github, site)
+    });
+    let (site_candidate, site_payload_code) = match &site {
+        Ok(feed) => (Ok(feed.candidate.clone()), feed.payload_code),
+        Err(e) => (Err(e.clone()), None),
     };
+    persist_site_payload_code(site_payload_code);
+    let picked = merge_feed_candidates(github, site_candidate)?;
     if let Some(c) = picked.as_ref() {
         persist_last_known(c);
     }
@@ -743,6 +871,73 @@ mod tests {
         let good = release_for("v1.10.0", "OpenARK.exe");
         let picked = pick_newest(candidates_from_list(&[bad, good], "v1.9.0", 0)).unwrap();
         assert_eq!(picked.tag, "v1.10.0");
+    }
+
+    #[test]
+    fn site_feed_reads_payload_code_even_when_exe_is_current() {
+        let sha = "1".repeat(64);
+        let raw = format!(
+            "{{\"tag\":\"v1.0.0\",\"asset\":\"OpenARK.exe\",\"sha256\":\"{sha}\",\"size\":100,\"payload_code\":1019,\"payload_tag\":\"payload-v1.0.0\"}}"
+        )
+        .into_bytes();
+        // Exe not newer -> no candidate, but payload_code is still surfaced.
+        let feed = select_site_feed(&raw, "v1.0.0").unwrap();
+        assert!(feed.candidate.is_none());
+        assert_eq!(feed.payload_code, Some(1019));
+        assert_eq!(site_payload_code(&raw), Some(1019));
+        // Older feeds without payload_code parse cleanly as None.
+        assert_eq!(site_payload_code(&site_json("v1.0.0", "OpenARK.exe", &sha, 100)), None);
+        assert_eq!(site_payload_code(b"garbage"), None);
+    }
+
+    #[test]
+    fn merge_feed_candidates_picks_newest_and_degrades_to_one_feed() {
+        let cand = |tag: &str| ReleaseCandidate {
+            tag: tag.into(),
+            url: format!("{ORIGIN}/{tag}/OpenARK.exe"),
+            size: 10,
+            sha256: "1".repeat(64),
+            payload: None,
+        };
+        // Both feeds: newest wins regardless of source.
+        let merged = merge_feed_candidates(Ok(vec![cand("v1.2.0")]), Ok(Some(cand("v1.10.0")))).unwrap().unwrap();
+        assert_eq!(merged.tag, "v1.10.0");
+        let merged = merge_feed_candidates(Ok(vec![cand("v2.0.0")]), Ok(Some(cand("v1.10.0")))).unwrap().unwrap();
+        assert_eq!(merged.tag, "v2.0.0");
+        // One feed down: the other still answers (logged loudly inside).
+        let merged = merge_feed_candidates(Err("gh down".into()), Ok(Some(cand("v1.10.0")))).unwrap().unwrap();
+        assert_eq!(merged.tag, "v1.10.0");
+        let merged = merge_feed_candidates(Ok(vec![cand("v1.2.0")]), Err("site down".into())).unwrap().unwrap();
+        assert_eq!(merged.tag, "v1.2.0");
+        // Both down: error surfaces, no silent empty result.
+        assert!(merge_feed_candidates(Err::<Vec<ReleaseCandidate>, _>("gh down".into()), Err("site down".into())).is_err());
+        assert_eq!(merge_feed_candidates(Ok(vec![]), Ok(None)).unwrap(), None);
+    }
+
+    #[test]
+    fn update_state_writes_are_atomic_and_blocked_tag_matching_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("OpenARK").join("update-state.json");
+        let mut state = UpdateState::default();
+        state.blocked_update_tag = Some("v9.9.9".into());
+        save_update_state_at(&path, &state).unwrap();
+        // Atomic temp+rename: destination holds the new bytes, no scratch left behind.
+        assert!(path.exists());
+        let names: Vec<String> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["update-state.json".to_string()], "no .arktmp scratch remains");
+        // Locked read-modify-write: mutating one field keeps the others.
+        mutate_update_state_at(&path, |s| s.last_known_payload = Some(1019)).unwrap();
+        let loaded = load_update_state_at(&path);
+        assert_eq!(loaded.last_known_payload, Some(1019));
+        assert!(is_blocked_update_tag_in(&loaded, "v9.9.9"));
+        assert!(!is_blocked_update_tag_in(&loaded, "v1.0.0"));
+        assert!(!is_blocked_update_tag_in(&UpdateState::default(), "v9.9.9"));
+        // A second save replaces in place (never a torn/partial file).
+        save_update_state_at(&path, &UpdateState::default()).unwrap();
+        assert_eq!(load_update_state_at(&path).blocked_update_tag, None);
     }
 
     #[test]

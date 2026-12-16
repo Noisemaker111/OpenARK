@@ -205,13 +205,104 @@ export function exeInputsChanged(tag: string, cwd: string, ref = "HEAD"): string
   return out.stdout.toString().split("\n").map((l) => l.trim()).filter(Boolean);
 }
 
-/** Resolves `wrangler` on PATH or in local `node_modules/.bin`, falling back to `bunx wrangler`. */
-export function resolveWranglerCmd(repoRoot: string): string[] {
-  const onPath = Bun.which("wrangler");
+/**
+ * Resolves `wrangler`: local `node_modules/.bin` under any candidate root (repo root,
+ * then cwd — the main checkout when running from a train worktree) wins, so site deploys
+ * skip the ~30 s `bunx wrangler` cold start. PATH is next, `bunx wrangler` last.
+ */
+export function resolveWranglerCmd(
+  repoRoot: string | string[],
+  deps: {
+    exists?: (p: string) => boolean;
+    which?: (name: string) => string | null;
+    cwd?: string;
+    platform?: string;
+  } = {},
+): string[] {
+  const exists = deps.exists ?? existsSync;
+  const which = deps.which ?? ((n: string) => Bun.which(n));
+  const roots = [...(Array.isArray(repoRoot) ? repoRoot : [repoRoot]), deps.cwd ?? process.cwd()];
+  const bin = (deps.platform ?? process.platform) === "win32" ? "wrangler.exe" : "wrangler";
+  for (const root of roots) {
+    const localBin = join(root, "node_modules", ".bin", bin);
+    if (exists(localBin)) return [localBin];
+  }
+  const onPath = which("wrangler");
   if (onPath) return [onPath];
-  const localBin = join(repoRoot, "node_modules", ".bin", process.platform === "win32" ? "wrangler.exe" : "wrangler");
-  if (existsSync(localBin)) return [localBin];
   return ["bunx", "wrangler"];
+}
+
+/** What the site edge must serve before a release may be called "live on the site". */
+export interface SiteEdgeWant {
+  tag: string;
+  sha256: string;
+  /** Payload-only releases: the edge `payload_code` must have advanced to this code. */
+  payloadCode?: number;
+}
+
+/** True when an edge `version.json` exactly matches the release just deployed. */
+export function siteEdgeMatches(live: unknown, want: SiteEdgeWant): boolean {
+  const l = live as { tag?: unknown; sha256?: unknown; payload_code?: unknown } | null;
+  if (!l || l.tag !== want.tag) return false;
+  if (typeof l.sha256 !== "string" || l.sha256.toLowerCase() !== want.sha256.toLowerCase()) return false;
+  if (want.payloadCode !== undefined && l.payload_code !== want.payloadCode) return false;
+  return true;
+}
+
+export interface PolledEdgeResult {
+  live: Record<string, unknown>;
+  attempts: number;
+}
+
+/**
+ * Polls the site edge until `version.json` serves exactly `want` — a single check that
+ * passes on the old tag while the edge propagates is NOT "live". Fails loudly on timeout
+ * instead of claiming live on a stale edge (Stage 134).
+ */
+export async function pollSiteEdge(opts: {
+  fetchJson: (url: string) => Promise<Record<string, unknown>>;
+  want: SiteEdgeWant;
+  url?: string;
+  timeoutMs?: number;
+  intervalMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}): Promise<PolledEdgeResult> {
+  const url = opts.url ?? `${SITE}/version.json`;
+  const timeoutMs = opts.timeoutMs ?? 60_000;
+  const intervalMs = opts.intervalMs ?? 2_000;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = opts.now ?? (() => Date.now());
+  const start = now();
+  let last: Record<string, unknown> | null = null;
+  let lastError = "";
+  for (let attempts = 1; ; attempts++) {
+    try {
+      last = await opts.fetchJson(url);
+      lastError = "";
+      if (siteEdgeMatches(last, opts.want)) return { live: last, attempts };
+    } catch (e) {
+      lastError = (e as Error).message;
+    }
+    if (now() - start >= timeoutMs) {
+      const seen = last
+        ? `tag=${String(last.tag)} sha256=${String(last.sha256).slice(0, 12)} payload_code=${String(last.payload_code ?? "none")}`
+        : `no successful fetch${lastError ? ` (${lastError})` : ""}`;
+      throw new Error(
+        `site edge did not converge to ${opts.want.tag}` +
+          `${opts.want.payloadCode !== undefined ? ` payload_code ${opts.want.payloadCode}` : ""}` +
+          ` within ${timeoutMs / 1000}s (last seen: ${seen}); refusing to call a stale edge live`,
+      );
+    }
+    await sleep(intervalMs);
+  }
+}
+
+/** Production edge fetch: bypasses HTTP caches so each poll sees the deploying edge. */
+async function fetchSiteEdgeJson(url: string): Promise<Record<string, unknown>> {
+  const res = await fetch(url, { cache: "no-store", headers: { "Cache-Control": "no-cache" } });
+  if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
+  return (await res.json()) as Record<string, unknown>;
 }
 
 /** Extracts `Current Version ID: <uuid>` from `wrangler deploy` stdout. */
@@ -474,13 +565,16 @@ async function runCli(args: string[]): Promise<number> {
     let bundleVarsPromise: Promise<unknown> | null = null;
     const payloadInfo = await stage("payload", async () => {
       const note = sh(["git", "log", "-1", "--format=%s"]).replace(/"/g, "'").slice(0, 100);
-      const current = await currentBundle().catch(() => null);
+      // Launch the GitHub bundle lookup first and do local prep while its `gh` calls
+      // run, instead of serial `gh` round-trips blocking the cargo build path (Stage 134).
+      const currentPromise = currentBundle().catch(() => null);
+      rmSync(workDir, { recursive: true, force: true });
+      mkdirSync(bundleDir, { recursive: true });
+      const current = await currentPromise;
       const sourcesSame = Boolean(current && current.inputs === payloadInputs);
       if (mode === "payload-only" && sourcesSame && !rehearse) {
         throw new Error(`nothing to ship: payload sources (${payloadInputs}) and app sources are unchanged since ${current!.tag}`);
       }
-      rmSync(workDir, { recursive: true, force: true });
-      mkdirSync(bundleDir, { recursive: true });
 
       if (sourcesSame && current) {
         say(`   payload sources unchanged (${payloadInputs}): re-signing ${current.tag} DLL bytes as ${versionLabel(code)} (code ${code})`);
@@ -499,8 +593,12 @@ async function runCli(args: string[]): Promise<number> {
         copyFileSync(join(extracted, "d3d11.dll"), join(bundleDir, "d3d11.dll"));
       } else {
         await buildFreshPayload();
-        await step("sign", () => signLocal(join(cargoTargetDir, "release", "ark_payload.dll"), bundleDir, note));
-        await step("symbols", () => console.log(`   ${exportSymbols(join(bundleDir, "ark_symbols.bin"), arkWin64Dir())}`));
+        // Sign and symbol export are independent (different outputs in bundleDir):
+        // run them overlapped instead of serially (Stage 134).
+        await Promise.all([
+          step("sign", () => signLocal(join(cargoTargetDir, "release", "ark_payload.dll"), bundleDir, note)),
+          step("symbols", () => console.log(`   ${exportSymbols(join(bundleDir, "ark_symbols.bin"), arkWin64Dir())}`)),
+        ]);
         copyFileSync(join(cargoTargetDir, "release", "d3d11.dll"), join(bundleDir, "d3d11.dll"));
       }
 
@@ -625,14 +723,13 @@ async function runCli(args: string[]): Promise<number> {
           await step("wrangler deploy (payload feed)", () =>
             stream([...wrangler, "deploy", "--config", "site/wrangler.jsonc", "--tag", String(live.tag), "--message", `sha256=${String(live.sha256)}`], root, /Uploaded|Deployed|Current Version ID|error/i),
           );
-          const edge = await fetch(`${SITE}/version.json?payload=${code}`, { cache: "no-store" });
-          if (edge.ok) {
-            const edgeJson = (await edge.json()) as Record<string, unknown>;
-            if (edgeJson.payload_code != null && edgeJson.payload_code !== code) {
-              throw new Error(`site serves payload_code ${String(edgeJson.payload_code)}, expected ${code}`);
-            }
-            say(edgeJson.payload_code === code ? `   ${SITE} payload feed live (payload_code ${code})` : `   ${SITE} payload feed deploying (edge still at ${String(edgeJson.payload_code ?? "none")})`);
-          }
+          // Poll until the edge actually serves the new payload_code (60 s budget):
+          // a stale edge must fail loudly, never pass as "deploying" (Stage 134).
+          const polled = await pollSiteEdge({
+            fetchJson: fetchSiteEdgeJson,
+            want: { tag: String(live.tag), sha256: String(live.sha256), payloadCode: code },
+          });
+          say(`   ${SITE} payload feed live (payload_code ${code}, converged on poll ${polled.attempts})`);
         });
       }
       if (rehearse) {
@@ -665,6 +762,7 @@ async function runCli(args: string[]): Promise<number> {
         "gh", "workflow", "run", "release.yml", "-R", REPO, "--ref", opts.ref,
         "-f", `bump=${bump}`,
         "-f", `dry_run=${opts.dryRun ? "true" : "false"}`,
+        "-f", `rehearse=${opts.dryRun ? "true" : "false"}`,
         ...(opts.bundleTag ? ["-f", `bundle_tag=${opts.bundleTag}`] : []),
         ...(opts.bundleSha256 ? ["-f", `bundle_sha256=${opts.bundleSha256}`] : []),
         ...(opts.targetSha ? ["-f", `target_sha=${opts.targetSha}`] : []),
@@ -728,10 +826,21 @@ async function runCli(args: string[]): Promise<number> {
     });
 
     const exeSha = await stage("verify", () => {
-      if (!rehearse) {
+      // Live mode verifies the FULL published asset set here (source-commit.txt +
+      // payload dll/manifest + both exe copies), not just the rehearse artifact —
+      // a tag whose payload or source pin is wrong must fail before the site stage.
+      if (!rehearse || !existsSync(join(exeDir, "source-commit.txt"))) {
         mkdirSync(exeDir, { recursive: true });
-        sh(["gh", "release", "download", appReleaseTag, "-R", REPO, "-p", "OpenARK.exe", "-p", "OpenARK.exe.sha256", "-D", exeDir, "--clobber"]);
+        sh(["gh", "release", "download", appReleaseTag, "-R", REPO, "-p", "OpenARK.exe", "-p", "OpenARK.exe.sha256", "-p", `OpenARK-${nextTag}.exe`, "-p", `OpenARK-${nextTag}.exe.sha256`, "-p", "ark-payload.dll", "-p", "ark-payload.manifest.json", "-p", "source-commit.txt", "-D", exeDir, "--clobber"]);
       }
+      const full = verifyDownloadedGitHubReleaseDir(exeDir, {
+        sha: headSha,
+        tag: nextTag,
+        code,
+        payloadDllSha256: payloadInfo.bundleFiles[`payload-v${code}.dll`]!,
+        payloadManifestSha256: payloadInfo.bundleFiles[`payload-v${code}.manifest.json`]!,
+      });
+      if (!full.ok) throw new Error(`published ${appReleaseTag} assets failed verification: ${full.why}`);
       const sha = sha256File(exe);
       const pinned = readFileSync(join(exeDir, "OpenARK.exe.sha256"), "utf8").split(/\s+/)[0];
       if (sha !== pinned) throw new Error(`checksum ${sha} != published ${pinned}`);
@@ -746,7 +855,7 @@ async function runCli(args: string[]): Promise<number> {
 
     if (!has("--no-site")) {
       await stage("site", async () => {
-        await step("stage site", () => sh([process.execPath, "site/build.ts", exe, "--sha256", exeSha]));
+        await step("stage site", () => sh([process.execPath, "site/build.ts", exe, "--tag", nextTag, "--sha256", exeSha]));
         const wrangler = resolveWranglerCmd(root);
         if (rehearse) {
           await step("wrangler dry-run", () =>
@@ -768,20 +877,20 @@ async function runCli(args: string[]): Promise<number> {
           const versionId = parseWranglerVersionId(deployOut);
           if (!versionId) throw new Error("wrangler deploy did not print Current Version ID");
           await step("verify deployment", async () => {
-            const [depsRaw, verRaw, edgeRes] = await Promise.all([
+            const [depsRaw, verRaw] = await Promise.all([
               shAsync([...wrangler, "deployments", "list", "--config", "site/wrangler.jsonc", "--json"]),
               shAsync([...wrangler, "versions", "view", versionId, "--config", "site/wrangler.jsonc", "--json"]),
-              fetch(`${SITE}/version.json?tag=${nextTag}`, { cache: "no-store" }),
             ]);
             const check = verifyCloudflareDeployment(versionId, JSON.parse(depsRaw), JSON.parse(verRaw), { tag: nextTag, sha256: exeSha });
             if (!check.ok) throw new Error(`Cloudflare deployment check failed: ${check.why}`);
-            if (!edgeRes.ok) throw new Error(`${SITE}/version.json returned HTTP ${edgeRes.status}`);
-            const live = (await edgeRes.json()) as { tag: string; sha256: string };
-            if (live.tag === nextTag && live.sha256 !== exeSha) {
-              throw new Error(`site serves ${live.tag} with wrong sha256 ${live.sha256.slice(0, 12)} (expected ${exeSha.slice(0, 12)})`);
-            }
-            const edgeNote = live.tag === nextTag ? `edge live (${nextTag})` : `edge propagating (${live.tag} -> ${nextTag})`;
-            say(`   ${SITE} deployment ${check.deploymentId.slice(0, 8)} version ${versionId.slice(0, 8)} (100%, ${nextTag}, ${exeSha.slice(0, 12)}) ok; ${edgeNote}`);
+            // Truly live means the EDGE serves this exact tag+sha. Poll (2 s x 60 s,
+            // no-cache) until it converges; a stale edge fails the release instead of
+            // printing "live on the site" over the old tag (Stage 134).
+            const polled = await pollSiteEdge({
+              fetchJson: fetchSiteEdgeJson,
+              want: { tag: nextTag, sha256: exeSha },
+            });
+            say(`   ${SITE} deployment ${check.deploymentId.slice(0, 8)} version ${versionId.slice(0, 8)} (100%, ${nextTag}, ${exeSha.slice(0, 12)}) ok; edge live (${nextTag}, converged on poll ${polled.attempts})`);
           });
         }
       });

@@ -19,6 +19,11 @@ on:
         required: true
         default: false
         type: boolean
+      rehearse:
+        description: Rehearsal artifact upload (set by app-release alongside dry_run)
+        required: false
+        default: false
+        type: boolean
       bundle_tag:
         description: Optional GitHub release tag (draft or prerelease) holding openark-bundle-v*.zip
         required: false
@@ -46,7 +51,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
+          fetch-depth: 1
+      # Shallow tag fetch only: the plan step needs release tags to compute the
+      # next one, but a full-history checkout (fetch-depth: 0) is slow on Windows.
+      - name: Fetch release tags (shallow)
+        shell: bash
+        run: git fetch --tags --depth=1
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -175,7 +185,10 @@ jobs:
           (cd dist-release && sha256sum -c OpenARK.exe.sha256 && sha256sum -c "OpenARK-${NEXT_TAG}.exe.sha256")
           echo "exe_sha256=$HASH" >> "$GITHUB_OUTPUT"
           ls -l dist-release
+      # Rehearsal only: on a real publish the GitHub Release itself carries the
+      # assets, so uploading OpenARK.exe a second time as an artifact is pure waste.
       - name: Upload release assets (artifact output)
+        if: inputs.rehearse == 'true' || steps.plan.outputs.mode == 'rehearsal'
         uses: actions/upload-artifact@v4
         with:
           name: OpenARK-${{ steps.plan.outputs.next_tag }}
@@ -187,6 +200,11 @@ jobs:
             dist-release/ark-payload.dll
             dist-release/ark-payload.manifest.json
             dist-release/source-commit.txt
+      # Draft-first publish (Stage 134): create the release as a draft, upload and
+      # verify every asset, and only then publish — publishing creates the tag
+      # atomically with the release, so a mid-upload failure can never leave an
+      # orphan tag that blocks the next release. The failure cleanup below
+      # deletes the draft. All output stays streamed/visible; nothing is hidden.
       - name: Tag and publish GitHub Release
         if: steps.plan.outputs.mode == 'publish'
         shell: bash
@@ -194,13 +212,46 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
         run: |
-          if git rev-parse "$NEXT_TAG" >/dev/null 2>&1; then
+          EXISTING_TAG=$(git tag -l "$NEXT_TAG")
+          if [ -n "$EXISTING_TAG" ]; then
             echo "Tag $NEXT_TAG already exists; refusing to re-release" >&2
             exit 1
           fi
-          git tag "$NEXT_TAG" "$GITHUB_SHA"
-          git push origin "$NEXT_TAG"
-          gh release create "$NEXT_TAG" dist-release/* --verify-tag --title "$NEXT_TAG" --generate-notes
+          echo "Creating draft release $NEXT_TAG at $GITHUB_SHA (tag is created only on publish)..."
+          gh release create "$NEXT_TAG" dist-release/* --draft --target "$GITHUB_SHA" --title "$NEXT_TAG" --generate-notes
+          echo "Draft created; verifying uploaded assets before publishing..."
+          DRAFT_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq "[.[] | select(.tag_name == \"$NEXT_TAG\" and .draft == true)][0].id")
+          if [ -z "$DRAFT_ID" ] || [ "$DRAFT_ID" = "null" ]; then
+            echo "Could not resolve draft release id for $NEXT_TAG" >&2
+            exit 1
+          fi
+          echo "draft_id=$DRAFT_ID" >> "$GITHUB_ENV"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" --jq '{tag: .tag_name, draft: .draft, assets: [.assets[].name]}'
+          ASSET_COUNT=$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" --jq '[.assets[].name] | length')
+          if [ "$ASSET_COUNT" != "7" ]; then
+            echo "Draft $NEXT_TAG has $ASSET_COUNT assets, expected 7; refusing to publish" >&2
+            exit 1
+          fi
+          echo "All 7 assets verified on draft $DRAFT_ID; publishing $NEXT_TAG..."
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" -f draft=false --jq '{tag: .tag_name, draft: .draft, html_url: .html_url}'
+          gh release view "$NEXT_TAG" --json tagName,isDraft,url --jq .
+          echo "Published $NEXT_TAG cleanly (tag created by the publish)."
+      - name: Clean up failed draft release
+        if: failure() && steps.plan.outputs.mode == 'publish'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
+        run: |
+          echo "Publish failed; cleaning up any draft release for $NEXT_TAG so no orphan remains..."
+          DRAFT_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq "[.[] | select(.tag_name == \"$NEXT_TAG\" and .draft == true)][0].id // \"\"")
+          if [ -n "$DRAFT_ID" ]; then
+            echo "Deleting draft release id $DRAFT_ID for $NEXT_TAG..."
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID"
+            echo "Draft $DRAFT_ID deleted."
+          else
+            echo "No draft release found for $NEXT_TAG; nothing to clean up."
+          fi
       - name: Summary
         shell: bash
         env:
