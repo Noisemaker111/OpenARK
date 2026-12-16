@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -9,7 +9,23 @@ import {
   verifyDownloadedGitHubReleaseDir,
 } from "./app-release.ts";
 import { laneChanges, lanePaths, pathDepClosure } from "./ship-inputs.ts";
-import { classify, formatTimingTable, formatWaiting, lastShipped, plan, summarize, type TrainLine } from "./train.ts";
+import { parsePanelArgs, swarmFromBin } from "../ark-render/tools/vps/panel.ts";
+import {
+  clientFeedStepArgs,
+  classify,
+  formatTimingTable,
+  formatWaiting,
+  lastShipped,
+  linkTrainNodeModules,
+  panelStepArgs,
+  parsePanelBin,
+  plan,
+  shouldSyncClientFeed,
+  summarize,
+  trainChildEnv,
+  withTimeout,
+  type TrainLine,
+} from "./train.ts";
 
 const root = resolve(import.meta.dir, "..");
 const paths = lanePaths(root);
@@ -67,9 +83,10 @@ describe("what waits to ship", () => {
     expect(plan(w.lanes)).toEqual([]);
   });
 
-  test("order: server, panel, maps healthy, then client", () => {
-    expect(plan(["server", "panel", "client"]).map((s) => s.split(":")[0])).toEqual(["server", "panel", "health", "client"]);
-    expect(plan(["client"]).map((s) => s.split(":")[0])).toEqual(["client"]);
+  test("order: server, panel, maps healthy, then client, then immediate client-feed sync", () => {
+    expect(plan(["server", "panel", "client"]).map((s) => s.split(":")[0])).toEqual(["server", "panel", "health", "client", "client-feed"]);
+    expect(plan(["client"]).map((s) => s.split(":")[0])).toEqual(["client", "client-feed"]);
+    expect(plan(["panel"]).map((s) => s.split(":")[0])).toEqual(["panel", "health"]);
   });
 
   test("each server lane's base is its own last passed step", () => {
@@ -92,6 +109,63 @@ describe("what waits to ship", () => {
     expect(table).toContain("19.4s");
     expect(table).toContain("TOTAL");
     expect(table).toContain("22.8s");
+  });
+});
+
+describe("same-run panel reuse, zero-lag client feed, env & worktree links", () => {
+  const bin = "/srv/ark/dev-build-live/ark-render/live/gate-abc123/ark";
+
+  test("panel_bin from `vps live` is handed to `vps panel --bin` (no duplicate Boat build)", () => {
+    expect(parsePanelBin(`[  12.3s] panel_bin: ${bin}`)).toBe(bin);
+    expect(parsePanelBin("  server build ok")).toBeNull();
+    expect(panelStepArgs({ rehearse: false, panelBin: bin })).toEqual(["vps", "panel", "--bin", bin]);
+    expect(panelStepArgs({ rehearse: true, panelBin: bin })).toEqual(["vps", "panel", "--dry-run", "--bin", bin]);
+    // Panel ships alone (no server lane captured a bin): builds normally on Boat.
+    expect(panelStepArgs({ rehearse: false, panelBin: null })).toEqual(["vps", "panel"]);
+    expect(panelStepArgs({ rehearse: false })).toEqual(["vps", "panel"]);
+    expect(parsePanelArgs(["--bin", bin])).toEqual({ bin, dryRun: false });
+    expect(parsePanelArgs(["--dry-run"])).toEqual({ bin: undefined, dryRun: true });
+    expect(() => parsePanelArgs(["--bin"])).toThrow(/panel --bin/);
+    expect(swarmFromBin(bin)).toBe("/srv/ark/dev-build-live/ark-render/live/gate-abc123/arkswarm");
+  });
+
+  test("client-feed syncs immediately after a real client ship, never on rehearse/skip/failure", () => {
+    expect(clientFeedStepArgs()).toEqual(["vps", "sh", "--cmd", "ark client-feed"]);
+    const base = { rehearse: false, skipClient: false, lanes: ["client"] as const, clientOk: true };
+    expect(shouldSyncClientFeed(base)).toBe(true);
+    expect(shouldSyncClientFeed({ ...base, rehearse: true })).toBe(false);
+    expect(shouldSyncClientFeed({ ...base, skipClient: true })).toBe(false);
+    expect(shouldSyncClientFeed({ ...base, clientOk: false })).toBe(false);
+    expect(shouldSyncClientFeed({ ...base, lanes: ["server"] })).toBe(false);
+    const src = readFileSync(join(root, "tools", "train.ts"), "utf8");
+    expect(src).toContain("client-feed");
+    expect(src).toContain(`"ark client-feed"`);
+  });
+
+  test("a Windows CARGO_TARGET_DIR never leaks into train children", () => {
+    expect(trainChildEnv("C:\\Users\\jon\\OpenARK").CARGO_TARGET_DIR).toBeUndefined();
+    expect(trainChildEnv("/srv/OpenARK").CARGO_TARGET_DIR).toBe("/srv/OpenARK/target");
+    expect(trainChildEnv("/srv/OpenARK").ARK_LIVE_MAIN_WS).toBe("1");
+  });
+
+  test("train worktree node_modules links to the main checkout once (no cold bunx wrangler)", () => {
+    const main = mkdtempSync(join(tmpdir(), "train-main-"));
+    const wt = mkdtempSync(join(tmpdir(), "train-wt-"));
+    try {
+      mkdirSync(join(main, "node_modules"));
+      writeFileSync(join(main, "node_modules", "marker.txt"), "x");
+      expect(linkTrainNodeModules(main, wt)).toBe(true);
+      expect(existsSync(join(wt, "node_modules", "marker.txt"))).toBe(true);
+      expect(linkTrainNodeModules(main, wt)).toBe(false); // already linked: no-op
+    } finally {
+      rmSync(main, { recursive: true, force: true });
+      rmSync(wt, { recursive: true, force: true });
+    }
+  });
+
+  test("withTimeout rejects a wedged wait instead of hanging", async () => {
+    await expect(withTimeout(new Promise(() => {}), 20, "health wait for TheIsland")).rejects.toThrow(/timed out after 0s|health wait/);
+    await expect(withTimeout(Promise.resolve(7), 1000, "x")).resolves.toBe(7);
   });
 });
 

@@ -12,7 +12,7 @@
 //     never compiled locally on Jon's PC.
 //   - At ship time, `train` syncs its own detached worktree (`target/train-worktree`) to origin/main — never
 //     moving local `main` — and runs Server (vps live -> vps panel -> health) || Client (app-release) in parallel.
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, watch } from "node:fs";
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, watch } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
 import { hotfixWhy, queued, spawnDetached } from "./land-queue.ts";
@@ -22,7 +22,7 @@ import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
 
 // ---------- ledger and what waits (pure) ----------
 
-export type Step = Lane | "health";
+export type Step = Lane | "health" | "client-feed";
 export type TrainLine =
   | { run: string; at: string; event: "step"; step: Step; sha: string; ok: boolean; ms: number; why?: string }
   | { run: string; at: string; event: "ship"; sha: string; lanes: Lane[]; ok: boolean; why: string; ms?: number }
@@ -114,10 +114,82 @@ export function formatWaiting(w: Waiting, max = 15): string {
 export function plan(lanes: Lane[]): string[] {
   const s: string[] = [];
   if (lanes.includes("server")) s.push("server: openark vps live --maps all (Boat off-box build + hot swap / handover, players stay on)");
-  if (lanes.includes("panel")) s.push("panel: openark vps panel (website/API restart ~1 s, maps keep running)");
+  if (lanes.includes("panel")) s.push("panel: openark vps panel (website/API restart ~1 s, maps keep running; reuses this run's `vps live` ark via --bin when server ran)");
   if (lanes.includes("server") || lanes.includes("panel")) s.push("health: every enabled map online");
   if (lanes.includes("client")) s.push("client: openark app-release --bump patch (parallel with server lane; GitHub clean exe + live swap)");
+  if (lanes.includes("client")) s.push("client-feed: openark vps sh --cmd \"ark client-feed\" (cluster advances ARKPAYLOAD_i to the new release immediately, 0 s lag)");
   return s;
+}
+
+/** Extracts the host `ark` path from a `vps live` line `panel_bin: <path>` (same-run panel reuse). */
+export function parsePanelBin(line: string): string | null {
+  return line.match(/(?:^|\s)panel_bin:\s*(\S+)/)?.[1] ?? null;
+}
+
+/** Args for the panel step: pass the exact binary this run's `vps live` built, skipping a duplicate Boat build. */
+export function panelStepArgs(opts: { rehearse: boolean; panelBin?: string | null }): string[] {
+  const base = opts.rehearse ? ["vps", "panel", "--dry-run"] : ["vps", "panel"];
+  return opts.panelBin ? [...base, "--bin", opts.panelBin] : base;
+}
+
+/** After a real (non-rehearse, non-skipped) client ship, sync the live cluster feed right away. */
+export function shouldSyncClientFeed(opts: { rehearse: boolean; skipClient: boolean; lanes: readonly Lane[]; clientOk: boolean }): boolean {
+  return !opts.rehearse && !opts.skipClient && opts.clientOk && opts.lanes.includes("client");
+}
+
+/** Args (after bun/openark.ts) for the immediate post-client cluster feed sync. */
+export function clientFeedStepArgs(): string[] {
+  return ["vps", "sh", "--cmd", "ark client-feed"];
+}
+
+/** Per-map health-wait cap: a wedged map fails loudly instead of hanging the train. */
+export const HEALTH_WAIT_TIMEOUT_MS = 60_000;
+/** Cap for the whole post-client `ark client-feed` sync step. */
+export const CLIENT_FEED_TIMEOUT_MS = 120_000;
+
+/** Rejects with `label` after `ms`; clears the timer when `p` settles first. */
+export async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Env for train children. A Windows `CARGO_TARGET_DIR` (`C:\Users\...`) must never leak into the
+ * Linux compute spawn (offbox strips it too, belt and braces): omit it when it is a Windows path.
+ */
+export function trainChildEnv(root: string): Record<string, string> {
+  const env: Record<string, string> = { ARK_LIVE_MAIN_WS: "1" };
+  const ct = join(root, "target");
+  if (!/^[a-zA-Z]:[\\/]/.test(ct) && !ct.includes("\\")) env.CARGO_TARGET_DIR = ct;
+  return env;
+}
+
+/**
+ * Links the train worktree's `node_modules` to the main checkout's (junction on Windows) so
+ * `wrangler` resolves from local `node_modules/.bin` instead of a cold `bunx` download (~30 s).
+ * No-op when the main checkout has none or the worktree already has one. `git clean` excludes it.
+ */
+export function linkTrainNodeModules(main: string, wt: string, say?: (s: string) => void): boolean {
+  const src = join(main, "node_modules");
+  const dest = join(wt, "node_modules");
+  if (!existsSync(src) || existsSync(dest)) return false;
+  try {
+    symlinkSync(src, dest, "junction");
+    say?.(`linked train worktree node_modules -> ${src}`);
+    return true;
+  } catch (e) {
+    say?.(`could not link node_modules (${(e as Error).message}); site deploy falls back to bunx wrangler`);
+    return false;
+  }
 }
 
 export interface StageTiming {
@@ -179,8 +251,9 @@ function ensureTrainWorktree(sha: string, say: (s: string) => void): string {
     const cur = gitIn(trainWorktreeDir, ["rev-parse", "HEAD"], true);
     if (cur) {
       gitIn(trainWorktreeDir, ["reset", "--hard", "-q", sha]);
-      gitIn(trainWorktreeDir, ["clean", "-fdq", "-e", "target/", "-e", "site/target/"], true);
+      gitIn(trainWorktreeDir, ["clean", "-fdq", "-e", "target/", "-e", "site/target/", "-e", "node_modules"], true);
       if (cur !== sha) gitIn(trainWorktreeDir, ["checkout", "--detach", "-q", sha]);
+      linkTrainNodeModules(mainRoot, trainWorktreeDir, say);
       return trainWorktreeDir;
     }
     rmSync(trainWorktreeDir, { recursive: true, force: true });
@@ -188,6 +261,7 @@ function ensureTrainWorktree(sha: string, say: (s: string) => void): string {
   gitIn(mainRoot, ["worktree", "prune"], true);
   say(`creating detached train worktree at ${trainWorktreeDir}`);
   gitIn(mainRoot, ["worktree", "add", "--detach", "-q", trainWorktreeDir, sha]);
+  linkTrainNodeModules(mainRoot, trainWorktreeDir, say);
   return trainWorktreeDir;
 }
 
@@ -265,8 +339,12 @@ async function runStep(opts: {
   say: (s: string) => void;
   log: (s: string) => void;
   timings: StageTiming[];
+  /** Called with every streamed output line (e.g. to capture `panel_bin:` from `vps live`). */
+  onLine?: (line: string) => void;
+  /** Wall-clock cap: the child is killed and the step fails loudly instead of hanging forever. */
+  timeoutMs?: number;
 }): Promise<boolean> {
-  const { name, lane, sha, run, cwd, cmd, env, recordLedger, say, log, timings } = opts;
+  const { name, lane, sha, run, cwd, cmd, env, recordLedger, say, log, timings, onLine, timeoutMs } = opts;
   const t = performance.now();
   say(`[${name}] start: ${typeof cmd === "function" ? "health check" : `openark ${cmd.slice(2).join(" ")}`}`);
   let ok = true;
@@ -291,14 +369,29 @@ async function runStep(opts: {
         while ((i = buf.indexOf("\n")) >= 0) {
           const line = buf.slice(0, i).replace(/\r/g, "").trimEnd();
           buf = buf.slice(i + 1);
-          if (line.trim()) say(`  [${name}] ${line}`);
+          if (line.trim()) {
+            say(`  [${name}] ${line}`);
+            onLine?.(line);
+          }
         }
       }
-      if (buf.trim()) say(`  [${name}] ${buf.trim()}`);
+      if (buf.trim()) {
+        say(`  [${name}] ${buf.trim()}`);
+        onLine?.(buf.trim());
+      }
     };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (timeoutMs) {
+      timer = setTimeout(() => {
+        try {
+          p.kill();
+        } catch {}
+      }, timeoutMs);
+    }
     await Promise.all([pump(p.stdout), pump(p.stderr)]);
+    if (timer) clearTimeout(timer);
     ok = (await p.exited) === 0;
-    if (!ok) why = `exit ${p.exitCode} (target/train/${run}.log)`;
+    if (!ok) why = timer && timeoutMs && performance.now() - t >= timeoutMs ? `timed out after ${Math.round(timeoutMs / 1000)}s (target/train/${run}.log)` : `exit ${p.exitCode} (target/train/${run}.log)`;
   }
   const ms = Math.round(performance.now() - t);
   timings.push({ name, lane, ms, ok, detail: why });
@@ -314,10 +407,16 @@ async function mapsHealthy(say: (s: string) => void): Promise<void> {
   const client = httpClient();
   type Status = { maps: { map: string; state: string; enabled?: boolean }[] };
   const down = async () => ((await client.call("/api/v1/status", {})) as Status).maps.filter((m) => m.enabled !== false && m.state !== "online");
-  for (const m of await down()) {
-    say(`  [health] ${m.map} is ${m.state}; waiting for it to be ready`);
-    await client.call("/api/v1/wait", { map: m.map, until: "ready" });
-  }
+  const waiting = await down();
+  // Parallel waits with a per-map cap: serial awaits stacked every map's boot time.
+  const settled = await Promise.allSettled(
+    waiting.map(async (m) => {
+      say(`  [health] ${m.map} is ${m.state}; waiting for it to be ready`);
+      await withTimeout(client.call("/api/v1/wait", { map: m.map, until: "ready" }) as Promise<unknown>, HEALTH_WAIT_TIMEOUT_MS, `health wait for ${m.map}`);
+    }),
+  );
+  const failed = settled.flatMap((r, i) => (r.status === "rejected" ? [`${waiting[i]!.map}: ${(r.reason as Error).message}`] : []));
+  if (failed.length) throw new Error(`health waits failed: ${failed.join("; ")}`);
   const still = await down();
   if (still.length) throw new Error(`not online: ${still.map((m) => `${m.map} (${m.state})`).join(", ")}`);
 }
@@ -510,9 +609,12 @@ async function train(args: string[]): Promise<number> {
   say(`shipping ${lanes.join(", ")} (${why}) — server+panel+health || client`);
   const bun = process.execPath;
   const openark = join(wt, "tools", "openark.ts");
-  const childEnv = { ARK_LIVE_MAIN_WS: "1", CARGO_TARGET_DIR: join(mainRoot, "target") };
+  const childEnv = trainChildEnv(mainRoot);
 
   const serverLane = async (): Promise<boolean> => {
+    // Same-run dedup: capture the exact `ark` this run's `vps live` builds (`panel_bin:`) and hand
+    // it to `vps panel --bin` below, instead of a second full Boat cargo build (~95 s wasted).
+    let panelBin: string | null = null;
     if (lanes.includes("server")) {
       const serverArgs = rehearse ? ["vps", "live", "--testmap", testmap] : ["vps", "live", "--maps", "all"];
       const ok = await runStep({
@@ -527,11 +629,15 @@ async function train(args: string[]): Promise<number> {
         say,
         log,
         timings,
+        onLine: (line) => {
+          panelBin = parsePanelBin(line) ?? panelBin;
+        },
       });
       if (!ok) return false;
     }
     if (lanes.includes("panel")) {
-      const panelArgs = rehearse ? ["vps", "panel", "--dry-run"] : ["vps", "panel"];
+      if (lanes.includes("server") && !panelBin) say("  [panel] no panel_bin from `vps live` this run; panel builds its own ark on Boat");
+      const panelArgs = panelStepArgs({ rehearse, panelBin });
       const ok = await runStep({
         name: "panel",
         lane: "server",
@@ -570,7 +676,7 @@ async function train(args: string[]): Promise<number> {
     const clientArgs = rehearse
       ? ["app-release", "--bump", bump, "--full", "--rehearse", ...(ciRef ? ["--ci-ref", ciRef] : [])]
       : ["app-release", "--bump", bump];
-    return runStep({
+    const clientOk = await runStep({
       name: "client",
       lane: "client",
       sha,
@@ -582,6 +688,23 @@ async function train(args: string[]): Promise<number> {
       say,
       log,
       timings,
+    });
+    // Zero-lag cluster sync: the moment the client release is live, advance the cluster feed
+    // (`ARKPAYLOAD_i`) instead of waiting up to 10 min for the panel's interval check.
+    if (!shouldSyncClientFeed({ rehearse, skipClient, lanes, clientOk })) return clientOk;
+    return runStep({
+      name: "client-feed",
+      lane: "client",
+      sha,
+      run,
+      cwd: wt,
+      cmd: [bun, openark, ...clientFeedStepArgs()],
+      env: childEnv,
+      recordLedger: !rehearse,
+      say,
+      log,
+      timings,
+      timeoutMs: CLIENT_FEED_TIMEOUT_MS,
     });
   };
 
