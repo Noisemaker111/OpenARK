@@ -255,17 +255,26 @@ pub(crate) fn snapshot_tree(root: &Path) -> BTreeMap<String, String> {
 }
 
 pub(crate) fn write_test_signed_ase_payload(dir: &Path, version: u64, dll_bytes: &[u8], with_state: bool) {
+    use ed25519_dalek::{Signer, SigningKey};
     fs::create_dir_all(dir).unwrap();
+    let sk = SigningKey::from_bytes(&[7u8; 32]);
+    ark_patcher::payload_release::set_test_pubkey_override(Some(sk.verifying_key().to_bytes()));
     let sha = sha256_bytes(dll_bytes);
-    let sig = "ab".repeat(64);
+    let built_at = 1796900000u64;
+    let note = format!("test-signed-v{version}");
+    let msg = format!(
+        "ark-render-payload-v1\nversion={version}\nsha256={sha}\nsize={}\nabi=1\nmin_loader=1\nbuilt_at={built_at}\nnote={note}\n",
+        dll_bytes.len()
+    );
+    let sig: String = sk.sign(msg.as_bytes()).to_bytes().iter().map(|b| format!("{b:02x}")).collect();
     let manifest = serde_json::json!({
         "version": version,
         "sha256": sha,
         "size": dll_bytes.len() as u64,
         "abi": 1,
         "min_loader": 1,
-        "built_at": 1796900000u64,
-        "note": format!("test-signed-v{version}"),
+        "built_at": built_at,
+        "note": note,
         "sig": sig,
         "url": format!("/api/client/payload/v/{version}/dll"),
     });

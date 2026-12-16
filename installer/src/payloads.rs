@@ -443,7 +443,7 @@ fn verify_signed_ase_pair(version: u64, dll_path: &Path, manifest_path: &Path) -
     // verifier `ark-loader` and `payload_release` use, against the baked owner key. A bundle
     // with a forged/garbage signature fails here, at installer preflight, instead of staging
     // silently and degrading to stock ARK when the loader later refuses it at game boot.
-    crate::payload_release::verify_manifest(raw.as_bytes(), version, &crate::payload_release::owner_pubkey())
+    crate::payload_release::verify_manifest(raw.as_bytes(), version, &crate::payload_release::active_pubkey())
         .map_err(|e| {
             format!(
                 "ASE payload Ed25519 signature verification failed for {}: {e}",
