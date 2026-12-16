@@ -29,7 +29,7 @@ use ark_server_net::stock_layouts::{
 };
 use ark_server_net::trace::NetTraceWriter;
 use ark_world::World;
-use ark_world::store::{ObjectId, ObjectKind};
+use ark_world::store::{ObjectId, ObjectKind, SavedObjRef};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -43,6 +43,10 @@ pub enum PendingRpc {
         connection_id: u32,
         actor_guid: NetworkGuid,
         input: ServerMoveInput,
+    },
+    ServerSetRunning {
+        connection_id: u32,
+        running: bool,
     },
     ServerChat {
         connection_id: u32,
@@ -1351,7 +1355,13 @@ impl LiveDispatchers {
                         Some(name) => Some(R::DeleteFolder { name }),
                         None => { reject = Some("DeleteCustomFolder missing CFolderName".into()); None }
                     }
-                } else if rpc_name.contains("ViewRemoteInventory") || rpc_name.contains("ViewingInventory") {
+                } else if rpc_name == "ServerSetViewingInventory" {
+                    // Player toggled their own inventory UI (`I`): not a remote container open.
+                    if matches!(args.first(), Some(PropValue::Bool(false))) {
+                        self.open_remote_inventories.remove(&connection_id);
+                    }
+                    None
+                } else if rpc_name.contains("ViewRemoteInventory") {
                     need_remote = true;
                     is_view_remote = true;
                     Some(R::ViewRemoteInventory)
@@ -2028,6 +2038,7 @@ pub struct NetworkRuntime {
     pub world_singletons: WorldSingletonGuids,
     pub archetype_player_pawn: NetworkGuid,
     pub archetype_player_controller: NetworkGuid,
+    pub class_shooter_hud: NetworkGuid,
     pub archetype_dino: NetworkGuid,
     pub archetype_structure: NetworkGuid,
     pub archetype_game_state: NetworkGuid,
@@ -2280,7 +2291,20 @@ impl NetworkRuntime {
             "PlayerPawnTest_Male_C",
             Guid::ZERO,
         ).2;
-        let archetype_player_controller = stock_guids.shooter_player_controller_archetype;
+        // Stage 145: real cooked Blueprint `PlayerControllerBlueprint_C` + `ShooterHudBP_C`
+        // (matching `TestGameMode.uasset`). Bare C++ `ShooterHUD` leaves `HubWidgetClass = NULL`
+        // (crashing `AShooterHUD::GetOrCreateActiveHub+0xbc` the instant the player presses I)
+        // and omits hotbar/health/prompts/StructurePlacerBlueprint.
+        let archetype_player_controller = udp.net.guid_cache.register_class_and_archetype(
+            "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint",
+            "PlayerControllerBlueprint_C",
+            Guid::ZERO,
+        ).2;
+        let class_shooter_hud = udp.net.guid_cache.register_class_and_archetype(
+            "/Game/PrimalEarth/CoreBlueprints/ShooterHudBP",
+            "ShooterHudBP_C",
+            Guid::ZERO,
+        ).1;
         let archetype_dino = udp.net.guid_cache.register_class_and_archetype(
             "/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP",
             "Dino_Character_BP_C",
@@ -2319,6 +2343,7 @@ impl NetworkRuntime {
             world_singletons,
             archetype_player_pawn,
             archetype_player_controller,
+            class_shooter_hud,
             archetype_dino,
             archetype_structure,
             archetype_game_state,
@@ -2373,6 +2398,8 @@ impl NetworkRuntime {
         // `Array.h` assertions inside `AShooterCharacter::Tick` on real `ShooterGame.exe`).
         let mut reg = self.stock_guids;
         reg.shooter_character_archetype = self.archetype_player_pawn;
+        reg.shooter_player_controller_archetype = self.archetype_player_controller;
+        reg.shooter_hud_class = self.class_shooter_hud;
         self.udp
             .net
             .spawn_post_join_player(&reg, Some(self.world_singletons), cfg)
@@ -2669,7 +2696,9 @@ impl NetworkRuntime {
             item_archetype: cls_guid,
             item_id1: id1,
             item_id2: id2,
-            item_quantity: item.quantity.max(1),
+            // Stage 145: verified in `UPrimalItem::InitFromNetInfo @ 0x008af61a` (`inc eax`):
+            // `FItemNetInfo::ItemQuantity` is 0-based on the wire (`0` = 1 item, `N` = N+1 items).
+            item_quantity: item.quantity.saturating_sub(1),
             custom_item_id: 0,
             slot_index: slot_index.map(i32::from).unwrap_or(-1),
             creation_time: world_time,
@@ -2920,6 +2949,31 @@ impl NetworkRuntime {
                     );
                 }
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], [0.0; 3], [loc[3], loc[4], loc[5]]);
+                // Stage 145: attach stably-named `CharMoveComp` (for mounted dino movement)
+                // and `PrimalInventoryComponent` subobject (for F/E inventory access) using
+                // the exact subobject name from the `.ark` save.
+                if let Ok(move_guid) = self.udp.net.attach_subobject(
+                    guid,
+                    "CharacterMovementComponent",
+                    self.stock_guids.movement_component_class,
+                    "CharMoveComp",
+                    true,
+                ) {
+                    self.world_to_move_guid.insert(id, move_guid);
+                }
+                if let Some((inv_obj_id, subobj_name)) = find_actor_inventory_subobject(world, id)
+                    && let Ok(inv_guid) = self.udp.net.attach_subobject(
+                        guid,
+                        "PrimalInventoryComponent",
+                        self.stock_guids.inventory_component_class,
+                        &subobj_name,
+                        true,
+                    )
+                {
+                    self.world_to_inv_guid.insert(id, inv_guid);
+                    self.world_to_inv_guid.insert(inv_obj_id, inv_guid);
+                    self.inv_guid_to_world.insert(inv_guid, inv_obj_id);
+                }
                 self.world_to_net_guid.insert(id, guid);
                 self.net_guid_to_world.insert(guid, id);
             }
@@ -3002,6 +3056,22 @@ impl NetworkRuntime {
                         "OwningPlayerName",
                         PropValue::Str(owner_name),
                     );
+                }
+                // Stage 145: attach the container structure's stably-named `PrimalInventoryComponent`
+                // subobject (`PrimalInventoryBP_AnvilBench_C1`, `PrimalInventoryBP_Forge_C1`, etc.)
+                // so `ServerRequestActorItems(inv_guid)` resolves and streams all hydrated chest items.
+                if let Some((inv_obj_id, subobj_name)) = find_actor_inventory_subobject(world, id)
+                    && let Ok(inv_guid) = self.udp.net.attach_subobject(
+                        guid,
+                        "PrimalInventoryComponent",
+                        self.stock_guids.inventory_component_class,
+                        &subobj_name,
+                        true,
+                    )
+                {
+                    self.world_to_inv_guid.insert(id, inv_guid);
+                    self.world_to_inv_guid.insert(inv_obj_id, inv_guid);
+                    self.inv_guid_to_world.insert(inv_guid, inv_obj_id);
                 }
                 self.world_to_net_guid.insert(id, guid);
                 self.net_guid_to_world.insert(guid, id);
@@ -3219,8 +3289,9 @@ impl NetworkRuntime {
         );
     }
 
-    /// Synchronizes a player's live `UPrimalCharacterStatusComponent` values (health, stamina,
-    /// torpor, oxygen, food, water, weight) and `AShooterCharacter::ReplicatedCurrentHealth`.
+    /// Synchronizes a player's live `UPrimalCharacterStatusComponent` values (all 12 stats,
+    /// max/base/global/current, level, XP), `AShooterCharacter` health/torpor, and
+    /// `UPrimalInventoryComponent::MaxInventoryWeight`.
     pub fn sync_player_status(
         &mut self,
         connection_id: u32,
@@ -3231,6 +3302,7 @@ impl NetworkRuntime {
         };
         let cur = &status.current_values;
         let max = &status.max_values;
+        let base_max = &status.base_level_max_values;
         self.udp.net.set_actor_property(
             g.character,
             "ReplicatedCurrentHealth",
@@ -3246,22 +3318,139 @@ impl NetworkRuntime {
             "ReplicatedCurrentTorpor",
             PropValue::Float(cur[2]),
         );
-        let cur_names = [
+        self.udp.net.set_actor_property(
+            g.character,
+            "ReplicatedMaxTorpor",
+            PropValue::Float(max[2]),
+        );
+        self.udp.net.set_subobject_property(
+            g.character,
+            g.status_component,
+            "BaseCharacterLevel",
+            PropValue::Int32(status.base_character_level),
+        );
+        self.udp.net.set_subobject_property(
+            g.character,
+            g.status_component,
+            "ExtraCharacterLevel",
+            PropValue::UInt16(status.extra_character_level),
+        );
+        self.udp.net.set_subobject_property(
+            g.character,
+            g.status_component,
+            "ReplicatedExperiencePoints",
+            PropValue::Float(status.experience_points),
+        );
+        const MAX_NAMES: [&str; 12] = [
+            "MaxStatusValues",
+            "MaxStatusValues[1]",
+            "MaxStatusValues[2]",
+            "MaxStatusValues[3]",
+            "MaxStatusValues[4]",
+            "MaxStatusValues[5]",
+            "MaxStatusValues[6]",
+            "MaxStatusValues[7]",
+            "MaxStatusValues[8]",
+            "MaxStatusValues[9]",
+            "MaxStatusValues[10]",
+            "MaxStatusValues[11]",
+        ];
+        const GLOBAL_MAX_NAMES: [&str; 12] = [
+            "ReplicatedGlobalMaxStatusValues",
+            "ReplicatedGlobalMaxStatusValues[1]",
+            "ReplicatedGlobalMaxStatusValues[2]",
+            "ReplicatedGlobalMaxStatusValues[3]",
+            "ReplicatedGlobalMaxStatusValues[4]",
+            "ReplicatedGlobalMaxStatusValues[5]",
+            "ReplicatedGlobalMaxStatusValues[6]",
+            "ReplicatedGlobalMaxStatusValues[7]",
+            "ReplicatedGlobalMaxStatusValues[8]",
+            "ReplicatedGlobalMaxStatusValues[9]",
+            "ReplicatedGlobalMaxStatusValues[10]",
+            "ReplicatedGlobalMaxStatusValues[11]",
+        ];
+        const BASE_MAX_NAMES: [&str; 12] = [
+            "ReplicatedBaseLevelMaxStatusValues",
+            "ReplicatedBaseLevelMaxStatusValues[1]",
+            "ReplicatedBaseLevelMaxStatusValues[2]",
+            "ReplicatedBaseLevelMaxStatusValues[3]",
+            "ReplicatedBaseLevelMaxStatusValues[4]",
+            "ReplicatedBaseLevelMaxStatusValues[5]",
+            "ReplicatedBaseLevelMaxStatusValues[6]",
+            "ReplicatedBaseLevelMaxStatusValues[7]",
+            "ReplicatedBaseLevelMaxStatusValues[8]",
+            "ReplicatedBaseLevelMaxStatusValues[9]",
+            "ReplicatedBaseLevelMaxStatusValues[10]",
+            "ReplicatedBaseLevelMaxStatusValues[11]",
+        ];
+        const CUR_NAMES: [&str; 12] = [
             "ReplicatedCurrentStatusValues",
             "ReplicatedCurrentStatusValues[1]",
             "ReplicatedCurrentStatusValues[2]",
             "ReplicatedCurrentStatusValues[3]",
             "ReplicatedCurrentStatusValues[4]",
             "ReplicatedCurrentStatusValues[5]",
+            "ReplicatedCurrentStatusValues[6]",
+            "ReplicatedCurrentStatusValues[7]",
+            "ReplicatedCurrentStatusValues[8]",
+            "ReplicatedCurrentStatusValues[9]",
+            "ReplicatedCurrentStatusValues[10]",
+            "ReplicatedCurrentStatusValues[11]",
         ];
-        for (idx, name) in cur_names.iter().enumerate() {
+        const GLOBAL_CUR_NAMES: [&str; 12] = [
+            "ReplicatedGlobalCurrentStatusValues",
+            "ReplicatedGlobalCurrentStatusValues[1]",
+            "ReplicatedGlobalCurrentStatusValues[2]",
+            "ReplicatedGlobalCurrentStatusValues[3]",
+            "ReplicatedGlobalCurrentStatusValues[4]",
+            "ReplicatedGlobalCurrentStatusValues[5]",
+            "ReplicatedGlobalCurrentStatusValues[6]",
+            "ReplicatedGlobalCurrentStatusValues[7]",
+            "ReplicatedGlobalCurrentStatusValues[8]",
+            "ReplicatedGlobalCurrentStatusValues[9]",
+            "ReplicatedGlobalCurrentStatusValues[10]",
+            "ReplicatedGlobalCurrentStatusValues[11]",
+        ];
+        for idx in 0..12 {
+            // Weight (`idx == 7`) current value is carried weight, never max weight.
+            let cur_val = if idx == 7 { 0.0 } else { cur[idx] };
             self.udp.net.set_subobject_property(
                 g.character,
                 g.status_component,
-                name,
-                PropValue::Float(cur[idx]),
+                MAX_NAMES[idx],
+                PropValue::Float(max[idx]),
+            );
+            self.udp.net.set_subobject_property(
+                g.character,
+                g.status_component,
+                GLOBAL_MAX_NAMES[idx],
+                PropValue::Float(max[idx]),
+            );
+            self.udp.net.set_subobject_property(
+                g.character,
+                g.status_component,
+                BASE_MAX_NAMES[idx],
+                PropValue::Float(base_max[idx]),
+            );
+            self.udp.net.set_subobject_property(
+                g.character,
+                g.status_component,
+                CUR_NAMES[idx],
+                PropValue::Float(cur_val),
+            );
+            self.udp.net.set_subobject_property(
+                g.character,
+                g.status_component,
+                GLOBAL_CUR_NAMES[idx],
+                PropValue::Float(cur_val),
             );
         }
+        self.udp.net.set_subobject_property(
+            g.character,
+            g.inventory_component,
+            "MaxInventoryWeight",
+            PropValue::Float(max[7].max(100.0)),
+        );
     }
 
     /// Cleanly shuts down background A2S & RCON listener threads.
@@ -3279,6 +3468,70 @@ impl NetworkRuntime {
 /// Helper: appends every verified stock `FRepLayout` handle from `spec` that is not already in
 /// `reserved_handles`, preserving exact ascending wire handles while keeping `runtime.rs`
 /// positional slots (`properties[0..N]`) intact.
+/// Resolves an actor's backing `UPrimalInventoryComponent` `(ObjectId, leaf_subobject_name)`
+/// from `World`, checking the actor's `MyInventoryComponent` object-ref first (real `.ark`
+/// saves) and falling back to its owned `children_of` hierarchy (synthetic / delta-omitted saves).
+///
+/// The returned `leaf_subobject_name` (`names_of(inv_id)[0]`, e.g. `"PrimalInventory1"`,
+/// `"PrimalInventoryBP_AnvilBench_C1"`, `"PrimalInventoryBP_Forge_C1"`) matches the exact
+/// stably-named Blueprint default subobject on the client so `attach_subobject(..., true)`
+/// resolves via `StaticFindObject(Actor, Name)` instead of allocating a bare 0-slot component.
+pub fn find_actor_inventory_subobject(
+    world: &World,
+    actor_id: ObjectId,
+) -> Option<(ObjectId, String)> {
+    let leaf_name = |oid: ObjectId| -> Option<String> {
+        let leaf = world
+            .objects()
+            .names_of(oid)
+            .and_then(|chain| chain.first())
+            .map(|&r| world.names().resolve(r))
+            .filter(|s| !s.is_empty())?;
+        Some(leaf)
+    };
+
+    if let Some(SavedObjRef::Index(idx)) =
+        world
+            .objects()
+            .get_obj_ref(actor_id, world.names(), "MyInventoryComponent")
+        && idx >= 0
+    {
+        let resolved = world
+            .objects()
+            .resolve_save_index(idx)
+            .filter(|&oid| world.objects().is_active(oid))
+            .or_else(|| {
+                let direct = ObjectId { index: idx as u32, generation: 0 };
+                world.objects().is_active(direct).then_some(direct)
+            });
+        if let Some(inv_id) = resolved {
+            let name = leaf_name(inv_id).unwrap_or_else(|| "PrimalInventory1".to_string());
+            return Some((inv_id, name));
+        }
+    }
+
+    for child in world.objects().children_of(actor_id) {
+        if !world.objects().is_active(child) {
+            continue;
+        }
+        let cls_matches = world
+            .objects()
+            .class_of(child)
+            .map(|r| world.names().resolve(r).to_ascii_lowercase().contains("primalinventory"))
+            .unwrap_or(false);
+        let name_opt = leaf_name(child);
+        let name_matches = name_opt
+            .as_deref()
+            .map(|s| s.to_ascii_lowercase().contains("primalinventory"))
+            .unwrap_or(false);
+        if cls_matches || name_matches {
+            let name = name_opt.unwrap_or_else(|| "PrimalInventory1".to_string());
+            return Some((child, name));
+        }
+    }
+    None
+}
+
 fn append_remaining_stock_handles(
     b: &mut ark_server_net::replayout::RepLayoutBuilder,
     spec: &StockClassSpec,
@@ -4127,9 +4380,19 @@ fn register_core_ark_net_classes(
         udp.net.rpc_router.register("ShooterPlayerController", pc_noop_rpc, |_ctx, _args| Ok(()));
     }
 
-    udp.net
-        .rpc_router
-        .register("ShooterCharacter", "ServerSetRunning", |_ctx, _args| Ok(()));
+    {
+        let q = Arc::clone(&rpc_queue);
+        udp.net
+            .rpc_router
+            .register("ShooterCharacter", "ServerSetRunning", move |ctx, args| {
+                let running = matches!(args.first(), Some(PropValue::Bool(true)));
+                q.lock().unwrap().push_back(PendingRpc::ServerSetRunning {
+                    connection_id: ctx.connection_id,
+                    running,
+                });
+                Ok(())
+            });
+    }
     udp.net.rpc_router.register(
         "ShooterCharacter",
         "ServerClearSwitchingWeapon",
@@ -5457,6 +5720,94 @@ mod tests {
         assert_eq!(pc_cache.get_by_index(299).map(|f| f.name.as_str()), Some("ServerRequestActorItems"));
         let ps_cache = srv.udp.net.net_caches.get("ShooterPlayerState").unwrap();
         assert_eq!(ps_cache.get_by_index(85).map(|f| f.name.as_str()), Some("ServerRequestDinoOrderGroups"));
+
+        srv.a2s.stop();
+    }
+
+    #[test]
+    fn stage_145_hud_bp_and_remote_inventory_subobjects() {
+        let mut srv = NetworkRuntime::bind(
+            "127.0.0.1",
+            0,
+            0,
+            0,
+            false,
+            String::new(),
+            "OpenARK 145 Test".into(),
+            "TheIsland".into(),
+            "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+            None,
+            10,
+            true,
+            false,
+            &[],
+        )
+        .expect("bind NetworkRuntime");
+
+        // 1. Cooked Blueprint HUD + PlayerController (prevents HubWidgetClass == NULL crash on pressing I).
+        assert_eq!(
+            srv.udp.net.guid_cache.full_path(srv.class_shooter_hud).as_deref(),
+            Some("/Game/PrimalEarth/CoreBlueprints/ShooterHudBP.ShooterHudBP_C")
+        );
+        assert_eq!(
+            srv.udp.net.guid_cache.full_path(srv.archetype_player_controller).as_deref(),
+            Some("/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.Default__PlayerControllerBlueprint_C")
+        );
+
+        // 2. Dino + container structure with child PrimalInventoryComponent subobjects replicate
+        // stably-named CharMoveComp + exact PrimalInventoryComponent leaf names and populate lookup maps.
+        let mut vpaths = HashMap::new();
+        vpaths.insert("forge".into(), "/Game/PrimalEarth/Structures/Forge.uasset".into());
+        srv.set_class_vpaths(vpaths);
+        let mut world = World::new();
+        let dodo_id = world.spawn_actor("Dodo_Character_BP_C", [100.0, 200.0, 98.0, 0.0, 45.0, 0.0]);
+        let dodo_inv = world
+            .spawn_component(dodo_id, "PrimalInventoryComponent", "PrimalInventory1")
+            .expect("dodo inventory component");
+        let forge_id = world.spawn_actor("Forge_C", [300.0, 200.0, 98.0, 0.0, 0.0, 0.0]);
+        let forge_inv = world
+            .spawn_component(forge_id, "PrimalInventoryBP_Forge_C", "PrimalInventoryBP_Forge_C1")
+            .expect("forge inventory component");
+
+        assert_eq!(
+            find_actor_inventory_subobject(&world, dodo_id),
+            Some((dodo_inv, "PrimalInventory1".to_string()))
+        );
+        assert_eq!(
+            find_actor_inventory_subobject(&world, forge_id),
+            Some((forge_inv, "PrimalInventoryBP_Forge_C1".to_string()))
+        );
+
+        let mut gp = crate::gameplay_world::GameplayWorld::new(ark_gameplay::ServerRules::default());
+        gp.spawn_player_for_connection(
+            &mut world,
+            1,
+            76561198000000777,
+            "ChestTester".into(),
+            NetworkGuid(100),
+            NetworkGuid(101),
+            [0.0, 0.0, 98.0],
+        );
+
+        let replicated_count = srv.sync_nearby_world_actors(&world, &gp);
+        assert_eq!(replicated_count, 2);
+        assert!(srv.world_to_move_guid.contains_key(&dodo_id), "dino must attach CharMoveComp");
+        let dodo_inv_guid = *srv.world_to_inv_guid.get(&dodo_id).expect("dino inventory guid");
+        let forge_inv_guid = *srv.world_to_inv_guid.get(&forge_id).expect("forge inventory guid");
+        assert_eq!(srv.resolve_remote_inventory_world_id(dodo_inv_guid), Some(dodo_inv));
+        assert_eq!(srv.resolve_remote_inventory_world_id(forge_inv_guid), Some(forge_inv));
+        assert_eq!(
+            srv.udp.net.guid_cache.get(forge_inv_guid).map(|e| e.path_name.as_str()),
+            Some("PrimalInventoryBP_Forge_C1")
+        );
+
+        // 3. FItemNetInfo::ItemQuantity is 0-based on the wire (`UPrimalItem::InitFromNetInfo` adds +1).
+        let pick = ark_gameplay::inventory::PrimalItem::resource(1, "PrimalItem_WeaponStonePick_C", 1, 1, 2.0);
+        let net_pick = srv.build_item_net_info(&pick, Some(0), 10.0).expect("pick net info");
+        assert_eq!(net_pick.item_quantity, 0, "quantity 1 must encode as 0 on the wire");
+        let meat = ark_gameplay::inventory::PrimalItem::resource(2, "PrimalItemResource_Stone_C", 42, 100, 0.5);
+        let net_meat = srv.build_item_net_info(&meat, Some(5), 10.0).expect("stone net info");
+        assert_eq!(net_meat.item_quantity, 41, "quantity 42 must encode as 41 on the wire");
 
         srv.a2s.stop();
     }

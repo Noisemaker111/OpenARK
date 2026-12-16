@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
+  checkRepLayoutStructs,
   checkStructSchemas,
   classifyGenParam,
+  classifyPdbFieldType,
   classifyPdbType,
   demangleMsvcRpc,
   diffRpcsAgainstPdb,
   type EffectiveRpc,
+  type RepCmd,
 } from "./wire-pdb-lint.ts";
 
 describe("wire-pdb-lint", () => {
@@ -99,5 +102,19 @@ describe("wire-pdb-lint", () => {
       kind: "Struct",
       structName: "DinoOrderGroup",
     });
+    expect(classifyPdbFieldType("U32:1@bit0")).toBe("Bool");
+    expect(classifyPdbFieldType("TEnumAsByte<enum ENetRole>")).toBe("Byte");
+    expect(classifyPdbFieldType("TWeakObjectPtr<APrimalDinoCharacter,FWeakObjectPtr,FIndexToObject>")).toBe("Object");
+    expect(classifyPdbFieldType("TArray<FString,TSizedDefaultAllocator<32> >")).toBe("Array");
+  });
+
+  test("catches unresolved RepLayout structs while allowing UE4 FlattenedStruct sub-handles", () => {
+    const cmds: RepCmd[] = [
+      { cls: "ShooterPlayerState", handle: 83, name: "MyTribeData_5", prop_class: "ArrayProperty", detail: "-", array_inner_class: "StructProperty", array_inner_detail: "FlattenedStruct(11)" },
+      { cls: "PrimalStructure", handle: 99, name: "BrokenStruct", prop_class: "StructProperty", detail: "NoSuchStruct", array_inner_class: "-", array_inner_detail: "-" },
+    ];
+    const errs = checkRepLayoutStructs(cmds, new Set(["RepMovement"]));
+    expect(errs.length).toBe(1);
+    expect(errs[0]).toContain("NoSuchStruct");
   });
 });

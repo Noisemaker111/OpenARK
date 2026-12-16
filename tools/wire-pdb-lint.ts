@@ -542,6 +542,171 @@ export function checkRpcCallSites(
   return { checked, errors };
 }
 
+export interface RepCmd {
+  cls: string;
+  handle: number;
+  name: string;
+  prop_class: string;
+  detail: string;
+  array_inner_class: string;
+  array_inner_detail: string;
+}
+
+const CORE_REPLAYOUT_PDB_CHAINS: Record<string, string[]> = {
+  WorldSettings: ["AWorldSettings", "AInfo", "AActor"],
+  ShooterGameState: ["AShooterGameState", "AGameState", "AInfo", "AActor"],
+  DayCycleManager: ["ADayCycleManager", "AInfo", "AActor"],
+  ShooterPlayerController: ["AShooterPlayerController", "ABasePlayerController", "APlayerController", "AController", "AActor"],
+  ShooterPlayerState: ["AShooterPlayerState", "APlayerState", "AInfo", "AActor"],
+  ShooterCharacter: ["AShooterCharacter", "APrimalCharacter", "ACharacter", "APawn", "AActor"],
+  PrimalDinoCharacter: ["APrimalDinoCharacter", "APrimalCharacter", "ACharacter", "APawn", "AActor"],
+  PrimalStructure: ["APrimalStructure", "APrimalTargetableActor", "AActor"],
+  PrimalCharacterStatusComponent: ["UPrimalCharacterStatusComponent", "UActorComponent"],
+  PrimalInventoryComponent: ["UPrimalInventoryComponent", "UActorComponent"],
+  CharacterMovementComponent: ["UCharacterMovementComponent", "UPawnMovementComponent", "UNavMovementComponent", "UMovementComponent", "UActorComponent"],
+};
+
+/** Parse all `StockRepCmd` entries across `stock_layouts.rs`. */
+export function parseStockRepCmds(stockSrc: string): RepCmd[] {
+  const byConst = new Map<string, Omit<RepCmd, "cls">[]>();
+  for (const m of stockSrc.matchAll(/const ([A-Z0-9_]+_CMDS): &\[StockRepCmd\] = &\[([\s\S]*?)\];/g)) {
+    const list: Omit<RepCmd, "cls">[] = [];
+    for (const cm of m[2].matchAll(
+      /StockRepCmd\s*\{\s*handle:\s*(\d+),[^}]*name:\s*"([^"]*)",\s*prop_class:\s*"([^"]*)",\s*detail:\s*"([^"]*)",[^}]*array_inner_class:\s*"([^"]*)",\s*array_inner_detail:\s*"([^"]*)"/g,
+    )) {
+      list.push({
+        handle: Number(cm[1]),
+        name: cm[2],
+        prop_class: cm[3],
+        detail: cm[4],
+        array_inner_class: cm[5],
+        array_inner_detail: cm[6],
+      });
+    }
+    byConst.set(m[1], list);
+  }
+  const out: RepCmd[] = [];
+  for (const m of stockSrc.matchAll(/StockClassSpec\s*\{[^}]*short_name:\s*"([^"]+)"[^}]*cmds:\s*([A-Z0-9_]+_CMDS)/g)) {
+    for (const c of byConst.get(m[2]) || []) {
+      out.push({ cls: m[1], ...c });
+    }
+  }
+  return out;
+}
+
+/** Verify every `RepLayout` `StructProperty` / `Array<Struct>` resolves to a real schema. */
+export function checkRepLayoutStructs(cmds: RepCmd[], resolvedStructs: Set<string>): string[] {
+  const errors: string[] = [];
+  for (const c of cmds) {
+    if (c.prop_class === "StructProperty" && !resolvedStructs.has(c.detail)) {
+      errors.push(`REPLAYOUT_UNRESOLVED_STRUCT ${c.cls}::${c.name} (h=${c.handle}): StructProperty(${c.detail})`);
+    } else if (
+      c.prop_class === "ArrayProperty" &&
+      c.array_inner_class === "StructProperty" &&
+      !c.array_inner_detail.startsWith("FlattenedStruct(") &&
+      !resolvedStructs.has(c.array_inner_detail)
+    ) {
+      errors.push(`REPLAYOUT_UNRESOLVED_ARRAY_STRUCT ${c.cls}::${c.name} (h=${c.handle}): Array<${c.array_inner_detail}>`);
+    }
+  }
+  return errors;
+}
+
+/** Verify every literal `set_actor_property(..., "Prop", PropValue::...)` matches a real RepLayout field type. */
+export function checkSetActorPropertyCalls(srcDirs: string[], cmds: RepCmd[]): { checked: number; errors: string[] } {
+  const propKindsByName = new Map<string, Set<string>>();
+  for (const c of cmds) {
+    const k = classifyGenParam({ name: c.name, prop_class: c.prop_class, detail: c.detail }).kind;
+    const set = propKindsByName.get(c.name) || new Set<string>();
+    set.add(k);
+    propKindsByName.set(c.name, set);
+  }
+
+  let checked = 0;
+  const errors: string[] = [];
+  for (const dir of srcDirs) {
+    for (const f of readdirSync(dir).filter((x) => x.endsWith(".rs"))) {
+      const full = join(dir, f);
+      const text = readFileSync(full, "utf8");
+      const rel = relative(REPO, full).replace(/\\/g, "/");
+      const re = /\.set_actor_property\s*\(\s*[^,]+,\s*"([A-Za-z0-9_.[\]]+)"\s*,\s*(PropValue::[A-Za-z0-9_]+\s*\()/g;
+      for (const m of text.matchAll(re)) {
+        const propName = m[1];
+        const vk = propValueKind(m[2]);
+        const line = text.slice(0, m.index).split("\n").length;
+        checked++;
+        const allowed = propKindsByName.get(propName);
+        if (!allowed) {
+          errors.push(`SET_PROP_UNKNOWN ${rel}:${line} "${propName}" not found in any core stock RepLayout`);
+        } else if (vk && !allowed.has(vk)) {
+          errors.push(`SET_PROP_TYPE ${rel}:${line} "${propName}": passed ${vk}, RepLayout expects ${[...allowed].join("|")}`);
+        }
+      }
+    }
+  }
+  return { checked, errors };
+}
+
+export function classifyPdbFieldType(t: string): string {
+  if (t.includes(":1@bit") || t === "Bool8") return "Bool";
+  if (t === "UChar" || t === "Char" || t.startsWith("TEnumAsByte<") || t.startsWith("enum ")) return "Byte";
+  if (t === "Short" || t === "UShort") return "Int16";
+  if (t === "I32" || t === "U32" || t === "int" || t === "unsigned int") return "Int32";
+  if (t === "Quad" || t === "UQuad" || t.includes("__int64")) return "Int64";
+  if (t === "F32" || t === "float") return "Float";
+  if (t === "F64" || t === "double") return "Double";
+  if (t === "FString") return "Str";
+  if (t === "FName") return "Name";
+  if (t === "FText") return "Text";
+  if (t.endsWith("*") || t.startsWith("TSubclassOf<") || t.startsWith("TWeakObjectPtr<") || t.startsWith("TAssetPtr<")) return "Object";
+  if (t.startsWith("TArray<")) return "Array";
+  if (t.includes("[[")) return classifyPdbFieldType(t.split("[[")[0]);
+  return "Struct";
+}
+
+function checkRepLayoutsAgainstPdb(cmds: RepCmd[]): { matched: number; errors: string[] } {
+  const pdbCache = new Map<string, Map<string, string>>();
+  const getFields = (cpp: string): Map<string, string> => {
+    if (pdbCache.has(cpp)) return pdbCache.get(cpp)!;
+    const proc = Bun.spawnSync(["bun", "tools/openark.ts", "pdb", "client", "fields", cpp], {
+      cwd: REPO,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const map = new Map<string, string>();
+    for (const line of proc.stdout.toString().split(/\r?\n/)) {
+      const m = line.match(/^\s*\+0x[0-9a-f]+\s+(.+?)\s+([A-Za-z0-9_]+)(?:\s*:\s*bit\s*\d+\.\.\d+)?\s+\(/);
+      if (m) map.set(m[2], m[1].trim());
+    }
+    pdbCache.set(cpp, map);
+    return map;
+  };
+
+  let matched = 0;
+  const errors: string[] = [];
+  for (const [cls, chain] of Object.entries(CORE_REPLAYOUT_PDB_CHAINS)) {
+    const merged = new Map<string, string>();
+    for (const cpp of [...chain].reverse()) {
+      for (const [k, v] of getFields(cpp)) merged.set(k, v);
+    }
+    for (const c of cmds.filter((x) => x.cls === cls)) {
+      if (!c.name || c.name.includes(".")) continue;
+      // Flattened nested-struct array handles (e.g. MyPlayerDataStruct / MyTribeData) carry the struct name.
+      if (c.prop_class === "ArrayProperty" && merged.get(c.name)?.startsWith("F")) continue;
+      const base = c.name.replace(/\[\d+\]$/, "");
+      const pt = merged.get(base);
+      if (!pt) continue;
+      matched++;
+      const g = classifyGenParam({ name: c.name, prop_class: c.prop_class, detail: c.detail }).kind;
+      const b = classifyPdbFieldType(pt);
+      if (g !== b) {
+        errors.push(`REPLAYOUT_TYPE ${cls}::${c.name} (h=${c.handle}): stock=${c.prop_class}(${c.detail}) [${g}] vs PDB=${pt} [${b}]`);
+      }
+    }
+  }
+  return { matched, errors };
+}
+
 function findClientPdb(): string | null {
   const candidates = [
     process.env.ARK_DIR,
@@ -559,12 +724,19 @@ if (import.meta.main) {
   const genSrc = readFileSync(GEN_LAYOUTS, "utf8");
   const stockSrc = readFileSync(STOCK_LAYOUTS, "utf8");
   const { rpcs, superClassByShort, resolvedStructs } = parseEffectiveRpcs(genSrc, stockSrc);
+  const repCmds = parseStockRepCmds(stockSrc);
 
   const structErrors = checkStructSchemas(rpcs, resolvedStructs);
+  const repStructErrors = checkRepLayoutStructs(repCmds, resolvedStructs);
   const callSites = checkRpcCallSites(SERVER_SRC, rpcs, superClassByShort);
+  const propCalls = checkSetActorPropertyCalls(
+    [SERVER_SRC, join(REPO, "games", "evolved", "ark-server-net", "src")],
+    repCmds,
+  );
 
   const pdbPath = findClientPdb();
   let pdbMatched = 0;
+  let repPdbMatched = 0;
   let pdbErrors: string[] = [];
   if (pdbPath) {
     const proc = Bun.spawnSync(["bun", "tools/openark.ts", "pdb", "client", "search", "_Implementation"], {
@@ -599,14 +771,21 @@ if (import.meta.main) {
     const res = diffRpcsAgainstPdb(rpcs, pdbByKey, pdbByName);
     pdbMatched = res.matched;
     pdbErrors = pdbErrors.concat(res.errors);
+    const repRes = checkRepLayoutsAgainstPdb(repCmds);
+    repPdbMatched = repRes.matched;
+    pdbErrors = pdbErrors.concat(repRes.errors);
   }
 
-  const allErrors = [...structErrors, ...callSites.errors, ...pdbErrors];
+  const allErrors = [...structErrors, ...repStructErrors, ...callSites.errors, ...propCalls.errors, ...pdbErrors];
   if (allErrors.length > 0) {
-    console.error(`wire-pdb-lint: FAIL (${allErrors.length} errors across ${rpcs.length} RPCs, ${callSites.checked} call sites, ${pdbMatched} PDB-matched)`);
+    console.error(
+      `wire-pdb-lint: FAIL (${allErrors.length} errors across ${rpcs.length} RPCs, ${repCmds.length} RepCmds, ${callSites.checked} RPC call sites, ${propCalls.checked} prop writes, PDB=${pdbMatched} RPCs/${repPdbMatched} fields)`,
+    );
     for (const e of allErrors) console.error("  " + e);
     process.exit(1);
   }
-  const pdbNote = pdbPath ? `PDB=${pdbMatched} matched` : "PDB=skipped (no local ShooterGame.pdb)";
-  console.log(`wire-pdb-lint: PASS (${rpcs.length} RPCs, 0 unresolved structs, ${callSites.checked} call sites, ${pdbNote})`);
+  const pdbNote = pdbPath ? `PDB=${pdbMatched} RPCs + ${repPdbMatched} RepFields` : "PDB=skipped (no local ShooterGame.pdb)";
+  console.log(
+    `wire-pdb-lint: PASS (${rpcs.length} RPCs, ${repCmds.length} RepCmds, 0 unresolved structs, ${callSites.checked} RPC calls, ${propCalls.checked} prop writes, ${pdbNote})`,
+  );
 }

@@ -1544,8 +1544,6 @@ impl BootedServer {
             .and_then(|tid| self.gameplay.tribes.tribes.get(&tid))
             .map(|t| t.name.clone())
             .unwrap_or_default();
-        let base_level = 1 + restored.as_ref().map(|r| i32::from(r.extra_level)).unwrap_or(0);
-
         let guids = net.spawn_stock_post_join_player(&PostJoinPlayerConfig {
             connection_id,
             steam_id,
@@ -1558,7 +1556,7 @@ impl BootedServer {
             max_health: 100.0,
             current_health: 100.0,
             max_inventory_weight: 200.0,
-            base_character_level: base_level,
+            base_character_level: 1,
             include_unique_id: true,
         })?;
         net.player_guids.insert(connection_id, guids);
@@ -1581,6 +1579,12 @@ impl BootedServer {
             guids.character,
             spawn_pos,
         );
+        // Stage 145: push the survivor's restored `.arkprofile` level, XP, and all 12 rescaled
+        // stats (`MaxStatusValues`, `MaxInventoryWeight`, `ExtraCharacterLevel`, etc.) immediately
+        // so high-level players never spawn over-encumbered at Level-1 stats.
+        if let Some(p) = self.gameplay.players.get(&connection_id) {
+            net.sync_player_status(connection_id, &p.status);
+        }
         // Stage 88.47: seed this player's live FullInventory + combatant from their
         // restored `.ark` pawn + `.arkprofile` (saved items, hotbar, level/XP/points).
         crate::live_world_sync::hydrate_player_into_live(&self.world, &self.gameplay, connection_id, steam_id, &mut net.live);
@@ -1619,16 +1623,37 @@ impl BootedServer {
         let net_items: Vec<ark_server_net::replayout::ItemNetInfo> = if equipped_only {
             Vec::new()
         } else if let Some(rw_id) = remote_world_id {
-            self.gameplay
-                .inventories
-                .get(&rw_id)
-                .map(|inv| {
-                    inv.items
-                        .iter()
-                        .filter_map(|it| net.build_item_net_info(it, None, world_time))
-                        .collect()
-                })
-                .unwrap_or_default()
+            // Stage 145: read remote container/dino items from `net.live.container_inventories`
+            // first (where real `.ark` `OwnerInventory` items are hydrated), resolving either
+            // the inventory component `ObjectId` directly or via the owning actor's
+            // `MyInventoryComponent`, then falling back to `self.gameplay.inventories`.
+            let inv_obj_id = if net.live.container_inventories.contains_key(&rw_id) {
+                Some(rw_id)
+            } else {
+                crate::net_bridge::find_actor_inventory_subobject(&self.world, rw_id).map(|(oid, _)| oid)
+            };
+            let live_items = inv_obj_id
+                .and_then(|oid| net.live.container_inventories.get(&oid))
+                .map(|full| full.inv.items.clone())
+                .filter(|v| !v.is_empty());
+            if let Some(items) = live_items {
+                items
+                    .iter()
+                    .filter_map(|it| net.build_item_net_info(it, None, world_time))
+                    .collect()
+            } else {
+                self.gameplay
+                    .inventories
+                    .get(&rw_id)
+                    .or_else(|| inv_obj_id.and_then(|oid| self.gameplay.inventories.get(&oid)))
+                    .map(|inv| {
+                        inv.items
+                            .iter()
+                            .filter_map(|it| net.build_item_net_info(it, None, world_time))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            }
         } else if let Some(p) = self.gameplay.players.get(&connection_id) {
             p.inventory
                 .items
@@ -1727,6 +1752,15 @@ impl BootedServer {
             return Ok(());
         };
         match rpc {
+            PendingRpc::ServerSetRunning {
+                connection_id,
+                running,
+            } => {
+                if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                    p.is_running = running;
+                    p.movement.config.max_walk_speed = p.effective_max_walk_speed();
+                }
+            }
             PendingRpc::ServerMove {
                 connection_id,
                 actor_guid,
@@ -3521,6 +3555,9 @@ impl BootedServer {
                     }
                     _ => {
                         net.live.sync_net_guid_map(&net.net_guid_to_world);
+                        for (&ig, &oid) in &net.inv_guid_to_world {
+                            net.live.net_guid_to_world.insert(ig, oid);
+                        }
                         net.live.handle_stock_rpc(connection_id, &rpc_name, &args, sim_now);
                         crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
                     }
