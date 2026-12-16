@@ -70,18 +70,23 @@ fn pick_install(st: &GameStatus, tiny: bool, full: bool) -> Result<Install, Stri
 }
 
 /// The exact ShooterGame.exe arguments (no password; that travels in the join ticket).
+/// `-arkoffline` is passed only when the preflight handshake determined offline mode
+/// (remote feeds unreachable) — never unconditionally: an online launch must be able to
+/// fetch the payload the preflight just verified.
 pub fn game_args(
     prefs: launcher::Preferences,
     origin: Option<&str>,
     map: Option<&str>,
     server: Option<&Server>,
+    offline: bool,
 ) -> Vec<String> {
     let mut args = Vec::new();
     if let Some(m) = map {
         args.push(format!("{m}?listen"));
     }
-    // Payload self-updates are off: OpenARK.exe ships (and `repair` installs) the payload it expects.
-    args.push("-arkoffline".into());
+    if offline {
+        args.push("-arkoffline".into());
+    }
     if let Some(url) = origin {
         args.push(format!("-arkstream={url}"));
     }
@@ -114,12 +119,6 @@ fn tiny_not_ready(dir_valid: bool, missing: Option<&[String]>) -> String {
 
 fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>) -> Result<Started, String> {
     let st = inspect_status(&ctx.cfg, ctx.game);
-    if !st.integrity_issues.is_empty() {
-        return Err(format!(
-            "Patch files changed ({}). Run `OpenARK.exe verify`, then `OpenARK.exe repair`.",
-            st.integrity_warnings.join("; ")
-        ));
-    }
     let (root, origin) = match install {
         Install::Full => {
             if !st.perf_installed || !st.game_dir_valid {
@@ -142,6 +141,38 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
     // Only this install's ARK blocks a start: the accept rig runs its own copy next to the player's.
     if !process::pids_in(&ctx.game.win64_dir(&root), ctx.game.exe_name()).is_empty() {
         return Err("ARK is already running from this install. Run `OpenARK.exe stop` first.".into());
+    }
+    // Stage 130 mandatory pre-launch handshake: resolve, freshness-check, and auto-repair
+    // (or live-swap) the payload BEFORE spawning ShooterGame.exe. A stale/unpatched install
+    // is repaired here or refused with the exact blocked reason — never launched silently.
+    let (pf_game_dir, pf_stream_dir) = match install {
+        Install::Full => (Some(root.clone()), None),
+        Install::Tiny => (None, Some(root.clone())),
+    };
+    let report = super::preflight::ensure_launch_ready(&super::preflight::PreflightOptions {
+        game_dir: pf_game_dir,
+        stream_dir: pf_stream_dir,
+        tiny: install == Install::Tiny,
+        check_remote: true,
+        allow_stale: false,
+        server_wanted_payload: None,
+    });
+    if let Some(err) = report.loader_last_error.as_deref() {
+        crate::app_crash::note(format!("loader last-error.json: {err}"));
+    }
+    if !report.ok {
+        return Err(report.blocked_reason.unwrap_or_else(|| {
+            "Payload is stale/unpatched and could not be repaired. Run `OpenARK.exe verify`, then `OpenARK.exe repair`.".into()
+        }));
+    }
+    let offline = report.offline;
+    // Backstop: after any preflight repair the receipt integrity must be clean.
+    let st = inspect_status(&ctx.cfg, ctx.game);
+    if !st.integrity_issues.is_empty() {
+        return Err(format!(
+            "Patch files changed ({}). Run `OpenARK.exe verify`, then `OpenARK.exe repair`.",
+            st.integrity_warnings.join("; ")
+        ));
     }
     if !st.steam_running {
         let steam = st.steam_root.as_ref().map(|r| r.join("steam.exe")).filter(|p| p.is_file());
@@ -170,7 +201,8 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
         _ => None,
     };
     // Both passworded and blank-password joins travel in `openark-join-request.json` carrying `join_id`.
-    let args = game_args(prefs, origin.as_deref(), map, None);
+    // `-arkoffline` only when preflight found the feeds unreachable (offline mode), never unconditional.
+    let args = game_args(prefs, origin.as_deref(), map, None, offline);
     let spawned = process::spawn_detached_on(&exe, &args, &dir, desktop)?;
     if let (Some(s), Some(jid)) = (server, join_id.as_ref()) {
         let mode = match install {
@@ -501,9 +533,8 @@ mod tests {
         prefs.skip_intro = true;
         let server = &launcher::cluster()[1];
         assert_eq!(
-            game_args(prefs, Some("steam://depot/346111/7"), None, Some(server)),
+            game_args(prefs, Some("steam://depot/346111/7"), None, Some(server), false),
             [
-                "-arkoffline",
                 "-arkstream=steam://depot/346111/7",
                 "-NoBattlEye",
                 "-nosplash",
@@ -511,11 +542,16 @@ mod tests {
                 "-arkqport=27018"
             ]
         );
-        assert_eq!(game_args(prefs, None, Some("TheIsland"), None), ["TheIsland?listen", "-arkoffline", "-NoBattlEye", "-nosplash"]);
+        // Online launches never carry -arkoffline; offline (preflight-determined) ones do.
+        assert_eq!(game_args(prefs, None, Some("TheIsland"), None, false), ["TheIsland?listen", "-NoBattlEye", "-nosplash"]);
+        assert_eq!(
+            game_args(prefs, None, Some("TheIsland"), None, true),
+            ["TheIsland?listen", "-arkoffline", "-NoBattlEye", "-nosplash"]
+        );
         assert!(valid_map("TheIsland").is_ok());
         assert!(valid_map("The Island?x").is_err());
         let local = local_game("TheIsland", Some("1404697612,731604991")).unwrap();
-        assert_eq!(game_args(prefs, None, Some(&local), None)[0], "TheIsland?GameModIds=1404697612,731604991?listen");
+        assert_eq!(game_args(prefs, None, Some(&local), None, false)[0], "TheIsland?GameModIds=1404697612,731604991?listen");
         assert_eq!(local_game("TheIsland", None).unwrap(), "TheIsland");
         assert!(local_game("TheIsland", Some("1,x")).is_err() && local_game("TheIsland", Some("1,,2")).is_err());
     }

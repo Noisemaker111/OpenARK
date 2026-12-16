@@ -269,10 +269,11 @@ fn bundled_for_live_finds_the_exe_bundle_root_with_its_symbols() {
     let dll = b"payload-bytes";
     fs::write(ase.join("ark-payload/payload-v1014.dll"), dll).unwrap();
     fs::write(ase.join("ark-payload/payload-v1014.manifest.json"), signed_manifest(&sk, 1014, dll, 1)).unwrap();
-    // The root handed to stage_live is the one holding ark-payload/ and ark_symbols.bin (`ase/`).
-    let (src, code, sha) = bundled_for_live(Some(&root)).unwrap();
-    assert_eq!((src, code, sha), (ase.clone(), 1014, format!("{:x}", Sha256::digest(dll))));
-    // A tampered DLL fails closed (the loader would refuse it too).
+    // Stage 130: bundled payloads now get full Ed25519 verification against the baked owner
+    // key, so a foreign-signed bundle is rejected before staging (the test key is not the owner).
+    let err = bundled_for_live(Some(&root)).unwrap_err();
+    assert!(err.contains("Ed25519"), "foreign-signed bundle rejected: {err}");
+    // A tampered DLL fails closed too (the loader would refuse it too).
     fs::write(ase.join("ark-payload/payload-v1014.dll"), b"tampered-byte").unwrap();
     assert!(bundled_for_live(Some(&root)).is_err());
     let _ = fs::remove_dir_all(&root);

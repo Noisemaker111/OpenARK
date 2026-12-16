@@ -210,10 +210,8 @@ pub fn cache_root() -> Option<PathBuf> {
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = path.with_extension("partial");
-    fs::write(&tmp, bytes)
-        .and_then(|_| fs::rename(&tmp, path))
-        .map_err(|e| format!("Could not write {}: {e}", path.display()))
+    // Shared lock-safe atomic writer (never remove-then-rename; `.arkold` rollback on failure).
+    crate::patcher::write_atomic(path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))
 }
 
 /// Writes a verified payload into the cache and removes older cached pairs.

@@ -5,7 +5,8 @@
 //! `payload_release::select_payload`.
 
 use semver::Version;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 pub const VERSION: &str = env!("OPENARK_APP_VERSION");
 
@@ -40,7 +41,7 @@ pub struct ReleaseCandidate {
     pub payload: Option<crate::payload_release::PayloadRelease>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Release {
     pub tag_name: String,
     pub draft: bool,
@@ -50,7 +51,7 @@ pub struct Release {
     pub assets: Vec<Asset>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Asset {
     pub name: String,
     pub browser_download_url: String,
@@ -171,6 +172,87 @@ pub fn pick_newest(candidates: Vec<ReleaseCandidate>) -> Option<ReleaseCandidate
     best.map(|(_, candidate)| candidate)
 }
 
+/// Durable update-feed state (`%LOCALAPPDATA%\OpenARK\update-state.json`): the GitHub ETag +
+/// last release list (so a 304 after a restart never yields an empty list), the blocked-update
+/// tag (so a mislabeled exe is not retried every session), and the last-known-good payload/tag
+/// (so an offline preflight still knows its freshness target).
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct UpdateState {
+    #[serde(default)]
+    pub etag: Option<String>,
+    #[serde(default)]
+    pub blocked_update_tag: Option<String>,
+    #[serde(default)]
+    pub last_known_payload: Option<u64>,
+    #[serde(default)]
+    pub last_known_tag: Option<String>,
+    #[serde(default)]
+    pub releases: Vec<Release>,
+}
+
+/// `OPENARK_UPDATE_STATE_FILE` overrides (tests); otherwise
+/// `%LOCALAPPDATA%\OpenARK\update-state.json`; `None` when neither is available.
+pub fn update_state_path() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("OPENARK_UPDATE_STATE_FILE").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(p));
+    }
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK").join("update-state.json"))
+}
+
+pub fn load_update_state_at(path: &Path) -> UpdateState {
+    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+pub fn save_update_state_at(path: &Path, state: &UpdateState) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(state).map_err(|e| format!("update-state serialize: {e}"))?;
+    crate::patcher::write_atomic(path, &bytes)
+}
+
+pub fn load_update_state() -> UpdateState {
+    update_state_path().map(|p| load_update_state_at(&p)).unwrap_or_default()
+}
+
+pub fn save_update_state(state: &UpdateState) {
+    if let Some(path) = update_state_path() {
+        let _ = save_update_state_at(&path, state);
+    }
+}
+
+/// The tag a previous self-update was refused for (persisted across restarts).
+pub fn blocked_update_tag() -> Option<String> {
+    load_update_state().blocked_update_tag
+}
+
+pub fn persist_blocked_update_tag(tag: &str) {
+    let mut state = load_update_state();
+    state.blocked_update_tag = Some(tag.to_string());
+    save_update_state(&state);
+    crate::app_crash::note(format!("update blocked for tag {tag}; persisted to update-state.json"));
+}
+
+/// Last payload code seen known-good from the release feeds (offline freshness target).
+pub fn last_known_payload() -> Option<u64> {
+    load_update_state().last_known_payload
+}
+
+fn persist_last_known(candidate: &ReleaseCandidate) {
+    let mut state = load_update_state();
+    state.last_known_tag = Some(candidate.tag.clone());
+    if let Some(p) = candidate.payload.as_ref() {
+        state.last_known_payload = Some(state.last_known_payload.unwrap_or(0).max(p.code));
+    }
+    save_update_state(&state);
+}
+
+/// True when a `--version` (or similar) output names a version at least `tag`:
+/// the probe that refuses a mislabeled download before `self_replace`.
+pub fn version_matches_tag(output: &str, tag: &str) -> bool {
+    output.split_whitespace().any(|tok| {
+        let tok = tok.trim_matches(|c: char| c == ',' || c == ';' || c == '(' || c == ')');
+        parse_version(tok).is_ok() && update_took_effect(tag, tok)
+    })
+}
+
 #[cfg(windows)]
 fn update_agent(timeout_secs: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
@@ -198,28 +280,57 @@ static GITHUB_ETAG_CACHE: std::sync::Mutex<Option<GithubEtagCache>> = std::sync:
 
 #[cfg(windows)]
 fn fetch_github_cached(agent: &ureq::Agent) -> Result<Vec<Release>, String> {
-    let cached_etag = GITHUB_ETAG_CACHE
+    // Seed the in-memory cache from disk first (ETag + releases persist across restarts in
+    // update-state.json), so a 304 never resolves to an empty list after a restart.
+    {
+        let mut seed = false;
+        if let Ok(mut guard) = GITHUB_ETAG_CACHE.lock() {
+            if guard.is_none() {
+                let disk = load_update_state();
+                if disk.etag.is_some() || !disk.releases.is_empty() {
+                    *guard = Some(GithubEtagCache { etag: disk.etag, releases: disk.releases });
+                    seed = true;
+                }
+            }
+        }
+        let _ = seed;
+    }
+    let mut cached_etag = GITHUB_ETAG_CACHE
         .lock()
         .ok()
         .and_then(|g| g.as_ref().and_then(|c| c.etag.clone()));
-    let mut req = agent
-        .get(API)
-        .header("User-Agent", "OpenARK-launcher")
-        .header("Accept", "application/vnd.github+json");
-    if let Some(ref etag) = cached_etag {
-        req = req.header("If-None-Match", etag);
-    }
-    let mut resp = req.call().map_err(|e| match e {
-        ureq::Error::StatusCode(404) => "No published release available.".to_string(),
-        _ => "Update check unavailable.".to_string(),
-    })?;
-    if resp.status() == 304 {
-        return Ok(GITHUB_ETAG_CACHE
-            .lock()
-            .ok()
-            .and_then(|g| g.as_ref().map(|c| c.releases.clone()))
-            .unwrap_or_default());
-    }
+    let mut resp = loop {
+        let mut req = agent
+            .get(API)
+            .header("User-Agent", "OpenARK-launcher")
+            .header("Accept", "application/vnd.github+json");
+        if let Some(ref etag) = cached_etag {
+            req = req.header("If-None-Match", etag);
+        }
+        let resp = req.call().map_err(|e| match e {
+            ureq::Error::StatusCode(404) => "No published release available.".to_string(),
+            _ => "Update check unavailable.".to_string(),
+        })?;
+        if resp.status() == 304 {
+            let cached = GITHUB_ETAG_CACHE
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(|c| c.releases.clone()))
+                .unwrap_or_default();
+            if !cached.is_empty() {
+                return Ok(cached);
+            }
+            if cached_etag.is_none() {
+                return Ok(cached);
+            }
+            // 304 but nothing cached (disk state lost): drop the ETag and refetch once,
+            // instead of returning the old empty-list bug.
+            crate::app_crash::note("warning: GitHub 304 with empty cache; refetching release list without ETag");
+            cached_etag = None;
+            continue;
+        }
+        break resp;
+    };
     let next_etag = resp
         .headers()
         .get("etag")
@@ -235,9 +346,16 @@ fn fetch_github_cached(agent: &ureq::Agent) -> Result<Vec<Release>, String> {
         serde_json::from_slice(&data).map_err(|_| "Could not read release metadata.".to_string())?;
     if let Ok(mut guard) = GITHUB_ETAG_CACHE.lock() {
         *guard = Some(GithubEtagCache {
-            etag: next_etag,
+            etag: next_etag.clone(),
             releases: releases.clone(),
         });
+    }
+    // Persist ETag + release list (keeping blocked/last-known fields) across restarts.
+    {
+        let mut state = load_update_state();
+        state.etag = next_etag;
+        state.releases = releases.clone();
+        save_update_state(&state);
     }
     Ok(releases)
 }
@@ -245,11 +363,19 @@ fn fetch_github_cached(agent: &ureq::Agent) -> Result<Vec<Release>, String> {
 /// Every candidate in one GitHub release list: newer stable exe releases first, then the
 /// newest payload-only release above `payload_floor` (so an exe of the same tag wins a tie).
 pub fn candidates_from_list(releases: &[Release], current: &str, payload_floor: u64) -> Vec<ReleaseCandidate> {
-    let mut out: Vec<ReleaseCandidate> = releases
-        .iter()
-        .filter(|r| r.tag_name.starts_with('v') && !r.prerelease)
-        .filter_map(|r| select_github(r.clone(), current).ok().flatten())
-        .collect();
+    let mut out: Vec<ReleaseCandidate> = Vec::new();
+    for r in releases.iter().filter(|r| r.tag_name.starts_with('v') && !r.prerelease) {
+        match select_github(r.clone(), current) {
+            Ok(Some(c)) => out.push(c),
+            Ok(None) => {}
+            Err(e) => {
+                // Never silently drop a (possibly newest) malformed entry: log it loudly.
+                let msg = format!("warning: dropping malformed release entry {}: {e}", r.tag_name);
+                crate::app_crash::note(msg.clone());
+                eprintln!("{msg}");
+            }
+        }
+    }
     out.extend(crate::payload_release::select_payload(releases, payload_floor, current));
     out
 }
@@ -282,18 +408,78 @@ fn fetch(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> 
 /// whose code is above `payload_floor` (`payload_release::installed_floor`).
 #[cfg(windows)]
 pub fn check_available(payload_floor: u64) -> Result<Option<ReleaseCandidate>, String> {
-    let agent = update_agent(15);
+    check_available_within(payload_floor, 15)
+}
+
+/// [`check_available`] with a bounded network timeout (preflight uses 3 s so a launch never
+/// hangs on a dead feed; the persisted last-known-good state covers the offline case).
+#[cfg(windows)]
+pub fn check_available_within(payload_floor: u64, timeout_secs: u64) -> Result<Option<ReleaseCandidate>, String> {
+    let agent = update_agent(timeout_secs);
     let github = fetch_github_cached(&agent).map(|list| candidates_from_list(&list, VERSION, payload_floor));
     let site = (|| {
         let data = fetch(&agent, SITE_VERSION_JSON, 1024 * 1024)?;
         select_site(&data, VERSION)
     })();
-    match (github, site) {
+    let picked = match (github, site) {
         // Site first: on a tie the exe candidate wins over a payload of the same tag.
-        (Ok(g), Ok(s)) => Ok(pick_newest(s.into_iter().chain(g).collect())),
-        (Ok(g), Err(_)) => Ok(pick_newest(g)),
-        (Err(_), Ok(s)) => Ok(s),
-        (Err(e), _) => Err(e),
+        (Ok(g), Ok(s)) => pick_newest(s.into_iter().chain(g).collect()),
+        (Ok(g), Err(e)) => {
+            let msg = format!("warning: site version.json unusable ({e}); using GitHub releases");
+            crate::app_crash::note(msg.clone());
+            eprintln!("{msg}");
+            pick_newest(g)
+        }
+        (Err(e), Ok(s)) => {
+            let msg = format!("warning: GitHub release list unusable ({e}); using site version.json");
+            crate::app_crash::note(msg.clone());
+            eprintln!("{msg}");
+            s
+        }
+        (Err(e), _) => return Err(e),
+    };
+    if let Some(c) = picked.as_ref() {
+        persist_last_known(c);
+    }
+    Ok(picked)
+}
+
+/// Run the downloaded temp exe with `--version` (5 s bound) and require it to report at
+/// least the candidate tag — a mislabeled binary is refused before `self_replace`.
+#[cfg(windows)]
+fn probe_exe_version(exe: &Path, tag: &str) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(exe)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("downloaded exe would not run for its --version probe: {e}"))?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("downloaded exe --version probe timed out (expected {tag}); refused"));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => return Err(format!("downloaded exe --version probe failed: {e}")),
+        }
+    }
+    let out = child.wait_with_output().map_err(|e| format!("downloaded exe --version probe failed: {e}"))?;
+    let text = format!("{} {}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    if version_matches_tag(&text, tag) {
+        Ok(())
+    } else {
+        Err(format!(
+            "downloaded exe reports '{}', expected {tag}; refused as mislabeled",
+            text.trim().chars().take(120).collect::<String>()
+        ))
     }
 }
 
@@ -314,6 +500,12 @@ pub fn install_update(candidate: &ReleaseCandidate) -> Result<String, String> {
     let folder = tempfile::tempdir().map_err(|_| "Temporary folder unavailable".to_string())?;
     let exe = folder.path().join("OpenARK.exe");
     std::fs::write(&exe, bytes).map_err(|_| "Could not stage release".to_string())?;
+    // Probe before replacing ourselves: refuse a mislabeled binary (and remember the tag
+    // as blocked across restarts so we do not retry it every session).
+    if let Err(e) = probe_exe_version(&exe, &candidate.tag) {
+        persist_blocked_update_tag(&candidate.tag);
+        return Err(format!("{e}. Kept your current version."));
+    }
     self_replace::self_replace(&exe)
         .map_err(|_| "Unable to update. Your launcher may be read-only.".to_string())?;
     Ok(candidate.tag.clone())
@@ -505,6 +697,52 @@ mod tests {
         assert!(!update_took_effect("v0.2.0", "v0.0.0-dev+g1234abc"));
         assert!(!update_took_effect("v0.2.0", "v0.1.0+dev.3.g1234abc"));
         assert!(!update_took_effect("garbage", "v0.2.0"));
+    }
+
+    #[test]
+    fn update_state_persists_etag_blocked_tag_and_last_known_across_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("OpenARK").join("update-state.json");
+        let state = UpdateState {
+            etag: Some("W/\"abc123\"".into()),
+            blocked_update_tag: Some("v9.9.9".into()),
+            last_known_payload: Some(1017),
+            last_known_tag: Some("v0.1.17".into()),
+            releases: vec![release_for("v1.10.0", "OpenARK.exe")],
+        };
+        save_update_state_at(&path, &state).unwrap();
+        // A fresh load (next process start) sees every field — not an empty 304 list.
+        let loaded = load_update_state_at(&path);
+        assert_eq!(loaded.etag.as_deref(), Some("W/\"abc123\""));
+        assert_eq!(loaded.blocked_update_tag.as_deref(), Some("v9.9.9"));
+        assert_eq!(loaded.last_known_payload, Some(1017));
+        assert_eq!(loaded.last_known_tag.as_deref(), Some("v0.1.17"));
+        assert_eq!(loaded.releases.len(), 1);
+        assert_eq!(loaded.releases[0].tag_name, "v1.10.0");
+        // Missing/corrupt file loads as default, never panics.
+        assert_eq!(load_update_state_at(&dir.path().join("nope.json")).etag, None);
+    }
+
+    #[test]
+    fn version_probe_matching_refuses_mislabeled_exes() {
+        assert!(version_matches_tag("ark-patcher v1.2.0\n", "v1.2.0"));
+        assert!(version_matches_tag("ark-patcher 1.2.0", "v1.2.0"));
+        assert!(version_matches_tag("ark-patcher v1.3.0", "v1.2.0"));
+        assert!(!version_matches_tag("ark-patcher v0.1.0", "v1.2.0"), "older than tag: mislabeled");
+        assert!(!version_matches_tag("ark-patcher v0.0.0-dev+g1234abc", "v1.2.0"));
+        assert!(!version_matches_tag("not a version at all", "v1.2.0"));
+        assert!(!version_matches_tag("", "v1.2.0"));
+    }
+
+    #[test]
+    fn malformed_newest_release_is_dropped_but_older_valid_one_still_offers() {
+        // Newest (v2.0.0) has a bad digest; the older valid v1.10.0 must still be offered
+        // (and the drop is logged in candidates_from_list, not silent).
+        let mut bad = release_for("v2.0.0", "OpenARK.exe");
+        bad.assets[0].digest = Some("sha256:not-hex".into());
+        let good = release_for("v1.10.0", "OpenARK.exe");
+        let picked = pick_newest(candidates_from_list(&[bad, good], "v1.9.0", 0)).unwrap();
+        assert_eq!(picked.tag, "v1.10.0");
     }
 
     #[test]

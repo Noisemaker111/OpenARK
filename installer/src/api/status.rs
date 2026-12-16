@@ -42,18 +42,30 @@ pub struct StatusOut {
     pub status: GameStatus,
 }
 
+/// An install is fresh when its verified active payload is at least the bundled payload
+/// — receipt integrity alone no longer counts (a stale-but-valid receipt is not joinable).
+fn fresh_payload(win64: Option<&std::path::Path>, bundled: Option<u64>) -> bool {
+    let Some(w) = win64 else { return false };
+    let Ok(active) = crate::payloads::validate_installed_loader_state(&w.join("ark-payload")) else { return false };
+    bundled.map_or(true, |b| active >= b)
+}
+
 pub fn snapshot(ctx: &Ctx) -> StatusOut {
     let st = inspect_status(&ctx.cfg, ctx.game);
     let prefs = paths::read_prefs();
     let readiness = st.stream_readiness.as_ref();
     let tiny_ready = readiness.is_some_and(|r| r.runnable_ready);
     let full_ready = st.perf_installed && st.game_dir_valid;
+    let bundled = crate::payloads::bundled_payload_version(ctx.cfg.payload_dir_override.as_deref());
+    let full_fresh = fresh_payload(paths::full_win64(&st).as_deref(), bundled);
+    let tiny_fresh = fresh_payload(paths::tiny_win64(&st).as_deref(), bundled);
     StatusOut {
         app_version: crate::releases::VERSION.to_string(),
         game_running: crate::steam::process_running(ctx.game.exe_name()),
-        ready_to_join: st.integrity_issues.is_empty() && (tiny_ready || full_ready),
+        ready_to_join: st.integrity_issues.is_empty()
+            && ((tiny_ready && tiny_fresh) || (full_ready && full_fresh)),
         payload_versions: PayloadVersions {
-            bundled: crate::payloads::bundled_payload_version(ctx.cfg.payload_dir_override.as_deref()),
+            bundled,
             full: paths::full_win64(&st).and_then(|w| paths::active_payload_version(&w)),
             tiny: paths::tiny_win64(&st).and_then(|w| paths::active_payload_version(&w)),
         },

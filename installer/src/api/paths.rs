@@ -12,9 +12,16 @@ fn settings_dir() -> Option<PathBuf> {
 }
 
 /// Tiny folder the GUI remembered after the last Tiny Install (`tiny-folder.json`).
+/// Only honored while it still validates as a Tiny install
+/// ([`crate::patcher::is_valid_tiny_dir`]); a stale/deleted hint is logged and demoted to
+/// `None` so resolution falls through to the sibling `<steam_common>/ARK (Stream)` or a
+/// library scan instead of permanently overriding real discovery.
 pub fn saved_tiny_folder() -> Option<PathBuf> {
     let dir: PathBuf = serde_json::from_slice(&fs::read(settings_dir()?.join("tiny-folder.json")).ok()?).ok()?;
-    dir.is_absolute().then_some(dir)
+    if !dir.is_absolute() {
+        return None;
+    }
+    crate::patcher::validated_tiny_dir(&dir)
 }
 
 pub fn remember_tiny_folder(dir: &Path) -> Result<(), String> {

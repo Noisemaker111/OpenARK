@@ -3,23 +3,78 @@
 use super::steam::sync_steam_vdfs;
 use super::*;
 
-/// Write a file atomically in `dir` via sibling `.arktmp` + rename.
-pub(super) fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
+fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut backoff_ms = 50u64;
+    let mut last_err = None;
+    for attempt in 0..5 {
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last_err = Some(e);
+                if attempt < 4 {
+                    std::thread::sleep(std::time::Duration::from_millis(backoff_ms));
+                    backoff_ms = (backoff_ms * 2).min(400);
+                }
+            }
+        }
+    }
+    Err(last_err.expect("retry loop always runs"))
+}
+
+/// Commit `tmp` (already fully written + synced) over `dest` without ever leaving `dest`
+/// missing: `dest -> dest.arkold`, `tmp -> dest`, then delete `.arkold` best-effort. If the
+/// `tmp -> dest` rename fails, `.arkold` is restored to `dest` so the old file survives.
+fn commit_tmp(tmp: &Path, dest: &Path) -> Result<(), String> {
+    let old = dest.with_extension(format!(
+        "{}.arkold",
+        dest.extension().and_then(|e| e.to_str()).unwrap_or("tmp")
+    ));
+    let had_dest = dest.exists();
+    if had_dest {
+        rename_with_retry(dest, &old)
+            .map_err(|e| format!("Failed moving {} aside to {}: {e}", dest.display(), old.display()))?;
+    }
+    match rename_with_retry(tmp, dest) {
+        Ok(()) => {
+            if had_dest {
+                let _ = fs::remove_file(&old);
+            }
+            Ok(())
+        }
+        Err(e) => {
+            if had_dest {
+                let _ = rename_with_retry(&old, dest);
+            }
+            Err(format!("Failed committing {}: {e}", dest.display()))
+        }
+    }
+}
+
+/// Write a file atomically in `dir` via sibling `.arktmp` + fsync + rename. The destination is
+/// NEVER removed before the replacement is ready: on Windows a locked/in-use `dest` rename is
+/// retried with backoff, and a failed swap restores the previous file (see [`commit_tmp`]).
+pub(crate) fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
     if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
+        }
     }
     let tmp = dest.with_extension(format!(
         "{}.arktmp",
         dest.extension().and_then(|e| e.to_str()).unwrap_or("tmp")
     ));
-    fs::write(&tmp, bytes).map_err(|e| format!("Failed writing {}: {e}", tmp.display()))?;
-    if dest.exists() {
-        let _ = fs::remove_file(dest);
+    {
+        let mut f = fs::File::create(&tmp).map_err(|e| format!("Failed writing {}: {e}", tmp.display()))?;
+        f.write_all(bytes).and_then(|_| f.sync_all()).map_err(|e| format!("Failed writing {}: {e}", tmp.display()))?;
     }
-    fs::rename(&tmp, dest).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("Failed committing {}: {e}", dest.display())
-    })
+    match commit_tmp(&tmp, dest) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
 }
 
 /// Install or update a managed file inside `win64`, preserving any preexisting non-patcher file as `.ark-patcher.bak`.
@@ -115,11 +170,73 @@ fn install_stream_bytes(
     Ok(needs_write)
 }
 
-fn generate_ase_loader_state_json(version: u64) -> Vec<u8> {
+/// Loader state for a newly committed payload version. `prev_version` preserves the prior
+/// verified `active_version` so `ark-loader` always has a rollback target — upgrading
+/// v1017 -> v1018 records `prev_version: 1017`, never zeroed.
+fn generate_ase_loader_state_json_with_prev(version: u64, prev_version: u64) -> Vec<u8> {
+    let prev_version = if prev_version == version { 0 } else { prev_version };
     format!(
-        "{{\"highest_version\":{version},\"active_version\":{version},\"prev_version\":0,\"pending_probe\":0,\"failed_versions\":[]}}\n"
+        "{{\"highest_version\":{version},\"active_version\":{version},\"prev_version\":{prev_version},\"pending_probe\":0,\"failed_versions\":[]}}\n"
     )
     .into_bytes()
+}
+
+/// `(active_version, prev_version)` of the currently installed *verified* payload in
+/// `win64/ark-payload/state.json` (both 0 when absent/invalid). Only a payload that passes
+/// full verification counts as a rollback target.
+fn prior_verified_versions(win64: &Path) -> (u64, u64) {
+    let pdir = win64.join("ark-payload");
+    let Ok(active) = crate::payloads::validate_installed_loader_state(&pdir) else { return (0, 0) };
+    let prev = fs::read(pdir.join("state.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v["prev_version"].as_u64())
+        .unwrap_or(0);
+    (active, prev)
+}
+
+fn prev_for_upgrade(win64: &Path, new_version: u64) -> u64 {
+    let (active, prev) = prior_verified_versions(win64);
+    if active != 0 && active != new_version {
+        active
+    } else {
+        prev
+    }
+}
+
+/// `ShooterGame.exe` pids running from `win64` (another install's game never counts).
+fn running_game_pids(win64: &Path, game: Game) -> Vec<u32> {
+    crate::api::process::pids_in(win64, game.exe_name())
+}
+
+/// True when any staged loader (`d3d11.dll`) byte differs from the installed one — the file
+/// that cannot be replaced while the game holds it locked.
+fn loader_needs_swap(payloads: &[crate::payloads::ResolvedPayloadFile], win64: &Path) -> bool {
+    payloads.iter().filter(|p| p.dest_filename.eq_ignore_ascii_case("d3d11.dll")).any(|p| match fs::read(&p.source_path) {
+        Ok(bytes) => sha256_file(&win64.join("d3d11.dll")).map(|(h, _)| h != sha256_bytes(&bytes)).unwrap_or(true),
+        Err(_) => false,
+    })
+}
+
+/// If the game is running from `win64` and the loader itself must change, refuse with the pid
+/// and path named — never leave a half-patched install behind a locked `d3d11.dll`. When only
+/// the payload changes, the caller live-swaps it instead (`stage_live` / `swap-now.txt`).
+fn refuse_if_loader_locked(
+    payloads: &[crate::payloads::ResolvedPayloadFile],
+    win64: &Path,
+    game: Game,
+) -> Result<Vec<u32>, String> {
+    let pids = running_game_pids(win64, game);
+    if !pids.is_empty() && loader_needs_swap(payloads, win64) {
+        return Err(format!(
+            "{} (pid {}) is running from {} and d3d11.dll/the loader must change, but it is locked. \
+             Close ARK, or let the payload-only live swap update the game fixes without restarting.",
+            game.exe_name(),
+            pids[0],
+            win64.display()
+        ));
+    }
+    Ok(pids)
 }
 
 /// True when `rel_path` is a signed-payload file (`ark-payload/payload-v<N>.{dll,manifest.json}`,
@@ -315,6 +432,32 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
                 }
             }
         }
+        // Locked-game guard: a loader change while ShooterGame.exe runs from this Win64 is
+        // refused by name (pid + path); a payload-only change live-swaps via swap-now.txt.
+        let running_pids = refuse_if_loader_locked(&payloads, &win64, game)?;
+        let payload_ver_for_guard = payloads
+            .iter()
+            .find_map(|p| parse_signed_payload_version(p.dest_filename.strip_prefix("ark-payload/")?, ".dll"));
+        let mut live_swapped_payload = false;
+        if !running_pids.is_empty() {
+            if let (Some(ver), Some(src)) = (
+                payload_ver_for_guard,
+                payloads.iter().find(|p| p.dest_filename.starts_with("ark-payload/")).and_then(|p| p.source_path.parent().and_then(Path::parent).map(Path::to_path_buf)),
+            ) {
+                crate::payload_release::stage_live(&src, &win64, ver).map_err(|e| {
+                    format!(
+                        "{} (pid {}) is running from {}; live payload swap failed: {e}",
+                        game.exe_name(),
+                        running_pids[0],
+                        win64.display()
+                    )
+                })?;
+                live_swapped_payload = true;
+            }
+        }
+        // Preserve the prior verified active_version as the rollback target (prev_version).
+        let prior_prev = payload_ver_for_guard.map(|v| prev_for_upgrade(&win64, v)).unwrap_or(0);
+
         let mut staged_ase_payload_ver: Option<u64> = None;
         let mut staged_ase_state_json = false;
 
@@ -326,6 +469,9 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
                     staged_ase_state_json = true;
                 }
             }
+            if live_swapped_payload && p.dest_filename.starts_with("ark-payload/") {
+                continue;
+            }
             let bytes = fs::read(&p.source_path)
                 .map_err(|e| format!("Failed reading payload {}: {e}", p.source_path.display()))?;
             if install_managed_bytes(&mut receipt, &win64, &p.dest_filename, &bytes, PatchModule::Perf)? {
@@ -333,10 +479,14 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
             }
         }
 
-        if !staged_ase_state_json {
+        // Always commit generated loader state carrying prev_version (the prior verified
+        // active) rather than a bundle state.json that zeroes the rollback target. A live
+        // swap leaves state to the running loader that performs the swap.
+        let _ = staged_ase_state_json;
+        if !live_swapped_payload {
             if let Some(ver) = staged_ase_payload_ver {
                 let state_rel = "ark-payload/state.json";
-                let state_bytes = generate_ase_loader_state_json(ver);
+                let state_bytes = generate_ase_loader_state_json_with_prev(ver, prior_prev);
                 if install_managed_bytes(&mut receipt, &win64, state_rel, &state_bytes, PatchModule::Perf)? {
                     files_written.push(state_rel.to_string());
                 }
@@ -411,6 +561,29 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
             // 2b. Stage verified streaming runtime payloads (`d3d11.dll` + signed
             //     `ark-payload/` + `ark_symbols.bin`).
             let win64_prefix = "ShooterGame/Binaries/Win64";
+            let tiny_win64 = sdir.join(win64_prefix);
+            let running_pids = refuse_if_loader_locked(&payloads, &tiny_win64, game)?;
+            let payload_ver_for_guard = payloads
+                .iter()
+                .find_map(|p| parse_signed_payload_version(p.dest_filename.strip_prefix("ark-payload/")?, ".dll"));
+            let mut live_swapped_payload = false;
+            if !running_pids.is_empty() {
+                if let (Some(ver), Some(src)) = (
+                    payload_ver_for_guard,
+                    payloads.iter().find(|p| p.dest_filename.starts_with("ark-payload/")).and_then(|p| p.source_path.parent().and_then(Path::parent).map(Path::to_path_buf)),
+                ) {
+                    crate::payload_release::stage_live(&src, &tiny_win64, ver).map_err(|e| {
+                        format!(
+                            "{} (pid {}) is running from {}; live payload swap failed: {e}",
+                            game.exe_name(),
+                            running_pids[0],
+                            tiny_win64.display()
+                        )
+                    })?;
+                    live_swapped_payload = true;
+                }
+            }
+            let prior_prev = payload_ver_for_guard.map(|v| prev_for_upgrade(&tiny_win64, v)).unwrap_or(0);
             let mut staged_ase_payload_ver: Option<u64> = None;
             let mut staged_ase_state_json = false;
 
@@ -421,6 +594,11 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
                     } else if fname.eq_ignore_ascii_case("state.json") {
                         staged_ase_state_json = true;
                     }
+                }
+                if live_swapped_payload
+                    && (p.dest_filename.starts_with("ark-payload/") || p.dest_filename == "ark_symbols.bin")
+                {
+                    continue;
                 }
                 let bytes = fs::read(&p.source_path)
                     .map_err(|e| format!("Failed reading payload {}: {e}", p.source_path.display()))?;
@@ -436,10 +614,11 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
                 }
             }
 
-            if !staged_ase_state_json {
+            let _ = staged_ase_state_json;
+            if !live_swapped_payload {
                 if let Some(ver) = staged_ase_payload_ver {
                     let state_rel = format!("{win64_prefix}/ark-payload/state.json");
-                    let state_bytes = generate_ase_loader_state_json(ver);
+                    let state_bytes = generate_ase_loader_state_json_with_prev(ver, prior_prev);
                     if install_stream_bytes(
                         &mut s_receipt,
                         sdir,
@@ -455,8 +634,9 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
             // Drop receipt entries (and files) for superseded signed-payload versions:
             // the staged version above is now the only one state.json can point at, and
             // leftover entries for e.g. payload-v1010.* after a move to v1009 would make
-            // verify report "Missing stream file" (Stage 24.6 #3).
-            if let Some(ver) = staged_ase_payload_ver {
+            // verify report "Missing stream file" (Stage 24.6 #3). Skipped after a live swap:
+            // the running loader keeps its rollback target until it swaps.
+            if let Some(ver) = (!live_swapped_payload).then_some(staged_ase_payload_ver).flatten() {
                 let stale_keys: Vec<String> = s_receipt
                     .files
                     .iter()
@@ -830,7 +1010,69 @@ pub fn uninstall_modules(
 
 #[cfg(test)]
 mod tests {
-    use super::is_stale_signed_payload_rel;
+    use super::{
+        commit_tmp, generate_ase_loader_state_json_with_prev, is_stale_signed_payload_rel, write_atomic,
+    };
+    use std::fs;
+    use std::io::Write;
+
+    #[test]
+    fn write_atomic_replaces_in_place_and_leaves_no_scratch_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("nested").join("file.bin");
+        write_atomic(&dest, b"v1").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"v1");
+        write_atomic(&dest, b"v2-longer").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"v2-longer");
+        let leftovers: Vec<String> = fs::read_dir(dest.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(leftovers, ["file.bin"], "no .arktmp/.arkold remains: {leftovers:?}");
+    }
+
+    #[test]
+    fn write_atomic_rollback_preserves_dest_when_the_swap_cannot_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("payload.bin");
+        fs::write(&dest, b"known-good").unwrap();
+        // Block the dest -> .arkold move with a non-empty directory at the .arkold path:
+        // the commit must fail and the known-good dest must survive untouched.
+        let blocker = dir.path().join("payload.bin.arkold");
+        fs::create_dir_all(&blocker).unwrap();
+        fs::write(blocker.join("occupant"), b"x").unwrap();
+        let tmp = dir.path().join("payload.bin.arktmp");
+        {
+            let mut f = fs::File::create(&tmp).unwrap();
+            f.write_all(b"replacement").unwrap();
+            f.sync_all().unwrap();
+        }
+        assert!(commit_tmp(&tmp, &dest).is_err(), "swap blocked by .arkold occupant must fail");
+        assert_eq!(fs::read(&dest).unwrap(), b"known-good", "dest preserved on failed swap");
+        assert!(write_atomic(&dest, b"replacement").is_err());
+        assert_eq!(fs::read(&dest).unwrap(), b"known-good", "write_atomic never leaves dest missing");
+        // Also prove rollback when dest -> .arkold succeeds but tmp -> dest fails:
+        fs::remove_dir_all(&blocker).unwrap();
+        let missing_tmp = dir.path().join("does-not-exist.arktmp");
+        assert!(commit_tmp(&missing_tmp, &dest).is_err());
+        assert_eq!(fs::read(&dest).unwrap(), b"known-good", "rollback restores dest from .arkold");
+    }
+
+    #[test]
+    fn prev_version_is_preserved_across_a_payload_upgrade() {
+        // v1017 -> v1018: the prior verified active becomes the rollback target.
+        let s1018 = String::from_utf8(generate_ase_loader_state_json_with_prev(1018, 1017)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&s1018).unwrap();
+        assert_eq!(v["active_version"], 1018);
+        assert_eq!(v["highest_version"], 1018);
+        assert_eq!(v["prev_version"], 1017, "rollback target preserved, never zeroed on upgrade");
+        // Same-version reinstall keeps the recorded prev rather than naming itself.
+        let again = String::from_utf8(generate_ase_loader_state_json_with_prev(1018, 1018)).unwrap();
+        assert!(again.contains("\"prev_version\":0"), "self-prev collapses to 0: {again}");
+        // Fresh install: no prior.
+        let fresh = String::from_utf8(generate_ase_loader_state_json_with_prev(1018, 0)).unwrap();
+        assert!(fresh.contains("\"prev_version\":0"));
+    }
 
     #[test]
     fn stale_signed_payload_detection_is_scoped_to_other_versions() {
