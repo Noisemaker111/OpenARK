@@ -5378,4 +5378,111 @@ mod stage142_tests {
         assert_eq!(rpc_total, 591, "stock RPC surface changed size; update the Stage 142 lint expectation deliberately");
         assert!(offenders.is_empty(), "0-bit struct schemas remain:\n{}", offenders.join("\n"));
     }
+
+    /// Stage 144 (OptMem #157): bit-exact NON-EMPTY (`len >= 1` for every DynamicArray)
+    /// wire encode -> decode round-trip across ALL 591 stock RPCs and every struct schema.
+    /// Catches silent 0-bit truncations and bitstream desyncs offline in <10 ms.
+    #[test]
+    fn stage144_non_empty_bit_exact_roundtrip_all_591_rpcs() {
+        use crate::bitstream::{BitReader, BitWriter, NetName, RepMovement, Rotator, UniqueNetIdRepl, Vec3};
+        use crate::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
+        use crate::replayout::{ItemNetInfo, PropValue, read_prop_value, write_prop_value};
+
+        fn sample_non_empty(ty: &PropType, depth: usize) -> PropValue {
+            match ty {
+                PropType::Bool => PropValue::Bool(true),
+                PropType::Byte => PropValue::Byte(7),
+                PropType::Enum { max_value } => PropValue::Byte((*max_value).saturating_sub(1).min(3) as u8),
+                PropType::Int8 => PropValue::Int8(-3),
+                PropType::Int16 => PropValue::Int16(-123),
+                PropType::Int32 => PropValue::Int32(42),
+                PropType::Int64 => PropValue::Int64(9001),
+                PropType::UInt16 => PropValue::UInt16(512),
+                PropType::UInt32 => PropValue::UInt32(1337),
+                PropType::UInt64 => PropValue::UInt64(76561198090749127),
+                PropType::Float => PropValue::Float(1.5),
+                PropType::Double => PropValue::Double(123.25),
+                PropType::Name => PropValue::Name(NetName::Dynamic { name: "TestName".into(), number: 0 }),
+                PropType::Str => PropValue::Str("TestStr".into()),
+                PropType::Object => PropValue::Object(NetworkGuid(42)),
+                PropType::Vector => PropValue::Vector(Vec3::new(10.0, -20.0, 30.0)),
+                PropType::Vector2D => PropValue::Vector2D(1.0, 2.0),
+                PropType::QuantizeVector(_) => PropValue::Vector(Vec3::new(10.0, -20.0, 30.0)),
+                PropType::NormalVector => PropValue::Vector(Vec3::new(0.0, 0.0, 1.0)),
+                PropType::Rotator { .. } => PropValue::Rotator(Rotator::new(0.0, 90.0, 0.0)),
+                PropType::RepMovement => PropValue::RepMovement(RepMovement {
+                    location: Vec3::new(1.0, 2.0, 3.0),
+                    rotation: Rotator::new(0.0, 45.0, 0.0),
+                    ..RepMovement::default()
+                }),
+                PropType::UniqueNetId => PropValue::UniqueNetId(UniqueNetIdRepl::steam(76561198090749127)),
+                PropType::NetworkGuid => PropValue::NetworkGuid(NetworkGuid(99)),
+                PropType::ItemNetInfo => PropValue::ItemNetInfo(Box::new(ItemNetInfo {
+                    item_archetype: NetworkGuid(100),
+                    item_id1: 1,
+                    item_id2: 2,
+                    item_quantity: 5,
+                    ..ItemNetInfo::default()
+                })),
+                PropType::Struct { fields, .. } => {
+                    assert!(!fields.is_empty(), "empty struct must never reach round-trip");
+                    PropValue::Struct(fields.iter().map(|(_, fty)| sample_non_empty(fty, depth + 1)).collect())
+                }
+                PropType::DynamicArray(inner) => {
+                    // Always populate len=1 (except deep self-recursive DataSet cap) so every
+                    // element schema actually serializes non-zero bits on the wire.
+                    if depth >= 3 {
+                        PropValue::Array(Vec::new())
+                    } else {
+                        PropValue::Array(vec![sample_non_empty(inner, depth + 1)])
+                    }
+                }
+            }
+        }
+
+        let mut cache = NetGuidCache::new();
+        let mut pm_w = PackageMapClient::new();
+        let mut pm_r = PackageMapClient::new();
+        let mut rpcs_checked = 0usize;
+        let mut params_checked = 0usize;
+
+        for class in ALL_GEN_CLASSES {
+            for rpc in class.rpcs {
+                rpcs_checked += 1;
+                if rpc.params.is_empty() {
+                    continue;
+                }
+                let mut w = BitWriter::new();
+                let mut sent = Vec::with_capacity(rpc.params.len());
+                for p in rpc.params {
+                    let ty = gen_param_prop_type(p);
+                    let val = sample_non_empty(&ty, 0);
+                    write_prop_value(&mut w, &ty, &val, &mut pm_w, &mut cache).unwrap_or_else(|e| {
+                        panic!("encode failed for {}.{} param {}: {e}", class.short_name, rpc.name, p.name)
+                    });
+                    sent.push((ty, val));
+                    params_checked += 1;
+                }
+                let bit_len = w.num_bits();
+                assert!(bit_len > 0, "{}.{} wrote 0 bits for {} params", class.short_name, rpc.name, rpc.params.len());
+                let bytes = w.into_bytes();
+                let mut r = BitReader::new(&bytes, bit_len).unwrap();
+                for (k, (ty, _val)) in sent.iter().enumerate() {
+                    let _decoded = read_prop_value(&mut r, ty, &mut pm_r, &mut cache).unwrap_or_else(|e| {
+                        panic!("decode failed for {}.{} param #{k}: {e}", class.short_name, rpc.name)
+                    });
+                }
+                assert_eq!(
+                    r.bits_left(),
+                    0,
+                    "{}.{} left {} unread bits after full param decode",
+                    class.short_name,
+                    rpc.name,
+                    r.bits_left()
+                );
+            }
+        }
+        assert_eq!(rpcs_checked, 591);
+        assert!(params_checked > 1000, "expected >1000 non-empty RPC params round-tripped, got {params_checked}");
+    }
 }

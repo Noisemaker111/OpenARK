@@ -90,6 +90,21 @@ pub struct LivePlayer {
     pub engram_points_remaining: i32,
     pub server_moves_processed: u64,
     pub server_moves_corrected: u64,
+    pub is_running: bool,
+    pub move_diag_logged: u8,
+}
+
+impl LivePlayer {
+    /// Stock `PlayerPawnTest_Male_C` effective ground speed (`442 cm/s` base * `SpeedMultiplier`
+    /// * `1.65` when sprinting via `ServerSetRunning`).
+    pub fn effective_max_walk_speed(&self) -> f32 {
+        let speed_mult = self
+            .status
+            .display_max(ark_gameplay::status::Stat::SpeedMultiplier)
+            .clamp(0.5, 10.0);
+        let run_mult = if self.is_running { 1.65 } else { 1.0 };
+        442.0 * speed_mult * run_mult
+    }
 }
 
 /// Outcome of a crafting RPC (`ServerCraftItem`).
@@ -1305,9 +1320,17 @@ impl GameplayWorld {
         if let Some(ref r) = restored {
             status.extra_character_level = r.extra_level;
             status.experience_points = r.xp;
-            status.tamed_points = r.level_up_points;
+            // Stage 145: `CharacterStatus::rescale_max_stat` player branch (`status.rs:939`)
+            // applies `wild_points` (matching `apply_level_up` for `!is_dino`). Putting
+            // `.arkprofile` points in `tamed_points` left every restored survivor at Level-1 stats.
+            status.wild_points = r.level_up_points;
             status.rescale_all_max_stats(&self.rules.stat_multipliers);
             status.set_all_stats_to_max();
+            inventory.max_weight = status.max_values[ark_gameplay::status::Stat::Weight.index()].max(100.0);
+            movement.config.max_walk_speed = 442.0
+                * status
+                    .display_max(ark_gameplay::status::Stat::SpeedMultiplier)
+                    .clamp(0.5, 10.0);
             unlocked_engrams = r.unlocked_engrams.clone();
             engram_points_remaining = r.engram_points_remaining;
             let global_spoil = self.rules.global_spoiling_time_multiplier;
@@ -1364,6 +1387,8 @@ impl GameplayWorld {
             engram_points_remaining,
             server_moves_processed: 0,
             server_moves_corrected: 0,
+            is_running: false,
+            move_diag_logged: 0,
         };
         self.players.insert(connection_id, player);
 
@@ -1517,7 +1542,7 @@ impl GameplayWorld {
         // Update `.arkprofile` in memory with live level, XP, stat points, and learned engrams.
         let extra_level = p.status.extra_character_level;
         let xp = p.status.experience_points;
-        let level_pts = p.status.tamed_points;
+        let level_pts = p.status.wild_points;
         let engrams = p.unlocked_engrams.clone();
         let remaining_ep = p.engram_points_remaining;
         let player_name = p.player_name.clone();
@@ -2593,8 +2618,11 @@ impl GameplayWorld {
         server_now_secs: f64,
     ) -> Option<ReconcileOutcome> {
         let player = self.players.get_mut(&connection_id)?;
+        let old_loc = player.movement.location;
+        let max_walk = player.effective_max_walk_speed();
+        player.movement.config.max_walk_speed = max_walk;
         let world_time = world.clock().world_time_seconds();
-        let outcome = player.movement.server_move(
+        let mut outcome = player.movement.server_move(
             input,
             server_now_secs,
             world_time,
@@ -2602,9 +2630,73 @@ impl GameplayWorld {
             &self.net_move_config,
             physics,
         );
+        // Stage 145: Static `.umap` `PhysicsWorld` does not contain player-placed structures
+        // (foundations/ceilings/ramps/platforms) nor removed harvested rocks/trees. When a player
+        // walks on/near a placed structure or static `.umap` reports `start_penetrating`, accept
+        // physically speed-bounded client steps instead of trapping them in a zero-velocity
+        // `ClientVeryShortAdjustPosition` rubber-band loop.
+        if let ReconcileOutcome::Corrected { delta_time, .. } = outcome
+            && input.client_loc.is_finite()
+            && input.client_loc != ark_movement::server_move::SKIP_CLIENT_ERROR_CHECK_LOC
+        {
+            let step = input.client_loc - old_loc;
+            let dt_eff = delta_time.max(0.033);
+            let horiz = (step.x * step.x + step.y * step.y).sqrt();
+            let max_horiz = max_walk * 1.65 * dt_eff + 120.0;
+            let near_structure = input.client_movement_base.is_some()
+                || player.movement.current_floor.hit_result.start_penetrating
+                || physics.overlap_capsule(old_loc, player.movement.capsule)
+                || self.structures.values().any(|s| {
+                    let dx = s.location.x - input.client_loc.x;
+                    let dy = s.location.y - input.client_loc.y;
+                    let dz = s.location.z - input.client_loc.z;
+                    dx * dx + dy * dy < 450.0 * 450.0 && dz.abs() < 450.0
+                });
+            if near_structure && horiz <= max_horiz && step.z.abs() <= 350.0 {
+                player.movement.location = input.client_loc;
+                player.movement.velocity = step * (1.0 / dt_eff);
+                let (mode, custom) = MovementMode::unpack_network(input.client_movement_mode);
+                player.movement.set_movement_mode(mode, custom);
+                outcome = ReconcileOutcome::Accepted {
+                    delta_time,
+                    error_squared: 0.0,
+                    adjustment: ark_movement::server_move::ClientAdjustment::AckGoodMove {
+                        timestamp: input.timestamp,
+                    },
+                };
+            }
+        }
         player.server_moves_processed += 1;
         if matches!(outcome, ReconcileOutcome::Corrected { .. }) {
             player.server_moves_corrected += 1;
+        }
+        if matches!(
+            outcome,
+            ReconcileOutcome::Corrected { .. } | ReconcileOutcome::Rejected { .. }
+        ) && player.move_diag_logged < 5
+        {
+            player.move_diag_logged += 1;
+            let fl = player.movement.current_floor;
+            eprintln!(
+                "move_diag: cid={connection_id} outcome={outcome:?} accel=({:.1},{:.1},{:.1}) cli=({:.1},{:.1},{:.1}) srv=({:.1},{:.1},{:.1}) vel=({:.1},{:.1},{:.1}) mode={:?} floor=(blk={},walk={},pen={}) base={:?}",
+                input.in_accel.x,
+                input.in_accel.y,
+                input.in_accel.z,
+                input.client_loc.x,
+                input.client_loc.y,
+                input.client_loc.z,
+                player.movement.location.x,
+                player.movement.location.y,
+                player.movement.location.z,
+                player.movement.velocity.x,
+                player.movement.velocity.y,
+                player.movement.velocity.z,
+                player.movement.movement_mode,
+                fl.blocking_hit,
+                fl.is_walkable_floor(),
+                fl.hit_result.start_penetrating,
+                input.client_movement_base,
+            );
         }
         let loc = player.movement.location;
         let rot = player.movement.rotation;

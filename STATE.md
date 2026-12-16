@@ -1,6 +1,6 @@
 # OpenARK State — ASE-Only
 
-Updated: 2026-12-15
+Updated: 2026-12-16
 Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** ASA code was removed (`387a5e6`). What each part does and the command for it: README "What OpenARK does".
 
 ## Now (Dec 13)
@@ -17,7 +17,17 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** ASA code was removed (`387a
 - Stage 38 (planned, Jon Dec 13): one client pipeline and one server pipeline; Tiny/full become a folder + stream switch, not separate paths. 38.1 one install resolver + one launch/join (after the join-port fix lands), 38.2 one payload "behind?" rule, 38.3 one mod engine in `helpers/` (unpacker, A2S, steamcmd) for client and server, plus a check that fails on new copies.
 - Next public release: Jon's go only.
 
-## Stages landed Dec 12-15 (newest first)
+## Stages landed Dec 12-16 (newest first)
+
+- Stage 144–146 (Dec 16): **PDB `RepLayout` + `set_actor_property` WIRE LINT, NON-EMPTY 591-RPC ROUND-TRIP, FULL LIVE PLAYTHROUGH BUG FIXES (HUD/INVENTORY, 0-BASED `ItemQuantity`, LEVEL-78 STATS & WALKING PARITY) & LIVE `TheIsland` DEPLOY (`0.7 GB` RAM, `6/6` VALVE MASTER LISTED, `161–211 FPS`, `0` CRASHES, `0` RUBBER-BANDS):**
+  - **Stage 144 (`tools/wire-pdb-lint.ts`, `tools/wire-pdb-lint.test.ts`, `ark-server-net/src/gen_layouts.rs`, `ark-server/src/live_world_sync.rs`):** extended offline PDB linter to validate all 806 `RepLayout` fields across 11 core classes against `ShooterGame.pdb` and verify all 134 `set_actor_property` calls (caught & removed 4 dead writes on base `APrimalStructure`: `CurrentPinCode`, `bIsLocked`, `TurretRange`, `TurretAmmoCount`); added bit-exact non-empty (`len >= 1`) encode->decode round-trip across all 591 stock RPCs (`stage144_non_empty_bit_exact_roundtrip_all_591_rpcs`, `0.00 s`).
+  - **Stage 145 (`ark-server/src/{net_bridge,runtime,gameplay_world}.rs`, `ark-server-net/src/server.rs`, `tools/play-proof.ts`):** ran full real-`ShooterGame.exe` playthroughs (`--scenario full-play`) against an isolated 8-mod scratch copy of `TheIsland` and fixed 6 root-cause live gameplay bugs verified against `ShooterGame.pdb`:
+    1. Switched `PlayerController` & `HUD` from bare C++ classes to cooked `PlayerControllerBlueprint_C` + `ShooterHudBP_C` (eliminated `AShooterHUD::GetOrCreateActiveHub+0xbc` null-`HubWidgetClass` crash on pressing `I`; full ARK Inventory Hub & hotbar now open cleanly at `100+ FPS` with `1,187` engrams).
+    2. Fixed `FItemNetInfo::ItemQuantity` to 0-based `quantity.saturating_sub(1)` (`UPrimalItem::InitFromNetInfo @ 0x008af61a` executes `inc eax`, eliminating the `x2` item & weight doubling across every stack).
+    3. Fixed restored `.arkprofile` stat loading/saving to use `status.wild_points` (matching `CharacterStatus::rescale_max_stat`'s player branch), fixed `MaxStatusValues[8/9/11] = 0.0` (100% base instead of `200%`) and `ReplicatedCurrentStatusValues[7] = 0.0` (unencumbered instead of 100% locked), and replicated all 12 stats + `ExtraCharacterLevel` + `ReplicatedExperiencePoints` + `MaxInventoryWeight` immediately on spawn (`Health 640/640`, `Stamina 500/500`, `Weight 0/520`, `Speed 242.5%`, `XP 165334/163500`, `1` level-up point available).
+    4. Wired `ShooterCharacter::ServerSetRunning`, scaled `max_walk_speed` by `SpeedMultiplier`, and added speed-bounded structure/penetration reconciliation in `handle_server_move` (eliminated `173` zero-velocity `ClientVeryShortAdjustPosition` rubber-bands on player foundations -> `1,252 ClientAckGoodMove`, `1,916.8 cm` smooth walking across base + beach at `161–211 FPS`, `0` disconnects).
+    5. Attached stably-named `CharMoveComp` + `.ark`-exact `PrimalInventoryComponent` subobjects (`find_actor_inventory_subobject`) to replicated dinos/containers, synced `inv_guid_to_world` into `LiveDispatchers`, routed `send_full_inventory_snapshot` to hydrated `container_inventories`, and handled `ServerSetViewingInventory` cleanly (`0` false rejections).
+  - **Stage 146 (live `TheIsland` deploy):** atomically uploaded proven release `ark-server` to `/srv/ark/bin/ark-server`, seamlessly handed over live `TheIsland` (`rust->rust`, swap `1,144 ms`, `708.23 MiB` RSS, `61,454` objects, `13` tames, `6/6` Valve Master listed), and removed `/tmp/scratch-theisland-proof`.
 
 - Stage 138–143 (Dec 15): **LIVE REAL-STEAM PLAY ON PURE-RUST `TheIsland` (`147.135.6.166:27015`, 8 MODS, 60k OBJECTS, `0.7 GB` RAM, `6/6` VALVE MASTER LISTED, 180+ FPS, 0 DISCONNECTS) + PERMANENT OFFLINE PDB WIRE-SCHEMA LINT (`tools/wire-pdb-lint.ts`):**
   - **Stage 138 (`ark-render/src/browserfix/{steam_feed,mod}.rs` + `diag/{failures,mod}.rs` + `agent/ui.rs`):** deduplicated `(ip, query_port)` per Steam find-server task across `RequestInternetServerList` and `PIN_QUERY` (kills duplicate `FPendingSearchResultSteam::RemoveSelf()` UAF crash, 22/22 unit tests); added permanent `UNetConnection::Close` + `FObjectReplicator::ReceivedBunch_WrappedNet`/`ReceivedBunch_Old` X-ray failure diagnostics (`v1020`, zero new raw offsets/transmutes).

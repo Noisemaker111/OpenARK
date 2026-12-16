@@ -642,10 +642,10 @@ impl DedicatedNetServer {
             ("MaxStatusValues[5]", 100.0),  // Water
             ("MaxStatusValues[6]", 0.0),    // Temperature
             ("MaxStatusValues[7]", cfg.max_inventory_weight), // Weight
-            ("MaxStatusValues[8]", 1.0),    // MeleeDamageMultiplier
-            ("MaxStatusValues[9]", 1.0),    // SpeedMultiplier
+            ("MaxStatusValues[8]", 0.0),    // MeleeDamageMultiplier (0.0 = 100% display)
+            ("MaxStatusValues[9]", 0.0),    // SpeedMultiplier (0.0 = 100% display)
             ("MaxStatusValues[10]", 0.0),   // TemperatureFortitude
-            ("MaxStatusValues[11]", 1.0),   // CraftingSpeedMultiplier
+            ("MaxStatusValues[11]", 0.0),   // CraftingSpeedMultiplier (0.0 = 100% display)
         ];
         for (prop, val) in max_stats {
             self.set_subobject_property(character, status_component, prop, PropValue::Float(val));
@@ -664,11 +664,11 @@ impl DedicatedNetServer {
             ("ReplicatedCurrentStatusValues[4]", 100.0), // Food
             ("ReplicatedCurrentStatusValues[5]", 100.0), // Water
             ("ReplicatedCurrentStatusValues[6]", 0.0),   // Temperature
-            ("ReplicatedCurrentStatusValues[7]", cfg.max_inventory_weight), // Weight
-            ("ReplicatedCurrentStatusValues[8]", 1.0),
-            ("ReplicatedCurrentStatusValues[9]", 1.0),
+            ("ReplicatedCurrentStatusValues[7]", 0.0),   // Current carried weight (NOT max weight!)
+            ("ReplicatedCurrentStatusValues[8]", 0.0),
+            ("ReplicatedCurrentStatusValues[9]", 0.0),
             ("ReplicatedCurrentStatusValues[10]", 0.0),
-            ("ReplicatedCurrentStatusValues[11]", 1.0),
+            ("ReplicatedCurrentStatusValues[11]", 0.0),
         ];
         for (prop, val) in cur_stats {
             self.set_subobject_property(character, status_component, prop, PropValue::Float(val));

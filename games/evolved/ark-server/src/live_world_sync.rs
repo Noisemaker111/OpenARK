@@ -1443,16 +1443,10 @@ fn emit_inventory(
 type StructureSnapshot = (Option<i32>, bool, Option<(f32, i32)>, Option<NetworkGuid>);
 
 fn emit_structure(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid, e: &StructureClientEvent, snapshot: Option<StructureSnapshot>) -> bool {
-    if let Some((pin, locked, turret, Some(guid))) = snapshot {
-        if let Some(pin) = pin {
-            net.udp.net.set_actor_property(guid, "CurrentPinCode", PropValue::Int32(pin));
-        }
-        net.udp.net.set_actor_property(guid, "bIsLocked", PropValue::Bool(locked));
-        if let Some((range_cm, ammo)) = turret {
-            net.udp.net.set_actor_property(guid, "TurretRange", PropValue::Float(range_cm));
-            net.udp.net.set_actor_property(guid, "TurretAmmoCount", PropValue::Int32(ammo));
-        }
-    }
+    let _ = snapshot.as_ref().map(|(pin, locked, turret, _)| (pin, locked, turret));
+    // Note: `bIsLocked`/`CurrentPinCode` live on `APrimalStructureItemContainer` and
+    // `RangeSetting`/`NumBullets` live on `APrimalStructureTurret` (not base `APrimalStructure`),
+    // so do not call dead `set_actor_property` handles on base `PrimalStructure` here.
     match e {
         StructureClientEvent::Placed { structure_id } | StructureClientEvent::Demolished { structure_id, .. } => {
             // Stock multicast on the structure actor itself:
