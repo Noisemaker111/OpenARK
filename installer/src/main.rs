@@ -6,14 +6,26 @@ use ark_patcher::cli::{parse_args, run_cli, usage, LaunchMode};
 use std::process::ExitCode;
 
 #[cfg(windows)]
-fn attach_parent_console_if_needed() {
+fn std_handle_is_attached(std_id: windows_sys::Win32::System::Console::STD_HANDLE) -> bool {
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-    use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE};
+    use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_UNKNOWN};
+    use windows_sys::Win32::System::Console::GetStdHandle;
     unsafe {
-        let h = GetStdHandle(STD_OUTPUT_HANDLE);
-        if h.is_null() || h == INVALID_HANDLE_VALUE {
-            let _ = AttachConsole(ATTACH_PARENT_PROCESS);
-        }
+        let h = GetStdHandle(std_id);
+        !h.is_null() && h != INVALID_HANDLE_VALUE && GetFileType(h) != FILE_TYPE_UNKNOWN
+    }
+}
+
+#[cfg(windows)]
+fn attach_parent_console_if_needed() {
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    if std_handle_is_attached(STD_OUTPUT_HANDLE) || std_handle_is_attached(STD_ERROR_HANDLE) {
+        return;
+    }
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
     }
 }
 
