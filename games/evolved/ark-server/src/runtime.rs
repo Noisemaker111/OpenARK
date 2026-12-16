@@ -395,12 +395,14 @@ impl BootedServer {
             let tick_start = Instant::now();
             let sim_now = loop_started.elapsed().as_secs_f64();
 
-            // 1. Poll live UDP game socket, process control handshakes/RPCs, run replication.
+            // 1. Poll live UDP game socket and process control handshakes/events BEFORE replicating
+            //    so `PlayerJoined` always opens `WorldSettings -> DayCycleManager -> GameState ->
+            //    PlayerController -> PlayerState -> ShooterCharacter` before nearby world actors.
             let net_events = self
                 .network
                 .as_mut()
                 .expect("live network bound")
-                .poll_and_tick(dt_secs, sim_now)?;
+                .poll_incoming(sim_now)?;
             for ev in net_events {
                 match ev {
                     ServerEvent::PlayerJoined {
@@ -430,6 +432,13 @@ impl BootedServer {
             for rpc in pending_rpcs {
                 self.dispatch_pending_rpc(rpc, sim_now)?;
             }
+
+            // 2b. Run replication tick & flush queued initial player channels, possession RPCs,
+            //     and movement reconciliation replies on the same server frame.
+            self.network
+                .as_mut()
+                .expect("live network bound")
+                .tick_and_flush(dt_secs, sim_now)?;
 
             // 3. Process queued RCON commands against live authoritative state.
             let mut rcon_batch = Vec::new();
@@ -559,7 +568,7 @@ impl BootedServer {
             }
             let _ = fired_bp_timers;
 
-            self.sync_live_state_to_net();
+            self.sync_live_state_to_net(tick_num);
 
             if self.gameplay.save_requested {
                 self.gameplay.save_requested = false;
@@ -850,6 +859,8 @@ impl BootedServer {
             .map(|t| t.name.clone())
             .unwrap_or_default();
 
+        let controller_archetype = Some(net.archetype_player_controller);
+        let character_archetype = Some(net.archetype_player_pawn);
         let guids = net.spawn_stock_post_join_player(&PostJoinPlayerConfig {
             connection_id,
             steam_id,
@@ -864,6 +875,8 @@ impl BootedServer {
             max_inventory_weight: 200.0,
             base_character_level: 1,
             include_unique_id: true,
+            controller_archetype,
+            character_archetype,
         })?;
         net.player_guids.insert(connection_id, guids);
 
@@ -1118,12 +1131,16 @@ impl BootedServer {
         }
     }
 
-    fn sync_live_state_to_net(&mut self) {
+    fn sync_live_state_to_net(&mut self, tick_num: u64) {
         let Some(ref mut net) = self.network else {
             return;
         };
         let world_time = self.world.clock().world_time_seconds();
-        net.update_game_state(world_time);
+        // Match stock `AShooterGameState::NetUpdateFrequency = 1.0` instead of spamming 30 Hz
+        // `NetworkTime` / `DayTime` property updates on every server tick.
+        if tick_num == 0 || tick_num.is_multiple_of(30) {
+            net.update_game_state(world_time);
+        }
         for p in self.gameplay.players.values() {
             let loc = p.movement.location;
             let vel = p.movement.velocity;

@@ -16,6 +16,7 @@ use crate::bitstream::{NetName, Rotator, UniqueNetIdRepl, Vec3};
 use crate::control::{
     ARK_PROJECT_ID, ControlMessage, HandshakeConfig, HandshakeDriver, HandshakeEvent, HandshakeState,
 };
+use crate::gns::GnsServer;
 use crate::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
 use crate::packet::{
     ARK_BUILD_ID, Bunch, CONTROL_CHANNEL_INDEX, ChannelType, NetConnection, parse_ark_preconnect,
@@ -70,6 +71,12 @@ pub struct PostJoinPlayerConfig {
     pub max_inventory_weight: f32,
     pub base_character_level: i32,
     pub include_unique_id: bool,
+    /// Optional Blueprint archetype override for `AShooterPlayerController`
+    /// (e.g. `/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.Default__PlayerControllerBlueprint_C`).
+    pub controller_archetype: Option<NetworkGuid>,
+    /// Optional Blueprint archetype override for `AShooterCharacter`
+    /// (e.g. `/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male.Default__PlayerPawnTest_Male_C`).
+    pub character_archetype: Option<NetworkGuid>,
 }
 
 /// NetGUIDs created by [`DedicatedNetServer::spawn_world_singletons`].
@@ -207,6 +214,8 @@ pub struct DedicatedNetServer {
     next_client_id: u32,
     pub chat_log: Vec<String>,
     pub sim_time: f64,
+    /// Valve GameNetworkingSockets v5 (`FSocketSteamOpenSource`) transport for stock clients.
+    pub gns: GnsServer,
     /// Optional structured JSONL wire tracer (`--net-trace <jsonl>`).
     pub trace: Option<Arc<NetTraceWriter>>,
 }
@@ -226,6 +235,7 @@ impl DedicatedNetServer {
             next_client_id: 1,
             chat_log: Vec::new(),
             sim_time: 0.0,
+            gns: GnsServer::new(0),
             trace: None,
         }
     }
@@ -302,7 +312,15 @@ impl DedicatedNetServer {
             .get(class_name)
             .ok_or_else(|| format!("subobject class {class_name} not registered"))?;
         let properties = layout.default_values();
-        let sub_guid = self.guid_cache.assign_dynamic(actor_guid, component_name);
+        // Default subobjects (`CreateDefaultSubobject`, `IsNameStableForNetworking() == true`)
+        // carry a static (odd) NetGUID with `Outer = actor_guid` so `UPackageMapClient::InternalLoadObject`
+        // resolves them via `StaticFindObjectFast(Outer, Name)` to the spawned actor's real components
+        // instead of constructing stray unattached duplicates.
+        let sub_guid = if stably_named {
+            self.guid_cache.get_or_assign_static(actor_guid, component_name, None)
+        } else {
+            self.guid_cache.assign_dynamic(actor_guid, component_name)
+        };
         let actor = self
             .actors
             .get_mut(&actor_guid)
@@ -442,9 +460,15 @@ impl DedicatedNetServer {
         cfg: &PostJoinPlayerConfig,
     ) -> Result<PostJoinPlayerGuids, String> {
         let cid = cfg.connection_id;
+        let pc_archetype = cfg
+            .controller_archetype
+            .unwrap_or(reg.shooter_player_controller_archetype);
+        let char_archetype = cfg
+            .character_archetype
+            .unwrap_or(reg.shooter_character_archetype);
         let pc = self.spawn_actor(
             "ShooterPlayerController",
-            reg.shooter_player_controller_archetype,
+            pc_archetype,
             format!("ShooterPlayerController_{cid}"),
             cfg.spawn_location,
             cfg.spawn_rotation,
@@ -458,7 +482,7 @@ impl DedicatedNetServer {
         )?;
         let character = self.spawn_actor(
             "ShooterCharacter",
-            reg.shooter_character_archetype,
+            char_archetype,
             format!("ShooterCharacter_{cid}"),
             cfg.spawn_location,
             cfg.spawn_rotation,
@@ -469,21 +493,21 @@ impl DedicatedNetServer {
             "PrimalCharacterStatusComponent",
             reg.status_component_class,
             "MyCharacterStatusComponent",
-            false,
+            true,
         )?;
         let inventory_component = self.attach_subobject(
             character,
             "PrimalInventoryComponent",
             reg.inventory_component_class,
             "MyInventoryComponent",
-            false,
+            true,
         )?;
         let movement_component = self.attach_subobject(
             character,
             "CharacterMovementComponent",
             reg.movement_component_class,
             "CharMoveComp",
-            false,
+            true,
         )?;
 
         // Configure relevancy & priorities matching UE 4.5 initial replication order:
@@ -801,10 +825,61 @@ impl DedicatedNetServer {
             .count()
     }
 
-    /// Feeds one incoming UDP datagram from `peer`, processes control messages / RPCs / ACKs,
-    /// and returns `(outgoing_packets, server_events)`.
+    /// Feeds one incoming UDP datagram from `peer`, unwrapping Valve GameNetworkingSockets v5
+    /// (`FSocketSteamOpenSource`) if present, processes control messages / RPCs / ACKs, and
+    /// returns `(outgoing_packets, server_events)`.
     #[allow(clippy::type_complexity)]
     pub fn on_udp_packet(
+        &mut self,
+        peer: SocketAddr,
+        raw: &[u8],
+        now_secs: f64,
+    ) -> Result<(Vec<(SocketAddr, Vec<u8>)>, Vec<ServerEvent>), String> {
+        self.sim_time = now_secs;
+
+        if self.gns.is_gns_packet(peer, raw) {
+            let outcome = self.gns.on_datagram(peer, raw, now_secs, &self.trace)?;
+            let mut out_packets = outcome.wire_replies;
+            let mut events = Vec::new();
+            if outcome.closed
+                && let Some(cid) = self.addr_to_client.remove(&peer)
+            {
+                self.clients.remove(&cid);
+                self.scheduler.remove_connection(cid);
+                events.push(ServerEvent::PlayerDisconnected {
+                    connection_id: cid,
+                    reason: "GNS peer closed connection".into(),
+                });
+            }
+            for ue_raw in outcome.payloads {
+                match self.on_ue_packet(peer, &ue_raw, now_secs) {
+                    Ok((ue_out, evs)) => {
+                        events.extend(evs);
+                        for (to, pkt) in ue_out {
+                            for wrapped in self.gns.wrap_outgoing(to, pkt, now_secs) {
+                                out_packets.push((to, wrapped));
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        self.emit_trace(
+                            &NetTraceRecord::new(now_secs, TraceDir::In, "error")
+                                .with_peer(peer)
+                                .with_bytes(ue_raw.len())
+                                .with_hex_prefix(&ue_raw, 64)
+                                .with_error(format!("gns_inner_ue: {e}")),
+                        );
+                    }
+                }
+            }
+            return Ok((out_packets, events));
+        }
+
+        self.on_ue_packet(peer, raw, now_secs)
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn on_ue_packet(
         &mut self,
         peer: SocketAddr,
         raw: &[u8],
@@ -1184,13 +1259,47 @@ impl DedicatedNetServer {
                 )?;
             }
             let mut scratch_props = self.actors.get(&actor_guid).unwrap().properties.clone();
+            let is_gns_client = self.gns.peer_steam_id(peer).is_some();
             while r.bits_left() >= 2 {
-                let hdr = crate::actor_channel::ContentBlockHeader::read_from(
-                    &mut r,
+                // Stock UE 4.5 `UActorChannel::WriteContentBlockHeader` (`0x1424fd870`) omits
+                // `bStablyNamed` / `SubObjClass` on Client -> Server subobject RPCs (`IsServer() == false`).
+                // On GNS (real `ShooterGame.exe`) always use the stock client->server reader; on raw
+                // loopback/test peers try stock client->server first and fall back to the full header
+                // only when a test bunch carries server-style subobject framing.
+                let mut r_try = r.clone();
+                let hdr_try = crate::actor_channel::ContentBlockHeader::read_from_client(
+                    &mut r_try,
                     actor_guid,
                     &mut client.package_map,
-                    &mut self.guid_cache,
-                )?;
+                );
+                let use_client_hdr = if is_gns_client {
+                    true
+                } else if let Ok(h) = hdr_try {
+                    if h.is_actor {
+                        true
+                    } else if let Ok(pb) = r_try.read_int_packed() {
+                        let pb = pb as usize;
+                        pb > 0 && pb <= r_try.bits_left() && r_try.bits_left() - pb < 8
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                let hdr = if use_client_hdr {
+                    crate::actor_channel::ContentBlockHeader::read_from_client(
+                        &mut r,
+                        actor_guid,
+                        &mut client.package_map,
+                    )?
+                } else {
+                    crate::actor_channel::ContentBlockHeader::read_from(
+                        &mut r,
+                        actor_guid,
+                        &mut client.package_map,
+                        &mut self.guid_cache,
+                    )?
+                };
                 if hdr.is_deleted_subobject() {
                     continue;
                 }
@@ -1573,7 +1682,14 @@ impl DedicatedNetServer {
             }
         }
 
-        Ok(outgoing)
+        let mut wire_out = Vec::with_capacity(outgoing.len());
+        for (peer, pkt) in outgoing {
+            for wrapped in self.gns.wrap_outgoing(peer, pkt, now_secs) {
+                wire_out.push((peer, wrapped));
+            }
+        }
+        wire_out.extend(self.gns.flush_pending_acks(now_secs));
+        Ok(wire_out)
     }
 
     /// Synchronizes current joined players and active mods into an [`A2sState`] snapshot.
@@ -1659,9 +1775,10 @@ impl UdpGameServer {
         self.socket.local_addr()
     }
 
-    /// Drains all waiting UDP datagrams, dispatches control/RPCs, runs one replication tick,
-    /// and transmits all resulting UDP packets.
-    pub fn poll_and_tick(&mut self, dt: f64, now_secs: f64) -> Result<Vec<ServerEvent>, String> {
+    /// Drains all waiting UDP datagrams and dispatches control/RPCs without running actor
+    /// replication yet. Callers should process returned `PlayerJoined` / RPC events (spawning
+    /// player controllers and queuing possession RPCs) before calling [`Self::tick_and_flush`].
+    pub fn poll_incoming(&mut self, now_secs: f64) -> Result<Vec<ServerEvent>, String> {
         let mut buf = [0u8; 4096];
         let mut events = Vec::new();
         loop {
@@ -1692,10 +1809,23 @@ impl UdpGameServer {
                 Err(e) => return Err(format!("UDP recv_from error: {e}")),
             }
         }
+        Ok(events)
+    }
+
+    /// Runs one replication tick and transmits all resulting UDP packets.
+    pub fn tick_and_flush(&mut self, dt: f64, now_secs: f64) -> Result<(), String> {
         let out = self.net.tick_replicate(dt, now_secs)?;
         for (to, pkt) in out {
             let _ = self.socket.send_to(&pkt, to);
         }
+        Ok(())
+    }
+
+    /// Drains all waiting UDP datagrams, dispatches control/RPCs, runs one replication tick,
+    /// and transmits all resulting UDP packets.
+    pub fn poll_and_tick(&mut self, dt: f64, now_secs: f64) -> Result<Vec<ServerEvent>, String> {
+        let events = self.poll_incoming(now_secs)?;
+        self.tick_and_flush(dt, now_secs)?;
         Ok(events)
     }
 }

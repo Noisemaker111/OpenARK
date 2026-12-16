@@ -188,6 +188,25 @@ impl ContentBlockHeader {
             Ok(Self::dynamic_subobject(has_rep_layout, target_guid, subobject_class_guid))
         }
     }
+
+    /// Reads a Client -> Server content block header matching stock UE 4.5
+    /// `UActorChannel::WriteContentBlockHeader` (`0x1424fd870`) when `Driver->IsServer() == false`
+    /// and `UActorChannel::ReadContentBlockHeader` (`0x1424fde30`) on the server:
+    /// `bHasRepLayout (1 bit)`, `bIsActor (1 bit)`, and if `!bIsActor` ONLY `target_guid (u32)`
+    /// (clients never send `bStablyNamed` or `SubObjClass` to the server).
+    pub fn read_from_client(
+        r: &mut BitReader<'_>,
+        actor_guid: NetworkGuid,
+        pm: &mut PackageMapClient,
+    ) -> Result<Self, String> {
+        let has_rep_layout = r.read_bit()?;
+        let is_actor = r.read_bit()?;
+        if is_actor {
+            return Ok(Self::actor(has_rep_layout, actor_guid));
+        }
+        let target_guid = pm.read_object_ref(r)?;
+        Ok(Self::stable_subobject(has_rep_layout, target_guid, false))
+    }
 }
 
 /// Decoded content block inside an actor channel bunch.

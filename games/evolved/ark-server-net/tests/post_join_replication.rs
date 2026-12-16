@@ -308,6 +308,8 @@ fn post_join_full_sequence_cross_decodes_cleanly_in_ark_net_and_net_diff() {
                 // `ark-net/src/structs.rs` does not yet have a `UniqueNetIdRepl` struct reader
                 // (we also verify `UniqueID` round-trip explicitly in a companion test below).
                 include_unique_id: false,
+                controller_archetype: None,
+                character_archetype: None,
             },
         )
         .expect("spawn_post_join_player");

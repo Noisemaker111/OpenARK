@@ -179,6 +179,7 @@ impl NetworkRuntime {
             mods: active_mods,
             ..A2sState::default()
         };
+        udp.net.gns.server_steam_id = a2s_state.server_steam_id;
         udp.net.sync_a2s_state(&mut a2s_state);
 
         let query_bind = format!("{bind_ip}:{query_port}");
@@ -234,10 +235,14 @@ impl NetworkRuntime {
             "PlayerPawnTest_Male_C",
             Guid([0x5041_574E, 0x0001_0001, 0x0000_0001, 0xA8C0_0001]),
         ).2;
-        let archetype_player_controller = stock_guids.shooter_player_controller_archetype;
+        let archetype_player_controller = udp.net.guid_cache.register_class_and_archetype(
+            "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint",
+            "PlayerControllerBlueprint_C",
+            Guid([0x5043_4250, 0x0001_0002, 0x0000_0001, 0xA8C0_0002]),
+        ).2;
         let archetype_dino = udp.net.guid_cache.register_class_and_archetype(
-            "/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP",
-            "Dino_Character_BP_C",
+            "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP",
+            "Dodo_Character_BP_C",
             Guid([0x4449_4E4F, 0x0001_0003, 0x0000_0001, 0xA8C0_0003]),
         ).2;
         let archetype_structure = stock_guids.primal_structure_archetype;
@@ -307,11 +312,24 @@ impl NetworkRuntime {
             .spawn_post_join_player(&self.stock_guids, Some(self.world_singletons), cfg)
     }
 
+    /// Drains incoming UDP packets and propagates inbound controller RPC updates without running
+    /// actor replication yet, so `PlayerJoined` spawns player channels before world actors.
+    pub fn poll_incoming(&mut self, now_secs: f64) -> Result<Vec<ServerEvent>, String> {
+        let events = self.udp.poll_incoming(now_secs)?;
+        self.sync_client_rpc_state();
+        Ok(events)
+    }
+
+    /// Runs one replication tick and flushes all outgoing UDP packets.
+    pub fn tick_and_flush(&mut self, dt: f64, now_secs: f64) -> Result<(), String> {
+        self.udp.tick_and_flush(dt, now_secs)
+    }
+
     /// Polls incoming UDP game packets, runs one replication tick, and synchronizes per-connection
     /// camera/possession/loaded-world RPC updates into `DedicatedNetServer::clients`.
     pub fn poll_and_tick(&mut self, dt: f64, now_secs: f64) -> Result<Vec<ServerEvent>, String> {
-        let events = self.udp.poll_and_tick(dt, now_secs)?;
-        self.sync_client_rpc_state();
+        let events = self.poll_incoming(now_secs)?;
+        self.tick_and_flush(dt, now_secs)?;
         Ok(events)
     }
 
@@ -1208,6 +1226,36 @@ mod tests {
         }
         let cid = joined_cid.expect("PlayerJoined");
 
+        assert_eq!(
+            srv.udp.net.config.game_mode,
+            "/Game/PrimalEarth/CoreBlueprints/TestGameMode.TestGameMode_C"
+        );
+        assert_eq!(
+            srv.udp.net.guid_cache.full_path(srv.archetype_player_controller).as_deref(),
+            Some("/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.Default__PlayerControllerBlueprint_C")
+        );
+        assert_eq!(
+            srv.udp.net.guid_cache.full_path(srv.archetype_player_pawn).as_deref(),
+            Some("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male.Default__PlayerPawnTest_Male_C")
+        );
+        assert_eq!(
+            srv.udp.net.guid_cache.full_path(srv.archetype_dino).as_deref(),
+            Some("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Default__Dodo_Character_BP_C")
+        );
+        // Spawn a nearby wild dino before the player joins to verify player core channels open first.
+        let dino_guid = srv
+            .udp
+            .net
+            .spawn_actor(
+                "PrimalDinoCharacter",
+                srv.archetype_dino,
+                "Dodo_0",
+                Vec3::new(100.0, 100.0, 96.0),
+                Rotator::ZERO,
+            )
+            .expect("spawn wild dino");
+        let _ = dino_guid;
+
         let guids = srv
             .spawn_stock_post_join_player(&PostJoinPlayerConfig {
                 connection_id: cid,
@@ -1223,14 +1271,21 @@ mod tests {
                 max_inventory_weight: 200.0,
                 base_character_level: 1,
                 include_unique_id: true,
+                controller_archetype: Some(srv.archetype_player_controller),
+                character_archetype: Some(srv.archetype_player_pawn),
             })
             .expect("spawn_stock_post_join_player");
 
-        // Flush initial actor channel opens so PC and Character channels exist.
+        // Flush initial actor channel opens so PC and Character channels exist before world dinos.
         t += 0.05;
         let _ = srv.udp.net.tick_replicate(0.05, t).unwrap();
         let pc_ch_idx = srv.udp.net.clients[&cid].actor_channels[&guids.player_controller].ch_index;
         let char_ch_idx = srv.udp.net.clients[&cid].actor_channels[&guids.character].ch_index;
+        let dino_ch_idx = srv.udp.net.clients[&cid].actor_channels[&dino_guid].ch_index;
+        assert!(
+            pc_ch_idx < char_ch_idx && char_ch_idx < dino_ch_idx,
+            "expected PlayerController ({pc_ch_idx}) < ShooterCharacter ({char_ch_idx}) < wild dino ({dino_ch_idx})"
+        );
 
         // Send inbound stock RPCs (ServerAcknowledgePossession, ServerUpdateCamera,
         // ServerNotifyLoadedWorld, ServerMove, ServerMoveDual, ServerMoveOld).

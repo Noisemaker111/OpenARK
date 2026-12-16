@@ -323,7 +323,8 @@ impl PackageMapClient {
         }
         let entry = cache.get(guid);
         let should_export = !self.acked_guids.contains(&guid) && entry.is_some();
-        let no_load = entry.is_some_and(|e| e.no_load) || guid.is_dynamic();
+        let no_load =
+            entry.is_some_and(|e| e.no_load || e.outer.is_dynamic()) || guid.is_dynamic();
         let mut flags = 0u8;
         if should_export {
             flags |= FLAG_HAS_PATH;
@@ -427,7 +428,8 @@ impl PackageMapClient {
         }
         let entry = cache.get(guid);
         let should_export = !self.acked_guids.contains(&guid) && entry.is_some();
-        let no_load = entry.is_some_and(|e| e.no_load) || guid.is_dynamic();
+        let no_load =
+            entry.is_some_and(|e| e.no_load || e.outer.is_dynamic()) || guid.is_dynamic();
         let mut flags = 0u8;
         if should_export {
             flags |= FLAG_HAS_PATH;

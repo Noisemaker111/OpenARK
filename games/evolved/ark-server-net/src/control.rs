@@ -542,7 +542,7 @@ pub struct HandshakeConfig {
     pub mod_names: BTreeMap<u64, String>,
     /// Map path sent in `NMT_Welcome` (e.g. `"/Game/Maps/TheIslandSubMaps/TheIsland"`).
     pub map_name: String,
-    /// GameMode class sent in `NMT_Welcome` (e.g. `"/Game/PrimalEarth/CoreBlueprints/ShooterGameMode.ShooterGameMode_C"`).
+    /// GameMode class sent in `NMT_Welcome` (stock ASE: `"/Game/PrimalEarth/CoreBlueprints/TestGameMode.TestGameMode_C"`).
     pub game_mode: String,
     /// Active seasonal event sent in `NMT_ActiveEvent (29)` before mods & Welcome (`Some("None")` on stock).
     pub active_event: Option<String>,
@@ -572,7 +572,7 @@ impl Default for HandshakeConfig {
             active_mods: Vec::new(),
             mod_names: BTreeMap::new(),
             map_name: "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
-            game_mode: "/Game/PrimalEarth/CoreBlueprints/ShooterGameMode.ShooterGameMode_C".into(),
+            game_mode: "/Game/PrimalEarth/CoreBlueprints/TestGameMode.TestGameMode_C".into(),
             active_event: Some("None".into()),
             world_modifier: None,
             battleye_enabled: false,
@@ -931,7 +931,7 @@ mod tests {
             },
             ControlMessage::Welcome {
                 level_name: "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
-                game_name: "/Game/PrimalEarth/CoreBlueprints/ShooterGameMode.ShooterGameMode_C".into(),
+                game_name: "/Game/PrimalEarth/CoreBlueprints/TestGameMode.TestGameMode_C".into(),
             },
             ControlMessage::Netspeed { net_speed: 65000 },
             ControlMessage::Join { join_token: 0x1122_3344_5566_7788 },
