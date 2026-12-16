@@ -1,0 +1,342 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { EffectiveRpc, RepCmd } from "./wire-pdb-lint.ts";
+import {
+  buildClassifyContext,
+  buildLedger,
+  buildLedgerFromInputs,
+  classifyRpc,
+  classifyServerRpcName,
+  extractCategoryArms,
+  extractPreDispatchNames,
+  extractRegistrations,
+  formatScoreboard,
+  parseExplicitOther,
+  scanAttachSites,
+  scanPropWrites,
+  type SourceFile,
+} from "./server-ledger.ts";
+
+const REPO = resolve(import.meta.dir, "..");
+const NET_BRIDGE = readFileSync(join(REPO, "games", "evolved", "ark-server", "src", "net_bridge.rs"), "utf8");
+
+// Synthetic net_bridge exercising every classification branch.
+const SYNTH_NET_BRIDGE = `
+pub fn classify_server_rpc(name: &str) -> ServerRpcCategory {
+    if name.contains("MultiUse") { return ServerRpcCategory::Bp; }
+    if name.contains("Craft") { return ServerRpcCategory::Inventory; }
+    if name.contains("Weapon") { return ServerRpcCategory::Combat; }
+    ServerRpcCategory::Other
+}
+pub fn is_explicit_other_server_rpc(name: &str) -> bool {
+    name.starts_with("ServerMove")
+        || matches!(name, "ServerShortTimeout" | "ServerUpdateCamera")
+        || name.contains("Spectat")
+}
+impl LiveDispatchers {
+    fn handle_stock_rpc(&mut self, connection_id: u32, rpc_name: &str, args: &[PropValue], now: f64) -> u64 {
+        if rpc_name == "ServerRequestMySpawnPoints" {
+            let id = arg_i32_at(args, 0);
+            self.outbound.push_back((connection_id, ev));
+            return 1;
+        }
+        let events = match classify_server_rpc(rpc_name) {
+            ServerRpcCategory::Inventory => {
+                let rpc = if rpc_name.contains("SplitItem") {
+                    match arg_item_id_at(args, 0) { Some(i) => Some(R::Split { item_id: i }), None => None }
+                } else if rpc_name.contains("CraftItem") {
+                    match arg_item_id_at(args, 1) { Some(i) => Some(R::Craft { item_id: i }), None => None }
+                } else { None };
+                match rpc {
+                    Some(r) => { let evs = self.inventory.dispatch(r); for e in evs { self.outbound.push_back((connection_id, e)); } evs.len() as u64 }
+                    None => 0,
+                }
+            }
+            ServerRpcCategory::Combat => {
+                let rpc = if rpc_name.contains("StartWeapon") {
+                    match arg_u32_at(args, 0) { Some(_w) => Some(R::StartFire { player }), None => None }
+                } else { None };
+                match rpc {
+                    Some(r) => { let evs = self.combat.dispatch(r, now); for e in evs { self.outbound.push_back((connection_id, e)); } evs.len() as u64 }
+                    None => 0,
+                }
+            }
+            ServerRpcCategory::Other => 0,
+        };
+        events
+    }
+}
+fn bind(udp: &mut Udp) {
+    udp.net.rpc_router.register("ShooterPlayerController", "ServerShortTimeout", move |ctx, _args| {
+        st.lock().entry(ctx.connection_id).or_default().short_timeouts += 1;
+        Ok(())
+    });
+    udp.net.rpc_router.register("ShooterPlayerController", "ServerUpdateLevelVisibility", |_ctx, _args| Ok(()));
+    for pc_noop_rpc in ["ServerCheckClientPossession", "ServerRestartPlayer"] {
+        udp.net.rpc_router.register("ShooterPlayerController", pc_noop_rpc, |_ctx, _args| Ok(()));
+    }
+    udp.net.rpc_router.register("ShooterCharacter", "ServerSetRunning", move |ctx, args| {
+        let running = matches!(args.first(), Some(PropValue::Bool(true)));
+        q.lock().push_back(PendingRpc::ServerSetRunning { running });
+        Ok(())
+    });
+    for dino_class in ["PrimalDinoCharacter"] {
+        udp.net.rpc_router.register(dino_class, "ServerSetRunning", move |_ctx, _args| Ok(()));
+    }
+}
+`;
+
+const SYNTH_RUNTIME = `
+fn handle(rpc_name: String) {
+    if rpc_name == "ServerGiveDefaultWeapon" { return Ok(()); }
+    if rpc_name == "ServerSetViewingInventory" {
+        net.udp.net.set_actor_property(g, "bIsViewingInventory", PropValue::Bool(viewing));
+    }
+}
+`;
+
+function rpc(cls: string, name: string): EffectiveRpc {
+  return { cls, name, idx: 0, flags: 0, params: [], src: "gen" };
+}
+
+function synthCtx(extraLayoutNames: string[] = []) {
+  const layoutNames = [
+    "ServerSplitItemStack",
+    "ServerCraftItem",
+    "ServerStartWeaponFire",
+    "ServerRequestAttack",
+    "ServerShortTimeout",
+    "ServerUpdateLevelVisibility",
+    "ServerCheckClientPossession",
+    "ServerMove",
+    "ServerMoveDual",
+    "ServerSpectateToPlayerByID",
+    "ServerRequestMySpawnPoints",
+    "ServerSetRunning",
+    "ServerMultiUse",
+    "ServerGiveDefaultWeapon",
+    "ServerSetViewingInventory",
+    ...extraLayoutNames,
+  ];
+  return buildClassifyContext({
+    effectiveRpcs: layoutNames.map((n) => rpc("ShooterPlayerController", n)),
+    netBridgeSrc: SYNTH_NET_BRIDGE,
+    runtimeSrc: SYNTH_RUNTIME,
+    allServerSource: "pub fn craft_item_by_class() { let recipe = survival_recipe_for(target)?; }",
+  });
+}
+
+describe("server-ledger synthetic classification", () => {
+  const ctx = synthCtx();
+
+  test("classifyServerRpcName mirrors the Rust spot checks", () => {
+    expect(classifyServerRpcName("ServerMultiUse")).toBe("Bp");
+    expect(classifyServerRpcName("ServerCraftItem")).toBe("Inventory");
+    expect(classifyServerRpcName("ServerRequestSetPin")).toBe("Structure");
+    expect(classifyServerRpcName("ServerSuicide")).toBe("Combat");
+    expect(classifyServerRpcName("ServerCallFollow")).toBe("DinoCluster");
+    expect(classifyServerRpcName("ServerMove")).toBe("Other");
+  });
+
+  test("MISSING_FROM_LAYOUT: PDB RPC absent from layouts", () => {
+    const v = classifyRpc("ShooterWeapon", "ServerStartFire", ctx);
+    expect(v.classification).toBe("MISSING_FROM_LAYOUT");
+  });
+
+  test("NOOP_OR_DROPPED: empty closures, loop noops, runtime early-return, Other=>0, unmatched arm", () => {
+    expect(classifyRpc("ShooterPlayerController", "ServerUpdateLevelVisibility", ctx).classification).toBe("NOOP_OR_DROPPED");
+    expect(classifyRpc("ShooterPlayerController", "ServerCheckClientPossession", ctx).classification).toBe("NOOP_OR_DROPPED");
+    expect(classifyRpc("ShooterPlayerController", "ServerGiveDefaultWeapon", ctx).classification).toBe("NOOP_OR_DROPPED");
+  });
+
+  test("NOOP: explicit-other without typed route still drops", () => {
+    const v = classifyRpc("ShooterPlayerController", "ServerSpectateToPlayerByID", ctx);
+    // explicit (contains Spectat) but registrations.real does not contain it -> Other => 0 arm
+    expect(v.classification).toBe("NOOP_OR_DROPPED");
+  });
+
+  test("STATE_ONLY: explicit-other typed route records state without traced outbound; shadow-noop does not override real route", () => {
+    expect(classifyRpc("ShooterPlayerController", "ServerShortTimeout", ctx).classification).toBe("STATE_ONLY");
+    // ServerSetRunning: real ShooterCharacter route wins over dino noop shadow.
+    // Category is Other (no dispatcher substring), explicit? starts_with ServerMove? no; typed real but not explicit -> Other=>0? Real router intercepts before StockServerRpc, so verdict must not be NOOP.
+    const v = classifyRpc("ShooterCharacter", "ServerSetRunning", ctx);
+    expect(v.classification).not.toBe("NOOP_OR_DROPPED");
+  });
+
+  test("LIVE_WIRED: matched arm with arg extraction + outbound push; pre-dispatch; Bp runtime branch", () => {
+    expect(classifyRpc("ShooterPlayerController", "ServerSplitItemStack", ctx).classification).toBe("LIVE_WIRED");
+    expect(classifyRpc("ShooterPlayerState", "ServerRequestMySpawnPoints", ctx).classification).toBe("LIVE_WIRED");
+    expect(classifyRpc("ShooterPlayerController", "ServerMultiUse", ctx).classification).toBe("LIVE_WIRED");
+    expect(classifyRpc("ShooterPlayerController", "ServerStartWeaponFire", ctx).classification).toBe("LIVE_WIRED");
+  });
+
+  test("HARDCODED_STUB: CraftItem via survival_recipe_for", () => {
+    const v = classifyRpc("ShooterPlayerController", "ServerCraftItem", ctx);
+    expect(v.classification).toBe("HARDCODED_STUB");
+    expect(v.evidence[0]).toContain("survival_recipe_for");
+  });
+
+  test("registrations: loop-array noops extracted, real wins over shadow noop", () => {
+    const regs = extractRegistrations(SYNTH_NET_BRIDGE);
+    expect(regs.noop.has("ServerUpdateLevelVisibility")).toBe(true);
+    expect(regs.noop.has("ServerCheckClientPossession")).toBe(true);
+    expect(regs.noop.has("ServerRestartPlayer")).toBe(true);
+    expect(regs.real.has("ServerSetRunning")).toBe(true);
+    expect(regs.noop.has("ServerSetRunning")).toBe(false);
+    expect(regs.real.has("ServerShortTimeout")).toBe(true);
+  });
+
+  test("explicit-other parsing: names, prefixes, contains", () => {
+    const ex = parseExplicitOther(SYNTH_NET_BRIDGE);
+    expect(ex.names.has("ServerShortTimeout")).toBe(true);
+    expect(ex.prefixes).toContain("ServerMove");
+    expect(ex.contains).toContain("Spectat");
+  });
+
+  test("category arms: tokens/usesArgs/pushesOutbound extracted; pre-dispatch names", () => {
+    const arms = extractCategoryArms(SYNTH_NET_BRIDGE);
+    expect(arms.get("Inventory")?.tokens).toContain("SplitItem");
+    expect(arms.get("Inventory")?.usesArgs).toBe(true);
+    expect(arms.get("Inventory")?.pushesOutbound).toBe(true);
+    expect(arms.get("Other")?.body.trim().startsWith("0,")).toBe(true);
+    expect(extractPreDispatchNames(SYNTH_NET_BRIDGE).has("ServerRequestMySpawnPoints")).toBe(true);
+  });
+
+  test("prop writes: dynamic vs constant-only, test-module sites excluded", () => {
+    const files: SourceFile[] = [
+      {
+        file: "games/evolved/ark-server/src/a.rs",
+        text: [
+          `self.set_actor_property(g, "Health", PropValue::Float(cur_hp));`,
+          `self.set_actor_property(g, "Torpor", PropValue::Float(0.0));`,
+          `self.set_subobject_property(g, s, "bIsActive", PropValue::Bool(true));`,
+          `#[cfg(test)]`,
+          `mod tests { fn t() { self.set_actor_property(g, "Health", PropValue::Float(0.0)); } }`,
+        ].join("\n"),
+      },
+    ];
+    const writes = scanPropWrites(files);
+    expect(writes.get("Health")?.dynamic).toBe(1);
+    expect(writes.get("Health")?.constantSites.length).toBe(0);
+    expect(writes.get("Torpor")?.dynamic).toBe(0);
+    expect(writes.get("Torpor")?.constantSites.length).toBe(1);
+  });
+
+  test("attach sites: test files and cfg(test) modules excluded", () => {
+    const files: SourceFile[] = [
+      {
+        file: "games/evolved/ark-server/src/a.rs",
+        text: `self.udp.net.attach_subobject(g, "CharacterMovementComponent", cls, "CharMoveComp", true);`,
+      },
+      {
+        file: "games/evolved/ark-server/src/tests.rs",
+        text: `world.spawn_component(d, "DinoCharacterStatusComponent_BP_Dodo_C", "MyCharacterStatusComponent");`,
+      },
+      {
+        file: "games/evolved/ark-server/src/b.rs",
+        text: [
+          `self.udp.net.attach_subobject(g, "PrimalInventoryComponent", cls, "PrimalInventory1", true);`,
+          `#[cfg(test)]`,
+          `mod tests { fn t() { x.attach_subobject(g, "MyCharacterStatusComponent", c, "n", true); } }`,
+        ].join("\n"),
+      },
+    ];
+    const sites = scanAttachSites(files);
+    expect(sites.some((s) => s.argsText.includes("MyCharacterStatusComponent"))).toBe(false);
+    expect(sites.some((s) => s.argsText.includes("CharMoveComp"))).toBe(true);
+  });
+});
+
+describe("server-ledger real source mirrors", () => {
+  test("classifyServerRpcName keywords all appear in real classify_server_rpc", () => {
+    const body = NET_BRIDGE.slice(NET_BRIDGE.indexOf("pub fn classify_server_rpc"), NET_BRIDGE.indexOf("pub fn stock_server_rpc_names"));
+    for (const kw of ["MultiUse", "NetExec", "DataSetRPC", "Tribe", "Alliance", "CheckCheatsPassword", "ServerExec", "Dino", "Whistle", "ServerCall", "Cryopod", "Inventory", "Craft", "Equip", "TransferAll", "Structure", "Ballista", "RequestSetPin", "Weapon", "StartFire", "Suicide", "Respawn", "LevelUp", "Grapple"]) {
+      expect(body).toContain(kw);
+    }
+  });
+
+  test("real net_bridge still has Other => 0 and empty-closure noop registrations", () => {
+    expect(NET_BRIDGE).toContain("ServerRpcCategory::Other => 0");
+    const regs = extractRegistrations(NET_BRIDGE);
+    expect(regs.noop.has("ServerUpdateLevelVisibility")).toBe(true);
+    expect(regs.noop.has("ServerStopWeaponFire")).toBe(true);
+    expect(regs.real.has("ServerMove")).toBe(true);
+  });
+});
+
+describe("server-ledger real-repo smoke", () => {
+  test("builds a ledger with honest gaps (layouts denominator, PDB-independent)", () => {
+    const ledger = buildLedger({ usePdb: false });
+    expect(ledger.denominatorSource).toBe("layouts");
+    expect(ledger.totalServerRpcs).toBeGreaterThanOrEqual(246);
+    const sum = Object.values(ledger.counts).reduce((a, b) => a + b, 0);
+    expect(sum).toBe(ledger.totalServerRpcs);
+
+    const byName = new Map(ledger.rpcs.map((r) => [r.name, r]));
+    // Other => 0 no-ops exist today (names classifying Other with no typed route).
+    expect(ledger.counts.NOOP_OR_DROPPED).toBeGreaterThan(0);
+    expect(byName.get("ServerUpdateLevelVisibility")?.classification).toBe("NOOP_OR_DROPPED");
+    expect(byName.get("ServerStopWeaponFire")?.classification).toBe("NOOP_OR_DROPPED");
+    // Live routes are not inflated to 100%.
+    expect(ledger.counts.LIVE_WIRED).toBeGreaterThan(0);
+    expect(ledger.counts.LIVE_WIRED).toBeLessThan(ledger.totalServerRpcs);
+
+    // Replicated: DayCycleManager's only class-specific field is unwritten.
+    const dcm = ledger.replicated.classes.find((c) => c.cls === "DayCycleManager");
+    expect(dcm).toBeDefined();
+    expect(dcm!.specificFields).toBeGreaterThanOrEqual(1);
+    expect(dcm!.specificWritten).toBe(0);
+    expect(dcm!.unwrittenSpecific).toContain("bIsRaining");
+
+    // Critical gaps.
+    const crit = ledger.replicated.neverAttachedCritical.map((c) => `${c.cls}::${c.token}`);
+    expect(crit).toContain("PrimalDinoCharacter::MyCharacterStatusComponent");
+    expect(crit).toContain("ShooterPlayerState::EngramItemBlueprints");
+    expect(crit).toContain("DayCycleManager::bIsRaining");
+
+    const board = formatScoreboard(ledger, {});
+    expect(board).toContain("MISSING_FROM_LAYOUT");
+    expect(board).toContain("LIVE_WIRED");
+  });
+
+  test("PDB denominator when available catches ServerStartFire missing from layouts", () => {
+    const withPdb = buildLedger({ usePdb: true });
+    if (withPdb.denominatorSource !== "pdb") {
+      // Linux CI without ShooterGame.pdb: layouts fallback already asserted above.
+      expect(withPdb.denominatorSource).toBe("layouts");
+      return;
+    }
+    expect(withPdb.totalServerRpcs).toBeGreaterThan(300);
+    const startFire = withPdb.rpcs.find((r) => r.name === "ServerStartFire" && r.cls === "ShooterWeapon");
+    expect(startFire).toBeDefined();
+    expect(startFire!.classification).toBe("MISSING_FROM_LAYOUT");
+    expect(withPdb.pdbClientMulticastRpcs).toBeGreaterThan(200);
+    expect(withPdb.replicated.pdbReplicatedClasses.length).toBeGreaterThan(50);
+  }, 30000);
+
+  test("buildLedgerFromInputs: synthetic denominator drives MISSING_FROM_LAYOUT", () => {
+    const repCmds: RepCmd[] = [
+      { cls: "DayCycleManager", handle: 17, name: "bIsRaining", prop_class: "BoolProperty", detail: "-", array_inner_class: "-", array_inner_detail: "-" },
+    ];
+    const ledger = buildLedgerFromInputs({
+      effectiveRpcs: [rpc("ShooterPlayerController", "ServerSplitItemStack")],
+      repCmds,
+      genFields: new Map(),
+      denominator: [
+        { cls: "ShooterWeapon", name: "ServerStartFire" },
+        { cls: "ShooterPlayerController", name: "ServerSplitItemStack" },
+      ],
+      clientMulticastCount: 12,
+      rpcClasses: 2,
+      pdbReplicatedClasses: ["DayCycleManager", "DroppedItem"],
+      netBridgeSrc: SYNTH_NET_BRIDGE,
+      runtimeSrc: SYNTH_RUNTIME,
+      serverFiles: [{ file: "games/evolved/ark-server/src/net_bridge.rs", text: SYNTH_NET_BRIDGE }],
+      netFiles: [],
+    });
+    expect(ledger.denominatorSource).toBe("pdb");
+    expect(ledger.counts.MISSING_FROM_LAYOUT).toBe(1);
+    expect(ledger.replicated.pdbClassesMissingFromLayouts).toContain("DroppedItem");
+  });
+});

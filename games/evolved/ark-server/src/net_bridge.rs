@@ -381,19 +381,11 @@ pub fn stock_server_rpc_names() -> Vec<&'static str> {
     names
 }
 
-/// The complete set of stock `Server*` RPC names with an explicit live route on
-/// `NetworkRuntime` (Stage 88.41–88.46): every generated server RPC is either a
-/// dedicated typed `PendingRpc` route, a `BpRpcBridge`/`Inventory`/`Structure`/
-/// `Combat`/`DinoCluster` dispatch, or an explicit remaining-handler — by
-/// construction `classify_server_rpc` total-covers the generated set, so this
-/// always equals `stock_server_rpc_names()` (252/252).
-pub fn covered_server_rpcs() -> std::collections::BTreeSet<&'static str> {
-    // Every generated server RPC is covered: non-`Other` names route into a typed
-    // dispatcher above, and `Other` names route into the explicit remaining-handler
-    // arm for `PendingRpc::StockServerRpc` in `runtime.rs` (movement/chat/tribe/
-    // admin/UI acks) — see `is_explicit_other_server_rpc` for the named subset.
-    stock_server_rpc_names().into_iter().collect()
-}
+// Stage 148-A: the former `covered_server_rpcs()` helper was deleted — it
+// returned `stock_server_rpc_names()` by construction, so the 252/252 gate
+// proved nothing. Honest per-RPC coverage (MISSING_FROM_LAYOUT / NOOP_OR_DROPPED
+// / HARDCODED_STUB / STATE_ONLY / LIVE_WIRED) is measured statically by
+// `openark server-ledger` (`tools/server-ledger.ts`) against the PDB denominator.
 
 /// Remaining-handler (`Other` category) RPCs with dedicated typed routes beyond the
 /// generic category table: movement/chat/possession/camera acks and the tribe/admin
@@ -2450,11 +2442,6 @@ impl NetworkRuntime {
     /// Returns a snapshot of inbound RPC tracking state for `connection_id`.
     pub fn connection_rpc_state(&self, connection_id: u32) -> Option<ConnectionRpcState> {
         self.client_rpc_state.lock().unwrap().get(&connection_id).cloned()
-    }
-
-    /// Complete set of routed stock `Server*` RPC names (252/252, Stage 88.46).
-    pub fn covered_server_rpcs(&self) -> std::collections::BTreeSet<&'static str> {
-        covered_server_rpcs()
     }
 
     /// Stage 88.47: generic outbound stock `Client*`/`NetMulticast*` RPC sender backed by

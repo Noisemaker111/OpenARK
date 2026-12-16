@@ -1,10 +1,12 @@
 //! Stage 88.46: fast (< 5 s) headless full-parity + 20-client stress suite.
 //!
-//! 1. **Coverage gate:** every one of the 252 stock `Server*` RPCs in
-//!    `ark_server_net::gen_layouts` is explicitly covered by
-//!    `NetBridge::covered_server_rpcs()` (252/252, 0 missing), and every one of the
-//!    five dispatcher categories (BP / inventory / structure / combat /
-//!    dino-cluster) carries live routes.
+//! 1. **Coverage gate (honest, Stage 148-A):** every registered layout `Server*`
+//!    RPC parses into its class net cache at its exact stock index, and every one
+//!    of the five dispatcher categories (BP / inventory / structure / combat /
+//!    dino-cluster) carries live routes. The old tautological claim that
+//!    `covered_server_rpcs() == stock_server_rpc_names()` (252/252 by construction)
+//!    is gone: per-RPC completeness against the true PDB denominator is measured
+//!    by `openark server-ledger`, not asserted here.
 //! 2. **Full-gameplay UDP loop:** boots a real `ark-server` in-process on ephemeral
 //!    loopback UDP ports (4096-byte receive buffers, >= the 2048-byte Windows
 //!    `WSAEMSGSIZE` safety floor), connects a headless UE4 client, and drives
@@ -19,8 +21,8 @@
 
 use ark_server::LaunchConfig;
 use ark_server::net_bridge::{
-    ConnectionRpcState, LiveDispatchers, NetBridge, ServerRpcCategory, classify_server_rpc,
-    covered_server_rpcs, record_my_spawn_points_state, record_respawn_at_point_state, split_item_id,
+    ConnectionRpcState, LiveDispatchers, ServerRpcCategory, classify_server_rpc,
+    record_my_spawn_points_state, record_respawn_at_point_state, split_item_id,
 };
 use ark_server_net::actor_channel::{ActorChannel, ActorSpawnHeader, ContentBlockHeader};
 use ark_server_net::bitstream::{BitReader, Guid, UniqueNetIdRepl};
@@ -94,10 +96,33 @@ fn stock_server_rpc_coverage_is_252_of_252() {
 
     let gen_names: std::collections::HashSet<&str> =
         ark_server::net_bridge::stock_server_rpc_names().into_iter().collect();
-    let covered = covered_server_rpcs();
-    assert_eq!(covered.len(), 252, "covered set size");
-    let missing: Vec<&&str> = gen_names.iter().filter(|n| !covered.contains(*n)).collect();
-    assert!(missing.is_empty(), "252/252 coverage gate, missing: {missing:?}");
+    assert!(gen_names.len() >= 246, "layout Server* name set must stay populated, got {}", gen_names.len());
+
+    // Every registered layout Server* RPC parses into its own class net cache at
+    // its exact stock index (no unknown-RPC drift between gen_layouts and the
+    // runtime ClassNetCache). This is a parse/registration assertion only — it
+    // deliberately does NOT claim live-handler coverage; `Other`-category names
+    // below are the subset the ledger grades as STATE_ONLY / NOOP_OR_DROPPED.
+    for class in ALL_GEN_CLASSES.iter() {
+        let cache = class.build_own_class_net_cache();
+        for rpc in class.rpcs.iter().filter(|r| r.name.starts_with("Server")) {
+            assert_eq!(
+                cache.index_of(rpc.name),
+                Some(rpc.field_net_index),
+                "{}::{} must parse at its stock index",
+                class.short_name,
+                rpc.name
+            );
+        }
+    }
+    let other_names: Vec<&&str> = gen_names
+        .iter()
+        .filter(|n| classify_server_rpc(n) == ServerRpcCategory::Other)
+        .collect();
+    assert!(
+        other_names.iter().any(|n| **n == "ServerMove"),
+        "ServerMove must stay in the honest Other bucket (typed route, not a dispatcher category), got {other_names:?}"
+    );
 
     // Every dispatcher category carries live routes.
     for cat in [
@@ -137,9 +162,6 @@ fn stock_server_rpc_coverage_is_252_of_252() {
     );
     assert_eq!(bp.index_of("ServerTestModRpc"), Some(parent.max_field_index));
     assert_eq!(bp.index_of("ServerCheat"), parent.index_of("ServerCheat"));
-
-    // `NetBridge::covered_server_rpcs()` associated-function form agrees.
-    let _ = std::any::type_name::<NetBridge>();
 }
 
 // ---------------------------------------------------------------------------
