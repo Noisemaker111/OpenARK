@@ -281,6 +281,8 @@ const FS_PENDING: usize = 0x50; // TIndirectArray<FPendingSearchResultSteam>
 const FS_SEARCH_SETTINGS: usize = 0x60; // TSharedPtr<FOnlineSessionSearch>
 const FS_REQUEST: usize = 0x70; // HServerListRequest
 const OSS_STEAM_APP_ID: usize = 0x11c;
+const GSI_QUERY_PORT: usize = 0x02; // netadr_t.m_usQueryPort (after m_usConnectionPort at +0)
+const GSI_IP: usize = 0x04; // netadr_t.m_unIP
 const GSI_DO_NOT_REFRESH: usize = 0x0d;
 const GSI_APP_ID: usize = 0x90;
 // ISteamMatchmakingServers (SteamMatchmakingServers002) slots, as the task's Tick calls them.
@@ -440,6 +442,7 @@ pub(super) fn reset_browser_session_state() {
     SEARCH_NAME.lock().unwrap_or_else(|e| e.into_inner()).clear();
     QUERY_NAME_FILTER.lock().unwrap_or_else(|e| e.into_inner()).clear();
     PIN_PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    clear_seen_servers();
     *FEED.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if let Ok(mut g) = UI_STATES.lock() {
         if let Some(m) = g.as_mut() {

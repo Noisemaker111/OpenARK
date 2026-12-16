@@ -559,6 +559,23 @@ impl PropType {
     pub fn is_bool(&self) -> bool {
         matches!(self, Self::Bool)
     }
+
+    /// Name of the first empty-field `Struct` reachable through struct fields
+    /// (Stage 142). `DynamicArray` stops the walk: an empty array of any
+    /// element type is valid wire data (count 0), while a present element is
+    /// caught by the `write_prop_value`/`read_prop_value` guards.
+    pub fn empty_struct_name(&self) -> Option<&str> {
+        match self {
+            Self::Struct { name, fields } => {
+                if fields.is_empty() {
+                    Some(name.as_str())
+                } else {
+                    fields.iter().find_map(|(_, ty)| ty.empty_struct_name())
+                }
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Concrete replicated property value.
@@ -691,7 +708,16 @@ pub fn write_prop_value(
         (PropType::ItemNetInfo, PropValue::ItemNetInfo(info)) => {
             info.write_net_serialize(w, pm, cache);
         }
-        (PropType::Struct { fields, .. }, PropValue::Struct(vals)) => {
+        (PropType::Struct { name, fields }, PropValue::Struct(vals)) => {
+            // Stage 142 hard guard: an empty-field struct writes ZERO bits, which
+            // the peer reads as a truncated bunch (EOF -> disconnect). Never emit
+            // it silently — every struct on the wire must have a real schema.
+            if fields.is_empty() {
+                return Err(format!(
+                    "REFUSING to encode struct '{name}' with no fields (would silently write 0 bits); \
+                     add its PDB-verified schema to gen_layouts::resolve_struct_type"
+                ));
+            }
             if fields.len() != vals.len() {
                 return Err(format!("struct field count mismatch: {} vs {}", fields.len(), vals.len()));
             }
@@ -758,7 +784,13 @@ pub fn read_prop_value(
         PropType::ItemNetInfo => {
             PropValue::ItemNetInfo(Box::new(ItemNetInfo::read_net_serialize(r, pm, false)?))
         }
-        PropType::Struct { fields, .. } => {
+        PropType::Struct { name, fields } => {
+            if fields.is_empty() {
+                return Err(format!(
+                    "REFUSING to decode struct '{name}' with no fields (schema missing; \
+                     would silently consume 0 bits and desync the bunch)"
+                ));
+            }
             let mut vals = Vec::with_capacity(fields.len());
             for (_, fty) in fields {
                 vals.push(read_prop_value(r, fty, pm, _cache)?);
@@ -1489,6 +1521,16 @@ impl ClassNetCache {
         }
 
         // Encode parameter stream (`FRepLayout::SendPropertiesForRPC`, `0x02666540`).
+        // Stage 142: reject empty-field struct params up front — default elision
+        // would otherwise skip `write_prop_value` and hide the missing schema.
+        for ((pname, pty), _) in def.params.iter().zip(args.iter()) {
+            if let Some(bad) = pty.empty_struct_name() {
+                return Err(format!(
+                    "RPC {func_name} param {pname}: struct '{bad}' has no schema fields \
+                     (would silently write 0 bits); add it to gen_layouts::resolve_struct_type"
+                ));
+            }
+        }
         let mut param_bits = BitWriter::new();
         for ((_, pty), val) in def.params.iter().zip(args.iter()) {
             if pty.is_bool() {
@@ -1731,7 +1773,14 @@ fn prop_type_from_package(
                             break;
                         }
                     }
-                    PropType::Struct { name: struct_name, fields }
+                    if fields.is_empty() {
+                        // Stage 142: fall back to the PDB-verified stock schemas
+                        // instead of an empty-field struct (silent 0-bit encode).
+                        crate::gen_layouts::resolve_struct_type(&struct_name)
+                            .unwrap_or(PropType::Struct { name: struct_name, fields })
+                    } else {
+                        PropType::Struct { name: struct_name, fields }
+                    }
                 }
             }
         }

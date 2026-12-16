@@ -178,9 +178,11 @@ describe("off-box ark-server build script", () => {
     expect(s).toContain("/fast/ark-server");
   });
 
-  test("upload script writes stdin to the remote path and prints its hash", () => {
-    expect(arkServerUploadScript("/ws/bin/ark-server")).toContain("cat > '/ws/bin/ark-server'");
-    expect(arkServerUploadScript("/ws/bin/ark-server")).toContain("chmod 755 '/ws/bin/ark-server'");
+  test("upload script writes stdin atomically to a tmp file then moves into place", () => {
+    const s = arkServerUploadScript("/ws/bin/ark-server");
+    expect(s).toContain("cat > '/ws/bin/ark-server.tmp.$$'");
+    expect(s).toContain("chmod 755 '/ws/bin/ark-server.tmp.$$'");
+    expect(s).toContain("mv -f '/ws/bin/ark-server.tmp.$$' '/ws/bin/ark-server'");
   });
 });
 
@@ -247,7 +249,8 @@ describe("uploadArkServer (injected ssh)", () => {
       }) as never;
       const got = await uploadArkServer(bin, "/ws/bin/ark-server", fakeRun);
       expect(got.sha256).toBe(sha);
-      expect(seen[0]).toContain("cat > '/ws/bin/ark-server'");
+      expect(seen[0]).toContain("cat > '/ws/bin/ark-server.tmp.$$'");
+      expect(seen[0]).toContain("mv -f '/ws/bin/ark-server.tmp.$$' '/ws/bin/ark-server'");
       const badRun = (async () => ({ status: 0, stdout: "deadbeef\n", stderr: "" })) as never;
       await expect(uploadArkServer(bin, "/ws/bin/ark-server", badRun)).rejects.toThrow(/SHA-256 mismatch/);
     } finally {

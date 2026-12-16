@@ -19,10 +19,102 @@ pub fn take_last_failure() -> Option<(String, FailureKind)> {
 pub(super) type NetFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, i32, *const FString);
 pub(super) type TravelFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, *const FString);
 pub(super) type PreExitFn = unsafe extern "system" fn(*mut c_void);
+pub(super) type NetCloseFn = unsafe extern "system" fn(*mut c_void);
+pub(super) type RecvBunchWrappedFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *const c_void, u8, *mut u8) -> u8;
+pub(super) type RecvBunchOldFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *const c_void, *mut u8) -> u8;
 
 pub(super) static ORIG_NET_FAIL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub(super) static ORIG_TRAVEL_FAIL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub(super) static ORIG_PRE_EXIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub(super) static ORIG_NET_CLOSE: game_toolkit::call::OrigSlot<NetCloseFn> = game_toolkit::call::OrigSlot::new();
+pub(super) static ORIG_RECV_BUNCH_WRAPPED: game_toolkit::call::OrigSlot<RecvBunchWrappedFn> = game_toolkit::call::OrigSlot::new();
+pub(super) static ORIG_RECV_BUNCH_OLD: game_toolkit::call::OrigSlot<RecvBunchOldFn> = game_toolkit::call::OrigSlot::new();
+
+pub(super) const SYM_NET_CLOSE: &str = "?Close@UNetConnection@@QEAAXXZ";
+/// Exact 15-byte prologue of `UNetConnection::Close` (`0x02bbb8b0`).
+pub(super) const NET_CLOSE_PROLOGUE: [u8; 15] = [
+    0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x30,
+];
+pub(super) const SYM_RECV_BUNCH_WRAPPED: &str = "?ReceivedBunch_WrappedNet@FObjectReplicator@@QEAA_NAEAVFNetBitReader@@AEBUFReplicationFlags@@_NAEA_N@Z";
+/// Exact 20-byte prologue of `FObjectReplicator::ReceivedBunch_WrappedNet` (`0x02a6a580`).
+pub(super) const RECV_BUNCH_WRAPPED_PROLOGUE: [u8; 20] = [
+    0x48, 0x89, 0x5c, 0x24, 0x20, 0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08,
+];
+pub(super) const SYM_RECV_BUNCH_OLD: &str = "?ReceivedBunch_Old@FObjectReplicator@@QEAA_NAEAVFInBunch@@AEBUFReplicationFlags@@AEA_N@Z";
+/// Exact 20-byte prologue of `FObjectReplicator::ReceivedBunch_Old` (`0x02a699a0`).
+pub(super) const RECV_BUNCH_OLD_PROLOGUE: [u8; 20] = [
+    0x4c, 0x89, 0x4c, 0x24, 0x20, 0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08,
+];
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct ReplicatorHead {
+    object_class: usize,
+    object_net_guid: u32,
+}
+
+fn log_failed_replicator(tag: &str, this: *mut c_void, has_unmapped: *mut u8) {
+    let (cls, guid) = game_toolkit::ptr::GamePtr::<ReplicatorHead>::new(this as usize)
+        .and_then(|p| p.read_at::<ReplicatorHead>(0))
+        .map(|h| (crate::agent::ui::uclass_name(h.object_class), h.object_net_guid))
+        .unwrap_or_else(|| (String::from("<null>"), 0));
+    let unmapped = game_toolkit::ptr::GamePtr::<u8>::new(has_unmapped as usize)
+        .and_then(|p| p.read_at::<u8>(0))
+        .unwrap_or(0) != 0;
+    let msg = format!("FObjectReplicator::{tag} FAILED class={cls} net_guid={guid} unmapped={unmapped}");
+    crate::log(&format!("diag: {msg}"));
+    event("rep_bunch_fail", &msg, "");
+}
+
+pub(super) unsafe extern "system" fn diag_recv_bunch_wrapped(
+    this: *mut c_void,
+    bunch: *mut c_void,
+    flags: *const c_void,
+    is_partial: u8,
+    has_unmapped: *mut u8,
+) -> u8 {
+    let ok = ORIG_RECV_BUNCH_WRAPPED.load().map_or(1, |orig| unsafe {
+        orig(this, bunch, flags, is_partial, has_unmapped)
+    });
+    if ok == 0 {
+        log_failed_replicator("ReceivedBunch_WrappedNet", this, has_unmapped);
+    }
+    ok
+}
+
+pub(super) unsafe extern "system" fn diag_recv_bunch_old(
+    this: *mut c_void,
+    bunch: *mut c_void,
+    flags: *const c_void,
+    has_unmapped: *mut u8,
+) -> u8 {
+    let ok = ORIG_RECV_BUNCH_OLD.load().map_or(1, |orig| unsafe {
+        orig(this, bunch, flags, has_unmapped)
+    });
+    if ok == 0 {
+        log_failed_replicator("ReceivedBunch_Old", this, has_unmapped);
+    }
+    ok
+}
+
+fn capture_current_stack() -> String {
+    use windows_sys::Win32::System::Diagnostics::Debug::{CONTEXT, RtlCaptureContext};
+    #[repr(C, align(16))]
+    struct Aligned(CONTEXT);
+    let mut ctx = Aligned(unsafe { std::mem::zeroed() });
+    unsafe { RtlCaptureContext(&mut ctx.0) };
+    stack_of(&ctx.0)
+}
+
+pub(super) unsafe extern "system" fn diag_net_close(this: *mut c_void) {
+    let stack = capture_current_stack();
+    let msg = format!("UNetConnection::Close({this:p}) stack={stack}");
+    crate::log(&format!("diag: {msg}"));
+    event("net_close", &msg, "");
+    if let Some(orig) = ORIG_NET_CLOSE.load() {
+        unsafe { orig(this) };
+    }
+}
 
 const NET_FAIL_NAMES: [&str; 14] = [
     "NetDriverAlreadyExists", "NetDriverCreateFailure", "NetDriverListenFailure", "ConnectionLost",
@@ -83,6 +175,8 @@ pub(super) unsafe extern "system" fn diag_net_failure(
     error: *const FString,
 ) {
     let kname = NET_FAIL_NAMES.get(kind as usize).copied().unwrap_or("UnknownNetFailure");
+    let stack = capture_current_stack();
+    crate::log(&format!("diag: NET_FAILURE_STACK {kname} stack={stack}"));
     record_failure("net_failure", kind, kname, error);
     let orig = ORIG_NET_FAIL.load(std::sync::atomic::Ordering::Acquire);
     if orig != 0 {

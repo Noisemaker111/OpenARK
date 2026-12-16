@@ -227,7 +227,10 @@ fn prop_type_from_stock(
             "UniqueNetIdRepl" => PropType::UniqueNetId,
             "NetworkGUID" => PropType::NetworkGuid,
             "ItemNetInfo" => PropType::ItemNetInfo,
-            _ => PropType::Struct { name: detail.to_string(), fields: Vec::new() },
+            // Stage 142: PDB-verified stock schemas; unknown names stay
+            // empty-field and are rejected loudly by the replayout guard.
+            _ => crate::gen_layouts::resolve_struct_type(detail)
+                .unwrap_or(PropType::Struct { name: detail.to_string(), fields: Vec::new() }),
         },
         "ArrayProperty" => {
             let inner = prop_type_from_stock(array_inner_class, array_inner_detail, "-", "-");
@@ -461,6 +464,9 @@ const RPC_PARAMS_SERVERTRANSFERTOREMOTEINVENTORY: &[StockRpcParam] = &[
 
 const RPC_PARAMS_SERVERTRANSFERALLREMOTEINVENTORY: &[StockRpcParam] = &[
     StockRpcParam { name: "inventoryComp", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
+    StockRpcParam { name: "CustomNameFilter", prop_class: "StrProperty", detail: "-", elem_size: 16, struct_fields: &[] },
+    StockRpcParam { name: "CustomFolderFilter", prop_class: "StrProperty", detail: "-", elem_size: 16, struct_fields: &[] },
+    StockRpcParam { name: "CustomItemFilter", prop_class: "StrProperty", detail: "-", elem_size: 16, struct_fields: &[] },
     StockRpcParam { name: "bIsFromQuickMove", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
 ];
 
@@ -653,7 +659,7 @@ const RPC_PARAMS_CLIENTRETRYCLIENTRESTART: &[StockRpcParam] = &[
 ];
 const RPC_PARAMS_CLIENTSETVIEWTARGET: &[StockRpcParam] = &[
     StockRpcParam { name: "A", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },
-    StockRpcParam { name: "TransitionParams", prop_class: "StructProperty", detail: "TransitionParams", elem_size: 0, struct_fields: VIEW_TARGET_TRANSITION_PARAMS_FIELDS },
+    StockRpcParam { name: "TransitionParams", prop_class: "StructProperty", detail: "ViewTargetTransitionParams", elem_size: 0, struct_fields: VIEW_TARGET_TRANSITION_PARAMS_FIELDS },
 ];
 const RPC_PARAMS_SERVERACKNOWLEDGEPOSSESSION: &[StockRpcParam] = &[
     StockRpcParam { name: "P", prop_class: "ObjectProperty", detail: "-", elem_size: 8, struct_fields: &[] },

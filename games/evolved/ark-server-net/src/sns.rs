@@ -217,6 +217,48 @@ impl SnsTransport {
         self.sessions.remove(peer);
     }
 
+    /// Removes sessions idle (no inbound packet) for longer than `max_idle_secs`,
+    /// returning how many were removed.
+    pub fn prune_stale(&mut self, now_secs: f64, max_idle_secs: f64) -> usize {
+        self.prune_stale_inner(now_secs, max_idle_secs, None)
+    }
+
+    /// Removes *orphan* sessions — peers with no live client connection — idle for
+    /// longer than `max_idle_secs`, returning how many were removed. Sessions still
+    /// backing a live client are left alone (the client timeout path owns those).
+    pub fn prune_stale_orphans(
+        &mut self,
+        now_secs: f64,
+        max_idle_secs: f64,
+        live_peers: &std::collections::HashSet<SocketAddr>,
+    ) -> usize {
+        self.prune_stale_inner(now_secs, max_idle_secs, Some(live_peers))
+    }
+
+    fn prune_stale_inner(
+        &mut self,
+        now_secs: f64,
+        max_idle_secs: f64,
+        live_peers: Option<&std::collections::HashSet<SocketAddr>>,
+    ) -> usize {
+        let before = self.sessions.len();
+        self.sessions.retain(|peer, sess| {
+            let orphan = live_peers.is_none_or(|live| !live.contains(peer));
+            !(orphan && (now_secs - sess.last_recv_time) > max_idle_secs)
+        });
+        before - self.sessions.len()
+    }
+
+    /// Test-only helper: registers a session for `peer` as if the SNS handshake
+    /// had completed at `now_secs`.
+    #[cfg(test)]
+    pub(crate) fn insert_test_session(&mut self, peer: SocketAddr, now_secs: f64) {
+        let server_conn_id = self.next_server_conn_id;
+        self.next_server_conn_id = self.next_server_conn_id.wrapping_add(1).max(1);
+        self.sessions
+            .insert(peer, SnsSession::new(peer, 0x1234_5678, server_conn_id, 76561198000000000, now_secs));
+    }
+
     /// Wraps an outbound UE4 UDP datagram in SNS framing if `peer` is an SNS session, or returns
     /// it untouched for raw-UDP peers.
     pub fn wrap_outbound(&mut self, peer: SocketAddr, ue_payload: Vec<u8>, now_secs: f64) -> Vec<u8> {
@@ -329,10 +371,23 @@ impl SnsTransport {
             } else {
                 "sns_no_connection"
             };
+            let detail = if lead == msg_id::CONNECTION_CLOSED && raw.len() > 1 {
+                if let Ok(fields) = pb_parse(&raw[1..]) {
+                    let code = pb_get_varint(&fields, 4).unwrap_or(0);
+                    let debug = pb_get_bytes(&fields, 5)
+                        .and_then(|b| std::str::from_utf8(b).ok())
+                        .unwrap_or("");
+                    format!("peer={peer} code={code} debug={debug:?}")
+                } else {
+                    format!("peer={peer} raw_len={}", raw.len())
+                }
+            } else {
+                format!("peer={peer}")
+            };
             return SnsInbound::Control {
                 kind,
                 reply: None,
-                detail: format!("peer={peer}"),
+                detail,
                 closed: true,
             };
         }
@@ -696,7 +751,7 @@ enum PbVal {
     Varint(u64),
     Fixed64(u64),
     Fixed32(u32),
-    Bytes,
+    Bytes(Vec<u8>),
 }
 
 fn pb_read_varint(buf: &[u8], mut pos: usize) -> Result<(u64, usize), String> {
@@ -751,7 +806,7 @@ fn pb_parse(buf: &[u8]) -> Result<Vec<(u32, PbVal)>, String> {
                 if end > buf.len() {
                     return Err("protobuf bytes truncated".into());
                 }
-                out.push((field_num, PbVal::Bytes));
+                out.push((field_num, PbVal::Bytes(buf[pos..end].to_vec())));
                 pos = end;
             }
             5 => {
@@ -785,6 +840,13 @@ fn pb_get_fixed32(fields: &[(u32, PbVal)], num: u32) -> Option<u32> {
 fn pb_get_fixed64(fields: &[(u32, PbVal)], num: u32) -> Option<u64> {
     fields.iter().rev().find_map(|(n, v)| match (*n == num, v) {
         (true, PbVal::Fixed64(x)) => Some(*x),
+        _ => None,
+    })
+}
+
+fn pb_get_bytes(fields: &[(u32, PbVal)], num: u32) -> Option<&[u8]> {
+    fields.iter().rev().find_map(|(n, v)| match (*n == num, v) {
+        (true, PbVal::Bytes(x)) => Some(x.as_slice()),
         _ => None,
     })
 }

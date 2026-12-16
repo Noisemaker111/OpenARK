@@ -746,7 +746,12 @@ impl BootedServer {
                 .poll_and_tick(dt_secs, sim_now)?;
             // While a seamless handover is paused, packets still flush outbound (the
             // reconnect RPCs) but nothing inbound reaches the world.
-            let net_events = if handover_game_paused { Vec::new() } else { net_events };
+            let mut net_events = if handover_game_paused { Vec::new() } else { net_events };
+            // Prune UDP peers that went silent (killed client, vanished connection)
+            // even when zero packets arrived this tick, so ghosts never linger.
+            if let Some(ref mut net) = self.network {
+                net_events.extend(net.udp.net.prune_timed_out_clients(sim_now));
+            }
             for ev in net_events {
                 match ev {
                     ServerEvent::PlayerJoined {
@@ -758,8 +763,8 @@ impl BootedServer {
                         players_joined_total += 1;
                         self.on_player_joined(connection_id, steam_id, player_name)?;
                     }
-                    ServerEvent::PlayerDisconnected { connection_id, .. } => {
-                        self.on_player_disconnected(connection_id);
+                    ServerEvent::PlayerDisconnected { connection_id, reason } => {
+                        self.on_player_disconnected(connection_id, &reason);
                     }
                     ServerEvent::RpcReceived { .. } => {
                         rpcs_processed_total += 1;
@@ -1514,6 +1519,13 @@ impl BootedServer {
                 },
             )
         };
+        eprintln!(
+            "net: player joined cid={connection_id} name={player_name} steam_id={steam_id} restored={} pos=[{:.0},{:.0},{:.0}]",
+            restored.is_some(),
+            spawn_pos[0],
+            spawn_pos[1],
+            spawn_pos[2]
+        );
         let Some(ref mut net) = self.network else {
             return Ok(());
         };
@@ -1680,7 +1692,8 @@ impl BootedServer {
         }
     }
 
-    fn on_player_disconnected(&mut self, connection_id: u32) {
+    fn on_player_disconnected(&mut self, connection_id: u32, reason: &str) {
+        eprintln!("net: player disconnected cid={connection_id} reason={reason}");
         if let Some(ref mut net) = self.network {
             let _ = crate::live_world_sync::flush_live_mutations_to_world(&mut self.world, &mut net.live);
         }

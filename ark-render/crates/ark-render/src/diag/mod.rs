@@ -786,6 +786,38 @@ pub fn install() {
                     hooked += 1;
                 }
             }
+            if let Some(f) = at(failures::SYM_NET_CLOSE) {
+                if unsafe {
+                    crate::host::hook_detour(
+                        f,
+                        &failures::NET_CLOSE_PROLOGUE,
+                        game_toolkit::call::fn_addr(failures::diag_net_close as failures::NetCloseFn),
+                        failures::ORIG_NET_CLOSE.slot(),
+                    )
+                }.is_ok() {
+                    crate::log("diag: UNetConnection::Close caller-stack hook active");
+                }
+            }
+            if let Some(f) = at(failures::SYM_RECV_BUNCH_WRAPPED) {
+                let _ = unsafe {
+                    crate::host::hook_detour(
+                        f,
+                        &failures::RECV_BUNCH_WRAPPED_PROLOGUE,
+                        game_toolkit::call::fn_addr(failures::diag_recv_bunch_wrapped as failures::RecvBunchWrappedFn),
+                        failures::ORIG_RECV_BUNCH_WRAPPED.slot(),
+                    )
+                };
+            }
+            if let Some(f) = at(failures::SYM_RECV_BUNCH_OLD) {
+                let _ = unsafe {
+                    crate::host::hook_detour(
+                        f,
+                        &failures::RECV_BUNCH_OLD_PROLOGUE,
+                        game_toolkit::call::fn_addr(failures::diag_recv_bunch_old as failures::RecvBunchOldFn),
+                        failures::ORIG_RECV_BUNCH_OLD.slot(),
+                    )
+                };
+            }
             if hooked > 0 {
                 crate::log(&format!("diag: engine failure & exit hooks active ({hooked}/3)"));
             }

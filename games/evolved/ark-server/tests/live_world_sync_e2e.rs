@@ -960,10 +960,19 @@ fn every_outbound_client_rpc_encodes_with_exact_stock_params() {
     srv.net_guid_to_world.insert(struct_guid, struct_oid);
     srv.live.structure_world_ids.insert(77, struct_oid);
 
+    // Stage 142 regression (Jon's live TheIsland join, beds = 8): pending
+    // spawn-point list with 8 beds; ClientReceiveSpawnPoints must encode 8
+    // REAL FSpawnPointInfo elements, not 8 empty structs (0 bits -> EOF).
+    for sid in 80..87u32 {
+        srv.live.structures.beds.insert(sid, Bed::new(ark_gameplay::structures_full::BedKind::SimpleBed, 9999, 9999));
+    }
+    srv.live.pending_spawn_point_lists.insert(cid, vec![77, 80, 81, 82, 83, 84, 85, 86]);
+
     // EVERY outbound category must encode (emit returns true per event).
     let pos = ark_gameplay::Vec3::new(10.0, 0.0, 100.0);
     let events: Vec<OutboundClientEvent> = vec![
         OutboundClientEvent::BpNotification("plain note".into()),
+        OutboundClientEvent::BpNotification("ClientReceiveSpawnPoints:beds=8".into()),
         OutboundClientEvent::BpNotification("ClientDoMultiUse: wheel".into()),
         OutboundClientEvent::BpNotification("ClientReceiveTribeLog:tribe=1001:line-1".into()),
         OutboundClientEvent::BpNotification("ClientStartReceivingTribeLog:tribe=1001".into()),
@@ -1010,6 +1019,54 @@ fn every_outbound_client_rpc_encodes_with_exact_stock_params() {
     ];
     let sent = emit_client_events(&mut srv, cid, &events, 30.0);
     assert_eq!(sent, events.len(), "0 encode failures: every outbound emitter must return true ({sent}/{} encoded)", events.len());
+
+    // Stage 142: every struct-array RPC param resolves to a non-empty struct
+    // schema whose default element encodes STRICTLY POSITIVE bits (the old
+    // empty-struct placeholder encoded exactly 0 bits per element).
+    {
+        use ark_server_net::bitstream::BitWriter;
+        use ark_server_net::gen_layouts::{gen_param_prop_type, resolve_struct_type};
+        use ark_server_net::replayout::{PropType, write_prop_value};
+        assert_eq!(srv.live.pending_spawn_point_lists[&cid].len(), 8, "8-bed pending list retained for ClientReceiveSpawnPoints");
+        let cases: &[(&str, &str, &str)] = &[
+            ("ShooterPlayerState", "ClientReceiveSpawnPoints", "SpawnPointInfo"),
+            ("ShooterPlayerController", "ClientUpdateInventoryCraftQueue", "ItemCraftQueueEntry"),
+            ("ShooterPlayerController", "ClientSendFolderData", "ServerCustomFolder"),
+            ("ShooterPlayerController", "ClientUploadedDinosLoaded", "ARKTributeDinoListing"),
+            ("ShooterPlayerController", "ClientUploadedCharactersLoaded", "ArkTributePlayerDataListing"),
+        ];
+        for (class, rpc_name, struct_name) in cases {
+            let resolved = resolve_struct_type(struct_name).unwrap_or_else(|| panic!("{struct_name} must resolve to a PDB schema"));
+            assert!(resolved.empty_struct_name().is_none(), "{struct_name} schema must be non-empty");
+            let spec = find_gen_class(class).unwrap_or_else(|| panic!("gen class {class}"));
+            let rpc = spec.rpcs.iter().find(|r| r.name == *rpc_name).unwrap_or_else(|| panic!("{class}::{rpc_name}"));
+            let array_param = rpc
+                .params
+                .iter()
+                .map(gen_param_prop_type)
+                .find(|ty| matches!(ty, PropType::DynamicArray(inner) if matches!(**inner, PropType::Struct { .. })))
+                .unwrap_or_else(|| panic!("{class}::{rpc_name} must carry an Array<Struct> param"));
+            let PropType::DynamicArray(elem_ty) = &array_param else { unreachable!() };
+            let mut w = BitWriter::new();
+            let mut pm = PackageMapClient::new();
+            let cache = NetGuidCache::new();
+            write_prop_value(&mut w, elem_ty, &elem_ty.default_value(), &mut pm, &cache)
+                .unwrap_or_else(|e| panic!("{class}::{rpc_name} element {struct_name} must encode cleanly: {e}"));
+            assert!(w.num_bits() > 0, "{class}::{rpc_name} {struct_name} element encodes 0 bits (silent struct)");
+            // Non-empty array of 8 real elements also encodes cleanly end-to-end (8-bed live case).
+            let eight = PropValue::Array(vec![elem_ty.default_value(); 8]);
+            let mut w8 = BitWriter::new();
+            write_prop_value(&mut w8, &array_param, &eight, &mut pm, &cache).expect("8-element struct array encodes");
+            assert!(w8.num_bits() > 8 * w.num_bits(), "8 real {struct_name} elements must exceed 8x single-element bits incl. u16 count");
+        }
+        // The empty-field guard itself: encoding a schema-less struct errors, never 0 bits.
+        let bogus = PropType::Struct { name: "NoSuchStruct".into(), fields: Vec::new() };
+        let mut w = BitWriter::new();
+        let mut pm = PackageMapClient::new();
+        let cache = NetGuidCache::new();
+        let err = write_prop_value(&mut w, &bogus, &PropValue::Struct(Vec::new()), &mut pm, &cache);
+        assert!(err.as_ref().is_err_and(|e| e.contains("NoSuchStruct")), "empty struct must be refused loudly: {err:?}");
+    }
 
     // Un-shadowed over the real router: ServerRequestMySpawnPoints sent on
     // the PlayerState channel queues a StockServerRpc (not a counter-only

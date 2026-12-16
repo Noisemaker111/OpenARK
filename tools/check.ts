@@ -88,6 +88,8 @@ export function staticSuites(root: string): Suite[] {
     { name: "lint prologues", cmd: [bun, "ark-render/tools/prologues.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     // Every symbol name the payload source writes resolves in ShooterGame.pdb (PDB part skips where there is none).
     { name: "lint symbols", cmd: [bun, "ark-render/tools/symbols.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
+    // Every stock RPC param, struct schema, and outbound call site checked against ShooterGame.pdb (PDB part skips elsewhere).
+    { name: "lint wire-pdb", cmd: [bun, "tools/wire-pdb-lint.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     // No perf change on by default without a recorded A/B showing the world behaves like stock (Stage 55).
     { name: "lint parity gate", cmd: [bun, "tools/parity/gate.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
   ];

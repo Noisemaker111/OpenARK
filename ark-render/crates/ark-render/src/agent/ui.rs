@@ -330,6 +330,14 @@ pub fn forget_classes() {
     *CLASS_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+/// A `UClass*`'s own name (`ShooterPlayerController`, `PrimalInventoryComponent`, ...).
+pub(crate) fn uclass_name(class: usize) -> String {
+    if GamePtr::<u8>::new(class).is_none() {
+        return String::new();
+    }
+    class_names(class).0
+}
+
 /// An object's class name (`WeapCrossbow_C`), cached per class.
 pub fn class_name(obj: usize) -> String {
     object_names(obj).0

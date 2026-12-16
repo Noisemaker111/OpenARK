@@ -199,6 +199,12 @@ pub enum ServerEvent {
     },
 }
 
+/// Interval at which an idle connection gets a real UE4 keepalive packet
+/// (`NetConnection::send_keepalive`) so the client's `UNetConnection::LastReceiveTime`
+/// keeps refreshing throughout long mod/map loads. SNS ACK frames alone never reach
+/// UE4's `ReceivedRawPacket`, so without this the client times out during loads.
+pub const UE_KEEPALIVE_INTERVAL_SECS: f64 = 0.5;
+
 /// Full UE 4.5 / ARK dedicated server network state machine.
 pub struct DedicatedNetServer {
     pub config: HandshakeConfig,
@@ -217,6 +223,11 @@ pub struct DedicatedNetServer {
     pub trace: Option<Arc<NetTraceWriter>>,
     /// Valve GameNetworkingSockets v5 (`STEAMOPENSOURCE`) UDP transport multiplexer.
     pub sns: SnsTransport,
+    /// Seconds a handshaking (`!Joined`) peer may stay silent before pruning. Generous
+    /// (180) to cover long modded Tiny loads where the UE4 game thread is paused.
+    pub initial_connect_timeout_secs: f64,
+    /// Seconds a `Joined` peer may stay silent before pruning as a ghost connection.
+    pub connection_timeout_secs: f64,
 }
 
 impl DedicatedNetServer {
@@ -236,6 +247,8 @@ impl DedicatedNetServer {
             sim_time: 0.0,
             trace: None,
             sns: SnsTransport::new(90100000000000001),
+            initial_connect_timeout_secs: 180.0,
+            connection_timeout_secs: 45.0,
         }
     }
 
@@ -903,6 +916,55 @@ impl DedicatedNetServer {
             .count()
     }
 
+    /// Prunes clients whose UDP peer has been silent too long and returns a
+    /// `PlayerDisconnected` event per pruned client. `last_activity` is the more
+    /// recent of the UE4 packet timestamp and the SNS session timestamp (SNS ACKs
+    /// can keep arriving from the client's background thread while its UE4 game
+    /// thread is paused in a long load). Clients whose activity was never recorded
+    /// (`last_activity == 0.0`, e.g. synthetic unit tests) are never pruned.
+    /// Orphan SNS sessions (no live client for the peer) idle longer than
+    /// `connection_timeout_secs` are pruned too.
+    pub fn prune_timed_out_clients(&mut self, now_secs: f64) -> Vec<ServerEvent> {
+        let stale: Vec<(u32, SocketAddr, f64, f64)> = self
+            .clients
+            .iter()
+            .filter_map(|(&cid, c)| {
+                let last_activity = c
+                    .conn
+                    .stats
+                    .last_recv_time
+                    .max(self.sns.session(&c.addr).map(|s| s.last_recv_time).unwrap_or(0.0));
+                if last_activity <= 0.0 {
+                    return None;
+                }
+                let limit = if c.handshake.state == HandshakeState::Joined {
+                    self.connection_timeout_secs
+                } else {
+                    self.initial_connect_timeout_secs
+                };
+                let idle = now_secs - last_activity;
+                (idle > limit).then_some((cid, c.addr, idle, limit))
+            })
+            .collect();
+
+        let mut events = Vec::with_capacity(stale.len());
+        for (cid, peer, idle, limit) in stale {
+            self.clients.remove(&cid);
+            self.addr_to_client.remove(&peer);
+            self.scheduler.remove_connection(cid);
+            self.sns.remove_peer(&peer);
+            events.push(ServerEvent::PlayerDisconnected {
+                connection_id: cid,
+                reason: format!("timed out: inactive for {idle:.1}s (limit {limit:.0}s)"),
+            });
+        }
+
+        let live_peers: std::collections::HashSet<SocketAddr> =
+            self.addr_to_client.keys().copied().collect();
+        self.sns.prune_stale_orphans(now_secs, self.connection_timeout_secs, &live_peers);
+        events
+    }
+
     /// Feeds one incoming UDP datagram from `peer` (either Valve GameNetworkingSockets v5 or raw
     /// UE 4.5 UDP), processes control messages / RPCs / ACKs, and returns `(outgoing_packets, server_events)`.
     #[allow(clippy::type_complexity)]
@@ -921,7 +983,7 @@ impl DedicatedNetServer {
                     &NetTraceRecord::new(now_secs, TraceDir::In, kind)
                         .with_peer(peer)
                         .with_bytes(raw.len())
-                        .with_detail(detail),
+                        .with_detail(detail.clone()),
                 );
                 let mut events = Vec::new();
                 if closed && let Some(cid) = self.addr_to_client.remove(&peer) {
@@ -929,7 +991,7 @@ impl DedicatedNetServer {
                     self.scheduler.remove_connection(cid);
                     events.push(ServerEvent::PlayerDisconnected {
                         connection_id: cid,
-                        reason: kind.to_string(),
+                        reason: format!("{kind}({detail})"),
                     });
                 }
                 let mut out = Vec::new();
@@ -1187,6 +1249,32 @@ impl DedicatedNetServer {
                                 join_token,
                                 ..
                             } => {
+                                // A reconnect with a SteamID that an older (possibly
+                                // ghost) connection still holds supersedes that stale
+                                // connection: evict it before announcing this join.
+                                if steam_id != 0 {
+                                    let stale: Vec<(u32, SocketAddr)> = self
+                                        .clients
+                                        .iter()
+                                        .filter(|entry| {
+                                            *entry.0 != client_id
+                                                && entry.1.handshake.steam_id == Some(steam_id)
+                                        })
+                                        .map(|(&cid, c)| (cid, c.addr))
+                                        .collect();
+                                    for (old_cid, old_peer) in stale {
+                                        self.clients.remove(&old_cid);
+                                        self.addr_to_client.remove(&old_peer);
+                                        self.scheduler.remove_connection(old_cid);
+                                        self.sns.remove_peer(&old_peer);
+                                        events.push(ServerEvent::PlayerDisconnected {
+                                            connection_id: old_cid,
+                                            reason: format!(
+                                                "superseded by reconnect (cid={client_id})"
+                                            ),
+                                        });
+                                    }
+                                }
                                 let client = self.clients.get_mut(&client_id).unwrap();
                                 client.joined_at_secs = Some(now_secs);
                                 events.push(ServerEvent::PlayerJoined {
@@ -1970,7 +2058,7 @@ impl DedicatedNetServer {
 
                 let flushed = {
                     let c = self.clients.get_mut(&cid).unwrap();
-                    let flushed = if c.conn.has_pending_data()
+                    let mut flushed = if c.conn.has_pending_data()
                         || (now_secs - c.conn.stats.last_send_time) >= 0.2
                     {
                         c.conn.flush_net(now_secs)
@@ -1983,6 +2071,15 @@ impl DedicatedNetServer {
                         && !all_exports.is_empty()
                     {
                         c.package_map.record_packet_exports(first_pid, all_exports);
+                    }
+                    // Real UE4 keepalive (not just an SNS ACK frame) so the client's
+                    // `LastReceiveTime` stays fresh while replication is idle. Guarded
+                    // on `packets_sent > 0` to never perturb the first handshake packet.
+                    if flushed.is_empty()
+                        && c.conn.stats.packets_sent > 0
+                        && (now_secs - c.conn.stats.last_send_time) >= UE_KEEPALIVE_INTERVAL_SECS
+                    {
+                        flushed.push(c.conn.send_keepalive(now_secs));
                     }
                     flushed
                 };
@@ -2005,11 +2102,24 @@ impl DedicatedNetServer {
                 // reply (matching stock `UNetConnection::Tick` where `ACK(0)` rides on `RECV[1]`).
                 let flushed = {
                     let c = self.clients.get_mut(&cid).unwrap();
-                    if c.conn.has_pending_data() || (now_secs - c.conn.stats.last_send_time) >= 0.2 {
+                    let mut flushed = if c.conn.has_pending_data()
+                        || (now_secs - c.conn.stats.last_send_time) >= 0.2
+                    {
                         c.conn.flush_net(now_secs)
                     } else {
                         Vec::new()
+                    };
+                    // During a long mod/map load the UE4 game thread sends nothing, but
+                    // stock expects periodic packets: emit a real UE4 keepalive every
+                    // `UE_KEEPALIVE_INTERVAL_SECS` (never before the first handshake
+                    // packet, so Challenge/ACK(0) ordering is untouched).
+                    if flushed.is_empty()
+                        && c.conn.stats.packets_sent > 0
+                        && (now_secs - c.conn.stats.last_send_time) >= UE_KEEPALIVE_INTERVAL_SECS
+                    {
+                        flushed.push(c.conn.send_keepalive(now_secs));
                     }
+                    flushed
                 };
                 for (pid, pkt) in flushed {
                     if self.trace.is_some() {
@@ -2124,9 +2234,12 @@ impl UdpGameServer {
     /// Drains all waiting UDP datagrams, dispatches control/RPCs, runs one replication tick,
     /// and transmits all resulting UDP packets.
     pub fn poll_and_tick(&mut self, dt: f64, now_secs: f64) -> Result<Vec<ServerEvent>, String> {
+        /// Upper bound on datagrams drained in one tick so a burst of concurrent clients
+        /// (or a UDP flood) cannot livelock `recv_from` and starve simulation/replication.
+        const MAX_PACKETS_PER_TICK: usize = 256;
         let mut buf = [0u8; 4096];
         let mut events = Vec::new();
-        loop {
+        for _ in 0..MAX_PACKETS_PER_TICK {
             match self.socket.recv_from(&mut buf) {
                 Ok((n, peer)) => match self.net.on_udp_packet(peer, &buf[..n], now_secs) {
                     Ok((replies, evs)) => {
@@ -2159,5 +2272,289 @@ impl UdpGameServer {
             let _ = self.socket.send_to(&pkt, to);
         }
         Ok(events)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bitstream::Guid;
+
+    fn peer(port: u16) -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], port))
+    }
+
+    /// Inserts a synthetic client directly (no wire handshake) with the given
+    /// handshake state and packet timestamps.
+    #[allow(clippy::too_many_arguments)]
+    fn add_client(
+        server: &mut DedicatedNetServer,
+        addr: SocketAddr,
+        state: HandshakeState,
+        steam_id: Option<u64>,
+        last_recv: f64,
+        last_send: f64,
+        packets_sent: u64,
+    ) -> u32 {
+        let id = server.next_client_id;
+        server.next_client_id += 1;
+        let mut c = ClientSession::new(id, addr, 0xABCD);
+        c.handshake.state = state;
+        c.handshake.steam_id = steam_id;
+        c.conn.stats.last_recv_time = last_recv;
+        c.conn.stats.last_send_time = last_send;
+        c.conn.stats.packets_sent = packets_sent;
+        server.addr_to_client.insert(addr, id);
+        server.clients.insert(id, c);
+        id
+    }
+
+    /// (a) Raw UDP: an `AwaitingJoin` client stuck in a 60 s mod load receives a
+    /// real UE4 keepalive every 0.5 s, so `packets_sent` (and thus the client's
+    /// `LastReceiveTime`) keeps advancing. Nothing is emitted before the first
+    /// packet ever sent (`packets_sent == 0` guards handshake ordering).
+    #[test]
+    fn keepalive_emitted_during_long_awaiting_join_load_raw_udp() {
+        let mut server = DedicatedNetServer::new(HandshakeConfig::default());
+        // Never sent anything yet: no keepalive may disrupt the first packet.
+        let fresh = add_client(
+            &mut server,
+            peer(41001),
+            HandshakeState::AwaitingJoin,
+            Some(76561198000000001),
+            10.0,
+            10.0,
+            0,
+        );
+        let out = server.tick_replicate(0.033, 20.0).unwrap();
+        assert!(out.is_empty(), "no keepalive before first handshake packet: {out:?}");
+        assert_eq!(server.clients[&fresh].conn.stats.packets_sent, 0);
+        server.clients.remove(&fresh);
+        server.addr_to_client.remove(&peer(41001));
+
+        let cid = add_client(
+            &mut server,
+            peer(41002),
+            HandshakeState::AwaitingJoin,
+            Some(76561198000000001),
+            10.0,
+            10.0,
+            1,
+        );
+        // 60 s load, ticked every 0.5 s: one keepalive per tick.
+        for i in 1..=120u64 {
+            let now = 10.0 + 0.5 * i as f64;
+            let out = server.tick_replicate(0.5, now).unwrap();
+            assert_eq!(out.len(), 1, "expected one keepalive at t={now}: {out:?}");
+            assert_eq!(out[0].0, peer(41002));
+            assert_eq!(server.clients[&cid].conn.stats.packets_sent, 1 + i);
+            assert_eq!(server.clients[&cid].conn.stats.last_send_time, now);
+        }
+        // Between intervals: nothing.
+        let out = server.tick_replicate(0.2, 70.2).unwrap();
+        assert!(out.is_empty(), "no keepalive before 0.5 s elapsed: {out:?}");
+    }
+
+    /// (a, SNS) The same keepalive, SNS-wrapped, reaches an SNS peer as a data
+    /// frame carrying the UE4 keepalive payload.
+    #[test]
+    fn keepalive_emitted_during_long_awaiting_join_load_sns() {
+        let mut server = DedicatedNetServer::new(HandshakeConfig::default());
+        let addr = peer(41003);
+        let cid = add_client(
+            &mut server,
+            addr,
+            HandshakeState::AwaitingJoin,
+            Some(76561198000000001),
+            5.0,
+            5.0,
+            3,
+        );
+        server.sns.insert_test_session(addr, 5.0);
+
+        let out = server.tick_replicate(0.6, 5.6).unwrap();
+        assert_eq!(out.len(), 1, "one SNS-wrapped keepalive expected: {out:?}");
+        assert_eq!(out[0].0, addr);
+        assert_eq!(out[0].1[0], 0x80, "SNS data-frame marker: {:02x?}", &out[0].1[..4]);
+        assert_eq!(server.clients[&cid].conn.stats.packets_sent, 4);
+        assert_eq!(server.clients[&cid].conn.stats.last_send_time, 5.6);
+
+        // Next interval emits again (60 s load would repeat this every 0.5 s).
+        let out = server.tick_replicate(0.5, 6.1).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(server.clients[&cid].conn.stats.packets_sent, 5);
+    }
+
+    /// (b) A joined client silent > 45 s is pruned with `PlayerDisconnected`,
+    /// removed from `clients`, `addr_to_client`, and SNS.
+    #[test]
+    fn joined_client_silent_over_45s_is_pruned() {
+        let mut server = DedicatedNetServer::new(HandshakeConfig::default());
+        let addr = peer(41004);
+        let cid = add_client(
+            &mut server,
+            addr,
+            HandshakeState::Joined,
+            Some(76561198090749127),
+            100.0,
+            100.0,
+            9,
+        );
+        server.sns.insert_test_session(addr, 100.0);
+
+        // 44 s of silence: still alive.
+        assert!(server.prune_timed_out_clients(144.0).is_empty());
+        assert!(server.clients.contains_key(&cid));
+
+        let events = server.prune_timed_out_clients(146.0);
+        assert_eq!(events.len(), 1);
+        match &events[0] {
+            ServerEvent::PlayerDisconnected { connection_id, reason } => {
+                assert_eq!(*connection_id, cid);
+                assert!(reason.contains("timed out"), "reason: {reason}");
+            }
+            other => panic!("expected PlayerDisconnected, got {other:?}"),
+        }
+        assert!(!server.clients.contains_key(&cid));
+        assert!(!server.addr_to_client.contains_key(&addr));
+        assert!(server.sns.session(&addr).is_none());
+    }
+
+    /// (c) A handshaking client gets the generous 180 s window: alive at 120 s
+    /// of silence, pruned past 180 s. A client that never recorded receive
+    /// activity (`last_recv_time == 0.0`) is never pruned.
+    #[test]
+    fn handshaking_client_uses_180s_timeout_and_zero_activity_never_pruned() {
+        let mut server = DedicatedNetServer::new(HandshakeConfig::default());
+        let cid = add_client(
+            &mut server,
+            peer(41005),
+            HandshakeState::AwaitingJoin,
+            Some(76561198000000002),
+            100.0,
+            100.0,
+            2,
+        );
+        let synthetic = add_client(
+            &mut server,
+            peer(41006),
+            HandshakeState::AwaitingJoin,
+            None,
+            0.0,
+            0.0,
+            0,
+        );
+
+        assert!(server.prune_timed_out_clients(220.0).is_empty(), "120 s silent must survive");
+        assert!(server.clients.contains_key(&cid));
+
+        let events = server.prune_timed_out_clients(281.0);
+        assert_eq!(events.len(), 1, "only the timed-out handshaking client prunes");
+        assert!(matches!(
+            &events[0],
+            ServerEvent::PlayerDisconnected { connection_id, .. } if *connection_id == cid
+        ));
+        assert!(!server.clients.contains_key(&cid));
+        // Never-recorded activity: untouched even at absurd times.
+        assert!(server.prune_timed_out_clients(999_999.0).is_empty());
+        assert!(server.clients.contains_key(&synthetic));
+    }
+
+    /// Drives one raw-UDP client through Hello -> Login -> Join, returning the
+    /// events emitted by the Join packet.
+    fn drive_join(
+        server: &mut DedicatedNetServer,
+        addr: SocketAddr,
+        steam_id: u64,
+        name: &str,
+        t: f64,
+    ) -> Vec<ServerEvent> {
+        let mut cc = NetConnection::new();
+        let feed = |cc: &mut NetConnection, server: &mut DedicatedNetServer, at: f64| {
+            let mut evs = Vec::new();
+            for (_pid, pkt) in cc.flush_net(at) {
+                let (replies, e) = server.on_udp_packet(addr, &pkt, at + 0.02).unwrap();
+                evs.extend(e);
+                for (_to, r) in replies {
+                    let _ = cc.received_packet(&r, at + 0.04);
+                }
+            }
+            evs
+        };
+
+        cc.send_bunch(
+            ControlMessage::Hello {
+                is_little_endian: 1,
+                client_info: String::new(),
+                remote_network_version: server.config.network_version,
+                remote_network_features: server.config.network_features,
+                checksum_guid: Guid::ZERO,
+                client_checksum: 0,
+            }
+            .to_bunch(true),
+        )
+        .unwrap();
+        let _ = feed(&mut cc, server, t);
+
+        cc.send_bunch(
+            ControlMessage::Login {
+                client_response: "ok".into(),
+                request_url: format!("TheIsland?Name={name}"),
+                unique_id: UniqueNetIdRepl::steam(steam_id),
+                flags: 0,
+            }
+            .to_bunch(false),
+        )
+        .unwrap();
+        let _ = feed(&mut cc, server, t + 1.0);
+
+        cc.send_bunch(ControlMessage::Netspeed { net_speed: 65_000 }.to_bunch(false))
+            .unwrap();
+        cc.send_bunch(ControlMessage::Join { join_token: 77 }.to_bunch(false))
+            .unwrap();
+        feed(&mut cc, server, t + 2.0)
+    }
+
+    /// (d) Reconnecting with the same SteamID evicts the stale older connection:
+    /// `PlayerDisconnected` (superseded) precedes `PlayerJoined`, and the old
+    /// client/SNS session are gone.
+    #[test]
+    fn duplicate_steam_id_reconnect_evicts_stale_connection_first() {
+        let mut server = DedicatedNetServer::new(HandshakeConfig::default());
+        let steam = 76561198090749127u64;
+        let first_addr = peer(41010);
+        let second_addr = peer(41011);
+
+        let evs1 = drive_join(&mut server, first_addr, steam, "Ghost", 10.0);
+        let old_cid = match evs1.as_slice() {
+            [ServerEvent::PlayerJoined { connection_id, .. }] => *connection_id,
+            other => panic!("expected single PlayerJoined, got {other:?}"),
+        };
+        server.sns.insert_test_session(first_addr, 12.0);
+
+        let evs2 = drive_join(&mut server, second_addr, steam, "Back", 20.0);
+        assert_eq!(evs2.len(), 2, "expected disconnect-then-join, got {evs2:?}");
+        match &evs2[0] {
+            ServerEvent::PlayerDisconnected { connection_id, reason } => {
+                assert_eq!(*connection_id, old_cid);
+                assert_eq!(reason, &format!("superseded by reconnect (cid={})", match &evs2[1] {
+                    ServerEvent::PlayerJoined { connection_id, .. } => *connection_id,
+                    other => panic!("expected PlayerJoined second, got {other:?}"),
+                }));
+            }
+            other => panic!("expected PlayerDisconnected first, got {other:?}"),
+        }
+        let new_cid = match &evs2[1] {
+            ServerEvent::PlayerJoined { connection_id, steam_id, .. } => {
+                assert_eq!(*steam_id, steam);
+                *connection_id
+            }
+            other => panic!("expected PlayerJoined second, got {other:?}"),
+        };
+        assert_ne!(new_cid, old_cid);
+        assert!(!server.clients.contains_key(&old_cid), "stale client must be evicted");
+        assert!(!server.addr_to_client.contains_key(&first_addr));
+        assert!(server.sns.session(&first_addr).is_none(), "stale SNS session must be removed");
+        assert!(server.clients.contains_key(&new_cid));
     }
 }
