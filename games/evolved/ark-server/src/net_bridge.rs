@@ -7,7 +7,7 @@ use ark_movement::math::Vec3 as MoveVec3;
 use ark_movement::server_move::ServerMoveInput;
 use ark_movement::types::CompressedFlags;
 use ark_server_net::a2s::{A2sState, A2sUdpServer, ARK_A2S_BUILD_VERSION};
-use ark_server_net::bitstream::{Guid, NetName, RepMovement, Rotator as NetRotator, Vec3 as NetVec3, VectorQuantize};
+use ark_server_net::bitstream::{Guid, NetName, RepMovement, Rotator as NetRotator, UniqueNetIdRepl, Vec3 as NetVec3, VectorQuantize};
 use ark_server_net::control::HandshakeConfig;
 use ark_server_net::gen_layouts::{ALL_GEN_CLASSES, gen_rpc_direction};
 use ark_server_net::netguid::NetworkGuid;
@@ -2071,6 +2071,14 @@ pub struct NetworkRuntime {
     pub inv_guid_to_world: HashMap<NetworkGuid, ObjectId>,
     /// Live `ark-world` dino `ObjectId` -> replicated `UCharacterMovementComponent` `NetworkGuid`.
     pub world_to_move_guid: HashMap<ObjectId, NetworkGuid>,
+    /// Live `ark-world` dino `ObjectId` -> replicated `UPrimalCharacterStatusComponent`
+    /// (`MyCharacterStatusComponent`) `NetworkGuid` (Stage 149-D: attached on every
+    /// replicated dino so clients build real level/nameplate/inventory UI state).
+    pub world_to_status_guid: HashMap<ObjectId, NetworkGuid>,
+    /// Connections that joined fresh (no saved pawn/profile) and have not yet sent
+    /// `ServerRequestCreateNewPlayer`: they were shown `ClientShowCharacterCreationUI`
+    /// at join and finalize their survivor (name/kit/respawn RPCs) on that RPC.
+    pub pending_character_creation: HashSet<u32>,
     /// Stage 88.46 full-parity subsystem dispatchers (BP/inventory/structure/combat/dino-cluster).
     pub live: LiveDispatchers,
 }
@@ -2369,6 +2377,8 @@ impl NetworkRuntime {
             world_to_inv_guid: HashMap::new(),
             inv_guid_to_world: HashMap::new(),
             world_to_move_guid: HashMap::new(),
+            world_to_status_guid: HashMap::new(),
+            pending_character_creation: HashSet::new(),
             live: {
                 let mut live = LiveDispatchers::new();
                 live.tribe_social.server_admin_password = admin_password_for_tribe_social;
@@ -2522,12 +2532,24 @@ impl NetworkRuntime {
     }
 
     /// Updates replicated `AShooterGameState` stock handles (`NetworkTime`, `DayTime`,
-    /// `DayNumber`, `NumPlayerConnected`).
-    pub fn update_game_state(&mut self, world_time_secs: f64) {
+    /// `DayNumber`, `NumPlayerConnected`, `NumNPC`, `NumActiveNPC`, `ServerFramerate`,
+    /// `TimeUTC`) from live server state every tick (Stage 149-D: all dynamic, none
+    /// constant-only).
+    pub fn update_game_state(
+        &mut self,
+        world_time_secs: f64,
+        num_npc: i32,
+        num_active_npc: i32,
+        server_framerate: f32,
+    ) {
         let day_num = ((world_time_secs.max(0.0) / 2880.0).floor() as i32) + 1;
         // `AShooterGameState::DayTime` is in seconds (`0..86400`; `43_200.0` = 12:00 noon).
         let day_time = (43_200.0 + (world_time_secs.max(0.0) * 30.0) % 14_400.0) as f32;
         let connected = self.udp.net.joined_player_count() as i32;
+        let time_utc = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as u32)
+            .unwrap_or(0);
         self.udp
             .net
             .set_actor_property(self.game_state_guid, "NetworkTime", PropValue::Double(world_time_secs));
@@ -2541,6 +2563,32 @@ impl NetworkRuntime {
             self.game_state_guid,
             "NumPlayerConnected",
             PropValue::Int32(connected),
+        );
+        self.udp
+            .net
+            .set_actor_property(self.game_state_guid, "NumNPC", PropValue::Int32(num_npc.max(0)));
+        self.udp.net.set_actor_property(
+            self.game_state_guid,
+            "NumActiveNPC",
+            PropValue::Int32(num_active_npc.clamp(0, num_npc.max(0))),
+        );
+        self.udp.net.set_actor_property(
+            self.game_state_guid,
+            "ServerFramerate",
+            PropValue::Float(server_framerate.max(0.0)),
+        );
+        self.udp
+            .net
+            .set_actor_property(self.game_state_guid, "TimeUTC", PropValue::UInt32(time_utc));
+    }
+
+    /// Replicates live `ADayCycleManager::bIsRaining` (seeded weather cycle owned by
+    /// `GameplayWorld`) onto the world-singleton actor every tick.
+    pub fn sync_day_cycle_rain(&mut self, is_raining: bool) {
+        self.udp.net.set_actor_property(
+            self.world_singletons.day_cycle_manager,
+            "bIsRaining",
+            PropValue::Bool(is_raining),
         );
     }
 
@@ -2744,6 +2792,68 @@ impl NetworkRuntime {
         }
     }
 
+    /// Equips bare fists (`WeapFists_C`) as `connection_id`'s `CurrentWeapon`: spawns the
+    /// stock `AShooterWeapon` fists actor owned by the pawn (no inventory item backs it,
+    /// matching stock fresh-survivor spawn) and replicates weapon then pawn.
+    pub fn equip_player_fists(&mut self, connection_id: u32, world_time: f64) -> Option<NetworkGuid> {
+        let g = self.player_guids.get(&connection_id).copied()?;
+        self.unequip_player_weapon(connection_id);
+        let weap_arch = self
+            .udp
+            .net
+            .guid_cache
+            .register_class_and_archetype(
+                "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapFists",
+                "WeapFists_C",
+                Guid::ZERO,
+            )
+            .2;
+        let (char_loc, char_rot) = self
+            .udp
+            .net
+            .actors
+            .get(&g.character)
+            .map(|a| (a.meta.location, a.rotation))
+            .unwrap_or((NetVec3::ZERO, NetRotator::ZERO));
+        let weapon_guid = self
+            .udp
+            .net
+            .spawn_actor(
+                "ShooterWeapon",
+                weap_arch,
+                format!("WeapFists_C_{connection_id}"),
+                char_loc,
+                char_rot,
+            )
+            .ok()?;
+        if let Some(a) = self.udp.net.actors.get_mut(&weapon_guid) {
+            a.meta.owner_connection = Some(connection_id);
+            a.meta.always_relevant = true;
+            a.meta.net_priority = 7.2;
+        }
+        self.udp.net.set_actor_property(weapon_guid, "bHidden", PropValue::Bool(false));
+        self.udp.net.set_actor_property(weapon_guid, "Role", PropValue::Byte(3));
+        self.udp.net.set_actor_property(weapon_guid, "RemoteRole", PropValue::Byte(2));
+        self.udp.net.set_actor_property(weapon_guid, "Owner", PropValue::Object(g.character));
+        self.udp.net.set_actor_property(weapon_guid, "Instigator", PropValue::Object(g.character));
+        self.udp.net.set_actor_property(weapon_guid, "MyPawn", PropValue::Object(g.character));
+        self.udp.net.set_actor_property(weapon_guid, "bIsAccessoryActive", PropValue::Bool(false));
+        self.udp.net.set_actor_property(
+            weapon_guid,
+            "bNetLoopedSimulatingWeaponFire",
+            PropValue::Bool(false),
+        );
+        self.udp.net.set_actor_property(weapon_guid, "CurrentAmmo", PropValue::Int32(0));
+        self.udp.net.set_actor_property(weapon_guid, "CurrentAmmoInClip", PropValue::Int32(1));
+        let _ = self.udp.net.replicate_actor_for_client(connection_id, weapon_guid, world_time);
+        self.udp
+            .net
+            .set_actor_property(g.character, "CurrentWeapon", PropValue::Object(weapon_guid));
+        let _ = self.udp.net.replicate_actor_for_client(connection_id, g.character, world_time);
+        self.player_weapon_guids.insert(connection_id, weapon_guid);
+        Some(weapon_guid)
+    }
+
     /// Spawns the real `AShooterWeapon` actor for `item` in `connection_id`'s hands
     /// (matching stock `GivePrimalItemWeapon` + `SetOwningPawn`): registers the weapon
     /// Blueprint archetype, spawns a `"ShooterWeapon"` actor owned by the pawn with
@@ -2912,7 +3022,12 @@ impl NetworkRuntime {
                     .map(|ai| [ai.velocity.x, ai.velocity.y, ai.velocity.z])
                     .unwrap_or([0.0; 3]);
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], vel, [loc[3], loc[4], loc[5]]);
-                if let Some(st) = gameplay.statuses.get(&id) {
+                // Hydrated statuses key by status-component ObjectId; runtime ones by dino id.
+                let resolved_status = gameplay.statuses.get(&id).or_else(|| {
+                    find_actor_status_subobject(world, id)
+                        .and_then(|(sid, _, _)| gameplay.statuses.get(&sid))
+                });
+                if let Some(st) = resolved_status {
                     let cur_hp = st.current_values[0].max(0.0);
                     let max_hp = st.max_values[0].max(1.0);
                     self.udp.net.set_actor_property(
@@ -2928,6 +3043,12 @@ impl NetworkRuntime {
                     self.udp
                         .net
                         .set_actor_property(guid, "bIsDead", PropValue::Bool(cur_hp <= 0.0));
+                    // Keep the attached `MyCharacterStatusComponent` subobject's
+                    // level/XP/stat arrays live on every refresh.
+                    if let Some(&status_guid) = self.world_to_status_guid.get(&id) {
+                        let st = st.clone();
+                        sync_dino_status_subobject(&mut self.udp.net, guid, status_guid, &st);
+                    }
                 }
                 if let Some(stub) = gameplay.dino_stubs.get(&id) {
                     let raw_team = match stub.team {
@@ -3087,6 +3208,60 @@ impl NetworkRuntime {
                     );
                 }
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], [0.0; 3], [loc[3], loc[4], loc[5]]);
+                // Stage 149-D: attach the dino's `PrimalCharacterStatusComponent`
+                // subobject (`MyCharacterStatusComponent` in stock saves) on EVERY
+                // replicated dino — wild or tamed, saved or runtime-spawned — and
+                // replicate its real level/XP/stat arrays. Without it clients show
+                // every dino nameplate at `Lvl 1` with no level-up data.
+                {
+                    let found_status = find_actor_status_subobject(world, id);
+                    let (status_name, status_class_guid, stably_named) =
+                        match &found_status {
+                            Some((_, subobj_name, cls_name)) => {
+                                let cls_guid = self
+                                    .resolve_blueprint_class_guid(cls_name)
+                                    .unwrap_or(self.stock_guids.status_component_class);
+                                (
+                                    subobj_name.clone(),
+                                    cls_guid,
+                                    is_stably_named_inventory_subobject(subobj_name),
+                                )
+                            }
+                            None => (
+                                "MyCharacterStatusComponent".to_string(),
+                                self.stock_guids.status_component_class,
+                                true,
+                            ),
+                        };
+                    if let Ok(status_guid) = self.udp.net.attach_subobject(
+                        guid,
+                        "PrimalCharacterStatusComponent",
+                        status_class_guid,
+                        &status_name,
+                        stably_named,
+                    ) {
+                        // Hydrated statuses key by the saved status-component ObjectId;
+                        // runtime-tamed statuses key by the dino ObjectId. Try both.
+                        let st = gameplay.statuses.get(&id).or_else(|| {
+                            found_status
+                                .as_ref()
+                                .and_then(|(sid, _, _)| gameplay.statuses.get(sid))
+                        });
+                        if let Some(st) = st {
+                            let st = st.clone();
+                            sync_dino_status_subobject(&mut self.udp.net, guid, status_guid, &st);
+                        } else {
+                            // No live status (fresh wild spawn): stock wild dinos are
+                            // Level 1 — replicate that plus the HP already resolved above.
+                            self.udp.net.set_subobject_property(guid, status_guid, "bIsActive", PropValue::Bool(true));
+                            self.udp.net.set_subobject_property(guid, status_guid, "bReplicates", PropValue::Bool(true));
+                            self.udp.net.set_subobject_property(guid, status_guid, "BaseCharacterLevel", PropValue::Int32(1));
+                            self.udp.net.set_subobject_property(guid, status_guid, "ReplicatedCurrentStatusValues", PropValue::Float(cur_hp));
+                            self.udp.net.set_subobject_property(guid, status_guid, "MaxStatusValues", PropValue::Float(max_hp));
+                        }
+                        self.world_to_status_guid.insert(id, status_guid);
+                    }
+                }
                 // Stage 145: attach stably-named `CharMoveComp` (for mounted dino movement)
                 // and `PrimalInventoryComponent` subobject (for F/E inventory access) using
                 // the exact subobject name from the `.ark` save.
@@ -3484,6 +3659,105 @@ impl NetworkRuntime {
         );
     }
 
+    /// Replicates a player's live `AShooterPlayerState` engram + persistent-data fields:
+    /// `EngramItemBlueprints` (resolved Blueprint class guids of `unlocked_engrams`),
+    /// `TotalEngramPoints`/`FreeEngramPoints`, and the dynamic `MyPlayerDataStruct`
+    /// fields (UniqueID, level/XP/engram totals, spawn day) — Stage 149-D.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sync_player_state(
+        &mut self,
+        connection_id: u32,
+        player_data_id: u64,
+        player_name: &str,
+        steam_id: u64,
+        extra_character_level: u16,
+        experience_points: f32,
+        total_engram_points: i32,
+        free_engram_points: i32,
+        unlocked_engrams: &[String],
+        spawn_day_number: i32,
+        spawn_day_time: f32,
+        targeting_team: i32,
+    ) {
+        let Some(g) = self.player_guids.get(&connection_id).copied() else {
+            return;
+        };
+        let ps = g.player_state;
+        let purchased = (total_engram_points - free_engram_points).max(0);
+        // Resolve each unlocked engram's item Blueprint class guid for the wire array;
+        // unresolvable classes (no cooked package reachable) are skipped, never faked.
+        let engram_values: Vec<PropValue> = unlocked_engrams
+            .iter()
+            .filter_map(|cls| self.resolve_blueprint_class_guid(cls))
+            .map(PropValue::Object)
+            .collect();
+        self.udp
+            .net
+            .set_actor_property(ps, "EngramItemBlueprints", PropValue::Array(engram_values));
+        self.udp.net.set_actor_property(
+            ps,
+            "TotalEngramPoints",
+            PropValue::Int32(total_engram_points.max(free_engram_points).max(0)),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "FreeEngramPoints",
+            PropValue::Int32(free_engram_points.max(0)),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.UniqueID",
+            PropValue::UniqueNetId(UniqueNetIdRepl::steam(steam_id)),
+        );
+        self.udp.net.set_actor_property(ps, "TargetingTeam", PropValue::Int32(targeting_team));
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.PlayerDataID",
+            PropValue::UInt64(player_data_id.max(1)),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.PlayerName",
+            PropValue::Str(player_name.to_string()),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.PlayerCharacterName",
+            PropValue::Str(player_name.to_string()),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.CharacterStatusComponent_ExtraCharacterLevel",
+            PropValue::UInt16(extra_character_level),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.CharacterStatusComponent_ExperiencePoints",
+            PropValue::Float(experience_points),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.PlayerState_TotalEngramPoints",
+            PropValue::Int32(total_engram_points.max(free_engram_points).max(0)),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.PlayerState_PurchasedEngramPoints",
+            PropValue::Int32(purchased),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.SpawnDayNumber",
+            PropValue::Int32(spawn_day_number),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.SpawnDayTime",
+            PropValue::Float(spawn_day_time),
+        );
+        self.udp.net.set_actor_property(ps, "MyPlayerDataStruct.bFirstSpawned", PropValue::Bool(true));
+    }
+
     /// Synchronizes a player's live `UPrimalCharacterStatusComponent` values (all 12 stats,
     /// max/base/global/current, level, XP), `AShooterCharacter` health/torpor, and
     /// `UPrimalInventoryComponent::MaxInventoryWeight`.
@@ -3491,6 +3765,7 @@ impl NetworkRuntime {
         &mut self,
         connection_id: u32,
         status: &ark_gameplay::status::CharacterStatus,
+        carried_weight: f32,
     ) {
         let Some(g) = self.player_guids.get(&connection_id).copied() else {
             return;
@@ -3517,6 +3792,12 @@ impl NetworkRuntime {
             g.character,
             "ReplicatedMaxTorpor",
             PropValue::Float(max[2]),
+        );
+        // Pawn-level carried weight mirrors status[7] below (stock replicates both).
+        self.udp.net.set_actor_property(
+            g.character,
+            "ReplicatedWeight",
+            PropValue::Float(carried_weight.max(0.0)),
         );
         self.udp.net.set_subobject_property(
             g.character,
@@ -3607,8 +3888,10 @@ impl NetworkRuntime {
             "ReplicatedGlobalCurrentStatusValues[11]",
         ];
         for idx in 0..12 {
-            // Weight (`idx == 7`) current value is carried weight, never max weight.
-            let cur_val = if idx == 7 { 0.0 } else { cur[idx] };
+            // Weight (`idx == 7`) current value is the real carried weight (summed
+            // inventory weight, e.g. `0.01` for a fresh survivor's Specimen Implant),
+            // never max weight and never a hardcoded `0.0`.
+            let cur_val = if idx == 7 { carried_weight.max(0.0) } else { cur[idx] };
             self.udp.net.set_subobject_property(
                 g.character,
                 g.status_component,
@@ -3741,6 +4024,161 @@ pub fn find_actor_inventory_subobject(
         }
     }
     None
+}
+
+/// Resolves a dino actor's backing `UPrimalCharacterStatusComponent` subobject
+/// `(ObjectId, leaf_subobject_name, status_class_name)` from `World`, mirroring
+/// `find_actor_inventory_subobject`: the saved `MyCharacterStatusComponent` object-ref
+/// first (real `.ark` saves, e.g. `DinoCharacterStatus_BP_<Species>_C`), then the owned
+/// `children_of` hierarchy. Stock attaches this subobject on every replicated dino and
+/// clients read level/XP/stats from it — without it dino nameplates show `Lvl 1`.
+pub fn find_actor_status_subobject(
+    world: &World,
+    actor_id: ObjectId,
+) -> Option<(ObjectId, String, String)> {
+    let leaf_name = |oid: ObjectId| -> Option<String> {
+        let leaf = world
+            .objects()
+            .names_of(oid)
+            .and_then(|chain| chain.first())
+            .map(|&r| world.names().resolve(r))
+            .filter(|s| !s.is_empty())?;
+        Some(leaf)
+    };
+    let status_class_name = |oid: ObjectId| -> String {
+        world
+            .objects()
+            .class_of(oid)
+            .map(|r| world.names().resolve(r))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "PrimalCharacterStatusComponent".to_string())
+    };
+
+    if let Some(SavedObjRef::Index(idx)) = world
+        .objects()
+        .get_obj_ref(actor_id, world.names(), "MyCharacterStatusComponent")
+        && idx >= 0
+    {
+        let resolved = world
+            .objects()
+            .resolve_save_index(idx)
+            .filter(|&oid| world.objects().is_active(oid))
+            .or_else(|| {
+                let direct = ObjectId {
+                    index: idx as u32,
+                    generation: 0,
+                };
+                world.objects().is_active(direct).then_some(direct)
+            });
+        if let Some(status_id) = resolved {
+            let name = leaf_name(status_id).unwrap_or_else(|| "MyCharacterStatusComponent".to_string());
+            let cls = status_class_name(status_id);
+            return Some((status_id, name, cls));
+        }
+    }
+
+    for child in world.objects().children_of(actor_id) {
+        if !world.objects().is_active(child) {
+            continue;
+        }
+        let cls_matches = world
+            .objects()
+            .class_of(child)
+            .map(|r| {
+                let c = world.names().resolve(r).to_ascii_lowercase();
+                c.contains("characterstatus") || c.contains("dinocharacterstatus")
+            })
+            .unwrap_or(false);
+        let name_opt = leaf_name(child);
+        let name_matches = name_opt
+            .as_deref()
+            .map(|s| {
+                let n = s.to_ascii_lowercase();
+                n.contains("characterstatus") || n.contains("dinocharacterstatus")
+            })
+            .unwrap_or(false);
+        if cls_matches || name_matches {
+            let name = name_opt.unwrap_or_else(|| "MyCharacterStatusComponent".to_string());
+            let cls = status_class_name(child);
+            return Some((child, name, cls));
+        }
+    }
+    None
+}
+
+/// Writes a dino status component's replicated level/XP/stat arrays onto its attached
+/// `MyCharacterStatusComponent` subobject from the live `CharacterStatus`.
+pub fn sync_dino_status_subobject(
+    net: &mut ark_server_net::server::DedicatedNetServer,
+    dino_guid: NetworkGuid,
+    status_guid: NetworkGuid,
+    status: &ark_gameplay::status::CharacterStatus,
+) {
+    net.set_subobject_property(dino_guid, status_guid, "bIsActive", PropValue::Bool(true));
+    net.set_subobject_property(dino_guid, status_guid, "bReplicates", PropValue::Bool(true));
+    net.set_subobject_property(
+        dino_guid,
+        status_guid,
+        "BaseCharacterLevel",
+        PropValue::Int32(status.base_character_level),
+    );
+    net.set_subobject_property(
+        dino_guid,
+        status_guid,
+        "ExtraCharacterLevel",
+        PropValue::UInt16(status.extra_character_level),
+    );
+    net.set_subobject_property(
+        dino_guid,
+        status_guid,
+        "ReplicatedExperiencePoints",
+        PropValue::Float(status.experience_points),
+    );
+    net.set_subobject_property(
+        dino_guid,
+        status_guid,
+        "bAllowLevelUps",
+        PropValue::Bool(status.allow_level_ups),
+    );
+    net.set_subobject_property(
+        dino_guid,
+        status_guid,
+        "DinoImprintingQuality",
+        PropValue::Float(status.imprinting_quality),
+    );
+    for idx in 0..12 {
+        let suffix = if idx == 0 { String::new() } else { format!("[{idx}]") };
+        net.set_subobject_property(
+            dino_guid,
+            status_guid,
+            &format!("ReplicatedCurrentStatusValues{suffix}"),
+            PropValue::Float(status.current_values[idx]),
+        );
+        net.set_subobject_property(
+            dino_guid,
+            status_guid,
+            &format!("MaxStatusValues{suffix}"),
+            PropValue::Float(status.max_values[idx]),
+        );
+        net.set_subobject_property(
+            dino_guid,
+            status_guid,
+            &format!("ReplicatedGlobalMaxStatusValues{suffix}"),
+            PropValue::Float(status.max_values[idx]),
+        );
+        net.set_subobject_property(
+            dino_guid,
+            status_guid,
+            &format!("ReplicatedBaseLevelMaxStatusValues{suffix}"),
+            PropValue::Float(status.base_level_max_values[idx]),
+        );
+        net.set_subobject_property(
+            dino_guid,
+            status_guid,
+            &format!("ReplicatedGlobalCurrentStatusValues{suffix}"),
+            PropValue::Float(status.current_values[idx]),
+        );
+    }
 }
 
 /// Returns `true` iff `leaf_name` is a Blueprint CDO default subobject that already exists on a
@@ -5586,6 +6024,7 @@ fn canonical_blueprint_package_path(stem_lower: &str) -> Option<&'static str> {
         "primalitem_weaponstonehatchet" => Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet"),
         "primalitem_weapontorch" => Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTorch"),
         "primalitem_weaponspear" => Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponSpear"),
+        "primalitem_startingnote" => Some("/Game/PrimalEarth/CoreBlueprints/PrimalItem_StartingNote"),
         "primalitemresource_stone" => Some("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Stone"),
         "primalitemresource_wood" => Some("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood"),
         "primalitemresource_thatch" => Some("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Thatch"),
@@ -6276,6 +6715,7 @@ mod tests {
                 is_tamed: true,
                 owner_tribe: Some(7),
                 is_herbivore_flee: false,
+                habitat: ark_ai::dino_ai::DinoHabitat::Land,
                 is_land_walker: false,
                 bad_floor_penetrations: 0,
                 ground_clearance_z: None,

@@ -2,7 +2,8 @@
 //! synchronized with `ark-world`'s compact `ObjectStore`.
 
 use ark_ai::dino_ai::{
-    DinoAIController, DinoAiConfig, DinoAttackEvent, StasisManager, UnstasisCaster,
+    DinoAIController, DinoAiConfig, DinoAttackEvent, DinoHabitat, DinoTemperament, StasisManager,
+    UnstasisCaster,
 };
 use ark_ai::math::Vec3 as AiVec3;
 use ark_ai::perception::{ActorId as AiActorId, PerceivableActor, TargetingTeam};
@@ -92,6 +93,18 @@ pub struct LivePlayer {
     pub server_moves_corrected: u64,
     pub is_running: bool,
     pub move_diag_logged: u8,
+}
+
+/// Stock fresh-survivor inventory: only the Specimen Implant (`PrimalItem_StartingNote_C`,
+/// `BaseItemWeight 0.01`) — verified against Stock C++ v361.7 `wire-diff` minute-0 traffic,
+/// where a brand-new survivor carries nothing else and equips bare fists (`WeapFists_C`).
+pub const FRESH_SURVIVOR_ITEM_CLASS: &str = "PrimalItem_StartingNote_C";
+
+/// Stock solo-player `TargetingTeam == LinkedPlayerDataID` (a survivor with no tribe rides
+/// under their own `PlayerDataID`, never a fabricated tribe-band id).
+pub fn solo_targeting_team(player_data_id: u64) -> i32 {
+    let team = player_data_id as u32 as i32;
+    if team == 0 { 1 } else { team }
 }
 
 impl LivePlayer {
@@ -214,11 +227,185 @@ pub struct StasisedDino {
     pub is_tamed: bool,
     pub owner_tribe: Option<u32>,
     pub is_herbivore_flee: bool,
+    /// Species habitat from `classify_wild_dino` (aquatic dinos never ground-snap onto land).
+    pub habitat: DinoHabitat,
     pub is_land_walker: bool,
     pub bad_floor_penetrations: u8,
     pub ground_clearance_z: Option<f32>,
     pub stasis_mult: f32,
     pub tick_id: Option<TickId>,
+}
+
+/// Wild-dino temperament + habitat derived from the species Blueprint class name.
+/// Unknown species classify as `Passive` (never carnivore): the previous binary
+/// `is_herbivore_flee ? flee : carnivore` wake turned Coelacanth fish, Salmon,
+/// Trilobites, Dodos and Turtles into land-chasing carnivores (Stage 149-D).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DinoClassification {
+    pub temperament: DinoTemperament,
+    pub habitat: DinoHabitat,
+}
+
+/// Classifies a wild dino Blueprint class (`Coel_Character_BP_C`, `Rex_Character_BP_C`, ...)
+/// into stock temperament + habitat. Lists are deliberately conservative: only species
+/// known to actively hunt in ASE are `Carnivore`; everything unknown is `Passive`.
+pub fn classify_wild_dino(class_name: &str) -> DinoClassification {
+    let l = class_name.to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| l.contains(n));
+
+    // --- Aquatic (fully submerged; never ground-snapped onto land) ---
+    if has(&[
+        "megalodon", "mosasaur", "plesiosaur", "anglerfish", "piranha", "prehistoricshark",
+        "shark",
+    ]) {
+        return DinoClassification {
+            temperament: DinoTemperament::Carnivore,
+            habitat: DinoHabitat::Aquatic,
+        };
+    }
+    if has(&[
+        "coel", "salmon", "trilobite", "euryp", "leedsichthys", "cnidaria", "jellyfish",
+        "dunkleosteus", "ichthyo", "mantis_shrimp", "mantisshrimp",
+    ]) {
+        return DinoClassification {
+            temperament: DinoTemperament::Passive,
+            habitat: DinoHabitat::Aquatic,
+        };
+    }
+    if has(&["basilosaurus", "titanoboa"]) {
+        return DinoClassification {
+            temperament: DinoTemperament::HerbivoreDefensive,
+            habitat: DinoHabitat::Aquatic,
+        };
+    }
+
+    // --- Amphibious ---
+    if has(&[
+        "spino", "baryonyx", "sarco", "kapro", "deinosuchus", "carcharodontosaurus",
+    ]) {
+        return DinoClassification {
+            temperament: DinoTemperament::Carnivore,
+            habitat: DinoHabitat::Amphibious,
+        };
+    }
+    if has(&["beelzebufo", "diplocaulus", "salamander"]) {
+        return DinoClassification {
+            temperament: DinoTemperament::Passive,
+            habitat: DinoHabitat::Amphibious,
+        };
+    }
+
+    // --- Flyers ---
+    if has(&["wyvern", "griffin", "phoenix"]) {
+        return DinoClassification {
+            temperament: DinoTemperament::Carnivore,
+            habitat: DinoHabitat::Flyer,
+        };
+    }
+    if has(&["argentavis", "dimorphodon"]) {
+        return DinoClassification {
+            temperament: DinoTemperament::HerbivoreDefensive,
+            habitat: DinoHabitat::Flyer,
+        };
+    }
+    if has(&[
+        "ptero", "pteranodon", "quetzal", "tapejara", "pelagornis", "tropeognathus",
+        "ichthyornis", "hesperornis", "dragonfly", "flyingant", "moth",
+    ]) {
+        return DinoClassification {
+            temperament: DinoTemperament::Passive,
+            habitat: DinoHabitat::Flyer,
+        };
+    }
+
+    // --- Land carnivores (known ASE hunters only) ---
+    if has(&[
+        "rex", "tyrannosaurus", "carno", "raptor", "allo", "abelisaurus", "yuty", "yutyrannus",
+        "troodon", "deinonychus", "compy", "compsognathus", "dilo", "dilophosaurus",
+        "terror", "phorusrhacos", "thylacoleo", "sabertooth", "direwolf", "hyenadon",
+        "hyaenodon", "microraptor", "ceratosaurus", "concavenator", "megalosaurus", "shadowmane",
+        "andrewsarchus", "fenrir", "giganotosaurus", "carcha",
+    ]) {
+        return DinoClassification {
+            temperament: DinoTemperament::Carnivore,
+            habitat: DinoHabitat::Land,
+        };
+    }
+
+    // --- Neutral/defensive herbivores & omnivores (fight back only when attacked) ---
+    if has(&[
+        "trike", "triceratops", "pachyrhino", "stego", "bronto", "sauropod", "ankylo",
+        "pachycephalosaurus", "rhino", "mammoth", "therizino", "direbear", "bear", "deinotherium",
+        "castoroides", "moschops",
+    ]) {
+        return DinoClassification {
+            temperament: DinoTemperament::HerbivoreDefensive,
+            habitat: DinoHabitat::Land,
+        };
+    }
+
+    // --- Fleeing herbivores / small passive creatures ---
+    if has(&[
+        "dodo", "para", "phiomia", "pegomastax", "lystro", "mesopithecus", "ovis", "sheep",
+        "kairuku", "giganto", "procoptodon", "purlovia", "carbonemys", "turtle", "ant_", "flying_ant",
+        "titanomyrma", "bee", "bunny", "rabbit",
+    ]) {
+        // Turtles and bees are passive wanderers, not fleeing prey; both still use the
+        // non-aggro flee config, which is behaviorally identical at desire 0.
+        let temperament = if has(&["carbonemys", "turtle", "bee"]) {
+            DinoTemperament::Passive
+        } else {
+            DinoTemperament::HerbivoreFlee
+        };
+        return DinoClassification {
+            temperament,
+            habitat: DinoHabitat::Land,
+        };
+    }
+
+    // Unknown species: passive wanderer, never an invented carnivore.
+    DinoClassification {
+        temperament: DinoTemperament::Passive,
+        habitat: DinoHabitat::Land,
+    }
+}
+
+/// Builds the live `DinoAiConfig` for a waking dino from its species classification.
+/// Tamed dinos keep the carnivore-shaped config because tamed targeting desire comes
+/// from the whistle stance, not wild temperament.
+pub fn wild_dino_ai_config(class_name: &str, is_tamed: bool) -> DinoAiConfig {
+    let cls = classify_wild_dino(class_name);
+    if is_tamed {
+        let mut cfg = DinoAiConfig::carnivore_default();
+        cfg.habitat = cls.habitat;
+        cfg.die_if_left_water = cls.habitat == DinoHabitat::Aquatic;
+        return cfg;
+    }
+    match cls.temperament {
+        DinoTemperament::Carnivore => {
+            let mut cfg = DinoAiConfig::carnivore_default();
+            cfg.habitat = cls.habitat;
+            cfg.die_if_left_water = cls.habitat == DinoHabitat::Aquatic;
+            cfg
+        }
+        DinoTemperament::HerbivoreDefensive => {
+            let mut cfg = DinoAiConfig::herbivore_flee_default();
+            cfg.temperament = DinoTemperament::HerbivoreDefensive;
+            cfg.habitat = cls.habitat;
+            cfg.die_if_left_water = cls.habitat == DinoHabitat::Aquatic;
+            // Defensive: desire flips positive only with aggro; never force-flee at full HP.
+            cfg.force_flee_health_pct = 0.0;
+            cfg.attack_damage = 25.0;
+            cfg
+        }
+        DinoTemperament::HerbivoreFlee | DinoTemperament::Passive => {
+            let mut cfg = DinoAiConfig::herbivore_flee_default();
+            cfg.temperament = cls.temperament;
+            cfg.habitat = cls.habitat;
+            cfg.die_if_left_water = cls.habitat == DinoHabitat::Aquatic;
+            cfg
+        }
+    }
 }
 
 /// Cooked `Default__SupplyCrateBaseBP_C::SpawnInMatineeLength` (seconds).
@@ -402,6 +589,12 @@ pub struct GameplayWorld {
     /// Used by `BPAllowSpawningCrate` (`ASupplyCrateSpawningVolume.c:532`) to gate Aberration
     /// surface drops during burning daylight (`05:30..17:30`).
     pub day_time_s: f64,
+    /// Live `ADayCycleManager::bIsRaining` state, advanced by a seeded deterministic
+    /// weather cycle in `tick_world_spawners_and_crates` (stock rolls rain episodes
+    /// from the same manager; replicated every tick by `net_bridge`).
+    pub is_raining: bool,
+    /// World time at which the current rain episode ends and a new roll happens.
+    pub next_weather_change_world_time: f64,
     /// Cached stand-in viewer `(controller_id, pawn_id)` if a live parity viewer is active.
     pub stand_in_viewer: Option<(ObjectId, ObjectId)>,
     /// Monotonic counter for synthetic `DinoID1`/`DinoID2` on runtime-spawned wild dinos.
@@ -489,6 +682,8 @@ impl GameplayWorld {
             viewer_scan_accum_s: 0.0,
             stuck_in_floor_removals: 0,
             day_time_s: 25_200.0,
+            is_raining: false,
+            next_weather_change_world_time: 900.0,
             stand_in_viewer: None,
             next_spawned_dino_id: 900_000_001,
             next_live_item_id: 100_001,
@@ -786,13 +981,9 @@ impl GameplayWorld {
                     } else {
                         TargetingTeam::Wild(1)
                     };
-                    let is_herbivore_flee = lower.contains("dodo")
-                        || lower.contains("para")
-                        || lower.contains("phiomia")
-                        || lower.contains("trike")
-                        || lower.contains("stego")
-                        || lower.contains("bronto")
-                        || lower.contains("ankylo");
+                    let classification = classify_wild_dino(&class_name);
+                    let is_herbivore_flee =
+                        classification.temperament == DinoTemperament::HerbivoreFlee;
                     if is_tamed {
                         report.tamed_dinos += 1;
                     } else {
@@ -803,15 +994,12 @@ impl GameplayWorld {
                         .get(&format!("{META_FLAGS_PREFIX}{lower}"))
                         .copied()
                         .unwrap_or(0.0) as u32;
+                    // Only ground species ground-snap in `tick_dino`; aquatic/amphibious/
+                    // flyer dinos stay in their habitat volume (never lifted onto land).
                     let is_land_walker = !is_tamed
+                        && classification.habitat == DinoHabitat::Land
                         && (cooked_flags & (DINO_FLAG_FLYER | DINO_FLAG_WATER)) == 0
-                        && !lower.contains("bee_queen")
-                        && !lower.contains("leedsichthys")
-                        && !lower.contains("cnidaria")
-                        && !lower.contains("coel")
-                        && !lower.contains("salmon")
-                        && !lower.contains("trilobite")
-                        && !lower.contains("euryp");
+                        && !lower.contains("bee_queen");
                     // All dinos start stasised at boot (0 players) matching stock ARK
                     // `AWorldSettings::ShouldStasis`; waking around players registers their
                     // `TickScheduler` function and materializes `DinoAIController` lazily.
@@ -823,6 +1011,7 @@ impl GameplayWorld {
                             is_tamed,
                             owner_tribe: is_tamed.then_some(taming_team.max(0) as u32),
                             is_herbivore_flee,
+                            habitat: classification.habitat,
                             is_land_walker,
                             bad_floor_penetrations: 0,
                             ground_clearance_z: None,
@@ -1239,6 +1428,12 @@ impl GameplayWorld {
             .as_ref()
             .and_then(|r| r.player_data_id)
             .filter(|&id| id != 0)
+            .or_else(|| {
+                self.profiles
+                    .get(&steam_id.to_string())
+                    .and_then(ArkProfile::player_data_id)
+                    .filter(|&id| id != 0)
+            })
             .unwrap_or(steam_id);
         if !is_stock_pawn {
             let _ = world.set_prop_str(pawn_id, "OpenArkSteamId", &steam_id.to_string());
@@ -1270,13 +1465,15 @@ impl GameplayWorld {
             .objects()
             .get_i32(pawn_id, world.names(), "TargetingTeam")
             .filter(|&t| t != 0);
+        // Stock: a survivor in no tribe rides under `TargetingTeam == LinkedPlayerDataID`
+        // (Stage 149-D), not a fabricated `50_000 + connection_id` tribe band.
         let targeting_team = self
             .profiles
             .get(&sid_key)
             .and_then(ArkProfile::tribe_id)
             .filter(|&t| t != 0)
             .or(pawn_team)
-            .unwrap_or(50_000 + connection_id as i32);
+            .unwrap_or_else(|| solo_targeting_team(player_data_id));
         self.profiles.entry(sid_key.clone()).or_insert_with(|| {
             ArkProfile::new_minimal(
                 &sid_key,
@@ -1392,15 +1589,31 @@ impl GameplayWorld {
         };
         self.players.insert(connection_id, player);
 
-        // If this is a brand-new survivor with an empty inventory, seed starter survival tools,
-        // basic resources, and buildable structures so the hotbar & inventory are immediately playable.
-        if self.players[&connection_id].inventory.items.is_empty() {
-            self.seed_starter_inventory(connection_id);
+        // Brand-new survivor (no restored pawn/profile): stock spawns them with ONLY the
+        // Specimen Implant and bare fists — never the old hardcoded dev starter kit
+        // (Stage 149-D, Stock C++ `wire-diff` minute-0 parity).
+        if restored.is_none() && self.players[&connection_id].inventory.items.is_empty() {
+            self.seed_fresh_survivor_inventory(connection_id);
         }
         pawn_id
     }
 
-    /// Seeds starter survival items onto hotbar slots 0..3 and backpack for a fresh survivor.
+    /// Seeds the stock fresh-survivor inventory: one `PrimalItem_StartingNote_C`
+    /// (Specimen Implant, weight `0.01`) and nothing else. Bare fists (`WeapFists_C`)
+    /// are equipped on the wire by `net_bridge::equip_player_fists`, not carried as an item.
+    pub fn seed_fresh_survivor_inventory(&mut self, connection_id: u32) {
+        let global_spoil = self.rules.global_spoiling_time_multiplier;
+        let id = self.alloc_item_id();
+        let implant = make_survival_item(id, FRESH_SURVIVOR_ITEM_CLASS, 1);
+        if let Some(p) = self.players.get_mut(&connection_id) {
+            let _ = p.inventory.add_item(implant, global_spoil);
+        }
+    }
+
+    /// Explicitly seeds the old dev starter kit (tools + resources + structures).
+    /// NOT called on fresh spawn anymore (stock fresh survivors get only the Specimen
+    /// Implant — see `seed_fresh_survivor_inventory`); retained as an explicit helper
+    /// for dev/test fixtures that need a stocked survivor.
     pub fn seed_starter_inventory(&mut self, connection_id: u32) {
         let global_spoil = self.rules.global_spoiling_time_multiplier;
         let starter_specs: &[(&str, u32, Option<u8>)] = &[
@@ -1801,7 +2014,14 @@ impl GameplayWorld {
             let p = self.players.get(&connection_id)?;
             (p.steam_id, p.world_pawn_id)
         };
-        let personal_team = 50_000 + connection_id as i32;
+        // Stock solo team after leaving a tribe: back to `LinkedPlayerDataID`.
+        let player_data_id = self
+            .profiles
+            .get(&steam_id.to_string())
+            .and_then(ArkProfile::player_data_id)
+            .filter(|&id| id != 0)
+            .unwrap_or(steam_id);
+        let personal_team = solo_targeting_team(player_data_id);
         if let Some(p) = self.players.get_mut(&connection_id) {
             p.targeting_team = personal_team;
             p.tribe_name.clear();
@@ -1935,6 +2155,7 @@ impl GameplayWorld {
                         is_tamed: false,
                         owner_tribe: None,
                         is_herbivore_flee: true,
+                        habitat: DinoHabitat::Land,
                         is_land_walker: true,
                         bad_floor_penetrations: 0,
                         ground_clearance_z: Some(110.0),
@@ -2270,8 +2491,12 @@ impl GameplayWorld {
         Some((dino_id, [nx, ny, nz], rot))
     }
 
-    /// Unlocks an engram class for `connection_id`, deducting engram points when available.
+    /// Unlocks an engram class for `connection_id`, validating level requirement and
+    /// engram-point cost, deducting points, and recording the unlock for immediate
+    /// `EngramItemBlueprints` replication + `.arkprofile` persistence (Stage 149-D).
     pub fn unlock_engram(&mut self, connection_id: u32, engram_class: &str) -> bool {
+        let cost = engram_points_cost(engram_class);
+        let required_level = engram_level_requirement(engram_class);
         let Some(p) = self.players.get_mut(&connection_id) else {
             return false;
         };
@@ -2281,7 +2506,9 @@ impl GameplayWorld {
         {
             return false;
         }
-        let cost = 3i32;
+        if p.status.character_level() < required_level {
+            return false;
+        }
         if p.engram_points_remaining < cost {
             return false;
         }
@@ -2955,6 +3182,14 @@ impl GameplayWorld {
         let now = world.clock().world_time_seconds();
         // Advance `ADayCycleManager::CurrentTime` (standard 50-min ARK day: 86400 / 3000 = 28.8 s/s).
         self.day_time_s = (self.day_time_s + f64::from(dt) * 28.8) % 86_400.0;
+        // Seeded weather cycle driving `DayCycleManager::bIsRaining`: roll a new
+        // rain/clear episode every 300-1200 s of world time (~35% rain), matching
+        // stock's dynamic (never constant) replication of the flag.
+        if now >= self.next_weather_change_world_time {
+            self.is_raining = self.rng.next_f32() < 0.35;
+            self.next_weather_change_world_time =
+                now + 300.0 + f64::from(self.rng.next_f32()) * 900.0;
+        }
         let aberration_surface_burning = (19_800.0..63_000.0).contains(&self.day_time_s);
 
         // 1. Advance active crates along cooked `InterpDataTest` descent spline & handle despawns.
@@ -3415,7 +3650,9 @@ impl GameplayWorld {
                     .get(&format!("{META_FLAGS_PREFIX}{lower}"))
                     .copied()
                     .unwrap_or(0.0) as u32;
+                let spawn_classification = classify_wild_dino(&zone.spec.spawn_class);
                 let is_land_walker = !zone.spec.is_bee_zone
+                    && spawn_classification.habitat == DinoHabitat::Land
                     && (cooked_flags & (DINO_FLAG_FLYER | DINO_FLAG_WATER)) == 0
                     && !lower.contains("bee_queen");
                 self.dino_stubs.insert(
@@ -3425,7 +3662,9 @@ impl GameplayWorld {
                         team: TargetingTeam::Wild(1),
                         is_tamed: false,
                         owner_tribe: None,
-                        is_herbivore_flee: false,
+                        is_herbivore_flee: spawn_classification.temperament
+                            == DinoTemperament::HerbivoreFlee,
+                        habitat: spawn_classification.habitat,
                         is_land_walker,
                         bad_floor_penetrations: 0,
                         ground_clearance_z: None,
@@ -3506,11 +3745,15 @@ impl GameplayWorld {
             if !self.active_dinos.contains_key(id)
                 && let Some(stub) = self.dino_stubs.get_mut(id)
             {
-                let cfg = if stub.is_herbivore_flee {
-                    DinoAiConfig::herbivore_flee_default()
-                } else {
-                    DinoAiConfig::carnivore_default()
-                };
+                // Species-classified temperament (Stage 149-D): unknown/aquatic/passive
+                // species wake as non-aggro wanderers — never the old carnivore default
+                // that turned fish and herbivores into land predators.
+                let class_name = world
+                    .objects()
+                    .class_of(*id)
+                    .map(|c| world.names().resolve(c))
+                    .unwrap_or_default();
+                let cfg = wild_dino_ai_config(&class_name, stub.is_tamed);
                 let seed = (id.index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD100_A101;
                 let pos = AiVec3::new(stub.pos[0], stub.pos[1], stub.pos[2]);
                 let mut ai = DinoAIController::new(AiActorId(id.index as u64), stub.team, pos, cfg, seed);
@@ -4118,13 +4361,76 @@ pub fn structure_class_for_item(item_class: &str) -> &'static str {
     }
 }
 
+/// Extracts the leaf Blueprint class name from an engram/item reference given as a
+/// full object path (`/Game/.../EngramEntry_Note.EngramEntry_Note_C`), a bare class
+/// name (`EngramEntry_Note_C`), or a dotted path — normalized without the `_C` suffix.
+fn engram_leaf_stem(class_or_path: &str) -> String {
+    let tail = class_or_path
+        .rsplit(['.', '/'])
+        .next()
+        .unwrap_or(class_or_path)
+        .trim()
+        .trim_end_matches("_C");
+    tail.to_string()
+}
+
+/// Engram-point cost for an engram/entry/item class. `EngramEntry_Note_C` costs exactly
+/// `3` EP at Level 1 in stock; classes without a cooked-cost table entry yet (Stage 149-B
+/// CDO ground truth) use the sanctioned `3` EP default instead of an invented number.
+pub fn engram_points_cost(engram_class: &str) -> i32 {
+    match engram_leaf_stem(engram_class).to_ascii_lowercase().as_str() {
+        "engramentry_note" | "note" | "primalitem_startingnote" => 3,
+        _ => 3,
+    }
+}
+
+/// Minimum character level required to unlock an engram class.
+pub fn engram_level_requirement(engram_class: &str) -> i32 {
+    match engram_leaf_stem(engram_class).to_ascii_lowercase().as_str() {
+        "engramentry_note" | "note" | "primalitem_startingnote" => 1,
+        _ => 1,
+    }
+}
+
+/// Maps a wire `EngramEntry_*_C` class (the `ServerRequestApplyEngramPoints`
+/// `forItemEntry` ClassProperty) to the `PrimalItem*` Blueprint class stored in
+/// `unlocked_engrams` / replicated via `ShooterPlayerState::EngramItemBlueprints`.
+/// Already-item class names pass through as their leaf name.
+pub fn engram_entry_to_item_class(entry_class_or_path: &str) -> String {
+    let leaf = engram_leaf_stem(entry_class_or_path);
+    let lower = leaf.to_ascii_lowercase();
+    let Some(rest_lower) = lower.strip_prefix("engramentry_") else {
+        return format!("{leaf}_C");
+    };
+    let rest = &leaf[lower.find("engramentry_").unwrap() + "engramentry_".len()..];
+    match rest_lower {
+        "note" => "PrimalItem_StartingNote_C".to_string(),
+        "stonehatchet" => "PrimalItem_WeaponStoneHatchet_C".to_string(),
+        "stonepick" => "PrimalItem_WeaponStonePick_C".to_string(),
+        "torch" => "PrimalItem_WeaponTorch_C".to_string(),
+        "spear" => "PrimalItem_WeaponSpear_C".to_string(),
+        "campfire" => "PrimalItemStructure_Campfire_C".to_string(),
+        "thatchfoundation" | "thatchfloor" => "PrimalItemStructure_ThatchFloor_C".to_string(),
+        _ => format!("PrimalItem_{rest}_C"),
+    }
+}
+
 /// Constructs an authoritative `PrimalItem` with realistic stack size, weight, and durability.
 pub fn make_survival_item(id: u64, class_name: &str, quantity: u32) -> PrimalItem {
     let lower = class_name.to_ascii_lowercase();
     let is_tool = lower.contains("weapon") || lower.contains("tool");
     let is_struct = lower.contains("structure");
     let max_stack = if is_tool { 1 } else { 100 };
-    let weight = if is_tool { 2.0 } else if is_struct { 4.0 } else { 0.1 };
+    // Specimen Implant (`PrimalItem_StartingNote_C`) weighs exactly `0.01` in stock CDO.
+    let weight = if lower.contains("startingnote") {
+        0.01
+    } else if is_tool {
+        2.0
+    } else if is_struct {
+        4.0
+    } else {
+        0.1
+    };
     let mut item = PrimalItem::resource(id, class_name.to_string(), quantity.max(1), max_stack, weight);
     if is_tool {
         item.uses_durability = true;
