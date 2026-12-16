@@ -139,7 +139,10 @@ export async function cmdDoctor(argv: string[]): Promise<number> {
       checkSteam(), checkTiny(), checkPayloadVersions(), checkModCache(), checkVps(), checkTestmap(), checkDisk(), checkRig(), checkPipe(),
     ]);
     const ok = checks.every((c) => c.ok);
-    if (json) return outOk(true, { ok, checks }, "");
+    if (json) {
+      outOk(true, { ok, checks }, "");
+      return ok ? 0 : 1;
+    }
     for (const c of checks) console.log(`${c.ok ? "ok  " : "FAIL"} ${c.name.padEnd(12)} ${c.detail}${c.ok ? "" : ` — fix: ${c.fix}`}`);
     console.log(`${ok ? "all ok" : "some checks failed"} (${checks.filter((c) => c.ok).length}/${checks.length})`);
     return ok ? 0 : 1;
