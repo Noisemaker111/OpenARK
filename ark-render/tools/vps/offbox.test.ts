@@ -10,13 +10,16 @@ import { cargoEnv, combineTargetSpecs, linuxMembers, runBuild, targetSpec, works
 import { describeLiveBuildFailure, liveBuildScript } from "./live.ts";
 import {
   BOX_TRIPLE,
+  COMPUTE_BUILD_TIMEOUT_MS,
   COMPUTE_NEED,
   compiledCrates,
   computeCommand,
   glibcFits,
+  isWindowsPath,
   offBoxBuildScript,
   prebuiltOnBox,
   repoRoots,
+  sanitizeComputeEnv,
   type OffBoxBuilder,
   type OffBoxRequest,
 } from "./offbox.ts";
@@ -59,6 +62,11 @@ describe("the compute build script", () => {
     expect(s).toContain('inherits = "dev"');
     // Persistent cache target + mtime-preserving checksum sync so warm Boat VMs stay hot across worktrees.
     expect(s).toContain('CARGO_TARGET_DIR="$BASE/target"');
+    // A Windows caller's CARGO_TARGET_DIR must never key Boat's $BASE or reach its cargo.
+    expect(s).toContain("unset CARGO_TARGET_DIR");
+    expect(s).toContain('BASE="$HOME/.cache/openark-offbox"');
+    expect(s).toContain("OFFBOX_BASE $BASE");
+    expect(s).not.toContain("${CARGO_TARGET_DIR");
     expect(s).toContain("rsync -rlp --checksum --delete");
     expect(s).toContain('cd "$S/ark-render"');
     expect(s).toContain('cp "$T/liblivemods.so" "$OUT/target/fast/"');
@@ -69,6 +77,18 @@ describe("the compute build script", () => {
     expect(COMPUTE_NEED).toContain("quiet");
     expect(COMPUTE_NEED).toContain("os=linux");
     expect(COMPUTE_NEED).toContain("tool=cargo");
+  });
+
+  test("CARGO_TARGET_DIR sanitization: a Windows leak is stripped from the Linux compute env", () => {
+    const env = sanitizeComputeEnv({ PATH: "/usr/bin", CARGO_TARGET_DIR: "C:\\Users\\jon\\OpenARK\\target" });
+    expect(env.CARGO_TARGET_DIR).toBeUndefined();
+    expect(env.PATH).toBe("/usr/bin");
+    expect(sanitizeComputeEnv({ CARGO_TARGET_DIR: "/home/jon/target" }).CARGO_TARGET_DIR).toBeUndefined();
+    expect(isWindowsPath("C:\\Users\\jon\\target")).toBe(true);
+    expect(isWindowsPath("C:/Users/jon/target")).toBe(true);
+    expect(isWindowsPath("\\\\server\\share\\target")).toBe(true);
+    expect(isWindowsPath("/home/jon/target")).toBe(false);
+    expect(COMPUTE_BUILD_TIMEOUT_MS).toBe(600_000);
   });
 
   test("roots become repo-root paths, excluding top-level Cargo.toml manifests and missing paths", () => {

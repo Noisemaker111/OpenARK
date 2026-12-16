@@ -2,7 +2,7 @@
 // without a full release. Maps are separate units (ark-map@*) and keep running; only the website/API
 // restarts (~1 s).
 //
-//   bun tools/vps.ts panel [--dry-run]
+//   bun tools/vps.ts panel [--dry-run] [--bin <host path to ark from this run's `vps live` build>]
 //
 // Steps, each one timed line:
 //   build    `ark` + `arkswarm` in this checkout's live workspace (buildGateTools), an immutable gate-<hash12>/ dir
@@ -70,17 +70,50 @@ echo "PANEL_ROLLED_BACK $oldh $newh"; exit 1
 `;
 }
 
+/** `arkswarm` sits beside the `ark` binary in a gate dir (`<dir>/arkswarm`). */
+export function swarmFromBin(bin: string): string {
+  const clean = bin.replace(/\/+$/, "");
+  const slash = clean.lastIndexOf("/");
+  if (slash < 0) throw new Error(`--bin ${bin}: expected a host path to the ark binary (e.g. <gate dir>/ark)`);
+  return `${clean.slice(0, slash)}/arkswarm`;
+}
+
+/** Parses `panel [--dry-run] [--bin <host ark path>]`. `--bin` reuses a binary built earlier in the same run. */
+export function parsePanelArgs(args: string[]): { bin?: string; dryRun: boolean } {
+  const i = args.indexOf("--bin");
+  const bin = i >= 0 ? args[i + 1] : undefined;
+  if (i >= 0 && !bin) throw new Error("panel --bin: expected a host path to the ark binary built earlier in this run");
+  if (bin) swarmFromBin(bin); // validates it is a path
+  return { bin, dryRun: args.includes("--dry-run") };
+}
+
 export async function cmdPanel(args: string[]) {
   if (args.includes("--help") || args.includes("-h")) {
-    console.log("usage: bun tools/vps.ts panel [--dry-run]   (this checkout's ark + arkswarm into /srv/ark/bin; restarts only ark-panel)");
+    console.log("usage: bun tools/vps.ts panel [--dry-run] [--bin <host ark path>]   (this checkout's ark + arkswarm into /srv/ark/bin; restarts only ark-panel)");
     return;
   }
-  const dryRun = args.includes("--dry-run");
+  let parsed: ReturnType<typeof parsePanelArgs>;
+  try {
+    parsed = parsePanelArgs(args);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(2);
+  }
+  const { dryRun, bin } = parsed;
   const t0 = performance.now();
   const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1).padStart(5)}s] ${s}`);
   try {
-    const b = await buildGateTools();
-    say(`panel build: ${b.compiled}; ${b.ark}`);
+    let b: { ark: string; swarm: string; compiled: string };
+    if (bin) {
+      const swarm = swarmFromBin(bin);
+      const check = await sshRun(`test -x ${shQuote(bin)} && test -x ${shQuote(swarm)}`, { capture: true });
+      if (check.status !== 0) throw new Error(`panel --bin ${bin}: ${bin} / ${swarm} is not executable on the host (same-run reuse needs the exact binary \`vps live\` just built)`);
+      b = { ark: bin, swarm, compiled: "reused same-run build (--bin)" };
+      say(`panel build: skipped duplicate build, reusing ${bin} (--bin)`);
+    } else {
+      b = await buildGateTools();
+      say(`panel build: ${b.compiled}; ${b.ark}`);
+    }
     const r = await sshRun(`bash -c ${shQuote(panelInstallScript(b.ark, b.swarm, dryRun))} 2>&1`, { capture: true });
     const res = parsePanelInstall(String(r.stdout));
     const short = (h: string) => h.slice(0, 12);

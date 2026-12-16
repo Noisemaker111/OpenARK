@@ -20,6 +20,24 @@ export const COMPUTE_NO_MACHINE = 69;
 export const COMPUTE_PREFLIGHT_FAILED = 78;
 /** Exclusive Linux VM with cargo: Boat first, then GCP/Colab — never the shared game box or Jon's PC. */
 export const COMPUTE_NEED = "quiet,os=linux,tool=cargo";
+/** Wall-clock cap for one compute build: a wedged worker fails loudly instead of hanging forever. */
+export const COMPUTE_BUILD_TIMEOUT_MS = 600_000;
+
+/** True for a Windows path (`C:\...`, `C:/...`, UNC) that must never reach a Linux compute job. */
+export function isWindowsPath(p: string): boolean {
+  return /^[a-zA-Z]:[\\/]/.test(p) || p.includes("\\") || p.startsWith("\\\\");
+}
+
+/**
+ * Env for the Linux compute child: a Windows caller's `CARGO_TARGET_DIR` (e.g. train exporting
+ * `C:\Users\...\target`) leaked into Boat and keyed `$BASE` off a Windows path. Always stripped;
+ * the job script sets its own Linux `CARGO_TARGET_DIR="$BASE/target"`.
+ */
+export function sanitizeComputeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = { ...env };
+  delete out.CARGO_TARGET_DIR;
+  return out;
+}
 
 export interface OffBoxRequest {
   /** Cargo packages of the ark-render workspace. */
@@ -88,7 +106,9 @@ export function offBoxBuildScript(req: OffBoxRequest, outRel: string, manifestSc
   const artArgs = req.artifacts.map((a) => `"$T/${a}"`).join(" ");
   return `set -euo pipefail
 OUT="$PWD/${outRel}"
-BASE="\${CARGO_TARGET_DIR:-$HOME/.cache/openark-offbox}-offbox"
+unset CARGO_TARGET_DIR
+BASE="$HOME/.cache/openark-offbox"
+echo "OFFBOX_BASE $BASE"
 S="$BASE/ws"
 mkdir -p "$BASE" "$S/ark-render" "$BASE/target"
 if command -v flock >/dev/null 2>&1; then exec 9>"$BASE/lock"; flock 9; fi
@@ -145,19 +165,47 @@ export const computeCargoBuild: OffBoxBuilder = async (req) => {
   const b64 = Buffer.from(offBoxBuildScript(req, outRel, workspaceManifestScript(req.members)), "utf8").toString("base64");
   const t0 = performance.now();
   const { code, log } = await new Promise<{ code: number; log: string }>((done) => {
+    let out = "";
+    let settled = false;
+    const finish = (r: { code: number; log: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      done(r);
+    };
     const p = spawn(cmd[0]!, [...cmd.slice(1), "--need", COMPUTE_NEED, "--out", `${outRel}/**`, "bash", "-c", `echo ${b64} | base64 -d | bash`], {
       cwd: root,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
+      env: sanitizeComputeEnv(),
     });
-    let out = "";
-    p.stdout.on("data", (d) => (out += String(d)));
-    p.stderr.on("data", (d) => (out += String(d)));
-    p.on("error", (e) => done({ code: 127, log: `${out}\n${e.message}` }));
-    p.on("close", (c) => done({ code: c ?? 1, log: out }));
+    const timer = setTimeout(() => {
+      try {
+        p.kill("SIGKILL");
+      } catch {}
+      finish({ code: 124, log: `${out}\n[offbox] compute build timed out after ${COMPUTE_BUILD_TIMEOUT_MS / 1000}s` });
+    }, COMPUTE_BUILD_TIMEOUT_MS);
+    // Stream every line as it arrives (never buffer a build silently for minutes).
+    const pump = (prefix: string) => {
+      let buf = "";
+      return (d: Buffer) => {
+        const text = String(d);
+        out += text;
+        buf += text;
+        const lines = buf.split(/\r?\n/);
+        buf = lines.pop() ?? "";
+        for (const l of lines) if (l.trim()) console.log(`${prefix} ${l}`);
+      };
+    };
+    p.stdout.on("data", pump("[offbox]"));
+    p.stderr.on("data", pump("[offbox]"));
+    p.on("error", (e) => finish({ code: 127, log: `${out}\n${e.message}` }));
+    p.on("close", (c) => finish({ code: c ?? 1, log: out }));
   });
   const ms = Math.round(performance.now() - t0);
   const place = log.match(/compute: ran on \S+ \(([^)]+)\)/)?.[1] ?? "compute";
+  const base = log.match(/^OFFBOX_BASE (\S+)/m)?.[1];
+  if (base) console.log(`[offbox] base ${base} on ${place}`);
   if (code === COMPUTE_NO_MACHINE || code === COMPUTE_PREFLIGHT_FAILED || (code === 127 && !/ran on /.test(log))) {
     const why = log.match(/compute: degraded:[^\n]*/)?.[0] ?? `exit ${code}`;
     console.log(`[offbox] compute has no machine (${why}): building on the box`);

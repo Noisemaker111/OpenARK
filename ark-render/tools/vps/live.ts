@@ -397,6 +397,9 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
   const built = await o.step("build", () => buildServerLibs(o.libs, computeCargoBuild, o.say));
   const version = `arkfix ${built.hashes.arkfix!.slice(0, 12)} + livemods ${built.hashes.livemods!.slice(0, 12)} (${o.note})`;
   o.say(`  ${built.compiled}; ${version}; gate ${built.ark}`);
+  // Machine-readable same-run handoff: `train` passes this exact host path to `vps panel --bin`
+  // so the panel step reuses this build instead of running a second Boat cargo build.
+  o.say(`panel_bin: ${built.ark}`);
 
   if (o.testmap) await syncTestmapPasses(o.testmap, built.hashes.arkfix!, built.hashes.livemods!);
   const facts = await o.step("probe", () => probe);

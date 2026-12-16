@@ -17,10 +17,36 @@ use crate::util::read_json_file;
 use std::path::Path;
 use std::time::Duration;
 
-/// Fixed GitHub release assets (the same ones `ark-loader/src/updater.rs` follows).
-const RELEASE_MANIFEST: &str = "https://github.com/Noisemaker111/OpenARK/releases/latest/download/ark-payload.manifest.json";
-const RELEASE_DLL: &str = "https://github.com/Noisemaker111/OpenARK/releases/latest/download/ark-payload.dll";
+/// GitHub release the feed follows. The latest tag is resolved ONCE per check and BOTH assets are
+/// fetched from that pinned tag (`/releases/download/<tag>/...`), never two separate
+/// `releases/latest/download/` curls that could straddle a publish and mix manifest N with DLL N-1.
+const RELEASES: &str = "https://github.com/Noisemaker111/OpenARK/releases";
+const RELEASE_MANIFEST_ASSET: &str = "ark-payload.manifest.json";
+const RELEASE_DLL_ASSET: &str = "ark-payload.dll";
 const EVERY: Duration = Duration::from_secs(10 * 60);
+/// Transient fetch retries (15 s -> 30 s -> 60 s) before falling back to the [`EVERY`] interval.
+const RETRY_DELAYS: [Duration; 3] = [Duration::from_secs(15), Duration::from_secs(30), Duration::from_secs(60)];
+
+/// Extracts the tag (`v0.1.19`) from a redirected release URL (`.../releases/tag/<tag>`).
+pub fn tag_from_release_url(url: &str) -> Option<String> {
+    let (_, tag) = url.rsplit_once("/tag/")?;
+    let tag = tag.trim_end_matches('/');
+    (!tag.contains('/')).then(|| tag.to_string()).filter(|t| valid_tag(t))
+}
+
+/// A release tag is a single safe path segment (`v0.1.19`): no separators, traversal, or whitespace.
+pub fn valid_tag(tag: &str) -> bool {
+    !tag.is_empty()
+        && tag.len() <= 64
+        && tag != "."
+        && tag != ".."
+        && tag.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// The pinned-tag download URL for one release asset.
+pub fn pinned_asset_url(tag: &str, asset: &str) -> Option<String> {
+    valid_tag(tag).then(|| format!("{RELEASES}/download/{tag}/{asset}"))
+}
 
 /// What one check did.
 #[derive(Debug, PartialEq, Eq)]
@@ -67,18 +93,67 @@ async fn curl(url: &str, out: Option<&Path>) -> Result<Vec<u8>, String> {
     Ok(o.stdout)
 }
 
-/// One check: fetch the latest release's manifest; when it is newer than the feed, fetch its
-/// DLL and publish both (signature and hash verified first).
+/// One fetch with transient retries: after attempt 1..n it waits [`RETRY_DELAYS`] (15 s, 30 s, 60 s).
+async fn curl_retry(url: &str, out: Option<&Path>) -> Result<Vec<u8>, String> {
+    let mut delay = RETRY_DELAYS.iter();
+    loop {
+        match curl(url, out).await {
+            Ok(v) => return Ok(v),
+            Err(e) => match delay.next() {
+                Some(d) => {
+                    eprintln!("client feed: fetch {url} failed ({e}); retrying in {}s", d.as_secs());
+                    tokio::time::sleep(*d).await;
+                }
+                None => return Err(e),
+            },
+        }
+    }
+}
+
+/// Resolves the current latest release tag ONCE, from the redirect of `releases/latest`
+/// (transient failures retry with [`RETRY_DELAYS`] before the interval fallback).
+async fn resolve_latest_tag() -> Result<String, String> {
+    let mut delay = RETRY_DELAYS.iter();
+    loop {
+        match resolve_latest_tag_once().await {
+            Ok(t) => return Ok(t),
+            Err(e) => match delay.next() {
+                Some(d) => {
+                    eprintln!("client feed: resolving latest release failed ({e}); retrying in {}s", d.as_secs());
+                    tokio::time::sleep(*d).await;
+                }
+                None => return Err(e),
+            },
+        }
+    }
+}
+
+async fn resolve_latest_tag_once() -> Result<String, String> {
+    let mut cmd = tokio::process::Command::new("curl");
+    cmd.args(["-sSfL", "-m", "30", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "-w", "%{url_effective}", &format!("{RELEASES}/latest")]);
+    let o = cmd.output().await.map_err(|e| format!("spawn curl: {e}"))?;
+    if !o.status.success() {
+        return Err(format!("resolving latest release: {}", String::from_utf8_lossy(&o.stderr).trim()));
+    }
+    let effective = String::from_utf8_lossy(&o.stdout);
+    tag_from_release_url(effective.trim()).ok_or_else(|| format!("no release tag in redirect {effective}"))
+}
+
+/// One check: resolve the latest tag once, fetch that tag's manifest; when it is newer than the
+/// feed, fetch that SAME tag's DLL and publish both (signature and hash verified first).
 pub async fn sync_once(c: &Config) -> Result<Outcome, String> {
     let client_dir = c.ark_dir.join("client");
-    let json = String::from_utf8(curl(RELEASE_MANIFEST, None).await?).map_err(|_| "release manifest is not UTF-8")?;
+    let tag = resolve_latest_tag().await?;
+    let manifest_url = pinned_asset_url(&tag, RELEASE_MANIFEST_ASSET).ok_or_else(|| format!("invalid release tag {tag}"))?;
+    let json = String::from_utf8(curl_retry(&manifest_url, None).await?).map_err(|_| "release manifest is not UTF-8")?;
     let release = manifest_version(&json).ok_or("release manifest has no version")?;
     let feed = feed_version(&client_dir);
     if release <= feed {
         return Ok(Outcome::Current { feed, release });
     }
+    let dll_url = pinned_asset_url(&tag, RELEASE_DLL_ASSET).ok_or_else(|| format!("invalid release tag {tag}"))?;
     let tmp = std::env::temp_dir().join(format!("ark-client-feed-v{release}-{}.dll", std::process::id()));
-    let r = match curl(RELEASE_DLL, Some(&tmp)).await {
+    let r = match curl_retry(&dll_url, Some(&tmp)).await {
         Ok(_) => apply(&client_dir, &json, &tmp, &resolve_signing_pubkey(c)?),
         Err(e) => Err(e),
     };
@@ -110,6 +185,33 @@ mod tests {
         let sha = ark_contracts::sha256::sha256_bytes(dll);
         let ch = SigningChallenge::new(version, &sha, dll.len() as u64, 1, 1, 100, "t").unwrap();
         ch.to_signed_manifest_json(&ark_contracts::sha256::hex_lower(&key.sign(ch.canonical.as_bytes()).to_bytes()))
+    }
+
+    #[test]
+    fn latest_tag_resolves_once_and_both_assets_pin_to_it() {
+        let tag = tag_from_release_url("https://github.com/Noisemaker111/OpenARK/releases/tag/v0.1.19").unwrap();
+        assert_eq!(tag, "v0.1.19");
+        let manifest = pinned_asset_url(&tag, RELEASE_MANIFEST_ASSET).unwrap();
+        let dll = pinned_asset_url(&tag, RELEASE_DLL_ASSET).unwrap();
+        assert_eq!(manifest, "https://github.com/Noisemaker111/OpenARK/releases/download/v0.1.19/ark-payload.manifest.json");
+        assert_eq!(dll, "https://github.com/Noisemaker111/OpenARK/releases/download/v0.1.19/ark-payload.dll");
+        // Both fetches share the one pinned tag: no `releases/latest/download/` race between them.
+        assert!(manifest.contains("/download/v0.1.19/") && dll.contains("/download/v0.1.19/"));
+        assert!(!manifest.contains("latest/download") && !dll.contains("latest/download"));
+        assert_eq!(RETRY_DELAYS.map(|d| d.as_secs()), [15, 30, 60]);
+    }
+
+    #[test]
+    fn tag_parsing_rejects_non_tag_urls_and_unsafe_tags() {
+        assert_eq!(tag_from_release_url("https://github.com/Noisemaker111/OpenARK/releases/latest"), None);
+        assert_eq!(tag_from_release_url("https://github.com/Noisemaker111/OpenARK/releases/tag/v0.1.19/"), Some("v0.1.19".to_string()));
+        assert_eq!(tag_from_release_url("https://github.com/Noisemaker111/OpenARK/releases/tag/v0.1.19/extra"), None);
+        assert!(!valid_tag(""));
+        assert!(!valid_tag("../evil"));
+        assert!(!valid_tag("a/b"));
+        assert!(!valid_tag("a b"));
+        assert_eq!(pinned_asset_url("../evil", RELEASE_DLL_ASSET), None);
+        assert_eq!(pinned_asset_url("", RELEASE_DLL_ASSET), None);
     }
 
     /// Dec 14: the feed said v18 while GitHub's latest was v0.1.14 (1014).
