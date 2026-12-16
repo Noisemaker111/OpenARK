@@ -697,6 +697,33 @@ pub fn is_interactive_open() -> bool {
     crate::hud::custom_map_ui_enabled() && INTERACTIVE_FLAG.load(Ordering::Acquire)
 }
 
+/// Agent `MapTames`: open the full map the way an `M` tap does and snapshot the tribe tames
+/// the server streamed (`maptames`) as contract rows (counts/species/levels for the proof).
+/// Opening needs no key state or window focus, so the hidden-desktop rig can drive it.
+pub fn agent_open_and_tames() -> Vec<ark_contracts::agent::TameRow> {
+    let rows: Vec<ark_contracts::agent::TameRow> = {
+        let Ok(mut rt) = runtime().lock() else { return Vec::new() };
+        if crate::hud::custom_map_ui_enabled() && !rt.ui.full_open {
+            let cfg = settings::snapshot();
+            open_full_map_runtime(&mut rt, &cfg, false);
+        }
+        rt.tames
+            .tames()
+            .iter()
+            .map(|t| ark_contracts::agent::TameRow {
+                id: t.id,
+                name: t.name.clone(),
+                species: t.species_name.to_string(),
+                level: u32::from(t.level),
+                status: t.status(),
+                title: t.title(),
+            })
+            .collect()
+    };
+    crate::log(&format!("agent: map opened; {} tribe tames on the map", rows.len()));
+    rows
+}
+
 /// Pure policy deciding whether `AShooterPlayerController::ToggleMap` should open our custom
 /// full map instead of letting vanilla ARK's `M` map run untouched.
 pub fn should_intercept_toggle_map(map_ui_enabled: bool, fullmap_enabled: bool) -> bool {

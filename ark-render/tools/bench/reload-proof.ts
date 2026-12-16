@@ -30,6 +30,10 @@ export function benchScript(rounds: number): string {
   const give = (path: string, n: number) => `cmd cheat GiveItem ${BP(path)} ${n} 0 0`;
   return [
     "spawn",
+    // Again in the body: winclient's prepended EnableCheats lands on character creation and
+    // does not stick to the spawned character's controller, so every cheat below silently
+    // no-ops without this (live Dec 14: attach-ammo found no crossbow after the GiveItems).
+    "cmd EnableCheats {admin-password}",
     "cmd cheat SetGodMode true",
     "cmd cheat SetInfiniteStats true",
     "cmd cheat SetTimeOfDay 12:00",
@@ -49,6 +53,10 @@ export function benchScript(rounds: number): string {
     "weapon-state",
     `shoot-reload ${rounds} 500 0.08 0.02 Sauropod kite`,
     "weapon-state",
+    // A fresh target for the longneck: the kiting phase can torpor, kill or strand the first
+    // sauropod kilometres away, and the longneck phase then never lands its teleports.
+    `cmd cheat SpawnDino ${BP("Dinos/Sauropod/Sauropod_Character_BP.Sauropod_Character_BP")} 800 0 0 150`,
+    "wait 2",
     "equip Fists",
     "wait 1",
     "attach-ammo TranqDart WeaponOneShotRifle",
@@ -122,6 +130,18 @@ function say(s: string) {
   console.log(`[reload-proof] ${s}`);
 }
 
+/** The run dir a client run created, given the newest-before listing and the after listing
+ * (both `ls -td` output, newest first). A client that dies before creating its run dir must
+ * never let the bench summarize the previous run's leftover evidence (live Dec 14). */
+export function pickRunDir(before: string, after: string): string | null {
+  const prev = before.trim();
+  for (const line of after.split("\n")) {
+    const dir = line.trim();
+    if (dir && dir !== prev) return dir;
+  }
+  return null;
+}
+
 async function run(cmd: string, what: string, stream = false): Promise<string> {
   const r = await sshRun(cmd, { capture: !stream, onOutput: stream ? (c) => process.stdout.write(c) : undefined });
   if (r.status !== 0) throw new Error(`${what} failed (exit ${r.status}):\n${String(r.stdout ?? "").slice(-2000)}`);
@@ -166,9 +186,12 @@ async function main(argv: string[]): Promise<number> {
   try {
     await sshRun(`mkdir -p ${WINCLIENT}/scripts && cat > ${WINCLIENT}/scripts/${TM}.txt`, { input: benchScript(rounds) });
     say(`client: ${rounds} crossbow (kiting) + ${rounds} longneck rounds, uplink delayed ${lag} ms`);
+    const runsBefore = await run(`ls -td ${WINCLIENT}/runs/*-${TM}/ 2>/dev/null | head -1`, "runs before");
     const res = await sshRun(`WINCLIENT_GAME=${shQuote(GAME)} bun ${shQuote(WINCLIENT_TS)} run ${shQuote(`${WINCLIENT}/scripts/${TM}.txt`)} ${TM} ${shQuote(`-arknetlag=${lag}`)}`, { onOutput: (c) => process.stdout.write(c) });
     say(`client run exit ${res.status}`);
-    const runDir = (await run(`ls -d ${WINCLIENT}/runs/*-${TM}/ | tail -1`, "find run")).trim();
+    const runsAfter = await run(`ls -td ${WINCLIENT}/runs/*-${TM}/ 2>/dev/null`, "find run");
+    const runDir = pickRunDir(runsBefore, runsAfter);
+    if (!runDir) throw new Error(`client run produced no run dir (exit ${res.status}); refusing to summarize a previous run's evidence`);
     const cat = async (f: string) => String((await sshRun(`cat ${shQuote(f)} 2>/dev/null`, { capture: true })).stdout ?? "");
     const status = JSON.parse(await run(ark("testmap", "status", TM, "--json"), "testmap status")) as { state_dir: string };
     const diag = await cat(`${runDir}ark-render-diag.jsonl`);

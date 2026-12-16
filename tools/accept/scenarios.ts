@@ -478,7 +478,7 @@ const SCENARIOS: Record<string, Scenario> = {
     },
   },
   "inworld-wheel-tames-craft": {
-    says: "Stage 65: in-world proofs on TheIsland — radial wheel pick, tribe tames on the map, craft from player inventory at a station",
+    says: "Stage 68: in-world proofs on TheIsland, driven by agent verbs — radial wheels (ammo + dino orders), tribe tames on the map, craft from player inventory at a spawned station; A2S shows the real player count",
     steam: true,
     async run() {
       rig.install();
@@ -487,60 +487,137 @@ const SCENARIOS: Record<string, Scenario> = {
       const { pid } = await joinFromApp(server, "inworld-wheel-tames-craft");
       const ev = evidenceDir("inworld-wheel-tames-craft");
       const verdicts: Record<string, { ok: boolean; why: string }> = {};
+      const P = String(pid);
+      type Resp = { ok?: boolean; text?: string; error?: string; tames?: { title: string; species: string; level: number; status: string }[] };
+      const call = (args: string[]): Resp => JSON.parse(rig.openark([...args, "--pid", P, "--json"], [0, 1])) as Resp;
+      const textOf = (r: Resp) => (r.text ?? r.error ?? "").replace(/\s+/g, " ").trim();
+      const islandPlayers = (): number | null => {
+        try {
+          const rows = JSON.parse(rig.openark(["servers", "--json"])) as { name?: string; map?: string; players?: number | null }[];
+          return rows.find((s) => squash(s.map ?? s.name ?? "") === "theisland")?.players ?? null;
+        } catch {
+          return null;
+        }
+      };
+      // Pace retries on the payload log (watch-run), never on a timer: until the log line
+      // lands or the 3 s window closes, then the agent call is retried.
+      const pace = async (re: string) => {
+        const wp = Bun.spawn(["watch-run", "wait", "--log", rig.rigLog(), "--from-end", "--until", re, "--pid", P, "--timeout", "3s"], { stdout: "pipe", stderr: "pipe" });
+        await wp.exited;
+      };
+      const poll = async (what: string, re: string, fn: () => { ok: boolean; why: string }, timeoutS = 45): Promise<{ ok: boolean; why: string }> => {
+        const t0 = Date.now();
+        let last = { ok: false, why: "not tried" };
+        while ((Date.now() - t0) / 1000 < timeoutS) {
+          try {
+            last = fn();
+          } catch (e) {
+            last = { ok: false, why: String(e).replace(/\s+/g, " ").slice(0, 160) };
+          }
+          if (last.ok) return last;
+          await pace(re);
+        }
+        say(`poll ${what} timed out: ${last.why}`);
+        return last;
+      };
+      const a2sDuring = islandPlayers();
+      say(`A2S TheIsland players with the rig on it: ${a2sDuring ?? "unqueried"}`);
       let phase = "?";
-      try {
-        const st = JSON.parse(rig.openark(["game", "state", "--pid", String(pid), "--json"])) as { state?: { phase?: string } };
-        phase = st.state?.phase ?? "?";
-      } catch {}
-      const shot = join(ev, "inworld.png");
+      const st = JSON.parse(rig.openark(["game", "state", "--pid", P, "--json"])) as { state?: { phase?: string; map?: string } };
+      phase = st.state?.phase ?? "?";
+      expect(st.state?.map === "TheIsland", `rig is in-world on TheIsland (phase=${phase}, map=${st.state?.map})`);
+      // --- setup: crossbow + two ammo types + crossbow recipe resources, by admin cheat.
+      // The rig plays Jon's character, whose SteamID livemods auto-grants admin to.
+      const BP = (p: string) => `"Blueprint'/Game/PrimalEarth/${p}'"`;
+      const give = (path: string, n: number) => `cheat GiveItem ${BP(path)} ${n} 0 0`;
+      const consoleCmd = (cmd: string) => call(["game", "console", cmd]);
+      for (const g of [
+        give("CoreBlueprints/Weapons/PrimalItem_WeaponCrossbow.PrimalItem_WeaponCrossbow", 1),
+        give("CoreBlueprints/Weapons/PrimalItemAmmo_ArrowTranq.PrimalItemAmmo_ArrowTranq", 20),
+        give("CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone", 20),
+        give("CoreBlueprints/Resources/PrimalItemResource_MetalIngot.PrimalItemResource_MetalIngot", 14),
+        give("CoreBlueprints/Resources/PrimalItemResource_Wood.PrimalItemResource_Wood", 20),
+        give("CoreBlueprints/Resources/PrimalItemResource_Fiber.PrimalItemResource_Fiber", 70),
+        "cheat GiveEngrams",
+      ]) {
+        consoleCmd(g);
+      }
+      const equip = await poll("equip crossbow", "agent: equip", () => {
+        const r = call(["game", "action", "equip:WeaponCrossbow"]);
+        return { ok: r.ok === true, why: textOf(r) };
+      });
+      say(`equip crossbow: ${equip.why}`);
+      const attach = await poll("attach tranq arrows", "agent: attach-ammo", () => {
+        const r = call(["game", "action", "attach-ammo:ArrowTranq:WeaponCrossbow"]);
+        return { ok: r.ok === true, why: textOf(r) };
+      });
+      say(`attach ammo: ${attach.why}`);
+      const ammoList = await poll("ammo wheel slices", "wheel: ammo wheel open", () => {
+        const r = call(["game", "wheel", "ammo"]);
+        const t = textOf(r);
+        return { ok: r.ok === true && /\[loaded\]/.test(t) && /Tranq/.test(t) && /Stone/.test(t), why: t };
+      });
+      say(`ammo wheel: ${ammoList.why}`);
+      // --- dino-order wheel pick (real TriggerPlayerAction behind it).
+      const beforeWheel = rigBoot();
+      const orders = call(["game", "wheel", "orders", "--pick", "Follow Me"]);
+      const wheelLog = () => rigBoot().slice(beforeWheel.length).split("\n").filter((l) => /wheel:/.test(l));
+      const orderSent = wheelLog().some((l) => /wheel: Follow Me \(sent\)/.test(l));
+      verdicts.wheelOrders = {
+        ok: orders.ok === true && orderSent,
+        why: `game wheel orders --pick "Follow Me" -> ${textOf(orders)}; log: ${wheelLog().join("; ") || "(no wheel line)"}`,
+      };
+      say(`wheel orders: ${verdicts.wheelOrders.why}`);
+      // --- ammo wheel pick (real LocalUseItemOntoItem behind it): Tranq loaded -> load Stone.
+      const ammoPick = call(["game", "wheel", "ammo", "--pick", "Stone"]);
+      const ammoSent = wheelLog().some((l) => /wheel: load .* \(sent\)/.test(l));
+      verdicts.wheelAmmo = {
+        ok: ammoPick.ok === true && ammoSent,
+        why: `game wheel ammo --pick Stone -> ${textOf(ammoPick)}; log: ${wheelLog().filter((l) => /load/.test(l)).join("; ") || "(no load line)"}`,
+      };
+      say(`wheel ammo: ${verdicts.wheelAmmo.why}`);
+      // --- tames on the map (open map + server-streamed roster).
+      const mt = call(["game", "map-tames"]);
+      const tames = mt.tames ?? [];
+      const species = [...new Set(tames.map((t) => t.species).filter(Boolean))];
+      const shot = join(ev, "map.png");
       let shotOk = false;
       try {
-        rig.openark(["game", "screenshot", shot, "--pid", String(pid)], [0, 1]);
+        rig.openark(["game", "screenshot", shot, "--pid", P], [0, 1]);
         shotOk = existsSync(shot);
       } catch {}
-      say(`in-world: phase=${phase}, screenshot=${shotOk ? shot : "failed"}`);
-      // Wheel: post the hold inputs to the rig window (R = ammo wheel, middle mouse = dino
-      // orders) and wait on the payload's own `wheel:` log line via watch-run, not a timer.
-      const beforeWheel = rigBoot();
-      const post = (script: string) => rig.sh(["powershell", "-NoProfile", "-Command", script], { ok: [0, 1] });
-      const hwnd = post(`(Get-Process -Id ${pid}).MainWindowHandle`).trim();
-      say(`rig window handle: ${hwnd || "-"}`);
-      if (hwnd && /^\d+$/.test(hwnd)) {
-        post(`Add-Type -Namespace W32 -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l); $h=[IntPtr]${hwnd}; [W32.U]::PostMessage($h,0x0100,[IntPtr]0x52,[IntPtr]0) | Out-Null; Start-Sleep -Milliseconds 700; [W32.U]::PostMessage($h,0x0101,[IntPtr]0x52,[IntPtr]0) | Out-Null`);
-        post(`Add-Type -Namespace W32 -Name U2 -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l); $h=[IntPtr]${hwnd}; [W32.U]::PostMessage($h,0x0207,[IntPtr]0x0010,[IntPtr]0) | Out-Null; Start-Sleep -Milliseconds 700; [W32.U]::PostMessage($h,0x0208,[IntPtr]0x0010,[IntPtr]0) | Out-Null`);
-        const wp = Bun.spawn(["watch-run", "wait", "--log", rig.rigLog(), "--from-end", "--until", "wheel:", "--pid", String(pid), "--timeout", "20s"], { stdout: "pipe", stderr: "pipe" });
-        await wp.exited;
-      }
-      const wheel = rigBoot().slice(beforeWheel.length).split("\n").filter((l) => /wheel:/.test(l));
-      const sent = wheel.filter((l) => /\(sent\)/.test(l));
-      verdicts.wheel = sent.length
-        ? { ok: true, why: sent.join("; ") }
-        : { ok: false, why: `no slice sent; wheel log after input: ${wheel.join("; ") || "(none — window-message route did not open a wheel on the hidden desktop)"}` };
-      say(`wheel: ${verdicts.wheel.why}`);
-      let uiText = "";
-      try {
-        uiText = rig.openark(["game", "ui", "--pid", String(pid)]);
-      } catch (e) {
-        uiText = String(e);
-      }
-      const mapBtn = /map/i.test(uiText);
-      const diag = join(rig.rigWin64, "ark-render-diag.jsonl");
-      const maptames = existsSync(diag) ? (readFileSync(diag, "utf8").match(/maptames/g) ?? []).length : 0;
-      verdicts.tames = mapBtn || maptames > 0
-        ? { ok: true, why: `map control present=${mapBtn}, maptames mentions in diag=${maptames}, screenshot ${shotOk ? "saved" : "missing"}` }
-        : { ok: false, why: `no map control in game ui and no maptames in diag (phase=${phase}); screenshot=${shotOk ? "saved for visual review" : "failed"} — tames-on-map not reachable from the agent pipe on the hidden desktop` };
+      verdicts.tames = {
+        ok: mt.ok === true && tames.length > 0 && species.length > 0,
+        why: `game map-tames -> ${textOf(mt)}; species (${species.length}): ${species.slice(0, 8).join(", ")}; first: ${tames.slice(0, 3).map((t) => t.title).join("; ") || "-"}; screenshot=${shotOk ? "saved" : "failed (hidden desktop)"}`,
+      };
       say(`tames: ${verdicts.tames.why}`);
-      let craftWhy = "";
-      try {
-        craftWhy = rig.openark(["game", "action", "inventory", "--pid", String(pid)], [0, 1]).replace(/\s+/g, " ").slice(0, 200);
-      } catch (e) {
-        craftWhy = String(e).replace(/\s+/g, " ").slice(0, 200);
-      }
-      verdicts.craft = { ok: false, why: `no agent verb opens inventory/craft at a station (game action inventory -> ${craftWhy || "unsupported"}); needs a station in reach plus a craft verb` };
-      say(`craft: ${verdicts.craft.why}`);
-      writeFileSync(join(ev, "inworld.json"), JSON.stringify({ phase, screenshot: shotOk ? shot : null, wheelLog: wheel, verdicts }, null, 2));
+      // --- craft at a freshly spawned smithy with resources only in the player's inventory.
+      consoleCmd(`cheat SpawnActor ${BP("Structures/AnvilBench.AnvilBench")} 300 0 0`);
+      const craftTry = await poll("craft crossbow", "agent: craft opening", () => {
+        const r = call(["game", "craft", "AnvilBench", "Crossbow"]);
+        const t = textOf(r);
+        const stationMissing = /no 'AnvilBench' station/.test(t);
+        return { ok: r.ok === true && /crafted /.test(t) && /station alone 0/.test(t), why: stationMissing ? "station not replicated yet" : t };
+      }, 90);
+      say(`craft: ${craftTry.why}`);
+      verdicts.craft = {
+        ok: craftTry.ok,
+        why: craftTry.why.slice(0, 500),
+      };
+      // --- A2S after leaving: the phantom count must not come back.
+      rig.openark(["game", "disconnect", "--pid", P], [0, 1]);
+      const a2sAfter = await poll("A2S back to 0", "agent: map opened", () => {
+        const p = islandPlayers();
+        return { ok: p === 0, why: `TheIsland A2S players=${p ?? "unqueried"}` };
+      }, 60);
+      verdicts.a2s = {
+        ok: a2sDuring === 1 && a2sAfter.ok,
+        why: `during join ${a2sDuring ?? "unqueried"} (rig only), after disconnect ${a2sAfter.why}`,
+      };
+      say(`a2s: ${verdicts.a2s.why}`);
+      writeFileSync(join(ev, "inworld.json"), JSON.stringify({ phase, a2sDuring, verdicts, tames: tames.slice(0, 20), screenshot: shotOk ? shot : null }, null, 2));
+      expect(equip.ok && attach.ok && ammoList.ok, `setup (equip=${equip.why}; attach=${attach.why}; wheel slices=${ammoList.why})`);
       expect(Object.values(verdicts).every((v) => v.ok), `in-world proofs: ${JSON.stringify(verdicts)}`);
-      rig.openark(["game", "disconnect", "--pid", String(pid)], [0, 1]);
     },
   },
   "update-button-offers-latest": {

@@ -63,6 +63,8 @@ pub const STRUCT_SUPER: usize = 0x30;
 pub const STRUCT_CHILDREN: usize = 0x38;
 pub const STRUCT_SCRIPT: usize = 0x48;
 pub const STRUCT_PROPERTY_LINK: usize = 0x60;
+/// `UFunction::ParmsSize` (u16): the function's full parameter-frame size in bytes.
+pub const FUNC_PARMS_SIZE: usize = 0x98;
 pub const CLASS_CDO: usize = 0xf8;
 /// `UFunction::Func` (GCC pointer-to-member: address + this-adjust).
 pub const FUNCTION_FUNC: usize = 0xa8;

@@ -308,8 +308,17 @@ pub fn capture_call(stack: usize) -> Option<CapturedCall> {
     if size > 0 && locals < 0x10000 {
         return None;
     }
+    // Include the function's own declared size (`UFunction::ParmsSize`): a zero-parameter
+    // RPC (`ServerStartReload`) has `size == 0` from its property walk, but ProcessEvent
+    // still frames the function's full parameter buffer, so replaying with a 0-size buffer
+    // silently drops the call (live Dec 14: held longneck reloads replayed to nothing).
+    let declared = unsafe { *((func + crate::offsets::FUNC_PARMS_SIZE) as *const u16) } as usize;
+    let copy = size.max(declared.min(4096));
+    size = copy;
     let mut params = vec![0u64; size.div_ceil(8).max(1)];
-    unsafe { std::ptr::copy_nonoverlapping(locals as *const u8, params.as_mut_ptr() as *mut u8, size) };
+    if locals >= 0x10000 && declared > 0 {
+        unsafe { std::ptr::copy_nonoverlapping(locals as *const u8, params.as_mut_ptr() as *mut u8, copy.min(declared)) };
+    }
     Some(CapturedCall { func, params })
 }
 

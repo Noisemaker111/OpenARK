@@ -44,6 +44,92 @@ pub fn connected(game_mode: usize) -> Vec<Player> {
         .collect()
 }
 
+/// A PlayerState with no (valid) owning controller can never be a connected player:
+/// [`connected`] already reads ownerless entries that way, but the engine's A2S reply
+/// counts every `PlayerArray` entry, so one phantom advertises a player nobody can see
+/// (TheIsland, Dec 14 2026: A2S said 1 with an empty-named entry for hours while
+/// `listplayers` and RCON said 0 on an empty map). Pure, so the rule is unit-tested.
+pub fn is_phantom(owner: usize, owner_valid: bool) -> bool {
+    owner == 0 || !owner_valid
+}
+
+/// How long an ownerless PlayerState must stay ownerless before the sweep removes it.
+/// A joining player's state is ownerless for a moment inside login, well under this.
+const PHANTOM_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Whether an ownerless entry seen since `first_seen` is old enough to sweep at `now`.
+pub fn phantom_ready(first_seen: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    first_seen.is_some_and(|t| now.duration_since(t) >= PHANTOM_GRACE)
+}
+
+/// Removes ownerless PlayerStates older than [`PHANTOM_GRACE`] from `GameState.PlayerArray`
+/// (shifting entries left in place), so A2S counts match the connected players on every
+/// map. Returns how many were removed. The orphaned actors stay in the world (a leak of a
+/// few hundred bytes each, same as ARK's own logout leaves behind until GC).
+pub fn sweep_phantom_player_states(game_mode: usize) -> usize {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::time::Instant;
+
+    static ARRAY_OFF: OnceLock<usize> = OnceLock::new();
+    thread_local! {
+        static FIRST_SEEN: RefCell<HashMap<usize, Instant>> = RefCell::new(HashMap::new());
+    }
+    let Some(gs) = reflect::get::<usize>(game_mode, "GameState").filter(|&g| g != 0) else { return 0 };
+    let at = *ARRAY_OFF.get_or_init(|| reflect::offset(gs, "PlayerArray").unwrap_or(0));
+    if at == 0 {
+        return 0;
+    }
+    let data = unsafe { *((gs + at).cast_const::<*mut usize>()) };
+    let num = unsafe { *((gs + at + 8).cast_const::<i32>()) };
+    if data.is_null() || !(0..=1024).contains(&num) {
+        return 0;
+    }
+    let now = Instant::now();
+    let mut removed: Vec<String> = Vec::new();
+    let mut num = num;
+    FIRST_SEEN.with(|seen| {
+        let mut seen = seen.borrow_mut();
+        // Forget entries that gained an owner or left the array since the last sweep.
+        let current: Vec<usize> = (0..num as usize).map(|i| unsafe { *data.add(i) }).collect();
+        seen.retain(|state, _| current.contains(state));
+        for i in (0..num as usize).rev() {
+            let state = unsafe { *data.add(i) };
+            if !unsafe { is_valid_uobj(state) } {
+                continue;
+            }
+            let owner = reflect::get::<usize>(state, "Owner").unwrap_or(0);
+            if !is_phantom(owner, owner != 0 && unsafe { is_valid_uobj(owner) }) {
+                seen.remove(&state);
+                continue;
+            }
+            let first = *seen.entry(state).or_insert(now);
+            if !phantom_ready(Some(first), now) {
+                continue;
+            }
+            let who = name(Player { state, pc: 0 });
+            for j in i..(num as usize - 1) {
+                unsafe { *data.add(j) = *data.add(j + 1) };
+            }
+            num -= 1;
+            unsafe { *data.add(num as usize) = 0 };
+            seen.remove(&state);
+            removed.push(if who.is_empty() { format!("{state:#x}") } else { who });
+        }
+    });
+    if num != unsafe { *((gs + at + 8).cast_const::<i32>()) } {
+        unsafe { *((gs + at + 8).cast_mut::<i32>()) = num };
+    }
+    if !removed.is_empty() {
+        eprintln!(
+            "livemods: swept {} phantom player state(s) from PlayerArray ({}); A2S now counts only connected players",
+            removed.len(),
+            removed.join(", ")
+        );
+    }
+    removed.len()
+}
+
 pub fn name(p: Player) -> String {
     reflect::offset(p.state, "PlayerName")
         .map(|o| fstring((p.state + o) as *const u8))
@@ -427,4 +513,28 @@ pub fn call_on(obj: usize, cmd: &str) -> bool {
 
 pub fn fstring(s: *const u8) -> String {
     unsafe { read_fstring(s as usize) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn only_ownerless_states_are_phantoms() {
+        assert!(is_phantom(0, false), "no owner at all");
+        assert!(is_phantom(0, true), "zero owner is never valid");
+        assert!(is_phantom(0x1000_0000, false), "owner freed under the state");
+        assert!(!is_phantom(0x1000_0000, true), "a live owner is a connected player");
+    }
+
+    #[test]
+    fn phantoms_get_a_login_grace_period() {
+        let t0 = Instant::now();
+        assert!(!phantom_ready(None, t0), "never seen ownerless: not ready");
+        assert!(!phantom_ready(Some(t0), t0), "just seen: a join may be mid-login");
+        assert!(!phantom_ready(Some(t0), t0 + Duration::from_secs(9)), "inside the grace window");
+        assert!(phantom_ready(Some(t0), t0 + Duration::from_secs(10)), "ownerless for the whole grace");
+        assert!(phantom_ready(Some(t0), t0 + Duration::from_secs(3600)), "and long after");
+    }
 }

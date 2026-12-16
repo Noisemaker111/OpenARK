@@ -246,9 +246,12 @@ pub fn tick(live_pc: Option<*mut c_void>) {
     let inbox = std::mem::take(&mut *INBOX.lock().unwrap());
     for (pc, cmd) in inbox {
         if pc != cur_pc {
+            let (verb, _) = cmd.split_once(' ').unwrap_or((&cmd, ""));
+            crate::diag::event("livemods_msg_dropped", verb, "");
             continue;
         }
         let (verb, arg) = cmd.split_once(' ').unwrap_or((&cmd, ""));
+        crate::diag::event("livemods_msg", verb, &format!("\"arg_len\":{}", arg.len()));
         match verb {
             "ping" => {
                 *SPEAKS.lock().unwrap() = pc;

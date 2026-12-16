@@ -186,6 +186,61 @@
       ]
     },
     {
+      "id": "goto-from-main-menu",
+      "says": "Stage 65: game goto server:<target> from the main menu joins and spawns in-world (no character_creation sit)",
+      "covers": [
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "ark-render/crates/ark-render/**",
+        "ark-render/crates/ark-loader/**",
+        "ark-render/crates/ark-loader-abi/**",
+        "games/evolved/**",
+        "helpers/**",
+        "installer/Cargo.toml",
+        "installer/build.rs",
+        "installer/src/**",
+        "tools/dev.ts",
+        "tools/symbols.ts",
+        "tools/release-version.ts",
+        "tools/accept/rig.ts",
+        "tools/accept/scenarios.ts",
+        "tools/accept/jon.ts"
+      ],
+      "run": [
+        "bun",
+        "tools/accept/scenarios.ts",
+        "goto-from-main-menu"
+      ]
+    },
+    {
+      "id": "inworld-wheel-tames-craft",
+      "says": "Stage 68: in-world proofs on TheIsland, driven by agent verbs — radial wheels (ammo + dino orders), tribe tames on the map, craft from player inventory at a spawned station; A2S shows the real player count",
+      "covers": [
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "ark-render/crates/ark-render/**",
+        "ark-render/crates/ark-loader/**",
+        "ark-render/crates/ark-loader-abi/**",
+        "ark-render/crates/livemods/**",
+        "games/evolved/**",
+        "helpers/**",
+        "installer/Cargo.toml",
+        "installer/build.rs",
+        "installer/src/**",
+        "tools/dev.ts",
+        "tools/symbols.ts",
+        "tools/release-version.ts",
+        "tools/accept/rig.ts",
+        "tools/accept/scenarios.ts",
+        "tools/accept/jon.ts"
+      ],
+      "run": [
+        "bun",
+        "tools/accept/scenarios.ts",
+        "inworld-wheel-tames-craft"
+      ]
+    },
+    {
       "id": "live-added-mod-reaches-tiny",
       "says": "Lead 12/13: a mod the server added live (Structures Plus 731604991) reaches Tiny before the join",
       "covers": [

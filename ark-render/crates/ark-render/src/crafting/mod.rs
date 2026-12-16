@@ -68,6 +68,13 @@ pub fn set_local_pc(pc: Option<usize>) {
     LOCAL_PC.store(pc.unwrap_or(0), Release);
 }
 
+/// The controller currently marked for player-resource counting, if any (agent craft reads
+/// it to measure the station-alone count, then restores it).
+pub fn local_pc() -> Option<usize> {
+    let pc = LOCAL_PC.load(Acquire);
+    (pc != 0).then_some(pc)
+}
+
 /// Whose resources a crafting check counts on top of `inventory`'s: the local player's
 /// inventory, unless `inventory` is that inventory or there is none.
 pub fn extra_inventory(inventory: usize, mine: usize) -> Option<usize> {

@@ -1,5 +1,5 @@
 //! `game hello|state|console|settings|browser|join|spawn|disconnect|move|look|level-up|
-//! engrams|learn|action|wait|screenshot|ui|click|fill|close|goto`: drive the running ShooterGame through the payload's
+//! engrams|learn|action|wheel|map-tames|craft|wait|screenshot|ui|click|fill|close|goto`: drive the running ShooterGame through the payload's
 //! agent pipe (`ark_contracts::agent`: `\\.\pipe\openark-agent-<pid>`, one JSON line each way).
 //!
 //! The pid is found from the running ShooterGame.exe unless `--pid` says otherwise. `game join`
@@ -348,6 +348,17 @@ fn resp_text(v: &Value) -> String {
                     (_, Some(true)) => " — learnable",
                     _ => "",
                 }
+            ));
+        }
+    }
+    if let Some(rows) = v["tames"].as_array() {
+        lines.push(format!("tames on the map: {}", rows.len()));
+        for r in rows {
+            lines.push(format!(
+                "  {} — lvl {}{}",
+                r["title"].as_str().unwrap_or("-"),
+                r["level"],
+                r["status"].as_str().filter(|s| !s.is_empty()).map(|s| format!(" ({s})")).unwrap_or_default()
             ));
         }
     }
@@ -806,11 +817,88 @@ impl Command for Action {
     type Args = ActionArgs;
     type Output = AgentResponse;
     const NAME: &'static str = "game action";
-    const SUMMARY: &'static str = "Named player action: use, reload, fire, inventory, pickup, eat, drink, hotbar:<0-9>, ...";
+    const SUMMARY: &'static str = "Named player action: use, reload, fire, inventory, pickup, eat, drink, hotbar:<0-9>, equip:<substr>, attach-ammo:<ammo>:<weapon>, ...";
     const ARGS: &'static [Arg] = &[Arg::positional("name", "Action name (see `game state` help in the payload error)"), PID_ARG, TIMEOUT_ARG];
     fn run(ctx: &Ctx, a: ActionArgs) -> Result<AgentResponse, String> {
         let name = non_empty("Action name", &a.name)?;
         call(ctx, a.pid, a.timeout, AgentRequest::Action { name }, 15)
+    }
+    fn text(v: &Value) -> String {
+        resp_text(v)
+    }
+}
+
+/// `game wheel <ammo|orders> [--pick <slice>]`
+pub struct Wheel;
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct WheelArgs {
+    pub kind: String,
+    pub pick: Option<String>,
+    pub pid: Option<u64>,
+    pub timeout: Option<u64>,
+}
+impl Command for Wheel {
+    type Args = WheelArgs;
+    type Output = AgentResponse;
+    const NAME: &'static str = "game wheel";
+    const SUMMARY: &'static str = "Drive a hold-for-wheel (ammo/orders) and confirm one slice by label; without --pick, lists the slices";
+    const ARGS: &'static [Arg] = &[
+        Arg::positional("kind", "ammo | orders"),
+        Arg::text("pick", "Slice label to confirm (case-insensitive substring, e.g. \"Follow Me\", \"Stone\")"),
+        PID_ARG,
+        TIMEOUT_ARG,
+    ];
+    fn run(ctx: &Ctx, a: WheelArgs) -> Result<AgentResponse, String> {
+        let kind = non_empty("Wheel kind", &a.kind)?;
+        call(ctx, a.pid, a.timeout, AgentRequest::Wheel { kind, pick: a.pick.filter(|p| !p.trim().is_empty()) }, 15)
+    }
+    fn text(v: &Value) -> String {
+        resp_text(v)
+    }
+}
+
+/// `game map-tames`
+pub struct MapTames;
+impl Command for MapTames {
+    type Args = PipeArgs;
+    type Output = AgentResponse;
+    const NAME: &'static str = "game map-tames";
+    const SUMMARY: &'static str = "Open the full map and list the tribe tames on it (name, species, level, status)";
+    const ARGS: &'static [Arg] = &[PID_ARG, TIMEOUT_ARG];
+    fn run(ctx: &Ctx, a: PipeArgs) -> Result<AgentResponse, String> {
+        call(ctx, a.pid, a.timeout, AgentRequest::MapTames, 15)
+    }
+    fn text(v: &Value) -> String {
+        resp_text(v)
+    }
+}
+
+/// `game craft <station> <item>`
+pub struct Craft;
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct CraftArgs {
+    pub station: String,
+    pub item: String,
+    pub pid: Option<u64>,
+    pub timeout: Option<u64>,
+}
+impl Command for Craft {
+    type Args = CraftArgs;
+    type Output = AgentResponse;
+    const NAME: &'static str = "game craft";
+    const SUMMARY: &'static str = "Craft <item> at the nearest <station> (class-name substrings, e.g. AnvilBench Crossbow), using your own inventory";
+    const ARGS: &'static [Arg] = &[
+        Arg::positional("station", "Station class-name substring (e.g. AnvilBench, SmithyPlus)"),
+        Arg::positional("item", "Item class-name substring (e.g. Crossbow)"),
+        PID_ARG,
+        TIMEOUT_ARG,
+    ];
+    fn run(ctx: &Ctx, a: CraftArgs) -> Result<AgentResponse, String> {
+        let station = non_empty("Station", &a.station)?;
+        let item = non_empty("Item", &a.item)?;
+        call(ctx, a.pid, a.timeout, AgentRequest::Craft { station, item }, 50)
     }
     fn text(v: &Value) -> String {
         resp_text(v)

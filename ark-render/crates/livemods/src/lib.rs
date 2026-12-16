@@ -132,8 +132,7 @@ mod tick {
 
     const PASS: Duration = Duration::from_millis(100);
 
-    /// Lock-safe snapshot of currently connected `arkmods`-capable players so `broadcast_activity`
-    /// can be called from any module without re-entrantly borrowing `STATE`'s `RefCell`.
+    /// Lock-safe snapshot of capable players (for `broadcast_activity` from any module).
     static CAPABLE_CACHE: Mutex<Vec<Player>> = Mutex::new(Vec::new());
 
     fn sync_capable_cache(capable: &HashSet<Player>) {
@@ -500,6 +499,9 @@ mod tick {
         let stream_origin_changed = crate::stream_origin::tick(&st.dir, ch, &st.on, &st.sync.capable);
         crate::mod_rules::tick(gm, now);
         let wanted_payload = crate::payload_ver::current_wanted();
+        // A2S counts every PlayerArray entry; sweep ownerless phantoms (10 s grace for
+        // mid-login states) so the advertised count matches connected players.
+        players::sweep_phantom_player_states(gm);
         let on = players::connected(gm);
         if !st.first_pass_done {
             st.first_pass_done = true;

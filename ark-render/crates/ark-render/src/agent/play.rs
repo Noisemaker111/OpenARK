@@ -17,13 +17,11 @@
 use ark_contracts::agent::{AgentRequest, AgentResponse, EngramRow, MoveInput, PlayerStats};
 use core::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
-
 use crate::game::field::*;
 use crate::game::slot;
 use crate::ue::{FString, pawn_of, read_fstring};
 use game_toolkit::call::GameFn;
 use game_toolkit::ptr::{DefaultUserAddr, GamePtr, Validity};
-
 type PlayerInput = unsafe extern "system" fn(*mut c_void);
 type SetRunningFn = unsafe extern "system" fn(*mut c_void, bool);
 type AxisFn = unsafe extern "system" fn(*mut c_void, f32);
@@ -55,9 +53,8 @@ const SYM_FNAME_TO_STRING: &str = "?ToString@FName@@QEBAXAEAVFString@@@Z";
 const SYM_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
 const SYM_GENGINE: &str = "?GEngine@@3PEAVUEngine@@EA";
 
-/// `AShooterPlayerController::OnUseItemSlot<0..9>` (hotbar keys 1..0), as ShooterGame.pdb spells
-/// them: template value 0 is `$0A@`, N in 1..=10 is the single digit `$0<N-1>` with no `@`.
-/// Literals, not `format!`: `ark_symbols.bin` holds only the names written out in the source.
+/// `OnUseItemSlot<0..9>` as the PDB spells them (0 is `$0A@`, N is `$0<N-1>`); literals, not
+/// `format!`, because `ark_symbols.bin` holds only names written out in the source.
 // DEAD-END: format!("...$0{n}@@...") resolved slot 0 only (9 of 10 names were not in the PDB).
 pub(crate) const SYMS_USE_SLOT: [&str; 10] = [
     "??$OnUseItemSlot@$0A@@AShooterPlayerController@@QEAAXXZ",
@@ -169,8 +166,7 @@ fn arr_at(base: *const c_void, off: usize) -> Arr {
     }
 }
 
-/// `GEngine->GameSingleton (UPrimalGlobals) -> PrimalGameDataOverride`, falling back to
-/// `PrimalGameData` (the same chain `hud/ark_ui::current_primal_game_data` uses).
+/// `GEngine->GameSingleton -> PrimalGameDataOverride`, else `PrimalGameData` (as in `hud/ark_ui`).
 fn game_data() -> *mut c_void {
     let Some(addr) = crate::ue::sym(SYM_GENGINE) else { return std::ptr::null_mut() };
     let Some(ge) = GamePtr::<u8>::new(addr) else { return std::ptr::null_mut() };
@@ -214,8 +210,7 @@ fn fname_text(f: &Fns, obj: *const c_void) -> String {
     text
 }
 
-/// Display name for an item blueprint class: its CDO's `DescriptiveNameBase`, else the class
-/// name with the generated-class `_C` suffix trimmed.
+/// Display name for an item class: CDO `DescriptiveNameBase`, else class name sans `_C`.
 fn item_display_name(f: &Fns, class: *const c_void) -> String {
     let cdo: *const c_void = at(class, UClass_ClassDefaultObject).unwrap_or_default();
     if valid(cdo) {
@@ -232,8 +227,7 @@ fn item_display_name(f: &Fns, class: *const c_void) -> String {
 // -----------------------------------------------------------------------------------------
 // Pure logic (unit-tested without a live game).
 
-/// `(agent name, EPrimalCharacterStatusValue index)` for every levelable/shown stat.
-/// Index 6 has no player-facing stat (no icon in `hud/ark_ui::for_status_index`).
+/// `(agent name, EPrimalCharacterStatusValue index)` per stat (index 6 has no player stat).
 const STAT_TABLE: [(&str, usize); 11] = [
     ("health", 0),
     ("stamina", 1),
@@ -269,8 +263,7 @@ fn build_stats(current: &[f32; 12], max: &[f32; 12]) -> Vec<(String, f32, f32)> 
     STAT_TABLE.iter().map(|(name, i)| (name.to_string(), current[*i], max[*i])).collect()
 }
 
-/// The replicated copy reaches remote clients; a listen/single-player host keeps the live
-/// array current and the replicated one may lag at zero on a fresh spawn.
+/// Replicated copy reaches remote clients; a listen/single-player host keeps the live array current.
 fn pick_current(replicated: &[f32; 12], current: &[f32; 12]) -> [f32; 12] {
     if replicated.iter().any(|v| *v != 0.0) {
         *replicated
@@ -322,9 +315,7 @@ impl Hold {
         Self { input, elapsed_ms: 0.0, jumped: false, crouch_active: false, done: false }
     }
 
-    /// Advance by `dt_ms`; `Some(frame)` while the hold is still running, `None` once the
-    /// full `ms` has elapsed (the caller then releases the input). `ms == 0` is a single
-    /// pulse frame carrying the full yaw/pitch.
+    /// Advance by `dt_ms`; `None` once elapsed.
     fn advance(&mut self, dt_ms: f32) -> Option<Frame> {
         if self.done {
             return None;
@@ -376,6 +367,10 @@ enum ParsedAction {
     Eat,
     Drink,
     Suicide,
+    /// `equip:<substr>`: use the newest matching inventory item (weapon/tool setup).
+    Equip(String),
+    /// `attach-ammo:<ammo>:<weapon>`: drag the newest matching ammo onto the newest matching weapon.
+    AttachAmmo(String, String),
     /// Named in the contract but needs a trace/target we do not have: answer honestly.
     Unsupported(String),
     Unknown,
@@ -397,12 +392,21 @@ fn parse_action(raw: &str) -> ParsedAction {
             if let Some(n) = name.strip_prefix("emote:") {
                 return n.parse::<u8>().map_or(ParsedAction::Unknown, ParsedAction::Emote);
             }
+            if let Some(n) = name.strip_prefix("equip:").filter(|n| !n.is_empty()) {
+                return ParsedAction::Equip(n.to_string());
+            }
+            if let Some(rest) = name.strip_prefix("attach-ammo:") {
+                return rest
+                    .split_once(':')
+                    .filter(|(a, w)| !a.is_empty() && !w.is_empty())
+                    .map_or(ParsedAction::Unknown, |(a, w)| ParsedAction::AttachAmmo(a.to_string(), w.to_string()));
+            }
             ParsedAction::Unknown
         }
     }
 }
 
-const KNOWN_ACTIONS: &str = "fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide";
+const KNOWN_ACTIONS: &str = "fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, equip:<substr>, attach-ammo:<ammo>:<weapon>";
 
 fn filter_engrams(rows: &[EngramRow], learnable_only: bool) -> Vec<EngramRow> {
     rows.iter().filter(|r| !learnable_only || r.learnable).cloned().collect()
@@ -569,6 +573,10 @@ pub fn tick(pc: *mut c_void, dt_secs: f32) {
     }
 }
 
+fn done(r: Result<String, String>) -> AgentResponse {
+    r.map_or_else(AgentResponse::err, |text| AgentResponse { text: Some(text), ..AgentResponse::ok() })
+}
+
 fn no_pc() -> AgentResponse {
     AgentResponse::err("no local player controller yet; join a world or spawn first")
 }
@@ -577,8 +585,7 @@ fn no_pawn() -> AgentResponse {
     AgentResponse::err("no possessed character yet; spawn into the world first")
 }
 
-/// Handles `Move`, `Look`, `LevelUp`, `Engrams`, `LearnEngram` and `Action`.
-/// `pc` is the local `AShooterPlayerController*` (null when there is none).
+/// Handles `Move`, `Look`, `LevelUp`, `Engrams`, `LearnEngram`, `Wheel` and `Action`.
 pub fn handle(pc: *mut c_void, req: &AgentRequest) -> AgentResponse {
     if !valid(pc.cast_const()) {
         return no_pc();
@@ -631,6 +638,14 @@ pub fn handle(pc: *mut c_void, req: &AgentRequest) -> AgentResponse {
             Err(e) => AgentResponse::err(e),
         },
         AgentRequest::LearnEngram { name } => learn_once(pc, name),
+        AgentRequest::Wheel { kind, pick } => match crate::wheel::agent_drive(pc, kind, pick.as_deref()) {
+            Ok(text) => {
+                let mut r = AgentResponse::ok();
+                r.text = Some(text);
+                r
+            }
+            Err(e) => AgentResponse::err(e),
+        },
         AgentRequest::Action { name } => action(f, pc, name),
         _ => AgentResponse::err(format!("{req:?}: not a play request")),
     }
@@ -719,20 +734,16 @@ pub(crate) fn engram_rows(pc: *mut c_void) -> Result<Vec<EngramRow>, String> {
     Ok(rows)
 }
 
-/// A learn RPC has been issued; the caller verifies by re-reading until the row flips
-/// to learned (replication of the unlock lags the RPC, so an instant re-read lies).
+/// A learn RPC has been issued; the caller verifies by re-reading until the row flips learned.
 pub(crate) struct LearnBegin {
     pub row: EngramRow,
     pub points_before: u32,
 }
 
-/// Resolve `name`, refuse only what is certainly refused (already learned, or not
-/// manually unlockable — the server's `ServerRequestApplyEngramPoints` checks the same
-/// flag), and issue the RPC once. Client-side level/points are deliberately not a
-/// refusal reason: at a fresh spawn their replicated values lag the server, which is
-/// authoritative, and refusing on them is why "Stone Pick doesn't learn" failed even
-/// though the server had points to spend. Level/cost/prerequisite rejection happens
-/// server-side; the caller then verifies the outcome by re-reading.
+/// Resolve `name`, refuse only what is certainly refused (already learned / not manually
+/// unlockable), and issue the RPC once. Client-side level/points are not a refusal reason:
+/// at a fresh spawn they lag the authoritative server (why "Stone Pick" learn failed).
+/// Level/cost/prereq rejection is server-side; the caller verifies by re-reading.
 pub(crate) fn begin_learn(pc: *mut c_void, name: &str) -> Result<LearnBegin, AgentResponse> {
     let Some(f) = fns() else {
         return Err(AgentResponse::err("game symbols unavailable in this process"));
@@ -798,8 +809,7 @@ pub(crate) fn begin_learn(pc: *mut c_void, name: &str) -> Result<LearnBegin, Age
     Ok(LearnBegin { row, points_before })
 }
 
-/// The verified-outcome response for a learn attempt (immediate and pending paths share it):
-/// `learned=true` only when the re-read row now reads learned.
+/// Verified learn outcome (shared by immediate/pending paths); learned only on a re-read flip.
 pub(crate) fn learn_response(begin: &LearnBegin, rows: &[EngramRow], learned: bool, points_after: u32) -> AgentResponse {
     let after_row = rows.iter().find(|r| r.blueprint.eq_ignore_ascii_case(&begin.row.blueprint)).cloned();
     let shown = after_row.as_ref().unwrap_or(&begin.row);
@@ -819,8 +829,7 @@ pub(crate) fn learn_response(begin: &LearnBegin, rows: &[EngramRow], learned: bo
     r
 }
 
-/// Immediate-verify learn for direct callers: issue once, re-read once, report honestly.
-/// (The agent core's pending path re-reads until the unlock replicates instead.)
+/// Immediate-verify learn (issue once, re-read once); the pending path re-reads to replication.
 fn learn_once(pc: *mut c_void, name: &str) -> AgentResponse {
     let begin = match begin_learn(pc, name) {
         Ok(b) => b,
@@ -878,6 +887,8 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
         }
         ParsedAction::Eat => use_consumable(f, pc, p, true),
         ParsedAction::Drink => use_consumable(f, pc, p, false),
+        ParsedAction::Equip(sub) => done(super::craft::equip_by_name(pc, &sub)),
+        ParsedAction::AttachAmmo(ammo, weapon) => done(super::craft::attach_ammo_by_name(pc, &ammo, &weapon)),
         ParsedAction::Suicide => suicide(f, pc),
         ParsedAction::Unsupported(what) => AgentResponse::err(format!(
             "action {what:?} needs a trace target/UI and is not wired yet; known actions: {KNOWN_ACTIONS}"

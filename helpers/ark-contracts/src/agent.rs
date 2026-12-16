@@ -44,7 +44,9 @@ pub fn pipe_name(pid: u32) -> String {
 
 /// Bumped on any change to the request/response shapes. 2: `Ui`/`UiClick`/`UiFill`/`UiClose`
 /// and `AgentResponse::ui` (Stage 35); a protocol-1 payload answers those ops "bad request".
-pub const AGENT_PROTOCOL: u32 = 2;
+/// 3 (Stage 68): `Wheel`/`MapTames`/`Craft` and `AgentResponse::tames`; an older payload
+/// answers those ops "bad request", which names the stale build.
+pub const AGENT_PROTOCOL: u32 = 3;
 
 /// Movement/look input held for `ms` milliseconds (client-side, as a player would press it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -106,8 +108,24 @@ pub enum AgentRequest {
     /// Learn an engram by display name or blueprint path.
     LearnEngram { name: String },
     /// Named player action: "use", "reload", "fire", "inventory", "pickup", "eat", "drink",
-    /// "suicide", "emote:<n>", "hotbar:<0-9>" ... Unknown names answer an error listing known ones.
+    /// "suicide", "emote:<n>", "hotbar:<0-9>", "equip:<substr>", "attach-ammo:<ammo>:<weapon>" ...
+    /// Unknown names answer an error listing known ones.
     Action { name: String },
+    /// Drive a hold-for-wheel (`wheel` opt) through the same game calls the real key hold makes:
+    /// `kind` is "ammo" or "orders"; `pick` is the slice to confirm by label (case-insensitive
+    /// substring, e.g. "Follow Me" or "Stone"). Without `pick` the wheel only opens and the
+    /// answer lists its slices. The held-key route never fires (the rig's game window sits on a
+    /// hidden desktop with no focus), so this is how agents exercise the wheels in game.
+    Wheel { kind: String, pick: Option<String> },
+    /// Open the full-screen map and report the tribe tames the server streamed (`maptames`):
+    /// counts and per-tame species/level/name/status in `AgentResponse::tames`.
+    MapTames,
+    /// Craft `item` (substring of the engram's class name, e.g. "Crossbow") at the nearest
+    /// station whose class name holds `station` (e.g. "AnvilBench"): opens the station like a
+    /// player, waits for its craftables, sends the real craft RPC, then reports the combined
+    /// vs station-alone craftable counts and both inventories before/after. On our servers the
+    /// station alone reads 0 while the player's own stacks cover the recipe.
+    Craft { station: String, item: String },
     /// Wait until a condition: "world", "menu", "pawn", "loading_done".
     WaitFor { what: String, timeout_ms: Option<u32> },
     /// Save a screenshot (PNG) of the game window to `path`.
@@ -150,6 +168,24 @@ pub struct GameState {
     pub fps: f32,
 }
 
+/// One tribe tame on the map (`MapTames` answer): the server-streamed marker done as data.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+pub struct TameRow {
+    /// Server-streamed tame id (`DinoID1 << 32 | DinoID2`).
+    pub id: u64,
+    /// Tamed name; empty when the player never named it (then `title` shows the species).
+    pub name: String,
+    /// Species display name from the server's species table.
+    pub species: String,
+    pub level: u32,
+    /// Status line (e.g. "Following · Passive").
+    pub status: String,
+    /// Map hover line (e.g. "Blue - Lvl 150 Raptor").
+    pub title: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(default))]
@@ -189,6 +225,8 @@ pub struct AgentResponse {
     pub servers: Option<Vec<ServerRow>>,
     pub engrams: Option<Vec<EngramRow>>,
     pub ui: Option<crate::agent_ui::UiState>,
+    /// Tribe tames for `MapTames` (counts/species for the on-map markers).
+    pub tames: Option<Vec<TameRow>>,
 }
 
 impl AgentResponse {
@@ -217,6 +255,10 @@ mod tests {
             AgentRequest::UiClick { target: "accept".into() },
             AgentRequest::UiFill { field: "password".into(), text: "x".into() },
             AgentRequest::UiClose,
+            AgentRequest::Wheel { kind: "ammo".into(), pick: Some("Stone".into()) },
+            AgentRequest::Wheel { kind: "orders".into(), pick: None },
+            AgentRequest::MapTames,
+            AgentRequest::Craft { station: "AnvilBench".into(), item: "Crossbow".into() },
         ];
         for r in reqs {
             let line = serde_json::to_string(&r).unwrap();

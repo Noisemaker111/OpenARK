@@ -9,6 +9,7 @@
 //! `play`. Passwords are never logged: log lines carry the op name only.
 
 mod browser;
+pub mod craft;
 pub mod events;
 mod pipe;
 pub mod play;
@@ -58,6 +59,8 @@ enum PendingKind {
     Learn { begin: play::LearnBegin, last_check: Instant },
     Move { input: MoveInput, until: Instant },
     Screenshot { path: String, since: SystemTime, dir: PathBuf },
+    /// Station opened; polled until the craft is sent and the finished item shows.
+    Craft { begin: craft::CraftBegin },
 }
 
 struct Pending {
@@ -140,6 +143,9 @@ pub fn op_name(req: &AgentRequest) -> &'static str {
         AgentRequest::Engrams { .. } => "engrams",
         AgentRequest::LearnEngram { .. } => "learn_engram",
         AgentRequest::Action { .. } => "action",
+        AgentRequest::Wheel { .. } => "wheel",
+        AgentRequest::MapTames => "map_tames",
+        AgentRequest::Craft { .. } => "craft",
         AgentRequest::WaitFor { .. } => "wait_for",
         AgentRequest::Screenshot { .. } => "screenshot",
         AgentRequest::Ui => "ui",
@@ -161,6 +167,7 @@ pub enum Route {
     PendingLearn,
     PendingMove,
     PendingScreenshot,
+    PendingCraft,
 }
 
 /// Where a request runs. Pure, so the routing table is unit-tested.
@@ -170,7 +177,9 @@ pub fn route(req: &AgentRequest) -> Route {
         AgentRequest::State | AgentRequest::Console { .. } | AgentRequest::SettingsGet | AgentRequest::SettingsSet { .. } | AgentRequest::Disconnect => Route::Immediate,
         AgentRequest::Ui | AgentRequest::UiClick { .. } | AgentRequest::UiFill { .. } | AgentRequest::UiClose => Route::Immediate,
         AgentRequest::Move(_) => Route::PendingMove,
-        AgentRequest::Look { .. } | AgentRequest::LevelUp { .. } | AgentRequest::Engrams { .. } | AgentRequest::Action { .. } => Route::ToPlay,
+        AgentRequest::Look { .. } | AgentRequest::LevelUp { .. } | AgentRequest::Engrams { .. } | AgentRequest::Action { .. } | AgentRequest::Wheel { .. } => Route::ToPlay,
+        AgentRequest::MapTames => Route::Immediate,
+        AgentRequest::Craft { .. } => Route::PendingCraft,
         AgentRequest::Join { .. } => Route::PendingJoin,
         AgentRequest::Spawn { .. } => Route::PendingSpawn,
         AgentRequest::BrowserList { .. } => Route::PendingBrowser,
@@ -191,6 +200,8 @@ pub fn req_timeout(req: &AgentRequest) -> Duration {
         AgentRequest::LearnEngram { .. } => Duration::from_secs(30),
         AgentRequest::Move(input) => Duration::from_millis(u64::from(input.ms) + 15_000),
         AgentRequest::Screenshot { .. } => Duration::from_secs(15),
+        // Open station + wait for replication + craft + wait for the finished item.
+        AgentRequest::Craft { .. } => Duration::from_secs(45),
         _ => Duration::from_secs(10),
     }
 }
@@ -289,8 +300,16 @@ fn execute_immediate(req: &AgentRequest, fps: f32) -> AgentResponse {
             r.text = Some("disconnect sent".into());
             r
         }
-        AgentRequest::Look { .. } | AgentRequest::LevelUp { .. } | AgentRequest::Engrams { .. } | AgentRequest::LearnEngram { .. } | AgentRequest::Action { .. } => {
+        AgentRequest::Look { .. } | AgentRequest::LevelUp { .. } | AgentRequest::Engrams { .. } | AgentRequest::LearnEngram { .. } | AgentRequest::Action { .. } | AgentRequest::Wheel { .. } => {
             play::handle(pc_ptr(agent_hooks::agent_controller()), req)
+        }
+        AgentRequest::MapTames => {
+            let tames = crate::map::agent_open_and_tames();
+            let count = tames.len();
+            let mut r = AgentResponse::ok();
+            r.text = Some(format!("map open; {count} tribe tames on the map"));
+            r.tames = Some(tames);
+            r
         }
         AgentRequest::Ui => ui_response(Ok(None)),
         AgentRequest::UiClick { target } => ui_response(ui::click(target.trim()).map(Some)),
@@ -385,6 +404,17 @@ fn start_job(job: Job, game: &mut GameSide) {
                 }
             }
         }
+        Route::PendingCraft => {
+            let AgentRequest::Craft { station, item } = &req else { unreachable!() };
+            match craft::begin_craft(pc_ptr_of_controller(), station, item) {
+                Ok(begin) => {
+                    game.pending = Some(Pending { kind: PendingKind::Craft { begin }, tx, deadline });
+                }
+                Err(e) => {
+                    let _ = tx.send(AgentResponse::err(e));
+                }
+            }
+        }
         Route::PendingMove => {
             let input = match &req {
                 AgentRequest::Move(i) => *i,
@@ -467,6 +497,7 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
                 AgentResponse::err(format!("{text} — timed out waiting for the unlock to replicate; run `game engrams` to check (the server enforces level, cost and prerequisites)"))
             }
             PendingKind::Move { .. } => AgentResponse::ok(),
+            PendingKind::Craft { begin } => AgentResponse::err(format!("craft timed out in flight ({}); check the station and your inventory with `game state`", begin.summary())),
             PendingKind::Screenshot { .. } => AgentResponse::err("screenshot timed out (no capture landed); try again"),
         });
     }
@@ -583,6 +614,15 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
                 r
             })
         }
+        PendingKind::Craft { begin } => match craft::craft_poll(pc_ptr_of_controller(), begin) {
+            craft::CraftPoll::Pending => None,
+            craft::CraftPoll::Done(text) => {
+                let mut r = AgentResponse::ok();
+                r.text = Some(text);
+                Some(r)
+            }
+            craft::CraftPoll::Failed(e) => Some(AgentResponse::err(e)),
+        },
         PendingKind::Screenshot { path, since, dir } => match newest_png_after(dir, *since) {
             Some(found) => {
                 let dest = PathBuf::from(path.as_str());
@@ -745,6 +785,9 @@ mod tests {
             (Engrams { learnable_only: false }, Route::ToPlay),
             (LearnEngram { name: "x".into() }, Route::PendingLearn),
             (Action { name: "use".into() }, Route::ToPlay),
+            (Wheel { kind: "ammo".into(), pick: Some("Stone".into()) }, Route::ToPlay),
+            (MapTames, Route::Immediate),
+            (Craft { station: "AnvilBench".into(), item: "Crossbow".into() }, Route::PendingCraft),
             (Join { address: "a".into(), password: None, timeout_ms: None, query_port: None }, Route::PendingJoin),
             (Spawn { timeout_ms: None }, Route::PendingSpawn),
             (BrowserList { filter: None, search: None, max_rows: None, show_password: None, timeout_ms: None }, Route::PendingBrowser),
@@ -769,6 +812,7 @@ mod tests {
         assert_eq!(req_timeout(&AgentRequest::BrowserList { filter: None, search: None, max_rows: None, show_password: None, timeout_ms: None }), Duration::from_secs(30));
         assert_eq!(req_timeout(&AgentRequest::Move(MoveInput { ms: 500, ..MoveInput::default() })), Duration::from_millis(15_500));
         assert_eq!(req_timeout(&AgentRequest::LearnEngram { name: "Stone Pick".into() }), Duration::from_secs(30));
+        assert_eq!(req_timeout(&AgentRequest::Craft { station: "AnvilBench".into(), item: "Crossbow".into() }), Duration::from_secs(45));
     }
 
     #[test]

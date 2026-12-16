@@ -107,8 +107,12 @@ struct Held {
 static HELD: Mutex<Option<Lines<Held>>> = Mutex::new(None);
 /// Players running our client, as of the last pass (for `reload_refused`).
 static CAPABLE: Mutex<Vec<Player>> = Mutex::new(Vec::new());
-/// Players already told `weapons v1`.
-static TOLD: Mutex<Option<HashSet<Player>>> = Mutex::new(None);
+/// When each player was last told `weapons v1`. Resent every few seconds: the one-shot send
+/// lands right after the client's hello, around character spawn, where the client can drop
+/// it with a stale controller pointer (live Dec 14: prediction never armed on the bench
+/// client, no `weapons` message ever received). The client treats repeats as no-ops.
+static TOLD: Mutex<Option<std::collections::HashMap<Player, Instant>>> = Mutex::new(None);
+const TOLD_RESEND: std::time::Duration = std::time::Duration::from_secs(5);
 
 thread_local! {
     /// Set while `frame` replays a held step: the wrapper runs the game's code and nothing else.
@@ -370,11 +374,18 @@ pub fn tick(dir: &Path, ch: &Changed, capable: &HashSet<Player>) {
     }
     *CAPABLE.lock().unwrap_or_else(|e| e.into_inner()) = capable.iter().copied().collect();
     let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
-    let told = told.get_or_insert_with(HashSet::new);
-    told.retain(|p| capable.contains(p));
+    let told = told.get_or_insert_with(std::collections::HashMap::new);
+    told.retain(|p, _| capable.contains(p));
+    let now = Instant::now();
     for &p in capable {
-        if !told.contains(&p) && players::send(p, "weapons v1") {
-            told.insert(p);
+        let due = told.get(&p).is_none_or(|t| now.duration_since(*t) >= TOLD_RESEND);
+        if due {
+            if players::send(p, "weapons v1") {
+                told.insert(p, now);
+                eprintln!("livemods: told {} 'weapons v1'", players::name(p));
+            } else {
+                eprintln!("livemods: sending 'weapons v1' to {} failed", players::name(p));
+            }
         }
     }
     if just_installed || ch.has(WEAPON_SYNC_SELFTEST) {
