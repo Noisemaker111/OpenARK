@@ -1933,3 +1933,347 @@ fn navmesh_vertical_filter_fixed_area_cost_impassable_area_and_bt_parity() {
     assert!(ctx.events.contains(&"abort:FallbackTask".to_string()), "expired LowerPriority Cooldown must abort FallbackTask");
     assert!(ctx.events.contains(&"task:BurstTask".to_string()));
 }
+
+// ---------------------------------------------------------------------------
+// 7. Stage 149-B habitat/temperament regressions: passive & water clamping
+// ---------------------------------------------------------------------------
+
+fn habitat_candidate(id: u64, pos: Vec3) -> TargetCandidateInfo {
+    TargetCandidateInfo::from_perceivable(PerceivableActor {
+        id: ActorId(id),
+        team: TargetingTeam::Tribe(50_001),
+        pos,
+        alive: true,
+    })
+}
+
+#[test]
+fn stage149b_species_classifier_habitat_and_temperament_defaults() {
+    let surface_z = 0.0;
+
+    // Aquatic passive families: Passive temperament, strictly-water habitat.
+    for class in [
+        "Coel_Character_BP_Ocean_C",
+        "Salmon_Character_BP_C",
+        "Trilobite_Character_BP_C",
+        "Ammonite_Character_BP_C",
+        "Ichthyosaurus_Character_BP_C",
+        "Dolphin_Character_BP_C",
+        "Basilosaurus_Character_BP_C",
+        "Manta_Character_BP_C",
+        "Dunkleosteus_Character_BP_C",
+    ] {
+        let cfg = DinoAiConfig::for_species_class(class, surface_z);
+        assert_eq!(cfg.temperament, DinoTemperament::Passive, "{class}");
+        assert!(
+            matches!(cfg.habitat, DinoHabitat::Water { surface_z: sz, .. } if sz == surface_z),
+            "{class}: {:?}",
+            cfg.habitat
+        );
+        assert!(cfg.habitat.water_max_z().is_some_and(|mz| mz < surface_z), "{class}");
+    }
+
+    // Aquatic carnivore families: Carnivore temperament, strictly-water habitat.
+    for class in [
+        "Piranha_Character_BP_C",
+        "Megalodon_Character_BP_C",
+        "Mosasaurus_Character_BP_C",
+        "Plesiosaur_Character_BP_C",
+        "Cnidaria_Character_BP_C",
+        "Angler_Character_BP_C",
+        "Tusoteuthis_Character_BP_C",
+        "Electrophorus_Character_BP_C",
+        "Eurypterid_Character_BP_C",
+    ] {
+        let cfg = DinoAiConfig::for_species_class(class, surface_z);
+        assert_eq!(cfg.temperament, DinoTemperament::Carnivore, "{class}");
+        assert!(matches!(cfg.habitat, DinoHabitat::Water { .. }), "{class}: {:?}", cfg.habitat);
+    }
+
+    // Non-hostile flyers are bounded flyers that never aggro on sight.
+    for class in [
+        "Pteranodon_Character_BP_C",
+        "Argentavis_Character_BP_C",
+        "Quetzalcoatlus_Character_BP_C",
+        "Tapejara_Character_BP_C",
+        "Pelagornis_Character_BP_C",
+        "SnowOwl_Character_BP_C",
+    ] {
+        let cfg = DinoAiConfig::for_species_class(class, surface_z);
+        assert_eq!(cfg.temperament, DinoTemperament::Passive, "{class}");
+        assert!(matches!(cfg.habitat, DinoHabitat::Flyer { .. }), "{class}: {:?}", cfg.habitat);
+    }
+    // Hostile flyers aggro on sight within their altitude band.
+    for class in ["Dimorphodon_Character_BP_C", "Griffin_Character_BP_C", "Wyvern_Character_BP_C"] {
+        let cfg = DinoAiConfig::for_species_class(class, surface_z);
+        assert_eq!(cfg.temperament, DinoTemperament::Carnivore, "{class}");
+        assert!(matches!(cfg.habitat, DinoHabitat::Flyer { .. }), "{class}: {:?}", cfg.habitat);
+    }
+
+    // Land families, including substring-collision order proofs.
+    let land_cases: &[(&str, DinoTemperament)] = &[
+        ("Dodo_Character_BP_C", DinoTemperament::Flee),
+        ("Lystro_Character_BP_C", DinoTemperament::Flee),
+        ("Parasaur_Character_BP_C", DinoTemperament::Flee),
+        ("Phiomia_Character_BP_C", DinoTemperament::Flee),
+        ("Moschops_Character_BP_C", DinoTemperament::Flee),
+        ("DungBeetle_Character_BP_C", DinoTemperament::Flee),
+        ("Trike_Character_BP_C", DinoTemperament::Neutral),
+        ("Stego_Character_BP_C", DinoTemperament::Neutral),
+        ("Bronto_Character_BP_C", DinoTemperament::Neutral),
+        ("Ankylo_Character_BP_C", DinoTemperament::Neutral),
+        ("Carbonemys_Character_BP_C", DinoTemperament::Neutral),
+        ("Mammoth_Character_BP_C", DinoTemperament::Neutral), // not a `Moth` flyer!
+        ("Paraceratherium_Character_BP_C", DinoTemperament::Neutral), // not `Para` flee!
+        ("Pachyrhino_Character_BP_C", DinoTemperament::Flee), // not `Rhino` neutral!
+        ("Raptor_Character_BP_C", DinoTemperament::Carnivore),
+        ("Rex_Character_BP_C", DinoTemperament::Carnivore),
+        ("Sabertooth_Character_BP_C", DinoTemperament::Carnivore),
+        ("Spino_Character_BP_C", DinoTemperament::Carnivore),
+        ("Thyla_Character_BP_C", DinoTemperament::Carnivore),
+        ("Titanoboa_Character_BP_C", DinoTemperament::Carnivore),
+    ];
+    for (class, expected) in land_cases {
+        let cfg = DinoAiConfig::for_species_class(class, surface_z);
+        assert_eq!(cfg.temperament, *expected, "{class}");
+        assert_eq!(cfg.habitat, DinoHabitat::Land, "{class}");
+    }
+
+    // Critical default: unknown/modded species are Neutral land, NEVER Carnivore.
+    let unknown = DinoAiConfig::for_species_class("SomeModdedCreature_Character_BP_C", surface_z);
+    assert_eq!(unknown.temperament, DinoTemperament::Neutral);
+    assert_eq!(unknown.habitat, DinoHabitat::Land);
+
+    // Named presets from the Stage 149-B spec.
+    assert_eq!(DinoAiConfig::passive_land_default().temperament, DinoTemperament::Passive);
+    assert!(DinoAiConfig::passive_land_default().flee_on_damage);
+    assert_eq!(DinoAiConfig::neutral_land_default().temperament, DinoTemperament::Neutral);
+    assert!(matches!(
+        DinoAiConfig::carnivore_water_default(123.0).habitat,
+        DinoHabitat::Water { surface_z: 123.0, .. }
+    ));
+    assert_eq!(DinoAiConfig::flyer_passive_default().temperament, DinoTemperament::Passive);
+    assert!(matches!(DinoAiConfig::flyer_passive_default().habitat, DinoHabitat::Flyer { .. }));
+    assert_eq!(
+        DinoAiConfig::flyer_carnivore_default().temperament,
+        DinoTemperament::Carnivore
+    );
+
+    // Habitat clamp primitives.
+    let water = DinoHabitat::Water { surface_z: 0.0, min_depth_cm: 50.0 };
+    assert_eq!(water.clamp_position(Vec3::new(1.0, 2.0, 150.0)).z, -50.0);
+    assert_eq!(water.clamp_position(Vec3::new(1.0, 2.0, -300.0)), Vec3::new(1.0, 2.0, -300.0));
+    assert_eq!(water.water_max_z(), Some(-50.0));
+    let flyer = DinoHabitat::Flyer { min_alt_cm: 200.0, max_alt_cm: 3000.0 };
+    assert_eq!(flyer.clamp_position(Vec3::ZERO).z, 200.0);
+    assert_eq!(flyer.clamp_position(Vec3::new(0.0, 0.0, 99_999.0)).z, 3000.0);
+    assert_eq!(DinoHabitat::Land.clamp_position(Vec3::new(1.0, 2.0, 3.0)), Vec3::new(1.0, 2.0, 3.0));
+
+    // Spawn-time clamping: a coel spawned above the surface is pushed underwater, a flyer
+    // spawned on the ground is lifted into its altitude band.
+    let coel = DinoAIController::new(
+        ActorId(41),
+        TargetingTeam::Wild(1),
+        Vec3::new(0.0, 0.0, 500.0),
+        DinoAiConfig::for_species_class("Coel_Character_BP_Ocean_C", surface_z),
+        41,
+    );
+    assert!(coel.pos.z <= -50.0, "coel spawn z={} must be below the water ceiling", coel.pos.z);
+    let flyer_dino = DinoAIController::new(
+        ActorId(42),
+        TargetingTeam::Wild(1),
+        Vec3::ZERO,
+        DinoAiConfig::flyer_carnivore_default(),
+        42,
+    );
+    assert!(
+        matches!(flyer_dino.config.habitat, DinoHabitat::Flyer { min_alt_cm, max_alt_cm }
+            if flyer_dino.pos.z >= min_alt_cm && flyer_dino.pos.z <= max_alt_cm),
+        "flyer spawn z={} outside band {:?}",
+        flyer_dino.pos.z,
+        flyer_dino.config.habitat
+    );
+}
+
+#[test]
+fn stage149b_coelacanth_never_aggros_on_beach_and_never_breaches_surface() {
+    let surface_z = 0.0;
+    let mut cfg = DinoAiConfig::for_species_class("Coel_Character_BP_Ocean_C", surface_z);
+    // Bound wander so any horizontal approach toward the beach player is measurable.
+    cfg.wander_radius_cm = 100.0;
+    let max_z = cfg.habitat.water_max_z().expect("coel must be strict-water");
+    assert!(max_z < surface_z);
+
+    let nav = build_grid_navmesh(2, 2, 8, 200.0, &[], &[]);
+    let mut world = DinoAiWorld::new(nav);
+    let player_id = ActorId(100);
+    let mut coel_pos = Vec3::from_recast([900.0, 0.0, 1600.0]);
+    coel_pos.z = -300.0;
+    // Player stands 300 cm away (horizontally) on the beach, above the surface.
+    let mut player_pos = coel_pos;
+    player_pos.x += 300.0;
+    player_pos.z = surface_z + 150.0;
+    world.casters.push(UnstasisCaster::player_with_pawn(ActorId(99), player_id, player_pos));
+    world.extra_actors.push(PerceivableActor {
+        id: player_id,
+        team: TargetingTeam::Tribe(1),
+        pos: player_pos,
+        alive: true,
+    });
+
+    let mut coel = DinoAIController::new(ActorId(1), TargetingTeam::Wild(1), coel_pos, cfg, 777);
+    // Face the player (pitched up toward the beach) so perception genuinely sees them.
+    coel.forward = Vec3::new(0.555, 0.0, 0.832);
+
+    // Direct proof first: face-to-face with a player on the beach, desire and FindTarget
+    // both stay empty because the coelacanth is Passive (and the player is out of the water).
+    let beach_cand = habitat_candidate(100, player_pos);
+    assert_eq!(coel.get_targeting_desire(1.0, &beach_cand, &[]), 0.0);
+    assert_eq!(coel.find_target(1.0, &[beach_cand], &[]), None);
+
+    world.dinos.push(coel);
+    let start_dist_2d = player_pos.dist_2d(coel_pos);
+    for _ in 0..300 {
+        world.step(0.1);
+        let d = &world.dinos[0];
+        assert!(
+            d.pos.z <= max_z + 1e-4,
+            "coel breached the water ceiling: z={} max_z={max_z}",
+            d.pos.z
+        );
+        assert_eq!(d.current_target, None, "passive coelacanth must never acquire a target");
+        assert_eq!(d.attacks_executed, 0, "passive coelacanth must never attack");
+        assert!(
+            !matches!(d.state, DinoAiState::AggroPursue | DinoAiState::Attack),
+            "coelacanth entered a combat state: {:?}",
+            d.state
+        );
+        assert!(
+            d.pos.dist_2d(player_pos) >= start_dist_2d - 180.0,
+            "coelacanth closed on the beach player: dist2d={} start={start_dist_2d}",
+            d.pos.dist_2d(player_pos)
+        );
+    }
+    assert!(world.attacks.is_empty(), "a passive fish must never attack the beach player");
+}
+
+#[test]
+fn stage149b_piranha_chases_underwater_then_breaks_off_at_the_beach() {
+    let surface_z = 0.0;
+    let cfg = DinoAiConfig::for_species_class("Piranha_Character_BP_C", surface_z);
+    let max_z = cfg.habitat.water_max_z().expect("piranha must be strict-water");
+
+    let nav = build_grid_navmesh(2, 2, 8, 200.0, &[], &[]);
+    let mut world = DinoAiWorld::new(nav);
+    let player_id = ActorId(100);
+    let mut piranha_pos = Vec3::from_recast([900.0, 0.0, 1600.0]);
+    piranha_pos.z = -200.0;
+    // Player starts in the water, 300 cm ahead of the piranha, at the same depth.
+    let mut player_pos = piranha_pos;
+    player_pos.x += 300.0;
+    world.casters.push(UnstasisCaster::player_with_pawn(ActorId(99), player_id, player_pos));
+    world.extra_actors.push(PerceivableActor {
+        id: player_id,
+        team: TargetingTeam::Tribe(1),
+        pos: player_pos,
+        alive: true,
+    });
+
+    let mut piranha =
+        DinoAIController::new(ActorId(1), TargetingTeam::Wild(1), piranha_pos, cfg, 888);
+    piranha.forward = Vec3::new(1.0, 0.0, 0.0);
+
+    // Direct proof: underwater prey is a valid target; the same player on the beach is not.
+    let water_cand = habitat_candidate(100, player_pos);
+    let beach_cand = habitat_candidate(100, Vec3::new(player_pos.x, player_pos.y, surface_z + 150.0));
+    assert!(piranha.get_targeting_desire(1.0, &water_cand, &[]) > 0.0);
+    assert_eq!(piranha.get_targeting_desire(1.0, &beach_cand, &[]), 0.0);
+
+    world.dinos.push(piranha);
+    let mut saw_target = false;
+    for _ in 0..3 {
+        world.step(0.1);
+        let d = &world.dinos[0];
+        assert!(d.pos.z <= max_z + 1e-4, "piranha breached the surface while hunting: z={}", d.pos.z);
+        saw_target |= d.current_target == Some(player_id);
+    }
+    assert!(saw_target, "water carnivore must chase a submerged player");
+
+    // Player climbs onto the beach: aggro must drop and stay underwater, forever.
+    world.extra_actors[0].pos.z = surface_z + 150.0;
+    let attacks_at_beach = world.dinos[0].attacks_executed;
+    for _ in 0..60 {
+        world.step(0.1);
+        let d = &world.dinos[0];
+        assert!(
+            d.pos.z <= max_z + 1e-4,
+            "piranha beached itself chasing onto land: z={} max_z={max_z}",
+            d.pos.z
+        );
+        assert_eq!(d.current_target, None, "piranha must drop aggro when prey leaves the water");
+        assert_eq!(
+            d.attacks_executed, attacks_at_beach,
+            "piranha attacked a player who is out of the water"
+        );
+    }
+}
+
+#[test]
+fn stage149b_temperament_gates_dodo_trike_raptor_and_unknown_species() {
+    let surface_z = 0.0;
+    let player_pos = Vec3::new(300.0, 0.0, 0.0);
+    let cand = habitat_candidate(100, player_pos);
+    let mk = |class: &str, id: u64, seed: u64| {
+        DinoAIController::new(
+            ActorId(id),
+            TargetingTeam::Wild(1),
+            Vec3::ZERO,
+            DinoAiConfig::for_species_class(class, surface_z),
+            seed,
+        )
+    };
+
+    // Dodo (Flee): never aggros on sight; when hit it flees and STILL never targets the attacker.
+    let mut dodo = mk("Dodo_Character_BP_C", 1, 11);
+    assert_eq!(dodo.config.temperament, DinoTemperament::Flee);
+    assert_eq!(dodo.get_targeting_desire(1.0, &cand, &[]), 0.0);
+    assert_eq!(dodo.find_target(1.0, &[cand], &[]), None);
+    dodo.apply_damage(1.0, ActorId(100), TargetingTeam::Tribe(50_001), player_pos, 10.0, 0.0);
+    assert!(dodo.flee_until_time > 1.0, "a hit dodo must flee");
+    assert_eq!(dodo.get_targeting_desire(2.0, &cand, &[]), 0.0);
+    assert_eq!(dodo.find_target(2.0, &[cand], &[]), None);
+
+    // Trike (Neutral): ignores the player on sight, aggros only after taking damage.
+    let mut trike = mk("Trike_Character_BP_C", 2, 12);
+    assert_eq!(trike.config.temperament, DinoTemperament::Neutral);
+    assert_eq!(trike.get_targeting_desire(1.0, &cand, &[]), 0.0);
+    assert_eq!(trike.find_target(1.0, &[cand], &[]), None);
+    trike.apply_damage(1.0, ActorId(100), TargetingTeam::Tribe(50_001), player_pos, 20.0, 0.0);
+    assert!(trike.get_targeting_desire(2.0, &cand, &[]) > 0.0, "a hit trike must retaliate");
+    assert_eq!(trike.find_target(2.0, &[cand], &[]), Some(ActorId(100)));
+
+    // Raptor (Carnivore): aggros on sight.
+    let mut raptor = mk("Raptor_Character_BP_C", 3, 13);
+    assert_eq!(raptor.config.temperament, DinoTemperament::Carnivore);
+    assert!(raptor.get_targeting_desire(1.0, &cand, &[]) > 0.0);
+    assert_eq!(raptor.find_target(1.0, &[cand], &[]), Some(ActorId(100)));
+
+    // Unknown modded species: Neutral default — ignores on sight, retaliates only when hit.
+    let mut unknown = mk("MysteryModded_Character_BP_C", 4, 14);
+    assert_eq!(unknown.config.temperament, DinoTemperament::Neutral);
+    assert_eq!(unknown.get_targeting_desire(1.0, &cand, &[]), 0.0);
+    assert_eq!(unknown.find_target(1.0, &[cand], &[]), None);
+    unknown.apply_damage(1.0, ActorId(100), TargetingTeam::Tribe(50_001), player_pos, 20.0, 0.0);
+    assert!(unknown.get_targeting_desire(2.0, &cand, &[]) > 0.0);
+
+    // Passive water creature hit by a player: flees (swims away) but NEVER targets back,
+    // even against a fully submerged attacker.
+    let mut coel = mk("Coel_Character_BP_Ocean_C", 5, 15);
+    coel.pos = Vec3::new(0.0, 0.0, -300.0);
+    let swimmer = habitat_candidate(100, Vec3::new(300.0, 0.0, -200.0));
+    assert_eq!(coel.get_targeting_desire(1.0, &swimmer, &[]), 0.0);
+    coel.apply_damage(1.0, ActorId(100), TargetingTeam::Tribe(50_001), swimmer.actor.pos, 10.0, 0.0);
+    assert!(coel.flee_until_time > 1.0, "a hit passive fish with flee_on_damage must flee");
+    assert_eq!(coel.get_targeting_desire(2.0, &swimmer, &[]), 0.0);
+    assert_eq!(coel.find_target(2.0, &[swimmer], &[]), None);
+}

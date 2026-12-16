@@ -48,6 +48,13 @@ pub const MOVE_TO_FIND_TARGET_SUPPRESS_S: f64 = 8.0;
 pub const FORCED_ATTACK_ENEMY_TEAM_DURATION_S: f64 = 5.0;
 /// `UCharacterMovementComponent` wild dino stuck threshold (`BadFloorPenetrationCount > 10`).
 pub const MAX_BAD_FLOOR_PENETRATION_COUNT: u32 = 10;
+/// Default depth below the water surface for strict-water habitats (`surface_z - min_depth_cm`
+/// is the maximum Z a water dino may occupy).
+pub const DEFAULT_WATER_MIN_DEPTH_CM: f32 = 50.0;
+/// Default minimum flight altitude (absolute Z) for flyer habitats.
+pub const DEFAULT_FLYER_MIN_ALT_CM: f32 = 200.0;
+/// Default maximum flight altitude (absolute Z) for flyer habitats.
+pub const DEFAULT_FLYER_MAX_ALT_CM: f32 = 5000.0;
 
 /// Stock `FollowDistanceMultipliers` table dumped from `ShooterGameServer.exe` (`0x1448D7248`,
 /// indexed by `FollowDistancePreset`: `[Medium, High, Highest, Low, Lowest]`).
@@ -121,13 +128,82 @@ impl TamedTargetingRangePreset {
 }
 
 /// Primary locomotion habitat for targeting water/land/flyer rules (`GetTargetingDesire` `0x1405aabd0`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+///
+/// `Water` is a strict habitat boundary: every movement step (wander, chase, flee, follow)
+/// clamps `pos.z <= surface_z - min_depth_cm`, and targets above `surface_z` can never be
+/// acquired (a water carnivore must break off when prey climbs onto the beach).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum DinoHabitat {
     #[default]
     Land,
+    Water {
+        surface_z: f32,
+        min_depth_cm: f32,
+    },
+    /// Legacy unbounded aquatic habitat (pre-habitat-clamp): behaviour is governed only by
+    /// `die_if_left_water` / `natural_max_depth_z`, with no surface ceiling. Prefer `Water`.
     Aquatic,
     Amphibious,
-    Flyer,
+    Flyer {
+        min_alt_cm: f32,
+        max_alt_cm: f32,
+    },
+}
+
+impl DinoHabitat {
+    #[inline]
+    pub const fn is_land(self) -> bool {
+        matches!(self, Self::Land)
+    }
+
+    #[inline]
+    pub const fn is_water(self) -> bool {
+        matches!(self, Self::Water { .. } | Self::Aquatic)
+    }
+
+    #[inline]
+    pub const fn is_flyer(self) -> bool {
+        matches!(self, Self::Flyer { .. })
+    }
+
+    /// Water surface Z for strict `Water` habitats (`None` for legacy `Aquatic` and dry habitats).
+    #[inline]
+    pub const fn water_surface_z(self) -> Option<f32> {
+        match self {
+            Self::Water { surface_z, .. } => Some(surface_z),
+            _ => None,
+        }
+    }
+
+    /// Maximum Z a strict-water dino may occupy (`surface_z - min_depth_cm`).
+    #[inline]
+    pub const fn water_max_z(self) -> Option<f32> {
+        match self {
+            Self::Water { surface_z, min_depth_cm } => Some(surface_z - min_depth_cm),
+            _ => None,
+        }
+    }
+
+    /// Projects `pos` into this habitat: water positions are pushed down to the ceiling
+    /// `surface_z - min_depth_cm`; flyer positions are clamped into `[min_alt_cm, max_alt_cm]`
+    /// (when `max_alt_cm < min_alt_cm` only the floor is enforced). Land/amphibious/legacy
+    /// aquatic positions are unchanged. Applied to spawns, destinations, waypoints, and steps.
+    pub fn clamp_position(self, pos: Vec3) -> Vec3 {
+        match self {
+            Self::Water { surface_z, min_depth_cm } => {
+                Vec3::new(pos.x, pos.y, pos.z.min(surface_z - min_depth_cm))
+            }
+            Self::Flyer { min_alt_cm, max_alt_cm } => {
+                let z = if max_alt_cm >= min_alt_cm {
+                    pos.z.clamp(min_alt_cm, max_alt_cm)
+                } else {
+                    pos.z.max(min_alt_cm)
+                };
+                Vec3::new(pos.x, pos.y, z)
+            }
+            Self::Land | Self::Aquatic | Self::Amphibious => pos,
+        }
+    }
 }
 
 /// Optional circular home-zone leash (`APawn::IsMovementTethered` `0x14261c670`,
@@ -342,14 +418,47 @@ impl StasisManager {
 /// Wild dino temperament determining default reaction to players/threats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DinoTemperament {
-    /// Flees when damaged or threatened (e.g. Parasaur, Phiomia, Dodo).
+    /// Legacy alias of [`DinoTemperament::Flee`] (kept behaviour-identical for existing callers).
     HerbivoreFlee,
-    /// Passive until attacked, then fights back (e.g. Trike, Stego, Bronto).
+    /// Flees on proximity/damage; never aggros on sight (e.g. Parasaur, Phiomia, Dodo).
+    Flee,
+    /// Legacy alias of [`DinoTemperament::Neutral`] (kept behaviour-identical for existing callers).
     HerbivoreDefensive,
-    /// Actively hunts hostile targets on sight/hearing/damage (e.g. Raptor, Rex, Carno).
+    /// Never aggros on sight; only targets an attacker after taking damage (e.g. Trike, Stego,
+    /// Bronto, and every unknown/modded species default).
+    Neutral,
+    /// Actively hunts hostile targets on sight within `natural_targeting_range_cm`
+    /// (e.g. Raptor, Rex, Carno).
     Carnivore,
-    /// Never attacks; wanders peacefully.
+    /// Never acquires a hostile target on sight and never chases/attacks; wanders peacefully
+    /// (e.g. Coelacanth, Sabertooth Salmon, Trilobite). Flees when damaged only if the config's
+    /// `flee_on_damage` is set.
     Passive,
+}
+
+impl DinoTemperament {
+    #[inline]
+    pub const fn is_passive(self) -> bool {
+        matches!(self, Self::Passive)
+    }
+
+    /// Whether this temperament proactively aggros on sight (wild, untamed).
+    #[inline]
+    pub const fn aggros_on_sight(self) -> bool {
+        matches!(self, Self::Carnivore)
+    }
+
+    /// Defensive-neutral behaviour: no sight aggro, retaliates after damage/aggro.
+    #[inline]
+    pub const fn is_defensive_neutral(self) -> bool {
+        matches!(self, Self::Neutral | Self::HerbivoreDefensive)
+    }
+
+    /// Flee-archetype temperaments (damage-triggered flee; `Passive` flee is config-gated).
+    #[inline]
+    pub const fn flees(self) -> bool {
+        matches!(self, Self::Flee | Self::HerbivoreFlee)
+    }
 }
 
 /// Tamed dino aggression stance (`TamedAggressionLevel` + `bPassiveFlee` in `TamedProcessOrder` `0x14062edc0`).
@@ -428,6 +537,8 @@ pub enum DinoAiState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DinoAiConfig {
     pub temperament: DinoTemperament,
+    /// `Passive` wild dinos flee when damaged only when this is set; they never retaliate.
+    pub flee_on_damage: bool,
     /// Species identifier used for pack/neighbor call-for-help & `NumAlliesToAttack` matching.
     pub species_tag: u32,
     /// Additional species tags notified by `AddToAggro` (`AggroNotifyNeighborsClasses`).
@@ -507,6 +618,7 @@ impl DinoAiConfig {
     pub fn carnivore_default() -> Self {
         Self {
             temperament: DinoTemperament::Carnivore,
+            flee_on_damage: false,
             species_tag: 1,
             notify_neighbor_species: Vec::new(),
             habitat: DinoHabitat::Land,
@@ -568,7 +680,8 @@ impl DinoAiConfig {
 
     pub fn herbivore_flee_default() -> Self {
         Self {
-            temperament: DinoTemperament::HerbivoreFlee,
+            temperament: DinoTemperament::Flee,
+            flee_on_damage: true,
             species_tag: 2,
             max_health: 220.0,
             max_torpor: 150.0,
@@ -586,6 +699,221 @@ impl DinoAiConfig {
             flee_torpor_pct: 0.5,
             ..Self::carnivore_default()
         }
+    }
+
+    /// Peaceful land creature: never aggros on sight; flees only when damaged (`flee_on_damage`).
+    pub fn passive_land_default() -> Self {
+        Self {
+            temperament: DinoTemperament::Passive,
+            flee_on_damage: true,
+            force_flee_health_pct: 1.0,
+            ..Self::herbivore_flee_default()
+        }
+    }
+
+    /// Peaceful aquatic creature (Coelacanth, Sabertooth Salmon, Trilobite, ...): never targets
+    /// players and stays strictly below `surface_z - min_depth_cm` in every movement mode.
+    pub fn passive_water_default(surface_z: f32) -> Self {
+        Self {
+            temperament: DinoTemperament::Passive,
+            flee_on_damage: true,
+            habitat: DinoHabitat::Water { surface_z, min_depth_cm: DEFAULT_WATER_MIN_DEPTH_CM },
+            die_if_left_water: true,
+            force_flee_health_pct: 1.0,
+            ..Self::herbivore_flee_default()
+        }
+    }
+
+    /// Aquatic carnivore (Piranha, Megalodon, ...): hunts underwater prey but must break off
+    /// at the surface instead of chasing onto land.
+    pub fn carnivore_water_default(surface_z: f32) -> Self {
+        Self {
+            habitat: DinoHabitat::Water { surface_z, min_depth_cm: DEFAULT_WATER_MIN_DEPTH_CM },
+            die_if_left_water: true,
+            ..Self::carnivore_default()
+        }
+    }
+
+    /// Defensive land creature (Trike, Stego, Bronto, ... and the unknown-species default):
+    /// ignores everything until damaged, then retaliates against the attacker.
+    pub fn neutral_land_default() -> Self {
+        Self { temperament: DinoTemperament::Neutral, ..Self::carnivore_default() }
+    }
+
+    /// Non-hostile flyer bounded to `[min_alt_cm, max_alt_cm]` (passive, flees on damage).
+    pub fn flyer_passive_default() -> Self {
+        Self {
+            temperament: DinoTemperament::Passive,
+            flee_on_damage: true,
+            habitat: DinoHabitat::Flyer {
+                min_alt_cm: DEFAULT_FLYER_MIN_ALT_CM,
+                max_alt_cm: DEFAULT_FLYER_MAX_ALT_CM,
+            },
+            force_flee_health_pct: 1.0,
+            ..Self::herbivore_flee_default()
+        }
+    }
+
+    /// Hostile flyer bounded to `[min_alt_cm, max_alt_cm]` (aggros on sight like a carnivore).
+    pub fn flyer_carnivore_default() -> Self {
+        Self {
+            habitat: DinoHabitat::Flyer {
+                min_alt_cm: DEFAULT_FLYER_MIN_ALT_CM,
+                max_alt_cm: DEFAULT_FLYER_MAX_ALT_CM,
+            },
+            ..Self::carnivore_default()
+        }
+    }
+
+    /// Fallback species classifier for known stock ARK class-name families.
+    ///
+    /// Matching is case-insensitive substring on `class_name` (e.g.
+    /// `Coel_Character_BP_Ocean_C`). Groups are checked in an order that resolves substring
+    /// collisions (`Salmon` before `Saber`, `Paracer` before `Para`, `Pachyrhino` before
+    /// `Rhino`, `Mammoth` before `Moth`, `Ichthyornis` before `Ichthy`, `Megalania` before
+    /// `Mega`). **Unknown classes default to `Neutral` land** — never `Carnivore` — so no
+    /// unknown or modded passive creature ever turns into an unprovoked predator.
+    pub fn for_species_class(class_name: &str, surface_z: f32) -> Self {
+        let c = class_name.to_ascii_lowercase();
+        let has = |token: &str| c.contains(token);
+        let any = |tokens: &[&str]| tokens.iter().any(|t| c.contains(t));
+
+        // Specific exceptions whose substrings would otherwise hit a wrong family.
+        if has("ichthyornis") {
+            return Self::flyer_passive_default();
+        }
+        if has("megalania") || has("paracer") || has("mammoth") {
+            return Self::neutral_land_default();
+        }
+
+        // Aquatic passive: strictly underwater, never targets players.
+        if any(&[
+            "coel",
+            "salmon",
+            "trilobite",
+            "ammonite",
+            "ichthy",
+            "dolphin",
+            "basilo",
+            "manta",
+            "dunkle",
+        ]) {
+            return Self::passive_water_default(surface_z);
+        }
+        // Aquatic carnivore: hunts only below the surface.
+        if any(&[
+            "piranha",
+            "megalodon",
+            "mega",
+            "mosa",
+            "plesio",
+            "cnidaria",
+            "eel",
+            "angler",
+            "tusoteuthis",
+            "electrophorus",
+            "euryp",
+        ]) {
+            return Self::carnivore_water_default(surface_z);
+        }
+        // Flyers.
+        if any(&["dimorph", "griffin", "wyvern"]) {
+            return Self::flyer_carnivore_default();
+        }
+        if any(&[
+            "ptero",
+            "ptera",
+            "argent",
+            "quetz",
+            "tapejara",
+            "pela",
+            "dragonfly",
+            "moth",
+            "snowowl",
+        ]) {
+            return Self::flyer_passive_default();
+        }
+        // Passive/flee land herbivores (before neutral: `Pachyrhino` contains `rhino`).
+        if any(&[
+            "dodo",
+            "lystro",
+            "parasaur",
+            "para",
+            "phiomia",
+            "moschops",
+            "jerboa",
+            "ovis",
+            "achatina",
+            "dungbeetle",
+            "mesopithecus",
+            "pachyrhino",
+            "gallimimus",
+            "procoptodon",
+            "pegomastax",
+        ]) {
+            return Self::herbivore_flee_default();
+        }
+        // Neutral land defenders.
+        if any(&[
+            "trike",
+            "stego",
+            "bronto",
+            "sauropod",
+            "ankylo",
+            "doed",
+            "turtle",
+            "carbonemys",
+            "beaver",
+            "castoroides",
+            "rhino",
+            "equus",
+            "iguanodon",
+            "diplodocus",
+            "therizino",
+            "titanosaur",
+        ]) {
+            return Self::neutral_land_default();
+        }
+        // Land carnivores.
+        if any(&[
+            "raptor",
+            "carno",
+            "rex",
+            "spino",
+            "dilo",
+            "allo",
+            "giga",
+            "carcha",
+            "bary",
+            "kaprosuchus",
+            "sarco",
+            "saber",
+            "direwolf",
+            "terrorbird",
+            "troodon",
+            "compy",
+            "microraptor",
+            "thyla",
+            "yuty",
+            "pulmonoscorpius",
+            "scorpion",
+            "spider",
+            "arthro",
+            "titanoboa",
+            "boa",
+            "purlovia",
+        ]) {
+            return Self::carnivore_default();
+        }
+
+        // Critical default: unknown/modded species are Neutral, never Carnivore.
+        Self::neutral_land_default()
+    }
+
+    /// Projects `pos` into this config's habitat (see [`DinoHabitat::clamp_position`]).
+    #[inline]
+    pub fn clamp_position(&self, pos: Vec3) -> Vec3 {
+        self.habitat.clamp_position(pos)
     }
 }
 
@@ -909,6 +1237,8 @@ impl DinoAIController {
         let health = config.max_health;
         let follow_stopping_distance = config.follow_stopping_distance_cm;
         let perception = PerceptionState::new(config.perception);
+        // Habitat invariant from birth: water dinos spawn underwater, flyers in their alt band.
+        let pos = config.habitat.clamp_position(pos);
 
         Self {
             id,
@@ -1169,6 +1499,22 @@ impl DinoAIController {
         {
             return 0.0;
         }
+        // Strict water habitat: prey above the surface is unreachable — break off instead of
+        // swimming onto the beach (movement additionally clamps to `surface_z - min_depth_cm`).
+        if let DinoHabitat::Water { surface_z, .. } = self.config.habitat
+            && actor.pos.z > surface_z
+        {
+            return 0.0;
+        }
+        // Wild `Passive` temperament NEVER acquires a hostile target (even with a species
+        // desire override or accumulated aggro); `Neutral` below only flips after damage.
+        // Tamed dinos are governed by their whistle stance instead, so this is wild-only.
+        if !self.is_tamed
+            && self.config.temperament == DinoTemperament::Passive
+            && self.forced_target != Some(actor.id)
+        {
+            return 0.0;
+        }
 
         // Determine base desirability from tamed stance or wild temperament.
         let is_forced = self.forced_target == Some(actor.id);
@@ -1191,8 +1537,10 @@ impl DinoAIController {
             }
         } else {
             match self.config.temperament {
-                DinoTemperament::Passive | DinoTemperament::HerbivoreFlee => 0.0,
-                DinoTemperament::HerbivoreDefensive => -1.0,
+                DinoTemperament::Passive
+                | DinoTemperament::Flee
+                | DinoTemperament::HerbivoreFlee => 0.0,
+                DinoTemperament::Neutral | DinoTemperament::HerbivoreDefensive => -1.0,
                 DinoTemperament::Carnivore => 1.0,
             }
         };
@@ -1244,6 +1592,12 @@ impl DinoAIController {
             return None;
         }
 
+        // Wild `Passive` temperament never acquires a hostile target on sight (damage-flee is
+        // handled in `apply_damage`); tamed dinos follow whistle stance instead.
+        if !self.is_tamed && self.config.temperament == DinoTemperament::Passive {
+            return None;
+        }
+
         // Check aquatic / deep-sea flee trigger when an aggroed target escapes water or max depth.
         for cand in candidates {
             if !cand.actor.alive || self.get_aggro_desirability(cand.actor.id) <= 0.0 {
@@ -1255,7 +1609,11 @@ impl DinoAIController {
                 && cand.unsubmerged_duration_s > self.config.die_if_left_water_unsubmerged_timeout_s;
             let above_depth = !self.is_tamed
                 && self.config.natural_max_depth_z.is_some_and(|mz| cand.actor.pos.z > mz);
-            if escaped_water || above_depth {
+            let above_surface = matches!(
+                self.config.habitat,
+                DinoHabitat::Water { surface_z, .. } if cand.actor.pos.z > surface_z
+            );
+            if escaped_water || above_depth || above_surface {
                 self.flee_threat_pos = cand.actor.pos;
                 self.trigger_forced_flee(now, None);
             }
@@ -1467,6 +1825,7 @@ impl DinoAIController {
         };
 
         let sidestep = check_side(preferred_sign).or_else(|| check_side(-preferred_sign))?;
+        let sidestep = self.config.habitat.clamp_position(sidestep);
         self.last_move_around_actor = Some(bump.blocker_id);
         self.last_move_around_actor_time = now;
         self.active_blockade_sidestep = Some(sidestep);
@@ -1494,7 +1853,7 @@ impl DinoAIController {
             let filter = QueryFilter::default();
             if let Some(np) = query.find_nearest_poly(self.pos, Vec3::new(500.0, 500.0, 500.0), &filter)
             {
-                self.pos = np.pos;
+                self.pos = self.config.habitat.clamp_position(np.pos);
             }
             return true;
         }
@@ -1549,7 +1908,9 @@ impl DinoAIController {
             let hp_pct = self.health / self.config.max_health.max(1.0);
             let torpor_pct = self.torpor / self.config.max_torpor.max(1.0);
             !self.config.disable_force_flee
-                && (self.config.temperament == DinoTemperament::HerbivoreFlee
+                && (self.config.temperament.flees()
+                    || (self.config.temperament == DinoTemperament::Passive
+                        && self.config.flee_on_damage)
                     || hp_pct < self.config.force_flee_health_pct
                     || (self.config.can_be_torpid && torpor_pct > self.config.flee_torpor_pct))
         };
@@ -1803,6 +2164,9 @@ impl DinoAIController {
             self.velocity = Vec3::ZERO;
             return;
         }
+        // Habitat invariant every tick (even while stasised): strict-water dinos stay below
+        // `surface_z - min_depth_cm`, flyers stay inside their altitude band.
+        self.pos = self.config.habitat.clamp_position(self.pos);
 
         // 1. Stasis evaluation (`FUnstasisRangeCheck::DoTask` `0x142761930`).
         let should_stasis = stasis.should_stasis_with_multiplier(
@@ -1986,6 +2350,11 @@ impl DinoAIController {
         speed: f32,
         dt: f32,
     ) -> BtStatus {
+        // Single choke point for wander/chase/flee/follow/move-to: project the goal into the
+        // habitat first, then clamp every waypoint and every step below so a strict-water dino
+        // can never surface (or a flyer leave its band) on any path.
+        let habitat = self.config.habitat;
+        let goal = habitat.clamp_position(goal);
         if self.pos.dist_2d(goal) <= acceptable_radius {
             self.velocity = Vec3::ZERO;
             self.active_path.clear();
@@ -2002,7 +2371,8 @@ impl DinoAIController {
             let filter = QueryFilter::default();
             let ext = Vec3::new(400.0, 400.0, 500.0);
             if let Some(res) = query.find_path(self.pos, goal, ext, &filter) {
-                self.active_path = res.waypoints.iter().map(|w| w.pos).collect();
+                self.active_path =
+                    res.waypoints.iter().map(|w| habitat.clamp_position(w.pos)).collect();
                 self.path_waypoint_idx = if self.active_path.len() > 1 { 1 } else { 0 };
                 self.path_goal = Some(goal);
             } else {
@@ -2037,6 +2407,7 @@ impl DinoAIController {
                 self.velocity = dir.scale(speed);
                 remaining_move = 0.0;
             }
+            self.pos = habitat.clamp_position(self.pos);
         }
 
         if self.pos.dist_2d(goal) <= acceptable_radius || self.path_waypoint_idx >= self.active_path.len() {
@@ -2129,6 +2500,7 @@ impl<'a> BtContext for DinoBtContext<'a> {
                 let flee_goal = query
                     .find_nearest_poly(desired, ext, &filter)
                     .map_or(desired, |np| np.pos);
+                let flee_goal = self.ctrl.config.habitat.clamp_position(flee_goal);
                 let speed = self.ctrl.config.move_speed_cm_s * self.ctrl.config.sprint_multiplier;
                 let _ = self.ctrl.move_along_navmesh(self.nav, flee_goal, 120.0, speed, dt);
                 if self.now >= self.ctrl.flee_until_time {
@@ -2212,7 +2584,9 @@ impl<'a> BtContext for DinoBtContext<'a> {
                     && tether.is_active()
                     && !tether.is_within(self.ctrl.pos)
                 {
-                    bb.set_vector("NavigationTargetPoint", tether.center);
+                    let center =
+                        self.ctrl.config.habitat.clamp_position(tether.center);
+                    bb.set_vector("NavigationTargetPoint", center);
                     return BtStatus::Succeeded;
                 }
                 let query = NavQuery::new(self.nav);
@@ -2242,6 +2616,7 @@ impl<'a> BtContext for DinoBtContext<'a> {
                     )
                 };
                 let dest = self.ctrl.tether.map_or(raw_dest, |t| t.clamp_point(raw_dest));
+                let dest = self.ctrl.config.habitat.clamp_position(dest);
                 bb.set_vector("NavigationTargetPoint", dest);
                 BtStatus::Succeeded
             }
