@@ -16,6 +16,7 @@ use crate::bitstream::{NetName, Rotator, UniqueNetIdRepl, Vec3};
 use crate::control::{
     ARK_PROJECT_ID, ControlMessage, HandshakeConfig, HandshakeDriver, HandshakeEvent, HandshakeState,
 };
+use crate::gns::GnsServer;
 use crate::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
 use crate::packet::{
     ARK_BUILD_ID, Bunch, CONTROL_CHANNEL_INDEX, ChannelType, NetConnection, parse_ark_preconnect,
@@ -52,6 +53,8 @@ pub struct ReplicatedActor {
     pub rotation: Rotator,
     pub properties: Vec<PropValue>,
     pub subobjects: Vec<ReplicatedSubobject>,
+    /// Optional 1-byte `NetPlayerIndex` emitted on `bOpen` (`APlayerController::OnSerializeNewActor`).
+    pub net_player_index: Option<u8>,
 }
 
 /// Configuration for the stock UE 4.5 / ARK post-`NMT_Join` initial actor-channel sequence.
@@ -112,6 +115,9 @@ pub struct ClientSession {
     /// True when this peer initiated with ARK's 156-byte raw-UDP pre-connection packet
     /// (`UIpNetDriver::TickDispatch`), enabling strict stock BuildId/ProjectID validation.
     pub strict_ark_hello: bool,
+    /// True when this peer connected via Valve GNS v5 (`FSocketSteamOpenSource`, real
+    /// `ShooterGame.exe`), where client->server subobject RPC headers omit `bStablyNamed`.
+    pub is_gns_client: bool,
 }
 
 impl ClientSession {
@@ -134,6 +140,7 @@ impl ClientSession {
             acknowledged_pawn_guid: None,
             loaded_world_package: None,
             strict_ark_hello: false,
+            is_gns_client: false,
         }
     }
 
@@ -158,6 +165,7 @@ impl ClientSession {
             acknowledged_pawn_guid: None,
             loaded_world_package: None,
             strict_ark_hello: true,
+            is_gns_client: false,
         }
     }
 
@@ -282,6 +290,7 @@ impl DedicatedNetServer {
                 rotation,
                 properties,
                 subobjects: Vec::new(),
+                net_player_index: None,
             },
         );
         Ok(guid)
@@ -302,7 +311,16 @@ impl DedicatedNetServer {
             .get(class_name)
             .ok_or_else(|| format!("subobject class {class_name} not registered"))?;
         let properties = layout.default_values();
-        let sub_guid = self.guid_cache.assign_dynamic(actor_guid, component_name);
+        let sub_guid = if stably_named {
+            // Default subobjects created in C++ constructors (`CharMoveComp`,
+            // `MyCharacterStatusComponent`, `MyInventoryComponent`) have stable names and must
+            // carry static (odd) NetGUIDs with outer = parent actor so `StaticFindObject` resolves
+            // the existing component on `ShooterGame.exe` instead of spawning an orphan duplicate.
+            self.guid_cache
+                .get_or_assign_static(actor_guid, component_name, None)
+        } else {
+            self.guid_cache.assign_dynamic(actor_guid, component_name)
+        };
         let actor = self
             .actors
             .get_mut(&actor_guid)
@@ -464,26 +482,27 @@ impl DedicatedNetServer {
             cfg.spawn_rotation,
         )?;
 
+        let sub_stable = cfg.include_unique_id;
         let status_component = self.attach_subobject(
             character,
             "PrimalCharacterStatusComponent",
             reg.status_component_class,
             "MyCharacterStatusComponent",
-            false,
+            sub_stable,
         )?;
         let inventory_component = self.attach_subobject(
             character,
             "PrimalInventoryComponent",
             reg.inventory_component_class,
             "MyInventoryComponent",
-            false,
+            sub_stable,
         )?;
         let movement_component = self.attach_subobject(
             character,
             "CharacterMovementComponent",
             reg.movement_component_class,
             "CharMoveComp",
-            false,
+            sub_stable,
         )?;
 
         // Configure relevancy & priorities matching UE 4.5 initial replication order:
@@ -493,6 +512,11 @@ impl DedicatedNetServer {
             a.meta.owner_connection = Some(cid);
             a.meta.only_relevant_to_owner = true;
             a.meta.net_priority = 8.5;
+            if cfg.include_unique_id {
+                // Stock `APlayerController::OnSerializeNewActor` (`14262ab90`) writes 1 byte
+                // `NetPlayerIndex = 0` immediately after `SerializeNewActor` on `bOpen`.
+                a.net_player_index = Some(0);
+            }
         }
         if let Some(a) = self.actors.get_mut(&ps) {
             a.meta.owner_connection = Some(cid);
@@ -665,12 +689,13 @@ impl DedicatedNetServer {
         let Some(layout) = self.layouts.get(&actor.class_name) else {
             return Ok(Vec::new());
         };
-        let spawn = ActorSpawnHeader::dynamic(
+        let mut spawn = ActorSpawnHeader::dynamic(
             actor.guid,
             actor.archetype_guid,
             actor.meta.location,
             actor.rotation,
         );
+        spawn.net_player_index = actor.net_player_index;
         let flags = ReplicationFlags {
             net_initial: false,
             net_owner: actor.meta.owner_connection == Some(cid),
@@ -801,6 +826,36 @@ impl DedicatedNetServer {
             .count()
     }
 
+    /// Ensures a connected GNS peer is registered with a stock ARK server `NetConnection`
+    /// (`recv_ark_ack_hash = true`, matching `UNetConnection::SendAck` `1425f5c80` where real
+    /// `ShooterGame.exe` clients always emit the 16th-packet ping-hash bit on ACKs even over
+    /// `FSocketSteamOpenSource` without a 156-byte raw-UDP preconnect packet).
+    pub fn ensure_ark_gns_client(&mut self, peer: SocketAddr, now_secs: f64) {
+        if self.addr_to_client.contains_key(&peer) {
+            return;
+        }
+        let id = self.next_client_id;
+        self.next_client_id += 1;
+        let nonce = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ now_secs.to_bits();
+        let mut session = ClientSession::new_ark_preconnect(id, peer, nonce, false);
+        session.strict_ark_hello = false;
+        session.is_gns_client = true;
+        self.addr_to_client.insert(peer, id);
+        self.clients.insert(id, session);
+    }
+
+    /// Drops any active UE 4.5 client session for `peer` (e.g. after a GNS `ConnectionClosed`),
+    /// emitting a [`ServerEvent::PlayerDisconnected`] event so runtime actors clean up cleanly.
+    pub fn disconnect_peer(&mut self, peer: SocketAddr, reason: &str) -> Option<ServerEvent> {
+        let cid = self.addr_to_client.remove(&peer)?;
+        self.clients.remove(&cid);
+        self.scheduler.remove_connection(cid);
+        Some(ServerEvent::PlayerDisconnected {
+            connection_id: cid,
+            reason: reason.to_string(),
+        })
+    }
+
     /// Feeds one incoming UDP datagram from `peer`, processes control messages / RPCs / ACKs,
     /// and returns `(outgoing_packets, server_events)`.
     #[allow(clippy::type_complexity)]
@@ -811,6 +866,17 @@ impl DedicatedNetServer {
         now_secs: f64,
     ) -> Result<(Vec<(SocketAddr, Vec<u8>)>, Vec<ServerEvent>), String> {
         self.sim_time = now_secs;
+
+        // `UPendingNetGame::DoInitNetDriverInitialMessage` (`142620ca0`) sends a 1-byte `[0x00]`
+        // probe over SteamSockets immediately before the 156-byte ARK preconnect packet.
+        if raw == [0u8] {
+            self.emit_trace(
+                &NetTraceRecord::new(now_secs, TraceDir::In, "steam_init_probe")
+                    .with_peer(peer)
+                    .with_bytes(1),
+            );
+            return Ok((Vec::new(), Vec::new()));
+        }
 
         // Handle ARK's 156-byte raw-UDP pre-connection packet (`UIpNetDriver::TickDispatch`
         // `0x02432351..0x0243290a`): stock accepts it silently (no UDP reply) and creates a
@@ -1184,13 +1250,22 @@ impl DedicatedNetServer {
                 )?;
             }
             let mut scratch_props = self.actors.get(&actor_guid).unwrap().properties.clone();
+            let client_compact_hdr = client.is_gns_client;
             while r.bits_left() >= 2 {
-                let hdr = crate::actor_channel::ContentBlockHeader::read_from(
-                    &mut r,
-                    actor_guid,
-                    &mut client.package_map,
-                    &mut self.guid_cache,
-                )?;
+                let hdr = if client_compact_hdr {
+                    crate::actor_channel::ContentBlockHeader::read_from_client(
+                        &mut r,
+                        actor_guid,
+                        &mut client.package_map,
+                    )?
+                } else {
+                    crate::actor_channel::ContentBlockHeader::read_from(
+                        &mut r,
+                        actor_guid,
+                        &mut client.package_map,
+                        &mut self.guid_cache,
+                    )?
+                };
                 if hdr.is_deleted_subobject() {
                     continue;
                 }
@@ -1642,49 +1717,118 @@ impl DedicatedNetServer {
     }
 }
 
-/// Non-blocking UDP socket driver wrapping [`DedicatedNetServer`] for live socket I/O.
+/// Non-blocking UDP socket driver wrapping [`DedicatedNetServer`] + Valve GNS v5 transport for
+/// live socket I/O (auto-detecting GNS v5 `GameNetworkingSockets.dll` peers vs raw UE4 UDP peers).
 pub struct UdpGameServer {
     socket: UdpSocket,
     pub net: DedicatedNetServer,
+    pub gns: GnsServer,
 }
 
 impl UdpGameServer {
     pub fn bind(bind_addr: &str, config: HandshakeConfig) -> std::io::Result<Self> {
         let socket = UdpSocket::bind(bind_addr)?;
         socket.set_nonblocking(true)?;
-        Ok(Self { socket, net: DedicatedNetServer::new(config) })
+        Ok(Self {
+            socket,
+            net: DedicatedNetServer::new(config),
+            gns: GnsServer::new(),
+        })
     }
 
     pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
         self.socket.local_addr()
     }
 
-    /// Drains all waiting UDP datagrams, dispatches control/RPCs, runs one replication tick,
-    /// and transmits all resulting UDP packets.
+    fn send_ue4_packet(&mut self, to: SocketAddr, pkt: &[u8], now_secs: f64) {
+        if self.gns.is_connected(to) {
+            for wrapped in self.gns.wrap_outgoing(to, pkt, now_secs) {
+                let _ = self.socket.send_to(&wrapped, to);
+            }
+        } else {
+            let _ = self.socket.send_to(pkt, to);
+        }
+    }
+
+    /// Drains all waiting UDP datagrams, dispatches GNS / UE4 control / RPCs, runs one replication
+    /// tick, and transmits all resulting UDP packets.
     pub fn poll_and_tick(&mut self, dt: f64, now_secs: f64) -> Result<Vec<ServerEvent>, String> {
         let mut buf = [0u8; 4096];
         let mut events = Vec::new();
         loop {
             match self.socket.recv_from(&mut buf) {
-                Ok((n, peer)) => match self.net.on_udp_packet(peer, &buf[..n], now_secs) {
-                    Ok((replies, evs)) => {
-                        events.extend(evs);
-                        for (to, pkt) in replies {
-                            let _ = self.socket.send_to(&pkt, to);
+                Ok((n, peer)) => {
+                    let raw = &buf[..n];
+                    if self.gns.should_handle(peer, raw) {
+                        let gns_out = self.gns.on_udp_packet(peer, raw, now_secs);
+                        let mut gns_disconnected = false;
+                        for tr in gns_out.traces {
+                            if tr.kind == "gns_closed" || tr.kind == "gns_no_conn" {
+                                gns_disconnected = true;
+                            }
+                            let dir = if tr.kind == "gns_connect_ok" || tr.kind == "gns_challenge" {
+                                TraceDir::Event
+                            } else {
+                                TraceDir::In
+                            };
+                            self.net.emit_trace(
+                                &NetTraceRecord::new(now_secs, dir, tr.kind)
+                                    .with_peer(tr.peer)
+                                    .with_bytes(n)
+                                    .with_detail(tr.detail),
+                            );
+                        }
+                        if gns_disconnected
+                            && let Some(ev) = self.net.disconnect_peer(peer, "gns_closed")
+                        {
+                            events.push(ev);
+                        }
+                        for wire_reply in gns_out.wire_replies {
+                            let _ = self.socket.send_to(&wire_reply, peer);
+                        }
+                        for payload in gns_out.payloads {
+                            self.net.ensure_ark_gns_client(peer, now_secs);
+                            match self.net.on_udp_packet(peer, &payload, now_secs) {
+                                Ok((replies, evs)) => {
+                                    events.extend(evs);
+                                    for (to, pkt) in replies {
+                                        self.send_ue4_packet(to, &pkt, now_secs);
+                                    }
+                                }
+                                Err(e) => {
+                                    self.net.emit_trace(
+                                        &NetTraceRecord::new(now_secs, TraceDir::In, "error")
+                                            .with_peer(peer)
+                                            .with_bytes(payload.len())
+                                            .with_hex_prefix(&payload, 64)
+                                            .with_error(format!("on_udp_packet(gns): {e}")),
+                                    );
+                                }
+                            }
+                        }
+                        continue;
+                    }
+
+                    match self.net.on_udp_packet(peer, raw, now_secs) {
+                        Ok((replies, evs)) => {
+                            events.extend(evs);
+                            for (to, pkt) in replies {
+                                self.send_ue4_packet(to, &pkt, now_secs);
+                            }
+                        }
+                        Err(e) => {
+                            // Never kill the live dedicated server loop on one malformed or
+                            // unexpected peer datagram; record it to `--net-trace` and continue.
+                            self.net.emit_trace(
+                                &NetTraceRecord::new(now_secs, TraceDir::In, "error")
+                                    .with_peer(peer)
+                                    .with_bytes(n)
+                                    .with_hex_prefix(raw, 64)
+                                    .with_error(format!("on_udp_packet: {e}")),
+                            );
                         }
                     }
-                    Err(e) => {
-                        // Never kill the live dedicated server loop on one malformed or unexpected
-                        // peer datagram; record it to `--net-trace` and continue serving.
-                        self.net.emit_trace(
-                            &NetTraceRecord::new(now_secs, TraceDir::In, "error")
-                                .with_peer(peer)
-                                .with_bytes(n)
-                                .with_hex_prefix(&buf[..n], 64)
-                                .with_error(format!("on_udp_packet: {e}")),
-                        );
-                    }
-                },
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                 // Windows Winsock returns WSAECONNRESET (10054) on unconnected UDP sockets
                 // when an earlier send_to hit a peer port that has since closed (ICMP unreachable).
@@ -1694,7 +1838,10 @@ impl UdpGameServer {
         }
         let out = self.net.tick_replicate(dt, now_secs)?;
         for (to, pkt) in out {
-            let _ = self.socket.send_to(&pkt, to);
+            self.send_ue4_packet(to, &pkt, now_secs);
+        }
+        for (to, ack_pkt) in self.gns.tick(now_secs) {
+            let _ = self.socket.send_to(&ack_pkt, to);
         }
         Ok(events)
     }

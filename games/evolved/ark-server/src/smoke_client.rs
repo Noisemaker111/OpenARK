@@ -263,7 +263,7 @@ pub fn run_smoke_client(
                 &move_cache,
                 mg,
                 mcls,
-                false,
+                !mcls.is_valid(),
                 "ServerMove",
                 &args,
                 &mut pm,

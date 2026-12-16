@@ -36,6 +36,10 @@ pub struct ActorSpawnHeader {
     pub rotation: Option<Rotator>,
     pub scale: Option<Vec3>,
     pub velocity: Option<Vec3>,
+    /// Optional trailing 1-byte `NetPlayerIndex` written by `APlayerController::OnSerializeNewActor`
+    /// (`14262ab90`) / read by `APlayerController::OnActorChannelOpen` (`14262ac10`) immediately
+    /// after `UPackageMapClient::SerializeNewActor` and before the first content block header.
+    pub net_player_index: Option<u8>,
 }
 
 impl ActorSpawnHeader {
@@ -47,6 +51,7 @@ impl ActorSpawnHeader {
             rotation: Some(rotation),
             scale: None,
             velocity: Some(Vec3::ZERO),
+            net_player_index: None,
         }
     }
 
@@ -58,12 +63,14 @@ impl ActorSpawnHeader {
             rotation: None,
             scale: None,
             velocity: None,
+            net_player_index: None,
         }
     }
 
     /// Serializes matching UE 4.5 / ARK `UPackageMapClient::SerializeNewActor` (`0x02615530`):
     /// actor NetGUID ref, and if dynamic: archetype NetGUID ref, `WritePackedVector<10, 24>(Location)`,
-    /// `FRotator::SerializeCompressedShort(Rotation)`, `WritePackedVector<10, 24>(Velocity)`.
+    /// `FRotator::SerializeCompressedShort(Rotation)`, `WritePackedVector<10, 24>(Velocity)`,
+    /// plus optional `APlayerController::OnSerializeNewActor` 1-byte `NetPlayerIndex`.
     pub fn write_to(&self, w: &mut BitWriter, pm: &mut PackageMapClient, cache: &NetGuidCache) {
         pm.write_object_ref(w, self.actor_guid, cache);
         if self.actor_guid.is_dynamic() {
@@ -71,6 +78,9 @@ impl ActorSpawnHeader {
             w.write_packed_vec3(self.location.unwrap_or(Vec3::ZERO), VectorQuantize::Tenth);
             w.write_rotator_net(self.rotation.unwrap_or(Rotator::ZERO), true);
             w.write_packed_vec3(self.velocity.unwrap_or(Vec3::ZERO), VectorQuantize::Tenth);
+        }
+        if let Some(idx) = self.net_player_index {
+            w.write_u8(idx);
         }
     }
 
@@ -87,7 +97,15 @@ impl ActorSpawnHeader {
         let location = Some(r.read_packed_vec3(VectorQuantize::Tenth)?);
         let rotation = Some(r.read_rotator_net(true)?);
         let velocity = Some(r.read_packed_vec3(VectorQuantize::Tenth)?);
-        Ok(Self { actor_guid, archetype_guid, location, rotation, scale: None, velocity })
+        Ok(Self {
+            actor_guid,
+            archetype_guid,
+            location,
+            rotation,
+            scale: None,
+            velocity,
+            net_player_index: None,
+        })
     }
 }
 
@@ -165,6 +183,24 @@ impl ContentBlockHeader {
                 pm.write_object_ref(w, self.subobject_class_guid, cache);
             }
         }
+    }
+
+    /// Reads a client -> server content block header matching `UActorChannel::ReadContentBlockHeader`
+    /// (`1424fde30`) when `NetDriver->IsServer() == true`: clients never emit `bStablyNamed` or
+    /// `subobject_class_guid` (`UActorChannel::WriteContentBlockHeader` `1424fd870` skips those
+    /// bits whenever `!NetDriver->IsServer()`).
+    pub fn read_from_client(
+        r: &mut BitReader<'_>,
+        actor_guid: NetworkGuid,
+        pm: &mut PackageMapClient,
+    ) -> Result<Self, String> {
+        let has_rep_layout = r.read_bit()?;
+        let is_actor = r.read_bit()?;
+        if is_actor {
+            return Ok(Self::actor(has_rep_layout, actor_guid));
+        }
+        let target_guid = pm.read_object_ref(r)?;
+        Ok(Self::stable_subobject(has_rep_layout, target_guid, false))
     }
 
     pub fn read_from(

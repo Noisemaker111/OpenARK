@@ -28,6 +28,7 @@ pub mod a2s;
 pub mod actor_channel;
 pub mod bitstream;
 pub mod control;
+pub mod gns;
 pub mod netguid;
 pub mod packet;
 pub mod rcon;

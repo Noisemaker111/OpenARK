@@ -452,6 +452,7 @@ fn stock_keepalive_ack_hash_welcome_sequence_and_replication_codecs() {
         rotation: Some(Rotator::new(10.0, 90.0, 0.0)),
         scale: None,
         velocity: Some(Vec3::new(25.0, -10.5, 0.0)),
+        net_player_index: None,
     };
     let mut sw = BitWriter::new();
     spawn.write_to(&mut sw, &mut spm, &scache);
@@ -479,4 +480,98 @@ fn stock_keepalive_ack_hash_welcome_sequence_and_replication_codecs() {
     assert!(dec_rm.rep_physics);
     assert!((dec_rm.location.x - rm.location.x).abs() < 1.1);
     assert!((dec_rm.linear_velocity.x - rm.linear_velocity.x).abs() < 1.1);
+}
+
+#[test]
+fn stock_pc_net_player_index_and_gns_ark_ack_hash() {
+    // 1. `APlayerController::OnSerializeNewActor` (`14262ab90`) writes 1 byte `NetPlayerIndex`
+    //    immediately after `SerializeNewActor` (`Velocity`) and before the first content block.
+    let mut scache = NetGuidCache::new();
+    let mut ccache = NetGuidCache::new();
+    let mut spm = PackageMapClient::new();
+    let mut cpm = PackageMapClient::new();
+    let pc_arch = scache.register_static_path(
+        "/Script/ShooterGame.Default__ShooterPlayerController",
+        Guid::ZERO,
+    );
+    let pc_actor = scache.assign_dynamic(NetworkGuid::INVALID, "ShooterPlayerController_1");
+    let mut spawn = ActorSpawnHeader::dynamic(pc_actor, pc_arch, Vec3::ZERO, Rotator::ZERO);
+    spawn.net_player_index = Some(0);
+    let mut sw = BitWriter::new();
+    spawn.write_to(&mut sw, &mut spm, &scache);
+    let mut sr = BitReader::new(sw.as_bytes(), sw.num_bits()).unwrap();
+    let _dec = ActorSpawnHeader::read_from(&mut sr, &mut cpm, &mut ccache).unwrap();
+    assert_eq!(sr.bits_left(), 8, "exact 1-byte NetPlayerIndex must follow SerializeNewActor");
+    assert_eq!(sr.read_u8().unwrap(), 0);
+
+    // 2. Real `ShooterGame.exe` over `FSocketSteamOpenSource` (GNS) sends 1-byte `[0x00]` probe
+    //    and always sets ARK's 16th-packet ACK ping-hash bit (`UNetConnection::SendAck` `1425f5c80`).
+    let mut srv = DedicatedNetServer::new(HandshakeConfig::stock_ark());
+    let peer: SocketAddr = "127.0.0.1:45123".parse().unwrap();
+    srv.ensure_ark_gns_client(peer, 1.0);
+    let (r0, e0) = srv.on_udp_packet(peer, &[0u8], 1.01).unwrap();
+    assert!(r0.is_empty() && e0.is_empty());
+
+    let mut client = NetConnection::new_ark_client();
+    client
+        .send_bunch(
+            ControlMessage::Hello {
+                is_little_endian: 1,
+                client_info: String::new(),
+                remote_network_version: 2,
+                remote_network_features: 0,
+                checksum_guid: ARK_PROJECT_ID,
+                client_checksum: ARK_BUILD_ID,
+            }
+            .to_bunch(true),
+        )
+        .unwrap();
+    let mut got_challenge = false;
+    for (_pid, pkt) in client.flush_net(1.02) {
+        let (replies, _) = srv.on_udp_packet(peer, &pkt, 1.03).unwrap();
+        for (_to, rep) in replies {
+            let rx = client.received_packet(&rep, 1.04).unwrap();
+            for b in rx.delivered_bunches {
+                if ControlMessage::decode_bunch(&b)
+                    .unwrap()
+                    .iter()
+                    .any(|m| matches!(m, ControlMessage::Challenge { .. }))
+                {
+                    got_challenge = true;
+                }
+            }
+        }
+    }
+    assert!(got_challenge, "GNS peer must receive NMT_Challenge");
+
+    // Client now sends `NMT_Login` piggybacking `ACK(0)` with ARK's 16th-packet ping-hash bit.
+    client
+        .send_bunch(
+            ControlMessage::Login {
+                client_response: "OK".into(),
+                request_url: "/Game/Maps/TheIslandSubMaps/TheIsland?Name=GnsPlayer".into(),
+                unique_id: ark_server_net::bitstream::UniqueNetIdRepl::steam(76561198000000777),
+                flags: 0,
+            }
+            .to_bunch(false),
+        )
+        .unwrap();
+    let mut got_welcome = false;
+    for (_pid, pkt) in client.flush_net(1.05) {
+        let (replies, _) = srv.on_udp_packet(peer, &pkt, 1.06).unwrap();
+        for (_to, rep) in replies {
+            let rx = client.received_packet(&rep, 1.07).unwrap();
+            for b in rx.delivered_bunches {
+                if ControlMessage::decode_bunch(&b)
+                    .unwrap()
+                    .iter()
+                    .any(|m| matches!(m, ControlMessage::Welcome { .. }))
+                {
+                    got_welcome = true;
+                }
+            }
+        }
+    }
+    assert!(got_welcome, "GNS peer ACK(0) ping-hash + NMT_Login must produce NMT_Welcome");
+    assert!(srv.disconnect_peer(peer, "gns_closed").is_some());
 }
