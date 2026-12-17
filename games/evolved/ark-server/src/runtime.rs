@@ -2541,10 +2541,19 @@ impl BootedServer {
                 })
                 .filter(|v| !v.is_empty());
             if let Some(items) = live_items {
-                items
-                    .iter()
-                    .filter_map(|it| net.build_item_net_info(it, None, world_time))
-                    .collect()
+                let mut built = Vec::with_capacity(items.len());
+                let mut dropped: Vec<String> = Vec::new();
+                for it in &items {
+                    if let Some(info) = net.build_item_net_info(it, None, world_time) {
+                        built.push(info);
+                    } else if dropped.len() < 8 {
+                        dropped.push(it.class_name.clone());
+                    }
+                }
+                if !dropped.is_empty() {
+                    eprintln!("net: inventory snapshot unresolved remote item classes: {dropped:?}");
+                }
+                built
             } else if equipped_only {
                 Vec::new()
             } else {
@@ -2562,19 +2571,33 @@ impl BootedServer {
             }
         } else if let Some(p) = self.gameplay.players.get(&connection_id) {
             if equipped_only {
-                p.inventory
-                    .equipped
-                    .iter()
-                    .filter_map(|it| net.build_item_net_info(it, None, world_time))
-                    .collect()
+                let mut built = Vec::with_capacity(p.inventory.equipped.len());
+                let mut dropped: Vec<String> = Vec::new();
+                for it in &p.inventory.equipped {
+                    if let Some(info) = net.build_item_net_info(it, None, world_time) {
+                        built.push(info);
+                    } else if dropped.len() < 8 {
+                        dropped.push(it.class_name.clone());
+                    }
+                }
+                if !dropped.is_empty() {
+                    eprintln!("net: player equipped snapshot unresolved item classes: {dropped:?}");
+                }
+                built
             } else {
-                p.inventory
-                    .items
-                    .iter()
-                    .filter_map(|it| {
-                        net.build_item_net_info(it, p.hotbar_slots.get(&it.id).copied(), world_time)
-                    })
-                    .collect()
+                let mut built = Vec::with_capacity(p.inventory.items.len());
+                let mut dropped: Vec<String> = Vec::new();
+                for it in &p.inventory.items {
+                    if let Some(info) = net.build_item_net_info(it, p.hotbar_slots.get(&it.id).copied(), world_time) {
+                        built.push(info);
+                    } else if dropped.len() < 8 {
+                        dropped.push(it.class_name.clone());
+                    }
+                }
+                if !dropped.is_empty() {
+                    eprintln!("net: player inventory snapshot unresolved item classes: {dropped:?}");
+                }
+                built
             }
         } else {
             Vec::new()

@@ -2319,6 +2319,7 @@ impl DedicatedNetServer {
             "ClientStartReceivingActorItems",
             &[PropValue::Object(inv_guid), PropValue::Bool(equipped_only)],
         )?;
+        let mut hotbar_bindings: Vec<(u32, u32, i32)> = Vec::new();
         for item in items {
             let slot = item.slot_index;
             let id1 = item.item_id1;
@@ -2332,15 +2333,7 @@ impl DedicatedNetServer {
                 false,
             )?;
             if !equipped_only && (0..10).contains(&slot) {
-                let _ = self.send_net_add_item_to_slot(
-                    connection_id,
-                    character_guid,
-                    inv_guid,
-                    id1,
-                    id2,
-                    slot,
-                    true,
-                );
+                hotbar_bindings.push((id1, id2, slot));
             }
         }
         self.send_client_rpc(
@@ -2348,7 +2341,21 @@ impl DedicatedNetServer {
             pc_guid,
             "ClientFinishedReceivingActorItems",
             &[PropValue::Object(inv_guid), PropValue::Bool(equipped_only)],
-        )
+        )?;
+        // Send hotbar bindings AFTER `ClientFinishedReceivingActorItems` so the client's
+        // inventory has every item instantiated before `NetAddItemToSlot` resolves `ItemId`.
+        for (id1, id2, slot) in hotbar_bindings {
+            let _ = self.send_net_add_item_to_slot(
+                connection_id,
+                character_guid,
+                inv_guid,
+                id1,
+                id2,
+                slot,
+                true,
+            );
+        }
+        Ok(())
     }
 
     /// Runs one server replication tick (`UNetDriver::ServerReplicateActors`) for every joined
