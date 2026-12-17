@@ -32,6 +32,10 @@
 
 use crate::bitstream::VectorQuantize;
 use crate::replayout::{ClassNetCache, PropType, RpcFunctionDef, RpcDirection};
+pub use crate::gen_replicated_classes::{
+    EXTRA_REPLICATED_CLASSES, PDB_REPLICATED_CLASSES, all_pdb_replicated_layouts,
+    find_pdb_replicated_class,
+};
 
 /// One generated RPC parameter (`UProperty` name/class/detail + optional struct subfields).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5112,6 +5116,7 @@ pub fn find_gen_class(name_or_path: &str) -> Option<&'static GenClassSpec> {
     ALL_GEN_CLASSES
         .iter()
         .chain(EXTRA_GEN_CLASSES.iter())
+        .chain(EXTRA_REPLICATED_CLASSES.iter())
         .find(|c| c.short_name == name_or_path || c.class_path == name_or_path)
 }
 
@@ -5859,7 +5864,7 @@ pub fn resolve_struct_type(name: &str) -> Option<PropType> {
                 ("bRichText", PropType::Bool),
             ],
         ),
-        _ => return None,
+        _ => return crate::gen_replicated_classes::resolve_replicated_struct_type(name),
     })
 }
 

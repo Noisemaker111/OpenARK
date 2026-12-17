@@ -23,6 +23,7 @@ import { demangleMsvcRpc, parseEffectiveRpcs, parseStockRepCmds, type EffectiveR
 
 const REPO = resolve(import.meta.dir, "..");
 const GEN_LAYOUTS = join(REPO, "games", "evolved", "ark-server-net", "src", "gen_layouts.rs");
+const GEN_REPLICATED = join(REPO, "games", "evolved", "ark-server-net", "src", "gen_replicated_classes.rs");
 const STOCK_LAYOUTS = join(REPO, "games", "evolved", "ark-server-net", "src", "stock_layouts.rs");
 const SERVER_SRC = join(REPO, "games", "evolved", "ark-server", "src");
 const SERVER_NET_SRC = join(REPO, "games", "evolved", "ark-server-net", "src");
@@ -554,18 +555,21 @@ export function scanPropWrites(files: SourceFile[]): Map<string, PropWrite> {
   return out;
 }
 
-/** Parse gen_layouts.rs `FIELDS_*` tables per class (gen-only replicated fields). */
-export function parseGenFields(genSrc: string): Map<string, string[]> {
-  const byConst = new Map<string, string[]>();
-  for (const m of genSrc.matchAll(/const (FIELDS_[A-Z0-9_]+): &\[GenField\] = &\[([\s\S]*?)\];/g)) {
-    const fields = [...m[2].matchAll(/GenField\s*\{\s*handle:\s*\d+,\s*name:\s*"([^"]*)"/g)].map((q) => q[1] as string);
-    byConst.set(m[1], fields);
-  }
+/** Parse gen_layouts.rs (+ gen_replicated_classes.rs) `FIELDS_*` tables per class. */
+export function parseGenFields(genSrc: string, replicatedSrc = ""): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const m of genSrc.matchAll(
-    /GenClassSpec\s*\{[^}]*short_name:\s*"([^"]+)"[^}]*fields:\s*(FIELDS_[A-Z0-9_]+)/g,
-  )) {
-    out.set(m[1] as string, byConst.get(m[2] as string) ?? []);
+  for (const src of [genSrc, replicatedSrc]) {
+    if (!src) continue;
+    const byConst = new Map<string, string[]>();
+    for (const m of src.matchAll(/const (FIELDS_[A-Z0-9_]+): &\[GenField\] = &\[([\s\S]*?)\];/g)) {
+      const fields = [...m[2].matchAll(/GenField\s*\{\s*handle:\s*\d+,\s*name:\s*"([^"]*)"/g)].map((q) => q[1] as string);
+      byConst.set(m[1], fields);
+    }
+    for (const m of src.matchAll(
+      /GenClassSpec\s*\{[^}]*short_name:\s*"([^"]+)"[^}]*fields:\s*(FIELDS_[A-Z0-9_]+)/g,
+    )) {
+      out.set(m[1] as string, byConst.get(m[2] as string) ?? []);
+    }
   }
   return out;
 }
@@ -861,10 +865,11 @@ function readRsDir(dir: string): SourceFile[] {
 export function buildLedger(opts: { usePdb?: boolean } = {}): Ledger {
   const startedAt = Date.now();
   const genSrc = readFileSync(GEN_LAYOUTS, "utf8");
+  const replicatedSrc = existsSync(GEN_REPLICATED) ? readFileSync(GEN_REPLICATED, "utf8") : "";
   const stockSrc = readFileSync(STOCK_LAYOUTS, "utf8");
   const { rpcs: effectiveRpcs } = parseEffectiveRpcs(genSrc, stockSrc);
   const repCmds = parseStockRepCmds(stockSrc);
-  const genFields = parseGenFields(genSrc);
+  const genFields = parseGenFields(genSrc, replicatedSrc);
   const serverFiles = readRsDir(SERVER_SRC);
   const netFiles = readRsDir(SERVER_NET_SRC);
   const netBridgeSrc = serverFiles.find((f) => f.file.endsWith("net_bridge.rs"))?.text ?? "";
