@@ -710,8 +710,14 @@ pub fn hydrate_live_dispatchers_from_world(
             }
             let item_id = world
                 .objects()
-                .get_str(id, world.names(), "OpenArkItemId")
-                .and_then(|s| s.parse::<u64>().ok())
+                .get_item_net_id(id, world.names())
+                .map(|(id1, id2)| crate::net_bridge::combine_item_id(id1, id2))
+                .or_else(|| {
+                    world
+                        .objects()
+                        .get_str(id, world.names(), "OpenArkItemId")
+                        .and_then(|s| s.parse::<u64>().ok())
+                })
                 .unwrap_or(10_001 + u64::from(id.index));
             let item = item_from_world(world, id, &class_name, item_id, &cdos);
             live.item_world_ids.insert(item_id, id);
