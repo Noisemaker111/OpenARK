@@ -106,7 +106,7 @@ fn find_character_config_name(v: &PropValue) -> Option<String> {
                 && t.chars().any(|c| c.is_alphabetic())
                 && !t.contains('/')
                 && !t.contains('\\')
-                && !t.contains(".uasset");
+                && !t.to_ascii_lowercase().ends_with(".uasset");
             plausible.then(|| t.to_string())
         }
         PropValue::Struct(fields) | PropValue::Array(fields) => {
@@ -287,9 +287,8 @@ fn try_dispatch_blueprint_server_rpc(
         .map(|c| world.names().resolve(c))
         .unwrap_or_default();
     let is_blueprint_backed = class_name.ends_with("_C")
-        || class_name.contains("Blueprint")
-        || class_name.ends_with("_BP")
-        || class_name.contains(".BP_");
+        || crate::cdo_compiler::name_has_any_token(&class_name, &["blueprint", "bp"])
+        || class_name.ends_with("_BP");
     if !is_blueprint_backed {
         return false;
     }
@@ -432,8 +431,8 @@ pub struct ConsumableEffect {
 }
 
 pub fn consumable_effect_for_class(class_name: &str) -> Option<ConsumableEffect> {
+    use crate::cdo_compiler::{name_has_any_token, name_has_token};
     use ark_gameplay::combat_full::{NARCOBERRY_TORPOR, NARCOTIC_TORPOR, STIMBERRY_TORPOR, STIMBERRY_WATER_DRAIN};
-    let lower = class_name.to_ascii_lowercase();
     let effect = |torpor_delta, health_delta, water_delta, food_delta, stamina_delta| ConsumableEffect {
         torpor_delta,
         health_delta,
@@ -442,20 +441,20 @@ pub fn consumable_effect_for_class(class_name: &str) -> Option<ConsumableEffect>
         stamina_delta,
     };
     Some(match () {
-        _ if lower.contains("narcoberry") => effect(NARCOBERRY_TORPOR, 0.0, 0.0, 0.0, 0.0),
-        _ if lower.contains("narcotic") => effect(NARCOTIC_TORPOR, 0.0, 0.0, 0.0, 0.0),
-        _ if lower.contains("stimberry") => effect(STIMBERRY_TORPOR, 0.0, -STIMBERRY_WATER_DRAIN, 0.0, 0.0),
-        _ if lower.contains("stimulant") => effect(-40.0, 0.0, 0.0, 0.0, 0.0),
-        _ if lower.contains("medicalbrew") => effect(0.0, 40.0, 0.0, 0.0, 0.0),
-        _ if lower.contains("waterjar") || lower.contains("canteen") || lower.contains("waterskin") => {
+        _ if name_has_token(class_name, "narcoberry") => effect(NARCOBERRY_TORPOR, 0.0, 0.0, 0.0, 0.0),
+        _ if name_has_token(class_name, "narcotic") => effect(NARCOTIC_TORPOR, 0.0, 0.0, 0.0, 0.0),
+        _ if name_has_token(class_name, "stimberry") => effect(STIMBERRY_TORPOR, 0.0, -STIMBERRY_WATER_DRAIN, 0.0, 0.0),
+        _ if name_has_token(class_name, "stimulant") => effect(-40.0, 0.0, 0.0, 0.0, 0.0),
+        _ if name_has_token(class_name, "medicalbrew") => effect(0.0, 40.0, 0.0, 0.0, 0.0),
+        _ if name_has_any_token(class_name, &["waterjar", "canteen", "waterskin"]) => {
             effect(0.0, 0.0, 100.0, 0.0, 0.0)
         }
-        _ if lower.contains("cookedprime") || lower.contains("primecooked") => effect(0.0, 0.0, 0.0, 60.0, 0.0),
-        _ if lower.contains("cookedmeat") || lower.contains("meat_cooked") => effect(0.0, 0.0, 0.0, 35.0, 0.0),
-        _ if lower.contains("rawprime") || lower.contains("primemeat") => effect(0.0, 0.0, 0.0, 25.0, 0.0),
-        _ if lower.contains("rawmeat") || lower.contains("meat_raw") => effect(0.0, 0.0, 0.0, 10.0, 0.0),
-        _ if lower.contains("berry") || lower.contains("berries") => effect(0.0, 0.0, 0.0, 8.0, 0.0),
-        _ if lower.contains("energybrew") || lower.contains("energy_brew") => {
+        _ if name_has_any_token(class_name, &["cookedprime", "primecooked"]) => effect(0.0, 0.0, 0.0, 60.0, 0.0),
+        _ if name_has_any_token(class_name, &["cookedmeat", "meat_cooked"]) => effect(0.0, 0.0, 0.0, 35.0, 0.0),
+        _ if name_has_any_token(class_name, &["rawprime", "primemeat"]) => effect(0.0, 0.0, 0.0, 25.0, 0.0),
+        _ if name_has_any_token(class_name, &["rawmeat", "meat_raw"]) => effect(0.0, 0.0, 0.0, 10.0, 0.0),
+        _ if name_has_any_token(class_name, &["berry", "berries"]) => effect(0.0, 0.0, 0.0, 8.0, 0.0),
+        _ if name_has_any_token(class_name, &["energybrew", "energy_brew"]) => {
             effect(0.0, 0.0, 0.0, 0.0, 40.0)
         }
         _ => return None,
@@ -3659,7 +3658,10 @@ impl BootedServer {
                         p.inventory
                             .items
                             .iter()
-                            .filter(|i| i.class_name.to_ascii_lowercase().contains("ammo"))
+                            .filter(|i| {
+                                crate::cdo_compiler::name_has_exact_token(&i.class_name, "ammo")
+                                    || crate::cdo_compiler::name_has_exact_token(&i.class_name, "primalitemammo")
+                            })
                             .map(|i| i.quantity)
                             .sum()
                     })
@@ -4728,7 +4730,7 @@ impl BootedServer {
                             })
                             .or(player_id);
                         if let (Some(pid), Some(tid)) = (player_id, target_id) {
-                            if rpc_name.contains("MultiUse") {
+                            if rpc_name == "ServerMultiUse" {
                                 let use_index = args
                                     .iter()
                                     .find_map(|a| match a {
