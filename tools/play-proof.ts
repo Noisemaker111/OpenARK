@@ -8,7 +8,7 @@
 // Usage:
 //   bun tools/play-proof.ts <host:qport> [--password <pw>] [--map <name>] [--hold <sec>] [--move]
 //                           [--scenario basic|full-play|scratch-survival] [--out <dir>] [--keep-open]
-//                           [--skip-remote] [--rig <owner>] [--require-harvest|--no-require-harvest]
+//                           [--skip-remote] [--vanilla] [--rig <owner>] [--require-harvest|--no-require-harvest]
 import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -18,7 +18,7 @@ export const SCENARIOS = ["basic", "full-play", "scratch-survival"] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
 export const USAGE =
-  "Usage: bun tools/play-proof.ts <host:qport> [--password <pw>] [--map <Map>] [--hold <sec>] [--move] [--scenario basic|full-play|scratch-survival] [--out <dir>] [--keep-open] [--skip-remote] [--rig <owner>] [--require-harvest|--no-require-harvest]";
+  "Usage: bun tools/play-proof.ts <host:qport> [--password <pw>] [--map <Map>] [--hold <sec>] [--move] [--scenario basic|full-play|scratch-survival] [--out <dir>] [--keep-open] [--skip-remote] [--vanilla] [--rig <owner>] [--require-harvest|--no-require-harvest]";
 
 export interface PlayProofArgs {
   server: string;
@@ -30,6 +30,7 @@ export interface PlayProofArgs {
   doMove: boolean;
   keepOpen: boolean;
   skipRemote: boolean;
+  vanilla: boolean;
   outDir?: string;
   rig?: string;
   requireHarvest: boolean;
@@ -86,6 +87,8 @@ export function parseCliArgs(argv: string[]): PlayProofArgs {
       : flags.has("--require-harvest") || requireHarvestRaw === "true"
         ? true
         : scenario === "scratch-survival";
+  const vanillaRaw = values.get("--vanilla");
+  const vanilla = vanillaRaw === undefined ? flags.has("--vanilla") : vanillaRaw !== "false";
   return {
     server,
     password: values.get("--password"),
@@ -96,6 +99,7 @@ export function parseCliArgs(argv: string[]): PlayProofArgs {
     doMove: flags.has("--move") || scenario === "full-play" || scenario === "scratch-survival",
     keepOpen: flags.has("--keep-open"),
     skipRemote: flags.has("--skip-remote"),
+    vanilla,
     outDir: values.get("--out"),
     rig: values.get("--rig"),
     requireHarvest,
@@ -171,6 +175,20 @@ interface RemoteInventory {
 
 export type StatRow = [name: string, current: number, max: number];
 
+export interface InventoryItemDetail {
+  class_name?: string;
+  class?: string;
+  name?: string;
+  quantity?: number | string;
+  count?: number | string;
+  item_quantity?: number | string;
+}
+
+export interface HarvestItemAdded {
+  class_name: string;
+  quantity: number;
+}
+
 export interface GameState {
   phase?: string;
   map?: string;
@@ -184,6 +202,10 @@ export interface GameState {
   mounted_dino?: string | null;
   is_riding?: boolean;
   own_inventory_items?: number | null;
+  /** Optional per-stack detail (newer payloads / tests); absent payloads only expose the count. */
+  own_inventory?: InventoryItemDetail[] | null;
+  own_inventory_items_detail?: InventoryItemDetail[] | null;
+  inventory_items?: InventoryItemDetail[] | null;
   remote_inventory?: RemoteInventory | null;
   is_falling?: boolean;
   movement_mode?: number | null;
@@ -206,6 +228,62 @@ export function harvestTelemetry(st: GameState | null): HarvestTelemetry {
     weight: stat("weight"),
     stamina: stat("stamina"),
   };
+}
+
+/** Pure: exact item class/count gains from before/after inventory detail snapshots. */
+export function harvestItemsAdded(before: GameState | null, after: GameState | null): HarvestItemAdded[] {
+  const detailOf = (st: GameState | null): InventoryItemDetail[] | null => {
+    if (!st) return null;
+    for (const key of ["own_inventory_items_detail", "own_inventory", "inventory_items"] as const) {
+      const rows = (st as unknown as Record<string, unknown>)[key];
+      if (Array.isArray(rows)) return rows as InventoryItemDetail[];
+    }
+    return null;
+  };
+  const afterRows = detailOf(after);
+  if (!afterRows) return [];
+  const totals = new Map<string, number>();
+  const add = (rows: InventoryItemDetail[], sign: number) => {
+    for (const row of rows) {
+      if (!row || typeof row !== "object") continue;
+      const cls = String(row.class_name ?? row.class ?? row.name ?? "").trim();
+      if (!cls) continue;
+      const rawQty = row.quantity ?? row.count ?? row.item_quantity ?? 1;
+      const qty = Number(rawQty);
+      if (!Number.isFinite(qty) || qty <= 0) continue;
+      totals.set(cls, (totals.get(cls) ?? 0) + sign * qty);
+    }
+  };
+  add(detailOf(before) ?? [], -1);
+  add(afterRows, 1);
+  return [...totals.entries()]
+    .filter(([, qty]) => qty > 0)
+    .map(([class_name, quantity]) => ({ class_name, quantity }))
+    .sort((a, b) => a.class_name.localeCompare(b.class_name));
+}
+
+/** Pure: scratch-survival spawn transition decision from the current phase + UI screen. */
+export type ScratchSpawnPlan = "already_in_world" | "click_create" | "wait_in_world";
+
+export function scratchSpawnPlan(phase: string | undefined, screen: string | undefined): ScratchSpawnPlan {
+  const s = screen ?? "";
+  if (phase === "in_world" || s.includes("in_world")) return "already_in_world";
+  if (phase === "character_creation" || s.includes("character_creation")) return "click_create";
+  return "wait_in_world";
+}
+
+/** Pure: movement speed as displayed percent from the agent's raw `speed` max row (0.0 = 100%). */
+export function movementSpeedPct(st: GameState | null): number {
+  const row = st?.player?.stats?.find((r) => Array.isArray(r) && r[0] === "speed");
+  const raw = row && Number.isFinite(row[2]) ? row[2] : 0;
+  const pct = raw > 10 ? raw : (raw + 1) * 100;
+  return Number.isFinite(pct) && pct > 0 ? pct : 100;
+}
+
+/** Pure: scale a walk hold down for a high-speed player (>150%), never below 400 ms. */
+export function speedScaledWalkMs(speedPct: number, baseMs = 2000): number {
+  if (!Number.isFinite(speedPct) || speedPct <= 150) return baseMs;
+  return Math.max(400, Math.round((baseMs * 100) / speedPct));
 }
 
 /** Pure: fresh-scratch spawn invariants, one "<TAG>: <detail>" entry per violated invariant. */
@@ -322,7 +400,7 @@ if (import.meta.main) {
     console.error(USAGE);
     process.exit(2);
   }
-  const { server, password, map: mapName, scenario, holdSec, waitSec, doMove, keepOpen, skipRemote } = parsed;
+  const { server, password, map: mapName, scenario, holdSec, waitSec, doMove, keepOpen, skipRemote, vanilla } = parsed;
   const outDir = parsed.outDir ?? join(REPO, "target", "play-proof");
   const rigOwner = parsed.rig;
   const requireHarvest = parsed.requireHarvest;
@@ -424,13 +502,41 @@ if (import.meta.main) {
     } else {
       console.log(`[play-proof] world reached (${scenario})`);
       if (scenario === "scratch-survival") {
-        // A fresh scratch world lands on the character-creation UI: click create, then wait for in_world.
+        // A fresh scratch world lands on the character-creation UI: click create, then wait
+        // for in_world. If the character already spawned and closed the UI before the click
+        // (screen=in_world, controls=0), treat that as already-spawned (no ACT_FAIL).
         let pre = readState(run, pid);
         if (pre?.phase !== "in_world") {
-          const screen = await pollScreen(15000, 300, (s) => s.includes("character_creation"));
-          console.log(`[play-proof] pre-spawn: phase=${pre?.phase} ui=${readUiSummary(run, pid)}`);
-          if (pre?.phase === "character_creation" || screen.includes("character_creation")) {
-            game("character create", "click", "create");
+          let screen = readUi(run, pid)?.screen ?? "";
+          if (!screen.includes("character_creation") && !screen.includes("in_world")) {
+            screen = await pollScreen(15000, 300, (s) => s.includes("character_creation") || s.includes("in_world"));
+          }
+          const nowState = readState(run, pid);
+          const nowScreen = readUi(run, pid)?.screen ?? screen;
+          const plan = scratchSpawnPlan(nowState?.phase ?? pre?.phase, nowScreen);
+          console.log(`[play-proof] pre-spawn: phase=${nowState?.phase ?? pre?.phase} plan=${plan} ui=${readUiSummary(run, pid)}`);
+          if (plan === "already_in_world") {
+            const spawned = await pollState(60000, 400, (s) => s.phase === "in_world");
+            console.log(`[play-proof] already spawned before create: phase=${spawned?.phase} ui=${readUiSummary(run, pid)}`);
+            if (!spawned || spawned.phase !== "in_world") {
+              fail("SPAWN_WAIT_FAIL", `phase=${spawned?.phase} in already-spawned UI (want in_world; ui=${readUiSummary(run, pid)})`);
+            }
+          } else if (plan === "click_create") {
+            // Click raw (not `act`) so a last-instant UI close to in_world is not an ACT_FAIL.
+            const click = run(["game", "click", "create", "--pid", pid, "--json"], { timeoutMs: 15_000 });
+            let clickOk = false;
+            try {
+              clickOk = click.code === 0 && (JSON.parse(click.stdout) as { ok?: boolean }).ok === true;
+            } catch {}
+            if (!clickOk) {
+              const postState = readState(run, pid);
+              const postScreen = readUi(run, pid)?.screen ?? "";
+              if (scratchSpawnPlan(postState?.phase, postScreen) === "already_in_world") {
+                console.log(`[play-proof] create click raced already-in-world: treated as spawned (no ACT_FAIL)`);
+              } else {
+                fail("ACT_FAIL", `character create click: exit=${click.code} ${click.stderr || click.stdout.slice(0, 200)}`.trim());
+              }
+            }
             const spawned = await pollState(60000, 400, (s) => s.phase === "in_world");
             console.log(`[play-proof] after create: phase=${spawned?.phase} ui=${readUiSummary(run, pid)}`);
             if (!spawned || spawned.phase !== "in_world") {
@@ -483,8 +589,11 @@ if (import.meta.main) {
           game("look open beach", "look", "--yaw", "-166", "--pitch", "0");
           await Bun.sleep(400); // # watch-run: ok
         }
+        const speedPct = movementSpeedPct(st0);
+        const walkMs = speedScaledWalkMs(speedPct);
+        console.log(`[play-proof] walk: speed_pct=${speedPct.toFixed(1)} hold_ms=${walkMs} (base 2000)`);
         const walkLogStart = existsSync(renderLog) ? statSync(renderLog).size : 0;
-        game("move forward 2s", "move", "--forward", "1", "--ms", "2000");
+        game(`move forward ${walkMs}ms`, "move", "--forward", "1", "--ms", String(walkMs));
         await Bun.sleep(1000); // # watch-run: ok
         const st1 = readState(run, pid);
         if (!st1) fail("STATE_UNAVAILABLE", "game state returned nothing after walk");
@@ -496,7 +605,7 @@ if (import.meta.main) {
 
         if (scenario === "full-play" || scenario === "scratch-survival") {
           // --- Walk gate: real travel, no rubber-band snap ---
-          if (delta < 50) fail("WALK_FAIL", `player moved only ${delta.toFixed(1)} cm after 2s forward input (want >= 50)`);
+          if (delta < 50) fail("WALK_FAIL", `player moved only ${delta.toFixed(1)} cm after ${walkMs}ms forward input (want >= 50)`);
           const snaps = logSince(renderLog, walkLogStart)
             .split(/\r?\n/)
             .filter((l) => /client_adjust/.test(l) && /big=[1-9]\d*/.test(l));
@@ -551,8 +660,27 @@ if (import.meta.main) {
         }
         const afterT = harvestTelemetry(stHarvest1);
         const grew = typeof beforeT.inventory === "number" && typeof afterT.inventory === "number" && afterT.inventory > beforeT.inventory;
+        const itemsAdded = harvestItemsAdded(stHarvest0, stHarvest1);
+        const itemDetailAvailable =
+          !!stHarvest0 &&
+          !!stHarvest1 &&
+          ["own_inventory_items_detail", "own_inventory", "inventory_items"].some(
+            (k) => Array.isArray((stHarvest0 as unknown as Record<string, unknown>)[k]),
+          );
         console.log(
           `[play-proof] harvest: grew=${grew} before=${JSON.stringify(beforeT)} after=${JSON.stringify(afterT)} require_harvest=${requireHarvest}`,
+        );
+        console.log(
+          `[play-proof] harvest_items_added: ${JSON.stringify({
+            items: itemsAdded,
+            item_detail_available: itemDetailAvailable,
+            inventory_before: beforeT.inventory,
+            inventory_after: afterT.inventory,
+            stack_delta:
+              typeof beforeT.inventory === "number" && typeof afterT.inventory === "number"
+                ? afterT.inventory - beforeT.inventory
+                : null,
+          })}`,
         );
         shot(join(outDir, "03-harvest.png"));
         if (!grew && requireHarvest) {
@@ -666,7 +794,11 @@ if (import.meta.main) {
         let lockedAim: [number, number] = [-140, 0];
         let dinoOpened: GameState | null = null;
         for (let approach = 0; approach < 2 && !dinoOpened; approach++) {
-          game(`step closer to dino #${approach}`, "move", "--forward", "1", "--ms", approach === 0 ? "700" : "450");
+          // Scale the approach hold down for high-speed players (>150%) so we don't
+          // overshoot past the beach Pteranodon; normal speed keeps the 700/450 ms holds.
+          const approachSpeedPct = movementSpeedPct(readState(run, pid) ?? st0);
+          const approachMs = speedScaledWalkMs(approachSpeedPct, approach === 0 ? 700 : 450);
+          game(`step closer to dino #${approach}`, "move", "--forward", "1", "--ms", String(approachMs));
           await Bun.sleep(350); // # watch-run: ok
           for (const [yy, pp] of [[-140, 0], [-132, 0], [-148, -2], [-136, -6], [-126, 0]] as [number, number][]) {
             game(`aim ptero ${yy}/${pp}`, "look", "--yaw", String(yy), "--pitch", String(pp));
@@ -715,20 +847,25 @@ if (import.meta.main) {
         }
 
         // 6. Walk back onto base foundation until within 220 cm of `Spoiler_54187` ([66575.9, 250545.4, -14255.0]), then test F!
-        const BOX_POS: [number, number, number] = [66575.9, 250545.4, -14255.0];
-        for (let step = 0; step < 4; step++) {
-          const cur = readState(run, pid);
-          const d = distCm(cur?.location, BOX_POS);
-          if (d <= 220) break;
-          const walkMs = Math.min(2200, Math.max(450, Math.round((d / 850) * 1000)));
-          aimAt(`base-step-${step}`, [66342.0, 250368.0, -14258.0]);
-          await Bun.sleep(250); // # watch-run: ok
-          game(`move to base #${step}`, "move", "--forward", "1", "--ms", String(walkMs));
-          await Bun.sleep(450); // # watch-run: ok
+        // `Spoiler` is a Structures Plus container; `--vanilla` (0-mod saves) skips this whole check.
+        if (vanilla) {
+          console.log("[play-proof] remote box (Spoiler): skipped (--vanilla)");
+        } else {
+          const BOX_POS: [number, number, number] = [66575.9, 250545.4, -14255.0];
+          for (let step = 0; step < 4; step++) {
+            const cur = readState(run, pid);
+            const d = distCm(cur?.location, BOX_POS);
+            if (d <= 220) break;
+            const walkMs = Math.min(2200, Math.max(450, Math.round((d / 850) * 1000)));
+            aimAt(`base-step-${step}`, [66342.0, 250368.0, -14258.0]);
+            await Bun.sleep(250); // # watch-run: ok
+            game(`move to base #${step}`, "move", "--forward", "1", "--ms", String(walkMs));
+            await Bun.sleep(450); // # watch-run: ok
+          }
+          aimAt("spoiler-box", BOX_POS);
+          await Bun.sleep(400); // # watch-run: ok
+          await remoteGate("box", true, join(outDir, "06-use.png"), true);
         }
-        aimAt("spoiler-box", BOX_POS);
-        await Bun.sleep(400); // # watch-run: ok
-        await remoteGate("box", true, join(outDir, "06-use.png"), true);
       }
 
       if (mapName) {
