@@ -95,7 +95,7 @@ describe("land --queue", () => {
     try {
       const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root }).stdout.toString().trim();
       const t = performance.now();
-      const p = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", "HEAD"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      const p = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", head], { cwd: root, stdout: "pipe", stderr: "pipe" });
       expect(p.exitCode).toBe(0);
       expect(p.stdout.toString()).toMatch(/queued [0-9a-f]{10} .*\(1 waiting\)/);
       expect(p.stdout.toString()).toMatch(/land run test-holder \(pid \d+\) is running/);
