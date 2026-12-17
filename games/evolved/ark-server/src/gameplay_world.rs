@@ -162,6 +162,9 @@ pub enum MeleeHarvestOutcome {
 /// (existing Stage 149-D pins) — the upgrade happens once, at wake.
 pub const WATER_SURFACE_Z_CM: f32 = -14_250.0;
 
+/// Sea level Z (cm) used by dry-ground `E` pickup gating (`ppos[2] > WATER_LEVEL_Z + 10.0`).
+pub const WATER_LEVEL_Z: f32 = WATER_SURFACE_Z_CM;
+
 /// Minimum submersion depth (cm) below `WATER_SURFACE_Z_CM` for water dinos at wake.
 pub const WATER_MIN_DEPTH_CM: f32 = 80.0;
 
@@ -198,16 +201,73 @@ pub enum HarvestNodeKind {
 pub fn classify_harvest_mesh(mesh_path: &str) -> Option<HarvestNodeKind> {
     let l = mesh_path.to_ascii_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|n| l.contains(n));
-    if has(&["crystal", "obsidian", "metalrock", "metal_rock", "ore"]) {
+    if has(&[
+        "crystal",
+        "obsidian",
+        "metalrock",
+        "metal_rock",
+        "ore",
+        "richmetal",
+        "oilrock",
+        "oilnode",
+        "silica",
+    ]) {
         return Some(HarvestNodeKind::OreRock);
     }
-    if has(&["rock", "boulder", "stonechunk", "bigstone"]) {
+    if has(&[
+        "rock",
+        "boulder",
+        "stonechunk",
+        "bigstone",
+        "pebble",
+        "stone",
+        "cliffrock",
+        "riverrock",
+        "smallrock",
+        "medrock",
+        "rocksm",
+        "rock_sm",
+    ]) {
         return Some(HarvestNodeKind::Rock);
     }
-    if has(&["tree", "palm", "redwood", "driftwood", "mangrove"]) {
+    if has(&[
+        "tree",
+        "palm",
+        "redwood",
+        "driftwood",
+        "mangrove",
+        "stump",
+        "trunk",
+        "bamboo",
+        "cypress",
+        "pine",
+        "sequoia",
+        "bananatree",
+        "log_sm",
+        "fallenlog",
+        "sm_stump",
+        "trunklanded",
+    ]) {
         return Some(HarvestNodeKind::Tree);
     }
-    if has(&["bush", "fern", "berry", "bramble", "shrub"]) {
+    if has(&[
+        "bush",
+        "fern",
+        "berry",
+        "bramble",
+        "shrub",
+        "plant0",
+        "bananaplant",
+        "zamia",
+        "thimbleberry",
+        "cattail",
+        "rhododendron",
+        "foliage",
+        "undergrowth",
+        "weed",
+        "palmfrond",
+        "grass_bush",
+    ]) {
         return Some(HarvestNodeKind::Bush);
     }
     None
@@ -341,18 +401,21 @@ impl FoliageHarvestIndex {
         true
     }
 
-    /// Nearest alive node within `radius_cm` of `pos` at world time `now` (depleted
-    /// nodes whose respawn time passed are restored lazily here).
+    /// Nearest alive node within cylinder reach of `pos` at world time `now`: horizontal
+    /// distance `<= radius_cm` and `|dz| <= radius_cm.max(600.0)` (giant jungle trees have
+    /// 150-250 cm trunks with pivots 250-450 cm below/above the player capsule). Depleted
+    /// nodes whose respawn time passed are restored lazily here.
     pub fn nearest_alive(&mut self, pos: [f32; 3], radius_cm: f32, now: f64) -> Option<usize> {
+        let vertical_reach = radius_cm.max(600.0);
         let lo = self.cell_of([
             pos[0] - radius_cm,
             pos[1] - radius_cm,
-            pos[2] - radius_cm,
+            pos[2] - vertical_reach,
         ]);
         let hi = self.cell_of([
             pos[0] + radius_cm,
             pos[1] + radius_cm,
-            pos[2] + radius_cm,
+            pos[2] + vertical_reach,
         ]);
         let r2 = radius_cm * radius_cm;
         let mut best: Option<(f32, usize)> = None;
@@ -371,15 +434,41 @@ impl FoliageHarvestIndex {
                         let dx = node.pos[0] - pos[0];
                         let dy = node.pos[1] - pos[1];
                         let dz = node.pos[2] - pos[2];
-                        let d2 = dx * dx + dy * dy + dz * dz;
-                        if d2 <= r2 && best.is_none_or(|(bd2, _)| d2 < bd2) {
-                            best = Some((d2, idx));
+                        if dz.abs() > vertical_reach {
+                            continue;
+                        }
+                        let horiz_d2 = dx * dx + dy * dy;
+                        if horiz_d2 <= r2 && best.is_none_or(|(bd2, _)| horiz_d2 < bd2) {
+                            best = Some((horiz_d2, idx));
                         }
                     }
                 }
             }
         }
         best.map(|(_, idx)| idx)
+    }
+
+    /// Diagnostic helper: nearest harvest node within `max_horiz_cm` horizontally of `pos`,
+    /// ignoring Z reach and health. Returns `(node, horizontal_distance_cm, |dz|_cm)`.
+    pub fn nearest_any_diag(
+        &self,
+        pos: [f32; 3],
+        max_horiz_cm: f32,
+    ) -> Option<(&HarvestNode, f32, f32)> {
+        let max2 = max_horiz_cm * max_horiz_cm;
+        let mut best: Option<(f32, usize)> = None;
+        for (idx, node) in self.nodes.iter().enumerate() {
+            let dx = node.pos[0] - pos[0];
+            let dy = node.pos[1] - pos[1];
+            let horiz_d2 = dx * dx + dy * dy;
+            if horiz_d2 <= max2 && best.is_none_or(|(bd2, _)| horiz_d2 < bd2) {
+                best = Some((horiz_d2, idx));
+            }
+        }
+        best.map(|(hz2, idx)| {
+            let node = &self.nodes[idx];
+            (node, hz2.sqrt(), (node.pos[2] - pos[2]).abs())
+        })
     }
 
     /// Applies swing damage to one node; at zero health it depletes and schedules its
@@ -3195,8 +3284,8 @@ impl GameplayWorld {
     /// Executes an authoritative melee swing or harvest action in front of `connection_id`:
     /// hits the nearest living wild dino within 420 cm (applying `ark_gameplay::combat::resolve_damage`,
     /// updating dino health, triggering flee/aggro, and granting meat/hide on kill), or harvests the
-    /// nearest cooked foliage node (Stage 150-A) scaled by tool efficiency and
-    /// `harvest_amount_multiplier`.
+    /// nearest cooked foliage node in cylinder reach (550 cm horizontal / 600 cm vertical) scaled by
+    /// tool efficiency and `harvest_amount_multiplier`.
     pub fn perform_melee_or_harvest(
         &mut self,
         world: &mut World,
@@ -3361,16 +3450,17 @@ impl GameplayWorld {
     }
 
     /// Shared foliage harvest core for melee swings and `E` gathers: hits the
-    /// nearest alive node within 420 cm, depletes its health, and grants items +
-    /// harvest XP + carried weight. `allow_fallback` grants one ground-pebble
-    /// item ONLY when the index is empty (no cooked `.umap` mounted, synthetic
-    /// tests) — clearly fallback-only, never a random table.
+    /// nearest alive node in cylinder reach (550 cm horizontal / 600 cm vertical; `E`
+    /// gathers retry up to 850 cm), depletes its health, and grants items + harvest XP +
+    /// carried weight. Melee on an empty index (no cooked `.umap` mounted, synthetic tests)
+    /// keeps its documented one-item pebble fallback; `E` on dry grounded terrain with no
+    /// node in reach performs a stock-like beach/ground pickup (stone or Amarberry + fiber).
     fn harvest_nearby_foliage(
         &mut self,
         world: &World,
         connection_id: u32,
         ppos: [f32; 3],
-        allow_fallback: bool,
+        is_melee: bool,
     ) -> MeleeHarvestOutcome {
         let now = world.clock().world_time_seconds();
         let tool_eff = self
@@ -3386,20 +3476,58 @@ impl GameplayWorld {
             .unwrap_or(1.0);
         let mult = self.rules.harvest_amount_multiplier.max(1.0);
 
-        let yields: Vec<(String, f32)> = if self.foliage.is_empty() {
-            if !allow_fallback {
-                return MeleeHarvestOutcome::NoEffect;
+        let mut found_node: Option<usize> = None;
+        if !self.foliage.is_empty() {
+            found_node = self.foliage.nearest_alive(ppos, 550.0, now);
+            if found_node.is_none() && !is_melee {
+                found_node = self.foliage.nearest_alive(ppos, 850.0, now);
             }
-            vec![("PrimalItemResource_Stone_C".to_string(), 2.0)]
-        } else {
-            let Some(idx) = self.foliage.nearest_alive(ppos, 420.0, now) else {
-                return MeleeHarvestOutcome::NoEffect;
-            };
+        }
+
+        let yields: Vec<(String, f32)> = if let Some(idx) = found_node {
             let node = self.foliage.nodes[idx].clone();
             let yields = self.harvest_yields(&node);
             self.foliage
                 .apply_harvest_damage(idx, 34.0 * tool_eff, now);
             yields
+        } else if is_melee && self.foliage.is_empty() {
+            vec![("PrimalItemResource_Stone_C".to_string(), 2.0)]
+        } else {
+            let diag = match self.foliage.nearest_any_diag(ppos, 5_000.0) {
+                Some((node, horiz, dz)) => format!(
+                    "horiz={horiz:.1}cm |dz|={dz:.1}cm kind={:?} mesh={}",
+                    node.kind, node.mesh_path
+                ),
+                None => "none within 5000cm".to_string(),
+            };
+            eprintln!(
+                "harvest-diag: no foliage node in reach cid={connection_id} melee={is_melee} pos=({:.1},{:.1},{:.1}) nodes={} nearest: {diag}",
+                ppos[0], ppos[1], ppos[2], self.foliage.len()
+            );
+            let grounded_dry = self.players.get(&connection_id).is_some_and(|p| {
+                p.movement.current_floor.is_walkable_floor()
+                    && ppos[2] > WATER_LEVEL_Z + 10.0
+            });
+            if !is_melee && grounded_dry {
+                let h = ppos[0].to_bits()
+                    ^ ppos[1].to_bits().rotate_left(7)
+                    ^ ppos[2].to_bits().rotate_left(13)
+                    ^ (now.to_bits() as u32).rotate_left(3)
+                    ^ connection_id;
+                let primary = if (h >> 1) % 2 == 0 {
+                    "PrimalItemResource_Stone_C"
+                } else {
+                    "PrimalItemConsumable_Berry_Amarberry_C"
+                };
+                let primary_qty = 1.0 + (h % 2) as f32;
+                let fiber_qty = 1.0 + ((h >> 2) % 2) as f32;
+                vec![
+                    (primary.to_string(), primary_qty),
+                    ("PrimalItemResource_Fibers_C".to_string(), fiber_qty),
+                ]
+            } else {
+                return MeleeHarvestOutcome::NoEffect;
+            }
         };
 
         let mut items_added = Vec::new();
@@ -3459,9 +3587,9 @@ impl GameplayWorld {
         }
     }
 
-    /// `E` ground/bush gather (Stage 150-A): harvests the nearest foliage node
-    /// without the melee dino-hit preference and without the empty-index
-    /// fallback — no node in reach means no effect.
+    /// `E` ground/bush gather: harvests a nearby foliage node (550 cm, retried to
+    /// 850 cm) without the melee dino-hit preference, else performs a stock-like
+    /// dry-ground pickup when the player is grounded above water.
     pub fn gather_foliage(
         &mut self,
         world: &World,
