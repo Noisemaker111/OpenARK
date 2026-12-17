@@ -1,0 +1,389 @@
+//! Stage 151-A: real UE 4.5 actor-bunch RPC decode E2E + EXTRA stock class caches +
+//! clean 20-group `ClientRefreshDinoOrderGroup` wire output + post-join pawn/status props.
+
+use ark_server::net_bridge::{NetworkRuntime, PendingRpc};
+use ark_server_net::actor_channel::ActorChannel;
+use ark_server_net::bitstream::{Guid, Rotator, UniqueNetIdRepl, Vec3};
+use ark_server_net::control::ControlMessage;
+use ark_server_net::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
+use ark_server_net::packet::NetConnection;
+use ark_server_net::replayout::{DecodedRpc, PropValue, RpcContext, RpcDirection};
+use ark_server_net::server::{PostJoinPlayerConfig, ServerEvent};
+use std::collections::HashSet;
+use std::net::SocketAddr;
+
+fn bind_test_runtime() -> NetworkRuntime {
+    NetworkRuntime::bind(
+        "127.0.0.1",
+        0,
+        0,
+        0,
+        false,
+        String::new(),
+        "OpenARK Stage151A Test".into(),
+        "TheIsland".into(),
+        "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+        None,
+        10,
+        true,
+        false,
+        &[],
+    )
+    .expect("bind NetworkRuntime")
+}
+
+fn join_client(
+    srv: &mut NetworkRuntime,
+    peer_port: u16,
+    steam_id: u64,
+    name: &str,
+) -> (SocketAddr, NetConnection, u32, f64) {
+    let peer: SocketAddr = format!("127.0.0.1:{peer_port}").parse().unwrap();
+    let mut client = NetConnection::new();
+    let mut t = 1.0f64;
+    client
+        .send_bunch(
+            ControlMessage::Hello {
+                is_little_endian: 1,
+                client_info: String::new(),
+                remote_network_version: srv.udp.net.config.network_version,
+                remote_network_features: srv.udp.net.config.network_features,
+                checksum_guid: Guid::ZERO,
+                client_checksum: 0,
+            }
+            .to_bunch(true),
+        )
+        .unwrap();
+    for (_, pkt) in client.flush_net(t) {
+        t += 0.01;
+        let (replies, _) = srv.udp.net.on_udp_packet(peer, &pkt, t).unwrap();
+        for (_, r) in replies {
+            let _ = client.received_packet(&r, t).unwrap();
+        }
+    }
+    client
+        .send_bunch(
+            ControlMessage::Login {
+                client_response: "OK".into(),
+                request_url: format!("TheIsland?Name={name}"),
+                unique_id: UniqueNetIdRepl::steam(steam_id),
+                flags: 0,
+            }
+            .to_bunch(false),
+        )
+        .unwrap();
+    client
+        .send_bunch(ControlMessage::Netspeed { net_speed: 60_000 }.to_bunch(false))
+        .unwrap();
+    client.send_bunch(ControlMessage::Join { join_token: 99 }.to_bunch(false)).unwrap();
+    let mut cid = None;
+    for (_, pkt) in client.flush_net(t) {
+        t += 0.01;
+        let (replies, evs) = srv.udp.net.on_udp_packet(peer, &pkt, t).unwrap();
+        for (_, r) in replies {
+            let _ = client.received_packet(&r, t).unwrap();
+        }
+        for ev in evs {
+            if let ServerEvent::PlayerJoined { connection_id, .. } = ev {
+                cid = Some(connection_id);
+            }
+        }
+    }
+    let cid = cid.expect("PlayerJoined");
+    (peer, client, cid, t)
+}
+
+fn spawn_player(srv: &mut NetworkRuntime, cid: u32, steam_id: u64, name: &str) -> ark_server_net::server::PostJoinPlayerGuids {
+    let guids = srv
+        .spawn_stock_post_join_player(&PostJoinPlayerConfig {
+            connection_id: cid,
+            steam_id,
+            player_id: 7,
+            player_name: name.into(),
+            tribe_name: String::new(),
+            targeting_team: 50_007,
+            spawn_location: Vec3::new(10.0, 20.0, 96.0),
+            spawn_rotation: Rotator::ZERO,
+            max_health: 100.0,
+            current_health: 100.0,
+            max_inventory_weight: 200.0,
+            base_character_level: 1,
+            include_unique_id: true,
+        })
+        .expect("spawn_stock_post_join_player");
+    srv.player_guids.insert(cid, guids);
+    guids
+}
+
+fn collect_strings(v: &PropValue, out: &mut Vec<String>) {
+    match v {
+        PropValue::Str(s) => out.push(s.clone()),
+        PropValue::Struct(fields) | PropValue::Array(fields) => {
+            for f in fields {
+                collect_strings(f, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn extra_gen_classes_caches_and_layouts_are_mounted() {
+    let mut srv = bind_test_runtime();
+    for name in [
+        "ShooterWeapon",
+        "PrimalWeaponBow",
+        "PrimalStructureTurret",
+        "PrimalStructureDoor",
+        "PrimalStructureBed",
+    ] {
+        assert!(srv.udp.net.net_caches.contains_key(name), "EXTRA cache {name} mounted");
+        assert!(srv.udp.net.layouts.contains_key(name), "EXTRA layout {name} mounted");
+    }
+    let weapon_cache = srv.udp.net.net_caches.get("ShooterWeapon").unwrap();
+    assert_eq!(weapon_cache.index_of("ServerStartFire"), Some(47));
+    assert_eq!(weapon_cache.get_by_index(47).map(|d| d.name.as_str()), Some("ServerStartFire"));
+    assert_eq!(weapon_cache.index_of("ServerStopFire"), Some(51));
+    assert_eq!(weapon_cache.get_by_index(51).map(|d| d.name.as_str()), Some("ServerStopFire"));
+    let bow_cache = srv.udp.net.net_caches.get("PrimalWeaponBow").unwrap();
+    assert_eq!(bow_cache.index_of("ServerSetPullString"), Some(60));
+    assert_eq!(
+        bow_cache.get_by_index(60).map(|d| d.name.as_str()),
+        Some("ServerSetPullString")
+    );
+    srv.a2s.stop();
+}
+
+#[test]
+fn subclass_rpc_dispatch_falls_back_to_shooter_weapon_handler() {
+    let mut srv = bind_test_runtime();
+    for class_name in ["ShooterWeapon_Melee", "WeapFists_C"] {
+        let handled = srv
+            .udp
+            .net
+            .rpc_router
+            .dispatch(
+                class_name,
+                &RpcContext {
+                    connection_id: 9,
+                    actor_guid: NetworkGuid(777),
+                    target_guid: NetworkGuid::INVALID,
+                },
+                &DecodedRpc {
+                    function_name: "ServerStartFire".to_string(),
+                    field_net_index: 47,
+                    reliable: true,
+                    direction: RpcDirection::Server,
+                    args: Vec::new(),
+                },
+            )
+            .expect("subclass dispatch");
+        assert!(handled, "{class_name}::ServerStartFire must fall back to ShooterWeapon");
+    }
+    let queued: Vec<PendingRpc> = srv.drain_rpcs();
+    assert_eq!(
+        queued
+            .iter()
+            .filter(|r| matches!(
+                r,
+                PendingRpc::WeaponFire { connection_id: 9, weapon_guid, alt_fire: false }
+                    if *weapon_guid == NetworkGuid(777)
+            ))
+            .count(),
+        2,
+        "both subclass calls must route as typed WeaponFire, got {queued:?}"
+    );
+    srv.a2s.stop();
+}
+
+#[test]
+fn real_actor_bunch_decodes_weapon_fire_and_stop_rpcs() {
+    let mut srv = bind_test_runtime();
+    let steam_id = 76561198000015101u64;
+    let (peer, mut client, cid, mut t) = join_client(&mut srv, 59021, steam_id, "WireRpcTester");
+    let guids = spawn_player(&mut srv, cid, steam_id, "WireRpcTester");
+
+    let weapon_guid = srv
+        .equip_player_fists(cid, 10.0)
+        .expect("equip_player_fists spawns WeapFists_C / ShooterWeapon actor");
+    let weapon_ch_idx = srv.udp.net.clients[&cid].actor_channels[&weapon_guid].ch_index;
+    let weapon_layout = srv.udp.net.layouts.get("ShooterWeapon").unwrap().clone();
+    let weapon_cache = srv.udp.net.net_caches.get("ShooterWeapon").unwrap().clone();
+    let mut client_pm = PackageMapClient::new();
+    let client_guid_cache = NetGuidCache::new();
+    let ch = ActorChannel::new(weapon_ch_idx, weapon_guid, &weapon_layout);
+
+    let (start_bunch, _) = ch
+        .build_rpc_bunch(
+            &weapon_cache,
+            weapon_guid,
+            "ServerStartFire",
+            &[],
+            &mut client_pm,
+            &client_guid_cache,
+        )
+        .expect("encode ServerStartFire actor bunch");
+    client.send_bunch(start_bunch).unwrap();
+    for (_, pkt) in client.flush_net(t) {
+        t += 0.01;
+        let _ = srv.udp.net.on_udp_packet(peer, &pkt, t).unwrap();
+    }
+
+    let (stop_bunch, _) = ch
+        .build_rpc_bunch(
+            &weapon_cache,
+            weapon_guid,
+            "ServerStopFire",
+            &[],
+            &mut client_pm,
+            &client_guid_cache,
+        )
+        .expect("encode ServerStopFire actor bunch");
+    client.send_bunch(stop_bunch).unwrap();
+    for (_, pkt) in client.flush_net(t) {
+        t += 0.01;
+        let _ = srv.udp.net.on_udp_packet(peer, &pkt, t).unwrap();
+    }
+
+    let pending = srv.drain_rpcs();
+    assert!(
+        pending.iter().any(|r| matches!(
+            r,
+            PendingRpc::WeaponFire { connection_id, weapon_guid: wg, alt_fire: false }
+                if *connection_id == cid && *wg == weapon_guid
+        )),
+        "real actor-bunch ServerStartFire must decode to PendingRpc::WeaponFire, got {pending:?}"
+    );
+    assert!(
+        pending.iter().any(|r| matches!(
+            r,
+            PendingRpc::WeaponStopFire { connection_id, weapon_guid: wg, alt_fire: false }
+                if *connection_id == cid && *wg == weapon_guid
+        )),
+        "real actor-bunch ServerStopFire must decode to PendingRpc::WeaponStopFire, got {pending:?}"
+    );
+    let state = srv.connection_rpc_state(cid).expect("rpc state");
+    assert_eq!(state.weapon_fire_count, 2);
+    let _ = guids;
+    srv.a2s.stop();
+}
+
+#[test]
+fn post_join_props_status_and_20_clean_order_groups_on_wire() {
+    let mut srv = bind_test_runtime();
+    let steam_id = 76561198000015102u64;
+    let (_peer, mut client, cid, mut t) = join_client(&mut srv, 59022, steam_id, "PostJoinTester");
+    let guids = spawn_player(&mut srv, cid, steam_id, "PostJoinTester");
+
+    // Post-join pawn identity/appearance fields.
+    let char_actor = srv.udp.net.actors.get(&guids.character).expect("character actor");
+    let char_layout = srv.udp.net.layouts.get(&char_actor.class_name).unwrap();
+    let prop = |name: &str| char_layout.get_by_name(&char_actor.properties, name).cloned();
+    assert_eq!(prop("bPlaySpawnAnim"), Some(PropValue::Bool(true)));
+    assert_eq!(prop("PlatformProfileName"), Some(PropValue::Str("PostJoinTester".into())));
+    assert_eq!(prop("UniqueNetIdTypeHash"), Some(PropValue::UInt32(steam_id as u32)));
+    assert_eq!(prop("PercentOfFullFacialHairGrowth"), Some(PropValue::Float(0.0)));
+    assert_eq!(prop("PercentOfFullHeadHairGrowth"), Some(PropValue::Float(0.0)));
+    assert!(matches!(prop("UploadEarliestValidTime"), Some(PropValue::Double(v)) if v >= 0.0));
+    assert_eq!(prop("BodyColors.R"), Some(PropValue::Float(0.9)));
+    assert_eq!(prop("BodyColors.G"), Some(PropValue::Float(1.0)));
+    assert_eq!(prop("BodyColors.B"), Some(PropValue::Float(1.0)));
+    assert_eq!(prop("BodyColors.A"), Some(PropValue::Float(1.0)));
+    assert_eq!(prop("BodyColors.R[1]"), Some(PropValue::Float(0.31)));
+    assert_eq!(prop("BodyColors.G[1]"), Some(PropValue::Float(0.192)));
+    assert_eq!(prop("BodyColors.B[1]"), Some(PropValue::Float(0.16)));
+    assert_eq!(prop("BodyColors.A[1]"), Some(PropValue::Float(1.0)));
+    assert_eq!(prop("BodyColors.R[2]"), Some(PropValue::Float(0.08)));
+    assert_eq!(prop("BodyColors.G[2]"), Some(PropValue::Float(0.08152)));
+    assert_eq!(prop("BodyColors.B[2]"), Some(PropValue::Float(0.055545)));
+    assert_eq!(prop("BodyColors.A[2]"), Some(PropValue::Float(1.0)));
+
+    // Post-join status temperature state.
+    let status_actor = srv.udp.net.actors.get(&guids.character).unwrap();
+    let status_sub = status_actor
+        .subobjects
+        .iter()
+        .find(|s| s.guid == guids.status_component)
+        .expect("status subobject");
+    let status_layout = srv.udp.net.layouts.get(&status_sub.class_name).unwrap();
+    assert_eq!(
+        status_layout.get_by_name(&status_sub.properties, "CurrentStatusStates[6]"),
+        Some(&PropValue::Int8(-2))
+    );
+
+    // Trigger `ServerRequestDinoOrderGroups` -> live event -> 20-group stock burst.
+    srv.live.handle_stock_rpc(cid, "ServerRequestDinoOrderGroups", &[], 20.0);
+    let emitted = ark_server::live_world_sync::emit_queued_client_events(&mut srv, cid, 20.0);
+    assert!(emitted >= 1, "order-group response event emitted");
+
+    // Flush server->client packets and decode the PlayerState actor-channel RPCs.
+    let ps_guid = guids.player_state;
+    let ps_ch_idx = srv.udp.net.clients[&cid].actor_channels[&ps_guid].ch_index;
+    let ps_layout = srv.udp.net.layouts.get("ShooterPlayerState").unwrap().clone();
+    let ps_cache = srv.udp.net.net_caches.get("ShooterPlayerState").unwrap().clone();
+    let server_packets = srv.udp.net.clients.get_mut(&cid).unwrap().conn.flush_net(t + 0.1);
+    let mut delivered = Vec::new();
+    for (_, pkt) in server_packets {
+        t += 0.01;
+        if let Ok(res) = client.received_packet(&pkt, t) {
+            delivered.extend(res.delivered_bunches);
+        }
+    }
+
+    let mut decode_pm = PackageMapClient::new();
+    let mut decode_cache = NetGuidCache::new();
+    let mut order_groups: Vec<(i32, PropValue, i32)> = Vec::new();
+    let mut all_strings: Vec<String> = Vec::new();
+    for bunch in delivered {
+        if bunch.ch_index != ps_ch_idx || bunch.open {
+            continue;
+        }
+        let mut props = ps_layout.default_values();
+        let decoded = ActorChannel::process_bunch(
+            &bunch,
+            ps_guid,
+            &ps_layout,
+            &ps_cache,
+            &mut props,
+            &mut decode_pm,
+            &mut decode_cache,
+        )
+        .expect("decode outbound PlayerState actor bunch");
+        for block in decoded.blocks {
+            if let ark_server_net::actor_channel::ActorBunchBlock::Rpc { rpc, .. } = block
+                && rpc.function_name == "ClientRefreshDinoOrderGroup"
+            {
+                let group_index = match rpc.args.first() {
+                    Some(PropValue::Int32(v)) => *v,
+                    other => panic!("groupIndex must be Int32, got {other:?}"),
+                };
+                let group_data = rpc.args.get(1).cloned().expect("groupData");
+                let selected = match rpc.args.get(2) {
+                    Some(PropValue::Int32(v)) => *v,
+                    other => panic!("UseCurrentlySelectedGroup must be Int32, got {other:?}"),
+                };
+                collect_strings(&group_data, &mut all_strings);
+                order_groups.push((group_index, group_data, selected));
+            }
+        }
+    }
+    order_groups.sort_by_key(|(idx, _, _)| *idx);
+    assert_eq!(order_groups.len(), 20, "must emit all 20 order groups, got {order_groups:?}");
+    let empty_group = PropValue::Struct(vec![
+        PropValue::Str(String::new()),
+        PropValue::Array(Vec::new()),
+        PropValue::Array(Vec::new()),
+    ]);
+    for (expected_idx, (idx, data, selected)) in order_groups.iter().enumerate() {
+        assert_eq!(*idx, expected_idx as i32);
+        assert_eq!(data, &empty_group, "empty group {idx} must be [\"\", [], []]");
+        assert_eq!(*selected, 0);
+    }
+    let unique: HashSet<&String> = all_strings.iter().collect();
+    assert!(
+        unique.iter().all(|s| s.is_empty()),
+        "no fabricated group/dino names may reach the wire, got {all_strings:?}"
+    );
+    let _ = guids.character;
+    srv.a2s.stop();
+}

@@ -9,7 +9,7 @@ use ark_movement::types::CompressedFlags;
 use ark_server_net::a2s::{A2sState, A2sUdpServer, ARK_A2S_BUILD_VERSION};
 use ark_server_net::bitstream::{Guid, NetName, RepMovement, Rotator as NetRotator, UniqueNetIdRepl, Vec3 as NetVec3, VectorQuantize};
 use ark_server_net::control::HandshakeConfig;
-use ark_server_net::gen_layouts::{ALL_GEN_CLASSES, gen_rpc_direction};
+use ark_server_net::gen_layouts::{ALL_GEN_CLASSES, EXTRA_GEN_CLASSES, gen_rpc_direction};
 use ark_server_net::netguid::NetworkGuid;
 use ark_server_net::rcon::RconServer;
 use ark_server_net::replayout::{
@@ -1145,47 +1145,19 @@ impl LiveDispatchers {
             return 1;
         }
 
-        // Stage 88.58: `ServerRequestDinoOrderGroups` (no wire params) now
-        // reaches the live dispatchers (un-shadowed): answer with one real
-        // `ClientRefreshDinoOrderGroup` per distinct order group among the
-        // caller's tribe tamed dinos (selected group when none are tracked).
+        // Stage 88.58/151-A: `ServerRequestDinoOrderGroups` (no wire params) reaches the live
+        // dispatchers. One `OrderGroupSet` event triggers `ClientRefreshDinoOrderGroup`,
+        // which `DedicatedNetServer::send_client_rpc` expands into stock's full 20-group
+        // refresh burst (`groupIndex=0..=19`, clean empty data).
         if rpc_name == "ServerRequestDinoOrderGroups" {
-            let tribe = self.tribes.tribe_of(player as ark_gameplay::structures::PlayerId);
-            let mut groups: Vec<u8> = self
-                .dinos
-                .dinos
-                .iter()
-                .filter(|d| {
-                    d.tamed
-                        && (d.owner_player_id == player
-                            || tribe.is_some_and(|t| t.max(0) as u64 == d.tribe_id))
-                })
-                .map(|d| d.ordering_group)
-                .collect();
-            groups.sort_unstable();
-            groups.dedup();
-            if groups.is_empty() {
-                groups.push(self.selected_order_groups.get(&connection_id).copied().unwrap_or(0));
-            }
-            let n = groups.len() as u64;
-            for g in groups {
-                let leader = self
-                    .dinos
-                    .dinos
-                    .iter()
-                    .filter(|d| d.tamed && d.ordering_group == g)
-                    .map(|d| d.id)
-                    .min()
-                    .unwrap_or(0);
-                self.outbound.push_back((
-                    connection_id,
-                    crate::live_world_sync::OutboundClientEvent::DinoCluster(
-                        crate::rpc_dinos_cluster::DinoClusterClientEvent::OrderGroupSet { dino_id: leader, group: g },
-                    ),
-                ));
-            }
-            self.events_emitted += n;
-            return n;
+            self.outbound.push_back((
+                connection_id,
+                crate::live_world_sync::OutboundClientEvent::DinoCluster(
+                    crate::rpc_dinos_cluster::DinoClusterClientEvent::OrderGroupSet { dino_id: 0, group: 0 },
+                ),
+            ));
+            self.events_emitted += 1;
+            return 1;
         }
 
         let events = match classify_server_rpc(rpc_name) {
@@ -3246,21 +3218,23 @@ impl NetworkRuntime {
                     let found_status = find_actor_status_subobject(world, id);
                     let (status_name, status_class_guid, stably_named) =
                         match &found_status {
-                            Some((_, subobj_name, cls_name)) => {
+                            Some((_, subobj_name, status_cls)) => {
                                 let cls_guid = self
-                                    .resolve_blueprint_class_guid(cls_name)
+                                    .resolve_blueprint_class_guid(status_cls)
                                     .unwrap_or(self.stock_guids.status_component_class);
-                                (
-                                    subobj_name.clone(),
-                                    cls_guid,
-                                    is_stably_named_inventory_subobject(subobj_name),
-                                )
+                                let name = stock_dino_status_subobject_name(&cls_name)
+                                    .map(str::to_string)
+                                    .unwrap_or_else(|| subobj_name.clone());
+                                let stably = is_stably_named_inventory_subobject(&name);
+                                (name, cls_guid, stably)
                             }
-                            None => (
-                                "MyCharacterStatusComponent".to_string(),
-                                self.stock_guids.status_component_class,
-                                true,
-                            ),
+                            None => {
+                                let name = stock_dino_status_subobject_name(&cls_name)
+                                    .map(str::to_string)
+                                    .unwrap_or_else(|| "MyCharacterStatusComponent".to_string());
+                                let stably = is_stably_named_inventory_subobject(&name);
+                                (name, self.stock_guids.status_component_class, stably)
+                            }
                         };
                     if let Ok(status_guid) = self.udp.net.attach_subobject(
                         guid,
@@ -4055,6 +4029,16 @@ pub fn find_actor_inventory_subobject(
     None
 }
 
+/// Exact stock status-subobject leaf name for species whose cooked Blueprint uses a
+/// distinct CDO name instead of the generic `MyCharacterStatusComponent`
+/// (stock Coelacanth is `DinoCharacterStatus_BP_Coel_C1`).
+pub fn stock_dino_status_subobject_name(actor_class_name: &str) -> Option<&'static str> {
+    match actor_class_name {
+        "Coel_Character_BP_Ocean_C" | "Coel_Character_BP_C" => Some("DinoCharacterStatus_BP_Coel_C1"),
+        _ => None,
+    }
+}
+
 /// Resolves a dino actor's backing `UPrimalCharacterStatusComponent` subobject
 /// `(ObjectId, leaf_subobject_name, status_class_name)` from `World`, mirroring
 /// `find_actor_inventory_subobject`: the saved `MyCharacterStatusComponent` object-ref
@@ -4065,6 +4049,11 @@ pub fn find_actor_status_subobject(
     world: &World,
     actor_id: ObjectId,
 ) -> Option<(ObjectId, String, String)> {
+    let actor_class = world
+        .objects()
+        .class_of(actor_id)
+        .map(|r| world.names().resolve(r))
+        .unwrap_or_default();
     let leaf_name = |oid: ObjectId| -> Option<String> {
         let leaf = world
             .objects()
@@ -4081,6 +4070,12 @@ pub fn find_actor_status_subobject(
             .map(|r| world.names().resolve(r))
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "PrimalCharacterStatusComponent".to_string())
+    };
+    let resolved_name = |oid: ObjectId| -> String {
+        stock_dino_status_subobject_name(&actor_class)
+            .map(str::to_string)
+            .or_else(|| leaf_name(oid))
+            .unwrap_or_else(|| "MyCharacterStatusComponent".to_string())
     };
 
     if let Some(SavedObjRef::Index(idx)) = world
@@ -4100,7 +4095,7 @@ pub fn find_actor_status_subobject(
                 world.objects().is_active(direct).then_some(direct)
             });
         if let Some(status_id) = resolved {
-            let name = leaf_name(status_id).unwrap_or_else(|| "MyCharacterStatusComponent".to_string());
+            let name = resolved_name(status_id);
             let cls = status_class_name(status_id);
             return Some((status_id, name, cls));
         }
@@ -4127,7 +4122,7 @@ pub fn find_actor_status_subobject(
             })
             .unwrap_or(false);
         if cls_matches || name_matches {
-            let name = name_opt.unwrap_or_else(|| "MyCharacterStatusComponent".to_string());
+            let name = resolved_name(child);
             let cls = status_class_name(child);
             return Some((child, name, cls));
         }
@@ -4590,7 +4585,17 @@ fn register_core_ark_net_classes(
     //     Existing manual caches keep precedence (exact-index conflicts skipped);
     //     missing entries are merged in, and classes without a manual cache get
     //     their full inherited gen cache registered for decode.
-    for spec in ALL_GEN_CLASSES {
+    for spec in ALL_GEN_CLASSES.iter().chain(EXTRA_GEN_CLASSES.iter()) {
+        // Stage 151-A: mount the EXTRA generated layouts too (ShooterWeapon_*,
+        // PrimalStructureTurret/Bed/Door, ...). Classes without a manual layout get an
+        // empty RepLayout (their field handles are not in the PDB dump); the manual
+        // `ShooterWeapon` / `PrimalStructure` / etc. layouts keep precedence.
+        if !udp.net.layouts.contains_key(spec.short_name) {
+            udp.net.layouts.insert(
+                spec.short_name.to_string(),
+                RepLayout::builder(spec.short_name).build(),
+            );
+        }
         let inherited = spec.build_inherited_class_net_cache();
         if let Some(existing) = udp.net.net_caches.get_mut(spec.short_name) {
             for def in &inherited.functions {
@@ -4608,23 +4613,21 @@ fn register_core_ark_net_classes(
         }
     }
 
-    // 2c. Generic live routes for EVERY generated server RPC on EVERY class whose
-    //     inherited cache carries it (handles inherited-index dispatch on BP
-    //     subclasses). Registered first: the dedicated typed handlers below
-    //     overwrite these for the movement/chat/inventory/etc. hot paths.
-    for spec in ALL_GEN_CLASSES {
-        let inherited = spec.build_inherited_class_net_cache();
-        for def in &inherited.functions {
-            if def.direction() != RpcDirection::Server {
+    // 2c. Generic live routes for EVERY generated server RPC (own class table; inherited
+    //     native RPCs resolve through `RpcRouter`'s super-class fallback, so dedicated
+    //     typed handlers registered below on the parent class still win for subclasses).
+    for spec in ALL_GEN_CLASSES.iter().chain(EXTRA_GEN_CLASSES.iter()) {
+        for rpc in spec.rpcs {
+            if gen_rpc_direction(rpc) != RpcDirection::Server {
                 continue;
             }
             let q = Arc::clone(&rpc_queue);
             let st = Arc::clone(&client_rpc_state);
             let class_name = spec.short_name.to_string();
-            let rpc_name = def.name.clone();
+            let rpc_name = rpc.name.to_string();
             udp.net.rpc_router.register(
                 spec.short_name,
-                def.name.clone(),
+                rpc.name,
                 move |ctx, args| {
                     {
                         let mut map = st.lock().unwrap();
@@ -6225,6 +6228,7 @@ fn canonical_blueprint_package_path(stem_lower: &str) -> Option<&'static str> {
         "stego_character_bp" => Some("/Game/PrimalEarth/Dinos/Stego/Stego_Character_BP"),
         "sauropod_character_bp" => Some("/Game/PrimalEarth/Dinos/Sauropod/Sauropod_Character_BP"),
         "coel_character_bp" => Some("/Game/PrimalEarth/Dinos/Coelacanth/Coel_Character_BP"),
+        "coel_character_bp_ocean" => Some("/Game/PrimalEarth/Dinos/Coelacanth/Coel_Character_BP_Ocean"),
         "piranha_character_bp" => Some("/Game/PrimalEarth/Dinos/Piranha/Piranha_Character_BP"),
         "sarco_character_bp" => Some("/Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP"),
         "rex_character_bp" => Some("/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP"),
