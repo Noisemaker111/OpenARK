@@ -1531,7 +1531,9 @@ impl DedicatedNetServer {
                             }
                             HandshakeEvent::UpdateNetSpeed(speed) => {
                                 let client = self.clients.get_mut(&client_id).unwrap();
-                                client.conn.current_net_speed = speed;
+                                // Keep broadband/LAN rate (>= 60 KB/s, matching stock NMT_Netspeed ceiling)
+                                // so large bases never starve nearby dinos behind a 10 KB/s default.
+                                client.conn.current_net_speed = speed.max(60_000);
                             }
                             HandshakeEvent::SpawnPlayerController {
                                 steam_id,

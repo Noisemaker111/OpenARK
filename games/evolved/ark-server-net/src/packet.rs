@@ -543,7 +543,7 @@ impl NetConnection {
             channels,
             sent_times: HashMap::new(),
             packet_hashes: HashMap::new(),
-            current_net_speed: 10_000,
+            current_net_speed: 100_000,
             queued_bits: 0,
             stats: ConnectionStats::default(),
         }

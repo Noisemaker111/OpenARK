@@ -1553,7 +1553,7 @@ impl GameplayWorld {
                         .get_u32(id, world.names(), "ItemQuantity")
                         .unwrap_or(1)
                         .max(1);
-                    let mut item = PrimalItem::resource(next_item_id, class_name.clone(), qty, 100, 0.1);
+                    let mut item = PrimalItem::resource(next_item_id, class_name.clone(), qty, qty.max(100), 0.1);
                     if let Some(dur) = world.objects().get_f32(id, world.names(), "ItemDurability") {
                         item.uses_durability = true;
                         item.durability = dur;
@@ -1561,12 +1561,7 @@ impl GameplayWorld {
                     } else {
                         mark_item_default_durability(&mut item, &class_name);
                     }
-                    if let Some(rating) = world.objects().get_f32(id, world.names(), "ItemRating") {
-                        item.rating = rating;
-                    }
-                    if let Some(bp) = world.objects().get_bool(id, world.names(), "bIsBlueprint") {
-                        item.is_blueprint = bp;
-                    }
+                    populate_item_quality_and_stats_from_world(world, id, &mut item);
                     next_item_id += 1;
                     loose_items.push((id, item));
                     report.items_hydrated += 1;
@@ -1878,6 +1873,7 @@ impl GameplayWorld {
                 .filter(|&s| (0..10).contains(&s))
                 .map(|s| s as u8);
             let mut item = make_survival_item(saved_id, &cls, qty);
+            item.max_stack = item.max_stack.max(qty);
             if let Some(dur) = world.objects().get_f32(id, world.names(), "ItemDurability") {
                 item.uses_durability = true;
                 item.durability = dur;
@@ -1885,6 +1881,7 @@ impl GameplayWorld {
             } else {
                 mark_item_default_durability(&mut item, &cls);
             }
+            populate_item_quality_and_stats_from_world(world, id, &mut item);
             item_world_ids.push((item.id, id));
             items.push((item, slot));
         }
@@ -3368,18 +3365,13 @@ impl GameplayWorld {
                     })
                     .collect();
                 if !weighted.is_empty() {
-                    if weighted.len() <= 3 {
-                        return weighted
-                            .into_iter()
-                            .map(|(cls, _, qty)| (cls, qty))
-                            .collect();
-                    }
-                    // Weighted random selection (`GetWeightedRandomIndex` style): 3 rolls per hit,
-                    // summing duplicate picks so a bush gather yields Fiber + 1–2 berry types
-                    // (plus occasional rare seeds) instead of 18 simultaneous stacks.
+                    // Stock `UPrimalHarvestingComponent::GiveHarvestResources` uses
+                    // `UVictoryCore::GetWeightedRandomIndex` with per-roll variance —
+                    // never dumping every entry in the component with identical `(n)x` counts.
                     let total_w: f32 = weighted.iter().map(|(_, w, _)| *w).sum();
-                    let mut picked: Vec<(String, f32)> = Vec::with_capacity(3);
-                    for _ in 0..3 {
+                    let rolls = if matches!(node.kind, HarvestNodeKind::Bush) { 3 } else { 2 };
+                    let mut picked: Vec<(String, f32)> = Vec::with_capacity(rolls);
+                    for _ in 0..rolls {
                         let mut target = self.rng.next_f32() * total_w;
                         let mut chosen = &weighted[0];
                         for entry in &weighted {
@@ -3389,10 +3381,12 @@ impl GameplayWorld {
                             }
                             target -= entry.1;
                         }
+                        let jitter = 0.45 + self.rng.next_f32() * 0.85;
+                        let amt = (chosen.2 * jitter).max(0.2);
                         if let Some(existing) = picked.iter_mut().find(|(c, _)| *c == chosen.0) {
-                            existing.1 += chosen.2;
+                            existing.1 += amt;
                         } else {
-                            picked.push((chosen.0.clone(), chosen.2));
+                            picked.push((chosen.0.clone(), amt));
                         }
                     }
                     return picked;
@@ -5379,6 +5373,39 @@ fn world_small_u32(world: &World, id: ObjectId, prop_name: &str) -> Option<u32> 
         2 => Some(u32::from(u16::from_le_bytes([b[0], b[1]]))),
         4 => Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
         _ => None,
+    }
+}
+
+/// Copies saved quality tier (`ItemQualityIndex`), `ItemRating`, rolled stat array
+/// (`ItemStatValues[0..8]`), blueprint flag, and custom name from an `.ark` `UPrimalItem`
+/// object onto a live [`PrimalItem`] so Ramshackle/Apprentice/Journeyman/Mastercraft/Ascendant
+/// gear keeps its real damage %, armor %, durability %, and quality color on the wire.
+fn populate_item_quality_and_stats_from_world(world: &World, id: ObjectId, item: &mut PrimalItem) {
+    if let Some(rating) = world.objects().get_f32(id, world.names(), "ItemRating") {
+        item.rating = rating;
+    }
+    if let Some(q) = world_small_u32(world, id, "ItemQualityIndex") {
+        item.quality_index = Some(q.min(u8::MAX as u32) as u8);
+    }
+    for (si, slot) in item.stat_values.iter_mut().enumerate() {
+        if let Some(p) = world
+            .objects()
+            .find_property(id, world.names(), "ItemStatValues", si as i32)
+        {
+            let b = world.objects().property_bytes(&p);
+            *slot = match b.len() {
+                2 => u16::from_le_bytes([b[0], b[1]]),
+                4 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]).min(u16::MAX as u32) as u16,
+                1 => u16::from(b[0]),
+                _ => 0,
+            };
+        }
+    }
+    if let Some(name) = world.objects().get_str(id, world.names(), "CustomItemName") {
+        item.custom_name = name;
+    }
+    if let Some(bp) = world.objects().get_bool(id, world.names(), "bIsBlueprint") {
+        item.is_blueprint = bp;
     }
 }
 

@@ -278,6 +278,8 @@ fn cmd_inspect(path: &str, near: Option<[f32; 3]>) -> Result<(), String> {
         }
     };
     let mut tamed: Vec<(f32, u32, String, String, [f32; 3], i32)> = Vec::new();
+    let mut wild_near: Vec<(f32, u32, String, [f32; 3])> = Vec::new();
+    let mut quality_items: Vec<(u32, String, u8, f32, [u16; 8])> = Vec::new();
     let mut inv_items: HashMap<ark_world::ObjectId, Vec<String>> = HashMap::new();
     for id in world.objects().iter_ids() {
         if let Some(ark_world::store::SavedObjRef::Index(idx)) =
@@ -292,6 +294,33 @@ fn cmd_inspect(path: &str, near: Option<[f32; 3]>) -> Result<(), String> {
                 .unwrap_or_default();
             let qty = world.objects().get_u32(id, world.names(), "ItemQuantity").unwrap_or(1);
             inv_items.entry(owner).or_default().push(format!("{icls}x{qty}"));
+            let qidx = world
+                .objects()
+                .find_property(id, world.names(), "ItemQualityIndex", 0)
+                .map(|p| {
+                    let b = world.objects().property_bytes(&p);
+                    if b.len() == 1 { b[0] } else if b.len() == 4 { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u8 } else { 0 }
+                })
+                .unwrap_or(0);
+            let rating = world.objects().get_f32(id, world.names(), "ItemRating").unwrap_or(0.0);
+            let mut stats = [0u16; 8];
+            let mut any_stat = false;
+            for (si, slot) in stats.iter_mut().enumerate() {
+                if let Some(p) = world.objects().find_property(id, world.names(), "ItemStatValues", si as i32) {
+                    let b = world.objects().property_bytes(&p);
+                    let n = match b.len() {
+                        2 => u16::from_le_bytes([b[0], b[1]]),
+                        4 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]).min(u16::MAX as u32) as u16,
+                        1 => u16::from(b[0]),
+                        _ => 0,
+                    };
+                    if n > 0 { any_stat = true; }
+                    *slot = n;
+                }
+            }
+            if qidx > 0 || rating > 0.0 || any_stat {
+                quality_items.push((id.index, icls, qidx, rating, stats));
+            }
         }
     }
     let mut containers: Vec<(f32, u32, String, [f32; 3], Vec<String>)> = Vec::new();
@@ -302,10 +331,15 @@ fn cmd_inspect(path: &str, near: Option<[f32; 3]>) -> Result<(), String> {
             .map(|c| world.names().resolve(c))
             .unwrap_or_default();
         let team = world.objects().get_i32(id, world.names(), "TargetingTeam").unwrap_or(0);
-        if world.objects().kind_of(id) == Some(ObjectKind::Dino) && team >= 50_000 {
+        if world.objects().kind_of(id) == Some(ObjectKind::Dino) {
             let loc = world.objects().location_of(id).unwrap_or([0.0; 6]);
-            let tname = world.objects().get_str(id, world.names(), "TamedName").unwrap_or_default();
-            tamed.push((dist_of(loc), id.index, cls, tname, [loc[0], loc[1], loc[2]], team));
+            let d = dist_of(loc);
+            if team >= 50_000 {
+                let tname = world.objects().get_str(id, world.names(), "TamedName").unwrap_or_default();
+                tamed.push((d, id.index, cls, tname, [loc[0], loc[1], loc[2]], team));
+            } else if d <= 24_000.0 {
+                wild_near.push((d, id.index, cls, [loc[0], loc[1], loc[2]]));
+            }
         } else if world.objects().kind_of(id) == Some(ObjectKind::Structure)
             && let Some(ark_world::store::SavedObjRef::Index(inv_idx)) =
                 world.objects().get_obj_ref(id, world.names(), "MyInventoryComponent")
@@ -326,6 +360,18 @@ fn cmd_inspect(path: &str, near: Option<[f32; 3]>) -> Result<(), String> {
             "  oid={idx} dist={d:.0}cm team={team} cls={cls} name={name:?} pos=[{:.0},{:.0},{:.0}]",
             loc[0], loc[1], loc[2]
         );
+    }
+    wild_near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    println!("=== WILD DINOS WITHIN 240m ({}, top 20) ===", wild_near.len());
+    for (d, idx, cls, loc) in wild_near.iter().take(20) {
+        println!(
+            "  oid={idx} dist={d:.0}cm cls={cls} pos=[{:.0},{:.0},{:.0}]",
+            loc[0], loc[1], loc[2]
+        );
+    }
+    println!("=== QUALITY/STAT ITEMS ({}, top 15) ===", quality_items.len());
+    for (idx, cls, q, r, st) in quality_items.iter().take(15) {
+        println!("  oid={idx} q={q} rating={r:.2} stats={st:?} cls={cls}");
     }
     containers.sort_by(|a, b| a.0.total_cmp(&b.0));
     println!("=== POPULATED CONTAINERS ({}, top 15 nearest) ===", containers.len());
