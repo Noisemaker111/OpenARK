@@ -3283,10 +3283,18 @@ impl BootedServer {
                     }
                 } else if let Some(item) = item_clone {
                     let class_name = item.class_name.clone();
+                    let cooked_effect =
+                        self.gameplay.resolve_consumable_deltas(&class_name).map(|d| ConsumableEffect {
+                            health_delta: d[0],
+                            stamina_delta: d[1],
+                            torpor_delta: d[2],
+                            food_delta: d[4],
+                            water_delta: d[5],
+                        });
                     if item_class_is_structure(&class_name) {
                         // Placement preview only: structure items are consumed by
                         // `ServerRequestPlaceStructure`, never by UseItem and never equipped.
-                    } else if let Some(effect) = consumable_effect_for_class(&class_name) {
+                    } else if let Some(effect) = cooked_effect.or_else(|| consumable_effect_for_class(&class_name)) {
                         let before = snapshot_inventory_items(&self.gameplay, connection_id);
                         let world_time = self.world.clock().world_time_seconds();
                         let mut consumed = false;
@@ -3412,10 +3420,9 @@ impl BootedServer {
                     // target in reach, so the press harvests the nearest cooked
                     // foliage node (berries/fiber/stone + XP + stamina + weight),
                     // replicating each granted item like a melee harvest.
+                    let before_inv = snapshot_inventory_items(&self.gameplay, connection_id);
                     let outcome = self.gameplay.gather_foliage(&self.world, connection_id);
-                    if let MeleeHarvestOutcome::Harvested { items_added } = outcome
-                        && let Some(g) = net.player_guids.get(&connection_id).copied()
-                    {
+                    if let MeleeHarvestOutcome::Harvested { .. } = outcome {
                         let world_time = self.world.clock().world_time_seconds();
                         if let Some(p) = self.gameplay.players.get(&connection_id) {
                             net.sync_player_status(
@@ -3424,18 +3431,13 @@ impl BootedServer {
                                 p.inventory.total_weight(),
                             );
                         }
-                        for item in items_added {
-                            if let Some(info) = net.build_item_net_info(&item, None, world_time) {
-                                let _ = net.udp.net.send_client_add_actor_item(
-                                    connection_id,
-                                    g.player_controller,
-                                    g.inventory_component,
-                                    info,
-                                    false,
-                                    true,
-                                );
-                            }
-                        }
+                        send_inventory_ui_delta(
+                            net,
+                            &self.gameplay,
+                            connection_id,
+                            &before_inv,
+                            world_time,
+                        );
                     }
                     return Ok(());
                 };
@@ -3618,6 +3620,7 @@ impl BootedServer {
                     });
                 let route = weapon_fire_route(equipped_class.as_deref(), alt_fire);
                 if route == WeaponFireRoute::Melee {
+                    let before_inv = snapshot_inventory_items(&self.gameplay, connection_id);
                     let outcome = self
                         .gameplay
                         .perform_melee_or_harvest(&mut self.world, connection_id);
@@ -3627,44 +3630,30 @@ impl BootedServer {
                     }
                     if let Some(g) = net.player_guids.get(&connection_id).copied() {
                         match outcome {
-                            MeleeHarvestOutcome::HitDino { loot_added, .. } => {
-                                for item in loot_added {
-                                    if let Some(info) =
-                                        net.build_item_net_info(&item, None, world_time)
-                                    {
-                                        let _ = net.udp.net.send_client_add_actor_item(
-                                            connection_id,
-                                            g.player_controller,
-                                            g.inventory_component,
-                                            info,
-                                            false,
-                                            true,
-                                        );
-                                    }
-                                }
+                            MeleeHarvestOutcome::HitDino { .. } => {
+                                send_inventory_ui_delta(
+                                    net,
+                                    &self.gameplay,
+                                    connection_id,
+                                    &before_inv,
+                                    world_time,
+                                );
                                 net.sync_nearby_world_actors(&self.world, &self.gameplay);
                             }
-                            MeleeHarvestOutcome::Harvested { items_added } => {
+                            MeleeHarvestOutcome::Harvested { .. } => {
                                 let _ = net.udp.net.send_client_rpc(
                                     connection_id,
                                     g.character,
                                     "ClientPlayHarvestAnim",
                                     &[],
                                 );
-                                for item in items_added {
-                                    if let Some(info) =
-                                        net.build_item_net_info(&item, None, world_time)
-                                    {
-                                        let _ = net.udp.net.send_client_add_actor_item(
-                                            connection_id,
-                                            g.player_controller,
-                                            g.inventory_component,
-                                            info,
-                                            false,
-                                            true,
-                                        );
-                                    }
-                                }
+                                send_inventory_ui_delta(
+                                    net,
+                                    &self.gameplay,
+                                    connection_id,
+                                    &before_inv,
+                                    world_time,
+                                );
                             }
                             MeleeHarvestOutcome::NoEffect => {}
                         }
@@ -4880,6 +4869,7 @@ impl BootedServer {
                     // Stock `ShooterCharacter::ServerCheckDrinkingWater_Implementation`:
                     // refill Water to 100% when in/near water and ratio <= 0.97; on dry land
                     // route the `E` press to gathering a nearby foliage node.
+                    let before_inv = snapshot_inventory_items(&self.gameplay, connection_id);
                     match self.gameplay.check_drinking_water(&self.world, connection_id) {
                         DrinkingWaterOutcome::Refilled { .. } => {
                             if let Some(p) = self.gameplay.players.get(&connection_id) {
@@ -4890,7 +4880,7 @@ impl BootedServer {
                                 );
                             }
                         }
-                        DrinkingWaterOutcome::Harvested { items_added } => {
+                        DrinkingWaterOutcome::Harvested { .. } => {
                             let world_time = self.world.clock().world_time_seconds();
                             if let Some(p) = self.gameplay.players.get(&connection_id) {
                                 net.sync_player_status(
@@ -4906,21 +4896,14 @@ impl BootedServer {
                                     "ClientPlayHarvestAnim",
                                     &[],
                                 );
-                                for item in items_added {
-                                    if let Some(info) =
-                                        net.build_item_net_info(&item, None, world_time)
-                                    {
-                                        let _ = net.udp.net.send_client_add_actor_item(
-                                            connection_id,
-                                            g.player_controller,
-                                            g.inventory_component,
-                                            info,
-                                            false,
-                                            true,
-                                        );
-                                    }
-                                }
                             }
+                            send_inventory_ui_delta(
+                                net,
+                                &self.gameplay,
+                                connection_id,
+                                &before_inv,
+                                world_time,
+                            );
                         }
                         DrinkingWaterOutcome::NoEffect => {}
                     }
