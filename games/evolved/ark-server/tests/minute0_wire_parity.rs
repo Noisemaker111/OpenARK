@@ -303,8 +303,7 @@ fn wire_replication_fresh_player_state_weight_fists_rain_and_dino_status() {
         p.engram_points_remaining + 3,
         p.engram_points_remaining,
         &p.unlocked_engrams.clone(),
-        1,
-        25_200.0,
+        Some((1, 25_200.0)),
         team,
     );
     match actor_prop(&srv, guids.player_state, "EngramItemBlueprints") {

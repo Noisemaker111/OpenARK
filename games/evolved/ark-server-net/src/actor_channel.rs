@@ -308,6 +308,8 @@ pub struct ActorChannel {
     pub opened: bool,
     pub dormant: bool,
     pub rep_state: RepState,
+    /// Last `ReplicatedActor::change_gen` diffed on this channel (`0` = never / forced dirty).
+    pub last_replicated_gen: u64,
 }
 
 impl ActorChannel {
@@ -319,6 +321,7 @@ impl ActorChannel {
             opened: false,
             dormant: false,
             rep_state: RepState::new(layout),
+            last_replicated_gen: 0,
         }
     }
 

@@ -1147,8 +1147,8 @@ impl LiveDispatchers {
 
         // Stage 88.58/151-A: `ServerRequestDinoOrderGroups` (no wire params) reaches the live
         // dispatchers. One `OrderGroupSet` event triggers `ClientRefreshDinoOrderGroup`,
-        // which `DedicatedNetServer::send_client_rpc` expands into stock's full 20-group
-        // refresh burst (`groupIndex=0..=19`, clean empty data).
+        // which `DedicatedNetServer::send_client_rpc` expands into stock's 10-group
+        // refresh burst (`groupIndex=0..=9`, clean empty data).
         if rpc_name == "ServerRequestDinoOrderGroups" {
             self.outbound.push_back((
                 connection_id,
@@ -3667,6 +3667,7 @@ impl NetworkRuntime {
     /// `TotalEngramPoints`/`FreeEngramPoints`, and the dynamic `MyPlayerDataStruct`
     /// fields (UniqueID, level/XP/engram totals, spawn day) — Stage 149-D.
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub fn sync_player_state(
         &mut self,
         connection_id: u32,
@@ -3678,8 +3679,7 @@ impl NetworkRuntime {
         total_engram_points: i32,
         free_engram_points: i32,
         unlocked_engrams: &[String],
-        spawn_day_number: i32,
-        spawn_day_time: f32,
+        spawn_day: Option<(i32, f32)>,
         targeting_team: i32,
     ) {
         let Some(g) = self.player_guids.get(&connection_id).copied() else {
@@ -3748,16 +3748,18 @@ impl NetworkRuntime {
             "MyPlayerDataStruct.PlayerState_PurchasedEngramPoints",
             PropValue::Int32(purchased),
         );
-        self.udp.net.set_actor_property(
-            ps,
-            "MyPlayerDataStruct.SpawnDayNumber",
-            PropValue::Int32(spawn_day_number),
-        );
-        self.udp.net.set_actor_property(
-            ps,
-            "MyPlayerDataStruct.SpawnDayTime",
-            PropValue::Float(spawn_day_time),
-        );
+        if let Some((spawn_day_number, spawn_day_time)) = spawn_day {
+            self.udp.net.set_actor_property(
+                ps,
+                "MyPlayerDataStruct.SpawnDayNumber",
+                PropValue::Int32(spawn_day_number),
+            );
+            self.udp.net.set_actor_property(
+                ps,
+                "MyPlayerDataStruct.SpawnDayTime",
+                PropValue::Float(spawn_day_time),
+            );
+        }
         self.udp.net.set_actor_property(ps, "MyPlayerDataStruct.bFirstSpawned", PropValue::Bool(true));
     }
 
@@ -6181,11 +6183,24 @@ fn register_core_ark_net_classes(
 
 /// Last-resort `bUseItemStats` guess for classes whose cooked package is unreachable from the
 /// mounted roots (Stage 140: proven wrong against live CDOs for `*NoStats` weapons, S+ tools,
-/// and saddle-named structures — used only when [`crate::item_cdo`] cannot resolve the class).
+/// water containers, and saddle-named structures — used only when [`crate::item_cdo`] cannot
+/// resolve the class). NEVER infer `bUseItemStats` from `item.uses_durability`: water jars,
+/// waterskins, canteens, and some torches have durability with `bUseItemStats = false`, and
+/// flipping `use_item_stats` shifts `FItemNetInfo::NetSerialize` by 8 bits (causing client
+/// `ReceivedBunch_WrappedNet FAILED`).
 fn heuristic_use_item_stats(item: &ark_gameplay::inventory::PrimalItem) -> bool {
     let lower = item.class_name.to_ascii_lowercase();
-    item.uses_durability
-        || lower.contains("weapon")
+    if lower.contains("structure")
+        || lower.contains("primalitemskin")
+        || lower.contains("costume")
+        || lower.contains("primalitemammo")
+        || lower.contains("water")
+        || lower.contains("canteen")
+        || lower.contains("nostats")
+    {
+        return false;
+    }
+    lower.contains("weapon")
         || lower.contains("armor")
         || lower.contains("saddle")
         || lower.contains("tool")
@@ -7030,5 +7045,28 @@ mod tests {
         );
 
         srv.a2s.stop();
+    }
+
+    #[test]
+    fn heuristic_use_item_stats_regression_mammoth_water_ammo_skin() {
+        let mk = |cls: &str, dur: bool| {
+            let mut it = ark_gameplay::inventory::PrimalItem::resource(1, cls.to_string(), 1, 1, 1.0);
+            it.uses_durability = dur;
+            it.durability = if dur { 100.0 } else { 0.0 };
+            it.max_durability = it.durability;
+            it
+        };
+        // "mAMMOth" must never trip an ammo exclusion; saddles inherit bUseItemStats=true.
+        assert!(heuristic_use_item_stats(&mk("PrimalItemArmor_MammothSaddle_C", false)));
+        assert!(heuristic_use_item_stats(&mk("PrimalItemArmor_HideBoots_C", true)));
+        assert!(heuristic_use_item_stats(&mk("PrimalItem_WeaponCrossbow_C", true)));
+        // Water containers have durability but bUseItemStats=false.
+        assert!(!heuristic_use_item_stats(&mk("PrimalItemConsumable_WaterJarCraftable_C", true)));
+        assert!(!heuristic_use_item_stats(&mk("PrimalItemConsumable_WaterskinCraftable_C", true)));
+        assert!(!heuristic_use_item_stats(&mk("PrimalItemConsumable_CanteenCraftable_C", true)));
+        // Real ammo, skins, and structures never have item stats.
+        assert!(!heuristic_use_item_stats(&mk("PrimalItemAmmo_ArrowStone_C", false)));
+        assert!(!heuristic_use_item_stats(&mk("PrimalItemSkin_BoneHelmet_C", false)));
+        assert!(!heuristic_use_item_stats(&mk("PrimalItemStructure_Bed_Simple_C", false)));
     }
 }

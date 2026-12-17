@@ -279,7 +279,7 @@ fn post_join_props_status_and_20_clean_order_groups_on_wire() {
     let char_actor = srv.udp.net.actors.get(&guids.character).expect("character actor");
     let char_layout = srv.udp.net.layouts.get(&char_actor.class_name).unwrap();
     let prop = |name: &str| char_layout.get_by_name(&char_actor.properties, name).cloned();
-    assert_eq!(prop("bPlaySpawnAnim"), Some(PropValue::Bool(true)));
+    assert_eq!(prop("bPlaySpawnAnim"), Some(PropValue::Bool(false)));
     assert_eq!(prop("PlatformProfileName"), Some(PropValue::Str("PostJoinTester".into())));
     assert_eq!(prop("UniqueNetIdTypeHash"), Some(PropValue::UInt32(steam_id as u32)));
     assert_eq!(prop("PercentOfFullFacialHairGrowth"), Some(PropValue::Float(0.0)));
@@ -368,7 +368,7 @@ fn post_join_props_status_and_20_clean_order_groups_on_wire() {
         }
     }
     order_groups.sort_by_key(|(idx, _, _)| *idx);
-    assert_eq!(order_groups.len(), 20, "must emit all 20 order groups, got {order_groups:?}");
+    assert_eq!(order_groups.len(), 10, "must emit stock's 10 order groups (0..=9; >=10 crashes client), got {order_groups:?}");
     let empty_group = PropValue::Struct(vec![
         PropValue::Str(String::new()),
         PropValue::Array(Vec::new()),
@@ -376,6 +376,7 @@ fn post_join_props_status_and_20_clean_order_groups_on_wire() {
     ]);
     for (expected_idx, (idx, data, selected)) in order_groups.iter().enumerate() {
         assert_eq!(*idx, expected_idx as i32);
+        assert!(*idx < 10, "groupIndex >= 10 overflows ShooterGame's 10-slot TameOrderingGroups");
         assert_eq!(data, &empty_group, "empty group {idx} must be [\"\", [], []]");
         assert_eq!(*selected, 0);
     }

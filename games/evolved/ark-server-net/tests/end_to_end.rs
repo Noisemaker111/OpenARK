@@ -648,11 +648,12 @@ fn end_to_end_handshake_replication_rpcs_and_packet_loss_recovery() {
     assert_eq!(client_pc_props[2], PropValue::Byte(3), "PC RemoteRole swapped to Authority");
 
     // 5. Delta property update: mutate Dodo health & append item to InventoryIds.
-    {
-        let dodo = server.actors.get_mut(&dodo_guid).unwrap();
-        dodo.properties[0] = PropValue::Float(85.5);
-        dodo.properties[2] = PropValue::Array(vec![PropValue::Int32(101), PropValue::Int32(202), PropValue::Int32(303)]);
-    }
+    server.set_actor_property(dodo_guid, "Health", PropValue::Float(85.5));
+    server.set_actor_property(
+        dodo_guid,
+        "InventoryIds",
+        PropValue::Array(vec![PropValue::Int32(101), PropValue::Int32(202), PropValue::Int32(303)]),
+    );
     sim_t += 0.1;
     let delta_pkts = server.tick_replicate(0.1, sim_t).unwrap();
     let mut rep_notifies = Vec::new();

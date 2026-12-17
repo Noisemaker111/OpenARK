@@ -54,7 +54,7 @@ fn sync_player_state_to_net(
     net: &mut crate::net_bridge::NetworkRuntime,
     gameplay: &GameplayWorld,
     connection_id: u32,
-    world_time: f64,
+    spawn_world_time: Option<f64>,
 ) {
     let Some(p) = gameplay.players.get(&connection_id) else {
         return;
@@ -71,8 +71,11 @@ fn sync_player_state_to_net(
         .map(|c| crate::gameplay_world::engram_points_cost(c))
         .sum();
     let free = p.engram_points_remaining.max(0);
-    let spawn_day_number = ((world_time.max(0.0) / 2880.0).floor() as i32) + 1;
-    let spawn_day_time = (43_200.0 + (world_time.max(0.0) * 30.0) % 14_400.0) as f32;
+    let spawn_day = spawn_world_time.map(|world_time| {
+        let spawn_day_number = ((world_time.max(0.0) / 2880.0).floor() as i32) + 1;
+        let spawn_day_time = (43_200.0 + (world_time.max(0.0) * 30.0) % 14_400.0) as f32;
+        (spawn_day_number, spawn_day_time)
+    });
     net.sync_player_state(
         connection_id,
         player_data_id,
@@ -83,8 +86,7 @@ fn sync_player_state_to_net(
         free + purchased,
         free,
         &p.unlocked_engrams.clone(),
-        spawn_day_number,
-        spawn_day_time,
+        spawn_day,
         p.targeting_team,
     );
 }
@@ -1064,7 +1066,7 @@ impl BootedServer {
                 }
             }
 
-            self.sync_live_state_to_net();
+            self.sync_live_state_to_net(tick_num);
 
             // While paused/told for handover, silence A2S so reconnecting clients wait for the
             // incoming server to bind the query port instead of hitting our outgoing server.
@@ -1664,7 +1666,7 @@ impl BootedServer {
         }
         // Stage 149-D: replicate live PlayerState (EngramItemBlueprints + dynamic
         // MyPlayerDataStruct) for every join, restored or fresh.
-        sync_player_state_to_net(net, &self.gameplay, connection_id, self.world.clock().world_time_seconds());
+        sync_player_state_to_net(net, &self.gameplay, connection_id, Some(self.world.clock().world_time_seconds()));
         if restored.is_none() {
             // Fresh survivor: stock keeps them in Character Creation
             // (`ClientShowCharacterCreationUI(bShowDownloadCharacter=false)`) until
@@ -2434,7 +2436,7 @@ impl BootedServer {
                     );
                     // Stage 149-D: immediately replicate updated EngramItemBlueprints +
                     // engram-point totals; persisted to `.arkprofile` on save/disconnect.
-                    sync_player_state_to_net(net, &self.gameplay, connection_id, sim_now);
+                    sync_player_state_to_net(net, &self.gameplay, connection_id, None);
                     let _ = net.udp.net.replicate_actor_for_client(
                         connection_id,
                         g.player_state,
@@ -2564,7 +2566,7 @@ impl BootedServer {
                         p.engram_points_remaining +=
                             crate::gameplay_world::engram_points_gain_for_level(new_level);
                         net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
-                        sync_player_state_to_net(net, &self.gameplay, connection_id, sim_now);
+                        sync_player_state_to_net(net, &self.gameplay, connection_id, None);
                     }
                 }
             }
@@ -3321,7 +3323,7 @@ impl BootedServer {
                                         cls_guid,
                                         false,
                                     );
-                                    sync_player_state_to_net(net, &self.gameplay, connection_id, sim_now);
+                                    sync_player_state_to_net(net, &self.gameplay, connection_id, None);
                                     let _ = net.udp.net.replicate_actor_for_client(
                                         connection_id,
                                         g.player_state,
@@ -4041,26 +4043,25 @@ impl BootedServer {
                                 "ClientSendFolderData",
                                 &[PropValue::Object(g.inventory_component), PropValue::Array(vec![])],
                             );
-                            // Fresh survivor has no populated dino order groups: send 20 clean
-                            // empty groups 0..=19 (never invented "Group N" / "Dino N" entries).
-                            for group_index in 0..20 {
-                                let group_data = PropValue::Struct(vec![
-                                    PropValue::Str(String::new()),
-                                    PropValue::Array(Vec::new()),
-                                    PropValue::Array(Vec::new()),
-                                ]);
-                                let _ = net.send_stock_client_rpc(
-                                    connection_id,
-                                    g.player_state,
-                                    "ShooterPlayerState",
-                                    "ClientRefreshDinoOrderGroup",
-                                    &[
-                                        PropValue::Int32(group_index),
-                                        group_data,
-                                        PropValue::Int32(0),
-                                    ],
-                                );
-                            }
+                            // Fresh survivor has no populated dino order groups: `send_client_rpc`
+                            // expands one `ClientRefreshDinoOrderGroup` call into stock's 10 clean
+                            // empty groups 0..=9 (stock only has 10 slots; >=10 crashes client).
+                            let group_data = PropValue::Struct(vec![
+                                PropValue::Str(String::new()),
+                                PropValue::Array(Vec::new()),
+                                PropValue::Array(Vec::new()),
+                            ]);
+                            let _ = net.send_stock_client_rpc(
+                                connection_id,
+                                g.player_state,
+                                "ShooterPlayerState",
+                                "ClientRefreshDinoOrderGroup",
+                                &[
+                                    PropValue::Int32(0),
+                                    group_data,
+                                    PropValue::Int32(0),
+                                ],
+                            );
                             net.udp
                                 .net
                                 .set_actor_property(g.character, "bPlaySpawnAnim", PropValue::Bool(true));
@@ -4075,7 +4076,7 @@ impl BootedServer {
                             let carried = p.inventory.total_weight();
                             net.sync_player_status(connection_id, &p.status, carried);
                         }
-                        sync_player_state_to_net(net, &self.gameplay, connection_id, sim_now);
+                        sync_player_state_to_net(net, &self.gameplay, connection_id, Some(sim_now));
                     }
                     return Ok(());
                 }
@@ -4320,22 +4321,30 @@ impl BootedServer {
         }
     }
 
-    fn sync_live_state_to_net(&mut self) {
+    fn sync_live_state_to_net(&mut self, tick_num: u64) {
         let Some(ref mut net) = self.network else {
             return;
         };
         let world_time = self.world.clock().world_time_seconds();
-        // Stage 149-D: dynamic GameState counts/framerate/UTC + live rain flag.
-        net.update_game_state(
-            world_time,
-            self.gameplay.dino_stubs.len() as i32,
-            self.gameplay.active_dinos.len() as i32,
-            self.launch.tick_hz as f32,
-        );
-        net.sync_day_cycle_rain(self.gameplay.is_raining);
-        let mut player_cids = Vec::with_capacity(self.gameplay.players.len());
+        let hz = (self.launch.tick_hz.round() as u64).max(1);
+        let periodic_10hz = tick_num.is_multiple_of((hz / 10).max(1));
+        let periodic_2hz = tick_num.is_multiple_of((hz / 2).max(1));
+        // Stage 149-D: dynamic GameState counts/framerate/UTC + live rain flag (at ~10 Hz).
+        if periodic_10hz {
+            net.update_game_state(
+                world_time,
+                self.gameplay.dino_stubs.len() as i32,
+                self.gameplay.active_dinos.len() as i32,
+                self.launch.tick_hz as f32,
+            );
+            net.sync_day_cycle_rain(self.gameplay.is_raining);
+        }
+        let mut player_cids = if periodic_10hz {
+            Vec::with_capacity(self.gameplay.players.len())
+        } else {
+            Vec::new()
+        };
         for p in self.gameplay.players.values() {
-            player_cids.push(p.connection_id);
             let loc = p.movement.location;
             let vel = p.movement.velocity;
             let rot = p.movement.rotation;
@@ -4356,14 +4365,22 @@ impl BootedServer {
             if let Some(c) = net.udp.net.clients.get_mut(&p.connection_id) {
                 c.viewer.location = net_loc;
             }
-            net.sync_player_status(p.connection_id, &p.status, p.inventory.total_weight());
+            if periodic_10hz {
+                player_cids.push(p.connection_id);
+                net.sync_player_status(p.connection_id, &p.status, p.inventory.total_weight());
+            }
         }
-        // PlayerState (engrams + dynamic PlayerDataStruct) follows the same tick sync.
-        for cid in player_cids {
-            sync_player_state_to_net(net, &self.gameplay, cid, world_time);
+        if periodic_10hz {
+            // PlayerState (engrams + dynamic PlayerDataStruct) + nearby actors at ~10 Hz
+            // (event handlers already push immediately on join/respawn/level-up/engram/harvest).
+            for cid in player_cids {
+                sync_player_state_to_net(net, &self.gameplay, cid, None);
+            }
+            net.sync_nearby_world_actors(&self.world, &self.gameplay);
         }
-        net.sync_nearby_world_actors(&self.world, &self.gameplay);
-        net.sync_a2s(world_time);
+        if periodic_2hz {
+            net.sync_a2s(world_time);
+        }
     }
 }
 

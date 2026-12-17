@@ -54,6 +54,10 @@ pub struct ReplicatedActor {
     pub rotation: Rotator,
     pub properties: Vec<PropValue>,
     pub subobjects: Vec<ReplicatedSubobject>,
+    /// Monotonic generation bumped whenever any actor/subobject property value changes
+    /// or a subobject is attached; lets open `ActorChannel`s skip O(N) property diffs
+    /// when nothing mutated since the last replication.
+    pub change_gen: u64,
 }
 
 /// Configuration for the stock UE 4.5 / ARK post-`NMT_Join` initial actor-channel sequence.
@@ -304,6 +308,7 @@ impl DedicatedNetServer {
                 rotation,
                 properties,
                 subobjects: Vec::new(),
+                change_gen: 1,
             },
         );
         Ok(guid)
@@ -341,6 +346,7 @@ impl DedicatedNetServer {
             stably_named,
             properties,
         });
+        actor.change_gen = actor.change_gen.wrapping_add(1).max(1);
         Ok(sub_guid)
     }
 
@@ -357,7 +363,11 @@ impl DedicatedNetServer {
         let Some(layout) = self.layouts.get(&actor.class_name) else {
             return false;
         };
-        layout.set_by_name(&mut actor.properties, prop_name, value)
+        let (found, changed) = layout.set_by_name_changed(&mut actor.properties, prop_name, value);
+        if changed {
+            actor.change_gen = actor.change_gen.wrapping_add(1).max(1);
+        }
+        found
     }
 
     /// Sets a replicated property by name on a subobject attached to `actor_guid`.
@@ -377,7 +387,11 @@ impl DedicatedNetServer {
         let Some(layout) = self.layouts.get(&sub.class_name) else {
             return false;
         };
-        layout.set_by_name(&mut sub.properties, prop_name, value)
+        let (found, changed) = layout.set_by_name_changed(&mut sub.properties, prop_name, value);
+        if changed {
+            actor.change_gen = actor.change_gen.wrapping_add(1).max(1);
+        }
+        found
     }
 
     /// Spawns the 3 world singletons replicated first after `NMT_Join`:
@@ -434,6 +448,7 @@ impl DedicatedNetServer {
         if let Some(gs) = self.actors.get_mut(&game_state) {
             gs.meta.always_relevant = true;
             gs.meta.net_priority = 9.0;
+            gs.meta.net_update_frequency = 2.0;
         }
         self.set_actor_property(game_state, "Role", PropValue::Byte(3));
         self.set_actor_property(game_state, "RemoteRole", PropValue::Byte(1));
@@ -650,7 +665,9 @@ impl DedicatedNetServer {
         self.set_actor_property(character, "ReplicatedMovementMode", PropValue::Byte(1));
         self.set_actor_property(character, "bIsSleeping", PropValue::Bool(false));
         self.set_actor_property(character, "bIsDead", PropValue::Bool(false));
-        self.set_actor_property(character, "bPlaySpawnAnim", PropValue::Bool(true));
+        // Never leave `bPlaySpawnAnim = true` stuck on the pawn: the client keeps
+        // `UPlayerHUDUI::bExtraHide = true` and blocks `TryAccessInventory` while it is true.
+        self.set_actor_property(character, "bPlaySpawnAnim", PropValue::Bool(false));
         self.set_actor_property(character, "bPlayFirstSpawnAnim", PropValue::Bool(false));
         self.set_actor_property(character, "bIsConnected", PropValue::Bool(true));
         self.set_actor_property(
@@ -823,12 +840,6 @@ impl DedicatedNetServer {
             "ClientSetViewTarget",
             &[PropValue::Object(character), default_transition],
         );
-        let _ = self.send_client_rpc(
-            cid,
-            pc,
-            "ClientNotifyRespawned",
-            &[PropValue::Object(character), PropValue::Bool(true)],
-        );
         // Stock sends this on the possessed pawn actor (`AShooterCharacter`).
         if self
             .net_caches
@@ -898,6 +909,7 @@ impl DedicatedNetServer {
             && let Some(layout) = self.layouts.get(&class_name)
         {
             channel.rep_state = RepState::new(layout);
+            channel.last_replicated_gen = 0;
         }
     }
 
@@ -1028,6 +1040,13 @@ impl DedicatedNetServer {
             .clients
             .get_mut(&cid)
             .ok_or_else(|| format!("client {cid} not found"))?;
+        if let Some(ch) = c.actor_channels.get(&actor.guid)
+            && ch.opened
+            && ch.last_replicated_gen == actor.change_gen
+        {
+            self.scheduler.record_replicated(cid, actor.guid, now_secs);
+            return Ok(Vec::new());
+        }
         if !c.actor_channels.contains_key(&actor.guid) {
             c.alloc_actor_channel(actor.guid, layout);
         }
@@ -1070,6 +1089,7 @@ impl DedicatedNetServer {
             &mut c.package_map,
             &self.guid_cache,
         )?;
+        ch.last_replicated_gen = actor.change_gen;
         drop(sub_inputs);
         for (sub, shadow) in actor.subobjects.iter().zip(sub_shadows) {
             c.subobject_rep_states.insert(sub.guid, shadow);
@@ -1660,37 +1680,29 @@ impl DedicatedNetServer {
             };
             g
         };
-        let (class_name, sub_classes): (String, HashMap<NetworkGuid, String>) =
-            match self.actors.get(&actor_guid) {
-                Some(a) => (
-                    a.class_name.clone(),
-                    a.subobjects
-                        .iter()
-                        .map(|s| (s.guid, s.class_name.clone()))
-                        .collect(),
-                ),
-                None => return Ok(()),
-            };
+        let Some(actor) = self.actors.get(&actor_guid) else {
+            return Ok(());
+        };
+        let class_name = actor.class_name.as_str();
         let layout = self
             .layouts
-            .get(&class_name)
-            .ok_or_else(|| format!("missing RepLayout for {class_name}"))?
-            .clone();
+            .get(class_name)
+            .ok_or_else(|| format!("missing RepLayout for {class_name}"))?;
         let net_cache = self
             .net_caches
-            .get(&class_name)
-            .ok_or_else(|| format!("missing ClassNetCache for {class_name}"))?
-            .clone();
+            .get(class_name)
+            .ok_or_else(|| format!("missing ClassNetCache for {class_name}"))?;
 
         // Parse leading exports + content blocks, resolving subobject RPCs/properties against
         // their own component `RepLayout` / `ClassNetCache` (e.g. `CharacterMovementComponent`).
-        let peer = self.clients[&client_id].addr;
         let sim_now = self.sim_time;
         let mut r = bunch.reader()?;
         let mut decoded_blocks: Vec<(String, ActorBunchBlock)> = Vec::new();
         let mut block_warnings: Vec<(String, usize, String)> = Vec::new();
+        let peer;
         {
             let client = self.clients.get_mut(&client_id).unwrap();
+            peer = client.addr;
             if bunch.has_guids {
                 let _ = client.package_map.read_export_block(&mut r, &mut self.guid_cache)?;
             }
@@ -1707,7 +1719,7 @@ impl DedicatedNetServer {
                     &mut self.guid_cache,
                 )?;
             }
-            let mut scratch_props = self.actors.get(&actor_guid).unwrap().properties.clone();
+            let mut scratch_props: Option<Vec<PropValue>> = None;
             while r.bits_left() >= 2 {
                 let hdr = crate::actor_channel::ContentBlockHeader::read_from_client(
                     &mut r,
@@ -1721,18 +1733,22 @@ impl DedicatedNetServer {
                 let payload_bits = r.read_int_packed()? as usize;
                 let payload_bytes = r.read_bits(payload_bits)?;
                 let mut pr = crate::bitstream::BitReader::new(&payload_bytes, payload_bits)?;
-                let target_class = if hdr.is_actor {
-                    class_name.clone()
+                let target_class: &str = if hdr.is_actor {
+                    class_name
                 } else {
-                    sub_classes
-                        .get(&hdr.target_guid)
-                        .cloned()
-                        .unwrap_or_else(|| class_name.clone())
+                    actor
+                        .subobjects
+                        .iter()
+                        .find(|s| s.guid == hdr.target_guid)
+                        .map(|s| s.class_name.as_str())
+                        .unwrap_or(class_name)
                 };
                 if hdr.has_rep_layout {
-                    let target_layout = self.layouts.get(&target_class).unwrap_or(&layout);
+                    let target_layout = self.layouts.get(target_class).unwrap_or(layout);
                     let mut target_props = if hdr.is_actor {
-                        scratch_props.clone()
+                        scratch_props
+                            .get_or_insert_with(|| actor.properties.clone())
+                            .clone()
                     } else {
                         target_layout.default_values()
                     };
@@ -1744,10 +1760,10 @@ impl DedicatedNetServer {
                     ) {
                         Ok(res) => {
                             if hdr.is_actor {
-                                scratch_props = target_props;
+                                scratch_props = Some(target_props);
                             }
                             decoded_blocks.push((
-                                target_class,
+                                target_class.to_string(),
                                 ActorBunchBlock::Properties {
                                     target_guid: hdr.target_guid,
                                     result: res,
@@ -1755,11 +1771,11 @@ impl DedicatedNetServer {
                             ));
                         }
                         Err(e) => {
-                            block_warnings.push((target_class, payload_bits, format!("rep_props: {e}")));
+                            block_warnings.push((target_class.to_string(), payload_bits, format!("rep_props: {e}")));
                         }
                     }
                 } else {
-                    let target_cache = self.net_caches.get(&target_class).unwrap_or(&net_cache);
+                    let target_cache = self.net_caches.get(target_class).unwrap_or(net_cache);
                     match target_cache.decode_rpc(
                         &mut pr,
                         &mut client.package_map,
@@ -1767,7 +1783,7 @@ impl DedicatedNetServer {
                     ) {
                         Ok(rpc) => {
                             decoded_blocks.push((
-                                target_class,
+                                target_class.to_string(),
                                 ActorBunchBlock::Rpc {
                                     target_guid: hdr.target_guid,
                                     rpc,
@@ -1776,7 +1792,7 @@ impl DedicatedNetServer {
                         }
                         Err(e) => {
                             block_warnings.push((
-                                target_class,
+                                target_class.to_string(),
                                 payload_bits,
                                 format!("rpc(target={}): {e}", hdr.target_guid.0),
                             ));
@@ -1859,10 +1875,11 @@ impl DedicatedNetServer {
 
     /// Sends a Server -> Client RPC on `actor_guid` to `connection_id`.
     ///
-    /// `ClientRefreshDinoOrderGroup` expands into stock's complete 20-group refresh
-    /// (`groupIndex = 0..=19`, `UseCurrentlySelectedGroup = 0`) with clean empty group
+    /// `ClientRefreshDinoOrderGroup` expands into stock's 10-group refresh
+    /// (`groupIndex = 0..=9`, `UseCurrentlySelectedGroup = 0`) with clean empty group
     /// data (`["", [], []]`) whenever no real dino group data is supplied, never the old
-    /// fabricated `"Group N"` / `"Dino N"` labels.
+    /// fabricated `"Group N"` / `"Dino N"` labels. Stock only has 10 order groups (0..=9);
+    /// sending groupIndex >= 10 writes out-of-bounds on the client and crashes `FMallocBinned`.
     pub fn send_client_rpc(
         &mut self,
         connection_id: u32,
@@ -1880,7 +1897,7 @@ impl DedicatedNetServer {
             // fabricated `"Group N"` / `"Dino N"` labels and emit every empty slot cleanly.
             let supplied = match (args.first(), args.get(1)) {
                 (Some(PropValue::Int32(idx)), Some(data @ PropValue::Struct(fields)))
-                    if (0..20).contains(idx) =>
+                    if (0..10).contains(idx) =>
                 {
                     let mut fake = matches!(
                         fields.first(),
@@ -1902,7 +1919,7 @@ impl DedicatedNetServer {
                 }
                 _ => None,
             };
-            for group_index in 0..20 {
+            for group_index in 0..10 {
                 let group_data = match &supplied {
                     Some((idx, data)) if *idx == group_index => data.clone(),
                     _ => empty_group.clone(),
@@ -1933,36 +1950,38 @@ impl DedicatedNetServer {
         let layout = self
             .layouts
             .get(&actor.class_name)
-            .ok_or_else(|| format!("missing RepLayout {}", actor.class_name))?
-            .clone();
+            .ok_or_else(|| format!("missing RepLayout {}", actor.class_name))?;
         let net_cache = self
             .net_caches
             .get(&actor.class_name)
-            .ok_or_else(|| format!("missing ClassNetCache {}", actor.class_name))?
-            .clone();
+            .ok_or_else(|| format!("missing ClassNetCache {}", actor.class_name))?;
 
-        let actor_class = actor.class_name.clone();
+        let actor_class = actor.class_name.as_str();
         let client = self
             .clients
             .get_mut(&connection_id)
             .ok_or_else(|| format!("client {connection_id} not found"))?;
         let peer = client.addr;
-        let ch = client.alloc_actor_channel(actor_guid, &layout).clone();
+        if !client.actor_channels.contains_key(&actor_guid) {
+            client.alloc_actor_channel(actor_guid, layout);
+        }
+        let ch = client.actor_channels.get(&actor_guid).unwrap();
         let (bunch, exports) =
-            ch.build_rpc_bunch(&net_cache, actor_guid, func_name, args, &mut client.package_map, &self.guid_cache)?;
+            ch.build_rpc_bunch(net_cache, actor_guid, func_name, args, &mut client.package_map, &self.guid_cache)?;
         let num_bits = bunch.num_bits;
         let reliable = bunch.reliable;
         let ch_index = bunch.ch_index;
         client.conn.send_bunch(bunch)?;
         client.pending_packet_exports.extend(exports.iter().copied());
         if self.trace.is_some() {
+            let rpc_label = format!("{actor_class}::{func_name}");
             self.emit_trace(
                 &NetTraceRecord::new(self.sim_time, TraceDir::Out, "rpc")
                     .with_peer(peer)
                     .with_conn(connection_id)
                     .with_channel(ch_index, "Actor", None)
                     .with_flags(reliable, false, false, false)
-                    .with_name(format!("{actor_class}::{func_name}"))
+                    .with_name(rpc_label)
                     .with_bits(num_bits)
                     .with_detail(format!(
                         "actor={} args={} exports={}",
@@ -1999,23 +2018,24 @@ impl DedicatedNetServer {
         let actor_layout = self
             .layouts
             .get(&actor.class_name)
-            .ok_or_else(|| format!("missing RepLayout {}", actor.class_name))?
-            .clone();
+            .ok_or_else(|| format!("missing RepLayout {}", actor.class_name))?;
         let sub_net_cache = self
             .net_caches
             .get(&sub.class_name)
-            .ok_or_else(|| format!("missing ClassNetCache {}", sub.class_name))?
-            .clone();
+            .ok_or_else(|| format!("missing ClassNetCache {}", sub.class_name))?;
 
-        let sub_class_name = sub.class_name.clone();
+        let sub_class_name = sub.class_name.as_str();
         let client = self
             .clients
             .get_mut(&connection_id)
             .ok_or_else(|| format!("client {connection_id} not found"))?;
         let peer = client.addr;
-        let ch = client.alloc_actor_channel(actor_guid, &actor_layout).clone();
+        if !client.actor_channels.contains_key(&actor_guid) {
+            client.alloc_actor_channel(actor_guid, actor_layout);
+        }
+        let ch = client.actor_channels.get(&actor_guid).unwrap();
         let (bunch, exports) = ch.build_subobject_rpc_bunch(
-            &sub_net_cache,
+            sub_net_cache,
             subobject_guid,
             sub_class_guid,
             stably_named,
@@ -2030,13 +2050,14 @@ impl DedicatedNetServer {
         client.conn.send_bunch(bunch)?;
         client.pending_packet_exports.extend(exports.iter().copied());
         if self.trace.is_some() {
+            let rpc_label = format!("{sub_class_name}::{func_name}");
             self.emit_trace(
                 &NetTraceRecord::new(self.sim_time, TraceDir::Out, "rpc")
                     .with_peer(peer)
                     .with_conn(connection_id)
                     .with_channel(ch_index, "Actor", None)
                     .with_flags(reliable, false, false, false)
-                    .with_name(format!("{sub_class_name}::{func_name}"))
+                    .with_name(rpc_label)
                     .with_bits(num_bits)
                     .with_detail(format!(
                         "actor={} sub={} args={} exports={}",
@@ -2436,6 +2457,10 @@ impl DedicatedNetServer {
             wrapped_out.push((peer, wire));
         }
         wrapped_out.extend(self.sns.tick_keepalives(now_secs));
+
+        if let Some(ref tr) = self.trace {
+            tr.flush();
+        }
 
         Ok(wrapped_out)
     }

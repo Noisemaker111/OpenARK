@@ -390,21 +390,9 @@ impl BootedServer {
             } else {
                 (0, 0, HashMap::new(), HashMap::new())
             };
-        let mut hydration = gameplay.hydrate_from_world(
-            &mut world,
-            mod_runtime.config.user_settings.auto_save_period_minutes,
-        );
-        let (cooked_crate_vols, cooked_npc_zones) = if !mod_runtime.vfs.is_empty() {
-            extract_cooked_world_spawners(&mod_runtime.vfs, &launch.map_name)
-        } else {
-            (Vec::new(), Vec::new())
-        };
-        let crate_vol_count = cooked_crate_vols.len();
-        let npc_zone_count = cooked_npc_zones.len();
-        gameplay.init_cooked_world_spawners(&world, cooked_crate_vols, cooked_npc_zones);
-        // Stage 150-A: lazy cooked-CDO caches (item weights/recipes, engram
-        // costs, species water flags, harvest tables) from `content_dir` —
-        // registered here, resolved on first lookup, never crawled at boot.
+        // Stage 150-A / 151: register lazy cooked-CDO caches (item weights/recipes/durability,
+        // engram costs, species stats/water flags, harvest tables) BEFORE `hydrate_from_world`
+        // so hydrated wild dinos and saved items resolve real cooked CDOs from the start.
         {
             let content_roots: Vec<PathBuf> = launch
                 .content_dir
@@ -424,6 +412,18 @@ impl BootedServer {
                 .unwrap_or_default();
             gameplay.set_cdo_context(content_roots, mod_roots, stem_to_vpath.clone());
         }
+        let mut hydration = gameplay.hydrate_from_world(
+            &mut world,
+            mod_runtime.config.user_settings.auto_save_period_minutes,
+        );
+        let (cooked_crate_vols, cooked_npc_zones) = if !mod_runtime.vfs.is_empty() {
+            extract_cooked_world_spawners(&mod_runtime.vfs, &launch.map_name)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let crate_vol_count = cooked_crate_vols.len();
+        let npc_zone_count = cooked_npc_zones.len();
+        gameplay.init_cooked_world_spawners(&world, cooked_crate_vols, cooked_npc_zones);
         for (cls, &cnt) in &hydration.unhandled_classes {
             diag.record_unhandled(
                 UnhandledKind::Class,
@@ -764,8 +764,12 @@ impl BootedServer {
                 .insert("OWNINGID".into(), steam_id.to_string());
         }
 
-        // Provide the VFS Blueprint package path index to `NetworkRuntime` so nearby live wild
-        // dinos & structures replicate dynamically using their real cooked Blueprint archetypes.
+        // Provide the VFS Blueprint package path index and cooked content root to `NetworkRuntime`
+        // so nearby live actors replicate using real cooked archetypes and `FItemNetInfo` resolves
+        // exact cooked CDO `bUseItemStats` even on unmodded servers.
+        if let Some(content_dir) = launch.content_dir.clone() {
+            network.set_item_cdo_content_dir(content_dir);
+        }
         network.set_class_vpaths(stem_to_vpath);
         network.sync_a2s(world.clock().world_time_seconds());
 

@@ -963,13 +963,27 @@ impl RepLayout {
 
     /// Sets one property value in `values` by name, returning `true` if found.
     pub fn set_by_name(&self, values: &mut [PropValue], name: &str, val: PropValue) -> bool {
+        self.set_by_name_changed(values, name, val).0
+    }
+
+    /// Sets one property value in `values` by name, returning `(found, changed)`.
+    /// `changed` is `false` when the stored value already equals `val`.
+    pub fn set_by_name_changed(
+        &self,
+        values: &mut [PropValue],
+        name: &str,
+        val: PropValue,
+    ) -> (bool, bool) {
         if let Some(idx) = self.property_index(name)
             && idx < values.len()
         {
+            if values[idx] == val {
+                return (true, false);
+            }
             values[idx] = val;
-            return true;
+            return (true, true);
         }
-        false
+        (false, false)
     }
 
     /// Reads one property value from `values` by name.
