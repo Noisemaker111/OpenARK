@@ -7184,10 +7184,6 @@ fn register_core_ark_net_classes(
         );
     }
 
-    for pc_noop_rpc in ["ServerSetSupressAdminIcon"] {
-        udp.net.rpc_router.register("ShooterPlayerController", pc_noop_rpc, |_ctx, _args| Ok(()));
-    }
-
     {
         let q = Arc::clone(&rpc_queue);
         udp.net
