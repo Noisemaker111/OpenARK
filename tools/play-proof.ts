@@ -528,19 +528,23 @@ if (import.meta.main) {
             try {
               clickOk = click.code === 0 && (JSON.parse(click.stdout) as { ok?: boolean }).ok === true;
             } catch {}
+            let clickDeferredErr: string | null = null;
             if (!clickOk) {
               const postState = readState(run, pid);
               const postScreen = readUi(run, pid)?.screen ?? "";
               if (scratchSpawnPlan(postState?.phase, postScreen) === "already_in_world") {
                 console.log(`[play-proof] create click raced already-in-world: treated as spawned (no ACT_FAIL)`);
               } else {
-                fail("ACT_FAIL", `character create click: exit=${click.code} ${click.stderr || click.stdout.slice(0, 200)}`.trim());
+                clickDeferredErr = `character create click: exit=${click.code} ${click.stderr || click.stdout.slice(0, 200)}`.trim();
               }
             }
             const spawned = await pollState(60000, 400, (s) => s.phase === "in_world");
             console.log(`[play-proof] after create: phase=${spawned?.phase} ui=${readUiSummary(run, pid)}`);
             if (!spawned || spawned.phase !== "in_world") {
+              if (clickDeferredErr) fail("ACT_FAIL", clickDeferredErr);
               fail("SPAWN_CREATE_FAIL", `phase=${spawned?.phase} after clicking create (want in_world; ui=${readUiSummary(run, pid)})`);
+            } else if (clickDeferredErr) {
+              console.log(`[play-proof] create click raced transition into in_world (now spawned cleanly; ignoring ${clickDeferredErr})`);
             }
           } else {
             const reached = await pollState(30000, 400, (s) => s.phase === "in_world");
@@ -654,12 +658,21 @@ if (import.meta.main) {
         await Bun.sleep(800); // # watch-run: ok
         let stHarvest1 = readState(run, pid);
         if (typeof beforeT.inventory === "number") {
-          const before = beforeT.inventory;
-          const grew = await pollState(3000, 300, (s) => (s.own_inventory_items ?? 0) > before);
+          const beforeInv = beforeT.inventory;
+          const beforeWt = beforeT.weight?.current ?? 0;
+          const grew = await pollState(3000, 300, (s) =>
+            (s.own_inventory_items ?? 0) > beforeInv ||
+            ((harvestTelemetry(s).weight?.current ?? 0) > beforeWt + 0.001),
+          );
           if (grew) stHarvest1 = grew;
         }
         const afterT = harvestTelemetry(stHarvest1);
-        const grew = typeof beforeT.inventory === "number" && typeof afterT.inventory === "number" && afterT.inventory > beforeT.inventory;
+        const stackGrew = typeof beforeT.inventory === "number" && typeof afterT.inventory === "number" && afterT.inventory > beforeT.inventory;
+        const weightGrew =
+          typeof beforeT.weight?.current === "number" &&
+          typeof afterT.weight?.current === "number" &&
+          afterT.weight.current > beforeT.weight.current + 0.001;
+        const grew = stackGrew || weightGrew;
         const itemsAdded = harvestItemsAdded(stHarvest0, stHarvest1);
         const itemDetailAvailable =
           !!stHarvest0 &&
