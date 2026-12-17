@@ -4947,7 +4947,7 @@ impl NetworkRuntime {
             custom_item_id: 0,
             slot_index: slot_index.map(i32::from).unwrap_or(-1),
             creation_time: world_time,
-            custom_item_name: String::new(),
+            custom_item_name: item.custom_name.clone(),
             custom_item_description: String::new(),
             is_blueprint: item.is_blueprint,
             is_engram: false,
@@ -4956,9 +4956,9 @@ impl NetworkRuntime {
             durability: if item.uses_durability { item.durability } else { 0.0 },
             default_durability: if item.uses_durability { item.max_durability } else { 0.0 },
             item_rating: item.rating,
-            item_quality_index: 0,
+            item_quality_index: item.effective_quality_index(),
             use_item_stats,
-            item_stat_values: [0; 8],
+            item_stat_values: item.stat_values,
         })
     }
 
@@ -5156,8 +5156,8 @@ impl NetworkRuntime {
         world: &World,
         gameplay: &crate::gameplay_world::GameplayWorld,
     ) -> usize {
-        const RELEVANCY_RADIUS_CM: f32 = 24_000.0;
-        const DESPAWN_RADIUS_SQ_CM: f32 = 28_000.0 * 28_000.0;
+        const RELEVANCY_RADIUS_CM: f32 = 36_000.0;
+        const DESPAWN_RADIUS_SQ_CM: f32 = 40_000.0 * 40_000.0;
         const MAX_REPLICATED_DINOS: usize = 128;
         const MAX_REPLICATED_STRUCTURES: usize = 512;
 
@@ -5174,9 +5174,9 @@ impl NetworkRuntime {
             .collect();
 
         // Collect candidate dinos & structures near any connected player, sorted by distance.
-        // Prioritize tamed dinos ahead of wild ambient dinos so a dense wild beach never
-        // crowds out tribe mounts within relevancy.
-        let mut dino_candidates: Vec<(bool, f32, ObjectId)> = Vec::new();
+        // Prioritize tamed dinos first, visible land/flyer wild dinos second, and underwater
+        // fish third so tribe mounts and beach wildlife never get crowded out.
+        let mut dino_candidates: Vec<(bool, bool, f32, ObjectId)> = Vec::new();
         let mut struct_candidates: Vec<(f32, ObjectId)> = Vec::new();
         let mut seen: HashSet<ObjectId> = HashSet::new();
         for &vpos in &viewer_positions {
@@ -5205,19 +5205,34 @@ impl NetworkRuntime {
                             .get_i32(id, world.names(), "TargetingTeam")
                             .unwrap_or(0)
                             >= 50_000;
-                    dino_candidates.push((!is_tamed, d2, id));
+                    let is_aquatic = !is_tamed
+                        && gameplay.dino_stubs.get(&id).is_some_and(|d| {
+                            matches!(
+                                d.habitat,
+                                ark_ai::dino_ai::DinoHabitat::Aquatic
+                                    | ark_ai::dino_ai::DinoHabitat::Water { .. }
+                            )
+                        });
+                    dino_candidates.push((!is_tamed, is_aquatic, d2, id));
                 } else if is_struct {
                     struct_candidates.push((d2, id));
                 }
             }
         }
-        dino_candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+        dino_candidates.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.2.total_cmp(&b.2))
+        });
         dino_candidates.truncate(MAX_REPLICATED_DINOS);
         struct_candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
         struct_candidates.truncate(MAX_REPLICATED_STRUCTURES);
 
+        let mut spawned_dinos_this_pass = 0usize;
+        let mut spawned_tamed_this_pass = 0usize;
+        let mut unresolved_dino_classes: Vec<String> = Vec::new();
         // Spawn or update nearby dinos with their actual cooked Blueprint archetypes.
-        for (_, _, id) in dino_candidates {
+        for (is_wild, _, _, id) in dino_candidates {
             let Some(loc) = world.objects().location_of(id) else {
                 continue;
             };
@@ -5255,6 +5270,9 @@ impl NetworkRuntime {
                 continue;
             }
             let Some(arch_guid) = self.resolve_blueprint_archetype(&cls_name) else {
+                if unresolved_dino_classes.len() < 8 && !unresolved_dino_classes.contains(&cls_name) {
+                    unresolved_dino_classes.push(cls_name);
+                }
                 continue;
             };
             let actor_name = format!("{}_{}", cls_name.trim_end_matches("_C"), id.index);
@@ -5269,9 +5287,15 @@ impl NetworkRuntime {
                     roll: loc[5],
                 },
             ) {
+                spawned_dinos_this_pass += 1;
+                if !is_wild {
+                    spawned_tamed_this_pass += 1;
+                }
                 if let Some(a) = self.udp.net.actors.get_mut(&guid) {
                     a.meta.net_cull_distance_sq = RELEVANCY_RADIUS_CM * RELEVANCY_RADIUS_CM;
-                    a.meta.net_priority = 2.0;
+                    // Dinos must out-prioritize 512 static base walls/foundations so wildlife
+                    // and tribe mounts replicate immediately on join.
+                    a.meta.net_priority = if is_wild { 4.0 } else { 6.0 };
                 }
                 let dino_id1 = world
                     .objects()
@@ -5296,6 +5320,9 @@ impl NetworkRuntime {
                     &self.world_to_net_guid,
                 );
                 self.udp.net.set_actor_property(guid, "bHidden", PropValue::Bool(false));
+                self.udp.net.set_actor_property(guid, "bTearOff", PropValue::Bool(false));
+                self.udp.net.set_actor_property(guid, "bBonesHidden", PropValue::Bool(false));
+                self.udp.net.set_actor_property(guid, "bNoPhysics", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));
                 self.udp.net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
                 self.udp
@@ -5530,6 +5557,12 @@ impl NetworkRuntime {
                 self.inv_guid_to_world.remove(&inv_g);
             }
             self.world_to_move_guid.remove(&id);
+        }
+        if spawned_dinos_this_pass > 0 || !unresolved_dino_classes.is_empty() {
+            eprintln!(
+                "net: world-sync spawned_dinos={spawned_dinos_this_pass} tamed={spawned_tamed_this_pass} total_net_actors={} unresolved_dinos={unresolved_dino_classes:?}",
+                self.world_to_net_guid.len()
+            );
         }
         self.world_to_net_guid.len()
     }

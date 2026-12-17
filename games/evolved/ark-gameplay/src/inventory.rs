@@ -292,6 +292,10 @@ pub struct PrimalItem {
     pub max_durability: f32,
     /// `ItemRating` (maps to `ItemQualityTier`).
     pub rating: f32,
+    /// Optional explicit saved `ItemQualityIndex` (`0=Primitive..5=Ascendant`, preserved verbatim from `.ark`).
+    pub quality_index: Option<u8>,
+    /// Optional custom item name (`CustomItemName` from `.ark`).
+    pub custom_name: String,
     /// `ItemStatValues[8]` (`u16` raw rolls).
     pub stat_values: [u16; ITEM_STAT_COUNT],
     /// `ItemStatInfos[8]` (CDO stat descriptors for this item class).
@@ -322,6 +326,8 @@ impl PrimalItem {
             durability: 0.0,
             max_durability: 0.0,
             rating: 0.0,
+            quality_index: None,
+            custom_name: String::new(),
             stat_values: [0; ITEM_STAT_COUNT],
             stat_infos: [ItemStatInfo::default(); ITEM_STAT_COUNT],
             base_spoiling_time: 0.0,
@@ -342,6 +348,12 @@ impl PrimalItem {
     #[inline]
     pub fn quality(&self) -> ItemQualityDef {
         quality_def_for_rating(self.rating)
+    }
+
+    /// Wire `FItemNetInfo::ItemQualityIndex`: saved explicit index when present, else tier derived from `rating`.
+    #[inline]
+    pub fn effective_quality_index(&self) -> u8 {
+        self.quality_index.unwrap_or(self.quality().tier as u8)
     }
 
     #[inline]
