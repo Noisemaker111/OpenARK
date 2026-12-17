@@ -17,7 +17,8 @@ use ark_server_net::replayout::{
     func_flags,
 };
 use ark_server_net::server::{
-    PostJoinPlayerConfig, PostJoinPlayerGuids, ServerEvent, UdpGameServer, WorldSingletonGuids,
+    PostJoinPlayerAppearance, PostJoinPlayerConfig, PostJoinPlayerGuids, ServerEvent,
+    UdpGameServer, WorldSingletonGuids,
 };
 use ark_server_net::steam_master::SteamMasterHandle;
 use ark_server_net::stock_layouts::{
@@ -2765,6 +2766,9 @@ impl LiveDispatchers {
                 E::AdminPasswordRejected { player: p } => format!("ClientMessage:AdminPasswordRejected:player={p}"),
                 E::ServerExecExecuted { command, output, .. } => format!("ClientMessage:ServerExec:{command} -> {output}"),
                 E::AllianceInvite { alliance_id, name, from, to } => format!("ClientInviteToAlliance:alliance={alliance_id}:name={name}:from={from}:to={to}"),
+                // Stock UE4 `ServerUpdateLevelVisibility` updates server streaming visibility
+                // silently without sending a `ClientMessage` back to the client.
+                E::LevelVisibilityUpdated { .. } => continue,
                 other => format!("{}:{other:?}", other.client_rpc_name()),
             };
             self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::BpNotification(text)));
@@ -3973,6 +3977,9 @@ pub struct NetworkRuntime {
     /// `ServerRequestCreateNewPlayer`: they were shown `ClientShowCharacterCreationUI`
     /// at join and finalize their survivor (name/kit/respawn RPCs) on that RPC.
     pub pending_character_creation: HashSet<u32>,
+    /// Paced outbound `ClientAddActorItem` queue for saved `bIsEngram=true` items so large
+    /// engram lists (300–700+) never overflow UE 4.5's 256-slot reliable bunch window.
+    pub pending_engram_sends: HashMap<u32, VecDeque<(NetworkGuid, ItemNetInfo)>>,
     /// Stage 88.46 full-parity subsystem dispatchers (BP/inventory/structure/combat/dino-cluster).
     pub live: LiveDispatchers,
 }
@@ -4376,6 +4383,16 @@ impl NetworkRuntime {
             0.0,
             is_pve,
         )?;
+        // Stock `ShooterGameServer` never spawns a dynamic `ADayCycleManager` at `(0,0,0)`:
+        // each map already carries its own level-placed `DayCycleManager_<Map>` with real
+        // sky/sun/temperature curves. Keep the actor entry for unit tests, but mark it
+        // non-relevant so real clients keep the map's own `DayCycleManager`.
+        if let Some(dc) = udp.net.actors.get_mut(&world_singletons.day_cycle_manager) {
+            dc.meta.always_relevant = false;
+            // Negative cull distance ensures `dist_sq <= net_cull_distance_sq` is never true,
+            // even when viewer location starts at `(0,0,0)` on initial join.
+            dc.meta.net_cull_distance_sq = -1.0;
+        }
         let game_state_guid = world_singletons.game_state;
 
         Ok(Self {
@@ -4420,6 +4437,7 @@ impl NetworkRuntime {
             world_to_move_guid: HashMap::new(),
             world_to_status_guid: HashMap::new(),
             pending_character_creation: HashSet::new(),
+            pending_engram_sends: HashMap::new(),
             live: {
                 let mut live = LiveDispatchers::new();
                 live.tribe_social.server_admin_password = admin_password_for_tribe_social;
@@ -4451,6 +4469,44 @@ impl NetworkRuntime {
         &mut self,
         cfg: &PostJoinPlayerConfig,
     ) -> Result<PostJoinPlayerGuids, String> {
+        let appearance = PostJoinPlayerAppearance::stock_default(&cfg.player_name);
+        self.spawn_stock_post_join_player_with_appearance(cfg, &appearance)
+    }
+
+    pub fn spawn_stock_post_join_player_staged(
+        &mut self,
+        cfg: &PostJoinPlayerConfig,
+        appearance: &PostJoinPlayerAppearance,
+    ) -> Result<PostJoinPlayerGuids, String> {
+        let mut reg = self.stock_guids;
+        reg.shooter_character_archetype = self.archetype_player_pawn;
+        reg.shooter_player_controller_archetype = self.archetype_player_controller;
+        reg.shooter_hud_class = self.class_shooter_hud;
+        self.udp.net.spawn_post_join_player_staged(
+            &reg,
+            Some(self.world_singletons),
+            cfg,
+            appearance,
+        )
+    }
+
+    pub fn commit_stock_post_join_player(
+        &mut self,
+        connection_id: u32,
+        guids: PostJoinPlayerGuids,
+    ) {
+        self.udp.net.commit_post_join_player(
+            connection_id,
+            Some(self.world_singletons),
+            guids,
+        );
+    }
+
+    pub fn spawn_stock_post_join_player_with_appearance(
+        &mut self,
+        cfg: &PostJoinPlayerConfig,
+        appearance: &PostJoinPlayerAppearance,
+    ) -> Result<PostJoinPlayerGuids, String> {
         // Use the real Blueprint player pawn archetype (`PlayerPawnTest_Male_C`) rather than
         // bare abstract C++ `Default__ShooterCharacter` (whose empty blueprint arrays trigger
         // `Array.h` assertions inside `AShooterCharacter::Tick` on real `ShooterGame.exe`).
@@ -4458,9 +4514,12 @@ impl NetworkRuntime {
         reg.shooter_character_archetype = self.archetype_player_pawn;
         reg.shooter_player_controller_archetype = self.archetype_player_controller;
         reg.shooter_hud_class = self.class_shooter_hud;
-        self.udp
-            .net
-            .spawn_post_join_player(&reg, Some(self.world_singletons), cfg)
+        self.udp.net.spawn_post_join_player_with_appearance(
+            &reg,
+            Some(self.world_singletons),
+            cfg,
+            appearance,
+        )
     }
 
     /// Polls incoming UDP game packets, runs one replication tick, and synchronizes per-connection
@@ -4579,13 +4638,18 @@ impl NetworkRuntime {
     pub fn update_game_state(
         &mut self,
         world_time_secs: f64,
+        day_number: i32,
+        day_time_secs: f32,
         num_npc: i32,
         num_active_npc: i32,
         server_framerate: f32,
     ) {
-        let day_num = ((world_time_secs.max(0.0) / 2880.0).floor() as i32) + 1;
-        // `AShooterGameState::DayTime` is in seconds (`0..86400`; `43_200.0` = 12:00 noon).
-        let day_time = (43_200.0 + (world_time_secs.max(0.0) * 30.0) % 14_400.0) as f32;
+        let day_num = day_number.max(1);
+        let day_time = if day_time_secs.is_finite() {
+            day_time_secs.rem_euclid(86_400.0)
+        } else {
+            43_200.0
+        };
         let connected = self.udp.net.joined_player_count() as i32;
         let time_utc = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -4861,11 +4925,12 @@ impl NetworkRuntime {
 
     /// Resolves the cooked Blueprint `UClass` NetGUID (`TSubclassOf<UPrimalItem>` etc.) for
     /// `class_name` (e.g., `PrimalItemResource_Stone_C`).
-    pub fn resolve_blueprint_class_guid(&mut self, class_name: &str) -> Option<NetworkGuid> {
+    pub fn resolve_blueprint_class_guid(&mut self, raw_class: &str) -> Option<NetworkGuid> {
+        let (explicit_pkg, class_name) = parse_blueprint_ref(raw_class)?;
         if let Some(&g) = self.blueprint_classes.get(class_name) {
             return Some(g);
         }
-        let (_, cls_guid, arch_guid) = self.register_blueprint_pair(class_name)?;
+        let (_, cls_guid, arch_guid) = self.register_blueprint_pair_with_pkg(class_name, explicit_pkg)?;
         self.blueprint_classes
             .insert(class_name.to_string(), cls_guid);
         self.blueprint_archetypes
@@ -4895,6 +4960,14 @@ impl NetworkRuntime {
         &mut self,
         class_name: &str,
     ) -> Option<(NetworkGuid, NetworkGuid, NetworkGuid)> {
+        self.register_blueprint_pair_with_pkg(class_name, None)
+    }
+
+    fn register_blueprint_pair_with_pkg(
+        &mut self,
+        class_name: &str,
+        explicit_pkg: Option<&str>,
+    ) -> Option<(NetworkGuid, NetworkGuid, NetworkGuid)> {
         if !class_name.ends_with("_C") {
             return None;
         }
@@ -4902,10 +4975,9 @@ impl NetworkRuntime {
             .strip_suffix("_C")
             .unwrap_or(class_name)
             .to_ascii_lowercase();
-        let pkg_path = self
-            .class_vpaths
-            .get(&stem_lower)
-            .cloned()
+        let pkg_path = explicit_pkg
+            .map(str::to_string)
+            .or_else(|| self.class_vpaths.get(&stem_lower).cloned())
             .or_else(|| canonical_blueprint_package_path(&stem_lower).map(str::to_string))?;
         // Stage 140: the VFS index may carry the numeric workshop-id directory
         // (`/Game/Mods/761535755/...`); the client only recognizes the mod's folder-name path
@@ -4945,7 +5017,9 @@ impl NetworkRuntime {
             // `FItemNetInfo::ItemQuantity` is 0-based on the wire (`0` = 1 item, `N` = N+1 items).
             item_quantity: item.quantity.saturating_sub(1),
             custom_item_id: 0,
-            slot_index: slot_index.map(i32::from).unwrap_or(-1),
+            // Stock `FItemNetInfo::SlotIndex` is 1-based on the wire (`1..=10` for hotbar slots
+            // `0..=9`, `0` for non-hotbar bag items).
+            slot_index: slot_index.map(|s| i32::from(s) + 1).unwrap_or(0),
             creation_time: world_time,
             custom_item_name: item.custom_name.clone(),
             custom_item_description: String::new(),
@@ -4959,6 +5033,41 @@ impl NetworkRuntime {
             item_quality_index: item.effective_quality_index(),
             use_item_stats,
             item_stat_values: item.stat_values,
+        })
+    }
+
+    /// Builds a stock craftable engram `FItemNetInfo` (`bIsEngram=true`, `bIsBlueprint=true`,
+    /// `bAllowRemovalFromInventory=false`) for `ClientAddActorItem`.
+    pub fn build_engram_item_net_info(
+        &mut self,
+        class_name: &str,
+        item_id: u64,
+        world_time: f64,
+    ) -> Option<ItemNetInfo> {
+        let cls_guid = self.resolve_blueprint_class_guid(class_name)?;
+        let (_, leaf) = parse_blueprint_ref(class_name)?;
+        let (id1, id2) = split_item_id(item_id);
+        let use_item_stats = self.item_cdos.use_item_stats(leaf).unwrap_or(false);
+        Some(ItemNetInfo {
+            item_archetype: cls_guid,
+            item_id1: id1,
+            item_id2: id2,
+            item_quantity: 0,
+            custom_item_id: 0,
+            slot_index: 0,
+            creation_time: world_time,
+            custom_item_name: String::new(),
+            custom_item_description: String::new(),
+            is_blueprint: true,
+            is_engram: true,
+            allow_removal_from_inventory: false,
+            hide_from_inventory_display: false,
+            durability: 0.0,
+            default_durability: 0.0,
+            item_rating: 0.0,
+            item_quality_index: 0,
+            use_item_stats,
+            item_stat_values: [0; 8],
         })
     }
 
@@ -5062,6 +5171,19 @@ impl NetworkRuntime {
         item: &ark_gameplay::inventory::PrimalItem,
         world_time: f64,
     ) -> Option<NetworkGuid> {
+        self.equip_player_weapon_with_ammo(connection_id, item, 0, world_time)
+    }
+
+    /// Same as [`Self::equip_player_weapon`], initializing `AShooterWeapon::CurrentAmmo` to
+    /// `reserve_ammo` (from the survivor's carried ammo stacks) so ranged weapons render
+    /// `clip/reserve` accurately and never trigger a spurious `ServerStartReload`.
+    pub fn equip_player_weapon_with_ammo(
+        &mut self,
+        connection_id: u32,
+        item: &ark_gameplay::inventory::PrimalItem,
+        reserve_ammo: i32,
+        world_time: f64,
+    ) -> Option<NetworkGuid> {
         let g = self.player_guids.get(&connection_id).copied()?;
         let (pkg_path, weap_cls) = self.resolve_weapon_template(&item.class_name)?;
         // Tear down any prior weapon actor before spawning the new one.
@@ -5121,7 +5243,7 @@ impl NetworkRuntime {
             .set_actor_property(weapon_guid, "bNetLoopedSimulatingWeaponFire", PropValue::Bool(false));
         self.udp
             .net
-            .set_actor_property(weapon_guid, "CurrentAmmo", PropValue::Int32(0));
+            .set_actor_property(weapon_guid, "CurrentAmmo", PropValue::Int32(reserve_ammo.max(0)));
         self.udp
             .net
             .set_actor_property(weapon_guid, "CurrentAmmoInClip", PropValue::Int32(1));
@@ -5823,7 +5945,7 @@ impl NetworkRuntime {
         self.udp.net.set_actor_property(
             ps,
             "FreeEngramPoints",
-            PropValue::Int32(free_engram_points.max(0)),
+            PropValue::Int32(free_engram_points),
         );
         self.udp.net.set_actor_property(
             ps,
@@ -5839,11 +5961,6 @@ impl NetworkRuntime {
         self.udp.net.set_actor_property(
             ps,
             "MyPlayerDataStruct.PlayerName",
-            PropValue::Str(player_name.to_string()),
-        );
-        self.udp.net.set_actor_property(
-            ps,
-            "MyPlayerDataStruct.PlayerCharacterName",
             PropValue::Str(player_name.to_string()),
         );
         self.udp.net.set_actor_property(
@@ -5879,6 +5996,159 @@ impl NetworkRuntime {
             );
         }
         self.udp.net.set_actor_property(ps, "MyPlayerDataStruct.bFirstSpawned", PropValue::Bool(true));
+    }
+
+    /// Replicates stock survivor identity, appearance (`BodyColors`, hair growth), thermal
+    /// insulation (`Hypo/HyperCharacterInsulationValue`), `DefaultItemSlotClasses[0..10]`,
+    /// highest level, admin flag, and full `.arktribe` member roster.
+    pub fn sync_player_identity_and_insulation(
+        &mut self,
+        connection_id: u32,
+        player: &crate::gameplay_world::LivePlayer,
+        tribe: Option<&ark_mods_runtime::profiles::ArkTribe>,
+    ) {
+        let Some(g) = self.player_guids.get(&connection_id).copied() else {
+            return;
+        };
+        let ps = g.player_state;
+        let ch = g.character;
+        let st = g.status_component;
+
+        // Pawn identity & appearance
+        self.udp.net.set_actor_property(ch, "PlayerName", PropValue::Str(player.character_name.clone()));
+        self.udp.net.set_actor_property(ch, "PlatformProfileName", PropValue::Str(player.platform_profile_name.clone()));
+        self.udp.net.set_actor_property(ch, "bIsServerAdmin", PropValue::Bool(true));
+        self.udp.net.set_actor_property(
+            ch,
+            "PercentOfFullFacialHairGrowth",
+            PropValue::Float(player.facial_hair_growth),
+        );
+        self.udp.net.set_actor_property(
+            ch,
+            "PercentOfFullHeadHairGrowth",
+            PropValue::Float(player.head_hair_growth),
+        );
+        const COLOR_R: [&str; 3] = ["BodyColors.R", "BodyColors.R[1]", "BodyColors.R[2]"];
+        const COLOR_G: [&str; 3] = ["BodyColors.G", "BodyColors.G[1]", "BodyColors.G[2]"];
+        const COLOR_B: [&str; 3] = ["BodyColors.B", "BodyColors.B[1]", "BodyColors.B[2]"];
+        const COLOR_A: [&str; 3] = ["BodyColors.A", "BodyColors.A[1]", "BodyColors.A[2]"];
+        for i in 0..3 {
+            let c = player.body_colors[i];
+            self.udp.net.set_actor_property(ch, COLOR_R[i], PropValue::Float(c[0]));
+            self.udp.net.set_actor_property(ch, COLOR_G[i], PropValue::Float(c[1]));
+            self.udp.net.set_actor_property(ch, COLOR_B[i], PropValue::Float(c[2]));
+            self.udp.net.set_actor_property(ch, COLOR_A[i], PropValue::Float(c[3]));
+        }
+
+        // Thermal insulation on PrimalCharacterStatusComponent
+        self.udp.net.set_subobject_property(
+            ch,
+            st,
+            "HypoCharacterInsulationValue",
+            PropValue::Float(player.hypo_insulation),
+        );
+        self.udp.net.set_subobject_property(
+            ch,
+            st,
+            "HyperCharacterInsulationValue",
+            PropValue::Float(player.hyper_insulation),
+        );
+
+        // PlayerState identity, highest extra level, and DefaultItemSlotClasses[0..10]
+        self.udp.net.set_actor_property(ps, "PlayerName", PropValue::Str(player.platform_profile_name.clone()));
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.PlayerName",
+            PropValue::Str(player.platform_profile_name.clone()),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.PlayerCharacterName",
+            PropValue::Str(player.character_name.clone()),
+        );
+        self.udp.net.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.CharacterStatusComponent_HighestExtraCharacterLevel",
+            PropValue::Int32(i32::from(player.status.extra_character_level)),
+        );
+        const SLOT_CLASS_FIELDS: [&str; 10] = [
+            "DefaultItemSlotClasses",
+            "DefaultItemSlotClasses[1]",
+            "DefaultItemSlotClasses[2]",
+            "DefaultItemSlotClasses[3]",
+            "DefaultItemSlotClasses[4]",
+            "DefaultItemSlotClasses[5]",
+            "DefaultItemSlotClasses[6]",
+            "DefaultItemSlotClasses[7]",
+            "DefaultItemSlotClasses[8]",
+            "DefaultItemSlotClasses[9]",
+        ];
+        for (idx, maybe_cls) in player.default_slot_classes.iter().enumerate() {
+            if let Some(cls) = maybe_cls
+                && let Some(guid) = self.resolve_blueprint_class_guid(cls)
+            {
+                self.udp
+                    .net
+                    .set_actor_property(ps, SLOT_CLASS_FIELDS[idx], PropValue::Object(guid));
+            }
+        }
+        const SLOT_ENGRAM_FIELDS: [&str; 10] = [
+            "DefaultItemSlotEngrams",
+            "DefaultItemSlotEngrams[1]",
+            "DefaultItemSlotEngrams[2]",
+            "DefaultItemSlotEngrams[3]",
+            "DefaultItemSlotEngrams[4]",
+            "DefaultItemSlotEngrams[5]",
+            "DefaultItemSlotEngrams[6]",
+            "DefaultItemSlotEngrams[7]",
+            "DefaultItemSlotEngrams[8]",
+            "DefaultItemSlotEngrams[9]",
+        ];
+        for (idx, &flag) in player.default_slot_engrams.iter().enumerate() {
+            if flag != 0 {
+                self.udp
+                    .net
+                    .set_actor_property(ps, SLOT_ENGRAM_FIELDS[idx], PropValue::Byte(flag));
+            }
+        }
+
+        // Full `.arktribe` roster on MyTribeData
+        if let Some(t) = tribe {
+            if let Some(name) = t.tribe_name() {
+                self.udp.net.set_actor_property(ps, "MyTribeData.TribeName", PropValue::Str(name.clone()));
+                self.udp.net.set_actor_property(ch, "TribeName", PropValue::Str(name));
+            }
+            if let Some(tid) = t.tribe_id() {
+                self.udp.net.set_actor_property(ps, "MyTribeData.TribeId", PropValue::Int32(tid));
+            }
+            if let Some(owner_id) = t.owner_player_data_id() {
+                self.udp.net.set_actor_property(ps, "MyTribeData.OwnerPlayerDataID", PropValue::UInt32(owner_id));
+            }
+            let names: Vec<PropValue> = t.members_player_names().into_iter().map(PropValue::Str).collect();
+            if !names.is_empty() {
+                self.udp.net.set_actor_property(ps, "MyTribeData", PropValue::Array(names));
+            }
+            let ids: Vec<PropValue> = t.members_player_data_ids().into_iter().map(PropValue::UInt32).collect();
+            if !ids.is_empty() {
+                self.udp.net.set_actor_property(ps, "MyTribeData_1", PropValue::Array(ids));
+            }
+            let admins: Vec<PropValue> = t.tribe_admins().into_iter().map(PropValue::UInt32).collect();
+            if !admins.is_empty() {
+                self.udp.net.set_actor_property(ps, "MyTribeData_4", PropValue::Array(admins));
+            }
+            self.udp.net.set_actor_property(
+                ps,
+                "MyTribeData.bSetGovernment",
+                PropValue::Bool(t.set_government().unwrap_or(true)),
+            );
+        }
+        let now = self.udp.net.sim_time;
+        if self.udp.net.is_actor_channel_open(connection_id, ps) {
+            let _ = self.udp.net.replicate_actor_for_client(connection_id, ps, now);
+        }
+        if self.udp.net.is_actor_channel_open(connection_id, ch) {
+            let _ = self.udp.net.replicate_actor_for_client(connection_id, ch, now);
+        }
     }
 
     /// Synchronizes a player's live `UPrimalCharacterStatusComponent` values (all 12 stats,
@@ -8420,6 +8690,35 @@ fn canonical_blueprint_package_path(stem_lower: &str) -> Option<&'static str> {
 }
 
 /// Splits a 64-bit `PrimalItem::id` into UE 4.5 `FItemNetID { ItemID1, ItemID2 }`.
+/// Normalizes either a short Blueprint class name (`PrimalItem_WeaponStoneHatchet_C`) or a
+/// full `.arkprofile` UE4 object reference (`BlueprintGeneratedClass'/Game/.../Foo.Foo_C'` or
+/// `/Game/.../Foo.Foo_C`) into `(Option<package_path>, class_name)`.
+fn parse_blueprint_ref(raw: &str) -> Option<(Option<&str>, &str)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let body = trimmed
+        .split_once('\'')
+        .map(|(_, rest)| rest.trim_end_matches('\''))
+        .or_else(|| trimmed.split_once(' ').map(|(_, rest)| rest))
+        .unwrap_or(trimmed)
+        .trim();
+    if let Some((pkg, cls)) = body.rsplit_once('.') {
+        if cls.ends_with("_C") && pkg.starts_with('/') {
+            return Some((Some(pkg), cls));
+        }
+        if cls.ends_with("_C") {
+            return Some((None, cls));
+        }
+    }
+    if body.ends_with("_C") {
+        Some((None, body))
+    } else {
+        None
+    }
+}
+
 pub fn split_item_id(id: u64) -> (u32, u32) {
     ((id & 0xFFFF_FFFF) as u32, ((id >> 32) as u32).max(1))
 }

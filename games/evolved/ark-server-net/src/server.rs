@@ -60,6 +60,40 @@ pub struct ReplicatedActor {
     pub change_gen: u64,
 }
 
+/// Initial survivor identity/appearance fields that carry `COND_InitialOnly` on
+/// `AShooterCharacter` (`PlayerName`, `BodyColors[0..3]`, hair growth) and must be
+/// populated *before* the pawn's opening actor-channel bunch (`net_initial = true`).
+#[derive(Clone, Debug)]
+pub struct PostJoinPlayerAppearance {
+    pub character_name: String,
+    pub platform_profile_name: String,
+    pub body_colors: [[f32; 4]; 3],
+    pub facial_hair_growth: f32,
+    pub head_hair_growth: f32,
+}
+
+impl Default for PostJoinPlayerAppearance {
+    fn default() -> Self {
+        Self::stock_default("")
+    }
+}
+
+impl PostJoinPlayerAppearance {
+    pub fn stock_default(player_name: &str) -> Self {
+        Self {
+            character_name: player_name.to_string(),
+            platform_profile_name: player_name.to_string(),
+            body_colors: [
+                [0.9, 1.0, 1.0, 1.0],
+                [0.31, 0.192, 0.16, 1.0],
+                [0.08, 0.08152, 0.055545, 1.0],
+            ],
+            facial_hair_growth: 0.25,
+            head_hair_growth: 0.25,
+        }
+    }
+}
+
 /// Configuration for the stock UE 4.5 / ARK post-`NMT_Join` initial actor-channel sequence.
 #[derive(Clone, Debug)]
 pub struct PostJoinPlayerConfig {
@@ -505,6 +539,39 @@ impl DedicatedNetServer {
         world: Option<WorldSingletonGuids>,
         cfg: &PostJoinPlayerConfig,
     ) -> Result<PostJoinPlayerGuids, String> {
+        let appearance = PostJoinPlayerAppearance::stock_default(&cfg.player_name);
+        self.spawn_post_join_player_with_appearance(reg, world, cfg, &appearance)
+    }
+
+    /// Same as [`Self::spawn_post_join_player`], using restored `COND_InitialOnly` survivor
+    /// appearance (`PlayerName`, `PlatformProfileName`, `BodyColors[0..3]`, hair growth) so
+    /// the pawn's opening bunch (`net_initial = true`) carries the exact saved survivor look.
+    pub fn spawn_post_join_player_with_appearance(
+        &mut self,
+        reg: &StockNetGuidRegistry,
+        world: Option<WorldSingletonGuids>,
+        cfg: &PostJoinPlayerConfig,
+        appearance: &PostJoinPlayerAppearance,
+    ) -> Result<PostJoinPlayerGuids, String> {
+        let guids = self.spawn_post_join_player_staged(reg, world, cfg, appearance)?;
+        self.commit_post_join_player(cfg.connection_id, world, guids);
+        Ok(guids)
+    }
+
+    /// Creates a joined player's `PlayerController`, `PlayerState`, and `ShooterCharacter`
+    /// (plus attached subobjects) and populates their baseline properties WITHOUT opening
+    /// their actor channels yet. Callers can layer hydrated saved properties (all 700+
+    /// `EngramItemBlueprints`, Level-78 `MaxStatusValues`, `MyTribeData`, insulation) onto
+    /// the actors first, then call [`Self::commit_post_join_player`] so every initial
+    /// property rides reliably inside each channel's opening bunch (`bOpen = true, bReliable = true`),
+    /// matching stock `ShooterGameServer`.
+    pub fn spawn_post_join_player_staged(
+        &mut self,
+        reg: &StockNetGuidRegistry,
+        world: Option<WorldSingletonGuids>,
+        cfg: &PostJoinPlayerConfig,
+        appearance: &PostJoinPlayerAppearance,
+    ) -> Result<PostJoinPlayerGuids, String> {
         let cid = cfg.connection_id;
         let pc = self.spawn_actor(
             "ShooterPlayerController",
@@ -622,12 +689,12 @@ impl DedicatedNetServer {
         self.set_actor_property(
             ps,
             "MyPlayerDataStruct.PlayerName",
-            PropValue::Str(cfg.player_name.clone()),
+            PropValue::Str(appearance.platform_profile_name.clone()),
         );
         self.set_actor_property(
             ps,
             "MyPlayerDataStruct.PlayerCharacterName",
-            PropValue::Str(cfg.player_name.clone()),
+            PropValue::Str(appearance.character_name.clone()),
         );
         self.set_actor_property(ps, "MyPlayerDataStruct.bFirstSpawned", PropValue::Bool(true));
         self.set_actor_property(
@@ -718,45 +785,48 @@ impl DedicatedNetServer {
         );
         self.set_actor_property(character, "ReplicatedCurrentTorpor", PropValue::Float(0.0));
         self.set_actor_property(character, "ReplicatedMaxTorpor", PropValue::Float(200.0));
-        self.set_actor_property(character, "PlayerName", PropValue::Str(cfg.player_name.clone()));
+        self.set_actor_property(
+            character,
+            "PlayerName",
+            PropValue::Str(appearance.character_name.clone()),
+        );
         // Stock post-join `APlayerPawnTest_Male_C` identity/appearance fields. `set_actor_property`
         // silently no-ops on properties absent from the class RepLayout.
         self.set_actor_property(
             character,
             "PlatformProfileName",
-            PropValue::Str(cfg.player_name.clone()),
+            PropValue::Str(appearance.platform_profile_name.clone()),
         );
+        if cfg.include_unique_id {
+            self.set_actor_property(
+                character,
+                "PlatformProfileID",
+                PropValue::UniqueNetId(UniqueNetIdRepl::steam(cfg.steam_id)),
+            );
+        }
         self.set_actor_property(
             character,
             "UniqueNetIdTypeHash",
             PropValue::UInt32(cfg.steam_id as u32),
         );
-        // Stock spawns with a non-zero initial hair-growth fraction; leaving these at the
-        // class default 0.0 makes the new survivor spawn hairless / hair-glitch on the client.
-        const INITIAL_HAIR_GROWTH: f32 = 0.25;
         self.set_actor_property(
             character,
             "PercentOfFullFacialHairGrowth",
-            PropValue::Float(INITIAL_HAIR_GROWTH),
+            PropValue::Float(appearance.facial_hair_growth),
         );
         self.set_actor_property(
             character,
             "PercentOfFullHeadHairGrowth",
-            PropValue::Float(INITIAL_HAIR_GROWTH),
+            PropValue::Float(appearance.head_hair_growth),
         );
         self.set_actor_property(
             character,
             "UploadEarliestValidTime",
             PropValue::Double(self.sim_time),
         );
-        // Default body-color linear slots 0..=2 matching stock's
-        // `FLinearColor` defaults (`[3]` stays at its Replicated class default).
-        const DEFAULT_BODY_COLORS: [(&str, [f32; 4]); 3] = [
-            ("", [0.9, 1.0, 1.0, 1.0]),
-            ("[1]", [0.31, 0.192, 0.16, 1.0]),
-            ("[2]", [0.08, 0.08152, 0.055545, 1.0]),
-        ];
-        for (suffix, [r, g, b, a]) in DEFAULT_BODY_COLORS {
+        // Body-color linear slots 0..=2 (`[3]` stays at its Replicated class default).
+        const COLOR_SUFFIXES: [&str; 3] = ["", "[1]", "[2]"];
+        for (suffix, [r, g, b, a]) in COLOR_SUFFIXES.into_iter().zip(appearance.body_colors) {
             for (channel, value) in [("R", r), ("G", g), ("B", b), ("A", a)] {
                 self.set_actor_property(
                     character,
@@ -844,18 +914,46 @@ impl DedicatedNetServer {
             client.viewer.location = cfg.spawn_location;
         }
 
+        Ok(PostJoinPlayerGuids {
+            player_controller: pc,
+            player_state: ps,
+            character,
+            status_component,
+            inventory_component,
+            movement_component,
+        })
+    }
+
+    /// Opens the staged player's actor channels in exact stock order (`WorldSettings`,
+    /// `GameState`, `PlayerController`, `PlayerState`, `ShooterCharacter`) and queues the
+    /// initial possession/state RPCs on `PlayerController`.
+    pub fn commit_post_join_player(
+        &mut self,
+        cid: u32,
+        world: Option<WorldSingletonGuids>,
+        guids: PostJoinPlayerGuids,
+    ) {
+        let pc = guids.player_controller;
+        let ps = guids.player_state;
+        let character = guids.character;
+        let inventory_component = guids.inventory_component;
+
         // Replicate the exact initial stock actor-channel open sequence immediately so that
-        // `ClientSetViewTarget` + `ClientRestart` follow an already-open `PlayerController` channel:
+        // `ClientSetViewTarget` + `ClientRestart` + `ClientSendFolderData` follow already-open
+        // `PlayerController` and `ShooterCharacter` (`PrimalInventory1`) channels:
         // 1. WorldSettings, DayCycleManager, GameState
-        // 2. PlayerController, PlayerState, ShooterCharacter (+ Status/Inventory/Movement subobjects)
+        // 2. PlayerController, ShooterCharacter (+ Status/Inventory/Movement subobjects, 1 pkt)
+        // 3. PlayerState (carries 700+ EngramItemBlueprints across ~110 paced reliable chunks)
         if let Some(w) = world {
             let _ = self.replicate_actor_for_client(cid, w.world_settings, self.sim_time);
-            let _ = self.replicate_actor_for_client(cid, w.day_cycle_manager, self.sim_time);
+            if self.actors.get(&w.day_cycle_manager).is_some_and(|a| a.meta.always_relevant) {
+                let _ = self.replicate_actor_for_client(cid, w.day_cycle_manager, self.sim_time);
+            }
             let _ = self.replicate_actor_for_client(cid, w.game_state, self.sim_time);
         }
         let _ = self.replicate_actor_for_client(cid, pc, self.sim_time);
-        let _ = self.replicate_actor_for_client(cid, ps, self.sim_time);
         let _ = self.replicate_actor_for_client(cid, character, self.sim_time);
+        let _ = self.replicate_actor_for_client(cid, ps, self.sim_time);
 
         // Queue core UE 4.5 / ARK possession, camera & state transition RPCs on
         // `AShooterPlayerController`. Do NOT send `ClientSetHUDAndInitUIScenes` here:
@@ -917,15 +1015,14 @@ impl DedicatedNetServer {
             "ClientSendFolderData",
             &[PropValue::Object(inventory_component), PropValue::Array(Vec::new())],
         );
+    }
 
-        Ok(PostJoinPlayerGuids {
-            player_controller: pc,
-            player_state: ps,
-            character,
-            status_component,
-            inventory_component,
-            movement_component,
-        })
+    /// True if `cid` already has an opened actor channel for `actor_guid`.
+    pub fn is_actor_channel_open(&self, cid: u32, actor_guid: NetworkGuid) -> bool {
+        self.clients
+            .get(&cid)
+            .and_then(|c| c.actor_channels.get(&actor_guid))
+            .is_some_and(|ch| ch.opened)
     }
 
     /// Marks an already-open actor channel dirty for `cid` by resetting its
@@ -1025,6 +1122,11 @@ impl DedicatedNetServer {
         // channel when `cid` has none yet, otherwise mark it dirty first so
         // the shadow diff cannot suppress the re-send.
         for guid in [world.world_settings, world.day_cycle_manager, world.game_state] {
+            if guid == world.day_cycle_manager
+                && !self.actors.get(&guid).is_some_and(|a| a.meta.always_relevant)
+            {
+                continue;
+            }
             self.mark_replication_dirty(cid, guid);
             self.replicate_actor_for_client(cid, guid, self.sim_time)
                 .map_err(|e| format!("reassert singleton {guid:?} for cid={cid} failed: {e}"))?;
@@ -1689,7 +1791,16 @@ impl DedicatedNetServer {
             let should_flush =
                 had_bunches || client.conn.has_pending_data() || handshake_missing_seq1;
             if should_flush {
-                let flushed = client.conn.flush_net(now_secs);
+                const MAX_PACKETS_PER_FLUSH: usize = 16;
+                let flushed = client.conn.flush_net_capped(now_secs, MAX_PACKETS_PER_FLUSH);
+                if client.conn.queued_bunches_len() == 0 {
+                    let all_exports = std::mem::take(&mut client.pending_packet_exports);
+                    if let Some(&(last_pid, _)) = flushed.last()
+                        && !all_exports.is_empty()
+                    {
+                        client.package_map.record_packet_exports(last_pid, all_exports);
+                    }
+                }
                 for (pid, pkt) in flushed {
                     if self.trace.is_some() {
                         self.emit_trace(
@@ -2147,6 +2258,18 @@ impl DedicatedNetServer {
         self.send_client_rpc(connection_id, pc_guid, "ClientChatMessage", &[chat_struct])
     }
 
+    /// Number of unacknowledged reliable bunches currently in flight on `actor_guid`'s
+    /// channel for `connection_id` (`0` if the client or channel is not open).
+    pub fn reliable_in_flight_for_actor(&self, connection_id: u32, actor_guid: NetworkGuid) -> usize {
+        let Some(client) = self.clients.get(&connection_id) else {
+            return 0;
+        };
+        let Some(ach) = client.actor_channels.get(&actor_guid) else {
+            return 0;
+        };
+        client.conn.channel_reliable_in_flight(ach.ch_index)
+    }
+
     /// Sends `AShooterPlayerController::ClientAddActorItem` (`FieldNetIndex = 122`) to add a live
     /// replicated `FItemNetInfo` to `inv_guid` on the client HUD/inventory/hotbar.
     pub fn send_client_add_actor_item(
@@ -2332,8 +2455,10 @@ impl DedicatedNetServer {
                 equipped_only,
                 false,
             )?;
-            if !equipped_only && (0..10).contains(&slot) {
-                hotbar_bindings.push((id1, id2, slot));
+            // Stock `FItemNetInfo::SlotIndex` is 1-based on the wire (`1..=10` for hotbar slots
+            // `0..=9`, `0` for non-hotbar bag items). `NetAddItemToSlot` takes 0-based `0..=9`.
+            if !equipped_only && (1..=10).contains(&slot) {
+                hotbar_bindings.push((id1, id2, slot - 1));
             }
         }
         self.send_client_rpc(
@@ -2419,19 +2544,30 @@ impl DedicatedNetServer {
 
                 let flushed = {
                     let c = self.clients.get_mut(&cid).unwrap();
+                    // Pace outbound UDP datagrams per tick (`<= 16` packets/tick @ 30 Hz =
+                    // ~200 KB/s) so large initial partial-bunch bursts (e.g. 700+ engram
+                    // NetGUID exports on `ShooterPlayerState`) never overflow client UDP
+                    // socket buffers. Tie `pending_packet_exports` to the *last* packet once
+                    // the queued-bunch backlog finishes draining so `PackageMapServer` can
+                    // never elide a NetGUID export before the final partial bunch carrying it
+                    // has been ACKed by the client (otherwise `FItemNetInfo::NetSerialize`
+                    // sees an unmapped `DefaultItem == nullptr` and fails `ReceivedBunch`).
+                    const MAX_PACKETS_PER_TICK: usize = 16;
                     let mut flushed = if c.conn.has_pending_data()
                         || (now_secs - c.conn.stats.last_send_time) >= 0.2
                     {
-                        c.conn.flush_net(now_secs)
+                        c.conn.flush_net_capped(now_secs, MAX_PACKETS_PER_TICK)
                     } else {
                         Vec::new()
                     };
-                    let mut all_exports = std::mem::take(&mut c.pending_packet_exports);
-                    all_exports.extend(pending_exports);
-                    if let Some(&(first_pid, _)) = flushed.first()
-                        && !all_exports.is_empty()
-                    {
-                        c.package_map.record_packet_exports(first_pid, all_exports);
+                    c.pending_packet_exports.extend(pending_exports);
+                    if c.conn.queued_bunches_len() == 0 {
+                        let all_exports = std::mem::take(&mut c.pending_packet_exports);
+                        if let Some(&(last_pid, _)) = flushed.last()
+                            && !all_exports.is_empty()
+                        {
+                            c.package_map.record_packet_exports(last_pid, all_exports);
+                        }
                     }
                     // Real UE4 keepalive (not just an SNS ACK frame) so the client's
                     // `LastReceiveTime` stays fresh while replication is idle. Guarded

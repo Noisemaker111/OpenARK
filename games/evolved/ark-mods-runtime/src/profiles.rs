@@ -150,6 +150,17 @@ impl StrProperty {
         Ok(r.bytes(count)?.to_vec())
     }
 
+    /// Decodes a single `ObjectProperty` element (`(1, FString)` path ref or `(0, i32)` index).
+    pub fn as_object_ref(&self) -> Option<String> {
+        let mut r = Reader::new(&self.value);
+        let kind = r.i32().ok()?;
+        if kind == 1 {
+            Some(r.string().ok()?.to_string_lossy())
+        } else {
+            None
+        }
+    }
+
     /// Decodes an `ArrayProperty` of `ObjectProperty` elements (either `(1, FString)` path refs
     /// or `(0, i32)` container object indices).
     pub fn as_object_ref_array(&self) -> Result<Vec<String>, String> {
@@ -882,6 +893,43 @@ impl ArkProfile {
         self.persistent_stats()
             .and_then(|s| s.find("PlayerState_EngramBlueprints")?.as_object_ref_array().ok())
             .unwrap_or_default()
+    }
+
+    /// Reads `MyPersistentCharacterStats.PlayerState_DefaultItemSlotClasses[0..10]`
+    /// (the survivor's saved 10-slot hotbar class bindings, including empty/grayed and engram slots).
+    pub fn default_item_slot_classes(&self) -> [Option<String>; 10] {
+        let mut out: [Option<String>; 10] = [None, None, None, None, None, None, None, None, None, None];
+        if let Some(stats) = self.persistent_stats() {
+            for p in stats.find_all("PlayerState_DefaultItemSlotClasses") {
+                if let Ok(idx) = usize::try_from(p.index)
+                    && idx < 10
+                    && let Some(raw) = p.as_object_ref()
+                {
+                    let trimmed = raw.trim();
+                    if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("None") {
+                        out[idx] = Some(trimmed.to_string());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Reads `MyPersistentCharacterStats.PlayerState_DefaultItemSlotEngrams[0..10]`
+    /// (`1` when that hotbar slot is an engram shortcut rather than an item class).
+    pub fn default_item_slot_engrams(&self) -> [u8; 10] {
+        let mut out = [0u8; 10];
+        if let Some(stats) = self.persistent_stats() {
+            for p in stats.find_all("PlayerState_DefaultItemSlotEngrams") {
+                if let Ok(idx) = usize::try_from(p.index)
+                    && idx < 10
+                    && let Some(v) = p.as_u8()
+                {
+                    out[idx] = v;
+                }
+            }
+        }
+        out
     }
 
     pub fn level_up_points_applied(&self) -> [u8; 12] {

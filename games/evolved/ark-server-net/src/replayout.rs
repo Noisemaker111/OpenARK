@@ -288,6 +288,11 @@ impl ItemNetInfo {
         // 13. DefaultPack<uint32>(WeaponClipAmmo, default) -> equal to default (0)
         w.write_bit(false);
         // 14. bHasDurabilityOrQuality
+        // Verified directly in `FItemNetInfo::NetSerialize` (`0x1408ac318..0x1408ac46f`):
+        // - `has_dur` is true iff `ItemDurability != 0 || ItemRating != 0 || ExpirationTimeUTC != 0 || ItemQualityIndex != 0`.
+        // - Inside the block, `DefaultPack<float>(ItemDurability, CDO->ItemStatInfos[Durability].InitialValueConstant)`
+        //   packs against `self.default_durability` (so broken primitive tools omit the block -> 0.0 red broken;
+        //   broken Apprentice+ items emit bit=1 + 0.0f != CDO default -> 0.0 red broken; full tools emit bit=0 -> CDO default).
         let has_dur = self.durability != 0.0
             || self.item_rating != 0.0
             || self.item_quality_index != 0;
@@ -1859,7 +1864,7 @@ fn prop_type_from_package(
                 "Vector_NetQuantize" => PropType::QuantizeVector(VectorQuantize::Whole),
                 "Vector_NetQuantize10" => PropType::QuantizeVector(VectorQuantize::Tenth),
                 "Vector_NetQuantize100" => PropType::QuantizeVector(VectorQuantize::Hundredth),
-                "Rotator" => PropType::Rotator { short_precision: false },
+                "Rotator" => PropType::Rotator { short_precision: true },
                 "RepMovement" => PropType::RepMovement,
                 _ => {
                     // For user/blueprint structs exported in the same package, walk child properties.
@@ -2108,6 +2113,52 @@ mod tests {
         assert_eq!(decoded_pick.item_archetype, pick_cls);
         assert_eq!(decoded_pick.slot_index, 0);
         assert_eq!(decoded_pick.item_stat_values[0], 100);
+
+        // 3. Broken primitive tool (`durability == 0.0`, `quality == 0`) omits the durability
+        // section (matching `0x1408ac318`) -> client keeps `ItemDurability = 0.0` (broken red icon).
+        let broken_hatchet = ItemNetInfo {
+            item_archetype: pick_cls,
+            item_id1: 1003,
+            item_id2: 1,
+            item_quantity: 0,
+            slot_index: 2,
+            creation_time: 42.5,
+            durability: 0.0,
+            default_durability: 40.0,
+            use_item_stats: true,
+            ..ItemNetInfo::default()
+        };
+        let mut w3 = BitWriter::new();
+        broken_hatchet.write_net_serialize(&mut w3, &mut spm, &cache);
+        let mut r3 = BitReader::new(w3.as_bytes(), w3.num_bits()).unwrap();
+        let decoded_broken = ItemNetInfo::read_net_serialize(&mut r3, &mut cpm, true).unwrap();
+        assert!(r3.at_end(), "exact bit consumption for broken tool ItemNetInfo");
+        assert_eq!(decoded_broken.durability, 0.0);
+        assert_eq!(decoded_broken.slot_index, 2);
+
+        // 4. Broken Apprentice armor (`durability == 0.0`, `quality == 2`, `default_durability == 40.0`)
+        // emits the durability section with explicit `0.0 != 40.0` so client reads `0.0` (broken red icon).
+        let broken_ghillie = ItemNetInfo {
+            item_archetype: pick_cls,
+            item_id1: 1004,
+            item_id2: 1,
+            item_quantity: 0,
+            slot_index: 0,
+            creation_time: 42.5,
+            durability: 0.0,
+            default_durability: 40.0,
+            item_rating: 2.9,
+            item_quality_index: 2,
+            use_item_stats: true,
+            ..ItemNetInfo::default()
+        };
+        let mut w4 = BitWriter::new();
+        broken_ghillie.write_net_serialize(&mut w4, &mut spm, &cache);
+        let mut r4 = BitReader::new(w4.as_bytes(), w4.num_bits()).unwrap();
+        let decoded_ghillie = ItemNetInfo::read_net_serialize(&mut r4, &mut cpm, true).unwrap();
+        assert!(r4.at_end(), "exact bit consumption for broken Apprentice ItemNetInfo");
+        assert_eq!(decoded_ghillie.durability, 0.0);
+        assert_eq!(decoded_ghillie.item_quality_index, 2);
     }
 
     #[test]
@@ -2162,5 +2213,55 @@ mod tests {
             .unwrap();
         assert_eq!(sim_state[0], PropValue::Byte(1), "non-owner Role must be SimulatedProxy");
         assert_eq!(sim_state[1], PropValue::Byte(3), "non-owner RemoteRole must be Authority");
+    }
+
+    #[test]
+    fn client_set_rotation_uses_16bit_serialize_compressed_short_matching_stock_cpp() {
+        // Verified against `ShooterGame.pdb` (`FRotator::SerializeCompressedShort @ 0x02234b40`;
+        // 8-bit `SerializeCompressed` does not exist in UE 4.5 ASE) and Stock C++ `cpp.trace.jsonl`:
+        // `ClientSetRotation([0.0, 47.999268, 0.0], true)` serializes 21 payload bits after the RPC
+        // header: 1 (has_rotator_data) + 0 (pitch=0) + 1 (yaw!=0) + 16 (u16=8738) + 0 (roll=0) +
+        // 1 (bResetCamera=true) = 20 payload bits, or 21 with StructProperty presence bit.
+        let net_cache = crate::stock_layouts::build_all_stock_net_caches()
+            .into_iter()
+            .find(|c| c.class_name == "ShooterPlayerController")
+            .expect("ShooterPlayerController inherited net cache");
+        let mut pm = PackageMapClient::new();
+        let guid_cache = NetGuidCache::new();
+        let args = vec![
+            PropValue::Rotator(Rotator {
+                pitch: 0.0,
+                yaw: 47.999268,
+                roll: 0.0,
+            }),
+            PropValue::Bool(true),
+        ];
+        let (reliable, bits) = net_cache
+            .encode_rpc("ClientSetRotation", &args, &mut pm, &guid_cache)
+            .expect("encode ClientSetRotation");
+        assert!(reliable);
+        // Header is field_index (`SerializeInt(30, max_index)`) + `payload_bits` packed int +
+        // payload (16-bit yaw = 20-21 bits; 8-bit yaw was 8 bits shorter and caused
+        // `FObjectReplicator::ReceivedBunch_WrappedNet FAILED` disconnect on stock UE 4.5).
+        assert!(
+            bits.num_bits() >= 37,
+            "ClientSetRotation([0, 47.999268, 0], true) must use 16-bit yaw (got {} total bits)",
+            bits.num_bits()
+        );
+        let mut r = BitReader::new(bits.as_bytes(), bits.num_bits()).unwrap();
+        let mut cpm = PackageMapClient::new();
+        let mut ccache = NetGuidCache::new();
+        let decoded = net_cache.decode_rpc(&mut r, &mut cpm, &mut ccache).unwrap();
+        assert!(r.at_end());
+        assert_eq!(decoded.function_name, "ClientSetRotation");
+        match (&decoded.args[0], &decoded.args[1]) {
+            (PropValue::Rotator(rot), PropValue::Bool(reset)) => {
+                assert!(rot.pitch.abs() < 0.01);
+                assert!((rot.yaw - 47.999268).abs() < 0.01, "yaw={}", rot.yaw);
+                assert!(rot.roll.abs() < 0.01);
+                assert!(reset);
+            }
+            other => panic!("unexpected decoded ClientSetRotation: {other:?}"),
+        }
     }
 }

@@ -364,6 +364,11 @@ fn restored_player_identity_status_insulation_engrams_weapon_and_items() {
         .find(|it| it.class_name.contains("StonePick"))
         .expect("pick carried");
     assert!(pick_live.is_blueprint, "blueprint flag preserved");
+    assert!(
+        (pick_live.stack_weight(1.0) - 0.1).abs() < 1e-4,
+        "blueprint must weigh BlueprintWeight (0.1), not BaseItemWeight (got {})",
+        pick_live.stack_weight(1.0)
+    );
     assert_eq!(pick_live.durability, 37.5);
     let broken_live = p
         .inventory

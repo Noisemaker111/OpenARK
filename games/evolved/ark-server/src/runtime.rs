@@ -15,7 +15,7 @@ use ark_native_diag::boot_diag::{
 use ark_server_net::bitstream::{NetName, Rotator as NetRotator, Vec3 as NetVec3};
 use ark_server_net::netguid::NetworkGuid;
 use ark_server_net::replayout::PropValue;
-use ark_server_net::server::{PostJoinPlayerConfig, ServerEvent};
+use ark_server_net::server::{PostJoinPlayerAppearance, PostJoinPlayerConfig, ServerEvent};
 use ark_world::store::{ObjectId, ObjectKind};
 use ark_world::{TickGroup, TickHandler, TickId, TimerHandle, World};
 use std::collections::HashSet;
@@ -56,43 +56,67 @@ fn is_arkmods_command(text: &str) -> bool {
 /// totals, dynamic `MyPlayerDataStruct`) from authoritative gameplay state (Stage 149-D).
 fn sync_player_state_to_net(
     net: &mut crate::net_bridge::NetworkRuntime,
-    gameplay: &GameplayWorld,
+    gameplay: &mut GameplayWorld,
     connection_id: u32,
     spawn_world_time: Option<f64>,
 ) {
     let Some(p) = gameplay.players.get(&connection_id) else {
         return;
     };
+    let steam_id = p.steam_id;
+    let unlocked = p.unlocked_engrams.clone();
+    let total_ep_saved = p.total_engram_points;
+    let purchased_saved = p.purchased_engram_points;
+    let ep_remaining = p.engram_points_remaining;
+    let spawn_day_number = p.spawn_day_number;
+    let spawn_day_time = p.spawn_day_time;
+    let platform_name = p.platform_profile_name.clone();
+    let extra_lvl = p.status.extra_character_level;
+    let xp = p.status.experience_points;
+    let targeting_team = p.targeting_team;
     let player_data_id = gameplay
         .profiles
-        .get(&p.steam_id.to_string())
+        .get(&steam_id.to_string())
         .and_then(|pr| pr.player_data_id())
         .filter(|&id| id != 0)
-        .unwrap_or(p.steam_id);
-    let purchased: i32 = p
-        .unlocked_engrams
-        .iter()
-        .map(|c| crate::gameplay_world::engram_points_cost(c))
-        .sum();
-    let free = p.engram_points_remaining.max(0);
-    let spawn_day = spawn_world_time.map(|world_time| {
-        let spawn_day_number = ((world_time.max(0.0) / 2880.0).floor() as i32) + 1;
-        let spawn_day_time = (43_200.0 + (world_time.max(0.0) * 30.0) % 14_400.0) as f32;
-        (spawn_day_number, spawn_day_time)
-    });
+        .unwrap_or(steam_id);
+    let purchased_from_engrams = gameplay.unlocked_engrams_total_cost(&unlocked);
+    let total_ep = total_ep_saved
+        .max(ep_remaining.saturating_add(purchased_saved))
+        .max(0);
+    let effective_purchased = purchased_saved.max(purchased_from_engrams);
+    // When AutoEngrams or profile unlocked more engram cost than TotalEngramPoints, stock
+    // replicates negative `FreeEngramPoints` (which renders `0` EP on the HUD).
+    let free = if total_ep_saved > 0 && effective_purchased > total_ep_saved {
+        total_ep_saved - effective_purchased
+    } else {
+        ep_remaining
+    };
+    let spawn_day = if spawn_day_number > 0 {
+        Some((spawn_day_number, spawn_day_time))
+    } else {
+        spawn_world_time.map(|_| (gameplay.day_number, gameplay.day_time_s as f32))
+    };
     net.sync_player_state(
         connection_id,
         player_data_id,
-        &p.player_name.clone(),
-        p.steam_id,
-        p.status.extra_character_level,
-        p.status.experience_points,
-        free + purchased,
+        &platform_name,
+        steam_id,
+        extra_lvl,
+        xp,
+        total_ep,
         free,
-        &p.unlocked_engrams.clone(),
+        &unlocked,
         spawn_day,
-        p.targeting_team,
+        targeting_team,
     );
+    if let Some(p) = gameplay.players.get(&connection_id) {
+        net.sync_player_identity_and_insulation(
+            connection_id,
+            p,
+            gameplay.tribe_files.get(&targeting_team),
+        );
+    }
 }
 
 /// Best-effort extraction of the chosen survivor name from a
@@ -383,7 +407,12 @@ fn handle_world_tools_rpc(
             Ev::CompanionUpdated { state } => format!("Companion state={state}"),
             Ev::ShipUpdated { kind, pitch, headlights_on, shield_active, light_color, ability, firing } => format!("Ship {kind} pitch={pitch:.2} lights={headlights_on} shield={shield_active} color={light_color} ability={ability} firing={firing}"),
             Ev::SurfaceCamera { active } => format!("SurfaceCamera active={active}"),
-            Ev::SessionFlag { kind, value, id, count } => format!("Session {kind} value={value} id={id} count={count}"),
+            Ev::SessionFlag { kind, value, id, count } => {
+                if kind == "SuppressAdminIcon" {
+                    continue;
+                }
+                format!("Session {kind} value={value} id={id} count={count}")
+            }
             Ev::PlayerCreationFinalized { name } => format!("Character created {name}"),
         };
         let _ = net.send_stock_client_rpc(
@@ -2414,31 +2443,43 @@ impl BootedServer {
             .and_then(|tid| self.gameplay.tribes.tribes.get(&tid))
             .map(|t| t.name.clone())
             .unwrap_or_default();
-        let guids = net.spawn_stock_post_join_player(&PostJoinPlayerConfig {
-            connection_id,
-            steam_id,
-            player_id,
-            player_name: player_name.clone(),
-            tribe_name,
-            targeting_team,
-            spawn_location: NetVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]),
-            spawn_rotation: spawn_rot,
-            max_health: 100.0,
-            current_health: 100.0,
-            max_inventory_weight: 200.0,
-            base_character_level: 1,
-            include_unique_id: true,
-        })?;
+        let appearance = restored
+            .as_ref()
+            .map(|r| PostJoinPlayerAppearance {
+                character_name: if r.character_name.is_empty() {
+                    player_name.clone()
+                } else {
+                    r.character_name.clone()
+                },
+                platform_profile_name: if r.platform_profile_name.is_empty() {
+                    player_name.clone()
+                } else {
+                    r.platform_profile_name.clone()
+                },
+                body_colors: r.body_colors,
+                facial_hair_growth: r.facial_hair_growth,
+                head_hair_growth: r.head_hair_growth,
+            })
+            .unwrap_or_else(|| PostJoinPlayerAppearance::stock_default(&player_name));
+        let guids = net.spawn_stock_post_join_player_staged(
+            &PostJoinPlayerConfig {
+                connection_id,
+                steam_id,
+                player_id,
+                player_name: player_name.clone(),
+                tribe_name,
+                targeting_team,
+                spawn_location: NetVec3::new(spawn_pos[0], spawn_pos[1], spawn_pos[2]),
+                spawn_rotation: spawn_rot,
+                max_health: 100.0,
+                current_health: 100.0,
+                max_inventory_weight: 200.0,
+                base_character_level: 1,
+                include_unique_id: true,
+            },
+            &appearance,
+        )?;
         net.player_guids.insert(connection_id, guids);
-        // Greet OpenARK payload clients on the `arkmods` channel (`arkmods ping` -> client replies
-        // `ServerGlobalCommand("arkmods hello ...")`), matching `livemods` so `arkmods_capable`
-        // is known before any `Rust -> C++` seamless handover.
-        let _ = net.udp.net.send_client_run_local_console_command(
-            connection_id,
-            guids.player_controller,
-            "arkmods ping",
-            false,
-        );
 
         self.gameplay.spawn_player_for_connection(
             &mut self.world,
@@ -2449,16 +2490,95 @@ impl BootedServer {
             guids.character,
             spawn_pos,
         );
-        // Stage 145: push the survivor's restored `.arkprofile` level, XP, and all 12 rescaled
-        // stats (`MaxStatusValues`, `MaxInventoryWeight`, `ExtraCharacterLevel`, etc.) immediately
-        // so high-level players never spawn over-encumbered at Level-1 stats.
+        // Hydrate the survivor's full restored `.arkprofile` + `.ark` state (all 12 rescaled
+        // stats, ExtraCharacterLevel, thermal insulation, 700+ EngramItemBlueprints,
+        // DefaultItemSlotClasses, MyTribeData) *before* opening actor channels so every
+        // initial property rides reliably inside each channel's opening bunch (`bOpen=true,
+        // bReliable=true`), matching stock `ShooterGameServer`.
         if let Some(p) = self.gameplay.players.get(&connection_id) {
             let carried = p.inventory.total_weight();
             net.sync_player_status(connection_id, &p.status, carried);
         }
-        // Stage 149-D: replicate live PlayerState (EngramItemBlueprints + dynamic
-        // MyPlayerDataStruct) for every join, restored or fresh.
-        sync_player_state_to_net(net, &self.gameplay, connection_id, Some(self.world.clock().world_time_seconds()));
+        sync_player_state_to_net(
+            net,
+            &mut self.gameplay,
+            connection_id,
+            Some(self.world.clock().world_time_seconds()),
+        );
+        net.commit_stock_post_join_player(connection_id, guids);
+
+        // Greet OpenARK payload clients on the `arkmods` channel (`arkmods ping` -> client replies
+        // `ServerGlobalCommand("arkmods hello ...")`), matching `livemods` so `arkmods_capable`
+        // is known before any `Rust -> C++` seamless handover.
+        let _ = net.udp.net.send_client_run_local_console_command(
+            connection_id,
+            guids.player_controller,
+            "arkmods ping",
+            false,
+        );
+        // Stock post-join controller RPCs: HUD class, saved camera rotation, admin flag,
+        // and reconnect confirmation + saved held weapon for restored survivors.
+        let hud_class = net.class_shooter_hud;
+        let _ = net.send_stock_client_rpc(
+            connection_id,
+            guids.player_controller,
+            "ShooterPlayerController",
+            "ClientSetHUD",
+            &[PropValue::Object(hud_class)],
+        );
+        let _ = net.send_stock_client_rpc(
+            connection_id,
+            guids.player_controller,
+            "ShooterPlayerController",
+            "ClientSetRotation",
+            &[
+                PropValue::Rotator(NetRotator {
+                    pitch: 0.0,
+                    yaw: spawn_rot.yaw,
+                    roll: 0.0,
+                }),
+                PropValue::Bool(true),
+            ],
+        );
+        let _ = net.send_stock_client_rpc(
+            connection_id,
+            guids.player_controller,
+            "ShooterPlayerController",
+            "ClientNotifyAdmin",
+            &[],
+        );
+        if restored.is_some() {
+            let _ = net.send_stock_client_rpc(
+                connection_id,
+                guids.player_controller,
+                "ShooterPlayerController",
+                "ClientNotifyReconnected",
+                &[PropValue::Object(guids.character)],
+            );
+            let restored_weap_item = self
+                .gameplay
+                .players
+                .get(&connection_id)
+                .and_then(|p| {
+                    let wid = p.restored_weapon_item_id?;
+                    p.inventory.items.iter().find(|it| it.id == wid).cloned()
+                });
+            if let Some(weap_item) = restored_weap_item {
+                if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                    p.equipped_item_id = Some(weap_item.id);
+                }
+                let reserve = self
+                    .gameplay
+                    .reserve_ammo_for_weapon(connection_id, &weap_item.class_name);
+                let world_time = self.world.clock().world_time_seconds();
+                let _ = net.equip_player_weapon_with_ammo(
+                    connection_id,
+                    &weap_item,
+                    reserve,
+                    world_time,
+                );
+            }
+        }
         if restored.is_none() {
             // Fresh survivor: stock keeps them in Character Creation
             // (`ClientShowCharacterCreationUI(bShowDownloadCharacter=false)`) until
@@ -2482,12 +2602,9 @@ impl BootedServer {
         // Stage 88.47: seed this player's live FullInventory + combatant from their
         // restored `.ark` pawn + `.arkprofile` (saved items, hotbar, level/XP/points).
         crate::live_world_sync::hydrate_player_into_live(&self.world, &self.gameplay, connection_id, steam_id, &mut net.live);
-        // Restored survivors get their saved inventory immediately; fresh survivors are still
-        // in Character Creation and receive their Specimen Implant once on
-        // `ServerRequestActorItems` (never duplicated at initial join).
-        if restored.is_some() {
-            self.send_full_inventory_snapshot(connection_id, guids.inventory_component, false);
-        }
+        // Stock `ShooterGameServer` never pushes an unsolicited inventory snapshot on join:
+        // the client requests equipped (`bInventoryItems=false`) and bag+engrams
+        // (`bInventoryItems=true`) once via `ServerRequestActorItems`, avoiding duplicate items.
         if let Some(ref mut net) = self.network {
             net.sync_nearby_world_actors(&self.world, &self.gameplay);
             net.sync_a2s(self.world.clock().world_time_seconds());
@@ -2593,6 +2710,17 @@ impl BootedServer {
                     } else if dropped.len() < 8 {
                         dropped.push(it.class_name.clone());
                     }
+                }
+                // Queue saved `bIsEngram=true` items into the paced outbound stream so 300+
+                // craftable engrams never overflow UE 4.5's 256-slot reliable bunch limit.
+                if !p.saved_engram_items.is_empty() {
+                    let mut q = std::collections::VecDeque::with_capacity(p.saved_engram_items.len());
+                    for (ecls, eid) in &p.saved_engram_items {
+                        if let Some(info) = net.build_engram_item_net_info(ecls, *eid, world_time) {
+                            q.push_back((target_inv, info));
+                        }
+                    }
+                    net.pending_engram_sends.insert(connection_id, q);
                 }
                 if !dropped.is_empty() {
                     eprintln!("net: player inventory snapshot unresolved item classes: {dropped:?}");
@@ -3106,8 +3234,16 @@ impl BootedServer {
                 // Stage 147C: weapons also spawn the real `AShooterWeapon` actor and
                 // set `CurrentWeapon` (handle 90) on the pawn.
                 if equipped && let Some(item) = item_clone {
+                    let reserve = self
+                        .gameplay
+                        .reserve_ammo_for_weapon(connection_id, &item.class_name);
                     let world_time = self.world.clock().world_time_seconds();
-                    let _ = net.equip_player_weapon(connection_id, &item, world_time);
+                    let _ = net.equip_player_weapon_with_ammo(
+                        connection_id,
+                        &item,
+                        reserve,
+                        world_time,
+                    );
                 }
             }
             PendingRpc::ServerAddItemToSlot {
@@ -3218,7 +3354,7 @@ impl BootedServer {
                         world_time,
                     );
                     sync_player_inventory_hud(net, &self.gameplay, connection_id);
-                    sync_player_state_to_net(net, &self.gameplay, connection_id, None);
+                    sync_player_state_to_net(net, &mut self.gameplay, connection_id, None);
                     if let Some(g) = net.player_guids.get(&connection_id).copied() {
                         let _ = net.udp.net.replicate_actor_for_client(
                             connection_id,
@@ -3257,7 +3393,7 @@ impl BootedServer {
                     );
                     // Stage 149-D: immediately replicate updated EngramItemBlueprints +
                     // engram-point totals; persisted to `.arkprofile` on save/disconnect.
-                    sync_player_state_to_net(net, &self.gameplay, connection_id, None);
+                    sync_player_state_to_net(net, &mut self.gameplay, connection_id, None);
                     let _ = net.udp.net.replicate_actor_for_client(
                         connection_id,
                         g.player_state,
@@ -3312,7 +3448,15 @@ impl BootedServer {
                             if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
                                 p.equipped_item_id = Some(item_id);
                             }
-                            let _ = net.equip_player_weapon(connection_id, &item, world_time);
+                            let reserve = self
+                                .gameplay
+                                .reserve_ammo_for_weapon(connection_id, &item.class_name);
+                            let _ = net.equip_player_weapon_with_ammo(
+                                connection_id,
+                                &item,
+                                reserve,
+                                world_time,
+                            );
                         }
                     }
                 } else if let Some(item) = item_clone {
@@ -3392,6 +3536,7 @@ impl BootedServer {
                 stat_index,
                 ..
             } => {
+                let mut leveled_up = false;
                 if let Some(p) = self.gameplay.players.get_mut(&connection_id)
                     && let Some(&stat) = ark_gameplay::status::Stat::ALL.get(stat_index as usize)
                 {
@@ -3406,8 +3551,11 @@ impl BootedServer {
                         p.engram_points_remaining +=
                             crate::gameplay_world::engram_points_gain_for_level(new_level);
                         net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
-                        sync_player_state_to_net(net, &self.gameplay, connection_id, None);
+                        leveled_up = true;
                     }
+                }
+                if leveled_up {
+                    sync_player_state_to_net(net, &mut self.gameplay, connection_id, None);
                 }
             }
             PendingRpc::ServerMultiUse {
@@ -4100,7 +4248,12 @@ impl BootedServer {
                                         cls_guid,
                                         false,
                                     );
-                                    sync_player_state_to_net(net, &self.gameplay, connection_id, None);
+                                    sync_player_state_to_net(
+                                        net,
+                                        &mut self.gameplay,
+                                        connection_id,
+                                        None,
+                                    );
                                     let _ = net.udp.net.replicate_actor_for_client(
                                         connection_id,
                                         g.player_state,
@@ -4751,10 +4904,12 @@ impl BootedServer {
                         .udp
                         .net
                         .replicate_actor_for_client(connection_id, ws.world_settings, sim_now);
-                    let _ = net
-                        .udp
-                        .net
-                        .replicate_actor_for_client(connection_id, ws.day_cycle_manager, sim_now);
+                    if net.udp.net.actors.get(&ws.day_cycle_manager).is_some_and(|a| a.meta.always_relevant) {
+                        let _ = net
+                            .udp
+                            .net
+                            .replicate_actor_for_client(connection_id, ws.day_cycle_manager, sim_now);
+                    }
                     let _ = net
                         .udp
                         .net
@@ -4888,7 +5043,12 @@ impl BootedServer {
                             let carried = p.inventory.total_weight();
                             net.sync_player_status(connection_id, &p.status, carried);
                         }
-                        sync_player_state_to_net(net, &self.gameplay, connection_id, Some(sim_now));
+                        sync_player_state_to_net(
+                            net,
+                            &mut self.gameplay,
+                            connection_id,
+                            Some(sim_now),
+                        );
                     }
                     return Ok(());
                 }
@@ -5045,6 +5205,17 @@ impl BootedServer {
                         }
                     }
                     _ => {
+                        if rpc_name == "ServerGiveDefaultWeapon" {
+                            // Opening Inventory (`I`) sends `ServerGiveDefaultWeapon` to holster the
+                            // active weapon to `DefaultWeapon` (`WeapFists_C`); UE 4.5's
+                            // `UCharacterViewPanelWidget::RefreshPreviewWidget` (`0x0017bbb0`) gates
+                            // the 3D survivor preview on `CurrentWeapon->Class == DefaultWeapon`.
+                            if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                                p.equipped_item_id = None;
+                            }
+                            let world_time = self.world.clock().world_time_seconds();
+                            net.equip_player_fists(connection_id, world_time);
+                        }
                         if rpc_name == "ServerSetViewingInventory" {
                             let viewing = matches!(args.first(), Some(PropValue::Bool(true)));
                             if !viewing {
@@ -5160,11 +5331,44 @@ impl BootedServer {
         if periodic_10hz {
             net.update_game_state(
                 world_time,
+                self.gameplay.day_number,
+                self.gameplay.day_time_s as f32,
                 self.gameplay.dino_stubs.len() as i32,
                 self.gameplay.active_dinos.len() as i32,
                 self.launch.tick_hz as f32,
             );
             net.sync_day_cycle_rain(self.gameplay.is_raining);
+        }
+        // Drain paced craftable-engram `ClientAddActorItem` sends while PC channel stays
+        // well below UE 4.5's 256-bunch reliable window.
+        let engram_cids: Vec<u32> = net.pending_engram_sends.keys().copied().collect();
+        for cid in engram_cids {
+            let Some(g) = net.player_guids.get(&cid).copied() else {
+                net.pending_engram_sends.remove(&cid);
+                continue;
+            };
+            let mut sent_this_tick = 0usize;
+            while sent_this_tick < 24
+                && net.udp.net.reliable_in_flight_for_actor(cid, g.player_controller) < 120
+            {
+                let next = net
+                    .pending_engram_sends
+                    .get_mut(&cid)
+                    .and_then(|q| q.pop_front());
+                let Some((inv_guid, info)) = next else {
+                    net.pending_engram_sends.remove(&cid);
+                    break;
+                };
+                let _ = net.udp.net.send_client_add_actor_item(
+                    cid,
+                    g.player_controller,
+                    inv_guid,
+                    info,
+                    false,
+                    false,
+                );
+                sent_this_tick += 1;
+            }
         }
         let mut player_cids = if periodic_10hz {
             Vec::with_capacity(self.gameplay.players.len())
@@ -5201,7 +5405,7 @@ impl BootedServer {
             // PlayerState (engrams + dynamic PlayerDataStruct) + nearby actors at ~10 Hz
             // (event handlers already push immediately on join/respawn/level-up/engram/harvest).
             for cid in player_cids {
-                sync_player_state_to_net(net, &self.gameplay, cid, None);
+                sync_player_state_to_net(net, &mut self.gameplay, cid, None);
             }
             net.sync_nearby_world_actors(&self.world, &self.gameplay);
         }

@@ -361,11 +361,16 @@ impl PrimalItem {
         !self.is_blueprint && !self.is_engram && self.base_spoiling_time > 0.0 && self.quantity > 0
     }
 
-    /// Total weight of this item stack (`base_weight * quantity * class_weight_mult`).
+    /// Total weight of this item stack (`UPrimalItem::GetItemWeight @ 0x008effb0`):
+    /// engrams weigh `0.0`, blueprints weigh `BlueprintWeight` (`0.1` native CDO default),
+    /// and physical items weigh `base_weight * quantity * class_weight_mult`.
     #[inline]
     pub fn stack_weight(&self, class_weight_mult: f32) -> f32 {
         if self.is_engram {
             return 0.0;
+        }
+        if self.is_blueprint {
+            return 0.1;
         }
         self.base_weight * (self.quantity as f32) * class_weight_mult.max(0.0)
     }

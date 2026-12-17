@@ -53,7 +53,50 @@ struct ReplicatorHead {
     object_net_guid: u32,
 }
 
-fn log_failed_replicator(tag: &str, this: *mut c_void, has_unmapped: *mut u8) {
+/// Exact `FBitReader` prefix from `ShooterGame.pdb` (`FArchive::ArIsError` @ `+0x3E`,
+/// `TArray<uint8> Buffer` @ `+0x70`, `int64 Num` @ `+0x80`, `int64 Pos` @ `+0x88`).
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct BitReaderHead {
+    _archive_head: [u8; 0x3E],
+    ar_is_error: u8,
+    _archive_tail: [u8; 0x31],
+    buf_data: usize,
+    buf_num: i32,
+    buf_max: i32,
+    num_bits: i64,
+    pos_bits: i64,
+}
+
+fn format_bunch_diag(bunch: *mut c_void) -> String {
+    let Some(br) = game_toolkit::ptr::GamePtr::<BitReaderHead>::new(bunch as usize)
+        .and_then(|p| p.read_at::<BitReaderHead>(0))
+    else {
+        return String::new();
+    };
+    let mut hex = String::new();
+    let take = (br.buf_num.clamp(0, 48)) as usize;
+    if take > 0 && br.buf_data != 0 {
+        if let Some(dp) = game_toolkit::ptr::GamePtr::<u8>::new(br.buf_data) {
+            for i in 0..take {
+                if let Some(b) = dp.read_at::<u8>(i) {
+                    use std::fmt::Write;
+                    let _ = write!(&mut hex, "{b:02x}");
+                }
+            }
+        }
+    }
+    format!(
+        " num_bits={} pos_bits={} err={} len={} hex={}",
+        br.num_bits,
+        br.pos_bits,
+        br.ar_is_error != 0,
+        br.buf_num,
+        hex
+    )
+}
+
+fn log_failed_replicator(tag: &str, this: *mut c_void, bunch: *mut c_void, has_unmapped: *mut u8) {
     let (cls, guid) = game_toolkit::ptr::GamePtr::<ReplicatorHead>::new(this as usize)
         .and_then(|p| p.read_at::<ReplicatorHead>(0))
         .map(|h| (crate::agent::ui::uclass_name(h.object_class), h.object_net_guid))
@@ -61,7 +104,8 @@ fn log_failed_replicator(tag: &str, this: *mut c_void, has_unmapped: *mut u8) {
     let unmapped = game_toolkit::ptr::GamePtr::<u8>::new(has_unmapped as usize)
         .and_then(|p| p.read_at::<u8>(0))
         .unwrap_or(0) != 0;
-    let msg = format!("FObjectReplicator::{tag} FAILED class={cls} net_guid={guid} unmapped={unmapped}");
+    let binfo = format_bunch_diag(bunch);
+    let msg = format!("FObjectReplicator::{tag} FAILED class={cls} net_guid={guid} unmapped={unmapped}{binfo}");
     crate::log(&format!("diag: {msg}"));
     event("rep_bunch_fail", &msg, "");
 }
@@ -77,7 +121,7 @@ pub(super) unsafe extern "system" fn diag_recv_bunch_wrapped(
         orig(this, bunch, flags, is_partial, has_unmapped)
     });
     if ok == 0 {
-        log_failed_replicator("ReceivedBunch_WrappedNet", this, has_unmapped);
+        log_failed_replicator("ReceivedBunch_WrappedNet", this, bunch, has_unmapped);
     }
     ok
 }
@@ -92,7 +136,7 @@ pub(super) unsafe extern "system" fn diag_recv_bunch_old(
         orig(this, bunch, flags, has_unmapped)
     });
     if ok == 0 {
-        log_failed_replicator("ReceivedBunch_Old", this, has_unmapped);
+        log_failed_replicator("ReceivedBunch_Old", this, bunch, has_unmapped);
     }
     ok
 }

@@ -332,7 +332,12 @@ impl ChannelState {
             Ok(())
         } else {
             if bunch.partial {
-                let seq = make_relative(bunch.ch_sequence, self.in_reliable, MAX_CH_SEQUENCE as i32);
+                let ref_seq = self
+                    .in_partial
+                    .as_ref()
+                    .map(|a| a.next_seq - 1)
+                    .unwrap_or(0);
+                let seq = make_relative(bunch.ch_sequence, ref_seq, MAX_CH_SEQUENCE as i32);
                 bunch.ch_sequence = seq;
             }
             self.process_sequenced_bunch(bunch, delivered)
@@ -497,6 +502,9 @@ pub struct NetConnection {
     queued_bunches: VecDeque<Bunch>,
     /// Active channels indexed by `ch_index`.
     channels: HashMap<u32, ChannelState>,
+    /// Separate sequence counter for unreliable partial bunches (`UNetConnection+0x100C` in
+    /// `UChannel::SendBunch @ 0x02a5683e`), never colliding with per-channel `out_reliable`.
+    out_unreliable_partial_seq: i32,
     /// Outgoing packet timestamps (`packet_id -> send_time_secs`) for RTT calculation.
     sent_times: HashMap<i32, f64>,
     /// ARK 16th-packet hash table (`(packet_id % MAX_PACKET_ID) / 16 -> hash`).
@@ -541,6 +549,7 @@ impl NetConnection {
             pending_acks: VecDeque::new(),
             queued_bunches: VecDeque::new(),
             channels,
+            out_unreliable_partial_seq: 0,
             sent_times: HashMap::new(),
             packet_hashes: HashMap::new(),
             current_net_speed: 100_000,
@@ -550,7 +559,8 @@ impl NetConnection {
     }
 
     /// Creates a connection configured identically to a stock `ShooterGameServer` server-side
-    /// `UNetConnection` (`recv_ark_ack_hash = true`, `send_ark_ack_hash = false`).
+    /// `UNetConnection` (`recv_ark_ack_hash = true`, `send_ark_ack_hash = false`, `MaxPacket = 512`
+    /// so `Bunch.NumBits` serializes with `max_packet_bits = 4096` matching the client).
     pub fn new_ark_server() -> Self {
         let mut c = Self::new();
         c.recv_ark_ack_hash = true;
@@ -630,6 +640,11 @@ impl NetConnection {
         self.send_bunch(bunch)
     }
 
+    /// Number of unacknowledged reliable bunches currently in flight on `ch_index`.
+    pub fn channel_reliable_in_flight(&self, ch_index: u32) -> usize {
+        self.channels.get(&ch_index).map(|ch| ch.out_rec.len()).unwrap_or(0)
+    }
+
     /// Queues a bunch for transmission, splitting oversized bunches into `bPartial` chunks
     /// (`UChannel::SendBunch`).
     pub fn send_bunch(&mut self, mut bunch: Bunch) -> Result<(), String> {
@@ -706,8 +721,13 @@ impl NetConnection {
                 let is_last = frag_idx + 1 == total_frags;
                 frag_idx += 1;
 
-                ch.out_reliable += 1;
-                let seq = ch.out_reliable;
+                let seq = if bunch.reliable {
+                    ch.out_reliable += 1;
+                    ch.out_reliable
+                } else {
+                    self.out_unreliable_partial_seq += 1;
+                    self.out_unreliable_partial_seq
+                };
                 let part = Bunch {
                     ch_index: bunch.ch_index,
                     ch_type: bunch.ch_type,
@@ -736,8 +756,13 @@ impl NetConnection {
                 let is_last = remaining == 0;
                 frag_idx += 1;
 
-                ch.out_reliable += 1;
-                let seq = ch.out_reliable;
+                let seq = if bunch.reliable {
+                    ch.out_reliable += 1;
+                    ch.out_reliable
+                } else {
+                    self.out_unreliable_partial_seq += 1;
+                    self.out_unreliable_partial_seq
+                };
                 let part = Bunch {
                     ch_index: bunch.ch_index,
                     ch_type: bunch.ch_type,
@@ -771,8 +796,13 @@ impl NetConnection {
             let is_last = remaining == 0;
             chunk_idx += 1;
 
-            ch.out_reliable += 1;
-            let seq = ch.out_reliable;
+            let seq = if bunch.reliable {
+                ch.out_reliable += 1;
+                ch.out_reliable
+            } else {
+                self.out_unreliable_partial_seq += 1;
+                self.out_unreliable_partial_seq
+            };
             let part = Bunch {
                 ch_index: bunch.ch_index,
                 ch_type: bunch.ch_type,
@@ -794,9 +824,21 @@ impl NetConnection {
         Ok(())
     }
 
+    /// Number of queued outbound bunches still waiting to be framed into UDP datagrams.
+    pub fn queued_bunches_len(&self) -> usize {
+        self.queued_bunches.len()
+    }
+
     /// Flushes all queued bunches, retransmits any NAKed reliable bunches, and piggybacks pending ACKs
     /// into one or more wire-ready UDP datagrams.
     pub fn flush_net(&mut self, now_secs: f64) -> Vec<(i32, Vec<u8>)> {
+        self.flush_net_capped(now_secs, usize::MAX)
+    }
+
+    /// Like [`Self::flush_net`], capping outbound datagrams emitted in one flush to `max_packets`
+    /// so large initial partial-bunch bursts (e.g. 700+ `EngramItemBlueprints`) pace cleanly across
+    /// ticks like stock UE4 `UNetConnection::QueuedBits` instead of overflowing client UDP buffers.
+    pub fn flush_net_capped(&mut self, now_secs: f64, max_packets: usize) -> Vec<(i32, Vec<u8>)> {
         // First enqueue any reliable bunches that were NAKed and need resend (in sequence order).
         let mut resends = Vec::new();
         for ch in self.channels.values_mut() {
@@ -817,7 +859,9 @@ impl NetConnection {
         // Reserve room for trailing termination bit.
         let packet_bit_budget = (self.max_packet_bytes * 8).saturating_sub(8);
 
-        while !self.queued_bunches.is_empty() || !self.pending_acks.is_empty() {
+        while (!self.queued_bunches.is_empty() || !self.pending_acks.is_empty())
+            && packets.len() < max_packets
+        {
             let packet_id = self.out_packet_id;
             self.out_packet_id += 1;
 
@@ -1137,5 +1181,53 @@ mod tests {
         assert_eq!(delivered[0].data, expected_bytes);
         assert!(delivered[0].open);
         assert!(!delivered[0].partial);
+    }
+
+    #[test]
+    fn unreliable_partial_bunch_never_advances_reliable_sequence() {
+        let mut server = NetConnection::new();
+        let mut client = NetConnection::new();
+
+        // 1. Reliable opening bunch on ch 5 (seq 1).
+        let mut open_w = BitWriter::new();
+        open_w.write_u32(0x1111_2222);
+        let mut open_b = Bunch::new(5, ChannelType::Actor, true, open_w);
+        open_b.open = true;
+        server.send_bunch(open_b).unwrap();
+        for (_, raw) in server.flush_net(0.1) {
+            let res = client.received_packet(&raw, 0.11).unwrap();
+            assert_eq!(res.delivered_bunches.len(), 1);
+        }
+
+        // 2. Oversized UNRELIABLE partial bunch on ch 5 (> 512 bytes -> multiple partial chunks).
+        let mut big = BitWriter::new();
+        for i in 0..300u32 {
+            big.write_u32(i);
+        }
+        let unreli = Bunch::new(5, ChannelType::Actor, false, big);
+        server.send_bunch(unreli).unwrap();
+        // Drop one unreliable chunk on the wire to simulate UDP loss.
+        let unreli_pkts = server.flush_net(0.2);
+        assert!(unreli_pkts.len() >= 2);
+        for (idx, (_, raw)) in unreli_pkts.iter().enumerate() {
+            if idx == 0 {
+                continue;
+            }
+            let _ = client.received_packet(raw, 0.21).unwrap();
+        }
+
+        // 3. Subsequent RELIABLE RPC on ch 5 MUST still carry ch_sequence == 2 and deliver
+        // immediately (never stalled behind unreliable partial chunk counts).
+        let mut rpc_w = BitWriter::new();
+        rpc_w.write_u32(0xDEAD_BEEF);
+        let rpc_b = Bunch::new(5, ChannelType::Actor, true, rpc_w);
+        server.send_bunch(rpc_b).unwrap();
+        let mut delivered = Vec::new();
+        for (_, raw) in server.flush_net(0.3) {
+            let res = client.received_packet(&raw, 0.31).unwrap();
+            delivered.extend(res.delivered_bunches);
+        }
+        assert_eq!(delivered.len(), 1, "reliable RPC after unreliable partial must not stall");
+        assert_eq!(delivered[0].ch_sequence, 2);
     }
 }
