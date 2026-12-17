@@ -326,7 +326,7 @@ fn wire_replication_fresh_player_state_weight_fists_rain_and_dino_status() {
     assert!(fists_path.contains("WeapFists"), "fists archetype on wire: {fists_path}");
 
     // Dynamic GameState + rain.
-    srv.update_game_state(100.0, 7, 3, 30.0);
+    srv.update_game_state(100.0, 1, 43_200.0, 7, 3, 30.0);
     let gs = srv.game_state_guid;
     assert_eq!(actor_prop(&srv, gs, "NumNPC"), Some(PropValue::Int32(7)));
     assert_eq!(actor_prop(&srv, gs, "NumActiveNPC"), Some(PropValue::Int32(3)));

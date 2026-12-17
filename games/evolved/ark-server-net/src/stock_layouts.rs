@@ -220,7 +220,9 @@ fn prop_type_from_stock(
             "Vector_NetQuantize100" => PropType::QuantizeVector(VectorQuantize::Hundredth),
             "Vector_NetQuantizeLow" => PropType::QuantizeVector(VectorQuantize::Low),
             "Vector_NetQuantizeNormal" => PropType::NormalVector,
-            "Rotator" | "Rotator_NetQuantize" => PropType::Rotator { short_precision: false },
+            // Verified against `ShooterGame.pdb` (`FRotator::SerializeCompressedShort` @ `0x02234b40`
+            // is the only compressed rotator serializer; Stock `ClientSetRotation` writes 16-bit axes).
+            "Rotator" | "Rotator_NetQuantize" => PropType::Rotator { short_precision: true },
             "Rotator_NetQuantizeSmartPitch" => PropType::RotatorSmartPitch,
             "RepMovement" => PropType::RepMovement,
             "UniqueNetIdRepl" => PropType::UniqueNetId,

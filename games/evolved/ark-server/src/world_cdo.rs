@@ -710,6 +710,10 @@ pub struct WorldCdoCache {
     pub mod_roots: Vec<PathBuf>,
     pub stem_to_vpath: HashMap<String, String>,
     engrams: HashMap<String, Option<EngramCdoFacts>>,
+    /// Lazy reverse index from lowercased item stem (`class_stem(BluePrintEntry)`) to
+    /// `RequiredEngramPoints` compiled from all `engramentry_*` cooked packages in `stem_to_vpath`.
+    item_to_engram_cost: HashMap<String, i32>,
+    item_engram_index_built: bool,
     species: HashMap<String, Option<SpeciesCdoFacts>>,
     status_components: HashMap<String, Option<SpeciesCdoFacts>>,
     harvests: HashMap<String, Option<HarvestCdoFacts>>,
@@ -736,6 +740,8 @@ impl WorldCdoCache {
     /// Drops memoized resolutions (roots/index changed).
     pub fn resolved_clear(&mut self) {
         self.engrams.clear();
+        self.item_to_engram_cost.clear();
+        self.item_engram_index_built = false;
         self.species.clear();
         self.status_components.clear();
         self.harvests.clear();
@@ -789,6 +795,47 @@ impl WorldCdoCache {
         let resolved = resolve_engram_with(&class_name, vpath.as_deref(), &mut reader);
         self.engrams.insert(class_or_vpath.to_string(), resolved.clone());
         resolved
+    }
+
+    /// Resolves cooked `RequiredEngramPoints` for an unlocked item blueprint class (e.g.
+    /// `PrimalItemStructure_Wall_Stone_C` -> `EngramEntry_StoneWall_C` -> cost) via the exact
+    /// cooked `BluePrintEntry` link on every `EngramEntry_*` `.uasset` (vanilla + mods).
+    pub fn engram_cost_for_item_class(&mut self, item_class_or_vpath: &str) -> Option<i32> {
+        if !self.item_engram_index_built {
+            self.item_engram_index_built = true;
+            let entries: Vec<String> = self
+                .stem_to_vpath
+                .iter()
+                .filter(|(stem, _)| stem.starts_with("engramentry_"))
+                .map(|(_, vpath)| vpath.clone())
+                .collect();
+            for vpath in entries {
+                if let Some(facts) = self.engram_entry(&vpath) {
+                    let cost = facts.required_engram_points.max(0);
+                    if let Some((_, bp)) = facts.item_class.as_ref() {
+                        let bp_stem = class_stem(bp);
+                        if !bp_stem.is_empty() {
+                            self.item_to_engram_cost.entry(bp_stem).or_insert(cost);
+                        }
+                    }
+                }
+            }
+        }
+        let leaf = item_class_or_vpath
+            .trim()
+            .rsplit(['.', '/'])
+            .next()
+            .unwrap_or(item_class_or_vpath);
+        let stem = class_stem(leaf);
+        if let Some(&cost) = self.item_to_engram_cost.get(&stem) {
+            return Some(cost);
+        }
+        if stem.starts_with("engramentry_")
+            && let Some(facts) = self.engram_entry(item_class_or_vpath)
+        {
+            return Some(facts.required_engram_points.max(0));
+        }
+        None
     }
 
     /// Species/status facts for a `*_Character_BP_C` class name or vpath; `None` when no

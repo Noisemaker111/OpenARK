@@ -774,6 +774,8 @@ impl BootedServer {
         network.set_class_vpaths(stem_to_vpath);
         network.update_game_state(
             world.clock().world_time_seconds(),
+            gameplay.day_number,
+            gameplay.day_time_s as f32,
             gameplay.dino_stubs.len() as i32,
             gameplay.active_dinos.len() as i32,
             launch.tick_hz as f32,

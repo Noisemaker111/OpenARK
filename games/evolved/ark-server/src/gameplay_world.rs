@@ -127,8 +127,10 @@ pub struct LivePlayer {
     /// Live item id of the restored equipped weapon, resolved by matching the saved
     /// pawn `CurrentWeapon` reference to an inventory item's `AssociatedWeapon`.
     pub restored_weapon_item_id: Option<u64>,
-    /// Hotbar slot -> item class for slots `0..10` occupied in the saved inventory.
+    /// Hotbar slot -> item class for slots `0..10` (from `.arkprofile` + occupied saved slots).
     pub default_slot_classes: [Option<String>; 10],
+    /// Hotbar slot -> engram shortcut flag (`1` = engram shortcut, from `.arkprofile`).
+    pub default_slot_engrams: [u8; 10],
 }
 
 /// Stock fresh-survivor inventory: only the Specimen Implant (`PrimalItem_StartingNote_C`,
@@ -576,8 +578,10 @@ pub struct RestoredPlayerState {
     /// Saved item id of the equipped weapon: pawn `CurrentWeapon` matched against
     /// item `AssociatedWeapon` references on the saved inventory.
     pub restored_weapon_item_id: Option<u64>,
-    /// Hotbar slot -> item class for occupied slots `0..10` in the saved inventory.
+    /// Hotbar slot -> item class for slots `0..10` (from `.arkprofile` + occupied saved slots).
     pub default_slot_classes: [Option<String>; 10],
+    /// Hotbar slot -> engram shortcut flag (`1` = engram shortcut, from `.arkprofile`).
+    pub default_slot_engrams: [u8; 10],
 }
 
 /// Hydration telemetry produced during boot phase `hydrate_gameplay`.
@@ -1078,7 +1082,7 @@ impl GameplayWorld {
     /// spec fallback values baked in by [`make_survival_item`].
     pub fn apply_item_cdo_facts(&mut self, item: &mut PrimalItem) {
         if let Some(facts) = self.cdos.compile_item(&item.class_name) {
-            if facts.base_item_weight > 0.0 {
+            if facts.base_item_weight.is_finite() && facts.base_item_weight >= 0.0 {
                 item.base_weight = facts.base_item_weight;
             }
             if facts.max_item_quantity > 0 {
@@ -1098,6 +1102,95 @@ impl GameplayWorld {
     /// freshly harvested or crafted items match mod-remapped inventory stacks.
     pub fn set_item_remaps(&mut self, remaps: ark_mods_runtime::pgd::RemapTable) {
         self.item_remaps = remaps;
+    }
+
+    /// Sums the real cooked CDO `RequiredEngramPoints` across a survivor's `unlocked_engrams`
+    /// (`PrimalItem*` blueprint paths/names), resolving each to its matching `EngramEntry_*_C`
+    /// CDO via `world_cdos` (falling back to [`engram_points_cost`] when unmounted/absent).
+    /// Matches stock `AShooterPlayerState::UpdateFreeEngramPoints` so AutoEngrams / high-unlock
+    /// saves compute negative `FreeEngramPoints` (rendering `0` EP on the HUD instead of surplus).
+    pub fn unlocked_engrams_total_cost(&mut self, unlocked_engrams: &[String]) -> i32 {
+        let mut total = 0i32;
+        for raw in unlocked_engrams {
+            if let Some(cost) = self.world_cdos.engram_cost_for_item_class(raw) {
+                total = total.saturating_add(cost);
+                continue;
+            }
+            let stem = engram_leaf_stem(raw);
+            let mut cost: Option<i32> = None;
+            if let Some(rest) = stem
+                .strip_prefix("PrimalItemStructure_")
+                .or_else(|| stem.strip_prefix("PrimalItemArmor_"))
+                .or_else(|| stem.strip_prefix("PrimalItemResource_"))
+                .or_else(|| stem.strip_prefix("PrimalItemConsumable_"))
+                .or_else(|| stem.strip_prefix("PrimalItemAmmo_"))
+                .or_else(|| stem.strip_prefix("PrimalItem_Weapon"))
+                .or_else(|| stem.strip_prefix("PrimalItem_"))
+            {
+                let cand = format!("EngramEntry_{rest}_C");
+                if let Some(facts) = self.world_cdos.engram_entry(&cand) {
+                    cost = Some(facts.required_engram_points.max(0));
+                }
+            }
+            if cost.is_none() && stem.starts_with("EngramEntry_") {
+                let cand = format!("{stem}_C");
+                if let Some(facts) = self.world_cdos.engram_entry(&cand) {
+                    cost = Some(facts.required_engram_points.max(0));
+                }
+            }
+            total = total.saturating_add(cost.unwrap_or_else(|| engram_points_cost(raw)));
+        }
+        total
+    }
+
+    /// Computes reserve ammo count in `connection_id`'s inventory for a ranged weapon item
+    /// (arrows/darts/bullets), so `AShooterWeapon::CurrentAmmo` replicates `clip/reserve`
+    /// accurately on join/equip without triggering spurious `ServerStartReload`.
+    pub fn reserve_ammo_for_weapon(&self, connection_id: u32, weapon_class: &str) -> i32 {
+        let Some(p) = self.players.get(&connection_id) else {
+            return 0;
+        };
+        let is_bow = crate::cdo_compiler::name_has_any_token(
+            weapon_class,
+            &["weaponbow", "weaponcrossbow", "weaponcompoundbow"],
+        );
+        let is_rifle = crate::cdo_compiler::name_has_any_token(
+            weapon_class,
+            &["weapononeshotrifle", "weaponrifle", "weaponsniper", "weaponmachinedsniper"],
+        );
+        let is_pistol = crate::cdo_compiler::name_has_any_token(
+            weapon_class,
+            &["weapongun", "weaponmachinedpistol", "weaponshotgun", "weaponmachinedshotgun"],
+        );
+        if !(is_bow || is_rifle || is_pistol) {
+            return 0;
+        }
+        let mut total = 0i32;
+        for it in &p.inventory.items {
+            if it.is_engram || it.is_blueprint {
+                continue;
+            }
+            let matched = if is_bow {
+                crate::cdo_compiler::name_has_any_token(
+                    &it.class_name,
+                    &["arrowstone", "arrowtranq", "arrowflame", "compoundbowarrow", "grapplinghook"],
+                )
+            } else if is_rifle {
+                crate::cdo_compiler::name_has_any_token(
+                    &it.class_name,
+                    &["simpleriflebullet", "tranqdart", "refinedtranqdart", "advancedriflebullet", "advancedsniperbullet"],
+                )
+            } else {
+                crate::cdo_compiler::name_has_any_token(
+                    &it.class_name,
+                    &["simplebullet", "advancedbullet", "simpleshotgunbullet"],
+                )
+            };
+            if matched {
+                total = total.saturating_add(it.quantity as i32);
+            }
+        }
+        total
     }
 
     /// Resolves a base item class through active PGD `RemapItems` (identity when unremapped).
@@ -2041,7 +2134,12 @@ impl GameplayWorld {
         let mut equipped = Vec::new();
         let mut item_world_ids = Vec::new();
         let mut saved_engram_items: Vec<(String, u64)> = Vec::new();
-        let mut default_slot_classes: [Option<String>; 10] = [None, None, None, None, None, None, None, None, None, None];
+        let mut default_slot_classes: [Option<String>; 10] = profile
+            .map(ArkProfile::default_item_slot_classes)
+            .unwrap_or([None, None, None, None, None, None, None, None, None, None]);
+        let default_slot_engrams: [u8; 10] = profile
+            .map(ArkProfile::default_item_slot_engrams)
+            .unwrap_or([0u8; 10]);
         // (world object id, saved item id, `AssociatedWeapon` ref) for weapon matching.
         let mut weapon_candidates: Vec<(ObjectId, u64, Option<SavedObjRef>)> = Vec::new();
         for id in world.objects().iter_ids() {
@@ -2085,10 +2183,16 @@ impl GameplayWorld {
                 saved_engram_items.push((cls.clone(), engram_saved_id));
                 continue;
             }
+            let cdo_default_qty = self
+                .cdos
+                .compile_item(&cls)
+                .and_then(|c| c.default_item_quantity)
+                .unwrap_or(1)
+                .max(1);
             let qty = world
                 .objects()
                 .get_u32(id, world.names(), "ItemQuantity")
-                .unwrap_or(1)
+                .unwrap_or(cdo_default_qty)
                 .max(1);
             let saved_id = world
                 .objects()
@@ -2141,7 +2245,10 @@ impl GameplayWorld {
                 }
             }
             if let Some(s) = slot {
-                default_slot_classes[s as usize] = Some(cls.clone());
+                let idx = s as usize;
+                if default_slot_classes[idx].is_none() {
+                    default_slot_classes[idx] = Some(cls.clone());
+                }
             }
             weapon_candidates.push((
                 id,
@@ -2217,6 +2324,7 @@ impl GameplayWorld {
             spawn_day_time,
             restored_weapon_item_id,
             default_slot_classes,
+            default_slot_engrams,
         })
     }
 
@@ -2362,6 +2470,7 @@ impl GameplayWorld {
         let mut restored_weapon_item_id: Option<u64> = None;
         let mut default_slot_classes: [Option<String>; 10] =
             [None, None, None, None, None, None, None, None, None, None];
+        let mut default_slot_engrams = [0u8; 10];
 
         if let Some(ref r) = restored {
             status.extra_character_level = r.extra_level;
@@ -2407,6 +2516,7 @@ impl GameplayWorld {
             }
             restored_weapon_item_id = r.restored_weapon_item_id;
             default_slot_classes = r.default_slot_classes.clone();
+            default_slot_engrams = r.default_slot_engrams;
             inventory.max_weight = status.max_values[ark_gameplay::status::Stat::Weight.index()].max(100.0);
             movement.config.max_walk_speed = 442.0
                 * status
@@ -2542,6 +2652,7 @@ impl GameplayWorld {
             spawn_day_time,
             restored_weapon_item_id,
             default_slot_classes,
+            default_slot_engrams,
         };
         self.players.insert(connection_id, player);
 

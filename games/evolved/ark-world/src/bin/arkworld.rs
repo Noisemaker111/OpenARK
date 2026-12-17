@@ -385,6 +385,57 @@ fn cmd_inspect(path: &str, near: Option<[f32; 3]>) -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_dump(path: &str, filter: &str) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
+    let (world, _) = World::load_save_bytes(&bytes).map_err(|e| format!("load: {e}"))?;
+    let f_low = filter.to_ascii_lowercase();
+    let oid_filter: Option<u32> = filter.strip_prefix("oid=").and_then(|s| s.parse().ok());
+    let owner_filter: Option<u32> = filter.strip_prefix("owner=").and_then(|s| s.parse().ok());
+    let mut shown = 0usize;
+    for id in world.objects().iter_ids() {
+        let cls = world.objects().class_of(id).map(|c| world.names().resolve(c)).unwrap_or_default();
+        let owner_idx = match world.objects().get_obj_ref(id, world.names(), "OwnerInventory") {
+            Some(ark_world::store::SavedObjRef::Index(i)) => world.objects().resolve_save_index(i).map(|o| o.index),
+            _ => None,
+        };
+        let matched = if let Some(want) = oid_filter {
+            id.index == want
+        } else if let Some(want) = owner_filter {
+            owner_idx == Some(want)
+        } else {
+            cls.to_ascii_lowercase().contains(&f_low)
+        };
+        if !matched {
+            continue;
+        }
+        let loc = world.objects().location_of(id).unwrap_or([0.0; 6]);
+        println!("oid={} cls={} owner_inv={:?} loc=[{:.0},{:.0},{:.0}]", id.index, cls, owner_idx, loc[0], loc[1], loc[2]);
+        for p in world.objects().properties_of(id).unwrap_or(&[]) {
+            let pname = world.names().resolve(p.name);
+            let b = world.objects().property_bytes(p);
+            let val = match b.len() {
+                1 => format!("u8={}", b[0]),
+                2 => format!("u16={}", u16::from_le_bytes([b[0], b[1]])),
+                4 => format!(
+                    "i32={} u32={} f32={:.4}",
+                    i32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+                    u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+                    f32::from_le_bytes([b[0], b[1], b[2], b[3]])
+                ),
+                8 => format!("u64={}", u64::from_le_bytes(b.try_into().unwrap_or([0; 8]))),
+                _ => format!("bytes[{}]", b.len()),
+            };
+            println!("  {pname}[{}] tag={:?} {val}", p.index, p.tag);
+        }
+        shown += 1;
+        if shown >= 50 {
+            break;
+        }
+    }
+    println!("total shown: {shown}");
+    Ok(())
+}
+
 fn parse_flag_usize(args: &[String], flag: &str, default: usize) -> Result<usize, String> {
     if let Some(pos) = args.iter().position(|a| a == flag) {
         let val = args.get(pos + 1).ok_or_else(|| format!("missing value for {flag}"))?;
@@ -408,6 +459,7 @@ fn main() {
                 });
             cmd_inspect(&args[1], near)
         }
+        Some("dump") if args.len() >= 3 => cmd_dump(&args[1], &args[2]),
         Some("roundtrip") if args.len() >= 2 => cmd_roundtrip(&args[1]),
         Some("load") if args.len() >= 2 => {
             let ticks = parse_flag_usize(&args[2..], "--ticks", 0);

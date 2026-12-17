@@ -29,6 +29,10 @@ pub struct PackageFacts {
     pub own_base_item_weight: Option<f32>,
     /// `MaxItemQuantity` IntProperty on this package's own CDO.
     pub own_max_item_quantity: Option<i32>,
+    /// `ItemQuantity` IntProperty/UInt32Property on this package's own CDO (UE4 delta-saves omit
+    /// `ItemQuantity` when an item's stack equals this CDO default, e.g. Ultra Stacks `15` or
+    /// Sparkpowder `2`).
+    pub own_item_quantity: Option<u32>,
     /// `MyItemType` ByteProperty (raw byte, or `EPrimalItemType` enum tagged by name).
     pub own_item_type: Option<u8>,
     /// `bIsBlueprint` BoolProperty on this package's own CDO.
@@ -375,6 +379,11 @@ pub fn parse_package_facts(bytes: &[u8]) -> Option<PackageFacts> {
                 }
                 if prop_name_is(&pkg, p, "MaxItemQuantity") {
                     facts.own_max_item_quantity = prop_i32(p);
+                }
+                if prop_name_is(&pkg, p, "ItemQuantity")
+                    && let Some(q) = prop_i32(p).filter(|&v| v > 0)
+                {
+                    facts.own_item_quantity = Some(q as u32);
                 }
                 if prop_name_is(&pkg, p, "MyItemType") {
                     facts.own_item_type = prop_item_type_u8(&pkg, p);

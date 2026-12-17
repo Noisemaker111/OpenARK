@@ -76,6 +76,9 @@ pub struct CompiledItemCdo {
     pub class_name: String,
     pub base_item_weight: f32,
     pub max_item_quantity: i32,
+    /// Cooked CDO `ItemQuantity` default (`None` => `1`). Used when UE4 delta-saves omit
+    /// `ItemQuantity` because the stack matched its CDO default (e.g. Ultra Stacks `15`, Sparkpowder `2`).
+    pub default_item_quantity: Option<u32>,
     pub item_type: Option<u8>,
     pub use_item_stats: bool,
     pub use_item_durability: Option<bool>,
@@ -179,6 +182,7 @@ impl CompiledItemCdo {
             class_name: class_name.to_string(),
             base_item_weight,
             max_item_quantity,
+            default_item_quantity: None,
             item_type: fallback_item_type(&stem),
             use_item_stats: name_has_any_token(&stem, &["armor", "saddle", "weapon", "shield"]),
             use_item_durability: Some(use_item_durability),
@@ -702,6 +706,7 @@ where
         class_name: class_name.to_string(),
         base_item_weight: chain_first(entries, |f| f.item.own_base_item_weight).unwrap_or(0.0),
         max_item_quantity: chain_first(entries, |f| f.item.own_max_item_quantity).unwrap_or(1),
+        default_item_quantity: chain_first(entries, |f| f.item.own_item_quantity),
         item_type: chain_first(entries, |f| f.item.own_item_type),
         use_item_stats: chain_first(entries, |f| f.item.own_use_item_stats).unwrap_or(false),
         use_item_durability,

@@ -703,7 +703,9 @@ fn post_join_full_sequence_cross_decodes_cleanly_in_ark_net_and_net_diff() {
         }
     }
 
-    // Verify exact stock UE 4.5 spawn order of the 6 core post-join actors + dino + structure!
+    // Verify exact post-join spawn order of the 6 core actors: `ShooterCharacter` opens
+    // before `ShooterPlayerState` so a 700+-engram partial bunch on `PlayerState` never
+    // delays initial pawn possession on the real UE 4.5 client.
     let arch_names: Vec<&str> = spawned_archetypes.iter().map(|(_, p, _)| p.as_str()).collect();
     assert_eq!(
         &arch_names[..6],
@@ -712,10 +714,10 @@ fn post_join_full_sequence_cross_decodes_cleanly_in_ark_net_and_net_diff() {
             "/Script/ShooterGame.Default__DayCycleManager",
             "/Script/ShooterGame.Default__ShooterGameState",
             "/Script/ShooterGame.Default__ShooterPlayerController",
-            "/Script/ShooterGame.Default__ShooterPlayerState",
             "/Script/ShooterGame.Default__ShooterCharacter",
+            "/Script/ShooterGame.Default__ShooterPlayerState",
         ],
-        "initial actor channels must open in exact stock UE 4.5 post-NMT_Join order"
+        "initial actor channels must open in exact post-NMT_Join order (character before player state)"
     );
     assert!(arch_names.contains(&"/Script/ShooterGame.Default__PrimalDinoCharacter"));
     assert!(arch_names.contains(&"/Script/ShooterGame.Default__PrimalStructure"));

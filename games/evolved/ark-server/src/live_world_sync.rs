@@ -339,18 +339,50 @@ fn indexed_f32(world: &World, id: ObjectId, prop: &str, index: i32) -> Option<f3
     (b.len() == 4).then(|| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
-fn item_from_world(world: &World, id: ObjectId, class_name: &str, item_id: u64) -> PrimalItem {
-    let qty = world.objects().get_u32(id, world.names(), "ItemQuantity").unwrap_or(1).max(1);
-    let uses_durability = crate::cdo_compiler::name_has_any_token(class_name, &["weapon", "tool", "armor", "saddle"]);
-    let max_stack = if uses_durability { 1 } else { qty.max(100) };
+fn item_from_world(
+    world: &World,
+    id: ObjectId,
+    class_name: &str,
+    item_id: u64,
+    cdos: &crate::cdo_compiler::CdoRegistry,
+) -> PrimalItem {
+    let compiled = cdos.compile_item(class_name);
+    let default_qty = compiled
+        .as_ref()
+        .and_then(|c| c.default_item_quantity)
+        .unwrap_or(1)
+        .max(1);
+    let qty = world
+        .objects()
+        .get_u32(id, world.names(), "ItemQuantity")
+        .unwrap_or(default_qty)
+        .max(1);
+    let uses_durability = compiled
+        .as_ref()
+        .and_then(|c| c.use_item_durability)
+        .unwrap_or_else(|| crate::cdo_compiler::name_has_any_token(class_name, &["weapon", "tool", "armor", "saddle"]));
+    let cdo_max_stack = compiled
+        .as_ref()
+        .map(|c| c.max_item_quantity.max(1) as u32)
+        .unwrap_or(if uses_durability { 1 } else { 100 });
+    let max_stack = if uses_durability { 1 } else { qty.max(cdo_max_stack) };
+    let weight = compiled
+        .as_ref()
+        .map(|c| c.base_item_weight)
+        .filter(|w| w.is_finite() && *w > 0.0)
+        .unwrap_or(if uses_durability { 2.0 } else { 0.1 });
     let mut item = PrimalItem::resource(
         item_id,
         class_name.to_string(),
         qty,
         max_stack,
-        if uses_durability { 2.0 } else { 0.1 },
+        weight,
     );
     item.uses_durability = uses_durability;
+    if let Some(cdo_dur) = compiled.as_ref().and_then(|c| c.item_durability).filter(|v| v.is_finite() && *v > 0.0) {
+        item.max_durability = cdo_dur;
+    }
+    item.is_blueprint = world.objects().get_bool(id, world.names(), "bIsBlueprint") == Some(true);
     if let Some(dur) = world.objects().get_f32(id, world.names(), "ItemDurability") {
         item.uses_durability = true;
         item.durability = dur;
@@ -363,6 +395,11 @@ fn item_from_world(world: &World, id: ObjectId, class_name: &str, item_id: u64) 
         && item.max_durability > 0.0
     {
         item.durability = (frac.clamp(0.0, 1.0) * item.max_durability).clamp(0.0, item.max_durability);
+    } else if item.uses_durability
+        && world.objects().get_str(id, world.names(), "OpenArkItemId").is_none()
+    {
+        // Stock UE4 `.ark` delta-saves omit `SavedDurability` when it equals the CDO default `0.0` (broken).
+        item.durability = 0.0;
     }
     if let Some(rating) = world.objects().get_f32(id, world.names(), "ItemRating") {
         item.rating = rating;
@@ -676,7 +713,7 @@ pub fn hydrate_live_dispatchers_from_world(
                 .get_str(id, world.names(), "OpenArkItemId")
                 .and_then(|s| s.parse::<u64>().ok())
                 .unwrap_or(10_001 + u64::from(id.index));
-            let item = item_from_world(world, id, &class_name, item_id);
+            let item = item_from_world(world, id, &class_name, item_id, &cdos);
             live.item_world_ids.insert(item_id, id);
             // Real Stock items attach via `OwnerInventory` (no Outer); resolve
             // the hydrated container now so the placement pass below is exact.
@@ -1307,6 +1344,11 @@ fn emit_bp_notification(net: &mut NetworkRuntime, connection_id: u32, guids: ark
             )
             .is_ok()
             || notify_text(net, connection_id, pc, text);
+    }
+    if text.starts_with("LevelVisibilityUpdated ") {
+        // Stock `ServerUpdateLevelVisibility` updates server-side sublevel tracking silently;
+        // never spam the client HUD/chat feed with `ClientMessage`.
+        return true;
     }
     notify_text(net, connection_id, pc, text)
 }
