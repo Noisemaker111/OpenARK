@@ -15,6 +15,7 @@ use ark_server_net::replayout::{PropType, PropValue, RepProperty, RepLayout};
 use ark_server_net::server::DedicatedNetServer;
 use ark_world::store::{PackedProperty, SavedObjRef};
 use ark_world::{ObjectId, World};
+use crate::cdo_compiler::CdoRegistry;
 use ue_archive::Reader;
 use ue_archive::tagged::Tag;
 
@@ -54,6 +55,81 @@ pub fn sync_world_object_to_actor_with_defaults(
         }
     }
     written
+}
+
+/// Syncs a dino actor and its optional character-status subobject from live World objects.
+pub fn sync_dino_and_status_from_world(
+    net: &mut DedicatedNetServer,
+    world: &World,
+    dino_obj: ObjectId,
+    dino_guid: NetworkGuid,
+    status_obj: Option<ObjectId>,
+    status_guid: Option<NetworkGuid>,
+    world_to_guid: &HashMap<ObjectId, NetworkGuid>,
+) -> usize {
+    let mut written =
+        sync_world_object_to_actor(net, world, dino_obj, dino_guid, world_to_guid);
+    if let (Some(status_obj), Some(status_guid)) = (status_obj, status_guid) {
+        written += sync_world_object_to_subobject(
+            net,
+            world,
+            status_obj,
+            dino_guid,
+            status_guid,
+            world_to_guid,
+        );
+    }
+    written
+}
+
+/// Syncs a dropped-item actor from its live World object.
+pub fn sync_dropped_item_from_world(
+    net: &mut DedicatedNetServer,
+    world: &World,
+    obj: ObjectId,
+    guid: NetworkGuid,
+    world_to_guid: &HashMap<ObjectId, NetworkGuid>,
+) -> usize {
+    sync_world_object_to_actor(net, world, obj, guid, world_to_guid)
+}
+
+/// Syncs a structure actor, overlaying cooked `CompiledStructureCdo` defaults before live
+/// World properties (world values win when both exist).
+pub fn sync_structure_with_cdo_defaults(
+    net: &mut DedicatedNetServer,
+    world: &World,
+    cdo: &CdoRegistry,
+    obj: ObjectId,
+    guid: NetworkGuid,
+    world_to_guid: &HashMap<ObjectId, NetworkGuid>,
+) -> usize {
+    let class_name = world
+        .objects()
+        .class_of(obj)
+        .map(|c| world.names().resolve(c).to_string())
+        .or_else(|| net.actors.get(&guid).map(|a| a.class_name.clone()))
+        .unwrap_or_default();
+    let facts = cdo.compile_structure_or_fallback(&class_name);
+    let mut defaults = ReplicatedDefaults::new();
+    if let Some(max_health) = facts.max_health {
+        defaults.insert("MaxHealth".to_string(), PropValue::Float(max_health));
+        defaults.insert("ReplicatedHealth".to_string(), PropValue::Float(max_health));
+    }
+    defaults.insert(
+        "bIsFoundation".to_string(),
+        PropValue::Bool(facts.is_foundation_flag || facts.is_foundation()),
+    );
+    if let Some(max_items) = facts.max_inventory_items {
+        defaults.insert("MaxItemCount".to_string(), PropValue::Int32(max_items));
+    }
+    sync_world_object_to_actor_with_defaults(
+        net,
+        world,
+        obj,
+        guid,
+        world_to_guid,
+        &defaults,
+    )
 }
 
 /// Syncs one world object's properties onto a replicated subobject on `actor_guid`.

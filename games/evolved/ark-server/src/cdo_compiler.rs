@@ -741,7 +741,7 @@ where
     F: FnMut(&str, Option<&str>) -> Option<CompiledPackageFacts>,
 {
     let chain = collect_chain_with(class_name, initial_vpath, &["primalstructure"], read)?;
-    if chain.entries.is_empty() && chain.native_tail.is_none() {
+    if chain.entries.is_empty() {
         return None;
     }
     let entries = &chain.entries;
@@ -972,6 +972,9 @@ where
         &["primalharvestingcomponent", "fhtreetype", "foliagetype", "seedharvestcomponent", "harvestingcomponent"],
         read,
     )?;
+    if chain.entries.is_empty() {
+        return None;
+    }
     let entries = &chain.entries;
     let harvest_resource_entries = chain_first(entries, |f| f.world.harvest_entries.clone()).unwrap_or_default();
     let harvest_health = chain_first(entries, |f| f.own_harvest_health);
@@ -1044,10 +1047,10 @@ pub struct CdoRegistry {
     pub mod_roots: Vec<PathBuf>,
     pub stem_to_vpath: HashMap<String, String>,
     package_cache: RefCell<HashMap<String, Option<CompiledPackageFacts>>>,
-    items: HashMap<String, Option<CompiledItemCdo>>,
-    structures: HashMap<String, Option<CompiledStructureCdo>>,
-    foliage: HashMap<String, Option<CompiledFoliageCdo>>,
-    species: HashMap<String, Option<CompiledSpeciesCdo>>,
+    items: RefCell<HashMap<String, Option<CompiledItemCdo>>>,
+    structures: RefCell<HashMap<String, Option<CompiledStructureCdo>>>,
+    foliage: RefCell<HashMap<String, Option<CompiledFoliageCdo>>>,
+    species: RefCell<HashMap<String, Option<CompiledSpeciesCdo>>>,
 }
 
 impl CdoRegistry {
@@ -1081,10 +1084,10 @@ impl CdoRegistry {
 
     pub fn resolved_clear(&mut self) {
         self.package_cache.borrow_mut().clear();
-        self.items.clear();
-        self.structures.clear();
-        self.foliage.clear();
-        self.species.clear();
+        self.items.borrow_mut().clear();
+        self.structures.borrow_mut().clear();
+        self.foliage.borrow_mut().clear();
+        self.species.borrow_mut().clear();
     }
 
     /// True when at least one cooked content root is configured.
@@ -1143,10 +1146,10 @@ impl CdoRegistry {
         }
     }
 
-    /// Compiles (and caches per class stem) cooked item/tool/weapon/consumable CDO facts.
-    pub fn compile_item(&mut self, class_or_vpath: &str) -> Option<CompiledItemCdo> {
+    /// Resolves (and caches per class stem) cooked item/tool/weapon/consumable CDO facts.
+    pub fn resolve_item(&self, class_or_vpath: &str) -> Option<CompiledItemCdo> {
         let key = Self::cache_key(class_or_vpath);
-        if let Some(cached) = self.items.get(&key) {
+        if let Some(cached) = self.items.borrow().get(&key) {
             return cached.clone();
         }
         let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
@@ -1154,14 +1157,14 @@ impl CdoRegistry {
             let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
             resolve_item_cdo_with(&class_name, vpath.as_deref(), &mut reader)
         };
-        self.items.insert(key, resolved.clone());
+        self.items.borrow_mut().insert(key, resolved.clone());
         resolved
     }
 
-    /// Compiles (and caches per class stem) cooked structure CDO facts.
-    pub fn compile_structure(&mut self, class_or_vpath: &str) -> Option<CompiledStructureCdo> {
+    /// Resolves (and caches per class stem) cooked structure CDO facts.
+    pub fn resolve_structure(&self, class_or_vpath: &str) -> Option<CompiledStructureCdo> {
         let key = Self::cache_key(class_or_vpath);
-        if let Some(cached) = self.structures.get(&key) {
+        if let Some(cached) = self.structures.borrow().get(&key) {
             return cached.clone();
         }
         let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
@@ -1169,14 +1172,14 @@ impl CdoRegistry {
             let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
             resolve_structure_cdo_with(&class_name, vpath.as_deref(), &mut reader)
         };
-        self.structures.insert(key, resolved.clone());
+        self.structures.borrow_mut().insert(key, resolved.clone());
         resolved
     }
 
-    /// Compiles (and caches per class stem) cooked foliage/harvest component CDO facts.
-    pub fn compile_foliage(&mut self, class_or_vpath: &str) -> Option<CompiledFoliageCdo> {
+    /// Resolves (and caches per class stem) cooked foliage/harvest component CDO facts.
+    pub fn resolve_foliage(&self, class_or_vpath: &str) -> Option<CompiledFoliageCdo> {
         let key = Self::cache_key(class_or_vpath);
-        if let Some(cached) = self.foliage.get(&key) {
+        if let Some(cached) = self.foliage.borrow().get(&key) {
             return cached.clone();
         }
         let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
@@ -1184,14 +1187,14 @@ impl CdoRegistry {
             let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
             resolve_foliage_cdo_with(&class_name, vpath.as_deref(), &mut reader)
         };
-        self.foliage.insert(key, resolved.clone());
+        self.foliage.borrow_mut().insert(key, resolved.clone());
         resolved
     }
 
-    /// Compiles (and caches per class stem) cooked dino species CDO facts.
-    pub fn compile_species(&mut self, class_or_vpath: &str) -> Option<CompiledSpeciesCdo> {
+    /// Resolves (and caches per class stem) cooked dino species CDO facts.
+    pub fn resolve_species(&self, class_or_vpath: &str) -> Option<CompiledSpeciesCdo> {
         let key = Self::cache_key(class_or_vpath);
-        if let Some(cached) = self.species.get(&key) {
+        if let Some(cached) = self.species.borrow().get(&key) {
             return cached.clone();
         }
         let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
@@ -1199,32 +1202,52 @@ impl CdoRegistry {
             let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
             resolve_species_cdo_with(&class_name, vpath.as_deref(), &mut reader)
         };
-        self.species.insert(key, resolved.clone());
+        self.species.borrow_mut().insert(key, resolved.clone());
         resolved
     }
 
-    pub fn compile_item_or_fallback(&mut self, class_or_vpath: &str) -> CompiledItemCdo {
+    /// Compiles (and caches per class stem) cooked item/tool/weapon/consumable CDO facts.
+    pub fn compile_item(&self, class_or_vpath: &str) -> Option<CompiledItemCdo> {
+        self.resolve_item(class_or_vpath)
+    }
+
+    /// Compiles (and caches per class stem) cooked structure CDO facts.
+    pub fn compile_structure(&self, class_or_vpath: &str) -> Option<CompiledStructureCdo> {
+        self.resolve_structure(class_or_vpath)
+    }
+
+    /// Compiles (and caches per class stem) cooked foliage/harvest component CDO facts.
+    pub fn compile_foliage(&self, class_or_vpath: &str) -> Option<CompiledFoliageCdo> {
+        self.resolve_foliage(class_or_vpath)
+    }
+
+    /// Compiles (and caches per class stem) cooked dino species CDO facts.
+    pub fn compile_species(&self, class_or_vpath: &str) -> Option<CompiledSpeciesCdo> {
+        self.resolve_species(class_or_vpath)
+    }
+
+    pub fn compile_item_or_fallback(&self, class_or_vpath: &str) -> CompiledItemCdo {
         self.compile_item(class_or_vpath)
             .unwrap_or_else(|| CompiledItemCdo::fallback(class_or_vpath))
     }
 
-    pub fn compile_structure_or_fallback(&mut self, class_or_vpath: &str) -> CompiledStructureCdo {
+    pub fn compile_structure_or_fallback(&self, class_or_vpath: &str) -> CompiledStructureCdo {
         self.compile_structure(class_or_vpath)
             .unwrap_or_else(|| CompiledStructureCdo::fallback(class_or_vpath))
     }
 
-    pub fn compile_foliage_or_fallback(&mut self, class_or_vpath: &str) -> CompiledFoliageCdo {
+    pub fn compile_foliage_or_fallback(&self, class_or_vpath: &str) -> CompiledFoliageCdo {
         self.compile_foliage(class_or_vpath)
             .unwrap_or_else(|| CompiledFoliageCdo::fallback(class_or_vpath))
     }
 
-    pub fn compile_species_or_fallback(&mut self, class_or_vpath: &str) -> CompiledSpeciesCdo {
+    pub fn compile_species_or_fallback(&self, class_or_vpath: &str) -> CompiledSpeciesCdo {
         self.compile_species(class_or_vpath)
             .unwrap_or_else(|| CompiledSpeciesCdo::fallback(class_or_vpath))
     }
 
     /// Domain-dispatching compile used by generic callers/tests.
-    pub fn compile(&mut self, class_or_vpath: &str) -> Option<CompiledCdoFacts> {
+    pub fn compile(&self, class_or_vpath: &str) -> Option<CompiledCdoFacts> {
         let stem = Self::cache_key(class_or_vpath);
         if stem.starts_with("primalitem") || stem.starts_with("engramentry") {
             return self.compile_item(class_or_vpath).map(CompiledCdoFacts::Item);
