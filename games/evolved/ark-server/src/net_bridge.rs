@@ -2087,6 +2087,153 @@ pub struct NetworkRuntime {
 /// Alias matching the brief's `NetBridge::covered_server_rpcs()` name.
 pub type NetBridge = NetworkRuntime;
 
+/// Live wire-visible state for one replicated wild/tamed dino, resolved from
+/// `GameplayWorld` (`active_dinos` / `statuses` / `dino_stubs`) and the `World` actor.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct DinoWireState {
+    current_health: f32,
+    max_health: f32,
+    current_torpor: f32,
+    max_torpor: f32,
+    is_dead: bool,
+    is_sleeping: bool,
+    is_tamed: bool,
+    targeting_team: i32,
+    tamer_string: Option<String>,
+    tamed_name: Option<String>,
+    owning_player_name: Option<String>,
+    tribe_name: Option<String>,
+    status: Option<ark_gameplay::status::CharacterStatus>,
+}
+
+fn targeting_team_i32(team: ark_ai::perception::TargetingTeam) -> i32 {
+    match team {
+        ark_ai::perception::TargetingTeam::Tribe(t) => t as i32,
+        ark_ai::perception::TargetingTeam::Wild(t) => t as i32,
+    }
+}
+
+/// Pure: derive every live dino wire property from the authoritative gameplay state.
+///
+/// Health/torpor/level come from the hydrated or runtime `CharacterStatus` (keyed by
+/// either the dino `ObjectId` or its status-component `ObjectId`) with live
+/// `DinoAIController` torpor/unconsciousness overriding when it is awake. Wild/tamed
+/// team, name strings and `bCheatForceTameRide` follow the live `StasisedDino` stub,
+/// AI controller, status and saved actor properties so knockouts and tame transitions
+/// are visible on the next `sync_nearby_world_actors` pass.
+fn resolve_dino_wire_state(
+    world: &World,
+    gameplay: &crate::gameplay_world::GameplayWorld,
+    id: ObjectId,
+    found_status: Option<&(ObjectId, String, String)>,
+) -> DinoWireState {
+    let names = world.names();
+    let stub = gameplay.dino_stubs.get(&id);
+    let ai = gameplay.active_dinos.get(&id);
+    let status = gameplay
+        .statuses
+        .get(&id)
+        .or_else(|| found_status.and_then(|(sid, _, _)| gameplay.statuses.get(sid)))
+        .cloned();
+
+    let saved_team = world
+        .objects()
+        .get_i32(id, names, "TargetingTeam")
+        .unwrap_or(1);
+    let stub_team = stub.map(|s| targeting_team_i32(s.team));
+    let raw_team = match (stub, stub_team) {
+        (Some(s), Some(st)) => {
+            if s.is_tamed {
+                if st <= 1 && saved_team >= 50_000 {
+                    saved_team
+                } else {
+                    st
+                }
+            } else if saved_team >= 50_000 {
+                saved_team
+            } else {
+                st
+            }
+        }
+        _ => saved_team,
+    };
+    let is_tamed = stub.is_some_and(|s| s.is_tamed)
+        || ai.is_some_and(|a| a.is_tamed)
+        || status.as_ref().is_some_and(|s| s.is_tamed)
+        || saved_team >= 50_000;
+    // Tamed dinos always replicate a tribe-band team (>= 50_000) even when the
+    // saved/raw team was below the band, so the client's F/E gates see a tame.
+    let targeting_team = if is_tamed && raw_team < 50_000 {
+        50_000 + raw_team.max(0)
+    } else {
+        raw_team
+    };
+
+    let world_f32 = |prop: &str| {
+        world
+            .objects()
+            .get_f32(id, names, prop)
+            .filter(|v| v.is_finite())
+    };
+    let world_current_health = world_f32("ReplicatedCurrentHealth").or_else(|| world_f32("Health"));
+    let world_max_health = world_f32("ReplicatedMaxHealth").or_else(|| world_f32("MaxHealth"));
+    let world_current_torpor = world_f32("ReplicatedCurrentTorpor");
+    let world_max_torpor = world_f32("ReplicatedMaxTorpor");
+    let world_sleeping = world
+        .objects()
+        .get_bool(id, names, "bIsSleeping")
+        .unwrap_or(false);
+
+    let (current_health, max_health) = match (&status, ai) {
+        (Some(st), _) => (
+            st.current_values[0].max(0.0),
+            st.max_values[0].max(1.0),
+        ),
+        (None, Some(ai)) => (ai.health.max(0.0), ai.config.max_health.max(1.0)),
+        (None, None) => (
+            world_current_health.unwrap_or(120.0).max(0.0),
+            world_max_health.filter(|v| *v > 0.0).unwrap_or(120.0),
+        ),
+    };
+
+    let status_current_torpor = status.as_ref().map(|st| st.current_values[2].max(0.0));
+    let status_max_torpor = status.as_ref().map(|st| st.max_values[2].max(1.0));
+    let ai_unconscious = ai.is_some_and(|a| {
+        a.is_unconscious() || (a.config.max_torpor > 0.0 && a.torpor >= a.config.max_torpor)
+    });
+    let current_torpor = match (ai.map(|a| a.torpor.max(0.0)), status_current_torpor) {
+        // Awake AI controller torpor is live once it has taken torpor damage; otherwise
+        // prefer the hydrated/runtime status value (the AI starts at 0).
+        (Some(at), Some(_)) if at > 0.0 || ai_unconscious => at,
+        (_, Some(sc)) => sc,
+        (Some(at), None) => at,
+        (None, None) => world_current_torpor.unwrap_or(0.0).max(0.0),
+    };
+    let max_torpor = status_max_torpor
+        .or_else(|| ai.map(|a| a.config.max_torpor.max(1.0)))
+        .or_else(|| world_max_torpor.filter(|v| *v > 0.0))
+        .unwrap_or(150.0);
+    let torpor_full = max_torpor > 0.0 && current_torpor >= max_torpor;
+    let status_unconscious = status.as_ref().is_some_and(|s| s.flags.unconscious);
+    let is_sleeping = world_sleeping || status_unconscious || ai_unconscious || torpor_full;
+
+    DinoWireState {
+        current_health,
+        max_health,
+        current_torpor,
+        max_torpor,
+        is_dead: current_health <= 0.0,
+        is_sleeping,
+        is_tamed,
+        targeting_team,
+        tamer_string: world.objects().get_str(id, names, "TamerString"),
+        tamed_name: world.objects().get_str(id, names, "TamedName"),
+        owning_player_name: world.objects().get_str(id, names, "OwningPlayerName"),
+        tribe_name: world.objects().get_str(id, names, "TribeName"),
+        status,
+    }
+}
+
 impl NetworkRuntime {
     /// Binds real UDP game port, UDP A2S query port, and optional TCP Source RCON port,
     /// registers all 10 verified stock v361.7 UE 4.5 / ARK replicated classes + `CharacterMovementComponent`
@@ -2625,6 +2772,160 @@ impl NetworkRuntime {
             .set_actor_property(guid, "ReplicatedMovement", PropValue::RepMovement(rm));
     }
 
+    /// Applies live `DinoWireState` properties to one replicated dino actor and returns the
+    /// resolved state so callers can also hydrate its status subobject.
+    fn sync_dino_live_props(
+        &mut self,
+        world: &World,
+        gameplay: &crate::gameplay_world::GameplayWorld,
+        id: ObjectId,
+        guid: NetworkGuid,
+        found_status: Option<&(ObjectId, String, String)>,
+    ) -> DinoWireState {
+        let state = resolve_dino_wire_state(world, gameplay, id, found_status);
+        let net = &mut self.udp.net;
+        net.set_actor_property(guid, "bIsSleeping", PropValue::Bool(state.is_sleeping));
+        net.set_actor_property(guid, "bIsDead", PropValue::Bool(state.is_dead));
+        net.set_actor_property(
+            guid,
+            "ReplicatedCurrentHealth",
+            PropValue::Float(state.current_health),
+        );
+        net.set_actor_property(
+            guid,
+            "ReplicatedMaxHealth",
+            PropValue::Float(state.max_health),
+        );
+        net.set_actor_property(
+            guid,
+            "ReplicatedCurrentTorpor",
+            PropValue::Float(state.current_torpor),
+        );
+        net.set_actor_property(
+            guid,
+            "ReplicatedMaxTorpor",
+            PropValue::Float(state.max_torpor),
+        );
+        net.set_actor_property(
+            guid,
+            "TargetingTeam",
+            PropValue::Int32(state.targeting_team),
+        );
+        if state.is_tamed {
+            if let Some(ts) = &state.tamer_string {
+                net.set_actor_property(guid, "TamerString", PropValue::Str(ts.clone()));
+            }
+            if let Some(tn) = &state.tamed_name {
+                net.set_actor_property(guid, "TamedName", PropValue::Str(tn.clone()));
+            }
+            if let Some(on) = &state.owning_player_name {
+                net.set_actor_property(guid, "OwningPlayerName", PropValue::Str(on.clone()));
+            }
+            if let Some(tr) = &state.tribe_name {
+                net.set_actor_property(guid, "TribeName", PropValue::Str(tr.clone()));
+            }
+        }
+        // True only when tamed; always replicated on every pass so a tamed dino flips
+        // the client's ride gate live and a wild dino never carries the cheat flag.
+        net.set_actor_property(
+            guid,
+            "bCheatForceTameRide",
+            PropValue::Bool(state.is_tamed),
+        );
+        state
+    }
+
+    /// Ensures `guid` carries its `PrimalCharacterStatusComponent` subobject and hydrates
+    /// it from the live `CharacterStatus`. Called for every synced dino on spawn and on
+    /// every update pass so saved/hydrated wild & tamed dinos (including
+    /// `Coel_Character_BP_Ocean_C` with `DinoCharacterStatus_BP_Coel_C1`) always keep
+    /// real level/XP/stat arrays on the wire.
+    fn sync_dino_status_subobject_for_actor(
+        &mut self,
+        id: ObjectId,
+        guid: NetworkGuid,
+        cls_name: &str,
+        found_status: Option<&(ObjectId, String, String)>,
+        state: &DinoWireState,
+    ) {
+        let existing = self
+            .world_to_status_guid
+            .get(&id)
+            .copied()
+            .filter(|&status_guid| {
+                self.udp.net.actors.get(&guid).is_some_and(|actor| {
+                    actor
+                        .subobjects
+                        .iter()
+                        .any(|sub| sub.guid == status_guid)
+                })
+            });
+        let status_guid = match existing {
+            Some(status_guid) => status_guid,
+            None => {
+                let (status_name, status_class_guid, stably_named) = match found_status {
+                    Some((_, subobj_name, status_cls)) => {
+                        let cls_guid = self
+                            .resolve_blueprint_class_guid(status_cls)
+                            .unwrap_or(self.stock_guids.status_component_class);
+                        let name = stock_dino_status_subobject_name(cls_name)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| subobj_name.clone());
+                        let stably = is_stably_named_inventory_subobject(&name);
+                        (name, cls_guid, stably)
+                    }
+                    None => {
+                        let name = stock_dino_status_subobject_name(cls_name)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| "MyCharacterStatusComponent".to_string());
+                        let stably = is_stably_named_inventory_subobject(&name);
+                        (name, self.stock_guids.status_component_class, stably)
+                    }
+                };
+                match self.udp.net.attach_subobject(
+                    guid,
+                    "PrimalCharacterStatusComponent",
+                    status_class_guid,
+                    &status_name,
+                    stably_named,
+                ) {
+                    Ok(status_guid) => {
+                        self.world_to_status_guid.insert(id, status_guid);
+                        status_guid
+                    }
+                    Err(_) => return,
+                }
+            }
+        };
+        if let Some(st) = &state.status {
+            sync_dino_status_subobject(&mut self.udp.net, guid, status_guid, st);
+        } else {
+            // Fresh runtime dino with no CharacterStatus yet: stock wild dinos are Level 1,
+            // with HP/torpor already resolved from the actor/state fallback.
+            let net = &mut self.udp.net;
+            net.set_subobject_property(guid, status_guid, "bIsActive", PropValue::Bool(true));
+            net.set_subobject_property(guid, status_guid, "bReplicates", PropValue::Bool(true));
+            net.set_subobject_property(
+                guid,
+                status_guid,
+                "BaseCharacterLevel",
+                PropValue::Int32(1),
+            );
+            net.set_subobject_property(
+                guid,
+                status_guid,
+                "ReplicatedCurrentStatusValues",
+                PropValue::Float(state.current_health),
+            );
+            net.set_subobject_property(
+                guid,
+                status_guid,
+                "MaxStatusValues",
+                PropValue::Float(state.max_health),
+            );
+        }
+    }
+
     /// Populates the Blueprint asset stem -> UE package path index from VFS for dynamic
     /// `NetGuidCache` archetype registration of real wild dinos and structures.
     pub fn set_class_vpaths(&mut self, stem_to_vpath: HashMap<String, String>) {
@@ -3016,6 +3317,12 @@ impl NetworkRuntime {
             let Some(loc) = world.objects().location_of(id) else {
                 continue;
             };
+            let cls_name = world
+                .objects()
+                .class_of(id)
+                .map(|r| world.names().resolve(r))
+                .unwrap_or_default();
+            let found_status = find_actor_status_subobject(world, id);
             if let Some(&guid) = self.world_to_net_guid.get(&id) {
                 let vel = gameplay
                     .active_dinos
@@ -3023,80 +3330,26 @@ impl NetworkRuntime {
                     .map(|ai| [ai.velocity.x, ai.velocity.y, ai.velocity.z])
                     .unwrap_or([0.0; 3]);
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], vel, [loc[3], loc[4], loc[5]]);
-                // Hydrated statuses key by status-component ObjectId; runtime ones by dino id.
-                let resolved_status = gameplay.statuses.get(&id).or_else(|| {
-                    find_actor_status_subobject(world, id)
-                        .and_then(|(sid, _, _)| gameplay.statuses.get(&sid))
-                });
-                if let Some(st) = resolved_status {
-                    let cur_hp = st.current_values[0].max(0.0);
-                    let max_hp = st.max_values[0].max(1.0);
-                    self.udp.net.set_actor_property(
-                        guid,
-                        "ReplicatedCurrentHealth",
-                        PropValue::Float(cur_hp),
-                    );
-                    self.udp.net.set_actor_property(
-                        guid,
-                        "ReplicatedMaxHealth",
-                        PropValue::Float(max_hp),
-                    );
-                    self.udp
-                        .net
-                        .set_actor_property(guid, "bIsDead", PropValue::Bool(cur_hp <= 0.0));
-                    // Keep the attached `MyCharacterStatusComponent` subobject's
-                    // level/XP/stat arrays live on every refresh.
-                    if let Some(&status_guid) = self.world_to_status_guid.get(&id) {
-                        let st = st.clone();
-                        sync_dino_status_subobject(&mut self.udp.net, guid, status_guid, &st);
-                    }
-                }
-                if let Some(stub) = gameplay.dino_stubs.get(&id) {
-                    let raw_team = match stub.team {
-                        ark_ai::perception::TargetingTeam::Tribe(t) => t as i32,
-                        ark_ai::perception::TargetingTeam::Wild(t) => t as i32,
-                    };
-                    // Tamed dinos always replicate a tribe band team (>= 50_000) even
-                    // when the saved `TargetingTeam` was below the band, so the
-                    // client's F (ride) / E (inventory) gates see a tame.
-                    let replicated_team = if stub.is_tamed {
-                        if raw_team >= 50_000 {
-                            raw_team
-                        } else {
-                            50_000 + raw_team.max(0)
-                        }
-                    } else {
-                        raw_team
-                    };
-                    self.udp
-                        .net
-                        .set_actor_property(guid, "TargetingTeam", PropValue::Int32(replicated_team));
-                    if stub.is_tamed {
-                        if let Some(ts) = world.objects().get_str(id, world.names(), "TamerString") {
-                            self.udp.net.set_actor_property(guid, "TamerString", PropValue::Str(ts));
-                        }
-                        if let Some(tn) = world.objects().get_str(id, world.names(), "TamedName") {
-                            self.udp.net.set_actor_property(guid, "TamedName", PropValue::Str(tn));
-                        }
-                        if let Some(on) = world.objects().get_str(id, world.names(), "OwningPlayerName") {
-                            self.udp.net.set_actor_property(guid, "OwningPlayerName", PropValue::Str(on));
-                        }
-                        if let Some(tr) = world.objects().get_str(id, world.names(), "TribeName") {
-                            self.udp.net.set_actor_property(guid, "TribeName", PropValue::Str(tr));
-                        }
-                        self.udp.net.set_actor_property(
-                            guid,
-                            "bCheatForceTameRide",
-                            PropValue::Bool(true),
-                        );
-                    }
-                }
+                // Live knock-out/torpor/health/team/taming state on every sync pass.
+                let state = self.sync_dino_live_props(
+                    world,
+                    gameplay,
+                    id,
+                    guid,
+                    found_status.as_ref(),
+                );
+                self.sync_dino_status_subobject_for_actor(
+                    id,
+                    guid,
+                    &cls_name,
+                    found_status.as_ref(),
+                    &state,
+                );
                 continue;
             }
-            let Some(cls_ref) = world.objects().class_of(id) else {
+            if cls_name.is_empty() {
                 continue;
-            };
-            let cls_name = world.names().resolve(cls_ref);
+            }
             let Some(arch_guid) = self.resolve_blueprint_archetype(&cls_name) else {
                 continue;
             };
@@ -3116,27 +3369,6 @@ impl NetworkRuntime {
                     a.meta.net_cull_distance_sq = RELEVANCY_RADIUS_CM * RELEVANCY_RADIUS_CM;
                     a.meta.net_priority = 2.0;
                 }
-                let (cur_hp, max_hp, cur_torp, max_torp) = gameplay
-                    .statuses
-                    .get(&id)
-                    .map(|s| {
-                        (
-                            s.current_values[0].max(0.0),
-                            s.max_values[0].max(1.0),
-                            s.current_values[2].max(0.0),
-                            s.max_values[2].max(1.0),
-                        )
-                    })
-                    .unwrap_or((120.0, 120.0, 0.0, 150.0));
-                let saved_team = world.objects().get_i32(id, world.names(), "TargetingTeam").unwrap_or(1);
-                // Tamed dinos (per the live stub) always replicate a tribe-band team
-                // (>= 50_000) even when the saved `TargetingTeam` was below the band.
-                let is_tamed_stub = gameplay.dino_stubs.get(&id).is_some_and(|d| d.is_tamed);
-                let team = if is_tamed_stub && saved_team < 50_000 {
-                    50_000 + saved_team.max(0)
-                } else {
-                    saved_team
-                };
                 let dino_id1 = world
                     .objects()
                     .get_u32(id, world.names(), "DinoID1")
@@ -3161,110 +3393,36 @@ impl NetworkRuntime {
                     .set_actor_property(guid, "ReplicatedMovementMode", PropValue::Byte(1));
                 self.udp
                     .net
-                    .set_actor_property(guid, "bIsSleeping", PropValue::Bool(false));
-                self.udp
-                    .net
-                    .set_actor_property(guid, "bIsDead", PropValue::Bool(cur_hp <= 0.0));
-                self.udp
-                    .net
                     .set_actor_property(guid, "WildRandomScale", PropValue::Float(wild_scale));
-                self.udp
-                    .net
-                    .set_actor_property(guid, "ReplicatedCurrentHealth", PropValue::Float(cur_hp));
-                self.udp
-                    .net
-                    .set_actor_property(guid, "ReplicatedMaxHealth", PropValue::Float(max_hp));
-                self.udp
-                    .net
-                    .set_actor_property(guid, "ReplicatedCurrentTorpor", PropValue::Float(cur_torp));
-                self.udp
-                    .net
-                    .set_actor_property(guid, "ReplicatedMaxTorpor", PropValue::Float(max_torp));
-                self.udp
-                    .net
-                    .set_actor_property(guid, "TargetingTeam", PropValue::Int32(team));
                 self.udp
                     .net
                     .set_actor_property(guid, "DinoID1", PropValue::UInt32(dino_id1));
                 self.udp
                     .net
                     .set_actor_property(guid, "DinoID2", PropValue::UInt32(dino_id2));
-                if team >= 50_000 || is_tamed_stub {
-                    if let Some(ts) = world.objects().get_str(id, world.names(), "TamerString") {
-                        self.udp.net.set_actor_property(guid, "TamerString", PropValue::Str(ts));
-                    }
-                    if let Some(tn) = world.objects().get_str(id, world.names(), "TamedName") {
-                        self.udp.net.set_actor_property(guid, "TamedName", PropValue::Str(tn));
-                    }
-                    if let Some(on) = world.objects().get_str(id, world.names(), "OwningPlayerName") {
-                        self.udp.net.set_actor_property(guid, "OwningPlayerName", PropValue::Str(on));
-                    }
-                    if let Some(tr) = world.objects().get_str(id, world.names(), "TribeName") {
-                        self.udp.net.set_actor_property(guid, "TribeName", PropValue::Str(tr));
-                    }
-                    self.udp.net.set_actor_property(
-                        guid,
-                        "bCheatForceTameRide",
-                        PropValue::Bool(true),
-                    );
-                }
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], [0.0; 3], [loc[3], loc[4], loc[5]]);
+                // Shared live knock-out/torpor/health/team/taming state (same path as
+                // updates so initial spawn and later refreshes can never diverge).
+                let state = self.sync_dino_live_props(
+                    world,
+                    gameplay,
+                    id,
+                    guid,
+                    found_status.as_ref(),
+                );
                 // Stage 149-D: attach the dino's `PrimalCharacterStatusComponent`
-                // subobject (`MyCharacterStatusComponent` in stock saves) on EVERY
-                // replicated dino — wild or tamed, saved or runtime-spawned — and
+                // subobject (`MyCharacterStatusComponent` in stock saves, species CDO
+                // names such as Coelacanth `DinoCharacterStatus_BP_Coel_C1`) on EVERY
+                // replicated dino - wild or tamed, saved or runtime-spawned - and
                 // replicate its real level/XP/stat arrays. Without it clients show
                 // every dino nameplate at `Lvl 1` with no level-up data.
-                {
-                    let found_status = find_actor_status_subobject(world, id);
-                    let (status_name, status_class_guid, stably_named) =
-                        match &found_status {
-                            Some((_, subobj_name, status_cls)) => {
-                                let cls_guid = self
-                                    .resolve_blueprint_class_guid(status_cls)
-                                    .unwrap_or(self.stock_guids.status_component_class);
-                                let name = stock_dino_status_subobject_name(&cls_name)
-                                    .map(str::to_string)
-                                    .unwrap_or_else(|| subobj_name.clone());
-                                let stably = is_stably_named_inventory_subobject(&name);
-                                (name, cls_guid, stably)
-                            }
-                            None => {
-                                let name = stock_dino_status_subobject_name(&cls_name)
-                                    .map(str::to_string)
-                                    .unwrap_or_else(|| "MyCharacterStatusComponent".to_string());
-                                let stably = is_stably_named_inventory_subobject(&name);
-                                (name, self.stock_guids.status_component_class, stably)
-                            }
-                        };
-                    if let Ok(status_guid) = self.udp.net.attach_subobject(
-                        guid,
-                        "PrimalCharacterStatusComponent",
-                        status_class_guid,
-                        &status_name,
-                        stably_named,
-                    ) {
-                        // Hydrated statuses key by the saved status-component ObjectId;
-                        // runtime-tamed statuses key by the dino ObjectId. Try both.
-                        let st = gameplay.statuses.get(&id).or_else(|| {
-                            found_status
-                                .as_ref()
-                                .and_then(|(sid, _, _)| gameplay.statuses.get(sid))
-                        });
-                        if let Some(st) = st {
-                            let st = st.clone();
-                            sync_dino_status_subobject(&mut self.udp.net, guid, status_guid, &st);
-                        } else {
-                            // No live status (fresh wild spawn): stock wild dinos are
-                            // Level 1 — replicate that plus the HP already resolved above.
-                            self.udp.net.set_subobject_property(guid, status_guid, "bIsActive", PropValue::Bool(true));
-                            self.udp.net.set_subobject_property(guid, status_guid, "bReplicates", PropValue::Bool(true));
-                            self.udp.net.set_subobject_property(guid, status_guid, "BaseCharacterLevel", PropValue::Int32(1));
-                            self.udp.net.set_subobject_property(guid, status_guid, "ReplicatedCurrentStatusValues", PropValue::Float(cur_hp));
-                            self.udp.net.set_subobject_property(guid, status_guid, "MaxStatusValues", PropValue::Float(max_hp));
-                        }
-                        self.world_to_status_guid.insert(id, status_guid);
-                    }
-                }
+                self.sync_dino_status_subobject_for_actor(
+                    id,
+                    guid,
+                    &cls_name,
+                    found_status.as_ref(),
+                    &state,
+                );
                 // Stage 145: attach stably-named `CharMoveComp` (for mounted dino movement)
                 // and `PrimalInventoryComponent` subobject (for F/E inventory access) using
                 // the exact subobject name from the `.ark` save.
@@ -4037,6 +4195,22 @@ pub fn find_actor_inventory_subobject(
 pub fn stock_dino_status_subobject_name(actor_class_name: &str) -> Option<&'static str> {
     match actor_class_name {
         "Coel_Character_BP_Ocean_C" | "Coel_Character_BP_C" => Some("DinoCharacterStatus_BP_Coel_C1"),
+        "Dodo_Character_BP_C" => Some("DinoCharacterStatus_BP_Dodo_C1"),
+        "Dilo_Character_BP_C" => Some("DinoCharacterStatus_BP_Dilo_C1"),
+        "Dolphin_Character_BP_C" => Some("DinoCharacterStatus_BP_Dolphin_C1"),
+        "Gacha_Claus_Character_BP_C" => Some("DinoCharacterStatus_BP_Gacha"),
+        "Lystro_Character_BP_C" => Some("DinoCharacterStatus_BP_Lystro_C1"),
+        "Manta_Character_BP_C" => Some("DinoCharacterStatus_BP_Manta_C1"),
+        "Megalodon_Character_BP_C" => Some("DinoCharacterStatus_BP_Mega_C1"),
+        "Moschops_Character_BP_C" => Some("DinoCharacterStatus_BP_Moschops_C1"),
+        "Titanosaur_Character_BP_C" => Some("DinoCharacterStatus_BP_Titanosaur_C2"),
+        "Trilobite_Character_C" => Some("DinoCharacterStatus_BP_Trilobite_C1"),
+        "Turtle_Character_BP_C" => Some("DinoCharacterStatus_BP_Turtle_C1"),
+        "Salmon_Character_BP_C" => Some("DinoCharacterStatus_BP_Salmon_C1"),
+        "Piranha_Character_BP_C" => Some("DinoCharacterStatus_BP_Piranha_C1"),
+        "Para_Character_BP_C" => Some("DinoCharacterStatus_BP_Para_C1"),
+        "Trike_Character_BP_C" => Some("DinoCharacterStatus_BP_Trike_C1"),
+        "Raptor_Character_BP_C" => Some("DinoCharacterStatus_BP_Raptor_C1"),
         _ => None,
     }
 }
@@ -6244,6 +6418,10 @@ fn canonical_blueprint_package_path(stem_lower: &str) -> Option<&'static str> {
         "sauropod_character_bp" => Some("/Game/PrimalEarth/Dinos/Sauropod/Sauropod_Character_BP"),
         "coel_character_bp" => Some("/Game/PrimalEarth/Dinos/Coelacanth/Coel_Character_BP"),
         "coel_character_bp_ocean" => Some("/Game/PrimalEarth/Dinos/Coelacanth/Coel_Character_BP_Ocean"),
+        "salmon_character_bp" => Some("/Game/PrimalEarth/Dinos/Salmon/Salmon_Character_BP"),
+        "megalodon_character_bp" => Some("/Game/PrimalEarth/Dinos/Megalodon/Megalodon_Character_BP"),
+        "dolphin_character_bp" => Some("/Game/PrimalEarth/Dinos/Dolphin/Dolphin_Character_BP"),
+        "manta_character_bp" => Some("/Game/PrimalEarth/Dinos/Manta/Manta_Character_BP"),
         "piranha_character_bp" => Some("/Game/PrimalEarth/Dinos/Piranha/Piranha_Character_BP"),
         "sarco_character_bp" => Some("/Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP"),
         "rex_character_bp" => Some("/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP"),

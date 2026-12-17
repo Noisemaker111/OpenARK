@@ -1,8 +1,13 @@
 //! Stage 151-A: real UE 4.5 actor-bunch RPC decode E2E + EXTRA stock class caches +
 //! clean 20-group `ClientRefreshDinoOrderGroup` wire output + post-join pawn/status props.
 
+use ark_gameplay::ServerRules;
+use ark_gameplay::status::Stat;
+use ark_server::gameplay_world::GameplayWorld;
 use ark_server::net_bridge::{NetworkRuntime, PendingRpc};
+use ark_server::physics_bridge::PhysicsWorld;
 use ark_server_net::actor_channel::ActorChannel;
+use ark_world::World;
 use ark_server_net::bitstream::{Guid, Rotator, UniqueNetIdRepl, Vec3};
 use ark_server_net::control::ControlMessage;
 use ark_server_net::netguid::{NetGuidCache, NetworkGuid, PackageMapClient};
@@ -282,8 +287,17 @@ fn post_join_props_status_and_20_clean_order_groups_on_wire() {
     assert_eq!(prop("bPlaySpawnAnim"), Some(PropValue::Bool(false)));
     assert_eq!(prop("PlatformProfileName"), Some(PropValue::Str("PostJoinTester".into())));
     assert_eq!(prop("UniqueNetIdTypeHash"), Some(PropValue::UInt32(steam_id as u32)));
-    assert_eq!(prop("PercentOfFullFacialHairGrowth"), Some(PropValue::Float(0.0)));
-    assert_eq!(prop("PercentOfFullHeadHairGrowth"), Some(PropValue::Float(0.0)));
+    assert_eq!(prop("PercentOfFullFacialHairGrowth"), Some(PropValue::Float(0.25)));
+    assert_eq!(prop("PercentOfFullHeadHairGrowth"), Some(PropValue::Float(0.25)));
+    // Stock PlayerState spawn identity fields.
+    let ps_actor = srv.udp.net.actors.get(&guids.player_state).expect("player state actor");
+    let ps_layout = srv.udp.net.layouts.get(&ps_actor.class_name).unwrap();
+    let ps_prop = |name: &str| ps_layout.get_by_name(&ps_actor.properties, name).cloned();
+    assert!(matches!(ps_prop("StartTime"), Some(PropValue::Int32(v)) if v > 0), "StartTime must be non-zero");
+    assert_eq!(
+        ps_prop("MyPlayerDataStruct.SavedNetworkAddress"),
+        Some(PropValue::Str("127.0.0.1".into()))
+    );
     assert!(matches!(prop("UploadEarliestValidTime"), Some(PropValue::Double(v)) if v >= 0.0));
     assert_eq!(prop("BodyColors.R"), Some(PropValue::Float(0.9)));
     assert_eq!(prop("BodyColors.G"), Some(PropValue::Float(1.0)));
@@ -386,5 +400,190 @@ fn post_join_props_status_and_20_clean_order_groups_on_wire() {
         "no fabricated group/dino names may reach the wire, got {all_strings:?}"
     );
     let _ = guids.character;
+    srv.a2s.stop();
+}
+
+#[test]
+fn stage_152c_coel_status_knockout_and_taming_sync_on_wire() {
+    let mut srv = bind_test_runtime();
+    let steam_id = 76561198000015103u64;
+    let (_peer, _client, cid, _t) = join_client(&mut srv, 59023, steam_id, "Stage152CTamer");
+    let guids = spawn_player(&mut srv, cid, steam_id, "Stage152CTamer");
+
+    let mut world = World::new();
+    let coel = world.spawn_actor("Coel_Character_BP_Ocean_C", [100.0, 200.0, -400.0, 0.0, 0.0, 0.0]);
+    let coel_status = world
+        .spawn_component(coel, "DinoCharacterStatusComponent_BP_Coel_C", "MyCharacterStatusComponent")
+        .expect("coel status component");
+    let dodo = world.spawn_actor("Dodo_Character_BP_C", [130.0, 200.0, 98.0, 0.0, 0.0, 0.0]);
+    let dodo_status = world
+        .spawn_component(dodo, "DinoCharacterStatusComponent_BP_Dodo_C", "MyCharacterStatusComponent")
+        .expect("dodo status component");
+    let para = world.spawn_actor("Para_Character_BP_C", [150.0, 200.0, 98.0, 0.0, 0.0, 0.0]);
+    let _para_status = world
+        .spawn_component(para, "DinoCharacterStatusComponent_BP_Para_C", "MyCharacterStatusComponent")
+        .expect("para status component");
+    let extra_classes = [
+        "Salmon_Character_BP_C",
+        "Megalodon_Character_BP_C",
+        "Trilobite_Character_C",
+        "Piranha_Character_BP_C",
+        "Trike_Character_BP_C",
+        "Raptor_Character_BP_C",
+    ];
+    let mut extra_ids = Vec::new();
+    for (i, cls) in extra_classes.iter().enumerate() {
+        let x = 170.0 + i as f32 * 10.0;
+        let z = if cls.contains("Salmon") || cls.contains("Megalodon") || cls.contains("Piranha") {
+            -350.0
+        } else {
+            98.0
+        };
+        extra_ids.push(world.spawn_actor(cls, [x, 200.0, z, 0.0, 0.0, 0.0]));
+    }
+
+    let mut gp = GameplayWorld::new(ServerRules::default());
+    gp.hydrate_from_world(&mut world, 15.0);
+    gp.spawn_player_for_connection(
+        &mut world,
+        cid,
+        steam_id,
+        "Stage152CTamer".into(),
+        guids.player_controller,
+        guids.character,
+        [0.0, 200.0, 98.0],
+    );
+
+    let replicated = srv.sync_nearby_world_actors(&world, &gp);
+    assert!(
+        replicated >= 3 + extra_classes.len(),
+        "all nearby wild/aquatic dinos must replicate, got {replicated}"
+    );
+
+    let actor_prop = |srv: &NetworkRuntime, guid: NetworkGuid, prop: &str| {
+        let actor = srv.udp.net.actors.get(&guid).expect("actor");
+        let layout = srv.udp.net.layouts.get(&actor.class_name).expect("layout");
+        layout.get_by_name(&actor.properties, prop).cloned()
+    };
+
+    // Coelacanth gets its species status subobject attached and hydrated.
+    let coel_guid = *srv.world_to_net_guid.get(&coel).expect("coel replicated");
+    let coel_status_guid = *srv
+        .world_to_status_guid
+        .get(&coel)
+        .expect("coel status subobject attached");
+    let coel_actor = srv.udp.net.actors.get(&coel_guid).expect("coel actor");
+    let coel_sub = coel_actor
+        .subobjects
+        .iter()
+        .find(|s| s.guid == coel_status_guid)
+        .expect("coel status subobject on actor");
+    assert_eq!(coel_sub.class_name, "PrimalCharacterStatusComponent");
+    assert_eq!(
+        srv.udp.net
+            .guid_cache
+            .get(coel_status_guid)
+            .expect("coel status guid cache")
+            .path_name,
+        "DinoCharacterStatus_BP_Coel_C1"
+    );
+    let status_layout = srv.udp.net.layouts.get("PrimalCharacterStatusComponent").unwrap();
+    assert!(matches!(
+        status_layout.get_by_name(&coel_sub.properties, "BaseCharacterLevel"),
+        Some(PropValue::Int32(l)) if *l >= 1
+    ));
+    assert!(matches!(
+        status_layout.get_by_name(&coel_sub.properties, "ReplicatedCurrentStatusValues"),
+        Some(PropValue::Float(v)) if *v > 0.0
+    ));
+    let _ = coel_status;
+
+    // Every other wild/aquatic species carries its hydrated status subobject too.
+    for id in &extra_ids {
+        let dino_guid = *srv.world_to_net_guid.get(id).expect("extra dino replicated");
+        let status_guid = *srv
+            .world_to_status_guid
+            .get(id)
+            .unwrap_or_else(|| panic!("dino {:?} status subobject missing", id));
+        let actor = srv.udp.net.actors.get(&dino_guid).expect("dino actor");
+        let sub = actor
+            .subobjects
+            .iter()
+            .find(|s| s.guid == status_guid && s.class_name == "PrimalCharacterStatusComponent")
+            .expect("status subobject attached");
+        assert!(matches!(
+            status_layout.get_by_name(&sub.properties, "BaseCharacterLevel"),
+            Some(PropValue::Int32(l)) if *l >= 1
+        ));
+        assert!(matches!(
+            status_layout.get_by_name(&sub.properties, "ReplicatedCurrentStatusValues"),
+            Some(PropValue::Float(v)) if *v > 0.0
+        ));
+    }
+
+    // Unconscious wild dino: live torpor/sleep/health must reach the wire on update.
+    let dodo_guid = *srv.world_to_net_guid.get(&dodo).expect("dodo replicated");
+    let (max_torp, damaged_hp) = {
+        let st = gp.statuses.get_mut(&dodo_status).expect("dodo status hydrated");
+        let max_torp = st.max_values[Stat::Torpidity.index()];
+        st.current_values[Stat::Torpidity.index()] = max_torp;
+        st.flags.unconscious = true;
+        let max_hp = st.max_values[Stat::Health.index()];
+        st.current_values[Stat::Health.index()] = max_hp * 0.5;
+        (max_torp, max_hp * 0.5)
+    };
+    let _ = srv.sync_nearby_world_actors(&world, &gp);
+    assert_eq!(actor_prop(&srv, dodo_guid, "bIsSleeping"), Some(PropValue::Bool(true)));
+    assert!(matches!(
+        actor_prop(&srv, dodo_guid, "ReplicatedCurrentTorpor"),
+        Some(PropValue::Float(v)) if (v - max_torp).abs() < 0.01
+    ));
+    assert!(matches!(
+        actor_prop(&srv, dodo_guid, "ReplicatedMaxTorpor"),
+        Some(PropValue::Float(v)) if v > 0.0
+    ));
+    assert!(matches!(
+        actor_prop(&srv, dodo_guid, "ReplicatedCurrentHealth"),
+        Some(PropValue::Float(v)) if (v - damaged_hp).abs() < 0.01
+    ));
+    assert!(matches!(
+        actor_prop(&srv, dodo_guid, "ReplicatedMaxHealth"),
+        Some(PropValue::Float(v)) if v > damaged_hp
+    ));
+    assert_eq!(actor_prop(&srv, dodo_guid, "bCheatForceTameRide"), Some(PropValue::Bool(false)));
+    assert_eq!(actor_prop(&srv, dodo_guid, "TargetingTeam"), Some(PropValue::Int32(1)));
+
+    // Tame transition on the live wire actor: wild team/flags -> tamed tribe + Tamer/Tribe name.
+    let para_guid = *srv.world_to_net_guid.get(&para).expect("para replicated");
+    assert_eq!(actor_prop(&srv, para_guid, "bCheatForceTameRide"), Some(PropValue::Bool(false)));
+    gp.players.get_mut(&cid).unwrap().tribe_name = "Stage152CTribe".into();
+    let physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+    let outcome = gp
+        .tame_dino(&mut world, &physics, cid, Some(para), Some("TamedPara"))
+        .expect("tame transition");
+    let _ = srv.sync_nearby_world_actors(&world, &gp);
+    assert_eq!(
+        actor_prop(&srv, para_guid, "TargetingTeam"),
+        Some(PropValue::Int32(outcome.targeting_team))
+    );
+    assert!(
+        outcome.targeting_team >= 50_000,
+        "tamed team must be in tribe band, got {}",
+        outcome.targeting_team
+    );
+    assert_eq!(
+        actor_prop(&srv, para_guid, "TamerString"),
+        Some(PropValue::Str(outcome.tamer_string.clone()))
+    );
+    assert_eq!(
+        actor_prop(&srv, para_guid, "TribeName"),
+        Some(PropValue::Str("Stage152CTribe".into()))
+    );
+    assert_eq!(
+        actor_prop(&srv, para_guid, "TamedName"),
+        Some(PropValue::Str("TamedPara".into()))
+    );
+    assert_eq!(actor_prop(&srv, para_guid, "bCheatForceTameRide"), Some(PropValue::Bool(true)));
+
     srv.a2s.stop();
 }

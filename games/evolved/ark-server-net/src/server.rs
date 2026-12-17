@@ -586,6 +586,25 @@ impl DedicatedNetServer {
         self.set_actor_property(ps, "TargetingTeam", PropValue::Int32(cfg.targeting_team));
         self.set_actor_property(ps, "PlayerName", PropValue::Str(cfg.player_name.clone()));
         self.set_actor_property(ps, "PlayerId", PropValue::Int32(cfg.player_id));
+        // Stock `AShooterPlayerState::StartTime` (seconds since world start) and
+        // `FPlayerData::SavedNetworkAddress` (peer IP): both are in the stock PlayerState
+        // RepLayout and must replicate on initial spawn (never default 0/empty).
+        let start_time = if self.sim_time > 0.0 {
+            (self.sim_time as i32).max(1)
+        } else {
+            1
+        };
+        self.set_actor_property(ps, "StartTime", PropValue::Int32(start_time));
+        let peer_ip = self
+            .clients
+            .get(&cid)
+            .map(|c| c.addr.ip().to_string())
+            .unwrap_or_default();
+        self.set_actor_property(
+            ps,
+            "MyPlayerDataStruct.SavedNetworkAddress",
+            PropValue::Str(peer_ip),
+        );
         self.set_actor_property(
             ps,
             "MyPlayerDataStruct.PlayerDataID",
@@ -703,8 +722,19 @@ impl DedicatedNetServer {
             "UniqueNetIdTypeHash",
             PropValue::UInt32(cfg.steam_id as u32),
         );
-        self.set_actor_property(character, "PercentOfFullFacialHairGrowth", PropValue::Float(0.0));
-        self.set_actor_property(character, "PercentOfFullHeadHairGrowth", PropValue::Float(0.0));
+        // Stock spawns with a non-zero initial hair-growth fraction; leaving these at the
+        // class default 0.0 makes the new survivor spawn hairless / hair-glitch on the client.
+        const INITIAL_HAIR_GROWTH: f32 = 0.25;
+        self.set_actor_property(
+            character,
+            "PercentOfFullFacialHairGrowth",
+            PropValue::Float(INITIAL_HAIR_GROWTH),
+        );
+        self.set_actor_property(
+            character,
+            "PercentOfFullHeadHairGrowth",
+            PropValue::Float(INITIAL_HAIR_GROWTH),
+        );
         self.set_actor_property(
             character,
             "UploadEarliestValidTime",

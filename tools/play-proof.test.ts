@@ -2,13 +2,25 @@
 import { describe, expect, test } from "bun:test";
 import {
   freshSpawnProblems,
+  harvestItemsAdded,
   harvestTelemetry,
   isLogDisconnectLine,
   keyLogLines,
   logDisconnectLines,
+  movementSpeedPct,
   parseCliArgs,
+  scratchSpawnPlan,
+  speedScaledWalkMs,
   type GameState,
 } from "./play-proof.ts";
+
+const fresh: GameState = {
+  phase: "in_world",
+  hud_visible: true,
+  equipped_weapon: "WeapFists_C",
+  own_inventory_items: 1,
+  player: { level: 1, engram_points: 0, stats: [["stamina", 100, 100], ["weight", 10, 300]] },
+};
 
 describe("LOG_DISCONNECT matcher", () => {
   test("the hook-install diagnostic line does NOT trigger LOG_DISCONNECT", () => {
@@ -51,6 +63,14 @@ describe("CLI arg parsing", () => {
     expect(a.waitSec).toBe(420);
     expect(a.keepOpen).toBe(false);
     expect(a.skipRemote).toBe(false);
+    expect(a.vanilla).toBe(false);
+  });
+
+  test("--vanilla defaults false, accepts a bare flag or explicit value", () => {
+    expect(parseCliArgs(["host:27015"]).vanilla).toBe(false);
+    expect(parseCliArgs(["host:27015", "--vanilla"]).vanilla).toBe(true);
+    expect(parseCliArgs(["host:27015", "--vanilla=false"]).vanilla).toBe(false);
+    expect(parseCliArgs(["host:27015", "--vanilla=true", "--scenario", "full-play"]).vanilla).toBe(true);
   });
 
   test("option values never steal the server positional; --rig/--no-require-harvest work", () => {
@@ -91,14 +111,6 @@ describe("CLI arg parsing", () => {
 });
 
 describe("fresh-spawn invariants & harvest telemetry", () => {
-  const fresh: GameState = {
-    phase: "in_world",
-    hud_visible: true,
-    equipped_weapon: "WeapFists_C",
-    own_inventory_items: 1,
-    player: { level: 1, engram_points: 0, stats: [["stamina", 100, 100], ["weight", 10, 300]] },
-  };
-
   test("a fresh scratch spawn passes every invariant", () => {
     expect(freshSpawnProblems(fresh)).toEqual([]);
   });
@@ -122,5 +134,59 @@ describe("fresh-spawn invariants & harvest telemetry", () => {
       weight: { current: 10, max: 300 },
       stamina: { current: 100, max: 100 },
     });
+  });
+
+  test("harvest_items_added reports exact item classes and quantity deltas", () => {
+    const before: GameState = {
+      ...fresh,
+      own_inventory_items: 1,
+      own_inventory_items_detail: [{ class_name: "PrimalItem_StartingNote_C", quantity: 1 }],
+    };
+    const after: GameState = {
+      ...fresh,
+      own_inventory_items: 4,
+      own_inventory_items_detail: [
+        { class_name: "PrimalItem_StartingNote_C", quantity: 1 },
+        { class_name: "PrimalItemResource_Wood_C", quantity: 3 },
+        { class_name: "PrimalItemResource_Thatch_C", quantity: "4" },
+        { class: "PrimalItemResource_Stone_C", count: 2 },
+      ],
+    };
+    expect(harvestItemsAdded(before, after)).toEqual([
+      { class_name: "PrimalItemResource_Stone_C", quantity: 2 },
+      { class_name: "PrimalItemResource_Thatch_C", quantity: 4 },
+      { class_name: "PrimalItemResource_Wood_C", quantity: 3 },
+    ]);
+    // Count-only payloads cannot invent classes.
+    expect(harvestItemsAdded({ own_inventory_items: 1 }, { own_inventory_items: 4 })).toEqual([]);
+  });
+});
+
+describe("scratch spawn plan, vanilla & speed-scaled walk", () => {
+  test("in_world UI before the create click is treated as already spawned (no ACT_FAIL)", () => {
+    expect(scratchSpawnPlan("character_creation", "in_world")).toBe("already_in_world");
+    expect(scratchSpawnPlan("character_creation", "screen=in_world controls=0")).toBe("already_in_world");
+    expect(scratchSpawnPlan("in_world", "in_world")).toBe("already_in_world");
+    expect(scratchSpawnPlan("character_creation", "character_creation")).toBe("click_create");
+    expect(scratchSpawnPlan("character_creation", "")).toBe("click_create");
+    expect(scratchSpawnPlan("loading", "loading")).toBe("wait_in_world");
+  });
+
+  test("movement speed converts raw -1-biased stat (0.0 = 100%) and scales walk hold", () => {
+    const withSpeed = (raw: number): GameState => ({
+      ...fresh,
+      player: { level: 1, engram_points: 0, stats: [["speed", 0, raw]] },
+    });
+    expect(movementSpeedPct(withSpeed(0))).toBe(100);
+    expect(movementSpeedPct(withSpeed(0.5))).toBe(150);
+    expect(movementSpeedPct(withSpeed(1))).toBe(200);
+    expect(movementSpeedPct(null)).toBe(100);
+    expect(speedScaledWalkMs(100)).toBe(2000);
+    expect(speedScaledWalkMs(150)).toBe(2000);
+    expect(speedScaledWalkMs(200)).toBe(1000);
+    expect(speedScaledWalkMs(400)).toBe(500);
+    expect(speedScaledWalkMs(1000)).toBe(400);
+    expect(speedScaledWalkMs(200, 700)).toBe(400);
+    expect(speedScaledWalkMs(200, 2000)).toBe(1000);
   });
 });
