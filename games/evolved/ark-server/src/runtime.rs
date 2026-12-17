@@ -3,6 +3,7 @@
 
 use ark_ai::dino_ai::{DinoAttackEvent, UnstasisCaster};
 use ark_ai::perception::PerceivableActor;
+use ark_gameplay::inventory::PrimalItem;
 use ark_handover::now_unix_ms;
 use ark_handover::parity_probe::{
     ProbeConfig, StandInRouteWalker, StartRow, end_row_json, player_row_json,
@@ -28,10 +29,13 @@ use crate::cli::LaunchConfig;
 use crate::diag::{sample_os_memory, summarize_ticks};
 use crate::gameplay_world::{
     DrinkingWaterOutcome, GameplayWorld, MeleeHarvestOutcome, solo_targeting_team,
-    structure_class_for_item, tick_tags, timer_ids,
+    tick_tags, timer_ids,
 };
 use crate::bp_rpc_bridge::BpNetExecParams;
-use crate::net_bridge::{PendingRpc, ServerRpcCategory, classify_server_rpc, combine_item_id, split_item_id};
+use crate::net_bridge::{
+    NetworkRuntime, PendingRpc, ServerRpcCategory, classify_server_rpc, combine_item_id,
+    split_item_id,
+};
 use crate::physics_bridge::PhysicsWorld;
 use crate::smoke_client::{SmokeReport, run_smoke_client};
 
@@ -296,32 +300,456 @@ pub struct ConsumableEffect {
     pub health_delta: f32,
     pub water_delta: f32,
     pub food_delta: f32,
+    pub stamina_delta: f32,
 }
 
 pub fn consumable_effect_for_class(class_name: &str) -> Option<ConsumableEffect> {
     use ark_gameplay::combat_full::{NARCOBERRY_TORPOR, NARCOTIC_TORPOR, STIMBERRY_TORPOR, STIMBERRY_WATER_DRAIN};
     let lower = class_name.to_ascii_lowercase();
-    let effect = |torpor_delta, health_delta, water_delta, food_delta| ConsumableEffect {
+    let effect = |torpor_delta, health_delta, water_delta, food_delta, stamina_delta| ConsumableEffect {
         torpor_delta,
         health_delta,
         water_delta,
         food_delta,
+        stamina_delta,
     };
     Some(match () {
-        _ if lower.contains("narcoberry") => effect(NARCOBERRY_TORPOR, 0.0, 0.0, 0.0),
-        _ if lower.contains("narcotic") => effect(NARCOTIC_TORPOR, 0.0, 0.0, 0.0),
-        _ if lower.contains("stimberry") => effect(STIMBERRY_TORPOR, 0.0, -STIMBERRY_WATER_DRAIN, 0.0),
-        _ if lower.contains("medicalbrew") => effect(0.0, 40.0, 0.0, 0.0),
+        _ if lower.contains("narcoberry") => effect(NARCOBERRY_TORPOR, 0.0, 0.0, 0.0, 0.0),
+        _ if lower.contains("narcotic") => effect(NARCOTIC_TORPOR, 0.0, 0.0, 0.0, 0.0),
+        _ if lower.contains("stimberry") => effect(STIMBERRY_TORPOR, 0.0, -STIMBERRY_WATER_DRAIN, 0.0, 0.0),
+        _ if lower.contains("stimulant") => effect(-40.0, 0.0, 0.0, 0.0, 0.0),
+        _ if lower.contains("medicalbrew") => effect(0.0, 40.0, 0.0, 0.0, 0.0),
         _ if lower.contains("waterjar") || lower.contains("canteen") || lower.contains("waterskin") => {
-            effect(0.0, 0.0, 100.0, 0.0)
+            effect(0.0, 0.0, 100.0, 0.0, 0.0)
         }
-        _ if lower.contains("cookedprime") || lower.contains("primecooked") => effect(0.0, 0.0, 0.0, 60.0),
-        _ if lower.contains("cookedmeat") || lower.contains("meat_cooked") => effect(0.0, 0.0, 0.0, 35.0),
-        _ if lower.contains("rawprime") || lower.contains("primemeat") => effect(0.0, 0.0, 0.0, 25.0),
-        _ if lower.contains("rawmeat") || lower.contains("meat_raw") => effect(0.0, 0.0, 0.0, 10.0),
-        _ if lower.contains("berry") || lower.contains("berries") => effect(0.0, 0.0, 0.0, 8.0),
+        _ if lower.contains("cookedprime") || lower.contains("primecooked") => effect(0.0, 0.0, 0.0, 60.0, 0.0),
+        _ if lower.contains("cookedmeat") || lower.contains("meat_cooked") => effect(0.0, 0.0, 0.0, 35.0, 0.0),
+        _ if lower.contains("rawprime") || lower.contains("primemeat") => effect(0.0, 0.0, 0.0, 25.0, 0.0),
+        _ if lower.contains("rawmeat") || lower.contains("meat_raw") => effect(0.0, 0.0, 0.0, 10.0, 0.0),
+        _ if lower.contains("berry") || lower.contains("berries") => effect(0.0, 0.0, 0.0, 8.0, 0.0),
+        _ if lower.contains("energybrew") || lower.contains("energy_brew") => {
+            effect(0.0, 0.0, 0.0, 0.0, 40.0)
+        }
         _ => return None,
     })
+}
+
+/// Synthetic `ItemID1` prefix for a deterministic engram/default-blueprint item ID.
+/// `ItemID1 = "ENGR"`, `ItemID2 = FNV-1a(lowercased class)` so the client can craft an
+/// unlocked engram from the Crafting tab without a physical blueprint item in the inventory.
+pub const ENGRAM_BLUEPRINT_ITEM_ID1: u32 = 0x454E_4752; // "ENGR"
+
+/// Deterministic `FItemNetID` used by `ServerCraftItem` for an unlocked engram class.
+pub fn engram_blueprint_item_id(engram_class: &str) -> u64 {
+    let mut hash: u32 = 2_166_136_261;
+    for b in engram_class.to_ascii_lowercase().bytes() {
+        hash ^= u32::from(b);
+        hash = hash.wrapping_mul(16_777_619);
+    }
+    // `combine_item_id` treats ItemID2 <= 1 as the single-id form; keep the hash outside it.
+    let id2 = hash.max(2);
+    combine_item_id(ENGRAM_BLUEPRINT_ITEM_ID1, id2)
+}
+
+/// Resolves a `ServerCraftItem` item ID to the craft class: physical items in the
+/// authoritative inventory first, then deterministic IDs for unlocked engrams. Unknown or
+/// un-unlocked IDs return `None` and are rejected cleanly.
+fn resolve_craft_target_class(
+    gameplay: &GameplayWorld,
+    connection_id: u32,
+    item_id: u64,
+) -> Option<String> {
+    if item_id == 0 {
+        return None;
+    }
+    let p = gameplay.players.get(&connection_id)?;
+    if let Some(item) = p.inventory.items.iter().find(|it| it.id == item_id) {
+        return Some(item.class_name.clone());
+    }
+    let (id1, id2) = split_item_id(item_id);
+    if id1 == ENGRAM_BLUEPRINT_ITEM_ID1 {
+        for engram in &p.unlocked_engrams {
+            let expected = engram_blueprint_item_id(engram);
+            if split_item_id(expected).1 == id2 {
+                return Some(engram.clone());
+            }
+        }
+    }
+    None
+}
+
+fn item_class_leaf(class_name: &str) -> &str {
+    class_name.rsplit(['.', '/']).next().unwrap_or(class_name).trim()
+}
+
+fn item_class_is_structure(class_name: &str) -> bool {
+    item_class_leaf(class_name)
+        .to_ascii_lowercase()
+        .starts_with("primalitemstructure_")
+}
+
+/// Maps a `PrimalItemStructure_*` item class to the world `APrimalStructure` class.
+/// Unknown structure items fall back to stripping `PrimalItemStructure_` (preserving case).
+pub fn structure_class_for_place_item(item_class: &str) -> Option<String> {
+    let leaf = item_class_leaf(item_class);
+    let lower = leaf.to_ascii_lowercase();
+    const PREFIX: &str = "primalitemstructure_";
+    if !lower.starts_with(PREFIX) {
+        return None;
+    }
+    let mapped = match lower.as_str() {
+        "primalitemstructure_campfire_c" => "Campfire_C",
+        "primalitemstructure_thatchfloor_c" => "ThatchFloor_C",
+        "primalitemstructure_thatchwall_c" => "ThatchWall_C",
+        "primalitemstructure_bed_simple_c" => "SimpleBed_C",
+        "primalitemstructure_storagebox_small_c" => "StorageBox_Small_C",
+        "primalitemstructure_standingtorch_c" => "StandingTorch_C",
+        _ => return Some(leaf[PREFIX.len()..].to_string()),
+    };
+    Some(mapped.to_string())
+}
+
+fn snapshot_inventory_items(gameplay: &GameplayWorld, connection_id: u32) -> Vec<PrimalItem> {
+    gameplay
+        .players
+        .get(&connection_id)
+        .map(|p| p.inventory.items.clone())
+        .unwrap_or_default()
+}
+
+/// Emits the exact `ClientUpdateItemQuantity` / `ClientRemoveActorItem` / `ClientAddActorItem`
+/// wire deltas for an authoritative `GameplayWorld` inventory mutation.
+fn send_inventory_ui_delta(
+    net: &mut NetworkRuntime,
+    gameplay: &GameplayWorld,
+    connection_id: u32,
+    before: &[PrimalItem],
+    world_time: f64,
+) {
+    let Some(g) = net.player_guids.get(&connection_id).copied() else {
+        return;
+    };
+    let Some(p) = gameplay.players.get(&connection_id) else {
+        return;
+    };
+    let before_ids: std::collections::HashSet<u64> = before.iter().map(|it| it.id).collect();
+    for old in before {
+        if let Some(new) = p.inventory.items.iter().find(|it| it.id == old.id) {
+            if new.quantity != old.quantity {
+                let (id1, id2) = split_item_id(old.id);
+                let _ = net.udp.net.send_client_update_item_quantity(
+                    connection_id,
+                    g.player_controller,
+                    g.inventory_component,
+                    id1,
+                    id2,
+                    new.quantity as i32,
+                );
+            }
+        } else {
+            let (id1, id2) = split_item_id(old.id);
+            let _ = net.udp.net.send_client_remove_actor_item(
+                connection_id,
+                g.player_controller,
+                g.inventory_component,
+                id1,
+                id2,
+                false,
+            );
+        }
+    }
+    for new in &p.inventory.items {
+        if before_ids.contains(&new.id) {
+            continue;
+        }
+        if let Some(info) =
+            net.build_item_net_info(new, p.hotbar_slots.get(&new.id).copied(), world_time)
+        {
+            let _ = net.udp.net.send_client_add_actor_item(
+                connection_id,
+                g.player_controller,
+                g.inventory_component,
+                info,
+                false,
+                true,
+            );
+        } else {
+            let (id1, id2) = split_item_id(new.id);
+            let _ = net.udp.net.send_client_update_item_quantity(
+                connection_id,
+                g.player_controller,
+                g.inventory_component,
+                id1,
+                id2,
+                new.quantity as i32,
+            );
+        }
+    }
+}
+
+fn sync_player_inventory_hud(
+    net: &mut NetworkRuntime,
+    gameplay: &GameplayWorld,
+    connection_id: u32,
+) {
+    // Keep the generic `LiveDispatchers` FullInventory mirror aligned with the
+    // authoritative GameplayWorld inventory so tick spoilage/other stock RPCs
+    // never emit deltas from a stale copy.
+    if let Some(p) = gameplay.players.get(&connection_id)
+        && let Some(full) = net.live.inventories.get_mut(&connection_id)
+    {
+        full.inv.items = p.inventory.items.clone();
+        full.inv.equipped = p.inventory.equipped.clone();
+        full.inv.max_slots = p.inventory.max_slots;
+        full.inv.max_weight = p.inventory.max_weight;
+        full.hotbar = [None; ark_gameplay::inventory_ops::HOTBAR_SLOTS];
+        for (&id, &slot) in &p.hotbar_slots {
+            if let Some(entry) = full.hotbar.get_mut(slot as usize) {
+                *entry = Some(id);
+            }
+        }
+    }
+    if let Some(p) = gameplay.players.get(&connection_id) {
+        net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
+    }
+}
+
+fn prop_item_id(v: &PropValue) -> Option<u64> {
+    match v {
+        PropValue::Struct(fields) if fields.len() >= 2 => {
+            let component = |v: &PropValue| match v {
+                PropValue::UInt32(x) => Some(*x),
+                PropValue::Int32(x) if *x >= 0 => Some(*x as u32),
+                _ => None,
+            };
+            Some(combine_item_id(component(&fields[0])?, component(&fields[1])?))
+        }
+        PropValue::UInt32(x) => Some(u64::from(*x)),
+        PropValue::Int32(x) if *x >= 0 => Some(u64::from(*x as u32)),
+        _ => None,
+    }
+}
+
+fn rpc_item_id_arg(args: &[PropValue], idx: usize) -> Option<u64> {
+    args.get(idx).and_then(prop_item_id)
+}
+
+fn rpc_i32_arg(args: &[PropValue], idx: usize) -> Option<i32> {
+    match args.get(idx)? {
+        PropValue::Int32(v) => Some(*v),
+        PropValue::Int16(v) => Some(i32::from(*v)),
+        PropValue::Byte(v) => Some(i32::from(*v)),
+        PropValue::UInt32(v) => i32::try_from(*v).ok(),
+        _ => None,
+    }
+}
+
+fn rpc_str_arg(args: &[PropValue], idx: usize) -> Option<&str> {
+    match args.get(idx)? {
+        PropValue::Str(s) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+fn rpc_vec3_arg(args: &[PropValue], idx: usize) -> Option<[f32; 3]> {
+    match args.get(idx)? {
+        PropValue::Vector(v) => Some([v.x, v.y, v.z]),
+        _ => None,
+    }
+}
+
+fn rpc_rotator_arg(args: &[PropValue], idx: usize) -> Option<[f32; 3]> {
+    match args.get(idx)? {
+        PropValue::Rotator(r) => Some([r.pitch, r.yaw, r.roll]),
+        _ => None,
+    }
+}
+
+fn split_amount_for_stack(quantity: u32, requested: i32) -> Option<u32> {
+    if quantity <= 1 || requested < 0 {
+        return None;
+    }
+    let amount = if requested == 0 {
+        quantity / 2
+    } else {
+        requested as u32
+    };
+    (amount > 0 && amount < quantity).then_some(amount)
+}
+
+fn remove_player_item(gameplay: &mut GameplayWorld, connection_id: u32, item_id: u64) -> bool {
+    let Some(p) = gameplay.players.get_mut(&connection_id) else {
+        return false;
+    };
+    let mut removed = false;
+    if let Some(pos) = p.inventory.items.iter().position(|it| it.id == item_id) {
+        p.inventory.items.remove(pos);
+        removed = true;
+    }
+    if let Some(pos) = p.inventory.equipped.iter().position(|it| it.id == item_id) {
+        p.inventory.equipped.remove(pos);
+        removed = true;
+    }
+    if removed {
+        p.hotbar_slots.remove(&item_id);
+        if p.equipped_item_id == Some(item_id) {
+            p.equipped_item_id = None;
+        }
+    }
+    removed
+}
+
+fn handle_player_inventory_stock_rpc(
+    net: &mut NetworkRuntime,
+    gameplay: &mut GameplayWorld,
+    connection_id: u32,
+    rpc_name: &str,
+    args: &[PropValue],
+    world_time: f64,
+) -> bool {
+    match rpc_name {
+        "ServerSplitItemStack" => {
+            let Some(item_id) = rpc_item_id_arg(args, 0) else {
+                return true;
+            };
+            let requested = rpc_i32_arg(args, 1).unwrap_or(0);
+            let before = snapshot_inventory_items(gameplay, connection_id);
+            let mut changed = false;
+            if let Some(p) = gameplay.players.get_mut(&connection_id)
+                && let Some(quantity) = p
+                    .inventory
+                    .items
+                    .iter()
+                    .find(|it| it.id == item_id)
+                    .map(|it| it.quantity)
+                && let Some(amount) = split_amount_for_stack(quantity, requested)
+                && p.inventory.items.len() < p.inventory.max_slots
+                && p.inventory.split_stack(item_id, amount).is_some()
+            {
+                changed = true;
+            }
+            if changed {
+                send_inventory_ui_delta(net, gameplay, connection_id, &before, world_time);
+                sync_player_inventory_hud(net, gameplay, connection_id);
+            }
+            true
+        }
+        "ServerDropFromRemoteInventory" => {
+            let Some(item_id) = rpc_item_id_arg(args, 1) else {
+                return false;
+            };
+            let has_item = gameplay.players.get(&connection_id).is_some_and(|p| {
+                p.inventory.items.iter().any(|it| it.id == item_id)
+                    || p.inventory.equipped.iter().any(|it| it.id == item_id)
+            });
+            if !has_item {
+                return false;
+            }
+            let before = snapshot_inventory_items(gameplay, connection_id);
+            if remove_player_item(gameplay, connection_id, item_id) {
+                send_inventory_ui_delta(net, gameplay, connection_id, &before, world_time);
+                sync_player_inventory_hud(net, gameplay, connection_id);
+            }
+            true
+        }
+        "ServerRequestDropAllItems" => {
+            let custom = rpc_str_arg(args, 0).unwrap_or("");
+            let name = rpc_str_arg(args, 1).unwrap_or("");
+            let filter = if !name.trim().is_empty() {
+                Some(name.trim().to_ascii_lowercase())
+            } else if !custom.trim().is_empty() {
+                Some(custom.trim().to_ascii_lowercase())
+            } else {
+                None
+            };
+            let before = snapshot_inventory_items(gameplay, connection_id);
+            let mut dropped = false;
+            if let Some(p) = gameplay.players.get_mut(&connection_id) {
+                let mut kept = Vec::with_capacity(p.inventory.items.len());
+                let mut removed_ids = Vec::new();
+                for item in p.inventory.items.drain(..) {
+                    let matches = filter.as_ref().is_none_or(|needle| {
+                        item.class_name.to_ascii_lowercase().contains(needle)
+                    });
+                    if matches {
+                        removed_ids.push(item.id);
+                        dropped = true;
+                    } else {
+                        kept.push(item);
+                    }
+                }
+                p.inventory.items = kept;
+                for id in removed_ids {
+                    p.hotbar_slots.remove(&id);
+                    if p.equipped_item_id == Some(id) {
+                        p.equipped_item_id = None;
+                    }
+                }
+            }
+            if dropped {
+                send_inventory_ui_delta(net, gameplay, connection_id, &before, world_time);
+                sync_player_inventory_hud(net, gameplay, connection_id);
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+fn handle_place_structure_rpc(
+    net: &mut NetworkRuntime,
+    gameplay: &mut GameplayWorld,
+    world: &mut World,
+    physics: &PhysicsWorld,
+    connection_id: u32,
+    build_location: [f32; 3],
+    build_rotation: [f32; 3],
+    item_id: u64,
+    snapped: bool,
+) {
+    if item_id == 0 {
+        return;
+    }
+    let Some(item_class) = gameplay
+        .players
+        .get(&connection_id)
+        .and_then(|p| p.inventory.items.iter().find(|it| it.id == item_id))
+        .map(|it| it.class_name.clone())
+    else {
+        return;
+    };
+    let Some(structure_class) = structure_class_for_place_item(&item_class) else {
+        return;
+    };
+    let before = snapshot_inventory_items(gameplay, connection_id);
+    let Some(placed) = gameplay.place_structure(
+        world,
+        physics,
+        connection_id,
+        &structure_class,
+        build_location,
+        build_rotation,
+        Some(item_id),
+        snapped,
+    ) else {
+        return;
+    };
+    if placed.remaining_item_qty == 0
+        && let Some(p) = gameplay.players.get_mut(&connection_id)
+    {
+        p.hotbar_slots.remove(&item_id);
+        if p.equipped_item_id == Some(item_id) {
+            p.equipped_item_id = None;
+        }
+    }
+    if let Some(structure) = gameplay.structures.get(&placed.world_id).cloned() {
+        net.live.structure_world.structures.insert(structure.id, structure.clone());
+        net.live.structure_world_ids.insert(structure.id, placed.world_id);
+    }
+    let world_time = world.clock().world_time_seconds();
+    send_inventory_ui_delta(net, gameplay, connection_id, &before, world_time);
+    sync_player_inventory_hud(net, gameplay, connection_id);
+    net.sync_nearby_world_actors(world, gameplay);
 }
 
 /// Resolves the bed/spawn point for `ServerRequestRespawn` (Stage 88.54): the
@@ -2356,53 +2784,59 @@ impl BootedServer {
                 ..
             } => {
                 let item_id = combine_item_id(item_id1, item_id2);
-                // Stage 88.54: unknown/missing blueprint item rejects cleanly —
-                // never silently craft a Stone Pick.
-                let Some(target_class) = self
-                    .gameplay
-                    .players
-                    .get(&connection_id)
-                    .and_then(|p| p.inventory.items.iter().find(|it| it.id == item_id))
-                    .map(|it| it.class_name.clone())
+                // Stage 88.54: unknown/missing blueprint and un-unlocked engram IDs
+                // reject cleanly - never silently craft a Stone Pick. Stage 152-B:
+                // accept both physical blueprint items in the inventory and the
+                // deterministic engram/default-blueprint IDs of unlocked engrams.
+                let Some(target_class) =
+                    resolve_craft_target_class(&self.gameplay, connection_id, item_id)
                 else {
                     return Ok(());
                 };
-                let world_time = self.world.clock().world_time_seconds();
-                if let Some(outcome) = self.gameplay.craft_item_by_class(connection_id, &target_class)
-                    && let Some(g) = net.player_guids.get(&connection_id).copied()
+                let before = snapshot_inventory_items(&self.gameplay, connection_id);
+                let xp_before = self
+                    .gameplay
+                    .players
+                    .get(&connection_id)
+                    .map(|p| p.status.experience_points)
+                    .unwrap_or(0.0);
+                if self
+                    .gameplay
+                    .craft_item_by_class(connection_id, &target_class)
+                    .is_some()
                 {
-                    for (uid, new_qty) in outcome.consumed_updates {
-                        let (u1, u2) = split_item_id(uid);
-                        let _ = net.udp.net.send_client_update_item_quantity(
-                            connection_id,
-                            g.player_controller,
-                            g.inventory_component,
-                            u1,
-                            u2,
-                            new_qty as i32,
-                        );
+                    // `craft_item_by_class` already grants its crafting XP; only add
+                    // through the ramped path if a future path didn't.
+                    let xp_after = self
+                        .gameplay
+                        .players
+                        .get(&connection_id)
+                        .map(|p| p.status.experience_points)
+                        .unwrap_or(0.0);
+                    if xp_after <= xp_before {
+                        let multiplier = self.gameplay.rules.xp_multiplier;
+                        if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                            let ramp = ark_gameplay::status::XpRamp::stock_player(
+                                p.status.character_level().max(1) as usize,
+                            );
+                            let _ = p.status.add_experience(2.0 * multiplier, &ramp);
+                        }
                     }
-                    for rid in outcome.removed_item_ids {
-                        let (r1, r2) = split_item_id(rid);
-                        let _ = net.udp.net.send_client_remove_actor_item(
+                    let world_time = self.world.clock().world_time_seconds();
+                    send_inventory_ui_delta(
+                        net,
+                        &self.gameplay,
+                        connection_id,
+                        &before,
+                        world_time,
+                    );
+                    sync_player_inventory_hud(net, &self.gameplay, connection_id);
+                    sync_player_state_to_net(net, &self.gameplay, connection_id, None);
+                    if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                        let _ = net.udp.net.replicate_actor_for_client(
                             connection_id,
-                            g.player_controller,
-                            g.inventory_component,
-                            r1,
-                            r2,
-                            false,
-                        );
-                    }
-                    if let Some(info) =
-                        net.build_item_net_info(&outcome.crafted_item, None, world_time)
-                    {
-                        let _ = net.udp.net.send_client_add_actor_item(
-                            connection_id,
-                            g.player_controller,
-                            g.inventory_component,
-                            info,
-                            false,
-                            true,
+                            g.player_state,
+                            sim_now,
                         );
                     }
                 }
@@ -2464,85 +2898,96 @@ impl BootedServer {
                 let is_weapon = item_clone
                     .as_ref()
                     .is_some_and(|it| net.resolve_weapon_template(&it.class_name).is_some());
-                if is_weapon && let Some(item) = item_clone {
-                    let world_time = self.world.clock().world_time_seconds();
-                    let currently_equipped = self
-                        .gameplay
-                        .players
-                        .get(&connection_id)
-                        .is_some_and(|p| p.equipped_item_id == Some(item_id));
-                    let recently_closed_inv = net
-                        .last_inv_close_time
-                        .get(&connection_id)
-                        .is_some_and(|&t| (sim_now - t) < 2.0);
-                    if currently_equipped && recently_closed_inv {
-                        // Closing the inventory UI automatically re-sends
-                        // `ServerRequestInventoryUseItem` to restore the active weapon;
-                        // keep it equipped instead of treating it as a manual toggle-off.
-                    } else if currently_equipped {
-                        if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                            p.equipped_item_id = None;
-                        }
-                        // Manual toggle-off returns to bare fists (stock `WeapFists_C`),
-                        // never an invalid `CurrentWeapon`.
-                        net.equip_player_fists(connection_id, world_time);
-                    } else {
-                        if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                            p.equipped_item_id = Some(item_id);
-                        }
-                        let _ = net.equip_player_weapon(connection_id, &item, world_time);
-                    }
-                } else if let Some(p) = self.gameplay.players.get_mut(&connection_id)
-                    && let Some(pos) = p.inventory.items.iter().position(|it| it.id == item_id)
-                {
-                    // Stage 88.54: real per-class consumable effects (narcotic
-                    // torpor, medical brew health, water jar water, meat/berry
-                    // food) instead of a flat +15 Food for every "consumable".
-                    let effect = consumable_effect_for_class(&p.inventory.items[pos].class_name);
-                    if let Some(effect) = effect {
-                        let now = self.world.clock().world_time_seconds();
-                        let _ = p
-                            .status
-                            .modify_stat(ark_gameplay::status::Stat::Torpidity, effect.torpor_delta, now);
-                        let _ = p
-                            .status
-                            .modify_stat(ark_gameplay::status::Stat::Health, effect.health_delta, now);
-                        let _ = p
-                            .status
-                            .modify_stat(ark_gameplay::status::Stat::Water, effect.water_delta, now);
-                        let _ = p
-                            .status
-                            .modify_stat(ark_gameplay::status::Stat::Food, effect.food_delta, now);
-                        let rem = if p.inventory.items[pos].quantity > 1 {
-                            p.inventory.items[pos].quantity -= 1;
-                            p.inventory.items[pos].quantity
-                        } else {
-                            p.inventory.items.remove(pos);
-                            0
-                        };
-                        net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
-                        if let Some(g) = net.player_guids.get(&connection_id).copied() {
-                            if rem > 0 {
-                                let _ = net.udp.net.send_client_update_item_quantity(
-                                    connection_id,
-                                    g.player_controller,
-                                    g.inventory_component,
-                                    item_id1,
-                                    item_id2,
-                                    rem as i32,
-                                );
-                            } else {
-                                let _ = net.udp.net.send_client_remove_actor_item(
-                                    connection_id,
-                                    g.player_controller,
-                                    g.inventory_component,
-                                    item_id1,
-                                    item_id2,
-                                    false,
-                                );
+                if is_weapon {
+                    if let Some(item) = item_clone {
+                        let world_time = self.world.clock().world_time_seconds();
+                        let currently_equipped = self
+                            .gameplay
+                            .players
+                            .get(&connection_id)
+                            .is_some_and(|p| p.equipped_item_id == Some(item_id));
+                        let recently_closed_inv = net
+                            .last_inv_close_time
+                            .get(&connection_id)
+                            .is_some_and(|&t| (sim_now - t) < 2.0);
+                        if currently_equipped && recently_closed_inv {
+                            // Closing the inventory UI automatically re-sends
+                            // `ServerRequestInventoryUseItem` to restore the active weapon;
+                            // keep it equipped instead of treating it as a manual toggle-off.
+                        } else if currently_equipped {
+                            if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                                p.equipped_item_id = None;
                             }
+                            // Manual toggle-off returns to bare fists (stock `WeapFists_C`),
+                            // never an invalid `CurrentWeapon`.
+                            net.equip_player_fists(connection_id, world_time);
+                        } else {
+                            if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                                p.equipped_item_id = Some(item_id);
+                            }
+                            let _ = net.equip_player_weapon(connection_id, &item, world_time);
                         }
-                    } else {
+                    }
+                } else if let Some(item) = item_clone {
+                    let class_name = item.class_name.clone();
+                    if item_class_is_structure(&class_name) {
+                        // Placement preview only: structure items are consumed by
+                        // `ServerRequestPlaceStructure`, never by UseItem and never equipped.
+                    } else if let Some(effect) = consumable_effect_for_class(&class_name) {
+                        let before = snapshot_inventory_items(&self.gameplay, connection_id);
+                        let world_time = self.world.clock().world_time_seconds();
+                        let mut consumed = false;
+                        if let Some(p) = self.gameplay.players.get_mut(&connection_id)
+                            && let Some(pos) =
+                                p.inventory.items.iter().position(|it| it.id == item_id)
+                        {
+                            let _ = p.status.modify_stat(
+                                ark_gameplay::status::Stat::Torpidity,
+                                effect.torpor_delta,
+                                world_time,
+                            );
+                            let _ = p.status.modify_stat(
+                                ark_gameplay::status::Stat::Health,
+                                effect.health_delta,
+                                world_time,
+                            );
+                            let _ = p.status.modify_stat(
+                                ark_gameplay::status::Stat::Water,
+                                effect.water_delta,
+                                world_time,
+                            );
+                            let _ = p.status.modify_stat(
+                                ark_gameplay::status::Stat::Food,
+                                effect.food_delta,
+                                world_time,
+                            );
+                            let _ = p.status.modify_stat(
+                                ark_gameplay::status::Stat::Stamina,
+                                effect.stamina_delta,
+                                world_time,
+                            );
+                            if p.inventory.items[pos].quantity > 1 {
+                                p.inventory.items[pos].quantity -= 1;
+                            } else {
+                                p.inventory.items.remove(pos);
+                                p.hotbar_slots.remove(&item_id);
+                                if p.equipped_item_id == Some(item_id) {
+                                    p.equipped_item_id = None;
+                                }
+                            }
+                            consumed = true;
+                        }
+                        if consumed {
+                            send_inventory_ui_delta(
+                                net,
+                                &self.gameplay,
+                                connection_id,
+                                &before,
+                                world_time,
+                            );
+                            sync_player_inventory_hud(net, &self.gameplay, connection_id);
+                        }
+                    } else if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
                         p.equipped_item_id = Some(item_id);
                     }
                 }
@@ -3150,64 +3595,17 @@ impl BootedServer {
                 ..
             } => {
                 let item_id = combine_item_id(item_id1, item_id2);
-                // Stage 88.54: unknown structure item rejects cleanly — never
-                // silently place a Campfire. `structure_class_for_item` defaults
-                // unknown classes to campfire, so only accept its mapping when
-                // the held item really is the campfire item (or a known mapped
-                // structure class whose item name differs from the default).
-                let Some(struct_cls) = self
-                    .gameplay
-                    .players
-                    .get(&connection_id)
-                    .and_then(|p| p.inventory.items.iter().find(|it| it.id == item_id))
-                    .map(|it| {
-                        (
-                            it.class_name.to_ascii_lowercase(),
-                            structure_class_for_item(&it.class_name),
-                        )
-                    })
-                    .and_then(|(lower, cls)| {
-                        (cls != "Campfire_C" || lower.contains("campfire")).then_some(cls)
-                    })
-                else {
-                    return Ok(());
-                };
-                if let Some(placed) = self.gameplay.place_structure(
+                handle_place_structure_rpc(
+                    net,
+                    &mut self.gameplay,
                     &mut self.world,
                     &self.physics,
                     connection_id,
-                    struct_cls,
                     build_location,
                     build_rotation,
-                    (item_id > 0).then_some(item_id),
+                    item_id,
                     snapped,
-                ) {
-                    if let Some(cid_item) = placed.consumed_item_id
-                        && let Some(g) = net.player_guids.get(&connection_id).copied()
-                    {
-                        let (i1, i2) = split_item_id(cid_item);
-                        if placed.remaining_item_qty > 0 {
-                            let _ = net.udp.net.send_client_update_item_quantity(
-                                connection_id,
-                                g.player_controller,
-                                g.inventory_component,
-                                i1,
-                                i2,
-                                placed.remaining_item_qty as i32,
-                            );
-                        } else {
-                            let _ = net.udp.net.send_client_remove_actor_item(
-                                connection_id,
-                                g.player_controller,
-                                g.inventory_component,
-                                i1,
-                                i2,
-                                false,
-                            );
-                        }
-                    }
-                    net.sync_nearby_world_actors(&self.world, &self.gameplay);
-                }
+                );
             }
             PendingRpc::ServerCheatCommand {
                 connection_id,
@@ -3990,6 +4388,41 @@ impl BootedServer {
                 rpc_name,
                 args,
             } => {
+                // Stage 152-B: exact PDB layout
+                // `[StructureIndex Int, BuildLocation Vector, BuildRotation Rotator,
+                //   PlayerViewRotation Rotator, AttachToPawn Obj, DinoCharacter Obj,
+                //   ParentStructure Obj, BoneName Name, PlaceUsingItemID Struct,
+                //   bSnapped Bool, bIsCheat Bool, bIsFlipped Bool, SnapPointCycle Int]`
+                // if a server class routes it through the generic stock table.
+                if rpc_name == "ServerRequestPlaceStructure" {
+                    let build_location = rpc_vec3_arg(&args, 1).unwrap_or([0.0; 3]);
+                    let build_rotation = rpc_rotator_arg(&args, 2).unwrap_or([0.0; 3]);
+                    let item_id = rpc_item_id_arg(&args, 8).unwrap_or(0);
+                    let snapped = matches!(args.get(9), Some(PropValue::Bool(true)));
+                    handle_place_structure_rpc(
+                        net,
+                        &mut self.gameplay,
+                        &mut self.world,
+                        &self.physics,
+                        connection_id,
+                        build_location,
+                        build_rotation,
+                        item_id,
+                        snapped,
+                    );
+                    return Ok(());
+                }
+                let world_time = self.world.clock().world_time_seconds();
+                if handle_player_inventory_stock_rpc(
+                    net,
+                    &mut self.gameplay,
+                    connection_id,
+                    &rpc_name,
+                    &args,
+                    world_time,
+                ) {
+                    return Ok(());
+                }
                 // Stage 149-D: Character Creation finalize. A fresh join was shown
                 // `ClientShowCharacterCreationUI` and tracked in
                 // `pending_character_creation`; the real client answers with
@@ -4381,6 +4814,45 @@ impl BootedServer {
         if periodic_2hz {
             net.sync_a2s(world_time);
         }
+    }
+
+    /// Test hook: joins a player on the live booted network without a UDP handshake.
+    #[doc(hidden)]
+    pub fn debug_join_player(
+        &mut self,
+        connection_id: u32,
+        steam_id: u64,
+        player_name: &str,
+    ) -> Result<(), String> {
+        self.on_player_joined(connection_id, steam_id, player_name.to_string())
+    }
+
+    /// Test hook: drains the live network RPC queue through the real dispatcher.
+    #[doc(hidden)]
+    pub fn debug_drain_rpcs(&mut self, sim_now: f64) -> Result<(), String> {
+        let rpcs = self
+            .network
+            .as_ref()
+            .map(|net| net.drain_rpcs())
+            .unwrap_or_default();
+        for rpc in rpcs {
+            self.dispatch_pending_rpc(rpc, sim_now)?;
+        }
+        Ok(())
+    }
+
+    /// Test hook: flushes live mutations + player state and returns `.ark` v9 save bytes.
+    #[doc(hidden)]
+    pub fn debug_export_save_bytes(&mut self) -> Vec<u8> {
+        if let Some(ref mut net) = self.network {
+            let _ = crate::live_world_sync::flush_live_mutations_to_world(
+                &mut self.world,
+                &mut net.live,
+            );
+        }
+        self.gameplay
+            .persist_all_players(&mut self.world, &self.launch.map_name);
+        self.export_stock_compatible_save_bytes()
     }
 }
 
