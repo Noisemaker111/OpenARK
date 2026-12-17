@@ -177,7 +177,10 @@ pub fn run_smoke_client(
                                 let path = guid_cache.full_path(spawn.actor_guid);
                                 if pawn_guid.is_none()
                                     && path.as_deref().is_some_and(|p| {
-                                        p.contains("ShooterCharacter_") || p.contains("PlayerPawn_")
+                                        crate::cdo_compiler::name_has_any_token(
+                                            p,
+                                            &["ShooterCharacter_", "PlayerPawn_"],
+                                        )
                                     })
                                 {
                                     pawn_guid = Some(spawn.actor_guid);
@@ -206,9 +209,9 @@ pub fn run_smoke_client(
                                     if !hdr.is_actor {
                                         let sub_path = guid_cache.full_path(hdr.target_guid);
                                         if move_comp_guid.is_none()
-                                            && sub_path
-                                                .as_deref()
-                                                .is_some_and(|p| p.contains("CharMoveComp"))
+                                            && sub_path.as_deref().is_some_and(|p| {
+                                                crate::cdo_compiler::name_has_token(p, "CharMoveComp")
+                                            })
                                         {
                                             move_comp_guid = Some(hdr.target_guid);
                                             move_comp_class_guid = Some(hdr.subobject_class_guid);
@@ -325,16 +328,16 @@ pub fn run_smoke_client(
     let (rcon_list_players, rcon_save_world, rcon_chat_echo) = if let Some(addr) = rcon_addr {
         let timeout = Duration::from_secs(4);
         let lp = rcon_client_command(addr, rcon_password, "ListPlayers", timeout)?;
-        if !lp.contains("SmokeSurvivor") || !lp.contains("76561198000000042") {
+        if !crate::cdo_compiler::name_has_any_token(&lp, &["SmokeSurvivor", "76561198000000042"]) {
             return Err(format!("RCON ListPlayers missing SmokeSurvivor: '{lp}'"));
         }
         let sw = rcon_client_command(addr, rcon_password, "SaveWorld", timeout)?;
-        if !sw.contains("World Saved") {
+        if !crate::cdo_compiler::name_has_token(&sw, "World Saved") {
             return Err(format!("RCON SaveWorld unexpected reply: '{sw}'"));
         }
         let _ = rcon_client_command(addr, rcon_password, "ServerChat SmokePing", timeout)?;
         let gc = rcon_client_command(addr, rcon_password, "GetChat", timeout)?;
-        if !gc.contains("SmokePing") {
+        if !crate::cdo_compiler::name_has_token(&gc, "SmokePing") {
             return Err(format!("RCON GetChat missing SmokePing: '{gc}'"));
         }
         (lp, sw, gc)

@@ -178,28 +178,27 @@ impl StructureRpcDispatcher {
                         // Stage 150-B: a freshly placed turret/bed enters the live
                         // tick maps immediately (was: only hydration created
                         // them, so placed turrets never fired).
-                        let lower = class_name.to_ascii_lowercase();
-                        if lower.contains("turret") {
-                            let kind = if lower.contains("tek") {
+                        if crate::cdo_compiler::name_has_token(&class_name, "turret") {
+                            let kind = if crate::cdo_compiler::name_has_token(&class_name, "tek") {
                                 TurretKind::Tek
-                            } else if lower.contains("heavy") {
+                            } else if crate::cdo_compiler::name_has_token(&class_name, "heavy") {
                                 TurretKind::Heavy
                             } else {
                                 TurretKind::Auto
                             };
                             self.turrets.entry(id).or_insert_with(|| Turret::new(kind, location, team));
                         }
-                        if lower.contains("bed") || lower.contains("sleepingbag") {
-                            let kind = if lower.contains("sleepingbag") {
+                        if crate::cdo_compiler::name_has_any_token(&class_name, &["bed", "sleepingbag"]) {
+                            let kind = if crate::cdo_compiler::name_has_token(&class_name, "sleepingbag") {
                                 BedKind::SleepingBag
-                            } else if lower.contains("bunk") {
+                            } else if crate::cdo_compiler::name_has_token(&class_name, "bunk") {
                                 BedKind::BunkBed
                             } else {
                                 BedKind::SimpleBed
                             };
                             self.beds.entry(id).or_insert_with(|| Bed::new(kind, team, placer));
                         }
-                        if lower.contains("generator") {
+                        if crate::cdo_compiler::name_has_token(&class_name, "generator") {
                             self.activated.entry(id).or_insert(false);
                         }
                         self.mark_grid_dirty();

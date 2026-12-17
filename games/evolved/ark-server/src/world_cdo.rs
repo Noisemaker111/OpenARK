@@ -323,8 +323,8 @@ pub fn parse_world_package_facts(bytes: &[u8]) -> Option<WorldPackageFacts> {
         } else {
             let obj_name = pkg.name(exp.object_name);
             let class_leaf = pkg_obj_name(&pkg, exp.class).unwrap_or_default();
-            let hay = format!("{obj_name} {class_leaf}").to_ascii_lowercase();
-            if hay.contains("statuscomponent") || hay.contains("characterstatus") {
+            let hay = format!("{obj_name} {class_leaf}");
+            if crate::cdo_compiler::name_has_any_token(&hay, &["statuscomponent", "characterstatus"]) {
                 if !facts.status_from_subobject {
                     facts.status_component_class = resolve_object_ref_template(&pkg, exp.class);
                 }
@@ -332,7 +332,7 @@ pub fn parse_world_package_facts(bytes: &[u8]) -> Option<WorldPackageFacts> {
                 facts.status_object_name = Some(obj_name.clone());
                 apply_status_props(&pkg, &props, &mut facts);
             }
-            if hay.contains("harvest") {
+            if crate::cdo_compiler::name_has_token(&hay, "harvest") {
                 if !facts.harvest_from_subobject {
                     facts.harvest_component_class = resolve_object_ref_template(&pkg, exp.class);
                 }
@@ -444,7 +444,7 @@ where
         chain.iter().find_map(|(_, f)| pick(f))
     };
     let is_water_dino = first_bool(&|f| f.b_is_water_dino).unwrap_or(false)
-        || chain.iter().any(|(stem, _)| stem.contains("water"));
+        || chain.iter().any(|(stem, _)| crate::cdo_compiler::name_has_token(stem, "water"));
     let b_can_swim = first_bool(&|f| f.b_can_swim).unwrap_or(false);
     let flee_when_damaged = first_bool(&|f| f.b_flee_when_damaged).unwrap_or(false);
     let aggro_on_sight = match first_bool(&|f| f.b_aggro_on_sight) {
@@ -453,11 +453,11 @@ where
             let ai_leaf = chain
                 .iter()
                 .find_map(|(_, f)| f.ai_controller_class_leaf.clone())
-                .unwrap_or_default()
-                .to_ascii_lowercase();
+                .unwrap_or_default();
             let targeting_team = chain.iter().find_map(|(_, f)| f.targeting_team);
             !flee_when_damaged
-                && (ai_leaf.contains("aggro") || ai_leaf.contains("aggressive") || targeting_team.is_some_and(|t| t != 0))
+                && (crate::cdo_compiler::name_has_any_token(&ai_leaf, &["aggro", "aggressive"])
+                    || targeting_team.is_some_and(|t| t != 0))
         }
     };
     let status_component_class = chain.iter().find_map(|(_, f)| f.status_component_class.clone());
@@ -810,7 +810,7 @@ impl WorldCdoCache {
         let (class_name, _) = self.class_and_vpath(class_or_vpath);
         let stem = class_stem(&class_name);
         let mut out = Vec::new();
-        if stem.contains("characterstatus") {
+        if crate::cdo_compiler::name_has_token(&class_name, "characterstatus") {
             out.push(class_name.clone());
         }
         let species = if let Some(pos) = stem.find("_character_bp") {

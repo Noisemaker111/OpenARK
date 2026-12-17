@@ -267,18 +267,17 @@ pub fn register_bp_structs(bp_host: &mut ArkNativeHost) {
 /// gameplay state stay in `gameplay_world`/`net_bridge` (out of this track's scope),
 /// so Blueprint classes get their entries from `BPGetMultiUseEntries` instead.
 pub fn native_multi_use_entries(class_name: &str) -> Vec<MultiUseEntry> {
-    let lower = class_name.to_ascii_lowercase();
     let entry = |use_index: i32, text: &str, priority: i32| {
         let mut e = MultiUseEntry::new(use_index, text);
         e.priority = priority;
         e
     };
-    if lower.contains("droppeditem") {
+    if crate::cdo_compiler::name_has_any_token(class_name, &["droppeditem"]) {
         vec![entry(0, "Pickup Item", 5)]
-    } else if lower.contains("dino")
-        || lower.contains("primalcharacter")
-        || lower.contains("_character_bp")
-    {
+    } else if crate::cdo_compiler::name_has_any_token(
+        class_name,
+        &["dino", "primalcharacter", "_character_bp"],
+    ) {
         // Stock `APrimalDinoCharacter::GetMultiUseEntries` uses 100 (0x64) for Ride;
         // keep 0/1 alongside for synthetic/unit callers.
         vec![
@@ -287,20 +286,24 @@ pub fn native_multi_use_entries(class_name: &str) -> Vec<MultiUseEntry> {
             entry(1, "Access Inventory", 5),
             entry(200, "Access Inventory", 5),
         ]
-    } else if lower.contains("structure")
-        || lower.contains("storage")
-        || lower.contains("box")
-        || lower.contains("spoiler")
-        || lower.contains("fridge")
-        || lower.contains("vault")
-        || lower.contains("smithy")
-        || lower.contains("fabricator")
-        || lower.contains("forge")
-        || lower.contains("mortar")
-        || lower.contains("campfire")
-        || lower.contains("bed")
-        || lower.contains("chest")
-    {
+    } else if crate::cdo_compiler::name_has_any_token(
+        class_name,
+        &[
+            "structure",
+            "storage",
+            "box",
+            "spoiler",
+            "fridge",
+            "vault",
+            "smithy",
+            "fabricator",
+            "forge",
+            "mortar",
+            "campfire",
+            "bed",
+            "chest",
+        ],
+    ) {
         vec![
             entry(0, "Access Inventory", 5),
             entry(1, "Toggle Activate", 0),

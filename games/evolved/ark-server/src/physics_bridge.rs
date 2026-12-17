@@ -164,8 +164,7 @@ pub fn discover_map_umaps(
             }
             let file_name = lower.rsplit('/').next().unwrap_or(&lower);
             let is_priority = file_name == persistent_file
-                || file_name.contains("navigation")
-                || file_name.contains("navmesh")
+                || crate::cdo_compiler::name_has_any_token(file_name, &["navigation", "navmesh"])
                 || file_name == "pgs_navigation.umap";
             if is_priority {
                 nav_and_persistent.push(entry.virtual_path.clone());
