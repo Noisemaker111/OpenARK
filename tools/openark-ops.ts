@@ -60,6 +60,15 @@ export function parseMergedBranches(text: string): Set<string> {
   return out;
 }
 
+/**
+ * True when `git cherry main <branch>` reports every branch commit as already upstream by
+ * patch-id (every non-empty line prefixed `-`). Empty output fails closed (not landed).
+ */
+export function isPatchEquivalent(gitCherryOut: string): boolean {
+  const lines = gitCherryOut.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return lines.length > 0 && lines.every((line) => line.startsWith("- "));
+}
+
 export interface PruneSkip {
   path: string;
   branch: string | null;
@@ -288,10 +297,19 @@ export async function cmdPruneWorktrees(args: string[]): Promise<number> {
   if (mergedRun.code !== 0) return commandError("prune-worktrees: git branch --merged main failed (no local main branch?) — refusing to guess", json);
   const worktrees = parseWorktreeListPorcelain(list.out);
   const mergedBranches = parseMergedBranches(mergedRun.out);
+  const cherryEquivalent = (branch: string): boolean => {
+    const r = gitCapture(["cherry", "main", branch], repoRoot);
+    return r.code === 0 && isPatchEquivalent(r.out);
+  };
+  const landedBranches = new Set(mergedBranches);
+  for (const w of worktrees) {
+    if (!w.branch || w.branch === "main" || landedBranches.has(w.branch)) continue;
+    if (cherryEquivalent(w.branch)) landedBranches.add(w.branch);
+  }
   const statusOf = (p: string) => gitCapture(["status", "--porcelain"], p);
   const { prunable, skipped } = selectPrunableWorktrees({
     worktrees,
-    mergedBranches,
+    mergedBranches: landedBranches,
     mainPath: worktrees[0]?.path ?? repoRoot,
     currentPath: repoRoot,
     exists: (p) => existsSync(p),
@@ -311,8 +329,9 @@ export async function cmdPruneWorktrees(args: string[]): Promise<number> {
     for (const c of candidates) {
       // Re-verify at removal time: the tree may have been dirtied since planning.
       const s = statusOf(c.path);
-      if (!existsSync(c.path) || s.code !== 0 || s.out.trim() !== "" || !mergedBranches.has(c.branch)) {
-        failures.push(`${c.path}: no longer clean+merged at removal time, kept`);
+      const mergedAtRemoval = mergedBranches.has(c.branch);
+      if (!existsSync(c.path) || s.code !== 0 || s.out.trim() !== "" || (!mergedAtRemoval && !cherryEquivalent(c.branch))) {
+        failures.push(`${c.path}: no longer clean+landed at removal time, kept`);
         continue;
       }
       if (c.branch !== branchOnly && minAgeMs > 0) {
@@ -327,8 +346,9 @@ export async function cmdPruneWorktrees(args: string[]): Promise<number> {
         failures.push(`${c.path}: git worktree remove failed (${rm.out.trim().slice(0, 200)})`);
         continue;
       }
-      const bd = gitCapture(["branch", "-d", c.branch], repoRoot);
-      if (bd.code !== 0) failures.push(`${c.branch}: worktree removed but git branch -d failed (${bd.out.trim().slice(0, 200)})`);
+      // Cherry-picked branches are patch-equivalent but not ancestors, so `-d` refuses; they were verified above.
+      const bd = gitCapture(["branch", mergedAtRemoval ? "-d" : "-D", c.branch], repoRoot);
+      if (bd.code !== 0) failures.push(`${c.branch}: worktree removed but git branch ${mergedAtRemoval ? "-d" : "-D"} failed (${bd.out.trim().slice(0, 200)})`);
     }
   }
   if (json) {

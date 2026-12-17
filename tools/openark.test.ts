@@ -5,61 +5,59 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, formatHygieneActionPlan, isRailsExemptPath, tightenRailsBaseline } from "./openark-hygiene.ts";
-import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, openarkRoots, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
+import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, isPatchEquivalent, latestReleaseTag, openarkRoots, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
 const REAL_GIT_MS = 60_000;
 
-test("handoff resumes in its own Git worktree and flags a checkpoint from another HEAD", () => {
+test("handoff lists and reads ephemeral handoff docs with --list, <slug>, and --json", () => {
   const temp = mkdtempSync(path.join(os.tmpdir(), "openark-handoff-"));
-  const checkout = path.join(temp, "checkout");
-  const sibling = path.join(temp, "sibling");
   const cliTools = path.join(temp, "cli", "tools");
   const script = path.join(cliTools, "openark.ts");
-  const git = (...args: string[]) => {
-    const result = Bun.spawnSync(["git", ...args], { cwd: checkout });
-    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-  };
-  const handoff = (cwd: string, ...args: string[]) => {
-    const result = Bun.spawnSync([process.execPath, script, "handoff", ...args, "--json"], { cwd });
-    return { code: result.exitCode, report: JSON.parse(result.stdout.toString()) };
+  const docs = path.join(temp, "handoffs");
+  const env = { ...process.env, OPENARK_HANDOFF_DIR: docs };
+  const handoff = (...args: string[]) => {
+    const result = Bun.spawnSync([process.execPath, script, "handoff", ...args], { cwd: cliTools, env });
+    return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
   };
   try {
     mkdirSync(cliTools, { recursive: true });
     for (const file of ["openark.ts", "openark-handoff.ts", "openark-ops.ts", "openark-shared.ts", "openark-hygiene.ts", "offset-lint.ts"]) {
       copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(cliTools, file));
     }
-    writeFileSync(path.join(cliTools, "../STATE.md"), [
-      "## Master Phase & Track Board",
-      "### Phase 1 · Translators",
-      "- [x] **Phase 1 · Track 1 — Translate shaders.**",
-      "### Phase 2 · Parity",
-      "- [ ] **Phase 2 · Track 2 — Compare the rendered frame.**",
-    ].join("\n"));
-    mkdirSync(checkout);
-    git("init", "-q");
-    git("-c", "user.name=OpenARK test", "-c", "user.email=test@example.invalid",
-      "commit", "--allow-empty", "-qm", "base");
-    git("worktree", "add", "--detach", sibling);
-    const notes = "## Next\nCheck the source linked in the phase board.";
-    const file = path.join(temp, "notes.md");
-    writeFileSync(file, notes);
+    mkdirSync(docs, { recursive: true });
+    writeFileSync(path.join(docs, "nightly-parity.md"), "# Nightly parity\nOWNED FILES: tools/parity/**\n");
 
-    expect(handoff(checkout, "2", "2", "--save", file, "--dry-run").report.action).toBe("preview");
-    expect(handoff(checkout, "2", "2").report.checkpoint).toBeNull();
-    expect(handoff(checkout, "2", "2", "--save", file).report.action).toBe("saved");
-    expect(handoff(checkout, "2", "2")).toMatchObject({
-      code: 0, report: { action: "read", current: true, checkpoint: { notes } },
+    const listJson = handoff("--list", "--json");
+    expect(listJson.code).toBe(0);
+    const listed = JSON.parse(listJson.out);
+    expect(listed.dir).toBe(docs);
+    expect(listed.handoffs.map((h: { slug: string }) => h.slug)).toEqual(["nightly-parity"]);
+    expect(listed.note).toContain("inline prompt");
+
+    const readJson = handoff("nightly-parity", "--json");
+    expect(readJson.code).toBe(0);
+    expect(JSON.parse(readJson.out)).toMatchObject({
+      slug: "nightly-parity",
+      text: expect.stringContaining("OWNED FILES: tools/parity/**"),
     });
-    expect(handoff(sibling, "2", "2").report.checkpoint).toBeNull();
-    expect(handoff(checkout, "1", "1", "--save", file)).toMatchObject({
-      code: 2, report: { error: expect.stringContaining("already complete") },
-    });
-    git("-c", "user.name=OpenARK test", "-c", "user.email=test@example.invalid",
-      "commit", "--allow-empty", "-qm", "new HEAD");
-    expect(handoff(checkout, "2", "2").report).toMatchObject({
-      current: false, checkpoint: { notes },
-    });
+
+    const readPlain = handoff("nightly-parity");
+    expect(readPlain.code).toBe(0);
+    expect(readPlain.out).toContain("# Nightly parity");
+
+    const listPlain = handoff("--list");
+    expect(listPlain.code).toBe(0);
+    expect(listPlain.out).toContain("nightly-parity");
+    expect(listPlain.out).toContain("inline prompt");
+
+    const missing = handoff("nope", "--json");
+    expect(missing.code).toBe(1);
+    expect(JSON.parse(missing.out).error).toContain("no handoff doc");
+
+    const traversal = handoff("../STATE", "--json");
+    expect(traversal.code).toBe(2);
+    expect(JSON.parse(traversal.out).error).toContain("invalid slug");
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -113,7 +111,8 @@ describe("verifyCommands", () => {
     expect(cmds[0]).not.toContain("--need");
     expect(cmds[1]).toContain("--need");
     expect(cmds[1]).toContain("cross=x86_64-pc-windows-msvc");
-    expect(cmds[0]).toContain("RUSTFLAGS=-D warnings");
+    expect(cmds[0]).not.toContain("RUSTFLAGS");
+    expect(cmds[1]).not.toContain("RUSTFLAGS");
     expect(cmds[1]).toContain("xwin");
   });
 
@@ -344,6 +343,65 @@ describe("prune-worktrees", () => {
     expect(() => parsePruneWorktreesArgs(["bogus"])).toThrow(/unexpected argument/);
   });
 
+  test("isPatchEquivalent: all '-' cherry lines are landed; empty, mixed, or '+' lines fail closed", () => {
+    expect(isPatchEquivalent("- aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n- bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n")).toBe(true);
+    expect(isPatchEquivalent("- aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n")).toBe(true);
+    expect(isPatchEquivalent("+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n")).toBe(false);
+    expect(isPatchEquivalent("+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n- bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n")).toBe(false);
+    expect(isPatchEquivalent("")).toBe(false);
+    expect(isPatchEquivalent("  \n")).toBe(false);
+  });
+
+  test("CLI prunes a cherry-picked land-queue worker branch that is patch-equivalent on main", () => {
+    const temp = mkdtempSync(path.join(os.tmpdir(), "openark-prune-cherry-"));
+    const repo = path.join(temp, "repo");
+    const wt = path.join(temp, "worker-wt");
+    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
+    const git = (cwd: string, ...a: string[]) => {
+      const r = Bun.spawnSync(["git", ...a], { cwd });
+      if (r.exitCode !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr.toString()}`);
+      return r.stdout.toString();
+    };
+    const prune = (...a: string[]) => {
+      const r = Bun.spawnSync([process.execPath, script, "prune-worktrees", ...a], { cwd: repo });
+      return { code: r.exitCode, out: JSON.parse(r.stdout.toString()), err: r.stderr.toString() };
+    };
+    try {
+      mkdirSync(repo);
+      git(repo, "init", "-q", "-b", "main");
+      git(repo, "config", "user.name", "OpenARK test");
+      git(repo, "config", "user.email", "test@example.invalid");
+      const noHooks = path.join(temp, "no-hooks");
+      mkdirSync(noHooks, { recursive: true });
+      git(repo, "config", "core.hooksPath", noHooks);
+      writeFileSync(path.join(repo, "f.txt"), "base\n");
+      git(repo, "add", "-A");
+      git(repo, "commit", "-qm", "base");
+      git(repo, "worktree", "add", "-q", "-b", "t3/worker", wt);
+      writeFileSync(path.join(wt, "g.txt"), "worker\n");
+      git(wt, "add", "-A");
+      git(wt, "commit", "-qm", "worker change");
+      git(repo, "cherry-pick", "--no-commit", "t3/worker");
+      git(repo, "commit", "-qm", "landed cherry copy");
+      expect(git(repo, "branch", "--merged", "main")).not.toContain("t3/worker");
+      expect(git(repo, "cherry", "main", "t3/worker")).toMatch(/^- /m);
+
+      const dry = prune("--json", "--branch", "t3/worker");
+      expect(dry.code).toBe(0);
+      expect(dry.out).toMatchObject({ branchOnly: "t3/worker", count: 1 });
+      expect(dry.out.prunable[0].branch).toBe("t3/worker");
+
+      const applied = prune("--json", "--apply", "--branch", "t3/worker");
+      expect(applied.code).toBe(0);
+      expect(applied.out.count).toBe(1);
+      expect(applied.out.failures).toBeUndefined();
+      expect(existsSync(wt)).toBe(false);
+      expect(git(repo, "branch", "--list", "t3/worker").trim()).toBe("");
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  }, REAL_GIT_MS);
+
   test("CLI on a real git repo: fresh HEAD==main worktree skipped by default, pruned only via --branch/--min-age-min 0", () => {
     const temp = mkdtempSync(path.join(os.tmpdir(), "openark-prune-cli-"));
     const repo = path.join(temp, "repo");
@@ -470,6 +528,15 @@ describe("hygiene-check", () => {
       expect(report.ok).toBe(false);
       expect(report.checks.find((c) => c.id === "doc-drift:README.md")?.ok).toBe(false);
       expect(report.violations.join("\n")).toContain("pass-by-pass Vulkan proof");
+    });
+  });
+
+  test("stale ember-router/ docs fail closed", () => {
+    withHygieneFixture((root) => writeRel(root, "AGENTS.md", "Use parallel $0 Ember workers (ember-router/muse-ember-1.1, high).\n"), (root) => {
+      const report = checkHygiene(root);
+      expect(report.ok).toBe(false);
+      expect(report.checks.find((c) => c.id === "doc-drift:AGENTS.md")?.ok).toBe(false);
+      expect(report.violations.join("\n")).toContain("ember-router/");
     });
   });
 

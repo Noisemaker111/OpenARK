@@ -31,6 +31,7 @@ export const BANNED_DOC_PHRASES = [
   "live.wgsl / wgpu simulator crates were removed",
   "pass-by-pass Vulkan proof",
   "real-shader Vulkan path above is the only renderer",
+  "ember-router/",
 ] as const;
 
 export const HYGIENE_RAILS_BASELINE_FILE = "tools/hygiene-rails-baseline.json";

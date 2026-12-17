@@ -1,4 +1,5 @@
-// check.ts — the one offline test gate: every test in the repo, run by `openark ready`, `openark land`
+// 4thwall check: this PC
+// check.ts - the one offline test gate: every test in the repo, run by `openark ready`, `openark land`
 // and GitHub CI (.github/workflows/check.yml runs this same file on Linux).
 //
 //   bun tools/check.ts [--list]

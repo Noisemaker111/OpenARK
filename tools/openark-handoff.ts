@@ -1,14 +1,51 @@
-// openark-handoff.ts — Pull a track's current scope and the worktree's latest handoff into one brief.
-import { randomUUID } from "node:crypto";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+// openark-handoff.ts — List/read ephemeral handoff docs under %TEMP%/opencode/openark-handoffs.
+// Quick same-repo jobs use a concise inline prompt; handoff docs are for big, cross-repo or
+// multi-hour tracks and are never tracked in Git.
+import { readdirSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-export const handoffUsage = "openark handoff <phase> <track> [--save <notes.md>] [--dry-run] [--json]";
+export const HANDOFF_NOTE = "quick same-repo jobs use a concise inline prompt instead of a handoff doc";
+export const handoffUsage =
+  "openark handoff --list | openark handoff <slug> [--json]  (%TEMP%/opencode/openark-handoffs; quick same-repo jobs use a concise inline prompt)";
 
-type Checkpoint = { head: string; scope: string; notes: string };
+export interface HandoffEntry {
+  slug: string;
+  path: string;
+  bytes: number;
+  modified: string;
+}
 
-export async function cmdHandoff(args: string[], boardPath: string): Promise<number> {
+/** Ephemeral handoff docs live under %TEMP%/opencode/openark-handoffs (never tracked in Git). */
+export function defaultHandoffDir(env: NodeJS.ProcessEnv = process.env): string {
+  return env.OPENARK_HANDOFF_DIR || path.join(os.tmpdir(), "opencode", "openark-handoffs");
+}
+
+export function listHandoffDocs(dir: string): HandoffEntry[] {
+  const out: HandoffEntry[] = [];
+  let entries: import("node:fs").Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (!e.isFile() || !e.name.endsWith(".md")) continue;
+    const slug = e.name.slice(0, -3);
+    const p = path.join(dir, e.name);
+    try {
+      const st = statSync(p);
+      out.push({ slug, path: p, bytes: st.size, modified: st.mtime.toISOString() });
+    } catch {
+      // vanished mid-scan
+    }
+  }
+  return out.sort((a, b) => a.slug.localeCompare(b.slug));
+}
+
+export async function cmdHandoff(args: string[], dir: string = defaultHandoffDir()): Promise<number> {
   let json = args.includes("--json");
   const fail = (error: string, code: number) => {
     if (json) console.log(JSON.stringify({ error }));
@@ -16,96 +53,60 @@ export async function cmdHandoff(args: string[], boardPath: string): Promise<num
     return code;
   };
 
-  let phase: string | undefined;
-  let track: string | undefined;
-  let save: string | undefined;
-  let dryRun = false;
+  let list = false;
+  let slug: string | undefined;
   try {
     const parsed = parseArgs({
       args, allowPositionals: true,
       options: {
-        save: { type: "string" },
+        list: { type: "boolean" },
         json: { type: "boolean" },
-        "dry-run": { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     });
     json = parsed.values.json ?? false;
     if (parsed.values.help) {
-      console.log(handoffUsage);
+      console.log(`${handoffUsage}\n${HANDOFF_NOTE}.`);
       return 0;
     }
-    [phase, track] = parsed.positionals;
-    if (parsed.positionals.length !== 2 || !phase?.match(/^[1-9]\d*$/) || !track?.match(/^[1-9]\d*$/)) {
-      return fail(handoffUsage, 2);
-    }
-    save = parsed.values.save;
-    dryRun = parsed.values["dry-run"] ?? false;
+    list = parsed.values.list ?? false;
+    if (parsed.positionals.length > 1) return fail(handoffUsage, 2);
+    slug = parsed.positionals[0];
+    if (list && slug !== undefined) return fail("--list takes no slug", 2);
+    if (!list && slug === undefined) return fail(handoffUsage, 2);
   } catch (error) {
     return fail((error as Error).message, 2);
   }
 
-  const id = `Phase ${phase} · Track ${track}`;
   try {
-    const board = (await Bun.file(boardPath).text()).split(/\r?\n/);
-    const start = board.indexOf("## Master Phase & Track Board");
-    if (start === -1) return fail(`Master Phase & Track Board missing in ${boardPath}`, 1);
-    const end = board.findIndex((line, index) => index > start && line.startsWith("## "));
-    const section = board.slice(start, end === -1 ? undefined : end);
-    const row = section.findIndex((line) => line.startsWith(`- [ ] **${id} — `) ||
-      line.startsWith(`- [x] **${id} — `));
-    if (row === -1) return fail(`unknown ${id} in ${boardPath}`, 2);
-
-    const scope = section[row]!;
-    const complete = scope.startsWith("- [x]");
-    if (complete && save !== undefined) return fail(`${id} is already complete in ${boardPath}`, 2);
-
-    const git = Bun.spawnSync(["git", "rev-parse", "--show-toplevel", "--absolute-git-dir", "HEAD"]);
-    if (git.exitCode !== 0) return fail("run inside the Git worktree whose handoff you want", 2);
-    const [root, gitDir, head] = git.stdout.toString().trimEnd().split(/\r?\n/);
-    if (!root || !gitDir || !head) return fail("could not read Git worktree and HEAD", 1);
-
-    const checkpointPath = path.join(gitDir, "openark", `phase-${phase}-track-${track}.json`);
-    const file = Bun.file(checkpointPath);
-    let checkpoint: Checkpoint | null = null;
-    if (save !== undefined) {
-      const notes = (await Bun.file(save).text()).trim();
-      if (!notes) return fail("checkpoint is empty", 2);
-      checkpoint = { head, scope, notes };
-      if (!dryRun) {
-        await mkdir(path.dirname(checkpointPath), { recursive: true });
-        const temp = `${checkpointPath}.${randomUUID()}.tmp`;
-        try {
-          await writeFile(temp, JSON.stringify(checkpoint) + "\n", { flag: "wx" });
-          await rename(temp, checkpointPath);
-        } finally {
-          await rm(temp, { force: true });
-        }
+    if (list) {
+      const docs = listHandoffDocs(dir);
+      if (json) {
+        console.log(JSON.stringify({ dir, handoffs: docs, note: HANDOFF_NOTE }, null, 1));
+        return 0;
       }
-    } else if (await file.exists()) {
-      checkpoint = await file.json() as Checkpoint;
+      console.log(`handoff docs in ${dir}${docs.length ? ":" : " (none)"}`);
+      for (const d of docs) console.log(`  ${d.slug}  ${d.bytes} B  ${d.modified}`);
+      console.log(`note: ${HANDOFF_NOTE}`);
+      return 0;
     }
 
-    const boardLine = start + row + 1;
-    const phaseHeading = section.slice(0, row).findLast((line) => line.startsWith("### "));
-    const boundary = section.find((line) => line.startsWith("Every task must map "));
-    const source = `${boardPath}:${boardLine}`;
-    const current = checkpoint ? checkpoint.head === head && checkpoint.scope === scope && !complete : null;
-    const action = save === undefined ? "read" : dryRun ? "preview" : "saved";
+    const raw = slug!.endsWith(".md") ? slug!.slice(0, -3) : slug!;
+    if (!raw || raw.includes("..") || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(raw)) {
+      return fail(`invalid slug "${slug}" (letters, digits, dot, dash, underscore only)`, 2);
+    }
+    const file = path.join(dir, `${raw}.md`);
+    let text: string;
+    try {
+      text = await readFile(file, "utf8");
+    } catch {
+      return fail(`no handoff doc "${raw}" in ${dir}`, 1);
+    }
     if (json) {
-      console.log(JSON.stringify({ id, scope, phaseHeading, boundary, source, root, head, complete, action, current, checkpoint }, null, 1));
+      console.log(JSON.stringify({ slug: raw, path: file, text, note: HANDOFF_NOTE }, null, 1));
       return 0;
     }
-    console.log([phaseHeading, scope, boundary, `Board: ${source}`, `Worktree: ${root} @ ${head}`, ""]
-      .filter((line) => line !== undefined).join("\n"));
-    if (!checkpoint) {
-      console.log("No saved handoff in this worktree.");
-      return 0;
-    }
-    const label = action === "saved" ? "Saved checkpoint" : action === "preview" ? "Checkpoint preview" : "Saved handoff";
-    console.log(`## ${label} (HEAD when saved: ${checkpoint.head})`);
-    if (!current) console.log("Track or HEAD changed since save. Check the cited evidence against the current checkout.");
-    console.log(checkpoint.notes);
+    process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
     return 0;
   } catch (error) {
     return fail((error as Error).message, 1);

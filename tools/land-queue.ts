@@ -32,6 +32,24 @@ function parse(text: string): QueueEntry[] {
   return out;
 }
 
+/**
+ * The primary checkout root for `cwd`: the first worktree in `git worktree list --porcelain`
+ * (the main working tree). Falls back to `cwd` when git fails or reports no worktree.
+ * `openark land --queue` uses this so a worker worktree queues into and starts land in the primary checkout.
+ */
+export function primaryCheckoutRoot(cwd: string): string {
+  const list = gitIn(cwd)(["worktree", "list", "--porcelain"]);
+  if (list.code === 0) {
+    for (const line of list.out.split(/\r?\n/)) {
+      if (line.startsWith("worktree ")) {
+        const p = line.slice("worktree ".length).trim();
+        if (p) return p;
+      }
+    }
+  }
+  return cwd;
+}
+
 /** SHAs waiting in the queue (not yet taken by a land). */
 export function queued(file: string): QueueEntry[] {
   try {

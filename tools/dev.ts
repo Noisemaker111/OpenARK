@@ -79,7 +79,7 @@ export function parseSwapLog(text: string, version: number, sha12: string): Swap
     let m: RegExpMatchArray | null;
     if ((m = line.match(/payload: v(\d+) \(tag=[^,]*, mode=(\w+), hotswap=true\)/)) && Number(m[1]) === version) mode = m[2]!;
     if (line.includes(`loader: local swap staged v${version} (sha256 ${sha12})`)) p.staged = true;
-    if ((m = line.match(/loader: local swap REFUSED v(\d+): (.*)$/)) && Number(m[1]) === version) {
+    if ((m = line.match(/loader: local swap REFUSED(?: v(\d+))?: (.*)$/)) && (m[1] === undefined || Number(m[1]) === version)) {
       p.result = { kind: "refused", why: m[2]! };
     } else if ((m = line.match(/loader: local swap (?:skipped|ignored): (.*)$/))) {
       p.result = { kind: "skipped", why: m[1]! };
@@ -492,7 +492,7 @@ async function clientLeg(f: Flags): Promise<Row[]> {
     const { exportSymbols } = await import("../ark-render/tools/symbols.ts");
     const { arkWin64Dir } = await import("../ark-render/tools/lib/env.ts");
     const pdbDir = arkWin64Dir();
-    if (!existsSync(join(pdbDir, "ShooterGame.pdb"))) throw new Error(`no ShooterGame.pdb in ${pdbDir} (set ARK_DIR) to export ark_symbols.bin`);
+    if (!existsSync(join(pdbDir, "ShooterGame.pdb"))) throw new Error(`no ShooterGame.pdb in ${pdbDir} to export ark_symbols.bin`);
     const out = join(root, "target", "dev-symbols");
     mkdirSync(out, { recursive: true });
     return new Map(plan.targets.map((t) => {
