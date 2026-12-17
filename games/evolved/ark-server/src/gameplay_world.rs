@@ -17,6 +17,7 @@ use ark_gameplay::inventory::{ContainerSpoilPreset, Inventory, PrimalItem};
 use ark_gameplay::spawners::{DifficultyConfig, NpcSpawnEntry, NpcZoneManager};
 use ark_gameplay::status::{
     CharacterStatus, STAT_COUNT, Stat, StatMultipliers, StatusSpeciesDefaults, StatusTickInput,
+    XpRamp, XpType,
 };
 use ark_gameplay::structures::{Structure, StructureId, StructureMaterial, TribeGovernance, TribeRegistry};
 use ark_gameplay::{DeterministicRng, Rotator as GpRotator, ServerRules, Vec3 as GpVec3};
@@ -39,6 +40,7 @@ use ark_world::store::{ObjectId, ObjectKind, SavedObjRef};
 use ark_world::{TickConfig, TickGroup, TickId, World};
 use ue_archive::tagged::{Property as TaggedProp, Tag as TaggedTag};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::physics_bridge::PhysicsWorld;
@@ -142,6 +144,301 @@ pub enum MeleeHarvestOutcome {
         items_added: Vec<PrimalItem>,
     },
     NoEffect,
+}
+
+/// Stock ocean surface Z (cm) used for hard water-habitat clamping at stasis wake
+/// (Stage 150-A): strictly-water species (`DinoHabitat::Aquatic` at classification
+/// time) upgrade to `DinoHabitat::Water` with this ceiling so `ark-ai`'s hard clamp
+/// keeps them underwater. Kept out of `classify_wild_dino` / `wild_dino_ai_config`
+/// (existing Stage 149-D pins) — the upgrade happens once, at wake.
+pub const WATER_SURFACE_Z_CM: f32 = -14_250.0;
+
+/// Minimum submersion depth (cm) below `WATER_SURFACE_Z_CM` for water dinos at wake.
+pub const WATER_MIN_DEPTH_CM: f32 = 80.0;
+
+/// The hard-clamped water habitat every aquatic dino upgrades to at wake.
+pub fn water_habitat() -> DinoHabitat {
+    DinoHabitat::Water {
+        surface_z: WATER_SURFACE_Z_CM,
+        min_depth_cm: WATER_MIN_DEPTH_CM,
+    }
+}
+
+/// Upgrades a legacy `Aquatic` habitat to the hard-clamped `Water` habitat; all
+/// other habitats pass through unchanged.
+pub fn upgrade_aquatic_habitat(habitat: DinoHabitat) -> DinoHabitat {
+    if matches!(habitat, DinoHabitat::Aquatic) {
+        water_habitat()
+    } else {
+        habitat
+    }
+}
+
+/// What a cooked `.umap` instanced-mesh node can be harvested for, classified from
+/// its mesh path at boot (Stage 150-A).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HarvestNodeKind {
+    Tree,
+    Rock,
+    OreRock,
+    Bush,
+}
+
+/// Classifies one cooked instanced mesh path into a harvestable node kind, or
+/// `None` for purely decorative meshes (grass tufts, debris, non-harvest props).
+pub fn classify_harvest_mesh(mesh_path: &str) -> Option<HarvestNodeKind> {
+    let l = mesh_path.to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| l.contains(n));
+    if has(&["crystal", "obsidian", "metalrock", "metal_rock", "ore"]) {
+        return Some(HarvestNodeKind::OreRock);
+    }
+    if has(&["rock", "boulder", "stonechunk", "bigstone"]) {
+        return Some(HarvestNodeKind::Rock);
+    }
+    if has(&["tree", "palm", "redwood", "driftwood", "mangrove"]) {
+        return Some(HarvestNodeKind::Tree);
+    }
+    if has(&["bush", "fern", "berry", "bramble", "shrub"]) {
+        return Some(HarvestNodeKind::Bush);
+    }
+    None
+}
+
+/// Harvestable swing damage a tool deals to a foliage node per swing (fists = 1.0x).
+pub fn harvest_tool_efficiency(equipped_class: Option<&str>) -> f32 {
+    let Some(class) = equipped_class.filter(|c| !c.trim().is_empty()) else {
+        return 1.0;
+    };
+    let l = class.to_ascii_lowercase();
+    if l.contains("chainsaw") {
+        3.5
+    } else if l.contains("metalpick") {
+        3.0
+    } else if l.contains("metalhatchet") {
+        2.5
+    } else if l.contains("stonepick") {
+        2.0
+    } else if l.contains("stonehatchet") {
+        1.6
+    } else if l.contains("pike") || l.contains("spear") {
+        1.2
+    } else {
+        1.0
+    }
+}
+
+/// One harvestable cooked `.umap` foliage/rock instance with depleting health.
+#[derive(Clone, Debug)]
+pub struct HarvestNode {
+    pub mesh_path: String,
+    pub pos: [f32; 3],
+    pub kind: HarvestNodeKind,
+    pub health: f32,
+    pub max_health: f32,
+    /// World time (s) at which a depleted node respawns; `0.0` while alive.
+    pub respawn_at: f64,
+}
+
+impl HarvestNode {
+    fn new(mesh_path: String, pos: [f32; 3], kind: HarvestNodeKind) -> Self {
+        let max_health = match kind {
+            HarvestNodeKind::Tree => 100.0,
+            HarvestNodeKind::Rock | HarvestNodeKind::OreRock => 150.0,
+            HarvestNodeKind::Bush => 45.0,
+        };
+        Self {
+            mesh_path,
+            pos,
+            kind,
+            health: max_health,
+            max_health,
+            respawn_at: 0.0,
+        }
+    }
+
+    /// Restores a depleted node whose respawn time has passed; returns whether it did.
+    fn refresh(&mut self, now: f64) -> bool {
+        if self.respawn_at > 0.0 && now >= self.respawn_at {
+            self.health = self.max_health;
+            self.respawn_at = 0.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Seconds a depleted harvest node stays bare before respawning (stock ~15 min).
+pub const HARVEST_NODE_RESPAWN_SECS: f64 = 900.0;
+
+/// Compact spatial index over every harvestable cooked `.umap` instance: coarse
+/// 500 cm grid buckets keep radius queries O(bucket) even with 100k+ instances.
+#[derive(Clone, Debug)]
+pub struct FoliageHarvestIndex {
+    pub nodes: Vec<HarvestNode>,
+    grid: HashMap<(i32, i32, i32), Vec<usize>>,
+    cell_cm: f32,
+}
+
+impl Default for FoliageHarvestIndex {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FoliageHarvestIndex {
+    pub fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            grid: HashMap::new(),
+            cell_cm: 500.0,
+        }
+    }
+
+    /// Builds the index from cooked `(mesh_path, world_pos)` instances, keeping only
+    /// harvestable kinds (see [`classify_harvest_mesh`]).
+    pub fn from_instances(instances: impl IntoIterator<Item = (String, [f32; 3])>) -> Self {
+        let mut index = Self::new();
+        for (mesh_path, pos) in instances {
+            index.insert_instance(&mesh_path, pos);
+        }
+        index
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    fn cell_of(&self, pos: [f32; 3]) -> (i32, i32, i32) {
+        (
+            (pos[0] / self.cell_cm).floor() as i32,
+            (pos[1] / self.cell_cm).floor() as i32,
+            (pos[2] / self.cell_cm).floor() as i32,
+        )
+    }
+
+    /// Inserts one instance if its mesh classifies as harvestable; returns whether kept.
+    pub fn insert_instance(&mut self, mesh_path: &str, pos: [f32; 3]) -> bool {
+        let Some(kind) = classify_harvest_mesh(mesh_path) else {
+            return false;
+        };
+        let idx = self.nodes.len();
+        self.nodes.push(HarvestNode::new(mesh_path.to_string(), pos, kind));
+        self.grid.entry(self.cell_of(pos)).or_default().push(idx);
+        true
+    }
+
+    /// Nearest alive node within `radius_cm` of `pos` at world time `now` (depleted
+    /// nodes whose respawn time passed are restored lazily here).
+    pub fn nearest_alive(&mut self, pos: [f32; 3], radius_cm: f32, now: f64) -> Option<usize> {
+        let lo = self.cell_of([
+            pos[0] - radius_cm,
+            pos[1] - radius_cm,
+            pos[2] - radius_cm,
+        ]);
+        let hi = self.cell_of([
+            pos[0] + radius_cm,
+            pos[1] + radius_cm,
+            pos[2] + radius_cm,
+        ]);
+        let r2 = radius_cm * radius_cm;
+        let mut best: Option<(f32, usize)> = None;
+        for cx in lo.0..=hi.0 {
+            for cy in lo.1..=hi.1 {
+                for cz in lo.2..=hi.2 {
+                    let Some(bucket) = self.grid.get(&(cx, cy, cz)) else {
+                        continue;
+                    };
+                    for &idx in bucket {
+                        let node = &mut self.nodes[idx];
+                        node.refresh(now);
+                        if node.health <= 0.0 {
+                            continue;
+                        }
+                        let dx = node.pos[0] - pos[0];
+                        let dy = node.pos[1] - pos[1];
+                        let dz = node.pos[2] - pos[2];
+                        let d2 = dx * dx + dy * dy + dz * dz;
+                        if d2 <= r2 && best.is_none_or(|(bd2, _)| d2 < bd2) {
+                            best = Some((d2, idx));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|(_, idx)| idx)
+    }
+
+    /// Applies swing damage to one node; at zero health it depletes and schedules its
+    /// respawn. Returns remaining health.
+    pub fn apply_harvest_damage(&mut self, idx: usize, damage: f32, now: f64) -> f32 {
+        let Some(node) = self.nodes.get_mut(idx) else {
+            return 0.0;
+        };
+        node.refresh(now);
+        node.health = (node.health - damage).max(0.0);
+        if node.health <= 0.0 && node.respawn_at <= 0.0 {
+            node.respawn_at = now + HARVEST_NODE_RESPAWN_SECS;
+        }
+        node.health
+    }
+
+    /// Restores every node whose respawn time passed; returns how many revived.
+    pub fn refresh_respawned(&mut self, now: f64) -> usize {
+        let mut revived = 0usize;
+        for node in &mut self.nodes {
+            if node.refresh(now) {
+                revived += 1;
+            }
+        }
+        revived
+    }
+}
+
+/// Fallback harvest yields per node kind — used only when no cooked harvest
+/// component CDO resolves (unit tests / unmounted content). Quantities are
+/// per-swing base amounts before tool efficiency and server multipliers.
+fn harvest_table_yields(kind: HarvestNodeKind, pos: [f32; 3]) -> Vec<(String, f32)> {
+    let owned = |pairs: &[(&str, f32)]| -> Vec<(String, f32)> {
+        pairs.iter().map(|(c, q)| (c.to_string(), *q)).collect()
+    };
+    match kind {
+        HarvestNodeKind::Tree => owned(&[
+            ("PrimalItemResource_Wood_C", 3.0),
+            ("PrimalItemResource_Thatch_C", 4.0),
+        ]),
+        HarvestNodeKind::Rock => owned(&[
+            ("PrimalItemResource_Stone_C", 2.0),
+            ("PrimalItemResource_Flint_C", 1.0),
+        ]),
+        HarvestNodeKind::OreRock => owned(&[
+            ("PrimalItemResource_Stone_C", 2.0),
+            ("PrimalItemResource_Metal_C", 1.0),
+            ("PrimalItemResource_Crystal_C", 1.0),
+            ("PrimalItemResource_Obsidian_C", 1.0),
+        ]),
+        HarvestNodeKind::Bush => {
+            const BERRIES: &[&str] = &[
+                "PrimalItemConsumable_NarcoBerry_C",
+                "PrimalItemConsumable_AmarBerry_C",
+                "PrimalItemConsumable_TintoBerry_C",
+                "PrimalItemConsumable_MejoBerry_C",
+                "PrimalItemConsumable_AzulBerry_C",
+                "PrimalItemConsumable_StimBerry_C",
+            ];
+            let h = (pos[0].to_bits()
+                ^ pos[1].to_bits().rotate_left(7)
+                ^ pos[2].to_bits().rotate_left(13)) as usize;
+            vec![
+                ("PrimalItemResource_Fibers_C".to_string(), 3.0),
+                (BERRIES[h % BERRIES.len()].to_string(), 2.0),
+            ]
+        }
+    }
 }
 
 /// Outcome of placing a structure (`ServerRequestPlaceStructure`).
@@ -618,6 +915,16 @@ pub struct GameplayWorld {
     /// Kismet Blueprint bytecode VM + full native C++ thunk host (`ark-bp-thunks`).
     pub bp_host: ArkNativeHost,
     pub bp_vm: Vm,
+    /// Cooked item CDO cache (Stage 150-A): real `BaseItemWeight` / stack caps /
+    /// crafting requirements per item class, resolved lazily from `content_dir`
+    /// (zero boot-time crawl). Falls back to spec fallback weights when unmounted.
+    pub item_cdos: crate::item_cdo::ItemCdoCache,
+    /// Cooked world CDO cache (Stage 150-A): engram costs/levels, species water
+    /// flags, and harvest-component tables, resolved lazily like `item_cdos`.
+    pub world_cdos: crate::world_cdo::WorldCdoCache,
+    /// Harvestable cooked `.umap` foliage/rock instances (Stage 150-A), collected
+    /// at boot from instanced meshes; empty in synthetic tests (fallback-only path).
+    pub foliage: FoliageHarvestIndex,
     /// Blueprint singleton actor object IDs (e.g. `ShinyCCA`, `AutoEngrams_Singleton`, `LethalReusableCCA_LR`).
     pub bp_singletons: Vec<(ObjectId, VmObjectId, String)>,
     /// Package virtual path for each loaded singleton class (lowercased class name -> VFS path).
@@ -698,6 +1005,9 @@ impl GameplayWorld {
             tribe_files: HashMap::new(),
             bp_host,
             bp_vm: Vm::new(),
+            item_cdos: crate::item_cdo::ItemCdoCache::new(),
+            world_cdos: crate::world_cdo::WorldCdoCache::new(),
+            foliage: FoliageHarvestIndex::new(),
             bp_singletons: Vec::new(),
             bp_singleton_packages: HashMap::new(),
             dino_ticks_run: 0,
@@ -718,6 +1028,49 @@ impl GameplayWorld {
             bp_errors: 0,
             save_requested: false,
         }
+    }
+
+    /// Registers cooked-content roots + stem index with both CDO caches (Stage 150-A).
+    /// Resolution stays lazy: nothing is read from disk here, only on first lookup.
+    pub fn set_cdo_context(
+        &mut self,
+        content_roots: Vec<PathBuf>,
+        mod_roots: Vec<PathBuf>,
+        stem_to_vpath: HashMap<String, String>,
+    ) {
+        self.item_cdos
+            .set_roots(content_roots.clone(), mod_roots.clone());
+        self.item_cdos.set_stem_to_vpath(stem_to_vpath.clone());
+        self.world_cdos.set_roots(content_roots, mod_roots);
+        self.world_cdos.set_stem_to_vpath(stem_to_vpath);
+    }
+
+    /// Replaces the harvestable foliage index from cooked `.umap` instances
+    /// collected at boot (`(mesh_path, world_pos)` pairs).
+    pub fn set_foliage_instances(&mut self, instances: Vec<(String, [f32; 3])>) {
+        self.foliage = FoliageHarvestIndex::from_instances(instances);
+    }
+
+    /// Applies cooked item CDO facts (weight / stack cap) to an item being
+    /// created, given, harvested, or crafted; unmounted content keeps the
+    /// spec fallback values baked in by [`make_survival_item`].
+    pub fn apply_item_cdo_facts(&mut self, item: &mut PrimalItem) {
+        if let Some(facts) = self.item_cdos.item_cdo_facts(&item.class_name) {
+            if facts.base_item_weight > 0.0 {
+                item.base_weight = facts.base_item_weight;
+            }
+            if facts.max_item_quantity > 0 {
+                item.max_stack = facts.max_item_quantity as u32;
+            }
+        }
+    }
+
+    /// Creates an authoritative item with CDO-exact weight/stack when cooked
+    /// content is reachable, else the documented fallback weights.
+    pub fn make_item(&mut self, id: u64, class_name: &str, quantity: u32) -> PrimalItem {
+        let mut item = make_survival_item(id, class_name, quantity);
+        self.apply_item_cdo_facts(&mut item);
+        item
     }
 
     /// Clears hydrated per-save state before reloading a fresh handover delta/full `.ark` save
@@ -1539,6 +1892,9 @@ impl GameplayWorld {
                 if item.id >= self.next_live_item_id {
                     self.next_live_item_id = item.id.wrapping_add(1);
                 }
+                // Stage 150-A: restored items refresh CDO-exact weight/stack.
+                let mut item = item.clone();
+                self.apply_item_cdo_facts(&mut item);
                 let before = inventory.items.len();
                 let _ = inventory.add_item(item.clone(), global_spoil);
                 let live_id = if inventory.items.len() > before {
@@ -1608,7 +1964,7 @@ impl GameplayWorld {
     pub fn seed_fresh_survivor_inventory(&mut self, connection_id: u32) {
         let global_spoil = self.rules.global_spoiling_time_multiplier;
         let id = self.alloc_item_id();
-        let implant = make_survival_item(id, FRESH_SURVIVOR_ITEM_CLASS, 1);
+        let implant = self.make_item(id, FRESH_SURVIVOR_ITEM_CLASS, 1);
         if let Some(p) = self.players.get_mut(&connection_id) {
             let _ = p.inventory.add_item(implant, global_spoil);
         }
@@ -1634,7 +1990,7 @@ impl GameplayWorld {
         let mut items = Vec::with_capacity(starter_specs.len());
         for &(cls, qty, slot) in starter_specs {
             let id = self.alloc_item_id();
-            let item = make_survival_item(id, cls, qty);
+            let item = self.make_item(id, cls, qty);
             items.push((item, slot));
         }
         if let Some(p) = self.players.get_mut(&connection_id) {
@@ -2499,8 +2855,28 @@ impl GameplayWorld {
     /// engram-point cost, deducting points, and recording the unlock for immediate
     /// `EngramItemBlueprints` replication + `.arkprofile` persistence (Stage 149-D).
     pub fn unlock_engram(&mut self, connection_id: u32, engram_class: &str) -> bool {
-        let cost = engram_points_cost(engram_class);
-        let required_level = engram_level_requirement(engram_class);
+        // Stage 150-A: cooked engram CDO wins (real level gate + EP cost); the
+        // Note engram stays exactly Level 1 / 3 EP, and unmounted content falls
+        // back to the stock defaults in `engram_points_cost` /
+        // `engram_level_requirement`.
+        let is_note = matches!(
+            engram_leaf_stem(engram_class).to_ascii_lowercase().as_str(),
+            "engramentry_note" | "note" | "primalitem_startingnote"
+        );
+        let facts = self.world_cdos.engram_entry(engram_class);
+        let (cost, required_level) = if is_note {
+            (3, 1)
+        } else if let Some(f) = &facts {
+            (
+                f.required_engram_points.max(0),
+                f.required_character_level.max(1),
+            )
+        } else {
+            (
+                engram_points_cost(engram_class),
+                engram_level_requirement(engram_class),
+            )
+        };
         let Some(p) = self.players.get_mut(&connection_id) else {
             return false;
         };
@@ -2521,6 +2897,39 @@ impl GameplayWorld {
         true
     }
 
+    /// Resolves a craft recipe (Stage 150-A): cooked `ItemCdoCache` crafting
+    /// requirements first (any cooked ARK item works in inventory/stations),
+    /// then the built-in fallback table for unmounted-content tests.
+    fn resolve_craft_recipe(&mut self, target_class: &str) -> Option<OwnedRecipe> {
+        if let Some(facts) = self.item_cdos.item_cdo_facts(target_class) {
+            let ingredients: Vec<(String, u32)> = facts
+                .crafting_requirements
+                .iter()
+                .filter_map(|r| {
+                    let cls = &r.resource_item_type.as_ref()?.1;
+                    let qty = r.base_resource_requirement;
+                    (qty > 0.0).then(|| (cls.clone(), qty.round().max(1.0) as u32))
+                })
+                .collect();
+            if !ingredients.is_empty() {
+                return Some(OwnedRecipe {
+                    output_class: facts.class_name.clone(),
+                    output_qty: 1,
+                    ingredients,
+                });
+            }
+        }
+        builtin_survival_recipe(target_class).map(|r| OwnedRecipe {
+            output_class: r.output_class.to_string(),
+            output_qty: r.output_qty,
+            ingredients: r
+                .ingredients
+                .iter()
+                .map(|(c, q)| (c.to_string(), *q))
+                .collect(),
+        })
+    }
+
     /// Crafts a survival item (by recipe class name or blueprint item ID), consuming real
     /// ingredients from `player.inventory` and adding the crafted output item.
     pub fn craft_item_by_class(
@@ -2528,13 +2937,14 @@ impl GameplayWorld {
         connection_id: u32,
         target_class: &str,
     ) -> Option<CraftOutcome> {
-        let recipe = survival_recipe_for(target_class)?;
+        let recipe = self.resolve_craft_recipe(target_class)?;
         let global_spoil = self.rules.global_spoiling_time_multiplier;
         let new_id = self.alloc_item_id();
+        let crafted_item = self.make_item(new_id, &recipe.output_class, recipe.output_qty);
 
         let p = self.players.get_mut(&connection_id)?;
         // Verify all required ingredients are present before mutating.
-        for &(req_cls, req_qty) in recipe.ingredients {
+        for (req_cls, req_qty) in &recipe.ingredients {
             let have: u32 = p
                 .inventory
                 .items
@@ -2542,14 +2952,15 @@ impl GameplayWorld {
                 .filter(|it| it.class_name.eq_ignore_ascii_case(req_cls))
                 .map(|it| it.quantity)
                 .sum();
-            if have < req_qty {
+            if have < *req_qty {
                 return None;
             }
         }
 
         let mut consumed_updates = Vec::new();
         let mut removed_item_ids = Vec::new();
-        for &(req_cls, mut need) in recipe.ingredients {
+        for (req_cls, req_qty) in &recipe.ingredients {
+            let mut need = *req_qty;
             let mut idx = 0usize;
             while idx < p.inventory.items.len() && need > 0 {
                 if p.inventory.items[idx].class_name.eq_ignore_ascii_case(req_cls) {
@@ -2568,7 +2979,6 @@ impl GameplayWorld {
             }
         }
 
-        let crafted_item = make_survival_item(new_id, recipe.output_class, recipe.output_qty);
         let _ = p.inventory.add_item(crafted_item.clone(), global_spoil);
         p.status.experience_points += 2.0 * self.rules.xp_multiplier;
         Some(CraftOutcome {
@@ -2580,8 +2990,9 @@ impl GameplayWorld {
 
     /// Executes an authoritative melee swing or harvest action in front of `connection_id`:
     /// hits the nearest living wild dino within 420 cm (applying `ark_gameplay::combat::resolve_damage`,
-    /// updating dino health, triggering flee/aggro, and granting meat/hide on kill), or harvests
-    /// beach resources (`Stone`, `Wood`, `Thatch`, `Fibers`) scaled by `harvest_amount_multiplier`.
+    /// updating dino health, triggering flee/aggro, and granting meat/hide on kill), or harvests the
+    /// nearest cooked foliage node (Stage 150-A) scaled by tool efficiency and
+    /// `harvest_amount_multiplier`.
     pub fn perform_melee_or_harvest(
         &mut self,
         world: &mut World,
@@ -2663,12 +3074,12 @@ impl GameplayWorld {
                 let meat_id = self.alloc_item_id();
                 let hide_id = self.alloc_item_id();
                 let mult = self.rules.harvest_amount_multiplier.max(1.0);
-                let meat = make_survival_item(
+                let meat = self.make_item(
                     meat_id,
                     "PrimalItemConsumable_RawMeat_C",
                     (3.0 * mult).round().max(1.0) as u32,
                 );
-                let hide = make_survival_item(
+                let hide = self.make_item(
                     hide_id,
                     "PrimalItemResource_Hide_C",
                     (4.0 * mult).round().max(1.0) as u32,
@@ -2692,27 +3103,139 @@ impl GameplayWorld {
             };
         }
 
-        // 2. No dino hit -> harvest beach resources (`Stone`, `Wood`, `Thatch`, `Fibers`).
+        // 2. No dino hit -> target-driven foliage harvest (Stage 150-A): the
+        // nearest alive cooked node in reach yields its kind's resources scaled
+        // by tool efficiency + `harvest_amount_multiplier`, depletes health, and
+        // grants real harvest XP. Air swings with a loaded index do nothing.
+        self.harvest_nearby_foliage(world, connection_id, ppos, true)
+    }
+
+    /// Harvest yields for one node: cooked harvest-component CDO entries when a
+    /// component resolves (Stage 150-A), else the per-kind fallback table.
+    fn harvest_yields(&mut self, node: &HarvestNode) -> Vec<(String, f32)> {
+        let candidates: &[&str] = match node.kind {
+            HarvestNodeKind::Tree => &[
+                "PrimalHarvestingComponent_Tree_C",
+                "PrimalHarvestingComponent_Wood_C",
+            ],
+            HarvestNodeKind::Rock => &[
+                "PrimalHarvestingComponent_Rock_C",
+                "PrimalHarvestingComponent_Stone_C",
+            ],
+            HarvestNodeKind::OreRock => &[
+                "PrimalHarvestingComponent_MetalRock_C",
+                "PrimalHarvestingComponent_Crystal_C",
+            ],
+            HarvestNodeKind::Bush => &[
+                "PrimalHarvestingComponent_Bush_C",
+                "PrimalHarvestingComponent_BerryBush_C",
+            ],
+        };
+        for cand in candidates {
+            if let Some(facts) = self.world_cdos.harvest_entries(cand) {
+                let yields: Vec<(String, f32)> = facts
+                    .entries
+                    .iter()
+                    .filter(|e| e.b_give_to_inventory)
+                    .filter_map(|e| {
+                        e.resource_item
+                            .as_ref()
+                            .map(|(_, cls)| (cls.clone(), e.resource_quantity_multiplier.max(0.0)))
+                    })
+                    .collect();
+                if !yields.is_empty() {
+                    return yields;
+                }
+            }
+        }
+        harvest_table_yields(node.kind, node.pos)
+    }
+
+    /// Shared foliage harvest core for melee swings and `E` gathers: hits the
+    /// nearest alive node within 420 cm, depletes its health, and grants items +
+    /// harvest XP + carried weight. `allow_fallback` grants one ground-pebble
+    /// item ONLY when the index is empty (no cooked `.umap` mounted, synthetic
+    /// tests) — clearly fallback-only, never a random table.
+    fn harvest_nearby_foliage(
+        &mut self,
+        world: &World,
+        connection_id: u32,
+        ppos: [f32; 3],
+        allow_fallback: bool,
+    ) -> MeleeHarvestOutcome {
+        let now = world.clock().world_time_seconds();
+        let tool_eff = self
+            .players
+            .get(&connection_id)
+            .map(|p| {
+                harvest_tool_efficiency(
+                    p.equipped_item_id
+                        .and_then(|id| p.inventory.items.iter().find(|it| it.id == id))
+                        .map(|it| it.class_name.as_str()),
+                )
+            })
+            .unwrap_or(1.0);
         let mult = self.rules.harvest_amount_multiplier.max(1.0);
-        let roll = (self.rng.next_u64() % 4) as usize;
-        let harvest_table: &[(&str, u32)] = &[
-            ("PrimalItemResource_Stone_C", 2),
-            ("PrimalItemResource_Wood_C", 3),
-            ("PrimalItemResource_Thatch_C", 4),
-            ("PrimalItemResource_Fibers_C", 5),
-        ];
-        let (cls, base_qty) = harvest_table[roll];
-        let qty = (base_qty as f32 * mult).round().max(1.0) as u32;
-        let id = self.alloc_item_id();
-        let harvested = make_survival_item(id, cls, qty);
+
+        let yields: Vec<(String, f32)> = if self.foliage.is_empty() {
+            if !allow_fallback {
+                return MeleeHarvestOutcome::NoEffect;
+            }
+            vec![("PrimalItemResource_Stone_C".to_string(), 2.0)]
+        } else {
+            let Some(idx) = self.foliage.nearest_alive(ppos, 420.0, now) else {
+                return MeleeHarvestOutcome::NoEffect;
+            };
+            let node = self.foliage.nodes[idx].clone();
+            let yields = self.harvest_yields(&node);
+            self.foliage
+                .apply_harvest_damage(idx, 34.0 * tool_eff, now);
+            yields
+        };
+
+        let mut items_added = Vec::new();
+        for (cls, base_qty) in &yields {
+            let qty = (base_qty * tool_eff * mult).round().max(1.0) as u32;
+            let id = self.alloc_item_id();
+            items_added.push(self.make_item(id, cls, qty));
+        }
         let global_spoil = self.rules.global_spoiling_time_multiplier;
+        let rules = self.rules.clone();
         if let Some(p) = self.players.get_mut(&connection_id) {
-            let _ = p.inventory.add_item(harvested.clone(), global_spoil);
-            p.status.experience_points += 1.0 * self.rules.xp_multiplier;
+            for item in &items_added {
+                let _ = p.inventory.add_item(item.clone(), global_spoil);
+            }
+            // Real harvest XP through the stock ramp (level-up availability is
+            // derived from `experience_points` by the status component and
+            // replicated via `sync_player_status` in `runtime.rs`).
+            let ramp =
+                XpRamp::stock_player(p.status.character_level().max(1) as usize);
+            let _ = p
+                .status
+                .add_experience_scaled(1.0, XpType::Harvest, &rules, 1.0, &ramp);
         }
-        MeleeHarvestOutcome::Harvested {
-            items_added: vec![harvested],
+        MeleeHarvestOutcome::Harvested { items_added }
+    }
+
+    /// `E` ground/bush gather (Stage 150-A): harvests the nearest foliage node
+    /// without the melee dino-hit preference and without the empty-index
+    /// fallback — no node in reach means no effect.
+    pub fn gather_foliage(
+        &mut self,
+        world: &World,
+        connection_id: u32,
+    ) -> MeleeHarvestOutcome {
+        let Some(ppos) = self.players.get(&connection_id).map(|p| {
+            let l = p.movement.location;
+            [l.x, l.y, l.z]
+        }) else {
+            return MeleeHarvestOutcome::NoEffect;
+        };
+        if let Some(p) = self.players.get_mut(&connection_id) {
+            let idx = Stat::Stamina.index();
+            p.status.current_values[idx] = (p.status.current_values[idx] - 3.0).max(0.0);
         }
+        self.harvest_nearby_foliage(world, connection_id, ppos, false)
     }
 
     /// Places an authoritative `APrimalStructure` into `World` and `self.structures` so it
@@ -3746,25 +4269,48 @@ impl GameplayWorld {
 
         // Wake any stasised dinos inside the 250 m unstasis bubble.
         for id in &should_be_awake {
-            if !self.active_dinos.contains_key(id)
-                && let Some(stub) = self.dino_stubs.get_mut(id)
-            {
-                // Species-classified temperament (Stage 149-D): unknown/aquatic/passive
-                // species wake as non-aggro wanderers — never the old carnivore default
-                // that turned fish and herbivores into land predators.
-                let class_name = world
-                    .objects()
-                    .class_of(*id)
-                    .map(|c| world.names().resolve(c))
-                    .unwrap_or_default();
-                let cfg = wild_dino_ai_config(&class_name, stub.is_tamed);
-                let seed = (id.index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD100_A101;
-                let pos = AiVec3::new(stub.pos[0], stub.pos[1], stub.pos[2]);
-                let mut ai = DinoAIController::new(AiActorId(id.index as u64), stub.team, pos, cfg, seed);
-                ai.is_tamed = stub.is_tamed;
-                ai.owner_tribe = stub.owner_tribe;
-                ai.stasised = false;
-                self.active_dinos.insert(*id, ai);
+            if self.active_dinos.contains_key(id) {
+                continue;
+            }
+            let Some((is_tamed, owner_tribe, team, mut stub_pos)) =
+                self.dino_stubs.get(id).map(|s| (s.is_tamed, s.owner_tribe, s.team, s.pos))
+            else {
+                continue;
+            };
+            // Species-classified temperament (Stage 149-D): unknown/aquatic/passive
+            // species wake as non-aggro wanderers — never the old carnivore default
+            // that turned fish and herbivores into land predators.
+            let class_name = world
+                .objects()
+                .class_of(*id)
+                .map(|c| world.names().resolve(c))
+                .unwrap_or_default();
+            let mut cfg = wild_dino_ai_config(&class_name, is_tamed);
+            // Stage 150-A: cooked species CDO water flag (or the Aquatic
+            // classification) upgrades to the hard-clamped `Water` habitat at
+            // wake, and the stub is clamped strictly below the ocean surface so
+            // `ark-ai` never lets it breach — even beside a beach player.
+            let cdo_water = self
+                .world_cdos
+                .species(&class_name)
+                .map(|f| f.is_water_dino)
+                .unwrap_or(false);
+            if cdo_water || matches!(cfg.habitat, DinoHabitat::Aquatic) {
+                cfg.habitat = water_habitat();
+                cfg.die_if_left_water = true;
+                stub_pos[2] = stub_pos[2].min(WATER_SURFACE_Z_CM - WATER_MIN_DEPTH_CM);
+            }
+            let habitat = cfg.habitat;
+            let seed = (id.index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD100_A101;
+            let pos = AiVec3::new(stub_pos[0], stub_pos[1], stub_pos[2]);
+            let mut ai = DinoAIController::new(AiActorId(id.index as u64), team, pos, cfg, seed);
+            ai.is_tamed = is_tamed;
+            ai.owner_tribe = owner_tribe;
+            ai.stasised = false;
+            self.active_dinos.insert(*id, ai);
+            if let Some(stub) = self.dino_stubs.get_mut(id) {
+                stub.pos = stub_pos;
+                stub.habitat = habitat;
                 if stub.tick_id.is_none() {
                     let mut tc = TickConfig::new(*id, TickGroup::PrePhysics);
                     tc.tag = tick_tags::DINO_AI;
@@ -4264,14 +4810,24 @@ fn set_world_bool_prop(world: &mut World, id: ObjectId, prop_name: &str, value: 
     );
 }
 
-/// Built-in survival crafting recipe table for immediate interactive play.
+/// Built-in survival crafting recipe table — fallback only (Stage 150-A): cooked
+/// `ItemCdoCache` crafting requirements resolve FIRST in
+/// `GameplayWorld::craft_item_by_class`; this table covers synthetic tests where
+/// no cooked content is mounted.
 pub struct SurvivalRecipe {
     pub output_class: &'static str,
     pub output_qty: u32,
     pub ingredients: &'static [(&'static str, u32)],
 }
 
-pub fn survival_recipe_for(class_name: &str) -> Option<SurvivalRecipe> {
+/// Owned recipe resolved CDO-first (Stage 150-A) for `craft_item_by_class`.
+struct OwnedRecipe {
+    output_class: String,
+    output_qty: u32,
+    ingredients: Vec<(String, u32)>,
+}
+
+pub fn builtin_survival_recipe(class_name: &str) -> Option<SurvivalRecipe> {
     match class_name.to_ascii_lowercase().as_str() {
         "primalitem_weaponstonepick_c" => Some(SurvivalRecipe {
             output_class: "PrimalItem_WeaponStonePick_C",
@@ -4420,6 +4976,10 @@ pub fn engram_entry_to_item_class(entry_class_or_path: &str) -> String {
 }
 
 /// Constructs an authoritative `PrimalItem` with realistic stack size, weight, and durability.
+/// Fallback weights (Stage 150-A spec, used only when cooked CDO content is not
+/// mounted): Stone/Wood `0.5`, Thatch `0.02`, Fiber `0.01`, Flint `0.05`,
+/// berries/raw meat `0.1`, Hide `0.01`, Implant `0.01`. [`GameplayWorld::make_item`]
+/// overrides these with CDO-exact values whenever a cooked package resolves.
 pub fn make_survival_item(id: u64, class_name: &str, quantity: u32) -> PrimalItem {
     let lower = class_name.to_ascii_lowercase();
     let is_tool = lower.contains("weapon") || lower.contains("tool");
@@ -4428,6 +4988,18 @@ pub fn make_survival_item(id: u64, class_name: &str, quantity: u32) -> PrimalIte
     // Specimen Implant (`PrimalItem_StartingNote_C`) weighs exactly `0.01` in stock CDO.
     let weight = if lower.contains("startingnote") {
         0.01
+    } else if lower.contains("resource_stone") || lower.contains("resource_wood") {
+        0.5
+    } else if lower.contains("resource_thatch") {
+        0.02
+    } else if lower.contains("resource_fibers") || lower.contains("resource_fiber") {
+        0.01
+    } else if lower.contains("resource_flint") {
+        0.05
+    } else if lower.contains("resource_hide") {
+        0.01
+    } else if lower.contains("berry") || lower.contains("rawmeat") {
+        0.1
     } else if is_tool {
         2.0
     } else if is_struct {

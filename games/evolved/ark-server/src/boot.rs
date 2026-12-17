@@ -402,6 +402,28 @@ impl BootedServer {
         let crate_vol_count = cooked_crate_vols.len();
         let npc_zone_count = cooked_npc_zones.len();
         gameplay.init_cooked_world_spawners(&world, cooked_crate_vols, cooked_npc_zones);
+        // Stage 150-A: lazy cooked-CDO caches (item weights/recipes, engram
+        // costs, species water flags, harvest tables) from `content_dir` —
+        // registered here, resolved on first lookup, never crawled at boot.
+        {
+            let content_roots: Vec<PathBuf> = launch
+                .content_dir
+                .clone()
+                .into_iter()
+                .collect();
+            let mod_roots: Vec<PathBuf> = launch
+                .content_dir
+                .as_ref()
+                .map(|content| {
+                    launch
+                        .active_mods
+                        .iter()
+                        .map(|id| content.join("Mods").join(id.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            gameplay.set_cdo_context(content_roots, mod_roots, stem_to_vpath.clone());
+        }
         for (cls, &cnt) in &hydration.unhandled_classes {
             diag.record_unhandled(
                 UnhandledKind::Class,
@@ -447,6 +469,7 @@ impl BootedServer {
         let max_nav_tiles = launch.navmesh_max_tiles.unwrap_or(DEFAULT_MAX_NAVMESH_TILES);
         let mut level_struct_counts: HashMap<String, usize> = HashMap::new();
         let mut player_starts: Vec<[f32; 3]> = Vec::new();
+        let mut foliage_instances: Vec<(String, [f32; 3])> = Vec::new();
         let mut physics = if launch.no_physics_submaps || mod_runtime.vfs.is_empty() {
             PhysicsWorld::empty_with_fallback_floor(0.0)
         } else {
@@ -459,8 +482,12 @@ impl BootedServer {
                 &mut class_info_cache,
                 &mut level_struct_counts,
                 &mut player_starts,
+                &mut foliage_instances,
             )
         };
+        // Stage 150-A: cooked harvestable foliage index for melee/`E` gathering.
+        let foliage_node_count = foliage_instances.len();
+        gameplay.set_foliage_instances(foliage_instances);
         let unsaved_level_structures =
             compute_unsaved_level_structures(&world, &level_struct_counts);
         if unsaved_level_structures > 0 {
@@ -470,7 +497,7 @@ impl BootedServer {
         }
         let phys_stats = physics.scene.memory_stats();
         let phys_detail = format!(
-            "submaps={} bodies={} bvh_nodes={} heightfields={} body_setups={} static_meshes={} isms={} level_structs={} nav_tiles={} nav_indexed={} nav_polys={} static={:.2}MiB geom={:.2}MiB bytes_per_body={:.1}",
+            "submaps={} bodies={} bvh_nodes={} heightfields={} body_setups={} static_meshes={} isms={} foliage_nodes={} level_structs={} nav_tiles={} nav_indexed={} nav_polys={} static={:.2}MiB geom={:.2}MiB bytes_per_body={:.1}",
             physics.submaps_scanned,
             phys_stats.body_count,
             phys_stats.bvh_node_count,
@@ -478,6 +505,7 @@ impl BootedServer {
             physics.body_setups_loaded,
             physics.static_meshes_loaded,
             physics.instanced_meshes_loaded,
+            foliage_node_count,
             unsaved_level_structures,
             physics.navmesh_tiles_loaded,
             physics.navmesh_tiles_indexed,
@@ -1120,6 +1148,7 @@ fn load_map_physics_and_navmesh(
     class_cache: &mut HashMap<String, CookedClassInfo>,
     level_struct_counts: &mut HashMap<String, usize>,
     player_starts: &mut Vec<[f32; 3]>,
+    foliage_instances: &mut Vec<(String, [f32; 3])>,
 ) -> PhysicsWorld {
     let umap_paths = discover_map_umaps(vfs, map_name, max_submaps);
 
@@ -1169,22 +1198,40 @@ fn load_map_physics_and_navmesh(
                 }
             }
             for ism in col.instanced_meshes {
+                // Stage 150-A: harvestable foliage/rock/tree/bush instances feed
+                // `FoliageHarvestIndex` regardless of collision profile (most
+                // gatherable bushes/trees are `NoCollision` ISMs) — mesh path +
+                // composed world position only, classified later by kind.
+                let harvestable =
+                    crate::gameplay_world::classify_harvest_mesh(&ism.mesh_path).is_some();
                 // Keep cooked ISM collision profiles intact (do NOT promote `NoCollision`
                 // decorative foliage/debris ISMs to `block_all`, which falsely traps wild
                 // dinos on `GroundTrace` in Extinction Sanctuary City / Wasteland).
-                if ism.filter.enabled == ark_physics::CollisionEnabled::NoCollision {
-                    continue;
-                }
-                let shape_opt =
-                    resolve_mesh_shape(vfs, &ism.mesh_path, &mut builder, &mut mesh_shape_cache);
-                if let Some(shape_id) = shape_opt {
-                    let filter = ism.filter;
-                    for inst_xf in ism.instances {
-                        let world_xf = compose_transform(ism.component_transform, inst_xf);
-                        if builder.add_body(shape_id, world_xf, filter, next_user_id) {
-                            next_user_id = next_user_id.wrapping_add(1);
-                            instanced_meshes_loaded += 1;
-                        }
+                let no_collision =
+                    ism.filter.enabled == ark_physics::CollisionEnabled::NoCollision;
+                let shape_opt = if no_collision {
+                    None
+                } else {
+                    resolve_mesh_shape(vfs, &ism.mesh_path, &mut builder, &mut mesh_shape_cache)
+                };
+                let filter = ism.filter;
+                for inst_xf in ism.instances {
+                    let world_xf = compose_transform(ism.component_transform, inst_xf);
+                    if harvestable {
+                        foliage_instances.push((
+                            ism.mesh_path.clone(),
+                            [
+                                world_xf.translation.x,
+                                world_xf.translation.y,
+                                world_xf.translation.z,
+                            ],
+                        ));
+                    }
+                    if let Some(shape_id) = shape_opt
+                        && builder.add_body(shape_id, world_xf, filter, next_user_id)
+                    {
+                        next_user_id = next_user_id.wrapping_add(1);
+                        instanced_meshes_loaded += 1;
                     }
                 }
             }
