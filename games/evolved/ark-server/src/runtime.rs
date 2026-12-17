@@ -217,6 +217,232 @@ pub fn decode_net_exec_command(
     DecodedNetExecCommand { command_name, target_guid, params }
 }
 
+// Authoritative dispatcher for the remaining stock tool/world/session RPC
+// families (`rpc_world_tools`). `BootedServer` is constructed in `boot.rs`
+// (outside this track's owned files), so the single server-wide dispatcher
+// lives here thread-locally; the 30 Hz loop is single-threaded.
+thread_local! {
+    static WORLD_TOOLS_DISPATCHER: std::cell::RefCell<crate::rpc_world_tools::WorldToolsDispatcher> =
+        std::cell::RefCell::new(crate::rpc_world_tools::WorldToolsDispatcher::new());
+}
+
+fn with_world_tools<R>(f: impl FnOnce(&mut crate::rpc_world_tools::WorldToolsDispatcher) -> R) -> R {
+    WORLD_TOOLS_DISPATCHER.with(|d| f(&mut d.borrow_mut()))
+}
+
+/// Extracts typed wire args for one world-tools RPC, dispatches it through
+/// [`crate::rpc_world_tools::WorldToolsDispatcher`], and pushes every typed
+/// outbound event to the originating client as a real stock client RPC
+/// (family-specific where a known client RPC exists, otherwise the stock
+/// `PlayerController::ClientMessage` event line). Returns `false` when the
+/// name is not a world-tools RPC so the caller falls through unchanged.
+fn handle_world_tools_rpc(
+    net: &mut NetworkRuntime,
+    connection_id: u32,
+    rpc_name: &str,
+    args: &[PropValue],
+) -> bool {
+    if !matches!(
+        rpc_name,
+        "ServerActivate"
+            | "ServerSetActivateNightVision"
+            | "ServerSetUseCompassInsteadOfGPS"
+            | "ServerShowMapOnly"
+            | "ServerShowGPSOnly"
+            | "ServerShowBoth"
+            | "ServerShowNone"
+            | "ServerHonk"
+            | "ServerSwitchMap"
+            | "ServerAttachToSelf"
+            | "ServerSetFrequency"
+            | "Server_SyncOwnerInputs"
+            | "Server_SuggestTetherLength"
+            | "Server_SuggestTetherLengths"
+            | "ServerRequestPaintingStream"
+            | "ServerCancelPaintingStream"
+            | "ServerSendNextChunk"
+            | "ServerSendArkDataPayloadBegin"
+            | "ServerSendArkDataPayloadEnd"
+            | "ServerCharacterUploadWithItems_Start"
+            | "ServerCharacterUploadWithItems_CharaterPayload"
+            | "ServerCharacterUploadWithItems_UploadItem"
+            | "ServerCharacterUploadWithItems_FinishAndCreateCharacter"
+            | "ServerCheckIsValidPlayerToDownload"
+            | "ServerRequestSpawnPointsForDownloadedCharacters"
+            | "ServerPermaAttachConfirmationResult"
+            | "ServerTransferredPlayerConfirmationResult"
+            | "ServerRequestRelatedMissionData"
+            | "Server_SetCompanionState"
+            | "ServerMulticastRequiredProps"
+            | "ServerRequestStartMissionWithMissionTag"
+            | "ServerRequestStartMission"
+            | "ServerRequestCancelMission"
+            | "ServerRequestEquipMissionItem"
+            | "ServerRequestMissionEligibilityCheck"
+            | "Server_HandleShipPitch"
+            | "Server_RequestCreateSteeringWheel"
+            | "Server_FireAbilityA"
+            | "Server_FireAbilityB"
+            | "Server_ResetPitch"
+            | "Server_ChangeLightColor"
+            | "Server_ToggleHeadlights"
+            | "Server_ActivateShield"
+            | "Server_SetDefaultAbility"
+            | "Server_RequestUpdateAbilityState"
+            | "Server_SetForwardInputMagnitude"
+            | "Server_SetStrafeInputMagnitude"
+            | "Server_StopAbilityA"
+            | "Server_StopAbilityB"
+            | "Server_FireAbilityC"
+            | "Server_StopAbilityC"
+            | "Server_FireAbilityD"
+            | "Server_StopAbilityD"
+            | "ServerStartSurfaceCameraForPassenger"
+            | "ServerRequestHexagonTrade"
+            | "ServerRequestCreateMissionDataBuff"
+            | "ServerRequestShowLeaderboards"
+            | "ServerRequestUpdateActiveMissionTags"
+            | "ServerSetVRPlayer"
+            | "ServerSetSubscribedApp"
+            | "ServerRemoveSteamItemSucceeded"
+            | "ServerRefreshSteamInventory"
+            | "ServerRemoveSteamItem"
+            | "ServerSetSupressAdminIcon"
+            | "ServerAddAchievementID"
+            | "ServerDPC"
+            | "ServerLoginToVivox"
+            | "ServerSuccessfullyLoggedIntoVivox"
+            | "ServerRequestCreateNewPlayer"
+            | "ServerReservationRequest"
+            | "ServerCancelReservationRequest"
+            | "ServerToggleAILogging"
+    ) {
+        return false;
+    }
+    use crate::rpc_world_tools::WorldToolsClientEvent as Ev;
+    let flag = args
+        .iter()
+        .find_map(|a| match a {
+            PropValue::Bool(b) => Some(*b),
+            _ => None,
+        })
+        .unwrap_or_else(|| args.iter().any(|a| prop_to_i32(a) != 0));
+    let int_value = args
+        .iter()
+        .find_map(|a| match a {
+            PropValue::Bool(_) | PropValue::Object(_) | PropValue::NetworkGuid(_) => None,
+            _ => Some(prop_to_i32(a)),
+        })
+        .unwrap_or(0);
+    let float_value = args
+        .iter()
+        .find_map(|a| match a {
+            PropValue::Float(f) => Some(*f),
+            PropValue::Double(f) => Some(*f as f32),
+            _ => None,
+        })
+        .unwrap_or_else(|| int_value as f32);
+    let string_value = args
+        .iter()
+        .find_map(prop_to_name_string)
+        .unwrap_or_default();
+    let id_value = args
+        .iter()
+        .find_map(|a| match a {
+            PropValue::Object(g) | PropValue::NetworkGuid(g) => Some(u64::from(g.0)),
+            _ => None,
+        })
+        .unwrap_or(0);
+    let values: Vec<f32> = args
+        .iter()
+        .filter_map(|a| match a {
+            PropValue::Float(f) => Some(*f),
+            PropValue::Double(f) => Some(*f as f32),
+            _ => None,
+        })
+        .collect();
+    let wt_args = crate::rpc_world_tools::WorldToolsArgs::new(flag, int_value, float_value, string_value, id_value, values);
+    let events = with_world_tools(|d| d.dispatch(rpc_name, connection_id, &wt_args));
+    let Some(g) = net.player_guids.get(&connection_id).copied() else {
+        return true;
+    };
+    for ev in &events {
+        let text = match ev {
+            Ev::ElevatorActivated { activated, height, .. } => format!("Elevator activated={activated} height={height:.1}"),
+            Ev::NightVisionToggled { active } => format!("NightVision active={active}"),
+            Ev::GpsModeChanged { use_compass_instead, mode } => format!("GPS compass={use_compass_instead} mode={mode}"),
+            Ev::Honked { count } => format!("Honk #{count}"),
+            Ev::TransponderChanged { attached_to_self, frequency, .. } => format!("Transponder self={attached_to_self} freq={frequency:.2}"),
+            Ev::GrappleUpdated { tether_length, forward, strafe } => format!("Grapple tether={tether_length:.1} fwd={forward:.2} strafe={strafe:.2}"),
+            Ev::PaintingStream { active, chunks_sent, bytes_buffered } => format!("Painting active={active} chunks={chunks_sent} bytes={bytes_buffered}"),
+            Ev::ArkDataStaged { phase, chunks, bytes } => format!("ArkData {phase} chunks={chunks} bytes={bytes}"),
+            Ev::CharacterUpload { stage, items_staged, created } => format!("CharacterUpload {stage} items={items_staged} created={created}"),
+            Ev::DownloadChecked { valid, spawn_points } => format!("Download valid={valid} spawn_points={spawn_points}"),
+            Ev::ConfirmationResult { kind, accepted } => format!("{kind} confirmation accepted={accepted}"),
+            Ev::MissionUpdated { kind, active_tags, hexagon_balance } => format!("Mission {kind} tags={active_tags} hexagon={hexagon_balance}"),
+            Ev::CompanionUpdated { state } => format!("Companion state={state}"),
+            Ev::ShipUpdated { kind, pitch, headlights_on, shield_active, light_color, ability, firing } => format!("Ship {kind} pitch={pitch:.2} lights={headlights_on} shield={shield_active} color={light_color} ability={ability} firing={firing}"),
+            Ev::SurfaceCamera { active } => format!("SurfaceCamera active={active}"),
+            Ev::SessionFlag { kind, value, id, count } => format!("Session {kind} value={value} id={id} count={count}"),
+            Ev::PlayerCreationFinalized { name } => format!("Character created {name}"),
+        };
+        let _ = net.send_stock_client_rpc(
+            connection_id,
+            g.player_controller,
+            "ShooterPlayerController",
+            "ClientMessage",
+            &[
+                PropValue::Str(text),
+                PropValue::Name(NetName::Dynamic { name: "Event".to_string(), number: 0 }),
+                PropValue::Float(6.0),
+            ],
+        );
+        // Family client RPCs alongside the event line where a stock client
+        // RPC with a known-good signature exists.
+        match ev {
+            Ev::PaintingStream { active, .. } => {
+                let _ = net.send_stock_client_rpc(
+                    connection_id,
+                    g.player_controller,
+                    "ShooterPlayerController",
+                    "ClientNotifyPaintFinished",
+                    &[PropValue::Bool(*active)],
+                );
+            }
+            Ev::ArkDataStaged { phase, .. } if phase == "End" => {
+                let _ = net.send_stock_client_rpc(
+                    connection_id,
+                    g.player_controller,
+                    "ShooterPlayerController",
+                    "ClientFinishedLoadArkItems",
+                    &[PropValue::Object(g.inventory_component)],
+                );
+            }
+            Ev::CharacterUpload { created, .. } if *created => {
+                let _ = net.send_stock_client_rpc(
+                    connection_id,
+                    g.player_controller,
+                    "ShooterPlayerController",
+                    "ClientUploadedCharactersLoaded",
+                    &[PropValue::Bool(true), PropValue::Array(Vec::new())],
+                );
+            }
+            Ev::DownloadChecked { spawn_points, .. } => {
+                let infos = (0..*spawn_points).map(|_| PropValue::Struct(Vec::new())).collect();
+                let _ = net.send_stock_client_rpc(
+                    connection_id,
+                    g.player_state,
+                    "ShooterPlayerState",
+                    "ClientReceiveSpawnPoints",
+                    &[PropValue::Array(infos)],
+                );
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
 fn prop_value_to_bpvm(
     v: &PropValue,
     resolve_obj: &mut dyn FnMut(NetworkGuid) -> Option<ark_bpvm::ObjectId>,
@@ -4641,6 +4867,13 @@ impl BootedServer {
                         }
                         sync_player_state_to_net(net, &self.gameplay, connection_id, Some(sim_now));
                     }
+                    return Ok(());
+                }
+                // Convert-Once Wave 2 Track C: the remaining 72 distinct
+                // stock world-tools RPC names (75 class rows) dispatch
+                // through `rpc_world_tools` with real outbound client RPCs
+                // before the Blueprint/category fallbacks below.
+                if handle_world_tools_rpc(net, connection_id, &rpc_name, &args) {
                     return Ok(());
                 }
                 if rpc_name == "ServerCheckDrinkingWater" {

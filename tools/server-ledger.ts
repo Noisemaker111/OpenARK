@@ -361,20 +361,138 @@ export function extractPreDispatchNames(netBridgeSrc: string): Set<string> {
   return names;
 }
 
+const OUTBOUND_TOKENS_RE =
+  /set_actor_property|set_subobject_property|send_stock_client_rpc|send_client_rpc|send_client_\w+|send_subobject_client_rpc|\.send_\w+\(|replicate_actor_for_client|emit_queued_client_events|outbound\.push_back|sync_player_status|sync_player_state/;
+
 /**
- * Runtime (`runtime.rs` StockServerRpc arm) special cases: names whose block
- * returns `Ok(())` immediately (noop) vs names emitting wire updates.
+ * Runtime (`runtime.rs` StockServerRpc arm) special cases: names whose
+ * balanced `if rpc_name == "X" { ... }` block returns `Ok(())` with no
+ * outbound emission (noop) vs blocks that emit wire updates. Balanced-block
+ * extraction (not a fixed window) so a long handler that sends client RPCs
+ * before its final `return Ok(())` (e.g. `ServerRequestCreateNewPlayer`)
+ * is credited, while a genuine early return is not.
  */
 export function extractRuntimeSpecials(runtimeSrc: string): { noop: Set<string>; outbound: Set<string> } {
   const noop = new Set<string>();
   const outbound = new Set<string>();
   for (const m of runtimeSrc.matchAll(/rpc_name\s*==\s*"([A-Za-z0-9_]+)"/g)) {
     const name = m[1] as string;
-    const window = runtimeSrc.slice(m.index ?? 0, (m.index ?? 0) + 1200);
-    if (/return Ok\(\(\)\)/.test(window.slice(0, 400))) noop.add(name);
-    if (/set_actor_property|send_stock_client_rpc|emit_queued_client_events|outbound\.push_back/.test(window)) outbound.add(name);
+    const braceIdx = runtimeSrc.indexOf("{", (m.index ?? 0) + m[0].length);
+    if (braceIdx === -1) continue;
+    const block = extractBalanced(runtimeSrc, braceIdx) ?? "";
+    if (OUTBOUND_TOKENS_RE.test(block)) outbound.add(name);
+    // A block whose body is solely `return Ok(());` is a genuine noop. A
+    // block that extracts args and delegates to a handler helper (e.g.
+    // `handle_place_structure_rpc`) is not: downstream category evidence
+    // decides its verdict, so it must not be pre-classified NOOP here.
+    else if (/^\{\s*return Ok\(\(\)\);\s*\}$/.test(block.trim())) noop.add(name);
   }
   return { noop, outbound };
+}
+
+export interface WorldToolsHandler {
+  mutates: boolean;
+  emitsEvent: boolean;
+  usesArgs: boolean;
+  body: string;
+}
+
+/**
+ * Parse `rpc_world_tools.rs` exact-name dispatch arms: `"Name" => { ... }`.
+ * An honestly-live arm must reference the extracted wire args (`args.`),
+ * mutate authoritative dispatcher state (`self.<map>` entry/insert/assign),
+ * and construct a typed `WorldToolsClientEvent` for outbound emission.
+ */
+export function extractWorldToolsHandlers(worldToolsSrc: string): Map<string, WorldToolsHandler> {
+  const out = new Map<string, WorldToolsHandler>();
+  for (const m of worldToolsSrc.matchAll(/"([A-Za-z0-9_]+)"\s*=>\s*\{/g)) {
+    const name = m[1] as string;
+    if (!name.startsWith("Server")) continue;
+    const braceIdx = worldToolsSrc.indexOf("{", m.index ?? 0);
+    const body = braceIdx === -1 ? "" : extractBalanced(worldToolsSrc, braceIdx) ?? "";
+    out.set(name, {
+      mutates: /self\.[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?\s*(?:=|\+=|\.insert\(|\.push\(|\.entry\()/.test(body),
+      emitsEvent: body.includes("WorldToolsClientEvent::"),
+      usesArgs: /\bargs\b/.test(body),
+      body,
+    });
+  }
+  return out;
+}
+
+export interface WorldToolsRuntime {
+  names: Set<string>;
+  usesArgs: boolean;
+  outbound: boolean;
+}
+
+/**
+ * Runtime evidence for the world-tools families: the exact-name
+ * `matches!(rpc_name, ...)` gate in `handle_world_tools_rpc` plus wire-arg
+ * extraction (`PropValue::Bool/Int/Float/Str/Object` reads) and a real
+ * outbound send (`send_stock_client_rpc`) in the same helper.
+ */
+export function extractWorldToolsRuntime(runtimeSrc: string): WorldToolsRuntime {
+  const body = extractFnBody(runtimeSrc, "handle_world_tools_rpc") ?? "";
+  const names = new Set<string>();
+  const mm = body.indexOf("matches!");
+  if (mm !== -1) {
+    const open = body.indexOf("(", mm);
+    const region = open === -1 ? "" : extractBalanced(body, open, "(", ")") ?? "";
+    for (const q of region.matchAll(/"([A-Za-z0-9_]+)"/g)) names.add(q[1] as string);
+  }
+  return {
+    names,
+    usesArgs: /PropValue::(Bool|Int32|Int64|Float|Double|Str|Object|Name)/.test(body),
+    outbound: body.includes("send_stock_client_rpc") || body.includes("set_actor_property"),
+  };
+}
+
+/**
+ * Honest `PendingRpc` evidence: a stock RPC earns `LIVE_WIRED` when its
+ * typed `RpcRouter` registration (in `net_bridge.rs`) actually reads wire
+ * args and queues a `PendingRpc::<Variant>`, AND the matching
+ * `PendingRpc::<Variant>` arm in `runtime.rs` emits a real outbound wire
+ * update (client RPC / property push / replication). The generic
+ * `PendingRpc::StockServerRpc` variant is excluded — those names are
+ * credited (or not) by the stock-dispatch paths above.
+ */
+export function extractPendingRpcLiveNames(netBridgeSrc: string, runtimeSrc: string): Set<string> {
+  // name -> variants whose registration reads args
+  const byName = new Map<string, Set<string>>();
+  for (const m of netBridgeSrc.matchAll(/\.register\s*\(/g)) {
+    const openParen = netBridgeSrc.indexOf("(", m.index ?? 0);
+    const call = extractBalanced(netBridgeSrc, openParen, "(", ")") ?? "";
+    const variants = [...call.matchAll(/PendingRpc::([A-Za-z0-9_]+)/g)]
+      .map((m) => m[1] as string)
+      .filter((v) => v !== "StockServerRpc");
+    if (!variants.length) continue;
+    const usesArgs = /\bargs\.(?:first|get|iter|len)\b|\bargs\[|match\s+args/.test(call);
+    if (!usesArgs) continue;
+    for (const q of call.matchAll(/"([A-Za-z0-9_]+)"/g)) {
+      const n = q[1] as string;
+      if (!n.startsWith("Server")) continue;
+      const set = byName.get(n) ?? new Set<string>();
+      for (const v of variants) set.add(v);
+      byName.set(n, set);
+    }
+  }
+  if (!byName.size) return new Set();
+  // variant -> runtime arm body emits outbound?
+  const armOutbound = new Map<string, boolean>();
+  for (const m of runtimeSrc.matchAll(/PendingRpc::([A-Za-z0-9_]+)(?:\s*\{[^}]*\})?\s*(?:\|[^=]*)?=>\s*\{/g)) {
+    const variant = m[1] as string;
+    const braceIdx = runtimeSrc.indexOf("{", (m.index ?? 0) + m[0].length - 1);
+    if (braceIdx === -1) continue;
+    const body = extractBalanced(runtimeSrc, braceIdx) ?? "";
+    if (OUTBOUND_TOKENS_RE.test(body)) armOutbound.set(variant, true);
+    else if (!armOutbound.has(variant)) armOutbound.set(variant, false);
+  }
+  const live = new Set<string>();
+  for (const [name, variants] of byName) {
+    for (const v of variants) if (armOutbound.get(v)) live.add(name);
+  }
+  return live;
 }
 
 const HARDCODED_RULES: Array<{ test: RegExp; token: RegExp; label: string }> = [
@@ -403,6 +521,9 @@ export interface ClassifyContext {
   preDispatch: Set<string>;
   runtimeNoop: Set<string>;
   runtimeOutbound: Set<string>;
+  worldTools: Map<string, WorldToolsHandler>;
+  worldToolsRuntime: WorldToolsRuntime;
+  pendingRpcLive: Set<string>;
   allServerSource: string;
 }
 
@@ -410,6 +531,7 @@ export function buildClassifyContext(input: {
   effectiveRpcs: EffectiveRpc[];
   netBridgeSrc: string;
   runtimeSrc: string;
+  worldToolsSrc?: string;
   allServerSource: string;
 }): ClassifyContext {
   const runtime = extractRuntimeSpecials(input.runtimeSrc);
@@ -421,6 +543,9 @@ export function buildClassifyContext(input: {
     preDispatch: extractPreDispatchNames(input.netBridgeSrc),
     runtimeNoop: runtime.noop,
     runtimeOutbound: runtime.outbound,
+    worldTools: extractWorldToolsHandlers(input.worldToolsSrc ?? ""),
+    worldToolsRuntime: extractWorldToolsRuntime(input.runtimeSrc),
+    pendingRpcLive: extractPendingRpcLiveNames(input.netBridgeSrc, input.runtimeSrc),
     allServerSource: input.allServerSource,
   };
 }
@@ -449,6 +574,49 @@ export function classifyRpc(cls: string, name: string, ctx: ClassifyContext): Rp
     if (rule.test.test(name) && rule.token.test(ctx.allServerSource)) {
       return done("HARDCODED_STUB", [rule.label]);
     }
+  }
+
+  // World-tools dispatcher (`rpc_world_tools.rs`): LIVE only when the
+  // exact-name arm mutates authoritative state from extracted wire args,
+  // constructs a typed outbound event, AND `runtime.rs` both gates the
+  // name in its stock-dispatch helper (with arg extraction) and emits a
+  // real outbound client RPC — or the name has a balanced runtime stock
+  // block emitting wire updates (e.g. `ServerRequestCreateNewPlayer`).
+  // A noop Router registration above still wins: the generic stock route
+  // never reaches the runtime for such names, so they stay dropped.
+  const wt = ctx.worldTools.get(name);
+  if (wt) {
+    const runtimeWired =
+      (ctx.worldToolsRuntime.names.has(name) && ctx.worldToolsRuntime.usesArgs && ctx.worldToolsRuntime.outbound) ||
+      ctx.runtimeOutbound.has(name);
+    // Wire-arg extraction is satisfied by the arm consuming `args` or by
+    // the runtime helper extracting typed PropValues for every gated name
+    // before dispatch (zero-param stock RPCs like `ServerShowMapOnly`
+    // legitimately consume none).
+    const argEvidence = wt.usesArgs || ctx.worldToolsRuntime.usesArgs;
+    if (wt.mutates && wt.emitsEvent && argEvidence && runtimeWired) {
+      return done("LIVE_WIRED", [
+        "rpc_world_tools.rs exact-name arm extracts typed wire args, mutates authoritative dispatcher state, and constructs a WorldToolsClientEvent",
+        "runtime.rs StockServerRpc world-tools dispatch extracts PropValues and sends outbound stock client RPC(s) (send_stock_client_rpc)",
+      ]);
+    }
+    if (wt.mutates && wt.emitsEvent) {
+      return done("STATE_ONLY", [
+        "rpc_world_tools.rs arm mutates dispatcher state and constructs an outbound event, but no runtime.rs stock-dispatch emission traced to this name",
+      ]);
+    }
+    return done("NOOP_OR_DROPPED", [
+      "rpc_world_tools.rs arm exists but does not both mutate state from wire args and construct an outbound WorldToolsClientEvent",
+    ]);
+  }
+
+  // Typed PendingRpc path: registration reads wire args -> runtime arm
+  // emits a real outbound wire update.
+  if (ctx.pendingRpcLive.has(name)) {
+    return done("LIVE_WIRED", [
+      "net_bridge.rs RpcRouter registration extracts wire args and queues a typed PendingRpc",
+      "runtime.rs PendingRpc arm emits outbound client RPC / replicated property updates (send_stock_client_rpc / set_actor_property / replication)",
+    ]);
   }
 
   const typedReal = ctx.registrations.real.has(name);
@@ -807,6 +975,7 @@ export function buildLedgerFromInputs(inputs: LedgerInputs, startedAt = Date.now
     effectiveRpcs: inputs.effectiveRpcs,
     netBridgeSrc: inputs.netBridgeSrc,
     runtimeSrc: inputs.runtimeSrc,
+    worldToolsSrc: inputs.serverFiles.find((f) => f.file.endsWith("rpc_world_tools.rs"))?.text ?? "",
     allServerSource,
   });
 
