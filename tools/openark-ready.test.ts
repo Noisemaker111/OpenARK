@@ -74,8 +74,13 @@ const gitOk = (cwd: string, args: string[]) => {
   if (r.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.out}`);
   return r.out.trim();
 };
+function localChildEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, LEFTHOOK: "0" };
+  delete env.COMPUTE_JOB_ID;
+  return env;
+}
 function readyCli(cwd: string, ...args: string[]) {
-  const r = spawnSync(process.execPath, [openarkScript, "ready", ...args], { cwd, encoding: "utf8", env: { ...process.env, LEFTHOOK: "0" } });
+  const r = spawnSync(process.execPath, [openarkScript, "ready", ...args], { cwd, encoding: "utf8", env: localChildEnv() });
   return { code: r.status ?? 1, out: `${r.stdout ?? ""}`, err: `${r.stderr ?? ""}` };
 }
 
@@ -252,7 +257,7 @@ describe("openark ready CLI on a real git repo", () => {
       gitOk(root, ["commit", "-qm", "worker"]);
 
       const r = spawnSync(process.execPath, [openarkScript, "ready", "--json", "--no-fetch"], {
-        cwd: root, encoding: "utf8", env: { ...process.env, LEFTHOOK: "0" }, timeout: REAL_GIT_MS,
+        cwd: root, encoding: "utf8", env: localChildEnv(), timeout: REAL_GIT_MS,
       });
       expect(r.status).toBe(1);
       const out = JSON.parse(r.stdout);
