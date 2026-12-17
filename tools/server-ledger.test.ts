@@ -333,11 +333,10 @@ describe("server-ledger real source mirrors", () => {
     }
   });
 
-  test("real net_bridge still has Other => 0 and empty-closure noop registrations", () => {
+  test("real net_bridge has zero empty-closure noop registrations", () => {
     expect(NET_BRIDGE).toContain("ServerRpcCategory::Other => 0");
     const regs = extractRegistrations(NET_BRIDGE);
-    expect(regs.noop.has("ServerSetSupressAdminIcon")).toBe(true);
-    expect(regs.noop.has("ServerStopWeaponFire")).toBe(false);
+    expect(regs.noop.size).toBe(0);
     expect(regs.real.has("ServerMove")).toBe(true);
   });
 });
@@ -360,12 +359,9 @@ describe("server-ledger real-repo smoke", () => {
     expect(byName.get("ServerRequestHexagonTrade")?.classification).toBe("LIVE_WIRED");
     expect(byName.get("Server_FireAbilityA")?.classification).toBe("LIVE_WIRED");
     expect(byName.get("ServerRequestCreateNewPlayer")?.classification).toBe("LIVE_WIRED");
-    // Honest remainder: the net_bridge Router still registers an empty
-    // closure for ServerSetSupressAdminIcon, which shadows the generic
-    // stock route, so the runtime never receives it — it stays dropped.
-    expect(byName.get("ServerSetSupressAdminIcon")?.classification).toBe("NOOP_OR_DROPPED");
-    // Layouts-only denominator also carries a few layout names with no
-    // live route; the PDB denominator (338) drops only the admin-icon RPC.
+    expect(byName.get("ServerSetSupressAdminIcon")?.classification).toBe("LIVE_WIRED");
+    // Layouts-only denominator carries only a handful of non-PDB aliases; PDB
+    // denominator (338) hits 0 NOOP_OR_DROPPED.
     expect(ledger.counts.NOOP_OR_DROPPED).toBeLessThanOrEqual(5);
     expect(byName.get("ServerUpdateLevelVisibility")?.classification).toBe("LIVE_WIRED");
     expect(byName.get("ServerStopWeaponFire")?.classification).toBe("LIVE_WIRED");
