@@ -1193,6 +1193,19 @@ fn load_map_physics_and_navmesh(
                 }
             }
             for sm in col.static_meshes {
+                // Stage 152-A: single-mesh rocks/boulders/stumps/driftwood/logs placed as
+                // static components are harvestable too, so feed their world translations
+                // into the same cooked foliage harvest index as instanced foliage.
+                if crate::gameplay_world::classify_harvest_mesh(&sm.mesh_path).is_some() {
+                    foliage_instances.push((
+                        sm.mesh_path.clone(),
+                        [
+                            sm.transform.translation.x,
+                            sm.transform.translation.y,
+                            sm.transform.translation.z,
+                        ],
+                    ));
+                }
                 let shape_opt = resolve_mesh_shape(vfs, &sm.mesh_path, &mut builder, &mut mesh_shape_cache);
                 if let Some(shape_id) = shape_opt
                     && builder.add_body(shape_id, sm.transform, sm.filter, next_user_id)

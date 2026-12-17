@@ -177,7 +177,17 @@ pub fn extract_package_collision(pkg_bytes: &[u8]) -> Result<PackageCollision, S
                     out.static_meshes.push(sm);
                 }
             }
-            "InstancedStaticMeshComponent" | "HierarchicalInstancedStaticMeshComponent" => {
+            // `InstancedStaticMeshComponent` and every UE 4.5 foliage subclass
+            // (`HierarchicalInstancedStaticMeshComponent`, `FoliageInstancedStaticMeshComponent`,
+            // `ShooterInstancedFoliageMeshComponent`, ...). All share the mesh asset ref,
+            // component transform, collision profile and `PerInstanceSMData` bulk layout.
+            c if c == "InstancedStaticMeshComponent"
+                || c == "HierarchicalInstancedStaticMeshComponent"
+                || c == "FoliageInstancedStaticMeshComponent"
+                || c == "ShooterInstancedFoliageMeshComponent"
+                || c.ends_with("InstancedStaticMeshComponent")
+                || c.ends_with("InstancedFoliageMeshComponent") =>
+            {
                 match decode_instanced_mesh_component(&pkg, pkg_bytes, exp) {
                     Ok(Some(group)) => out.instanced_meshes.push(group),
                     Ok(None) => {}
@@ -445,11 +455,27 @@ fn decode_instanced_mesh_component(
         return Ok(None);
     }
     let mesh_path = resolve_asset_path(pkg, mesh_idx);
-    let component_transform = if let Some(ctw) = find_struct_prop(pkg, props, "ComponentToWorld") {
+    let mut component_transform = if let Some(ctw) = find_struct_prop(pkg, props, "ComponentToWorld") {
         parse_transform_props(pkg, ctw)
     } else {
-        parse_component_transform(pkg, props)
+        let local = parse_component_transform(pkg, props);
+        // Cooked foliage meshes often omit `ComponentToWorld` and carry a zero
+        // `RelativeLocation` on the component, with the real placement on the outer actor's
+        // root component (`InstancedFoliageActor` / `StaticMeshActor`). Compose that parent
+        // so world coordinates are never silently pinned to the origin.
+        let relative_missing_or_zero = find_vec3_prop(pkg, props, "RelativeLocation")
+            .is_none_or(|v| v.len_sq() < 1e-6);
+        if relative_missing_or_zero
+            && let Some(parent) = outer_actor_transform(pkg, pkg_bytes, exp)
+        {
+            local.compose(parent)
+        } else {
+            local
+        }
     };
+    if !component_transform.translation.is_finite() {
+        component_transform.translation = Vec3::ZERO;
+    }
     let filter = find_struct_prop(pkg, props, "BodyInstance")
         .map(|bi| parse_body_instance_filter(pkg, bi, CollisionFilter::block_all()))
         .unwrap_or_else(CollisionFilter::block_all);
@@ -458,35 +484,21 @@ fn decode_instanced_mesh_component(
     //   UStaticMeshComponent::Serialize writes LODData count (u32, typically 0),
     //   followed by PerInstanceSMData.BulkSerialize: elem_size (i32 = 80), count (i32),
     //   count * 80 bytes (64B FMatrix + 8B LightmapUVBias + 8B ShadowmapUVBias).
+    // Foliage subclasses can serialize extra native fields before the bulk header, so when the
+    // leading word is neither 0 nor 80 scan the first 64 aligned bytes for a valid header.
     let mut instances = Vec::new();
-    let native = body.native;
-    if native.len() >= 12 {
-        let mut r = Reader::new(native);
-        // Skip UStaticMeshComponent LODData count if leading u32 == 0 and next u32 == 80.
-        let first = r.i32()?;
-        let (elem_size, count) = if first == 0 && r.remaining() >= 8 {
-            let es = r.i32()?;
-            let cnt = r.i32()?;
-            (es, cnt)
-        } else {
-            let cnt = r.i32()?;
-            (first, cnt)
-        };
-        if elem_size == 80 && count > 0 {
-            let count = count as usize;
-            if r.remaining() >= count * 80 {
-                instances.reserve(count);
-                for _ in 0..count {
-                    let mut m = [[0.0f32; 4]; 4];
-                    for row in &mut m {
-                        for cell in row {
-                            *cell = r.f32()?;
-                        }
-                    }
-                    let _uvs = r.bytes(16)?; // LightmapUVBias + ShadowmapUVBias
-                    instances.push(Transform::from_ue_matrix(m));
+    if let Some((data_offset, count)) = find_per_instance_sm_data(body.native) {
+        let mut r = Reader::new(&body.native[data_offset..]);
+        instances.reserve(count);
+        for _ in 0..count {
+            let mut m = [[0.0f32; 4]; 4];
+            for row in &mut m {
+                for cell in row {
+                    *cell = r.f32()?;
                 }
             }
+            let _uvs = r.bytes(16)?; // LightmapUVBias + ShadowmapUVBias
+            instances.push(Transform::from_ue_matrix(m));
         }
     }
 
@@ -497,6 +509,114 @@ fn decode_instanced_mesh_component(
         filter,
         instances,
     }))
+}
+
+/// Locates `PerInstanceSMData.BulkSerialize`'s `(data_offset, count)` inside the component's
+/// native tail. Keeps the verified `(0, 80, count)` and `(80, count)` fast paths and otherwise
+/// scans the first 64 bytes (4-byte aligned) for a validated `(80, count)` header whose payload
+/// fits in `native`.
+fn find_per_instance_sm_data(native: &[u8]) -> Option<(usize, usize)> {
+    const ELEM_SIZE: i32 = 80;
+    let read_i32 = |off: usize| -> Option<i32> {
+        native
+            .get(off..off + 4)
+            .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let fits = |header_off: usize, count: usize| -> bool {
+        count
+            .checked_mul(ELEM_SIZE as usize)
+            .and_then(|bytes| header_off.checked_add(8)?.checked_add(bytes))
+            .is_some_and(|end| end <= native.len())
+    };
+    let header_at = |off: usize| -> Option<(usize, usize)> {
+        let elem_size = read_i32(off)?;
+        let count = read_i32(off + 4)?;
+        if elem_size != ELEM_SIZE || count < 0 {
+            return None;
+        }
+        let count = usize::try_from(count).ok()?;
+        fits(off, count).then_some((off + 8, count))
+    };
+
+    if native.len() >= 8 {
+        let first = read_i32(0)?;
+        if first == ELEM_SIZE {
+            return header_at(0);
+        }
+        if first == 0
+            && native.len() >= 12
+            && read_i32(4) == Some(ELEM_SIZE)
+        {
+            return header_at(4);
+        }
+    }
+    let max_off = 64usize.min(native.len().saturating_sub(8));
+    let mut off = 4;
+    while off <= max_off {
+        if let Some(found) = header_at(off) {
+            return Some(found);
+        }
+        off += 4;
+    }
+    None
+}
+
+/// Reads the outer actor's world transform when an instanced component has no
+/// `ComponentToWorld`: checks the actor's own transform/root component pointer and, as a
+/// fallback, child `SceneComponent`s carrying `RelativeLocation`.
+fn outer_actor_transform(pkg: &Package, pkg_bytes: &[u8], exp: &Export) -> Option<Transform> {
+    let outer_idx = usize::try_from(exp.outer.checked_sub(1)?).ok()?;
+    let outer_exp = pkg.exports.get(outer_idx)?;
+    if std::ptr::eq(outer_exp, exp) {
+        return None;
+    }
+    let props_transform = |props: &Props| -> Option<Transform> {
+        if let Some(ctw) = find_struct_prop(pkg, props, "ComponentToWorld") {
+            return Some(parse_transform_props(pkg, ctw));
+        }
+        if find_vec3_prop(pkg, props, "RelativeLocation").is_some() {
+            return Some(parse_component_transform(pkg, props));
+        }
+        None
+    };
+    if let Ok(data) = pkg.export_data(pkg_bytes, outer_exp)
+        && let Ok(body) = pkg.read_body(data, outer_exp.class, outer_exp.object_flags)
+        && let Some(props) = &body.props
+    {
+        if let Some(t) = props_transform(props) {
+            return Some(t);
+        }
+        if let Some(root_idx) = find_object_prop(pkg, props, "RootComponent")
+            && root_idx > 0
+            && let Some(root_exp) = pkg.exports.get((root_idx - 1) as usize)
+            && !std::ptr::eq(root_exp, exp)
+            && let Ok(rdata) = pkg.export_data(pkg_bytes, root_exp)
+            && let Ok(rbody) = pkg.read_body(rdata, root_exp.class, root_exp.object_flags)
+            && let Some(rprops) = &rbody.props
+            && let Some(t) = props_transform(rprops)
+        {
+            return Some(t);
+        }
+    }
+    // Fallback: a sibling child scene component of the same outer actor.
+    for child in &pkg.exports {
+        if child.outer != exp.outer || std::ptr::eq(child, exp) {
+            continue;
+        }
+        let cls = pkg.class_of(child);
+        let lower = cls.to_ascii_lowercase();
+        if !lower.contains("scenecomponent") && !lower.contains("rootcomponent") {
+            continue;
+        }
+        if let Ok(cdata) = pkg.export_data(pkg_bytes, child)
+            && let Ok(cbody) = pkg.read_body(cdata, child.class, child.object_flags)
+            && let Some(cprops) = &cbody.props
+            && let Some(t) = props_transform(cprops)
+        {
+            return Some(t);
+        }
+    }
+    None
 }
 
 fn parse_agg_geom(pkg: &Package, ag: &Props) -> AggregateGeom {
