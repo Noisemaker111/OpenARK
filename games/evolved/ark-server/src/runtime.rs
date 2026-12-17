@@ -1046,11 +1046,16 @@ impl BootedServer {
             }
             let _ = fired_bp_timers;
 
-            // Stage 88.46: step the full-parity subsystem dispatchers (crafting
-            // queues/spoil, turrets, combat reloads/projectiles, maturation,
-            // cryopod charge) — empty at idle, so this is ~free when unused.
+            // Stage 150-B: unified full-parity subsystem tick (1 Hz power/water BFS
+            // + container spoilage + decay, every-tick crafting queues, turrets,
+            // combat reloads/projectiles/torpor/buffs, breeding/incubation/cryo).
             if let Some(ref mut net) = self.network {
-                net.live.tick_live_subsystems(dt_f32, sim_now);
+                let _ = crate::live_world_sync::tick_live_subsystems(
+                    &mut net.live,
+                    &mut self.world,
+                    dt_f32,
+                    sim_now,
+                );
                 // Stage 88.47: encode queued typed client events (inventory/structure/
                 // combat/dino-cluster/BP notifications) onto real wire RPCs per client.
                 let conns: Vec<u32> = net.player_guids.keys().copied().collect();

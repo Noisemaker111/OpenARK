@@ -2187,9 +2187,8 @@ impl LiveDispatchers {
 /// Stage 150-B one-line runtime entry: builds real live turret targets from
 /// the combat registry + tracked dinos (dead and origin-unknown excluded,
 /// same-team/range/targeting filtering stays inside `Turret::tick`) and runs
-/// [`LiveDispatchers::tick_all_subsystems`]. The legacy
-/// `LiveDispatchers::tick_live_subsystems` in `net_bridge.rs` remains the
-/// runtime's current call site until Stage 150-A swaps it for this entry.
+/// [`LiveDispatchers::tick_all_subsystems`] (wired into `runtime.rs`'s live
+/// tick loop).
 pub fn tick_live_subsystems(
     live: &mut LiveDispatchers,
     world: &mut World,
