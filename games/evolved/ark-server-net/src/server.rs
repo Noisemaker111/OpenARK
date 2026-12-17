@@ -650,7 +650,7 @@ impl DedicatedNetServer {
         self.set_actor_property(character, "ReplicatedMovementMode", PropValue::Byte(1));
         self.set_actor_property(character, "bIsSleeping", PropValue::Bool(false));
         self.set_actor_property(character, "bIsDead", PropValue::Bool(false));
-        self.set_actor_property(character, "bPlaySpawnAnim", PropValue::Bool(false));
+        self.set_actor_property(character, "bPlaySpawnAnim", PropValue::Bool(true));
         self.set_actor_property(character, "bPlayFirstSpawnAnim", PropValue::Bool(false));
         self.set_actor_property(character, "bIsConnected", PropValue::Bool(true));
         self.set_actor_property(
@@ -674,6 +674,41 @@ impl DedicatedNetServer {
         self.set_actor_property(character, "ReplicatedCurrentTorpor", PropValue::Float(0.0));
         self.set_actor_property(character, "ReplicatedMaxTorpor", PropValue::Float(200.0));
         self.set_actor_property(character, "PlayerName", PropValue::Str(cfg.player_name.clone()));
+        // Stock post-join `APlayerPawnTest_Male_C` identity/appearance fields. `set_actor_property`
+        // silently no-ops on properties absent from the class RepLayout.
+        self.set_actor_property(
+            character,
+            "PlatformProfileName",
+            PropValue::Str(cfg.player_name.clone()),
+        );
+        self.set_actor_property(
+            character,
+            "UniqueNetIdTypeHash",
+            PropValue::UInt32(cfg.steam_id as u32),
+        );
+        self.set_actor_property(character, "PercentOfFullFacialHairGrowth", PropValue::Float(0.0));
+        self.set_actor_property(character, "PercentOfFullHeadHairGrowth", PropValue::Float(0.0));
+        self.set_actor_property(
+            character,
+            "UploadEarliestValidTime",
+            PropValue::Double(self.sim_time),
+        );
+        // Default body-color linear slots 0..=2 matching stock's
+        // `FLinearColor` defaults (`[3]` stays at its Replicated class default).
+        const DEFAULT_BODY_COLORS: [(&str, [f32; 4]); 3] = [
+            ("", [0.9, 1.0, 1.0, 1.0]),
+            ("[1]", [0.31, 0.192, 0.16, 1.0]),
+            ("[2]", [0.08, 0.08152, 0.055545, 1.0]),
+        ];
+        for (suffix, [r, g, b, a]) in DEFAULT_BODY_COLORS {
+            for (channel, value) in [("R", r), ("G", g), ("B", b), ("A", a)] {
+                self.set_actor_property(
+                    character,
+                    &format!("BodyColors.{channel}{suffix}"),
+                    PropValue::Float(value),
+                );
+            }
+        }
 
         // Populate attached subobjects (`UPrimalCharacterStatusComponent`, `UPrimalInventoryComponent`,
         // `UCharacterMovementComponent`).
@@ -719,6 +754,13 @@ impl DedicatedNetServer {
         for (prop, val) in cur_stats {
             self.set_subobject_property(character, status_component, prop, PropValue::Float(val));
         }
+        // Stock post-join temperature status state (`EPrimalCharacterStatusState` index 6).
+        self.set_subobject_property(
+            character,
+            status_component,
+            "CurrentStatusStates[6]",
+            PropValue::Int8(-2),
+        );
 
         self.set_subobject_property(character, inventory_component, "bIsActive", PropValue::Bool(true));
         self.set_subobject_property(character, inventory_component, "bReplicates", PropValue::Bool(true));
@@ -771,12 +813,31 @@ impl DedicatedNetServer {
             PropValue::Float(0.0),
             PropValue::Bool(false),
         ]);
+        // Stock post-join bandwidth/voice handshake sequence.
+        let _ = self.send_client_rpc(cid, pc, "ClientCapBandwidth", &[PropValue::Int32(1_000_000)]);
+        let _ = self.send_client_rpc(cid, pc, "ClientVoiceHandshakeComplete", &[]);
+        let _ = self.send_client_rpc(cid, pc, "ClientEnableNetworkVoice", &[PropValue::Bool(false)]);
         let _ = self.send_client_rpc(
             cid,
             pc,
             "ClientSetViewTarget",
             &[PropValue::Object(character), default_transition],
         );
+        let _ = self.send_client_rpc(
+            cid,
+            pc,
+            "ClientNotifyRespawned",
+            &[PropValue::Object(character), PropValue::Bool(true)],
+        );
+        // Stock sends this on the possessed pawn actor (`AShooterCharacter`).
+        if self
+            .net_caches
+            .get("ShooterCharacter")
+            .and_then(|cache| cache.index_of("ClientClearTribeRequest"))
+            .is_some()
+        {
+            let _ = self.send_client_rpc(cid, character, "ClientClearTribeRequest", &[]);
+        }
         if let Err(e) = self.send_client_rpc(cid, pc, "ClientRestart", &[PropValue::Object(character)]) {
             eprintln!("[openark-net] ClientRestart failed for cid={cid}: {e}");
         }
@@ -800,7 +861,12 @@ impl DedicatedNetServer {
             eprintln!("[openark-net] ClientGameStarted failed for cid={cid}: {e}");
         }
         let _ = self.send_client_rpc(cid, pc, "ClientStartOnlineGame", &[]);
-        let _ = self.send_client_rpc(cid, pc, "ClientEnableNetworkVoice", &[PropValue::Bool(true)]);
+        let _ = self.send_client_rpc(
+            cid,
+            pc,
+            "ClientSendFolderData",
+            &[PropValue::Object(inventory_component), PropValue::Array(Vec::new())],
+        );
 
         Ok(PostJoinPlayerGuids {
             player_controller: pc,
@@ -1792,7 +1858,68 @@ impl DedicatedNetServer {
     }
 
     /// Sends a Server -> Client RPC on `actor_guid` to `connection_id`.
+    ///
+    /// `ClientRefreshDinoOrderGroup` expands into stock's complete 20-group refresh
+    /// (`groupIndex = 0..=19`, `UseCurrentlySelectedGroup = 0`) with clean empty group
+    /// data (`["", [], []]`) whenever no real dino group data is supplied, never the old
+    /// fabricated `"Group N"` / `"Dino N"` labels.
     pub fn send_client_rpc(
+        &mut self,
+        connection_id: u32,
+        actor_guid: NetworkGuid,
+        func_name: &str,
+        args: &[PropValue],
+    ) -> Result<(), String> {
+        if func_name == "ClientRefreshDinoOrderGroup" {
+            let empty_group = PropValue::Struct(vec![
+                PropValue::Str(String::new()),
+                PropValue::Array(Vec::new()),
+                PropValue::Array(Vec::new()),
+            ]);
+            // Preserve a supplied group only when it is real data; reject the old
+            // fabricated `"Group N"` / `"Dino N"` labels and emit every empty slot cleanly.
+            let supplied = match (args.first(), args.get(1)) {
+                (Some(PropValue::Int32(idx)), Some(data @ PropValue::Struct(fields)))
+                    if (0..20).contains(idx) =>
+                {
+                    let mut fake = matches!(
+                        fields.first(),
+                        Some(PropValue::Str(name)) if name.starts_with("Group ")
+                    );
+                    if let Some(PropValue::Array(ids)) = fields.get(2) {
+                        for entry in ids {
+                            if let PropValue::Struct(entry_fields) = entry
+                                && matches!(
+                                    entry_fields.get(2),
+                                    Some(PropValue::Str(name)) if name.starts_with("Dino ")
+                                )
+                            {
+                                fake = true;
+                            }
+                        }
+                    }
+                    (!fake).then(|| (*idx, data.clone()))
+                }
+                _ => None,
+            };
+            for group_index in 0..20 {
+                let group_data = match &supplied {
+                    Some((idx, data)) if *idx == group_index => data.clone(),
+                    _ => empty_group.clone(),
+                };
+                self.send_client_rpc_raw(
+                    connection_id,
+                    actor_guid,
+                    func_name,
+                    &[PropValue::Int32(group_index), group_data, PropValue::Int32(0)],
+                )?;
+            }
+            return Ok(());
+        }
+        self.send_client_rpc_raw(connection_id, actor_guid, func_name, args)
+    }
+
+    fn send_client_rpc_raw(
         &mut self,
         connection_id: u32,
         actor_guid: NetworkGuid,

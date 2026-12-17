@@ -1656,13 +1656,88 @@ impl RpcRouter {
         ctx: &RpcContext,
         rpc: &DecodedRpc,
     ) -> Result<bool, String> {
-        if let Some(h) = self.handlers.get(&(class_name.to_string(), rpc.function_name.clone())) {
-            h(ctx, &rpc.args)?;
-            Ok(true)
-        } else {
-            Ok(false)
+        let func_name = rpc.function_name.clone();
+        let run = |name: &str| -> Option<Result<(), String>> {
+            self.handlers
+                .get(&(name.to_string(), func_name.clone()))
+                .map(|h| h(ctx, &rpc.args))
+        };
+        if let Some(res) = run(class_name) {
+            res?;
+            return Ok(true);
         }
+
+        // Walk the stock `gen_layouts` `super_class` chain (handles subclass names such as
+        // `ShooterWeapon_Melee` falling back to the `ShooterWeapon` handler).
+        let mut guard = 0usize;
+        let mut cur = crate::gen_layouts::find_gen_class(class_name).and_then(|c| c.super_class);
+        while let Some(parent) = cur {
+            guard += 1;
+            if guard > 64 {
+                break;
+            }
+            let Some(spec) = crate::gen_layouts::find_gen_class(parent) else {
+                break;
+            };
+            if spec.short_name != class_name
+                && let Some(res) = run(spec.short_name)
+            {
+                res?;
+                return Ok(true);
+            }
+            cur = spec.super_class;
+        }
+
+        // Blueprint subclasses (`WeapFists_C`, ...) are not in `gen_layouts`; fall back to
+        // their native root class handler.
+        for candidate in blueprint_parent_candidates(class_name) {
+            if let Some(res) = run(candidate) {
+                res?;
+                return Ok(true);
+            }
+            // Continue up the candidate's own native super chain.
+            let mut cur = crate::gen_layouts::find_gen_class(candidate).and_then(|c| c.super_class);
+            let mut hops = 0usize;
+            while let Some(parent) = cur {
+                hops += 1;
+                if hops > 64 {
+                    break;
+                }
+                let Some(spec) = crate::gen_layouts::find_gen_class(parent) else {
+                    break;
+                };
+                if let Some(res) = run(spec.short_name) {
+                    res?;
+                    return Ok(true);
+                }
+                cur = spec.super_class;
+            }
+        }
+        Ok(false)
     }
+}
+
+/// Native parent-class candidates for cooked Blueprint subclasses that have no
+/// `gen_layouts` spec entry (e.g. `WeapFists_C` -> `ShooterWeapon`).
+fn blueprint_parent_candidates(class_name: &str) -> Vec<&'static str> {
+    let lower = class_name.to_ascii_lowercase();
+    let mut out = Vec::new();
+    if lower.starts_with("weap") || lower.contains("weapon") {
+        out.push("ShooterWeapon");
+    }
+    if lower.contains("primalstructure") || lower.contains("structure") {
+        out.push("PrimalStructure");
+    }
+    if lower.contains("playercontroller") {
+        out.push("ShooterPlayerController");
+    }
+    if lower.contains("playerpawn") || lower.contains("shootercharacter") {
+        out.push("ShooterCharacter");
+    }
+    if lower.contains("dino") || lower.contains("character_bp") {
+        out.push("Dino_Character_BP_C");
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
