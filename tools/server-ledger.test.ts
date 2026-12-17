@@ -9,8 +9,11 @@ import {
   classifyRpc,
   classifyServerRpcName,
   extractCategoryArms,
+  extractPendingRpcLiveNames,
   extractPreDispatchNames,
   extractRegistrations,
+  extractWorldToolsHandlers,
+  extractWorldToolsRuntime,
   formatScoreboard,
   parseExplicitOther,
   parseGenFields,
@@ -82,6 +85,11 @@ fn bind(udp: &mut Udp) {
         q.lock().push_back(PendingRpc::ServerSetRunning { running });
         Ok(())
     });
+    udp.net.rpc_router.register("ShooterPlayerController", "ServerWidgetChat", move |ctx, args| {
+        let text = match args.first() { Some(PropValue::Str(s)) => s.clone(), _ => String::new() };
+        q.lock().push_back(PendingRpc::ServerWidgetChat { connection_id: ctx.connection_id, text });
+        Ok(())
+    });
     for dino_class in ["PrimalDinoCharacter"] {
         udp.net.rpc_router.register(dino_class, "ServerSetRunning", move |_ctx, _args| Ok(()));
     }
@@ -94,6 +102,43 @@ fn handle(rpc_name: String) {
     if rpc_name == "ServerSetViewingInventory" {
         net.udp.net.set_actor_property(g, "bIsViewingInventory", PropValue::Bool(viewing));
     }
+    match rpc {
+        PendingRpc::ServerWidgetChat { connection_id, text } => {
+            let _ = net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientMessage", &[PropValue::Str(text)]);
+        }
+        _ => {}
+    }
+}
+`;
+
+const SYNTH_WORLD_TOOLS = `
+impl WorldToolsDispatcher {
+    pub fn dispatch(&mut self, rpc_name: &str, connection_id: u32, args: &WorldToolsArgs) -> Vec<WorldToolsClientEvent> {
+        match rpc_name {
+            "ServerWidgetHonk" => {
+                let st = self.gear.entry(connection_id).or_default();
+                st.honks += 1;
+                st.mode = args.int_value;
+                vec![WorldToolsClientEvent::Honked { count: st.honks }]
+            }
+            "ServerWidgetSilent" => {
+                let _observed = args.flag;
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+`;
+
+const SYNTH_RUNTIME_WT = SYNTH_RUNTIME + `
+fn handle_world_tools_rpc(net: &mut NetworkRuntime, connection_id: u32, rpc_name: &str, args: &[PropValue]) -> bool {
+    if !matches!(rpc_name, "ServerWidgetHonk" | "ServerWidgetSilent") { return false; }
+    let flag = matches!(args.first(), Some(PropValue::Bool(true)));
+    let int_value = match args.get(1) { Some(PropValue::Int32(v)) => *v, _ => 0 };
+    let _ = (flag, int_value);
+    let _ = net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientMessage", &[]);
+    true
 }
 `;
 
@@ -101,7 +146,7 @@ function rpc(cls: string, name: string): EffectiveRpc {
   return { cls, name, idx: 0, flags: 0, params: [], src: "gen" };
 }
 
-function synthCtx(extraLayoutNames: string[] = []) {
+function synthCtx(extraLayoutNames: string[] = [], worldToolsSrc = "", runtimeSrc: string = SYNTH_RUNTIME) {
   const layoutNames = [
     "ServerSplitItemStack",
     "ServerCraftItem",
@@ -123,7 +168,8 @@ function synthCtx(extraLayoutNames: string[] = []) {
   return buildClassifyContext({
     effectiveRpcs: layoutNames.map((n) => rpc("ShooterPlayerController", n)),
     netBridgeSrc: SYNTH_NET_BRIDGE,
-    runtimeSrc: SYNTH_RUNTIME,
+    runtimeSrc,
+    worldToolsSrc,
     allServerSource: "pub fn craft_item_by_class() { let recipe = survival_recipe_for(target)?; }",
   });
 }
@@ -170,6 +216,36 @@ describe("server-ledger synthetic classification", () => {
     expect(classifyRpc("ShooterPlayerState", "ServerRequestMySpawnPoints", ctx).classification).toBe("LIVE_WIRED");
     expect(classifyRpc("ShooterPlayerController", "ServerMultiUse", ctx).classification).toBe("LIVE_WIRED");
     expect(classifyRpc("ShooterPlayerController", "ServerStartWeaponFire", ctx).classification).toBe("LIVE_WIRED");
+  });
+
+  test("LIVE_WIRED via PendingRpc evidence: registration reads args, runtime arm sends outbound", () => {
+    expect(ctx.pendingRpcLive.has("ServerWidgetChat")).toBe(true);
+    const v = classifyRpc("ShooterPlayerController", "ServerWidgetChat", synthCtx(["ServerWidgetChat"]));
+    expect(v.classification).toBe("LIVE_WIRED");
+    expect(v.evidence[0]).toContain("PendingRpc");
+    expect(extractPendingRpcLiveNames("", SYNTH_RUNTIME).size).toBe(0);
+  });
+
+  test("LIVE_WIRED via world-tools evidence only when arm mutates+emits and runtime helper sends; silent arm stays dropped", () => {
+    const wtCtx = synthCtx(["ServerWidgetHonk", "ServerWidgetSilent"], SYNTH_WORLD_TOOLS, SYNTH_RUNTIME_WT);
+    const handlers = extractWorldToolsHandlers(SYNTH_WORLD_TOOLS);
+    expect(handlers.get("ServerWidgetHonk")?.mutates).toBe(true);
+    expect(handlers.get("ServerWidgetHonk")?.emitsEvent).toBe(true);
+    expect(handlers.get("ServerWidgetHonk")?.usesArgs).toBe(true);
+    expect(handlers.get("ServerWidgetSilent")?.emitsEvent).toBe(false);
+    const rt = extractWorldToolsRuntime(SYNTH_RUNTIME_WT);
+    expect(rt.names.has("ServerWidgetHonk")).toBe(true);
+    expect(rt.usesArgs).toBe(true);
+    expect(rt.outbound).toBe(true);
+
+    const live = classifyRpc("ShooterPlayerController", "ServerWidgetHonk", wtCtx);
+    expect(live.classification).toBe("LIVE_WIRED");
+    expect(live.evidence[0]).toContain("rpc_world_tools.rs");
+    expect(classifyRpc("ShooterPlayerController", "ServerWidgetSilent", wtCtx).classification).toBe("NOOP_OR_DROPPED");
+
+    // Without the runtime helper emission the same arm degrades to STATE_ONLY.
+    const noRt = synthCtx(["ServerWidgetHonk"], SYNTH_WORLD_TOOLS, SYNTH_RUNTIME);
+    expect(classifyRpc("ShooterPlayerController", "ServerWidgetHonk", noRt).classification).toBe("STATE_ONLY");
   });
 
   test("HARDCODED_STUB: CraftItem via survival_recipe_for", () => {
@@ -275,9 +351,22 @@ describe("server-ledger real-repo smoke", () => {
     expect(sum).toBe(ledger.totalServerRpcs);
 
     const byName = new Map(ledger.rpcs.map((r) => [r.name, r]));
-    // Other => 0 no-ops exist today (names classifying Other with no typed route).
-    expect(ledger.counts.NOOP_OR_DROPPED).toBeGreaterThan(0);
-    expect(byName.get("ServerToggleAILogging")?.classification).toBe("NOOP_OR_DROPPED");
+    // Convert-Once Wave 2 Track C: the former Other=>0 world-tools families
+    // are dispatched through rpc_world_tools.rs + runtime.rs stock dispatch.
+    expect(byName.get("ServerToggleAILogging")?.classification).toBe("LIVE_WIRED");
+    expect(byName.get("ServerActivate")?.classification).toBe("LIVE_WIRED");
+    expect(byName.get("ServerSendNextChunk")?.classification).toBe("LIVE_WIRED");
+    expect(byName.get("ServerCharacterUploadWithItems_FinishAndCreateCharacter")?.classification).toBe("LIVE_WIRED");
+    expect(byName.get("ServerRequestHexagonTrade")?.classification).toBe("LIVE_WIRED");
+    expect(byName.get("Server_FireAbilityA")?.classification).toBe("LIVE_WIRED");
+    expect(byName.get("ServerRequestCreateNewPlayer")?.classification).toBe("LIVE_WIRED");
+    // Honest remainder: the net_bridge Router still registers an empty
+    // closure for ServerSetSupressAdminIcon, which shadows the generic
+    // stock route, so the runtime never receives it — it stays dropped.
+    expect(byName.get("ServerSetSupressAdminIcon")?.classification).toBe("NOOP_OR_DROPPED");
+    // Layouts-only denominator also carries a few layout names with no
+    // live route; the PDB denominator (338) drops only the admin-icon RPC.
+    expect(ledger.counts.NOOP_OR_DROPPED).toBeLessThanOrEqual(5);
     expect(byName.get("ServerUpdateLevelVisibility")?.classification).toBe("LIVE_WIRED");
     expect(byName.get("ServerStopWeaponFire")?.classification).toBe("LIVE_WIRED");
     // Live routes are not inflated to 100%.
