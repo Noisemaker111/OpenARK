@@ -24,7 +24,7 @@ use ark_gameplay::{DeterministicRng, Rotator as GpRotator, ServerRules, Vec3 as 
 use ark_handover::parity_probe::{DINO_FLAG_FLYER, DINO_FLAG_WATER, META_FLAGS_PREFIX};
 use ark_mods_runtime::ModRuntime;
 use ark_mods_runtime::ini::ServerConfig;
-use ark_mods_runtime::profiles::{ArkProfile, ArkTribe, StrProperty};
+use ark_mods_runtime::profiles::{ArkProfile, ArkTribe, StrProps, StrProperty};
 use ark_movement::collision::CollisionQuery;
 use ark_movement::component::CharacterMovement;
 use ark_movement::config::{MovementConfig, NetworkConfig};
@@ -95,6 +95,40 @@ pub struct LivePlayer {
     pub server_moves_corrected: u64,
     pub is_running: bool,
     pub move_diag_logged: u8,
+    /// Total thermal insulation against cold: saved `LastHypothermalCharacterInsulationValue`
+    /// plus Fortitude (`max_values[TemperatureFortitude] * 2.29`), matching stock replication.
+    pub hypo_insulation: f32,
+    /// Total thermal insulation against heat: saved `LastHyperthermalCharacterInsulationValue`
+    /// plus Fortitude (`max_values[TemperatureFortitude] * 2.30`), matching stock replication.
+    pub hyper_insulation: f32,
+    /// In-character name from `.arkprofile` `PlayerCharacterName` (e.g. `"Human"`),
+    /// falling back to the connection `player_name`.
+    pub character_name: String,
+    /// Platform profile (Steam persona) name, e.g. `"Jon"` — `.arkprofile` `PlayerName`
+    /// when present, else the connection `player_name`.
+    pub platform_profile_name: String,
+    /// Saved pawn `BodyColors[0..3]` (`LinearColor` RGBA), defaulting to stock skin tones.
+    pub body_colors: [[f32; 4]; 3],
+    /// Saved pawn `PercentOfFullFacialHairGrowth` (default `0.25`).
+    pub facial_hair_growth: f32,
+    /// Saved pawn `PercentOfFullHeadHairGrowth` (default `0.25`).
+    pub head_hair_growth: f32,
+    /// All `bIsEngram == true` items belonging to this survivor's saved inventory,
+    /// as `(item class, saved item id)`.
+    pub saved_engram_items: Vec<(String, u64)>,
+    /// `PlayerState_TotalEngramPoints` from `.arkprofile` (`0` for fresh survivors).
+    pub total_engram_points: i32,
+    /// `PlayerState_PurchasedEngramPoints` from `.arkprofile`.
+    pub purchased_engram_points: i32,
+    /// `SpawnDayNumber` from `.arkprofile` when present, else the live `GameplayWorld::day_number`.
+    pub spawn_day_number: i32,
+    /// `SpawnDayTime` from `.arkprofile` when present, else the live world day time.
+    pub spawn_day_time: f32,
+    /// Live item id of the restored equipped weapon, resolved by matching the saved
+    /// pawn `CurrentWeapon` reference to an inventory item's `AssociatedWeapon`.
+    pub restored_weapon_item_id: Option<u64>,
+    /// Hotbar slot -> item class for slots `0..10` occupied in the saved inventory.
+    pub default_slot_classes: [Option<String>; 10],
 }
 
 /// Stock fresh-survivor inventory: only the Specimen Implant (`PrimalItem_StartingNote_C`,
@@ -511,6 +545,39 @@ pub struct RestoredPlayerState {
     pub items: Vec<(PrimalItem, Option<u8>, Option<f32>)>,
     pub equipped: Vec<(PrimalItem, ObjectId, Option<f32>)>,
     pub item_world_ids: Vec<(u64, ObjectId)>,
+    /// Exact saved `CurrentStatusValues[0..12]` from the pawn's status component
+    /// (Food/Water/Health/Stamina/...), applied after `rescale_all_max_stats`.
+    pub current_status_values: Option<[f32; STAT_COUNT]>,
+    /// Saved `LastHypothermalCharacterInsulationValue` (clothing component; Fortitude
+    /// is added on spawn).
+    pub hypo_insulation_saved: f32,
+    /// Saved `LastHyperthermalCharacterInsulationValue` (clothing component).
+    pub hyper_insulation_saved: f32,
+    /// `.arkprofile` `PlayerCharacterName` (e.g. `"Human"`); empty when absent.
+    pub character_name: String,
+    /// `.arkprofile` `PlayerName` (Steam persona, e.g. `"Jon"`); empty when absent.
+    pub platform_profile_name: String,
+    /// Saved pawn `BodyColors[0..3]`, or stock defaults when absent.
+    pub body_colors: [[f32; 4]; 3],
+    /// Saved pawn `PercentOfFullFacialHairGrowth` (default `0.25`).
+    pub facial_hair_growth: f32,
+    /// Saved pawn `PercentOfFullHeadHairGrowth` (default `0.25`).
+    pub head_hair_growth: f32,
+    /// All `bIsEngram == true` items on the saved inventory: `(class, saved item id)`.
+    pub saved_engram_items: Vec<(String, u64)>,
+    /// `PlayerState_TotalEngramPoints` from `.arkprofile`.
+    pub total_engram_points: i32,
+    /// `PlayerState_PurchasedEngramPoints` from `.arkprofile`.
+    pub purchased_engram_points: i32,
+    /// `SpawnDayNumber` from `.arkprofile` when present.
+    pub spawn_day_number: Option<i32>,
+    /// `SpawnDayTime` from `.arkprofile` when present.
+    pub spawn_day_time: Option<f32>,
+    /// Saved item id of the equipped weapon: pawn `CurrentWeapon` matched against
+    /// item `AssociatedWeapon` references on the saved inventory.
+    pub restored_weapon_item_id: Option<u64>,
+    /// Hotbar slot -> item class for occupied slots `0..10` in the saved inventory.
+    pub default_slot_classes: [Option<String>; 10],
 }
 
 /// Hydration telemetry produced during boot phase `hydrate_gameplay`.
@@ -821,6 +888,15 @@ pub struct GameplayWorld {
     /// Used by `BPAllowSpawningCrate` (`ASupplyCrateSpawningVolume.c:532`) to gate Aberration
     /// surface drops during burning daylight (`05:30..17:30`).
     pub day_time_s: f64,
+    /// Mirror alias of [`Self::day_time_s`] (`ShooterGameState::DayTime` seconds,
+    /// `0..86400`); kept in sync at every mutation site so either name reads/writes
+    /// the live day clock (`day_time_synced_s` detects external writes to either).
+    pub day_time_secs: f64,
+    /// Saved `ShooterGameState::DayNumber` (default `1` for a fresh world), advanced
+    /// by one whenever the day clock wraps past `86_400.0` seconds.
+    pub day_number: i32,
+    /// Last value both day-time aliases were synced to (external-write detection).
+    day_time_synced_s: f64,
     /// Live `ADayCycleManager::bIsRaining` state, advanced by a seeded deterministic
     /// weather cycle in `tick_world_spawners_and_crates` (stock rolls rain episodes
     /// from the same manager; replicated every tick by `net_bridge`).
@@ -931,6 +1007,9 @@ impl GameplayWorld {
             viewer_scan_accum_s: 0.0,
             stuck_in_floor_removals: 0,
             day_time_s: 25_200.0,
+            day_time_secs: 25_200.0,
+            day_number: 1,
+            day_time_synced_s: 25_200.0,
             is_raining: false,
             next_weather_change_world_time: 900.0,
             stand_in_viewer: None,
@@ -1041,11 +1120,63 @@ impl GameplayWorld {
         item
     }
 
+    /// Sets both day-time aliases (`day_time_s` / `day_time_secs`) and records the sync point.
+    fn set_day_time(&mut self, secs: f64) {
+        self.day_time_s = secs;
+        self.day_time_secs = secs;
+        self.day_time_synced_s = secs;
+    }
+
+    /// Adopts an external write to either day-time alias: whichever alias moved away
+    /// from the last synced value wins (both moved -> `day_time_secs` wins).
+    fn sync_day_time_aliases(&mut self) {
+        let synced = self.day_time_synced_s;
+        let s_moved = self.day_time_s != synced;
+        let secs_moved = self.day_time_secs != synced;
+        if secs_moved && self.day_time_secs != self.day_time_s {
+            self.day_time_s = self.day_time_secs;
+        } else if s_moved {
+            self.day_time_secs = self.day_time_s;
+        }
+        self.day_time_synced_s = self.day_time_s;
+    }
+
+    /// Adopts saved `ShooterGameState` `DayNumber`/`DayTime` from `world` when present
+    /// (stock `.ark` stores e.g. `DayNumber = 214`, `DayTime = 58580.8` there).
+    fn adopt_saved_day_clock(&mut self, world: &World) {
+        for id in world.objects().iter_ids() {
+            if !world.objects().is_active(id) {
+                continue;
+            }
+            let Some(cls_ref) = world.objects().class_of(id) else {
+                continue;
+            };
+            let cls = world.names().resolve(cls_ref);
+            if !cls.eq_ignore_ascii_case("ShooterGameState")
+                && !crate::cdo_compiler::name_has_token(&cls.to_ascii_lowercase(), "shootergamestate")
+            {
+                continue;
+            }
+            if let Some(day) = world_i32_value(world, id, "DayNumber") {
+                self.day_number = day;
+            }
+            if let Some(t) = world.objects().get_f32(id, world.names(), "DayTime")
+                && t.is_finite()
+                && t >= 0.0
+            {
+                self.set_day_time(f64::from(t) % 86_400.0);
+            }
+            break;
+        }
+    }
+
     /// Reconciles a restored item's durability against its cooked item CDO (when mounted):
     /// classes whose cooked CDO sets `bUseItemDurability = false` (saddles, notes, skins) never
     /// carry bogus durability, while durable items keep any saved partial durability and align
     /// `max_durability` with the cooked CDO default so `DefaultPack<float>` matches the client.
-    fn reconcile_restored_item_durability(&mut self, item: &mut PrimalItem) {
+    /// `preserve_zero` keeps a genuinely broken item at `0.0` instead of refilling it to full
+    /// (stock broken items omit both durability properties, so absence must stay broken).
+    fn reconcile_restored_item_durability(&mut self, item: &mut PrimalItem, preserve_zero: bool) {
         let Some(facts) = self.cdos.compile_item(&item.class_name) else {
             return;
         };
@@ -1065,7 +1196,7 @@ impl GameplayWorld {
             .filter(|v| v.is_finite() && *v > 0.0)
             .unwrap_or_else(|| default_item_durability(&item.class_name));
         item.uses_durability = true;
-        if item.durability <= 0.0 {
+        if item.durability <= 0.0 && !preserve_zero {
             item.durability = full;
         }
         item.max_durability = full.max(item.durability);
@@ -1112,6 +1243,8 @@ impl GameplayWorld {
         self.viewer_scan_accum_s = 0.0;
         self.stuck_in_floor_removals = 0;
         self.stand_in_viewer = None;
+        self.day_number = 1;
+        self.set_day_time(25_200.0);
         self.tribes = TribeRegistry::new();
         self.profiles.clear();
         self.tribe_files.clear();
@@ -1291,8 +1424,26 @@ impl GameplayWorld {
                         let owner = tribe.owner_player_data_id().unwrap_or(0) as u64;
                         self.tribes
                             .create_tribe(tid, tname, owner, TribeGovernance::default());
-                        for member_id in tribe.members_player_data_ids() {
-                            self.tribes.add_member(tid, member_id as u64, false, 0);
+                        // Hydrate the FULL `.arktribe` member list: every
+                        // `MembersPlayerDataID` entry (paired with its
+                        // `MembersPlayerName`, e.g. both `"Human"` and `"Sismeel"`).
+                        let member_names = tribe.members_player_names();
+                        let member_ids = tribe.members_player_data_ids();
+                        for (i, &member_id) in member_ids.iter().enumerate() {
+                            // Names stay paired in `tribe_files` below; the registry
+                            // keys membership by PlayerDataID.
+                            let _paired_name = member_names.get(i);
+                            self.tribes.add_member(
+                                tid,
+                                member_id as u64,
+                                owner != 0 && member_id as u64 == owner,
+                                if owner != 0 && member_id as u64 == owner { 10 } else { 0 },
+                            );
+                        }
+                        if owner != 0
+                            && !member_ids.iter().any(|&m| m as u64 == owner)
+                        {
+                            self.tribes.add_member(tid, owner, true, 10);
                         }
                         self.tribe_files.insert(tid, tribe);
                         tribes_loaded += 1;
@@ -1320,6 +1471,10 @@ impl GameplayWorld {
 
         let world_time = world.clock().world_time_seconds();
         let all_ids: Vec<ObjectId> = world.objects().iter_ids().collect();
+
+        // Saved day clock: stock `.ark` persists `DayNumber`/`DayTime` on the
+        // `ShooterGameState` object (never derived from `world_time / 86400`).
+        self.adopt_saved_day_clock(world);
 
         // Pre-pass: map saved dino status components to their owning species + tamed flag so
         // status hydration installs the real per-species `StatusSpeciesDefaults` instead of
@@ -1792,6 +1947,60 @@ impl GameplayWorld {
         let player_data_id = profile_player_data_id
             .or_else(|| prop_u64_value(world, existing_pawn_id, "LinkedPlayerDataID"))
             .filter(|&id| id != 0);
+        // Stock C++ pawn: matched via the profile's `PlayerDataID` (or carries a
+        // `LinkedPlayerDataID` at all). Rust-native pawns match by `OpenArkSteamId` only.
+        let is_stock_pawn = found_by_data_id.is_some()
+            || prop_u64_value(world, existing_pawn_id, "LinkedPlayerDataID").is_some_and(|v| v != 0);
+
+        // Saved status component: pawn `MyCharacterStatusComponent` ref (`Index` ->
+        // `resolve_save_index`), falling back to a status child component by outer chain.
+        let status_comp_id = resolve_saved_status_component(world, existing_pawn_id);
+        // Missing indexed stats stay `NaN`: spawn skips non-finite slots so a
+        // partially-saved status component never zeroes the unrecorded stats.
+        let current_status_values = status_comp_id.map(|sid| {
+            let mut values = [f32::NAN; STAT_COUNT];
+            for (i, slot) in values.iter_mut().enumerate() {
+                if let Some(v) = world_indexed_f32(world, sid, "CurrentStatusValues", i as i32)
+                    .or_else(|| world_indexed_f32(world, sid, "ReplicatedCurrentStatusValues", i as i32))
+                    && v.is_finite()
+                {
+                    *slot = v;
+                }
+            }
+            values
+        });
+        let hypo_insulation_saved = status_comp_id
+            .and_then(|sid| {
+                world
+                    .objects()
+                    .get_f32(sid, world.names(), "LastHypothermalCharacterInsulationValue")
+            })
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0);
+        let hyper_insulation_saved = status_comp_id
+            .and_then(|sid| {
+                world
+                    .objects()
+                    .get_f32(sid, world.names(), "LastHyperthermalCharacterInsulationValue")
+            })
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0);
+
+        // Identity/appearance straight off the saved pawn.
+        let body_colors = read_body_colors(world, existing_pawn_id);
+        let facial_hair_growth = world
+            .objects()
+            .get_f32(existing_pawn_id, world.names(), "PercentOfFullFacialHairGrowth")
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.25);
+        let head_hair_growth = world
+            .objects()
+            .get_f32(existing_pawn_id, world.names(), "PercentOfFullHeadHairGrowth")
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.25);
+        let pawn_current_weapon_ref = world
+            .objects()
+            .get_obj_ref(existing_pawn_id, world.names(), "CurrentWeapon");
 
         // The pawn's own `MyInventoryComponent` object reference, when the stock save carries one.
         let pawn_inv_ref = world
@@ -1831,6 +2040,10 @@ impl GameplayWorld {
         let mut items = Vec::new();
         let mut equipped = Vec::new();
         let mut item_world_ids = Vec::new();
+        let mut saved_engram_items: Vec<(String, u64)> = Vec::new();
+        let mut default_slot_classes: [Option<String>; 10] = [None, None, None, None, None, None, None, None, None, None];
+        // (world object id, saved item id, `AssociatedWeapon` ref) for weapon matching.
+        let mut weapon_candidates: Vec<(ObjectId, u64, Option<SavedObjRef>)> = Vec::new();
         for id in world.objects().iter_ids() {
             if !world.objects().is_active(id) {
                 continue;
@@ -1839,9 +2052,6 @@ impl GameplayWorld {
                 continue;
             };
             let cls = world.names().resolve(cls_ref);
-            if world.objects().get_bool(id, world.names(), "bIsEngram") == Some(true) {
-                continue;
-            }
             let owner_sid = world
                 .objects()
                 .get_str(id, world.names(), "OpenArkOwnerSteamId")
@@ -1864,6 +2074,17 @@ impl GameplayWorld {
             {
                 continue;
             }
+            // Engram entries are not carried items: record them separately with their
+            // exact saved item ids instead of dropping them on the floor.
+            if world.objects().get_bool(id, world.names(), "bIsEngram") == Some(true) {
+                let engram_saved_id = world
+                    .objects()
+                    .get_str(id, world.names(), "OpenArkItemId")
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(u64::from(id.index) + 10_000);
+                saved_engram_items.push((cls.clone(), engram_saved_id));
+                continue;
+            }
             let qty = world
                 .objects()
                 .get_u32(id, world.names(), "ItemQuantity")
@@ -1880,20 +2101,53 @@ impl GameplayWorld {
                 .filter(|&s| (0..10).contains(&s))
                 .map(|s| s as u8);
             let is_equipped = world.objects().get_bool(id, world.names(), "bEquippedItem") == Some(true);
-            let saved_dur_frac = world
+            let has_openark_item_id = world
                 .objects()
-                .get_f32(id, world.names(), "SavedDurability")
-                .filter(|v| v.is_finite() && *v >= 0.0);
+                .get_str(id, world.names(), "OpenArkItemId")
+                .is_some();
+            // UE4 delta-omits a `SavedDurability`/`ItemDurability` of exactly `0.0`, so a
+            // broken stock item carries NEITHER property. Undamaged stock items carry a
+            // non-zero value in at least one of them.
+            let saved_durability = world.objects().get_f32(id, world.names(), "SavedDurability");
+            let item_durability = world.objects().get_f32(id, world.names(), "ItemDurability");
+            let has_saved_durability = item_durability.is_some() || saved_durability.is_some();
+            let mut saved_dur_frac = saved_durability.filter(|v| v.is_finite() && *v >= 0.0);
             let mut item = make_survival_item(saved_id, &cls, qty);
             item.max_stack = item.max_stack.max(qty);
-            if let Some(dur) = world.objects().get_f32(id, world.names(), "ItemDurability") {
+            if let Some(dur) = item_durability {
                 item.uses_durability = true;
                 item.durability = dur;
                 item.max_durability = item.max_durability.max(dur);
+                if dur == 0.0 {
+                    saved_dur_frac = Some(0.0);
+                }
             } else {
                 mark_item_default_durability(&mut item, &cls);
             }
             populate_item_quality_and_stats_from_world(world, id, &mut item);
+            if world.objects().get_bool(id, world.names(), "bIsBlueprint") == Some(true) {
+                item.is_blueprint = true;
+            }
+            // Broken-item rule: a durable restored item with NO saved durability in
+            // either property is broken (`0.0`), never silently refilled to full.
+            // Stock saves (profile-matched pawn, or items without the Rust-native
+            // `OpenArkItemId` marker) zero immediately here; the `Some(0.0)` fraction
+            // marker carries the broken state through spawn for every save shape so
+            // `reconcile_restored_item_durability` cannot resurrect it to full there.
+            if item.uses_durability && !has_saved_durability {
+                saved_dur_frac = Some(0.0);
+                if is_stock_pawn || !has_openark_item_id {
+                    item.durability = 0.0;
+                }
+            }
+            if let Some(s) = slot {
+                default_slot_classes[s as usize] = Some(cls.clone());
+            }
+            weapon_candidates.push((
+                id,
+                item.id,
+                world.objects().get_obj_ref(id, world.names(), "AssociatedWeapon"),
+            ));
             if is_equipped {
                 equipped.push((item, id, saved_dur_frac));
             } else {
@@ -1901,6 +2155,19 @@ impl GameplayWorld {
                 items.push((item, slot, saved_dur_frac));
             }
         }
+
+        // Equipped weapon: saved pawn `CurrentWeapon` matched to an inventory
+        // item's `AssociatedWeapon` object reference.
+        let restored_weapon_item_id = pawn_current_weapon_ref.as_ref().and_then(|cur_ref| {
+            weapon_candidates
+                .iter()
+                .find(|(_, _, assoc)| {
+                    assoc
+                        .as_ref()
+                        .is_some_and(|a| obj_refs_match(world, cur_ref, a))
+                })
+                .map(|(_, saved_id, _)| *saved_id)
+        });
 
         let extra_level = profile.and_then(ArkProfile::extra_character_level).unwrap_or(0);
         let xp = profile.and_then(ArkProfile::experience_points).unwrap_or(0.0);
@@ -1911,6 +2178,15 @@ impl GameplayWorld {
         let total_ep = profile.and_then(ArkProfile::total_engram_points).unwrap_or(0);
         let purchased_ep = profile.and_then(ArkProfile::purchased_engram_points).unwrap_or(0);
         let unlocked_engrams = profile.map(ArkProfile::engram_blueprints).unwrap_or_default();
+        let character_name = profile
+            .and_then(ArkProfile::character_name)
+            .unwrap_or_default();
+        let platform_profile_name = profile
+            .and_then(ArkProfile::player_name)
+            .unwrap_or_default();
+        let (spawn_day_number, spawn_day_time) = profile
+            .map(profile_spawn_day)
+            .unwrap_or((None, None));
 
         Some(RestoredPlayerState {
             existing_pawn_id: Some(existing_pawn_id),
@@ -1926,6 +2202,21 @@ impl GameplayWorld {
             items,
             equipped,
             item_world_ids,
+            current_status_values,
+            hypo_insulation_saved,
+            hyper_insulation_saved,
+            character_name,
+            platform_profile_name,
+            body_colors,
+            facial_hair_growth,
+            head_hair_growth,
+            saved_engram_items,
+            total_engram_points: total_ep,
+            purchased_engram_points: purchased_ep,
+            spawn_day_number,
+            spawn_day_time,
+            restored_weapon_item_id,
+            default_slot_classes,
         })
     }
 
@@ -2053,6 +2344,24 @@ impl GameplayWorld {
         let mut unlocked_engrams = Vec::new();
         // Stock Level 1 survivors start with 0 engram points (earned on level-up).
         let mut engram_points_remaining = 0i32;
+        // Restored-identity defaults (fresh survivors): connection name doubles as
+        // character/platform name, stock appearance, no saved engram items.
+        let mut hypo_insulation_saved = 0.0f32;
+        let mut hyper_insulation_saved = 0.0f32;
+        let mut character_name = player_name.clone();
+        let mut platform_profile_name = player_name.clone();
+        let mut body_colors = default_body_colors();
+        let mut facial_hair_growth = 0.25f32;
+        let mut head_hair_growth = 0.25f32;
+        let mut saved_engram_items: Vec<(String, u64)> = Vec::new();
+        let mut total_engram_points = 0i32;
+        let mut purchased_engram_points = 0i32;
+        self.sync_day_time_aliases();
+        let mut spawn_day_number = self.day_number;
+        let mut spawn_day_time = self.day_time_secs as f32;
+        let mut restored_weapon_item_id: Option<u64> = None;
+        let mut default_slot_classes: [Option<String>; 10] =
+            [None, None, None, None, None, None, None, None, None, None];
 
         if let Some(ref r) = restored {
             status.extra_character_level = r.extra_level;
@@ -2063,6 +2372,41 @@ impl GameplayWorld {
             status.wild_points = r.level_up_points;
             status.rescale_all_max_stats(&self.rules.stat_multipliers);
             status.set_all_stats_to_max();
+            // Exact saved status values win over the full refill: stock survivors
+            // rejoin at their saved Food/Water/Health/... (e.g. Food `36.42`),
+            // not blindly topped up. Non-finite slots were never saved: keep max there.
+            if let Some(saved_values) = &r.current_status_values {
+                for (i, &v) in saved_values.iter().enumerate() {
+                    if v.is_finite() {
+                        status.current_values[i] = v;
+                        if v > status.max_values[i] {
+                            status.max_values[i] = v;
+                        }
+                    }
+                }
+            }
+            hypo_insulation_saved = r.hypo_insulation_saved;
+            hyper_insulation_saved = r.hyper_insulation_saved;
+            if !r.character_name.is_empty() {
+                character_name = r.character_name.clone();
+            }
+            if !r.platform_profile_name.is_empty() {
+                platform_profile_name = r.platform_profile_name.clone();
+            }
+            body_colors = r.body_colors;
+            facial_hair_growth = r.facial_hair_growth;
+            head_hair_growth = r.head_hair_growth;
+            saved_engram_items = r.saved_engram_items.clone();
+            total_engram_points = r.total_engram_points;
+            purchased_engram_points = r.purchased_engram_points;
+            if let Some(d) = r.spawn_day_number {
+                spawn_day_number = d;
+            }
+            if let Some(t) = r.spawn_day_time {
+                spawn_day_time = t;
+            }
+            restored_weapon_item_id = r.restored_weapon_item_id;
+            default_slot_classes = r.default_slot_classes.clone();
             inventory.max_weight = status.max_values[ark_gameplay::status::Stat::Weight.index()].max(100.0);
             movement.config.max_walk_speed = 442.0
                 * status
@@ -2071,27 +2415,36 @@ impl GameplayWorld {
             unlocked_engrams = r.unlocked_engrams.clone();
             engram_points_remaining = r.engram_points_remaining;
             let global_spoil = self.rules.global_spoiling_time_multiplier;
+            let mut max_restored_item_id = 0u64;
             for (idx, (item, slot, saved_dur_frac)) in r.items.iter().enumerate() {
                 if item.id >= self.next_live_item_id {
                     self.next_live_item_id = item.id.wrapping_add(1);
                 }
+                max_restored_item_id = max_restored_item_id.max(item.id);
                 // Stage 150-A / 151: restored items refresh CDO-exact weight/stack and durability.
+                // A `Some(0.0)` saved fraction marks a broken item (explicit zero, or no
+                // saved durability at all): reconcile must not refill it to full.
+                let preserve_zero = matches!(saved_dur_frac, Some(f) if *f == 0.0);
                 let mut item = item.clone();
                 self.apply_item_cdo_facts(&mut item);
-                self.reconcile_restored_item_durability(&mut item);
+                self.reconcile_restored_item_durability(&mut item, preserve_zero);
                 if let Some(frac) = *saved_dur_frac
                     && item.uses_durability
                     && item.max_durability > 0.0
                 {
                     item.durability = (frac.clamp(0.0, 1.0) * item.max_durability).clamp(0.0, item.max_durability);
                 }
-                let before = inventory.items.len();
-                let _ = inventory.add_item(item.clone(), global_spoil);
-                let live_id = if inventory.items.len() > before {
-                    inventory.items[before].id
-                } else {
-                    item.id
-                };
+                if preserve_zero && item.uses_durability {
+                    item.durability = 0.0;
+                }
+                // Preserve the EXACT restored item id: push directly instead of
+                // `add_item` (which reassigns `1..` ids, merges stacks, and splits
+                // quantities — all of which break stock `AssociatedWeapon`/hotbar refs).
+                if item.can_spoil() && item.remaining_spoil_time <= 0.0 {
+                    item.remaining_spoil_time = inventory.item_spoiling_time(&item, global_spoil);
+                }
+                let live_id = item.id;
+                inventory.items.push(item);
                 if let Some(&(_, obj_id)) = r.item_world_ids.get(idx) {
                     item_world_ids.insert(live_id, obj_id);
                 }
@@ -2103,19 +2456,42 @@ impl GameplayWorld {
                 if item.id >= self.next_live_item_id {
                     self.next_live_item_id = item.id.wrapping_add(1);
                 }
+                max_restored_item_id = max_restored_item_id.max(item.id);
+                let preserve_zero = matches!(saved_dur_frac, Some(f) if *f == 0.0);
                 let mut item = item.clone();
                 self.apply_item_cdo_facts(&mut item);
-                self.reconcile_restored_item_durability(&mut item);
+                self.reconcile_restored_item_durability(&mut item, preserve_zero);
                 if let Some(frac) = *saved_dur_frac
                     && item.uses_durability
                     && item.max_durability > 0.0
                 {
                     item.durability = (frac.clamp(0.0, 1.0) * item.max_durability).clamp(0.0, item.max_durability);
                 }
+                if preserve_zero && item.uses_durability {
+                    item.durability = 0.0;
+                }
                 item_world_ids.insert(item.id, *obj_id);
                 inventory.equipped.push(item);
             }
+            // Advance the inventory's private id counter past every restored id so
+            // future `add_item`/`alloc_id` calls can never collide with a saved item.
+            if max_restored_item_id > 0 {
+                let mut guard = 0u32;
+                loop {
+                    let allocated = inventory.alloc_id();
+                    guard += 1;
+                    if allocated >= max_restored_item_id || guard >= 5_000_000 {
+                        break;
+                    }
+                }
+            }
         }
+
+        // Total insulation = saved clothing insulation + Fortitude contribution
+        // (stock: `Fortitude * 2.29` hypo / `* 2.30` hyper, on the max value).
+        let fortitude_max = status.max_values[ark_gameplay::status::Stat::TemperatureFortitude.index()];
+        let hypo_insulation = hypo_insulation_saved + fortitude_max * 2.29;
+        let hyper_insulation = hyper_insulation_saved + fortitude_max * 2.30;
 
         let tribe_name = self
             .tribes
@@ -2145,13 +2521,27 @@ impl GameplayWorld {
             inventory,
             item_world_ids,
             hotbar_slots,
-            equipped_item_id: None,
+            equipped_item_id: restored_weapon_item_id,
             unlocked_engrams,
             engram_points_remaining,
             server_moves_processed: 0,
             server_moves_corrected: 0,
             is_running: false,
             move_diag_logged: 0,
+            hypo_insulation,
+            hyper_insulation,
+            character_name,
+            platform_profile_name,
+            body_colors,
+            facial_hair_growth,
+            head_hair_growth,
+            saved_engram_items,
+            total_engram_points,
+            purchased_engram_points,
+            spawn_day_number,
+            spawn_day_time,
+            restored_weapon_item_id,
+            default_slot_classes,
         };
         self.players.insert(connection_id, player);
 
@@ -3900,7 +4290,32 @@ impl GameplayWorld {
         // `(id, location, class_name, is_artifact_class)`
         let mut existing_crates: Vec<(ObjectId, [f32; 3], String, bool)> = Vec::new();
         let mut existing_bees = 0u32;
-        self.day_time_s = 25_200.0;
+        // Never blanket-reset the day clock here: `hydrate_from_world` already adopted
+        // the saved `ShooterGameState` `DayNumber`/`DayTime`, and boot calls this AFTER
+        // hydration. Prefer the saved game-state clock; only fall back to the
+        // `DayCycleManager` `CurrentTime` when no game state was hydrated.
+        let pre_init_day_time = self.day_time_s;
+        let pre_init_day_number = self.day_number;
+        self.adopt_saved_day_clock(world);
+        let adopted_from_game_state = self.day_time_s != pre_init_day_time
+            || self.day_number != pre_init_day_number
+            || {
+                // `adopt_saved_day_clock` also fires when the saved clock happens to
+                // equal the current one: detect any saved game state directly.
+                let mut found = false;
+                for id in world.objects().iter_ids() {
+                    if world.objects().is_active(id)
+                        && world
+                            .objects()
+                            .class_of(id)
+                            .is_some_and(|c| world.names().resolve(c).eq_ignore_ascii_case("ShooterGameState"))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                found
+            };
         for id in world.objects().iter_ids() {
             if !world.objects().is_active(id) {
                 continue;
@@ -3910,11 +4325,12 @@ impl GameplayWorld {
             };
             let cls = world.names().resolve(cls_ref);
             if crate::cdo_compiler::name_has_token(&cls, "daycycle")
+                && !adopted_from_game_state
                 && let Some(ct) = world.objects().get_f32(id, world.names(), "CurrentTime")
                 && ct.is_finite()
                 && ct >= 0.0
             {
-                self.day_time_s = f64::from(ct) % 86_400.0;
+                self.set_day_time(f64::from(ct) % 86_400.0);
             } else if crate::cdo_compiler::name_has_any_token(&cls, &["supplycrate", "artifactcrate"])
                 && let Some(loc) = world.objects().location_of(id)
             {
@@ -4083,7 +4499,15 @@ impl GameplayWorld {
         let mut events = WorldSpawnEvents::default();
         let now = world.clock().world_time_seconds();
         // Advance `ADayCycleManager::CurrentTime` (standard 50-min ARK day: 86400 / 3000 = 28.8 s/s).
-        self.day_time_s = (self.day_time_s + f64::from(dt) * 28.8) % 86_400.0;
+        // Adopt any external write to either alias first, then advance `DayNumber`
+        // by one for every full wrap past `86_400.0`.
+        self.sync_day_time_aliases();
+        let advanced = self.day_time_s + f64::from(dt.max(0.0)) * 28.8;
+        let wraps = (advanced / 86_400.0).floor();
+        if wraps > 0.0 && wraps.is_finite() {
+            self.day_number = self.day_number.saturating_add(wraps as i32);
+        }
+        self.set_day_time(advanced.rem_euclid(86_400.0));
         // Seeded weather cycle driving `DayCycleManager::bIsRaining`: roll a new
         // rain/clear episode every 300-1200 s of world time (~35% rain), matching
         // stock's dynamic (never constant) replication of the flag.
@@ -5109,6 +5533,158 @@ fn prop_u64_matches(world: &World, id: ObjectId, prop_name: &str, target: u64) -
         }
         _ => false,
     }
+}
+
+/// Reads an integer property as `i32` regardless of its saved width (`i32` 4-byte or
+/// `i64` 8-byte storage), returning `None` for non-integer widths.
+fn world_i32_value(world: &World, id: ObjectId, prop_name: &str) -> Option<i32> {
+    let p = world.objects().find_property(id, world.names(), prop_name, 0)?;
+    let b = world.objects().property_bytes(&p);
+    match b.len() {
+        4 => Some(i32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+        8 => i32::try_from(i64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])).ok(),
+        _ => None,
+    }
+}
+
+/// Resolves a saved object reference to a live `ObjectId`: `Index` goes through
+/// `resolve_save_index` first (real `.ark` loads), falling back to the direct
+/// runtime index (in-memory synthetic saves); `Path` matches by full object name.
+fn resolve_obj_ref_to_id(world: &World, r: &SavedObjRef) -> Option<ObjectId> {
+    match r {
+        SavedObjRef::Index(idx) if *idx >= 0 => world
+            .objects()
+            .resolve_save_index(*idx)
+            .or_else(|| {
+                let direct = ObjectId {
+                    index: *idx as u32,
+                    generation: 0,
+                };
+                world.objects().is_active(direct).then_some(direct)
+            }),
+        SavedObjRef::Path(path) => world
+            .objects()
+            .iter_ids()
+            .find(|&id| {
+                world.objects().is_active(id)
+                    && world
+                        .objects()
+                        .full_name(id, world.names())
+                        .is_some_and(|full| full == *path || path.ends_with(&full) || full.ends_with(path.as_str()))
+            }),
+        _ => None,
+    }
+}
+
+/// True when two saved object references denote the same object (equal indices/paths,
+/// or both resolving to the same live id).
+fn obj_refs_match(world: &World, a: &SavedObjRef, b: &SavedObjRef) -> bool {
+    match (a, b) {
+        (SavedObjRef::Index(x), SavedObjRef::Index(y)) if x == y => true,
+        (SavedObjRef::Path(x), SavedObjRef::Path(y)) if x == y => true,
+        _ => match (resolve_obj_ref_to_id(world, a), resolve_obj_ref_to_id(world, b)) {
+            (Some(x), Some(y)) => x.index == y.index,
+            _ => false,
+        },
+    }
+}
+
+/// Resolves a pawn's saved status component: the `MyCharacterStatusComponent`
+/// object reference first, then any status-component child by outer chain.
+fn resolve_saved_status_component(world: &World, pawn_id: ObjectId) -> Option<ObjectId> {
+    if let Some(r) = world
+        .objects()
+        .get_obj_ref(pawn_id, world.names(), "MyCharacterStatusComponent")
+        && let Some(id) = resolve_obj_ref_to_id(world, &r)
+        && world.objects().is_active(id)
+    {
+        return Some(id);
+    }
+    for child in world.objects().children_of(pawn_id) {
+        if !world.objects().is_active(child) {
+            continue;
+        }
+        let is_status = world.objects().kind_of(child) == Some(ObjectKind::DinoStatus)
+            || world
+                .objects()
+                .class_of(child)
+                .is_some_and(|c| crate::cdo_compiler::is_status_component_class_name(&world.names().resolve(c)));
+        if is_status {
+            return Some(child);
+        }
+    }
+    None
+}
+
+/// Stock default pawn `BodyColors[0..3]` when the save omits them.
+fn default_body_colors() -> [[f32; 4]; 3] {
+    [
+        [0.65, 0.55, 0.48, 1.0],
+        [0.325, 0.182, 0.128, 1.0],
+        [0.0, 1.0, 0.0, 1.0],
+    ]
+}
+
+/// Reads saved pawn `BodyColors[0..3]` (16-byte `LinearColor` per slot), defaulting
+/// each missing/non-finite slot to the stock colors.
+fn read_body_colors(world: &World, pawn_id: ObjectId) -> [[f32; 4]; 3] {
+    let mut colors = default_body_colors();
+    for (i, slot) in colors.iter_mut().enumerate() {
+        let Some(p) = world
+            .objects()
+            .find_property(pawn_id, world.names(), "BodyColors", i as i32)
+        else {
+            continue;
+        };
+        let b = world.objects().property_bytes(&p);
+        if b.len() < 16 {
+            continue;
+        }
+        let parsed = [
+            f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            f32::from_le_bytes([b[4], b[5], b[6], b[7]]),
+            f32::from_le_bytes([b[8], b[9], b[10], b[11]]),
+            f32::from_le_bytes([b[12], b[13], b[14], b[15]]),
+        ];
+        if parsed.iter().all(|v| v.is_finite()) {
+            *slot = parsed;
+        }
+    }
+    colors
+}
+
+/// Reads `SpawnDayNumber`/`SpawnDayTime` from a `.arkprofile` (`MyData` direct or
+/// nested persistent-stats struct), returning `(None, None)` when absent.
+fn profile_spawn_day(profile: &ArkProfile) -> (Option<i32>, Option<f32>) {
+    fn scan(props: &StrProps, day: &mut Option<i32>, time: &mut Option<f32>) {
+        if day.is_none() {
+            *day = props.find("SpawnDayNumber").and_then(StrProperty::as_i32);
+        }
+        if time.is_none() {
+            *time = props.find("SpawnDayTime").and_then(StrProperty::as_f32);
+        }
+        if (day.is_none() || time.is_none())
+            && let Some(inner) = props
+                .find("MyPersistentCharacterStats")
+                .and_then(|p| p.as_struct_props().ok())
+        {
+            scan(&inner, day, time);
+        }
+    }
+    let mut day = None;
+    let mut time = None;
+    if let Some(root) = profile.container.root() {
+        scan(&root.properties, &mut day, &mut time);
+        if (day.is_none() || time.is_none())
+            && let Some(my_data) = root
+                .properties
+                .find("MyData")
+                .and_then(|p| p.as_struct_props().ok())
+        {
+            scan(&my_data, &mut day, &mut time);
+        }
+    }
+    (day, time)
 }
 
 /// True when a saved object reference (`Index` export slot or dotted object `Path`) resolves
