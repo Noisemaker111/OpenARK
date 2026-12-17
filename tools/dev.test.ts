@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clearStaleProbe, recordInReceipt } from "./dev";
+import { clearStaleProbe, parseSwapLog, recordInReceipt } from "./dev";
 
 test("a payload dev overwrites at a shipped version code stays true in the Tiny receipt", () => {
   const root = mkdtempSync(join(tmpdir(), "dev-receipt-"));
@@ -17,6 +17,15 @@ test("a payload dev overwrites at a shipped version code stays true in the Tiny 
   const after = JSON.parse(readFileSync(join(root, ".ark-patcher-stream.json"), "utf8"));
   expect(after.files[key].sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
   expect(recordInReceipt(win64, "ark-payload/payload-v1099.dll", bytes)).toContain("no receipt entry");
+});
+
+test("parseSwapLog fails fast on a versionless local swap REFUSED line", () => {
+  const versionless = parseSwapLog("loader: local swap REFUSED: manifest sha256 mismatch\n", 1015, "abcdef123456");
+  expect(versionless.result).toEqual({ kind: "refused", why: "manifest sha256 mismatch" });
+  const versioned = parseSwapLog("loader: local swap REFUSED v1015: bad signature\n", 1015, "abcdef123456");
+  expect(versioned.result).toEqual({ kind: "refused", why: "bad signature" });
+  const otherVersion = parseSwapLog("loader: local swap REFUSED v1014: older swap\n", 1015, "abcdef123456");
+  expect(otherVersion.result).toBeNull();
 });
 
 test("staging with ARK closed clears a probe left by a launch closed mid-probe", () => {

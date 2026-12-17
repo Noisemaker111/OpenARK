@@ -1,13 +1,13 @@
 // `openark ready`: pure plan/blockers plus real-git CLI runs (dry-run, dirty refusal, rebase).
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { contentTree, passFile, passFor, recordPass } from "./gate/pass.ts";
 import { gateOs } from "./gate/plan.ts";
-import { parseReadyArgs, planReady, readyBlockers, remoteJobBlocker, type ReadyFacts } from "./openark-ready.ts";
+import { GIT_TIMEOUT_MS, gitRun, parseReadyArgs, planReady, readyBlockers, remoteJobBlocker, type ReadyFacts } from "./openark-ready.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
 const REAL_GIT_MS = 60_000;
@@ -224,6 +224,79 @@ describe("openark ready CLI on a real git repo", () => {
       }
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  }, REAL_GIT_MS);
+
+  test("--json drains a chatty parity run concurrently (no pipe deadlock) and surfaces its failure tail", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "openark-ready-parity-"));
+    try {
+      gitOk(root, ["init", "-q", "-b", "main"]);
+      gitOk(root, ["config", "user.name", "OpenARK test"]);
+      gitOk(root, ["config", "user.email", "test@example.invalid"]);
+      gitOk(root, ["config", "core.hooksPath", NO_HOOKS]);
+      mkdirSync(path.join(root, "tools", "parity"), { recursive: true });
+      writeFileSync(path.join(root, "tools", "parity", "needs.ts"),
+        `console.log(JSON.stringify({ run: ["chatty-case"], mainOwes: [] }));\n`);
+      writeFileSync(path.join(root, "tools", "openark.ts"),
+        `const line = "x".repeat(1024) + "\\n";\n` +
+        `for (let i = 0; i < 2048; i++) process.stdout.write(line);\n` +
+        `process.stderr.write("PARITY-STUB-FAIL-MARKER\\n");\n` +
+        `process.exit(7);\n`);
+      writeFileSync(path.join(root, "f.txt"), "base\n");
+      gitOk(root, ["add", "-A"]);
+      gitOk(root, ["commit", "-qm", "base"]);
+      gitOk(root, ["update-ref", "refs/remotes/origin/main", gitOk(root, ["rev-parse", "HEAD"])]);
+      gitOk(root, ["checkout", "-qb", "t3/worker"]);
+      writeFileSync(path.join(root, "g.txt"), "worker\n");
+      gitOk(root, ["add", "-A"]);
+      gitOk(root, ["commit", "-qm", "worker"]);
+
+      const r = spawnSync(process.execPath, [openarkScript, "ready", "--json", "--no-fetch"], {
+        cwd: root, encoding: "utf8", env: { ...process.env, LEFTHOOK: "0" }, timeout: REAL_GIT_MS,
+      });
+      expect(r.status).toBe(1);
+      const out = JSON.parse(r.stdout);
+      expect(out.ok).toBe(false);
+      expect(out.error).toContain("exited 7");
+      expect(out.error).toContain("PARITY-STUB-FAIL-MARKER");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, REAL_GIT_MS);
+
+  test("gitRun fails fast on a hung git call (60 s default, env override in tests)", async () => {
+    expect(GIT_TIMEOUT_MS).toBe(60_000);
+    const root = mkdtempSync(path.join(os.tmpdir(), "openark-ready-timeout-"));
+    const prev = process.env.OPENARK_READY_GIT_TIMEOUT_MS;
+    try {
+      gitOk(root, ["init", "-q", "-b", "main"]);
+      gitOk(root, ["config", "user.name", "OpenARK test"]);
+      gitOk(root, ["config", "user.email", "test@example.invalid"]);
+      gitOk(root, ["config", "core.hooksPath", NO_HOOKS]);
+      writeFileSync(path.join(root, "f.txt"), "base\n");
+      gitOk(root, ["add", "-A"]);
+      gitOk(root, ["commit", "-qm", "base"]);
+      const hooksDir = path.join(root, "hooks");
+      mkdirSync(hooksDir, { recursive: true });
+      const hook = path.join(hooksDir, "pre-commit");
+      writeFileSync(hook, "#!/bin/sh\nexec sleep 0.6 >/dev/null 2>&1\n");
+      try { chmodSync(hook, 0o755); } catch {}
+      gitOk(root, ["config", "core.hooksPath", hooksDir]);
+      process.env.OPENARK_READY_GIT_TIMEOUT_MS = "120";
+      const t0 = performance.now();
+      const code = gitRun(root, ["commit", "--allow-empty", "-m", "hung"], true, "commit");
+      const elapsed = performance.now() - t0;
+      expect(code).not.toBe(0);
+      expect(elapsed).toBeLessThan(1000);
+      expect(gitOk(root, ["rev-list", "--count", "HEAD"]).trim()).toBe("1");
+    } finally {
+      if (prev === undefined) delete process.env.OPENARK_READY_GIT_TIMEOUT_MS;
+      else process.env.OPENARK_READY_GIT_TIMEOUT_MS = prev;
+      // On Windows the timed-out hook's child may still hold the directory briefly.
+      for (let attempt = 0; attempt < 20; attempt++) {
+        try { rmSync(root, { recursive: true, force: true }); break; }
+        catch { await Bun.sleep(100); }
+      }
     }
   }, REAL_GIT_MS);
 

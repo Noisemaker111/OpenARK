@@ -1,8 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { enqueue, gitIn, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, stackOnto, takeQueue } from "./land-queue.ts";
+import { enqueue, gitIn, hotfixWhy, LAND_PUSH_MARKER, primaryCheckoutRoot, queued, rebaseOnMoved, stackOnto, takeQueue } from "./land-queue.ts";
 
 // Each scratch repo is ~20 git processes; on Windows that is several seconds.
 setDefaultTimeout(60_000);
@@ -97,6 +97,24 @@ describe("land queue", () => {
     enqueue(s.queue, { sha: "aaaa", at: "" });
     writeFileSync(s.queue, `${JSON.stringify({ sha: "aaaa", at: "" })}\n{"sha":"bb`);
     expect(queued(s.queue).map((e) => e.sha)).toEqual(["aaaa"]);
+  });
+});
+
+describe("primaryCheckoutRoot", () => {
+  test("any linked worktree resolves to the primary checkout; outside git it falls back to cwd", () => {
+    const s = scratch();
+    const wt = join(s.dir, "worker-wt");
+    s.run(s.work, "worktree", "add", "-q", "-b", "t3/worker-wt", wt, "main");
+    const norm = (p: string) => resolve(p).replace(/\\/g, "/").toLowerCase();
+    expect(norm(primaryCheckoutRoot(wt))).toBe(norm(s.work));
+    expect(norm(primaryCheckoutRoot(s.work))).toBe(norm(s.work));
+
+    const outside = mkdtempSync(join(tmpdir(), "land-queue-nogit-"));
+    try {
+      expect(primaryCheckoutRoot(outside)).toBe(outside);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });
 

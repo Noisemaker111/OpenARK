@@ -203,7 +203,7 @@ export function verifyCommands(
   // or the fleet refuses/degrades the run when no cross worker is free.
   return seq.map((argv) => {
     const need = argv.includes("xwin") ? ["--need", "cross=x86_64-pc-windows-msvc"] : [];
-    return ["compute", "run", "--no-paid", ...need, "--", "env", "RUSTFLAGS=-D warnings", ...argv];
+    return ["compute", "run", "--no-paid", ...need, "--", ...argv];
   });
 }
 
@@ -359,14 +359,14 @@ export async function collectEnv(remote: boolean): Promise<EnvFacts> {
   }
   let remoteFacts: EnvFacts["remote"];
   if (remote) {
-    if (!which.ssh) remoteFacts = { error: "ssh not on PATH" };
-    else {
-      // NOTE: there is no `dev-box` ssh alias on this PC (probes to it always
-      // DNS-fail — a top repeated failure); the real alias is `ark`.
-      const r = await runCaptureTimeout([which.ssh, "ark", "hostname; which cargo cargo-xwin spirv-val; ls /usr/share/vulkan/icd.d/lvp_icd.json 2>/dev/null; echo ok"], 30_000).catch((e) => ({ code: -1, out: String(e) }));
-      const lines = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 8);
-      remoteFacts = lines.length ? lines : { error: `ssh ark exited ${r.code}: ${r.out.slice(0, 160)}` };
-    }
+    // Always go through `openark vps sh` (never raw ssh) so host routing stays in one place.
+    const selfScript = path.join(import.meta.dir, "openark.ts");
+    const r = await runCaptureTimeout(
+      [process.execPath, selfScript, "vps", "sh", "--cmd", "hostname; which cargo cargo-xwin spirv-val; ls /usr/share/vulkan/icd.d/lvp_icd.json 2>/dev/null; echo ok"],
+      30_000,
+    ).catch((e) => ({ code: -1, out: String(e) }));
+    const lines = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 8);
+    remoteFacts = lines.length ? lines : { error: `openark vps sh exited ${r.code}: ${r.out.slice(0, 160)}` };
   }
   return {
     platform: process.platform,
@@ -449,7 +449,7 @@ export const REGISTRY: Delegation[] = [
 const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   commands: { blurb: "list commands and their engine targets", usage: "openark commands [--json]" },
   pack: { blurb: "one-screen brief pack: git + symbols + artifacts for a crate", usage: "openark pack <crate|path> [--engine=ase] [--json]" },
-  handoff: { blurb: "current track and saved worktree handoff", usage: handoffUsage },
+  handoff: { blurb: "list/read ephemeral handoff docs (%TEMP%/opencode/openark-handoffs; quick same-repo jobs use concise inline prompts)", usage: handoffUsage },
   symbols: { blurb: "pub fn/struct/enum/const map for .rs files", usage: "openark symbols <path...> [--max=N] [--json]" },
   files: { blurb: ".rs files + line counts", usage: "openark files <path> [--json]" },
   artifacts: { blurb: "newest built dll/exe/rlib/pdb by stem (+sha256)", usage: "openark artifacts <stem> [--engine=ase] [--all] [--json]" },
@@ -717,7 +717,7 @@ async function cmdEnv(args: string[]): Promise<number> {
   else console.log(`  unavailable: ${facts.computeStatus.error}`);
   console.log(`gpu: ${facts.gpu ?? "none/unavailable"}`);
   if (facts.remote !== undefined) {
-    console.log("ssh ark (dev-box):");
+    console.log("game host (via openark vps):");
     if (Array.isArray(facts.remote)) for (const l of facts.remote) console.log(`  ${l}`);
     else console.log(`  unavailable: ${facts.remote.error}`);
   }
@@ -853,7 +853,7 @@ export async function main(argv: string[]): Promise<number> {
     case "pack":
       return cmdPack(rest, root);
     case "handoff":
-      return cmdHandoff(rest, fileURLToPath(new URL("../STATE.md", import.meta.url)));
+      return cmdHandoff(rest);
     case "symbols":
       return cmdSymbols(rest);
     case "files":

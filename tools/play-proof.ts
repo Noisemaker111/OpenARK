@@ -8,7 +8,7 @@
 // Usage:
 //   bun tools/play-proof.ts <host:qport> [--password <pw>] [--map <name>] [--hold <sec>] [--move]
 //                           [--scenario basic|full-play] [--out <dir>] [--keep-open] [--skip-remote]
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 const REPO = resolve(import.meta.dir, "..");
@@ -124,9 +124,24 @@ function takeShot(exe: string, pid: string, path: string): boolean {
   return r.code === 0;
 }
 
+/** Reads new log text from a raw BYTE offset (statSync().size), never slicing decoded chars. */
 function logSince(path: string, offset: number): string {
   if (!existsSync(path)) return "";
-  return readFileSync(path, "utf8").slice(offset);
+  const fd = openSync(path, "r");
+  try {
+    const size = statSync(path).size;
+    if (offset >= size) return "";
+    const buf = Buffer.alloc(size - offset);
+    let read = 0;
+    while (read < buf.length) {
+      const n = readSync(fd, buf, read, buf.length - read, offset + read);
+      if (n <= 0) break;
+      read += n;
+    }
+    return buf.subarray(0, read).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
 }
 
 if (import.meta.main) {
@@ -474,7 +489,7 @@ if (import.meta.main) {
       await Bun.sleep(1000); // # watch-run: ok
     }
     if (existsSync(renderLog)) {
-      const fresh = readFileSync(renderLog, "utf8").slice(logStart);
+      const fresh = logSince(renderLog, logStart);
       const hits = fresh
         .split(/\r?\n/)
         .filter((l) => /world_spawn|ReceivedBunch|UNetConnection::Close|net_close|failure|livemods|disconnect|buildfix|dino_collision/i.test(l));

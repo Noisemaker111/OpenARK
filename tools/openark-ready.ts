@@ -92,17 +92,25 @@ export function planReady(facts: ReadyFacts, args: ReadyArgs): ReadyPlan {
   return { blockers, needsRebase, steps };
 }
 
-function git(cwd: string, args: string[]): { code: number; out: string } {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+/** Git calls (including fetches) fail fast instead of hanging a worker or land. */
+export const GIT_TIMEOUT_MS = 60_000;
+function gitTimeoutMs(): number {
+  const override = Number(process.env.OPENARK_READY_GIT_TIMEOUT_MS);
+  return Number.isFinite(override) && override > 0 ? override : GIT_TIMEOUT_MS;
+}
+
+export function git(cwd: string, args: string[]): { code: number; out: string } {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", timeout: gitTimeoutMs() });
   return { code: r.status ?? 1, out: (r.stdout ?? "").trim() };
 }
 
 /** Run a mutating git command captured, so --json stdout stays machine-only; replay output after. */
-function gitRun(cwd: string, args: string[], json: boolean, label: string): number {
+export function gitRun(cwd: string, args: string[], json: boolean, label: string): number {
   if (!json) console.log(`$ git ${label}`);
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", timeout: gitTimeoutMs() });
   const code = r.status ?? 1;
-  const shown = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();
+  const err = r.error ? String((r.error as Error).message ?? r.error) : "";
+  const shown = `${r.stdout ?? ""}${r.stderr ?? ""}${err}`.trim();
   if (shown && (!json || code !== 0)) (code === 0 ? console.log : console.error)(shown);
   return code;
 }
@@ -145,13 +153,20 @@ async function runBranchParity(root: string, cases: string[], json: boolean): Pr
   const argv = [process.execPath, path.join(root, "tools", "openark.ts"), "parity", "run", ...cases];
   if (!json) console.log(`$ openark parity run ${cases.join(" ")}   (this branch changed what they cover; ~10 min on the box)`);
   const p = Bun.spawn(argv, { cwd: root, stdout: json ? "pipe" : "inherit", stderr: json ? "pipe" : "inherit", stdin: "ignore" });
-  const code = await p.exited;
+  // Drain both pipes concurrently with the exit wait: in --json mode a parity run's output can
+  // fill the pipe buffer and deadlock if nobody reads it until exited resolves.
+  const drained = json && p.stdout && p.stderr
+    ? Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()])
+    : Promise.resolve(["", ""] as [string, string]);
+  const [code, [so, se]] = await Promise.all([p.exited, drained]);
   const records = git(root, ["status", "--porcelain", "--untracked-files=all", "--", "tools/parity/records"]).out;
   if (records) {
     git(root, ["add", "--", "tools/parity/records"]);
     git(root, ["commit", "-q", "-m", `Parity record: ${cases.join(", ")}`, "--", "tools/parity/records"]);
   }
-  return code === 0 ? null : `openark parity run ${cases.join(" ")} exited ${code}${records ? " (its record is committed)" : ""}`;
+  if (code === 0) return null;
+  const tail = json ? `${so}\n${se}`.split(/\r?\n/).filter(Boolean).slice(-15).join("\n") : "";
+  return `openark parity run ${cases.join(" ")} exited ${code}${records ? " (its record is committed)" : ""}${tail ? `:\n${tail}` : ""}`;
 }
 
 export async function cmdReady(args: string[], cwd: string = process.cwd()): Promise<number> {

@@ -32,10 +32,10 @@ import { acceptGate } from "./accept/gate.ts";
 import { passFor, contentTree } from "./gate/pass.ts";
 import { gateOs, linuxCrates, linuxCratesTouched } from "./gate/plan.ts";
 import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
-import { enqueue, hotfixWhy, LAND_PUSH_MARKER, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
+import { enqueue, hotfixWhy, LAND_PUSH_MARKER, primaryCheckoutRoot, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
 
-const root = resolve(import.meta.dir, "..");
+const root = primaryCheckoutRoot(resolve(import.meta.dir, ".."));
 const args = process.argv.slice(2);
 if (args.includes("-h") || args.includes("--help")) {
   console.log("usage: openark land                 (runs the one gate on local main + everything queued, then pushes it to origin/main)\n" +
@@ -140,14 +140,14 @@ process.on("exit", (code) => {
   releaseLock(lockFile);
   // Released first, queue read second (a queuer appends first and reads the lock second): nothing is stranded.
   const waiting = queued(queueFile).length;
-  if (waiting && tookQueue) console.log(`${waiting} SHA(s) were queued during this land; ${startBackgroundLand()}`);
+  if (waiting && tookQueue && code === 0) console.log(`${waiting} SHA(s) were queued during this land; ${startBackgroundLand()}`);
   else if (waiting) console.error(`${waiting} SHA(s) wait in target/land-queue.jsonl; fix the above, then run openark land`);
 });
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => process.exit(130));
 console.log(`land run ${run} (pid ${process.pid}); stages: target/land-runs.jsonl`);
 
 function sh(cmd: string[]): string {
-  const p = Bun.spawnSync(cmd, { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawnSync(cmd, { cwd: root, stdout: "pipe", stderr: "pipe", timeout: 60_000 });
   if (p.exitCode !== 0) {
     throw new Error(`${cmd.join(" ")} failed (${p.exitCode}):\n${(p.stdout.toString() + p.stderr.toString()).trim().slice(-1500)}`);
   }
@@ -280,7 +280,11 @@ async function gate(changed: string[], label = "gate") {
   }
   // One lane for all of them: they share the box's workspace and its build lock.
   if (linux.length && process.platform !== "win32") proofs.push(proof("linux", [bun, "tools/gate/linux.ts", ...linux.map((c) => c.name)]));
-  if (acceptOpen) proofs.push(proof("accept", ["accept", "run", "--repo", root]));
+  if (acceptOpen) {
+    const accept = Bun.which("accept");
+    if (!accept) fail("accept FAILED: `accept` is not on PATH (Bun.which(\"accept\") found nothing); add the accept CLI to PATH and retry");
+    proofs.push(proof("accept", [accept, "run", "--repo", root]));
+  }
   const failures = (await Promise.all(proofs)).filter((x): x is string => x !== null);
   if (failures.length) fail(`${label} FAILED; nothing pushed:\n\n${failures.join("\n\n")}`);
 }
