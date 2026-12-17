@@ -3264,8 +3264,8 @@ impl GameplayWorld {
                 "PrimalHarvestingComponent_Wood_C",
             ],
             HarvestNodeKind::Rock => &[
-                "RockHarvestComponent_C",
                 "StoneHarvestComponent_C",
+                "RockHarvestComponent_C",
                 "StoneHarvestComponentRich_C",
                 "StoneHarvestComponent_LowHealth_C",
                 "PrimalHarvestingComponent_Rock_C",
@@ -3282,10 +3282,11 @@ impl GameplayWorld {
                 "PrimalHarvestingComponent_Crystal_C",
             ],
             HarvestNodeKind::Bush => &[
-                "Harvest_NonPoisonousPlant_C",
-                "SeedHarvestComponentX_C",
-                "SeedHarvestComponentPlusWood_C",
+                // Keep PrimalEarth's Island berry+fiber component first; never let Aberration's
+                // `Harvest_NonPoisonousPlant_C` hijack standard Island bushes with Aberration mushrooms.
                 "SeedHarvestComponent_C",
+                "SeedHarvestComponentPlusWood_C",
+                "SeedHarvestComponentX_C",
                 "SeedHarvestComponentSnow_C",
                 "SeedHarvestComponent_Swamp_C",
                 "SeedHarvestComponentMountain_C",
@@ -3299,6 +3300,7 @@ impl GameplayWorld {
                     .harvest_resource_entries
                     .iter()
                     .filter(|e| e.b_give_to_inventory)
+                    .filter(|e| !e.resource_weight.is_finite() || e.resource_weight <= 0.0 || e.resource_weight >= 0.08)
                     .filter_map(|e| {
                         let weight = if e.resource_weight.is_finite() && e.resource_weight > 0.0 {
                             e.resource_weight
