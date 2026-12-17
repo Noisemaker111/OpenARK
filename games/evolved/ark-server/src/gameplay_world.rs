@@ -130,6 +130,15 @@ pub struct CraftOutcome {
     pub removed_item_ids: Vec<u64>,
 }
 
+/// Outcome of `ShooterCharacter::ServerCheckDrinkingWater` (drink when submerged, else
+/// gather a nearby foliage node on dry land).
+#[derive(Clone, Debug)]
+pub enum DrinkingWaterOutcome {
+    Refilled { water: f32 },
+    Harvested { items_added: Vec<PrimalItem> },
+    NoEffect,
+}
+
 /// Outcome of a melee combat or harvest swing (`ServerStartWeaponFire` / `ServerMultiUse`).
 #[derive(Clone, Debug)]
 pub enum MeleeHarvestOutcome {
@@ -1070,7 +1079,34 @@ impl GameplayWorld {
     pub fn make_item(&mut self, id: u64, class_name: &str, quantity: u32) -> PrimalItem {
         let mut item = make_survival_item(id, class_name, quantity);
         self.apply_item_cdo_facts(&mut item);
+        self.apply_cooked_item_durability_full(&mut item);
         item
+    }
+
+    /// Applies cooked item CDO durability (`bUseItemDurability` / `ItemDurability`) to a
+    /// freshly created item (full durability); unmounted content keeps the class fallback.
+    fn apply_cooked_item_durability_full(&mut self, item: &mut PrimalItem) {
+        let Some(facts) = self.world_cdos.item_durability(&item.class_name) else {
+            return;
+        };
+        let heuristic = item_class_uses_durability(&item.class_name);
+        let uses_cooked = facts
+            .use_item_durability
+            .or_else(|| facts.item_durability.map(|_| true))
+            .unwrap_or(heuristic);
+        if !uses_cooked {
+            item.uses_durability = false;
+            item.durability = 0.0;
+            item.max_durability = 0.0;
+            return;
+        }
+        let full = facts
+            .item_durability
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or_else(|| default_item_durability(&item.class_name));
+        item.uses_durability = true;
+        item.durability = full;
+        item.max_durability = full;
     }
 
     /// Clears hydrated per-save state before reloading a fresh handover delta/full `.ark` save
@@ -1296,6 +1332,85 @@ impl GameplayWorld {
 
         let world_time = world.clock().world_time_seconds();
         let all_ids: Vec<ObjectId> = world.objects().iter_ids().collect();
+
+        // Pre-pass: map saved dino status components to their owning species + tamed flag so
+        // status hydration installs the real per-species `StatusSpeciesDefaults` instead of
+        // the old Rex default for every dino.
+        let mut dino_classes: HashMap<ObjectId, (String, bool)> = HashMap::new();
+        for &id in &all_ids {
+            if world.objects().kind_of(id) != Some(ObjectKind::Dino)
+                || !world.objects().is_active(id)
+            {
+                continue;
+            }
+            let Some(cls_ref) = world.objects().class_of(id) else {
+                continue;
+            };
+            let cls = world.names().resolve(cls_ref);
+            let team = world
+                .objects()
+                .get_i32(id, world.names(), "TargetingTeam")
+                .unwrap_or(0);
+            dino_classes.insert(id, (cls, team >= 50_000));
+        }
+        let mut status_owner_species: HashMap<ObjectId, (String, bool)> = HashMap::new();
+        let mut dinos_with_status: HashSet<ObjectId> = HashSet::new();
+        for &id in &all_ids {
+            if !world.objects().is_active(id) {
+                continue;
+            }
+            let kind = world.objects().kind_of(id).unwrap_or(ObjectKind::Object);
+            if let Some((dino_cls, tamed)) = dino_classes.get(&id).cloned() {
+                if let Some(SavedObjRef::Index(idx)) = world
+                    .objects()
+                    .get_obj_ref(id, world.names(), "MyCharacterStatusComponent")
+                    && idx >= 0
+                {
+                    let resolved = world
+                        .objects()
+                        .resolve_save_index(idx)
+                        .or_else(|| {
+                            let direct = ObjectId {
+                                index: idx as u32,
+                                generation: 0,
+                            };
+                            world.objects().is_active(direct).then_some(direct)
+                        });
+                    if let Some(sid) = resolved {
+                        status_owner_species.insert(sid, (dino_cls.clone(), tamed));
+                        dinos_with_status.insert(id);
+                    }
+                }
+                for child in world.objects().children_of(id) {
+                    if !world.objects().is_active(child) {
+                        continue;
+                    }
+                    let is_status = world
+                        .objects()
+                        .kind_of(child)
+                        == Some(ObjectKind::DinoStatus)
+                        || world
+                            .objects()
+                            .class_of(child)
+                            .map(|c| {
+                                let cl = world.names().resolve(c).to_ascii_lowercase();
+                                cl.contains("characterstatus") || cl.contains("dinocharacterstatus")
+                            })
+                            .unwrap_or(false);
+                    if is_status {
+                        status_owner_species.insert(child, (dino_cls.clone(), tamed));
+                        dinos_with_status.insert(id);
+                    }
+                }
+            } else if kind == ObjectKind::DinoStatus
+                && let Some(outer) = world.objects().outer_of(id)
+                && let Some((dino_cls, tamed)) = dino_classes.get(&outer).cloned()
+            {
+                status_owner_species.insert(id, (dino_cls, tamed));
+                dinos_with_status.insert(outer);
+            }
+        }
+
         let mut next_struct_id: StructureId = 1;
         let mut next_item_id: u64 = 1;
         let mut loose_items: Vec<(ObjectId, PrimalItem)> = Vec::new();
@@ -1442,11 +1557,13 @@ impl GameplayWorld {
                         .get_u32(id, world.names(), "ItemQuantity")
                         .unwrap_or(1)
                         .max(1);
-                    let mut item = PrimalItem::resource(next_item_id, class_name, qty, 100, 0.1);
+                    let mut item = PrimalItem::resource(next_item_id, class_name.clone(), qty, 100, 0.1);
                     if let Some(dur) = world.objects().get_f32(id, world.names(), "ItemDurability") {
                         item.uses_durability = true;
                         item.durability = dur;
                         item.max_durability = item.max_durability.max(dur);
+                    } else {
+                        mark_item_default_durability(&mut item, &class_name);
                     }
                     if let Some(rating) = world.objects().get_f32(id, world.names(), "ItemRating") {
                         item.rating = rating;
@@ -1459,16 +1576,36 @@ impl GameplayWorld {
                     report.items_hydrated += 1;
                 }
                 ObjectKind::DinoStatus => {
-                    let is_dino = lower.contains("dino");
+                    let owner = status_owner_species.get(&id);
+                    let is_dino = owner.is_some() || lower.contains("dino");
+                    let is_tamed = owner.is_some_and(|(_, tamed)| *tamed);
                     let defaults = if is_dino {
-                        StatusSpeciesDefaults::rex()
+                        if let Some((species_class, _)) = owner {
+                            self.world_cdos.species_status_defaults(species_class)
+                        } else {
+                            self.world_cdos.species_status_defaults(&class_name)
+                        }
                     } else {
                         StatusSpeciesDefaults::human_player()
                     };
+                    let mut wild_points = [0u8; STAT_COUNT];
+                    let mut tamed_points = [0u8; STAT_COUNT];
+                    for i in 0..STAT_COUNT {
+                        if let Some(v) = world_indexed_byte(&world, id, "NumberOfLevelUpPointsApplied", i as i32) {
+                            wild_points[i] = v;
+                        }
+                        if let Some(v) = world_indexed_byte(&world, id, "NumberOfLevelUpPointsAppliedTamed", i as i32) {
+                            tamed_points[i] = v;
+                        }
+                    }
                     let mut status =
-                        CharacterStatus::new(defaults, [0u8; STAT_COUNT], false, &self.rules.stat_multipliers);
+                        CharacterStatus::new(defaults, wild_points, is_tamed, &self.rules.stat_multipliers);
+                    status.tamed_points = tamed_points;
                     if let Some(bl) = world.objects().get_i32(id, world.names(), "BaseCharacterLevel") {
                         status.base_character_level = bl;
+                    }
+                    if let Some(el) = world_small_u32(&world, id, "ExtraCharacterLevel") {
+                        status.extra_character_level = el.min(u16::MAX as u32) as u16;
                     }
                     if let Some(xp) = world.objects().get_f32(id, world.names(), "ExperiencePoints") {
                         status.experience_points = xp;
@@ -1476,7 +1613,17 @@ impl GameplayWorld {
                     if let Some(imp) = world.objects().get_f32(id, world.names(), "DinoImprintingQuality") {
                         status.imprinting_quality = imp;
                     }
+                    if let Some(ineff) = world.objects().get_f32(id, world.names(), "TamedIneffectivenessModifier") {
+                        status.tamed_ineffectiveness_modifier = ineff;
+                    }
                     status.rescale_all_max_stats(&self.rules.stat_multipliers);
+                    for stat in 0..STAT_COUNT {
+                        if let Some(v) = world_indexed_f32(&world, id, "CurrentStatusValues", stat as i32)
+                            .or_else(|| world_indexed_f32(&world, id, "ReplicatedCurrentStatusValues", stat as i32))
+                        {
+                            status.current_values[stat] = v;
+                        }
+                    }
                     self.statuses.insert(id, status);
                     report.status_components_hydrated += 1;
                 }
@@ -1530,6 +1677,24 @@ impl GameplayWorld {
                 world.destroy(wid);
             }
             world.flush_pending_kill();
+        }
+
+        // Hydrated dino actors whose saved status component was absent still need a live
+        // species status so replication never falls back to a flat HP or Rex defaults.
+        let dinos_needing_status: Vec<(ObjectId, String, bool)> = dino_classes
+            .iter()
+            .filter(|(id, _)| !dinos_with_status.contains(id) && !self.statuses.contains_key(id))
+            .map(|(&id, (cls, tamed))| (id, cls.clone(), *tamed))
+            .collect();
+        for (dino_id, cls, is_tamed) in dinos_needing_status {
+            let defaults = self.world_cdos.species_status_defaults(&cls);
+            let status = CharacterStatus::new(
+                defaults,
+                [0u8; STAT_COUNT],
+                is_tamed,
+                &self.rules.stat_multipliers,
+            );
+            self.statuses.insert(dino_id, status);
         }
 
         // Attach hydrated items to their parent InventoryComponent when linked by outer chain.
@@ -1717,6 +1882,8 @@ impl GameplayWorld {
                 item.uses_durability = true;
                 item.durability = dur;
                 item.max_durability = item.max_durability.max(dur);
+            } else {
+                mark_item_default_durability(&mut item, &cls);
             }
             item_world_ids.push((item.id, id));
             items.push((item, slot));
@@ -1727,7 +1894,8 @@ impl GameplayWorld {
         let level_up_points = profile
             .map(ArkProfile::level_up_points_applied)
             .unwrap_or([0u8; STAT_COUNT]);
-        let total_ep = profile.and_then(ArkProfile::total_engram_points).unwrap_or(24);
+        // Stock Level 1 survivors start with 0 engram points; restored profiles keep their saved EP.
+        let total_ep = profile.and_then(ArkProfile::total_engram_points).unwrap_or(0);
         let purchased_ep = profile.and_then(ArkProfile::purchased_engram_points).unwrap_or(0);
         let unlocked_engrams = profile.map(ArkProfile::engram_blueprints).unwrap_or_default();
 
@@ -1869,7 +2037,8 @@ impl GameplayWorld {
         let mut item_world_ids = HashMap::new();
         let mut hotbar_slots = HashMap::new();
         let mut unlocked_engrams = Vec::new();
-        let mut engram_points_remaining = 24i32;
+        // Stock Level 1 survivors start with 0 engram points (earned on level-up).
+        let mut engram_points_remaining = 0i32;
 
         if let Some(ref r) = restored {
             status.extra_character_level = r.extra_level;
@@ -2500,8 +2669,9 @@ impl GameplayWorld {
                 set_world_u32_prop(world, did, "DinoID1", dino_id1);
                 set_world_u32_prop(world, did, "DinoID2", 1);
                 set_world_f32_prop(world, did, "WildRandomScale", 1.0);
+                let para_defaults = self.world_cdos.species_status_defaults("Para_Character_BP_C");
                 let st = CharacterStatus::new(
-                    StatusSpeciesDefaults::human_player(),
+                    para_defaults,
                     [0u8; STAT_COUNT],
                     false,
                     &self.rules.stat_multipliers,
@@ -3035,17 +3205,22 @@ impl GameplayWorld {
         }
 
         if let Some((_, dino_id)) = nearest_dino {
-            let status = self.statuses.entry(dino_id).or_insert_with(|| {
-                let mut s = CharacterStatus::new(
-                    StatusSpeciesDefaults::rex(),
+            if !self.statuses.contains_key(&dino_id) {
+                let cls = world
+                    .objects()
+                    .class_of(dino_id)
+                    .map(|c| world.names().resolve(c))
+                    .unwrap_or_default();
+                let defaults = self.world_cdos.species_status_defaults(&cls);
+                let status = CharacterStatus::new(
+                    defaults,
                     [0u8; STAT_COUNT],
                     false,
                     &self.rules.stat_multipliers,
                 );
-                s.max_values[0] = 120.0;
-                s.current_values[0] = 120.0;
-                s
-            });
+                self.statuses.insert(dino_id, status);
+            }
+            let status = self.statuses.get_mut(&dino_id).expect("dino status inserted");
             let dmg_in = DamageInput {
                 base_damage: 20.0 * melee_mult,
                 damage_type: DamageTypeConfig::default(),
@@ -3215,6 +3390,39 @@ impl GameplayWorld {
                 .add_experience_scaled(1.0, XpType::Harvest, &rules, 1.0, &ramp);
         }
         MeleeHarvestOutcome::Harvested { items_added }
+    }
+
+    /// `ShooterCharacter::ServerCheckDrinkingWater`: refills Water to max when the player is
+    /// in/near water (`z <= WATER_SURFACE_Z_CM + 120.0`) and `water / max_water <= 0.97`;
+    /// otherwise, on dry land, routes the `E` press to foliage gathering (bush/pebble node in
+    /// reach) so human `E` gathering works with fists equipped.
+    pub fn check_drinking_water(&mut self, world: &World, connection_id: u32) -> DrinkingWaterOutcome {
+        let Some((z, cur_water, max_water)) = self.players.get(&connection_id).map(|p| {
+            let idx = Stat::Water.index();
+            (
+                p.movement.location.z,
+                p.status.current_values[idx],
+                p.status.max_values[idx],
+            )
+        }) else {
+            return DrinkingWaterOutcome::NoEffect;
+        };
+        if z <= WATER_SURFACE_Z_CM + 120.0 {
+            if max_water > 0.0 && cur_water / max_water <= 0.97 {
+                if let Some(p) = self.players.get_mut(&connection_id) {
+                    let idx = Stat::Water.index();
+                    p.status.current_values[idx] = max_water;
+                }
+                return DrinkingWaterOutcome::Refilled { water: max_water };
+            }
+            return DrinkingWaterOutcome::NoEffect;
+        }
+        match self.gather_foliage(world, connection_id) {
+            MeleeHarvestOutcome::Harvested { items_added } => {
+                DrinkingWaterOutcome::Harvested { items_added }
+            }
+            _ => DrinkingWaterOutcome::NoEffect,
+        }
     }
 
     /// `E` ground/bush gather (Stage 150-A): harvests the nearest foliage node
@@ -4134,6 +4342,17 @@ impl GameplayWorld {
         // under-cap boot zones). Non-bee refills share one pacing floor (`next_non_bee_refill_world_time`);
         // combat-deficit zones run before boot-deficit zones so early array entries never starve
         // active combat refills.
+        let zone_species_defaults: Vec<StatusSpeciesDefaults> = {
+            let classes: Vec<String> = self
+                .cooked_npc_zones
+                .iter()
+                .map(|z| z.spec.spawn_class.clone())
+                .collect();
+            classes
+                .iter()
+                .map(|cls| self.world_cdos.species_status_defaults(cls))
+                .collect()
+        };
         for pass in 0..2 {
             for zi in 0..self.cooked_npc_zones.len() {
                 let zone = &mut self.cooked_npc_zones[zi];
@@ -4199,6 +4418,14 @@ impl GameplayWorld {
                         tick_id: None,
                     },
                 );
+                let spawn_defaults = zone_species_defaults[zi].clone();
+                let spawn_status = CharacterStatus::new(
+                    spawn_defaults,
+                    [0u8; STAT_COUNT],
+                    false,
+                    &self.rules.stat_multipliers,
+                );
+                self.statuses.insert(dino_id, spawn_status);
                 zone.active_count += 1;
 
                 if zone.spec.is_bee_zone {
@@ -4952,6 +5179,103 @@ pub fn engram_level_requirement(engram_class: &str) -> i32 {
     }
 }
 
+/// Stock engram points granted when reaching `level` (L2-9 +8, L10-19 +12, L20-29 +16,
+/// L30-39 +20, L40-49 +24, L50-59 +28, L60-72 +40, L73-99 +50, L100+ +60).
+pub fn engram_points_gain_for_level(level: i32) -> i32 {
+    match level {
+        ..=1 => 0,
+        2..=9 => 8,
+        10..=19 => 12,
+        20..=29 => 16,
+        30..=39 => 20,
+        40..=49 => 24,
+        50..=59 => 28,
+        60..=72 => 40,
+        73..=99 => 50,
+        _ => 60,
+    }
+}
+
+/// True for item classes whose default item uses durability (armor, saddles, shields, tools,
+/// weapons, torches, and water containers). Used only when no cooked item CDO resolves.
+pub fn item_class_uses_durability(class_name: &str) -> bool {
+    let lower = class_name.to_ascii_lowercase();
+    if lower.contains("startingnote")
+        || lower.contains("cryopod")
+        || lower.contains("spyglass")
+        || lower.contains("compass")
+        || lower.contains("magnifyingglass")
+        || lower.contains("paintbrush")
+    {
+        return false;
+    }
+    lower.contains("armor")
+        || lower.contains("saddle")
+        || lower.contains("shield")
+        || lower.contains("weapon")
+        || lower.contains("tool")
+        || lower.contains("torch")
+        || lower.contains("waterskin")
+        || lower.contains("canteen")
+        || lower.contains("waterjar")
+        || lower.contains("water_jar")
+        || lower.contains("watercontainer")
+}
+
+/// Fallback full durability when cooked CDOs are unavailable.
+pub fn default_item_durability(class_name: &str) -> f32 {
+    let lower = class_name.to_ascii_lowercase();
+    if lower.contains("waterskin")
+        || lower.contains("canteen")
+        || lower.contains("waterjar")
+        || lower.contains("water_jar")
+        || lower.contains("watercontainer")
+        || lower.contains("armor")
+        || lower.contains("saddle")
+        || lower.contains("shield")
+    {
+        100.0
+    } else {
+        40.0
+    }
+}
+
+/// Marks a non-explicitly-saved item with class-default durability when it uses durability.
+fn mark_item_default_durability(item: &mut PrimalItem, class_name: &str) {
+    if item.uses_durability && item.durability > 0.0 {
+        return;
+    }
+    if item_class_uses_durability(class_name) {
+        let full = default_item_durability(class_name);
+        item.uses_durability = true;
+        item.durability = full;
+        item.max_durability = item.max_durability.max(full);
+    }
+}
+
+fn world_indexed_byte(world: &World, id: ObjectId, prop_name: &str, index: i32) -> Option<u8> {
+    let p = world.objects().find_property(id, world.names(), prop_name, index)?;
+    let b = world.objects().property_bytes(&p);
+    (b.len() == 1).then_some(b[0])
+}
+
+fn world_indexed_f32(world: &World, id: ObjectId, prop_name: &str, index: i32) -> Option<f32> {
+    let p = world.objects().find_property(id, world.names(), prop_name, index)?;
+    let b = world.objects().property_bytes(&p);
+    (b.len() == 4).then(|| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+fn world_small_u32(world: &World, id: ObjectId, prop_name: &str) -> Option<u32> {
+    let p = world.objects().find_property(id, world.names(), prop_name, 0)?;
+    let b = world.objects().property_bytes(&p);
+    match b.len() {
+        1 => Some(u32::from(b[0])),
+        2 => Some(u32::from(u16::from_le_bytes([b[0], b[1]]))),
+        4 => Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+        _ => None,
+    }
+}
+
 /// Maps a wire `EngramEntry_*_C` class (the `ServerRequestApplyEngramPoints`
 /// `forItemEntry` ClassProperty) to the `PrimalItem*` Blueprint class stored in
 /// `unlocked_engrams` / replicated via `ShooterPlayerState::EngramItemBlueprints`.
@@ -5013,6 +5337,7 @@ pub fn make_survival_item(id: u64, class_name: &str, quantity: u32) -> PrimalIte
         item.durability = 40.0;
         item.max_durability = 40.0;
     }
+    mark_item_default_durability(&mut item, class_name);
     item
 }
 
