@@ -494,9 +494,21 @@ impl Inventory {
     }
 
     pub fn alloc_id(&mut self) -> ItemId {
-        let id = self.next_id;
-        self.next_id += 1;
-        id
+        loop {
+            let id = self.next_id;
+            self.next_id = self.next_id.wrapping_add(1).max(1);
+            if !self.items.iter().any(|i| i.id == id) && !self.equipped.iter().any(|i| i.id == id) {
+                return id;
+            }
+        }
+    }
+
+    /// Advances the local id allocator past `min_id` in O(1) so restored stock `FItemNetID`s
+    /// (which carry full 64-bit `(ItemID1, ItemID2)` pairs) never collide or spin-loop.
+    pub fn set_next_id_min(&mut self, min_id: ItemId) {
+        if min_id > self.next_id {
+            self.next_id = min_id;
+        }
     }
 
     /// Exact `UPrimalInventoryComponent::GetSpoilingTimeMultiplier` (`0x00780bf0`):

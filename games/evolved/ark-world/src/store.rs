@@ -1035,6 +1035,57 @@ impl ObjectStore {
         }
     }
 
+    /// Reads an `ArrayProperty` of `UInt32Property` values (e.g. `InstancesVisibility` on
+    /// saved `InstancedStaticMeshComponent` foliage subobjects).
+    pub fn get_u32_array(&self, id: ObjectId, names: &NameTable, prop_name: &str) -> Option<Vec<u32>> {
+        let p = self.find_property(id, names, prop_name, 0)?;
+        let b = self.property_bytes(&p);
+        if b.len() < 4 {
+            return None;
+        }
+        let count = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize;
+        if b.len() < 4 + count.saturating_mul(4) {
+            return None;
+        }
+        let mut out = Vec::with_capacity(count);
+        for chunk in b[4..4 + count * 4].chunks_exact(4) {
+            out.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+        }
+        Some(out)
+    }
+
+    /// Reads a saved UE 4.5 `FItemNetID` struct (`ItemId` `StructProperty` containing tagged
+    /// `ItemID1: UInt32Property` and `ItemID2: UInt32Property`). Returns `None` if absent or
+    /// both halves are zero.
+    pub fn get_item_net_id(&self, id: ObjectId, names: &NameTable) -> Option<(u32, u32)> {
+        let p = self.find_property(id, names, "ItemId", 0)?;
+        let b = self.property_bytes(&p);
+        let mut r = Reader::new(b);
+        let (props, _) = ue_archive::tagged::read(
+            &mut r,
+            |nr| {
+                let idx = usize::try_from(nr.index.checked_sub(1)?).ok()?;
+                names.entries().get(idx)
+            },
+            |nr| names.is_none(nr),
+        )
+        .ok()?;
+        let mut id1 = 0u32;
+        let mut id2 = 0u32;
+        for sp in props {
+            if sp.value.len() != 4 {
+                continue;
+            }
+            let v = u32::from_le_bytes([sp.value[0], sp.value[1], sp.value[2], sp.value[3]]);
+            if names.eq_base_ignore_ascii_case(sp.name, "ItemID1") {
+                id1 = v;
+            } else if names.eq_base_ignore_ascii_case(sp.name, "ItemID2") {
+                id2 = v;
+            }
+        }
+        (id1 != 0 || id2 != 0).then_some((id1, id2))
+    }
+
     /// Sets or inserts a property on `id` (preserving exact tagged-property encoding).
     pub fn set_property(&mut self, id: ObjectId, prop: Property) -> bool {
         let Some(s) = self.slot(id).copied() else { return false };
@@ -1346,5 +1397,81 @@ mod tests {
         assert_eq!(store.kind_of(id), Some(ObjectKind::Dino));
         assert_eq!(store.kind_count(ObjectKind::Actor), 0);
         assert_eq!(store.kind_count(ObjectKind::Dino), 1);
+    }
+
+    #[test]
+    fn get_item_net_id_and_u32_array_decode_stock_properties() {
+        let mut names = NameTable::new();
+        let mut store = ObjectStore::new();
+        let cls = names.intern("PrimalItem_WeaponCrossbow_C");
+        let name = names.intern("PrimalItem_WeaponCrossbow_C_0");
+        let id = store.insert(&names, ObjectDesc::object(cls, vec![name]));
+
+        let item_id_name = names.intern("ItemId");
+        let struct_ty = names.intern("StructProperty");
+        let item_net_id_ty = names.intern("ItemNetID");
+        let id1_name = names.intern("ItemID1");
+        let id2_name = names.intern("ItemID2");
+        let u32_ty = names.intern("UInt32Property");
+        let none_ref = names.none_ref_mut();
+
+        let mut sw = ue_archive::Writer::default();
+        ue_archive::tagged::write(
+            &mut sw,
+            &[
+                Property {
+                    name: id1_name,
+                    ty: u32_ty,
+                    size: 4,
+                    index: 0,
+                    tag: Tag::None,
+                    value: 186_342_560u32.to_le_bytes().to_vec(),
+                },
+                Property {
+                    name: id2_name,
+                    ty: u32_ty,
+                    size: 4,
+                    index: 0,
+                    tag: Tag::None,
+                    value: 14_960_570u32.to_le_bytes().to_vec(),
+                },
+            ],
+            none_ref,
+        );
+        let struct_bytes = sw.into_vec();
+        store.set_property(
+            id,
+            Property {
+                name: item_id_name,
+                ty: struct_ty,
+                size: struct_bytes.len() as i32,
+                index: 0,
+                tag: Tag::Struct(item_net_id_ty),
+                value: struct_bytes,
+            },
+        );
+        assert_eq!(store.get_item_net_id(id, &names), Some((186_342_560, 14_960_570)));
+
+        let vis_name = names.intern("InstancesVisibility");
+        let arr_ty = names.intern("ArrayProperty");
+        let mut arr_bytes = Vec::new();
+        arr_bytes.extend_from_slice(&2u32.to_le_bytes());
+        arr_bytes.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        arr_bytes.extend_from_slice(&0x7FFF_FFFFu32.to_le_bytes());
+        store.set_property(
+            id,
+            Property {
+                name: vis_name,
+                ty: arr_ty,
+                size: arr_bytes.len() as i32,
+                index: 0,
+                tag: Tag::Array(u32_ty),
+                value: arr_bytes,
+            },
+        );
+        assert_eq!(
+            store.get_u32_array(id, &names, "InstancesVisibility"),
+            Some(vec![0xFFFF_FFFF, 0x7FFF_FFFF])
+        );
     }
 }

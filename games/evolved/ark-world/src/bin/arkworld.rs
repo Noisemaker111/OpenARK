@@ -391,6 +391,7 @@ fn cmd_dump(path: &str, filter: &str) -> Result<(), String> {
     let f_low = filter.to_ascii_lowercase();
     let oid_filter: Option<u32> = filter.strip_prefix("oid=").and_then(|s| s.parse().ok());
     let owner_filter: Option<u32> = filter.strip_prefix("owner=").and_then(|s| s.parse().ok());
+    let prop_filter: Option<String> = filter.strip_prefix("prop=").map(|s| s.to_ascii_lowercase());
     let mut shown = 0usize;
     for id in world.objects().iter_ids() {
         let cls = world.objects().class_of(id).map(|c| world.names().resolve(c)).unwrap_or_default();
@@ -402,6 +403,10 @@ fn cmd_dump(path: &str, filter: &str) -> Result<(), String> {
             id.index == want
         } else if let Some(want) = owner_filter {
             owner_idx == Some(want)
+        } else if let Some(ref want_prop) = prop_filter {
+            world.objects().properties_of(id).unwrap_or(&[]).iter().any(|p| {
+                world.names().resolve(p.name).to_ascii_lowercase().contains(want_prop)
+            })
         } else {
             cls.to_ascii_lowercase().contains(&f_low)
         };
@@ -409,7 +414,16 @@ fn cmd_dump(path: &str, filter: &str) -> Result<(), String> {
             continue;
         }
         let loc = world.objects().location_of(id).unwrap_or([0.0; 6]);
-        println!("oid={} cls={} owner_inv={:?} loc=[{:.0},{:.0},{:.0}]", id.index, cls, owner_idx, loc[0], loc[1], loc[2]);
+        let full = world.objects().full_name(id, world.names()).unwrap_or_default();
+        let chain: Vec<String> = world.objects().names_of(id).unwrap_or(&[]).iter().map(|n| world.names().resolve(*n)).collect();
+        let extra = world.objects().extra_of(id).unwrap_or(&[]);
+        println!("oid={} cls={} full={} chain={:?} extra={}B owner_inv={:?} loc=[{:.0},{:.0},{:.0}]", id.index, cls, full, chain, extra.len(), owner_idx, loc[0], loc[1], loc[2]);
+        if extra.len() > 8 && shown < 2 {
+            let preview: String = extra.iter().take(200).map(|&b| if (0x20..0x7f).contains(&b) { b as char } else { '.' }).collect();
+            println!("  extra_ascii: {preview}");
+            let hex: String = extra.iter().take(80).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+            println!("  extra_hex:   {hex}");
+        }
         for p in world.objects().properties_of(id).unwrap_or(&[]) {
             let pname = world.names().resolve(p.name);
             let b = world.objects().property_bytes(p);

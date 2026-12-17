@@ -2173,12 +2173,18 @@ impl GameplayWorld {
                 continue;
             }
             // Engram entries are not carried items: record them separately with their
-            // exact saved item ids instead of dropping them on the floor.
+            // exact saved `FItemNetID` (`ItemId` struct) instead of synthesizing ids.
             if world.objects().get_bool(id, world.names(), "bIsEngram") == Some(true) {
                 let engram_saved_id = world
                     .objects()
-                    .get_str(id, world.names(), "OpenArkItemId")
-                    .and_then(|s| s.parse::<u64>().ok())
+                    .get_item_net_id(id, world.names())
+                    .map(|(id1, id2)| crate::net_bridge::combine_item_id(id1, id2))
+                    .or_else(|| {
+                        world
+                            .objects()
+                            .get_str(id, world.names(), "OpenArkItemId")
+                            .and_then(|s| s.parse::<u64>().ok())
+                    })
                     .unwrap_or(u64::from(id.index) + 10_000);
                 saved_engram_items.push((cls.clone(), engram_saved_id));
                 continue;
@@ -2196,8 +2202,14 @@ impl GameplayWorld {
                 .max(1);
             let saved_id = world
                 .objects()
-                .get_str(id, world.names(), "OpenArkItemId")
-                .and_then(|s| s.parse::<u64>().ok())
+                .get_item_net_id(id, world.names())
+                .map(|(id1, id2)| crate::net_bridge::combine_item_id(id1, id2))
+                .or_else(|| {
+                    world
+                        .objects()
+                        .get_str(id, world.names(), "OpenArkItemId")
+                        .and_then(|s| s.parse::<u64>().ok())
+                })
                 .unwrap_or(u64::from(id.index) + 10_000);
             let slot = world
                 .objects()
@@ -2583,17 +2595,10 @@ impl GameplayWorld {
                 item_world_ids.insert(item.id, *obj_id);
                 inventory.equipped.push(item);
             }
-            // Advance the inventory's private id counter past every restored id so
-            // future `add_item`/`alloc_id` calls can never collide with a saved item.
+            // Advance the inventory's private id counter past every restored id in O(1)
+            // so future `add_item`/`alloc_id` calls can never collide with a saved item.
             if max_restored_item_id > 0 {
-                let mut guard = 0u32;
-                loop {
-                    let allocated = inventory.alloc_id();
-                    guard += 1;
-                    if allocated >= max_restored_item_id || guard >= 5_000_000 {
-                        break;
-                    }
-                }
+                inventory.set_next_id_min(max_restored_item_id.saturating_add(1));
             }
         }
 
