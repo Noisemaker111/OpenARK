@@ -65,6 +65,75 @@ pub enum CombatServerRpc {
     Suicide { player: u64 },
     /// Level-up stat spend (`ServerLevelUpStat`-family behavior).
     LevelUpStat { player: u64, stat: Stat },
+    /// `ServerFireProjectileEx(Origin, ShootDir, Speed, RandomSeed)`.
+    FireProjectileEx { player: u64, origin: Vec3, direction: Vec3, speed: f32, random_seed: i32 },
+    /// `ServerHit` (chainsaw hit tick).
+    Hit { player: u64 },
+    /// `ServerPreFire(StartLocation, EndLocation)`.
+    PreFire { player: u64, start: Vec3, end: Vec3 },
+    /// `ServerNotifyShotOrigin(Origin, Impacts, ShootDirs)`.
+    NotifyShotOrigin { player: u64, origin: Vec3, impacts: u32, shoot_dirs: u32 },
+    /// `ServerStopWeaponFire` / `ServerStopWeaponAltFire` (weapon Object arg).
+    StopWeaponFire { player: u64, alt: bool },
+    /// `ServerToggleAccessory`.
+    ToggleAccessory { player: u64 },
+    /// `ServerActivateWeapon(bActivate, ActivationID)`.
+    ActivateWeapon { player: u64, activate: bool, activation_id: i32 },
+    /// `ServerCancelActivation`.
+    CancelActivation { player: u64 },
+    /// `ServerSwitchAmmoType` (cycles the active ammo type on ballista/weapon).
+    SwitchAmmoType { player: u64 },
+    /// `ServerSetTargeting(bNewTargeting)`.
+    SetTargeting { player: u64, targeting: bool },
+    /// `ServerSetPullString(bIsPulling)`.
+    SetPullString { player: u64, pulling: bool },
+    /// `ServerSetCharging(StartTime)`.
+    SetCharging { player: u64, start_time: f64 },
+    /// `ServerDetonateExplosives` (detonates caller's placed charges).
+    DetonateExplosives { player: u64 },
+    /// `ServerRequestToggleWeapon(mission/character Object)`.
+    RequestToggleWeapon { player: u64 },
+    /// `ServerGiveDefaultWeapon`.
+    GiveDefaultWeapon { player: u64 },
+    /// `ServerClearSwitchingWeapon(bOnlyIfDefaultWeapon, bClientRequestNextWeaponID)`.
+    ClearSwitchingWeapon { player: u64, only_if_default: bool, client_request_next: bool },
+    /// `ServerBeginShootFX`.
+    BeginShootFX { player: u64 },
+    /// `ServerTickShootFX`.
+    TickShootFX { player: u64 },
+    /// `ServerStopShootFX`.
+    StopShootFX { player: u64 },
+    /// `ServerNotifyShot(Impacts, ShootDirs)` (instant weapon shot report).
+    NotifyShot { player: u64, impacts: u32, shoot_dirs: u32 },
+}
+
+/// Per-player extended weapon contract state ported from the stock `AShooterWeapon`
+/// `Server*` surface (activation, accessory, charge, targeting, shot FX, ammo type).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WeaponContractState {
+    pub accessory_active: bool,
+    pub activated: bool,
+    pub activation_id: i32,
+    pub targeting: bool,
+    pub pull_string: bool,
+    pub charging: bool,
+    pub charging_start_time: f64,
+    pub default_weapon_count: u32,
+    pub switching_cleared: bool,
+    pub switching_next_weapon_requests: u32,
+    pub shoot_fx_active: bool,
+    pub shoot_fx_ticks: u32,
+    pub pre_fire: Option<([f32; 3], [f32; 3])>,
+    pub last_shot_origin: Option<[f32; 3]>,
+    pub shots_notified: u32,
+    pub last_impacts: u32,
+    pub last_shoot_dirs: u32,
+    pub ammo_type_index: u8,
+    pub hit_ticks: u32,
+    pub toggle_weapon_requests: u32,
+    pub detonated_charges: u32,
+    pub last_projectile_speed: Option<f32>,
+    pub last_projectile_seed: Option<i32>,
 }
 
 /// One outbound combat event (server -> client / multicast).
@@ -150,11 +219,17 @@ pub struct CombatRpcDispatcher {
     /// owns the lifetime so `tick_decay` can retire them).
     pub corpses: Vec<Corpse>,
     pub death_bags: Vec<DeathBag>,
+    /// Extended `AShooterWeapon`/`AShooterWeapon_*` contract state per player.
+    pub weapon_contracts: BTreeMap<u64, WeaponContractState>,
     next_projectile_id: u64,
 }
 
 /// Corpse harvest lifetime (matches the 30 min death-bag lifetime).
 pub const CORPSE_LIFETIME_SECS: f64 = ark_gameplay::combat_full::DEATH_BAG_LIFETIME_SECS;
+
+fn vec3_finite(v: Vec3) -> bool {
+    v.x.is_finite() && v.y.is_finite() && v.z.is_finite()
+}
 
 impl Default for CombatRpcDispatcher {
     fn default() -> Self {
@@ -167,6 +242,7 @@ impl Default for CombatRpcDispatcher {
             xp_ramp: XpRamp::stock_player(50),
             corpses: Vec::new(),
             death_bags: Vec::new(),
+            weapon_contracts: BTreeMap::new(),
             next_projectile_id: 1,
         }
     }
@@ -568,7 +644,373 @@ impl CombatRpcDispatcher {
             CombatServerRpc::RequestRespawn { player } => self.on_respawn(player),
             CombatServerRpc::Suicide { player } => self.death_events(player, "", now),
             CombatServerRpc::LevelUpStat { player, stat } => self.on_level_up(player, stat),
+            CombatServerRpc::FireProjectileEx { player, origin, direction, speed, random_seed } => {
+                self.on_fire_projectile_ex(player, origin, direction, speed, random_seed, now)
+            }
+            CombatServerRpc::Hit { player } => self.on_chainsaw_hit(player),
+            CombatServerRpc::PreFire { player, start, end } => {
+                self.on_pre_fire(player, start, end)
+            }
+            CombatServerRpc::NotifyShotOrigin { player, origin, impacts, shoot_dirs } => {
+                self.on_notify_shot_origin(player, origin, impacts, shoot_dirs)
+            }
+            CombatServerRpc::StopWeaponFire { player, alt } => {
+                self.on_stop_weapon_fire(player, alt)
+            }
+            CombatServerRpc::ToggleAccessory { player } => self.on_toggle_accessory(player),
+            CombatServerRpc::ActivateWeapon { player, activate, activation_id } => {
+                self.on_activate_weapon(player, activate, activation_id)
+            }
+            CombatServerRpc::CancelActivation { player } => self.on_cancel_activation(player),
+            CombatServerRpc::SwitchAmmoType { player } => self.on_switch_ammo_type(player),
+            CombatServerRpc::SetTargeting { player, targeting } => {
+                self.on_set_targeting(player, targeting)
+            }
+            CombatServerRpc::SetPullString { player, pulling } => {
+                self.on_set_pull_string(player, pulling)
+            }
+            CombatServerRpc::SetCharging { player, start_time } => {
+                self.on_set_charging(player, start_time)
+            }
+            CombatServerRpc::DetonateExplosives { player } => {
+                self.on_detonate_explosives(player, now)
+            }
+            CombatServerRpc::RequestToggleWeapon { player } => {
+                self.on_request_toggle_weapon(player)
+            }
+            CombatServerRpc::GiveDefaultWeapon { player } => self.on_give_default_weapon(player),
+            CombatServerRpc::ClearSwitchingWeapon { player, only_if_default, client_request_next } => {
+                self.on_clear_switching_weapon(player, only_if_default, client_request_next)
+            }
+            CombatServerRpc::BeginShootFX { player } => self.on_shoot_fx(player, 0),
+            CombatServerRpc::TickShootFX { player } => self.on_shoot_fx(player, 1),
+            CombatServerRpc::StopShootFX { player } => self.on_shoot_fx(player, 2),
+            CombatServerRpc::NotifyShot { player, impacts, shoot_dirs } => {
+                self.on_notify_shot(player, impacts, shoot_dirs)
+            }
         }
+    }
+
+    fn contract_state(&mut self, player: u64) -> &mut WeaponContractState {
+        self.weapon_contracts.entry(player).or_default()
+    }
+
+    fn contract_ammo_event(&self, player: u64) -> CombatClientEvent {
+        match self.players.get(&player) {
+            Some(state) => Self::ammo_event_for(player, state),
+            None => CombatClientEvent::AmmoUpdated { player, loaded_ammo: 0, reserve_ammo: 0 },
+        }
+    }
+
+    fn weapon_reject(&self, player: u64, reason: &str) -> Vec<CombatClientEvent> {
+        vec![CombatClientEvent::FireRejected { player, reason: reason.to_string() }]
+    }
+
+    fn ensure_weapon_player(&mut self, player: u64) -> bool {
+        self.players.contains_key(&player)
+    }
+
+    fn on_fire_projectile_ex(
+        &mut self,
+        player: u64,
+        origin: Vec3,
+        direction: Vec3,
+        speed: f32,
+        random_seed: i32,
+        now: f64,
+    ) -> Vec<CombatClientEvent> {
+        if !vec3_finite(origin) || !vec3_finite(direction) || !speed.is_finite() || speed <= 0.0 {
+            return self.weapon_reject(player, "FireProjectileEx non-finite or non-positive args");
+        }
+        let Some(state) = self.players.get_mut(&player) else {
+            return self.weapon_reject(player, "unknown player");
+        };
+        if state.combatant.dead || state.combatant.buffs.prevents_attack() {
+            return self.weapon_reject(player, "cannot fire");
+        }
+        let shot = match state.weapon.try_fire(now) {
+            Ok(s) => s,
+            Err(reject) => return self.weapon_reject(player, &format!("{reject:?}")),
+        };
+        let def = state.weapon.def;
+        let id = self.next_projectile_id;
+        self.next_projectile_id += 1;
+        self.projectiles.push(ProjectileState::spawn(
+            id,
+            origin,
+            direction,
+            speed.max(1.0),
+            def.gravity_scale,
+            def.base_damage,
+            def.damage_type,
+            def.explosive,
+        ));
+        let contract = self.contract_state(player);
+        contract.last_projectile_speed = Some(speed);
+        contract.last_projectile_seed = Some(random_seed);
+        let ammo = self.ammo_event(player);
+        vec![
+            CombatClientEvent::WeaponFiredMulticast { player, weapon: def.name, pellets: shot.pellets },
+            CombatClientEvent::ProjectileSpawned { id, owner: player, pos: origin },
+            ammo,
+        ]
+    }
+
+    fn on_chainsaw_hit(&mut self, player: u64) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let state = &self.players[&player];
+        if state.combatant.dead || state.combatant.buffs.prevents_attack() {
+            return self.weapon_reject(player, "cannot hit");
+        }
+        let weapon = state.weapon.def.name;
+        let contract = self.contract_state(player);
+        contract.hit_ticks = contract.hit_ticks.saturating_add(1);
+        let ammo = self.contract_ammo_event(player);
+        vec![
+            CombatClientEvent::WeaponFiredMulticast { player, weapon, pellets: 1 },
+            ammo,
+        ]
+    }
+
+    fn on_pre_fire(&mut self, player: u64, start: Vec3, end: Vec3) -> Vec<CombatClientEvent> {
+        if !vec3_finite(start) || !vec3_finite(end) {
+            return self.weapon_reject(player, "PreFire non-finite vector");
+        }
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        {
+            let contract = self.contract_state(player);
+            contract.pre_fire = Some(([start.x, start.y, start.z], [end.x, end.y, end.z]));
+        }
+        vec![self.contract_ammo_event(player)]
+    }
+
+    fn on_notify_shot_origin(
+        &mut self,
+        player: u64,
+        origin: Vec3,
+        impacts: u32,
+        shoot_dirs: u32,
+    ) -> Vec<CombatClientEvent> {
+        if !vec3_finite(origin) {
+            return self.weapon_reject(player, "NotifyShotOrigin non-finite origin");
+        }
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let weapon = self.players[&player].weapon.def.name;
+        {
+            let contract = self.contract_state(player);
+            contract.last_shot_origin = Some([origin.x, origin.y, origin.z]);
+            contract.last_impacts = impacts;
+            contract.last_shoot_dirs = shoot_dirs;
+            contract.shots_notified = contract.shots_notified.saturating_add(1);
+        }
+        let ammo = self.contract_ammo_event(player);
+        vec![
+            CombatClientEvent::WeaponFiredMulticast { player, weapon, pellets: shoot_dirs.max(1) },
+            ammo,
+        ]
+    }
+
+    fn on_stop_weapon_fire(&mut self, player: u64, alt: bool) -> Vec<CombatClientEvent> {
+        if let Some(state) = self.players.get_mut(&player) {
+            state.firing = false;
+        }
+        let contract = self.contract_state(player);
+        contract.targeting = false;
+        let _ = alt;
+        vec![self.contract_ammo_event(player)]
+    }
+
+    fn on_toggle_accessory(&mut self, player: u64) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let contract = self.contract_state(player);
+        contract.accessory_active = !contract.accessory_active;
+        let ammo = self.contract_ammo_event(player);
+        vec![ammo]
+    }
+
+    fn on_activate_weapon(&mut self, player: u64, activate: bool, activation_id: i32) -> Vec<CombatClientEvent> {
+        if activation_id < 0 {
+            return self.weapon_reject(player, "ActivateWeapon negative ActivationID");
+        }
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let contract = self.contract_state(player);
+        contract.activated = activate;
+        contract.activation_id = activation_id;
+        let ammo = self.contract_ammo_event(player);
+        vec![ammo]
+    }
+
+    fn on_cancel_activation(&mut self, player: u64) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let contract = self.contract_state(player);
+        contract.activated = false;
+        contract.activation_id = 0;
+        let ammo = self.contract_ammo_event(player);
+        vec![ammo]
+    }
+
+    fn on_switch_ammo_type(&mut self, player: u64) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let contract = self.contract_state(player);
+        contract.ammo_type_index = contract.ammo_type_index.wrapping_add(1) % 4;
+        let ammo = self.contract_ammo_event(player);
+        vec![ammo]
+    }
+
+    fn on_set_targeting(&mut self, player: u64, targeting: bool) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let contract = self.contract_state(player);
+        contract.targeting = targeting;
+        let ammo = self.contract_ammo_event(player);
+        vec![ammo]
+    }
+
+    fn on_set_pull_string(&mut self, player: u64, pulling: bool) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let contract = self.contract_state(player);
+        contract.pull_string = pulling;
+        let ammo = self.contract_ammo_event(player);
+        vec![ammo]
+    }
+
+    fn on_set_charging(&mut self, player: u64, start_time: f64) -> Vec<CombatClientEvent> {
+        if !start_time.is_finite() || start_time < 0.0 {
+            return self.weapon_reject(player, "SetCharging non-finite/negative StartTime");
+        }
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let contract = self.contract_state(player);
+        contract.charging = true;
+        contract.charging_start_time = start_time;
+        let ammo = self.contract_ammo_event(player);
+        vec![ammo]
+    }
+
+    fn on_detonate_explosives(&mut self, player: u64, now: f64) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let ids: Vec<u64> = self
+            .charges
+            .iter()
+            .filter(|c| c.owner == player)
+            .map(|c| c.id)
+            .collect();
+        if ids.is_empty() {
+            return self.weapon_reject(player, "no placed explosives owned by player");
+        }
+        let mut events = Vec::new();
+        for id in ids {
+            events.extend(self.on_detonate_c4(player, id, now));
+        }
+        let contract = self.contract_state(player);
+        contract.detonated_charges = contract.detonated_charges.saturating_add(1);
+        events
+    }
+
+    fn on_request_toggle_weapon(&mut self, player: u64) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let contract = self.contract_state(player);
+        contract.toggle_weapon_requests = contract.toggle_weapon_requests.saturating_add(1);
+        contract.targeting = !contract.targeting;
+        let ammo = self.contract_ammo_event(player);
+        vec![ammo]
+    }
+
+    fn on_give_default_weapon(&mut self, player: u64) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let contract = self.contract_state(player);
+        contract.default_weapon_count = contract.default_weapon_count.saturating_add(1);
+        contract.switching_cleared = true;
+        let ammo = self.contract_ammo_event(player);
+        vec![ammo]
+    }
+
+    fn on_clear_switching_weapon(
+        &mut self,
+        player: u64,
+        only_if_default: bool,
+        client_request_next: bool,
+    ) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let contract = self.contract_state(player);
+        contract.switching_cleared = true;
+        if client_request_next {
+            contract.switching_next_weapon_requests =
+                contract.switching_next_weapon_requests.saturating_add(1);
+        }
+        if only_if_default {
+            contract.default_weapon_count = contract.default_weapon_count.max(1);
+        }
+        let ammo = self.contract_ammo_event(player);
+        vec![ammo]
+    }
+
+    fn on_shoot_fx(&mut self, player: u64, action: u8) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let contract = self.contract_state(player);
+        match action {
+            0 => {
+                contract.shoot_fx_active = true;
+                contract.shoot_fx_ticks = 0;
+            }
+            1 => {
+                if !contract.shoot_fx_active {
+                    return self.weapon_reject(player, "TickShootFX without active FX");
+                }
+                contract.shoot_fx_ticks = contract.shoot_fx_ticks.saturating_add(1);
+            }
+            _ => {
+                contract.shoot_fx_active = false;
+            }
+        }
+        let ammo = self.contract_ammo_event(player);
+        vec![ammo]
+    }
+
+    fn on_notify_shot(&mut self, player: u64, impacts: u32, shoot_dirs: u32) -> Vec<CombatClientEvent> {
+        if !self.ensure_weapon_player(player) {
+            return self.weapon_reject(player, "unknown player");
+        }
+        let weapon = self.players[&player].weapon.def.name;
+        {
+            let contract = self.contract_state(player);
+            contract.last_impacts = impacts;
+            contract.last_shoot_dirs = shoot_dirs;
+            contract.shots_notified = contract.shots_notified.saturating_add(1);
+        }
+        let ammo = self.contract_ammo_event(player);
+        vec![
+            CombatClientEvent::WeaponFiredMulticast { player, weapon, pellets: shoot_dirs.max(1) },
+            ammo,
+        ]
     }
 
     fn on_start_fire(&mut self, player: u64, now: f64) -> Vec<CombatClientEvent> {

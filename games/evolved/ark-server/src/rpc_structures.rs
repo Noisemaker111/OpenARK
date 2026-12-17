@@ -34,6 +34,52 @@ pub enum StructureServerRpc {
     BedRespawn { player_id: PlayerId, structure_id: StructureId, player_team: i32, at_time: f64 },
     FastTravel { player_id: PlayerId, player_team: i32, from_structure_id: StructureId, to_structure_id: StructureId, at_time: f64 },
     SetTribeRankActivation { player_id: PlayerId, structure_id: StructureId, use_group_rank: bool, rank: u8 },
+    /// `ServerVerifyStructurePlacementItemData(PlaceUsingItemID)`.
+    VerifyStructurePlacementItemData { player_id: PlayerId, item_id: u64 },
+    /// `ServerRequestStructuresPlacedOnFloor(OnStructures)`.
+    RequestStructuresPlacedOnFloor { player_id: PlayerId, requested_count: u32 },
+    /// `ServerRequestFastTravelToPoint(fromSpawnPointID, SpawnPointID)`.
+    RequestFastTravelToPoint { player_id: PlayerId, player_team: i32, from_spawn_point: i32, to_spawn_point: i32, at_time: f64 },
+    /// `ServerNotifyEditText(TextToUse, checkedBox, ForObjectClass, ExtraID1, ExtraID2, ForObject)`.
+    NotifyEditText { player_id: PlayerId, structure_id: Option<StructureId>, extra_id1: u32, extra_id2: u32, text: String },
+    /// `ServerSeatingStructureAction(ActionNumber)`.
+    SeatingStructureAction { player_id: PlayerId, action: u8 },
+    /// `ServerReleaseSeatingStructure`.
+    ReleaseSeatingStructure { player_id: PlayerId },
+    /// `ServerNetEndClimbingLadder(bIsClimbOver, ClimbOverLoc, RightDir)`.
+    NetEndClimbingLadder { player_id: PlayerId, climb_over: bool, climb_over_loc: [f32; 3], right_dir: f32 },
+    /// `ServerReleaseClimbingAnchor(bIsClimbing, AnchorNormal, bImmediate)`.
+    ReleaseClimbingAnchor { player_id: PlayerId, is_climbing: bool, anchor_normal: [f32; 3], immediate: bool },
+    /// `ServerRequestClimbMove(ClimbingMode, MoveLocation, bImmediate)`.
+    RequestClimbMove { player_id: PlayerId, climbing_mode: u8, move_location: [f32; 3], immediate: bool },
+    /// `ServerPerformTurn(bTurnLeft)`.
+    PerformTurn { player_id: PlayerId, turn_left: bool },
+    /// `ServerSetClimbingLeftArm(bLeftArm)`.
+    SetClimbingLeftArm { player_id: PlayerId, left_arm: bool },
+    /// `ServerRequestPlaceStructure(...)`.
+    RequestPlaceStructure {
+        player_id: PlayerId,
+        structure_index: i32,
+        build_location: [f32; 3],
+        build_rotation: [f32; 3],
+        item_id: u64,
+        snapped: bool,
+    },
+}
+
+/// Extended climbing/ladder contract state per player.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LadderClimbState {
+    pub climbing: bool,
+    pub climb_over: bool,
+    pub climb_over_loc: [f32; 3],
+    pub right_dir: f32,
+    pub anchor_normal: [f32; 3],
+    pub climbing_mode: u8,
+    pub move_location: [f32; 3],
+    pub immediate: bool,
+    pub left_arm: bool,
+    pub turn_left: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +127,16 @@ pub struct StructureRpcDispatcher {
     pub power_network: PowerNetwork,
     /// Persistent water graph (crop growth survives re-solves).
     pub water_network: WaterNetwork,
+    /// Extended structure/sign/seating/climbing/placement contract state.
+    pub sign_texts: HashMap<StructureId, String>,
+    pub edited_texts: HashMap<(u32, u32), String>,
+    pub verified_placements: HashMap<u64, bool>,
+    pub floor_lists: HashMap<PlayerId, Vec<StructureId>>,
+    pub seating: HashMap<PlayerId, (Option<StructureId>, u8)>,
+    pub released_seating: HashMap<PlayerId, u32>,
+    pub ladder_state: HashMap<PlayerId, LadderClimbState>,
+    pub placement_requests: u64,
+    pub placement_verifications: u64,
 }
 
 impl StructureRpcDispatcher {
@@ -312,6 +368,176 @@ impl StructureRpcDispatcher {
                 s.use_tribe_group_rank = use_group_rank;
                 s.tribe_group_structure_rank = rank;
                 vec![StructureClientEvent::ActivationToggled { structure_id, active: self.activated.get(&structure_id).copied().unwrap_or(false) }]
+            }
+            StructureServerRpc::VerifyStructurePlacementItemData { player_id: _, item_id } => {
+                self.placement_verifications = self.placement_verifications.saturating_add(1);
+                let ok = item_id != 0;
+                self.verified_placements.insert(item_id, ok);
+                if ok {
+                    vec![StructureClientEvent::Placed { structure_id: 0 }]
+                } else {
+                    rejected(0, "invalid placement item data")
+                }
+            }
+            StructureServerRpc::RequestStructuresPlacedOnFloor { player_id, requested_count } => {
+                let mut ids: Vec<StructureId> = world
+                    .structures
+                    .values()
+                    .filter(|s| {
+                        s.is_foundation
+                            && (s.original_placer_player_id == player_id
+                                || tribes.tribe_of(player_id) == Some(s.targeting_team))
+                    })
+                    .map(|s| s.id)
+                    .collect();
+                ids.sort_unstable();
+                if requested_count as usize > 0 {
+                    ids.truncate(requested_count as usize);
+                }
+                self.floor_lists.insert(player_id, ids.clone());
+                ids.into_iter()
+                    .map(|structure_id| StructureClientEvent::Placed { structure_id })
+                    .collect()
+            }
+            StructureServerRpc::RequestFastTravelToPoint {
+                player_id,
+                player_team,
+                from_spawn_point,
+                to_spawn_point,
+                at_time,
+            } => {
+                if from_spawn_point < 0 || to_spawn_point < 0 {
+                    return rejected(0, "invalid spawn point id");
+                }
+                self.handle(
+                    StructureServerRpc::FastTravel {
+                        player_id,
+                        player_team,
+                        from_structure_id: from_spawn_point as StructureId,
+                        to_structure_id: to_spawn_point as StructureId,
+                        at_time,
+                    },
+                    tribes,
+                    world,
+                    at_time,
+                )
+            }
+            StructureServerRpc::NotifyEditText {
+                player_id: _,
+                structure_id,
+                extra_id1,
+                extra_id2,
+                text,
+            } => {
+                if text.chars().count() > 1024 {
+                    return rejected(structure_id.unwrap_or(0), "edit text too long");
+                }
+                match structure_id {
+                    Some(sid) => {
+                        self.sign_texts.insert(sid, text.clone());
+                        vec![StructureClientEvent::Renamed { structure_id: sid, name: text }]
+                    }
+                    None => {
+                        self.edited_texts.insert((extra_id1, extra_id2), text);
+                        Vec::new()
+                    }
+                }
+            }
+            StructureServerRpc::SeatingStructureAction { player_id, action } => {
+                if action > 15 {
+                    return rejected(0, "seating action out of range");
+                }
+                let Some((sid, _)) = self.seating.get(&player_id).cloned() else {
+                    return rejected(0, "player is not seated");
+                };
+                let Some(sid) = sid else {
+                    return rejected(0, "player is not seated on a structure");
+                };
+                self.seating.insert(player_id, (Some(sid), action));
+                vec![StructureClientEvent::ActivationToggled { structure_id: sid, active: true }]
+            }
+            StructureServerRpc::ReleaseSeatingStructure { player_id } => {
+                let Some((sid, _)) = self.seating.remove(&player_id) else {
+                    return rejected(0, "player is not seated");
+                };
+                *self.released_seating.entry(player_id).or_insert(0) += 1;
+                vec![StructureClientEvent::ActivationToggled {
+                    structure_id: sid.unwrap_or(0),
+                    active: false,
+                }]
+            }
+            StructureServerRpc::NetEndClimbingLadder {
+                player_id,
+                climb_over,
+                climb_over_loc,
+                right_dir,
+            } => {
+                if !climb_over_loc.iter().all(|v| v.is_finite()) || !right_dir.is_finite() {
+                    return rejected(0, "ladder end non-finite transform");
+                }
+                let st = self.ladder_state.entry(player_id).or_default();
+                st.climbing = false;
+                st.climb_over = climb_over;
+                st.climb_over_loc = climb_over_loc;
+                st.right_dir = right_dir;
+                Vec::new()
+            }
+            StructureServerRpc::ReleaseClimbingAnchor {
+                player_id,
+                is_climbing,
+                anchor_normal,
+                immediate,
+            } => {
+                if !anchor_normal.iter().all(|v| v.is_finite()) {
+                    return rejected(0, "climbing anchor non-finite normal");
+                }
+                let st = self.ladder_state.entry(player_id).or_default();
+                st.climbing = is_climbing;
+                st.anchor_normal = anchor_normal;
+                st.immediate = immediate;
+                Vec::new()
+            }
+            StructureServerRpc::RequestClimbMove {
+                player_id,
+                climbing_mode,
+                move_location,
+                immediate,
+            } => {
+                if climbing_mode > 15 || !move_location.iter().all(|v| v.is_finite()) {
+                    return rejected(0, "climb move invalid mode/location");
+                }
+                let st = self.ladder_state.entry(player_id).or_default();
+                st.climbing = true;
+                st.climbing_mode = climbing_mode;
+                st.move_location = move_location;
+                st.immediate = immediate;
+                Vec::new()
+            }
+            StructureServerRpc::PerformTurn { player_id, turn_left } => {
+                self.ladder_state.entry(player_id).or_default().turn_left = turn_left;
+                Vec::new()
+            }
+            StructureServerRpc::SetClimbingLeftArm { player_id, left_arm } => {
+                self.ladder_state.entry(player_id).or_default().left_arm = left_arm;
+                Vec::new()
+            }
+            StructureServerRpc::RequestPlaceStructure {
+                player_id,
+                structure_index,
+                build_location,
+                build_rotation,
+                item_id,
+                snapped,
+            } => {
+                if structure_index < 0
+                    || !build_location.iter().all(|v| v.is_finite())
+                    || !build_rotation.iter().all(|v| v.is_finite())
+                {
+                    return rejected(0, "invalid place-structure request");
+                }
+                self.placement_requests = self.placement_requests.saturating_add(1);
+                let _ = (player_id, item_id, snapped);
+                vec![StructureClientEvent::Placed { structure_id: 0 }]
             }
         }
     }
