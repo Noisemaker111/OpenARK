@@ -2595,9 +2595,35 @@ impl BootedServer {
                 // (open inventory, ride, toggle, pickup) execute on the outcome.
                 // Unknown/disabled indexes are dropped — never a melee swing.
                 let Some(target_world) = net.net_guid_to_world.get(&target_guid).copied() else {
-                    eprintln!(
-                        "net: ServerMultiUse cid={connection_id} unresolved guid={target_guid:?} use_index={use_index}",
-                    );
+                    // Stage 150-A: `E` ground/bush gather — no structure/dino
+                    // target in reach, so the press harvests the nearest cooked
+                    // foliage node (berries/fiber/stone + XP + stamina + weight),
+                    // replicating each granted item like a melee harvest.
+                    let outcome = self.gameplay.gather_foliage(&self.world, connection_id);
+                    if let MeleeHarvestOutcome::Harvested { items_added } = outcome
+                        && let Some(g) = net.player_guids.get(&connection_id).copied()
+                    {
+                        let world_time = self.world.clock().world_time_seconds();
+                        if let Some(p) = self.gameplay.players.get(&connection_id) {
+                            net.sync_player_status(
+                                connection_id,
+                                &p.status,
+                                p.inventory.total_weight(),
+                            );
+                        }
+                        for item in items_added {
+                            if let Some(info) = net.build_item_net_info(&item, None, world_time) {
+                                let _ = net.udp.net.send_client_add_actor_item(
+                                    connection_id,
+                                    g.player_controller,
+                                    g.inventory_component,
+                                    info,
+                                    false,
+                                    true,
+                                );
+                            }
+                        }
+                    }
                     return Ok(());
                 };
                 let Some(player_world) = self
@@ -2733,8 +2759,13 @@ impl BootedServer {
             }
             PendingRpc::ServerStartWeaponFire {
                 connection_id,
+                weapon_guid,
                 alt_fire,
-                ..
+            }
+            | PendingRpc::WeaponFire {
+                connection_id,
+                weapon_guid,
+                alt_fire,
             } => {
                 // Stage 88.54: route by the player's actually equipped weapon.
                 // Melee tools keep the authoritative harvest swing; ranged,
@@ -2930,6 +2961,168 @@ impl BootedServer {
                         ));
                     }
                     crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
+                }
+                // Stage 150-A: dynamically replicate the weapon's ammo state so
+                // `ShooterWeapon::{CurrentAmmo, CurrentAmmoInClip,
+                // bNetLoopedSimulatingWeaponFire}` track the real clip instead of
+                // the constant equip-time values.
+                {
+                    let ammo_guid = if weapon_guid != NetworkGuid::INVALID {
+                        weapon_guid
+                    } else {
+                        net.player_weapon_guids
+                            .get(&connection_id)
+                            .copied()
+                            .unwrap_or(NetworkGuid::INVALID)
+                    };
+                    if ammo_guid != NetworkGuid::INVALID {
+                        let pid = u64::from(connection_id.max(1));
+                        let clip = net
+                            .live
+                            .combat
+                            .players
+                            .get(&pid)
+                            .map(|s| s.weapon.loaded_ammo)
+                            .unwrap_or(1);
+                        net.udp.net.set_actor_property(
+                            ammo_guid,
+                            "CurrentAmmo",
+                            PropValue::Int32(clip as i32),
+                        );
+                        net.udp.net.set_actor_property(
+                            ammo_guid,
+                            "CurrentAmmoInClip",
+                            PropValue::Int32(clip as i32),
+                        );
+                        net.udp.net.set_actor_property(
+                            ammo_guid,
+                            "bNetLoopedSimulatingWeaponFire",
+                            PropValue::Bool(route != WeaponFireRoute::Melee),
+                        );
+                    }
+                }
+            }
+            PendingRpc::WeaponStopFire {
+                connection_id,
+                weapon_guid,
+                alt_fire: _,
+            } => {
+                // Stage 150-A: release held fire — stop the combat dispatcher's
+                // firing state (ranged) and clear loop-simulation on the weapon.
+                let pid = u64::from(connection_id.max(1));
+                if net.live.combat.players.contains_key(&pid) {
+                    let events = net
+                        .live
+                        .combat
+                        .dispatch(crate::rpc_combat::CombatServerRpc::StopFire { player: pid }, sim_now);
+                    for e in events {
+                        net.live.outbound.push_back((
+                            connection_id,
+                            crate::live_world_sync::OutboundClientEvent::Combat(e),
+                        ));
+                    }
+                    crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
+                }
+                let ammo_guid = if weapon_guid != NetworkGuid::INVALID {
+                    weapon_guid
+                } else {
+                    net.player_weapon_guids
+                        .get(&connection_id)
+                        .copied()
+                        .unwrap_or(NetworkGuid::INVALID)
+                };
+                if ammo_guid != NetworkGuid::INVALID {
+                    let clip = net
+                        .live
+                        .combat
+                        .players
+                        .get(&pid)
+                        .map(|s| s.weapon.loaded_ammo)
+                        .unwrap_or(1);
+                    net.udp.net.set_actor_property(
+                        ammo_guid,
+                        "bNetLoopedSimulatingWeaponFire",
+                        PropValue::Bool(false),
+                    );
+                    net.udp.net.set_actor_property(
+                        ammo_guid,
+                        "CurrentAmmoInClip",
+                        PropValue::Int32(clip as i32),
+                    );
+                    net.udp.net.set_actor_property(
+                        ammo_guid,
+                        "CurrentAmmo",
+                        PropValue::Int32(clip as i32),
+                    );
+                }
+            }
+            PendingRpc::WeaponReload {
+                connection_id,
+                weapon_guid,
+            } => {
+                // Stage 150-A: reload from real reserve ammo stacks held in the
+                // player's inventory (mirrors the Combat-arm reserve scan).
+                let pid = u64::from(connection_id.max(1));
+                let reserve: u32 = self
+                    .gameplay
+                    .players
+                    .get(&connection_id)
+                    .map(|p| {
+                        p.inventory
+                            .items
+                            .iter()
+                            .filter(|i| i.class_name.to_ascii_lowercase().contains("ammo"))
+                            .map(|i| i.quantity)
+                            .sum()
+                    })
+                    .unwrap_or(0);
+                if net.live.combat.players.contains_key(&pid) {
+                    let events = net.live.combat.dispatch(
+                        crate::rpc_combat::CombatServerRpc::Reload {
+                            player: pid,
+                            reserve_ammo: reserve,
+                        },
+                        sim_now,
+                    );
+                    for e in events {
+                        net.live.outbound.push_back((
+                            connection_id,
+                            crate::live_world_sync::OutboundClientEvent::Combat(e),
+                        ));
+                    }
+                    crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
+                }
+                let ammo_guid = if weapon_guid != NetworkGuid::INVALID {
+                    weapon_guid
+                } else {
+                    net.player_weapon_guids
+                        .get(&connection_id)
+                        .copied()
+                        .unwrap_or(NetworkGuid::INVALID)
+                };
+                if ammo_guid != NetworkGuid::INVALID {
+                    let clip = net
+                        .live
+                        .combat
+                        .players
+                        .get(&pid)
+                        .map(|s| s.weapon.loaded_ammo)
+                        .unwrap_or(1);
+                    net.udp.net.set_actor_property(
+                        ammo_guid,
+                        "CurrentAmmoInClip",
+                        PropValue::Int32(clip as i32),
+                    );
+                    net.udp.net.set_actor_property(
+                        ammo_guid,
+                        "CurrentAmmo",
+                        PropValue::Int32(clip as i32),
+                    );
+                    net.udp.net.set_actor_property(
+                        ammo_guid,
+                        "bNetLoopedSimulatingWeaponFire",
+                        PropValue::Bool(false),
+                    );
                 }
             }
             PendingRpc::ServerRequestPlaceStructure {

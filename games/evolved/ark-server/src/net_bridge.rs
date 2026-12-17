@@ -104,6 +104,27 @@ pub enum PendingRpc {
         weapon_guid: NetworkGuid,
         alt_fire: bool,
     },
+    /// `ShooterWeapon::ServerStartFire` / `ServerStartAltFire` /
+    /// `ServerStartSecondaryAction` (Stage 150-A): weapon-actor fire routed by
+    /// `runtime::weapon_fire_route` exactly like `ServerStartWeaponFire`.
+    WeaponFire {
+        connection_id: u32,
+        weapon_guid: NetworkGuid,
+        alt_fire: bool,
+    },
+    /// `ShooterWeapon::ServerStopFire` / `ServerStopAltFire` /
+    /// `ServerStopSecondaryAction` (Stage 150-A): releases held fire.
+    WeaponStopFire {
+        connection_id: u32,
+        weapon_guid: NetworkGuid,
+        alt_fire: bool,
+    },
+    /// `ShooterWeapon::ServerStartReload` / `ShooterWeapon_ChainSaw::ServerReloadWeapon`
+    /// (Stage 150-A): reload from the player's real reserve ammo.
+    WeaponReload {
+        connection_id: u32,
+        weapon_guid: NetworkGuid,
+    },
     ServerAddItemToSlot {
         connection_id: u32,
         item_id1: u32,
@@ -1624,9 +1645,17 @@ impl LiveDispatchers {
                         Some(a) => Some(R::GrappleFire { player, anchor: ark_gameplay::Vec3::new(a[0], a[1], a[2]) }),
                         None => { reject = Some("Grapple fire without an anchor vector arg".into()); None }
                     }
-                } else if rpc_name.contains("StartWeapon") || rpc_name.contains("StartFire") {
+                } else if rpc_name.contains("StartWeapon")
+                    || rpc_name.contains("StartAltFire")
+                    || rpc_name.contains("StartSecondary")
+                    || rpc_name.contains("StartFire")
+                {
                     Some(R::StartFire { player })
-                } else if rpc_name.contains("StopWeapon") || rpc_name.contains("StopFire") {
+                } else if rpc_name.contains("StopWeapon")
+                    || rpc_name.contains("StopAltFire")
+                    || rpc_name.contains("StopSecondary")
+                    || rpc_name.contains("StopFire")
+                {
                     Some(R::StopFire { player })
                 } else if rpc_name.contains("Reload") || rpc_name.contains("ClipAmmo") {
                     // Real reserve: ammo stacks actually held in the player's
@@ -5538,6 +5567,217 @@ fn register_core_ark_net_classes(
                     connection_id: ctx.connection_id,
                     weapon_guid,
                     alt_fire,
+                });
+                Ok(())
+            },
+        );
+    }
+
+    // Stage 150-A: `ShooterWeapon` actor fire/stop/reload RPCs (PDB
+    // `RPCS_SHOOTERWEAPON`) typed-routed to `runtime.rs` `weapon_fire_route` —
+    // melee harvest for fists/tools, `CombatRpcDispatcher` for ranged weapons.
+    // (`ServerNotifyHit` does not exist in the PDB layouts; the hitscan notify
+    // analogue `ShooterWeapon_Instant::ServerNotifyShot` rides the same route.)
+    for (rpc_name, alt_fire) in [("ServerStartFire", false), ("ServerStartAltFire", true)] {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterWeapon",
+            rpc_name,
+            move |ctx, args| {
+                let weapon_guid = if ctx.actor_guid != NetworkGuid::INVALID {
+                    ctx.actor_guid
+                } else {
+                    match args.first() {
+                        Some(PropValue::Object(g)) => *g,
+                        _ => NetworkGuid::INVALID,
+                    }
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .weapon_fire_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::WeaponFire {
+                    connection_id: ctx.connection_id,
+                    weapon_guid,
+                    alt_fire,
+                });
+                Ok(())
+            },
+        );
+    }
+    for (rpc_name, alt_fire) in [("ServerStopFire", false), ("ServerStopAltFire", true)] {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterWeapon",
+            rpc_name,
+            move |ctx, args| {
+                let weapon_guid = if ctx.actor_guid != NetworkGuid::INVALID {
+                    ctx.actor_guid
+                } else {
+                    match args.first() {
+                        Some(PropValue::Object(g)) => *g,
+                        _ => NetworkGuid::INVALID,
+                    }
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .weapon_fire_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::WeaponStopFire {
+                    connection_id: ctx.connection_id,
+                    weapon_guid,
+                    alt_fire,
+                });
+                Ok(())
+            },
+        );
+    }
+    // Literal secondary-action / reload / notify registrations (Stage 150-A):
+    // written out per name so each typed route is individually auditable.
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterWeapon",
+            "ServerStartSecondaryAction",
+            move |ctx, args| {
+                let weapon_guid = if ctx.actor_guid != NetworkGuid::INVALID {
+                    ctx.actor_guid
+                } else {
+                    match args.first() {
+                        Some(PropValue::Object(g)) => *g,
+                        _ => NetworkGuid::INVALID,
+                    }
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .weapon_fire_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::WeaponFire {
+                    connection_id: ctx.connection_id,
+                    weapon_guid,
+                    alt_fire: true,
+                });
+                Ok(())
+            },
+        );
+    }
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterWeapon",
+            "ServerStopSecondaryAction",
+            move |ctx, args| {
+                let weapon_guid = if ctx.actor_guid != NetworkGuid::INVALID {
+                    ctx.actor_guid
+                } else {
+                    match args.first() {
+                        Some(PropValue::Object(g)) => *g,
+                        _ => NetworkGuid::INVALID,
+                    }
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .weapon_fire_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::WeaponStopFire {
+                    connection_id: ctx.connection_id,
+                    weapon_guid,
+                    alt_fire: true,
+                });
+                Ok(())
+            },
+        );
+    }
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterWeapon",
+            "ServerStartReload",
+            move |ctx, args| {
+                let weapon_guid = if ctx.actor_guid != NetworkGuid::INVALID {
+                    ctx.actor_guid
+                } else {
+                    match args.first() {
+                        Some(PropValue::Object(g)) => *g,
+                        _ => NetworkGuid::INVALID,
+                    }
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .weapon_fire_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::WeaponReload {
+                    connection_id: ctx.connection_id,
+                    weapon_guid,
+                });
+                Ok(())
+            },
+        );
+    }
+    {
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterWeapon_ChainSaw",
+            "ServerReloadWeapon",
+            move |ctx, args| {
+                let weapon_guid = if ctx.actor_guid != NetworkGuid::INVALID {
+                    ctx.actor_guid
+                } else {
+                    match args.first() {
+                        Some(PropValue::Object(g)) => *g,
+                        _ => NetworkGuid::INVALID,
+                    }
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .weapon_fire_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::WeaponReload {
+                    connection_id: ctx.connection_id,
+                    weapon_guid,
+                });
+                Ok(())
+            },
+        );
+    }
+    {
+        // Hitscan client-simulated shot reported to server: same authoritative
+        // fire route as a primary trigger pull.
+        let q = Arc::clone(&rpc_queue);
+        let st = Arc::clone(&client_rpc_state);
+        udp.net.rpc_router.register(
+            "ShooterWeapon_Instant",
+            "ServerNotifyShot",
+            move |ctx, args| {
+                let weapon_guid = if ctx.actor_guid != NetworkGuid::INVALID {
+                    ctx.actor_guid
+                } else {
+                    match args.first() {
+                        Some(PropValue::Object(g)) => *g,
+                        _ => NetworkGuid::INVALID,
+                    }
+                };
+                st.lock()
+                    .unwrap()
+                    .entry(ctx.connection_id)
+                    .or_default()
+                    .weapon_fire_count += 1;
+                q.lock().unwrap().push_back(PendingRpc::WeaponFire {
+                    connection_id: ctx.connection_id,
+                    weapon_guid,
+                    alt_fire: false,
                 });
                 Ok(())
             },
