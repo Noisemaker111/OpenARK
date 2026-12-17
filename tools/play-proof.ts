@@ -7,11 +7,100 @@
 //
 // Usage:
 //   bun tools/play-proof.ts <host:qport> [--password <pw>] [--map <name>] [--hold <sec>] [--move]
-//                           [--scenario basic|full-play] [--out <dir>] [--keep-open] [--skip-remote]
+//                           [--scenario basic|full-play|scratch-survival] [--out <dir>] [--keep-open]
+//                           [--skip-remote] [--rig <owner>] [--require-harvest|--no-require-harvest]
 import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 const REPO = resolve(import.meta.dir, "..");
+
+export const SCENARIOS = ["basic", "full-play", "scratch-survival"] as const;
+export type Scenario = (typeof SCENARIOS)[number];
+
+export const USAGE =
+  "Usage: bun tools/play-proof.ts <host:qport> [--password <pw>] [--map <Map>] [--hold <sec>] [--move] [--scenario basic|full-play|scratch-survival] [--out <dir>] [--keep-open] [--skip-remote] [--rig <owner>] [--require-harvest|--no-require-harvest]";
+
+export interface PlayProofArgs {
+  server: string;
+  password?: string;
+  map?: string;
+  scenario: Scenario;
+  holdSec: number;
+  waitSec: number;
+  doMove: boolean;
+  keepOpen: boolean;
+  skipRemote: boolean;
+  outDir?: string;
+  rig?: string;
+  requireHarvest: boolean;
+}
+
+/** Pure CLI parser: option values are consumed by their flags so they never become the server positional. */
+export function parseCliArgs(argv: string[]): PlayProofArgs {
+  const VALUE_FLAGS = new Set(["--password", "--map", "--scenario", "--hold", "--wait-timeout", "--out", "--rig"]);
+  const values = new Map<string, string>();
+  const flags = new Set<string>();
+  let server: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      if (eq >= 0) {
+        values.set(a.slice(0, eq), a.slice(eq + 1));
+        continue;
+      }
+      if (VALUE_FLAGS.has(a)) {
+        const v = argv[i + 1];
+        if (v === undefined) throw new Error(`${a} needs a value`);
+        values.set(a, v);
+        i++;
+        continue;
+      }
+      flags.add(a);
+      continue;
+    }
+    if (a.startsWith("-")) {
+      flags.add(a);
+      continue;
+    }
+    if (server !== undefined) throw new Error(`unexpected positional argument "${a}"`);
+    server = a;
+  }
+  if (!server) throw new Error("missing <host:qport>");
+  const scenarioRaw = values.get("--scenario") ?? "basic";
+  if (!(SCENARIOS as readonly string[]).includes(scenarioRaw)) {
+    throw new Error(`unknown scenario "${scenarioRaw}" (want ${SCENARIOS.join("|")})`);
+  }
+  const scenario = scenarioRaw as Scenario;
+  const num = (flag: string, dflt: number): number => {
+    const raw = values.get(flag);
+    if (raw === undefined) return dflt;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) throw new Error(`${flag} needs a non-negative number (got "${raw}")`);
+    return n;
+  };
+  const requireHarvestRaw = values.get("--require-harvest");
+  const requireHarvest =
+    flags.has("--no-require-harvest") || requireHarvestRaw === "false"
+      ? false
+      : flags.has("--require-harvest") || requireHarvestRaw === "true"
+        ? true
+        : scenario === "scratch-survival";
+  return {
+    server,
+    password: values.get("--password"),
+    map: values.get("--map"),
+    scenario,
+    holdSec: num("--hold", scenario === "full-play" || scenario === "scratch-survival" ? 3 : 15),
+    waitSec: num("--wait-timeout", 420),
+    doMove: flags.has("--move") || scenario === "full-play" || scenario === "scratch-survival",
+    keepOpen: flags.has("--keep-open"),
+    skipRemote: flags.has("--skip-remote"),
+    outDir: values.get("--out"),
+    rig: values.get("--rig"),
+    requireHarvest,
+  };
+}
 
 function findOpenArkExe(): string {
   for (const rel of ["target/fast/ark-patcher.exe", "target/release/ark-patcher.exe", "target/debug/ark-patcher.exe"]) {
@@ -21,12 +110,34 @@ function findOpenArkExe(): string {
   throw new Error("ark-patcher.exe not found under target/{fast,release,debug}; build installer first");
 }
 
-function runExe(exe: string, args: string[], opts: { stdin?: string; timeoutMs?: number } = {}) {
-  const r = Bun.spawnSync([exe, ...args], {
+interface ExecOpts {
+  stdin?: string;
+  timeoutMs?: number;
+  env?: Record<string, string>;
+}
+
+interface ExecResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+type Runner = (args: string[], opts?: ExecOpts) => ExecResult;
+
+function mergeEnv(extra?: Record<string, string>): Record<string, string> | undefined {
+  if (!extra) return undefined;
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
+  return { ...env, ...extra };
+}
+
+function spawnExec(cmd: string[], opts: ExecOpts = {}): ExecResult {
+  const r = Bun.spawnSync(cmd, {
     stdout: "pipe",
     stderr: "pipe",
     timeout: opts.timeoutMs ?? 60_000,
     stdin: opts.stdin !== undefined ? new TextEncoder().encode(opts.stdin) : undefined,
+    env: mergeEnv(opts.env) ?? process.env,
   });
   return {
     code: r.exitCode ?? 1,
@@ -35,9 +146,8 @@ function runExe(exe: string, args: string[], opts: { stdin?: string; timeoutMs?:
   };
 }
 
-function argVal(argv: string[], flag: string): string | undefined {
-  const i = argv.indexOf(flag);
-  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : undefined;
+function runExe(exe: string, args: string[], opts: ExecOpts = {}): ExecResult {
+  return spawnExec([exe, ...args], opts);
 }
 
 interface HudDiag {
@@ -59,13 +169,15 @@ interface RemoteInventory {
   item_count?: number;
 }
 
-interface GameState {
+export type StatRow = [name: string, current: number, max: number];
+
+export interface GameState {
   phase?: string;
   map?: string;
   fps?: number;
   location?: [number, number, number] | null;
   rotation?: [number, number, number] | null;
-  player?: { level?: number; engram_points?: number; stats?: unknown[] } | null;
+  player?: { level?: number; engram_points?: number; unspent_points?: number; stats?: StatRow[] } | null;
   hud_visible?: boolean;
   hud?: HudDiag | null;
   equipped_weapon?: string | null;
@@ -77,8 +189,65 @@ interface GameState {
   movement_mode?: number | null;
 }
 
-function readState(exe: string, pid: string): GameState | null {
-  const r = runExe(exe, ["game", "state", "--pid", pid, "--json"], { timeoutMs: 15_000 });
+export interface HarvestTelemetry {
+  inventory: number | null;
+  weight: { current: number; max: number } | null;
+  stamina: { current: number; max: number } | null;
+}
+
+/** Pure: inventory count + weight/stamina current/max rows for harvest diagnostics. */
+export function harvestTelemetry(st: GameState | null): HarvestTelemetry {
+  const stat = (name: string): { current: number; max: number } | null => {
+    const row = st?.player?.stats?.find((r) => Array.isArray(r) && r[0] === name);
+    return row ? { current: row[1], max: row[2] } : null;
+  };
+  return {
+    inventory: st?.own_inventory_items ?? null,
+    weight: stat("weight"),
+    stamina: stat("stamina"),
+  };
+}
+
+/** Pure: fresh-scratch spawn invariants, one "<TAG>: <detail>" entry per violated invariant. */
+export function freshSpawnProblems(st: GameState | null): string[] {
+  if (!st) return ["STATE_UNAVAILABLE: game state returned nothing in-world"];
+  const out: string[] = [];
+  if (st.phase !== "in_world") out.push(`SPAWN_PHASE: phase=${st.phase} (want in_world)`);
+  if (st.hud_visible !== true) out.push(`HUD_BLIND: hud_visible=${st.hud_visible} hud=${JSON.stringify(st.hud)}`);
+  if (st.equipped_weapon !== "WeapFists_C") {
+    out.push(`SPAWN_WEAPON: equipped_weapon=${JSON.stringify(st.equipped_weapon)} (want "WeapFists_C")`);
+  }
+  if (st.own_inventory_items == null || st.own_inventory_items < 1) {
+    out.push(`SPAWN_INVENTORY: own_inventory_items=${st.own_inventory_items} (want >= 1)`);
+  }
+  if (st.player?.level !== 1) out.push(`SPAWN_LEVEL: level=${st.player?.level} (want 1)`);
+  if (st.player?.engram_points !== 0) {
+    out.push(`SPAWN_ENGRAM_POINTS: engram_points=${st.player?.engram_points} (want 0)`);
+  }
+  return out;
+}
+
+const KEY_LOG_RE = /world_spawn|ReceivedBunch|UNetConnection::Close|net_close|failure|livemods|disconnect|buildfix|dino_collision/i;
+const HOOK_INSTALL_RE = /UNetConnection::Close\s+caller-stack hook active/i;
+
+/** Pure: does one ark-render.log line report a real close/bunch failure (not the hook-install diagnostic)? */
+export function isLogDisconnectLine(line: string): boolean {
+  if (HOOK_INSTALL_RE.test(line)) return false;
+  return line.includes("UNetConnection::Close") || line.includes("ReceivedBunch");
+}
+
+/** Pure: the key ark-render.log lines a play-proof summary prints. */
+export function keyLogLines(fresh: string): string[] {
+  return fresh.split(/\r?\n/).filter((l) => KEY_LOG_RE.test(l));
+}
+
+/** Pure: real disconnect / ReceivedBunch failure lines in fresh ark-render.log text. */
+export function logDisconnectLines(fresh: string): string[] {
+  return fresh.split(/\r?\n/).filter(isLogDisconnectLine);
+}
+
+function readState(run: Runner, pid: string): GameState | null {
+  const r = run(["game", "state", "--pid", pid, "--json"], { timeoutMs: 15_000 });
   if (r.code !== 0 || !r.stdout) return null;
   try {
     const j = JSON.parse(r.stdout);
@@ -88,8 +257,8 @@ function readState(exe: string, pid: string): GameState | null {
   }
 }
 
-function readUi(exe: string, pid: string): { screen?: string } | null {
-  const r = runExe(exe, ["game", "ui", "--pid", pid, "--json"], { timeoutMs: 15_000 });
+function readUi(run: Runner, pid: string): { screen?: string } | null {
+  const r = run(["game", "ui", "--pid", pid, "--json"], { timeoutMs: 15_000 });
   if (r.code !== 0 || !r.stdout) return null;
   try {
     return (JSON.parse(r.stdout).ui ?? null) as { screen?: string } | null;
@@ -98,8 +267,8 @@ function readUi(exe: string, pid: string): { screen?: string } | null {
   }
 }
 
-function readUiSummary(exe: string, pid: string): string {
-  const r = runExe(exe, ["game", "ui", "--pid", pid, "--json"], { timeoutMs: 15_000 });
+function readUiSummary(run: Runner, pid: string): string {
+  const r = run(["game", "ui", "--pid", pid, "--json"], { timeoutMs: 15_000 });
   if (r.code !== 0 || !r.stdout) return `<ui err: ${r.stderr || r.code}>`;
   try {
     const j = JSON.parse(r.stdout);
@@ -118,8 +287,8 @@ function distCm(a: [number, number, number] | null | undefined, b: [number, numb
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
-function takeShot(exe: string, pid: string, path: string): boolean {
-  const r = runExe(exe, ["game", "screenshot", path, "--pid", pid, "--json"], { timeoutMs: 25_000 });
+function takeShot(run: Runner, pid: string, path: string): boolean {
+  const r = run(["game", "screenshot", path, "--pid", pid, "--json"], { timeoutMs: 25_000 });
   console.log(`[play-proof] shot ${path}: exit=${r.code}`);
   return r.code === 0;
 }
@@ -145,23 +314,18 @@ function logSince(path: string, offset: number): string {
 }
 
 if (import.meta.main) {
-  const argv = process.argv.slice(2);
-  const server = argv.find((a) => !a.startsWith("-"));
-  if (!server) {
-    console.error(
-      "Usage: bun tools/play-proof.ts <host:qport> [--password <pw>] [--map <Map>] [--hold <sec>] [--move] [--scenario basic|full-play] [--out <dir>] [--keep-open] [--skip-remote]",
-    );
+  let parsed: PlayProofArgs;
+  try {
+    parsed = parseCliArgs(process.argv.slice(2));
+  } catch (e) {
+    console.error(`[play-proof] ${e instanceof Error ? e.message : String(e)}`);
+    console.error(USAGE);
     process.exit(2);
   }
-  const password = argVal(argv, "--password");
-  const mapName = argVal(argv, "--map");
-  const scenario = argVal(argv, "--scenario") ?? "basic";
-  const holdSec = Number(argVal(argv, "--hold") ?? (scenario === "full-play" ? "3" : "15"));
-  const waitSec = Number(argVal(argv, "--wait-timeout") ?? "420");
-  const doMove = argv.includes("--move") || scenario === "full-play";
-  const keepOpen = argv.includes("--keep-open");
-  const skipRemote = argv.includes("--skip-remote");
-  const outDir = argVal(argv, "--out") ?? join(REPO, "target", "play-proof");
+  const { server, password, map: mapName, scenario, holdSec, waitSec, doMove, keepOpen, skipRemote } = parsed;
+  const outDir = parsed.outDir ?? join(REPO, "target", "play-proof");
+  const rigOwner = parsed.rig;
+  const requireHarvest = parsed.requireHarvest;
   mkdirSync(outDir, { recursive: true });
 
   // The gate: every failure is recorded here and the process exits 1 at the end.
@@ -172,12 +336,33 @@ if (import.meta.main) {
     console.error(`[play-proof] FAIL ${msg}`);
   };
 
-  const exe = findOpenArkExe();
+  let exe: string;
+  let run: Runner;
+  if (rigOwner) {
+    const rig = await import("./accept/rig.ts");
+    const identity = await import("./accept/identity.ts");
+    const slot = rig.ownSlot(rigOwner) ?? "rig-1";
+    const slotDir = rig.slotPaths(slot, rig.rigHome).dir;
+    exe = rig.openarkArgs([], slot).cmd[0] ?? `rig:${slot}`;
+    console.log(`[play-proof] using rig ${slot} for owner ${rigOwner}`);
+    run = (args, opts = {}) => {
+      try {
+        identity.assertJoinable(slotDir, args);
+      } catch (e) {
+        return { code: 2, stdout: "", stderr: e instanceof Error ? e.message : String(e) };
+      }
+      const { cmd, env } = rig.openarkArgs(args, slot);
+      return spawnExec(cmd, { ...opts, env });
+    };
+  } else {
+    exe = findOpenArkExe();
+    run = (args, opts) => runExe(exe, args, opts);
+  }
   const joinArgs = ["join", server, "--tiny", "--json"];
   if (password) joinArgs.push("--password-stdin");
 
   console.log(`[play-proof] scenario=${scenario} join ${server} via ${exe}`);
-  const joined = runExe(exe, joinArgs, { stdin: password ? `${password}\n` : undefined, timeoutMs: 60_000 });
+  const joined = run(joinArgs, { stdin: password ? `${password}\n` : undefined, timeoutMs: 60_000 });
   if (joined.code !== 0) {
     console.error(`[play-proof] join failed (exit ${joined.code}): ${joined.stderr || joined.stdout}`);
     process.exit(1);
@@ -191,7 +376,7 @@ if (import.meta.main) {
 
   // One agent action, verified: exit 0 AND `ok === true` in the JSON answer, or it fails.
   const act = (args: string[], label: string): Record<string, unknown> | null => {
-    const r = runExe(exe, args, { timeoutMs: 15_000 });
+    const r = run(args, { timeoutMs: 15_000 });
     let j: Record<string, unknown> | null = null;
     try {
       j = JSON.parse(r.stdout) as Record<string, unknown>;
@@ -204,26 +389,26 @@ if (import.meta.main) {
   };
   const game = (label: string, ...rest: string[]) => act(["game", ...rest, "--pid", pid, "--json"], label);
   const shot = (path: string) => {
-    if (!takeShot(exe, pid, path)) fail("SHOT_FAIL", path);
+    if (!takeShot(run, pid, path)) fail("SHOT_FAIL", path);
   };
   // Poll agent state every `stepMs` for up to `totalMs`; first state satisfying `pred` wins.
   const pollState = async (totalMs: number, stepMs: number, pred: (st: GameState) => boolean): Promise<GameState | null> => {
-    let last = readState(exe, pid);
+    let last = readState(run, pid);
     if (last && pred(last)) return last;
     for (let waited = stepMs; waited <= totalMs; waited += stepMs) {
       await Bun.sleep(stepMs); // # watch-run: ok
-      last = readState(exe, pid);
+      last = readState(run, pid);
       if (last && pred(last)) return last;
     }
     return last;
   };
   // Poll the UI screen until it matches; returns the last screen seen.
   const pollScreen = async (totalMs: number, stepMs: number, pred: (screen: string) => boolean): Promise<string> => {
-    let screen = readUi(exe, pid)?.screen ?? "";
+    let screen = readUi(run, pid)?.screen ?? "";
     if (pred(screen)) return screen;
     for (let waited = stepMs; waited <= totalMs; waited += stepMs) {
       await Bun.sleep(stepMs); // # watch-run: ok
-      screen = readUi(exe, pid)?.screen ?? "";
+      screen = readUi(run, pid)?.screen ?? "";
       if (pred(screen)) return screen;
     }
     return screen;
@@ -231,21 +416,50 @@ if (import.meta.main) {
 
   try {
     // Event-driven wait for world spawn (zero sleep polling)
-    const waited = runExe(exe, ["game", "wait", "world", "--pid", pid, "--timeout", String(waitSec), "--json"], {
+    const waited = run(["game", "wait", "world", "--pid", pid, "--timeout", String(waitSec), "--json"], {
       timeoutMs: (waitSec + 15) * 1000,
     });
     if (waited.code !== 0) {
       fail("WAIT_WORLD_FAIL", waited.stderr || waited.stdout);
     } else {
       console.log(`[play-proof] world reached (${scenario})`);
+      if (scenario === "scratch-survival") {
+        // A fresh scratch world lands on the character-creation UI: click create, then wait for in_world.
+        let pre = readState(run, pid);
+        if (pre?.phase !== "in_world") {
+          const screen = await pollScreen(15000, 300, (s) => s.includes("character_creation"));
+          console.log(`[play-proof] pre-spawn: phase=${pre?.phase} ui=${readUiSummary(run, pid)}`);
+          if (pre?.phase === "character_creation" || screen.includes("character_creation")) {
+            game("character create", "click", "create");
+            const spawned = await pollState(60000, 400, (s) => s.phase === "in_world");
+            console.log(`[play-proof] after create: phase=${spawned?.phase} ui=${readUiSummary(run, pid)}`);
+            if (!spawned || spawned.phase !== "in_world") {
+              fail("SPAWN_CREATE_FAIL", `phase=${spawned?.phase} after clicking create (want in_world; ui=${readUiSummary(run, pid)})`);
+            }
+          } else {
+            const reached = await pollState(30000, 400, (s) => s.phase === "in_world");
+            if (!reached || reached.phase !== "in_world") {
+              fail("SPAWN_WAIT_FAIL", `phase=${reached?.phase} after world wait (want in_world; ui=${readUiSummary(run, pid)})`);
+            }
+          }
+        }
+      }
       if (holdSec > 0) {
         console.log(`[play-proof] holding ${holdSec}s in world...`);
         await Bun.sleep(holdSec * 1000); // # watch-run: ok
       }
 
       // --- Spawn gate (all scenarios) ---
-      let st0 = readState(exe, pid);
-      if (!st0) {
+      let st0 = readState(run, pid);
+      if (scenario === "scratch-survival") {
+        // Replication of fresh fields can lag a spawn: poll briefly for all invariants to settle.
+        const settled = await pollState(5000, 500, (s) => freshSpawnProblems(s).length === 0);
+        if (settled) st0 = settled;
+        for (const problem of freshSpawnProblems(st0)) {
+          const sep = problem.indexOf(": ");
+          fail(sep > 0 ? problem.slice(0, sep) : "SPAWN_INVARIANT", sep > 0 ? problem.slice(sep + 2) : problem);
+        }
+      } else if (!st0) {
         fail("STATE_UNAVAILABLE", "game state returned nothing in-world");
       } else {
         if (st0.phase !== "in_world") fail("SPAWN_PHASE", `phase=${st0.phase} (want in_world)`);
@@ -258,10 +472,10 @@ if (import.meta.main) {
         }
       }
       console.log(
-        `[play-proof] spawn state: phase=${st0?.phase} map=${st0?.map} level=${st0?.player?.level} fps=${st0?.fps?.toFixed(1)} pos=${JSON.stringify(st0?.location)} rot=${JSON.stringify(st0?.rotation)} hud_visible=${st0?.hud_visible} own_inv=${st0?.own_inventory_items} hud=${JSON.stringify(st0?.hud)}`,
+        `[play-proof] spawn state: phase=${st0?.phase} map=${st0?.map} level=${st0?.player?.level} engram_pts=${st0?.player?.engram_points} fps=${st0?.fps?.toFixed(1)} pos=${JSON.stringify(st0?.location)} rot=${JSON.stringify(st0?.rotation)} hud_visible=${st0?.hud_visible} own_inv=${st0?.own_inventory_items} weapon=${JSON.stringify(st0?.equipped_weapon)} hud=${JSON.stringify(st0?.hud)}`,
       );
-      console.log(`[play-proof] spawn ui: ${readUiSummary(exe, pid)}`);
-      shot(join(outDir, scenario === "full-play" ? "01-spawn.png" : "play-proof-1.png"));
+      console.log(`[play-proof] spawn ui: ${readUiSummary(run, pid)}`);
+      shot(join(outDir, scenario === "full-play" || scenario === "scratch-survival" ? "01-spawn.png" : "play-proof-1.png"));
 
       if (doMove) {
         if (scenario === "full-play") {
@@ -272,15 +486,15 @@ if (import.meta.main) {
         const walkLogStart = existsSync(renderLog) ? statSync(renderLog).size : 0;
         game("move forward 2s", "move", "--forward", "1", "--ms", "2000");
         await Bun.sleep(1000); // # watch-run: ok
-        const st1 = readState(exe, pid);
+        const st1 = readState(run, pid);
         if (!st1) fail("STATE_UNAVAILABLE", "game state returned nothing after walk");
         const delta = distCm(st0?.location, st1?.location);
         console.log(
           `[play-proof] after-walk: pos=${JSON.stringify(st1?.location)} delta_cm=${delta.toFixed(1)} fps=${st1?.fps?.toFixed(1)}`,
         );
-        shot(join(outDir, scenario === "full-play" ? "02-after-walk.png" : "play-proof-2.png"));
+        shot(join(outDir, scenario === "full-play" ? "02-after-walk.png" : scenario === "scratch-survival" ? "02-walk.png" : "play-proof-2.png"));
 
-        if (scenario === "full-play") {
+        if (scenario === "full-play" || scenario === "scratch-survival") {
           // --- Walk gate: real travel, no rubber-band snap ---
           if (delta < 50) fail("WALK_FAIL", `player moved only ${delta.toFixed(1)} cm after 2s forward input (want >= 50)`);
           const snaps = logSince(renderLog, walkLogStart)
@@ -299,7 +513,7 @@ if (import.meta.main) {
             const deadline = Date.now() + 2000;
             while (Date.now() < deadline) {
               await Bun.sleep(120); // # watch-run: ok
-              const sj = readState(exe, pid);
+              const sj = readState(run, pid);
               if (!sj) continue;
               if (typeof sj.location?.[2] === "number") maxZ = Math.max(maxZ, sj.location[2]);
               if (sj.is_falling === true) sawFalling = true;
@@ -309,21 +523,65 @@ if (import.meta.main) {
             if (maxZ - z0 < 15 && !sawFalling) fail("JUMP_NO_LIFTOFF", `rise=${(maxZ - z0).toFixed(1)}cm saw_falling=${sawFalling} after game action jump`);
           }
 
-          // --- Equip gate: hotbar slot 1 puts a weapon in hand ---
-          game("hotbar:0", "action", "hotbar:0");
-          const equipped = await pollState(2500, 250, (s) => typeof s.equipped_weapon === "string" && s.equipped_weapon.length > 0);
-          console.log(`[play-proof] equip: equipped_weapon=${JSON.stringify(equipped?.equipped_weapon)}`);
-          if (!equipped || typeof equipped.equipped_weapon !== "string" || equipped.equipped_weapon.length === 0) {
-            fail("EQUIP_NO_WEAPON", `equipped_weapon=${JSON.stringify(equipped?.equipped_weapon)} after hotbar:0 (want a weapon class name)`);
+          if (scenario === "full-play") {
+            // --- Equip gate: hotbar slot 1 puts a weapon in hand ---
+            game("hotbar:0", "action", "hotbar:0");
+            const equipped = await pollState(2500, 250, (s) => typeof s.equipped_weapon === "string" && s.equipped_weapon.length > 0);
+            console.log(`[play-proof] equip: equipped_weapon=${JSON.stringify(equipped?.equipped_weapon)}`);
+            if (!equipped || typeof equipped.equipped_weapon !== "string" || equipped.equipped_weapon.length === 0) {
+              fail("EQUIP_NO_WEAPON", `equipped_weapon=${JSON.stringify(equipped?.equipped_weapon)} after hotbar:0 (want a weapon class name)`);
+            }
           }
         }
+      }
+
+      if (scenario === "scratch-survival") {
+        // --- Harvest gate: punch (fire) + gather (use); inventory items must grow when required ---
+        const stHarvest0 = readState(run, pid);
+        const beforeT = harvestTelemetry(stHarvest0);
+        game("fire", "action", "fire");
+        await Bun.sleep(300); // # watch-run: ok
+        game("gather", "action", "use");
+        await Bun.sleep(800); // # watch-run: ok
+        let stHarvest1 = readState(run, pid);
+        if (typeof beforeT.inventory === "number") {
+          const before = beforeT.inventory;
+          const grew = await pollState(3000, 300, (s) => (s.own_inventory_items ?? 0) > before);
+          if (grew) stHarvest1 = grew;
+        }
+        const afterT = harvestTelemetry(stHarvest1);
+        const grew = typeof beforeT.inventory === "number" && typeof afterT.inventory === "number" && afterT.inventory > beforeT.inventory;
+        console.log(
+          `[play-proof] harvest: grew=${grew} before=${JSON.stringify(beforeT)} after=${JSON.stringify(afterT)} require_harvest=${requireHarvest}`,
+        );
+        shot(join(outDir, "03-harvest.png"));
+        if (!grew && requireHarvest) {
+          fail(
+            "HARVEST_FAIL",
+            `own_inventory_items did not grow; before=${JSON.stringify(beforeT)} after=${JSON.stringify(afterT)}`,
+          );
+        }
+
+        // --- Own inventory gate: open (I) to inventory/hub, close back to in_world ---
+        game("inventory open", "action", "inventory");
+        const openScreen = await pollScreen(3000, 300, (s) => s.includes("inventory") || s.includes("hub"));
+        console.log(`[play-proof] inventory open: screen=${openScreen} ui=${readUiSummary(run, pid)}`);
+        if (!(openScreen.includes("inventory") || openScreen.includes("hub"))) {
+          fail("OWN_INV_NOT_OPEN", `screen=${openScreen} after game action inventory (want inventory/hub)`);
+        }
+        await Bun.sleep(450); // # watch-run: ok
+        shot(join(outDir, "04-inventory.png"));
+        game("inventory close", "click", "close");
+        const closedScreen = await pollScreen(3000, 300, (s) => s.includes("in_world"));
+        console.log(`[play-proof] inventory close: screen=${closedScreen} ui=${readUiSummary(run, pid)}`);
+        if (!closedScreen.includes("in_world")) fail("OWN_INV_CLOSE_FAIL", `screen=${closedScreen} after game click close (want in_world)`);
       }
 
       if (scenario === "full-play") {
         // --- Own inventory gate: open (I) to the hub, close back to the world ---
         game("inventory open", "action", "inventory");
         const openScreen = await pollScreen(3000, 300, (s) => s.includes("inventory") || s.includes("hub"));
-        console.log(`[play-proof] inventory open: screen=${openScreen} ui=${readUiSummary(exe, pid)}`);
+        console.log(`[play-proof] inventory open: screen=${openScreen} ui=${readUiSummary(run, pid)}`);
         if (!(openScreen.includes("inventory") || openScreen.includes("hub"))) {
           fail("OWN_INV_NOT_OPEN", `screen=${openScreen} after game action inventory (want inventory/hub)`);
         }
@@ -331,10 +589,10 @@ if (import.meta.main) {
         shot(join(outDir, "03-inventory.png"));
         game("inventory close", "click", "close");
         const closedScreen = await pollScreen(3000, 300, (s) => s.includes("in_world"));
-        console.log(`[play-proof] inventory close: screen=${closedScreen} ui=${readUiSummary(exe, pid)}`);
+        console.log(`[play-proof] inventory close: screen=${closedScreen} ui=${readUiSummary(run, pid)}`);
         if (!closedScreen.includes("in_world")) fail("OWN_INV_CLOSE_FAIL", `screen=${closedScreen} after game click close (want in_world)`);
         await Bun.sleep(600); // # watch-run: ok
-        const postInv = readState(exe, pid);
+        const postInv = readState(run, pid);
         console.log(`[play-proof] post-inv equip: equipped_weapon=${JSON.stringify(postInv?.equipped_weapon)}`);
         if (!postInv?.equipped_weapon) {
           fail("EQUIP_LOST_AFTER_INV", `equipped_weapon became ${JSON.stringify(postInv?.equipped_weapon)} after closing inventory`);
@@ -350,7 +608,7 @@ if (import.meta.main) {
         shot(join(outDir, "04-actions.png"));
 
         const aimAt = (label: string, target: [number, number, number]) => {
-          const cur = readState(exe, pid);
+          const cur = readState(run, pid);
           const loc = cur?.location;
           if (!loc || loc.length < 3) return;
           const dx = target[0] - loc[0];
@@ -372,7 +630,7 @@ if (import.meta.main) {
             return;
           }
           const attempt = (name: string) => {
-            const r = runExe(exe, ["game", "action", name, "--pid", pid, "--json"], { timeoutMs: 15_000 });
+            const r = run(["game", "action", name, "--pid", pid, "--json"], { timeoutMs: 15_000 });
             console.log(`[play-proof] remote ${label}: ${name} attempt exit=${r.code} ${r.stdout.slice(0, 160)}`);
           };
           let opened: GameState | null = null;
@@ -391,13 +649,13 @@ if (import.meta.main) {
             // Give UUI_Hub 1-2 frames to finish rendering before capturing the screenshot.
             await Bun.sleep(450); // # watch-run: ok
           }
-          console.log(`[play-proof] remote ${label}: remote_inventory=${JSON.stringify(opened?.remote_inventory)} ui=${readUiSummary(exe, pid)}`);
+          console.log(`[play-proof] remote ${label}: remote_inventory=${JSON.stringify(opened?.remote_inventory)} ui=${readUiSummary(run, pid)}`);
           shot(shotPath);
           if (opened?.remote_inventory) {
             game("remote close", "click", "close");
             await Bun.sleep(600); // # watch-run: ok
           } else if (hard) {
-            fail("REMOTE_INV_NOT_OPEN", `${label}: remote_inventory stayed null after access-inventory/use attempts (ui=${readUiSummary(exe, pid)})`);
+            fail("REMOTE_INV_NOT_OPEN", `${label}: remote_inventory stayed null after access-inventory/use attempts (ui=${readUiSummary(run, pid)})`);
           }
         };
 
@@ -413,7 +671,7 @@ if (import.meta.main) {
           for (const [yy, pp] of [[-140, 0], [-132, 0], [-148, -2], [-136, -6], [-126, 0]] as [number, number][]) {
             game(`aim ptero ${yy}/${pp}`, "look", "--yaw", String(yy), "--pitch", String(pp));
             await Bun.sleep(200); // # watch-run: ok
-            const r = runExe(exe, ["game", "action", "access-inventory", "--pid", pid, "--json"], { timeoutMs: 15_000 });
+            const r = run(["game", "action", "access-inventory", "--pid", pid, "--json"], { timeoutMs: 15_000 });
             console.log(`[play-proof] remote dino (${yy}/${pp}): access-inventory exit=${r.code} ${r.stdout.slice(0, 120)}`);
             dinoOpened = await pollState(1200, 200, (s) => s.remote_inventory != null);
             if (dinoOpened?.remote_inventory) {
@@ -424,19 +682,19 @@ if (import.meta.main) {
         }
         if (dinoOpened?.remote_inventory) {
           await Bun.sleep(450); // # watch-run: ok
-          console.log(`[play-proof] remote dino: remote_inventory=${JSON.stringify(dinoOpened.remote_inventory)} ui=${readUiSummary(exe, pid)}`);
+          console.log(`[play-proof] remote dino: remote_inventory=${JSON.stringify(dinoOpened.remote_inventory)} ui=${readUiSummary(run, pid)}`);
           shot(join(outDir, "05-remote-inv.png"));
           game("remote dino close", "click", "close");
           await Bun.sleep(600); // # watch-run: ok
         } else {
           shot(join(outDir, "05-remote-inv.png"));
-          fail("REMOTE_INV_NOT_OPEN", `dino: remote_inventory stayed null across aim sweep (ui=${readUiSummary(exe, pid)})`);
+          fail("REMOTE_INV_NOT_OPEN", `dino: remote_inventory stayed null across aim sweep (ui=${readUiSummary(run, pid)})`);
         }
 
         // Try mounting the exact locked-on tamed dino via real `use` (`E`)
         game("aim ptero mount", "look", "--yaw", String(lockedAim[0]), "--pitch", String(lockedAim[1]));
         await Bun.sleep(350); // # watch-run: ok
-        const mountAttempt = runExe(exe, ["game", "action", "use", "--pid", pid, "--json"], { timeoutMs: 15_000 });
+        const mountAttempt = run(["game", "action", "use", "--pid", pid, "--json"], { timeoutMs: 15_000 });
         console.log(`[play-proof] mount dino: use exit=${mountAttempt.code} ${mountAttempt.stdout.slice(0, 160)}`);
         const mounted = await pollState(2500, 250, (s) => s.is_riding === true || (typeof s.mounted_dino === "string" && s.mounted_dino.length > 0));
         console.log(`[play-proof] mount dino: is_riding=${mounted?.is_riding} mounted_dino=${JSON.stringify(mounted?.mounted_dino)}`);
@@ -444,7 +702,7 @@ if (import.meta.main) {
         shot(join(outDir, "06-mount.png"));
         if (mounted?.is_riding || mounted?.mounted_dino) {
           // Dismount cleanly and verify first-person camera/controls return to survivor
-          runExe(exe, ["game", "action", "use", "--pid", pid, "--json"], { timeoutMs: 15_000 });
+          run(["game", "action", "use", "--pid", pid, "--json"], { timeoutMs: 15_000 });
           const dismounted = await pollState(3000, 250, (s) => s.is_riding !== true && !s.mounted_dino);
           console.log(`[play-proof] dismount dino: is_riding=${dismounted?.is_riding} mounted_dino=${JSON.stringify(dismounted?.mounted_dino)} pos=${JSON.stringify(dismounted?.location)}`);
           if (!dismounted) {
@@ -459,7 +717,7 @@ if (import.meta.main) {
         // 6. Walk back onto base foundation until within 220 cm of `Spoiler_54187` ([66575.9, 250545.4, -14255.0]), then test F!
         const BOX_POS: [number, number, number] = [66575.9, 250545.4, -14255.0];
         for (let step = 0; step < 4; step++) {
-          const cur = readState(exe, pid);
+          const cur = readState(run, pid);
           const d = distCm(cur?.location, BOX_POS);
           if (d <= 220) break;
           const walkMs = Math.min(2200, Math.max(450, Math.round((d / 850) * 1000)));
@@ -484,19 +742,18 @@ if (import.meta.main) {
     }
   } finally {
     if (!keepOpen) {
-      const stopped = runExe(exe, ["stop", "--pid", pid, "--force"], { timeoutMs: 15_000 });
+      const stopped = run(["stop", "--pid", pid, "--force"], { timeoutMs: 15_000 });
       console.log(`[play-proof] stop pid=${pid}: exit=${stopped.code}`);
       await Bun.sleep(1000); // # watch-run: ok
     }
     if (existsSync(renderLog)) {
       const fresh = logSince(renderLog, logStart);
-      const hits = fresh
-        .split(/\r?\n/)
-        .filter((l) => /world_spawn|ReceivedBunch|UNetConnection::Close|net_close|failure|livemods|disconnect|buildfix|dino_collision/i.test(l));
+      const hits = keyLogLines(fresh);
       console.log(`[play-proof] key ark-render.log lines (${hits.length}):`);
       for (const h of hits) console.log("  " + h);
-      if (hits.some((l) => l.includes("UNetConnection::Close") || l.includes("ReceivedBunch"))) {
-        fail("LOG_DISCONNECT", "ark-render.log shows UNetConnection::Close / ReceivedBunch failure during the run");
+      const disconnects = logDisconnectLines(fresh);
+      if (disconnects.length > 0) {
+        fail("LOG_DISCONNECT", `ark-render.log shows UNetConnection::Close / ReceivedBunch failure during the run: ${disconnects[0]}`);
       }
     }
   }
