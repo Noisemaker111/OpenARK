@@ -258,6 +258,87 @@ fn cmd_bench(objects: usize, timers: usize, ticks: usize, hz: u32) -> Result<(),
     Ok(())
 }
 
+fn cmd_inspect(path: &str, near: Option<[f32; 3]>) -> Result<(), String> {
+    let raw = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let (world, stats) = World::load_save_bytes(&raw)?;
+    println!(
+        "inspect {path}: objs={} game_time={:.1}s",
+        stats.objects_loaded,
+        world.clock().world_time_seconds()
+    );
+    let dist_of = |loc: [f32; 6]| -> f32 {
+        match near {
+            Some(n) => {
+                let dx = loc[0] - n[0];
+                let dy = loc[1] - n[1];
+                let dz = loc[2] - n[2];
+                (dx * dx + dy * dy + dz * dz).sqrt()
+            }
+            None => 0.0,
+        }
+    };
+    let mut tamed: Vec<(f32, u32, String, String, [f32; 3], i32)> = Vec::new();
+    let mut inv_items: HashMap<ark_world::ObjectId, Vec<String>> = HashMap::new();
+    for id in world.objects().iter_ids() {
+        if let Some(ark_world::store::SavedObjRef::Index(idx)) =
+            world.objects().get_obj_ref(id, world.names(), "OwnerInventory")
+            && let Some(owner) = world.objects().resolve_save_index(idx)
+            && world.objects().get_bool(id, world.names(), "bIsEngram") != Some(true)
+        {
+            let icls = world
+                .objects()
+                .class_of(id)
+                .map(|c| world.names().resolve(c))
+                .unwrap_or_default();
+            let qty = world.objects().get_u32(id, world.names(), "ItemQuantity").unwrap_or(1);
+            inv_items.entry(owner).or_default().push(format!("{icls}x{qty}"));
+        }
+    }
+    let mut containers: Vec<(f32, u32, String, [f32; 3], Vec<String>)> = Vec::new();
+    for id in world.objects().iter_ids() {
+        let cls = world
+            .objects()
+            .class_of(id)
+            .map(|c| world.names().resolve(c))
+            .unwrap_or_default();
+        let team = world.objects().get_i32(id, world.names(), "TargetingTeam").unwrap_or(0);
+        if world.objects().kind_of(id) == Some(ObjectKind::Dino) && team >= 50_000 {
+            let loc = world.objects().location_of(id).unwrap_or([0.0; 6]);
+            let tname = world.objects().get_str(id, world.names(), "TamedName").unwrap_or_default();
+            tamed.push((dist_of(loc), id.index, cls, tname, [loc[0], loc[1], loc[2]], team));
+        } else if world.objects().kind_of(id) == Some(ObjectKind::Structure)
+            && let Some(ark_world::store::SavedObjRef::Index(inv_idx)) =
+                world.objects().get_obj_ref(id, world.names(), "MyInventoryComponent")
+            && let Some(inv_oid) = world.objects().resolve_save_index(inv_idx)
+        {
+            if let Some(items) = inv_items.get(&inv_oid)
+                && !items.is_empty()
+            {
+                let loc = world.objects().location_of(id).unwrap_or([0.0; 6]);
+                containers.push((dist_of(loc), id.index, cls, [loc[0], loc[1], loc[2]], items.clone()));
+            }
+        }
+    }
+    tamed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    println!("=== TAMED DINOS ({}) ===", tamed.len());
+    for (d, idx, cls, name, loc, team) in &tamed {
+        println!(
+            "  oid={idx} dist={d:.0}cm team={team} cls={cls} name={name:?} pos=[{:.0},{:.0},{:.0}]",
+            loc[0], loc[1], loc[2]
+        );
+    }
+    containers.sort_by(|a, b| a.0.total_cmp(&b.0));
+    println!("=== POPULATED CONTAINERS ({}, top 15 nearest) ===", containers.len());
+    for (d, idx, cls, loc, items) in containers.iter().take(15) {
+        let preview = items.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
+        println!(
+            "  oid={idx} dist={d:.0}cm items={} cls={cls} pos=[{:.0},{:.0},{:.0}] sample=[{preview}]",
+            items.len(), loc[0], loc[1], loc[2]
+        );
+    }
+    Ok(())
+}
+
 fn parse_flag_usize(args: &[String], flag: &str, default: usize) -> Result<usize, String> {
     if let Some(pos) = args.iter().position(|a| a == flag) {
         let val = args.get(pos + 1).ok_or_else(|| format!("missing value for {flag}"))?;
@@ -270,6 +351,17 @@ fn parse_flag_usize(args: &[String], flag: &str, default: usize) -> Result<usize
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let res = match args.first().map(String::as_str) {
+        Some("inspect") if args.len() >= 2 => {
+            let near = args
+                .iter()
+                .position(|a| a == "--near")
+                .and_then(|i| args.get(i + 1))
+                .and_then(|s| {
+                    let parts: Vec<f32> = s.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+                    (parts.len() == 3).then(|| [parts[0], parts[1], parts[2]])
+                });
+            cmd_inspect(&args[1], near)
+        }
         Some("roundtrip") if args.len() >= 2 => cmd_roundtrip(&args[1]),
         Some("load") if args.len() >= 2 => {
             let ticks = parse_flag_usize(&args[2..], "--ticks", 0);

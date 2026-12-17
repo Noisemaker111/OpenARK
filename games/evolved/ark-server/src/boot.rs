@@ -411,6 +411,7 @@ impl BootedServer {
                 })
                 .unwrap_or_default();
             gameplay.set_cdo_context(content_roots, mod_roots, stem_to_vpath.clone());
+            gameplay.set_item_remaps(mod_runtime.pgd.item_remaps().clone());
         }
         let mut hydration = gameplay.hydrate_from_world(
             &mut world,
@@ -771,6 +772,12 @@ impl BootedServer {
             network.set_item_cdo_content_dir(content_dir);
         }
         network.set_class_vpaths(stem_to_vpath);
+        network.update_game_state(
+            world.clock().world_time_seconds(),
+            gameplay.dino_stubs.len() as i32,
+            gameplay.active_dinos.len() as i32,
+            launch.tick_hz as f32,
+        );
         network.sync_a2s(world.clock().world_time_seconds());
 
         if let Some(mut gate) = standby_gate {

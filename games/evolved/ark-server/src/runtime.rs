@@ -1553,9 +1553,10 @@ impl BootedServer {
             None
         };
 
+        const MAX_LATENCY_WINDOW: usize = 10_000;
         let loop_started = Instant::now();
         let mut tick_latencies_ms: Vec<f64> =
-            Vec::with_capacity(effective_max_ticks.unwrap_or(300).min(100_000) as usize);
+            Vec::with_capacity(effective_max_ticks.unwrap_or(300).min(MAX_LATENCY_WINDOW as u64) as usize);
         let mut players_joined_total = 0u64;
         let mut rpcs_processed_total = 0u64;
         let mut rcon_commands_total = 0u64;
@@ -1573,6 +1574,9 @@ impl BootedServer {
             if let Some(max) = effective_max_ticks
                 && tick_num >= max
             {
+                break;
+            }
+            if crate::shutdown_requested() {
                 break;
             }
             if let Some(ref flag) = external_stop
@@ -1863,10 +1867,17 @@ impl BootedServer {
             }
 
             let elapsed_ms = tick_start.elapsed().as_secs_f64() * 1_000.0;
-            tick_latencies_ms.push(elapsed_ms);
+            if tick_latencies_ms.len() < MAX_LATENCY_WINDOW {
+                tick_latencies_ms.push(elapsed_ms);
+            } else {
+                tick_latencies_ms[(tick_num as usize) % MAX_LATENCY_WINDOW] = elapsed_ms;
+            }
             tick_num += 1;
 
-            if tick_num == 1 || tick_num.is_multiple_of(150) {
+            let sample_rss = tick_num == 1
+                || (tick_num <= 1_500 && tick_num.is_multiple_of(150))
+                || tick_num.is_multiple_of(18_000);
+            if sample_rss {
                 let phase = format!("tick_{tick_num}");
                 self.diag.record_rss(
                     &phase,

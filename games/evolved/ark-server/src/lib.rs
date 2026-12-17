@@ -35,8 +35,24 @@ pub use cli::LaunchConfig;
 pub use runtime::RunSummary;
 pub use smoke_client::{SmokeReport, run_smoke_client};
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static GRACEFUL_SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+/// Requests graceful shutdown of the active server tick loop (async-signal-safe).
+pub fn request_graceful_shutdown() {
+    GRACEFUL_SHUTDOWN.store(true, Ordering::Relaxed);
+}
+
+/// Returns true if a process-level graceful shutdown (`SIGTERM`/`SIGINT`) was requested.
+#[inline]
+pub fn shutdown_requested() -> bool {
+    GRACEFUL_SHUTDOWN.load(Ordering::Relaxed)
+}
+
 /// Boots and runs a standalone native ASE dedicated server from parsed [`LaunchConfig`].
 pub fn run_server(launch: LaunchConfig) -> Result<RunSummary, String> {
+    GRACEFUL_SHUTDOWN.store(false, Ordering::Relaxed);
     let booted = BootedServer::boot(launch)?;
     booted.run(None)
 }

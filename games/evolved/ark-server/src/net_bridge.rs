@@ -5158,8 +5158,8 @@ impl NetworkRuntime {
     ) -> usize {
         const RELEVANCY_RADIUS_CM: f32 = 24_000.0;
         const DESPAWN_RADIUS_SQ_CM: f32 = 28_000.0 * 28_000.0;
-        const MAX_REPLICATED_DINOS: usize = 48;
-        const MAX_REPLICATED_STRUCTURES: usize = 48;
+        const MAX_REPLICATED_DINOS: usize = 128;
+        const MAX_REPLICATED_STRUCTURES: usize = 512;
 
         if gameplay.players.is_empty() {
             return self.world_to_net_guid.len();
@@ -5174,7 +5174,9 @@ impl NetworkRuntime {
             .collect();
 
         // Collect candidate dinos & structures near any connected player, sorted by distance.
-        let mut dino_candidates: Vec<(f32, ObjectId)> = Vec::new();
+        // Prioritize tamed dinos ahead of wild ambient dinos so a dense wild beach never
+        // crowds out tribe mounts within relevancy.
+        let mut dino_candidates: Vec<(bool, f32, ObjectId)> = Vec::new();
         let mut struct_candidates: Vec<(f32, ObjectId)> = Vec::new();
         let mut seen: HashSet<ObjectId> = HashSet::new();
         for &vpos in &viewer_positions {
@@ -5194,19 +5196,28 @@ impl NetworkRuntime {
                 let is_struct = world.objects().kind_of(id) == Some(ObjectKind::Structure)
                     || gameplay.structures.contains_key(&id);
                 if is_dino {
-                    dino_candidates.push((d2, id));
+                    let is_tamed = gameplay
+                        .dino_stubs
+                        .get(&id)
+                        .is_some_and(|d| d.is_tamed)
+                        || world
+                            .objects()
+                            .get_i32(id, world.names(), "TargetingTeam")
+                            .unwrap_or(0)
+                            >= 50_000;
+                    dino_candidates.push((!is_tamed, d2, id));
                 } else if is_struct {
                     struct_candidates.push((d2, id));
                 }
             }
         }
-        dino_candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        dino_candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
         dino_candidates.truncate(MAX_REPLICATED_DINOS);
         struct_candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
         struct_candidates.truncate(MAX_REPLICATED_STRUCTURES);
 
         // Spawn or update nearby dinos with their actual cooked Blueprint archetypes.
-        for (_, id) in dino_candidates {
+        for (_, _, id) in dino_candidates {
             let Some(loc) = world.objects().location_of(id) else {
                 continue;
             };

@@ -3,7 +3,27 @@
 use ark_server::{LaunchConfig, run_server};
 use std::process::ExitCode;
 
+#[cfg(unix)]
+fn install_shutdown_signals() {
+    extern "C" fn on_signal(_sig: i32) {
+        ark_server::request_graceful_shutdown();
+    }
+    unsafe extern "C" {
+        fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
+    }
+    const SIGINT: i32 = 2;
+    const SIGTERM: i32 = 15;
+    unsafe {
+        let _ = signal(SIGINT, on_signal);
+        let _ = signal(SIGTERM, on_signal);
+    }
+}
+
+#[cfg(not(unix))]
+fn install_shutdown_signals() {}
+
 fn main() -> ExitCode {
+    install_shutdown_signals();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cfg = match LaunchConfig::parse_args(&args) {
         Ok(c) => c,
