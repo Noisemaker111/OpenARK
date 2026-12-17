@@ -5272,6 +5272,18 @@ impl NetworkRuntime {
                     .get_f32(id, world.names(), "WildRandomScale")
                     .filter(|s| s.is_finite() && *s > 0.25 && *s < 4.0)
                     .unwrap_or(1.0);
+                // Convert-Once Wave 2 Track B: hydrate baseline dino RepLayout fields from
+                // the authoritative `World` save object first so live/normalized overrides
+                // below (`TargetingTeam`, `bIsSleeping`, torpor, health) always take precedence.
+                let _ = crate::schema_sync::sync_dino_and_status_from_world(
+                    &mut self.udp.net,
+                    world,
+                    id,
+                    guid,
+                    None,
+                    None,
+                    &self.world_to_net_guid,
+                );
                 self.udp.net.set_actor_property(guid, "bHidden", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));
                 self.udp.net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
@@ -5407,6 +5419,17 @@ impl NetworkRuntime {
                         )
                     })
                     .unwrap_or((1000.0, 1000.0, 50_000, id.index, String::new(), false));
+                // Convert-Once Track 1 + Wave 2 Track B: overlay cooked structure CDO defaults
+                // and raw `World` save properties first so authoritative live overrides below
+                // always take precedence.
+                let _ = crate::schema_sync::sync_structure_with_cdo_defaults(
+                    &mut self.udp.net,
+                    world,
+                    &gameplay.cdos,
+                    id,
+                    guid,
+                    &self.world_to_net_guid,
+                );
                 self.udp.net.set_actor_property(guid, "bHidden", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));
                 self.udp.net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
@@ -5436,16 +5459,6 @@ impl NetworkRuntime {
                         .net
                         .set_actor_property(guid, "OwningPlayerName", PropValue::Str(owner_name));
                 }
-                // Convert-Once Track 1: hydrate every matching RepLayout field from the
-                // authoritative `World` object (doors, beds, turrets, crop plots, water pipes,
-                // signs, ladders, bear traps, containers) via schema-driven replication.
-                let _ = crate::schema_sync::sync_world_object_to_actor(
-                    &mut self.udp.net,
-                    world,
-                    id,
-                    guid,
-                    &self.world_to_net_guid,
-                );
                 // Stage 145: attach the container structure's stably-named `PrimalInventoryComponent`
                 // subobject (`PrimalInventoryBP_AnvilBench_C1`, `PrimalInventoryBP_Forge_C1`, etc.)
                 // so `ServerRequestActorItems(inv_guid)` resolves and streams all hydrated chest items.
