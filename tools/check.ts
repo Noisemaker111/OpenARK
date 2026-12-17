@@ -152,6 +152,7 @@ async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool,
   // libtest's per-test times (`--report-time`) sit behind -Z unstable-options; RUSTC_BOOTSTRAP=1 is
   // read by the test binary at run time only (nothing is compiled differently).
   const testEnv = { ...env, RUSTC_BOOTSTRAP: "1", RUST_BACKTRACE: "1" };
+  const testThreads = String(Math.max(2, Math.min(4, Math.floor(availableParallelism() / 6))));
   for (const ws of workspaces) {
     if (ws.skip) {
       console.log(`skip rust ${ws.dir} (${ws.skip})`);
@@ -168,7 +169,7 @@ async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool,
     pool.push(
       ...testBinaries(root, out).map((b) => ({
         name: `rust ${b.name}`,
-        cmd: [b.exe, "-Z", "unstable-options", "--report-time"],
+        cmd: [b.exe, "--test-threads", testThreads, "-Z", "unstable-options", "--report-time"],
         cwd: b.crateDir,
         env: { ...testEnv, CARGO_MANIFEST_DIR: b.crateDir },
         timeoutMs: SUITE_TIMEOUT_MS,
@@ -224,7 +225,10 @@ if (import.meta.main) {
   // What this run tests; recorded on a pass only if nothing changed on disk meanwhile.
   const treeAtStart = contentTree(cwd);
   const print = (r: SuiteResult) => console.log(line(r));
-  const pool = new Pool(Math.max(4, availableParallelism()), print);
+  // Keep total concurrent threads near hardware cores (each Rust binary runs up to `testThreads`
+  // worker threads, so spawning `availableParallelism()` binaries at once oversubscribes by ~10-20x
+  // and starves real-time latency tests like `full_parity_20_clients` and loopback WinHTTP benches).
+  const pool = new Pool(Math.max(4, Math.min(12, Math.floor(availableParallelism() / 2))), print);
   // Slowest first so they never start last: lints (tsc, repo-check) and the largest TS files.
   pool.push(...lints, ...ts);
   await cargoLane(cwd, workspaces, pool, env, print);

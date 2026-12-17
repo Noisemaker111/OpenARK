@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type LandEvent, pidAlive, readLock, releaseLock, runState, takeLock } from "./land-lock.ts";
+import { primaryCheckoutRoot } from "./land-queue.ts";
 
 const tmp = () => join(mkdtempSync(join(tmpdir(), "land-lock-")), "land.lock");
 const me = (pid: number, run = "r1") => ({ pid, run, at: "2026-12-14T17:44:25Z" });
@@ -47,7 +48,8 @@ describe("one land per checkout", () => {
 
   test("the real land refuses in well under a second while a live land holds this checkout's lock", () => {
     const root = resolve(import.meta.dir, "..");
-    const f = join(root, "target", "land.lock");
+    const stateRoot = primaryCheckoutRoot(root);
+    const f = join(stateRoot, "target", "land.lock");
     if (existsSync(f)) return; // a real land is running in this checkout; never touch its lock
     // A live stand-in holder: this test process.
     expect(takeLock(f, me(process.pid, "test-holder")).ok).toBe(true);
@@ -85,8 +87,9 @@ describe("land state from its ledger", () => {
 describe("land --queue", () => {
   test("while a land holds the lock it queues the SHA and returns at once, starting no second land", () => {
     const root = resolve(import.meta.dir, "..");
-    const lock = join(root, "target", "land.lock");
-    const queue = join(root, "target", "land-queue.jsonl");
+    const stateRoot = primaryCheckoutRoot(root);
+    const lock = join(stateRoot, "target", "land.lock");
+    const queue = join(stateRoot, "target", "land-queue.jsonl");
     if (existsSync(lock) || existsSync(queue)) return; // a real land or queue in this checkout; never touch them
     expect(takeLock(lock, me(process.pid, "test-holder")).ok).toBe(true);
     try {
@@ -109,8 +112,9 @@ describe("land --queue", () => {
 
   test("--queue A B enqueues both; one invalid SHA enqueues none; bare --queue exits 2", () => {
     const root = resolve(import.meta.dir, "..");
-    const lock = join(root, "target", "land.lock");
-    const queue = join(root, "target", "land-queue.jsonl");
+    const stateRoot = primaryCheckoutRoot(root);
+    const lock = join(stateRoot, "target", "land.lock");
+    const queue = join(stateRoot, "target", "land-queue.jsonl");
     if (existsSync(lock) || existsSync(queue)) return; // a real land or queue in this checkout; never touch them
     expect(takeLock(lock, me(process.pid, "test-holder")).ok).toBe(true);
     try {

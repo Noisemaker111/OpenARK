@@ -1012,4 +1012,21 @@ mod tests {
         );
         assert_eq!(cache.use_item_stats("PrimalItem_OmniTool_C"), Some(false));
     }
+
+    #[test]
+    fn saddle_chain_inherits_use_item_stats_from_armor_generic() {
+        let mut read = |stem: &str, _vpath: Option<&str>| match stem {
+            "primalitemarmor_mammothsaddle" => {
+                Some(facts(None, Some("primalitemarmor_saddlegeneric")))
+            }
+            "primalitemarmor_saddlegeneric" => Some(facts(None, Some("primalitemarmorgeneric"))),
+            "primalitemarmorgeneric" => Some(facts(Some(true), Some("primalitem_base"))),
+            "primalitem_base" => Some(facts(None, Some("primalitem"))),
+            _ => None,
+        };
+        assert_eq!(
+            resolve_use_item_stats_with("PrimalItemArmor_MammothSaddle_C", None, &mut read),
+            Some(true)
+        );
+    }
 }

@@ -200,9 +200,11 @@ impl NetTraceRecord {
     }
 }
 
-/// Thread-safe, line-flushing JSONL wire trace sink.
+/// Thread-safe, tick-flushed JSONL wire trace sink (64 KiB buffered so high-rate
+/// packet/RPC bursts do not trigger per-line OS write syscalls on the tick thread).
 pub struct NetTraceWriter {
     writer: Mutex<BufWriter<File>>,
+    dirty: std::sync::atomic::AtomicBool,
 }
 
 impl NetTraceWriter {
@@ -221,11 +223,12 @@ impl NetTraceWriter {
             .open(path)
             .map_err(|e| format!("open net-trace {}: {e}", path.display()))?;
         Ok(Arc::new(Self {
-            writer: Mutex::new(BufWriter::new(file)),
+            writer: Mutex::new(BufWriter::with_capacity(64 * 1024, file)),
+            dirty: std::sync::atomic::AtomicBool::new(false),
         }))
     }
 
-    /// Writes one trace record immediately and flushes to disk.
+    /// Buffers one trace record; callers flush once per server tick via [`Self::flush`].
     pub fn record(&self, rec: &NetTraceRecord) {
         let unix_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -234,6 +237,15 @@ impl NetTraceWriter {
         let line = rec.to_json_line(unix_ms);
         if let Ok(mut guard) = self.writer.lock() {
             let _ = writeln!(guard, "{line}");
+            self.dirty.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Flushes buffered trace records to disk if any were written since the last flush.
+    pub fn flush(&self) {
+        if self.dirty.swap(false, std::sync::atomic::Ordering::AcqRel)
+            && let Ok(mut guard) = self.writer.lock()
+        {
             let _ = guard.flush();
         }
     }

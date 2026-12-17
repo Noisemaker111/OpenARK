@@ -185,15 +185,17 @@ impl RelevancyScheduler {
         estimated_bits_per_actor: i64,
     ) -> SchedulePlan {
         let mut plan = SchedulePlan::default();
-        let mut relevant_set = Vec::new();
+        let open_set: std::collections::HashSet<NetworkGuid> =
+            open_channels.iter().copied().collect();
+        let mut relevant_set = std::collections::HashSet::with_capacity(actors.len());
         let mut candidates = Vec::new();
 
         for actor in actors {
-            let is_open = open_channels.contains(&actor.actor_guid);
+            let is_open = open_set.contains(&actor.actor_guid);
             if !actor.is_relevant_for(viewer) {
                 continue;
             }
-            relevant_set.push(actor.actor_guid);
+            relevant_set.insert(actor.actor_guid);
             if actor.is_dormant_for(is_open) {
                 continue;
             }

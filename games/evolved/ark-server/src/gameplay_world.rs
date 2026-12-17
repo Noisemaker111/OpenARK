@@ -1083,6 +1083,36 @@ impl GameplayWorld {
         item
     }
 
+    /// Reconciles a restored item's durability against its cooked item CDO (when mounted):
+    /// classes whose cooked CDO sets `bUseItemDurability = false` (saddles, notes, skins) never
+    /// carry bogus durability, while durable items keep any saved partial durability and align
+    /// `max_durability` with the cooked CDO default so `DefaultPack<float>` matches the client.
+    fn reconcile_restored_item_durability(&mut self, item: &mut PrimalItem) {
+        let Some(facts) = self.world_cdos.item_durability(&item.class_name) else {
+            return;
+        };
+        let heuristic = item_class_uses_durability(&item.class_name);
+        let uses_cooked = facts
+            .use_item_durability
+            .or_else(|| facts.item_durability.map(|_| true))
+            .unwrap_or(heuristic);
+        if !uses_cooked {
+            item.uses_durability = false;
+            item.durability = 0.0;
+            item.max_durability = 0.0;
+            return;
+        }
+        let full = facts
+            .item_durability
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or_else(|| default_item_durability(&item.class_name));
+        item.uses_durability = true;
+        if item.durability <= 0.0 {
+            item.durability = full;
+        }
+        item.max_durability = full.max(item.durability);
+    }
+
     /// Applies cooked item CDO durability (`bUseItemDurability` / `ItemDurability`) to a
     /// freshly created item (full durability); unmounted content keeps the class fallback.
     fn apply_cooked_item_durability_full(&mut self, item: &mut PrimalItem) {
@@ -1622,6 +1652,9 @@ impl GameplayWorld {
                             .or_else(|| world_indexed_f32(&world, id, "ReplicatedCurrentStatusValues", stat as i32))
                         {
                             status.current_values[stat] = v;
+                            if v.is_finite() && v > status.max_values[stat] {
+                                status.max_values[stat] = v;
+                            }
                         }
                     }
                     self.statuses.insert(id, status);
@@ -2061,9 +2094,10 @@ impl GameplayWorld {
                 if item.id >= self.next_live_item_id {
                     self.next_live_item_id = item.id.wrapping_add(1);
                 }
-                // Stage 150-A: restored items refresh CDO-exact weight/stack.
+                // Stage 150-A / 151: restored items refresh CDO-exact weight/stack and durability.
                 let mut item = item.clone();
                 self.apply_item_cdo_facts(&mut item);
+                self.reconcile_restored_item_durability(&mut item);
                 let before = inventory.items.len();
                 let _ = inventory.add_item(item.clone(), global_spoil);
                 let live_id = if inventory.items.len() > before {
@@ -5206,6 +5240,11 @@ pub fn item_class_uses_durability(class_name: &str) -> bool {
         || lower.contains("compass")
         || lower.contains("magnifyingglass")
         || lower.contains("paintbrush")
+        || lower.contains("structure")
+        || lower.contains("primalitemskin")
+        || lower.contains("costume")
+        || lower.contains("primalitemammo")
+        || lower.contains("engram")
     {
         return false;
     }
