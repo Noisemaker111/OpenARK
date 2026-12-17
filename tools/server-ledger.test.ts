@@ -260,8 +260,8 @@ describe("server-ledger real source mirrors", () => {
   test("real net_bridge still has Other => 0 and empty-closure noop registrations", () => {
     expect(NET_BRIDGE).toContain("ServerRpcCategory::Other => 0");
     const regs = extractRegistrations(NET_BRIDGE);
-    expect(regs.noop.has("ServerUpdateLevelVisibility")).toBe(true);
-    expect(regs.noop.has("ServerStopWeaponFire")).toBe(true);
+    expect(regs.noop.has("ServerSetSupressAdminIcon")).toBe(true);
+    expect(regs.noop.has("ServerStopWeaponFire")).toBe(false);
     expect(regs.real.has("ServerMove")).toBe(true);
   });
 });
@@ -277,8 +277,9 @@ describe("server-ledger real-repo smoke", () => {
     const byName = new Map(ledger.rpcs.map((r) => [r.name, r]));
     // Other => 0 no-ops exist today (names classifying Other with no typed route).
     expect(ledger.counts.NOOP_OR_DROPPED).toBeGreaterThan(0);
-    expect(byName.get("ServerUpdateLevelVisibility")?.classification).toBe("NOOP_OR_DROPPED");
-    expect(byName.get("ServerStopWeaponFire")?.classification).toBe("NOOP_OR_DROPPED");
+    expect(byName.get("ServerToggleAILogging")?.classification).toBe("NOOP_OR_DROPPED");
+    expect(byName.get("ServerUpdateLevelVisibility")?.classification).toBe("LIVE_WIRED");
+    expect(byName.get("ServerStopWeaponFire")?.classification).toBe("LIVE_WIRED");
     // Live routes are not inflated to 100%.
     expect(ledger.counts.LIVE_WIRED).toBeGreaterThan(0);
     expect(ledger.counts.LIVE_WIRED).toBeLessThan(ledger.totalServerRpcs);

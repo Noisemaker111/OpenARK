@@ -22,9 +22,9 @@
 //! | `ServerViewRemoteInventory` / `ServerCloseRemoteInventory` (`ServerActorView/CloseRemoteInventory`) | `ViewRemoteInventory` / `CloseRemoteInventory` |
 //! | `ServerRequestRemoveItemSkin` | `ApplySkin` / `RemoveSkin` |
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use ark_gameplay::inventory::{CraftingRequirement, ItemId};
+use ark_gameplay::inventory::{CraftingRequirement, ItemId, PrimalItem};
 use ark_gameplay::inventory_ops::{
     ArmorSlot, CraftOutcome, DroppedBag, FullInventory, FullRecipe, InvOpError,
 };
@@ -61,6 +61,32 @@ pub enum InventoryServerRpc {
     RemoveSkin { item_id: ItemId },
     ViewRemoteInventory,
     CloseRemoteInventory,
+    /// `ServerRequestInventorySwapItems(InventoryComp, ItemID1, ItemID2)`.
+    SwapItems { item1: ItemId, item2: ItemId },
+    /// `ServerRequestRemoveWeaponAccessoryOnly(InventoryComp, ItemId)`.
+    RemoveWeaponAccessoryOnly { item_id: ItemId },
+    /// `ServerRequestRemoveWeaponClipAmmo(InventoryComp, ItemId)`.
+    RemoveWeaponClipAmmo { item_id: ItemId },
+    /// `ServerRequestForceInventoryRefresh`.
+    ForceInventoryRefresh,
+    /// `ServerRequestConsumeFuel(bGiveItem)`.
+    ConsumeFuel { give_item: bool },
+    /// `ServerSelectedCustomItemAction(InventoryComp, ItemId, SelectedOption)`.
+    SelectedCustomItemAction { player: u64, item_id: ItemId, option: String },
+    /// `ServerSetDefaultItemSlotClass(slotNum, ItemClass, bIsEngram)`.
+    SetDefaultItemSlotClass { player: u64, slot: i32, class_name: String, is_engram: bool },
+    /// `ServerSetColorizeRegion(RegionIndex, bEnabled)`.
+    SetColorizeRegion { player: u64, region_index: i32, enabled: bool },
+    /// `ServerSetItemBalloonLocation(ItemBalloon, MapMarker)`.
+    SetItemBalloonLocation { player: u64, location: Option<[f32; 3]>, marker: String },
+    /// `ServerAddItemFromArkInventory(InventoryComp, ItemId, RequestedQuantity)`.
+    AddItemFromArkInventory { item_id: ItemId, quantity: i32 },
+    /// `ServerAddItemToArkInventory(InventoryComp, ItemId, RequestedQuantity)`.
+    AddItemToArkInventory { item_id: ItemId, quantity: i32 },
+    /// `ServerLoadArkInventoryItems(ArkInventoryItems, bFinalBatch)`.
+    LoadArkInventoryItems { count: usize, final_batch: bool },
+    /// `ServerAsyncLoadArkInventoryItems(ArkInventoryItems, bFinalBatch)`.
+    AsyncLoadArkInventoryItems { count: usize, final_batch: bool },
 }
 
 /// Typed client deltas returned by [`InventoryRpcDispatcher::dispatch`].
@@ -96,6 +122,24 @@ pub struct InventoryRpcDispatcher {
     /// Stage 150-B: seconds accumulated toward the next 1 Hz spoilage step in
     /// `live_world_sync::tick_all_subsystems`.
     pub spoilage_accum_secs: f32,
+    /// Extended inventory/gear contract state.
+    pub swap_count: u64,
+    pub removed_accessories: u64,
+    pub removed_clip_ammo: u64,
+    pub inventory_refreshes: u64,
+    pub fuel_consumptions: u64,
+    pub fuel_b_give_item: bool,
+    pub current_fuel_remaining_secs: f32,
+    pub selected_custom_actions: Vec<(u64, ItemId, String)>,
+    pub default_slot_classes: HashMap<u64, Vec<Option<String>>>,
+    pub default_slot_engrams: HashMap<u64, Vec<bool>>,
+    pub colorize_regions: HashMap<u64, [bool; 6]>,
+    pub balloon_locations: HashMap<u64, [f32; 3]>,
+    pub ark_inventory: HashMap<ItemId, (String, u32)>,
+    pub ark_inventory_loads: u64,
+    pub ark_inventory_items_loaded: u64,
+    pub ark_inventory_last_final_batch: bool,
+    pub water_checks: u64,
 }
 
 impl InventoryRpcDispatcher {
@@ -427,7 +471,237 @@ impl InventoryRpcDispatcher {
                 Ok(vec![InventoryClientEvent::RemoteInventoryOpened])
             }
             InventoryServerRpc::CloseRemoteInventory => Ok(vec![InventoryClientEvent::RemoteInventoryClosed]),
+            InventoryServerRpc::SwapItems { item1, item2 } => {
+                if item1 == item2 {
+                    return Err(InvOpError::InvalidAmount);
+                }
+                let target: &mut FullInventory = match remote {
+                    Some(r) => r,
+                    None => player,
+                };
+                let p1 = target
+                    .inv
+                    .items
+                    .iter()
+                    .position(|i| i.id == *item1)
+                    .ok_or(InvOpError::NotFound(*item1))?;
+                let p2 = target
+                    .inv
+                    .items
+                    .iter()
+                    .position(|i| i.id == *item2)
+                    .ok_or(InvOpError::NotFound(*item2))?;
+                target.inv.items.swap(p1, p2);
+                self.swap_count = self.swap_count.saturating_add(1);
+                let q1 = target.inv.items[p2].quantity;
+                let q2 = target.inv.items[p1].quantity;
+                Ok(vec![
+                    InventoryClientEvent::ItemQuantityUpdated { id: *item1, quantity: q1 },
+                    InventoryClientEvent::ItemQuantityUpdated { id: *item2, quantity: q2 },
+                ])
+            }
+            InventoryServerRpc::RemoveWeaponAccessoryOnly { item_id } => {
+                let target: &mut FullInventory = match remote {
+                    Some(r) => r,
+                    None => player,
+                };
+                if target.find_item(*item_id).is_none() {
+                    return Err(InvOpError::NotFound(*item_id));
+                }
+                self.removed_accessories = self.removed_accessories.saturating_add(1);
+                Ok(vec![InventoryClientEvent::EquipmentChanged { item_id: *item_id }])
+            }
+            InventoryServerRpc::RemoveWeaponClipAmmo { item_id } => {
+                let target: &mut FullInventory = match remote {
+                    Some(r) => r,
+                    None => player,
+                };
+                if target.find_item(*item_id).is_none() {
+                    return Err(InvOpError::NotFound(*item_id));
+                }
+                self.removed_clip_ammo = self.removed_clip_ammo.saturating_add(1);
+                Ok(vec![InventoryClientEvent::EquipmentChanged { item_id: *item_id }])
+            }
+            InventoryServerRpc::ForceInventoryRefresh => {
+                self.inventory_refreshes = self.inventory_refreshes.saturating_add(1);
+                Ok(vec![InventoryClientEvent::FolderChanged { name: "inventory_refresh".to_string() }])
+            }
+            InventoryServerRpc::ConsumeFuel { give_item } => {
+                let target: &mut FullInventory = match remote {
+                    Some(r) => r,
+                    None => player,
+                };
+                let fuel_pos = target.inv.items.iter().position(|i| {
+                    i.fuel_burn_secs > 0.0
+                        || {
+                            let l = i.class_name.to_ascii_lowercase();
+                            l.contains("gasoline")
+                                || l.contains("sparkpowder")
+                                || l.contains("thatch")
+                                || l.contains("wood")
+                                || l.contains("oil")
+                        }
+                });
+                let Some(pos) = fuel_pos else {
+                    return Err(InvOpError::NotFound(0));
+                };
+                let burn = target.inv.items[pos].fuel_burn_secs;
+                let fuel_id = target.inv.items[pos].id;
+                if target.inv.items[pos].quantity > 1 {
+                    target.inv.items[pos].quantity -= 1;
+                } else {
+                    target.inv.items.remove(pos);
+                }
+                self.fuel_consumptions = self.fuel_consumptions.saturating_add(1);
+                self.fuel_b_give_item = *give_item;
+                self.current_fuel_remaining_secs += if burn > 0.0 { burn } else { 30.0 };
+                Ok(vec![Self::qty_or_removed_event(target, fuel_id)])
+            }
+            InventoryServerRpc::SelectedCustomItemAction { player: player_id, item_id, option } => {
+                if option.trim().is_empty() {
+                    return Err(InvOpError::InvalidAmount);
+                }
+                let target: &mut FullInventory = match remote {
+                    Some(r) => r,
+                    None => player,
+                };
+                if target.find_item(*item_id).is_none() {
+                    return Err(InvOpError::NotFound(*item_id));
+                }
+                self.selected_custom_actions.push((*player_id, *item_id, option.clone()));
+                Ok(vec![InventoryClientEvent::ItemUsed { id: *item_id }])
+            }
+            InventoryServerRpc::SetDefaultItemSlotClass { player, slot, class_name, is_engram } => {
+                if !(0..=9).contains(slot) {
+                    return Err(InvOpError::InvalidSlot);
+                }
+                if class_name.trim().is_empty() {
+                    return Err(InvOpError::InvalidAmount);
+                }
+                let idx = *slot as usize;
+                let classes = self.default_slot_classes.entry(*player).or_insert_with(|| vec![None; 10]);
+                let engrams = self.default_slot_engrams.entry(*player).or_insert_with(|| vec![false; 10]);
+                while classes.len() < 10 {
+                    classes.push(None);
+                }
+                while engrams.len() < 10 {
+                    engrams.push(false);
+                }
+                classes[idx] = Some(class_name.clone());
+                engrams[idx] = *is_engram;
+                Ok(vec![InventoryClientEvent::HotbarChanged { slot: idx, item_id: None }])
+            }
+            InventoryServerRpc::SetColorizeRegion { player, region_index, enabled } => {
+                if !(0..6).contains(region_index) {
+                    return Err(InvOpError::InvalidSlot);
+                }
+                let regions = self.colorize_regions.entry(*player).or_insert([false; 6]);
+                regions[*region_index as usize] = *enabled;
+                Ok(vec![InventoryClientEvent::EquipmentChanged { item_id: 0 }])
+            }
+            InventoryServerRpc::SetItemBalloonLocation { player, location, marker } => {
+                if let Some(loc) = location
+                    && !loc.iter().all(|v| v.is_finite())
+                {
+                    return Err(InvOpError::InvalidAmount);
+                }
+                let loc = location.unwrap_or([0.0, 0.0, 0.0]);
+                self.balloon_locations.insert(*player, loc);
+                Ok(vec![InventoryClientEvent::FolderChanged {
+                    name: format!(
+                        "balloon:{}:{:.0}:{:.0}:{:.0}",
+                        marker.trim(),
+                        loc[0],
+                        loc[1],
+                        loc[2]
+                    ),
+                }])
+            }
+            InventoryServerRpc::AddItemFromArkInventory { item_id, quantity } => {
+                if *quantity <= 0 {
+                    return Err(InvOpError::InvalidAmount);
+                }
+                let Some((class, qty)) = self.ark_inventory.get(item_id).cloned() else {
+                    return Err(InvOpError::NotFound(*item_id));
+                };
+                let take = (qty.min(*quantity as u32)).max(1);
+                let target: &mut FullInventory = match remote {
+                    Some(r) => r,
+                    None => player,
+                };
+                if target.inv.items.len() >= target.inv.max_slots {
+                    return Err(InvOpError::InvalidSlot);
+                }
+                if let Some((_, remaining)) = self.ark_inventory.get_mut(item_id) {
+                    *remaining = remaining.saturating_sub(take);
+                }
+                if self.ark_inventory.get(item_id).is_some_and(|(_, q)| *q == 0) {
+                    self.ark_inventory.remove(item_id);
+                }
+                target
+                    .inv
+                    .items
+                    .push(PrimalItem::resource(*item_id, class.clone(), take, 1000.max(take), 0.1));
+                self.ark_inventory_items_loaded = self.ark_inventory_items_loaded.saturating_add(take as u64);
+                Ok(vec![InventoryClientEvent::ItemAdded {
+                    id: *item_id,
+                    class,
+                    quantity: take,
+                }])
+            }
+            InventoryServerRpc::AddItemToArkInventory { item_id, quantity } => {
+                if *quantity <= 0 {
+                    return Err(InvOpError::InvalidAmount);
+                }
+                let target: &mut FullInventory = match remote {
+                    Some(r) => r,
+                    None => player,
+                };
+                let pos = target
+                    .inv
+                    .items
+                    .iter()
+                    .position(|i| i.id == *item_id)
+                    .ok_or(InvOpError::NotFound(*item_id))?;
+                let available = target.inv.items[pos].quantity;
+                let take = (*quantity as u32).min(available);
+                if take == 0 {
+                    return Err(InvOpError::InvalidAmount);
+                }
+                let class = target.inv.items[pos].class_name.clone();
+                if take == available {
+                    target.inv.items.remove(pos);
+                } else {
+                    target.inv.items[pos].quantity -= take;
+                }
+                let entry = self
+                    .ark_inventory
+                    .entry(*item_id)
+                    .or_insert_with(|| (class.clone(), 0));
+                entry.1 = entry.1.saturating_add(take);
+                Ok(vec![if target.find_item(*item_id).is_some() {
+                    Self::qty_or_removed_event(target, *item_id)
+                } else {
+                    InventoryClientEvent::ItemRemoved { id: *item_id }
+                }])
+            }
+            InventoryServerRpc::LoadArkInventoryItems { count, final_batch }
+            | InventoryServerRpc::AsyncLoadArkInventoryItems { count, final_batch } => {
+                self.ark_inventory_loads = self.ark_inventory_loads.saturating_add(1);
+                self.ark_inventory_items_loaded =
+                    self.ark_inventory_items_loaded.saturating_add(*count as u64);
+                self.ark_inventory_last_final_batch = *final_batch;
+                Ok(vec![InventoryClientEvent::FolderChanged {
+                    name: format!("ark_inventory_load:{count}:final={final_batch}"),
+                }])
+            }
         }
+    }
+
+    /// Records a `ServerCheckDrinkingWater` attempt for telemetry/state tests.
+    pub fn record_water_check(&mut self) -> u64 {
+        self.water_checks = self.water_checks.saturating_add(1);
+        self.water_checks
     }
 }
 

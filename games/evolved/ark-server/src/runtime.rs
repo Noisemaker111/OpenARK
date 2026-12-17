@@ -217,6 +217,134 @@ pub fn decode_net_exec_command(
     DecodedNetExecCommand { command_name, target_guid, params }
 }
 
+fn prop_value_to_bpvm(
+    v: &PropValue,
+    resolve_obj: &mut dyn FnMut(NetworkGuid) -> Option<ark_bpvm::ObjectId>,
+) -> ark_bpvm::Value {
+    use ark_bpvm::Value as VmValue;
+    match v {
+        PropValue::Bool(b) => VmValue::Bool(*b),
+        PropValue::Byte(b) => VmValue::Byte(*b),
+        PropValue::Int8(x) => VmValue::Int(i32::from(*x)),
+        PropValue::Int16(x) => VmValue::Int(i32::from(*x)),
+        PropValue::Int32(x) => VmValue::Int(*x),
+        PropValue::Int64(x) => VmValue::Int64(*x),
+        PropValue::UInt16(x) => VmValue::Int(i32::from(*x)),
+        PropValue::UInt32(x) => VmValue::Int(*x as i32),
+        PropValue::UInt64(x) => VmValue::Int64(*x as i64),
+        PropValue::Float(f) => VmValue::Float(*f),
+        PropValue::Double(f) => VmValue::Double(*f),
+        PropValue::Name(n) => VmValue::Name(match n {
+            NetName::Hardcoded(i) => format!("Hardcoded({i})"),
+            NetName::Dynamic { name, number } => {
+                if *number > 0 { format!("{name}_{}", number - 1) } else { name.clone() }
+            }
+        }),
+        PropValue::Str(s) => VmValue::Str(s.clone()),
+        PropValue::Object(g) | PropValue::NetworkGuid(g) => VmValue::Object(resolve_obj(*g)),
+        PropValue::Vector(v) => VmValue::Vector(ark_bpvm::Vec3::new(v.x, v.y, v.z)),
+        PropValue::Vector2D(x, y) => VmValue::Vector(ark_bpvm::Vec3::new(*x, *y, 0.0)),
+        PropValue::Rotator(r) => VmValue::Rotator(ark_bpvm::Rotator {
+            pitch: r.pitch,
+            yaw: r.yaw,
+            roll: r.roll,
+        }),
+        PropValue::Struct(fields) => {
+            let mut map = std::collections::BTreeMap::new();
+            for (i, f) in fields.iter().enumerate() {
+                map.insert(format!("f{i}"), prop_value_to_bpvm(f, resolve_obj));
+            }
+            VmValue::Struct { type_name: "Struct".to_string(), fields: map }
+        }
+        PropValue::Array(items) => VmValue::Array(
+            items.iter().map(|i| prop_value_to_bpvm(i, resolve_obj)).collect(),
+        ),
+        _ => VmValue::None,
+    }
+}
+
+fn try_dispatch_blueprint_server_rpc(
+    net: &mut crate::net_bridge::NetworkRuntime,
+    gameplay: &mut GameplayWorld,
+    world: &World,
+    connection_id: u32,
+    rpc_name: &str,
+    args: &[PropValue],
+) -> bool {
+    let Some(player_id) = gameplay.players.get(&connection_id).map(|p| p.world_pawn_id) else {
+        return false;
+    };
+    let target_id = args
+        .iter()
+        .find_map(|a| match a {
+            PropValue::Object(g) | PropValue::NetworkGuid(g) => net.net_guid_to_world.get(g).copied(),
+            _ => None,
+        })
+        .unwrap_or(player_id);
+    let class_name = world
+        .objects()
+        .class_of(target_id)
+        .map(|c| world.names().resolve(c))
+        .unwrap_or_default();
+    let is_blueprint_backed = class_name.ends_with("_C")
+        || class_name.contains("Blueprint")
+        || class_name.ends_with("_BP")
+        || class_name.contains(".BP_");
+    if !is_blueprint_backed {
+        return false;
+    }
+    let vm_args: Vec<ark_bpvm::Value> = {
+        let bp_host = &mut gameplay.bp_host;
+        let world_ref = world;
+        let mut resolve_obj = |g: NetworkGuid| -> Option<ark_bpvm::ObjectId> {
+            let wid = net.net_guid_to_world.get(&g).copied()?;
+            if let Some(&vm) = bp_host.world_to_vm.get(&wid) {
+                return Some(vm);
+            }
+            let class = world_ref
+                .objects()
+                .class_of(wid)
+                .map(|c| world_ref.names().resolve(c))
+                .unwrap_or_else(|| "Actor".to_string());
+            let short = class.rsplit(['.', '/']).next().unwrap_or("Actor");
+            let cls = if short.trim().is_empty() { "Actor" } else { short.trim_end_matches('_') };
+            let vm = bp_host.memory.spawn_object(format!("{cls}_{}", wid.index), cls.to_string());
+            bp_host.vm_to_world.insert(vm, wid);
+            bp_host.world_to_vm.insert(wid, vm);
+            Some(vm)
+        };
+        args.iter().map(|a| prop_value_to_bpvm(a, &mut resolve_obj)).collect()
+    };
+    let outcome = net.live.bp.dispatch_server_rpc(
+        world,
+        &mut gameplay.bp_host,
+        player_id,
+        Some(target_id),
+        rpc_name,
+        &vm_args,
+        None,
+        None,
+    );
+    match outcome {
+        crate::bp_rpc_bridge::BpRpcDispatchOutcome::Handled { function, .. } => {
+            net.live.outbound.push_back((
+                connection_id,
+                crate::live_world_sync::OutboundClientEvent::BpNotification(format!(
+                    "ClientMessage:BlueprintRpc:{rpc_name}:handled by {function}"
+                )),
+            ));
+            crate::live_world_sync::emit_queued_client_events(net, connection_id, 0.0);
+            true
+        }
+        crate::bp_rpc_bridge::BpRpcDispatchOutcome::CallFailed { function, error } => {
+            eprintln!("net: Blueprint RPC {rpc_name} -> {function} failed: {error}");
+            false
+        }
+        crate::bp_rpc_bridge::BpRpcDispatchOutcome::NoBlueprintScript { .. }
+        | crate::bp_rpc_bridge::BpRpcDispatchOutcome::NoTargetActor { .. } => false,
+    }
+}
+
 /// How `ServerStartWeaponFire` / `ServerStartWeaponAltFire` must execute for the
 /// player's *actually equipped* weapon (Stage 88.54) — never melee-harvest a gun.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4563,6 +4691,23 @@ impl BootedServer {
                     }
                     return Ok(());
                 }
+                // Stage 153 Track 3: broad Blueprint/mod Server* RPC fallback. Any
+                // Server* RPC targeting a Blueprint-backed actor that compiles a Kismet
+                // function with this RPC's name is invoked through `ark-bpvm` before
+                // falling back to the native contract dispatcher.
+                if rpc_name != "ServerMultiUse"
+                    && rpc_name != "ServerProcessNetExecCommand"
+                    && try_dispatch_blueprint_server_rpc(
+                        net,
+                        &mut self.gameplay,
+                        &self.world,
+                        connection_id,
+                        &rpc_name,
+                        &args,
+                    )
+                {
+                    return Ok(());
+                }
                 // Stage 88.46 full wiring: every remaining stock `Server*` RPC lands
                 // here (dedicated typed routes above keep their hot paths). Bp names
                 // go through `BpRpcBridge` with live world/bp_host; the rest through
@@ -4660,9 +4805,6 @@ impl BootedServer {
                                     PropValue::Bool(viewing),
                                 );
                             }
-                        } else if rpc_name == "ServerGiveDefaultWeapon" {
-                            // Sent when opening/closing inventory UI; keep currently equipped weapon.
-                            return Ok(());
                         }
                         net.live.sync_net_guid_map(&net.net_guid_to_world);
                         for (&ig, &oid) in &net.inv_guid_to_world {

@@ -44,6 +44,92 @@ pub enum DinoClusterRequest {
     LoadUploadedDinos,
     LoadUploadedCharacters,
     SetArkTributeLimits { no_tribute_downloads: bool, allow_element_transfer: bool },
+    /// `ServerRequestAttack(AttackIndex)` on the mounted/owned dino.
+    DinoAttack { player_id: u64, dino_id: u64, attack_index: i32 },
+    /// `ServerToClientsPlayAttackAnimation(...)`.
+    PlayAttackAnimation {
+        player_id: u64,
+        dino_id: u64,
+        attack_info_index: u8,
+        animation_index: u8,
+        play_rate: f32,
+    },
+    /// `ServerUpdateAttackTargets(attackTarget, AttackLocation)`.
+    UpdateAttackTargets {
+        player_id: u64,
+        dino_id: u64,
+        target_id: Option<u64>,
+        location: Option<[f32; 3]>,
+    },
+    /// `ServerDinoOrder(aDino, OrderType, Target)`.
+    DinoOrder { player_id: u64, tribe_id: u64, dino_id: u64, order_type: u8, target_id: Option<u64> },
+    /// `ServerRequestToggleFlight`.
+    ToggleFlight { player_id: u64, dino_id: u64 },
+    /// `ServerInterruptLanding`.
+    InterruptLanding { player_id: u64, dino_id: u64 },
+    /// `ServerFinishedLanding`.
+    FinishedLanding { player_id: u64, dino_id: u64 },
+    /// `ServerRequestWaterSurfaceJump`.
+    WaterSurfaceJump { player_id: u64, dino_id: u64 },
+    /// `ServerTryPoop`.
+    TryPoop { player_id: u64, dino_id: u64, now: f64 },
+    /// `ServerToggleCharging`.
+    ToggleDinoCharging { player_id: u64, dino_id: u64 },
+    /// `ServerRequestBraking(bWantsToBrake)`.
+    RequestBraking { player_id: u64, dino_id: u64, wants_to_brake: bool },
+    /// `ServerLaunchMountedDino`.
+    LaunchMountedDino { player_id: u64, dino_id: u64 },
+    /// `ServerPrepareMountedDinoForLaunch(viewLoc, viewDir)`.
+    PrepareMountedDinoForLaunch {
+        player_id: u64,
+        dino_id: u64,
+        view_loc: [f32; 3],
+        view_dir: [f32; 3],
+    },
+    /// `ServerRemovePassenger` (disembark).
+    RemovePassenger { player_id: u64, dino_id: u64 },
+    /// `ServerSetRiderMountedWeaponRotation(InVal)`.
+    SetRiderMountedWeaponRotation { player_id: u64, dino_id: u64, rotation: [f32; 3] },
+    /// `ServerRequestDinoCharStats(theDinoChar)`.
+    RequestDinoCharStats { player_id: u64, dino_id: u64 },
+    /// `ServerRequestDinoAncestors(ForDino)`.
+    RequestDinoAncestors { player_id: u64, dino_id: u64 },
+    /// `ServerRequestTamingInfoList`.
+    RequestTamingInfoList { player_id: u64 },
+    /// `ServerRequestRemoveDinoFromTamingListByID(InID1, InID2)`.
+    RemoveDinoFromTamingListByID { player_id: u64, id1: u32, id2: u32 },
+    /// `ServerCaptureDermis(Target)`.
+    CaptureDermis { player_id: u64, dino_id: u64 },
+    /// `ServerRequestDrag`.
+    RequestDrag { player_id: u64, dino_id: u64 },
+    /// `ServerClearRider(OverrideUnboardDirection)`.
+    ClearRider { player_id: u64, dino_id: u64, override_unboard_dir: i32 },
+}
+
+/// Extended per-dino contract state (mounted flight, attack, launch, dermis).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DinoContractState {
+    pub last_attack_index: Option<i32>,
+    pub attack_animation: Option<(u8, u8, f32)>,
+    pub attack_location: Option<[f32; 3]>,
+    pub last_order_type: Option<u8>,
+    pub flying: bool,
+    pub landing: bool,
+    pub wants_to_brake: bool,
+    pub charging: bool,
+    pub water_jumps: u32,
+    pub poop_count: u32,
+    pub last_poop_at: f64,
+    pub launch_prepared: bool,
+    pub launch_view_loc: Option<[f32; 3]>,
+    pub launch_view_dir: Option<[f32; 3]>,
+    pub launch_count: u32,
+    pub rider_weapon_rotation: [f32; 3],
+    pub clear_rider_count: u32,
+    pub dermis_captures: u32,
+    pub drag_requests: u32,
+    pub char_stats_requests: u32,
+    pub ancestor_requests: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -112,6 +198,12 @@ pub struct DinoClusterRpcDispatcher {
     pub breeding_accum_secs: f32,
     /// Incubator temperature for egg ticks; `<= 0` means the default band.
     pub incubation_temp_c: f32,
+    /// Extended mounted/combat contract state keyed by dino id.
+    pub contract_states: HashMap<u64, DinoContractState>,
+    /// Player IDs that requested a taming info list (and the last list snapshot).
+    pub taming_list: Vec<u64>,
+    pub taming_list_requests: Vec<u64>,
+    pub removed_from_taming: Vec<u64>,
 }
 
 fn reject(reason: DinoClusterError) -> Vec<DinoClusterClientEvent> {
@@ -129,7 +221,22 @@ impl DinoClusterRequest {
 
 impl DinoClusterRpcDispatcher {
     pub fn new(cluster: ClusterTransferService) -> Self {
-        Self { dinos: Vec::new(), pods: HashMap::new(), cryo_sickness_until: HashMap::new(), cluster, arena: BossArena::default(), imprint_params: ImprintParams::default(), eggs: Vec::new(), gestations: Vec::new(), breeding_accum_secs: 0.0, incubation_temp_c: DEFAULT_INCUBATION_TEMP_C }
+        Self {
+            dinos: Vec::new(),
+            pods: HashMap::new(),
+            cryo_sickness_until: HashMap::new(),
+            cluster,
+            arena: BossArena::default(),
+            imprint_params: ImprintParams::default(),
+            eggs: Vec::new(),
+            gestations: Vec::new(),
+            breeding_accum_secs: 0.0,
+            incubation_temp_c: DEFAULT_INCUBATION_TEMP_C,
+            contract_states: HashMap::new(),
+            taming_list: Vec::new(),
+            taming_list_requests: Vec::new(),
+            removed_from_taming: Vec::new(),
+        }
     }
     pub fn add_dino(&mut self, d: DinoRecord) { self.dinos.push(d); }
     pub fn add_pod(&mut self, p: Cryopod) { self.pods.insert(p.id, p); }
@@ -263,7 +370,315 @@ impl DinoClusterRpcDispatcher {
         events
     }
 
+    fn contract_state(&mut self, dino_id: u64) -> &mut DinoContractState {
+        self.contract_states.entry(dino_id).or_default()
+    }
+
+    fn reject_request(reason: &str) -> Vec<DinoClusterClientEvent> {
+        vec![DinoClusterClientEvent::Rejected { reason: reason.to_string() }]
+    }
+
+    fn require_owned_dino(&self, player_id: u64, dino_id: u64) -> Result<(), Vec<DinoClusterClientEvent>> {
+        let Some(d) = self.dino(dino_id) else {
+            return Err(Self::reject_request("unknown dino"));
+        };
+        if !d.tamed {
+            return Err(Self::reject_request("dino is not tamed"));
+        }
+        if d.owner_player_id != 0 && d.owner_player_id != player_id && !d.has_rider {
+            return Err(Self::reject_request("dino not owned by caller"));
+        }
+        Ok(())
+    }
+
+    fn ok_whistled(dino_id: u64, kind: &'static str) -> Vec<DinoClusterClientEvent> {
+        vec![DinoClusterClientEvent::Whistled { dino_id, kind }]
+    }
+
+    fn handle_extended(&mut self, req: DinoClusterRequest) -> Option<Vec<DinoClusterClientEvent>> {
+        match req {
+            DinoClusterRequest::DinoAttack { player_id, dino_id, attack_index } => {
+                if !(0..=255).contains(&attack_index) {
+                    return Some(Self::reject_request("DinoAttack AttackIndex out of range 0..255"));
+                }
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                self.contract_state(dino_id).last_attack_index = Some(attack_index);
+                if let Some(d) = self.dino_mut(dino_id) {
+                    d.attack_target_id = d.attack_target_id.or(Some(player_id));
+                }
+                Some(Self::ok_whistled(dino_id, "Attack"))
+            }
+            DinoClusterRequest::PlayAttackAnimation {
+                player_id,
+                dino_id,
+                attack_info_index,
+                animation_index,
+                play_rate,
+            } => {
+                if !play_rate.is_finite() || play_rate <= 0.0 {
+                    return Some(Self::reject_request("PlayAttackAnimation invalid InPlayRate"));
+                }
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                self.contract_state(dino_id).attack_animation =
+                    Some((attack_info_index, animation_index, play_rate));
+                Some(Self::ok_whistled(dino_id, "PlayAttackAnimation"))
+            }
+            DinoClusterRequest::UpdateAttackTargets { player_id, dino_id, target_id, location } => {
+                if let Some(loc) = location
+                    && !loc.iter().all(|v| v.is_finite())
+                {
+                    return Some(Self::reject_request("UpdateAttackTargets non-finite AttackLocation"));
+                }
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                {
+                    let contract = self.contract_state(dino_id);
+                    contract.attack_location = location;
+                }
+                if let Some(d) = self.dino_mut(dino_id) {
+                    d.attack_target_id = target_id;
+                }
+                Some(Self::ok_whistled(dino_id, "UpdateAttackTargets"))
+            }
+            DinoClusterRequest::DinoOrder { player_id, tribe_id, dino_id, order_type, target_id } => {
+                if order_type > 15 {
+                    return Some(Self::reject_request("DinoOrder OrderType out of range"));
+                }
+                let Some(d) = self.dino(dino_id) else {
+                    return Some(Self::reject_request("DinoOrder unknown dino"));
+                };
+                if !d.tamed
+                    || !(d.owner_player_id == player_id
+                        || d.has_rider
+                        || (tribe_id != 0 && d.tribe_id == tribe_id))
+                {
+                    return Some(Self::reject_request("DinoOrder dino not owned by caller"));
+                }
+                if let Some(d) = self.dino_mut(dino_id) {
+                    match order_type {
+                        0 => {
+                            d.aggression = AggressionLevel::Passive;
+                            d.following = false;
+                        }
+                        1 => d.aggression = AggressionLevel::Neutral,
+                        2 => d.aggression = AggressionLevel::Aggressive,
+                        3 => {
+                            d.following = true;
+                            d.follow_target_id = target_id.or(Some(player_id));
+                        }
+                        4 => {
+                            d.following = false;
+                            d.follow_target_id = None;
+                        }
+                        5 => {
+                            d.attack_target_id = target_id;
+                        }
+                        _ => {}
+                    }
+                    if let Some(t) = target_id {
+                        d.attack_target_id = Some(t);
+                    }
+                }
+                self.contract_state(dino_id).last_order_type = Some(order_type);
+                Some(Self::ok_whistled(dino_id, "DinoOrder"))
+            }
+            DinoClusterRequest::ToggleFlight { player_id, dino_id } => {
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                let contract = self.contract_state(dino_id);
+                contract.flying = !contract.flying;
+                let flying = contract.flying;
+                if let Some(d) = self.dino_mut(dino_id) {
+                    d.landed = !flying;
+                }
+                Some(Self::ok_whistled(dino_id, if flying { "ToggleFlightOn" } else { "ToggleFlightOff" }))
+            }
+            DinoClusterRequest::InterruptLanding { player_id, dino_id } => {
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                self.contract_state(dino_id).landing = false;
+                Some(Self::ok_whistled(dino_id, "InterruptLanding"))
+            }
+            DinoClusterRequest::FinishedLanding { player_id, dino_id } => {
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                let contract = self.contract_state(dino_id);
+                contract.landing = false;
+                contract.flying = false;
+                if let Some(d) = self.dino_mut(dino_id) {
+                    d.landed = true;
+                }
+                Some(Self::ok_whistled(dino_id, "FinishedLanding"))
+            }
+            DinoClusterRequest::WaterSurfaceJump { player_id, dino_id } => {
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                let contract = self.contract_state(dino_id);
+                contract.water_jumps = contract.water_jumps.saturating_add(1);
+                contract.landing = false;
+                Some(Self::ok_whistled(dino_id, "WaterSurfaceJump"))
+            }
+            DinoClusterRequest::TryPoop { player_id, dino_id, now } => {
+                if !now.is_finite() {
+                    return Some(Self::reject_request("TryPoop non-finite time"));
+                }
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                let contract = self.contract_state(dino_id);
+                contract.poop_count = contract.poop_count.saturating_add(1);
+                contract.last_poop_at = now;
+                Some(Self::ok_whistled(dino_id, "TryPoop"))
+            }
+            DinoClusterRequest::ToggleDinoCharging { player_id, dino_id } => {
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                let contract = self.contract_state(dino_id);
+                contract.charging = !contract.charging;
+                let charging = contract.charging;
+                Some(Self::ok_whistled(dino_id, if charging { "ChargingOn" } else { "ChargingOff" }))
+            }
+            DinoClusterRequest::RequestBraking { player_id, dino_id, wants_to_brake } => {
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                self.contract_state(dino_id).wants_to_brake = wants_to_brake;
+                Some(Self::ok_whistled(dino_id, "RequestBraking"))
+            }
+            DinoClusterRequest::LaunchMountedDino { player_id, dino_id } => {
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                if !self.dino(dino_id).is_some_and(|d| d.has_rider) {
+                    return Some(Self::reject_request("LaunchMountedDino: dino has no rider"));
+                }
+                let contract = self.contract_state(dino_id);
+                contract.launch_count = contract.launch_count.saturating_add(1);
+                contract.launch_prepared = false;
+                Some(Self::ok_whistled(dino_id, "LaunchMountedDino"))
+            }
+            DinoClusterRequest::PrepareMountedDinoForLaunch { player_id, dino_id, view_loc, view_dir } => {
+                if !view_loc.iter().all(|v| v.is_finite()) || !view_dir.iter().all(|v| v.is_finite()) {
+                    return Some(Self::reject_request("PrepareMountedDinoForLaunch non-finite view vectors"));
+                }
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                if !self.dino(dino_id).is_some_and(|d| d.has_rider) {
+                    return Some(Self::reject_request("PrepareMountedDinoForLaunch: dino has no rider"));
+                }
+                let contract = self.contract_state(dino_id);
+                contract.launch_prepared = true;
+                contract.launch_view_loc = Some(view_loc);
+                contract.launch_view_dir = Some(view_dir);
+                Some(Self::ok_whistled(dino_id, "PrepareMountedDinoForLaunch"))
+            }
+            DinoClusterRequest::RemovePassenger { player_id, dino_id } => {
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                if let Some(d) = self.dino_mut(dino_id) {
+                    d.has_rider = false;
+                }
+                let contract = self.contract_state(dino_id);
+                contract.clear_rider_count = contract.clear_rider_count.saturating_add(1);
+                Some(Self::ok_whistled(dino_id, "RemovePassenger"))
+            }
+            DinoClusterRequest::SetRiderMountedWeaponRotation { player_id, dino_id, rotation } => {
+                if !rotation.iter().all(|v| v.is_finite()) {
+                    return Some(Self::reject_request("SetRiderMountedWeaponRotation non-finite Rotator"));
+                }
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                self.contract_state(dino_id).rider_weapon_rotation = rotation;
+                Some(Self::ok_whistled(dino_id, "RiderWeaponRotation"))
+            }
+            DinoClusterRequest::RequestDinoCharStats { player_id, dino_id } => {
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                let contract = self.contract_state(dino_id);
+                contract.char_stats_requests = contract.char_stats_requests.saturating_add(1);
+                Some(Self::ok_whistled(dino_id, "RequestDinoCharStats"))
+            }
+            DinoClusterRequest::RequestDinoAncestors { player_id, dino_id } => {
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                let contract = self.contract_state(dino_id);
+                contract.ancestor_requests = contract.ancestor_requests.saturating_add(1);
+                Some(Self::ok_whistled(dino_id, "RequestDinoAncestors"))
+            }
+            DinoClusterRequest::RequestTamingInfoList { player_id } => {
+                self.taming_list_requests.push(player_id);
+                self.taming_list = self
+                    .dinos
+                    .iter()
+                    .filter(|d| !d.tamed && d.unconscious)
+                    .map(|d| d.id)
+                    .collect();
+                Some(Self::ok_whistled(0, "RequestTamingInfoList"))
+            }
+            DinoClusterRequest::RemoveDinoFromTamingListByID { player_id: _, id1, id2 } => {
+                let combined = crate::net_bridge::combine_item_id(id1, id2);
+                let id = if self.dinos.iter().any(|d| d.id == combined) {
+                    combined
+                } else {
+                    u64::from(id1)
+                };
+                self.taming_list.retain(|x| *x != id);
+                self.removed_from_taming.push(id);
+                Some(Self::ok_whistled(id, "RemoveDinoFromTamingListByID"))
+            }
+            DinoClusterRequest::CaptureDermis { player_id: _, dino_id } => {
+                if self.dino(dino_id).is_none() {
+                    return Some(Self::reject_request("CaptureDermis target is not a live dino"));
+                }
+                let contract = self.contract_state(dino_id);
+                contract.dermis_captures = contract.dermis_captures.saturating_add(1);
+                Some(Self::ok_whistled(dino_id, "CaptureDermis"))
+            }
+            DinoClusterRequest::RequestDrag { player_id, dino_id } => {
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                let contract = self.contract_state(dino_id);
+                contract.drag_requests = contract.drag_requests.saturating_add(1);
+                Some(Self::ok_whistled(dino_id, "RequestDrag"))
+            }
+            DinoClusterRequest::ClearRider { player_id, dino_id, override_unboard_dir } => {
+                if override_unboard_dir < -1 || override_unboard_dir > 3 {
+                    return Some(Self::reject_request("ClearRider OverrideUnboardDirection out of range"));
+                }
+                if let Err(e) = self.require_owned_dino(player_id, dino_id) {
+                    return Some(e);
+                }
+                if let Some(d) = self.dino_mut(dino_id) {
+                    d.has_rider = false;
+                }
+                let contract = self.contract_state(dino_id);
+                contract.clear_rider_count = contract.clear_rider_count.saturating_add(1);
+                Some(Self::ok_whistled(dino_id, "ClearRider"))
+            }
+            _ => None,
+        }
+    }
+
     pub fn handle(&mut self, req: DinoClusterRequest) -> Vec<DinoClusterClientEvent> {
+        if let Some(events) = self.handle_extended(req.clone()) {
+            return events;
+        }
         match req {
             DinoClusterRequest::Whistle { commander, tribe_id, group, whistle, single_target } => {
                 let kind = whistle.kind_name();
@@ -392,6 +807,10 @@ impl DinoClusterRpcDispatcher {
                 self.cluster.config.allow_element_transfer = allow_element_transfer;
                 vec![DinoClusterClientEvent::ArkTributeLimits { no_tribute_downloads, allow_element_transfer }]
             }
+            // The extended Track 3 variants are handled by `handle_extended`
+            // above; this fallback keeps the match exhaustive if a future
+            // variant is added there without a base arm here.
+            _ => Vec::new(),
         }
     }
 }

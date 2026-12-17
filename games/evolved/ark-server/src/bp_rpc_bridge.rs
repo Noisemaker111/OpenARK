@@ -32,6 +32,7 @@ use ark_bpvm::{
     CallResult, FunctionTarget, ObjectId as VmObjectId, Value as VmValue, Vm, VmError, VmHost,
 };
 use ark_world::{ObjectId as WorldObjectId, World};
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
 /// One radial-wheel entry (wire/BP struct `FMultiUseEntry`, display-relevant subset
@@ -353,15 +354,144 @@ fn resolve_blueprint(bp_host: &ArkNativeHost, vm_target: VmObjectId, func_name: 
     )
 }
 
-/// Server-side Blueprint RPC bridge (stateless apart from the VM driver config).
+/// Telemetry for Blueprint/mod RPC dispatch attempts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BpRpcTelemetry {
+    pub attempts: u64,
+    pub blueprint_hits: u64,
+    pub fallback_no_script: u64,
+    pub call_errors: u64,
+    pub last_rpc: Option<String>,
+    pub last_function: Option<String>,
+}
+
+/// Result of resolving/invoking one Blueprint/mod `Server*` RPC on a target actor.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BpRpcDispatchOutcome {
+    /// A compiled Blueprint implementation existed and was invoked successfully.
+    Handled { function: String, return_value: VmValue },
+    /// No Blueprint implementation is loaded for this RPC on the target actor:
+    /// caller should gracefully fall back to the native contract handler.
+    NoBlueprintScript { rpc_name: String },
+    /// No valid world target actor was supplied.
+    NoTargetActor { rpc_name: String },
+    /// A Blueprint implementation existed but the VM call failed.
+    CallFailed { function: String, error: String },
+}
+
+/// Server-side Blueprint RPC bridge (stateless apart from the VM driver config and
+/// interior-mutable dispatch telemetry so `&self` callers stay compatible).
 #[derive(Clone, Debug, Default)]
 pub struct BpRpcBridge {
     pub vm: Vm,
+    attempts: Cell<u64>,
+    blueprint_hits: Cell<u64>,
+    fallback_no_script: Cell<u64>,
+    call_errors: Cell<u64>,
+    last_rpc: RefCell<Option<String>>,
+    last_function: RefCell<Option<String>>,
 }
 
 impl BpRpcBridge {
     pub fn new() -> Self {
-        Self { vm: Vm::new() }
+        Self {
+            vm: Vm::new(),
+            attempts: Cell::new(0),
+            blueprint_hits: Cell::new(0),
+            fallback_no_script: Cell::new(0),
+            call_errors: Cell::new(0),
+            last_rpc: RefCell::new(None),
+            last_function: RefCell::new(None),
+        }
+    }
+
+    /// Snapshot of Blueprint/mod RPC dispatch telemetry.
+    pub fn telemetry(&self) -> BpRpcTelemetry {
+        BpRpcTelemetry {
+            attempts: self.attempts.get(),
+            blueprint_hits: self.blueprint_hits.get(),
+            fallback_no_script: self.fallback_no_script.get(),
+            call_errors: self.call_errors.get(),
+            last_rpc: self.last_rpc.borrow().clone(),
+            last_function: self.last_function.borrow().clone(),
+        }
+    }
+
+    /// Resolves the matching compiled Kismet function for a Blueprint/mod `Server*`
+    /// RPC on `target_actor` and invokes it through `ark-bpvm`. Tries the exact
+    /// RPC name, `_Implementation`, and the stock Blueprint net-exec entry points;
+    /// when no Blueprint script is loaded returns `NoBlueprintScript` so callers
+    /// can fall back to native routing without erroring or panicking.
+    pub fn dispatch_server_rpc(
+        &self,
+        world: &World,
+        bp_host: &mut ArkNativeHost,
+        player: WorldObjectId,
+        target_actor: Option<WorldObjectId>,
+        rpc_name: &str,
+        args: &[VmValue],
+        fn_name_override: Option<&str>,
+        args_override: Option<&[VmValue]>,
+    ) -> BpRpcDispatchOutcome {
+        self.attempts.set(self.attempts.get().saturating_add(1));
+        *self.last_rpc.borrow_mut() = Some(rpc_name.to_string());
+        let Some(target_actor) = target_actor else {
+            self.fallback_no_script.set(self.fallback_no_script.get().saturating_add(1));
+            return BpRpcDispatchOutcome::NoTargetActor { rpc_name: rpc_name.to_string() };
+        };
+        register_bp_structs(bp_host);
+        let target_class = world_class_name(world, target_actor);
+        let vm_target = ensure_vm_object(bp_host, target_actor, &target_class);
+        let player_class = world_class_name(world, player);
+        let _ = ensure_vm_object(
+            bp_host,
+            player,
+            if player_class.trim().is_empty() { "ShooterPlayerController" } else { &player_class },
+        );
+        let mut candidates: Vec<String> = Vec::new();
+        if let Some(name) = fn_name_override {
+            candidates.push(name.to_string());
+        }
+        if rpc_name == "ServerProcessNetExecCommand" || rpc_name == "ServerProcessNetExecCommandUnreliable" {
+            candidates.push("BPServerHandleNetExecCommand".to_string());
+        }
+        candidates.push(rpc_name.to_string());
+        candidates.push(format!("{rpc_name}_Implementation"));
+        let mut tried: Vec<String> = Vec::new();
+        for cand in candidates {
+            if tried.contains(&cand) {
+                continue;
+            }
+            tried.push(cand.clone());
+            if !resolve_blueprint(bp_host, vm_target, &cand) {
+                continue;
+            }
+            let mut call_args: Vec<VmValue> = match args_override {
+                Some(over) => over.to_vec(),
+                None => args.to_vec(),
+            };
+            match self.vm.call_by_name(bp_host, vm_target, &cand, &mut call_args) {
+                Ok(result) => {
+                    self.blueprint_hits.set(self.blueprint_hits.get().saturating_add(1));
+                    *self.last_function.borrow_mut() = Some(cand.clone());
+                    bp_host
+                        .notifications
+                        .push(format!("BPServerRpcHandled:{rpc_name}"));
+                    return BpRpcDispatchOutcome::Handled {
+                        function: cand,
+                        return_value: result.return_value,
+                    };
+                }
+                Err(VmError::FunctionNotFound { .. }) => continue,
+                Err(e) => {
+                    self.call_errors.set(self.call_errors.get().saturating_add(1));
+                    *self.last_function.borrow_mut() = Some(cand.clone());
+                    return BpRpcDispatchOutcome::CallFailed { function: cand, error: e.to_string() };
+                }
+            }
+        }
+        self.fallback_no_script.set(self.fallback_no_script.get().saturating_add(1));
+        BpRpcDispatchOutcome::NoBlueprintScript { rpc_name: rpc_name.to_string() }
     }
 
     /// `ServerRequestMultiUseEntries` equivalent: native entries for the target's
@@ -488,6 +618,8 @@ impl BpRpcBridge {
         command_name: &str,
         params: &BpNetExecParams,
     ) -> Result<bool, String> {
+        self.attempts.set(self.attempts.get().saturating_add(1));
+        *self.last_rpc.borrow_mut() = Some("ServerProcessNetExecCommand".to_string());
         register_bp_structs(bp_host);
         let target_class = world_class_name(world, target_actor);
         let vm_target = ensure_vm_object(bp_host, target_actor, &target_class);
@@ -503,20 +635,29 @@ impl BpRpcBridge {
             params.to_bpvm_value(),
         ];
         if !resolve_blueprint(bp_host, vm_target, "BPServerHandleNetExecCommand") {
+            self.fallback_no_script.set(self.fallback_no_script.get().saturating_add(1));
             return Ok(false);
         }
         match self.vm.call_by_name(bp_host, vm_target, "BPServerHandleNetExecCommand", &mut args) {
             Ok(result) => {
                 let handled = result.return_value.as_bool();
                 if handled {
+                    self.blueprint_hits.set(self.blueprint_hits.get().saturating_add(1));
+                    *self.last_function.borrow_mut() = Some("BPServerHandleNetExecCommand".to_string());
                     bp_host
                         .notifications
                         .push(format!("BPServerHandleNetExecCommand:{command_name}"));
                 }
                 Ok(handled)
             }
-            Err(VmError::FunctionNotFound { .. }) => Ok(false),
-            Err(e) => Err(e.to_string()),
+            Err(VmError::FunctionNotFound { .. }) => {
+                self.fallback_no_script.set(self.fallback_no_script.get().saturating_add(1));
+                Ok(false)
+            }
+            Err(e) => {
+                self.call_errors.set(self.call_errors.get().saturating_add(1));
+                Err(e.to_string())
+            }
         }
     }
 

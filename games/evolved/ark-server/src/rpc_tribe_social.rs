@@ -150,6 +150,88 @@ pub enum TribeSocialRequest {
     PlayEmote { player: u64, emote_index: u8 },
     InitPainting { player: u64, char_id: u64 },
     Paint { player: u64, structure_id: u64, paint_count: u32, last_batch: bool },
+    RestartPlayer { player: u64 },
+    ChangeName { player: u64, name: String },
+    CheckUnfreeze { player: u64 },
+    JumpOutOfWater { player: u64, location: [f32; 3], movement_mode: u8 },
+    GetOriginalHairColor { player: u64 },
+    UnlockPerMapExplorerNote { player: u64, explorer_note_index: i32, avoid_buff: bool },
+    DeclareTribeWar { player: u64, enemy_team_id: i32, start_day: i32, end_day: i32, start_time: f32, end_time: f32 },
+    AcceptTribeWar { player: u64, enemy_team_id: i32 },
+    RejectTribeWar { player: u64, enemy_team_id: i32 },
+    SendDirectMessage { player: u64, target_steam_id: String, message: String },
+    ListPlayers { player: u64 },
+    KickPlayer { player: u64, steam_name: String, steam_id: String },
+    BanPlayer { player: u64, steam_name: String, steam_id: String },
+    UnbanPlayer { player: u64, steam_name: String, steam_id: String },
+    AllowPlayerToJoinNoCheck { player: u64, player_id: String },
+    DisallowPlayerToJoinNoCheck { player: u64, player_id: String },
+    GetAllPlayerNamesAndLocations { player: u64 },
+    GetAlivePlayerConnectedData { player: u64 },
+    GetPlayerConnectedData { player: u64 },
+    GetServerOptions { player: u64 },
+    GetPlayerBannedData { player: u64 },
+    GetPlayerWhiteListedData { player: u64 },
+    StopSpectating { player: u64 },
+    CycleSpectator { player: u64, next: bool },
+    SpectateToPlayerByID { player: u64, target_player_id: u64 },
+    SetSpectatorLocation { player: u64, new_loc: [f32; 3] },
+    ReceiveSpectatorLocationAndRotation { player: u64, location: [f32; 3], rotation: [f32; 3] },
+    ViewNextPlayer { player: u64 },
+    ViewPrevPlayer { player: u64 },
+    ViewSelf { player: u64 },
+    SetCamera { player: u64, mode: String },
+    VerifyViewTarget { player: u64 },
+    CheckClientPossession { player: u64 },
+    UpdateVehicleState { player: u64, steering: f32, throttle: f32, brake: f32, handbrake: f32, gear: i32 },
+    UpdateLevelVisibility { player: u64, package_name: String, is_visible: bool },
+    Pause { player: u64 },
+    Ping { player: u64, ping_data: String },
+    RespondToPing { player: u64, ping_data: String },
+    MutePlayer { player: u64, target_id: String },
+    UnmutePlayer { player: u64, target_id: String },
+    SetIsVoiceActive { player: u64, is_active: bool },
+    UpdateCurrentVoiceMode { player: u64, new_value: u32 },
+}
+
+/// Active tribe-war contract record.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TribeWarRecord {
+    pub aggressor: TribeId,
+    pub defender: TribeId,
+    pub start_day: i32,
+    pub end_day: i32,
+    pub start_time: f32,
+    pub end_time: f32,
+    pub accepted: bool,
+}
+
+/// Spectator/camera state for one connection player.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpectatorState {
+    pub active: bool,
+    pub target_player: Option<u64>,
+    pub location: [f32; 3],
+    pub rotation: [f32; 3],
+    pub cycling: bool,
+    pub camera_mode: String,
+}
+
+/// Wheeled vehicle input state for one player.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VehicleContractState {
+    pub steering: f32,
+    pub throttle: f32,
+    pub brake: f32,
+    pub handbrake: f32,
+    pub gear: i32,
+}
+
+/// Voice channel state for one player.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VoiceContractState {
+    pub active: bool,
+    pub mode: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -188,6 +270,42 @@ pub enum TribeSocialClientEvent {
     PaintingStarted { player: u64, char_id: u64 },
     PaintBatch { player: u64, structure_id: u64, paint_count: u32, finished: bool },
     Rejected { reason: String },
+    PlayerRestarted { player: u64 },
+    NameChanged { player: u64, name: String },
+    UnfreezeChecked { player: u64 },
+    JumpedOutOfWater { player: u64, location: [f32; 3], movement_mode: u8 },
+    OriginalHairColor { player: u64, color: [f32; 4] },
+    ExplorerNoteUnlocked { player: u64, note_index: i32, avoid_buff: bool },
+    TribeWarDeclared { aggressor: TribeId, defender: TribeId, start_time: f32, end_time: f32 },
+    TribeWarAccepted { aggressor: TribeId, defender: TribeId },
+    TribeWarRejected { aggressor: TribeId, defender: TribeId },
+    DirectMessageSent { from: u64, target: String, message: String },
+    PlayerList { players: Vec<(u64, String)> },
+    KickRequested { steam_name: String, steam_id: String },
+    BanIssued { steam_name: String, steam_id: String },
+    UnbanIssued { steam_name: String, steam_id: String },
+    WhiteListChanged { player_id: String, allowed: bool },
+    PlayerNamesAndLocations { entries: Vec<String> },
+    AlivePlayerConnectedData { entries: Vec<String> },
+    PlayerConnectedData { player: u64 },
+    ServerOptions { options: Vec<String> },
+    BannedList { ids: Vec<String> },
+    WhiteListData { ids: Vec<String> },
+    SpectatorStopped { player: u64 },
+    SpectatorCycled { player: u64, target: Option<u64> },
+    Spectating { player: u64, target: u64 },
+    SpectatorLocation { player: u64, location: [f32; 3], rotation: [f32; 3] },
+    ViewTargetChanged { player: u64, target: Option<u64> },
+    CameraModeSet { player: u64, mode: String },
+    ViewTargetVerified { player: u64 },
+    ClientPossessionChecked { player: u64 },
+    VehicleStateUpdated { player: u64, steering: f32, throttle: f32, brake: f32, handbrake: f32, gear: i32 },
+    LevelVisibilityUpdated { player: u64, package_name: String, visible: bool },
+    Paused { paused: bool },
+    PingReceived { player: u64, ping_data: String },
+    PingResponded { player: u64, ping_data: String },
+    MuteChanged { player: u64, target: String, muted: bool },
+    VoiceActiveChanged { player: u64, active: bool, mode: u32 },
 }
 
 impl TribeSocialClientEvent {
@@ -210,6 +328,8 @@ impl TribeSocialClientEvent {
             Self::PaintingStarted { .. } => "ClientShowPaintingUI",
             Self::PaintBatch { finished, .. } => if *finished { "ClientNotifyPaintFinished" } else { "ClientMessage" },
             Self::Rejected { .. } => "ClientMessage",
+            Self::PlayerList { .. } => "ClientReceiveMyTribeOnlineList",
+            _ => "ClientMessage",
         }
     }
 }
@@ -237,6 +357,27 @@ pub struct TribeSocialRpcDispatcher {
     pub emotes: HashMap<u64, u8>,
     pub paintings: HashMap<u64, (u64, u32, bool)>,
     pub known_players: HashSet<u64>,
+    pub tribe_wars: HashMap<(TribeId, TribeId), TribeWarRecord>,
+    pub banned_players: HashSet<String>,
+    pub whitelisted_players: HashSet<String>,
+    pub kicked_players: HashSet<String>,
+    pub direct_messages: Vec<(u64, String, String)>,
+    pub spectator_states: HashMap<u64, SpectatorState>,
+    pub vehicle_states: HashMap<u64, VehicleContractState>,
+    pub voice_states: HashMap<u64, VoiceContractState>,
+    pub muted_players: HashSet<String>,
+    pub paused: bool,
+    pub pings_received: u64,
+    pub pings_responded: u64,
+    pub last_ping_data: String,
+    pub explorer_notes: HashMap<u64, Vec<i32>>,
+    pub restarts: HashMap<u64, u32>,
+    pub name_changes: HashMap<u64, String>,
+    pub hair_colors: HashMap<u64, [f32; 4]>,
+    pub hair_color_requests: u64,
+    pub unfreeze_checks: u64,
+    pub last_jump_locations: HashMap<u64, ([f32; 3], u8)>,
+    pub level_visibility: HashMap<u64, Vec<(String, bool)>>,
 }
 
 fn reject(reason: &str) -> Vec<TribeSocialClientEvent> {
@@ -254,6 +395,20 @@ impl TribeSocialRpcDispatcher {
 
     pub fn is_admin(&self, player: u64) -> bool {
         self.admins.contains(&player)
+    }
+
+    fn require_server_admin(&self, player: u64, action: &str) -> Result<(), Vec<TribeSocialClientEvent>> {
+        if !self.admins.contains(&player) {
+            return Err(reject(&format!("{action} requires admin authentication (CheckCheatsPassword)")));
+        }
+        Ok(())
+    }
+
+    fn display_name(&self, id: u64) -> String {
+        self.name_changes
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| format!("Player{id}"))
     }
 
     pub fn tribe_log(&self, tribe: TribeId) -> Vec<String> {
@@ -644,6 +799,468 @@ impl TribeSocialRpcDispatcher {
                 entry.1 = entry.1.saturating_add(paint_count);
                 entry.2 = last_batch;
                 vec![TribeSocialClientEvent::PaintBatch { player, structure_id, paint_count: entry.1, finished: last_batch }]
+            }
+            TribeSocialRequest::RestartPlayer { player } => {
+                self.note_online(player);
+                if player == 0 {
+                    return reject("RestartPlayer invalid player id");
+                }
+                *self.restarts.entry(player).or_insert(0) += 1;
+                vec![TribeSocialClientEvent::PlayerRestarted { player }]
+            }
+            TribeSocialRequest::ChangeName { player, name } => {
+                self.note_online(player);
+                let name = name.trim().to_string();
+                if name.is_empty() || name.chars().count() > 128 {
+                    return reject("ChangeName invalid name (1..128 chars)");
+                }
+                self.name_changes.insert(player, name.clone());
+                vec![TribeSocialClientEvent::NameChanged { player, name }]
+            }
+            TribeSocialRequest::CheckUnfreeze { player } => {
+                self.note_online(player);
+                self.unfreeze_checks = self.unfreeze_checks.saturating_add(1);
+                vec![TribeSocialClientEvent::UnfreezeChecked { player }]
+            }
+            TribeSocialRequest::JumpOutOfWater { player, location, movement_mode } => {
+                if !location.iter().all(|v| v.is_finite()) {
+                    return reject("JumpOutOfWater non-finite location");
+                }
+                if movement_mode > 15 {
+                    return reject("JumpOutOfWater movement mode out of range");
+                }
+                self.note_online(player);
+                self.last_jump_locations.insert(player, (location, movement_mode));
+                vec![TribeSocialClientEvent::JumpedOutOfWater { player, location, movement_mode }]
+            }
+            TribeSocialRequest::GetOriginalHairColor { player } => {
+                self.note_online(player);
+                self.hair_color_requests = self.hair_color_requests.saturating_add(1);
+                let color = *self
+                    .hair_colors
+                    .entry(player)
+                    .or_insert([0.2, 0.15, 0.1, 1.0]);
+                vec![TribeSocialClientEvent::OriginalHairColor { player, color }]
+            }
+            TribeSocialRequest::UnlockPerMapExplorerNote { player, explorer_note_index, avoid_buff } => {
+                if !(0..=100_000).contains(&explorer_note_index) {
+                    return reject("UnlockPerMapExplorerNote index out of range");
+                }
+                self.note_online(player);
+                let notes = self.explorer_notes.entry(player).or_default();
+                if !notes.contains(&explorer_note_index) {
+                    notes.push(explorer_note_index);
+                }
+                vec![TribeSocialClientEvent::ExplorerNoteUnlocked { player, note_index: explorer_note_index, avoid_buff }]
+            }
+            TribeSocialRequest::DeclareTribeWar {
+                player,
+                enemy_team_id,
+                start_day,
+                end_day,
+                start_time,
+                end_time,
+            } => {
+                self.note_online(player);
+                let aggressor = match Self::require_admin_caller(tribes, player) { Ok(t) => t, Err(e) => return e };
+                if enemy_team_id < 0 {
+                    return reject("DeclareTribeWar invalid EnemyTeamID");
+                }
+                let defender = enemy_team_id as TribeId;
+                if defender == aggressor || !tribes.tribes.contains_key(&defender) {
+                    return reject("DeclareTribeWar enemy tribe does not exist");
+                }
+                if !start_time.is_finite() || !end_time.is_finite() || end_time < start_time {
+                    return reject("DeclareTribeWar invalid war window");
+                }
+                if start_day < 0 || end_day < start_day {
+                    return reject("DeclareTribeWar invalid day range");
+                }
+                let key = (aggressor, defender);
+                if self.tribe_wars.contains_key(&key) {
+                    return reject("tribe war already declared");
+                }
+                self.tribe_wars.insert(
+                    key,
+                    TribeWarRecord { aggressor, defender, start_day, end_day, start_time, end_time, accepted: false },
+                );
+                self.append_log_line(aggressor, format!("Tribe war declared against tribe {defender}"));
+                self.append_log_line(defender, format!("Tribe {aggressor} declared war"));
+                vec![TribeSocialClientEvent::TribeWarDeclared {
+                    aggressor,
+                    defender,
+                    start_time,
+                    end_time,
+                }]
+            }
+            TribeSocialRequest::AcceptTribeWar { player, enemy_team_id } => {
+                self.note_online(player);
+                let my_tribe = match Self::require_admin_caller(tribes, player) { Ok(t) => t, Err(e) => return e };
+                if enemy_team_id < 0 {
+                    return reject("AcceptTribeWar invalid EnemyTeamID");
+                }
+                let aggressor = enemy_team_id as TribeId;
+                let key = (aggressor, my_tribe);
+                let Some(war) = self.tribe_wars.get_mut(&key) else {
+                    return reject("no declared tribe war to accept");
+                };
+                if war.accepted {
+                    return reject("tribe war already accepted");
+                }
+                war.accepted = true;
+                self.append_log_line(aggressor, format!("Tribe war against {my_tribe} accepted"));
+                self.append_log_line(my_tribe, format!("Tribe war against {aggressor} accepted"));
+                vec![TribeSocialClientEvent::TribeWarAccepted { aggressor, defender: my_tribe }]
+            }
+            TribeSocialRequest::RejectTribeWar { player, enemy_team_id } => {
+                self.note_online(player);
+                let my_tribe = match Self::require_admin_caller(tribes, player) { Ok(t) => t, Err(e) => return e };
+                if enemy_team_id < 0 {
+                    return reject("RejectTribeWar invalid EnemyTeamID");
+                }
+                let aggressor = enemy_team_id as TribeId;
+                if self.tribe_wars.remove(&(aggressor, my_tribe)).is_none() {
+                    return reject("no declared tribe war to reject");
+                }
+                self.append_log_line(my_tribe, format!("Tribe war against {aggressor} rejected"));
+                vec![TribeSocialClientEvent::TribeWarRejected { aggressor, defender: my_tribe }]
+            }
+            TribeSocialRequest::SendDirectMessage { player, target_steam_id, message } => {
+                self.note_online(player);
+                if let Err(e) = self.require_server_admin(player, "ServerSendDirectMessage") { return e }
+                let target = target_steam_id.trim().to_string();
+                let message = message.trim().to_string();
+                if target.is_empty() || message.is_empty() || message.chars().count() > 1024 {
+                    return reject("SendDirectMessage invalid target or message");
+                }
+                self.direct_messages.push((player, target.clone(), message.clone()));
+                vec![TribeSocialClientEvent::DirectMessageSent { from: player, target, message }]
+            }
+            TribeSocialRequest::ListPlayers { player } => {
+                self.note_online(player);
+                if let Err(e) = self.require_server_admin(player, "ServerListPlayers") { return e }
+                let mut ids: Vec<u64> = self.known_players.iter().copied().collect();
+                ids.sort_unstable();
+                let players = ids.into_iter().map(|id| (id, self.display_name(id))).collect();
+                vec![TribeSocialClientEvent::PlayerList { players }]
+            }
+            TribeSocialRequest::KickPlayer { player, steam_name, steam_id } => {
+                self.note_online(player);
+                if let Err(e) = self.require_server_admin(player, "ServerKickPlayer") { return e }
+                let steam_name = steam_name.trim().to_string();
+                let steam_id = steam_id.trim().to_string();
+                if steam_name.is_empty() && steam_id.is_empty() {
+                    return reject("KickPlayer empty target");
+                }
+                self.kicked_players.insert(if steam_id.is_empty() { steam_name.clone() } else { steam_id.clone() });
+                vec![TribeSocialClientEvent::KickRequested { steam_name, steam_id }]
+            }
+            TribeSocialRequest::BanPlayer { player, steam_name, steam_id } => {
+                self.note_online(player);
+                if let Err(e) = self.require_server_admin(player, "ServerBanPlayer") { return e }
+                let steam_name = steam_name.trim().to_string();
+                let steam_id = steam_id.trim().to_string();
+                if steam_name.is_empty() && steam_id.is_empty() {
+                    return reject("BanPlayer empty target");
+                }
+                let key = if steam_id.is_empty() { steam_name.clone() } else { steam_id.clone() };
+                self.banned_players.insert(key.clone());
+                self.whitelisted_players.remove(&key);
+                vec![TribeSocialClientEvent::BanIssued { steam_name, steam_id }]
+            }
+            TribeSocialRequest::UnbanPlayer { player, steam_name, steam_id } => {
+                self.note_online(player);
+                if let Err(e) = self.require_server_admin(player, "ServerUnbanPlayer") { return e }
+                let steam_name = steam_name.trim().to_string();
+                let steam_id = steam_id.trim().to_string();
+                if steam_name.is_empty() && steam_id.is_empty() {
+                    return reject("UnbanPlayer empty target");
+                }
+                let key = if steam_id.is_empty() { steam_name.clone() } else { steam_id.clone() };
+                self.banned_players.remove(&key);
+                vec![TribeSocialClientEvent::UnbanIssued { steam_name, steam_id }]
+            }
+            TribeSocialRequest::AllowPlayerToJoinNoCheck { player, player_id } => {
+                self.note_online(player);
+                if let Err(e) = self.require_server_admin(player, "ServerAllowPlayerToJoinNoCheck") { return e }
+                let player_id = player_id.trim().to_string();
+                if player_id.is_empty() {
+                    return reject("AllowPlayerToJoinNoCheck empty PlayerId");
+                }
+                self.whitelisted_players.insert(player_id.clone());
+                vec![TribeSocialClientEvent::WhiteListChanged { player_id, allowed: true }]
+            }
+            TribeSocialRequest::DisallowPlayerToJoinNoCheck { player, player_id } => {
+                self.note_online(player);
+                if let Err(e) = self.require_server_admin(player, "ServerDisallowPlayerToJoinNoCheck") { return e }
+                let player_id = player_id.trim().to_string();
+                if player_id.is_empty() {
+                    return reject("DisallowPlayerToJoinNoCheck empty PlayerId");
+                }
+                self.whitelisted_players.remove(&player_id);
+                vec![TribeSocialClientEvent::WhiteListChanged { player_id, allowed: false }]
+            }
+            TribeSocialRequest::GetAllPlayerNamesAndLocations { player } => {
+                self.note_online(player);
+                let mut ids: Vec<u64> = self.known_players.iter().copied().collect();
+                ids.sort_unstable();
+                let entries = ids
+                    .into_iter()
+                    .map(|id| format!("{}|{}|0,0,0", self.display_name(id), id))
+                    .collect();
+                vec![TribeSocialClientEvent::PlayerNamesAndLocations { entries }]
+            }
+            TribeSocialRequest::GetAlivePlayerConnectedData { player } => {
+                self.note_online(player);
+                let mut ids: Vec<u64> = self.known_players.iter().copied().collect();
+                ids.sort_unstable();
+                let entries = ids.into_iter().map(|id| format!("{id}:online")).collect();
+                vec![TribeSocialClientEvent::AlivePlayerConnectedData { entries }]
+            }
+            TribeSocialRequest::GetPlayerConnectedData { player } => {
+                self.note_online(player);
+                vec![TribeSocialClientEvent::PlayerConnectedData { player }]
+            }
+            TribeSocialRequest::GetServerOptions { player } => {
+                self.note_online(player);
+                let options = vec![
+                    "DifficultyOffset=1.0".to_string(),
+                    format!("Paused={}", self.paused),
+                    format!("MaxPlayers={}", self.known_players.len()),
+                ];
+                vec![TribeSocialClientEvent::ServerOptions { options }]
+            }
+            TribeSocialRequest::GetPlayerBannedData { player } => {
+                self.note_online(player);
+                if let Err(e) = self.require_server_admin(player, "ServerGetPlayerBannedData") { return e }
+                let mut ids: Vec<String> = self.banned_players.iter().cloned().collect();
+                ids.sort();
+                vec![TribeSocialClientEvent::BannedList { ids }]
+            }
+            TribeSocialRequest::GetPlayerWhiteListedData { player } => {
+                self.note_online(player);
+                if let Err(e) = self.require_server_admin(player, "ServerGetPlayerWhiteListedData") { return e }
+                let mut ids: Vec<String> = self.whitelisted_players.iter().cloned().collect();
+                ids.sort();
+                vec![TribeSocialClientEvent::WhiteListData { ids }]
+            }
+            TribeSocialRequest::StopSpectating { player } => {
+                self.note_online(player);
+                let st = self.spectator_states.entry(player).or_default();
+                st.active = false;
+                st.target_player = None;
+                st.cycling = false;
+                vec![TribeSocialClientEvent::SpectatorStopped { player }]
+            }
+            TribeSocialRequest::CycleSpectator { player, next } => {
+                self.note_online(player);
+                let mut ids: Vec<u64> = self.known_players.iter().copied().collect();
+                ids.sort_unstable();
+                if ids.is_empty() {
+                    return reject("CycleSpectator no known players");
+                }
+                let current = self.spectator_states.get(&player).and_then(|s| s.target_player);
+                let idx = current.and_then(|c| ids.iter().position(|x| *x == c));
+                let target = match (idx, next) {
+                    (Some(i), true) => ids[(i + 1) % ids.len()],
+                    (Some(i), false) => ids[(i + ids.len() - 1) % ids.len()],
+                    (None, true) => ids[0],
+                    (None, false) => *ids.last().unwrap(),
+                };
+                let st = self.spectator_states.entry(player).or_default();
+                st.active = true;
+                st.target_player = Some(target);
+                st.cycling = true;
+                vec![TribeSocialClientEvent::SpectatorCycled { player, target: Some(target) }]
+            }
+            TribeSocialRequest::SpectateToPlayerByID { player, target_player_id } => {
+                self.note_online(player);
+                if target_player_id == 0 {
+                    return reject("SpectateToPlayerByID invalid target id");
+                }
+                if !self.known_players.is_empty() && !self.known_players.contains(&target_player_id) {
+                    return reject("SpectateToPlayerByID target is not connected");
+                }
+                let st = self.spectator_states.entry(player).or_default();
+                st.active = true;
+                st.target_player = Some(target_player_id);
+                vec![TribeSocialClientEvent::Spectating { player, target: target_player_id }]
+            }
+            TribeSocialRequest::SetSpectatorLocation { player, new_loc } => {
+                if !new_loc.iter().all(|v| v.is_finite()) {
+                    return reject("SetSpectatorLocation non-finite NewLoc");
+                }
+                self.note_online(player);
+                let Some(st) = self.spectator_states.get_mut(&player) else {
+                    return reject("SetSpectatorLocation player is not spectating");
+                };
+                if !st.active {
+                    return reject("SetSpectatorLocation player is not spectating");
+                }
+                st.location = new_loc;
+                let rot = st.rotation;
+                vec![TribeSocialClientEvent::SpectatorLocation { player, location: new_loc, rotation: rot }]
+            }
+            TribeSocialRequest::ReceiveSpectatorLocationAndRotation { player, location, rotation } => {
+                if !location.iter().all(|v| v.is_finite()) || !rotation.iter().all(|v| v.is_finite()) {
+                    return reject("ReceiveSpectatorLocationAndRotation non-finite transform");
+                }
+                self.note_online(player);
+                let Some(st) = self.spectator_states.get_mut(&player) else {
+                    return reject("ReceiveSpectatorLocationAndRotation player is not spectating");
+                };
+                if !st.active {
+                    return reject("ReceiveSpectatorLocationAndRotation player is not spectating");
+                }
+                st.location = location;
+                st.rotation = rotation;
+                vec![TribeSocialClientEvent::SpectatorLocation { player, location, rotation }]
+            }
+            TribeSocialRequest::ViewNextPlayer { player } => {
+                self.note_online(player);
+                let mut ids: Vec<u64> = self.known_players.iter().copied().collect();
+                ids.sort_unstable();
+                if ids.is_empty() {
+                    return reject("ViewNextPlayer no known players");
+                }
+                let current = self.spectator_states.get(&player).and_then(|s| s.target_player);
+                let target = current
+                    .and_then(|c| ids.iter().position(|x| *x == c))
+                    .map(|i| ids[(i + 1) % ids.len()])
+                    .unwrap_or(ids[0]);
+                self.spectator_states.entry(player).or_default().target_player = Some(target);
+                vec![TribeSocialClientEvent::ViewTargetChanged { player, target: Some(target) }]
+            }
+            TribeSocialRequest::ViewPrevPlayer { player } => {
+                self.note_online(player);
+                let mut ids: Vec<u64> = self.known_players.iter().copied().collect();
+                ids.sort_unstable();
+                if ids.is_empty() {
+                    return reject("ViewPrevPlayer no known players");
+                }
+                let current = self.spectator_states.get(&player).and_then(|s| s.target_player);
+                let target = current
+                    .and_then(|c| ids.iter().position(|x| *x == c))
+                    .map(|i| ids[(i + ids.len() - 1) % ids.len()])
+                    .unwrap_or(*ids.last().unwrap());
+                self.spectator_states.entry(player).or_default().target_player = Some(target);
+                vec![TribeSocialClientEvent::ViewTargetChanged { player, target: Some(target) }]
+            }
+            TribeSocialRequest::ViewSelf { player } => {
+                self.note_online(player);
+                let st = self.spectator_states.entry(player).or_default();
+                st.target_player = None;
+                st.active = false;
+                vec![TribeSocialClientEvent::ViewTargetChanged { player, target: None }]
+            }
+            TribeSocialRequest::SetCamera { player, mode } => {
+                let mode = mode.trim().to_string();
+                if mode.is_empty() || mode.chars().count() > 64 {
+                    return reject("ServerCamera invalid mode name");
+                }
+                self.note_online(player);
+                self.spectator_states.entry(player).or_default().camera_mode = mode.clone();
+                vec![TribeSocialClientEvent::CameraModeSet { player, mode }]
+            }
+            TribeSocialRequest::VerifyViewTarget { player } => {
+                self.note_online(player);
+                if let Some(target) = self.spectator_states.get(&player).and_then(|s| s.target_player)
+                    && !self.known_players.is_empty()
+                    && !self.known_players.contains(&target)
+                {
+                    return reject("VerifyViewTarget target is not connected");
+                }
+                vec![TribeSocialClientEvent::ViewTargetVerified { player }]
+            }
+            TribeSocialRequest::CheckClientPossession { player } => {
+                self.note_online(player);
+                vec![TribeSocialClientEvent::ClientPossessionChecked { player }]
+            }
+            TribeSocialRequest::UpdateVehicleState { player, steering, throttle, brake, handbrake, gear } => {
+                if !steering.is_finite() || !throttle.is_finite() || !brake.is_finite() || !handbrake.is_finite() {
+                    return reject("ServerUpdateState non-finite vehicle input");
+                }
+                if !(-128..=127).contains(&gear) {
+                    return reject("ServerUpdateState CurrentGear out of range");
+                }
+                self.note_online(player);
+                self.vehicle_states.insert(
+                    player,
+                    VehicleContractState { steering, throttle, brake, handbrake, gear },
+                );
+                vec![TribeSocialClientEvent::VehicleStateUpdated { player, steering, throttle, brake, handbrake, gear }]
+            }
+            TribeSocialRequest::UpdateLevelVisibility { player, package_name, is_visible } => {
+                let package_name = package_name.trim().to_string();
+                if package_name.is_empty() || package_name.chars().count() > 256 {
+                    return reject("ServerUpdateLevelVisibility invalid PackageName");
+                }
+                self.note_online(player);
+                let entries = self.level_visibility.entry(player).or_default();
+                entries.retain(|(n, _)| n != &package_name);
+                entries.push((package_name.clone(), is_visible));
+                vec![TribeSocialClientEvent::LevelVisibilityUpdated { player, package_name, visible: is_visible }]
+            }
+            TribeSocialRequest::Pause { player } => {
+                self.note_online(player);
+                if let Err(e) = self.require_server_admin(player, "ServerPause") { return e }
+                self.paused = !self.paused;
+                vec![TribeSocialClientEvent::Paused { paused: self.paused }]
+            }
+            TribeSocialRequest::Ping { player, ping_data } => {
+                let ping_data = ping_data.trim().to_string();
+                if ping_data.chars().count() > 256 {
+                    return reject("Server_Ping ping data too long");
+                }
+                self.note_online(player);
+                self.pings_received = self.pings_received.saturating_add(1);
+                self.last_ping_data = ping_data.clone();
+                vec![TribeSocialClientEvent::PingReceived { player, ping_data }]
+            }
+            TribeSocialRequest::RespondToPing { player, ping_data } => {
+                let ping_data = ping_data.trim().to_string();
+                if ping_data.chars().count() > 256 {
+                    return reject("Server_RespondToPing ping data too long");
+                }
+                self.note_online(player);
+                self.pings_responded = self.pings_responded.saturating_add(1);
+                self.last_ping_data = ping_data.clone();
+                vec![TribeSocialClientEvent::PingResponded { player, ping_data }]
+            }
+            TribeSocialRequest::MutePlayer { player, target_id } => {
+                self.note_online(player);
+                let target_id = target_id.trim().to_string();
+                if target_id.is_empty() {
+                    return reject("ServerMutePlayer empty PlayerId");
+                }
+                self.muted_players.insert(target_id.clone());
+                vec![TribeSocialClientEvent::MuteChanged { player, target: target_id, muted: true }]
+            }
+            TribeSocialRequest::UnmutePlayer { player, target_id } => {
+                self.note_online(player);
+                let target_id = target_id.trim().to_string();
+                if target_id.is_empty() {
+                    return reject("ServerUnmutePlayer empty PlayerId");
+                }
+                self.muted_players.remove(&target_id);
+                vec![TribeSocialClientEvent::MuteChanged { player, target: target_id, muted: false }]
+            }
+            TribeSocialRequest::SetIsVoiceActive { player, is_active } => {
+                self.note_online(player);
+                let st = self.voice_states.entry(player).or_default();
+                st.active = is_active;
+                let mode = st.mode;
+                vec![TribeSocialClientEvent::VoiceActiveChanged { player, active: is_active, mode }]
+            }
+            TribeSocialRequest::UpdateCurrentVoiceMode { player, new_value } => {
+                if new_value > 10 {
+                    return reject("ServerUpdateCurrentVoiceModeAsUInt32 mode out of range");
+                }
+                self.note_online(player);
+                let st = self.voice_states.entry(player).or_default();
+                st.mode = new_value;
+                let active = st.active;
+                vec![TribeSocialClientEvent::VoiceActiveChanged { player, active, mode: new_value }]
             }
         }
     }
