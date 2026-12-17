@@ -533,14 +533,10 @@ impl InventoryRpcDispatcher {
                 };
                 let fuel_pos = target.inv.items.iter().position(|i| {
                     i.fuel_burn_secs > 0.0
-                        || {
-                            let l = i.class_name.to_ascii_lowercase();
-                            l.contains("gasoline")
-                                || l.contains("sparkpowder")
-                                || l.contains("thatch")
-                                || l.contains("wood")
-                                || l.contains("oil")
-                        }
+                        || crate::cdo_compiler::name_has_any_token(
+                            &i.class_name,
+                            &["gasoline", "sparkpowder", "thatch", "wood", "oil"],
+                        )
                 });
                 let Some(pos) = fuel_pos else {
                     return Err(InvOpError::NotFound(0));

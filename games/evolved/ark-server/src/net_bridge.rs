@@ -1764,7 +1764,10 @@ impl LiveDispatchers {
                     inv.inv
                         .items
                         .iter()
-                        .filter(|i| i.class_name.to_ascii_lowercase().contains("ammo"))
+                        .filter(|i| {
+                            crate::cdo_compiler::name_has_exact_token(&i.class_name, "ammo")
+                                || crate::cdo_compiler::name_has_exact_token(&i.class_name, "primalitemammo")
+                        })
                         .map(|i| i.quantity)
                         .sum::<u32>()
                 })
@@ -3455,7 +3458,10 @@ impl LiveDispatchers {
                     let reserve = self.inventories.get(&connection_id)
                         .map(|inv| {
                             inv.inv.items.iter()
-                                .filter(|i| i.class_name.to_ascii_lowercase().contains("ammo"))
+                                .filter(|i| {
+                            crate::cdo_compiler::name_has_exact_token(&i.class_name, "ammo")
+                                || crate::cdo_compiler::name_has_exact_token(&i.class_name, "primalitemammo")
+                        })
                                 .map(|i| i.quantity)
                                 .sum::<u32>()
                         })
@@ -5376,6 +5382,16 @@ impl NetworkRuntime {
                         .net
                         .set_actor_property(guid, "OwningPlayerName", PropValue::Str(owner_name));
                 }
+                // Convert-Once Track 1: hydrate every matching RepLayout field from the
+                // authoritative `World` object (doors, beds, turrets, crop plots, water pipes,
+                // signs, ladders, bear traps, containers) via schema-driven replication.
+                let _ = crate::schema_sync::sync_world_object_to_actor(
+                    &mut self.udp.net,
+                    world,
+                    id,
+                    guid,
+                    &self.world_to_net_guid,
+                );
                 // Stage 145: attach the container structure's stably-named `PrimalInventoryComponent`
                 // subobject (`PrimalInventoryBP_AnvilBench_C1`, `PrimalInventoryBP_Forge_C1`, etc.)
                 // so `ServerRequestActorItems(inv_guid)` resolves and streams all hydrated chest items.
