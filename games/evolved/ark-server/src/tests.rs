@@ -888,6 +888,8 @@ fn stage_88_32_interactive_gameplay_combat_craft_build_and_full_persistence_rejo
     );
 
     // 2. Unlock an engram and craft a Stone Hatchet (consuming Flint/Wood/Thatch).
+    // Fresh Level 1 survivors start with 0 EP; grant EP via level-up for this unlock test.
+    gp.players.get_mut(&1).unwrap().engram_points_remaining = 24;
     assert!(gp.unlock_engram(1, "PrimalItem_WeaponStoneHatchet_C"));
     assert!(!gp.unlock_engram(1, "PrimalItem_WeaponStoneHatchet_C")); // duplicate rejected
     let craft = gp

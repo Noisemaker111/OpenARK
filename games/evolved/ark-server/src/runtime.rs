@@ -27,8 +27,8 @@ use crate::boot::BootedServer;
 use crate::cli::LaunchConfig;
 use crate::diag::{sample_os_memory, summarize_ticks};
 use crate::gameplay_world::{
-    GameplayWorld, MeleeHarvestOutcome, solo_targeting_team, structure_class_for_item, tick_tags,
-    timer_ids,
+    DrinkingWaterOutcome, GameplayWorld, MeleeHarvestOutcome, solo_targeting_team,
+    structure_class_for_item, tick_tags, timer_ids,
 };
 use crate::bp_rpc_bridge::BpNetExecParams;
 use crate::net_bridge::{PendingRpc, ServerRpcCategory, classify_server_rpc, combine_item_id, split_item_id};
@@ -1688,8 +1688,12 @@ impl BootedServer {
         // Stage 88.47: seed this player's live FullInventory + combatant from their
         // restored `.ark` pawn + `.arkprofile` (saved items, hotbar, level/XP/points).
         crate::live_world_sync::hydrate_player_into_live(&self.world, &self.gameplay, connection_id, steam_id, &mut net.live);
-        // Send initial inventory + hotbar snapshot so starter or restored items appear immediately!
-        self.send_full_inventory_snapshot(connection_id, guids.inventory_component, false);
+        // Restored survivors get their saved inventory immediately; fresh survivors are still
+        // in Character Creation and receive their Specimen Implant once on
+        // `ServerRequestActorItems` (never duplicated at initial join).
+        if restored.is_some() {
+            self.send_full_inventory_snapshot(connection_id, guids.inventory_component, false);
+        }
         if let Some(ref mut net) = self.network {
             net.sync_nearby_world_actors(&self.world, &self.gameplay);
             net.sync_a2s(self.world.clock().world_time_seconds());
@@ -2556,7 +2560,11 @@ impl BootedServer {
                     if p.status
                         .apply_level_up(stat, &ramp, &self.gameplay.rules.stat_multipliers)
                     {
+                        let new_level = p.status.character_level();
+                        p.engram_points_remaining +=
+                            crate::gameplay_world::engram_points_gain_for_level(new_level);
                         net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
+                        sync_player_state_to_net(net, &self.gameplay, connection_id, sim_now);
                     }
                 }
             }
@@ -4033,18 +4041,26 @@ impl BootedServer {
                                 "ClientSendFolderData",
                                 &[PropValue::Object(g.inventory_component), PropValue::Array(vec![])],
                             );
-                            let group_data = PropValue::Struct(vec![
-                                PropValue::Str(String::new()),
-                                PropValue::Array(Vec::new()),
-                                PropValue::Array(Vec::new()),
-                            ]);
-                            let _ = net.send_stock_client_rpc(
-                                connection_id,
-                                g.player_state,
-                                "ShooterPlayerState",
-                                "ClientRefreshDinoOrderGroup",
-                                &[PropValue::Int32(0), group_data, PropValue::Int32(0)],
-                            );
+                            // Fresh survivor has no populated dino order groups: send 20 clean
+                            // empty groups 0..=19 (never invented "Group N" / "Dino N" entries).
+                            for group_index in 0..20 {
+                                let group_data = PropValue::Struct(vec![
+                                    PropValue::Str(String::new()),
+                                    PropValue::Array(Vec::new()),
+                                    PropValue::Array(Vec::new()),
+                                ]);
+                                let _ = net.send_stock_client_rpc(
+                                    connection_id,
+                                    g.player_state,
+                                    "ShooterPlayerState",
+                                    "ClientRefreshDinoOrderGroup",
+                                    &[
+                                        PropValue::Int32(group_index),
+                                        group_data,
+                                        PropValue::Int32(0),
+                                    ],
+                                );
+                            }
                             net.udp
                                 .net
                                 .set_actor_property(g.character, "bPlaySpawnAnim", PropValue::Bool(true));
@@ -4052,38 +4068,64 @@ impl BootedServer {
                                 .udp
                                 .net
                                 .replicate_actor_for_client(connection_id, g.character, sim_now);
-                            // Stream the fresh inventory (Specimen Implant) snapshot.
-                            let world_time = self.world.clock().world_time_seconds();
-                            let items: Vec<ark_server_net::replayout::ItemNetInfo> = self
-                                .gameplay
-                                .players
-                                .get(&connection_id)
-                                .map(|p| {
-                                    p.inventory
-                                        .items
-                                        .iter()
-                                        .filter_map(|it| {
-                                            net.build_item_net_info(
-                                                it,
-                                                p.hotbar_slots.get(&it.id).copied(),
-                                                world_time,
-                                            )
-                                        })
-                                        .collect()
-                                })
-                                .unwrap_or_default();
-                            if !items.is_empty() {
-                                let _ = net.udp.net.send_client_inventory_snapshot(
+                        }
+                        // Fresh inventory (Specimen Implant) is streamed exactly once when the
+                        // client asks via `ServerRequestActorItems`; sync status XP/health too.
+                        if let Some(p) = self.gameplay.players.get(&connection_id) {
+                            let carried = p.inventory.total_weight();
+                            net.sync_player_status(connection_id, &p.status, carried);
+                        }
+                        sync_player_state_to_net(net, &self.gameplay, connection_id, sim_now);
+                    }
+                    return Ok(());
+                }
+                if rpc_name == "ServerCheckDrinkingWater" {
+                    // Stock `ShooterCharacter::ServerCheckDrinkingWater_Implementation`:
+                    // refill Water to 100% when in/near water and ratio <= 0.97; on dry land
+                    // route the `E` press to gathering a nearby foliage node.
+                    match self.gameplay.check_drinking_water(&self.world, connection_id) {
+                        DrinkingWaterOutcome::Refilled { .. } => {
+                            if let Some(p) = self.gameplay.players.get(&connection_id) {
+                                net.sync_player_status(
                                     connection_id,
-                                    g.player_controller,
-                                    g.character,
-                                    g.inventory_component,
-                                    &items,
-                                    false,
+                                    &p.status,
+                                    p.inventory.total_weight(),
                                 );
                             }
                         }
-                        sync_player_state_to_net(net, &self.gameplay, connection_id, sim_now);
+                        DrinkingWaterOutcome::Harvested { items_added } => {
+                            let world_time = self.world.clock().world_time_seconds();
+                            if let Some(p) = self.gameplay.players.get(&connection_id) {
+                                net.sync_player_status(
+                                    connection_id,
+                                    &p.status,
+                                    p.inventory.total_weight(),
+                                );
+                            }
+                            if let Some(g) = net.player_guids.get(&connection_id).copied() {
+                                let _ = net.udp.net.send_client_rpc(
+                                    connection_id,
+                                    g.character,
+                                    "ClientPlayHarvestAnim",
+                                    &[],
+                                );
+                                for item in items_added {
+                                    if let Some(info) =
+                                        net.build_item_net_info(&item, None, world_time)
+                                    {
+                                        let _ = net.udp.net.send_client_add_actor_item(
+                                            connection_id,
+                                            g.player_controller,
+                                            g.inventory_component,
+                                            info,
+                                            false,
+                                            true,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        DrinkingWaterOutcome::NoEffect => {}
                     }
                     return Ok(());
                 }

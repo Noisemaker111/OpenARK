@@ -92,6 +92,8 @@ fn engram_note_unlock_costs_three_persists_and_maps_from_entry_class() {
         NetworkGuid(201),
         [0.0, 0.0, 98.0],
     );
+    // Fresh Level 1 survivors start with 0 EP; grant EP via level-up for this unlock test.
+    gp.players.get_mut(&1).unwrap().engram_points_remaining = 24;
     let before = gp.players[&1].engram_points_remaining;
     assert!(gp.unlock_engram(1, "PrimalItem_StartingNote_C"), "Level-1 Note unlocks");
     assert_eq!(gp.players[&1].engram_points_remaining, before - 3, "Note costs 3 EP");
@@ -288,6 +290,7 @@ fn wire_replication_fresh_player_state_weight_fists_rain_and_dino_status() {
         "/Game/PrimalEarth/CoreBlueprints/PrimalItem_StartingNote.uasset".to_string(),
     );
     srv.set_class_vpaths(vpaths);
+    gp.players.get_mut(&1).unwrap().engram_points_remaining = 24;
     assert!(gp.unlock_engram(1, "PrimalItem_StartingNote_C"));
     let p = &gp.players[&1];
     srv.sync_player_state(

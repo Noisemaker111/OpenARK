@@ -21,6 +21,7 @@ use crate::item_cdo::{
     prop_bool, prop_f32, prop_i32, prop_name_is, prop_object_leaf, prop_object_ref, prop_text, resolve_object_ref_template,
     struct_array_props,
 };
+use ark_gameplay::status::{Stat, StatusSpeciesDefaults};
 use ark_package::Package;
 use ark_package::props::{Props, RF_CLASS_DEFAULT_OBJECT};
 use std::collections::HashMap;
@@ -60,6 +61,9 @@ pub struct WorldPackageFacts {
     // Harvest component entries (own CDO, or owned harvest subobject).
     pub harvest_component_class: Option<(String, String)>,
     pub harvest_entries: Option<Vec<HarvestResourceEntryCdo>>,
+    /// Cooked item CDO durability fields (`bUseItemDurability`, `ItemDurability`).
+    pub item_durability: Option<f32>,
+    pub b_use_item_durability: Option<bool>,
     /// Internal parse priority: a CDO-owned subobject export supplied the status /
     /// harvest class above, so a later plain class property must not overwrite it.
     pub status_from_subobject: bool,
@@ -151,6 +155,14 @@ pub struct HarvestCdoFacts {
     pub entries: Vec<HarvestResourceEntryCdo>,
 }
 
+/// Resolved cooked item durability facts for one `PrimalItem*` class.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemDurabilityCdoFacts {
+    pub class_name: String,
+    pub use_item_durability: Option<bool>,
+    pub item_durability: Option<f32>,
+}
+
 impl HarvestCdoFacts {
     /// Empty table when no cooked package is reachable.
     pub fn default_for(component_class: &str) -> Self {
@@ -220,6 +232,15 @@ fn apply_world_props(pkg: &Package, props: &Props, facts: &mut WorldPackageFacts
             }
         } else if prop_name_is(pkg, p, "TamedBaseHealthMultiplier") {
             facts.tamed_base_health_mult = prop_f32(p);
+        } else if prop_name_is(pkg, p, "ItemDurability") {
+            if let Some(v) = prop_f32(p)
+                && v.is_finite()
+                && v > 0.0
+            {
+                facts.item_durability = Some(v);
+            }
+        } else if prop_name_is(pkg, p, "bUseItemDurability") {
+            facts.b_use_item_durability = prop_bool(p);
         }
     }
     apply_status_props(pkg, props, facts);
@@ -492,6 +513,175 @@ where
     })
 }
 
+/// Resolves a status component Blueprint class chain (`DinoCharacterStatusComponent_BP_*`)
+/// directly into a [`SpeciesCdoFacts`] carrying its overlaid status arrays. Used as the lazy
+/// fallback when a dino package's status-component reference is unavailable but the status
+/// component asset itself can be located.
+pub fn resolve_status_component_with<F>(
+    class_name: &str,
+    initial_vpath: Option<&str>,
+    read: &mut F,
+) -> Option<SpeciesCdoFacts>
+where
+    F: FnMut(&str, Option<&str>) -> Option<WorldPackageFacts>,
+{
+    let chain = collect_world_chain_with(
+        class_name,
+        initial_vpath,
+        &["dinocharacterstatuscomponent", "primalcharacterstatuscomponent"],
+        read,
+    )?;
+    let mut max_slots = [None; 12];
+    let mut wild_slots = [None; 12];
+    let mut tamed_slots = [None; 12];
+    for (_, f) in chain.iter().rev() {
+        overlay_slots(&mut max_slots, &f.max_status_slots);
+        overlay_slots(&mut wild_slots, &f.wild_per_level_slots);
+        overlay_slots(&mut tamed_slots, &f.tamed_per_level_slots);
+    }
+    let tamed_base_health_mult = chain
+        .iter()
+        .find_map(|(_, f)| f.tamed_base_health_mult)
+        .unwrap_or(1.0);
+    let mut facts = SpeciesCdoFacts::default_for(class_name);
+    facts.max_status_values = slots_to_array(max_slots);
+    facts.wild_per_level = slots_to_array(wild_slots);
+    facts.tamed_per_level = slots_to_array(tamed_slots);
+    facts.tamed_base_health_mult = tamed_base_health_mult;
+    Some(facts)
+}
+
+/// Resolves cooked item durability fields (`bUseItemDurability`, `ItemDurability`) down the
+/// `PrimalItem` inheritance chain (`class_name` / vpath), first-set-wins. `None` when the
+/// class's own cooked package is not reachable.
+pub fn resolve_item_durability_with<F>(
+    class_name: &str,
+    initial_vpath: Option<&str>,
+    read: &mut F,
+) -> Option<ItemDurabilityCdoFacts>
+where
+    F: FnMut(&str, Option<&str>) -> Option<WorldPackageFacts>,
+{
+    let chain = collect_world_chain_with(class_name, initial_vpath, &["primalitem"], read)?;
+    Some(ItemDurabilityCdoFacts {
+        class_name: class_name.to_string(),
+        use_item_durability: chain.iter().find_map(|(_, f)| f.b_use_item_durability),
+        item_durability: chain
+            .iter()
+            .find_map(|(_, f)| f.item_durability.filter(|v| v.is_finite() && *v > 0.0)),
+    })
+}
+
+struct DinoArchetype {
+    keys: &'static [&'static str],
+    health: f32,
+    stamina: f32,
+    torpidity: f32,
+    oxygen: f32,
+    food: f32,
+    weight: f32,
+}
+
+/// Fallback species base stats (base-level `MaxStatusValues`) when no cooked
+/// `DinoCharacterStatusComponent_BP_*` package resolves. Every dino gets its own species
+/// profile instead of inheriting the Rex CDO.
+const DINO_ARCHETYPES: &[DinoArchetype] = &[
+    DinoArchetype { keys: &["coel"], health: 30.0, stamina: 100.0, torpidity: 25.0, oxygen: 150.0, food: 100.0, weight: 50.0 },
+    DinoArchetype { keys: &["dodo"], health: 40.0, stamina: 100.0, torpidity: 50.0, oxygen: 150.0, food: 200.0, weight: 50.0 },
+    DinoArchetype { keys: &["compy", "compsognathus"], health: 50.0, stamina: 100.0, torpidity: 25.0, oxygen: 150.0, food: 100.0, weight: 25.0 },
+    DinoArchetype { keys: &["trilobite"], health: 70.0, stamina: 100.0, torpidity: 50.0, oxygen: 150.0, food: 100.0, weight: 50.0 },
+    DinoArchetype { keys: &["dilo", "dilophosaur"], health: 130.0, stamina: 100.0, torpidity: 75.0, oxygen: 150.0, food: 200.0, weight: 60.0 },
+    DinoArchetype { keys: &["paracer"], health: 1140.0, stamina: 300.0, torpidity: 500.0, oxygen: 150.0, food: 2500.0, weight: 800.0 },
+    DinoArchetype { keys: &["parasaur", "para_character"], health: 200.0, stamina: 200.0, torpidity: 150.0, oxygen: 150.0, food: 600.0, weight: 200.0 },
+    DinoArchetype { keys: &["phiomia"], health: 300.0, stamina: 300.0, torpidity: 250.0, oxygen: 150.0, food: 1000.0, weight: 300.0 },
+    DinoArchetype { keys: &["raptor"], health: 200.0, stamina: 150.0, torpidity: 150.0, oxygen: 150.0, food: 500.0, weight: 140.0 },
+    DinoArchetype { keys: &["ptero", "pteranodon"], health: 210.0, stamina: 150.0, torpidity: 120.0, oxygen: 150.0, food: 1200.0, weight: 120.0 },
+    DinoArchetype { keys: &["trike", "triceratops"], health: 375.0, stamina: 150.0, torpidity: 250.0, oxygen: 150.0, food: 1500.0, weight: 365.0 },
+    DinoArchetype { keys: &["sarco"], health: 400.0, stamina: 200.0, torpidity: 200.0, oxygen: 150.0, food: 800.0, weight: 300.0 },
+    DinoArchetype { keys: &["stego"], health: 650.0, stamina: 300.0, torpidity: 300.0, oxygen: 150.0, food: 2000.0, weight: 500.0 },
+    DinoArchetype { keys: &["carno"], health: 420.0, stamina: 200.0, torpidity: 200.0, oxygen: 150.0, food: 800.0, weight: 200.0 },
+    DinoArchetype { keys: &["bronto"], health: 2070.0, stamina: 300.0, torpidity: 1000.0, oxygen: 150.0, food: 3000.0, weight: 1000.0 },
+    DinoArchetype { keys: &["rex"], health: 1100.0, stamina: 420.0, torpidity: 1550.0, oxygen: 150.0, food: 3000.0, weight: 500.0 },
+    DinoArchetype { keys: &["carbonemys", "turtle"], health: 450.0, stamina: 150.0, torpidity: 250.0, oxygen: 150.0, food: 1000.0, weight: 250.0 },
+    DinoArchetype { keys: &["ankylo"], health: 700.0, stamina: 200.0, torpidity: 300.0, oxygen: 150.0, food: 1200.0, weight: 300.0 },
+    DinoArchetype { keys: &["argentavis"], health: 400.0, stamina: 200.0, torpidity: 200.0, oxygen: 150.0, food: 1000.0, weight: 400.0 },
+    DinoArchetype { keys: &["quetz"], health: 1200.0, stamina: 300.0, torpidity: 400.0, oxygen: 150.0, food: 2000.0, weight: 600.0 },
+    DinoArchetype { keys: &["mammoth"], health: 1000.0, stamina: 300.0, torpidity: 400.0, oxygen: 150.0, food: 2000.0, weight: 800.0 },
+    DinoArchetype { keys: &["direwolf"], health: 330.0, stamina: 200.0, torpidity: 200.0, oxygen: 150.0, food: 800.0, weight: 250.0 },
+    DinoArchetype { keys: &["sabertooth"], health: 250.0, stamina: 200.0, torpidity: 200.0, oxygen: 150.0, food: 800.0, weight: 200.0 },
+    DinoArchetype { keys: &["spino"], health: 700.0, stamina: 250.0, torpidity: 300.0, oxygen: 200.0, food: 1200.0, weight: 350.0 },
+    DinoArchetype { keys: &["baryonyx"], health: 500.0, stamina: 250.0, torpidity: 250.0, oxygen: 200.0, food: 1000.0, weight: 300.0 },
+    DinoArchetype { keys: &["therizino"], health: 1100.0, stamina: 300.0, torpidity: 400.0, oxygen: 150.0, food: 2000.0, weight: 500.0 },
+    DinoArchetype { keys: &["megalodon", "shark"], health: 600.0, stamina: 250.0, torpidity: 300.0, oxygen: 200.0, food: 1000.0, weight: 400.0 },
+    DinoArchetype { keys: &["mosasaur"], health: 3600.0, stamina: 400.0, torpidity: 800.0, oxygen: 300.0, food: 2000.0, weight: 1000.0 },
+    DinoArchetype { keys: &["plesiosaur"], health: 1600.0, stamina: 300.0, torpidity: 500.0, oxygen: 300.0, food: 1500.0, weight: 600.0 },
+    DinoArchetype { keys: &["gallimimus"], health: 150.0, stamina: 200.0, torpidity: 100.0, oxygen: 150.0, food: 600.0, weight: 150.0 },
+    DinoArchetype { keys: &["iguanodon"], health: 250.0, stamina: 200.0, torpidity: 150.0, oxygen: 150.0, food: 800.0, weight: 250.0 },
+    DinoArchetype { keys: &["moschops"], health: 300.0, stamina: 200.0, torpidity: 200.0, oxygen: 150.0, food: 1000.0, weight: 300.0 },
+    DinoArchetype { keys: &["pachyrhino"], health: 300.0, stamina: 200.0, torpidity: 200.0, oxygen: 150.0, food: 1000.0, weight: 300.0 },
+    DinoArchetype { keys: &["beelzebufo"], health: 150.0, stamina: 150.0, torpidity: 150.0, oxygen: 150.0, food: 400.0, weight: 100.0 },
+    DinoArchetype { keys: &["scorpion", "pulmono"], health: 200.0, stamina: 150.0, torpidity: 150.0, oxygen: 150.0, food: 500.0, weight: 200.0 },
+    DinoArchetype { keys: &["dungbeetle"], health: 150.0, stamina: 100.0, torpidity: 50.0, oxygen: 150.0, food: 200.0, weight: 100.0 },
+];
+
+const GENERIC_DINO_ARCHETYPE: DinoArchetype = DinoArchetype {
+    keys: &[],
+    health: 200.0,
+    stamina: 150.0,
+    torpidity: 150.0,
+    oxygen: 150.0,
+    food: 500.0,
+    weight: 200.0,
+};
+
+fn archetype_for_class(class_name: &str) -> &'static DinoArchetype {
+    let lower = class_name.to_ascii_lowercase();
+    for arch in DINO_ARCHETYPES {
+        if arch.keys.iter().any(|k| lower.contains(k)) {
+            return arch;
+        }
+    }
+    &GENERIC_DINO_ARCHETYPE
+}
+
+/// Clean species-archetype [`StatusSpeciesDefaults`] fallback for a dino class (or its
+/// status component class name) when no cooked status CDO is reachable. Starts from the
+/// dino behavioral template and installs this species' `MaxStatusValues` so a Coelacanth
+/// never inherits Rex HP.
+pub fn species_archetype_defaults(class_name: &str) -> StatusSpeciesDefaults {
+    let arch = archetype_for_class(class_name);
+    let mut defaults = StatusSpeciesDefaults::rex();
+    defaults.base_max_values[Stat::Health.index()] = arch.health;
+    defaults.base_max_values[Stat::Stamina.index()] = arch.stamina;
+    defaults.base_max_values[Stat::Torpidity.index()] = arch.torpidity;
+    defaults.base_max_values[Stat::Oxygen.index()] = arch.oxygen;
+    defaults.base_max_values[Stat::Food.index()] = arch.food;
+    defaults.base_max_values[Stat::Water.index()] = 100.0;
+    defaults.base_max_values[Stat::Weight.index()] = arch.weight;
+    defaults
+}
+
+/// Converts cooked species status facts into [`StatusSpeciesDefaults`], using the species
+/// archetype for any slot the cooked CDO left unset.
+pub fn species_defaults_from_cdo(facts: &SpeciesCdoFacts) -> StatusSpeciesDefaults {
+    let mut defaults = species_archetype_defaults(&facts.species_class);
+    for i in 0..12 {
+        if facts.max_status_values[i].is_finite() && facts.max_status_values[i] != 0.0 {
+            defaults.base_max_values[i] = facts.max_status_values[i];
+        }
+        if facts.wild_per_level[i].is_finite() && facts.wild_per_level[i] != 0.0 {
+            defaults.amount_gained_per_level[i] = facts.wild_per_level[i];
+        }
+        if facts.tamed_per_level[i].is_finite() && facts.tamed_per_level[i] != 0.0 {
+            defaults.amount_gained_per_level_tamed[i] = facts.tamed_per_level[i];
+        }
+    }
+    if facts.tamed_base_health_mult.is_finite() && facts.tamed_base_health_mult > 0.0 {
+        defaults.tamed_base_health_multiplier = facts.tamed_base_health_mult;
+    }
+    defaults
+}
+
 /// Resolves [`HarvestCdoFacts`] for a harvest component `class_name` via a facts reader.
 /// `None` when the component's own cooked package is not reachable.
 pub fn resolve_harvest_with<F>(class_name: &str, initial_vpath: Option<&str>, read: &mut F) -> Option<HarvestCdoFacts>
@@ -521,7 +711,9 @@ pub struct WorldCdoCache {
     pub stem_to_vpath: HashMap<String, String>,
     engrams: HashMap<String, Option<EngramCdoFacts>>,
     species: HashMap<String, Option<SpeciesCdoFacts>>,
+    status_components: HashMap<String, Option<SpeciesCdoFacts>>,
     harvests: HashMap<String, Option<HarvestCdoFacts>>,
+    item_durabilities: HashMap<String, Option<ItemDurabilityCdoFacts>>,
 }
 
 impl WorldCdoCache {
@@ -545,7 +737,9 @@ impl WorldCdoCache {
     pub fn resolved_clear(&mut self) {
         self.engrams.clear();
         self.species.clear();
+        self.status_components.clear();
         self.harvests.clear();
+        self.item_durabilities.clear();
     }
 
     fn facts_for(&self, stem: &str, vpath: Option<&str>) -> Option<WorldPackageFacts> {
@@ -607,6 +801,88 @@ impl WorldCdoCache {
         let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
         let resolved = resolve_species_with(&class_name, vpath.as_deref(), &mut reader);
         self.species.insert(class_or_vpath.to_string(), resolved.clone());
+        resolved
+    }
+
+    /// Candidate `DinoCharacterStatusComponent_BP_<Species>` class names for a dino class
+    /// (or a status component class itself).
+    fn status_component_candidates(&mut self, class_or_vpath: &str) -> Vec<String> {
+        let (class_name, _) = self.class_and_vpath(class_or_vpath);
+        let stem = class_stem(&class_name);
+        let mut out = Vec::new();
+        if stem.contains("characterstatus") {
+            out.push(class_name.clone());
+        }
+        let species = if let Some(pos) = stem.find("_character_bp") {
+            &stem[..pos]
+        } else if let Some(pos) = stem.find("_character") {
+            &stem[..pos]
+        } else if let Some(rest) = stem
+            .strip_prefix("dinocharacterstatuscomponent_bp_")
+            .or_else(|| stem.strip_prefix("dinocharacterstatus_bp_"))
+        {
+            rest
+        } else {
+            ""
+        };
+        if !species.is_empty() {
+            out.push(format!("DinoCharacterStatusComponent_BP_{species}_C"));
+            out.push(format!("DinoCharacterStatus_BP_{species}_C"));
+        }
+        out
+    }
+
+    /// Cooked status facts for a dino class (preferred: dino package's referenced status
+    /// component chain) or a status component class directly (lazy
+    /// `DinoCharacterStatusComponent_BP_<Species>` lookup). `None` when no cooked status
+    /// package resolves.
+    pub fn species_status(&mut self, class_or_vpath: &str) -> Option<SpeciesCdoFacts> {
+        if let Some(cached) = self.status_components.get(class_or_vpath) {
+            return cached.clone();
+        }
+        let mut resolved = None;
+        if let Some(facts) = self.species(class_or_vpath)
+            && facts.max_status_values.iter().any(|v| v.is_finite() && *v != 0.0)
+        {
+            resolved = Some(facts);
+        }
+        if resolved.is_none() {
+            for cand in self.status_component_candidates(class_or_vpath) {
+                let (class_name, vpath) = self.class_and_vpath(&cand);
+                let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
+                if let Some(facts) = resolve_status_component_with(&class_name, vpath.as_deref(), &mut reader)
+                    && facts.max_status_values.iter().any(|v| v.is_finite() && *v != 0.0)
+                {
+                    resolved = Some(facts);
+                    break;
+                }
+            }
+        }
+        self.status_components
+            .insert(class_or_vpath.to_string(), resolved.clone());
+        resolved
+    }
+
+    /// Resolved species [`StatusSpeciesDefaults`]: cooked status CDO when available, else
+    /// the built-in species archetype table (never Rex stats for every species).
+    pub fn species_status_defaults(&mut self, class_or_vpath: &str) -> StatusSpeciesDefaults {
+        match self.species_status(class_or_vpath) {
+            Some(facts) => species_defaults_from_cdo(&facts),
+            None => species_archetype_defaults(class_or_vpath),
+        }
+    }
+
+    /// Cooked item durability fields for a `PrimalItem*` class name or vpath; `None` when
+    /// no cooked package is reachable.
+    pub fn item_durability(&mut self, class_or_vpath: &str) -> Option<ItemDurabilityCdoFacts> {
+        if let Some(cached) = self.item_durabilities.get(class_or_vpath) {
+            return cached.clone();
+        }
+        let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
+        let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
+        let resolved = resolve_item_durability_with(&class_name, vpath.as_deref(), &mut reader);
+        self.item_durabilities
+            .insert(class_or_vpath.to_string(), resolved.clone());
         resolved
     }
 
