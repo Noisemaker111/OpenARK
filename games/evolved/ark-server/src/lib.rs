@@ -21,6 +21,7 @@ pub mod rpc_inventory;
 pub mod rpc_structures;
 pub mod rpc_tribe_social;
 pub mod runtime;
+pub mod schema_sync;
 pub mod smoke_client;
 pub mod world_cdo;
 

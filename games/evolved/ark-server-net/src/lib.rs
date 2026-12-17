@@ -29,6 +29,7 @@ pub mod actor_channel;
 pub mod bitstream;
 pub mod control;
 pub mod gen_layouts;
+pub mod gen_replicated_classes;
 pub mod netguid;
 pub mod packet;
 pub mod rcon;

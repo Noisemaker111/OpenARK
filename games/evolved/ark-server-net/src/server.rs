@@ -236,7 +236,7 @@ pub struct DedicatedNetServer {
 
 impl DedicatedNetServer {
     pub fn new(config: HandshakeConfig) -> Self {
-        Self {
+        let mut server = Self {
             config,
             guid_cache: NetGuidCache::new(),
             layouts: HashMap::new(),
@@ -253,6 +253,15 @@ impl DedicatedNetServer {
             sns: SnsTransport::new(90100000000000001),
             initial_connect_timeout_secs: 180.0,
             connection_timeout_secs: 45.0,
+        };
+        server.register_pdb_replicated_class_layouts();
+        server
+    }
+
+    /// Registers live `RepLayout`s for all 84 PDB `GetLifetimeReplicatedProps` classes.
+    pub fn register_pdb_replicated_class_layouts(&mut self) {
+        for (name, layout) in crate::gen_replicated_classes::all_pdb_replicated_layouts() {
+            self.layouts.insert(name.to_string(), layout);
         }
     }
 

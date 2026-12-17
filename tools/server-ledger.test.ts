@@ -13,6 +13,7 @@ import {
   extractRegistrations,
   formatScoreboard,
   parseExplicitOther,
+  parseGenFields,
   scanAttachSites,
   scanPropWrites,
   type SourceFile,
@@ -314,6 +315,33 @@ describe("server-ledger real-repo smoke", () => {
     expect(startFire!.classification).not.toBe("MISSING_FROM_LAYOUT");
     expect(withPdb.pdbClientMulticastRpcs).toBeGreaterThan(200);
     expect(withPdb.replicated.pdbReplicatedClasses.length).toBeGreaterThan(50);
+  }, 30000);
+
+  test("gen_replicated_classes.rs closes every PDB replicated class missing from layouts", () => {
+    const genSrc = readFileSync(join(REPO, "games", "evolved", "ark-server-net", "src", "gen_layouts.rs"), "utf8");
+    const replicatedSrc = readFileSync(
+      join(REPO, "games", "evolved", "ark-server-net", "src", "gen_replicated_classes.rs"),
+      "utf8",
+    );
+    const genFields = parseGenFields(genSrc, replicatedSrc);
+    for (const cls of [
+      "PrimalStructureDoor",
+      "PrimalStructureWaterPipe",
+      "PrimalStructureSign",
+      "PrimalStructureBearTrap",
+      "PrimalStructureItemContainer_CropPlot",
+      "ShooterProjectile",
+      "StructurePaintingComponent",
+    ]) {
+      expect(genFields.has(cls)).toBe(true);
+    }
+    expect(genFields.get("PrimalStructureDoor")).toContain("DoorOpenState");
+    expect(genFields.get("StructurePaintingComponent")).toContain("UniquePaintingId");
+
+    const withPdb = buildLedger({ usePdb: true });
+    if (withPdb.denominatorSource !== "pdb") return;
+    expect(withPdb.replicated.pdbReplicatedClasses.length).toBe(84);
+    expect(withPdb.replicated.pdbClassesMissingFromLayouts).toEqual([]);
   }, 30000);
 
   test("buildLedgerFromInputs: synthetic denominator drives MISSING_FROM_LAYOUT", () => {
