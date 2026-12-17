@@ -355,6 +355,14 @@ fn item_from_world(world: &World, id: ObjectId, class_name: &str, item_id: u64) 
         item.uses_durability = true;
         item.durability = dur;
         item.max_durability = item.max_durability.max(dur);
+    } else if let Some(frac) = world
+        .objects()
+        .get_f32(id, world.names(), "SavedDurability")
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        && item.uses_durability
+        && item.max_durability > 0.0
+    {
+        item.durability = (frac.clamp(0.0, 1.0) * item.max_durability).clamp(0.0, item.max_durability);
     }
     if let Some(rating) = world.objects().get_f32(id, world.names(), "ItemRating") {
         item.rating = rating;
@@ -652,7 +660,14 @@ pub fn hydrate_live_dispatchers_from_world(
             continue;
         }
 
-        if kind == ObjectKind::Item || crate::cdo_compiler::is_item_like_class_name(&class_name) {
+        let has_owner_inv = world
+            .objects()
+            .get_obj_ref(id, world.names(), "OwnerInventory")
+            .is_some();
+        if kind == ObjectKind::Item
+            || crate::cdo_compiler::is_item_like_class_name(&class_name)
+            || has_owner_inv
+        {
             if world.objects().get_bool(id, world.names(), "bIsEngram") == Some(true) {
                 continue;
             }
@@ -793,7 +808,7 @@ pub fn hydrate_player_into_live(
     let mut seeded = 0usize;
     if let Some(restored) = &restored {
         if inv.inv.items.is_empty() && inv.inv.equipped.is_empty() {
-            for (item, slot) in &restored.items {
+            for (item, slot, _) in &restored.items {
                 // Preserve saved item ids so the flush maps back to the same `.ark` objects.
                 if inv.inv.items.len() < inv.inv.max_slots {
                     inv.inv.items.push(item.clone());
@@ -807,6 +822,11 @@ pub fn hydrate_player_into_live(
                 if let Some(oid) = restored.item_world_ids.iter().find(|(iid, _)| *iid == item.id).map(|(_, o)| *o) {
                     live.item_world_ids.insert(item.id, oid);
                 }
+            }
+            for (item, oid, _) in &restored.equipped {
+                inv.inv.equipped.push(item.clone());
+                live.item_world_ids.insert(item.id, *oid);
+                seeded += 1;
             }
         } else {
             seeded = inv.inv.items.len() + inv.inv.equipped.len();

@@ -271,8 +271,8 @@ fn undamaged_armor_and_waterskin_hydrate_with_durability_while_damaged_keeps_sav
         restored
             .items
             .iter()
-            .find(|(it, _)| it.class_name.contains(needle))
-            .map(|(it, _)| it)
+            .find(|(it, _, _)| it.class_name.contains(needle))
+            .map(|(it, _, _)| it)
             .unwrap_or_else(|| panic!("missing restored item {needle}"))
     };
     let armor_item = find("ChitinShirt");

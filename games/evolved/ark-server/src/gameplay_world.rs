@@ -508,7 +508,8 @@ pub struct RestoredPlayerState {
     pub level_up_points: [u8; STAT_COUNT],
     pub engram_points_remaining: i32,
     pub unlocked_engrams: Vec<String>,
-    pub items: Vec<(PrimalItem, Option<u8>)>,
+    pub items: Vec<(PrimalItem, Option<u8>, Option<f32>)>,
+    pub equipped: Vec<(PrimalItem, ObjectId, Option<f32>)>,
     pub item_world_ids: Vec<(u64, ObjectId)>,
 }
 
@@ -1824,9 +1825,11 @@ impl GameplayWorld {
             }
         }
 
-        // Collect non-engram saved items owned by this player: `OpenArkOwnerSteamId == steam_id`
-        // (Rust-native) or `OwnerInventory`/`outer == inv_id` (stock C++).
+        // Collect ALL non-engram saved items owned by this player: `OpenArkOwnerSteamId == steam_id`
+        // (Rust-native) or `OwnerInventory`/`outer == inv_id` (stock C++). Never filter out mod items
+        // whose class name does not start with `PrimalItem` (e.g. `Bola_LR_C`, `Torch_LR_C`).
         let mut items = Vec::new();
+        let mut equipped = Vec::new();
         let mut item_world_ids = Vec::new();
         for id in world.objects().iter_ids() {
             if !world.objects().is_active(id) {
@@ -1836,9 +1839,6 @@ impl GameplayWorld {
                 continue;
             };
             let cls = world.names().resolve(cls_ref);
-            if !crate::cdo_compiler::is_item_like_class_name(&cls) {
-                continue;
-            }
             if world.objects().get_bool(id, world.names(), "bIsEngram") == Some(true) {
                 continue;
             }
@@ -1857,6 +1857,13 @@ impl GameplayWorld {
             if !(by_owner_prop || by_outer || by_owner_ref) {
                 continue;
             }
+            // Skip the inventory component itself if it carries `OpenArkOwnerSteamId`.
+            if existing_inv_id == Some(id)
+                || crate::cdo_compiler::stem_has_token(&cls, "primalinventory")
+                || crate::cdo_compiler::is_player_pawn_class_name(&cls)
+            {
+                continue;
+            }
             let qty = world
                 .objects()
                 .get_u32(id, world.names(), "ItemQuantity")
@@ -1872,6 +1879,11 @@ impl GameplayWorld {
                 .get_i32(id, world.names(), "SlotIndex")
                 .filter(|&s| (0..10).contains(&s))
                 .map(|s| s as u8);
+            let is_equipped = world.objects().get_bool(id, world.names(), "bEquippedItem") == Some(true);
+            let saved_dur_frac = world
+                .objects()
+                .get_f32(id, world.names(), "SavedDurability")
+                .filter(|v| v.is_finite() && *v >= 0.0);
             let mut item = make_survival_item(saved_id, &cls, qty);
             item.max_stack = item.max_stack.max(qty);
             if let Some(dur) = world.objects().get_f32(id, world.names(), "ItemDurability") {
@@ -1882,8 +1894,12 @@ impl GameplayWorld {
                 mark_item_default_durability(&mut item, &cls);
             }
             populate_item_quality_and_stats_from_world(world, id, &mut item);
-            item_world_ids.push((item.id, id));
-            items.push((item, slot));
+            if is_equipped {
+                equipped.push((item, id, saved_dur_frac));
+            } else {
+                item_world_ids.push((item.id, id));
+                items.push((item, slot, saved_dur_frac));
+            }
         }
 
         let extra_level = profile.and_then(ArkProfile::extra_character_level).unwrap_or(0);
@@ -1908,6 +1924,7 @@ impl GameplayWorld {
             engram_points_remaining: (total_ep - purchased_ep).max(0),
             unlocked_engrams,
             items,
+            equipped,
             item_world_ids,
         })
     }
@@ -2054,7 +2071,7 @@ impl GameplayWorld {
             unlocked_engrams = r.unlocked_engrams.clone();
             engram_points_remaining = r.engram_points_remaining;
             let global_spoil = self.rules.global_spoiling_time_multiplier;
-            for (idx, (item, slot)) in r.items.iter().enumerate() {
+            for (idx, (item, slot, saved_dur_frac)) in r.items.iter().enumerate() {
                 if item.id >= self.next_live_item_id {
                     self.next_live_item_id = item.id.wrapping_add(1);
                 }
@@ -2062,6 +2079,12 @@ impl GameplayWorld {
                 let mut item = item.clone();
                 self.apply_item_cdo_facts(&mut item);
                 self.reconcile_restored_item_durability(&mut item);
+                if let Some(frac) = *saved_dur_frac
+                    && item.uses_durability
+                    && item.max_durability > 0.0
+                {
+                    item.durability = (frac.clamp(0.0, 1.0) * item.max_durability).clamp(0.0, item.max_durability);
+                }
                 let before = inventory.items.len();
                 let _ = inventory.add_item(item.clone(), global_spoil);
                 let live_id = if inventory.items.len() > before {
@@ -2075,6 +2098,22 @@ impl GameplayWorld {
                 if let Some(s) = *slot {
                     hotbar_slots.insert(live_id, s);
                 }
+            }
+            for (item, obj_id, saved_dur_frac) in &r.equipped {
+                if item.id >= self.next_live_item_id {
+                    self.next_live_item_id = item.id.wrapping_add(1);
+                }
+                let mut item = item.clone();
+                self.apply_item_cdo_facts(&mut item);
+                self.reconcile_restored_item_durability(&mut item);
+                if let Some(frac) = *saved_dur_frac
+                    && item.uses_durability
+                    && item.max_durability > 0.0
+                {
+                    item.durability = (frac.clamp(0.0, 1.0) * item.max_durability).clamp(0.0, item.max_durability);
+                }
+                item_world_ids.insert(item.id, *obj_id);
+                inventory.equipped.push(item);
             }
         }
 
@@ -2218,7 +2257,7 @@ impl GameplayWorld {
         let sid_str = p.steam_id.to_string();
         let inv_id = p.world_inventory_id;
         let mut kept_world_ids = std::collections::HashSet::new();
-        for item in &p.inventory.items {
+        for item in p.inventory.items.iter().chain(p.inventory.equipped.iter()) {
             if let Some(&existing_id) = p.item_world_ids.get(&item.id)
                 && world.objects().is_active(existing_id)
             {
