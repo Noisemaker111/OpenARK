@@ -1395,18 +1395,13 @@ fn bind_bpvm_from_runtime(
                 .next()
                 .unwrap_or(&lower)
                 .trim_end_matches(".uasset");
-            if stem.contains("functionlibrary")
-                || stem.contains("funclib")
-                || stem.contains("bplibrary")
-                || stem.contains("globalfunctions")
-                || stem.contains("singleton")
-                || stem.ends_with("cca")
-                || stem.contains("cca_")
-            {
-                let is_singleton = (stem.contains("singleton") || stem.ends_with("cca") || stem.contains("cca_"))
-                    && !stem.contains("buff")
-                    && !stem.contains("widget")
-                    && !stem.contains("ui");
+            let is_func_lib = crate::cdo_compiler::name_has_any_token(
+                stem,
+                &["functionlibrary", "funclib", "bplibrary", "globalfunctions", "singleton", "cca"],
+            );
+            if is_func_lib {
+                let is_singleton = crate::cdo_compiler::name_has_any_token(stem, &["singleton", "cca"])
+                    && !crate::cdo_compiler::name_has_any_token(stem, &["buff", "widget", "ui"]);
                 enqueue(&mut queue, entry.virtual_path.clone(), is_singleton);
             }
         }
@@ -1571,18 +1566,20 @@ fn extract_bp_dependency_packages(pkg: &Package) -> Vec<String> {
 fn is_non_script_asset_path(vpath: &str) -> bool {
     let lower = vpath.to_ascii_lowercase();
     const SKIP_DIRS: &[&str] = &[
-        "/materials/",
-        "/textures/",
-        "/meshes/",
-        "/animations/",
-        "/audio/",
-        "/sounds/",
-        "/icons/",
-        "/particles/",
-        "/effects/",
-        "/fx/",
+        "materials",
+        "textures",
+        "meshes",
+        "animations",
+        "audio",
+        "sounds",
+        "icons",
+        "particles",
+        "effects",
+        "fx",
     ];
-    SKIP_DIRS.iter().any(|d| lower.contains(d))
+    SKIP_DIRS
+        .iter()
+        .any(|d| crate::cdo_compiler::name_has_token(&lower, d))
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -1660,7 +1657,7 @@ fn collect_umap_player_starts(pkg: &Package, bytes: &[u8], out: &mut Vec<[f32; 3
         let Some(cls_name) = pkg_obj_name(pkg, exp.class) else {
             continue;
         };
-        if cls_name.to_ascii_lowercase().contains("playerstart") {
+        if crate::cdo_compiler::name_has_token(&cls_name, "playerstart") {
             player_start_exports.insert((ei + 1) as i32);
         }
     }
@@ -1788,8 +1785,7 @@ fn resolve_cooked_world_classes_and_stasis(
             stasis_loaded += 1;
         }
         if info.kind_override == Some(ObjectKind::Dino)
-            || lower.contains("character_bp")
-            || lower.contains("dino")
+            || crate::cdo_compiler::name_has_any_token(&lower, &["character_bp", "dino"])
         {
             let is_flyer = info.is_flyer.unwrap_or(false);
             let is_water = info.is_water.unwrap_or(false);
@@ -2001,11 +1997,10 @@ fn resolve_cooked_class_chain(
                         // (`Basilosaurus`), `NonViolent`, or `Carnivore_Water_PlayerOrTamed`
                         // (`Angler`, `Eel`, `Salmon`) do not hunt wild dinos even when
                         // `bIsCarnivore` is true.
-                        if tl.contains("herbivore")
-                            || tl.contains("nonviolent")
-                            || tl.contains("playerortamed")
-                            || tl.contains("playeronly")
-                        {
+                        if crate::cdo_compiler::name_has_any_token(
+                            &tl,
+                            &["herbivore", "nonviolent", "playerortamed", "playeronly"],
+                        ) {
                             suppress_wild_hunting = true;
                         }
                     }
@@ -2041,7 +2036,7 @@ fn resolve_cooked_class_chain(
 
         // Read cooked `DinoDropInventoryComponent_*` / `MyInventoryComponent` subobjects
         // (`UPrimalInventoryComponent.c:1736,4956`): check `bPreventDropInventoryDeposit`.
-        if exp_cls.to_ascii_lowercase().contains("inventory")
+        if crate::cdo_compiler::name_has_token(&exp_cls, "inventory")
             && let Ok(data) = pkg.export_data(&bytes, exp)
             && let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags)
             && let Some(props) = body.props
@@ -2059,7 +2054,7 @@ fn resolve_cooked_class_chain(
 
         // Read cooked `CharacterMovementComponent` (`CharMoveComp`) speeds.
         if (exp_name.eq_ignore_ascii_case("CharMoveComp")
-            || exp_cls.to_ascii_lowercase().contains("movement"))
+            || crate::cdo_compiler::name_has_token(&exp_cls, "movement"))
             && let Ok(data) = pkg.export_data(&bytes, exp)
             && let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags)
             && let Some(props) = body.props
@@ -2203,18 +2198,23 @@ fn extract_cooked_world_spawners(
             }
             let file_name = lower.rsplit('/').next().unwrap_or(&lower);
             if (file_name == persistent_file
-                || lower.contains("supplydrop")
-                || lower.contains("supplycrate")
-                || lower.contains("supply_crate")
-                || lower.contains("dinospawn")
-                || lower.contains("pgs_explorernotes")
-                || lower.contains("pgs_dinos")
-                || lower.contains("cave")
-                || lower.contains("cavern")
-                || lower.contains("dungeon")
-                || lower.contains("obelisk")
-                || lower.contains("crater_forest")
-                || lower.contains("_underwater"))
+                || crate::cdo_compiler::name_has_any_token(
+                    &lower,
+                    &[
+                        "supplydrop",
+                        "supplycrate",
+                        "supply_crate",
+                        "dinospawn",
+                        "pgs_explorernotes",
+                        "pgs_dinos",
+                        "cave",
+                        "cavern",
+                        "dungeon",
+                        "obelisk",
+                        "crater_forest",
+                        "underwater",
+                    ],
+                ))
                 && seen.insert(lower)
             {
                 candidate_umaps.push(entry.virtual_path.clone());
@@ -2251,7 +2251,7 @@ fn extract_cooked_world_spawners(
         let mut bee_points: Vec<[f32; 3]> = Vec::new();
         for (ei, exp) in pkg.exports.iter().enumerate() {
             let cls_name = pkg_obj_name(&pkg, exp.class).unwrap_or_default();
-            if !(cls_name.contains("Component") || cls_name.contains("Scene")) {
+            if !crate::cdo_compiler::name_has_any_token(&cls_name, &["component", "scene"]) {
                 continue;
             }
             let Ok(data) = pkg.export_data(&bytes, exp) else {
@@ -2271,7 +2271,7 @@ fn extract_cooked_world_spawners(
                         actor_locs.entry(exp.outer).or_insert(loc);
                         if let Some(outer_exp) = pkg.exports.get((exp.outer - 1) as usize) {
                             let oname = pkg.name(outer_exp.object_name).to_ascii_lowercase();
-                            if oname.contains("_bee") {
+                            if crate::cdo_compiler::name_has_token(&oname, "bee") {
                                 bee_points.push(loc);
                             }
                         }
@@ -2289,7 +2289,7 @@ fn extract_cooked_world_spawners(
             let cls_name = pkg_obj_name(&pkg, exp.class).unwrap_or_default();
             let obj_name = pkg.name(exp.object_name);
 
-            if cls_name.contains("SupplyCrateSpawningVolume") {
+            if crate::cdo_compiler::name_has_token(&cls_name, "SupplyCrateSpawningVolume") {
                 let Ok(data) = pkg.export_data(&bytes, exp) else {
                     continue;
                 };
@@ -2359,7 +2359,7 @@ fn extract_cooked_world_spawners(
                                 for f in &sp.props {
                                     if let PkgValue::Object(ref_idx) = f.value
                                         && let Some(cn) = pkg_obj_name(&pkg, ref_idx)
-                                        && (cn.contains("SupplyCrate") || cn.contains("ArtifactCrate"))
+                                        && crate::cdo_compiler::name_has_any_token(&cn, &["supplycrate", "artifactcrate"])
                                     {
                                         crate_classes.push(cn);
                                     }
@@ -2380,24 +2380,18 @@ fn extract_cooked_world_spawners(
                     spawn_points.push(loc);
                 }
                 let lower_name = obj_name.to_ascii_lowercase();
-                let is_artifact = lower_name.contains("artifact")
+                let is_artifact = crate::cdo_compiler::name_has_token(&lower_name, "artifact")
                     || crate_classes
                         .iter()
-                        .any(|c| c.to_ascii_lowercase().contains("artifact"));
+                        .any(|c| crate::cdo_compiler::name_has_token(c, "artifact"));
                 let instantaneous = is_artifact
                     || delay_first_max <= 2.5
-                    || lower_name.contains("cave")
-                    || lower_name.contains("dungeon")
-                    || lower_name.contains("underwater")
+                    || crate::cdo_compiler::name_has_any_token(&lower_name, &["cave", "dungeon", "underwater"])
                     || crate_classes.iter().any(|c| {
-                        let cl = c.to_ascii_lowercase();
-                        cl.contains("cave")
-                            || cl.contains("dungeon")
-                            || cl.contains("instant")
-                            || cl.contains("space")
-                            || cl.contains("chest")
-                            || cl.contains("dam")
-                            || cl.contains("ocean")
+                        crate::cdo_compiler::name_has_any_token(
+                            c,
+                            &["cave", "dungeon", "instant", "space", "chest", "dam", "ocean"],
+                        )
                     });
                 crate_volumes.push(SupplyCrateVolumeSpec {
                     volume_name: obj_name,
@@ -2411,7 +2405,7 @@ fn extract_cooked_world_spawners(
                     is_artifact,
                     spawn_points,
                 });
-            } else if cls_name.contains("HordeCrateManager") {
+            } else if crate::cdo_compiler::name_has_token(&cls_name, "HordeCrateManager") {
                 // Extinction `AHordeCrateManager` (`HordeCrateManager_Extinction_C` in
                 // `Ext_SupplyCrates.umap`): periodically deploys Orbital Supply Drops (OSDs)
                 // descending from orbit (~800 km / 27,500 cm/s over ~29 s).
@@ -2432,7 +2426,7 @@ fn extract_cooked_world_spawners(
                     is_artifact: false,
                     spawn_points: vec![pt],
                 });
-            } else if cls_name.contains("NPCZoneManager") {
+            } else if crate::cdo_compiler::name_has_token(&cls_name, "NPCZoneManager") {
                 let Ok(data) = pkg.export_data(&bytes, exp) else {
                     continue;
                 };
@@ -2496,7 +2490,8 @@ fn extract_cooked_world_spawners(
 
                 let lower_name = obj_name.to_ascii_lowercase();
                 let lower_cont = container_name.to_ascii_lowercase();
-                let is_bee_zone = lower_name.contains("bee") || lower_cont.contains("bee");
+                let is_bee_zone = crate::cdo_compiler::name_has_token(&lower_name, "bee")
+                    || crate::cdo_compiler::name_has_token(&lower_cont, "bee");
                 let loc = zone_loc.unwrap_or_else(|| {
                     if is_bee_zone && !bee_points.is_empty() {
                         let p = bee_points[bee_zone_idx % bee_points.len()];
@@ -2508,11 +2503,11 @@ fn extract_cooked_world_spawners(
                 });
                 let spawn_class = if is_bee_zone {
                     "Bee_Queen_Character_BP_C".to_string()
-                } else if lower_cont.contains("water") || lower_cont.contains("ocean") {
+                } else if crate::cdo_compiler::name_has_any_token(&lower_cont, &["water", "ocean"]) {
                     "Coel_Character_BP_C".to_string()
-                } else if lower_cont.contains("cave") {
+                } else if crate::cdo_compiler::name_has_token(&lower_cont, "cave") {
                     "SpiderS_Character_BP_C".to_string()
-                } else if lower_cont.contains("beaver") {
+                } else if crate::cdo_compiler::name_has_token(&lower_cont, "beaver") {
                     "Beaver_Character_BP_C".to_string()
                 } else {
                     "Dodo_Character_BP_C".to_string()

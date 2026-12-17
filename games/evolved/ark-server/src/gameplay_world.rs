@@ -199,101 +199,20 @@ pub enum HarvestNodeKind {
 /// Classifies one cooked instanced mesh path into a harvestable node kind, or
 /// `None` for purely decorative meshes (grass tufts, debris, non-harvest props).
 pub fn classify_harvest_mesh(mesh_path: &str) -> Option<HarvestNodeKind> {
-    let l = mesh_path.to_ascii_lowercase();
-    let has = |needles: &[&str]| needles.iter().any(|n| l.contains(n));
-    if has(&[
-        "crystal",
-        "obsidian",
-        "metalrock",
-        "metal_rock",
-        "ore",
-        "richmetal",
-        "oilrock",
-        "oilnode",
-        "silica",
-    ]) {
-        return Some(HarvestNodeKind::OreRock);
+    match crate::cdo_compiler::harvest_mesh_word_kind(mesh_path) {
+        crate::cdo_compiler::HarvestMeshKind::OreRock => Some(HarvestNodeKind::OreRock),
+        crate::cdo_compiler::HarvestMeshKind::Rock => Some(HarvestNodeKind::Rock),
+        crate::cdo_compiler::HarvestMeshKind::Tree => Some(HarvestNodeKind::Tree),
+        crate::cdo_compiler::HarvestMeshKind::Bush => Some(HarvestNodeKind::Bush),
+        crate::cdo_compiler::HarvestMeshKind::None => None,
     }
-    if has(&[
-        "rock",
-        "boulder",
-        "stonechunk",
-        "bigstone",
-        "pebble",
-        "stone",
-        "cliffrock",
-        "riverrock",
-        "smallrock",
-        "medrock",
-        "rocksm",
-        "rock_sm",
-    ]) {
-        return Some(HarvestNodeKind::Rock);
-    }
-    if has(&[
-        "tree",
-        "palm",
-        "redwood",
-        "driftwood",
-        "mangrove",
-        "stump",
-        "trunk",
-        "bamboo",
-        "cypress",
-        "pine",
-        "sequoia",
-        "bananatree",
-        "log_sm",
-        "fallenlog",
-        "sm_stump",
-        "trunklanded",
-    ]) {
-        return Some(HarvestNodeKind::Tree);
-    }
-    if has(&[
-        "bush",
-        "fern",
-        "berry",
-        "bramble",
-        "shrub",
-        "plant0",
-        "bananaplant",
-        "zamia",
-        "thimbleberry",
-        "cattail",
-        "rhododendron",
-        "foliage",
-        "undergrowth",
-        "weed",
-        "palmfrond",
-        "grass_bush",
-    ]) {
-        return Some(HarvestNodeKind::Bush);
-    }
-    None
 }
 
 /// Harvestable swing damage a tool deals to a foliage node per swing (fists = 1.0x).
+/// Cooked `WeaponTemplate` CDO values are used by `GameplayWorld` when content is mounted;
+/// this free function preserves the exact class-stem fallback table for headless callers.
 pub fn harvest_tool_efficiency(equipped_class: Option<&str>) -> f32 {
-    let Some(class) = equipped_class.filter(|c| !c.trim().is_empty()) else {
-        return 1.0;
-    };
-    let l = class.to_ascii_lowercase();
-    if l.contains("chainsaw") {
-        3.5
-    } else if l.contains("metalpick") {
-        3.0
-    } else if l.contains("metalhatchet") {
-        2.5
-    } else if l.contains("stonepick") {
-        2.0
-    } else if l.contains("stonehatchet") {
-        1.6
-    } else if l.contains("pike") || l.contains("spear") {
-        1.2
-    } else {
-        1.0
-    }
+    crate::cdo_compiler::fallback_harvest_tool_efficiency(equipped_class)
 }
 
 /// One harvestable cooked `.umap` foliage/rock instance with depleting health.
@@ -645,127 +564,41 @@ pub struct DinoClassification {
 /// into stock temperament + habitat. Lists are deliberately conservative: only species
 /// known to actively hunt in ASE are `Carnivore`; everything unknown is `Passive`.
 pub fn classify_wild_dino(class_name: &str) -> DinoClassification {
-    let l = class_name.to_ascii_lowercase();
-    let has = |needles: &[&str]| needles.iter().any(|n| l.contains(n));
-
-    // --- Aquatic (fully submerged; never ground-snapped onto land) ---
-    if has(&[
-        "megalodon", "mosasaur", "plesiosaur", "anglerfish", "piranha", "prehistoricshark",
-        "shark",
-    ]) {
-        return DinoClassification {
-            temperament: DinoTemperament::Carnivore,
-            habitat: DinoHabitat::Aquatic,
-        };
-    }
-    if has(&[
-        "coel", "salmon", "trilobite", "euryp", "leedsichthys", "cnidaria", "jellyfish",
-        "dunkleosteus", "ichthyo", "mantis_shrimp", "mantisshrimp",
-    ]) {
-        return DinoClassification {
-            temperament: DinoTemperament::Passive,
-            habitat: DinoHabitat::Aquatic,
-        };
-    }
-    if has(&["basilosaurus", "titanoboa"]) {
-        return DinoClassification {
-            temperament: DinoTemperament::HerbivoreDefensive,
-            habitat: DinoHabitat::Aquatic,
-        };
-    }
-
-    // --- Amphibious ---
-    if has(&[
-        "spino", "baryonyx", "sarco", "kapro", "deinosuchus", "carcharodontosaurus",
-    ]) {
-        return DinoClassification {
-            temperament: DinoTemperament::Carnivore,
-            habitat: DinoHabitat::Amphibious,
-        };
-    }
-    if has(&["beelzebufo", "diplocaulus", "salamander"]) {
-        return DinoClassification {
-            temperament: DinoTemperament::Passive,
-            habitat: DinoHabitat::Amphibious,
-        };
-    }
-
-    // --- Flyers ---
-    let flyer_habitat = DinoHabitat::Flyer {
-        min_alt_cm: DEFAULT_FLYER_MIN_ALT_CM,
-        max_alt_cm: DEFAULT_FLYER_MAX_ALT_CM,
-    };
-    if has(&["wyvern", "griffin", "phoenix"]) {
-        return DinoClassification {
-            temperament: DinoTemperament::Carnivore,
-            habitat: flyer_habitat,
-        };
-    }
-    if has(&["argentavis", "dimorphodon"]) {
-        return DinoClassification {
-            temperament: DinoTemperament::HerbivoreDefensive,
-            habitat: flyer_habitat,
-        };
-    }
-    if has(&[
-        "ptero", "pteranodon", "quetzal", "tapejara", "pelagornis", "tropeognathus",
-        "ichthyornis", "hesperornis", "dragonfly", "flyingant", "moth",
-    ]) {
-        return DinoClassification {
-            temperament: DinoTemperament::Passive,
-            habitat: flyer_habitat,
-        };
-    }
-
-    // --- Land carnivores (known ASE hunters only) ---
-    if has(&[
-        "rex", "tyrannosaurus", "carno", "raptor", "allo", "abelisaurus", "yuty", "yutyrannus",
-        "troodon", "deinonychus", "compy", "compsognathus", "dilo", "dilophosaurus",
-        "terror", "phorusrhacos", "thylacoleo", "sabertooth", "direwolf", "hyenadon",
-        "hyaenodon", "microraptor", "ceratosaurus", "concavenator", "megalosaurus", "shadowmane",
-        "andrewsarchus", "fenrir", "giganotosaurus", "carcha",
-    ]) {
-        return DinoClassification {
-            temperament: DinoTemperament::Carnivore,
-            habitat: DinoHabitat::Land,
-        };
-    }
-
-    // --- Neutral/defensive herbivores & omnivores (fight back only when attacked) ---
-    if has(&[
-        "trike", "triceratops", "pachyrhino", "stego", "bronto", "sauropod", "ankylo",
-        "pachycephalosaurus", "rhino", "mammoth", "therizino", "direbear", "bear", "deinotherium",
-        "castoroides", "moschops",
-    ]) {
-        return DinoClassification {
-            temperament: DinoTemperament::HerbivoreDefensive,
-            habitat: DinoHabitat::Land,
-        };
-    }
-
-    // --- Fleeing herbivores / small passive creatures ---
-    if has(&[
-        "dodo", "para", "phiomia", "pegomastax", "lystro", "mesopithecus", "ovis", "sheep",
-        "kairuku", "giganto", "procoptodon", "purlovia", "carbonemys", "turtle", "ant_", "flying_ant",
-        "titanomyrma", "bee", "bunny", "rabbit",
-    ]) {
-        // Turtles and bees are passive wanderers, not fleeing prey; both still use the
-        // non-aggro flee config, which is behaviorally identical at desire 0.
-        let temperament = if has(&["carbonemys", "turtle", "bee"]) {
-            DinoTemperament::Passive
-        } else {
-            DinoTemperament::HerbivoreFlee
-        };
-        return DinoClassification {
-            temperament,
-            habitat: DinoHabitat::Land,
-        };
-    }
-
-    // Unknown species: passive wanderer, never an invented carnivore.
+    let profile = crate::cdo_compiler::fallback_species_profile(class_name);
     DinoClassification {
-        temperament: DinoTemperament::Passive,
-        habitat: DinoHabitat::Land,
+        temperament: profile.temperament,
+        habitat: profile.habitat,
+    }
+}
+
+impl GameplayWorld {
+    /// Classifies a dino Blueprint using compiled cooked species CDO flags when content is
+    /// mounted (exact class-stem fallback otherwise).
+    pub fn classify_wild_dino_class(&mut self, class_name: &str) -> DinoClassification {
+        let fallback = classify_wild_dino(class_name);
+        let Some(cooked) = self.cdos.compile_species(class_name) else {
+            return fallback;
+        };
+        let mut habitat = fallback.habitat;
+        if cooked.facts.is_flyer_dino && !matches!(habitat, DinoHabitat::Flyer { .. }) {
+            habitat = DinoHabitat::Flyer {
+                min_alt_cm: DEFAULT_FLYER_MIN_ALT_CM,
+                max_alt_cm: DEFAULT_FLYER_MAX_ALT_CM,
+            };
+        } else if cooked.facts.is_water_dino
+            && !matches!(
+                habitat,
+                DinoHabitat::Aquatic | DinoHabitat::Amphibious | DinoHabitat::Flyer { .. }
+            )
+        {
+            habitat = DinoHabitat::Aquatic;
+        }
+        let temperament = if cooked.b_is_carnivore && fallback.temperament != DinoTemperament::Carnivore {
+            DinoTemperament::Carnivore
+        } else {
+            fallback.temperament
+        };
+        DinoClassification { temperament, habitat }
     }
 }
 
@@ -870,7 +703,7 @@ impl SupplyCrateVolumeSpec {
             && self
                 .crate_classes
                 .iter()
-                .any(|c| c.to_ascii_lowercase().contains("horde"))
+                .any(|c| crate::cdo_compiler::name_has_token(c, "horde"))
     }
 
     /// True when this volume spawns Aberration surface drops (`NE_Surface_SupplyDrop`,
@@ -878,12 +711,11 @@ impl SupplyCrateVolumeSpec {
     /// which `AberrationDayCycle_C::BPAllowSpawningCrate` (`ASupplyCrateSpawningVolume.c:532`)
     /// blocks while the surface is burning during daytime.
     pub fn is_aberration_surface_drop(&self) -> bool {
-        let vl = self.volume_name.to_ascii_lowercase();
-        vl.contains("surface_supplydrop")
+        crate::cdo_compiler::name_has_token(&self.volume_name, "surface_supplydrop")
             || self
                 .crate_classes
                 .iter()
-                .any(|c| c.to_ascii_lowercase().contains("aberrant_surface"))
+                .any(|c| crate::cdo_compiler::name_has_token(c, "aberrant_surface"))
     }
 }
 
@@ -1013,6 +845,10 @@ pub struct GameplayWorld {
     /// Kismet Blueprint bytecode VM + full native C++ thunk host (`ark-bp-thunks`).
     pub bp_host: ArkNativeHost,
     pub bp_vm: Vm,
+    /// Unified cooked-`.uasset` CDO registry (Convert-Once Track 2): compiles typed
+    /// item/structure/foliage/species facts lazily and routes classification through
+    /// typed enums / exact class-stem fallbacks instead of substring heuristics.
+    pub cdos: crate::cdo_compiler::CdoRegistry,
     /// Cooked item CDO cache (Stage 150-A): real `BaseItemWeight` / stack caps /
     /// crafting requirements per item class, resolved lazily from `content_dir`
     /// (zero boot-time crawl). Falls back to spec fallback weights when unmounted.
@@ -1103,6 +939,7 @@ impl GameplayWorld {
             tribe_files: HashMap::new(),
             bp_host,
             bp_vm: Vm::new(),
+            cdos: crate::cdo_compiler::CdoRegistry::new(),
             item_cdos: crate::item_cdo::ItemCdoCache::new(),
             world_cdos: crate::world_cdo::WorldCdoCache::new(),
             foliage: FoliageHarvestIndex::new(),
@@ -1139,8 +976,11 @@ impl GameplayWorld {
         self.item_cdos
             .set_roots(content_roots.clone(), mod_roots.clone());
         self.item_cdos.set_stem_to_vpath(stem_to_vpath.clone());
-        self.world_cdos.set_roots(content_roots, mod_roots);
-        self.world_cdos.set_stem_to_vpath(stem_to_vpath);
+        self.world_cdos.set_roots(content_roots.clone(), mod_roots.clone());
+        self.world_cdos.set_stem_to_vpath(stem_to_vpath.clone());
+        self.cdos.set_roots(content_roots.clone(), mod_roots.clone());
+        self.cdos.set_stem_to_vpath(stem_to_vpath.clone());
+        crate::cdo_compiler::register_global_context(content_roots, mod_roots, stem_to_vpath);
     }
 
     /// Replaces the harvestable foliage index from cooked `.umap` instances
@@ -1153,13 +993,20 @@ impl GameplayWorld {
     /// created, given, harvested, or crafted; unmounted content keeps the
     /// spec fallback values baked in by [`make_survival_item`].
     pub fn apply_item_cdo_facts(&mut self, item: &mut PrimalItem) {
-        if let Some(facts) = self.item_cdos.item_cdo_facts(&item.class_name) {
+        if let Some(facts) = self.cdos.compile_item(&item.class_name) {
             if facts.base_item_weight > 0.0 {
                 item.base_weight = facts.base_item_weight;
             }
             if facts.max_item_quantity > 0 {
                 item.max_stack = facts.max_item_quantity as u32;
             }
+            if facts.spoiling_time > 0.0 {
+                item.base_spoiling_time = facts.spoiling_time;
+            }
+            if let Some(into) = &facts.spoils_into {
+                item.spoils_into = Some(into.clone());
+            }
+            item.is_engram = facts.is_engram;
         }
     }
 
@@ -1177,7 +1024,7 @@ impl GameplayWorld {
     /// carry bogus durability, while durable items keep any saved partial durability and align
     /// `max_durability` with the cooked CDO default so `DefaultPack<float>` matches the client.
     fn reconcile_restored_item_durability(&mut self, item: &mut PrimalItem) {
-        let Some(facts) = self.world_cdos.item_durability(&item.class_name) else {
+        let Some(facts) = self.cdos.compile_item(&item.class_name) else {
             return;
         };
         let heuristic = item_class_uses_durability(&item.class_name);
@@ -1205,7 +1052,7 @@ impl GameplayWorld {
     /// Applies cooked item CDO durability (`bUseItemDurability` / `ItemDurability`) to a
     /// freshly created item (full durability); unmounted content keeps the class fallback.
     fn apply_cooked_item_durability_full(&mut self, item: &mut PrimalItem) {
-        let Some(facts) = self.world_cdos.item_durability(&item.class_name) else {
+        let Some(facts) = self.cdos.compile_item(&item.class_name) else {
             return;
         };
         let heuristic = item_class_uses_durability(&item.class_name);
@@ -1275,19 +1122,19 @@ impl GameplayWorld {
                 continue;
             };
             let lower = world.names().resolve(cls_ref).to_ascii_lowercase();
-            if !linked_day_cycle && lower.contains("daycyclemanager") {
+            if !linked_day_cycle && crate::cdo_compiler::name_has_token(&lower, "daycyclemanager") {
                 self.bp_host.vm_to_world.insert(self.bp_host.singleton_day_cycle, id);
                 self.bp_host.world_to_vm.insert(id, self.bp_host.singleton_day_cycle);
                 linked_day_cycle = true;
-            } else if !linked_game_state && lower.contains("gamestate") {
+            } else if !linked_game_state && crate::cdo_compiler::name_has_token(&lower, "gamestate") {
                 self.bp_host.vm_to_world.insert(self.bp_host.singleton_game_state, id);
                 self.bp_host.world_to_vm.insert(id, self.bp_host.singleton_game_state);
                 linked_game_state = true;
-            } else if !linked_game_mode && lower.contains("gamemode") {
+            } else if !linked_game_mode && crate::cdo_compiler::name_has_token(&lower, "gamemode") {
                 self.bp_host.vm_to_world.insert(self.bp_host.singleton_game_mode, id);
                 self.bp_host.world_to_vm.insert(id, self.bp_host.singleton_game_mode);
                 linked_game_mode = true;
-            } else if !linked_world_settings && lower.contains("worldsettings") {
+            } else if !linked_world_settings && crate::cdo_compiler::name_has_token(&lower, "worldsettings") {
                 self.bp_host.vm_to_world.insert(self.bp_host.singleton_world_settings, id);
                 self.bp_host.world_to_vm.insert(id, self.bp_host.singleton_world_settings);
                 linked_world_settings = true;
@@ -1511,10 +1358,7 @@ impl GameplayWorld {
                         || world
                             .objects()
                             .class_of(child)
-                            .map(|c| {
-                                let cl = world.names().resolve(c).to_ascii_lowercase();
-                                cl.contains("characterstatus") || cl.contains("dinocharacterstatus")
-                            })
+                            .map(|c| crate::cdo_compiler::is_status_component_class_name(&world.names().resolve(c)))
                             .unwrap_or(false);
                     if is_status {
                         status_owner_species.insert(child, (dino_cls.clone(), tamed));
@@ -1538,9 +1382,10 @@ impl GameplayWorld {
         let mut orphaned_horde_walls: Vec<ObjectId> = Vec::new();
         let has_active_horde_event = all_ids.iter().any(|&id| {
             world.objects().class_of(id).is_some_and(|c| {
-                let cl = world.names().resolve(c).to_ascii_lowercase();
-                (cl.contains("elementnode_") || cl.contains("supplycrate_base_horde"))
-                    && cl.contains("horde")
+                let cl = world.names().resolve(c);
+                (crate::cdo_compiler::stem_has_token(&cl, "elementnode")
+                    || crate::cdo_compiler::stem_has_token(&cl, "supplycrate_base_horde"))
+                    && crate::cdo_compiler::stem_has_token(&cl, "horde")
             })
         });
 
@@ -1572,7 +1417,7 @@ impl GameplayWorld {
                     } else {
                         TargetingTeam::Wild(1)
                     };
-                    let classification = classify_wild_dino(&class_name);
+                    let classification = self.classify_wild_dino_class(&class_name);
                     let is_herbivore_flee =
                         classification.temperament == DinoTemperament::HerbivoreFlee;
                     if is_tamed {
@@ -1590,7 +1435,7 @@ impl GameplayWorld {
                     let is_land_walker = !is_tamed
                         && classification.habitat == DinoHabitat::Land
                         && (cooked_flags & (DINO_FLAG_FLYER | DINO_FLAG_WATER)) == 0
-                        && !lower.contains("bee_queen");
+                        && !crate::cdo_compiler::stem_has_token(&class_name, "bee_queen");
                     // All dinos start stasised at boot (0 players) matching stock ARK
                     // `AWorldSettings::ShouldStasis`; waking around players registers their
                     // `TickScheduler` function and materializes `DinoAIController` lazily.
@@ -1629,10 +1474,13 @@ impl GameplayWorld {
                         continue;
                     }
                     let loc = world.objects().location_of(id).unwrap_or([0.0; 6]);
-                    let mat = infer_structure_material(&lower);
-                    let is_foundation = lower.contains("floor")
-                        || lower.contains("foundation")
-                        || lower.contains("pillar");
+                    let (mat, is_foundation) = {
+                        let sfacts = self
+                            .cdos
+                            .compile_structure(&class_name)
+                            .unwrap_or_else(|| crate::cdo_compiler::CompiledStructureCdo::fallback(&class_name));
+                        (sfacts.structure_material, sfacts.is_foundation())
+                    };
                     let team = world
                         .objects()
                         .get_i32(id, world.names(), "TargetingTeam")
@@ -1696,7 +1544,7 @@ impl GameplayWorld {
                 }
                 ObjectKind::DinoStatus => {
                     let owner = status_owner_species.get(&id);
-                    let is_dino = owner.is_some() || lower.contains("dino");
+                    let is_dino = owner.is_some() || crate::cdo_compiler::stem_has_token(&class_name, "dino");
                     let is_tamed = owner.is_some_and(|(_, tamed)| *tamed);
                     let defaults = if is_dino {
                         if let Some((species_class, _)) = owner {
@@ -1750,15 +1598,7 @@ impl GameplayWorld {
                     report.status_components_hydrated += 1;
                 }
                 ObjectKind::Inventory => {
-                    let preset = if lower.contains("fridge") || lower.contains("refrigerator") {
-                        ContainerSpoilPreset::Refrigerator
-                    } else if lower.contains("preserving") {
-                        ContainerSpoilPreset::PreservingBin
-                    } else if lower.contains("dino") {
-                        ContainerSpoilPreset::TamedDino
-                    } else {
-                        ContainerSpoilPreset::PlayerOrGround
-                    };
+                    let preset = crate::cdo_compiler::container_spoil_preset(&class_name);
                     self.inventories
                         .insert(id, Inventory::new(300, 10_000.0, preset));
                     report.inventories_hydrated += 1;
@@ -1779,7 +1619,7 @@ impl GameplayWorld {
                     // Engine/character sub-components handled via parent actors.
                 }
                 ObjectKind::Actor | ObjectKind::Object => {
-                    if lower.contains("npczonemanager") {
+                    if crate::cdo_compiler::stem_has_token(&class_name, "npczonemanager") {
                         let mut zm = NpcZoneManager::new(24, 48);
                         zm.entries.push(NpcSpawnEntry::simple("Dodo_Character_BP_C", 1.0));
                         zm.entries.push(NpcSpawnEntry::simple("Para_Character_BP_C", 0.6));
@@ -1888,7 +1728,7 @@ impl GameplayWorld {
                 continue;
             };
             let cls = world.names().resolve(cls_ref);
-            if !cls.contains("PlayerPawn") {
+            if !crate::cdo_compiler::is_player_pawn_class_name(&cls) {
                 continue;
             }
             if world.objects().get_bool(id, world.names(), "bIsDead") == Some(true) {
@@ -1934,7 +1774,7 @@ impl GameplayWorld {
             let Some(cls_ref) = world.objects().class_of(id) else {
                 continue;
             };
-            if !world.names().resolve(cls_ref).contains("PrimalInventory") {
+            if !crate::cdo_compiler::stem_has_token(&world.names().resolve(cls_ref), "primalinventory") {
                 continue;
             }
             let owner_sid = world
@@ -1963,7 +1803,7 @@ impl GameplayWorld {
                 continue;
             };
             let cls = world.names().resolve(cls_ref);
-            if !cls.contains("PrimalItem") {
+            if !crate::cdo_compiler::is_item_like_class_name(&cls) {
                 continue;
             }
             if world.objects().get_bool(id, world.names(), "bIsEngram") == Some(true) {
@@ -2365,7 +2205,7 @@ impl GameplayWorld {
                     || !world
                         .objects()
                         .class_of(id)
-                        .is_some_and(|c| world.names().resolve(c).contains("PrimalItem"))
+                        .is_some_and(|c| crate::cdo_compiler::is_item_like_class_name(&world.names().resolve(c)))
                 {
                     return false;
                 }
@@ -2718,17 +2558,7 @@ impl GameplayWorld {
             .unwrap_or(u64::from(connection_id.max(1))) as i32;
 
         let is_rideable_class = |cls: &str| -> bool {
-            let l = cls.to_ascii_lowercase();
-            l.contains("para_")
-                || l.contains("trike_")
-                || l.contains("raptor_")
-                || l.contains("stego_")
-                || l.contains("phiomia_")
-                || l.contains("turtle_")
-                || l.contains("ptero_")
-                || l.contains("carno_")
-                || l.contains("rex_")
-                || l.contains("ankylo_")
+            crate::cdo_compiler::is_rideable_species_class_name(cls)
         };
 
         let chosen_id = if let Some(tid) = target_id
@@ -3430,9 +3260,9 @@ impl GameplayWorld {
             ],
         };
         for cand in candidates {
-            if let Some(facts) = self.world_cdos.harvest_entries(cand) {
+            if let Some(facts) = self.cdos.compile_foliage(cand) {
                 let yields: Vec<(String, f32)> = facts
-                    .entries
+                    .harvest_resource_entries
                     .iter()
                     .filter(|e| e.b_give_to_inventory)
                     .filter_map(|e| {
@@ -3463,17 +3293,18 @@ impl GameplayWorld {
         is_melee: bool,
     ) -> MeleeHarvestOutcome {
         let now = world.clock().world_time_seconds();
-        let tool_eff = self
+        let equipped_class = self
             .players
             .get(&connection_id)
-            .map(|p| {
-                harvest_tool_efficiency(
-                    p.equipped_item_id
-                        .and_then(|id| p.inventory.items.iter().find(|it| it.id == id))
-                        .map(|it| it.class_name.as_str()),
-                )
-            })
-            .unwrap_or(1.0);
+            .and_then(|p| {
+                p.equipped_item_id
+                    .and_then(|id| p.inventory.items.iter().find(|it| it.id == id))
+                    .map(|it| it.class_name.clone())
+            });
+        let tool_eff = match equipped_class.as_deref().filter(|c| !c.trim().is_empty()) {
+            Some(class) => self.cdos.compile_item_or_fallback(class).harvest_efficiency(),
+            None => 1.0,
+        };
         let mult = self.rules.harvest_amount_multiplier.max(1.0);
 
         let mut found_node: Option<usize> = None;
@@ -3662,17 +3493,18 @@ impl GameplayWorld {
         }
 
         let sid = self.alloc_structure_id();
-        let lower = structure_class.to_ascii_lowercase();
-        let mat = infer_structure_material(&lower);
-        let is_foundation = lower.contains("floor") || lower.contains("foundation") || lower.contains("pillar");
-        let max_hp = match mat {
+        let sfacts = self.cdos.compile_structure_or_fallback(structure_class);
+        let mat = sfacts.structure_material;
+        let is_foundation = sfacts.is_foundation();
+        let max_hp = sfacts.max_health.unwrap_or_else(|| match mat {
             StructureMaterial::Thatch => 1_600.0,
             StructureMaterial::Wood => 5_000.0,
             StructureMaterial::Stone => 10_000.0,
             StructureMaterial::Metal => 15_000.0,
             StructureMaterial::Tek => 25_000.0,
             StructureMaterial::Greenhouse => 100.0,
-        };
+        });
+        let has_inventory = sfacts.has_inventory();
         let world_time = world.clock().world_time_seconds();
         let world_id = world.spawn_actor(
             structure_class,
@@ -3699,16 +3531,14 @@ impl GameplayWorld {
         st.rotation = GpRotator::new(rotation[0], rotation[1], rotation[2]);
         st.was_placement_snapped = snapped;
         self.structures.insert(world_id, st);
-        if lower.contains("campfire")
-            || lower.contains("storage")
-            || lower.contains("mortar")
-            || lower.contains("forge")
-            || lower.contains("smithy")
-            || lower.contains("fabricator")
-        {
+        if has_inventory {
             self.inventories.insert(
                 world_id,
-                Inventory::new(30, 300.0, ContainerSpoilPreset::PlayerOrGround),
+                Inventory::new(
+                    sfacts.max_inventory_items.unwrap_or(30).max(1) as usize,
+                    300.0,
+                    sfacts.spoil_preset(),
+                ),
             );
         }
 
@@ -3904,18 +3734,18 @@ impl GameplayWorld {
                 continue;
             };
             let cls = world.names().resolve(cls_ref);
-            let lower = cls.to_ascii_lowercase();
-            if lower.contains("daycycle")
+            if crate::cdo_compiler::name_has_token(&cls, "daycycle")
                 && let Some(ct) = world.objects().get_f32(id, world.names(), "CurrentTime")
                 && ct.is_finite()
                 && ct >= 0.0
             {
                 self.day_time_s = f64::from(ct) % 86_400.0;
-            } else if (lower.contains("supplycrate") || lower.contains("artifactcrate"))
+            } else if crate::cdo_compiler::name_has_any_token(&cls, &["supplycrate", "artifactcrate"])
                 && let Some(loc) = world.objects().location_of(id)
             {
-                existing_crates.push((id, [loc[0], loc[1], loc[2]], cls, lower.contains("artifactcrate")));
-            } else if lower.contains("bee_queen") {
+                let is_artifact = crate::cdo_compiler::name_has_token(&cls, "artifactcrate");
+                existing_crates.push((id, [loc[0], loc[1], loc[2]], cls, is_artifact));
+            } else if crate::cdo_compiler::name_has_token(&cls, "bee_queen") {
                 existing_bees += 1;
             }
         }
@@ -4562,7 +4392,7 @@ impl GameplayWorld {
                 let is_land_walker = !zone.spec.is_bee_zone
                     && spawn_classification.habitat == DinoHabitat::Land
                     && (cooked_flags & (DINO_FLAG_FLYER | DINO_FLAG_WATER)) == 0
-                    && !lower.contains("bee_queen");
+                    && !crate::cdo_compiler::stem_has_token(&zone.spec.spawn_class, "bee_queen");
                 self.dino_stubs.insert(
                     dino_id,
                     StasisedDino {
@@ -5359,52 +5189,19 @@ pub fn engram_points_gain_for_level(level: i32) -> i32 {
 }
 
 /// True for item classes whose default item uses durability (armor, saddles, shields, tools,
-/// weapons, torches, and water containers). Used only when no cooked item CDO resolves.
+/// weapons, torches, and water containers). Only used when no cooked item CDO resolves;
+/// exact class-stem lookup table lives in `cdo_compiler`.
 pub fn item_class_uses_durability(class_name: &str) -> bool {
-    let lower = class_name.to_ascii_lowercase();
-    if lower.contains("startingnote")
-        || lower.contains("cryopod")
-        || lower.contains("spyglass")
-        || lower.contains("compass")
-        || lower.contains("magnifyingglass")
-        || lower.contains("paintbrush")
-        || lower.contains("structure")
-        || lower.contains("primalitemskin")
-        || lower.contains("costume")
-        || lower.contains("primalitemammo")
-        || lower.contains("engram")
-    {
-        return false;
-    }
-    lower.contains("armor")
-        || lower.contains("saddle")
-        || lower.contains("shield")
-        || lower.contains("weapon")
-        || lower.contains("tool")
-        || lower.contains("torch")
-        || lower.contains("waterskin")
-        || lower.contains("canteen")
-        || lower.contains("waterjar")
-        || lower.contains("water_jar")
-        || lower.contains("watercontainer")
+    crate::cdo_compiler::CompiledItemCdo::fallback(class_name)
+        .use_item_durability
+        .unwrap_or(false)
 }
 
 /// Fallback full durability when cooked CDOs are unavailable.
 pub fn default_item_durability(class_name: &str) -> f32 {
-    let lower = class_name.to_ascii_lowercase();
-    if lower.contains("waterskin")
-        || lower.contains("canteen")
-        || lower.contains("waterjar")
-        || lower.contains("water_jar")
-        || lower.contains("watercontainer")
-        || lower.contains("armor")
-        || lower.contains("saddle")
-        || lower.contains("shield")
-    {
-        100.0
-    } else {
-        40.0
-    }
+    crate::cdo_compiler::CompiledItemCdo::fallback(class_name)
+        .item_durability
+        .unwrap_or(40.0)
 }
 
 /// Marks a non-explicitly-saved item with class-default durability when it uses durability.
@@ -5472,60 +5269,32 @@ pub fn engram_entry_to_item_class(entry_class_or_path: &str) -> String {
 /// berries/raw meat `0.1`, Hide `0.01`, Implant `0.01`. [`GameplayWorld::make_item`]
 /// overrides these with CDO-exact values whenever a cooked package resolves.
 pub fn make_survival_item(id: u64, class_name: &str, quantity: u32) -> PrimalItem {
-    let lower = class_name.to_ascii_lowercase();
-    let is_tool = lower.contains("weapon") || lower.contains("tool");
-    let is_struct = lower.contains("structure");
-    let max_stack = if is_tool { 1 } else { 100 };
-    // Specimen Implant (`PrimalItem_StartingNote_C`) weighs exactly `0.01` in stock CDO.
-    let weight = if lower.contains("startingnote") {
-        0.01
-    } else if lower.contains("resource_stone") || lower.contains("resource_wood") {
-        0.5
-    } else if lower.contains("resource_thatch") {
-        0.02
-    } else if lower.contains("resource_fibers") || lower.contains("resource_fiber") {
-        0.01
-    } else if lower.contains("resource_flint") {
-        0.05
-    } else if lower.contains("resource_hide") {
-        0.01
-    } else if lower.contains("berry") || lower.contains("rawmeat") {
-        0.1
-    } else if is_tool {
-        2.0
-    } else if is_struct {
-        4.0
-    } else {
-        0.1
-    };
-    let mut item = PrimalItem::resource(id, class_name.to_string(), quantity.max(1), max_stack, weight);
-    if is_tool {
+    let facts = crate::cdo_compiler::CompiledItemCdo::fallback(class_name);
+    let mut item = PrimalItem::resource(
+        id,
+        class_name.to_string(),
+        quantity.max(1),
+        facts.max_item_quantity.max(1) as u32,
+        facts.base_item_weight,
+    );
+    if facts.use_item_durability.unwrap_or(false) {
+        let full = facts.item_durability.unwrap_or(40.0);
         item.uses_durability = true;
-        item.durability = 40.0;
-        item.max_durability = 40.0;
+        item.durability = full;
+        item.max_durability = full;
+    }
+    if facts.spoiling_time > 0.0 {
+        item.base_spoiling_time = facts.spoiling_time;
+    }
+    if let Some(into) = facts.spoils_into {
+        item.spoils_into = Some(into);
     }
     mark_item_default_durability(&mut item, class_name);
     item
 }
 
-fn infer_structure_material(lower_class: &str) -> StructureMaterial {
-    if lower_class.contains("tek") {
-        StructureMaterial::Tek
-    } else if lower_class.contains("metal") || lower_class.contains("vault") {
-        StructureMaterial::Metal
-    } else if lower_class.contains("stone") {
-        StructureMaterial::Stone
-    } else if lower_class.contains("wood") {
-        StructureMaterial::Wood
-    } else if lower_class.contains("greenhouse") || lower_class.contains("glass") {
-        StructureMaterial::Greenhouse
-    } else {
-        StructureMaterial::Thatch
-    }
-}
-
 fn is_known_engine_class(lower: &str) -> bool {
-    const KNOWN_SUBSTRINGS: &[&str] = &[
+    const KNOWN_TOKENS: &[&str] = &[
         "character",
         "dino",
         "structure",
@@ -5542,7 +5311,7 @@ fn is_known_engine_class(lower: &str) -> bool {
         "supplycrate",
         "droppeditem",
         "primalbuff",
-        "buff_",
+        "buff",
         "foliage",
         "harvest",
         "explorer",
@@ -5596,7 +5365,7 @@ fn is_known_engine_class(lower: &str) -> bool {
         "iceworm",
         "weather",
     ];
-    KNOWN_SUBSTRINGS.iter().any(|pat| lower.contains(pat))
+    crate::cdo_compiler::name_has_any_token(lower, KNOWN_TOKENS)
 }
 
 #[cfg(test)]
@@ -5805,8 +5574,8 @@ mod tests {
                             .objects()
                             .class_of(id)
                             .is_some_and(|c| {
-                                let l = world.names().resolve(c).to_ascii_lowercase();
-                                l.contains("supplycrate") || l.contains("artifactcrate")
+                                let l = world.names().resolve(c);
+                                crate::cdo_compiler::name_has_any_token(&l, &["supplycrate", "artifactcrate"])
                             })
                 })
                 .count()

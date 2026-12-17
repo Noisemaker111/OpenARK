@@ -37,9 +37,9 @@ use ark_gameplay::dinos_breeding_cluster::{DinoRecord, Sex};
 use ark_gameplay::inventory::PrimalItem;
 use ark_gameplay::inventory_ops::FullInventory;
 use ark_gameplay::status::{CharacterStatus, STAT_COUNT, StatMultipliers, StatusSpeciesDefaults};
-use ark_gameplay::structures::{Structure, StructureId, StructureMaterial, TribeGovernance, TribeRegistry};
+use ark_gameplay::structures::{Structure, StructureId, TribeGovernance, TribeRegistry};
 use ark_gameplay::structures_full::{
-    Bed, BedKind, FireDecision, GeneratorKind, PowerNetwork, PowerNode, PowerNodeKind, Turret,
+    Bed, FireDecision, GeneratorKind, PowerNetwork, PowerNode, PowerNodeKind, Turret,
     TurretKind, TurretTarget, WaterNetwork, WaterNode, WaterNodeKind,
 };
 use ark_mods_runtime::profiles::{ArkProfile, ArkTribe, StrProperty, StrProps};
@@ -250,45 +250,7 @@ pub const TAMED_TEAM_BASE: i32 = 50_000;
 pub const DINO_COMBATANT_ID_OFFSET: u64 = 1_000_000_000;
 
 fn is_structure_class(lower: &str) -> bool {
-    if lower.contains("primalitem") || lower.contains("engramentry") {
-        return false;
-    }
-    // Transient loot crates (sky/cave/orbital supply drops and artifact
-    // crates) are managed by `GameplayWorld`'s supply-crate system, never
-    // hydrated as permanent player structures — otherwise every handover
-    // flush resurrects them as fresh duplicates (+~30 structures/boot).
-    if lower.contains("supplycrate") || lower.contains("artifactcrate") || lower.contains("orbitalcrate") {
-        return false;
-    }
-    lower.contains("structure")
-        || lower.contains("generator")
-        || lower.contains("outlet")
-        || lower.contains("electriccable")
-        || lower.contains("waterpipe")
-        || lower.contains("watertap")
-        || lower.contains("turret")
-        || lower.contains("bed")
-        || lower.contains("door")
-        || lower.contains("storagebox")
-        || lower.contains("wall")
-        || lower.contains("floor")
-        || lower.contains("foundation")
-        || lower.contains("ceiling")
-        || lower.contains("pillar")
-        || lower.contains("vault")
-        || lower.contains("campfire")
-        || lower.contains("forge")
-        || lower.contains("fabricator")
-        || lower.contains("smithy")
-        || lower.contains("refrigerator")
-        || lower.contains("preservingbin")
-        || lower.contains("trough")
-        || lower.contains("teleporter")
-        || lower.contains("transmitter")
-        || lower.contains("cropt")
-        || lower.contains("greenhouse")
-        || lower.contains("tekshield")
-        || lower.contains("windturbine")
+    crate::cdo_compiler::is_structure_class_name(lower)
 }
 
 fn obj_ref_matches(world: &World, r: &SavedObjRef, target: ObjectId) -> bool {
@@ -349,44 +311,7 @@ fn resolve_owner_inventory(world: &World, id: ObjectId, containers: &HashMap<Obj
 }
 
 fn weapon_def_for_class(lower: &str) -> Option<ark_gameplay::combat_full::WeaponDef> {
-    use ark_gameplay::combat_full::WeaponDef;
-    if lower.contains("simplepistol") || lower.contains("pistol") && !lower.contains("flare") {
-        Some(WeaponDef::simple_pistol())
-    } else if lower.contains("longneck") {
-        Some(WeaponDef::longneck_rifle())
-    } else if lower.contains("sniper") || lower.contains("fabricatedrifle") {
-        Some(WeaponDef::fabricated_sniper())
-    } else if lower.contains("shotgun") {
-        Some(WeaponDef::pump_shotgun())
-    } else if lower.contains("compoundbow") {
-        Some(WeaponDef::compound_bow())
-    } else if lower.contains("crossbow") {
-        Some(WeaponDef::crossbow())
-    } else if lower.contains("bow") {
-        Some(WeaponDef::bow())
-    } else if lower.contains("grappling") {
-        Some(WeaponDef::grappling_hook())
-    } else if lower.contains("rocketlauncher") {
-        Some(WeaponDef::rocket_launcher())
-    } else if lower.contains("grenade") {
-        Some(WeaponDef::frag_grenade())
-    } else if lower.contains("c4") || lower.contains("charge") {
-        Some(WeaponDef::c4_charge())
-    } else if lower.contains("bola") {
-        Some(WeaponDef::bola())
-    } else if lower.contains("pike") {
-        Some(WeaponDef::pike())
-    } else if lower.contains("sword") {
-        Some(WeaponDef::metal_sword())
-    } else if lower.contains("club") {
-        Some(WeaponDef::club())
-    } else if lower.contains("hatchet") {
-        Some(WeaponDef::metal_hatchet())
-    } else if lower.contains("pick") {
-        Some(WeaponDef::stone_pick())
-    } else {
-        None
-    }
+    crate::cdo_compiler::weapon_def_for_item_class(lower)
 }
 
 fn player_weapon_for_inventory(inv: &FullInventory) -> (ark_gameplay::combat_full::WeaponDef, f32, u32) {
@@ -403,78 +328,8 @@ fn player_weapon_for_inventory(inv: &FullInventory) -> (ark_gameplay::combat_ful
     }
 }
 
-fn dino_species_defaults(lower: &str) -> StatusSpeciesDefaults {
-    if lower.contains("human") || lower.contains("playerpawn") {
-        StatusSpeciesDefaults::human_player()
-    } else if lower.contains("kairuku") {
-        let mut d = StatusSpeciesDefaults::rex();
-        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 220.0;
-        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 600.0;
-        d
-    } else if lower.contains("para") {
-        let mut d = StatusSpeciesDefaults::rex();
-        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 600.0;
-        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 1000.0;
-        d
-    } else if lower.contains("dodo") {
-        let mut d = StatusSpeciesDefaults::rex();
-        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 250.0;
-        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 400.0;
-        d
-    } else if lower.contains("trike") {
-        let mut d = StatusSpeciesDefaults::rex();
-        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 500.0;
-        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 1500.0;
-        d
-    } else {
-        StatusSpeciesDefaults::rex()
-    }
-}
-
 fn is_dino_class(lower: &str) -> bool {
-    lower.contains("dino_character")
-        || lower.contains("_character_bp")
-        || (lower.contains("_character_") && !lower.contains("buff") && !lower.contains("weap") && !lower.contains("proj"))
-}
-
-fn infer_material(lower: &str) -> StructureMaterial {
-    if lower.contains("tek") {
-        StructureMaterial::Tek
-    } else if lower.contains("metal") || lower.contains("vault") {
-        StructureMaterial::Metal
-    } else if lower.contains("stone") {
-        StructureMaterial::Stone
-    } else if lower.contains("wood") {
-        StructureMaterial::Wood
-    } else if lower.contains("greenhouse") || lower.contains("glass") {
-        StructureMaterial::Greenhouse
-    } else {
-        StructureMaterial::Thatch
-    }
-}
-
-fn turret_kind(lower: &str) -> Option<TurretKind> {
-    if lower.contains("tek") && lower.contains("turret") {
-        Some(TurretKind::Tek)
-    } else if lower.contains("heavy") && lower.contains("turret") {
-        Some(TurretKind::Heavy)
-    } else if lower.contains("turret") {
-        Some(TurretKind::Auto)
-    } else {
-        None
-    }
-}
-
-fn bed_kind(lower: &str) -> Option<BedKind> {
-    if lower.contains("sleepingbag") {
-        Some(BedKind::SleepingBag)
-    } else if lower.contains("bunkbed") {
-        Some(BedKind::BunkBed)
-    } else if lower.contains("bed") {
-        Some(BedKind::SimpleBed)
-    } else {
-        None
-    }
+    crate::cdo_compiler::is_dino_like_class_name(lower)
 }
 
 /// Reads one indexed float property (e.g. `CurrentStatusValues[i]`) from a save object.
@@ -486,8 +341,7 @@ fn indexed_f32(world: &World, id: ObjectId, prop: &str, index: i32) -> Option<f3
 
 fn item_from_world(world: &World, id: ObjectId, class_name: &str, item_id: u64) -> PrimalItem {
     let qty = world.objects().get_u32(id, world.names(), "ItemQuantity").unwrap_or(1).max(1);
-    let lower = class_name.to_ascii_lowercase();
-    let uses_durability = lower.contains("weapon") || lower.contains("tool") || lower.contains("armor") || lower.contains("saddle");
+    let uses_durability = crate::cdo_compiler::name_has_any_token(class_name, &["weapon", "tool", "armor", "saddle"]);
     let mut item = PrimalItem::resource(
         item_id,
         class_name.to_string(),
@@ -568,8 +422,8 @@ pub fn hydrate_live_dispatchers_from_world(
             continue;
         }
         let Some(cls) = world.objects().class_of(id) else { continue };
-        let lower = world.names().resolve(cls).to_ascii_lowercase();
-        if (lower.contains("statuscomponent") || lower.contains("dinocharacterstatus"))
+        let class_name = world.names().resolve(cls);
+        if crate::cdo_compiler::is_status_component_class_name(&class_name)
             && let Some(outer) = world.objects().outer_of(id)
         {
             status_by_outer.insert(outer, id);
@@ -589,6 +443,7 @@ pub fn hydrate_live_dispatchers_from_world(
 
     let mut structure_locs: Vec<(StructureId, [f32; 3], bool, bool)> = Vec::new(); // (id, loc, is_generator, is_outlet_or_cable)
     let mut loose_items: Vec<(ObjectId, PrimalItem, Option<ObjectId>)> = Vec::new();
+    let mut cdos = crate::cdo_compiler::CdoRegistry::from_registered();
 
     for id in ids {
         if !world.objects().is_active(id) {
@@ -604,12 +459,7 @@ pub fn hydrate_live_dispatchers_from_world(
         // Transient supply/artifact/orbital crates and wild bee hives classify as
         // `ObjectKind::Structure` yet must never hydrate as permanent structures
         // (stock C++ never saves wild `BeeHive_C`/`Bee_Queen_Character_BP_C`/crates).
-        if lower.contains("supplycrate")
-            || lower.contains("artifactcrate")
-            || lower.contains("orbitalcrate")
-            || lower.contains("beehive_c")
-            || lower.contains("bee_queen")
-        {
+        if crate::cdo_compiler::is_transient_crate_or_bee_class(&class_name) {
             continue;
         }
 
@@ -623,8 +473,9 @@ pub fn hydrate_live_dispatchers_from_world(
                 .get_u32(id, world.names(), "OriginalPlacerPlayerID")
                 .map(u64::from)
                 .unwrap_or(0);
-            let is_foundation = lower.contains("floor") || lower.contains("foundation") || lower.contains("pillar");
-            let mut st = Structure::new(sid, class_name.clone(), infer_material(&lower), ark_gameplay::Vec3::new(loc[0], loc[1], loc[2]), team, placer, max_hp, is_foundation, world_time);
+            let sfacts = cdos.compile_structure_or_fallback(&class_name);
+            let is_foundation = sfacts.is_foundation();
+            let mut st = Structure::new(sid, class_name.clone(), sfacts.structure_material, ark_gameplay::Vec3::new(loc[0], loc[1], loc[2]), team, placer, max_hp, is_foundation, world_time);
             st.health = hp;
             st.rotation = ark_gameplay::Rotator::new(loc6[3], loc6[4], loc6[5]);
             if let Some(owner) = world.objects().get_str(id, world.names(), "OwnerName") {
@@ -639,11 +490,18 @@ pub fn hydrate_live_dispatchers_from_world(
             let locked = world.objects().get_bool(id, world.names(), "bIsLocked").unwrap_or(st.pin_code.is_some());
             live.structure_locked.insert(sid, locked);
             let activated = world.objects().get_bool(id, world.names(), "bContainerActivated").unwrap_or(false);
-            if lower.contains("generator") || activated {
+            let is_generator = sfacts.is_electrical_generator
+                || sfacts.kind == crate::cdo_compiler::StructureClassKind::ElectricalGenerator;
+            if is_generator || activated {
                 live.structures.activated.insert(sid, true);
             }
-            structure_locs.push((sid, loc, lower.contains("generator"), lower.contains("outlet") || lower.contains("cable")));
-            if let Some(kind_t) = turret_kind(&lower) {
+            let is_outlet_or_cable = matches!(
+                sfacts.kind,
+                crate::cdo_compiler::StructureClassKind::ElectricalOutlet
+                    | crate::cdo_compiler::StructureClassKind::ElectricalCable
+            );
+            structure_locs.push((sid, loc, is_generator, is_outlet_or_cable));
+            if let Some(kind_t) = sfacts.turret_kind() {
                 let mut t = Turret::new(kind_t, ark_gameplay::Vec3::new(loc[0], loc[1], loc[2]), team);
                 if let Some(ammo) = world.objects().get_i32(id, world.names(), "TurretAmmoCount") {
                     t.ammo = ammo;
@@ -669,7 +527,7 @@ pub fn hydrate_live_dispatchers_from_world(
                 live.structures.turrets.insert(sid, t);
                 report.turrets += 1;
             }
-            if let Some(kind_b) = bed_kind(&lower) {
+            if let Some(kind_b) = sfacts.bed_kind() {
                 let mut b = Bed::new(kind_b, team, placer);
                 if let Some(t) = world.objects().get_f32(id, world.names(), "LastRespawnTime") {
                     b.last_used_at = Some(f64::from(t));
@@ -728,7 +586,11 @@ pub fn hydrate_live_dispatchers_from_world(
             // Disjoint id range (DINO_COMBATANT_ID_OFFSET) + species defaults read
             // back from the dino's own MyCharacterStatusComponent when present.
             let combatant_id = DINO_COMBATANT_ID_OFFSET + dino_id;
-            let mut status = CharacterStatus::new(dino_species_defaults(&lower), [0; STAT_COUNT], tamed, &StatMultipliers::official_defaults());
+            let species_defaults = cdos
+                .compile_species(&class_name)
+                .map(|c| c.status_defaults())
+                .unwrap_or_else(|| crate::cdo_compiler::fallback_species_status_defaults(&lower));
+            let mut status = CharacterStatus::new(species_defaults, [0; STAT_COUNT], tamed, &StatMultipliers::official_defaults());
             if let Some(sid) = status_by_outer.get(&id) {
                 for (stat, slot) in status.current_values.iter_mut().enumerate().take(STAT_COUNT) {
                     if let Some(v) = indexed_f32(world, *sid, "CurrentStatusValues", stat as i32) {
@@ -756,29 +618,14 @@ pub fn hydrate_live_dispatchers_from_world(
             continue;
         }
 
-        if kind == ObjectKind::Inventory
-            || (lower.contains("primalinventory")
-                && (lower.contains("player")
-                    || lower.contains("bp_")
-                    || lower.contains("container")
-                    || lower.contains("dino")
-                    || lower.contains("saddle")))
-        {
-            let preset = if lower.contains("fridge") || lower.contains("refrigerator") {
-                ark_gameplay::inventory::ContainerSpoilPreset::Refrigerator
-            } else if lower.contains("preserving") {
-                ark_gameplay::inventory::ContainerSpoilPreset::PreservingBin
-            } else if lower.contains("dino") {
-                ark_gameplay::inventory::ContainerSpoilPreset::TamedDino
-            } else {
-                ark_gameplay::inventory::ContainerSpoilPreset::PlayerOrGround
-            };
+        if kind == ObjectKind::Inventory || crate::cdo_compiler::is_inventory_class_name(&class_name) {
+            let preset = crate::cdo_compiler::container_spoil_preset(&class_name);
             live.container_inventories.insert(id, FullInventory::new(300, 10_000.0, preset));
             report.container_inventories += 1;
             continue;
         }
 
-        if kind == ObjectKind::Item || lower.contains("primalitem") {
+        if kind == ObjectKind::Item || crate::cdo_compiler::is_item_like_class_name(&class_name) {
             if world.objects().get_bool(id, world.names(), "bIsEngram") == Some(true) {
                 continue;
             }
@@ -947,7 +794,7 @@ pub fn hydrate_player_into_live(
         for eng in &restored.unlocked_engrams {
             for (i, recipe) in live.inventory.recipes.iter().enumerate() {
                 let is_match = recipe.blueprint_class.as_deref().is_some_and(|b| b.eq_ignore_ascii_case(eng))
-                    || eng.to_ascii_lowercase().contains(&recipe.recipe.output_class.to_ascii_lowercase());
+                    || crate::cdo_compiler::name_has_token(eng, &recipe.recipe.output_class);
                 if is_match {
                     live.inventory.learned_engrams.insert(i as i32);
                     if let Some(idx) = recipe.engram_index {
@@ -975,7 +822,7 @@ pub fn hydrate_player_into_live(
             for id in world.objects().iter_ids() {
                 if world.objects().outer_of(id) == Some(pawn)
                     && let Some(cls) = world.objects().class_of(id)
-                    && world.names().resolve(cls).to_ascii_lowercase().contains("status")
+                    && crate::cdo_compiler::is_status_component_class_name(&world.names().resolve(cls))
                 {
                     for (stat, slot) in status.current_values.iter_mut().enumerate().take(STAT_COUNT) {
                         if let Some(v) = indexed_f32(world, id, "CurrentStatusValues", stat as i32) {
@@ -1353,13 +1200,13 @@ fn emit_bp_notification(net: &mut NetworkRuntime, connection_id: u32, guids: ark
         return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedCharactersLoaded", &[PropValue::Bool(true), PropValue::Array(listings)]).is_ok();
     }
     if text.starts_with("ClientDownloadDinoRequestFinished:") {
-        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientDownloadDinoRequestFinished", &[PropValue::Bool(text.contains("success=true"))]).is_ok();
+        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientDownloadDinoRequestFinished", &[PropValue::Bool(crate::cdo_compiler::name_has_token(&text, "success=true"))]).is_ok();
     }
     if text.starts_with("ClientOnArkTributeItemsAdded:") {
         return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientFinishedLoadArkItems", &[PropValue::Object(guids.inventory_component)]).is_ok();
     }
     if text.starts_with("ClientNotifyPaintFinished") {
-        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientNotifyPaintFinished", &[PropValue::Bool(text.contains("finished: true"))]).is_ok();
+        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientNotifyPaintFinished", &[PropValue::Bool(crate::cdo_compiler::name_has_token(&text, "finished: true"))]).is_ok();
     }
     if text.starts_with("ClientShowPaintingUI:") {
         return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientShowPaintingUI", &[PropValue::Object(guids.character)]).is_ok();
@@ -1376,7 +1223,7 @@ fn emit_bp_notification(net: &mut NetworkRuntime, connection_id: u32, guids: ark
     if let Some(rest) = text.strip_prefix("ClientMessage:") {
         return notify_text(net, connection_id, pc, rest);
     }
-    if text.contains("MultiUse") {
+    if crate::cdo_compiler::name_has_token(&text, "MultiUse") {
         // Stock `ClientDoMultiUse(ForObject Object, UseIndex Int)`.
         // Parse `ClientDoMultiUse:target=<world_idx>:use_index=<n>` so the client receives
         // the real target actor/component GUID and UseIndex instead of `(pc, 0)`.
@@ -1958,7 +1805,7 @@ impl LiveDispatchers {
             .inv
             .items
             .iter()
-            .filter(|i| i.class_name.to_ascii_lowercase().contains(needle))
+            .filter(|i| crate::cdo_compiler::name_has_token(&i.class_name, needle))
             .map(|i| i.class_name.clone())
             .collect();
         for cls in classes {
@@ -1979,35 +1826,46 @@ impl LiveDispatchers {
         let mut net = PowerNetwork::default();
         let mut gen_ids: HashSet<StructureId> = HashSet::new();
         // Snapshot structure facts first (borrows end before mutation writes).
-        let facts: Vec<(StructureId, String, ark_gameplay::Vec3, Vec<StructureId>)> = self
+        let mut cdos = crate::cdo_compiler::CdoRegistry::from_registered();
+        let facts: Vec<(StructureId, crate::cdo_compiler::CompiledStructureCdo, ark_gameplay::Vec3, Vec<StructureId>)> = self
             .structure_world
             .structures
             .iter()
-            .map(|(id, s)| (*id, s.class_name.to_ascii_lowercase(), s.location, s.linked_structures.clone()))
+            .map(|(id, s)| {
+                (
+                    *id,
+                    cdos.compile_structure_or_fallback(&s.class_name),
+                    s.location,
+                    s.linked_structures.clone(),
+                )
+            })
             .collect();
-        for (sid, lower, loc, _) in &facts {
-            let kind = if lower.contains("generator") || lower.contains("windturbine") {
-                let gk = if lower.contains("wind") {
-                    GeneratorKind::Wind
-                } else if lower.contains("tek") {
-                    GeneratorKind::Tek
-                } else {
-                    GeneratorKind::Gasoline
-                };
-                gen_ids.insert(*sid);
-                PowerNodeKind::Generator(gk)
-            } else if lower.contains("cable") {
-                PowerNodeKind::Cable
-            } else if lower.contains("outlet") {
-                PowerNodeKind::Outlet
-            } else if turret_ids.contains(sid)
-                || ["refrigerator", "fridge", "fabricator", "transmitter", "tekshield"]
-                    .iter()
-                    .any(|n| lower.contains(n))
-            {
-                PowerNodeKind::Consumer
-            } else {
-                continue;
+        for (sid, sfacts, loc, _) in &facts {
+            let name = &sfacts.class_name;
+            let kind = match sfacts.kind {
+                crate::cdo_compiler::StructureClassKind::ElectricalGenerator => {
+                    let gk = if crate::cdo_compiler::name_has_token(name, "wind") {
+                        GeneratorKind::Wind
+                    } else if crate::cdo_compiler::name_has_token(name, "tek") {
+                        GeneratorKind::Tek
+                    } else {
+                        GeneratorKind::Gasoline
+                    };
+                    gen_ids.insert(*sid);
+                    PowerNodeKind::Generator(gk)
+                }
+                crate::cdo_compiler::StructureClassKind::ElectricalCable => PowerNodeKind::Cable,
+                crate::cdo_compiler::StructureClassKind::ElectricalOutlet => PowerNodeKind::Outlet,
+                _ if turret_ids.contains(sid)
+                    || sfacts.requires_power
+                    || crate::cdo_compiler::name_has_any_token(
+                        name,
+                        &["refrigerator", "fridge", "fabricator", "transmitter", "tekshield"],
+                    ) =>
+                {
+                    PowerNodeKind::Consumer
+                }
+                _ => continue,
             };
             let mut node = PowerNode::new(kind, *loc);
             node.active = self.structures.activated.get(sid).copied().unwrap_or(false);
@@ -2078,8 +1936,7 @@ impl LiveDispatchers {
                     .get(&soid)
                     .and_then(|sid| self.structure_world.structures.get(sid))
                     .is_some_and(|s| {
-                        let l = s.class_name.to_ascii_lowercase();
-                        l.contains("refrigerator") || l.contains("fridge")
+                        crate::cdo_compiler::name_has_any_token(&s.class_name, &["refrigerator", "fridge"])
                     })
             })
             .collect();
@@ -2093,20 +1950,21 @@ impl LiveDispatchers {
         // ---- Water ----
         let greenhouse_locs: Vec<ark_gameplay::Vec3> = facts
             .iter()
-            .filter(|(_, l, _, _)| l.contains("greenhouse"))
+            .filter(|(_, sfacts, _, _)| crate::cdo_compiler::name_has_token(&sfacts.class_name, "greenhouse"))
             .map(|(_, _, loc, _)| *loc)
             .collect();
         let mut wnet = WaterNetwork::default();
-        for (sid, lower, loc, links) in &facts {
-            let kind = if lower.contains("reservoir") || lower.contains("watertank") {
+        for (sid, sfacts, loc, links) in &facts {
+            let name = &sfacts.class_name;
+            let kind = if crate::cdo_compiler::name_has_any_token(name, &["reservoir", "watertank"]) {
                 WaterNodeKind::Reservoir
-            } else if lower.contains("intake") {
+            } else if crate::cdo_compiler::name_has_token(name, "intake") {
                 WaterNodeKind::Intake
-            } else if lower.contains("crop") || lower.contains("cropt") {
+            } else if crate::cdo_compiler::name_has_any_token(name, &["crop", "cropt"]) {
                 WaterNodeKind::CropPlot
-            } else if lower.contains("tap") || lower.contains("sprinkler") {
+            } else if crate::cdo_compiler::name_has_any_token(name, &["tap", "sprinkler"]) {
                 WaterNodeKind::Tap
-            } else if lower.contains("waterpipe") || lower.contains("pipe") {
+            } else if crate::cdo_compiler::name_has_any_token(name, &["waterpipe", "pipe"]) {
                 WaterNodeKind::Pipe
             } else {
                 continue;
@@ -2119,7 +1977,7 @@ impl LiveDispatchers {
             } else if kind == WaterNodeKind::Reservoir {
                 node.stored_water = 100.0;
             }
-            node.inside_greenhouse = lower.contains("greenhouse")
+            node.inside_greenhouse = crate::cdo_compiler::name_has_token(name, "greenhouse")
                 || greenhouse_locs.iter().any(|g| g.dist_sq(*loc) <= GREENHOUSE_RADIUS_CM.powi(2));
             let _ = links;
             wnet.nodes.insert(*sid, node);
@@ -2177,7 +2035,7 @@ impl LiveDispatchers {
             .inv
             .items
             .iter()
-            .filter(|i| i.class_name.to_ascii_lowercase().contains(needle))
+            .filter(|i| crate::cdo_compiler::name_has_token(&i.class_name, needle))
             .map(|i| i.quantity)
             .sum();
         (qty as f32, true)
@@ -2541,8 +2399,7 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
                     .objects()
                     .iter_ids()
                     .find(|&id| world.objects().outer_of(id) == Some(pawn) && world.objects().class_of(id).is_some_and(|cls| {
-                        let l = world.names().resolve(cls).to_ascii_lowercase();
-                        l.contains("statuscomponent") || l.contains("characterstatus")
+                        crate::cdo_compiler::is_status_component_class_name(&world.names().resolve(cls))
                     }))
             });
             if let Some(comp) = status_comp {
@@ -2908,7 +2765,7 @@ mod tests {
                 .structure_world
                 .structures
                 .values()
-                .any(|s| s.class_name.contains("SupplyCrate") || s.class_name.contains("ArtifactCrate")),
+                .any(|s| crate::cdo_compiler::name_has_any_token(&s.class_name, &["supplycrate", "artifactcrate"])),
             "no crate may enter the permanent structure set"
         );
 
@@ -2940,7 +2797,7 @@ mod tests {
             Structure::new(
                 new_sid,
                 "Campfire_C".to_string(),
-                StructureMaterial::Thatch,
+                ark_gameplay::structures::StructureMaterial::Thatch,
                 ark_gameplay::Vec3::new(500.0, 500.0, 100.0),
                 7,
                 0,

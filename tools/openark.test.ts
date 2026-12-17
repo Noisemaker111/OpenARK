@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync,
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, formatHygieneActionPlan, isRailsExemptPath, tightenRailsBaseline } from "./openark-hygiene.ts";
+import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, countStringHeuristicContains, formatHygieneActionPlan, isHeuristicsScopedPath, isRailsExemptPath, tightenHeuristicsBaseline, tightenRailsBaseline } from "./openark-hygiene.ts";
 import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, isPatchEquivalent, latestReleaseTag, openarkRoots, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
@@ -549,6 +549,58 @@ describe("hygiene-check", () => {
     const slop = "let _ = core::mem::transmute::<u8, u8>(0); let _ = x as *const u8;\n"; for (const p of ["helpers/game-toolkit/src/a.rs", "games/ascended/x/src/a.rs", "ark-render/crates/x/tests/a.rs", "ark-render/crates/x/src/a_tests.rs", "ark-render/crates/x/src/test_a.rs"]) withHygieneFixture((root) => writeRel(root, p, slop), (root) => expect(checkHygiene(root).ok).toBe(true));
     expect(countRailPatterns("// transmute as *const < 0x10000\nlet a = core::mem::transmute::<u8, u8>(0); let b = transmute_copy::<u8>(0);\nlet p = x as *const u8; let q = y as *mut u8;\nif (a < 0x10000 && b >= 0x10000 && c > 0x10000) {}\n   // transmute as *mut < 0x10000\nlet c = core::mem::transmute::<u8, u8>(0);")).toEqual({ transmute: 3, ptr_cast: 2, validity_literal: 3 }); expect(isRailsExemptPath("ark-render/crates/x/tests/a.rs")).toBe(true); expect(isRailsExemptPath("ark-render/crates/x/src/a.rs")).toBe(false);
     const [a, b, c, m] = ["ark-render/crates/x/src/a.rs", "ark-render/crates/x/src/b.rs", "ark-render/crates/x/src/c.rs", "ark-render/crates/x/src/missing.rs"], one2 = "let _ = core::mem::transmute::<u8, u8>(0);\n"; withHygieneFixture((root) => { writeRel(root, a, one2); writeRel(root, b, one2 + one2 + one2); writeRel(root, c, "let _ = 0;\n"); writeRel(root, "tools/hygiene-rails-baseline.json", JSON.stringify({ [a]: { transmute: 5 }, [b]: { transmute: 1 }, [c]: { transmute: 2 }, [m]: { ptr_cast: 1 } })); }, (root) => { const r = tightenRailsBaseline(root); expect(r).toMatchObject({ before: 4, after: 2 }); expect(r.removed).toContain(c); expect(JSON.parse(readFileSync(path.join(root, "tools/hygiene-rails-baseline.json"), "utf8"))).toEqual({ [a]: { transmute: 1 }, [b]: { transmute: 1 } }); expect(checkHygiene(root).violations.join("\n")).toContain("transmute count 3 exceeds ceiling 1"); });
+  });
+
+  test("heuristics ratchet: at-ceiling passes, growth/unbaselined/stale fail; tests/comments/exclusions", () => {
+    const f = "games/evolved/ark-server/src/a.rs";
+    const one = 'let a = name.contains("crate");\n';
+    const hb = (n: number) => JSON.stringify({ [f]: n });
+    const base = "tools/hygiene-heuristics-baseline.json";
+    withHygieneFixture((root) => { writeRel(root, f, one); writeRel(root, base, hb(1)); }, (root) => expect(checkHygiene(root).ok).toBe(true));
+    withHygieneFixture((root) => { writeRel(root, f, one + one); writeRel(root, base, hb(1)); }, (root) => {
+      const r = checkHygiene(root);
+      expect(r.violations.join("\n")).toContain("string-literal .contains count 2 exceeds ceiling 1");
+      const plan = formatHygieneActionPlan(r);
+      expect(plan).toContain(`[heuristics:${f}] string-literal .contains count 2 exceeds ceiling 1`);
+      expect(plan).toContain("cdo_compiler token helpers");
+    });
+    withHygieneFixture((root) => writeRel(root, f, one), (root) => expect(checkHygiene(root).violations.join("\n")).toContain("string-literal .contains count 1 exceeds ceiling 0"));
+    for (const setup of [0, 1]) withHygieneFixture((root) => {
+      if (setup === 0) writeRel(root, f, "let _ = 0;\n");
+      writeRel(root, base, setup === 0 ? hb(2) : hb(0));
+    }, (root) => expect(checkHygiene(root).violations.join("\n")).toContain("ratchet:stale-heuristics-baseline"));
+
+    const sample = [
+      'let a = x.contains("foo"); let b = x.contains("bar");',
+      "// x.contains(\"comment\")",
+      '/// doc x.contains("doc")',
+      "let c = x.contains('\\''); let d = x.contains('\\\\');",
+      'let e = x.contains("::") || x.contains(".") || x.contains("/") || x.contains("\\\\");',
+      "#[cfg(test)]",
+      "mod tests {",
+      '    fn t() { let x = y.contains("test"); }',
+      "}",
+      'let g = x.contains("after");',
+    ].join("\n");
+    expect(countStringHeuristicContains(sample)).toBe(3);
+    expect(countStringHeuristicContains('let x = y.contains("r#ok");')).toBe(1);
+    expect(isHeuristicsScopedPath(f)).toBe(true);
+    for (const p of ["games/evolved/ark-server/src/tests.rs", "games/evolved/ark-server/src/a_test.rs", "games/evolved/ark-server/src/test_a.rs", "games/evolved/ark-server/tests/a.rs", "games/evolved/ark-server-abi/src/a.rs"]) expect(isHeuristicsScopedPath(p)).toBe(false);
+
+    const [a, b, c, m] = ["games/evolved/ark-server/src/a.rs", "games/evolved/ark-server/src/b.rs", "games/evolved/ark-server/src/c.rs", "games/evolved/ark-server/src/missing.rs"];
+    withHygieneFixture((root) => {
+      writeRel(root, a, one);
+      writeRel(root, b, one + one + one);
+      writeRel(root, c, "let _ = 0;\n");
+      writeRel(root, base, JSON.stringify({ [a]: 5, [b]: 1, [c]: 2, [m]: 1 }));
+    }, (root) => {
+      const r = tightenHeuristicsBaseline(root);
+      expect(r).toMatchObject({ before: 4, after: 2 });
+      expect(r.removed).toContain(c);
+      expect(r.removed).toContain(m);
+      expect(JSON.parse(readFileSync(path.join(root, base), "utf8"))).toEqual({ [a]: 1, [b]: 1 });
+      expect(checkHygiene(root).violations.join("\n")).toContain("string-literal .contains count 3 exceeds ceiling 1");
+    });
   });
 
   test("fstring: a hand-built FString over Rust memory outside ue/ fails with the fix; null, ue/ and comments pass", () => {
