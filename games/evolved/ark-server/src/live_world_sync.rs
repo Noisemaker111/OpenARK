@@ -443,7 +443,7 @@ pub fn hydrate_live_dispatchers_from_world(
 
     let mut structure_locs: Vec<(StructureId, [f32; 3], bool, bool)> = Vec::new(); // (id, loc, is_generator, is_outlet_or_cable)
     let mut loose_items: Vec<(ObjectId, PrimalItem, Option<ObjectId>)> = Vec::new();
-    let mut cdos = crate::cdo_compiler::CdoRegistry::from_registered();
+    let cdos = crate::cdo_compiler::CdoRegistry::from_registered();
 
     for id in ids {
         if !world.objects().is_active(id) {
@@ -1826,7 +1826,7 @@ impl LiveDispatchers {
         let mut net = PowerNetwork::default();
         let mut gen_ids: HashSet<StructureId> = HashSet::new();
         // Snapshot structure facts first (borrows end before mutation writes).
-        let mut cdos = crate::cdo_compiler::CdoRegistry::from_registered();
+        let cdos = crate::cdo_compiler::CdoRegistry::from_registered();
         let facts: Vec<(StructureId, crate::cdo_compiler::CompiledStructureCdo, ark_gameplay::Vec3, Vec<StructureId>)> = self
             .structure_world
             .structures

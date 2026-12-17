@@ -3238,37 +3238,79 @@ impl GameplayWorld {
         self.harvest_nearby_foliage(world, connection_id, ppos, true)
     }
 
+    /// Resolves cooked `UseItemAddCharacterStatusValues` deltas for a consumable class.
+    /// Returns `None` when no content CDO resolves or the array is all-zero/non-finite.
+    pub fn resolve_consumable_deltas(&self, class_name: &str) -> Option<[f32; 12]> {
+        let deltas = self.cdos.resolve_item(class_name)?.consumable_status_deltas;
+        deltas
+            .iter()
+            .any(|v| v.is_finite() && *v != 0.0)
+            .then_some(deltas)
+    }
+
     /// Harvest yields for one node: cooked harvest-component CDO entries when a
     /// component resolves (Stage 150-A), else the per-kind fallback table.
     fn harvest_yields(&mut self, node: &HarvestNode) -> Vec<(String, f32)> {
         let candidates: &[&str] = match node.kind {
             HarvestNodeKind::Tree => &[
+                "WoodHarvestComponent_C",
+                "WoodHarvestComponentSnow_C",
+                "WoodHarvestComponent_DenseWood_C",
+                "WoodHarvestComponent_ExtraWood_C",
+                "WoodHarvestComponent_LessWood_C",
+                "WoodHarvestComponent_RedWood_C",
+                "WoodHarvestComponent_Swamp_C",
                 "PrimalHarvestingComponent_Tree_C",
                 "PrimalHarvestingComponent_Wood_C",
             ],
             HarvestNodeKind::Rock => &[
+                "RockHarvestComponent_C",
+                "StoneHarvestComponent_C",
+                "StoneHarvestComponentRich_C",
+                "StoneHarvestComponent_LowHealth_C",
                 "PrimalHarvestingComponent_Rock_C",
                 "PrimalHarvestingComponent_Stone_C",
             ],
             HarvestNodeKind::OreRock => &[
+                "MetalHarvestComponent_C",
+                "MetalHarvestComponent_Rich_C",
+                "CrystalHarvestComponent_C",
+                "ObsidianHarvestComponent_C",
+                "MountainObsidianHarvestComponent_C",
+                "RockHarvestComponent_Crystal_C",
                 "PrimalHarvestingComponent_MetalRock_C",
                 "PrimalHarvestingComponent_Crystal_C",
             ],
             HarvestNodeKind::Bush => &[
+                "Harvest_NonPoisonousPlant_C",
+                "SeedHarvestComponentX_C",
+                "SeedHarvestComponentPlusWood_C",
+                "SeedHarvestComponent_C",
+                "SeedHarvestComponentSnow_C",
+                "SeedHarvestComponent_Swamp_C",
+                "SeedHarvestComponentMountain_C",
                 "PrimalHarvestingComponent_Bush_C",
                 "PrimalHarvestingComponent_BerryBush_C",
             ],
         };
         for cand in candidates {
-            if let Some(facts) = self.cdos.compile_foliage(cand) {
+            if let Some(facts) = self.cdos.resolve_foliage(cand) {
                 let yields: Vec<(String, f32)> = facts
                     .harvest_resource_entries
                     .iter()
                     .filter(|e| e.b_give_to_inventory)
                     .filter_map(|e| {
-                        e.resource_item
-                            .as_ref()
-                            .map(|(_, cls)| (cls.clone(), e.resource_quantity_multiplier.max(0.0)))
+                        let weight = if e.resource_weight.is_finite() && e.resource_weight > 0.0 {
+                            e.resource_weight
+                        } else {
+                            1.0
+                        };
+                        let qty = e.resource_quantity_multiplier.max(0.0) * weight;
+                        (qty.is_finite() && qty > 0.0).then(|| {
+                            e.resource_item
+                                .as_ref()
+                                .map(|(_, cls)| (cls.clone(), qty))
+                        })?
                     })
                     .collect();
                 if !yields.is_empty() {
@@ -3361,17 +3403,33 @@ impl GameplayWorld {
             }
         };
 
-        let mut items_added = Vec::new();
+        let mut harvested = Vec::new();
         for (cls, base_qty) in &yields {
             let qty = (base_qty * tool_eff * mult).round().max(1.0) as u32;
             let id = self.alloc_item_id();
-            items_added.push(self.make_item(id, cls, qty));
+            harvested.push(self.make_item(id, cls, qty));
         }
         let global_spoil = self.rules.global_spoiling_time_multiplier;
         let rules = self.rules.clone();
+        let mut items_added = Vec::new();
         if let Some(p) = self.players.get_mut(&connection_id) {
-            for item in &items_added {
+            for item in &harvested {
+                let before: HashMap<u64, u32> = p
+                    .inventory
+                    .items
+                    .iter()
+                    .map(|stack| (stack.id, stack.quantity))
+                    .collect();
                 let _ = p.inventory.add_item(item.clone(), global_spoil);
+                for stack in &p.inventory.items {
+                    if stack.class_name != item.class_name {
+                        continue;
+                    }
+                    if before.get(&stack.id) == Some(&stack.quantity) {
+                        continue;
+                    }
+                    items_added.push(stack.clone());
+                }
             }
             // Real harvest XP through the stock ramp (level-up availability is
             // derived from `experience_points` by the status component and

@@ -10,9 +10,13 @@ use ark_server::cdo_compiler::{
     StructureClassKind, resolve_foliage_cdo_with, resolve_item_cdo_with, resolve_species_cdo_with,
     resolve_structure_cdo_with,
 };
+use ark_gameplay::ServerRules;
 use ark_gameplay::structures::StructureMaterial;
+use ark_server::gameplay_world::{GameplayWorld, MeleeHarvestOutcome};
 use ark_server::item_cdo::CraftingIngredientCdo;
 use ark_server::world_cdo::HarvestResourceEntryCdo;
+use ark_server_net::netguid::NetworkGuid;
+use ark_world::World;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -287,13 +291,191 @@ fn registry_for(content: &PathBuf, entries: &[(&str, &str)]) -> CdoRegistry {
     reg
 }
 
+fn spawn_harvest_player(
+    gp: &mut GameplayWorld,
+    world: &mut World,
+    connection_id: u32,
+    steam_id: u64,
+    pos: [f32; 3],
+) {
+    gp.spawn_player_for_connection(
+        world,
+        connection_id,
+        steam_id,
+        "HarvestMergeTester".into(),
+        NetworkGuid(200 + connection_id),
+        NetworkGuid(300 + connection_id),
+        pos,
+    );
+}
+
+#[test]
+fn real_cooked_consumable_deltas_resolve_via_gameplay_world() {
+    let mut gp = GameplayWorld::new(ServerRules::default());
+    assert_eq!(
+        gp.resolve_consumable_deltas("PrimalItemConsumable_Berry_Amarberry_C"),
+        None,
+        "unmounted content yields no consumable deltas"
+    );
+
+    let Some(content) = content_dir() else {
+        return;
+    };
+    let item_path = content
+        .join("PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Amarberry.uasset");
+    if !item_path.is_file() {
+        return;
+    }
+    let mut stem_to_vpath = HashMap::new();
+    stem_to_vpath.insert(
+        "primalitemconsumable_berry_amarberry".to_string(),
+        "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Amarberry"
+            .to_string(),
+    );
+    gp.set_cdo_context(vec![content], Vec::new(), stem_to_vpath);
+
+    let deltas = gp
+        .resolve_consumable_deltas("PrimalItemConsumable_Berry_Amarberry_C")
+        .expect("real cooked Amarberry deltas");
+    assert_eq!(deltas[4], 1.5, "food delta from cooked CDO");
+    assert_eq!(deltas[5], 0.2, "water delta from cooked CDO (not fallback 0.5)");
+    assert!(deltas.iter().all(|v| v.is_finite()));
+    let facts = gp
+        .cdos
+        .resolve_item("PrimalItemConsumable_Berry_Amarberry_C")
+        .expect("cooked item CDO");
+    assert_eq!(deltas, facts.consumable_status_deltas);
+    assert_eq!(facts.spoiling_time, 600.0);
+    assert_eq!(
+        gp.resolve_consumable_deltas("PrimalItemResource_Wood_C"),
+        None,
+        "unknown/unmapped class with zero deltas yields None"
+    );
+}
+
+#[test]
+fn two_consecutive_tree_harvests_merge_into_one_stack() {
+    let mut world = World::new();
+    let mut gp = GameplayWorld::new(ServerRules::default());
+    spawn_harvest_player(&mut gp, &mut world, 1, 76561198000015701u64, [0.0, 0.0, 98.0]);
+    gp.set_foliage_instances(vec![(
+        "/Game/PrimalEarth/Environment/WorldMeshes/Foliage/SM_PalmTree_01".to_string(),
+        [200.0, 0.0, 98.0],
+    )]);
+
+    let first = match gp.perform_melee_or_harvest(&mut world, 1) {
+        MeleeHarvestOutcome::Harvested { items_added } => items_added,
+        other => panic!("first tree swing must harvest, got {other:?}"),
+    };
+    let first_wood = first
+        .iter()
+        .find(|i| i.class_name == "PrimalItemResource_Wood_C")
+        .expect("first harvest yields Wood");
+    assert_eq!(first_wood.quantity, 3);
+    assert_eq!(
+        first.iter()
+            .filter(|i| i.class_name == "PrimalItemResource_Thatch_C")
+            .map(|i| i.quantity)
+            .sum::<u32>(),
+        4
+    );
+    let wood_id = first_wood.id;
+
+    let second = match gp.perform_melee_or_harvest(&mut world, 1) {
+        MeleeHarvestOutcome::Harvested { items_added } => items_added,
+        other => panic!("second tree swing must harvest, got {other:?}"),
+    };
+    let second_wood = second
+        .iter()
+        .find(|i| i.class_name == "PrimalItemResource_Wood_C")
+        .expect("second harvest reports merged Wood stack");
+    assert_eq!(second_wood.id, wood_id, "merged stack keeps the existing item id");
+    assert_eq!(second_wood.quantity, 6, "3 + 3 = 6 merged Wood");
+
+    let p = &gp.players[&1];
+    let wood_stacks: Vec<_> = p
+        .inventory
+        .items
+        .iter()
+        .filter(|i| i.class_name == "PrimalItemResource_Wood_C")
+        .collect();
+    assert_eq!(wood_stacks.len(), 1, "two tree harvests share one Wood stack");
+    assert_eq!(wood_stacks[0].quantity, 6);
+    let thatch_stacks: Vec<_> = p
+        .inventory
+        .items
+        .iter()
+        .filter(|i| i.class_name == "PrimalItemResource_Thatch_C")
+        .collect();
+    assert_eq!(thatch_stacks.len(), 1, "two tree harvests share one Thatch stack");
+    assert_eq!(thatch_stacks[0].quantity, 8);
+}
+
+#[test]
+fn harvest_overflow_spills_only_above_max_stack() {
+    let mut world = World::new();
+    let mut gp = GameplayWorld::new(ServerRules::default());
+    spawn_harvest_player(&mut gp, &mut world, 1, 76561198000015702u64, [0.0, 0.0, 98.0]);
+    let mut seeded_wood = gp.make_item(7_777, "PrimalItemResource_Wood_C", 4);
+    seeded_wood.max_stack = 5;
+    gp.players
+        .get_mut(&1)
+        .unwrap()
+        .inventory
+        .items
+        .push(seeded_wood);
+
+    gp.set_foliage_instances(vec![(
+        "/Game/PrimalEarth/Environment/WorldMeshes/Foliage/SM_PalmTree_01".to_string(),
+        [200.0, 0.0, 98.0],
+    )]);
+    let items_added = match gp.perform_melee_or_harvest(&mut world, 1) {
+        MeleeHarvestOutcome::Harvested { items_added } => items_added,
+        other => panic!("tree swing must harvest, got {other:?}"),
+    };
+
+    let p = &gp.players[&1];
+    assert_eq!(p.inventory.count_item("PrimalItemResource_Wood_C"), 7);
+    let wood_stacks: Vec<_> = p
+        .inventory
+        .items
+        .iter()
+        .filter(|i| i.class_name == "PrimalItemResource_Wood_C")
+        .collect();
+    assert_eq!(wood_stacks.len(), 2, "overflow above max_stack creates a second stack");
+    let mut qtys: Vec<u32> = wood_stacks.iter().map(|i| i.quantity).collect();
+    qtys.sort_unstable();
+    assert_eq!(qtys, vec![2, 5], "existing stack fills to max_stack=5, overflow=2");
+
+    let mut added_wood: Vec<(u64, u32)> = items_added
+        .iter()
+        .filter(|i| i.class_name == "PrimalItemResource_Wood_C")
+        .map(|i| (i.id, i.quantity))
+        .collect();
+    added_wood.sort_unstable();
+    assert!(
+        added_wood.contains(&(7_777, 5)),
+        "existing stack reported at max_stack: {added_wood:?}"
+    );
+    let new_id = added_wood
+        .iter()
+        .find(|(id, _)| *id != 7_777)
+        .map(|(id, qty)| (*id, *qty))
+        .expect("overflow stack reported");
+    assert_eq!(new_id.1, 2);
+    assert!(
+        p.inventory.items.iter().any(|s| s.id == new_id.0 && s.quantity == 2),
+        "overflow item id matches the real inventory stack"
+    );
+}
+
 #[test]
 fn real_cooked_content_compiles_all_four_domains() {
     let Some(content) = content_dir() else {
         return;
     };
 
-    let mut reg = registry_for(
+    let reg = registry_for(
         &content,
         &[
             (
@@ -441,7 +623,7 @@ fn real_cooked_content_compiles_all_four_domains() {
 
 #[test]
 fn no_content_falls_back_to_exact_stem_tables() {
-    let mut reg = CdoRegistry::new();
+    let reg = CdoRegistry::new();
     let item = reg.compile_item_or_fallback("PrimalItem_WeaponStonePick_C");
     assert!(item.use_item_durability == Some(true));
     let structure: CompiledStructureCdo = reg.compile_structure_or_fallback("Floor_Wood_C");
@@ -449,3 +631,4 @@ fn no_content_falls_back_to_exact_stem_tables() {
     let species: CompiledSpeciesCdo = reg.compile_species_or_fallback("Rex_Character_BP_C");
     assert!(species.b_is_carnivore);
 }
+

@@ -5,9 +5,11 @@
 
 use std::collections::HashMap;
 
+use ark_server::cdo_compiler::CdoRegistry;
 use ark_server::schema_sync::{
-    ReplicatedDefaults, sync_world_object_to_actor, sync_world_object_to_actor_with_defaults,
-    sync_world_object_to_subobject,
+    ReplicatedDefaults, sync_dino_and_status_from_world, sync_dropped_item_from_world,
+    sync_structure_with_cdo_defaults, sync_world_object_to_actor,
+    sync_world_object_to_actor_with_defaults, sync_world_object_to_subobject,
 };
 use ark_server_net::bitstream::{Rotator, Vec3};
 use ark_server_net::control::HandshakeConfig;
@@ -48,8 +50,20 @@ fn set_i8(world: &mut World, id: ObjectId, name: &str, value: i8) {
     set_prop(world, id, name, "Int8Property", 0, Tag::None, vec![value as u8]);
 }
 
+fn set_i8_indexed(world: &mut World, id: ObjectId, name: &str, index: i32, value: i8) {
+    set_prop(world, id, name, "Int8Property", index, Tag::None, vec![value as u8]);
+}
+
 fn set_i16_indexed(world: &mut World, id: ObjectId, name: &str, index: i32, value: i16) {
     set_prop(world, id, name, "Int16Property", index, Tag::None, value.to_le_bytes().to_vec());
+}
+
+fn set_u16(world: &mut World, id: ObjectId, name: &str, value: u16) {
+    set_prop(world, id, name, "UInt16Property", 0, Tag::None, value.to_le_bytes().to_vec());
+}
+
+fn set_f64(world: &mut World, id: ObjectId, name: &str, value: f64) {
+    set_prop(world, id, name, "DoubleProperty", 0, Tag::None, value.to_le_bytes().to_vec());
 }
 
 fn set_i32(world: &mut World, id: ObjectId, name: &str, value: i32) {
@@ -414,3 +428,209 @@ fn schema_sync_subobject_uses_component_schema() {
     assert_eq!(layout.get_by_name(&sub.properties, "PaintingRevision"), Some(&PropValue::Int32(7)));
 }
 
+
+
+#[test]
+fn schema_sync_dino_and_status_subobject_replicates_typed_properties() {
+    let mut world = World::new();
+    let dino = world.spawn_actor("Rex_Character_BP_C", [0.0; 6]);
+    let status = world
+        .spawn_component(dino, "PrimalDinoStatusComponent", "MyCharacterStatusComponent")
+        .expect("spawn dino status component");
+
+    set_str(&mut world, dino, "TamedName", "Rexy");
+    set_u32(&mut world, dino, "DinoID1", 0x1122_3344);
+    set_u32(&mut world, dino, "DinoID2", 0x5566_7788);
+    set_i32(&mut world, dino, "TamingTeamID", 1_000_000_042);
+    set_f32(&mut world, dino, "RequiredTameAffinity", 1_250.5);
+    set_bool(&mut world, dino, "bIsFemale", true);
+
+    set_i32(&mut world, status, "BaseCharacterLevel", 78);
+    set_u16(&mut world, status, "ExtraCharacterLevel", 12);
+    set_f32(&mut world, status, "ReplicatedExperiencePoints", 34567.5);
+    set_i8_indexed(&mut world, status, "CurrentStatusStates", 2, -4);
+    set_bool(&mut world, status, "bAllowLevelUps", true);
+
+    let mut net = DedicatedNetServer::new(HandshakeConfig::default());
+    let dino_guid = spawn_replicated_actor(&mut net, "PrimalDinoCharacter");
+    let status_guid = net
+        .attach_subobject(
+            dino_guid,
+            "PrimalDinoStatusComponent",
+            NetworkGuid::DEFAULT,
+            "MyCharacterStatusComponent",
+            false,
+        )
+        .expect("attach status subobject");
+
+    let mut world_to_guid = empty_guid_map();
+    world_to_guid.insert(dino, dino_guid);
+    world_to_guid.insert(status, status_guid);
+
+    let written = sync_dino_and_status_from_world(
+        &mut net,
+        &world,
+        dino,
+        dino_guid,
+        Some(status),
+        Some(status_guid),
+        &world_to_guid,
+    );
+    assert!(written >= 11, "dino + status props written: {written}");
+
+    let dino_layout = net.layouts.get("PrimalDinoCharacter").unwrap().clone();
+    let actor = net.actors.get(&dino_guid).unwrap();
+    assert_eq!(
+        dino_layout.get_by_name(&actor.properties, "TamedName"),
+        Some(&PropValue::Str("Rexy".to_string()))
+    );
+    assert_eq!(
+        dino_layout.get_by_name(&actor.properties, "DinoID1"),
+        Some(&PropValue::UInt32(0x1122_3344))
+    );
+    assert_eq!(
+        dino_layout.get_by_name(&actor.properties, "DinoID2"),
+        Some(&PropValue::UInt32(0x5566_7788))
+    );
+    assert_eq!(
+        dino_layout.get_by_name(&actor.properties, "TamingTeamID"),
+        Some(&PropValue::Int32(1_000_000_042))
+    );
+    assert_eq!(
+        dino_layout.get_by_name(&actor.properties, "RequiredTameAffinity"),
+        Some(&PropValue::Float(1_250.5))
+    );
+    assert_eq!(
+        dino_layout.get_by_name(&actor.properties, "bIsFemale"),
+        Some(&PropValue::Bool(true))
+    );
+
+    let status_layout = net.layouts.get("PrimalDinoStatusComponent").unwrap().clone();
+    let sub = actor
+        .subobjects
+        .iter()
+        .find(|s| s.guid == status_guid)
+        .expect("status subobject");
+    assert_eq!(
+        status_layout.get_by_name(&sub.properties, "BaseCharacterLevel"),
+        Some(&PropValue::Int32(78))
+    );
+    assert_eq!(
+        status_layout.get_by_name(&sub.properties, "ExtraCharacterLevel"),
+        Some(&PropValue::UInt16(12))
+    );
+    assert_eq!(
+        status_layout.get_by_name(&sub.properties, "ReplicatedExperiencePoints"),
+        Some(&PropValue::Float(34567.5))
+    );
+    assert_eq!(
+        status_layout.get_by_name(&sub.properties, "CurrentStatusStates[2]"),
+        Some(&PropValue::Int8(-4))
+    );
+    assert_eq!(
+        status_layout.get_by_name(&sub.properties, "bAllowLevelUps"),
+        Some(&PropValue::Bool(true))
+    );
+}
+
+#[test]
+fn schema_sync_dropped_item_replicates_typed_properties() {
+    let mut world = World::new();
+    let drop = world.spawn_actor("DroppedItem", [10.0, 20.0, 30.0, 0.0, 0.0, 0.0]);
+    set_str(&mut world, drop, "DroppedByName", "Survivor");
+    set_f64(&mut world, drop, "DroppedItemDestructionTime", 12345.25);
+    set_bool(&mut world, drop, "bAssignedToTribePickupOnly", true);
+    set_i32(&mut world, drop, "AssignedToTribeID", 4242);
+
+    let mut net = DedicatedNetServer::new(HandshakeConfig::default());
+    let guid = spawn_replicated_actor(&mut net, "DroppedItem");
+    let mut world_to_guid = empty_guid_map();
+    world_to_guid.insert(drop, guid);
+
+    let written = sync_dropped_item_from_world(&mut net, &world, drop, guid, &world_to_guid);
+    assert_eq!(written, 4, "dropped item typed props written");
+
+    let layout = net.layouts.get("DroppedItem").unwrap().clone();
+    let actor = net.actors.get(&guid).unwrap();
+    assert_eq!(
+        layout.get_by_name(&actor.properties, "DroppedByName"),
+        Some(&PropValue::Str("Survivor".to_string()))
+    );
+    assert_eq!(
+        layout.get_by_name(&actor.properties, "DroppedItemDestructionTime"),
+        Some(&PropValue::Double(12345.25))
+    );
+    assert_eq!(
+        layout.get_by_name(&actor.properties, "bAssignedToTribePickupOnly"),
+        Some(&PropValue::Bool(true))
+    );
+    assert_eq!(
+        layout.get_by_name(&actor.properties, "AssignedToTribeID"),
+        Some(&PropValue::Int32(4242))
+    );
+}
+
+#[test]
+fn schema_sync_structure_overlays_cdo_defaults_and_world_overrides() {
+    let mut world = World::new();
+    let floor = world.spawn_actor("Floor_Wood_SM_New_C", [0.0; 6]);
+    set_str(&mut world, floor, "OwnerName", "Builder");
+    set_f32(&mut world, floor, "ReplicatedHealth", 1234.5);
+    set_bool(&mut world, floor, "bIsFoundation", false);
+
+    let box_obj = world.spawn_actor("PrimalStructureStorageBox_C", [5.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+
+    let mut net = DedicatedNetServer::new(HandshakeConfig::default());
+    let floor_guid = spawn_replicated_actor(&mut net, "PrimalStructure");
+    let box_guid = spawn_replicated_actor(&mut net, "PrimalStructureItemContainer");
+    let mut world_to_guid = empty_guid_map();
+    world_to_guid.insert(floor, floor_guid);
+    world_to_guid.insert(box_obj, box_guid);
+
+    let cdo = CdoRegistry::new();
+    let floor_written =
+        sync_structure_with_cdo_defaults(&mut net, &world, &cdo, floor, floor_guid, &world_to_guid);
+    assert!(floor_written >= 4, "floor props written: {floor_written}");
+
+    let floor_layout = net.layouts.get("PrimalStructure").unwrap().clone();
+    let floor_actor = net.actors.get(&floor_guid).unwrap();
+    assert_eq!(
+        floor_layout.get_by_name(&floor_actor.properties, "MaxHealth"),
+        Some(&PropValue::Float(5_000.0)),
+        "fallback wood floor CDO default fills MaxHealth"
+    );
+    assert_eq!(
+        floor_layout.get_by_name(&floor_actor.properties, "ReplicatedHealth"),
+        Some(&PropValue::Float(1234.5)),
+        "live world health overrides CDO default"
+    );
+    assert_eq!(
+        floor_layout.get_by_name(&floor_actor.properties, "bIsFoundation"),
+        Some(&PropValue::Bool(false)),
+        "live world foundation flag overrides CDO default"
+    );
+    assert_eq!(
+        floor_layout.get_by_name(&floor_actor.properties, "OwnerName"),
+        Some(&PropValue::Str("Builder".to_string()))
+    );
+
+    let box_written =
+        sync_structure_with_cdo_defaults(&mut net, &world, &cdo, box_obj, box_guid, &world_to_guid);
+    assert!(box_written >= 3, "storage box props written: {box_written}");
+    let box_layout = net.layouts.get("PrimalStructureItemContainer").unwrap().clone();
+    let box_actor = net.actors.get(&box_guid).unwrap();
+    assert_eq!(
+        box_layout.get_by_name(&box_actor.properties, "MaxItemCount"),
+        Some(&PropValue::Int32(30)),
+        "cooked/fallback structure CDO supplies container MaxItemCount"
+    );
+    assert_eq!(
+        box_layout.get_by_name(&box_actor.properties, "MaxHealth"),
+        Some(&PropValue::Float(1_600.0))
+    );
+    assert_eq!(
+        box_layout.get_by_name(&box_actor.properties, "ReplicatedHealth"),
+        Some(&PropValue::Float(1_600.0)),
+        "CDO default fills ReplicatedHealth when world has no live value"
+    );
+}
