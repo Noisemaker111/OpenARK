@@ -11,8 +11,8 @@ Read [README.md](README.md) and [STATE.md](STATE.md) before acting. OpenARK is A
 
 ## Heavy `$0` Ember delegation & ephemeral handoffs
 
-- Delegate almost everything to `$0` `ember-router/muse-ember-1.1` (high) subagents — not just coding, also investigating, researching, reading logs/git history, hunting regressions, exploring modules, and compiling tight evidence briefs. Skip subagents only for a 1-line check.
-- Flagship Lead (`Neon`) stays light and high-leverage: decide on clean data from Ember briefs, own architecture and root-cause calls, write crisp specs, and review visuals instead of burning 20–40 raw reads/greps in the Lead thread.
+- Use parallel `$0` Ember workers (`ember-router/muse-ember-1.1`, high) for heavy digs, builds, and parallel tracks — investigating, researching, reading logs/git history, hunting regressions, exploring modules, compiling evidence briefs — while the Lead stays close to the decisive failing examples and live numbers itself. Delegate because the work is heavy or parallel, not as a blanket default; a quick check the Lead can settle in one read stays in the Lead.
+- Flagship Lead (`Neon`) owns architecture and root-cause calls, writes crisp specs, and reviews visuals — deciding on evidence it has actually seen, from Ember briefs and the decisive examples behind them.
 - For coding tracks, write an ephemeral handoff doc under `%TEMP%/opencode/openark-handoffs/<slug>.md` (never tracked in Git) with explicit `OWNED FILES` / `DO NOT EDIT` boundaries, pass only the path + 1-sentence goal, run up to 4 parallel worktrees, delete handoffs on merge, prune worktrees (`bun tools/openark.ts prune-worktrees --branch <branch> --apply`), and update `STATE.md`.
 
 ## Local PC first, zero-TDR GPU safety & fast Cargo
