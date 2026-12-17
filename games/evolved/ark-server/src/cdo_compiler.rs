@@ -1,0 +1,1878 @@
+//! Unified cooked-`.uasset` CDO compiler and lazy cache (Convert-Once Reset Track 2).
+//!
+//! Compiles authoritative typed facts for all four cooked asset domains directly from each
+//! Blueprint's `Default__<Class>` CDO chain (`Default__<Child>` -> `Default__<Parent>` -> native
+//! C++ head, first-set-wins, depth 16, cycle-guarded):
+//!
+//! * [`CompiledItemCdo`] — items / tools / weapons / consumables, including the exact
+//!   `UseItemAddCharacterStatusValues` deltas (`consumable_status_deltas[12]`),
+//!   `StructureToBuild`, `SpoilingTime`, `bIsFoodItem`, durability, crafting requirements and
+//!   `WeaponTemplate` CDO combat/harvest numbers.
+//! * [`CompiledStructureCdo`] — structures with a typed [`StructureClassKind`] derived from the
+//!   cooked Blueprint super chain (`PrimalStructureDoor`, `PrimalStructureBed`,
+//!   `PrimalStructureTurret`, `PrimalStructureItemContainer_CropPlot`, ...) plus CDO bools
+//!   (`bIsFoundation`, `bRequiresPower`, `bIsWaterPipe`, `bIsElectricalGenerator`,
+//!   `bCanHaveInventory`), `Health`/`MaxHealth`, `MaxInventoryItems` and material.
+//! * [`CompiledFoliageCdo`] — `FoliageType` / `PrimalHarvestingComponent` harvest tables
+//!   (`HarvestResourceEntries`, `HarvestHealth` / `MaxHarvestHealth`, `Mesh`).
+//! * [`CompiledSpeciesCdo`] — dino species `SpeciesCdoFacts` plus `bIsCarnivore`,
+//!   `bCanBeTamed`, `RequiredTameAffinity` and `MeleeDamageAmount`.
+//!
+//! [`CompiledItemCdo::fallback`], [`CompiledStructureCdo::fallback`],
+//! [`CompiledFoliageCdo::fallback`] and [`CompiledSpeciesCdo::fallback`] are the ONLY fallback
+//! constructors for headless tests with no `--content-dir` mounted; they classify with exact
+//! class-stem lookup tables and word-token matching, never string-literal `.contains("...")`
+//! substring scans.
+
+use crate::item_cdo::{
+    class_stem, find_prop, package_disk_candidates, prop_bool, prop_f32, prop_i32, prop_object_leaf, prop_object_ref,
+    prop_text, struct_array_props, CraftingIngredientCdo, PackageFacts, parse_package_facts,
+};
+use crate::world_cdo::{
+    parse_world_package_facts, resolve_species_with, species_defaults_from_cdo, HarvestResourceEntryCdo,
+    SpeciesCdoFacts, WorldPackageFacts,
+};
+use ark_ai::dino_ai::{DinoHabitat, DinoTemperament};
+use ark_gameplay::combat_full::WeaponDef;
+use ark_gameplay::inventory::ContainerSpoilPreset;
+use ark_gameplay::status::StatusSpeciesDefaults;
+use ark_gameplay::structures::StructureMaterial;
+use ark_gameplay::structures_full::{BedKind, TurretKind};
+use ark_package::Package;
+use ark_package::props::{Prop, Props, RF_CLASS_DEFAULT_OBJECT, Value as PkgValue};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+/// Cooked `APrimalStructure` blueprint family derived from the cooked super chain and CDO bools.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StructureClassKind {
+    Foundation,
+    Wall,
+    Ceiling,
+    Pillar,
+    Door,
+    Bed,
+    Turret,
+    ItemContainer,
+    CropPlot,
+    WaterPipe,
+    ElectricalGenerator,
+    ElectricalOutlet,
+    ElectricalCable,
+    Sign,
+    Ladder,
+    Trap,
+    CraftingStation,
+    Generic,
+}
+
+/// One cooked `BaseCraftingResourceRequirements` element, re-exported for callers.
+pub use crate::item_cdo::CraftingIngredientCdo as CompiledCraftingIngredient;
+
+/// Fully resolved cooked CDO facts for one item/tool/weapon/consumable class.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompiledItemCdo {
+    pub class_name: String,
+    pub base_item_weight: f32,
+    pub max_item_quantity: i32,
+    pub item_type: Option<u8>,
+    pub use_item_stats: bool,
+    pub use_item_durability: Option<bool>,
+    pub item_durability: Option<f32>,
+    pub is_blueprint: bool,
+    pub is_engram: bool,
+    pub crafting_requirements: Vec<CraftingIngredientCdo>,
+    pub weapon_template: Option<(String, String)>,
+    pub structure_to_build: Option<(String, String)>,
+    pub spoiling_time: f32,
+    pub spoils_into: Option<String>,
+    pub is_food_item: bool,
+    pub consumable_status_deltas: [f32; 12],
+    pub harvest_damage_mult: Option<f32>,
+    pub melee_damage_amount: Option<f32>,
+}
+
+impl CompiledItemCdo {
+    /// Harvest swing multiplier: cooked `HarvestDamageMultiplier` when present, else the cooked
+    /// `WeaponTemplate` `MeleeDamageAmount` relative to bare fists (`8`), else `1.0`.
+    pub fn harvest_efficiency(&self) -> f32 {
+        if let Some(m) = self.harvest_damage_mult.filter(|v| v.is_finite() && *v > 0.0) {
+            return m;
+        }
+        if let Some(d) = self.melee_damage_amount.filter(|v| v.is_finite() && *v > 0.0) {
+            return (d / 8.0).max(1.0);
+        }
+        1.0
+    }
+
+    /// Exact class-stem fallback used only when no `--content-dir` is mounted.
+    pub fn fallback(class_name: &str) -> Self {
+        let stem = class_stem(class_name);
+        let false_durability = name_has_any_token(
+            &stem,
+            &[
+                "startingnote",
+                "cryopod",
+                "spyglass",
+                "compass",
+                "magnifyingglass",
+                "paintbrush",
+                "structure",
+                "primalitemskin",
+                "costume",
+                "primalitemammo",
+                "engram",
+                "resource",
+                "consumable",
+            ],
+        ) && !name_has_any_token(&stem, &["waterskin", "canteen", "waterjar", "watercontainer", "armor"]);
+        let durable_tool = name_has_any_token(
+            &stem,
+            &[
+                "armor", "saddle", "shield", "weapon", "tool", "torch", "waterskin", "canteen", "waterjar",
+                "watercontainer",
+            ],
+        );
+        let use_item_durability = if false_durability { false } else { durable_tool };
+        let item_durability = if use_item_durability {
+            if name_has_any_token(
+                &stem,
+                &["waterskin", "canteen", "waterjar", "watercontainer", "armor", "saddle", "shield"],
+            ) {
+                100.0
+            } else {
+                40.0
+            }
+        } else {
+            0.0
+        };
+        let is_tool = name_has_any_token(&stem, &["weapon", "tool"]);
+        let is_struct = name_has_token(&stem, "structure");
+        let max_item_quantity = if is_tool { 1 } else { 100 };
+        let is_resource = name_has_any_token(&stem, &["resource"]);
+        let base_item_weight = if stem == "primalitem_startingnote" || name_has_token(&stem, "startingnote") {
+            0.01
+        } else if is_resource && name_has_any_token(&stem, &["stone", "wood"]) {
+            0.5
+        } else if is_resource && name_has_token(&stem, "thatch") {
+            0.02
+        } else if is_resource && name_has_any_token(&stem, &["fibers", "fiber"]) {
+            0.01
+        } else if is_resource && name_has_token(&stem, "flint") {
+            0.05
+        } else if is_resource && name_has_token(&stem, "hide") {
+            0.01
+        } else if name_has_any_token(&stem, &["berry", "rawmeat"]) {
+            0.1
+        } else if is_tool {
+            2.0
+        } else if is_struct {
+            4.0
+        } else {
+            0.1
+        };
+        let (spoiling_time, deltas, is_food_item) = fallback_consumable(&stem);
+        let structure_to_build = fallback_structure_to_build(&stem);
+        let (harvest_damage_mult, melee_damage_amount) = fallback_weapon_numbers(&stem);
+        Self {
+            class_name: class_name.to_string(),
+            base_item_weight,
+            max_item_quantity,
+            item_type: fallback_item_type(&stem),
+            use_item_stats: name_has_any_token(&stem, &["armor", "saddle", "weapon", "shield"]),
+            use_item_durability: Some(use_item_durability),
+            item_durability: (item_durability > 0.0).then_some(item_durability),
+            is_blueprint: false,
+            is_engram: false,
+            crafting_requirements: Vec::new(),
+            weapon_template: fallback_weapon_template(&stem),
+            structure_to_build,
+            spoiling_time,
+            spoils_into: if stem == "primalitemconsumable_rawmeat"
+                || stem == "primalitemconsumable_cookedmeat"
+                || stem == "primalitemconsumable_meat_base"
+            {
+                Some("PrimalItemConsumable_SpoiledMeat_C".to_string())
+            } else {
+                None
+            },
+            is_food_item,
+            consumable_status_deltas: deltas,
+            harvest_damage_mult,
+            melee_damage_amount,
+        }
+    }
+}
+
+/// Fully resolved cooked CDO facts for one `APrimalStructure` Blueprint class.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompiledStructureCdo {
+    pub class_name: String,
+    pub kind: StructureClassKind,
+    pub max_health: Option<f32>,
+    pub max_inventory_items: Option<i32>,
+    pub structure_material: StructureMaterial,
+    pub requires_power: bool,
+    pub is_water_pipe: bool,
+    pub is_electrical_generator: bool,
+    pub can_have_inventory: bool,
+    pub is_foundation_flag: bool,
+}
+
+impl CompiledStructureCdo {
+    /// Stock `Structure::is_foundation` semantics (foundations, floors and pillars snap).
+    pub fn is_foundation(&self) -> bool {
+        matches!(self.kind, StructureClassKind::Foundation | StructureClassKind::Pillar)
+    }
+
+    /// Whether a placed structure carries an inventory container (campfire/storage/station).
+    pub fn has_inventory(&self) -> bool {
+        self.can_have_inventory
+            || matches!(self.kind, StructureClassKind::ItemContainer | StructureClassKind::CraftingStation)
+    }
+
+    /// Cooked spoilage preset for this structure's container inventory.
+    pub fn spoil_preset(&self) -> ContainerSpoilPreset {
+        let stem = class_stem(&self.class_name);
+        if name_has_any_token(&stem, &["refrigerator", "fridge"]) {
+            ContainerSpoilPreset::Refrigerator
+        } else if name_has_token(&stem, "preserving") {
+            ContainerSpoilPreset::PreservingBin
+        } else if name_has_token(&stem, "dino") {
+            ContainerSpoilPreset::TamedDino
+        } else {
+            ContainerSpoilPreset::PlayerOrGround
+        }
+    }
+
+    pub fn turret_kind(&self) -> Option<TurretKind> {
+        if self.kind != StructureClassKind::Turret {
+            return None;
+        }
+        let stem = class_stem(&self.class_name);
+        if name_has_token(&stem, "tek") {
+            Some(TurretKind::Tek)
+        } else if name_has_token(&stem, "heavy") {
+            Some(TurretKind::Heavy)
+        } else {
+            Some(TurretKind::Auto)
+        }
+    }
+
+    pub fn bed_kind(&self) -> Option<BedKind> {
+        if self.kind != StructureClassKind::Bed {
+            return None;
+        }
+        let stem = class_stem(&self.class_name);
+        if name_has_token(&stem, "sleepingbag") {
+            Some(BedKind::SleepingBag)
+        } else if name_has_token(&stem, "bunkbed") {
+            Some(BedKind::BunkBed)
+        } else {
+            Some(BedKind::SimpleBed)
+        }
+    }
+
+    /// Exact class-stem fallback used only when no `--content-dir` is mounted.
+    pub fn fallback(class_name: &str) -> Self {
+        let stem = class_stem(class_name);
+        let material = material_from_name(&stem);
+        let boot_bools = StructureBools::default();
+        let kind = classify_structure_kind(class_name, &[], None, &boot_bools);
+        let max_health = match material {
+            StructureMaterial::Thatch => 1_600.0,
+            StructureMaterial::Wood => 5_000.0,
+            StructureMaterial::Stone => 10_000.0,
+            StructureMaterial::Metal => 15_000.0,
+            StructureMaterial::Tek => 25_000.0,
+            StructureMaterial::Greenhouse => 100.0,
+        };
+        let can_have_inventory = matches!(
+            kind,
+            StructureClassKind::ItemContainer | StructureClassKind::CraftingStation
+        ) && name_has_any_token(
+            &stem,
+            &[
+                "campfire", "storage", "storagebox", "mortar", "mortarandpestle", "forge", "smithy", "fabricator",
+                "cookingpot", "industrialforge", "chembench", "workbench", "vault",
+            ],
+        );
+        Self {
+            class_name: class_name.to_string(),
+            kind,
+            max_health: Some(max_health),
+            max_inventory_items: if can_have_inventory { Some(30) } else { None },
+            structure_material: material,
+            requires_power: name_has_any_token(&stem, &["refrigerator", "fridge", "fabricator", "transmitter", "tekshield", "turret"]),
+            is_water_pipe: kind == StructureClassKind::WaterPipe,
+            is_electrical_generator: kind == StructureClassKind::ElectricalGenerator,
+            can_have_inventory,
+            is_foundation_flag: matches!(kind, StructureClassKind::Foundation | StructureClassKind::Pillar),
+        }
+    }
+}
+
+/// Fully resolved cooked facts for one foliage / harvest component class.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompiledFoliageCdo {
+    pub class_name: String,
+    pub harvest_resource_entries: Vec<HarvestResourceEntryCdo>,
+    pub harvest_health: Option<f32>,
+    pub mesh: Option<String>,
+}
+
+impl CompiledFoliageCdo {
+    /// Empty-table fallback when no `--content-dir` is mounted.
+    pub fn fallback(class_name: &str) -> Self {
+        Self {
+            class_name: class_name.to_string(),
+            harvest_resource_entries: Vec::new(),
+            harvest_health: None,
+            mesh: None,
+        }
+    }
+}
+
+/// Fully resolved cooked dino species CDO wrapper.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompiledSpeciesCdo {
+    pub species_class: String,
+    pub facts: SpeciesCdoFacts,
+    pub b_is_carnivore: bool,
+    pub b_can_be_tamed: bool,
+    pub taming_affinity_base: f32,
+    pub base_melee_damage: f32,
+}
+
+impl CompiledSpeciesCdo {
+    pub fn status_defaults(&self) -> StatusSpeciesDefaults {
+        species_defaults_from_cdo(&self.facts)
+    }
+
+    /// Exact class-stem fallback used only when no `--content-dir` is mounted.
+    pub fn fallback(class_name: &str) -> Self {
+        let stem = class_stem(class_name);
+        let facts = SpeciesCdoFacts::default_for(class_name);
+        let profile = fallback_species_profile(&stem);
+        let mut facts = facts;
+        facts.is_water_dino = matches!(profile.habitat, DinoHabitat::Aquatic | DinoHabitat::Water { .. });
+        facts.is_flyer_dino = matches!(profile.habitat, DinoHabitat::Flyer { .. });
+        facts.is_amphibious = profile.habitat == DinoHabitat::Amphibious;
+        facts.aggro_on_sight = profile.temperament == DinoTemperament::Carnivore;
+        let status = fallback_species_status_defaults(class_name);
+        facts.max_status_values = status.base_max_values;
+        facts.wild_per_level = status.amount_gained_per_level;
+        facts.tamed_per_level = status.amount_gained_per_level_tamed;
+        facts.tamed_base_health_mult = status.tamed_base_health_multiplier;
+        Self {
+            species_class: class_name.to_string(),
+            facts,
+            b_is_carnivore: profile.temperament == DinoTemperament::Carnivore,
+            b_can_be_tamed: !name_has_any_token(&stem, &["coel", "trilobite", "euryp", "cnidaria", "jellyfish"]),
+            taming_affinity_base: 0.0,
+            base_melee_damage: fallback_species_melee_damage(&stem),
+        }
+    }
+}
+
+/// One compiled asset domain result.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CompiledCdoFacts {
+    Item(CompiledItemCdo),
+    Structure(CompiledStructureCdo),
+    Foliage(CompiledFoliageCdo),
+    Species(CompiledSpeciesCdo),
+}
+
+/// One cooked package's own CDO + super-chain facts (all domains share one package parse).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CompiledPackageFacts {
+    pub parent_stem: Option<String>,
+    pub parent_vpath: Option<String>,
+    pub item: PackageFacts,
+    pub world: WorldPackageFacts,
+    pub own_structure_to_build: Option<(String, String)>,
+    pub own_spoiling_time: Option<f32>,
+    pub own_spoiling_item: Option<(String, String)>,
+    pub own_is_food_item: Option<bool>,
+    pub own_consumable_status_deltas: Option<[f32; 12]>,
+    pub own_is_engram: Option<bool>,
+    pub own_max_health: Option<f32>,
+    pub own_health: Option<f32>,
+    pub own_max_inventory_items: Option<i32>,
+    pub own_structure_settings: Option<(String, String)>,
+    pub own_structure_material: Option<String>,
+    pub own_phys_material: Option<String>,
+    pub own_b_is_foundation: Option<bool>,
+    pub own_b_is_floor: Option<bool>,
+    pub own_b_is_wall: Option<bool>,
+    pub own_b_requires_power: Option<bool>,
+    pub own_b_is_water_pipe: Option<bool>,
+    pub own_b_is_electrical_generator: Option<bool>,
+    pub own_b_can_have_inventory: Option<bool>,
+    pub own_harvest_health: Option<f32>,
+    pub own_mesh: Option<String>,
+    pub own_b_is_carnivore: Option<bool>,
+    pub own_b_can_be_tamed: Option<bool>,
+    pub own_taming_affinity_base: Option<f32>,
+    pub own_melee_damage_amount: Option<f32>,
+    pub own_harvest_damage_mult: Option<f32>,
+}
+
+/// Extracts [`CompiledPackageFacts`] from cooked `.uasset` bytes (single logical parse shared by
+/// the existing item/world parsers plus this compiler's extra typed properties).
+pub fn parse_compiled_package_facts(bytes: &[u8]) -> Option<CompiledPackageFacts> {
+    let item = parse_package_facts(bytes)?;
+    let world = parse_world_package_facts(bytes)?;
+    let pkg = Package::read(bytes).ok()?;
+    let mut out = CompiledPackageFacts {
+        parent_stem: item.parent_stem.clone().or_else(|| world.parent_stem.clone()),
+        parent_vpath: item.parent_vpath.clone().or_else(|| world.parent_vpath.clone()),
+        item,
+        world,
+        ..CompiledPackageFacts::default()
+    };
+    for exp in &pkg.exports {
+        if exp.object_flags & RF_CLASS_DEFAULT_OBJECT == 0 {
+            continue;
+        }
+        let Ok(data) = pkg.export_data(bytes, exp) else {
+            continue;
+        };
+        let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags) else {
+            continue;
+        };
+        let Some(props) = body.props else {
+            continue;
+        };
+        apply_compiled_props(&pkg, &props, &mut out);
+    }
+    Some(out)
+}
+
+fn apply_compiled_props(pkg: &Package, props: &Props, out: &mut CompiledPackageFacts) {
+    for p in &props.props {
+        let name = pkg.name(p.name);
+        if name.eq_ignore_ascii_case("StructureToBuild") {
+            out.own_structure_to_build = prop_object_ref(pkg, p);
+        } else if name.eq_ignore_ascii_case("SpoilingTime") {
+            out.own_spoiling_time = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("SpoilingItem") || name.eq_ignore_ascii_case("SpoilItem") {
+            out.own_spoiling_item = prop_object_ref(pkg, p);
+        } else if name.eq_ignore_ascii_case("bIsFoodItem") {
+            out.own_is_food_item = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("UseItemAddCharacterStatusValues") {
+            out.own_consumable_status_deltas = Some(parse_status_deltas(pkg, p));
+        } else if name.eq_ignore_ascii_case("bIsEngram") {
+            out.own_is_engram = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("MaxHealth") {
+            out.own_max_health = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("Health") {
+            out.own_health = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("MaxInventoryItems") {
+            out.own_max_inventory_items = prop_i32(p);
+        } else if name.eq_ignore_ascii_case("StructureSettings") || name.eq_ignore_ascii_case("StructureSettingsClass") {
+            out.own_structure_settings = prop_object_ref(pkg, p);
+        } else if name.eq_ignore_ascii_case("StructureMaterial") {
+            out.own_structure_material = prop_enum_or_text(pkg, p);
+        } else if name.eq_ignore_ascii_case("TargetableDamageFXDefaultPhysMaterial")
+            || name.eq_ignore_ascii_case("PhysMaterial")
+        {
+            out.own_phys_material = prop_enum_or_text(pkg, p);
+        } else if name.eq_ignore_ascii_case("bIsFoundation") {
+            out.own_b_is_foundation = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bIsFloor") {
+            out.own_b_is_floor = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bIsWall") {
+            out.own_b_is_wall = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bRequiresPower") || name.eq_ignore_ascii_case("bActiveRequiresPower") {
+            out.own_b_requires_power = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bIsWaterPipe") {
+            out.own_b_is_water_pipe = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bIsElectricalGenerator") {
+            out.own_b_is_electrical_generator = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bCanHaveInventory") {
+            out.own_b_can_have_inventory = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("HarvestHealth") || name.eq_ignore_ascii_case("MaxHarvestHealth") {
+            if out.own_harvest_health.is_none() {
+                out.own_harvest_health = prop_f32(p);
+            }
+        } else if name.eq_ignore_ascii_case("Mesh") || name.eq_ignore_ascii_case("MyStaticMesh") {
+            if out.own_mesh.is_none() {
+                out.own_mesh = prop_object_leaf(pkg, p).or_else(|| prop_text(pkg, p));
+            }
+        } else if name.eq_ignore_ascii_case("bIsCarnivore") {
+            out.own_b_is_carnivore = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bCanBeTamed") || name.eq_ignore_ascii_case("bIsTameable") {
+            out.own_b_can_be_tamed = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("RequiredTameAffinity")
+            || name.eq_ignore_ascii_case("TamingAffinityBase")
+            || name.eq_ignore_ascii_case("BaseTamingAffinity")
+        {
+            out.own_taming_affinity_base = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("MeleeDamageAmount") {
+            out.own_melee_damage_amount = prop_f32(p).or_else(|| prop_i32(p).map(|v| v as f32));
+        } else if name.eq_ignore_ascii_case("HarvestDamageMultiplier")
+            || name.eq_ignore_ascii_case("HarvestDamageAmount")
+        {
+            out.own_harvest_damage_mult = prop_f32(p);
+        }
+    }
+}
+
+fn prop_enum_or_text(pkg: &Package, p: &Prop) -> Option<String> {
+    match &p.value {
+        PkgValue::Enum(n) | PkgValue::Name(n) => Some(pkg.name(*n)),
+        PkgValue::Str(s) | PkgValue::Asset(s) => Some(s.to_string_lossy()),
+        PkgValue::Byte(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+fn status_stat_index(pkg: &Package, p: &Prop) -> Option<usize> {
+    match &p.value {
+        PkgValue::Byte(b) => (*b < 12).then_some(usize::from(*b)),
+        PkgValue::Enum(n) | PkgValue::Name(n) => stat_index_from_text(&pkg.name(*n)),
+        PkgValue::Str(s) => stat_index_from_text(&s.to_string_lossy()),
+        _ => None,
+    }
+}
+
+fn stat_index_from_text(text: &str) -> Option<usize> {
+    let leaf = text.rsplit("::").next().unwrap_or(text).to_ascii_lowercase();
+    let leaf = leaf.replace('_', "");
+    match leaf.as_str() {
+        "health" => Some(0),
+        "stamina" => Some(1),
+        "torpidity" | "torpor" => Some(2),
+        "oxygen" => Some(3),
+        "food" => Some(4),
+        "water" => Some(5),
+        "temperature" => Some(6),
+        "weight" => Some(7),
+        "meleedamage" | "meleedamagemultiplier" => Some(8),
+        "speed" | "speedmultiplier" => Some(9),
+        "temperaturefortitude" | "fortitude" => Some(10),
+        "craftingspeed" | "craftingspeedmultiplier" => Some(11),
+        _ => None,
+    }
+}
+
+fn parse_status_deltas(pkg: &Package, p: &Prop) -> [f32; 12] {
+    let mut out = [0.0f32; 12];
+    for entry in struct_array_props(pkg, &p.value) {
+        let Some(stat) = find_prop(pkg, &entry, "StatusValueType").and_then(|sp| status_stat_index(pkg, sp)) else {
+            continue;
+        };
+        let amount = find_prop(pkg, &entry, "BaseAmountToAdd")
+            .and_then(|ap| prop_f32(ap).or_else(|| prop_i32(ap).map(|v| v as f32)))
+            .unwrap_or(0.0);
+        if amount.is_finite() {
+            out[stat] += amount;
+        }
+    }
+    out
+}
+
+struct ResolvedChain {
+    entries: Vec<(String, CompiledPackageFacts)>,
+    native_tail: Option<String>,
+}
+
+fn collect_chain_with<F>(
+    class_name: &str,
+    initial_vpath: Option<&str>,
+    native_heads: &[&str],
+    read: &mut F,
+) -> Option<ResolvedChain>
+where
+    F: FnMut(&str, Option<&str>) -> Option<CompiledPackageFacts>,
+{
+    let mut entries = Vec::new();
+    let mut native_tail = None;
+    let mut stem = class_stem(class_name);
+    let mut vpath = initial_vpath.map(str::to_string);
+    let mut seen: Vec<String> = Vec::new();
+    for _ in 0..16 {
+        if native_heads.contains(&stem.as_str()) {
+            native_tail = Some(stem);
+            break;
+        }
+        if seen.iter().any(|s| s == &stem) {
+            break;
+        }
+        seen.push(stem.clone());
+        let Some(facts) = read(&stem, vpath.as_deref()) else {
+            native_tail = Some(stem);
+            break;
+        };
+        let parent = facts.parent_stem.clone();
+        let parent_vpath = facts.parent_vpath.clone();
+        let cur_stem = stem.clone();
+        entries.push((cur_stem, facts));
+        let Some(parent) = parent.filter(|p| p != &stem) else {
+            break;
+        };
+        stem = parent;
+        vpath = parent_vpath;
+    }
+    if entries.is_empty() && native_tail.is_none() {
+        return None;
+    }
+    Some(ResolvedChain { entries, native_tail })
+}
+
+fn chain_first<T, F>(entries: &[(String, CompiledPackageFacts)], pick: F) -> Option<T>
+where
+    T: Clone,
+    F: Fn(&CompiledPackageFacts) -> Option<T>,
+{
+    entries.iter().find_map(|(_, facts)| pick(facts))
+}
+
+fn resolve_weapon_numbers_with<F>(
+    template: &(String, String),
+    read: &mut F,
+) -> (Option<f32>, Option<f32>)
+where
+    F: FnMut(&str, Option<&str>) -> Option<CompiledPackageFacts>,
+{
+    let mut stem = class_stem(&template.1);
+    let mut vpath = Some(template.0.clone());
+    let mut seen: Vec<String> = Vec::new();
+    let mut melee = None;
+    let mut harvest = None;
+    for _ in 0..16 {
+        if seen.iter().any(|s| s == &stem) {
+            break;
+        }
+        seen.push(stem.clone());
+        let Some(facts) = read(&stem, vpath.as_deref()) else {
+            break;
+        };
+        if melee.is_none() {
+            melee = facts.own_melee_damage_amount;
+        }
+        if harvest.is_none() {
+            harvest = facts.own_harvest_damage_mult;
+        }
+        let Some(parent) = facts.parent_stem.clone().filter(|p| p != &stem) else {
+            break;
+        };
+        vpath = facts.parent_vpath.clone();
+        stem = parent;
+    }
+    (melee, harvest)
+}
+
+/// Resolves [`CompiledItemCdo`] for `class_name` via a cooked package facts reader.
+pub fn resolve_item_cdo_with<F>(
+    class_name: &str,
+    initial_vpath: Option<&str>,
+    read: &mut F,
+) -> Option<CompiledItemCdo>
+where
+    F: FnMut(&str, Option<&str>) -> Option<CompiledPackageFacts>,
+{
+    let chain = collect_chain_with(class_name, initial_vpath, &["primalitem"], read)?;
+    if chain.entries.is_empty() {
+        return None;
+    }
+    let entries = &chain.entries;
+    let crafting = chain_first(entries, |f| f.item.own_crafting_requirements.clone()).unwrap_or_default();
+    let weapon_template = chain_first(entries, |f| f.item.weapon_template.clone());
+    let (melee_damage_amount, template_harvest_mult) = match &weapon_template {
+        Some(template) => resolve_weapon_numbers_with(template, read),
+        None => (None, None),
+    };
+    let harvest_damage_mult =
+        template_harvest_mult.or_else(|| chain_first(entries, |f| f.own_harvest_damage_mult));
+    let item_durability = chain_first(entries, |f| f.world.item_durability.filter(|v| v.is_finite() && *v > 0.0));
+    let use_item_durability = chain_first(entries, |f| f.world.b_use_item_durability)
+        .or_else(|| item_durability.map(|_| true));
+    let consumable_status_deltas = chain_first(entries, |f| f.own_consumable_status_deltas).unwrap_or([0.0; 12]);
+    let is_food_item = chain_first(entries, |f| f.own_is_food_item)
+        .unwrap_or_else(|| consumable_status_deltas.iter().any(|v| v.is_finite() && *v != 0.0));
+    let spoiling_item = chain_first(entries, |f| f.own_spoiling_item.clone()).map(|(_, cls)| cls);
+    let structure_to_build = chain_first(entries, |f| f.own_structure_to_build.clone());
+    let spoiling_time = chain_first(entries, |f| f.own_spoiling_time).unwrap_or(0.0);
+    let is_engram = chain_first(entries, |f| f.own_is_engram).unwrap_or(false);
+    Some(CompiledItemCdo {
+        class_name: class_name.to_string(),
+        base_item_weight: chain_first(entries, |f| f.item.own_base_item_weight).unwrap_or(0.0),
+        max_item_quantity: chain_first(entries, |f| f.item.own_max_item_quantity).unwrap_or(1),
+        item_type: chain_first(entries, |f| f.item.own_item_type),
+        use_item_stats: chain_first(entries, |f| f.item.own_use_item_stats).unwrap_or(false),
+        use_item_durability,
+        item_durability,
+        is_blueprint: chain_first(entries, |f| f.item.own_b_is_blueprint).unwrap_or(false),
+        is_engram,
+        crafting_requirements: crafting,
+        weapon_template,
+        structure_to_build,
+        spoiling_time,
+        spoils_into: spoiling_item,
+        is_food_item,
+        consumable_status_deltas,
+        harvest_damage_mult,
+        melee_damage_amount,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct StructureBools {
+    b_is_foundation: Option<bool>,
+    b_is_floor: Option<bool>,
+    b_is_wall: Option<bool>,
+    b_requires_power: Option<bool>,
+    b_is_water_pipe: Option<bool>,
+    b_is_electrical_generator: Option<bool>,
+    b_can_have_inventory: Option<bool>,
+}
+
+/// Resolves [`CompiledStructureCdo`] for `class_name` via a cooked package facts reader.
+pub fn resolve_structure_cdo_with<F>(
+    class_name: &str,
+    initial_vpath: Option<&str>,
+    read: &mut F,
+) -> Option<CompiledStructureCdo>
+where
+    F: FnMut(&str, Option<&str>) -> Option<CompiledPackageFacts>,
+{
+    let chain = collect_chain_with(class_name, initial_vpath, &["primalstructure"], read)?;
+    if chain.entries.is_empty() && chain.native_tail.is_none() {
+        return None;
+    }
+    let entries = &chain.entries;
+    let bools = StructureBools {
+        b_is_foundation: chain_first(entries, |f| f.own_b_is_foundation),
+        b_is_floor: chain_first(entries, |f| f.own_b_is_floor),
+        b_is_wall: chain_first(entries, |f| f.own_b_is_wall),
+        b_requires_power: chain_first(entries, |f| f.own_b_requires_power),
+        b_is_water_pipe: chain_first(entries, |f| f.own_b_is_water_pipe),
+        b_is_electrical_generator: chain_first(entries, |f| f.own_b_is_electrical_generator),
+        b_can_have_inventory: chain_first(entries, |f| f.own_b_can_have_inventory),
+    };
+    let stems: Vec<String> = entries.iter().map(|(s, _)| s.clone()).collect();
+    let kind = classify_structure_kind(class_name, &stems, chain.native_tail.as_deref(), &bools);
+    let max_health = chain_first(entries, |f| f.own_max_health).or_else(|| chain_first(entries, |f| f.own_health));
+    let max_inventory_items = chain_first(entries, |f| f.own_max_inventory_items);
+    let material = resolve_structure_material(class_name, entries, &mut |stem, vpath| read(stem, vpath));
+    let can_have_inventory = bools.b_can_have_inventory.unwrap_or(false)
+        || matches!(kind, StructureClassKind::ItemContainer | StructureClassKind::CraftingStation)
+        || max_inventory_items.is_some();
+    Some(CompiledStructureCdo {
+        class_name: class_name.to_string(),
+        kind,
+        max_health,
+        max_inventory_items,
+        structure_material: material,
+        requires_power: bools.b_requires_power.unwrap_or(false),
+        is_water_pipe: bools.b_is_water_pipe.unwrap_or(kind == StructureClassKind::WaterPipe),
+        is_electrical_generator: bools
+            .b_is_electrical_generator
+            .unwrap_or(kind == StructureClassKind::ElectricalGenerator),
+        can_have_inventory,
+        is_foundation_flag: bools
+            .b_is_foundation
+            .unwrap_or(matches!(kind, StructureClassKind::Foundation | StructureClassKind::Pillar)),
+    })
+}
+
+fn resolve_structure_material<F>(
+    class_name: &str,
+    entries: &[(String, CompiledPackageFacts)],
+    read: &mut F,
+) -> StructureMaterial
+where
+    F: FnMut(&str, Option<&str>) -> Option<CompiledPackageFacts>,
+{
+    if let Some(raw) = chain_first(entries, |f| f.own_structure_material.clone())
+        && let Some(m) = material_from_cooked_text(&raw)
+    {
+        return m;
+    }
+    if let Some(raw) = chain_first(entries, |f| f.own_phys_material.clone())
+        && let Some(m) = material_from_cooked_text(&raw)
+    {
+        return m;
+    }
+    if let Some((vpath, cls)) = chain_first(entries, |f| f.own_structure_settings.clone()) {
+        let stem = class_stem(&cls);
+        if let Some(settings) = read(&stem, Some(vpath.as_str())) {
+            if let Some(raw) = settings.own_structure_material.clone().or(settings.own_phys_material.clone())
+                && let Some(m) = material_from_cooked_text(&raw)
+            {
+                return m;
+            }
+        }
+    }
+    material_from_name(&class_stem(class_name))
+}
+
+fn material_from_cooked_text(raw: &str) -> Option<StructureMaterial> {
+    if name_has_token(raw, "tek") {
+        Some(StructureMaterial::Tek)
+    } else if name_has_any_token(raw, &["metal", "vault"]) {
+        Some(StructureMaterial::Metal)
+    } else if name_has_any_token(raw, &["stone", "rock"]) {
+        Some(StructureMaterial::Stone)
+    } else if name_has_any_token(raw, &["wood", "wooden"]) {
+        Some(StructureMaterial::Wood)
+    } else if name_has_any_token(raw, &["greenhouse", "glass"]) {
+        Some(StructureMaterial::Greenhouse)
+    } else if name_has_token(raw, "thatch") {
+        Some(StructureMaterial::Thatch)
+    } else {
+        None
+    }
+}
+
+fn material_from_name(name: &str) -> StructureMaterial {
+    if name_has_token(name, "tek") {
+        StructureMaterial::Tek
+    } else if name_has_any_token(name, &["metal", "vault"]) {
+        StructureMaterial::Metal
+    } else if name_has_token(name, "stone") {
+        StructureMaterial::Stone
+    } else if name_has_any_token(name, &["wood", "wooden"]) {
+        StructureMaterial::Wood
+    } else if name_has_any_token(name, &["greenhouse", "glass"]) {
+        StructureMaterial::Greenhouse
+    } else {
+        StructureMaterial::Thatch
+    }
+}
+
+fn classify_structure_kind(
+    class_name: &str,
+    chain_stems: &[String],
+    native_tail: Option<&str>,
+    bools: &StructureBools,
+) -> StructureClassKind {
+    let stem = class_stem(class_name);
+    // 1. Explicit power / water / cable class tokens beat the generic `PrimalStructureWaterPipe`
+    //    native base that cooked electric cables also inherit from.
+    if name_has_any_token(&stem, &["windturbine", "generator"]) || bools.b_is_electrical_generator == Some(true) {
+        return StructureClassKind::ElectricalGenerator;
+    }
+    if name_has_token(&stem, "outlet") {
+        return StructureClassKind::ElectricalOutlet;
+    }
+    if name_has_any_token(&stem, &["electriccable", "cable", "wire"]) {
+        return StructureClassKind::ElectricalCable;
+    }
+    if name_has_any_token(&stem, &["waterpipe", "water_pipe", "watertap", "reservoir", "watertank", "intake", "sprinkler"])
+        || bools.b_is_water_pipe == Some(true)
+    {
+        return StructureClassKind::WaterPipe;
+    }
+    // 2. Cooked native `PrimalStructure*` super chain (child-first + native stem tail).
+    let all_stems: Vec<&str> = chain_stems
+        .iter()
+        .map(String::as_str)
+        .chain(native_tail)
+        .collect();
+    for s in &all_stems {
+        match *s {
+            "primalstructureitemcontainer_cropplot" => return StructureClassKind::CropPlot,
+            "primalstructuredoor" => return StructureClassKind::Door,
+            "primalstructurebed" => return StructureClassKind::Bed,
+            "primalstructureturret" => return StructureClassKind::Turret,
+            "primalstructuresign" => return StructureClassKind::Sign,
+            "primalstructureladder" => return StructureClassKind::Ladder,
+            "primalstructurebeartrap" | "primalstructurelargebeartrap" | "primalstructuretrap" => {
+                return StructureClassKind::Trap;
+            }
+            "primalstructurepowergenerator" | "primalstructurepowerwindgenerator" | "primalstructurepowertekgenerator" => {
+                return StructureClassKind::ElectricalGenerator;
+            }
+            "primalstructurepoweroutlet" => return StructureClassKind::ElectricalOutlet,
+            "primalstructurepowercable" | "primalstructurepowercivilcable" => {
+                return StructureClassKind::ElectricalCable;
+            }
+            _ => {}
+        }
+    }
+    // 3. Class-name word tokens (exact/word-boundary lookup, never substring scans).
+    if name_has_any_token(&stem, &["campfire", "forge", "fabricator", "smithy", "mortar", "mortarandpestle", "cookingpot", "cooker", "refrigerator", "fridge", "preservingbin", "preserving", "trough", "feedingtrough", "grinder", "chembench", "workbench", "anvilbench", "grill"]) {
+        return StructureClassKind::CraftingStation;
+    }
+    if name_has_any_token(&stem, &["storagebox", "vault", "storage"]) {
+        return StructureClassKind::ItemContainer;
+    }
+    if name_has_any_token(&stem, &["cropplot", "crop"]) {
+        return StructureClassKind::CropPlot;
+    }
+    if name_has_token(&stem, "turret") {
+        return StructureClassKind::Turret;
+    }
+    if name_has_any_token(&stem, &["door", "gate", "doorframe", "gateframe", "hatch"]) {
+        return StructureClassKind::Door;
+    }
+    if name_has_any_token(&stem, &["bed", "sleepingbag", "bunkbed"]) {
+        return StructureClassKind::Bed;
+    }
+    if name_has_token(&stem, "sign") {
+        return StructureClassKind::Sign;
+    }
+    if name_has_token(&stem, "ladder") {
+        return StructureClassKind::Ladder;
+    }
+    if name_has_any_token(&stem, &["beartrap", "trap", "seamine"]) {
+        return StructureClassKind::Trap;
+    }
+    if name_has_token(&stem, "pipe") {
+        return StructureClassKind::WaterPipe;
+    }
+    if name_has_token(&stem, "ceiling") {
+        return StructureClassKind::Ceiling;
+    }
+    if name_has_token(&stem, "pillar") {
+        return StructureClassKind::Pillar;
+    }
+    if name_has_any_token(&stem, &["wall", "fence"]) {
+        return StructureClassKind::Wall;
+    }
+    if name_has_any_token(&stem, &["floor", "foundation", "ramp", "stairs", "platform"]) {
+        return StructureClassKind::Foundation;
+    }
+    if all_stems.iter().any(|s| *s == "primalstructurewaterpipe") {
+        return StructureClassKind::WaterPipe;
+    }
+    if all_stems.iter().any(|s| *s == "primalstructureitemcontainer") {
+        return StructureClassKind::ItemContainer;
+    }
+    // 4. CDO bool flags.
+    if bools.b_is_foundation == Some(true) || bools.b_is_floor == Some(true) {
+        return StructureClassKind::Foundation;
+    }
+    if bools.b_is_wall == Some(true) {
+        return StructureClassKind::Wall;
+    }
+    if bools.b_can_have_inventory == Some(true) {
+        return StructureClassKind::ItemContainer;
+    }
+    StructureClassKind::Generic
+}
+
+/// Resolves [`CompiledFoliageCdo`] for a `FoliageType` / `PrimalHarvestingComponent` class.
+pub fn resolve_foliage_cdo_with<F>(
+    class_name: &str,
+    initial_vpath: Option<&str>,
+    read: &mut F,
+) -> Option<CompiledFoliageCdo>
+where
+    F: FnMut(&str, Option<&str>) -> Option<CompiledPackageFacts>,
+{
+    let chain = collect_chain_with(
+        class_name,
+        initial_vpath,
+        &["primalharvestingcomponent", "fhtreetype", "foliagetype", "seedharvestcomponent", "harvestingcomponent"],
+        read,
+    )?;
+    let entries = &chain.entries;
+    let harvest_resource_entries = chain_first(entries, |f| f.world.harvest_entries.clone()).unwrap_or_default();
+    let harvest_health = chain_first(entries, |f| f.own_harvest_health);
+    let mesh = chain_first(entries, |f| f.own_mesh.clone());
+    Some(CompiledFoliageCdo {
+        class_name: class_name.to_string(),
+        harvest_resource_entries,
+        harvest_health,
+        mesh,
+    })
+}
+
+/// Resolves [`CompiledSpeciesCdo`] for a dino Blueprint class.
+pub fn resolve_species_cdo_with<F>(
+    class_name: &str,
+    initial_vpath: Option<&str>,
+    read: &mut F,
+) -> Option<CompiledSpeciesCdo>
+where
+    F: FnMut(&str, Option<&str>) -> Option<CompiledPackageFacts>,
+{
+    let species = {
+        let mut world_reader = |s: &str, v: Option<&str>| read(s, v).map(|f| f.world);
+        resolve_species_with(class_name, initial_vpath, &mut world_reader)?
+    };
+    let chain = collect_chain_with(class_name, initial_vpath, &["primaldinocharacter"], read)?;
+    let entries = &chain.entries;
+    Some(CompiledSpeciesCdo {
+        species_class: class_name.to_string(),
+        facts: species,
+        b_is_carnivore: chain_first(entries, |f| f.own_b_is_carnivore).unwrap_or(false),
+        b_can_be_tamed: chain_first(entries, |f| f.own_b_can_be_tamed).unwrap_or(true),
+        taming_affinity_base: chain_first(entries, |f| f.own_taming_affinity_base).unwrap_or(0.0),
+        base_melee_damage: chain_first(entries, |f| f.own_melee_damage_amount).unwrap_or(0.0),
+    })
+}
+
+#[derive(Clone, Default)]
+struct RegisteredContext {
+    content_roots: Vec<PathBuf>,
+    mod_roots: Vec<PathBuf>,
+    stem_to_vpath: HashMap<String, String>,
+}
+
+thread_local! {
+    static REGISTERED_CONTEXT: RefCell<Option<RegisteredContext>> = const { RefCell::new(None) };
+}
+
+/// Publishes the active cooked-content roots for helper modules that hydrate without a
+/// `GameplayWorld` handle (e.g. `live_world_sync`).
+pub fn register_global_context(
+    content_roots: Vec<PathBuf>,
+    mod_roots: Vec<PathBuf>,
+    stem_to_vpath: HashMap<String, String>,
+) {
+    REGISTERED_CONTEXT.with(|ctx| {
+        *ctx.borrow_mut() = Some(RegisteredContext {
+            content_roots,
+            mod_roots,
+            stem_to_vpath,
+        });
+    });
+}
+
+/// Disk-backed unified CDO registry: compiles each Blueprint class on demand and memoizes the
+/// typed result per class stem.
+#[derive(Clone, Debug, Default)]
+pub struct CdoRegistry {
+    pub content_roots: Vec<PathBuf>,
+    pub mod_roots: Vec<PathBuf>,
+    pub stem_to_vpath: HashMap<String, String>,
+    package_cache: RefCell<HashMap<String, Option<CompiledPackageFacts>>>,
+    items: HashMap<String, Option<CompiledItemCdo>>,
+    structures: HashMap<String, Option<CompiledStructureCdo>>,
+    foliage: HashMap<String, Option<CompiledFoliageCdo>>,
+    species: HashMap<String, Option<CompiledSpeciesCdo>>,
+}
+
+impl CdoRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A registry preloaded with the thread's last `set_cdo_context` roots/index.
+    pub fn from_registered() -> Self {
+        let mut reg = Self::new();
+        REGISTERED_CONTEXT.with(|ctx| {
+            if let Some(c) = ctx.borrow().as_ref() {
+                reg.content_roots = c.content_roots.clone();
+                reg.mod_roots = c.mod_roots.clone();
+                reg.stem_to_vpath = c.stem_to_vpath.clone();
+            }
+        });
+        reg
+    }
+
+    pub fn set_roots(&mut self, content_roots: Vec<PathBuf>, mod_roots: Vec<PathBuf>) {
+        self.content_roots = content_roots;
+        self.mod_roots = mod_roots;
+        self.resolved_clear();
+    }
+
+    pub fn set_stem_to_vpath(&mut self, stem_to_vpath: HashMap<String, String>) {
+        self.stem_to_vpath = stem_to_vpath;
+        self.resolved_clear();
+    }
+
+    pub fn resolved_clear(&mut self) {
+        self.package_cache.borrow_mut().clear();
+        self.items.clear();
+        self.structures.clear();
+        self.foliage.clear();
+        self.species.clear();
+    }
+
+    /// True when at least one cooked content root is configured.
+    pub fn has_content_roots(&self) -> bool {
+        !self.content_roots.is_empty()
+    }
+
+    fn facts_for(&self, stem: &str, vpath: Option<&str>) -> Option<CompiledPackageFacts> {
+        let hint = vpath
+            .map(str::to_string)
+            .or_else(|| self.stem_to_vpath.get(stem).cloned());
+        let Some(vpath) = hint else {
+            return None;
+        };
+        let key = format!("{}|{}", stem, vpath.to_ascii_lowercase());
+        if let Some(cached) = self.package_cache.borrow().get(&key) {
+            return cached.clone();
+        }
+        let mut read = None;
+        for cand in package_disk_candidates(&self.content_roots, &self.mod_roots, &vpath) {
+            if let Ok(bytes) = std::fs::read(&cand)
+                && let Some(facts) = parse_compiled_package_facts(&bytes)
+            {
+                read = Some(facts);
+                break;
+            }
+        }
+        self.package_cache.borrow_mut().insert(key, read.clone());
+        read
+    }
+
+    fn class_and_vpath(&self, class_or_vpath: &str) -> (String, Option<String>) {
+        if class_or_vpath.starts_with("/Game/") {
+            let without_obj = class_or_vpath.split('.').next().unwrap_or(class_or_vpath);
+            let leaf = without_obj.rsplit('/').next().unwrap_or(without_obj);
+            let stem_leaf = leaf.strip_suffix(".uasset").unwrap_or(leaf);
+            let class_name = if stem_leaf.ends_with("_C") {
+                stem_leaf.to_string()
+            } else {
+                format!("{stem_leaf}_C")
+            };
+            return (class_name, Some(without_obj.to_string()));
+        }
+        let stem = class_stem(class_or_vpath);
+        (class_or_vpath.to_string(), self.stem_to_vpath.get(&stem).cloned())
+    }
+
+    fn cache_key(class_or_vpath: &str) -> String {
+        if class_or_vpath.starts_with("/Game/") {
+            let without_obj = class_or_vpath.split('.').next().unwrap_or(class_or_vpath);
+            let leaf = without_obj.rsplit('/').next().unwrap_or(without_obj);
+            let stem_leaf = leaf.strip_suffix(".uasset").unwrap_or(leaf);
+            class_stem(stem_leaf)
+        } else {
+            class_stem(class_or_vpath)
+        }
+    }
+
+    /// Compiles (and caches per class stem) cooked item/tool/weapon/consumable CDO facts.
+    pub fn compile_item(&mut self, class_or_vpath: &str) -> Option<CompiledItemCdo> {
+        let key = Self::cache_key(class_or_vpath);
+        if let Some(cached) = self.items.get(&key) {
+            return cached.clone();
+        }
+        let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
+        let resolved = {
+            let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
+            resolve_item_cdo_with(&class_name, vpath.as_deref(), &mut reader)
+        };
+        self.items.insert(key, resolved.clone());
+        resolved
+    }
+
+    /// Compiles (and caches per class stem) cooked structure CDO facts.
+    pub fn compile_structure(&mut self, class_or_vpath: &str) -> Option<CompiledStructureCdo> {
+        let key = Self::cache_key(class_or_vpath);
+        if let Some(cached) = self.structures.get(&key) {
+            return cached.clone();
+        }
+        let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
+        let resolved = {
+            let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
+            resolve_structure_cdo_with(&class_name, vpath.as_deref(), &mut reader)
+        };
+        self.structures.insert(key, resolved.clone());
+        resolved
+    }
+
+    /// Compiles (and caches per class stem) cooked foliage/harvest component CDO facts.
+    pub fn compile_foliage(&mut self, class_or_vpath: &str) -> Option<CompiledFoliageCdo> {
+        let key = Self::cache_key(class_or_vpath);
+        if let Some(cached) = self.foliage.get(&key) {
+            return cached.clone();
+        }
+        let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
+        let resolved = {
+            let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
+            resolve_foliage_cdo_with(&class_name, vpath.as_deref(), &mut reader)
+        };
+        self.foliage.insert(key, resolved.clone());
+        resolved
+    }
+
+    /// Compiles (and caches per class stem) cooked dino species CDO facts.
+    pub fn compile_species(&mut self, class_or_vpath: &str) -> Option<CompiledSpeciesCdo> {
+        let key = Self::cache_key(class_or_vpath);
+        if let Some(cached) = self.species.get(&key) {
+            return cached.clone();
+        }
+        let (class_name, vpath) = self.class_and_vpath(class_or_vpath);
+        let resolved = {
+            let mut reader = |s: &str, v: Option<&str>| self.facts_for(s, v);
+            resolve_species_cdo_with(&class_name, vpath.as_deref(), &mut reader)
+        };
+        self.species.insert(key, resolved.clone());
+        resolved
+    }
+
+    pub fn compile_item_or_fallback(&mut self, class_or_vpath: &str) -> CompiledItemCdo {
+        self.compile_item(class_or_vpath)
+            .unwrap_or_else(|| CompiledItemCdo::fallback(class_or_vpath))
+    }
+
+    pub fn compile_structure_or_fallback(&mut self, class_or_vpath: &str) -> CompiledStructureCdo {
+        self.compile_structure(class_or_vpath)
+            .unwrap_or_else(|| CompiledStructureCdo::fallback(class_or_vpath))
+    }
+
+    pub fn compile_foliage_or_fallback(&mut self, class_or_vpath: &str) -> CompiledFoliageCdo {
+        self.compile_foliage(class_or_vpath)
+            .unwrap_or_else(|| CompiledFoliageCdo::fallback(class_or_vpath))
+    }
+
+    pub fn compile_species_or_fallback(&mut self, class_or_vpath: &str) -> CompiledSpeciesCdo {
+        self.compile_species(class_or_vpath)
+            .unwrap_or_else(|| CompiledSpeciesCdo::fallback(class_or_vpath))
+    }
+
+    /// Domain-dispatching compile used by generic callers/tests.
+    pub fn compile(&mut self, class_or_vpath: &str) -> Option<CompiledCdoFacts> {
+        let stem = Self::cache_key(class_or_vpath);
+        if stem.starts_with("primalitem") || stem.starts_with("engramentry") {
+            return self.compile_item(class_or_vpath).map(CompiledCdoFacts::Item);
+        }
+        if stem.starts_with("primalharvestingcomponent")
+            || stem.ends_with("harvestcomponent")
+            || name_has_token(&stem, "harvestingcomponent")
+        {
+            return self.compile_foliage(class_or_vpath).map(CompiledCdoFacts::Foliage);
+        }
+        if is_dino_like_class_name(&stem) {
+            return self.compile_species(class_or_vpath).map(CompiledCdoFacts::Species);
+        }
+        self.compile_structure(class_or_vpath).map(CompiledCdoFacts::Structure)
+    }
+}
+
+// ---------- shared name-token helpers (replace string-literal `.contains("...")` heuristics) ----------
+
+/// Splits a class/object name into lowercase words on separators and CamelCase boundaries.
+pub fn name_tokens(name: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut prev_lower_or_digit = false;
+    for ch in name.chars() {
+        if !ch.is_alphanumeric() {
+            if !cur.is_empty() {
+                tokens.push(std::mem::take(&mut cur));
+            }
+            prev_lower_or_digit = false;
+            continue;
+        }
+        if ch.is_uppercase() && prev_lower_or_digit && !cur.is_empty() {
+            tokens.push(std::mem::take(&mut cur));
+        }
+        cur.push(ch.to_ascii_lowercase());
+        prev_lower_or_digit = ch.is_lowercase() || ch.is_ascii_digit();
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    tokens
+}
+
+fn token_slice_contains(haystack: &[String], needle: &[String]) -> bool {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return false;
+    }
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Exact word-token match (never a raw substring scan): true when `needle` occurs as contiguous
+/// word tokens in `name`, or as an exact/prefix/suffix single word token, or as a 2..=4-word
+/// concatenation (e.g. `SupplyCrate_Level03_C` matches `supplycrate`).
+pub fn name_has_token(name: &str, needle: &str) -> bool {
+    let hay = name_tokens(name);
+    let words = name_tokens(needle);
+    if hay.is_empty() || words.is_empty() {
+        return false;
+    }
+    if words.len() > 1 {
+        return token_slice_contains(&hay, &words);
+    }
+    let k = &words[0];
+    for t in &hay {
+        if t == k || t.starts_with(k) || t.ends_with(k) {
+            return true;
+        }
+    }
+    for size in 2..=4.min(hay.len()) {
+        for win in hay.windows(size) {
+            let joined = win.concat();
+            if joined == *k || joined.starts_with(k) || joined.ends_with(k) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Exact word-token equality (no prefix/suffix allowance).
+pub fn name_has_exact_token(name: &str, needle: &str) -> bool {
+    let hay = name_tokens(name);
+    let words = name_tokens(needle);
+    if hay.is_empty() || words.is_empty() {
+        return false;
+    }
+    if words.len() > 1 {
+        return token_slice_contains(&hay, &words);
+    }
+    let k = &words[0];
+    if hay.iter().any(|t| t == k) {
+        return true;
+    }
+    for size in 2..=4.min(hay.len()) {
+        if hay.windows(size).any(|win| win.concat() == *k) {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn name_has_any_token(name: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|n| name_has_token(name, n))
+}
+
+pub fn stem_has_token(class_name: &str, needle: &str) -> bool {
+    name_has_token(&class_stem(class_name), needle)
+}
+
+pub fn stem_has_any_token(class_name: &str, needles: &[&str]) -> bool {
+    let stem = class_stem(class_name);
+    needles.iter().any(|n| name_has_token(&stem, n))
+}
+
+/// True for dino/character Blueprint names (`Rex_Character_BP_C`, `Coel_Character_BP_C`, ...).
+pub fn is_dino_like_class_name(class_name: &str) -> bool {
+    let stem = class_stem(class_name);
+    name_has_any_token(&stem, &["dino_character", "character_bp"])
+        || (name_has_exact_token(&stem, "character")
+            && !name_has_any_token(&stem, &["buff", "weap", "proj", "status"]))
+}
+
+/// True for `DinoCharacterStatusComponent*` / `PrimalCharacterStatusComponent*` classes.
+pub fn is_status_component_class_name(class_name: &str) -> bool {
+    let stem = class_stem(class_name);
+    name_tokens(&stem).iter().any(|t| {
+        t.starts_with("characterstatus")
+            || t.starts_with("dinocharacterstatus")
+            || t.starts_with("primalcharacterstatus")
+            || t == "statuscomponent"
+    }) || name_has_token(&stem, "characterstatus")
+}
+
+/// Container spoilage preset from the container/structure class name.
+pub fn container_spoil_preset(class_name: &str) -> ContainerSpoilPreset {
+    let stem = class_stem(class_name);
+    if name_has_any_token(&stem, &["fridge", "refrigerator"]) {
+        ContainerSpoilPreset::Refrigerator
+    } else if name_has_token(&stem, "preserving") {
+        ContainerSpoilPreset::PreservingBin
+    } else if name_has_token(&stem, "dino") {
+        ContainerSpoilPreset::TamedDino
+    } else {
+        ContainerSpoilPreset::PlayerOrGround
+    }
+}
+
+/// True for classes that are cooked structures (excludes items, engrams and transient crates).
+pub fn is_structure_class_name(class_name: &str) -> bool {
+    let stem = class_stem(class_name);
+    if name_has_any_token(&stem, &["primalitem", "engramentry"]) {
+        return false;
+    }
+    if is_transient_crate_or_bee_class(class_name) {
+        return false;
+    }
+    if name_has_token(&stem, "structure") {
+        return true;
+    }
+    matches!(
+        CompiledStructureCdo::fallback(class_name).kind,
+        StructureClassKind::Foundation
+            | StructureClassKind::Wall
+            | StructureClassKind::Ceiling
+            | StructureClassKind::Pillar
+            | StructureClassKind::Door
+            | StructureClassKind::Bed
+            | StructureClassKind::Turret
+            | StructureClassKind::ItemContainer
+            | StructureClassKind::CropPlot
+            | StructureClassKind::WaterPipe
+            | StructureClassKind::ElectricalGenerator
+            | StructureClassKind::ElectricalOutlet
+            | StructureClassKind::ElectricalCable
+            | StructureClassKind::Sign
+            | StructureClassKind::Ladder
+            | StructureClassKind::Trap
+            | StructureClassKind::CraftingStation
+    )
+}
+
+/// Transient supply/artifact/orbital crates and wild bee hives/queens never hydrate as
+/// permanent structures.
+pub fn is_transient_crate_or_bee_class(class_name: &str) -> bool {
+    let stem = class_stem(class_name);
+    name_has_any_token(&stem, &["supplycrate", "artifactcrate", "orbitalcrate", "beehive"])
+        || name_has_token(&stem, "bee_queen")
+        || (name_has_exact_token(&stem, "bee") && name_has_any_token(&stem, &["hive", "queen"]))
+}
+
+/// `PrimalInventory*` component/structure-name check used for container hydration.
+pub fn is_inventory_class_name(class_name: &str) -> bool {
+    let stem = class_stem(class_name);
+    name_has_token(&stem, "primalinventory")
+        && name_has_any_token(&stem, &["player", "bp", "container", "dino", "saddle"])
+}
+
+/// True for `PrimalItem*` / `EngramEntry*` actors.
+pub fn is_item_like_class_name(class_name: &str) -> bool {
+    let stem = class_stem(class_name);
+    name_has_any_token(&stem, &["primalitem", "engramentry"])
+}
+
+/// True for `PlayerPawn*` actor classes.
+pub fn is_player_pawn_class_name(class_name: &str) -> bool {
+    name_has_token(&class_stem(class_name), "playerpawn")
+}
+
+/// True for dino classes considered rideable by the tame/steed helper.
+pub fn is_rideable_species_class_name(class_name: &str) -> bool {
+    let stem = class_stem(class_name);
+    name_has_any_token(
+        &stem,
+        &[
+            "para", "parasaur", "trike", "triceratops", "raptor", "stego", "stegosaurus", "phiomia", "carbonemys",
+            "turtle", "ptero", "pteranodon", "carno", "carnotaurus", "rex", "tyrannosaurus", "ankylo", "ankylosaurus",
+            "bronto", "brontosaurus", "mammoth", "sabertooth", "direwolf", "spino", "baryonyx", "therizino", "megalodon",
+            "mosasaur", "plesiosaur", "argentavis", "quetz", "dodo", "dilophosaur", "dilo", "allo", "allosaurus",
+            "pachyrhino", "moschops", "iguanodon", "gallimimus", "beelzebufo", "pulmono", "scorpion", "kairuku",
+        ],
+    )
+}
+
+/// Fallback `WeaponDef` for a class name using exact word tokens (no substring scans).
+pub fn weapon_def_for_item_class(class_name: &str) -> Option<WeaponDef> {
+    let stem = class_stem(class_name);
+    if name_has_any_token(&stem, &["simplepistol", "pistol"]) && !name_has_token(&stem, "flare") {
+        Some(WeaponDef::simple_pistol())
+    } else if name_has_token(&stem, "longneck") {
+        Some(WeaponDef::longneck_rifle())
+    } else if name_has_any_token(&stem, &["sniper", "fabricatedrifle"]) {
+        Some(WeaponDef::fabricated_sniper())
+    } else if name_has_token(&stem, "shotgun") {
+        Some(WeaponDef::pump_shotgun())
+    } else if name_has_token(&stem, "compoundbow") {
+        Some(WeaponDef::compound_bow())
+    } else if name_has_token(&stem, "crossbow") {
+        Some(WeaponDef::crossbow())
+    } else if name_has_token(&stem, "bow") {
+        Some(WeaponDef::bow())
+    } else if name_has_token(&stem, "grappling") {
+        Some(WeaponDef::grappling_hook())
+    } else if name_has_token(&stem, "rocketlauncher") {
+        Some(WeaponDef::rocket_launcher())
+    } else if name_has_token(&stem, "grenade") {
+        Some(WeaponDef::frag_grenade())
+    } else if name_has_any_token(&stem, &["c4", "charge"]) {
+        Some(WeaponDef::c4_charge())
+    } else if name_has_token(&stem, "bola") {
+        Some(WeaponDef::bola())
+    } else if name_has_token(&stem, "pike") {
+        Some(WeaponDef::pike())
+    } else if name_has_token(&stem, "sword") {
+        Some(WeaponDef::metal_sword())
+    } else if name_has_token(&stem, "club") {
+        Some(WeaponDef::club())
+    } else if name_has_token(&stem, "hatchet") {
+        Some(WeaponDef::metal_hatchet())
+    } else if name_has_token(&stem, "pick") {
+        Some(WeaponDef::stone_pick())
+    } else {
+        None
+    }
+}
+
+/// Fallback species status defaults (exact stem lookup; headless tests without content).
+pub fn fallback_species_status_defaults(class_name: &str) -> StatusSpeciesDefaults {
+    let stem = class_stem(class_name);
+    if name_has_any_token(&stem, &["human", "playerpawn"]) {
+        StatusSpeciesDefaults::human_player()
+    } else if name_has_token(&stem, "kairuku") {
+        let mut d = StatusSpeciesDefaults::rex();
+        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 220.0;
+        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 600.0;
+        d
+    } else if name_has_token(&stem, "para") {
+        let mut d = StatusSpeciesDefaults::rex();
+        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 600.0;
+        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 1000.0;
+        d
+    } else if name_has_token(&stem, "dodo") {
+        let mut d = StatusSpeciesDefaults::rex();
+        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 250.0;
+        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 400.0;
+        d
+    } else if name_has_token(&stem, "trike") {
+        let mut d = StatusSpeciesDefaults::rex();
+        d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 500.0;
+        d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 1500.0;
+        d
+    } else {
+        StatusSpeciesDefaults::rex()
+    }
+}
+
+/// Fallback species classification (exact token tables; preserves headless parity tests).
+pub fn fallback_species_profile(class_name: &str) -> DinoClassificationProfile {
+    let stem = class_stem(class_name);
+    // Aquatic carnivores.
+    if name_has_any_token(
+        &stem,
+        &["megalodon", "mosasaur", "plesiosaur", "anglerfish", "piranha", "prehistoricshark", "shark"],
+    ) {
+        return DinoClassificationProfile {
+            temperament: DinoTemperament::Carnivore,
+            habitat: DinoHabitat::Aquatic,
+        };
+    }
+    // Aquatic passive.
+    if name_has_any_token(
+        &stem,
+        &[
+            "coel", "salmon", "trilobite", "euryp", "leedsichthys", "cnidaria", "jellyfish", "dunkleosteus", "ichthyo",
+            "mantis_shrimp", "mantisshrimp",
+        ],
+    ) {
+        return DinoClassificationProfile {
+            temperament: DinoTemperament::Passive,
+            habitat: DinoHabitat::Aquatic,
+        };
+    }
+    if name_has_any_token(&stem, &["basilosaurus", "titanoboa"]) {
+        return DinoClassificationProfile {
+            temperament: DinoTemperament::HerbivoreDefensive,
+            habitat: DinoHabitat::Aquatic,
+        };
+    }
+    // Amphibious.
+    if name_has_any_token(&stem, &["spino", "baryonyx", "sarco", "kapro", "deinosuchus", "carcharodontosaurus"]) {
+        return DinoClassificationProfile {
+            temperament: DinoTemperament::Carnivore,
+            habitat: DinoHabitat::Amphibious,
+        };
+    }
+    if name_has_any_token(&stem, &["beelzebufo", "diplocaulus", "salamander"]) {
+        return DinoClassificationProfile {
+            temperament: DinoTemperament::Passive,
+            habitat: DinoHabitat::Amphibious,
+        };
+    }
+    // Flyers.
+    let flyer_habitat = DinoHabitat::Flyer {
+        min_alt_cm: ark_ai::dino_ai::DEFAULT_FLYER_MIN_ALT_CM,
+        max_alt_cm: ark_ai::dino_ai::DEFAULT_FLYER_MAX_ALT_CM,
+    };
+    if name_has_any_token(&stem, &["wyvern", "griffin", "phoenix"]) {
+        return DinoClassificationProfile {
+            temperament: DinoTemperament::Carnivore,
+            habitat: flyer_habitat,
+        };
+    }
+    if name_has_any_token(&stem, &["argentavis", "dimorphodon"]) {
+        return DinoClassificationProfile {
+            temperament: DinoTemperament::HerbivoreDefensive,
+            habitat: flyer_habitat,
+        };
+    }
+    if name_has_any_token(
+        &stem,
+        &[
+            "ptero", "pteranodon", "quetzal", "tapejara", "pelagornis", "tropeognathus", "ichthyornis", "hesperornis",
+            "dragonfly", "flyingant", "moth",
+        ],
+    ) {
+        return DinoClassificationProfile {
+            temperament: DinoTemperament::Passive,
+            habitat: flyer_habitat,
+        };
+    }
+    // Land carnivores.
+    if name_has_any_token(
+        &stem,
+        &[
+            "rex", "tyrannosaurus", "carno", "raptor", "allo", "abelisaurus", "yuty", "yutyrannus", "troodon",
+            "deinonychus", "compy", "compsognathus", "dilo", "dilophosaurus", "terror", "phorusrhacos", "thylacoleo",
+            "sabertooth", "direwolf", "hyenadon", "hyaenodon", "microraptor", "ceratosaurus", "concavenator",
+            "megalosaurus", "shadowmane", "andrewsarchus", "fenrir", "giganotosaurus", "carcha",
+        ],
+    ) {
+        return DinoClassificationProfile {
+            temperament: DinoTemperament::Carnivore,
+            habitat: DinoHabitat::Land,
+        };
+    }
+    // Defensive herbivores / omnivores.
+    if name_has_any_token(
+        &stem,
+        &[
+            "trike", "triceratops", "pachyrhino", "stego", "stegosaurus", "bronto", "brontosaurus", "sauropod", "ankylo",
+            "ankylosaurus", "pachycephalosaurus", "rhino", "mammoth", "therizino", "direbear", "bear", "deinotherium",
+            "castoroides", "moschops",
+        ],
+    ) {
+        return DinoClassificationProfile {
+            temperament: DinoTemperament::HerbivoreDefensive,
+            habitat: DinoHabitat::Land,
+        };
+    }
+    // Fleeing herbivores / small passives.
+    if name_has_any_token(
+        &stem,
+        &[
+            "dodo", "para", "parasaur", "phiomia", "pegomastax", "lystro", "mesopithecus", "ovis", "sheep", "kairuku",
+            "giganto", "procoptodon", "purlovia", "carbonemys", "turtle", "ant", "flying_ant", "titanomyrma", "bee",
+            "bunny", "rabbit",
+        ],
+    ) {
+        let temperament = if name_has_any_token(&stem, &["carbonemys", "turtle", "bee"]) {
+            DinoTemperament::Passive
+        } else {
+            DinoTemperament::HerbivoreFlee
+        };
+        return DinoClassificationProfile {
+            temperament,
+            habitat: DinoHabitat::Land,
+        };
+    }
+    DinoClassificationProfile {
+        temperament: DinoTemperament::Passive,
+        habitat: DinoHabitat::Land,
+    }
+}
+
+/// Minimal species profile returned by [`fallback_species_profile`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DinoClassificationProfile {
+    pub temperament: DinoTemperament,
+    pub habitat: DinoHabitat,
+}
+
+fn fallback_species_melee_damage(stem: &str) -> f32 {
+    if name_has_token(stem, "rex") {
+        60.0
+    } else if name_has_token(stem, "dodo") {
+        5.0
+    } else if name_has_token(stem, "trike") {
+        24.0
+    } else if name_has_token(stem, "raptor") {
+        15.0
+    } else {
+        0.0
+    }
+}
+
+/// Exact class-stem fallback classification for foliage-harvest mesh paths.
+pub fn harvest_mesh_word_kind(mesh_path: &str) -> HarvestMeshKind {
+    let leaf = mesh_path.rsplit('/').next().unwrap_or(mesh_path);
+    let stem = leaf.strip_suffix(".uasset").unwrap_or(leaf);
+    if name_has_any_token(
+        stem,
+        &["crystal", "obsidian", "metalrock", "metal_rock", "ore", "richmetal", "oilrock", "oilnode", "silica"],
+    ) {
+        return HarvestMeshKind::OreRock;
+    }
+    if name_has_any_token(
+        stem,
+        &[
+            "rock", "boulder", "stonechunk", "bigstone", "pebble", "stone", "cliffrock", "riverrock", "smallrock",
+            "medrock", "rocksm",
+        ],
+    ) {
+        return HarvestMeshKind::Rock;
+    }
+    if name_has_any_token(
+        stem,
+        &[
+            "tree", "palm", "redwood", "driftwood", "mangrove", "stump", "trunk", "bamboo", "cypress", "pine",
+            "sequoia", "bananatree", "log", "fallenlog", "trunklanded",
+        ],
+    ) {
+        return HarvestMeshKind::Tree;
+    }
+    if name_has_any_token(
+        stem,
+        &[
+            "bush", "fern", "berry", "bramble", "shrub", "plant", "bananaplant", "zamia", "thimbleberry", "cattail",
+            "rhododendron", "foliage", "undergrowth", "weed", "palmfrond",
+        ],
+    ) {
+        return HarvestMeshKind::Bush;
+    }
+    HarvestMeshKind::None
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HarvestMeshKind {
+    Tree,
+    Rock,
+    OreRock,
+    Bush,
+    None,
+}
+
+fn fallback_consumable(stem: &str) -> (f32, [f32; 12], bool) {
+    let mut deltas = [0.0f32; 12];
+    // Exact class-stem fallback values (mirrors cooked CDOs for headless tests).
+    match stem {
+        "primalitemconsumable_berry_amarberry" | "primalitemconsumable_berry_berry_amarberry" => {
+            deltas[4] = 1.5;
+            deltas[5] = 0.5;
+            (600.0, deltas, true)
+        }
+        "primalitemconsumable_berry_azulberry" => {
+            deltas[4] = 1.5;
+            deltas[5] = 0.5;
+            (600.0, deltas, true)
+        }
+        "primalitemconsumable_berry_mejoberry" => {
+            deltas[4] = 2.5;
+            deltas[5] = 1.0;
+            (600.0, deltas, true)
+        }
+        "primalitemconsumable_berry_narcoberry" => {
+            deltas[4] = 4.0;
+            deltas[2] = 8.0;
+            (600.0, deltas, true)
+        }
+        "primalitemconsumable_berry_stimberry" => {
+            deltas[4] = 1.5;
+            deltas[2] = -10.0;
+            (600.0, deltas, true)
+        }
+        "primalitemconsumable_berry_tintoberry" => {
+            deltas[4] = 1.5;
+            deltas[5] = 0.5;
+            (600.0, deltas, true)
+        }
+        "primalitemconsumable_rawmeat" => {
+            deltas[4] = 10.0;
+            (600.0, deltas, true)
+        }
+        "primalitemconsumable_cookedmeat" => {
+            deltas[4] = 20.0;
+            deltas[0] = 5.0;
+            (1200.0, deltas, true)
+        }
+        "primalitemconsumable_waterskincraftable" => {
+            deltas[5] = 100.0;
+            (0.0, deltas, true)
+        }
+        "primalitemconsumable_stimulant" => {
+            deltas[2] = -40.0;
+            (0.0, deltas, true)
+        }
+        "primalitemconsumable_healsoup" => {
+            deltas[0] = 40.0;
+            (7200.0, deltas, true)
+        }
+        _ => (0.0, deltas, false),
+    }
+}
+
+fn fallback_item_type(stem: &str) -> Option<u8> {
+    if name_has_token(stem, "structure") {
+        Some(4)
+    } else if name_has_any_token(stem, &["weapon", "tool", "torch"]) {
+        Some(2)
+    } else if name_has_token(stem, "ammo") {
+        Some(3)
+    } else if name_has_token(stem, "resource") {
+        Some(5)
+    } else if name_has_any_token(stem, &["armor", "saddle", "shield"]) {
+        Some(1)
+    } else if name_has_token(stem, "consumable") {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+fn fallback_structure_to_build(stem: &str) -> Option<(String, String)> {
+    let world = match stem {
+        "primalitemstructure_campfire" => "Campfire_C",
+        "primalitemstructure_thatchfloor" => "Thatch_Floor_C",
+        "primalitemstructure_thatchwall" => "Thatch_Wall_C",
+        "primalitemstructure_woodfloor" => "Floor_Wood_SM_New_C",
+        "primalitemstructure_storagebox_small" => "StorageBox_Small_C",
+        "primalitemstructure_bed_simple" => "SimpleBed_C",
+        "primalitemstructure_standingtorch" => "StandingTorch_C",
+        _ => return None,
+    };
+    Some((String::new(), world.to_string()))
+}
+
+fn fallback_weapon_template(stem: &str) -> Option<(String, String)> {
+    match stem {
+        "primalitem_weaponstonepick" => Some((
+            "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapStonePick".to_string(),
+            "WeapStonePick_C".to_string(),
+        )),
+        "primalitem_weaponmetalpick" => Some((
+            "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapMetalPick".to_string(),
+            "WeapMetalPick_C".to_string(),
+        )),
+        "primalitem_weaponstonehatchet" => Some((
+            "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapStoneHatchet".to_string(),
+            "WeapStoneHatchet_C".to_string(),
+        )),
+        "primalitem_weaponmetalhatchet" => Some((
+            "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapMetalHatchet".to_string(),
+            "WeapMetalHatchet_C".to_string(),
+        )),
+        _ => None,
+    }
+}
+
+fn fallback_weapon_numbers(stem: &str) -> (Option<f32>, Option<f32>) {
+    let melee = if name_has_token(stem, "chainsaw") {
+        8.0
+    } else if name_has_token(stem, "metalpick") {
+        32.0
+    } else if name_has_token(stem, "stonepick") {
+        16.0
+    } else if name_has_token(stem, "metalhatchet") {
+        40.0
+    } else if name_has_token(stem, "stonehatchet") {
+        20.0
+    } else if name_has_token(stem, "pike") {
+        50.0
+    } else if name_has_token(stem, "spear") {
+        30.0
+    } else {
+        8.0
+    };
+    // Preserve the legacy headless harvest multipliers as exact stem lookups.
+    let mult = if name_has_token(stem, "chainsaw") {
+        3.5
+    } else if name_has_token(stem, "metalpick") {
+        3.0
+    } else if name_has_token(stem, "metalhatchet") {
+        2.5
+    } else if name_has_token(stem, "stonepick") {
+        2.0
+    } else if name_has_token(stem, "stonehatchet") {
+        1.6
+    } else if name_has_any_token(stem, &["pike", "spear"]) {
+        1.2
+    } else {
+        1.0
+    };
+    (Some(mult), Some(melee))
+}
+
+/// Free fallback harvest efficiency preserving the legacy table without content.
+pub fn fallback_harvest_tool_efficiency(equipped_class: Option<&str>) -> f32 {
+    match equipped_class.filter(|c| !c.trim().is_empty()) {
+        Some(class) => CompiledItemCdo::fallback(class).harvest_efficiency(),
+        None => 1.0,
+    }
+}

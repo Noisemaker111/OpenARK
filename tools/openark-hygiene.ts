@@ -7,6 +7,9 @@
 //   (e) Rails ratchet (Stage 5.3b): per-file ceilings for transmute / raw pointer casts /
 //       < 0x10000 validity literals in .rs under ark-render/ + installer/ only, in
 //       tools/hygiene-rails-baseline.json (ceilings only shrink via `--tighten`; new files must be zero).
+//   (e2) Heuristics ratchet: per-file ceilings for string-literal `.contains("...")` heuristics in
+//       non-test .rs under games/evolved/ark-server/src/, in tools/hygiene-heuristics-baseline.json
+//       (test modules/comments stripped, path/char/punctuation contains excluded; ceilings only shrink).
 //   (f) No hand-built FString over Rust memory: an `FString { data: <non-null>, .. }` literal outside
 //       ark-render's `ue/` fails (the game frees by-value FStrings with FMemory::Free; see ue/fstring.rs).
 //   (f) README.md "What OpenARK does" map: every Code path exists and every `openark`/`vps`/`ark`/
@@ -36,6 +39,10 @@ export const BANNED_DOC_PHRASES = [
 
 export const HYGIENE_RAILS_BASELINE_FILE = "tools/hygiene-rails-baseline.json";
 const RAILS_ROOTS = ["ark-render", "installer"] as const;
+
+export const HYGIENE_HEURISTICS_BASELINE_FILE = "tools/hygiene-heuristics-baseline.json";
+const HEURISTICS_SRC_ROOT = "games/evolved/ark-server/src";
+export type HeuristicsBaseline = Record<string, number>;
 
 export type RailPatternName = "transmute" | "ptr_cast" | "validity_literal";
 export const RAIL_PATTERN_NAMES = ["transmute", "ptr_cast", "validity_literal"] as const satisfies readonly RailPatternName[];
@@ -139,6 +146,159 @@ export function scanRailsCounts(root: string, opts: {
       } catch {
         continue;
       }
+    }
+  }
+  return out;
+}
+
+/** Strip inline `#[cfg(test)] mod <name> { ... }` blocks and `#[cfg(test)] mod <name>;` declarations so
+ *  test fixtures never trip the production heuristic ratchet. String/comment-aware brace matching. */
+function stripCfgTestModules(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const idx = text.indexOf("#[cfg(test)]", i);
+    if (idx < 0) {
+      out += text.slice(i);
+      break;
+    }
+    out += text.slice(i, idx);
+    let j = idx + "#[cfg(test)]".length;
+    while (j < text.length && /\s/.test(text[j]!)) j++;
+    if (!text.startsWith("mod", j)) {
+      out += text.slice(idx, j);
+      i = j;
+      continue;
+    }
+    let k = j + 3;
+    while (k < text.length && /\s/.test(text[k]!)) k++;
+    while (k < text.length && /[A-Za-z0-9_]/.test(text[k]!)) k++;
+    while (k < text.length && /\s/.test(text[k]!)) k++;
+    if (text[k] === ";") {
+      i = k + 1;
+      continue;
+    }
+    if (text[k] !== "{") {
+      out += text.slice(idx, k);
+      i = k;
+      continue;
+    }
+    let depth = 0;
+    let p = k;
+    let inStr = false;
+    let inLineComment = false;
+    let inBlockComment = false;
+    while (p < text.length) {
+      const ch = text[p]!;
+      const next = text[p + 1];
+      if (inLineComment) {
+        if (ch === "\n") inLineComment = false;
+        p++;
+        continue;
+      }
+      if (inBlockComment) {
+        if (ch === "*" && next === "/") {
+          inBlockComment = false;
+          p += 2;
+        } else {
+          p++;
+        }
+        continue;
+      }
+      if (inStr) {
+        if (ch === "\\") {
+          p += 2;
+        } else {
+          if (ch === '"') inStr = false;
+          p++;
+        }
+        continue;
+      }
+      if (ch === "/" && next === "/") {
+        inLineComment = true;
+        p += 2;
+        continue;
+      }
+      if (ch === "/" && next === "*") {
+        inBlockComment = true;
+        p += 2;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = true;
+        p++;
+        continue;
+      }
+      if (ch === "'") {
+        const m = /^'(?:\\.|[^'\\])'/.exec(text.slice(p, p + 8));
+        if (m) {
+          p += m[0].length;
+          continue;
+        }
+      }
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          p++;
+          break;
+        }
+      }
+      p++;
+    }
+    i = p;
+  }
+  return out;
+}
+
+/** Pure per-file counter for string-literal `.contains("...")` heuristics in production Rust.
+ *  Strips `#[cfg(test)] mod tests` blocks, comment lines, and excludes path/char/punctuation checks
+ *  (`.contains('/')`, `.contains('\\')`, `.contains("::")`, `.contains(".")`). */
+export function countStringHeuristicContains(text: string): number {
+  const stripped = stripCfgTestModules(text);
+  let count = 0;
+  const re = /\.contains\(\s*"((?:[^"\\]|\\.)*)"\s*\)/g;
+  for (const line of stripped.split(/\r?\n/)) {
+    const t = line.trim();
+    if (t.startsWith("//")) continue;
+    for (const m of line.matchAll(re)) {
+      const lit = m[1] ?? "";
+      if (lit === "::" || lit === "." || lit === "\\\\" || lit === "/") continue;
+      count++;
+    }
+  }
+  return count;
+}
+
+/** Heuristics ratchet scope: non-test .rs files under games/evolved/ark-server/src/. */
+export function isHeuristicsScopedPath(relPath: string): boolean {
+  const r = relPath.replace(/\\/g, "/");
+  if (!r.startsWith(`${HEURISTICS_SRC_ROOT}/`) || !r.endsWith(".rs")) return false;
+  const base = r.split("/").at(-1) ?? r;
+  if (base === "tests.rs" || base.startsWith("test") || base.includes("_test")) return false;
+  return true;
+}
+
+export function scanHeuristicCounts(root: string, opts: {
+  exists?: (p: string) => boolean;
+  readFile?: (p: string) => string;
+  walk?: (dir: string) => string[];
+} = {}): Map<string, number> {
+  const exists = opts.exists ?? existsSync;
+  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+  const walk = opts.walk ?? walkFiles;
+  const rel = (p: string) => path.relative(root, p).replace(/\\/g, "/");
+  const out = new Map<string, number>();
+  const abs = path.join(root, HEURISTICS_SRC_ROOT);
+  if (!exists(abs)) return out;
+  for (const f of walk(abs)) {
+    const r = rel(f);
+    if (!isHeuristicsScopedPath(r)) continue;
+    try {
+      const count = countStringHeuristicContains(readFile(f));
+      if (count > 0) out.set(r, count);
+    } catch {
+      continue;
     }
   }
   return out;
@@ -254,6 +414,28 @@ export function checkHygiene(root: string, opts: {
   }
   if (staleRails.length) add("ratchet:stale-rails-baseline", false, `stale rails baseline entries (file missing or all counts now 0): ${staleRails.join(", ")} (openark hygiene-check --tighten)`);
   add("rails:count", true, `${Object.keys(railsBaseline).length} baselined files in ${HYGIENE_RAILS_BASELINE_FILE} (ceilings only shrink)`);
+
+  // 5b. Heuristics ratchet: string-literal `.contains("...")` heuristics in ark-server/src may only shrink.
+  const heuristicsBaseline = readHeuristicsBaseline(root, exists, readFile);
+  const heuristicsCounts = scanHeuristicCounts(root, { exists, readFile, walk });
+  const seenHeuristics = new Set<string>();
+  const staleHeuristics: string[] = [];
+  for (const [r, count] of [...heuristicsCounts.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const entry = heuristicsBaseline[r];
+    if (entry !== undefined) seenHeuristics.add(r);
+    if (count > (entry ?? 0)) {
+      add(
+        `heuristics:${r}`,
+        false,
+        `${r}: string-literal .contains count ${count} exceeds ceiling ${entry ?? 0}${entry === undefined ? " (not in heuristics baseline; use cdo_compiler token helpers)" : ""}`,
+      );
+    }
+  }
+  for (const r of Object.keys(heuristicsBaseline).sort()) {
+    if (!seenHeuristics.has(r) && !staleHeuristics.includes(r)) staleHeuristics.push(r);
+  }
+  if (staleHeuristics.length) add("ratchet:stale-heuristics-baseline", false, `stale heuristics baseline entries (file missing or count now 0): ${staleHeuristics.join(", ")} (openark hygiene-check --tighten)`);
+  add("heuristics:count", true, `${Object.keys(heuristicsBaseline).length} baselined files in ${HYGIENE_HEURISTICS_BASELINE_FILE} (ceilings only shrink)`);
 
   // 6. No hand-built FString over Rust memory outside ue/ (by-value FStrings are freed by the game).
   let fstringFiles = 0;
@@ -467,6 +649,41 @@ function readRailsBaseline(root: string, exists: (p: string) => boolean, readFil
  * gone or now all-zero. Never raises a ceiling and never adds a file or pattern: growth must
  * refactor onto helpers/game-toolkit instead.
  */
+function readHeuristicsBaseline(root: string, exists: (p: string) => boolean, readFile: (p: string) => string): HeuristicsBaseline {
+  const p = path.join(root, HYGIENE_HEURISTICS_BASELINE_FILE);
+  if (!exists(p)) return {};
+  try {
+    const raw = JSON.parse(readFile(p)) as Record<string, unknown>;
+    const out: HeuristicsBaseline = {};
+    for (const [r, v] of Object.entries(raw)) {
+      if (typeof v === "number" && Number.isFinite(v) && v >= 0) out[r] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Rewrite the heuristics baseline with min(current, ceiling) per file, dropping files gone/zero. */
+export function tightenHeuristicsBaseline(root: string): { before: number; after: number; removed: string[] } {
+  const baseline = readHeuristicsBaseline(root, existsSync, (p) => readFileSync(p, "utf8"));
+  const counts = scanHeuristicCounts(root);
+  const next: HeuristicsBaseline = {};
+  const removed: string[] = [];
+  for (const [r, ceiling] of Object.entries(baseline).sort(([a], [b]) => a.localeCompare(b))) {
+    const cur = counts.get(r) ?? 0;
+    if (cur <= 0) {
+      removed.push(r);
+      continue;
+    }
+    const v = Math.min(cur, ceiling);
+    if (v > 0) next[r] = v;
+    else removed.push(r);
+  }
+  writeFileSync(path.join(root, HYGIENE_HEURISTICS_BASELINE_FILE), `${JSON.stringify(next, null, 1)}\n`);
+  return { before: Object.keys(baseline).length, after: Object.keys(next).length, removed };
+}
+
 export function tightenRailsBaseline(root: string): { before: number; after: number; removed: string[] } {
   const baseline = readRailsBaseline(root, existsSync, (p) => readFileSync(p, "utf8"));
   const counts = scanRailsCounts(root);
@@ -544,6 +761,15 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
         continue;
       }
     }
+    if (check.id.startsWith("heuristics:")) {
+      const file = check.id.slice("heuristics:".length);
+      const m = /string-literal \.contains count (\d+) exceeds ceiling (\d+)/.exec(check.detail);
+      actions.push({
+        fix: `[${check.id}] string-literal .contains count ${m?.[1] ?? "?"} exceeds ceiling ${m?.[2] ?? "?"}`,
+        how: `Replace the string-literal .contains("...") heuristic in ${file} with cdo_compiler token helpers (name_has_token / Compiled*Cdo), or lower the ceiling via hygiene-check --tighten after the refactor`,
+      });
+      continue;
+    }
     if (check.id.startsWith("fstring:")) {
       const at = check.id.slice("fstring:".length);
       actions.push({
@@ -565,6 +791,13 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
       actions.push({
         fix: `[${check.id}] ${check.detail}`,
         how: `Run openark hygiene-check --tighten to drop stale rails baseline entries from ${HYGIENE_RAILS_BASELINE_FILE}`,
+      });
+      continue;
+    }
+    if (check.id === "ratchet:stale-heuristics-baseline") {
+      actions.push({
+        fix: `[${check.id}] ${check.detail}`,
+        how: `Run openark hygiene-check --tighten to drop stale heuristics baseline entries from ${HYGIENE_HEURISTICS_BASELINE_FILE}`,
       });
       continue;
     }
@@ -605,6 +838,8 @@ export async function cmdHygieneCheck(args: string[]): Promise<number> {
   if (tighten) {
     const rt = tightenRailsBaseline(root);
     console.log(`tightened rails baseline: ${rt.before} -> ${rt.after} files${rt.removed.length ? ` (dropped ${rt.removed.join(", ")})` : ""}`);
+    const ht = tightenHeuristicsBaseline(root);
+    console.log(`tightened heuristics baseline: ${ht.before} -> ${ht.after} files${ht.removed.length ? ` (dropped ${ht.removed.join(", ")})` : ""}`);
   }
   const report = checkHygiene(root);
   if (json) {

@@ -8,6 +8,7 @@
 
 pub mod boot;
 pub mod bp_rpc_bridge;
+pub mod cdo_compiler;
 pub mod cli;
 pub mod diag;
 pub mod gameplay_world;
