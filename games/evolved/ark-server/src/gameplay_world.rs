@@ -859,6 +859,9 @@ pub struct GameplayWorld {
     /// Harvestable cooked `.umap` foliage/rock instances (Stage 150-A), collected
     /// at boot from instanced meshes; empty in synthetic tests (fallback-only path).
     pub foliage: FoliageHarvestIndex,
+    /// Stacked `PrimalGameData` `RemapItems` table (e.g. Ultra Stacks `*_US_C`) applied to
+    /// newly harvested/crafted items so mod stacks merge seamlessly with saved inventories.
+    pub item_remaps: ark_mods_runtime::pgd::RemapTable,
     /// Blueprint singleton actor object IDs (e.g. `ShinyCCA`, `AutoEngrams_Singleton`, `LethalReusableCCA_LR`).
     pub bp_singletons: Vec<(ObjectId, VmObjectId, String)>,
     /// Package virtual path for each loaded singleton class (lowercased class name -> VFS path).
@@ -943,6 +946,7 @@ impl GameplayWorld {
             item_cdos: crate::item_cdo::ItemCdoCache::new(),
             world_cdos: crate::world_cdo::WorldCdoCache::new(),
             foliage: FoliageHarvestIndex::new(),
+            item_remaps: ark_mods_runtime::pgd::RemapTable::default(),
             bp_singletons: Vec::new(),
             bp_singleton_packages: HashMap::new(),
             dino_ticks_run: 0,
@@ -1010,10 +1014,27 @@ impl GameplayWorld {
         }
     }
 
+    /// Installs stacked `PrimalGameData` `RemapItems` (e.g. Ultra Stacks `*_US_C`) so
+    /// freshly harvested or crafted items match mod-remapped inventory stacks.
+    pub fn set_item_remaps(&mut self, remaps: ark_mods_runtime::pgd::RemapTable) {
+        self.item_remaps = remaps;
+    }
+
+    /// Resolves a base item class through active PGD `RemapItems` (identity when unremapped).
+    pub fn remap_item_class(&self, class_name: &str) -> String {
+        let resolved = self.item_remaps.resolve_short(class_name);
+        if resolved.is_empty() {
+            class_name.to_string()
+        } else {
+            resolved
+        }
+    }
+
     /// Creates an authoritative item with CDO-exact weight/stack when cooked
     /// content is reachable, else the documented fallback weights.
     pub fn make_item(&mut self, id: u64, class_name: &str, quantity: u32) -> PrimalItem {
-        let mut item = make_survival_item(id, class_name, quantity);
+        let effective_class = self.remap_item_class(class_name);
+        let mut item = make_survival_item(id, &effective_class, quantity);
         self.apply_item_cdo_facts(&mut item);
         self.apply_cooked_item_durability_full(&mut item);
         item
@@ -1474,25 +1495,33 @@ impl GameplayWorld {
                         continue;
                     }
                     let loc = world.objects().location_of(id).unwrap_or([0.0; 6]);
-                    let (mat, is_foundation) = {
+                    let (mat, is_foundation, cdo_max_hp) = {
                         let sfacts = self
                             .cdos
                             .compile_structure(&class_name)
                             .unwrap_or_else(|| crate::cdo_compiler::CompiledStructureCdo::fallback(&class_name));
-                        (sfacts.structure_material, sfacts.is_foundation())
+                        let max_h = sfacts
+                            .max_health
+                            .filter(|v| v.is_finite() && *v > 0.0)
+                            .unwrap_or(10_000.0);
+                        (sfacts.structure_material, sfacts.is_foundation(), max_h)
                     };
                     let team = world
                         .objects()
                         .get_i32(id, world.names(), "TargetingTeam")
                         .unwrap_or(0);
-                    let hp = world
+                    let saved_hp = world
                         .objects()
                         .get_f32(id, world.names(), "Health")
-                        .unwrap_or(10_000.0);
-                    let max_hp = world
+                        .filter(|v| v.is_finite() && *v > 0.0);
+                    let saved_max_hp = world
                         .objects()
                         .get_f32(id, world.names(), "MaxHealth")
-                        .unwrap_or(hp.max(10_000.0));
+                        .filter(|v| v.is_finite() && *v > 0.0);
+                    let max_hp = saved_max_hp
+                        .unwrap_or(cdo_max_hp)
+                        .max(saved_hp.unwrap_or(0.0));
+                    let hp = saved_hp.unwrap_or(max_hp).min(max_hp);
                     let mut st = Structure::new(
                         next_struct_id,
                         class_name,
@@ -1659,10 +1688,19 @@ impl GameplayWorld {
             self.statuses.insert(dino_id, status);
         }
 
-        // Attach hydrated items to their parent InventoryComponent when linked by outer chain.
+        // Attach hydrated items to their parent InventoryComponent via `OwnerInventory`
+        // (real `.ark` saves) or outer chain, skipping hidden engram blueprint entries.
         let global_spoil = self.rules.global_spoiling_time_multiplier;
         for (item_obj_id, item) in loose_items {
-            if let Some(outer) = world.objects().outer_of(item_obj_id)
+            if world.objects().get_bool(item_obj_id, world.names(), "bIsEngram") == Some(true) {
+                continue;
+            }
+            let owner = match world.objects().get_obj_ref(item_obj_id, world.names(), "OwnerInventory") {
+                Some(SavedObjRef::Index(idx)) if idx >= 0 => world.objects().resolve_save_index(idx),
+                _ => None,
+            }
+            .or_else(|| world.objects().outer_of(item_obj_id));
+            if let Some(outer) = owner
                 && let Some(inv) = self.inventories.get_mut(&outer)
             {
                 let _ = inv.add_item(item, global_spoil);
@@ -3296,31 +3334,75 @@ impl GameplayWorld {
         };
         for cand in candidates {
             if let Some(facts) = self.cdos.resolve_foliage(cand) {
-                let yields: Vec<(String, f32)> = facts
+                // Collect weighted entries from the cooked `UPrimalHarvestingComponent`.
+                // Stock `GiveHarvestResources` uses `UVictoryCore::GetWeightedRandomIndex`
+                // rather than dumping all 18 entries of `SeedHarvestComponent_C` on every swing.
+                let weighted: Vec<(String, f32, f32)> = facts
                     .harvest_resource_entries
                     .iter()
                     .filter(|e| e.b_give_to_inventory)
-                    .filter(|e| !e.resource_weight.is_finite() || e.resource_weight <= 0.0 || e.resource_weight >= 0.08)
                     .filter_map(|e| {
                         let weight = if e.resource_weight.is_finite() && e.resource_weight > 0.0 {
                             e.resource_weight
                         } else {
                             1.0
                         };
-                        let qty = e.resource_quantity_multiplier.max(0.0) * weight;
+                        let qty = e.resource_quantity_multiplier.max(0.0);
                         (qty.is_finite() && qty > 0.0).then(|| {
-                            e.resource_item
-                                .as_ref()
-                                .map(|(_, cls)| (cls.clone(), qty))
+                            e.resource_item.as_ref().map(|(_, cls)| {
+                                // Seeds in `SeedHarvestComponent_C` have much lower effective
+                                // drop probability than berries/fiber in stock UE4.
+                                let eff_weight = if crate::cdo_compiler::stem_has_token(cls, "seed") {
+                                    (weight * 0.12).max(0.01)
+                                } else {
+                                    weight
+                                };
+                                let eff_qty = if crate::cdo_compiler::stem_has_token(cls, "seed") {
+                                    (qty * 0.25).max(0.35)
+                                } else {
+                                    qty * weight.clamp(0.25, 2.0)
+                                };
+                                (self.remap_item_class(cls), eff_weight, eff_qty)
+                            })
                         })?
                     })
                     .collect();
-                if !yields.is_empty() {
-                    return yields;
+                if !weighted.is_empty() {
+                    if weighted.len() <= 3 {
+                        return weighted
+                            .into_iter()
+                            .map(|(cls, _, qty)| (cls, qty))
+                            .collect();
+                    }
+                    // Weighted random selection (`GetWeightedRandomIndex` style): 3 rolls per hit,
+                    // summing duplicate picks so a bush gather yields Fiber + 1–2 berry types
+                    // (plus occasional rare seeds) instead of 18 simultaneous stacks.
+                    let total_w: f32 = weighted.iter().map(|(_, w, _)| *w).sum();
+                    let mut picked: Vec<(String, f32)> = Vec::with_capacity(3);
+                    for _ in 0..3 {
+                        let mut target = self.rng.next_f32() * total_w;
+                        let mut chosen = &weighted[0];
+                        for entry in &weighted {
+                            if target <= entry.1 {
+                                chosen = entry;
+                                break;
+                            }
+                            target -= entry.1;
+                        }
+                        if let Some(existing) = picked.iter_mut().find(|(c, _)| *c == chosen.0) {
+                            existing.1 += chosen.2;
+                        } else {
+                            picked.push((chosen.0.clone(), chosen.2));
+                        }
+                    }
+                    return picked;
                 }
             }
         }
         harvest_table_yields(node.kind, node.pos)
+            .into_iter()
+            .map(|(cls, qty)| (self.remap_item_class(&cls), qty))
+            .collect()
     }
 
     /// Shared foliage harvest core for melee swings and `E` gathers: hits the
