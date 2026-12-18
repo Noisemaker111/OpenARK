@@ -324,6 +324,17 @@ impl ItemNetInfo {
         pm: &mut PackageMapClient,
         use_item_stats: bool,
     ) -> Result<Self, String> {
+        Self::read_net_serialize_with_default(r, pm, use_item_stats, 0.0)
+    }
+
+    /// Deserializes `FItemNetInfo` with the CDO's `default_durability` matching
+    /// `FItemNetInfo::NetSerialize` (`0x1408ac424`).
+    pub fn read_net_serialize_with_default(
+        r: &mut BitReader<'_>,
+        pm: &mut PackageMapClient,
+        use_item_stats: bool,
+        default_durability: f32,
+    ) -> Result<Self, String> {
         let item_archetype = pm.read_object_ref(r)?;
         let item_id1 = r.read_u32()?;
         let item_id2 = r.read_u32()?;
@@ -354,7 +365,7 @@ impl ItemNetInfo {
         let _clip = read_default_pack_u32(r, 0)?;
         let (mut durability, mut item_rating, mut item_quality_index) = (0.0, 0.0, 0);
         if r.read_bit()? {
-            durability = read_default_pack_f32(r, 0.0)?;
+            durability = read_default_pack_f32(r, default_durability)?;
             item_rating = read_default_pack_f32(r, 0.0)?;
             let _exp = read_default_pack_u32(r, 0)?;
             item_quality_index = read_default_pack_u8(r, 0)?;
@@ -398,7 +409,7 @@ impl ItemNetInfo {
             allow_removal_from_inventory: (flags & (1 << 5)) != 0,
             hide_from_inventory_display: (flags & (1 << 6)) != 0,
             durability,
-            default_durability: 0.0,
+            default_durability,
             item_rating,
             item_quality_index,
             use_item_stats,

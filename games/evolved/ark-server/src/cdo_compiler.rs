@@ -26,8 +26,10 @@
 
 use crate::item_cdo::{
     class_stem, find_prop, package_disk_candidates, prop_bool, prop_f32, prop_i32, prop_object_leaf, prop_object_ref,
-    prop_text, struct_array_props, CraftingIngredientCdo, PackageFacts, parse_package_facts,
+    prop_text, struct_array_props, CraftingIngredientCdo, ItemStatScaling, PackageFacts, parse_package_facts,
 };
+pub use crate::item_cdo::effective_max_durability;
+pub use crate::item_cdo::ItemStatScaling as CompiledItemStatScaling;
 use crate::world_cdo::{
     parse_world_package_facts, resolve_species_with, species_defaults_from_cdo, HarvestResourceEntryCdo,
     SpeciesCdoFacts, WorldPackageFacts,
@@ -94,9 +96,32 @@ pub struct CompiledItemCdo {
     pub consumable_status_deltas: [f32; 12],
     pub harvest_damage_mult: Option<f32>,
     pub melee_damage_amount: Option<f32>,
+    /// Merged `ItemStatInfos[2]` (MaxDurability) scaling down the cooked chain, when set.
+    pub durability_stat_scaling: Option<ItemStatScaling>,
 }
 
 impl CompiledItemCdo {
+    /// Effective max durability under the stock MaxDurability stat roll (`ItemStatValues[2]`).
+    pub fn effective_max_durability(&self, dur_stat_value: u16) -> f32 {
+        if let Some(scaling) = &self.durability_stat_scaling {
+            let scaled = scaling.get_modifier(dur_stat_value);
+            if scaled > 0.0 {
+                return scaled;
+            }
+        }
+        effective_max_durability(self.item_durability.unwrap_or(0.0), dur_stat_value)
+    }
+
+    /// Base (primitive) CDO durability (`ItemStatInfos[2].InitialValueConstant`, else `ItemDurability`)
+    /// matching the `DefaultItem->ItemStatInfos[2].InitialValueConstant` threshold UE 4.5's
+    /// `FItemNetInfo::NetSerialize` (`0x1408ac424`) packs against on the wire.
+    pub fn base_wire_durability(&self) -> Option<f32> {
+        self.durability_stat_scaling
+            .and_then(|s| s.initial_value_constant)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .or_else(|| self.item_durability.filter(|v| v.is_finite() && *v > 0.0))
+    }
+
     /// Harvest swing multiplier: cooked `HarvestDamageMultiplier` when present, else the cooked
     /// `WeaponTemplate` `MeleeDamageAmount` relative to bare fists (`8`), else `1.0`.
     pub fn harvest_efficiency(&self) -> f32 {
@@ -205,6 +230,7 @@ impl CompiledItemCdo {
             consumable_status_deltas: deltas,
             harvest_damage_mult,
             melee_damage_amount,
+            durability_stat_scaling: None,
         }
     }
 }
@@ -702,6 +728,18 @@ where
     let structure_to_build = chain_first(entries, |f| f.own_structure_to_build.clone());
     let spoiling_time = chain_first(entries, |f| f.own_spoiling_time).unwrap_or(0.0);
     let is_engram = chain_first(entries, |f| f.own_is_engram).unwrap_or(false);
+    let durability_stat_scaling = {
+        let mut merged: Option<ItemStatScaling> = None;
+        for (_, facts) in entries.iter() {
+            if let Some(own) = facts.item.own_item_stat_slots[crate::item_cdo::ITEM_STAT_MAX_DURABILITY] {
+                merged = Some(match merged {
+                    None => own,
+                    Some(child) => child.merged_over(Some(own)),
+                });
+            }
+        }
+        merged
+    };
     Some(CompiledItemCdo {
         class_name: class_name.to_string(),
         base_item_weight: chain_first(entries, |f| f.item.own_base_item_weight).unwrap_or(0.0),
@@ -722,6 +760,7 @@ where
         consumable_status_deltas,
         harvest_damage_mult,
         melee_damage_amount,
+        durability_stat_scaling,
     })
 }
 

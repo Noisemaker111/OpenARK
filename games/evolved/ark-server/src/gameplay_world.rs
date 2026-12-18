@@ -1284,10 +1284,16 @@ impl GameplayWorld {
             item.max_durability = 0.0;
             return;
         }
-        let full = facts
-            .item_durability
-            .filter(|v| v.is_finite() && *v > 0.0)
-            .unwrap_or_else(|| default_item_durability(&item.class_name));
+        let dur_stat = item.stat_values[ark_gameplay::inventory::ItemStat::MaxDurability.index()];
+        let cooked_max = facts.effective_max_durability(dur_stat);
+        let full = if cooked_max.is_finite() && cooked_max > 0.0 {
+            cooked_max
+        } else {
+            facts
+                .item_durability
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or_else(|| default_item_durability(&item.class_name))
+        };
         item.uses_durability = true;
         if item.durability <= 0.0 && !preserve_zero {
             item.durability = full;

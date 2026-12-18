@@ -5028,7 +5028,20 @@ impl NetworkRuntime {
             allow_removal_from_inventory: true,
             hide_from_inventory_display: false,
             durability: if item.uses_durability { item.durability } else { 0.0 },
-            default_durability: if item.uses_durability { item.max_durability } else { 0.0 },
+            // UE 4.5 `FItemNetInfo::NetSerialize` (`0x1408ac424`) packs `ItemDurability` against
+            // `DefaultItem->ItemStatInfos[2].InitialValueConstant` (base primitive durability),
+            // NOT quality-scaled `max_durability`, so undamaged quality items still send their
+            // scaled durability on the wire.
+            default_durability: if item.uses_durability {
+                self.item_cdos
+                    .item_cdo_facts(&item.class_name)
+                    .and_then(|f| f.durability_stat_scaling())
+                    .and_then(|s| s.initial_value_constant)
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .unwrap_or(item.max_durability)
+            } else {
+                0.0
+            },
             item_rating: item.rating,
             item_quality_index: item.effective_quality_index(),
             use_item_stats,
