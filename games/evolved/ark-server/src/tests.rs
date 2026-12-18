@@ -481,9 +481,13 @@ fn ark_native_host_executes_bp_singleton_and_flushes_pending_kill() {
     assert_eq!(gp.bp_boot_calls_err, 0);
     assert!(gp.bp_host.is_valid_object(vm_id));
 
+    gp.bp_tick_costs = Some(Default::default());
     // Tick calls `K2_DestroyActor`, marking pending_kill and reclaiming at end-of-tick flush.
     gp.tick_bp_singletons_live(&mut world, &mut physics, &mut mods, 1.0 / 30.0, &[]);
     assert_eq!(gp.bp_tick_calls_ok, 1);
+    let cost = &gp.bp_tick_costs.as_ref().unwrap()["TestSingleton_C"];
+    assert_eq!((cost.calls, cost.failed), (1, 0));
+    assert!(cost.steps > 0);
     assert!(!gp.bp_host.is_valid_object(vm_id));
     assert!(gp.bp_pending_kill_flushed >= 1);
 

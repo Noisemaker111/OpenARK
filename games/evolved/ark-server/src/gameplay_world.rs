@@ -1012,6 +1012,8 @@ pub struct GameplayWorld {
     pub bp_calls_run: u64,
     pub bp_boot_calls_ok: u64,
     pub bp_boot_calls_err: u64,
+    /// Only populated during a parity probe, keyed by the receiving Blueprint class.
+    pub(crate) bp_tick_costs: Option<HashMap<String, BlueprintTickCost>>,
     pub bp_tick_calls_ok: u64,
     pub bp_tick_calls_err: u64,
     pub bp_timers_fired: u64,
@@ -1020,6 +1022,14 @@ pub struct GameplayWorld {
     pub bp_static_covered_pct: f64,
     pub bp_errors: u64,
     pub save_requested: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct BlueprintTickCost {
+    pub calls: u64,
+    pub failed: u64,
+    pub steps: u64,
+    pub elapsed: std::time::Duration,
 }
 
 impl GameplayWorld {
@@ -1102,6 +1112,7 @@ impl GameplayWorld {
             bp_calls_run: 0,
             bp_boot_calls_ok: 0,
             bp_boot_calls_err: 0,
+            bp_tick_costs: None,
             bp_tick_calls_ok: 0,
             bp_tick_calls_err: 0,
             bp_timers_fired: 0,
@@ -6409,7 +6420,19 @@ impl GameplayWorld {
                     let caller = format!("{cls}::{fn_name}");
                     gp.bp_host.set_active_caller(Some(&caller), pkg.as_deref());
                     gp.bp_calls_run += 1;
-                    match gp.bp_vm.exec_function(&mut gp.bp_host, vm_id, &func, &mut args) {
+                    let start = gp.bp_tick_costs.as_ref().map(|_| std::time::Instant::now());
+                    let result = gp.bp_vm.exec_function(&mut gp.bp_host, vm_id, &func, &mut args);
+                    if let (Some(start), Some(costs)) = (start, &mut gp.bp_tick_costs) {
+                        let elapsed = start.elapsed();
+                        let cost = costs.entry(cls).or_default();
+                        cost.calls += 1;
+                        cost.elapsed += elapsed;
+                        match &result {
+                            Ok(call) => cost.steps += call.steps,
+                            Err(_) => cost.failed += 1,
+                        }
+                    }
+                    match result {
                         Ok(_) => gp.bp_tick_calls_ok += 1,
                         Err(_) => {
                             gp.bp_tick_calls_err += 1;
