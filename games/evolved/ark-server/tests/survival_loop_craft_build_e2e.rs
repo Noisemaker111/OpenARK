@@ -661,7 +661,7 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         p.movement.location.x = 150.0;
         p.movement.location.y = 0.0;
         p.movement.location.z = 100.0;
-        p.saved_engram_items.push(("PrimalItem_WeaponStonePick_C".into(), 99_887_766));
+        p.saved_engram_items.push(("PrimalItem_WeaponStonePick_C".into(), 99_887_766, 0.0));
     }
     if let Some(net) = server.network.as_mut() {
         net.blueprint_archetypes

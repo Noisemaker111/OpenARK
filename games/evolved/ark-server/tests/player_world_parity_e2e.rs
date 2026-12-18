@@ -257,6 +257,7 @@ fn restored_player_identity_status_insulation_engrams_weapon_and_items() {
     world.objects_mut().set_outer(engram_item, inv);
     set_u32(&mut world, engram_item, "ItemQuantity", 1);
     set_bool(&mut world, engram_item, "bIsEngram", true);
+    set_prop(&mut world, engram_item, "CreationTime", "DoubleProperty", 0, 123.5_f64.to_le_bytes().to_vec());
     set_str(&mut world, engram_item, "OpenArkItemId", "777001");
 
     let mut gp = GameplayWorld::new(ServerRules::default());
@@ -274,7 +275,7 @@ fn restored_player_identity_status_insulation_engrams_weapon_and_items() {
     assert_eq!(restored.spawn_day_time, Some(12_345.0));
     assert_eq!(
         restored.saved_engram_items,
-        vec![("PrimalItem_WeaponTorch_C".to_string(), 777_001u64)]
+        vec![("PrimalItem_WeaponTorch_C".to_string(), 777_001u64, 123.5)]
     );
     assert_eq!(restored.restored_weapon_item_id, Some(hatchet_saved_id));
     assert_eq!(

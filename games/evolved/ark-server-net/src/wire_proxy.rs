@@ -588,6 +588,13 @@ fn gen_net_cache_for(class_name: &str) -> Option<crate::replayout::ClassNetCache
     spec.map(|s| s.build_inherited_class_net_cache())
 }
 
+/// Error reported when the stock cache lacks an RPC index and the generated-cache retry
+/// resolves the index but fails on its parameters: both failures stay visible (the stock
+/// "unknown index" alone would misdiagnose a resolved index as unresolved).
+fn rpc_retry_error(stock_err: &str, gen_err: &str) -> String {
+    format!("{stock_err}; generated-cache retry failed: {gen_err}")
+}
+
 /// Resolved `(RepLayout, ClassNetCache)` pair for one class short name.
 type ResolvedClass = Arc<(Option<RepLayout>, Option<ClassNetCache>)>;
 
@@ -1298,20 +1305,30 @@ impl PassiveDecoder {
                 // The hand-verified stock cache is sparse: real Stock C++ invokes superclass
                 // and Blueprint RPCs (e.g. `PlayerControllerBlueprint_C` indexes 35/85/211)
                 // that only the generated inherited cache knows. Retry once with that cache.
-                if let Err(ref e) = rpc_result
-                    && e.contains("unknown RPC field_net_index")
+                if matches!(&rpc_result, Err(e) if e.contains("unknown RPC field_net_index"))
                     && let Ok(mut pr2) = BitReader::new(&payload, payload_bits)
                     && let Some(gen_cache) = gen_net_cache_for(
                         if hdr.is_actor { &actor_class } else { &target_class },
                     )
                     && gen_cache.max_field_index == net_cache.max_field_index
-                    && let Ok(rpc) = {
-                        *pm.capture_inline.get_mut() = Some(Vec::new());
-                        gen_cache.decode_rpc(&mut pr2, pm, cache)
-                    }
                 {
-                    net_cache = gen_cache;
-                    rpc_result = Ok(rpc);
+                    *pm.capture_inline.get_mut() = Some(Vec::new());
+                    match gen_cache.decode_rpc(&mut pr2, pm, cache) {
+                        Ok(rpc) => {
+                            net_cache = gen_cache;
+                            rpc_result = Ok(rpc);
+                        }
+                        // Never hide the generated-cache failure behind the stock
+                        // "unknown index" error: the index was resolved, so the real
+                        // blocker is the parameter decode (reported verbatim here).
+                        Err(gen_err) => {
+                            let stock_err = match rpc_result {
+                                Err(e) => e,
+                                Ok(_) => unreachable!("retry guarded by unknown-index Err"),
+                            };
+                            rpc_result = Err(rpc_retry_error(&stock_err, &gen_err));
+                        }
+                    }
                 }
                 let paths = pm.capture_inline.get_mut().take().unwrap_or_default();
                 match rpc_result {
@@ -1338,6 +1355,18 @@ impl PassiveDecoder {
                         }
                         for (i, arg) in rpc.args.iter().enumerate() {
                             let pname = param_names.get(i).cloned().unwrap_or_else(|| format!("arg{i}"));
+                            // An inventory's static archetype GUID is local to
+                            // its session. Keep the recorded value intact for
+                            // replay, and expose the exported path for comparisons.
+                            if dir == WireDir::S2C && pname == "ItemInfo"
+                                && let PropValue::ItemNetInfo(item) = arg
+                                && item.item_archetype.0 > 1 && item.item_archetype.0 % 2 == 1
+                                && let Some(path) = cache.full_path(item.item_archetype)
+                                && path.starts_with('/') && !path.contains(';')
+                            {
+                                let detail = ev.detail.get_or_insert_with(String::new);
+                                let _ = write!(detail,";item_path={path}");
+                            }
                             ev.args.push((pname, WireValue::from_prop(arg)));
                         }
                         if dir == WireDir::C2S {
@@ -2194,6 +2223,45 @@ mod tests {
         // Pre-existing patterns unchanged.
         assert_eq!(fallback_parent_class("WeapMetalPick_C"), Some("ShooterWeapon"));
         assert_eq!(fallback_parent_class("Dodo_Character_BP_C"), Some("PrimalDinoCharacter"));
+    }
+
+    /// Recorded Stock trace (`run-GyPPd6`/`cpp.trace`): `Turtle_Character_BP_C` (39x),
+    /// `BionicRaptor_Character_BP_C` (12x) and `Raptor_Character_BP_C` (12x) hit
+    /// "unknown RPC field_net_index 96 in PrimalDinoCharacter". Resolution is verified:
+    /// the hand-verified stock `PrimalDinoCharacter` cache only carries indices 121/214,
+    /// while the generated inherited cache (via the `PrimalDinoCharacter` fallback parent
+    /// for these Blueprint classes, absent from the generated table) resolves 96 to
+    /// `PrimalCharacter::PlayHitEffectPoint` at the same `max_field_index` (243), so the
+    /// retry runs — and its parameter failure must stay visible instead of being masked
+    /// by the stock "unknown index" error.
+    #[test]
+    fn dino_bp_index96_resolves_in_generated_cache_only() {
+        let stock = find_stock_class("PrimalDinoCharacter")
+            .expect("stock PrimalDinoCharacter spec")
+            .build_class_net_cache();
+        assert!(stock.get_by_index(96).is_none(), "stock cache stays sparse at 96");
+        assert_eq!(stock.max_field_index, 243);
+        for class in [
+            "Turtle_Character_BP_C",
+            "BionicRaptor_Character_BP_C",
+            "Raptor_Character_BP_C",
+        ] {
+            assert_eq!(fallback_parent_class(class), Some("PrimalDinoCharacter"), "{class}");
+            let gen_cache = gen_net_cache_for(class).unwrap_or_else(|| panic!("{class} gen cache"));
+            assert_eq!(gen_cache.max_field_index, stock.max_field_index, "{class} retry gate");
+            let def = gen_cache.get_by_index(96).unwrap_or_else(|| panic!("{class} index 96"));
+            assert_eq!(def.name, "PlayHitEffectPoint", "{class}");
+            let params: Vec<&str> = def.params.iter().map(|(n, _)| n.as_str()).collect();
+            assert_eq!(params, ["DamageTaken", "DamageEvent", "PawnInstigator", "DamageCauser"], "{class}");
+        }
+        // The retry failure is reported, never suppressed behind the stock error.
+        let err = rpc_retry_error(
+            "unknown RPC field_net_index 96 in PrimalDinoCharacter",
+            "FString narrow length 159383553 exceeds cap",
+        );
+        assert!(err.contains("unknown RPC field_net_index 96"), "{err}");
+        assert!(err.contains("generated-cache retry failed"), "{err}");
+        assert!(err.contains("FString narrow length 159383553"), "{err}");
     }
 
     #[test]

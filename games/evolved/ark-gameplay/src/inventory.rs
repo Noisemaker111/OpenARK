@@ -296,6 +296,13 @@ pub struct PrimalItem {
     pub quality_index: Option<u8>,
     /// Optional custom item name (`CustomItemName` from `.ark`).
     pub custom_name: String,
+    /// Saved `CreationTime` (F64, `UPrimalItem` +0x0718) hydrated from a `.ark`:
+    /// `Some(0.0)` when the save omits it (stock delta-save default), `Some(v)`
+    /// verbatim when present, `None` for runtime-created items never hydrated
+    /// from a save. Wire `FItemNetInfo::CreationTime` must use this value, not
+    /// the send-time clock (stock-compare run-GyPPd6: 318 shared items differed
+    /// only because we sent fabricated world_time).
+    pub creation_time: Option<f64>,
     /// `ItemStatValues[8]` (`u16` raw rolls).
     pub stat_values: [u16; ITEM_STAT_COUNT],
     /// `ItemStatInfos[8]` (CDO stat descriptors for this item class).
@@ -328,6 +335,7 @@ impl PrimalItem {
             rating: 0.0,
             quality_index: None,
             custom_name: String::new(),
+            creation_time: None,
             stat_values: [0; ITEM_STAT_COUNT],
             stat_infos: [ItemStatInfo::default(); ITEM_STAT_COUNT],
             base_spoiling_time: 0.0,

@@ -117,8 +117,8 @@ pub struct LivePlayer {
     /// Saved pawn `PercentOfFullHeadHairGrowth` (default `0.25`).
     pub head_hair_growth: f32,
     /// All `bIsEngram == true` items belonging to this survivor's saved inventory,
-    /// as `(item class, saved item id)`.
-    pub saved_engram_items: Vec<(String, u64)>,
+    /// as `(item class, saved item id, creation time)`.
+    pub saved_engram_items: Vec<(String, u64, f64)>,
     /// `PlayerState_TotalEngramPoints` from `.arkprofile` (`0` for fresh survivors).
     pub total_engram_points: i32,
     /// `PlayerState_PurchasedEngramPoints` from `.arkprofile`.
@@ -584,8 +584,8 @@ pub struct RestoredPlayerState {
     pub facial_hair_growth: f32,
     /// Saved pawn `PercentOfFullHeadHairGrowth` (default `0.25`).
     pub head_hair_growth: f32,
-    /// All `bIsEngram == true` items on the saved inventory: `(class, saved item id)`.
-    pub saved_engram_items: Vec<(String, u64)>,
+    /// All `bIsEngram == true` items on the saved inventory: `(class, saved item id, creation time)`.
+    pub saved_engram_items: Vec<(String, u64, f64)>,
     /// `PlayerState_TotalEngramPoints` from `.arkprofile`.
     pub total_engram_points: i32,
     /// `PlayerState_PurchasedEngramPoints` from `.arkprofile`.
@@ -1952,23 +1952,20 @@ impl GameplayWorld {
             match kind {
                 ObjectKind::Dino => {
                     let loc = world.objects().location_of(id).unwrap_or([0.0; 6]);
-                    let taming_team = world
+                    let saved_team = world
                         .objects()
                         .get_i32(id, world.names(), "TargetingTeam")
-                        .unwrap_or(0);
-                    // Match stock `livemods/src/parity_probe/runtime.rs::tamed`: strictly `TargetingTeam >= 50_000`.
-                    let is_tamed = taming_team >= 50_000;
+                        .and_then(|team| u32::try_from(team).ok());
+                    // The wild/tribe boundary classifies an ID, it doesn't
+                    // replace every saved wild species' team with 1.
+                    let team = TargetingTeam::from_raw_team_id(saved_team.unwrap_or(1));
+                    let is_tamed = team.is_tribe();
                     let stasis_mult = self
                         .stasis_range_multipliers
                         .get(&lower)
                         .copied()
                         .filter(|&m| m.is_finite() && m > 0.0)
                         .unwrap_or(1.0);
-                    let team = if is_tamed && taming_team > 0 {
-                        TargetingTeam::Tribe(taming_team as u32)
-                    } else {
-                        TargetingTeam::Wild(1)
-                    };
                     let classification = self.classify_wild_dino_class(&class_name);
                     let is_herbivore_flee =
                         classification.temperament == DinoTemperament::HerbivoreFlee;
@@ -1997,7 +1994,7 @@ impl GameplayWorld {
                             pos: [loc[0], loc[1], loc[2]],
                             team,
                             is_tamed,
-                            owner_tribe: is_tamed.then_some(taming_team.max(0) as u32),
+                            owner_tribe: is_tamed.then_some(team.raw_team_id()),
                             is_herbivore_flee,
                             habitat: classification.habitat,
                             is_land_walker,
@@ -2428,7 +2425,7 @@ impl GameplayWorld {
         let mut items = Vec::new();
         let mut equipped = Vec::new();
         let mut item_world_ids = Vec::new();
-        let mut saved_engram_items: Vec<(String, u64)> = Vec::new();
+        let mut saved_engram_items: Vec<(String, u64, f64)> = Vec::new();
         let mut default_slot_classes: [Option<String>; 10] = profile
             .map(ArkProfile::default_item_slot_classes)
             .unwrap_or([None, None, None, None, None, None, None, None, None, None]);
@@ -2481,7 +2478,7 @@ impl GameplayWorld {
                             .and_then(|s| s.parse::<u64>().ok())
                     })
                     .unwrap_or(u64::from(id.index) + 10_000);
-                saved_engram_items.push((cls.clone(), engram_saved_id));
+                saved_engram_items.push((cls.clone(), engram_saved_id, crate::live_world_sync::saved_creation_time(world, id)));
                 continue;
             }
             let cdo_default_qty = self
@@ -2524,6 +2521,7 @@ impl GameplayWorld {
             let has_saved_durability = item_durability.is_some() || saved_durability.is_some();
             let mut saved_dur_frac = saved_durability.filter(|v| v.is_finite() && *v >= 0.0);
             let mut item = make_survival_item(saved_id, &cls, qty);
+            item.creation_time = Some(crate::live_world_sync::saved_creation_time(world, id));
             item.max_stack = item.max_stack.max(qty);
             if let Some(dur) = item_durability {
                 item.uses_durability = true;
@@ -2768,7 +2766,7 @@ impl GameplayWorld {
         let mut body_colors = default_body_colors();
         let mut facial_hair_growth = 0.25f32;
         let mut head_hair_growth = 0.25f32;
-        let mut saved_engram_items: Vec<(String, u64)> = Vec::new();
+        let mut saved_engram_items: Vec<(String, u64, f64)> = Vec::new();
         let mut total_engram_points = 0i32;
         let mut purchased_engram_points = 0i32;
         self.sync_day_time_aliases();
@@ -3943,7 +3941,7 @@ impl GameplayWorld {
             .get_i32(dino_id, world.names(), "TargetingTeam")
             .unwrap_or(match stub.team {
                 TargetingTeam::Tribe(n) => n as i32,
-                TargetingTeam::Wild(_) => 1,
+                TargetingTeam::Wild(n) => n as i32,
             });
         let is_baby = world
             .objects()
@@ -7222,6 +7220,24 @@ fn is_known_engine_class(lower: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hydrate_keeps_wild_team_ids_and_classifies_the_tribe_boundary() {
+        let mut world = World::new();
+        let mut actors = Vec::new();
+        for raw in [0, 2, 5, 49_999, 50_000, 111_123] {
+            let id = world.spawn_actor("Raptor_Character_BP_C", [0.0; 6]);
+            set_world_u32_prop(&mut world, id, "TargetingTeam", raw);
+            actors.push((id,raw));
+        }
+        let mut gp = GameplayWorld::new(ServerRules::default());
+        gp.hydrate_from_world(&mut world,15.0);
+        for (id,raw) in actors {
+            let stub = &gp.dino_stubs[&id];
+            assert_eq!(stub.team.raw_team_id(),raw);
+            assert_eq!(stub.is_tamed,raw >= 50_000);
+        }
+    }
 
     #[test]
     fn cooked_crate_033_cadence_gen2_bee_interval_and_combat_death_refill() {

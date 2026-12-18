@@ -231,12 +231,12 @@ pub fn sanitized_durability(v: f32) -> f32 {
 /// Snapshot of one inventory's items + slot maps, used as the flush baseline
 /// so any dispatcher mutation path is picked up by diffing. The per-item
 /// tuple is `(class, quantity, sanitized durability, sanitized rating,
-/// stat_values, quality_index, is_blueprint, custom_name)` — every field a
-/// stock `.ark` item carries, so quality/stat/name mutations flush too and
-/// idle items stay byte-identical.
+/// stat_values, quality_index, is_blueprint, custom_name, creation_time)` —
+/// every field a stock `.ark` item carries, so quality/stat/name/creation-time
+/// mutations flush too and idle items stay byte-identical.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InventoryBaseline {
-    pub items: HashMap<u64, (String, u32, f32, f32, [u16; 8], Option<u8>, bool, String)>,
+    pub items: HashMap<u64, (String, u32, f32, f32, [u16; 8], Option<u8>, bool, String, Option<f64>)>,
     pub equipped: HashSet<u64>,
     pub hotbar: [Option<u64>; 10],
     pub armor: [Option<u64>; 5],
@@ -260,6 +260,7 @@ impl InventoryBaseline {
                     it.quality_index,
                     it.is_blueprint,
                     it.custom_name.clone(),
+                    it.creation_time.filter(|v| v.is_finite()),
                 ),
             );
         }
@@ -428,6 +429,10 @@ fn indexed_u8(world: &World, id: ObjectId, prop: &str, index: i32) -> Option<u8>
     (!b.is_empty()).then_some(b[0])
 }
 
+pub(crate) fn saved_creation_time(world: &World, id: ObjectId) -> f64 {
+    get_f64(world, id, "CreationTime").filter(|v| v.is_finite()).unwrap_or(0.0)
+}
+
 fn get_f64(world: &World, id: ObjectId, prop: &str) -> Option<f64> {
     let p = world.objects().find_property(id, world.names(), prop, 0)?;
     let b = world.objects().property_bytes(&p);
@@ -537,6 +542,10 @@ fn item_from_world(
     if let Some(name) = world.objects().get_str(id, world.names(), "CustomItemName") {
         item.custom_name = name;
     }
+    // Preserve saved CreationTime verbatim (Some(0.0) when delta-omitted):
+    // stock sends this exact value in FItemNetInfo::CreationTime, never the
+    // send-time clock. Non-finite saved values sanitize to the 0.0 default.
+    item.creation_time = Some(saved_creation_time(world, id));
     item
 }
 
@@ -2961,8 +2970,9 @@ fn set_item_net_id(world: &mut World, oid: ObjectId, item_id: u64) {
 
 /// Writes every stock item property a live mutation can touch onto `oid`:
 /// quantity, sanitized durability, rating, stat rolls, quality index,
-/// blueprint flag, custom name, equipped flag, hotbar slot, and the
-/// `OwnerInventory` object ref (+ `Outer`) link to `owner_inv` when given.
+/// blueprint flag, custom name, non-default creation time, equipped flag,
+/// hotbar slot, and the `OwnerInventory` object ref (+ `Outer`) link to
+/// `owner_inv` when given.
 #[allow(clippy::too_many_arguments)]
 fn write_item_props(world: &mut World, oid: ObjectId, item: &PrimalItem, slot: Option<i32>, equipped: bool, owner_inv: Option<ObjectId>, write_net_id: bool) {
     set_u32(world, oid, "ItemQuantity", item.quantity.max(1));
@@ -2981,6 +2991,11 @@ fn write_item_props(world: &mut World, oid: ObjectId, item: &PrimalItem, slot: O
     set_bool(world, oid, "bIsBlueprint", item.is_blueprint);
     if !item.custom_name.is_empty() {
         set_str(world, oid, "CustomItemName", &item.custom_name.clone());
+    }
+    // Preserve a non-default saved CreationTime; 0.0 is the stock delta-save
+    // default, so omitted on zero/absent exactly as stock writes it.
+    if let Some(ct) = item.creation_time.filter(|v| v.is_finite() && *v != 0.0) {
+        set_f64(world, oid, "CreationTime", ct);
     }
     set_bool(world, oid, "bEquippedItem", equipped);
     if let Some(slot) = slot {
@@ -3751,6 +3766,46 @@ mod tests {
         assert_eq!(fourth.structures_spawned, 0, "mapped active structure never double-spawns");
         assert_eq!(live.structure_world_ids[&new_sid], campfire_oid);
     }
+
+    #[test]
+    fn saved_creation_time_is_preserved_hydration_to_writeback() {
+        // Synthetic .ark item carrying CreationTime (stock compare
+        // run-GyPPd6: the 2 shared consumables with a saved CreationTime
+        // sent 743051.875 on the wire, i.e. this value PackTime-truncated).
+        let mut world = World::new();
+        let oid = world.spawn_actor("PrimalItemConsumable_RawMeat_C", [0.0; 6]);
+        assert!(set_f64(&mut world, oid, "CreationTime", 743051.897020014));
+        let cdos = crate::cdo_compiler::CdoRegistry::new();
+        let item = item_from_world(&world, oid, "PrimalItemConsumable_RawMeat_C", 42, &cdos);
+        assert_eq!(item.creation_time, Some(743051.897020014));
+
+        // Delta-omitted in the save (stock default) hydrates as Some(0.0),
+        // which the wire sender must send verbatim as 0.0.
+        let oid2 = world.spawn_actor("PrimalItemArmor_ClothShirt_C", [0.0; 6]);
+        let item2 = item_from_world(&world, oid2, "PrimalItemArmor_ClothShirt_C", 43, &cdos);
+        assert_eq!(item2.creation_time, Some(0.0));
+
+        // Write-back: non-zero creation times round-trip, zero stays omitted
+        // exactly like a stock delta-save.
+        let out = world.spawn_actor("PrimalItemConsumable_RawMeat_C", [0.0; 6]);
+        write_item_props(&mut world, out, &item, None, false, None, false);
+        assert_eq!(get_f64(&world, out, "CreationTime"), Some(743051.897020014));
+        let out2 = world.spawn_actor("PrimalItemArmor_ClothShirt_C", [0.0; 6]);
+        write_item_props(&mut world, out2, &item2, None, false, None, false);
+        assert_eq!(get_f64(&world, out2, "CreationTime"), None);
+    }
+
+    #[test]
+    fn creation_time_mutation_is_in_inventory_baseline() {
+        let mut inv = FullInventory::new(10, 1000.0, ark_gameplay::inventory::ContainerSpoilPreset::PlayerOrGround);
+        let mut item = PrimalItem::resource(7, "PrimalItemConsumable_RawMeat_C", 1, 100, 0.1);
+        item.creation_time = Some(743051.897020014);
+        inv.inv.items.push(item.clone());
+        let before = InventoryBaseline::capture(&inv);
+        inv.inv.items[0].creation_time = Some(743052.5);
+        let after = InventoryBaseline::capture(&inv);
+        assert_ne!(before.items[&7], after.items[&7], "creation-time change must flush");
+        inv.inv.items[0].creation_time = item.creation_time;
+        assert_eq!(before.items[&7], InventoryBaseline::capture(&inv).items[&7]);
+    }
 }
-
-

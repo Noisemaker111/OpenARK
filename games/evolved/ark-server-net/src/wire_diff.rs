@@ -4,7 +4,7 @@
 //! *semantic* divergences only:
 //!
 //! - **Missing/extra spawns and subobjects** — dynamic NetGUIDs are normalized to canonical
-//!   identities `(class#occurrence)` for actors and `(parent/subobject)` for components, so a
+//!   shared unique persistent IDs, then class occurrence for remaining actors, and parent/name for components, so a
 //!   renumbered GUID never reads as a divergence (`ShooterCharacter#0/MyCharacterStatusComponent`).
 //! - **Missing or divergent `FRepLayout` properties** — compared on final replicated state per
 //!   identity, with float epsilon (`1e-2` absolute / `1e-3` relative), e.g.
@@ -62,6 +62,7 @@ pub struct Divergence {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DivergenceKind {
     MissingSpawn,
+    ExtraSpawn,
     MissingSubobject,
     ExtraSubobject,
     MissingProperty,
@@ -77,6 +78,7 @@ impl DivergenceKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::MissingSpawn => "missing_spawn",
+            Self::ExtraSpawn => "extra_spawn",
             Self::MissingSubobject => "missing_subobject",
             Self::ExtraSubobject => "extra_subobject",
             Self::MissingProperty => "missing_property",
@@ -93,6 +95,8 @@ impl DivergenceKind {
 /// Full result of comparing one stock trace against one rust trace.
 #[derive(Clone, Debug, Default)]
 pub struct WireDiffReport {
+    /// Additional field-level evidence; never substitutes for ordered RPC checks.
+    pub item_evidence: BTreeMap<String, usize>,
     pub divergences: Vec<Divergence>,
     pub stock_events: usize,
     pub rust_events: usize,
@@ -191,7 +195,14 @@ impl WireDiffReport {
                 self.unfiltered_divergences
             );
         }
-        s.push_str(",\"divergences\":[");
+        s.push_str(",\"itemEvidence\":{");
+        for (i,(field,count)) in self.item_evidence.iter().enumerate() {
+            if i > 0 { s.push(','); }
+            s.push('"');
+            push_json_escaped(&mut s,field);
+            let _ = write!(s,"\":{count}");
+        }
+        s.push_str("},\"divergences\":[");
         for (i, d) in self.divergences.iter().enumerate() {
             if i > 0 {
                 s.push(',');
@@ -269,14 +280,62 @@ struct CanonTrace {
     identities: BTreeSet<String>,
 }
 
+/// Index by spawn event rather than by GUID: a channel may be reused later.
+/// Only use unambiguous keys observed in both sessions. Leave changed IDs
+/// in the occurrence pass so the differing properties still get reported.
+fn unique_spawns(events: &[ParsedEvent]) -> HashMap<String, Vec<usize>> {
+    let mut open = HashMap::new();
+    let mut keys: HashMap<usize, BTreeSet<String>> = HashMap::new();
+    for (i, ev) in events.iter().enumerate() {
+        let Some(guid) = ev.guid.or(ev.actor_guid) else { continue };
+        if ev.kind == "spawn" {
+            open.insert(guid,i);
+            continue;
+        }
+        if ev.kind != "props" || ev.actor_guid.is_some_and(|actor| actor != guid) { continue; }
+        let Some(&spawn) = open.get(&guid) else { continue };
+        let Some(class) = events[spawn].class.as_deref() else { continue };
+        let positive = |name: &str| match ev.props.get(name) {
+            Some(WireValue::Int(n)) if *n > 0 => u32::try_from(*n).ok(),
+            _ => None,
+        };
+        if let (Some(a),Some(b)) = (positive("DinoID1"),positive("DinoID2")) {
+            keys.entry(spawn).or_default().insert(format!("{class}#dino({a},{b})"));
+        } else if positive("StructureID").is_some()
+            && let Some(loc) = events[spawn].detail.as_deref().and_then(|d| d.strip_prefix("loc=[")).and_then(|d| d.split_once(']')).map(|p| p.0)
+            && loc.split(',').count() == 3 && loc.split(',').all(|s| s.parse::<f64>().is_ok_and(f64::is_finite))
+        {
+            // Save clones can assign different structure IDs. Exact location
+            // can align stationary actors, but never erase the ID difference.
+            keys.entry(spawn).or_default().insert(format!("{class}#site({loc})"));
+        }
+    }
+    let mut unique: HashMap<String,Vec<usize>> = HashMap::new();
+    for (i, candidates) in keys {
+        for key in &candidates {
+            let indices = unique.entry(key.clone()).or_default();
+            if candidates.len() == 1 { indices.push(i); } else { indices.push(usize::MAX); }
+        }
+    }
+    unique.retain(|_,indices| {
+        indices.sort_unstable();
+        if indices.last() == Some(&usize::MAX) { return false; }
+        // Multiple channels for one actor are distinct from two actors
+        // sharing the same location or a corrupt duplicate persistent ID.
+        let guid = events[indices[0]].guid;
+        indices.len() == 1 || (guid.is_some() && indices.iter().all(|&i| events[i].guid == guid))
+    });
+    unique
+}
+
 impl CanonTrace {
-    fn canonicalize(events: &[ParsedEvent]) -> Self {
+    fn canonicalize(events: &[ParsedEvent], aligned: &HashMap<usize,String>) -> Self {
         let mut out = Self::default();
         let mut guid_map: HashMap<u32, String> = HashMap::new();
         let mut class_counts: HashMap<String, usize> = HashMap::new();
         let mut seen_sub_guids: HashMap<u32, String> = HashMap::new();
 
-        for ev in events {
+        for (index, ev) in events.iter().enumerate() {
             match ev.kind.as_str() {
                 "spawn" => {
                     let class = ev
@@ -285,9 +344,12 @@ impl CanonTrace {
                         .or_else(|| ev.actor.clone())
                         .or_else(|| ev.target.clone())
                         .unwrap_or_else(|| "UnknownActor".to_string());
-                    let n = class_counts.entry(class.clone()).or_default();
-                    let identity = format!("{class}#{n}");
-                    *n += 1;
+                    let identity = aligned.get(&index).cloned().unwrap_or_else(|| {
+                        let n = class_counts.entry(class.clone()).or_default();
+                        let id = format!("{class}#{n}");
+                        *n += 1;
+                        id
+                    });
                     if let Some(g) = ev.guid {
                         guid_map.insert(g, identity.clone());
                     }
@@ -339,7 +401,18 @@ impl CanonTrace {
                     let identity = resolve_identity(ev, &guid_map);
                     out.identities.insert(identity.clone());
                     let name = ev.name.clone().unwrap_or_default();
-                    out.rpcs.push((dir, identity, name, ev.args.clone()));
+                    let mut args = ev.args.clone();
+                    if dir == WireDir::S2C && name == "ClientAddActorItem"
+                        && let Some(path) = ev.detail.as_deref().and_then(|detail| detail.split(';').find_map(|p| p.strip_prefix("item_path=")))
+                        && path.starts_with('/')
+                        && let Some(WireValue::Str(info)) = args.get_mut("ItemInfo")
+                        && let Some(rest) = info.strip_prefix("ItemNetInfo(ItemNetInfo { item_archetype: NetworkGuid(")
+                        && let Some((id,tail)) = rest.split_once("), ")
+                        && id.parse::<u32>().is_ok()
+                    {
+                        *info = format!("ItemNetInfo(ItemNetInfo {{ item_archetype: {path:?}, {tail}");
+                    }
+                    out.rpcs.push((dir, identity, name, args));
                 }
                 _ => {}
             }
@@ -377,13 +450,64 @@ fn resolve_identity(ev: &ParsedEvent, guid_map: &HashMap<u32, String>) -> String
         .unwrap_or_else(|| "Unknown".to_string())
 }
 
+/// Do not compare inventories by slot or order. Pair repeated snapshots
+/// of the same item in order and surface unkeyed events explicitly.
+fn item_evidence(stock: &CanonTrace, rust: &CanonTrace) -> BTreeMap<String,usize> {
+    type Fields = BTreeMap<String,String>;
+    let mut counts = BTreeMap::new();
+    let mut items: BTreeMap<(&str,u32,u32), [Vec<Fields>;2]> = BTreeMap::new();
+    for (side,trace) in [stock,rust].into_iter().enumerate() {
+        for (dir,actor,name,args) in &trace.rpcs {
+            if *dir != WireDir::S2C || name != "ClientAddActorItem" { continue; }
+            let read = || {
+                let WireValue::Str(text) = args.get("ItemInfo")? else { return None };
+                let fields: Fields = crate::replay_args::debug_fields(text,"ItemInfo").ok()?.into_iter().collect();
+                let a = fields.get("item_id1")?.parse::<u32>().ok()?;
+                let b = fields.get("item_id2")?.parse::<u32>().ok()?;
+                ((a,b) != (0,0)).then_some(((actor.as_str(),a,b),fields))
+            };
+            if let Some((key,fields)) = read() {
+                items.entry(key).or_default()[side].push(fields);
+            } else {
+                *counts.entry(["stockUnkeyed","rustUnkeyed"][side].to_string()).or_default() += 1;
+            }
+        }
+    }
+    for [left,right] in items.values() {
+        *counts.entry("stockOnly".into()).or_default() += left.len().saturating_sub(right.len());
+        *counts.entry("rustOnly".into()).or_default() += right.len().saturating_sub(left.len());
+        for (a,b) in left.iter().zip(right) {
+            *counts.entry("paired".into()).or_default() += 1;
+            for field in a.keys().chain(b.keys()).collect::<BTreeSet<_>>() {
+                if a.get(field) != b.get(field) {
+                    *counts.entry(format!("different.{field}")).or_default() += 1;
+                }
+            }
+        }
+    }
+    counts
+}
+
 /// Diffs two `.wire.jsonl` traces (stock vs rust) into a canonical semantic report.
 pub fn diff_traces(stock_text: &str, rust_text: &str, opts: &WireDiffOptions) -> Result<WireDiffReport, String> {
     let stock_events = parse_trace(stock_text)?;
     let rust_events = parse_trace(rust_text)?;
-    let stock = CanonTrace::canonicalize(&stock_events);
-    let rust = CanonTrace::canonicalize(&rust_events);
+    let mut a = HashMap::new();
+    let mut b = HashMap::new();
+    let candidates = unique_spawns(&rust_events);
+    for (key,indices) in unique_spawns(&stock_events) {
+        if let Some(other) = candidates.get(&key) {
+            for (map,spawns) in [(&mut a,&indices),(&mut b,other)] {
+                for (n,&i) in spawns.iter().enumerate() {
+                    map.insert(i,if n==0 { key.clone() } else { format!("{key}:reopen{n}") });
+                }
+            }
+        }
+    }
+    let stock = CanonTrace::canonicalize(&stock_events,&a);
+    let rust = CanonTrace::canonicalize(&rust_events,&b);
     let mut report = WireDiffReport {
+        item_evidence: item_evidence(&stock,&rust),
         stock_events: stock_events.len(),
         rust_events: rust_events.len(),
         stock_spawns: stock.spawns.len(),
@@ -396,27 +520,19 @@ pub fn diff_traces(stock_text: &str, rust_text: &str, opts: &WireDiffOptions) ->
     };
     let mut divs: Vec<Divergence> = Vec::new();
 
-    // Spawns: per-class count comparison (occurrence identity tolerates guid renumbering only
-    // when both traces spawn the same classes the same number of times).
-    let mut stock_class_counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for (_, c) in &stock.spawns {
-        *stock_class_counts.entry(c.as_str()).or_default() += 1;
-    }
-    let mut rust_class_counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for (_, c) in &rust.spawns {
-        *rust_class_counts.entry(c.as_str()).or_default() += 1;
-    }
-    for (class, scount) in &stock_class_counts {
-        let rcount = rust_class_counts.get(class).copied().unwrap_or(0);
-        for i in rcount..*scount {
+    // Compare actual residual identities. A matched actor may have appeared
+    // anywhere in either stream, so a class count cannot identify the extra.
+    for (source,other,missing) in [(&stock,&rust,true),(&rust,&stock,false)] {
+        for (identity,class) in &source.spawns {
+            if other.identities.contains(identity) { continue; }
             divs.push(Divergence {
-                kind: DivergenceKind::MissingSpawn,
+                kind: if missing { DivergenceKind::MissingSpawn } else { DivergenceKind::ExtraSpawn },
                 dir: Some(WireDir::S2C),
-                identity: format!("{class}#{i}"),
-                name: (*class).to_string(),
-                stock: Some("spawned".to_string()),
-                rust: None,
-                detail: format!("stock spawned {scount} x {class}, rust spawned {rcount}"),
+                identity: identity.clone(),
+                name: class.clone(),
+                stock: missing.then(|| "spawned".to_string()),
+                rust: (!missing).then(|| "spawned".to_string()),
+                detail: if missing { "only stock spawned this actor" } else { "only rust spawned this actor" }.to_string(),
             });
         }
     }
@@ -489,8 +605,8 @@ pub fn diff_traces(stock_text: &str, rust_text: &str, opts: &WireDiffOptions) ->
                             dir: Some(WireDir::S2C),
                             identity: identity.clone(),
                             name: prop.clone(),
-                            stock: Some(sval.display_short()),
-                            rust: Some(rval.display_short()),
+                            stock: Some(full_value(sval)),
+                            rust: Some(full_value(rval)),
                             detail: "final replicated value diverges".to_string(),
                         });
                     }
@@ -671,6 +787,14 @@ impl CoreOnlyFilter for Vec<Divergence> {
     }
 }
 
+// Short display strings can have identical prefixes even when the values
+// differ. Preserve the evidence in JSON and cap only the console summary.
+fn full_value(value: &WireValue) -> String {
+    let mut text = String::new();
+    value.to_json(&mut text);
+    text
+}
+
 fn args_divergence(
     stock: &BTreeMap<String, WireValue>,
     rust: &BTreeMap<String, WireValue>,
@@ -681,12 +805,12 @@ fn args_divergence(
             None => return Some(format!("arg {k} missing in rust (stock={})", sv.display_short())),
             Some(rv) => {
                 if !sv.approx_eq(rv, eps) {
-                    return Some(format!("arg {k}: stock={} rust={}", sv.display_short(), rv.display_short()));
+                    return Some(format!("arg {k}: stock={} rust={}", full_value(sv), full_value(rv)));
                 }
             }
         }
     }
-    None
+    rust.keys().find(|k| !stock.contains_key(*k)).map(|k| format!("extra arg {k} in rust"))
 }
 
 fn format_args(args: &BTreeMap<String, WireValue>) -> String {
@@ -698,7 +822,7 @@ fn format_args(args: &BTreeMap<String, WireValue>) -> String {
         if i > 0 {
             s.push_str(", ");
         }
-        let _ = write!(s, "{k}={}", v.display_short());
+        let _ = write!(s, "{k}={}", full_value(v));
     }
     s.push(')');
     s
@@ -994,6 +1118,66 @@ mod tests {
 
     fn line(dir: &str, kind: &str, extra: &str) -> String {
         format!("{{\"t_ms\":1,\"dir\":\"{dir}\",\"kind\":\"{kind}\"{extra}}}")
+    }
+
+    #[test]
+    fn item_archetype_requires_evidence_before_guid_normalization() {
+        let item = |id:u32,path:&str| line("S2C","rpc",&format!(
+            r#","target":"PC","name":"ClientAddActorItem","detail":";item_path={path}","args":{{"ItemInfo":"ItemNetInfo(ItemNetInfo {{ item_archetype: NetworkGuid({id}), item_id1: 2, item_id2: 3 }})"}}"#
+        ));
+        let stock = item(13,"/Game/A.A_C");
+        let compare = |path| diff_traces(&stock,&item(31,path),&WireDiffOptions::default()).unwrap();
+        assert!(compare("/Game/A.A_C").is_identical());
+        assert!(!compare("").is_identical());
+        assert_eq!(compare("/Game/B.B_C").item_evidence["different.item_archetype"],1);
+    }
+
+    #[test]
+    fn inventory_evidence_pairs_by_both_ids_without_erasing_order() {
+        let item = |id: u32,qty: u32| line("S2C","rpc",&format!(
+            r#","target":"PC","name":"ClientAddActorItem","args":{{"ItemInfo":"ItemNetInfo(ItemNetInfo {{ item_id1: 2, item_id2: {id}, item_quantity: {qty} }})"}}"#
+        ));
+        let stock = [item(1,10),item(2,20),item(1,30)].join("\n");
+        let rust = [item(2,20),item(1,11)].join("\n");
+        let report = diff_traces(&stock,&rust,&WireDiffOptions::default()).unwrap();
+        assert!(!report.is_identical());
+        assert_eq!(report.item_evidence["paired"],2);
+        assert_eq!(report.item_evidence["stockOnly"],1);
+        assert_eq!(report.item_evidence["different.item_quantity"],1);
+    }
+
+    #[test]
+    fn persistent_actor_alignment_keeps_real_differences_and_extra_actors() {
+        let animal = |guid: u32, id: u32, health: u32| [
+            line("S2C","spawn",&format!(r#","guid":{guid},"class":"Animal""#)),
+            line("S2C","subobject",&format!(r#","actor_guid":{guid},"guid":{},"name":"Status""#,guid+1)),
+            line("S2C","props",&format!(r#","guid":{},"props":{{"Health":{health}}}"#,guid+1)),
+            line("S2C","props",&format!(r#","guid":{guid},"props":{{"DinoID1":{id},"DinoID2":7}}"#)),
+        ].join("\n");
+        let stock = [animal(2,1,31),animal(4,2,52)].join("\n");
+        let compare = |rust: String| diff_traces(&stock,&rust,&WireDiffOptions::default()).unwrap();
+        assert!(compare([animal(8,2,52),animal(6,1,31)].join("\n")).is_identical());
+        let report = compare([animal(10,3,42),animal(8,2,50),animal(6,1,31)].join("\n"));
+        assert!(report.divergences.iter().any(|d| d.kind == DivergenceKind::ExtraSpawn));
+        assert_eq!(report.divergences.iter().filter(|d| d.name == "Health").count(),1);
+        assert!(report.divergences.iter().any(|d| d.identity == "Animal#dino(2,7)/Status" && d.name=="Health"));
+        assert!(compare([animal(8,1,31),animal(6,1,52)].join("\n")).divergences.iter().any(|d| d.name=="DinoID1"));
+        assert!(compare([animal(8,1,31),animal(6,9,52)].join("\n")).divergences.iter().any(|d| d.name=="DinoID1"));
+        let reopened = compare([animal(8,1,31),animal(8,1,31),animal(12,7,90),animal(6,2,52)].join("\n"));
+        assert_eq!(reopened.divergences.iter().filter(|d| d.kind == DivergenceKind::ExtraSpawn).count(),2);
+        assert!(!reopened.divergences.iter().any(|d| d.name=="DinoID1"));
+    }
+
+    #[test]
+    fn same_site_never_hides_changed_structure_id() {
+        let wall = |x: u32,id: u32| format!(
+            "{{\"kind\":\"spawn\",\"guid\":{id},\"class\":\"Wall\",\"detail\":\"loc=[{x},1,2]\"}}\n{{\"kind\":\"props\",\"guid\":{id},\"props\":{{\"StructureID\":{id},\"Health\":{x}}}}}"
+        );
+        let stock = [wall(1,2),wall(3,4)].join("\n");
+        let rust = [wall(3,6),wall(1,8)].join("\n");
+        let report = diff_traces(&stock,&rust,&WireDiffOptions::default()).unwrap();
+        assert_eq!(report.divergences.len(),2);
+        assert!(report.divergences.iter().all(|d| d.name=="StructureID"));
     }
 
     #[test]
