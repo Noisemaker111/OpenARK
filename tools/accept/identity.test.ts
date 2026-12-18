@@ -40,6 +40,9 @@ describe("Goldberg rig slots join only offpc testmaps", () => {
       mkdirSync(settings, { recursive: true });
       writeFileSync(join(settings, "force_steamid.txt"), "76561198999000002\n");
       expect(goldbergSteamId(dir)).toBe("76561198999000002");
+      expect(() => assertJoinable(dir, ["game", "join", "127.0.0.1:0"], () => {
+        throw new Error("local joins must not contact the VPS");
+      })).toThrow(/no matching running rust-loop clone/);
       expect(() => assertJoinable(dir, live, () => rows)).toThrow(/no testmap answers/);
       expect(() => assertJoinable(dir, ["game", "join", `${GAME_HOST}:27042`], () => rows)).not.toThrow();
       expect(() => assertJoinable(dir, ["game", "state"], () => { throw new Error("must not fetch"); })).not.toThrow();

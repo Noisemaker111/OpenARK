@@ -492,7 +492,7 @@ async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
   mkdirSync(dir, { recursive: true });
   mkdirSync(physicsCacheDir(root), { recursive: true });
 
-  const srcSave = opts.save ? resolve(opts.save) : defaultSavePath(root, opts.map);
+  const srcSave = opts.save ? resolve(root, opts.save) : defaultSavePath(root, opts.map);
   let copiedSave: string | null = null;
   const tCopy = performance.now();
   if (existsSync(srcSave)) {
@@ -509,7 +509,7 @@ async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
 
   let contentDir: string | null = null;
   if (opts.content) {
-    contentDir = resolve(opts.content);
+    contentDir = resolve(root, opts.content);
     if (!existsSync(contentDir)) return fail("preflight", 0, 2, `content dir not found: ${contentDir}`);
   } else {
     contentDir = detectContentDir();
@@ -520,8 +520,11 @@ async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
   writeFileSync(logPath, "");
   const diagOut = join(dir, "diag.jsonl");
   const args = serverArgs(opts, { contentDir, saveFile: copiedSave, saveOut: copiedSave, diagOut });
+  // Windows locks a running executable. Keep Cargo's output replaceable.
+  const runBin = join(root, "target", "rust-loop-scratch", basename(bin));
+  copyFileSync(bin, runBin);
   const fd = openSync(logPath, "a");
-  const child = spawn(bin, args, {
+  const child = spawn(runBin, args, {
     cwd: root,
     detached: !opts.foreground,
     windowsHide: true,
@@ -545,7 +548,7 @@ async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
     startedAt: new Date().toISOString(),
     savePath: copiedSave,
     contentDir,
-    binPath: bin,
+    binPath: runBin,
   };
   writeState(root, state);
 
