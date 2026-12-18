@@ -5404,7 +5404,7 @@ impl NetworkRuntime {
     ) -> HashSet<ObjectId> {
         let mut active_ids = HashSet::with_capacity(gameplay.active_crates.len());
         for ac in &gameplay.active_crates {
-            if ac.instantaneous || !world.objects().is_active(ac.id) {
+            if !world.objects().is_active(ac.id) {
                 continue;
             }
             let Some(cls_ref) = world.objects().class_of(ac.id) else {
@@ -5815,8 +5815,28 @@ impl NetworkRuntime {
                 continue;
             };
             let actor_name = format!("{}_{}", cls_name.trim_end_matches("_C"), id.index);
+            let found_inv = find_actor_inventory_subobject(world, id);
+            // Pick the structure's exact PDB-verified native RepLayout using ONLY the cooked
+            // `.uasset` super-chain (never a name-token guess) plus saved inventory subobject
+            // presence so we never emit a derived handle to a class whose C++ parent lacks it.
+            let layout_class = match gameplay.cdos.compile_structure(&cls_name).map(|c| c.kind) {
+                Some(crate::cdo_compiler::StructureClassKind::Door) => "PrimalStructureDoor",
+                Some(crate::cdo_compiler::StructureClassKind::Bed) => "PrimalStructureBed",
+                Some(crate::cdo_compiler::StructureClassKind::WaterPipe) => {
+                    "PrimalStructureWaterPipe"
+                }
+                Some(
+                    crate::cdo_compiler::StructureClassKind::ItemContainer
+                    | crate::cdo_compiler::StructureClassKind::CraftingStation
+                    | crate::cdo_compiler::StructureClassKind::ElectricalGenerator
+                    | crate::cdo_compiler::StructureClassKind::CropPlot
+                    | crate::cdo_compiler::StructureClassKind::Turret,
+                ) => "PrimalStructureItemContainer",
+                _ if found_inv.is_some() => "PrimalStructureItemContainer",
+                _ => "PrimalStructure",
+            };
             if let Ok(guid) = self.udp.net.spawn_actor(
-                "PrimalStructure",
+                layout_class,
                 arch_guid,
                 actor_name,
                 NetVec3::new(loc[0], loc[1], loc[2]),
@@ -5887,7 +5907,14 @@ impl NetworkRuntime {
                 // Stage 145: attach the container structure's stably-named `PrimalInventoryComponent`
                 // subobject (`PrimalInventoryBP_AnvilBench_C1`, `PrimalInventoryBP_Forge_C1`, etc.)
                 // so `ServerRequestActorItems(inv_guid)` resolves and streams all hydrated chest items.
-                if let Some((inv_obj_id, subobj_name, inv_class_name)) = find_actor_inventory_subobject(world, id) {
+                if let Some((inv_obj_id, subobj_name, inv_class_name)) = found_inv {
+                    if let Some(full_inv) = self.live.container_inventories.get(&inv_obj_id) {
+                        self.udp.net.set_actor_property(
+                            guid,
+                            "CurrentItemCount",
+                            PropValue::Int32(full_inv.inv.items.len() as i32),
+                        );
+                    }
                     let inv_class_guid = self
                         .resolve_blueprint_class_guid(&inv_class_name)
                         .unwrap_or(self.stock_guids.inventory_component_class);
@@ -5909,6 +5936,17 @@ impl NetworkRuntime {
                         self.world_to_inv_guid.insert(inv_obj_id, inv_guid);
                         self.inv_guid_to_world.insert(inv_guid, inv_obj_id);
                     }
+                }
+                if let Some((&sid, _)) = self
+                    .live
+                    .structure_world_ids
+                    .iter()
+                    .find(|(_, wid)| **wid == id)
+                    && let Some(&active) = self.live.structures.activated.get(&sid)
+                {
+                    self.udp
+                        .net
+                        .set_actor_property(guid, "bContainerActivated", PropValue::Bool(active));
                 }
                 self.world_to_net_guid.insert(id, guid);
                 self.net_guid_to_world.insert(guid, id);

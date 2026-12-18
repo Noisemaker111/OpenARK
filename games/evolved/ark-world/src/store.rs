@@ -999,6 +999,12 @@ impl ObjectStore {
         (b.len() == 4).then(|| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
+    pub fn get_i8(&self, id: ObjectId, names: &NameTable, prop_name: &str) -> Option<i8> {
+        let p = self.find_property(id, names, prop_name, 0)?;
+        let b = self.property_bytes(&p);
+        (b.len() == 1).then(|| b[0] as i8)
+    }
+
     pub fn get_i32(&self, id: ObjectId, names: &NameTable, prop_name: &str) -> Option<i32> {
         let p = self.find_property(id, names, prop_name, 0)?;
         let b = self.property_bytes(&p);

@@ -544,3 +544,288 @@ fn survival_loop_craft_eat_split_place_and_save_persist() {
         net.shutdown();
     }
 }
+
+#[test]
+fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
+    let dir = temp_dir("container_door");
+    let save_dir = dir.join("SavedArks");
+    std::fs::create_dir_all(&save_dir).unwrap();
+
+    // Build a stock-shaped save with a StorageBox (container with inventory component + Stone/Wood/Thatch)
+    // and a Door_Stone_C owned by the player's team.
+    let mut w = World::new();
+    let box_actor = w.spawn_actor("StorageBox_Small_C", [100.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+    let box_inv = w
+        .spawn_component(box_actor, "PrimalInventoryBP_StorageBox_Small_C", "PrimalInventoryBP_StorageBox_Small_C_1")
+        .expect("spawn box inventory");
+    let mut owner_ref_bytes = Vec::with_capacity(8);
+    owner_ref_bytes.extend_from_slice(&0i32.to_le_bytes());
+    owner_ref_bytes.extend_from_slice(&(box_inv.index as i32).to_le_bytes());
+    for (cls, qty) in [
+        ("PrimalItemResource_Stone_C", 20u32),
+        ("PrimalItemResource_Wood_C", 10u32),
+        ("PrimalItemResource_Thatch_C", 20u32),
+    ] {
+        let item_oid = w.spawn_actor(cls, [100.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        w.objects_mut().set_outer(item_oid, box_inv);
+        let n_qty = w.names_mut().intern("ItemQuantity");
+        let ty_u32 = w.names_mut().intern("UInt32Property");
+        w.objects_mut().set_property(
+            item_oid,
+            ue_archive::tagged::Property {
+                name: n_qty,
+                ty: ty_u32,
+                size: 4,
+                index: 0,
+                tag: ue_archive::tagged::Tag::None,
+                value: qty.to_le_bytes().to_vec(),
+            },
+        );
+        let n_owner = w.names_mut().intern("OwnerInventory");
+        let ty_obj = w.names_mut().intern("ObjectProperty");
+        w.objects_mut().set_property(
+            item_oid,
+            ue_archive::tagged::Property {
+                name: n_owner,
+                ty: ty_obj,
+                size: 8,
+                index: 0,
+                tag: ue_archive::tagged::Tag::None,
+                value: owner_ref_bytes.clone(),
+            },
+        );
+    }
+
+    let door_actor = w.spawn_actor("Door_Wood_C", [200.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+    let n_team = w.names_mut().intern("TargetingTeam");
+    let ty_i32 = w.names_mut().intern("IntProperty");
+    for oid in [box_actor, door_actor] {
+        w.objects_mut().set_property(
+            oid,
+            ue_archive::tagged::Property {
+                name: n_team,
+                ty: ty_i32,
+                size: 4,
+                index: 0,
+                tag: ue_archive::tagged::Tag::None,
+                value: 50_000i32.to_le_bytes().to_vec(),
+            },
+        );
+    }
+
+    let save_file = save_dir.join("TheIsland.ark");
+    std::fs::write(&save_file, w.export_save_bytes()).unwrap();
+    let (game_port, query_port, rcon_port) = (free_udp_port(), free_udp_port(), free_tcp_port());
+    let args = vec![
+        "TheIsland?listen".to_string(),
+        format!("-Port={game_port}"),
+        format!("-QueryPort={query_port}"),
+        format!("-RCONPort={rcon_port}"),
+        "--bind".into(),
+        "127.0.0.1".into(),
+        "--save-file".into(),
+        save_file.to_string_lossy().into_owned(),
+        "--save-out".into(),
+        save_dir.join("out.ark").to_string_lossy().into_owned(),
+        "--steam-id".into(),
+        "90200014600000002".into(),
+        "--tick-hz".into(),
+        "30".into(),
+        "--no-physics-submaps".into(),
+    ];
+    let cfg = LaunchConfig::parse_args(args).expect("parse launch config");
+    let mut server = BootedServer::boot(cfg).expect("boot server");
+    if let Some(net) = server.network.as_mut() {
+        let rep = ark_server::live_world_sync::hydrate_live_dispatchers_from_world(
+            &server.world,
+            &server.gameplay.profiles,
+            &server.gameplay.tribe_files,
+            &server.gameplay.tribes,
+            &mut net.live,
+        );
+        assert!(
+            rep.container_inventories >= 1 && rep.container_items >= 3,
+            "PrimalInventoryBP_StorageBox_Small_C must hydrate as a container (not a structure): {rep:?}"
+        );
+    }
+    server.debug_join_player(CONN, STEAM_ID, "ContainerTester").expect("join player");
+    // Place the player right next to the structures and sync nearby world actors onto the wire.
+    if let Some(p) = server.gameplay.players.get_mut(&CONN) {
+        p.targeting_team = 50_000;
+        p.movement.location.x = 150.0;
+        p.movement.location.y = 0.0;
+        p.movement.location.z = 100.0;
+        p.saved_engram_items.push(("PrimalItem_WeaponStonePick_C".into(), 99_887_766));
+    }
+    if let Some(net) = server.network.as_mut() {
+        net.blueprint_archetypes
+            .insert("Door_Wood_C".into(), net.archetype_structure);
+        net.sync_nearby_world_actors(&server.world, &server.gameplay);
+    }
+
+    // Locate the replicated storage box actor, its hydrated container inventory, and the door actor.
+    let (box_actor_guid, box_inv_guid, box_inv_oid, stone_id_in_box, door_guid, door_world_id) = {
+        let net = server.network.as_ref().expect("live network");
+        let (&b_oid, &b_guid) = net
+            .world_to_net_guid
+            .iter()
+            .find(|&(&oid, _)| {
+                server
+                    .world
+                    .objects()
+                    .class_of(oid)
+                    .map(|c| server.world.names().resolve(c))
+                    .as_deref()
+                    == Some("StorageBox_Small_C")
+            })
+            .expect("StorageBox_Small_C replicated");
+        let b_inv_guid = *net.world_to_inv_guid.get(&b_oid).expect("box inv guid");
+        let b_inv_oid = *net.inv_guid_to_world.get(&b_inv_guid).expect("box inv oid");
+        let container = net
+            .live
+            .container_inventories
+            .get(&b_inv_oid)
+            .expect("hydrated container inventory in net.live");
+        let stone_id = container
+            .inv
+            .items
+            .iter()
+            .find(|it| it.class_name == "PrimalItemResource_Stone_C")
+            .expect("hydrated Stone in box")
+            .id;
+        let (&d_oid, &d_guid) = net
+            .world_to_net_guid
+            .iter()
+            .find(|&(&oid, _)| {
+                server
+                    .world
+                    .objects()
+                    .class_of(oid)
+                    .map(|c| server.world.names().resolve(c))
+                    .as_deref()
+                    == Some("Door_Wood_C")
+            })
+            .expect("Door_Wood_C replicated");
+        (b_guid, b_inv_guid, b_inv_oid, stone_id, d_guid, d_oid)
+    };
+
+    // 1. Transfer 5 Stone from hydrated container -> player inventory.
+    dispatch_rpc(
+        &mut server,
+        "ShooterPlayerController",
+        "ServerTransferFromRemoteInventory",
+        vec![
+            PropValue::Object(box_inv_guid),
+            item_id_struct(stone_id_in_box),
+            PropValue::Int32(5),
+            PropValue::Int32(-1),
+            PropValue::Bool(false),
+        ],
+    );
+    assert_eq!(inventory_quantity(&server, "PrimalItemResource_Stone_C", false), 5);
+    {
+        let net = server.network.as_ref().unwrap();
+        let rem_stone: u32 = net.live.container_inventories[&box_inv_oid]
+            .inv
+            .items
+            .iter()
+            .filter(|it| it.class_name == "PrimalItemResource_Stone_C")
+            .map(|it| it.quantity)
+            .sum();
+        assert_eq!(rem_stone, 15, "hydrated box lost 5 stone");
+    }
+
+    // 2. Transfer a fresh Fiber stack from player -> hydrated container and verify CurrentItemCount updates.
+    let fiber_id = add_item(&mut server, "PrimalItemResource_Fibers_C", 12, false);
+    dispatch_rpc(
+        &mut server,
+        "ShooterPlayerController",
+        "ServerTransferToRemoteInventory",
+        vec![
+            PropValue::Object(box_inv_guid),
+            item_id_struct(fiber_id),
+            PropValue::Bool(false),
+            PropValue::Int32(12),
+        ],
+    );
+    assert_eq!(inventory_quantity(&server, "PrimalItemResource_Fibers_C", false), 0);
+    {
+        let net = server.network.as_ref().unwrap();
+        let box_items = &net.live.container_inventories[&box_inv_oid].inv.items;
+        assert!(
+            box_items
+                .iter()
+                .any(|it| it.class_name == "PrimalItemResource_Fibers_C" && it.quantity == 12),
+            "hydrated container received Fiber"
+        );
+        let actor = net.udp.net.actors.get(&box_actor_guid).expect("box actor");
+        let layout = net.udp.net.layouts.get(&actor.class_name).expect("box layout");
+        assert_eq!(
+            layout.get_by_name(&actor.properties, "CurrentItemCount"),
+            Some(&PropValue::Int32(box_items.len() as i32)),
+            "CurrentItemCount replicated on container wire actor"
+        );
+    }
+
+    // 3. Remote crafting inside the hydrated container using a saved `.ark` engram item ID!
+    dispatch_rpc(
+        &mut server,
+        "ShooterPlayerController",
+        "ServerCraftItem",
+        vec![PropValue::Object(box_inv_guid), item_id_struct(99_887_766)],
+    );
+    {
+        let net = server.network.as_ref().unwrap();
+        let box_items = &net.live.container_inventories[&box_inv_oid].inv.items;
+        assert!(
+            box_items
+                .iter()
+                .any(|it| it.class_name == "PrimalItem_WeaponStonePick_C"),
+            "remote craft via saved engram ID created Stone Pick inside hydrated container: {box_items:?}"
+        );
+    }
+
+    // 4. Door_Wood_C multi-use UseIndex=500 (stock APrimalStructureDoor::TryMultiUse)
+    // flips DoorOpenState (0 -> 1) on wire and in World.
+    if let Some(net) = server.network.as_mut() {
+        let door_defaults = net
+            .udp
+            .net
+            .layouts
+            .get("PrimalStructureDoor")
+            .expect("PrimalStructureDoor layout registered")
+            .default_values();
+        if let Some(actor) = net.udp.net.actors.get_mut(&door_guid) {
+            actor.class_name = "PrimalStructureDoor".to_string();
+            actor.properties = door_defaults;
+        }
+    }
+    dispatch_rpc(
+        &mut server,
+        "ShooterPlayerController",
+        "ServerMultiUse",
+        vec![PropValue::Object(door_guid), PropValue::Int32(500)],
+    );
+    assert_eq!(
+        server
+            .world
+            .objects()
+            .get_i8(door_world_id, server.world.names(), "DoorOpenState"),
+        Some(1),
+        "DoorOpenState persisted to World"
+    );
+    {
+        let net = server.network.as_ref().unwrap();
+        let actor = net.udp.net.actors.get(&door_guid).expect("door actor");
+        let layout = net.udp.net.layouts.get(&actor.class_name).expect("door layout");
+        assert_eq!(
+            layout.get_by_name(&actor.properties, "DoorOpenState"),
+            Some(&PropValue::Int8(1)),
+            "DoorOpenState replicated on PrimalStructureDoor wire actor"
+        );
+    }
+
+    if let Some(net) = server.network.as_mut() {
+        net.shutdown();
+    }
+}

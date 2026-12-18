@@ -1443,7 +1443,16 @@ pub fn container_spoil_preset(class_name: &str) -> ContainerSpoilPreset {
 /// True for classes that are cooked structures (excludes items, engrams and transient crates).
 pub fn is_structure_class_name(class_name: &str) -> bool {
     let stem = class_stem(class_name);
-    if name_has_any_token(&stem, &["primalitem", "engramentry"]) {
+    if name_has_any_token(
+        &stem,
+        &[
+            "primalitem",
+            "engramentry",
+            "primalinventory",
+            "inventorycomponent",
+            "statuscomponent",
+        ],
+    ) {
         return false;
     }
     if is_transient_crate_or_bee_class(class_name) {
