@@ -407,6 +407,7 @@ export const REGISTRY: Delegation[] = [
   { name: "train", group: "package", blurb: "ship what landed to players when Jon says: `status` lists what waits (hotfixes first, player-facing vs not), `--dry-run` the plan; ships server (vps live) -> panel -> maps healthy -> client (app-release); ledger target/train.jsonl", script: { ark: "../tools/train.ts" }, ownsFlags: true },
   { name: "app-release", group: "package", blurb: "release to players: payload-only (no exe, no site) when app sources are unchanged, else payload + CI exe + verify + site", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
+  { name: "rust-loop", group: "build", blurb: "1-minute local fast loop for the pure-Rust server: check (lib tests + wire-pdb-lint + hygiene, never the full gate), audit (whole-save scorecard), serve (isolated scratch save on loopback ports), status, stop; per-step timing summary", script: { ark: "../tools/rust-loop.ts" }, ownsFlags: true },
   // run & prove
   { name: "dev", group: "run", blurb: "live sync, no release or restart: payload into the running Tiny ARK (--full: Steam install), --server <maps>: arkfix + livemods hot-swapped on maps; ends with a per-target table", script: { ark: "../tools/dev.ts" }, ownsFlags: true },
   { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { ark: "tools/grind.ts" } },

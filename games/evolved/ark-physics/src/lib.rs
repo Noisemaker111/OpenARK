@@ -6,6 +6,7 @@
 //! UE 4.5 `ECollisionChannel` filtering.
 
 pub mod bvh;
+pub mod cache;
 pub mod channel;
 pub mod geometry;
 pub mod intersect;
@@ -15,6 +16,7 @@ pub mod physx;
 pub mod scene;
 pub mod sweep;
 
+pub use cache::{STATIC_SCENE_CACHE_MAGIC, STATIC_SCENE_CACHE_VERSION};
 pub use channel::{
     CollisionChannel, CollisionEnabled, CollisionFilter, CollisionResponse, CollisionTraceFlag,
     QueryFilter,

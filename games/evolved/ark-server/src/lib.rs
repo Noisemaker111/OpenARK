@@ -26,6 +26,7 @@ pub mod rpc_world_tools;
 pub mod runtime;
 pub mod schema_sync;
 pub mod smoke_client;
+pub mod wire_audit;
 pub mod world_cdo;
 
 #[cfg(test)]

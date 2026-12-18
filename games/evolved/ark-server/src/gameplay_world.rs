@@ -321,10 +321,26 @@ impl FoliageHarvestIndex {
 
     /// Builds the index from cooked `(mesh_path, world_pos)` instances, keeping only
     /// harvestable kinds (see [`classify_harvest_mesh`]).
+    ///
+    /// Deduplicates `classify_harvest_mesh` per unique mesh path: a full map carries
+    /// ~500k foliage instances across ~150 unique meshes, so memoizing avoids ~30s of
+    /// redundant tokenization during boot.
     pub fn from_instances(instances: impl IntoIterator<Item = (String, [f32; 3])>) -> Self {
         let mut index = Self::new();
+        let mut kind_cache: HashMap<String, _> = HashMap::new();
         for (mesh_path, pos) in instances {
-            index.insert_instance(&mesh_path, pos);
+            let kind = if let Some(&cached) = kind_cache.get(&mesh_path) {
+                cached
+            } else {
+                let classified = classify_harvest_mesh(&mesh_path);
+                kind_cache.insert(mesh_path.clone(), classified);
+                classified
+            };
+            if let Some(kind) = kind {
+                let idx = index.nodes.len();
+                index.nodes.push(HarvestNode::new(mesh_path, pos, kind));
+                index.grid.entry(index.cell_of(pos)).or_default().push(idx);
+            }
         }
         index
     }

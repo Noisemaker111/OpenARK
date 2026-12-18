@@ -1,11 +1,32 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type LandEvent, pidAlive, readLock, releaseLock, runState, takeLock } from "./land-lock.ts";
-import { primaryCheckoutRoot } from "./land-queue.ts";
 
 const tmp = () => join(mkdtempSync(join(tmpdir(), "land-lock-")), "land.lock");
+/**
+ * A private land state dir (lock + queue) for spawning the real tools/land.ts.
+ *
+ * land.ts resolves its state to the PRIMARY checkout (via `git worktree list`), so a test
+ * running in a linked worktree (or racing a real primary-checkout test) would otherwise create,
+ * queue into, and delete the live primary land.lock/land-queue.jsonl — and could silently skip
+ * or fail when they already exist. OPENARK_LAND_STATE_DIR points land.ts at this scratch dir
+ * instead; git operations (rev-parse) still work because every worktree shares the repository.
+ */
+const isolatedLandState = () => {
+  const base = mkdtempSync(join(tmpdir(), "land-state-"));
+  const stateDir = join(base, "target");
+  mkdirSync(stateDir, { recursive: true });
+  return {
+    base,
+    stateDir,
+    lock: join(stateDir, "land.lock"),
+    queue: join(stateDir, "land-queue.jsonl"),
+    env: { ...process.env, OPENARK_LAND_STATE_DIR: stateDir },
+    cleanup: () => rmSync(base, { recursive: true, force: true }),
+  };
+};
 const me = (pid: number, run = "r1") => ({ pid, run, at: "2026-12-14T17:44:25Z" });
 
 describe("one land per checkout", () => {
@@ -46,21 +67,20 @@ describe("one land per checkout", () => {
     expect(pidAlive(p.pid)).toBe(false);
   });
 
-  test("the real land refuses in well under a second while a live land holds this checkout's lock", () => {
+  test("the real land refuses in well under a second while a live land holds the lock (isolated state, any checkout)", () => {
     const root = resolve(import.meta.dir, "..");
-    const stateRoot = primaryCheckoutRoot(root);
-    const f = join(stateRoot, "target", "land.lock");
-    if (existsSync(f)) return; // a real land is running in this checkout; never touch its lock
+    const iso = isolatedLandState(); // never the primary checkout's live land.lock, worktree or not
     // A live stand-in holder: this test process.
-    expect(takeLock(f, me(process.pid, "test-holder")).ok).toBe(true);
+    expect(takeLock(iso.lock, me(process.pid, "test-holder")).ok).toBe(true);
     try {
       const t = performance.now();
-      const p = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts")], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      const p = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts")], { cwd: root, env: iso.env, stdout: "pipe", stderr: "pipe" });
       expect(p.exitCode).toBe(1);
       expect(p.stderr.toString()).toMatch(/another openark land is running here: pid \d+, run test-holder/);
       expect(performance.now() - t).toBeLessThan(5000);
     } finally {
-      releaseLock(f);
+      releaseLock(iso.lock);
+      iso.cleanup();
     }
   });
 });
@@ -87,40 +107,36 @@ describe("land state from its ledger", () => {
 describe("land --queue", () => {
   test("while a land holds the lock it queues the SHA and returns at once, starting no second land", () => {
     const root = resolve(import.meta.dir, "..");
-    const stateRoot = primaryCheckoutRoot(root);
-    const lock = join(stateRoot, "target", "land.lock");
-    const queue = join(stateRoot, "target", "land-queue.jsonl");
-    if (existsSync(lock) || existsSync(queue)) return; // a real land or queue in this checkout; never touch them
+    const iso = isolatedLandState(); // scratch lock/queue: works in linked worktrees, never touches the primary checkout's live ones
+    const { lock, queue } = iso;
     expect(takeLock(lock, me(process.pid, "test-holder")).ok).toBe(true);
     try {
       const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root }).stdout.toString().trim();
       const t = performance.now();
-      const p = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", head], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      const p = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", head], { cwd: root, env: iso.env, stdout: "pipe", stderr: "pipe" });
       expect(p.exitCode).toBe(0);
       expect(p.stdout.toString()).toMatch(/queued [0-9a-f]{10} .*\(1 waiting\)/);
       expect(p.stdout.toString()).toMatch(/land run test-holder \(pid \d+\) is running/);
       expect(performance.now() - t).toBeLessThan(5000);
       expect(readFileSync(queue, "utf8")).toContain(`"sha":"${head}"`);
-      const bad = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", "not-a-commit"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      const bad = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", "not-a-commit"], { cwd: root, env: iso.env, stdout: "pipe", stderr: "pipe" });
       expect(bad.exitCode).toBe(1);
       expect(bad.stderr.toString()).toContain("not-a-commit is not a commit");
     } finally {
-      rmSync(queue, { force: true });
       releaseLock(lock);
+      iso.cleanup();
     }
   });
 
   test("--queue A B enqueues both; one invalid SHA enqueues none; bare --queue exits 2", () => {
     const root = resolve(import.meta.dir, "..");
-    const stateRoot = primaryCheckoutRoot(root);
-    const lock = join(stateRoot, "target", "land.lock");
-    const queue = join(stateRoot, "target", "land-queue.jsonl");
-    if (existsSync(lock) || existsSync(queue)) return; // a real land or queue in this checkout; never touch them
+    const iso = isolatedLandState(); // scratch lock/queue: works in linked worktrees, never touches the primary checkout's live ones
+    const { lock, queue } = iso;
     expect(takeLock(lock, me(process.pid, "test-holder")).ok).toBe(true);
     try {
       const gitSha = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: root, stdout: "pipe" }).stdout.toString().trim();
       const [head, prev] = [gitSha("rev-parse", "HEAD"), gitSha("rev-parse", "HEAD~1")];
-      const p = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", head, prev], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      const p = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", head, prev], { cwd: root, env: iso.env, stdout: "pipe", stderr: "pipe" });
       expect(p.exitCode).toBe(0);
       expect(p.stdout.toString()).toContain(`queued ${head.slice(0, 10)}`);
       expect(p.stdout.toString()).toContain(`queued ${prev.slice(0, 10)}`);
@@ -130,17 +146,17 @@ describe("land --queue", () => {
       expect(lines().join("\n")).toContain(`"sha":"${head}"`);
       expect(lines().join("\n")).toContain(`"sha":"${prev}"`);
 
-      const bad = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", "HEAD~2", "not-a-commit"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      const bad = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", "HEAD~2", "not-a-commit"], { cwd: root, env: iso.env, stdout: "pipe", stderr: "pipe" });
       expect(bad.exitCode).toBe(1);
       expect(bad.stderr.toString()).toContain("not-a-commit is not a commit");
       expect(lines()).toHaveLength(2); // nothing enqueued when any SHA is invalid
 
-      const bare = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+      const bare = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue"], { cwd: root, env: iso.env, stdout: "pipe", stderr: "pipe" });
       expect(bare.exitCode).toBe(2);
       expect(lines()).toHaveLength(2);
     } finally {
-      rmSync(queue, { force: true });
       releaseLock(lock);
+      iso.cleanup();
     }
   }, 60_000);
 });

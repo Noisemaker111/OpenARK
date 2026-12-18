@@ -416,6 +416,16 @@ impl GeometryStore {
         self.shapes.is_empty()
     }
 
+    /// All stored shapes in `ShapeId` order (used by the binary cache codec).
+    pub(crate) fn shapes(&self) -> &[ShapeGeometry] {
+        &self.shapes
+    }
+
+    /// Rebuilds a store from shapes in `ShapeId` order (used by the binary cache codec).
+    pub(crate) fn from_shapes(shapes: Vec<ShapeGeometry>) -> Self {
+        Self { shapes }
+    }
+
     pub fn memory_bytes(&self) -> usize {
         self.shapes.len() * size_of::<ShapeGeometry>()
             + self.shapes.iter().map(ShapeGeometry::memory_bytes).sum::<usize>()
