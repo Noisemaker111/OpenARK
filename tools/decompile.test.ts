@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { auditRows, checkpointRows, collectParts, decompileFromProject, find, jobArgs, NEED, oneArgs, parseIndex, printSource, sha256File } from "./decompile.ts";
+import { auditRows, checkpointRows, collectParts, decompileFromProject, find, jobArgs, NEED, oneArgs, parseIndex, printSource, sectionCoverage, sha256File } from "./decompile.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const INDEX = [
@@ -12,6 +12,28 @@ const INDEX = [
 ].join("\n");
 
 describe("openark decompile", () => {
+  test("counts data entries separately even when the decompiler emitted a body", () => {
+    const pe = Buffer.alloc(512);
+    pe.writeUInt16LE(0x5a4d);
+    pe.writeUInt32LE(64,60);
+    pe.writeUInt32LE(0x4550,64);
+    pe.writeUInt16LE(2,70);
+    pe.writeUInt16LE(240,84);
+    pe.writeUInt16LE(0x20b,88);
+    pe.writeBigUInt64LE(0x140000000n,112);
+    for (const offset of [328,368]) {
+      pe.writeUInt32LE(16,offset+8);
+      pe.writeUInt32LE(offset === 328 ? 0x1000 : 0x2000,offset+12);
+    }
+    pe.writeUInt32LE(0x20000000,328+36);
+    const rows = ["140001000","14000100f","140001010","140002000"].map(address => ({
+      address,name:"fn",file:"test.c",line:1,lines:3,signature:"sig",
+    }));
+    expect(sectionCoverage(pe,rows,[{address:"0x14000100f"}])).toEqual({
+      executable:{indexed:2,readable:1},nonExecutable:{indexed:1,readable:1},unmapped:{indexed:1,readable:1},
+    });
+    expect(() => sectionCoverage(Buffer.alloc(512),rows,[])).toThrow("PE32+");
+  });
   test("imports a short final batch once and rejects unsafe or incomplete shipments", () => {
     const src = mkdtempSync(join(tmpdir(),"stream-")), dest = join(src,"local");
     const hash = "a".repeat(64), folder = "parts-"+hash;
