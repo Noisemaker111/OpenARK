@@ -548,10 +548,13 @@ export interface UpOpts {
   env?: Record<string, string>;
 }
 
-/** `launch` args for UpOpts. */
+/** `launch` args for UpOpts. `--unattended` is always present: stock
+ * `FMessageDialog::Open` then logs and auto-answers instead of modal-blocking the
+ * game thread on the hidden desktop (a transient load error wedged a join for
+ * 13+ min inside MessageBoxExt and only a client restart recovered it, Dec 18). */
 export function launchArgsOf(o: UpOpts): string[] {
   if (o.mods && !o.map) throw new Error("--mods needs --map (a local listen world)");
-  return [...(o.map ? ["--map", o.map] : []), ...(o.mods ? ["--mods", o.mods] : [])];
+  return ["--unattended", ...(o.map ? ["--map", o.map] : []), ...(o.mods ? ["--mods", o.mods] : [])];
 }
 
 /** `K=V` pairs from repeated `--opt K=V` flags. */
