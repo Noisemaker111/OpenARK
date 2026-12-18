@@ -78,6 +78,18 @@ export function tsSuites(root: string, env: Record<string, string>, junitDir: st
   });
 }
 
+// Land tests the proposed main before it pushes. Outside that window an unpushed trunk is a real error.
+export function expectedLandExit(code: number, stdout: string, run: string | undefined): boolean {
+  if (!run || code !== 1) return false;
+  try {
+    const { errors } = JSON.parse(stdout);
+    return Array.isArray(errors) && errors.length === 1 && typeof errors[0] === "string" &&
+      /^unpushed trunk: local main is [1-9]\d* commits? ahead of origin\/main\b/.test(errors[0]);
+  } catch {
+    return false;
+  }
+}
+
 export function staticSuites(root: string): Suite[] {
   const bun = process.execPath;
   const suites: Suite[] = [
@@ -99,6 +111,7 @@ export function staticSuites(root: string): Suite[] {
     suites.push({
       name: "lint repo-check",
       cmd: [repoCheck, "--json", "--no-lost-work", "."],
+      expectedExit: (code, out) => expectedLandExit(code, out, process.env.OPENARK_VERIFYING_LAND),
       cwd: root,
       timeoutMs: SUITE_TIMEOUT_MS,
       parse: (out) => {
