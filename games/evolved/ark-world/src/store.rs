@@ -813,6 +813,10 @@ impl ObjectStore {
         self.slot(id).map(|s| s.guid)
     }
 
+    pub fn data_file_index_of(&self, id: ObjectId) -> Option<i32> {
+        self.slot(id).map(|s| s.data_file_index)
+    }
+
     pub fn names_of(&self, id: ObjectId) -> Option<&[NameRef]> {
         let s = self.slot(id)?;
         let start = s.name_off as usize;

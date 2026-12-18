@@ -3980,6 +3980,13 @@ pub struct NetworkRuntime {
     /// Paced outbound `ClientAddActorItem` queue for saved `bIsEngram=true` items so large
     /// engram lists (300–700+) never overflow UE 4.5's 256-slot reliable bunch window.
     pub pending_engram_sends: HashMap<u32, VecDeque<(NetworkGuid, ItemNetInfo)>>,
+    /// Harvested foliage visibility records joined from `.ark` save + cooked `.umap` sublevels.
+    pub foliage_visibility_actors: Vec<crate::foliage_visibility::ResolvedFoliageVisibilityActor>,
+    /// Static `InstancedFoliageActor` UE path -> spawned stably-named `NetworkGuid`.
+    pub foliage_actor_guids: HashMap<String, NetworkGuid>,
+    /// Map-wide `bAlwaysRelevant` world objects (e.g. `SupplyCrate_*` loot drops) that must never
+    /// be culled by the per-player relevancy distance filter.
+    pub always_relevant_world_ids: HashSet<ObjectId>,
     /// Stage 88.46 full-parity subsystem dispatchers (BP/inventory/structure/combat/dino-cluster).
     pub live: LiveDispatchers,
 }
@@ -4438,6 +4445,9 @@ impl NetworkRuntime {
             world_to_status_guid: HashMap::new(),
             pending_character_creation: HashSet::new(),
             pending_engram_sends: HashMap::new(),
+            foliage_visibility_actors: Vec::new(),
+            foliage_actor_guids: HashMap::new(),
+            always_relevant_world_ids: HashSet::new(),
             live: {
                 let mut live = LiveDispatchers::new();
                 live.tribe_social.server_admin_password = admin_password_for_tribe_social;
@@ -5283,6 +5293,217 @@ impl NetworkRuntime {
         Some(weapon_guid)
     }
 
+    /// Registers resolved harvested foliage visibility records (joined from `.ark` save +
+    /// cooked `.umap` sublevels) for stably-named `InstancedFoliageActor` replication.
+    pub fn set_foliage_visibility_actors(
+        &mut self,
+        actors: Vec<crate::foliage_visibility::ResolvedFoliageVisibilityActor>,
+    ) {
+        self.foliage_visibility_actors = actors;
+        self.foliage_actor_guids.clear();
+    }
+
+    /// Spawns stably-named `InstancedFoliageActor` channels and attaches every harvested
+    /// `HierarchicalInstancedStaticMeshComponent_*` subobject with its saved `InstancesVisibility`
+    /// bitmask so rocks, trees, and bushes harvested in the `.ark` save stay hidden on the client.
+    fn sync_foliage_visibility_actors(&mut self, viewer_positions: &[[f32; 3]]) {
+        const FOLIAGE_SUBLEVEL_RADIUS_SQ_CM: f32 = 220_000.0 * 220_000.0;
+        for actor in &self.foliage_visibility_actors {
+            if self.foliage_actor_guids.contains_key(&actor.static_actor_path) {
+                continue;
+            }
+            let harvested_comps: Vec<&(String, Vec<u32>)> = actor
+                .components
+                .iter()
+                .filter(|(_, words)| words.iter().any(|&w| w != u32::MAX))
+                .collect();
+            if harvested_comps.is_empty() {
+                continue;
+            }
+            if let Some(c) = actor.centroid {
+                let near_any = viewer_positions.iter().any(|v| {
+                    let dx = c[0] - v[0];
+                    let dy = c[1] - v[1];
+                    dx * dx + dy * dy <= FOLIAGE_SUBLEVEL_RADIUS_SQ_CM
+                });
+                if !near_any {
+                    continue;
+                }
+            }
+            let loc = actor
+                .centroid
+                .map(|c| NetVec3::new(c[0], c[1], c[2]))
+                .unwrap_or(NetVec3::ZERO);
+            let Ok(actor_guid) = self.udp.net.spawn_stably_named_actor(
+                "InstancedFoliageActor",
+                &actor.static_actor_path,
+                Guid::from_bytes(actor.package_guid),
+                loc,
+            ) else {
+                continue;
+            };
+            if let Some(a) = self.udp.net.actors.get_mut(&actor_guid) {
+                a.meta.always_relevant = true;
+                a.meta.net_priority = 3.0;
+            }
+            for (comp_name, words) in harvested_comps {
+                if let Ok(sub_guid) = self.udp.net.attach_subobject(
+                    actor_guid,
+                    "HierarchicalInstancedStaticMeshComponent",
+                    NetworkGuid::INVALID,
+                    comp_name,
+                    true,
+                ) {
+                    let arr = PropValue::Array(
+                        words.iter().copied().map(PropValue::UInt32).collect(),
+                    );
+                    self.udp.net.set_subobject_property(
+                        actor_guid,
+                        sub_guid,
+                        "InstancesVisibility",
+                        arr,
+                    );
+                }
+            }
+            self.foliage_actor_guids
+                .insert(actor.static_actor_path.clone(), actor_guid);
+        }
+    }
+
+    /// Replicates every active map-wide supply crate (`SupplyCrate_Level*_C`) as
+    /// `bAlwaysRelevant` with `PrimalStructureItemContainer_SupplyCrate` layout so beacon
+    /// beams descend across the island identically to Stock C++.
+    fn sync_active_supply_crates(
+        &mut self,
+        world: &World,
+        gameplay: &crate::gameplay_world::GameplayWorld,
+    ) -> HashSet<ObjectId> {
+        let mut active_ids = HashSet::with_capacity(gameplay.active_crates.len());
+        for ac in &gameplay.active_crates {
+            if !world.objects().is_active(ac.id) {
+                continue;
+            }
+            let Some(loc) = world.objects().location_of(ac.id) else {
+                continue;
+            };
+            let descending = !ac.instantaneous && loc[2] > ac.ground_z + 10.0;
+            let vel = if descending {
+                [0.0, 0.0, -360.0]
+            } else {
+                [0.0; 3]
+            };
+            active_ids.insert(ac.id);
+            if let Some(&guid) = self.world_to_net_guid.get(&ac.id) {
+                self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], vel, [loc[3], loc[4], loc[5]]);
+                self.udp.net.set_actor_property(
+                    guid,
+                    "LastMatineeUpdatedActorLocation",
+                    PropValue::Vector(NetVec3::new(loc[0], loc[1], loc[2])),
+                );
+                continue;
+            }
+            let Some(cls_ref) = world.objects().class_of(ac.id) else {
+                continue;
+            };
+            let cls_name = world.names().resolve(cls_ref);
+            let Some(arch_guid) = self.resolve_blueprint_archetype(&cls_name) else {
+                continue;
+            };
+            let actor_name = format!("{}_{}", cls_name.trim_end_matches("_C"), ac.id.index);
+            if let Ok(guid) = self.udp.net.spawn_actor(
+                "PrimalStructureItemContainer_SupplyCrate",
+                arch_guid,
+                actor_name,
+                NetVec3::new(loc[0], loc[1], loc[2]),
+                NetRotator {
+                    pitch: loc[3],
+                    yaw: loc[4],
+                    roll: loc[5],
+                },
+            ) {
+                if let Some(a) = self.udp.net.actors.get_mut(&guid) {
+                    a.meta.always_relevant = true;
+                    a.meta.net_priority = 3.5;
+                }
+                let hp = world
+                    .objects()
+                    .get_f32(ac.id, world.names(), "Health")
+                    .unwrap_or(100.0);
+                let max_hp = world
+                    .objects()
+                    .get_f32(ac.id, world.names(), "MaxHealth")
+                    .unwrap_or(100.0);
+                let struct_id = world
+                    .objects()
+                    .get_u32(ac.id, world.names(), "StructureID")
+                    .unwrap_or(ac.id.index.wrapping_add(500_000));
+                let item_count = world
+                    .objects()
+                    .get_i32(ac.id, world.names(), "CurrentItemCount")
+                    .unwrap_or(0);
+                self.udp.net.set_actor_property(guid, "bHidden", PropValue::Bool(false));
+                self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));
+                self.udp.net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "bReplicateMovement", PropValue::Bool(true));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "ReplicatedHealth", PropValue::Float(hp));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "MaxHealth", PropValue::Float(max_hp));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "StructureID", PropValue::UInt32(struct_id));
+                self.udp
+                    .net
+                    .set_actor_property(guid, "CurrentItemCount", PropValue::Int32(item_count));
+                self.udp.net.set_actor_property(
+                    guid,
+                    "LastMatineeUpdatedActorLocation",
+                    PropValue::Vector(NetVec3::new(loc[0], loc[1], loc[2])),
+                );
+                self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], vel, [loc[3], loc[4], loc[5]]);
+                if let Some((inv_obj_id, subobj_name, inv_class_name)) =
+                    find_actor_inventory_subobject(world, ac.id)
+                {
+                    let inv_class_guid = self
+                        .resolve_blueprint_class_guid(&inv_class_name)
+                        .unwrap_or(self.stock_guids.inventory_component_class);
+                    let stably_named = is_stably_named_inventory_subobject(&subobj_name);
+                    if let Ok(inv_guid) = self.udp.net.attach_subobject(
+                        guid,
+                        "PrimalInventoryComponent",
+                        inv_class_guid,
+                        &subobj_name,
+                        stably_named,
+                    ) {
+                        self.udp.net.set_subobject_property(
+                            guid,
+                            inv_guid,
+                            "bIsActive",
+                            PropValue::Bool(true),
+                        );
+                        self.udp.net.set_subobject_property(
+                            guid,
+                            inv_guid,
+                            "bReplicates",
+                            PropValue::Bool(true),
+                        );
+                        self.world_to_inv_guid.insert(ac.id, inv_guid);
+                        self.world_to_inv_guid.insert(inv_obj_id, inv_guid);
+                        self.inv_guid_to_world.insert(inv_guid, inv_obj_id);
+                    }
+                }
+                self.always_relevant_world_ids.insert(ac.id);
+                self.world_to_net_guid.insert(ac.id, guid);
+                self.net_guid_to_world.insert(guid, ac.id);
+            }
+        }
+        active_ids
+    }
+
     /// Synchronizes nearby live wild/tamed dinos and structures within net relevancy distance
     /// (`15,000 cm` = 150 m) of any connected player into `DedicatedNetServer` using their real
     /// cooked Blueprint archetypes and live `ReplicatedMovement` transforms.
@@ -5293,8 +5514,8 @@ impl NetworkRuntime {
     ) -> usize {
         const RELEVANCY_RADIUS_CM: f32 = 36_000.0;
         const DESPAWN_RADIUS_SQ_CM: f32 = 40_000.0 * 40_000.0;
-        const MAX_REPLICATED_DINOS: usize = 128;
-        const MAX_REPLICATED_STRUCTURES: usize = 512;
+        const MAX_REPLICATED_DINOS: usize = 256;
+        const MAX_REPLICATED_STRUCTURES: usize = 1024;
 
         if gameplay.players.is_empty() {
             return self.world_to_net_guid.len();
@@ -5308,15 +5529,27 @@ impl NetworkRuntime {
             })
             .collect();
 
+        // Replicate harvested foliage visibility (`InstancedFoliageActor` ->
+        // `HierarchicalInstancedStaticMeshComponent::InstancesVisibility`) so cleared rocks,
+        // trees, and bushes stay gone on the client identically to Stock C++.
+        self.sync_foliage_visibility_actors(&viewer_positions);
+
+        // Replicate map-wide `bAlwaysRelevant` supply crates (`SupplyCrate_Level*_C`) so loot
+        // beams descend across the sky instead of being culled by 360m ground distance.
+        let active_crate_ids = self.sync_active_supply_crates(world, gameplay);
+
         // Collect candidate dinos & structures near any connected player, sorted by distance.
-        // Prioritize tamed dinos first, visible land/flyer wild dinos second, and underwater
-        // fish third so tribe mounts and beach wildlife never get crowded out.
-        let mut dino_candidates: Vec<(bool, bool, f32, ObjectId)> = Vec::new();
+        // Prioritize tamed dinos first, then sort wild dinos purely by distance so nearby coastal
+        // fish (Coel) and beach wildlife are never crowded out by distant inland dinos.
+        let mut dino_candidates: Vec<(bool, f32, ObjectId)> = Vec::new();
         let mut struct_candidates: Vec<(f32, ObjectId)> = Vec::new();
         let mut seen: HashSet<ObjectId> = HashSet::new();
         for &vpos in &viewer_positions {
             for id in world.objects().query_radius(vpos, RELEVANCY_RADIUS_CM) {
                 if !seen.insert(id) || !world.objects().is_active(id) {
+                    continue;
+                }
+                if active_crate_ids.contains(&id) {
                     continue;
                 }
                 let Some(loc) = world.objects().location_of(id) else {
@@ -5340,25 +5573,13 @@ impl NetworkRuntime {
                             .get_i32(id, world.names(), "TargetingTeam")
                             .unwrap_or(0)
                             >= 50_000;
-                    let is_aquatic = !is_tamed
-                        && gameplay.dino_stubs.get(&id).is_some_and(|d| {
-                            matches!(
-                                d.habitat,
-                                ark_ai::dino_ai::DinoHabitat::Aquatic
-                                    | ark_ai::dino_ai::DinoHabitat::Water { .. }
-                            )
-                        });
-                    dino_candidates.push((!is_tamed, is_aquatic, d2, id));
+                    dino_candidates.push((!is_tamed, d2, id));
                 } else if is_struct {
                     struct_candidates.push((d2, id));
                 }
             }
         }
-        dino_candidates.sort_by(|a, b| {
-            a.0.cmp(&b.0)
-                .then_with(|| a.1.cmp(&b.1))
-                .then_with(|| a.2.total_cmp(&b.2))
-        });
+        dino_candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
         dino_candidates.truncate(MAX_REPLICATED_DINOS);
         struct_candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
         struct_candidates.truncate(MAX_REPLICATED_STRUCTURES);
@@ -5367,7 +5588,7 @@ impl NetworkRuntime {
         let mut spawned_tamed_this_pass = 0usize;
         let mut unresolved_dino_classes: Vec<String> = Vec::new();
         // Spawn or update nearby dinos with their actual cooked Blueprint archetypes.
-        for (is_wild, _, _, id) in dino_candidates {
+        for (is_wild, _, id) in dino_candidates {
             let Some(loc) = world.objects().location_of(id) else {
                 continue;
             };
@@ -5672,6 +5893,9 @@ impl NetworkRuntime {
                 if !world.objects().is_active(id) {
                     return true;
                 }
+                if self.always_relevant_world_ids.contains(&id) {
+                    return false;
+                }
                 let Some(loc) = world.objects().location_of(id) else {
                     return true;
                 };
@@ -5684,6 +5908,7 @@ impl NetworkRuntime {
             })
             .collect();
         for id in to_remove {
+            self.always_relevant_world_ids.remove(&id);
             if let Some(guid) = self.world_to_net_guid.remove(&id) {
                 self.net_guid_to_world.remove(&guid);
                 self.udp.net.actors.remove(&guid);
@@ -6982,6 +7207,12 @@ fn register_core_ark_net_classes(
 ) -> StockNetGuidRegistry {
     // 1. Register all 11 canonical stock v361.7 classes & static NetGUID outer chains.
     let stock_guids = udp.net.register_stock_ark_classes();
+    if !udp.net.layouts.contains_key("InstancedFoliageActor") {
+        udp.net.layouts.insert(
+            "InstancedFoliageActor".to_string(),
+            RepLayout::builder("InstancedFoliageActor").build(),
+        );
+    }
 
     // 2. Override the 5 legacy/runtime-indexed classes with stock-handle-backed layouts preserving
     //    `runtime.rs` / `smoke_client.rs` positional slot compatibility.

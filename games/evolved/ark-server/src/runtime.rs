@@ -408,7 +408,16 @@ fn handle_world_tools_rpc(
             Ev::ShipUpdated { kind, pitch, headlights_on, shield_active, light_color, ability, firing } => format!("Ship {kind} pitch={pitch:.2} lights={headlights_on} shield={shield_active} color={light_color} ability={ability} firing={firing}"),
             Ev::SurfaceCamera { active } => format!("SurfaceCamera active={active}"),
             Ev::SessionFlag { kind, value, id, count } => {
-                if kind == "SuppressAdminIcon" {
+                if matches!(
+                    kind.as_str(),
+                    "SuppressAdminIcon"
+                        | "Achievement"
+                        | "SubscribedApp"
+                        | "VivoxLogin"
+                        | "VivoxLoggedIn"
+                        | "SteamRefresh"
+                        | "VR"
+                ) {
                     continue;
                 }
                 format!("Session {kind} value={value} id={id} count={count}")

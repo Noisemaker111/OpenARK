@@ -11,6 +11,7 @@ pub mod bp_rpc_bridge;
 pub mod cdo_compiler;
 pub mod cli;
 pub mod diag;
+pub mod foliage_visibility;
 pub mod gameplay_world;
 pub mod item_cdo;
 pub mod live_world_sync;

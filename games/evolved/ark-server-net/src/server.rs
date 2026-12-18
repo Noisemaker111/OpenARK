@@ -157,7 +157,7 @@ pub struct ClientSession {
 }
 
 impl ClientSession {
-    fn new(id: u32, addr: SocketAddr, nonce: u64) -> Self {
+    pub fn new(id: u32, addr: SocketAddr, nonce: u64) -> Self {
         Self {
             id,
             addr,
@@ -349,6 +349,40 @@ impl DedicatedNetServer {
                 class_name: class_name.to_string(),
                 meta,
                 rotation,
+                properties,
+                subobjects: Vec::new(),
+                change_gen: 1,
+            },
+        );
+        Ok(guid)
+    }
+
+    /// Registers a stably-named level actor (such as `InstancedFoliageActor_0` inside a streamed
+    /// sublevel `.umap`) with a static (odd) `NetGUID` outer chain. On the wire, its channel opens
+    /// with [`ActorSpawnHeader::stably_named`] so the client resolves the existing level actor
+    /// without spawning a duplicate dynamic actor.
+    pub fn spawn_stably_named_actor(
+        &mut self,
+        class_name: &str,
+        static_path: &str,
+        package_guid: crate::bitstream::Guid,
+        location: Vec3,
+    ) -> Result<NetworkGuid, String> {
+        let layout = self
+            .layouts
+            .get(class_name)
+            .ok_or_else(|| format!("class {class_name} not registered"))?;
+        let guid = self.guid_cache.register_static_path(static_path, package_guid);
+        let properties = layout.default_values();
+        let meta = NetActorMeta::new(guid, location);
+        self.actors.insert(
+            guid,
+            ReplicatedActor {
+                guid,
+                archetype_guid: NetworkGuid::INVALID,
+                class_name: class_name.to_string(),
+                meta,
+                rotation: Rotator::ZERO,
                 properties,
                 subobjects: Vec::new(),
                 change_gen: 1,
@@ -1157,12 +1191,16 @@ impl DedicatedNetServer {
         let Some(layout) = self.layouts.get(&actor.class_name) else {
             return Ok(Vec::new());
         };
-        let mut spawn = ActorSpawnHeader::dynamic(
-            actor.guid,
-            actor.archetype_guid,
-            actor.meta.location,
-            actor.rotation,
-        );
+        let mut spawn = if !actor.guid.is_dynamic() {
+            ActorSpawnHeader::stably_named(actor.guid)
+        } else {
+            ActorSpawnHeader::dynamic(
+                actor.guid,
+                actor.archetype_guid,
+                actor.meta.location,
+                actor.rotation,
+            )
+        };
         if actor.class_name.contains("PlayerController") {
             // `APlayerController::OnSerializeNewActor` (`0x14262ac70`) writes `NetPlayerIndex` (`u8`)
             // right after `SerializeNewActor` so `OnActorChannelOpen` (`0x14262ab90`) binds the
