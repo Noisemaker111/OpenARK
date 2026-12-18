@@ -39,7 +39,9 @@ describe("openark decompile", () => {
   });
 
   test("the job asks compute for its RAM and brings back only its target's decompile", () => {
-    expect(jobArgs("server")).toEqual(["--need", NEED, "--out", "decompile/server/**", "bash", "job/run.sh", "server", "ShooterGameServer.exe"]);
+    expect(jobArgs("server")).toEqual(["--need", NEED, "--out", "decompile/server/**", "bash", "job/run.sh", "server"]);
+    // No exe name in the args: compute's OS guess pins any line naming ShooterGame.exe to Windows.
+    expect(jobArgs("client").some((a) => /\.exe$/i.test(a))).toBe(false);
     const run = readFileSync(join(ROOT, "tools", "decompile", "run.sh"), "utf8");
     // Ghidra 12.2 needs Java 25; the script fetches one when the machine has none.
     expect(run).toContain("temurin25-binaries");

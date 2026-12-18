@@ -49,9 +49,10 @@ export function find(rows: Row[], query: string): Row[] {
   return rows.filter((r) => r.name.toLowerCase().includes(q));
 }
 
-/** The `compute` command line for a target, run in the engine repo. */
+/** The `compute` command line for a target, run in the engine repo. run.sh finds the exe under job/in:
+ * an exe name in the args (ShooterGame.exe) made compute pin the Linux job to Windows (Dec 18). */
 export function jobArgs(target: Target): string[] {
-  return ["--need", NEED, "--out", `decompile/${target}/**`, "bash", "job/run.sh", target, TARGETS[target].exe];
+  return ["--need", NEED, "--out", `decompile/${target}/**`, "bash", "job/run.sh", target];
 }
 
 /** Ghidra on this PC (same version as tools/decompile/run.sh), for single functions from the kept project. */
