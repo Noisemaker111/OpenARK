@@ -7,6 +7,7 @@ import {
   canonicalMapName,
   cmdServe,
   copySaveIsolated,
+  stageFreshSave,
   copyServerExeForRun,
   defaultSavePath,
   detectContentDir,
@@ -249,6 +250,26 @@ describe("isolated save copy", () => {
       expect(readFileSync(ark, "utf8")).toBe(before.bytes);
       expect(statSync(ark).mtimeMs).toBe(before.mtime);
     } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test("fresh captures never inherit earlier players and fingerprint the copied profile", () => {
+    const root = scratch();
+    try {
+      const src = join(root,"src"), save = join(src,"TheIsland.ark");
+      mkdirSync(src);
+      writeFileSync(save,"world");
+      writeFileSync(join(root,"stale.arkprofile"),"old");
+      const first = stageFreshSave(save,root);
+      expect(first.fixture.files).toBe(1);
+      expect(existsSync(join(first.save,"..","stale.arkprofile"))).toBe(false);
+      expect(stageFreshSave(save,root).fixture).toEqual(first.fixture);
+      writeFileSync(join(src,"player.arkprofile"),"one");
+      const second = stageFreshSave(save,root);
+      expect(second.fixture.files).toBe(2);
+      writeFileSync(join(src,"player.arkprofile"),"two");
+      expect(stageFreshSave(save,root).fixture.sha256).not.toBe(second.fixture.sha256);
+      expect(readFileSync(join(root,"stale.arkprofile"),"utf8")).toBe("old");
+    } finally { rmSync(root,{recursive:true,force:true}); }
   });
 
   test("refuses copying onto itself and missing saves", () => {
