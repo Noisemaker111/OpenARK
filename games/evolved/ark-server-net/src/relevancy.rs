@@ -326,8 +326,6 @@ mod tests {
 
     #[test]
     fn unchanged_channels_stay_open_without_spending_the_spawn_budget() {
-        // An already-open channel is post-ack steady state: stock gates
-        // every non-owned actor until the client acks its PlayerController.
         let mut viewer = Viewer::new(1, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0));
         viewer.client_received_actor_ack = true;
         let actors = [NetActorMeta::new(NetworkGuid(2), Vec3::ZERO),

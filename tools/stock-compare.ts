@@ -61,7 +61,7 @@ export function inspectTrace(text: string) {
       // and inline references encode the same outer chain in different forms.
       const inline = e.detail?.match(/^inline:([^;]+)/)?.[1]?.split(",") ?? [];
       const exported = new Map([...e.detail?.matchAll(/ref:(\d+)=([a-f0-9]+)/gi) ?? []].map(m => [Number(m[1]),m[2]!]));
-      inputs.push(JSON.stringify([e.guid === undefined ? e.target : e.class?.startsWith("Weap") && isEquipped(e.guid,e.class) ? e.class + "#equipped" : identify(e.guid), e.name, e.args], (_,value) => {
+      inputs.push(JSON.stringify([e.guid === undefined ? e.target : e.guid === 1 && e.actor_guid !== undefined ? identify(e.actor_guid) + "/" + e.target?.split("/").at(-1) : e.class?.startsWith("Weap") && isEquipped(e.guid,e.class) ? e.class + "#equipped" : identify(e.guid), e.name, e.args], (_,value) => {
         if (typeof value !== "string" || !/^guid:\d+$/.test(value)) return value;
         const guid = Number(value.slice(5));
         const path = guid === 1 ? inline.shift() : exported.get(guid);
