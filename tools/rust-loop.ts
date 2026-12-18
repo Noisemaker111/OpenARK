@@ -21,6 +21,8 @@ export type CrateChoice = "ark-server" | "ark-server-net" | "all";
 export interface CheckOpts { tests: string[]; crate: CrateChoice }
 export interface AuditOpts { save?: string }
 export interface ServeOpts {
+  mods?: string;
+  trace?: string;
   map: string;
   save?: string;
   content?: string;
@@ -51,7 +53,7 @@ exact step name and elapsed ms.
   audit [--save <path>]
       Offline whole-save audit (wire_contract_audit if present, else
       real_save_audit); --save passes OPENARK_AUDIT_SAVE through.
-  serve [--map TheIsland] [--save <path>] [--content <dir>]
+  serve [--map TheIsland] [--save <path>] [--content <dir>] [--mods <id,id,...>] [--trace <jsonl>]
         [--port 7891] [--query-port 27091] [--rcon-port 32391]
         [--no-build] [--no-physics] [--foreground]
       Build ark-server, copy the save (+ .arkprofile/.arktribe siblings) into
@@ -140,6 +142,13 @@ export function parseRustLoopArgs(argv: string[]): ParsedArgs {
       if (flag === "--map") { serve.map = val(flag); continue; }
       if (flag === "--save") { serve.save = val(flag); continue; }
       if (flag === "--content") { serve.content = val(flag); continue; }
+      if (flag === "--mods") {
+        const ids = val(flag);
+        if (!/^[1-9]\d*(,[1-9]\d*)*$/.test(ids)) throw new Error("expected comma-separated Workshop IDs");
+        serve.mods = ids;
+        continue;
+      }
+      if (flag === "--trace") { serve.trace = val(flag); continue; }
       if (flag === "--port") { serve.port = parsePort(flag, val(flag)); continue; }
       if (flag === "--query-port") { serve.queryPort = parsePort(flag, val(flag)); continue; }
       if (flag === "--rcon-port") { serve.rconPort = parsePort(flag, val(flag)); continue; }
@@ -244,6 +253,8 @@ export function serverArgs(opts: ServeOpts, paths: ServerPaths): string[] {
     "-NoBattlEye",
   ];
   if (paths.contentDir) args.push(`--content-dir=${paths.contentDir}`);
+  if (opts.mods) args.push(`-ActiveMods=${opts.mods}`);
+  if (opts.trace) args.push(`--net-trace=${opts.trace}`);
   if (paths.saveFile) args.push(`--save-file=${paths.saveFile}`);
   if (paths.saveOut) args.push(`--save-out=${paths.saveOut}`);
   if (paths.diagOut) args.push(`--diag-out=${paths.diagOut}`);

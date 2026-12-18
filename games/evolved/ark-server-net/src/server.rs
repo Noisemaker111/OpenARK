@@ -1279,6 +1279,7 @@ impl DedicatedNetServer {
             let ch_index = bunch.ch_index;
             let reliable = bunch.reliable;
             let num_bits = bunch.num_bits;
+            let bunch_hex: String = bunch.data.iter().take(54).map(|b| format!("{b:02x}")).collect();
             let peer = c.addr;
             c.conn.send_bunch(bunch)?;
             c.pending_packet_exports.extend(exports.iter().copied());
@@ -1325,11 +1326,12 @@ impl DedicatedNetServer {
                         .with_name(actor.class_name.clone())
                         .with_bits(num_bits)
                         .with_detail(format!(
-                            "guid={} arch={} path={} subs={}",
+                            "guid={} arch={} path={} subs={} hex={}",
                             actor.guid.0,
                             actor.archetype_guid.0,
                             path,
-                            actor.subobjects.len()
+                            actor.subobjects.len(),
+                            bunch_hex
                         )),
                 );
             }
@@ -2161,6 +2163,7 @@ impl DedicatedNetServer {
         let num_bits = bunch.num_bits;
         let reliable = bunch.reliable;
         let ch_index = bunch.ch_index;
+        let bunch_hex: String = bunch.data.iter().take(54).map(|b| format!("{b:02x}")).collect();
         client.conn.send_bunch(bunch)?;
         client.pending_packet_exports.extend(exports.iter().copied());
         if self.trace.is_some() {
@@ -2174,10 +2177,11 @@ impl DedicatedNetServer {
                     .with_name(rpc_label)
                     .with_bits(num_bits)
                     .with_detail(format!(
-                        "actor={} args={} exports={}",
+                        "actor={} args={} exports={} hex={}",
                         actor_guid.0,
                         args.len(),
-                        exports.len()
+                        exports.len(),
+                        bunch_hex
                     )),
             );
         }
@@ -2319,6 +2323,11 @@ impl DedicatedNetServer {
         equip_item: bool,
         show_hud_notification: bool,
     ) -> Result<(), String> {
+        if self.trace.is_some() {
+            eprintln!("net: item cid={connection_id} id={}:{} guid={} path={:?} stats={} engram={}",
+                item.item_id1, item.item_id2, item.item_archetype.0,
+                self.guid_cache.full_path(item.item_archetype), item.use_item_stats, item.is_engram);
+        }
         self.send_client_rpc(
             connection_id,
             pc_guid,

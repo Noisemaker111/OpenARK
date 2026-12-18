@@ -322,6 +322,7 @@ async function execStep(step: PlayStep, ctx: RunCtx): Promise<{ detail?: string;
       }
       await run(ctx, ["game", "console", `t.MaxFPS ${ctx.fps}`]);
       st = await stateOf(ctx);
+      if (st.phase !== "in_world") throw new Error(`join ended in ${st.phase ?? "unknown"} on ${st.map ?? "unknown"}`);
       const joinS = Math.round(((ctx.now() - t0) / 1000) * 1000) / 1000;
       return {
         detail: `${st.phase ?? "?"} on ${st.map ?? "?"} at ${formatPos(st.pos)} (${joinS} s)`,

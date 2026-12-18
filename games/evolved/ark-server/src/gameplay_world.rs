@@ -659,6 +659,27 @@ pub fn classify_wild_dino(class_name: &str) -> DinoClassification {
     }
 }
 
+/// Normalizes a cheat-command Blueprint reference to a bare `*_C` class
+/// name: accepts `/Game/.../Dodo_Character_BP`, the object-suffixed
+/// `/Game/.../Dodo_Character_BP.Dodo_Character_BP_C`, or a bare class name.
+pub(crate) fn cheat_normalize_class_name(raw: &str) -> String {
+    let mut s = raw.trim().trim_matches('"');
+    if let Some((_, obj)) = s.rsplit_once('.')
+        && !obj.is_empty()
+        && !obj.contains('/')
+    {
+        s = obj;
+    }
+    if let Some((_, leaf)) = s.rsplit_once('/') {
+        s = leaf;
+    }
+    if s.ends_with("_C") {
+        s.to_string()
+    } else {
+        format!("{s}_C")
+    }
+}
+
 impl GameplayWorld {
     /// Classifies a dino Blueprint using compiled cooked species CDO flags when content is
     /// mounted (exact class-stem fallback otherwise).
@@ -3136,6 +3157,113 @@ impl GameplayWorld {
     /// rideable wild dino is within 3,500 cm). Updates `TargetingTeam`, `TamerString`,
     /// `TamedName`, `OwningPlayerName`, `OwningPlayerID`, `bCheatForceTameRide`, and ensures
     /// the dino has a live `Inventory`.
+    /// `cheat SpawnDino`/`Summon`: normalizes a Blueprint path or bare class
+    /// name to a `*_C` class, spawns a wild dino 420 cm in front of the
+    /// player (ground-snapped via physics trace, like the tame fallback),
+    /// and registers its status/stub so AI, combat, and sync treat it as a
+    /// normal wild spawn. `level` distributes wild level points round-robin.
+    pub fn cheat_spawn_dino(
+        &mut self,
+        world: &mut World,
+        physics: &PhysicsWorld,
+        connection_id: u32,
+        blueprint: &str,
+        level: i32,
+    ) -> Option<ObjectId> {
+        let cls = cheat_normalize_class_name(blueprint);
+        if cls.is_empty() {
+            return None;
+        }
+        let p = self.players.get(&connection_id)?;
+        let player_loc = [
+            p.movement.location.x,
+            p.movement.location.y,
+            p.movement.location.z,
+        ];
+        let player_yaw = p.movement.rotation.yaw;
+        let rad = player_yaw.to_radians();
+        let sx = player_loc[0] + rad.cos() * 420.0;
+        let sy = player_loc[1] + rad.sin() * 420.0;
+        let mut sz = player_loc[2];
+        if physics.scene.body_count() > 0
+            && let Some(hit) = physics.line_trace(
+                MoveVec3::new(sx, sy, sz + 1_000.0),
+                MoveVec3::new(sx, sy, sz - 2_000.0),
+            )
+            && !hit.start_penetrating
+        {
+            sz = hit.impact_point.z + 110.0;
+        }
+        let dino_id = world.spawn_actor(&cls, [sx, sy, sz, 0.0, player_yaw, 0.0]);
+        let dino_id1 = self.next_spawned_dino_id;
+        self.next_spawned_dino_id = self.next_spawned_dino_id.wrapping_add(1);
+        set_world_u32_prop(world, dino_id, "DinoID1", dino_id1);
+        set_world_u32_prop(world, dino_id, "DinoID2", 1);
+        set_world_f32_prop(world, dino_id, "WildRandomScale", 1.0);
+        let defaults = self.world_cdos.species_status_defaults(&cls);
+        let mut wild_points = [0u8; STAT_COUNT];
+        for i in 0..(level - 1).max(0) {
+            let slot = (i as usize) % STAT_COUNT;
+            wild_points[slot] = wild_points[slot].saturating_add(1);
+        }
+        let st = CharacterStatus::new(
+            defaults,
+            wild_points,
+            false,
+            &self.rules.stat_multipliers,
+        );
+        self.statuses.insert(dino_id, st);
+        let classification = classify_wild_dino(&cls);
+        let cooked_flags = self
+            .stasis_range_multipliers
+            .get(&format!(
+                "{META_FLAGS_PREFIX}{}",
+                cls.to_ascii_lowercase()
+            ))
+            .copied()
+            .unwrap_or(0.0) as u32;
+        let is_land_walker = classification.habitat == DinoHabitat::Land
+            && (cooked_flags & (DINO_FLAG_FLYER | DINO_FLAG_WATER)) == 0
+            && !crate::cdo_compiler::stem_has_token(&cls, "bee_queen");
+        self.dino_stubs.insert(
+            dino_id,
+            StasisedDino {
+                pos: [sx, sy, sz],
+                team: TargetingTeam::Wild(1),
+                is_tamed: false,
+                owner_tribe: None,
+                is_herbivore_flee: classification.temperament == DinoTemperament::HerbivoreFlee,
+                habitat: classification.habitat,
+                is_land_walker,
+                bad_floor_penetrations: 0,
+                ground_clearance_z: Some(110.0),
+                stasis_mult: 1.0,
+                tick_id: None,
+            },
+        );
+        Some(dino_id)
+    }
+
+    /// `cheat GiveItem`: creates a fresh item of the named class and adds it
+    /// to the player's inventory. Returns the created item for replication.
+    pub fn cheat_give_item(
+        &mut self,
+        connection_id: u32,
+        class_name: &str,
+        quantity: u32,
+    ) -> Option<PrimalItem> {
+        let cls = cheat_normalize_class_name(class_name);
+        if cls.is_empty() {
+            return None;
+        }
+        let new_id = self.alloc_item_id();
+        let item = self.make_item(new_id, &cls, quantity.max(1));
+        let global_spoil = self.rules.global_spoiling_time_multiplier;
+        let p = self.players.get_mut(&connection_id)?;
+        p.inventory.add_item(item.clone(), global_spoil);
+        Some(item)
+    }
+
     pub fn tame_dino(
         &mut self,
         world: &mut World,

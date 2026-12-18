@@ -5026,7 +5026,7 @@ impl NetworkRuntime {
         let use_item_stats = self
             .item_cdos
             .use_item_stats(&item.class_name)
-            .unwrap_or_else(|| heuristic_use_item_stats(item));
+            .unwrap_or_else(|| heuristic_use_item_stats_for_class(&item.class_name));
         Some(ItemNetInfo {
             item_archetype: cls_guid,
             item_id1: id1,
@@ -5078,7 +5078,13 @@ impl NetworkRuntime {
         let cls_guid = self.resolve_blueprint_class_guid(class_name)?;
         let (_, leaf) = parse_blueprint_ref(class_name)?;
         let (id1, id2) = split_item_id(item_id);
-        let use_item_stats = self.item_cdos.use_item_stats(leaf).unwrap_or(false);
+        // Same fallback contract as `build_item_net_info`: unreachable cooked CDO
+        // (sparse Tiny content) guesses from the class name, never blanket `false`
+        // (Stone Club engram disconnect, Dec 18 live proof).
+        let use_item_stats = self
+            .item_cdos
+            .use_item_stats(leaf)
+            .unwrap_or_else(|| heuristic_use_item_stats_for_class(leaf));
         Some(ItemNetInfo {
             item_archetype: cls_guid,
             item_id1: id1,
@@ -6083,7 +6089,7 @@ impl NetworkRuntime {
     /// Replicates mounting `connection_id` onto `dino_guid`: sets `APrimalDinoCharacter::Rider`,
     /// `Owner`, `Controller`, `RemoteRole = AutonomousProxy` (downgraded to `SimulatedProxy` for
     /// non-owners), and `AShooterCharacter::MountedDino` + `AttachmentReplication.AttachParent`.
-    pub fn apply_dino_mount(&mut self, connection_id: u32, dino_guid: NetworkGuid) {
+    pub fn apply_dino_mount(&mut self, connection_id: u32, dino_guid: NetworkGuid, now_secs: f64) {
         let Some(g) = self.player_guids.get(&connection_id).copied() else {
             return;
         };
@@ -6152,6 +6158,18 @@ impl NetworkRuntime {
             PropValue::Float(0.0),
             PropValue::Bool(false),
         ]);
+        // Replicate the possession state (dino Controller/Owner/RemoteRole/
+        // Rider, character MountedDino/AttachParent, PC Pawn) BEFORE the
+        // ClientRestart RPC: the client possesses the dino as a simulated
+        // proxy when Restart arrives first, and its movement component then
+        // never sends ServerMove (rotation-only moves, frozen mount — live
+        // proof Dec 18 on the save's Pteranodon, level 232).
+        for guid in [dino_guid, g.character, g.player_controller] {
+            let _ = self
+                .udp
+                .net
+                .replicate_actor_for_client(connection_id, guid, now_secs);
+        }
         let _ = self.udp.net.send_client_rpc(
             connection_id,
             g.player_controller,
@@ -8959,9 +8977,15 @@ fn register_core_ark_net_classes(
 /// waterskins, canteens, and some torches have durability with `bUseItemStats = false`, and
 /// flipping `use_item_stats` shifts `FItemNetInfo::NetSerialize` by 8 bits (causing client
 /// `ReceivedBunch_WrappedNet FAILED`).
-fn heuristic_use_item_stats(item: &ark_gameplay::inventory::PrimalItem) -> bool {
+/// Class-name heuristic for callers holding only a
+/// Blueprint class name (engram sync). The engram builder MUST use the same
+/// fallback as the real-item builder: an engram whose cooked CDO is unreachable
+/// from sparse content (e.g. `PrimalItem_WeaponStoneClub` in a Tiny install)
+/// with `bUseItemStats` guessed `false` shifts `FItemNetInfo::NetSerialize`
+/// and the client drops the connection (`ReceivedBunch_WrappedNet FAILED`).
+fn heuristic_use_item_stats_for_class(class_name: &str) -> bool {
     if name_has_any_token(
-        &item.class_name,
+        class_name,
         &[
             "structure",
             "primalitemskin",
@@ -8970,11 +8994,39 @@ fn heuristic_use_item_stats(item: &ark_gameplay::inventory::PrimalItem) -> bool 
             "water",
             "canteen",
             "nostats",
+            // Stock Taxidermy Tool CDO `bUseItemStats=false` (Extinction
+            // `PrimalItem_WeaponTaxidermyTool` chain); the `weapon`/`tool`
+            // tokens below would wrongly guess true when the sparse-content
+            // CDO chain is unreachable (Dec 18 live disconnect at the
+            // LethalReusable Taxidermy Tool engram).
+            "taxidermy",
+            // Stage-140 measured CDO-false families whose names still trip the
+            // `weapon` token (MagnifyingGlass live disconnect, Dec 18): when
+            // their cooked packages are absent from sparse content the CDO
+            // resolver returns None and this heuristic is the only guard.
+            "magnifyingglass",
+            "spyglass",
+            "compass",
+            "paintbrush",
+            "boomerang",
+            // UltraStacks OilJar: live-proven Dec 18 — bisect 158 pass /
+            // 159 fail on the full Island save; stock OilJar CDO is
+            // `bUseItemStats=false` despite the `weapon` name.
+            "oiljar",
+            // UltraStacks AlarmTrap: live-proven Dec 18 — bisect 159 pass /
+            // 160 fail. Same missing-parent US trap family (PoisonTrap_US,
+            // FishingNet_US): stock parents are generic ammoless weapons
+            // whose CDO chains never set `bUseItemStats=true`.
+            "trap",
+            "fishingnet",
         ],
     ) {
         return false;
     }
-    name_has_any_token(&item.class_name, &["weapon", "armor", "saddle", "tool"])
+    // `whip`: LR Whip's stock parent (`PrimalItem_WeaponWhip`) is absent from
+    // sparse content and the leaf carries no weapon token, yet the client
+    // CDO chain expects stats (Dec 18 live disconnect at Whip_LR engram).
+    name_has_any_token(class_name, &["weapon", "armor", "saddle", "tool", "whip"])
 }
 
 /// Canonical core starter tools/weapons `WeaponTemplate` fallback table
@@ -9041,6 +9093,145 @@ fn canonical_blueprint_package_path(stem_lower: &str) -> Option<&'static str> {
         "therizino_character_bp" => Some("/Game/PrimalEarth/Dinos/Therizinosaurus/Therizino_Character_BP"),
         "spino_character_bp" => Some("/Game/PrimalEarth/Dinos/Spino/Spino_Character_BP"),
         "baryonyx_character_bp" => Some("/Game/PrimalEarth/Dinos/Baryonyx/Baryonyx_Character_BP"),
+        // Species paths below verified against cooked assets (tools/sim/cooked-taming.json blueprintPath extraction).
+        "achatina_character_bp" => Some("/Game/PrimalEarth/Dinos/Achatina/Achatina_Character_BP"),
+        "allo_character_bp" => Some("/Game/PrimalEarth/Dinos/Allosaurus/Allo_Character_BP"),
+        "amargasaurus_character_bp" => Some("/Game/LostIsland/Dinos/Amargasaurus/Amargasaurus_Character_BP"),
+        "andrewsarchus_character_bp" => Some("/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP"),
+        "angler_character_bp" => Some("/Game/PrimalEarth/Dinos/Anglerfish/Angler_Character_BP"),
+        "archa_character_bp" => Some("/Game/PrimalEarth/Dinos/Archaeopteryx/Archa_Character_BP"),
+        "argent_character_bp" => Some("/Game/PrimalEarth/Dinos/Argentavis/Argent_Character_BP"),
+        "arthro_character_bp" => Some("/Game/PrimalEarth/Dinos/Arthropluera/Arthro_Character_BP"),
+        "basilisk_character_bp" => Some("/Game/Aberration/Dinos/Basilisk/Basilisk_Character_BP"),
+        "basilosaurus_character_bp" => Some("/Game/PrimalEarth/Dinos/Basilosaurus/Basilosaurus_Character_BP"),
+        "bat_character_bp" => Some("/Game/PrimalEarth/Dinos/Bat/Bat_Character_BP"),
+        "beaver_character_bp" => Some("/Game/PrimalEarth/Dinos/Beaver/Beaver_Character_BP"),
+        "bee_character_bp" => Some("/Game/PrimalEarth/Dinos/Bee/Bee_Character_BP"),
+        "bee_queen_character_bp" => Some("/Game/PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP"),
+        "bigfoot_character_bp" => Some("/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP"),
+        "bionicgigant_character_bp" => Some("/Game/PrimalEarth/Dinos/Giganotosaurus/BionicGigant_Character_BP"),
+        "bionicpara_character_bp" => Some("/Game/PrimalEarth/Dinos/Para/BionicPara_Character_BP"),
+        "bionicquetz_character_bp" => Some("/Game/PrimalEarth/Dinos/Quetzalcoatlus/BionicQuetz_Character_BP"),
+        "bionicraptor_character_bp" => Some("/Game/PrimalEarth/Dinos/Raptor/BionicRaptor_Character_BP"),
+        "bionicrex_character_bp" => Some("/Game/PrimalEarth/Dinos/Rex/BionicRex_Character_BP"),
+        "bionicstego_character_bp" => Some("/Game/PrimalEarth/Dinos/Stego/BionicStego_Character_BP"),
+        "bionictrike_character_bp" => Some("/Game/PrimalEarth/Dinos/Trike/BionicTrike_Character_BP"),
+        "boafrill_character_bp" => Some("/Game/PrimalEarth/Dinos/BoaFrill/BoaFrill_Character_BP"),
+        "bogspider_character_bp" => Some("/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP"),
+        "brainslug_character_bp" => Some("/Game/Genesis2/Dinos/BrainSlug/BrainSlug_Character_BP"),
+        "camelsaurus_character_bp" => Some("/Game/ScorchedEarth/Dinos/Camelsaurus/camelsaurus_Character_BP"),
+        "carcha_character_bp" => Some("/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP"),
+        "cavewolf_character_bp" => Some("/Game/Aberration/Dinos/CaveWolf/CaveWolf_Character_BP"),
+        "chalico_character_bp" => Some("/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP"),
+        "cherufe_character_bp" => Some("/Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP"),
+        "chupacabra_character_bp" => Some("/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP"),
+        "cnidaria_character_bp" => Some("/Game/PrimalEarth/Dinos/Cnidaria/Cnidaria_Character_BP"),
+        "crab_character_bp" => Some("/Game/Aberration/Dinos/Crab/Crab_Character_BP"),
+        "crystalwyvern_character_bp_blood" => Some("/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Blood"),
+        "crystalwyvern_character_bp_ember" => Some("/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_Ember"),
+        "crystalwyvern_character_bp_ws" => Some("/Game/PrimalEarth/Dinos/CrystalWyvern/CrystalWyvern_Character_BP_WS"),
+        "daeodon_character_bp" => Some("/Game/PrimalEarth/Dinos/Daeodon/Daeodon_Character_BP"),
+        "deathworm_character_bp" => Some("/Game/ScorchedEarth/Dinos/Deathworm/Deathworm_Character_BP"),
+        "defender_character_bp" => Some("/Game/Extinction/Dinos/Tank/Defender_Character_BP"),
+        "deinonychus_character_bp" => Some("/Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP"),
+        "desmodus_character_bp" => Some("/Game/Fjordur/Dinos/Desmodus/Desmodus_Character_BP"),
+        "dimetro_character_bp" => Some("/Game/PrimalEarth/Dinos/Dimetrodon/Dimetro_Character_BP"),
+        "dinopithecus_character_bp" => Some("/Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP"),
+        "diplocaulus_character_bp" => Some("/Game/PrimalEarth/Dinos/Diplocaulus/Diplocaulus_Character_BP"),
+        "diplodocus_character_bp" => Some("/Game/PrimalEarth/Dinos/Diplodocus/Diplodocus_Character_BP"),
+        "direbear_character_bp" => Some("/Game/PrimalEarth/Dinos/Direbear/Direbear_Character_BP"),
+        "direwolf_character_bp" => Some("/Game/PrimalEarth/Dinos/Direwolf/Direwolf_Character_BP"),
+        "doed_character_bp" => Some("/Game/PrimalEarth/Dinos/Doedicurus/Doed_Character_BP"),
+        "dungbeetle_character_bp" => Some("/Game/PrimalEarth/Dinos/DungBeetle/DungBeetle_Character_BP"),
+        "dunkle_character_bp" => Some("/Game/PrimalEarth/Dinos/Dunkleosteus/Dunkle_Character_BP"),
+        "eel_character_bp" => Some("/Game/PrimalEarth/Dinos/Eel/Eel_Character_BP"),
+        "enforcer_character_bp" => Some("/Game/Extinction/Dinos/Enforcer/Enforcer_Character_BP"),
+        "equus_character_bp" => Some("/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP"),
+        "equus_character_bp_unicorn" => Some("/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP_Unicorn"),
+        "exosuit_character_bp" => Some("/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP"),
+        "fenrir_character_bp" => Some("/Game/Fjordur/Dinos/Fenrir/Fenrir_Character_BP"),
+        "fjordhawk_character_bp" => Some("/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP"),
+        "gacha_character_bp" => Some("/Game/Extinction/Dinos/Gacha/Gacha_Character_BP"),
+        "gacha_claus_character_bp" => Some("/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP"),
+        "galli_character_bp" => Some("/Game/PrimalEarth/Dinos/Gallimimus/Galli_Character_BP"),
+        "gasbags_character_bp" => Some("/Game/Extinction/Dinos/GasBag/GasBags_Character_BP"),
+        "gigant_character_bp" => Some("/Game/PrimalEarth/Dinos/Giganotosaurus/Gigant_Character_BP"),
+        "griffin_character_bp" => Some("/Game/PrimalEarth/Dinos/Griffin/Griffin_Character_BP"),
+        "hyaenodon_character_bp" => Some("/Game/PrimalEarth/Dinos/Hyaenodon/Hyaenodon_Character_BP"),
+        "icegolem_character_bp" => Some("/Game/PrimalEarth/Dinos/IceGolem/IceGolem_Character_BP"),
+        "icejumper_character_bp" => Some("/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP"),
+        "iguanodon_character_bp" => Some("/Game/PrimalEarth/Dinos/Iguanodon/Iguanodon_Character_BP"),
+        "jerboa_character_bp" => Some("/Game/ScorchedEarth/Dinos/Jerboa/Jerboa_Character_BP"),
+        "jugbug_oil_character_bp" => Some("/Game/ScorchedEarth/Dinos/JugBug/Jugbug_Oil_Character_BP"),
+        "jugbug_water_character_bp" => Some("/Game/ScorchedEarth/Dinos/JugBug/Jugbug_Water_Character_BP"),
+        "kairuku_character_bp" => Some("/Game/PrimalEarth/Dinos/Kairuku/Kairuku_Character_BP"),
+        "kaprosuchus_character_bp" => Some("/Game/PrimalEarth/Dinos/Kaprosuchus/Kaprosuchus_Character_BP"),
+        "kentro_character_bp" => Some("/Game/PrimalEarth/Dinos/Kentrosaurus/Kentro_Character_BP"),
+        "lanternbird_character_bp" => Some("/Game/Aberration/Dinos/LanternBird/LanternBird_Character_BP"),
+        "lanterngoat_character_bp" => Some("/Game/Aberration/Dinos/LanternGoat/LanternGoat_Character_BP"),
+        "lanternlizard_character_bp" => Some("/Game/Aberration/Dinos/LanternLizard/LanternLizard_Character_BP"),
+        "lanternpug_character_bp" => Some("/Game/Aberration/Dinos/LanternPug/LanternPug_Character_BP"),
+        "leedsichthys_character_bp" => Some("/Game/PrimalEarth/Dinos/Leedsichthys/Leedsichthys_Character_BP"),
+        "lionfishlion_character_bp" => Some("/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP"),
+        "liopleurodon_character_bp" => Some("/Game/PrimalEarth/Dinos/Liopleurodon/Liopleurodon_Character_BP"),
+        "mammoth_character_bp" => Some("/Game/PrimalEarth/Dinos/Mammoth/Mammoth_Character_BP"),
+        "mantis_character_bp" => Some("/Game/ScorchedEarth/Dinos/Mantis/Mantis_Character_BP"),
+        "mek_character_bp" => Some("/Game/Extinction/Dinos/Mek/Mek_Character_BP"),
+        "microraptor_character_bp" => Some("/Game/PrimalEarth/Dinos/Microraptor/Microraptor_Character_BP"),
+        "milkglider_character_bp" => Some("/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP"),
+        "molerat_character_bp" => Some("/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP"),
+        "monkey_character_bp" => Some("/Game/PrimalEarth/Dinos/Monkey/Monkey_Character_BP"),
+        "mosa_character_bp" => Some("/Game/PrimalEarth/Dinos/Mosasaurus/Mosa_Character_BP"),
+        "moth_character_bp" => Some("/Game/ScorchedEarth/Dinos/Moth/Moth_Character_BP"),
+        "otter_character_bp" => Some("/Game/PrimalEarth/Dinos/Otter/Otter_Character_BP"),
+        "oviraptor_character_bp" => Some("/Game/PrimalEarth/Dinos/Oviraptor/Oviraptor_Character_BP"),
+        "owl_character_bp" => Some("/Game/Extinction/Dinos/Owl/Owl_Character_BP"),
+        "pachyrhino_character_bp" => Some("/Game/PrimalEarth/Dinos/Pachyrhinosaurus/Pachyrhino_Character_BP"),
+        "paracer_character_bp" => Some("/Game/PrimalEarth/Dinos/Paraceratherium/Paracer_Character_BP"),
+        "pela_character_bp" => Some("/Game/PrimalEarth/Dinos/Pelagornis/Pela_Character_BP"),
+        "phoenix_character_bp" => Some("/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP"),
+        "plesiosaur_character_bp" => Some("/Game/PrimalEarth/Dinos/Plesiosaur/Plesiosaur_Character_BP"),
+        "procoptodon_character_bp" => Some("/Game/PrimalEarth/Dinos/Procoptodon/Procoptodon_Character_BP"),
+        "purlovia_character_bp" => Some("/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP"),
+        "purlovia_character_bp_polar" => Some("/Game/PrimalEarth/Dinos/Purlovia/Purlovia_Character_BP_Polar"),
+        "quetz_character_bp" => Some("/Game/PrimalEarth/Dinos/Quetzalcoatlus/Quetz_Character_BP"),
+        "rhino_character_bp" => Some("/Game/PrimalEarth/Dinos/WoollyRhino/Rhino_Character_BP"),
+        "rhynio_character_bp" => Some("/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP"),
+        "rockdrake_character_bp" => Some("/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP"),
+        "rockgolem_character_bp" => Some("/Game/ScorchedEarth/Dinos/RockGolem/RockGolem_Character_BP"),
+        "rubblegolem_character_bp" => Some("/Game/ScorchedEarth/Dinos/RockGolem/RubbleGolem_Character_BP"),
+        "saber_character_bp" => Some("/Game/PrimalEarth/Dinos/Saber/Saber_Character_BP"),
+        "scorpion_character_bp" => Some("/Game/PrimalEarth/Dinos/Scorpion/Scorpion_Character_BP"),
+        "shapeshifter_large_character_bp" => Some("/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP"),
+        "sheep_character_bp" => Some("/Game/PrimalEarth/Dinos/Sheep/Sheep_Character_BP"),
+        "sinomacrops_character_bp" => Some("/Game/LostIsland/Dinos/Sinomacrops/Sinomacrops_Character_BP"),
+        "spacedolphin_character_bp" => Some("/Game/Genesis2/Dinos/SpaceDolphin/SpaceDolphin_Character_BP"),
+        "spacewhale_character_bp" => Some("/Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP"),
+        "spiders_character_bp" => Some("/Game/PrimalEarth/Dinos/Spider-Small/SpiderS_Character_BP"),
+        "spindles_character_bp" => Some("/Game/Extinction/Dinos/Spindles/Spindles_Character_BP"),
+        "spineylizard_character_bp" => Some("/Game/ScorchedEarth/Dinos/SpineyLizard/SpineyLizard_Character_BP"),
+        "summoner_character_bp" => Some("/Game/Genesis2/Dinos/Summoner/Summoner_Character_BP"),
+        "tapejara_character_bp" => Some("/Game/PrimalEarth/Dinos/Tapejara/Tapejara_Character_BP"),
+        "tekstrider_character_bp" => Some("/Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP"),
+        "tekwyvern_character_bp" => Some("/Game/Genesis2/Dinos/TekWyvern/TekWyvern_Character_BP"),
+        "terrorbird_character_bp" => Some("/Game/PrimalEarth/Dinos/TerrorBird/TerrorBird_Character_BP"),
+        "thylacoleo_character_bp" => Some("/Game/PrimalEarth/Dinos/Thylacoleo/Thylacoleo_Character_BP"),
+        "titanosaur_character_bp" => Some("/Game/PrimalEarth/Dinos/Titanosaur/Titanosaur_Character_BP"),
+        "toad_character_bp" => Some("/Game/PrimalEarth/Dinos/Toad/Toad_Character_BP"),
+        "troodon_character_bp" => Some("/Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP"),
+        "tropeognathus_character_bp" => Some("/Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP"),
+        "tusoteuthis_character_bp" => Some("/Game/PrimalEarth/Dinos/Tusoteuthis/Tusoteuthis_Character_BP"),
+        "vulture_character_bp" => Some("/Game/ScorchedEarth/Dinos/Vulture/Vulture_Character_BP"),
+        "wyvern_character_bp_fire" => Some("/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Character_BP_Fire"),
+        "wyvern_character_bp_lightning" => Some("/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Character_BP_Lightning"),
+        "wyvern_character_bp_poison" => Some("/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Character_BP_Poison"),
+        "xenomorph_character_bp_female" => Some("/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Female"),
+        "xenomorph_character_bp_male_chupa" => Some("/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Chupa"),
+        "xenomorph_character_bp_male_surface" => Some("/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Surface"),
+        "xenomorph_character_bp_male_tamed" => Some("/Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Tamed"),
+        "yeti_character_bp" => Some("/Game/PrimalEarth/Dinos/Bigfoot/Yeti_Character_BP"),
+        "yutyrannus_character_bp" => Some("/Game/PrimalEarth/Dinos/Yutyrannus/Yutyrannus_Character_BP"),
+        "zombiedodo_character_bp" => Some("/Game/PrimalEarth/Dinos/Dodo/ZombieDodo_Character_BP"),
         "thatchfoundation" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Floor"),
         "thatch_floor" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Floor"),
         "thatch_wall" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Wall"),
@@ -9853,24 +10044,35 @@ mod tests {
 
     #[test]
     fn heuristic_use_item_stats_regression_mammoth_water_ammo_skin() {
-        let mk = |cls: &str, dur: bool| {
-            let mut it = ark_gameplay::inventory::PrimalItem::resource(1, cls.to_string(), 1, 1, 1.0);
-            it.uses_durability = dur;
-            it.durability = if dur { 100.0 } else { 0.0 };
-            it.max_durability = it.durability;
-            it
-        };
         // "mAMMOth" must never trip an ammo exclusion; saddles inherit bUseItemStats=true.
-        assert!(heuristic_use_item_stats(&mk("PrimalItemArmor_MammothSaddle_C", false)));
-        assert!(heuristic_use_item_stats(&mk("PrimalItemArmor_HideBoots_C", true)));
-        assert!(heuristic_use_item_stats(&mk("PrimalItem_WeaponCrossbow_C", true)));
+        assert!(heuristic_use_item_stats_for_class("PrimalItemArmor_MammothSaddle_C"));
+        assert!(heuristic_use_item_stats_for_class("PrimalItemArmor_HideBoots_C"));
+        assert!(heuristic_use_item_stats_for_class("PrimalItem_WeaponCrossbow_C"));
+        // Engram fallback (Dec 18 live disconnect): Stone Club's cooked package is
+        // absent from sparse Tiny content, so the engram builder's class-name
+        // heuristic must still yield stats=true or the client drops the bunch.
+        assert!(heuristic_use_item_stats_for_class("PrimalItem_WeaponStoneClub_C"));
+        assert!(heuristic_use_item_stats_for_class("PrimalItem_WeaponStoneClub"));
+        assert!(!heuristic_use_item_stats_for_class("TaxidermyTool_LR_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItem_WeaponTaxidermyTool_C"));
+        assert!(heuristic_use_item_stats_for_class("Whip_LR_C"));
+        assert!(heuristic_use_item_stats_for_class("PrimalItem_WeaponWhip_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItem_WeaponMagnifyingGlass_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItem_WeaponSpyglass_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItem_WeaponCompass_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItem_WeaponPaintbrush_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItem_WeaponBoomerang_US_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItem_WeaponOilJar_US_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItem_WeaponAlarmTrap_US_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItem_WeaponPoisonTrap_US_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItem_WeaponFishingNet_US_C"));
         // Water containers have durability but bUseItemStats=false.
-        assert!(!heuristic_use_item_stats(&mk("PrimalItemConsumable_WaterJarCraftable_C", true)));
-        assert!(!heuristic_use_item_stats(&mk("PrimalItemConsumable_WaterskinCraftable_C", true)));
-        assert!(!heuristic_use_item_stats(&mk("PrimalItemConsumable_CanteenCraftable_C", true)));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItemConsumable_WaterJarCraftable_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItemConsumable_WaterskinCraftable_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItemConsumable_CanteenCraftable_C"));
         // Real ammo, skins, and structures never have item stats.
-        assert!(!heuristic_use_item_stats(&mk("PrimalItemAmmo_ArrowStone_C", false)));
-        assert!(!heuristic_use_item_stats(&mk("PrimalItemSkin_BoneHelmet_C", false)));
-        assert!(!heuristic_use_item_stats(&mk("PrimalItemStructure_Bed_Simple_C", false)));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItemAmmo_ArrowStone_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItemSkin_BoneHelmet_C"));
+        assert!(!heuristic_use_item_stats_for_class("PrimalItemStructure_Bed_Simple_C"));
     }
 }

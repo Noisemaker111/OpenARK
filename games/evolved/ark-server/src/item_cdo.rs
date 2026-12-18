@@ -415,8 +415,18 @@ pub(crate) fn package_disk_candidates(content_roots: &[PathBuf], mod_roots: &[Pa
     if let Some(tail) = rel.strip_prefix("Mods/") {
         let mut parts = tail.splitn(2, '/');
         if let Some(rest) = parts.nth(1) {
+            // Mod-root tails are extensionless package paths (`Whip_LR`); the
+            // on-disk file carries `.uasset` (`Content/mods/<id>/Whip_LR.uasset`).
+            // Without the extension EVERY mod CDO lookup missed and fell back
+            // to the name heuristic (Dec 18: Whip_LR/TaxidermyTool disconnects).
+            let rest_path = Path::new(rest);
+            let rest_with_ext = if rest_path.extension().is_some() {
+                rest_path.to_path_buf()
+            } else {
+                rest_path.with_extension("uasset")
+            };
             for root in mod_roots {
-                out.push(root.join(rest));
+                out.push(root.join(&rest_with_ext));
             }
         }
     }
@@ -781,8 +791,16 @@ impl ItemCdoCache {
             // same tail under each mounted mod root (folder names differ from numeric ids).
             let mut parts = tail.splitn(2, '/');
             if let Some(rest) = parts.nth(1) {
+                // Extensionless package tail -> on-disk `.uasset` (see
+                // `package_disk_candidates`); without it mod CDOs never resolve.
+                let rest_path = Path::new(rest);
+                let rest_with_ext = if rest_path.extension().is_some() {
+                    rest_path.to_path_buf()
+                } else {
+                    rest_path.with_extension("uasset")
+                };
                 for root in &self.mod_roots {
-                    out.push(root.join(rest));
+                    out.push(root.join(&rest_with_ext));
                 }
             }
         }
