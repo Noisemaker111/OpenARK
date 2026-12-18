@@ -379,10 +379,27 @@ fn item_from_world(
         weight,
     );
     item.uses_durability = uses_durability;
-    if let Some(cdo_dur) = compiled.as_ref().and_then(|c| c.item_durability).filter(|v| v.is_finite() && *v > 0.0) {
-        item.max_durability = cdo_dur;
-    }
     item.is_blueprint = world.objects().get_bool(id, world.names(), "bIsBlueprint") == Some(true);
+    for (si, slot) in item.stat_values.iter_mut().enumerate() {
+        if let Some(p) = world.objects().find_property(id, world.names(), "ItemStatValues", si as i32) {
+            let b = world.objects().property_bytes(&p);
+            *slot = match b.len() {
+                2 => u16::from_le_bytes([b[0], b[1]]),
+                4 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]).min(u16::MAX as u32) as u16,
+                1 => u16::from(b[0]),
+                _ => 0,
+            };
+        }
+    }
+    if item.uses_durability
+        && let Some(c) = &compiled
+    {
+        let dur_stat = item.stat_values[ark_gameplay::inventory::ItemStat::MaxDurability.index()];
+        let effective_max = c.effective_max_durability(dur_stat);
+        if effective_max > 0.0 {
+            item.max_durability = effective_max;
+        }
+    }
     if let Some(dur) = world.objects().get_f32(id, world.names(), "ItemDurability") {
         item.uses_durability = true;
         item.durability = dur;
@@ -416,22 +433,8 @@ fn item_from_world(
             item.quality_index = Some(qidx);
         }
     }
-    for (si, slot) in item.stat_values.iter_mut().enumerate() {
-        if let Some(p) = world.objects().find_property(id, world.names(), "ItemStatValues", si as i32) {
-            let b = world.objects().property_bytes(&p);
-            *slot = match b.len() {
-                2 => u16::from_le_bytes([b[0], b[1]]),
-                4 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]).min(u16::MAX as u32) as u16,
-                1 => u16::from(b[0]),
-                _ => 0,
-            };
-        }
-    }
     if let Some(name) = world.objects().get_str(id, world.names(), "CustomItemName") {
         item.custom_name = name;
-    }
-    if let Some(bp) = world.objects().get_bool(id, world.names(), "bIsBlueprint") {
-        item.is_blueprint = bp;
     }
     item
 }

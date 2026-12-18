@@ -33,6 +33,9 @@ pub struct PackageFacts {
     /// `ItemQuantity` when an item's stack equals this CDO default, e.g. Ultra Stacks `15` or
     /// Sparkpowder `2`).
     pub own_item_quantity: Option<u32>,
+    /// `ItemStatInfos[8]` scalings set on this package's own CDO, per slot, with only the
+    /// fields the CDO actually serializes (`None` in a field = inherit down the chain).
+    pub own_item_stat_slots: [Option<ItemStatScaling>; 8],
     /// `MyItemType` ByteProperty (raw byte, or `EPrimalItemType` enum tagged by name).
     pub own_item_type: Option<u8>,
     /// `bIsBlueprint` BoolProperty on this package's own CDO.
@@ -53,6 +56,77 @@ pub struct CraftingIngredientCdo {
     pub resource_item_type: Option<(String, String)>,
     pub base_resource_requirement: f32,
     pub b_crafting_require_exact_resource_type: bool,
+}
+
+/// `EPrimalItemStat::MaxDurability` slot index (PDB-verified: 0 GenericQuality, 1 Armor,
+/// 2 MaxDurability, 3 WeaponDamagePercent, ...).
+pub const ITEM_STAT_MAX_DURABILITY: usize = 2;
+
+/// One `FItemStatInfo` slot serialized on a cooked `UPrimalItem` CDO (`ItemStatInfos[0..8]`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ItemStatScaling {
+    pub used: Option<bool>,
+    pub calculate_as_percent: Option<bool>,
+    pub display_as_percent: Option<bool>,
+    pub initial_value_constant: Option<f32>,
+    pub randomizer_range_multiplier: Option<f32>,
+    pub state_modifier_scale: Option<f32>,
+    pub absolute_max_value: Option<f32>,
+}
+
+impl ItemStatScaling {
+    /// Exact `FItemStatInfo::GetItemStatModifier(u16)` (`0x140837db0`):
+    /// `base = (bDisplayAsPercent || bCalculateAsPercent ? 1 : 0) + InitialValueConstant`,
+    /// `val = base + base * RandomizerRangeMultiplier * StateModifierScale * raw`,
+    /// clamped to `AbsoluteMaxValue` when non-zero.
+    pub fn get_modifier(&self, raw_stat_value: u16) -> f32 {
+        let base = if self.display_as_percent.unwrap_or(false) || self.calculate_as_percent.unwrap_or(false) {
+            1.0
+        } else {
+            0.0
+        } + self.initial_value_constant.unwrap_or(0.0);
+        let val = base
+            + base
+                * self.randomizer_range_multiplier.unwrap_or(1.0)
+                * self.state_modifier_scale.unwrap_or(0.001)
+                * f32::from(raw_stat_value);
+        let val = if self.absolute_max_value.unwrap_or(0.0) != 0.0 {
+            val.min(self.absolute_max_value.unwrap_or(0.0))
+        } else {
+            val
+        };
+        if val.is_finite() { val.max(0.0) } else { 0.0 }
+    }
+
+    /// Field-by-field child-over-parent merge (UE4 CDO inheritance applies the child's
+    /// serialized struct fields over the parent CDO's values, not wholesale per slot).
+    pub fn merged_over(self, parent: Option<ItemStatScaling>) -> ItemStatScaling {
+        let Some(p) = parent else { return self };
+        ItemStatScaling {
+            used: self.used.or(p.used),
+            calculate_as_percent: self.calculate_as_percent.or(p.calculate_as_percent),
+            display_as_percent: self.display_as_percent.or(p.display_as_percent),
+            initial_value_constant: self.initial_value_constant.or(p.initial_value_constant),
+            randomizer_range_multiplier: self.randomizer_range_multiplier.or(p.randomizer_range_multiplier),
+            state_modifier_scale: self.state_modifier_scale.or(p.state_modifier_scale),
+            absolute_max_value: self.absolute_max_value.or(p.absolute_max_value),
+        }
+    }
+}
+
+/// Effective max durability for a `base_dur` CDO value under the stock `PrimalItem_Base_C`
+/// `ItemStatInfos[2]` scaling (`RandomizerRangeMultiplier=0.25`, `StateModifierScale=0.001`).
+pub fn effective_max_durability(base_dur: f32, dur_stat_value: u16) -> f32 {
+    if !base_dur.is_finite() || base_dur <= 0.0 {
+        return 0.0;
+    }
+    ItemStatScaling {
+        initial_value_constant: Some(base_dur),
+        randomizer_range_multiplier: Some(0.25),
+        state_modifier_scale: Some(0.001),
+        ..ItemStatScaling::default()
+    }
+    .get_modifier(dur_stat_value)
 }
 
 pub(crate) fn pkg_obj_name(pkg: &Package, idx: i32) -> Option<String> {
@@ -349,6 +423,57 @@ pub(crate) fn package_disk_candidates(content_roots: &[PathBuf], mod_roots: &[Pa
     out
 }
 
+/// Tagged-property set of one struct-typed property (`Struct`, or a `Raw` element re-read
+/// as a tagged stream consuming the bytes exactly, mirroring [`struct_array_props`]).
+pub(crate) fn struct_prop_props(pkg: &Package, p: &Prop) -> Option<Props> {
+    match &p.value {
+        PkgValue::Struct(s) => Some(s.clone()),
+        PkgValue::Raw(b) => {
+            let mut r = ue_archive::Reader::new(b);
+            let props = pkg.read_props(&mut r).ok()?;
+            (r.remaining() == 0).then_some(props)
+        }
+        _ => None,
+    }
+}
+
+/// Parses one `FItemStatInfo` struct element, keeping only the fields the CDO serializes.
+pub(crate) fn parse_item_stat_scaling(pkg: &Package, props: &Props) -> ItemStatScaling {
+    let mut out = ItemStatScaling::default();
+    for p in &props.props {
+        if prop_name_is(pkg, p, "bUsed") {
+            out.used = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bCalculateAsPercent") {
+            out.calculate_as_percent = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bDisplayAsPercent") {
+            out.display_as_percent = prop_bool(p);
+        } else if prop_name_is(pkg, p, "InitialValueConstant") {
+            out.initial_value_constant = prop_f32(p);
+        } else if prop_name_is(pkg, p, "RandomizerRangeMultiplier") {
+            out.randomizer_range_multiplier = prop_f32(p);
+        } else if prop_name_is(pkg, p, "StateModifierScale") {
+            out.state_modifier_scale = prop_f32(p);
+        } else if prop_name_is(pkg, p, "AbsoluteMaxValue") {
+            out.absolute_max_value = prop_f32(p);
+        }
+    }
+    out
+}
+
+/// Merges one `ItemStatInfos` slot down a child-first chain (first-set field wins).
+pub(crate) fn merged_stat_slot(chain: &[PackageFacts], slot: usize) -> Option<ItemStatScaling> {
+    let mut merged: Option<ItemStatScaling> = None;
+    for facts in chain {
+        if let Some(own) = facts.own_item_stat_slots.get(slot).copied().flatten() {
+            merged = Some(match merged {
+                None => own,
+                Some(child) => child.merged_over(Some(own)),
+            });
+        }
+    }
+    merged
+}
+
 /// Extracts [`PackageFacts`] from cooked `.uasset` bytes: the class-default object's
 /// `bUseItemStats` bool property and the `BlueprintGeneratedClass` super chain head.
 pub fn parse_package_facts(bytes: &[u8]) -> Option<PackageFacts> {
@@ -384,6 +509,22 @@ pub fn parse_package_facts(bytes: &[u8]) -> Option<PackageFacts> {
                     && let Some(q) = prop_i32(p).filter(|&v| v > 0)
                 {
                     facts.own_item_quantity = Some(q as u32);
+                }
+                if prop_name_is(&pkg, p, "ItemStatInfos") {
+                    match &p.value {
+                        PkgValue::Array(_) => {
+                            for (slot, elem) in struct_array_props(&pkg, &p.value).iter().enumerate().take(8) {
+                                facts.own_item_stat_slots[slot] = Some(parse_item_stat_scaling(&pkg, elem));
+                            }
+                        }
+                        _ => {
+                            if (0..8).contains(&p.index)
+                                && let Some(elem) = struct_prop_props(&pkg, p)
+                            {
+                                facts.own_item_stat_slots[p.index as usize] = Some(parse_item_stat_scaling(&pkg, &elem));
+                            }
+                        }
+                    }
                 }
                 if prop_name_is(&pkg, p, "MyItemType") {
                     facts.own_item_type = prop_item_type_u8(&pkg, p);
@@ -506,6 +647,17 @@ pub struct ItemCdoFacts {
     pub b_is_blueprint: bool,
     pub crafting_requirements: Vec<CraftingIngredientCdo>,
     pub weapon_template: Option<(String, String)>,
+    /// First CDO-set `ItemQuantity` down the chain (`None` => native default 1).
+    pub default_item_quantity: Option<u32>,
+    /// `ItemStatInfos[8]` scalings merged field-by-field down the chain.
+    pub item_stat_slots: [Option<ItemStatScaling>; 8],
+}
+
+impl ItemCdoFacts {
+    /// Merged `ItemStatInfos[2]` (MaxDurability) scaling, when any ancestor sets it.
+    pub fn durability_stat_scaling(&self) -> Option<ItemStatScaling> {
+        self.item_stat_slots[ITEM_STAT_MAX_DURABILITY]
+    }
 }
 
 /// Walks the cooked chain for `class_name` collecting own-package facts child-first
@@ -562,6 +714,8 @@ where
         b_is_blueprint: chain.iter().find_map(|f| f.own_b_is_blueprint).unwrap_or(false),
         crafting_requirements: crafting,
         weapon_template: chain.iter().find_map(|f| f.weapon_template.clone()),
+        default_item_quantity: chain.iter().find_map(|f| f.own_item_quantity),
+        item_stat_slots: std::array::from_fn(|slot| merged_stat_slot(&chain, slot)),
     })
 }
 
@@ -1037,5 +1191,80 @@ mod tests {
             resolve_use_item_stats_with("PrimalItemArmor_MammothSaddle_C", None, &mut read),
             Some(true)
         );
+    }
+
+    #[test]
+    fn item_facts_inherit_default_item_quantity_and_durability_scaling() {
+        let table: HashMap<&str, PackageFacts> = [
+            (
+                "primalitemresource_wood_us",
+                PackageFacts {
+                    own_max_item_quantity: Some(10_000),
+                    parent_stem: Some("primalitemresource_wood".to_string()),
+                    ..PackageFacts::default()
+                },
+            ),
+            (
+                "primalitemresource_wood",
+                PackageFacts {
+                    parent_stem: Some("primalitemresourcegeneric".to_string()),
+                    ..PackageFacts::default()
+                },
+            ),
+            (
+                "primalitemresourcegeneric",
+                PackageFacts {
+                    own_item_quantity: Some(15),
+                    parent_stem: Some("primalitem".to_string()),
+                    ..PackageFacts::default()
+                },
+            ),
+            (
+                "primalitem_weaponstonepick",
+                PackageFacts {
+                    parent_stem: Some("primalitemweapongeneric".to_string()),
+                    ..PackageFacts::default()
+                },
+            ),
+            (
+                "primalitemweapongeneric",
+                PackageFacts {
+                    own_item_stat_slots: {
+                        let mut slots = [None; 8];
+                        slots[ITEM_STAT_MAX_DURABILITY] = Some(ItemStatScaling {
+                            used: Some(true),
+                            initial_value_constant: Some(40.0),
+                            ..ItemStatScaling::default()
+                        });
+                        slots
+                    },
+                    parent_stem: Some("primalitem".to_string()),
+                    ..PackageFacts::default()
+                },
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
+        let wood = resolve_item_cdo_with("PrimalItemResource_Wood_US_C", None, &mut read).expect("wood us resolves");
+        assert_eq!(wood.default_item_quantity, Some(15));
+        assert_eq!(wood.max_item_quantity, 10_000);
+        let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
+        let pick = resolve_item_cdo_with("PrimalItem_WeaponStonePick_C", None, &mut read).expect("pick resolves");
+        assert_eq!(pick.default_item_quantity, None);
+        let scaling = pick.durability_stat_scaling().expect("MaxDurability scaling inherited");
+        assert_eq!(scaling.used, Some(true));
+        assert_eq!(scaling.initial_value_constant, Some(40.0));
+        assert_eq!(scaling.get_modifier(0), 40.0);
+        assert_eq!(scaling.get_modifier(1000), 80.0);
+    }
+
+    #[test]
+    fn effective_max_durability_matches_stock_stat_modifier() {
+        assert_eq!(effective_max_durability(40.0, 0), 40.0);
+        assert_eq!(effective_max_durability(40.0, 1000), 50.0);
+        assert_eq!(effective_max_durability(0.0, 1000), 0.0);
+        assert_eq!(effective_max_durability(-5.0, 1000), 0.0);
+        assert_eq!(effective_max_durability(f32::NAN, 1000), 0.0);
     }
 }
