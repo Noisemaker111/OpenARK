@@ -1947,6 +1947,10 @@ impl TickHandler for ServerTickHandler<'_> {
 
 /// Live Stage-105 World-Parity Probe state driven directly inside `ark-server`'s 30 Hz loop.
 struct LiveParityDriver {
+    walker_ms: f64,
+    spawners_ms: f64,
+    blueprint_ms: f64,
+    full_ms: f64,
     out_path: PathBuf,
     run_id: String,
     walker: StandInRouteWalker,
@@ -2027,6 +2031,10 @@ impl LiveParityDriver {
             tick_hz,
             empty_ticks,
             total_ticks,
+            walker_ms: 0.0,
+            spawners_ms: 0.0,
+            blueprint_ms: 0.0,
+            full_ms: 0.0,
             route_secs,
             freeze_wild,
             player_spawned: false,
@@ -2408,6 +2416,7 @@ impl BootedServer {
             }
 
             // 4. Step simulation: either Stage-105 live WorldParityProbe or standard UE 4.5 tick groups.
+            let mut pending_sample = None;
             let mut fired_bp_timers: Vec<u64> = Vec::new();
             if let Some(ref mut parity) = parity_driver {
                 if tick_num == parity.empty_ticks && parity.route_secs > 0 && !parity.player_spawned {
@@ -2425,6 +2434,8 @@ impl BootedServer {
                 let step_ms = parity
                     .walker
                     .step_frame(&mut self.world, dt_f32, route_elapsed);
+                parity.walker_ms += step_ms;
+                let spawn_start = Instant::now();
                 let spawn_ev = self.gameplay.tick_world_spawners_and_crates(
                     &mut self.world,
                     &self.physics,
@@ -2443,9 +2454,10 @@ impl BootedServer {
                         .walker
                         .adjust_structures(spawn_ev.spawned_structures as i32);
                 }
-                parity.sec_tick_ms += step_ms;
+                parity.spawners_ms += spawn_start.elapsed().as_secs_f64() * 1000.0;
                 parity.sec_frames += 1;
 
+                let blueprint_start = Instant::now();
                 // Tick Blueprint singletons + flush deferred pending-kill at end of tick.
                 self.gameplay.tick_bp_singletons_live(
                     &mut self.world,
@@ -2455,20 +2467,22 @@ impl BootedServer {
                     &[],
                 );
 
+                parity.blueprint_ms += blueprint_start.elapsed().as_secs_f64() * 1000.0;
+                // Capture the world at the original sampling point. Serialize the row
+                // after all gameplay and replication for this tick have been timed.
                 if parity.sec_frames >= parity.tick_hz {
                     let phase = if tick_num < parity.empty_ticks {
                         "empty"
                     } else {
                         "route"
                     };
-                    let mean_ms = parity.sec_tick_ms / f64::from(parity.sec_frames);
                     let row = parity.walker.sample(
                         &self.world,
                         parity.sample_t,
                         phase,
                         u64::from(parity.sec_frames),
                         1.0,
-                        mean_ms,
+                        0.0,
                     );
                     if phase == "route" {
                         parity.near_moving_dino_s += u64::from(row.near.moving);
@@ -2476,11 +2490,9 @@ impl BootedServer {
                         parity.route_near_speed_sum += row.near.speed_sum;
                         parity.route_sample_count += 1;
                     }
-                    parity.lines.push(row.to_extended_json());
+                    pending_sample = Some(row);
                     parity.samples_emitted += 1;
                     parity.sample_t += 1;
-                    parity.sec_tick_ms = 0.0;
-                    parity.sec_frames = 0;
                 }
             } else {
                 // Reconcile spatial dino stasis/unstasis bubble (`WILD_AI_WAKE`), then advance
@@ -2565,6 +2577,16 @@ impl BootedServer {
             }
 
             let elapsed_ms = tick_start.elapsed().as_secs_f64() * 1_000.0;
+            if let Some(parity) = parity_driver.as_mut() {
+                parity.full_ms += elapsed_ms;
+                parity.sec_tick_ms += elapsed_ms;
+                if let Some(mut row) = pending_sample {
+                    row.tick_ms = parity.sec_tick_ms / f64::from(parity.sec_frames);
+                    parity.lines.push(row.to_extended_json());
+                    parity.sec_tick_ms = 0.0;
+                    parity.sec_frames = 0;
+                }
+            }
             if tick_latencies_ms.len() < MAX_LATENCY_WINDOW {
                 tick_latencies_ms.push(elapsed_ms);
             } else {
@@ -2596,10 +2618,12 @@ impl BootedServer {
         let mut parity_samples = 0usize;
         let mut parity_near_moving_dino_s = 0u64;
         if let Some(mut parity) = parity_driver {
+            let complete = tick_num == parity.total_ticks;
+            let end_reason = if complete { "done" } else { "incomplete" };
             parity.walker.despawn_stand_in(&mut self.world);
             parity
                 .lines
-                .push(end_row_json(&parity.run_id, parity.sample_t, "done"));
+                .push(end_row_json(&parity.run_id, parity.sample_t, end_reason));
             let mut jsonl = parity.lines.join("\n");
             jsonl.push('\n');
             write_file_atomic(&parity.out_path, jsonl.as_bytes())?;
@@ -2617,16 +2641,19 @@ impl BootedServer {
             };
             self.diag.record_phase(
                 "parity_probe",
-                PhaseStatus::Ok,
+                if complete { PhaseStatus::Ok } else { PhaseStatus::Fail },
                 parity.started_at.elapsed().as_secs_f64() * 1_000.0,
                 Some(format!(
-                    "path={} samples={} near_moving_dino_s={} route_mean_near_awake={:.1} route_mean_near_speed={:.1} freeze_wild={}",
+                    "path={} samples={} near_moving_dino_s={} route_mean_near_awake={:.1} route_mean_near_speed={:.1} freeze_wild={} ticks={}/{} total_ms={:.2} walker_ms={:.2} spawners_ms={:.2} blueprint_ms={:.2} other_ms={:.2}",
                     parity.out_path.display(),
                     parity_samples,
                     parity_near_moving_dino_s,
                     mean_near_awake,
                     mean_near_speed,
                     parity.freeze_wild,
+                    tick_num, parity.total_ticks, parity.full_ms, parity.walker_ms,
+                    parity.spawners_ms, parity.blueprint_ms,
+                    parity.full_ms - parity.walker_ms - parity.spawners_ms - parity.blueprint_ms,
                 )),
                 Some(self.world.memory_breakdown().total_mib()),
                 Some(self.world.objects().len() as u64),

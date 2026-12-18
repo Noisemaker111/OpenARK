@@ -643,7 +643,7 @@ fn live_parity_probe_emits_stage105_jsonl_and_freeze_wild_stops_dinos() {
     let out_normal = dir.join("parity-normal.jsonl");
     let out_frozen = dir.join("parity-frozen.jsonl");
 
-    let run_one = |out: &PathBuf, freeze: bool| {
+    let run_one = |out: &PathBuf, freeze: bool, limit: Option<u64>| {
         let mut args = vec![
             "TheIsland?listen".to_string(),
             "-Port=0".into(),
@@ -664,6 +664,10 @@ fn live_parity_probe_emits_stage105_jsonl_and_freeze_wild_stops_dinos() {
             "--no-physics-submaps".into(),
             "--no-sleep".into(),
         ];
+        if let Some(n) = limit {
+            args.extend(["--max-ticks".to_string(), n.to_string()]);
+        }
+        args.extend(["--diag-out".to_string(), out.with_extension("diag").display().to_string()]);
         if freeze {
             args.push("--freeze-wild".into());
         }
@@ -671,7 +675,7 @@ fn live_parity_probe_emits_stage105_jsonl_and_freeze_wild_stops_dinos() {
         crate::run_server(cfg).unwrap()
     };
 
-    let sum_normal = run_one(&out_normal, false);
+    let sum_normal = run_one(&out_normal, false, None);
     assert_eq!(sum_normal.verdict, VerdictStatus::Pass);
     assert_eq!(sum_normal.parity_samples, 22);
     assert!(
@@ -684,7 +688,13 @@ fn live_parity_probe_emits_stage105_jsonl_and_freeze_wild_stops_dinos() {
     assert!(txt_normal.contains("\"kind\":\"player\",\"run\":\"ark-server-TheIsland\",\"ok\":true"));
     assert!(txt_normal.contains("\"kind\":\"end\""));
 
-    let sum_frozen = run_one(&out_frozen, true);
+    let diag = std::fs::read_to_string(out_normal.with_extension("diag")).unwrap();
+    assert!(diag.contains("ticks=220/220") && diag.contains("blueprint_ms="));
+    let partial = dir.join("partial.jsonl");
+    assert_eq!(run_one(&partial, false, Some(15)).verdict, VerdictStatus::Fail);
+    assert!(std::fs::read_to_string(partial).unwrap().contains("incomplete"));
+
+    let sum_frozen = run_one(&out_frozen, true, None);
     assert_eq!(sum_frozen.verdict, VerdictStatus::Pass);
     assert_eq!(sum_frozen.parity_near_moving_dino_s, 0);
 
