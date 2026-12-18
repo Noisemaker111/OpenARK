@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { packageRoot, repoCheckFindings, testBinaries } from "../check.ts";
+import { expectedLandExit, packageRoot, repoCheckFindings, testBinaries } from "../check.ts";
 import { cargoTestArgs, cargoWorkspaces, runnableDocExamples, tsTestFiles } from "./plan.ts";
 import { bunSuiteCounts, parseBunJunit, parseLibtest, Pool, runSuite, sandboxEnv, slowest } from "./run.ts";
 
@@ -122,6 +122,16 @@ describe("results", () => {
       expect(bunSuiteCounts(path.join(dir, "r.xml"), " 1 pass\n").fail).toBe(0);
       expect(bunSuiteCounts(path.join(dir, "r.xml"), "# Unhandled error between tests\n 1 error\n").fail).toBe(1);
     }));
+
+  test("only the expected pre-push main finding is allowed during land", () => {
+    const ahead = "unpushed trunk: local main is 2 commits ahead of origin/main; push it";
+    const out = JSON.stringify({ errors: [ahead] });
+    expect(expectedLandExit(1, out, "land-run")).toBe(true);
+    expect(expectedLandExit(1, out, undefined)).toBe(false);
+    expect(expectedLandExit(2, out, "land-run")).toBe(false);
+    expect(expectedLandExit(1, "bad output", "land-run")).toBe(false);
+    expect(expectedLandExit(1, JSON.stringify({ errors: [ahead, "model pick: bad"] }), "land-run")).toBe(false);
+  });
 
   test("repo-check: code findings fail, checkout-hygiene findings only print", () => {
     const j = JSON.stringify({ errors: ["stale worktree: /tmp/wt", "doc drift: a.md:1 -> x"], warnings: ["unmerged branch: b", "no LF line endings: x"] });

@@ -13,6 +13,8 @@ export interface Suite {
   timeoutMs: number;
   /** Reads counts and test times from the finished process. Without it, exit code only. */
   parse?: (out: string) => Counts;
+  /** A tool may report an expected finding with a nonzero status. Never overrides failed counts or deadlines. */
+  expectedExit?: (code: number, output: string) => boolean;
 }
 
 export interface TestTime {
@@ -98,7 +100,7 @@ export async function runSuite(s: Suite): Promise<SuiteResult> {
   clearTimeout(deadline);
   const output = out + err;
   const counts = s.parse?.(output);
-  const ok = code === 0 && !timedOut && (counts ? counts.fail === 0 : true);
+  const ok = !timedOut && !counts?.fail && (code === 0 || s.expectedExit?.(code, out) === true);
   return { name: s.name, ok, ms: performance.now() - t0, counts, output: timedOut ? `${output}\n[gate] killed after ${s.timeoutMs / 1000} s` : output, timedOut };
 }
 

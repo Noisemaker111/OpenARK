@@ -280,7 +280,7 @@ async function gate(changed: string[], label = "gate") {
     if (reused) say(`   check: this tree already passed at ${reused.at} (${reused.wallS}s); not run again`);
     else {
       say("   check: no pass recorded for this exact tree (a worker's `openark ready` records one; fast-forward main to its SHA to reuse it)");
-      proofs.push(proof("check", [bun, "tools/check.ts"]));
+      proofs.push(proof("check", [bun, "tools/check.ts"], { OPENARK_VERIFYING_LAND: run }));
     }
   }
   // One lane for all of them: they share the box's workspace and its build lock.
