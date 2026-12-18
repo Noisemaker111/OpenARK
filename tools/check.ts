@@ -20,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cargoTestArgs, cargoWorkspaces, changedSinceMain, gateOs, linuxCrates, linuxCratesTouched, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
 import { contentTree, recordPass } from "./gate/pass.ts";
+import { acquireGateSlot } from "./gate/slot.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
@@ -220,6 +221,8 @@ if (import.meta.main) {
     }
     process.exit(0);
   }
+  // One machine, many worktrees: queue for a gate slot instead of thrashing the PC (gate/slot.ts). CI runs alone.
+  if (os === "windows") await acquireGateSlot(cwd);
   console.log(`check: ${ts.length} TS test files, ${workspaces.length} Cargo workspaces, ${lints.length} lints on ${os}; test sandbox ${sandbox}`);
   const t0 = performance.now();
   // What this run tests; recorded on a pass only if nothing changed on disk meanwhile.
