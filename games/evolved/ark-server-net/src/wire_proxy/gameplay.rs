@@ -1,0 +1,769 @@
+//! Replay decoded requests on a fresh UE connection. Channel indices and NetGUIDs
+//! belong to one connection only. Never choose a candidate by spawn order.
+use super::*;
+use crate::actor_channel::ActorChannel;
+use crate::bitstream::UniqueNetIdRepl;
+use crate::control::{ARK_ENGINE_MIN_NET_VERSION, ARK_PROJECT_ID};
+use crate::packet::{ARK_BUILD_ID, build_ark_preconnect};
+use crate::wire_diff::ParsedEvent;
+use std::time::Instant;
+
+#[derive(Clone, Default)]
+struct Object {
+    class: String,
+    spawn_location: Option<[f64; 3]>,
+    channel: Option<u32>,
+    component: Option<(u32, String)>,
+    keys: HashMap<String, WireValue>,
+}
+
+#[derive(Default)]
+struct World {
+    objects: HashMap<u32, Object>,
+    pawn: Option<u32>,
+    player_state: Option<u32>,
+}
+
+impl World {
+    fn observe(&mut self, event: &ParsedEvent, channel: Option<u32>) {
+        if event.dir != Some(WireDir::S2C) {
+            return;
+        }
+        let Some(id) = event.guid else { return };
+        if event.kind == "spawn" {
+            if let Some(ch) = channel {
+                let stale: Vec<_> = self
+                    .objects
+                    .iter()
+                    .filter(|(_, o)| o.channel == Some(ch))
+                    .map(|(k, _)| *k)
+                    .collect();
+                self.objects.retain(|_, o| {
+                    o.channel != Some(ch) && !o.component.as_ref().is_some_and(|(p, _)| stale.contains(p))
+                });
+            }
+            self.objects.insert(
+                id,
+                Object {
+                    class: event.class.clone().or_else(|| event.actor.clone()).unwrap_or_default(),
+                    channel,
+                    spawn_location: event
+                        .detail
+                        .as_deref()
+                        .and_then(|d| d.strip_prefix("loc=[")?.split_once("]"))
+                        .and_then(|(loc, _)| {
+                            loc.split(',')
+                                .map(str::parse)
+                                .collect::<Result<Vec<_>, _>>()
+                                .ok()?
+                                .try_into()
+                                .ok()
+                        }),
+                    ..Default::default()
+                },
+            );
+        }
+        if event.kind == "subobject" {
+            if event.name.as_deref() == Some("deleted") {
+                self.objects.remove(&id);
+            } else if let (Some(parent), Some(name)) = (event.actor_guid, event.name.as_ref()) {
+                self.objects.insert(
+                    id,
+                    Object {
+                        class: event.class.clone().unwrap_or_default(),
+                        component: Some((parent, name.clone())),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        if let Some(obj) = self.objects.get_mut(&id) {
+            for (name, value) in &event.props {
+                if matches!(
+                    name.as_str(),
+                    "StructureID"
+                        | "DinoID1"
+                        | "DinoID2"
+                        | "LinkedPlayerDataID"
+                        | "bIsSleeping"
+                        | "Owner"
+                        | "Controller"
+                        | "CurrentWeapon"
+                ) {
+                    obj.keys.insert(name.clone(), value.clone());
+                }
+            }
+            if obj.class.contains("PlayerController") {
+                if let Some(WireValue::Guid(g)) = event.props.get("PlayerState") {
+                    self.player_state = Some(*g);
+                }
+                if let Some(WireValue::Guid(g)) = event.props.get("Pawn") {
+                    self.pawn = Some(*g);
+                }
+                if event.name.as_deref() == Some("ClientRestart")
+                    && let Some(WireValue::Guid(g)) = event.args.get("NewPawn")
+                {
+                    self.pawn = Some(*g);
+                }
+            }
+        }
+    }
+
+    fn resolve(&self, id: u32, live: &World) -> Option<u32> {
+        if id <= 1 {
+            return Some(id);
+        } // UE null and default-object sentinels
+        let src = self.objects.get(&id)?;
+        if let Some((parent, name)) = &src.component {
+            if self.objects.get(parent)?.component.is_some() {
+                return None;
+            }
+            let owner = self.resolve(*parent, live)?;
+            return live
+                .unique(|_, o| {
+                    o.component.as_ref().is_some_and(|(p, n)| *p == owner && n == name) && o.class == src.class
+                })
+                .or_else(|| {
+                    live.unique(|_, o| {
+                        !src.class.is_empty()
+                            && o.class == src.class
+                            && o.component.as_ref().is_some_and(|(p, _)| *p == owner)
+                    })
+                });
+        }
+        let owned = |world: &World, g: u32| {
+            world.pawn == Some(g) || world.objects.get(&g)
+            .and_then(|o|o.keys.get("Controller")).is_some_and(|v| matches!(v,WireValue::Guid(c) if world.objects.get(c).is_some_and(|o|o.class.contains("PlayerController"))))
+        };
+        let equipped = |world: &World, g: u32| {
+            world
+                .pawn
+                .and_then(|p| world.objects.get(&p))
+                .and_then(|p| p.keys.get("CurrentWeapon"))
+                == Some(&WireValue::Guid(g))
+        };
+        live.unique(|g, o| {
+            if o.component.is_some() || o.class != src.class || src.class.is_empty() {
+                return false;
+            }
+            if src.class.contains("PlayerController") {
+                return true;
+            }
+            if self.player_state == Some(id) {
+                return live.player_state == Some(g);
+            }
+            if owned(self, id) {
+                return owned(live, g);
+            }
+            if equipped(self, id) {
+                if equipped(live, g) {
+                    return true;
+                }
+                // The initial weapon can arrive before the pawn delta. Require
+                // the exact pawn transform and no conflicting ownership.
+                return src.class.starts_with("Weap")
+                    && live.pawn.and_then(|p| live.objects.get(&p)).is_some_and(|p| {
+                        !p.keys.contains_key("CurrentWeapon")
+                            && !o.keys.contains_key("Owner")
+                            && p.spawn_location.is_some()
+                            && p.spawn_location == o.spawn_location
+                    });
+            }
+            if let Some(WireValue::Guid(owner)) = src.keys.get("Owner")
+                && owned(self, *owner)
+            {
+                return matches!(o.keys.get("Owner"),Some(WireValue::Guid(other)) if owned(live,*other));
+            }
+            let same = |key: &str| {
+                src.keys
+                    .get(key)
+                    .is_some_and(|v| !matches!(v, WireValue::Int(0) | WireValue::UInt(0)) && Some(v) == o.keys.get(key))
+            };
+            // Some modded sleeper layouts omit player data. Only a unique,
+            // offline pawn with identical XY can substitute. Stock lifts the capsule
+            // by 1 cm on load. Never choose the nearest of multiple candidates.
+            if src.class.starts_with("PlayerPawn")
+                && !owned(live, g)
+                && (!src.keys.contains_key("LinkedPlayerDataID") || !o.keys.contains_key("LinkedPlayerDataID"))
+            {
+                return o.keys.get("bIsSleeping") == Some(&WireValue::Bool(true))
+                    && src
+                        .spawn_location
+                        .zip(o.spawn_location)
+                        .is_some_and(|(a, b)| a[..2] == b[..2] && (a[2] - b[2]).abs() <= 1.01);
+            }
+            same("StructureID") || (same("DinoID1") && same("DinoID2")) || same("LinkedPlayerDataID")
+        })
+    }
+
+    fn unique(&self, pred: impl Fn(u32, &Object) -> bool) -> Option<u32> {
+        let mut found = self.objects.iter().filter(|(k, v)| pred(**k, v));
+        let id = *found.next()?.0;
+        found.next().is_none().then_some(id)
+    }
+}
+
+struct Client<'a> {
+    socket: UdpSocket,
+    conn: NetConnection,
+    decoder: PassiveDecoder,
+    pm: PackageMapClient,
+    world: World,
+    out: &'a dyn WireEventSink,
+    started: Instant,
+    challenged: bool,
+    welcomed: bool,
+}
+
+impl Client<'_> {
+    fn observe(&mut self, dir: WireDir, data: &[u8]) -> Result<(), String> {
+        let mut events = Vec::new();
+        let addr = self.socket.peer_addr().map_err(|e| e.to_string())?;
+        self.decoder
+            .observe(dir, data, addr, now_ms(), &mut DecodeStats::default(), &mut events);
+        for event in events {
+            self.out.record(&event);
+            if dir == WireDir::S2C && matches!(event.kind.as_str(), "spawn" | "subobject" | "props" | "rpc") {
+                if let Some(g) = event.guid {
+                    self.pm.mark_acked(NetworkGuid(g));
+                }
+                let parsed = ParsedEvent {
+                    dir: Some(dir),
+                    kind: event.kind,
+                    actor: event.actor,
+                    class: event.class,
+                    guid: event.guid,
+                    actor_guid: event.actor_guid,
+                    name: event.name,
+                    detail: event.detail,
+                    props: event.props.into_iter().collect(),
+                    args: event.args.into_iter().collect(),
+                    ..Default::default()
+                };
+                self.world.observe(&parsed, event.ch_index);
+            }
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), String> {
+        for (_, pkt) in self.conn.flush_net(self.started.elapsed().as_secs_f64()) {
+            self.socket.send(&pkt).map_err(|e| e.to_string())?;
+            self.observe(WireDir::C2S, &pkt)?;
+        }
+        Ok(())
+    }
+
+    fn receive(&mut self, wait: Duration) -> Result<(), String> {
+        self.socket
+            .set_read_timeout(Some(wait.max(Duration::from_micros(1))))
+            .map_err(|e| e.to_string())?;
+        let mut buf = [0; 65536];
+        let n = match self.socket.recv(&mut buf) {
+            Ok(n) => n,
+            Err(e) if would_block(&e) || e.kind() == std::io::ErrorKind::TimedOut => return Ok(()),
+            Err(e) => return Err(e.to_string()),
+        };
+        let data = &buf[..n];
+        self.observe(WireDir::S2C, data)?;
+        let rx = self.conn.received_packet(data, self.started.elapsed().as_secs_f64())?;
+        for b in rx.delivered_bunches.iter().filter(|b| b.ch_index == 0) {
+            for m in ControlMessage::decode_bunch(b)? {
+                match m {
+                    ControlMessage::Challenge { .. } => self.challenged = true,
+                    ControlMessage::Welcome { .. } => self.welcomed = true,
+                    ControlMessage::Failure { error_msg } => return Err(format!("server rejection: {error_msg}")),
+                    _ => {}
+                }
+            }
+        }
+        self.flush()
+    }
+
+    fn wait_for(&mut self, label: &str, pred: impl Fn(&Self) -> bool) -> Result<(), String> {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !pred(self) {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                return Err(format!(
+                    "waiting for {label} ({} live objects)",
+                    self.world.objects.len()
+                ));
+            };
+            self.receive(remaining)?;
+        }
+        Ok(())
+    }
+
+    fn join(&mut self, rig3: bool) -> Result<(), String> {
+        let pre = build_ark_preconnect(ARK_BUILD_ID);
+        self.socket.send(&pre).map_err(|e| e.to_string())?;
+        self.observe(WireDir::C2S, &pre)?;
+        self.conn.send_bunch(
+            ControlMessage::Hello {
+                is_little_endian: 1,
+                client_info: String::new(),
+                remote_network_version: ARK_ENGINE_MIN_NET_VERSION,
+                remote_network_features: 0,
+                checksum_guid: ARK_PROJECT_ID,
+                client_checksum: ARK_BUILD_ID,
+            }
+            .to_bunch(true),
+        )?;
+        self.flush()?;
+        self.wait_for("challenge", |c| c.challenged)?;
+        self.conn.send_bunch(
+            ControlMessage::Login {
+                client_response: "OK".into(),
+                request_url: "?Name=Replay".into(),
+                unique_id: UniqueNetIdRepl::steam(if rig3 { 76561198999000003 } else { 76561198999000001 }),
+                flags: 0,
+            }
+            .to_bunch(false),
+        )?;
+        self.flush()?;
+        self.wait_for("welcome", |c| c.welcomed)?;
+        self.conn
+            .send_bunch(ControlMessage::Netspeed { net_speed: 100000 }.to_bunch(false))?;
+        self.conn
+            .send_bunch(ControlMessage::Join { join_token: 0 }.to_bunch(false))?;
+        self.flush()
+    }
+}
+
+fn remap_args(args: &mut [PropValue], remap: &dyn Fn(u32) -> Option<u32>) -> Result<(), String> {
+    for arg in args {
+        match arg {
+            PropValue::Object(g) | PropValue::NetworkGuid(g) => {
+                g.0 = remap(g.0).ok_or_else(|| format!("unresolved GUID {}", g.0))?
+            }
+            PropValue::Array(items) | PropValue::Struct(items) => remap_args(items, remap)?,
+            PropValue::ItemNetInfo(item) => {
+                item.item_archetype.0 = remap(item.item_archetype.0).ok_or("unresolved item archetype")?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn references(v: &WireValue, ids: &mut Vec<u32>) {
+    match v {
+        WireValue::Guid(g) => ids.push(*g),
+        WireValue::Array(values) => {
+            for v in values {
+                references(v, ids);
+            }
+        }
+        _ => {}
+    }
+}
+
+// DEFAULT is followed by an outer chain and serialized names. The first
+// non-default outer is the only session-local number in this representation.
+fn inline_paths(e: &ParsedEvent, refs: &mut Vec<u32>) -> Result<Vec<(Vec<u8>, usize, u32)>, String> {
+    let mut paths = Vec::new();
+    if let Some(raw) = e
+        .detail
+        .as_deref()
+        .and_then(|s| s.split(';').next()?.strip_prefix("inline:"))
+    {
+        for hex in raw.split(',') {
+            let bytes = decode_hex(hex).ok_or("invalid inline object bytes")?;
+            let mut encoded = 1u32.to_le_bytes().to_vec();
+            encoded.extend_from_slice(&bytes);
+            let mut reader = BitReader::new(&encoded, encoded.len() * 8)?;
+            PackageMapClient::new().read_object_ref(&mut reader)?;
+            if reader.bits_left() != 0 {
+                return Err("trailing inline object bytes".into());
+            }
+            let mut offset = 0;
+            loop {
+                let outer = u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+                if outer != 1 {
+                    refs.push(outer);
+                    paths.push((bytes, offset, outer));
+                    break;
+                }
+                offset += 4;
+            }
+        }
+    }
+    if refs.iter().filter(|g| **g == 1).count() != paths.len() {
+        return Err("recording discarded inline object paths; redecode the original raw capture".into());
+    }
+    Ok(paths)
+}
+
+impl Client<'_> {
+    fn dispatch(
+        &mut self,
+        original: &World,
+        e: &ParsedEvent,
+        mut args: Vec<PropValue>,
+        diagnostic: bool,
+    ) -> Result<Option<Vec<u32>>, String> {
+        let name = e.name.as_deref().ok_or("unnamed RPC")?;
+        let target = e.guid.ok_or("no target")?;
+        let owner = e.actor_guid.unwrap_or(target);
+        let mut refs = vec![owner, target];
+        for val in e.args.values() {
+            references(val, &mut refs);
+        }
+        let mut paths = inline_paths(e, &mut refs)?;
+        let mut exported = HashSet::new();
+        for part in e.detail.as_deref().unwrap_or_default().split(';') {
+            let Some((id, path)) = part.strip_prefix("ref:").and_then(|s| s.split_once('=')) else {
+                continue;
+            };
+            let id = id.parse::<u32>().map_err(|_| "invalid exported object ID")?;
+            if original.objects.contains_key(&id) || !refs.contains(&id) {
+                continue;
+            }
+            if id <= 1 || id == target || id == owner || !paths.is_empty() {
+                return Err("ambiguous object reference order".into());
+            }
+            let mut outer = vec![1];
+            let object = ParsedEvent {
+                detail: Some(format!("inline:{path}")),
+                ..Default::default()
+            };
+            paths.extend(inline_paths(&object, &mut outer)?);
+            refs.retain(|g| *g != id);
+            refs.extend_from_slice(&outer[1..]);
+            exported.insert(id);
+        }
+        let deadline = Instant::now()
+            + if diagnostic {
+                Duration::from_millis(100)
+            } else {
+                Duration::from_secs(22)
+            };
+        while !refs.iter().all(|g| original.resolve(*g, &self.world).is_some()) {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                return Ok(Some(
+                    refs.into_iter()
+                        .filter(|g| original.resolve(*g, &self.world).is_none())
+                        .collect(),
+                ));
+            };
+            self.receive(left)?;
+        }
+        let remap = |g| {
+            if exported.contains(&g) {
+                Some(1)
+            } else {
+                original.resolve(g, &self.world)
+            }
+        };
+        for (mut bytes, start, outer) in paths {
+            bytes[start..start + 4].copy_from_slice(&remap(outer).ok_or("unresolved inline outer")?.to_le_bytes());
+            self.pm.replay_inline.push_back(bytes);
+        }
+        let actor = remap(owner).ok_or("missing actor")?;
+        let recipient = remap(target).ok_or("missing component")?;
+        let root = self.world.objects.get(&actor).ok_or("no root actor")?;
+        let channel = root.channel.ok_or("no open channel")?;
+        let object = self.world.objects.get(&recipient).ok_or("no live recipient")?;
+        if actor != recipient && object.component.as_ref().map(|p| p.0) != Some(actor) {
+            return Err("component not attached to mapped actor".into());
+        }
+        if self.decoder.state.channels.get(&channel).map(|ch| ch.actor_guid.0) != Some(actor) {
+            return Err("channel closed or reassigned".into());
+        }
+        let class = &object.class;
+        remap_args(&mut args, &remap)?;
+        let state = &mut self.decoder.state;
+        let layout = resolve_class(&mut state.class_cache, &root.class);
+        let layout = layout
+            .0
+            .as_ref()
+            .ok_or_else(|| format!("no layout for {}", root.class))?;
+        let ch = ActorChannel::new(channel, NetworkGuid(actor), layout);
+        let resolved = resolve_class(&mut state.class_cache, class);
+        let generated;
+        let cache = if let Some(c) = resolved.1.as_ref().filter(|c| c.index_of(name).is_some()) {
+            c
+        } else {
+            generated = gen_net_cache_for(class).ok_or_else(|| format!("no RPC table for {class}"))?;
+            &generated
+        };
+        let (bunch, _) = if actor == recipient {
+            ch.build_rpc_bunch(cache, NetworkGuid(actor), name, &args, &mut self.pm, &state.cache)
+        } else {
+            ch.build_client_subobject_rpc_bunch(cache, NetworkGuid(recipient), name, &args, &mut self.pm, &state.cache)
+        }?;
+        if !self.pm.replay_inline.is_empty() {
+            return Err("unused inline reference".into());
+        }
+        self.conn.send_bunch(bunch)?;
+        self.flush()?;
+        Ok(None)
+    }
+}
+
+/// New session, fresh ACK state, game inputs only. No login tickets, challenges,
+/// packet sequences or channel indices are copied from the source recording.
+pub fn replay_gameplay(
+    text: &str,
+    server: SocketAddr,
+    out: &dyn WireEventSink,
+    rig3: bool,
+    diagnostic: bool,
+) -> Result<usize, String> {
+    if !server.ip().is_loopback() {
+        return Err("gameplay replay requires a loopback clone".into());
+    }
+    let events = if text.contains(r#""kind":"datagram""#) {
+        let (_, raw) = redecode_trace(text)?;
+        raw.into_iter()
+            .map(|e| {
+                let typed = e.typed_args;
+                let event = ParsedEvent {
+                    t_ms: Some(e.t_ms),
+                    dir: Some(e.dir),
+                    kind: e.kind,
+                    actor: e.actor,
+                    class: e.class,
+                    guid: e.guid,
+                    actor_guid: e.actor_guid,
+                    name: e.name,
+                    target: e.target,
+                    detail: e.detail,
+                    props: e.props.into_iter().collect(),
+                    args: e.args.into_iter().collect(),
+                };
+                (event, typed)
+            })
+            .collect::<Vec<_>>()
+    } else {
+        crate::wire_diff::parse_trace(text)?
+            .into_iter()
+            .map(|e| (e, None))
+            .collect()
+    };
+    let total = events
+        .iter()
+        .filter(|(e, _)| e.dir == Some(WireDir::C2S) && e.kind == "rpc")
+        .count();
+    if total == 0 {
+        return Err("no decoded player requests".into());
+    }
+    let socket = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    socket.connect(server).map_err(|e| e.to_string())?;
+    let mut client = Client {
+        socket,
+        conn: NetConnection::new_ark_client(),
+        decoder: PassiveDecoder::new(),
+        pm: PackageMapClient::new(),
+        world: World::default(),
+        out,
+        started: Instant::now(),
+        challenged: false,
+        welcomed: false,
+    };
+    client.join(rig3)?;
+    let mut original = World::default();
+    let mut base = None;
+    let mut count = 0;
+    let mut skipped = 0;
+    let mut waited_for_world = false;
+    for (e, typed) in &events {
+        original.observe(e, None);
+        if e.dir != Some(WireDir::C2S) || e.kind != "rpc" {
+            continue;
+        }
+        let time = e.t_ms.ok_or("missing request timestamp")?;
+        if let Some((first, start)) = base {
+            let due: Instant = start + Duration::from_millis(time.saturating_sub(first));
+            while let Some(left) = due.checked_duration_since(Instant::now()) {
+                client.receive(left)?;
+            }
+        }
+        let index = count + skipped + 1;
+        let name = e.name.as_deref().unwrap_or("?");
+        let before_dispatch = Instant::now();
+        let missing = client
+            .dispatch(
+                &original,
+                e,
+                match typed {
+                    Some(raw) => raw.clone(),
+                    None => crate::replay_args::rpc_args(
+                        e.class.as_deref().ok_or("missing RPC class")?,
+                        name,
+                        &e.args.clone().into_iter().collect::<Vec<_>>(),
+                        &Some,
+                    )
+                    .map_err(|why| format!("stopped at request {index}/{total} {name}: {why}"))?,
+                },
+                diagnostic && waited_for_world,
+            )
+            .map_err(|why| format!("stopped at request {index}/{total} {name}: {why}"))?;
+        let delay = before_dispatch.elapsed();
+        if delay > Duration::from_millis(100) {
+            if missing.is_some() {
+                waited_for_world = true;
+            }
+            if let Some((_, start)) = &mut base {
+                *start += delay;
+            }
+        }
+        if let Some(ids) = missing {
+            let reason = format!("request {index}/{total} {name}: missing or ambiguous GUIDs {ids:?}");
+            if !diagnostic {
+                return Err(format!("stopped at {reason}"));
+            }
+            eprintln!("gameplay: unresolved {reason}");
+            skipped += 1;
+            continue;
+        }
+        base.get_or_insert((time, Instant::now()));
+        count += 1;
+    }
+    client.wait_for("reliable acknowledgements", |c| !c.conn.has_unacked_reliable())?;
+    let end = Instant::now() + Duration::from_millis(500);
+    while let Some(left) = end.checked_duration_since(Instant::now()) {
+        client.receive(left)?;
+    }
+    if skipped > 0 {
+        return Err(format!("incomplete: sent {count}/{total}, unresolved {skipped}"));
+    }
+    Ok(count)
+}
+
+// Static map objects may never have actor channels. Reconstruct UE's inline
+// reference from the recorded export chain, stopping at a dynamic actor.
+pub(super) fn exported_path(cache: &NetGuidCache, g: NetworkGuid) -> Option<Vec<u8>> {
+    let mut chain = Vec::new();
+    let mut cur = g;
+    while cur.0 > 1 && (cur.0 % 2 == 1 || chain.is_empty()) {
+        if chain.len() == 16 {
+            return None;
+        }
+        let ent = cache.get(cur)?;
+        chain.push(ent);
+        cur = ent.outer;
+    }
+    if chain.is_empty() || cur.0 == 1 {
+        return None;
+    }
+    let mut writer = crate::bitstream::BitWriter::new();
+    for _ in 1..chain.len() {
+        writer.write_u32(1);
+    }
+    writer.write_u32(cur.0);
+    for (i, entry) in chain.into_iter().rev().enumerate() {
+        writer.write_fstring(&entry.path_name);
+        if i == 0 && cur.0 == 0 {
+            writer.write_guid(entry.package_guid?);
+        }
+    }
+    Some(writer.into_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn actor(world: &mut World, id: u32, class: &str, ch: u32) {
+        world.observe(
+            &ParsedEvent {
+                guid: Some(id),
+                class: Some(class.into()),
+                kind: "spawn".into(),
+                dir: Some(WireDir::S2C),
+                ..Default::default()
+            },
+            Some(ch),
+        );
+    }
+
+    #[test]
+    fn role_and_component_follow_new_channels_even_when_old_guid_is_another_actor() {
+        let mut src = World::default();
+        let mut dst = World::default();
+        for (world, pc, pawn, comp) in [(&mut src, 2, 8, 732), (&mut dst, 10, 12, 87)] {
+            actor(world, pc, "PlayerControllerBlueprint_C", pc + 1);
+            actor(world, pawn, "PlayerPawnTest_Male_C", pawn + 1);
+            world.pawn = Some(pawn);
+            world.observe(
+                &ParsedEvent {
+                    dir: Some(WireDir::S2C),
+                    guid: Some(comp),
+                    actor_guid: Some(pawn),
+                    kind: "subobject".into(),
+                    name: Some("CharMoveComp".into()),
+                    class: Some("CharacterMovementComponent".into()),
+                    ..Default::default()
+                },
+                None,
+            );
+        }
+        actor(&mut dst, 8, "Rex_Character_BP_C", 3);
+        assert_eq!(src.resolve(2, &dst), Some(10));
+        assert_eq!(src.resolve(8, &dst), Some(12));
+        assert_eq!(src.resolve(732, &dst), Some(87));
+        actor(&mut dst, 42, "Different_C", 13);
+        assert_eq!(src.resolve(732, &dst), None);
+    }
+
+    #[test]
+    fn repeated_dino_classes_require_both_persistent_ids_and_a_unique_match() {
+        let mut src = World::default();
+        let mut dst = World::default();
+        for (source, g, id) in [(true, 4, 17), (false, 4, 16), (false, 22, 17)] {
+            let world = if source { &mut src } else { &mut dst };
+            actor(world, g, "Rex_Character_BP_C", g);
+            let keys = &mut world.objects.get_mut(&g).unwrap().keys;
+            keys.insert("DinoID1".into(), WireValue::Int(10));
+            keys.insert("DinoID2".into(), WireValue::Int(id));
+        }
+        assert_eq!(src.resolve(4, &dst), Some(22));
+        dst.objects.insert(24, dst.objects[&22].clone());
+        assert_eq!(src.resolve(4, &dst), None);
+    }
+
+    #[test]
+    fn sleeper_requires_a_unique_sleeping_pawn_and_respects_conflicting_saved_ids() {
+        let mut src = World::default();
+        let mut dst = World::default();
+        actor(&mut src, 4, "PlayerPawn_Mod_C", 2);
+        actor(&mut dst, 8, "PlayerPawn_Mod_C", 3);
+        src.objects.get_mut(&4).unwrap().spawn_location = Some([2., 3., 4.]);
+        let live = dst.objects.get_mut(&8).unwrap();
+        live.spawn_location = Some([2., 3., 3.]);
+        live.keys.insert("bIsSleeping".into(), WireValue::Bool(true));
+        live.keys.insert("LinkedPlayerDataID".into(), WireValue::UInt(11));
+        assert_eq!(src.resolve(4, &dst), Some(8));
+        dst.objects.insert(10, dst.objects[&8].clone());
+        assert_eq!(src.resolve(4, &dst), None);
+        dst.objects.remove(&10);
+        src.objects
+            .get_mut(&4)
+            .unwrap()
+            .keys
+            .insert("LinkedPlayerDataID".into(), WireValue::UInt(12));
+        assert_eq!(src.resolve(4, &dst), None);
+    }
+
+    #[test]
+    fn inline_object_cannot_be_reconstructed_from_a_bare_default_guid() {
+        assert!(inline_paths(&ParsedEvent::default(), &mut vec![1]).is_err());
+        let mut w = crate::bitstream::BitWriter::new();
+        w.write_u32(1);
+        w.write_u32(12);
+        w.write_fstring("MyInventory");
+        let mut pm = PackageMapClient::new();
+        *pm.capture_inline.get_mut() = Some(Vec::new());
+        let mut r = BitReader::new(w.as_bytes(), w.num_bits()).unwrap();
+        assert_eq!(pm.read_object_ref(&mut r).unwrap(), NetworkGuid::DEFAULT);
+        let path = pm.capture_inline.get_mut().take().unwrap().pop().unwrap();
+        let mut refs = vec![1];
+        let e = ParsedEvent {
+            detail: Some(format!("inline:{}", hex_prefix(&path, path.len()))),
+            ..Default::default()
+        };
+        assert_eq!(inline_paths(&e, &mut refs).unwrap()[0].2, 12);
+        assert_eq!(refs, vec![1, 12]);
+    }
+}

@@ -241,16 +241,18 @@ fn json_opt(out: &mut String, v: &Option<String>) {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ParsedEvent {
-    dir: Option<WireDir>,
-    kind: String,
-    guid: Option<u32>,
-    actor_guid: Option<u32>,
-    actor: Option<String>,
-    target: Option<String>,
-    class: Option<String>,
-    name: Option<String>,
-    props: BTreeMap<String, WireValue>,
-    args: BTreeMap<String, WireValue>,
+    pub(crate) t_ms: Option<u64>,
+    pub(crate) detail: Option<String>,
+    pub(crate) dir: Option<WireDir>,
+    pub(crate) kind: String,
+    pub(crate) guid: Option<u32>,
+    pub(crate) actor_guid: Option<u32>,
+    pub(crate) actor: Option<String>,
+    pub(crate) target: Option<String>,
+    pub(crate) class: Option<String>,
+    pub(crate) name: Option<String>,
+    pub(crate) props: BTreeMap<String, WireValue>,
+    pub(crate) args: BTreeMap<String, WireValue>,
 }
 
 /// Canonicalized view of one trace.
@@ -754,6 +756,8 @@ pub(crate) fn parse_trace(text: &str) -> Result<Vec<ParsedEvent>, String> {
             }
         };
         out.push(ParsedEvent {
+            detail: get_str("detail"),
+            t_ms: match map.get("t_ms") { Some(Json::Num(n)) => n.parse().ok(), _ => None },
             dir: get_str("dir").and_then(|d| WireDir::from_str_tag(&d)),
             kind: get_str("kind").unwrap_or_default(),
             guid: get_u32("guid"),

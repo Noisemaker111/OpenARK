@@ -75,15 +75,33 @@ fn dinos(path: &str, filter: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+fn survivors(path: &str) -> Result<(), String> {
+    let (_, save, _) = load(path)?;
+    for (index, obj) in save.objects.iter().enumerate() {
+        let class = save.name(obj.class);
+        if !class.starts_with("PlayerPawn") { continue; }
+        print!("{index} {class} {:?}", obj.location);
+        for p in &obj.properties {
+            let name = save.name(p.name);
+            if matches!(name.as_str(), "LinkedPlayerDataID" | "bIsSleeping" | "bIsDead" | "bIsConnected" | "MyInventoryComponent" | "bIsCorpse" | "DeathTime" | "bIsUnconscious") {
+                print!(" {name}={:?}", ark_save::value::decode(&save, p));
+            }
+        }
+        println!();
+    }
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let res = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["stats", f] => stats(f),
+        ["survivors", f] => survivors(f),
         ["roundtrip", f] => roundtrip(f),
         ["diff", a, b] => diff(a, b),
         ["dinos", f] => dinos(f, None),
         ["dinos", f, filter] => dinos(f, Some(filter)),
-        _ => Err("usage: arksave stats <file.ark> | roundtrip <file.ark> | diff <a.ark> <b.ark> | dinos <file.ark> [<id1:id2>|<text>]".into()),
+        _ => Err("usage: arksave survivors <file.ark> | stats <file.ark> | roundtrip <file.ark> | diff <a.ark> <b.ark> | dinos <file.ark> [<id1:id2>|<text>]".into()),
     };
     if let Err(e) = res {
         eprintln!("{e}");

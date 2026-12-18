@@ -200,6 +200,17 @@ impl RelevancyScheduler {
         bit_budget: i64,
         estimated_bits_per_actor: i64,
     ) -> SchedulePlan {
+        self.schedule_pending(viewer, actors, open_channels, now_secs, bit_budget, estimated_bits_per_actor, |_| true)
+    }
+
+    // Already replicated actors still participate in relevancy and channel
+    // closure, but consume no bandwidth when the generation has not changed.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn schedule_pending(
+        &self, viewer: &Viewer, actors: &[NetActorMeta], open_channels: &[NetworkGuid],
+        now_secs: f64, bit_budget: i64, estimated_bits_per_actor: i64,
+        pending: impl Fn(NetworkGuid) -> bool,
+    ) -> SchedulePlan {
         let mut plan = SchedulePlan::default();
         let open_set: std::collections::HashSet<NetworkGuid> =
             open_channels.iter().copied().collect();
@@ -212,7 +223,7 @@ impl RelevancyScheduler {
                 continue;
             }
             relevant_set.insert(actor.actor_guid);
-            if actor.is_dormant_for(is_open) {
+            if actor.is_dormant_for(is_open) || !pending(actor.actor_guid) {
                 continue;
             }
             // Frequency gate: skip if updated more recently than `1 / net_update_frequency`
@@ -311,6 +322,17 @@ mod tests {
         assert!(!sent.contains(&NetworkGuid(10)), "beyond cull distance excluded");
         assert!(!sent.contains(&NetworkGuid(12)), "dormant excluded");
         assert_eq!(plan.become_irrelevant, vec![NetworkGuid(10)]);
+    }
+
+    #[test]
+    fn unchanged_channels_stay_open_without_spending_the_spawn_budget() {
+        let viewer = Viewer::new(1, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0));
+        let actors = [NetActorMeta::new(NetworkGuid(2), Vec3::ZERO),
+                      NetActorMeta::new(NetworkGuid(4), Vec3::ZERO)];
+        let plan = RelevancyScheduler::new().schedule_pending(&viewer, &actors, &[NetworkGuid(2)],
+            1.0, 256, 256, |g| g != NetworkGuid(2));
+        assert_eq!(plan.replicate_now[0].actor_guid, NetworkGuid(4));
+        assert!(plan.become_irrelevant.is_empty());
     }
 
     #[test]

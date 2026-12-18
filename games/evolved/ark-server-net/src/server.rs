@@ -140,6 +140,8 @@ pub struct ClientSession {
     pub package_map: PackageMapClient,
     pub viewer: Viewer,
     pub actor_channels: HashMap<NetworkGuid, ActorChannel>,
+    // The owner may still send a release between unequip and channel close.
+    retiring_weapons: HashMap<NetworkGuid, ReplicatedActor>,
     pub subobject_rep_states: HashMap<NetworkGuid, RepState>,
     pub channel_to_actor: HashMap<u32, NetworkGuid>,
     next_actor_channel: u32,
@@ -171,6 +173,7 @@ impl ClientSession {
             package_map: PackageMapClient::new(),
             viewer: Viewer::new(id, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)),
             actor_channels: HashMap::new(),
+            retiring_weapons: HashMap::new(),
             subobject_rep_states: HashMap::new(),
             channel_to_actor: HashMap::new(),
             next_actor_channel: 2, // 0 = Control, 1 = Voice/reserved, 2+ = Actor channels
@@ -197,6 +200,7 @@ impl ClientSession {
             package_map: PackageMapClient::new(),
             viewer: Viewer::new(id, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)),
             actor_channels: HashMap::new(),
+            retiring_weapons: HashMap::new(),
             subobject_rep_states: HashMap::new(),
             channel_to_actor: HashMap::new(),
             next_actor_channel: 2,
@@ -1866,6 +1870,16 @@ impl DedicatedNetServer {
         Ok((out_packets, events))
     }
 
+    pub fn retire_weapon(&mut self, owner: u32, guid: NetworkGuid) {
+        if let Some(actor) = self.actors.remove(&guid)
+            && actor.class_name == "ShooterWeapon" && actor.meta.owner_connection == Some(owner)
+            && let Some(c) = self.clients.get_mut(&owner)
+            && c.actor_channels.contains_key(&guid)
+        {
+            c.retiring_weapons.insert(guid, actor);
+        }
+    }
+
     fn handle_incoming_actor_bunch(
         &mut self,
         client_id: u32,
@@ -1879,7 +1893,9 @@ impl DedicatedNetServer {
             };
             g
         };
-        let Some(actor) = self.actors.get(&actor_guid) else {
+        let retiring = !self.actors.contains_key(&actor_guid);
+        let old_weapon = if retiring { self.clients[&client_id].retiring_weapons.get(&actor_guid).cloned() } else { None };
+        let Some(actor) = self.actors.get(&actor_guid).or(old_weapon.as_ref()) else {
             return Ok(());
         };
         let class_name = actor.class_name.as_str();
@@ -2016,6 +2032,10 @@ impl DedicatedNetServer {
         for (target_class, block) in decoded_blocks {
             match block {
                 ActorBunchBlock::Rpc { target_guid, rpc } => {
+                    if retiring && (target_guid != actor_guid ||
+                        !matches!(rpc.function_name.as_str(), "ServerStopFire" | "ServerStopAltFire" | "ServerStopSecondaryAction")) {
+                        continue;
+                    }
                     if self.trace.is_some() {
                         self.emit_trace(
                             &NetTraceRecord::new(sim_now, TraceDir::In, "rpc")
@@ -2664,13 +2684,16 @@ impl DedicatedNetServer {
                 } else {
                     &actor_metas
                 };
-                let mut plan = self.scheduler.schedule_connection(
+                let channels = &self.clients[&cid].actor_channels;
+                let mut plan = self.scheduler.schedule_pending(
                     &viewer,
                     metas_for_client,
                     &open_guids,
                     now_secs,
                     bit_budget,
                     256,
+                    |guid| !channels.get(&guid).is_some_and(|ch| ch.opened &&
+                        self.actors.get(&guid).is_some_and(|a| ch.last_replicated_gen == a.change_gen)),
                 );
                 if is_ark_session && !has_pc_open {
                     plan.replicate_now.sort_by_key(|pa| {
@@ -2689,6 +2712,7 @@ impl DedicatedNetServer {
                     let closed_ch = {
                         let c = self.clients.get_mut(&cid).unwrap();
                         if let Some(ch) = c.actor_channels.remove(&irr_guid) {
+                            c.retiring_weapons.remove(&irr_guid);
                             c.channel_to_actor.remove(&ch.ch_index);
                             let _ = c.conn.close_channel(ch.ch_index, false);
                             Some(ch.ch_index)

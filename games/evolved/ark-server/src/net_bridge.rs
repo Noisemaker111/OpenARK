@@ -5175,7 +5175,7 @@ impl NetworkRuntime {
     /// `AShooterCharacter::CurrentWeapon` (handle 90) to invalid on the pawn.
     pub fn unequip_player_weapon(&mut self, connection_id: u32) {
         if let Some(weapon_guid) = self.player_weapon_guids.remove(&connection_id) {
-            self.udp.net.actors.remove(&weapon_guid);
+            self.udp.net.retire_weapon(connection_id, weapon_guid);
         }
         if let Some(g) = self.player_guids.get(&connection_id).copied() {
             self.udp
@@ -5636,6 +5636,7 @@ impl NetworkRuntime {
         // beams descend across the sky instead of being culled by 360m ground distance.
         let active_crate_ids = self.sync_active_supply_crates(world, gameplay);
 
+        let connected: HashSet<_> = gameplay.players.values().map(|p| p.world_pawn_id).collect();
         // Collect candidate dinos & structures near any connected player, sorted by distance.
         // Prioritize tamed dinos first, then sort wild dinos purely by distance so nearby coastal
         // fish (Coel) and beach wildlife are never crowded out by distant inland dinos.
@@ -5674,6 +5675,48 @@ impl NetworkRuntime {
                     dino_candidates.push((!is_tamed, d2, id));
                 } else if is_struct {
                     struct_candidates.push((d2, id));
+                } else if !connected.contains(&id) && !self.world_to_net_guid.contains_key(&id)
+                    && let Some(cls) = world.objects().class_of(id)
+                    && let class = world.names().resolve(cls)
+                    && crate::cdo_compiler::is_player_pawn_class_name(&class)
+                    && world.objects().get_bool(id, world.names(), "bIsDead") != Some(true)
+                    && let Some(arch) = self.resolve_blueprint_archetype(&class)
+                {
+                    // A stock save can contain multiple pawn rows for the same
+                    // survivor pointing at the very same saved inventory.
+                    let inventory = find_actor_inventory_subobject(world, id);
+                    if let Some((inv, _, _)) = &inventory
+                        && (self.inv_guid_to_world.values().any(|other| other == inv)
+                            || gameplay.players.values().any(|p| p.world_inventory_id == *inv))
+                    {
+                        continue;
+                    }
+                    let location = NetVec3::new(loc[0], loc[1], loc[2]);
+                    let rotation = NetRotator { pitch: loc[3], yaw: loc[4], roll: loc[5] };
+                    let Ok(guid) = self.udp.net.spawn_actor("ShooterCharacter", arch,
+                        format!("{class}_{}", id.index), location, rotation) else { continue };
+                    let net = &mut self.udp.net;
+                    crate::schema_sync::sync_world_object_to_actor(net, world, id, guid, &self.world_to_net_guid);
+                    net.set_actor_property(guid, "bIsConnected", PropValue::Bool(false));
+                    net.set_actor_property(guid, "bIsSleeping", PropValue::Bool(true));
+                    net.set_actor_property(guid, "Role", PropValue::Byte(3));
+                    net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
+                    net.set_actor_property(guid, "bReplicateMovement", PropValue::Bool(true));
+                    net.set_actor_property(guid, "ReplicatedMovement", PropValue::RepMovement(
+                        RepMovement { location, rotation, ..RepMovement::default() }));
+                    if let Some(actor) = net.actors.get_mut(&guid) {
+                        actor.meta.net_priority = 6.0;
+                        actor.meta.net_cull_distance_sq = RELEVANCY_RADIUS_CM * RELEVANCY_RADIUS_CM;
+                    }
+                    if let Some((inventory, name, _)) = inventory
+                        && let Ok(component) = net.attach_subobject(guid, "PrimalInventoryComponent",
+                            self.stock_guids.inventory_component_class, &name, true)
+                    {
+                        self.world_to_inv_guid.insert(id, component);
+                        self.inv_guid_to_world.insert(component, inventory);
+                    }
+                    self.world_to_net_guid.insert(id, guid);
+                    self.net_guid_to_world.insert(guid, id);
                 }
             }
         }
@@ -6026,7 +6069,7 @@ impl NetworkRuntime {
             .keys()
             .copied()
             .filter(|&id| {
-                if !world.objects().is_active(id) {
+                if connected.contains(&id) || !world.objects().is_active(id) {
                     return true;
                 }
                 if self.always_relevant_world_ids.contains(&id) {

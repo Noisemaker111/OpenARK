@@ -4457,6 +4457,12 @@ impl BootedServer {
                 weapon_guid,
                 alt_fire: _,
             } => {
+                // A release already in flight for a retired weapon must never
+                // cancel firing on its replacement.
+                if weapon_guid != NetworkGuid::INVALID && net.player_weapon_guids.get(&connection_id)
+                    .is_some_and(|current| *current != weapon_guid) {
+                    return Ok(());
+                }
                 // Stage 150-A: release held fire — stop the combat dispatcher's
                 // firing state (ranged) and clear loop-simulation on the weapon.
                 let pid = u64::from(connection_id.max(1));
