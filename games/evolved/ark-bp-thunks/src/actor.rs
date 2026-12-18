@@ -22,6 +22,25 @@ pub fn has(lower_name: &str) -> bool {
             | "gettransform"
             | "getactortransform"
             | "k2_setactortransform"
+            | "setactortransform"
+            | "setactorrelativelocation"
+            | "k2_setactorrelativelocation"
+            | "k2_attachrootcomponentto"
+            | "addmovementinput"
+            | "setcomponenttickenabled"
+            | "bpgetmultiuseentries"
+            | "isragdolled"
+            | "addimpulse"
+            | "k2_moveupdatedcomponent"
+            | "setcollisionresponseset"
+            | "setcustomdepthstencilvalue"
+            | "setrendercustomdepth"
+            | "getsocketbonename"
+            | "setcapsulesize"
+            | "setbeamsourcepoint"
+            | "setbeamsourcestrength"
+            | "setbeamsourcetangent"
+            | "setbeamtargetstrength"
             | "getactorscale3d"
             | "setactorscale3d"
             | "getactorforwardvector"
@@ -231,6 +250,7 @@ pub fn has(lower_name: &str) -> bool {
             | "setscrolloffset"
             | "create"
             | "slotascanvasslot"
+            | "setoffsets"
             | "setposition_canvas"
             | "setsize"
             | "getsize"
@@ -308,7 +328,7 @@ pub fn call(
             let tf = target.map_or(Transform::IDENTITY, |id| host.get_actor_transform(id));
             Some(Value::Transform(tf))
         }
-        "k2_setactortransform" => {
+        "k2_setactortransform" | "setactortransform" => {
             let tf = a(args, 0).as_transform();
             if let Some(id) = target {
                 host.set_actor_transform(id, tf);
@@ -353,9 +373,143 @@ pub fn call(
             }
             Some(Value::Bool(target.is_some()))
         }
-        "setrelativelocation" | "k2_setrelativelocation" => {
+        "setrelativelocation" | "k2_setrelativelocation" | "setactorrelativelocation"
+        | "k2_setactorrelativelocation" => {
             if let Some(id) = target {
-                let _ = host.set_property(id, "RelativeLocation", Value::Vector(a(args, 0).as_vector()));
+                let loc = a(args, 0).as_vector();
+                let _ = host.set_property(id, "RelativeLocation", Value::Vector(loc));
+                // No separate root component exists in the host model: the actor's own
+                // transform is its root component transform.
+                host.set_actor_location(id, loc);
+            }
+            None
+        }
+        "k2_attachrootcomponentto" => {
+            // AActor::K2_AttachRootComponentTo (ParentComponent, SocketName, AttachmentRule, bWeldSimulatedBodies) -> bool
+            if let (Some(child), Some(parent)) = (target, a(args, 0).as_object()) {
+                host.set_owner(child, parent);
+            }
+            Some(Value::Bool(target.is_some()))
+        }
+        "addmovementinput" => {
+            // APawn::AddMovementInput(WorldDirection, ScaleValue, bForce) accumulates pending input;
+            // applied directly to the bridged movement velocity (dir * scale, clamped).
+            if let Some(id) = target {
+                let dir = a(args, 0).as_vector();
+                let scale = a(args, 1).as_f32();
+                let mv = host.ensure_movement(id);
+                let add = Vec3::new(dir.x * scale, dir.y * scale, dir.z * scale);
+                let len = add.len();
+                let capped = if len > 2048.0 && len > 0.0 {
+                    Vec3::new(add.x * 2048.0 / len, add.y * 2048.0 / len, add.z * 2048.0 / len)
+                } else {
+                    add
+                };
+                mv.velocity.x += capped.x;
+                mv.velocity.y += capped.y;
+                mv.velocity.z += capped.z;
+            }
+            None
+        }
+        "addimpulse" => {
+            // UMovementComponent::AddImpulse(Impulse, bVelocityChange, bApplyImpulse...) (velocity-change form adds directly)
+            if let Some(id) = target {
+                let imp = a(args, 0).as_vector();
+                let mv = host.ensure_movement(id);
+                mv.velocity.x += imp.x;
+                mv.velocity.y += imp.y;
+                mv.velocity.z += imp.z;
+            }
+            None
+        }
+        "k2_moveupdatedcomponent" => {
+            // UMovementComponent::K2_MoveUpdatedComponent(Delta, NewRotation, BlockingHits&, bSweep) -> bool
+            let moved = target.is_some();
+            if let Some(id) = target {
+                let delta = a(args, 0).as_vector();
+                let cur = host.get_actor_location(id);
+                host.set_actor_location(id, Vec3::new(cur.x + delta.x, cur.y + delta.y, cur.z + delta.z));
+                host.set_actor_rotation(id, a(args, 1).as_rotator());
+            }
+            if args.len() > 2 {
+                args[2] = Value::Array(Vec::new());
+            }
+            Some(Value::Bool(moved))
+        }
+        "setcomponenttickenabled" => {
+            let enabled = a(args, 0).as_bool();
+            if let Some(id) = target {
+                let _ = host.set_property(id, "bCanEverTick", Value::Bool(enabled));
+            }
+            None
+        }
+        "isragdolled" => {
+            let rag = target.and_then(|id| host.get_property(id, "bIsRagdoll").ok()).is_some_and(|v| v.as_bool());
+            Some(Value::Bool(rag))
+        }
+        "setcollisionresponseset" => {
+            if let Some(id) = target {
+                let _ = host.set_property(id, "CollisionResponseSet", a(args, 0));
+            }
+            None
+        }
+        "setcustomdepthstencilvalue" => {
+            if let Some(id) = target {
+                let _ = host.set_property(id, "CustomDepthStencilValue", Value::Int(a(args, 0).as_i32()));
+            }
+            None
+        }
+        "setrendercustomdepth" => {
+            if let Some(id) = target {
+                let _ = host.set_property(id, "bRenderCustomDepth", Value::Bool(a(args, 0).as_bool()));
+            }
+            None
+        }
+        "getsocketbonename" => {
+            // USkinnedMeshComponent::GetSocketBoneName(SocketName) -> oldest: identity name when given, else None
+            let name = a(args, 0).as_str_value();
+            Some(Value::Name(if name.is_empty() { "None".into() } else { name }))
+        }
+        "setcapsulesize" => {
+            // UCapsuleComponent::SetCapsuleSize(Radius, HalfHeight, bUpdateOverlaps)
+            if let Some(id) = target {
+                let _ = host.set_property(id, "CapsuleRadius", Value::Float(a(args, 0).as_f32()));
+                let _ = host.set_property(id, "CapsuleHalfHeight", Value::Float(a(args, 1).as_f32()));
+            }
+            None
+        }
+        "setbeamsourcepoint" => {
+            if let Some(id) = target {
+                let _ = host.set_property(id, "BeamSourcePoint", a(args, 1));
+            }
+            None
+        }
+        "setbeamsourcestrength" | "setbeamsourcetangent" | "setbeamtargetstrength" => {
+            if let Some(id) = target {
+                let prop = match lower_name {
+                    "setbeamsourcestrength" => "BeamSourceStrength",
+                    "setbeamtargetstrength" => "BeamTargetStrength",
+                    _ => "BeamSourceTangent",
+                };
+                let _ = host.set_property(id, prop, a(args, 1));
+            }
+            None
+        }
+        "bpgetmultiuseentries" => {
+            // AActor native stub (no Blueprint override): echo the incoming ref array (stock zero-defaults keep it empty).
+            let entries = match a(args, 1) {
+                Value::Array(items) => items,
+                _ => Vec::new(),
+            };
+            if args.len() > 1 {
+                args[1] = Value::Array(entries.clone());
+            }
+            Some(Value::Array(entries))
+        }
+        "setoffsets" => {
+            // UCanvasPanelSlot::SetOffsets(Offsets) — stored on the widget object.
+            if let Some(id) = target {
+                let _ = host.set_property(id, "Offsets", a(args, 0));
             }
             None
         }

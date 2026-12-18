@@ -60,6 +60,7 @@ pub fn has(lower_name: &str) -> bool {
             | "spheretracesingle_new"
             | "spheretracemulti_new"
             | "spheretracesingleforobjects"
+            | "spheretracemultiforobjects"
             | "boxtracesingle"
             | "boxtracemultiforobjects"
             | "sphereoverlapactors_new"
@@ -79,6 +80,7 @@ pub fn has(lower_name: &str) -> bool {
             | "ischildofclasses"
             | "doesimplementinterface"
             | "stringreferencetoclass"
+            | "classtostringreference"
             | "classreftoobjectref"
             | "bploadclass"
             | "getobjectpathname"
@@ -630,7 +632,8 @@ pub fn call(
             }
             Some(Value::Bool(any))
         }
-        "spheretracesingle_new" | "spheretracemulti_new" | "spheretracesingleforobjects" => {
+        "spheretracesingle_new" | "spheretracemulti_new" | "spheretracesingleforobjects"
+        | "spheretracemultiforobjects" => {
             // (WorldContext, Start, End, Radius, TraceChannel/ObjectTypes, bTraceComplex, ActorsToIgnore, DrawDebugType, OutHit(s), bIgnoreSelf)
             let start = a(args, 1).as_vector();
             let end = a(args, 2).as_vector();
@@ -663,7 +666,7 @@ pub fn call(
                 perform_line_trace(host, start, end, chan, false, &ignore)
             };
             let hit_any = hit_opt.is_some();
-            if lower_name == "spheretracemulti_new" {
+            if lower_name == "spheretracemulti_new" || lower_name == "spheretracemultiforobjects" {
                 if args.len() > 8 {
                     args[8] = Value::Array(hit_opt.into_iter().collect());
                 }
@@ -959,6 +962,15 @@ pub fn call(
             let raw = a(args, 0).as_str_value();
             let cls = host.normalize_class_reference(&raw);
             Some(Value::Class(cls))
+        }
+        "classtostringreference" => {
+            // UVictoryCore::ClassToStringReference @ 0x1412a0?? (inverse of StringReferenceToClass): class value -> object-path string
+            let path = match a(args, 0) {
+                Value::Class(Some(c)) if !c.is_empty() => format!("/Script/ShooterGame.{c}"),
+                Value::Object(Some(id)) => host.get_object_path_name(id),
+                other => other.as_str_value(),
+            };
+            Some(Value::Str(path))
         }
         "classreftoobjectref" => {
             // UVictoryCore::execClassRefToObjectRef @ 0x14169... (returns class UObject ref)

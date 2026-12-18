@@ -67,6 +67,8 @@ pub fn has(lower_name: &str) -> bool {
             | "updateditem"
             | "getownerplayer"
             | "getweaponclipammo"
+            | "getitemstatvalues"
+            | "setitemstatvalues"
     )
 }
 
@@ -636,6 +638,38 @@ pub fn call(
                 .and_then(|id| host.get_class_name(id))
                 .unwrap_or_else(|| "PrimalItem".into());
             Some(Value::Str(name))
+        }
+        "getitemstatvalues" => {
+            // UPrimalItem::GetItemStatValues(OutValues&) — raw stat_values (GenericQuality..Hyperthermal) as floats.
+            let values: Vec<Value> = target
+                .and_then(|id| host.lookup_item(id))
+                .map_or_else(Vec::new, |it| it.stat_values.iter().map(|&v| Value::Float(f32::from(v))).collect());
+            if !args.is_empty() {
+                args[0] = Value::Array(values.clone());
+            }
+            Some(Value::Array(values))
+        }
+        "setitemstatvalues" => {
+            // UPrimalItem::SetItemStatValues(Values, b...) — writes back into the bridged inventory item.
+            let mut applied = false;
+            if let Some(id) = target
+                && let Some(&(inv_id, item_id)) = host.item_object_links.get(&id)
+                && let Value::Array(values) = a(args, 0)
+                && let Some(inv) = host.inventories.get_mut(&inv_id)
+            {
+                let item = inv
+                    .items
+                    .iter_mut()
+                    .chain(inv.equipped.iter_mut())
+                    .find(|it| it.id == item_id);
+                if let Some(it) = item {
+                    for (slot, v) in it.stat_values.iter_mut().zip(values.iter()) {
+                        *slot = v.as_f32().clamp(0.0, f32::from(u16::MAX)) as u16;
+                    }
+                    applied = true;
+                }
+            }
+            Some(Value::Bool(applied))
         }
         "removeitemfrominventory" => {
             if let Some(id) = target {

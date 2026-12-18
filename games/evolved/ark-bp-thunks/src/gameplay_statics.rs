@@ -53,6 +53,7 @@ pub fn has(lower_name: &str) -> bool {
             | "doesgameexist"
             | "loadgamefromslot"
             | "savegametoslot"
+            | "createsavegameobject"
             | "doessavegameexist"
     )
 }
@@ -190,6 +191,18 @@ pub fn call(
         "getcurrentlevelname" => Some(Value::Str(host.map_name.clone())),
         "getplatformname" => Some(Value::Str("Linux".into())),
         "doesgameexist" | "doessavegameexist" => Some(Value::Bool(false)),
+        "createsavegameobject" => {
+            // UGameplayStatics::CreateSaveGameObject(SaveGameClass) -> USaveGame* (fresh instance of the class CDO defaults)
+            let class_name = match a(args, 0) {
+                Value::Class(Some(c)) if !c.is_empty() => c,
+                other => {
+                    let s = other.as_str_value();
+                    if s.is_empty() { "SaveGame".to_string() } else { s }
+                }
+            };
+            let obj = host.spawn_actor_at(&class_name, Vec3::ZERO, _target);
+            Some(Value::Object(Some(obj)))
+        }
         "loadgamefromslot" => Some(Value::Object(None)),
         "savegametoslot" => Some(Value::Bool(true)),
 

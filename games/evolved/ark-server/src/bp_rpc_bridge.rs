@@ -684,4 +684,303 @@ impl BpRpcBridge {
             .call_by_name(bp_host, vm_target, func_name, &mut args.to_vec())
             .map_err(|e| e.to_string())
     }
+
+    /// Dispatches a cooked Blueprint custom event (any Blueprint function reached by
+    /// name, e.g. a mod's `CustomEvent`/timer callback entry point) on a world actor.
+    /// Unlike [`Self::dispatch_blueprint_rpc`] a native thunk with the same name does
+    /// not count as handled: the event must resolve to compiled Blueprint bytecode.
+    pub fn dispatch_custom_event(
+        &self,
+        world: &World,
+        bp_host: &mut ArkNativeHost,
+        target_actor: WorldObjectId,
+        event_name: &str,
+        args: &[VmValue],
+    ) -> Result<CallResult, String> {
+        register_bp_structs(bp_host);
+        let target_class = world_class_name(world, target_actor);
+        let vm_target = ensure_vm_object(bp_host, target_actor, &target_class);
+        if !resolve_blueprint(bp_host, vm_target, event_name) {
+            return Err(format!("no Blueprint custom event {event_name} on {target_class}"));
+        }
+        let bounded = self.bounded_vm_with_limit(self.vm.step_limit);
+        bounded
+            .call_by_name(bp_host, vm_target, event_name, &mut args.to_vec())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Executes `ReceiveBeginPlay` (then `BeginPlay`, then `BPServerInitialize`) for
+    /// every live world actor whose loaded Blueprint class implements one of those
+    /// events, binding a VM object for the actor first. Each actor runs under its own
+    /// step-limit gas cap and the whole sweep stops at `config.total_step_budget`, so
+    /// one broken mod Blueprint can never stall boot or the tick loop.
+    pub fn run_live_begin_play(
+        &self,
+        world: &World,
+        bp_host: &mut ArkNativeHost,
+        config: &BpTickConfig,
+    ) -> BpBootStats {
+        register_bp_structs(bp_host);
+        let missing_before = bp_host.missing_thunks().unique_count();
+        let mut stats = BpBootStats::default();
+        for (world_id, class_name) in live_world_actors(world) {
+            stats.actors_scanned += 1;
+            if stats.steps_used >= config.total_step_budget {
+                stats.budget_exhausted = true;
+                break;
+            }
+            if stats.attempted >= config.max_actors_per_tick as u64 && config.max_actors_per_tick > 0 {
+                stats.budget_exhausted = true;
+                break;
+            }
+            let vm_target = ensure_vm_object(bp_host, world_id, &class_name);
+            let Some(func) = find_blueprint_function(bp_host, vm_target, &BEGIN_PLAY_EVENTS) else {
+                continue;
+            };
+            let mut call_args = default_bp_args(&func);
+            let remaining = config.total_step_budget.saturating_sub(stats.steps_used);
+            let vm = self.bounded_vm_with_limit(config.per_actor_step_limit.min(remaining.max(1)));
+            bp_host.set_active_caller(Some(&format!("{class_name}::{}", func.name)), None);
+            let result = vm.exec_function(bp_host, vm_target, &func, &mut call_args);
+            bp_host.set_active_caller(None, None);
+            stats.attempted += 1;
+            match result {
+                Ok(r) => {
+                    stats.bp_boot_ok += 1;
+                    stats.steps_used = stats.steps_used.saturating_add(r.steps);
+                }
+                Err(VmError::StepLimitExceeded { .. }) => {
+                    stats.bp_boot_err += 1;
+                    stats.gas_exhausted += 1;
+                    stats.steps_used = stats.steps_used.saturating_add(config.per_actor_step_limit);
+                }
+                Err(_) => {
+                    stats.bp_boot_err += 1;
+                    stats.steps_used = stats.steps_used.saturating_add(1);
+                }
+            }
+        }
+        stats.missing_thunks = bp_host.missing_thunks().unique_count().saturating_sub(missing_before);
+        stats
+    }
+
+    /// Ticks every live world actor whose loaded Blueprint class implements
+    /// `ReceiveTick`, honouring per-actor `min_interval_seconds` throttling (tracked
+    /// on the VM object, so the cadence survives across calls) plus a per-actor gas
+    /// cap and a total step budget for the sweep. A runaway Blueprint loop is cut by
+    /// the gas cap and reported in `gas_exhausted`; it never hangs the server loop.
+    pub fn tick_live_bp_actors(
+        &self,
+        world: &World,
+        bp_host: &mut ArkNativeHost,
+        now_seconds: f64,
+        delta_seconds: f32,
+        config: &BpTickConfig,
+    ) -> BpTickStats {
+        register_bp_structs(bp_host);
+        bp_host.last_delta_seconds = delta_seconds;
+        let missing_before = bp_host.missing_thunks().unique_count();
+        let mut stats = BpTickStats::default();
+        for (world_id, class_name) in live_world_actors(world) {
+            stats.actors_scanned += 1;
+            if stats.steps_used >= config.total_step_budget {
+                stats.budget_exhausted = true;
+                break;
+            }
+            if config.max_actors_per_tick > 0 && stats.attempted >= config.max_actors_per_tick as u64 {
+                stats.budget_exhausted = true;
+                break;
+            }
+            let vm_target = ensure_vm_object(bp_host, world_id, &class_name);
+            let Some(func) = find_blueprint_function(bp_host, vm_target, &["ReceiveTick"]) else {
+                stats.skipped_no_tick += 1;
+                continue;
+            };
+            if config.min_interval_seconds > 0.0 {
+                let last = bp_host
+                    .memory
+                    .get_property(vm_target, BP_LAST_TICK_PROP)
+                    .map(|v| v.as_f64())
+                    .unwrap_or(f64::NEG_INFINITY);
+                if now_seconds - last < config.min_interval_seconds {
+                    stats.skipped_throttled += 1;
+                    continue;
+                }
+            }
+            let mut call_args = default_bp_args(&func);
+            if let Some(first) = call_args.first_mut() {
+                let first_is_delta = func
+                    .params
+                    .iter()
+                    .filter(|p| p.is_parm() && !p.is_return())
+                    .next()
+                    .is_some_and(|p| p.prop_class.eq_ignore_ascii_case("FloatProperty"));
+                if first_is_delta {
+                    *first = VmValue::Float(delta_seconds);
+                }
+            } else {
+                call_args.push(VmValue::Float(delta_seconds));
+            }
+            let remaining = config.total_step_budget.saturating_sub(stats.steps_used);
+            let vm = self.bounded_vm_with_limit(config.per_actor_step_limit.min(remaining.max(1)));
+            bp_host.set_active_caller(Some(&format!("{class_name}::{}", func.name)), None);
+            let result = vm.exec_function(bp_host, vm_target, &func, &mut call_args);
+            bp_host.set_active_caller(None, None);
+            let _ = bp_host
+                .memory
+                .set_property(vm_target, BP_LAST_TICK_PROP, VmValue::Double(now_seconds));
+            stats.attempted += 1;
+            match result {
+                Ok(r) => {
+                    stats.bp_tick_ok += 1;
+                    stats.steps_used = stats.steps_used.saturating_add(r.steps);
+                }
+                Err(VmError::StepLimitExceeded { .. }) => {
+                    stats.bp_tick_err += 1;
+                    stats.gas_exhausted += 1;
+                    stats.steps_used = stats.steps_used.saturating_add(config.per_actor_step_limit);
+                }
+                Err(_) => {
+                    stats.bp_tick_err += 1;
+                    stats.steps_used = stats.steps_used.saturating_add(1);
+                }
+            }
+        }
+        let flushed = bp_host.flush_pending_kill();
+        stats.pending_kill_flushed = flushed as u64;
+        stats.missing_thunks = bp_host.missing_thunks().unique_count().saturating_sub(missing_before);
+        stats
+    }
+
+    fn bounded_vm_with_limit(&self, limit: u64) -> Vm {
+        Vm { step_limit: limit.max(1), call_depth_limit: self.vm.call_depth_limit }
+    }
+}
+
+/// Boot-time Blueprint lifecycle events, in stock dispatch order.
+const BEGIN_PLAY_EVENTS: [&str; 3] = ["ReceiveBeginPlay", "BeginPlay", "BPServerInitialize"];
+/// VM-object property holding the last live-tick timestamp (seconds) for throttling.
+const BP_LAST_TICK_PROP: &str = "__BpLiveLastTickAt";
+
+/// Gas/budget configuration for live Blueprint BeginPlay/Tick sweeps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BpTickConfig {
+    /// Max bytecode steps one actor's Blueprint may execute per sweep (gas cap).
+    pub per_actor_step_limit: u64,
+    /// Max total bytecode steps across the whole sweep.
+    pub total_step_budget: u64,
+    /// Max actors actually executed per sweep (0 = unlimited).
+    pub max_actors_per_tick: usize,
+    /// Minimum seconds between ticks of the same actor (0 = every call).
+    pub min_interval_seconds: f64,
+}
+
+impl Default for BpTickConfig {
+    fn default() -> Self {
+        Self {
+            per_actor_step_limit: 100_000,
+            total_step_budget: 500_000,
+            max_actors_per_tick: 0,
+            min_interval_seconds: 0.0,
+        }
+    }
+}
+
+/// Outcome counters for one [`BpRpcBridge::run_live_begin_play`] sweep.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BpBootStats {
+    pub actors_scanned: usize,
+    pub attempted: u64,
+    pub bp_boot_ok: u64,
+    pub bp_boot_err: u64,
+    pub gas_exhausted: u64,
+    pub steps_used: u64,
+    pub budget_exhausted: bool,
+    pub missing_thunks: usize,
+}
+
+/// Outcome counters for one [`BpRpcBridge::tick_live_bp_actors`] sweep.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BpTickStats {
+    pub actors_scanned: usize,
+    pub attempted: u64,
+    pub bp_tick_ok: u64,
+    pub bp_tick_err: u64,
+    pub gas_exhausted: u64,
+    pub skipped_throttled: u64,
+    pub skipped_no_tick: u64,
+    pub steps_used: u64,
+    pub budget_exhausted: bool,
+    pub pending_kill_flushed: u64,
+    /// Distinct missing native thunks recorded during this sweep.
+    pub missing_thunks: usize,
+}
+
+/// Free-function form of [`BpRpcBridge::tick_live_bp_actors`] for callers that do not
+/// hold a bridge instance. Throttle state lives on each actor's VM object, so mixing
+/// the free function and the method form still honours the interval.
+pub fn tick_live_bp_actors(
+    world: &World,
+    bp_host: &mut ArkNativeHost,
+    now_seconds: f64,
+    delta_seconds: f32,
+    config: &BpTickConfig,
+) -> BpTickStats {
+    BpRpcBridge::new().tick_live_bp_actors(world, bp_host, now_seconds, delta_seconds, config)
+}
+
+fn live_world_actors(world: &World) -> Vec<(WorldObjectId, String)> {
+    let mut out = Vec::new();
+    for id in world.objects().iter_ids() {
+        if world.objects().is_alive(id) {
+            out.push((id, world_class_name(world, id)));
+        }
+    }
+    out
+}
+
+/// Finds the first compiled Blueprint function for `candidates` on the VM object's
+/// class chain (exactly like `gameplay_world::find_bp_class_function`, but local so
+/// the bridge stays usable with a bare `ArkNativeHost`).
+fn find_blueprint_function(
+    bp_host: &ArkNativeHost,
+    vm_target: VmObjectId,
+    candidates: &[&str],
+) -> Option<std::rc::Rc<ark_bpvm::CompiledFunction>> {
+    let class_name = bp_host.memory.get_class_name(vm_target)?;
+    let mut cur = Some(class_name.to_ascii_lowercase());
+    for _ in 0..64 {
+        let cls_key = cur?;
+        let def = bp_host.memory.classes.get(&cls_key)?;
+        for cand in candidates {
+            if let Some(f) = def.functions.get(&cand.to_ascii_lowercase()) {
+                return Some(std::rc::Rc::clone(f));
+            }
+        }
+        cur = def.super_class.as_ref().map(|s| s.to_ascii_lowercase());
+    }
+    None
+}
+
+fn default_bp_args(func: &ark_bpvm::CompiledFunction) -> Vec<VmValue> {
+    func.params
+        .iter()
+        .filter(|p| p.is_parm() && !p.is_return())
+        .map(|p| match p.prop_class.as_str() {
+            "BoolProperty" => VmValue::Bool(false),
+            "ByteProperty" => VmValue::Byte(0),
+            "IntProperty" | "Int8Property" | "Int16Property" | "UInt16Property" | "UInt32Property" => {
+                VmValue::Int(0)
+            }
+            "Int64Property" | "UInt64Property" => VmValue::Int64(0),
+            "FloatProperty" => VmValue::Float(0.0),
+            "DoubleProperty" => VmValue::Double(0.0),
+            "StrProperty" => VmValue::Str(String::new()),
+            "NameProperty" => VmValue::Name("None".into()),
+            "ArrayProperty" => VmValue::Array(Vec::new()),
+            "ObjectProperty" | "WeakObjectProperty" => VmValue::Object(None),
+            "ClassProperty" => VmValue::Class(None),
+            _ => VmValue::None,
+        })
+        .collect()
 }
