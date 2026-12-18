@@ -11,6 +11,8 @@ import {
   acquireRigLeaseOrWait,
   checkSlot2Ram,
   checkSlot2Room,
+  checkSlotRam,
+  checkSlotRoom,
   DEFAULT_LEASE_TTL_S,
   detectRigSlot,
   findReapableTestmaps,
@@ -25,6 +27,7 @@ import {
   linkStreamCache,
   MAX_LEASE_TTL_S,
   planTestmapUp,
+  RIG_SLOTS,
   readLease,
   recordTestmapLease,
   slotPaths,
@@ -184,20 +187,32 @@ describe("Stage 73: rig slot leases, takeover, two slots and RAM guard", () => {
       });
       expect(l2.slot).toBe("rig-2");
 
-      // A third worker sees both slots busy with both held-by messages.
+      // A third worker takes rig-3 when room covers the two leased-not-running slots (3 x 8 GiB <= 32 GiB).
+      const l3 = acquireRigLease("worker-c", 1800, {
+        home,
+        pid: process.pid,
+        branch: "t3/inworld",
+        now: () => t0 + 20_000,
+        freeRamGiB: () => 32,
+        log: () => {},
+      });
+      expect(l3.slot).toBe("rig-3");
+
+      // A fourth worker sees all three slots busy with all three held-by messages.
       expect(() =>
-        acquireRigLease("worker-c", 1800, {
+        acquireRigLease("worker-d", 1800, {
           home,
           pid: process.pid,
-          branch: "t3/inworld",
-          now: () => t0 + 20_000,
+          branch: "t3/fourth",
+          now: () => t0 + 30_000,
           freeRamGiB: () => 32,
           log: () => {},
         }),
-      ).toThrow(/held by worker-a \(t3\/fps-cap\).*held by worker-b \(t3\/launch\)/);
+      ).toThrow(/held by worker-a \(t3\/fps-cap\).*held by worker-b \(t3\/launch\).*held by worker-c \(t3\/inworld\)/);
 
       l1.release();
       l2.release();
+      l3.release();
       expect(readLease("rig-1", home)).toBeNull();
       expect(readLease("rig-2", home)).toBeNull();
     } finally {
@@ -644,6 +659,79 @@ describe("Stage 73: testmap leases, reaping, host timer and openark ps", () => {
       expect(json.testmaps.find((t) => t.name === "par-smoke")?.owner).toBe("parity-worker");
       expect(formatHeldMessage(lease.record)).toContain("held by fps-worker (t3/agent-fps-cap) since");
       lease.release();
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe("three rig slots: slot list, desktops and N-slot room math", () => {
+  const running = (slot: (typeof RIG_SLOTS)[number]) => ({ slot, running: true, leased: true });
+  const leasedIdle = (slot: (typeof RIG_SLOTS)[number]) => ({ slot, running: false, leased: true });
+  const free = (slot: (typeof RIG_SLOTS)[number]) => ({ slot, running: false, leased: false });
+
+  test("RIG_SLOTS is rig-1, rig-2, rig-3 with distinct desktops and rig-3 path detection", () => {
+    expect(RIG_SLOTS).toEqual(["rig-1", "rig-2", "rig-3"]);
+    const { home, cleanup } = makeTempRig();
+    try {
+      expect(slotPaths("rig-1", home).desktop).toBe("openark-accept");
+      expect(slotPaths("rig-2", home).desktop).toBe("openark-accept-2");
+      expect(slotPaths("rig-3", home).desktop).toBe("openark-accept-3");
+      expect(detectRigSlot(join(slotPaths("rig-3", home).win64, "ShooterGame.exe"), home)).toBe("rig-3");
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("rig-3 beside two running slots needs one ARK's worth (8 GiB / 2560 MiB)", () => {
+    const others = [running("rig-1"), running("rig-2")];
+    expect(checkSlotRoom(20, 4200, "rig-3", others).ok).toBe(true);
+    expect(checkSlotRoom(8, 2560, "rig-3", others).ok).toBe(true);
+    expect(checkSlotRoom(7.9, 8000, "rig-3", others).ok).toBe(false);
+    expect(checkSlotRoom(8, 2559, "rig-3", others).ok).toBe(false);
+    expect(checkSlotRam(8, "rig-3", others)).toEqual({ ok: true, requiredGiB: 8 });
+  });
+
+  test("rig-3 beside one running + one leased-not-started slot needs two ARKs' worth (16 GiB / 5120 MiB)", () => {
+    const others = [running("rig-1"), leasedIdle("rig-2")];
+    expect(checkSlotRoom(16, 5120, "rig-3", others).ok).toBe(true);
+    expect(checkSlotRoom(15.9, 8000, "rig-3", others).reason).toContain("need >= 16 GiB for rig-3 while rig-2 is leased");
+    expect(checkSlotRoom(24, 5119, "rig-3", others).ok).toBe(false);
+  });
+
+  test("rig-3 beside two leased-not-started slots needs three ARKs' worth (24 GiB / 7680 MiB), failing closed", () => {
+    const others = [leasedIdle("rig-1"), leasedIdle("rig-2")];
+    expect(checkSlotRoom(24, 7680, "rig-3", others).ok).toBe(true);
+    expect(checkSlotRoom(23.9, 9000, "rig-3", others).reason).toContain("while rig-1, rig-2 are leased");
+    expect(checkSlotRoom(30, 7679, "rig-3", others).ok).toBe(false);
+    // Non-finite RAM fails closed; unknown VRAM (null) skips only the VRAM leg.
+    expect(checkSlotRam(Number.NaN, "rig-3", others).ok).toBe(false);
+    expect(checkSlotRoom(24, null, "rig-3", others).ok).toBe(true);
+    expect(checkSlotRoom(20, null, "rig-3", others).ok).toBe(false);
+  });
+
+  test("unleased other slots reserve nothing, whoever they are", () => {
+    expect(checkSlotRoom(8, 2560, "rig-2", [free("rig-1"), free("rig-3")]).ok).toBe(true);
+    expect(checkSlotRoom(8, 2560, "rig-1", [running("rig-2"), running("rig-3")]).ok).toBe(true);
+  });
+
+  test("session any picks the first free slot with room, and fails closed without room for rig-3", () => {
+    const { home, cleanup } = makeTempRig();
+    try {
+      const quietOpts = { home, pid: process.pid, log: () => {} };
+      const a = acquireRigLease("a", 1800, { ...quietOpts, slot: "rig-1", only: true });
+      const b = acquireRigLease("b", 1800, { ...quietOpts, slot: "rig-2", only: true });
+      // Both others leased but not started: rig-3 needs 24 GiB, so 16 GiB free refuses (no lease written).
+      expect(() =>
+        acquireRigLease("c", 1800, { ...quietOpts, freeRamGiB: () => 16, freeVramMiB: () => 9000, slotRunning: () => false }),
+      ).toThrow(/rig-3 unavailable: only 16\.0 GiB RAM free \(need >= 24 GiB for rig-3 while rig-1, rig-2 are leased\)/);
+      expect(readLease("rig-3", home)).toBeNull();
+      // Both others running: their room is already spent, so rig-3 needs just one ARK's worth.
+      const c = acquireRigLease("c", 1800, { ...quietOpts, freeRamGiB: () => 20, freeVramMiB: () => 4200, slotRunning: () => true });
+      expect(c.slot).toBe("rig-3");
+      a.release();
+      b.release();
+      c.release();
     } finally {
       cleanup();
     }

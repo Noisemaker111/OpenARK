@@ -1,4 +1,4 @@
-// Composable, event-driven rig play scripts: `bun tools/accept/rig.ts play [--slot rig-1|rig-2] [--owner <who>]
+// Composable, event-driven rig play scripts: `bun tools/accept/rig.ts play [--slot rig-1|rig-2|rig-3] [--owner <who>]
 // [--fps <N>] [--password <pw>] [--dry-run] [--json] <step>...` (Stage 124).
 //
 // One command replaces hand-rolled keepalive daemons and chained one-off `game` calls: steps run in order
@@ -8,8 +8,10 @@
 // watches for the client leaving the world (or the server session changing) and returning, then reports the exact
 // 3D delta in cm and the reconnect time. This module never launches ShooterGame.exe; the runner is injected.
 
-export type PlaySlot = "rig-1" | "rig-2";
-export const PLAY_SLOTS: PlaySlot[] = ["rig-1", "rig-2"];
+import { RIG_SLOTS, type RigSlotName } from "./lease.ts";
+
+export type PlaySlot = RigSlotName;
+export const PLAY_SLOTS: PlaySlot[] = [...RIG_SLOTS];
 export const DEFAULT_PLAY_FPS = 60;
 export const DEFAULT_RECONNECT_TIMEOUT_S = 90;
 export const DIRECTIONS = ["forward", "back", "left", "right"] as const;

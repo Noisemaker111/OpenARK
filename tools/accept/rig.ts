@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // 4thwall check: this PC — drives this PC's rig ARK clients and local scratch servers; compute must never move it.
-// The accept rig: two leased ARK slots (`rig-1`, `rig-2`) only agents use, safe to start and kill while Jon plays his own.
+// The accept rig: three leased ARK slots (`rig-1`, `rig-2`, `rig-3`) only agents use, safe to start and kill while Jon plays his own.
 //
-//   bun tools/accept/rig.ts prepare [--refresh] [--slot rig-1|rig-2]
+//   bun tools/accept/rig.ts prepare [--refresh] [--slot rig-1|rig-2|rig-3]
 //   bun tools/accept/rig.ts install [--owner <who>] [--ttl <sec>] [--slot <slot>] [--wait]
 //   bun tools/accept/rig.ts up [--owner <who>] [--ttl <sec>] [--slot <slot>] [--wait] [--timeout <sec>]
 //   bun tools/accept/rig.ts down [--slot <slot>] [--owner <who>]
@@ -12,19 +12,19 @@
 //   bun tools/accept/rig.ts status [--json]
 //
 // Isolation & lease rules (Stage 73):
-// - Slots: %LOCALAPPDATA%\OpenARK-accept\rig-1 and rig-2 (OPENARK_ACCEPT_RIG moves it). Each slot has its own
-//   ARK (Stream) copy, appdata, saves, logs, payload, loader, rig.json and lease.json. Both slots share the
+// - Slots: %LOCALAPPDATA%\OpenARK-accept\rig-1, rig-2 and rig-3 (OPENARK_ACCEPT_RIG moves it). Each slot has its own
+//   ARK (Stream) copy, appdata, saves, logs, payload, loader, rig.json and lease.json. All slots share the
 //   read-only stream cache copy (%LOCALAPPDATA%\OpenARK-accept\stream-cache) by directory junction (or hardlink);
 //   Jon's Tiny is only ever read.
 // - Lease: every launch (`up`), stage (`install`/`stagePair`) and stop (`down`) requires an active, unexpired
 //   RigLease from `acquire(owner, ttl)` (default 30 min, max 2 h — no forever-hold API exists). A dead pid or
 //   expired lease is taken over and logged. A second caller gets `held by <owner> (<branch>) since <t>, free at <t>`
-//   and takes slot 2 (when free RAM allows) or waits by event (`--wait`).
+//   and takes the next free slot (when free RAM/VRAM allow, see `checkSlotRoom`) or waits by event (`--wait`).
 // - Staging: always writes loader (d3d11.dll) + signed payload + manifest as one matched pair from one build,
 //   stamped into lease.json (lone loader or lone payload is refused).
-// - Screen: slot 1 uses hidden desktop `openark-accept`, slot 2 uses `openark-accept-2`.
-// - GPU/RAM: refuses to start under RIG_MIN_VRAM_MIB free VRAM or RIG_MIN_RAM_GIB free RAM; slot 2 only opens
-//   when free RAM and VRAM cover both slots (~6-8 GiB per ARK).
+// - Screen: slot 1 uses hidden desktop `openark-accept`, slot 2 `openark-accept-2`, slot 3 `openark-accept-3`.
+// - GPU/RAM: refuses to start under RIG_MIN_VRAM_MIB free VRAM or RIG_MIN_RAM_GIB free RAM; an extra slot only
+//   opens when free RAM and VRAM cover it plus every leased-not-running slot (~6-8 GiB per ARK).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -32,6 +32,8 @@ import {
   acquireRigLeaseOrWait,
   allSlotPaths,
   checkSlot2Ram,
+  checkSlotRam,
+  checkSlotRoom,
   currentBranch,
   DEFAULT_LEASE_TTL_S,
   defaultRigHome,
@@ -68,6 +70,7 @@ import {
   type RigLease,
   type RigSlotName,
   type SlotPaths,
+  type SlotRoomOther,
   type StagePairInput,
 } from "./lease.ts";
 import { assertJoinable, ensureSlotIdentity, goldbergSteamId, testmapJoin } from "./identity.ts";
@@ -85,6 +88,8 @@ import {
 export {
   allSlotPaths,
   checkSlot2Ram,
+  checkSlotRam,
+  checkSlotRoom,
   currentBranch,
   DEFAULT_LEASE_TTL_S,
   detectRigSlot,
@@ -117,6 +122,7 @@ export {
   type RigLease,
   type RigSlotName,
   type SlotPaths,
+  type SlotRoomOther,
   type StagePairInput,
 };
 
@@ -246,7 +252,7 @@ function ensureSharedStreamCache(srcTiny: string, home: string, refresh: boolean
   return dst;
 }
 
-/** Prepare one rig slot (`rig-1` or `rig-2`), linking the shared read-only stream cache by junction/hardlink. */
+/** Prepare one rig slot (any of `RIG_SLOTS`), linking the shared read-only stream cache by junction/hardlink. */
 export function prepareSlot(slot: RigSlotName, refresh = false, opts: { srcTiny?: string; home?: string } = {}): SlotPaths {
   const home = opts.home ?? rigHome;
   const src = opts.srcTiny ?? jonTiny();
@@ -277,7 +283,7 @@ export function prepareSlot(slot: RigSlotName, refresh = false, opts: { srcTiny?
   return sp;
 }
 
-/** Prepare one slot (when specified) or both rig slots (`rig-1` and `rig-2`). */
+/** Prepare one slot (when specified) or every rig slot (`RIG_SLOTS`). */
 export function prepare(refresh = false, slot?: RigSlotName): void {
   const src = jonTiny();
   const targets = slot ? [slot] : RIG_SLOTS;
@@ -443,7 +449,7 @@ function stopSlotPidDirect(slot: RigSlotName, pid: number): void {
 
 /**
  * Acquire a rig slot lease with a bounded TTL (default 30 min, max 2 h).
- * Picks `rig-1` first, then `rig-2` when free RAM allows. No forever-hold API exists.
+ * Picks the first free slot with room (`rig-1`, then `rig-2`, then `rig-3`). No forever-hold API exists.
  */
 export function acquire(owner: string, ttlS: number = DEFAULT_LEASE_TTL_S, opts: AcquireOpts = {}): RigLease {
   return acquireRigLease(owner, ttlS, {
@@ -663,7 +669,7 @@ export function rigLog(slot: RigSlotName = "rig-1"): string {
 // ---------- CLI ----------
 
 const USAGE = `usage: bun tools/accept/rig.ts <verb> [flags]
-  session <rig-1|rig-2|any> --owner <who> [--only] [--ttl <s>] [--wait-timeout <s>]
+  session <rig-1|rig-2|rig-3|any> --owner <who> [--only] [--ttl <s>] [--wait-timeout <s>]
                        one lease for <who> across every later rig.ts call until \`down\`/\`release\` (waits, printing the holder each minute)
   install [--owner <who>] [--ref <sha>]          build + stage OpenARK.exe, loader + payload (--ref: payload + loader from that commit)
   up [--owner <who>] [--map <Map>] [--mods <ids>] [--opt K=V]... [--timeout <s>]
@@ -681,7 +687,7 @@ const USAGE = `usage: bun tools/accept/rig.ts <verb> [flags]
                        wait-reconnect[:<sec>]); fail-fast with a per-step timing table (never launches the game)
   acquire [--owner <who>] [--wait] [--json]      one-shot lease held by --holder-pid (prefer \`session\`)
   status [--json] | paths | prepare [--refresh]
-  common: --slot <rig-1|rig-2> is a preference (falls back to the free slot unless --only); --owner defaults to $OPENARK_OWNER or the branch`;
+  common: --slot <rig-1|rig-2|rig-3> is a preference (falls back to the first free slot with room unless --only); --owner defaults to $OPENARK_OWNER or the branch`;
 
 function parseCliOpts(rest: string[]) {
   const get = (flag: string): string | undefined => {
@@ -799,7 +805,7 @@ async function main(argv: string[]): Promise<number> {
     case "session": {
       const want = rest[0] && !rest[0].startsWith("--") ? rest[0] : "any";
       const o = parseCliOpts(want === rest[0] ? rest.slice(1) : rest);
-      if (want !== "any" && !RIG_SLOTS.includes(want as RigSlotName)) throw new Error(`session takes rig-1, rig-2 or any (got ${want})`);
+      if (want !== "any" && !RIG_SLOTS.includes(want as RigSlotName)) throw new Error(`session takes ${RIG_SLOTS.join(", ")} or any (got ${want})`);
       const slot = want === "any" ? o.slot : (want as RigSlotName);
       const lease = ensureHolder(await acquireOrWait(o.owner, o.ttlS, { slot, only: o.only, session: true, wait: true, waitTimeoutS: o.waitTimeoutS }));
       const ready = existsSync(join(lease.paths.win64, "ShooterGame.exe"));

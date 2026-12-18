@@ -5,8 +5,9 @@
 //   No API returns the rig without a TTL; an unref'd expiry timer stops the slot's ARK if a holder hangs.
 // - Lease state lives in <rigHome>/<slot>/lease.json ({slot, owner, pid, branch, since, expires, build?}).
 //   A lease is held while `isPidAlive(pid)` AND `now < expires`; dead pids or expired leases are taken over (logged).
-// - Second callers get `"held by <owner> (<branch>) since <t>, free at <t>"`, and either take slot 2 (when RAM allows)
-//   or wait by event (fs.watch on lease dir + OS Wait-Process handle on holder pids + expiry timer; zero polling).
+// - Second callers get `"held by <owner> (<branch>) since <t>, free at <t>"`, and either take the next free slot
+//   (when RAM/VRAM allow, see checkSlotRoom) or wait by event (fs.watch on lease dir + OS Wait-Process handle on
+//   holder pids + expiry timer; zero polling).
 // - Staging into a rig slot ALWAYS writes loader (d3d11.dll) + signed payload + manifest as one matched pair
 //   from one build directory, and stamps the pair into lease.json (lone loader or lone payload is refused).
 // - Testmap leases live in <rigHome>/testmaps/<name>.json with the same owner/branch/since/expires model.
@@ -39,7 +40,7 @@ export {
   type TestmapUpPlan,
 } from "./testmap-lease.ts";
 
-export const RIG_SLOTS = ["rig-1", "rig-2"] as const;
+export const RIG_SLOTS = ["rig-1", "rig-2", "rig-3"] as const;
 export type RigSlotName = (typeof RIG_SLOTS)[number];
 
 /** Default rig lease TTL: 30 minutes. */
@@ -104,6 +105,7 @@ export interface SlotLeaseInfo {
 
 export class LeaseHeldError extends Error {
   readonly holders: LeaseRecord[];
+  /** Why an extra slot was refused for lack of room (kept name from the two-slot era). */
   readonly slot2BlockedReason?: string;
   constructor(message: string, holders: LeaseRecord[], slot2BlockedReason?: string) {
     super(message);
@@ -154,7 +156,7 @@ export function slotPaths(slot: RigSlotName, home: string = defaultRigHome()): S
     claimFile: join(slotHome, "lease.claim"),
     stateFile: join(slotHome, "rig.json"),
     logFile: join(win64, "ark-render.log"),
-    desktop: slot === "rig-1" ? "openark-accept" : "openark-accept-2",
+    desktop: slot === "rig-1" ? "openark-accept" : `openark-accept-${RIG_SLOTS.indexOf(slot) + 1}`,
   };
 }
 
@@ -256,40 +258,81 @@ export function leaseStatus(
   return "active";
 }
 
+/** Another slot's claim on future room when deciding whether `target` may also start. */
+export interface SlotRoomOther {
+  slot: RigSlotName;
+  /** Its ARK is running: already subtracted from the free RAM/VRAM numbers, so it reserves nothing more. */
+  running: boolean;
+  /** It holds an active lease: a not-yet-started ARK there still needs one ARK's worth reserved. */
+  leased: boolean;
+}
+
+function reservedSuffix(others: readonly SlotRoomOther[]): string {
+  const names = others.filter((o) => o.leased && !o.running).map((o) => o.slot);
+  if (!names.length) return "";
+  return names.length === 1 ? ` while ${names[0]} is leased` : ` while ${names.join(", ")} are leased`;
+}
+
+/** How many ARKs the free numbers must still cover: the candidate plus every leased-not-running other slot. */
+export function slotRoomArkCount(others: readonly SlotRoomOther[]): number {
+  return 1 + others.filter((o) => o.leased && !o.running).length;
+}
+
 /**
- * Room for slot 2 next to Jon's ARK and rig-1. RAM and VRAM: a running rig-1 ARK is already subtracted from the
- * free numbers, so slot 2 needs one ARK's worth; a leased rig-1 that has not started yet reserves room for both.
- * Dec 14: rig-2 checked RAM only, then started into 2.5 GB free VRAM and failed 4 of 5 scenarios instead of waiting.
+ * RAM guard for taking `target` beside the other slots: each ARK uses ~6-8 GiB.
+ * A running other slot is already subtracted from `freeRamGiB`, so it reserves nothing; a leased
+ * other slot whose ARK has not started yet reserves one ARK's worth each, on top of the candidate.
+ * Fails closed on non-finite free RAM.
  */
-export function checkSlot2Room(freeRamGiB: number, freeVramMiB: number | null, slot1Running: boolean): { ok: boolean; reason?: string } {
-  const ram = checkSlot2Ram(freeRamGiB, slot1Running);
+export function checkSlotRam(
+  freeRamGiB: number,
+  target: RigSlotName,
+  others: readonly SlotRoomOther[],
+  minPerArkGiB: number = RIG_MIN_RAM_GIB,
+): { ok: boolean; requiredGiB: number; reason?: string } {
+  const requiredGiB = minPerArkGiB * slotRoomArkCount(others);
+  if (!Number.isFinite(freeRamGiB) || freeRamGiB < requiredGiB) {
+    return {
+      ok: false,
+      requiredGiB,
+      reason: `only ${Number.isFinite(freeRamGiB) ? freeRamGiB.toFixed(1) : "?"} GiB RAM free (need >= ${requiredGiB} GiB for ${target}${reservedSuffix(others)})`,
+    };
+  }
+  return { ok: true, requiredGiB };
+}
+
+/**
+ * Room (RAM + VRAM) for `target` next to the other slots, Jon's ARK included in the free numbers.
+ * Dec 14: rig-2 checked RAM only, then started into 2.5 GB free VRAM and failed 4 of 5 scenarios instead of waiting.
+ * A null VRAM reading (no nvidia-smi answer) skips only the VRAM leg; RAM still fails closed.
+ */
+export function checkSlotRoom(
+  freeRamGiB: number,
+  freeVramMiB: number | null,
+  target: RigSlotName,
+  others: readonly SlotRoomOther[],
+): { ok: boolean; reason?: string } {
+  const ram = checkSlotRam(freeRamGiB, target, others);
   if (!ram.ok) return ram;
-  const needVram = slot1Running ? RIG_MIN_VRAM_MIB : RIG_MIN_VRAM_MIB * 2;
-  if (freeVramMiB !== null && freeVramMiB < needVram) {
-    return { ok: false, reason: `only ${freeVramMiB} MiB VRAM free (need >= ${needVram} MiB for rig-2${slot1Running ? "" : " while rig-1 is leased"})` };
+  const needVram = RIG_MIN_VRAM_MIB * slotRoomArkCount(others);
+  if (freeVramMiB !== null && !(freeVramMiB >= needVram)) {
+    return { ok: false, reason: `only ${freeVramMiB} MiB VRAM free (need >= ${needVram} MiB for ${target}${reservedSuffix(others)})` };
   }
   return { ok: true };
 }
 
-/**
- * RAM guard for slot 2: each ARK uses ~6-8 GiB.
- * - If slot 1's ARK is already running, its RAM is already subtracted from `freeRamGiB`, so slot 2 needs >= 8 GiB.
- * - If slot 1 is leased but its ARK has not started yet, reserve room for both ARKs (>= 16 GiB).
- */
+/** Slot-2 RAM guard (kept for existing callers): rig-2 beside a leased rig-1. */
 export function checkSlot2Ram(
   freeRamGiB: number,
   slot1Running: boolean,
   minPerArkGiB: number = RIG_MIN_RAM_GIB,
 ): { ok: boolean; requiredGiB: number; reason?: string } {
-  const requiredGiB = slot1Running ? minPerArkGiB : minPerArkGiB * 2;
-  if (!Number.isFinite(freeRamGiB) || freeRamGiB < requiredGiB) {
-    return {
-      ok: false,
-      requiredGiB,
-      reason: `only ${Number.isFinite(freeRamGiB) ? freeRamGiB.toFixed(1) : "?"} GiB RAM free (need >= ${requiredGiB} GiB for rig-2${slot1Running ? "" : " while rig-1 is leased"})`,
-    };
-  }
-  return { ok: true, requiredGiB };
+  return checkSlotRam(freeRamGiB, "rig-2", [{ slot: "rig-1", running: slot1Running, leased: true }], minPerArkGiB);
+}
+
+/** Slot-2 room guard (kept for existing callers): rig-2 beside a leased rig-1. */
+export function checkSlot2Room(freeRamGiB: number, freeVramMiB: number | null, slot1Running: boolean): { ok: boolean; reason?: string } {
+  return checkSlotRoom(freeRamGiB, freeVramMiB, "rig-2", [{ slot: "rig-1", running: slot1Running, leased: true }]);
 }
 
 function writeJsonAtomic(filePath: string, data: unknown): void {
@@ -607,7 +650,10 @@ function tryAcquireSlot(
 
 /**
  * Acquire a rig slot lease with a mandatory bounded TTL (default 30 min, max 2 h).
- * Picks `rig-1` first, then `rig-2` when free RAM allows. Throws LeaseHeldError if busy.
+ * Picks the first free slot with room: `rig-1`, then `rig-2`, then `rig-3` (a preferred `--slot`
+ * goes first, then the rest in order, unless `--only`). An extra slot is taken only when free RAM
+ * and VRAM cover it plus every leased-not-running slot beside it (fail closed, see `checkSlotRoom`).
+ * Throws LeaseHeldError if every slot is busy or roomless.
  */
 export function acquireRigLease(owner: string, ttlS: number = DEFAULT_LEASE_TTL_S, opts: AcquireOpts = {}): RigLease {
   if (!owner || !owner.trim()) throw new Error("lease owner must be non-empty");
@@ -630,64 +676,49 @@ export function acquireRigLease(owner: string, ttlS: number = DEFAULT_LEASE_TTL_
     }
   }
 
-  let rig2Blocked: string | undefined;
-  if (opts.slot === "rig-2") {
-    // Preferred rig-2: needs room next to a leased rig-1; otherwise (unless --only) the normal rig-1-first order.
-    let blocked: string | undefined;
-    if (opts.freeRamGiB && leaseStatus(readLease("rig-1", home), now(), alive) === "active") {
-      const ram = checkSlot2Room(opts.freeRamGiB(), opts.freeVramMiB?.() ?? null, opts.slotRunning?.("rig-1") ?? false);
-      if (!ram.ok) blocked = ram.reason;
-    }
-    if (!blocked) {
-      const r = tryAcquireSlot("rig-2", who, validTtl, common);
-      if (r.ok) return r.lease;
-      if (opts.only) throw new LeaseHeldError(formatHeldMessage(r.holder), [r.holder]);
-      const r1 = tryAcquireSlot("rig-1", who, validTtl, common);
-      if (r1.ok) {
-        log(`rig-2 busy (${r.holder.owner}); took rig-1 for ${who} (pass --only to wait for rig-2)`);
-        return r1.lease;
+  const order: RigSlotName[] = opts.only && opts.slot
+    ? [opts.slot]
+    : opts.slot
+      ? [opts.slot, ...RIG_SLOTS.filter((s) => s !== opts.slot)]
+      : [...RIG_SLOTS];
+
+  const holders: LeaseRecord[] = [];
+  const blocked: { slot: RigSlotName; reason: string }[] = [];
+  for (const slot of order) {
+    if (opts.freeRamGiB) {
+      const others: SlotRoomOther[] = RIG_SLOTS.filter((s) => s !== slot).map((s) => ({
+        slot: s,
+        leased: leaseStatus(readLease(s, home), now(), alive) === "active",
+        running: opts.slotRunning?.(s) ?? false,
+      }));
+      const room = checkSlotRoom(opts.freeRamGiB(), opts.freeVramMiB?.() ?? null, slot, others);
+      if (!room.ok) {
+        const reason = room.reason!;
+        blocked.push({ slot, reason });
+        const held = readLease(slot, home);
+        if (held && leaseStatus(held, now(), alive) === "active" && !holders.includes(held)) holders.push(held);
+        if (opts.only) throw new LeaseHeldError(`cannot use ${slot}: ${reason}`, holders, reason);
+        log(`${slot} unavailable (${reason}); trying next slot for ${who}`);
+        continue;
       }
-      throw new LeaseHeldError(`all rig slots busy: ${formatHeldMessage(r1.holder)}; ${formatHeldMessage(r.holder)}`, [r1.holder, r.holder]);
     }
-    if (opts.only) throw new LeaseHeldError(`cannot use rig-2: ${blocked}`, [], blocked);
-    log(`rig-2 unavailable (${blocked}); trying rig-1 for ${who}`);
-    rig2Blocked = blocked;
-  }
-  if (opts.slot === "rig-1" && opts.only) {
-    const r = tryAcquireSlot("rig-1", who, validTtl, common);
-    if (r.ok) return r.lease;
-    throw new LeaseHeldError(formatHeldMessage(r.holder), [r.holder]);
-  }
-
-  // Try rig-1 first.
-  const r1 = tryAcquireSlot("rig-1", owner.trim(), validTtl, common);
-  if (r1.ok) return r1.lease;
-  if (rig2Blocked) throw new LeaseHeldError(`${formatHeldMessage(r1.holder)} (rig-2 unavailable: ${rig2Blocked})`, [r1.holder], rig2Blocked);
-
-  // rig-1 is actively held: check RAM and VRAM before touching rig-2.
-  let slot2BlockedReason: string | undefined;
-  if (opts.freeRamGiB) {
-    const ram = checkSlot2Room(opts.freeRamGiB(), opts.freeVramMiB?.() ?? null, opts.slotRunning?.("rig-1") ?? false);
-    if (!ram.ok) {
-      slot2BlockedReason = ram.reason;
-      throw new LeaseHeldError(
-        `${formatHeldMessage(r1.holder)} (rig-2 unavailable: ${ram.reason})`,
-        [r1.holder],
-        slot2BlockedReason,
-      );
+    const r = tryAcquireSlot(slot, who, validTtl, common);
+    if (r.ok) {
+      if (holders.length) log(`${holders.map((h) => `${h.slot} busy (${h.owner})`).join("; ")}; acquired ${slot} for ${who}`);
+      return r.lease;
     }
+    holders.push(r.holder);
   }
 
-  const r2 = tryAcquireSlot("rig-2", owner.trim(), validTtl, common);
-  if (r2.ok) {
-    log(`rig-1 busy (${r1.holder.owner}); acquired rig-2 for ${owner.trim()}`);
-    return r2.lease;
+  if (blocked.length) {
+    const heldText = holders.map(formatHeldMessage).join("; ");
+    throw new LeaseHeldError(
+      `${heldText ? `${heldText} ` : ""}(${blocked.map((b) => `${b.slot} unavailable: ${b.reason}`).join("; ")})`,
+      holders,
+      blocked[0]!.reason,
+    );
   }
-
-  throw new LeaseHeldError(
-    `all rig slots busy: ${formatHeldMessage(r1.holder)}; ${formatHeldMessage(r2.holder)}`,
-    [r1.holder, r2.holder],
-  );
+  throw new LeaseHeldError(`all rig slots busy: ${holders.map(formatHeldMessage).join("; ")}`, holders);
 }
 
 /** Wait until a lease file changes, any holder pid exits (OS Wait-Process handle), or earliest expiry arrives. */

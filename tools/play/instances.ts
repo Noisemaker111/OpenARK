@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// instances.ts — `openark ps`: show every rig slot (`rig-1`, `rig-2`) with its lease owner,
+// instances.ts — `openark ps`: show every rig slot (`rig-1`, `rig-2`, `rig-3`) with its lease owner,
 // branch, age, expiry and staged build pair, every running ARK on this PC (jon|rig|bench),
 // and every VPS testmap with its owner, age and expiry.
 import { existsSync } from "node:fs";
@@ -88,7 +88,7 @@ export interface PsSnapshot {
 }
 
 const PS_HELP = `openark ps [--json] [--no-vps]
-  List rig slots (rig-1, rig-2) with lease owner, branch, age, expiry and build pair,
+  List rig slots (rig-1, rig-2, rig-3) with lease owner, branch, age, expiry and build pair,
   running ARK client processes (jon|rig|bench), and VPS testmaps with owner, age and expiry.`;
 
 /** Owner of one ARK by its exe path: a rig copy, a bench copy, or Jon's install. */
@@ -99,7 +99,7 @@ export function classifyOwner(exePath: string, home: string = defaultRigHome()):
   return "jon";
 }
 
-/** Install label for an exe path (rig-1 / rig-2 / tiny / steam / path). */
+/** Install label for an exe path (rig-1 / rig-2 / rig-3 / tiny / steam / path). */
 export function installLabel(exePath: string, home: string = defaultRigHome()): string {
   const slot = detectRigSlot(exePath, home);
   if (slot) return slot;
@@ -158,7 +158,7 @@ export function presenceLine(): string {
 export const presenceMayClose = (line: string): boolean => /may-close=(yes|true)/.test(line);
 export const presenceActive = (line: string): boolean => line.includes("active");
 
-/** Build slot rows (`rig-1`, `rig-2`) combining on-disk leases and running slot processes. */
+/** Build slot rows (every `RIG_SLOTS` entry) combining on-disk leases and running slot processes. */
 export function collectSlotRows(
   home: string = defaultRigHome(),
   procs: ProcRow[] = [],

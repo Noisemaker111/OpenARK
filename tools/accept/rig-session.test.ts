@@ -116,12 +116,29 @@ describe("preferred slot falls back to the free one unless --only", () => {
     }
   });
 
+  test("session any takes the first free slot with room: rig-2, then rig-3", () => {
+    const { home, done } = rigHome();
+    try {
+      acquireRigLease("holder", 600, { home, slot: "rig-1", only: true, pid: process.pid, ...quiet });
+      const roomy = { freeRamGiB: () => 32, freeVramMiB: () => 9000, slotRunning: () => true, ...quiet };
+      const second = acquireRigLease("second", 600, { home, pid: process.pid, ...roomy });
+      expect(second.slot).toBe("rig-2");
+      const third = acquireRigLease("third", 600, { home, pid: process.pid, ...roomy });
+      expect(third.slot).toBe("rig-3");
+      second.release();
+      third.release();
+    } finally {
+      done();
+    }
+  });
+
   test("a waiter on a preferred slot takes the other slot as soon as it frees", async () => {
     const { home, done } = rigHome();
     const h1 = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 10000)"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
     try {
       acquireRigLease("a", 600, { home, slot: "rig-1", only: true, pid: h1.pid, ...quiet });
       const b = acquireRigLease("b", 600, { home, slot: "rig-2", only: true, pid: process.pid, ...quiet });
+      acquireRigLease("c3", 600, { home, slot: "rig-3", only: true, pid: process.pid, ...quiet });
       const logs: string[] = [];
       const waiting = acquireRigLeaseOrWait("c", 600, { home, slot: "rig-1", wait: true, waitTimeoutS: 15, log: (m) => logs.push(m), branch: "t3/c", freeRamGiB: () => 32 });
       expect(logs[0]).toMatch(/^waiting for rig slot: all rig slots busy/);

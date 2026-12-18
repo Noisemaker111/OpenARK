@@ -78,12 +78,15 @@ export interface GoldbergInstallResult {
   listenPort: number;
 }
 
-/** Per-slot Steam identity for the Windows accept rig so rig-1, rig-2 and Jon never collide. */
-export function rigSlotIdentity(slot: "rig-1" | "rig-2"): RigIdentity {
-  if (slot === "rig-1") {
-    return { accountName: "openark-rig-1", steamId: "76561198999000001", listenPort: 47585, appId: 346110 };
-  }
-  return { accountName: "openark-rig-2", steamId: "76561198999000002", listenPort: 47586, appId: 346110 };
+/**
+ * Per-slot Steam identity for the Windows accept rig so every slot (`rig-<n>`) and Jon never
+ * collide: rig-1 is `76561198999000001`/`47585`, rig-2 `...00002`/`47586`, rig-3 `...00003`/`47587`.
+ */
+export function rigSlotIdentity(slot: string): RigIdentity {
+  const m = /^rig-(\d+)$/.exec(slot);
+  if (!m) throw new Error(`unknown rig slot '${slot}' (expected rig-<n>)`);
+  const n = Number(m[1]);
+  return { accountName: `openark-${slot}`, steamId: `7656119899900000${n}`, listenPort: 47584 + n, appId: 346110 };
 }
 
 function readTrim(p: string): string | null {

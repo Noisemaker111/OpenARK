@@ -1,7 +1,7 @@
 // Each rig slot's own Steam identity, and the servers it can join with it.
 //
 // Every rig slot runs the Goldberg Steam emulator with its own fake Steam ID (openark-rig-1 /
-// openark-rig-2), so the rig never shares Jon's Steam session. A Goldberg ticket never validates
+// openark-rig-2 / openark-rig-3, see `rigSlotIdentity`), so the rig never shares Jon's Steam session. A Goldberg ticket never validates
 // with Steam: ARK hands it to Steam, Steam never answers, and the server drops the client after
 // ~4 s with "Invalid authentication token". Only testmaps with `offpc_client` keep such a client
 // (crates/offpc clears the failed-auth list each GameSession tick). Every testmap gets that by

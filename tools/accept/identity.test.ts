@@ -3,13 +3,25 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { goldbergSteamDir } from "../../ark-render/tools/bench/goldberg.ts";
+import { goldbergSteamDir, rigSlotIdentity } from "../../ark-render/tools/bench/goldberg.ts";
+import { RIG_SLOTS } from "./lease.ts";
 import { assertJoinable, GAME_HOST, goldbergSteamId, joinRefusal, joinTarget, type TestmapRow } from "./identity.ts";
 
 const rows: TestmapRow[] = [
   { name: "rigauth", query_port: 27042, offpc_client: true },
   { name: "par-a", query_port: 27050, offpc_client: false },
 ];
+
+describe("every rig slot has its own Goldberg identity", () => {
+  test("rig-1/2/3 get distinct Steam IDs, account names and listen ports; rig-3 is ...00003/47587", () => {
+    const ids = RIG_SLOTS.map((s) => rigSlotIdentity(s));
+    expect(new Set(ids.map((i) => i.steamId)).size).toBe(RIG_SLOTS.length);
+    expect(new Set(ids.map((i) => i.accountName)).size).toBe(RIG_SLOTS.length);
+    expect(new Set(ids.map((i) => i.listenPort)).size).toBe(RIG_SLOTS.length);
+    expect(rigSlotIdentity("rig-3")).toMatchObject({ accountName: "openark-rig-3", steamId: "76561198999000003", listenPort: 47587 });
+    expect(() => rigSlotIdentity("rig-x")).toThrow(/unknown rig slot/);
+  });
+});
 
 describe("Goldberg rig slots join only offpc testmaps", () => {
   test("join targets come from game join and game goto server:", () => {

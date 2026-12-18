@@ -128,14 +128,15 @@ describe("the staging copy matches the client that checks it", () => {
 });
 
 describe("rig slot Goldberg identity", () => {
-  test("rig-1 and rig-2 get distinct SteamIDs, account names, and listen ports", () => {
+  test("rig-1, rig-2 and rig-3 get distinct SteamIDs, account names, and listen ports", () => {
     const id1 = rigSlotIdentity("rig-1");
     const id2 = rigSlotIdentity("rig-2");
-    expect(id1.steamId).not.toBe(id2.steamId);
-    expect(id1.accountName).not.toBe(id2.accountName);
-    expect(id1.listenPort).not.toBe(id2.listenPort);
-    expect(id1.steamId).toMatch(/^7656119\d{10}$/);
-    expect(id2.steamId).toMatch(/^7656119\d{10}$/);
+    const id3 = rigSlotIdentity("rig-3");
+    expect(new Set([id1.steamId, id2.steamId, id3.steamId]).size).toBe(3);
+    expect(new Set([id1.accountName, id2.accountName, id3.accountName]).size).toBe(3);
+    expect(new Set([id1.listenPort, id2.listenPort, id3.listenPort]).size).toBe(3);
+    expect(id3).toMatchObject({ accountName: "openark-rig-3", steamId: "76561198999000003", listenPort: 47587 });
+    for (const id of [id1, id2, id3]) expect(id.steamId).toMatch(/^7656119\d{10}$/);
   });
 
   test("installGoldbergIdentity backs up Valve DLL, extracts interfaces, writes isolated settings, and is idempotent", () => {
