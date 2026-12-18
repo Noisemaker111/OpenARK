@@ -27,6 +27,81 @@ public class ExportDecompiled extends GhidraScript {
     /** One decompiled function. */
     record Out(String name, String owner, String address, String signature, String c) {}
 
+    // Keep the on-disk batch format, but never wait on a batch before
+    // feeding more work to the pool. Completed results are drained as they arrive.
+    static class Part {
+        final Path dir;
+        final String key;
+        final List<Out> results = new ArrayList<>();
+        final int size;
+        Part(Path dir, int first, List<Function> batch) {
+            this.dir = dir;
+            this.key = first + "-" + batch.get(0).getEntryPoint();
+            this.size = batch.size();
+        }
+        synchronized void add(Out result) throws Exception {
+            results.add(result);
+            if (results.size() != size) return;
+            try (var channel = java.nio.channels.FileChannel.open(dir.resolve(key+".lock"),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+                 var lock = channel.lock()) {
+                if (!Files.exists(dir.resolve(key+".tsv"))) publish();
+                results.clear();
+            }
+        }
+        void publish() throws Exception {
+            results.sort(java.util.Comparator.comparing(Out::address));
+            Path file = dir.resolve(key + ".c"), rows = dir.resolve(key + ".tsv");
+            var table = new StringBuilder();
+            int line = 1, failed = 0;
+            try (var code = Files.newBufferedWriter(dir.resolve(key + ".writing"))) {
+                for (Out o : results) {
+                    if (o.c().startsWith("// not decompiled")) failed++;
+                    String body = "// " + o.name() + " @ " + o.address() + "\n// " + o.signature() + "\n" + o.c() + "\n";
+                    int lines = (int)body.chars().filter(c -> c == '\n').count();
+                    code.write(body);
+                    table.append(o.name() + "\t" + o.address() + "\t" + dir.getFileName() + "/" + file.getFileName()
+                        + "\t" + line + "\t" + lines + "\t" + o.signature().replace('\t',' ') + "\n");
+                    line += lines;
+                }
+            }
+            Files.writeString(dir.resolve(key + ".tmp"), table);
+            Files.move(dir.resolve(key+".writing"),file,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            Files.move(dir.resolve(key+".tmp"),rows,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            System.out.println("published " + key + " functions " + size + " failed " + failed);
+        }
+    }
+
+    void stream(DecompilerCallback<Out> callback, List<Function> fns, Path dir, int first, int stop, java.util.concurrent.atomic.AtomicInteger skipped) throws Exception {
+        if (first < 1 || first >= stop || stop > 1+(fns.size()-1+511)/512) throw new IllegalArgumentException("bad batch range");
+        var pending = new java.util.concurrent.ConcurrentHashMap<String,Part>();
+        List<Function> work = new ArrayList<>();
+        for (int n=first; n<stop; n++) {
+            int start = 1+(n-1)*512;
+            var batch = fns.subList(start, Math.min(start+512,fns.size()));
+            Part part = new Part(dir,start,batch);
+            if (Files.exists(dir.resolve(part.key+".tsv")) && Files.exists(dir.resolve(part.key+".c"))) {
+                skipped.addAndGet(batch.size());
+                continue;
+            }
+            for (Function f : batch) pending.put(f.getEntryPoint().toString(),part);
+            work.addAll(batch);
+        }
+        System.out.println("streaming " + work.size() + " functions, batches ["+first+","+stop+")");
+        var error = new java.util.concurrent.atomic.AtomicReference<Exception>();
+        ParallelDecompiler.decompileFunctions(callback,currentProgram,work.iterator(), result -> {
+            try {
+                Part part = pending.remove(result.address());
+                if (part == null) throw new IllegalStateException("unrequested address " + result.address());
+                part.add(result);
+            } catch (Exception e) { error.compareAndSet(null,e); monitor.cancel(); }
+        },monitor);
+        if (error.get()!=null) throw error.get();
+        monitor.checkCancelled();
+        if (!pending.isEmpty()) throw new IllegalStateException("missing results: "+pending.size());
+        System.out.println("STREAM COMPLETE " + work.size());
+    }
+
     /** The top-level class or namespace a function belongs to; `global` for none. */
     static String owner(Function f) {
         Namespace ns = f.getParentNamespace();
@@ -65,7 +140,15 @@ public class ExportDecompiled extends GhidraScript {
             d.setOptions(o);
         };
         final int total = fns.size();
+        boolean range = args.length == 6 && (args[3].equals("range") || args[3].equals("stream"));
+        int first = range ? Integer.parseInt(args[4]) : 0;
+        int stop = range ? Integer.parseInt(args[5]) : 0;
+        if (range && (first < 1 || stop <= first || stop > 1+(total-1+511)/512)) throw new IllegalArgumentException("bad batch range");
+        int begin = range ? 1+(first-1)*512 : 0;
+        int limit = range ? Math.min(total,1+(stop-1)*512) : total;
+        int expected = limit-begin;
         final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+        final var skipped = new java.util.concurrent.atomic.AtomicInteger();
         final long start = System.currentTimeMillis();
         final java.util.concurrent.atomic.AtomicLong lastLine = new java.util.concurrent.atomic.AtomicLong(start);
         DecompilerCallback<Out> callback = new DecompilerCallback<>(currentProgram, configure) {
@@ -77,10 +160,11 @@ public class ExportDecompiled extends GhidraScript {
                 // One progress line every 15 s (done/total, rate, ETA), so a watcher always sees it moving.
                 if (now - prev >= 15000 && lastLine.compareAndSet(prev, now)) {
                     double secs = (now - start) / 1000.0;
+                    int completed = n + skipped.get();
                     double rate = n / Math.max(secs, 0.001);
-                    long eta = rate > 0 ? (long) ((total - n) / rate) : -1;
+                    long eta = rate > 0 ? (long) ((expected - completed) / rate) : -1;
                     System.out.println(String.format("decompile progress: %d/%d functions (%.1f%%), %.0f/s, %d s elapsed, ETA %d s",
-                        n, total, 100.0 * n / total, rate, (long) secs, eta));
+                        completed, expected, 100.0 * completed / expected, rate, (long) secs, eta));
                     System.out.flush();
                 }
                 Function f = r.getFunction();
@@ -98,15 +182,20 @@ public class ExportDecompiled extends GhidraScript {
                 boolean smoke = args.length > 3 && args[3].equals("smoke");
                 Path dir = out.resolve("parts-" + hash);
                 Files.createDirectories(dir);
-                Path pending = dir.resolve("index.pending");
+                if (args.length == 6 && args[3].equals("stream")) {
+                    stream(callback,fns,dir,first,stop,skipped);
+                    return;
+                }
+                String scope = range ? "range-"+first+"-"+stop : "index";
+                Path pending = dir.resolve(scope+".pending");
                 int failures = 0;
-                try (var lockFile = java.nio.channels.FileChannel.open(dir.resolve("writer.lock"),
+                try (var lockFile = java.nio.channels.FileChannel.open(dir.resolve(range ? scope+".lock" : "writer.lock"),
                         java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
                      var lock = lockFile.tryLock()) {
                     if (lock == null) throw new IllegalStateException("Export already running");
                     try (var index = Files.newBufferedWriter(pending)) {
-                        for (int i = 0; i < total; ) {
-                            int end = Math.min(total, i == 0 ? 1 : i + 512);
+                        for (int i = begin; i < limit; ) {
+                            int end = Math.min(limit, i == 0 ? 1 : i + 512);
                             String key = i + "-" + fns.get(i).getEntryPoint();
                             Path file = dir.resolve(key + ".c"), rows = dir.resolve(key + ".tsv");
                             if (!Files.exists(rows) || !Files.exists(file)) {
@@ -116,22 +205,12 @@ public class ExportDecompiled extends GhidraScript {
                                 if (results.size() != batch.size()) throw new IllegalStateException("Incomplete batch " + key);
                                 var seen = new java.util.HashSet<String>();
                                 for (Function f : batch) seen.add(f.getEntryPoint().toString());
-                                int line = 1;
-                                StringBuilder table = new StringBuilder();
-                                try (var code = Files.newBufferedWriter(file)) {
-                                    for (Out o : results) {
-                                        if (!seen.remove(o.address())) throw new IllegalStateException("Unexpected function " + o.address());
-                                        String body = "// " + o.name() + " @ " + o.address() + "\n// " + o.signature() + "\n" + o.c() + "\n";
-                                        int lines = (int)body.chars().filter(c -> c == '\n').count();
-                                        code.write(body);
-                                        table.append(o.name() + "\t" + o.address() + "\t" + dir.getFileName() + "/" + file.getFileName()
-                                            + "\t" + line + "\t" + lines + "\t" + o.signature().replace('\t',' ') + "\n");
-                                        line += lines;
-                                    }
+                                Part part = new Part(dir,i,batch);
+                                for (Out o : results) {
+                                    if (!seen.remove(o.address())) throw new IllegalStateException("Unexpected function " + o.address());
+                                    part.add(o);
                                 }
-                                Files.writeString(dir.resolve("batch.tmp"), table);
-                                Files.move(dir.resolve("batch.tmp"), rows, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-                            } else done.addAndGet(end - i);
+                            } else skipped.addAndGet(end - i);
                             var saved = Files.readAllLines(rows);
                             if (saved.size() != end - i) throw new IllegalStateException("Bad checkpoint " + key);
                             for (String row : saved) { index.write(row); index.newLine(); }
@@ -142,6 +221,10 @@ public class ExportDecompiled extends GhidraScript {
                             if (smoke) { System.out.println("SMOKE OK"); return; }
                             i = end;
                         }
+                    }
+                    if (range) {
+                        System.out.println("RANGE COMPLETE " + expected + " failed bodies " + failures);
+                        return;
                     }
                     Files.move(pending, out.resolve("index.tsv"), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
                     System.out.println("EXPORT COMPLETE " + total + " failed bodies " + failures);

@@ -13,9 +13,13 @@ case "$target" in
   server) exe=ShooterGameServer.exe ;;
   *) echo "decompile: invalid target $target" >&2; exit 2 ;;
 esac
-for input in "$exe" "${exe%.exe}.pdb"; do
-  [ -s "$here/in/$input" ] || { echo "decompile: missing or empty $input" >&2; exit 1; }
-done
+if [ "${2:-}" = stream ]; then
+  [ -s "$here/project.tgz" ] && [[ "${3:-}" =~ ^[0-9a-f]{64}$ ]] || { echo "missing project or executable hash" >&2; exit 1; }
+else
+  for input in "$exe" "${exe%.exe}.pdb"; do
+    [ -s "$here/in/$input" ] || { echo "decompile: missing or empty $input" >&2; exit 1; }
+  done
+fi
 repo="$(cd "$here/.." && pwd)"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/openark-decompile"
 ghidra_ver=12.2
@@ -46,6 +50,20 @@ if [ ! -x "$cache/ghidra_${ghidra_ver}_PUBLIC/support/analyzeHeadless" ]; then
   else
     (cd "$cache" && python3 -m zipfile -e "$ghidra_zip" . && rm -f "$ghidra_zip")
   fi
+fi
+if [ "${2:-}" = stream ]; then
+  proj="$(mktemp -d /tmp/ghidra-proj-XXXXXX)"
+  trap 'rm -rf -- "$proj"' EXIT
+  tar -xzf "$here/project.tgz" -C "$proj" job.gpr job.rep
+  sed -i -E "s/(NAME=\"OWNER\" TYPE=\"string\" VALUE=\")[^\"]*/\1$(id -un)/" "$proj/job.rep/project.prp"
+  cpus=$(nproc)
+  [ "$cpus" -le 10 ] || cpus=10
+  echo "Saved project, batch range [$4,$5), up to $cpus cores"
+  GHIDRA_HEADLESS_MAXMEM=9G timeout 105m "$cache/ghidra_${ghidra_ver}_PUBLIC/support/analyzeHeadless" "$proj" job \
+    -process "$exe" -noanalysis -readOnly -max-cpu "$cpus" -scriptPath "$here" \
+    -postScript ExportDecompiled.java "$repo/result" 60 "$3" stream "$4" "$5" 2>&1 | tee "$proj/job.log"
+  grep -q 'STREAM COMPLETE' "$proj/job.log"
+  exit
 fi
 # Leave real headroom for OS + native C++ decompile workers (Dec 15: 27.2 GB Java + 8 workers OOM'd a 32 GB VM, exit 137).
 if [ "$avail_gb" -ge 44 ]; then
