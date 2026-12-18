@@ -414,6 +414,13 @@ export function main(args: string[]) {
   mkdirSync(base, { recursive: true });
   const dir = mkdtempSync(join(base, "run-"));
   console.log("Evidence directory", dir);
+  // Build before starting the isolated world so Cargo waits cannot age the save.
+  const windows = process.platform === "win32";
+  const started = performance.now();
+  const build = Bun.spawnSync([windows ? "cargo.exe" : "cargo", "build", "--manifest-path", "games/evolved/ark-server-net/Cargo.toml", "--profile", "fast", "--bin", "ark-wire-tool", "--target-dir", join(root, "target")],
+    {cwd:root, stdout:"pipe", stderr:"pipe", timeout:900000});
+  if (build.exitCode !== 0) throw Error("build failed " + build.stderr.toString().trim());
+  const buildMs = Math.round(performance.now() - started);
   if (save) {
     if (!statSync(resolve(root,stockPath)).isFile()) throw Error("Missing Stock trace");
     const trace = join(dir,"server.jsonl");
@@ -428,7 +435,7 @@ export function main(args: string[]) {
         "--port","17887","--query-port","27887","--rcon-port","32887");
       owned = readState(root) ?? undefined;
       if (owned?.tracePath !== trace) throw Error("Scratch server ownership changed");
-      return compareRun(stockPath,undefined,"127.0.0.1:"+owned.ports.query,rig3,dir);
+      return compareRun(buildMs,stockPath,undefined,"127.0.0.1:"+owned.ports.query,rig3,dir);
     } finally {
       if (readState(root)?.tracePath === trace) {
         loop("stop");
@@ -447,15 +454,15 @@ export function main(args: string[]) {
     return fields;
   }
   const manifests:[Fixture,Fixture] | undefined = fa && fb ? [readFixture(fa),readFixture(fb)] : undefined;
-  return compareRun(stockPath,candidate ?? repeat,replay,rig3,dir,repeat ? {manifests} : undefined);
+  return compareRun(buildMs,stockPath,candidate ?? repeat,replay,rig3,dir,repeat ? {manifests} : undefined);
 }
 
-function compareRun(stockPath:string, candidate:string | undefined, replay:string | undefined, rig3:boolean, dir:string, repeat?:{manifests:[Fixture,Fixture] | undefined}) {
-  const times: Record<string, number> = {};
+function compareRun(buildMs:number, stockPath:string, candidate:string | undefined, replay:string | undefined, rig3:boolean, dir:string, repeat?:{manifests:[Fixture,Fixture] | undefined}) {
+  const times: Record<string, number> = {build: buildMs};
   let replayStop: string | undefined;
   function run(stage: string, cmd: string[], allowDiff = false) {
     const start = performance.now();
-    const p = Bun.spawnSync(cmd, {cwd: root, stdout: "pipe", stderr: "pipe", timeout: stage === "build" ? 900000 : 300000});
+    const p = Bun.spawnSync(cmd, {cwd: root, stdout: "pipe", stderr: "pipe", timeout: 300000});
     times[stage] = Math.round(performance.now() - start);
     if (stage === "replay" && p.exitCode === 1 && p.stderr.toString().match(/^gameplay: (stopped at|unresolved) request /)) {
       replayStop = p.stderr.toString().trim();
@@ -465,7 +472,6 @@ function compareRun(stockPath:string, candidate:string | undefined, replay:strin
   }
   const windows = process.platform === "win32";
   const tool = join(root, "target", "fast", windows ? "ark-wire-tool.exe" : "ark-wire-tool");
-  run("build", [windows ? "cargo.exe" : "cargo", "build", "--manifest-path", "games/evolved/ark-server-net/Cargo.toml", "--profile", "fast", "--bin", "ark-wire-tool", "--target-dir", join(root, "target")]);
   function load(path: string, side: string) {
     const bytes = readFileSync(path);
     const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
