@@ -411,6 +411,7 @@ export interface LoopState {
   ports: { game: number; query: number; rcon: number };
   map: string;
   logPath: string;
+  tracePath?: string;
   startedAt: string;
   savePath?: string | null;
   contentDir?: string | null;
@@ -631,6 +632,7 @@ export async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
     ports: { game: opts.port, query: opts.queryPort, rcon: opts.rconPort },
     map: opts.map,
     logPath,
+    ...(opts.trace ? {tracePath:resolve(root,opts.trace)} : {}),
     startedAt: new Date().toISOString(),
     savePath: copiedSave,
     contentDir,

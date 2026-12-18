@@ -24,7 +24,7 @@ fn usage() -> ! {
         "usage:\n  \
          ark-wire-tool record --listen <addr> --upstream <addr> --out <file> [--a2s-listen <addr> --a2s-upstream <addr>] [--duration-secs <n>]\n  \
          ark-wire-tool diff --stock <file> --rust <file> [--json] [--eps <f>] [--core-only]\n  \
-         ark-wire-tool replay --trace <file> --server <addr> --out <file>\n  \
+         ark-wire-tool replay --trace <file> --server <addr> --out <file> [--gameplay]\n  \
          ark-wire-tool redecode --in <trace> --out <decoded>"
     );
     std::process::exit(2);
@@ -271,6 +271,16 @@ fn replay(args: &[String]) {
             std::process::exit(1);
         }
     };
+    if has_flag(args, "--gameplay") {
+        match ark_server_net::wire_proxy::gameplay::replay_gameplay(&trace_text, server, &*file_sink, has_flag(args, "--rig3"), has_flag(args, "--diagnostic")) {
+            Ok(count) => println!("gameplay: replayed {count} requests"),
+            Err(e) => {
+                eprintln!("gameplay: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     match ark_server_net::wire_proxy::replay_trace(&trace_text, server, &*file_sink) {
         Ok(stats) => {
             println!(

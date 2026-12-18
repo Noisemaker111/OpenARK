@@ -213,6 +213,10 @@ pub struct InspectedExportBlock {
 /// Per-connection NetGUID export & ACK state (`UPackageMapClient`).
 #[derive(Clone, Debug, Default)]
 pub struct PackageMapClient {
+    // Only the passive RPC decoder opts in. DEFAULT references carry their
+    // identity inline, so dropping the path makes the recording unreplayable.
+    pub(crate) capture_inline: std::cell::RefCell<Option<Vec<Vec<u8>>>>,
+    pub(crate) replay_inline: std::collections::VecDeque<Vec<u8>>,
     /// GUIDs confirmed ACKed by this remote peer (need not re-export full path).
     acked_guids: HashSet<NetworkGuid>,
     /// GUIDs exported inside bunches not yet flushed to a packet.
@@ -281,6 +285,10 @@ impl PackageMapClient {
     /// the bunch's leading `ReceiveNetGUIDBunch` block if not yet ACKed.
     pub fn write_object_ref(&mut self, w: &mut BitWriter, guid: NetworkGuid, cache: &NetGuidCache) {
         w.write_u32(guid.0);
+        if guid.is_default() && let Some(path) = self.replay_inline.pop_front() {
+            w.write_bits(&path, path.len() * 8);
+            return;
+        }
         self.queue_export(guid, cache);
     }
 
@@ -290,7 +298,13 @@ impl PackageMapClient {
     /// `ServerMove::ClientMovementBase`), recursively consumes `outer`, `path_name`, and the
     /// root package's 16-byte GUID.
     pub fn read_object_ref(&self, r: &mut BitReader<'_>) -> Result<NetworkGuid, String> {
-        self.read_object_ref_depth(r, 0)
+        let mut start = r.clone();
+        let guid = self.read_object_ref_depth(r, 0)?;
+        if guid.is_default() && let Some(refs) = self.capture_inline.borrow_mut().as_mut() {
+            start.read_u32()?;
+            refs.push(start.read_bits(r.pos() - start.pos())?);
+        }
+        Ok(guid)
     }
 
     fn read_object_ref_depth(

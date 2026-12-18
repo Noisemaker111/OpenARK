@@ -24,6 +24,8 @@
 //! headless loopback replay in [`replay_trace`] (C2S datagrams are recorded verbatim as
 //! `"kind":"datagram"` events so a golden C2S stream can be re-sent to any server).
 
+pub mod gameplay;
+
 use crate::actor_channel::{ActorSpawnHeader, ContentBlockHeader};
 use crate::bitstream::BitReader;
 use crate::control::ControlMessage;
@@ -232,6 +234,8 @@ pub struct WireEvent {
     pub props: Vec<(String, WireValue)>,
     /// Decoded RPC arguments (`param_name -> value`).
     pub args: Vec<(String, WireValue)>,
+    /// Exact typed inputs retained only in memory when replaying original packets.
+    pub(crate) typed_args: Option<Vec<PropValue>>,
     pub detail: Option<String>,
     pub error: Option<String>,
     /// Lowercase hex (verbatim datagram bytes for `datagram` events, snippet otherwise).
@@ -256,6 +260,7 @@ impl WireEvent {
             name: None,
             props: Vec::new(),
             args: Vec::new(),
+            typed_args: None,
             detail: None,
             error: None,
             hex: None,
@@ -663,6 +668,7 @@ pub struct PassiveDecoder {
     /// S2C `0x20..=0x25` classification so raw (non-SNS) UE packets whose first byte happens
     /// to fall in that range are never swallowed as SNS controls.
     sns_handshake_seen: bool,
+    raw_session: bool,
     pub record_datagrams: bool,
 }
 
@@ -681,6 +687,7 @@ impl PassiveDecoder {
             sns_s2c: SnsTransport::new(0),
             c2s_tiny_token: None,
             sns_handshake_seen: false,
+            raw_session: false,
             record_datagrams: true,
         }
     }
@@ -706,6 +713,7 @@ impl PassiveDecoder {
             events.push(ev);
         }
         if let Some(pre) = parse_ark_preconnect(raw) {
+            if dir == WireDir::C2S && !self.sns_handshake_seen { self.raw_session = true; }
             if dir == WireDir::C2S && pre.tiny_token != 0 {
                 self.c2s_tiny_token = Some(pre.tiny_token & 0x7FFF_FFFF);
                 self.conn_c2s.using_per_packet_tiny_token = true;
@@ -721,6 +729,13 @@ impl PassiveDecoder {
             ev.bytes = raw.len();
             ev.hex = Some(hex_prefix(raw, 32));
             events.push(ev);
+            return;
+        }
+        // Once raw preconnect established framing, the low packet-id byte
+        // cycles through every SNS opcode. Do not reinterpret it as transport.
+        if self.raw_session {
+            stats.raw_datagrams += 1;
+            self.feed_ue(dir, raw, t_ms, stats, events);
             return;
         }
         // SNS control packets (`0x20..=0x25`) are NEVER fed to the UE4 packet decoder: a stray
@@ -1256,6 +1271,7 @@ impl PassiveDecoder {
                     continue;
                 };
                 let mut net_cache = (*net_cache).clone();
+                *pm.capture_inline.get_mut() = Some(Vec::new());
                 let mut rpc_result = net_cache.decode_rpc(&mut pr, pm, cache);
                 // The hand-verified stock cache is sparse: real Stock C++ invokes superclass
                 // and Blueprint RPCs (e.g. `PlayerControllerBlueprint_C` indexes 35/85/211)
@@ -1267,11 +1283,15 @@ impl PassiveDecoder {
                         if hdr.is_actor { &actor_class } else { &target_class },
                     )
                     && gen_cache.max_field_index == net_cache.max_field_index
-                    && let Ok(rpc) = gen_cache.decode_rpc(&mut pr2, pm, cache)
+                    && let Ok(rpc) = {
+                        *pm.capture_inline.get_mut() = Some(Vec::new());
+                        gen_cache.decode_rpc(&mut pr2, pm, cache)
+                    }
                 {
                     net_cache = gen_cache;
                     rpc_result = Ok(rpc);
                 }
+                let paths = pm.capture_inline.get_mut().take().unwrap_or_default();
                 match rpc_result {
                     Ok(rpc) => {
                         let param_names: Vec<String> = net_cache
@@ -1287,9 +1307,23 @@ impl PassiveDecoder {
                         ev.target = non_empty(&target_identity);
                         ev.class = non_empty(&target_class);
                         ev.name = Some(rpc.function_name);
+                        if !paths.is_empty() {
+                            let refs = paths.iter().map(|p| hex_prefix(p, p.len())).collect::<Vec<_>>();
+                            ev.detail = Some(format!("inline:{}", refs.join(",")));
+                        }
                         for (i, arg) in rpc.args.iter().enumerate() {
                             let pname = param_names.get(i).cloned().unwrap_or_else(|| format!("arg{i}"));
                             ev.args.push((pname, WireValue::from_prop(arg)));
+                        }
+                        if dir == WireDir::C2S {
+                            ev.typed_args = Some(rpc.args);
+                            for (_, v) in &ev.args {
+                                if let WireValue::Guid(g) = v && *g > 1
+                                    && let Some(path) = gameplay::exported_path(cache, NetworkGuid(*g)) {
+                                    let meta = ev.detail.get_or_insert_with(String::new);
+                                    let _ = write!(meta, ";ref:{g}={}", hex_prefix(&path, path.len()));
+                                }
+                            }
                         }
                         events.push(ev);
                     }

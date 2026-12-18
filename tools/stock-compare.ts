@@ -1,12 +1,13 @@
 // Recorded stock vs Rust. Raw captures are decoded by the same build before comparison.
 // A packet replay can fail at a session challenge. Never infer playability from sent input.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { statSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { readState } from "./rust-loop.ts";
 import { verifiedClonePort } from "./accept/identity.ts";
 
 const root = resolve(import.meta.dir, "..");
-const usage = "openark stock-compare --stock <trace.jsonl> (--rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port>) [--out <directory>]";
-type Event = { t_ms: number; dir: string; kind: string; name?: string; class?: string; target?: string; guid?: number; actor_guid?: number; actor?: string; args?: unknown; props?: Record<string, unknown>; hex?: string };
+const usage = "openark stock-compare --stock <trace.jsonl> (--rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port>) [--out <directory>] [--rig3]";
+type Event = { t_ms: number; dir: string; kind: string; name?: string; class?: string; target?: string; guid?: number; actor_guid?: number; actor?: string; args?: unknown; props?: Record<string, unknown>; detail?: string; hex?: string };
 type Difference = { kind: string; dir: string; name: string; identity: string };
 type Trace = ReturnType<typeof inspectTrace>;
 
@@ -16,9 +17,26 @@ export function inspectTrace(text: string) {
   const responses: string[] = [];
   const changes = new Map<string, { value: string; ms: number }[]>();
   const ids = new Map<number, string>();
+  let equipped: number | undefined;
+  let controlled: number | undefined;
+  const locations = new Map<number,string>();
+  const weapons = new Map<number,string>();
+  function isEquipped(id:number, cls:string) {
+    if (equipped !== undefined) return id === equipped;
+    const location = controlled === undefined ? undefined : locations.get(controlled);
+    if (!location || locations.get(id) !== location) return false;
+    return [...weapons].filter(([g,c])=>c === cls && locations.get(g) === location).length === 1;
+  }
+  const components = new Map<number, {parent:number; name:string}>();
+  const identify = (guid:number) => {
+    const part = components.get(guid);
+    if (part) return (ids.get(part.parent) ?? "guid:" + part.parent) + "/" + part.name;
+    return ids.get(guid) ?? "guid:" + guid;
+  };
   const seen = new Map<string, number>();
   let start: number | undefined;
   let datagrams = 0, sends = 0, spawns = 0, fields = 0, replies = 0, unknown = 0;
+  let undecodedInputs = 0;
   let firstSpawnMs: number | undefined;
   const actions = new Map<string, number>();
   for (const [line, raw] of text.split("\n").entries()) {
@@ -33,10 +51,28 @@ export function inspectTrace(text: string) {
       datagrams++;
       if (e.dir === "C2S") sends++;
     }
-    if (e.kind === "raw_undecoded") unknown++;
+    if (e.kind === "raw_undecoded") {
+      unknown++;
+      if (e.dir === "C2S") undecodedInputs++;
+    }
     if (e.kind === "rpc" && e.dir === "C2S" && e.name) {
       requests.push(line);
-      inputs.push(JSON.stringify([ids.get(e.guid ?? -1) ?? e.target, e.name, e.args]));
+      // Resolve object arguments at the time of the request. Static exports
+      // and inline references encode the same outer chain in different forms.
+      const inline = e.detail?.match(/^inline:([^;]+)/)?.[1]?.split(",") ?? [];
+      const exported = new Map([...e.detail?.matchAll(/ref:(\d+)=([a-f0-9]+)/gi) ?? []].map(m => [Number(m[1]),m[2]!]));
+      inputs.push(JSON.stringify([e.guid === undefined ? e.target : e.class?.startsWith("Weap") && isEquipped(e.guid,e.class) ? e.class + "#equipped" : identify(e.guid), e.name, e.args], (_,value) => {
+        if (typeof value !== "string" || !/^guid:\d+$/.test(value)) return value;
+        const guid = Number(value.slice(5));
+        const path = guid === 1 ? inline.shift() : exported.get(guid);
+        if (!path || ids.has(guid)) return identify(guid);
+        const bytes = Buffer.from(path, "hex");
+        for (let i = 0; i + 4 <= bytes.length; i += 4) {
+          const outer = bytes.readUInt32LE(i);
+          if (outer !== 1) return ["path",i,identify(outer),path.slice(2*i+8)];
+        }
+        return value;
+      }));
       actions.set(e.name, (actions.get(e.name) ?? 0) + 1);
     }
     if (e.dir !== "S2C") continue;
@@ -44,14 +80,22 @@ export function inspectTrace(text: string) {
       spawns++;
       firstSpawnMs ??= ms;
       if (e.guid !== undefined && e.class) {
+        components.delete(e.guid);
+        const loc = e.detail?.match(/^loc=\[[^\]]+\]/)?.[0];
+        if (loc) locations.set(e.guid,loc);
+        if (e.class.startsWith("Weap")) weapons.set(e.guid,e.class);
         const i = seen.get(e.class) ?? 0;
         ids.set(e.guid, e.class + "#" + i);
         seen.set(e.class, i + 1);
       }
     }
     if (e.kind === "subobject" && e.guid !== undefined) {
-      if (e.name === "deleted") ids.delete(e.guid);
+      if (e.name === "deleted") { ids.delete(e.guid); components.delete(e.guid); }
       else {
+        if (e.actor_guid !== undefined && e.name) {
+          const name = e.class?.startsWith("DinoTamedInventoryComponent_") && e.name.startsWith(e.class + "_") && /^\d+$/.test(e.name.slice(e.class.length + 1)) ? e.class : e.name;
+          components.set(e.guid,{parent:e.actor_guid,name});
+        }
         const parent = ids.get(e.actor_guid ?? -1) ?? e.actor ?? "UnknownActor";
         ids.set(e.guid, parent + "/" + (e.name ?? e.target?.split("/").at(-1) ?? e.class));
       }
@@ -61,6 +105,13 @@ export function inspectTrace(text: string) {
       responses.push(JSON.stringify([ids.get(e.guid ?? -1) ?? e.target, e.name, e.args]));
     }
     if (e.kind !== "props" || !e.props) continue;
+    if (e.guid !== undefined && e.props.DinoID1 && e.props.DinoID2)
+      ids.set(e.guid, e.class + "#" + e.props.DinoID1 + "/" + e.props.DinoID2);
+    if (e.guid !== undefined && e.props.StructureID) ids.set(e.guid, e.class + "#" + e.props.StructureID);
+    if (e.guid !== undefined && e.class?.startsWith("PlayerPawn") && e.props.Controller && e.props.Controller !== "guid:0")
+      { controlled = e.guid; ids.set(e.guid, e.class + "#controlled"); }
+    if (e.guid !== undefined && ids.get(e.guid)?.endsWith("#controlled") && typeof e.props.CurrentWeapon === "string")
+      equipped = Number(e.props.CurrentWeapon.replace(/^guid:/,""));
     for (const [name, value] of Object.entries(e.props)) {
       fields++;
       const key = [ids.get(e.guid ?? -1) ?? e.target ?? e.class, name].join(".");
@@ -70,7 +121,7 @@ export function inspectTrace(text: string) {
       changes.set(key, seq);
     }
   }
-  return { inputs, requests, responses, changes, coverage: { datagrams, sends, spawns, firstSpawnMs, fields, replies, unknown, actions: Object.fromEntries(actions) } };
+  return { inputs, requests, responses, changes, coverage: { datagrams, sends, spawns, firstSpawnMs, fields, replies, unknown, undecodedInputs, decodedRequests: inputs.length, actions: Object.fromEntries(actions) } };
 }
 
 // Stop before the first different player request. A later state change could be
@@ -114,12 +165,30 @@ export function compareEvidence(stock: Trace, rust: Trace, differences: Differen
     }
   }
   const status = gaps.length ? "inconclusive" : differences.length || transitions.length || firstResponseMismatch ? "different" : "observed-match";
-  return { status, gaps, firstInputMismatch, firstResponseMismatch, stock: stock.coverage, rust: rust.coverage,
+  return { status, gaps, matchingPrefix: index ?? stock.inputs.length, firstInputMismatch, firstResponseMismatch, stock: stock.coverage, rust: rust.coverage,
     groups: Object.fromEntries([...groups].sort((a,b) => b[1] - a[1])), transitions, differences };
+}
+
+export function serverReceipt(text:string, sent:Trace) {
+  const received:string[] = [];
+  const peers = new Set<string>();
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    const e = JSON.parse(line);
+    if (e.dir !== "in" || e.kind !== "rpc") continue;
+    peers.add(e.peer);
+    received.push(e.name.split("::").at(-1));
+  }
+  const first = sent.inputs.findIndex((input,i) => JSON.parse(input)[1] !== received[i]);
+  const matched = first < 0 ? sent.inputs.length : first;
+  return { received:received.length, sent:sent.inputs.length, matched, peers:peers.size,
+    complete: peers.size === 1 && matched === sent.inputs.length && matched === received.length };
 }
 
 export function main(args: string[]) {
   if (args.includes("--help")) { console.log(usage); return 0; }
+  const rig3 = args.includes("--rig3");
+  args = args.filter(arg => arg !== "--rig3");
   const opts = new Map<string, string>();
   for (let i = 0; i < args.length; i += 2) {
     const k = args[i]!, v = args[i+1];
@@ -127,7 +196,7 @@ export function main(args: string[]) {
     opts.set(k, v);
   }
   const stockPath = opts.get("--stock"), candidate = opts.get("--rust"), replay = opts.get("--replay");
-  if (!stockPath || !!candidate === !!replay) throw Error(usage);
+  if (!stockPath || !!candidate === !!replay || (rig3 && !replay)) throw Error(usage);
   const base = resolve(root, opts.get("--out") ?? "target/stock-compare");
   mkdirSync(base, { recursive: true });
   const dir = mkdtempSync(join(base, "run-"));
@@ -138,7 +207,7 @@ export function main(args: string[]) {
     const start = performance.now();
     const p = Bun.spawnSync(cmd, {cwd: root, stdout: "pipe", stderr: "pipe"});
     times[stage] = Math.round(performance.now() - start);
-    if (stage === "replay" && p.exitCode === 1 && p.stderr.toString().startsWith("replay: input mismatch at ")) {
+    if (stage === "replay" && p.exitCode === 1 && p.stderr.toString().match(/^gameplay: (stopped at|unresolved) request /)) {
       replayStop = p.stderr.toString().trim();
       console.error(replayStop);
     } else if (p.exitCode !== 0 && !(allowDiff && p.exitCode === 1)) throw Error(stage + " failed " + p.stderr.toString().trim());
@@ -159,15 +228,25 @@ export function main(args: string[]) {
   }
   const stock = load(resolve(root, stockPath), "stock");
   let rustPath = candidate;
+  let serverLog: string | undefined, offset = 0;
   if (replay) {
-    if (!stock.trace.coverage.sends) throw Error("Replay needs a raw stock recording with C2S datagrams. For decoded files use --rust.");
+    if (!stock.trace.inputs.length) throw Error("Replay needs decoded client requests.");
     const port = verifiedClonePort(replay);
+    serverLog = readState(root)?.tracePath;
+    if (serverLog) offset = statSync(serverLog).size;
     rustPath = join(dir, "replay.wire.jsonl");
-    run("replay", [tool, "replay", "--trace", resolve(root, stockPath), "--server", "127.0.0.1:" + port, "--out", rustPath]);
+    const receipt = run("replay", [tool, "replay", "--gameplay", "--diagnostic", ...(rig3 ? ["--rig3"] : []), "--trace", resolve(root,stockPath), "--server", "127.0.0.1:" + port, "--out", rustPath]);
+    if (receipt) console.log(receipt.trim());
   }
   const rust = load(resolve(root, rustPath!), "rust");
   const diff = JSON.parse(run("diff", [tool, "diff", "--stock", resolve(stock.path), "--rust", resolve(rust.path), "--json"], true));
   const result = compareEvidence(stock.trace, rust.trace, diff.divergences);
+  const receipt = serverLog ? serverReceipt(readFileSync(serverLog).subarray(offset).toString(),rust.trace) : undefined;
+  if (receipt) console.log("Server received",receipt.received,"RPCs,",receipt.matched,"names matched in order");
+  if (replay && !receipt?.complete) {
+    result.gaps.push(receipt ? "server receipt differs from sent requests" : "missing server receipt, start the clone with --trace");
+    result.status = "inconclusive";
+  }
   if (replayStop) {
     result.status = "inconclusive";
     result.gaps.unshift(replayStop);
@@ -184,7 +263,8 @@ export function main(args: string[]) {
     commonInputDiff = { matchedRequests: count, ...before };
     console.log("Before requests diverged:", count, "matching requests,", before.divergences.length, "semantic differences");
   }
-  writeFileSync(join(dir, "report.json"), JSON.stringify({ ...result, commonInputDiff, timesMs: times }, null, 2));
+  console.log("Decoded requests", rust.trace.inputs.length, "of", stock.trace.inputs.length, "matching prefix", result.matchingPrefix);
+  writeFileSync(join(dir, "report.json"), JSON.stringify({ ...result, receipt, commonInputDiff, timesMs: times }, null, 2));
   console.log(result.status, diff.divergences.length, "semantic differences,", result.transitions.length, "field histories differ");
   for (const gap of result.gaps) console.log("  " + gap);
   for (const [key,n] of Object.entries(result.groups).slice(0, 10)) console.log(" ", n, key);

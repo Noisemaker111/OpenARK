@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareEvidence, inspectTrace, main, prefix } from "./stock-compare.ts";
+import { compareEvidence, inspectTrace, main, prefix, serverReceipt } from "./stock-compare.ts";
 
 function session(weights: number[], action = "ServerRequestActorItems", guid = 1) {
   const events = [
@@ -40,4 +40,24 @@ test("prefix excludes the first unmatched request and all later effects", () => 
   const result = compareEvidence(order("HUD","View"), order("View","HUD"), []);
   expect(result.firstResponseMismatch).toEqual({index:0,stock:"HUD",rust:"View"});
   expect(result.status).toBe("different");
+});
+test("input comparison follows a persistent dino across connection IDs and checks inline paths", () => {
+  const capture = (id: number, dino: number, path: string) => [
+    {kind:"spawn", guid:id, class:"Rex"},
+    {kind:"props", guid:id, class:"Rex", props:{DinoID1:17, DinoID2:dino}},
+    {kind:"rpc", dir:"C2S", name:"Inspect", args:{actor:"guid:"+id,inventory:"guid:1"},
+      detail:"inline:"+id.toString(16).padStart(2,"0")+"000000"+path},
+  ].map(e=>JSON.stringify({dir:"S2C",t_ms:0,...e})).join("\n");
+  const a = inspectTrace(capture(4,5,"abcdef"));
+  expect(inspectTrace(capture(12,5,"abcdef")).inputs).toEqual(a.inputs);
+  expect(inspectTrace(capture(12,6,"abcdef")).inputs).not.toEqual(a.inputs);
+  expect(inspectTrace(capture(12,5,"abcdff")).inputs).not.toEqual(a.inputs);
+});
+
+test("a missing server request or multiple client streams prevent a complete receipt", () => {
+  const trace = inspectTrace(session([1]));
+  const row = JSON.stringify({dir:"in",kind:"rpc",peer:"a",name:"Controller::ServerRequestActorItems"});
+  expect(serverReceipt(row, trace).complete).toBe(true);
+  expect(serverReceipt("", trace).complete).toBe(false);
+  expect(serverReceipt(row+"\n"+row.replace('"a"','"b"'), trace).complete).toBe(false);
 });
