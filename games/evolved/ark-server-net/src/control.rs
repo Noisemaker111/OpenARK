@@ -879,6 +879,16 @@ impl HandshakeDriver {
                     net_speed: self.net_speed,
                 });
             }
+            (
+                HandshakeState::Joined,
+                ControlMessage::Abort { .. }
+                | ControlMessage::Skip { .. }
+                | ControlMessage::ArkModInfo { .. },
+            ) => {
+                // Stock UE 4.5 `UWorld::NotifyControlMessage` tolerates per-channel `NMT_Abort`
+                // (e.g., an unstreamed sublevel actor channel), `NMT_Skip`, `NMT_DebugText`, and
+                // mod-info heartbeats on an already-joined connection without dropping the player.
+            }
             (state, other) => {
                 self.state = HandshakeState::Rejected;
                 let reason = format!("unexpected control message {:?} in state {:?}", other.opcode(), state);

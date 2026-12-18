@@ -5306,10 +5306,38 @@ impl NetworkRuntime {
     /// Spawns stably-named `InstancedFoliageActor` channels and attaches every harvested
     /// `HierarchicalInstancedStaticMeshComponent_*` subobject with its saved `InstancesVisibility`
     /// bitmask so rocks, trees, and bushes harvested in the `.ark` save stay hidden on the client.
-    fn sync_foliage_visibility_actors(&mut self, viewer_positions: &[[f32; 3]]) {
-        const FOLIAGE_SUBLEVEL_RADIUS_SQ_CM: f32 = 220_000.0 * 220_000.0;
+    ///
+    /// Strictly gated by the client's `ServerUpdateLevelVisibility` streamed-sublevel set so we
+    /// never open an `InstancedFoliageActor` channel for an unstreamed sublevel (which would
+    /// cause the client to reject it with `NMT_Abort`).
+    fn sync_foliage_visibility_actors(&mut self, _viewer_positions: &[[f32; 3]]) {
+        let mut visible_sublevels: HashSet<String> = HashSet::new();
+        for entries in self.live.tribe_social.level_visibility.values() {
+            for (pkg_name, is_visible) in entries {
+                if !*is_visible {
+                    continue;
+                }
+                let leaf = pkg_name
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(pkg_name)
+                    .to_ascii_lowercase();
+                // UE4's `PackageName` FName appends `_0` (instance number 0) on streamed levels,
+                // e.g. `/Game/Maps/TheIslandSubMaps/e4_near_wip_0` -> `e4_near_wip`.
+                let normalized = leaf.strip_suffix("_0").unwrap_or(&leaf).to_string();
+                visible_sublevels.insert(normalized);
+                visible_sublevels.insert(leaf);
+            }
+        }
+        if visible_sublevels.is_empty() {
+            return;
+        }
         for actor in &self.foliage_visibility_actors {
             if self.foliage_actor_guids.contains_key(&actor.static_actor_path) {
+                continue;
+            }
+            let sub_lo = actor.sublevel_name.to_ascii_lowercase();
+            if !visible_sublevels.contains(&sub_lo) {
                 continue;
             }
             let harvested_comps: Vec<&(String, Vec<u32>)> = actor
@@ -5319,16 +5347,6 @@ impl NetworkRuntime {
                 .collect();
             if harvested_comps.is_empty() {
                 continue;
-            }
-            if let Some(c) = actor.centroid {
-                let near_any = viewer_positions.iter().any(|v| {
-                    let dx = c[0] - v[0];
-                    let dy = c[1] - v[1];
-                    dx * dx + dy * dy <= FOLIAGE_SUBLEVEL_RADIUS_SQ_CM
-                });
-                if !near_any {
-                    continue;
-                }
             }
             let loc = actor
                 .centroid
