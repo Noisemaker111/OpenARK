@@ -2201,6 +2201,7 @@ impl BootedServer {
                 self.source_save_bytes_len,
             )
         });
+        self.gameplay.bp_tick_costs = parity_driver.as_ref().map(|_| Default::default());
         let effective_max_ticks = match (self.launch.max_ticks, &parity_driver) {
             (Some(m), _) => Some(m),
             (None, Some(p)) => Some(p.total_ticks),
@@ -2639,6 +2640,19 @@ impl BootedServer {
             } else {
                 parity.route_near_speed_sum / parity.near_moving_dino_s as f64
             };
+            // Keep per-class execution separate from the whole Blueprint phase,
+            // which includes dispatch, setup, timers and pending-kill cleanup.
+            let mut costs: Vec<_> = self.gameplay.bp_tick_costs.take().unwrap_or_default().into_iter().collect();
+            costs.sort_unstable_by(|(a, x), (b, y)| y.elapsed.cmp(&x.elapsed).then(a.cmp(b)));
+            for (class, cost) in costs.into_iter().take(10) {
+                self.diag.record_phase(
+                    "blueprint_receive_tick",
+                    PhaseStatus::Ok,
+                    cost.elapsed.as_secs_f64() * 1000.0,
+                    Some(format!("class={class} calls={} failed={} completed_steps={}", cost.calls, cost.failed, cost.steps)),
+                    None, None,
+                );
+            }
             self.diag.record_phase(
                 "parity_probe",
                 if complete { PhaseStatus::Ok } else { PhaseStatus::Fail },
