@@ -6093,6 +6093,12 @@ impl NetworkRuntime {
                 self.udp
                     .net
                     .set_actor_property(guid, "StructureID", PropValue::UInt32(struct_id));
+                if let Some(s) = gameplay.structures.get(&id)
+                    && !s.linked_structures.is_empty()
+                {
+                    let ids = s.linked_structures.iter().copied().map(PropValue::UInt32).collect();
+                    self.udp.net.set_actor_property(guid, "LinkedStructuresID", PropValue::Array(ids));
+                }
                 if !owner_name.is_empty() {
                     self.udp
                         .net
