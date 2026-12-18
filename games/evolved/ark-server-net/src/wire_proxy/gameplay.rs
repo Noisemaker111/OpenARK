@@ -12,6 +12,7 @@ use std::time::Instant;
 struct Object {
     class: String,
     spawn_location: Option<[f64; 3]>,
+    previous_weapon: Option<u32>,
     channel: Option<u32>,
     component: Option<(u32, String)>,
     keys: HashMap<String, WireValue>,
@@ -22,12 +23,24 @@ struct World {
     objects: HashMap<u32, Object>,
     pawn: Option<u32>,
     player_state: Option<u32>,
+    /// `(target class, RPC name)` for every S2C RPC observed on this session.
+    s2c_rpcs: HashSet<(String, String)>,
 }
 
 impl World {
     fn observe(&mut self, event: &ParsedEvent, channel: Option<u32>) {
         if event.dir != Some(WireDir::S2C) {
             return;
+        }
+        if event.kind == "rpc"
+            && let Some(name) = &event.name
+        {
+            let class = event
+                .class
+                .clone()
+                .or_else(|| event.actor.clone())
+                .unwrap_or_default();
+            self.s2c_rpcs.insert((class, name.clone()));
         }
         let Some(id) = event.guid else { return };
         if event.kind == "spawn" {
@@ -90,6 +103,13 @@ impl World {
                         | "Controller"
                         | "CurrentWeapon"
                 ) {
+                    if name == "CurrentWeapon"
+                        && let Some(WireValue::Guid(old)) = obj.keys.get(name)
+                        && *old > 1 && value != &WireValue::Guid(*old)
+                    {
+                        // A switch can arrive as old -> null -> new in one flush.
+                        obj.previous_weapon = Some(*old);
+                    }
                     obj.keys.insert(name.clone(), value.clone());
                 }
             }
@@ -107,6 +127,34 @@ impl World {
                 }
             }
         }
+    }
+
+    // The receiving server accepts only these release RPCs on a retiring
+    // weapon. Never redirect a delayed release to a newly equipped weapon.
+    fn resolve_request(&self, id: u32, live: &World, target: u32, name: &str) -> Option<u32> {
+        if id != target || !matches!(name, "ServerStopFire" | "ServerStopAltFire" | "ServerStopSecondaryAction") {
+            return self.resolve(id, live);
+        }
+        let src = self.objects.get(&id)?;
+        if !src.class.starts_with("Weap") {
+            return self.resolve(id, live);
+        }
+        let original_pawn = self.pawn?;
+        let pawn = live.pawn?;
+        let source = self.objects.get(&original_pawn)?;
+        let dest = live.objects.get(&pawn)?;
+        if source.keys.get("CurrentWeapon") != Some(&WireValue::Guid(id)) {
+            return self.resolve(id, live);
+        }
+        if let Some(mapped) = self.resolve(id, live) {
+            return Some(mapped);
+        }
+        let old = dest.previous_weapon?;
+        let retiring = live.objects.get(&old)?;
+        (source.class == dest.class && src.class == retiring.class
+            && src.keys.get("Owner") == Some(&WireValue::Guid(original_pawn))
+            && retiring.keys.get("Owner") == Some(&WireValue::Guid(pawn))
+            && retiring.channel.is_some() && retiring.component.is_none()).then_some(old)
     }
 
     fn resolve(&self, id: u32, live: &World) -> Option<u32> {
@@ -194,6 +242,25 @@ impl World {
             }
             same("StructureID") || (same("DinoID1") && same("DinoID2")) || same("LinkedPlayerDataID")
         })
+    }
+
+    /// S2C RPC names recorded on `class` in `source` that this (live) world
+    /// has not received yet. Used to keep the recorded reply/input
+    /// interleaving at startup: a client ack that followed the server's
+    /// spawn+possession burst in the recording must not be sent merely
+    /// because the spawn resolved, while later burst bunches are still in
+    /// flight or unsent.
+    fn missing_rpc_prerequisites(&self, source: &World, class: &str) -> Vec<String> {
+        let mut missing: Vec<String> = source
+            .s2c_rpcs
+            .iter()
+            .filter(|(c, _)| c == class)
+            .filter(|key| !self.s2c_rpcs.contains(*key))
+            .map(|(_, name)| name.clone())
+            .collect();
+        missing.sort();
+        missing.dedup();
+        missing
     }
 
     fn unique(&self, pred: impl Fn(u32, &Object) -> bool) -> Option<u32> {
@@ -401,12 +468,12 @@ impl Client<'_> {
         e: &ParsedEvent,
         mut args: Vec<PropValue>,
         diagnostic: bool,
-    ) -> Result<Option<Vec<u32>>, String> {
+    ) -> Result<Option<Vec<String>>, String> {
         let name = e.name.as_deref().ok_or("unnamed RPC")?;
         let target = e.guid.ok_or("no target")?;
         let owner = e.actor_guid.unwrap_or(target);
         let mut refs = vec![owner];
-        if target != 1 {
+        if target != 1 && target != owner {
             refs.push(target);
         }
         let inline_component = |world: &World| {
@@ -443,21 +510,49 @@ impl Client<'_> {
             refs.extend_from_slice(&outer[1..]);
             exported.insert(id);
         }
+        // `ServerReceivedPlayerControllerAck` is the stock client's answer
+        // to the whole post-`Join` spawn/possession burst, not to the spawn
+        // alone (stock: 12 PC replies in the same flush, then the ack). The
+        // live server may split that burst across packets flushed ticks
+        // apart, so resolving the PC GUID is not enough: wait until the live
+        // session has actually received the S2C RPCs on this class that
+        // preceded the ack in the recording. A clone that never sends one
+        // times out below and names it, instead of the ack racing ahead and
+        // the following inputs (level visibility etc.) landing before the
+        // first reply.
+        let ack_gate_class = (name == "ServerReceivedPlayerControllerAck")
+            .then(|| e.class.clone().or_else(|| e.actor.clone()).unwrap_or_default());
         let deadline = Instant::now()
             + if diagnostic {
                 Duration::from_millis(100)
             } else {
                 Duration::from_secs(22)
             };
-        while (target == 1 && inline_component(&self.world).is_none())
-            || !refs.iter().all(|g| original.resolve(*g, &self.world).is_some())
-        {
+        loop {
+            let missing_rpcs: Vec<String> = match &ack_gate_class {
+                Some(class) => self.world.missing_rpc_prerequisites(original, class),
+                None => Vec::new(),
+            };
+            let unresolved: Vec<u32> = refs
+                .iter()
+                .copied()
+                .filter(|g| original.resolve_request(*g, &self.world, target, name).is_none())
+                .collect();
+            if unresolved.is_empty()
+                && missing_rpcs.is_empty()
+                && !(target == 1 && inline_component(&self.world).is_none())
+            {
+                break;
+            }
             let Some(left) = deadline.checked_duration_since(Instant::now()) else {
-                return Ok(Some(
-                    refs.into_iter()
-                        .filter(|g| original.resolve(*g, &self.world).is_none())
-                        .collect(),
-                ));
+                let mut reasons: Vec<String> =
+                    unresolved.iter().map(|g| format!("unresolved GUID {g}")).collect();
+                if let Some(class) = &ack_gate_class {
+                    reasons.extend(missing_rpcs.iter().map(|rpc| {
+                        format!("missing S2C rpc {class}::{rpc} before {name}")
+                    }));
+                }
+                return Ok(Some(reasons));
             };
             self.receive(left)?;
         }
@@ -465,7 +560,7 @@ impl Client<'_> {
             if exported.contains(&g) {
                 Some(1)
             } else {
-                original.resolve(g, &self.world)
+                original.resolve_request(g, &self.world, target, name)
             }
         };
         for (mut bytes, start, outer) in paths {
@@ -626,8 +721,8 @@ pub fn replay_gameplay(
                 *start += delay;
             }
         }
-        if let Some(ids) = missing {
-            let reason = format!("request {index}/{total} {name}: missing or ambiguous GUIDs {ids:?}");
+        if let Some(reasons) = missing {
+            let reason = format!("request {index}/{total} {name}: {}", reasons.join("; "));
             if !diagnostic {
                 return Err(format!("stopped at {reason}"));
             }
@@ -748,6 +843,31 @@ mod tests {
     }
 
     #[test]
+    fn release_after_switch_requires_the_previous_weapon_and_its_owner() {
+        let mut src = World::default();
+        let mut dst = World::default();
+        for (world, pawn, weapon) in [(&mut src, 8, 44), (&mut dst, 12, 88)] {
+            actor(world, pawn, "PlayerPawnTest_Male_C", 5);
+            actor(world, weapon, "WeapFists_C", 17);
+            world.pawn = Some(pawn);
+            world.objects.get_mut(&pawn).unwrap().keys.insert("CurrentWeapon".into(), WireValue::Guid(weapon));
+            world.objects.get_mut(&weapon).unwrap().keys.insert("Owner".into(), WireValue::Guid(pawn));
+        }
+        for next in [0, 90] {
+            let mut e = ParsedEvent { dir: Some(WireDir::S2C), kind: "props".into(), guid: Some(12), ..Default::default() };
+            e.props.insert("CurrentWeapon".into(), WireValue::Guid(next));
+            dst.observe(&e, Some(5));
+        }
+        assert_eq!(src.resolve_request(44, &dst, 44, "ServerStopFire"), Some(88));
+        assert_eq!(src.resolve_request(44, &dst, 44, "ServerStartFire"), None);
+        assert_eq!(src.resolve_request(44, &dst, 99, "ServerStopFire"), None);
+        dst.objects.get_mut(&88).unwrap().keys.insert("Owner".into(), WireValue::Guid(13));
+        assert_eq!(src.resolve_request(44, &dst, 44, "ServerStopFire"), None);
+        actor(&mut dst, 92, "WeapFists_C", 17);
+        assert_eq!(src.resolve_request(44, &dst, 44, "ServerStopFire"), None);
+    }
+
+    #[test]
     fn repeated_dino_classes_require_both_persistent_ids_and_a_unique_match() {
         let mut src = World::default();
         let mut dst = World::default();
@@ -784,6 +904,65 @@ mod tests {
             .keys
             .insert("LinkedPlayerDataID".into(), WireValue::UInt(12));
         assert_eq!(src.resolve(4, &dst), None);
+    }
+
+    fn s2c_rpc(world: &mut World, guid: u32, class: &str, name: &str) {
+        world.observe(
+            &ParsedEvent {
+                dir: Some(WireDir::S2C),
+                kind: "rpc".into(),
+                guid: Some(guid),
+                actor_guid: Some(guid),
+                actor: Some(class.into()),
+                class: Some(class.into()),
+                name: Some(name.into()),
+                ..Default::default()
+            },
+            None,
+        );
+    }
+
+    #[test]
+    fn ack_gate_waits_for_the_recorded_replies_not_just_the_pc_spawn() {
+        // Stock startup: the PC spawn flush carries its Client* replies and
+        // only then does the client ack. A live server that splits the
+        // burst across flushes must not let the ack (and the inputs behind
+        // it) outrun the replies merely because the PC GUID resolves.
+        let pc = "PlayerControllerBlueprint_C";
+        let replies = [
+            "ClientSetHUD",
+            "ClientNotifyReconnected",
+            "ClientRestart",
+            "ClientSetRotation",
+            "ClientSetRotation",
+            "ClientNotifyAdmin",
+            "ClientCapBandwidth",
+            "ClientVoiceHandshakeComplete",
+            "ClientEnableNetworkVoice",
+            "ClientGameStarted",
+            "ClientStartOnlineGame",
+            "ClientRunLocalConsoleCommand",
+        ];
+        let mut src = World::default();
+        actor(&mut src, 2, pc, 3);
+        for name in replies {
+            s2c_rpc(&mut src, 2, pc, name);
+        }
+        // An unrelated class's reply must not gate the PC ack.
+        s2c_rpc(&mut src, 8, "PlayerPawnTest_Male_C", "ClientClearTribeRequest");
+
+        let mut dst = World::default();
+        actor(&mut dst, 8, pc, 4);
+        // The old gate already passes here: spawn alone resolved the PC.
+        assert_eq!(src.resolve(2, &dst), Some(8));
+        let missing = dst.missing_rpc_prerequisites(&src, pc);
+        assert_eq!(missing.len(), 11, "distinct replies before the ack: {missing:?}");
+        assert!(missing.contains(&"ClientRestart".to_string()));
+
+        for name in replies {
+            s2c_rpc(&mut dst, 8, pc, name);
+        }
+        assert!(dst.missing_rpc_prerequisites(&src, pc).is_empty());
     }
 
     #[test]
