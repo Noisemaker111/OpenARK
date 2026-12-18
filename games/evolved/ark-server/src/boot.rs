@@ -473,8 +473,8 @@ impl BootedServer {
         let mut foliage_instances: Vec<(String, [f32; 3])> = Vec::new();
         let mut umap_foliage_bindings: Vec<crate::foliage_visibility::UmapFoliageActorBinding> =
             Vec::new();
-        let mut physics = if launch.no_physics_submaps || mod_runtime.vfs.is_empty() {
-            PhysicsWorld::empty_with_fallback_floor(0.0)
+        let (mut physics, phys_cache_label) = if launch.no_physics_submaps || mod_runtime.vfs.is_empty() {
+            (PhysicsWorld::empty_with_fallback_floor(0.0), "disabled".to_string())
         } else {
             load_map_physics_and_navmesh(
                 &mod_runtime.vfs,
@@ -487,6 +487,7 @@ impl BootedServer {
                 &mut player_starts,
                 &mut foliage_instances,
                 &mut umap_foliage_bindings,
+                launch.resolved_save_dir().as_deref(),
             )
         };
         // Stage 150-A: cooked harvestable foliage index for melee/`E` gathering.
@@ -518,6 +519,7 @@ impl BootedServer {
             phys_stats.shared_geometry_bytes as f64 / (1024.0 * 1024.0),
             phys_stats.bytes_per_body,
         );
+        let phys_detail = format!("{phys_detail} cache={phys_cache_label}");
         diag.record_phase(
             "load_physics_nav",
             PhaseStatus::Ok,
@@ -1176,8 +1178,33 @@ fn load_map_physics_and_navmesh(
     player_starts: &mut Vec<[f32; 3]>,
     foliage_instances: &mut Vec<(String, [f32; 3])>,
     umap_foliage_bindings: &mut Vec<crate::foliage_visibility::UmapFoliageActorBinding>,
-) -> PhysicsWorld {
+    save_dir: Option<&std::path::Path>,
+) -> (PhysicsWorld, String) {
     let umap_paths = discover_map_umaps(vfs, map_name, max_submaps);
+
+    // Lossless binary disk cache: on a fingerprint hit, skip the ~39 s cooked-package
+    // extraction entirely and restore scene/navmesh/foliage byte-identically (plus the
+    // level-structure counts and player starts the extraction also produces).
+    let cache_path =
+        crate::physics_bridge::physnav_cache_path_for(vfs, map_name, max_submaps, max_nav_tiles, &umap_paths, save_dir);
+    let mut cache_label = "disabled".to_string();
+    if let Some(path) = &cache_path {
+        let existed_before = path.exists();
+        match crate::physics_bridge::load_physnav_cache(path) {
+            Ok(hit) => {
+                foliage_instances.extend(hit.foliage_instances);
+                umap_foliage_bindings.extend(hit.umap_foliage_bindings);
+                level_struct_counts.extend(hit.level_struct_counts);
+                player_starts.extend(hit.player_starts);
+                return (hit.world, "hit".to_string());
+            }
+            Err(_) => {
+                if existed_before {
+                    cache_label = "miss(corrupt)".to_string();
+                }
+            }
+        }
+    }
 
     let mut builder = StaticSceneBuilder::new(GeometryStore::new());
     let mut mesh_shape_cache: HashMap<String, Option<ShapeId>> = HashMap::new();
@@ -1333,7 +1360,7 @@ fn load_map_physics_and_navmesh(
     }
 
     let scene = builder.build();
-    PhysicsWorld::from_built(
+    let world = PhysicsWorld::from_built(
         scene,
         navmesh,
         submaps_scanned,
@@ -1343,7 +1370,29 @@ fn load_map_physics_and_navmesh(
         instanced_meshes_loaded,
         navmesh_tiles_loaded,
     )
-    .with_navmesh_indexed(navmesh_tiles_indexed)
+    .with_navmesh_indexed(navmesh_tiles_indexed);
+    if let Some(path) = &cache_path {
+        match crate::physics_bridge::save_physnav_cache(
+            path,
+            &world,
+            foliage_instances,
+            umap_foliage_bindings,
+            level_struct_counts,
+            player_starts,
+        ) {
+            Ok(()) => {
+                if cache_label != "miss(corrupt)" {
+                    cache_label = "miss(saved)".to_string();
+                }
+            }
+            Err(_) => {
+                if cache_label != "miss(corrupt)" {
+                    cache_label = "disabled".to_string();
+                }
+            }
+        }
+    }
+    (world, cache_label)
 }
 
 fn resolve_mesh_shape(

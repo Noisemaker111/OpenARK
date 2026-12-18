@@ -22,7 +22,10 @@ pub mod bt;
 pub mod dino_ai;
 pub mod math;
 pub mod navmesh;
+pub mod navmesh_cache;
 pub mod perception;
+
+pub use navmesh_cache::{NAVMESH_CACHE_MAGIC, NAVMESH_CACHE_VERSION};
 
 #[cfg(test)]
 mod tests;

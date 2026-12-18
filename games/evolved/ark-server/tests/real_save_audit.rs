@@ -1010,3 +1010,51 @@ fn audit_real_cluster_saves() {
         eprintln!("audit report written to {report_path}");
     }
 }
+
+/// Fast (<2s) whole-save offline wire contract audit over Jon's real `TheIsland.ark`
+/// (when present locally): verifies every single dino species' saved status subobject
+/// name matches `stock_dino_status_subobject_name` (when present) and that `Salmon_Character_BP_C`
+/// resolves to its real `DinoCharacterStatus_BP_C1` instead of a guessed name.
+#[test]
+fn audit_whole_save_dino_status_subobjects() {
+    let save_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../ark-render/target/parity-1to1/TheIsland.ark");
+    if !save_path.is_file() {
+        return;
+    }
+    let bytes = std::fs::read(&save_path).expect("read local TheIsland.ark");
+    let (world, _) = World::load_save_bytes(&bytes).expect("parse TheIsland.ark");
+    let mut species_seen: BTreeMap<String, HashSet<String>> = BTreeMap::new();
+    let mut mismatches: Vec<String> = Vec::new();
+    for id in world.objects().iter_ids() {
+        let Some(cls_ref) = world.objects().class_of(id) else {
+            continue;
+        };
+        let cls = world.names().resolve(cls_ref);
+        let Some((_, subobj_name, _)) = ark_server::net_bridge::find_actor_status_subobject(&world, id) else {
+            continue;
+        };
+        species_seen
+            .entry(cls.clone())
+            .or_default()
+            .insert(subobj_name.clone());
+        if let Some(hardcoded) = ark_server::net_bridge::stock_dino_status_subobject_name(&cls)
+            && hardcoded != subobj_name
+            && mismatches.len() < 32
+        {
+            let msg = format!("{cls}: hardcoded={hardcoded} != real_save={subobj_name}");
+            if !mismatches.contains(&msg) {
+                mismatches.push(msg);
+            }
+        }
+    }
+    eprintln!(
+        "whole-save status subobject audit: {} unique species checked, {} mismatches",
+        species_seen.len(),
+        mismatches.len()
+    );
+    assert!(
+        mismatches.is_empty(),
+        "hardcoded stock_dino_status_subobject_name disagrees with real TheIsland.ark save: {mismatches:?}"
+    );
+}

@@ -6,7 +6,7 @@ use ark_ai::navmesh::{
     DtNavMeshParams, NavMesh, NavMeshActorProps, NavMeshTileIndex, NavQuery,
     QueryFilter as NavQueryFilter,
 };
-use ark_mods_runtime::vfs::VirtualFs;
+use ark_mods_runtime::vfs::{VirtualFs, VfsSource};
 use ark_movement::collision::CollisionQuery;
 use ark_movement::math::Vec3 as MoveVec3;
 use ark_movement::types::{
@@ -18,7 +18,10 @@ use ark_physics::channel::{CollisionChannel, QueryFilter as PhysQueryFilter};
 use ark_physics::geometry::GeometryStore;
 use ark_physics::math::{Quat as PhysQuat, Vec3 as PhysVec3};
 use ark_physics::scene::{HitResult as PhysHitResult, StaticScene, StaticSceneBuilder};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 /// Default maximum cooked RecastNavMesh tiles eagerly decoded into `ark-ai` at boot.
 /// Full tile metadata (e.g. Gen2's 242,933 tiles) is indexed via `NavMeshTileIndex`;
@@ -449,6 +452,517 @@ impl CollisionQuery for PhysicsWorld {
         let nearest = query.find_nearest_poly(AiVec3::new(location.x, location.y, location.z), half, &filter)?;
         Some(MoveVec3::new(nearest.pos.x, nearest.pos.y, nearest.pos.z))
     }
+}
+
+// -----------------------------------------------------------------------------
+// Lossless versioned binary disk cache for `load_physics_nav`
+// -----------------------------------------------------------------------------
+
+/// Cache format magic / version fed into the fingerprint (`OPENARK_PHYSNAV_CACHE_V1`).
+pub const PHYSNAV_CACHE_MAGIC: &[u8] = b"OPENARK_PHYSNAV_CACHE_V1";
+/// On-disk physnav cache format version.
+pub const PHYSNAV_CACHE_VERSION: u32 = 1;
+/// Environment variable disabling the physnav disk cache when set to `1`.
+pub const NO_PHYSICS_CACHE_ENV: &str = "OPENARK_NO_PHYSICS_CACHE";
+/// Environment variable overriding the physnav cache directory.
+pub const PHYSICS_CACHE_DIR_ENV: &str = "OPENARK_PHYSICS_CACHE_DIR";
+
+/// Everything restored from a physnav cache hit (byte-identical to a fresh extraction).
+pub struct CachedPhysNav {
+    pub world: PhysicsWorld,
+    pub foliage_instances: Vec<(String, [f32; 3])>,
+    pub umap_foliage_bindings: Vec<crate::foliage_visibility::UmapFoliageActorBinding>,
+    pub level_struct_counts: HashMap<String, usize>,
+    pub player_starts: Vec<[f32; 3]>,
+}
+
+struct Fnv1a(u64);
+impl Fnv1a {
+    fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+    fn feed(&mut self, bytes: &[u8]) {
+        let mut h = self.0;
+        for &b in bytes {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        self.0 = h;
+    }
+    fn feed_u64(&mut self, v: u64) {
+        self.feed(&v.to_le_bytes());
+    }
+    fn get(&self) -> u64 {
+        self.0
+    }
+}
+
+fn physnav_cache_disabled_by_env() -> bool {
+    std::env::var_os(NO_PHYSICS_CACHE_ENV).is_some_and(|v| v == "1")
+}
+
+fn explicit_physnav_cache_dir() -> Option<PathBuf> {
+    let v = std::env::var_os(PHYSICS_CACHE_DIR_ENV)?;
+    if v.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(v))
+    }
+}
+
+/// Cache directory for `save_dir`: explicit override wins, else `<save_dir>/../.openark-physics-cache`,
+/// else the system temp dir. Pure (no env reads) so tests can pass an explicit dir directly.
+pub fn physnav_cache_dir_for(save_dir: Option<&Path>, explicit: Option<&Path>) -> PathBuf {
+    if let Some(d) = explicit {
+        return d.to_path_buf();
+    }
+    match save_dir {
+        Some(d) => d.join("../.openark-physics-cache"),
+        None => std::env::temp_dir().join("openark-physics-cache"),
+    }
+}
+
+/// Resolves the physnav cache directory honoring env vars; `None` when `OPENARK_NO_PHYSICS_CACHE=1`.
+pub fn physnav_cache_dir(save_dir: Option<&Path>) -> Option<PathBuf> {
+    if physnav_cache_disabled_by_env() {
+        return None;
+    }
+    Some(physnav_cache_dir_for(save_dir, explicit_physnav_cache_dir().as_deref()))
+}
+
+fn umap_entries_all_memory_backed(vfs: &VirtualFs, umap_paths: &[String]) -> bool {
+    !umap_paths.is_empty()
+        && umap_paths.iter().all(|p| match vfs.resolve(p) {
+            Some(e) => matches!(e.source, VfsSource::Memory(_)),
+            None => true,
+        })
+}
+
+/// Deterministic 64-bit FNV-1a fingerprint over the cache magic+version, lowercased map name,
+/// `max_submaps`, `max_nav_tiles`, and the sorted discovered `.umap` entries
+/// (disk-backed: virtual path + byte length + mtime secs; memory-backed: path + length + content hash).
+pub fn physnav_cache_fingerprint(
+    vfs: &VirtualFs,
+    map_name: &str,
+    max_submaps: Option<usize>,
+    max_nav_tiles: usize,
+    umap_paths: &[String],
+) -> u64 {
+    let mut h = Fnv1a::new();
+    h.feed(PHYSNAV_CACHE_MAGIC);
+    h.feed_u64(u64::from(PHYSNAV_CACHE_VERSION));
+    h.feed(map_name.to_ascii_lowercase().as_bytes());
+    h.feed(&[0]);
+    match max_submaps {
+        None => h.feed(&[0]),
+        Some(n) => {
+            h.feed(&[1]);
+            h.feed_u64(n as u64);
+        }
+    }
+    h.feed_u64(max_nav_tiles as u64);
+    let mut sorted: Vec<&String> = umap_paths.iter().collect();
+    sorted.sort();
+    sorted.dedup();
+    h.feed_u64(sorted.len() as u64);
+    for p in sorted {
+        h.feed(p.as_bytes());
+        h.feed(&[0]);
+        match vfs.resolve(p) {
+            Some(entry) => match &entry.source {
+                VfsSource::Disk(disk_path) => {
+                    h.feed(&[1]);
+                    let (len, mtime_secs) = match std::fs::metadata(disk_path) {
+                        Ok(m) => (
+                            m.len(),
+                            m.modified()
+                                .ok()
+                                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                                .map_or(0, |d| d.as_secs()),
+                        ),
+                        Err(_) => (entry.size_bytes, 0),
+                    };
+                    h.feed_u64(len);
+                    h.feed_u64(mtime_secs);
+                }
+                VfsSource::Memory(bytes) => {
+                    h.feed(&[2]);
+                    h.feed_u64(bytes.len() as u64);
+                    let mut inner = Fnv1a::new();
+                    inner.feed(bytes);
+                    h.feed_u64(inner.get());
+                }
+            },
+            None => {
+                h.feed(&[0]);
+            }
+        };
+    }
+    h.get()
+}
+
+/// Cache file name for a map + fingerprint: `physnav-v1-<map_lower>-<hash16>.bin`.
+pub fn physnav_cache_filename(map_name: &str, hash: u64) -> String {
+    let mut san = String::with_capacity(map_name.len());
+    for c in map_name.chars() {
+        if c.is_ascii_alphanumeric() {
+            san.push(c.to_ascii_lowercase());
+        } else {
+            san.push('-');
+        }
+    }
+    let san = san.trim_matches('-');
+    let san = if san.is_empty() { "map" } else { san };
+    format!("physnav-v1-{san}-{hash:016x}.bin")
+}
+
+/// Full cache file path when the cache is enabled for these umaps, else `None`
+/// (disabled by env, or every discovered umap is memory-backed with no explicit dir override).
+pub fn physnav_cache_path_for(
+    vfs: &VirtualFs,
+    map_name: &str,
+    max_submaps: Option<usize>,
+    max_nav_tiles: usize,
+    umap_paths: &[String],
+    save_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if physnav_cache_disabled_by_env() {
+        return None;
+    }
+    let explicit = explicit_physnav_cache_dir();
+    if explicit.is_none() && umap_entries_all_memory_backed(vfs, umap_paths) {
+        return None;
+    }
+    let dir = physnav_cache_dir_for(save_dir, explicit.as_deref());
+    let hash = physnav_cache_fingerprint(vfs, map_name, max_submaps, max_nav_tiles, umap_paths);
+    Some(dir.join(physnav_cache_filename(map_name, hash)))
+}
+
+/// Writes `bytes` to `path` atomically: `<path>.tmp.<pid>` in the same directory, flush+sync,
+/// then rename — replacing an existing target cleanly even on Windows (where `rename` refuses
+/// to overwrite): on rename failure the old target is removed and the rename retried once.
+pub fn write_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = PathBuf::from(format!("{}.tmp.{}", path.display(), std::process::id()));
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    match std::fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(first_err) => {
+            let _ = std::fs::remove_file(path);
+            match std::fs::rename(&tmp, path) {
+                Ok(()) => Ok(()),
+                Err(_) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    Err(first_err)
+                }
+            }
+        }
+    }
+}
+
+struct BlobWriter {
+    buf: Vec<u8>,
+}
+impl BlobWriter {
+    fn bytes(&mut self, b: &[u8]) {
+        self.buf.extend_from_slice(b);
+    }
+    fn u8(&mut self, v: u8) {
+        self.buf.push(v);
+    }
+    fn u32(&mut self, v: u32) {
+        self.buf.extend_from_slice(&v.to_le_bytes());
+    }
+    fn u64(&mut self, v: u64) {
+        self.buf.extend_from_slice(&v.to_le_bytes());
+    }
+    fn f32(&mut self, v: f32) {
+        self.buf.extend_from_slice(&v.to_bits().to_le_bytes());
+    }
+    fn opt_f32(&mut self, v: Option<f32>) {
+        match v {
+            None => self.u8(0),
+            Some(x) => {
+                self.u8(1);
+                self.f32(x);
+            }
+        }
+    }
+    fn opt_pos(&mut self, v: Option<[f32; 3]>) {
+        match v {
+            None => self.u8(0),
+            Some(p) => {
+                self.u8(1);
+                for x in p {
+                    self.f32(x);
+                }
+            }
+        }
+    }
+    fn str(&mut self, s: &str) {
+        self.u64(s.len() as u64);
+        self.bytes(s.as_bytes());
+    }
+    fn blob(&mut self, b: &[u8]) {
+        self.u64(b.len() as u64);
+        self.bytes(b);
+    }
+}
+
+struct BlobReader<'a> {
+    b: &'a [u8],
+    pos: usize,
+}
+impl<'a> BlobReader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+        let end = self
+            .pos
+            .checked_add(n)
+            .filter(|&e| e <= self.b.len())
+            .ok_or_else(|| "physnav cache truncated".to_string())?;
+        let s = &self.b[self.pos..end];
+        self.pos = end;
+        Ok(s)
+    }
+    fn u8(&mut self) -> Result<u8, String> {
+        Ok(self.take(1)?[0])
+    }
+    fn u32(&mut self) -> Result<u32, String> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("4B")))
+    }
+    fn u64(&mut self) -> Result<u64, String> {
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().expect("8B")))
+    }
+    fn count(&mut self) -> Result<usize, String> {
+        let n = self.u64()?;
+        usize::try_from(n).map_err(|_| "physnav cache count overflow".to_string())
+    }
+    fn f32(&mut self) -> Result<f32, String> {
+        Ok(f32::from_bits(self.u32()?))
+    }
+    fn opt_f32(&mut self) -> Result<Option<f32>, String> {
+        match self.u8()? {
+            0 => Ok(None),
+            1 => Ok(Some(self.f32()?)),
+            _ => Err("physnav cache: invalid option tag".into()),
+        }
+    }
+    fn opt_pos(&mut self) -> Result<Option<[f32; 3]>, String> {
+        match self.u8()? {
+            0 => Ok(None),
+            1 => Ok(Some([self.f32()?, self.f32()?, self.f32()?])),
+            _ => Err("physnav cache: invalid option tag".into()),
+        }
+    }
+    fn str(&mut self) -> Result<String, String> {
+        let n = self.count()?;
+        let b = self.take(n)?;
+        String::from_utf8(b.to_vec()).map_err(|_| "physnav cache: invalid utf-8".to_string())
+    }
+    fn blob(&mut self) -> Result<&'a [u8], String> {
+        let n = self.count()?;
+        self.take(n)
+    }
+    fn finish(&self) -> Result<(), String> {
+        if self.pos == self.b.len() {
+            Ok(())
+        } else {
+            Err("physnav cache: trailing bytes".into())
+        }
+    }
+}
+
+/// Encodes a full physnav cache blob (magic+version, world stats, scene, navmesh,
+/// foliage, bindings, level counts, player starts, trailing FNV-1a checksum).
+pub fn encode_physnav_cache(
+    world: &PhysicsWorld,
+    foliage_instances: &[(String, [f32; 3])],
+    umap_foliage_bindings: &[crate::foliage_visibility::UmapFoliageActorBinding],
+    level_struct_counts: &HashMap<String, usize>,
+    player_starts: &[[f32; 3]],
+) -> Result<Vec<u8>, String> {
+    let scene_bytes = world
+        .scene
+        .to_bytes()
+        .map_err(|e| format!("physnav cache: scene encode failed: {e}"))?;
+    let nav_bytes = world
+        .navmesh
+        .to_bytes()
+        .map_err(|e| format!("physnav cache: navmesh encode failed: {e}"))?;
+    let mut w = BlobWriter { buf: Vec::new() };
+    w.bytes(PHYSNAV_CACHE_MAGIC);
+    w.u32(PHYSNAV_CACHE_VERSION);
+    w.opt_f32(world.fallback_floor_z);
+    w.u64(world.submaps_scanned as u64);
+    w.u64(world.heightfields_loaded as u64);
+    w.u64(world.body_setups_loaded as u64);
+    w.u64(world.static_meshes_loaded as u64);
+    w.u64(world.instanced_meshes_loaded as u64);
+    w.u64(world.navmesh_tiles_loaded as u64);
+    w.u64(world.navmesh_tiles_indexed as u64);
+    w.blob(&scene_bytes);
+    w.blob(&nav_bytes);
+    w.u64(foliage_instances.len() as u64);
+    for (path, pos) in foliage_instances {
+        w.str(path);
+        for x in pos {
+            w.f32(*x);
+        }
+    }
+    w.u64(umap_foliage_bindings.len() as u64);
+    for b in umap_foliage_bindings {
+        w.str(&b.package_vpath);
+        w.str(&b.sublevel_name);
+        w.bytes(&b.package_guid);
+        w.str(&b.actor_name);
+        let mut pairs: Vec<(&String, &String)> = b.type_to_component.iter().collect();
+        pairs.sort();
+        w.u64(pairs.len() as u64);
+        for (k, v) in pairs {
+            w.str(k);
+            w.str(v);
+        }
+        w.opt_pos(b.centroid);
+    }
+    let mut levels: Vec<(&String, &usize)> = level_struct_counts.iter().collect();
+    levels.sort();
+    w.u64(levels.len() as u64);
+    for (k, v) in levels {
+        w.str(k);
+        w.u64(*v as u64);
+    }
+    w.u64(player_starts.len() as u64);
+    for p in player_starts {
+        for x in p {
+            w.f32(*x);
+        }
+    }
+    let mut hasher = Fnv1a::new();
+    hasher.feed(&w.buf);
+    w.u64(hasher.get());
+    Ok(w.buf)
+}
+
+/// Decodes a physnav cache blob written by [`encode_physnav_cache`]; any mismatch in
+/// magic, version, checksum, or truncation is an `Err` (never a panic).
+pub fn decode_physnav_cache(bytes: &[u8]) -> Result<CachedPhysNav, String> {
+    if bytes.len() < 8 {
+        return Err("physnav cache: truncated (no checksum)".into());
+    }
+    let (payload, tail) = bytes.split_at(bytes.len() - 8);
+    let stored = u64::from_le_bytes(tail.try_into().expect("8B"));
+    let mut hasher = Fnv1a::new();
+    hasher.feed(payload);
+    if hasher.get() != stored {
+        return Err("physnav cache: checksum mismatch".into());
+    }
+    let mut r = BlobReader { b: payload, pos: 0 };
+    if r.take(PHYSNAV_CACHE_MAGIC.len())? != PHYSNAV_CACHE_MAGIC {
+        return Err("physnav cache: bad magic".into());
+    }
+    let version = r.u32()?;
+    if version != PHYSNAV_CACHE_VERSION {
+        return Err("physnav cache: version mismatch".into());
+    }
+    let fallback_floor_z = r.opt_f32()?;
+    let submaps_scanned = r.count()?;
+    let heightfields_loaded = r.count()?;
+    let body_setups_loaded = r.count()?;
+    let static_meshes_loaded = r.count()?;
+    let instanced_meshes_loaded = r.count()?;
+    let navmesh_tiles_loaded = r.count()?;
+    let navmesh_tiles_indexed = r.count()?;
+    let scene = ark_physics::StaticScene::from_bytes(r.blob()?)
+        .map_err(|e| format!("physnav cache: scene decode failed: {e}"))?;
+    let navmesh = NavMesh::from_bytes(r.blob()?)
+        .map_err(|e| format!("physnav cache: navmesh decode failed: {e}"))?;
+    let nf = r.count()?;
+    let mut foliage_instances = Vec::with_capacity(nf);
+    for _ in 0..nf {
+        let path = r.str()?;
+        let pos = [r.f32()?, r.f32()?, r.f32()?];
+        foliage_instances.push((path, pos));
+    }
+    let nb = r.count()?;
+    let mut umap_foliage_bindings = Vec::with_capacity(nb);
+    for _ in 0..nb {
+        let package_vpath = r.str()?;
+        let sublevel_name = r.str()?;
+        let guid_bytes = r.take(16)?;
+        let mut package_guid = [0u8; 16];
+        package_guid.copy_from_slice(guid_bytes);
+        let actor_name = r.str()?;
+        let nm = r.count()?;
+        let mut type_to_component = HashMap::with_capacity(nm);
+        for _ in 0..nm {
+            let k = r.str()?;
+            let v = r.str()?;
+            type_to_component.insert(k, v);
+        }
+        let centroid = r.opt_pos()?;
+        umap_foliage_bindings.push(crate::foliage_visibility::UmapFoliageActorBinding {
+            package_vpath,
+            sublevel_name,
+            package_guid,
+            actor_name,
+            type_to_component,
+            centroid,
+        });
+    }
+    let nl = r.count()?;
+    let mut level_struct_counts = HashMap::with_capacity(nl);
+    for _ in 0..nl {
+        let k = r.str()?;
+        let v = r.count()?;
+        level_struct_counts.insert(k, v);
+    }
+    let nps = r.count()?;
+    let mut player_starts = Vec::with_capacity(nps);
+    for _ in 0..nps {
+        player_starts.push([r.f32()?, r.f32()?, r.f32()?]);
+    }
+    r.finish()?;
+    let world = PhysicsWorld {
+        scene,
+        navmesh,
+        fallback_floor_z,
+        submaps_scanned,
+        heightfields_loaded,
+        body_setups_loaded,
+        static_meshes_loaded,
+        instanced_meshes_loaded,
+        navmesh_tiles_loaded,
+        navmesh_tiles_indexed,
+    };
+    Ok(CachedPhysNav { world, foliage_instances, umap_foliage_bindings, level_struct_counts, player_starts })
+}
+
+/// Atomically saves a physnav cache file (see [`write_file_atomic`]).
+pub fn save_physnav_cache(
+    path: &Path,
+    world: &PhysicsWorld,
+    foliage_instances: &[(String, [f32; 3])],
+    umap_foliage_bindings: &[crate::foliage_visibility::UmapFoliageActorBinding],
+    level_struct_counts: &HashMap<String, usize>,
+    player_starts: &[[f32; 3]],
+) -> io::Result<()> {
+    let bytes = encode_physnav_cache(world, foliage_instances, umap_foliage_bindings, level_struct_counts, player_starts)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    write_file_atomic(path, &bytes)
+}
+
+/// Loads a physnav cache file; corrupt/version-mismatched/truncated files are `Err`, never a panic.
+pub fn load_physnav_cache(path: &Path) -> Result<CachedPhysNav, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("physnav cache: read {}: {e}", path.display()))?;
+    decode_physnav_cache(&bytes)
 }
 
 #[cfg(test)]

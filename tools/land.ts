@@ -45,12 +45,17 @@ if (args.includes("-h") || args.includes("--help")) {
 const bun = process.execPath;
 /** Parity records are files under tools/parity/records/ (one per run, so they never conflict). */
 const PARITY_RECORDS = "tools/parity/records/";
-const queueFile = join(root, "target", "land-queue.jsonl");
-const lockFile = join(root, "target", "land.lock");
+// OPENARK_LAND_STATE_DIR redirects only the land state files (lock, queue, ledger, logs) —
+// tests point it at a private scratch dir so a linked worktree never creates, reads or deletes
+// the primary checkout's live land lock/queue. Git operations still run in the primary checkout.
+const stateDir = process.env.OPENARK_LAND_STATE_DIR ? resolve(process.env.OPENARK_LAND_STATE_DIR) : join(root, "target");
+const queueFile = join(stateDir, "land-queue.jsonl");
+const lockFile = join(stateDir, "land.lock");
 const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 /** Starts a land in the background; its output goes to target/land/bg-<time>.log. */
 function startBackgroundLand(): string {
-  const log = join(root, "target", "land", `bg-${stamp()}.log`);
+  const log = join(stateDir, "land", `bg-${stamp()}.log`);
+  process.env.OPENARK_LAND_STATE_DIR = stateDir; // the background successor inherits this state dir
   const pid = spawnDetached([bun, join(root, "tools", "land.ts")], root, log);
   return `started a land in the background (pid ${pid}, log ${log})`;
 }
@@ -93,8 +98,8 @@ if (args.includes("--queue")) {
 }
 
 const run = stamp();
-const ledger = join(root, "target", "land-runs.jsonl");
-const logDir = join(root, "target", "land");
+const ledger = join(stateDir, "land-runs.jsonl");
+const logDir = join(stateDir, "land");
 mkdirSync(logDir, { recursive: true });
 const t0 = performance.now();
 const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${s}`);

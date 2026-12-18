@@ -4835,9 +4835,17 @@ impl NetworkRuntime {
                         let cls_guid = self
                             .resolve_blueprint_class_guid(status_cls)
                             .unwrap_or(self.stock_guids.status_component_class);
-                        let name = stock_dino_status_subobject_name(cls_name)
-                            .map(str::to_string)
-                            .unwrap_or_else(|| subobj_name.clone());
+                        // Always trust the real `.ark` save's actual status subobject leaf name
+                        // first (e.g. `Salmon_Character_BP_C` uses `DinoCharacterStatus_BP_C1`,
+                        // NOT `DinoCharacterStatus_BP_Salmon_C1`); only fall back to the static
+                        // table when the save name is empty.
+                        let name = if !subobj_name.is_empty() {
+                            subobj_name.clone()
+                        } else {
+                            stock_dino_status_subobject_name(cls_name)
+                                .unwrap_or("MyCharacterStatusComponent")
+                                .to_string()
+                        };
                         let stably = is_stably_named_inventory_subobject(&name);
                         (name, cls_guid, stably)
                     }
@@ -6811,7 +6819,7 @@ pub fn stock_dino_status_subobject_name(actor_class_name: &str) -> Option<&'stat
         "Titanosaur_Character_BP_C" => Some("DinoCharacterStatus_BP_Titanosaur_C2"),
         "Trilobite_Character_C" => Some("DinoCharacterStatus_BP_Trilobite_C1"),
         "Turtle_Character_BP_C" => Some("DinoCharacterStatus_BP_Turtle_C1"),
-        "Salmon_Character_BP_C" => Some("DinoCharacterStatus_BP_Salmon_C1"),
+        "Salmon_Character_BP_C" => Some("DinoCharacterStatus_BP_C1"),
         "Piranha_Character_BP_C" => Some("DinoCharacterStatus_BP_Piranha_C1"),
         "Para_Character_BP_C" => Some("DinoCharacterStatus_BP_Para_C1"),
         "Trike_Character_BP_C" => Some("DinoCharacterStatus_BP_Trike_C1"),
