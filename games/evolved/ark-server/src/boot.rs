@@ -828,7 +828,7 @@ impl BootedServer {
         }
 
         let net_detail = format!(
-            "udp={} a2s={} rcon={} steam_id={} net_actors={} mods_advertised={} steam_master={}",
+            "udp={} a2s={} rcon={} steam_id={} net_actors={} foliage_vis={} mods_advertised={} steam_master={}",
             network.bound.game_udp,
             network.bound.query_udp,
             network
@@ -837,6 +837,7 @@ impl BootedServer {
                 .map_or_else(|| "disabled".to_string(), |a| a.to_string()),
             steam_id,
             network.udp.net.actors.len(),
+            network.foliage_visibility_actors.len(),
             mod_runtime.vfs.mounted_mods().len(),
             network
                 .steam_master
