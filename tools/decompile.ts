@@ -173,8 +173,38 @@ export function collectParts(src: string, dest: string, hash: string, first: num
   return { added, batches:plan.length };
 }
 
+function exePath(target: Target) {
+  return join(resolveArkDir(), "ShooterGame", "Binaries", "Win64", TARGETS[target].exe);
+}
+
 function exeHash(target: Target) {
-  return sha256File(join(resolveArkDir(), "ShooterGame", "Binaries", "Win64", TARGETS[target].exe));
+  return sha256File(exePath(target));
+}
+
+// Ghidra can create functions in data sections and even emit plausible C for
+// them. Keep every row, but measure executable coverage independently.
+export function sectionCoverage(pe: Buffer, rows: Row[], failures: {address:string}[]) {
+  const nt = pe.readUInt32LE(60), opt = nt+24;
+  if (pe.readUInt16LE(0) !== 0x5a4d || pe.readUInt32LE(nt) !== 0x4550 || pe.readUInt16LE(opt) !== 0x20b)
+    throw Error("Expected a PE32+ executable");
+  const base = pe.readBigUInt64LE(opt+24);
+  const table = opt+pe.readUInt16LE(nt+20);
+  const sections = Array.from({length:pe.readUInt16LE(nt+6)},(_,i) => {
+    const offset = table+i*40;
+    const start = base+BigInt(pe.readUInt32LE(offset+12));
+    const size = pe.readUInt32LE(offset+8) || pe.readUInt32LE(offset+16);
+    return {start,end:start+BigInt(size),executable:Boolean(pe.readUInt32LE(offset+36)&0x20000000)};
+  });
+  const failed = new Set(failures.map(f => BigInt(f.address)));
+  const counts = {executable:{indexed:0,readable:0},nonExecutable:{indexed:0,readable:0},unmapped:{indexed:0,readable:0}};
+  for (const row of rows) {
+    const address = BigInt("0x"+row.address);
+    const section = sections.find(s => address >= s.start && address < s.end);
+    const group = !section ? counts.unmapped : section.executable ? counts.executable : counts.nonExecutable;
+    group.indexed++;
+    if (!failed.has(address)) group.readable++;
+  }
+  return counts;
 }
 
 function recovered(dir: string, row: Row) {
@@ -385,7 +415,14 @@ async function main(args: string[]): Promise<number> {
         result = auditRows(dir,rows);
       } finally { rmSync(tmp,{recursive:true,force:true}); }
     }
-    console.log(JSON.stringify({complete,...result},null,2));
+    let sections;
+    if (rows.length && rows[0]!.file.startsWith("parts-")) {
+      const pe = readFileSync(exePath(target));
+      const hash = new Bun.CryptoHasher("sha256").update(pe).digest("hex");
+      if (!rows.every(r => r.file.startsWith("parts-"+hash+"/"))) throw Error("Index/executable hash mismatch");
+      sections = sectionCoverage(pe,rows,result.failures);
+    }
+    console.log(JSON.stringify({complete,sections,...result},null,2));
     return complete && result.indexed && !result.failures.length ? 0 : 1;
   }
   if (verb === "resume" && (rest.length === 1 || (rest.length === 2 && rest[1] === "--smoke")))
