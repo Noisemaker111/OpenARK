@@ -65,6 +65,18 @@ impl NetActorMeta {
         if self.owner_connection == Some(viewer.connection_id) {
             return true;
         }
+        // Stock `AActor::IsNetRelevantFor` (decompile `AActor.c`): a
+        // PlayerController that has not yet acknowledged receiving its
+        // actor (`bAcknowledgedClientReceivedActor == 0`, set by
+        // `ServerReceivedPlayerControllerAck_Implementation`) makes every
+        // actor irrelevant to it. Owned actors stay exempt here (the
+        // PlayerController itself must replicate pre-ack so the client can
+        // send the ack; stock opens that channel directly at Welcome), and
+        // `bAlwaysRelevant` singletons (GameState/WorldSettings) keep
+        // flowing through the caller's pre-PC-open gate.
+        if !viewer.client_received_actor_ack && !self.always_relevant {
+            return false;
+        }
         if self.only_relevant_to_owner {
             return false;
         }
@@ -94,11 +106,15 @@ pub struct Viewer {
     pub location: Vec3,
     /// Unit forward direction vector of the player's camera/controller.
     pub view_dir: Vec3,
+    /// Stock `bAcknowledgedClientReceivedActor` on the viewer's
+    /// PlayerController: false until the client sends
+    /// `ServerReceivedPlayerControllerAck`.
+    pub client_received_actor_ack: bool,
 }
 
 impl Viewer {
     pub fn new(connection_id: u32, location: Vec3, view_dir: Vec3) -> Self {
-        Self { connection_id, location, view_dir }
+        Self { connection_id, location, view_dir, client_received_actor_ack: false }
     }
 }
 
@@ -257,7 +273,7 @@ mod tests {
 
     #[test]
     fn relevancy_filters_owner_distance_always_relevant_and_dormancy() {
-        let viewer = Viewer::new(1, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0));
+        let mut viewer = Viewer::new(1, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0));
         let mut always = NetActorMeta::new(NetworkGuid(2), Vec3::new(999_999.0, 0.0, 0.0));
         always.always_relevant = true;
 
@@ -275,6 +291,15 @@ mod tests {
         dormant.dormancy = NetDormancy::DormantAll;
 
         let actors = vec![always, owner_only_mine, owner_only_other, near, far, dormant];
+        // Stock `IsNetRelevantFor`: before the client acks its
+        // PlayerController, non-owned non-always-relevant actors are
+        // irrelevant — but always-relevant singletons still flow.
+        let pre_ack = RelevancyScheduler::new().schedule_connection(&viewer, &actors, &[], 1.0, 100_000, 256);
+        let pre_ack_sent: Vec<NetworkGuid> =
+            pre_ack.replicate_now.iter().map(|p| p.actor_guid).collect();
+        assert!(pre_ack_sent.contains(&NetworkGuid(2)), "always_relevant flows pre-ack");
+        assert!(!pre_ack_sent.contains(&NetworkGuid(8)), "near world actor gated pre-ack");
+        viewer.client_received_actor_ack = true;
         let sched = RelevancyScheduler::new();
         let plan = sched.schedule_connection(&viewer, &actors, &[NetworkGuid(10)], 1.0, 100_000, 256);
 
@@ -290,7 +315,8 @@ mod tests {
 
     #[test]
     fn bandwidth_cap_defers_low_priority_and_starvation_promotes_next_tick() {
-        let viewer = Viewer::new(1, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0));
+        let mut viewer = Viewer::new(1, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0));
+        viewer.client_received_actor_ack = true;
         let mut high = NetActorMeta::new(NetworkGuid(2), Vec3::new(100.0, 0.0, 0.0));
         high.net_priority = 3.0;
         high.net_update_frequency = 20.0;

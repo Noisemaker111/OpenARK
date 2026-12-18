@@ -764,6 +764,12 @@ impl BootedServer {
             }
         };
 
+        // Explicit Steam-auth wiring: the launch flag alone decides (never
+        // BattlEye). `--steam-auth` (default) arms the fail-closed ticket
+        // gate backed by the Steam master handle started above when present;
+        // `--no-steam-auth` is the explicit Goldberg/rig opt-in.
+        network.set_no_steam_auth(launch.no_steam_auth);
+
         // Stamp our server's 64-bit Steam `OWNINGID` into A2S rules & INFO reply.
         if let Ok(mut guard) = network.a2s.state().write() {
             guard.server_steam_id = steam_id;
@@ -900,8 +906,8 @@ fn generate_unique_steam_id() -> u64 {
 
 /// Whether Valve Steam Master registration should be attempted: a real query port is
 /// required, `OPENARK_NO_STEAM_MASTER` always vetoes, `OPENARK_STEAM_MASTER` forces it on
-/// (ops escape hatch — `LaunchConfig.no_steam_auth` defaults to `true` with no CLI opt-out),
-/// otherwise stock-auth mode (`!no_steam_auth`) enables it. The library's presence is checked
+/// (ops escape hatch), otherwise stock-auth mode (`!no_steam_auth`, the default;
+/// `--no-steam-auth` opts out) enables it. The library's presence is checked
 /// separately by `SteamMasterHandle::start` (missing library = clean A2S-responder fallback).
 fn steam_master_wanted(launch: &LaunchConfig) -> bool {
     fn env_truthy(name: &str) -> bool {
@@ -969,6 +975,7 @@ fn bind_network_with_retry(
             mod_runtime.config.user_settings.max_players,
             mod_runtime.config.user_settings.server_pve,
             !launch.no_battleye,
+            launch.no_steam_auth,
             mod_runtime.vfs.mounted_mods(),
             steam_master.clone(),
         ) {

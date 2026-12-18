@@ -568,6 +568,14 @@ fn end_to_end_handshake_replication_rpcs_and_packet_loss_recovery() {
     }
 
     // 4. Server ticks replication -> client receives actor channel opens & initial FRepLayout properties.
+    // Stock client sends `ServerReceivedPlayerControllerAck` when its PC
+    // spawn arrives, flipping `bAcknowledgedClientReceivedActor`; in
+    // production net_bridge's RPC handler sets these two fields. Set them
+    // here so the non-owned Dodo is relevant this tick, exactly as stock
+    // `IsNetRelevantFor` behaves after the ack (the gate itself is pinned
+    // in `relevancy.rs` unit tests).
+    server.clients.get_mut(&cid).unwrap().client_received_actor_ack = true;
+    server.clients.get_mut(&cid).unwrap().viewer.client_received_actor_ack = true;
     sim_t += 0.1;
     let rep_packets = server.tick_replicate(0.1, sim_t).unwrap();
     assert!(!rep_packets.is_empty());

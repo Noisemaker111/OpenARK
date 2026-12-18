@@ -312,6 +312,16 @@ fn post_join_full_sequence_cross_decodes_cleanly_in_ark_net_and_net_diff() {
         )
         .expect("spawn_post_join_player");
 
+    // Stock client sends `ServerReceivedPlayerControllerAck` once its PC
+    // spawn arrives, flipping `bAcknowledgedClientReceivedActor` (in
+    // production net_bridge's RPC handler sets these two fields). Set them
+    // now, after the PC exists but before replication ticks, so the nearby
+    // non-owned dino/structure below pass stock `IsNetRelevantFor` exactly
+    // as they would after the ack (the pre-ack gate itself is pinned in
+    // `relevancy.rs` unit tests).
+    server.clients.get_mut(&cid).unwrap().client_received_actor_ack = true;
+    server.clients.get_mut(&cid).unwrap().viewer.client_received_actor_ack = true;
+
     // Run 3 replication ticks so all queued initial channels, possession RPCs, and nearby
     // dino/structure channels flush out over raw UDP packets.
     let mut server_to_client_packets = Vec::new();

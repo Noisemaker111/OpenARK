@@ -282,9 +282,12 @@ fn four_survivor_soak_forge_combat_ride_save_restore() {
         "--tick-hz".into(),
         "30".into(),
         "--no-physics-submaps".into(),
+        // Headless in-process clients present no Steam ticket: explicit
+        // Goldberg opt-in (secure Steam-auth default otherwise).
+        "--no-steam-auth".into(),
     ];
     let cfg = LaunchConfig::parse_args(args).expect("parse launch config");
-    assert!(cfg.no_steam_auth, "default boot stays Goldberg-friendly");
+    assert!(cfg.no_steam_auth, "explicit --no-steam-auth opt-in for headless clients");
     let mut server = BootedServer::boot(cfg).expect("boot server");
     server.gameplay.rules.taming_speed_multiplier = 15.0;
     if let Some(net) = server.network.as_mut() {

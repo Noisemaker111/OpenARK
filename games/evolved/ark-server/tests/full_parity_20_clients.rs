@@ -445,6 +445,7 @@ fn full_gameplay_udp_loop_and_20_client_stress_under_5s() {
         "--tick-hz".into(),
         "240".into(),
         "--no-physics-submaps".into(),
+        "--no-steam-auth".into(),
         "--net-trace".into(),
         trace_path.to_string_lossy().into_owned(),
     ];

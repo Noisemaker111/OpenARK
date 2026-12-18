@@ -1755,9 +1755,13 @@ impl BootedServer {
             });
         }
 
-        // Attach `--net-trace` and `--no-steam-auth` before the first UDP poll.
+        // Attach `--net-trace` and Steam-auth mode before the first UDP poll.
+        // Steam auth is independent of BattlEye (`-NoBattlEye` must not
+        // silently disable ticket admission): only the explicit launch flag
+        // decides. `--smoke-client` is its own explicit loopback opt-in —
+        // its in-process smoke client presents no Steam ticket.
         if let Some(ref mut net) = self.network {
-            net.set_no_steam_auth(self.launch.no_steam_auth || self.launch.no_battleye);
+            net.set_no_steam_auth(self.launch.no_steam_auth || self.launch.smoke_client);
             if let Some(ref trace_path) = self.launch.net_trace {
                 net.attach_net_trace(trace_path)?;
             }
