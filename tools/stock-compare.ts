@@ -229,13 +229,24 @@ export function compareEvidence(stock: Trace, rust: Trace, differences: Differen
 
 export function serverReceipt(text:string, sent:Trace) {
   const received:string[] = [];
+  const decisions = new Map<string, number>();
+  const previousMove = new Map<string, number>();
+  let longestMoveGapMs = 0;
   let routed = 0;
   let firstRouteMismatch: number | undefined;
   const peers = new Set<string>();
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     const e = JSON.parse(line);
+    if (e.dir === "event" && e.kind === "move_decision" && typeof e.name === "string") {
+      decisions.set(e.name, (decisions.get(e.name) ?? 0) + 1);
+    }
     if (e.dir !== "in" || e.kind !== "rpc") continue;
+    if (/::ServerMove(?:Dual)?$/.test(e.name) && Number.isFinite(e.sim_t)) {
+      const last = previousMove.get(e.peer);
+      if (last !== undefined) longestMoveGapMs = Math.max(longestMoveGapMs, Math.round((e.sim_t - last) * 1000));
+      previousMove.set(e.peer, e.sim_t);
+    }
     if (typeof e.peer !== "string" || !e.peer) throw Error("Server RPC missing peer");
     peers.add(e.peer);
     // Compare within the replay session. Stock GUIDs belong to a different connection.
@@ -248,7 +259,7 @@ export function serverReceipt(text:string, sent:Trace) {
   }
   const first = sent.inputs.findIndex((input,i) => JSON.parse(input)[1] !== received[i]);
   const matched = first < 0 ? sent.inputs.length : first;
-  return { received:received.length, sent:sent.inputs.length, matched, routed, firstRouteMismatch, peers:peers.size,
+  return { movement: { longestMoveGapMs, decisions: Object.fromEntries(decisions) }, received:received.length, sent:sent.inputs.length, matched, routed, firstRouteMismatch, peers:peers.size,
     complete: peers.size === 1 && routed === sent.inputs.length && matched === sent.inputs.length && matched === received.length };
 }
 
@@ -498,6 +509,7 @@ function compareRun(stockPath:string, candidate:string | undefined, replay:strin
   }
   console.log(comparison, "startup",stock.trace.coverage.startup,rust.trace.coverage.startup);
   const receipt = serverLog ? serverReceipt(readFileSync(serverLog).subarray(offset).toString(),rust.trace) : undefined;
+  if (receipt) console.log("Server movement", receipt.movement);
   if (receipt) console.log("Server received",receipt.received,"RPCs,",receipt.matched,"names matched in order,",receipt.routed,"actor, target and argument counts matched");
   if (replay && !receipt?.complete) {
     result.gaps.push(receipt ? "server receipt differs from sent requests" : "missing server receipt, start the clone with --trace");
