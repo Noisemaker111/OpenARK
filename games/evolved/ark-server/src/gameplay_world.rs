@@ -5876,17 +5876,6 @@ impl GameplayWorld {
         // under-cap boot zones). Non-bee refills share one pacing floor (`next_non_bee_refill_world_time`);
         // combat-deficit zones run before boot-deficit zones so early array entries never starve
         // active combat refills.
-        let zone_species_defaults: Vec<StatusSpeciesDefaults> = {
-            let classes: Vec<String> = self
-                .cooked_npc_zones
-                .iter()
-                .map(|z| z.spec.spawn_class.clone())
-                .collect();
-            classes
-                .iter()
-                .map(|cls| self.world_cdos.species_status_defaults(cls))
-                .collect()
-        };
         for pass in 0..2 {
             for zi in 0..self.cooked_npc_zones.len() {
                 let zone = &mut self.cooked_npc_zones[zi];
@@ -5952,7 +5941,9 @@ impl GameplayWorld {
                         tick_id: None,
                     },
                 );
-                let spawn_defaults = zone_species_defaults[zi].clone();
+                // Resolve stats only after this zone actually produced an actor. Looking
+                // up every zone each tick built 8,019,000 defaults per Island probe.
+                let spawn_defaults = self.world_cdos.species_status_defaults(&zone.spec.spawn_class);
                 let spawn_status = CharacterStatus::new(
                     spawn_defaults,
                     [0u8; STAT_COUNT],
