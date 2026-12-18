@@ -658,7 +658,15 @@ impl Inventory {
             }
             let chunk = item.quantity.min(item.max_stack);
             let mut piece = item.clone();
-            piece.id = self.alloc_id();
+            // Keep the supplied world ID on the final piece. If capacity
+            // runs out, the source retains that ID on its remainder. Only
+            // actual splits and local collisions need a new identity.
+            if chunk != item.quantity || self.items.iter().chain(&self.equipped).any(|it| it.id == item.id) {
+                piece.id = self.alloc_id();
+                if piece.id == item.id {
+                    piece.id = self.alloc_id();
+                }
+            }
             piece.quantity = chunk;
             if !self.infinite_weight
                 && self.max_weight > 0.0

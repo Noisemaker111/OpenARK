@@ -159,8 +159,8 @@ describe("rig CLI helpers", () => {
   });
 
   test("up --map/--mods/--opt become launch args and game env", () => {
-    expect(launchArgsOf({ map: "TheIsland", mods: "1,2" })).toEqual(["--map", "TheIsland", "--mods", "1,2"]);
-    expect(launchArgsOf({})).toEqual([]);
+    expect(launchArgsOf({ map: "TheIsland", mods: "1,2" })).toEqual(["--unattended", "--map", "TheIsland", "--mods", "1,2"]);
+    expect(launchArgsOf({})).toEqual(["--unattended"]);
     expect(() => launchArgsOf({ mods: "1" })).toThrow(/--mods needs --map/);
     expect(parseOpts(["ARK_GOBJ_EMPLACE=0", "X=a=b"])).toEqual({ ARK_GOBJ_EMPLACE: "0", X: "a=b" });
     expect(() => parseOpts(["=1"])).toThrow(/NAME=value/);

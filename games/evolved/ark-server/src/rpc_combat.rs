@@ -6,7 +6,7 @@
 //! returns typed [`CombatClientEvent`]s instead of mutating wire state
 //! directly, so the net bridge can serialize them 1:1 later.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use ark_gameplay::Vec3;
 use ark_gameplay::buffs::BuffTargetKind;
@@ -129,6 +129,18 @@ pub struct WeaponContractState {
     pub last_impacts: u32,
     pub last_shoot_dirs: u32,
     pub ammo_type_index: u8,
+    /// Stock `AShooterWeapon::WeaponAmmoItemTemplate`: the ONE ammo item class
+    /// loaded in the weapon (CDO default at equip; changed by ammo-onto-weapon
+    /// use / ammo switch). Reserve counting and ConsumeAmmoItem target ONLY it.
+    pub loaded_ammo_class: Option<String>,
+    /// Rounds the in-flight reload will move from the inventory stack into the
+    /// clip (stock `ReloadWeapon` take); consumed from the real stack when the
+    /// reload completes (`ConsumeAmmoItem` on reload). 0 = no consume pending.
+    pub pending_reload_take: u32,
+    /// Ammo class `pending_reload_take` will consume (the class loaded when the
+    /// reload started; stock consumes the template current at reload end, which
+    /// cannot change mid-reload because switching cancels it — same value).
+    pub pending_reload_class: Option<String>,
     pub hit_ticks: u32,
     pub toggle_weapon_requests: u32,
     pub detonated_charges: u32,
@@ -221,6 +233,11 @@ pub struct CombatRpcDispatcher {
     pub death_bags: Vec<DeathBag>,
     /// Extended `AShooterWeapon`/`AShooterWeapon_*` contract state per player.
     pub weapon_contracts: BTreeMap<u64, WeaponContractState>,
+    /// Players whose combat-layer respawn just succeeded this packet batch.
+    /// The runtime's `ServerRequestRespawn` teleport handler consumes this so
+    /// an alive player cannot free-teleport to a bed (stock `on_respawn` is a
+    /// no-op while alive, and the teleport must be too).
+    pub respawned_pending: HashSet<u64>,
     next_projectile_id: u64,
 }
 
@@ -243,6 +260,7 @@ impl Default for CombatRpcDispatcher {
             corpses: Vec::new(),
             death_bags: Vec::new(),
             weapon_contracts: BTreeMap::new(),
+            respawned_pending: HashSet::new(),
             next_projectile_id: 1,
         }
     }
@@ -351,10 +369,17 @@ impl CombatRpcDispatcher {
         for id in ids {
             let out = {
                 let state = self.players.get_mut(&id).unwrap();
+                // Water state from the combatant position (stock status tick
+                // drains oxygen only while submerged): in/near water uses the
+                // same `z <= WATER_SURFACE_Z_CM + 120` convention as drinking.
+                let surface = crate::gameplay_world::WATER_SURFACE_Z_CM;
+                let z = state.combatant.position.z;
                 let env = CombatTickEnv {
                     now,
                     dt,
                     inventory_weight: state.combatant.status.current_values[ark_gameplay::status::Stat::Weight.index()],
+                    is_swimming: z <= surface + 120.0,
+                    is_submerged: z <= surface - 60.0,
                     ..Default::default()
                 };
                 state.combatant.tick_combat(&env)
@@ -1390,6 +1415,7 @@ impl CombatRpcDispatcher {
             return Vec::new();
         }
         state.combatant.respawn();
+        self.respawned_pending.insert(player);
         vec![
             CombatClientEvent::Respawned { player },
             self.status_event(player),
@@ -1502,12 +1528,18 @@ mod tests {
         assert!(matches!(ev[0], CombatClientEvent::ConsumableUsed { .. }));
         assert!(d.players[&1].combatant.torpor_dot.is_active());
 
+        // Alive players cannot respawn (stock `on_respawn` no-op) and must not
+        // arm the runtime teleport gate.
+        assert!(d.dispatch(CombatServerRpc::RequestRespawn { player: 1 }, 0.0).is_empty());
+        assert!(!d.respawned_pending.contains(&1));
+
         let ev = d.dispatch(CombatServerRpc::Suicide { player: 1 }, 3.0);
         assert!(ev.iter().any(|e| matches!(e, CombatClientEvent::DeathBagSpawned { .. })));
         assert!(d.players[&1].combatant.dead);
         let ev = d.dispatch(CombatServerRpc::RequestRespawn { player: 1 }, 4.0);
         assert!(ev.iter().any(|e| matches!(e, CombatClientEvent::Respawned { .. })));
         assert!(!d.players[&1].combatant.dead);
+        assert!(d.respawned_pending.contains(&1), "successful respawn arms the runtime teleport gate");
     }
 
     #[test]

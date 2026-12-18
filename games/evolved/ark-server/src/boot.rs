@@ -803,8 +803,10 @@ impl BootedServer {
             gameplay.day_time_s as f32,
             gameplay.dino_stubs.len() as i32,
             gameplay.active_dinos.len() as i32,
+            gameplay.dino_stubs.values().filter(|s| s.is_tamed).count() as i32,
             launch.tick_hz as f32,
         );
+        network.sync_game_state_config(&gameplay.rules);
         network.sync_a2s(world.clock().world_time_seconds());
 
         if let Some(mut gate) = standby_gate {

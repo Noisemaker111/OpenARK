@@ -45,7 +45,19 @@ pub enum PendingRpc {
     },
     ServerSetRunning {
         connection_id: u32,
+        /// Actor the RPC arrived on (survivor pawn vs ridden dino while mounted).
+        actor_guid: NetworkGuid,
         running: bool,
+    },
+    /// Stock rotation-only CMC move (`ServerMoveOnlyRotation` semantics):
+    /// apply the packed-view rotation to the possessed pawn and ack the
+    /// timestamp on its CMC channel (see `mounted_movement`).
+    ServerMoveOnlyRotation {
+        connection_id: u32,
+        actor_guid: NetworkGuid,
+        timestamp: f32,
+        client_roll: u8,
+        view: u32,
     },
     ServerChat {
         connection_id: u32,
@@ -106,16 +118,19 @@ pub enum PendingRpc {
         weapon_guid: NetworkGuid,
         alt_fire: bool,
     },
-    /// `ShooterWeapon::ServerStartFire` / `ServerStartAltFire` /
-    /// `ServerStartSecondaryAction` (Stage 150-A): weapon-actor fire routed by
+    /// `ShooterWeapon::ServerStartFire` / `ServerStartAltFire`
+    /// (Stage 150-A): weapon-actor fire routed by
     /// `runtime::weapon_fire_route` exactly like `ServerStartWeaponFire`.
+    /// (`ServerStartSecondaryAction` has its own `WeaponSecondaryAction` —
+    /// stock routes it to `StartSecondaryAction()`, never alt-fire.)
     WeaponFire {
         connection_id: u32,
         weapon_guid: NetworkGuid,
         alt_fire: bool,
     },
-    /// `ShooterWeapon::ServerStopFire` / `ServerStopAltFire` /
-    /// `ServerStopSecondaryAction` (Stage 150-A): releases held fire.
+    /// `ShooterWeapon::ServerStopFire` / `ServerStopAltFire`
+    /// (Stage 150-A): releases held fire. (`ServerStopSecondaryAction` has
+    /// its own `WeaponSecondaryStop`; it must not release alt-fire.)
     WeaponStopFire {
         connection_id: u32,
         weapon_guid: NetworkGuid,
@@ -124,6 +139,21 @@ pub enum PendingRpc {
     /// `ShooterWeapon::ServerStartReload` / `ShooterWeapon_ChainSaw::ServerReloadWeapon`
     /// (Stage 150-A): reload from the player's real reserve ammo.
     WeaponReload {
+        connection_id: u32,
+        weapon_guid: NetworkGuid,
+    },
+    /// `AShooterWeapon::ServerStartSecondaryAction` (stock mount/saddle track):
+    /// stock `ServerStartSecondaryAction_Implementation` calls
+    /// `StartSecondaryAction()` — NOT alt-fire. Routed separately from
+    /// `WeaponFire` so the runtime can apply the stock weapon semantics +
+    /// issuer check (`mount_rules` track; subclass behavior stays weapon-side).
+    WeaponSecondaryAction {
+        connection_id: u32,
+        weapon_guid: NetworkGuid,
+    },
+    /// `AShooterWeapon::ServerStopSecondaryAction`: stock calls
+    /// `StopSecondaryAction()` (base = `StopSecondaryActionEvent` only).
+    WeaponSecondaryStop {
         connection_id: u32,
         weapon_guid: NetworkGuid,
     },
@@ -1538,6 +1568,23 @@ impl LiveDispatchers {
         self.dispatch_tribe_social_request(connection_id, player, req, None, now)
     }
 
+    /// Reserve for `ReloadWeapon`: quantity of the LOADED ammo template class
+    /// in the mirror inventory (stock `RefreshAmmoItemQuantity`), or `None`
+    /// when no template was ever loaded (caller falls back to its legacy sum).
+    fn loaded_class_reserve(&self, connection_id: u32, player: u64) -> Option<u32> {
+        let loaded = self
+            .combat
+            .weapon_contracts
+            .get(&player)
+            .and_then(|c| c.loaded_ammo_class.clone())?;
+        Some(
+            self.inventories
+                .get(&connection_id)
+                .map(|inv| crate::combat_ammo::quantity_of_ammo_class(&inv.inv.items, &loaded))
+                .unwrap_or(0),
+        )
+    }
+
     fn ensure_combatant(&mut self, connection_id: u32) {
         let id = u64::from(connection_id.max(1));
         if !self.combat.players.contains_key(&id) {
@@ -1773,20 +1820,23 @@ impl LiveDispatchers {
             Some(R::StopShootFX { player })
         } else if rpc_name == "ServerStartReload" {
             let reserve = self
-                .inventories
-                .get(&connection_id)
-                .map(|inv| {
-                    inv.inv
-                        .items
-                        .iter()
-                        .filter(|i| {
-                            crate::cdo_compiler::name_has_exact_token(&i.class_name, "ammo")
-                                || crate::cdo_compiler::name_has_exact_token(&i.class_name, "primalitemammo")
+                .loaded_class_reserve(connection_id, player)
+                .or_else(|| {
+                    self.inventories
+                        .get(&connection_id)
+                        .map(|inv| {
+                            inv.inv
+                                .items
+                                .iter()
+                                .filter(|i| {
+                                    crate::cdo_compiler::name_has_exact_token(&i.class_name, "ammo")
+                                        || crate::cdo_compiler::name_has_exact_token(&i.class_name, "primalitemammo")
+                                })
+                                .map(|i| i.quantity)
+                                .sum::<u32>()
                         })
-                        .map(|i| i.quantity)
-                        .sum::<u32>()
+                        .filter(|q| *q > 0)
                 })
-                .filter(|q| *q > 0)
                 .or_else(|| self.combat.players.get(&player).map(|s| s.reserve_ammo))
                 .unwrap_or(0);
             Some(R::Reload { player, reserve_ammo: reserve })
@@ -3500,9 +3550,11 @@ impl LiveDispatchers {
                     || rpc_name == "ServerStartReload"
                     || rpc_name == "ServerRequestRemoveWeaponClipAmmo"
                 {
-                    // Real reserve: ammo stacks actually held in the player's
-                    // live inventory, else the dispatcher's tracked reserve.
-                    let reserve = self.inventories.get(&connection_id)
+                    // Real reserve: quantity of the LOADED template class in
+                    // the player's live inventory (`RefreshAmmoItemQuantity`),
+                    // else the dispatcher's tracked reserve.
+                    let reserve = self.loaded_class_reserve(connection_id, player)
+                        .or_else(|| self.inventories.get(&connection_id)
                         .map(|inv| {
                             inv.inv.items.iter()
                                 .filter(|i| {
@@ -3512,7 +3564,7 @@ impl LiveDispatchers {
                                 .map(|i| i.quantity)
                                 .sum::<u32>()
                         })
-                        .filter(|q| *q > 0)
+                        .filter(|q| *q > 0))
                         .or_else(|| self.combat.players.get(&player).map(|s| s.reserve_ammo))
                         .unwrap_or(0);
                     Some(R::Reload { player, reserve_ammo: reserve })
@@ -3886,18 +3938,13 @@ impl LiveDispatchers {
             events += 1;
             self.outbound.push_back((0, crate::live_world_sync::OutboundClientEvent::Combat(e)));
         }
-        for dino in &mut self.dinos.dinos {
-            if dino.is_baby {
-                let _ = ark_gameplay::dinos_breeding_cluster::tick_baby_age(
-                    dino,
-                    dt,
-                    28_800.0,
-                    1.0,
-                );
-            }
-        }
-        for pod in self.dinos.pods.values_mut() {
-            pod.tick_charge(f64::from(dt), false);
+        // Breeding (mating/gestation/incubation/baby age + imprint decay/
+        // walk care) and cryopod charge live in the dispatcher tick with
+        // per-species CDO rates + ini multipliers — never age babies twice
+        // here with hardcoded rates (Stage 150-B divergence).
+        for e in self.dinos.tick_breeding(dt, now) {
+            events += 1;
+            self.outbound.push_back((0, crate::live_world_sync::OutboundClientEvent::DinoCluster(e)));
         }
         self.events_emitted += events;
         events
@@ -3952,6 +3999,8 @@ pub struct NetworkRuntime {
     pub archetype_structure: NetworkGuid,
     pub archetype_game_state: NetworkGuid,
     pub game_state_guid: NetworkGuid,
+    /// Set once `sync_game_state_config` has applied the InitGameState mirrors.
+    pub game_state_config_done: bool,
     /// Lowercased Blueprint asset stem -> UE package path (e.g. `dodo_character_bp` ->
     /// `/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP`), populated from VFS at boot.
     pub class_vpaths: HashMap<String, String>,
@@ -4020,7 +4069,7 @@ struct DinoWireState {
     status: Option<ark_gameplay::status::CharacterStatus>,
 }
 
-fn targeting_team_i32(team: ark_ai::perception::TargetingTeam) -> i32 {
+pub(crate) fn targeting_team_i32(team: ark_ai::perception::TargetingTeam) -> i32 {
     match team {
         ark_ai::perception::TargetingTeam::Tribe(t) => t as i32,
         ark_ai::perception::TargetingTeam::Wild(t) => t as i32,
@@ -4456,6 +4505,7 @@ impl NetworkRuntime {
             archetype_structure,
             archetype_game_state,
             game_state_guid,
+            game_state_config_done: false,
             class_vpaths: HashMap::new(),
             blueprint_archetypes: HashMap::new(),
             blueprint_classes: HashMap::new(),
@@ -4705,6 +4755,7 @@ impl NetworkRuntime {
         day_time_secs: f32,
         num_npc: i32,
         num_active_npc: i32,
+        num_tamed_dinos: i32,
         server_framerate: f32,
     ) {
         let day_num = day_number.max(1);
@@ -4748,6 +4799,31 @@ impl NetworkRuntime {
         self.udp
             .net
             .set_actor_property(self.game_state_guid, "TimeUTC", PropValue::UInt32(time_utc));
+        // Stock `AGameState::DefaultTimer` increments `ElapsedTime` once per match
+        // second; `NumTamedDinos` is the GameMode tame counter snapshot.
+        self.udp.net.set_actor_property(
+            self.game_state_guid,
+            "ElapsedTime",
+            PropValue::Int32(world_time_secs.max(0.0) as i32),
+        );
+        self.udp.net.set_actor_property(
+            self.game_state_guid,
+            "NumTamedDinos",
+            PropValue::Int32(num_tamed_dinos.max(0)),
+        );
+    }
+
+    /// Applies the stock `AShooterGameMode::InitGameState` config mirrors onto
+    /// `AShooterGameState` once (see `crate::gamestate_config`). Safe to call every
+    /// tick: only the first call writes, before any client joins in practice.
+    pub fn sync_game_state_config(&mut self, rules: &ark_gameplay::ServerRules) {
+        if self.game_state_config_done {
+            return;
+        }
+        self.game_state_config_done = true;
+        for (name, value) in crate::gamestate_config::init_game_state_props(rules) {
+            self.udp.net.set_actor_property(self.game_state_guid, name, value);
+        }
     }
 
     /// Replicates live `ADayCycleManager::bIsRaining` (seeded weather cycle owned by
@@ -6418,6 +6494,7 @@ impl NetworkRuntime {
         unlocked_engrams: &[String],
         spawn_day: Option<(i32, f32)>,
         targeting_team: i32,
+        is_female: bool,
     ) {
         let Some(g) = self.player_guids.get(&connection_id).copied() else {
             return;
@@ -6493,6 +6570,11 @@ impl NetworkRuntime {
             );
         }
         self.udp.net.set_actor_property(ps, "MyPlayerDataStruct.bFirstSpawned", PropValue::Bool(true));
+        // Stock copies the whole profile struct (`MyPlayerDataStruct`); the client
+        // CDO default is male, so only female survivors differ from archetype.
+        if is_female {
+            self.udp.net.set_actor_property(ps, "MyPlayerDataStruct.bIsFemale", PropValue::Bool(true));
+        }
     }
 
     /// Replicates stock survivor identity, appearance (`BodyColors`, hair growth), thermal
@@ -6503,6 +6585,7 @@ impl NetworkRuntime {
         connection_id: u32,
         player: &crate::gameplay_world::LivePlayer,
         tribe: Option<&ark_mods_runtime::profiles::ArkTribe>,
+        num_tribe_dinos: i32,
     ) {
         let Some(g) = self.player_guids.get(&connection_id).copied() else {
             return;
@@ -6638,6 +6721,12 @@ impl NetworkRuntime {
                 "MyTribeData.bSetGovernment",
                 PropValue::Bool(t.set_government().unwrap_or(true)),
             );
+            // Stock `AShooterPlayerState` tribe-join path copies the GameMode tribe
+            // counter (`GetTribeData(tribeId)->NumTribeDinos`, decompile
+            // `AShooterPlayerState.c:888`); CDO default 0, so send only when > 0.
+            if num_tribe_dinos > 0 {
+                self.udp.net.set_actor_property(ps, "MyTribeData.NumTribeDinos", PropValue::Int32(num_tribe_dinos));
+            }
         }
         let now = self.udp.net.sim_time;
         if self.udp.net.is_actor_channel_open(connection_id, ps) {
@@ -7708,6 +7797,7 @@ fn register_core_ark_net_classes(
     // 851-865 flags, 8943-9028 params): DualOnlyRotation=10, DualWithRotation=11,
     // OldWithRotation=13, OnlyRotation=14, WithRotation=15. No `ServerMoveNoBase` in ASE.
     {
+        let q = Arc::clone(&rpc_queue);
         let st = Arc::clone(&client_rpc_state);
         udp.net.rpc_router.register(
             "CharacterMovementComponent",
@@ -7719,14 +7809,37 @@ fn register_core_ark_net_classes(
                         args.len()
                     ));
                 }
+                // Stock params: (TimeStamp0, View0, TimeStamp, ClientRoll, View);
+                // the Implementation is OnlyRotation(old) + OnlyRotation(new)
+                // with the shared roll (0x1424da8d0).
+                let time_stamp0 = match args[0] { PropValue::Float(v) => v, _ => 0.0 };
+                let view0 = match args[1] { PropValue::UInt32(v) => v, _ => 0 };
+                let timestamp = match args[2] { PropValue::Float(v) => v, _ => 0.0 };
                 let client_roll = match args[3] { PropValue::Byte(b) => b, _ => 0 };
                 let view = match args[4] { PropValue::UInt32(v) => v, _ => 0 };
-                let mut map = st.lock().unwrap();
-                let entry = map.entry(ctx.connection_id).or_default();
-                entry.server_move_dual_only_rotation_count += 1;
-                entry.last_client_roll = client_roll;
-                entry.last_view = view;
-                entry.camera_pitch_and_yaw = view as i32;
+                {
+                    let mut map = st.lock().unwrap();
+                    let entry = map.entry(ctx.connection_id).or_default();
+                    entry.server_move_dual_only_rotation_count += 1;
+                    entry.last_client_roll = client_roll;
+                    entry.last_view = view;
+                    entry.camera_pitch_and_yaw = view as i32;
+                }
+                let mut queue = q.lock().unwrap();
+                queue.push_back(PendingRpc::ServerMoveOnlyRotation {
+                    connection_id: ctx.connection_id,
+                    actor_guid: ctx.actor_guid,
+                    timestamp: time_stamp0,
+                    client_roll,
+                    view: view0,
+                });
+                queue.push_back(PendingRpc::ServerMoveOnlyRotation {
+                    connection_id: ctx.connection_id,
+                    actor_guid: ctx.actor_guid,
+                    timestamp,
+                    client_roll,
+                    view,
+                });
                 Ok(())
             },
         );
@@ -7828,6 +7941,7 @@ fn register_core_ark_net_classes(
     }
 
     {
+        let q = Arc::clone(&rpc_queue);
         let st = Arc::clone(&client_rpc_state);
         udp.net.rpc_router.register(
             "CharacterMovementComponent",
@@ -7839,14 +7953,24 @@ fn register_core_ark_net_classes(
                         args.len()
                     ));
                 }
+                let timestamp = match args[0] { PropValue::Float(v) => v, _ => 0.0 };
                 let client_roll = match args[1] { PropValue::Byte(b) => b, _ => 0 };
                 let view = match args[2] { PropValue::UInt32(v) => v, _ => 0 };
-                let mut map = st.lock().unwrap();
-                let entry = map.entry(ctx.connection_id).or_default();
-                entry.server_move_only_rotation_count += 1;
-                entry.last_client_roll = client_roll;
-                entry.last_view = view;
-                entry.camera_pitch_and_yaw = view as i32;
+                {
+                    let mut map = st.lock().unwrap();
+                    let entry = map.entry(ctx.connection_id).or_default();
+                    entry.server_move_only_rotation_count += 1;
+                    entry.last_client_roll = client_roll;
+                    entry.last_view = view;
+                    entry.camera_pitch_and_yaw = view as i32;
+                }
+                q.lock().unwrap().push_back(PendingRpc::ServerMoveOnlyRotation {
+                    connection_id: ctx.connection_id,
+                    actor_guid: ctx.actor_guid,
+                    timestamp,
+                    client_roll,
+                    view,
+                });
                 Ok(())
             },
         );
@@ -8021,14 +8145,19 @@ fn register_core_ark_net_classes(
         );
     }
 
-    {
+    // Stock `APrimalCharacter::ServerSetRunning` (0x1404f3620) lands on
+    // the possessed pawn — the ridden dino while mounted — so register
+    // on the shared `PrimalCharacter` chain head as well as
+    // `ShooterCharacter` (router walks superclasses).
+    for running_class in ["ShooterCharacter", "PrimalCharacter"] {
         let q = Arc::clone(&rpc_queue);
         udp.net
             .rpc_router
-            .register("ShooterCharacter", "ServerSetRunning", move |ctx, args| {
+            .register(running_class, "ServerSetRunning", move |ctx, args| {
                 let running = matches!(args.first(), Some(PropValue::Bool(true)));
                 q.lock().unwrap().push_back(PendingRpc::ServerSetRunning {
                     connection_id: ctx.connection_id,
+                    actor_guid: ctx.actor_guid,
                     running,
                 });
                 Ok(())
@@ -8555,10 +8684,12 @@ fn register_core_ark_net_classes(
                     .entry(ctx.connection_id)
                     .or_default()
                     .weapon_fire_count += 1;
-                q.lock().unwrap().push_back(PendingRpc::WeaponFire {
+                // Stock: ServerStartSecondaryAction_Implementation -> StartSecondaryAction()
+                // (virtual on the weapon actor), never alt-fire. Dedicated route so
+                // runtime applies stock semantics + issuer validation.
+                q.lock().unwrap().push_back(PendingRpc::WeaponSecondaryAction {
                     connection_id: ctx.connection_id,
                     weapon_guid,
-                    alt_fire: true,
                 });
                 Ok(())
             },
@@ -8584,10 +8715,11 @@ fn register_core_ark_net_classes(
                     .entry(ctx.connection_id)
                     .or_default()
                     .weapon_fire_count += 1;
-                q.lock().unwrap().push_back(PendingRpc::WeaponStopFire {
+                // Stock: ServerStopSecondaryAction_Implementation -> StopSecondaryAction()
+                // (base: event only). Must not release alt-fire like WeaponStopFire did.
+                q.lock().unwrap().push_back(PendingRpc::WeaponSecondaryStop {
                     connection_id: ctx.connection_id,
                     weapon_guid,
-                    alt_fire: true,
                 });
                 Ok(())
             },
@@ -9805,6 +9937,77 @@ mod tests {
         let ps_cache = srv.udp.net.net_caches.get("ShooterPlayerState").unwrap();
         assert_eq!(ps_cache.get_by_index(85).map(|f| f.name.as_str()), Some("ServerRequestDinoOrderGroups"));
 
+        srv.a2s.stop();
+    }
+
+    #[test]
+    fn secondary_action_routes_to_dedicated_variants_not_alt_fire() {
+        // Stock: ServerStartSecondaryAction_Implementation -> StartSecondaryAction()
+        // (never alt-fire). The dedicated ShooterWeapon registrations must queue
+        // WeaponSecondaryAction/WeaponSecondaryStop, not WeaponFire{alt_fire:true}.
+        let mut srv = NetworkRuntime::bind(
+            "127.0.0.1",
+            0,
+            0,
+            0,
+            false,
+            String::new(),
+            "OpenARK Secondary Test".into(),
+            "TheIsland".into(),
+            "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+            None,
+            10,
+            true,
+            false,
+            &[],
+        )
+        .expect("bind NetworkRuntime");
+
+        use ark_server_net::replayout::{DecodedRpc, RpcContext};
+        let weapon_guid = NetworkGuid(4242);
+        let ctx = RpcContext {
+            connection_id: 7,
+            actor_guid: weapon_guid,
+            target_guid: NetworkGuid::INVALID,
+        };
+        let mk = |name: &str| DecodedRpc {
+            function_name: name.to_string(),
+            field_net_index: 0,
+            reliable: true,
+            direction: RpcDirection::Server,
+            args: vec![PropValue::Object(weapon_guid)],
+        };
+        assert!(
+            srv.udp
+                .net
+                .rpc_router
+                .dispatch("ShooterWeapon", &ctx, &mk("ServerStartSecondaryAction"))
+                .expect("dispatch start secondary"),
+            "ServerStartSecondaryAction must be handled by a dedicated registration"
+        );
+        assert!(
+            srv.udp
+                .net
+                .rpc_router
+                .dispatch("ShooterWeapon", &ctx, &mk("ServerStopSecondaryAction"))
+                .expect("dispatch stop secondary"),
+            "ServerStopSecondaryAction must be handled by a dedicated registration"
+        );
+
+        let pending = srv.drain_rpcs();
+        assert_eq!(pending.len(), 2, "expected exactly the two secondary-action RPCs: {pending:?}");
+        assert!(matches!(
+            &pending[0],
+            PendingRpc::WeaponSecondaryAction { connection_id: 7, weapon_guid: g } if *g == weapon_guid
+        ));
+        assert!(matches!(
+            &pending[1],
+            PendingRpc::WeaponSecondaryStop { connection_id: 7, weapon_guid: g } if *g == weapon_guid
+        ));
+        assert!(
+            pending.iter().all(|r| !matches!(r, PendingRpc::WeaponFire { .. } | PendingRpc::WeaponStopFire { .. })),
+            "secondary action must never queue alt-fire: {pending:?}"
+        );
         srv.a2s.stop();
     }
 

@@ -80,6 +80,16 @@ fn sync_player_state_to_net(
         .and_then(|pr| pr.player_data_id())
         .filter(|&id| id != 0)
         .unwrap_or(steam_id);
+    let is_female = gameplay
+        .profiles
+        .get(&steam_id.to_string())
+        .and_then(|pr| pr.is_female())
+        .unwrap_or(false);
+    let num_tribe_dinos = gameplay
+        .dino_stubs
+        .values()
+        .filter(|s| s.is_tamed && crate::net_bridge::targeting_team_i32(s.team) == targeting_team)
+        .count() as i32;
     let purchased_from_engrams = gameplay.unlocked_engrams_total_cost(&unlocked);
     let total_ep = total_ep_saved
         .max(ep_remaining.saturating_add(purchased_saved))
@@ -109,12 +119,14 @@ fn sync_player_state_to_net(
         &unlocked,
         spawn_day,
         targeting_team,
+        is_female,
     );
     if let Some(p) = gameplay.players.get(&connection_id) {
         net.sync_player_identity_and_insulation(
             connection_id,
             p,
             gameplay.tribe_files.get(&targeting_team),
+            num_tribe_dinos,
         );
     }
 }
@@ -678,6 +690,363 @@ pub fn weapon_fire_route(equipped_class: Option<&str>, _alt_fire: bool) -> Weapo
         WeaponMode::Thrown => WeaponFireRoute::Thrown,
         WeaponMode::PlaceableExplosive => WeaponFireRoute::PlaceC4,
         WeaponMode::Grapple => WeaponFireRoute::Grapple,
+    }
+}
+
+/// Snapshot of the live weapon+ammo state for one connection, resolved from the
+/// authoritative gameplay inventory + the combat contract's loaded template
+/// (stock `WeaponAmmoItemTemplate`, changed by ammo-onto-weapon use).
+#[derive(Clone, Debug)]
+pub struct LiveWeaponState {
+    pub weapon_class: String,
+    pub weapon_item_id: u64,
+    pub def: ark_gameplay::combat_full::WeaponDef,
+    pub loaded_class: Option<String>,
+    pub reserve_qty: u32,
+    pub mode: crate::combat_ammo::AmmoConsumeMode,
+    pub clip: i32,
+    pub magazine_size: i32,
+}
+
+/// Resolves the loaded ammo class: contract (ammo switched/dragged) wins while
+/// that class is still loadable from the bag; otherwise the CDO default template
+/// for the weapon (`GameplayWorld::loaded_ammo_class_for_weapon`).
+fn resolve_loaded_ammo_class(
+    net: &NetworkRuntime,
+    gameplay: &GameplayWorld,
+    connection_id: u32,
+    weapon_class: &str,
+) -> Option<String> {
+    let pid = u64::from(connection_id.max(1));
+    if let Some(contract_class) = net
+        .live
+        .combat
+        .weapon_contracts
+        .get(&pid)
+        .and_then(|c| c.loaded_ammo_class.clone())
+    {
+        let still_loadable = gameplay.players.get(&connection_id).is_some_and(|p| {
+            crate::combat_ammo::quantity_of_ammo_class(&p.inventory.items, &contract_class) > 0
+                || crate::combat_ammo::ammo_class_matches_family(
+                    crate::combat_ammo::ammo_family_for_weapon(weapon_class),
+                    &contract_class,
+                )
+        });
+        if still_loadable {
+            return Some(contract_class);
+        }
+    }
+    gameplay.loaded_ammo_class_for_weapon(connection_id, weapon_class)
+}
+
+/// Ammo consumption mode for a weapon: CDO facts when the cooked BP was read;
+/// headless fallback = consume-on-reload for ammo-using families (every stock
+/// bow/rifle/pistol CDO sets `bConsumeAmmoItemOnReload`).
+fn weapon_ammo_mode(gameplay: &GameplayWorld, weapon_class: &str) -> crate::combat_ammo::AmmoConsumeMode {
+    match gameplay.weapon_ammo_facts_for(weapon_class) {
+        Some(facts) => crate::combat_ammo::AmmoConsumeMode::from_cdo(Some(&facts)),
+        None => {
+            let mut mode = crate::combat_ammo::AmmoConsumeMode::default();
+            if crate::combat_ammo::ammo_family_for_weapon(weapon_class) != crate::combat_ammo::AmmoFamily::None {
+                mode.b_uses_ammo = true;
+                mode.consume_on_reload = true;
+            }
+            mode
+        }
+    }
+}
+
+/// Reads the equipped weapon's live ammo state (no registration side effects).
+fn live_weapon_state(
+    net: &NetworkRuntime,
+    gameplay: &GameplayWorld,
+    connection_id: u32,
+) -> Option<LiveWeaponState> {
+    let p = gameplay.players.get(&connection_id)?;
+    let item_id = p.equipped_item_id?;
+    let item = p.inventory.items.iter().find(|it| it.id == item_id)?;
+    let mut def = weapon_def_for_class(&item.class_name)?;
+    // Crafted weapon damage % scaling (stock `GetWeaponDamageMultiplier`).
+    let dmg_stat = item.stat_values[ark_gameplay::inventory::ItemStat::WeaponDamagePercent.index()];
+    if dmg_stat > 0 {
+        def.base_damage *= 1.0 + (f32::from(dmg_stat) / 10_000.0);
+    }
+    let loaded_class = resolve_loaded_ammo_class(net, gameplay, connection_id, &item.class_name);
+    def.damage_type = crate::combat_ammo::damage_type_for_loaded_ammo(
+        def.damage_type,
+        loaded_class.as_deref(),
+    );
+    let reserve_qty = loaded_class
+        .as_deref()
+        .map(|c| crate::combat_ammo::quantity_of_ammo_class(&p.inventory.items, c))
+        .unwrap_or(0);
+    let pid = u64::from(connection_id.max(1));
+    let clip = net
+        .live
+        .combat
+        .players
+        .get(&pid)
+        .filter(|s| s.weapon.def.name == def.name)
+        .map(|s| s.weapon.loaded_ammo as i32)
+        .unwrap_or(0);
+    Some(LiveWeaponState {
+        weapon_class: item.class_name.clone(),
+        weapon_item_id: item_id,
+        def,
+        loaded_class,
+        reserve_qty,
+        mode: weapon_ammo_mode(gameplay, &item.class_name),
+        clip,
+        magazine_size: def.magazine_size as i32,
+    })
+}
+
+/// Registers/refreshes the firing combatant with the REAL equipped weapon,
+/// loaded-template damage type, and reserve = inventory quantity of the loaded
+/// class (`RefreshAmmoItemQuantity`). A weapon change resets the clip to 0;
+/// the caller applies the equip-load take (stock equip nocks a round, consuming
+/// from the stack on consume-on-reload weapons) via `apply_weapon_clip_change`.
+fn prepare_live_weapon_combatant(
+    net: &mut NetworkRuntime,
+    gameplay: &GameplayWorld,
+    connection_id: u32,
+    origin: ark_gameplay::Vec3,
+) -> Option<LiveWeaponState> {
+    let state = live_weapon_state(net, gameplay, connection_id)?;
+    let pid = u64::from(connection_id.max(1));
+    let player_name = gameplay
+        .players
+        .get(&connection_id)
+        .map(|p| p.player_name.clone())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("connection-{connection_id}"));
+    let status_clone = gameplay.players.get(&connection_id)?.status.clone();
+    let weapon_changed = match net.live.combat.players.get(&pid) {
+        None => true,
+        Some(s) => s.weapon.def.name != state.def.name,
+    };
+    if weapon_changed {
+        let mut combatant = ark_gameplay::combat_full::Combatant::new(pid, player_name, "Player", status_clone);
+        combatant.position = origin;
+        net.live
+            .combat
+            .register_player(combatant, state.def, state.reserve_qty, 100.0);
+        if let Some(s) = net.live.combat.players.get_mut(&pid) {
+            s.weapon.loaded_ammo = 0;
+            s.reserve_ammo = state.reserve_qty;
+        }
+    } else if let Some(s) = net.live.combat.players.get_mut(&pid) {
+        s.combatant.position = origin;
+        s.combatant.status = status_clone;
+        s.weapon.def = state.def;
+        s.reserve_ammo = state.reserve_qty;
+    }
+    let contract = net.live.combat.weapon_contracts.entry(pid).or_default();
+    if contract.loaded_ammo_class != state.loaded_class {
+        contract.loaded_ammo_class = state.loaded_class.clone();
+    }
+    live_weapon_state(net, gameplay, connection_id)
+}
+
+/// Writes stock `AShooterWeapon::{CurrentAmmo, CurrentAmmoInClip}` (reserve is
+/// the loaded-template inventory quantity; clip is rounds in the weapon) to the
+/// replicated weapon actor, plus the loop-simulating fire flag when given.
+fn set_weapon_ammo_props(
+    net: &mut NetworkRuntime,
+    connection_id: u32,
+    weapon_guid: Option<NetworkGuid>,
+    clip: i32,
+    reserve: i32,
+    firing: Option<bool>,
+) {
+    let guid = weapon_guid
+        .filter(|g| *g != NetworkGuid::INVALID)
+        .or_else(|| net.player_weapon_guids.get(&connection_id).copied())
+        .filter(|g| *g != NetworkGuid::INVALID);
+    let Some(guid) = guid else { return };
+    net.udp
+        .net
+        .set_actor_property(guid, "CurrentAmmo", PropValue::Int32(reserve.max(0)));
+    net.udp
+        .net
+        .set_actor_property(guid, "CurrentAmmoInClip", PropValue::Int32(clip.max(0)));
+    if let Some(f) = firing {
+        net.udp
+            .net
+            .set_actor_property(guid, "bNetLoopedSimulatingWeaponFire", PropValue::Bool(f));
+    }
+}
+
+/// Consumes `n` rounds of `class` from the authoritative gameplay inventory and
+/// emits the exact quantity/remove wire deltas + mirror sync. Returns rounds
+/// actually removed.
+fn consume_gameplay_ammo(
+    net: &mut NetworkRuntime,
+    gameplay: &mut GameplayWorld,
+    connection_id: u32,
+    class: &str,
+    n: u32,
+    world_time: f64,
+) -> u32 {
+    if n == 0 {
+        return 0;
+    }
+    let before_qty = gameplay
+        .players
+        .get(&connection_id)
+        .map(|p| crate::combat_ammo::quantity_of_ammo_class(&p.inventory.items, class))
+        .unwrap_or(0);
+    if before_qty == 0 {
+        return 0;
+    }
+    let before = snapshot_inventory_items(gameplay, connection_id);
+    let take = n.min(before_qty);
+    if let Some(p) = gameplay.players.get_mut(&connection_id) {
+        crate::combat_ammo::consume_ammo_class(&mut p.inventory.items, class, take);
+    }
+    send_inventory_ui_delta(net, gameplay, connection_id, &before, world_time);
+    sync_player_inventory_hud(net, gameplay, connection_id);
+    take
+}
+
+/// Equip-load: nock `min(magazine, reserve)` rounds into the clip; on
+/// consume-on-reload weapons the rounds leave the real stack right away
+/// (stock `ReloadWeapon` at equip). On consume-on-fire weapons they stay in
+/// the stack until fired. Returns the new clip.
+fn apply_equip_load(
+    net: &mut NetworkRuntime,
+    gameplay: &mut GameplayWorld,
+    connection_id: u32,
+    state: &LiveWeaponState,
+    world_time: f64,
+) -> i32 {
+    if state.magazine_size <= 0 || state.reserve_qty == 0 {
+        return 0;
+    }
+    let take = state.magazine_size.min(state.reserve_qty as i32);
+    if state.mode.consume_item_on_reload()
+        && let Some(class) = state.loaded_class.as_deref()
+    {
+        consume_gameplay_ammo(net, gameplay, connection_id, class, take as u32, world_time);
+    }
+    let pid = u64::from(connection_id.max(1));
+    if let Some(s) = net.live.combat.players.get_mut(&pid) {
+        s.weapon.loaded_ammo = take as u32;
+    }
+    take
+}
+
+/// Records the CDO-default loaded template for a freshly equipped weapon in
+/// the combat contract (stock spawns the weapon BP whose
+/// `WeaponAmmoItemTemplate` is the CDO default for that weapon item).
+fn sync_contract_loaded_on_equip(
+    net: &mut NetworkRuntime,
+    gameplay: &GameplayWorld,
+    connection_id: u32,
+    weapon_class: &str,
+) {
+    if let Some(cls) = gameplay.loaded_ammo_class_for_weapon(connection_id, weapon_class) {
+        let pid = u64::from(connection_id.max(1));
+        net.live.combat.weapon_contracts.entry(pid).or_default().loaded_ammo_class = Some(cls);
+    }
+}
+
+/// Stock `StartReload` entry: gates on `CanReload`, starts the dispatcher
+/// reload from the LOADED class reserve, and records the take the finished
+/// reload must consume from the real stack. Queues + emits the combat events.
+/// Returns true when a reload actually started.
+fn start_tracked_reload(
+    net: &mut NetworkRuntime,
+    gameplay: &GameplayWorld,
+    connection_id: u32,
+    sim_now: f64,
+) -> bool {
+    use crate::rpc_combat::CombatServerRpc;
+    let Some(state) = live_weapon_state(net, gameplay, connection_id) else {
+        return false;
+    };
+    let Some(loaded) = state.loaded_class.clone() else {
+        return false;
+    };
+    if !crate::combat_ammo::can_reload_port(state.clip, state.magazine_size, state.reserve_qty as i32, state.mode) {
+        return false;
+    }
+    let outcome = crate::combat_ammo::reload_weapon_port(
+        state.clip,
+        state.reserve_qty as i32,
+        state.magazine_size,
+        state.mode,
+    );
+    let pid = u64::from(connection_id.max(1));
+    let events = net
+        .live
+        .combat
+        .dispatch(CombatServerRpc::Reload { player: pid, reserve_ammo: state.reserve_qty }, sim_now);
+    let started = events
+        .iter()
+        .any(|e| matches!(e, crate::rpc_combat::CombatClientEvent::ReloadStarted { .. }));
+    let contract = net.live.combat.weapon_contracts.entry(pid).or_default();
+    if started && state.mode.consume_item_on_reload() {
+        contract.pending_reload_take = outcome.consume_n.max(0) as u32;
+        contract.pending_reload_class = Some(loaded);
+    } else {
+        contract.pending_reload_take = 0;
+        contract.pending_reload_class = None;
+    }
+    for e in events {
+        net.live.outbound.push_back((
+            connection_id,
+            crate::live_world_sync::OutboundClientEvent::Combat(e),
+        ));
+    }
+    crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
+    started
+}
+
+/// After the live tick: finished reloads consume their take from the real
+/// inventory stack (`ConsumeAmmoItem` in `ReloadWeapon`), then clip/reserve
+/// props replicate the post-reload numbers.
+fn reconcile_finished_reloads(net: &mut NetworkRuntime, gameplay: &mut GameplayWorld, world_time: f64) {
+    let mut finished: Vec<(u32, String, u32, i32)> = Vec::new();
+    for (pid, contract) in net.live.combat.weapon_contracts.iter() {
+        if contract.pending_reload_take == 0 {
+            continue;
+        }
+        let Some(s) = net.live.combat.players.get(pid) else { continue };
+        if s.weapon.reload_ready_at.is_some() {
+            continue;
+        }
+        // Pending take is only set when a reload started, so a cleared timer
+        // with rounds in the clip means `ReloadWeapon` just ran.
+        if s.weapon.loaded_ammo == 0 {
+            continue;
+        }
+        if let (Some(cid), Some(class)) = (
+            u32::try_from(*pid).ok().filter(|v| *v > 0),
+            contract.pending_reload_class.clone(),
+        ) {
+            finished.push((cid, class, contract.pending_reload_take, s.weapon.loaded_ammo as i32));
+        }
+    }
+    for (cid, class, take, clip) in finished {
+        let removed = consume_gameplay_ammo(net, gameplay, cid, &class, take, world_time);
+        let pid = u64::from(cid.max(1));
+        if let Some(contract) = net.live.combat.weapon_contracts.get_mut(&pid) {
+            contract.pending_reload_take = 0;
+            contract.pending_reload_class = None;
+        }
+        let reserve = gameplay
+            .players
+            .get(&cid)
+            .map(|p| crate::combat_ammo::quantity_of_ammo_class(&p.inventory.items, &class) as i32)
+            .unwrap_or(0);
+        if let Some(s) = net.live.combat.players.get_mut(&pid) {
+            s.reserve_ammo = reserve.max(0) as u32;
+        }
+        set_weapon_ammo_props(net, cid, None, clip, reserve, Some(false));
+        eprintln!(
+            "combat: reload finished cid={cid} class={class} consumed={removed} clip={clip} reserve={reserve}"
+        );
     }
 }
 
@@ -1779,12 +2148,13 @@ impl BootedServer {
                 .filter(|p| !p.as_os_str().is_empty())
                 .map(PathBuf::from)
                 .or_else(|| self.launch.resolved_save_dir());
-            let report = crate::live_world_sync::hydrate_live_dispatchers_from_world(
+            let report = crate::live_world_sync::hydrate_live_dispatchers_from_world_with_rules(
                 &self.world,
                 &self.gameplay.profiles,
                 &self.gameplay.tribe_files,
                 &self.gameplay.tribes,
                 &mut net.live,
+                &self.gameplay.rules,
             );
             eprintln!(
                 "live_world_sync hydrate: structures={} turrets={} beds={} dinos={} tamed={} tribes={} container_items={}",
@@ -1939,6 +2309,14 @@ impl BootedServer {
             let pending_rpcs = if handover_game_paused { Vec::new() } else { pending_rpcs };
             for rpc in pending_rpcs {
                 self.dispatch_pending_rpc(rpc, sim_now)?;
+            }
+
+            // 2b. Keep raft/platform-saddle structures glued to their moving bases.
+            let moved_basing = self.gameplay.sync_platform_basing(&mut self.world);
+            if !moved_basing.is_empty()
+                && let Some(ref mut net) = self.network
+            {
+                net.sync_nearby_world_actors(&self.world, &self.gameplay);
             }
 
             // 3. Process queued RCON commands against live authoritative state.
@@ -2152,6 +2530,8 @@ impl BootedServer {
                     dt_f32,
                     sim_now,
                 );
+                let wt = self.world.clock().world_time_seconds();
+                reconcile_finished_reloads(net, &mut self.gameplay, wt);
                 // Stage 88.47: encode queued typed client events (inventory/structure/
                 // combat/dino-cluster/BP notifications) onto real wire RPCs per client.
                 let conns: Vec<u32> = net.player_guids.keys().copied().collect();
@@ -2866,6 +3246,7 @@ impl BootedServer {
                     reserve,
                     world_time,
                 );
+                sync_contract_loaded_on_equip(net, &self.gameplay, connection_id, &weap_item.class_name);
             }
         }
         if restored.is_none() {
@@ -2924,6 +3305,10 @@ impl BootedServer {
         } else {
             None
         };
+        // Never substitute the local inventory for an unknown remote component.
+        if target_inv != g.inventory_component && remote_world_id.is_none() {
+            return;
+        }
         let net_items: Vec<ark_server_net::replayout::ItemNetInfo> = if let Some(rw_id) =
             remote_world_id
         {
@@ -3132,11 +3517,66 @@ impl BootedServer {
         match rpc {
             PendingRpc::ServerSetRunning {
                 connection_id,
+                actor_guid,
                 running,
             } => {
-                if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                    p.is_running = running;
-                    p.movement.config.max_walk_speed = p.effective_max_walk_speed();
+                // Stock lands sprint on the possessed pawn: the ridden
+                // dino while mounted, the survivor otherwise.
+                let on_mounted_dino = self
+                    .gameplay
+                    .players
+                    .get(&connection_id)
+                    .and_then(|p| p.mounted_dino_guid)
+                    .is_some_and(|g| g == actor_guid);
+                self.gameplay.set_mounted_running(connection_id, on_mounted_dino, running);
+            }
+            PendingRpc::ServerMoveOnlyRotation {
+                connection_id,
+                actor_guid,
+                timestamp,
+                client_roll,
+                view,
+            } => {
+                // Stock `ServerMoveOnlyRotation_Implementation`: apply
+                // the packed rotation to the possessed pawn and ack the
+                // timestamp on its CMC. The ack advances the client's
+                // LastAckedMove; skipping it strands a mounted client's
+                // LastAckedMove so it only ever sends rotation-only
+                // moves and the dino never translates (Dec 18 proof).
+                let mounted = self
+                    .gameplay
+                    .players
+                    .get(&connection_id)
+                    .map(|p| (p.mounted_dino, p.mounted_dino_guid))
+                    .unwrap_or((None, None));
+                let on_mounted_dino = mounted.1.is_some_and(|g| g == actor_guid);
+                let applied = self.gameplay.apply_rotation_only_move(
+                    &mut self.world,
+                    connection_id,
+                    on_mounted_dino,
+                    view,
+                    client_roll,
+                );
+                if applied {
+                    let target = if on_mounted_dino {
+                        mounted
+                            .0
+                            .and_then(|did| net.world_to_move_guid.get(&did).copied())
+                            .map(|mguid| (actor_guid, mguid))
+                    } else {
+                        net.player_guids
+                            .get(&connection_id)
+                            .map(|g| (g.character, g.movement_component))
+                    };
+                    if let Some((target_actor, target_move)) = target {
+                        let _ = net.udp.net.send_subobject_client_rpc(
+                            connection_id,
+                            target_actor,
+                            target_move,
+                            "ClientAckGoodMove",
+                            &[PropValue::Float(timestamp)],
+                        );
+                    }
                 }
             }
             PendingRpc::ServerMove {
@@ -3156,13 +3596,23 @@ impl BootedServer {
                 {
                     return Ok(());
                 }
-                if let Some(outcome) = self.gameplay.handle_server_move(
-                    &mut self.world,
-                    &self.physics,
-                    connection_id,
-                    input,
-                    sim_now,
-                ) {
+                // Moves arriving on the ridden dino's CMC go through
+                // its own movement state (stock dino path); survivor
+                // moves keep the survivor handler.
+                let on_mounted_dino = self
+                    .gameplay
+                    .players
+                    .get(&connection_id)
+                    .and_then(|p| p.mounted_dino_guid)
+                    .is_some_and(|g| g == actor_guid);
+                let move_outcome = if on_mounted_dino {
+                    self.gameplay
+                        .handle_mounted_server_move(&mut self.world, &self.physics, connection_id, input, sim_now)
+                } else {
+                    self.gameplay
+                        .handle_server_move(&mut self.world, &self.physics, connection_id, input, sim_now)
+                };
+                if let Some(outcome) = move_outcome {
                     let stock_guids = net.player_guids.get(&connection_id).copied();
                     let move_target = self
                         .gameplay
@@ -3367,7 +3817,20 @@ impl BootedServer {
                 // is off cooldown (marking it used = 300 s cooldown / sleeping-bag
                 // consumption via the structure dispatcher), else the grounded
                 // beach spawn. The typed route carries no requested spawn point.
+                // Stock gate: the combat layer only respawns a dead combatant
+                // (`on_respawn` no-ops while alive); consume its success flag so
+                // a living player cannot free-teleport to a bed.
+                let respawn_pid = self
+                    .gameplay
+                    .players
+                    .get(&connection_id)
+                    .map(|p| if p.steam_id != 0 { p.steam_id } else { u64::from(connection_id.max(1)) })
+                    .unwrap_or(0);
+                let respawn_ok = net.live.combat.respawned_pending.remove(&respawn_pid);
                 let bed_choice = {
+                    if !respawn_ok {
+                        None
+                    } else {
                     let (pid, team) = self
                         .gameplay
                         .players
@@ -3440,9 +3903,35 @@ impl BootedServer {
                         }
                         [loc[0], loc[1], loc[2] + 95.0]
                     })
+                    }
                 };
-                let respawn_pos = bed_choice.or(respawn_pos_if_needed).unwrap_or([0.0, 0.0, 98.0]);
-                if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                let respawn_pos = if respawn_ok {
+                    Some(bed_choice.or(respawn_pos_if_needed).unwrap_or([0.0, 0.0, 98.0]))
+                } else {
+                    None
+                };
+                if respawn_ok {
+                    // Stock death moved the whole inventory to the death cache
+                    // (`DropInventoryDeposit`); the respawned survivor starts
+                    // empty except the Specimen Implant (`FRESH_SURVIVOR_ITEM_CLASS`).
+                    let before_inv = snapshot_inventory_items(&self.gameplay, connection_id);
+                    if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                        p.inventory
+                            .items
+                            .retain(|it| it.class_name == crate::gameplay_world::FRESH_SURVIVOR_ITEM_CLASS);
+                        let kept: std::collections::HashSet<u64> =
+                            p.inventory.items.iter().map(|it| it.id).collect();
+                        p.hotbar_slots.retain(|id, _| kept.contains(id));
+                        if p.equipped_item_id.is_some_and(|id| !kept.contains(&id)) {
+                            p.equipped_item_id = None;
+                        }
+                    }
+                    send_inventory_ui_delta(net, &self.gameplay, connection_id, &before_inv, sim_now);
+                    sync_player_inventory_hud(net, &self.gameplay, connection_id);
+                }
+                if let (Some(respawn_pos), Some(p)) =
+                    (respawn_pos, self.gameplay.players.get_mut(&connection_id))
+                {
                     p.movement.location =
                         ark_movement::math::Vec3::new(respawn_pos[0], respawn_pos[1], respawn_pos[2]);
                     p.movement.velocity = ark_movement::math::Vec3::ZERO;
@@ -3533,6 +4022,7 @@ impl BootedServer {
                         reserve,
                         world_time,
                     );
+                    sync_contract_loaded_on_equip(net, &self.gameplay, connection_id, &item.class_name);
                 }
             }
             PendingRpc::ServerAddItemToSlot {
@@ -3542,7 +4032,32 @@ impl BootedServer {
                 slot_index,
             } => {
                 let item_id = combine_item_id(item_id1, item_id2);
-                if let Some(p) = self.gameplay.players.get_mut(&connection_id)
+                // Stock ServerAddItemToSlot -> UPrimalItem::AddToSlot gates on
+                // AllowSlotting (bCanSlot && MyItemType != Equipment || blueprint).
+                // Enforced only when cooked CDO facts resolve for the item class.
+                let slotting_blocked = {
+                    let item_class = self
+                        .gameplay
+                        .players
+                        .get(&connection_id)
+                        .and_then(|p| p.inventory.items.iter().find(|it| it.id == item_id))
+                        .map(|it| it.class_name.clone());
+                    match item_class.and_then(|c| self.gameplay.item_cdos.item_cdo_facts(&c)) {
+                        Some(f) => !crate::mount_rules::allow_slotting(
+                            &crate::mount_rules::EquipItemFacts {
+                                present: true,
+                                my_item_type: f.item_type,
+                                b_can_slot: f.b_can_slot,
+                                b_is_blueprint: f.b_is_blueprint,
+                                ..Default::default()
+                            },
+                        ),
+                        None => false,
+                    }
+                };
+                if slotting_blocked {
+                    // Stock AddToSlot returns silently; no slot echo.
+                } else if let Some(p) = self.gameplay.players.get_mut(&connection_id)
                     && p.inventory.items.iter().any(|it| it.id == item_id)
                 {
                     if (0..10).contains(&slot_index) {
@@ -3814,6 +4329,7 @@ impl BootedServer {
                                 reserve,
                                 world_time,
                             );
+                            sync_contract_loaded_on_equip(net, &self.gameplay, connection_id, &item.class_name);
                         }
                     }
                 } else if let Some(item) = item_clone {
@@ -4265,84 +4781,68 @@ impl BootedServer {
                             MeleeHarvestOutcome::NoEffect => {}
                         }
                     }
-                } else if let Some(mut def) = equipped_class.as_deref().and_then(weapon_def_for_class) {
+                } else if equipped_class.as_deref().and_then(weapon_def_for_class).is_some() {
                     use crate::rpc_combat::CombatServerRpc;
-                    // Apply tranq ammo damage type + crafted weapon damage % scaling (e.g.
-                    // 155.4% Apprentice Crossbow with Tranq Arrows deals 1.554x damage & torpor).
-                    if let Some(p) = self.gameplay.players.get(&connection_id) {
-                        if let Some(eq_id) = p.equipped_item_id
-                            && let Some(eq_item) = p.inventory.items.iter().find(|it| it.id == eq_id)
-                        {
-                            let dmg_stat = eq_item.stat_values
-                                [ark_gameplay::inventory::ItemStat::WeaponDamagePercent.index()];
-                            if dmg_stat > 0 {
-                                let mult = 1.0 + (f32::from(dmg_stat) / 10_000.0);
-                                def.base_damage *= mult;
-                            }
-                        }
-                        let is_tranq_weapon = equipped_class
-                            .as_deref()
-                            .is_some_and(|c| crate::cdo_compiler::name_has_token(c, "tranq"));
-                        let has_tranq_ammo = p.inventory.items.iter().any(|it| {
-                            crate::cdo_compiler::name_has_any_token(
-                                &it.class_name,
-                                &["arrowtranq", "tranqdart", "shockingtranq"],
-                            )
-                        });
-                        if def.mode == ark_gameplay::combat_full::WeaponMode::Projectile
-                            && (is_tranq_weapon || has_tranq_ammo)
-                        {
-                            def.damage_type =
-                                ark_gameplay::combat::DamageTypeConfig::tranq_arrow();
-                        }
-                    }
+                    // Stock fire split (decompile): `ServerStartFire`/`ServerStartWeaponFire`
+                    // only STARTS firing (`StartFire` -> `HandleFiring`); projectile
+                    // weapons spawn the authoritative shot in
+                    // `ServerFireProjectile_Implementation` from the client's real
+                    // origin/shoot-dir (clamped to the camera cache fed by
+                    // `ServerUpdateCamera`). So here we register/refresh the real
+                    // weapon + loaded-template damage type (tranq ONLY when the
+                    // loaded class is tranq — never "any tranq in the bag") and
+                    // reserve = quantity of the loaded class; projectile routes
+                    // dispatch NO shot here (the ServerFireProjectile path does,
+                    // exactly once). Aim for the legacy spawn fallbacks below
+                    // comes from the camera cache, not movement rotation.
                     let pid = u64::from(connection_id.max(1));
-                    let origin = ark_gameplay::Vec3::new(
-                        player_loc.x,
-                        player_loc.y,
-                        player_loc.z + 100.0,
-                    );
-                    let yaw = player_rot.yaw.to_radians();
-                    let pitch = player_rot.pitch.to_radians();
-                    let direction = ark_gameplay::Vec3::new(
-                        pitch.cos() * yaw.cos(),
-                        pitch.cos() * yaw.sin(),
-                        pitch.sin(),
-                    );
-                    // Register/refresh the firing combatant with the real weapon.
-                    if !net.live.combat.players.contains_key(&pid) {
-                        let mut combatant = ark_gameplay::combat_full::Combatant::new(
-                            pid,
-                            if player_name.is_empty() {
-                                format!("connection-{connection_id}")
-                            } else {
-                                player_name.clone()
-                            },
-                            "Player",
-                            status_clone.clone(),
-                        );
-                        combatant.position = origin;
-                        net.live.combat.register_player(combatant, def, 240, 100.0);
-                    } else if let Some(state) = net.live.combat.players.get_mut(&pid) {
-                        state.combatant.position = origin;
-                        state.combatant.status = status_clone.clone();
-                        if state.weapon.def.name != def.name {
-                            state.weapon =
-                                ark_gameplay::combat_full::WeaponInstance::new(def, 100.0);
-                        } else {
-                            state.weapon.def = def;
-                            // Single-shot bows/crossbows/longnecks auto-nock the next arrow/bolt
-                            // once the shot cooldown elapses (no manual reload RPC required).
-                            if state.weapon.def.magazine_size == 1
-                                && state.weapon.loaded_ammo == 0
-                                && sim_now >= state.weapon.cooldown_until
-                                && state.reserve_ammo > 0
-                            {
-                                state.weapon.loaded_ammo = 1;
-                                state.reserve_ammo -= 1;
-                            }
+                    let cam_state = net.connection_rpc_state(connection_id);
+                    let (origin, direction) = match cam_state {
+                        Some(st) if st.camera_location.is_some() || st.camera_pitch_and_yaw != 0 => {
+                            let loc = st.camera_location.unwrap_or(NetVec3::ZERO);
+                            let (pitch, yaw) = crate::combat_ammo::decode_camera_pitch_yaw(st.camera_pitch_and_yaw);
+                            let dir = crate::combat_ammo::rotator_vector(
+                                crate::combat_ammo::normalize_pitch_deg(pitch),
+                                yaw,
+                            );
+                            (
+                                ark_gameplay::Vec3::new(loc.x, loc.y, loc.z),
+                                dir,
+                            )
                         }
+                        _ => {
+                            let yaw = player_rot.yaw.to_radians();
+                            let pitch = player_rot.pitch.to_radians();
+                            (
+                                ark_gameplay::Vec3::new(player_loc.x, player_loc.y, player_loc.z + 100.0),
+                                ark_gameplay::Vec3::new(pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()),
+                            )
+                        }
+                    };
+                    let _ = (status_clone, player_name);
+                    let pre_state = live_weapon_state(net, &self.gameplay, connection_id);
+                    let weapon_changed = match (pre_state.as_ref(), net.live.combat.players.get(&pid)) {
+                        (Some(st), Some(s)) => s.weapon.def.name != st.def.name,
+                        (Some(_), None) => true,
+                        _ => false,
+                    };
+                    let clip_before = pre_state.as_ref().map(|s| s.clip).unwrap_or(0);
+                    let prepared = prepare_live_weapon_combatant(net, &self.gameplay, connection_id, origin);
+                    let world_time = self.world.clock().world_time_seconds();
+                    if let Some(state) = prepared.as_ref()
+                        && weapon_changed
+                    {
+                        apply_equip_load(net, &mut self.gameplay, connection_id, state, world_time);
                     }
+                    let loaded_class = prepared.as_ref().and_then(|s| s.loaded_class.clone());
+                    let mode = prepared.as_ref().map(|s| s.mode).unwrap_or_default();
+                    let battles_clip_before = net
+                        .live
+                        .combat
+                        .players
+                        .get(&pid)
+                        .map(|s| s.weapon.loaded_ammo as i32)
+                        .unwrap_or(clip_before);
                     let events = match route {
                         WeaponFireRoute::Hitscan => net
                             .live
@@ -4399,11 +4899,63 @@ impl BootedServer {
                                 sim_now,
                             )
                         }
-                        _ => net.live.combat.dispatch(
-                            CombatServerRpc::FireProjectile { player: pid, origin, direction },
-                            sim_now,
-                        ),
+                        // Projectile/thrown/explosive: stock spawns the shot only in
+                        // ServerFireProjectile(_Ex) with the client's real aim —
+                        // dispatching here too would double-fire and double-consume.
+                        _ => {
+                            if let Some(s) = net.live.combat.players.get_mut(&pid) {
+                                s.firing = true;
+                            }
+                            eprintln!(
+                                "combat: start-fire cid={connection_id} weapon={} clip={battles_clip_before} loaded={loaded_class:?} (shot via ServerFireProjectile)",
+                                prepared.as_ref().map(|s| s.weapon_class.as_str()).unwrap_or("?")
+                            );
+                            Vec::new()
+                        }
                     };
+                    // Inventory consume for the routes dispatched HERE (stock
+                    // `UseAmmo` -> `ConsumeAmmoItem` when `bConsumeAmmoOnUseAmmo`):
+                    // the real stack of the loaded class shrinks by the clip spent.
+                    // Consume-on-reload weapons shrink at reload completion instead
+                    // (see `reconcile_finished_reloads`).
+                    {
+                        let clip_after = net
+                            .live
+                            .combat
+                            .players
+                            .get(&pid)
+                            .map(|s| s.weapon.loaded_ammo as i32)
+                            .unwrap_or(battles_clip_before);
+                        let spent = (battles_clip_before - clip_after).max(0) as u32;
+                        if route == WeaponFireRoute::Hitscan
+                            && spent > 0
+                            && mode.consume_item_on_shot()
+                            && let Some(class) = loaded_class.as_deref()
+                        {
+                            consume_gameplay_ammo(net, &mut self.gameplay, connection_id, class, spent, world_time);
+                        } else if route == WeaponFireRoute::Bola
+                            && events.iter().any(|e| matches!(
+                                e,
+                                crate::rpc_combat::CombatClientEvent::BuffApplied { .. }
+                                    | crate::rpc_combat::CombatClientEvent::ProjectileSpawned { .. }
+                            ))
+                            && let Some(wclass) = prepared.as_ref().map(|s| s.weapon_class.clone())
+                        {
+                            // A thrown bola IS the ammo: stock consumes the bola item.
+                            consume_gameplay_ammo(net, &mut self.gameplay, connection_id, &wclass, 1, world_time);
+                        } else if route == WeaponFireRoute::Grapple
+                            && spent > 0
+                            && mode.consume_item_on_shot()
+                            && let Some(class) = loaded_class.as_deref()
+                        {
+                            consume_gameplay_ammo(net, &mut self.gameplay, connection_id, class, spent, world_time);
+                        }
+                        if spent > 0 {
+                            eprintln!(
+                                "combat: fire cid={connection_id} route={route:?} spent={spent} clip={clip_after} loaded={loaded_class:?}"
+                            );
+                        }
+                    }
                     for e in events {
                         net.live.outbound.push_back((
                             connection_id,
@@ -4412,44 +4964,46 @@ impl BootedServer {
                     }
                     crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
                 }
-                // Stage 150-A: dynamically replicate the weapon's ammo state so
-                // `ShooterWeapon::{CurrentAmmo, CurrentAmmoInClip,
-                // bNetLoopedSimulatingWeaponFire}` track the real clip instead of
-                // the constant equip-time values.
+                // Stage 150-A + ammo parity: replicate the weapon's real ammo
+                // state — `CurrentAmmo` is the RESERVE (inventory quantity of
+                // the loaded template class, `RefreshAmmoItemQuantity`),
+                // `CurrentAmmoInClip` is the clip. Writing the clip into both
+                // desyncs the client's HUD reserve and its reload logic.
                 {
-                    let ammo_guid = if weapon_guid != NetworkGuid::INVALID {
-                        weapon_guid
-                    } else {
-                        net.player_weapon_guids
-                            .get(&connection_id)
-                            .copied()
-                            .unwrap_or(NetworkGuid::INVALID)
+                    let pid = u64::from(connection_id.max(1));
+                    let (clip, reserve) = match live_weapon_state(net, &self.gameplay, connection_id) {
+                        Some(st) if route != WeaponFireRoute::Melee => {
+                            let reserve = st
+                                .loaded_class
+                                .as_deref()
+                                .map(|c| {
+                                    self.gameplay
+                                        .players
+                                        .get(&connection_id)
+                                        .map(|p| crate::combat_ammo::quantity_of_ammo_class(&p.inventory.items, c) as i32)
+                                        .unwrap_or(0)
+                                })
+                                .unwrap_or(0);
+                            (st.clip, reserve)
+                        }
+                        _ => (
+                            net.live
+                                .combat
+                                .players
+                                .get(&pid)
+                                .map(|s| s.weapon.loaded_ammo as i32)
+                                .unwrap_or(1),
+                            0,
+                        ),
                     };
-                    if ammo_guid != NetworkGuid::INVALID {
-                        let pid = u64::from(connection_id.max(1));
-                        let clip = net
-                            .live
-                            .combat
-                            .players
-                            .get(&pid)
-                            .map(|s| s.weapon.loaded_ammo)
-                            .unwrap_or(1);
-                        net.udp.net.set_actor_property(
-                            ammo_guid,
-                            "CurrentAmmo",
-                            PropValue::Int32(clip as i32),
-                        );
-                        net.udp.net.set_actor_property(
-                            ammo_guid,
-                            "CurrentAmmoInClip",
-                            PropValue::Int32(clip as i32),
-                        );
-                        net.udp.net.set_actor_property(
-                            ammo_guid,
-                            "bNetLoopedSimulatingWeaponFire",
-                            PropValue::Bool(route != WeaponFireRoute::Melee),
-                        );
-                    }
+                    set_weapon_ammo_props(
+                        net,
+                        connection_id,
+                        Some(weapon_guid),
+                        clip,
+                        reserve,
+                        Some(route != WeaponFireRoute::Melee),
+                    );
                 }
             }
             PendingRpc::WeaponStopFire {
@@ -4487,102 +5041,81 @@ impl BootedServer {
                         .copied()
                         .unwrap_or(NetworkGuid::INVALID)
                 };
-                if ammo_guid != NetworkGuid::INVALID {
-                    let clip = net
-                        .live
-                        .combat
-                        .players
-                        .get(&pid)
-                        .map(|s| s.weapon.loaded_ammo)
-                        .unwrap_or(1);
-                    net.udp.net.set_actor_property(
-                        ammo_guid,
-                        "bNetLoopedSimulatingWeaponFire",
-                        PropValue::Bool(false),
-                    );
-                    net.udp.net.set_actor_property(
-                        ammo_guid,
-                        "CurrentAmmoInClip",
-                        PropValue::Int32(clip as i32),
-                    );
-                    net.udp.net.set_actor_property(
-                        ammo_guid,
-                        "CurrentAmmo",
-                        PropValue::Int32(clip as i32),
-                    );
-                }
+                let _ = ammo_guid;
+                let clip = net
+                    .live
+                    .combat
+                    .players
+                    .get(&pid)
+                    .map(|s| s.weapon.loaded_ammo as i32)
+                    .unwrap_or(0);
+                let reserve = live_weapon_state(net, &self.gameplay, connection_id)
+                    .map(|st| st.reserve_qty as i32)
+                    .unwrap_or(0);
+                set_weapon_ammo_props(net, connection_id, Some(weapon_guid), clip, reserve, Some(false));
             }
             PendingRpc::WeaponReload {
                 connection_id,
                 weapon_guid,
             } => {
-                // Stage 150-A: reload from real reserve ammo stacks held in the
-                // player's inventory (mirrors the Combat-arm reserve scan).
-                let pid = u64::from(connection_id.max(1));
-                let reserve: u32 = self
+                // Stock `ServerStartReload` -> `StartReload` -> timer ->
+                // `ReloadWeapon`: clip fills from the LOADED class reserve; on
+                // consume-on-reload weapons the take leaves the real stack at
+                // completion (`reconcile_finished_reloads`). Never a sum over
+                // all ammo types in the bag.
+                let _started = start_tracked_reload(net, &self.gameplay, connection_id, sim_now);
+                let clip = net
+                    .live
+                    .combat
+                    .players
+                    .get(&u64::from(connection_id.max(1)))
+                    .map(|s| s.weapon.loaded_ammo as i32)
+                    .unwrap_or(0);
+                let reserve = live_weapon_state(net, &self.gameplay, connection_id)
+                    .map(|st| st.reserve_qty as i32)
+                    .unwrap_or(0);
+                set_weapon_ammo_props(net, connection_id, Some(weapon_guid), clip, reserve, Some(false));
+            }
+            PendingRpc::WeaponSecondaryAction {
+                connection_id,
+                weapon_guid,
+            }
+            | PendingRpc::WeaponSecondaryStop {
+                connection_id,
+                weapon_guid,
+            } => {
+                // Stock AShooterWeapon::ServerStartSecondaryAction_Implementation
+                // calls StartSecondaryAction() and the Stop twin calls
+                // StopSecondaryAction() (base: event only) — never alt-fire
+                // (that was the old misroute through WeaponFire/WeaponStopFire).
+                // Mounted dino attacks go through ServerRequestAttack, already
+                // wired elsewhere; a mounted player's secondary action is the
+                // weapon's own virtual, logged but not alt-fired here.
+                // (`bSecondaryActionStopsFire` -> StopFire is not fact-wired yet.)
+                // Start and Stop share the issuer check; both are base no-ops.
+                let expected = net.player_weapon_guids.get(&connection_id).copied();
+                let issuer_ok = match expected {
+                    Some(exp) => weapon_guid == NetworkGuid::INVALID || weapon_guid == exp,
+                    None => true,
+                };
+                let mounted = self
                     .gameplay
                     .players
                     .get(&connection_id)
-                    .map(|p| {
-                        p.inventory
-                            .items
-                            .iter()
-                            .filter(|i| {
-                                crate::cdo_compiler::name_has_exact_token(&i.class_name, "ammo")
-                                    || crate::cdo_compiler::name_has_exact_token(&i.class_name, "primalitemammo")
-                            })
-                            .map(|i| i.quantity)
-                            .sum()
-                    })
-                    .unwrap_or(0);
-                if net.live.combat.players.contains_key(&pid) {
-                    let events = net.live.combat.dispatch(
-                        crate::rpc_combat::CombatServerRpc::Reload {
-                            player: pid,
-                            reserve_ammo: reserve,
-                        },
-                        sim_now,
+                    .is_some_and(|p| p.mounted_dino.is_some());
+                if !issuer_ok {
+                    eprintln!(
+                        "net: dropping weapon secondary action cid={connection_id} \
+                         weapon_guid={weapon_guid:?} != equipped {expected:?} (issuer check)"
                     );
-                    for e in events {
-                        net.live.outbound.push_back((
-                            connection_id,
-                            crate::live_world_sync::OutboundClientEvent::Combat(e),
-                        ));
-                    }
-                    crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
-                }
-                let ammo_guid = if weapon_guid != NetworkGuid::INVALID {
-                    weapon_guid
-                } else {
-                    net.player_weapon_guids
-                        .get(&connection_id)
-                        .copied()
-                        .unwrap_or(NetworkGuid::INVALID)
-                };
-                if ammo_guid != NetworkGuid::INVALID {
-                    let clip = net
-                        .live
-                        .combat
-                        .players
-                        .get(&pid)
-                        .map(|s| s.weapon.loaded_ammo)
-                        .unwrap_or(1);
-                    net.udp.net.set_actor_property(
-                        ammo_guid,
-                        "CurrentAmmoInClip",
-                        PropValue::Int32(clip as i32),
-                    );
-                    net.udp.net.set_actor_property(
-                        ammo_guid,
-                        "CurrentAmmo",
-                        PropValue::Int32(clip as i32),
-                    );
-                    net.udp.net.set_actor_property(
-                        ammo_guid,
-                        "bNetLoopedSimulatingWeaponFire",
-                        PropValue::Bool(false),
+                } else if mounted {
+                    eprintln!(
+                        "net: weapon secondary action cid={connection_id} while mounted \
+                         (stock StartSecondaryAction semantics; no alt-fire, dino \
+                         attacks use ServerRequestAttack)"
                     );
                 }
+                // Issuer-valid, unmounted: stock base semantics are event/no-op.
             }
             PendingRpc::ServerRequestPlaceStructure {
                 connection_id,
@@ -4712,6 +5245,141 @@ impl BootedServer {
                                             true,
                                         );
                                     }
+                                }
+                            }
+                            "feed" => {
+                                // Rig stands in for the inventory drag a scripted
+                                // client cannot perform: move up to <qty> food
+                                // (same herbivore/carnivore classifier as the
+                                // unconscious-feeding tick) from the caller's bag
+                                // into the KO'd dino they knocked out. The feeding
+                                // and taming tick itself is the real code path.
+                                let want: u32 = arg.parse().unwrap_or(30);
+                                let world_time = self.world.clock().world_time_seconds();
+                                let target_oid = self
+                                    .gameplay
+                                    .taming_progress
+                                    .iter()
+                                    .find(|(_, (_, tamer))| *tamer == connection_id)
+                                    .map(|(&oid, _)| oid)
+                                    .or_else(|| {
+                                        self.gameplay.taming_progress.keys().next().copied()
+                                    });
+                                if let Some(oid) = target_oid {
+                                    let cls_name = self
+                                        .world
+                                        .objects()
+                                        .class_of(oid)
+                                        .map(|r| self.world.names().resolve(r))
+                                        .unwrap_or_default();
+                                    let carnivore = self
+                                        .gameplay
+                                        .cdos
+                                        .compile_species(&cls_name)
+                                        .is_some_and(|c| c.b_is_carnivore);
+                                    let is_food = |c: &str| {
+                                        crate::cdo_compiler::name_has_token(c, "kibble")
+                                            || if carnivore {
+                                                crate::cdo_compiler::name_has_any_token(
+                                                    c,
+                                                    &["meat", "fish", "mutton"],
+                                                )
+                                            } else {
+                                                crate::cdo_compiler::name_has_any_token(
+                                                    c,
+                                                    &[
+                                                        "berry", "berries", "veggie", "crop", "savoroot",
+                                                        "longrass", "rockarrot", "citronal",
+                                                    ],
+                                                )
+                                            }
+                                    };
+                                    let c_oid = resolve_live_container_oid(&self.world, &net.live, oid);
+                                    let has_container = c_oid
+                                        .is_some_and(|c| net.live.container_inventories.contains_key(&c));
+                                    if has_container {
+                                        let before = snapshot_inventory_items(&self.gameplay, connection_id);
+                                        let mut moved: Vec<ark_gameplay::inventory::PrimalItem> = Vec::new();
+                                        let mut remaining = want;
+                                        if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                                            let mut i = 0;
+                                            while i < p.inventory.items.len() && remaining > 0 {
+                                                if is_food(&p.inventory.items[i].class_name)
+                                                    && p.inventory.items[i].quantity > 0
+                                                {
+                                                    let take = remaining.min(p.inventory.items[i].quantity);
+                                                    let mut stack = p.inventory.items[i].clone();
+                                                    stack.quantity = take;
+                                                    moved.push(stack);
+                                                    remaining -= take;
+                                                    p.inventory.items[i].quantity -= take;
+                                                    if p.inventory.items[i].quantity == 0 {
+                                                        let gone = p.inventory.items.remove(i);
+                                                        p.hotbar_slots.remove(&gone.id);
+                                                        continue;
+                                                    }
+                                                }
+                                                i += 1;
+                                            }
+                                        }
+                                        let moved_total: u32 = moved.iter().map(|m| m.quantity).sum();
+                                        if moved_total > 0 {
+                                            if let Some(c_oid) = c_oid
+                                                && let Some(full) =
+                                                    net.live.container_inventories.get_mut(&c_oid)
+                                            {
+                                                for stack in &moved {
+                                                    if let Some(existing) = full
+                                                        .inv
+                                                        .items
+                                                        .iter_mut()
+                                                        .find(|it| it.id == stack.id)
+                                                    {
+                                                        existing.quantity += stack.quantity;
+                                                    } else {
+                                                        full.inv.items.push(stack.clone());
+                                                    }
+                                                }
+                                            }
+                                            send_inventory_ui_delta(
+                                                net,
+                                                &self.gameplay,
+                                                connection_id,
+                                                &before,
+                                                world_time,
+                                            );
+                                            sync_player_inventory_hud(net, &self.gameplay, connection_id);
+                                            if let Some(g) = net.player_guids.get(&connection_id).copied()
+                                                && let Some(&inv_guid) = net.world_to_inv_guid.get(&oid)
+                                            {
+                                                for stack in &moved {
+                                                    if let Some(info) =
+                                                        net.build_item_net_info(stack, None, world_time)
+                                                    {
+                                                        let _ = net.udp.net.send_client_add_actor_item(
+                                                            connection_id,
+                                                            g.player_controller,
+                                                            inv_guid,
+                                                            info,
+                                                            false,
+                                                            false,
+                                                        );
+                                                    }
+                                                }
+                                            }
+                                            eprintln!(
+                                                "combat: feed cid={connection_id} dino={oid:?} class={cls_name} carnivore={carnivore} moved={moved_total}"
+                                            );
+                                        } else {
+                                            eprintln!(
+                                                "combat: feed cid={connection_id} no matching food in bag (carnivore={carnivore})"
+                                            );
+                                        }
+                                    } else {
+                                        eprintln!("combat: feed cid={connection_id} dino {oid:?} has no live container");
+                                    }
+                                } else {
+                                    eprintln!("combat: feed cid={connection_id} no KO'd dino being tamed");
                                 }
                             }
                             "engram" => {
@@ -5240,8 +5908,193 @@ impl BootedServer {
                                 .and_modify(|e| e.1 = connection_id)
                                 .or_insert((0.0, connection_id));
                         }
+                        // Stock equip gate: ServerTransferToRemoteInventory(also_equip)
+                        // -> ServerEquipToRemoteInventory -> ServerEquipItem ->
+                        // CanEquipItem (mount_rules::can_equip_item, whole port).
+                        // Saddle-specific guards from the same stock functions:
+                        // (a) replacing a bCanBuildStructures saddle while structures
+                        //     sit on the platform sends ClientFailedRemoveSaddle and
+                        //     aborts the equip;
+                        // (b) wrong-species / baby / wild saddles stay unequipped in
+                        //     the dino's inventory (no SaddleArmor, no equip echo).
+                        let mut saddle_equip_blocked = false;
+                        let mut saddle_armor: Option<f32> = None;
+                        if also_equip
+                            && let Some(dino_oid) = owner_actor_oid
+                            && crate::cdo_compiler::name_has_token(
+                                &out.moved_item.class_name,
+                                "saddle",
+                            )
+                        {
+                            let item_facts = self
+                                .gameplay
+                                .item_cdos
+                                .item_cdo_facts(&out.moved_item.class_name);
+                            let species_class = self
+                                .world
+                                .objects()
+                                .class_of(dino_oid)
+                                .map(|c| self.world.names().resolve(c))
+                                .unwrap_or_default();
+                            let species = self.gameplay.world_cdos.species(&species_class);
+                            let stub_team = self
+                                .gameplay
+                                .dino_stubs
+                                .get(&dino_oid)
+                                .map(|s| match s.team {
+                                    ark_ai::perception::TargetingTeam::Tribe(n) => n as i32,
+                                    ark_ai::perception::TargetingTeam::Wild(_) => 1,
+                                })
+                                .unwrap_or(1);
+                            let targeting_team = self
+                                .world
+                                .objects()
+                                .get_i32(dino_oid, self.world.names(), "TargetingTeam")
+                                .unwrap_or(stub_team);
+                            let is_baby = self
+                                .world
+                                .objects()
+                                .get_f32(dino_oid, self.world.names(), "BabyAge")
+                                .is_some_and(|age| age < 1.0);
+                            let (owner_classes, owner_tags) = match &item_facts {
+                                Some(f) => (
+                                    f.equip_requires_owner_classes
+                                        .as_ref()
+                                        .map(|v| {
+                                            v.iter().map(|(_, c)| c.clone()).collect::<Vec<_>>()
+                                        }),
+                                    f.equip_requires_owner_tags.clone(),
+                                ),
+                                // No cooked content: requirement arrays unknown —
+                                // treat as unset (documented fallback; with content
+                                // mounted the exact CDO arrays gate the equip).
+                                None => (None, None),
+                            };
+                            let eq_type = item_facts
+                                .as_ref()
+                                .and_then(|f| f.my_equipment_type)
+                                .unwrap_or(crate::mount_rules::EQUIP_DINO_SADDLE);
+                            let item = crate::mount_rules::EquipItemFacts {
+                                present: true,
+                                actual_equipment_type: Some(eq_type),
+                                my_equipment_type: Some(eq_type),
+                                my_item_type: Some(
+                                    item_facts
+                                        .as_ref()
+                                        .and_then(|f| f.item_type)
+                                        .unwrap_or(crate::mount_rules::ITEM_TYPE_EQUIPMENT),
+                                ),
+                                b_allow_equpping_item: item_facts
+                                    .as_ref()
+                                    .map(|f| f.b_allow_equpping_item)
+                                    .unwrap_or(true),
+                                b_can_slot: item_facts.as_ref().map(|f| f.b_can_slot).unwrap_or(true),
+                                b_is_blueprint: item_facts.as_ref().map(|f| f.b_is_blueprint).unwrap_or(false),
+                                b_only_equip_when_unconscious: item_facts
+                                    .as_ref()
+                                    .map(|f| f.b_only_equip_when_unconscious)
+                                    .unwrap_or(false),
+                                has_weapon_template: item_facts
+                                    .as_ref()
+                                    .is_some_and(|f| f.weapon_template.is_some()),
+                                weapon_as_equipment_allowed: false,
+                                equipping_requires_engrams: item_facts
+                                    .as_ref()
+                                    .map(|f| f.equipping_requires_engrams)
+                                    .unwrap_or(0),
+                                equip_requires_owner_classes: owner_classes,
+                                equip_requires_owner_tags: owner_tags,
+                                ..Default::default()
+                            };
+                            let owner = crate::mount_rules::EquipOwnerFacts {
+                                owner_present: true,
+                                owner_targeting_team: targeting_team,
+                                owner_b_allow_wild_dino_equipment: species
+                                    .as_ref()
+                                    .map(|s| s.b_allow_wild_dino_equipment)
+                                    .unwrap_or(false),
+                                owner_is_baby: is_baby,
+                                owner_class_chain: vec![
+                                    species_class.clone(),
+                                    "APrimalDinoCharacter".to_string(),
+                                    "APrimalCharacter".to_string(),
+                                ],
+                                owner_custom_tag: species
+                                    .as_ref()
+                                    .map(|s| s.custom_tag.clone())
+                                    .unwrap_or_default(),
+                                ..Default::default()
+                            };
+                            let inv = crate::mount_rules::InventoryEquipFacts {
+                                can_equip_items: true,
+                                equippable_item_types_contains: true,
+                                ..Default::default()
+                            };
+                            // Content-less fallback: with no cooked CDO facts the
+                            // requirement arrays are UNKNOWN (None in our fact
+                            // model), not stock-empty. The port treats None as
+                            // empty and would refuse every saddle, so the gate
+                            // only binds when the merged CDO actually resolved
+                            // requirement arrays. (With content mounted, the
+                            // exact CDO arrays gate the equip — live-proven path.)
+                            let reqs_unknown = item_facts.is_none()
+                                || (item.equip_requires_owner_classes.is_none()
+                                    && item.equip_requires_owner_tags.is_none());
+                            let allowed = reqs_unknown
+                                || crate::mount_rules::can_equip_item(
+                                    &inv,
+                                    &owner,
+                                    &item,
+                                    true,
+                                    true,
+                                );
+                            // Failed-remove-saddle guard (stock transfer + equip fns).
+                            let existing_platform_saddle = inv_oid.and_then(|c_oid| {
+                                net.live.container_inventories.get(&c_oid).and_then(|full| {
+                                    full.inv.equipped.iter().find(|it| {
+                                        crate::cdo_compiler::name_has_token(
+                                            &it.class_name,
+                                            "saddle",
+                                        ) && crate::cdo_compiler::name_has_token(
+                                            &it.class_name,
+                                            "platform",
+                                        )
+                                    })
+                                })
+                            });
+                            if existing_platform_saddle.is_some()
+                                && self.gameplay.platform_basing.based_count(dino_oid) > 0
+                            {
+                                let _ = net.udp.net.send_client_rpc(
+                                    connection_id,
+                                    g.player_controller,
+                                    "ClientFailedRemoveSaddle",
+                                    &[],
+                                );
+                                saddle_equip_blocked = true;
+                            } else if !allowed {
+                                saddle_equip_blocked = true;
+                            } else {
+                                let raw_stat = out.moved_item.stat_values
+                                    [ark_gameplay::inventory::ItemStat::Armor.index()];
+                                saddle_armor = Some(match &item_facts {
+                                    Some(f) => crate::mount_rules::saddle_armor_value(f, raw_stat),
+                                    // Measured generic-saddle chain (PrimalItem_Base
+                                    // slot1 {0.2, 0.001} under SaddleGeneric {25}):
+                                    // primitive = 25.0 exactly.
+                                    None => crate::item_cdo::ItemStatScaling {
+                                        initial_value_constant: Some(25.0),
+                                        randomizer_range_multiplier: Some(0.2),
+                                        state_modifier_scale: Some(0.001),
+                                        ..Default::default()
+                                    }
+                                    .get_modifier(raw_stat),
+                                });
+                            }
+                        }
                         let mut equipped_on_dino = false;
                         if also_equip
+                            && !saddle_equip_blocked
                             && let Some(c_oid) = inv_oid
                             && (owner_actor_oid.is_some()
                                 || crate::cdo_compiler::name_has_token(
@@ -5260,7 +6113,10 @@ impl BootedServer {
                             full.inv.equipped.push(saddle);
                             equipped_on_dino = true;
                             if let Some(dino_oid) = owner_actor_oid {
-                                let armor = 25.0f32;
+                                let armor = saddle_armor.unwrap_or(25.0f32);
+                                self.gameplay
+                                    .dino_saddles
+                                    .insert(dino_oid, out.moved_item.class_name.clone());
                                 let pname = self.world.names_mut().intern("SaddleArmor");
                                 let pty = self.world.names_mut().intern("FloatProperty");
                                 self.world.objects_mut().set_property(
@@ -5340,8 +6196,10 @@ impl BootedServer {
                             );
                         }
                         // Stage 88.54: honor `also_equip` — echo the destination-side
-                        // equip confirmation for the moved item (slot 0).
-                        if also_equip {
+                        // equip confirmation for the moved item (slot 0). Stock sends
+                        // no confirmation when the equip was refused (CanEquipItem
+                        // failed / ClientFailedRemoveSaddle above).
+                        if also_equip && !saddle_equip_blocked {
                             let moved_id = out.dest_merged_item_id.unwrap_or(out.moved_item.id);
                             let (m1, m2) = split_item_id(moved_id);
                             let _ = net.udp.net.send_net_add_item_to_slot(
@@ -5653,7 +6511,7 @@ impl BootedServer {
                 connection_id,
                 class_name: _,
                 rpc_name,
-                args,
+                mut args,
             } => {
                 // Stage 152-B: exact PDB layout
                 // `[StructureIndex Int, BuildLocation Vector, BuildRotation Rotator,
@@ -5966,7 +6824,260 @@ impl BootedServer {
                         for (&ig, &oid) in &net.inv_guid_to_world {
                             net.live.net_guid_to_world.insert(ig, oid);
                         }
-                        net.live.handle_stock_rpc(connection_id, &rpc_name, &args, sim_now);
+                        // --- Weapon ammo parity intercepts (stock transfers) ---
+                        // Ammo dragged onto the weapon item arrives as
+                        // ServerRequestInventoryUseItemWithItem(inv, ammoID,
+                        // weaponID, 0) (`LocalUseItemOntoItem`); stock server
+                        // `ServerUseItemWithItem` -> ammo.UseItemOntoItem(weapon)
+                        // swaps the weapon's loaded template. It must never fall
+                        // through to the generic UseItem path (which would eat
+                        // the ammo stack).
+                        let weapon_state_pre = live_weapon_state(net, &self.gameplay, connection_id);
+                        let is_projectile_fire =
+                            rpc_name == "ServerFireProjectile" || rpc_name == "ServerFireProjectileEx";
+                        let mut weapon_handled = false;
+                        if rpc_name == "ServerRequestInventoryUseItemWithItem" {
+                            weapon_handled = true;
+                            let ammo_id = rpc_item_id_arg(&args, 1);
+                            let onto_id = rpc_item_id_arg(&args, 2);
+                            let resolved = ammo_id.and_then(|a| {
+                                onto_id.and_then(|o| {
+                                    self.gameplay.players.get(&connection_id).and_then(|p| {
+                                        let ammo = p.inventory.items.iter().find(|i| i.id == a)?;
+                                        let onto = p.inventory.items.iter().find(|i| i.id == o)?;
+                                        Some((ammo.class_name.clone(), onto.class_name.clone(), o))
+                                    })
+                                })
+                            });
+                            if let Some((ammo_class, weapon_class, onto_item_id)) = resolved
+                                && crate::combat_ammo::ammo_class_matches_family(
+                                    crate::combat_ammo::ammo_family_for_weapon(&weapon_class),
+                                    &ammo_class,
+                                )
+                            {
+                                let pid = u64::from(connection_id.max(1));
+                                net.live.combat.weapon_contracts.entry(pid).or_default().loaded_ammo_class =
+                                    Some(ammo_class.clone());
+                                eprintln!(
+                                    "combat: ammo loaded cid={connection_id} weapon={weapon_class} loaded={ammo_class}"
+                                );
+                                let equipped_this = self
+                                    .gameplay
+                                    .players
+                                    .get(&connection_id)
+                                    .and_then(|p| p.equipped_item_id)
+                                    == Some(onto_item_id);
+                                if equipped_this {
+                                    let loc = self
+                                        .gameplay
+                                        .players
+                                        .get(&connection_id)
+                                        .map(|p| p.movement.location)
+                                        .unwrap_or_else(|| ark_movement::math::Vec3::ZERO);
+                                    let origin = ark_gameplay::Vec3::new(loc.x, loc.y, loc.z + 100.0);
+                                    let _ = prepare_live_weapon_combatant(net, &self.gameplay, connection_id, origin);
+                                    if let Some(s) = net.live.combat.players.get_mut(&pid) {
+                                        s.weapon.loaded_ammo = 0;
+                                        s.weapon.reload_ready_at = None;
+                                    }
+                                    if let Some(st) = live_weapon_state(net, &self.gameplay, connection_id) {
+                                        apply_equip_load(net, &mut self.gameplay, connection_id, &st, world_time);
+                                        let clip = net
+                                            .live
+                                            .combat
+                                            .players
+                                            .get(&pid)
+                                            .map(|s| s.weapon.loaded_ammo as i32)
+                                            .unwrap_or(0);
+                                        let reserve = crate::combat_ammo::quantity_of_ammo_class(
+                                            &self
+                                                .gameplay
+                                                .players
+                                                .get(&connection_id)
+                                                .map(|p| p.inventory.items.clone())
+                                                .unwrap_or_default(),
+                                            &ammo_class,
+                                        ) as i32;
+                                        set_weapon_ammo_props(net, connection_id, None, clip, reserve, Some(false));
+                                    }
+                                }
+                            }
+                        } else if (rpc_name == "ServerStartReload" || rpc_name == "ServerReloadWeapon")
+                            && weapon_state_pre.is_some()
+                        {
+                            weapon_handled = true;
+                            let loc = self
+                                .gameplay
+                                .players
+                                .get(&connection_id)
+                                .map(|p| p.movement.location)
+                                .unwrap_or_else(|| ark_movement::math::Vec3::ZERO);
+                            let origin = ark_gameplay::Vec3::new(loc.x, loc.y, loc.z + 100.0);
+                            let _ = prepare_live_weapon_combatant(net, &self.gameplay, connection_id, origin);
+                            let _started = start_tracked_reload(net, &self.gameplay, connection_id, sim_now);
+                        } else if rpc_name == "ServerSwitchAmmoType"
+                            && weapon_state_pre
+                                .as_ref()
+                                .is_some_and(|st| {
+                                    crate::combat_ammo::ammo_family_for_weapon(&st.weapon_class)
+                                        != crate::combat_ammo::AmmoFamily::None
+                                })
+                        {
+                            weapon_handled = true;
+                            let st = weapon_state_pre.clone().unwrap();
+                            let present = self
+                                .gameplay
+                                .players
+                                .get(&connection_id)
+                                .map(|p| {
+                                    crate::combat_ammo::eligible_ammo_classes_present(
+                                        &p.inventory.items,
+                                        &st.weapon_class,
+                                    )
+                                })
+                                .unwrap_or_default();
+                            if present.len() > 1 {
+                                let cur = st.loaded_class.clone();
+                                let idx = cur
+                                    .as_ref()
+                                    .and_then(|c| present.iter().position(|x| crate::combat_ammo::same_item_class(x, c)))
+                                    .unwrap_or(usize::MAX);
+                                let next = if idx == usize::MAX {
+                                    present[0].clone()
+                                } else {
+                                    present[(idx + 1) % present.len()].clone()
+                                };
+                                let pid = u64::from(connection_id.max(1));
+                                net.live.combat.weapon_contracts.entry(pid).or_default().loaded_ammo_class =
+                                    Some(next.clone());
+                                if let Some(s) = net.live.combat.players.get_mut(&pid) {
+                                    s.weapon.loaded_ammo = 0;
+                                    s.weapon.reload_ready_at = None;
+                                }
+                                if let Some(nst) = live_weapon_state(net, &self.gameplay, connection_id) {
+                                    apply_equip_load(net, &mut self.gameplay, connection_id, &nst, world_time);
+                                }
+                                eprintln!("combat: ammo switch cid={connection_id} loaded={next}");
+                            }
+                        }
+                        // ServerFireProjectile(_Ex): prepare the REAL weapon
+                        // (def + loaded damage type + loaded reserve), clamp the
+                        // client origin/shoot-dir to the camera cache exactly as
+                        // stock (origin vs muzzle*1.5, angle vs adjusted aim*1.25;
+                        // camera stands in for the muzzle center here), dispatch
+                        // once, then consume-on-fire from the real stack.
+                        let mut fire_reconcile: Option<(i32, crate::combat_ammo::AmmoConsumeMode, Option<String>, String)> =
+                            None;
+                        if is_projectile_fire {
+                            if let (Some(origin_arr), Some(st_pre)) =
+                                (rpc_vec3_arg(&args, 0), weapon_state_pre.clone())
+                            {
+                                let origin = ark_gameplay::Vec3::new(origin_arr[0], origin_arr[1], origin_arr[2]);
+                                let pid = u64::from(connection_id.max(1));
+                                let weapon_changed = match net.live.combat.players.get(&pid) {
+                                    Some(s) => s.weapon.def.name != st_pre.def.name,
+                                    None => true,
+                                };
+                                let _ = prepare_live_weapon_combatant(net, &self.gameplay, connection_id, origin);
+                                if weapon_changed
+                                    && let Some(st) = live_weapon_state(net, &self.gameplay, connection_id)
+                                {
+                                    apply_equip_load(net, &mut self.gameplay, connection_id, &st, world_time);
+                                }
+                                if let Some(st) = live_weapon_state(net, &self.gameplay, connection_id) {
+                                    // Camera-cache clamps (stock bounds from the
+                                    // weapon CDO; skipped when CDO facts absent).
+                                    if let (Some(facts), Some(cam)) = (
+                                        self.gameplay.weapon_ammo_facts_for(&st.weapon_class),
+                                        net.connection_rpc_state(connection_id),
+                                    ) {
+                                        if facts.server_max_projectile_origin_error > 0.0
+                                            && let Some(cloc) = cam.camera_location
+                                        {
+                                            let center = ark_gameplay::Vec3::new(cloc.x, cloc.y, cloc.z);
+                                            let clamped = crate::combat_ammo::clamp_projectile_origin(
+                                                origin,
+                                                center,
+                                                facts.server_max_projectile_origin_error * 1.5,
+                                            );
+                                            if let Some(PropValue::Vector(v)) = args.get_mut(0) {
+                                                v.x = clamped.x;
+                                                v.y = clamped.y;
+                                                v.z = clamped.z;
+                                            }
+                                        }
+                                        if facts.server_max_projectile_angle_error > 0.0
+                                            && cam.camera_pitch_and_yaw != 0
+                                            && let Some(dir_arr) = rpc_vec3_arg(&args, 1)
+                                        {
+                                            let (pitch, yaw) =
+                                                crate::combat_ammo::decode_camera_pitch_yaw(cam.camera_pitch_and_yaw);
+                                            let clamped_dir = crate::combat_ammo::clamp_shoot_dir(
+                                                ark_gameplay::Vec3::new(dir_arr[0], dir_arr[1], dir_arr[2]),
+                                                pitch,
+                                                yaw,
+                                                facts.server_max_projectile_angle_error * 1.25,
+                                            );
+                                            if let Some(PropValue::Vector(v)) = args.get_mut(1) {
+                                                v.x = clamped_dir.x;
+                                                v.y = clamped_dir.y;
+                                                v.z = clamped_dir.z;
+                                            }
+                                        }
+                                    }
+                                    let clip_now = net
+                                        .live
+                                        .combat
+                                        .players
+                                        .get(&pid)
+                                        .map(|s| s.weapon.loaded_ammo as i32)
+                                        .unwrap_or(0);
+                                    fire_reconcile = Some((
+                                        clip_now,
+                                        st.mode,
+                                        st.loaded_class.clone(),
+                                        st.weapon_class.clone(),
+                                    ));
+                                }
+                            }
+                        }
+                        if !weapon_handled {
+                            net.live.handle_stock_rpc(connection_id, &rpc_name, &args, sim_now);
+                        }
+                        if let Some((clip_before, mode, loaded_class, _wclass)) = fire_reconcile {
+                            let pid = u64::from(connection_id.max(1));
+                            let clip_after = net
+                                .live
+                                .combat
+                                .players
+                                .get(&pid)
+                                .map(|s| s.weapon.loaded_ammo as i32)
+                                .unwrap_or(clip_before);
+                            let spent = (clip_before - clip_after).max(0) as u32;
+                            if spent > 0
+                                && mode.consume_item_on_shot()
+                                && let Some(class) = loaded_class.as_deref()
+                            {
+                                consume_gameplay_ammo(net, &mut self.gameplay, connection_id, class, spent, world_time);
+                            }
+                            let reserve = loaded_class
+                                .as_deref()
+                                .map(|c| {
+                                    self.gameplay
+                                        .players
+                                        .get(&connection_id)
+                                        .map(|p| crate::combat_ammo::quantity_of_ammo_class(&p.inventory.items, c) as i32)
+                                        .unwrap_or(0)
+                                })
+                                .unwrap_or(0);
+                            if let Some(s) = net.live.combat.players.get_mut(&pid) {
+                                s.reserve_ammo = reserve.max(0) as u32;
+                            }
+                            set_weapon_ammo_props(net, connection_id, None, clip_after, reserve, None);
+                            eprintln!(
+                                "combat: projectile-fire cid={connection_id} spent={spent} clip={clip_after} reserve={reserve} loaded={loaded_class:?}"
+                            );
+                        }
                         crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
                     }
                 }
@@ -6068,8 +7179,10 @@ impl BootedServer {
                 self.gameplay.day_time_s as f32,
                 self.gameplay.dino_stubs.len() as i32,
                 self.gameplay.active_dinos.len() as i32,
+                self.gameplay.dino_stubs.values().filter(|s| s.is_tamed).count() as i32,
                 self.launch.tick_hz as f32,
             );
+            net.sync_game_state_config(&self.gameplay.rules);
             net.sync_day_cycle_rain(self.gameplay.is_raining);
         }
         // Drain paced craftable-engram `ClientAddActorItem` sends while PC channel stays
@@ -6257,10 +7370,25 @@ impl BootedServer {
         use crate::rpc_combat::CombatClientEvent;
 
         let mut dirty_targets: Vec<u64> = Vec::new();
+        // KO transition -> start unconscious-feeding taming tracking for wild
+        // dinos (stock: torpor-full wild dino becomes tameable and eats from
+        // its inventory). The tamer is the last attacker seen for the target.
+        let mut ko_tamers: Vec<(u64, u64)> = Vec::new();
+        let mut last_attacker: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
         for ev in events {
             let OutboundClientEvent::Combat(ce) = ev else {
                 continue;
             };
+            if let CombatClientEvent::HitNotify { attacker, target, .. } = ce
+                && *attacker != 0
+            {
+                last_attacker.insert(*target, *attacker);
+            }
+            if let CombatClientEvent::KnockedOut { target, .. } = ce
+                && *target >= DINO_COMBATANT_ID_OFFSET
+            {
+                ko_tamers.push((*target, last_attacker.get(target).copied().unwrap_or(0)));
+            }
             let target = match ce {
                 CombatClientEvent::HitNotify { target, .. }
                 | CombatClientEvent::ProjectileHit { target, .. }
@@ -6338,6 +7466,26 @@ impl BootedServer {
                 set_b(&mut self.world, "bIsSleeping", sleeping);
                 set_b(&mut self.world, "bIsDead", dead);
                 synced_oids.push(oid);
+                // Start (or keep) unconscious taming tracking on KO.
+                if sleeping
+                    && !dead
+                    && self.gameplay.dino_stubs.get(&oid).is_some_and(|s| !s.is_tamed)
+                {
+                    let tamer_from_ko = ko_tamers
+                        .iter()
+                        .find(|(t, _)| *t == target_id)
+                        .map(|(_, a)| *a)
+                        .unwrap_or(0);
+                    let tamer_cid = if tamer_from_ko > 0 {
+                        tamer_from_ko as u32
+                    } else {
+                        net.player_guids.keys().next().copied().unwrap_or(0)
+                    };
+                    self.gameplay
+                        .taming_progress
+                        .entry(oid)
+                        .or_insert((0.0, tamer_cid));
+                }
             }
         }
         if let Some(ref mut net) = self.network {
@@ -6549,6 +7697,10 @@ impl BootedServer {
         };
         if !evs.is_empty() {
             self.propagate_combat_events_to_dinos(&evs, sim_now);
+        }
+        if let Some(ref mut net) = self.network {
+            let wt = self.world.clock().world_time_seconds();
+            reconcile_finished_reloads(net, &mut self.gameplay, wt);
         }
         if run_taming {
             self.tick_unconscious_dino_taming(dt_secs, sim_now);

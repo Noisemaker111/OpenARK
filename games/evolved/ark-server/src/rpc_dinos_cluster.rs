@@ -183,9 +183,27 @@ pub const DEFAULT_INCUBATION_TEMP_C: f32 = 25.0;
 
 fn is_live_bearing(species_lower: &str) -> bool {
     // Live-born mammals ride the gestation path; everything else lays eggs.
+    // (Used only as a fallback when no species CDO is mounted; the CDO's
+    // `bUseBabyGestation` wins whenever cooked content is available.)
     ["equus", "ovis", "megaloceros", "direbear", "dinopithecus", "thylacoleo"]
         .iter()
         .any(|m| species_lower.contains(m))
+}
+
+/// Fertilized-egg item class candidates for a species token
+/// (`rex` -> `PrimalItem_FertilizedEgg_Rex_C`), tried in order.
+pub fn fertilized_egg_class_candidates(token: &str) -> Vec<String> {
+    let mut cap = String::new();
+    let mut chars = token.chars();
+    if let Some(first) = chars.next() {
+        cap.extend(first.to_uppercase());
+        cap.push_str(chars.as_str());
+    }
+    vec![
+        format!("PrimalItem_FertilizedEgg_{cap}_C"),
+        format!("PrimalItem_FertilizedEgg_{token}_C"),
+        format!("PrimalItem_FertilizedEgg_{cap}"),
+    ]
 }
 
 // ---------------------------------------------------------------------------
@@ -208,7 +226,7 @@ pub const CLUSTER_MAX_UPLOADED_DINOS: usize = 20;
 /// Suffix of every per-player cluster file in the shared cluster directory.
 pub const CLUSTER_FILE_SUFFIX: &str = ".openark-cluster";
 const CLUSTER_FILE_MAGIC: &[u8] = b"OPENARKCL1";
-const CLUSTER_FILE_VERSION: u32 = 1;
+const CLUSTER_FILE_VERSION: u32 = 2;
 
 /// Canonical name for a cluster map. Accepts the stock map name, a `.umap`
 /// file name, or a full virtual path (`/Game/Maps/Genesis/Genesis.umap`),
@@ -308,6 +326,12 @@ impl MapClusterProfile {
         }
         None
     }
+}
+
+/// Public species-token helper for hydration code (same normalization as the
+/// internal `species_token`).
+pub fn species_token_pub(species: &str) -> String {
+    species_token(species)
 }
 
 /// Lowercase species token: class path stripped to the first `_` segment
@@ -523,9 +547,26 @@ fn write_dino(w: &mut BinWriter, d: &DinoRecord) {
     w.f32(d.mating_progress);
     w.f64(d.next_allowed_mating_time);
     w.boolean(d.cryo_unconscious_vulnerable);
+    // Version 2 adds breeding state to each dino before the next record.
+    w.opt_u64(&d.mating_with_id);
+    w.boolean(d.egg_boosted);
+    w.boolean(d.prevent_mating);
+    w.boolean(d.encumbered);
+    w.i32(d.mutations_female);
+    w.i32(d.mutations_male);
+    w.f32(d.gestation_progress);
+    for v in d.gestation_wild_points.iter() { w.u32(*v); }
+    for v in d.gestation_colors.iter() { w.u8(*v); }
+    w.u8(match d.gestation_sex { None => 0, Some(Sex::Female) => 1, Some(Sex::Male) => 2, Some(Sex::None) => 3 });
+    w.i32(d.gestation_mutations_female);
+    w.i32(d.gestation_mutations_male);
+    w.f32(d.gestation_tamed_ineffectiveness);
+    w.u8(d.cuddle_type);
+    w.opt_string(&d.cuddle_food);
+    for v in d.cuddle_walk_start.iter() { w.f32(*v); }
 }
 
-fn read_dino(r: &mut BinReader<'_>) -> Result<DinoRecord, String> {
+fn read_dino(r: &mut BinReader<'_>, version: u32) -> Result<DinoRecord, String> {
     let id = r.u64()?;
     let species = r.string()?;
     let mut d = DinoRecord::new(id, species, Sex::Female);
@@ -570,6 +611,50 @@ fn read_dino(r: &mut BinReader<'_>) -> Result<DinoRecord, String> {
     d.mating_progress = r.f32()?;
     d.next_allowed_mating_time = r.f64()?;
     d.cryo_unconscious_vulnerable = r.boolean()?;
+    // Version 1 places the next record directly after the legacy fields.
+    if version >= 2 {
+        let mating_with_id = r.opt_u64()?;
+        let egg_boosted = r.boolean()?;
+        let prevent_mating = r.boolean()?;
+        let encumbered = r.boolean()?;
+        let mutations_female = r.i32()?;
+        let mutations_male = r.i32()?;
+        let gestation_progress = r.f32()?;
+        let mut gestation_wild_points = [0u32; 12];
+        for v in gestation_wild_points.iter_mut() { *v = r.u32()?; }
+        let mut gestation_colors = [0u8; 6];
+        for v in gestation_colors.iter_mut() { *v = r.u8()?; }
+        let gestation_sex = match r.u8()? {
+            0 => None,
+            1 => Some(Sex::Female),
+            2 => Some(Sex::Male),
+            3 => Some(Sex::None),
+            _ => return Err("bad gestation sex".into()),
+        };
+        let gestation_mutations_female = r.i32()?;
+        let gestation_mutations_male = r.i32()?;
+        let gestation_tamed_ineffectiveness = r.f32()?;
+        let cuddle_type = r.u8()?;
+        let cuddle_food = r.opt_string()?;
+        let mut cuddle_walk_start = [0.0f32; 3];
+        for v in cuddle_walk_start.iter_mut() { *v = r.f32()?; }
+        d.mating_with_id = mating_with_id;
+        d.egg_boosted = egg_boosted;
+        d.prevent_mating = prevent_mating;
+        d.encumbered = encumbered;
+        d.mutations_female = mutations_female;
+        d.mutations_male = mutations_male;
+        d.gestation_progress = gestation_progress;
+        d.gestation_wild_points = gestation_wild_points;
+        d.gestation_colors = gestation_colors;
+        d.gestation_sex = gestation_sex;
+        d.gestation_mutations_female = gestation_mutations_female;
+        d.gestation_mutations_male = gestation_mutations_male;
+        d.gestation_tamed_ineffectiveness = gestation_tamed_ineffectiveness;
+        d.cuddle_type = cuddle_type;
+        d.cuddle_food = cuddle_food;
+        d.cuddle_walk_start = cuddle_walk_start;
+    }
     Ok(d)
 }
 
@@ -608,7 +693,8 @@ fn encode_cluster_file(data: &ClusterFileData) -> Vec<u8> {
 fn decode_cluster_file(bytes: &[u8]) -> Result<ClusterFileData, String> {
     let mut r = BinReader::new(bytes);
     if r.take(CLUSTER_FILE_MAGIC.len())? != CLUSTER_FILE_MAGIC { return Err("bad magic".to_string()); }
-    if r.u32()? != CLUSTER_FILE_VERSION { return Err("bad version".to_string()); }
+    let version = r.u32()?;
+    if !(1..=CLUSTER_FILE_VERSION).contains(&version) { return Err("bad version".to_string()); }
     let survivor = match r.u8()? {
         0 => None,
         1 => Some(SurvivorUpload { player_id: r.u64()?, uploaded_at: r.f64()?, profile_bytes: r.bytes()? }),
@@ -637,14 +723,14 @@ fn decode_cluster_file(bytes: &[u8]) -> Result<ClusterFileData, String> {
         let key = r.string()?;
         let uploaded_at = r.f64()?;
         let captured_at = r.f64()?;
-        let dino = read_dino(&mut r)?;
+        let dino = read_dino(&mut r, version)?;
         dinos.push((key, DinoUpload { snapshot: CryoDinoSnapshot { dino, captured_at }, uploaded_at }));
     }
     r.finish()?;
     Ok(ClusterFileData { survivor, items, dinos })
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct DinoClusterRpcDispatcher {
     pub dinos: Vec<DinoRecord>,
     pub pods: HashMap<u64, Cryopod>,
@@ -671,6 +757,16 @@ pub struct DinoClusterRpcDispatcher {
     pub breeding_accum_secs: f32,
     /// Incubator temperature for egg ticks; `<= 0` means the default band.
     pub incubation_temp_c: f32,
+    /// Server ini breeding multipliers (applied via `apply_breeding_multipliers`).
+    pub breeding_multipliers: BreedingMultipliers,
+    /// Memoized per-species breeding CDOs (species token -> facts).
+    pub species_breeding_cache: HashMap<String, SpeciesBreedingCdo>,
+    /// Ambient temperature eggs experience (stock: biome/day-cycle base temp).
+    pub ambient_temperature_c: f32,
+    /// Whether tracked eggs sit indoors (flat 100/50 hypo/hyper insulation).
+    pub egg_indoors: bool,
+    /// `AShooterGameState::PreventBreedingForClassNames` gate.
+    pub prevent_breeding_class_names: Vec<String>,
     /// Extended mounted/combat contract state keyed by dino id.
     pub contract_states: HashMap<u64, DinoContractState>,
     /// Player IDs that requested a taming info list (and the last list snapshot).
@@ -692,6 +788,15 @@ impl DinoClusterRequest {
     }
 }
 
+impl Default for DinoClusterRpcDispatcher {
+    /// Delegates to [`DinoClusterRpcDispatcher::new`] so the stock defaults
+    /// (22 C ambient, 1.0 breeding multipliers, incubation temp) hold;
+    /// a derived `Default` would zero them and freeze every egg.
+    fn default() -> Self {
+        Self::new(ClusterTransferService::default())
+    }
+}
+
 impl DinoClusterRpcDispatcher {
     pub fn new(cluster: ClusterTransferService) -> Self {
         Self {
@@ -709,6 +814,11 @@ impl DinoClusterRpcDispatcher {
             gestations: Vec::new(),
             breeding_accum_secs: 0.0,
             incubation_temp_c: DEFAULT_INCUBATION_TEMP_C,
+            breeding_multipliers: BreedingMultipliers::default(),
+            species_breeding_cache: HashMap::new(),
+            ambient_temperature_c: 22.0,
+            egg_indoors: false,
+            prevent_breeding_class_names: Vec::new(),
             contract_states: HashMap::new(),
             taming_list: Vec::new(),
             taming_list_requests: Vec::new(),
@@ -1013,124 +1123,273 @@ impl DinoClusterRpcDispatcher {
         self.dinos.iter().map(|d| d.id).max().unwrap_or(0).saturating_add(1).max(1)
     }
 
-    /// Stage 150-B: one 1 Hz breeding step — mating progress for enabled pairs,
-    /// egg incubation/gestation, baby maturation, cryopod charge decay, and
-    /// cryo-sickness expiry. Accumulates `dt` internally and returns early
-    /// (no events) until a full second has accumulated.
+    /// Breeding CDO for a species class name: cooked BP facts (plus the
+    /// species' fertilized-egg item facts) over the C++ ctor defaults,
+    /// memoized per species stem. Falls back to base-class defaults when no
+    /// cooked content is mounted.
+    pub fn breeding_cdo_for(&mut self, species: &str) -> SpeciesBreedingCdo {
+        let key = species_token(species);
+        if let Some(cdo) = self.species_breeding_cache.get(&key) {
+            return *cdo;
+        }
+        let mut cdo = SpeciesBreedingCdo::default();
+        // No-content fallback: known live-bearing mammals use gestation.
+        if is_live_bearing(&key) {
+            cdo.b_use_baby_gestation = true;
+        }
+        let cdos = crate::cdo_compiler::CdoRegistry::from_registered();
+        if cdos.has_content_roots() {
+            if let Some(compiled) = cdos.compile_species(species) {
+                cdo = compiled.breeding;
+            }
+            // Merge the species' fertilized-egg item facts (temperature band,
+            // durability drain, initial durability = incubation duration).
+            for cand in fertilized_egg_class_candidates(&key) {
+                if let Some(item) = cdos.compile_item(&cand) {
+                    if item.egg_min_temperature.is_some() || item.egg_max_temperature.is_some() {
+                        if let Some(v) = item.egg_min_temperature { cdo.egg_min_temperature = v; }
+                        if let Some(v) = item.egg_max_temperature { cdo.egg_max_temperature = v; }
+                        if let Some(v) = item.egg_lose_durability_per_second { cdo.egg_lose_durability_per_second = v; }
+                        if let Some(v) = item.extra_egg_lose_durability_per_second_multiplier { cdo.extra_egg_lose_durability_per_second_multiplier = v; }
+                        if let Some(v) = item.egg_dropped_invalid_temp_lose_item_rating_speed { cdo.egg_dropped_invalid_temp_lose_item_rating_speed = v; }
+                        if let Some(v) = item.base_wire_durability() { cdo.egg_incubation_duration_secs = v; }
+                        break;
+                    }
+                }
+            }
+        }
+        self.species_breeding_cache.insert(key, cdo);
+        cdo
+    }
+
+    /// Apply the save's ini breeding multipliers (`ServerRules`).
+    pub fn apply_breeding_multipliers(&mut self, m: BreedingMultipliers) {
+        self.breeding_multipliers = m;
+        self.imprint_params = ImprintParams::from_multipliers(&m);
+    }
+
+    fn egg_insulation_at(&self, loc: [f32; 3]) -> (f32, f32) {
+        // ADroppedItemEgg::CalcInsulation: indoors flat bonuses plus nearby
+        // dinos scaled by (1 - dist/range) * BabyAge * species insulation.
+        let mut hypo = if self.egg_indoors { 100.0 } else { 0.0 };
+        let mut hyper = if self.egg_indoors { 50.0 } else { 0.0 };
+        for d in &self.dinos {
+            let cdo = match self.species_breeding_cache.get(&species_token(&d.species)) {
+                Some(c) => *c,
+                None => continue,
+            };
+            if cdo.insulation_range <= 0.0 { continue; }
+            let dx = loc[0] - d.location[0];
+            let dy = loc[1] - d.location[1];
+            let dz = loc[2] - d.location[2];
+            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+            let falloff = (1.0 - dist / cdo.insulation_range).max(0.0);
+            let scale = falloff * d.baby_age.clamp(0.0, 1.0);
+            hyper += scale * cdo.hyper_thermia_insulation;
+            hypo += scale * cdo.hypo_thermia_insulation;
+        }
+        (hypo, hyper)
+    }
+
+    /// One 1 Hz breeding step — stock `UpdateMating` / `DoMate` /
+    /// `ServerUpdateGestation` / `ServerUpdateBabyAge` / `ADroppedItemEgg::
+    /// UpdateEgg` ported over the tracked dinos. Accumulates `dt` internally
+    /// and returns early (no events) until a full second has accumulated.
     pub fn tick_breeding(&mut self, dt: f32, now: f64) -> Vec<DinoClusterClientEvent> {
-        if dt <= 0.0 {
-            return Vec::new();
-        }
+        if dt <= 0.0 { return Vec::new(); }
         self.breeding_accum_secs += dt;
-        if self.breeding_accum_secs < 1.0 {
-            return Vec::new();
-        }
+        if self.breeding_accum_secs < 1.0 { return Vec::new(); }
         let step = self.breeding_accum_secs;
         self.breeding_accum_secs = 0.0;
         let mut events = Vec::new();
         let mut rng = ark_gameplay::DeterministicRng::new(now.to_bits() ^ (self.dinos.len() as u64).wrapping_mul(0x9E37_79B9));
-        let cfg = MatingConfig::default();
+        let mults = self.breeding_multipliers;
 
-        // --- Mating: enabled females advance with an enabled same-species male.
-        let female_idxs: Vec<usize> = self
-            .dinos
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| d.sex == Sex::Female && d.enable_mating && !d.neutered && !d.is_baby && d.tamed)
-            .map(|(i, _)| i)
-            .collect();
-        for fi in female_idxs {
-            let species = self.dinos[fi].species.clone();
-            let male_idx = self.dinos.iter().position(|d| {
-                d.sex == Sex::Male && d.species == species && d.enable_mating && !d.neutered && !d.is_baby && d.tamed
-            });
-            let Some(mi) = male_idx else { continue };
-            if mi == fi {
+        // --- Mating (UpdateMating): females only, partner = nearest valid
+        // male inside the mating box; every gate failure resets progress. ---
+        let female_ids: Vec<u64> = self.dinos.iter().filter(|d| d.sex == Sex::Female).map(|d| d.id).collect();
+        for fid in female_ids {
+            let Some(female) = self.dino(fid).cloned() else { continue };
+            let fcdo = self.breeding_cdo_for(&female.species);
+            if !is_allowed_to_mate(&female, &fcdo) {
+                continue; // stock IsAllowedToMate fail: early return, no reset
+            }
+            let gated = !female.tamed
+                || female.has_rider
+                || female.encumbered
+                || !(female.enable_mating || female.enable_wandering)
+                || female.follow_target_id.is_some()
+                || self.prevent_breeding_class_names.iter().any(|c| c.eq_ignore_ascii_case(&female.species));
+            if gated {
+                if let Some(f) = self.dino_mut(fid) { reset_mating(f); }
                 continue;
             }
-            let (f_id, m_id) = (self.dinos[fi].id, self.dinos[mi].id);
-            let oviparous = !is_live_bearing(&species.to_ascii_lowercase());
-            let (a, b) = if fi < mi {
-                let (l, r) = self.dinos.split_at_mut(mi);
-                (&mut l[fi], &r[0])
-            } else {
-                let (l, r) = self.dinos.split_at_mut(fi);
-                (&mut r[0], &l[mi])
+            let range = fcdo.mating_range_cm();
+            let mut partner: Option<(u64, f32)> = None;
+            let cand_species: Vec<(u64, String)> = self.dinos.iter().map(|d| (d.id, d.species.clone())).collect();
+            for (cand_id, cand_species_name) in &cand_species {
+                let cand = match self.dino(*cand_id).cloned() { Some(c) => c, None => continue };
+                let cand = &cand;
+                if cand.id == fid || cand.sex == Sex::Female { continue }
+                if species_token(cand_species_name) != species_token(&female.species) { continue }
+                let ccdo = self.breeding_cdo_for(cand_species_name);
+                if !is_allowed_to_mate(cand, &ccdo) { continue }
+                if cand.sex != Sex::Male && ccdo.b_uses_gender { continue }
+                if cand.has_rider || cand.encumbered { continue }
+                if !(cand.enable_mating || cand.enable_wandering) { continue }
+                if cand.follow_target_id.is_some() { continue }
+                let dx = cand.location[0] - female.location[0];
+                let dy = cand.location[1] - female.location[1];
+                let dz = cand.location[2] - female.location[2];
+                if dx.abs() > range || dy.abs() > range || dz.abs() > range { continue }
+                let dist_sq = dx * dx + dy * dy + dz * dz;
+                if partner.is_none_or(|(_, best)| dist_sq < best) {
+                    partner = Some((cand.id, dist_sq));
+                }
+            }
+            let Some((mid, _)) = partner else {
+                if let Some(f) = self.dino_mut(fid) { reset_mating(f); }
+                continue;
             };
-            let (female, male_ref) = (a, b);
-            let male: &DinoRecord = male_ref;
-            match tick_mating(female, male, step, now, &cfg, oviparous, GESTATION_SECS, &mut rng) {
-                Ok(MatingOutcome::EggReady(egg)) => {
+            let male = match self.dino(mid).cloned() { Some(m) => m, None => continue };
+            let mcdo = self.breeding_cdo_for(&male.species);
+            let Some(female_mut) = self.dino_mut(fid) else { continue };
+            match tick_mating_stock(female_mut, &male, step, now, &fcdo, &mcdo, &mults, &mut rng) {
+                Ok(MatingOutcome::EggReady(mut egg)) => {
+                    if egg.egg_class.is_empty() {
+                        egg.egg_class = fertilized_egg_class_candidates(&species_token(&egg.species))
+                            .into_iter()
+                            .next()
+                            .unwrap_or_default();
+                    }
                     events.push(DinoClusterClientEvent::EggLaid { species: egg.species.clone() });
                     self.eggs.push(egg);
                 }
                 Ok(MatingOutcome::GestationStarted { duration_secs }) => {
-                    events.push(DinoClusterClientEvent::GestationStarted { species, duration_secs });
-                    self.gestations.push((f_id, m_id, Gestation::new(duration_secs)));
+                    events.push(DinoClusterClientEvent::GestationStarted { species: female.species.clone(), duration_secs });
                 }
                 Ok(MatingOutcome::InProgress { .. }) | Err(_) => {}
             }
         }
 
-        // --- Incubation: in-band eggs progress; out-of-band eggs decay/spoil.
-        let temp = if self.incubation_temp_c > 0.0 { self.incubation_temp_c } else { DEFAULT_INCUBATION_TEMP_C };
+        // --- Gestation (ServerUpdateGestation): progress on the female. ---
+        let pregnant_ids: Vec<u64> = self.dinos.iter().filter(|d| d.gestation_progress > 0.0).map(|d| d.id).collect();
+        for fid in pregnant_ids {
+            let mut mother = match self.dino(fid).cloned() { Some(m) => m, None => continue };
+            let cdo = self.breeding_cdo_for(&mother.species);
+            if !tick_gestation_stock(&mut mother, step, &cdo, &mults) {
+                if let Some(f) = self.dino_mut(fid) { f.gestation_progress = mother.gestation_progress; }
+                continue;
+            }
+            // Birth: litter roll, babies carry the gestation egg data verbatim.
+            let litter = baby_litter_count(&cdo, &mut rng);
+            let (points, colors, sex, mut_f, mut_m) = (
+                mother.gestation_wild_points,
+                mother.gestation_colors,
+                mother.gestation_sex.unwrap_or(Sex::Female),
+                mother.gestation_mutations_female,
+                mother.gestation_mutations_male,
+            );
+            for i in 0..litter {
+                let baby_id = self.next_baby_id();
+                let mut baby = DinoRecord::new(baby_id, mother.species.clone(), sex);
+                baby.tamed = true;
+                baby.is_baby = true;
+                baby.baby_age = 0.0;
+                baby.wild_points = points;
+                baby.colors = colors;
+                baby.owner_player_id = mother.owner_player_id;
+                baby.tribe_id = mother.tribe_id;
+                baby.mutations_female = mut_f;
+                baby.mutations_male = mut_m;
+                baby.level = points.iter().sum::<u32>() + 1;
+                baby.location = [
+                    mother.location[0] + if i == 0 { 0.0 } else { 150.0 * i as f32 },
+                    mother.location[1],
+                    mother.location[2],
+                ];
+                baby.rotation = mother.rotation;
+                events.push(DinoClusterClientEvent::BabyBorn { dino_id: baby_id, species: baby.species.clone() });
+                self.dinos.push(baby);
+                // next_baby_id derives from the vec; refresh for the next littermate.
+            }
+            if let Some(f) = self.dino_mut(fid) {
+                f.gestation_progress = 0.0;
+                f.gestation_sex = None;
+                f.gestation_wild_points = [0; 12];
+                f.gestation_colors = [0; 6];
+                f.gestation_mutations_female = 0;
+                f.gestation_mutations_male = 0;
+                update_next_allowed_mating_time(f, now, &cdo, &mults, &mut rng);
+            }
+        }
+
+        // --- Incubation (ADroppedItemEgg::UpdateEgg). ---
         let mut i = 0;
         while i < self.eggs.len() {
-            let hatched = self.eggs[i].tick_incubation(step, temp, EGG_INCUBATION_SECS, 1.0, 0.01);
+            let egg_species = self.eggs[i].species.clone();
+            let egg_cdo = self.breeding_cdo_for(&egg_species);
+            let mother_loc = self.eggs[i].location;
+            let (hypo, hyper) = if mother_loc == [0.0; 3] {
+                (0.0, 0.0)
+            } else {
+                self.egg_insulation_at(mother_loc)
+            };
+            let thermal_mult = 0.025f32; // ADroppedItemEgg ctor default.
+            let too_cold = self.ambient_temperature_c < self.eggs[i].temp_min - hypo * thermal_mult;
+            let too_hot = self.ambient_temperature_c > self.eggs[i].temp_max + hyper * thermal_mult;
+            let hatched = self.eggs[i].tick_incubation_stock(step, too_hot, too_cold, &egg_cdo, mults.egg_hatch_speed_multiplier);
             if self.eggs[i].spoiled {
                 self.eggs.remove(i);
                 continue;
             }
             if hatched {
                 let egg = self.eggs.remove(i);
-                let baby_id = self.next_baby_id();
-                let mut baby = egg.hatch(baby_id, &mut rng);
-                // Hatch at the mother's transform when she is still tracked.
-                if let Some(mother) = self.dinos.iter().find(|d| d.species == egg.species && d.sex == Sex::Female && d.owner_player_id == egg.owner_player_id) {
-                    baby.location = mother.location;
-                    baby.rotation = mother.rotation;
+                let litter = baby_litter_count(&egg_cdo, &mut rng);
+                for _ in 0..litter {
+                    let baby_id = self.next_baby_id();
+                    let mut baby = egg.hatch(baby_id, &mut rng);
+                    baby.location = egg.location;
+                    baby.rotation = egg.rotation;
+                    events.push(DinoClusterClientEvent::EggHatched { dino_id: baby_id, species: baby.species.clone() });
+                    self.dinos.push(baby);
                 }
-                events.push(DinoClusterClientEvent::EggHatched { dino_id: baby_id, species: baby.species.clone() });
-                self.dinos.push(baby);
                 continue;
             }
             i += 1;
         }
 
-        // --- Gestation → BabyBorn.
-        let mut g = 0;
-        while g < self.gestations.len() {
-            let (f_id, m_id, gest) = &mut self.gestations[g];
-            if gest.tick(step, 1.0) {
-                let (fid, mid) = (*f_id, *m_id);
-                self.gestations.remove(g);
-                if let (Some(mother), Some(father)) = (self.dino(fid).cloned(), self.dino(mid).cloned()) {
-                    let baby_id = self.next_baby_id();
-                    let mut baby = DinoRecord::baby(baby_id, mother.species.clone(), Sex::Female, &mother, &father, &mut rng);
-                    baby.location = mother.location;
-                    baby.rotation = mother.rotation;
-                    events.push(DinoClusterClientEvent::BabyBorn { dino_id: baby_id, species: baby.species.clone() });
-                    self.dinos.push(baby);
-                }
+        // --- Baby maturation + imprint decay + walk care
+        // (ServerUpdateBabyAge). ---
+        let params = self.imprint_params;
+        let baby_ids: Vec<u64> = self.dinos.iter().filter(|d| d.is_baby).map(|d| d.id).collect();
+        for bid in baby_ids {
+            let baby = match self.dino(bid).cloned() { Some(b) => b, None => continue };
+            let cdo = self.breeding_cdo_for(&baby.species);
+            let grown = {
+                let Some(b) = self.dino_mut(bid) else { continue };
+                tick_baby_age_stock(b, step, now, &cdo, &mults)
+            };
+            if grown {
+                events.push(DinoClusterClientEvent::BabyGrown { dino_id: bid });
                 continue;
             }
-            g += 1;
-        }
-
-        // --- Baby maturation.
-        let mature_secs = self.imprint_params.total_maturation_time.max(1.0);
-        for dino in &mut self.dinos {
-            if dino.is_baby && tick_baby_age(dino, step, mature_secs, 1.0) {
-                events.push(DinoClusterClientEvent::BabyGrown { dino_id: dino.id });
+            let after = match self.dino(bid).cloned() { Some(b) => b, None => continue };
+            let follower_is_imprinter = after.follow_target_id == Some(after.imprint_player_id) && after.imprint_player_id != 0;
+            if walk_care_due(&after, now, &cdo, &mults, follower_is_imprinter)
+                && let Some(b) = self.dino_mut(bid)
+            {
+                let q = complete_imprint_care(b, now, &cdo, &params, &mut rng);
+                events.push(DinoClusterClientEvent::Imprinted { dino_id: bid, quality: q });
             }
         }
 
-        // --- Cryopods: charge decays outside a cryofridge.
+        // --- Cryopods: charge decays outside a cryofridge. ---
         for pod in self.pods.values_mut() {
             pod.tick_charge(f64::from(step), false);
         }
 
-        // --- Cryo sickness lapses.
+        // --- Cryo sickness lapses. ---
         self.cryo_sickness_until.retain(|_, until| *until > now);
 
         events
@@ -1491,8 +1750,14 @@ impl DinoClusterRpcDispatcher {
             },
             DinoClusterRequest::Imprint { dino_id, player_id, care, now } => {
                 let params = self.imprint_params;
+                let species = match self.dino(dino_id) {
+                    Some(d) => d.species.clone(),
+                    None => return reject(DinoClusterError::NotOwned),
+                };
+                let cdo = self.breeding_cdo_for(&species);
+                let mut rng = ark_gameplay::DeterministicRng::new(now.to_bits() ^ dino_id.wrapping_mul(0x9E37_79B9));
                 match self.dino_mut(dino_id) {
-                    Some(d) => match apply_imprint_care(d, player_id, care, now, &params) {
+                    Some(d) => match apply_imprint_care(d, player_id, care, now, &cdo, &params, &mut rng) {
                         Ok(q) => vec![DinoClusterClientEvent::Imprinted { dino_id, quality: q }],
                         Err(e) => reject(e),
                     },
@@ -1657,34 +1922,48 @@ mod tests {
     #[test]
     fn tick_breeding_hatches_ages_and_drains_cryopod() {
         let mut svc = DinoClusterRpcDispatcher::new(ClusterTransferService::default());
-        // Near-hatch egg incubates to a baby on the 1 Hz breeding step.
+        // Near-hatch egg incubates on the 1 Hz breeding step (stock:
+        // remaining-seconds countdown at in-band temperature).
+        svc.species_breeding_cache.insert(
+            "rex".to_string(),
+            SpeciesBreedingCdo { baby_age_speed: 1.0, baby_chance_of_twins: 0.0, baby_chance_of_triplets: 0.0, ..Default::default() },
+        );
         svc.eggs.push(FertilizedEgg {
             species: "Rex_C".into(),
             sex: Sex::Female,
-            incubation_progress: 0.9999,
+            incubation_progress: 0.0,
+            incubation_remaining_secs: 0.5,
             health: 1.0,
             temp_min: 20.0,
             temp_max: 30.0,
             mother_wild_points: [0; 12],
             father_wild_points: [0; 12],
+            baby_wild_points: [0; 12],
             mother_colors: [0; 6],
             father_colors: [0; 6],
+            baby_colors: [0; 6],
+            inherited_computed: true,
+            mutations_female: 0,
+            mutations_male: 0,
             owner_player_id: 7,
             tribe_id: 3,
             spoiled: false,
+            egg_class: String::new(),
+            location: [100.0, 0.0, 0.0],
+            rotation: [0.0; 3],
         });
-        // Baby matures; cryopod charge drains outside a cryofridge.
+        // Baby matures at BabyAgeSpeed=1.0/s; cryopod charge drains.
         let mut baby = rex(9);
         baby.is_baby = true;
         baby.baby_age = 0.999;
         baby.sex = Sex::Male;
         svc.add_dino(baby);
-        svc.imprint_params.total_maturation_time = 10.0;
         svc.add_pod(Cryopod::new(5, 7));
         let charge0 = svc.pods[&5].charge_remaining_secs;
         let ev = svc.tick_breeding(1.0, 10.0);
         assert!(ev.iter().any(|e| matches!(e, DinoClusterClientEvent::EggHatched { species, .. } if species == "Rex_C")), "{ev:?}");
-        assert!(svc.dinos.iter().any(|d| d.species == "Rex_C" && d.is_baby), "hatched rex baby tracked");
+        // The hatched baby also matures this same step at BabyAgeSpeed=1.0.
+        assert!(svc.dinos.iter().any(|d| d.species == "Rex_C"), "hatched rex baby tracked: {:?}", svc.dinos.iter().map(|d| (d.species.clone(), d.is_baby, d.baby_age)).collect::<Vec<_>>());
         assert!(ev.iter().any(|e| matches!(e, DinoClusterClientEvent::BabyGrown { dino_id: 9 })), "baby reached adulthood: {ev:?}");
         assert!(!svc.dino(9).unwrap().is_baby);
         assert!(svc.pods[&5].charge_remaining_secs < charge0, "cryopod charge decayed");
@@ -1698,10 +1977,152 @@ mod tests {
         let mut svc = DinoClusterRpcDispatcher::default();
         let mut baby = rex(5); baby.is_baby = true; baby.baby_age = 0.1; baby.imprint_player_id = 7;
         svc.add_dino(baby);
-        svc.imprint_params = ImprintParams { total_maturation_time: 28_800.0, max_cuddle_interval: 28_800.0, ..Default::default() };
+        svc.species_breeding_cache.insert(
+            "rex".to_string(),
+            SpeciesBreedingCdo { baby_imprinting_quality_total_maturation_time: 172_800.0, ..Default::default() },
+        );
         let ev = svc.handle(DinoClusterRequest::Imprint { dino_id: 5, player_id: 7, care: ImprintCare::Cuddle, now: 0.0 });
-        assert!(matches!(ev[0], DinoClusterClientEvent::Imprinted { quality, .. } if (quality - 0.5).abs() < 1e-6));
+        // intervals=6 -> denom=((12-0.5) as i32)>>1=5 -> +0.2 (stock disasm).
+        assert!(matches!(ev[0], DinoClusterClientEvent::Imprinted { quality, .. } if (quality - 0.2).abs() < 1e-6), "{ev:?}");
         let ev = svc.handle(DinoClusterRequest::BossTeleport { now: 100.0 });
         assert_eq!(ev, vec![DinoClusterClientEvent::BossTeleportStarted { at: 130.0 }]);
+    }
+
+    /// Full stock cycle, time-accelerated: mating (FemaleMatingTime) -> egg
+    /// (remaining-seconds incubation) -> hatch -> baby maturation, plus a
+    /// wandering-only gestation pair, proximity reset, mating cooldown, and
+    /// an ini EggHatchSpeedMultiplier speedup. Rates come from injected
+    /// species CDO + dispatcher multipliers, never hardcoded constants.
+    #[test]
+    fn full_breeding_cycle_egg_gestation_gates_and_ini_speedup() {
+        use ark_gameplay::dinos_breeding_cluster::BreedingMultipliers;
+        // --- Egg route ---
+        let mut svc = DinoClusterRpcDispatcher::default();
+        svc.species_breeding_cache.insert(
+            "dodo".to_string(),
+            SpeciesBreedingCdo {
+                female_mating_time: 10.0,
+                // 3 s: the laying tick also incubates one step.
+                egg_incubation_duration_secs: 3.0,
+                baby_age_speed: 0.5,
+                baby_chance_of_twins: 0.0,
+                baby_chance_of_triplets: 0.0,
+                percent_chance_female: 1.0,
+                baby_imprinting_quality_total_maturation_time: 100.0,
+                ..Default::default()
+            },
+        );
+        let mut f = DinoRecord::new(1, "Dodo_C", Sex::Female);
+        f.tamed = true; f.owner_player_id = 7; f.enable_mating = true; f.location = [0.0, 0.0, 0.0];
+        f.wild_points = [2; 12];
+        let mut m = DinoRecord::new(2, "Dodo_C", Sex::Male);
+        m.tamed = true; m.owner_player_id = 7; m.enable_mating = true; m.location = [100.0, 0.0, 0.0];
+        m.wild_points = [4; 12];
+        svc.add_dino(f);
+        svc.add_dino(m);
+        // 10 mating seconds at FemaleMatingTime=10.
+        for t in 0..10 {
+            let ev = svc.tick_breeding(1.0, t as f64);
+            if t < 9 {
+                assert!(svc.eggs.is_empty(), "no egg before mating completes at t={t}: {ev:?}");
+            }
+        }
+        assert_eq!(svc.eggs.len(), 1, "egg laid after FemaleMatingTime");
+        assert!(svc.dino(1).unwrap().next_allowed_mating_time > 9.0, "cooldown stamped at DoMate");
+        // Cooldown blocks immediate remating progress (progress resets).
+        let ev = svc.tick_breeding(1.0, 10.0);
+        assert_eq!(svc.dino(1).unwrap().mating_progress, 0.0, "cooldown resets progress: {ev:?}");
+        // Egg remaining 3 s -> hatch two steps later; baby inherits points.
+        let ev = svc.tick_breeding(1.0, 11.0);
+        assert!(ev.iter().any(|e| matches!(e, DinoClusterClientEvent::EggHatched { .. })), "hatched: {ev:?} eggs={:?} dinos={:?}", svc.eggs.iter().map(|e| (e.incubation_remaining_secs, e.health, e.spoiled, e.temp_min, e.temp_max)).collect::<Vec<_>>(), svc.dinos.iter().map(|d| (d.id, d.is_baby, d.baby_age)).collect::<Vec<_>>());
+        let baby = svc.dinos.iter().find(|d| d.is_baby).expect("hatched baby").clone();
+        assert_eq!(baby.sex, Sex::Female, "PercentChanceFemale=1.0 rolled at DoMate, stamped on egg");
+        assert!(baby.wild_points.iter().all(|&p| (2..=4).contains(&p)), "inherited parent points: {:?}", baby.wild_points);
+        // Imprint the baby once (imprinter = owner), then let it mature.
+        let ev = svc.handle(DinoClusterRequest::Imprint { dino_id: baby.id, player_id: 7, care: ImprintCare::Cuddle, now: 11.0 });
+        assert!(matches!(ev[0], DinoClusterClientEvent::Imprinted { quality, .. } if quality > 0.0), "imprint applied: {ev:?}");
+        let mut grown = false;
+        for t in 12..20 {
+            let ev = svc.tick_breeding(1.0, t as f64);
+            if ev.iter().any(|e| matches!(e, DinoClusterClientEvent::BabyGrown { dino_id } if *dino_id == baby.id)) {
+                grown = true;
+                break;
+            }
+        }
+        assert!(grown, "baby matured at BabyAgeSpeed=0.5/s");
+        assert!(!svc.dino(baby.id).unwrap().is_baby);
+
+        // --- Gestation route + wandering-only female ---
+        let mut svc = DinoClusterRpcDispatcher::default();
+        svc.species_breeding_cache.insert(
+            "ovis".to_string(),
+            SpeciesBreedingCdo {
+                female_mating_time: 5.0,
+                b_use_baby_gestation: true,
+                baby_gestation_speed: 0.1,
+                baby_chance_of_twins: 0.0,
+                baby_chance_of_triplets: 0.0,
+                percent_chance_female: 0.0,
+                ..Default::default()
+            },
+        );
+        let mut f = DinoRecord::new(1, "Ovis_C", Sex::Female);
+        f.tamed = true; f.owner_player_id = 7; f.enable_wandering = true; f.location = [0.0, 0.0, 0.0];
+        let mut m = DinoRecord::new(2, "Ovis_C", Sex::Male);
+        m.tamed = true; m.owner_player_id = 7; m.enable_mating = true; m.location = [50.0, 0.0, 0.0];
+        svc.add_dino(f);
+        svc.add_dino(m);
+        let mut born = false;
+        for t in 0..30 {
+            let ev = svc.tick_breeding(1.0, t as f64);
+            if ev.iter().any(|e| matches!(e, DinoClusterClientEvent::BabyBorn { .. })) {
+                born = true;
+                break;
+            }
+        }
+        assert!(born, "gestation completed and baby born (wandering-only female mates)");
+        let baby = svc.dinos.iter().find(|d| d.species == "Ovis_C" && d.is_baby).expect("gestation baby");
+        assert_eq!(baby.sex, Sex::Male, "PercentChanceFemale=0.0 stamps male on gestation");
+
+        // --- Proximity gate: distant male resets mating progress. ---
+        let mut svc = DinoClusterRpcDispatcher::default();
+        let mut f = DinoRecord::new(1, "Dodo_C", Sex::Female);
+        f.tamed = true; f.enable_mating = true; f.mating_progress = 0.5; f.location = [0.0, 0.0, 0.0];
+        let mut m = DinoRecord::new(2, "Dodo_C", Sex::Male);
+        m.tamed = true; m.enable_mating = true; m.location = [100_000.0, 0.0, 0.0];
+        svc.add_dino(f);
+        svc.add_dino(m);
+        let _ = svc.tick_breeding(1.0, 0.0);
+        assert_eq!(svc.dino(1).unwrap().mating_progress, 0.0, "UpdateMating resets progress with no partner in range");
+
+        // --- Ini speedup: EggHatchSpeedMultiplier=10 hatches a 5 s egg in 1 s. ---
+        let mut svc = DinoClusterRpcDispatcher::default();
+        svc.apply_breeding_multipliers(BreedingMultipliers { egg_hatch_speed_multiplier: 10.0, ..Default::default() });
+        svc.eggs.push(FertilizedEgg {
+            species: "Dodo_C".into(),
+            sex: Sex::Female,
+            incubation_progress: 0.0,
+            incubation_remaining_secs: 5.0,
+            health: 1.0,
+            temp_min: 15.0,
+            temp_max: 30.0,
+            mother_wild_points: [0; 12],
+            father_wild_points: [0; 12],
+            baby_wild_points: [0; 12],
+            mother_colors: [0; 6],
+            father_colors: [0; 6],
+            baby_colors: [0; 6],
+            inherited_computed: true,
+            mutations_female: 0,
+            mutations_male: 0,
+            owner_player_id: 7,
+            tribe_id: 3,
+            spoiled: false,
+            egg_class: String::new(),
+            location: [0.0, 0.0, 0.0],
+            rotation: [0.0; 3],
+        });
+        let ev = svc.tick_breeding(1.0, 0.0);
+        assert!(ev.iter().any(|e| matches!(e, DinoClusterClientEvent::EggHatched { .. })), "10x ini hatch speed: {ev:?}");
     }
 }

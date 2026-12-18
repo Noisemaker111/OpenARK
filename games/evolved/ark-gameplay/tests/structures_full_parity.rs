@@ -179,7 +179,10 @@ fn turret_limit_100_within_10000cm() {
 #[test]
 fn bed_cooldown_sleeping_bag_and_fast_travel_drop() {
     let mut bag = Bed::new(BedKind::SleepingBag, 1, 10);
-    assert!(bag.can_spawn_for(11, 1, 1000.0));
+    // Stock `bDestroyAfterRespawnUse`: only `LinkedPlayerID` (the placer) may
+    // spawn at the bag — a tribemate cannot.
+    assert!(bag.can_spawn_for(10, 1, 1000.0));
+    assert!(!bag.can_spawn_for(11, 1, 1000.0), "tribemate cannot use a destroy-after-use bag");
     assert!(!bag.can_spawn_for(20, 2, 1000.0), "enemy tribe cannot use bed");
     bag.mark_used(1000.0);
     assert!(bag.consumed, "sleeping bag destroys on spawn");
@@ -239,4 +242,67 @@ fn pickup_window_demolish_scaling_and_decay_tiers() {
     assert_eq!(s3.last_in_ally_range_time, 900.0);
     assert!(!s3.is_decayed(900.0 + 691_199.0, false, 0.0, 1.0, 1.0));
     assert!(s3.is_decayed(900.0 + 691_200.0, false, 0.0, 1.0, 1.0));
+}
+
+#[test]
+fn stock_crop_phases_fruit_and_decay() {
+    // Stock RefreshCrop: grows only watered+fertilized, greenhouse lerp to
+    // 4x at 20 structures, fruit spawns past the phase-3 threshold, and an
+    // unwatered/unfertilized crop decays out.
+    let seed = CropSeedParams {
+        phase_thresholds: vec![10.0, 20.0, 30.0, 15.0],
+        growing_fertilizer_consumption_rate: 1.0,
+        max_fruit_fertilizer_consumption_rate: 1.0,
+        growing_water_consumption_rate: 0.1,
+        max_fruit_water_consumption_rate: 0.1,
+        max_fruits: 2,
+        no_fertilizer_or_water_cache_reduction_rate: 1.0,
+        fruit_items: vec![("Berry_C".to_string(), 1.0)],
+    };
+    let params = CropPlotTickParams::default();
+    let mut net = WaterNetwork::default();
+    let mut node = WaterNode::new(WaterNodeKind::CropPlot, Vec3::ZERO);
+    node.planted_seed = Some("Seed_C".to_string());
+    node.water_amount = 100.0;
+    node.fertilizer_amount = 1_000.0;
+    node.fertilizer_effectiveness = 1.0;
+    node.num_greenhouse = 20;
+    assert_eq!(node.greenhouse_multiplier(&params), 4.0, "full greenhouse lerp");
+    net.nodes.insert(1, node);
+    let mut fruits = 0;
+    let mut phases = Vec::new();
+    for _ in 0..60 {
+        let evs = net.tick_crops_stock(1.0, &params, &|_| Some(seed.clone()), &mut |items| items.first().map(|(c, _)| c.clone()));
+        for e in &evs {
+            match e {
+                CropEvent::PhaseChanged { phase, .. } => phases.push(*phase),
+                CropEvent::FruitSpawned { item, .. } => { assert_eq!(item, "Berry_C"); fruits += 1; }
+                _ => {}
+            }
+        }
+        if fruits >= 2 && net.nodes[&1].crop_phase == 3 { break; }
+    }
+    assert_eq!(phases, vec![1, 2, 3], "seed->sapling->growing->fruiting: {phases:?}");
+    assert!(fruits >= 1, "fruit spawned past phase-3 threshold");
+    assert!(net.nodes[&1].fertilizer_amount < 1_000.0, "fertilizer consumed");
+    assert!(net.nodes[&1].water_amount < 100.0, "water consumed");
+
+    // Unwatered + unfertilized: cache decays (slowed by greenhouse) to removal.
+    net.nodes.get_mut(&1).unwrap().water_amount = 0.0;
+    net.nodes.get_mut(&1).unwrap().fertilizer_amount = 0.0;
+    let mut removed = false;
+    for _ in 0..400 {
+        let evs = net.tick_crops_stock(1.0, &params, &|_| Some(seed.clone()), &mut |_| None);
+        if evs.iter().any(|e| matches!(e, CropEvent::Removed { .. })) { removed = true; break; }
+    }
+    assert!(removed, "neglected crop decays and is removed");
+    assert!(net.nodes[&1].planted_seed.is_none());
+
+    // Never-watered seedling with zero cache is removed on the first tick.
+    let mut net2 = WaterNetwork::default();
+    let mut n2 = WaterNode::new(WaterNodeKind::CropPlot, Vec3::ZERO);
+    n2.planted_seed = Some("Seed_C".to_string());
+    net2.nodes.insert(7, n2);
+    let evs = net2.tick_crops_stock(1.0, &params, &|_| Some(seed.clone()), &mut |_| None);
+    assert!(evs.iter().any(|e| matches!(e, CropEvent::Removed { structure_id: 7 })), "{evs:?}");
 }

@@ -122,8 +122,9 @@ fn mating_produces_egg_then_baby_with_inheritance_and_imprint_bonus() {
     male.wild_points[0] = 40;
 
     assert_eq!(can_mate(&female, &male, 0.0), Ok(()));
-    let cfg = MatingConfig { female_mating_time_secs: 10.0, ..Default::default() };
-    let out = tick_mating(&mut female, &male, 10.0, 0.0, &cfg, true, 0.0, &mut rng).expect("mate");
+    let cdo = SpeciesBreedingCdo { female_mating_time: 10.0, ..Default::default() };
+    let mults = BreedingMultipliers::default();
+    let out = tick_mating_stock(&mut female, &male, 10.0, 0.0, &cdo, &cdo, &mults, &mut rng).expect("mate");
     let mut egg = match out { MatingOutcome::EggReady(e) => e, other => panic!("{other:?}") };
     assert!(female.next_allowed_mating_time > 0.0);
     assert_eq!(can_mate(&female, &male, 1.0), Err(DinoClusterError::OnMatingCooldown));
@@ -158,10 +159,11 @@ fn mating_produces_egg_then_baby_with_inheritance_and_imprint_bonus() {
     imp.imprint_quality = 1.0;
     assert!(approx(imp.imprint_stat_multiplier(1.0), 1.2));
     assert!(approx(imp.rider_damage_resistance_multiplier(), 1.3));
-    let params = ImprintParams { total_maturation_time: 28_800.0, max_cuddle_interval: 28_800.0, ..Default::default() };
-    let q = apply_imprint_care(&mut imp, 7, ImprintCare::Cuddle, 0.0, &params).unwrap();
-    assert!(approx(q, 1.0)); // clamped
-    assert_eq!(apply_imprint_care(&mut imp, 8, ImprintCare::Walk, 100_000.0, &params), Err(DinoClusterError::NotImprintPlayer));
+    let params = ImprintParams::default();
+    let imp_cdo = SpeciesBreedingCdo { baby_imprinting_quality_total_maturation_time: 172_800.0, ..Default::default() };
+    let q = apply_imprint_care(&mut imp, 7, ImprintCare::Cuddle, 0.0, &imp_cdo, &params, &mut rng).unwrap();
+    assert!(approx(q, 1.0)); // clamped (was already 1.0)
+    assert_eq!(apply_imprint_care(&mut imp, 8, ImprintCare::Walk, 100_000.0, &imp_cdo, &params, &mut rng), Err(DinoClusterError::NotImprintPlayer));
 }
 
 #[test]

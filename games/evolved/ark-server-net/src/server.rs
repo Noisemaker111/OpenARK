@@ -131,6 +131,24 @@ pub struct PostJoinPlayerGuids {
     pub movement_component: NetworkGuid,
 }
 
+fn resolve_inventory_path(
+    bytes: &[u8], client: &ClientSession,
+    actors: &HashMap<NetworkGuid, ReplicatedActor>, cache: &NetGuidCache,
+) -> Option<NetworkGuid> {
+    let mut reader = crate::bitstream::BitReader::new(bytes, bytes.len() * 8).ok()?;
+    let parent = NetworkGuid(reader.read_u32().ok()?);
+    let name = reader.read_fstring().ok()?;
+    if reader.bits_left() != 0 || !client.actor_channels.get(&parent)?.opened {
+        return None;
+    }
+    let mut matches = actors.get(&parent)?.subobjects.iter().filter(|sub| {
+        sub.class_name == "PrimalInventoryComponent" && cache.get(sub.guid)
+            .is_some_and(|entry| entry.outer == parent && entry.path_name == name)
+    });
+    let guid = matches.next()?.guid;
+    matches.next().is_none().then_some(guid)
+}
+
 /// One connected client session managed by [`DedicatedNetServer`].
 pub struct ClientSession {
     pub id: u32,
@@ -1991,12 +2009,29 @@ impl DedicatedNetServer {
                     }
                 } else {
                     let target_cache = self.net_caches.get(target_class).unwrap_or(net_cache);
-                    match target_cache.decode_rpc(
+                    *client.package_map.capture_inline.get_mut() = Some(Vec::new());
+                    let decoded = target_cache.decode_rpc(
                         &mut pr,
                         &mut client.package_map,
                         &mut self.guid_cache,
-                    ) {
-                        Ok(rpc) => {
+                    );
+                    let paths = client.package_map.capture_inline.get_mut().take().unwrap_or_default();
+                    match decoded {
+                        Ok(mut rpc) => {
+                            // Before its first export the inventory is a path relative to
+                            // a replicated actor. DEFAULT alone is never a reply address.
+                            if rpc.function_name == "ServerRequestActorItems"
+                                && let Some(PropValue::Object(g)) = rpc.args.first_mut()
+                                && g.is_default()
+                            {
+                                let resolved = paths.first().and_then(|path|
+                                    resolve_inventory_path(path, client, &self.actors, &self.guid_cache));
+                                let Some(guid) = resolved else {
+                                    block_warnings.push((target_class.to_string(), payload_bits, "unresolved inventory path".into()));
+                                    continue;
+                                };
+                                *g = guid;
+                            }
                             decoded_blocks.push((
                                 target_class.to_string(),
                                 ActorBunchBlock::Rpc {
@@ -3274,6 +3309,33 @@ mod tests {
     /// singleton channels, re-sends state on already-open ones (shadow reset
     /// beats the diff no-op), keeps the live GameState values intact, and
     /// queues a fresh `ClientSetHUDAndInitUIScenes`.
+    #[test]
+    fn inventory_path_requires_an_open_parent_and_exact_inventory_component() {
+        let mut server = DedicatedNetServer::new(HandshakeConfig::default());
+        let reg = server.register_stock_ark_classes();
+        let cid = add_client(&mut server, peer(41021), HandshakeState::Joined, None, 10.0, 10.0, 1);
+        let pawn = server.spawn_actor("ShooterCharacter", reg.shooter_character_archetype,
+            "Pawn", Vec3::ZERO, Rotator::ZERO).unwrap();
+        let inv = server.attach_subobject(pawn, "PrimalInventoryComponent",
+            reg.inventory_component_class, "PrimalInventory1", true).unwrap();
+        let path = |name: &str| {
+            let mut writer = crate::bitstream::BitWriter::new();
+            writer.write_u32(pawn.0);
+            writer.write_fstring(name);
+            writer.into_bytes()
+        };
+        let resolve = |s: &DedicatedNetServer, bytes: &[u8]| {
+            resolve_inventory_path(bytes, &s.clients[&cid], &s.actors, &s.guid_cache)
+        };
+        let mut bytes = path("PrimalInventory1");
+        assert_eq!(resolve(&server, &bytes), None);
+        server.replicate_actor_for_client(cid, pawn, 11.0).unwrap();
+        assert_eq!(resolve(&server, &bytes), Some(inv));
+        assert_eq!(resolve(&server, &path("Other")), None);
+        bytes.push(0);
+        assert_eq!(resolve(&server, &bytes), None);
+    }
+
     #[test]
     fn reassert_world_singletons_and_hud_opens_and_resends_singletons_and_hud() {
         let mut server = DedicatedNetServer::new(HandshakeConfig::default());

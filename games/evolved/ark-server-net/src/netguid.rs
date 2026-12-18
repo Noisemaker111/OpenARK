@@ -213,7 +213,7 @@ pub struct InspectedExportBlock {
 /// Per-connection NetGUID export & ACK state (`UPackageMapClient`).
 #[derive(Clone, Debug, Default)]
 pub struct PackageMapClient {
-    // Only the passive RPC decoder opts in. DEFAULT references carry their
+    // RPC decoders opt in for the duration of a single call. DEFAULT references carry their
     // identity inline, so dropping the path makes the recording unreplayable.
     pub(crate) capture_inline: std::cell::RefCell<Option<Vec<Vec<u8>>>>,
     pub(crate) replay_inline: std::collections::VecDeque<Vec<u8>>,

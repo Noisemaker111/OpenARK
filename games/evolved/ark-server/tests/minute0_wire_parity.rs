@@ -305,6 +305,7 @@ fn wire_replication_fresh_player_state_weight_fists_rain_and_dino_status() {
         &p.unlocked_engrams.clone(),
         Some((1, 25_200.0)),
         team,
+        false,
     );
     match actor_prop(&srv, guids.player_state, "EngramItemBlueprints") {
         Some(PropValue::Array(values)) => {
@@ -326,8 +327,10 @@ fn wire_replication_fresh_player_state_weight_fists_rain_and_dino_status() {
     assert!(fists_path.contains("WeapFists"), "fists archetype on wire: {fists_path}");
 
     // Dynamic GameState + rain.
-    srv.update_game_state(100.0, 1, 43_200.0, 7, 3, 30.0);
+    srv.update_game_state(100.0, 1, 43_200.0, 7, 3, 2, 30.0);
     let gs = srv.game_state_guid;
+    assert_eq!(actor_prop(&srv, gs, "ElapsedTime"), Some(PropValue::Int32(100)));
+    assert_eq!(actor_prop(&srv, gs, "NumTamedDinos"), Some(PropValue::Int32(2)));
     assert_eq!(actor_prop(&srv, gs, "NumNPC"), Some(PropValue::Int32(7)));
     assert_eq!(actor_prop(&srv, gs, "NumActiveNPC"), Some(PropValue::Int32(3)));
     assert_eq!(actor_prop(&srv, gs, "ServerFramerate"), Some(PropValue::Float(30.0)));

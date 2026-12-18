@@ -79,6 +79,7 @@ pub fn game_args(
     map: Option<&str>,
     server: Option<&Server>,
     offline: bool,
+    unattended: bool,
 ) -> Vec<String> {
     let mut args = Vec::new();
     if let Some(m) = map {
@@ -86,6 +87,13 @@ pub fn game_args(
     }
     if offline {
         args.push("-arkoffline".into());
+    }
+    // `-unattended`: stock UE4 `FApp::IsUnattended` path — `FMessageDialog::Open`
+    // logs and auto-answers instead of modal-blocking the game thread. Agent/rig
+    // launches (hidden desktop, no human to click) must never wedge on a dialog
+    // raised by a transient load error; interactive app launches pass nothing.
+    if unattended {
+        args.push("-unattended".into());
     }
     if let Some(url) = origin {
         args.push(format!("-arkstream={url}"));
@@ -117,7 +125,7 @@ fn tiny_not_ready(dir_valid: bool, missing: Option<&[String]>) -> String {
     format!("Tiny is not ready: {}. Run `OpenARK.exe tiny status` for the full report.", why.join("; "))
 }
 
-fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>) -> Result<Started, String> {
+fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>, unattended: bool) -> Result<Started, String> {
     let st = inspect_status(&ctx.cfg, ctx.game);
     let (root, origin) = match install {
         Install::Full => {
@@ -202,7 +210,7 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
     };
     // Both passworded and blank-password joins travel in `openark-join-request.json` carrying `join_id`.
     // `-arkoffline` only when preflight found the feeds unreachable (offline mode), never unconditional.
-    let args = game_args(prefs, origin.as_deref(), map, None, offline);
+    let args = game_args(prefs, origin.as_deref(), map, None, offline, unattended);
     let spawned = process::spawn_detached_on(&exe, &args, &dir, desktop)?;
     if let (Some(s), Some(jid)) = (server, join_id.as_ref()) {
         let mode = match install {
@@ -381,7 +389,7 @@ impl Command for Join {
         let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
         let mut password = if a.password_stdin { read_password_line(ctx)? } else { saved_password(&server) };
         let st = inspect_status(&ctx.cfg, ctx.game);
-        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password, desktop);
+        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password, desktop, false);
         crate::gui::passwords::wipe(&mut password);
         started
     }
@@ -413,6 +421,7 @@ pub struct LaunchArgs {
     pub map: Option<String>,
     pub mods: Option<String>,
     pub desktop: Option<String>,
+    pub unattended: bool,
 }
 
 pub struct Launch;
@@ -427,6 +436,7 @@ impl Command for Launch {
         Arg::text("map", "Start a local game on this map (TheIsland, Ragnarok, ...)"),
         Arg::text("mods", "With --map: load these installed mods (comma-separated Workshop ids, ?GameModIds=)"),
         Arg::text("desktop", "Start ARK on this hidden Windows desktop (never shows on screen; the accept rig uses it)"),
+        Arg::flag("unattended", "Start with -unattended: engine message dialogs auto-answer and log instead of blocking the game thread (agent/rig launches)"),
     ];
     fn run(ctx: &Ctx, a: LaunchArgs) -> Result<Started, String> {
         if a.mods.is_some() && a.map.is_none() {
@@ -435,7 +445,7 @@ impl Command for Launch {
         let local = a.map.as_deref().map(|m| local_game(m, a.mods.as_deref())).transpose()?;
         let st = inspect_status(&ctx.cfg, ctx.game);
         let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
-        start(ctx, pick_install(&st, a.tiny, a.full)?, local.as_deref(), None, "", desktop)
+        start(ctx, pick_install(&st, a.tiny, a.full)?, local.as_deref(), None, "", desktop, a.unattended)
     }
 }
 
@@ -533,7 +543,7 @@ mod tests {
         prefs.skip_intro = true;
         let server = &launcher::cluster()[1];
         assert_eq!(
-            game_args(prefs, Some("steam://depot/346111/7"), None, Some(server), false),
+            game_args(prefs, Some("steam://depot/346111/7"), None, Some(server), false, false),
             [
                 "-arkstream=steam://depot/346111/7",
                 "-NoBattlEye",
@@ -543,15 +553,21 @@ mod tests {
             ]
         );
         // Online launches never carry -arkoffline; offline (preflight-determined) ones do.
-        assert_eq!(game_args(prefs, None, Some("TheIsland"), None, false), ["TheIsland?listen", "-NoBattlEye", "-nosplash"]);
+        assert_eq!(game_args(prefs, None, Some("TheIsland"), None, false, false), ["TheIsland?listen", "-NoBattlEye", "-nosplash"]);
         assert_eq!(
-            game_args(prefs, None, Some("TheIsland"), None, true),
+            game_args(prefs, None, Some("TheIsland"), None, true, false),
             ["TheIsland?listen", "-arkoffline", "-NoBattlEye", "-nosplash"]
         );
+        // `-unattended` only when asked (rig launches): stock FMessageDialog auto-answers.
+        assert_eq!(
+            game_args(prefs, None, Some("TheIsland"), None, false, true),
+            ["TheIsland?listen", "-unattended", "-NoBattlEye", "-nosplash"]
+        );
+        assert!(!game_args(prefs, None, Some("TheIsland"), None, false, false).iter().any(|a| a == "-unattended"));
         assert!(valid_map("TheIsland").is_ok());
         assert!(valid_map("The Island?x").is_err());
         let local = local_game("TheIsland", Some("1404697612,731604991")).unwrap();
-        assert_eq!(game_args(prefs, None, Some(&local), None, false)[0], "TheIsland?GameModIds=1404697612,731604991?listen");
+        assert_eq!(game_args(prefs, None, Some(&local), None, false, false)[0], "TheIsland?GameModIds=1404697612,731604991?listen");
         assert_eq!(local_game("TheIsland", None).unwrap(), "TheIsland");
         assert!(local_game("TheIsland", Some("1,x")).is_err() && local_game("TheIsland", Some("1,,2")).is_err());
     }

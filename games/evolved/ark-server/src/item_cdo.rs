@@ -43,6 +43,40 @@ pub struct PackageFacts {
     /// `BaseCraftingResourceRequirements` on this package's own CDO (`Some` = the CDO sets
     /// the array, even when empty; `None` = unset, inherit from the parent).
     pub own_crafting_requirements: Option<Vec<CraftingIngredientCdo>>,
+    /// `MyEquipmentType` (`EPrimalEquipmentType`) on this package's own CDO as its raw
+    /// discriminant (Hat=0, Shirt=1, Pants=2, Boots=3, Gloves=4, DinoSaddle=5, Trophy=6,
+    /// Costume=7, Shield=8, Weapon=9, Snapshot=10, Augment=11 — enum order from stock
+    /// `Z_Construct_UEnum_Engine_EPrimalEquipmentType`, verified against the `5` stock
+    /// `CanRide` passes to `GetEquippedItemOfType`).
+    pub own_my_equipment_type: Option<u8>,
+    /// `EquipRequiresExplicitOwnerClasses` on this package's own CDO: explicit owner
+    /// actor class references `(package_path, class_name)` the item may equip on
+    /// (`UPrimalItem::AllowEquipItem` species validation). `Some` = CDO sets the array.
+    pub own_equip_requires_owner_classes: Option<Vec<(String, String)>>,
+    /// `EquipRequiresExplicitOwnerTags` on this package's own CDO: owner `CustomTag`
+    /// names (e.g. Para saddle sets `["Parasaur"]`, matching the dino BP `CustomTag`).
+    pub own_equip_requires_owner_tags: Option<Vec<String>>,
+    /// `bAllowEquppingItem` (stock field spelling) on this package's own CDO.
+    pub own_b_allow_equpping_item: Option<bool>,
+    /// `bCanSlot` on this package's own CDO (`UPrimalItem::AllowSlotting` gate).
+    pub own_b_can_slot: Option<bool>,
+    /// `bPreventOpeningInventory` on this package's own CDO (weapon actors; stock
+    /// `CanRide`/`CanEquipItem` read it through the equipped weapon).
+    pub own_b_prevent_opening_inventory: Option<bool>,
+    /// `bCanBuildStructures` on this package's own CDO (platform saddles; gates the
+    /// failed-saddle-removal path in stock transfer/equip).
+    pub own_b_can_build_structures: Option<bool>,
+    /// `bUseBPCanUnequipSaddleWithStructures` on this package's own CDO.
+    pub own_b_use_bp_can_unequip_saddle: Option<bool>,
+    /// Number of `EquippingRequiresEngrams` entries set on this package's own CDO
+    /// (`Some(0)` when the CDO sets an empty array; plain absence stays `None` — the
+    /// cosmetic-name path in `AllowEquipItem` also reads the emote name separately).
+    pub own_equipping_requires_engrams: Option<usize>,
+    /// `bOnlyEquipWhenUnconscious` on this package's own CDO (handcuffs/costumes).
+    pub own_b_only_equip_when_unconscious: Option<bool>,
+    /// `bPreventModifyArmorValue` on this package's own CDO (skips the buff-modified
+    /// armor branch in stock `UPrimalItem::GetItemStatModifier(Armor)`).
+    pub own_b_prevent_modify_armor_value: Option<bool>,
     pub parent_stem: Option<String>,
     pub parent_vpath: Option<String>,
 }
@@ -61,6 +95,39 @@ pub struct CraftingIngredientCdo {
 /// `EPrimalItemStat::MaxDurability` slot index (PDB-verified: 0 GenericQuality, 1 Armor,
 /// 2 MaxDurability, 3 WeaponDamagePercent, ...).
 pub const ITEM_STAT_MAX_DURABILITY: usize = 2;
+
+/// `EPrimalItemStat::Armor` slot index (PDB-verified in `UPrimalItem::GetItemStatModifier`:
+/// the armor branch reads `ItemStatInfos[1]` / `ItemStatValues[1]`).
+pub const ITEM_STAT_ARMOR: usize = 1;
+
+/// Decodes an `EPrimalEquipmentType` byte property to its discriminant (see
+/// [`PackageFacts::own_my_equipment_type`] for the verified order).
+pub(crate) fn prop_equipment_type_u8(pkg: &Package, p: &Prop) -> Option<u8> {
+    match &p.value {
+        PkgValue::Byte(b) => Some(*b),
+        PkgValue::Enum(n) => {
+            let text = pkg.name(*n);
+            let leaf = text.rsplit("::").next().unwrap_or(&text).to_ascii_lowercase();
+            match leaf.as_str() {
+                "hat" => Some(0),
+                "shirt" => Some(1),
+                "pants" => Some(2),
+                "boots" => Some(3),
+                "gloves" => Some(4),
+                "dinosaddle" => Some(5),
+                "trophy" => Some(6),
+                "costume" => Some(7),
+                "shield" => Some(8),
+                "weapon" => Some(9),
+                "snapshot" => Some(10),
+                "augment" => Some(11),
+                _ => None,
+            }
+        }
+        PkgValue::Raw(b) if b.len() == 1 => Some(b[0]),
+        _ => None,
+    }
+}
 
 /// One `FItemStatInfo` slot serialized on a cooked `UPrimalItem` CDO (`ItemStatInfos[0..8]`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -552,6 +619,64 @@ pub fn parse_package_facts(bytes: &[u8]) -> Option<PackageFacts> {
                             .collect(),
                     );
                 }
+                if prop_name_is(&pkg, p, "MyEquipmentType") {
+                    facts.own_my_equipment_type = prop_equipment_type_u8(&pkg, p);
+                }
+                if prop_name_is(&pkg, p, "EquipRequiresExplicitOwnerClasses")
+                    && let PkgValue::Array(items) = &p.value
+                {
+                    facts.own_equip_requires_owner_classes = Some(
+                        items
+                            .iter()
+                            .filter_map(|it| match it {
+                                PkgValue::Object(idx) if *idx != 0 => {
+                                    resolve_object_ref_template(&pkg, *idx)
+                                }
+                                _ => None,
+                            })
+                            .collect(),
+                    );
+                }
+                if prop_name_is(&pkg, p, "EquipRequiresExplicitOwnerTags")
+                    && let PkgValue::Array(items) = &p.value
+                {
+                    facts.own_equip_requires_owner_tags = Some(
+                        items
+                            .iter()
+                            .filter_map(|it| match it {
+                                PkgValue::Name(n) => Some(pkg.name(*n)),
+                                PkgValue::Str(s) => Some(s.to_string_lossy().to_owned()),
+                                _ => None,
+                            })
+                            .collect(),
+                    );
+                }
+                if prop_name_is(&pkg, p, "bAllowEquppingItem") {
+                    facts.own_b_allow_equpping_item = prop_bool(p);
+                }
+                if prop_name_is(&pkg, p, "bCanSlot") {
+                    facts.own_b_can_slot = prop_bool(p);
+                }
+                if prop_name_is(&pkg, p, "bPreventOpeningInventory") {
+                    facts.own_b_prevent_opening_inventory = prop_bool(p);
+                }
+                if prop_name_is(&pkg, p, "bCanBuildStructures") {
+                    facts.own_b_can_build_structures = prop_bool(p);
+                }
+                if prop_name_is(&pkg, p, "bUseBPCanUnequipSaddleWithStructures") {
+                    facts.own_b_use_bp_can_unequip_saddle = prop_bool(p);
+                }
+                if prop_name_is(&pkg, p, "EquippingRequiresEngrams")
+                    && let PkgValue::Array(items) = &p.value
+                {
+                    facts.own_equipping_requires_engrams = Some(items.len());
+                }
+                if prop_name_is(&pkg, p, "bOnlyEquipWhenUnconscious") {
+                    facts.own_b_only_equip_when_unconscious = prop_bool(p);
+                }
+                if prop_name_is(&pkg, p, "bPreventModifyArmorValue") {
+                    facts.own_b_prevent_modify_armor_value = prop_bool(p);
+                }
             }
         }
     }
@@ -661,12 +786,58 @@ pub struct ItemCdoFacts {
     pub default_item_quantity: Option<u32>,
     /// `ItemStatInfos[8]` scalings merged field-by-field down the chain.
     pub item_stat_slots: [Option<ItemStatScaling>; 8],
+    /// Resolved `MyEquipmentType` discriminant (`5` = DinoSaddle; see
+    /// [`PackageFacts::own_my_equipment_type`]), first-set-wins down the chain.
+    pub my_equipment_type: Option<u8>,
+    /// Resolved `EquipRequiresExplicitOwnerClasses` `(package_path, class_name)` list:
+    /// `Some` when any ancestor sets the array (even empty), else `None`.
+    pub equip_requires_owner_classes: Option<Vec<(String, String)>>,
+    /// Resolved `EquipRequiresExplicitOwnerTags` owner-`CustomTag` names.
+    pub equip_requires_owner_tags: Option<Vec<String>>,
+    /// Resolved `bAllowEquppingItem` (native default `true` in the `UPrimalItem` ctor
+    /// fast path is NOT assumed: every cooked armor/weapon CDO chain sets it explicitly
+    /// or inherits it from `PrimalItem_Base`/`PrimalItemArmorGeneric`; unresolved chains
+    /// default `true`, matching `UPrimalItem::AllowEquipItem`'s base arm for the
+    /// common case and keeping unmounted synthetic content equippable).
+    pub b_allow_equpping_item: bool,
+    /// Resolved `bCanSlot` (native default `false`; `AllowSlotting` also passes for
+    /// blueprints and non-`Equipment` item types — see `mount_rules::allow_slotting`).
+    pub b_can_slot: bool,
+    /// Resolved `bPreventOpeningInventory` (weapon CDOs).
+    pub b_prevent_opening_inventory: bool,
+    /// Resolved `bCanBuildStructures` (platform saddles).
+    pub b_can_build_structures: bool,
+    /// Resolved `bUseBPCanUnequipSaddleWithStructures`.
+    pub b_use_bp_can_unequip_saddle: bool,
+    /// Resolved `EquippingRequiresEngrams` entry count (`0` = no engram gate).
+    pub equipping_requires_engrams: usize,
+    /// Resolved `bOnlyEquipWhenUnconscious`.
+    pub b_only_equip_when_unconscious: bool,
+    /// Resolved `bPreventModifyArmorValue`.
+    pub b_prevent_modify_armor_value: bool,
 }
 
 impl ItemCdoFacts {
     /// Merged `ItemStatInfos[2]` (MaxDurability) scaling, when any ancestor sets it.
     pub fn durability_stat_scaling(&self) -> Option<ItemStatScaling> {
         self.item_stat_slots[ITEM_STAT_MAX_DURABILITY]
+    }
+
+    /// Merged `ItemStatInfos[1]` (Armor) scaling, when any ancestor sets it.
+    pub fn armor_stat_scaling(&self) -> Option<ItemStatScaling> {
+        self.item_stat_slots[ITEM_STAT_ARMOR]
+    }
+
+    /// Stock armor value for this item class at raw armor stat `raw_stat_value`:
+    /// `FItemStatInfo::GetItemStatModifier(Armor)` over the merged CDO scaling —
+    /// e.g. saddles inherit `{InitialValueConstant: 25}` from
+    /// `PrimalItemArmor_SaddleGeneric` over `PrimalItemArmorGeneric`/`PrimalItem_Base`
+    /// slot-1 scaling (`RandomizerRangeMultiplier=0.2`, `StateModifierScale=0.001`),
+    /// so a primitive saddle (raw 0) is exactly 25.0. `None` scaling => 0.0.
+    pub fn armor_value(&self, raw_stat_value: u16) -> f32 {
+        self.armor_stat_scaling()
+            .map(|s| s.get_modifier(raw_stat_value))
+            .unwrap_or(0.0)
     }
 }
 
@@ -726,6 +897,42 @@ where
         weapon_template: chain.iter().find_map(|f| f.weapon_template.clone()),
         default_item_quantity: chain.iter().find_map(|f| f.own_item_quantity),
         item_stat_slots: std::array::from_fn(|slot| merged_stat_slot(&chain, slot)),
+        my_equipment_type: chain.iter().find_map(|f| f.own_my_equipment_type),
+        equip_requires_owner_classes: chain
+            .iter()
+            .find_map(|f| f.own_equip_requires_owner_classes.clone()),
+        equip_requires_owner_tags: chain
+            .iter()
+            .find_map(|f| f.own_equip_requires_owner_tags.clone()),
+        b_allow_equpping_item: chain
+            .iter()
+            .find_map(|f| f.own_b_allow_equpping_item)
+            .unwrap_or(true),
+        b_can_slot: chain.iter().find_map(|f| f.own_b_can_slot).unwrap_or(false),
+        b_prevent_opening_inventory: chain
+            .iter()
+            .find_map(|f| f.own_b_prevent_opening_inventory)
+            .unwrap_or(false),
+        b_can_build_structures: chain
+            .iter()
+            .find_map(|f| f.own_b_can_build_structures)
+            .unwrap_or(false),
+        b_use_bp_can_unequip_saddle: chain
+            .iter()
+            .find_map(|f| f.own_b_use_bp_can_unequip_saddle)
+            .unwrap_or(false),
+        equipping_requires_engrams: chain
+            .iter()
+            .find_map(|f| f.own_equipping_requires_engrams)
+            .unwrap_or(0),
+        b_only_equip_when_unconscious: chain
+            .iter()
+            .find_map(|f| f.own_b_only_equip_when_unconscious)
+            .unwrap_or(false),
+        b_prevent_modify_armor_value: chain
+            .iter()
+            .find_map(|f| f.own_b_prevent_modify_armor_value)
+            .unwrap_or(false),
     })
 }
 

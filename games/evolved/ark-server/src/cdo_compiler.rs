@@ -98,6 +98,60 @@ pub struct CompiledItemCdo {
     pub melee_damage_amount: Option<f32>,
     /// Merged `ItemStatInfos[2]` (MaxDurability) scaling down the cooked chain, when set.
     pub durability_stat_scaling: Option<ItemStatScaling>,
+    // Fertilized-egg item facts (UPrimalItem egg props).
+    pub egg_min_temperature: Option<f32>,
+    pub egg_max_temperature: Option<f32>,
+    pub egg_lose_durability_per_second: Option<f32>,
+    pub extra_egg_lose_durability_per_second_multiplier: Option<f32>,
+    pub egg_dropped_invalid_temp_lose_item_rating_speed: Option<f32>,
+    // Seed/crop item facts (UPrimalItem crop props).
+    pub crop_phase_thresholds: Option<Vec<f32>>,
+    /// Per-phase `StageReachedItemsToGive` (class leaf, weight) pairs.
+    pub crop_phase_items: Option<Vec<Vec<(String, f32)>>>,
+    pub crop_growing_fertilizer_consumption_rate: Option<f32>,
+    pub crop_max_fruit_fertilizer_consumption_rate: Option<f32>,
+    pub crop_growing_water_consumption_rate: Option<f32>,
+    pub crop_max_fruit_water_consumption_rate: Option<f32>,
+    pub crop_max_fruits: Option<i32>,
+    pub crop_no_fertilizer_or_water_cache_reduction_rate: Option<f32>,
+    /// `FertilizerEffectivenessMultiplier` on fertilizer items (dung/compost).
+    pub fertilizer_effectiveness_multiplier: Option<f32>,
+    /// The weapon Blueprint's `AShooterWeapon::WeaponAmmoItemTemplate` (the ONE loaded
+    /// ammo item class, e.g. `PrimalItemAmmo_ArrowTranq_C`), resolved through the
+    /// `WeaponTemplate` chain. `None` for non-weapons / headless fallback.
+    pub weapon_ammo_item_template: Option<String>,
+    /// The weapon Blueprint's `FWeaponData WeaponConfig` + ammo-consumption flags
+    /// (`bConsumeAmmoItemOnReload`, `bUseAmmoOnFiring`, `bUseAmmoOnFireProjectile`),
+    /// resolved through the `WeaponTemplate` chain.
+    pub weapon_ammo_facts: Option<WeaponAmmoCdoFacts>,
+}
+
+/// Cooked `AShooterWeapon` ammo facts (PDB `FWeaponData` + flag fields, verified against
+/// `ShooterGameServer.pdb` `AShooterWeapon` / `AShooterWeapon_Projectile` layouts).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WeaponAmmoCdoFacts {
+    pub b_infinite_ammo: bool,
+    pub b_never_reload: bool,
+    pub b_uses_ammo: bool,
+    pub b_dont_take_ammo_on_reload: bool,
+    pub b_full_reload_from_single_item: bool,
+    pub ammo_per_clip: i32,
+    pub ammo_per_shot: i32,
+    pub time_between_shots: f32,
+    pub no_anim_reload_duration: f32,
+    pub reload_duration_per_ammo_count: f32,
+    /// `AShooterWeapon::bConsumeAmmoItemOnReload`: inventory stack shrinks at reload end.
+    pub b_consume_ammo_item_on_reload: bool,
+    /// `AShooterWeapon::bUseAmmoOnFiring`: `UseAmmo` runs in `HandleFiring`.
+    pub b_use_ammo_on_firing: bool,
+    /// `AShooterWeapon_Projectile::bUseAmmoOnFireProjectile`: `UseAmmo` runs in `FireProjectile`.
+    pub b_use_ammo_on_fire_projectile: bool,
+    /// `AShooterWeapon::bDontActuallyConsumeItemAmmo`: `ConsumeAmmoItem` is a no-op.
+    pub b_dont_actually_consume_item_ammo: bool,
+    /// `AShooterWeapon_Projectile::ServerMaxProjectileOriginError` (cm, clamp ×1.5 stock).
+    pub server_max_projectile_origin_error: f32,
+    /// `AShooterWeapon_Projectile::ServerMaxProjectileAngleError` (deg, clamp ×1.25 stock).
+    pub server_max_projectile_angle_error: f32,
 }
 
 impl CompiledItemCdo {
@@ -231,6 +285,22 @@ impl CompiledItemCdo {
             harvest_damage_mult,
             melee_damage_amount,
             durability_stat_scaling: None,
+            egg_min_temperature: None,
+            egg_max_temperature: None,
+            egg_lose_durability_per_second: None,
+            extra_egg_lose_durability_per_second_multiplier: None,
+            egg_dropped_invalid_temp_lose_item_rating_speed: None,
+            crop_phase_thresholds: None,
+            crop_phase_items: None,
+            crop_growing_fertilizer_consumption_rate: None,
+            crop_max_fruit_fertilizer_consumption_rate: None,
+            crop_growing_water_consumption_rate: None,
+            crop_max_fruit_water_consumption_rate: None,
+            crop_max_fruits: None,
+            crop_no_fertilizer_or_water_cache_reduction_rate: None,
+            fertilizer_effectiveness_multiplier: None,
+            weapon_ammo_item_template: None,
+            weapon_ammo_facts: None,
         }
     }
 }
@@ -248,6 +318,17 @@ pub struct CompiledStructureCdo {
     pub is_electrical_generator: bool,
     pub can_have_inventory: bool,
     pub is_foundation_flag: bool,
+    // Crop-plot CDO facts (APrimalStructureItemContainer_CropPlot ctor defaults
+    // in comments; all None for non-crop structures).
+    pub crop_max_water_amount: Option<f32>,
+    pub crop_refresh_interval_min: Option<f32>,
+    pub crop_refresh_interval_max: Option<f32>,
+    pub crop_fertilizer_consumption_rate_multiplier: Option<f32>,
+    pub crop_max_greenhouse_structures: Option<i32>,
+    pub crop_max_greenhouse_growth_multiplier: Option<f32>,
+    pub crop_max_fruits_multiplier: Option<f32>,
+    pub crop_gain_water_rate: Option<f32>,
+    pub crop_water_nearby_structure_range: Option<f32>,
 }
 
 impl CompiledStructureCdo {
@@ -339,6 +420,15 @@ impl CompiledStructureCdo {
             is_electrical_generator: kind == StructureClassKind::ElectricalGenerator,
             can_have_inventory,
             is_foundation_flag: matches!(kind, StructureClassKind::Foundation | StructureClassKind::Pillar),
+            crop_max_water_amount: None,
+            crop_refresh_interval_min: None,
+            crop_refresh_interval_max: None,
+            crop_fertilizer_consumption_rate_multiplier: None,
+            crop_max_greenhouse_structures: None,
+            crop_max_greenhouse_growth_multiplier: None,
+            crop_max_fruits_multiplier: None,
+            crop_gain_water_rate: None,
+            crop_water_nearby_structure_range: None,
         }
     }
 }
@@ -373,6 +463,8 @@ pub struct CompiledSpeciesCdo {
     pub b_can_be_tamed: bool,
     pub taming_affinity_base: f32,
     pub base_melee_damage: f32,
+    /// Breeding/maturation/imprint CDO facts over the C++ ctor defaults.
+    pub breeding: ark_gameplay::dinos_breeding_cluster::SpeciesBreedingCdo,
 }
 
 impl CompiledSpeciesCdo {
@@ -402,6 +494,7 @@ impl CompiledSpeciesCdo {
             b_can_be_tamed: !name_has_any_token(&stem, &["coel", "trilobite", "euryp", "cnidaria", "jellyfish"]),
             taming_affinity_base: 0.0,
             base_melee_damage: fallback_species_melee_damage(&stem),
+            breeding: ark_gameplay::dinos_breeding_cluster::SpeciesBreedingCdo::default(),
         }
     }
 }
@@ -448,6 +541,64 @@ pub struct CompiledPackageFacts {
     pub own_taming_affinity_base: Option<f32>,
     pub own_melee_damage_amount: Option<f32>,
     pub own_harvest_damage_mult: Option<f32>,
+    // Breeding/species CDO fields (APrimalDinoCharacter BP props).
+    pub own_female_mating_time: Option<f32>,
+    pub own_female_mating_range_addition: Option<f32>,
+    pub own_capsule_radius: Option<f32>,
+    pub own_new_female_min_time_between_mating: Option<f32>,
+    pub own_new_female_max_time_between_mating: Option<f32>,
+    pub own_baby_age_speed: Option<f32>,
+    pub own_extra_baby_age_speed_multiplier: Option<f32>,
+    pub own_baby_gestation_speed: Option<f32>,
+    pub own_extra_baby_gestation_speed_multiplier: Option<f32>,
+    pub own_b_use_baby_gestation: Option<bool>,
+    pub own_baby_chance_of_twins: Option<f32>,
+    pub own_baby_chance_of_triplets: Option<f32>,
+    pub own_percent_chance_female: Option<f32>,
+    pub own_b_uses_gender: Option<bool>,
+    pub own_b_can_have_baby: Option<bool>,
+    pub own_baby_min_cuddle_interval: Option<f32>,
+    pub own_baby_max_cuddle_interval: Option<f32>,
+    pub own_baby_cuddle_grace_period: Option<f32>,
+    pub own_baby_cuddle_lose_impring_quality_per_second: Option<f32>,
+    pub own_baby_cuddle_walk_distance: Option<f32>,
+    pub own_baby_imprinting_quality_total_maturation_time: Option<f32>,
+    pub own_random_mutation_chance: Option<f32>,
+    pub own_random_mutation_rolls: Option<i32>,
+    pub own_random_mutation_give_points: Option<f32>,
+    pub own_max_allowed_random_mutations: Option<i32>,
+    pub own_b_is_female: Option<bool>,
+    pub own_hyper_thermia_insulation: Option<f32>,
+    pub own_hypo_thermia_insulation: Option<f32>,
+    pub own_insulation_range: Option<f32>,
+    // Fertilized-egg item CDO fields (UPrimalItem egg props).
+    pub own_egg_min_temperature: Option<f32>,
+    pub own_egg_max_temperature: Option<f32>,
+    pub own_egg_lose_durability_per_second: Option<f32>,
+    pub own_extra_egg_lose_durability_per_second_multiplier: Option<f32>,
+    pub own_egg_dropped_invalid_temp_lose_item_rating_speed: Option<f32>,
+    // Seed/crop item CDO fields (UPrimalItem crop props + CropPhasesData).
+    pub own_crop_phase_thresholds: Option<Vec<f32>>,
+    pub own_crop_phase_items: Option<Vec<Vec<(String, f32)>>>,
+    pub own_crop_growing_fertilizer_consumption_rate: Option<f32>,
+    pub own_crop_max_fruit_fertilizer_consumption_rate: Option<f32>,
+    pub own_crop_growing_water_consumption_rate: Option<f32>,
+    pub own_crop_max_fruit_water_consumption_rate: Option<f32>,
+    pub own_crop_max_fruits: Option<i32>,
+    pub own_crop_no_fertilizer_or_water_cache_reduction_rate: Option<f32>,
+    // Crop-plot structure CDO fields.
+    pub own_crop_max_water_amount: Option<f32>,
+    pub own_crop_refresh_interval_min: Option<f32>,
+    pub own_crop_refresh_interval_max: Option<f32>,
+    pub own_crop_fertilizer_consumption_rate_multiplier: Option<f32>,
+    pub own_crop_max_greenhouse_structures: Option<i32>,
+    pub own_crop_max_greenhouse_growth_multiplier: Option<f32>,
+    pub own_crop_max_fruits_multiplier: Option<f32>,
+    pub own_crop_gain_water_rate: Option<f32>,
+    pub own_crop_water_nearby_structure_range: Option<f32>,
+    pub own_fertilizer_effectiveness_multiplier: Option<f32>,
+    pub own_weapon_ammo_item_template: Option<String>,
+    pub own_weapon_config: Option<WeaponAmmoCdoFacts>,
 }
 
 /// Extracts [`CompiledPackageFacts`] from cooked `.uasset` bytes (single logical parse shared by
@@ -547,8 +698,223 @@ fn apply_compiled_props(pkg: &Package, props: &Props, out: &mut CompiledPackageF
             || name.eq_ignore_ascii_case("HarvestDamageAmount")
         {
             out.own_harvest_damage_mult = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("WeaponAmmoItemTemplate") {
+            out.own_weapon_ammo_item_template = prop_object_ref(pkg, p).map(|(_, cls)| cls);
+        } else if name.eq_ignore_ascii_case("WeaponConfig") {
+            out.own_weapon_config = Some(parse_weapon_config(pkg, p));
+        } else if name.eq_ignore_ascii_case("bConsumeAmmoItemOnReload") {
+            set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.b_consume_ammo_item_on_reload = prop_bool(p).unwrap_or(false));
+        } else if name.eq_ignore_ascii_case("bUseAmmoOnFiring") {
+            set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.b_use_ammo_on_firing = prop_bool(p).unwrap_or(false));
+        } else if name.eq_ignore_ascii_case("bUseAmmoOnFireProjectile") {
+            set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.b_use_ammo_on_fire_projectile = prop_bool(p).unwrap_or(false));
+        } else if name.eq_ignore_ascii_case("bDontActuallyConsumeItemAmmo") {
+            set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.b_dont_actually_consume_item_ammo = prop_bool(p).unwrap_or(false));
+        } else if name.eq_ignore_ascii_case("ServerMaxProjectileOriginError") {
+            set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.server_max_projectile_origin_error = prop_f32(p).unwrap_or(0.0));
+        } else if name.eq_ignore_ascii_case("ServerMaxProjectileAngleError") {
+            set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.server_max_projectile_angle_error = prop_f32(p).unwrap_or(0.0));
+        }
+        // Breeding/species fields.
+        else if name.eq_ignore_ascii_case("FemaleMatingTime") {
+            out.own_female_mating_time = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("FemaleMatingRangeAddition") {
+            out.own_female_mating_range_addition = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("CapsuleRadius") {
+            out.own_capsule_radius = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("NewFemaleMinTimeBetweenMating") {
+            out.own_new_female_min_time_between_mating = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("NewFemaleMaxTimeBetweenMating") {
+            out.own_new_female_max_time_between_mating = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("BabyAgeSpeed") {
+            out.own_baby_age_speed = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("ExtraBabyAgeSpeedMultiplier") {
+            out.own_extra_baby_age_speed_multiplier = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("BabyGestationSpeed") {
+            out.own_baby_gestation_speed = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("ExtraBabyGestationSpeedMultiplier") {
+            out.own_extra_baby_gestation_speed_multiplier = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("bUseBabyGestation") {
+            out.own_b_use_baby_gestation = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("BabyChanceOfTwins") {
+            out.own_baby_chance_of_twins = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("BabyChanceOfTriplets") {
+            out.own_baby_chance_of_triplets = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("PercentChanceFemale") {
+            out.own_percent_chance_female = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("bUsesGender") {
+            out.own_b_uses_gender = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bCanHaveBaby") {
+            out.own_b_can_have_baby = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("BabyMinCuddleInterval") {
+            out.own_baby_min_cuddle_interval = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("BabyMaxCuddleInterval") {
+            out.own_baby_max_cuddle_interval = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("BabyCuddleGracePeriod") {
+            out.own_baby_cuddle_grace_period = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("BabyCuddleLoseImpringQualityPerSecond") {
+            out.own_baby_cuddle_lose_impring_quality_per_second = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("BabyCuddleWalkDistance") {
+            out.own_baby_cuddle_walk_distance = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("BabyImprintingQualityTotalMaturationTime") {
+            out.own_baby_imprinting_quality_total_maturation_time = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("RandomMutationChance") {
+            out.own_random_mutation_chance = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("RandomMutationRolls") {
+            out.own_random_mutation_rolls = prop_i32(p);
+        } else if name.eq_ignore_ascii_case("RandomMutationGivePoints") {
+            out.own_random_mutation_give_points = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("MaxAllowedRandomMutations") {
+            out.own_max_allowed_random_mutations = prop_i32(p);
+        } else if name.eq_ignore_ascii_case("bIsFemale") {
+            out.own_b_is_female = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("HyperThermiaInsulation") {
+            out.own_hyper_thermia_insulation = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("HypoThermiaInsulation") {
+            out.own_hypo_thermia_insulation = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("InsulationRange") {
+            out.own_insulation_range = prop_f32(p);
+        }
+        // Fertilized-egg item fields.
+        else if name.eq_ignore_ascii_case("EggMinTemperature") {
+            out.own_egg_min_temperature = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("EggMaxTemperature") {
+            out.own_egg_max_temperature = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("EggLoseDurabilityPerSecond") {
+            out.own_egg_lose_durability_per_second = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("ExtraEggLoseDurabilityPerSecondMultiplier") {
+            out.own_extra_egg_lose_durability_per_second_multiplier = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("EggDroppedInvalidTempLoseItemRatingSpeed") {
+            out.own_egg_dropped_invalid_temp_lose_item_rating_speed = prop_f32(p);
+        }
+        // Seed/crop item fields.
+        else if name.eq_ignore_ascii_case("CropPhasesData") {
+            let phases = struct_array_props(pkg, &p.value);
+            let mut thresholds = Vec::with_capacity(phases.len());
+            let mut items = Vec::with_capacity(phases.len());
+            for phase in &phases {
+                thresholds.push(
+                    find_prop(pkg, phase, "NextStageFertilizerCacheThreshold")
+                        .and_then(prop_f32)
+                        .unwrap_or(0.0),
+                );
+                let mut phase_items: Vec<(String, f32)> = Vec::new();
+                if let Some(items_prop) = find_prop(pkg, phase, "StageReachedItemsToGive") {
+                    let classes = object_array_props(pkg, &items_prop.value);
+                    let weights = find_prop(pkg, phase, "StageReachedItemsToGiveWeights");
+                    for (i, cls) in classes.into_iter().enumerate() {
+                        let w = weights
+                            .and_then(|wp| float_array_props(pkg, &wp.value).into_iter().nth(i))
+                            .unwrap_or(1.0);
+                        phase_items.push((cls, w));
+                    }
+                }
+                items.push(phase_items);
+            }
+            if !thresholds.is_empty() {
+                out.own_crop_phase_thresholds = Some(thresholds);
+                out.own_crop_phase_items = Some(items);
+            }
+        } else if name.eq_ignore_ascii_case("CropGrowingFertilizerConsumptionRate") {
+            out.own_crop_growing_fertilizer_consumption_rate = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("CropMaxFruitFertilizerConsumptionRate") {
+            out.own_crop_max_fruit_fertilizer_consumption_rate = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("CropGrowingWaterConsumptionRate") {
+            out.own_crop_growing_water_consumption_rate = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("CropMaxFruitWaterConsumptionRate") {
+            out.own_crop_max_fruit_water_consumption_rate = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("CropMaxFruits") {
+            out.own_crop_max_fruits = prop_i32(p);
+        } else if name.eq_ignore_ascii_case("CropNoFertilizerOrWaterCacheReductionRate") {
+            out.own_crop_no_fertilizer_or_water_cache_reduction_rate = prop_f32(p);
+        }
+        // Crop-plot structure fields.
+        else if name.eq_ignore_ascii_case("MaxWaterAmount") {
+            out.own_crop_max_water_amount = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("CropRefreshIntervalMin") {
+            out.own_crop_refresh_interval_min = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("CropRefreshIntervalMax") {
+            out.own_crop_refresh_interval_max = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("FertilizerConsumptionRateMultiplier") {
+            out.own_crop_fertilizer_consumption_rate_multiplier = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("MaxGreenHouseStructures") {
+            out.own_crop_max_greenhouse_structures = prop_i32(p);
+        } else if name.eq_ignore_ascii_case("MaxGreenHouseCropGrowthMultiplier") {
+            out.own_crop_max_greenhouse_growth_multiplier = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("CropMaxFruitsMultiplier") {
+            out.own_crop_max_fruits_multiplier = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("GainWaterRate") {
+            out.own_crop_gain_water_rate = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("WaterNearbyStructureRange") {
+            out.own_crop_water_nearby_structure_range = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("FertilizerEffectivenessMultiplier") {
+            out.own_fertilizer_effectiveness_multiplier = prop_f32(p);
         }
     }
+}
+
+/// Object-reference array elements (`TArray<TSubclassOf<UPrimalItem>>`) as
+/// resolved class names.
+fn object_array_props(pkg: &Package, value: &PkgValue) -> Vec<String> {
+    match value {
+        PkgValue::Array(items) => items
+            .iter()
+            .filter_map(|v| match v {
+                PkgValue::Object(idx) if *idx != 0 => {
+                    crate::item_cdo::resolve_object_ref_template(pkg, *idx).map(|(_, cls)| cls)
+                }
+                PkgValue::Asset(s) => Some(s.to_string_lossy().rsplit('.').next().unwrap_or("").to_string()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn float_array_props(_pkg: &Package, value: &PkgValue) -> Vec<f32> {
+    match value {
+        PkgValue::Array(items) => items
+            .iter()
+            .filter_map(|v| match v {
+                PkgValue::F32(bits) => Some(f32::from_bits(*bits)),
+                PkgValue::I32(i) => Some(*i as f32),
+                _ => None,
+            })
+            .collect(),
+        PkgValue::F32(bits) => vec![f32::from_bits(*bits)],
+        _ => Vec::new(),
+    }
+}
+
+fn set_weapon_ammo_flag(slot: &mut Option<WeaponAmmoCdoFacts>, f: impl FnOnce(&mut WeaponAmmoCdoFacts)) {
+    let mut facts = slot.unwrap_or_default();
+    f(&mut facts);
+    *slot = Some(facts);
+}
+
+/// Parses the `FWeaponData WeaponConfig` struct prop (PDB field order verified:
+/// bInfiniteAmmo, bNeverReload, bUsesAmmo, bDontTakeAmmoOnReload,
+/// bFullReloadFromSingleItem, AmmoPerClip, AmmoPerShot, TimeBetweenShots,
+/// NoAnimReloadDuration, ReloadDurationPerAmmoCount).
+fn parse_weapon_config(pkg: &Package, p: &Prop) -> WeaponAmmoCdoFacts {
+    let mut facts = WeaponAmmoCdoFacts::default();
+    let PkgValue::Struct(props) = &p.value else {
+        return facts;
+    };
+    let b = |n: &str| find_prop(pkg, props, n).and_then(prop_bool).unwrap_or(false);
+    let i = |n: &str| find_prop(pkg, props, n).and_then(prop_i32).unwrap_or(0);
+    let f = |n: &str| find_prop(pkg, props, n).and_then(prop_f32).unwrap_or(0.0);
+    facts.b_infinite_ammo = b("bInfiniteAmmo");
+    facts.b_never_reload = b("bNeverReload");
+    facts.b_uses_ammo = b("bUsesAmmo");
+    facts.b_dont_take_ammo_on_reload = b("bDontTakeAmmoOnReload");
+    facts.b_full_reload_from_single_item = b("bFullReloadFromSingleItem");
+    facts.ammo_per_clip = i("AmmoPerClip");
+    facts.ammo_per_shot = i("AmmoPerShot");
+    facts.time_between_shots = f("TimeBetweenShots");
+    facts.no_anim_reload_duration = f("NoAnimReloadDuration");
+    facts.reload_duration_per_ammo_count = f("ReloadDurationPerAmmoCount");
+    facts
 }
 
 fn prop_enum_or_text(pkg: &Package, p: &Prop) -> Option<String> {
@@ -716,6 +1082,10 @@ where
         Some(template) => resolve_weapon_numbers_with(template, read),
         None => (None, None),
     };
+    let (weapon_ammo_item_template, weapon_ammo_facts) = match &weapon_template {
+        Some(template) => resolve_weapon_ammo_with(template, read),
+        None => (None, None),
+    };
     let harvest_damage_mult =
         template_harvest_mult.or_else(|| chain_first(entries, |f| f.own_harvest_damage_mult));
     let item_durability = chain_first(entries, |f| f.world.item_durability.filter(|v| v.is_finite() && *v > 0.0));
@@ -761,7 +1131,89 @@ where
         harvest_damage_mult,
         melee_damage_amount,
         durability_stat_scaling,
+        egg_min_temperature: chain_first(entries, |f| f.own_egg_min_temperature),
+        egg_max_temperature: chain_first(entries, |f| f.own_egg_max_temperature),
+        egg_lose_durability_per_second: chain_first(entries, |f| f.own_egg_lose_durability_per_second),
+        extra_egg_lose_durability_per_second_multiplier: chain_first(entries, |f| f.own_extra_egg_lose_durability_per_second_multiplier),
+        egg_dropped_invalid_temp_lose_item_rating_speed: chain_first(entries, |f| f.own_egg_dropped_invalid_temp_lose_item_rating_speed),
+        crop_phase_thresholds: chain_first(entries, |f| f.own_crop_phase_thresholds.clone()),
+        crop_phase_items: chain_first(entries, |f| f.own_crop_phase_items.clone()),
+        crop_growing_fertilizer_consumption_rate: chain_first(entries, |f| f.own_crop_growing_fertilizer_consumption_rate),
+        crop_max_fruit_fertilizer_consumption_rate: chain_first(entries, |f| f.own_crop_max_fruit_fertilizer_consumption_rate),
+        crop_growing_water_consumption_rate: chain_first(entries, |f| f.own_crop_growing_water_consumption_rate),
+        crop_max_fruit_water_consumption_rate: chain_first(entries, |f| f.own_crop_max_fruit_water_consumption_rate),
+        crop_max_fruits: chain_first(entries, |f| f.own_crop_max_fruits),
+        crop_no_fertilizer_or_water_cache_reduction_rate: chain_first(entries, |f| f.own_crop_no_fertilizer_or_water_cache_reduction_rate),
+        fertilizer_effectiveness_multiplier: chain_first(entries, |f| f.own_fertilizer_effectiveness_multiplier),
+        weapon_ammo_item_template,
+        weapon_ammo_facts,
     })
+}
+
+/// Walks the weapon Blueprint chain (same pattern as [`resolve_weapon_numbers_with`])
+/// for `WeaponAmmoItemTemplate` + `WeaponConfig`/ammo flags, first-set-wins per field
+/// group: template class and the facts struct merge down the chain field-by-field.
+fn resolve_weapon_ammo_with<F>(
+    template: &(String, String),
+    read: &mut F,
+) -> (Option<String>, Option<WeaponAmmoCdoFacts>)
+where
+    F: FnMut(&str, Option<&str>) -> Option<CompiledPackageFacts>,
+{
+    let mut stem = class_stem(&template.1);
+    let mut vpath = Some(template.0.clone());
+    let mut seen: Vec<String> = Vec::new();
+    let mut ammo_template: Option<String> = None;
+    let mut merged: Option<WeaponAmmoCdoFacts> = None;
+    for _ in 0..16 {
+        if seen.iter().any(|s| s == &stem) {
+            break;
+        }
+        seen.push(stem.clone());
+        let Some(facts) = read(&stem, vpath.as_deref()) else {
+            break;
+        };
+        if ammo_template.is_none() {
+            ammo_template = facts.own_weapon_ammo_item_template.clone();
+        }
+        if let Some(cfg) = facts.own_weapon_config {
+            merged = Some(match merged {
+                None => cfg,
+                Some(cur) => merge_weapon_ammo_facts(cur, cfg),
+            });
+        }
+        let Some(parent) = facts.parent_stem.clone().filter(|p| p != &stem) else {
+            break;
+        };
+        vpath = facts.parent_vpath.clone();
+        stem = parent;
+    }
+    (ammo_template, merged)
+}
+
+/// Child-first merge: non-default parent fields fill only slots the child left unset.
+/// Bools are OR-merged only when the child struct came from a `WeaponConfig` parse
+/// (default false is indistinguishable from explicit false, so a parent `true` wins —
+/// matching CDO inheritance where the child omits the prop entirely).
+fn merge_weapon_ammo_facts(child: WeaponAmmoCdoFacts, parent: WeaponAmmoCdoFacts) -> WeaponAmmoCdoFacts {
+    WeaponAmmoCdoFacts {
+        b_infinite_ammo: child.b_infinite_ammo || parent.b_infinite_ammo,
+        b_never_reload: child.b_never_reload || parent.b_never_reload,
+        b_uses_ammo: child.b_uses_ammo || parent.b_uses_ammo,
+        b_dont_take_ammo_on_reload: child.b_dont_take_ammo_on_reload || parent.b_dont_take_ammo_on_reload,
+        b_full_reload_from_single_item: child.b_full_reload_from_single_item || parent.b_full_reload_from_single_item,
+        ammo_per_clip: if child.ammo_per_clip != 0 { child.ammo_per_clip } else { parent.ammo_per_clip },
+        ammo_per_shot: if child.ammo_per_shot != 0 { child.ammo_per_shot } else { parent.ammo_per_shot },
+        time_between_shots: if child.time_between_shots != 0.0 { child.time_between_shots } else { parent.time_between_shots },
+        no_anim_reload_duration: if child.no_anim_reload_duration != 0.0 { child.no_anim_reload_duration } else { parent.no_anim_reload_duration },
+        reload_duration_per_ammo_count: if child.reload_duration_per_ammo_count != 0.0 { child.reload_duration_per_ammo_count } else { parent.reload_duration_per_ammo_count },
+        b_consume_ammo_item_on_reload: child.b_consume_ammo_item_on_reload || parent.b_consume_ammo_item_on_reload,
+        b_use_ammo_on_firing: child.b_use_ammo_on_firing || parent.b_use_ammo_on_firing,
+        b_use_ammo_on_fire_projectile: child.b_use_ammo_on_fire_projectile || parent.b_use_ammo_on_fire_projectile,
+        b_dont_actually_consume_item_ammo: child.b_dont_actually_consume_item_ammo || parent.b_dont_actually_consume_item_ammo,
+        server_max_projectile_origin_error: if child.server_max_projectile_origin_error != 0.0 { child.server_max_projectile_origin_error } else { parent.server_max_projectile_origin_error },
+        server_max_projectile_angle_error: if child.server_max_projectile_angle_error != 0.0 { child.server_max_projectile_angle_error } else { parent.server_max_projectile_angle_error },
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -821,6 +1273,15 @@ where
         is_foundation_flag: bools
             .b_is_foundation
             .unwrap_or(matches!(kind, StructureClassKind::Foundation | StructureClassKind::Pillar)),
+        crop_max_water_amount: chain_first(entries, |f| f.own_crop_max_water_amount),
+        crop_refresh_interval_min: chain_first(entries, |f| f.own_crop_refresh_interval_min),
+        crop_refresh_interval_max: chain_first(entries, |f| f.own_crop_refresh_interval_max),
+        crop_fertilizer_consumption_rate_multiplier: chain_first(entries, |f| f.own_crop_fertilizer_consumption_rate_multiplier),
+        crop_max_greenhouse_structures: chain_first(entries, |f| f.own_crop_max_greenhouse_structures),
+        crop_max_greenhouse_growth_multiplier: chain_first(entries, |f| f.own_crop_max_greenhouse_growth_multiplier),
+        crop_max_fruits_multiplier: chain_first(entries, |f| f.own_crop_max_fruits_multiplier),
+        crop_gain_water_rate: chain_first(entries, |f| f.own_crop_gain_water_rate),
+        crop_water_nearby_structure_range: chain_first(entries, |f| f.own_crop_water_nearby_structure_range),
     })
 }
 
@@ -1046,6 +1507,40 @@ where
     };
     let chain = collect_chain_with(class_name, initial_vpath, &["primaldinocharacter"], read)?;
     let entries = &chain.entries;
+    let status_defaults = species_defaults_from_cdo(&species);
+    let mut breeding = ark_gameplay::dinos_breeding_cluster::SpeciesBreedingCdo {
+        mutation_eligible_stats: std::array::from_fn(|i| status_defaults.can_level_up[i] && !status_defaults.dont_use_value[i]),
+        ..Default::default()
+    };
+    if let Some(v) = chain_first(entries, |f| f.own_female_mating_time) { breeding.female_mating_time = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_female_mating_range_addition) { breeding.female_mating_range_addition = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_capsule_radius) { breeding.mating_range_base_cm = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_new_female_min_time_between_mating) { breeding.new_female_min_time_between_mating = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_new_female_max_time_between_mating) { breeding.new_female_max_time_between_mating = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_baby_age_speed) { breeding.baby_age_speed = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_extra_baby_age_speed_multiplier) { breeding.extra_baby_age_speed_multiplier = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_baby_gestation_speed) { breeding.baby_gestation_speed = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_extra_baby_gestation_speed_multiplier) { breeding.extra_baby_gestation_speed_multiplier = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_b_use_baby_gestation) { breeding.b_use_baby_gestation = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_baby_chance_of_twins) { breeding.baby_chance_of_twins = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_baby_chance_of_triplets) { breeding.baby_chance_of_triplets = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_percent_chance_female) { breeding.percent_chance_female = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_b_uses_gender) { breeding.b_uses_gender = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_b_can_have_baby) { breeding.b_can_have_baby = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_baby_min_cuddle_interval) { breeding.baby_min_cuddle_interval = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_baby_max_cuddle_interval) { breeding.baby_max_cuddle_interval = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_baby_cuddle_grace_period) { breeding.baby_cuddle_grace_period = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_baby_cuddle_lose_impring_quality_per_second) { breeding.baby_cuddle_lose_impring_quality_per_second = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_baby_cuddle_walk_distance) { breeding.baby_cuddle_walk_distance = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_baby_imprinting_quality_total_maturation_time) { breeding.baby_imprinting_quality_total_maturation_time = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_random_mutation_chance) { breeding.random_mutation_chance = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_random_mutation_rolls) { breeding.random_mutation_rolls = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_random_mutation_give_points) { breeding.random_mutation_give_points = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_max_allowed_random_mutations) { breeding.max_allowed_random_mutations = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_b_is_female) { breeding.b_is_female_default = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_hyper_thermia_insulation) { breeding.hyper_thermia_insulation = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_hypo_thermia_insulation) { breeding.hypo_thermia_insulation = v; }
+    if let Some(v) = chain_first(entries, |f| f.own_insulation_range) { breeding.insulation_range = v; }
     Some(CompiledSpeciesCdo {
         species_class: class_name.to_string(),
         facts: species,
@@ -1053,6 +1548,7 @@ where
         b_can_be_tamed: chain_first(entries, |f| f.own_b_can_be_tamed).unwrap_or(true),
         taming_affinity_base: chain_first(entries, |f| f.own_taming_affinity_base).unwrap_or(0.0),
         base_melee_damage: chain_first(entries, |f| f.own_melee_damage_amount).unwrap_or(0.0),
+        breeding,
     })
 }
 

@@ -525,6 +525,31 @@ pub fn diff_traces(stock_text: &str, rust_text: &str, opts: &WireDiffOptions) ->
         for (identity, name) in keys {
             let sargs = stock_rpcs.get(&(identity.clone(), name.clone())).cloned().unwrap_or_default();
             let rargs = rust_rpcs.get(&(identity.clone(), name.clone())).cloned().unwrap_or_default();
+            // A lost or extra movement receipt must not shift every later
+            // timestamp. Only align when one complete stream is an ordered
+            // subsequence. Reorders and changed values still diverge.
+            if name == "ClientAckGoodMove" && sargs.len() != rargs.len() {
+                let more_stock = sargs.len() > rargs.len();
+                let (long, short) = if more_stock { (&sargs, &rargs) } else { (&rargs, &sargs) };
+                let mut next = 0;
+                let mut unmatched = Vec::new();
+                for (i, args) in long.iter().enumerate() {
+                    if short.get(next) == Some(args) { next += 1; }
+                    else { unmatched.push((i, args)); }
+                }
+                if next == short.len() {
+                    for (i, args) in unmatched {
+                        divs.push(Divergence {
+                            kind: if more_stock { missing_kind } else { extra_kind },
+                            dir: Some(dir), identity: identity.clone(), name: name.clone(),
+                            stock: more_stock.then(|| format_args(args)),
+                            rust: (!more_stock).then(|| format_args(args)),
+                            detail: format!("unmatched acknowledgement at occurrence {i}"),
+                        });
+                    }
+                    continue;
+                }
+            }
             let paired = sargs.len().min(rargs.len());
             for i in 0..paired {
                 if let Some(detail) = args_divergence(&sargs[i], &rargs[i], opts.float_eps) {
@@ -539,25 +564,25 @@ pub fn diff_traces(stock_text: &str, rust_text: &str, opts: &WireDiffOptions) ->
                     });
                 }
             }
-            for _ in paired..sargs.len() {
+            for args in &sargs[paired..] {
                 divs.push(Divergence {
                     kind: missing_kind,
                     dir: Some(dir),
                     identity: identity.clone(),
                     name: name.clone(),
-                    stock: Some(format_args(&sargs[paired])),
+                    stock: Some(format_args(args)),
                     rust: None,
                     detail: format!("stock sent {}x, rust sent {}x", sargs.len(), rargs.len()),
                 });
             }
-            for _ in paired..rargs.len() {
+            for args in &rargs[paired..] {
                 divs.push(Divergence {
                     kind: extra_kind,
                     dir: Some(dir),
                     identity: identity.clone(),
                     name: name.clone(),
                     stock: None,
-                    rust: Some(format_args(&rargs[paired])),
+                    rust: Some(format_args(args)),
                     detail: format!("stock sent {}x, rust sent {}x", sargs.len(), rargs.len()),
                 });
             }
@@ -988,6 +1013,18 @@ mod tests {
         let rust = line("S2C", "spawn", ",\"t_ms\":999,\"guid\":4242,\"actor_guid\":4242,\"actor\":\"ShooterCharacter\",\"class\":\"ShooterCharacter\"");
         let report = diff_traces(&stock, &rust, &WireDiffOptions::default()).unwrap();
         assert!(report.is_identical(), "{}", report.to_text());
+    }
+
+    #[test]
+    fn extra_ack_does_not_shift_later_matches_or_hide_reorders() {
+        let stream = |times: &[u32]| times.iter().map(|t| line("S2C", "rpc",
+            &format!(r#","target":"Pawn/Move","name":"ClientAckGoodMove","args":{{"TimeStamp":{t}}}"#)))
+            .collect::<Vec<_>>().join("\n");
+        let stock = stream(&[1, 3, 4]);
+        let report = diff_traces(&stock, &stream(&[1, 2, 3, 4]), &WireDiffOptions::default()).unwrap();
+        assert_eq!(report.divergences.len(), 1);
+        assert_eq!(report.divergences[0].kind, DivergenceKind::ExtraRpc);
+        assert!(!diff_traces(&stock, &stream(&[1, 4, 3]), &WireDiffOptions::default()).unwrap().is_identical());
     }
 
     #[test]

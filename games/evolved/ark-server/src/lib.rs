@@ -9,12 +9,16 @@
 pub mod boot;
 pub mod bp_rpc_bridge;
 pub mod cdo_compiler;
+pub mod combat_ammo;
 pub mod cli;
 pub mod diag;
 pub mod foliage_visibility;
 pub mod gameplay_world;
+pub mod gamestate_config;
 pub mod item_cdo;
 pub mod live_world_sync;
+pub mod mounted_movement;
+pub mod mount_rules;
 pub mod net_bridge;
 pub mod physics_bridge;
 pub mod rpc_combat;
