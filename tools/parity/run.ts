@@ -671,7 +671,7 @@ async function main(argv: string[]) {
     process.exit(g.errors.length ? 1 : 0);
   }
   throw new Error(
-    "usage: openark parity list | run [<case>...] [--engine-b cpp|rust] [--map M | --maps M,M,...] [--mods id,id|none] [--empty S] [--route S] [--seed N] [--libs D] [--rust-bin P] [--report-out P] [--host H] [--keep] [--background] [--save-stock-baseline DIR] [--against-baseline DIR [--fast-rust]] | status [<id>] | wait <id> | collect <id> | down <id> | diff [--exact] <a> <b> | explain <report-or-dir> [--diag <jsonl>] [--json] | gate [--release]",
+    "usage: openark parity list | run [<case>...] [--engine-b cpp|rust] [--map M | --maps M,M,...] [--mods id,id|none] [--empty S] [--route S] [--seed N] [--libs D] [--rust-bin P] [--report-out P] [--host H] [--keep] [--background] [--save-stock-baseline DIR] [--against-baseline DIR [--fast-rust]] | status [<id>] | wait <id> | collect <id> | down <id> | diff [--exact] <a> <b> | explain <report-or-dir> [--diag <jsonl>] [--json] [--plan] | gate [--release]",
   );
 }
 
