@@ -2540,14 +2540,56 @@ impl DedicatedNetServer {
             };
 
             if is_joined {
-                let plan = self.scheduler.schedule_connection(
+                // UE 4.5 `UPrimalInventoryComponent::InitializeInventory` (line 1797)
+                // asserts `Client had no PlayerController when received a PrimalInventoryComponent!`.
+                // Never replicate world containers, supply crates, dinos, or foliage to a
+                // client until its own `ShooterPlayerController` actor channel is already
+                // open, and always replicate `ShooterPlayerController` ahead of owned
+                // `Pawn`/`Weapon` actors on that first frame.
+                let is_ark_session = self.actors.values().any(|a| {
+                    a.class_name == "ShooterGameState" || a.class_name == "ShooterPlayerController"
+                });
+                let has_pc_open = self.actors.values().any(|a| {
+                    a.meta.owner_connection == Some(cid)
+                        && a.class_name == "ShooterPlayerController"
+                        && open_guids.contains(&a.guid)
+                });
+                let gated_metas: Vec<NetActorMeta>;
+                let metas_for_client: &[NetActorMeta] = if is_ark_session && !has_pc_open {
+                    gated_metas = actor_metas
+                        .iter()
+                        .filter(|m| {
+                            self.actors.get(&m.actor_guid).is_some_and(|a| {
+                                a.class_name == "WorldSettings"
+                                    || a.class_name == "ShooterGameState"
+                                    || a.meta.owner_connection == Some(cid)
+                            })
+                        })
+                        .cloned()
+                        .collect();
+                    &gated_metas
+                } else {
+                    &actor_metas
+                };
+                let mut plan = self.scheduler.schedule_connection(
                     &viewer,
-                    &actor_metas,
+                    metas_for_client,
                     &open_guids,
                     now_secs,
                     bit_budget,
                     256,
                 );
+                if is_ark_session && !has_pc_open {
+                    plan.replicate_now.sort_by_key(|pa| {
+                        match self.actors.get(&pa.actor_guid).map(|a| a.class_name.as_str()) {
+                            Some("WorldSettings") => 0u8,
+                            Some("ShooterGameState") => 1,
+                            Some("ShooterPlayerController") => 2,
+                            Some("ShooterPlayerState") => 3,
+                            _ => 4,
+                        }
+                    });
+                }
 
                 // Close channels that became irrelevant.
                 for irr_guid in plan.become_irrelevant {
@@ -3244,5 +3286,76 @@ mod tests {
             .reassert_world_singletons_and_hud(999_999, guids.player_controller, guids.character, reg.shooter_hud_class, &world)
             .expect_err("unknown cid must error");
         assert!(err.contains("999999"), "error names the client: {err}");
+    }
+
+    #[test]
+    fn world_containers_never_replicate_before_player_controller_channel_opens() {
+        let mut server = DedicatedNetServer::new(HandshakeConfig::default());
+        let reg = server.register_stock_ark_classes();
+        let world = server
+            .spawn_world_singletons(&reg, "TheIsland", 1, 43200.0, 100.0, true)
+            .expect("world singletons");
+
+        // Spawn a high-priority bAlwaysRelevant supply crate BEFORE the client joins.
+        let crate_guid = server
+            .spawn_actor(
+                "PrimalStructureItemContainer_SupplyCrate",
+                reg.primal_structure_class,
+                "SupplyCrate_Level15_C_1",
+                Vec3::new(1000.0, 2000.0, 500.0),
+                Rotator::ZERO,
+            )
+            .expect("spawn supply crate");
+        if let Some(a) = server.actors.get_mut(&crate_guid) {
+            a.meta.always_relevant = true;
+            a.meta.net_priority = 50.0;
+        }
+
+        // Client joins; before PlayerController is even spawned, tick_replicate must NOT
+        // replicate the supply crate (which would trip UE4's `Client had no PlayerController
+        // when received a PrimalInventoryComponent!` assertion).
+        let evs = drive_join(&mut server, peer(41099), 76561198090749199, "CrateSafe", 10.0);
+        let cid = match evs.as_slice() {
+            [ServerEvent::PlayerJoined { connection_id, .. }] => *connection_id,
+            other => panic!("expected PlayerJoined, got {other:?}"),
+        };
+        let _ = server.tick_replicate(0.05, 13.0).expect("tick before PC");
+        assert!(
+            !server.clients[&cid].actor_channels.contains_key(&crate_guid),
+            "supply crate must NOT open before ShooterPlayerController exists"
+        );
+
+        // Spawn the client's post-join PlayerController + Pawn.
+        let guids = server
+            .spawn_post_join_player(
+                &reg,
+                Some(world),
+                &PostJoinPlayerConfig {
+                    connection_id: cid,
+                    steam_id: 76561198090749199,
+                    player_id: 99,
+                    player_name: "CrateSafe".into(),
+                    tribe_name: String::new(),
+                    targeting_team: 50_099,
+                    spawn_location: Vec3::new(0.0, 0.0, 100.0),
+                    spawn_rotation: Rotator::ZERO,
+                    max_health: 100.0,
+                    current_health: 100.0,
+                    max_inventory_weight: 200.0,
+                    base_character_level: 1,
+                    include_unique_id: false,
+                },
+            )
+            .expect("spawn player");
+        assert!(
+            server.clients[&cid].actor_channels.contains_key(&guids.player_controller),
+            "ShooterPlayerController channel is open"
+        );
+        // Next tick (now that PC channel is open) replicates the supply crate safely.
+        let _ = server.tick_replicate(0.05, 13.2).expect("tick after PC open");
+        assert!(
+            server.clients[&cid].actor_channels.contains_key(&crate_guid),
+            "supply crate replicates safely once ShooterPlayerController is open"
+        );
     }
 }
