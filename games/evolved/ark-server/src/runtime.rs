@@ -1133,7 +1133,7 @@ fn resolve_craft_target_class(
     if let Some(item) = p.inventory.items.iter().find(|it| it.id == item_id) {
         return Some(item.class_name.clone());
     }
-    if let Some((ecls, _)) = p.saved_engram_items.iter().find(|(_, eid)| *eid == item_id) {
+    if let Some((ecls, _, _)) = p.saved_engram_items.iter().find(|(_, eid, _)| *eid == item_id) {
         return Some(ecls.clone());
     }
     let (id1, id2) = split_item_id(item_id);
@@ -3389,8 +3389,8 @@ impl BootedServer {
                 // craftable engrams never overflow UE 4.5's 256-slot reliable bunch limit.
                 if !p.saved_engram_items.is_empty() {
                     let mut q = std::collections::VecDeque::with_capacity(p.saved_engram_items.len());
-                    for (ecls, eid) in &p.saved_engram_items {
-                        if let Some(info) = net.build_engram_item_net_info(ecls, *eid, world_time) {
+                    for (ecls, eid, created) in &p.saved_engram_items {
+                        if let Some(info) = net.build_engram_item_net_info(ecls, *eid, *created) {
                             q.push_back((target_inv, info));
                         }
                     }

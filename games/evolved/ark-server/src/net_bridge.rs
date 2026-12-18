@@ -5167,7 +5167,13 @@ impl NetworkRuntime {
             // Stock `FItemNetInfo::SlotIndex` is 1-based on the wire (`1..=10` for hotbar slots
             // `0..=9`, `0` for non-hotbar bag items).
             slot_index: slot_index.map(|s| i32::from(s) + 1).unwrap_or(0),
-            creation_time: world_time,
+            // Stock sends the item's own CreationTime, never the send-time
+            // clock: saved items carry the hydrated value verbatim
+            // (Some(0.0) when delta-omitted in the save, matching stock's
+            // 0.0 for those items). Only never-hydrated runtime items fall
+            // back to the caller-supplied creation moment (`world_time`),
+            // which those callers pass at creation/send of a fresh item.
+            creation_time: item.creation_time.filter(|v| v.is_finite()).unwrap_or(world_time),
             custom_item_name: item.custom_name.clone(),
             custom_item_description: String::new(),
             is_blueprint: item.is_blueprint,
@@ -5202,7 +5208,7 @@ impl NetworkRuntime {
         &mut self,
         class_name: &str,
         item_id: u64,
-        world_time: f64,
+        creation_time: f64,
     ) -> Option<ItemNetInfo> {
         let cls_guid = self.resolve_blueprint_class_guid(class_name)?;
         let (_, leaf) = parse_blueprint_ref(class_name)?;
@@ -5221,7 +5227,8 @@ impl NetworkRuntime {
             item_quantity: 0,
             custom_item_id: 0,
             slot_index: 0,
-            creation_time: world_time,
+            // Saved engrams can have either an explicit timestamp or an omitted zero.
+            creation_time,
             custom_item_name: String::new(),
             custom_item_description: String::new(),
             is_blueprint: true,
@@ -9474,10 +9481,30 @@ fn canonical_blueprint_package_path(stem_lower: &str) -> Option<&'static str> {
         "thatchfoundation" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Floor"),
         "thatch_floor" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Floor"),
         "thatch_wall" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Wall"),
-        "thatch_doorframe" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_WallWithDoor"),
+        "thatch_wall_small" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Wall_Small"),
+        "thatch_doorframe" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Doorframe"),
         "thatch_ceiling" => Some("/Game/PrimalEarth/Structures/Thatch/Thatch_Ceiling"),
         "wood_floor" | "floor_wood_sm_new" => Some("/Game/PrimalEarth/Structures/Wooden/Floor_Wood_SM_New"),
         "stone_floor" => Some("/Game/PrimalEarth/Structures/Stone/Stone_Floor/Stone_Floor"),
+        // Stone structure family verified against depot 346111 manifest file
+        // paths (`ShooterGame/Content/PrimalEarth/Structures/Stone/...`):
+        // without these, sparse Stream content (no loose BP `.uasset`) made
+        // `resolve_blueprint_archetype` return `None` and every saved stone
+        // wall/floor/ceiling was silently skipped during world sync
+        // (stock-compare run-GyPPd6: 54x Wall_Stone_C, 14x Floor_Stone_C,
+        // 14x Ceiling_Stone_C missing while canonical Thatch pieces spawned).
+        "wall_stone" => Some("/Game/PrimalEarth/Structures/Stone/Stone_Wall/Wall_Stone"),
+        "ceiling_stone" => Some("/Game/PrimalEarth/Structures/Stone/Stone_Ceiling/Ceiling_Stone"),
+        "floor_stone" => Some("/Game/PrimalEarth/Structures/Stone/Stone_Floor/Floor_Stone"),
+        "door_stone" => Some("/Game/PrimalEarth/Structures/Stone/Stone_Door/Door_Stone"),
+        "doorframe_stone" => Some("/Game/PrimalEarth/Structures/Stone/Stone_Doorframe/Doorframe_Stone"),
+        "supplycrate_level03" => Some("/Game/PrimalEarth/Structures/SupplyCrate_Level03"),
+        "supplycrate_level15" => Some("/Game/PrimalEarth/Structures/SupplyCrate_Level15"),
+        "supplycrate_level25" => Some("/Game/PrimalEarth/Structures/SupplyCrate_Level25"),
+        "supplycrate_level35" => Some("/Game/PrimalEarth/Structures/SupplyCrate_Level35"),
+        "supplycrate_level45" => Some("/Game/PrimalEarth/Structures/SupplyCrate_Level45"),
+        "supplycrate_level45_double" => Some("/Game/PrimalEarth/Structures/SupplyCrate_Level45_Double"),
+        "preservingbin" => Some("/Game/PrimalEarth/Structures/PreservingBin/PreservingBin"),
         "campfire" => Some("/Game/PrimalEarth/Structures/Campfire"),
         "storagebox_small" => Some("/Game/PrimalEarth/Structures/StorageBox_Small"),
         "storagebox_large" => Some("/Game/PrimalEarth/Structures/StorageBox_Large"),
@@ -9945,6 +9972,109 @@ mod tests {
     }
 
     #[test]
+    fn stone_structures_resolve_archetype_and_replicate_without_vfs_index() {
+        // Regression (stock-compare run-GyPPd6): with sparse Stream content the
+        // VFS stem index has no loose BP `.uasset` for stone structures, and
+        // the canonical fallback table lacked them, so
+        // `resolve_blueprint_archetype` returned `None` and world sync silently
+        // skipped every saved Wall_Stone_C (54), Floor_Stone_C (14) and
+        // Ceiling_Stone_C (14) while canonical Thatch pieces spawned.
+        let mut srv = NetworkRuntime::bind(
+            "127.0.0.1",
+            0,
+            0,
+            0,
+            false,
+            String::new(),
+            "OpenARK Stone Structure Test".into(),
+            "TheIsland".into(),
+            "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+            None,
+            10,
+            true,
+            false,
+            &[],
+        )
+        .expect("bind NetworkRuntime");
+        // No VFS stem index at all: resolution must come from the canonical table.
+        srv.set_class_vpaths(HashMap::new());
+
+        for (class, expected_arch) in [
+            (
+                "Wall_Stone_C",
+                "/Game/PrimalEarth/Structures/Stone/Stone_Wall/Wall_Stone.Default__Wall_Stone_C",
+            ),
+            (
+                "Ceiling_Stone_C",
+                "/Game/PrimalEarth/Structures/Stone/Stone_Ceiling/Ceiling_Stone.Default__Ceiling_Stone_C",
+            ),
+            (
+                "Floor_Stone_C",
+                "/Game/PrimalEarth/Structures/Stone/Stone_Floor/Floor_Stone.Default__Floor_Stone_C",
+            ),
+            (
+                "Thatch_Wall_Small_C",
+                "/Game/PrimalEarth/Structures/Thatch/Thatch_Wall_Small.Default__Thatch_Wall_Small_C",
+            ),
+            (
+                "Door_Stone_C",
+                "/Game/PrimalEarth/Structures/Stone/Stone_Door/Door_Stone.Default__Door_Stone_C",
+            ),
+            (
+                "Doorframe_Stone_C",
+                "/Game/PrimalEarth/Structures/Stone/Stone_Doorframe/Doorframe_Stone.Default__Doorframe_Stone_C",
+            ),
+            (
+                "SupplyCrate_Level03_C",
+                "/Game/PrimalEarth/Structures/SupplyCrate_Level03.Default__SupplyCrate_Level03_C",
+            ),
+        ] {
+            let arch = srv
+                .resolve_blueprint_archetype(class)
+                .unwrap_or_else(|| panic!("canonical archetype for {class}"));
+            assert_eq!(
+                srv.udp.net.guid_cache.full_path(arch).as_deref(),
+                Some(expected_arch),
+                "{class} archetype path"
+            );
+        }
+
+        // Saved stone/thatch structures near the player must enter replication
+        // (not just resolve): spawn them exactly as a `.ark` load would classify.
+        let mut world = World::new();
+        let wall_id = world.spawn_actor("Wall_Stone_C", [300.0, 200.0, 98.0, 0.0, 45.0, 0.0]);
+        let small_wall_id =
+            world.spawn_actor("Thatch_Wall_Small_C", [500.0, 200.0, 98.0, 0.0, 0.0, 0.0]);
+        assert_eq!(world.objects().kind_of(wall_id), Some(ObjectKind::Structure));
+        assert_eq!(
+            world.objects().kind_of(small_wall_id),
+            Some(ObjectKind::Structure)
+        );
+        let mut gp = crate::gameplay_world::GameplayWorld::new(ark_gameplay::ServerRules::default());
+        gp.spawn_player_for_connection(
+            &mut world,
+            1,
+            76561198000000778,
+            "StoneTester".into(),
+            NetworkGuid(100),
+            NetworkGuid(101),
+            [0.0, 0.0, 98.0],
+        );
+
+        srv.sync_nearby_world_actors(&world, &gp);
+        assert!(
+            srv.world_to_net_guid.contains_key(&wall_id),
+            "Wall_Stone_C must replicate without a VFS archetype index"
+        );
+        assert!(
+            srv.world_to_net_guid.contains_key(&small_wall_id),
+            "Thatch_Wall_Small_C must replicate without a VFS archetype index"
+        );
+
+        srv.a2s.stop();
+    }
+
+    #[test]
     fn secondary_action_routes_to_dedicated_variants_not_alt_fire() {
         // Stock: ServerStartSecondaryAction_Implementation -> StartSecondaryAction()
         // (never alt-fire). The dedicated ShooterWeapon registrations must queue
@@ -10107,6 +10237,53 @@ mod tests {
         let meat = ark_gameplay::inventory::PrimalItem::resource(2, "PrimalItemResource_Stone_C", 42, 100, 0.5);
         let net_meat = srv.build_item_net_info(&meat, Some(5), 10.0).expect("stone net info");
         assert_eq!(net_meat.item_quantity, 41, "quantity 42 must encode as 41 on the wire");
+
+        srv.a2s.stop();
+    }
+
+    #[test]
+    fn item_net_info_creation_time_preserves_saved_value_not_send_clock() {
+        // Stock-compare run-GyPPd6: 318 shared ClientAddActorItem ids differed
+        // only in creation_time because we sent the send-time world clock.
+        // Saved CreationTime must go on the wire verbatim (Some(0.0) for
+        // delta-omitted items, exactly like stock); only never-hydrated
+        // runtime items may use the caller-supplied creation moment.
+        let mut srv = NetworkRuntime::bind(
+            "127.0.0.1",
+            0,
+            0,
+            0,
+            false,
+            String::new(),
+            "OpenARK CreationTime Test".into(),
+            "TheIsland".into(),
+            "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+            None,
+            10,
+            true,
+            false,
+            &[],
+        )
+        .expect("bind NetworkRuntime");
+
+        let mut saved = ark_gameplay::inventory::PrimalItem::resource(1, "PrimalItem_WeaponStonePick_C", 1, 1, 2.0);
+        saved.creation_time = Some(743051.897020014);
+        let net_saved = srv.build_item_net_info(&saved, None, 9999.0).expect("saved net info");
+        assert_eq!(net_saved.creation_time, 743051.897020014);
+
+        let mut delta_default = ark_gameplay::inventory::PrimalItem::resource(2, "PrimalItem_WeaponStonePick_C", 1, 1, 2.0);
+        delta_default.creation_time = Some(0.0);
+        let net_default = srv.build_item_net_info(&delta_default, None, 9999.0).expect("delta-default net info");
+        assert_eq!(net_default.creation_time, 0.0, "delta-omitted saved items must send 0.0 like stock, not the clock");
+
+        let fresh = ark_gameplay::inventory::PrimalItem::resource(3, "PrimalItem_WeaponStonePick_C", 1, 1, 2.0);
+        let net_fresh = srv.build_item_net_info(&fresh, None, 9999.0).expect("fresh net info");
+        assert_eq!(net_fresh.creation_time, 9999.0, "never-hydrated runtime items keep the caller creation moment");
+
+        let net_engram = srv
+            .build_engram_item_net_info("PrimalItem_WeaponStonePick_C", 12345, 9999.0)
+            .expect("engram net info");
+        assert_eq!(net_engram.creation_time, 9999.0);
 
         srv.a2s.stop();
     }

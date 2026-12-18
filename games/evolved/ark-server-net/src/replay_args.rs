@@ -429,7 +429,7 @@ fn split_top_level(body: &str) -> Vec<String> {
 
 /// Parses a Rust `Debug` struct body (`Name { f1: v1, f2: v2 }`, optionally
 /// wrapped once by `from_prop`'s enum-variant shell) into `(field, token)` pairs.
-fn debug_fields(token: &str, path: &str) -> Result<Vec<(String, String)>, String> {
+pub(crate) fn debug_fields(token: &str, path: &str) -> Result<Vec<(String, String)>, String> {
     let mut body = token.trim();
     // Strip one `Variant(...)` wrapper layer if present.
     if let Some(rest) = body.split_once('(').map(|(_, r)| r)

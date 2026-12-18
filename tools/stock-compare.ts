@@ -205,7 +205,7 @@ export function serverReceipt(text:string, sent:Trace) {
     complete: peers.size === 1 && matched === sent.inputs.length && matched === received.length };
 }
 
-type Report = ReturnType<typeof compareEvidence> & { receipt?: ReturnType<typeof serverReceipt> };
+type Report = ReturnType<typeof compareEvidence> & { receipt?: ReturnType<typeof serverReceipt>; itemEvidence?:Record<string,number> };
 
 /** Preserve multiplicity. Changes on two actors can cancel out in a count by name. */
 export function reviewEvidence(current: Report, baseline?: Report, focus = "") {
@@ -249,6 +249,7 @@ export function reviewEvidence(current: Report, baseline?: Report, focus = "") {
   if (baseline && (!baseline.receipt?.complete || !current.receipt?.complete)) gaps.push("server receipt unverified");
   const matches = (s:string) => s.toLowerCase().includes(focus.toLowerCase());
   return { status: gaps.length ? "inconclusive" : current.status, gaps, prefix: current.matchingPrefix,
+    itemEvidence: current.itemEvidence,
     errors: {stock: current.stock.decoderErrors?.filter(e=>matches(e.reason)), rust: current.rust.decoderErrors?.filter(e=>matches(e.reason))},
     firstInput: current.firstInputMismatch, firstReply: current.firstResponseMismatch,
     unknown: {stock: current.stock.unknown, rust: current.rust.unknown},
@@ -283,6 +284,7 @@ function review(args: string[]) {
       for (const e of errors?.slice(0,3) ?? []) console.log(side+".decoded.jsonl:"+e.firstLine, e.count, e.reason);
     }
     console.log("First input mismatch", r.firstInput, "first response mismatch", r.firstReply);
+    if (r.itemEvidence && (!focus || /item/i.test(focus))) console.log("Inventory by item ID",r.itemEvidence);
     if (against) console.log(r.groups.reduce((n,g)=>n+g.repeated,0),"exact repeats in selected groups");
     for (const g of r.groups.slice(0,12)) console.log(g.count, against ? "(+"+g.added+" / -"+g.removed+", "+g.changed+" changed)" : "", g.name, g.sample.identity);
     if (focus && r.groups.length) console.log("Example", JSON.stringify(r.groups[0]!.sample).slice(0,1200));
@@ -397,7 +399,7 @@ function compareRun(stockPath:string, candidate:string | undefined, replay:strin
     console.log("Before requests diverged:", count, "matching requests,", before.divergences.length, "semantic differences");
   }
   console.log("Decoded requests", rust.trace.inputs.length, "of", stock.trace.inputs.length, "matching prefix", result.matchingPrefix);
-  writeFileSync(join(dir, "report.json"), JSON.stringify({ ...result, receipt, commonInputDiff, timesMs: times }, null, 2));
+  writeFileSync(join(dir, "report.json"), JSON.stringify({ ...result, receipt, commonInputDiff, itemEvidence:diff.itemEvidence, timesMs: times }, null, 2));
   console.log(result.status, diff.divergences.length, "semantic differences,", result.transitions.length, "field histories differ");
   for (const gap of result.gaps) console.log("  " + gap);
   for (const [key,n] of Object.entries(result.groups).slice(0, 10)) console.log(" ", n, key);
