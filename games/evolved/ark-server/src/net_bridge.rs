@@ -205,6 +205,13 @@ pub enum PendingRpc {
 #[derive(Clone, Debug, Default)]
 pub struct ConnectionRpcState {
     pub acknowledged_pawn: Option<NetworkGuid>,
+    /// Stock `APlayerController::bAcknowledgedClientReceivedActor`
+    /// (`ServerReceivedPlayerControllerAck_Implementation` decompile:
+    /// `this->bAcknowledgedClientReceivedActor = 1;`). Gates world-actor
+    /// relevancy in `ark_server_net::relevancy` exactly like stock
+    /// `AActor::IsNetRelevantFor`'s first check.
+    pub client_received_actor_ack: bool,
+    pub client_received_actor_ack_count: u64,
     pub camera_location: Option<NetVec3>,
     pub camera_pitch_and_yaw: i32,
     pub loaded_world_package: Option<String>,
@@ -4177,6 +4184,11 @@ impl NetworkRuntime {
             max_players,
             is_pve,
             battleye,
+            // Test/rig bind helper: headless harnesses drive this entry
+            // point with Goldberg clients, so the bypass is explicit here.
+            // Production boot goes through `bind_with_steam_master` with the
+            // launch flag verbatim.
+            true,
             mounted_mods,
             None,
         )
@@ -4201,6 +4213,7 @@ impl NetworkRuntime {
         max_players: u32,
         is_pve: bool,
         battleye: bool,
+        no_steam_auth: bool,
         mounted_mods: &[MountedMod],
         steam_master: Option<SteamMasterHandle>,
     ) -> Result<Self, String> {
@@ -4261,7 +4274,22 @@ impl NetworkRuntime {
             active_mods: active_mods.clone(),
             mod_names,
             battleye_enabled: battleye,
-            no_steam_auth: !battleye,
+            no_steam_auth,
+            require_steam_ticket: !no_steam_auth,
+            ticket_verifier: if no_steam_auth {
+                None
+            } else {
+                Some(match &steam_master {
+                    Some(handle) => {
+                        Arc::new(handle.clone())
+                            as Arc<dyn ark_server_net::steam_master::SteamTicketVerifier>
+                    }
+                    None => {
+                        Arc::new(ark_server_net::steam_master::UnavailableSteamTicketVerifier)
+                            as Arc<dyn ark_server_net::steam_master::SteamTicketVerifier>
+                    }
+                })
+            },
             active_event: Some("None".into()),
             ..HandshakeConfig::default()
         };
@@ -4466,8 +4494,29 @@ impl NetworkRuntime {
     }
 
     /// Configures Goldberg / offline rig Steam-auth bypass on the live handshake config.
+    /// `enabled == true` is the explicit `--no-steam-auth` opt-in: ticket
+    /// verification is off entirely. `enabled == false` arms the stock
+    /// ticket gate (`require_steam_ticket`) backed by the attached Steam
+    /// master handle when one is loaded (fail-closed `Unavailable`
+    /// otherwise). Steam auth is independent of BattlEye: callers must pass
+    /// the launch flag verbatim, never derive it from `no_battleye`.
     pub fn set_no_steam_auth(&mut self, enabled: bool) {
-        self.udp.net.config.no_steam_auth = enabled;
+        let cfg = &mut self.udp.net.config;
+        cfg.no_steam_auth = enabled;
+        cfg.require_steam_ticket = !enabled;
+        if !enabled && cfg.ticket_verifier.is_none() {
+            if let Some(handle) = &self.steam_master {
+                cfg.ticket_verifier =
+                    Some(Arc::new(handle.clone()) as Arc<dyn ark_server_net::steam_master::SteamTicketVerifier>);
+            } else {
+                cfg.ticket_verifier = Some(Arc::new(
+                    ark_server_net::steam_master::UnavailableSteamTicketVerifier,
+                ));
+            }
+        }
+        if enabled {
+            cfg.ticket_verifier = None;
+        }
     }
 
     /// Spawns a joined player's complete stock UE 4.5 / ARK post-`NMT_Join` actor set
@@ -4548,6 +4597,10 @@ impl NetworkRuntime {
             if let Some(client) = self.udp.net.clients.get_mut(&cid) {
                 if let Some(pawn) = st.acknowledged_pawn {
                     client.acknowledged_pawn_guid = Some(pawn);
+                }
+                if st.client_received_actor_ack {
+                    client.client_received_actor_ack = true;
+                    client.viewer.client_received_actor_ack = true;
                 }
                 if let Some(cam_loc) = st.camera_location {
                     client.viewer.location = cam_loc;
@@ -7904,15 +7957,22 @@ fn register_core_ark_net_classes(
     }
 
     {
-        let q = Arc::clone(&rpc_queue);
+        // Stock `APlayerController::ServerReceivedPlayerControllerAck_Implementation`
+        // (decompile `APlayerController.c`): the whole function is
+        // `bAcknowledgedClientReceivedActor = 1;` — no RPCs, no reload.
+        // The flag (synced into the net client's Viewer) is what makes
+        // world actors relevant to this connection in stock
+        // `IsNetRelevantFor`; the former synthetic
+        // `ServerNotifyLoadedWorld` push on ack is gone.
+        let st = Arc::clone(&client_rpc_state);
         udp.net.rpc_router.register(
             "ShooterPlayerController",
             "ServerReceivedPlayerControllerAck",
             move |ctx, _args| {
-                q.lock().unwrap().push_back(PendingRpc::ServerNotifyLoadedWorld {
-                    connection_id: ctx.connection_id,
-                    world_package: String::new(),
-                });
+                let mut binding = st.lock().unwrap();
+                let entry = binding.entry(ctx.connection_id).or_default();
+                entry.client_received_actor_ack = true;
+                entry.client_received_actor_ack_count += 1;
                 Ok(())
             },
         );

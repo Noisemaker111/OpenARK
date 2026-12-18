@@ -68,6 +68,7 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use crate::a2s::A2sState;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -113,6 +114,15 @@ const SLOT_SET_GAME_DATA: usize = 22;
 const SLOT_ENABLE_HEARTBEATS: usize = 39;
 const SLOT_SET_HEARTBEAT_INTERVAL: usize = 40;
 const SLOT_FORCE_HEARTBEAT: usize = 41;
+// Auth-session entries, verified against stock UE call sites in
+// `ShooterGameServer.pdb` (decompile `FOnlineSessionSteam`):
+// - `SendUserConnectAndAuthenticate` wrapper (`0x32aaea0`) calls
+//   `SteamGameServer()` vtable `+0xc0` (slot 24) with the decoded ticket blob,
+//   its length and the claimed SteamID, and treats a false return as deny-now.
+// - `InlineCheckAuthToken` (`0x32ab060`) calls vtable `+0xd0` (slot 26) with
+//   only the SteamID before stashing a fresh pending result: `EndAuthSession`.
+const SLOT_SEND_USER_CONNECT_AND_AUTHENTICATE: usize = 24;
+const SLOT_END_AUTH_SESSION: usize = 26;
 
 /// Default search location on the game/dev boxes.
 const DEFAULT_LIB_PATH: &str = "/srv/ark/server/ShooterGame/Binaries/Linux/libsteam_api.so";
@@ -191,6 +201,187 @@ fn desired_rules(state: &A2sState, steam_id: u64) -> Vec<(String, String)> {
     rules
 }
 
+/// Stock rejection text for every auth-token failure path
+/// (`AShooterGameSession::ApproveLogin`, decompile `AShooterGameSession.c`:
+/// the localized `InvalidAuthToken` / `NetworkErrors` string
+/// `"Invalid authentication token."`).
+pub const INVALID_AUTH_TOKEN: &str = "Invalid authentication token.";
+/// Stock `PreLogin` rejection when the login carried no UniqueNetId at all
+/// (`AShooterGameMode::PreLogin`: `"A valid login was not provided."`).
+pub const VALID_LOGIN_NOT_PROVIDED: &str = "A valid login was not provided.";
+/// Stock GameMode-Tick pending-auth timeout text
+/// (`AShooterGameMode::Tick`: `LoadStringCacheProperty(L"Timed Out Authenticating", …)`,
+/// no trailing period in stock).
+pub const TIMED_OUT_AUTHENTICATING: &str = "Timed Out Authenticating";
+/// Seconds a parked inline-auth login may pend before GameMode Tick kicks it
+/// (`120.0 < WorldTime - TimeStarted` in `AShooterGameMode::Tick`).
+pub const AUTH_PENDING_TIMEOUT_SECS: f64 = 120.0;
+/// Stock `InlineCheckAuthToken` decodes the hex ticket into a fixed
+/// `0x800`-byte `AuthBlob` buffer (`TArray::SetNumUninitialized(&AuthBlob, 0x800)`
+/// then `HexToBytes`). Longer hex is rejected fail-closed here instead of
+/// stock's silent truncation.
+pub const MAX_AUTH_TICKET_BYTES: usize = 0x800;
+
+/// SteamID64 validity, ported branch-for-branch from the validity block in
+/// stock `FOnlineSessionSteam::InlineCheckAuthToken` / `CheckAuthToken`
+/// (decompile `FOnlineSessionSteam.c`, the `uVar16` universe/type checks):
+/// universe (bits 52..55) in 1..=10, type (bits 56..59) in 1..=4, and the
+/// per-universe account/instance conditions stock applies.
+pub fn is_valid_steam_id(id: u64) -> bool {
+    let account_id = (id & 0xffff_ffff) as u32;
+    let instance = ((id >> 32) & 0xf_ffff) as u32;
+    let universe = ((id >> 52) & 0xf) as u32;
+    let account_type = ((id >> 56) & 0xf) as u32;
+    if universe.wrapping_sub(1) >= 10 {
+        return false;
+    }
+    if account_type.wrapping_sub(1) >= 4 {
+        return false;
+    }
+    if universe == 1 && !(account_id != 0 && instance < 5) {
+        return false;
+    }
+    if universe == 7 && !(account_id != 0 && instance == 0) {
+        return false;
+    }
+    if universe == 3 && account_id == 0 {
+        return false;
+    }
+    true
+}
+
+/// Why a presented Steam auth ticket was rejected before any Steam backend
+/// call. Every variant maps to the single stock wire text
+/// [`INVALID_AUTH_TOKEN`] (`ApproveLogin` returns it for both the
+/// finished-inline-false and the sync `CheckAuthToken`-false paths).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SteamTicketError {
+    /// No `|` separator: stock `Find('|') == -1` in `InlineCheckAuthToken`.
+    MissingSeparator,
+    /// Left of `|` did not parse as a SteamID (`FUniqueNetIdSteamOrEOS::FromString`
+    /// leaves `bIsSteam == false`).
+    IdNotSteam,
+    /// Left of `|` parsed but is not the claimed connection UniqueNetId
+    /// (stock case-insensitive `ToString` compare in `InlineCheckAuthToken`).
+    IdMismatch { token_id: u64, claimed_id: u64 },
+    /// Left of `|` parsed and matched, but fails the stock SteamID validity block.
+    InvalidSteamId(u64),
+    /// Right of `|` is not even-length hex.
+    MalformedHex,
+    /// Decoded ticket exceeds the stock `0x800`-byte `AuthBlob` capacity.
+    TicketTooLong,
+}
+
+impl SteamTicketError {
+    /// Stable rejection reason sent to the client as `NMT_Failure`.
+    pub fn reason(&self) -> &'static str {
+        INVALID_AUTH_TOKEN
+    }
+}
+
+/// Splits an `NMT_Login` `ClientResponse` the way stock
+/// `AShooterGameSession::ApproveLogin` does: `FString::Split` on `"|||"`
+/// (from-start), then repeatedly strips one leading `|` from the right part
+/// while it starts with `|` and has length ≥ 1 char. Returns
+/// `(auth_token, password_tail)`. When no `"|||"` is present the whole string
+/// is the token and the tail is empty.
+pub fn split_login_client_response(response: &str) -> (&str, &str) {
+    match response.split_once("|||") {
+        Some((token, rest)) => (token, rest.trim_start_matches('|')),
+        None => (response, ""),
+    }
+}
+
+/// Parses the inline auth token `ApproveLogin` hands to
+/// `FOnlineSessionSteam::InlineCheckAuthToken` (its `param_1` is the
+/// `ClientResponse` after `UWorld::NotifyControlMessage` rewrites it to
+/// `"<PlayerId.ToString()>|<original ClientResponse>"`, then split at
+/// `"|||"`): `<steamid>|<hex ticket>`.
+///
+/// Mirrors stock branch-for-branch: `|` required; left side must parse as a
+/// SteamID (`FromString` sets `bIsSteam`) and string-equal the claimed
+/// connection UniqueNetId; the SteamID must pass [`is_valid_steam_id`]; the
+/// right side hex-decodes (`HexToBytes`) into at most
+/// [`MAX_AUTH_TICKET_BYTES`] bytes. An empty ticket decodes to an empty blob
+/// (stock then fails it at the Steam submission step, i.e. the verifier).
+pub fn parse_auth_token(token: &str, claimed_id: u64) -> Result<(u64, Vec<u8>), SteamTicketError> {
+    let Some((left, hex)) = token.split_once('|') else {
+        return Err(SteamTicketError::MissingSeparator);
+    };
+    let token_id: u64 = left.trim().parse().map_err(|_| SteamTicketError::IdNotSteam)?;
+    if token_id != claimed_id {
+        return Err(SteamTicketError::IdMismatch {
+            token_id,
+            claimed_id,
+        });
+    }
+    if !is_valid_steam_id(token_id) {
+        return Err(SteamTicketError::InvalidSteamId(token_id));
+    }
+    if hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(SteamTicketError::MalformedHex);
+    }
+    if hex.len() / 2 > MAX_AUTH_TICKET_BYTES {
+        return Err(SteamTicketError::TicketTooLong);
+    }
+    let mut bytes = Vec::with_capacity(hex.len() / 2);
+    let raw = hex.as_bytes();
+    let mut i = 0;
+    while i + 1 < raw.len() {
+        let hi = (raw[i] as char).to_digit(16).ok_or(SteamTicketError::MalformedHex)?;
+        let lo = (raw[i + 1] as char).to_digit(16).ok_or(SteamTicketError::MalformedHex)?;
+        bytes.push(((hi << 4) | lo) as u8);
+        i += 2;
+    }
+    Ok((token_id, bytes))
+}
+
+/// Verdict of a Steam ticket verification attempt, mirroring stock's
+/// `InlineCheckAuthToken` out-params `(bFinished, bPassed)` plus the
+/// no-backend case:
+/// - `Approved`: inline finished-passed (or a cached `GSClientApprove_t`).
+/// - `Denied`: finished-failed; login rejects with [`INVALID_AUTH_TOKEN`].
+/// - `Pending`: submitted to Steam, awaiting the
+///   `GSClientApprove_t`/`GSClientDeny_t` callback (stock parks the login in
+///   `CurrentUsersTryingToAuthAndGetLoginLock` until GameMode Tick completes
+///   it or the 120 s timeout fires).
+/// - `Unavailable`: no Steam gameserver backend (headless/Windows/no
+///   `libsteam_api`); fail-closed deny.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SteamTicketVerdict {
+    Approved,
+    Denied,
+    Pending,
+    Unavailable,
+}
+
+/// Backend that decides whether a parsed Steam auth ticket admits the login.
+/// Production wiring injects [`SteamMasterHandle`] on Linux (stock
+/// `SendUserConnectAndAuthenticate` + callback completion); headless/tests
+/// inject a static double. Implementations must be fail-closed: a ticket
+/// shape alone never admits.
+pub trait SteamTicketVerifier: Send + Sync + std::fmt::Debug {
+    fn verify(&self, steam_id: u64, ticket: &[u8]) -> SteamTicketVerdict;
+    /// Takes a completed async verdict for a previously `Pending` ticket
+    /// (`Some(true)` approve / `Some(false)` deny), mirroring stock's
+    /// `OnClientApprove`/`OnClientDeny` writing `bResult` into
+    /// `PendingCheckAuthResults`. Default: never completes (pending logins
+    /// then die by the stock 120 s Tick timeout).
+    fn take_verdict(&self, _steam_id: u64) -> Option<bool> {
+        None
+    }
+}
+
+/// Fail-closed verifier used when no Steam backend is loaded.
+#[derive(Clone, Debug, Default)]
+pub struct UnavailableSteamTicketVerifier;
+
+impl SteamTicketVerifier for UnavailableSteamTicketVerifier {
+    fn verify(&self, _steam_id: u64, _ticket: &[u8]) -> SteamTicketVerdict {
+        SteamTicketVerdict::Unavailable
+    }
+}
+
 /// Shared live snapshot pushed by the server tick loop (`NetworkRuntime::sync_a2s`).
 struct Shared {
     state: A2sState,
@@ -204,11 +395,28 @@ pub struct SteamMasterHandle {
     inner: Arc<Inner>,
 }
 
+impl std::fmt::Debug for SteamMasterHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SteamMasterHandle")
+            .field("steam_id", &self.steam_id())
+            .field("logged_on", &self.logged_on())
+            .finish()
+    }
+}
+
 struct Inner {
     shared: Arc<Mutex<Shared>>,
     steam_id: Arc<AtomicU64>,
     logged_on: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
+    /// `ISteamGameServer012` interface pointer (Linux only, `0` until
+    /// `SteamGameServer_Init` succeeds). Kept so the ticket verifier can
+    /// submit `SendUserConnectAndAuthenticate` from any thread after start.
+    #[cfg(target_os = "linux")]
+    gs_addr: std::sync::atomic::AtomicUsize,
+    /// Pending async ticket verdicts by SteamID (`None` = submitted, awaiting
+    /// the stock `GSClientApprove`/`Deny` callback; `Some(passed)` completed).
+    auth_pending: Arc<Mutex<HashMap<u64, Option<bool>>>>,
     #[cfg(target_os = "linux")]
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
@@ -221,6 +429,9 @@ impl Inner {
             steam_id: Arc::new(AtomicU64::new(0)),
             logged_on: Arc::new(AtomicBool::new(false)),
             stop: Arc::new(AtomicBool::new(false)),
+            #[cfg(target_os = "linux")]
+            gs_addr: std::sync::atomic::AtomicUsize::new(0),
+            auth_pending: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(target_os = "linux")]
             thread: Mutex::new(None),
         }
@@ -296,6 +507,7 @@ impl SteamMasterHandle {
             }
 
             let inner = Inner::new(state);
+            inner.gs_addr.store(gs as usize, Ordering::Release);
 
             // Stock pre-logon sequence (logon fn @0x3500160): ModDir, Product,
             // GameDescription, DedicatedServer, ServerName, LogOnAnonymous when not logged
@@ -360,9 +572,75 @@ impl SteamMasterHandle {
     }
 }
 
+/// Production ticket verifier backed by the live `ISteamGameServer012`
+/// interface (Linux), mirroring stock's two-step submission:
+/// `InlineCheckAuthToken` first calls `EndAuthSession(steamID)` (slot 26,
+/// discarding any prior pending result for that ID), stashes the decoded
+/// ticket in `PendingCheckAuthResults`, and `FOnlineSessionSteam::Tick`
+/// later calls `SendUserConnectAndAuthenticate(ticket, len, steamID)`
+/// (slot 24) whose false return denies inline. A true return parks the
+/// login until the `GSClientApprove_t`/`GSClientDeny_t` callbacks complete
+/// it — those callbacks are registered by stock as C++ `CCallback` objects;
+/// this Rust port has no callback registration yet, so submitted tickets
+/// stay `Pending` and die by the stock 120 s GameMode-Tick timeout
+/// (fail-closed, never admitted on shape alone). On non-Linux hosts there
+/// is no gameserver backend: always `Unavailable`.
+#[cfg(target_os = "linux")]
+impl SteamTicketVerifier for SteamMasterHandle {
+    fn verify(&self, steam_id: u64, ticket: &[u8]) -> SteamTicketVerdict {
+        use std::ffi::c_void;
+        if ticket.is_empty() {
+            return SteamTicketVerdict::Denied;
+        }
+        let gs_addr = self.inner.gs_addr.load(Ordering::Acquire);
+        if gs_addr == 0 {
+            return SteamTicketVerdict::Unavailable;
+        }
+        if let Ok(mut pending) = self.inner.auth_pending.lock() {
+            pending.insert(steam_id, None);
+        }
+        let gs = gs_addr as *mut c_void;
+        unsafe {
+            // Stock `InlineCheckAuthToken`: EndAuthSession(claimed SteamID)
+            // before the new pending result is stashed.
+            vcall::call_u64_arg(gs, SLOT_END_AUTH_SESSION, steam_id);
+            let submitted = vcall::call_send_user_connect_and_authenticate(gs, ticket, steam_id);
+            if !submitted {
+                if let Ok(mut pending) = self.inner.auth_pending.lock() {
+                    // Stock Tick: a failed submission completes the pending
+                    // entry with `bResult = false` and triggers delegates.
+                    pending.insert(steam_id, Some(false));
+                }
+                SteamTicketVerdict::Denied
+            } else {
+                SteamTicketVerdict::Pending
+            }
+        }
+    }
+
+    fn take_verdict(&self, steam_id: u64) -> Option<bool> {
+        let mut pending = self.inner.auth_pending.lock().ok()?;
+        match pending.get(&steam_id) {
+            Some(Some(passed)) => {
+                let passed = *passed;
+                pending.remove(&steam_id);
+                Some(passed)
+            }
+            _ => None,
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+impl SteamTicketVerifier for SteamMasterHandle {
+    fn verify(&self, _steam_id: u64, _ticket: &[u8]) -> SteamTicketVerdict {
+        SteamTicketVerdict::Unavailable
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod vcall {
-    use super::SLOT_SET_KEY_VALUE;
+    use super::{SLOT_SEND_USER_CONNECT_AND_AUTHENTICATE, SLOT_SET_KEY_VALUE};
     use std::ffi::{CString, c_char, c_void};
 
     pub unsafe fn vfn<T>(gs: *mut c_void, slot: usize) -> Option<T> {
@@ -398,6 +676,38 @@ mod vcall {
             match vfn::<unsafe extern "C" fn(*mut c_void) -> u64>(gs, slot) {
                 Some(f) => f(gs),
                 None => 0,
+            }
+        }
+    }
+
+    /// `EndAuthSession(CSteamID)` — one `u64` SteamID64 argument, as called
+    /// by stock `InlineCheckAuthToken` before stashing a fresh pending result.
+    pub unsafe fn call_u64_arg(gs: *mut c_void, slot: usize, arg: u64) {
+        unsafe {
+            if let Some(f) = vfn::<unsafe extern "C" fn(*mut c_void, u64)>(gs, slot) {
+                f(gs, arg);
+            }
+        }
+    }
+
+    /// `SendUserConnectAndAuthenticate(const void *pvTicket, int cbTicket,
+    /// CSteamID steamIDUser) -> bool` — as called by stock's wrapper of the
+    /// same name from `FOnlineSessionSteam::Tick` with the decoded
+    /// `AuthBlob`, its length and the claimed SteamID; false denies inline.
+    pub unsafe fn call_send_user_connect_and_authenticate(
+        gs: *mut c_void,
+        ticket: &[u8],
+        steam_id: u64,
+    ) -> bool {
+        unsafe {
+            match vfn::<unsafe extern "C" fn(*mut c_void, *const u8, i32, u64) -> bool>(
+                gs,
+                SLOT_SEND_USER_CONNECT_AND_AUTHENTICATE,
+            ) {
+                // `ticket` is non-empty here (caller denies empty first), so
+                // the data pointer is valid for the call duration.
+                Some(f) => f(gs, ticket.as_ptr(), ticket.len() as i32, steam_id),
+                None => false,
             }
         }
     }
@@ -743,6 +1053,80 @@ mod tests {
         );
         // And the full table still equals build_rules apart from the ID substitution.
         assert_eq!(rules.len(), state.build_rules().len());
+    }
+
+    #[test]
+    fn auth_token_parsing_matches_stock_inline_check() {
+        // Real individual-account SteamID64 shape: universe=1, type=1,
+        // instance=1, account != 0.
+        let claimed: u64 = 76561198000000101;
+        assert!(is_valid_steam_id(claimed));
+        let ticket_hex = "ab".repeat(64);
+
+        // Stock token shape `<steamid>|<hex>` parses and decodes.
+        let (id, bytes) = parse_auth_token(&format!("{claimed}|{ticket_hex}"), claimed).unwrap();
+        assert_eq!(id, claimed);
+        assert_eq!(bytes.len(), 64);
+        assert!(bytes.iter().all(|&b| b == 0xab));
+
+        // Stock `Find('|') == -1` and bare-hex shapes reject (no separator).
+        assert_eq!(
+            parse_auth_token(&ticket_hex, claimed),
+            Err(SteamTicketError::MissingSeparator)
+        );
+        assert_eq!(parse_auth_token("", claimed), Err(SteamTicketError::MissingSeparator));
+        assert_eq!(parse_auth_token("OK", claimed), Err(SteamTicketError::MissingSeparator));
+
+        // `FromString` failure (`bIsSteam == false`) rejects.
+        assert_eq!(
+            parse_auth_token(&format!("notanumber|{ticket_hex}"), claimed),
+            Err(SteamTicketError::IdNotSteam)
+        );
+
+        // Left-of-`|` ID must equal the claimed connection UniqueNetId
+        // (stock case-insensitive ToString compare).
+        assert_eq!(
+            parse_auth_token(&format!("76561198000000999|{ticket_hex}"), claimed),
+            Err(SteamTicketError::IdMismatch {
+                token_id: 76561198000000999,
+                claimed_id: claimed,
+            })
+        );
+
+        // SteamID validity block: universe 0 / type 0 / account 0 reject even
+        // when the ID matches the claim.
+        for bad in [0u64, 12345, claimed & !(0xf_u64 << 52), claimed & !0xffff_ffffu64] {
+            assert!(
+                matches!(parse_auth_token(&format!("{bad}|{ticket_hex}"), bad), Err(SteamTicketError::InvalidSteamId(_))),
+                "id {bad} must fail the validity block"
+            );
+        }
+
+        // Non-hex / odd-length ticket segments reject; every parse error
+        // carries the single stock wire text.
+        assert_eq!(
+            parse_auth_token(&format!("{claimed}|{}", "zz".repeat(64)), claimed),
+            Err(SteamTicketError::MalformedHex)
+        );
+        assert_eq!(
+            parse_auth_token(&format!("{claimed}|abc"), claimed),
+            Err(SteamTicketError::MalformedHex)
+        );
+        assert_eq!(SteamTicketError::MissingSeparator.reason(), INVALID_AUTH_TOKEN);
+
+        // Empty ticket decodes to an empty blob (verifier denies it later,
+        // exactly like stock's failed submission).
+        assert_eq!(parse_auth_token(&format!("{claimed}|"), claimed), Ok((claimed, Vec::new())));
+
+        // ApproveLogin split: token at "|||", password tail with leading
+        // '|'s stripped (stock while-loop).
+        let rewritten = format!("{claimed}|{ticket_hex}|||secretpw");
+        let (token, pw) = split_login_client_response(&rewritten);
+        assert_eq!(token, format!("{claimed}|{ticket_hex}"));
+        assert_eq!(pw, "secretpw");
+        assert_eq!(split_login_client_response("tok||||pw"), ("tok", "pw"));
+        assert_eq!(split_login_client_response("tok"), ("tok", ""));
+        assert_eq!(split_login_client_response("tok|||"), ("tok", ""));
     }
 
     #[cfg(target_os = "linux")]

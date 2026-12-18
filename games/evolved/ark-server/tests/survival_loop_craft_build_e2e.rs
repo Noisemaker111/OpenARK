@@ -78,6 +78,7 @@ fn boot_server(tag: &str) -> BootedServer {
         "--tick-hz".into(),
         "30".into(),
         "--no-physics-submaps".into(),
+        "--no-steam-auth".into(),
     ];
     let cfg = LaunchConfig::parse_args(args).expect("parse launch config");
     let mut server = BootedServer::boot(cfg).expect("boot server");
@@ -632,6 +633,7 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         "--tick-hz".into(),
         "30".into(),
         "--no-physics-submaps".into(),
+        "--no-steam-auth".into(),
     ];
     let cfg = LaunchConfig::parse_args(args).expect("parse launch config");
     let mut server = BootedServer::boot(cfg).expect("boot server");
@@ -869,6 +871,7 @@ fn tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e() {
         "--tick-hz".into(),
         "30".into(),
         "--no-physics-submaps".into(),
+        "--no-steam-auth".into(),
     ];
     let cfg = LaunchConfig::parse_args(args).expect("parse launch config");
     let mut server = BootedServer::boot(cfg).expect("boot server");

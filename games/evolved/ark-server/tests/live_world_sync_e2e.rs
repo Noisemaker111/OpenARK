@@ -409,6 +409,7 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
         "--tick-hz".into(),
         "240".into(),
         "--no-physics-submaps".into(),
+        "--no-steam-auth".into(),
         "--net-trace".into(),
         trace_path.to_string_lossy().into_owned(),
     ];

@@ -196,12 +196,12 @@ describe("tool names + plans", () => {
   test("serverArgs uses exact cli.rs flags on loopback isolated ports", () => {
     const serve = parseRustLoopArgs(["serve", "--no-physics"]).serve;
     expect(serverArgs(serve, { contentDir: "C:\\game\\Content", saveFile: "copy.ark", saveOut: "copy.ark", diagOut: "d.jsonl" })).toEqual([
-      "TheIsland?listen", "--bind=127.0.0.1", "-Port=7891", "-QueryPort=27091", "-RCONPort=32391", "-NoBattlEye",
+      "TheIsland?listen", "--bind=127.0.0.1", "-Port=7891", "-QueryPort=27091", "-RCONPort=32391", "-NoBattlEye", "--no-steam-auth",
       "--content-dir=C:\\game\\Content", "--save-file=copy.ark", "--save-out=copy.ark", "--diag-out=d.jsonl", "--no-physics-submaps",
     ]);
     const bare = parseRustLoopArgs(["serve"]).serve;
     expect(serverArgs(bare, {})).toEqual([
-      "TheIsland?listen", "--bind=127.0.0.1", "-Port=7891", "-QueryPort=27091", "-RCONPort=32391", "-NoBattlEye",
+      "TheIsland?listen", "--bind=127.0.0.1", "-Port=7891", "-QueryPort=27091", "-RCONPort=32391", "-NoBattlEye", "--no-steam-auth",
     ]);
     expect(serverBinPath("R", "win32")).toBe(join("R", "target", "fast", "ark-server.exe"));
     expect(serverBinPath("R", "linux")).toBe(join("R", "target", "fast", "ark-server"));

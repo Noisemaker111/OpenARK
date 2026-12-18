@@ -56,7 +56,9 @@ pub struct LaunchConfig {
     pub diag_out: Option<PathBuf>,
     /// Output path for structured packet/RPC/replication wire trace JSONL (`--net-trace <jsonl>`).
     pub net_trace: Option<PathBuf>,
-    /// Skip Steam backend auth checks (Goldberg / rig / `-NoBattlEye` mode; default `true`).
+    /// Skip Steam backend auth checks (explicit Goldberg/rig opt-in via
+    /// `--no-steam-auth` / `-NoSteamAuth`). Default `false`: stock Steam
+    /// ticket admission is on. Independent of `-NoBattlEye`.
     pub no_steam_auth: bool,
     /// Stop cleanly after running this many server ticks (`None` = run until shutdown signal / RCON `DoExit`).
     pub max_ticks: Option<u64>,
@@ -131,7 +133,7 @@ impl Default for LaunchConfig {
             cluster_dir: None,
             diag_out: None,
             net_trace: None,
-            no_steam_auth: true,
+            no_steam_auth: false,
             max_ticks: None,
             tick_hz: 30.0,
             save_out: None,
@@ -193,6 +195,7 @@ impl LaunchConfig {
                     "no-sleep" => cfg.no_sleep = true,
                     "no-battleye" => cfg.no_battleye = true,
                     "no-steam-auth" => cfg.no_steam_auth = true,
+                    "steam-auth" => cfg.no_steam_auth = false,
                     "freeze-wild" => cfg.freeze_wild = true,
                     "spawn-near-populated" => cfg.spawn_near_populated = true,
                     "no-spawn-near-populated" => cfg.spawn_near_populated = false,
@@ -335,6 +338,7 @@ impl LaunchConfig {
                         "nobattleye" => cfg.no_battleye = true,
                         "usebattleye" => cfg.no_battleye = false,
                         "nosteamauth" => cfg.no_steam_auth = true,
+                        "steamauth" => cfg.no_steam_auth = false,
                         "server" | "log" | "nosteamclient" | "crossplay" | "automanagedmods"
                         | "forceallowcaveflyers" | "usecache" | "forcerespawndinos" => {
                             // Accepted standard ARK dedicated server switches.
@@ -482,7 +486,8 @@ impl LaunchConfig {
            --config-dir <path>          Directory with GameUserSettings.ini / Game.ini / Engine.ini\n\
            --diag-out <jsonl>           Write ark-server-diag/v1 JSONL telemetry\n\
            --net-trace <jsonl>          Write packet/control/replication/RPC JSONL wire trace\n\
-           --no-steam-auth              Accept Goldberg/rig logins without Steam backend auth\n\
+           --steam-auth                 Require a Steam auth ticket at login (default; also -SteamAuth)\n\
+           --no-steam-auth              Accept Goldberg/rig logins without Steam backend auth (explicit opt-in)\n\
            --max-ticks <N>              Run N server ticks then gracefully save & exit\n\
            --tick-hz <Hz>               Target server tick rate (default 30)\n\
            --save-out <file>            Export .ark v9 save on shutdown / SaveWorld\n\
@@ -697,5 +702,32 @@ mod tests {
 
         let cfg = LaunchConfig::parse_args(["TheIsland?listen"]).unwrap();
         assert_eq!(cfg.resolved_state_dir(), None);
+    }
+
+    #[test]
+    fn steam_auth_defaults_on_and_flags_flip_both_ways() {
+        // Secure default: stock Steam ticket admission is on; the
+        // Goldberg/rig bypass is the explicit opt-in.
+        let cfg = LaunchConfig::parse_args(["TheIsland?listen"]).unwrap();
+        assert!(!cfg.no_steam_auth, "default must require Steam ticket auth");
+
+        let cfg = LaunchConfig::parse_args(["TheIsland?listen", "--no-steam-auth"]).unwrap();
+        assert!(cfg.no_steam_auth, "--no-steam-auth opts into Goldberg/rig mode");
+
+        let cfg = LaunchConfig::parse_args(["TheIsland?listen", "-NoSteamAuth"]).unwrap();
+        assert!(cfg.no_steam_auth, "-NoSteamAuth opts into Goldberg/rig mode");
+
+        let cfg = LaunchConfig::parse_args(["TheIsland?listen", "-nosteamauth"]).unwrap();
+        assert!(cfg.no_steam_auth, "-NoSteamAuth matching stays case-insensitive");
+
+        // Last flag wins in both directions (mirrors the stock switch parser).
+        let cfg = LaunchConfig::parse_args(["TheIsland?listen", "--no-steam-auth", "--steam-auth"]).unwrap();
+        assert!(!cfg.no_steam_auth, "--steam-auth after --no-steam-auth re-enables ticket auth");
+
+        let cfg = LaunchConfig::parse_args(["TheIsland?listen", "--steam-auth", "--no-steam-auth"]).unwrap();
+        assert!(cfg.no_steam_auth, "--no-steam-auth after --steam-auth restores Goldberg mode");
+
+        let cfg = LaunchConfig::parse_args(["TheIsland?listen", "-SteamAuth"]).unwrap();
+        assert!(!cfg.no_steam_auth, "-SteamAuth keeps ticket auth on");
     }
 }

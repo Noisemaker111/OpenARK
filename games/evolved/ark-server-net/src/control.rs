@@ -31,7 +31,12 @@
 use crate::bitstream::{BitReader, BitWriter, Guid, UniqueNetIdRepl};
 use crate::netguid::NetworkGuid;
 use crate::packet::{ARK_BUILD_ID, Bunch, CONTROL_CHANNEL_INDEX, ChannelType};
+use crate::steam_master::{
+    INVALID_AUTH_TOKEN, SteamTicketVerdict, SteamTicketVerifier, TIMED_OUT_AUTHENTICATING,
+    VALID_LOGIN_NOT_PROVIDED, parse_auth_token, split_login_client_response,
+};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Stock ASE `GEngineMinNetVersion` (`0x1448AFD34` = `7038` = `0x1B7E`, verified live in `NMT_Upgrade`).
 pub const ARK_ENGINE_MIN_NET_VERSION: i32 = 7038;
@@ -554,6 +559,22 @@ pub struct HandshakeConfig {
     /// ticket verification and synthesize a deterministic fallback SteamID if `UniqueNetIdRepl`
     /// is missing or non-numeric.
     pub no_steam_auth: bool,
+    /// When true (production wiring sets it from `!no_steam_auth`), logins must
+    /// present a stock-shaped `<steamid>|<hex ticket>` auth token that the
+    /// configured [`SteamTicketVerifier`] approves (stock
+    /// `AShooterGameSession::ApproveLogin` + `FOnlineSessionSteam::
+    /// InlineCheckAuthToken`): malformed/ID-mismatched tickets and
+    /// denied/unavailable verdicts reject with `NMT_Failure`
+    /// (`"Invalid authentication token."`); a `Pending` verdict parks the
+    /// login in [`HandshakeState::AwaitingAuth`] until
+    /// [`HandshakeDriver::on_auth_verdict`] or the stock 120 s timeout
+    /// ([`HandshakeDriver::poll_auth_timeout`]). The struct default stays
+    /// `false` so direct-driver unit tests keep historical behavior; the
+    /// server always derives it from the launch `--no-steam-auth` flag.
+    pub require_steam_ticket: bool,
+    /// Steam backend ticket verifier consulted when `require_steam_ticket`
+    /// is set. `None` means no backend is loaded: fail-closed deny.
+    pub ticket_verifier: Option<Arc<dyn SteamTicketVerifier>>,
     /// Optional server join password (checked against `ClientResponse` `<ticket>|||<password>` and `?Password=`).
     pub server_password: Option<String>,
     pub max_players: usize,
@@ -577,6 +598,8 @@ impl Default for HandshakeConfig {
             world_modifier: None,
             battleye_enabled: false,
             no_steam_auth: false,
+            require_steam_ticket: false,
+            ticket_verifier: None,
             server_password: None,
             max_players: 70,
             min_net_speed: ARK_MIN_NET_SPEED,
@@ -602,6 +625,11 @@ impl HandshakeConfig {
 pub enum HandshakeState {
     AwaitingHello,
     AwaitingLogin,
+    /// Steam ticket submitted to the backend and parked (stock
+    /// `CurrentUsersTryingToAuthAndGetLoginLock` entry): no Welcome until
+    /// [`HandshakeDriver::on_auth_verdict`] approves it or
+    /// [`HandshakeDriver::poll_auth_timeout`] fires the 120 s Tick kick.
+    AwaitingAuth,
     AwaitingJoin,
     Joined,
     Rejected,
@@ -635,6 +663,10 @@ pub struct HandshakeDriver {
     pub player_name: String,
     pub options: BTreeMap<String, String>,
     pub net_speed: u32,
+    /// World-time (secs) at which this login parked in `AwaitingAuth`
+    /// (stock `FCurrentLoginAuthCheck::TimeStarted`); set by the server
+    /// poll loop right after the Login message parks the driver.
+    pub auth_started_secs: Option<f64>,
 }
 
 impl HandshakeDriver {
@@ -648,7 +680,111 @@ impl HandshakeDriver {
             player_name: String::new(),
             options: BTreeMap::new(),
             net_speed: 15_000,
+            auth_started_secs: None,
         }
+    }
+
+    /// Stock `UWorld::WelcomePlayer` control-message sequence, emitted when
+    /// a login is approved (immediately, or from
+    /// [`Self::on_auth_verdict`] after a parked inline-auth login completes
+    /// in GameMode Tick).
+    fn welcome_events(&self, cfg: &HandshakeConfig) -> Vec<HandshakeEvent> {
+        let mut out = Vec::new();
+        // 1. `NMT_ActiveEvent (29)`
+        if let Some(ref ev) = cfg.active_event {
+            out.push(HandshakeEvent::SendControl(ControlMessage::ActiveEvent {
+                event_name: ev.clone(),
+            }));
+        }
+        // 2. `NMT_WorldModifier (30)` when configured
+        if let Some(ref wm) = cfg.world_modifier
+            && !wm.is_empty()
+        {
+            out.push(HandshakeEvent::SendControl(ControlMessage::WorldModifier {
+                modifier: wm.clone(),
+            }));
+        }
+        // 3. `NMT_ArkModInfo (20)` per active mod
+        for &(mod_id, mod_guid) in &cfg.active_mods {
+            let mod_name = cfg
+                .mod_names
+                .get(&mod_id)
+                .cloned()
+                .unwrap_or_else(|| format!("Mod_{mod_id}"));
+            out.push(HandshakeEvent::SendControl(ControlMessage::ArkModInfo {
+                mod_name,
+                mod_id,
+                mod_guid,
+            }));
+        }
+        // 4. `NMT_Welcome (1)` (with `?GameModIds=...` when mods are active).
+        let level_name = if cfg.active_mods.is_empty() {
+            cfg.map_name.clone()
+        } else {
+            let ids: Vec<String> = cfg.active_mods.iter().map(|(id, _)| id.to_string()).collect();
+            format!("{}?GameModIds={}", cfg.map_name, ids.join(","))
+        };
+        out.push(HandshakeEvent::SendControl(ControlMessage::Welcome {
+            level_name,
+            game_name: cfg.game_mode.clone(),
+        }));
+        // 5. `NMT_BattlEye (22)` when BattlEye is enabled
+        if cfg.battleye_enabled {
+            out.push(HandshakeEvent::SendControl(ControlMessage::BattlEye {
+                payload: String::new(),
+            }));
+        }
+        out
+    }
+
+    /// Completes a parked inline-auth login, mirroring stock
+    /// `AShooterGameMode::Tick`'s `CurrentUsersTryingToAuthAndGetLoginLock`
+    /// sweep: a successful finished check calls `WelcomePlayer`; a failed
+    /// one sends `NMT_Failure("Invalid authentication token.")` and closes.
+    /// No-op unless the driver is in [`HandshakeState::AwaitingAuth`].
+    pub fn on_auth_verdict(
+        &mut self,
+        cfg: &HandshakeConfig,
+        passed: bool,
+    ) -> Vec<HandshakeEvent> {
+        if self.state != HandshakeState::AwaitingAuth {
+            return Vec::new();
+        }
+        self.auth_started_secs = None;
+        if passed {
+            self.state = HandshakeState::AwaitingJoin;
+            self.welcome_events(cfg)
+        } else {
+            self.state = HandshakeState::Rejected;
+            let reason = INVALID_AUTH_TOKEN.to_string();
+            vec![
+                HandshakeEvent::SendControl(ControlMessage::Failure { error_msg: reason.clone() }),
+                HandshakeEvent::Disconnect { reason },
+            ]
+        }
+    }
+
+    /// Stock 120 s pending-auth timeout from `AShooterGameMode::Tick`:
+    /// `120.0 < now - TimeStarted` sends
+    /// `NMT_Failure("Timed Out Authenticating")` and closes the connection.
+    /// No-op unless parked and past the deadline.
+    pub fn poll_auth_timeout(&mut self, now_secs: f64) -> Vec<HandshakeEvent> {
+        if self.state != HandshakeState::AwaitingAuth {
+            return Vec::new();
+        }
+        let Some(started) = self.auth_started_secs else {
+            return Vec::new();
+        };
+        if now_secs - started <= crate::steam_master::AUTH_PENDING_TIMEOUT_SECS {
+            return Vec::new();
+        }
+        self.auth_started_secs = None;
+        self.state = HandshakeState::Rejected;
+        let reason = TIMED_OUT_AUTHENTICATING.to_string();
+        vec![
+            HandshakeEvent::SendControl(ControlMessage::Failure { error_msg: reason.clone() }),
+            HandshakeEvent::Disconnect { reason },
+        ]
     }
 
     /// Processes one client control message and returns the server's response actions, matching
@@ -761,13 +897,56 @@ impl HandshakeDriver {
                     return out;
                 }
                 let opts = parse_url_options(&request_url);
+                // Steam-auth mode (`--steam-auth` production wiring): stock
+                // `UWorld::NotifyControlMessage` (NMT_Login) stores the
+                // connection `PlayerId` from `UniqueNetIdRepl`, rewrites
+                // `ClientResponse` to `"<PlayerId>|<original>"`, then
+                // `AShooterGameMode::PreLogin` rejects a null UniqueNetId
+                // with "A valid login was not provided." before
+                // `ApproveLogin` ever splits the token. A present but
+                // non-numeric UniqueNetId reaches `InlineCheckAuthToken`,
+                // whose IsValid check fails it inline as an invalid token.
+                let require_steam_ticket = cfg.require_steam_ticket && !cfg.no_steam_auth;
+                let claimed_id = unique_id.as_steam_id();
+                if require_steam_ticket {
+                    let prelogin_error = match unique_id.as_str() {
+                        None => Some(VALID_LOGIN_NOT_PROVIDED),
+                        Some(_) if claimed_id.is_none() => Some(INVALID_AUTH_TOKEN),
+                        Some(_) => None,
+                    };
+                    if let Some(reason) = prelogin_error {
+                        self.state = HandshakeState::Rejected;
+                        out.push(HandshakeEvent::SendControl(ControlMessage::Failure {
+                            error_msg: reason.to_string(),
+                        }));
+                        out.push(HandshakeEvent::Disconnect { reason: reason.to_string() });
+                        return out;
+                    }
+                }
                 if let Some(required_pw) = &cfg.server_password
                     && !required_pw.is_empty()
                 {
-                    // Stock `AShooterGameSession::ApproveLogin` (`0x00d70c08`): `ClientResponse` is
-                    // `<SteamAuthTicketHex>|||<ServerPassword>`. Also accept `?Password=` / `?ServerPassword=`
-                    // URL options for legacy/smoke clients.
-                    let got = extract_login_password(&client_response, &opts);
+                    // Stock `AShooterGameSession::ApproveLogin`: split the
+                    // (rewritten) `ClientResponse` at `"|||"`; the right part
+                    // with leading `|`s stripped is the password. In
+                    // no-steam-auth (rig/Goldberg) mode keep the legacy
+                    // first-pipe extraction on the original response, and in
+                    // both modes accept `?Password=` / `?ServerPassword=` URL
+                    // options for legacy/smoke clients.
+                    let got_owned;
+                    let got: &str = if require_steam_ticket {
+                        let claimed = claimed_id.unwrap_or(0);
+                        let rewritten = format!("{claimed}|{client_response}");
+                        let (_, tail) = split_login_client_response(&rewritten);
+                        if !tail.is_empty() {
+                            got_owned = tail.to_string();
+                            &got_owned
+                        } else {
+                            extract_login_password(&client_response, &opts)
+                        }
+                    } else {
+                        extract_login_password(&client_response, &opts)
+                    };
                     if got.is_empty() {
                         self.state = HandshakeState::Rejected;
                         let reason = "Invalid Server Password(Empty Password Field).".to_string();
@@ -809,55 +988,65 @@ impl HandshakeDriver {
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| format!("Survivor_{}", steam_id % 10000));
                 self.options = opts;
+
+                // Stock inline-auth gate (`ApproveLogin` -> `InlineCheckAuthToken`):
+                // after the password check, the rewritten token
+                // `"<PlayerId>|<hex ticket>"` (password tail already split
+                // off) must parse, match the claimed UniqueNetId, pass the
+                // SteamID validity block, and be approved by the Steam
+                // backend. Shape alone never admits: `Unavailable`/`Denied`
+                // reject fail-closed; `Pending` parks the login (stock
+                // `CurrentUsersTryingToAuthAndGetLoginLock` entry) with no
+                // Welcome until GameMode Tick completes it.
+                if require_steam_ticket {
+                    let claimed = claimed_id.unwrap_or(0);
+                    let rewritten = format!("{claimed}|{client_response}");
+                    let (token, _) = split_login_client_response(&rewritten);
+                    let reject = |state: &mut HandshakeState| {
+                        *state = HandshakeState::Rejected;
+                        vec![
+                            HandshakeEvent::SendControl(ControlMessage::Failure {
+                                error_msg: INVALID_AUTH_TOKEN.to_string(),
+                            }),
+                            HandshakeEvent::Disconnect {
+                                reason: INVALID_AUTH_TOKEN.to_string(),
+                            },
+                        ]
+                    };
+                    match parse_auth_token(token, claimed) {
+                        Err(e) => {
+                            let reason = e.reason().to_string();
+                            self.state = HandshakeState::Rejected;
+                            out.push(HandshakeEvent::SendControl(ControlMessage::Failure {
+                                error_msg: reason.clone(),
+                            }));
+                            out.push(HandshakeEvent::Disconnect { reason });
+                            return out;
+                        }
+                        Ok((_, ticket)) => {
+                            let verdict = cfg
+                                .ticket_verifier
+                                .as_ref()
+                                .map(|v| v.verify(claimed, &ticket))
+                                .unwrap_or(SteamTicketVerdict::Unavailable);
+                            match verdict {
+                                SteamTicketVerdict::Approved => {}
+                                SteamTicketVerdict::Pending => {
+                                    self.state = HandshakeState::AwaitingAuth;
+                                    self.auth_started_secs = None;
+                                    return out;
+                                }
+                                SteamTicketVerdict::Denied | SteamTicketVerdict::Unavailable => {
+                                    out.extend(reject(&mut self.state));
+                                    return out;
+                                }
+                            }
+                        }
+                    }
+                }
+
                 self.state = HandshakeState::AwaitingJoin;
-
-                // Stock `UWorld::WelcomePlayer` (`0x02750410`) exact control-message sequence:
-                // 1. `NMT_ActiveEvent (29)`
-                if let Some(ref ev) = cfg.active_event {
-                    out.push(HandshakeEvent::SendControl(ControlMessage::ActiveEvent {
-                        event_name: ev.clone(),
-                    }));
-                }
-                // 2. `NMT_WorldModifier (30)` when configured
-                if let Some(ref wm) = cfg.world_modifier
-                    && !wm.is_empty()
-                {
-                    out.push(HandshakeEvent::SendControl(ControlMessage::WorldModifier {
-                        modifier: wm.clone(),
-                    }));
-                }
-                // 3. `NMT_ArkModInfo (20)` per active mod
-                for &(mod_id, mod_guid) in &cfg.active_mods {
-                    let mod_name = cfg
-                        .mod_names
-                        .get(&mod_id)
-                        .cloned()
-                        .unwrap_or_else(|| format!("Mod_{mod_id}"));
-                    out.push(HandshakeEvent::SendControl(ControlMessage::ArkModInfo {
-                        mod_name,
-                        mod_id,
-                        mod_guid,
-                    }));
-                }
-
-                // 4. `NMT_Welcome (1)` (with `?GameModIds=...` when mods are active).
-                let level_name = if cfg.active_mods.is_empty() {
-                    cfg.map_name.clone()
-                } else {
-                    let ids: Vec<String> = cfg.active_mods.iter().map(|(id, _)| id.to_string()).collect();
-                    format!("{}?GameModIds={}", cfg.map_name, ids.join(","))
-                };
-                out.push(HandshakeEvent::SendControl(ControlMessage::Welcome {
-                    level_name,
-                    game_name: cfg.game_mode.clone(),
-                }));
-
-                // 5. `NMT_BattlEye (22)` when BattlEye is enabled
-                if cfg.battleye_enabled {
-                    out.push(HandshakeEvent::SendControl(ControlMessage::BattlEye {
-                        payload: String::new(),
-                    }));
-                }
+                out.extend(self.welcome_events(cfg));
             }
             (_, ControlMessage::Netspeed { net_speed }) => {
                 let clamped = net_speed.clamp(cfg.min_net_speed, cfg.max_net_speed) as u32;
@@ -1082,5 +1271,184 @@ mod tests {
             [HandshakeEvent::SpawnPlayerController { steam_id: 76561198012345678, player_name, join_token: 77, net_speed: 50_000, .. }]
                 if player_name == "Jon"
         ));
+    }
+
+    /// Test double mirroring a Steam backend that approves exactly one
+    /// `(steam_id, ticket)` pair (the `GSClientApprove_t` outcome), or parks
+    /// every well-formed ticket when `pending` is set.
+    #[derive(Debug)]
+    struct StaticVerifier {
+        approved: Option<(u64, Vec<u8>)>,
+        pending: bool,
+    }
+
+    impl SteamTicketVerifier for StaticVerifier {
+        fn verify(&self, steam_id: u64, ticket: &[u8]) -> SteamTicketVerdict {
+            if self.pending {
+                return SteamTicketVerdict::Pending;
+            }
+            match &self.approved {
+                Some((id, bytes)) if *id == steam_id && *bytes == ticket => {
+                    SteamTicketVerdict::Approved
+                }
+                _ => SteamTicketVerdict::Denied,
+            }
+        }
+    }
+
+    fn login_after_hello(
+        client_id: i32,
+        cfg: &HandshakeConfig,
+        client_response: &str,
+        unique_id: UniqueNetIdRepl,
+    ) -> (HandshakeDriver, Vec<HandshakeEvent>) {
+        let mut h = HandshakeDriver::new(client_id, 7);
+        let _ = h.on_message(
+            ControlMessage::Hello {
+                is_little_endian: 1,
+                client_info: String::new(),
+                remote_network_version: cfg.network_version,
+                remote_network_features: cfg.network_features,
+                checksum_guid: Guid::ZERO,
+                client_checksum: 0,
+            },
+            cfg,
+            0,
+        );
+        assert_eq!(h.state, HandshakeState::AwaitingLogin);
+        let evs = h.on_message(
+            ControlMessage::Login {
+                client_response: client_response.to_string(),
+                request_url: "TheIsland?Name=TicketTester".into(),
+                unique_id,
+                flags: 0,
+            },
+            cfg,
+            0,
+        );
+        (h, evs)
+    }
+
+    #[test]
+    fn steam_auth_gate_rejects_goldberg_and_fake_tickets_and_parks_pending() {
+        let claimed: u64 = 76561198000000101;
+        let url_id = UniqueNetIdRepl::steam(claimed);
+        let ticket_bytes = vec![0xcd_u8; 64];
+        let ticket_hex = "cd".repeat(64);
+        let good_response = format!("{ticket_hex}"); // client sends raw hex; server rewrites to <id>|<hex>
+        let secure = HandshakeConfig {
+            no_steam_auth: false,
+            require_steam_ticket: true,
+            ticket_verifier: Some(Arc::new(StaticVerifier {
+                approved: Some((claimed, ticket_bytes.clone())),
+                pending: false,
+            })),
+            ..Default::default()
+        };
+
+        // Goldberg/rig shapes reject: placeholder "OK", empty, missing
+        // UniqueNetId, and non-numeric UniqueNetId.
+        for bad in ["OK", "", "|||"] {
+            let (h, evs) = login_after_hello(1, &secure, bad, url_id.clone());
+            assert_eq!(h.state, HandshakeState::Rejected, "response {bad:?} must reject");
+            assert!(evs.iter().any(|e| matches!(
+                e,
+                HandshakeEvent::SendControl(ControlMessage::Failure { error_msg })
+                    if error_msg == INVALID_AUTH_TOKEN
+            )));
+            assert!(!evs.iter().any(|e| matches!(e, HandshakeEvent::SendControl(ControlMessage::Welcome { .. }))));
+        }
+        let (h, evs) = login_after_hello(2, &secure, "OK", UniqueNetIdRepl(None));
+        assert_eq!(h.state, HandshakeState::Rejected);
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            HandshakeEvent::SendControl(ControlMessage::Failure { error_msg })
+                if error_msg == VALID_LOGIN_NOT_PROVIDED
+        )));
+        let (h, evs) = login_after_hello(3, &secure, &good_response, UniqueNetIdRepl(Some("notanumber".into())));
+        assert_eq!(h.state, HandshakeState::Rejected);
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            HandshakeEvent::SendControl(ControlMessage::Failure { error_msg })
+                if error_msg == INVALID_AUTH_TOKEN
+        )));
+
+        // Well-formed hex the backend denies (fake ticket) rejects — shape
+        // alone never admits.
+        let (h, _) = login_after_hello(4, &secure, &"ef".repeat(64), url_id.clone());
+        assert_eq!(h.state, HandshakeState::Rejected);
+
+        // Token whose embedded ID is not the claimed UniqueNetId rejects
+        // before the backend (client pre-pends its own id in the response).
+        let (h, _) = login_after_hello(
+            5,
+            &secure,
+            &format!("76561198000000999|{ticket_hex}"),
+            url_id.clone(),
+        );
+        assert_eq!(h.state, HandshakeState::Rejected);
+
+        // Backend-approved ticket admits and Welcomes.
+        let (h, evs) = login_after_hello(6, &secure, &good_response, url_id.clone());
+        assert_eq!(h.state, HandshakeState::AwaitingJoin);
+        assert!(evs.iter().any(|e| matches!(e, HandshakeEvent::SendControl(ControlMessage::Welcome { .. }))));
+
+        // No backend loaded: fail-closed deny even for a well-formed ticket.
+        let no_backend = HandshakeConfig {
+            no_steam_auth: false,
+            require_steam_ticket: true,
+            ticket_verifier: None,
+            ..Default::default()
+        };
+        let (h, _) = login_after_hello(7, &no_backend, &good_response, url_id.clone());
+        assert_eq!(h.state, HandshakeState::Rejected);
+
+        // Pending verdict parks without Welcome; stock Tick completion
+        // approves (Welcome) or denies (InvalidAuthToken), and the 120 s
+        // timeout kicks with "Timed Out Authenticating".
+        let pending_cfg = HandshakeConfig {
+            no_steam_auth: false,
+            require_steam_ticket: true,
+            ticket_verifier: Some(Arc::new(StaticVerifier { approved: None, pending: true })),
+            ..Default::default()
+        };
+        let (mut h, evs) = login_after_hello(8, &pending_cfg, &good_response, url_id.clone());
+        assert_eq!(h.state, HandshakeState::AwaitingAuth);
+        assert!(!evs.iter().any(|e| matches!(e, HandshakeEvent::SendControl(ControlMessage::Welcome { .. }))));
+        h.auth_started_secs = Some(100.0);
+        assert!(h.poll_auth_timeout(150.0).is_empty(), "within 120 s stock timeout");
+        let evs = h.on_auth_verdict(&pending_cfg, true);
+        assert_eq!(h.state, HandshakeState::AwaitingJoin);
+        assert!(evs.iter().any(|e| matches!(e, HandshakeEvent::SendControl(ControlMessage::Welcome { .. }))));
+
+        let (mut h, _) = login_after_hello(9, &pending_cfg, &good_response, url_id.clone());
+        let evs = h.on_auth_verdict(&pending_cfg, false);
+        assert_eq!(h.state, HandshakeState::Rejected);
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            HandshakeEvent::SendControl(ControlMessage::Failure { error_msg })
+                if error_msg == INVALID_AUTH_TOKEN
+        )));
+
+        let (mut h, _) = login_after_hello(10, &pending_cfg, &good_response, url_id.clone());
+        h.auth_started_secs = Some(0.0);
+        let evs = h.poll_auth_timeout(121.0);
+        assert_eq!(h.state, HandshakeState::Rejected);
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            HandshakeEvent::SendControl(ControlMessage::Failure { error_msg })
+                if error_msg == TIMED_OUT_AUTHENTICATING
+        )));
+
+        // Goldberg/rig mode: no ticket demanded, missing UniqueNetId
+        // synthesizes the historical fallback ID.
+        let goldberg = HandshakeConfig {
+            no_steam_auth: true,
+            require_steam_ticket: false,
+            ..Default::default()
+        };
+        let (h, evs) = login_after_hello(11, &goldberg, "OK", UniqueNetIdRepl(None));
+        assert_eq!(h.state, HandshakeState::AwaitingJoin, "Goldberg login must accept as before");
+        assert!(evs.iter().any(|e| matches!(e, HandshakeEvent::SendControl(ControlMessage::Welcome { .. }))));
     }
 }

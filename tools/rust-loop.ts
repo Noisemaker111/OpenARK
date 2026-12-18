@@ -289,6 +289,9 @@ export function serverArgs(opts: ServeOpts, paths: ServerPaths): string[] {
     `-QueryPort=${opts.queryPort}`,
     `-RCONPort=${opts.rconPort}`,
     "-NoBattlEye",
+    // Explicit Goldberg opt-in: the rig client presents no Steam ticket.
+    // (Secure default is Steam ticket admission; see ark-server cli.rs.)
+    "--no-steam-auth",
   ];
   if (paths.contentDir) args.push(`--content-dir=${paths.contentDir}`);
   if (opts.mods) args.push(`-ActiveMods=${opts.mods}`);

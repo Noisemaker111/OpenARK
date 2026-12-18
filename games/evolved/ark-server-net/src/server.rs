@@ -148,6 +148,11 @@ pub struct ClientSession {
     pub player_state_guid: Option<NetworkGuid>,
     pub pawn_guid: Option<NetworkGuid>,
     pub acknowledged_pawn_guid: Option<NetworkGuid>,
+    /// Stock `APlayerController::bAcknowledgedClientReceivedActor`: set when
+    /// the client sends `ServerReceivedPlayerControllerAck` (it received its
+    /// PlayerController actor). Until then stock `IsNetRelevantFor` returns
+    /// false for this viewer (see `relevancy::Viewer`).
+    pub client_received_actor_ack: bool,
     pub loaded_world_package: Option<String>,
     /// True when this peer initiated with ARK's 156-byte raw-UDP pre-connection packet
     /// (`UIpNetDriver::TickDispatch`), enabling strict stock BuildId/ProjectID validation.
@@ -174,6 +179,7 @@ impl ClientSession {
             player_state_guid: None,
             pawn_guid: None,
             acknowledged_pawn_guid: None,
+            client_received_actor_ack: false,
             loaded_world_package: None,
             strict_ark_hello: false,
             pending_packet_exports: Vec::new(),
@@ -199,6 +205,7 @@ impl ClientSession {
             player_state_guid: None,
             pawn_guid: None,
             acknowledged_pawn_guid: None,
+            client_received_actor_ack: false,
             loaded_world_package: None,
             strict_ark_hello: true,
             pending_packet_exports: Vec::new(),
@@ -2537,6 +2544,83 @@ impl DedicatedNetServer {
         let actor_metas: Vec<NetActorMeta> = self.actors.values().map(|a| a.meta.clone()).collect();
         let client_ids: Vec<u32> = self.clients.keys().copied().collect();
         let mut outgoing = Vec::new();
+
+        // Stock `AShooterGameMode::Tick` inline-auth completion sweep: for
+        // each parked login (`AwaitingAuth`), a completed backend verdict
+        // either Welcomes the player or kicks it with
+        // "Invalid authentication token."; an unfinished check older than
+        // 120 s is kicked with "Timed Out Authenticating".
+        {
+            let pending: Vec<u32> = self
+                .clients
+                .iter()
+                .filter(|(_, c)| c.handshake.state == HandshakeState::AwaitingAuth)
+                .map(|(&cid, _)| cid)
+                .collect();
+            for cid in pending {
+                let hs_events = {
+                    let client = match self.clients.get_mut(&cid) {
+                        Some(c) => c,
+                        None => continue,
+                    };
+                    if client.handshake.auth_started_secs.is_none() {
+                        client.handshake.auth_started_secs = Some(now_secs);
+                    }
+                    let verdict = client
+                        .handshake
+                        .steam_id
+                        .and_then(|sid| self.config.ticket_verifier.as_ref().and_then(|v| v.take_verdict(sid)));
+                    match verdict {
+                        Some(passed) => {
+                            let cfg = self.config.clone();
+                            client.handshake.on_auth_verdict(&cfg, passed)
+                        }
+                        None => client.handshake.poll_auth_timeout(now_secs),
+                    }
+                };
+                if hs_events.is_empty() {
+                    continue;
+                }
+                let mut disconnect = false;
+                if let Some(client) = self.clients.get_mut(&cid) {
+                    for ev in &hs_events {
+                        match ev {
+                            HandshakeEvent::SendControl(reply) => {
+                                client.conn.send_bunch(reply.to_bunch(false))?;
+                            }
+                            HandshakeEvent::Disconnect { .. } => disconnect = true,
+                            _ => {}
+                        }
+                    }
+                }
+                let peer = self.clients.get(&cid).map(|c| c.addr);
+                let flushed = match self.clients.get_mut(&cid) {
+                    Some(client) => {
+                        let mut pkts = client.conn.flush_net(now_secs);
+                        if disconnect {
+                            let _ = client.conn.close_channel(CONTROL_CHANNEL_INDEX, false);
+                            pkts.extend(client.conn.flush_net(now_secs));
+                        }
+                        pkts
+                    }
+                    None => Vec::new(),
+                };
+                if let Some(peer) = peer {
+                    for (_pid, pkt) in flushed {
+                        outgoing.push((peer, pkt));
+                    }
+                }
+                if disconnect {
+                    if let Some(client) = self.clients.remove(&cid) {
+                        self.addr_to_client.remove(&client.addr);
+                    }
+                    self.scheduler.remove_connection(cid);
+                    if let Some(peer) = peer {
+                        self.sns.remove_peer(&peer);
+                    }
+                }
+            }
+        }
 
         for cid in client_ids {
             let (is_joined, viewer, open_guids, bit_budget, peer) = {
