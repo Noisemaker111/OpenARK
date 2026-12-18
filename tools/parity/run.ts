@@ -8,7 +8,7 @@
 //   openark parity wait <id>                 follows a run to its end, collects it, ends with one PARITY line
 //   openark parity collect <id>              copies a finished run's records into tools/parity/records/
 //   openark parity down <id>                 stops a run; its testmaps are torn down and CPU pins released
-//   openark parity diff <a.jsonl> <b.jsonl>  compare two probe files
+//   openark parity diff [--exact] <a.jsonl> <b.jsonl>  compare probes or check every Rust sample for drift
 //   openark parity explain <report> [--diag <jsonl>] [--json]  group Stock-vs-Rust diffs by subsystem
 //   openark parity gate [--release]          the check.ts / app-release gate
 // A run: this PC resolves the cases, hashes the code they cover and builds this checkout's arkfix +
@@ -28,6 +28,7 @@ import { compare, verdictTable } from "./diff.ts";
 import { gateText, parityGate } from "./gate.ts";
 import { codeHash, HASH_V } from "./ledger.ts";
 import { parityExplain } from "./parity.ts";
+import { exactProbeDiff } from "./exact.ts";
 import { parseProbe } from "./probe.ts";
 import { boxStatus, type CollectResult, collect, collected, down, follow, launch, OUT, owner, parityBuildEnv, selectParityHost } from "./remote.ts";
 import {
@@ -648,6 +649,14 @@ async function main(argv: string[]) {
     console.log((await down(rest[0])).trim());
     return;
   }
+  if (sub === "diff" && rest.includes("--exact")) {
+    const files = rest.filter(x => x !== "--exact");
+    if (files.length !== 2) throw Error("openark parity diff --exact <first.jsonl> <second.jsonl>");
+    const read = (file: string) => readFileSync(resolve(import.meta.dir, "../..", file), "utf8");
+    const result = exactProbeDiff(read(files[0]!), read(files[1]!));
+    console.log(JSON.stringify(result, null, 2));
+    process.exit(Object.keys(result.changes).length ? 1 : 0);
+  }
   if (sub === "diff") {
     const v = compare(parseProbe(readFileSync(rest[0]!, "utf8")), parseProbe(readFileSync(rest[1]!, "utf8")));
     console.log(verdictTable(v));
@@ -662,7 +671,7 @@ async function main(argv: string[]) {
     process.exit(g.errors.length ? 1 : 0);
   }
   throw new Error(
-    "usage: openark parity list | run [<case>...] [--engine-b cpp|rust] [--map M | --maps M,M,...] [--mods id,id|none] [--empty S] [--route S] [--seed N] [--libs D] [--rust-bin P] [--report-out P] [--host H] [--keep] [--background] [--save-stock-baseline DIR] [--against-baseline DIR [--fast-rust]] | status [<id>] | wait <id> | collect <id> | down <id> | diff <a> <b> | explain <report-or-dir> [--diag <jsonl>] [--json] | gate [--release]",
+    "usage: openark parity list | run [<case>...] [--engine-b cpp|rust] [--map M | --maps M,M,...] [--mods id,id|none] [--empty S] [--route S] [--seed N] [--libs D] [--rust-bin P] [--report-out P] [--host H] [--keep] [--background] [--save-stock-baseline DIR] [--against-baseline DIR [--fast-rust]] | status [<id>] | wait <id> | collect <id> | down <id> | diff [--exact] <a> <b> | explain <report-or-dir> [--diag <jsonl>] [--json] | gate [--release]",
   );
 }
 
