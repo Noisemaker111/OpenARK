@@ -306,6 +306,7 @@ export interface RustStdoutSummary {
 }
 
 export interface RustMeasureParsed {
+  timedOut: boolean;
   hz: number;
   t0: number | null;
   tEnd: number | null;
@@ -720,7 +721,9 @@ export function rustServerArgs(o: RustLaunchOpts): string[] {
 export function rustMeasureScript(o: RustLaunchOpts): string {
   const args = rustServerArgs(o).map(shQuote).join(" ");
   const unit = `ark-test-${o.unitName}.service`;
-  const timeoutS = o.emptySecs + o.routeSecs + 180;
+  // The probe advances in simulation ticks. A loaded Island measured 70 ms/tick
+  // at a requested 30 Hz. Allow 3x real time plus boot, inside the unit hard stop.
+  const timeoutS = Math.min(RUST_UNIT_RUNTIME_MAX_SEC - 15, 3 * (o.emptySecs + o.routeSecs) + 180);
   const runSh = `#!/bin/bash
 set -euo pipefail
 echo $$ > ${shQuote(`${o.workDir}/child.pid`)}
@@ -863,6 +866,7 @@ export function parseRustMeasure(out: string): RustMeasureParsed {
     hz,
     t0: t0Match ? Number(t0Match[1]) : null,
     tEnd: tEndMatch ? Number(tEndMatch[1]) : null,
+    timedOut: /^RUST_TIMEOUT\r?$/m.test(out.split("@@STDOUT", 1)[0]!),
     exitCode: exitMatch ? Number(exitMatch[1]) : 1,
     cgroupCpuNs: cnsMatch ? Number(cnsMatch[1]) : null,
     cgroupMemPeakBytes: mpkMatch ? Number(mpkMatch[1]) : null,
@@ -889,6 +893,15 @@ function nearestSample(samples: RustProcSample[], targetT: number): RustProcSamp
     }
   }
   return best;
+}
+
+/** systemd can report a clean exit after the watchdog stops a partial run. */
+export function checkRustCompletion(v: ParityVerdict, measurement: RustMeasureParsed, expectedTicks?: number): ParityVerdict {
+  const problem = measurement.timedOut ? "Rust world measurement timed out"
+    : measurement.exitCode !== 0 ? "Rust world measurement exited " + measurement.exitCode
+    : expectedTicks !== undefined && measurement.summary.ticks !== expectedTicks
+      ? "Rust completed " + (measurement.summary.ticks ?? "unknown") + " of " + expectedTicks + " ticks" : null;
+  return problem ? { ...v, pass: false, problems: [...v.problems, problem] } : v;
 }
 
 /** Derives `Resources` + `Boot` + peak RSS for Side B (`ark-server`) from `parseRustMeasure`. */
@@ -1241,7 +1254,7 @@ export async function runBaselineReplayPlan(plan: ParityRunPlan, dir: string, ex
     }
     const pa = parseProbe(baseline.stock_trace_jsonl);
     const pb = parseProbe(mB.parityJsonl);
-    const v = compare(pa, pb);
+    const v = checkRustCompletion(compare(pa, pb), mB, (o.empty + o.route) * (baseline.tick_hz || rust.tick_hz || c.b.tick || STOCK_TICK));
     const sa = baseline.side_a ?? {};
     const resA: Resources = {
       cpu_pct_empty: sa.cpu_pct_empty ?? null,
@@ -1437,7 +1450,7 @@ echo "ACTIVE_MODS $mods"
 
     const pa = parseProbe(mA.files.A ?? "");
     const pb = parseProbe(mB.parityJsonl);
-    const v = compare(pa, pb);
+    const v = checkRustCompletion(compare(pa, pb), mB, (o.empty + o.route) * (rust.tick_hz || c.b.tick || STOCK_TICK));
     if (mA.notes.length) {
       v.problems.push(`Side A probe rows missing: ${mA.notes.join(", ")}`);
       v.pass = false;
@@ -1495,7 +1508,7 @@ echo "ACTIVE_MODS $mods"
       metrics: v.metrics,
     };
 
-    const unexpected: string[] = [];
+    const unexpected: string[] = [...v.problems];
     if (c.expect !== "measure" && (c.expect === "pass") !== v.pass) {
       unexpected.push(`${c.id} should ${c.expect}`);
     }

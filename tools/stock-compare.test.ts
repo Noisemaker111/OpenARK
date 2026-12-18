@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareEvidence, inspectTrace, main, prefix, reviewEvidence, serverReceipt } from "./stock-compare.ts";
+import { compareEvidence, inspectTrace, main, prefix, repeatGaps, reviewEvidence, serverReceipt } from "./stock-compare.ts";
 
 test("review preserves actor changes and duplicate occurrences even with equal totals", () => {
   const trace = inspectTrace(session([1]));
@@ -90,8 +90,11 @@ test("input comparison follows a persistent dino across connection IDs and check
 });
 
 test("a missing server request or multiple client streams prevent a complete receipt", () => {
-  const trace = inspectTrace(session([1]));
-  const row = JSON.stringify({dir:"in",kind:"rpc",peer:"a",name:"Controller::ServerRequestActorItems"});
+  const trace = inspectTrace(session([1]).replace('"kind":"rpc"','"kind":"rpc","actor_guid":2,"guid":3'));
+  const row = JSON.stringify({dir:"in",kind:"rpc",peer:"a",name:"Controller::ServerRequestActorItems",detail:"idx=5 actor=2 target=3 args=1"});
+  for (const invalid of ["actor=7 target=3 args=1","actor=2 target=4 args=1","actor=2 target=3 args=0",""]) {
+    expect(serverReceipt(row.replace("actor=2 target=3 args=1",invalid),trace)).toMatchObject({complete:false,matched:1,routed:0,firstRouteMismatch:0});
+  }
   expect(serverReceipt(row, trace).complete).toBe(true);
   expect(serverReceipt("", trace).complete).toBe(false);
   expect(serverReceipt(row+"\n"+row.replace('"a"','"b"'), trace).complete).toBe(false);
@@ -111,4 +114,25 @@ test("structure link evidence distinguishes changed IDs from changed neighbors",
   expect(report.differences).toHaveLength(5);
   rows.push(change("StructureID",3,"200","5"));
   expect(reviewEvidence(compareEvidence(trace,trace,rows)).structureLinks.unresolved).toBe(3);
+});
+
+test("stock repeat requires independent raw traffic bound to matching starting state", () => {
+  const trace = (hex:string,t_ms:number) => inspectTrace(JSON.stringify({kind:"datagram",dir:"C2S",hex,t_ms})+"\n"+session([1]));
+  const a=trace("01",0), b=trace("02",1);
+  const x="a".repeat(64), y="b".repeat(64);
+  const first={captureSha256:x,saveSha256:x,configSha256:x,buildSha256:x,scenarioSha256:x};
+  const second={...first,captureSha256:y};
+  expect(repeatGaps(a,b,[first,second],[x,y])).toEqual([]);
+  expect(repeatGaps(a,trace("01",4),[first,second],[x,y])).toContain("same packet stream supplied twice");
+  expect(repeatGaps(a,b,[first,{...second,saveSha256:y}],[x,y])).toContain("missing or different saveSha256");
+  expect(repeatGaps(a,b,[first,second],[x,x])).toContain("capture hash does not match fixture");
+  expect(repeatGaps(a,inspectTrace(session([1])))).toHaveLength(2);
+});
+
+test("startup counts only RPCs before the first opposing RPC", () => {
+  const events=["S2C","S2C","C2S","S2C"].map((dir,i)=>JSON.stringify({t_ms:i,dir,kind:"rpc",name:"rpc"+i}));
+  expect(inspectTrace(events.join("\n")).coverage.startup).toEqual({
+    firstRequest:"rpc2",firstReply:"rpc0",requestsBeforeReply:0,repliesBeforeRequest:2,
+  });
+  expect(() => main(["--stock","a","--repeat","b","--clone","save"])).toThrow();
 });

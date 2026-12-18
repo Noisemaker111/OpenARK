@@ -1,19 +1,25 @@
 // Recorded stock vs Rust. Raw captures are decoded by the same build before comparison.
 // A packet replay can fail at a session challenge. Never infer playability from sent input.
-import { statSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { readState } from "./rust-loop.ts";
+import { compareStructureSites } from "./structure-evidence.ts";
+import { statSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { readState, scratchDir, type LoopState } from "./rust-loop.ts";
 import { verifiedClonePort } from "./accept/identity.ts";
 
 const root = resolve(import.meta.dir, "..");
-const usage = "openark stock-compare --stock <trace.jsonl> (--rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port> | --clone <backup.ark> [--map TheIsland]) [--out <directory>] [--rig3]\nopenark stock-compare review <run-dir> [--against <baseline-dir>] [--focus <text>] [--json]";
+const usage = "openark stock-compare fixture <capture> <starting-save> <config-bundle> <server-build> <scenario> <new-manifest>\nopenark stock-compare --stock <trace.jsonl> (--repeat <second-stock.jsonl> [--fixture-a <manifest> --fixture-b <manifest>] | --rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port> | --clone <backup.ark> [--map TheIsland]) [--out <directory>] [--rig3]\nopenark stock-compare review <run-dir> [--against <baseline-dir>] [--focus <text>] [--json]";
 type Event = { t_ms: number; dir: string; kind: string; name?: string; class?: string; target?: string; guid?: number; actor_guid?: number; actor?: string; args?: unknown; props?: Record<string, unknown>; detail?: string; hex?: string };
 type Difference = { kind: string; dir: string; name: string; identity: string; stock?: string | null; rust?: string | null };
 type Trace = ReturnType<typeof inspectTrace>;
 
 export function inspectTrace(text: string) {
   const inputs: string[] = [];
+  const packets = new Bun.CryptoHasher("sha256");
+  const startup: {firstRequest?: string; firstReply?: string; requestsBeforeReply:number; repliesBeforeRequest:number} = {
+    requestsBeforeReply:0, repliesBeforeRequest:0,
+  };
   const requests: number[] = [];
+  const routing: {actor?:number; target?:number; args:number}[] = [];
   const responses: string[] = [];
   const changes = new Map<string, { value: string; ms: number }[]>();
   const ids = new Map<number, string>();
@@ -50,6 +56,7 @@ export function inspectTrace(text: string) {
     const ms = e.t_ms - start;
     if (e.kind === "datagram") {
       if (!e.hex || !/^(?:[0-9a-f]{2})+$/i.test(e.hex)) throw Error("Invalid packet at line " + (line + 1));
+      packets.update(e.dir+":"+e.hex.toLowerCase()+"\n");
       datagrams++;
       if (e.dir === "C2S") sends++;
     }
@@ -62,7 +69,10 @@ export function inspectTrace(text: string) {
       if (e.dir === "C2S") undecodedInputs++;
     }
     if (e.kind === "rpc" && e.dir === "C2S" && e.name) {
+      startup.firstRequest ??= e.name;
+      if (!startup.firstReply) startup.requestsBeforeReply++;
       requests.push(line);
+      routing.push({actor:e.actor_guid,target:e.guid,args:Object.keys(e.args ?? {}).length});
       // Resolve object arguments at the time of the request. Static exports
       // and inline references encode the same outer chain in different forms.
       const inline = e.detail?.match(/^inline:([^;]+)/)?.[1]?.split(",") ?? [];
@@ -108,6 +118,8 @@ export function inspectTrace(text: string) {
       }
     }
     if (e.kind === "rpc" && e.name) {
+      startup.firstReply ??= e.name;
+      if (!startup.firstRequest) startup.repliesBeforeRequest++;
       replies++;
       responses.push(JSON.stringify([ids.get(e.guid ?? -1) ?? e.target, e.name, e.args]));
     }
@@ -137,7 +149,7 @@ export function inspectTrace(text: string) {
       changes.set(key, seq);
     }
   }
-  return { inputs, requests, responses, changes, coverage: { datagrams, sends, spawns, firstSpawnMs, fields, replies, unknown, undecodedInputs,
+  return { inputs, requests, routing, responses, changes, coverage: { startup, packetDigest:datagrams ? packets.digest("hex") : undefined, datagrams, sends, spawns, firstSpawnMs, fields, replies, unknown, undecodedInputs,
     ambiguousSites: [...structureSites].filter(([,guids])=>guids.size>1).map(([site,guids])=>({site,actors:guids.size})),
     decoderErrors: [...errors].map(([reason, stats]) => ({reason,...stats})).sort((a,b)=>b.count-a.count),
     decodedRequests: inputs.length, actions: Object.fromEntries(actions) } };
@@ -217,21 +229,30 @@ export function compareEvidence(stock: Trace, rust: Trace, differences: Differen
 
 export function serverReceipt(text:string, sent:Trace) {
   const received:string[] = [];
+  let routed = 0;
+  let firstRouteMismatch: number | undefined;
   const peers = new Set<string>();
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     const e = JSON.parse(line);
     if (e.dir !== "in" || e.kind !== "rpc") continue;
+    if (typeof e.peer !== "string" || !e.peer) throw Error("Server RPC missing peer");
     peers.add(e.peer);
+    // Compare within the replay session. Stock GUIDs belong to a different connection.
+    const route = sent.routing[received.length];
+    const m = e.detail?.match(/(?:^| )actor=(\d+) target=(\d+) args=(\d+)(?: |$)/);
+    if (route && m && route.actor === Number(m[1]) && route.target === Number(m[2]) && route.args === Number(m[3]))
+      routed++;
+    else firstRouteMismatch ??= received.length;
     received.push(e.name.split("::").at(-1));
   }
   const first = sent.inputs.findIndex((input,i) => JSON.parse(input)[1] !== received[i]);
   const matched = first < 0 ? sent.inputs.length : first;
-  return { received:received.length, sent:sent.inputs.length, matched, peers:peers.size,
-    complete: peers.size === 1 && matched === sent.inputs.length && matched === received.length };
+  return { received:received.length, sent:sent.inputs.length, matched, routed, firstRouteMismatch, peers:peers.size,
+    complete: peers.size === 1 && routed === sent.inputs.length && matched === sent.inputs.length && matched === received.length };
 }
 
-type Report = ReturnType<typeof compareEvidence> & { receipt?: ReturnType<typeof serverReceipt>; itemEvidence?:Record<string,number> };
+type Report = ReturnType<typeof compareEvidence> & { structureSites?: ReturnType<typeof compareStructureSites>; cloneFixture?: LoopState["fixture"]; comparison?: "stock-vs-stock" | "stock-vs-rust"; receipt?: ReturnType<typeof serverReceipt>; itemEvidence?:Record<string,number> };
 
 /** Preserve multiplicity. Changes on two actors can cancel out in a count by name. */
 export function reviewEvidence(current: Report, baseline?: Report, focus = "") {
@@ -270,13 +291,17 @@ export function reviewEvidence(current: Report, baseline?: Report, focus = "") {
     groups.set(name,g);
   }
   const gaps = [...current.gaps];
+  if (baseline && (current.cloneFixture || baseline.cloneFixture) && current.cloneFixture?.sha256 !== baseline.cloneFixture?.sha256)
+    gaps.push("different or unverified clone saves and profiles");
   if (baseline && (baseline.firstInputMismatch || current.firstInputMismatch ||
       baseline.matchingPrefix !== current.matchingPrefix)) gaps.push("unequal request coverage");
   if (baseline && (!baseline.receipt?.complete || !current.receipt?.complete)) gaps.push("server receipt unverified");
   const matches = (s:string) => s.toLowerCase().includes(focus.toLowerCase());
-  return { status: gaps.length ? "inconclusive" : current.status, gaps, prefix: current.matchingPrefix,
+  return { comparison:current.comparison ?? "stock-vs-rust", startup:[current.stock.startup,current.rust.startup],
+    status: gaps.length ? "inconclusive" : current.status, gaps, prefix: current.matchingPrefix,
     itemEvidence: current.itemEvidence,
-    structureLinks: structureLinkEvidence(current.differences),
+    structureSites: current.structureSites,
+    structureLinks: current.structureSites?.slots ?? structureLinkEvidence(current.differences),
     errors: {stock: current.stock.decoderErrors?.filter(e=>matches(e.reason)), rust: current.rust.decoderErrors?.filter(e=>matches(e.reason))},
     firstInput: current.firstInputMismatch, firstReply: current.firstResponseMismatch,
     unknown: {stock: current.stock.unknown, rust: current.rust.unknown},
@@ -302,17 +327,21 @@ function review(args: string[]) {
     const digest = (path: string) => new Bun.CryptoHasher("sha256").update(readFileSync(resolve(root,path,"stock.decoded.jsonl"))).digest("hex");
     if (digest(dir) !== digest(against)) throw Error("Stock evidence differs. Re-decode both runs against the same capture.");
   }
-  const r = reviewEvidence(read(dir), against ? read(against) : undefined, focus);
+  const report = read(dir), prior = against ? read(against) : undefined;
+  if (prior && (report.comparison ?? "stock-vs-rust") !== (prior.comparison ?? "stock-vs-rust"))
+    throw Error("Cannot compare a stock repeat to a Rust regression run");
+  const r = reviewEvidence(report, prior, focus);
   if (json) console.log(JSON.stringify(r));
   else {
-    console.log(r.status, r.prefix, "matching requests,", r.total, "differences,", r.histories, "field histories");
+    console.log(r.comparison, r.status, r.prefix, "matching requests,", r.total, "differences,", r.histories, "field histories");
     for (const gap of r.gaps) console.log(" ",gap);
     for (const [side,errors] of Object.entries(r.errors)) {
-      for (const e of errors?.slice(0,3) ?? []) console.log(side+".decoded.jsonl:"+e.firstLine, e.count, e.reason);
+      for (const e of errors?.slice(0,3) ?? []) console.log((side==="rust" && r.comparison==="stock-vs-stock" ? "stock-repeat" : side)+".decoded.jsonl:"+e.firstLine, e.count, e.reason);
     }
+    if (r.startup.every(Boolean)) console.log("Startup",...r.startup);
     console.log("First input mismatch", r.firstInput, "first response mismatch", r.firstReply);
     if (r.itemEvidence && (!focus || /item/i.test(focus))) console.log("Inventory by item ID",r.itemEvidence);
-    if (!focus || /structure/i.test(focus)) console.log("Structure link differences by neighbor",r.structureLinks);
+    if (!focus || /structure/i.test(focus)) console.log(r.structureSites ? "All paired structure sites" : "Structure link differences by neighbor",r.structureSites ?? r.structureLinks);
     if (against) console.log(r.groups.reduce((n,g)=>n+g.repeated,0),"exact repeats in selected groups");
     for (const g of r.groups.slice(0,12)) console.log(g.count, against ? "(+"+g.added+" / -"+g.removed+", "+g.changed+" changed)" : "", g.name, g.sample.identity);
     if (focus && r.groups.length) console.log("Example", JSON.stringify(r.groups[0]!.sample).slice(0,1200));
@@ -321,20 +350,55 @@ function review(args: string[]) {
   return r.status === "inconclusive" ? 2 : r.status === "observed-match" ? 0 : 1;
 }
 
+// Bind the bytes of each capture to its independently recorded starting state.
+// Never infer a shared fixture from two filenames or matching request counts.
+type Fixture = {captureSha256:string; saveSha256:string; configSha256:string; buildSha256:string; scenarioSha256:string};
+export function repeatGaps(a:Trace,b:Trace, manifests?:[Fixture,Fixture], hashes?:[string,string]) {
+  const gaps:string[] = [];
+  if (!a.coverage.packetDigest || !b.coverage.packetDigest) gaps.push("both stock runs require raw datagrams");
+  else if (a.coverage.packetDigest === b.coverage.packetDigest) gaps.push("same packet stream supplied twice");
+  if (!manifests || !hashes) gaps.push("unverified stock fixtures");
+  else {
+    const valid = (s:unknown) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+    if (manifests.some((m,i)=>!valid(m.captureSha256) || m.captureSha256 !== hashes[i]))
+      gaps.push("capture hash does not match fixture");
+    for (const key of ["saveSha256","configSha256","buildSha256","scenarioSha256"] as const) {
+      if (!valid(manifests[0][key]) || manifests[0][key] !== manifests[1][key]) gaps.push("missing or different "+key);
+    }
+  }
+  return gaps;
+}
+
 export function main(args: string[]) {
   if (args.includes("--help")) { console.log(usage); return 0; }
   if (args[0] === "review") return review(args.slice(1));
+  if (args[0] === "fixture") {
+    if (args.length !== 7) throw Error(usage);
+    const digest = (file:string) => {
+      const data = readFileSync(resolve(root,file));
+      if (!data.length) throw Error("Empty fixture input");
+      return new Bun.CryptoHasher("sha256").update(data).digest("hex");
+    };
+    // Only persist digests. Config bundles and server paths may contain secrets.
+    const fixture: Fixture = {captureSha256:digest(args[1]!),saveSha256:digest(args[2]!),
+      configSha256:digest(args[3]!),buildSha256:digest(args[4]!),scenarioSha256:digest(args[5]!)};
+    writeFileSync(resolve(root,args[6]!),JSON.stringify(fixture,null,2)+"\n",{flag:"wx"});
+    return 0;
+  }
   const rig3 = args.includes("--rig3");
   args = args.filter(arg => arg !== "--rig3");
   const opts = new Map<string, string>();
   for (let i = 0; i < args.length; i += 2) {
     const k = args[i]!, v = args[i+1];
-    if (!["--stock", "--rust", "--replay", "--out", "--clone", "--map"].includes(k) || opts.has(k) || !v || v.startsWith("--")) throw Error(usage);
+    if (!["--stock", "--repeat", "--fixture-a", "--fixture-b", "--rust", "--replay", "--out", "--clone", "--map"].includes(k) || opts.has(k) || !v || v.startsWith("--")) throw Error(usage);
     opts.set(k, v);
   }
   const stockPath = opts.get("--stock"), candidate = opts.get("--rust"), replay = opts.get("--replay");
-  const save = opts.get("--clone");
-  if (!stockPath || [candidate,replay,save].filter(Boolean).length !== 1 || (rig3 && candidate) || (opts.has("--map") && !save)) throw Error(usage);
+  const save = opts.get("--clone"), repeat = opts.get("--repeat");
+  const fa = opts.get("--fixture-a"), fb = opts.get("--fixture-b");
+  if ((fa || fb) && !(fa && fb && repeat)) throw Error(usage);
+  if (repeat && rig3) throw Error(usage);
+  if (!stockPath || [candidate,replay,save,repeat].filter(Boolean).length !== 1 || (rig3 && candidate) || (opts.has("--map") && !save)) throw Error(usage);
   const base = resolve(root, opts.get("--out") ?? "target/stock-compare");
   mkdirSync(base, { recursive: true });
   const dir = mkdtempSync(join(base, "run-"));
@@ -347,20 +411,35 @@ export function main(args: string[]) {
         {cwd:root,stdout:"inherit",stderr:"inherit",timeout:argv[0]==="serve"?900000:30000});
       if (proc.exitCode !== 0) throw Error("rust-loop "+argv[0]+" failed");
     };
+    let owned:LoopState | undefined;
     try {
-      loop("serve","--map",opts.get("--map") ?? "TheIsland","--from-save",resolve(root,save),"--trace",trace,
+      loop("serve","--fresh-save","--map",opts.get("--map") ?? "TheIsland","--from-save",resolve(root,save),"--trace",trace,
         "--port","17887","--query-port","27887","--rcon-port","32887");
-      const owned = readState(root);
+      owned = readState(root) ?? undefined;
       if (owned?.tracePath !== trace) throw Error("Scratch server ownership changed");
       return compareRun(stockPath,undefined,"127.0.0.1:"+owned.ports.query,rig3,dir);
     } finally {
-      if (readState(root)?.tracePath === trace) loop("stop");
+      if (readState(root)?.tracePath === trace) {
+        loop("stop");
+        if (owned?.fixture && owned.savePath) {
+          const staged = dirname(owned.savePath);
+          if (dirname(staged) === scratchDir(root,owned.map) && /^fixture-[a-z0-9]+$/i.test(basename(staged)))
+            rmSync(staged,{recursive:true,force:true});
+        }
+      }
     }
   }
-  return compareRun(stockPath,candidate,replay,rig3,dir);
+  function readFixture(path:string):Fixture {
+    const {captureSha256,saveSha256,configSha256,buildSha256,scenarioSha256} = JSON.parse(readFileSync(resolve(root,path),"utf8"));
+    const fields = {captureSha256,saveSha256,configSha256,buildSha256,scenarioSha256};
+    if (!Object.values(fields).every(v=>typeof v === "string" && /^[a-f0-9]{64}$/.test(v))) throw Error("Malformed fixture digest");
+    return fields;
+  }
+  const manifests:[Fixture,Fixture] | undefined = fa && fb ? [readFixture(fa),readFixture(fb)] : undefined;
+  return compareRun(stockPath,candidate ?? repeat,replay,rig3,dir,repeat ? {manifests} : undefined);
 }
 
-function compareRun(stockPath:string, candidate:string | undefined, replay:string | undefined, rig3:boolean, dir:string) {
+function compareRun(stockPath:string, candidate:string | undefined, replay:string | undefined, rig3:boolean, dir:string, repeat?:{manifests:[Fixture,Fixture] | undefined}) {
   const times: Record<string, number> = {};
   let replayStop: string | undefined;
   function run(stage: string, cmd: string[], allowDiff = false) {
@@ -377,17 +456,22 @@ function compareRun(stockPath:string, candidate:string | undefined, replay:strin
   const tool = join(root, "target", "fast", windows ? "ark-wire-tool.exe" : "ark-wire-tool");
   run("build", [windows ? "cargo.exe" : "cargo", "build", "--manifest-path", "games/evolved/ark-server-net/Cargo.toml", "--profile", "fast", "--bin", "ark-wire-tool", "--target-dir", join(root, "target")]);
   function load(path: string, side: string) {
-    const trace = inspectTrace(readFileSync(path, "utf8"));
+    const bytes = readFileSync(path);
+    const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    const trace = inspectTrace(bytes.toString("utf8"));
     const decoded = join(dir, side + ".decoded.jsonl");
     if (!trace.coverage.datagrams) {
-      writeFileSync(decoded,readFileSync(path));
-      return { path: decoded, trace };
+      writeFileSync(decoded,bytes);
+      return { path: decoded, trace, hash };
     }
     run(side, [tool, "redecode", "--in", resolve(path), "--out", decoded]);
+    if (new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex") !== hash)
+      throw Error("Capture changed during decoding");
     const parsed = inspectTrace(readFileSync(decoded, "utf8"));
     parsed.coverage.datagrams = trace.coverage.datagrams;
     parsed.coverage.sends = trace.coverage.sends;
-    return { path: decoded, trace: parsed };
+    parsed.coverage.packetDigest = trace.coverage.packetDigest;
+    return { path: decoded, trace: parsed, hash };
   }
   const stock = load(resolve(root, stockPath), "stock");
   let rustPath = candidate;
@@ -401,11 +485,20 @@ function compareRun(stockPath:string, candidate:string | undefined, replay:strin
     const receipt = run("replay", [tool, "replay", "--gameplay", "--diagnostic", ...(rig3 ? ["--rig3"] : []), "--trace", resolve(root,stockPath), "--server", "127.0.0.1:" + port, "--out", rustPath]);
     if (receipt) console.log(receipt.trim());
   }
-  const rust = load(resolve(root, rustPath!), "rust");
+  const rust = load(resolve(root, rustPath!), repeat ? "stock-repeat" : "rust");
   const diff = JSON.parse(run("diff", [tool, "diff", "--stock", resolve(stock.path), "--rust", resolve(rust.path), "--json"], true));
   const result = compareEvidence(stock.trace, rust.trace, diff.divergences);
+  const cloneFixture = serverLog ? readState(root)?.fixture : undefined;
+  const comparison = repeat ? "stock-vs-stock" : "stock-vs-rust";
+  const captureHashes:[string,string] = [stock.hash,rust.hash];
+  if (repeat) {
+    result.gaps = result.gaps.map(g=>g.replace(/^rust:/,"stock repeat:"));
+    result.gaps.push(...repeatGaps(stock.trace,rust.trace,repeat.manifests,captureHashes));
+    if (result.gaps.length) result.status = "inconclusive";
+  }
+  console.log(comparison, "startup",stock.trace.coverage.startup,rust.trace.coverage.startup);
   const receipt = serverLog ? serverReceipt(readFileSync(serverLog).subarray(offset).toString(),rust.trace) : undefined;
-  if (receipt) console.log("Server received",receipt.received,"RPCs,",receipt.matched,"names matched in order");
+  if (receipt) console.log("Server received",receipt.received,"RPCs,",receipt.matched,"names matched in order,",receipt.routed,"actor, target and argument counts matched");
   if (replay && !receipt?.complete) {
     result.gaps.push(receipt ? "server receipt differs from sent requests" : "missing server receipt, start the clone with --trace");
     result.status = "inconclusive";
@@ -427,7 +520,8 @@ function compareRun(stockPath:string, candidate:string | undefined, replay:strin
     console.log("Before requests diverged:", count, "matching requests,", before.divergences.length, "semantic differences");
   }
   console.log("Decoded requests", rust.trace.inputs.length, "of", stock.trace.inputs.length, "matching prefix", result.matchingPrefix);
-  writeFileSync(join(dir, "report.json"), JSON.stringify({ ...result, receipt, commonInputDiff, itemEvidence:diff.itemEvidence, timesMs: times }, null, 2));
+  const structureSites = compareStructureSites(readFileSync(stock.path,"utf8"),readFileSync(rust.path,"utf8"));
+  writeFileSync(join(dir, "report.json"), JSON.stringify({ ...result, structureSites, comparison, cloneFixture, captureHashes, fixtures:repeat?.manifests, receipt, commonInputDiff, itemEvidence:diff.itemEvidence, timesMs: times }, null, 2));
   console.log(result.status, diff.divergences.length, "semantic differences,", result.transitions.length, "field histories differ");
   for (const gap of result.gaps) console.log("  " + gap);
   for (const [key,n] of Object.entries(result.groups).slice(0, 10)) console.log(" ", n, key);

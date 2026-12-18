@@ -12,7 +12,7 @@
 //
 // Cross-platform: on win32 the tools are cargo.exe/bun.exe/ark-server.exe, elsewhere cargo/bun/ark-server.
 import { spawn } from "node:child_process";
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, unwatchFile, watch, watchFile, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, unwatchFile, watch, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 export type RustLoopCommand = "check" | "audit" | "serve" | "status" | "stop" | "help";
@@ -21,6 +21,7 @@ export type CrateChoice = "ark-server" | "ark-server-net" | "all";
 export interface CheckOpts { tests: string[]; crate: CrateChoice }
 export interface AuditOpts { save?: string }
 export interface ServeOpts {
+  freshSave?: boolean;
   mods?: string;
   trace?: string;
   map: string;
@@ -53,7 +54,7 @@ exact step name and elapsed ms.
   audit [--save <path>]
       Offline whole-save audit (wire_contract_audit if present, else
       real_save_audit); --save passes OPENARK_AUDIT_SAVE through.
-  serve [--map TheIsland|Ragnarok|Aberration|Extinction|Genesis|Gen2] [--save|--from-save <path>] [--content <dir>] [--mods <id,id,...>] [--trace <jsonl>]
+  serve [--fresh-save] [--map TheIsland|Ragnarok|Aberration|Extinction|Genesis|Gen2] [--save|--from-save <path>] [--content <dir>] [--mods <id,id,...>] [--trace <jsonl>]
         [--port 7891] [--query-port 27091] [--rcon-port 32391]
         [--no-build] [--no-physics] [--foreground]
       Requires --from-save or a staged parity save. Copy the save (+ .arkprofile/.arktribe siblings) into
@@ -186,6 +187,7 @@ export function parseRustLoopArgs(argv: string[]): ParsedArgs {
         serve.mods = ids;
         continue;
       }
+      if (flag === "--fresh-save") { serve.freshSave = true; continue; }
       if (flag === "--trace") { serve.trace = val(flag); continue; }
       if (flag === "--port") { serve.port = parsePort(flag, val(flag)); continue; }
       if (flag === "--query-port") { serve.queryPort = parsePort(flag, val(flag)); continue; }
@@ -400,6 +402,16 @@ export function copySaveIsolated(srcArk: string, destDir: string): CopyResult {
   return { saveDest, copied };
 }
 
+// Keep unrelated profiles from previous boots out of a recorded comparison.
+export function stageFreshSave(src: string, dir: string) {
+  const staged = copySaveIsolated(src, mkdtempSync(join(dir,"fixture-")));
+  const digest = new Bun.CryptoHasher("sha256");
+  for (const file of [...staged.copied].sort()) {
+    digest.update(JSON.stringify([basename(file),new Bun.CryptoHasher("sha256").update(readFileSync(file)).digest("hex")]));
+  }
+  return {save:staged.saveDest, fixture:{sha256:digest.digest("hex"),files:staged.copied.length}};
+}
+
 export function defaultSavePath(root: string, map: string): string {
   return join(root, "ark-render", "target", "parity-1to1", `${canonicalMapName(map)}.ark`);
 }
@@ -407,6 +419,7 @@ export function defaultSavePath(root: string, map: string): string {
 // ---------- state ----------
 
 export interface LoopState {
+  fixture?: {sha256:string;files:number};
   pid: number;
   ports: { game: number; query: number; rcon: number };
   map: string;
@@ -581,9 +594,14 @@ export async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
   mkdirSync(physicsCacheDir(root), { recursive: true });
 
   let copiedSave: string;
+  let fixture: LoopState["fixture"];
   const tCopy = performance.now();
   try {
-    copiedSave = copySaveIsolated(srcSave, dir).saveDest;
+    if (opts.freshSave) {
+      const staged = stageFreshSave(srcSave,dir);
+      copiedSave = staged.save;
+      fixture = staged.fixture;
+    } else copiedSave = copySaveIsolated(srcSave, dir).saveDest;
   } catch (e) {
     return fail("copy-save", performance.now() - tCopy, 1, (e as Error).message);
   }
@@ -635,6 +653,7 @@ export async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
     ...(opts.trace ? {tracePath:resolve(root,opts.trace)} : {}),
     startedAt: new Date().toISOString(),
     savePath: copiedSave,
+    ...(fixture ? {fixture} : {}),
     contentDir,
     binPath: runBin,
   };
