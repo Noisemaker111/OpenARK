@@ -14,6 +14,7 @@ import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,7 +26,16 @@ public class DecompileOne extends GhidraScript {
         String query = args[0];
         List<Function> hits = new ArrayList<>();
         int more = 0;
-        if (query.startsWith("0x") || query.startsWith("0X")) {
+        boolean retry = query.equals("--retry");
+        if (retry) {
+            if (!currentProgram.getExecutableSHA256().equalsIgnoreCase(args[2])) throw new IllegalArgumentException("Wrong project");
+            for (String address : Files.readAllLines(Paths.get(args[1]))) {
+                Address a = currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(address);
+                Function f = currentProgram.getFunctionManager().getFunctionAt(a);
+                if (f == null) throw new IllegalArgumentException("Missing function " + address);
+                hits.add(f);
+            }
+        } else if (query.startsWith("0x") || query.startsWith("0X")) {
             Address a = currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(query.substring(2));
             Function f = currentProgram.getFunctionManager().getFunctionContaining(a);
             if (f != null) hits.add(f);
@@ -45,7 +55,7 @@ public class DecompileOne extends GhidraScript {
             else more = 0;
         }
         StringBuilder out = new StringBuilder();
-        boolean list = hits.size() > 3 && hits.stream().map(f -> f.getName(true)).distinct().count() > 1;
+        boolean list = !retry && hits.size() > 3 && hits.stream().map(f -> f.getName(true)).distinct().count() > 1;
         DecompInterface d = null;
         if (!list && !hits.isEmpty()) {
             d = new DecompInterface();
@@ -61,14 +71,26 @@ public class DecompileOne extends GhidraScript {
                     out.append(f.getEntryPoint()).append("  ").append(f.getName(true)).append("  ").append(f.getSignature().getPrototypeString()).append("\n");
                     continue;
                 }
-                DecompileResults r = d.decompileFunction(f, 120, monitor);
+                DecompileResults r = d.decompileFunction(f, retry ? 180 : 120, monitor);
                 String c = r.decompileCompleted() && r.getDecompiledFunction() != null ? r.getDecompiledFunction().getC() : "// not decompiled: " + r.getErrorMessage() + "\n";
                 out.append("// ").append(f.getName(true)).append(" @ ").append(f.getEntryPoint()).append("\n// ").append(f.getSignature().getPrototypeString()).append("\n").append(c).append("\n");
+                if (retry) {
+                    boolean ok = !c.startsWith("// not decompiled:");
+                    if (ok) {
+                        Path dest = Paths.get(args[3], f.getEntryPoint() + ".c");
+                        Path temp = Files.createTempFile(dest.getParent(), "retry", ".tmp");
+                        Files.writeString(temp,out);
+                        Files.move(temp,dest,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    }
+                    System.out.println("retry " + f.getEntryPoint() + (ok ? " recovered" : " failed " + r.getErrorMessage()));
+                    out.setLength(0);
+                }
             }
             if (list && more > 0) out.append("... ").append(more).append(" more; give more of the name\n");
         } finally {
             if (d != null) d.dispose();
         }
+        if (retry) return;
         Files.writeString(Paths.get(args[1]), out, StandardCharsets.UTF_8);
         println("decompile one: " + (hits.size() + more) + " matches for " + query);
     }

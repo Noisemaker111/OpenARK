@@ -540,7 +540,7 @@ struct ChannelInfo {
 /// Native stock parent for a Blueprint class absent from the generated table, by name pattern:
 /// dino character BPs -> `PrimalDinoCharacter`, the player-controller BP ->
 /// `ShooterPlayerController`, player pawns -> `ShooterCharacter`, weapons -> `ShooterWeapon`.
-fn fallback_parent_class(class_name: &str) -> Option<&'static str> {
+pub(crate) fn fallback_parent_class(class_name: &str) -> Option<&'static str> {
     if class_name.contains("PlayerController") {
         Some("ShooterPlayerController")
     } else if class_name.contains("PlayerPawn") {
@@ -551,11 +551,22 @@ fn fallback_parent_class(class_name: &str) -> Option<&'static str> {
         Some("MatineeActor")
     } else if class_name.starts_with("DroppedItem") {
         Some("DroppedItem")
+    } else if class_name.starts_with("SimpleBed_") {
+        // Bed extends Seating, adding handles 80..83 including NextAllowedUseTime.
+        Some("PrimalStructureBed")
+    } else if matches!(class_name, "MortarAndPestle_C" | "BeaverDam_C" | "StandingTorch_C") {
+        Some("PrimalStructureItemContainer")
     } else if class_name.starts_with("Wall_")
         || class_name.starts_with("Floor_")
         || class_name.starts_with("Ceiling_")
-        || class_name.starts_with("SimpleBed_")
-        || class_name.starts_with("StandingTorch_")
+        // Cooked building pieces also use Material_Piece[_Variant]_C.
+        // Match both tokens so items and mod classes don't acquire an
+        // unrelated structure layout just because they contain "Floor".
+        || class_name.strip_suffix("_C").is_some_and(|stem| {
+            let mut tokens = stem.split('_');
+            matches!(tokens.next(), Some("Thatch" | "Wood" | "Stone" | "Metal" | "Adobe" | "Tek"))
+                && matches!(tokens.next(), Some("Floor" | "Wall" | "Ceiling"))
+        })
     {
         // Structure Blueprint classes (`Wall_Stone_C`, `Floor_Stone_C`, ...)
         // inherit the native `APrimalStructure` layout (Stage 149-C).
@@ -2168,8 +2179,17 @@ mod tests {
         assert_eq!(fallback_parent_class("Wall_Stone_C"), Some("PrimalStructure"));
         assert_eq!(fallback_parent_class("Ceiling_Stone_C"), Some("PrimalStructure"));
         assert_eq!(fallback_parent_class("Floor_Stone_C"), Some("PrimalStructure"));
-        assert_eq!(fallback_parent_class("SimpleBed_C"), Some("PrimalStructure"));
-        assert_eq!(fallback_parent_class("StandingTorch_C"), Some("PrimalStructure"));
+        assert_eq!(fallback_parent_class("Thatch_Floor_C"), Some("PrimalStructure"));
+        assert_eq!(fallback_parent_class("Thatch_Ceiling_C"), Some("PrimalStructure"));
+        assert_eq!(fallback_parent_class("Thatch_Wall_Small_C"), Some("PrimalStructure"));
+        assert_eq!(fallback_parent_class("PrimalItemStructure_Thatch_Floor_C"), None);
+        assert_eq!(fallback_parent_class("Metal_FloorLamp_C"), None);
+        assert_eq!(fallback_parent_class("SimpleBed_C"), Some("PrimalStructureBed"));
+        assert_eq!(fallback_parent_class("StandingTorch_C"), Some("PrimalStructureItemContainer"));
+        let mut cache = HashMap::new();
+        for class in ["SimpleBed_C", "MortarAndPestle_C", "Thatch_Floor_C"] {
+            assert!(resolve_class(&mut cache, class).0.is_some(), "{class}");
+        }
         assert_eq!(fallback_parent_class("DroppedItemTorch_C"), Some("DroppedItem"));
         // Pre-existing patterns unchanged.
         assert_eq!(fallback_parent_class("WeapMetalPick_C"), Some("ShooterWeapon"));

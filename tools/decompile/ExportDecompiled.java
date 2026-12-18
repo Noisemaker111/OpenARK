@@ -91,6 +91,64 @@ public class ExportDecompiled extends GhidraScript {
             }
         };
         callback.setTimeout(timeout);
+        if (args.length >= 3) {
+            try {
+                String hash = currentProgram.getExecutableSHA256();
+                if (!args[2].equalsIgnoreCase(hash)) throw new IllegalStateException("Project/executable hash mismatch");
+                boolean smoke = args.length > 3 && args[3].equals("smoke");
+                Path dir = out.resolve("parts-" + hash);
+                Files.createDirectories(dir);
+                Path pending = dir.resolve("index.pending");
+                int failures = 0;
+                try (var lockFile = java.nio.channels.FileChannel.open(dir.resolve("writer.lock"),
+                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+                     var lock = lockFile.tryLock()) {
+                    if (lock == null) throw new IllegalStateException("Export already running");
+                    try (var index = Files.newBufferedWriter(pending)) {
+                        for (int i = 0; i < total; ) {
+                            int end = Math.min(total, i == 0 ? 1 : i + 512);
+                            String key = i + "-" + fns.get(i).getEntryPoint();
+                            Path file = dir.resolve(key + ".c"), rows = dir.resolve(key + ".tsv");
+                            if (!Files.exists(rows) || !Files.exists(file)) {
+                                var batch = fns.subList(i, end);
+                                var results = ParallelDecompiler.decompileFunctions(callback, batch, monitor);
+                                monitor.checkCancelled();
+                                if (results.size() != batch.size()) throw new IllegalStateException("Incomplete batch " + key);
+                                var seen = new java.util.HashSet<String>();
+                                for (Function f : batch) seen.add(f.getEntryPoint().toString());
+                                int line = 1;
+                                StringBuilder table = new StringBuilder();
+                                try (var code = Files.newBufferedWriter(file)) {
+                                    for (Out o : results) {
+                                        if (!seen.remove(o.address())) throw new IllegalStateException("Unexpected function " + o.address());
+                                        String body = "// " + o.name() + " @ " + o.address() + "\n// " + o.signature() + "\n" + o.c() + "\n";
+                                        int lines = (int)body.chars().filter(c -> c == '\n').count();
+                                        code.write(body);
+                                        table.append(o.name() + "\t" + o.address() + "\t" + dir.getFileName() + "/" + file.getFileName()
+                                            + "\t" + line + "\t" + lines + "\t" + o.signature().replace('\t',' ') + "\n");
+                                        line += lines;
+                                    }
+                                }
+                                Files.writeString(dir.resolve("batch.tmp"), table);
+                                Files.move(dir.resolve("batch.tmp"), rows, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                            } else done.addAndGet(end - i);
+                            var saved = Files.readAllLines(rows);
+                            if (saved.size() != end - i) throw new IllegalStateException("Bad checkpoint " + key);
+                            for (String row : saved) { index.write(row); index.newLine(); }
+                            try (var code = Files.lines(file)) {
+                                failures += (int)code.filter(s -> s.startsWith("// not decompiled:")).count();
+                            }
+                            System.out.println("checkpoint " + end + "/" + total + ", failed bodies " + failures);
+                            if (smoke) { System.out.println("SMOKE OK"); return; }
+                            i = end;
+                        }
+                    }
+                    Files.move(pending, out.resolve("index.tsv"), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    System.out.println("EXPORT COMPLETE " + total + " failed bodies " + failures);
+                }
+            } finally { callback.dispose(); }
+            return;
+        }
         long t0 = System.currentTimeMillis();
         List<Out> results = ParallelDecompiler.decompileFunctions(callback, fns, monitor);
         callback.dispose();

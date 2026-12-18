@@ -15,7 +15,7 @@
 // The server is the Windows server exe with its PDB: the Linux server's source, with full names and
 // types. Linux field offsets differ (`openark map`): take layouts from the map's `linux` modules,
 // never from offsets in the pseudo-C.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { resolveArkDir } from "../ark-render/tools/lib/env.ts";
@@ -43,6 +43,7 @@ export function parseIndex(text: string): Row[] {
 
 /** Rows for a query: the exact name (every overload), else names containing it, case-insensitive. */
 export function find(rows: Row[], query: string): Row[] {
+  if (/^0x[0-9a-f]+$/i.test(query)) return rows.filter(r => r.address.toLowerCase() === query.slice(2).toLowerCase());
   const exact = rows.filter((r) => r.name === query);
   if (exact.length) return exact;
   const q = query.toLowerCase();
@@ -90,24 +91,79 @@ export function decompileFromProject(project: string, exe: string, query: string
     }
     console.log(`// decompiled from ${project} in ${secs} s`);
     console.log(text.trimEnd());
-    return 0;
+    return /^\/\/ not decompiled:/m.test(text) ? 1 : 0;
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
 }
 
 /** Decompiles `query` from the kept project; undefined when there is no project or Ghidra here. */
+function lookupProject(dir: string, target: Target) {
+  // Ghidra locks even a read-only project. An optional independent copy
+  // keeps single lookups available while the full export owns that lock.
+  const lookup = resolve(dir,"../../target/lookup-"+target);
+  return existsSync(join(lookup,"job.gpr")) && existsSync(join(dir,"project","job.lock"))
+    ? lookup : join(dir,"project");
+}
 function fromProject(target: Target, query: string, dir: string): number | undefined {
-  return decompileFromProject(join(dir, "project"), TARGETS[target].exe, query, target);
+  return decompileFromProject(lookupProject(dir,target), TARGETS[target].exe, query, target);
+}
+
+export function checkpointRows(dir: string, hash: string) {
+  const parts = join(dir, "parts-" + hash);
+  if (!existsSync(parts)) return [];
+  return readdirSync(parts).filter(f => /^\d+-[a-f0-9]+\.tsv$/i.test(f))
+    .sort((a,b) => parseInt(a) - parseInt(b))
+    .flatMap(f => parseIndex(readFileSync(join(parts,f),"utf8")));
+}
+
+function exeHash(target: Target) {
+  return sha256File(join(resolveArkDir(), "ShooterGame", "Binaries", "Win64", TARGETS[target].exe));
+}
+
+function recovered(dir: string, row: Row) {
+  if (!/^parts-[0-9a-f]{64}\//i.test(row.file) || !/^[0-9a-f]+$/i.test(row.address)) return;
+  const path = join(dir,row.file.split("/")[0]!,"recovered",row.address+".c");
+  if (!existsSync(path)) return;
+  const text = readFileSync(path,"utf8");
+  if (text.startsWith("// "+row.name+" @ "+row.address+"\n") && text.split("\n").slice(2).join("\n").trim() &&
+      !/^\/\/ not decompiled:/m.test(text)) return text;
+}
+
+export function auditRows(dir: string, rows: Row[]) {
+  const seen = new Set<string>();
+  const failures = [];
+  let last = "", lines: string[] = [];
+  for (const row of rows) {
+    if (seen.has(row.address)) throw Error("Duplicate address " + row.address);
+    seen.add(row.address);
+    if (last !== row.file) {
+      last = row.file;
+      lines = readFileSync(join(dir,last),"utf8").split("\n");
+    }
+    if (!lines[row.line-1]?.endsWith(" @ " + row.address) || row.lines < 3 ||
+        row.line + row.lines - 1 > lines.length) throw Error("Invalid source range for " + row.address);
+    const body = lines[row.line+1]!;
+    if (body.startsWith("// not decompiled:") && !recovered(dir,row)) failures.push({address: "0x"+row.address, name: row.name, error:body.slice(18).trim()});
+  }
+  return { indexed:rows.length, readable:rows.length-failures.length, failures };
 }
 
 /** Prints a function's pseudo-C (or the list of matches); exit code 0 when something matched. */
 export function printSource(target: Target, query: string, engine = engineRepo()): number {
   const dir = join(engine, "decompile", target);
   const index = join(dir, "index.tsv");
-  if (existsSync(index)) {
-    const hits = find(parseIndex(readFileSync(index, "utf8")), query);
+  const complete = existsSync(index);
+  const rows = complete ? parseIndex(readFileSync(index, "utf8"))
+    : readdirSyncIfPresent(dir).some(f => f.startsWith("parts-")) ? checkpointRows(dir,exeHash(target)) : [];
+  if (rows.length) {
+    const hits = find(rows, query);
+    if (!complete) console.error("Partial index ("+rows.length+" functions), other overloads may still be pending.");
     if (!hits.length) {
+      if (!complete || /^0x/i.test(query)) {
+        const live = fromProject(target,query,dir);
+        if (live !== undefined) return live;
+      }
       console.error(`no function matches ${JSON.stringify(query)} (openark pdb ${target} search ${query} lists symbols)`);
       return 1;
     }
@@ -116,12 +172,20 @@ export function printSource(target: Target, query: string, engine = engineRepo()
       if (hits.length > 50) console.log(`... ${hits.length - 50} more; give more of the name`);
       return 0;
     }
+    let failed = false;
     for (const h of hits) {
       const lines = readFileSync(join(dir, h.file), "utf8").split("\n");
+      if (lines[h.line+1]?.startsWith("// not decompiled:")) {
+        const cached = recovered(dir,h);
+        if (cached) { console.log(cached); continue; }
+        const retry = fromProject(target,"0x"+h.address,dir);
+        if (retry === 0) continue;
+        failed = true;
+      }
       console.log(`// ${join(dir, h.file)}:${h.line}`);
       console.log(lines.slice(h.line - 1, h.line - 1 + h.lines).join("\n"));
     }
-    return 0;
+    return failed ? 1 : 0;
   }
   const live = fromProject(target, query, dir);
   if (live !== undefined) return live;
@@ -196,11 +260,70 @@ function where(): number {
   return 0;
 }
 
+function readdirSyncIfPresent(dir: string) { return existsSync(dir) ? readdirSync(dir) : []; }
+
+async function resume(target: string, smoke: boolean) {
+  if (target !== "client" && target !== "server") throw Error("Specify client or server");
+  const dir = join(engineRepo(), "decompile", target), exe = TARGETS[target].exe;
+  const project = join(dir, "project");
+  if (!existsSync(join(project, "job.gpr"))) throw Error("Missing analyzed project");
+  if (existsSync(join(dir, "index.tsv"))) throw Error("Index already exists. Refusing to overwrite it.");
+  const hash = exeHash(target);
+  const runner = join(GHIDRA, "support", process.platform === "win32" ? "analyzeHeadless.bat" : "analyzeHeadless");
+  const proc = Bun.spawn([runner, project, "job", "-process", exe, "-noanalysis", "-readOnly", "-max-cpu", "6",
+    "-scriptPath", join(ROOT, "tools", "decompile"), "-postScript", "ExportDecompiled.java", dir, "60", hash,
+    ...(smoke ? ["smoke"] : [])], {
+      env: { ...process.env, GHIDRA_HEADLESS_MAXMEM: "12G" }, stdout: "pipe", stderr: "inherit",
+      timeout: smoke ? 240000 : 12 * 3600000,
+    });
+  let tail = "";
+  for await (const chunk of proc.stdout) {
+    const text = Buffer.from(chunk).toString();
+    process.stdout.write(text);
+    tail = (tail + text).slice(-32768);
+  }
+  if (await proc.exited || !tail.includes(smoke ? "SMOKE OK" : "EXPORT COMPLETE")) throw Error("Export incomplete. Rerun resume to continue.");
+  if (!smoke) {
+    const rows = parseIndex(readFileSync(join(dir, "index.tsv"), "utf8"));
+    if (!rows.length || new Set(rows.map(r => r.address)).size !== rows.length ||
+        !tail.includes("EXPORT COMPLETE " + rows.length + " ")) throw Error("Invalid export index");
+    writeFileSync(join(dir, "exe.sha256"), hash + "\n");
+  }
+  return 0;
+}
+
 async function main(args: string[]): Promise<number> {
   const [verb, ...rest] = args;
+  if ((verb === "audit" || verb === "retry") && (rest[0] === "client" || rest[0] === "server")) {
+    const target = rest[0], dir = join(engineRepo(), "decompile", target), index = join(dir,"index.tsv");
+    const complete = existsSync(index);
+    const rows = complete ? parseIndex(readFileSync(index,"utf8")) : checkpointRows(dir,exeHash(target));
+    let result = auditRows(dir,rows);
+    if (verb === "retry" && result.failures.length) {
+      const hash = exeHash(target);
+      if (rows.some(r => !r.file.startsWith("parts-"+hash+"/"))) throw Error("Retry requires checkpoints for this executable");
+      const dest = join(dir,"parts-"+hash,"recovered");
+      mkdirSync(dest,{recursive:true});
+      const tmp = mkdtempSync(join(tmpdir(),"retry-ghidra-"));
+      try {
+        const list = join(tmp,"addresses");
+        writeFileSync(list,result.failures.map(f => f.address.slice(2)).join("\n"));
+        const runner = join(GHIDRA,"support",process.platform === "win32" ? "analyzeHeadless.bat" : "analyzeHeadless");
+        const proc = Bun.spawn([runner,...oneArgs(lookupProject(dir,target),TARGETS[target].exe,"--retry",list),hash,dest],
+          {stdout:"inherit",stderr:"inherit",timeout:Math.min(43200000,240000+result.failures.length*185000),
+            env:{...process.env,GHIDRA_HEADLESS_MAXMEM:"6G"}});
+        if (await proc.exited) throw Error("Retry interrupted");
+        result = auditRows(dir,rows);
+      } finally { rmSync(tmp,{recursive:true,force:true}); }
+    }
+    console.log(JSON.stringify({complete,...result},null,2));
+    return complete && result.indexed && !result.failures.length ? 0 : 1;
+  }
+  if (verb === "resume" && (rest.length === 1 || (rest.length === 2 && rest[1] === "--smoke")))
+    return resume(rest[0]!, rest[1] === "--smoke");
   if (verb === "gen") return gen(rest[0] ?? "server");
   if (verb === "where") return where();
-  console.error("usage: openark decompile gen [server|client] | where   (read one: openark pdb server src <name>)");
+  console.error("usage: openark decompile gen [server|client] | resume <client|server> [--smoke] | audit <client|server> | retry <client|server> | where");
   return 2;
 }
 

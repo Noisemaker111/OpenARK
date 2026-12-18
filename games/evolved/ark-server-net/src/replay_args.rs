@@ -135,34 +135,7 @@ fn component_class_for_instance(instance_name: &str) -> Option<&'static str> {
     }
 }
 
-/// Native stock parent for a Blueprint class absent from the generated table
-/// (same name patterns as `wire_proxy::fallback_parent_class`).
-fn fallback_parent_class(class_name: &str) -> Option<&'static str> {
-    if class_name.contains("PlayerController") {
-        Some("ShooterPlayerController")
-    } else if class_name.contains("PlayerPawn") {
-        Some("ShooterCharacter")
-    } else if class_name.starts_with("SupplyCrate") {
-        Some("PrimalStructureItemContainer_SupplyCrate")
-    } else if class_name.starts_with("MatineeActor") {
-        Some("MatineeActor")
-    } else if class_name.starts_with("DroppedItem") {
-        Some("DroppedItem")
-    } else if class_name.starts_with("Wall_")
-        || class_name.starts_with("Floor_")
-        || class_name.starts_with("Ceiling_")
-        || class_name.starts_with("SimpleBed_")
-        || class_name.starts_with("StandingTorch_")
-    {
-        Some("PrimalStructure")
-    } else if class_name.starts_with("Weap") {
-        Some("ShooterWeapon")
-    } else if class_name.contains("Character") && class_name.ends_with("_C") {
-        Some("PrimalDinoCharacter")
-    } else {
-        None
-    }
-}
+use crate::wire_proxy::fallback_parent_class;
 
 /// Ordered candidate class short names to try for an RPC schema: the class
 /// itself, its component-class mapping, and its Blueprint fallback parent,

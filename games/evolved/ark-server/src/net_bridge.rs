@@ -5750,7 +5750,11 @@ impl NetworkRuntime {
                             >= 50_000;
                     dino_candidates.push((!is_tamed, d2, id));
                 } else if is_struct {
-                    struct_candidates.push((d2, id));
+                    // Don't respawn a duplicate save record with synthetic defaults
+                    // or let it consume a nearby structure's replication slot.
+                    if !gameplay.structure_aliases.contains(&id) {
+                        struct_candidates.push((d2, id));
+                    }
                 } else if !connected.contains(&id) && !self.world_to_net_guid.contains_key(&id)
                     && let Some(cls) = world.objects().class_of(id)
                     && let class = world.names().resolve(cls)
