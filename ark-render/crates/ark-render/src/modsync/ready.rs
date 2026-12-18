@@ -386,7 +386,9 @@ mod tests {
 
     fn complete_mods_dir(with_descriptor: bool, with_info: bool, descriptor_id: u64) -> std::path::PathBuf {
         let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("ark-modsync-ready-{}-{ns}", std::process::id()));
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("ark-modsync-ready-{}-{ns}-{seq}", std::process::id()));
         let mods = root.join("Content").join("Mods");
         std::fs::create_dir_all(mods.join("731604991")).unwrap();
         if with_descriptor {

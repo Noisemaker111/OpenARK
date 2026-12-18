@@ -300,6 +300,40 @@ describe("server-ledger synthetic classification", () => {
     expect(writes.get("Torpor")?.constantSites.length).toBe(1);
   });
 
+  test("prop writes: const name-array tables and format! dynamic names credited", () => {
+    const files: SourceFile[] = [
+      {
+        file: "games/evolved/ark-server/src/b.rs",
+        text: [
+          `const GLOBAL_CUR_NAMES: [&str; 3] = ["ReplicatedGlobalCurrentStatusValues", "ReplicatedGlobalCurrentStatusValues[1]", "ReplicatedGlobalCurrentStatusValues[2]"];`,
+          `for idx in 0..3 { self.set_subobject_property(g, s, GLOBAL_CUR_NAMES[idx], PropValue::Float(v)); }`,
+          `for idx in 0..12 { let suffix = if idx == 0 { String::new() } else { format!("[{idx}]") }; self.set_subobject_property(g, s, &format!("MaxStatusValues{suffix}"), PropValue::Float(m)); }`,
+        ].join("\n"),
+      },
+    ];
+    const writes = scanPropWrites(files);
+    expect(writes.get("ReplicatedGlobalCurrentStatusValues")?.dynamic).toBe(1);
+    expect(writes.get("ReplicatedGlobalCurrentStatusValues[1]")?.dynamic).toBe(1);
+    expect(writes.get("ReplicatedGlobalCurrentStatusValues[2]")?.dynamic).toBe(1);
+    expect(writes.get("MaxStatusValues")?.dynamic).toBe(1);
+  });
+
+  test("prop writes: helper-tuple loop into set_actor_property credited", () => {
+    const files: SourceFile[] = [
+      {
+        file: "games/evolved/ark-server/src/helper.rs",
+        text: `pub fn init_props(rules: &Rules) -> Vec<(&'static str, PropValue)> { let mut out = Vec::new(); out.push(("DayCycleSpeedScale", PropValue::Float(rules.x))); out.push(("bServerHardcore", PropValue::Bool(rules.y))); out }`,
+      },
+      {
+        file: "games/evolved/ark-server/src/bridge.rs",
+        text: `for (name, value) in crate::helper::init_props(rules) { self.udp.net.set_actor_property(g, name, value); }`,
+      },
+    ];
+    const writes = scanPropWrites(files);
+    expect(writes.get("DayCycleSpeedScale")?.dynamic).toBe(1);
+    expect(writes.get("bServerHardcore")?.dynamic).toBe(1);
+  });
+
   test("attach sites: test files and cfg(test) modules excluded", () => {
     const files: SourceFile[] = [
       {
@@ -385,6 +419,17 @@ describe("server-ledger real-repo smoke", () => {
     const board = formatScoreboard(ledger, {});
     expect(board).toContain("MISSING_FROM_LAYOUT");
     expect(board).toContain("LIVE_WIRED");
+
+    // Every unwritten specific field carries a decompile/capture-backed
+    // classification; a new layout field without one fails here (and in main()).
+    const fc = ledger.replicated.fieldClassification;
+    expect(fc.unclassified).toEqual([]);
+    const unwrittenTotal = ledger.replicated.classes.reduce((a, c) => a + c.unwrittenSpecific.length, 0);
+    const classifiedTotal = Object.values(fc.byClass).reduce((a, b) => a + b, 0);
+    expect(classifiedTotal).toBe(unwrittenTotal);
+    expect(fc.realMissing.length).toBe(fc.byClass.REAL_MISSING);
+    expect(board).toContain("field classification");
+    expect(board).toContain("REAL_MISSING by owner");
   });
 
   test("PDB denominator when available tracks real PDB classes and ShooterWeapon::ServerStartFire in layouts", () => {

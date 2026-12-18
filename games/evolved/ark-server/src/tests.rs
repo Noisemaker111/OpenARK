@@ -1131,6 +1131,13 @@ fn multiplayer_tribe_taming_remote_inventory_and_riding_round_trip() {
     assert_eq!(tamed.tamed_name, "TribePara");
     assert!(gp.dino_stubs[&tamed.world_id].is_tamed);
 
+    // Stock CanRide: a Para needs its saddle equipped before anyone rides it.
+    assert!(
+        !gp.mount_dino(&mut world, 2, tamed.world_id, NetworkGuid(999)),
+        "mount without an equipped saddle must be refused"
+    );
+    gp.dino_saddles
+        .insert(tamed.world_id, "PrimalItemArmor_ParaSaddle_C".to_string());
     assert!(gp.mount_dino(&mut world, 2, tamed.world_id, NetworkGuid(999)));
     assert_eq!(gp.players[&2].mounted_dino, Some(tamed.world_id));
     let before_loc = world.objects().location_of(tamed.world_id).unwrap();
@@ -1174,4 +1181,153 @@ fn stock_rotation_rpc_indices_registered_on_movement_component() {
     let (_, dino_cache) = crate::net_bridge::build_dino_net_class();
     assert_eq!(dino_cache.index_of("ServerSetRunning"), Some(stock_rpc_indices::CHAR_SERVER_SET_RUNNING));
     assert_eq!(dino_cache.index_of("ServerClearRider"), Some(stock_rpc_indices::DINO_SERVER_CLEAR_RIDER));
+}
+
+#[test]
+fn placement_validation_rejects_enemy_radius_and_unsupported_wall_without_consuming_item() {
+    use ark_gameplay::structures::{Structure, StructureMaterial};
+    use ark_gameplay::Vec3 as GpVec3;
+    use ark_server_net::netguid::NetworkGuid;
+
+    let mut world = World::new();
+    let physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+    let mut gp = GameplayWorld::new(ServerRules::default());
+    gp.spawn_player_for_connection(
+        &mut world,
+        1,
+        4242,
+        "Builder".into(),
+        NetworkGuid(100),
+        NetworkGuid(101),
+        [0.0, 0.0, 98.0],
+    );
+    // Seed a wall item + a foundation item so consumption is observable.
+    gp.seed_starter_inventory(1);
+    let wall_item = gp.make_item(987_001, "PrimalItemStructure_Wall_Wood_C", 1);
+    let wall_item_id = wall_item.id;
+    gp.players.get_mut(&1).unwrap().inventory.items.push(wall_item);
+
+    // Enemy foundation 1000 cm away (team 999 != builder solo team).
+    let enemy_oid = world.spawn_actor("Foundation_C", [1000.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let mut enemy = Structure::new(
+        77,
+        "Foundation_C",
+        StructureMaterial::Wood,
+        GpVec3::new(1000.0, 0.0, 0.0),
+        999,
+        999,
+        5000.0,
+        true,
+        0.0,
+    );
+    enemy.requires_foundation_support = false;
+    gp.structures.insert(enemy_oid, enemy);
+
+    // Foundation inside the enemy prevention radius: refused, nothing consumed.
+    let placed = gp.place_structure(
+        &mut world,
+        &physics,
+        1,
+        "Foundation_Wood_C",
+        [900.0, 0.0, 10.0],
+        [0.0; 3],
+        None,
+        false,
+    );
+    assert!(placed.is_none(), "enemy-radius foundation placement must be refused");
+
+    // Unsupported wall (no friendly foundation within 600 cm): refused and the
+    // wall item is NOT consumed.
+    let placed = gp.place_structure(
+        &mut world,
+        &physics,
+        1,
+        "Wall_Wood_C",
+        [20_000.0, 0.0, 10.0],
+        [0.0; 3],
+        Some(wall_item_id),
+        false,
+    );
+    assert!(placed.is_none(), "unsupported wall placement must be refused");
+    assert!(
+        gp.players[&1].inventory.items.iter().any(|it| it.id == wall_item_id),
+        "refused placement must not consume the structure item"
+    );
+
+    // Standalone campfire needs no foundation support: still places.
+    let placed = gp.place_structure(
+        &mut world,
+        &physics,
+        1,
+        "Campfire_C",
+        [30_000.0, 0.0, 10.0],
+        [0.0; 3],
+        None,
+        false,
+    );
+    assert!(placed.is_some(), "standalone campfire must place without a foundation");
+    // Placer identity is stamped (was hardcoded 0).
+    let rec = gp.structures.get(&placed.unwrap().world_id).unwrap();
+    assert_eq!(rec.original_placer_player_id, 4242);
+}
+
+#[test]
+fn structure_decay_pass_destroys_overdue_and_refreshes_nearby() {
+    use ark_gameplay::structures::{Structure, StructureMaterial};
+    use ark_gameplay::Vec3 as GpVec3;
+    use ark_server_net::netguid::NetworkGuid;
+
+    let mut rules = ServerRules::default();
+    rules.server_pve = true;
+    let mut world = World::new();
+    let mut gp = GameplayWorld::new(rules);
+    let now = world.clock().world_time_seconds();
+    gp.spawn_player_for_connection(
+        &mut world,
+        1,
+        777,
+        "Owner".into(),
+        NetworkGuid(100),
+        NetworkGuid(101),
+        [0.0, 0.0, 98.0],
+    );
+    let team = gp.players[&1].targeting_team;
+
+    // Overdue wood foundation far from the player: destroyed by the pass.
+    let old_oid = world.spawn_actor("Foundation_Wood_C", [500_000.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let mut old = Structure::new(
+        501,
+        "Foundation_Wood_C",
+        StructureMaterial::Wood,
+        GpVec3::new(500_000.0, 0.0, 0.0),
+        team,
+        777,
+        5000.0,
+        true,
+        now - 900_000.0,
+    );
+    old.last_in_ally_range_time = now - 900_000.0; // wood period = 8d = 691200 s
+    gp.structures.insert(old_oid, old);
+
+    // Equally overdue foundation next to the player: refreshed, survives.
+    let near_oid = world.spawn_actor("Foundation_Wood_C", [100.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let mut near = Structure::new(
+        502,
+        "Foundation_Wood_C",
+        StructureMaterial::Wood,
+        GpVec3::new(100.0, 0.0, 0.0),
+        team,
+        777,
+        5000.0,
+        true,
+        now - 900_000.0,
+    );
+    near.last_in_ally_range_time = now - 900_000.0;
+    gp.structures.insert(near_oid, near);
+
+    gp.run_structure_decay_pass(&mut world);
+    assert!(!gp.structures.contains_key(&old_oid), "overdue far foundation must decay-destroy");
+    assert!(!world.objects().is_active(old_oid), "decayed foundation actor must be destroyed in World");
+    assert!(gp.structures.contains_key(&near_oid), "ally-near foundation must refresh and survive");
+    assert_eq!(gp.structures[&near_oid].last_in_ally_range_time, now);
 }

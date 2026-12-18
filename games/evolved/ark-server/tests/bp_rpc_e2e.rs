@@ -559,7 +559,8 @@ fn bed_respawn_picks_requested_then_own_then_tribe_off_cooldown() {
     let mut tribe_bed = Bed::new(BedKind::SimpleBed, 7, 55);
     tribe_bed.name = "Tribe Bed".into();
     let mut cooling_bed = Bed::new(BedKind::BunkBed, 7, 10);
-    cooling_bed.last_used_at = Some(now - 10.0);
+    // Stock per-bed `NextAllowedUseTime` stamp (`SpawnedPlayerFor`).
+    cooling_bed.mark_used(now - 10.0);
     let mut own_bed = Bed::new(BedKind::SimpleBed, 0, 10);
     own_bed.name = "My Bed".into();
     let mut bag = Bed::new(BedKind::SleepingBag, 0, 10);

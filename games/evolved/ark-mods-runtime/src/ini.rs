@@ -1034,11 +1034,21 @@ pub struct GameIniConfig {
     pub allow_unlimited_respecs: bool,
     pub allow_raid_dino_feeding: bool,
     pub mating_interval_multiplier: f32,
+    /// `AShooterGameMode::MatingSpeedMultiplier` (+0x2c30), ini `MatingSpeedMultiplier`.
+    pub mating_speed_multiplier: f32,
     pub egg_hatch_speed_multiplier: f32,
     pub baby_mature_speed_multiplier: f32,
     pub baby_cuddle_interval_multiplier: f32,
+    /// `AShooterGameMode::BabyImprintAmountMultiplier` (+0x2318), ini `BabyImprintAmountMultiplier`.
+    pub baby_imprint_amount_multiplier: f32,
+    /// `AShooterGameMode::BabyCuddleGracePeriodMultiplier` (+0x231c), ini `BabyCuddleGracePeriodMultiplier`.
+    pub baby_cuddle_grace_period_multiplier: f32,
+    /// `AShooterGameMode::BabyCuddleLoseImprintQualitySpeedMultiplier` (+0x2320).
+    pub baby_cuddle_lose_imprint_quality_speed_multiplier: f32,
     pub baby_imprinting_stat_scale_multiplier: f32,
     pub crop_growth_speed_multiplier: f32,
+    /// `AShooterGameMode::CropDecaySpeedMultiplier` (+0x0e84), ini `CropDecaySpeedMultiplier`.
+    pub crop_decay_speed_multiplier: f32,
     pub lay_egg_interval_multiplier: f32,
     pub poop_interval_multiplier: f32,
     pub use_corpse_life_span_multiplier: f32,
@@ -1076,11 +1086,16 @@ impl Default for GameIniConfig {
             allow_unlimited_respecs: false,
             allow_raid_dino_feeding: false,
             mating_interval_multiplier: 1.0,
+            mating_speed_multiplier: 1.0,
             egg_hatch_speed_multiplier: 1.0,
             baby_mature_speed_multiplier: 1.0,
             baby_cuddle_interval_multiplier: 1.0,
+            baby_imprint_amount_multiplier: 1.0,
+            baby_cuddle_grace_period_multiplier: 1.0,
+            baby_cuddle_lose_imprint_quality_speed_multiplier: 1.0,
             baby_imprinting_stat_scale_multiplier: 1.0,
             crop_growth_speed_multiplier: 1.0,
+            crop_decay_speed_multiplier: 1.0,
             lay_egg_interval_multiplier: 1.0,
             poop_interval_multiplier: 1.0,
             use_corpse_life_span_multiplier: 1.0,
@@ -1216,6 +1231,18 @@ impl GameIniConfig {
             if let Some(v) = gm.get_f32("MatingIntervalMultiplier") {
                 cfg.mating_interval_multiplier = v;
             }
+            if let Some(v) = gm.get_f32("MatingSpeedMultiplier") {
+                cfg.mating_speed_multiplier = v;
+            }
+            if let Some(v) = gm.get_f32("BabyImprintAmountMultiplier") {
+                cfg.baby_imprint_amount_multiplier = v;
+            }
+            if let Some(v) = gm.get_f32("BabyCuddleGracePeriodMultiplier") {
+                cfg.baby_cuddle_grace_period_multiplier = v;
+            }
+            if let Some(v) = gm.get_f32("BabyCuddleLoseImprintQualitySpeedMultiplier") {
+                cfg.baby_cuddle_lose_imprint_quality_speed_multiplier = v;
+            }
             if let Some(v) = gm.get_f32("EggHatchSpeedMultiplier") {
                 cfg.egg_hatch_speed_multiplier = v;
             }
@@ -1230,6 +1257,9 @@ impl GameIniConfig {
             }
             if let Some(v) = gm.get_f32("CropGrowthSpeedMultiplier") {
                 cfg.crop_growth_speed_multiplier = v;
+            }
+            if let Some(v) = gm.get_f32("CropDecaySpeedMultiplier") {
+                cfg.crop_decay_speed_multiplier = v;
             }
             if let Some(v) = gm.get_f32("LayEggIntervalMultiplier") {
                 cfg.lay_egg_interval_multiplier = v;

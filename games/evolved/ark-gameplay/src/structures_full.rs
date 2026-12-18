@@ -358,17 +358,98 @@ pub struct WaterNode {
     pub fertilizer_secs: f32,
     /// Crop growth progress 0..=1 (advanced by `tick_crops`).
     pub growth: f32,
+    // --- Stock crop-plot state (APrimalStructureItemContainer_CropPlot) ---
+    /// `PlantedCrop` seed item class leaf; `None` = nothing planted.
+    pub planted_seed: Option<String>,
+    /// `CurrentCropPhase` (`ESeedCropPhase`): 0 Seed, 1 Sapling, 2 Growing, 3 Fruiting.
+    pub crop_phase: u8,
+    /// `CropPhaseFertilizerCache`: fertilizer accumulated toward the next phase.
+    pub crop_phase_cache: f32,
+    /// `CropFruitFertilizerCache`: accumulated toward the next fruit.
+    pub crop_fruit_cache: f32,
+    /// `WaterAmount` (0..=`CropPlotTickParams::max_water_amount`).
+    pub water_amount: f32,
+    /// Fertilizer durability units available in the plot (`FertilizerAmount`).
+    pub fertilizer_amount: f32,
+    /// `FertilizerEffectivenessMultiplier` of the fertilizer item in the plot.
+    pub fertilizer_effectiveness: f32,
+    /// `NumGreenHouseStructures` overlapping the plot (0..=max).
+    pub num_greenhouse: u32,
+    /// Fruit items currently in the plot container (stock phase-3 count).
+    pub fruit_count: u32,
 }
 
 impl WaterNode {
     pub fn new(kind: WaterNodeKind, location: Vec3) -> Self {
-        Self { kind, location, links: Vec::new(), stored_water: 0.0, has_water: false, irrigated: false, inside_greenhouse: false, fertilizer_secs: 0.0, growth: 0.0 }
+        Self { kind, location, links: Vec::new(), stored_water: 0.0, has_water: false, irrigated: false, inside_greenhouse: false, fertilizer_secs: 0.0, growth: 0.0, planted_seed: None, crop_phase: 0, crop_phase_cache: 0.0, crop_fruit_cache: 0.0, water_amount: 0.0, fertilizer_amount: 0.0, fertilizer_effectiveness: 1.0, num_greenhouse: 0, fruit_count: 0 }
     }
     pub fn is_source(&self) -> bool {
         self.kind == WaterNodeKind::Intake || (self.kind == WaterNodeKind::Reservoir && self.stored_water > 0.0)
     }
+    /// Greenhouse growth multiplier: `lerp(1, MaxGreenHouseCropGrowthMultiplier,
+    /// NumGreenHouseStructures / MaxGreenHouseStructures)` (`RefreshCrop`).
+    pub fn greenhouse_multiplier(&self, params: &CropPlotTickParams) -> f32 {
+        if self.num_greenhouse == 0 || params.max_greenhouse_structures <= 0 {
+            return 1.0;
+        }
+        let frac = self.num_greenhouse as f32 / params.max_greenhouse_structures as f32;
+        (1.0 - frac) * 1.0 + frac * params.max_greenhouse_growth_multiplier
+    }
 }
 
+/// Per-seed-item crop facts (UPrimalItem crop props + `CropPhasesData`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CropSeedParams {
+    /// `CropPhasesData[i].NextStageFertilizerCacheThreshold` per phase.
+    pub phase_thresholds: Vec<f32>,
+    pub growing_fertilizer_consumption_rate: f32,
+    pub max_fruit_fertilizer_consumption_rate: f32,
+    pub growing_water_consumption_rate: f32,
+    pub max_fruit_water_consumption_rate: f32,
+    pub max_fruits: i32,
+    pub no_fertilizer_or_water_cache_reduction_rate: f32,
+    /// Phase-3 `StageReachedItemsToGive` (class leaf, weight).
+    pub fruit_items: Vec<(String, f32)>,
+}
+
+/// Per-plot-class crop facts + server ini multipliers for one refresh tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CropPlotTickParams {
+    pub max_water_amount: f32,
+    pub fertilizer_consumption_rate_multiplier: f32,
+    pub max_greenhouse_structures: i32,
+    pub max_greenhouse_growth_multiplier: f32,
+    pub crop_max_fruits_multiplier: f32,
+    pub gain_water_rate: f32,
+    /// `AShooterGameMode::CropGrowthSpeedMultiplier` (+0x0e78).
+    pub crop_growth_speed_multiplier: f32,
+    /// `AShooterGameMode::CropDecaySpeedMultiplier` (+0x0e84).
+    pub crop_decay_speed_multiplier: f32,
+}
+
+impl Default for CropPlotTickParams {
+    /// `APrimalStructureItemContainer_CropPlot` C++ ctor defaults.
+    fn default() -> Self {
+        Self {
+            max_water_amount: 500.0,
+            fertilizer_consumption_rate_multiplier: 0.25,
+            max_greenhouse_structures: 20,
+            max_greenhouse_growth_multiplier: 4.0,
+            crop_max_fruits_multiplier: 1.0,
+            gain_water_rate: 0.1,
+            crop_growth_speed_multiplier: 1.0,
+            crop_decay_speed_multiplier: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum CropEvent {
+    Planted { structure_id: StructureId, seed: String },
+    PhaseChanged { structure_id: StructureId, phase: u8 },
+    Removed { structure_id: StructureId },
+    FruitSpawned { structure_id: StructureId, item: String },
+}
 #[derive(Clone, Debug, Default)]
 pub struct WaterNetwork {
     pub nodes: HashMap<StructureId, WaterNode>,
@@ -412,8 +493,134 @@ impl WaterNetwork {
         seen
     }
 
-    /// Advances crop plots: fertilizer drains only while irrigated; growth advances by
-    /// `dt * multiplier / base_growth_secs`.
+    /// Stock `RefreshCrop` crop branch (@1409d12f0) for every planted plot:
+    /// - unwatered/unfertilized: fruit cache clears, phase cache decays at
+    ///   `NoFertilizerOrWaterCacheReductionRate * dt17 * CropDecay / greenhouse`;
+    ///   phase regresses when the cache falls to the previous threshold and
+    ///   the crop is removed at cache <= 0;
+    /// - growing (phase < 3): consume fertilizer/water, cache gains
+    ///   `consumed * effectiveness * CropGrowth * greenhouse`;
+    /// - fruiting (phase 3): at max fruits keep draining fruit cache;
+    ///   otherwise accumulate into the fruit cache and spawn one fruit per
+    ///   `threshold[3]` banked. The caller syncs `planted_seed`,
+    ///   `fertilizer_amount`, `fruit_count` and `num_greenhouse` from the
+    ///   plot's container inventory before/after the tick.
+    ///
+    /// `seed_for` resolves the planted seed class to its CDO crop facts;
+    /// `pick_fruit` chooses the weighted fruit item for a spawn.
+    pub fn tick_crops_stock<F, G>(
+        &mut self,
+        dt_secs: f32,
+        params: &CropPlotTickParams,
+        seed_for: &F,
+        pick_fruit: &mut G,
+    ) -> Vec<CropEvent>
+    where
+        F: Fn(&str) -> Option<CropSeedParams>,
+        G: FnMut(&[(String, f32)]) -> Option<String>,
+    {
+        let mut events = Vec::new();
+        // Stock scales the refresh delta by 1.67 (`fVar20 = param_1 * 1.67`).
+        let dt17 = dt_secs * 1.67;
+        for (id, n) in self.nodes.iter_mut() {
+            if n.kind != WaterNodeKind::CropPlot { continue; }
+            let sid = *id;
+            // Legacy fields stay in step for older readouts.
+            if n.irrigated && n.fertilizer_secs > 0.0 {
+                n.fertilizer_secs = (n.fertilizer_secs - dt_secs).max(0.0);
+            }
+            let Some(seed_class) = n.planted_seed.clone() else { continue };
+            let Some(seed) = seed_for(&seed_class) else { continue };
+            let greenhouse = n.greenhouse_multiplier(params);
+            let fertilized = n.fertilizer_amount > 0.0;
+            if n.water_amount <= 0.0 || !fertilized {
+                n.crop_fruit_cache = 0.0;
+                n.crop_phase_cache -= seed.no_fertilizer_or_water_cache_reduction_rate
+                    * dt17
+                    * params.crop_decay_speed_multiplier
+                    / greenhouse;
+                if n.crop_phase_cache > 0.0 {
+                    if n.crop_phase > 0 {
+                        let prev = seed.phase_thresholds.get((n.crop_phase - 1) as usize).copied().unwrap_or(0.0);
+                        if n.crop_phase_cache <= prev {
+                            n.crop_phase -= 1;
+                            events.push(CropEvent::PhaseChanged { structure_id: sid, phase: n.crop_phase });
+                        }
+                    }
+                } else {
+                    n.planted_seed = None;
+                    n.crop_phase = 0;
+                    n.crop_phase_cache = 0.0;
+                    events.push(CropEvent::Removed { structure_id: sid });
+                }
+                continue;
+            }
+            if n.crop_phase < 3 {
+                let consumed = (seed.growing_fertilizer_consumption_rate * dt17).min(n.fertilizer_amount);
+                n.crop_phase_cache += consumed
+                    * n.fertilizer_effectiveness
+                    * params.crop_growth_speed_multiplier
+                    * greenhouse;
+                // Remainder consumption pays the plot consumption multiplier.
+                let drained = if consumed < n.fertilizer_amount {
+                    consumed
+                } else {
+                    consumed * params.fertilizer_consumption_rate_multiplier
+                };
+                n.fertilizer_amount = (n.fertilizer_amount - drained).max(0.0);
+                n.water_amount = (n.water_amount - seed.growing_water_consumption_rate * dt17).max(0.0);
+                let threshold = seed.phase_thresholds.get(n.crop_phase as usize).copied().unwrap_or(f32::INFINITY);
+                if threshold < n.crop_phase_cache {
+                    n.crop_phase += 1;
+                    if n.crop_phase == 3 {
+                        let prev = seed.phase_thresholds.get(2).copied().unwrap_or(0.0);
+                        n.crop_fruit_cache = n.crop_phase_cache - prev;
+                    }
+                    events.push(CropEvent::PhaseChanged { structure_id: sid, phase: n.crop_phase });
+                }
+            } else {
+                let max_fruits = (seed.max_fruits as f32 * params.crop_max_fruits_multiplier) as i32;
+                if n.fruit_count as i32 >= max_fruits {
+                    // Full: keep draining the fruit cache and water.
+                    let need = seed.max_fruit_fertilizer_consumption_rate * dt17
+                        / n.fertilizer_effectiveness.max(0.0001);
+                    let from_cache = need.min(n.crop_fruit_cache);
+                    n.crop_fruit_cache -= from_cache;
+                    let rest = need - from_cache;
+                    let drained = if rest < n.fertilizer_amount {
+                        rest
+                    } else {
+                        rest * params.fertilizer_consumption_rate_multiplier
+                    };
+                    n.fertilizer_amount = (n.fertilizer_amount - drained).max(0.0);
+                    n.water_amount = (n.water_amount - seed.max_fruit_water_consumption_rate * dt17).max(0.0);
+                } else {
+                    let consumed = (seed.growing_fertilizer_consumption_rate * dt17).min(n.fertilizer_amount);
+                    n.crop_fruit_cache += consumed * n.fertilizer_effectiveness * greenhouse;
+                    let drained = if consumed < n.fertilizer_amount {
+                        consumed
+                    } else {
+                        consumed * params.fertilizer_consumption_rate_multiplier
+                    };
+                    n.fertilizer_amount = (n.fertilizer_amount - drained).max(0.0);
+                    n.water_amount = (n.water_amount - seed.growing_water_consumption_rate * dt17).max(0.0);
+                    let fruit_threshold = seed.phase_thresholds.get(3).copied().unwrap_or(f32::INFINITY);
+                    while n.crop_fruit_cache > fruit_threshold && (n.fruit_count as i32) < max_fruits {
+                        if let Some(item) = pick_fruit(&seed.fruit_items) {
+                            n.fruit_count += 1;
+                            events.push(CropEvent::FruitSpawned { structure_id: sid, item });
+                        }
+                        n.crop_fruit_cache -= fruit_threshold;
+                    }
+                }
+            }
+            n.growth = (n.crop_phase as f32) / 3.0;
+        }
+        events
+    }
+
+    /// Legacy linear growth tick kept for older callers/tests; stock plots use
+    /// [`Self::tick_crops_stock`].
     pub fn tick_crops(&mut self, dt_secs: f32, base_growth_secs: f32) {
         if base_growth_secs <= 0.0 { return; }
         for n in self.nodes.values_mut() {
@@ -425,6 +632,7 @@ impl WaterNetwork {
             n.growth = (n.growth + mult * dt_secs / base_growth_secs).min(1.0);
         }
     }
+
 }
 
 // ---------------------------------------------------------------------------
@@ -616,8 +824,16 @@ pub fn turret_limit_allows(existing_locations: &[Vec3], loc: Vec3) -> bool {
 // Beds, sleeping bags, fast travel
 // ---------------------------------------------------------------------------
 
-/// Bed respawn cooldown (seconds). Sleeping bags have none and are consumed on use.
+/// Simple-bed respawn cooldown (seconds): cooked CDO `UseCooldownTime` on
+/// `SimpleBed.uasset` (`APrimalStructureBed` ctor defaults in
+/// `ShooterGameServer.exe` leave it to the BP; radius default `5000.0`).
 pub const BED_COOLDOWN_SECS: f64 = 300.0;
+/// Sleeping-bag `UseCooldownTime` (cooked `SleepingBag.uasset` CDO) and the
+/// `UseCooldownRadius` carried over from the `APrimalStructureBed` ctor
+/// (`5000.0`): on use in PvP, every other bed linked to the same player within
+/// the radius inherits the same `NextAllowedUseTime` (`SpawnedPlayerFor`).
+pub const SLEEPING_BAG_COOLDOWN_SECS: f64 = 180.0;
+pub const BED_USE_COOLDOWN_RADIUS_CM: f32 = 5000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BedKind {
@@ -633,35 +849,63 @@ pub struct Bed {
     pub owner: PlayerId,
     pub name: String,
     pub last_used_at: Option<f64>,
+    /// Stock `NextAllowedUseTime` (per-bed, `APrimalStructureBed+0xfe8`):
+    /// cooldown is stamped on the bed at `SpawnedPlayerFor`, not per player.
+    pub next_allowed_use_time: f64,
     pub obstructed: bool,
     pub consumed: bool,
 }
 
 impl Bed {
     pub fn new(kind: BedKind, team: TribeId, owner: PlayerId) -> Self {
-        Self { kind, team, owner, name: String::new(), last_used_at: None, obstructed: false, consumed: false }
-    }
-    pub const fn cooldown_secs(&self) -> f64 {
-        match self.kind { BedKind::SleepingBag => 0.0, _ => BED_COOLDOWN_SECS }
-    }
-    pub fn off_cooldown(&self, now: f64) -> bool {
-        match self.last_used_at {
-            None => true,
-            Some(t) => now - t >= self.cooldown_secs(),
+        Self {
+            kind,
+            team,
+            owner,
+            name: String::new(),
+            last_used_at: None,
+            next_allowed_use_time: 0.0,
+            obstructed: false,
+            consumed: false,
         }
     }
-    /// `AllowSpawnForPlayer`: same tribe (or owner) only, not obstructed, off cooldown,
-    /// not already consumed.
-    pub fn can_spawn_for(&self, player_id: PlayerId, player_team: TribeId, now: f64) -> bool {
-        !self.consumed
-            && !self.obstructed
-            && self.off_cooldown(now)
-            && (self.owner == player_id || (player_team != 0 && player_team == self.team))
+    /// Cooked CDO `UseCooldownTime` per bed family (SimpleBed 300, SleepingBag 180).
+    pub const fn cooldown_secs(&self) -> f64 {
+        match self.kind {
+            BedKind::SleepingBag => SLEEPING_BAG_COOLDOWN_SECS,
+            _ => BED_COOLDOWN_SECS,
+        }
     }
-    /// Marks a spawn used: sets cooldown; a sleeping bag is consumed (single-use).
+    /// Stock `bDestroyAfterRespawnUse`: true only on the sleeping-bag CDO;
+    /// `PlacedStructure` stamps `LinkedPlayerID` = placer for those beds.
+    pub const fn destroy_after_use(&self) -> bool {
+        matches!(self.kind, BedKind::SleepingBag)
+    }
+    pub fn off_cooldown(&self, now: f64) -> bool {
+        now >= self.next_allowed_use_time
+    }
+    /// Whole `APrimalStructureBed::AllowSpawnForPlayer` initial+permission gates
+    /// (minus the platform-saddle/enemy-radius and world-geometry obstruction
+    /// traces, which need live collision the snapshot does not carry):
+    /// `IsOfTribe(playerTeam)` must hold, `!bDestroyAfterRespawnUse || player ==
+    /// LinkedPlayerID`, `now > NextAllowedUseTime`, then owner / solo-team /
+    /// same-tribe permission. Destroy-after-use beds are owner-only.
+    pub fn can_spawn_for(&self, player_id: PlayerId, player_team: TribeId, now: f64) -> bool {
+        if self.consumed || self.obstructed || !self.off_cooldown(now) {
+            return false;
+        }
+        if self.destroy_after_use() {
+            return self.owner == player_id;
+        }
+        self.owner == player_id || (player_team != 0 && player_team == self.team)
+    }
+    /// `SpawnedPlayerFor_Implementation` use stamp: sets the per-bed
+    /// `NextAllowedUseTime = now + UseCooldownTime`; a destroy-after-use bed
+    /// (sleeping bag) is consumed by the use.
     pub fn mark_used(&mut self, now: f64) {
         self.last_used_at = Some(now);
-        if self.kind == BedKind::SleepingBag { self.consumed = true; }
+        self.next_allowed_use_time = now + self.cooldown_secs();
+        if self.destroy_after_use() { self.consumed = true; }
     }
 }
 

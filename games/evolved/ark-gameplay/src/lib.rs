@@ -199,6 +199,8 @@ pub struct ServerRules {
     pub baby_imprint_amount_multiplier: f32,
     /// `AShooterGameMode::ImprintLimit` (+0x30f4)
     pub imprint_limit: f32,
+    /// `AShooterGameMode::bServerPVE` (GameUserSettings `ServerPVE=True`).
+    pub server_pve: bool,
     /// `AShooterGameMode::PvEStructureDecayPeriodMultiplier` (+0x0b10)
     pub pve_structure_decay_period_multiplier: f32,
     /// `AShooterGameMode::bDisableStructureDecayPvE` (+0x0abd)
@@ -224,6 +226,131 @@ pub struct ServerRules {
     pub egg_hatch_speed_multiplier: f32,
     /// `BabyMatureSpeedMultiplier`
     pub baby_mature_speed_multiplier: f32,
+    /// `AShooterGameMode::MatingIntervalMultiplier` (+0x0ea4)
+    pub mating_interval_multiplier: f32,
+    /// `AShooterGameMode::MatingSpeedMultiplier` (+0x2c30)
+    pub mating_speed_multiplier: f32,
+    /// `AShooterGameMode::BabyCuddleIntervalMultiplier` (+0x2314)
+    pub baby_cuddle_interval_multiplier: f32,
+    /// `AShooterGameMode::BabyCuddleGracePeriodMultiplier` (+0x231c)
+    pub baby_cuddle_grace_period_multiplier: f32,
+    /// `AShooterGameMode::BabyCuddleLoseImprintQualitySpeedMultiplier` (+0x2320)
+    pub baby_cuddle_lose_imprint_quality_speed_multiplier: f32,
+    /// `AShooterGameMode::CropGrowthSpeedMultiplier` (+0x0e78)
+    pub crop_growth_speed_multiplier: f32,
+    /// `AShooterGameMode::CropDecaySpeedMultiplier` (+0x0e84)
+    pub crop_decay_speed_multiplier: f32,
+    /// `AShooterGameMode::bAllowAnyoneBabyImprintCuddle` (+0x21f5)
+    pub allow_anyone_baby_imprint_cuddle: bool,
+    /// `APrimalWorldSettings::bAllowRidingFliers` (+0x1049), ctor default `true`.
+    pub allow_riding_fliers: bool,
+    /// `AShooterGameMode::bDisableDinoRiding` (+0x23ba), native default `false`
+    /// (non-vehicle dinos only; stock `CanRide` skips the check for vehicles).
+    pub disable_dino_riding: bool,
+    /// `AShooterGameState` config mirrors copied by stock
+    /// `AShooterGameMode::InitGameState` (decompile `AShooterGameMode.c:15367`).
+    pub game_state_config: GameStateConfig,
+}
+
+/// Session-constant `AShooterGameState` values stock copies from `AShooterGameMode`
+/// config in `InitGameState`. Defaults are the stock ctor literals
+/// (`AShooterGameMode::AShooterGameMode` / `AShooterGameState::AShooterGameState` in
+/// the server decompile), so a default-config server matches stock CDOs exactly.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GameStateConfig {
+    pub day_cycle_speed_scale: f32,
+    pub day_time_speed_scale: f32,
+    pub night_time_speed_scale: f32,
+    pub egg_hatch_speed_multiplier: f32,
+    pub global_spoiling_time_multiplier: f32,
+    pub global_item_decomposition_time_multiplier: f32,
+    pub global_corpse_decomposition_time_multiplier: f32,
+    pub pve_structure_decay_period_multiplier: f32,
+    pub pve_dino_decay_period_multiplier: f32,
+    pub b_disable_structure_decay_pve: bool,
+    pub b_disable_dino_decay_pve: bool,
+    pub b_pvp_structure_decay: bool,
+    pub fast_decay_interval_secs: f32,
+    pub max_tamed_dinos: f32,
+    pub item_stack_size_multiplier: f32,
+    pub hair_growth_speed_multiplier: f32,
+    pub tribe_name_change_cooldown: f32,
+    pub auto_save_period_minutes: f32,
+    pub max_structures_in_range_raw: u32,
+    pub max_structures_in_small_radius: i32,
+    pub radius_structures_in_small_radius: f32,
+    pub b_server_hardcore: bool,
+    pub b_allow_third_person_player: bool,
+    pub b_server_crosshair: bool,
+    pub b_map_player_location: bool,
+    pub b_allow_integrated_splus_structures: bool,
+    pub b_allow_cave_building_pve: bool,
+    pub b_admin_logging: bool,
+    pub b_use_singleplayer_settings: bool,
+    pub b_allow_raid_dino_feeding: bool,
+    pub b_prevent_download_survivors: bool,
+    pub b_prevent_download_items: bool,
+    pub b_prevent_download_dinos: bool,
+    pub cluster_id: String,
+    /// `AShooterGameMode::OxygenSwimSpeedStatMultiplier` (ctor default 1.0); only
+    /// feeds the dedicated-server `ListenServerTetherDistanceMultiplier` branch.
+    pub oxygen_swim_speed_stat_multiplier: f32,
+    /// `AShooterGameMode::bServerAllowArkDownload` (ctor default true).
+    pub b_is_ark_downloads_allowed: bool,
+    /// `AShooterGameMode::bAutoPvETimer` (copied to `bAutoPvE` by stock InitGameState).
+    pub b_auto_pve: bool,
+    pub b_allow_anyone_baby_imprint_cuddle: bool,
+    pub prevent_dino_tame_class_names: Vec<String>,
+    pub prevent_breeding_for_class_names: Vec<String>,
+    pub prevent_transfer_for_class_names: Vec<String>,
+}
+
+impl Default for GameStateConfig {
+    fn default() -> Self {
+        Self {
+            day_cycle_speed_scale: 1.0,
+            day_time_speed_scale: 1.0,
+            night_time_speed_scale: 1.0,
+            egg_hatch_speed_multiplier: 1.0,
+            global_spoiling_time_multiplier: 1.0,
+            global_item_decomposition_time_multiplier: 1.0,
+            global_corpse_decomposition_time_multiplier: 1.0,
+            pve_structure_decay_period_multiplier: 1.0,
+            pve_dino_decay_period_multiplier: 1.0,
+            b_disable_structure_decay_pve: false,
+            b_disable_dino_decay_pve: false,
+            b_pvp_structure_decay: false,
+            fast_decay_interval_secs: 43_200.0,
+            max_tamed_dinos: 5000.0,
+            item_stack_size_multiplier: 1.0,
+            hair_growth_speed_multiplier: 1.0,
+            tribe_name_change_cooldown: 15.0,
+            auto_save_period_minutes: 15.0,
+            max_structures_in_range_raw: 10_500,
+            max_structures_in_small_radius: 0,
+            radius_structures_in_small_radius: 0.0,
+            b_server_hardcore: false,
+            b_allow_third_person_player: false,
+            b_server_crosshair: true,
+            b_map_player_location: false,
+            b_allow_integrated_splus_structures: true,
+            b_allow_cave_building_pve: false,
+            b_admin_logging: false,
+            b_use_singleplayer_settings: false,
+            b_allow_raid_dino_feeding: false,
+            b_prevent_download_survivors: false,
+            b_prevent_download_items: false,
+            b_prevent_download_dinos: false,
+            cluster_id: String::new(),
+            oxygen_swim_speed_stat_multiplier: 1.0,
+            b_is_ark_downloads_allowed: true,
+            b_auto_pve: false,
+            b_allow_anyone_baby_imprint_cuddle: false,
+            prevent_dino_tame_class_names: Vec::new(),
+            prevent_breeding_for_class_names: Vec::new(),
+            prevent_transfer_for_class_names: Vec::new(),
+        }
+    }
 }
 
 impl Default for ServerRules {
@@ -244,6 +371,7 @@ impl Default for ServerRules {
             baby_imprinting_stat_scale_multiplier: 1.0,
             baby_imprint_amount_multiplier: 1.0,
             imprint_limit: 1.0,
+            server_pve: false,
             pve_structure_decay_period_multiplier: 1.0,
             disable_structure_decay_pve: false,
             pvp_structure_decay: false,
@@ -257,6 +385,17 @@ impl Default for ServerRules {
             resources_respawn_period_multiplier: 1.0,
             egg_hatch_speed_multiplier: 1.0,
             baby_mature_speed_multiplier: 1.0,
+            mating_interval_multiplier: 1.0,
+            mating_speed_multiplier: 1.0,
+            baby_cuddle_interval_multiplier: 1.0,
+            baby_cuddle_grace_period_multiplier: 1.0,
+            baby_cuddle_lose_imprint_quality_speed_multiplier: 1.0,
+            crop_growth_speed_multiplier: 1.0,
+            crop_decay_speed_multiplier: 1.0,
+            allow_anyone_baby_imprint_cuddle: false,
+            allow_riding_fliers: true,
+            disable_dino_riding: false,
+            game_state_config: GameStateConfig::default(),
         }
     }
 }

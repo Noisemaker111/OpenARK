@@ -19,7 +19,7 @@
 use crate::item_cdo::{
     class_stem, find_prop, overlay_fixed_f32_slots, package_disk_candidates, parent_stem_and_vpath, pkg_obj_name,
     prop_bool, prop_f32, prop_i32, prop_name_is, prop_object_leaf, prop_object_ref, prop_text, resolve_object_ref_template,
-    struct_array_props,
+    struct_array_props, struct_prop_props,
 };
 use ark_gameplay::status::{Stat, StatusSpeciesDefaults};
 use ark_package::Package;
@@ -49,6 +49,24 @@ pub struct WorldPackageFacts {
     pub targeting_team: Option<i32>,
     pub ai_controller_class_leaf: Option<String>,
     pub dino_name_tag: Option<String>,
+    // Mount/saddle species fields (APrimalDinoCharacter CDO + ctor defaults; consumed
+    // by mount_rules::can_ride / allow_placing_on_saddle_parent).
+    pub b_allow_riding: Option<bool>,
+    pub b_rider_dont_require_saddle: Option<bool>,
+    pub b_riding_requires_tamed: Option<bool>,
+    pub b_cheat_force_tame_ride: Option<bool>,
+    pub b_can_ride_latched: Option<bool>,
+    pub b_target_everything: Option<bool>,
+    pub b_allow_wild_dino_equipment: Option<bool>,
+    pub b_supports_saddle_structures: Option<bool>,
+    pub b_allow_riding_in_water: Option<bool>,
+    pub b_ignore_flier_riding_restrictions: Option<bool>,
+    pub b_flyer_allow_riding_in_caves: Option<bool>,
+    pub custom_tag: Option<String>,
+    pub saddle_item_class: Option<(String, String)>,
+    pub allow_riding_max_distance: Option<f32>,
+    pub min_stamina_for_rider: Option<f32>,
+    pub rider_check_trace_offset: Option<[f32; 3]>,
     // Status component (class reference + sparse fixed-array slots + tamed multiplier),
     // from this package's CDO when it *is* a status component, or from the status
     // subobject export when it is a dino Blueprint (then these are the overrides).
@@ -115,6 +133,38 @@ pub struct SpeciesCdoFacts {
     pub wild_per_level: [f32; 12],
     pub tamed_per_level: [f32; 12],
     pub tamed_base_health_mult: f32,
+    // Mount/saddle fields resolved with native ctor defaults applied (stock
+    // `APrimalDinoCharacter` ctor: `AllowRidingMaxDistance=100.0`,
+    // `bRidingRequiresTamed=true`, `bAllowRidingInWater=true`, everything else false).
+    pub b_allow_riding: bool,
+    pub b_rider_dont_require_saddle: bool,
+    pub b_riding_requires_tamed: bool,
+    pub b_cheat_force_tame_ride: bool,
+    pub b_can_ride_latched: bool,
+    pub b_target_everything: bool,
+    pub b_allow_wild_dino_equipment: bool,
+    pub b_supports_saddle_structures: bool,
+    pub b_allow_riding_in_water: bool,
+    pub b_ignore_flier_riding_restrictions: bool,
+    pub b_flyer_allow_riding_in_caves: bool,
+    /// Owner `CustomTag` name (e.g. Para BP sets `Parasaur`; stock `CanRide` special-cases
+    /// `Managarmr`, and saddle `EquipRequiresExplicitOwnerTags` matches against it).
+    pub custom_tag: String,
+    /// Species `SaddleItemClass` `(package_path, class_name)` when the BP sets it.
+    pub saddle_item_class: Option<(String, String)>,
+    pub allow_riding_max_distance: f32,
+    pub min_stamina_for_rider: f32,
+    pub rider_check_trace_offset: [f32; 3],
+}
+
+/// A resolved species contributes a saddle/platform mount surface: stock
+/// `bSupportsSaddleStructures` (platform saddles, rafts) — the raft BP sets it (with
+/// `bRiderDontRequireSaddle`) because a raft is crewed, not saddled.
+pub fn is_platform_base_class(class_name: &str) -> bool {
+    crate::cdo_compiler::stem_has_any_token(
+        class_name,
+        &["raft", "platform_saddle", "platformsaddle"],
+    )
 }
 
 impl SpeciesCdoFacts {
@@ -134,6 +184,22 @@ impl SpeciesCdoFacts {
             wild_per_level: [0.0; 12],
             tamed_per_level: [0.0; 12],
             tamed_base_health_mult: 1.0,
+            b_allow_riding: false,
+            b_rider_dont_require_saddle: false,
+            b_riding_requires_tamed: true,
+            b_cheat_force_tame_ride: false,
+            b_can_ride_latched: false,
+            b_target_everything: false,
+            b_allow_wild_dino_equipment: false,
+            b_supports_saddle_structures: false,
+            b_allow_riding_in_water: true,
+            b_ignore_flier_riding_restrictions: false,
+            b_flyer_allow_riding_in_caves: false,
+            custom_tag: String::new(),
+            saddle_item_class: None,
+            allow_riding_max_distance: 100.0,
+            min_stamina_for_rider: 0.0,
+            rider_check_trace_offset: [0.0; 3],
         }
     }
 }
@@ -226,6 +292,41 @@ fn apply_world_props(pkg: &Package, props: &Props, facts: &mut WorldPackageFacts
             facts.ai_controller_class_leaf = prop_object_leaf(pkg, p);
         } else if prop_name_is(pkg, p, "DinoNameTag") {
             facts.dino_name_tag = prop_text(pkg, p);
+        } else if prop_name_is(pkg, p, "bAllowRiding") {
+            facts.b_allow_riding = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bRiderDontRequireSaddle") {
+            facts.b_rider_dont_require_saddle = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bRidingRequiresTamed") {
+            facts.b_riding_requires_tamed = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bCheatForceTameRide") {
+            facts.b_cheat_force_tame_ride = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bCanRideLatched") {
+            facts.b_can_ride_latched = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bTargetEverything") {
+            facts.b_target_everything = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bAllowWildDinoEquipment") {
+            facts.b_allow_wild_dino_equipment = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bSupportsSaddleStructures") {
+            facts.b_supports_saddle_structures = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bAllowRidingInWater") {
+            facts.b_allow_riding_in_water = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bIgnoreFlierRidingRestrictions") {
+            facts.b_ignore_flier_riding_restrictions = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bFlyerAllowRidingInCaves") {
+            facts.b_flyer_allow_riding_in_caves = prop_bool(p);
+        } else if prop_name_is(pkg, p, "CustomTag") {
+            facts.custom_tag = prop_text(pkg, p);
+        } else if prop_name_is(pkg, p, "SaddleItemClass") {
+            facts.saddle_item_class = prop_object_ref(pkg, p);
+        } else if prop_name_is(pkg, p, "AllowRidingMaxDistance") {
+            facts.allow_riding_max_distance = prop_f32(p);
+        } else if prop_name_is(pkg, p, "MinStaminaForRider") {
+            facts.min_stamina_for_rider = prop_f32(p);
+        } else if prop_name_is(pkg, p, "RiderCheckTraceOffset") {
+            if let Some(s) = struct_prop_props(pkg, p) {
+                let axis = |name: &str| find_prop(pkg, &s, name).and_then(prop_f32).unwrap_or(0.0);
+                facts.rider_check_trace_offset = Some([axis("X"), axis("Y"), axis("Z")]);
+            }
         } else if prop_name_is(pkg, p, "CharacterStatusComponentClass") || prop_name_is(pkg, p, "StatusComponentClass") {
             if !facts.status_from_subobject {
                 facts.status_component_class = prop_object_ref(pkg, p);
@@ -510,6 +611,28 @@ where
         wild_per_level: slots_to_array(wild_slots),
         tamed_per_level: slots_to_array(tamed_slots),
         tamed_base_health_mult: tamed_base_health_mult.unwrap_or(1.0),
+        b_allow_riding: first_bool(&|f| f.b_allow_riding).unwrap_or(false),
+        b_rider_dont_require_saddle: first_bool(&|f| f.b_rider_dont_require_saddle).unwrap_or(false),
+        b_riding_requires_tamed: first_bool(&|f| f.b_riding_requires_tamed).unwrap_or(true),
+        b_cheat_force_tame_ride: first_bool(&|f| f.b_cheat_force_tame_ride).unwrap_or(false),
+        b_can_ride_latched: first_bool(&|f| f.b_can_ride_latched).unwrap_or(false),
+        b_target_everything: first_bool(&|f| f.b_target_everything).unwrap_or(false),
+        b_allow_wild_dino_equipment: first_bool(&|f| f.b_allow_wild_dino_equipment).unwrap_or(false),
+        b_supports_saddle_structures: first_bool(&|f| f.b_supports_saddle_structures).unwrap_or(false),
+        b_allow_riding_in_water: first_bool(&|f| f.b_allow_riding_in_water).unwrap_or(true),
+        b_ignore_flier_riding_restrictions: first_bool(&|f| f.b_ignore_flier_riding_restrictions).unwrap_or(false),
+        b_flyer_allow_riding_in_caves: first_bool(&|f| f.b_flyer_allow_riding_in_caves).unwrap_or(false),
+        custom_tag: chain.iter().find_map(|(_, f)| f.custom_tag.clone()).unwrap_or_default(),
+        saddle_item_class: chain.iter().find_map(|(_, f)| f.saddle_item_class.clone()),
+        allow_riding_max_distance: chain
+            .iter()
+            .find_map(|(_, f)| f.allow_riding_max_distance)
+            .unwrap_or(100.0),
+        min_stamina_for_rider: chain.iter().find_map(|(_, f)| f.min_stamina_for_rider).unwrap_or(0.0),
+        rider_check_trace_offset: chain
+            .iter()
+            .find_map(|(_, f)| f.rider_check_trace_offset)
+            .unwrap_or([0.0; 3]),
     })
 }
 

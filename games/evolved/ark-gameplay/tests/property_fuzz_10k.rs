@@ -29,9 +29,9 @@ use ark_gameplay::combat_full::{
 use ark_gameplay::dinos_breeding_cluster::{
     BossEntryCandidate, BOSS_MAX_DINOS, BOSS_MAX_PLAYERS, CRYOPOD_MAX_CHARGE_SECS, ClusterConfig,
     ClusterTransferService, Cryopod, DinoRecord, FertilizedEgg, Gestation, ImprintCare,
-    ImprintParams, ItemUpload, MatingConfig, Sex, TamingSession, TributeInventory,
-    TributeRequirement, Whistle, apply_imprint_care, apply_whistle_to_group, can_mate,
-    capture_dino, consume_tribute, release_cryopod, tick_baby_age, tick_mating,
+    BreedingMultipliers, ImprintParams, ItemUpload, Sex, SpeciesBreedingCdo, TamingSession,
+    TributeInventory, TributeRequirement, Whistle, apply_imprint_care, apply_whistle_to_group,
+    can_mate, capture_dino, consume_tribute, release_cryopod, tick_baby_age, tick_mating_stock,
     upload_dino_via_cryopod, validate_boss_entry, validate_tribute,
 };
 use ark_gameplay::inventory::{
@@ -1787,13 +1787,12 @@ fn property_fuzz_dinos_2500_steps() {
                     let fi = females[rng.range_usize(females.len())];
                     let male_snap = world[males[rng.range_usize(males.len())]].clone();
                     let mother_snap = world[fi].clone();
-                    let cfg_m = MatingConfig {
-                        female_mating_time_secs: 1.0 + rng.next_f32() * 19.0,
-                        ..Default::default()
-                    };
-                    let oviparous = rng.next_f32() < 0.6;
+                    let mut cdo_fuzz = SpeciesBreedingCdo::default();
+                    cdo_fuzz.female_mating_time = 1.0 + rng.next_f32() * 19.0;
+                    cdo_fuzz.b_use_baby_gestation = rng.next_f32() >= 0.6;
+                    let mults_fuzz = BreedingMultipliers::default();
                     if can_mate(&world[fi], &male_snap, now).is_ok() {
-                        match tick_mating(&mut world[fi], &male_snap, rng.next_f32() * 30.0, now, &cfg_m, oviparous, 100.0, &mut rng) {
+                        match tick_mating_stock(&mut world[fi], &male_snap, rng.next_f32() * 30.0, now, &cdo_fuzz, &cdo_fuzz, &mults_fuzz, &mut rng) {
                             Ok(ark_gameplay::dinos_breeding_cluster::MatingOutcome::EggReady(egg)) => eggs.push(egg),
                             Ok(ark_gameplay::dinos_breeding_cluster::MatingOutcome::GestationStarted { duration_secs }) => {
                                 gestations.push((Gestation::new(duration_secs), mother_snap, male_snap));
@@ -1847,13 +1846,10 @@ fn property_fuzz_dinos_2500_steps() {
                 if !babies.is_empty() {
                     let i = babies[rng.range_usize(babies.len())];
                     let player = if world[i].imprint_player_id != 0 { world[i].imprint_player_id } else { 7 };
-                    let params = ImprintParams {
-                        total_maturation_time: 1000.0,
-                        max_cuddle_interval: 100.0,
-                        ..Default::default()
-                    };
+                    let params = ImprintParams::default();
+                    let imp_cdo = SpeciesBreedingCdo { baby_imprinting_quality_total_maturation_time: 1000.0, baby_max_cuddle_interval: 100.0, baby_min_cuddle_interval: 100.0, ..Default::default() };
                     let care = [ImprintCare::Cuddle, ImprintCare::Walk, ImprintCare::Kibble][rng.range_usize(3)];
-                    let _ = apply_imprint_care(&mut world[i], player, care, now, &params);
+                    let _ = apply_imprint_care(&mut world[i], player, care, now, &imp_cdo, &params, &mut rng);
                 }
             }
             12 => {

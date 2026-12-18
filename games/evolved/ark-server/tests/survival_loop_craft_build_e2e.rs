@@ -154,6 +154,10 @@ fn dispatch_rpc(
     rpc_name: &str,
     args: Vec<PropValue>,
 ) {
+    dispatch_rpc_at(server, class_name, rpc_name, args, 1.0);
+}
+
+fn dispatch_rpc_at(server: &mut BootedServer, class_name: &str, rpc_name: &str, args: Vec<PropValue>, now: f64) {
     let handled = {
         let net = server.network.as_mut().expect("live network");
         net.udp
@@ -178,7 +182,7 @@ fn dispatch_rpc(
     };
     assert!(handled, "router must handle {class_name}::{rpc_name}");
     server
-        .debug_drain_rpcs(1.0)
+        .debug_drain_rpcs(now)
         .unwrap_or_else(|e| panic!("process {class_name}::{rpc_name}: {e}"));
 }
 
@@ -963,6 +967,12 @@ fn tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e() {
             assert!(handled);
         }
         server.debug_drain_rpcs(now).expect("drain ServerStartFire");
+        // Stock projectile weapons fire a second RPC carrying the shot vector.
+        let pitch = (-8.0_f32).to_radians();
+        dispatch_rpc_at(&mut server, "ShooterWeapon_Projectile", "ServerFireProjectile", vec![
+            PropValue::Vector(Vec3::new(0.0, 0.0, 200.0)),
+            PropValue::Vector(Vec3::new(pitch.cos(), 0.0, pitch.sin())),
+        ], now);
         for _tick in 0..35 {
             now += 0.05;
             server.debug_step_combat_and_taming(0.05, now, false);
@@ -1070,6 +1080,9 @@ fn tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e() {
     }
 
     // 4. Mount (`ServerMultiUse` UseIndex=100) -> verify PC.Pawn & MountedDino -> Dismount (`ServerClearRider`).
+    // Stock CanRide gates on AllowRidingMaxDistance (100 cm ctor default):
+    // step next to the Para (spawned 500 cm east of origin) first.
+    server.gameplay.players.get_mut(&CONN).unwrap().movement.location.x = 450.0;
     dispatch_rpc(
         &mut server,
         "ShooterPlayerController",

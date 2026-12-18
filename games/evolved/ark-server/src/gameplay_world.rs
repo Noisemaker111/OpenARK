@@ -39,7 +39,7 @@ use ark_server_net::netguid::NetworkGuid;
 use ark_world::store::{ObjectId, ObjectKind, SavedObjRef};
 use ark_world::{TickConfig, TickGroup, TickId, World};
 use ue_archive::tagged::{Property as TaggedProp, Tag as TaggedTag};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -76,6 +76,9 @@ pub struct LivePlayer {
     pub net_controller_guid: NetworkGuid,
     pub mounted_dino: Option<ObjectId>,
     pub mounted_dino_guid: Option<NetworkGuid>,
+    /// Ridden dino's own CMC prediction state (sibling of `movement` for
+    /// the survivor pawn; see `mounted_movement`).
+    pub mounted_state: Option<crate::mounted_movement::MountedMoveState>,
     /// True once the client sent any `arkmods ...` command (OpenARK payload present), so a
     /// seamless handover can use `ClientRunLocalConsoleCommand("arkmods reconnect ...")`.
     pub arkmods_capable: bool,
@@ -986,6 +989,15 @@ pub struct GameplayWorld {
     pub bp_singletons: Vec<(ObjectId, VmObjectId, String)>,
     /// Package virtual path for each loaded singleton class (lowercased class name -> VFS path).
     pub bp_singleton_packages: HashMap<String, String>,
+    /// Equipped saddle item class per dino ObjectId (stock
+    /// `GetEquippedItemOfType(DinoSaddle)`), hydrated from saved equipped items and
+    /// updated by the runtime equip path. Load-bearing for the `CanRide` saddle gate.
+    pub dino_saddles: HashMap<ObjectId, String>,
+    /// Structures based on platform dinos/rafts (`SaddleDino` basing), tracked so they
+    /// stay attached when the base moves (see `mount_rules::PlatformBasing`).
+    pub platform_basing: crate::mount_rules::PlatformBasing,
+    /// Last `CanRide` rejection reason per connection (diagnostics + tests).
+    pub mount_last_reject: HashMap<u32, String>,
 
     // Runtime counters for telemetry
     pub dino_ticks_run: u64,
@@ -1073,6 +1085,9 @@ impl GameplayWorld {
             item_remaps: ark_mods_runtime::pgd::RemapTable::default(),
             bp_singletons: Vec::new(),
             bp_singleton_packages: HashMap::new(),
+            dino_saddles: HashMap::new(),
+            platform_basing: crate::mount_rules::PlatformBasing::default(),
+            mount_last_reject: HashMap::new(),
             dino_ticks_run: 0,
             dino_attacks_emitted: 0,
             status_ticks_run: 0,
@@ -1183,54 +1198,56 @@ impl GameplayWorld {
         total
     }
 
-    /// Computes reserve ammo count in `connection_id`'s inventory for a ranged weapon item
-    /// (arrows/darts/bullets), so `AShooterWeapon::CurrentAmmo` replicates `clip/reserve`
-    /// accurately on join/equip without triggering spurious `ServerStartReload`.
-    pub fn reserve_ammo_for_weapon(&self, connection_id: u32, weapon_class: &str) -> i32 {
-        let Some(p) = self.players.get(&connection_id) else {
-            return 0;
+    /// The loaded ammo item class for a weapon (stock `WeaponAmmoItemTemplate`):
+    /// the weapon Blueprint CDO's template class, matched against the stacks
+    /// actually held (inventory spelling wins). Headless fallback (no CDO):
+    /// the first eligible stack in the bag. `None` when the bag holds no ammo
+    /// this weapon can load.
+    pub fn loaded_ammo_class_for_weapon(&self, connection_id: u32, weapon_class: &str) -> Option<String> {
+        let p = self.players.get(&connection_id)?;
+        let present = crate::combat_ammo::eligible_ammo_classes_present(&p.inventory.items, weapon_class);
+        if present.is_empty() {
+            return None;
+        }
+        if let Some(template) = self
+            .cdos
+            .compile_item(weapon_class)
+            .and_then(|c| c.weapon_ammo_item_template)
+        {
+            if let Some(found) = present.iter().find(|c| crate::combat_ammo::same_item_class(c, &template)) {
+                return Some(found.clone());
+            }
+            // Template known but not in the bag: the weapon is loaded with that
+            // type and simply has no reserve (stock `CurrentAmmo` = 0).
+            return Some(template);
+        }
+        present.into_iter().next()
+    }
+
+    /// `(loaded_class, reserve)` for a weapon: reserve is the inventory quantity
+    /// of the loaded template ONLY (`RefreshAmmoItemQuantity`), never a sum over
+    /// every ammo type in the bag.
+    pub fn loaded_ammo_for_weapon(&self, connection_id: u32, weapon_class: &str) -> (Option<String>, i32) {
+        let Some(class) = self.loaded_ammo_class_for_weapon(connection_id, weapon_class) else {
+            return (None, 0);
         };
-        let is_bow = crate::cdo_compiler::name_has_any_token(
-            weapon_class,
-            &["weaponbow", "weaponcrossbow", "weaponcompoundbow"],
-        );
-        let is_rifle = crate::cdo_compiler::name_has_any_token(
-            weapon_class,
-            &["weapononeshotrifle", "weaponrifle", "weaponsniper", "weaponmachinedsniper"],
-        );
-        let is_pistol = crate::cdo_compiler::name_has_any_token(
-            weapon_class,
-            &["weapongun", "weaponmachinedpistol", "weaponshotgun", "weaponmachinedshotgun"],
-        );
-        if !(is_bow || is_rifle || is_pistol) {
-            return 0;
-        }
-        let mut total = 0i32;
-        for it in &p.inventory.items {
-            if it.is_engram || it.is_blueprint {
-                continue;
-            }
-            let matched = if is_bow {
-                crate::cdo_compiler::name_has_any_token(
-                    &it.class_name,
-                    &["arrowstone", "arrowtranq", "arrowflame", "compoundbowarrow", "grapplinghook"],
-                )
-            } else if is_rifle {
-                crate::cdo_compiler::name_has_any_token(
-                    &it.class_name,
-                    &["simpleriflebullet", "tranqdart", "refinedtranqdart", "advancedriflebullet", "advancedsniperbullet"],
-                )
-            } else {
-                crate::cdo_compiler::name_has_any_token(
-                    &it.class_name,
-                    &["simplebullet", "advancedbullet", "simpleshotgunbullet"],
-                )
-            };
-            if matched {
-                total = total.saturating_add(it.quantity as i32);
-            }
-        }
-        total
+        let qty = self
+            .players
+            .get(&connection_id)
+            .map(|p| crate::combat_ammo::quantity_of_ammo_class(&p.inventory.items, &class))
+            .unwrap_or(0);
+        (Some(class), qty as i32)
+    }
+
+    /// Cooked weapon ammo facts (`WeaponConfig` + consume flags) for a weapon item.
+    pub fn weapon_ammo_facts_for(&self, weapon_class: &str) -> Option<crate::cdo_compiler::WeaponAmmoCdoFacts> {
+        self.cdos.compile_item(weapon_class).and_then(|c| c.weapon_ammo_facts)
+    }
+
+    /// Reserve ammo for `AShooterWeapon::CurrentAmmo` on join/equip: the quantity
+    /// of the LOADED ammo template in the bag (see `loaded_ammo_for_weapon`).
+    pub fn reserve_ammo_for_weapon(&self, connection_id: u32, weapon_class: &str) -> i32 {
+        self.loaded_ammo_for_weapon(connection_id, weapon_class).1
     }
 
     /// Resolves a base item class through active PGD `RemapItems` (identity when unremapped).
@@ -1486,9 +1503,20 @@ impl GameplayWorld {
         if let Some(ov) = gus.override_official_difficulty {
             rules.override_official_difficulty = ov;
         }
+        rules.server_pve = gus.server_pve;
         rules.egg_hatch_speed_multiplier = game.egg_hatch_speed_multiplier;
         rules.baby_mature_speed_multiplier = game.baby_mature_speed_multiplier;
         rules.baby_imprinting_stat_scale_multiplier = game.baby_imprinting_stat_scale_multiplier;
+        rules.mating_interval_multiplier = game.mating_interval_multiplier;
+        rules.mating_speed_multiplier = game.mating_speed_multiplier;
+        rules.baby_imprint_amount_multiplier = game.baby_imprint_amount_multiplier;
+        rules.baby_cuddle_interval_multiplier = game.baby_cuddle_interval_multiplier;
+        rules.baby_cuddle_grace_period_multiplier = game.baby_cuddle_grace_period_multiplier;
+        rules.baby_cuddle_lose_imprint_quality_speed_multiplier =
+            game.baby_cuddle_lose_imprint_quality_speed_multiplier;
+        rules.crop_growth_speed_multiplier = game.crop_growth_speed_multiplier;
+        rules.crop_decay_speed_multiplier = game.crop_decay_speed_multiplier;
+        rules.allow_anyone_baby_imprint_cuddle = gus.allow_anyone_baby_imprint_cuddle;
 
         let mut mults = StatMultipliers::official_defaults();
         for i in 0..STAT_COUNT {
@@ -1510,6 +1538,150 @@ impl GameplayWorld {
         }
         mults.baby_imprinting_stat_scale = game.baby_imprinting_stat_scale_multiplier;
         rules.stat_multipliers = mults;
+
+        // `AShooterGameMode::InitGameState` config mirrors (stock decompile
+        // `AShooterGameMode.c:15367`): typed ini fields win, then raw
+        // `[ServerSettings]` / `[/Script/ShooterGame.ShooterGameMode]` keys,
+        // then the stock ctor defaults in `GameStateConfig::default`.
+        {
+            let gs = &mut rules.game_state_config;
+            gs.day_cycle_speed_scale = gus.day_cycle_speed_scale;
+            gs.day_time_speed_scale = gus.day_time_speed_scale;
+            gs.night_time_speed_scale = gus.night_time_speed_scale;
+            gs.egg_hatch_speed_multiplier = rules.egg_hatch_speed_multiplier;
+            gs.global_spoiling_time_multiplier = gus.global_spoiling_time_multiplier;
+            gs.global_item_decomposition_time_multiplier =
+                gus.global_item_decomposition_time_multiplier;
+            gs.global_corpse_decomposition_time_multiplier =
+                gus.global_corpse_decomposition_time_multiplier;
+            gs.item_stack_size_multiplier = gus.item_stack_size_multiplier;
+            gs.auto_save_period_minutes = gus.auto_save_period_minutes;
+            gs.max_structures_in_range_raw = gus.max_structures_in_range;
+            gs.b_server_hardcore = gus.server_hardcore;
+            gs.b_allow_third_person_player = gus.allow_third_person_player;
+            gs.b_server_crosshair = gus.server_crosshair;
+            gs.b_map_player_location = gus.show_map_player_location;
+            gs.b_allow_integrated_splus_structures = gus.allow_integrated_splus_structures;
+            gs.b_allow_cave_building_pve = gus.allow_cave_building_pve;
+            gs.b_allow_anyone_baby_imprint_cuddle = gus.allow_anyone_baby_imprint_cuddle;
+            gs.b_admin_logging = gus.admin_logging;
+            gs.b_use_singleplayer_settings = game.use_singleplayer_settings;
+            gs.b_allow_raid_dino_feeding = game.allow_raid_dino_feeding;
+            gs.b_prevent_download_survivors = gus.cluster.prevent_download_survivors;
+            gs.b_prevent_download_items = gus.cluster.prevent_download_items;
+            gs.b_prevent_download_dinos = gus.cluster.prevent_download_dinos;
+            gs.cluster_id = gus.cluster.cluster_id.clone().unwrap_or_default();
+
+            let raw_f32 = |section: &str, key: &str| -> Option<f32> {
+                gus.raw
+                    .section(section)
+                    .and_then(|s| s.get_f32(key))
+                    .or_else(|| game.raw.section(section).and_then(|s| s.get_f32(key)))
+            };
+            let raw_bool = |section: &str, key: &str| -> Option<bool> {
+                gus.raw
+                    .section(section)
+                    .and_then(|s| s.get_bool(key))
+                    .or_else(|| game.raw.section(section).and_then(|s| s.get_bool(key)))
+            };
+            const SS: &str = "ServerSettings";
+            const GM: &str = "/Script/ShooterGame.ShooterGameMode";
+            if let Some(v) = raw_f32(SS, "PvEStructureDecayPeriodMultiplier")
+                .or_else(|| raw_f32(GM, "PvEStructureDecayPeriodMultiplier"))
+            {
+                gs.pve_structure_decay_period_multiplier = v;
+                rules.pve_structure_decay_period_multiplier = v;
+            }
+            if let Some(v) = raw_f32(SS, "PvEDinoDecayPeriodMultiplier")
+                .or_else(|| raw_f32(GM, "PvEDinoDecayPeriodMultiplier"))
+            {
+                gs.pve_dino_decay_period_multiplier = v;
+            }
+            if let Some(v) = raw_bool(SS, "bDisableStructureDecayPvE")
+                .or_else(|| raw_bool(GM, "bDisableStructureDecayPvE"))
+            {
+                gs.b_disable_structure_decay_pve = v;
+                rules.disable_structure_decay_pve = v;
+            }
+            if let Some(v) = raw_bool(SS, "bDisableDinoDecayPvE")
+                .or_else(|| raw_bool(GM, "bDisableDinoDecayPvE"))
+            {
+                gs.b_disable_dino_decay_pve = v;
+            }
+            if let Some(v) = raw_bool(SS, "bPvPStructureDecay")
+                .or_else(|| raw_bool(GM, "bPvPStructureDecay"))
+            {
+                gs.b_pvp_structure_decay = v;
+                rules.pvp_structure_decay = v;
+            }
+            if let Some(v) = raw_f32(SS, "FastDecayInterval").or_else(|| raw_f32(GM, "FastDecayInterval"))
+            {
+                gs.fast_decay_interval_secs = v;
+                rules.fast_decay_interval_secs = v;
+            }
+            if let Some(v) = raw_f32(SS, "MaxTamedDinos").or_else(|| raw_f32(GM, "MaxTamedDinos")) {
+                gs.max_tamed_dinos = v;
+            }
+            if let Some(v) =
+                raw_f32(SS, "HairGrowthSpeedMultiplier").or_else(|| raw_f32(GM, "HairGrowthSpeedMultiplier"))
+            {
+                gs.hair_growth_speed_multiplier = v;
+            }
+            if let Some(v) =
+                raw_f32(SS, "TribeNameChangeCooldown").or_else(|| raw_f32(GM, "TribeNameChangeCooldown"))
+            {
+                gs.tribe_name_change_cooldown = v;
+            }
+            if let Some(v) = raw_f32(SS, "MaxStructuresInSmallRadius")
+                .or_else(|| raw_f32(GM, "MaxStructuresInSmallRadius"))
+            {
+                gs.max_structures_in_small_radius = v as i32;
+            }
+            if let Some(v) = raw_f32(SS, "RadiusStructuresInSmallRadius")
+                .or_else(|| raw_f32(GM, "RadiusStructuresInSmallRadius"))
+            {
+                gs.radius_structures_in_small_radius = v;
+            }
+            if let Some(v) = raw_f32(SS, "OxygenSwimSpeedStatMultiplier")
+                .or_else(|| raw_f32(GM, "OxygenSwimSpeedStatMultiplier"))
+            {
+                gs.oxygen_swim_speed_stat_multiplier = v;
+            }
+            if let Some(v) = raw_bool(SS, "bServerAllowArkDownload")
+                .or_else(|| raw_bool(GM, "bServerAllowArkDownload"))
+            {
+                gs.b_is_ark_downloads_allowed = v;
+            }
+            if let Some(v) =
+                raw_bool(SS, "bAutoPvETimer").or_else(|| raw_bool(GM, "bAutoPvETimer"))
+            {
+                gs.b_auto_pve = v;
+            }
+
+            // Stock `InitGameState`: name arrays copied from GameMode;
+            // `bDisableDinoTaming`/`bDisableDinoBreeding` insert "A" at index 0.
+            let raw_names = |key: &str| -> Vec<String> {
+                let mut out = Vec::new();
+                if let Some(sec) = game.raw.section(GM) {
+                    for v in sec.get_all(key) {
+                        let v = v.trim();
+                        if !v.is_empty() {
+                            out.push(v.to_string());
+                        }
+                    }
+                }
+                out
+            };
+            gs.prevent_dino_tame_class_names = raw_names("PreventDinoTameClassNames");
+            if raw_bool(GM, "bDisableDinoTaming").unwrap_or(false) {
+                gs.prevent_dino_tame_class_names.insert(0, "A".to_string());
+            }
+            gs.prevent_breeding_for_class_names = raw_names("PreventBreedingForClassNames");
+            if raw_bool(GM, "bDisableDinoBreeding").unwrap_or(false) {
+                gs.prevent_breeding_for_class_names.insert(0, "A".to_string());
+            }
+            gs.prevent_transfer_for_class_names = raw_names("PreventTransferForClassNames");
+        }
         rules
     }
 
@@ -1614,6 +1786,62 @@ impl GameplayWorld {
         // Saved day clock: stock `.ark` persists `DayNumber`/`DayTime` on the
         // `ShooterGameState` object (never derived from `world_time / 86400`).
         self.adopt_saved_day_clock(world);
+
+        // Mount pre-pass (stock basing + saddle ground truth from the save):
+        // - equipped saddle items (`bEquippedItem` + OwnerInventory -> dino) feed
+        //   `dino_saddles`, the source for the CanRide saddle gate;
+        // - structures carrying a `SaddleDino` weak ref register platform basing so
+        //   they ride their platform/raft (`SetDinoSaddleAttachment` saved state).
+        {
+            let resolve_ref = |world: &World, id: ObjectId, prop: &str| -> Option<ObjectId> {
+                let SavedObjRef::Index(idx) = world.objects().get_obj_ref(id, world.names(), prop)? else {
+                    return None;
+                };
+                if idx < 0 {
+                    return None;
+                }
+                world.objects().resolve_save_index(idx).or_else(|| {
+                    let direct = ObjectId {
+                        index: idx as u32,
+                        generation: 0,
+                    };
+                    world.objects().is_active(direct).then_some(direct)
+                })
+            };
+            for &id in &all_ids {
+                if !world.objects().is_active(id) {
+                    continue;
+                }
+                let kind = world.objects().kind_of(id).unwrap_or(ObjectKind::Object);
+                if kind == ObjectKind::Structure {
+                    if let Some(base) = resolve_ref(world, id, "SaddleDino") {
+                        let mut basing = std::mem::take(&mut self.platform_basing);
+                        basing.hydrate_from_saved(world, id, Some(base));
+                        self.platform_basing = basing;
+                    }
+                    continue;
+                }
+                let cls = world
+                    .objects()
+                    .class_of(id)
+                    .map(|c| world.names().resolve(c))
+                    .unwrap_or_default();
+                if cls.is_empty() || !crate::cdo_compiler::name_has_token(&cls, "saddle") {
+                    continue;
+                }
+                if world.objects().get_bool(id, world.names(), "bEquippedItem") != Some(true) {
+                    continue;
+                }
+                let Some(inv) = resolve_ref(world, id, "OwnerInventory") else {
+                    continue;
+                };
+                if let Some(dino) = world.objects().outer_of(inv)
+                    && world.objects().kind_of(dino) == Some(ObjectKind::Dino)
+                {
+                    self.dino_saddles.insert(dino, cls);
+                }
+            }
+        }
 
         // Pre-pass: map saved dino status components to their owning species + tamed flag so
         // status hydration installs the real per-species `StatusSpeciesDefaults` instead of
@@ -1837,6 +2065,21 @@ impl GameplayWorld {
                         world.objects().get_bool(id, world.names(), "bWasPlacementSnapped")
                     {
                         st.was_placement_snapped = snapped;
+                    }
+                    // Stock `LoadedFromSaveGame`/`BeginPlay` keep the saved
+                    // `LastInAllyRangeTime` (resetting only when it is 0); without
+                    // it every boot would hand structures a fresh decay period.
+                    if let Some(p) = world
+                        .objects()
+                        .find_property(id, world.names(), "LastInAllyRangeTime", 0)
+                    {
+                        let b = world.objects().property_bytes(&p);
+                        if b.len() == 8 {
+                            let t = f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+                            if t > 0.0 && t.is_finite() {
+                                st.last_in_ally_range_time = t;
+                            }
+                        }
                     }
                     next_struct_id = next_struct_id.wrapping_add(1);
                     self.structures.insert(id, st);
@@ -2674,6 +2917,7 @@ impl GameplayWorld {
             net_controller_guid,
             mounted_dino: None,
             mounted_dino_guid: None,
+            mounted_state: None,
             arkmods_capable: false,
             movement,
             prediction: ServerPredictionData::default(),
@@ -3598,7 +3842,247 @@ impl GameplayWorld {
         })
     }
 
-    /// Mounts `connection_id` onto a tamed dino `dino_id` belonging to their team.
+    /// Builds the stock `APrimalDinoCharacter::CanRide` fact sheet for
+    /// (`connection_id` -> `dino_id`) from stubs, world props, statuses, buffs and
+    /// cooked species/item CDOs. Unmodeled stock state defaults to its inert value
+    /// (see `mount_rules::DinoMountFacts`).
+    pub fn mount_facts(
+        &mut self,
+        world: &World,
+        connection_id: u32,
+        dino_id: ObjectId,
+    ) -> Option<crate::mount_rules::DinoMountFacts> {
+        let stub = *self.dino_stubs.get(&dino_id)?;
+        // Snapshot the player scalars the fact sheet needs (later steps borrow `self`
+        // mutably for the lazily-resolved CDO caches).
+        let (p_targeting_team, p_tribe_name, p_player_name, p_world_pawn_id, p_loc,
+            p_equipped_item_class) = {
+            let player = self.players.get(&connection_id)?;
+            let equipped_class = player
+                .equipped_item_id
+                .and_then(|id| player.inventory.items.iter().find(|it| it.id == id))
+                .map(|it| it.class_name.clone());
+            (
+                player.targeting_team,
+                player.tribe_name.clone(),
+                player.player_name.clone(),
+                player.world_pawn_id,
+                [player.movement.location.x, player.movement.location.y, player.movement.location.z],
+                equipped_class,
+            )
+        };
+        let species_class = world
+            .objects()
+            .class_of(dino_id)
+            .map(|c| world.names().resolve(c))
+            .unwrap_or_default();
+        let species = self.world_cdos.species(&species_class);
+        let (b_allow_riding, b_rider_dont_require_saddle, b_riding_requires_tamed, b_cheat_force_tame_ride,
+            b_can_ride_latched, b_target_everything, _b_allow_wild_equipment, b_supports_saddle_structures,
+            b_allow_riding_in_water, b_ignore_flier_restrictions, _b_flyer_caves, custom_tag,
+            allow_riding_max_distance, min_stamina_for_rider, is_flyer, _is_water) = match &species {
+            Some(s) => (
+                s.b_allow_riding,
+                s.b_rider_dont_require_saddle,
+                s.b_riding_requires_tamed,
+                s.b_cheat_force_tame_ride,
+                s.b_can_ride_latched,
+                s.b_target_everything,
+                s.b_allow_wild_dino_equipment,
+                s.b_supports_saddle_structures,
+                s.b_allow_riding_in_water,
+                s.b_ignore_flier_riding_restrictions,
+                s.b_flyer_allow_riding_in_caves,
+                if s.custom_tag.is_empty()
+                    && crate::cdo_compiler::name_has_token(&species_class, "managarmr")
+                {
+                    "Managarmr".to_string()
+                } else {
+                    s.custom_tag.clone()
+                },
+                s.allow_riding_max_distance,
+                s.min_stamina_for_rider,
+                s.is_flyer_dino,
+                s.is_water_dino,
+            ),
+            None => {
+                let classification = self.classify_wild_dino_class(&species_class);
+                (
+                    crate::cdo_compiler::is_rideable_species_class_name(&species_class),
+                    false,
+                    true,
+                    false,
+                    false,
+                    false,
+                    false,
+                    crate::world_cdo::is_platform_base_class(&species_class),
+                    true,
+                    false,
+                    false,
+                    if crate::cdo_compiler::name_has_token(&species_class, "managarmr") {
+                        "Managarmr".to_string()
+                    } else {
+                        String::new()
+                    },
+                    100.0,
+                    0.0,
+                    matches!(classification.habitat, DinoHabitat::Flyer { .. }),
+                    classification.habitat.is_water(),
+                )
+            }
+        };
+        let _ = b_supports_saddle_structures;
+        let targeting_team = world
+            .objects()
+            .get_i32(dino_id, world.names(), "TargetingTeam")
+            .unwrap_or(match stub.team {
+                TargetingTeam::Tribe(n) => n as i32,
+                TargetingTeam::Wild(_) => 1,
+            });
+        let is_baby = world
+            .objects()
+            .get_f32(dino_id, world.names(), "BabyAge")
+            .is_some_and(|age| age < 1.0);
+        let status = self.statuses.get(&dino_id);
+        let torpor_idx = Stat::Torpidity.index();
+        let stamina_idx = Stat::Stamina.index();
+        let unconscious = status.is_some_and(|s| {
+            s.flags.unconscious
+                || (s.max_values[torpor_idx] > 0.0
+                    && s.current_values[torpor_idx] >= s.max_values[torpor_idx])
+        }) || world
+            .objects()
+            .get_bool(dino_id, world.names(), "bIsSleeping")
+            .unwrap_or(false);
+        let stamina_current_plus_max = match status {
+            Some(s) => s.current_values[stamina_idx] + s.max_values[stamina_idx],
+            None => 0.0,
+        };
+        let saddle_equipped = self.dino_saddles.contains_key(&dino_id)
+            || self
+                .inventories
+                .get(&dino_id)
+                .is_some_and(|inv| {
+                    inv.equipped
+                        .iter()
+                        .any(|it| crate::cdo_compiler::name_has_token(&it.class_name, "saddle"))
+                })
+            || world
+                .objects()
+                .get_f32(dino_id, world.names(), "SaddleArmor")
+                .is_some_and(|a| a > 0.0);
+        let current_rider = self
+            .players
+            .iter()
+            .find(|(_, p)| p.mounted_dino == Some(dino_id))
+            .map(|(cid, _)| *cid);
+        let rider_is_of_tribe = stub.team == TargetingTeam::Tribe(p_targeting_team as u32);
+        // RemoteInventoryAllowViewing, whole-function port inputs.
+        let owning_player_id = world
+            .objects()
+            .get_i32(dino_id, world.names(), "OwningPlayerID")
+            .unwrap_or(0);
+        let controller_data_id = if rider_is_of_tribe && owning_player_id != 0 {
+            owning_player_id as i64
+        } else {
+            -1
+        };
+        let in_tribe = !p_tribe_name.is_empty()
+            || self.tribe_files.values().any(|tf| {
+                tf.members_player_names().iter().any(|n| n == &p_player_name)
+            });
+        let remote_viewing = crate::mount_rules::remote_inventory_allow_viewing(
+            &crate::mount_rules::RemoteViewFacts {
+                has_controller: true,
+                targeting_team,
+                is_wild_owned: false,
+                owning_player_id,
+                controller_player_data_id: controller_data_id,
+                controller_in_tribe: in_tribe,
+                // TribeGovern_DinoOwnership read not yet wired from .arktribe gov
+                // ranks; deny-by-default (2) keeps non-owners honest until it lands.
+                tribe_dino_ownership: 2,
+                linked_player_matches_owner: rider_is_of_tribe && owning_player_id != 0,
+            },
+        );
+        let player_buffs_grappled = self
+            .buffs
+            .get(&p_world_pawn_id)
+            .is_some_and(|c| {
+                c.active
+                    .iter()
+                    .any(|b| crate::cdo_compiler::name_has_token(&b.def.class_name, "grappled"))
+            });
+        let rider_weapon_prevents_inventory = p_equipped_item_class
+            .as_deref()
+            .and_then(|c| self.item_cdos.item_cdo_facts(c))
+            .is_some_and(|f| f.b_prevent_opening_inventory);
+        let dloc = world.objects().location_of(dino_id).unwrap_or([0.0; 6]);
+        let ploc = p_loc;
+        let distance_cm = ((ploc[0] - dloc[0]).powi(2)
+            + (ploc[1] - dloc[1]).powi(2)
+            + (ploc[2] - dloc[2]).powi(2))
+        .sqrt();
+        let is_vehicle = crate::world_cdo::is_platform_base_class(&species_class)
+            || crate::cdo_compiler::stem_has_any_token(&species_class, &["ship", "vehicle"]);
+        Some(crate::mount_rules::DinoMountFacts {
+            is_vehicle,
+            world_disable_dino_riding: self.rules.disable_dino_riding,
+            is_latched: false,
+            b_can_ride_latched,
+            dino_is_carried: false,
+            current_rider,
+            candidate_rider: Some(connection_id),
+            dino_is_immobilized: false,
+            has_buff_preventing_clear_rider_on_immobilized: false,
+            is_baby,
+            b_target_everything,
+            is_flyer_dino: is_flyer,
+            custom_tag,
+            b_ignore_flier_riding_restrictions: b_ignore_flier_restrictions,
+            b_cheat_force_tame_ride,
+            world_b_allow_riding_fliers: self.rules.allow_riding_fliers,
+            mission_can_ride: None,
+            rider_has_grappled_buff: player_buffs_grappled,
+            b_rider_dont_require_saddle,
+            saddle_equipped,
+            rider_any_buff_prevent_riding: false,
+            dino_buff_prevents_riding_instigator: false,
+            b_allow_riding: b_allow_riding
+                || (species.is_none() && stub.is_tamed && b_supports_saddle_structures),
+            rider_present: true,
+            rider_is_carried: false,
+            dino_is_conscious: !unconscious,
+            rider_is_immobilized: false,
+            current_rider_valid: current_rider.is_some(),
+            targeting_team,
+            b_riding_requires_tamed,
+            rider_is_of_tribe,
+            min_stamina_for_rider,
+            stamina_current_plus_max,
+            b_allow_riding_in_water,
+            // No water-surface model yet: submerged stays false (aquatic species set
+            // bAllowRidingInWater in stock, so the gate rarely binds either way).
+            dino_is_submerged: false,
+            allow_riding_max_distance,
+            distance_cm,
+            bounds_radius_xz_cm: 0.0,
+            remote_inventory_allow_viewing: remote_viewing,
+            trace_no_hit: true,
+            saddle_struct_saddle_present: self.dino_saddles.contains_key(&dino_id),
+            trace_hit_is_this_dino: None,
+            trace_hit_actor_is_structure: false,
+            trace_hit_structure_saddle_dino_is_this: false,
+            flyer_cave_restricted: false,
+            bp_prevent_riding: false,
+            rider_grap_hook_pulling_me: false,
+            rider_weapon_prevents_inventory,
+        })
+    }
+
+    /// Mounts `connection_id` onto `dino_id` iff stock `CanRide` passes (whole-function
+    /// port in `mount_rules::can_ride`). Rejection reasons land in
+    /// `mount_last_reject` for diagnostics.
     pub fn mount_dino(
         &mut self,
         world: &mut World,
@@ -3606,15 +4090,54 @@ impl GameplayWorld {
         dino_id: ObjectId,
         dino_guid: NetworkGuid,
     ) -> bool {
-        let Some(stub) = self.dino_stubs.get(&dino_id) else {
+        let Some(stub) = self.dino_stubs.get(&dino_id).copied() else {
             return false;
         };
+        let already = self
+            .players
+            .get(&connection_id)
+            .is_some_and(|p| p.mounted_dino == Some(dino_id));
+        if already {
+            return true;
+        }
+        let Some(facts) = self.mount_facts(world, connection_id, dino_id) else {
+            return false;
+        };
+        let outcome = crate::mount_rules::can_ride(&facts, false);
+        if !outcome.can_ride {
+            let reason = if !facts.saddle_equipped
+                && !facts.b_rider_dont_require_saddle
+                && !facts.b_cheat_force_tame_ride
+            {
+                "CanRide: no dino saddle equipped".to_string()
+            } else if !stub.is_tamed {
+                "CanRide: dino not tamed".to_string()
+            } else if facts.is_baby {
+                "CanRide: dino is a baby".to_string()
+            } else if !facts.dino_is_conscious {
+                "CanRide: dino unconscious".to_string()
+            } else if !facts.b_allow_riding {
+                "CanRide: species cannot be ridden".to_string()
+            } else if !facts.rider_is_of_tribe && facts.b_riding_requires_tamed {
+                "CanRide: not your tribe's tame".to_string()
+            } else {
+                format!(
+                    "CanRide: refused (saddle={} in_range={} baby={} conscious={} flyer={})",
+                    outcome.has_saddle,
+                    outcome.in_range,
+                    facts.is_baby,
+                    facts.dino_is_conscious,
+                    facts.is_flyer_dino
+                )
+            };
+            eprintln!("net: mount refused cid={connection_id} dino={dino_id:?}: {reason}");
+            self.mount_last_reject.insert(connection_id, reason);
+            return false;
+        }
+        self.mount_last_reject.remove(&connection_id);
         let Some(p) = self.players.get_mut(&connection_id) else {
             return false;
         };
-        if !stub.is_tamed || stub.team != TargetingTeam::Tribe(p.targeting_team as u32) {
-            return false;
-        }
         p.mounted_dino = Some(dino_id);
         p.mounted_dino_guid = Some(dino_guid);
         if let Some(dloc) = world.objects().location_of(dino_id) {
@@ -3623,7 +4146,15 @@ impl GameplayWorld {
                 .objects_mut()
                 .set_location(p.world_pawn_id, [dloc[0], dloc[1], dloc[2] + 90.0, dloc[3], dloc[4], dloc[5]]);
         }
+        self.init_mounted_state(connection_id, world, dino_id);
         true
+    }
+
+    /// Keeps platform-based structures glued to their moving bases (raft/platform
+    /// saddles). Returns moved structure ids for caller-side wire resync. Called once
+    /// per runtime tick; a no-op while nothing is based.
+    pub fn sync_platform_basing(&self, world: &mut World) -> Vec<ObjectId> {
+        self.platform_basing.sync(world)
     }
 
     /// Dismounts `connection_id` from their currently mounted dino onto grounded terrain beside it.
@@ -3634,6 +4165,7 @@ impl GameplayWorld {
         connection_id: u32,
     ) -> Option<(ObjectId, NetworkGuid, [f32; 3])> {
         let p = self.players.get_mut(&connection_id)?;
+        p.mounted_state = None;
         let dino_id = p.mounted_dino.take()?;
         let dino_guid = p.mounted_dino_guid.take().unwrap_or(NetworkGuid::INVALID);
         let base = world
@@ -4346,17 +4878,35 @@ impl GameplayWorld {
         using_item_id: Option<u64>,
         snapped: bool,
     ) -> Option<PlacedStructureOutcome> {
-        let (owner_name, team, fallback_loc) = self.players.get(&connection_id).map(|p| {
+        let (owner_name, team, fallback_loc, placer_id) = self.players.get(&connection_id).map(|p| {
             let l = p.movement.location;
-            (p.player_name.clone(), p.targeting_team, [l.x + 200.0, l.y, l.z - 90.0])
+            let placer_id = if p.steam_id != 0 { p.steam_id } else { u64::from(connection_id.max(1)) };
+            (p.player_name.clone(), p.targeting_team, [l.x + 200.0, l.y, l.z - 90.0], placer_id)
         })?;
+
+        let sfacts = self.cdos.compile_structure_or_fallback(structure_class);
+        let mat = sfacts.structure_material;
+        let is_foundation = sfacts.is_foundation();
+        let max_hp = sfacts.max_health.unwrap_or_else(|| match mat {
+            StructureMaterial::Thatch => 1_600.0,
+            StructureMaterial::Wood => 5_000.0,
+            StructureMaterial::Stone => 10_000.0,
+            StructureMaterial::Metal => 15_000.0,
+            StructureMaterial::Tek => 25_000.0,
+            StructureMaterial::Greenhouse => 100.0,
+        });
+        let has_inventory = sfacts.has_inventory();
 
         let mut loc = if raw_location[0].abs() < 1.0 && raw_location[1].abs() < 1.0 && raw_location[2].abs() < 1.0 {
             fallback_loc
         } else {
             raw_location
         };
-        // Ground on terrain if not snapped and physics BVH is loaded.
+        // Ground on terrain if not snapped and physics BVH is loaded. A
+        // foundation-class structure (`bRequiresGroundedPlacement`) with loaded
+        // physics but no ground hit is rejected instead of floating at the
+        // client's raw Z (stock `GetPlacingGroundLocation` + `IsAllowedToBuild`).
+        let mut grounded_hit = false;
         if !snapped
             && physics.scene.body_count() > 0
             && let Some(hit) = physics.line_trace(
@@ -4365,7 +4915,70 @@ impl GameplayWorld {
             )
             && !hit.start_penetrating
         {
+            grounded_hit = true;
             loc[2] = hit.impact_point.z + 10.0;
+        }
+        if is_foundation && !snapped && physics.scene.body_count() > 0 && !grounded_hit {
+            eprintln!("structure placement rejected: {structure_class} requires grounded placement (no terrain hit)");
+            return None;
+        }
+
+        // Placement validation (stock `IsAllowedToBuild` branches we can answer
+        // from the snapshot; the collision-sweep encroachment check needs
+        // per-class shapes the snapshot does not carry). Runs BEFORE the item
+        // is consumed so a refused placement never eats the structure item.
+        // Snapped placements skip the support branch: the client's snap chain
+        // already proved a valid snap parent (`IsValidSnapPointTo`).
+        let cand_loc = GpVec3::new(loc[0], loc[1], loc[2]);
+        let enemy_r2 = ark_gameplay::structures_full::ENEMY_FOUNDATION_RADIUS_CM.powi(2);
+        let enemy_blocked = self.structures.values().any(|s| {
+            s.is_foundation
+                && !self.tribes.is_same_or_allied(team, s.targeting_team)
+                && s.location.dist_sq_2d(cand_loc) < enemy_r2
+        });
+        if enemy_blocked {
+            eprintln!("structure placement rejected: {structure_class} too close to enemy foundation");
+            return None;
+        }
+        let needs_support = matches!(
+            sfacts.kind,
+            crate::cdo_compiler::StructureClassKind::Wall
+                | crate::cdo_compiler::StructureClassKind::Ceiling
+                | crate::cdo_compiler::StructureClassKind::Door
+        );
+        if needs_support
+            && !snapped
+            && !self.structures.values().any(|s| {
+                (s.is_foundation || s.is_core_structure)
+                    && self.tribes.is_same_or_allied(team, s.targeting_team)
+                    && s.location.dist_sq_2d(cand_loc)
+                        <= ark_gameplay::structures_full::MAX_FOUNDATION_SUPPORT_DIST_CM.powi(2)
+            })
+        {
+            eprintln!("structure placement rejected: {structure_class} requires nearby foundation support");
+            return None;
+        }
+        if is_foundation
+            && self.structures.values().any(|s| {
+                s.is_foundation
+                    && s.location.dist_sq_2d(cand_loc) < 200.0 * 200.0
+                    && (s.location.z - cand_loc.z).abs() < 200.0
+            })
+        {
+            eprintln!("structure placement rejected: {structure_class} overlaps an existing foundation");
+            return None;
+        }
+        if matches!(sfacts.kind, crate::cdo_compiler::StructureClassKind::Turret) {
+            let turret_locs: Vec<GpVec3> = self
+                .structures
+                .values()
+                .filter(|s| crate::cdo_compiler::name_has_token(&s.class_name, "turret"))
+                .map(|s| s.location)
+                .collect();
+            if !ark_gameplay::structures_full::turret_limit_allows(&turret_locs, cand_loc) {
+                eprintln!("structure placement rejected: {structure_class} turret limit reached in radius");
+                return None;
+            }
         }
 
         // Consume 1 structure item from inventory if `using_item_id` matches.
@@ -4386,18 +4999,6 @@ impl GameplayWorld {
         }
 
         let sid = self.alloc_structure_id();
-        let sfacts = self.cdos.compile_structure_or_fallback(structure_class);
-        let mat = sfacts.structure_material;
-        let is_foundation = sfacts.is_foundation();
-        let max_hp = sfacts.max_health.unwrap_or_else(|| match mat {
-            StructureMaterial::Thatch => 1_600.0,
-            StructureMaterial::Wood => 5_000.0,
-            StructureMaterial::Stone => 10_000.0,
-            StructureMaterial::Metal => 15_000.0,
-            StructureMaterial::Tek => 25_000.0,
-            StructureMaterial::Greenhouse => 100.0,
-        });
-        let has_inventory = sfacts.has_inventory();
         let world_time = world.clock().world_time_seconds();
         let world_id = world.spawn_actor(
             structure_class,
@@ -4415,10 +5016,19 @@ impl GameplayWorld {
             mat,
             GpVec3::new(loc[0], loc[1], loc[2]),
             team,
-            0,
+            placer_id,
             max_hp,
             is_foundation,
             world_time,
+        );
+        // Support classes collapse with their foundation (stock snap-chain
+        // linkage via `PlacedOnFloorStructure`/`PrimarySnappedStructureParent`);
+        // standalone classes (campfire, storage, beds, turrets) never require it.
+        st.requires_foundation_support = matches!(
+            sfacts.kind,
+            crate::cdo_compiler::StructureClassKind::Wall
+                | crate::cdo_compiler::StructureClassKind::Ceiling
+                | crate::cdo_compiler::StructureClassKind::Door
         );
         st.owner_name = owner_name;
         st.rotation = GpRotator::new(rotation[0], rotation[1], rotation[2]);
@@ -5560,6 +6170,11 @@ impl GameplayWorld {
                 world_time: now,
                 inventory_weight: p.inventory.total_weight(),
                 is_moving: p.movement.velocity.size_squared_2d() > 1.0,
+                is_running: p.is_running,
+                // Stock status tick drains oxygen only while submerged; use the
+                // same in-water convention as `check_drinking_water`.
+                is_swimming: p.movement.location.z <= WATER_SURFACE_Z_CM + 120.0,
+                is_submerged: p.movement.location.z <= WATER_SURFACE_Z_CM - 60.0,
                 buff_status_deltas_per_sec: buff_out.status_deltas,
                 ..StatusTickInput::default()
             };
@@ -5569,8 +6184,110 @@ impl GameplayWorld {
         }
     }
 
+    /// Stock structure auto-decay (`APrimalStructure::Unstasis` /
+    /// `LoadedFromSaveGame` destroy branch + `GetStructureDemolishTime`):
+    /// every pass first refreshes `LastInAllyRangeTime` for structures with a
+    /// same/allied survivor inside the unstasis radius, then destroys overdue
+    /// roots — skipping immune, snapped-to-parent, and floor-placed structures
+    /// (stock `PlacedOnFloorStructure`/`PrimarySnappedStructureParent` null
+    /// checks; the snapshot has no floor back-reference, so snapped/linked is
+    /// the proxy) — and cascades to dependents that lose foundation support.
+    /// Gating mirrors the stock claim branch: PvE decays unless
+    /// `bDisableStructureDecayPvE`; PvP decays only with `bPvPStructureDecay`.
+    pub fn run_structure_decay_pass(&mut self, world: &mut World) {
+        let now = world.clock().world_time_seconds();
+        let radius = self.stasis.unstasis_radius_cm;
+        let player_positions: Vec<(i32, GpVec3)> = self
+            .players
+            .values()
+            .map(|p| {
+                (
+                    p.targeting_team,
+                    GpVec3::new(p.movement.location.x, p.movement.location.y, p.movement.location.z),
+                )
+            })
+            .collect();
+        for s in self.structures.values_mut() {
+            let _ = ark_gameplay::structures_full::refresh_decay_if_member_near(
+                s,
+                player_positions.iter().copied(),
+                &self.tribes,
+                radius,
+                now,
+            );
+        }
+        let rules = self.rules.clone();
+        let decay_active = if rules.server_pve {
+            !rules.disable_structure_decay_pve
+        } else {
+            rules.pvp_structure_decay
+        };
+        if !decay_active {
+            return;
+        }
+        let mut roots: Vec<ObjectId> = self
+            .structures
+            .iter()
+            .filter(|(_, s)| {
+                !s.immune_to_auto_demolish
+                    && !s.was_placement_snapped
+                    && s.linked_structures.is_empty()
+                    && s.is_decayed(
+                        now,
+                        rules.fast_decay_unsnapped_core_structures,
+                        rules.fast_decay_interval_secs,
+                        1.0,
+                        rules.pve_structure_decay_period_multiplier,
+                    )
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        roots.sort_by_key(|id| id.index);
+        let mut destroyed: HashSet<ObjectId> = HashSet::new();
+        let mut queue: VecDeque<ObjectId> = roots.into();
+        while let Some(id) = queue.pop_front() {
+            if !destroyed.insert(id) {
+                continue;
+            }
+            let Some(removed) = self.structures.remove(&id) else {
+                continue;
+            };
+            world.destroy(id);
+            self.inventories.remove(&id);
+            for link_id in &removed.linked_structures {
+                if let Some(link_oid) = self
+                    .structures
+                    .iter()
+                    .find(|(_, s)| s.id == *link_id)
+                    .map(|(oid, _)| *oid)
+                {
+                    queue.push_back(link_oid);
+                }
+            }
+            // Cascade: dependents that required this foundation's support fall.
+            let fallen: Vec<ObjectId> = self
+                .structures
+                .iter()
+                .filter(|(_, s)| {
+                    s.requires_foundation_support
+                        && !self.structures.values().any(|other| {
+                            (other.is_foundation || other.is_core_structure)
+                                && self.tribes.is_same_or_allied(s.targeting_team, other.targeting_team)
+                                && other.location.dist_sq_2d(s.location)
+                                    <= ark_gameplay::structures_full::MAX_FOUNDATION_SUPPORT_DIST_CM.powi(2)
+                        })
+                })
+                .map(|(oid, _)| *oid)
+                .collect();
+            queue.extend(fallen);
+        }
+        if !destroyed.is_empty() {
+            eprintln!("structure decay pass destroyed {} structure(s)", destroyed.len());
+        }
+    }
+
     /// Executes a periodic `FTimerManager` maintenance callback.
-    pub fn handle_timer(&mut self, world: &World, callback_id: u64) {
+    pub fn handle_timer(&mut self, world: &mut World, callback_id: u64) {
         match callback_id {
             timer_ids::SPOILAGE_PASS => {
                 let global_spoil = self.rules.global_spoiling_time_multiplier;
@@ -5580,6 +6297,7 @@ impl GameplayWorld {
             }
             timer_ids::STRUCTURE_DECAY_PASS => {
                 self.structures_decayed_checked += self.structures.len() as u64;
+                self.run_structure_decay_pass(world);
             }
             timer_ids::SPAWNER_REPLENISH => {
                 let now = world.clock().world_time_seconds();

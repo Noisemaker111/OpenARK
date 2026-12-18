@@ -127,6 +127,10 @@ pub struct StructureRpcDispatcher {
     pub power_network: PowerNetwork,
     /// Persistent water graph (crop growth survives re-solves).
     pub water_network: WaterNetwork,
+    /// `CropGrowthSpeedMultiplier` / `CropDecaySpeedMultiplier` ini values,
+    /// set at hydration from `ServerRules` (0.0 = unset, treated as 1.0).
+    pub crop_growth_speed_multiplier: f32,
+    pub crop_decay_speed_multiplier: f32,
     /// Extended structure/sign/seating/climbing/placement contract state.
     pub sign_texts: HashMap<StructureId, String>,
     pub edited_texts: HashMap<(u32, u32), String>,
@@ -327,13 +331,57 @@ impl StructureRpcDispatcher {
                 vec![StructureClientEvent::Renamed { structure_id, name }]
             }
             StructureServerRpc::BedRespawn { player_id, structure_id, player_team, at_time } => {
-                let Some(bed) = self.beds.get_mut(&structure_id) else {
-                    return rejected(structure_id, "no such bed");
+                // Whole `APrimalStructureBed::SpawnedPlayerFor_Implementation`:
+                // stamp `NextAllowedUseTime = now + UseCooldownTime`; in PvP a
+                // destroy-after-use bed (sleeping bag, `bDestroyAfterRespawnUse`)
+                // also stamps every other bed of the same `LinkedPlayerID`
+                // within `UseCooldownRadius` (5000 cm ctor default), and the bag
+                // itself is destroyed by the use (stock applies ~1e6 damage).
+                let (destroy_after, owner, next_allowed, loc) = {
+                    let Some(bed) = self.beds.get_mut(&structure_id) else {
+                        return rejected(structure_id, "no such bed");
+                    };
+                    if !bed.can_spawn_for(player_id, player_team, at_time) {
+                        return rejected(structure_id, "bed unavailable or on cooldown");
+                    }
+                    bed.mark_used(at_time);
+                    let loc = world.structures.get(&structure_id).map(|s| s.location);
+                    (bed.destroy_after_use(), bed.owner, bed.next_allowed_use_time, loc)
                 };
-                if !bed.can_spawn_for(player_id, player_team, at_time) {
-                    return rejected(structure_id, "bed unavailable or on cooldown");
+                if destroy_after {
+                    if self.pvp
+                        && let Some(origin) = loc
+                    {
+                        let r2 = structures_full::BED_USE_COOLDOWN_RADIUS_CM.powi(2);
+                        let linked: Vec<StructureId> = self
+                            .beds
+                            .iter()
+                            .filter(|(id, b)| **id != structure_id && b.owner == owner)
+                            .filter(|(id, _)| {
+                                world.structures.get(id).is_some_and(|s| s.location.dist_sq(origin) <= r2)
+                            })
+                            .map(|(id, _)| *id)
+                            .collect();
+                        for id in linked {
+                            if let Some(b) = self.beds.get_mut(&id) {
+                                b.next_allowed_use_time = next_allowed;
+                            }
+                        }
+                    }
+                    // The bag is destroyed on use: detach it like a pickup (no
+                    // cascade — bags carry no linked dependents in play).
+                    if let Some(removed) = world.structures.remove(&structure_id) {
+                        for link in &removed.linked_structures {
+                            if let Some(n) = world.structures.get_mut(link) {
+                                n.linked_structures.retain(|&x| x != structure_id);
+                            }
+                        }
+                    }
+                    self.beds.remove(&structure_id);
+                    self.turrets.remove(&structure_id);
+                    self.activated.remove(&structure_id);
+                    self.mark_grid_dirty();
                 }
-                bed.mark_used(at_time);
                 vec![StructureClientEvent::BedSpawnAllowed { structure_id, player_id }]
             }
             StructureServerRpc::FastTravel { player_id, player_team, from_structure_id, to_structure_id, at_time } => {
@@ -623,6 +671,42 @@ mod tests {
         let ev = d.handle(StructureServerRpc::Pickup { player_id: 10, structure_id: 2, at_time: 3.0 }, &tribes, &mut world, 3.0);
         assert!(matches!(ev[0], StructureClientEvent::PickedUp { .. }));
         assert!(!d.turrets.contains_key(&2), "picked-up turret leaves the live map");
+    }
+
+    #[test]
+    fn sleeping_bag_use_destroys_bag_and_propagates_cooldown_in_pvp() {
+        use ark_gameplay::structures_full::SLEEPING_BAG_COOLDOWN_SECS;
+        let (tribes, mut world, mut d) = setup();
+        // Two bags of the same owner 1000 cm apart (within the 5000 cm radius).
+        let mut bag1 = found(1);
+        bag1.class_name = "SleepingBag_C".into();
+        bag1.is_foundation = false;
+        bag1.location = ark_gameplay::Vec3::ZERO;
+        let mut bag2 = found(2);
+        bag2.class_name = "SleepingBag_C".into();
+        bag2.is_foundation = false;
+        bag2.location = ark_gameplay::Vec3::new(1000.0, 0.0, 0.0);
+        d.handle(StructureServerRpc::Place { structure: Box::new(bag1), link_to: None, is_ceiling: false }, &tribes, &mut world, 0.0);
+        d.handle(StructureServerRpc::Place { structure: Box::new(bag2), link_to: None, is_ceiling: false }, &tribes, &mut world, 0.0);
+        assert!(d.beds.contains_key(&1) && d.beds.contains_key(&2));
+
+        let ev = d.handle(
+            StructureServerRpc::BedRespawn { player_id: 10, structure_id: 1, player_team: 1, at_time: 100.0 },
+            &tribes,
+            &mut world,
+            100.0,
+        );
+        assert_eq!(ev, vec![StructureClientEvent::BedSpawnAllowed { structure_id: 1, player_id: 10 }]);
+        assert!(!world.structures.contains_key(&1), "destroy-after-use bag leaves the world");
+        assert!(!d.beds.contains_key(&1), "destroyed bag leaves the bed map");
+        // PvP propagation: the sibling bag inherits NextAllowedUseTime.
+        assert_eq!(
+            d.beds[&2].next_allowed_use_time,
+            100.0 + SLEEPING_BAG_COOLDOWN_SECS,
+            "sibling bag within UseCooldownRadius inherits the cooldown stamp"
+        );
+        assert!(!d.beds[&2].can_spawn_for(10, 1, 100.0));
+        assert!(d.beds[&2].can_spawn_for(10, 1, 100.0 + SLEEPING_BAG_COOLDOWN_SECS));
     }
 
     #[test]

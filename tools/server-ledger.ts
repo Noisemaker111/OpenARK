@@ -20,6 +20,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { demangleMsvcRpc, parseEffectiveRpcs, parseStockRepCmds, type EffectiveRpc, type RepCmd } from "./wire-pdb-lint.ts";
+import { classifyReplicatedField, type ReplicatedFieldClass } from "./replicated-field-classification.ts";
 
 const REPO = resolve(import.meta.dir, "..");
 const GEN_LAYOUTS = join(REPO, "games", "evolved", "ark-server-net", "src", "gen_layouts.rs");
@@ -84,6 +85,12 @@ export interface Ledger {
     pdbClassesMissingFromLayouts: string[];
     constantHardcodedWrites: Array<{ prop: string; file: string; line: number; expr: string }>;
     neverAttachedCritical: Array<{ cls: string; token: string; kind: string }>;
+    fieldClassification: {
+      byClass: Record<ReplicatedFieldClass, number>;
+      byOwner: Record<string, number>;
+      unclassified: Array<{ cls: string; field: string }>;
+      realMissing: Array<{ cls: string; field: string; owner: string }>;
+    };
   };
 }
 
@@ -696,28 +703,123 @@ export function stripTestModule(text: string): string {
   return idx === -1 ? text : text.slice(0, idx);
 }
 
+/** Split a call's argument list on top-level commas (string/paren aware). */
+export function splitTopLevelArgs(argsText: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let inStr = false;
+  let cur = "";
+  for (let i = 0; i < argsText.length; i++) {
+    const ch = argsText[i] as string;
+    if (inStr) {
+      cur += ch;
+      if (ch === "\\") cur += argsText[++i] ?? "";
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") depth--;
+    if (ch === "," && depth === 0) {
+      out.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+
+/** `const NAME: [&str; N] = [ "A", "B[1]" ]` tables in one file (name-array prop writes). */
+export function parseConstStrArrays(text: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const m of text.matchAll(/const\s+([A-Z_][A-Z0-9_]*)\s*:\s*\[&str(?:;\s*\d+)?\]\s*=\s*\[/g)) {
+    const open = text.indexOf("[", (m.index ?? 0) + m[0].length - 1);
+    const body = extractBalanced(text, open, "[", "]") ?? "";
+    const literals = [...body.matchAll(/"([A-Za-z0-9_.]+(?:\[\d+\])?)"/g)].map((q) => q[1] as string);
+    if (literals.length) out.set(m[1] as string, literals);
+  }
+  return out;
+}
+
+/**
+ * Prop names a `set_*_property` name argument resolves to: a string literal,
+ * a `const [&str]` table indexed by position (`GLOBAL_MAX_NAMES[idx]`), or a
+ * `format!("Base{suffix}")` dynamic name (base credited; the ledger strips
+ * `[n]` suffixes when matching, so indexed siblings inherit the credit).
+ */
+export function propNamesFromExpr(expr: string, constArrays: Map<string, string[]>): string[] {
+  const e = expr.trim();
+  const lit = e.match(/^"([A-Za-z0-9_.]+(?:\[\d+\])?)"/);
+  if (lit) return [lit[1] as string];
+  const idx = e.match(/^([A-Z_][A-Z0-9_]*)\s*\[/);
+  if (idx) return constArrays.get(idx[1] as string) ?? [];
+  const fmt = e.match(/format!\(\s*"([A-Za-z0-9_.]+)/);
+  if (fmt) return [fmt[1] as string];
+  return [];
+}
+
 export function scanPropWrites(files: SourceFile[]): Map<string, PropWrite> {
   const out = new Map<string, PropWrite>();
-  const re = /\.(?:set_actor_property|set_subobject_property)\s*\((?:[^()]|\([^()]*\))*?,\s*"([A-Za-z0-9_.]+(?:\[\d+\])?)"\s*,\s*([^\n;]*)/g;
   for (const { file, text } of files) {
     const live = stripTestModule(text);
-    for (const m of live.matchAll(re)) {
-      const prop = m[1] as string;
-      const rhs = m[2] ?? "";
-      const entry = out.get(prop) ?? { dynamic: 0, constantSites: [] };
+    const constArrays = parseConstStrArrays(live);
+    for (const m of live.matchAll(/\.(?:set_actor_property|set_subobject_property)\s*\(/g)) {
+      const open = live.indexOf("(", m.index ?? 0);
+      const call = extractBalanced(live, open, "(", ")");
+      if (!call) continue;
+      const args = splitTopLevelArgs(call.slice(1, -1));
+      // set_actor_property(guid, name, value); set_subobject_property(guid, sub, name, value)
+      if (args.length < 3) continue;
+      const nameExpr = args[args.length - 2] as string;
+      const rhs = args[args.length - 1] as string;
+      const names = propNamesFromExpr(nameExpr, constArrays);
+      if (!names.length) continue;
       const lit = rhs.match(LITERAL_PROP_RE);
       // A following `if idx == N { 0.0 }`-style conditional constant also counts.
       const condConst = /==\s*\d+\s*\{\s*-?\d+(?:\.\d+)?\s*\}/.test(rhs) || /==\s*\d+\s*\{\s*(?:true|false)\s*\}/.test(rhs);
-      if (lit || condConst) {
-        entry.constantSites.push({
-          file,
-          line: live.slice(0, m.index).split("\n").length,
-          expr: (lit?.[0] ?? rhs.trim()).slice(0, 80),
-        });
-      } else {
-        entry.dynamic++;
+      const line = live.slice(0, m.index).split("\n").length;
+      for (const prop of names) {
+        const entry = out.get(prop) ?? { dynamic: 0, constantSites: [] };
+        if (lit || condConst) {
+          entry.constantSites.push({ file, line, expr: (lit?.[0] ?? rhs.trim()).slice(0, 80) });
+        } else {
+          entry.dynamic++;
+        }
+        out.set(prop, entry);
       }
-      out.set(prop, entry);
+    }
+  }
+  // Dynamic-name loops: `for (name, value) in helper(...) { set_*_property(g, name, value) }`
+  // where helper builds ("PropName", value) tuples. Resolve the callee's tuple
+  // literals across all scanned files and credit each as a dynamic write.
+  const fnBodies = new Map<string, string>();
+  for (const { text } of files) {
+    const live = stripTestModule(text);
+    for (const m of live.matchAll(/fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
+      const name = m[1] as string;
+      if (fnBodies.has(name)) continue;
+      const body = extractFnBody(live, name);
+      if (body) fnBodies.set(name, body);
+    }
+  }
+  for (const { text } of files) {
+    const live = stripTestModule(text);
+    for (const m of live.matchAll(/for\s+\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*[A-Za-z_][A-Za-z0-9_]*\s*\)\s+in\s+(?:crate::[A-Za-z_][A-Za-z0-9_:.]*::)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
+      const varName = m[1] as string;
+      const callee = m[2] as string;
+      const body = fnBodies.get(callee);
+      if (!body) continue;
+      const braceIdx = live.indexOf("{", (m.index ?? 0) + m[0].length);
+      const loopBody = braceIdx === -1 ? "" : extractBalanced(live, braceIdx) ?? "";
+      if (!new RegExp(`\\.(?:set_actor_property|set_subobject_property)\\s*\\([^)]*\\b${varName}\\b`).test(loopBody)) continue;
+      for (const q of body.matchAll(/\(\s*"([A-Za-z0-9_.]+(?:\[\d+\])?)"\s*,/g)) {
+        const prop = q[1] as string;
+        const entry = out.get(prop) ?? { dynamic: 0, constantSites: [] };
+        entry.dynamic++;
+        out.set(prop, entry);
+      }
     }
   }
   return out;
@@ -858,6 +960,33 @@ export function buildReplicatedVerdict(
     if (!attached) neverAttachedCritical.push({ cls: crit.cls, token: crit.token, kind: crit.kind });
   }
 
+  // Every unwritten specific field must carry a classification in
+  // replicated-field-classification.ts (evidence: stock decompile writers +
+  // stock capture). Unclassified fields fail CI via main()'s exit code.
+  const byClass: Record<ReplicatedFieldClass, number> = {
+    DEFAULT_CORRECT: 0,
+    CONSTANT: 0,
+    CLIENT_IRRELEVANT: 0,
+    REAL_MISSING: 0,
+  };
+  const byOwner: Record<string, number> = {};
+  const unclassified: Array<{ cls: string; field: string }> = [];
+  const realMissing: Array<{ cls: string; field: string; owner: string }> = [];
+  for (const c of classes) {
+    for (const field of c.unwrittenSpecific) {
+      const hit = classifyReplicatedField(c.cls, field);
+      if (!hit) {
+        unclassified.push({ cls: c.cls, field });
+        continue;
+      }
+      byClass[hit.klass]++;
+      if (hit.klass === "REAL_MISSING") {
+        byOwner[hit.owner] = (byOwner[hit.owner] ?? 0) + 1;
+        realMissing.push({ cls: c.cls, field, owner: hit.owner });
+      }
+    }
+  }
+
   const layoutClasses = layoutClassNames;
   return {
     classes,
@@ -867,6 +996,7 @@ export function buildReplicatedVerdict(
     pdbClassesMissingFromLayouts: pdbReplicatedClasses.filter((c) => !layoutClasses.has(c)),
     constantHardcodedWrites,
     neverAttachedCritical,
+    fieldClassification: { byClass, byOwner, unclassified, realMissing },
   };
 }
 
@@ -1110,6 +1240,18 @@ export function formatScoreboard(ledger: Ledger, opts: { category?: string; only
     lines.push("never-attached / never-written critical:");
     for (const n of rep.neverAttachedCritical) lines.push(`  ${n.cls} :: ${n.token} (${n.kind})`);
   }
+  const fc = rep.fieldClassification;
+  const unwrittenTotal = Object.values(fc.byClass).reduce((a, b) => a + b, 0) + fc.unclassified.length;
+  lines.push(
+    `field classification (${unwrittenTotal} unwritten specific): DEFAULT_CORRECT=${fc.byClass.DEFAULT_CORRECT} CONSTANT=${fc.byClass.CONSTANT} CLIENT_IRRELEVANT=${fc.byClass.CLIENT_IRRELEVANT} REAL_MISSING=${fc.byClass.REAL_MISSING} UNCLASSIFIED=${fc.unclassified.length}`,
+  );
+  const owners = Object.entries(fc.byOwner).sort((a, b) => b[1] - a[1]);
+  if (owners.length) lines.push(`  REAL_MISSING by owner: ${owners.map(([o, n]) => `${o}=${n}`).join(" ")}`);
+  if (fc.unclassified.length) {
+    lines.push("UNCLASSIFIED unwritten fields (classify in tools/replicated-field-classification.ts):");
+    for (const u of fc.unclassified.slice(0, 40)) lines.push(`  ${u.cls}::${u.field}`);
+    if (fc.unclassified.length > 40) lines.push(`  … +${fc.unclassified.length - 40} more`);
+  }
 
   const filtered = ledger.rpcs.filter(
     (r) =>
@@ -1155,7 +1297,9 @@ export function main(argv: string[]): number {
   } else {
     console.log(formatScoreboard(ledger, { category, only }));
   }
-  return 0;
+  // Fail CI when a replicated field appears without a classification entry:
+  // new fields must be classified from stock decompile/capture evidence first.
+  return ledger.replicated.fieldClassification.unclassified.length ? 1 : 0;
 }
 
 if (import.meta.main) {

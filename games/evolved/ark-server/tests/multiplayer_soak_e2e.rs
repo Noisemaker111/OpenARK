@@ -550,6 +550,9 @@ fn four_survivor_soak_forge_combat_ride_save_restore() {
         "exactly one forged pick exists"
     );
 
+    assert_ne!(xbow_c_id, xbow_d_id, "different survivors must retain distinct weapon IDs");
+    assert_ne!(xbow_b_id, xbow_c_id);
+    assert_ne!(xbow_b_id, xbow_d_id);
     // --- Concurrent combat: C and D fire on the wild Para, B finishes KO ----
     for (conn, xbow) in [(CONN_B, xbow_b_id), (CONN_C, xbow_c_id), (CONN_D, xbow_d_id)] {
         if let Some(p) = server.gameplay.players.get_mut(&conn) {
@@ -563,6 +566,13 @@ fn four_survivor_soak_forge_combat_ride_save_restore() {
     let mut shots_fired: u32 = 0;
     let fire = |server: &mut BootedServer, conn: u32, now: &mut f64, shots: &mut u32| {
         dispatch_rpc(server, conn, "ShooterWeapon", "ServerStartFire", Vec::new(), *now);
+        let p = &server.gameplay.players[&conn].movement;
+        let (loc, yaw, pitch) = (p.location, p.rotation.yaw.to_radians(), p.rotation.pitch.to_radians());
+        use ark_server_net::bitstream::Vec3;
+        dispatch_rpc(server, conn, "ShooterWeapon_Projectile", "ServerFireProjectile", vec![
+            PropValue::Vector(Vec3::new(loc.x, loc.y, loc.z + 100.0)),
+            PropValue::Vector(Vec3::new(pitch.cos()*yaw.cos(), pitch.cos()*yaw.sin(), pitch.sin())),
+        ], *now);
         *shots += 1;
         for _ in 0..35 {
             *now += 0.05;
@@ -665,6 +675,9 @@ fn four_survivor_soak_forge_combat_ride_save_restore() {
             "saddle equipped on Para"
         );
     }
+    // Stock CanRide gates on AllowRidingMaxDistance (100 cm ctor default):
+    // B must stand next to the Para (spawned 250 cm east) to mount.
+    server.gameplay.players.get_mut(&CONN_B).unwrap().movement.location.x = 450.0;
     dispatch_rpc(
         &mut server,
         CONN_B,
