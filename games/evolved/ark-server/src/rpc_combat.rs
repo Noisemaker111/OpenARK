@@ -446,24 +446,24 @@ impl CombatRpcDispatcher {
             let prev = proj.step(dt);
             let next = proj.pos;
             let proj_id = proj.id;
+            let proj_owner = proj.owner;
             let damage = proj.damage;
             let damage_type = proj.damage_type;
             let explosive = proj.explosive;
 
-            // Find first registered victim hit by this segment.
+            // Find first registered victim hit by this segment (never self-hit the shooter).
             let mut hit_target: Option<u64> = None;
             for (id, state) in self.players.iter() {
-                if state.combatant.dead {
+                if state.combatant.dead || (proj_owner != 0 && *id == proj_owner) {
                     continue;
                 }
                 let center = state.combatant.position;
-                if ark_gameplay::combat_full::segment_hits_sphere(
-                    prev,
-                    next,
-                    center,
-                    state.combatant.radius_cm,
-                )
-                .is_some()
+                let torso = Vec3::new(center.x, center.y, center.z + 45.0);
+                let radius = state.combatant.radius_cm.max(95.0);
+                if ark_gameplay::combat_full::segment_hits_sphere(prev, next, center, radius)
+                    .is_some()
+                    || ark_gameplay::combat_full::segment_hits_sphere(prev, next, torso, radius)
+                        .is_some()
                 {
                     hit_target = Some(*id);
                     break;
@@ -735,16 +735,19 @@ impl CombatRpcDispatcher {
         let def = state.weapon.def;
         let id = self.next_projectile_id;
         self.next_projectile_id += 1;
-        self.projectiles.push(ProjectileState::spawn(
-            id,
-            origin,
-            direction,
-            speed.max(1.0),
-            def.gravity_scale,
-            def.base_damage,
-            def.damage_type,
-            def.explosive,
-        ));
+        self.projectiles.push(
+            ProjectileState::spawn(
+                id,
+                origin,
+                direction,
+                speed.max(1.0),
+                def.gravity_scale,
+                def.base_damage,
+                def.damage_type,
+                def.explosive,
+            )
+            .with_owner(player),
+        );
         let contract = self.contract_state(player);
         contract.last_projectile_speed = Some(speed);
         contract.last_projectile_seed = Some(random_seed);
@@ -1156,16 +1159,19 @@ impl CombatRpcDispatcher {
         let def = state.weapon.def;
         let id = self.next_projectile_id;
         self.next_projectile_id += 1;
-        self.projectiles.push(ProjectileState::spawn(
-            id,
-            origin,
-            direction,
-            def.projectile_speed_cm_s.max(1.0),
-            def.gravity_scale,
-            def.base_damage,
-            def.damage_type,
-            def.explosive,
-        ));
+        self.projectiles.push(
+            ProjectileState::spawn(
+                id,
+                origin,
+                direction,
+                def.projectile_speed_cm_s.max(1.0),
+                def.gravity_scale,
+                def.base_damage,
+                def.damage_type,
+                def.explosive,
+            )
+            .with_owner(player),
+        );
         vec![
             CombatClientEvent::WeaponFiredMulticast {
                 player,

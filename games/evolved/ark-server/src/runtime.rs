@@ -2137,11 +2137,12 @@ impl BootedServer {
             }
             let _ = fired_bp_timers;
 
-            // Stage 150-B: unified full-parity subsystem tick (1 Hz power/water BFS
-            // + container spoilage + decay, every-tick crafting queues, turrets,
-            // combat reloads/projectiles/torpor/buffs, breeding/incubation/cryo).
-            if let Some(ref mut net) = self.network {
-                let _ = crate::live_world_sync::tick_live_subsystems(
+            // Stage 150-B + Item #4: sync live moving dino positions into `net.live.combat`
+            // before ticking projectiles/turrets, then propagate any dino damage/torpor/KO/death
+            // back to `gameplay.statuses` / `active_dinos` / `world` + wire immediately.
+            self.sync_combat_dinos_before_tick();
+            let tick_events = if let Some(ref mut net) = self.network {
+                let evs = crate::live_world_sync::tick_live_subsystems(
                     &mut net.live,
                     &mut self.world,
                     dt_f32,
@@ -2153,6 +2154,15 @@ impl BootedServer {
                 for cid in conns {
                     crate::live_world_sync::emit_queued_client_events(net, cid, sim_now);
                 }
+                evs
+            } else {
+                Vec::new()
+            };
+            if !tick_events.is_empty() {
+                self.propagate_combat_events_to_dinos(&tick_events, sim_now);
+            }
+            if tick_num.is_multiple_of((self.launch.tick_hz.round() as u64).max(1)) {
+                self.tick_unconscious_dino_taming(1.0, sim_now);
             }
 
             self.sync_live_state_to_net(tick_num);
@@ -4251,8 +4261,37 @@ impl BootedServer {
                             MeleeHarvestOutcome::NoEffect => {}
                         }
                     }
-                } else if let Some(def) = equipped_class.as_deref().and_then(weapon_def_for_class) {
+                } else if let Some(mut def) = equipped_class.as_deref().and_then(weapon_def_for_class) {
                     use crate::rpc_combat::CombatServerRpc;
+                    // Apply tranq ammo damage type + crafted weapon damage % scaling (e.g.
+                    // 155.4% Apprentice Crossbow with Tranq Arrows deals 1.554x damage & torpor).
+                    if let Some(p) = self.gameplay.players.get(&connection_id) {
+                        if let Some(eq_id) = p.equipped_item_id
+                            && let Some(eq_item) = p.inventory.items.iter().find(|it| it.id == eq_id)
+                        {
+                            let dmg_stat = eq_item.stat_values
+                                [ark_gameplay::inventory::ItemStat::WeaponDamagePercent.index()];
+                            if dmg_stat > 0 {
+                                let mult = 1.0 + (f32::from(dmg_stat) / 10_000.0);
+                                def.base_damage *= mult;
+                            }
+                        }
+                        let is_tranq_weapon = equipped_class
+                            .as_deref()
+                            .is_some_and(|c| crate::cdo_compiler::name_has_token(c, "tranq"));
+                        let has_tranq_ammo = p.inventory.items.iter().any(|it| {
+                            crate::cdo_compiler::name_has_any_token(
+                                &it.class_name,
+                                &["arrowtranq", "tranqdart", "shockingtranq"],
+                            )
+                        });
+                        if def.mode == ark_gameplay::combat_full::WeaponMode::Projectile
+                            && (is_tranq_weapon || has_tranq_ammo)
+                        {
+                            def.damage_type =
+                                ark_gameplay::combat::DamageTypeConfig::tranq_arrow();
+                        }
+                    }
                     let pid = u64::from(connection_id.max(1));
                     let origin = ark_gameplay::Vec3::new(
                         player_loc.x,
@@ -4286,6 +4325,18 @@ impl BootedServer {
                         if state.weapon.def.name != def.name {
                             state.weapon =
                                 ark_gameplay::combat_full::WeaponInstance::new(def, 100.0);
+                        } else {
+                            state.weapon.def = def;
+                            // Single-shot bows/crossbows/longnecks auto-nock the next arrow/bolt
+                            // once the shot cooldown elapses (no manual reload RPC required).
+                            if state.weapon.def.magazine_size == 1
+                                && state.weapon.loaded_ammo == 0
+                                && sim_now >= state.weapon.cooldown_until
+                                && state.reserve_ammo > 0
+                            {
+                                state.weapon.loaded_ammo = 1;
+                                state.reserve_ammo -= 1;
+                            }
                         }
                     }
                     let events = match route {
@@ -5068,6 +5119,75 @@ impl BootedServer {
                         && let Some(g) = net.player_guids.get(&connection_id).copied()
                     {
                         let world_time = self.world.clock().world_time_seconds();
+                        // Resolve owning actor `ObjectId` (in case `rw_id` is the inventory subobject).
+                        let owner_actor_oid = if self.gameplay.dino_stubs.contains_key(&rw_id) {
+                            Some(rw_id)
+                        } else {
+                            self.world
+                                .objects()
+                                .outer_of(rw_id)
+                                .filter(|o| self.gameplay.dino_stubs.contains_key(o))
+                        };
+                        if let Some(dino_oid) = owner_actor_oid
+                            && self
+                                .gameplay
+                                .dino_stubs
+                                .get(&dino_oid)
+                                .is_some_and(|s| !s.is_tamed)
+                        {
+                            self.gameplay
+                                .taming_progress
+                                .entry(dino_oid)
+                                .and_modify(|e| e.1 = connection_id)
+                                .or_insert((0.0, connection_id));
+                        }
+                        let mut equipped_on_dino = false;
+                        if also_equip
+                            && let Some(c_oid) = inv_oid
+                            && (owner_actor_oid.is_some()
+                                || crate::cdo_compiler::name_has_token(
+                                    &out.moved_item.class_name,
+                                    "saddle",
+                                ))
+                            && let Some(full) = net.live.container_inventories.get_mut(&c_oid)
+                            && let Some(pos) = full
+                                .inv
+                                .items
+                                .iter()
+                                .position(|it| it.id == out.moved_item.id)
+                        {
+                            let mut saddle = full.inv.items.remove(pos);
+                            saddle.quantity = 1;
+                            full.inv.equipped.push(saddle);
+                            equipped_on_dino = true;
+                            if let Some(dino_oid) = owner_actor_oid {
+                                let armor = 25.0f32;
+                                let pname = self.world.names_mut().intern("SaddleArmor");
+                                let pty = self.world.names_mut().intern("FloatProperty");
+                                self.world.objects_mut().set_property(
+                                    dino_oid,
+                                    ue_archive::tagged::Property {
+                                        name: pname,
+                                        ty: pty,
+                                        size: 4,
+                                        index: 0,
+                                        tag: ue_archive::tagged::Tag::None,
+                                        value: armor.to_le_bytes().to_vec(),
+                                    },
+                                );
+                                if let Some((&did, _)) = net
+                                    .live
+                                    .dino_world_ids
+                                    .iter()
+                                    .find(|(_, wid)| **wid == dino_oid)
+                                    && let Some(cs) = net.live.combat.players.get_mut(
+                                        &(crate::live_world_sync::DINO_COMBATANT_ID_OFFSET + did),
+                                    )
+                                {
+                                    cs.combatant.saddle_armor = armor;
+                                }
+                            }
+                        }
                         if let Some(c_oid) = inv_oid {
                             sync_container_item_count_on_wire(
                                 &self.world,
@@ -5108,13 +5228,15 @@ impl BootedServer {
                                 m2,
                                 out.dest_new_qty as i32,
                             );
-                        } else if let Some(info) = net.build_item_net_info(&out.moved_item, None, world_time) {
+                        } else if let Some(info) =
+                            net.build_item_net_info(&out.moved_item, None, world_time)
+                        {
                             let _ = net.udp.net.send_client_add_actor_item(
                                 connection_id,
                                 g.player_controller,
                                 inventory_guid,
                                 info,
-                                false,
+                                equipped_on_dino,
                                 false,
                             );
                         }
@@ -5923,6 +6045,414 @@ impl BootedServer {
         }
         if periodic_2hz {
             net.sync_a2s(world_time);
+        }
+    }
+
+    /// Keeps live moving dino positions (both tamed and nearby replicated wild dinos)
+    /// synchronized into `net.live.combat.players` before projectiles/turrets run hit
+    /// detection so shots against any nearby wild or tamed dino hit its real current
+    /// coordinates instead of stale boot positions or missing wild combatants.
+    fn sync_combat_dinos_before_tick(&mut self) {
+        let Some(ref mut net) = self.network else {
+            return;
+        };
+        if net.live.combat.projectiles.is_empty() && net.live.structures.turrets.is_empty() {
+            return;
+        }
+        // Lazily register every currently replicated nearby wild/tamed dino into
+        // `net.live.combat.players` without polluting `live.dinos` save-flush records.
+        let nearby_dinos: Vec<ObjectId> = net
+            .world_to_net_guid
+            .keys()
+            .copied()
+            .filter(|oid| self.gameplay.dino_stubs.contains_key(oid))
+            .collect();
+        for oid in nearby_dinos {
+            let dino_id = u64::from(oid.index.saturating_add(1)).max(1);
+            net.live.dino_world_ids.entry(dino_id).or_insert(oid);
+            let cid = crate::live_world_sync::DINO_COMBATANT_ID_OFFSET + dino_id;
+            let loc = self
+                .world
+                .objects()
+                .location_of(oid)
+                .unwrap_or([0.0; 6]);
+            if let Some(cs) = net.live.combat.players.get_mut(&cid) {
+                cs.combatant.position = ark_gameplay::Vec3::new(loc[0], loc[1], loc[2]);
+            } else {
+                let cls_name = self
+                    .world
+                    .objects()
+                    .class_of(oid)
+                    .map(|r| self.world.names().resolve(r))
+                    .unwrap_or_default();
+                let is_tamed = self
+                    .gameplay
+                    .dino_stubs
+                    .get(&oid)
+                    .is_some_and(|s| s.is_tamed);
+                let status = self.gameplay.statuses.get(&oid).cloned().unwrap_or_else(|| {
+                    let defaults = self
+                        .gameplay
+                        .cdos
+                        .compile_species(&cls_name)
+                        .map(|c| c.status_defaults())
+                        .unwrap_or_else(|| {
+                            crate::cdo_compiler::fallback_species_status_defaults(
+                                &cls_name.to_ascii_lowercase(),
+                            )
+                        });
+                    ark_gameplay::status::CharacterStatus::new(
+                        defaults,
+                        [0; ark_gameplay::status::STAT_COUNT],
+                        is_tamed,
+                        &self.gameplay.rules.stat_multipliers,
+                    )
+                });
+                let mut combatant = ark_gameplay::combat_full::Combatant::new(
+                    cid,
+                    cls_name.clone(),
+                    cls_name,
+                    status,
+                );
+                combatant.position = ark_gameplay::Vec3::new(loc[0], loc[1], loc[2]);
+                combatant.saddle_armor = self
+                    .world
+                    .objects()
+                    .get_f32(oid, self.world.names(), "SaddleArmor")
+                    .unwrap_or(0.0);
+                net.live.combat.players.insert(
+                    cid,
+                    crate::rpc_combat::PlayerCombatState {
+                        combatant,
+                        weapon: ark_gameplay::combat_full::WeaponInstance::new(
+                            ark_gameplay::combat_full::WeaponDef::stone_pick(),
+                            100.0,
+                        ),
+                        reserve_ammo: 0,
+                        grapple: None,
+                        firing: false,
+                    },
+                );
+            }
+        }
+        for (&dino_id, &oid) in &net.live.dino_world_ids {
+            let cid = crate::live_world_sync::DINO_COMBATANT_ID_OFFSET + dino_id;
+            let Some(cs) = net.live.combat.players.get_mut(&cid) else {
+                continue;
+            };
+            if let Some(loc) = self.world.objects().location_of(oid) {
+                cs.combatant.position = ark_gameplay::Vec3::new(loc[0], loc[1], loc[2]);
+            }
+        }
+    }
+
+    /// Mirrors combat subsystem damage, torpor DoT, unconsciousness (`bIsSleeping`), and
+    /// death (`bIsDead`) from `net.live.combat` back into `self.gameplay` (`statuses` +
+    /// `active_dinos`), `self.world`, and immediately onto the wire actor + status subobject.
+    fn propagate_combat_events_to_dinos(
+        &mut self,
+        events: &[crate::live_world_sync::OutboundClientEvent],
+        sim_now: f64,
+    ) {
+        use crate::live_world_sync::{DINO_COMBATANT_ID_OFFSET, OutboundClientEvent};
+        use crate::rpc_combat::CombatClientEvent;
+
+        let mut dirty_targets: Vec<u64> = Vec::new();
+        for ev in events {
+            let OutboundClientEvent::Combat(ce) = ev else {
+                continue;
+            };
+            let target = match ce {
+                CombatClientEvent::HitNotify { target, .. }
+                | CombatClientEvent::ProjectileHit { target, .. }
+                | CombatClientEvent::KnockedOut { target, .. }
+                | CombatClientEvent::WokeUp { target } => Some(*target),
+                CombatClientEvent::Died { player, .. } => Some(*player),
+                _ => None,
+            };
+            if let Some(t) = target
+                && t >= DINO_COMBATANT_ID_OFFSET
+                && !dirty_targets.contains(&t)
+            {
+                dirty_targets.push(t);
+            }
+        }
+        if dirty_targets.is_empty() {
+            return;
+        }
+
+        let mut synced_oids: Vec<ObjectId> = Vec::new();
+        if let Some(ref net) = self.network {
+            for target_id in dirty_targets {
+                let dino_id = target_id - DINO_COMBATANT_ID_OFFSET;
+                let Some(&oid) = net.live.dino_world_ids.get(&dino_id) else {
+                    continue;
+                };
+                let Some(cs) = net.live.combat.players.get(&target_id) else {
+                    continue;
+                };
+                let st = &cs.combatant.status;
+                let hp = st.current_values[0].max(0.0);
+                let torpor = st.current_values[2].max(0.0);
+                let max_torpor = st.max_values[2].max(1.0);
+                let sleeping = st.flags.unconscious || torpor >= max_torpor;
+                let dead = cs.combatant.dead || hp <= 0.0;
+
+                self.gameplay.statuses.insert(oid, st.clone());
+                if let Some(ai) = self.gameplay.active_dinos.get_mut(&oid) {
+                    ai.health = hp;
+                    ai.torpor = torpor;
+                    ai.config.max_torpor = max_torpor;
+                }
+                let set_f = |w: &mut World, prop: &str, v: f32| {
+                    let n = w.names_mut().intern(prop);
+                    let ty = w.names_mut().intern("FloatProperty");
+                    w.objects_mut().set_property(
+                        oid,
+                        ue_archive::tagged::Property {
+                            name: n,
+                            ty,
+                            size: 4,
+                            index: 0,
+                            tag: ue_archive::tagged::Tag::None,
+                            value: v.to_le_bytes().to_vec(),
+                        },
+                    );
+                };
+                let set_b = |w: &mut World, prop: &str, v: bool| {
+                    let n = w.names_mut().intern(prop);
+                    let ty = w.names_mut().intern("BoolProperty");
+                    w.objects_mut().set_property(
+                        oid,
+                        ue_archive::tagged::Property {
+                            name: n,
+                            ty,
+                            size: 0,
+                            index: 0,
+                            tag: ue_archive::tagged::Tag::Bool(u8::from(v)),
+                            value: Vec::new(),
+                        },
+                    );
+                };
+                set_f(&mut self.world, "ReplicatedCurrentHealth", hp);
+                set_f(&mut self.world, "ReplicatedCurrentTorpor", torpor);
+                set_b(&mut self.world, "bIsSleeping", sleeping);
+                set_b(&mut self.world, "bIsDead", dead);
+                synced_oids.push(oid);
+            }
+        }
+        if let Some(ref mut net) = self.network {
+            for oid in synced_oids {
+                let tp = self.gameplay.taming_progress.get(&oid).map(|(p, _)| *p);
+                net.sync_dino_state_immediate(&self.world, &self.gameplay, oid, tp, sim_now);
+            }
+        }
+    }
+
+    /// 1 Hz unconscious wild dino feeding & taming tick: drains food on sleeping wild dinos,
+    /// consumes matching food (`berry`/`crops`/`kibble` for herbivores, `meat`/`kibble` for
+    /// carnivores) from their hydrated `net.live.container_inventories`, advances
+    /// `TameProgress` scaled by `rules.taming_speed_multiplier`, and completes `tame_dino`
+    /// once progress reaches `1.0`.
+    fn tick_unconscious_dino_taming(&mut self, dt_secs: f32, sim_now: f64) {
+        let candidates: Vec<(ObjectId, u32)> = self
+            .gameplay
+            .taming_progress
+            .iter()
+            .map(|(&oid, &(_, cid))| (oid, cid))
+            .collect();
+        if candidates.is_empty() {
+            return;
+        }
+        let tame_mult = self.gameplay.rules.taming_speed_multiplier.max(0.1);
+        let mut completed: Vec<(ObjectId, u32)> = Vec::new();
+        let mut updated: Vec<(ObjectId, f32)> = Vec::new();
+
+        for (oid, tamer_cid) in candidates {
+            let is_wild = self
+                .gameplay
+                .dino_stubs
+                .get(&oid)
+                .is_some_and(|s| !s.is_tamed);
+            if !is_wild {
+                self.gameplay.taming_progress.remove(&oid);
+                continue;
+            }
+            let sleeping = self
+                .world
+                .objects()
+                .get_bool(oid, self.world.names(), "bIsSleeping")
+                .unwrap_or(false)
+                || self
+                    .gameplay
+                    .statuses
+                    .get(&oid)
+                    .is_some_and(|st| st.flags.unconscious);
+            if !sleeping {
+                continue;
+            }
+            let cls_name = self
+                .world
+                .objects()
+                .class_of(oid)
+                .map(|r| self.world.names().resolve(r))
+                .unwrap_or_default();
+            let carnivore = self
+                .gameplay
+                .cdos
+                .compile_species(&cls_name)
+                .is_some_and(|c| c.b_is_carnivore);
+
+            // Drain food slightly while unconscious so food items get eaten cleanly.
+            let food_deficit = if let Some(st) = self.gameplay.statuses.get_mut(&oid) {
+                let max_food = st.max_values[4].max(50.0);
+                st.current_values[4] = (st.current_values[4] - 5.0 * dt_secs).max(0.0);
+                max_food - st.current_values[4]
+            } else {
+                25.0
+            };
+            if food_deficit < 10.0 {
+                continue;
+            }
+
+            let consumed = if let Some(ref mut net) = self.network {
+                let c_oid = resolve_live_container_oid(&self.world, &net.live, oid);
+                if let Some(c_oid) = c_oid
+                    && let Some(full) = net.live.container_inventories.get_mut(&c_oid)
+                {
+                    let idx = full.inv.items.iter().position(|it| {
+                        let c = &it.class_name;
+                        if crate::cdo_compiler::name_has_token(c, "kibble") {
+                            return true;
+                        }
+                        if carnivore {
+                            crate::cdo_compiler::name_has_any_token(c, &["meat", "fish", "mutton"])
+                        } else {
+                            crate::cdo_compiler::name_has_any_token(
+                                c,
+                                &["berry", "berries", "veggie", "crop", "savoroot", "longrass", "rockarrot", "citronal"],
+                            )
+                        }
+                    });
+                    if let Some(i) = idx {
+                        let food_id = full.inv.items[i].id;
+                        let rem = if full.inv.items[i].quantity > 1 {
+                            full.inv.items[i].quantity -= 1;
+                            full.inv.items[i].quantity
+                        } else {
+                            full.inv.items.remove(i);
+                            0
+                        };
+                        if let Some(g) = net.player_guids.get(&tamer_cid).copied()
+                            && let Some(&inv_guid) = net.world_to_inv_guid.get(&oid)
+                        {
+                            let (id1, id2) = split_item_id(food_id);
+                            if rem > 0 {
+                                let _ = net.udp.net.send_client_update_item_quantity(
+                                    tamer_cid,
+                                    g.player_controller,
+                                    inv_guid,
+                                    id1,
+                                    id2,
+                                    rem as i32,
+                                );
+                            } else {
+                                let _ = net.udp.net.send_client_remove_actor_item(
+                                    tamer_cid,
+                                    g.player_controller,
+                                    inv_guid,
+                                    id1,
+                                    id2,
+                                    false,
+                                );
+                            }
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+
+            if !consumed {
+                continue;
+            }
+            if let Some(st) = self.gameplay.statuses.get_mut(&oid) {
+                let max_food = st.max_values[4].max(50.0);
+                st.current_values[4] = (st.current_values[4] + 25.0).min(max_food);
+            }
+            let step = (0.05 * tame_mult).clamp(0.02, 1.0);
+            let new_prog = {
+                let entry = self.gameplay.taming_progress.entry(oid).or_insert((0.0, tamer_cid));
+                entry.0 = (entry.0 + step).min(1.0);
+                entry.0
+            };
+            if new_prog >= 1.0 {
+                completed.push((oid, tamer_cid));
+            } else {
+                updated.push((oid, new_prog));
+            }
+        }
+
+        for (oid, prog) in updated {
+            if let Some(ref mut net) = self.network {
+                net.sync_dino_state_immediate(&self.world, &self.gameplay, oid, Some(prog), sim_now);
+            }
+        }
+        for (oid, tamer_cid) in completed {
+            self.gameplay.taming_progress.remove(&oid);
+            if let Some(st) = self.gameplay.statuses.get_mut(&oid) {
+                st.current_values[2] = 0.0;
+                st.flags.unconscious = false;
+            }
+            if let Some(ai) = self.gameplay.active_dinos.get_mut(&oid) {
+                ai.torpor = 0.0;
+            }
+            let _ = self
+                .gameplay
+                .tame_dino(&mut self.world, &self.physics, tamer_cid, Some(oid), None);
+            if let Some(ref mut net) = self.network {
+                if let Some((&did, _)) = net
+                    .live
+                    .dino_world_ids
+                    .iter()
+                    .find(|(_, wid)| **wid == oid)
+                    && let Some(cs) = net.live.combat.players.get_mut(
+                        &(crate::live_world_sync::DINO_COMBATANT_ID_OFFSET + did),
+                    )
+                {
+                    cs.combatant.status.current_values[2] = 0.0;
+                    cs.combatant.status.flags.unconscious = false;
+                }
+                net.sync_dino_state_immediate(&self.world, &self.gameplay, oid, Some(1.0), sim_now);
+            }
+        }
+    }
+
+    /// Test hook: runs one combat/projectile + unconscious-dino-taming step cleanly without
+    /// spawning the real UDP server loop.
+    #[doc(hidden)]
+    pub fn debug_step_combat_and_taming(&mut self, dt_secs: f32, sim_now: f64, run_taming: bool) {
+        self.sync_combat_dinos_before_tick();
+        let evs = if let Some(ref mut net) = self.network {
+            crate::live_world_sync::tick_live_subsystems(
+                &mut net.live,
+                &mut self.world,
+                dt_secs,
+                sim_now,
+            )
+        } else {
+            Vec::new()
+        };
+        if !evs.is_empty() {
+            self.propagate_combat_events_to_dinos(&evs, sim_now);
+        }
+        if run_taming {
+            self.tick_unconscious_dino_taming(dt_secs, sim_now);
         }
     }
 

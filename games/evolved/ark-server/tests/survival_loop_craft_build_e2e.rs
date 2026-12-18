@@ -829,3 +829,278 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         net.shutdown();
     }
 }
+
+#[test]
+fn tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e() {
+    let dir = temp_dir("item4_dino_loop");
+    let save_dir = dir.join("SavedArks");
+    std::fs::create_dir_all(&save_dir).unwrap();
+
+    // Seed a wild Parasaur 500 cm east of origin with its inventory & status components.
+    let mut w = World::new();
+    let para = w.spawn_actor("Para_Character_BP_C", [500.0, 0.0, 100.0, 0.0, 180.0, 0.0]);
+    let _para_inv = w
+        .spawn_component(para, "PrimalInventoryComponent", "MyInventoryComponent")
+        .expect("spawn para inventory");
+    let _para_status = w
+        .spawn_component(
+            para,
+            "DinoCharacterStatusComponent_BP_Para_C",
+            "MyCharacterStatusComponent",
+        )
+        .expect("spawn para status");
+
+    let save_file = save_dir.join("TheIsland.ark");
+    std::fs::write(&save_file, w.export_save_bytes()).unwrap();
+    let (game_port, query_port, rcon_port) = (free_udp_port(), free_udp_port(), free_tcp_port());
+    let args = vec![
+        "TheIsland?listen?TamingSpeedMultiplier=15.0".to_string(),
+        format!("-Port={game_port}"),
+        format!("-QueryPort={query_port}"),
+        format!("-RCONPort={rcon_port}"),
+        "--bind".into(),
+        "127.0.0.1".into(),
+        "--save-file".into(),
+        save_file.to_string_lossy().into_owned(),
+        "--save-out".into(),
+        save_dir.join("out.ark").to_string_lossy().into_owned(),
+        "--steam-id".into(),
+        "90200014600000004".into(),
+        "--tick-hz".into(),
+        "30".into(),
+        "--no-physics-submaps".into(),
+    ];
+    let cfg = LaunchConfig::parse_args(args).expect("parse launch config");
+    let mut server = BootedServer::boot(cfg).expect("boot server");
+    server.gameplay.rules.taming_speed_multiplier = 15.0;
+    if let Some(net) = server.network.as_mut() {
+        let rep = ark_server::live_world_sync::hydrate_live_dispatchers_from_world(
+            &server.world,
+            &server.gameplay.profiles,
+            &server.gameplay.tribe_files,
+            &server.gameplay.tribes,
+            &mut net.live,
+        );
+        assert!(rep.dinos >= 1, "wild Parasaur hydrated into live combat/dinos: {rep:?}");
+    }
+    server
+        .debug_join_player(CONN, STEAM_ID, "DinoHunter")
+        .expect("join player");
+
+    // Position player at [0, 0, 100] facing east (yaw=0) directly at the Parasaur [500, 0, 100],
+    // equip a 155.4% Apprentice Crossbow + Tranq Arrows + Mejoberries + Para Saddle.
+    let xbow_id = add_item(&mut server, "PrimalItem_WeaponCrossbow_C", 1, false);
+    let _tranq_id = add_item(&mut server, "PrimalItemAmmo_ArrowTranq_C", 20, false);
+    let berry_id = add_item(&mut server, "PrimalItemConsumable_Berry_Mejoberry_C", 20, false);
+    let saddle_id = add_item(&mut server, "PrimalItemArmor_ParaSaddle_C", 1, false);
+    if let Some(p) = server.gameplay.players.get_mut(&CONN) {
+        p.movement.location.x = 0.0;
+        p.movement.location.y = 0.0;
+        p.movement.location.z = 100.0;
+        p.movement.rotation.yaw = 0.0;
+        p.movement.rotation.pitch = -8.0;
+        p.equipped_item_id = Some(xbow_id);
+        if let Some(it) = p.inventory.items.iter_mut().find(|i| i.id == xbow_id) {
+            it.stat_values[ark_gameplay::inventory::ItemStat::WeaponDamagePercent.index()] = 5540;
+        }
+    }
+    if let Some(net) = server.network.as_mut() {
+        net.blueprint_archetypes
+            .insert("Para_Character_BP_C".into(), net.archetype_dino);
+        net.sync_nearby_world_actors(&server.world, &server.gameplay);
+    }
+
+    let (para_oid, para_guid, para_inv_guid, para_inv_oid) = {
+        let net = server.network.as_ref().expect("live network");
+        let (&oid, &guid) = net
+            .world_to_net_guid
+            .iter()
+            .find(|&(&oid, _)| {
+                server
+                    .world
+                    .objects()
+                    .class_of(oid)
+                    .map(|c| server.world.names().resolve(c))
+                    .as_deref()
+                    == Some("Para_Character_BP_C")
+            })
+            .expect("Para_Character_BP_C replicated");
+        let inv_guid = *net.world_to_inv_guid.get(&oid).expect("para inv guid");
+        let inv_oid = *net.inv_guid_to_world.get(&inv_guid).expect("para inv oid");
+        (oid, guid, inv_guid, inv_oid)
+    };
+
+    // 1. Fire Tranq Crossbow shots until the wild Parasaur passes out (`bIsSleeping = true`),
+    // verifying the shooter never self-hits!
+    let player_hp_before = server.gameplay.players[&CONN].status.current_values[0];
+    let mut now = 2.0f64;
+    for _shot in 0..4 {
+        {
+            let net = server.network.as_mut().expect("live network");
+            let handled = net
+                .udp
+                .net
+                .rpc_router
+                .dispatch(
+                    "ShooterWeapon",
+                    &RpcContext {
+                        connection_id: CONN,
+                        actor_guid: NetworkGuid::INVALID,
+                        target_guid: NetworkGuid::INVALID,
+                    },
+                    &DecodedRpc {
+                        function_name: "ServerStartFire".into(),
+                        field_net_index: 0,
+                        reliable: true,
+                        direction: RpcDirection::Server,
+                        args: Vec::new(),
+                    },
+                )
+                .expect("dispatch ServerStartFire");
+            assert!(handled);
+        }
+        server.debug_drain_rpcs(now).expect("drain ServerStartFire");
+        for _tick in 0..35 {
+            now += 0.05;
+            server.debug_step_combat_and_taming(0.05, now, false);
+        }
+        now += 1.5;
+        server.debug_step_combat_and_taming(1.5, now, false);
+        if server
+            .world
+            .objects()
+            .get_bool(para_oid, server.world.names(), "bIsSleeping")
+            == Some(true)
+        {
+            break;
+        }
+    }
+    assert_eq!(
+        server.gameplay.players[&CONN].status.current_values[0],
+        player_hp_before,
+        "shooter must never self-hit from own projectile"
+    );
+    let diag_str = {
+        let net = server.network.as_ref().unwrap();
+        let d_states: Vec<_> = net
+            .live
+            .combat
+            .players
+            .iter()
+            .map(|(k, v)| (k, v.combatant.position, v.combatant.status.current_values[0], v.combatant.status.current_values[2], v.combatant.status.max_values[2], v.combatant.status.flags.unconscious, v.weapon.def.name, v.weapon.loaded_ammo))
+            .collect();
+        format!("projs={} players={d_states:?} dino_world_ids={:?}", net.live.combat.projectiles.len(), net.live.dino_world_ids)
+    };
+    assert_eq!(
+        server
+            .world
+            .objects()
+            .get_bool(para_oid, server.world.names(), "bIsSleeping"),
+        Some(true),
+        "tranq crossbow shots knocked out wild Parasaur (bIsSleeping=true); {diag_str}"
+    );
+    {
+        let net = server.network.as_ref().unwrap();
+        let actor = net.udp.net.actors.get(&para_guid).expect("para actor");
+        let layout = net.udp.net.layouts.get(&actor.class_name).expect("para layout");
+        assert_eq!(
+            layout.get_by_name(&actor.properties, "bIsSleeping"),
+            Some(&PropValue::Bool(true)),
+            "bIsSleeping=true replicated on PrimalDinoCharacter wire actor"
+        );
+    }
+
+    // 2. Transfer Mejoberries into unconscious Parasaur -> 1 Hz feeding loop tames it!
+    dispatch_rpc(
+        &mut server,
+        "ShooterPlayerController",
+        "ServerTransferToRemoteInventory",
+        vec![
+            PropValue::Object(para_inv_guid),
+            item_id_struct(berry_id),
+            PropValue::Bool(false),
+            PropValue::Int32(10),
+        ],
+    );
+    for _sec in 0..6 {
+        now += 1.0;
+        server.debug_step_combat_and_taming(1.0, now, true);
+        if server.gameplay.dino_stubs[&para_oid].is_tamed {
+            break;
+        }
+    }
+    assert!(
+        server.gameplay.dino_stubs[&para_oid].is_tamed,
+        "unconscious Parasaur finished taming from Mejoberries in its inventory"
+    );
+    assert_eq!(
+        server
+            .world
+            .objects()
+            .get_bool(para_oid, server.world.names(), "bIsSleeping"),
+        Some(false),
+        "tamed Parasaur woke up"
+    );
+
+    // 3. Equip Para Saddle onto the tamed Parasaur (`also_equip = true`).
+    dispatch_rpc(
+        &mut server,
+        "ShooterPlayerController",
+        "ServerTransferToRemoteInventory",
+        vec![
+            PropValue::Object(para_inv_guid),
+            item_id_struct(saddle_id),
+            PropValue::Bool(true),
+            PropValue::Int32(1),
+        ],
+    );
+    {
+        let net = server.network.as_ref().unwrap();
+        assert!(
+            net.live.container_inventories[&para_inv_oid]
+                .inv
+                .equipped
+                .iter()
+                .any(|it| it.class_name == "PrimalItemArmor_ParaSaddle_C"),
+            "saddle landed in dino's equipped slots"
+        );
+    }
+
+    // 4. Mount (`ServerMultiUse` UseIndex=100) -> verify PC.Pawn & MountedDino -> Dismount (`ServerClearRider`).
+    dispatch_rpc(
+        &mut server,
+        "ShooterPlayerController",
+        "ServerMultiUse",
+        vec![PropValue::Object(para_guid), PropValue::Int32(100)],
+    );
+    assert_eq!(server.gameplay.players[&CONN].mounted_dino, Some(para_oid));
+    {
+        let net = server.network.as_ref().unwrap();
+        let g = net.player_guids[&CONN];
+        let pc_actor = net.udp.net.actors.get(&g.player_controller).unwrap();
+        let pc_layout = net.udp.net.layouts.get(&pc_actor.class_name).unwrap();
+        assert_eq!(
+            pc_layout.get_by_name(&pc_actor.properties, "Pawn"),
+            Some(&PropValue::Object(para_guid)),
+            "PlayerController.Pawn switched to mounted dino"
+        );
+    }
+
+    dispatch_rpc(&mut server, "PrimalDinoCharacter", "ServerClearRider", vec![]);
+    assert_eq!(server.gameplay.players[&CONN].mounted_dino, None);
+    {
+        let net = server.network.as_ref().unwrap();
+        let g = net.player_guids[&CONN];
+        let pc_actor = net.udp.net.actors.get(&g.player_controller).unwrap();
+        let pc_layout = net.udp.net.layouts.get(&pc_actor.class_name).unwrap();
+        assert_eq!(
+            pc_layout.get_by_name(&pc_actor.properties, "Pawn"),
+            Some(&PropValue::Object(g.character)),
+            "PlayerController.Pawn restored to survivor on dismount"
+        );
+    }
+
+    if let Some(net) = server.network.as_mut() {
+        net.shutdown();
+    }
+}

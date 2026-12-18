@@ -1580,16 +1580,19 @@ pub fn fallback_species_status_defaults(class_name: &str) -> StatusSpeciesDefaul
     } else if name_has_token(&stem, "para") {
         let mut d = StatusSpeciesDefaults::rex();
         d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 600.0;
+        d.base_max_values[ark_gameplay::status::Stat::Torpidity.index()] = 150.0;
         d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 1000.0;
         d
     } else if name_has_token(&stem, "dodo") {
         let mut d = StatusSpeciesDefaults::rex();
         d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 250.0;
+        d.base_max_values[ark_gameplay::status::Stat::Torpidity.index()] = 30.0;
         d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 400.0;
         d
     } else if name_has_token(&stem, "trike") {
         let mut d = StatusSpeciesDefaults::rex();
         d.base_max_values[ark_gameplay::status::Stat::Health.index()] = 500.0;
+        d.base_max_values[ark_gameplay::status::Stat::Torpidity.index()] = 250.0;
         d.base_max_values[ark_gameplay::status::Stat::Food.index()] = 1500.0;
         d
     } else {
