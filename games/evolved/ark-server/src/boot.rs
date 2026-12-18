@@ -471,6 +471,8 @@ impl BootedServer {
         let mut level_struct_counts: HashMap<String, usize> = HashMap::new();
         let mut player_starts: Vec<[f32; 3]> = Vec::new();
         let mut foliage_instances: Vec<(String, [f32; 3])> = Vec::new();
+        let mut umap_foliage_bindings: Vec<crate::foliage_visibility::UmapFoliageActorBinding> =
+            Vec::new();
         let mut physics = if launch.no_physics_submaps || mod_runtime.vfs.is_empty() {
             PhysicsWorld::empty_with_fallback_floor(0.0)
         } else {
@@ -484,6 +486,7 @@ impl BootedServer {
                 &mut level_struct_counts,
                 &mut player_starts,
                 &mut foliage_instances,
+                &mut umap_foliage_bindings,
             )
         };
         // Stage 150-A: cooked harvestable foliage index for melee/`E` gathering.
@@ -772,6 +775,15 @@ impl BootedServer {
             network.set_item_cdo_content_dir(content_dir);
         }
         network.set_class_vpaths(stem_to_vpath);
+        if !umap_foliage_bindings.is_empty() {
+            let saved_foliage =
+                crate::foliage_visibility::parse_saved_foliage_visibility(&world);
+            let resolved_foliage = crate::foliage_visibility::resolve_foliage_visibility_actors(
+                &saved_foliage,
+                &umap_foliage_bindings,
+            );
+            network.set_foliage_visibility_actors(resolved_foliage);
+        }
         network.update_game_state(
             world.clock().world_time_seconds(),
             gameplay.day_number,
@@ -1162,6 +1174,7 @@ fn load_map_physics_and_navmesh(
     level_struct_counts: &mut HashMap<String, usize>,
     player_starts: &mut Vec<[f32; 3]>,
     foliage_instances: &mut Vec<(String, [f32; 3])>,
+    umap_foliage_bindings: &mut Vec<crate::foliage_visibility::UmapFoliageActorBinding>,
 ) -> PhysicsWorld {
     let umap_paths = discover_map_umaps(vfs, map_name, max_submaps);
 
@@ -1183,6 +1196,8 @@ fn load_map_physics_and_navmesh(
             continue;
         };
         submaps_scanned += 1;
+        let mut submap_centroid_sum = [0.0f64; 3];
+        let mut submap_centroid_count = 0u64;
 
         if package_has_safe_physx_headers(&bytes)
             && let Ok(col) = extract_package_collision(&bytes)
@@ -1243,6 +1258,10 @@ fn load_map_physics_and_navmesh(
                 let filter = ism.filter;
                 for inst_xf in ism.instances {
                     let world_xf = compose_transform(ism.component_transform, inst_xf);
+                    submap_centroid_sum[0] += f64::from(world_xf.translation.x);
+                    submap_centroid_sum[1] += f64::from(world_xf.translation.y);
+                    submap_centroid_sum[2] += f64::from(world_xf.translation.z);
+                    submap_centroid_count += 1;
                     if harvestable {
                         foliage_instances.push((
                             ism.mesh_path.clone(),
@@ -1293,6 +1312,22 @@ fn load_map_physics_and_navmesh(
                 level_struct_counts,
             );
             collect_umap_player_starts(&pkg, &bytes, player_starts);
+            let centroid = (submap_centroid_count > 0).then(|| {
+                let n = submap_centroid_count as f64;
+                [
+                    (submap_centroid_sum[0] / n) as f32,
+                    (submap_centroid_sum[1] / n) as f32,
+                    (submap_centroid_sum[2] / n) as f32,
+                ]
+            });
+            umap_foliage_bindings.extend(
+                crate::foliage_visibility::extract_umap_foliage_bindings(
+                    &pkg,
+                    &bytes,
+                    vpath,
+                    centroid,
+                ),
+            );
         }
     }
 
