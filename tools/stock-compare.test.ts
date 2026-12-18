@@ -136,3 +136,11 @@ test("startup counts only RPCs before the first opposing RPC", () => {
   });
   expect(() => main(["--stock","a","--repeat","b","--clone","save"])).toThrow();
 });
+
+test("movement decisions and gaps stay separate from incoming RPC receipts", () => {
+  const move = (sim_t:number) => JSON.stringify({sim_t, dir:"in",kind:"rpc",peer:"a",name:"Move::ServerMoveDual"});
+  const log = [move(1), JSON.stringify({dir:"event",kind:"move_decision",name:"burst_spike"}), move(3.15)].join("\n");
+  expect(serverReceipt(log,inspectTrace(session([1])))).toMatchObject({
+    received:2, movement:{longestMoveGapMs:2150,decisions:{burst_spike:1}},
+  });
+});

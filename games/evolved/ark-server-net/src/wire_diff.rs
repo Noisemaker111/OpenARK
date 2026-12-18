@@ -641,30 +641,22 @@ pub fn diff_traces(stock_text: &str, rust_text: &str, opts: &WireDiffOptions) ->
         for (identity, name) in keys {
             let sargs = stock_rpcs.get(&(identity.clone(), name.clone())).cloned().unwrap_or_default();
             let rargs = rust_rpcs.get(&(identity.clone(), name.clone())).cloned().unwrap_or_default();
-            // A lost or extra movement receipt must not shift every later
-            // timestamp. Only align when one complete stream is an ordered
-            // subsequence. Reorders and changed values still diverge.
-            if name == "ClientAckGoodMove" && sargs.len() != rargs.len() {
-                let more_stock = sargs.len() > rargs.len();
-                let (long, short) = if more_stock { (&sargs, &rargs) } else { (&rargs, &sargs) };
-                let mut next = 0;
-                let mut unmatched = Vec::new();
-                for (i, args) in long.iter().enumerate() {
-                    if short.get(next) == Some(args) { next += 1; }
-                    else { unmatched.push((i, args)); }
+            // Acknowledgements identify the move by its timestamp. Gaps can occur
+            // on both sides. Require strict order and at least one exact anchor
+            // before realigning, so resets, reorders and new payloads stay visible.
+            if name == "ClientAckGoodMove" && dir == WireDir::S2C
+                && let Some(gaps) = ack_gaps(&sargs, &rargs)
+            {
+                for (missing, i) in gaps {
+                    divs.push(Divergence {
+                        kind: if missing { missing_kind } else { extra_kind },
+                        dir: Some(dir), identity: identity.clone(), name: name.clone(),
+                        stock: missing.then(|| format_args(&sargs[i])),
+                        rust: (!missing).then(|| format_args(&rargs[i])),
+                        detail: format!("unmatched acknowledgement at occurrence {i}"),
+                    });
                 }
-                if next == short.len() {
-                    for (i, args) in unmatched {
-                        divs.push(Divergence {
-                            kind: if more_stock { missing_kind } else { extra_kind },
-                            dir: Some(dir), identity: identity.clone(), name: name.clone(),
-                            stock: more_stock.then(|| format_args(args)),
-                            rust: (!more_stock).then(|| format_args(args)),
-                            detail: format!("unmatched acknowledgement at occurrence {i}"),
-                        });
-                    }
-                    continue;
-                }
+                continue;
             }
             let paired = sargs.len().min(rargs.len());
             for i in 0..paired {
@@ -811,6 +803,47 @@ fn args_divergence(
         }
     }
     rust.keys().find(|k| !stock.contains_key(*k)).map(|k| format!("extra arg {k} in rust"))
+}
+
+fn ack_gaps(
+    stock: &[BTreeMap<String, WireValue>],
+    rust: &[BTreeMap<String, WireValue>],
+) -> Option<Vec<(bool, usize)>> {
+    let timestamps = |rows: &[BTreeMap<String, WireValue>]| {
+        let mut times = Vec::with_capacity(rows.len());
+        for args in rows {
+            if args.len() != 1 { return None; }
+            let t = match args.get("TimeStamp")? {
+                WireValue::Float(v) if v.is_finite() => *v,
+                WireValue::Int(v) => f64::from(i32::try_from(*v).ok()?),
+                WireValue::UInt(v) => f64::from(u32::try_from(*v).ok()?),
+                _ => return None,
+            };
+            if times.last().is_some_and(|prev| *prev >= t) { return None; }
+            times.push(t);
+        }
+        Some(times)
+    };
+    let (a, b) = (timestamps(stock)?, timestamps(rust)?);
+    let (mut i, mut j) = (0, 0);
+    let mut gaps = Vec::new();
+    let mut anchored = false;
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] {
+            anchored = true;
+            i += 1;
+            j += 1;
+        } else if a[i] < b[j] {
+            gaps.push((true, i));
+            i += 1;
+        } else {
+            gaps.push((false, j));
+            j += 1;
+        }
+    }
+    gaps.extend((i..a.len()).map(|k| (true, k)));
+    gaps.extend((j..b.len()).map(|k| (false, k)));
+    anchored.then_some(gaps)
 }
 
 fn format_args(args: &BTreeMap<String, WireValue>) -> String {
@@ -1208,6 +1241,10 @@ mod tests {
         let report = diff_traces(&stock, &stream(&[1, 2, 3, 4]), &WireDiffOptions::default()).unwrap();
         assert_eq!(report.divergences.len(), 1);
         assert_eq!(report.divergences[0].kind, DivergenceKind::ExtraRpc);
+        let mixed = diff_traces(&stream(&[1, 2, 4, 5, 6]), &stream(&[1, 3, 4, 5, 6]), &WireDiffOptions::default()).unwrap();
+        assert_eq!(mixed.divergences.len(), 2);
+        assert!(mixed.divergences.iter().any(|d| d.kind == DivergenceKind::MissingRpc));
+        assert!(mixed.divergences.iter().any(|d| d.kind == DivergenceKind::ExtraRpc));
         assert!(!diff_traces(&stock, &stream(&[1, 4, 3]), &WireDiffOptions::default()).unwrap().is_identical());
     }
 
