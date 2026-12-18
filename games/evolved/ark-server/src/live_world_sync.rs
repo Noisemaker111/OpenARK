@@ -538,6 +538,13 @@ pub fn hydrate_live_dispatchers_from_world(
             continue;
         }
 
+        if kind == ObjectKind::Inventory || crate::cdo_compiler::is_inventory_class_name(&class_name) {
+            let preset = crate::cdo_compiler::container_spoil_preset(&class_name);
+            live.container_inventories.insert(id, FullInventory::new(300, 10_000.0, preset));
+            report.container_inventories += 1;
+            continue;
+        }
+
         if kind == ObjectKind::Structure || is_structure_class(&lower) {
             let sid = id.index.saturating_add(1).max(1);
             let team = world.objects().get_i32(id, world.names(), "TargetingTeam").unwrap_or(0);
@@ -690,13 +697,6 @@ pub fn hydrate_live_dispatchers_from_world(
             if tamed {
                 report.tamed_dinos += 1;
             }
-            continue;
-        }
-
-        if kind == ObjectKind::Inventory || crate::cdo_compiler::is_inventory_class_name(&class_name) {
-            let preset = crate::cdo_compiler::container_spoil_preset(&class_name);
-            live.container_inventories.insert(id, FullInventory::new(300, 10_000.0, preset));
-            report.container_inventories += 1;
             continue;
         }
 

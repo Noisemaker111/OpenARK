@@ -3641,6 +3641,65 @@ impl GameplayWorld {
 
     /// Crafts a survival item (by recipe class name or blueprint item ID), consuming real
     /// ingredients from `player.inventory` and adding the crafted output item.
+    /// Crafts `target_class` inside an arbitrary `Inventory` (e.g. a remote crafting station
+    /// such as Smithy, Mortar & Pestle, Fabricator, or Campfire) and awards crafting XP to
+    /// `connection_id`.
+    pub fn craft_item_in_inventory(
+        &mut self,
+        connection_id: u32,
+        inv: &mut Inventory,
+        target_class: &str,
+    ) -> Option<CraftOutcome> {
+        let recipe = self.resolve_craft_recipe(target_class)?;
+        let global_spoil = self.rules.global_spoiling_time_multiplier;
+        let new_id = self.alloc_item_id();
+        let crafted_item = self.make_item(new_id, &recipe.output_class, recipe.output_qty);
+
+        for (req_cls, req_qty) in &recipe.ingredients {
+            let have: u32 = inv
+                .items
+                .iter()
+                .filter(|it| it.class_name.eq_ignore_ascii_case(req_cls))
+                .map(|it| it.quantity)
+                .sum();
+            if have < *req_qty {
+                return None;
+            }
+        }
+
+        let mut consumed_updates = Vec::new();
+        let mut removed_item_ids = Vec::new();
+        for (req_cls, req_qty) in &recipe.ingredients {
+            let mut need = *req_qty;
+            let mut idx = 0usize;
+            while idx < inv.items.len() && need > 0 {
+                if inv.items[idx].class_name.eq_ignore_ascii_case(req_cls) {
+                    let take = inv.items[idx].quantity.min(need);
+                    inv.items[idx].quantity -= take;
+                    need -= take;
+                    if inv.items[idx].quantity == 0 {
+                        let rem = inv.items.remove(idx);
+                        removed_item_ids.push(rem.id);
+                        continue;
+                    } else {
+                        consumed_updates.push((inv.items[idx].id, inv.items[idx].quantity));
+                    }
+                }
+                idx += 1;
+            }
+        }
+
+        let _ = inv.add_item(crafted_item.clone(), global_spoil);
+        if let Some(p) = self.players.get_mut(&connection_id) {
+            p.status.experience_points += 2.0 * self.rules.xp_multiplier;
+        }
+        Some(CraftOutcome {
+            crafted_item,
+            consumed_updates,
+            removed_item_ids,
+        })
+    }
+
     pub fn craft_item_by_class(
         &mut self,
         connection_id: u32,

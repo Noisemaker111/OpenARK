@@ -286,28 +286,17 @@ pub fn native_multi_use_entries(class_name: &str) -> Vec<MultiUseEntry> {
             entry(1, "Access Inventory", 5),
             entry(200, "Access Inventory", 5),
         ]
-    } else if crate::cdo_compiler::name_has_any_token(
-        class_name,
-        &[
-            "structure",
-            "storage",
-            "box",
-            "spoiler",
-            "fridge",
-            "vault",
-            "smithy",
-            "fabricator",
-            "forge",
-            "mortar",
-            "campfire",
-            "bed",
-            "chest",
-        ],
-    ) {
+    } else if crate::cdo_compiler::is_structure_class_name(class_name) {
+        // Exact stock UE 4.5 `TryMultiUse` UseIndex constants from `APrimalStructure*`
+        // decompiles: 500 = Door Open/Close, 600 = Container ToggleActivate,
+        // 200/0 = Access Inventory, 203 = Pickup, 201 = Demolish.
         vec![
             entry(0, "Access Inventory", 5),
+            entry(200, "Access Inventory", 5),
             entry(1, "Toggle Activate", 0),
+            entry(500, "Toggle Activate", 10),
             entry(600, "Toggle Activate", 0),
+            entry(203, "Pickup Item", 0),
         ]
     } else {
         Vec::new()
@@ -514,6 +503,11 @@ impl BpRpcBridge {
         let target_class = world_class_name(world, target_actor);
         let player_class = world_class_name(world, player);
         let mut entries = native_multi_use_entries(&target_class);
+        if entries.is_empty()
+            && world.objects().kind_of(target_actor) == Some(ark_world::store::ObjectKind::Structure)
+        {
+            entries = native_multi_use_entries("PrimalStructure");
+        }
 
         let vm_target = ensure_vm_object(bp_host, target_actor, &target_class);
         let vm_player = ensure_vm_object(

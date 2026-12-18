@@ -118,24 +118,35 @@ impl StockClassSpec {
     }
 
     /// Builds a live [`RepLayout`] containing every verified stock handle for this class.
+    /// When `self.cmds` only lists derived handles (`first.handle > 1`) and `self.super_class`
+    /// resolves in [`ALL_CORE_STOCK_CLASSES`], ancestor commands are prepended automatically.
     pub fn build_rep_layout(&self) -> RepLayout {
         let mut b = RepLayout::builder(self.short_name);
-        for cmd in self.cmds {
-            let ty = prop_type_from_stock(
-                cmd.prop_class,
-                cmd.detail,
-                cmd.array_inner_class,
-                cmd.array_inner_detail,
-            );
-            b.add_with_handle(
-                cmd.handle,
-                cmd.name,
-                cmd.array_index,
-                ty,
-                LifetimeCondition::from_ue4(cmd.condition),
-                None,
-            );
+        fn append_cmds(spec: &StockClassSpec, b: &mut crate::replayout::RepLayoutBuilder) {
+            if spec.cmds.first().is_some_and(|c| c.handle > 1)
+                && let Some(super_path) = spec.super_class
+                && let Some(parent) = find_stock_class(super_path)
+            {
+                append_cmds(parent, b);
+            }
+            for cmd in spec.cmds {
+                let ty = prop_type_from_stock(
+                    cmd.prop_class,
+                    cmd.detail,
+                    cmd.array_inner_class,
+                    cmd.array_inner_detail,
+                );
+                b.add_with_handle(
+                    cmd.handle,
+                    cmd.name,
+                    cmd.array_index,
+                    ty,
+                    LifetimeCondition::from_ue4(cmd.condition),
+                    None,
+                );
+            }
         }
+        append_cmds(self, &mut b);
         b.build()
     }
 
@@ -2233,6 +2244,79 @@ pub const PRIMAL_STRUCTURE_ITEM_CONTAINER_SUPPLY_CRATE: StockClassSpec = StockCl
     rpcs: PRIMAL_STRUCTURE_ITEM_CONTAINER_RPCS,
 };
 
+/// `APrimalStructureDoor` RepLayout (PDB `GetLifetimeReplicatedProps @ 0x00b336a0` +
+/// UHT field offsets: `bIsLocked +0xb3c:4`, `bIsPinLocked +0xb3c:5`,
+/// `bAdminOnlyAccess +0xb3c:6`, `DoorOpenState +0xb48`).
+const PRIMAL_STRUCTURE_DOOR_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 46, kind: 3, elem_size: 1, name: "bIsLocked", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 47, kind: 3, elem_size: 1, name: "bIsPinLocked", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 48, kind: 3, elem_size: 1, name: "bAdminOnlyAccess", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 49, kind: 2, elem_size: 1, name: "DoorOpenState", prop_class: "Int8Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+pub const PRIMAL_STRUCTURE_DOOR: StockClassSpec = StockClassSpec {
+    short_name: "PrimalStructureDoor",
+    class_path: "/Script/ShooterGame.PrimalStructureDoor",
+    super_class: Some("/Script/ShooterGame.PrimalStructure"),
+    fields_base: 74,
+    field_count: 4,
+    max_field_index: 78,
+    cmds: PRIMAL_STRUCTURE_DOOR_CMDS,
+    rpcs: PRIMAL_STRUCTURE_RPCS,
+};
+
+/// `APrimalStructureWaterPipe` RepLayout (PDB base `APrimalStructure` + `bHasWater +0xb18:1`).
+const PRIMAL_STRUCTURE_WATER_PIPE_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 46, kind: 3, elem_size: 1, name: "bHasWater", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+pub const PRIMAL_STRUCTURE_WATER_PIPE: StockClassSpec = StockClassSpec {
+    short_name: "PrimalStructureWaterPipe",
+    class_path: "/Script/ShooterGame.PrimalStructureWaterPipe",
+    super_class: Some("/Script/ShooterGame.PrimalStructure"),
+    fields_base: 74,
+    field_count: 1,
+    max_field_index: 75,
+    cmds: PRIMAL_STRUCTURE_WATER_PIPE_CMDS,
+    rpcs: PRIMAL_STRUCTURE_RPCS,
+};
+
+/// `APrimalStructureSeating` RepLayout (PDB `GetLifetimeReplicatedProps @ 0x00bd0dc0`,
+/// base `APrimalStructureItemContainer` handles 1..77 + `SeatedCharacter +0xec0`,
+/// `CharacterPerSeat +0xed8`).
+const PRIMAL_STRUCTURE_SEATING_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 78, kind: 8, elem_size: 8, name: "SeatedCharacter", prop_class: "WeakObjectProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 79, kind: 0, elem_size: 8, name: "CharacterPerSeat", prop_class: "ArrayProperty", detail: "WeakObjectProperty", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "WeakObjectProperty", array_inner_detail: "-", array_inner_size: 8 },
+];
+pub const PRIMAL_STRUCTURE_SEATING: StockClassSpec = StockClassSpec {
+    short_name: "PrimalStructureSeating",
+    class_path: "/Script/ShooterGame.PrimalStructureSeating",
+    super_class: Some("/Script/ShooterGame.PrimalStructureItemContainer"),
+    fields_base: 101,
+    field_count: 2,
+    max_field_index: 103,
+    cmds: PRIMAL_STRUCTURE_SEATING_CMDS,
+    rpcs: PRIMAL_STRUCTURE_ITEM_CONTAINER_RPCS,
+};
+
+/// `APrimalStructureBed` RepLayout (PDB `GetLifetimeReplicatedProps @ 0x00b28510`,
+/// base `APrimalStructureSeating` handles 1..79 + `LinkedPlayerID +0xfb4`,
+/// `LinkedPlayerName +0xfb8`, `BedName +0xfc8`, `NextAllowedUseTime +0xfe8`).
+const PRIMAL_STRUCTURE_BED_CMDS: &[StockRepCmd] = &[
+    StockRepCmd { handle: 80, kind: 9, elem_size: 4, name: "LinkedPlayerID", prop_class: "UInt32Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 81, kind: 19, elem_size: 16, name: "LinkedPlayerName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 82, kind: 19, elem_size: 16, name: "BedName", prop_class: "StrProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 83, kind: 2, elem_size: 8, name: "NextAllowedUseTime", prop_class: "DoubleProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+];
+pub const PRIMAL_STRUCTURE_BED: StockClassSpec = StockClassSpec {
+    short_name: "PrimalStructureBed",
+    class_path: "/Script/ShooterGame.PrimalStructureBed",
+    super_class: Some("/Script/ShooterGame.PrimalStructureSeating"),
+    fields_base: 103,
+    field_count: 4,
+    max_field_index: 107,
+    cmds: PRIMAL_STRUCTURE_BED_CMDS,
+    rpcs: PRIMAL_STRUCTURE_ITEM_CONTAINER_RPCS,
+};
+
 const PRIMAL_CHARACTER_STATUS_COMPONENT_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 1, kind: 3, elem_size: 1, name: "bIsActive", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 2, kind: 3, elem_size: 1, name: "bReplicates", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
@@ -2412,6 +2496,10 @@ pub const ALL_CORE_STOCK_CLASSES: &[&StockClassSpec] = &[
     &HIERARCHICAL_INSTANCED_STATIC_MESH_COMPONENT,
     &PRIMAL_STRUCTURE_ITEM_CONTAINER,
     &PRIMAL_STRUCTURE_ITEM_CONTAINER_SUPPLY_CRATE,
+    &PRIMAL_STRUCTURE_DOOR,
+    &PRIMAL_STRUCTURE_WATER_PIPE,
+    &PRIMAL_STRUCTURE_SEATING,
+    &PRIMAL_STRUCTURE_BED,
     &DROPPED_ITEM,
     &DROPPED_ITEM_EGG,
     &DROPPED_ITEM_TORCH,
@@ -2715,15 +2803,57 @@ mod tests {
 
     #[test]
     fn all_ten_core_stock_classes_and_movement_build_cleanly_with_exact_handles() {
-        assert_eq!(ALL_CORE_STOCK_CLASSES.len(), 21);
+        assert_eq!(ALL_CORE_STOCK_CLASSES.len(), 25);
         for spec in ALL_CORE_STOCK_CLASSES {
             let layout: RepLayout = spec.build_rep_layout();
             let cache = spec.build_class_net_cache();
-            assert_eq!(layout.properties.len(), spec.cmds.len());
+            if spec.cmds.first().is_some_and(|c| c.handle > 1) {
+                assert!(
+                    layout.properties.len() > spec.cmds.len(),
+                    "{}: expected inherited parent commands before handle {}",
+                    spec.class_path,
+                    spec.cmds[0].handle
+                );
+            } else {
+                assert_eq!(layout.properties.len(), spec.cmds.len(), "{}", spec.class_path);
+            }
+            for (idx, prop) in layout.properties.iter().enumerate() {
+                assert_eq!(
+                    prop.handle as usize,
+                    idx + 1,
+                    "{}: non-contiguous handle at index {idx} ({})",
+                    spec.class_path,
+                    prop.name
+                );
+            }
             assert_eq!(cache.max_field_index(), spec.max_field_index);
             assert_eq!(cache.checksum(), spec.checksum());
             assert_ne!(cache.checksum(), 0);
         }
+
+        // Verify exact PDB UHT handles for structure subclasses (Item #3).
+        let door = PRIMAL_STRUCTURE_DOOR.build_rep_layout();
+        assert_eq!(door.property_by_handle(45).unwrap().1.name, "bManualPlacementOnShip");
+        assert_eq!(door.property_by_handle(46).unwrap().1.name, "bIsLocked");
+        assert_eq!(door.property_by_handle(47).unwrap().1.name, "bIsPinLocked");
+        assert_eq!(door.property_by_handle(48).unwrap().1.name, "bAdminOnlyAccess");
+        assert_eq!(door.property_by_handle(49).unwrap().1.name, "DoorOpenState");
+
+        let pipe = PRIMAL_STRUCTURE_WATER_PIPE.build_rep_layout();
+        assert_eq!(pipe.property_by_handle(45).unwrap().1.name, "bManualPlacementOnShip");
+        assert_eq!(pipe.property_by_handle(46).unwrap().1.name, "bHasWater");
+
+        let seating = PRIMAL_STRUCTURE_SEATING.build_rep_layout();
+        assert_eq!(seating.property_by_handle(77).unwrap().1.name, "bIsUsingAlternateFuel");
+        assert_eq!(seating.property_by_handle(78).unwrap().1.name, "SeatedCharacter");
+        assert_eq!(seating.property_by_handle(79).unwrap().1.name, "CharacterPerSeat");
+
+        let bed = PRIMAL_STRUCTURE_BED.build_rep_layout();
+        assert_eq!(bed.property_by_handle(78).unwrap().1.name, "SeatedCharacter");
+        assert_eq!(bed.property_by_handle(80).unwrap().1.name, "LinkedPlayerID");
+        assert_eq!(bed.property_by_handle(81).unwrap().1.name, "LinkedPlayerName");
+        assert_eq!(bed.property_by_handle(82).unwrap().1.name, "BedName");
+        assert_eq!(bed.property_by_handle(83).unwrap().1.name, "NextAllowedUseTime");
 
         // Verify exact stock v361.7 handles across core classes.
         let gs = SHOOTER_GAME_STATE.build_rep_layout();
