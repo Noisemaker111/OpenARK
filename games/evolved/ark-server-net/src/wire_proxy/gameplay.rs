@@ -12,6 +12,7 @@ use std::time::Instant;
 struct Object {
     class: String,
     spawn_location: Option<[f64; 3]>,
+    previous_weapon: Option<u32>,
     channel: Option<u32>,
     component: Option<(u32, String)>,
     keys: HashMap<String, WireValue>,
@@ -102,6 +103,13 @@ impl World {
                         | "Controller"
                         | "CurrentWeapon"
                 ) {
+                    if name == "CurrentWeapon"
+                        && let Some(WireValue::Guid(old)) = obj.keys.get(name)
+                        && *old > 1 && value != &WireValue::Guid(*old)
+                    {
+                        // A switch can arrive as old -> null -> new in one flush.
+                        obj.previous_weapon = Some(*old);
+                    }
                     obj.keys.insert(name.clone(), value.clone());
                 }
             }
@@ -119,6 +127,34 @@ impl World {
                 }
             }
         }
+    }
+
+    // The receiving server accepts only these release RPCs on a retiring
+    // weapon. Never redirect a delayed release to a newly equipped weapon.
+    fn resolve_request(&self, id: u32, live: &World, target: u32, name: &str) -> Option<u32> {
+        if id != target || !matches!(name, "ServerStopFire" | "ServerStopAltFire" | "ServerStopSecondaryAction") {
+            return self.resolve(id, live);
+        }
+        let src = self.objects.get(&id)?;
+        if !src.class.starts_with("Weap") {
+            return self.resolve(id, live);
+        }
+        let original_pawn = self.pawn?;
+        let pawn = live.pawn?;
+        let source = self.objects.get(&original_pawn)?;
+        let dest = live.objects.get(&pawn)?;
+        if source.keys.get("CurrentWeapon") != Some(&WireValue::Guid(id)) {
+            return self.resolve(id, live);
+        }
+        if let Some(mapped) = self.resolve(id, live) {
+            return Some(mapped);
+        }
+        let old = dest.previous_weapon?;
+        let retiring = live.objects.get(&old)?;
+        (source.class == dest.class && src.class == retiring.class
+            && src.keys.get("Owner") == Some(&WireValue::Guid(original_pawn))
+            && retiring.keys.get("Owner") == Some(&WireValue::Guid(pawn))
+            && retiring.channel.is_some() && retiring.component.is_none()).then_some(old)
     }
 
     fn resolve(&self, id: u32, live: &World) -> Option<u32> {
@@ -437,7 +473,7 @@ impl Client<'_> {
         let target = e.guid.ok_or("no target")?;
         let owner = e.actor_guid.unwrap_or(target);
         let mut refs = vec![owner];
-        if target != 1 {
+        if target != 1 && target != owner {
             refs.push(target);
         }
         let inline_component = |world: &World| {
@@ -500,7 +536,7 @@ impl Client<'_> {
             let unresolved: Vec<u32> = refs
                 .iter()
                 .copied()
-                .filter(|g| original.resolve(*g, &self.world).is_none())
+                .filter(|g| original.resolve_request(*g, &self.world, target, name).is_none())
                 .collect();
             if unresolved.is_empty()
                 && missing_rpcs.is_empty()
@@ -524,7 +560,7 @@ impl Client<'_> {
             if exported.contains(&g) {
                 Some(1)
             } else {
-                original.resolve(g, &self.world)
+                original.resolve_request(g, &self.world, target, name)
             }
         };
         for (mut bytes, start, outer) in paths {
@@ -804,6 +840,31 @@ mod tests {
         assert_eq!(src.resolve(732, &dst), Some(87));
         actor(&mut dst, 42, "Different_C", 13);
         assert_eq!(src.resolve(732, &dst), None);
+    }
+
+    #[test]
+    fn release_after_switch_requires_the_previous_weapon_and_its_owner() {
+        let mut src = World::default();
+        let mut dst = World::default();
+        for (world, pawn, weapon) in [(&mut src, 8, 44), (&mut dst, 12, 88)] {
+            actor(world, pawn, "PlayerPawnTest_Male_C", 5);
+            actor(world, weapon, "WeapFists_C", 17);
+            world.pawn = Some(pawn);
+            world.objects.get_mut(&pawn).unwrap().keys.insert("CurrentWeapon".into(), WireValue::Guid(weapon));
+            world.objects.get_mut(&weapon).unwrap().keys.insert("Owner".into(), WireValue::Guid(pawn));
+        }
+        for next in [0, 90] {
+            let mut e = ParsedEvent { dir: Some(WireDir::S2C), kind: "props".into(), guid: Some(12), ..Default::default() };
+            e.props.insert("CurrentWeapon".into(), WireValue::Guid(next));
+            dst.observe(&e, Some(5));
+        }
+        assert_eq!(src.resolve_request(44, &dst, 44, "ServerStopFire"), Some(88));
+        assert_eq!(src.resolve_request(44, &dst, 44, "ServerStartFire"), None);
+        assert_eq!(src.resolve_request(44, &dst, 99, "ServerStopFire"), None);
+        dst.objects.get_mut(&88).unwrap().keys.insert("Owner".into(), WireValue::Guid(13));
+        assert_eq!(src.resolve_request(44, &dst, 44, "ServerStopFire"), None);
+        actor(&mut dst, 92, "WeapFists_C", 17);
+        assert_eq!(src.resolve_request(44, &dst, 44, "ServerStopFire"), None);
     }
 
     #[test]
