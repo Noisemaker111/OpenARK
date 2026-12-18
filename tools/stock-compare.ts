@@ -8,7 +8,7 @@ import { verifiedClonePort } from "./accept/identity.ts";
 const root = resolve(import.meta.dir, "..");
 const usage = "openark stock-compare --stock <trace.jsonl> (--rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port> | --clone <backup.ark> [--map TheIsland]) [--out <directory>] [--rig3]\nopenark stock-compare review <run-dir> [--against <baseline-dir>] [--focus <text>] [--json]";
 type Event = { t_ms: number; dir: string; kind: string; name?: string; class?: string; target?: string; guid?: number; actor_guid?: number; actor?: string; args?: unknown; props?: Record<string, unknown>; detail?: string; hex?: string };
-type Difference = { kind: string; dir: string; name: string; identity: string };
+type Difference = { kind: string; dir: string; name: string; identity: string; stock?: string | null; rust?: string | null };
 type Trace = ReturnType<typeof inspectTrace>;
 
 export function inspectTrace(text: string) {
@@ -149,6 +149,32 @@ export function prefix(text: string, trace: Trace, count: number) {
   return text.split("\n").slice(0, trace.requests[count]).join("\n");
 }
 
+// Keep raw ID differences visible. Compare the referenced sites separately,
+// requiring unique IDs in each recording and the same source site and slot.
+function structureLinkEvidence(differences: Difference[]) {
+  const sites = new Set<string>(), stock = new Map<string,string>(), rust = new Map<string,string>();
+  function add(map: Map<string,string>, id: string, site: string) {
+    map.set(id,map.has(id) ? "" : site);
+  }
+  for (const d of differences) {
+    if (d.dir !== "S2C" || d.name !== "StructureID" || !d.identity.includes("#site(")) continue;
+    if (d.stock && /^[1-9]\d*$/.test(d.stock)) add(stock,d.stock,d.identity);
+    if (d.rust && /^[1-9]\d*$/.test(d.rust)) add(rust,d.rust,d.identity);
+    if (d.stock && d.rust) sites.add(d.identity);
+  }
+  const counts = {sameNeighbor:0,differentNeighbor:0,unresolved:0,missing:0,extra:0};
+  for (const d of differences) {
+    if (d.dir !== "S2C" || !/^LinkedStructuresID\[\d+\]$/.test(d.name)) continue;
+    if (d.rust == null) { counts.missing++; continue; }
+    if (d.stock == null) { counts.extra++; continue; }
+    const a = stock.get(d.stock), b = rust.get(d.rust);
+    if (!sites.has(d.identity) || !a || !b) counts.unresolved++;
+    else if (a === b) counts.sameNeighbor++;
+    else counts.differentNeighbor++;
+  }
+  return counts;
+}
+
 export function compareEvidence(stock: Trace, rust: Trace, differences: Difference[]) {
   const gaps: string[] = [];
   for (const [side, t] of [["stock", stock], ["rust", rust]] as const) {
@@ -250,6 +276,7 @@ export function reviewEvidence(current: Report, baseline?: Report, focus = "") {
   const matches = (s:string) => s.toLowerCase().includes(focus.toLowerCase());
   return { status: gaps.length ? "inconclusive" : current.status, gaps, prefix: current.matchingPrefix,
     itemEvidence: current.itemEvidence,
+    structureLinks: structureLinkEvidence(current.differences),
     errors: {stock: current.stock.decoderErrors?.filter(e=>matches(e.reason)), rust: current.rust.decoderErrors?.filter(e=>matches(e.reason))},
     firstInput: current.firstInputMismatch, firstReply: current.firstResponseMismatch,
     unknown: {stock: current.stock.unknown, rust: current.rust.unknown},
@@ -285,6 +312,7 @@ function review(args: string[]) {
     }
     console.log("First input mismatch", r.firstInput, "first response mismatch", r.firstReply);
     if (r.itemEvidence && (!focus || /item/i.test(focus))) console.log("Inventory by item ID",r.itemEvidence);
+    if (!focus || /structure/i.test(focus)) console.log("Structure link differences by neighbor",r.structureLinks);
     if (against) console.log(r.groups.reduce((n,g)=>n+g.repeated,0),"exact repeats in selected groups");
     for (const g of r.groups.slice(0,12)) console.log(g.count, against ? "(+"+g.added+" / -"+g.removed+", "+g.changed+" changed)" : "", g.name, g.sample.identity);
     if (focus && r.groups.length) console.log("Example", JSON.stringify(r.groups[0]!.sample).slice(0,1200));

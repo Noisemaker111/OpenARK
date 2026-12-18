@@ -333,6 +333,49 @@ pub(crate) fn structure_ids(world: &World, ids: &[ObjectId]) -> (HashMap<ObjectI
     (result, aliases)
 }
 
+// Stock saves use an ordered array of object references. The wire carries
+// the corresponding structure IDs, which need not equal save indices.
+fn decode_structure_links(bytes: &[u8], mut resolve: impl FnMut(i32) -> Option<StructureId>) -> Option<Vec<StructureId>> {
+    let count = usize::try_from(i32::from_le_bytes(bytes.get(..4)?.try_into().ok()?)).ok()?;
+    let mut refs = &bytes[4..];
+    if count > refs.len() / 8 { return None; }
+    let mut links = Vec::new();
+    for _ in 0..count {
+        let kind = i32::from_le_bytes(refs.get(..4)?.try_into().ok()?);
+        match kind {
+            0 => {
+                let index = i32::from_le_bytes(refs.get(4..8)?.try_into().ok()?);
+                if index >= 0 && let Some(sid) = resolve(index) {
+                    links.push(sid);
+                }
+                refs = &refs[8..];
+            }
+            // An external path (FName) has no local structure ID.
+            1 => refs = refs.get(12..)?,
+            _ => return None,
+        }
+    }
+    refs.is_empty().then_some(links)
+}
+
+pub(crate) fn saved_structure_links(world: &World, id: ObjectId, ids: &HashMap<ObjectId, StructureId>) -> Vec<StructureId> {
+    let store = world.objects();
+    let Some(prop) = store.find_property(id, world.names(), "LinkedStructures", 0) else { return Vec::new() };
+    decode_structure_links(store.property_bytes(&prop), |index| {
+        let target = store.resolve_save_index(index)?;
+        ids.get(&target).copied()
+    }).unwrap_or_default()
+}
+
+#[test]
+fn structure_links_resolve_in_save_order_without_inventing_missing_ids() {
+    let bytes: Vec<_> = [5_i32, 0, 330, 1, 4, 5, 0, -1, 0, 16, 0, 341].into_iter().flat_map(i32::to_le_bytes).collect();
+    let map = |i| match i { 330 => Some(81), 341 => Some(7), _ => None };
+    assert_eq!(decode_structure_links(&bytes, map), Some(vec![81,7]));
+    assert_eq!(decode_structure_links(&bytes[..bytes.len()-1], map), None);
+    assert_eq!(decode_structure_links(&i32::MAX.to_le_bytes(), map), None);
+}
+
 fn obj_ref_matches(world: &World, r: &SavedObjRef, target: ObjectId) -> bool {
     match r {
         SavedObjRef::Index(idx) => {
@@ -706,6 +749,7 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
             let sfacts = cdos.compile_structure_or_fallback(&class_name);
             let is_foundation = sfacts.is_foundation();
             let mut st = Structure::new(sid, class_name.clone(), sfacts.structure_material, ark_gameplay::Vec3::new(loc[0], loc[1], loc[2]), team, placer, max_hp, is_foundation, world_time);
+            st.linked_structures = saved_structure_links(world, id, &structure_ids);
             st.health = hp;
             st.rotation = ark_gameplay::Rotator::new(loc6[3], loc6[4], loc6[5]);
             if let Some(owner) = world.objects().get_str(id, world.names(), "OwnerName") {

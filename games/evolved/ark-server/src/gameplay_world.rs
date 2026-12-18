@@ -2057,6 +2057,7 @@ impl GameplayWorld {
                         is_foundation,
                         world_time,
                     );
+                    st.linked_structures = crate::live_world_sync::saved_structure_links(world, id, &structure_ids);
                     st.health = hp;
                     st.rotation = GpRotator::new(loc[3], loc[4], loc[5]);
                     if let Some(owner) = world.objects().get_str(id, world.names(), "OwnerName") {

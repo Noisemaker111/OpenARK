@@ -96,3 +96,19 @@ test("a missing server request or multiple client streams prevent a complete rec
   expect(serverReceipt("", trace).complete).toBe(false);
   expect(serverReceipt(row+"\n"+row.replace('"a"','"b"'), trace).complete).toBe(false);
 });
+
+test("structure link evidence distinguishes changed IDs from changed neighbors", () => {
+  const trace = inspectTrace(session([1]));
+  const id = (x:number) => "Wall#site("+x+",0,0)";
+  const change = (name:string, site:number, stock:string, rust:string) => ({
+    name, identity:id(site), stock, rust, dir:"S2C", kind:"divergent_property",
+  });
+  const rows = [change("StructureID",1,"100","7"),change("StructureID",2,"200","8"),
+    change("LinkedStructuresID[0]",1,"200","8"),change("LinkedStructuresID[1]",1,"200","7"),
+    change("LinkedStructuresID[2]",1,"300","9")];
+  const report = compareEvidence(trace,trace,rows);
+  expect(reviewEvidence(report).structureLinks).toMatchObject({sameNeighbor:1,differentNeighbor:1,unresolved:1});
+  expect(report.differences).toHaveLength(5);
+  rows.push(change("StructureID",3,"200","5"));
+  expect(reviewEvidence(compareEvidence(trace,trace,rows)).structureLinks.unresolved).toBe(3);
+});
