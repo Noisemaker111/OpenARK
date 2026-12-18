@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+// 4thwall check: this PC — drives this PC's rig ARK clients and local scratch servers; compute must never move it.
 // The accept rig: two leased ARK slots (`rig-1`, `rig-2`) only agents use, safe to start and kill while Jon plays his own.
 //
 //   bun tools/accept/rig.ts prepare [--refresh] [--slot rig-1|rig-2]
