@@ -1054,6 +1054,11 @@ impl StandInRouteWalker {
             return;
         }
 
+        // Damage and heading changes take effect immediately, so visitation
+        // order decides contested kills and ties. Keep the replay independent
+        // of HashSet seeding, with the object handle breaking duplicate IDs.
+        active.sort_unstable_by_key(|a| (self.dinos[a.idx].stable_key, a.id.index, a.id.generation));
+
         const LAND_AGGRO_SQ: f32 = 880.0 * 880.0;
         const WATER_AGGRO_SQ: f32 = 550.0 * 550.0;
         const RIVAL_CARN_AGGRO_SQ: f32 = 550.0 * 550.0;
@@ -1575,6 +1580,36 @@ mod tests {
         assert_eq!(route_row.near.total, 3);
         assert_eq!(route_row.near.awake, 2);
         assert_eq!(route_row.dinos.awake, 4); // pego + wolf + stryder (320m, 1.5x) + hive bee
+    }
+
+    #[test]
+    fn simultaneous_predators_resolve_by_stable_identity() {
+        let mut world = World::new();
+        let a = world.spawn_actor("Raptor_Character_BP_C", [-100.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let b = world.spawn_actor("Raptor_Character_BP_C", [100.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let prey = world.spawn_actor("Dodo_Character_BP_C", [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+        let mut walker = StandInRouteWalker::new(&world, ProbeConfig::default());
+        walker.awake_set.extend([a, b, prey]);
+        // Force the lowest persistent ID to be visited last by this process's
+        // randomly seeded set. The same saved animal must win either way.
+        let hunters: Vec<_> = walker.awake_set.iter().filter(|&&id| id != prey)
+            .map(|id| walker.dino_by_id[id]).collect();
+        for (n, &idx) in hunters.iter().enumerate() {
+            let d = &mut walker.dinos[idx];
+            d.stable_key = 20 - n as u64;
+            d.flags = DINO_FLAG_CARNIVORE;
+            d.combat_cooldown_s = 0.0;
+            d.last_in_range_world_time = 0.0;
+            d.drag_weight = 100.0;
+        }
+        let target = &mut walker.dinos[walker.dino_by_id[&prey]];
+        target.hp = 1.0;
+        target.drag_weight = 10.0;
+        target.last_in_range_world_time = 0.0;
+        walker.step_wild_predator_prey_combat(&mut world, 0.0, 0.5);
+        assert!(!world.objects().is_active(prey));
+        assert_eq!(walker.dinos[hunters[0]].combat_cooldown_s, 0.0);
+        assert!(walker.dinos[hunters[1]].combat_cooldown_s > 0.0);
     }
 
     #[test]
