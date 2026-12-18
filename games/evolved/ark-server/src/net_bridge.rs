@@ -5905,6 +5905,8 @@ impl NetworkRuntime {
                 );
                 self.udp.net.set_actor_property(guid, "bHidden", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "bTearOff", PropValue::Bool(false));
+                // A spawned pawn instigates its own actions, independently of its controller.
+                self.udp.net.set_actor_property(guid, "Instigator", PropValue::Object(guid));
                 self.udp.net.set_actor_property(guid, "bBonesHidden", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "bNoPhysics", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));

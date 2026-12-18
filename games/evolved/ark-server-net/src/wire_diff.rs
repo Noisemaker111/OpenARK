@@ -275,6 +275,9 @@ struct CanonTrace {
     subobjects: Vec<(String, String)>,
     /// Final replicated property state per canonical identity.
     final_props: BTreeMap<String, BTreeMap<String, WireValue>>,
+    /// A self-reference survives GUID renumbering. Track it at observation time
+    /// so later channel reuse cannot change the meaning of the property.
+    self_refs: BTreeMap<String, BTreeSet<String>>,
     /// All RPCs in wire order: (dir, identity, name, args).
     rpcs: Vec<(WireDir, String, String, BTreeMap<String, WireValue>)>,
     identities: BTreeSet<String>,
@@ -391,8 +394,14 @@ impl CanonTrace {
                 "props" => {
                     let identity = resolve_identity(ev, &guid_map);
                     out.identities.insert(identity.clone());
+                    let refs = out.self_refs.entry(identity.clone()).or_default();
                     let entry = out.final_props.entry(identity).or_default();
                     for (k, v) in &ev.props {
+                        if matches!(v, WireValue::Guid(g) if *g > 1 && Some(*g) == ev.guid) {
+                            refs.insert(k.clone());
+                        } else {
+                            refs.remove(k);
+                        }
                         entry.insert(k.clone(), v.clone());
                     }
                 }
@@ -450,6 +459,26 @@ fn resolve_identity(ev: &ParsedEvent, guid_map: &HashMap<u32, String>) -> String
         .unwrap_or_else(|| "Unknown".to_string())
 }
 
+type ItemKey = (u32, u32);
+type ItemFields = BTreeMap<String, String>;
+
+fn item_snapshot(args: &BTreeMap<String, WireValue>) -> Option<(ItemKey, ItemFields)> {
+    let WireValue::Str(text) = args.get("ItemInfo")? else { return None };
+    let fields: ItemFields = crate::replay_args::debug_fields(text, "ItemInfo").ok()?.into_iter().collect();
+    let a = fields.get("item_id1")?.parse().ok()?;
+    let b = fields.get("item_id2")?.parse().ok()?;
+    ((a,b) != (0,0)).then_some(((a,b),fields))
+}
+
+fn inventory_index(rows: &[BTreeMap<String, WireValue>]) -> Option<BTreeMap<ItemKey, usize>> {
+    let mut index = BTreeMap::new();
+    for (i, row) in rows.iter().enumerate() {
+        let (key, _) = item_snapshot(row)?;
+        if index.insert(key, i).is_some() { return None; }
+    }
+    Some(index)
+}
+
 /// Do not compare inventories by slot or order. Pair repeated snapshots
 /// of the same item in order and surface unkeyed events explicitly.
 fn item_evidence(stock: &CanonTrace, rust: &CanonTrace) -> BTreeMap<String,usize> {
@@ -459,14 +488,8 @@ fn item_evidence(stock: &CanonTrace, rust: &CanonTrace) -> BTreeMap<String,usize
     for (side,trace) in [stock,rust].into_iter().enumerate() {
         for (dir,actor,name,args) in &trace.rpcs {
             if *dir != WireDir::S2C || name != "ClientAddActorItem" { continue; }
-            let read = || {
-                let WireValue::Str(text) = args.get("ItemInfo")? else { return None };
-                let fields: Fields = crate::replay_args::debug_fields(text,"ItemInfo").ok()?.into_iter().collect();
-                let a = fields.get("item_id1")?.parse::<u32>().ok()?;
-                let b = fields.get("item_id2")?.parse::<u32>().ok()?;
-                ((a,b) != (0,0)).then_some(((actor.as_str(),a,b),fields))
-            };
-            if let Some((key,fields)) = read() {
+            if let Some(((a,b),fields)) = item_snapshot(args) {
+                let key = (actor.as_str(), a, b);
                 items.entry(key).or_default()[side].push(fields);
             } else {
                 *counts.entry(["stockUnkeyed","rustUnkeyed"][side].to_string()).or_default() += 1;
@@ -599,7 +622,8 @@ pub fn diff_traces(stock_text: &str, rust_text: &str, opts: &WireDiffOptions) ->
                     detail: "stock replicated this property, rust never sent it".to_string(),
                 }),
                 Some(rval) => {
-                    if !sval.approx_eq(rval, opts.float_eps) {
+                    let is_self = |trace: &CanonTrace| trace.self_refs.get(identity).is_some_and(|keys| keys.contains(prop));
+                    if is_self(&stock) != is_self(&rust) || !sval.approx_eq(rval, opts.float_eps) {
                         divs.push(Divergence {
                             kind: DivergenceKind::DivergentProperty,
                             dir: Some(WireDir::S2C),
@@ -654,6 +678,41 @@ pub fn diff_traces(stock_text: &str, rust_text: &str, opts: &WireDiffOptions) ->
                         stock: missing.then(|| format_args(&sargs[i])),
                         rust: (!missing).then(|| format_args(&rargs[i])),
                         detail: format!("unmatched acknowledgement at occurrence {i}"),
+                    });
+                }
+                continue;
+            }
+            // Unique IDs align item snapshots. Keep ordering as separate evidence,
+            // and fall back to the full sequence for repeated or missing IDs.
+            if dir == WireDir::S2C && name == "ClientAddActorItem"
+                && let (Some(left), Some(right)) = (inventory_index(&sargs), inventory_index(&rargs))
+                && left.keys().any(|key| right.contains_key(key))
+            {
+                let mut paired: Vec<_> = left.iter().filter_map(|(key, i)| Some((*i, *right.get(key)?))).collect();
+                paired.sort_unstable();
+                if let Some(w) = paired.windows(2).find(|w| w[0].1 > w[1].1) {
+                    divs.push(Divergence {
+                        kind: DivergenceKind::DivergentRpc, dir: Some(dir), identity: identity.clone(), name: name.clone(),
+                        stock: Some(format_args(&sargs[w[0].0])), rust: Some(format_args(&rargs[w[1].1])),
+                        detail: "relative order of shared inventory items changed".into(),
+                    });
+                }
+                for key in left.keys().chain(right.keys()).collect::<BTreeSet<_>>() {
+                    let a = left.get(key).map(|&i| &sargs[i]);
+                    let b = right.get(key).map(|&i| &rargs[i]);
+                    let (kind, reason) = match (a,b) {
+                        (Some(x), Some(y)) => match args_divergence(x,y,opts.float_eps) {
+                            Some(reason) => (DivergenceKind::DivergentRpc, reason),
+                            None => continue,
+                        },
+                        (Some(_), None) => (missing_kind, "missing item".into()),
+                        (None, Some(_)) => (extra_kind, "extra item".into()),
+                        _ => unreachable!(),
+                    };
+                    divs.push(Divergence {
+                        kind, dir: Some(dir), identity: identity.clone(), name: name.clone(),
+                        stock: a.map(format_args), rust: b.map(format_args),
+                        detail: format!("item {key:?}: {reason}"),
                     });
                 }
                 continue;
@@ -1170,6 +1229,13 @@ mod tests {
         let item = |id: u32,qty: u32| line("S2C","rpc",&format!(
             r#","target":"PC","name":"ClientAddActorItem","args":{{"ItemInfo":"ItemNetInfo(ItemNetInfo {{ item_id1: 2, item_id2: {id}, item_quantity: {qty} }})"}}"#
         ));
+        let stock = [item(1,10),item(2,20),item(3,30)].join("\n");
+        let rust = [item(2,20),item(4,40),item(1,11)].join("\n");
+        let aligned = diff_traces(&stock,&rust,&WireDiffOptions::default()).unwrap();
+        assert_eq!(aligned.divergences.len(),4);
+        for reason in ["relative order", "missing item", "extra item", "item (2, 1)"] {
+            assert!(aligned.divergences.iter().any(|d| d.detail.contains(reason)));
+        }
         let stock = [item(1,10),item(2,20),item(1,30)].join("\n");
         let rust = [item(2,20),item(1,11)].join("\n");
         let report = diff_traces(&stock,&rust,&WireDiffOptions::default()).unwrap();
@@ -1211,6 +1277,19 @@ mod tests {
         let report = diff_traces(&stock,&rust,&WireDiffOptions::default()).unwrap();
         assert_eq!(report.divergences.len(),2);
         assert!(report.divergences.iter().all(|d| d.name=="StructureID"));
+    }
+
+    #[test]
+    fn self_references_survive_renumbering_but_not_retargeting() {
+        let trace = |actor: u32, target: u32| [
+            line("S2C","spawn",&format!(r#","guid":{actor},"class":"Animal""#)),
+            line("S2C","props",&format!(r#","guid":{actor},"props":{{"Instigator":"guid:{target}"}}"#)),
+        ].join("\n");
+        let compare = |g| diff_traces(&trace(8,8), &trace(16,g), &WireDiffOptions::default()).unwrap();
+        assert!(compare(16).is_identical());
+        for g in [0, 1, 8, 22] {
+            assert!(compare(g).divergences.iter().any(|d| d.name == "Instigator"));
+        }
     }
 
     #[test]
