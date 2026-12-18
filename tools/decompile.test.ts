@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { auditRows, checkpointRows, decompileFromProject, find, jobArgs, NEED, oneArgs, parseIndex, printSource, sha256File } from "./decompile.ts";
+import { auditRows, checkpointRows, collectParts, decompileFromProject, find, jobArgs, NEED, oneArgs, parseIndex, printSource, sha256File } from "./decompile.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const INDEX = [
@@ -12,6 +12,27 @@ const INDEX = [
 ].join("\n");
 
 describe("openark decompile", () => {
+  test("imports a short final batch once and rejects unsafe or incomplete shipments", () => {
+    const src = mkdtempSync(join(tmpdir(),"stream-")), dest = join(src,"local");
+    const hash = "a".repeat(64), folder = "parts-"+hash;
+    const file = folder+"/1-100";
+    mkdirSync(join(src,folder));
+    const collect = () => collectParts(src,dest,hash,1,2,3);
+    const table = [100,101].map((addr,i) => "fn\t"+addr+"\t"+file+".c\t"+(1+3*i)+"\t3\tsig\n").join("");
+    const source = "// fn @ 100\n// sig\none\n// fn @ 101\n// sig\ntwo\n";
+    writeFileSync(join(src,file+".c"),source);
+    for (const bad of [table.replace(file,"../escape"),table.replace("101","100"),table.split("\n")[0]!]) {
+      writeFileSync(join(src,file+".tsv"),bad);
+      expect(collect).toThrow();
+      expect(checkpointRows(dest,hash)).toHaveLength(0);
+    }
+    writeFileSync(join(src,file+".tsv"),table);
+    expect(collect()).toEqual({added:2,batches:1});
+    writeFileSync(join(src,file+".c"),source.replace("two","other"));
+    expect(collect().added).toBe(0);
+    expect(readFileSync(join(dest,file+".c"),"utf8")).toBe(source);
+    expect(auditRows(dest,checkpointRows(dest,hash)).readable).toBe(2);
+  });
   test("only published batches count, and recovery must match the failed function", () => {
     const dir = mkdtempSync(join(tmpdir(),"parts-")), hash = "a".repeat(64);
     const part = "parts-"+hash, base = join(dir,part);

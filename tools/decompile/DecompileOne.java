@@ -10,6 +10,9 @@ import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileOptions;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.script.GhidraScript;
+import ghidra.app.decompiler.parallel.DecompilerCallback;
+import ghidra.app.decompiler.parallel.ParallelDecompiler;
+import ghidra.util.task.TaskMonitor;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
 import java.nio.charset.StandardCharsets;
@@ -20,6 +23,43 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class DecompileOne extends GhidraScript {
+    // Recovery has a much longer per-function budget. Publish each successful
+    // body immediately, so one slow function cannot delay the other workers.
+    private void recover(List<Function> hits, Path dir) throws Exception {
+        var callback = new DecompilerCallback<String>(currentProgram, d -> {
+            DecompileOptions o = new DecompileOptions();
+            o.grabFromProgram(currentProgram);
+            d.setOptions(o);
+            d.toggleCCode(true);
+            d.toggleSyntaxTree(false);
+        }) {
+            @Override
+            public String process(DecompileResults r, TaskMonitor m) {
+                Function f = r.getFunction();
+                String address = f.getEntryPoint().toString();
+                if (!r.decompileCompleted() || r.getDecompiledFunction() == null) {
+                    System.out.println("retry " + address + " failed " + r.getErrorMessage());
+                    return address;
+                }
+                String body = "// " + f.getName(true) + " @ " + address + "\n// "
+                    + f.getSignature().getPrototypeString() + "\n" + r.getDecompiledFunction().getC() + "\n";
+                try {
+                    Path temp = Files.createTempFile(dir, "retry", ".tmp");
+                    Files.writeString(temp,body);
+                    Files.move(temp,dir.resolve(address+".c"),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+                System.out.println("retry " + address + " recovered");
+                return address;
+            }
+        };
+        callback.setTimeout(180);
+        try {
+            var results = ParallelDecompiler.decompileFunctions(callback,hits,monitor);
+            monitor.checkCancelled();
+            if (results.size() != hits.size()) throw new IllegalStateException("Incomplete recovery");
+        } finally { callback.dispose(); }
+    }
+
     @Override
     public void run() throws Exception {
         String[] args = getScriptArgs();
@@ -35,6 +75,8 @@ public class DecompileOne extends GhidraScript {
                 if (f == null) throw new IllegalArgumentException("Missing function " + address);
                 hits.add(f);
             }
+            recover(hits, Paths.get(args[3]));
+            return;
         } else if (query.startsWith("0x") || query.startsWith("0X")) {
             Address a = currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(query.substring(2));
             Function f = currentProgram.getFunctionManager().getFunctionContaining(a);
@@ -55,7 +97,7 @@ public class DecompileOne extends GhidraScript {
             else more = 0;
         }
         StringBuilder out = new StringBuilder();
-        boolean list = !retry && hits.size() > 3 && hits.stream().map(f -> f.getName(true)).distinct().count() > 1;
+        boolean list = hits.size() > 3 && hits.stream().map(f -> f.getName(true)).distinct().count() > 1;
         DecompInterface d = null;
         if (!list && !hits.isEmpty()) {
             d = new DecompInterface();
@@ -71,26 +113,14 @@ public class DecompileOne extends GhidraScript {
                     out.append(f.getEntryPoint()).append("  ").append(f.getName(true)).append("  ").append(f.getSignature().getPrototypeString()).append("\n");
                     continue;
                 }
-                DecompileResults r = d.decompileFunction(f, retry ? 180 : 120, monitor);
+                DecompileResults r = d.decompileFunction(f, 120, monitor);
                 String c = r.decompileCompleted() && r.getDecompiledFunction() != null ? r.getDecompiledFunction().getC() : "// not decompiled: " + r.getErrorMessage() + "\n";
                 out.append("// ").append(f.getName(true)).append(" @ ").append(f.getEntryPoint()).append("\n// ").append(f.getSignature().getPrototypeString()).append("\n").append(c).append("\n");
-                if (retry) {
-                    boolean ok = !c.startsWith("// not decompiled:");
-                    if (ok) {
-                        Path dest = Paths.get(args[3], f.getEntryPoint() + ".c");
-                        Path temp = Files.createTempFile(dest.getParent(), "retry", ".tmp");
-                        Files.writeString(temp,out);
-                        Files.move(temp,dest,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-                    }
-                    System.out.println("retry " + f.getEntryPoint() + (ok ? " recovered" : " failed " + r.getErrorMessage()));
-                    out.setLength(0);
-                }
             }
             if (list && more > 0) out.append("... ").append(more).append(" more; give more of the name\n");
         } finally {
             if (d != null) d.dispose();
         }
-        if (retry) return;
         Files.writeString(Paths.get(args[1]), out, StandardCharsets.UTF_8);
         println("decompile one: " + (hits.size() + more) + " matches for " + query);
     }
