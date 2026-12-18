@@ -51,7 +51,8 @@ export function find(rows: Row[], query: string): Row[] {
 
 /** The `compute` command line for a target, run in the engine repo. */
 export function jobArgs(target: Target): string[] {
-  return ["--need", NEED, "--out", `decompile/${target}/**`, "bash", "job/run.sh", target, TARGETS[target].exe];
+  // Only the Linux script reads the Windows binary. Naming it here misroutes the job to Windows.
+  return ["--need", NEED, "--out", `decompile/${target}/**`, "bash", "job/run.sh", target];
 }
 
 /** Ghidra on this PC (same version as tools/decompile/run.sh), for single functions from the kept project. */
