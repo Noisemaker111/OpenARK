@@ -9,7 +9,7 @@ import { parityGate } from "./gate.ts";
 import { codeHash, HASH_V, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
 import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, buildLibsChildSpec, BUILD_LIBS_MARKER, caseArgs, copyStockBaselineReport, formatMapsScoreboard, measureScript, parseBuildLibsOutput, parseMaps, parseMeasure, parseSettle, peekScript, planRun, plansForMaps, planStart, PROGRESS_LINE, ramSlots, requestText, resources, runMapsBatch, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
-import { assertNotOfficialRecordsDir, BASELINE_REPLAY_HEADER, buildStockBaseline, buildStockVsRustReport, hasRustSide, OFFICIAL_RECORDS_DIR, parseBaselineArgs, parseEngineB, parseRustBootDiag, parseRustMeasure, parseRustStdout, readStockBaseline, runBaselineReplayPlan, RUST_COMPUTE_NEED, RUST_UNIT_RUNTIME_MAX_SEC, rustBuildScript, rustComputeArgs, rustMeasureScript, rustResources, rustServerArgs, rustSystemdRunPrefix, writeStockBaseline } from "./rust-engine.ts";
+import { checkRustCompletion, assertNotOfficialRecordsDir, BASELINE_REPLAY_HEADER, buildStockBaseline, buildStockVsRustReport, hasRustSide, OFFICIAL_RECORDS_DIR, parseBaselineArgs, parseEngineB, parseRustBootDiag, parseRustMeasure, parseRustStdout, readStockBaseline, runBaselineReplayPlan, RUST_COMPUTE_NEED, RUST_UNIT_RUNTIME_MAX_SEC, rustBuildScript, rustComputeArgs, rustMeasureScript, rustResources, rustServerArgs, rustSystemdRunPrefix, writeStockBaseline } from "./rust-engine.ts";
 import type { Exec } from "./wave.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
@@ -563,6 +563,12 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
     plan.rust!.place = "boat:bx_test";
 
     const v = compare(pa, parseProbe(parsed.parityJsonl));
+    const stopped = parseRustMeasure("RUST_TIMEOUT\n" + rawRust);
+    expect(stopped.exitCode).toBe(0);
+    expect(checkRustCompletion(v, stopped)).toMatchObject({pass:false, problems:["Rust world measurement timed out"]});
+    expect(checkRustCompletion(v, {...parsed, exitCode: 9}).pass).toBe(false);
+    expect(checkRustCompletion(v, parsed)).toBe(v);
+    expect(checkRustCompletion(v, parsed, 999999).pass).toBe(false);
     const rep = buildStockVsRustReport({
       plan,
       saveSha256: "e".repeat(64),
@@ -792,6 +798,7 @@ describe("remote ark-server TTL scope and --maps batch", () => {
       seed: 1,
     });
     expect(script).toContain("-p RuntimeMaxSec=1800");
+    expect(script).toContain("deadline=$(( $(date +%s) + 360 ))");
     expect(script).toContain("systemctl --user stop 'ark-test-par-x-1b.service'");
   });
 

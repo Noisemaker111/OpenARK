@@ -5950,24 +5950,8 @@ impl NetworkRuntime {
                     found_status.as_ref(),
                     &state,
                 );
-                // Stage 145: attach stably-named `CharMoveComp` (for mounted dino movement)
-                // and `PrimalInventoryComponent` subobject (for F/E inventory access) using
-                // the exact subobject name from the `.ark` save.
-                if let Ok(move_guid) = self.udp.net.attach_subobject(
-                    guid,
-                    "CharacterMovementComponent",
-                    self.stock_guids.movement_component_class,
-                    "CharMoveComp",
-                    true,
-                ) {
-                    self.udp
-                        .net
-                        .set_subobject_property(guid, move_guid, "bIsActive", PropValue::Bool(true));
-                    self.udp
-                        .net
-                        .set_subobject_property(guid, move_guid, "bReplicates", PropValue::Bool(true));
-                    self.world_to_move_guid.insert(id, move_guid);
-                }
+                // Unridden dinos send actor movement. The first mount attaches the
+                // prediction component before any rider movement RPC can target it.
                 if let Some((inv_obj_id, subobj_name, inv_class_name)) = find_actor_inventory_subobject(world, id) {
                     let inv_class_guid = self
                         .resolve_blueprint_class_guid(&inv_class_name)
@@ -10182,7 +10166,7 @@ mod tests {
         );
 
         // 2. Dino + container structure with child PrimalInventoryComponent subobjects replicate
-        // stably-named CharMoveComp + exact PrimalInventoryComponent leaf names and populate lookup maps.
+        // exact PrimalInventoryComponent leaf names independently of rider prediction.
         let mut vpaths = HashMap::new();
         vpaths.insert("forge".into(), "/Game/PrimalEarth/Structures/Forge.uasset".into());
         srv.set_class_vpaths(vpaths);
@@ -10226,7 +10210,33 @@ mod tests {
 
         let replicated_count = srv.sync_nearby_world_actors(&world, &gp);
         assert_eq!(replicated_count, 2);
-        assert!(srv.world_to_move_guid.contains_key(&dodo_id), "dino must attach CharMoveComp");
+        let dino = srv.world_to_net_guid[&dodo_id];
+        let movement_count = |srv: &NetworkRuntime| srv.udp.net.actors[&dino].subobjects.iter()
+            .filter(|sub| sub.class_name == "CharacterMovementComponent").count();
+        assert_eq!(movement_count(&srv), 0);
+        assert!(!srv.world_to_move_guid.contains_key(&dodo_id));
+        // Exercise replication directly, independent of species-specific ride eligibility.
+        let guids = srv.spawn_stock_post_join_player(&PostJoinPlayerConfig {
+            connection_id: 1, steam_id: 76561198000000777, player_id: 1, player_name: "ChestTester".into(),
+            tribe_name: String::new(), targeting_team: 50_001, spawn_location: Vec3::new(0.0, 0.0, 98.0),
+            spawn_rotation: Rotator::ZERO, max_health: 100.0, current_health: 100.0,
+            max_inventory_weight: 200.0, base_character_level: 1, include_unique_id: true,
+        }).expect("player");
+        srv.player_guids.insert(1, guids);
+        srv.apply_dino_mount(1, dino, 1.0);
+        let movement = srv.world_to_move_guid[&dodo_id];
+        assert_eq!(movement_count(&srv), 1);
+        assert_eq!(srv.udp.net.guid_cache.get(movement).unwrap().path_name, "CharMoveComp");
+        let mounted = srv.udp.net.actors[&dino].subobjects.iter()
+            .find(|sub| sub.class_name == "CharacterMovementComponent").unwrap();
+        let layout = &srv.udp.net.layouts["CharacterMovementComponent"];
+        for prop in ["bIsActive", "bReplicates"] {
+            assert_eq!(layout.get_by_name(&mounted.properties, prop), Some(&PropValue::Bool(true)), "{prop}");
+        }
+        srv.apply_dino_dismount(1, dino);
+        srv.apply_dino_mount(1, dino, 2.0);
+        assert_eq!(srv.world_to_move_guid[&dodo_id], movement);
+        assert_eq!(movement_count(&srv), 1);
         let dodo_inv_guid = *srv.world_to_inv_guid.get(&dodo_id).expect("dino inventory guid");
         let forge_inv_guid = *srv.world_to_inv_guid.get(&forge_id).expect("forge inventory guid");
         assert_eq!(srv.resolve_remote_inventory_world_id(dodo_inv_guid), Some(dodo_inv));
@@ -10498,16 +10508,13 @@ mod tests {
                 Some(&PropValue::Bool(true))
             );
         }
-        for sub_class in ["PrimalInventoryComponent", "CharacterMovementComponent"] {
+        assert!(!srv.udp.net.actors[&dodo_guid].subobjects.iter()
+            .any(|sub| sub.class_name == "CharacterMovementComponent"));
+        for prop in ["bIsActive", "bReplicates"] {
             assert_eq!(
-                sub_prop(&srv, dodo_guid, sub_class, "bIsActive"),
+                sub_prop(&srv, dodo_guid, "PrimalInventoryComponent", prop),
                 Some(PropValue::Bool(true)),
-                "{sub_class} bIsActive"
-            );
-            assert_eq!(
-                sub_prop(&srv, dodo_guid, sub_class, "bReplicates"),
-                Some(PropValue::Bool(true)),
-                "{sub_class} bReplicates"
+                "unmounted dino inventory {prop}"
             );
         }
 

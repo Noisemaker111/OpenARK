@@ -25,6 +25,7 @@
 //! `"kind":"datagram"` events so a golden C2S stream can be re-sent to any server).
 
 pub mod gameplay;
+mod passive_decode;
 
 use crate::actor_channel::{ActorSpawnHeader, ContentBlockHeader};
 use crate::bitstream::BitReader;
@@ -805,12 +806,34 @@ impl PassiveDecoder {
         };
         match inbound {
             SnsInbound::PassThroughRaw => {
-                stats.raw_datagrams += 1;
-                self.feed_ue(dir, raw, t_ms, stats, events);
+                // Repeated SNS close frames arrive after the transport removed the
+                // session, so they pass through instead of returning Control. On an
+                // established SNS session they are transport frames, not UE packets:
+                // feeding one to the packet decoder misreports its zero padding as a
+                // missing trailing termination bit.
+                if let Some(kind) = passive_decode::repeated_sns_close_kind(raw, self.sns_handshake_seen) {
+                    let mut ev = WireEvent::new(t_ms, dir, "sns");
+                    ev.name = Some(kind.to_string());
+                    ev.detail = Some(format!(
+                        "peer={sns_peer} bytes={} (repeat; no live SNS session)",
+                        raw.len()
+                    ));
+                    ev.bytes = raw.len();
+                    events.push(ev);
+                } else {
+                    stats.raw_datagrams += 1;
+                    self.feed_ue(dir, raw, t_ms, stats, events);
+                }
             }
             SnsInbound::Control { kind, detail, .. } => {
                 if dir == WireDir::C2S
-                    && matches!(kind, "sns_challenge_request" | "sns_connect_request")
+                    && matches!(
+                        kind,
+                        "sns_challenge_request"
+                            | "sns_connect_request"
+                            | "sns_connection_closed"
+                            | "sns_no_connection"
+                    )
                 {
                     self.sns_handshake_seen = true;
                 }
@@ -1106,6 +1129,12 @@ impl PassiveDecoder {
                 info.actor_class.clone_from(&actor_class);
             }
         }
+        // Full archetype path (e.g. `/Game/Mods/...`) for precise missing-schema
+        // classification of the channel's own actor blocks.
+        let actor_archetype_path = channels
+            .get(&bunch.ch_index)
+            .filter(|info| info.archetype_guid.is_valid())
+            .and_then(|info| cache.full_path(info.archetype_guid));
 
         while r.bits_left() >= 2 {
             // Before the server exports the component, clients address it by
@@ -1222,7 +1251,11 @@ impl PassiveDecoder {
                         bunch,
                         ch_type_name,
                         &payload,
-                        &format!("no RepLayout for class '{target_class}'"),
+                        &passive_decode::missing_schema_reason(
+                            "RepLayout",
+                            &target_class,
+                            hdr.is_actor.then_some(actor_archetype_path.as_deref()).flatten(),
+                        ),
                     );
                     ev.guid = Some(target_guid.0);
                     ev.actor_guid = Some(actor_guid.0);
@@ -1290,7 +1323,11 @@ impl PassiveDecoder {
                         bunch,
                         ch_type_name,
                         &payload,
-                        &format!("no ClassNetCache for class '{target_class}'"),
+                        &passive_decode::missing_schema_reason(
+                            "ClassNetCache",
+                            &target_class,
+                            hdr.is_actor.then_some(actor_archetype_path.as_deref()).flatten(),
+                        ),
                     );
                     ev.guid = Some(target_guid.0);
                     ev.actor_guid = Some(actor_guid.0);
@@ -2171,6 +2208,68 @@ mod tests {
         let inbound = transport.handle_inbound(peer, &synthetic_connect_request(), 1.0);
         assert!(matches!(inbound, SnsInbound::Control { .. }), "{inbound:?}");
         assert!(transport.is_sns_peer(&peer));
+    }
+
+    /// Regression (stock trace `run-bWyLH7` lines 8008/8013/8015): after the first SNS
+    /// `ConnectionClosed` removes the session, stock retransmits the same 512-byte
+    /// zero-padded close frame. Those repeats must stay `sns` events, not UE packets
+    /// failing on the missing trailing termination bit; on a session with no SNS
+    /// handshake the same bytes must still reach the UE decoder untouched.
+    #[test]
+    fn repeated_sns_close_frames_are_not_ue_packets() {
+        fn close_frame() -> Vec<u8> {
+            // Real-frame shape (`240d0018e80725b68288342d27f235b1` + zero padding).
+            let mut pkt = decode_hex("240d0018e80725b68288342d27f235b1").unwrap();
+            pkt.resize(512, 0);
+            pkt
+        }
+        let c2s_peer: SocketAddr = "127.0.0.1:64298".parse().unwrap();
+
+        // No SNS handshake seen: the frame is not classified as SNS.
+        let mut raw_dec = PassiveDecoder::new();
+        let mut raw_stats = DecodeStats::default();
+        let mut raw_events = Vec::new();
+        raw_dec.observe(WireDir::C2S, &close_frame(), c2s_peer, 10, &mut raw_stats, &mut raw_events);
+        assert!(
+            raw_events.iter().any(|e| e.kind == "raw_undecoded"
+                && e.error.as_deref().is_some_and(|err| err.contains("termination"))),
+            "raw-session close bytes must reach the UE decoder: {raw_events:?}"
+        );
+
+        let mut dec = PassiveDecoder::new();
+        let mut stats = DecodeStats::default();
+        let mut events = Vec::new();
+        // C2S ConnectRequest builds the mirror SNS session (sanitized real handshake).
+        dec.observe(
+            WireDir::C2S,
+            &decode_hex("220d5aff7bdb11bfb82dbe366f033819000000000000000022002976db657f5b020000301e3a004005")
+                .unwrap(),
+            c2s_peer,
+            1797455014687,
+            &mut stats,
+            &mut events,
+        );
+        // First close: consumed by the transport (session removed).
+        dec.observe(WireDir::C2S, &close_frame(), c2s_peer, 1797455015000, &mut stats, &mut events);
+        // Retransmitted closes: no live session, still SNS transport frames.
+        dec.observe(WireDir::C2S, &close_frame(), c2s_peer, 1797455015003, &mut stats, &mut events);
+        dec.observe(WireDir::C2S, &close_frame(), c2s_peer, 1797455015010, &mut stats, &mut events);
+
+        let closes = events
+            .iter()
+            .filter(|e| e.kind == "sns" && e.name.as_deref() == Some("sns_connection_closed"))
+            .count();
+        assert_eq!(closes, 3, "first close plus two classified repeats: {events:?}");
+        assert!(
+            events.iter().any(|e| e.detail.as_deref()
+                .is_some_and(|d| d.contains("(repeat; no live SNS session)"))),
+            "repeats must be marked as repeats: {events:?}"
+        );
+        assert!(
+            !events.iter().any(|e| e.kind == "raw_undecoded"),
+            "SNS close frames must never reach the UE packet decoder: {events:?}"
+        );
+        assert_eq!(stats.undecoded_bunches, 0);
     }
 
     #[test]
