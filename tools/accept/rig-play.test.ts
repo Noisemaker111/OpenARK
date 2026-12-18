@@ -163,6 +163,16 @@ describe("execution against a mock runner", () => {
     expect(json.steps[4]!.data).toMatchObject({ delta_cm: 500, reconnect_s: 3.6 });
   });
 
+  test("a disconnect back to the menu is a failed join", async () => {
+    const clock = { t: 0 };
+    const calls: string[][] = [];
+    await expect(executePlaySteps(parsePlaySteps(["join:127.0.0.1:27091", "walk:1"]), {
+      runner: scriptedRunner([st("main_menu", [0, 0, 0])], clock, calls),
+      now: () => clock.t, fps: 60,
+    })).rejects.toThrow(/join ended in main_menu/);
+    expect(calls.some(c => c.includes("move"))).toBe(false);
+  });
+
   test("already in-world join skips wait menu; look/console/pos run their exact commands", async () => {
     const clock = { t: 0 };
     const calls: string[][] = [];

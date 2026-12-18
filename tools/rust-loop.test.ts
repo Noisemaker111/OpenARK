@@ -141,6 +141,13 @@ describe("tool names + plans", () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
+  test("mod order and wire trace survive the local server launch", () => {
+    const opts = parseRustLoopArgs(["serve", "--mods", "731604991,1404697612", "--trace", "wire.jsonl"]).serve;
+    expect(serverArgs(opts, {})).toContain("-ActiveMods=731604991,1404697612");
+    expect(serverArgs(opts, {})).toContain("--net-trace=wire.jsonl");
+    expect(() => parseRustLoopArgs(["serve", "--mods", "12,,34"])).toThrow(/Workshop/);
+  });
+
   test("serverArgs uses exact cli.rs flags on loopback isolated ports", () => {
     const serve = parseRustLoopArgs(["serve", "--no-physics"]).serve;
     expect(serverArgs(serve, { contentDir: "C:\\game\\Content", saveFile: "copy.ark", saveOut: "copy.ark", diagOut: "d.jsonl" })).toEqual([

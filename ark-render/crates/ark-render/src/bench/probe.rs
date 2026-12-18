@@ -111,7 +111,11 @@ pub(super) fn controller(e: &Engine) -> Option<*mut c_void> {
 /// and crashed ARK (Stage 86). Without `GetNetMode` every controller counts, as before.
 fn in_game(hosting: bool, mode: Option<i32>) -> bool {
     let Some(mode) = mode else { return true };
-    mode == if hosting { NM_LISTEN_SERVER } else { NM_CLIENT }
+    // A joined server world is `NM_CLIENT` even when the process launched as
+    // `<map>?listen` (the rig client boots a local world, then joins): the
+    // command line says "hosting" but the live world is a client world, and
+    // its controller IS the game player (agent move/look dead otherwise).
+    mode == NM_CLIENT || (hosting && mode == NM_LISTEN_SERVER)
 }
 
 /// The open Join ARK list (null while it isn't open); None without its symbols.
@@ -624,6 +628,9 @@ mod tests {
         assert!(!in_game(false, Some(NM_STANDALONE)));
         assert!(in_game(false, Some(NM_CLIENT)));
         assert!(!in_game(false, Some(NM_LISTEN_SERVER)));
+        // Rig-shaped session: launched `?listen` (command line still says
+        // hosting) but the live world is a joined client world.
+        assert!(in_game(true, Some(NM_CLIENT)));
         // No GetNetMode symbol: every controller counts, as before.
         assert!(in_game(false, None) && in_game(true, None));
     }

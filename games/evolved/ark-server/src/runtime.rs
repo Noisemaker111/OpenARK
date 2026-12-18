@@ -4032,7 +4032,7 @@ impl BootedServer {
                                         target_guid,
                                     )
                                 {
-                                    net.apply_dino_mount(connection_id, target_guid);
+                                    net.apply_dino_mount(connection_id, target_guid, sim_now);
                                     net.sync_nearby_world_actors(&self.world, &self.gameplay);
                                 }
                             }
@@ -4600,6 +4600,16 @@ impl BootedServer {
                 connection_id,
                 command,
             } => {
+                // Console drivers may send the verbatim `cheat <cmd>` string;
+                // stock clients strip the prefix before ServerCheat.
+                let command = {
+                    let t = command.trim();
+                    if t.len() > 6 && t[..6].eq_ignore_ascii_case("cheat ") {
+                        t[6..].trim_start()
+                    } else {
+                        t
+                    }
+                };
                 let mut parts = command.split_whitespace();
                 let verb = parts.next().unwrap_or("").to_ascii_lowercase();
                 match verb.as_str() {
@@ -4824,7 +4834,7 @@ impl BootedServer {
                                     if let Some(&dguid) = net.world_to_net_guid.get(&did)
                                         && self.gameplay.mount_dino(&mut self.world, connection_id, did, dguid)
                                     {
-                                        net.apply_dino_mount(connection_id, dguid);
+                                        net.apply_dino_mount(connection_id, dguid, sim_now);
                                     }
                                 }
                             }
@@ -4835,6 +4845,30 @@ impl BootedServer {
                                     && let Some(&dguid) = net.world_to_net_guid.get(&did)
                                 {
                                     net.sync_actor_transform(dguid, loc, [0.0; 3], rot);
+                                    // The possessed client's CMC is locally
+                                    // authoritative for its pawn: force the
+                                    // step onto it (transform replication
+                                    // alone is smoothed back to the old spot).
+                                    if let Some(&mguid) = net.world_to_move_guid.get(&did) {
+                                        let _ = net.udp.net.send_subobject_client_rpc(
+                                            connection_id,
+                                            dguid,
+                                            mguid,
+                                            "ClientAdjustPosition",
+                                            &[
+                                                PropValue::Float(sim_now as f32),
+                                                PropValue::Vector(NetVec3::new(
+                                                    loc[0], loc[1], loc[2],
+                                                )),
+                                                PropValue::Vector(NetVec3::ZERO),
+                                                PropValue::Object(NetworkGuid::INVALID),
+                                                PropValue::Name(NetName::Hardcoded(0)),
+                                                PropValue::Bool(false),
+                                                PropValue::Bool(false),
+                                                PropValue::Byte(1),
+                                            ],
+                                        );
+                                    }
                                 }
                             }
                             "dismount" => {
@@ -5064,6 +5098,61 @@ impl BootedServer {
                             .is_some() =>
                     {
                         net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                    }
+                    // `cheat SpawnDino <BlueprintPath> <Level>` /
+                    // `cheat Summon <BlueprintPath>`: spawn a wild dino in
+                    // front of the player and replicate it.
+                    "spawndino" | "summon" => {
+                        let path = parts.next().unwrap_or("").to_string();
+                        let level: i32 = parts
+                            .next()
+                            .and_then(|a| a.parse::<f32>().ok())
+                            .map(|f| f as i32)
+                            .unwrap_or(1)
+                            .max(1);
+                        if !path.is_empty()
+                            && self
+                                .gameplay
+                                .cheat_spawn_dino(
+                                    &mut self.world,
+                                    &self.physics,
+                                    connection_id,
+                                    &path,
+                                    level,
+                                )
+                                .is_some()
+                        {
+                            net.sync_nearby_world_actors(&self.world, &self.gameplay);
+                        }
+                    }
+                    // `cheat GiveItem <BlueprintPath> <Quantity> <Quality>
+                    // <BlueprintFlag>`: add a fresh item to the player's
+                    // inventory and replicate it.
+                    "giveitem" => {
+                        let path = parts.next().unwrap_or("").to_string();
+                        let qty: u32 = parts
+                            .next()
+                            .and_then(|a| a.parse::<f32>().ok())
+                            .map(|f| f.max(1.0) as u32)
+                            .unwrap_or(1);
+                        if !path.is_empty()
+                            && let Some(item) =
+                                self.gameplay.cheat_give_item(connection_id, &path, qty)
+                            && let Some(g) = net.player_guids.get(&connection_id).copied()
+                        {
+                            let world_time = self.world.clock().world_time_seconds();
+                            if let Some(info) = net.build_item_net_info(&item, None, world_time)
+                            {
+                                let _ = net.udp.net.send_client_add_actor_item(
+                                    connection_id,
+                                    g.player_controller,
+                                    g.inventory_component,
+                                    info,
+                                    false,
+                                    true,
+                                );
+                            }
+                        }
                     }
                     _ => {}
                 }
