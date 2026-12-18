@@ -56,7 +56,7 @@ exact step name and elapsed ms.
   serve [--map TheIsland|Ragnarok|Aberration|Extinction|Genesis|Gen2] [--save|--from-save <path>] [--content <dir>] [--mods <id,id,...>] [--trace <jsonl>]
         [--port 7891] [--query-port 27091] [--rcon-port 32391]
         [--no-build] [--no-physics] [--foreground]
-      Build ark-server, copy the save (+ .arkprofile/.arktribe siblings) into
+      Requires --from-save or a staged parity save. Copy the save (+ .arkprofile/.arktribe siblings) into
       target/rust-loop-scratch/<map>/ (source save never modified), boot on
       127.0.0.1 isolated ports, wait for the server-ready log line.
   status  Tracked scratch server state: alive?, uptime, ports, last log lines.
@@ -536,7 +536,7 @@ function waitForReady(logPath: string, exited: Promise<number>, timeoutMs: numbe
   });
 }
 
-async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
+export async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
   const t0 = performance.now();
   const timings: StepTiming[] = [];
   const fail = (name: string, ms: number, code: number, msg: string): number => {
@@ -551,6 +551,11 @@ async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
     return fail("preflight", 0, 1, `a rust-loop server is already running (pid ${tracked.pid}, map ${tracked.map}); stop it with: openark rust-loop stop`);
   }
 
+  // The rig accepts only a clone. A fresh worktree lacks the ignored parity saves.
+  const srcSave = opts.save ? resolve(root, opts.save) : defaultSavePath(root, opts.map);
+  if (!existsSync(srcSave)) {
+    return fail("preflight", performance.now() - t0, 2, `no clone source at ${srcSave}; pass --from-save <backup.ark> before starting a rig`);
+  }
   if (!opts.noBuild) {
     const t = performance.now();
     const { code, ms } = await inheritRunner(
@@ -571,17 +576,12 @@ async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
   mkdirSync(dir, { recursive: true });
   mkdirSync(physicsCacheDir(root), { recursive: true });
 
-  const srcSave = opts.save ? resolve(root, opts.save) : defaultSavePath(root, opts.map);
-  let copiedSave: string | null = null;
+  let copiedSave: string;
   const tCopy = performance.now();
-  if (existsSync(srcSave)) {
-    try {
-      copiedSave = copySaveIsolated(srcSave, dir).saveDest;
-    } catch (e) {
-      return fail("copy-save", performance.now() - tCopy, 1, (e as Error).message);
-    }
-  } else if (opts.save) {
-    return fail("copy-save", performance.now() - tCopy, 2, `save not found: ${srcSave}`);
+  try {
+    copiedSave = copySaveIsolated(srcSave, dir).saveDest;
+  } catch (e) {
+    return fail("copy-save", performance.now() - tCopy, 1, (e as Error).message);
   }
   const copyMs = performance.now() - tCopy;
   timings.push({ name: "copy-save", ms: copyMs, ok: true });
