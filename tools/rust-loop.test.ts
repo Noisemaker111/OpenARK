@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   type LoopState,
   canonicalMapName,
+  cmdServe,
   copySaveIsolated,
   copyServerExeForRun,
   defaultSavePath,
@@ -208,6 +209,19 @@ describe("tool names + plans", () => {
 });
 
 describe("isolated save copy", () => {
+  test("a fresh worktree cannot advertise a server the rig would reject", async () => {
+    const root = mkdtempSync(join(tmpdir(), "missing-clone-"));
+    try {
+      for (const args of [[], ["--from-save", "missing.ark"]]) {
+        const opts = parseRustLoopArgs(["serve", "--no-build", ...args]).serve;
+        expect(await cmdServe(opts, root)).toBe(2);
+        expect(existsSync(join(root, "target"))).toBe(false);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("copies .ark + .arkprofile/.arktribe siblings; source bytes and mtime untouched", () => {
     const root = scratch();
     try {
