@@ -1090,10 +1090,21 @@ impl PassiveDecoder {
         }
 
         while r.bits_left() >= 2 {
+            // Before the server exports the component, clients address it by
+            // an inline name relative to the actor on this channel.
+            *pm.capture_inline.get_mut() = (dir == WireDir::C2S).then(Vec::new);
             let hdr = match dir {
                 WireDir::S2C => ContentBlockHeader::read_from(&mut r, actor_guid, pm, cache),
                 WireDir::C2S => ContentBlockHeader::read_from_client(&mut r, actor_guid, pm, cache),
             };
+            let inline_target = pm.capture_inline.get_mut().take().and_then(|mut paths| {
+                let path = paths.pop()?;
+                let mut reader = BitReader::new(&path, path.len()*8).ok()?;
+                if reader.read_u32().ok()? != actor_guid.0 { return None; }
+                let name = reader.read_fstring().ok()?;
+                let class = component_class_for_instance(&name)?;
+                Some((format!("{actor_class}/{name}"),class.to_owned()))
+            });
             let hdr = match hdr {
                 Ok(h) => h,
                 Err(e) => {
@@ -1157,7 +1168,7 @@ impl PassiveDecoder {
             let (target_guid, target_identity, target_class) = if hdr.is_actor {
                 (actor_guid, actor_class.clone(), actor_class.clone())
             } else {
-                let (identity, class) = subobject_identity(cache, &actor_class, &hdr);
+                let (identity, class) = inline_target.unwrap_or_else(|| subobject_identity(cache, &actor_class, &hdr));
                 (hdr.target_guid, identity, class)
             };
             let is_new_subobject = !hdr.is_actor && seen_subobjects.insert(hdr.target_guid);
@@ -1308,7 +1319,10 @@ impl PassiveDecoder {
                         ev.class = non_empty(&target_class);
                         ev.name = Some(rpc.function_name);
                         if !paths.is_empty() {
-                            let refs = paths.iter().map(|p| hex_prefix(p, p.len())).collect::<Vec<_>>();
+                            let refs = paths.into_iter().map(|p| {
+                                let path = gameplay::expand_static_outer(cache, p);
+                                hex_prefix(&path, path.len())
+                            }).collect::<Vec<_>>();
                             ev.detail = Some(format!("inline:{}", refs.join(",")));
                         }
                         for (i, arg) in rpc.args.iter().enumerate() {

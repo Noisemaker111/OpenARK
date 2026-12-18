@@ -405,7 +405,18 @@ impl Client<'_> {
         let name = e.name.as_deref().ok_or("unnamed RPC")?;
         let target = e.guid.ok_or("no target")?;
         let owner = e.actor_guid.unwrap_or(target);
-        let mut refs = vec![owner, target];
+        let mut refs = vec![owner];
+        if target != 1 {
+            refs.push(target);
+        }
+        let inline_component = |world: &World| {
+            let actor = original.resolve(owner, world)?;
+            let name = e.target.as_deref()?.rsplit_once('/')?.1;
+            world.unique(|_, o| {
+                o.component.as_ref().is_some_and(|(p, n)| *p == actor && n == name)
+                    && Some(&o.class) == e.class.as_ref()
+            })
+        };
         for val in e.args.values() {
             references(val, &mut refs);
         }
@@ -438,7 +449,9 @@ impl Client<'_> {
             } else {
                 Duration::from_secs(22)
             };
-        while !refs.iter().all(|g| original.resolve(*g, &self.world).is_some()) {
+        while (target == 1 && inline_component(&self.world).is_none())
+            || !refs.iter().all(|g| original.resolve(*g, &self.world).is_some())
+        {
             let Some(left) = deadline.checked_duration_since(Instant::now()) else {
                 return Ok(Some(
                     refs.into_iter()
@@ -460,7 +473,12 @@ impl Client<'_> {
             self.pm.replay_inline.push_back(bytes);
         }
         let actor = remap(owner).ok_or("missing actor")?;
-        let recipient = remap(target).ok_or("missing component")?;
+        let recipient = if target == 1 {
+            inline_component(&self.world)
+        } else {
+            remap(target)
+        }
+        .ok_or("missing component")?;
         let root = self.world.objects.get(&actor).ok_or("no root actor")?;
         let channel = root.channel.ok_or("no open channel")?;
         let object = self.world.objects.get(&recipient).ok_or("no live recipient")?;
@@ -631,6 +649,28 @@ pub fn replay_gameplay(
     Ok(count)
 }
 
+// A partially inline path can still depend on a session-local static export.
+// Replace that outer with DEFAULT + its full export chain, preserving the leaf.
+pub(super) fn expand_static_outer(cache: &NetGuidCache, mut path: Vec<u8>) -> Vec<u8> {
+    for offset in (0..path.len()).step_by(4) {
+        let Some(word) = path.get(offset..offset + 4) else {
+            break;
+        };
+        let id = u32::from_le_bytes(word.try_into().unwrap());
+        if id == 1 {
+            continue;
+        }
+        if id % 2 == 1
+            && let Some(parent) = exported_path(cache, NetworkGuid(id))
+        {
+            path[offset..offset + 4].copy_from_slice(&1u32.to_le_bytes());
+            path.splice(offset + 4..offset + 4, parent);
+        }
+        break;
+    }
+    path
+}
+
 // Static map objects may never have actor channels. Reconstruct UE's inline
 // reference from the recorded export chain, stopping at a dynamic actor.
 pub(super) fn exported_path(cache: &NetGuidCache, g: NetworkGuid) -> Option<Vec<u8>> {
@@ -744,6 +784,23 @@ mod tests {
             .keys
             .insert("LinkedPlayerDataID".into(), WireValue::UInt(12));
         assert_eq!(src.resolve(4, &dst), None);
+    }
+
+    #[test]
+    fn partially_inline_map_path_matches_the_full_export() {
+        let mut cache = NetGuidCache::new();
+        let package = crate::bitstream::Guid::ZERO;
+        let level = cache.register_static_path("/Game/Map.Map:PersistentLevel", package);
+        let full = cache.register_static_path("/Game/Map.Map:PersistentLevel.Ground.Collision", package);
+        let mut w = crate::bitstream::BitWriter::new();
+        w.write_u32(1);
+        w.write_u32(level.0);
+        w.write_fstring("Ground");
+        w.write_fstring("Collision");
+        assert_eq!(
+            expand_static_outer(&cache, w.into_bytes()),
+            exported_path(&cache, full).unwrap()
+        );
     }
 
     #[test]
