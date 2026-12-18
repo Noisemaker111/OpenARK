@@ -6,7 +6,7 @@
 //! backed by `ark-gameplay`, `ark-movement`, `ark-ai`, and `ark-mods-runtime`.
 
 use crate::host::ArkNativeHost;
-use crate::math_ext::rotator_axes;
+use crate::math_ext::{rotator_axes, rotator_to_quat};
 use ark_ai::bt::BlackboardValue;
 use ark_bpvm::{ObjectId, Value, Vec3, VmError, VmHost};
 use ark_gameplay::buffs::{BuffDef, BuffTargetKind};
@@ -121,6 +121,14 @@ pub fn has(lower_name: &str) -> bool {
             | "isclimbinghanging"
             | "releaseclimbinganchor"
             | "bpattachedrootcomponent"
+            | "levelupplayeraddedstat"
+            | "setboundsscale"
+            | "getviewlocation"
+            | "playanimex"
+            | "getpassengersandseatindexes"
+            | "getdinodata"
+            | "getdinodescriptivename"
+            | "hidegrenade"
             // PrimalCharacterStatusComponent
             | "bpgetcurrentstatusvalue"
             | "bpgetmaxstatusvalue"
@@ -139,6 +147,13 @@ pub fn has(lower_name: &str) -> bool {
             | "setextracharacterlevel"
             | "getrawstatusvaluerecoveryrate"
             | "isatmaxlevel"
+            | "updatedcurrentstatusvalue"
+            | "bpdirectsetmaxstatusvalue"
+            | "getextracharacterlevel"
+            | "canlevelup"
+            | "rescalemaxstat"
+            | "clearallleveluppoints"
+            | "setleveluppoints"
             // PrimalBuff
             | "staticaddbuff"
             | "getbuff"
@@ -149,6 +164,10 @@ pub fn has(lower_name: &str) -> bool {
             | "deactivatebuffs"
             | "bpclienthandlenetexeccommand"
             | "bpserverhandlenetexeccommand"
+            | "getbuffpostprocessmaterial"
+            | "extendbufftime"
+            | "load server settings"
+            | "refresh settings on client"
             // PrimalStructure & StructuresPlus
             | "getdoorstate"
             | "bpsetdoorstate"
@@ -177,6 +196,12 @@ pub fn has(lower_name: &str) -> bool {
             | "clientplaylocalsound"
             | "allowtribegrouppermission"
             | "getlinkedplayerid"
+            | "getuniqueidstring"
+            | "bpnetspawnactoratlocation"
+            | "netsetfacialhairpercent"
+            | "netsetheadhairpercent"
+            | "getbiomezonevolume"
+            | "getoverlappingdinocharactersofteamandclass"
             | "getactivemission"
             | "isviewinginventoryui"
             | "forceunstasisatlocation"
@@ -206,6 +231,7 @@ pub fn has(lower_name: &str) -> bool {
             | "allowdamage"
             // PrimalGameData / PrimalGlobals / DayCycleManager / MissionType / BiomeZoneVolume
             | "bpgetgamedata"
+            | "getlevelexperienceramp"
             | "getdaycyclemanager"
             | "isdaytime"
             | "ispointunderwater"
@@ -250,6 +276,7 @@ pub fn has(lower_name: &str) -> bool {
             | "getcontrollerpawn"
             | "addtoaggro"
             | "iswithinattackrange"
+            | "movetoactor"
     )
 }
 
@@ -1554,6 +1581,310 @@ pub fn call(
                 _ => false,
             };
             Some(Value::Bool(in_range))
+        }
+        // --- Census additions from real mod bytecode (S+/AutoEngrams/Shiny/Lethal Reusables/Awesome SpyGlass) ---
+        "updatedcurrentstatusvalue" => {
+            // UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (same shape as ModifyCurrentStatusValue)
+            let stat = stat_from_u8(a(args, 0).as_u8());
+            let amount = a(args, 1).as_f32();
+            let set_value = args.get(5).is_some_and(Value::as_bool);
+            let new_val = if let Some(id) = target {
+                let st = host.ensure_status(id);
+                let i = stat.index();
+                let max_v = st.max_values[i].max(0.0);
+                st.current_values[i] = if set_value {
+                    amount.clamp(0.0, max_v.max(amount))
+                } else {
+                    (st.current_values[i] + amount).clamp(0.0, max_v)
+                };
+                st.current_values[i]
+            } else {
+                0.0
+            };
+            Some(Value::Float(new_val))
+        }
+        "bpdirectsetmaxstatusvalue" => {
+            let stat = stat_from_u8(a(args, 0).as_u8());
+            let val = a(args, 1).as_f32().max(0.0);
+            if let Some(id) = target {
+                let st = host.ensure_status(id);
+                let i = stat.index();
+                st.max_values[i] = val;
+                if st.current_values[i] > val {
+                    st.current_values[i] = val;
+                }
+            }
+            None
+        }
+        "getextracharacterlevel" => {
+            let lvl = target.map_or(0, |id| i32::from(host.ensure_status(id).extra_character_level));
+            Some(Value::Int(lvl))
+        }
+        "canlevelup" => {
+            let tamed_pts = args.get(1).is_some_and(Value::as_bool);
+            let ok = target.is_some_and(|id| {
+                let st = host.ensure_status(id);
+                if !st.allow_level_ups {
+                    return false;
+                }
+                let stat = stat_from_u8(a(args, 0).as_u8());
+                if tamed_pts { st.tamed_points[stat.index()] > 0 } else { st.wild_points[stat.index()] > 0 }
+            });
+            Some(Value::Bool(ok))
+        }
+        "rescalemaxstat" => {
+            // RescaleMaxStat(StatType, NewMaxValue, Multiplier): explicit new max wins, else scale current max.
+            let stat = stat_from_u8(a(args, 0).as_u8());
+            if let Some(id) = target {
+                let st = host.ensure_status(id);
+                let i = stat.index();
+                let new_max = a(args, 1).as_f32();
+                st.max_values[i] = if new_max > 0.0 {
+                    new_max
+                } else {
+                    st.max_values[i] * a(args, 2).as_f32().max(0.0)
+                };
+                if st.current_values[i] > st.max_values[i] {
+                    st.current_values[i] = st.max_values[i];
+                }
+            }
+            None
+        }
+        "clearallleveluppoints" => {
+            if let Some(id) = target {
+                let st = host.ensure_status(id);
+                st.wild_points = [0; ark_gameplay::status::STAT_COUNT];
+                st.tamed_points = [0; ark_gameplay::status::STAT_COUNT];
+            }
+            None
+        }
+        "setleveluppoints" => {
+            // SetLevelUpPoints(StatType, Points, bTamed) — single-arg callers pass only the stat (points default 0).
+            let stat = stat_from_u8(a(args, 0).as_u8());
+            let pts = if args.len() > 1 { a(args, 1).as_i32().clamp(0, 255) as u8 } else { 0 };
+            let tamed_pts = args.get(2).is_some_and(Value::as_bool);
+            if let Some(id) = target {
+                let st = host.ensure_status(id);
+                if tamed_pts {
+                    st.tamed_points[stat.index()] = pts;
+                } else {
+                    st.wild_points[stat.index()] = pts;
+                }
+            }
+            None
+        }
+        "levelupplayeraddedstat" => {
+            // APrimalCharacter::LevelUpPlayerAddedStat(StatType, PointsAdded, ...)
+            let stat = stat_from_u8(a(args, 0).as_u8());
+            let added = a(args, 1).as_i32().max(0);
+            if let Some(id) = target {
+                let st = host.ensure_status(id);
+                let i = stat.index();
+                if st.is_tamed {
+                    st.tamed_points[i] = (i32::from(st.tamed_points[i]) + added).min(255) as u8;
+                } else {
+                    st.wild_points[i] = (i32::from(st.wild_points[i]) + added).min(255) as u8;
+                }
+            }
+            None
+        }
+        "setboundsscale" => {
+            if let Some(id) = target {
+                let _ = host.set_property(id, "BoundsScale", Value::Float(a(args, 0).as_f32()));
+            }
+            None
+        }
+        "getviewlocation" => {
+            // AShooterWeapon_Climb::GetViewLocation — owner pawn location (host shares actor id for weapon/pawn links)
+            let loc = target.map_or(Vec3::ZERO, |id| host.get_actor_location(id));
+            Some(Value::Vector(loc))
+        }
+        "playanimex" => {
+            // APrimalDinoCharacter::PlayAnimEx is presentation-only; on the dedicated server nothing plays.
+            if let Some(id) = target {
+                let _ = host.set_property(id, "__LastAnimEx", Value::Name(a(args, 0).as_str_value()));
+            }
+            Some(Value::Bool(false))
+        }
+        "getpassengersandseatindexes" => {
+            let passengers: Vec<Value> = target
+                .map(|id| {
+                    host.children_of(id)
+                        .into_iter()
+                        .map(|c| Value::Object(Some(c)))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let seats: Vec<Value> = (0..passengers.len()).map(|i| Value::Int(i as i32)).collect();
+            if args.len() > 1 {
+                args[1] = Value::Array(seats);
+            }
+            if !args.is_empty() {
+                args[0] = Value::Array(passengers);
+            }
+            None
+        }
+        "getdinodata" => {
+            // APrimalDinoCharacter::GetDinoData(OutData&) — filled from bridged status/team state.
+            let mut fields = std::collections::BTreeMap::new();
+            if let Some(id) = target {
+                let st = host.ensure_status(id);
+                fields.insert("Level".to_string(), Value::Int(st.character_level()));
+                fields.insert("bIsTamed".to_string(), Value::Bool(st.is_tamed));
+            }
+            let team = target
+                .and_then(|id| host.get_property(id, "TargetingTeam").ok())
+                .map_or(0, |v| v.as_i32());
+            fields.insert("TargetingTeam".to_string(), Value::Int(team));
+            if !args.is_empty() {
+                args[0] = Value::Struct { type_name: "DinoData".to_string(), fields };
+            }
+            None
+        }
+        "getdinodescriptivename" => {
+            let name = target
+                .and_then(|id| host.get_property(id, "DescriptiveName").ok())
+                .filter(|v| !matches!(v, Value::None))
+                .map_or_else(
+                    || {
+                        target
+                            .and_then(|id| host.get_class_name(id))
+                            .unwrap_or_else(|| "PrimalDinoCharacter".to_string())
+                    },
+                    |v| v.as_str_value(),
+                );
+            Some(Value::Str(name.trim_end_matches('_').to_string()))
+        }
+        "hidegrenade" => {
+            if let Some(id) = target {
+                let _ = host.set_property(id, "bHidden", Value::Bool(true));
+            }
+            None
+        }
+        "getbuffpostprocessmaterial" => {
+            let mat = target
+                .and_then(|id| host.get_property(id, "PostprocessMaterial").ok())
+                .and_then(|v| v.as_object());
+            Some(Value::Object(mat))
+        }
+        "extendbufftime" => {
+            // APrimalBuff::ExtendBuffTime(ExtraTimeSeconds)
+            if let Some(id) = target {
+                let cur = host
+                    .get_property(id, "BuffTimeRemaining")
+                    .ok()
+                    .map_or(0.0, |v| v.as_f32());
+                let _ = host.set_property(
+                    id,
+                    "BuffTimeRemaining",
+                    Value::Float((cur + a(args, 0).as_f32()).max(0.0)),
+                );
+            }
+            None
+        }
+        "load server settings" | "refresh settings on client" => {
+            // Mod Blueprint events on PrimalBuff subclasses; with no BP override the native stub is a no-op
+            // (Refresh* is client-only, Load* reads happen in the override when one exists).
+            None
+        }
+        "getlevelexperienceramp" => {
+            // UPrimalGameData::GetLevelExperienceRamp(Level) — no cooked XP ramp table is loaded in the host,
+            // so return the zero default instead of fabricating a curve.
+            Some(Value::Int(0))
+        }
+        "getuniqueidstring" => {
+            let s = target
+                .and_then(|id| host.get_property(id, "UniqueIdString").ok())
+                .filter(|v| !matches!(v, Value::None))
+                .map_or_else(
+                    || {
+                        target
+                            .and_then(|id| host.get_property(id, "SteamId").ok())
+                            .map_or_else(String::new, |v| v.as_str_value())
+                    },
+                    |v| v.as_str_value(),
+                );
+            Some(Value::Str(s))
+        }
+        "bpnetspawnactoratlocation" => {
+            // AGameStateBase::BPNetSpawnActorAtLocation(Class, Location, Rotation, Scale3D, Owner, Instigator, ...) -> Actor*
+            let class_name = match a(args, 0) {
+                Value::Class(Some(c)) if !c.is_empty() => c,
+                other => {
+                    let s = other.as_str_value();
+                    if s.is_empty() { "Actor".to_string() } else { s }
+                }
+            };
+            let scale = a(args, 3).as_vector();
+            let tf = ark_bpvm::Transform {
+                rotation: rotator_to_quat(a(args, 2).as_rotator()),
+                translation: a(args, 1).as_vector(),
+                scale3d: if scale.len_sq() > 0.0 { scale } else { Vec3::ONE },
+            };
+            let owner = a(args, 4).as_object().or(target);
+            let spawned = host.spawn_actor_with_transform(&class_name, tf, owner);
+            if let Some(inst) = a(args, 5).as_object() {
+                let _ = host.set_property(spawned, "Instigator", Value::Object(Some(inst)));
+            }
+            Some(Value::Object(Some(spawned)))
+        }
+        "netsetfacialhairpercent" | "netsetheadhairpercent" => {
+            let prop = if lower_name == "netsetfacialhairpercent" {
+                "FacialHairPercent"
+            } else {
+                "HeadHairPercent"
+            };
+            if let Some(id) = target {
+                let _ = host.set_property(id, prop, Value::Float(a(args, 0).as_f32()));
+            }
+            None
+        }
+        "movetoactor" => {
+            // AAIController::MoveToActor(Target, AcceptanceRadius, ...) — record the move target for ark-ai;
+            // no navmesh path is computed here, so the request result reports Failed (0) honestly.
+            let tgt = a(args, 0).as_object();
+            if let Some(ai_id) = target {
+                host.ai_controllers.entry(ai_id).or_default().target = tgt;
+                let _ = host.set_property(ai_id, "MoveAcceptanceRadius", Value::Float(a(args, 1).as_f32()));
+            }
+            Some(Value::Byte(0))
+        }
+        "getbiomezonevolume" => {
+            // ABiomeZoneVolume::GetBiomeZoneVolume(Location) — nearest live volume actor, if any.
+            let loc = a(args, 1).as_vector();
+            let origin = if loc.len_sq() > 0.0 { loc } else { a(args, 0).as_vector() };
+            let vols = host.find_actors_by_class("BiomeZoneVolume");
+            let best = vols.into_iter().min_by_key(|&id| {
+                let d = host.get_actor_location(id);
+                let dist_sq = (d.x - origin.x).powi(2) + (d.y - origin.y).powi(2) + (d.z - origin.z).powi(2);
+                u64::try_from(dist_sq as i64).unwrap_or(u64::MAX)
+            });
+            Some(Value::Object(best.or(target)))
+        }
+        "getoverlappingdinocharactersofteamandclass" => {
+            // AShooterGameMode::GetOverlappingDinoCharactersOfTeamAndClass(Team, DinoClass, Origin, Radius, bIncludeDead, OutDinos)
+            let team = a(args, 0).as_i32();
+            let class_name = match a(args, 1) {
+                Value::Class(Some(c)) => c,
+                other => other.as_str_value(),
+            };
+            let origin = a(args, 2).as_vector();
+            let radius = a(args, 3).as_f32().max(0.0);
+            let found: Vec<Value> = host
+                .query_actors_in_radius(origin, radius)
+                .into_iter()
+                .filter(|&id| host.is_a(id, "PrimalDinoCharacter"))
+                .filter(|&id| class_name.is_empty() || host.is_a(id, &class_name))
+                .filter(|&id| {
+                    team == 0
+                        || host.get_property(id, "TargetingTeam").ok().is_some_and(|v| v.as_i32() == team)
+                })
+                .map(|id| Value::Object(Some(id)))
+                .collect();
+            if let Some(last) = args.last_mut() {
+                *last = Value::Array(found.clone());
+            }
+            Some(Value::Array(found))
         }
         _ => return Ok(None),
     };

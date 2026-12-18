@@ -214,11 +214,29 @@ impl FlushReport {
     }
 }
 
-/// Snapshot of one inventory's items (`id -> (class, quantity, durability)`) + slot maps,
-/// used as the flush baseline so any dispatcher mutation path is picked up by diffing.
+/// Finite, non-negative durability for save writes: stock saves carry
+/// `SavedDurability=NaN` on a few items (e.g. `PrimalItem_WeaponHandcuffs_C`
+/// in the real `TheIsland.ark`), and a live mutation must never write NaN
+/// durability back. Unmodified items are never rewritten (baseline equality
+/// below), so their stock bytes survive verbatim.
+pub fn sanitized_durability(v: f32) -> f32 {
+    if v.is_finite() && v >= 0.0 {
+        v
+    } else {
+        0.0
+    }
+}
+
+/// Snapshot of one inventory's items + slot maps, used as the flush baseline
+/// so any dispatcher mutation path is picked up by diffing. The per-item
+/// tuple is `(class, quantity, sanitized durability, sanitized rating,
+/// stat_values, quality_index, is_blueprint, custom_name)` — every field a
+/// stock `.ark` item carries, so quality/stat/name mutations flush too and
+/// idle items stay byte-identical.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InventoryBaseline {
-    pub items: HashMap<u64, (String, u32, f32)>,
+    pub items: HashMap<u64, (String, u32, f32, f32, [u16; 8], Option<u8>, bool, String)>,
+    pub equipped: HashSet<u64>,
     pub hotbar: [Option<u64>; 10],
     pub armor: [Option<u64>; 5],
     pub shield: Option<u64>,
@@ -229,10 +247,24 @@ impl InventoryBaseline {
     pub fn capture(inv: &FullInventory) -> Self {
         let mut items = HashMap::new();
         for it in inv.inv.items.iter().chain(inv.inv.equipped.iter()) {
-            items.insert(it.id, (it.class_name.clone(), it.quantity, it.durability));
+            let rating = if it.rating.is_finite() && it.rating >= 0.0 { it.rating } else { 0.0 };
+            items.insert(
+                it.id,
+                (
+                    it.class_name.clone(),
+                    it.quantity,
+                    sanitized_durability(it.durability),
+                    rating,
+                    it.stat_values,
+                    it.quality_index,
+                    it.is_blueprint,
+                    it.custom_name.clone(),
+                ),
+            );
         }
         Self {
             items,
+            equipped: inv.inv.equipped.iter().map(|it| it.id).collect(),
             hotbar: inv.hotbar,
             armor: inv.armor,
             shield: inv.shield,
@@ -400,7 +432,7 @@ fn item_from_world(
             item.max_durability = effective_max;
         }
     }
-    if let Some(dur) = world.objects().get_f32(id, world.names(), "ItemDurability") {
+    if let Some(dur) = world.objects().get_f32(id, world.names(), "ItemDurability").filter(|v| v.is_finite() && *v >= 0.0) {
         item.uses_durability = true;
         item.durability = dur;
         item.max_durability = item.max_durability.max(dur);
@@ -418,7 +450,7 @@ fn item_from_world(
         // Stock UE4 `.ark` delta-saves omit `SavedDurability` when it equals the CDO default `0.0` (broken).
         item.durability = 0.0;
     }
-    if let Some(rating) = world.objects().get_f32(id, world.names(), "ItemRating") {
+    if let Some(rating) = world.objects().get_f32(id, world.names(), "ItemRating").filter(|v| v.is_finite()) {
         item.rating = rating;
     }
     if let Some(p) = world.objects().find_property(id, world.names(), "ItemQualityIndex", 0) {
@@ -2239,9 +2271,88 @@ fn structure_changed(a: &Structure, b: &Structure) -> bool {
         || a.rotation != b.rotation
 }
 
+fn set_indexed_u32(world: &mut World, id: ObjectId, name: &str, index: i32, value: u32) -> bool {
+    let n = world.names_mut().intern(name);
+    let ty = world.names_mut().intern("UInt32Property");
+    world.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index, tag: ue_archive::tagged::Tag::None, value: value.to_le_bytes().to_vec() })
+}
+
+fn set_indexed_int16(world: &mut World, id: ObjectId, name: &str, index: i32, value: u16) -> bool {
+    let n = world.names_mut().intern(name);
+    let ty = world.names_mut().intern("IntProperty");
+    world.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 2, index, tag: ue_archive::tagged::Tag::None, value: value.to_le_bytes().to_vec() })
+}
+
+/// Writes the stock `ItemId` (`FItemNetID{ItemID1,ItemID2}`) struct property
+/// onto a freshly spawned item object so re-hydration recovers the exact
+/// live item id (existing objects keep their saved `ItemId` untouched).
+fn set_item_net_id(world: &mut World, oid: ObjectId, item_id: u64) {
+    let (id1, id2) = crate::net_bridge::split_item_id(item_id);
+    let item_id_name = world.names_mut().intern("ItemId");
+    let struct_ty = world.names_mut().intern("StructProperty");
+    let net_id_ty = world.names_mut().intern("ItemNetID");
+    let id1_name = world.names_mut().intern("ItemID1");
+    let id2_name = world.names_mut().intern("ItemID2");
+    let u32_ty = world.names_mut().intern("UInt32Property");
+    let none_ref = world.names_mut().none_ref_mut();
+    let mut sw = ue_archive::Writer::default();
+    ue_archive::tagged::write(
+        &mut sw,
+        &[
+            ue_archive::tagged::Property { name: id1_name, ty: u32_ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: id1.to_le_bytes().to_vec() },
+            ue_archive::tagged::Property { name: id2_name, ty: u32_ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: id2.to_le_bytes().to_vec() },
+        ],
+        none_ref,
+    );
+    let bytes = sw.into_vec();
+    let size = i32::try_from(bytes.len()).unwrap_or(0);
+    world.objects_mut().set_property(
+        oid,
+        ue_archive::tagged::Property { name: item_id_name, ty: struct_ty, size, index: 0, tag: ue_archive::tagged::Tag::Struct(net_id_ty), value: bytes },
+    );
+}
+
+/// Writes every stock item property a live mutation can touch onto `oid`:
+/// quantity, sanitized durability, rating, stat rolls, quality index,
+/// blueprint flag, custom name, equipped flag, hotbar slot, and the
+/// `OwnerInventory` object ref (+ `Outer`) link to `owner_inv` when given.
+#[allow(clippy::too_many_arguments)]
+fn write_item_props(world: &mut World, oid: ObjectId, item: &PrimalItem, slot: Option<i32>, equipped: bool, owner_inv: Option<ObjectId>, write_net_id: bool) {
+    set_u32(world, oid, "ItemQuantity", item.quantity.max(1));
+    set_f32(world, oid, "ItemDurability", sanitized_durability(item.durability));
+    if item.rating.is_finite() && item.rating != 0.0 {
+        set_f32(world, oid, "ItemRating", item.rating.max(0.0));
+    }
+    for (si, v) in item.stat_values.iter().enumerate() {
+        if *v != 0 {
+            set_indexed_int16(world, oid, "ItemStatValues", si as i32, *v);
+        }
+    }
+    if let Some(q) = item.quality_index {
+        set_indexed_u32(world, oid, "ItemQualityIndex", 0, u32::from(q));
+    }
+    set_bool(world, oid, "bIsBlueprint", item.is_blueprint);
+    if !item.custom_name.is_empty() {
+        set_str(world, oid, "CustomItemName", &item.custom_name.clone());
+    }
+    set_bool(world, oid, "bEquippedItem", equipped);
+    if let Some(slot) = slot {
+        set_i32(world, oid, "SlotIndex", slot);
+    }
+    if let Some(parent) = owner_inv {
+        let _ = world.objects_mut().set_outer(oid, parent);
+        set_obj_ref(world, oid, "OwnerInventory", parent);
+    }
+    if write_net_id {
+        set_item_net_id(world, oid, item.id);
+    }
+}
+
 fn write_structure_props(world: &mut World, oid: ObjectId, s: &Structure, locked: bool, activated: bool) {
     set_i32(world, oid, "TargetingTeam", s.targeting_team);
     set_str(world, oid, "OwnerName", &s.owner_name);
+    set_str(world, oid, "OriginalOwnerName", &s.owner_name);
+    set_u32(world, oid, "OriginalPlacerPlayerID", s.original_placer_player_id as u32);
     set_i32(world, oid, "CurrentPinCode", s.pin_code.unwrap_or(0));
     set_bool(world, oid, "bIsLocked", locked);
     set_bool(world, oid, "bContainerActivated", activated);
@@ -2259,13 +2370,22 @@ fn flush_inventory(
     inv_oid: Option<ObjectId>,
     baseline: &InventoryBaseline,
     inv: &FullInventory,
+    live_elsewhere: &HashSet<u64>,
     report: &mut FlushReport,
 ) {
     let current = InventoryBaseline::capture(inv);
-    // Removed / changed / new items.
+    // Removed / changed / new items. An item that vanished from THIS
+    // inventory but is still live in another (player/container/dino) was
+    // transferred, not consumed: never destroy it here — the target
+    // inventory's pass below re-parents the same world object (preserving
+    // its exact saved ItemNetID/rating/stats) instead of destroying and
+    // respawning a lossy copy.
     let mut removed: Vec<u64> = baseline.items.keys().filter(|id| !current.items.contains_key(*id)).copied().collect();
     removed.sort_unstable();
     for id in removed {
+        if live_elsewhere.contains(&id) {
+            continue;
+        }
         if let Some(oid) = live.item_world_ids.remove(&id)
             && world.objects().is_active(oid)
         {
@@ -2276,33 +2396,29 @@ fn flush_inventory(
     let mut ids: Vec<u64> = current.items.keys().copied().collect();
     ids.sort_unstable();
     for id in ids {
-        let (class, qty, dur) = current.items.get(&id).cloned().unwrap_or_default();
+        let Some(cur) = current.items.get(&id).cloned() else { continue };
         let before = baseline.items.get(&id);
         let slot_now = current.hotbar.iter().position(|s| *s == Some(id)).map(|s| s as i32);
         let slot_changed = baseline.hotbar.iter().position(|s| *s == Some(id)).map(|s| s as i32) != slot_now;
-        if before == Some(&(class.clone(), qty, dur)) && !slot_changed {
+        let equipped_now = current.equipped.contains(&id);
+        let equipped_changed = baseline.equipped.contains(&id) != equipped_now;
+        let known_oid = live.item_world_ids.get(&id).copied().filter(|oid| world.objects().is_active(*oid));
+        // Transferred-in item: its world object still points at the source
+        // inventory (Outer and/or OwnerInventory ref) — re-parent it here.
+        let owner_moved = known_oid.is_some_and(|oid| inv_oid.is_some_and(|target| owner_inventory_of(world, oid).is_some_and(|cur_owner| cur_owner != target)));
+        if before == Some(&cur) && !slot_changed && !equipped_changed && !owner_moved {
             continue;
         }
-        match live.item_world_ids.get(&id).copied().filter(|oid| world.objects().is_active(*oid)) {
+        let Some(item) = inv.find_item(id).cloned() else { continue };
+        match known_oid {
             Some(oid) => {
-                set_u32(world, oid, "ItemQuantity", qty);
-                set_f32(world, oid, "ItemDurability", dur);
-                if let Some(slot) = slot_now {
-                    set_i32(world, oid, "SlotIndex", slot);
-                }
+                write_item_props(world, oid, &item, slot_now, equipped_now, inv_oid, false);
                 report.items_updated += 1;
             }
-            None if inv_oid.is_some() => {
+            None if inv_oid.is_some_and(|o| world.objects().is_active(o)) => {
                 let spawn_loc = inv_oid.and_then(|o| world.objects().location_of(o)).unwrap_or([0.0; 6]);
-                let oid = world.spawn_actor(&class, spawn_loc);
-                if let Some(parent) = inv_oid {
-                    let _ = world.objects_mut().set_outer(oid, parent);
-                }
-                set_u32(world, oid, "ItemQuantity", qty);
-                set_f32(world, oid, "ItemDurability", dur);
-                if let Some(slot) = slot_now {
-                    set_i32(world, oid, "SlotIndex", slot);
-                }
+                let oid = world.spawn_actor(&item.class_name, spawn_loc);
+                write_item_props(world, oid, &item, slot_now, equipped_now, inv_oid, true);
                 live.item_world_ids.insert(id, oid);
                 report.items_spawned += 1;
             }
@@ -2321,11 +2437,28 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
     let current_sids: HashSet<StructureId> = live.structure_world.structures.keys().copied().collect();
     let baseline_sids: HashSet<StructureId> = live.baseline_structures.keys().copied().collect();
     for sid in baseline_sids.difference(&current_sids) {
-        if let Some(oid) = live.structure_world_ids.remove(sid)
-            && world.objects().is_active(oid)
-        {
-            world.destroy(oid);
-            report.structures_destroyed += 1;
+        if let Some(oid) = live.structure_world_ids.remove(sid) {
+            if world.objects().is_active(oid) {
+                world.destroy(oid);
+                report.structures_destroyed += 1;
+            }
+            // The destroyed structure's inventory component (and, via cascade,
+            // its items) is gone from the world: drop the live container +
+            // item mappings too so no later flush resurrects or rewrites them.
+            let dead_invs: Vec<ObjectId> = live
+                .container_inventories
+                .keys()
+                .copied()
+                .filter(|&inv_oid| world.objects().outer_of(inv_oid) == Some(oid))
+                .collect();
+            for inv_oid in dead_invs {
+                if let Some(dead_inv) = live.container_inventories.remove(&inv_oid) {
+                    for it in dead_inv.inv.items.iter().chain(dead_inv.inv.equipped.iter()) {
+                        live.item_world_ids.remove(&it.id);
+                    }
+                }
+                live.baseline_containers.remove(&inv_oid);
+            }
         }
         live.structures.turrets.remove(sid);
         live.structures.beds.remove(sid);
@@ -2463,6 +2596,14 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
                 let rot = d.rotation;
                 let oid = world.spawn_actor(&d.species, [loc[0], loc[1], loc[2], rot[0], rot[1], rot[2]]);
                 write_dino_props(world, oid, &d);
+                // Freshly tamed/spawned dinos get stock identity props: split
+                // DinoID1/DinoID2 from the record id and the tamer's name when
+                // the owner combatant is live. Existing saved dinos keep theirs.
+                set_u32(world, oid, "DinoID1", (did & 0xFFFF_FFFF) as u32);
+                set_u32(world, oid, "DinoID2", ((did >> 32) as u32).max(1));
+                if let Some(owner_name) = live.combat.players.get(&d.owner_player_id).map(|s| s.combatant.name.clone()).filter(|n| !n.is_empty()) {
+                    set_str(world, oid, "TamerString", &owner_name);
+                }
                 let preserved = PRESERVED_TAMED_STAMPS.with(|m| m.borrow_mut().remove(&did));
                 if let Some(stamp) = preserved {
                     set_f32(world, oid, "TamedTimeStamp", stamp);
@@ -2480,12 +2621,20 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
     }
 
     // --- Inventories (per-connection players + boot containers). ---------------------------
+    // Every item id live anywhere right now: an id absent from one inventory
+    // but present here was transferred (see `flush_inventory`), not removed.
+    let mut live_elsewhere: HashSet<u64> = HashSet::new();
+    for inv in live.inventories.values().chain(live.container_inventories.values()) {
+        for it in inv.inv.items.iter().chain(inv.inv.equipped.iter()) {
+            live_elsewhere.insert(it.id);
+        }
+    }
     let conn_ids: Vec<u32> = live.inventories.keys().copied().collect();
     for cid in conn_ids {
         let Some(inv) = live.inventories.get(&cid).cloned() else { continue };
         let baseline = live.baseline_inventories.get(&cid).cloned().unwrap_or_default();
         let inv_oid = live.inventory_world_ids.get(&cid).copied();
-        flush_inventory(world, live, inv_oid, &baseline, &inv, &mut report);
+        flush_inventory(world, live, inv_oid, &baseline, &inv, &live_elsewhere, &mut report);
         // Player combatant status -> indexed CurrentStatusValues[i] on the
         // pawn's MyCharacterStatusComponent (matching hydration), never
         // invented CurrentStatusValues_<idx> props on the pawn itself.
@@ -2513,9 +2662,21 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
     }
     let container_oids: Vec<ObjectId> = live.container_inventories.keys().copied().collect();
     for oid in container_oids {
+        // Container whose owner structure was destroyed outside the
+        // dispatcher (cascade-killed in World): drop the live entry and its
+        // item mappings instead of resurrecting fresh item actors under it.
+        if !world.objects().is_active(oid) {
+            if let Some(dead_inv) = live.container_inventories.remove(&oid) {
+                for it in dead_inv.inv.items.iter().chain(dead_inv.inv.equipped.iter()) {
+                    live.item_world_ids.remove(&it.id);
+                }
+            }
+            live.baseline_containers.remove(&oid);
+            continue;
+        }
         let Some(inv) = live.container_inventories.get(&oid).cloned() else { continue };
         let baseline = live.baseline_containers.get(&oid).cloned().unwrap_or_default();
-        flush_inventory(world, live, Some(oid), &baseline, &inv, &mut report);
+        flush_inventory(world, live, Some(oid), &baseline, &inv, &live_elsewhere, &mut report);
     }
 
     // --- Death bags for combatants that died since baseline (spawned once per owner). -----
@@ -2567,7 +2728,7 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
                                 set_obj_ref(world, item_oid, "OwnerInventory", bi);
                             }
                             set_u32(world, item_oid, "ItemQuantity", qty.max(1));
-                            set_f32(world, item_oid, "ItemDurability", dur);
+                            set_f32(world, item_oid, "ItemDurability", sanitized_durability(dur));
                         }
                     }
                 }
@@ -2581,7 +2742,7 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
                         set_obj_ref(world, item_oid, "OwnerInventory", bi);
                     }
                     set_u32(world, item_oid, "ItemQuantity", d.quantity.max(1));
-                    set_f32(world, item_oid, "ItemDurability", d.durability);
+                    set_f32(world, item_oid, "ItemDurability", sanitized_durability(d.durability));
                 }
             }
             // The loot left the player's inventory: drop it from live state so

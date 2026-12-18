@@ -50,6 +50,8 @@ pub struct LaunchConfig {
     pub save_file: Option<PathBuf>,
     /// Explicit directory containing `GameUserSettings.ini`, `Game.ini`, `Engine.ini`.
     pub config_dir: Option<PathBuf>,
+    /// Shared cross-map Obelisk/Transmitter transfer directory (`--cluster-dir` / `-ClusterDirOverride=`).
+    pub cluster_dir: Option<PathBuf>,
     /// Output path for `ark-server-diag/v1` JSONL stream.
     pub diag_out: Option<PathBuf>,
     /// Output path for structured packet/RPC/replication wire trace JSONL (`--net-trace <jsonl>`).
@@ -126,6 +128,7 @@ impl Default for LaunchConfig {
             content_dir: None,
             save_file: None,
             config_dir: None,
+            cluster_dir: None,
             diag_out: None,
             net_trace: None,
             no_steam_auth: true,
@@ -273,6 +276,10 @@ impl LaunchConfig {
                     "config-dir" => {
                         let v = take_value(key, inline_val, &items, &mut i)?;
                         cfg.config_dir = Some(PathBuf::from(v));
+                    }
+                    "cluster-dir" => {
+                        let v = take_value(key, inline_val, &items, &mut i)?;
+                        cfg.cluster_dir = Some(PathBuf::from(v));
                     }
                     "diag-out" => {
                         let v = take_value(key, inline_val, &items, &mut i)?;
@@ -577,6 +584,11 @@ fn apply_ark_option(cfg: &mut LaunchConfig, key: &str, raw_val: &str) -> Result<
         "altsavedirectoryname" => {
             if !val.is_empty() {
                 cfg.alt_save_directory_name = Some(val.to_string());
+            }
+        }
+        "clusterdiroverride" => {
+            if !val.is_empty() {
+                cfg.cluster_dir = Some(PathBuf::from(val));
             }
         }
         "serverpassword" => {
