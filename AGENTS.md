@@ -11,9 +11,9 @@ Read [README.md](README.md) and [STATE.md](STATE.md) before acting. OpenARK is A
 
 ## Parallel work & ephemeral handoffs
 
-- Delegate substantial independent tracks together. Give each worker ownership through verification, with the failing example, evidence needed, and a clear stopping point. Keep quick checks with the lead. Honor explicit user model requests and otherwise let Ettin route. Use the dev box for portable work and bring back only checks that need local game files, Windows or the GPU.
-- The lead owns architecture, root-cause decisions and visual review. Inspect the decisive examples and live measurements behind worker reports.
-- For a quick, clear, same-repo coding job, skip the handoff doc: send a concise 5–10 line teammate prompt straight in `delegate_task` (goal, `OWNED FILES` / `DO NOT EDIT`, proof). For big, cross-repo, or multi-hour tracks, write an ephemeral handoff doc under `%TEMP%/opencode/openark-handoffs/<slug>.md` (never tracked in Git) with explicit `OWNED FILES` / `DO NOT EDIT` boundaries, pass only the path + 1-sentence goal, use separate worktrees, delete handoffs on merge, and prune worktrees (`bun tools/openark.ts prune-worktrees --branch <branch> --apply`).
+- Split work by player outcome. Give each worker the failing case, the evidence that would settle it, and ownership through verification. Workers can challenge the diagnosis and change approach within their scope. Bring conflicting evidence or a shared-code decision back to the lead.
+- Parallelize independent investigation and tests. Before assigning live runs, check local rig availability and give each free slot one owner. When tracks depend on the same broken join, prove that join first. The lead replays the combined player flow on the integrated build and names any untested steps.
+- Use a short inline brief for a single change. For a shared effort, put common evidence and constraints in one temporary brief under `%TEMP%/opencode/openark-handoffs/`. Give each editor a separate worktree and name shared files with a single writer. The lead owns architecture, visual review and landing.
 
 ## Local PC first, zero-TDR GPU safety & fast Cargo
 
