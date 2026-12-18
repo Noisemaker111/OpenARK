@@ -53,7 +53,7 @@ exact step name and elapsed ms.
   audit [--save <path>]
       Offline whole-save audit (wire_contract_audit if present, else
       real_save_audit); --save passes OPENARK_AUDIT_SAVE through.
-  serve [--map TheIsland] [--save <path>] [--content <dir>] [--mods <id,id,...>] [--trace <jsonl>]
+  serve [--map TheIsland|Ragnarok|Aberration|Extinction|Genesis|Gen2] [--save|--from-save <path>] [--content <dir>] [--mods <id,id,...>] [--trace <jsonl>]
         [--port 7891] [--query-port 27091] [--rcon-port 32391]
         [--no-build] [--no-physics] [--foreground]
       Build ark-server, copy the save (+ .arkprofile/.arktribe siblings) into
@@ -92,6 +92,44 @@ function takeVal(args: string[], i: number, flag: string, inline?: string): { va
   const v = args[i + 1];
   if (v === undefined) throw new Error(`missing value for ${flag}`);
   return { value: v, next: i + 1 };
+}
+
+/**
+ * Canonical ASE server package names (the string ark-server loads and
+ * `<package>.ark` saves carry), keyed by lowercase alias. `Aberration` is the
+ * display name players use; the server package is `Aberration_P`, and
+ * `Genesis2` loads as `Gen2`. Unknown names pass through unchanged so custom
+ * map names keep working. Mirrors `ark-server-abi` maps.rs.
+ */
+export const CANONICAL_MAPS: Readonly<Record<string, string>> = {
+  theisland: "TheIsland",
+  "the island": "TheIsland",
+  thecenter: "TheCenter",
+  "the center": "TheCenter",
+  scorchedearth_p: "ScorchedEarth_P",
+  scorchedearth: "ScorchedEarth_P",
+  "scorched earth": "ScorchedEarth_P",
+  ragnarok: "Ragnarok",
+  aberration_p: "Aberration_P",
+  aberration: "Aberration_P",
+  extinction: "Extinction",
+  valguero_p: "Valguero_P",
+  valguero: "Valguero_P",
+  genesis: "Genesis",
+  "genesis part 1": "Genesis",
+  gen2: "Gen2",
+  genesis2: "Gen2",
+  "genesis part 2": "Gen2",
+  crystalisles: "CrystalIsles",
+  "crystal isles": "CrystalIsles",
+  lostisland: "LostIsland",
+  "lost island": "LostIsland",
+  fjordur: "Fjordur",
+};
+
+export function canonicalMapName(name: string): string {
+  const key = name.trim().toLowerCase();
+  return CANONICAL_MAPS[key] ?? name.trim();
 }
 
 function parsePort(flag: string, v: string): number {
@@ -139,8 +177,8 @@ export function parseRustLoopArgs(argv: string[]): ParsedArgs {
       throw new Error(`unknown flag "${flag}" for audit\n${USAGE}`);
     }
     if (command === "serve") {
-      if (flag === "--map") { serve.map = val(flag); continue; }
-      if (flag === "--save") { serve.save = val(flag); continue; }
+      if (flag === "--map") { serve.map = canonicalMapName(val(flag)); continue; }
+      if (flag === "--save" || flag === "--from-save") { serve.save = val(flag); continue; }
       if (flag === "--content") { serve.content = val(flag); continue; }
       if (flag === "--mods") {
         const ids = val(flag);
@@ -266,6 +304,36 @@ export function serverBinPath(root: string, platform: string = process.platform)
   return join(root, "target", "fast", toolExe("ark-server", platform));
 }
 
+/**
+ * Copies the built ark-server exe to its runnable scratch path. On Windows the
+ * previous scratch server's image stays locked briefly after SIGTERM (the pid
+ * already reads dead while the file handle is still held), so a stop->serve
+ * sequence used to die with EBUSY. Retry briefly, then surface the last error.
+ */
+export async function copyServerExeForRun(
+  src: string,
+  dest: string,
+  copyFn: (s: string, d: string) => void = copyFileSync,
+  sleepFn: (ms: number) => Promise<unknown> = (ms) => Bun.sleep(ms),
+  tries = 50,
+  delayMs = 100,
+): Promise<number> {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= tries; attempt++) {
+    try {
+      copyFn(src, dest);
+      return attempt;
+    } catch (e) {
+      lastErr = e;
+      const code = (e as NodeJS.ErrnoException).code;
+      const locked = code === "EBUSY" || code === "EPERM" || code === "EACCES";
+      if (!locked) throw e;
+      if (attempt < tries) await sleepFn(delayMs);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
 // ---------- content dir auto-detection ----------
 
 export type ExistsFn = (p: string) => boolean;
@@ -330,7 +398,7 @@ export function copySaveIsolated(srcArk: string, destDir: string): CopyResult {
 }
 
 export function defaultSavePath(root: string, map: string): string {
-  return join(root, "ark-render", "target", "parity-1to1", `${map}.ark`);
+  return join(root, "ark-render", "target", "parity-1to1", `${canonicalMapName(map)}.ark`);
 }
 
 // ---------- state ----------
@@ -533,7 +601,11 @@ async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
   const args = serverArgs(opts, { contentDir, saveFile: copiedSave, saveOut: copiedSave, diagOut });
   // Windows locks a running executable. Keep Cargo's output replaceable.
   const runBin = join(root, "target", "rust-loop-scratch", basename(bin));
-  copyFileSync(bin, runBin);
+  try {
+    await copyServerExeForRun(bin, runBin);
+  } catch (e) {
+    return fail("spawn", 0, 1, `could not stage server exe at ${runBin}: ${(e as Error).message}`);
+  }
   const fd = openSync(logPath, "a");
   const child = spawn(runBin, args, {
     cwd: root,

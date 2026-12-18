@@ -444,10 +444,10 @@ impl LaunchConfig {
             match self.map_name.to_ascii_lowercase().as_str() {
                 "theisland" => "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
                 "scorchedearth_p" => "/Game/Maps/ScorchedEarth/ScorchedEarth_P".into(),
-                "aberration_p" => "/Game/Maps/Aberration/Aberration_P".into(),
+                "aberration_p" | "aberration" => "/Game/Maps/Aberration/Aberration_P".into(),
                 "extinction" => "/Game/Maps/Extinction/Extinction".into(),
                 "genesis" => "/Game/Maps/Genesis/Genesis".into(),
-                "gen2" => "/Game/Maps/Genesis2/Gen2".into(),
+                "gen2" | "genesis2" => "/Game/Maps/Genesis2/Gen2".into(),
                 "ragnarok" => "/Game/Mods/Ragnarok/Ragnarok".into(),
                 "thecenter" => "/Game/Mods/TheCenter/TheCenter".into(),
                 "valguero_p" => "/Game/Mods/Valguero/Valguero_P".into(),
