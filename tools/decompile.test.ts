@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { decompileFromProject, find, jobArgs, NEED, oneArgs, parseIndex, printSource, sha256File } from "./decompile.ts";
+import { auditRows, checkpointRows, decompileFromProject, find, jobArgs, NEED, oneArgs, parseIndex, printSource, sha256File } from "./decompile.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const INDEX = [
@@ -12,6 +12,25 @@ const INDEX = [
 ].join("\n");
 
 describe("openark decompile", () => {
+  test("only published batches count, and recovery must match the failed function", () => {
+    const dir = mkdtempSync(join(tmpdir(),"parts-")), hash = "a".repeat(64);
+    const part = "parts-"+hash, base = join(dir,part);
+    mkdirSync(join(base,"recovered"),{recursive:true});
+    const row = "f\tabc\t"+part+"/0-abc.c\t1\t4\tvoid f()\n";
+    writeFileSync(join(base,"batch.tmp"),row);
+    expect(checkpointRows(dir,hash)).toHaveLength(0);
+    writeFileSync(join(base,"0-abc.c"),"// f @ abc\n// void f()\n// not decompiled: timeout\n\n");
+    writeFileSync(join(base,"0-abc.tsv"),row);
+    const rows = checkpointRows(dir,hash);
+    expect(find(rows,"0xABC")).toHaveLength(1);
+    expect(auditRows(dir,rows).readable).toBe(0);
+    const recovery = join(base,"recovered","abc.c");
+    writeFileSync(recovery,"// other @ abc\n// void f()\nvoid f(){}\n");
+    expect(auditRows(dir,rows).readable).toBe(0);
+    writeFileSync(recovery,"// f @ abc\n// void f()\n\nvoid f(){}\n");
+    expect(auditRows(dir,rows).readable).toBe(1);
+    expect(() => auditRows(dir,rows.concat(rows))).toThrow("Duplicate address");
+  });
   test("a name finds its function, a part of a name finds every match", () => {
     const rows = parseIndex(INDEX);
     expect(rows[0]).toEqual({ name: "UNetDriver::TickFlush", address: "1402733500", file: "src/u/UNetDriver.c", line: 1, lines: 4, signature: "void TickFlush(UNetDriver * this, float DeltaSeconds)" });

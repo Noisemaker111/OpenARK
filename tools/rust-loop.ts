@@ -645,6 +645,9 @@ export async function cmdServe(opts: ServeOpts, root: string): Promise<number> {
   const wait = await waitForReady(logPath, exited, 180_000);
   const readyMs = performance.now() - tReady;
   if (!wait.ready) {
+    // This child was detached for the interactive loop. A failed startup
+    // must not leave an untracked listener after the state file goes away.
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     removeState(root);
     return fail("wait-ready", readyMs, 1, `server never became ready: ${wait.why}; log: ${logPath}`);
   }

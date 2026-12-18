@@ -1,5 +1,20 @@
 import { expect, test } from "bun:test";
-import { compareEvidence, inspectTrace, main, prefix, serverReceipt } from "./stock-compare.ts";
+import { compareEvidence, inspectTrace, main, prefix, reviewEvidence, serverReceipt } from "./stock-compare.ts";
+
+test("review preserves actor changes and duplicate occurrences even with equal totals", () => {
+  const trace = inspectTrace(session([1]));
+  const report = (...ids: string[]) => compareEvidence(trace,trace,ids.map(identity => ({
+    dir:"S2C",kind:"missing_property",name:"Weight",identity,
+  })));
+  const result = reviewEvidence(report("a","a","c"),report("a","b","b"));
+  expect(result.groups[0]).toMatchObject({count:3,added:2,removed:2,repeated:1,changed:0});
+  const changed = report("a","a");
+  Object.assign(changed.differences[0]!, {rust:"other value"});
+  expect(reviewEvidence(changed,report("a","a")).groups[0]).toMatchObject({repeated:1,changed:1});
+  expect(result.gaps).toContain("server receipt unverified");
+  expect(reviewEvidence(report("a"),report("b"),"missing_property weight b").groups[0]).toMatchObject({count:0,removed:1});
+  expect(reviewEvidence(report("a"),undefined,"absent").groups).toHaveLength(0);
+});
 
 function session(weights: number[], action = "ServerRequestActorItems", guid = 1) {
   const events = [
@@ -10,6 +25,26 @@ function session(weights: number[], action = "ServerRequestActorItems", guid = 1
   ];
   return events.map((e,i) => JSON.stringify({ dir: "S2C", t_ms: i, ...e })).join("\n");
 }
+
+test("decoder gaps retain direction, repeated counts and one-based evidence lines", () => {
+  const event = (dir: string) => JSON.stringify({ t_ms:0, kind:"raw_undecoded", dir, error:"missing layout" });
+  const evidence = inspectTrace(["",event("S2C"),event("C2S"),event("S2C")].join("\n"));
+  expect(evidence.coverage.decoderErrors).toEqual([
+    {reason:"S2C missing layout",count:2,firstLine:2},
+    {reason:"C2S missing layout",count:1,firstLine:3},
+  ]);
+  expect(evidence.coverage.undecodedInputs).toBe(1);
+});
+
+test("a shared position is ambiguous only for distinct actors of the same class", () => {
+  const actor = (guid:number) => [
+    {kind:"spawn",detail:"loc=[1,2,3]"},
+    {kind:"props",props:{StructureID:guid}},
+    {kind:"props",props:{StructureID:guid}},
+  ].map(e=>JSON.stringify({...e,guid,class:"Bed",t_ms:0,dir:"S2C"})).join("\n");
+  expect(inspectTrace(actor(2)).coverage.ambiguousSites).toHaveLength(0);
+  expect(inspectTrace(actor(2)+"\n"+actor(3)).coverage.ambiguousSites).toEqual([{site:"Bed loc=[1,2,3]",actors:2}]);
+});
 
 test("same final weight cannot hide a transient inventory difference", () => {
   const a = inspectTrace(session([0, 15, 0]));

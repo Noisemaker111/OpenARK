@@ -955,6 +955,9 @@ pub struct GameplayWorld {
     pub next_live_item_id: u64,
     /// Monotonic counter for live `Structure::id` allocations.
     pub next_live_structure_id: StructureId,
+    /// Saved IDs may overlap the range used for newly placed pieces.
+    pub reserved_structure_ids: HashSet<StructureId>,
+    pub structure_aliases: HashSet<ObjectId>,
     /// Monotonic counter for newly created tribe IDs (`>= 1_000_000_001`).
     pub next_tribe_id: i32,
     /// Unconscious wild dino taming progress (`dino_oid -> (progress 0.0..=1.0, tamer_cid)`).
@@ -1071,6 +1074,8 @@ impl GameplayWorld {
             next_spawned_dino_id: 900_000_001,
             next_live_item_id: 100_001,
             next_live_structure_id: 500_001,
+            reserved_structure_ids: HashSet::new(),
+            structure_aliases: HashSet::new(),
             next_tribe_id: 1_000_000_001,
             taming_progress: HashMap::new(),
             tribes: TribeRegistry::new(),
@@ -1393,6 +1398,8 @@ impl GameplayWorld {
         self.buffs.clear();
         self.inventories.clear();
         self.structures.clear();
+        self.reserved_structure_ids.clear();
+        self.structure_aliases.clear();
         self.spawners.clear();
         self.active_crates.clear();
         self.floor_check_accum_s = 0.0;
@@ -1918,11 +1925,12 @@ impl GameplayWorld {
             }
         }
 
-        let mut next_struct_id: StructureId = 1;
+        let (structure_ids, aliases) = crate::live_world_sync::structure_ids(world, &all_ids);
+        self.structure_aliases = aliases;
+        self.reserved_structure_ids = structure_ids.values().copied().collect();
         let mut next_item_id: u64 = 1;
         let mut loose_items: Vec<(ObjectId, PrimalItem)> = Vec::new();
         let mut spawner_ids = Vec::new();
-        let mut seen_structure_paths: HashSet<String> = HashSet::new();
         let mut orphaned_horde_walls: Vec<ObjectId> = Vec::new();
         let has_active_horde_event = all_ids.iter().any(|&id| {
             world.objects().class_of(id).is_some_and(|c| {
@@ -2009,14 +2017,10 @@ impl GameplayWorld {
                         orphaned_horde_walls.push(id);
                         continue;
                     }
-                    // UE4 `StaticAllocateObject` collapses duplicate saved structure records that
-                    // share the exact same `(Outer, FName)` path into one live actor slot.
-                    if let Some(path) = world.objects().full_name(id, world.names())
-                        && !path.is_empty()
-                        && !seen_structure_paths.insert(path.to_ascii_lowercase())
-                    {
+                    if self.structure_aliases.contains(&id) {
                         continue;
                     }
+                    let Some(&sid) = structure_ids.get(&id) else { continue };
                     let loc = world.objects().location_of(id).unwrap_or([0.0; 6]);
                     let (mat, is_foundation, cdo_max_hp) = {
                         let sfacts = self
@@ -2046,7 +2050,7 @@ impl GameplayWorld {
                         .max(saved_hp.unwrap_or(0.0));
                     let hp = saved_hp.unwrap_or(max_hp).min(max_hp);
                     let mut st = Structure::new(
-                        next_struct_id,
+                        sid,
                         class_name,
                         mat,
                         GpVec3::new(loc[0], loc[1], loc[2]),
@@ -2081,7 +2085,6 @@ impl GameplayWorld {
                             }
                         }
                     }
-                    next_struct_id = next_struct_id.wrapping_add(1);
                     self.structures.insert(id, st);
                     report.structures_hydrated += 1;
                 }
@@ -2266,6 +2269,9 @@ impl GameplayWorld {
 
     /// Allocates a unique live structure ID.
     pub fn alloc_structure_id(&mut self) -> StructureId {
+        while !self.reserved_structure_ids.insert(self.next_live_structure_id) {
+            self.next_live_structure_id = self.next_live_structure_id.wrapping_add(1).max(1);
+        }
         let id = self.next_live_structure_id;
         self.next_live_structure_id = self.next_live_structure_id.wrapping_add(1).max(1);
         id
@@ -6531,6 +6537,21 @@ fn build_default_bp_args(func: &CompiledFunction) -> Vec<VmValue> {
             _ => VmValue::None,
         })
         .collect()
+}
+
+#[test]
+fn saved_structure_ids_survive_missing_and_duplicate_neighbors() {
+    let mut world = World::new();
+    let ids: Vec<_> = (0..4).map(|_| world.spawn_actor("Floor_Wood_C", [0.0; 6])).collect();
+    for (index, value) in [(1, 1), (2, 1), (3, 3_900_000_001)] {
+        set_world_u32_prop(&mut world, ids[index], "StructureID", value);
+    }
+    let (keys, aliases) = crate::live_world_sync::structure_ids(&world, &ids);
+    assert!(aliases.is_empty(), "shared positions are not duplicate identities");
+    assert_eq!(keys[&ids[1]], 1);
+    assert_eq!(keys[&ids[3]], 3_900_000_001);
+    assert_eq!(keys.values().collect::<HashSet<_>>().len(), 4);
+    assert!(!keys.values().any(|&id| id == 0));
 }
 
 fn set_world_u32_prop(world: &mut World, id: ObjectId, prop_name: &str, value: u32) {

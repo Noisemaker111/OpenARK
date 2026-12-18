@@ -6,7 +6,7 @@ import { readState } from "./rust-loop.ts";
 import { verifiedClonePort } from "./accept/identity.ts";
 
 const root = resolve(import.meta.dir, "..");
-const usage = "openark stock-compare --stock <trace.jsonl> (--rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port>) [--out <directory>] [--rig3]";
+const usage = "openark stock-compare --stock <trace.jsonl> (--rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port> | --clone <backup.ark> [--map TheIsland]) [--out <directory>] [--rig3]\nopenark stock-compare review <run-dir> [--against <baseline-dir>] [--focus <text>] [--json]";
 type Event = { t_ms: number; dir: string; kind: string; name?: string; class?: string; target?: string; guid?: number; actor_guid?: number; actor?: string; args?: unknown; props?: Record<string, unknown>; detail?: string; hex?: string };
 type Difference = { kind: string; dir: string; name: string; identity: string };
 type Trace = ReturnType<typeof inspectTrace>;
@@ -20,6 +20,7 @@ export function inspectTrace(text: string) {
   let equipped: number | undefined;
   let controlled: number | undefined;
   const locations = new Map<number,string>();
+  const structureSites = new Map<string, Set<number>>();
   const weapons = new Map<number,string>();
   function isEquipped(id:number, cls:string) {
     if (equipped !== undefined) return id === equipped;
@@ -39,6 +40,7 @@ export function inspectTrace(text: string) {
   let undecodedInputs = 0;
   let firstSpawnMs: number | undefined;
   const actions = new Map<string, number>();
+  const errors = new Map<string,{count:number; firstLine:number}>();
   for (const [line, raw] of text.split("\n").entries()) {
     if (!raw.trim()) continue;
     const e: Event = JSON.parse(raw);
@@ -53,6 +55,10 @@ export function inspectTrace(text: string) {
     }
     if (e.kind === "raw_undecoded") {
       unknown++;
+      const key = e.dir+" "+((e as Event & {error?:string}).error ?? e.target ?? "unclassified");
+      const group = errors.get(key) ?? {count:0, firstLine:line+1};
+      group.count++;
+      errors.set(key,group);
       if (e.dir === "C2S") undecodedInputs++;
     }
     if (e.kind === "rpc" && e.dir === "C2S" && e.name) {
@@ -80,6 +86,7 @@ export function inspectTrace(text: string) {
       spawns++;
       firstSpawnMs ??= ms;
       if (e.guid !== undefined && e.class) {
+        locations.delete(e.guid);
         components.delete(e.guid);
         const loc = e.detail?.match(/^loc=\[[^\]]+\]/)?.[0];
         if (loc) locations.set(e.guid,loc);
@@ -107,7 +114,16 @@ export function inspectTrace(text: string) {
     if (e.kind !== "props" || !e.props) continue;
     if (e.guid !== undefined && e.props.DinoID1 && e.props.DinoID2)
       ids.set(e.guid, e.class + "#" + e.props.DinoID1 + "/" + e.props.DinoID2);
-    if (e.guid !== undefined && e.props.StructureID) ids.set(e.guid, e.class + "#" + e.props.StructureID);
+    if (e.guid !== undefined && e.props.StructureID) {
+      ids.set(e.guid, e.class + "#" + e.props.StructureID);
+      const location = locations.get(e.guid);
+      if (location && e.class) {
+        const key = e.class+" "+location;
+        const atSite = structureSites.get(key) ?? new Set<number>();
+        atSite.add(e.guid);
+        structureSites.set(key,atSite);
+      }
+    }
     if (e.guid !== undefined && e.class?.startsWith("PlayerPawn") && e.props.Controller && e.props.Controller !== "guid:0")
       { controlled = e.guid; ids.set(e.guid, e.class + "#controlled"); }
     if (e.guid !== undefined && ids.get(e.guid)?.endsWith("#controlled") && typeof e.props.CurrentWeapon === "string")
@@ -121,7 +137,10 @@ export function inspectTrace(text: string) {
       changes.set(key, seq);
     }
   }
-  return { inputs, requests, responses, changes, coverage: { datagrams, sends, spawns, firstSpawnMs, fields, replies, unknown, undecodedInputs, decodedRequests: inputs.length, actions: Object.fromEntries(actions) } };
+  return { inputs, requests, responses, changes, coverage: { datagrams, sends, spawns, firstSpawnMs, fields, replies, unknown, undecodedInputs,
+    ambiguousSites: [...structureSites].filter(([,guids])=>guids.size>1).map(([site,guids])=>({site,actors:guids.size})),
+    decoderErrors: [...errors].map(([reason, stats]) => ({reason,...stats})).sort((a,b)=>b.count-a.count),
+    decodedRequests: inputs.length, actions: Object.fromEntries(actions) } };
 }
 
 // Stop before the first different player request. A later state change could be
@@ -136,6 +155,7 @@ export function compareEvidence(stock: Trace, rust: Trace, differences: Differen
     if (!t.coverage.spawns || !t.coverage.fields) gaps.push(side + ": no replicated world");
     if (!t.inputs.length) gaps.push(side + ": no decoded player requests");
     if (t.coverage.unknown) gaps.push(side + ": " + t.coverage.unknown + " undecoded events");
+    if (t.coverage.ambiguousSites.length) gaps.push(side + ": " + t.coverage.ambiguousSites.length + " structure locations have multiple actors of the same class");
   }
   let index: number | undefined;
   for (let i = 0; i < Math.max(stock.inputs.length, rust.inputs.length); i++) {
@@ -185,27 +205,137 @@ export function serverReceipt(text:string, sent:Trace) {
     complete: peers.size === 1 && matched === sent.inputs.length && matched === received.length };
 }
 
+type Report = ReturnType<typeof compareEvidence> & { receipt?: ReturnType<typeof serverReceipt> };
+
+/** Preserve multiplicity. Changes on two actors can cancel out in a count by name. */
+export function reviewEvidence(current: Report, baseline?: Report, focus = "") {
+  const byKey = new Map<string, { before: Difference[]; after: Difference[] }>();
+  for (const [side, report] of [["before", baseline], ["after", current]] as const) {
+    for (const d of report?.differences ?? []) {
+      const key = JSON.stringify([d.dir,d.kind,d.name,d.identity]);
+      const entry = byKey.get(key) ?? { before: [], after: [] };
+      entry[side].push(d);
+      byKey.set(key, entry);
+    }
+  }
+  const groups = new Map<string, { name: string; count: number; added: number; removed: number; repeated: number; changed: number; sample: Difference }>();
+  for (const {before,after} of byKey.values()) {
+    const sample = (after[0] ?? before[0])!;
+    const name = [sample.dir,sample.kind,sample.name].join(" ");
+    if (!(name + " " + sample.identity).toLowerCase().includes(focus.toLowerCase())) continue;
+    const g = groups.get(name) ?? { name, count: 0, added: 0, removed: 0, repeated:0, changed:0, sample };
+    g.count += after.length;
+    if (baseline) {
+      g.added += Math.max(0, after.length - before.length);
+      g.removed += Math.max(0, before.length - after.length);
+      const counts = new Map<string,number>();
+      for (const d of before) {
+        const key = JSON.stringify(d);
+        counts.set(key,(counts.get(key) ?? 0)+1);
+      }
+      let repeated = 0;
+      for (const d of after) {
+        const key = JSON.stringify(d), remaining = counts.get(key) ?? 0;
+        if (remaining) { repeated++; counts.set(key,remaining-1); }
+      }
+      g.repeated += repeated;
+      g.changed += Math.min(before.length,after.length)-repeated;
+    }
+    groups.set(name,g);
+  }
+  const gaps = [...current.gaps];
+  if (baseline && (baseline.firstInputMismatch || current.firstInputMismatch ||
+      baseline.matchingPrefix !== current.matchingPrefix)) gaps.push("unequal request coverage");
+  if (baseline && (!baseline.receipt?.complete || !current.receipt?.complete)) gaps.push("server receipt unverified");
+  const matches = (s:string) => s.toLowerCase().includes(focus.toLowerCase());
+  return { status: gaps.length ? "inconclusive" : current.status, gaps, prefix: current.matchingPrefix,
+    errors: {stock: current.stock.decoderErrors?.filter(e=>matches(e.reason)), rust: current.rust.decoderErrors?.filter(e=>matches(e.reason))},
+    firstInput: current.firstInputMismatch, firstReply: current.firstResponseMismatch,
+    unknown: {stock: current.stock.unknown, rust: current.rust.unknown},
+    total: current.differences.length, histories: current.transitions.length,
+    groups: [...groups.values()].sort((a,b) => b.added-a.added || b.count-a.count || b.removed-a.removed || a.name.localeCompare(b.name)) };
+}
+
+function review(args: string[]) {
+  const dir = args.shift();
+  if (!dir || dir.startsWith("--")) throw Error(usage);
+  let against: string | undefined, focus = "", json = false;
+  while (args.length) {
+    const key = args.shift();
+    if (key === "--json") { json = true; continue; }
+    const value = args.shift();
+    if (!value || value.startsWith("--")) throw Error(usage);
+    if (key === "--against") against = value;
+    else if (key === "--focus") focus = value;
+    else throw Error(usage);
+  }
+  const read = (path: string) => JSON.parse(readFileSync(resolve(root,path,"report.json"),"utf8")) as Report;
+  if (against) {
+    const digest = (path: string) => new Bun.CryptoHasher("sha256").update(readFileSync(resolve(root,path,"stock.decoded.jsonl"))).digest("hex");
+    if (digest(dir) !== digest(against)) throw Error("Stock evidence differs. Re-decode both runs against the same capture.");
+  }
+  const r = reviewEvidence(read(dir), against ? read(against) : undefined, focus);
+  if (json) console.log(JSON.stringify(r));
+  else {
+    console.log(r.status, r.prefix, "matching requests,", r.total, "differences,", r.histories, "field histories");
+    for (const gap of r.gaps) console.log(" ",gap);
+    for (const [side,errors] of Object.entries(r.errors)) {
+      for (const e of errors?.slice(0,3) ?? []) console.log(side+".decoded.jsonl:"+e.firstLine, e.count, e.reason);
+    }
+    console.log("First input mismatch", r.firstInput, "first response mismatch", r.firstReply);
+    if (against) console.log(r.groups.reduce((n,g)=>n+g.repeated,0),"exact repeats in selected groups");
+    for (const g of r.groups.slice(0,12)) console.log(g.count, against ? "(+"+g.added+" / -"+g.removed+", "+g.changed+" changed)" : "", g.name, g.sample.identity);
+    if (focus && r.groups.length) console.log("Example", JSON.stringify(r.groups[0]!.sample).slice(0,1200));
+    if (!r.groups.length) console.log("No matching groups");
+  }
+  return r.status === "inconclusive" ? 2 : r.status === "observed-match" ? 0 : 1;
+}
+
 export function main(args: string[]) {
   if (args.includes("--help")) { console.log(usage); return 0; }
+  if (args[0] === "review") return review(args.slice(1));
   const rig3 = args.includes("--rig3");
   args = args.filter(arg => arg !== "--rig3");
   const opts = new Map<string, string>();
   for (let i = 0; i < args.length; i += 2) {
     const k = args[i]!, v = args[i+1];
-    if (!["--stock", "--rust", "--replay", "--out"].includes(k) || opts.has(k) || !v || v.startsWith("--")) throw Error(usage);
+    if (!["--stock", "--rust", "--replay", "--out", "--clone", "--map"].includes(k) || opts.has(k) || !v || v.startsWith("--")) throw Error(usage);
     opts.set(k, v);
   }
   const stockPath = opts.get("--stock"), candidate = opts.get("--rust"), replay = opts.get("--replay");
-  if (!stockPath || !!candidate === !!replay || (rig3 && !replay)) throw Error(usage);
+  const save = opts.get("--clone");
+  if (!stockPath || [candidate,replay,save].filter(Boolean).length !== 1 || (rig3 && candidate) || (opts.has("--map") && !save)) throw Error(usage);
   const base = resolve(root, opts.get("--out") ?? "target/stock-compare");
   mkdirSync(base, { recursive: true });
   const dir = mkdtempSync(join(base, "run-"));
   console.log("Evidence directory", dir);
+  if (save) {
+    if (!statSync(resolve(root,stockPath)).isFile()) throw Error("Missing Stock trace");
+    const trace = join(dir,"server.jsonl");
+    const loop = (...argv: string[]) => {
+      const proc = Bun.spawnSync([process.execPath,join(root,"tools/rust-loop.ts"),...argv],
+        {cwd:root,stdout:"inherit",stderr:"inherit",timeout:argv[0]==="serve"?900000:30000});
+      if (proc.exitCode !== 0) throw Error("rust-loop "+argv[0]+" failed");
+    };
+    try {
+      loop("serve","--map",opts.get("--map") ?? "TheIsland","--from-save",resolve(root,save),"--trace",trace,
+        "--port","17887","--query-port","27887","--rcon-port","32887");
+      const owned = readState(root);
+      if (owned?.tracePath !== trace) throw Error("Scratch server ownership changed");
+      return compareRun(stockPath,undefined,"127.0.0.1:"+owned.ports.query,rig3,dir);
+    } finally {
+      if (readState(root)?.tracePath === trace) loop("stop");
+    }
+  }
+  return compareRun(stockPath,candidate,replay,rig3,dir);
+}
+
+function compareRun(stockPath:string, candidate:string | undefined, replay:string | undefined, rig3:boolean, dir:string) {
   const times: Record<string, number> = {};
   let replayStop: string | undefined;
   function run(stage: string, cmd: string[], allowDiff = false) {
     const start = performance.now();
-    const p = Bun.spawnSync(cmd, {cwd: root, stdout: "pipe", stderr: "pipe"});
+    const p = Bun.spawnSync(cmd, {cwd: root, stdout: "pipe", stderr: "pipe", timeout: stage === "build" ? 900000 : 300000});
     times[stage] = Math.round(performance.now() - start);
     if (stage === "replay" && p.exitCode === 1 && p.stderr.toString().match(/^gameplay: (stopped at|unresolved) request /)) {
       replayStop = p.stderr.toString().trim();
@@ -218,8 +348,11 @@ export function main(args: string[]) {
   run("build", [windows ? "cargo.exe" : "cargo", "build", "--manifest-path", "games/evolved/ark-server-net/Cargo.toml", "--profile", "fast", "--bin", "ark-wire-tool", "--target-dir", join(root, "target")]);
   function load(path: string, side: string) {
     const trace = inspectTrace(readFileSync(path, "utf8"));
-    if (!trace.coverage.datagrams) return { path, trace };
     const decoded = join(dir, side + ".decoded.jsonl");
+    if (!trace.coverage.datagrams) {
+      writeFileSync(decoded,readFileSync(path));
+      return { path: decoded, trace };
+    }
     run(side, [tool, "redecode", "--in", resolve(path), "--out", decoded]);
     const parsed = inspectTrace(readFileSync(decoded, "utf8"));
     parsed.coverage.datagrams = trace.coverage.datagrams;

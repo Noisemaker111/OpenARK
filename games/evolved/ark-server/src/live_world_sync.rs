@@ -286,6 +286,52 @@ fn is_structure_class(lower: &str) -> bool {
     crate::cdo_compiler::is_structure_class_name(lower)
 }
 
+/// Gameplay and RPC dispatch must use the same saved key, even if one
+/// hydrator filters out more actors. Reserve all saved IDs before filling
+/// holes so an earlier unsaved actor can't take a later actor's ID.
+pub(crate) fn structure_ids(world: &World, ids: &[ObjectId]) -> (HashMap<ObjectId, u32>, HashSet<ObjectId>) {
+    let mut used = HashSet::new();
+    let mut paths = HashSet::new();
+    let mut aliases = HashSet::new();
+    let mut classes = HashMap::new();
+    let mut result = HashMap::new();
+    let mut missing = Vec::new();
+    for &id in ids {
+        if !world.objects().is_active(id) {
+            continue;
+        }
+        if world.objects().kind_of(id) != Some(ObjectKind::Structure)
+            && !world.objects().class_of(id).is_some_and(|c| {
+                *classes.entry(c).or_insert_with(|| is_structure_class(&world.names().resolve(c)))
+            })
+        {
+            continue;
+        }
+        // Keep every backing record available to the lossless save writer.
+        // Only gameplay and replication collapse an identical outer/name chain.
+        // Position alone cannot establish identity (beds may share a location).
+        if let Some(path) = world.objects().full_name(id,world.names())
+            && !path.is_empty() && !paths.insert(path.to_ascii_lowercase())
+        {
+            aliases.insert(id);
+            missing.push(id);
+            continue;
+        }
+        match world.objects().get_u32(id, world.names(), "StructureID") {
+            Some(saved) if saved != 0 && used.insert(saved) => { result.insert(id, saved); }
+            _ => missing.push(id),
+        }
+    }
+    let mut next = 1u32;
+    for id in missing {
+        while !used.insert(next) {
+            next = next.checked_add(1).expect("structure ID space exhausted");
+        }
+        result.insert(id, next);
+    }
+    (result, aliases)
+}
+
 fn obj_ref_matches(world: &World, r: &SavedObjRef, target: ObjectId) -> bool {
     match r {
         SavedObjRef::Index(idx) => {
@@ -582,6 +628,7 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
     live.item_world_ids.clear();
 
     let ids: Vec<ObjectId> = world.objects().iter_ids().collect();
+    let (structure_ids, _) = structure_ids(world, &ids);
     // Status components by outer (dino -> status) for level/imprint reads.
     let mut status_by_outer: HashMap<ObjectId, ObjectId> = HashMap::new();
     for &id in &ids {
@@ -638,7 +685,7 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
         }
 
         if kind == ObjectKind::Structure || is_structure_class(&lower) {
-            let sid = id.index.saturating_add(1).max(1);
+            let Some(&sid) = structure_ids.get(&id) else { continue };
             let team = world.objects().get_i32(id, world.names(), "TargetingTeam").unwrap_or(0);
             let hp = world.objects().get_f32(id, world.names(), "Health").unwrap_or(10_000.0);
             let max_hp = world.objects().get_f32(id, world.names(), "MaxHealth").unwrap_or(hp.max(10_000.0));
