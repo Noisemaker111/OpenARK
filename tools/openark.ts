@@ -423,6 +423,7 @@ export const REGISTRY: Delegation[] = [
   { name: "vps", group: "server", blurb: "ASE cluster/host operations; no args lists every verb with an example (never raw ssh to the game host)", script: { ark: "tools/vps.ts" }, ownsFlags: true },
   { name: "ship", group: "server", blurb: "ship ASE payloads live (vps.ts ship)", script: { ark: "tools/vps.ts" }, prefix: [] },
   { name: "ram", group: "server", blurb: "server RAM audit + heap profiles", script: { ark: "tools/ram-audit.ts" } },
+  { name: "stock-compare", group: "server", blurb: "compare recorded ASE sessions or replay stock packets against a verified scratch clone", script: { ark: "../tools/stock-compare.ts" }, ownsFlags: true },
   { name: "server-ledger", group: "server", blurb: "static completeness ledger for the pure-Rust ASE server vs the true PDB denominator (338+ Server* / Client*+Multicast* RPCs, GetLifetimeReplicatedProps classes): `--json [--category <area>] [--only <MISSING_FROM_LAYOUT|NOOP_OR_DROPPED|HARDCODED_STUB|STATE_ONLY|LIVE_WIRED>]`", script: { ark: "../tools/server-ledger.ts" }, ownsFlags: true },
   { name: "diag-reports", group: "server", blurb: "opt-in client diagnostics + server crash/restart reports (--since 24h|7d, --crash, --json, --file)", script: { ark: "../tools/diag-reports.ts" } },
   // package & install

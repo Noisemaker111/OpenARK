@@ -274,7 +274,7 @@ fn replay(args: &[String]) {
     match ark_server_net::wire_proxy::replay_trace(&trace_text, server, &*file_sink) {
         Ok(stats) => {
             println!(
-                "ark-wire-tool: replayed trace into {server}; S2C bunches={} decoded={} undecoded={} decode_pct={:.2}",
+                "ark-wire-tool: replayed trace into {server}; bidirectional bunches={} decoded={} undecoded={} decode_pct={:.2}",
                 stats.total_bunches,
                 stats.decoded_bunches,
                 stats.undecoded_bunches,

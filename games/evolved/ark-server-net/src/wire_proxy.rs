@@ -1745,70 +1745,108 @@ fn parse_json_u64(line: &str, key: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-/// Replays the recorded C2S datagram stream of a `.wire.jsonl` trace against a server over
-/// loopback UDP (headless, no `ShooterGame.exe` boot), decoding the server's S2C reaction into
-/// `out` events. Sends every recorded C2S datagram verbatim in order; the send is paced at ~1 ms
-/// per datagram so even long traces finish well inside 5 seconds of wall time. Returns the
-/// decode stats gathered over the replay session.
+/// Replay one captured connection on loopback, preserving inter-packet timing. Receive
+/// during the input stream too: waiting until the end overflows the UDP receive queue.
+/// Session-specific challenges can still differ. A sent packet is not proof of a join.
 pub fn replay_trace(
     trace_text: &str,
     server: SocketAddr,
     out: &dyn WireEventSink,
 ) -> Result<DecodeStats, String> {
-    let mut datagrams: Vec<Vec<u8>> = Vec::new();
-    for line in trace_text.lines() {
-        let line = line.trim();
-        if line.is_empty() || !line.contains("\"kind\":\"datagram\"") || !line.contains("\"dir\":\"C2S\"") {
+    if !server.ip().is_loopback() {
+        return Err("wire replay requires an isolated loopback server".into());
+    }
+    let mut packets = Vec::new();
+    let mut first = None;
+    let mut end_ms = 0;
+    let mut client = None;
+    let mut original = PassiveDecoder::new();
+    original.record_datagrams = false;
+    let mut original_events = Vec::new();
+    let mut original_stats = DecodeStats::default();
+    for line in trace_text.lines().filter(|s| s.contains("\"kind\":\"datagram\"")) {
+        let t = parse_json_u64(line, "t_ms").ok_or("missing datagram time")?;
+        let offset = t.saturating_sub(*first.get_or_insert(t));
+        end_ms = end_ms.max(offset);
+        let dir = extract_json_string_field(line, "dir")
+            .and_then(|s| WireDir::from_str_tag(&s)).ok_or("invalid datagram direction")?;
+        let peer = extract_json_string_field(line, "peer");
+        let hex = extract_json_string_field(line, "hex").ok_or("missing datagram hex")?;
+        let bytes = decode_hex(&hex).ok_or("corrupt datagram hex in trace")?;
+        original_events.clear();
+        let addr = peer.as_ref().and_then(|s| s.parse().ok()).unwrap_or(server);
+        original.observe(dir, &bytes, addr, t, &mut original_stats, &mut original_events);
+        if dir == WireDir::S2C {
             continue;
         }
-        if let Some(hex) = extract_json_string_field(line, "hex") {
-            let bytes = decode_hex(&hex).ok_or_else(|| "corrupt datagram hex in trace".to_string())?;
-            datagrams.push(bytes);
+        if client.get_or_insert(peer.clone()) != &peer {
+            return Err("replay requires one client per recording".into());
         }
+        packets.push((offset, bytes, original_events.clone()));
     }
-    if datagrams.is_empty() {
-        return Err(
-            "trace contains no recorded C2S datagrams (record with datagrams enabled to replay)"
-                .to_string(),
-        );
+    if packets.is_empty() {
+        return Err("trace contains no recorded C2S datagrams".into());
     }
-    let sock = UdpSocket::bind(any_addr()).map_err(|e| format!("bind replay socket: {e}"))?;
-    sock.connect(server)
-        .map_err(|e| format!("connect replay socket to {server}: {e}"))?;
-    sock.set_nonblocking(true)
-        .map_err(|e| format!("set replay socket nonblocking: {e}"))?;
+    let sock = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    sock.connect(server).map_err(|e| e.to_string())?;
+    let peer = sock.local_addr().map_err(|e| e.to_string())?;
     let mut decoder = PassiveDecoder::new();
-    decoder.record_datagrams = false;
+    decoder.record_datagrams = true;
     let mut stats = DecodeStats::default();
-    let peer = sock.local_addr().unwrap_or_else(|_| any_addr());
-    let send_deadline = std::time::Instant::now() + Duration::from_secs(5);
-    for pkt in &datagrams {
-        let _ = sock.send(pkt);
-        std::thread::sleep(Duration::from_millis(1));
-        if std::time::Instant::now() > send_deadline {
+    let mut events = Vec::new();
+    let mut buf = [0u8; 65_536];
+    let start = std::time::Instant::now();
+    let mut pending = packets.into_iter().peekable();
+    let mut replies = 0;
+    loop {
+        let due = Duration::from_millis(pending.peek().map_or(end_ms.saturating_add(500), |p| p.0));
+        let (dir, data, addr) = if let Some(wait) = due.checked_sub(start.elapsed()).filter(|w| !w.is_zero()) {
+            sock.set_read_timeout(Some(wait)).map_err(|e| e.to_string())?;
+            match sock.recv(&mut buf) {
+                Ok(n) => {
+                    replies += 1;
+                    (WireDir::S2C, buf[..n].to_vec(), server)
+                }
+                Err(e) if would_block(&e) || e.kind() == std::io::ErrorKind::TimedOut => continue,
+                Err(e) => return Err(format!("receive replay response: {e}")),
+            }
+        } else if let Some((offset, bytes, expected)) = pending.next() {
+            // A fresh connection can assign a different class to the recorded actor channel.
+            // Decode against *both* channel maps before sending an action into the clone.
+            decoder.observe(WireDir::C2S, &bytes, peer, now_ms(), &mut stats, &mut events);
+            if !same_requests(&expected, &events) {
+                return Err(format!("input mismatch at {offset}ms: unresolved or changed RPC target; stopped before send"));
+            }
+            sock.send(&bytes).map_err(|e| format!("send replay input: {e}"))?;
+            for event in events.drain(..) {
+                out.record(&event);
+            }
+            continue;
+        } else {
             break;
+        };
+        decoder.observe(dir, &data, addr, now_ms(), &mut stats, &mut events);
+        for event in events.drain(..) {
+            out.record(&event);
         }
     }
-    // Drain whatever the server sends back within a short bounded window.
-    let drain_deadline = std::time::Instant::now() + Duration::from_millis(500);
-    let mut buf = [0u8; 65_536];
-    while std::time::Instant::now() < drain_deadline {
-        match sock.recv(&mut buf) {
-            Ok(n) => {
-                let raw = buf[..n].to_vec();
-                let mut events = Vec::new();
-                let mut st = DecodeStats::default();
-                decoder.observe(WireDir::S2C, &raw, peer, now_ms(), &mut st, &mut events);
-                stats.add(&st);
-                for ev in &events {
-                    out.record(ev);
-                }
-            }
-            Err(ref e) if would_block(e) => std::thread::sleep(Duration::from_millis(2)),
-            Err(_) => break,
-        }
+    if replies == 0 {
+        return Err("no server replies to recorded input".into());
     }
     Ok(stats)
+}
+
+fn same_requests(expected: &[WireEvent], actual: &[WireEvent]) -> bool {
+    if expected.iter().chain(actual).any(|e| e.kind == "raw_undecoded") {
+        return false;
+    }
+    fn rpcs(events: &[WireEvent]) -> impl Iterator<Item = &WireEvent> {
+        events.iter().filter(|e| e.kind == "rpc")
+    }
+    rpcs(expected).count() == rpcs(actual).count()
+        && rpcs(expected).zip(rpcs(actual)).all(|(a, b)| {
+            a.name == b.name && a.target == b.target && a.guid == b.guid && a.args == b.args
+        })
 }
 
 /// Extracts a top-level string field `"key":"…"` from one JSONL line (replay input parsing;
@@ -1865,6 +1903,20 @@ fn decode_hex(hex: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::a2s::{A2sState, parse_a2s_info};
+
+    #[test]
+    fn replay_rejects_reassigned_channels_before_sending() {
+        let mut input = WireEvent::new(0, WireDir::C2S, "rpc");
+        input.name = Some("ServerUpdateLevelVisibility".into());
+        input.target = Some("PlayerControllerBlueprint_C".into());
+        let expected = [input.clone()];
+        assert!(same_requests(&expected, &[input.clone()]));
+        assert!(!same_requests(&expected, &[]));
+        input.name = Some("ServerCallAttackTarget".into());
+        assert!(!same_requests(&expected, &[input]));
+        let unknown = WireEvent::new(0, WireDir::C2S, "raw_undecoded");
+        assert!(!same_requests(&[], &[unknown]));
+    }
 
     #[test]
     fn a2s_game_port_rewrite_only_touches_edf_port() {
