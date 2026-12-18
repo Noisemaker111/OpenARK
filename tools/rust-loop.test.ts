@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type LoopState,
+  canonicalMapName,
   copySaveIsolated,
+  copyServerExeForRun,
   defaultSavePath,
   detectContentDir,
   formatTimingSummary,
@@ -60,6 +62,48 @@ describe("CLI arg parsing", () => {
     expect(d).toEqual({ map: "TheIsland", port: 7891, queryPort: 27091, rconPort: 32391, noBuild: false, noPhysics: false, foreground: false });
     const p = parseRustLoopArgs(["serve", "--map", "Ragnarok", "--save", "s.ark", "--content", "c", "--port", "1", "--query-port=2", "--rcon-port", "3", "--no-build", "--no-physics", "--foreground"]).serve;
     expect(p).toEqual({ map: "Ragnarok", save: "s.ark", content: "c", port: 1, queryPort: 2, rconPort: 3, noBuild: true, noPhysics: true, foreground: true });
+  });
+
+  test("serve canonicalizes every cluster map spelling (Aberration->Aberration_P, Genesis2->Gen2)", () => {
+    const cases: Array<[string, string]> = [
+      ["TheIsland", "TheIsland"], ["the island", "TheIsland"],
+      ["Ragnarok", "Ragnarok"], ["ragnarok", "Ragnarok"],
+      ["Aberration", "Aberration_P"], ["aberration_p", "Aberration_P"], ["Aberration_P", "Aberration_P"],
+      ["Extinction", "Extinction"],
+      ["Genesis", "Genesis"], ["genesis part 1", "Genesis"],
+      ["Gen2", "Gen2"], ["Genesis2", "Gen2"], ["genesis2", "Gen2"],
+      ["MyCustomMap", "MyCustomMap"],
+    ];
+    for (const [input, want] of cases) {
+      expect(canonicalMapName(input)).toBe(want);
+      expect(parseRustLoopArgs(["serve", "--map", input]).serve.map).toBe(want);
+    }
+    expect(defaultSavePath("R", "Aberration")).toContain("Aberration_P.ark");
+    expect(defaultSavePath("R", "Genesis2")).toContain("Gen2.ark");
+  });
+
+  test("serve --from-save is an alias for --save (both spellings)", () => {
+    expect(parseRustLoopArgs(["serve", "--from-save", "a.ark"]).serve.save).toBe("a.ark");
+    expect(parseRustLoopArgs(["serve", "--from-save=b.ark"]).serve.save).toBe("b.ark");
+    expect(parseRustLoopArgs(["serve", "--save", "c.ark"]).serve.save).toBe("c.ark");
+  });
+
+  test("copyServerExeForRun retries EBUSY (Windows exe lock after stop) then succeeds", async () => {
+    let attempts = 0;
+    const flaky = () => {
+      attempts++;
+      if (attempts < 3) { const e = new Error("locked") as NodeJS.ErrnoException; e.code = "EBUSY"; throw e; }
+    };
+    const n = await copyServerExeForRun("src", "dest", flaky, async () => {}, 5, 1);
+    expect(n).toBe(3);
+    expect(attempts).toBe(3);
+    // Non-lock errors surface immediately; persistent locks surface after the budget.
+    const enoent = () => { const e = new Error("gone") as NodeJS.ErrnoException; e.code = "ENOENT"; throw e; };
+    await expect(copyServerExeForRun("src", "dest", enoent, async () => {}, 5, 1)).rejects.toThrow(/gone/);
+    let lockedAttempts = 0;
+    const alwaysLocked = () => { lockedAttempts++; const e = new Error("locked") as NodeJS.ErrnoException; e.code = "EBUSY"; throw e; };
+    await expect(copyServerExeForRun("src", "dest", alwaysLocked, async () => {}, 3, 1)).rejects.toThrow(/locked/);
+    expect(lockedAttempts).toBe(3);
   });
 
   test("serve rejects invalid ports and unknown flags", () => {

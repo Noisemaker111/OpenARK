@@ -379,6 +379,22 @@ fn cli_parses_standby_parity_and_navmesh_flags() {
 }
 
 #[test]
+fn cli_map_aliases_resolve_to_the_same_ue_map_path_as_the_package_name() {
+    // Display names players/tools use (`Aberration`, `Genesis2`) must advertise
+    // the same Welcome travel URL as the server package names (`Aberration_P`,
+    // `Gen2`) — ark-server-abi maps.rs is the ground-truth table.
+    for (input, want) in [
+        ("Aberration?listen", "/Game/Maps/Aberration/Aberration_P"),
+        ("Aberration_P?listen", "/Game/Maps/Aberration/Aberration_P"),
+        ("Genesis2?listen", "/Game/Maps/Genesis2/Gen2"),
+        ("Gen2?listen", "/Game/Maps/Genesis2/Gen2"),
+    ] {
+        let cfg = LaunchConfig::parse_args([input]).expect("parse map alias");
+        assert_eq!(cfg.ue_map_path(), want, "{input}");
+    }
+}
+
+#[test]
 fn ark_native_host_executes_bp_singleton_and_flushes_pending_kill() {
     let mut world = World::new();
     let mut physics = PhysicsWorld::empty_with_fallback_floor(0.0);
