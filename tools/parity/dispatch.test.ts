@@ -25,6 +25,8 @@ test("the Island spawn failure yields separate, reusable read-only contracts", (
     expect(task).toContain("stock 7.45, Rust 4.36");
     expect(task).toContain("No edits, builds, rigs or live runs");
     expect(task).toContain("e68272bc");
+    expect(task).not.toContain("case.json");
+    expect(task).toContain("120 words");
   }
   report.verdict.metrics.push({ phase: "route", metric: "dinos_end", a: 100, b: 0, ok: false });
   report.verdict.failed_count++;

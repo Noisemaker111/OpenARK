@@ -33,7 +33,7 @@ export function planReplay(text: string, file: string) {
   // describe the same root cause. Replan from the next integrated measurement.
   const m = explain({ metrics: v.metrics, problems: [] }).groups[0]!.metrics[0]!;
   const id = [report.run_id, report.map, m.phase, m.metric].join("/");
-  const inputs = `${file} (run ${report.run_id}, ${report.map}, revision ${report.commit}); ${m.phase} ${m.metric}, stock ${m.a}, Rust ${m.b}, allowed ±${m.band}.`;
+  const inputs = `Use the inline measurement and source only (run ${report.run_id}, ${report.map}, revision ${report.commit}); ${m.phase} ${m.metric}, stock ${m.a}, Rust ${m.b}, allowed ±${m.band}.`;
   const probe = (key: string, goal: string, scope: string, proof: string) => ({
     id: id + "/" + key,
     role: "research",
@@ -42,7 +42,7 @@ export function planReplay(text: string, file: string) {
       "Inputs: " + inputs,
       "Ownership: " + scope + " Read only. No edits, builds, rigs or live runs.",
       "Proof: " + proof + " Cite the source location or trace row and one observation that would disprove your conclusion.",
-      "Stop: Return one finding or the exact missing input. Stop before a second hypothesis, changing scope or rerunning the game.",
+      "Stop: Return one finding or blocker in at most 120 words, including proof and uncertainty. Stop before a second hypothesis, changing scope or rerunning the game.",
     ].join("\n"),
   });
   const tasks = [
@@ -59,7 +59,7 @@ export function planReplay(text: string, file: string) {
       "Work through a lost and replaced dinosaur with unchanged population. Show both counters."));
   }
   return {
-    state: "investigate", focus: id, remainingFailures: failed - 1, tasks,
+    state: "investigate", sourceReport: file, focus: id, remainingFailures: failed - 1, tasks,
     lead: "Reconcile evidence first. Assign one writer per fix. Verify the regression, then replay the integrated build once against the same save, seed and route. Check every metric before replanning.",
   };
 }
