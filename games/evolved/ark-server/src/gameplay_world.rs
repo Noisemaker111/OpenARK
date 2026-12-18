@@ -5377,6 +5377,7 @@ impl GameplayWorld {
         self.active_crates.extend(adopted_crates);
 
         self.cooked_npc_zones.clear();
+        // DEAD-END: round-robin alone with radius-estimated deficits yielded 60.77 vs 7.45 births/min (+211 dinos). Verify zone membership first.
         self.next_non_bee_refill_world_time = now + 82.0;
         self.death_reconcile_accum_s = 0.0;
         let mut general_idx = 0usize;
