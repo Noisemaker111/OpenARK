@@ -28,8 +28,12 @@ export const TARGETS = {
   client: { exe: "ShooterGame.exe", pdb: "ShooterGame.pdb" },
 } as const;
 export type Target = keyof typeof TARGETS;
-/** RAM the job asks `compute` for: analysis peaked at 27.2 GB Java RSS (OOM exit 137 on 32 GB when parallel C++ decompile workers spawned), so ask for 48+ GB. */
-export const NEED = "cpu:48g";
+/** RAM the job asks `compute` for. Analysis peaked at 27.2 GB Java RSS (OOM exit 137 on 32 GB when
+ * parallel C++ decompile workers spawned), so 48+ GB is the floor; asking past 64 GB skips the 4-core
+ * Colab high-RAM session and lands on a 16-core box (GCP e2-highmem-16): the switch-table analysis and
+ * the whole C export run on Ghidra's parallel decompiler, so cores are the wall time.
+ * Measured server run (Dec 15): analysis 4023 s (switch analysis 1349 s of it), export 2918 s. */
+export const NEED = "cpu:72g";
 
 /** One `index.tsv` row (tools/decompile/ExportDecompiled.java). */
 export type Row = { name: string; address: string; file: string; line: number; lines: number; signature: string };
@@ -49,9 +53,10 @@ export function find(rows: Row[], query: string): Row[] {
   return rows.filter((r) => r.name.toLowerCase().includes(q));
 }
 
-/** The `compute` command line for a target, run in the engine repo. */
+/** The `compute` command line for a target, run in the engine repo. run.sh finds the exe under job/in:
+ * an exe name in the args (ShooterGame.exe) made compute pin the Linux job to Windows (Dec 18). */
 export function jobArgs(target: Target): string[] {
-  return ["--need", NEED, "--out", `decompile/${target}/**`, "bash", "job/run.sh", target, TARGETS[target].exe];
+  return ["--need", NEED, "--out", `decompile/${target}/**`, "bash", "job/run.sh", target];
 }
 
 /** Ghidra on this PC (same version as tools/decompile/run.sh), for single functions from the kept project. */
