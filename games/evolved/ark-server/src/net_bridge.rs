@@ -5344,7 +5344,7 @@ impl NetworkRuntime {
             };
             if let Some(a) = self.udp.net.actors.get_mut(&actor_guid) {
                 a.meta.always_relevant = true;
-                a.meta.net_priority = 3.0;
+                a.meta.net_priority = 8.0;
             }
             for (comp_name, words) in harvested_comps {
                 if let Ok(sub_guid) = self.udp.net.attach_subobject(
@@ -5370,9 +5370,15 @@ impl NetworkRuntime {
         }
     }
 
-    /// Replicates every active map-wide supply crate (`SupplyCrate_Level*_C`) as
-    /// `bAlwaysRelevant` with `PrimalStructureItemContainer_SupplyCrate` layout so beacon
-    /// beams descend across the island identically to Stock C++.
+    /// Replicates every active map-wide sky supply crate (`SupplyCrateBaseBP_C`,
+    /// `!ac.instantaneous`) as `bAlwaysRelevant` with `PrimalStructureItemContainer_SupplyCrate`
+    /// layout so beacon beams descend across the island identically to Stock C++.
+    ///
+    /// Instantaneous cave/artifact crates (`ac.instantaneous`, `SupplyCrateBaseBP_Instantaneous_C`)
+    /// inherit directly from C++ `APrimalStructureItemContainer_SupplyCrate` without
+    /// `SupplyCrateBaseBP_C`'s Blueprint variable `LastMatineeUpdatedActorLocation` (handle 79)
+    /// and are not map-wide relevant — they replicate within normal relevancy distance via the
+    /// regular structure path using `PrimalStructureItemContainer`.
     fn sync_active_supply_crates(
         &mut self,
         world: &World,
@@ -5380,13 +5386,24 @@ impl NetworkRuntime {
     ) -> HashSet<ObjectId> {
         let mut active_ids = HashSet::with_capacity(gameplay.active_crates.len());
         for ac in &gameplay.active_crates {
-            if !world.objects().is_active(ac.id) {
+            if ac.instantaneous || !world.objects().is_active(ac.id) {
+                continue;
+            }
+            let Some(cls_ref) = world.objects().class_of(ac.id) else {
+                continue;
+            };
+            let cls_name = world.names().resolve(cls_ref);
+            // Only `SupplyCrate_Level*` sky beacons inherit `SupplyCrateBaseBP_C` (which adds
+            // Blueprint replicated property `LastMatineeUpdatedActorLocation` at handle 79 and is
+            // map-wide `bAlwaysRelevant`); cave/ocean/artifact crates inherit
+            // `SupplyCrateBaseBP_Instantaneous_C` (max handle 78) and stay local-relevancy.
+            if !cls_name.starts_with("SupplyCrate_Level") {
                 continue;
             }
             let Some(loc) = world.objects().location_of(ac.id) else {
                 continue;
             };
-            let descending = !ac.instantaneous && loc[2] > ac.ground_z + 10.0;
+            let descending = loc[2] > ac.ground_z + 10.0;
             let vel = if descending {
                 [0.0, 0.0, -360.0]
             } else {
@@ -5402,10 +5419,6 @@ impl NetworkRuntime {
                 );
                 continue;
             }
-            let Some(cls_ref) = world.objects().class_of(ac.id) else {
-                continue;
-            };
-            let cls_name = world.names().resolve(cls_ref);
             let Some(arch_guid) = self.resolve_blueprint_archetype(&cls_name) else {
                 continue;
             };
