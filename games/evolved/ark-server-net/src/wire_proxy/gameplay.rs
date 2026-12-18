@@ -152,8 +152,10 @@ impl World {
         let old = dest.previous_weapon?;
         let retiring = live.objects.get(&old)?;
         (source.class == dest.class && src.class == retiring.class
-            && src.keys.get("Owner") == Some(&WireValue::Guid(original_pawn))
-            && retiring.keys.get("Owner") == Some(&WireValue::Guid(pawn))
+            // Both pawn links are explicit even when the weapon layout failed to
+            // decode. A decoded Owner may veto those links, never override them.
+            && src.keys.get("Owner").is_none_or(|v| *v == WireValue::Guid(original_pawn))
+            && retiring.keys.get("Owner").is_none_or(|v| *v == WireValue::Guid(pawn))
             && retiring.channel.is_some() && retiring.component.is_none()).then_some(old)
     }
 
@@ -861,6 +863,12 @@ mod tests {
         assert_eq!(src.resolve_request(44, &dst, 44, "ServerStopFire"), Some(88));
         assert_eq!(src.resolve_request(44, &dst, 44, "ServerStartFire"), None);
         assert_eq!(src.resolve_request(44, &dst, 99, "ServerStopFire"), None);
+        // Metal pick: neither initial weapon layout decoded, but both pawn
+        // CurrentWeapon deltas did. Only the previous channel can receive stop.
+        src.objects.get_mut(&44).unwrap().keys.remove("Owner");
+        dst.objects.get_mut(&88).unwrap().keys.remove("Owner");
+        assert_eq!(src.resolve_request(44, &dst, 44, "ServerStopFire"), Some(88));
+        assert_eq!(src.resolve_request(44, &dst, 44, "ServerStartFire"), None);
         dst.objects.get_mut(&88).unwrap().keys.insert("Owner".into(), WireValue::Guid(13));
         assert_eq!(src.resolve_request(44, &dst, 44, "ServerStopFire"), None);
         actor(&mut dst, 92, "WeapFists_C", 17);
