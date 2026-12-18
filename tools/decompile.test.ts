@@ -38,8 +38,23 @@ describe("openark decompile", () => {
     expect(printSource("client", "UNetDriver::TickFlush", engine)).toBe(1);
   });
 
+  test("rejects absent target inputs before starting Ghidra", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "decompile-inputs-"));
+    writeFileSync(join(cwd, "run.sh"), readFileSync(join(ROOT, "tools/decompile/run.sh"), "utf8").replaceAll("\r\n", "\n"));
+    mkdirSync(join(cwd, "in"));
+    writeFileSync(join(cwd, "in", "ShooterGame.exe"), "client");
+    for (const [target, expected] of [["client", "ShooterGame.pdb"], ["server", "ShooterGameServer.exe"], ["other", "invalid target"]] as const) {
+      const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
+      const p = Bun.spawnSync([bash, "run.sh", target], { cwd });
+      expect(p.exitCode).toBe(target === "other" ? 2 : 1);
+      expect(p.stderr.toString()).toContain(expected);
+    }
+  });
+
   test("the job asks compute for its RAM and brings back only its target's decompile", () => {
-    expect(jobArgs("server")).toEqual(["--need", NEED, "--out", "decompile/server/**", "bash", "job/run.sh", "server", "ShooterGameServer.exe"]);
+    expect(jobArgs("server")).toEqual(["--need", NEED, "--out", "decompile/server/**", "bash", "job/run.sh", "server"]);
+    // No exe name in the args: compute's OS guess pins any line naming ShooterGame.exe to Windows.
+    expect(jobArgs("client").some((a) => /\.exe$/i.test(a))).toBe(false);
     const run = readFileSync(join(ROOT, "tools", "decompile", "run.sh"), "utf8");
     // Ghidra 12.2 needs Java 25; the script fetches one when the machine has none.
     expect(run).toContain("temurin25-binaries");

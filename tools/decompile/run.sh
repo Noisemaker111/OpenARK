@@ -5,8 +5,17 @@
 # Ghidra and a JDK come from their GitHub releases into ~/.cache/openark-decompile, once per machine.
 set -euo pipefail
 target="${1:?target (server|client)}"
-exe="${2:?exe file name under job/in}"
 here="$(cd "$(dirname "$0")" && pwd)"
+# The exe name is found here, not passed on the command line: a game exe name as an argument
+# (ShooterGame.exe) makes compute's OS guess pin the job to Windows, though Ghidra only reads it.
+case "$target" in
+  client) exe=ShooterGame.exe ;;
+  server) exe=ShooterGameServer.exe ;;
+  *) echo "decompile: invalid target $target" >&2; exit 2 ;;
+esac
+for input in "$exe" "${exe%.exe}.pdb"; do
+  [ -s "$here/in/$input" ] || { echo "decompile: missing or empty $input" >&2; exit 1; }
+done
 repo="$(cd "$here/.." && pwd)"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/openark-decompile"
 ghidra_ver=12.2
