@@ -684,6 +684,7 @@ pub fn melee_in_arc(
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProjectileState {
     pub id: u64,
+    pub owner: u64,
     pub pos: Vec3,
     pub vel_cm_s: Vec3,
     pub gravity_scale: f32,
@@ -711,6 +712,7 @@ impl ProjectileState {
         let unit = Vec3::new(direction.x / len, direction.y / len, direction.z / len);
         Self {
             id,
+            owner: 0,
             pos: origin,
             vel_cm_s: Vec3::new(
                 unit.x * speed_cm_s,
@@ -725,6 +727,11 @@ impl ProjectileState {
             max_lifetime_secs: 10.0,
             alive: true,
         }
+    }
+
+    pub fn with_owner(mut self, owner: u64) -> Self {
+        self.owner = owner;
+        self
     }
 
     /// Advances one step; returns the previous position for segment tests.

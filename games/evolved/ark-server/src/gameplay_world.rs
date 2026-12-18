@@ -917,6 +917,8 @@ pub struct GameplayWorld {
     pub next_live_structure_id: StructureId,
     /// Monotonic counter for newly created tribe IDs (`>= 1_000_000_001`).
     pub next_tribe_id: i32,
+    /// Unconscious wild dino taming progress (`dino_oid -> (progress 0.0..=1.0, tamer_cid)`).
+    pub taming_progress: HashMap<ObjectId, (f32, u32)>,
     /// Tribe & alliance registry populated from `.arktribe` files.
     pub tribes: TribeRegistry,
     /// Loaded `.arkprofile` player profiles keyed by SteamID string (or filename stem).
@@ -1021,6 +1023,7 @@ impl GameplayWorld {
             next_live_item_id: 100_001,
             next_live_structure_id: 500_001,
             next_tribe_id: 1_000_000_001,
+            taming_progress: HashMap::new(),
             tribes: TribeRegistry::new(),
             profiles: HashMap::new(),
             tribe_files: HashMap::new(),

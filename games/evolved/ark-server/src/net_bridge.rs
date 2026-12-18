@@ -6133,6 +6133,74 @@ impl NetworkRuntime {
             "AttachmentReplication.AttachParent",
             PropValue::Object(dino_guid),
         );
+        // Transfer PlayerController possession & view target onto the ridden dino so
+        // WASD/jump/attack drive the dino immediately (mirrored by `apply_dino_dismount`).
+        self.udp
+            .net
+            .set_actor_property(g.player_controller, "Pawn", PropValue::Object(dino_guid));
+        let default_transition = PropValue::Struct(vec![
+            PropValue::Float(0.0),
+            PropValue::Byte(0),
+            PropValue::Float(0.0),
+            PropValue::Bool(false),
+        ]);
+        let _ = self.udp.net.send_client_rpc(
+            connection_id,
+            g.player_controller,
+            "ClientSetViewTarget",
+            &[PropValue::Object(dino_guid), default_transition],
+        );
+        let _ = self.udp.net.send_client_rpc(
+            connection_id,
+            g.player_controller,
+            "ClientRestart",
+            &[PropValue::Object(dino_guid)],
+        );
+    }
+
+    /// Immediately updates a replicated dino's live properties (`Health`, `Torpor`,
+    /// `bIsSleeping`, `bIsDead`, `TargetingTeam`, `TameProgress`, and status subobject)
+    /// and replicates them to all joined clients on this tick.
+    pub fn sync_dino_state_immediate(
+        &mut self,
+        world: &World,
+        gameplay: &crate::gameplay_world::GameplayWorld,
+        id: ObjectId,
+        tame_progress: Option<f32>,
+        now_secs: f64,
+    ) {
+        let Some(&guid) = self.world_to_net_guid.get(&id) else {
+            return;
+        };
+        let found_status = find_actor_status_subobject(world, id);
+        let wire_state = self.sync_dino_live_props(world, gameplay, id, guid, found_status.as_ref());
+        if let Some(tp) = tame_progress {
+            let req = 100.0f32;
+            self.udp
+                .net
+                .set_actor_property(guid, "RequiredTameAffinity", PropValue::Float(req));
+            self.udp.net.set_actor_property(
+                guid,
+                "CurrentTameAffinity",
+                PropValue::Float(tp.clamp(0.0, 1.0) * req),
+            );
+        }
+        let cls_name = world
+            .objects()
+            .class_of(id)
+            .map(|r| world.names().resolve(r))
+            .unwrap_or_default();
+        self.sync_dino_status_subobject_for_actor(
+            id,
+            guid,
+            &cls_name,
+            found_status.as_ref(),
+            &wire_state,
+        );
+        let cids: Vec<u32> = self.player_guids.keys().copied().collect();
+        for cid in cids {
+            let _ = self.udp.net.replicate_actor_for_client(cid, guid, now_secs);
+        }
     }
 
     /// Replicates dismounting `connection_id` from `dino_guid`.
