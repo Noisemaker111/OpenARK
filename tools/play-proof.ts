@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+// 4thwall check: this PC — drives this PC's rig ARK clients and local scratch servers; compute must never move it.
 // play-proof.ts — Hard fail-red Playability Gate: durable, event-driven live play proof
 // via OpenARK.exe. Every gate below either passes on the game's own facts (agent state +
 // ark-render.log) or records a failure and the process exits 1 — there is no soft/diag

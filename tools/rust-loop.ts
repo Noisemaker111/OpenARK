@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+// 4thwall check: this PC — drives this PC's rig ARK clients and local scratch servers; compute must never move it.
 // rust-loop — 1-minute local fast-loop CLI for the pure-Rust ark-server (`bun.exe tools/openark.ts rust-loop`).
 //
 // Every subcommand measures wall-clock time per step and prints a crisp 1-line timing summary.
