@@ -103,12 +103,9 @@ impl Vm {
                 frame.out_parms.insert(p.name.to_ascii_lowercase(), lval.clone());
             }
         }
-        // Initialize declared locals to default zero values when not already bound.
-        for loc in &func.locals {
-            if frame.get_local(&loc.name).is_none() {
-                frame.set_local(&loc.name, default_value_for_prop_class(&loc.prop_class));
-            }
-        }
+        // Blueprint graphs declare temporaries for every branch. Initialize each
+        // before its address first escapes instead of scanning the frame twice
+        // for every unused declaration on each invocation.
         frames.push(frame);
         let depth = frames.len() - 1;
 
@@ -147,7 +144,7 @@ impl Vm {
             }
         };
 
-        let finished = frames.pop().expect("frame pushed");
+        let mut finished = frames.pop().expect("frame pushed");
         run_result?;
 
         // Collect out parameters & write back into `args` slice for top-level callers.
@@ -168,9 +165,11 @@ impl Vm {
         // If `EX_Return` had `EX_Nothing` but a `CPF_ReturnParm` local was assigned, surface it.
         if matches!(return_value, Value::None)
             && let Some(rp) = func.params.iter().find(|p| p.is_return())
-            && let Some(v) = finished.get_local(&rp.name)
         {
-            return_value = v.clone();
+            bind_local_default(&mut finished, func, &rp.name);
+            if let Some(v) = finished.get_local(&rp.name) {
+                return_value = v.clone();
+            }
         }
         Ok((return_value, out_params))
     }
@@ -320,6 +319,7 @@ impl Vm {
             // --- Variables & LValues ---
             Opcode::LocalVariable => {
                 let sym = arg_sym(expr, 0, op.name())?;
+                bind_local_default(&mut frames[depth], func, &sym.name);
                 let lval = LValue::Local { frame_depth: depth, name: sym.name.clone() };
                 frames[depth].most_recent_lvalue = Some(lval.clone());
                 read_lvalue(frames, host, &lval)
@@ -327,6 +327,7 @@ impl Vm {
 
             Opcode::LocalOutVariable => {
                 let sym = arg_sym(expr, 0, op.name())?;
+                bind_local_default(&mut frames[depth], func, &sym.name);
                 let lval = frames[depth]
                     .get_out_lvalue(&sym.name)
                     .cloned()
@@ -938,6 +939,14 @@ fn build_struct_value<H: VmHost + ?Sized>(host: &H, struct_name: &str, vals: Vec
         }
     }
     Value::Struct { type_name: struct_name.to_string(), fields }
+}
+
+fn bind_local_default(frame: &mut Frame, func: &CompiledFunction, name: &str) {
+    if !func.locals.is_empty() && frame.get_local(name).is_none()
+        && let Some(loc) = func.locals.iter().find(|loc| loc.name.eq_ignore_ascii_case(name))
+    {
+        frame.set_local(&loc.name, default_value_for_prop_class(&loc.prop_class));
+    }
 }
 
 fn default_value_for_prop_class(prop_class: &str) -> Value {

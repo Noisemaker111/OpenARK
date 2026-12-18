@@ -1747,3 +1747,21 @@ fn decompile_parity_kismet_string_empty_bounds_utf8_split_replace_and_c_parse() 
     assert_eq!(vm.call_by_name(&mut host, obj, "Conv_StringToFloat", &mut [Value::Str("  -1.25e2 tail".into())]).unwrap().return_value, Value::Float(-125.0));
     assert_eq!(vm.call_by_name(&mut host, obj, "Conv_StringToFloat", &mut [Value::Str("1e".into())]).unwrap().return_value, Value::Float(1.0));
 }
+
+#[test]
+fn local_defaults_survive_case_aliases_return_fallback_and_parameter_shadowing() {
+    let mut host = MemoryHost::new();
+    let obj = host.spawn_object("Counter", "Actor");
+    let vm = Vm::new();
+    for op in [Opcode::LocalVariable, Opcode::LocalOutVariable, Opcode::Nothing] {
+        let expr = if op == Opcode::Nothing { e(op, vec![]) } else { e(op, vec![Arg::Obj(1)]) };
+        let mut f = roundtrip_and_compile(
+            "Test", "Actor", vec![param("result", "IntProperty", CPF_PARM | CPF_RETURN_PARM)],
+            vec![param("Result", "IntProperty", 0), param("RESULT", "BoolProperty", 0)],
+            vec![e(Opcode::Return, vec![Arg::Expr(expr)])], &[(1, SymbolRef::named("rEsUlT"))], &[],
+        );
+        assert_eq!(vm.exec_function(&mut host, obj, &f, &mut []).unwrap().return_value, Value::Int(0));
+        f.params.push(param("RESult", "IntProperty", CPF_PARM));
+        assert_eq!(vm.exec_function(&mut host, obj, &f, &mut [Value::Int(7)]).unwrap().return_value, Value::Int(7));
+    }
+}
