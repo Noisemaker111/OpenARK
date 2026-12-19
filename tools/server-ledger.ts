@@ -459,13 +459,21 @@ export function extractPendingRpcLiveNames(netBridgeSrc: string, runtimeSrc: str
       .map((m) => m[1] as string)
       .filter((v) => v !== "StockServerRpc");
     if (!variants.length) continue;
-    const usesArgs = /\bargs\.(?:first|get|iter|len)\b|\bargs\[|match\s+args|match\s*\([^)]*\bargs\b|\]\s*=\s*args\b/.test(call);
+    const usesArgs = /\bargs\.(?:first|get|iter|len)\b|\bargs\[|match\s+args|match\s*\([^)]*\bargs\b|\]\s*=\s*args\b|\barg_i32_at\(args,/.test(call);
     if (!usesArgs) continue;
     const set = byName.get(name) ?? new Set<string>();
     for (const v of variants) set.add(v);
     byName.set(name, set);
   }
   if (!byName.size) return new Set();
+  // A pending adjustment alone is only state. Trace it through the batch
+  // that dispatches the request, consumes that value and sends the reply.
+  const batch = extractFnBody(runtimeSrc, "process_rpc_batch") ?? "";
+  const send = extractFnBody(runtimeSrc, "send") ?? "";
+  const sendsAdjustment = /self\.process_rpc_batch\(pending_rpcs,/.test(runtimeSrc) &&
+    /self\.dispatch_pending_rpc\([\s\S]*?Some\(reply\)\s*=\s*\w+\.prediction\.pending_adjustment\.take\(\)[^{]*\{\s*send\(net,[^;]*,\s*reply\)/.test(batch) &&
+    /match\s+reply\s*\{/.test(send) && /\.send_subobject_client_rpc\(/.test(send);
+  const respawn = extractFnBody(runtimeSrc, "respawn_survivor") ?? "";
   // variant -> runtime arm body emits outbound?
   const armOutbound = new Map<string, boolean>();
   for (const m of runtimeSrc.matchAll(/PendingRpc::([A-Za-z0-9_]+)(?:\s*\{[^}]*\})?\s*(?:\|[^=]*)?=>\s*\{/g)) {
@@ -473,7 +481,9 @@ export function extractPendingRpcLiveNames(netBridgeSrc: string, runtimeSrc: str
     const braceIdx = runtimeSrc.indexOf("{", (m.index ?? 0) + m[0].length - 1);
     if (braceIdx === -1) continue;
     const body = extractBalanced(runtimeSrc, braceIdx) ?? "";
-    if (OUTBOUND_TOKENS_RE.test(body)) armOutbound.set(variant, true);
+    if (OUTBOUND_TOKENS_RE.test(body) ||
+        (sendsAdjustment && /\.prediction\.pending_adjustment\s*=\s*(?:Some\(|ack\b)/.test(body)) ||
+        (/self\.respawn_survivor\(/.test(body) && OUTBOUND_TOKENS_RE.test(respawn))) armOutbound.set(variant, true);
     else if (!armOutbound.has(variant)) armOutbound.set(variant, false);
   }
   const live = new Set<string>();
@@ -603,7 +613,7 @@ export function classifyRpc(cls: string, name: string, ctx: ClassifyContext): Rp
   if (ctx.pendingRpcLive.has(name)) {
     return done("LIVE_WIRED", [
       "net_bridge.rs RpcRouter registration extracts wire args and queues a typed PendingRpc",
-      "runtime.rs PendingRpc arm emits outbound client RPC / replicated property updates (send_stock_client_rpc / set_actor_property / replication)",
+      "Runtime dispatch reaches an outbound client RPC or replication update directly or through its reply handler",
     ]);
   }
 
@@ -680,7 +690,9 @@ const LITERAL_PROP_RE = /PropValue::(Float|Int32|UInt32|Int64|UInt16|Int16|Bool|
 
 /** Strip a trailing `#[cfg(test)]` module (attach/write sites in tests are not live evidence). */
 export function stripTestModule(text: string): string {
-  const idx = text.search(/\n#\[cfg\(test\)\]/);
+  // An external test module has no body here. Its declaration may precede
+  // the entire production implementation, including replicated properties.
+  const idx = text.search(/^#\[cfg\(test\)\](?!\s*mod\s+\w+\s*;)/m);
   return idx === -1 ? text : text.slice(0, idx);
 }
 
@@ -1157,7 +1169,10 @@ export function buildLedger(opts: { usePdb?: boolean } = {}): Ledger {
     .filter(m => bridge.includes(m[1] + "::register("))
     .map(m => readFileSync(join(SERVER_SRC, "net_bridge", m[1] + ".rs"), "utf8"));
   const netBridgeSrc = [bridge, ...modules].join("\n");
-  const runtimeSrc = serverFiles.find((f) => f.file.endsWith("runtime.rs"))?.text ?? "";
+  const runtime = serverFiles.find((f) => f.file.endsWith("runtime.rs"))?.text ?? "";
+  const replyModules = ["movement_replies", "respawn"].filter(name => runtime.includes(`mod ${name};`));
+  const runtimeSrc = [runtime, ...replyModules.map(name =>
+    readFileSync(join(SERVER_SRC, "runtime", name + ".rs"), "utf8"))].join("\n");
 
   const pdb = opts.usePdb === false ? null : scanPdbDenominator();
   return buildLedgerFromInputs(

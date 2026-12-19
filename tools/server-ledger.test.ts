@@ -226,6 +226,23 @@ describe("server-ledger synthetic classification", () => {
     expect(extractPendingRpcLiveNames("", SYNTH_RUNTIME).size).toBe(0);
   });
 
+  test("deferred replies need the live batch, pending value and actual send", () => {
+    const src = `
+      self.process_rpc_batch(pending_rpcs, now)?;
+      PendingRpc::ServerWidgetChat { text } => { p.prediction.pending_adjustment = Some(text); }
+      fn process_rpc_batch() {
+        self.dispatch_pending_rpc(rpc, now)?;
+        if let Some(reply) = player.prediction.pending_adjustment.take() {
+          send(net, cid, actor, component, reply);
+        }
+      }
+      fn send() { match reply { Ack => net.send_subobject_client_rpc(actor, component) } }`;
+    const traced = (s:string) => extractPendingRpcLiveNames(SYNTH_NET_BRIDGE, s).has("ServerWidgetChat");
+    expect(traced(src)).toBe(true);
+    for (const token of ["self.process_rpc_batch", "Some(text)", "take()", "send(net", "send_subobject_client_rpc"])
+      expect(traced(src.replace(token, "removed"))).toBe(false);
+  });
+
   test("LIVE_WIRED via world-tools evidence only when arm mutates+emits and runtime helper sends; silent arm stays dropped", () => {
     const wtCtx = synthCtx(["ServerWidgetHonk", "ServerWidgetSilent"], SYNTH_WORLD_TOOLS, SYNTH_RUNTIME_WT);
     const handlers = extractWorldToolsHandlers(SYNTH_WORLD_TOOLS);
@@ -288,6 +305,16 @@ describe("server-ledger synthetic classification", () => {
     expect(arms.get("Inventory")?.pushesOutbound).toBe(true);
     expect(arms.get("Other")?.body.trim().startsWith("0,")).toBe(true);
     expect(extractPreDispatchNames(SYNTH_NET_BRIDGE).has("ServerRequestMySpawnPoints")).toBe(true);
+  });
+
+  test("external test module declarations do not hide later production writes", () => {
+    const writes = scanPropWrites([{file:"bridge.rs",text:[
+      "#[cfg(test)]", "mod separate_tests;",
+      'net.set_actor_property(g, "Health", hp);',
+      "#[cfg(test)]", 'mod tests { net.set_actor_property(g, "Fake", hp); }',
+    ].join("\n")}]);
+    expect(writes.get("Health")?.dynamic).toBe(1);
+    expect(writes.has("Fake")).toBe(false);
   });
 
   test("prop writes: dynamic vs constant-only, test-module sites excluded", () => {
