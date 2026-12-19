@@ -6061,6 +6061,11 @@ impl NetworkRuntime {
                 // the authoritative `World` save object first so live/normalized overrides
                 // below (`TargetingTeam`, `bIsSleeping`, torpor, health) always take precedence.
                 self.udp.net.seed_actor_flags(guid, true, true);
+                if let Some(cooked) = gameplay.cdos.compile_species(&cls_name)
+                    && let Some(actor) = self.udp.net.actors.get_mut(&guid)
+                {
+                    actor.seed_taming_eligibility(cooked.b_can_be_tamed);
+                }
                 let _ = crate::schema_sync::sync_dino_and_status_from_world(
                     &mut self.udp.net,
                     world,
@@ -6341,6 +6346,14 @@ impl NetworkRuntime {
         }
         if removed || self.world_to_net_guid.len() != registered_before {
             self.saved_refs.refresh(&mut self.udp.net, &self.world_to_net_guid);
+        }
+        // The save's double only changes on flush. Keep the live value for
+        // both existing structures and the first send on a new dino channel.
+        // RepLayout retains the dino's COND_InitialOnly rule per connection.
+        for (&id, &guid) in &self.world_to_net_guid {
+            if let Some(time) = gameplay.last_in_ally_range_time(id) {
+                self.udp.net.set_actor_property(guid, "LastInAllyRangeTime", PropValue::Double(time));
+            }
         }
         if spawned_dinos_this_pass > 0 || !unresolved_dino_classes.is_empty() {
             eprintln!(

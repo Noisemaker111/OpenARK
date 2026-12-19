@@ -55,6 +55,8 @@ pub const SYSCALL_GOT: usize = 0x5824780;
 /// `SendTo` (`readelf -r ShooterGameServer`; lazy binding, no RELRO, so the slots are writable).
 pub const RECVFROM_GOT: usize = 0x5824c18;
 pub const SENDTO_GOT: usize = 0x5824960;
+/// Linux ASE game transport also sends scatter/gather UDP messages (readelf -rW, sendmsg@GLIBC_2.2.5).
+pub const SENDMSG_GOT: usize = 0x5824d50;
 /// `UNetDriver::TickFlush(float)` (pdbscan MAP EXACT via `UIpNetDriver` vtable[82]): every connection's
 /// `LowLevelSend` for the frame happens inside it.
 pub const NET_DRIVER_TICK_FLUSH: usize = 0x2733500;

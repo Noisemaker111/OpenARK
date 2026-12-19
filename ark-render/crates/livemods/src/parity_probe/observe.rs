@@ -70,7 +70,15 @@ fn state(actor: &Actor) -> Value {
         return Value::Null;
     }
     let mut row = json!({"pos":actor_location_arr(a), "stasis":is_stasised(a)});
+    row["ally"] = json!(get::<f64>(a, "LastInAllyRangeTime"));
+    row["team"] = json!(get::<i32>(a, "TargetingTeam"));
+    row["damageable"] = json!(get_bool(a, "bCanBeDamaged"));
     if actor.dino {
+        row["affinity"] = json!(get::<f32>(a, "RequiredTameAffinity"));
+        row["tameable"] = json!(get_bool(a, "bCanBeTamed"));
+        row["health"] = json!(get::<f32>(a, "ReplicatedCurrentHealth"));
+        row["status_health"] = json!(object(a, "MyCharacterStatusComponent")
+            .filter(|&p| live(p)).and_then(|p| get::<f32>(p, "CurrentStatusValues")));
         let controller = get::<usize>(a, "Controller");
         let movement = get::<usize>(a, "CharacterMovement").filter(|&m| live(m));
         row["controller"] = json!(controller.map(live));
@@ -174,6 +182,7 @@ impl Watch {
         let rows: Vec<_> = self.actors.iter().map(state).collect();
         let frame = json!({"frame":gframe_counter(),"world":world_time_seconds(game_world()),
             "viewer":pawn.and_then(actor_location_arr),"route_s":elapsed,
+            "viewer_team":pawn.and_then(|p|get::<i32>(p,"TargetingTeam")),
             "scale":pawn.and_then(|p|get::<f32>(p,"StasisConsumerRangeMultiplier")),"actors":rows});
         if writeln!(self.file, "{frame}").is_err() {
             self.frames = 7200;

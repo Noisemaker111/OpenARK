@@ -2,11 +2,31 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { testmapLineScript } from "../ark-render/tools/vps/testmap.ts";
+import {recordingJoin,recordingLease,verifyProbe} from "./net.ts";
+import {fixtureInputs} from "./net-fixture.ts";
 import { keptRecording, layoutOf, NET_LAYOUT_DONE, NET_LAYOUT_REQ, NET_LAYOUT_TXT, NET_RECORD_BIN, NET_RECORD_DONE, NET_RECORD_REQ, NET_RECORD_STOP, placeScript, RECORDING_LINE, testmapAccess } from "./net.ts";
 
 const read = (p: string) => readFileSync(resolve(import.meta.dir, "..", p), "utf8");
 
 describe("openark net", () => {
+  test("preflight must observe the actual exchange in order on a single peer",()=>{
+    const incoming={dir:"C2S",peer:"127.0.0.1:4567",hex:"2010"};
+    const outgoing={dir:"S2C",peer:incoming.peer,hex:"210d"};
+    const verify=(...rows:typeof incoming[])=>verifyProbe(rows.map(r=>JSON.stringify(r)).join("\n"),"2010","210d");
+    verify(incoming,outgoing);
+    expect(()=>verify(incoming)).toThrow();
+    expect(()=>verify(outgoing,incoming)).toThrow();
+    expect(()=>verify(incoming,{...outgoing,peer:"127.0.0.1:4568"})).toThrow();
+    expect(()=>verify(incoming,{...outgoing,hex:"210e"})).toThrow();
+    expect(()=>verify(incoming,outgoing,outgoing)).toThrow();
+  });
+  test("recording follows the actual join through mod load and keeps the password on stdin",()=>{
+    expect(recordingLease("rig-1")).toEqual({slot:"rig-1",only:true,wait:true});
+    expect(recordingJoin("host:123")).toEqual(["join","host:123","--password-stdin","--wait","--timeout","900"]);
+    for(const [id,observer] of [["../case","obs-123456789abc-valid"],["ok","../path"],["ok",""]])
+      expect(()=>fixtureInputs(id,observer,"rig-1",45)).toThrow(/Expected a pinned case/);
+    expect(()=>fixtureInputs("ok","obs-123456789abc-valid","rig-1",NaN)).toThrow(/seconds/);
+  });
   test("file names and log lines are arkfix's own", () => {
     const contract = read("helpers/ark-contracts/src/net_record.rs");
     for (const [name, value] of [["NET_RECORD_REQ", NET_RECORD_REQ], ["NET_RECORD_STOP", NET_RECORD_STOP], ["NET_RECORD_BIN", NET_RECORD_BIN], ["NET_RECORD_DONE", NET_RECORD_DONE]]) {

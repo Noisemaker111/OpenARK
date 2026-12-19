@@ -121,7 +121,15 @@ pub fn on_tick(dir: &Path) {
         if let Some(run) = st.run.as_mut()
             && let Some(watch) = run.watch.as_mut()
         {
-            watch.sample(run.stand_in.as_ref(), run.route_started.map(|t| now.duration_since(t).as_secs_f32()));
+            // Watch::start only succeeds inside an isolated testmap.
+            let elapsed = run.route_started.map(|t| now.duration_since(t).as_secs_f32());
+            if elapsed.is_some_and(|t| t >= 5.0)
+                && let Some(team) = run.req.watch_team
+                && let Some(s) = run.stand_in.as_mut()
+            {
+                s.observe_team(team);
+            }
+            watch.sample(run.stand_in.as_ref(), elapsed);
         }
         if let Some(run) = &st.run
             && let Some(since) = run.route_started

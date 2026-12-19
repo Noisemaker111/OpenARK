@@ -1,7 +1,7 @@
 //! `net-record.req` in a testmap's state dir: records every UDP datagram the server reads or writes
 //! on its game port (`ark_contracts::net_record`), the truth the native server's net layer is
 //! checked against (module 3, `openark net record`). Testmaps only (`ARKFIX_TESTMAP` set,
-//! `ARKFIX_PROD` unset), at every mask. While recording, the exe's `recvfrom`/`sendto` GOT slots
+//! `ARKFIX_PROD` unset), at every mask. While recording, the exe's `recvfrom`/`sendto`/`sendmsg` GOT slots
 //! (the ones fast UDP uses; refused while it holds them) point here: each call goes to libc as
 //! before and a game-port datagram is copied into a buffer that the game-mode tick appends to
 //! `net-record.bin`. `net-record.stop`, arkfix deactivation or [`MAX_BYTES`] end it, and the GOT
@@ -37,9 +37,15 @@ static ON: AtomicBool = AtomicBool::new(false);
 static REC: Mutex<Option<Rec>> = Mutex::new(None);
 static RX_SAVED: AtomicUsize = AtomicUsize::new(0);
 static TX_SAVED: AtomicUsize = AtomicUsize::new(0);
+static MSG_SAVED: AtomicUsize = AtomicUsize::new(0);
 
 type RecvFromFn = unsafe extern "C" fn(c_int, *mut c_void, usize, c_int, *mut libc::sockaddr, *mut libc::socklen_t) -> isize;
 type SendToFn = unsafe extern "C" fn(c_int, *const c_void, usize, c_int, *const libc::sockaddr, libc::socklen_t) -> isize;
+type SendMsgFn = unsafe extern "C" fn(c_int, *const libc::msghdr, c_int) -> isize;
+
+fn msg_hook() -> usize {
+    fn_addr(rec_sendmsg as SendMsgFn)
+}
 
 fn rx_hook() -> usize {
     fn_addr(rec_recvfrom as RecvFromFn)
@@ -128,7 +134,7 @@ fn record(fd: c_int, dir: u8, peer: ([u8; 4], u16), data: &[u8]) {
 
 unsafe extern "C" fn rec_recvfrom(fd: c_int, buf: *mut c_void, len: usize, flags: c_int, src: *mut libc::sockaddr, addrlen: *mut libc::socklen_t) -> isize {
     let n = unsafe { libc::recvfrom(fd, buf, len, flags, src, addrlen) };
-    if n > 0 && ON.load(Ordering::Acquire) {
+    if n > 0 && n as usize <= len && ON.load(Ordering::Acquire) {
         record(fd, IN, unsafe { peer_of(src) }, unsafe { std::slice::from_raw_parts(buf.cast::<u8>(), n as usize) });
     }
     n
@@ -138,6 +144,37 @@ unsafe extern "C" fn rec_sendto(fd: c_int, buf: *const c_void, len: usize, flags
     let n = unsafe { libc::sendto(fd, buf, len, flags, dst, addrlen) };
     if n > 0 && ON.load(Ordering::Acquire) {
         record(fd, OUT, unsafe { peer_of(dst) }, unsafe { std::slice::from_raw_parts(buf.cast::<u8>(), n as usize) });
+    }
+    n
+}
+
+// One successful sendmsg is one UDP datagram. Its header and payload can be
+// separate iovecs. Never read an empty vector's pointer or bytes beyond n.
+unsafe extern "C" fn rec_sendmsg(fd: c_int, msg: *const libc::msghdr, flags: c_int) -> isize {
+    let n = unsafe { libc::sendmsg(fd, msg, flags) };
+    if n <= 0 || n > u16::MAX as isize || !ON.load(Ordering::Acquire) {
+        return n;
+    }
+    let m = unsafe { &*msg };
+    if m.msg_name.is_null() || m.msg_namelen < std::mem::size_of::<libc::sockaddr_in>() as u32 || m.msg_iovlen == 0 {
+        return n;
+    }
+    let address = m.msg_name.cast::<libc::sockaddr>();
+    if i32::from(unsafe { (*address).sa_family }) == libc::AF_INET6
+        && m.msg_namelen < std::mem::size_of::<libc::sockaddr_in6>() as u32 {
+        return n;
+    }
+    let peer = unsafe { peer_of(address) };
+    let mut data = Vec::with_capacity(n as usize);
+    for v in unsafe { std::slice::from_raw_parts(m.msg_iov, m.msg_iovlen) } {
+        let len = v.iov_len.min(n as usize - data.len());
+        if len != 0 {
+            data.extend_from_slice(unsafe { std::slice::from_raw_parts(v.iov_base.cast::<u8>(), len) });
+        }
+        if data.len() == n as usize {
+            record(fd, OUT, peer, &data);
+            break;
+        }
     }
     n
 }
@@ -243,7 +280,7 @@ fn take(dir: &Path, name: &str) -> Option<String> {
 }
 
 fn start(dir: &Path, body: &str) {
-    use ark_server_abi::offsets::{EXE_END, RECVFROM_GOT, SENDTO_GOT};
+    use ark_server_abi::offsets::{EXE_END, RECVFROM_GOT, SENDMSG_GOT, SENDTO_GOT};
     use crate::netfast::{got_value_expected, patch_slot, unpatch_slot};
     if ON.load(Ordering::Acquire) {
         eprintln!("arkfix: net record: already recording");
@@ -281,6 +318,19 @@ fn start(dir: &Path, body: &str) {
             return;
         }
     }
+    let sendmsg = libc_sym(c"sendmsg");
+    match unsafe { patch_slot(SENDMSG_GOT, msg_hook(), |v| got_value_expected(v, sendmsg, 0x40_0000, EXE_END)) } {
+        Ok(s) => MSG_SAVED.store(s, Ordering::Release),
+        Err(e) => {
+            unsafe {
+                unpatch_slot(SENDTO_GOT, tx_hook(), TX_SAVED.swap(0, Ordering::AcqRel));
+                unpatch_slot(RECVFROM_GOT, rx_hook(), rx_saved);
+            }
+            *REC.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            eprintln!("arkfix: net record: refused (sendmsg): {e}");
+            return;
+        }
+    }
     RX_SAVED.store(rx_saved, Ordering::Release);
     ON.store(true, Ordering::Release);
     eprintln!("arkfix: net record: recording port {port} -> {}", path.display());
@@ -311,18 +361,19 @@ fn flush() {
 
 /// Gives the GOT back, writes the rest and logs the totals.
 fn stop(why: &str) {
-    use ark_server_abi::offsets::{RECVFROM_GOT, SENDTO_GOT};
+    use ark_server_abi::offsets::{RECVFROM_GOT, SENDMSG_GOT, SENDTO_GOT};
     use crate::netfast::unpatch_slot;
     if !ON.swap(false, Ordering::AcqRel) {
         return;
     }
     let rx = unsafe { unpatch_slot(RECVFROM_GOT, rx_hook(), RX_SAVED.swap(0, Ordering::AcqRel)) };
     let tx = unsafe { unpatch_slot(SENDTO_GOT, tx_hook(), TX_SAVED.swap(0, Ordering::AcqRel)) };
+    let msg = unsafe { unpatch_slot(SENDMSG_GOT, msg_hook(), MSG_SAVED.swap(0, Ordering::AcqRel)) };
     flush();
     let Some(r) = REC.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
     let mb = |b: u64| b as f64 / 1e6;
     eprintln!(
-        "{NET_RECORD_DONE} ({why}): {} in ({:.1} MB), {} out ({:.1} MB), {:.1} MB written in {:.0} s -> {} (other sockets: {} in, {} out; GOT restored recvfrom={rx} sendto={tx})",
+        "{NET_RECORD_DONE} ({why}): {} in ({:.1} MB), {} out ({:.1} MB), {:.1} MB written in {:.0} s -> {} (other sockets: {} in, {} out; GOT restored recvfrom={rx} sendto={tx} sendmsg={msg})",
         r.n[0],
         mb(r.bytes[0]),
         r.n[1],
@@ -344,6 +395,44 @@ pub fn deactivate() {
 mod tests {
     use super::*;
     use ark_contracts::net_record::parse;
+
+    #[test]
+    fn scatter_send_records_one_message_exactly_as_the_peer_received_it() {
+        use std::net::UdpSocket;
+        use std::os::fd::AsRawFd;
+        let rx = UdpSocket::bind("127.0.0.1:0").unwrap();
+        rx.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let tx = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = rx.local_addr().unwrap().port();
+        let mut addr: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+        addr.sin_family = libc::AF_INET as _;
+        addr.sin_addr.s_addr = u32::from_ne_bytes([127, 0, 0, 1]);
+        addr.sin_port = port.to_be();
+        let mut parts = [
+            libc::iovec { iov_base: b"header".as_ptr().cast_mut().cast(), iov_len: 6 },
+            libc::iovec { iov_base: std::ptr::null_mut(), iov_len: 0 },
+            libc::iovec { iov_base: b"body".as_ptr().cast_mut().cast(), iov_len: 4 },
+        ];
+        let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+        msg.msg_name = (&raw mut addr).cast();
+        msg.msg_namelen = std::mem::size_of_val(&addr) as _;
+        msg.msg_iov = parts.as_mut_ptr();
+        msg.msg_iovlen = parts.len();
+        *REC.lock().unwrap() = Some(Rec::new(tx.local_addr().unwrap().port(), Path::new("unused"), None));
+        ON.store(true, Ordering::Release);
+        let failed = unsafe { rec_sendmsg(-1, &msg, 0) };
+        let sent = unsafe { rec_sendmsg(tx.as_raw_fd(), &msg, 0) };
+        ON.store(false, Ordering::Release);
+        let recorded = parse(&REC.lock().unwrap().take().unwrap().take()).unwrap();
+        assert_eq!((failed, sent), (-1, 10));
+        let mut buf = [0; 32];
+        let n = rx.recv(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"headerbody");
+        assert_eq!(recorded.datagrams.len(), 1);
+        let d = &recorded.datagrams[0];
+        assert_eq!((d.dir, d.peer_ip, d.peer_port), (OUT, [127,0,0,1], port));
+        assert_eq!(d.data, &buf[..n]);
+    }
 
     #[test]
     fn ipv6_sockets_and_mapped_peers_count_as_the_game_port() {

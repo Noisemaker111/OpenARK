@@ -20,6 +20,12 @@ const inputs = [
     {forInventory:"guid:1",bInventoryItems,bIsFirstSpawn:true},"inline:"+inline)),
 ];
 const received = [begin(true),end(true),begin(false),item,end(false)];
+test("a walking survivor needs no later item use to identify the inventory",()=>{
+  const check=(link:string)=>inventoryReference([...inputs,{...begin(true),detail:";ref:84="+link},
+    ...received.slice(1)].map(e=>JSON.stringify(e)).join("\n"));
+  expect(check(inline).stock.inventory).toBe(84);
+  expect(()=>check("12000000"+inline.slice(8))).toThrow(/Cannot tie/);
+});
 const ref = (events:unknown[]=received, link=inline) => inventoryReference([...inputs,...events,
   item,row("ServerRequestInventoryUseItem",{},";ref:84="+link)].map(e => JSON.stringify(e)).join("\n"));
 const replay = (events:unknown[]) => ["survivor 42","inventory 2 84 0 0 1",

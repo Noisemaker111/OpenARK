@@ -55,13 +55,16 @@ pub struct Request {
     /// Optional native observations, written separately from the parity score.
     pub watch_dinos: Vec<[u32; 2]>,
     pub watch_sites: Vec<[f32; 3]>,
+    /// On isolated observation routes, switch just the synthetic pawn's
+    /// team after a five second unrelated-team control interval.
+    pub watch_team: Option<i32>,
 }
 
 /// `run <id>`, `mask <hex>|keep`, `idle 0|1|keep`, `tick <hz>|keep`, `empty_secs N`, `route_secs N`, `seed N`,
 /// `waypoints N`, `start_world <secs>`, `waypoint <x> <y> <z>` (repeated), `freeze_wild 0|1`; or
 /// `peek` (with `seed`).
 pub fn parse_request(text: &str) -> Result<Request, String> {
-    let mut r = Request { run: String::new(), mask: None, idle: None, empty_secs: 60, route_secs: 240, seed: 1, waypoints: 8, start_world: None, peek: false, route: Vec::new(), tick: None, freeze_wild: false, watch_dinos: vec![], watch_sites: vec![] };
+    let mut r = Request { run: String::new(), mask: None, idle: None, empty_secs: 60, route_secs: 240, seed: 1, waypoints: 8, start_world: None, peek: false, route: Vec::new(), tick: None, freeze_wild: false, watch_dinos: vec![], watch_sites: vec![], watch_team: None };
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let (k, v) = line.split_once(char::is_whitespace).map(|(k, v)| (k, v.trim())).unwrap_or((line, ""));
         let num = |v: &str| v.parse::<u64>().map_err(|_| format!("{k}: '{v}' is not a number"));
@@ -80,6 +83,12 @@ pub fn parse_request(text: &str) -> Result<Request, String> {
             "tick" if v == "keep" => r.tick = None,
             "tick" => r.tick = Some(num(v)?.clamp(1, 1_000) as u32),
             "freeze_wild" => r.freeze_wild = num(v)? != 0,
+            "watch_team" => {
+                let team = v.parse::<i32>().map_err(|_| "invalid watch_team")?;
+                if team < 50_000 || team == 50_001 || r.watch_team.replace(team).is_some() {
+                    return Err("invalid or duplicate watch_team".into());
+                }
+            }
             "watch_dino" => {
                 let ids = v.split_whitespace().map(str::parse::<u32>).collect::<Result<Vec<_>, _>>()
                     .map_err(|_| "watch_dino needs two unsigned ids")?;
@@ -106,6 +115,9 @@ pub fn parse_request(text: &str) -> Result<Request, String> {
     }
     if r.run.is_empty() && !r.peek {
         return Err("parity.req needs `run <id>`".into());
+    }
+    if r.watch_team.is_some() && (r.peek || r.watch_dinos.is_empty() && r.watch_sites.is_empty()) {
+        return Err("watch_team requires a sampled route".into());
     }
     Ok(r)
 }
@@ -337,6 +349,9 @@ mod tests {
     fn observation_selectors_are_explicit_and_bounded() {
         let plain = parse_request("run control").unwrap();
         assert!(plain.watch_dinos.is_empty() && plain.watch_sites.is_empty());
+        assert!(parse_request("run obs\nwatch_team 123456").is_err());
+        assert!(parse_request("run obs\nwatch_site 1 2 3\nwatch_team 50001").is_err());
+        assert_eq!(parse_request("run obs\nwatch_site 1 2 3\nwatch_team 123456").unwrap().watch_team, Some(123456));
         let r = parse_request("run observation\nwatch_dino 12 4294967295\nwatch_site -1.1 5 7").unwrap();
         assert_eq!(r.watch_dinos, [[12, u32::MAX]]);
         assert_eq!(r.watch_sites, [[-1.1, 5., 7.]]);

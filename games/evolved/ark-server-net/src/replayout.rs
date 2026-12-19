@@ -146,6 +146,8 @@ pub struct ReplicationFlags {
     /// Native NetDormancy > DORM_Awake affects property comparison even
     /// before a viewer has an open channel. This is not scheduler state.
     pub dormant_structure: Option<DormantStructure>,
+    /// Only an explicitly untameable archetype opts out of these properties.
+    pub untameable_dino: bool,
 }
 
 /// Class conditions from APrimalStructureItemContainer and Seating.
@@ -1158,6 +1160,16 @@ impl RepLayout {
                 continue;
             }
             if !prop.condition.matches(flags) {
+                continue;
+            }
+            // APrimalDinoCharacter::GetLifetimeReplicatedProps registers
+            // this block only under bCanBeTamed. Their handles stay fixed
+            // even when saved values are nonzero on an untameable class.
+            if flags.untameable_dino && matches!(prop.name.as_str(),
+                "bTamingHasFood" | "TamedFollowTarget" | "AttackMyTargetForPlayerController" |
+                "TamingTeamID" | "CurrentTameAffinity" | "RequiredTameAffinity" |
+                "TameIneffectivenessModifier" | "bHasPlayerController")
+            {
                 continue;
             }
             // UE 4.5 `FRepLayout::SendProperties_r` (`0x142662900`) sends `RemoteRole` (handle 4)

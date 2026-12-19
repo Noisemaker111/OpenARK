@@ -5,6 +5,12 @@ use crate::replayout::{DormantStructure, PropValue, RepLayout};
 use std::collections::HashMap;
 
 impl super::ReplicatedActor {
+    /// Use the loaded game's measured default first. A cooked species
+    /// chain also supports servers running without a native observation.
+    pub fn seed_taming_eligibility(&mut self, cooked: bool) {
+        self.initial_defaults.can_be_tamed.get_or_insert(cooked);
+    }
+
     /// AActor::GatherCurrentMovement and APrimalDinoCharacter::ShouldReplicateRotPitch.
     /// The movement mode drives pitch independently of the AI's flight flag.
     pub fn dino_movement_precision(&self, movement: &mut crate::bitstream::RepMovement, flying: bool, swimming: bool) {
@@ -23,6 +29,7 @@ pub(super) struct ActorDefaults {
     pub(super) movement: Option<bool>,
     foundation: Option<bool>,
     pub(super) prevent_uploading: Option<bool>,
+    pub(super) can_be_tamed: Option<bool>,
     pub(super) rotation_hq: Option<bool>,
     pub(super) velocity_hq: Option<bool>,
     pub(super) pitch_swimming: Option<bool>,
@@ -43,6 +50,10 @@ fn role(name: &str) -> Option<u8> {
 }
 
 impl ActorDefaults {
+    pub(super) fn untameable_dino(self, class: &str) -> bool {
+        matches!(class, "Dino_Character_BP_C" | "PrimalDinoCharacter") && self.can_be_tamed == Some(false)
+    }
+
     pub(super) fn dormant_structure(self, class: &str) -> Option<DormantStructure> {
         (self.dormant == Some(true) && class.starts_with("PrimalStructure")).then_some(DormantStructure {
             requires_power: self.requires_power == Some(true),
@@ -79,6 +90,7 @@ impl ActorDefaults {
                 ("bIsFoundation", "BoolProperty") => {
                     row.foundation.replace(value.parse().map_err(|_| invalid())?).is_some()
                 }
+                ("bCanBeTamed", "BoolProperty") => row.can_be_tamed.replace(value.parse().map_err(|_| invalid())?).is_some(),
                 ("bPreventUploading", "BoolProperty") => row
                     .prevent_uploading
                     .replace(value.parse().map_err(|_| invalid())?)
@@ -117,6 +129,7 @@ impl ActorDefaults {
                     | "bReplicateMovement"
                     | "bIsFoundation"
                     | "bPreventUploading"
+                    | "bCanBeTamed"
                     | "bReplicateRotationHighQuality"
                     | "bReplicateVelocityHighQuality"
                     | "bReplicatePitchWhileSwimming"
@@ -141,6 +154,7 @@ impl ActorDefaults {
                 || r.movement.is_some()
                 || r.foundation.is_some()
                 || r.prevent_uploading.is_some()
+                || r.can_be_tamed.is_some()
                 || r.rotation_hq.is_some()
                 || r.velocity_hq.is_some()
                 || r.pitch_swimming.is_some()
@@ -190,6 +204,35 @@ mod tests {
         ] {
             assert!(ActorDefaults::parse(bad).is_err());
         }
+    }
+
+    #[test]
+    fn tame_fields_require_eligible_class_without_changing_health_or_shadow() {
+        use crate::stock_layouts::PRIMAL_DINO_CHARACTER;
+        let path = "/Game/Mod.Default__Creature_C";
+        let sample = |value: bool| ActorDefaults::parse(&format!("{path}\tbCanBeTamed\tBoolProperty\t{value}"))
+            .unwrap()["/game/mod.default__creature_c"];
+        let layout = PRIMAL_DINO_CHARACTER.build_rep_layout();
+        let mut current = layout.default_values();
+        let mut shadow = RepState::new(&layout);
+        for (name,value) in [("ReplicatedCurrentHealth", 21.), ("RequiredTameAffinity", 875.), ("CurrentTameAffinity", 4.)] {
+            assert!(layout.set_by_name(&mut current, name, PropValue::Float(value)));
+        }
+        let mut send = |class: ActorDefaults, initial| {
+            let mut w = BitWriter::new();
+            let mut cache = NetGuidCache::new();
+            let flags = ReplicationFlags { net_initial: initial, untameable_dino: class.untameable_dino(&layout.class_name), ..Default::default() };
+            let n = layout.send_properties(&mut w, &current, &mut shadow, flags, &mut PackageMapClient::new(), &cache).unwrap();
+            if n == 0 { return vec![]; }
+            let mut r = BitReader::new(w.as_bytes(), w.num_bits()).unwrap();
+            layout.receive_properties(&mut r, &mut layout.default_values(), &mut PackageMapClient::new(), &mut cache)
+                .unwrap().changed_properties
+        };
+        assert!(!ActorDefaults::default().untameable_dino("Dino_Character_BP_C"));
+        assert!(!sample(false).untameable_dino("ShooterCharacter"));
+        assert_eq!(send(sample(false), true), ["ReplicatedCurrentHealth"]);
+        assert!(send(sample(false), false).is_empty());
+        assert_eq!(send(sample(true), false), ["RequiredTameAffinity", "CurrentTameAffinity"]);
     }
 
     #[test]

@@ -400,7 +400,7 @@ impl ActorChannel {
                 &mut sub_bits,
                 sub.live_values,
                 sub.shadow,
-                ReplicationFlags { dormant_structure: None, ..eff_flags },
+                ReplicationFlags { dormant_structure: None, untameable_dino: false, ..eff_flags },
                 pm,
                 cache,
             )?;

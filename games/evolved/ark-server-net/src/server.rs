@@ -1306,6 +1306,7 @@ impl DedicatedNetServer {
             rep_physics: false,
             replay: false,
             dormant_structure: actor.initial_defaults.dormant_structure(&actor.class_name),
+            untameable_dino: actor.initial_defaults.untameable_dino(&actor.class_name),
         };
 
         let c = self

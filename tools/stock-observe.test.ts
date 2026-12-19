@@ -38,6 +38,26 @@ test("observation requests preserve the pawn location and reject invalid clone i
   expect(()=>request(run,{...plan,sites:[[0,0,NaN]]})).toThrow();
   expect(()=>request(run,{...plan,links:[[0,0,4]]})).toThrow();
   expect(()=>request(run,{...plan,dinos:[[0,0]]})).toThrow();
+  expect(request(run,{...plan,viewerTeam:70000})).toContain("watch_team 70000");
+  for(const viewerTeam of [1,50001,50001.1,2147483648])
+    expect(()=>request(run,{...plan,viewerTeam})).toThrow();
+});
+
+test("team clocks exclude switch frames and distinguish world time from an arbitrary update",()=>{
+  const {head,frames}=sample();
+  const rows=[null,1,4,5,6,29].map((route_s,i)=>({
+    ...frames[i===0?0:1],frame:i+1,world:100+i,route_s,viewer_team:i===0?null:i<3?50001:70000,
+    actors:frames[i===0?0:1].actors.map((a,j)=>({...a,team:70000,damageable:true,
+      pos:[23400,23100,300],ally:i<3?40:i===3?103:j===1?84:100+i})),
+  }));
+  const check=()=>analyze(run,{...plan,viewerTeam:70000},route,encode([head,...rows]));
+  expect(check().issues).toEqual([]);
+  expect(check().clocks![0].windows[0]).toMatchObject({control:1,controlWrites:0,writes:2,worldMatches:2,outsideSphere:2,centerDisagreements:0});
+  expect(check().clocks![1].windows[0]).toMatchObject({writes:1,worldMatches:0,centerDisagreements:1});
+  rows[2].viewer_team=70000;
+  expect(check().issues).toContain("Incomplete team control");
+  rows[4].actors[1].ally=NaN;
+  expect(check().issues).toContain("Incomplete clock observations 11");
 });
 
 test("native graph checks compact null slots and compare by same-run weak object identity",()=>{

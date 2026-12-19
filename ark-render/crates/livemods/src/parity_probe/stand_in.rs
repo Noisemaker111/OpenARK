@@ -10,6 +10,7 @@ use ark_server_abi::ue::{FVector, is_canonical_ptr};
 pub struct StandIn {
     pub pawn: usize,
     pub pc: usize,
+    initial_team: Option<i32>,
 }
 
 impl StandIn {
@@ -21,7 +22,18 @@ impl StandIn {
         if pc != 0 && !reflect::set::<usize>(pc, "Pawn", pawn) {
             eprintln!("parity: stand-in controller has no Pawn field; dinos will stay parked");
         }
-        StandIn { pawn, pc }
+        StandIn { pawn, pc, initial_team: None }
+    }
+
+    /// Only called on a disposable observation map. Restore before the
+    /// ordinary cleanup, which identifies synthetic pawns by team.
+    pub(super) fn observe_team(&mut self, team: i32) {
+        if self.initial_team.is_none() && self.ok()
+            && let Some(old) = reflect::get::<i32>(self.pawn, "TargetingTeam")
+            && reflect::set(self.pawn, "TargetingTeam", team)
+        {
+            self.initial_team = Some(old);
+        }
     }
 
     pub fn ok(&self) -> bool {
@@ -46,6 +58,9 @@ impl StandIn {
     }
 
     pub fn destroy(self, world: usize) {
+        if let Some(team) = self.initial_team && self.ok() {
+            reflect::set(self.pawn, "TargetingTeam", team);
+        }
         if self.pc != 0 {
             reflect::set::<usize>(self.pc, "Pawn", 0);
             crate::probe::destroy_actor(self.pc);

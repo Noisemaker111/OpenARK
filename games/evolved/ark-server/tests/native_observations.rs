@@ -26,6 +26,8 @@ fn native_actor_observations() {
     gp.hydrate_from_world(&mut world, 15.);
     let mut links = 0;
     let mut wakes = 0;
+    let mut timers = 0;
+    let mut timer_writes = 0;
     for line in cases.lines() {
         let fields: Vec<_> = line.split_whitespace().collect();
         let position = |v: &[&str]| [v[0], v[1], v[2]].map(|x| x.parse::<f32>().unwrap());
@@ -74,10 +76,51 @@ fn native_actor_observations() {
                 );
                 wakes += 1;
             }
+            ["viewer", team, x, y, z] => {
+                use ark_server_net::netguid::NetworkGuid;
+                let pos = position(&[x, y, z]);
+                if !gp.players.contains_key(&1) {
+                    gp.spawn_player_for_connection(&mut world, 1, 1, "Clock test".into(), NetworkGuid(2), NetworkGuid(4), pos);
+                }
+                let viewer = gp.players.get_mut(&1).unwrap();
+                viewer.targeting_team = team.parse().unwrap();
+                viewer.movement.location = ark_movement::math::Vec3::new(pos[0], pos[1], pos[2]);
+                world.clock_mut().advance(0.03125);
+                gp.tick_friendly_range(&world);
+            }
+            ["timer", class, x, y, z, hi, lo, expected] => {
+                assert!(gp.players.contains_key(&1));
+                let ids = [hi.parse::<u32>().unwrap(), lo.parse().unwrap()];
+                let objects = world.objects();
+                let id = if ids == [0,0] {
+                    let point = position(&[x,y,z]);
+                    let found: Vec<_> = gp.structures.keys().copied().filter(|&id|
+                        objects.location_of(id).is_some_and(|p| p[..3] == point)
+                        && objects.class_of(id).is_some_and(|c| world.names().resolve(c) == *class)
+                    ).collect();
+                    assert_eq!(found.len(), 1, "ambiguous timer {line}");
+                    found[0]
+                } else {
+                    let found: Vec<_> = gp.dino_stubs.keys().copied().filter(|&id|
+                        objects.get_u32(id, world.names(), "DinoID1") == Some(ids[0])
+                        && objects.get_u32(id, world.names(), "DinoID2") == Some(ids[1])
+                    ).collect();
+                    assert_eq!(found.len(), 1, "ambiguous tame timer {line}");
+                    found[0]
+                };
+                let actual = gp.last_in_ally_range_time(id).expect("missing actor timer");
+                let written = actual == world.clock().world_time_seconds();
+                assert_eq!(written, expected.parse::<bool>().unwrap(), "{line}");
+                timers += 1;
+                timer_writes += usize::from(written);
+            }
             _ => panic!("bad observation {line}"),
         }
     }
     assert!(links + wakes > 0);
+    if timers > 0 {
+        println!("{timers} actor timer checks matched native ASE, {timer_writes} writes");
+    }
     println!("{links} ordered links, {wakes} initial controller checks matched native ASE");
 }
 

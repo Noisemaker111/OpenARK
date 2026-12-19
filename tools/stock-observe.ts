@@ -18,12 +18,15 @@ export type Observation = {
   // [source site, compacted slot, target site], all zero-based.
   links?:number[][];
   defaults?:boolean;
+  viewerTeam?:number;
 };
 
 export function request(name:string, spec:Observation) {
   const xyz=(a:number[])=>Array.isArray(a)&&a.length===3&&a.every(n=>Number.isFinite(n)&&Math.abs(n)<1e7);
   if (!/^obs-[a-f0-9]{12}$/.test(name) || !/^[a-f0-9]{64}$/.test(spec.saveHash)
     || (spec.defaults!==undefined && typeof spec.defaults!=="boolean")
+    || (spec.viewerTeam!==undefined && (!Number.isSafeInteger(spec.viewerTeam) ||
+      spec.viewerTeam<50000 || spec.viewerTeam===50001 || spec.viewerTeam>2147483647))
     || !spec.mods.every(m=>typeof m==="string" && /^[1-9]\d{0,18}$/.test(m))
     || !spec.viewers.length || spec.viewers.length>5 || !spec.viewers.every(xyz)
     || !spec.sites.every(xyz) || spec.sites.length>32 || spec.dinos.length>16
@@ -34,6 +37,7 @@ export function request(name:string, spec:Observation) {
     throw Error("Invalid observation request");
   // stand_at offsets by (+400, 0, +300). The request specifies the pawn's position.
   return ["run "+name,"empty_secs 3","route_secs "+30*spec.viewers.length,"mask keep","idle keep",
+    ...(spec.viewerTeam===undefined?[]:["watch_team "+spec.viewerTeam]),
     ...spec.viewers.map(([x,y,z])=>"waypoint "+[x-400,y,z-300].join(" ")),
     ...spec.dinos.map(a=>"watch_dino "+a.join(" ")),...spec.sites.map(a=>"watch_site "+a.join(" "))].join("\n");
 }
@@ -55,7 +59,8 @@ async function checked(cmd:string) {
 const baselineFields=["Role","RemoteRole","bCanBeDamaged","bReplicateMovement","bIsFoundation",
   "bIsLocked","bIsPinLocked","bHasFuel","bAdminOnlyAccess","DoorOpenState","OwningPlayerName",
   "BedName","LinkedPlayerName","LinkedPlayerID","NextAllowedUseTime","bIsActive","bReplicates",
-  "bPreventUploading","NetDormancy","bUseNetworkSpatialization","OverrideStasisComponentRadius",
+  "bPreventUploading","bCanBeTamed","RequiredTameAffinity","RequiredTameAffinityPerBaseLevel",
+  "NetDormancy","bUseNetworkSpatialization","OverrideStasisComponentRadius",
   "bActiveRequiresPower","bAllowAutoActivateWhenNoPower","NumSeats","bReplicateGlobalStatusValues",
   "MaxStatusValues","BaseLevelMaxStatusValues","BaseCharacterLevel",
   "bReplicateRotationHighQuality","bReplicateVelocityHighQuality","bReplicatePitchWhileSwimming"];

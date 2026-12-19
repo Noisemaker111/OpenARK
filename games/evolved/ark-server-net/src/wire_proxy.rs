@@ -1490,7 +1490,15 @@ impl PassiveDecoder {
                         }
                         if dir == WireDir::C2S {
                             ev.typed_args = Some(rpc.args);
-                            for (_, v) in &ev.args {
+                        }
+                        // Initial inventory requests can use inline paths. A survivor
+                        // who never equips an item may never send the assigned GUID
+                        // back. Preserve the server's export on the response itself.
+                        if dir == WireDir::C2S || ev.name.as_deref() == Some("ClientStartReceivingActorItems") {
+                            for (param, v) in &ev.args {
+                                if dir == WireDir::S2C && param != "forInventory" {
+                                    continue;
+                                }
                                 if let WireValue::Guid(g) = v && *g > 1
                                     && let Some(path) = gameplay::exported_path(cache, NetworkGuid(*g)) {
                                     let meta = ev.detail.get_or_insert_with(String::new);
@@ -2152,6 +2160,9 @@ fn decode_hex(hex: &str) -> Option<Vec<u8>> {
     }
     Some(out)
 }
+
+#[cfg(test)]
+mod recorded_inputs;
 
 #[cfg(test)]
 mod tests {

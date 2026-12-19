@@ -46,6 +46,49 @@ fn sent(srv: &NetworkRuntime, cid: u32, id: ObjectId, field: &str) -> PropValue 
 }
 
 #[test]
+fn live_team_clocks_reach_new_viewers_without_resending_initial_only_dino_time() {
+    let mut srv = runtime();
+    let mut world = World::new();
+    let at = [100., 0., 98., 0., 0., 0.];
+    let tame = world.spawn_actor("Dodo_Character_BP_C", at);
+    let floor = world.spawn_actor("Floor_Stone_C", at);
+    let team = 50_123_i32;
+    let name = world.names_mut().intern("TargetingTeam");
+    let ty = world.names_mut().intern("IntProperty");
+    for id in [tame, floor] {
+        assert!(world.objects_mut().set_property(id, ue_archive::tagged::Property {
+            name, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: team.to_le_bytes().to_vec(),
+        }));
+    }
+    let mut gp = GameplayWorld::new(Default::default());
+    gp.hydrate_from_world(&mut world, 15.);
+    gp.spawn_player_for_connection(&mut world, 1, 1, "Tester".into(), NetworkGuid(2), NetworkGuid(4), [0.,0.,98.]);
+    gp.players.get_mut(&1).unwrap().targeting_team = team;
+    let clock = |srv: &mut NetworkRuntime, id, cid, at| {
+        let guid = srv.world_to_net_guid[&id];
+        let net = &mut srv.udp.net;
+        net.replicate_actor_for_client(cid, guid, at).unwrap();
+        let values = &net.clients[&cid].actor_channels[&guid].rep_state.values;
+        net.layouts[&net.actors[&guid].class_name].get_by_name(values,"LastInAllyRangeTime").cloned().unwrap()
+    };
+    let tick = |world: &mut World, gp: &mut GameplayWorld, srv: &mut NetworkRuntime| {
+        world.clock_mut().advance(0.03125);
+        gp.tick_friendly_range(world);
+        srv.sync_nearby_world_actors(world,gp);
+        PropValue::Double(world.clock().world_time_seconds())
+    };
+    let first = tick(&mut world,&mut gp,&mut srv);
+    assert_eq!(clock(&mut srv,tame,1,1.),first);
+    assert_eq!(clock(&mut srv,floor,1,1.),first);
+    let second = tick(&mut world,&mut gp,&mut srv);
+    assert_ne!(first,second);
+    assert_eq!(clock(&mut srv,tame,1,2.),first);
+    assert_eq!(clock(&mut srv,tame,2,2.),second);
+    assert_eq!(clock(&mut srv,floor,1,2.),second);
+    srv.a2s.stop();
+}
+
+#[test]
 fn sleeping_public_status_survives_wake_without_leaking_current_owner_values() {
     let mut srv = runtime();
     let net = &mut srv.udp.net;

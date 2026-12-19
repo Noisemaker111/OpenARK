@@ -14,10 +14,13 @@ type FlightNode = {
   passed?:boolean; draw?:number;
 };
 type State = {
+  ally?:number|null; team?:number|null; damageable?:boolean|null;
+  affinity?:number|null; tameable?:boolean|null; health?:number|null; status_health?:number|null;
   stasis: boolean; controller: boolean | null; flight: boolean | null;
   ai?: {key:string; chance:number | null; nodes:FlightNode[] | null}; mode: number | null; pos: number[]; velocity: number[] | null;
 };
 type Frame = {
+  viewer_team?:number|null;
   frame: number; world: number; route_s: number | null; viewer: number[] | null;
   scale: number | null; actors: (State | null)[];
 };
@@ -26,6 +29,90 @@ const xyz = (p: number[] | null): p is number[] =>
 const distance = (p: number[] | null, q: number[]) =>
   xyz(p) && xyz(q) ? Math.hypot(...p.map((x,i) => x - q[i])) : Infinity;
 const lines = (text: string) => text.trim().split("\n").map(line => JSON.parse(line));
+
+// Report changes only between consecutive observations under the same
+// viewer conditions. A write on a team switch or teleport cannot establish
+// which side of the boundary caused it. Use the measured pawn position.
+function clockEvidence(actors:Actor[],frames:Frame[],spec:Observation,issues:string[],checks:string[]) {
+  const team=spec.viewerTeam;
+  if (team===undefined) return;
+  const route=frames.filter(f=>f.route_s!==null);
+  if (!route.some(f=>f.viewer_team===50001 && f.route_s!<5) ||
+      !route.some(f=>f.viewer_team===team && f.route_s!>=5) ||
+      route.some(f=>f.viewer_team!==(f.route_s!<5?50001:team)))
+    issues.push("Incomplete team control");
+  // Replay stable positions on the clone's own world clock. The observations,
+  // not the range model, decide whether a timer must have been refreshed.
+  // Exclude moving wild animals: their position belongs to the simulated run.
+  const sampled=new Set<string>();
+  for (let j=1;j<frames.length;j++) {
+    const f=frames[j], prev=frames[j-1];
+    if (f.route_s===null || prev.route_s===null || !xyz(f.viewer) || f.viewer_team!==prev.viewer_team ||
+        !Number.isInteger(f.viewer_team) || f.frame!==prev.frame+1 || distance(prev.viewer,f.viewer)>1) continue;
+    const view=Math.floor(f.route_s/30), key=view+"/"+f.viewer_team;
+    if (!spec.viewers[view] || distance(f.viewer,spec.viewers[view])>1 || sampled.has(key)) continue;
+    const targets:string[]=[];
+    for (const [i,actor] of actors.entries()) {
+      const a=f.actors[i], b=prev.actors[i];
+      if (actor.dino && a?.team!==team) continue;
+      if (!a || !b || !Number.isFinite(a.ally) || !Number.isFinite(b.ally) ||
+          !xyz(a.pos) || distance(a.pos,actor.pos)>1 || distance(b.pos,actor.pos)>1) continue;
+      if (a.ally!==b.ally && a.ally!==f.world) {
+        issues.push("Unattributed ally change on "+actor.key);
+        continue;
+      }
+      targets.push(["timer",actor.class,...actor.pos,...(actor.dino??[0,0]),a.ally!==b.ally].join(" "));
+    }
+    if (targets.length) {
+      checks.push(["viewer",f.viewer_team,...f.viewer].join(" "),...targets);
+      sampled.add(key);
+    }
+  }
+  return actors.map((actor,i)=>{
+    const samples=frames.map(f=>f.actors[i]);
+    const initial=samples[0];
+    const windows=spec.viewers.map((_,view)=>({
+      view,control:0,controlWrites:0,observed:0,writes:0,worldMatches:0,outsideSphere:0,
+      matchingTeamInside:0,matchingTeamOutside:0,otherTeam:0,centerDisagreements:0,
+      first:null as null|{frame:number;world:number;ally:number;delta:number[]},
+    }));
+    let missing=0;
+    for(let j=1;j<frames.length;j++) {
+      const f=frames[j], prev=frames[j-1], a=samples[j], before=samples[j-1];
+      if (f.route_s===null || prev.route_s===null || f.viewer_team!==prev.viewer_team ||
+          f.frame!==prev.frame+1 ||
+          Math.floor(f.route_s/30)!==Math.floor(prev.route_s/30)) continue;
+      const window=windows[Math.floor(f.route_s/30)];
+      if (!window || !a || !before || !xyz(f.viewer) || !xyz(a.pos) || !Number.isFinite(a.ally) ||
+          !Number.isFinite(before.ally) || !Number.isFinite(f.world) || !Number.isInteger(a.team) ||
+          typeof a.damageable!=="boolean") {missing++; continue;}
+      const changed=a.ally!==before.ally;
+      // This control uses actor centers. Native overlap uses primitive
+      // bounds, so a near-edge disagreement is evidence to inspect.
+      const delta=a.pos.map((n,k)=>n-f.viewer![k]);
+      const inside=delta.every(n=>Math.abs(n)<=24000);
+      if (a.team!==f.viewer_team) window.otherTeam++;
+      else if (inside) window.matchingTeamInside++;
+      else window.matchingTeamOutside++;
+      if (changed!==(a.team===f.viewer_team && a.damageable && inside)) window.centerDisagreements++;
+      if (f.viewer_team!==team) {
+        window.control++;
+        if (changed) window.controlWrites++;
+        continue;
+      }
+      window.observed++;
+      if (!changed) continue;
+      window.writes++;
+      if (a.ally===f.world) window.worldMatches++;
+      if (Math.hypot(...delta)>24000) window.outsideSphere++;
+      window.first??={frame:f.frame,world:f.world,ally:a.ally!,delta};
+    }
+    if (missing || !windows[0].control || windows.some(w=>!w.observed)) issues.push("Incomplete clock observations "+actor.key);
+    return {key:actor.key,cls:actor.class,dino:actor.dino,team:initial?.team,damageable:initial?.damageable,
+      initial:initial?.ally,missing,windows,affinity:initial?.affinity,tameable:initial?.tameable,
+      health:initial?.health,statusHealth:initial?.status_health};
+  });
+}
 
 export function analyze(name: string, spec: Observation, parity: string, trace: string) {
   const route = lines(parity);
@@ -165,7 +252,8 @@ export function analyze(name: string, spec: Observation, parity: string, trace: 
     if (!verified) issues.push("Unconfirmed link "+source+"["+slot+"] -> "+target);
     return {source,slot,target,verified};
   });
-  return { name, checks, flightDraws, takeoffs, expected, viewer:head.viewer, frames:frames.length, views, dinos, sites, edges, issues };
+  const clocks=clockEvidence(actors,frames,spec,issues,checks);
+  return { name, checks, flightDraws, takeoffs, expected, viewer:head.viewer, frames:frames.length, views, dinos, sites, edges, clocks, issues };
 }
 
 export function summarize(dir: string) {
@@ -174,6 +262,14 @@ export function summarize(dir: string) {
   const report = analyze(name,spec,read("parity.jsonl"),read("parity-actors.jsonl"));
   writeFileSync(join(dir,"summary.json"),JSON.stringify(report,null,2));
   console.log(name, report.frames, "frames", report.edges.length, "observed links", report.issues);
+  if (report.clocks) {
+    const windows=report.clocks.flatMap(c=>c.windows);
+    const sum=(key:"observed"|"control"|"controlWrites"|"writes"|"worldMatches"|"outsideSphere"|"centerDisagreements")=>
+      windows.reduce((n,w)=>n+w[key],0);
+    console.log("Native ally clocks", {comparisons:sum("observed")+sum("control"),controlWrites:sum("controlWrites"),
+      writes:sum("writes"),worldMatches:sum("worldMatches"),outsideSphere:sum("outsideSphere"),
+      centerDisagreements:sum("centerDisagreements")});
+  }
   if (report.issues.length) process.exitCode = 2;
   return report;
 }
