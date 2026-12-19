@@ -493,9 +493,13 @@ fn stage_152c_coel_status_knockout_and_taming_sync_on_wire() {
         Some(PropValue::Int32(l)) if *l >= 1
     ));
     assert!(matches!(
-        status_layout.get_by_name(&coel_sub.properties, "ReplicatedCurrentStatusValues"),
-        Some(PropValue::Float(v)) if *v > 0.0
+        actor_prop(&srv, coel_guid, "ReplicatedCurrentHealth"),
+        Some(PropValue::Float(v)) if v > 0.0
     ));
+    assert_eq!(
+        status_layout.get_by_name(&coel_sub.properties, "ReplicatedCurrentStatusValues"),
+        Some(&PropValue::Float(0.0)), "player-only array on a wild creature"
+    );
     let _ = coel_status;
 
     // Every other wild/aquatic species carries its hydrated status subobject too.
@@ -518,9 +522,13 @@ fn stage_152c_coel_status_knockout_and_taming_sync_on_wire() {
             Some(PropValue::Int32(l)) if *l >= 1
         ));
         assert!(matches!(
-            status_layout.get_by_name(&sub.properties, "ReplicatedCurrentStatusValues"),
-            Some(PropValue::Float(v)) if *v > 0.0
+            actor_prop(&srv, dino_guid, "ReplicatedCurrentHealth"),
+            Some(PropValue::Float(v)) if v > 0.0
         ));
+        assert_eq!(
+            status_layout.get_by_name(&sub.properties, "ReplicatedCurrentStatusValues"),
+            Some(&PropValue::Float(0.0)), "player-only array on a wild creature"
+        );
     }
 
     // Unconscious wild dino: live torpor/sleep/health must reach the wire on update.

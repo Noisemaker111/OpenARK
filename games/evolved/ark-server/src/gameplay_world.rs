@@ -1938,14 +1938,14 @@ impl GameplayWorld {
                 .unwrap_or(0);
             dino_classes.insert(id, (cls, team >= 50_000));
         }
-        let mut status_owner_species: HashMap<ObjectId, (String, bool)> = HashMap::new();
+        let mut status_owners = HashMap::new();
         let mut dinos_with_status: HashSet<ObjectId> = HashSet::new();
         for &id in &all_ids {
             if !world.objects().is_active(id) {
                 continue;
             }
             let kind = world.objects().kind_of(id).unwrap_or(ObjectKind::Object);
-            if let Some((dino_cls, tamed)) = dino_classes.get(&id).cloned() {
+            if dino_classes.contains_key(&id) {
                 if let Some(SavedObjRef::Index(idx)) = world
                     .objects()
                     .get_obj_ref(id, world.names(), "MyCharacterStatusComponent")
@@ -1962,7 +1962,7 @@ impl GameplayWorld {
                             world.objects().is_active(direct).then_some(direct)
                         });
                     if let Some(sid) = resolved {
-                        status_owner_species.insert(sid, (dino_cls.clone(), tamed));
+                        status_owners.insert(sid, id);
                         dinos_with_status.insert(id);
                     }
                 }
@@ -1980,15 +1980,15 @@ impl GameplayWorld {
                             .map(|c| crate::cdo_compiler::is_status_component_class_name(&world.names().resolve(c)))
                             .unwrap_or(false);
                     if is_status {
-                        status_owner_species.insert(child, (dino_cls.clone(), tamed));
+                        status_owners.insert(child, id);
                         dinos_with_status.insert(id);
                     }
                 }
             } else if kind == ObjectKind::DinoStatus
                 && let Some(outer) = world.objects().outer_of(id)
-                && let Some((dino_cls, tamed)) = dino_classes.get(&outer).cloned()
+                && dino_classes.contains_key(&outer)
             {
-                status_owner_species.insert(id, (dino_cls, tamed));
+                status_owners.insert(id, outer);
                 dinos_with_status.insert(outer);
             }
         }
@@ -2173,13 +2173,14 @@ impl GameplayWorld {
                     report.items_hydrated += 1;
                 }
                 ObjectKind::DinoStatus => {
-                    let owner = status_owner_species.get(&id);
+                    let actor = status_owners.get(&id).copied();
+                    let owner = actor.and_then(|oid| dino_classes.get(&oid));
                     let is_dino = owner.is_some() || crate::cdo_compiler::stem_has_token(&class_name, "dino");
                     let is_tamed = owner.is_some_and(|(_, tamed)| *tamed);
                     let defaults = if is_dino {
                         let key = owner.map_or(&class_name, |(class, _)| class);
-                        status_defaults.entry(key.clone())
-                            .or_insert_with(|| self.world_cdos.species_status_defaults(key)).clone()
+                        status_defaults.entry((key.clone(), class_ref))
+                            .or_insert_with(|| self.world_cdos.saved_dino_defaults(key, &class_name)).clone()
                     } else {
                         StatusSpeciesDefaults::human_player()
                     };
@@ -2212,6 +2213,16 @@ impl GameplayWorld {
                         status.tamed_ineffectiveness_modifier = ineff;
                     }
                     status.rescale_all_max_stats(&self.rules.stat_multipliers);
+                    // APrimalDinoCharacter::BeginPlay 0067b306 -> 0067c1d7.
+                    // On reload only the maximum is scaled. Current health in
+                    // the save already belongs to this particular animal.
+                    if let Some(oid) = actor
+                        && world.objects().get_bool(oid, world.names(), "bServerInitializedDino") == Some(true)
+                        && let Some(scale) = world.objects().get_f32(oid, world.names(), "WildRandomScale")
+                            .filter(|s| s.is_finite() && *s > 0.0)
+                    {
+                        status.max_values[Stat::Health.index()] *= scale;
+                    }
                     for stat in 0..STAT_COUNT {
                         if let Some(v) = world_indexed_f32(&world, id, "CurrentStatusValues", stat as i32)
                             .or_else(|| world_indexed_f32(&world, id, "ReplicatedCurrentStatusValues", stat as i32))

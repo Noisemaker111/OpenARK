@@ -22,6 +22,7 @@ use crate::item_cdo::{
     struct_array_props, struct_prop_props,
 };
 use ark_gameplay::status::{Stat, StatusSpeciesDefaults};
+use ark_movement::types::MovementMode;
 use ark_package::Package;
 use ark_package::props::{Props, RF_CLASS_DEFAULT_OBJECT};
 use std::collections::HashMap;
@@ -40,6 +41,10 @@ pub struct WorldPackageFacts {
     pub required_engram_points: Option<i32>,
     pub engram_pre_reqs: Option<Vec<String>>,
     // Species fields (on the dino character CDO).
+    pub default_land_mode: Option<MovementMode>,
+    pub default_water_mode: Option<MovementMode>,
+    pub b_can_be_torpid: Option<bool>,
+    pub supports_passenger_seats: Option<bool>,
     pub b_is_water_dino: Option<bool>,
     pub b_is_flyer_dino: Option<bool>,
     pub b_is_amphibious: Option<bool>,
@@ -72,6 +77,8 @@ pub struct WorldPackageFacts {
     // subobject export when it is a dino Blueprint (then these are the overrides).
     pub status_component_class: Option<(String, String)>,
     pub status_object_name: Option<String>,
+    pub prevent_tamed_stat_replication: Option<bool>,
+    pub taming_additions: [Option<f32>; 12],
     pub max_status_slots: [Option<f32>; 12],
     pub wild_per_level_slots: [Option<f32>; 12],
     pub tamed_per_level_slots: [Option<f32>; 12],
@@ -118,6 +125,12 @@ impl EngramCdoFacts {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpeciesCdoFacts {
     pub species_class: String,
+    pub default_land_mode: Option<MovementMode>,
+    pub default_water_mode: Option<MovementMode>,
+    pub can_be_torpid: bool,
+    pub supports_passenger_seats: bool,
+    pub prevent_tamed_stat_replication: bool,
+    pub taming_additions: [Option<f32>; 12],
     pub is_water_dino: bool,
     pub is_flyer_dino: bool,
     pub is_amphibious: bool,
@@ -173,6 +186,12 @@ impl SpeciesCdoFacts {
     pub fn default_for(species_class: &str) -> Self {
         Self {
             species_class: species_class.to_string(),
+            default_land_mode: None,
+            default_water_mode: None,
+            can_be_torpid: true,
+            supports_passenger_seats: false,
+            prevent_tamed_stat_replication: false,
+            taming_additions: [None; 12],
             is_water_dino: false,
             is_flyer_dino: false,
             is_amphibious: false,
@@ -274,6 +293,10 @@ fn apply_world_props(pkg: &Package, props: &Props, facts: &mut WorldPackageFacts
                         .collect(),
                 );
             }
+        } else if prop_name_is(pkg, p, "bSupportsPassengerSeats") {
+            facts.supports_passenger_seats = prop_bool(p);
+        } else if prop_name_is(pkg, p, "bCanBeTorpid") {
+            facts.b_can_be_torpid = prop_bool(p);
         } else if prop_name_is(pkg, p, "bIsWaterDino") || prop_name_is(pkg, p, "bIsWaterCreature") {
             facts.b_is_water_dino = prop_bool(p);
         } else if prop_name_is(pkg, p, "bIsFlyerDino") || prop_name_is(pkg, p, "bIsFlyer") {
@@ -350,6 +373,10 @@ fn apply_world_props(pkg: &Package, props: &Props, facts: &mut WorldPackageFacts
 
 /// Sparse fixed-array status slots + tamed multiplier from a property stream.
 fn apply_status_props(pkg: &Package, props: &Props, facts: &mut WorldPackageFacts) {
+    if let Some(p) = find_prop(pkg, props, "bPreventTamedStatReplication") {
+        facts.prevent_tamed_stat_replication = prop_bool(p);
+    }
+    overlay_fixed_f32_slots(pkg, props, "TamingMaxStatAdditions", &mut facts.taming_additions);
     overlay_fixed_f32_slots(pkg, props, "MaxStatusValues", &mut facts.max_status_slots);
     overlay_fixed_f32_slots(pkg, props, "AmountMaxGainedPerLevelUpValue", &mut facts.wild_per_level_slots);
     overlay_fixed_f32_slots(pkg, props, "AmountMaxGainedPerLevelUpValueTamed", &mut facts.tamed_per_level_slots);
@@ -402,6 +429,12 @@ pub fn parse_world_package_facts(bytes: &[u8]) -> Option<WorldPackageFacts> {
 pub(crate) fn world_package_facts(pkg: &Package, bytes: &[u8]) -> WorldPackageFacts {
     let mut facts = WorldPackageFacts::default();
     let (parent_stem, parent_vpath) = parent_stem_and_vpath(pkg);
+    // UPrimalCharacterStatusComponent ctor 0055f0de..0055f1f5 initializes
+    // health through water to 100. Only seed a chain that reaches native
+    // status, so an absent asset still uses the existing species fallback.
+    if parent_stem.as_deref() == Some("primaldinostatuscomponent") {
+        facts.max_status_slots[..6].fill(Some(100.0));
+    }
     facts.parent_stem = parent_stem;
     facts.parent_vpath = parent_vpath;
     let cdo_idx = pkg
@@ -429,6 +462,24 @@ pub(crate) fn world_package_facts(pkg: &Package, bytes: &[u8]) -> WorldPackageFa
         } else {
             let obj_name = pkg.name(exp.object_name);
             let class_leaf = pkg_obj_name(pkg, exp.class).unwrap_or_default();
+            if obj_name == "CharMoveComp" {
+                let mode = |field| {
+                    use ark_package::props::Value;
+                    match find_prop(pkg, &props, field)?.value {
+                        Value::Enum(n) | Value::Name(n) => match pkg.name(n).as_str() {
+                            "MOVE_Walking" => Some(MovementMode::Walking),
+                            "MOVE_Falling" => Some(MovementMode::Falling),
+                            "MOVE_Swimming" => Some(MovementMode::Swimming),
+                            "MOVE_Flying" => Some(MovementMode::Flying),
+                            _ => None,
+                        },
+                        Value::Byte(b @ 1..=4) => Some(MovementMode::unpack_network(b).0),
+                        _ => None,
+                    }
+                };
+                facts.default_land_mode = mode("DefaultLandMovementMode");
+                facts.default_water_mode = mode("DefaultWaterMovementMode");
+            }
             let hay = format!("{obj_name} {class_leaf}");
             if crate::cdo_compiler::name_has_any_token(&hay, &["statuscomponent", "characterstatus"]) {
                 if !facts.status_from_subobject {
@@ -444,6 +495,41 @@ pub(crate) fn world_package_facts(pkg: &Package, bytes: &[u8]) -> WorldPackageFa
                 }
                 facts.harvest_from_subobject = true;
                 apply_harvest_props(pkg, &props, &mut facts);
+            }
+        }
+    }
+    // A construction-script component belongs to the generated class, not
+    // the CDO. Follow the SCS link so the variable name and overrides come
+    // from the same template. Never combine unrelated status components.
+    if !facts.status_from_subobject {
+        let mut templates = pkg.exports.iter().filter_map(|node| {
+            if pkg_obj_name(pkg, node.class)?.as_str() != "SCS_Node" {
+                return None;
+            }
+            let data = pkg.export_data(bytes, node).ok()?;
+            let props = pkg.read_body(data, node.class, node.object_flags).ok()?.props?;
+            let ark_package::props::Value::Object(index) = find_prop(pkg, &props, "ComponentTemplate")?.value else {
+                return None;
+            };
+            let template = pkg.exports.get(usize::try_from(index).ok()?.checked_sub(1)?)?;
+            let class = resolve_object_ref_template(pkg, template.class)?;
+            if !crate::cdo_compiler::is_status_component_class_name(&class.1) {
+                return None;
+            }
+            let name = prop_text(pkg, find_prop(pkg, &props, "VariableName")?)?;
+            Some((template, class, name))
+        });
+        if let Some((template, class, name)) = templates.next()
+            && templates.next().is_none()
+        {
+            facts.status_from_subobject = true;
+            facts.status_component_class = Some(class);
+            facts.status_object_name = Some(name);
+            if let Ok(data) = pkg.export_data(bytes, template)
+                && let Ok(body) = pkg.read_body(data, template.class, template.object_flags)
+                && let Some(props) = body.props
+            {
+                apply_status_props(pkg, &props, &mut facts);
             }
         }
     }
@@ -573,6 +659,8 @@ where
     let mut wild_slots = [None; 12];
     let mut tamed_slots = [None; 12];
     let mut tamed_base_health_mult: Option<f32> = None;
+    let mut taming_additions = [None; 12];
+    let mut prevent_tamed_stat_replication = false;
     // Base values from the referenced status component package's own chain.
     if let Some((pkg_path, status_class)) = &status_component_class
         && !pkg_path.is_empty()
@@ -586,6 +674,10 @@ where
             read,
         ) {
             for (_, f) in status_chain.iter().rev() {
+                overlay_slots(&mut taming_additions, &f.taming_additions);
+                if let Some(prevent) = f.prevent_tamed_stat_replication {
+                    prevent_tamed_stat_replication = prevent;
+                }
                 overlay_slots(&mut max_slots, &f.max_status_slots);
                 overlay_slots(&mut wild_slots, &f.wild_per_level_slots);
                 overlay_slots(&mut tamed_slots, &f.tamed_per_level_slots);
@@ -595,6 +687,10 @@ where
     }
     // Per-Blueprint status-subobject overrides from the dino chain win over the base.
     for (_, f) in chain.iter().rev() {
+        overlay_slots(&mut taming_additions, &f.taming_additions);
+        if let Some(prevent) = f.prevent_tamed_stat_replication {
+            prevent_tamed_stat_replication = prevent;
+        }
         overlay_slots(&mut max_slots, &f.max_status_slots);
         overlay_slots(&mut wild_slots, &f.wild_per_level_slots);
         overlay_slots(&mut tamed_slots, &f.tamed_per_level_slots);
@@ -605,6 +701,12 @@ where
 
     Some(SpeciesCdoFacts {
         species_class: class_name.to_string(),
+        default_land_mode: chain.iter().find_map(|(_, f)| f.default_land_mode),
+        default_water_mode: chain.iter().find_map(|(_, f)| f.default_water_mode),
+        supports_passenger_seats: first_bool(&|f| f.supports_passenger_seats).unwrap_or(false),
+        can_be_torpid: first_bool(&|f| f.b_can_be_torpid).unwrap_or(true),
+        prevent_tamed_stat_replication,
+        taming_additions,
         is_water_dino,
         is_flyer_dino: first_bool(&|f| f.b_is_flyer_dino).unwrap_or(false),
         is_amphibious: first_bool(&|f| f.b_is_amphibious).unwrap_or(b_can_swim && !is_water_dino),
@@ -672,6 +774,11 @@ where
         .find_map(|(_, f)| f.tamed_base_health_mult)
         .unwrap_or(1.0);
     let mut facts = SpeciesCdoFacts::default_for(class_name);
+    for (_, f) in chain.iter().rev() {
+        overlay_slots(&mut facts.taming_additions, &f.taming_additions);
+    }
+    facts.prevent_tamed_stat_replication = chain.iter()
+        .find_map(|(_, f)| f.prevent_tamed_stat_replication).unwrap_or(false);
     facts.max_status_values = slots_to_array(max_slots);
     facts.wild_per_level = slots_to_array(wild_slots);
     facts.tamed_per_level = slots_to_array(tamed_slots);
@@ -779,6 +886,9 @@ fn archetype_for_class(class_name: &str) -> &'static DinoArchetype {
 pub fn species_archetype_defaults(class_name: &str) -> StatusSpeciesDefaults {
     let arch = archetype_for_class(class_name);
     let mut defaults = StatusSpeciesDefaults::rex();
+    // DinoCharacterStatusComponent_BP CDO, TamingMaxStatAdditions[2].
+    // Species that override it (including an explicit zero) win below.
+    defaults.taming_max_stat_additions[Stat::Torpidity.index()] = 0.5;
     defaults.base_max_values[Stat::Health.index()] = arch.health;
     defaults.base_max_values[Stat::Stamina.index()] = arch.stamina;
     defaults.base_max_values[Stat::Torpidity.index()] = arch.torpidity;
@@ -794,6 +904,9 @@ pub fn species_archetype_defaults(class_name: &str) -> StatusSpeciesDefaults {
 pub fn species_defaults_from_cdo(facts: &SpeciesCdoFacts) -> StatusSpeciesDefaults {
     let mut defaults = species_archetype_defaults(&facts.species_class);
     for i in 0..12 {
+        if let Some(add) = facts.taming_additions[i].filter(|v| v.is_finite()) {
+            defaults.taming_max_stat_additions[i] = add;
+        }
         if facts.max_status_values[i].is_finite() && facts.max_status_values[i] != 0.0 {
             defaults.base_max_values[i] = facts.max_status_values[i];
         }
@@ -979,6 +1092,15 @@ impl WorldCdoCache {
         resolved
     }
 
+    /// Read the flags already resolved at hydration without doing disk I/O during replication.
+    pub(crate) fn cached_species(&self, class: &str) -> Option<&SpeciesCdoFacts> {
+        self.species.get(class)?.as_ref()
+    }
+
+    pub(crate) fn cached_status(&self, class: &str) -> Option<&SpeciesCdoFacts> {
+        self.status_components.get(class)?.as_ref()
+    }
+
     /// Candidate `DinoCharacterStatusComponent_BP_<Species>` class names for a dino class
     /// (or a status component class itself).
     fn status_component_candidates(&mut self, class_or_vpath: &str) -> Vec<String> {
@@ -1036,6 +1158,29 @@ impl WorldCdoCache {
         self.status_components
             .insert(class_or_vpath.to_string(), resolved.clone());
         resolved
+    }
+
+    /// A saved status component can have a different stem from its actor
+    /// (e.g. Spider vs SpiderS). Prefer the cooked actor's subobject overrides,
+    /// then the exact saved component before trying inferred species names.
+    pub(crate) fn saved_dino_defaults(&mut self, actor: &str, component: &str) -> StatusSpeciesDefaults {
+        if let Some(facts) = self.species(actor)
+            && facts.status_component_class.as_ref().is_some_and(|(_, c)| c.eq_ignore_ascii_case(component))
+            && facts.max_status_values.iter().any(|v| *v > 0.0)
+        {
+            return species_defaults_from_cdo(&facts);
+        }
+        let (class, path) = self.class_and_vpath(component);
+        if let Some(mut facts) = resolve_status_component_with(
+            &class, path.as_deref(), &mut |s, v| self.facts_for(s, v),
+        )
+            && facts.max_status_values.iter().any(|v| *v > 0.0)
+        {
+            self.status_components.insert(component.to_string(), Some(facts.clone()));
+            facts.species_class = actor.to_string();
+            return species_defaults_from_cdo(&facts);
+        }
+        self.species_status_defaults(actor)
     }
 
     /// Resolved species [`StatusSpeciesDefaults`]: cooked status CDO when available, else
@@ -1130,6 +1275,8 @@ mod tests {
                 "rex_character_bp",
                 WorldPackageFacts {
                     b_flee_when_damaged: Some(false),
+                    b_can_be_torpid: Some(false),
+                    taming_additions: slots(&[(9, 0.0)]),
                     status_component_class: Some((
                         "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Rex".to_string(),
                         "DinoCharacterStatusComponent_BP_Rex_C".to_string(),
@@ -1165,6 +1312,8 @@ mod tests {
                 WorldPackageFacts {
                     max_status_slots: slots(&[(0, 1000.0), (2, 150.0), (4, 3000.0)]),
                     wild_per_level_slots: slots(&[(0, 0.1), (2, 0.05)]),
+                    taming_additions: slots(&[(2, 0.5), (9, 0.2)]),
+                    prevent_tamed_stat_replication: Some(true),
                     tamed_per_level_slots: slots(&[(0, 0.2)]),
                     parent_stem: Some("dinocharacterstatuscomponent".to_string()),
                     ..WorldPackageFacts::default()
@@ -1178,6 +1327,10 @@ mod tests {
         assert!(facts.is_water_dino, "water ancestor stem");
         assert!(!facts.is_amphibious, "strictly water, not amphibious");
         assert!(!facts.flee_when_damaged);
+        assert!(!facts.can_be_torpid);
+        assert!(facts.prevent_tamed_stat_replication);
+        assert_eq!(facts.taming_additions[9], Some(0.0));
+        assert_eq!(species_defaults_from_cdo(&facts).taming_max_stat_additions[2], 0.5);
         assert_eq!(facts.max_status_values[0], 1575.0, "dino subobject override wins");
         assert_eq!(facts.max_status_values[2], 725.0, "status child wins over its parent");
         assert_eq!(facts.max_status_values[4], 3000.0, "status parent slot survives");
