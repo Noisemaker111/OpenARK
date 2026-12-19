@@ -363,9 +363,13 @@ fn wire_replication_fresh_player_state_weight_fists_rain_and_dino_status() {
             "real BaseCharacterLevel replicates"
         );
         assert!(matches!(
-            layout.get_by_name(&sub.properties, "ReplicatedCurrentStatusValues"),
-            Some(PropValue::Float(v)) if *v > 0.0
+            actor_prop(&srv, dino_guid, "ReplicatedCurrentHealth"),
+            Some(PropValue::Float(v)) if v > 0.0
         ));
+        assert_eq!(
+            layout.get_by_name(&sub.properties, "ReplicatedCurrentStatusValues"),
+            Some(&PropValue::Float(0.0)), "player-only array on a wild creature"
+        );
     }
 
     srv.a2s.stop();

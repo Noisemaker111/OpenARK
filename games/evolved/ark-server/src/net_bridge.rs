@@ -2,6 +2,8 @@
 //! verified stock v361.7 `FRepLayout` / `FClassNetCache`, and `RpcRouter`) to the authoritative
 //! server runtime.
 
+#[cfg(test)]
+mod dino_tests;
 mod inventory;
 mod item_data;
 pub(crate) use inventory::order_snapshot;
@@ -4072,6 +4074,11 @@ struct DinoWireState {
     is_dead: bool,
     is_sleeping: bool,
     is_tamed: bool,
+    replicate_globals: bool,
+    replicate_imprint: bool,
+    supports_passenger_seats: bool,
+    cheat_force_tame_ride: bool,
+    allow_level_ups: bool,
     targeting_team: i32,
     tamer_string: Option<String>,
     tamed_name: Option<String>,
@@ -4092,7 +4099,7 @@ pub(crate) fn targeting_team_i32(team: ark_ai::perception::TargetingTeam) -> i32
 /// Health/torpor/level come from the hydrated or runtime `CharacterStatus` (keyed by
 /// either the dino `ObjectId` or its status-component `ObjectId`) with live
 /// `DinoAIController` torpor/unconsciousness overriding when it is awake. Wild/tamed
-/// team, name strings and `bCheatForceTameRide` follow the live `StasisedDino` stub,
+/// team and name strings follow the live `StasisedDino` stub,
 /// AI controller, status and saved actor properties so knockouts and tame transitions
 /// are visible on the next `sync_nearby_world_actors` pass.
 fn resolve_dino_wire_state(
@@ -4191,14 +4198,32 @@ fn resolve_dino_wire_state(
     let status_unconscious = status.as_ref().is_some_and(|s| s.flags.unconscious);
     let is_sleeping = world_sleeping || status_unconscious || ai_unconscious || torpor_full;
 
+    let species = world.objects().class_of(id)
+        .and_then(|class| gameplay.world_cdos.cached_species(&names.resolve(class)));
+    let status_flag = |key| found_status.and_then(|(sid, _, _)| world.objects().get_bool(*sid, names, key));
+    // APrimalCharacter::GetLifetimeReplicatedProps 004f022e and
+    // UPrimalDinoStatusComponent::GetLifetimeReplicatedProps 006f681a.
+    // These control visibility, not the animal's simulation or knock-out state.
+    let torpid = species.is_none_or(|s| s.can_be_torpid);
+    let component = found_status.and_then(|(_, _, class)| gameplay.world_cdos.cached_status(class));
+    let prevent = species.is_some_and(|s| s.prevent_tamed_stat_replication)
+        || component.is_some_and(|s| s.prevent_tamed_stat_replication);
+    let replicate_globals = !prevent && status_flag("bReplicateGlobalStatusValues").unwrap_or(is_tamed);
+
     DinoWireState {
         current_health,
         max_health,
-        current_torpor,
-        max_torpor,
+        current_torpor: if torpid { current_torpor } else { 0.0 },
+        max_torpor: if torpid { max_torpor } else { 0.0 },
         is_dead: current_health <= 0.0,
-        is_sleeping,
+        is_sleeping: torpid && is_sleeping,
         is_tamed,
+        replicate_globals,
+        replicate_imprint: !prevent,
+        supports_passenger_seats: species.is_some_and(|s| s.supports_passenger_seats),
+        cheat_force_tame_ride: world.objects().get_bool(id, names, "bCheatForceTameRide")
+            .unwrap_or_else(|| species.is_some_and(|s| s.b_cheat_force_tame_ride)),
+        allow_level_ups: status_flag("bAllowLevelUps").unwrap_or(is_tamed),
         targeting_team,
         tamer_string: world.objects().get_str(id, names, "TamerString"),
         tamed_name: world.objects().get_str(id, names, "TamedName"),
@@ -4880,34 +4905,53 @@ impl NetworkRuntime {
             .set_actor_property(guid, "ReplicatedMovement", PropValue::RepMovement(rm));
     }
 
-    /// Replicates `LastMovementDesiredRotation` (Character handle 34,
-    /// `Rotator_NetQuantizeSmartPitch`) from the simulation's actual
-    /// movement intent, never from the actor's current yaw:
-    /// - mounted dino: the rider's client control rotation that drove
-    ///   `MountedMoveState` this tick (`server_move_dino` input);
-    /// - unmounted dino: `DinoAIController::desired_forward`, set only
-    ///   where the BT assigned a move/attack facing goal.
-    /// A dino with neither (idle before its first BT move/face, stasised,
-    /// or never woken) has no trustworthy intent upstream, so nothing is
-    /// written — substituting the current yaw would fabricate a value
-    /// stock never sent for that pawn.
-    fn sync_dino_desired_rotation(
+    /// MountedMoveState owns velocity and packed mode just as it owns
+    /// control rotation. A ridden animal can still have a stale AI controller.
+    fn sync_dino_movement(
         &mut self,
+        world: &World,
         gameplay: &crate::gameplay_world::GameplayWorld,
         id: ObjectId,
         guid: NetworkGuid,
-        riders: &HashMap<ObjectId, Option<NetRotator>>,
+        loc: [f32; 6],
+        riders: &HashMap<ObjectId, Option<&crate::mounted_movement::MountedMoveState>>,
     ) {
-        let desired = match riders.get(&id) {
-            // Before the first rider input, stale AI intent is not rider intent.
-            Some(rotation) => *rotation,
-            None => gameplay.active_dinos.get(&id).and_then(|ai| ai.desired_forward)
-                .map(|f| NetRotator {
+        use ark_movement::types::MovementMode;
+        let ai = gameplay.active_dinos.get(&id);
+        let (velocity, mode, flying, desired) = match riders.get(&id) {
+            Some(Some(rider)) => {
+                let movement = &rider.movement;
+                let v = movement.velocity;
+                let r = movement.rotation;
+                (
+                    [v.x, v.y, v.z],
+                    movement.movement_mode.pack_network(movement.custom_movement_mode),
+                    rider.is_flyer && movement.movement_mode == MovementMode::Flying,
+                    Some(NetRotator { pitch: r.pitch, yaw: r.yaw, roll: r.roll }),
+                )
+            }
+            rider => {
+                let flying = world.objects().get_bool(id, world.names(), "bIsFlying").unwrap_or(false);
+                // Some aquatic species use MOVE_Flying even underwater, without
+                // the dino flight flag. Only infer a mode independent of immersion.
+                let fixed_mode = world.objects().class_of(id)
+                    .and_then(|class| gameplay.world_cdos.cached_species(&world.names().resolve(class)))
+                    .and_then(|s| s.default_land_mode.filter(|_| s.default_land_mode == s.default_water_mode));
+                let mode = if flying { MovementMode::Flying } else { fixed_mode.unwrap_or(MovementMode::Walking) };
+                // Do not substitute an AI goal or the actor yaw while rider state initializes.
+                let ai = ai.filter(|_| rider.is_none());
+                let velocity = ai.map(|a| [a.velocity.x, a.velocity.y, a.velocity.z]).unwrap_or_default();
+                let desired = ai.and_then(|a| a.desired_forward).map(|f| NetRotator {
                     pitch: f.z.atan2(f.length_2d()).to_degrees(),
                     yaw: f.y.atan2(f.x).to_degrees(),
                     roll: 0.0,
-                }),
+                });
+                (velocity, mode.pack_network(0), flying, desired)
+            }
         };
+        self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], velocity, [loc[3], loc[4], loc[5]]);
+        self.udp.net.set_actor_property(guid, "ReplicatedMovementMode", PropValue::Byte(mode));
+        self.udp.net.set_actor_property(guid, "bIsFlying", PropValue::Bool(flying));
         if let Some(desired) = desired {
             self.udp.net.set_actor_property(
                 guid,
@@ -4928,7 +4972,19 @@ impl NetworkRuntime {
         found_status: Option<&(ObjectId, String, String)>,
     ) -> DinoWireState {
         let state = resolve_dino_wire_state(world, gameplay, id, found_status);
+        // GetLifetimeReplicatedProps 00622cee gates SaddleItemClass and
+        // PassengerPerSeat on bSupportsPassengerSeats, regardless of rider.
+        let saddle = if state.supports_passenger_seats {
+            gameplay.dino_saddles.get(&id).or_else(|| {
+                gameplay.inventories.get(&id)?.equipped.iter()
+                    .find(|item| name_has_token(&item.class_name, "saddle"))
+                    .map(|item| &item.class_name)
+            }).and_then(|class| self.resolve_blueprint_class_guid(class))
+        } else {
+            None
+        };
         let net = &mut self.udp.net;
+        net.set_actor_property(guid, "SaddleItemClass", PropValue::Object(saddle.unwrap_or(NetworkGuid::INVALID)));
         net.set_actor_property(guid, "bIsSleeping", PropValue::Bool(state.is_sleeping));
         net.set_actor_property(guid, "bIsDead", PropValue::Bool(state.is_dead));
         net.set_actor_property(
@@ -4970,21 +5026,19 @@ impl NetworkRuntime {
                 net.set_actor_property(guid, "TribeName", PropValue::Str(tr.clone()));
             }
         }
-        // True only when tamed; always replicated on every pass so a tamed dino flips
-        // the client's ride gate live and a wild dino never carries the cheat flag.
+        // An ordinary tame still has to satisfy the saddle requirement.
         net.set_actor_property(
             guid,
             "bCheatForceTameRide",
-            PropValue::Bool(state.is_tamed),
+            PropValue::Bool(state.cheat_force_tame_ride),
         );
         state
     }
 
     /// Ensures `guid` carries its `PrimalCharacterStatusComponent` subobject and hydrates
     /// it from the live `CharacterStatus`. Called for every synced dino on spawn and on
-    /// every update pass so saved/hydrated wild & tamed dinos (including
-    /// `Coel_Character_BP_Ocean_C` with `DinoCharacterStatus_BP_Coel_C1`) always keep
-    /// real level/XP/stat arrays on the wire.
+    /// every update pass. Wild creatures send their level. Global arrays
+    /// are conditional on the status component's replication settings.
     fn sync_dino_status_subobject_for_actor(
         &mut self,
         id: ObjectId,
@@ -5051,30 +5105,10 @@ impl NetworkRuntime {
             }
         };
         if let Some(st) = &state.status {
-            sync_dino_status_subobject(&mut self.udp.net, guid, status_guid, st);
+            sync_dino_status_subobject(&mut self.udp.net, guid, status_guid, st, state);
         } else {
-            // Fresh runtime dino with no CharacterStatus yet: stock wild dinos are Level 1,
-            // with HP/torpor already resolved from the actor/state fallback.
-            let net = &mut self.udp.net;
-            net.set_subobject_property(guid, status_guid, "bIsActive", PropValue::Bool(true));
-            net.set_subobject_property(guid, status_guid, "bReplicates", PropValue::Bool(true));
-            net.set_subobject_property(
-                guid,
-                status_guid,
-                "BaseCharacterLevel",
-                PropValue::Int32(1),
-            );
-            net.set_subobject_property(
-                guid,
-                status_guid,
-                "ReplicatedCurrentStatusValues",
-                PropValue::Float(state.current_health),
-            );
-            net.set_subobject_property(
-                guid,
-                status_guid,
-                "MaxStatusValues",
-                PropValue::Float(state.max_health),
+            self.udp.net.set_subobject_property(
+                guid, status_guid, "BaseCharacterLevel", PropValue::Int32(1),
             );
         }
     }
@@ -5864,12 +5898,7 @@ impl NetworkRuntime {
         // Index riders once per sync, rather than scanning every player per dinosaur.
         let riders: HashMap<_, _> = gameplay.players.values().filter_map(|player| {
             let id = player.mounted_dino?;
-            let rotation = player.mounted_state.as_ref().map(|s| NetRotator {
-                pitch: s.movement.rotation.pitch,
-                yaw: s.movement.rotation.yaw,
-                roll: s.movement.rotation.roll,
-            });
-            Some((id, rotation))
+            Some((id, player.mounted_state.as_ref()))
         }).collect();
         let mut spawned_dinos_this_pass = 0usize;
         let mut spawned_tamed_this_pass = 0usize;
@@ -5886,13 +5915,7 @@ impl NetworkRuntime {
                 .unwrap_or_default();
             let found_status = find_actor_status_subobject(world, id);
             if let Some(&guid) = self.world_to_net_guid.get(&id) {
-                let vel = gameplay
-                    .active_dinos
-                    .get(&id)
-                    .map(|ai| [ai.velocity.x, ai.velocity.y, ai.velocity.z])
-                    .unwrap_or([0.0; 3]);
-                self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], vel, [loc[3], loc[4], loc[5]]);
-                self.sync_dino_desired_rotation(gameplay, id, guid, &riders);
+                self.sync_dino_movement(world, gameplay, id, guid, loc, &riders);
                 // Live knock-out/torpor/health/team/taming state on every sync pass.
                 let state = self.sync_dino_live_props(
                     world,
@@ -5949,8 +5972,8 @@ impl NetworkRuntime {
                 let wild_scale = world
                     .objects()
                     .get_f32(id, world.names(), "WildRandomScale")
-                    .filter(|s| s.is_finite() && *s > 0.25 && *s < 4.0)
-                    .unwrap_or(1.0);
+                    .filter(|s| s.is_finite() && *s > 0.0)
+                    .unwrap_or_default();
                 // Convert-Once Wave 2 Track B: hydrate baseline dino RepLayout fields from
                 // the authoritative `World` save object first so live/normalized overrides
                 // below (`TargetingTeam`, `bIsSleeping`, torpor, health) always take precedence.
@@ -5979,9 +6002,6 @@ impl NetworkRuntime {
                     .set_actor_property(guid, "bCanBeDamaged", PropValue::Bool(true));
                 self.udp
                     .net
-                    .set_actor_property(guid, "ReplicatedMovementMode", PropValue::Byte(1));
-                self.udp
-                    .net
                     .set_actor_property(guid, "WildRandomScale", PropValue::Float(wild_scale));
                 self.udp
                     .net
@@ -5989,8 +6009,7 @@ impl NetworkRuntime {
                 self.udp
                     .net
                     .set_actor_property(guid, "DinoID2", PropValue::UInt32(dino_id2));
-                self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], [0.0; 3], [loc[3], loc[4], loc[5]]);
-                self.sync_dino_desired_rotation(gameplay, id, guid, &riders);
+                self.sync_dino_movement(world, gameplay, id, guid, loc, &riders);
                 // Shared live knock-out/torpor/health/team/taming state (same path as
                 // updates so initial spawn and later refreshes can never diverge).
                 let state = self.sync_dino_live_props(
@@ -6000,12 +6019,7 @@ impl NetworkRuntime {
                     guid,
                     found_status.as_ref(),
                 );
-                // Stage 149-D: attach the dino's `PrimalCharacterStatusComponent`
-                // subobject (`MyCharacterStatusComponent` in stock saves, species CDO
-                // names such as Coelacanth `DinoCharacterStatus_BP_Coel_C1`) on EVERY
-                // replicated dino - wild or tamed, saved or runtime-spawned - and
-                // replicate its real level/XP/stat arrays. Without it clients show
-                // every dino nameplate at `Lvl 1` with no level-up data.
+                // The level is a status component property even on wild creatures.
                 self.sync_dino_status_subobject_for_actor(
                     id,
                     guid,
@@ -7128,9 +7142,9 @@ pub fn find_actor_status_subobject(
             .unwrap_or_else(|| "PrimalCharacterStatusComponent".to_string())
     };
     let resolved_name = |oid: ObjectId| -> String {
-        stock_dino_status_subobject_name(&actor_class)
-            .map(str::to_string)
-            .or_else(|| leaf_name(oid))
+        leaf_name(oid)
+            .filter(|leaf| leaf != "MyCharacterStatusComponent")
+            .or_else(|| stock_dino_status_subobject_name(&actor_class).map(str::to_string))
             .unwrap_or_else(|| "MyCharacterStatusComponent".to_string())
     };
 
@@ -7185,16 +7199,16 @@ pub fn find_actor_status_subobject(
     None
 }
 
-/// Writes a dino status component's replicated level/XP/stat arrays onto its attached
-/// `MyCharacterStatusComponent` subobject from the live `CharacterStatus`.
-pub fn sync_dino_status_subobject(
+/// The base component registers levels and XP (0055fbd0). Only the player
+/// subclass registers MaxStatusValues and ReplicatedCurrentStatusValues
+/// (0087ed17, 0087f1df). Dinos use the global arrays (006f67e0).
+fn sync_dino_status_subobject(
     net: &mut ark_server_net::server::DedicatedNetServer,
     dino_guid: NetworkGuid,
     status_guid: NetworkGuid,
     status: &ark_gameplay::status::CharacterStatus,
+    state: &DinoWireState,
 ) {
-    net.set_subobject_property(dino_guid, status_guid, "bIsActive", PropValue::Bool(true));
-    net.set_subobject_property(dino_guid, status_guid, "bReplicates", PropValue::Bool(true));
     net.set_subobject_property(
         dino_guid,
         status_guid,
@@ -7217,46 +7231,34 @@ pub fn sync_dino_status_subobject(
         dino_guid,
         status_guid,
         "bAllowLevelUps",
-        PropValue::Bool(status.allow_level_ups),
+        PropValue::Bool(state.allow_level_ups && status.allow_level_ups),
     );
-    net.set_subobject_property(
-        dino_guid,
-        status_guid,
-        "DinoImprintingQuality",
-        PropValue::Float(status.imprinting_quality),
-    );
+    if state.replicate_imprint {
+        net.set_subobject_property(
+            dino_guid, status_guid, "DinoImprintingQuality", PropValue::Float(status.imprinting_quality),
+        );
+    }
+    // ServerSyncReplicatedValues 0057b544 copies global arrays only when
+    // bReplicateGlobalStatusValues is enabled. Wild creatures still send levels.
+    if !state.replicate_globals {
+        return;
+    }
     for idx in 0..12 {
         let suffix = if idx == 0 { String::new() } else { format!("[{idx}]") };
-        net.set_subobject_property(
-            dino_guid,
-            status_guid,
-            &format!("ReplicatedCurrentStatusValues{suffix}"),
-            PropValue::Float(status.current_values[idx]),
-        );
-        net.set_subobject_property(
-            dino_guid,
-            status_guid,
-            &format!("MaxStatusValues{suffix}"),
-            PropValue::Float(status.max_values[idx]),
-        );
-        net.set_subobject_property(
-            dino_guid,
-            status_guid,
-            &format!("ReplicatedGlobalMaxStatusValues{suffix}"),
-            PropValue::Float(status.max_values[idx]),
-        );
-        net.set_subobject_property(
-            dino_guid,
-            status_guid,
-            &format!("ReplicatedBaseLevelMaxStatusValues{suffix}"),
-            PropValue::Float(status.base_level_max_values[idx]),
-        );
-        net.set_subobject_property(
-            dino_guid,
-            status_guid,
-            &format!("ReplicatedGlobalCurrentStatusValues{suffix}"),
-            PropValue::Float(status.current_values[idx]),
-        );
+        let current = match idx {
+            0 => state.current_health,
+            2 => state.current_torpor,
+            _ => status.current_values[idx],
+        };
+        for (field, value) in [
+            ("ReplicatedGlobalMaxStatusValues", status.max_values[idx]),
+            ("ReplicatedBaseLevelMaxStatusValues", status.base_level_max_values[idx]),
+            ("ReplicatedGlobalCurrentStatusValues", current),
+        ] {
+            net.set_subobject_property(
+                dino_guid, status_guid, &format!("{field}{suffix}"), PropValue::Float(value),
+            );
+        }
     }
 }
 
@@ -10276,7 +10278,7 @@ mod tests {
             );
             assert_eq!(
                 dodo_layout.get_by_name(&actor.properties, "bCheatForceTameRide"),
-                Some(&PropValue::Bool(true))
+                Some(&PropValue::Bool(false))
             );
         }
         assert!(!srv.udp.net.actors[&dodo_guid].subobjects.iter()
