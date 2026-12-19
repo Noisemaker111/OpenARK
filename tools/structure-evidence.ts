@@ -18,13 +18,13 @@
 //   later props never bleed into the earlier occurrence.
 // - ID collision: a positive StructureID claimed by more than one logical
 //   structure on a side resolves to nothing (reason `id-collision`).
-// - Ambiguous site: several structures of one class at one exact location
-//   do not pair, and neighbors pointing at them resolve only as
-//   `ambiguous-site`.
+// - Co-located structures stay ambiguous unless both recordings distinguish
+//   every member of the stack by persistent BedID.
 
 export interface StructureSiteRef {
   class: string;
   loc: string;
+  bedId?: number;
 }
 
 export type StructureUnresolvedReason =
@@ -43,6 +43,10 @@ export interface StructureSlotSample {
   rustNeighbor: StructureSiteRef | null;
   stockReason: StructureUnresolvedReason | null;
   rustReason: StructureUnresolvedReason | null;
+  // Coverage at the other recording's exact class and coordinates.
+  // A spawn there is not proof of the unclaimed ID's identity.
+  stockSpawnsAtRustSite?: number;
+  rustSpawnsAtStockSite?: number;
 }
 
 export interface StructureSideStats {
@@ -67,6 +71,9 @@ export interface StructureSitesDigest {
   };
   slots: { total: number; sameNeighbor: number; differentNeighbor: number; unresolved: number; missing: number; extra: number };
   unresolvedReasons: Record<StructureUnresolvedReason, { stock: number; rust: number }>;
+  // Full counts across paired slots, independent of sample truncation.
+  // Opposite IDs describe the same slots, never an inferred identity.
+  unclaimedIds: Record<"stock" | "rust", { id: number; references: number; oppositeIds: number[] }[]>;
   samples: {
     differentNeighbor: StructureSlotSample[];
     unresolved: StructureSlotSample[];
@@ -96,6 +103,7 @@ interface Occurrence {
   cls: string;
   loc: string | null;
   structureIds: number[];
+  bedId?: number | null;
   linked: Map<number, unknown>;
 }
 
@@ -103,6 +111,7 @@ interface LogicalStructure {
   structureID: number;
   cls: string;
   loc: string | null;
+  bedId?: number | null;
   linked: Map<number, unknown>;
 }
 
@@ -128,12 +137,12 @@ function exactLoc(detail: unknown): string | null {
   return loc;
 }
 
-function siteRef(cls: string, loc: string): StructureSiteRef {
-  return { class: cls, loc };
+function siteRef(cls: string, loc: string, bedId?: number | null): StructureSiteRef {
+  return bedId ? { class: cls, loc, bedId } : { class: cls, loc };
 }
 
 function siteKey(site: StructureSiteRef): string {
-  return site.class + "\0" + site.loc;
+  return site.class + "\0" + site.loc + "\0" + (site.bedId ?? "");
 }
 
 function jsonSafe(value: unknown): unknown {
@@ -181,6 +190,9 @@ function parseSide(text: string) {
       if (name === "StructureID") {
         const id = positiveId(value);
         if (id !== null) occurrence.structureIds.push(id);
+      } else if (name === "BedID") {
+        occurrence.bedId = typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 0x7fffffff
+          && (occurrence.bedId === undefined || occurrence.bedId === value) ? value : null;
       } else {
         const slot = name.match(/^LinkedStructuresID\[(\d+)\]$/)?.[1];
         if (slot !== undefined) occurrence.linked.set(Number(slot), value);
@@ -202,16 +214,31 @@ function parseSide(text: string) {
     const existing = byReopenKey.get(reopenKey);
     if (existing) {
       reopenMerged++;
+      if (existing.bedId !== occurrence.bedId) existing.bedId = null;
       for (const [slot, value] of occurrence.linked) existing.linked.set(slot, value);
       continue;
     }
-    const entry: LogicalStructure = { structureID, cls: occurrence.cls, loc: occurrence.loc, linked: new Map(occurrence.linked) };
+    const entry: LogicalStructure = { structureID, cls: occurrence.cls, loc: occurrence.loc, bedId: occurrence.bedId, linked: new Map(occurrence.linked) };
     byReopenKey.set(reopenKey, entry);
     logical.push(entry);
   }
 
+  const spawnCounts = new Map<string, number>(), unreadable = new Map<string, number>();
+  for (const o of occurrences) {
+    if (o.loc === null) continue;
+    const key = siteKey(siteRef(o.cls, o.loc));
+    spawnCounts.set(key, (spawnCounts.get(key) ?? 0) + 1);
+    if (!o.structureIds.length) unreadable.set(key, (unreadable.get(key) ?? 0) + 1);
+  }
+  return { logical, unreadable, spawnCounts, spawns, structureOccurrences: occurrences.filter(o => o.structureIds.length).length,
+    reopenMerged, structureIdChanges, orphanProps };
+}
+
+function indexSide(parsed: ReturnType<typeof parseSide>, unsplittable: Set<string>) {
+  const { logical, unreadable, spawnCounts, ...counts } = parsed;
   const byId = new Map<number, LogicalStructure[]>();
   for (const entry of logical) {
+    if (entry.loc !== null && unsplittable.has(siteKey(siteRef(entry.cls, entry.loc)))) entry.bedId = null;
     const claimed = byId.get(entry.structureID) ?? [];
     claimed.push(entry);
     byId.set(entry.structureID, claimed);
@@ -222,14 +249,14 @@ function parseSide(text: string) {
       structureID,
       sites: claimed
         .filter((c) => c.loc !== null)
-        .map((c) => siteRef(c.cls, c.loc!)),
+        .map((c) => siteRef(c.cls, c.loc!, c.bedId)),
     }))
     .sort((a, b) => a.structureID - b.structureID);
 
   const bySite = new Map<string, LogicalStructure[]>();
   for (const entry of logical) {
     if (entry.loc === null) continue;
-    const key = siteKey(siteRef(entry.cls, entry.loc));
+    const key = siteKey(siteRef(entry.cls, entry.loc, entry.bedId));
     const atSite = bySite.get(key) ?? [];
     atSite.push(entry);
     bySite.set(key, atSite);
@@ -237,32 +264,30 @@ function parseSide(text: string) {
   const uniqueBySite = new Map<string, LogicalStructure>();
   const ambiguousSites: StructureSideStats["ambiguousSites"] = [];
   for (const [key, atSite] of bySite) {
-    if (atSite.length === 1) {
+    if (atSite.length === 1 && !unreadable.has(key)) {
       uniqueBySite.set(key, atSite[0]!);
     } else {
       const first = atSite[0]!;
-      ambiguousSites.push({ site: siteRef(first.cls, first.loc!), actors: atSite.length, structureIDs: atSite.map((a) => a.structureID) });
+      ambiguousSites.push({ site: siteRef(first.cls, first.loc!), actors: atSite.length + (unreadable.get(key) ?? 0),
+        structureIDs: atSite.map((a) => a.structureID) });
     }
   }
   ambiguousSites.sort((a, b) => (a.site.class + a.site.loc).localeCompare(b.site.class + b.site.loc));
 
   const stats: StructureSideStats = {
-    spawns,
-    structureOccurrences: occurrences.filter((o) => o.structureIds.length).length,
+    ...counts,
     logicalStructures: logical.length,
-    reopenMerged,
-    structureIdChanges,
-    orphanProps,
     unlocatedStructures: logical.filter((e) => e.loc === null).length,
     distinctSites: bySite.size,
     uniqueSites: uniqueBySite.size,
     ambiguousSites,
     idCollisions,
   };
-  return { stats, byId, bySite, uniqueBySite };
+  const spawnsAt = (site: StructureSiteRef) => spawnCounts.get(siteKey(siteRef(site.class, site.loc))) ?? 0;
+  return { stats, byId, bySite, uniqueBySite, spawnsAt };
 }
 
-type Side = ReturnType<typeof parseSide>;
+type Side = ReturnType<typeof indexSide>;
 type Resolution =
   | { ok: true; site: StructureSiteRef }
   | { ok: false; reason: StructureUnresolvedReason; site: StructureSiteRef | null };
@@ -275,19 +300,31 @@ function resolveNeighbor(side: Side, raw: unknown): Resolution {
   if (claimed.length > 1) return { ok: false, reason: "id-collision", site: null };
   const entry = claimed[0]!;
   if (entry.loc === null) return { ok: false, reason: "missing-location", site: null };
-  const site = siteRef(entry.cls, entry.loc);
-  if ((side.bySite.get(siteKey(site))?.length ?? 0) > 1) return { ok: false, reason: "ambiguous-site", site };
+  const site = siteRef(entry.cls, entry.loc, entry.bedId);
+  if (!side.uniqueBySite.has(siteKey(site))) return { ok: false, reason: "ambiguous-site", site };
   return { ok: true, site };
 }
 
 export function compareStructureSites(stockText: string, rustText: string): StructureSitesDigest {
-  const stock = parseSide(stockText);
-  const rust = parseSide(rustText);
+  const left = parseSide(stockText), right = parseSide(rustText);
+  // Never split just the readable subset of a stack on either side.
+  const unsplittable = new Set([...left.unreadable.keys(), ...right.unreadable.keys()]);
+  for (const side of [left, right]) {
+    const seen = new Set<string>();
+    for (const { cls, loc, bedId } of side.logical) {
+      if (loc === null) continue;
+      const key = siteKey(siteRef(cls, loc, bedId));
+      if (!bedId || seen.has(key)) unsplittable.add(siteKey(siteRef(cls, loc)));
+      seen.add(key);
+    }
+  }
+  const stock = indexSide(left, unsplittable);
+  const rust = indexSide(right, unsplittable);
 
   const onlyOnSide = (side: Side, other: Side) =>
     [...side.bySite.entries()]
       .filter(([key]) => !other.bySite.has(key))
-      .flatMap(([, entries]) => entries.map((e) => ({ class: e.cls, loc: e.loc!, structureID: e.structureID })))
+      .flatMap(([, entries]) => entries.map((e) => ({ ...siteRef(e.cls, e.loc!, e.bedId), structureID: e.structureID })))
       .sort((a, b) => (a.class + a.loc).localeCompare(b.class + b.loc));
 
   const slots = { total: 0, sameNeighbor: 0, differentNeighbor: 0, unresolved: 0, missing: 0, extra: 0 };
@@ -299,6 +336,11 @@ export function compareStructureSites(stockText: string, rustText: string): Stru
     "missing-location": { stock: 0, rust: 0 },
   };
   const samples: StructureSitesDigest["samples"] = { differentNeighbor: [], unresolved: [], missing: [], extra: [] };
+  type Group = { references: number; oppositeIds: Set<number> };
+  const unclaimed = { stock: new Map<number, Group>(), rust: new Map<number, Group>() };
+  const summarize = (groups: Map<number, Group>) => [...groups].map(([id, group]) => ({
+    id, references: group.references, oppositeIds: [...group.oppositeIds].sort((a, b) => a - b),
+  })).sort((a, b) => a.id - b.id);
   const sample = (kind: keyof typeof samples, entry: StructureSlotSample) => {
     if (samples[kind].length < SAMPLE_LIMIT) samples[kind].push(entry);
   };
@@ -308,7 +350,7 @@ export function compareStructureSites(stockText: string, rustText: string): Stru
     const rustEntry = rust.uniqueBySite.get(key);
     if (!rustEntry) continue;
     pairedSites++;
-    const site = siteRef(stockEntry.cls, stockEntry.loc!);
+    const site = siteRef(stockEntry.cls, stockEntry.loc!, stockEntry.bedId);
     const indices = [...new Set([...stockEntry.linked.keys(), ...rustEntry.linked.keys()])].sort((a, b) => a - b);
     for (const slot of indices) {
       slots.total++;
@@ -337,13 +379,24 @@ export function compareStructureSites(stockText: string, rustText: string): Stru
       const rustRes = resolveNeighbor(rust, rustEntry.linked.get(slot));
       const entry: StructureSlotSample = {
         ...base,
-        stockNeighbor: stockRes.ok ? stockRes.site : stockRes.site,
-        rustNeighbor: rustRes.ok ? rustRes.site : rustRes.site,
+        stockNeighbor: stockRes.site,
+        rustNeighbor: rustRes.site,
         stockReason: stockRes.ok ? null : stockRes.reason,
         rustReason: rustRes.ok ? null : rustRes.reason,
       };
       if (!stockRes.ok || !rustRes.ok) {
         slots.unresolved++;
+        for (const side of ["stock", "rust"] as const) {
+          if (entry[`${side}Reason`] !== "unknown-id") continue;
+          const id = positiveId(entry[`${side}Id`])!;
+          const group = unclaimed[side].get(id) ?? { references: 0, oppositeIds: new Set<number>() };
+          const opposite = positiveId(side === "stock" ? entry.rustId : entry.stockId);
+          group.references++;
+          if (opposite !== null) group.oppositeIds.add(opposite);
+          unclaimed[side].set(id, group);
+        }
+        if (entry.stockReason === "unknown-id" && rustRes.ok) entry.stockSpawnsAtRustSite = stock.spawnsAt(rustRes.site);
+        if (entry.rustReason === "unknown-id" && stockRes.ok) entry.rustSpawnsAtStockSite = rust.spawnsAt(stockRes.site);
         if (!stockRes.ok) unresolvedReasons[stockRes.reason].stock++;
         if (!rustRes.ok) unresolvedReasons[rustRes.reason].rust++;
         sample("unresolved", entry);
@@ -361,6 +414,7 @@ export function compareStructureSites(stockText: string, rustText: string): Stru
     sites: { stockOnly: onlyOnSide(stock, rust), rustOnly: onlyOnSide(rust, stock) },
     slots,
     unresolvedReasons,
+    unclaimedIds: { stock: summarize(unclaimed.stock), rust: summarize(unclaimed.rust) },
     samples,
     stock: stock.stats,
     rust: rust.stats,

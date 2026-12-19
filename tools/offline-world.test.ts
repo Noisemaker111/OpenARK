@@ -76,6 +76,39 @@ test("bed identity survives a reordered stack and exposes a swapped cooldown", (
   expect(compare(a,bed(20,71,500)).stockOnly[0].fields.BedID).toBe(72);
 });
 
+test("links into a stack require independent BedIDs even when every runtime ID changes", () => {
+  const bed = (guid:number, BedID:number) => [spawn(guid,"Bed_C"),props(guid,{StructureID:guid+100,BedID})];
+  const wall = (guid:number, target:number) => [spawn(guid,"Wall_C"),
+    props(guid,{StructureID:guid+200,"LinkedStructuresID[0]":target})];
+  const a = [...wall(14,110),...bed(10,71),...bed(12,72)];
+  const b = [...bed(20,72),...bed(22,71)];
+  const links = (rows:object[]) => compare(a,rows).structureSites;
+  expect(links([...b,...wall(24,122)]).slots.sameNeighbor).toBe(1);
+  const changed = links([...b,...wall(24,120)]);
+  expect(changed.slots.differentNeighbor).toBe(1);
+  expect(changed.samples.differentNeighbor[0]).toMatchObject({stockNeighbor:{bedId:71},rustNeighbor:{bedId:72}});
+  for (const other of [bed(22,72),[spawn(22,"Bed_C")]]) {
+    const ambiguous = links([...bed(20,72),...other,...wall(24,120)]);
+    expect(ambiguous.slots).toMatchObject({total:1,unresolved:1,sameNeighbor:0,differentNeighbor:0});
+    expect(ambiguous.samples.unresolved[0].rustReason).toBe("ambiguous-site");
+  }
+});
+
+test("a missing spawn and an unreadable spawn stay distinct without assigning either the unknown ID", () => {
+  const wall = (id:number, link:number) => [spawn(10,"Wall_C"),props(10,{StructureID:id,"LinkedStructuresID[0]":link})];
+  const floor = spawn(12,"Floor_C"), b = [...wall(9,90),floor,props(12,{StructureID:90})];
+  const absent = compare(wall(1,80),b).structureSites;
+  const unreadable = compare([...wall(1,80),floor,{kind:"raw_undecoded",guid:12,error:"bad block"},
+    {...props(12,{StructureID:80}),t_ms:2}],b).structureSites;
+  for (const r of [absent,unreadable]) {
+    expect(r.slots).toMatchObject({total:1,unresolved:1,sameNeighbor:0,differentNeighbor:0});
+    expect(r.samples.unresolved[0]).toMatchObject({stockNeighbor:null,stockReason:"unknown-id"});
+  }
+  expect(absent.samples.unresolved[0].stockSpawnsAtRustSite).toBe(0);
+  expect(unreadable.samples.unresolved[0].stockSpawnsAtRustSite).toBe(1);
+  expect(compare(b,wall(1,80)).structureSites.samples.unresolved[0].rustSpawnsAtStockSite).toBe(0);
+});
+
 test("a later channel reopen preserves the first health difference and the later observation", () => {
   const first = dino(10,1,80);
   const again = dino(10,1,60).map(e=>({...e,t_ms:2}));

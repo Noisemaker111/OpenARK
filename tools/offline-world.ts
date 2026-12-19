@@ -179,15 +179,15 @@ function splitBedSites(stock:Map<string,Actor[]>, rust:Map<string,Actor[]>) {
   }
 }
 
-// Feed only spawn-time structure observations into the shared link
-// resolver. It cannot see ambiguity when one member has no readable ID.
+// Retain even unreadable spawns for site coverage and ambiguity. Conflicting
+// properties and later updates cannot establish an initial actor identity.
 function structureRows(groups:Map<string,Actor[]>) {
   const rows:string[] = [];
   for (const [key,actors] of groups) {
-    if (!key.startsWith("structure:") || actors.some(a => a.conflicts.length || !a.fields.StructureID)) continue;
-    for (const {guid,fields} of actors) {
-      rows.push(JSON.stringify({dir:"S2C",kind:"spawn",guid,class:fields.$class,detail:fields.$spawn}),
-        JSON.stringify({dir:"S2C",kind:"props",guid,props:fields}));
+    if (!key.startsWith("structure:")) continue;
+    for (const {guid,fields,conflicts} of actors) {
+      rows.push(JSON.stringify({dir:"S2C",kind:"spawn",guid,class:fields.$class,detail:fields.$spawn}));
+      if (!conflicts.length) rows.push(JSON.stringify({dir:"S2C",kind:"props",guid,props:fields}));
     }
   }
   return rows.join("\n");
@@ -300,6 +300,7 @@ export async function offlineWorld(args:string[], onReport?: (file:string) => vo
   console.log("Stock only",result.stockOnly.length,"Rust only",result.rustOnly.length,"ambiguous groups",result.ambiguous.length,
     "without identity",result.unkeyed.stock.length,result.unkeyed.rust.length,"undecoded",result.stock.undecoded.length,result.rust.undecoded.length);
   console.log("Structure links",result.structureSites.slots);
+  console.log("Unclaimed structure IDs in paired slots",result.structureSites.unclaimedIds);
   console.log("Paired creature observations",result.dinoObservations);
   console.log(result.scope);
   console.log("ms",evidence.timesMs,"total",totalMs,dir);

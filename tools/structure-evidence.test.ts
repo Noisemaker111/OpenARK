@@ -124,6 +124,21 @@ test("an ID collision never resolves, and is listed instead of guessed", () => {
   expect(result.samples.unresolved[0]).toMatchObject({ stockReason: "id-collision", rustReason: null });
 });
 
+test("unseen endpoints retain repeated references and splits beyond the sample limit", () => {
+  const wall = (base:number, split:boolean) => structure(base, "Wall_C", "1,0,0", base,
+    Object.fromEntries(Array.from({length:12}, (_,i) => [i, base + (split && i === 11 ? 2 : 1)])));
+  // Even identical numbers in separate sessions are not a wire match.
+  const same = compareStructureSites(wall(20,false),wall(20,false));
+  expect(same.slots).toMatchObject({total:12,unresolved:12,sameNeighbor:0,differentNeighbor:0});
+  const split = compareStructureSites(wall(20,false),wall(40,true));
+  expect(split.samples.unresolved).toHaveLength(10);
+  expect(split.slots).toEqual(same.slots);
+  expect(split.unclaimedIds).toEqual({
+    stock:[{id:21,references:12,oppositeIds:[41,42]}],
+    rust:[{id:41,references:11,oppositeIds:[21]},{id:42,references:1,oppositeIds:[21]}],
+  });
+});
+
 test("a reused GUID closes the old actor: reopens merge, new sites do not inherit props", () => {
   const reopened = [
     // Channel 10 carries a wall, then reopens at the same site with the same ID.
