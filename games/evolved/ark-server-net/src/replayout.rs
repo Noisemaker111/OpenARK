@@ -351,6 +351,29 @@ impl ItemNetInfo {
         Self::read_net_serialize_inner(r, pm, None, 0.0)
     }
 
+    // A recorded server may have different mod defaults from the local cook.
+    // For a framed RPC with only trailing booleans, the exact end of the item
+    // is known independently. Accept only a unique full-length decoding.
+    fn read_framed(r: &mut BitReader<'_>, pm: &mut PackageMapClient, tail: usize) -> Result<Self, String> {
+        let mut found = None;
+        let mut failures = Vec::new();
+        for stats in [false,true] {
+            let mut trial = r.clone();
+            let mut scratch = PackageMapClient::new();
+            match Self::read_net_serialize(&mut trial, &mut scratch, stats) {
+                Ok(_) if trial.bits_left() == tail => {
+                    if found.replace(stats).is_some() {
+                        return Err("ambiguous framed ItemNetInfo layout".into());
+                    }
+                }
+                Ok(_) => failures.push(format!("stats={stats}: {} bits left, expected {tail}",trial.bits_left())),
+                Err(error) => failures.push(format!("stats={stats}: {error}")),
+            }
+        }
+        let stats = found.ok_or_else(|| format!("ItemNetInfo frame mismatch ({})", failures.join("; ")))?;
+        Self::read_net_serialize(r, pm, stats)
+    }
+
     fn read_net_serialize_inner(
         r: &mut BitReader<'_>,
         pm: &mut PackageMapClient,
@@ -1660,9 +1683,17 @@ impl ClassNetCache {
         let mut pr = BitReader::new(&raw_params, param_bit_len)?;
 
         let mut args = Vec::with_capacity(def.params.len());
-        for (_, pty) in &def.params {
+        for (index, (_, pty)) in def.params.iter().enumerate() {
             if pty.is_bool() || pr.read_bit()? {
-                args.push(read_prop_value(&mut pr, pty, pm, cache)?);
+                let rest = &def.params[index+1..];
+                if matches!(pty, PropType::ItemNetInfo) && def.direction() == RpcDirection::Client
+                    && pm.capture_inline.get_mut().is_some() && rest.iter().all(|(_,ty)| ty.is_bool())
+                {
+                    let item = ItemNetInfo::read_framed(&mut pr, pm, rest.len())?;
+                    args.push(PropValue::ItemNetInfo(Box::new(item)));
+                } else {
+                    args.push(read_prop_value(&mut pr, pty, pm, cache)?);
+                }
             } else {
                 args.push(pty.default_value());
             }
@@ -2291,6 +2322,18 @@ mod tests {
         assert_eq!(decoded_stone.item_archetype, stone_cls);
         assert!(!decoded_stone.use_item_stats);
         assert_eq!(decoded_stone.item_stat_values, [0; 8]);
+
+        // An offline mod install with the opposite default must not shift the HUD flags.
+        for (bytes,bits,stats) in [(&pick_bytes,pick_bits,true), (&stone_bytes,stone_bits,false)] {
+            let mut reader = BitReader::new(bytes,bits).unwrap();
+            let mut peer = PackageMapClient::new();
+            peer.set_item_stats_hint(if stats {pick_cls} else {stone_cls}, !stats);
+            assert_eq!(ItemNetInfo::read_framed(&mut reader,&mut peer,32).unwrap().use_item_stats,stats);
+            assert_eq!(reader.read_u32().unwrap(),SENTINEL);
+            let mut truncated = BitReader::new(bytes,bits-1).unwrap();
+            assert!(ItemNetInfo::read_framed(&mut truncated,&mut peer,32).is_err());
+            assert_eq!(truncated.pos(),0);
+        }
 
         // Independent package maps: a fresh map without the hint must not inherit
         // it — the pick then decodes stats-off (legacy behavior), proving the

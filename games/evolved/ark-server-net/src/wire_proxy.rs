@@ -671,9 +671,46 @@ struct DecoderState {
     seen_subobjects: HashSet<NetworkGuid>,
 }
 
+// The wire has no presence flag for item stats. Cache the class decision per
+// connection by full export path, independently of the peer's numerical GUIDs.
+#[derive(Default)]
+struct ItemLayouts {
+    cooked: ark_package::item_cdo::ItemCdoCache,
+    decisions: HashMap<String, bool>,
+    mods: HashMap<String, Option<std::path::PathBuf>>,
+}
+
+impl ItemLayouts {
+    fn hint(&mut self, path: &str) -> Option<bool> {
+        let (package, class) = path.split_once('.')?;
+        let class = class.strip_prefix("Default__").unwrap_or(class);
+        // Never turn arbitrary packet strings into filesystem paths.
+        if !class.ends_with("_C") || !package.starts_with("/Game/")
+            || !class.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            || !package[6..].split('/').all(|part| !part.is_empty()
+                && part.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b' ')))
+        {
+            return None;
+        }
+        let leaf = package.rsplit('/').next()?;
+        if class.strip_suffix("_C")? != leaf { return None; }
+        Some(*self.decisions.entry(path.to_owned()).or_insert_with(|| {
+            self.cooked.mod_roots.clear();
+            if let Some((folder,_)) = package.strip_prefix("/Game/Mods/").and_then(|p| p.split_once('/'))
+                && let Some(Some(dir)) = self.mods.get(&folder.to_ascii_lowercase())
+            {
+                self.cooked.mod_roots.push(dir.clone());
+            }
+            self.cooked.exported_item_stats(package, class)
+                .unwrap_or_else(|| ark_package::item_cdo::heuristic_use_item_stats_for_class(class))
+        }))
+    }
+}
+
 /// Passive per-connection UE 4.5 decoder: turns copied wire datagrams (either direction) into
 /// semantic [`WireEvent`]s without ever touching the forwarded stream.
 pub struct PassiveDecoder {
+    item_layouts: ItemLayouts,
     state: DecoderState,
     pm_c2s: PackageMapClient,
     pm_s2c: PackageMapClient,
@@ -694,6 +731,14 @@ pub struct PassiveDecoder {
 impl PassiveDecoder {
     pub fn new() -> Self {
         Self {
+            item_layouts: {
+                let mut layouts = ItemLayouts::default();
+                if let Some(root) = std::env::var_os("OPENARK_CONTENT_DIR").filter(|r| !r.is_empty()) {
+                    layouts.mods = ark_package::item_cdo::ItemCdoCache::recording_roots(std::path::Path::new(&root));
+                    layouts.cooked.content_roots.push(root.into());
+                }
+                layouts
+            },
             state: DecoderState::default(),
             pm_c2s: PackageMapClient::new(),
             pm_s2c: PackageMapClient::new(),
@@ -1040,16 +1085,24 @@ impl PassiveDecoder {
                 return (events, false);
             }
         };
-        if bunch.has_guids && let Err(e) = pm.read_export_block(&mut r, cache) {
-            events.push(raw_event(
-                t_ms,
-                dir,
-                bunch,
-                ch_type_name,
-                &bunch.data,
-                &format!("NetGUID export block decode failed: {e}"),
-            ));
-            return (events, false);
+        if bunch.has_guids {
+            let exports = match pm.read_export_block(&mut r, cache) {
+                Ok(exports) => exports,
+                Err(e) => {
+                    events.push(raw_event(t_ms, dir, bunch, ch_type_name, &bunch.data,
+                        &format!("NetGUID export block decode failed: {e}")));
+                    return (events, false);
+                }
+            };
+            if dir == WireDir::S2C {
+                for guid in exports {
+                    if let Some(path) = cache.full_path(guid)
+                        && let Some(stats) = self.item_layouts.hint(&path)
+                    {
+                        pm.set_item_stats_hint(guid, stats);
+                    }
+                }
+            }
         }
         if bunch.has_must_be_mapped_guids {
             match r.read_u16() {
@@ -1310,6 +1363,7 @@ impl PassiveDecoder {
                         ev.actor_guid = Some(actor_guid.0);
                         ev.actor = non_empty(&actor_class);
                         ev.target = non_empty(&target_identity);
+                        ev.class = non_empty(&target_class);
                         events.push(ev);
                     }
                 }
@@ -1432,6 +1486,7 @@ impl PassiveDecoder {
                         ev.actor_guid = Some(actor_guid.0);
                         ev.actor = non_empty(&actor_class);
                         ev.target = non_empty(&target_identity);
+                        ev.class = non_empty(&target_class);
                         events.push(ev);
                     }
                 }
@@ -2058,6 +2113,16 @@ mod tests {
         // Non-INFO and garbage packets pass through untouched.
         assert_eq!(rewrite_a2s_game_port(b"hello", 1), b"hello".to_vec());
         assert_eq!(rewrite_a2s_game_port(&info[..5], 1).len(), 5);
+    }
+
+    #[test]
+    fn exported_layouts_separate_classes_and_reject_non_package_paths() {
+        let mut hints = ItemLayouts::default();
+        assert_eq!(hints.hint("/Game/A/PrimalItem_WeaponMetalPick.PrimalItem_WeaponMetalPick_C"), Some(true));
+        assert_eq!(hints.hint("/Game/A/PrimalItem_WeaponSpyglass.PrimalItem_WeaponSpyglass_C"), Some(false));
+        assert_eq!(hints.hint("/Game/../A/A.A_C"), None);
+        assert_eq!(hints.hint("/Game/A/A.B_C"), None);
+        assert_eq!(hints.hint("/Game/A/A.A_C.Part"), None);
     }
 
     #[test]
