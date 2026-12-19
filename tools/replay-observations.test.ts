@@ -179,3 +179,11 @@ test("pairing accounts for every actor exactly once", () => {
   expect(r.pairing.paired + r.pairing.rustOnly + r.pairing.ambiguousRust).toBe(r.sides.rust.actors);
   expect(replayObservations([], []).pairing.paired).toBe(0);
 });
+
+test("stable review rejects order-only pairs and caps observation at semantic mismatch", () => {
+  const events = [input("SameName"), spawn(2,"Unknown"), spawn(4,"Dino"), dinoProps(4,"Dino",1,2)];
+  const r = replayObservations(events,events,{stableOnly:true,inputLimit:0});
+  expect(r.pairing.paired).toBe(1);
+  expect(r.pairing.byBasis.ordinal).toBe(0);
+  expect(r.appearance.beyondMatchedPrefix).toBe(1);
+});

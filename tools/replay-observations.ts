@@ -306,12 +306,13 @@ function label(rec: ActorRecord, index: number): string {
   return rec.cls + "@" + index;
 }
 
-export function replayObservations(stock: any[], rust: any[]): ReplayObservations {
+export function replayObservations(stock: any[], rust: any[], options?: { stableOnly?: boolean; inputLimit?: number }): ReplayObservations {
   const stockScan = scanSide(stock);
   const rustScan = scanSide(rust);
 
   let matchedPrefix = 0;
   while (
+    matchedPrefix < (options?.inputLimit ?? Infinity) &&
     matchedPrefix < stockScan.inputNames.length &&
     matchedPrefix < rustScan.inputNames.length &&
     stockScan.inputNames[matchedPrefix] === rustScan.inputNames[matchedPrefix]
@@ -359,7 +360,7 @@ export function replayObservations(stock: any[], rust: any[]): ReplayObservation
   };
   const stockByClass = spawnedByClass(stockScan.actors);
   const rustByClass = spawnedByClass(rustScan.actors);
-  for (const [cls, sList] of stockByClass) {
+  if (!options?.stableOnly) for (const [cls, sList] of stockByClass) {
     const rList = rustByClass.get(cls);
     if (!rList || rList.length !== sList.length) continue;
     sList.forEach((s, i) => addCandidate("ordinal", s, rList[i]!));
