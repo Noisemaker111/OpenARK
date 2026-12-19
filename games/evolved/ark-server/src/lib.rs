@@ -30,6 +30,7 @@ pub mod rpc_world_tools;
 pub mod runtime;
 pub mod schema_sync;
 pub mod smoke_client;
+mod structure_spatial;
 pub mod wire_audit;
 pub mod world_cdo;
 

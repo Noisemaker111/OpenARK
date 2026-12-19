@@ -25,6 +25,27 @@ pub enum NetDormancy {
     Initial,
 }
 
+/// UNetDriver::ServerReplicateActors queries the component octree with a
+/// viewer-scaled box. A positive actor multiplier adds a second, radial test.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StasisBounds {
+    pub extent: Vec3,
+    pub range_multiplier: f32,
+}
+
+impl StasisBounds {
+    pub const VIEW_HALF_SIZE: f32 = 22_000.0;
+
+    pub fn overlaps(self, location: Vec3, viewer: Vec3, scale: f32) -> bool {
+        let d = location.sub(viewer);
+        let half = Self::VIEW_HALF_SIZE * scale;
+        d.x.abs() <= half + self.extent.x
+            && d.y.abs() <= half + self.extent.y
+            && d.z.abs() <= half + self.extent.z
+            && (self.range_multiplier <= 0.0 || d.len_sq() <= (half * self.range_multiplier).powi(2))
+    }
+}
+
 /// Network relevancy & scheduling metadata for one replicated world actor.
 #[derive(Clone, Debug)]
 pub struct NetActorMeta {
@@ -35,6 +56,8 @@ pub struct NetActorMeta {
     pub only_relevant_to_owner: bool,
     /// Squared cull distance in Unreal units (cm^2). UE4 default: `225_000_000.0` (150 m).
     pub net_cull_distance_sq: f32,
+    /// Present only for verified spatialized actors with known component bounds.
+    pub stasis_bounds: Option<StasisBounds>,
     /// Base `NetPriority` (default 1.0; PlayerController/Pawn typically 3.0).
     pub net_priority: f32,
     /// Target `NetUpdateFrequency` in Hz (default 100.0; slow actors 2.0-10.0).
@@ -53,6 +76,7 @@ impl NetActorMeta {
             always_relevant: false,
             only_relevant_to_owner: false,
             net_cull_distance_sq: 225_000_000.0, // 15,000 cm = 150 m
+            stasis_bounds: None,
             net_priority: 1.0,
             net_update_frequency: 30.0,
             dormancy: NetDormancy::Awake,
@@ -83,6 +107,9 @@ impl NetActorMeta {
         if self.always_relevant {
             return true;
         }
+        if let Some(bounds) = self.stasis_bounds {
+            return bounds.overlaps(self.location, viewer.location, viewer.stasis_range_scale);
+        }
         self.location.dist_sq(viewer.location) <= self.net_cull_distance_sq
     }
 
@@ -106,6 +133,7 @@ pub struct Viewer {
     pub location: Vec3,
     /// Unit forward direction vector of the player's camera/controller.
     pub view_dir: Vec3,
+    pub stasis_range_scale: f32,
     /// Stock `bAcknowledgedClientReceivedActor` on the viewer's
     /// PlayerController: false until the client sends
     /// `ServerReceivedPlayerControllerAck`.
@@ -114,7 +142,7 @@ pub struct Viewer {
 
 impl Viewer {
     pub fn new(connection_id: u32, location: Vec3, view_dir: Vec3) -> Self {
-        Self { connection_id, location, view_dir, client_received_actor_ack: false }
+        Self { connection_id, location, view_dir, stasis_range_scale: 1.0, client_received_actor_ack: false }
     }
 }
 
@@ -281,6 +309,28 @@ impl RelevancyScheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stasis_box_is_per_viewer_and_includes_the_component_extent() {
+        let mut viewer = Viewer::new(1, Vec3::ZERO, Vec3::ZERO);
+        let mut actor = NetActorMeta::new(NetworkGuid(2), Vec3::new(22_016.0, 22_016.0, 22_016.0));
+        actor.stasis_bounds = Some(StasisBounds { extent: Vec3::new(16.0, 16.0, 16.0), range_multiplier: 0.0 });
+        assert!(!actor.is_relevant_for(&viewer));
+        viewer.client_received_actor_ack = true;
+        assert!(actor.is_relevant_for(&viewer)); // beyond even the old 360 m sphere
+        let mut other = Viewer { connection_id: 2, location: Vec3::new(0.0, -1.0, 0.0), ..viewer };
+        let plan = RelevancyScheduler::new().schedule_connection(&other, &[actor.clone()], &[actor.actor_guid], 1.0, 10000, 256);
+        assert_eq!(plan.become_irrelevant, [actor.actor_guid]);
+        other.stasis_range_scale = 2.0;
+        assert!(actor.is_relevant_for(&other));
+        actor.stasis_bounds.as_mut().unwrap().range_multiplier = 1.0;
+        assert!(!actor.is_relevant_for(&viewer));
+        actor.owner_connection = Some(1);
+        assert!(actor.is_relevant_for(&viewer));
+        actor.owner_connection = None;
+        actor.always_relevant = true;
+        assert!(actor.is_relevant_for(&viewer));
+    }
 
     #[test]
     fn relevancy_filters_owner_distance_always_relevant_and_dormancy() {

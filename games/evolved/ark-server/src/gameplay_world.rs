@@ -1020,6 +1020,7 @@ pub struct GameplayWorld {
     /// Saved IDs may overlap the range used for newly placed pieces.
     pub reserved_structure_ids: HashSet<StructureId>,
     pub structure_aliases: HashSet<ObjectId>,
+    pub(crate) structure_bounds: crate::structure_spatial::StructureBounds,
     /// Monotonic counter for newly created tribe IDs (`>= 1_000_000_001`).
     pub next_tribe_id: i32,
     /// Unconscious wild dino taming progress (`dino_oid -> (progress 0.0..=1.0, tamer_cid)`).
@@ -1149,6 +1150,7 @@ impl GameplayWorld {
             next_live_structure_id: 500_001,
             reserved_structure_ids: HashSet::new(),
             structure_aliases: HashSet::new(),
+            structure_bounds: Default::default(),
             next_tribe_id: 1_000_000_001,
             taming_progress: HashMap::new(),
             tribes: TribeRegistry::new(),
@@ -1468,6 +1470,7 @@ impl GameplayWorld {
         self.structures.clear();
         self.reserved_structure_ids.clear();
         self.structure_aliases.clear();
+        self.structure_bounds = Default::default();
         self.spawners.clear();
         self.active_crates.clear();
         self.floor_check_accum_s = 0.0;
@@ -2091,6 +2094,7 @@ impl GameplayWorld {
                             .cdos
                             .compile_structure(&class_name)
                             .unwrap_or_else(|| crate::cdo_compiler::CompiledStructureCdo::fallback(&class_name));
+                        self.structure_bounds.register(world, id, sfacts.spatial);
                         let max_h = sfacts
                             .max_health
                             .filter(|v| v.is_finite() && *v > 0.0)
@@ -5003,6 +5007,7 @@ impl GameplayWorld {
         st.owner_name = owner_name;
         st.rotation = GpRotator::new(rotation[0], rotation[1], rotation[2]);
         st.was_placement_snapped = snapped;
+        self.structure_bounds.register(world, world_id, sfacts.spatial);
         self.structures.insert(world_id, st);
         if has_inventory {
             self.inventories.insert(
@@ -6223,6 +6228,7 @@ impl GameplayWorld {
             let Some(removed) = self.structures.remove(&id) else {
                 continue;
             };
+            self.structure_bounds.actors.remove(&id);
             world.destroy(id);
             self.inventories.remove(&id);
             for link_id in &removed.linked_structures {

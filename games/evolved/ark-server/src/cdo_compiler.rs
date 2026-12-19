@@ -308,6 +308,10 @@ impl CompiledItemCdo {
 /// Fully resolved cooked CDO facts for one `APrimalStructure` Blueprint class.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompiledStructureCdo {
+    /// A complete native chain is authoritative for the wire schema, even
+    /// when the gameplay classification uses a name-based fallback.
+    pub(crate) plain_native_structure: bool,
+    pub(crate) spatial: Option<crate::structure_spatial::Sphere>,
     pub class_name: String,
     pub kind: StructureClassKind,
     pub locked_by_default: bool,
@@ -413,6 +417,8 @@ impl CompiledStructureCdo {
             ],
         );
         Self {
+            plain_native_structure: false,
+            spatial: None,
             class_name: class_name.to_string(),
             kind,
             locked_by_default: kind == StructureClassKind::Door,
@@ -517,6 +523,7 @@ pub enum CompiledCdoFacts {
 /// One cooked package's own CDO + super-chain facts (all domains share one package parse).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CompiledPackageFacts {
+    pub spatial: crate::structure_spatial::PackageSpatial,
     pub parent_stem: Option<String>,
     pub parent_vpath: Option<String>,
     pub item: PackageFacts,
@@ -618,6 +625,7 @@ pub fn parse_compiled_package_facts(bytes: &[u8]) -> Option<CompiledPackageFacts
     let item = package_facts(&pkg, bytes);
     let world = world_package_facts(&pkg, bytes);
     let mut out = CompiledPackageFacts {
+        spatial: crate::structure_spatial::PackageSpatial::read(&pkg, bytes),
         parent_stem: item.parent_stem.clone().or_else(|| world.parent_stem.clone()),
         parent_vpath: item.parent_vpath.clone().or_else(|| world.parent_vpath.clone()),
         item,
@@ -1277,6 +1285,8 @@ where
         || matches!(kind, StructureClassKind::ItemContainer | StructureClassKind::CraftingStation)
         || max_inventory_items.is_some();
     Some(CompiledStructureCdo {
+        plain_native_structure: chain.native_tail.as_deref() == Some("primalstructure"),
+        spatial: crate::structure_spatial::Sphere::resolve(entries, chain.native_tail.as_deref()),
         class_name: class_name.to_string(),
         kind,
         // APrimalStructureDoor constructor (Windows server 0x98bf56) sets bIsLocked.
@@ -1372,6 +1382,20 @@ fn material_from_name(name: &str) -> StructureMaterial {
     }
 }
 
+#[test]
+fn doors_require_a_door_parent_or_a_whole_door_word() {
+    use StructureClassKind::*;
+    for (name, expected) in [
+        ("Thatch_Floor_C", Foundation), ("Thatch_Wall_Small_C", Wall),
+        ("Thatch_Ceiling_C", Ceiling), ("Hatch_Wood_C", Door),
+        ("DinoGate_Stone_C", Door), ("Trapdoor_Wood_C", Door), ("Doorframe_Stone_C", Wall),
+    ] {
+        assert_eq!(CompiledStructureCdo::fallback(name).kind, expected, "{name}");
+    }
+    assert_eq!(classify_structure_kind("BP_Door_Wall_C", &[], Some("primalstructure"), &StructureBools::default()), Wall);
+    assert_eq!(classify_structure_kind("BP_MovingPanel_C", &[], Some("primalstructuredoor"), &StructureBools::default()), Door);
+}
+
 fn classify_structure_kind(
     class_name: &str,
     chain_stems: &[String],
@@ -1438,7 +1462,12 @@ fn classify_structure_kind(
     if name_has_any_token(&stem, &["doorframe", "gateframe"]) {
         return StructureClassKind::Wall;
     }
-    if name_has_any_token(&stem, &["door", "gate", "hatch"]) {
+    // Suffix matches turn a material like Thatch into a hatch. A confirmed
+    // plain APrimalStructure cannot have APrimalStructureDoor properties.
+    if native_tail != Some("primalstructure")
+        && ["door", "gate", "hatch", "trapdoor", "dinogate", "behemothgate"]
+            .iter().any(|token| name_has_exact_token(class_name, token))
+    {
         return StructureClassKind::Door;
     }
     if name_has_any_token(&stem, &["bed", "sleepingbag", "bunkbed"]) {

@@ -5776,7 +5776,7 @@ impl NetworkRuntime {
     }
 
     /// Synchronizes nearby live wild/tamed dinos and structures within net relevancy distance
-    /// (`15,000 cm` = 150 m) of any connected player into `DedicatedNetServer` using their real
+    /// of any connected player into `DedicatedNetServer` using their real
     /// cooked Blueprint archetypes and live `ReplicatedMovement` transforms.
     pub fn sync_nearby_world_actors(
         &mut self,
@@ -5791,11 +5791,18 @@ impl NetworkRuntime {
         if gameplay.players.is_empty() {
             return self.world_to_net_guid.len();
         }
+        let mut structure_viewers = Vec::with_capacity(gameplay.players.len());
         let viewer_positions: Vec<[f32; 3]> = gameplay
             .players
             .values()
             .map(|p| {
                 let l = p.movement.location;
+                let scale = world.objects().get_f32(p.world_pawn_id, world.names(), "StasisConsumerRangeMultiplier")
+                    .filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0);
+                if let Some(client) = self.udp.net.clients.get_mut(&p.connection_id) {
+                    client.viewer.stasis_range_scale = scale;
+                }
+                structure_viewers.push((NetVec3::new(l.x, l.y, l.z), scale));
                 [l.x, l.y, l.z]
             })
             .collect();
@@ -5816,9 +5823,33 @@ impl NetworkRuntime {
         let mut dino_candidates: Vec<(bool, f32, ObjectId)> = Vec::new();
         let mut struct_candidates: Vec<(f32, ObjectId)> = Vec::new();
         let mut seen: HashSet<ObjectId> = HashSet::new();
+        // Query known stasis components separately. A corner of the viewer
+        // box can be beyond the ordinary radius. Only deduplicate after an
+        // actual overlap, so another player's view can still admit the actor.
+        let bounds = &gameplay.structure_bounds;
+        for &(viewer, scale) in &structure_viewers {
+            if bounds.actors.is_empty() { break; }
+            let half = ark_server_net::relevancy::StasisBounds::VIEW_HALF_SIZE * scale + bounds.max_extent;
+            let center = [viewer.x, viewer.y, viewer.z];
+            // Avoid walking a huge mostly-empty grid for oversized mod bounds.
+            let candidates = if half > RELEVANCY_RADIUS_CM {
+                bounds.actors.keys().copied().collect()
+            } else {
+                world.objects().query_aabb(center.map(|v| v - half), center.map(|v| v + half))
+            };
+            for id in candidates {
+                let Some(&b) = bounds.actors.get(&id) else { continue };
+                if !world.objects().is_active(id) || active_crate_ids.contains(&id) { continue; }
+                let Some(loc) = world.objects().location_of(id) else { continue };
+                let pos = NetVec3::new(loc[0], loc[1], loc[2]);
+                if b.overlaps(pos, viewer, scale) && seen.insert(id) {
+                    struct_candidates.push((pos.dist_sq(viewer), id));
+                }
+            }
+        }
         for &vpos in &viewer_positions {
             for id in world.objects().query_radius(vpos, RELEVANCY_RADIUS_CM) {
-                if !seen.insert(id) || !world.objects().is_active(id) {
+                if bounds.actors.contains_key(&id) || !seen.insert(id) || !world.objects().is_active(id) {
                     continue;
                 }
                 if active_crate_ids.contains(&id) {
@@ -6083,7 +6114,9 @@ impl NetworkRuntime {
             let found_inv = find_actor_inventory_subobject(world, id);
             // Use the cooked parent, or the verified stock class when the
             // streamed install lacks its package. A frame is not a door.
-            let layout_class = match gameplay.cdos.compile_structure(&cls_name).map(|c| c.kind) {
+            let class = gameplay.cdos.compile_structure(&cls_name);
+            let layout_class = match class.as_ref().map(|c| c.kind) {
+                _ if class.is_some_and(|c| c.plain_native_structure) => "PrimalStructure",
                 Some(crate::cdo_compiler::StructureClassKind::Door) => "PrimalStructureDoor",
                 Some(crate::cdo_compiler::StructureClassKind::Bed) => "PrimalStructureBed",
                 Some(crate::cdo_compiler::StructureClassKind::WaterPipe) => {
@@ -6113,6 +6146,7 @@ impl NetworkRuntime {
                 if let Some(a) = self.udp.net.actors.get_mut(&guid) {
                     a.meta.net_cull_distance_sq = RELEVANCY_RADIUS_CM * RELEVANCY_RADIUS_CM;
                     a.meta.net_priority = 1.5;
+                    a.meta.stasis_bounds = bounds.actors.get(&id).copied();
                 }
                 let (cur_hp, max_hp, team, struct_id, owner_name, is_foundation) = gameplay
                     .structures
@@ -6238,6 +6272,12 @@ impl NetworkRuntime {
                 let Some(loc) = world.objects().location_of(id) else {
                     return true;
                 };
+                if let Some(b) = bounds.actors.get(&id) {
+                    let pos = NetVec3::new(loc[0], loc[1], loc[2]);
+                    if structure_viewers.iter().any(|&(v, scale)| b.overlaps(pos, v, scale)) {
+                        return false;
+                    }
+                }
                 viewer_positions.iter().all(|v| {
                     let dx = loc[0] - v[0];
                     let dy = loc[1] - v[1];

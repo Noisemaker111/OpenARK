@@ -806,7 +806,7 @@ fn find_object_prop(pkg: &Package, props: &Props, name: &str) -> Option<PackageI
     }
 }
 
-fn find_vec3_prop(pkg: &Package, props: &Props, name: &str) -> Option<Vec3> {
+pub fn find_vec3_prop(pkg: &Package, props: &Props, name: &str) -> Option<Vec3> {
     match &find_prop(pkg, props, name)?.value {
         Value::Binary(b) | Value::Raw(b) => parse_vec3(b),
         _ => None,
