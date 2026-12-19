@@ -207,12 +207,12 @@ pub fn sanitized_durability(v: f32) -> f32 {
 /// Snapshot of one inventory's items + slot maps, used as the flush baseline
 /// so any dispatcher mutation path is picked up by diffing. The per-item
 /// tuple is `(class, quantity, sanitized durability, sanitized rating,
-/// stat_values, quality_index, is_blueprint, custom_name, creation_time, custom_item_id)` —
+/// stat_values, quality_index, is_blueprint, custom_name, creation_time, custom_item_id, weapon_clip_ammo)` —
 /// every field a stock `.ark` item carries, so quality/stat/name/creation-time
 /// mutations flush too and idle items stay byte-identical.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InventoryBaseline {
-    pub items: HashMap<u64, (String, u32, f32, f32, [u16; 8], Option<u8>, bool, String, Option<f64>, i32)>,
+    pub items: HashMap<u64, (String, u32, f32, f32, [u16; 8], Option<u8>, bool, String, Option<f64>, i32, u32)>,
     pub equipped: HashSet<u64>,
     pub hotbar: [Option<u64>; 10],
     pub armor: [Option<u64>; 5],
@@ -238,6 +238,7 @@ impl InventoryBaseline {
                     it.custom_name.clone(),
                     it.creation_time.filter(|v| v.is_finite()),
                     it.custom_item_id,
+                    it.weapon_clip_ammo,
                 ),
             );
         }
@@ -532,6 +533,7 @@ fn item_from_world(
         weight,
     );
     item.uses_durability = uses_durability;
+    item.weapon_clip_ammo = world.objects().get_u32(id, world.names(), "WeaponClipAmmo").unwrap_or(0);
     item.is_blueprint = world.objects().get_bool(id, world.names(), "bIsBlueprint") == Some(true);
     for (si, slot) in item.stat_values.iter_mut().enumerate() {
         if let Some(p) = world.objects().find_property(id, world.names(), "ItemStatValues", si as i32) {
@@ -2967,6 +2969,12 @@ fn set_item_net_id(world: &mut World, oid: ObjectId, item_id: u64) {
     );
 }
 
+pub(crate) fn write_weapon_clip(world: &mut World, oid: ObjectId, item: &PrimalItem) {
+    if world.objects().get_u32(oid, world.names(), "WeaponClipAmmo").unwrap_or(0) != item.weapon_clip_ammo {
+        set_u32(world, oid, "WeaponClipAmmo", item.weapon_clip_ammo);
+    }
+}
+
 /// Writes every stock item property a live mutation can touch onto `oid`:
 /// quantity, sanitized durability, rating, stat rolls, quality index,
 /// blueprint flag, custom name, non-default creation time, equipped flag,
@@ -2975,6 +2983,7 @@ fn set_item_net_id(world: &mut World, oid: ObjectId, item_id: u64) {
 #[allow(clippy::too_many_arguments)]
 fn write_item_props(world: &mut World, oid: ObjectId, item: &PrimalItem, slot: Option<i32>, equipped: bool, owner_inv: Option<ObjectId>, write_net_id: bool) {
     set_u32(world, oid, "ItemQuantity", item.quantity.max(1));
+    write_weapon_clip(world, oid, item);
     // Presence of ItemDurability marks the stack as durable on reload.
     // Zero is meaningful for broken equipment and absent for resources.
     if item.uses_durability {
@@ -3806,6 +3815,24 @@ mod tests {
         assert!(!world.objects().is_active(single));
         assert_eq!(world.objects().get_u32(spoiled, world.names(), "ItemQuantity"), Some(4));
         assert_eq!(join(&mut world).items_spoiled, 0);
+    }
+
+    #[test]
+    fn weapon_clip_delta_is_not_a_capacity_stat_or_an_inventory_quantity() {
+        let mut world = World::new();
+        let class = "PrimalItem_WeaponShotgun_C";
+        let oid = world.spawn_actor(class, [0.0; 6]);
+        assert!(set_u32(&mut world, oid, "WeaponClipAmmo", 5));
+        let cdos = crate::cdo_compiler::CdoRegistry::new();
+        let mut inv = FullInventory::new(10, 1000.0, ark_gameplay::inventory::ContainerSpoilPreset::PlayerOrGround);
+        inv.inv.items.push(item_from_world(&world, oid, class, 42, &cdos));
+        assert_eq!(inv.inv.items[0].weapon_clip_ammo, 5);
+        assert_eq!(inv.inv.items[0].quantity, 1);
+        let baseline = InventoryBaseline::capture(&inv);
+        inv.inv.items[0].weapon_clip_ammo = 0;
+        assert_ne!(baseline.items[&42], InventoryBaseline::capture(&inv).items[&42]);
+        write_item_props(&mut world, oid, &inv.inv.items[0], None, false, None, false);
+        assert_eq!(world.objects().get_u32(oid, world.names(), "WeaponClipAmmo"), Some(0));
     }
 
     #[test]

@@ -47,7 +47,7 @@ export function compareAll(checks:Record<string,Compare>, capture:string) {
       if (evidence.capture !== capture || !evidence.adapter || (adapter && adapter !== evidence.adapter))
         throw Error("Recording or Rust adapter differs between checks");
       adapter = evidence.adapter;
-      if (name === "inventory" || name === "world" || name === "restoredWeapons") {
+      if (name === "inventory" || name === "world" || name === "restoredWeapons" || name.startsWith("restart-")) {
         if (!evidence.save || !evidence.profile || (save && save !== evidence.save) ||
             (profile && profile !== evidence.profile)) throw Error("Different save or survivor");
         save = evidence.save;
@@ -62,7 +62,7 @@ export function compareAll(checks:Record<string,Compare>, capture:string) {
   return {code,adapter,save,profile,runs};
 }
 
-export function offlineSuite(args:string[]) {
+export function offlineSuite(args:string[], loop?: (path:string)=>void) {
   const start = performance.now();
   const [raw,...rest] = args;
   const opts = new Map<string,string>();
@@ -108,7 +108,11 @@ export function offlineSuite(args:string[]) {
     world: report => offlineWorld(inputs,report,binary),
     movement: report => offlineMovement(file,physics,report,binary),
     effects: report => offlineEffects(file,report,binary),
-    restoredWeapons: report => restoredWeapons(inputs,report,binary),
+    restoredWeapons: report => restoredWeapons(inputs,report,binary,loop ? "final" : undefined),
+    ...(loop ? {
+      "restart-changed": (publish:(path:string)=>void) => restoredWeapons(inputs,publish,binary,"changed"),
+      "restart-holstered": (publish:(path:string)=>void) => restoredWeapons(inputs,publish,binary,"holstered"),
+    } : {}),
   },capture);
   if (fingerprintAdapter(binary) !== adapter || (result.adapter && result.adapter !== adapter)) {
     result.code = 2;
@@ -120,5 +124,6 @@ export function offlineSuite(args:string[]) {
   writeFileSync(path,JSON.stringify(summary,null,2)+"\n");
   for (const run of result.runs) console.log(run.name,["observed match","different","incomplete"][run.code],run.error ?? "");
   console.log("Combined evidence",path);
+  loop?.(path);
   return result.code;
 }

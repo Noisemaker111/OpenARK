@@ -256,6 +256,11 @@ pub fn item_from_save_object(save: &Save, obj: &Object, fallback_id: ItemId) -> 
                     item.quantity = v.max(1) as u32;
                 }
             }
+            "WeaponClipAmmo" => {
+                if let Some(n) = as_u64(&val).and_then(|n| u32::try_from(n).ok()) {
+                    item.weapon_clip_ammo = n;
+                }
+            }
             "ItemDurability" => {
                 if let Some(v) = as_f32(&val) {
                     item.uses_durability = true;

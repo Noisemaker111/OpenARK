@@ -424,7 +424,7 @@ export const REGISTRY: Delegation[] = [
   { name: "ship", group: "server", blurb: "ship ASE payloads live (vps.ts ship)", script: { ark: "tools/vps.ts" }, prefix: [] },
   { name: "ram", group: "server", blurb: "server RAM audit + heap profiles", script: { ark: "tools/ram-audit.ts" } },
   { name: "compat-scenarios", group: "server", blurb: "list, show, run offline tests or evaluate capture evidence for player scenarios", script: { ark: "../tools/compat-scenarios.ts" }, ownsFlags: true },
-  { name: "stock-compare", group: "server", blurb: "effects|movement|inventory <stock.decoded.jsonl> runs offline against Rust. Compare ASE sessions, replay on a clone, or review <run-dir>", script: { ark: "../tools/stock-compare.ts" }, ownsFlags: true },
+  { name: "stock-compare", group: "server", blurb: "pin recordings and loop through gameplay, comparisons and cold rejoins. Compare ASE sessions, replay on a clone, or review <run-dir>", script: { ark: "../tools/stock-compare.ts" }, ownsFlags: true },
   { name: "server-ledger", group: "server", blurb: "static completeness ledger for the pure-Rust ASE server vs the true PDB denominator (338+ Server* / Client*+Multicast* RPCs, GetLifetimeReplicatedProps classes): `--json [--category <area>] [--only <MISSING_FROM_LAYOUT|NOOP_OR_DROPPED|HARDCODED_STUB|STATE_ONLY|LIVE_WIRED>]`", script: { ark: "../tools/server-ledger.ts" }, ownsFlags: true },
   { name: "diag-reports", group: "server", blurb: "opt-in client diagnostics + server crash/restart reports (--since 24h|7d, --crash, --json, --file)", script: { ark: "../tools/diag-reports.ts" } },
   // package & install

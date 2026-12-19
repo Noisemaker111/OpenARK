@@ -5414,7 +5414,7 @@ impl NetworkRuntime {
             PropValue::Bool(false),
         );
         self.udp.net.set_actor_property(weapon_guid, "CurrentAmmo", PropValue::Int32(0));
-        self.udp.net.set_actor_property(weapon_guid, "CurrentAmmoInClip", PropValue::Int32(1));
+        self.udp.net.set_actor_property(weapon_guid, "CurrentAmmoInClip", PropValue::Int32(0));
         self.publish_weapon(connection_id, g.character, weapon_guid, world_time);
         Some(weapon_guid)
     }
@@ -5505,7 +5505,7 @@ impl NetworkRuntime {
             .set_actor_property(weapon_guid, "CurrentAmmo", PropValue::Int32(reserve_ammo.max(0)));
         self.udp
             .net
-            .set_actor_property(weapon_guid, "CurrentAmmoInClip", PropValue::Int32(1));
+            .set_actor_property(weapon_guid, "CurrentAmmoInClip", PropValue::Int32(item.weapon_clip_ammo.min(i32::MAX as u32) as i32));
         if let Some(info) = self.build_item_net_info(item, None, world_time) {
             self.udp.net.set_actor_property(
                 weapon_guid,
@@ -8993,7 +8993,7 @@ use ark_package::item_cdo::heuristic_use_item_stats_for_class;
 /// Canonical core starter tools/weapons `WeaponTemplate` fallback table
 /// (`(package_path, weapon_class)`), used when no cooked CDO chain is reachable
 /// (offline runs, unit tests) so equip still resolves cleanly.
-fn canonical_weapon_template(class_name: &str) -> Option<(String, String)> {
+pub(crate) fn canonical_weapon_template(class_name: &str) -> Option<(String, String)> {
     let weapons_dir = "/Game/PrimalEarth/CoreBlueprints/Weapons";
     let template = match class_name {
         "PrimalItem_WeaponStonePick_C" => "WeapStonePick_C",
@@ -10112,7 +10112,7 @@ mod tests {
         assert_eq!(wp("TargetingTeam"), Some(PropValue::Int32(50_007)));
         assert!(matches!(wp("AssociatedItemNetInfo"), Some(PropValue::ItemNetInfo(_))));
         assert_eq!(wp("CurrentAmmo"), Some(PropValue::Int32(0)));
-        assert_eq!(wp("CurrentAmmoInClip"), Some(PropValue::Int32(1)));
+        assert_eq!(wp("CurrentAmmoInClip"), Some(PropValue::Int32(0)));
         assert_eq!(wp("Role"), Some(PropValue::Byte(3)));
         assert_eq!(wp("RemoteRole"), Some(PropValue::Byte(2)));
 

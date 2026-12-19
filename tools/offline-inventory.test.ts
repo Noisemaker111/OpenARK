@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
 import {inventoryReference,compareInventory,attachPrefixes} from "./offline-inventory.ts";
-import {compareRestoredWeapons,weaponSequence} from "./offline-restored-weapons.ts";
+import {checkpointSequence,compareRejoin,compareRestoredWeapons,weaponSequence} from "./offline-restored-weapons.ts";
 
 const inline = "08000000110000005072696d616c496e76656e746f72793100";
 function row(name:string, args: Record<string,unknown>, detail = "") {
@@ -43,6 +43,13 @@ test("restored switches require the specific item delivered to the survivor befo
   const good = ["pawn 8",events(fists),"end 0",replay(received),events(picked),"end 201"].join("\n");
   const check = (s:string) => compareRestoredWeapons(ref,s);
   expect(check(good).status).toBe("observed-match");
+  const rejoined = ["pawn 8",events(picked),"end 0",replay(received)].join("\n");
+  expect(compareRejoin(ref,good,rejoined).status).toBe("preserved");
+  expect(compareRejoin(ref,good,rejoined.replace(events(picked),events(fists))).status).toBe("different");
+  expect(compareRejoin(ref,good,rejoined.replace("item_quantity: 2","item_quantity: 1")).status).toBe("different");
+  expect(()=>compareRejoin(ref,good,rejoined.replace("survivor 42","survivor 43"))).toThrow();
+  expect(checkpointSequence(ref,"changed").rows).toBe(ref.rows);
+  expect(()=>checkpointSequence(ref,"holstered")).toThrow();
   expect(check(good.replace("/Game/A","/Game/B")).status).toBe("different");
   expect(check(good.replace(events([item]),"")).missing).toHaveLength(1);
   expect(check(good.replace(events(picked),"")).differences).toHaveLength(1);
@@ -58,7 +65,15 @@ test("restored switches require the specific item delivered to the survivor befo
   const output = ["pawn 8",events(picked),"end 0",replay(received),events(fists),"end 51",
     events([visible]),"end 51",events(picked),"end 201"].join("\n");
   expect(compareRestoredWeapons(full,output).status).toBe("observed-match");
+  expect(()=>checkpointSequence(full,"changed")).toThrow();
+  const holstered = checkpointSequence(full,"holstered");
+  expect(holstered.rows).toEndWith("weapons\n51 holster");
+  expect(compareRejoin(holstered,output.split("end 51")[0]+"end 51",rejoined).weaponMatch).toBe(false);
   expect(compareRestoredWeapons(full,output.replace(events([visible]),"")).status).toBe("different");
+  const badClip = output.replace('"MyPawn":"guid:8"', '"MyPawn":"guid:8","CurrentAmmoInClip":1');
+  expect(compareRestoredWeapons(full,badClip).initialMatch).toBe(false);
+  const zeroReserve = output.replaceAll('"MyPawn":"guid:8"', '"MyPawn":"guid:8","CurrentAmmo":0');
+  expect(compareRestoredWeapons(full,zeroReserve).differences).toHaveLength(2);
   expect(compareRestoredWeapons(full,output.replace(events(picked),events(fists))).initialMatch).toBe(false);
   expect(()=>compareRestoredWeapons(full,output.replace("end 51","end 52"))).toThrow();
 });

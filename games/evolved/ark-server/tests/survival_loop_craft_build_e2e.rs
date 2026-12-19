@@ -1263,6 +1263,125 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
 }
 
 #[test]
+fn restored_crossbow_uses_its_own_clip_then_saves_empty_and_reloads_once() {
+    let mut server = boot_server("weapon_clip");
+    let bow = "PrimalItem_WeaponCrossbow_C";
+    let arrows = "PrimalItemAmmo_ArrowStone_C";
+    let loaded = add_item(&mut server, bow, 1, false);
+    let empty = add_item(&mut server, bow, 1, false);
+    assert_ne!(loaded, empty);
+    add_item(&mut server, arrows, 4, false);
+    let player = server.gameplay.players.get_mut(&CONN).unwrap();
+    player
+        .inventory
+        .items
+        .iter_mut()
+        .find(|it| it.id == loaded)
+        .unwrap()
+        .weapon_clip_ammo = 1;
+    let inv = player_guid(&server).inventory_component;
+    let select = |s: &mut BootedServer, id, now| {
+        dispatch_rpc_at(
+            s,
+            "ShooterPlayerController",
+            "ServerRequestInventoryUseItem",
+            vec![PropValue::Object(inv), item_id_struct(id)],
+            now,
+        );
+        assert_eq!(s.gameplay.players[&CONN].equipped_item_id, Some(id));
+    };
+    let clip = |s: &BootedServer, id| {
+        s.gameplay.players[&CONN]
+            .inventory
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .unwrap()
+            .weapon_clip_ammo
+    };
+    let saved_clip = |s: &mut BootedServer, id| {
+        let (world, _) = World::load_save_bytes(&s.debug_export_save_bytes()).unwrap();
+        let survivor = s.gameplay.find_saved_player(&world, STEAM_ID).expect("saved player");
+        assert_eq!(survivor.restored_weapon_item_id, s.gameplay.players[&CONN].equipped_item_id);
+        let actors = world.objects().iter_ids().filter(|&oid| {
+            world.objects().class_of(oid).is_some_and(|c| world.names().resolve(c) == "WeapCrossbow_C")
+        }).count();
+        assert_eq!(actors, usize::from(survivor.restored_weapon_item_id.is_some()));
+        survivor
+            .items
+            .iter()
+            .find(|(item, _, _)| item.id == id)
+            .expect("saved bow")
+            .0
+            .weapon_clip_ammo
+    };
+    select(&mut server, loaded, 1.0);
+    assert_eq!(saved_clip(&mut server, loaded), 1);
+    dispatch_rpc_at(&mut server, "ShooterWeapon", "ServerStartFire", vec![], 2.0);
+    assert_eq!(
+        inventory_quantity(&server, arrows, false),
+        4,
+        "loaded shot debited twice"
+    );
+    dispatch_rpc_at(
+        &mut server,
+        "ShooterWeapon_Projectile",
+        "ServerFireProjectile",
+        vec![
+            PropValue::Vector(Vec3::new(0.0, 0.0, 200.0)),
+            PropValue::Vector(Vec3::new(1.0, 0.0, 0.0)),
+        ],
+        2.0,
+    );
+    assert_eq!(clip(&server, loaded), 0);
+    assert_eq!(saved_clip(&mut server, loaded), 0);
+    select(&mut server, empty, 3.0);
+    dispatch_rpc_at(&mut server, "ShooterWeapon", "ServerStartReload", vec![], 4.0);
+    // A duplicate request while reloading must not clear the original debit.
+    dispatch_rpc_at(&mut server, "ShooterWeapon", "ServerStartReload", vec![], 4.1);
+    server.debug_step_combat_and_taming(0.05, 10.0, false);
+    assert_eq!(clip(&server, empty), 1);
+    assert_eq!(inventory_quantity(&server, arrows, false), 3);
+    assert_eq!(saved_clip(&mut server, empty), 1);
+    select(&mut server, loaded, 11.0);
+    assert_eq!(saved_clip(&mut server, loaded), 0);
+    assert_eq!(saved_clip(&mut server, empty), 1);
+    // A holster cancels the timer. It cannot spend from the next item.
+    dispatch_rpc_at(&mut server, "ShooterWeapon", "ServerStartReload", vec![], 12.0);
+    dispatch_rpc_at(&mut server, "ShooterCharacter", "ServerGiveDefaultWeapon", vec![], 12.1);
+    server.debug_step_combat_and_taming(0.05, 16.0, false);
+    assert_eq!(inventory_quantity(&server, arrows, false), 3);
+    assert_eq!(saved_clip(&mut server, loaded), 0);
+    select(&mut server, loaded, 17.0);
+    dispatch_rpc_at(&mut server, "ShooterWeapon", "ServerStartReload", vec![], 18.0);
+    server
+        .gameplay
+        .players
+        .get_mut(&CONN)
+        .unwrap()
+        .inventory
+        .items
+        .retain(|it| it.class_name != arrows);
+    let first = server.network.as_ref().unwrap().live.outbound.len();
+    server.debug_step_combat_and_taming(0.05, 22.0, false);
+    use ark_server::{live_world_sync::OutboundClientEvent::Combat, rpc_combat::CombatClientEvent::*};
+    let notifications: Vec<_> = server.network.as_ref().unwrap().live.outbound.iter().skip(first)
+        .filter_map(|(_, event)| match event {
+            Combat(ReloadCompleted { loaded_ammo, .. }) => Some((*loaded_ammo, None)),
+            Combat(AmmoUpdated { loaded_ammo, reserve_ammo, .. }) => Some((*loaded_ammo, Some(*reserve_ammo))),
+            _ => None,
+        }).collect();
+    assert_eq!(notifications, [(0, None), (0, Some(0))], "ammo reported to the client");
+    assert_eq!(clip(&server, loaded), 0, "reserve removed during reload");
+    assert_eq!(
+        server.network.as_ref().unwrap().live.combat.players[&u64::from(CONN)]
+            .weapon
+            .loaded_ammo,
+        0
+    );
+}
+
+#[test]
 fn tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e() {
     let dir = temp_dir("item4_dino_loop");
     let save_dir = dir.join("SavedArks");

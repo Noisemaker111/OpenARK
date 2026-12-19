@@ -45,6 +45,8 @@ use std::rc::Rc;
 
 use crate::physics_bridge::PhysicsWorld;
 
+mod saved_weapon;
+
 /// Well-known `TickScheduler` callback tags distinguishing subsystem tick registrations.
 pub mod tick_tags {
     pub const DINO_AI: u32 = 1;
@@ -1278,27 +1280,25 @@ impl GameplayWorld {
     /// The loaded ammo item class for a weapon (stock `WeaponAmmoItemTemplate`):
     /// the weapon Blueprint CDO's template class, matched against the stacks
     /// actually held (inventory spelling wins). Headless fallback (no CDO):
-    /// the first eligible stack in the bag. `None` when the bag holds no ammo
-    /// this weapon can load.
+    /// the first eligible stack in the bag. A known template remains valid
+    /// when its last round is in the clip and the reserve is empty.
     pub fn loaded_ammo_class_for_weapon(&self, connection_id: u32, weapon_class: &str) -> Option<String> {
         let p = self.players.get(&connection_id)?;
-        let present = crate::combat_ammo::eligible_ammo_classes_present(&p.inventory.items, weapon_class);
-        if present.is_empty() {
-            return None;
-        }
         if let Some(template) = self
             .cdos
             .compile_item(weapon_class)
             .and_then(|c| c.weapon_ammo_item_template)
         {
-            if let Some(found) = present.iter().find(|c| crate::combat_ammo::same_item_class(c, &template)) {
-                return Some(found.clone());
-            }
-            // Template known but not in the bag: the weapon is loaded with that
-            // type and simply has no reserve (stock `CurrentAmmo` = 0).
-            return Some(template);
+            // The weapon may still name the base arrow while the active
+            // PrimalGameData replaces every carried stack with a mod class.
+            let template = self.remap_item_class(&template);
+            let stack = p.inventory.items.iter().find(|it| {
+                !it.is_engram && !it.is_blueprint && it.quantity != 0
+                    && crate::combat_ammo::same_item_class(&it.class_name, &template)
+            });
+            return Some(stack.map_or(template, |it| it.class_name.clone()));
         }
-        present.into_iter().next()
+        crate::combat_ammo::eligible_ammo_classes_present(&p.inventory.items, weapon_class).into_iter().next()
     }
 
     /// `(loaded_class, reserve)` for a weapon: reserve is the inventory quantity
@@ -2640,16 +2640,15 @@ impl GameplayWorld {
 
         // Equipped weapon: saved pawn `CurrentWeapon` matched to an inventory
         // item's `AssociatedWeapon` object reference.
-        let restored_weapon_item_id = pawn_current_weapon_ref.as_ref().and_then(|cur_ref| {
-            weapon_candidates
-                .iter()
-                .find(|(_, _, assoc)| {
-                    assoc
-                        .as_ref()
-                        .is_some_and(|a| obj_refs_match(world, cur_ref, a))
-                })
-                .map(|(_, saved_id, _)| *saved_id)
-        });
+        let restored_weapon_item_id = pawn_current_weapon_ref
+            .as_ref()
+            .filter(|r| !matches!(r, SavedObjRef::Index(i) if *i < 0))
+            .and_then(|cur_ref| {
+                weapon_candidates
+                    .iter()
+                    .find(|(_, _, assoc)| assoc.as_ref().is_some_and(|a| obj_refs_match(world, cur_ref, a)))
+                    .map(|(_, saved_id, _)| *saved_id)
+            });
 
         let extra_level = profile.and_then(ArkProfile::extra_character_level).unwrap_or(0);
         let xp = profile.and_then(ArkProfile::experience_points).unwrap_or(0.0);
@@ -3119,12 +3118,18 @@ impl GameplayWorld {
         // and engrams (`bIsEngram == true`) are never destroyed.
         let sid_str = p.steam_id.to_string();
         let inv_id = p.world_inventory_id;
+        let mut held = None;
+        let mut new_item_ids = Vec::new();
         let mut kept_world_ids = std::collections::HashSet::new();
         for item in p.inventory.items.iter().chain(p.inventory.equipped.iter()) {
             if let Some(&existing_id) = p.item_world_ids.get(&item.id)
                 && world.objects().is_active(existing_id)
             {
                 kept_world_ids.insert(existing_id);
+                if p.equipped_item_id == Some(item.id) {
+                    held = Some((existing_id, item));
+                }
+                crate::live_world_sync::write_weapon_clip(world, existing_id, item);
                 crate::live_world_sync::write_spoil_deadline(
                     world, existing_id, p.inventory.item_spoiling_time(item, self.rules.global_spoiling_time_multiplier),
                     item.remaining_spoil_time,
@@ -3180,10 +3185,15 @@ impl GameplayWorld {
                 continue;
             }
             let item_obj = world.spawn_actor(&item.class_name, loc);
+            new_item_ids.push((item.id, item_obj));
+            if p.equipped_item_id == Some(item.id) {
+                held = Some((item_obj, item));
+            }
             let _ = world.objects_mut().set_outer(item_obj, inv_id);
             let _ = world.set_prop_str(item_obj, "OpenArkOwnerSteamId", &sid_str);
             let _ = world.set_prop_str(item_obj, "OpenArkItemId", &item.id.to_string());
             set_world_u32_prop(world, item_obj, "ItemQuantity", item.quantity.max(1));
+            crate::live_world_sync::write_weapon_clip(world, item_obj, item);
             crate::live_world_sync::write_spoil_deadline(
                 world, item_obj, p.inventory.item_spoiling_time(item, self.rules.global_spoiling_time_multiplier),
                 item.remaining_spoil_time,
@@ -3199,6 +3209,7 @@ impl GameplayWorld {
             }
         }
 
+        saved_weapon::persist(self, world, connection_id, p.world_pawn_id, loc, held);
         // Update `.arkprofile` in memory with live level, XP, stat points, and learned engrams.
         let extra_level = p.status.extra_character_level;
         let xp = p.status.experience_points;
@@ -3209,6 +3220,12 @@ impl GameplayWorld {
         let steam_id = p.steam_id;
         let team = p.targeting_team;
         let in_real_tribe = self.tribes.tribes.contains_key(&team);
+
+        // A later save must retain these objects and their weapon links
+        // even if the item was created outside the inventory dispatcher.
+        if !new_item_ids.is_empty() {
+            self.players.get_mut(&connection_id).unwrap().item_world_ids.extend(new_item_ids);
+        }
 
         let profile = self.profiles.entry(sid_str.clone()).or_insert_with(|| {
             ArkProfile::new_minimal(&sid_str, steam_id, &player_name, &player_name, in_real_tribe.then_some(team), map_name)
@@ -7036,6 +7053,7 @@ fn world_small_u32(world: &World, id: ObjectId, prop_name: &str) -> Option<u32> 
 /// object onto a live [`PrimalItem`] so Ramshackle/Apprentice/Journeyman/Mastercraft/Ascendant
 /// gear keeps its real damage %, armor %, durability %, and quality color on the wire.
 fn populate_item_quality_and_stats_from_world(world: &World, id: ObjectId, item: &mut PrimalItem) {
+    item.weapon_clip_ammo = world.objects().get_u32(id, world.names(), "WeaponClipAmmo").unwrap_or(0);
     if let Some(rating) = world.objects().get_f32(id, world.names(), "ItemRating") {
         item.rating = rating;
     }

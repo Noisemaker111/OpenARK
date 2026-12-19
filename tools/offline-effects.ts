@@ -1,6 +1,6 @@
 // Compare ordered, observable effects of decoded inputs against the current Rust
 // handler. Only the inputs go to the adapter. Never treat a slice as a world match.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -11,7 +11,8 @@ type Row = {
   args?: Record<string, unknown>; props?: Record<string, unknown>; detail?: string; error?: string;
 };
 type Request = { line: number; ms: number; name: string; id: string; path: string };
-type Effect = { weapon: string | null; item?: string; owner?: boolean; pawn?: boolean; instigator?: boolean; sameTeam?: boolean };
+type Effect = { weapon: string | null; item?: string; owner?: boolean; pawn?: boolean; instigator?: boolean; sameTeam?: boolean;
+  ammo?: {reserve:number|null; clip:number|null} };
 type Step = { input: Request; effects: Effect[] };
 
 export function objectId(s: unknown) {
@@ -40,6 +41,7 @@ function requireFists(effects: Effect[]) {
 // References can be sent before the corresponding spawn. Resolve them at
 // the end of each action window, without looking into subsequent actions.
 class Observations {
+  constructor(private compareAmmo = false) {}
   actors = new Map<number, { name: string; fields: Record<string, unknown> }>();
   transitions: number[] = [];
   current?: number;
@@ -64,7 +66,14 @@ class Observations {
       if (!actor) throw Error("Unresolved weapon spawn " + id);
       const { name, fields } = actor;
       const linked = (key: string) => fields[key] === "guid:" + pawn;
+      const count = (key:string) => {
+        if (!Object.hasOwn(fields,key)) return null;
+        const n = fields[key];
+        if (typeof n !== "number" || !Number.isSafeInteger(n)) throw Error("Invalid "+key);
+        return n;
+      };
       return { weapon: name, owner: linked("Owner"), pawn: linked("MyPawn"), instigator: linked("Instigator"),
+        ...(this.compareAmmo ? {ammo:{reserve:count("CurrentAmmo"),clip:count("CurrentAmmoInClip")}} : {}),
         sameTeam: this.team !== undefined && this.team === fields.TargetingTeam,
         item: fields.AssociatedItemNetInfo === undefined ? undefined : itemId(fields.AssociatedItemNetInfo) };
     });
@@ -72,7 +81,7 @@ class Observations {
 }
 
 export function extractEffects(text: string, restored = false) {
-  const trace = new Observations();
+  const trace = new Observations(restored);
   const items = new Map<string, string>();
   const inputs: Record<string, number> = Object.create(null);
   const steps: Step[] = [];
@@ -161,7 +170,7 @@ export function extractEffects(text: string, restored = false) {
 }
 
 export function decodeReplay(output: string, steps: Step[], restoredBaseline?: Effect[]) {
-  const trace = new Observations();
+  const trace = new Observations(restoredBaseline !== undefined);
   let pawn = 0, initial = false;
   const observed: Effect[][] = [];
   for (const line of output.trim().split(/\r?\n/)) {
@@ -170,7 +179,7 @@ export function decodeReplay(output: string, steps: Step[], restoredBaseline?: E
       pawn = objectId("guid:" + line.slice(5));
     }
     else if (line.startsWith("event ")) {
-      if (!pawn || observed.length === steps.length) throw Error("Unexpected replay event");
+      if (!pawn || (initial && observed.length === steps.length)) throw Error("Unexpected replay event");
       const e: Row = JSON.parse(line.slice(6));
       if (e.error || e.kind === "raw_undecoded") throw Error(e.error ?? "Undecoded Rust output");
       trace.observe(e, pawn);
@@ -184,7 +193,7 @@ export function decodeReplay(output: string, steps: Step[], restoredBaseline?: E
       initial = true;
     } else if (line) throw Error("Unexpected adapter output");
   }
-  if (observed.length !== steps.length || trace.transitions.length) throw Error("Incomplete replay");
+  if (!initial || observed.length !== steps.length || trace.transitions.length) throw Error("Incomplete replay");
   return observed;
 }
 
@@ -196,7 +205,7 @@ export function compareEffects(steps: Step[], observed: Effect[][]) {
 
 // Use files in per-run scratch space for both directions. A long movement
 // stream can fill the Windows output pipe before the writer finishes stdin.
-type Fixture = {save: Buffer; profile: Buffer; content:string; mods:string[]; supplement?:string};
+type Fixture = {save: Buffer; profile: Buffer; content:string; mods:string[]; supplement?:string; rejoinRequests?:string};
 export function buildOffline(dir:string): string {
   // A compiler helper can keep an inherited pipe open after Cargo exits on Windows.
   const artifacts = join(dir, "cargo.jsonl");
@@ -228,6 +237,7 @@ export function runOffline(text: string, rows: string, start: number, source?: s
   const replayStart = performance.now();
   const stdin = join(scratch, "inputs.txt");
   const stdout = join(dir, "rust.txt");
+  let restart: {output:string; save:string; profile:string; ms:number} | undefined;
   try {
     if (inventory) {
       writeFileSync(join(scratch, "fixture.ark"), inventory.save);
@@ -236,17 +246,35 @@ export function runOffline(text: string, rows: string, start: number, source?: s
     writeFileSync(stdin, rows + "\n");
     const cmd = inventory ? [binary,"--inventory",inventory.content,
       ...(inventory.supplement ? ["--supplement", inventory.supplement] : []), ...inventory.mods] : physics ? [binary,physics] : [binary];
-    const replay = Bun.spawnSync(cmd, {cwd: scratch, stdin: Bun.file(stdin), stdout: Bun.file(stdout),
-      stderr:"pipe", timeout: physics || inventory ? 180000 : 30000, env: {...process.env, OPENARK_NO_STEAM_MASTER:"1",
-        OPENARK_PHYSICS_CACHE_DIR:join(base,"physics")}});
-    if (replay.exitCode !== 0) throw Error("Rust replay failed: " + replay.stderr.toString().slice(-500));
+    const launch = (cwd:string, input:string, output:string, checkpoint:boolean) => {
+      const argv = checkpoint ? [...cmd.slice(0,3),"--checkpoint",...cmd.slice(3)] : cmd;
+      const replay = Bun.spawnSync(argv, {cwd, stdin: Bun.file(input), stdout: Bun.file(output),
+        stderr:"pipe", timeout: physics || inventory ? 180000 : 30000, env: {...process.env, OPENARK_NO_STEAM_MASTER:"1",
+          OPENARK_PHYSICS_CACHE_DIR:join(base,"physics")}});
+      if (replay.exitCode !== 0) throw Error("Rust replay failed: " + replay.stderr.toString().slice(-500));
+    };
+    launch(scratch,stdin,stdout,!!inventory?.rejoinRequests);
+    if (inventory?.rejoinRequests) {
+      // Fresh process, fresh session. Only the server's published files and
+      // the inventory requests travel across this boundary.
+      const cwd = join(scratch,"rejoin");
+      const profiles = readdirSync(cwd).filter(name=>name.endsWith(".arkprofile"));
+      if (profiles.length !== 1) throw Error("Expected one newly saved profile");
+      const save = fingerprintAdapter(join(cwd,"fixture.ark"));
+      const profile = fingerprintAdapter(join(cwd,profiles[0]));
+      const output = join(dir,"rejoin.txt");
+      writeFileSync(stdin, inventory.rejoinRequests+"\n");
+      const then = performance.now();
+      launch(cwd,stdin,output,false);
+      restart = {save,profile,ms:performance.now()-then,output:readFileSync(output,"utf8")};
+    }
   } finally {
     rmSync(scratch, {recursive:true, force:true});
   }
   const end = performance.now();
   const digest = (data: string | Buffer) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
   if (fingerprintAdapter(binary) !== adapter) throw Error("Rust adapter changed during replay");
-  return { dir, binary, output: readFileSync(stdout, "utf8"), evidence: {
+  return { dir, binary, output: readFileSync(stdout, "utf8"), restart, evidence: {
     ...(inventory ? {save:digest(inventory.save), profile:digest(inventory.profile)} : {}),
     capture: digest(text), adapter,
     timesMs: { extract: buildStart-start, build: replayStart-buildStart, replay: end-replayStart },

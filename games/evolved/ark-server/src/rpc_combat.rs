@@ -111,6 +111,8 @@ pub enum CombatServerRpc {
 /// `Server*` surface (activation, accessory, charge, targeting, shot FX, ammo type).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WeaponContractState {
+    /// Inventory item bound to the combat instance, even for two identical weapons.
+    pub weapon_item_id: Option<u64>,
     pub accessory_active: bool,
     pub activated: bool,
     pub activation_id: i32,
@@ -133,13 +135,7 @@ pub struct WeaponContractState {
     /// loaded in the weapon (CDO default at equip; changed by ammo-onto-weapon
     /// use / ammo switch). Reserve counting and ConsumeAmmoItem target ONLY it.
     pub loaded_ammo_class: Option<String>,
-    /// Rounds the in-flight reload will move from the inventory stack into the
-    /// clip (stock `ReloadWeapon` take); consumed from the real stack when the
-    /// reload completes (`ConsumeAmmoItem` on reload). 0 = no consume pending.
-    pub pending_reload_take: u32,
-    /// Ammo class `pending_reload_take` will consume (the class loaded when the
-    /// reload started; stock consumes the template current at reload end, which
-    /// cannot change mid-reload because switching cancels it — same value).
+    /// Inventory-backed reload. Resolve the quantity only at completion.
     pub pending_reload_class: Option<String>,
     pub hit_ticks: u32,
     pub toggle_weapon_requests: u32,

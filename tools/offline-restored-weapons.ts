@@ -87,17 +87,61 @@ export function compareRestoredWeapons(ref:ReturnType<typeof weaponSequence>, ou
     delivered:snapshot.delivered,problems:snapshot.problems};
 }
 
-export function restoredWeapons(args:string[], publish:(path:string)=>void, binary?:string) {
+// This comparison is deliberately Rust-to-Rust. The recorded session has
+// no restart. Item use here only selects equipment, without spending it.
+export function compareRejoin(ref:ReturnType<typeof weaponSequence>, before:string, after:string) {
+  const actions = compareRestoredWeapons(ref,before);
+  const previous = compareInventory(ref.inventory,before.split(/^drained\r?$/m)[0]+"drained");
+  const {rust:_, ...inventory} = compareInventory({...ref.inventory,stock:previous.rust},after);
+  const expected = [...actions.initial,...actions.observed.flat()].at(-1);
+  const actual:typeof ref.baseline = [];
+  const events = after.split(/\r?\n/).filter(line=>line.startsWith("pawn ") || line.startsWith("event "));
+  decodeReplay([...events,"end 0"].join("\n"),[],actual);
+  const weaponMatch = !!expected?.weapon && isDeepStrictEqual(actual,[expected]);
+  const status = !weaponMatch || inventory.status === "different" ? "different"
+    : !previous.delivered || previous.problems.length || previous.unreadable.rust || inventory.status === "incomplete"
+    ? "incomplete" : "preserved";
+  return {status,inventory,expected,actual,weaponMatch};
+}
+
+export type Checkpoint = "final" | "changed" | "holstered";
+
+// A round trip ending with the initial weapon cannot expose a stale save.
+// Select a recorded prefix by item identity, never a fixture-specific index.
+export function checkpointSequence(ref:ReturnType<typeof weaponSequence>, stop:Checkpoint) {
+  if (stop === "final") return ref;
+  const initial = ref.baseline.at(-1)?.item;
+  const changed = ref.steps.find(({input,effects}) => {
+    const last = effects.at(-1);
+    if (stop === "holstered") return !input.id && last?.weapon === "WeapFists_C";
+    return input.id && input.id !== initial && last?.item === input.id;
+  });
+  if (!changed) throw Error("Missing recorded weapon checkpoint: "+stop);
+  const actions = ref.actions.filter(a=>a.line<=changed.input.line);
+  const steps = ref.steps.filter(s=>s.input.line<=changed.input.line);
+  const viewing = ref.viewing.slice(0,actions.filter(a=>a.command.startsWith("view ")).length);
+  const rows = [ref.rows.split("\nweapons\n")[0],"weapons",...actions.map(a=>a.ms+" "+a.command)].join("\n");
+  return {...ref,steps,actions,viewing,rows};
+}
+
+export function restoredWeapons(args:string[], publish:(path:string)=>void, binary?:string, rejoin?:Checkpoint) {
   const start = performance.now();
   const {text,fixture} = restoreInputs(args,"inventory");
-  const ref = weaponSequence(text);
-  const {dir,output,evidence} = runOffline(text,ref.rows,start,{...fixture,mods:ref.inventory.mods},binary);
+  const full = weaponSequence(text);
+  const ref = rejoin ? checkpointSequence(full,rejoin) : full;
+  const {dir,output,evidence,restart} = runOffline(text,ref.rows,start,{...fixture,mods:ref.inventory.mods,
+    rejoinRequests:rejoin ? ref.rows.split("\nweapons\n")[0] : undefined},binary);
   const result = compareRestoredWeapons(ref,output);
   const path = join(dir,"report.json");
-  const scope = "Restored survivor inventory, viewing flags and weapon transitions in one session. Other actions, ammunition and world ticks excluded.";
-  writeFileSync(path,JSON.stringify({scope,...evidence,survivor:ref.inventory.survivor,actions:ref.actions,steps:ref.steps,...result},null,2)+"\n");
+  const scope = "Restored inventory, viewing flags, weapon switches and transmitted ammo counts in one session. Null means omitted. Firing, reloads and world ticks excluded.";
+  const continuity = restart && {checkpoint:rejoin,scope:"Rust disconnect, shutdown save, new process and inventory requests only.",
+    save:restart.save,profile:restart.profile,ms:restart.ms,...compareRejoin(ref,output,restart.output)};
+  writeFileSync(path,JSON.stringify({scope,...evidence,survivor:ref.inventory.survivor,actions:ref.actions,steps:ref.steps,...result,continuity},null,2)+"\n");
   publish(path);
   console.log(result.status,result.delivered,"items delivered before",ref.steps.length,"weapon actions,",
     result.missing.length,"missing or ambiguous items,",result.differences.length,"different transitions.",dir);
-  return result.status === "different" ? 1 : result.status === "incomplete" ? 2 : 0;
+  if (continuity) console.log("Rust cold rejoin",continuity.status,continuity.inventory.delivered,
+    "items, weapon match",continuity.weaponMatch,continuity.inventory.byField);
+  return result.status === "different" || continuity?.status === "different" ? 1
+    : result.status === "incomplete" || continuity?.status === "incomplete" ? 2 : 0;
 }

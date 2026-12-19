@@ -305,6 +305,9 @@ pub struct PrimalItem {
     pub uses_durability: bool,
     pub durability: f32,
     pub max_durability: f32,
+    /// Saved UPrimalItem::WeaponClipAmmo, independent of inventory reserves
+    /// and of the WeaponClipAmmo quality stat (magazine capacity).
+    pub weapon_clip_ammo: u32,
     /// `ItemRating` (maps to `ItemQualityTier`).
     pub rating: f32,
     /// Optional explicit saved `ItemQualityIndex` (`0=Primitive..5=Ascendant`, preserved verbatim from `.ark`).
@@ -349,6 +352,7 @@ impl PrimalItem {
             uses_durability: false,
             durability: 0.0,
             max_durability: 0.0,
+            weapon_clip_ammo: 0,
             rating: 0.0,
             quality_index: None,
             custom_name: String::new(),

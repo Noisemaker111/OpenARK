@@ -570,17 +570,23 @@ impl WeaponInstance {
         }
     }
 
+    /// Claim a due timer once. An inventory-backed weapon determines the
+    /// actual take from the current stacks instead of the initial estimate.
+    pub fn take_due_reload(&mut self, now: f64) -> Option<u32> {
+        let ready_at = self.reload_ready_at?;
+        if now < ready_at {
+            return None;
+        }
+        self.reload_ready_at = None;
+        Some(std::mem::take(&mut self.pending_reload_ammo))
+    }
+
     /// Completes a reload whose time has come, moving ammo from `reserve`.
     pub fn tick_reload(&mut self, now: f64, reserve: &mut u32) -> bool {
-        let Some(ready_at) = self.reload_ready_at else { return false };
-        if now < ready_at {
-            return false;
-        }
-        let move_n = self.pending_reload_ammo.min(*reserve);
+        let Some(want) = self.take_due_reload(now) else { return false };
+        let move_n = want.min(*reserve);
         self.loaded_ammo += move_n;
         *reserve -= move_n;
-        self.pending_reload_ammo = 0;
-        self.reload_ready_at = None;
         true
     }
 

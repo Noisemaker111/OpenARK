@@ -44,6 +44,16 @@ fn flush(world: &mut World, gameplay: &mut GameplayWorld, live: &mut LiveDispatc
     live.tribe_save_dir = None;
     for (&cid, player) in &mut gameplay.players {
         crate::live_world_sync::deposit_death_cache(world, live, cid, player);
+        // The previous save can have created an item before the dispatcher
+        // first saw its stack. Reuse its object instead of replacing it and
+        // orphaning the weapon actor on the next inventory delta.
+        for (&key, &oid) in &player.item_world_ids {
+            if world.objects().is_active(oid)
+                && world.objects().outer_of(oid) == Some(player.world_inventory_id)
+            {
+                live.item_world_ids.entry(key).or_insert(oid);
+            }
+        }
     }
     // Early Rust saves linked items directly to a Steam ID. Only consider
     // stacks that left a connected player's inventory since the last flush.

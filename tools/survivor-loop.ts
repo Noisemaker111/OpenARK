@@ -1,0 +1,159 @@
+// Local replay library. Pinning protects repeatability, not the original
+// capture's provenance. Never equate a Rust test or an input with a stock match.
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync} from "node:fs";
+import {dirname, join, resolve} from "node:path";
+import {isDeepStrictEqual} from "node:util";
+import {offlineSuite, recordedPackets} from "./offline-suite.ts";
+import {detectContentDir} from "./rust-loop.ts";
+
+const root = resolve(import.meta.dir,"..");
+const base = join(root,"target","survivor-loop");
+export const survivorUsage = "openark stock-compare pin <name> <raw.jsonl> --save <world.ark> --physics <physnav.bin> [--profile <file>] [--content <dir>] [--supplement <dir>]\nopenark stock-compare loop [name ...]";
+
+function caseName(id:string) {
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) throw Error(survivorUsage);
+  return id+".json";
+}
+const sha = (path:string)=>new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
+type Paths = {raw:string; save:string; profile:string; physics:string; content:string; supplement?:string};
+
+export function fingerprints(p:Paths) {
+  if (!statSync(p.content).isDirectory()) throw Error("Missing local Content");
+  const supplements = p.supplement ? readdirSync(p.supplement,{recursive:true,encoding:"utf8"})
+    .sort().flatMap(name=>{
+      const path = join(p.supplement!,name);
+      return statSync(path).isFile() ? [[name,sha(path)]] : [];
+    }) : [];
+  return {raw:sha(p.raw),save:sha(p.save),profile:sha(p.profile),physics:sha(p.physics),supplements};
+}
+
+function pin(dir:string, id:string, raw:string, ...args:string[]) {
+  const dest = join(dir,caseName(id));
+  if (!raw) throw Error(survivorUsage);
+  const flags = new Map<string,string>();
+  for (let i=0;i<args.length;i+=2) {
+    const k=args[i], v=args[i+1];
+    if (!["--save","--profile","--physics","--content","--supplement"].includes(k) || flags.has(k) || !v)
+      throw Error(survivorUsage);
+    flags.set(k,resolve(root,v));
+  }
+  const save=flags.get("--save"), physics=flags.get("--physics"), content=flags.get("--content") ?? detectContentDir();
+  if (!save || !physics || !content) throw Error(survivorUsage);
+  let profile=flags.get("--profile");
+  if (!profile) {
+    const files=readdirSync(dirname(save)).filter(name=>/\.arkprofile$/i.test(name));
+    if (files.length!==1) throw Error("Specify one survivor with --profile");
+    profile=join(dirname(save),files[0]);
+  }
+  const paths:Paths = {raw:resolve(root,raw),save,profile,physics,content,supplement:flags.get("--supplement")};
+  const packets=recordedPackets(readFileSync(paths.raw,"utf8")).length;
+  writeFileSync(dest,JSON.stringify({paths,hashes:fingerprints(paths)},null,2)+"\n",{flag:"wx"});
+  console.log("Pinned",id,packets,"packets. Run openark stock-compare loop",id);
+  return 0;
+}
+
+const tests = {
+  movement:"routed_moves_match_the_movement_implementations_with_distinct_pending_input",
+  survival:"survival_loop_craft_eat_split_place_and_save_persist",
+  transfer:"hydrated_container_transfer_remote_craft_and_door_toggle_e2e",
+  ammo:"restored_crossbow_uses_its_own_clip_then_saves_empty_and_reloads_once",
+  riding:"tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e",
+  death:"queued_bed_respawn_keeps_gear_in_one_cache_across_repeated_saves",
+  restart:"continuity::cold_rejoin",
+  multiplayer:"full_gameplay_udp_loop_and_20_client_stress_under_5s",
+};
+
+export function rustChecks(output:string, exit:number) {
+  const passed = new Set(Array.from(output.matchAll(/^test (\S+) \.\.\. ok\r?$/gm),m=>m[1]));
+  const missing=Object.entries(tests).filter(([,name])=>!passed.has(name)).map(([id])=>id);
+  return {ok:exit===0 && !missing.length,exit,missing,passed:[...passed]};
+}
+
+function headless(dir:string) {
+  const start=performance.now();
+  const run=Bun.spawnSync([process.platform==="win32"?"cargo.exe":"cargo","test","--offline","--profile","fast",
+    "--manifest-path","games/evolved/ark-server/Cargo.toml","--target-dir","target",
+    "--test","survival_loop_craft_build_e2e","--test","save_roundtrip_e2e","--test","full_parity_20_clients",
+    "--","--skip","real_theisland_save_lossless_round_trip","--format","pretty"],
+    {cwd:root,timeout:600000,stdout:"pipe",stderr:"pipe"});
+  const output=run.stdout.toString(), log=output+"\n"+run.stderr.toString();
+  writeFileSync(join(dir,"rust.log"),log);
+  const result=rustChecks(output,run.exitCode ?? 1);
+  console.log("Rust headless",result.ok?"pass":"fail",result.passed.length,"tests",result.missing);
+  if (!result.ok) console.error(log.slice(-1700));
+  return {...result,ms:performance.now()-start};
+}
+
+// Presence only. No scripted action, one-sided field or stop-fire request
+// establishes an outcome. Preserve unhandled requests for adapter work.
+export function capturePlan(text:string, travel?:{distinctReportedLocations:number;acceleratedSamples:number}) {
+  const requests:Record<string,number>=Object.create(null);
+  let unknown=0;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    const e=JSON.parse(line);
+    if (e.dir!=="C2S") continue;
+    if (e.kind==="raw_undecoded" || e.error) {unknown++;continue;}
+    if (e.kind==="rpc" && typeof e.name==="string") requests[e.name]=(requests[e.name]??0)+1;
+  }
+  const hints = {
+    travel:!!travel && travel.distinctReportedLocations>1 && travel.acceleratedSamples>0,
+    craft:!!requests.ServerCraftItem,
+    build:!!requests.ServerRequestPlaceStructure,
+    deposit:!!requests.ServerTransferToRemoteInventory,
+    withdraw:!!requests.ServerTransferFromRemoteInventory,
+    fire:!!(requests.ServerStartFire || requests.ServerFireProjectile || requests.ServerFireProjectileEx),
+    reload:!!(requests.ServerStartReload || requests.ServerReloadWeapon),
+    dismount:!!requests.ServerClearRider,
+  };
+  return {requests,unknown,travel,missing:Object.entries(hints).filter(([,found])=>!found).map(([name])=>name),
+    unverified:["continuous world clock","AI and taming","mounted travel","second player","original server restart"]};
+}
+
+function replay(id:string, dir:string) {
+  const {paths:p,hashes}=JSON.parse(readFileSync(join(dir,caseName(id)),"utf8")) as {paths:Paths;hashes:ReturnType<typeof fingerprints>};
+  const verify=()=>{if (!isDeepStrictEqual(hashes,fingerprints(p))) throw Error("Pinned input changed for "+id);};
+  verify();
+  let path="";
+  const code=offlineSuite([p.raw,"--save",p.save,"--profile",p.profile,"--physics",p.physics,"--content",p.content,
+    ...(p.supplement?["--supplement",p.supplement]:[])],file=>path=file);
+  verify();
+  const suite=JSON.parse(readFileSync(path,"utf8"));
+  if (suite.raw!==hashes.raw || (suite.save && suite.save!==hashes.save) || (suite.profile && suite.profile!==hashes.profile))
+    throw Error("Mismatched suite inputs");
+  const decoded=join(dirname(path),"stock.decoded.jsonl");
+  if (sha(decoded)!==suite.capture) throw Error("Changed decoded recording");
+  let travel;
+  const observations=suite.runs.map((run:{name:string;report?:string;code:number;error?:string})=>{
+    if (run.error || !run.report) return run;
+    const r=JSON.parse(readFileSync(run.report,"utf8"));
+    if (run.name==="movement") travel=r.coverage;
+    return {...run,recorded:r.status,fields:r.byField,firstDifference:r.changes?.[0] ?? r.replyDifferences?.[0] ?? r.differences?.[0],
+      continuity:r.continuity && {status:r.continuity.status,weapon:r.continuity.actual,inventory:r.continuity.inventory.delivered}};
+  });
+  const plan=capturePlan(readFileSync(decoded,"utf8"),travel);
+  console.log(id,"missing original inputs",plan.missing.join(", "),"undecoded client events",plan.unknown);
+  return {id,code,path,hashes,observations,plan};
+}
+
+export function survivorLoop(args:string[]) {
+  const dir=join(base,"cases");
+  mkdirSync(dir,{recursive:true});
+  if (args[0]==="pin") return pin(dir,args[1],args[2],...args.slice(3));
+  const ids=args.length>1 ? [...new Set(args.slice(1))] :
+    readdirSync(dir).filter(n=>n.endsWith(".json")).sort().map(n=>n.slice(0,-5));
+  const run=mkdtempSync(join(base,"run-"));
+  const start=performance.now();
+  const rust=headless(run);
+  const cases=ids.map(id=>{
+    try {return replay(id,dir);}
+    catch (e) {console.error(id,String(e));return {id,code:2,error:String(e)};}
+  });
+  if (!ids.length) console.error("No pinned recordings.",survivorUsage);
+  const code=!rust.ok ? 1 : !ids.length || cases.some(c=>c.code===2) ? 2 : cases.some(c=>c.code===1) ? 1 : 0;
+  const path=join(run,"report.json");
+  writeFileSync(path,JSON.stringify({scope:"Separate Rust tests, Rust restart checks and recorded slices. No full session claim.",
+    code,rust,cases,ms:performance.now()-start},null,2)+"\n");
+  console.log("Survivor loop",["observed match","different or failed","incomplete"][code],path);
+  return code;
+}

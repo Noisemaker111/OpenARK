@@ -53,11 +53,19 @@ fn main() -> Result<(), String> {
         config.save_out = Some(save.with_file_name("out.ark"));
     }
     let mut supplement = None;
+    let mut checkpoint = false;
     if inventory {
         config.config_dir = Some(save.with_file_name("config"));
         config.save_out = Some(save.with_file_name("out.ark"));
         config.content_dir = std::env::args_os().nth(2).map(std::path::PathBuf::from);
         let mut args = std::env::args().skip(3).peekable();
+        if args.peek().is_some_and(|s| s == "--checkpoint") {
+            args.next();
+            let dir = save.with_file_name("rejoin");
+            std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+            config.save_out = Some(dir.join("fixture.ark"));
+            checkpoint = true;
+        }
         if args.peek().is_some_and(|s| s == "--supplement") {
             args.next();
             let root = std::path::PathBuf::from(args.next().ok_or("missing supplement root")?);
@@ -192,6 +200,9 @@ fn main() -> Result<(), String> {
             weapon_action(&mut server, ms, request)?;
             flush(&mut server, ms)?;
             previous = ms;
+        }
+        if checkpoint {
+            server.debug_disconnect_and_save(PLAYER)?;
         }
         return Ok(());
     }
