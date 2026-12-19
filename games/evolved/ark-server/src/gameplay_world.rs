@@ -114,6 +114,9 @@ pub struct LivePlayer {
     pub engram_points_remaining: i32,
     pub server_moves_processed: u64,
     pub server_moves_corrected: u64,
+    /// Last positional check, before the static-map fallback rewrites a
+    /// correction. Keep the measured error distinct from the final reply.
+    pub last_position_check: Option<(f32, f32, bool)>,
     pub is_running: bool,
     pub move_diag_logged: u8,
     /// Total thermal insulation against cold: saved `LastHypothermalCharacterInsulationValue`
@@ -2992,6 +2995,7 @@ impl GameplayWorld {
             unlocked_engrams,
             engram_points_remaining,
             server_moves_processed: 0,
+            last_position_check: None,
             server_moves_corrected: 0,
             is_running: false,
             move_diag_logged: 0,
@@ -5064,6 +5068,11 @@ impl GameplayWorld {
             &self.net_move_config,
             physics,
         );
+        player.last_position_check = match outcome {
+            ReconcileOutcome::Accepted { error_squared, .. } | ReconcileOutcome::Corrected { error_squared, .. } =>
+                Some((input.timestamp, error_squared, false)),
+            _ => None,
+        };
         // Stage 145: Static `.umap` `PhysicsWorld` does not contain player-placed structures
         // (foundations/ceilings/ramps/platforms) nor removed harvested rocks/trees. When a player
         // walks on/near a placed structure or static `.umap` reports `start_penetrating`, accept
@@ -5087,6 +5096,9 @@ impl GameplayWorld {
                     dx * dx + dy * dy < 450.0 * 450.0 && dz.abs() < 450.0
                 });
             if near_structure && horiz <= max_horiz && step.z.abs() <= 350.0 {
+                if let Some((_, _, overridden)) = &mut player.last_position_check {
+                    *overridden = true;
+                }
                 player.movement.location = input.client_loc;
                 player.movement.velocity = step * (1.0 / dt_eff);
                 let (mode, custom) = MovementMode::unpack_network(input.client_movement_mode);

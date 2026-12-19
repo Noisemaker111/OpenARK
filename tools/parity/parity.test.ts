@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { shQuote } from "../../ark-render/tools/lib/ssh.ts";
 import { arkfixBits, cases, clientOpts, defaultArkfixBits, findCase, lowTickDefault, maskOf, panelTickRate, sameTickBits, STOCK_TICK, TICK_COMPANIONS } from "./cases.ts";
 import { compare } from "./diff.ts";
+import { structureBreakdown } from "./run.ts";
 import { parityGate } from "./gate.ts";
 import { codeHash, HASH_V, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
@@ -29,6 +30,16 @@ function synth(frozen = false, worldRate = 1): ProbeRun {
 }
 
 describe("probe rows", () => {
+  test("structure diagnosis checks both totals and distinguishes substitutions",()=>{
+    const a={structures:3,structure_classes:{Floor:2,Crate:1}};
+    const b={structures:3,structure_classes:{Floor:2,Hive:1}};
+    expect(structureBreakdown(a,b)).toEqual([
+      {name:"Crate",first:1,second:0,delta:-1},
+      {name:"Hive",first:0,second:1,delta:1},
+    ]);
+    expect(structureBreakdown({...a,structures:4},b)).toBeUndefined();
+    expect(structureBreakdown(a,{structures:3})).toBeUndefined();
+  });
   test("the fixture the Rust probe writes parses", () => {
     const r = parseProbe(fixture);
     expect(r.start.run).toBe("fixture");

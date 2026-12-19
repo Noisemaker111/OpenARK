@@ -105,6 +105,7 @@ pub fn process(server: &mut BootedServer, fields: &mut Vec<&str>, time: u64, pre
         fields.truncate(fields.len() - 2);
     }
     let before = server.gameplay.players[&PLAYER].server_moves_processed;
+    server.gameplay.players.get_mut(&PLAYER).unwrap().last_position_check = None;
     route(server, fields, pass.checked_sub(*previous).ok_or("move order")?)?;
     *previous = pass;
     server.debug_drain_rpc_batch(pass as f64 / 1000.0, false)?;
@@ -118,8 +119,10 @@ pub fn process(server: &mut BootedServer, fields: &mut Vec<&str>, time: u64, pre
     }
     let conn = &server.network.as_ref().unwrap().udp.net.clients[&PLAYER].conn;
     let enqueued = conn.queued_bunches_len() - bunches;
+    let check = server.gameplay.players[&PLAYER].last_position_check.map_or_else(|| "null".to_string(),
+        |(timestamp, error, overridden)| format!(r#"{{"timestamp":{timestamp},"errorSquared":{error},"overridden":{overridden}}}"#));
     println!(
-        r#"pass {{"ms":{pass},"pending":{adjustment},"replicate":{replicate},"queuedBits":{queued_bits},"ready":{ready},"enqueued":{enqueued},"remaining":{}}}"#,
+        r#"pass {{"ms":{pass},"positionCheck":{check},"pending":{adjustment},"replicate":{replicate},"queuedBits":{queued_bits},"ready":{ready},"enqueued":{enqueued},"remaining":{}}}"#,
         pending(server)
     );
     let player = &server.gameplay.players[&PLAYER];

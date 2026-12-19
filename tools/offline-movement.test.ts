@@ -123,6 +123,19 @@ test("pending and readiness traces stay independent of wire evidence", () => {
   const lines = [...header,first,last,"pass "+JSON.stringify(pass),"processed 2","end 1"];
   const rust = movementOutput(lines.join("\n"),ref.requests);
   expect(rust.passes).toEqual([pass]);
+  const withCheck=(timestamp:number,errorSquared:number)=>{
+    const positionCheck={timestamp,errorSquared,overridden:true};
+    const row="pass "+JSON.stringify({...pass,positionCheck});
+    return movementOutput(lines.map(l=>l.startsWith("pass ")?row:l).join("\n"),ref.requests);
+  };
+  expect(withCheck(0.25,256).passes[0].positionCheck?.overridden).toBe(true);
+  const checked=withCheck(0.25,256);
+  const evidence=()=>movementEvidence(ref,checked,compareMovement(ref,checked)).positionChecks.ClientAckGoodMove;
+  expect(evidence()).toEqual({checked:1,overridden:1,unknown:0});
+  checked.passes.push(checked.passes[0]);
+  expect(evidence()).toEqual({checked:0,overridden:0,unknown:1});
+  expect(()=>withCheck(0.125,256)).toThrow("Invalid movement position check");
+  expect(()=>withCheck(0.25,-1)).toThrow("Invalid movement position check");
   expect(compareMovement(ref,rust)).toMatchObject({repliesMatch:false,inputDifferences:[]});
   expect(()=>movementOutput([...lines,...result.slice(2)].join("\n"),capture(request,moveAt(0.5),ack).requests))
     .toThrow("Incomplete movement pass trace");

@@ -52,6 +52,26 @@ import { bootReclaims, bootReclaimWaitS, groupByBaseline, type PlanSide, runDir,
 // The steps moved to steps.ts (shared with the box driver); tests and tools import them from here too.
 export * from "./steps.ts";
 
+/** Explain the final structure total without changing the gate. A partial
+ * histogram must never turn an omitted class into a zero count. */
+export function structureBreakdown(a: unknown, b: unknown) {
+  function read(value: unknown) {
+    const row = value as {structures?:number; structure_classes?:Record<string,number>} | undefined;
+    const counts = row?.structure_classes;
+    if (!counts || typeof counts !== "object" || Array.isArray(counts)) return;
+    const entries = Object.entries(counts);
+    if (!entries.every(([name,n])=>name && Number.isSafeInteger(n) && n>=0) ||
+        entries.reduce((sum,[,n])=>sum+n,0)!==row.structures) return;
+    return new Map(entries);
+  }
+  const left=read(a),right=read(b);
+  if (!left || !right) return;
+  return [...new Set([...left.keys(),...right.keys()])].sort().flatMap(name=>{
+    const first=left.get(name)??0, second=right.get(name)??0;
+    return first===second ? [] : [{name,first,second,delta:second-first}];
+  });
+}
+
 /** Case ids in `run` args: everything that is not a flag or a flag's value (incl. `--engine-b`, `--rust-bin`, `--report-out`). */
 export function caseArgs(rest: string[]): string[] {
   const valued = new Set(["--map", "--maps", "--empty", "--route", "--seed", "--libs", "--host", "--mods", "--engine-b", "--rust-bin", "--report-out", "--save-stock-baseline", "--against-baseline"]);
@@ -658,8 +678,14 @@ async function main(argv: string[]) {
     process.exit(Object.keys(result.changes).length ? 1 : 0);
   }
   if (sub === "diff") {
-    const v = compare(parseProbe(readFileSync(rest[0]!, "utf8")), parseProbe(readFileSync(rest[1]!, "utf8")));
+    const read=(file:string)=>parseProbe(readFileSync(resolve(import.meta.dir,"../..",file),"utf8"));
+    const a=read(rest[0]!), b=read(rest[1]!);
+    const v = compare(a,b);
     console.log(verdictTable(v));
+    for (const phase of ["empty","route"]) {
+      const changes=structureBreakdown(a.samples.filter(s=>s.phase===phase).at(-1),b.samples.filter(s=>s.phase===phase).at(-1));
+      if (changes?.length) console.log(phase,"structure counts by class",changes);
+    }
     process.exit(v.pass ? 0 : 1);
   }
   if (sub === "explain") {

@@ -206,6 +206,9 @@ pub struct Sample {
     pub crates_moving: u32,
     pub crates_fall_cm: f64,
     pub structures: u32,
+    /// Same population as structures, including transient containers and
+    /// crates. Keep the total as the parity criterion.
+    pub structure_classes: std::collections::BTreeMap<String, u32>,
     pub actors: u32,
     /// Wild dinos (crates) present now that the last sample did not have, and gone since it.
     pub wild_born: u32,
@@ -232,12 +235,17 @@ fn group_json(g: &Group) -> String {
 
 /// One `parity.jsonl` row (`kind: "s"`); `tools/parity/probe.ts` reads it.
 pub fn sample_json(s: &Sample) -> String {
+    let classes = if s.structure_classes.is_empty() {
+        String::new()
+    } else {
+        format!(",\"structure_classes\":{}", serde_json::json!(s.structure_classes))
+    };
     let viewer = match s.viewer {
         Some(v) => format!("[{},{},{}]", v[0].round(), v[1].round(), v[2].round()),
         None => "null".into(),
     };
     format!(
-        "{{\"kind\":\"s\",\"schema\":{SCHEMA},\"run\":\"{}\",\"t\":{},\"phase\":\"{}\",\"world_time\":{},\"frames\":{},\"viewer\":{viewer},\"dinos\":{},\"near\":{},\"tamed_food\":{},\"crates\":{},\"crates_moving\":{},\"crates_fall_cm\":{},\"structures\":{},\"actors\":{},\"wild_born\":{},\"wild_gone\":{},\"crates_born\":{},\"stuck_total\":{}}}",
+        "{{\"kind\":\"s\",\"schema\":{SCHEMA},\"run\":\"{}\",\"t\":{},\"phase\":\"{}\",\"world_time\":{},\"frames\":{},\"viewer\":{viewer},\"dinos\":{},\"near\":{},\"tamed_food\":{},\"crates\":{},\"crates_moving\":{},\"crates_fall_cm\":{},\"structures\":{},\"actors\":{},\"wild_born\":{},\"wild_gone\":{},\"crates_born\":{},\"stuck_total\":{}{classes}}}",
         s.run,
         s.t,
         s.phase,
@@ -457,6 +465,7 @@ mod tests {
             crates_moving: 1,
             crates_fall_cm: 400.0,
             structures: 120,
+            structure_classes: Default::default(),
             actors: 5000,
             wild_born: 3,
             wild_gone: 2,
@@ -465,5 +474,11 @@ mod tests {
         };
         let fixture = include_str!("../../../../tools/parity/fixture.jsonl");
         assert_eq!(sample_json(&s), fixture.lines().find(|l| l.contains("\"kind\":\"s\"")).unwrap());
+        let mut counted = s;
+        counted.structure_classes.insert("Floor_C".into(), 118);
+        counted.structure_classes.insert("Crate_C".into(), 2);
+        let sample: serde_json::Value = serde_json::from_str(&sample_json(&counted)).unwrap();
+        assert_eq!(sample["structure_classes"]["Floor_C"], 118);
+        assert_eq!(sample["structures"], 120);
     }
 }

@@ -334,6 +334,7 @@ fn step(run: &mut Run, now: Instant) -> bool {
     run.last_frames = frames;
     let freeze_at = viewer.filter(|_| run.req.freeze_wild);
     let (kinds, tracker, frozen) = (&mut run.kinds, &mut run.tracker, &mut run.frozen);
+    let mut structures = HashMap::<usize, (String, u32)>::new();
     for_each_actor(world, |a| {
         s.actors += 1;
         if unsafe { is_pending_kill(a) } {
@@ -341,10 +342,11 @@ fn step(run: &mut Run, now: Instant) -> bool {
         }
         match kind_of(kinds, a) {
             Kind::Other => {}
-            Kind::Structure => s.structures += 1,
-            Kind::Crate => {
+            kind @ (Kind::Structure | Kind::Crate) => {
                 s.structures += 1;
-                if let Some(at) = loc(a) {
+                let entry = structures.entry(reflect::obj_class(a)).or_insert_with(|| (reflect::class_name(a), 0));
+                entry.1 += 1;
+                if kind == Kind::Crate && let Some(at) = loc(a) {
                     s.add_crate(tracker, a as u64, at, dt);
                 }
             }
@@ -371,6 +373,9 @@ fn step(run: &mut Run, now: Instant) -> bool {
             }
         }
     });
+    for (class, count) in structures.into_values() {
+        *s.structure_classes.entry(class).or_default() += count;
+    }
     ((s.wild_born, s.wild_gone), (s.crates_born, _)) = tracker.finish_sample();
     s.stuck_total = crate::analytics::witness::stuck_in_floor_removals();
     append(&run.out, &super::sample_json(&s));
