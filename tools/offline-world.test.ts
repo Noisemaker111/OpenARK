@@ -43,6 +43,18 @@ test("reordering and session GUIDs do not choose a dino or hide changed actor an
   });
 });
 
+test("private controller references must be unique, stable, dynamic and never addressed", () => {
+  const animal=(guid:number,id:number,controller:number)=>[
+    ...dino(guid,id,80),props(guid,{Controller:"guid:"+controller})];
+  const a=animal(10,1,20), b=animal(12,1,24);
+  const good=compare(a,b);
+  expect(good.controllerReferences.bothPrivate).toBe(1);
+  expect(good.byField.Controller.unresolved).toBe(2); // player and dino remain unresolved
+  for (const bad of [dino(12,1,80),animal(12,1,25),animal(12,1,2),[...b,spawn(24,"Controller_C")],
+    [...b,...animal(14,2,24)],[...b,...animal(12,1,28).map(e=>({...e,t_ms:2}))]])
+    expect(compare(a,bad).controllerReferences.stockOnlyPrivate).toBe(1);
+});
+
 test("a floor link needs a unique paired destination even when the GUID numbers agree", () => {
   const child=(target:number)=>[spawn(10,"Bed_C"),props(10,{StructureID:5,PlacedOnFloorStructure:"guid:"+target})];
   const floor=(guid:number,x:number)=>[spawn(guid,"Floor_C","loc=["+x+",0,0]"),props(guid,{StructureID:guid})];

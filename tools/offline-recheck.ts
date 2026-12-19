@@ -25,7 +25,7 @@ function measure(name:string, text:string, output:string, rejoin?:string, detail
   if (name==="world") {
     const r=compareWorld(worldReference(text),output);
     return {status:r.status,pairs:r.byKind,structures:r.structureSites.slots,creatures:r.dinoObservations,
-      idChanges:r.structureSites.idChanges,referenceTargets:r.referenceTargets,
+      idChanges:r.structureSites.idChanges,referenceTargets:r.referenceTargets,controllerReferences:r.controllerReferences,
       work:details?worldWork(r.pairs):undefined,
       structureSites:{stockOnly:r.structureSites.sites.stockOnly.length,rustOnly:r.structureSites.sites.rustOnly.length},
       stockOnly:r.stockOnly.length,rustOnly:r.rustOnly.length,ambiguous:r.ambiguous.length,

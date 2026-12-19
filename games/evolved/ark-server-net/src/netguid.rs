@@ -146,10 +146,17 @@ impl NetGuidCache {
         (pkg, cls, cdo)
     }
 
-    /// Allocates a new dynamic NetGUID for a server-spawned actor or subobject.
-    pub fn assign_dynamic(&mut self, outer: NetworkGuid, name: impl Into<String>) -> NetworkGuid {
+    /// Reserve a dynamic reference for a server-only object. It shares the
+    /// actor allocator but has no package path for the client to export.
+    pub fn reserve_dynamic_reference(&mut self) -> NetworkGuid {
         let guid = NetworkGuid(self.next_dynamic);
         self.next_dynamic = self.next_dynamic.wrapping_add(2);
+        guid
+    }
+
+    /// Allocates a new dynamic NetGUID for a server-spawned actor or subobject.
+    pub fn assign_dynamic(&mut self, outer: NetworkGuid, name: impl Into<String>) -> NetworkGuid {
+        let guid = self.reserve_dynamic_reference();
         let name = name.into();
         let entry = NetGuidEntry {
             guid,

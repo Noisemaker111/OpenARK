@@ -77,6 +77,7 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
   if (!world || !("work" in world) || !world.work) throw Error("Missing detailed world recheck");
   const slots=world.structures;
   const ids=world.idChanges, floors=world.referenceTargets.PlacedOnFloorStructure;
+  const controllers=world.controllerReferences;
   const movement=result.checks.find(c=>c.name==="movement");
   if (!movement || !("requests" in movement)) throw Error("Missing movement recheck");
   const experimentsByCount=workLines(world.work);
@@ -85,6 +86,9 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
     "Changed structure IDs   "+ids.total+" raw   verified sites "+ids.matchedSites+"   verified links "+ids.sameNeighbor+
       "   different "+ids.differentNeighbor+"   unresolved "+(ids.unresolvedSites+ids.unresolvedNeighbor),
     "Paired floor references   same "+(floors?.same??0)+"   different "+(floors?.different??0)+"   unknown "+(floors?.unknown??0),
+    "Creature controllers   unique references without a decoded channel on both sides "+
+      controllers.bothPrivate+"/"+controllers.pairedDinos+"   stock only "+controllers.stockOnlyPrivate+
+      "   Rust only "+controllers.rustOnlyPrivate+"   identity and AI behavior unverified",
     "Ordered structure links   same "+slots.sameNeighbor+"   different "+slots.differentNeighbor+
       "   unresolved "+slots.unresolved+"   missing "+slots.missing+"   extra "+slots.extra,
     "Movement   "+movement.requests+" requests   "+movement.samples+" samples   "+movement.inputs+

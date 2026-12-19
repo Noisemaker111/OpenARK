@@ -156,10 +156,17 @@ fn dino_channels_follow_taming_riding_and_dismount() {
         [0., 0., 98.],
     );
     gp.statuses.get_mut(&sid).unwrap().base_character_level = 23;
+    gp.update_stasis_bubble(&mut world, &gp.build_unstasis_casters());
+    assert!(gp.active_dinos.contains_key(&id));
     srv.sync_nearby_world_actors(&world, &gp);
     let guid = srv.world_to_net_guid[&id];
     let status_guid = srv.world_to_status_guid[&id];
     srv.udp.net.replicate_actor_for_client(2, guid, 1.0).unwrap();
+    let PropValue::Object(ai) = sent(&srv, 2, id, "Controller") else { panic!("no controller") };
+    assert!(ai.is_dynamic() && ai.is_valid() && ai != guid);
+    assert!(!srv.udp.net.actors.contains_key(&ai));
+    assert!(!srv.udp.net.clients[&2].actor_channels.contains_key(&ai));
+    assert!(srv.udp.net.guid_cache.get(ai).is_none());
     // Decode what the observer actually receives on the same channel before
     // and after taming. The original wild status block carries the level only.
     static STATUS_LAYOUT: LazyLock<RepLayout> = LazyLock::new(|| STATUS.build_rep_layout());
@@ -257,6 +264,7 @@ fn dino_channels_follow_taming_riding_and_dismount() {
     for cid in [1, 2] {
         srv.udp.net.replicate_actor_for_client(cid, guid, 3.1).unwrap();
         assert_eq!(sent(&srv, cid, id, "Rider"), PropValue::Object(player.character));
+        assert_eq!(sent(&srv, cid, id, "Controller"), PropValue::Object(player.player_controller));
     }
     assert_eq!(sent(&srv, 1, id, "RemoteRole"), PropValue::Byte(2));
     assert_eq!(sent(&srv, 2, id, "RemoteRole"), PropValue::Byte(1));
@@ -285,11 +293,22 @@ fn dino_channels_follow_taming_riding_and_dismount() {
     srv.sync_nearby_world_actors(&world, &gp);
     for cid in [1, 2] {
         srv.udp.net.replicate_actor_for_client(cid, guid, 5.).unwrap();
-        for field in ["SaddleItemClass", "Rider", "Owner", "Controller"] {
+        assert_eq!(sent(&srv, cid, id, "Controller"), PropValue::Object(ai));
+        for field in ["SaddleItemClass", "Rider", "Owner"] {
             assert_eq!(sent(&srv, cid, id, field), PropValue::Object(NetworkGuid::INVALID));
         }
         assert_eq!(sent(&srv, cid, id, "ReplicatedMovementMode"), PropValue::Byte(1));
     }
+    gp.update_stasis_bubble(&mut world, &[]);
+    assert!(!gp.active_dinos.contains_key(&id));
+    srv.sync_nearby_world_actors(&world, &gp);
+    srv.udp.net.replicate_actor_for_client(2, guid, 6.).unwrap();
+    assert_eq!(sent(&srv, 2, id, "Controller"), PropValue::Object(NetworkGuid::INVALID));
+    gp.update_stasis_bubble(&mut world, &gp.build_unstasis_casters());
+    srv.sync_nearby_world_actors(&world, &gp);
+    srv.udp.net.replicate_actor_for_client(2, guid, 7.).unwrap();
+    let PropValue::Object(new_ai) = sent(&srv, 2, id, "Controller") else { panic!("no new controller") };
+    assert!(new_ai.is_valid() && new_ai != ai);
     srv.a2s.stop();
 }
 

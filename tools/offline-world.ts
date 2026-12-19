@@ -42,6 +42,7 @@ function survivorId(n:unknown) {
 }
 
 function snapshot(text:string, replay:boolean) {
+  const addressed=new Set<number>();
   const actors:Actor[] = [], open = new Map<number,Actor>();
   const errors:{line:number; reason:string; guid?:number}[] = [], orphan:number[] = [];
   const mods = new Set<string>(), controllers = new Set<number>(), pawns = new Set<number>();
@@ -51,6 +52,8 @@ function snapshot(text:string, replay:boolean) {
     const line = i+1, json = replay ? raw.slice(6) : raw, e = decode(json);
     if (!Number.isSafeInteger(e.t_ms) || !["C2S","S2C"].includes(e.dir) || !e.kind)
       throw Error("Invalid world event at " + line);
+    if (validGuid(e.guid)) addressed.add(e.guid);
+    if (validGuid(e.actor_guid)) addressed.add(e.actor_guid);
     if (e.dir === "C2S") {
       if (e.kind === "raw_undecoded" || e.error) { undecodedInputs++; continue; }
       if (e.kind === "rpc" && e.name === ack && validGuid(e.guid)) controllers.add(e.guid);
@@ -107,7 +110,7 @@ function snapshot(text:string, replay:boolean) {
       else target.fields[field] = value;
     }
   }
-  return {actors,errors,orphan,laterProps,skippedInputs,undecodedInputs,mods:[...mods],controllers,pawns};
+  return {actors,errors,orphan,laterProps,skippedInputs,undecodedInputs,mods:[...mods],controllers,pawns,addressed};
 }
 
 export function worldReference(text:string) {
@@ -248,6 +251,43 @@ function referenceTargets(pairs:({key:string}&ReturnType<typeof compareActor>)[]
   return fields;
 }
 
+// A server-only controller has no decoded actor of its own to pair. Check
+// its observable behavior separately, without treating it as a resolved ID.
+function controllerReferences(pairs:({key:string}&ReturnType<typeof compareActor>)[],
+    stock:ReturnType<typeof snapshot>, rust:ReturnType<typeof snapshot>) {
+  function classify(side:ReturnType<typeof snapshot>) {
+    const owners=new Map<string,Set<number>>(), refs=new Map<number,Set<unknown>>();
+    for (const a of side.actors) {
+      const value=a.fields.Controller;
+      const seen=refs.get(a.guid)??new Set();
+      seen.add(value);
+      refs.set(a.guid,seen);
+      if (typeof value!=="string") continue;
+      const users=owners.get(value)??new Set();
+      users.add(a.guid);
+      owners.set(value,users);
+    }
+    return (a:Actor)=>{
+      const v=a.fields.Controller;
+      if (typeof v!=="string" || !/^guid:[1-9]\d*$/.test(v)) return false;
+      const guid=Number(v.slice(5));
+      // An unreadable component (e.g. painting data) does not invalidate
+      // a decoded Controller. Preserve every such error in coverage.
+      return validGuid(guid) && guid%2===0 && !side.addressed.has(guid) &&
+        !a.conflicts.length && refs.get(a.guid)?.size===1 && owners.get(v)?.size===1;
+    };
+  }
+  const left=classify(stock),right=classify(rust);
+  const counts={pairedDinos:0,bothPrivate:0,stockOnlyPrivate:0,rustOnlyPrivate:0,neitherPrivate:0};
+  for(const p of pairs) {
+    if (!p.key.startsWith("dino:")) continue;
+    counts.pairedDinos++;
+    const a=left(p.stock), b=right(p.rust);
+    counts[a && b?"bothPrivate":a?"stockOnlyPrivate":b?"rustOnlyPrivate":"neitherPrivate"]++;
+  }
+  return counts;
+}
+
 // Both sides may omit a default. Only compare numbers actually transmitted.
 function dinoObservations(pairs:{key:string;stock:Actor;rust:Actor}[]) {
   const dinos = pairs.filter(p=>p.key.startsWith("dino:"));
@@ -310,6 +350,7 @@ export function compareWorld(ref:ReturnType<typeof worldReference>, output:strin
     unkeyed:{stock:a.unkeyed,rust:b.unkeyed},ambiguous,stockOnly,rustOnly,byKind,byField,pairs,
     dinoObservations:dinoObservations(pairs),
     referenceTargets:referenceTargets(pairs,stock.actors,rust.actors),
+    controllerReferences:controllerReferences(pairs,stock,rust),
     structureSites:compareStructureSites(structureRows(a.keyed),structureRows(b.keyed))};
 }
 
@@ -329,6 +370,7 @@ export async function offlineWorld(args:string[], onReport?: (file:string) => vo
     "without identity",result.unkeyed.stock.length,result.unkeyed.rust.length,"undecoded",result.stock.undecoded.length,result.rust.undecoded.length);
   console.log("Structure links",result.structureSites.slots);
   console.log("Changed structure IDs",result.structureSites.idChanges,"Reference targets",result.referenceTargets);
+  console.log("Creature controller references (wire shape only)",result.controllerReferences);
   console.log("Unclaimed structure IDs in paired slots",result.structureSites.unclaimedIds);
   console.log("Paired creature observations",result.dinoObservations);
   console.log(result.scope);

@@ -4019,6 +4019,8 @@ pub struct NetworkRuntime {
     /// wild/tamed dinos and structures.
     pub world_to_net_guid: HashMap<ObjectId, NetworkGuid>,
     saved_refs: crate::schema_sync::SavedActorRefs,
+    /// AI controllers have a wire identity while awake, but no actor channel.
+    ai_controller_guids: HashMap<ObjectId, NetworkGuid>,
     /// Reverse map from replicated actor `NetworkGuid` -> `ark-world` `ObjectId`.
     pub net_guid_to_world: HashMap<NetworkGuid, ObjectId>,
     /// Live `ark-world` `ObjectId` (dino or container structure) -> replicated `UPrimalInventoryComponent` `NetworkGuid`.
@@ -4544,6 +4546,7 @@ impl NetworkRuntime {
             },
             world_to_net_guid: HashMap::new(),
             saved_refs: Default::default(),
+            ai_controller_guids: HashMap::new(),
             net_guid_to_world: HashMap::new(),
             world_to_inv_guid: HashMap::new(),
             inv_guid_to_world: HashMap::new(),
@@ -4999,6 +5002,19 @@ impl NetworkRuntime {
             None
         };
         let net = &mut self.udp.net;
+        // Stock references a controller even though it never opens its own
+        // channel. Keep that identity across relevancy changes. Possession
+        // owns Controller while mounted, even if the AI is still allocated.
+        if net.actors.get(&guid).is_some_and(|a| a.meta.owner_connection.is_none()) {
+            let controller = if !state.is_dead && gameplay.active_dinos.contains_key(&id) {
+                *self.ai_controller_guids.entry(id)
+                    .or_insert_with(|| net.guid_cache.reserve_dynamic_reference())
+            } else {
+                self.ai_controller_guids.remove(&id);
+                NetworkGuid::INVALID
+            };
+            net.set_actor_property(guid, "Controller", PropValue::Object(controller));
+        }
         net.set_actor_property(guid, "SaddleItemClass", PropValue::Object(saddle.unwrap_or(NetworkGuid::INVALID)));
         net.set_actor_property(guid, "bIsSleeping", PropValue::Bool(state.is_sleeping));
         net.set_actor_property(guid, "bIsDead", PropValue::Bool(state.is_dead));
@@ -5833,6 +5849,7 @@ impl NetworkRuntime {
         // Prioritize tamed dinos first, then sort wild dinos purely by distance so nearby coastal
         // fish (Coel) and beach wildlife are never crowded out by distant inland dinos.
         let registered_before = self.world_to_net_guid.len();
+        self.ai_controller_guids.retain(|id, _| gameplay.active_dinos.contains_key(id));
         let mut dino_candidates: Vec<(bool, f32, ObjectId)> = Vec::new();
         let mut struct_candidates: Vec<(f32, ObjectId)> = Vec::new();
         let mut seen: HashSet<ObjectId> = HashSet::new();
@@ -6564,9 +6581,9 @@ impl NetworkRuntime {
         self.udp
             .net
             .set_actor_property(dino_guid, "Owner", PropValue::Object(NetworkGuid::INVALID));
-        self.udp
-            .net
-            .set_actor_property(dino_guid, "Controller", PropValue::Object(NetworkGuid::INVALID));
+        let ai = self.net_guid_to_world.get(&dino_guid)
+            .and_then(|id| self.ai_controller_guids.get(id)).copied().unwrap_or(NetworkGuid::INVALID);
+        self.udp.net.set_actor_property(dino_guid, "Controller", PropValue::Object(ai));
         self.udp
             .net
             .set_actor_property(dino_guid, "PlayerState", PropValue::Object(NetworkGuid::INVALID));
