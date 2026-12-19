@@ -63,8 +63,21 @@ export interface StructureSideStats {
   idCollisions: { structureID: number; sites: StructureSiteRef[] }[];
 }
 
+// Partition only unequal positive ID pairs, never all paired actors or all
+// slots. Missing, invalid and numerically equal links still get checked in
+// slots. A duplicate owner ID prevents proving either its remap or its links.
+export interface StructureIdChanges {
+  total: number;
+  matchedSites: number;
+  unresolvedSites: number;
+  sameNeighbor: number;
+  differentNeighbor: number;
+  unresolvedNeighbor: number;
+}
+
 export interface StructureSitesDigest {
   pairedSites: number;
+  idChanges: StructureIdChanges;
   sites: {
     stockOnly: (StructureSiteRef & { structureID: number })[];
     rustOnly: (StructureSiteRef & { structureID: number })[];
@@ -292,8 +305,7 @@ type Resolution =
   | { ok: true; site: StructureSiteRef }
   | { ok: false; reason: StructureUnresolvedReason; site: StructureSiteRef | null };
 
-function resolveNeighbor(side: Side, raw: unknown): Resolution {
-  const id = positiveId(raw);
+function resolveNeighbor(side: Side, id: number | null): Resolution {
   if (id === null) return { ok: false, reason: "invalid-id", site: null };
   const claimed = side.byId.get(id);
   if (!claimed?.length) return { ok: false, reason: "unknown-id", site: null };
@@ -328,6 +340,9 @@ export function compareStructureSites(stockText: string, rustText: string): Stru
       .sort((a, b) => (a.class + a.loc).localeCompare(b.class + b.loc));
 
   const slots = { total: 0, sameNeighbor: 0, differentNeighbor: 0, unresolved: 0, missing: 0, extra: 0 };
+  const idChanges: StructureIdChanges = {
+    total: 0, matchedSites: 0, unresolvedSites: 0, sameNeighbor: 0, differentNeighbor: 0, unresolvedNeighbor: 0,
+  };
   const unresolvedReasons: StructureSitesDigest["unresolvedReasons"] = {
     "invalid-id": { stock: 0, rust: 0 },
     "unknown-id": { stock: 0, rust: 0 },
@@ -350,12 +365,23 @@ export function compareStructureSites(stockText: string, rustText: string): Stru
     const rustEntry = rust.uniqueBySite.get(key);
     if (!rustEntry) continue;
     pairedSites++;
+    // A unique site alone does not prove a one-to-one ID mapping. Check
+    // claims across the entire recording, including unpaired structures.
+    const uniqueOwners = stock.byId.get(stockEntry.structureID)!.length === 1
+      && rust.byId.get(rustEntry.structureID)!.length === 1;
+    if (stockEntry.structureID !== rustEntry.structureID) {
+      idChanges.total++;
+      if (uniqueOwners) idChanges.matchedSites++;
+      else idChanges.unresolvedSites++;
+    }
     const site = siteRef(stockEntry.cls, stockEntry.loc!, stockEntry.bedId);
     const indices = [...new Set([...stockEntry.linked.keys(), ...rustEntry.linked.keys()])].sort((a, b) => a - b);
     for (const slot of indices) {
       slots.total++;
       const inStock = stockEntry.linked.has(slot);
       const inRust = rustEntry.linked.has(slot);
+      const stockId = positiveId(stockEntry.linked.get(slot));
+      const rustId = positiveId(rustEntry.linked.get(slot));
       const base: Omit<StructureSlotSample, "stockReason" | "rustReason" | "stockNeighbor" | "rustNeighbor"> = {
         site,
         slot,
@@ -363,7 +389,7 @@ export function compareStructureSites(stockText: string, rustText: string): Stru
         rustId: inRust ? jsonSafe(rustEntry.linked.get(slot)) : null,
       };
       if (!inRust || !inStock) {
-        const present = inStock ? resolveNeighbor(stock, stockEntry.linked.get(slot)) : resolveNeighbor(rust, rustEntry.linked.get(slot));
+        const present = inStock ? resolveNeighbor(stock, stockId) : resolveNeighbor(rust, rustId);
         const entry: StructureSlotSample = {
           ...base,
           stockNeighbor: inStock ? present.site : null,
@@ -375,8 +401,8 @@ export function compareStructureSites(stockText: string, rustText: string): Stru
         else { slots.extra++; sample("extra", entry); }
         continue;
       }
-      const stockRes = resolveNeighbor(stock, stockEntry.linked.get(slot));
-      const rustRes = resolveNeighbor(rust, rustEntry.linked.get(slot));
+      const stockRes = resolveNeighbor(stock, stockId);
+      const rustRes = resolveNeighbor(rust, rustId);
       const entry: StructureSlotSample = {
         ...base,
         stockNeighbor: stockRes.site,
@@ -384,8 +410,14 @@ export function compareStructureSites(stockText: string, rustText: string): Stru
         stockReason: stockRes.ok ? null : stockRes.reason,
         rustReason: rustRes.ok ? null : rustRes.reason,
       };
-      if (!stockRes.ok || !rustRes.ok) {
-        slots.unresolved++;
+      const outcome = !stockRes.ok || !rustRes.ok ? "unresolved"
+        : siteKey(stockRes.site) === siteKey(rustRes.site) ? "sameNeighbor" : "differentNeighbor";
+      slots[outcome]++;
+      if (stockId !== null && rustId !== null && stockId !== rustId) {
+        idChanges.total++;
+        idChanges[!uniqueOwners || outcome === "unresolved" ? "unresolvedNeighbor" : outcome]++;
+      }
+      if (outcome === "unresolved") {
         for (const side of ["stock", "rust"] as const) {
           if (entry[`${side}Reason`] !== "unknown-id") continue;
           const id = positiveId(entry[`${side}Id`])!;
@@ -400,17 +432,13 @@ export function compareStructureSites(stockText: string, rustText: string): Stru
         if (!stockRes.ok) unresolvedReasons[stockRes.reason].stock++;
         if (!rustRes.ok) unresolvedReasons[rustRes.reason].rust++;
         sample("unresolved", entry);
-      } else if (siteKey(stockRes.site) === siteKey(rustRes.site)) {
-        slots.sameNeighbor++;
-      } else {
-        slots.differentNeighbor++;
-        sample("differentNeighbor", entry);
-      }
+      } else if (outcome === "differentNeighbor") sample("differentNeighbor", entry);
     }
   }
 
   return {
     pairedSites,
+    idChanges,
     sites: { stockOnly: onlyOnSide(stock, rust), rustOnly: onlyOnSide(rust, stock) },
     slots,
     unresolvedReasons,

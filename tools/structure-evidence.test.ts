@@ -30,6 +30,9 @@ test("pairs unique exact sites across different IDs and checks neighbor slots in
   ].join("\n");
   const result = compareStructureSites(stock, rust);
   expect(result.pairedSites).toBe(3);
+  expect(result.idChanges).toEqual({
+    total: 5, matchedSites: 3, unresolvedSites: 0, sameNeighbor: 2, differentNeighbor: 0, unresolvedNeighbor: 0,
+  });
   expect(result.slots).toEqual({ total: 2, sameNeighbor: 2, differentNeighbor: 0, unresolved: 0, missing: 0, extra: 0 });
   expect(JSON.parse(JSON.stringify(result))).toEqual(result);
 
@@ -40,6 +43,7 @@ test("pairs unique exact sites across different IDs and checks neighbor slots in
     structure(52, "Floor_C", "3,0,0", 9),
   ].join("\n"));
   expect(swapped.slots.differentNeighbor).toBe(2);
+  expect(swapped.idChanges).toEqual({ ...result.idChanges, sameNeighbor: 0, differentNeighbor: 2 });
   expect(swapped.samples.differentNeighbor[0]).toMatchObject({
     site: { class: "Wall_C", loc: "1,0,0" },
     slot: 0,
@@ -56,7 +60,21 @@ test("pairs unique exact sites across different IDs and checks neighbor slots in
     structure(52, "Floor_C", "3,0,0", 9),
   ].join("\n"));
   expect(oneSided.slots).toMatchObject({ total: 2, sameNeighbor: 1, missing: 1 });
+  expect(oneSided.idChanges).toEqual({ ...result.idChanges, total: 4, sameNeighbor: 1 });
   expect(oneSided.samples.missing[0]).toMatchObject({ slot: 1, stockId: 300, rustId: null });
+});
+
+test("equal numeric IDs contribute no changes even when those slots point to different actors", () => {
+  const row = (left: number, right: number) => [
+    structure(10, "Wall_C", "1,0,0", 10, { 0: 20, 1: 30, 2: 99, 3: left }),
+    structure(11, "Floor_C", "2,0,0", left),
+    structure(12, "Floor_C", "3,0,0", right),
+  ].join("\n");
+  const result = compareStructureSites(row(20, 30), row(30, 20));
+  expect(result.slots).toMatchObject({ total: 4, sameNeighbor: 1, differentNeighbor: 2, unresolved: 1 });
+  expect(result.idChanges).toEqual({
+    total: 3, matchedSites: 2, unresolvedSites: 0, sameNeighbor: 1, differentNeighbor: 0, unresolvedNeighbor: 0,
+  });
 });
 
 test("exact site strings never pair approximately", () => {
@@ -80,6 +98,7 @@ test("an ambiguous site does not pair, and neighbors pointing at it stay unresol
   ].join("\n");
   const result = compareStructureSites(stock, rust);
   expect(result.pairedSites).toBe(1); // only the wall; the shared bed site has two actors per side
+  expect(result.idChanges).toMatchObject({ total: 2, matchedSites: 1, sameNeighbor: 0, unresolvedNeighbor: 1 });
   expect(result.stock.ambiguousSites).toEqual([{ site: { class: "Bed_C", loc: "5,0,0" }, actors: 2, structureIDs: [100, 101] }]);
   expect(result.slots).toMatchObject({ total: 1, unresolved: 1 });
   expect(result.unresolvedReasons["ambiguous-site"]).toEqual({ stock: 1, rust: 1 });
@@ -94,6 +113,7 @@ test("unknown neighbors are unresolved with the reason kept, including one-sided
   ].join("\n");
   const result = compareStructureSites(stock, rust);
   expect(result.slots).toMatchObject({ total: 2, unresolved: 2 });
+  expect(result.idChanges).toMatchObject({ total: 3, matchedSites: 1, unresolvedNeighbor: 2 });
   expect(result.unresolvedReasons["unknown-id"]).toEqual({ stock: 2, rust: 1 });
   expect(result.samples.unresolved[0]).toMatchObject({ slot: 0, stockReason: "unknown-id", rustReason: "unknown-id" });
   // Slot 1 proves the neighbor exists in neither recording on stock, and only in rust on the other side.
@@ -119,9 +139,30 @@ test("an ID collision never resolves, and is listed instead of guessed", () => {
   const result = compareStructureSites(stock, rust);
   expect(result.stock.idCollisions).toHaveLength(1);
   expect(result.stock.idCollisions[0]!.structureID).toBe(100);
+  expect(result.idChanges).toEqual({
+    total: 4, matchedSites: 1, unresolvedSites: 2, sameNeighbor: 0, differentNeighbor: 0, unresolvedNeighbor: 1,
+  });
   expect(result.slots).toMatchObject({ total: 1, unresolved: 1 });
   expect(result.unresolvedReasons["id-collision"]).toEqual({ stock: 1, rust: 0 });
   expect(result.samples.unresolved[0]).toMatchObject({ stockReason: "id-collision", rustReason: null });
+});
+
+test("a duplicate owner ID outside paired sites blocks credit for an otherwise matching link", () => {
+  const stock = [
+    structure(10, "Wall_C", "1,0,0", 100, { 0: 200 }),
+    structure(11, "Floor_C", "2,0,0", 200),
+  ].join("\n");
+  const rust = [
+    structure(50, "Wall_C", "1,0,0", 7, { 0: 8 }),
+    structure(51, "Floor_C", "2,0,0", 8),
+    structure(52, "Wall_C", "3,0,0", 7),
+  ].join("\n");
+  const result = compareStructureSites(stock, rust);
+  expect(result.pairedSites).toBe(2);
+  expect(result.slots.sameNeighbor).toBe(1);
+  expect(result.idChanges).toEqual({
+    total: 3, matchedSites: 1, unresolvedSites: 1, sameNeighbor: 0, differentNeighbor: 0, unresolvedNeighbor: 1,
+  });
 });
 
 test("unseen endpoints retain repeated references and splits beyond the sample limit", () => {
@@ -130,8 +171,10 @@ test("unseen endpoints retain repeated references and splits beyond the sample l
   // Even identical numbers in separate sessions are not a wire match.
   const same = compareStructureSites(wall(20,false),wall(20,false));
   expect(same.slots).toMatchObject({total:12,unresolved:12,sameNeighbor:0,differentNeighbor:0});
+  expect(same.idChanges.total).toBe(0);
   const split = compareStructureSites(wall(20,false),wall(40,true));
   expect(split.samples.unresolved).toHaveLength(10);
+  expect(split.idChanges).toMatchObject({ total: 13, matchedSites: 1, unresolvedNeighbor: 12 });
   expect(split.slots).toEqual(same.slots);
   expect(split.unclaimedIds).toEqual({
     stock:[{id:21,references:12,oppositeIds:[41,42]}],
@@ -184,6 +227,7 @@ test("only S2C actor props count; subobject props and dead IDs cannot invent nei
   const result = compareStructureSites(stock, rust);
   expect(result.slots).toMatchObject({ total: 1, unresolved: 1 });
   expect(result.unresolvedReasons["invalid-id"]).toEqual({ stock: 1, rust: 0 });
+  expect(result.idChanges).toMatchObject({ total: 2, matchedSites: 2, unresolvedNeighbor: 0 });
 
   expect(compareStructureSites("", "")).toMatchObject({ pairedSites: 0, slots: { total: 0 } });
   expect(() => compareStructureSites("{not json", "")).toThrow("line 1");
