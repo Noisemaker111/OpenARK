@@ -11,7 +11,7 @@
 // Defaults: base = the commit before the streamfix integration branch, now = its HEAD.
 // Results: target/bench-client/<stamp>.json (one file per invocation) + printed table.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -154,6 +154,38 @@ function ensureOpenarkExe(): void {
   if (r.status !== 0) throw new Error(`ark-patcher build failed (exit ${r.status}): ${String(r.stderr ?? "").slice(-500)}`);
 }
 
+/** Copies loader + symbols into the slot Win64 from wherever a ref build staged them
+ *  (rig launch repairs missing files from THIS checkout's accept bin, but `install --ref`
+ *  builds inside the ref checkout — bridge the two so launch never needs repair). */
+function ensureLoaderStaged(info: SlotInfo, ref?: string): void {
+  const roots = [
+    join(ROOT, "target", "accept", "bin"),
+    ...(ref ? [join(ROOT, "target", "accept", "ref", ref.slice(0, 12), "target", "accept", "bin")] : []),
+  ];
+  const findFile = (name: string): string | null => {
+    const walk = (dir: string, depth: number): string | null => {
+      if (depth < 0 || !existsSync(dir)) return null;
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isFile() && e.name === name) return p;
+        if (e.isDirectory()) { const hit = walk(p, depth - 1); if (hit) return hit; }
+      }
+      return null;
+    };
+    for (const r of roots) { const hit = walk(r, 3); if (hit) return hit; }
+    return null;
+  };
+  for (const f of ["d3d11.dll", "ark_symbols.bin"]) {
+    const dest = join(info.win64, f);
+    if (!existsSync(dest)) {
+      const src = findFile(f);
+      if (!src) throw new Error(`${f} not found under ${roots.join(", ")} after install`);
+      copyFileSync(src, dest);
+      console.log(`[bench] staged ${f} from ${src}`);
+    }
+  }
+}
+
 function stageVariant(info: SlotInfo, variant: VariantName, ref?: string): void {
   sh(["down", "--keep"], { capture: true });
   ensureOpenarkExe();
@@ -168,6 +200,7 @@ function stageVariant(info: SlotInfo, variant: VariantName, ref?: string): void 
     const inst = sh(["install", "--ref", ref ?? "6518c0fb"], { timeoutS: 1200, capture: true });
     if (inst.code !== 0) throw new Error(`rig install (for stock staging) failed (exit ${inst.code}): ${inst.out.slice(-600)}`);
     sh(["down", "--keep"], { capture: true });
+    ensureLoaderStaged(info, ref ?? "6518c0fb");
     const dll = join(info.win64, "ark_payload.dll");
     if (existsSync(dll)) unlinkSync(dll);
     if (existsSync(cacheDir)) renameSync(cacheDir, cacheBak);
@@ -176,6 +209,7 @@ function stageVariant(info: SlotInfo, variant: VariantName, ref?: string): void 
   }
   const r = sh(["install", "--ref", ref!], { timeoutS: 1200 });
   if (r.code !== 0) throw new Error(`rig install --ref ${ref} failed (exit ${r.code})`);
+  ensureLoaderStaged(info, ref);
 }
 
 async function runVariant(info: SlotInfo, variant: VariantName, ref: string | undefined, map: string, seconds: number): Promise<VariantResult> {
