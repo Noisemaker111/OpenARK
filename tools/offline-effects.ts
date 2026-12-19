@@ -185,23 +185,32 @@ export function compareEffects(steps: Step[], observed: Effect[][]) {
 // Use files in per-run scratch space for both directions. A long movement
 // stream can fill the Windows output pipe before the writer finishes stdin.
 type Fixture = {save: Buffer; profile: Buffer; content:string; mods:string[]; supplement?:string};
-export function runOffline(text: string, rows: string, start: number, source?: string | Fixture) {
+export function buildOffline(dir:string): string {
+  // A compiler helper can keep an inherited pipe open after Cargo exits on Windows.
+  const artifacts = join(dir, "cargo.jsonl");
+  const build = Bun.spawnSync([process.platform === "win32" ? "cargo.exe" : "cargo", "build", "--offline",
+    "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--profile", "fast", "--example", "offline_effects",
+    "--message-format=json-render-diagnostics"], { cwd: root, stdout: Bun.file(artifacts), stderr: "inherit" });
+  if (build.exitCode !== 0) throw Error("Offline adapter build failed in " + dir);
+  const binary: string | undefined = readFileSync(artifacts, "utf8").trim().split("\n").map(line => JSON.parse(line))
+    .find(x => x.target?.name === "offline_effects" && x.executable)?.executable;
+  rmSync(artifacts);
+  if (!binary) throw Error("No replay executable");
+  return binary;
+}
+
+export const fingerprintAdapter = (file:string) =>
+  new Bun.CryptoHasher("sha256").update(readFileSync(file)).digest("hex");
+
+export function runOffline(text: string, rows: string, start: number, source?: string | Fixture, prepared?:string) {
   const inventory = typeof source === "object" ? source : undefined;
   const physics = typeof source === "string" ? source : undefined;
   const base = join(root, "target", "offline-effects");
   mkdirSync(base, {recursive: true});
   const dir = mkdtempSync(join(base, "run-"));
-  // A compiler helper can keep an inherited pipe open after Cargo exits on Windows.
-  const artifacts = join(dir, "cargo.jsonl");
   const buildStart = performance.now();
-  const build = Bun.spawnSync([process.platform === "win32" ? "cargo.exe" : "cargo", "build", "--offline",
-    "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--profile", "fast", "--example", "offline_effects",
-    "--message-format=json-render-diagnostics"], { cwd: root, stdout: Bun.file(artifacts), stderr: "inherit" });
-  if (build.exitCode !== 0) throw Error("Offline adapter build failed in " + dir);
-  const binary = readFileSync(artifacts, "utf8").trim().split("\n").map(line => JSON.parse(line))
-    .find(x => x.target?.name === "offline_effects" && x.executable)?.executable;
-  rmSync(artifacts);
-  if (!binary) throw Error("No replay executable");
+  const binary = prepared ?? buildOffline(dir);
+  const adapter = fingerprintAdapter(binary);
   const scratch = join(dir, "scratch");
   mkdirSync(scratch);
   const replayStart = performance.now();
@@ -224,19 +233,20 @@ export function runOffline(text: string, rows: string, start: number, source?: s
   }
   const end = performance.now();
   const digest = (data: string | Buffer) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
-  return { dir, binary: String(binary), output: readFileSync(stdout, "utf8"), evidence: {
+  if (fingerprintAdapter(binary) !== adapter) throw Error("Rust adapter changed during replay");
+  return { dir, binary, output: readFileSync(stdout, "utf8"), evidence: {
     ...(inventory ? {save:digest(inventory.save), profile:digest(inventory.profile)} : {}),
-    capture: digest(text), adapter: digest(readFileSync(binary)),
+    capture: digest(text), adapter,
     timesMs: { extract: buildStart-start, build: replayStart-buildStart, replay: end-replayStart },
   }};
 }
 
-export function offlineEffects(file: string, onReport?: (file:string) => void) {
+export function offlineEffects(file: string, onReport?: (file:string) => void, prepared?:string) {
   const start = performance.now();
   const text = readFileSync(resolve(root, file), "utf8");
   const { inputs, steps, skippedInputs, undecoded } = extractEffects(text);
   const rows = steps.map(({input: r}) => [r.ms, r.name, r.id, r.path].join(" ")).join("\n");
-  const {dir, output, evidence} = runOffline(text, rows, start);
+  const {dir, output, evidence} = runOffline(text, rows, start, undefined, prepared);
   const observed = decodeReplay(output, steps);
   const differences = compareEffects(steps, observed);
   const report = {
