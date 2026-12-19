@@ -231,12 +231,12 @@ pub fn sanitized_durability(v: f32) -> f32 {
 /// Snapshot of one inventory's items + slot maps, used as the flush baseline
 /// so any dispatcher mutation path is picked up by diffing. The per-item
 /// tuple is `(class, quantity, sanitized durability, sanitized rating,
-/// stat_values, quality_index, is_blueprint, custom_name, creation_time)` —
+/// stat_values, quality_index, is_blueprint, custom_name, creation_time, custom_item_id)` —
 /// every field a stock `.ark` item carries, so quality/stat/name/creation-time
 /// mutations flush too and idle items stay byte-identical.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InventoryBaseline {
-    pub items: HashMap<u64, (String, u32, f32, f32, [u16; 8], Option<u8>, bool, String, Option<f64>)>,
+    pub items: HashMap<u64, (String, u32, f32, f32, [u16; 8], Option<u8>, bool, String, Option<f64>, i32)>,
     pub equipped: HashSet<u64>,
     pub hotbar: [Option<u64>; 10],
     pub armor: [Option<u64>; 5],
@@ -261,6 +261,7 @@ impl InventoryBaseline {
                     it.is_blueprint,
                     it.custom_name.clone(),
                     it.creation_time.filter(|v| v.is_finite()),
+                    it.custom_item_id,
                 ),
             );
         }
@@ -582,6 +583,7 @@ fn item_from_world(
             item.quality_index = Some(qidx);
         }
     }
+    item.custom_item_id = world.objects().get_i32(id, world.names(), "CustomItemID").unwrap_or(0);
     if let Some(name) = world.objects().get_str(id, world.names(), "CustomItemName") {
         item.custom_name = name;
     }
@@ -3033,6 +3035,9 @@ fn write_item_props(world: &mut World, oid: ObjectId, item: &PrimalItem, slot: O
         set_indexed_u32(world, oid, "ItemQualityIndex", 0, u32::from(q));
     }
     set_bool(world, oid, "bIsBlueprint", item.is_blueprint);
+    if world.objects().get_i32(oid, world.names(), "CustomItemID").unwrap_or(0) != item.custom_item_id {
+        set_i32(world, oid, "CustomItemID", item.custom_item_id);
+    }
     if !item.custom_name.is_empty() {
         set_str(world, oid, "CustomItemName", &item.custom_name.clone());
     }
@@ -3818,6 +3823,7 @@ mod tests {
         // sent 743051.875 on the wire, i.e. this value PackTime-truncated).
         let mut world = World::new();
         let oid = world.spawn_actor("PrimalItemConsumable_RawMeat_C", [0.0; 6]);
+        assert!(set_i32(&mut world, oid, "CustomItemID", 29));
         assert!(set_f64(&mut world, oid, "CreationTime", 743051.897020014));
         let cdos = crate::cdo_compiler::CdoRegistry::new();
         let item = item_from_world(&world, oid, "PrimalItemConsumable_RawMeat_C", 42, &cdos);
@@ -3833,6 +3839,7 @@ mod tests {
         // exactly like a stock delta-save.
         let out = world.spawn_actor("PrimalItemConsumable_RawMeat_C", [0.0; 6]);
         write_item_props(&mut world, out, &item, None, false, None, false);
+        assert_eq!(world.objects().get_i32(out, world.names(), "CustomItemID"), Some(29));
         assert_eq!(get_f64(&world, out, "CreationTime"), Some(743051.897020014));
         let out2 = world.spawn_actor("PrimalItemArmor_ClothShirt_C", [0.0; 6]);
         write_item_props(&mut world, out2, &item2, None, false, None, false);

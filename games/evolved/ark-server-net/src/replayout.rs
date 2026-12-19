@@ -233,6 +233,31 @@ impl Default for ItemNetInfo {
     }
 }
 
+/// Unconditional fields preceding variable custom data. A prefix is never
+/// sufficient to dispatch an RPC or to reconstruct the remainder of an item.
+#[derive(Debug, PartialEq)]
+pub struct ItemPrefix {
+    pub item_id1: u32,
+    pub item_id2: u32,
+    pub item_quantity: u32,
+    pub custom_item_id: i32,
+    pub slot_index: i32,
+    pub creation_time: f64,
+}
+
+impl ItemPrefix {
+    fn read(r: &mut BitReader<'_>) -> Result<Self, String> {
+        Ok(Self {
+            item_id1: r.read_u32()?,
+            item_id2: r.read_u32()?,
+            item_quantity: read_default_pack_u32(r, 0)?,
+            custom_item_id: read_default_pack_i32(r, 0)?,
+            slot_index: read_default_pack_i32(r, 0)?,
+            creation_time: read_pack_time(r, 0.0)?,
+        })
+    }
+}
+
 impl ItemNetInfo {
     /// Serializes `FItemNetInfo` bit-for-bit matching `FItemNetInfo::NetSerialize` (`0x1407a3760`).
     pub fn write_net_serialize(
@@ -387,12 +412,8 @@ impl ItemNetInfo {
         // hint keyed by the archetype GUID read above (unset = `false`).
         let use_item_stats =
             use_item_stats.unwrap_or_else(|| pm.item_stats_hint(item_archetype).unwrap_or(false));
-        let item_id1 = r.read_u32()?;
-        let item_id2 = r.read_u32()?;
-        let item_quantity = read_default_pack_u32(r, 0)?;
-        let custom_item_id = read_default_pack_i32(r, 0)?;
-        let slot_index = read_default_pack_i32(r, 0)?;
-        let creation_time = read_pack_time(r, 0.0)?;
+        let ItemPrefix { item_id1, item_id2, item_quantity, custom_item_id, slot_index, creation_time } =
+            ItemPrefix::read(r)?;
         let (custom_item_name, custom_item_description) = if r.read_bit()? {
             (r.read_fstring()?, r.read_fstring()?)
         } else {
@@ -1665,6 +1686,28 @@ impl ClassNetCache {
         out.write_int_packed(param_bits.num_bits() as u32);
         out.write_bitwriter(&param_bits);
         Ok((def.is_reliable(), out))
+    }
+
+    /// Inspect the retained start of a failed ClientAddActorItem block.
+    /// Validate the original frame size even if only a snippet was logged.
+    pub fn inspect_item_prefix(&self, snippet: &[u8], bytes: usize) -> Option<(NetworkGuid, ItemPrefix)> {
+        let mut r = BitReader::new(snippet, snippet.len().checked_mul(8)?).ok()?;
+        let index = r.read_int_wrapped(self.max_index()).ok()?;
+        if index != self.index_of("ClientAddActorItem")? || snippet.len() > bytes {
+            return None;
+        }
+        let bits = r.read_int_packed().ok()? as usize;
+        let end = r.pos().checked_add(bits)?;
+        if end.div_ceil(8) != bytes || !r.read_bit().ok()? {
+            return None;
+        }
+        let pm = PackageMapClient::new();
+        let inventory = pm.read_object_ref(&mut r).ok()?;
+        if inventory.0 <= 1 || !r.read_bit().ok()? || !pm.read_object_ref(&mut r).ok()?.is_static() {
+            return None;
+        }
+        let prefix = ItemPrefix::read(&mut r).ok()?;
+        (r.pos() + 2 < end && (prefix.item_id1 != 0 || prefix.item_id2 != 0)).then_some((inventory, prefix))
     }
 
     /// Decodes an RPC invocation block (`ReceivePropertiesForRPC`, `0x02666670`).

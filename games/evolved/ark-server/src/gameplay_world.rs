@@ -62,6 +62,19 @@ pub mod timer_ids {
     pub const AUTO_SAVE: u64 = 0xFFFF_0004;
 }
 
+/// A learned recipe has its own persistent identity and item metadata.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SavedEngram {
+    pub class: String,
+    pub id: u64,
+    pub creation_time: f64,
+    pub custom_item_id: i32,
+    pub slot: Option<u8>,
+    pub quantity: u32,
+    pub durability: f32,
+    pub base_durability: f32,
+}
+
 /// Live connected player pawn state combining `ark-world`, `ark-movement`, `ark-gameplay`, and `ark-server-net`.
 pub struct LivePlayer {
     pub connection_id: u32,
@@ -116,9 +129,8 @@ pub struct LivePlayer {
     pub facial_hair_growth: f32,
     /// Saved pawn `PercentOfFullHeadHairGrowth` (default `0.25`).
     pub head_hair_growth: f32,
-    /// All `bIsEngram == true` items belonging to this survivor's saved inventory,
-    /// as `(item class, saved item id, creation time)`.
-    pub saved_engram_items: Vec<(String, u64, f64)>,
+    /// All learned recipe items in this survivor's inventory.
+    pub saved_engram_items: Vec<SavedEngram>,
     /// `PlayerState_TotalEngramPoints` from `.arkprofile` (`0` for fresh survivors).
     pub total_engram_points: i32,
     /// `PlayerState_PurchasedEngramPoints` from `.arkprofile`.
@@ -630,8 +642,8 @@ pub struct RestoredPlayerState {
     pub facial_hair_growth: f32,
     /// Saved pawn `PercentOfFullHeadHairGrowth` (default `0.25`).
     pub head_hair_growth: f32,
-    /// All `bIsEngram == true` items on the saved inventory: `(class, saved item id, creation time)`.
-    pub saved_engram_items: Vec<(String, u64, f64)>,
+    /// All learned recipe items in this survivor's inventory.
+    pub saved_engram_items: Vec<SavedEngram>,
     /// `PlayerState_TotalEngramPoints` from `.arkprofile`.
     pub total_engram_points: i32,
     /// `PlayerState_PurchasedEngramPoints` from `.arkprofile`.
@@ -1385,14 +1397,12 @@ impl GameplayWorld {
         }
     }
 
-    /// Reconciles a restored item's durability against its cooked item CDO (when mounted):
-    /// classes whose cooked CDO sets `bUseItemDurability = false` (saddles, notes, skins) never
-    /// carry bogus durability, while durable items keep any saved partial durability and align
-    /// `max_durability` with the cooked CDO default so `DefaultPack<float>` matches the client.
-    /// `preserve_zero` keeps a genuinely broken item at `0.0` instead of refilling it to full
-    /// (stock broken items omit both durability properties, so absence must stay broken).
-    fn reconcile_restored_item_durability(&mut self, item: &mut PrimalItem, preserve_zero: bool) {
+    /// SavedDurability is a fraction of the quality-adjusted maximum. Only an
+    /// absolute saved value can raise that maximum, never the fallback used
+    /// while reading a class before its cooked stats have been applied.
+    fn reconcile_restored_item_durability(&self, item: &mut PrimalItem, fraction: Option<f32>) {
         let Some(facts) = self.cdos.compile_item(&item.class_name) else {
+            apply_saved_wear(item, fraction, item.max_durability);
             return;
         };
         let heuristic = item_class_uses_durability(&item.class_name);
@@ -1417,10 +1427,7 @@ impl GameplayWorld {
                 .unwrap_or_else(|| default_item_durability(&item.class_name))
         };
         item.uses_durability = true;
-        if item.durability <= 0.0 && !preserve_zero {
-            item.durability = full;
-        }
-        item.max_durability = full.max(item.durability);
+        apply_saved_wear(item, fraction, full);
     }
 
     /// Applies cooked item CDO durability (`bUseItemDurability` / `ItemDurability`) to a
@@ -2488,7 +2495,7 @@ impl GameplayWorld {
         let mut items = Vec::new();
         let mut equipped = Vec::new();
         let mut item_world_ids = Vec::new();
-        let mut saved_engram_items: Vec<(String, u64, f64)> = Vec::new();
+        let mut saved_engram_items: Vec<SavedEngram> = Vec::new();
         let mut default_slot_classes: [Option<String>; 10] = profile
             .map(ArkProfile::default_item_slot_classes)
             .unwrap_or([None, None, None, None, None, None, None, None, None, None]);
@@ -2527,34 +2534,6 @@ impl GameplayWorld {
             {
                 continue;
             }
-            // Engram entries are not carried items: record them separately with their
-            // exact saved `FItemNetID` (`ItemId` struct) instead of synthesizing ids.
-            if world.objects().get_bool(id, world.names(), "bIsEngram") == Some(true) {
-                let engram_saved_id = world
-                    .objects()
-                    .get_item_net_id(id, world.names())
-                    .map(|(id1, id2)| crate::net_bridge::combine_item_id(id1, id2))
-                    .or_else(|| {
-                        world
-                            .objects()
-                            .get_str(id, world.names(), "OpenArkItemId")
-                            .and_then(|s| s.parse::<u64>().ok())
-                    })
-                    .unwrap_or(u64::from(id.index) + 10_000);
-                saved_engram_items.push((cls.clone(), engram_saved_id, crate::live_world_sync::saved_creation_time(world, id)));
-                continue;
-            }
-            let cdo_default_qty = self
-                .cdos
-                .compile_item(&cls)
-                .and_then(|c| c.default_item_quantity)
-                .unwrap_or(1)
-                .max(1);
-            let qty = world
-                .objects()
-                .get_u32(id, world.names(), "ItemQuantity")
-                .unwrap_or(cdo_default_qty)
-                .max(1);
             let saved_id = world
                 .objects()
                 .get_item_net_id(id, world.names())
@@ -2571,6 +2550,29 @@ impl GameplayWorld {
                 .get_i32(id, world.names(), "SlotIndex")
                 .filter(|&s| (0..10).contains(&s))
                 .map(|s| s as u8);
+            let facts = self.cdos.compile_item(&cls);
+            let qty = world.objects().get_u32(id, world.names(), "ItemQuantity")
+                .or_else(|| facts.as_ref().and_then(|c| c.default_item_quantity))
+                .unwrap_or(1).max(1);
+            let saved_durability = world.objects().get_f32(id, world.names(), "SavedDurability")
+                .filter(|v| v.is_finite() && *v >= 0.0);
+            let item_durability = world.objects().get_f32(id, world.names(), "ItemDurability")
+                .filter(|v| v.is_finite() && *v >= 0.0);
+            if world.objects().get_bool(id, world.names(), "bIsEngram") == Some(true) {
+                let base = facts.as_ref().and_then(|c| c.base_wire_durability())
+                    .unwrap_or_else(|| default_item_durability(&cls));
+                saved_engram_items.push(SavedEngram {
+                    class: cls,
+                    id: saved_id,
+                    creation_time: crate::live_world_sync::saved_creation_time(world, id),
+                    custom_item_id: world.objects().get_i32(id, world.names(), "CustomItemID").unwrap_or(0),
+                    slot,
+                    quantity: qty,
+                    durability: item_durability.or_else(|| saved_durability.map(|f| f.min(1.0) * base)).unwrap_or(0.0),
+                    base_durability: base,
+                });
+                continue;
+            }
             let is_equipped = world.objects().get_bool(id, world.names(), "bEquippedItem") == Some(true);
             let has_openark_item_id = world
                 .objects()
@@ -2579,10 +2581,8 @@ impl GameplayWorld {
             // UE4 delta-omits a `SavedDurability`/`ItemDurability` of exactly `0.0`, so a
             // broken stock item carries NEITHER property. Undamaged stock items carry a
             // non-zero value in at least one of them.
-            let saved_durability = world.objects().get_f32(id, world.names(), "SavedDurability");
-            let item_durability = world.objects().get_f32(id, world.names(), "ItemDurability");
             let has_saved_durability = item_durability.is_some() || saved_durability.is_some();
-            let mut saved_dur_frac = saved_durability.filter(|v| v.is_finite() && *v >= 0.0);
+            let mut saved_dur_frac = saved_durability;
             let mut item = make_survival_item(saved_id, &cls, qty);
             item.creation_time = Some(crate::live_world_sync::saved_creation_time(world, id));
             item.max_stack = item.max_stack.max(qty);
@@ -2829,7 +2829,7 @@ impl GameplayWorld {
         let mut body_colors = default_body_colors();
         let mut facial_hair_growth = 0.25f32;
         let mut head_hair_growth = 0.25f32;
-        let mut saved_engram_items: Vec<(String, u64, f64)> = Vec::new();
+        let mut saved_engram_items: Vec<SavedEngram> = Vec::new();
         let mut total_engram_points = 0i32;
         let mut purchased_engram_points = 0i32;
         self.sync_day_time_aliases();
@@ -2874,6 +2874,7 @@ impl GameplayWorld {
             facial_hair_growth = r.facial_hair_growth;
             head_hair_growth = r.head_hair_growth;
             saved_engram_items = r.saved_engram_items.clone();
+            hotbar_slots.extend(saved_engram_items.iter().filter_map(|e| Some((e.id, e.slot?))));
             total_engram_points = r.total_engram_points;
             purchased_engram_points = r.purchased_engram_points;
             if let Some(d) = r.spawn_day_number {
@@ -2899,22 +2900,9 @@ impl GameplayWorld {
                     self.next_live_item_id = item.id.wrapping_add(1);
                 }
                 max_restored_item_id = max_restored_item_id.max(item.id);
-                // Stage 150-A / 151: restored items refresh CDO-exact weight/stack and durability.
-                // A `Some(0.0)` saved fraction marks a broken item (explicit zero, or no
-                // saved durability at all): reconcile must not refill it to full.
-                let preserve_zero = matches!(saved_dur_frac, Some(f) if *f == 0.0);
                 let mut item = item.clone();
                 self.apply_item_cdo_facts(&mut item);
-                self.reconcile_restored_item_durability(&mut item, preserve_zero);
-                if let Some(frac) = *saved_dur_frac
-                    && item.uses_durability
-                    && item.max_durability > 0.0
-                {
-                    item.durability = (frac.clamp(0.0, 1.0) * item.max_durability).clamp(0.0, item.max_durability);
-                }
-                if preserve_zero && item.uses_durability {
-                    item.durability = 0.0;
-                }
+                self.reconcile_restored_item_durability(&mut item, *saved_dur_frac);
                 // Preserve the EXACT restored item id: push directly instead of
                 // `add_item` (which reassigns `1..` ids, merges stacks, and splits
                 // quantities — all of which break stock `AssociatedWeapon`/hotbar refs).
@@ -2935,19 +2923,9 @@ impl GameplayWorld {
                     self.next_live_item_id = item.id.wrapping_add(1);
                 }
                 max_restored_item_id = max_restored_item_id.max(item.id);
-                let preserve_zero = matches!(saved_dur_frac, Some(f) if *f == 0.0);
                 let mut item = item.clone();
                 self.apply_item_cdo_facts(&mut item);
-                self.reconcile_restored_item_durability(&mut item, preserve_zero);
-                if let Some(frac) = *saved_dur_frac
-                    && item.uses_durability
-                    && item.max_durability > 0.0
-                {
-                    item.durability = (frac.clamp(0.0, 1.0) * item.max_durability).clamp(0.0, item.max_durability);
-                }
-                if preserve_zero && item.uses_durability {
-                    item.durability = 0.0;
-                }
+                self.reconcile_restored_item_durability(&mut item, *saved_dur_frac);
                 item_world_ids.insert(item.id, *obj_id);
                 inventory.equipped.push(item);
             }
@@ -3125,8 +3103,11 @@ impl GameplayWorld {
                 && world.objects().is_active(existing_id)
             {
                 kept_world_ids.insert(existing_id);
-                if item.quantity > 1 {
+                if world.objects().get_u32(existing_id, world.names(), "ItemQuantity").unwrap_or(1) != item.quantity {
                     set_world_u32_prop(world, existing_id, "ItemQuantity", item.quantity);
+                }
+                if world.objects().get_i32(existing_id, world.names(), "CustomItemID").unwrap_or(0) != item.custom_item_id {
+                    set_world_i32_prop(world, existing_id, "CustomItemID", item.custom_item_id);
                 }
                 if item.uses_durability {
                     set_world_f32_prop(world, existing_id, "ItemDurability", item.durability);
@@ -3173,6 +3154,9 @@ impl GameplayWorld {
             let _ = world.set_prop_str(item_obj, "OpenArkOwnerSteamId", &sid_str);
             let _ = world.set_prop_str(item_obj, "OpenArkItemId", &item.id.to_string());
             set_world_u32_prop(world, item_obj, "ItemQuantity", item.quantity.max(1));
+            if item.custom_item_id != 0 {
+                set_world_i32_prop(world, item_obj, "CustomItemID", item.custom_item_id);
+            }
             if let Some(&slot) = p.hotbar_slots.get(&item.id) {
                 set_world_i32_prop(world, item_obj, "SlotIndex", i32::from(slot));
             }
@@ -6992,6 +6976,18 @@ pub fn default_item_durability(class_name: &str) -> f32 {
         .unwrap_or(40.0)
 }
 
+fn apply_saved_wear(item: &mut PrimalItem, fraction: Option<f32>, full: f32) {
+    if !item.uses_durability {
+        return;
+    }
+    if let Some(f) = fraction {
+        item.max_durability = full;
+        item.durability = f.clamp(0.0, 1.0) * full;
+    } else {
+        item.max_durability = full.max(item.durability);
+    }
+}
+
 /// Marks a non-explicitly-saved item with class-default durability when it uses durability.
 fn mark_item_default_durability(item: &mut PrimalItem, class_name: &str) {
     if item.uses_durability && item.durability > 0.0 {
@@ -7053,6 +7049,7 @@ fn populate_item_quality_and_stats_from_world(world: &World, id: ObjectId, item:
             };
         }
     }
+    item.custom_item_id = world.objects().get_i32(id, world.names(), "CustomItemID").unwrap_or(0);
     if let Some(name) = world.objects().get_str(id, world.names(), "CustomItemName") {
         item.custom_name = name;
     }
@@ -7191,6 +7188,17 @@ fn is_known_engine_class(lower: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn saved_wear_uses_cooked_maximum_even_when_the_fallback_was_higher() {
+        let mut armor = super::make_survival_item(42, "PrimalItemArmor_HideBoots_C", 1);
+        armor.uses_durability = true;
+        armor.durability = 100.0;
+        super::apply_saved_wear(&mut armor, Some(0.5), 75.0);
+        assert_eq!((armor.max_durability, armor.durability), (75.0, 37.5));
+        super::apply_saved_wear(&mut armor, Some(0.0), 75.0);
+        assert_eq!(armor.durability, 0.0);
+    }
+
     use super::*;
 
     #[test]

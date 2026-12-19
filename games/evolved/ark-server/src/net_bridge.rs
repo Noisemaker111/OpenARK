@@ -2,7 +2,9 @@
 //! verified stock v361.7 `FRepLayout` / `FClassNetCache`, and `RpcRouter`) to the authoritative
 //! server runtime.
 
+mod inventory;
 mod movement;
+mod package_index;
 
 use ark_mods_runtime::vfs::MountedMod;
 use ark_movement::math::Vec3 as MoveVec3;
@@ -4040,9 +4042,7 @@ pub struct NetworkRuntime {
     /// `ServerRequestCreateNewPlayer`: they were shown `ClientShowCharacterCreationUI`
     /// at join and finalize their survivor (name/kit/respawn RPCs) on that RPC.
     pub pending_character_creation: HashSet<u32>,
-    /// Paced outbound `ClientAddActorItem` queue for saved `bIsEngram=true` items so large
-    /// engram lists (300–700+) never overflow UE 4.5's 256-slot reliable bunch window.
-    pub pending_engram_sends: HashMap<u32, VecDeque<(NetworkGuid, ItemNetInfo)>>,
+    pub(crate) inventory_snapshots: HashMap<u32, VecDeque<inventory::Snapshot>>,
     /// Harvested foliage visibility records joined from `.ark` save + cooked `.umap` sublevels.
     pub foliage_visibility_actors: Vec<crate::foliage_visibility::ResolvedFoliageVisibilityActor>,
     /// Static `InstancedFoliageActor` UE path -> spawned stably-named `NetworkGuid`.
@@ -4529,7 +4529,7 @@ impl NetworkRuntime {
             world_to_move_guid: HashMap::new(),
             world_to_status_guid: HashMap::new(),
             pending_character_creation: HashSet::new(),
-            pending_engram_sends: HashMap::new(),
+            inventory_snapshots: HashMap::new(),
             foliage_visibility_actors: Vec::new(),
             foliage_actor_guids: HashMap::new(),
             always_relevant_world_ids: HashSet::new(),
@@ -5207,7 +5207,7 @@ impl NetworkRuntime {
             // Stage 145: verified in `UPrimalItem::InitFromNetInfo @ 0x008af61a` (`inc eax`):
             // `FItemNetInfo::ItemQuantity` is 0-based on the wire (`0` = 1 item, `N` = N+1 items).
             item_quantity: item.quantity.saturating_sub(1),
-            custom_item_id: 0,
+            custom_item_id: item.custom_item_id,
             // Stock `FItemNetInfo::SlotIndex` is 1-based on the wire (`1..=10` for hotbar slots
             // `0..=9`, `0` for non-hotbar bag items).
             slot_index: slot_index.map(|s| i32::from(s) + 1).unwrap_or(0),
@@ -5250,13 +5250,13 @@ impl NetworkRuntime {
     /// `bAllowRemovalFromInventory=false`) for `ClientAddActorItem`.
     pub fn build_engram_item_net_info(
         &mut self,
-        class_name: &str,
-        item_id: u64,
-        creation_time: f64,
+        recipe: &crate::gameplay_world::SavedEngram,
+        slot: Option<u8>,
     ) -> Option<ItemNetInfo> {
+        let class_name = &recipe.class;
         let cls_guid = self.resolve_blueprint_class_guid(class_name)?;
         let (_, leaf) = parse_blueprint_ref(class_name)?;
-        let (id1, id2) = split_item_id(item_id);
+        let (id1, id2) = split_item_id(recipe.id);
         // Same fallback contract as `build_item_net_info`: unreachable cooked CDO
         // (sparse Tiny content) guesses from the class name, never blanket `false`
         // (Stone Club engram disconnect, Dec 18 live proof).
@@ -5268,19 +5268,19 @@ impl NetworkRuntime {
             item_archetype: cls_guid,
             item_id1: id1,
             item_id2: id2,
-            item_quantity: 0,
-            custom_item_id: 0,
-            slot_index: 0,
+            item_quantity: recipe.quantity.saturating_sub(1),
+            custom_item_id: recipe.custom_item_id,
+            slot_index: slot.map_or(0, |s| i32::from(s) + 1),
             // Saved engrams can have either an explicit timestamp or an omitted zero.
-            creation_time,
+            creation_time: recipe.creation_time,
             custom_item_name: String::new(),
             custom_item_description: String::new(),
             is_blueprint: true,
             is_engram: true,
             allow_removal_from_inventory: false,
             hide_from_inventory_display: false,
-            durability: 0.0,
-            default_durability: 0.0,
+            durability: recipe.durability,
+            default_durability: recipe.base_durability,
             item_rating: 0.0,
             item_quality_index: 0,
             use_item_stats,
@@ -10030,9 +10030,16 @@ mod tests {
         assert_eq!(net_fresh.creation_time, 9999.0, "never-hydrated runtime items keep the caller creation moment");
 
         let net_engram = srv
-            .build_engram_item_net_info("PrimalItem_WeaponStonePick_C", 12345, 9999.0)
+            .build_engram_item_net_info(&crate::gameplay_world::SavedEngram {
+                class: "PrimalItem_WeaponStonePick_C".into(), id: 12345, creation_time: 9999.0,
+                custom_item_id: 18, slot: Some(9), quantity: 5, durability: 2.5, base_durability: 80.0,
+            }, Some(9))
             .expect("engram net info");
         assert_eq!(net_engram.creation_time, 9999.0);
+        assert_eq!(net_engram.slot_index, 10);
+        assert_eq!(net_engram.custom_item_id, 18);
+        assert_eq!(net_engram.item_quantity, 4);
+        assert_eq!(net_engram.durability, 2.5);
 
         srv.a2s.stop();
     }

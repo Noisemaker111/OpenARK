@@ -320,7 +320,9 @@ fn four_survivor_soak_forge_combat_ride_save_restore() {
     set_team_and_pos(&mut server, CONN_D, [-200.0, -100.0, 100.0], 0.0, -8.0);
     if let Some(p) = server.gameplay.players.get_mut(&CONN_B) {
         p.saved_engram_items
-            .push(("PrimalItem_WeaponStonePick_C".into(), CRAFTED_PICK_ID, 0.0));
+            .push(ark_server::gameplay_world::SavedEngram {
+                class: "PrimalItem_WeaponStonePick_C".into(), id: CRAFTED_PICK_ID, ..Default::default()
+            });
     }
     if let Some(net) = server.network.as_mut() {
         net.blueprint_archetypes

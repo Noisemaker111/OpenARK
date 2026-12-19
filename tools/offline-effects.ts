@@ -21,7 +21,7 @@ export function objectId(s: unknown) {
   return id;
 }
 
-function itemId(value: unknown) {
+export function itemId(value: unknown) {
   const pair = typeof value === "string"
     ? /item_id1: (\d+), item_id2: (\d+)/.exec(value)?.slice(1).map(Number)
     : value;
@@ -184,7 +184,10 @@ export function compareEffects(steps: Step[], observed: Effect[][]) {
 
 // Use files in per-run scratch space for both directions. A long movement
 // stream can fill the Windows output pipe before the writer finishes stdin.
-export function runOffline(text: string, rows: string, start: number, physics?: string) {
+type Fixture = {save: Buffer; profile: Buffer; content:string; mods:string[]};
+export function runOffline(text: string, rows: string, start: number, source?: string | Fixture) {
+  const inventory = typeof source === "object" ? source : undefined;
+  const physics = typeof source === "string" ? source : undefined;
   const base = join(root, "target", "offline-effects");
   mkdirSync(base, {recursive: true});
   const dir = mkdtempSync(join(base, "run-"));
@@ -204,15 +207,24 @@ export function runOffline(text: string, rows: string, start: number, physics?: 
   const replayStart = performance.now();
   const stdin = join(scratch, "inputs.txt");
   const stdout = join(dir, "rust.txt");
-  writeFileSync(stdin, rows + "\n");
-  const replay = Bun.spawnSync(physics ? [binary, physics] : [binary], {cwd: scratch, stdin: Bun.file(stdin), stdout: Bun.file(stdout),
-    stderr: "pipe", timeout: physics ? 180000 : 30000, env: {...process.env, OPENARK_NO_STEAM_MASTER: "1",
-      OPENARK_PHYSICS_CACHE_DIR: join(base,"physics")}});
+  try {
+    if (inventory) {
+      writeFileSync(join(scratch, "fixture.ark"), inventory.save);
+      writeFileSync(join(scratch, "survivor.arkprofile"), inventory.profile);
+    }
+    writeFileSync(stdin, rows + "\n");
+    const cmd = inventory ? [binary,"--inventory",inventory.content,...inventory.mods] : physics ? [binary,physics] : [binary];
+    const replay = Bun.spawnSync(cmd, {cwd: scratch, stdin: Bun.file(stdin), stdout: Bun.file(stdout),
+      stderr:"pipe", timeout: physics || inventory ? 180000 : 30000, env: {...process.env, OPENARK_NO_STEAM_MASTER:"1",
+        OPENARK_PHYSICS_CACHE_DIR:join(base,"physics")}});
+    if (replay.exitCode !== 0) throw Error("Rust replay failed: " + replay.stderr.toString().slice(-500));
+  } finally {
+    rmSync(scratch, {recursive:true, force:true});
+  }
   const end = performance.now();
-  rmSync(scratch, {recursive:true, force:true});
-  if (replay.exitCode !== 0) throw Error("Rust replay failed: " + replay.stderr.toString().slice(-500));
   const digest = (data: string | Buffer) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
-  return { dir, output: readFileSync(stdout, "utf8"), evidence: {
+  return { dir, binary: String(binary), output: readFileSync(stdout, "utf8"), evidence: {
+    ...(inventory ? {save:digest(inventory.save), profile:digest(inventory.profile)} : {}),
     capture: digest(text), adapter: digest(readFileSync(binary)),
     timesMs: { extract: buildStart-start, build: replayStart-buildStart, replay: end-replayStart },
   }};
