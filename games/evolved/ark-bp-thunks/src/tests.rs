@@ -871,3 +871,71 @@ fn decompile_audit_ini_primal_inventory_and_mod_singletons() {
     );
     assert_eq!(null_spawn, Some(Value::Object(None)));
 }
+
+#[test]
+fn blueprint_item_calls_target_the_same_stack_as_the_wire_id() {
+    use ark_gameplay::inventory::PrimalItem;
+    let mut host = ArkNativeHost::new();
+    let inv = host.spawn_actor_at("PrimalInventoryComponent", Vec3::ZERO, None);
+    // Two real-width keys whose words are reversed. A roundtrip through
+    // two backwards helpers used to pass while choosing the wrong stack.
+    let id = 0x12345678_89abcdef;
+    let other = 0x89abcdef_12345678;
+    for key in [id, other] {
+        host.ensure_inventory(inv)
+            .items
+            .push(PrimalItem::resource(key, "Stone", 1, 1, 0.1));
+    }
+    let obj = host.ensure_item_object(inv, id, "Stone");
+    let lo = Value::Int(0x89abcdef_u32 as i32);
+    let hi = Value::Int(0x12345678);
+    let pair = vec![lo.clone(), hi.clone()];
+    let (_, values) = call(
+        &mut host,
+        Some(obj),
+        Some("PrimalItem"),
+        "BPGetItemID",
+        vec![Value::Int(0); 2],
+    );
+    assert_eq!(values, pair);
+    let (found, _) = call(
+        &mut host,
+        Some(inv),
+        Some("PrimalInventoryComponent"),
+        "BPFindItemWithID",
+        pair,
+    );
+    assert_eq!(found, Some(Value::Object(Some(obj))));
+    let (wrong, _) = call(
+        &mut host,
+        Some(obj),
+        Some("PrimalItem"),
+        "BPMatchesItemID",
+        vec![hi.clone(), lo.clone()],
+    );
+    assert_eq!(wrong, Some(Value::Bool(false)));
+    let key = Value::Struct {
+        type_name: "ItemNetID".into(),
+        fields: BTreeMap::from([("ItemID1".into(), lo), ("ItemID2".into(), hi)]),
+    };
+    for (equipped, both, expected) in [(false, false, Some(obj)), (true, false, None), (true, true, Some(obj))] {
+        let (found, _) = call(
+            &mut host,
+            Some(inv),
+            Some("PrimalInventoryComponent"),
+            "FindItem",
+            vec![key.clone(), Value::Bool(equipped), Value::Bool(both)],
+        );
+        assert_eq!(found, Some(Value::Object(expected)));
+    }
+    let (removed, _) = call(
+        &mut host,
+        Some(inv),
+        Some("PrimalInventoryComponent"),
+        "RemoveItem",
+        vec![key],
+    );
+    assert_eq!(removed, Some(Value::Bool(true)));
+    assert_eq!(host.inventories[&inv].items.len(), 1);
+    assert_eq!(host.inventories[&inv].items[0].id, other);
+}

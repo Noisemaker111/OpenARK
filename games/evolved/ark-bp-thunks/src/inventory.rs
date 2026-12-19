@@ -3,7 +3,7 @@
 
 use crate::host::ArkNativeHost;
 use ark_bpvm::{ObjectId, Value, Vec3, VmError, VmHost};
-use ark_gameplay::inventory::{EquipmentSlot, ItemStat, PrimalItem};
+use ark_gameplay::inventory::{EquipmentSlot, ItemStat, PrimalItem, combine_item_id, split_item_id};
 
 pub fn has(lower_name: &str) -> bool {
     matches!(
@@ -103,6 +103,13 @@ fn item_stat_from_u8(v: u8) -> Option<ItemStat> {
     }
 }
 
+fn item_key(val: &Value) -> u64 {
+    combine_item_id(
+        val.get_struct_field("ItemID1").as_i32() as u32,
+        val.get_struct_field("ItemID2").as_i32() as u32,
+    )
+}
+
 fn class_arg_name(val: &Value) -> String {
     match val {
         Value::Class(Some(c)) => c.clone(),
@@ -171,12 +178,11 @@ pub fn call(
             if let Some(inv_id) = target {
                 let target_item_arg = a(args, 0);
                 let item_id_u64 = match &target_item_arg {
-                    Value::Struct { .. } => {
-                        let id1 = target_item_arg.get_struct_field("ItemID1").as_i32() as u32;
-                        let id2 = target_item_arg.get_struct_field("ItemID2").as_i32() as u32;
-                        (u64::from(id1) << 32) | u64::from(id2)
-                    }
-                    Value::Object(Some(oid)) => oid.0,
+                    Value::Struct { .. } => item_key(&target_item_arg),
+                    Value::Object(Some(oid)) => match host.item_object_links.get(oid) {
+                        Some(&(owner, id)) if owner == inv_id => id,
+                        _ => return Ok(Some(Some(Value::Bool(false)))),
+                    },
                     other => other.as_i64() as u64,
                 };
                 if let Some(inv) = host.inventories.get_mut(&inv_id) {
@@ -322,7 +328,7 @@ pub fn call(
                     });
             Some(Value::Bool(has_all))
         }
-        "finditem" | "finditemoftemplate" | "bpgetitemoftemplate" => {
+        "finditemoftemplate" | "bpgetitemoftemplate" => {
             let cls = class_arg_name(&a(args, 0));
             let found = target.and_then(|inv_id| {
                 let item_cls = host.inventories.get(&inv_id).and_then(|inv| {
@@ -335,20 +341,29 @@ pub fn call(
             });
             Some(Value::Object(found))
         }
-        "bpfinditemwithid" => {
-            let wanted = a(args, 0);
-            let id_u64 = match &wanted {
-                Value::Struct { .. } => {
-                    let id1 = wanted.get_struct_field("ItemID1").as_i32() as u32;
-                    let id2 = wanted.get_struct_field("ItemID2").as_i32() as u32;
-                    (u64::from(id1) << 32) | u64::from(id2)
-                }
-                other => other.as_i64() as u64,
+        "bpfinditemwithid" | "finditem" => {
+            // BPFindItemWithID(int,int) at 0x796a30 builds FItemNetID in
+            // argument order and calls FindItem with equipped-first set.
+            let id_u64 = match args {
+                [Value::Int(lo), Value::Int(hi), ..] if lower_name == "bpfinditemwithid" =>
+                    combine_item_id(*lo as u32, *hi as u32),
+                [id @ Value::Struct { .. }, ..] => item_key(id),
+                _ => return Ok(Some(Some(Value::Object(None)))),
             };
+            // FindItem 0x75f9c9 checks the second flag first (equipped then bag).
+            // Otherwise the first flag selects exactly one of the two arrays.
+            let both = lower_name == "bpfinditemwithid" || a(args, 2).as_bool();
+            let equipped = a(args, 1).as_bool();
             let found = target.and_then(|inv_id| {
-                let cls = host.inventories.get(&inv_id).and_then(|inv| {
-                    inv.items.iter().chain(inv.equipped.iter()).find(|it| it.id == id_u64).map(|it| it.class_name.clone())
-                })?;
+                let inv = host.inventories.get(&inv_id)?;
+                let matches = |it: &&PrimalItem| it.id == id_u64;
+                let cls = if both {
+                    inv.equipped.iter().chain(&inv.items).find(matches)
+                } else if equipped {
+                    inv.equipped.iter().find(matches)
+                } else {
+                    inv.items.iter().find(matches)
+                }?.class_name.clone();
                 Some(host.ensure_item_object(inv_id, id_u64, &cls))
             });
             Some(Value::Object(found))
@@ -501,13 +516,12 @@ pub fn call(
             let raw_id = target
                 .and_then(|id| host.item_object_links.get(&id).map(|&(_, iid)| iid).or(Some(id.0)))
                 .unwrap_or(0);
-            let id1 = (raw_id >> 32) as i32;
-            let id2 = (raw_id & 0xFFFF_FFFF) as i32;
+            let (id1, id2) = split_item_id(raw_id);
             if !args.is_empty() {
-                args[0] = Value::Int(id1);
+                args[0] = Value::Int(id1 as i32);
             }
             if args.len() > 1 {
-                args[1] = Value::Int(id2);
+                args[1] = Value::Int(id2 as i32);
             }
             None
         }
@@ -517,7 +531,7 @@ pub fn call(
             let q2 = a(args, 1).as_i32();
             let matches = target.is_some_and(|id| {
                 let raw_id = host.item_object_links.get(&id).map_or(id.0, |&(_, iid)| iid);
-                ((raw_id >> 32) as i32) == q1 && ((raw_id & 0xFFFF_FFFF) as i32) == q2
+                split_item_id(raw_id) == (q1 as u32, q2 as u32)
             });
             Some(Value::Bool(matches))
         }
