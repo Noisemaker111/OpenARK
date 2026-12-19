@@ -280,7 +280,22 @@ export function alignmentEvidence(stock:string, rust:string, limit:number) {
   const a = events(stock), b = events(rust);
   const clock = replayClock(a,b);
   const observations = replayObservations(a,b,{stableOnly:true,inputLimit:limit});
-  return {clock, observations};
+  // First observed network time is a sample, never a save timestamp.
+  function firstSample(events:any[]) {
+    let inputs = 0;
+    for (const event of events) {
+      if (event.dir === "C2S" && event.kind === "rpc") inputs++;
+      if (event.dir !== "S2C" || event.kind !== "props" || event.class !== "ShooterGameState") continue;
+      const props = event.props;
+      if (!Number.isFinite(props?.NetworkTime)) continue;
+      return {networkSeconds:Number(props.NetworkTime), dayTime:Number.isFinite(props.DayTime)?Number(props.DayTime):null, inputs};
+    }
+    return null;
+  }
+  const stockSample = firstSample(a), rustSample = firstSample(b);
+  const worldClock = {stock:stockSample, rust:rustSample,
+    rustMinusStockSeconds:stockSample && rustSample ? rustSample.networkSeconds-stockSample.networkSeconds : null};
+  return {clock, observations, worldClock};
 }
 
 type Report = ReturnType<typeof compareEvidence> & { alignment?:ReturnType<typeof alignmentEvidence>; clockShifts?:ReturnType<typeof parseClockShifts>; structureSites?: ReturnType<typeof compareStructureSites>; cloneFixture?: LoopState["fixture"]; comparison?: "stock-vs-stock" | "stock-vs-rust"; receipt?: ReturnType<typeof serverReceipt>; itemEvidence?:Record<string,number> };
@@ -360,7 +375,7 @@ function review(args: string[]) {
     if (digest(dir) !== digest(against)) throw Error("Stock evidence differs. Re-decode both runs against the same capture.");
   }
   const report = read(dir), prior = against ? read(against) : undefined;
-  if (!report.alignment) {
+  if (!report.alignment?.worldClock) {
     const decoded = (side:string) => readFileSync(resolve(root,dir,side+".decoded.jsonl"),"utf8");
     report.alignment = alignmentEvidence(decoded("stock"),decoded(report.comparison==="stock-vs-stock"?"stock-repeat":"rust"),report.matchingPrefix);
   }
@@ -369,7 +384,8 @@ function review(args: string[]) {
   const r = reviewEvidence(report, prior, focus);
   if (json) console.log(JSON.stringify(r));
   else {
-    const {clock,observations} = report.alignment;
+    const {clock,observations,worldClock} = report.alignment;
+    console.log("First observed world clocks",worldClock);
     console.log("RPC timing (name pairs, ms)",clock.timing.stockDurationMs,clock.timing.rustDurationMs,
       "largest increase",clock.timing.largestIncrease);
     console.log("Stable actor pairs",observations.pairing.paired,observations.appearance,observations.coverage);
