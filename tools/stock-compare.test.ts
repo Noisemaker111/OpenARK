@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareEvidence, inspectTrace, main, prefix, repeatGaps, reviewEvidence, serverReceipt } from "./stock-compare.ts";
+import { compareEvidence, inspectTrace, main, prefix, startingStateGap, repeatGaps, reviewEvidence, serverReceipt } from "./stock-compare.ts";
 
 test("review preserves actor changes and duplicate occurrences even with equal totals", () => {
   const trace = inspectTrace(session([1]));
@@ -120,9 +120,14 @@ test("stock repeat requires independent raw traffic bound to matching starting s
   const trace = (hex:string,t_ms:number) => inspectTrace(JSON.stringify({kind:"datagram",dir:"C2S",hex,t_ms})+"\n"+session([1]));
   const a=trace("01",0), b=trace("02",1);
   const x="a".repeat(64), y="b".repeat(64);
-  const first={captureSha256:x,saveSha256:x,configSha256:x,buildSha256:x,scenarioSha256:x};
+  const first={captureSha256:x,bundleSha256:x,saveSha256:x,configSha256:x,buildSha256:x,scenarioSha256:x};
   const second={...first,captureSha256:y};
   expect(repeatGaps(a,b,[first,second],[x,y])).toEqual([]);
+  expect(startingStateGap(x,first,x)).toBeUndefined();
+  expect(startingStateGap(y,first,x)).toContain("another capture");
+  expect(startingStateGap(x,first,y)).toContain("different");
+  expect(startingStateGap(x,{captureSha256:x},x)).toContain("unverified");
+  expect(repeatGaps(a,b,[first,{...second,bundleSha256:y}],[x,y])).toContain("different starting save, profiles or tribes");
   expect(repeatGaps(a,trace("01",4),[first,second],[x,y])).toContain("same packet stream supplied twice");
   expect(repeatGaps(a,b,[first,{...second,saveSha256:y}],[x,y])).toContain("missing or different saveSha256");
   expect(repeatGaps(a,b,[first,second],[x,x])).toContain("capture hash does not match fixture");

@@ -4,11 +4,11 @@ import { ReplicationCoverage, pairedCoverage, exportedLevelPath } from "./replic
 import { compareStructureSites } from "./structure-evidence.ts";
 import { statSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { detectContentDir, readState, scratchDir, type LoopState } from "./rust-loop.ts";
+import { saveFingerprint, detectContentDir, readState, scratchDir, type LoopState } from "./rust-loop.ts";
 import { verifiedClonePort } from "./accept/identity.ts";
 
 const root = resolve(import.meta.dir, "..");
-const usage = "openark stock-compare fixture <capture> <starting-save> <config-bundle> <server-build> <scenario> <new-manifest>\nopenark stock-compare --stock <trace.jsonl> (--repeat <second-stock.jsonl> [--fixture-a <manifest> --fixture-b <manifest>] | --rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port> | --clone <backup.ark> [--map TheIsland]) [--out <directory>] [--rig3]\nopenark stock-compare review <run-dir> [--against <baseline-dir>] [--focus <text>] [--json]";
+const usage = "openark stock-compare fixture <capture> <starting-save> <config-bundle> <server-build> <scenario> <new-manifest>\nopenark stock-compare --stock <trace.jsonl> (--repeat <second-stock.jsonl> [--fixture-a <manifest> --fixture-b <manifest>] | --rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port> | --clone <backup.ark> [--fixture-a <manifest>] [--map TheIsland]) [--out <directory>] [--rig3]\nopenark stock-compare review <run-dir> [--against <baseline-dir>] [--focus <text>] [--json]";
 type Event = { t_ms: number; dir: string; kind: string; name?: string; class?: string; target?: string; guid?: number; actor_guid?: number; actor?: string; args?: unknown; props?: Record<string, unknown>; detail?: string; hex?: string };
 type Difference = { kind: string; dir: string; name: string; identity: string; stock?: string | null; rust?: string | null };
 type Trace = ReturnType<typeof inspectTrace>;
@@ -378,7 +378,14 @@ function review(args: string[]) {
 
 // Bind the bytes of each capture to its independently recorded starting state.
 // Never infer a shared fixture from two filenames or matching request counts.
-type Fixture = {captureSha256:string; saveSha256:string; configSha256:string; buildSha256:string; scenarioSha256:string};
+type Fixture = {bundleSha256?:string; captureSha256:string; saveSha256:string; configSha256:string; buildSha256:string; scenarioSha256:string};
+export function startingStateGap(capture:string, reference:Pick<Fixture,"captureSha256"|"bundleSha256">|undefined, clone?:string) {
+  if (!reference || !reference.bundleSha256 || !clone) return "unverified starting save, profiles and tribes";
+  if (reference.captureSha256 !== capture) return "reference manifest belongs to another capture";
+  if (reference.bundleSha256 !== clone) return "different starting save, profiles or tribes";
+  return undefined;
+}
+
 export function repeatGaps(a:Trace,b:Trace, manifests?:[Fixture,Fixture], hashes?:[string,string]) {
   const gaps:string[] = [];
   if (!a.coverage.packetDigest || !b.coverage.packetDigest) gaps.push("both stock runs require raw datagrams");
@@ -388,6 +395,8 @@ export function repeatGaps(a:Trace,b:Trace, manifests?:[Fixture,Fixture], hashes
     const valid = (s:unknown) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
     if (manifests.some((m,i)=>!valid(m.captureSha256) || m.captureSha256 !== hashes[i]))
       gaps.push("capture hash does not match fixture");
+    const gap = startingStateGap(hashes[0],manifests[0],manifests[1].bundleSha256);
+    if (gap) gaps.push(gap);
     for (const key of ["saveSha256","configSha256","buildSha256","scenarioSha256"] as const) {
       if (!valid(manifests[0][key]) || manifests[0][key] !== manifests[1][key]) gaps.push("missing or different "+key);
     }
@@ -407,7 +416,7 @@ export function main(args: string[]) {
     };
     // Only persist digests. Config bundles and server paths may contain secrets.
     const fixture: Fixture = {captureSha256:digest(args[1]!),saveSha256:digest(args[2]!),
-      configSha256:digest(args[3]!),buildSha256:digest(args[4]!),scenarioSha256:digest(args[5]!)};
+      bundleSha256:saveFingerprint(resolve(root,args[2]!)).sha256,configSha256:digest(args[3]!),buildSha256:digest(args[4]!),scenarioSha256:digest(args[5]!)};
     writeFileSync(resolve(root,args[6]!),JSON.stringify(fixture,null,2)+"\n",{flag:"wx"});
     return 0;
   }
@@ -422,9 +431,10 @@ export function main(args: string[]) {
   const stockPath = opts.get("--stock"), candidate = opts.get("--rust"), replay = opts.get("--replay");
   const save = opts.get("--clone"), repeat = opts.get("--repeat");
   const fa = opts.get("--fixture-a"), fb = opts.get("--fixture-b");
-  if ((fa || fb) && !(fa && fb && repeat)) throw Error(usage);
+  if ((fa || fb) && !(fa && fb && repeat) && !(fa && !fb && save)) throw Error(usage);
   if (repeat && rig3) throw Error(usage);
   if (!stockPath || [candidate,replay,save,repeat].filter(Boolean).length !== 1 || (rig3 && candidate) || (opts.has("--map") && !save)) throw Error(usage);
+  const reference = save && fa ? readFixture(fa) : undefined;
   const base = resolve(root, opts.get("--out") ?? "target/stock-compare");
   mkdirSync(base, { recursive: true });
   const dir = mkdtempSync(join(base, "run-"));
@@ -450,7 +460,7 @@ export function main(args: string[]) {
         "--port","17887","--query-port","27887","--rcon-port","32887");
       owned = readState(root) ?? undefined;
       if (owned?.tracePath !== trace) throw Error("Scratch server ownership changed");
-      return compareRun(buildMs,stockPath,undefined,"127.0.0.1:"+owned.ports.query,rig3,dir);
+      return compareRun(buildMs,stockPath,undefined,"127.0.0.1:"+owned.ports.query,rig3,dir,undefined,reference);
     } finally {
       if (readState(root)?.tracePath === trace) {
         loop("stop");
@@ -463,16 +473,17 @@ export function main(args: string[]) {
     }
   }
   function readFixture(path:string):Fixture {
-    const {captureSha256,saveSha256,configSha256,buildSha256,scenarioSha256} = JSON.parse(readFileSync(resolve(root,path),"utf8"));
+    const {bundleSha256,captureSha256,saveSha256,configSha256,buildSha256,scenarioSha256} = JSON.parse(readFileSync(resolve(root,path),"utf8"));
     const fields = {captureSha256,saveSha256,configSha256,buildSha256,scenarioSha256};
     if (!Object.values(fields).every(v=>typeof v === "string" && /^[a-f0-9]{64}$/.test(v))) throw Error("Malformed fixture digest");
-    return fields;
+    if (bundleSha256 !== undefined && (typeof bundleSha256 !== "string" || !/^[a-f0-9]{64}$/.test(bundleSha256))) throw Error("Malformed bundle digest");
+    return {...fields,bundleSha256};
   }
   const manifests:[Fixture,Fixture] | undefined = fa && fb ? [readFixture(fa),readFixture(fb)] : undefined;
   return compareRun(buildMs,stockPath,candidate ?? repeat,replay,rig3,dir,repeat ? {manifests} : undefined);
 }
 
-function compareRun(buildMs:number, stockPath:string, candidate:string | undefined, replay:string | undefined, rig3:boolean, dir:string, repeat?:{manifests:[Fixture,Fixture] | undefined}) {
+function compareRun(buildMs:number, stockPath:string, candidate:string | undefined, replay:string | undefined, rig3:boolean, dir:string, repeat?:{manifests:[Fixture,Fixture] | undefined},reference?:Fixture) {
   const times: Record<string, number> = {build: buildMs};
   const content = detectContentDir();
   const env = content ? {...process.env, OPENARK_CONTENT_DIR: content} : process.env;
@@ -523,6 +534,13 @@ function compareRun(buildMs:number, stockPath:string, candidate:string | undefin
   const diff = JSON.parse(run("diff", [tool, "diff", "--stock", resolve(stock.path), "--rust", resolve(rust.path), "--json"], true));
   const result = compareEvidence(stock.trace, rust.trace, diff.divergences);
   const cloneFixture = serverLog ? readState(root)?.fixture : undefined;
+  if (reference || cloneFixture) {
+    const gap = startingStateGap(stock.hash,reference,cloneFixture?.sha256);
+    if (gap) {
+      result.gaps.push(gap);
+      result.status = "inconclusive";
+    }
+  }
   const comparison = repeat ? "stock-vs-stock" : "stock-vs-rust";
   const captureHashes:[string,string] = [stock.hash,rust.hash];
   if (repeat) {
@@ -556,7 +574,7 @@ function compareRun(buildMs:number, stockPath:string, candidate:string | undefin
   }
   console.log("Decoded requests", rust.trace.inputs.length, "of", stock.trace.inputs.length, "matching prefix", result.matchingPrefix);
   const structureSites = compareStructureSites(readFileSync(stock.path,"utf8"),readFileSync(rust.path,"utf8"));
-  writeFileSync(join(dir, "report.json"), JSON.stringify({ ...result, structureSites, comparison, cloneFixture, captureHashes, fixtures:repeat?.manifests, receipt, commonInputDiff, itemEvidence:diff.itemEvidence, timesMs: times }, null, 2));
+  writeFileSync(join(dir, "report.json"), JSON.stringify({ ...result, structureSites, comparison, cloneFixture, reference, captureHashes, fixtures:repeat?.manifests, receipt, commonInputDiff, itemEvidence:diff.itemEvidence, timesMs: times }, null, 2));
   console.log(result.status, diff.divergences.length, "semantic differences,", result.transitions.length, "field histories differ");
   for (const gap of result.gaps) console.log("  " + gap);
   for (const [key,n] of Object.entries(result.groups).slice(0, 10)) console.log(" ", n, key);
