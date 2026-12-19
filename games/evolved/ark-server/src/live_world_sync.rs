@@ -22,6 +22,9 @@
 //!    (`extra=[0,0,0,0]`, `LinkedPlayerDataID`) because it only edits tagged properties on
 //!    the existing objects (new objects are spawned fresh).
 
+mod structure_state;
+pub(crate) use structure_state::saved_pin;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
@@ -71,37 +74,6 @@ fn set_struct_field(value: &mut PropValue, index: usize, field_value: PropValue)
     if let PropValue::Struct(fields) = value {
         fields[index] = field_value;
     }
-}
-
-/// One real `FSpawnPointInfo` (72B) for a live bed: id, name, volume object,
-/// null actor class, bed location, next-allowed-use time, allowed flag.
-fn spawn_point_info_value(net: &NetworkRuntime, sid: StructureId) -> PropValue {
-    let bed = net.live.structures.beds.get(&sid);
-    let structure = net.live.structure_world.structures.get(&sid);
-    let volume_guid = net
-        .live
-        .structure_world_ids
-        .get(&sid)
-        .and_then(|oid| net.world_to_net_guid.get(oid).copied())
-        .unwrap_or(NetworkGuid::INVALID);
-    let bed_name = bed
-        .map(|b| b.name.clone())
-        .filter(|n| !n.is_empty())
-        .or_else(|| structure.map(|s| s.class_name.clone()))
-        .unwrap_or_default();
-    let mut value = stock_struct_default("SpawnPointInfo");
-    set_struct_field(&mut value, 0, PropValue::Int32(i32::try_from(sid).unwrap_or(0)));
-    set_struct_field(&mut value, 1, PropValue::Str(bed_name));
-    set_struct_field(&mut value, 2, PropValue::Object(volume_guid));
-    set_struct_field(&mut value, 3, PropValue::Object(NetworkGuid::INVALID));
-    set_struct_field(
-        &mut value,
-        4,
-        structure.map_or(PropValue::Vector(ark_server_net::bitstream::Vec3::ZERO), |s| pv_vec(s.location)),
-    );
-    set_struct_field(&mut value, 5, PropValue::Double(bed.and_then(|b| b.last_used_at).unwrap_or(0.0)));
-    set_struct_field(&mut value, 6, PropValue::Bool(bed.is_none_or(|b| !b.obstructed && !b.consumed)));
-    value
 }
 
 /// `count` real `FItemCraftQueueEntry` rows queued (quantity 1 each).
@@ -181,10 +153,12 @@ pub struct LiveHydrationReport {
     pub container_items: usize,
 }
 
-/// Telemetry from [`flush_live_mutations_to_world`]: every count is a real `World` write.
+/// Telemetry from [`flush_live_mutations_to_world`]. Only real writes count toward total().
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FlushReport {
     pub structures_updated: usize,
+    /// The original array was preserved because it could not be safely updated.
+    pub structure_link_write_failures: usize,
     pub structures_spawned: usize,
     pub structures_destroyed: usize,
     pub turrets_updated: usize,
@@ -293,8 +267,8 @@ fn is_structure_class(lower: &str) -> bool {
 /// holes so an earlier unsaved actor can't take a later actor's ID.
 pub(crate) fn structure_ids(world: &World, ids: &[ObjectId]) -> (HashMap<ObjectId, u32>, HashSet<ObjectId>) {
     let mut used = HashSet::new();
-    let mut paths = HashSet::new();
-    let mut aliases = HashSet::new();
+    let mut paths = HashMap::new();
+    let mut aliases = HashMap::new();
     let mut classes = HashMap::new();
     let mut result = HashMap::new();
     let mut missing = Vec::new();
@@ -309,15 +283,17 @@ pub(crate) fn structure_ids(world: &World, ids: &[ObjectId]) -> (HashMap<ObjectI
         {
             continue;
         }
-        // Keep every backing record available to the lossless save writer.
-        // Only gameplay and replication collapse an identical outer/name chain.
-        // Position alone cannot establish identity (beds may share a location).
-        if let Some(path) = world.objects().full_name(id,world.names())
-            && !path.is_empty() && !paths.insert(path.to_ascii_lowercase())
+        // TheIsland contains repeated, separately indexed records of the same
+        // actor. Co-located beds, reused paths and zero GUIDs alone are not proof.
+        if let Some(guid) = world.objects().guid_of(id).filter(|g| *g != [0; 16])
+            && let Some(path) = world.objects().full_name(id, world.names()).filter(|s| !s.is_empty())
         {
-            aliases.insert(id);
-            missing.push(id);
-            continue;
+            let key = (guid, path.to_ascii_lowercase(), world.objects().class_of(id));
+            let canonical = *paths.entry(key).or_insert(id);
+            if canonical != id {
+                aliases.insert(id, canonical);
+                continue;
+            }
         }
         match world.objects().get_u32(id, world.names(), "StructureID") {
             Some(saved) if saved != 0 && used.insert(saved) => { result.insert(id, saved); }
@@ -331,32 +307,36 @@ pub(crate) fn structure_ids(world: &World, ids: &[ObjectId]) -> (HashMap<ObjectI
         }
         result.insert(id, next);
     }
-    (result, aliases)
+    for (&alias, canonical) in &aliases {
+        result.insert(alias, result[canonical]);
+    }
+    (result, aliases.into_keys().collect())
 }
 
 // Stock saves use an ordered array of object references. The wire carries
 // the corresponding structure IDs, which need not equal save indices.
-fn decode_structure_links(bytes: &[u8], mut resolve: impl FnMut(i32) -> Option<StructureId>) -> Option<Vec<StructureId>> {
+fn visit_structure_links(bytes: &[u8], mut visit: impl FnMut(Option<i32>, &[u8])) -> Option<()> {
     let count = usize::try_from(i32::from_le_bytes(bytes.get(..4)?.try_into().ok()?)).ok()?;
     let mut refs = &bytes[4..];
-    if count > refs.len() / 8 { return None; }
-    let mut links = Vec::new();
+    if count > refs.len() / 4 { return None; }
     for _ in 0..count {
         let kind = i32::from_le_bytes(refs.get(..4)?.try_into().ok()?);
-        match kind {
-            0 => {
-                let index = i32::from_le_bytes(refs.get(4..8)?.try_into().ok()?);
-                if index >= 0 && let Some(sid) = resolve(index) {
-                    links.push(sid);
-                }
-                refs = &refs[8..];
-            }
-            // An external path (FName) has no local structure ID.
-            1 => refs = refs.get(12..)?,
+        let (len, index) = match kind {
+            -1 => (4, None),
+            0 => (8, Some(i32::from_le_bytes(refs.get(4..8)?.try_into().ok()?)).filter(|&i| i >= 0)),
+            1 => (12, None), // External FName path.
             _ => return None,
-        }
+        };
+        visit(index, refs.get(..len)?);
+        refs = &refs[len..];
     }
-    refs.is_empty().then_some(links)
+    refs.is_empty().then_some(())
+}
+
+fn decode_structure_links(bytes: &[u8], mut resolve: impl FnMut(i32) -> Option<StructureId>) -> Option<Vec<StructureId>> {
+    let mut links = Vec::new();
+    visit_structure_links(bytes, |index, _| links.extend(index.and_then(&mut resolve)))?;
+    Some(links)
 }
 
 pub(crate) fn saved_structure_links(world: &World, id: ObjectId, ids: &HashMap<ObjectId, StructureId>) -> Vec<StructureId> {
@@ -470,7 +450,7 @@ fn indexed_u8(world: &World, id: ObjectId, prop: &str, index: i32) -> Option<u8>
     let b = world.objects().property_bytes(&p);
     // Plain byte props are 1 byte; enum byte props may be padded wider —
     // the value is always the first byte.
-    (!b.is_empty()).then_some(b[0])
+    b.first().copied()
 }
 
 pub(crate) fn saved_creation_time(world: &World, id: ObjectId) -> f64 {
@@ -693,6 +673,14 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
     live.structure_world_ids.clear();
     live.structures.turrets.clear();
     live.structures.beds.clear();
+    live.structures.bed_ids.clear();
+    live.structures.box_names.clear();
+    live.structures.bed_world_time = world_time;
+    live.structures.power_network = PowerNetwork::default();
+    live.structures.generator_fuel_stacks.clear();
+    live.structures.baseline_fuel.clear();
+    live.structures.powered_structures.clear();
+    live.structures.mark_grid_dirty();
     live.structures.activated.clear();
     live.structure_locked.clear();
     live.dinos.dinos.clear();
@@ -702,7 +690,11 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
     live.item_world_ids.clear();
 
     let ids: Vec<ObjectId> = world.objects().iter_ids().collect();
-    let (structure_ids, _) = structure_ids(world, &ids);
+    let (structure_ids, aliases) = structure_ids(world, &ids);
+    live.structures.save_aliases.clear();
+    for &alias in &aliases {
+        live.structures.save_aliases.entry(structure_ids[&alias]).or_default().push(alias);
+    }
     // Status components by outer (dino -> status) for level/imprint reads.
     let mut status_by_outer: HashMap<ObjectId, ObjectId> = HashMap::new();
     for &id in &ids {
@@ -729,7 +721,6 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
         }
     }
 
-    let mut structure_locs: Vec<(StructureId, [f32; 3], bool, bool)> = Vec::new(); // (id, loc, is_generator, is_outlet_or_cable)
     let mut loose_items: Vec<(ObjectId, PrimalItem, Option<ObjectId>)> = Vec::new();
     let cdos = crate::cdo_compiler::CdoRegistry::from_registered();
 
@@ -759,6 +750,7 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
         }
 
         if kind == ObjectKind::Structure || is_structure_class(&lower) {
+            if aliases.contains(&id) { continue; }
             let Some(&sid) = structure_ids.get(&id) else { continue };
             let team = world.objects().get_i32(id, world.names(), "TargetingTeam").unwrap_or(0);
             let hp = world.objects().get_f32(id, world.names(), "Health").unwrap_or(10_000.0);
@@ -777,26 +769,20 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
             if let Some(owner) = world.objects().get_str(id, world.names(), "OwnerName") {
                 st.owner_name = owner;
             }
-            if let Some(pin) = world.objects().get_i32(id, world.names(), "CurrentPinCode").filter(|&p| p != 0) {
-                st.pin_code = Some(pin);
-            }
+            st.pin_code = structure_state::saved_pin(world, id);
+            st.force_personal_ownership = world.objects().get_bool(id, world.names(), "bForcePersonalStructureOwnership").unwrap_or(false);
+            st.use_tribe_group_rank = world.objects().get_bool(id, world.names(), "bUseTribeGroupStructureRank").unwrap_or(false);
+            st.tribe_group_structure_rank = indexed_u8(world, id, "TribeGroupStructureRank", 0).unwrap_or(0);
             if let Some(snapped) = world.objects().get_bool(id, world.names(), "bWasPlacementSnapped") {
                 st.was_placement_snapped = snapped;
             }
-            let locked = world.objects().get_bool(id, world.names(), "bIsLocked").unwrap_or(st.pin_code.is_some());
+            let locked = world.objects().get_bool(id, world.names(), "bIsLocked").unwrap_or(false);
             live.structure_locked.insert(sid, locked);
-            let activated = world.objects().get_bool(id, world.names(), "bContainerActivated").unwrap_or(false);
             let is_generator = sfacts.is_electrical_generator
                 || sfacts.kind == crate::cdo_compiler::StructureClassKind::ElectricalGenerator;
-            if is_generator || activated {
-                live.structures.activated.insert(sid, true);
-            }
-            let is_outlet_or_cable = matches!(
-                sfacts.kind,
-                crate::cdo_compiler::StructureClassKind::ElectricalOutlet
-                    | crate::cdo_compiler::StructureClassKind::ElectricalCable
-            );
-            structure_locs.push((sid, loc, is_generator, is_outlet_or_cable));
+            let activated = world.objects().get_bool(id, world.names(), "bContainerActivated")
+                .unwrap_or_else(|| is_generator && crate::net_bridge::find_actor_inventory_subobject(world, id).is_none());
+            live.structures.activated.insert(sid, activated);
             if let Some(kind_t) = sfacts.turret_kind() {
                 let mut t = Turret::new(kind_t, ark_gameplay::Vec3::new(loc[0], loc[1], loc[2]), team);
                 if let Some(ammo) = world.objects().get_i32(id, world.names(), "TurretAmmoCount") {
@@ -823,10 +809,17 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
                 live.structures.turrets.insert(sid, t);
                 report.turrets += 1;
             }
+            let box_name = world.objects().get_str(id, world.names(), "BoxName");
+            if (sfacts.has_inventory() || box_name.is_some()) && sfacts.bed_kind().is_none() {
+                live.structures.box_names.insert(sid, box_name.unwrap_or_default());
+            }
             if let Some(kind_b) = sfacts.bed_kind() {
-                let mut b = Bed::new(kind_b, team, placer);
-                if let Some(t) = world.objects().get_f32(id, world.names(), "LastRespawnTime") {
-                    b.last_used_at = Some(f64::from(t));
+                let owner = world.objects().get_u32(id, world.names(), "LinkedPlayerID").map(u64::from).unwrap_or(placer);
+                let mut b = Bed::new(kind_b, team, owner);
+                b.name = world.objects().get_str(id, world.names(), "BedName").unwrap_or_default();
+                b.next_allowed_use_time = get_f64(world, id, "NextAllowedUseTime").unwrap_or_default();
+                if let Some(point) = world.objects().get_i32(id, world.names(), "BedID") {
+                    live.structures.bed_ids.insert(sid, point);
                 }
                 live.structures.beds.insert(sid, b);
                 report.beds += 1;
@@ -1062,48 +1055,10 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
         }
     }
 
-    // Electrical BFS power solve: generators seed, outlets/cables within 2500 cm conduct,
-    // turrets within 2500 cm of a powered node are powered.
-    let has_generator = structure_locs.iter().any(|(_, _, g, _)| *g);
-    if has_generator {
-        let mut powered: HashSet<StructureId> = structure_locs.iter().filter(|(_, _, g, _)| *g).map(|(id, _, _, _)| *id).collect();
-        loop {
-            let mut grew = false;
-            for (sid, loc, _, conductor) in &structure_locs {
-                if powered.contains(sid) || !conductor {
-                    continue;
-                }
-                let near = structure_locs.iter().any(|(pid, ploc, _, _)| {
-                    powered.contains(pid)
-                        && (loc[0] - ploc[0]).powi(2) + (loc[1] - ploc[1]).powi(2) + (loc[2] - ploc[2]).powi(2) <= 2500.0 * 2500.0
-                });
-                if near {
-                    powered.insert(*sid);
-                    grew = true;
-                }
-            }
-            if !grew {
-                break;
-            }
-        }
-        for (sid, turret) in live.structures.turrets.iter_mut() {
-            let tloc = turret.location;
-            turret.powered = structure_locs.iter().any(|(pid, ploc, _, _)| {
-                powered.contains(pid)
-                    && (tloc.x - ploc[0]).powi(2) + (tloc.y - ploc[1]).powi(2) + (tloc.z - ploc[2]).powi(2) <= 2500.0 * 2500.0
-            });
-            if turret.powered {
-                report.powered_turrets += 1;
-            }
-            let _ = sid;
-        }
-    } else {
-        // No generator in the save: nothing is powered (never default-on).
-        for turret in live.structures.turrets.values_mut() {
-            turret.powered = false;
-        }
-        report.powered_turrets = 0;
-    }
+    // Use the same power graph as the first tick, after inventory hydration.
+    // Loading a save advances neither the fuel clock nor any other subsystem.
+    live.solve_electricity(world, 0.0, &live.grid_facts());
+    report.powered_turrets = live.structures.turrets.values().filter(|t| t.powered).count();
 
     capture_baselines(world, live);
     report
@@ -1115,7 +1070,9 @@ pub fn capture_baselines(_world: &World, live: &mut LiveDispatchers) {
     live.baseline_structures = live.structure_world.structures.clone();
     live.baseline_turrets = live.structures.turrets.clone();
     live.baseline_beds = live.structures.beds.clone();
+    live.structures.baseline_box_names.clone_from(&live.structures.box_names);
     live.baseline_activated = live.structures.activated.clone();
+    live.structures.baseline_fuel.clone_from(&live.structures.generator_fuel_stacks);
     live.baseline_locked = live.structure_locked.clone();
     live.baseline_dinos = live.dinos.dinos.iter().map(|d| (d.id, d.clone())).collect();
     live.baseline_inventories = live.inventories.iter().map(|(c, inv)| (*c, InventoryBaseline::capture(inv))).collect();
@@ -1264,10 +1221,15 @@ pub fn emit_client_events(
     sim_now: f64,
 ) -> usize {
     let mut sent = 0usize;
+    // The generator inventory may have changed without an activation RPC.
+    structure_state::replicate_fuel(&mut net.udp.net, &net.live, &net.world_to_net_guid);
     // Record lock toggles first so the flush sees them even when no packet could be sent.
     for ev in events {
         if let OutboundClientEvent::Structure(StructureClientEvent::LockToggled { structure_id, locked }) = ev {
             net.live.structure_locked.insert(*structure_id, *locked);
+        }
+        if let OutboundClientEvent::Structure(event) = ev {
+            structure_state::replicate_change(net, event);
         }
         if let OutboundClientEvent::Combat(CombatClientEvent::DeathBagSpawned { owner, .. }) = ev {
             net.live.spawned_death_bag_events.insert(*owner);
@@ -1292,16 +1254,7 @@ pub fn emit_client_events(
                 };
                 emit_inventory(net, connection_id, pc, inv_guid, char_guid, e, sim_now, snapshot)
             }
-            OutboundClientEvent::Structure(e) => {
-                let snapshot = structure_event_id(e).map(|sid| {
-                    let pin = net.live.structure_world.structures.get(&sid).and_then(|s| s.pin_code);
-                    let locked = net.live.structure_locked.get(&sid).copied().unwrap_or(pin.is_some());
-                    let turret = net.live.structures.turrets.get(&sid).map(|t| (t.range.radius_cm(), t.ammo));
-                    let guid = net.live.structure_world_ids.get(&sid).and_then(|oid| net.world_to_net_guid.get(oid).copied());
-                    (pin, locked, turret, guid)
-                });
-                emit_structure(net, connection_id, pc, e, snapshot)
-            }
+            OutboundClientEvent::Structure(e) => emit_structure(net, connection_id, pc, e),
             OutboundClientEvent::Combat(e) => emit_combat(net, connection_id, guids, e),
             OutboundClientEvent::DinoCluster(e) => emit_dino_cluster(net, connection_id, guids, e),
             OutboundClientEvent::BpNotification(text) => emit_bp_notification(net, connection_id, guids, text),
@@ -1309,18 +1262,6 @@ pub fn emit_client_events(
         sent += usize::from(ok);
     }
     sent
-}
-
-fn structure_event_id(e: &StructureClientEvent) -> Option<StructureId> {
-    match e {
-        StructureClientEvent::Placed { structure_id }
-        | StructureClientEvent::PickedUp { structure_id }
-        | StructureClientEvent::PinSet { structure_id }
-        | StructureClientEvent::LockToggled { structure_id, .. }
-        | StructureClientEvent::TurretConfigUpdated { structure_id }
-        | StructureClientEvent::Demolished { structure_id, .. } => Some(*structure_id),
-        _ => None,
-    }
 }
 
 /// Drains queued events for `connection_id`. Tag-0 (untargeted tick) events are
@@ -1479,7 +1420,7 @@ fn emit_bp_notification(net: &mut NetworkRuntime, connection_id: u32, guids: ark
         // Stage 142: real FSpawnPointInfo per pending bed (was: count empty
         // structs = 0 bits/element, which EOF-disconnected the stock client).
         let beds: Vec<StructureId> = net.live.pending_spawn_point_lists.get(&connection_id).cloned().unwrap_or_default();
-        let infos: Vec<PropValue> = beds.iter().map(|sid| spawn_point_info_value(net, *sid)).collect();
+        let infos: Vec<PropValue> = beds.iter().filter_map(|&sid| structure_state::spawn_point_info_value(&net.live, sid)).collect();
         return net
             .send_stock_client_rpc(connection_id, guids.player_state, "ShooterPlayerState", "ClientReceiveSpawnPoints", &[PropValue::Array(infos)])
             .is_ok();
@@ -1746,23 +1687,11 @@ fn emit_inventory(
     }
 }
 
-type StructureSnapshot = (Option<i32>, bool, Option<(f32, i32)>, Option<NetworkGuid>);
-
-fn emit_structure(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid, e: &StructureClientEvent, snapshot: Option<StructureSnapshot>) -> bool {
-    let _ = snapshot.as_ref().map(|(pin, locked, turret, _)| (pin, locked, turret));
-    // Note: `bIsLocked`/`CurrentPinCode` live on `APrimalStructureItemContainer` and
-    // `RangeSetting`/`NumBullets` live on `APrimalStructureTurret` (not base `APrimalStructure`),
-    // so do not call dead `set_actor_property` handles on base `PrimalStructure` here.
+fn emit_structure(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid, e: &StructureClientEvent) -> bool {
     match e {
         StructureClientEvent::Placed { structure_id } | StructureClientEvent::Demolished { structure_id, .. } => {
-            // Stock multicast on the structure actor itself:
-            // ClientUpdateLinkedStructures(NewLinkedStructures Array<UInt32>).
-            match snapshot.and_then(|(_, _, _, guid)| guid) {
-                Some(guid) => net
-                    .send_stock_client_rpc(connection_id, guid, "PrimalStructure", "ClientUpdateLinkedStructures", &[PropValue::Array(vec![PropValue::UInt32(*structure_id)])])
-                    .is_ok(),
-                None => notify_text(net, connection_id, pc, &format!("structure {structure_id} placed/demolished")),
-            }
+            // The updated links belong to surviving actors, never a one-element array of self.
+            notify_text(net, connection_id, pc, &format!("structure {structure_id} placed/demolished"))
         }
         StructureClientEvent::PickedUp { structure_id } => notify_text(net, connection_id, pc, &format!("structure {structure_id} picked up")),
         StructureClientEvent::PinSet { structure_id } => notify_text(net, connection_id, pc, &format!("pin set on structure {structure_id}")),
@@ -2027,6 +1956,7 @@ impl LiveDispatchers {
     ) -> Vec<OutboundClientEvent> {
         let dt = if dt_secs.is_finite() && dt_secs > 0.0 { dt_secs } else { 0.0 };
         let now = world_time_secs;
+        self.structures.bed_world_time = now;
         let mut out: Vec<OutboundClientEvent> = Vec::new();
 
         // --- 1 Hz slow cadence (power/water solve + spoilage + decay). ---
@@ -2257,20 +2187,10 @@ impl LiveDispatchers {
         inv_diff_events(&before, inv)
     }
 
-    /// Rebuilds the electrical + water graphs from the live `StructureWorld`,
-    /// drains generator fuel for `slow_dt`, re-solves both BFS propagates, and
-    /// writes the results back (turret `powered`, fridge `container_active`,
-    /// station `power_active`, crop growth). Linkage is distance-based
-    /// (2500 cm electrical snap radius, 700 cm water snap) plus explicit
-    /// `linked_structures` for water.
-    fn solve_power_water_grids(&mut self, world: &mut World, slow_dt: f32) -> Vec<InventoryClientEvent> {
-        // ---- Electrical ----
-        let turret_ids: HashSet<StructureId> = self.structures.turrets.keys().copied().collect();
-        let mut net = PowerNetwork::default();
-        let mut gen_ids: HashSet<StructureId> = HashSet::new();
+    fn grid_facts(&self) -> Vec<(StructureId, crate::cdo_compiler::CompiledStructureCdo, ark_gameplay::Vec3, Vec<StructureId>)> {
         // Snapshot structure facts first (borrows end before mutation writes).
         let cdos = crate::cdo_compiler::CdoRegistry::from_registered();
-        let facts: Vec<(StructureId, crate::cdo_compiler::CompiledStructureCdo, ark_gameplay::Vec3, Vec<StructureId>)> = self
+        self
             .structure_world
             .structures
             .iter()
@@ -2282,8 +2202,15 @@ impl LiveDispatchers {
                     s.linked_structures.clone(),
                 )
             })
-            .collect();
-        for (sid, sfacts, loc, _) in &facts {
+            .collect()
+    }
+
+    fn solve_electricity(&mut self, world: &World, slow_dt: f32, facts: &[(StructureId, crate::cdo_compiler::CompiledStructureCdo, ark_gameplay::Vec3, Vec<StructureId>)]) {
+        // ---- Electrical ----
+        let turret_ids: HashSet<StructureId> = self.structures.turrets.keys().copied().collect();
+        let mut net = PowerNetwork::default();
+        let mut gen_ids: HashSet<StructureId> = HashSet::new();
+        for (sid, sfacts, loc, _) in facts {
             let name = &sfacts.class_name;
             let kind = match sfacts.kind {
                 crate::cdo_compiler::StructureClassKind::ElectricalGenerator => {
@@ -2314,27 +2241,36 @@ impl LiveDispatchers {
             node.active = self.structures.activated.get(sid).copied().unwrap_or(false);
             if let PowerNodeKind::Generator(gk) = kind {
                 let old = self.structures.power_network.nodes.get(sid);
-                let (fuel, has_fuel_stack) = self.gasoline_in_linked_container(world, *sid);
-                node.gasoline = match gk {
+                match gk {
                     GeneratorKind::Gasoline => {
-                        if let Some(old) = old.filter(|o| matches!(o.kind, PowerNodeKind::Generator(GeneratorKind::Gasoline))) {
-                            old.gasoline
-                        } else if has_fuel_stack {
-                            fuel
+                        let (fuel, linked) = self.linked_container_qty(world, *sid, "PrimalItemResource_Gasoline_C");
+                        let previous = self.structures.generator_fuel_stacks.remove(sid);
+                        if linked {
+                            // RefreshFuelState checks item quantity even when the switch
+                            // is off. Apply inventory deltas without resetting burn progress.
+                            self.structures.generator_fuel_stacks.insert(*sid, fuel);
+                            node.gasoline = match (old, previous) {
+                                (Some(old), Some(prev)) => (old.gasoline + (i64::from(fuel) - i64::from(prev)) as f32).clamp(0.0, fuel as f32),
+                                _ => fuel as f32,
+                            };
                         } else {
-                            // No fuel component hydrated (placed/hydrated live
-                            // generators carry one tank unit until a container
-                            // inventory says otherwise); the outlet solve in
-                            // hydration made the same live-generator assumption.
-                            1.0
+                            let has_fuel = self.structure_world_ids.get(sid)
+                                .and_then(|&oid| world.objects().get_bool(oid, world.names(), "bHasFuel"));
+                            // Preserve the legacy standalone model only if the save
+                            // provides neither an inventory nor an explicit dry state.
+                            node.gasoline = if has_fuel == Some(false) || previous.is_some() {
+                                0.0
+                            } else {
+                                old.map_or(1.0, |n| n.gasoline)
+                            };
                         }
                     }
-                    GeneratorKind::Tek => old.map_or_else(|| self.element_in_linked_container(world, *sid), |o| o.tek_elements) as f32,
-                    GeneratorKind::Wind => 0.0,
-                };
-                if gk == GeneratorKind::Tek {
-                    node.tek_elements = node.gasoline as u32;
-                    node.gasoline = 0.0;
+                    GeneratorKind::Tek => {
+                        let (qty, linked) = self.linked_container_qty(world, *sid, "PrimalItemResource_Element_C");
+                        node.tek_elements = qty;
+                        if linked { self.structures.generator_fuel_stacks.insert(*sid, qty); }
+                    }
+                    GeneratorKind::Wind => {}
                 }
             }
             net.nodes.insert(*sid, node);
@@ -2390,6 +2326,18 @@ impl LiveDispatchers {
             }
         }
 
+        self.structures.generator_fuel_stacks.retain(|sid, _| gen_ids.contains(sid));
+    }
+
+    /// Rebuilds the electrical + water graphs from the live `StructureWorld`,
+    /// drains generator fuel for `slow_dt`, re-solves both BFS propagates, and
+    /// writes the results back (turret `powered`, fridge `container_active`,
+    /// station `power_active`, crop growth). Linkage is distance-based
+    /// (2500 cm electrical snap radius, 700 cm water snap) plus explicit
+    /// `linked_structures` for water.
+    fn solve_power_water_grids(&mut self, world: &mut World, slow_dt: f32) -> Vec<InventoryClientEvent> {
+        let facts = self.grid_facts();
+        self.solve_electricity(world, slow_dt, &facts);
         // ---- Water ----
         let greenhouse_locs: Vec<ark_gameplay::Vec3> = facts
             .iter()
@@ -2781,35 +2729,27 @@ impl LiveDispatchers {
         out_events
     }
 
-    /// `(gasoline units, container found)` in the inventory linked to a
-    /// generator structure object.
-    fn gasoline_in_linked_container(&self, world: &World, sid: StructureId) -> (f32, bool) {
-        self.linked_container_qty(world, sid, "gasoline")
-    }
-
-    fn element_in_linked_container(&self, world: &World, sid: StructureId) -> u32 {
-        self.linked_container_qty(world, sid, "element").0 as u32
-    }
-
-    fn linked_container_qty(&self, world: &World, sid: StructureId, needle: &str) -> (f32, bool) {
-        let Some(soid) = self.structure_world_ids.get(&sid).copied() else {
-            return (0.0, false);
+    fn linked_container_qty(&self, world: &World, sid: StructureId, template: &str) -> (u32, bool) {
+        let Some(&owner) = self.structure_world_ids.get(&sid) else { return (0, false) };
+        let explicit = world.objects().get_obj_ref(owner, world.names(), "MyInventoryComponent");
+        let inv = if explicit.is_some() {
+            // An unresolved saved inventory must not supply a synthetic tank.
+            crate::net_bridge::find_actor_inventory_subobject(world, owner)
+                .and_then(|(id, _, _)| self.container_inventories.get(&id))
+        } else {
+            let mut candidates = self.container_inventories.iter()
+                .filter(|(id, _)| **id == owner || world.objects().outer_of(**id) == Some(owner));
+            let Some((_, inv)) = candidates.next() else { return (0, false) };
+            if candidates.next().is_some() { return (0, true); }
+            Some(inv)
         };
-        let Some((_, inv)) = self
-            .container_inventories
-            .iter()
-            .find(|(k, _)| **k == soid || world.objects().outer_of(**k) == Some(soid))
-        else {
-            return (0.0, false);
-        };
-        let qty: u32 = inv
-            .inv
-            .items
-            .iter()
-            .filter(|i| crate::cdo_compiler::name_has_token(&i.class_name, needle))
-            .map(|i| i.quantity)
-            .sum();
-        (qty as f32, true)
+        // BaseFuelBurner_GasOnly names the exact gasoline template. A
+        // blueprint, engram or similarly named resource cannot supply fuel.
+        let Some(inv) = inv else { return (0, true) };
+        let qty = inv.inv.items.iter()
+            .filter(|i| !i.is_blueprint && !i.is_engram && i.class_name.eq_ignore_ascii_case(template))
+            .fold(0u32, |total, item| total.saturating_add(item.quantity));
+        (qty, true)
     }
 }
 
@@ -2983,16 +2923,6 @@ fn set_str(world: &mut World, id: ObjectId, name: &str, value: &str) -> bool {
     world.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size, index: 0, tag: ue_archive::tagged::Tag::None, value: bytes })
 }
 
-fn structure_changed(a: &Structure, b: &Structure) -> bool {
-    a.pin_code != b.pin_code
-        || a.health != b.health
-        || a.max_health != b.max_health
-        || a.targeting_team != b.targeting_team
-        || a.owner_name != b.owner_name
-        || a.location != b.location
-        || a.rotation != b.rotation
-}
-
 fn set_indexed_u32(world: &mut World, id: ObjectId, name: &str, index: i32, value: u32) -> bool {
     let n = world.names_mut().intern(name);
     let ty = world.names_mut().intern("UInt32Property");
@@ -3079,22 +3009,6 @@ fn write_item_props(world: &mut World, oid: ObjectId, item: &PrimalItem, slot: O
     }
 }
 
-fn write_structure_props(world: &mut World, oid: ObjectId, s: &Structure, locked: bool, activated: bool) {
-    set_i32(world, oid, "TargetingTeam", s.targeting_team);
-    set_str(world, oid, "OwnerName", &s.owner_name);
-    set_str(world, oid, "OriginalOwnerName", &s.owner_name);
-    set_u32(world, oid, "OriginalPlacerPlayerID", s.original_placer_player_id as u32);
-    set_i32(world, oid, "CurrentPinCode", s.pin_code.unwrap_or(0));
-    set_bool(world, oid, "bIsLocked", locked);
-    set_bool(world, oid, "bContainerActivated", activated);
-    set_f32(world, oid, "Health", s.health);
-    set_f32(world, oid, "MaxHealth", s.max_health);
-    set_bool(world, oid, "bWasPlacementSnapped", s.was_placement_snapped);
-    let loc = s.location;
-    let rot = s.rotation;
-    world.objects_mut().set_location(oid, [loc.x, loc.y, loc.z, rot.pitch, rot.yaw, rot.roll]);
-}
-
 fn flush_inventory(
     world: &mut World,
     live: &mut LiveDispatchers,
@@ -3167,8 +3081,45 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
     // --- Structures (update / spawn / destroy by baseline diff). ---------------------------
     let current_sids: HashSet<StructureId> = live.structure_world.structures.keys().copied().collect();
     let baseline_sids: HashSet<StructureId> = live.baseline_structures.keys().copied().collect();
+    // Resolve the old links before removing any mapping. Newly placed
+    // endpoints must both exist before either side can write a reference.
+    let mut sids: Vec<StructureId> = current_sids.iter().copied().collect();
+    sids.sort_unstable();
+    for &sid in &sids {
+        if let std::collections::hash_map::Entry::Vacant(entry) = live.structure_world_ids.entry(sid) {
+            let s = &live.structure_world.structures[&sid];
+            let loc = s.location;
+            let rot = s.rotation;
+            entry.insert(world.spawn_actor(&s.class_name, [loc.x, loc.y, loc.z, rot.pitch, rot.yaw, rot.roll]));
+            report.structures_spawned += 1;
+        }
+    }
+    for &sid in &sids {
+        let oid = live.structure_world_ids[&sid];
+        if !world.objects().is_active(oid) { continue; }
+        let s = &live.structure_world.structures[&sid];
+        let mut changed = false;
+        let before = live.baseline_structures.get(&sid).map_or(&[][..], |b| b.linked_structures.as_slice());
+        let aliases = live.structures.save_aliases.get(&sid).into_iter().flatten().copied();
+        for record in std::iter::once(oid).chain(aliases) {
+            if !world.objects().is_active(record) { continue; }
+            changed |= structure_state::write_changes(world, live, record, s);
+            if before != s.linked_structures {
+                if structure_state::write_links(world, record, before, &s.linked_structures, live) {
+                    changed = true;
+                } else {
+                    report.structure_link_write_failures += 1;
+                    eprintln!("structure {sid}: could not reconcile saved LinkedStructures, preserved original array");
+                }
+            }
+        }
+        if changed && baseline_sids.contains(&sid) {
+            report.structures_updated += 1;
+        }
+    }
     for sid in baseline_sids.difference(&current_sids) {
-        if let Some(oid) = live.structure_world_ids.remove(sid) {
+        let aliases = live.structures.save_aliases.remove(sid).unwrap_or_default();
+        for oid in live.structure_world_ids.remove(sid).into_iter().chain(aliases) {
             if world.objects().is_active(oid) {
                 world.destroy(oid);
                 report.structures_destroyed += 1;
@@ -3193,49 +3144,26 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
         }
         live.structures.turrets.remove(sid);
         live.structures.beds.remove(sid);
+        live.structures.bed_ids.remove(sid);
+        live.structures.box_names.remove(sid);
+        live.structures.activated.remove(sid);
         live.structure_locked.remove(sid);
     }
-    let mut sids: Vec<StructureId> = current_sids.iter().copied().collect();
-    sids.sort_unstable();
     for sid in sids {
-        let Some(s) = live.structure_world.structures.get(&sid).cloned() else { continue };
-        let locked = live.structure_locked.get(&sid).copied().unwrap_or(s.pin_code.is_some());
-        let activated = live.structures.activated.get(&sid).copied().unwrap_or(false);
-        let base = live.baseline_structures.get(&sid);
-        let changed = base.is_none()
-            || base.is_some_and(|b| structure_changed(b, &s))
-            || live.baseline_locked.get(&sid).copied() != Some(locked)
-            || live.baseline_activated.get(&sid).copied().unwrap_or(false) != activated;
-        // NEVER resurrect an inactive mapped ObjectId: `Some(oid)` with the
-        // world object no longer active means the structure was destroyed /
-        // demolished / expired outside the live dispatcher — drop the sid
-        // everywhere (mapping + live structure + turret/bed/lock state) so
-        // neither this flush nor any later one respawns it as a duplicate.
-        // Only a truly unmapped sid (`None`, newly placed this session)
-        // spawns a fresh world actor.
-        match live.structure_world_ids.get(&sid).copied() {
-            Some(oid) if world.objects().is_active(oid) => {
-                if changed {
-                    write_structure_props(world, oid, &s, locked, activated);
-                    report.structures_updated += 1;
-                }
+        // Inactive mapped actors were destroyed outside the dispatcher.
+        if !world.objects().is_active(live.structure_world_ids[&sid]) {
+            for alias in live.structures.save_aliases.remove(&sid).unwrap_or_default() {
+                world.destroy(alias);
             }
-            Some(_) => {
-                live.structure_world_ids.remove(&sid);
-                live.structure_world.structures.remove(&sid);
-                live.structures.turrets.remove(&sid);
-                live.structures.beds.remove(&sid);
-                live.structures.activated.remove(&sid);
-                live.structure_locked.remove(&sid);
-            }
-            None => {
-                let loc = s.location;
-                let rot = s.rotation;
-                let oid = world.spawn_actor(&s.class_name, [loc.x, loc.y, loc.z, rot.pitch, rot.yaw, rot.roll]);
-                write_structure_props(world, oid, &s, locked, activated);
-                live.structure_world_ids.insert(sid, oid);
-                report.structures_spawned += 1;
-            }
+            live.structure_world_ids.remove(&sid);
+            live.structure_world.structures.remove(&sid);
+            live.structures.turrets.remove(&sid);
+            live.structures.beds.remove(&sid);
+            live.structures.bed_ids.remove(&sid);
+            live.structures.box_names.remove(&sid);
+            live.structures.activated.remove(&sid);
+            live.structure_locked.remove(&sid);
+            continue;
         }
         // Turret settings.
         if let Some(t) = live.structures.turrets.get(&sid).cloned()
@@ -3258,13 +3186,6 @@ pub fn flush_live_mutations_to_world(world: &mut World, live: &mut LiveDispatche
                 set_bool(world, oid, "bIsPowered", t.powered);
                 report.turrets_updated += 1;
             }
-        }
-        // Bed cooldown.
-        if let Some(b) = live.structures.beds.get(&sid).cloned()
-            && let Some(oid) = live.structure_world_ids.get(&sid).copied()
-            && live.baseline_beds.get(&sid).and_then(|bb| bb.last_used_at) != b.last_used_at
-        {
-            set_f32(world, oid, "LastRespawnTime", b.last_used_at.unwrap_or(0.0) as f32);
         }
     }
 
