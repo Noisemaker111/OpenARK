@@ -69,7 +69,7 @@ export function recheckSuite(file:string, details=false) {
       const restored=name==="restoredWeapons" || name.startsWith("restart-");
       if (!suite.adapter || r.adapter!==suite.adapter || r.capture!==suite.capture ||
           ((restored || name==="inventory" || name==="world") &&
-            (!suite.save || !suite.profile || r.save!==suite.save || r.profile!==suite.profile)))
+            (!suite.save || !suite.profile || r.save!==suite.save || r.profile!==suite.profile || r.gameIni!==suite.gameIni)))
         throw Error("Incompatible recording, build or survivor");
       const dir=dirname(row.report);
       const output=readChecked(join(dir,"rust.txt"),r.responseHash);

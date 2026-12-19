@@ -1,0 +1,76 @@
+import {expect, test} from "bun:test";
+import {analyze} from "./stock-observations.ts";
+import {request, type Observation} from "./stock-observe.ts";
+
+const run="obs-0123456789ab";
+const plan:Observation={saveHash:"a".repeat(64),mods:["123"],viewers:[[400,100,300]],
+  sites:[[1,2,3],[6,7,8]],dinos:[[42,43]],links:[[0,0,1]]};
+const encode=(rows:unknown[])=>rows.map(r=>JSON.stringify(r)).join("\n");
+const route=encode([{kind:"start",run,mask:"0",tick_stasis_ok:true},
+  {kind:"player",ok:true,freeze_wild:false},{kind:"end",run,reason:"done"}]);
+function sample() {
+  const ref={id:100,key:"11",class:"Floor",pos:plan.sites[1]};
+  const source={key:"10",class:"Wall",pos:plan.sites[0],id:99,refs:[null,ref],links:[100]};
+  const target={...ref,refs:[],links:[]};
+  const dino={key:"12",class:"Dino",dino:[42,43],pos:[10,20,30]};
+  const head={kind:"actors",run,viewer:"connectionless",actors:[source,target,dino]};
+  const frame=(n:number)=>({frame:n,route_s:n===1?null:n*10-1,viewer:n===1?null:plan.viewers[0],scale:1,
+    actors:[{}, {}, {stasis:n===1,controller:n!==1,flight:false,mode:1,pos:dino.pos}]});
+  return {source,target,ref,head,frames:[frame(1),frame(2),frame(3)]};
+}
+
+test("observation requests preserve the pawn location and reject invalid clone inputs",()=>{
+  expect(request(run,plan)).toContain("waypoint 0 100 0");
+  expect(()=>request("TheIsland",plan)).toThrow();
+  expect(()=>request(run,{...plan,mods:["1 2"]})).toThrow();
+  expect(()=>request(run,{...plan,sites:[[0,0,NaN]]})).toThrow();
+  expect(()=>request(run,{...plan,links:[[0,0,4]]})).toThrow();
+  expect(()=>request(run,{...plan,dinos:[[0,0]]})).toThrow();
+});
+
+test("native graph checks compact null slots and compare by same-run weak object identity",()=>{
+  const {head,frames,ref,source}=sample();
+  const check=()=>analyze(run,plan,route,encode([head,...frames]));
+  expect(check().issues).toEqual([]);
+  expect(check().edges[0]).toMatchObject({raw:1,slot:0,target:1});
+  expect(check().checks).toContain("wake 42 43 400 100 300 true");
+  expect(check().checks).toContain("link Wall 1 2 3 0 Floor 6 7 8");
+  ref.key="999"; // a different actor even with identical id, class and position
+  expect(check().expected[0].verified).toBe(false);
+  ref.key="11";
+  source.links=[123];
+  expect(check().issues.join(" ")).toContain("Link ID mismatch");
+});
+
+test("partial routes, duplicate keys, missing states and substituted runs cannot pass",()=>{
+  const {head,frames,target}=sample();
+  const check=()=>analyze(run,plan,route,encode([head,...frames]));
+  expect(()=>analyze(run,plan,route.replace('"0"','"1"'),encode([head,...frames]))).toThrow();
+  head.run="other";
+  expect(check).toThrow();
+  head.run=run;
+  target.key="10";
+  expect(check).toThrow();
+  target.key="11";
+  frames.pop();
+  frames[1].actors[2]={};
+  expect(check().issues.join(" ")).toContain("Incomplete states");
+  expect(check().issues.join(" ")).toContain("Incomplete viewer");
+});
+
+test("flight replay excludes stale temporaries, unexecuted nodes and airborne samples",()=>{
+  const {head,frames}=sample();
+  const node={key:"300",node:"DinoShouldFly_SRV_C",tree:"DinoFlyerSeek_BT",draw:0.1,
+    passed:true,pawn:true,owner:true};
+  const ai={key:"200",chance:0.3,nodes:[node]};
+  const check=()=>analyze(run,plan,route,encode([head,...frames]));
+  for (const f of frames.slice(1)) Object.assign(f.actors[2],{ai});
+  expect(check().flightDraws).toEqual(["0.3 0.1 true"]);
+  node.owner=false;
+  expect(check().flightDraws).toEqual([]);
+  node.owner=true;
+  Object.assign(frames[1].actors[2],{flight:true});
+  expect(check().flightDraws).toEqual([]);
+  Object.assign(frames[2].actors[2],{ai:{...ai,key:"201"}});
+  expect(check().flightDraws).toEqual(["0.3 0.1 true"]);
+});

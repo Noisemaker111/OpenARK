@@ -210,6 +210,31 @@ mod tests {
     use crate::gameplay_world::{AiActorId, AiVec3, ServerRules, UnstasisCaster, set_world_u32_prop};
 
     #[test]
+    fn distant_corner_wakes_a_grounded_flyer_without_forcing_flight() {
+        let mut world = World::new();
+        let mut game = GameplayWorld::new(ServerRules::default());
+        // Same distance as the corner, but outside the native query along Y.
+        let id = world.spawn_actor("Ptero_Character_BP_C", [11_508., 23_263., 45., 0., 0., 0.]);
+        set_world_u32_prop(&mut world, id, "TargetingTeam", 1);
+        game.hydrate_from_world(&mut world, 15.);
+        let caster = |p| UnstasisCaster::player_with_pawn(AiActorId(1), AiActorId(2), p);
+        let radius = 11_508_f32.hypot(23_263.);
+        let outside = caster(AiVec3::new(11_508., 23_263. - radius, 0.));
+        game.update_stasis_bubble(&mut world, &[outside]);
+        assert!(!game.active_dinos.contains_key(&id));
+        let corner = caster(AiVec3::ZERO);
+        game.update_stasis_bubble(&mut world, &[corner]);
+        assert!(game.active_dinos.contains_key(&id));
+        let tick = game.dino_stubs[&id].tick_id;
+        assert!(tick.is_some());
+        game.update_stasis_bubble(&mut world, &[corner]);
+        assert_eq!(game.dino_stubs[&id].tick_id, tick);
+        assert_ne!(world.objects().get_bool(id, world.names(), "bIsFlying"), Some(true));
+        game.update_stasis_bubble(&mut world, &[outside]);
+        assert!(!game.active_dinos.contains_key(&id));
+    }
+
+    #[test]
     fn possession_preserves_world_height_inside_the_wake_radius() {
         let mut world = World::new();
         let mut game = GameplayWorld::new(ServerRules::default());

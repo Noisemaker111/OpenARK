@@ -68,7 +68,7 @@ test("one blocked comparison keeps other results and mixed inputs cannot pass", 
     const result = await compareAll({inventory:run(1),movement:()=>{throw Error("missing")},effects:run(0)},"a");
     expect(result.code).toBe(2);
     expect(result.runs.map(r=>r.code)).toEqual([1,2,0]);
-    for (const key of ["capture","adapter","save","profile"])
+    for (const key of ["capture","adapter","save","profile","gameIni"])
       expect((await compareAll({inventory:run(0),world:run(0,{[key]:"other"})},"a")).code).toBe(2);
     expect((await compareAll({inventory:run(0),restoredWeapons:run(0,{profile:"other"})},"a")).code).toBe(2);
     expect((await compareAll({inventory:run(0),world:run(1)},"a")).code).toBe(1);

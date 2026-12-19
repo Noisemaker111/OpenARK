@@ -18,6 +18,7 @@ use std::collections::HashMap;
 
 pub const PARITY_REQ: &str = "parity.req";
 pub const PARITY_JSONL: &str = "parity.jsonl";
+pub const ACTORS_JSONL: &str = "parity-actors.jsonl";
 pub const SCHEMA: u32 = 1;
 /// How long the route viewer hovers at one wild-dino spot before moving to the next. A fly-through
 /// at 20 m/s spends ~200 s on a single inter-spot leg and wakes almost nothing for long; hovering
@@ -51,13 +52,16 @@ pub struct Request {
     /// Negative control: wild dinos near the route stop ticking their AI and movement (a side that
     /// must FAIL against stock; `stand_in::freeze`).
     pub freeze_wild: bool,
+    /// Optional native observations, written separately from the parity score.
+    pub watch_dinos: Vec<[u32; 2]>,
+    pub watch_sites: Vec<[f32; 3]>,
 }
 
 /// `run <id>`, `mask <hex>|keep`, `idle 0|1|keep`, `tick <hz>|keep`, `empty_secs N`, `route_secs N`, `seed N`,
 /// `waypoints N`, `start_world <secs>`, `waypoint <x> <y> <z>` (repeated), `freeze_wild 0|1`; or
 /// `peek` (with `seed`).
 pub fn parse_request(text: &str) -> Result<Request, String> {
-    let mut r = Request { run: String::new(), mask: None, idle: None, empty_secs: 60, route_secs: 240, seed: 1, waypoints: 8, start_world: None, peek: false, route: Vec::new(), tick: None, freeze_wild: false };
+    let mut r = Request { run: String::new(), mask: None, idle: None, empty_secs: 60, route_secs: 240, seed: 1, waypoints: 8, start_world: None, peek: false, route: Vec::new(), tick: None, freeze_wild: false, watch_dinos: vec![], watch_sites: vec![] };
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let (k, v) = line.split_once(char::is_whitespace).map(|(k, v)| (k, v.trim())).unwrap_or((line, ""));
         let num = |v: &str| v.parse::<u64>().map_err(|_| format!("{k}: '{v}' is not a number"));
@@ -76,6 +80,22 @@ pub fn parse_request(text: &str) -> Result<Request, String> {
             "tick" if v == "keep" => r.tick = None,
             "tick" => r.tick = Some(num(v)?.clamp(1, 1_000) as u32),
             "freeze_wild" => r.freeze_wild = num(v)? != 0,
+            "watch_dino" => {
+                let ids = v.split_whitespace().map(str::parse::<u32>).collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| "watch_dino needs two unsigned ids")?;
+                let [a,b] = ids[..] else { return Err("watch_dino needs two ids".into()) };
+                if [a,b] == [0,0] || r.watch_dinos.len() >= 16 { return Err("invalid or excessive dino selectors".into()); }
+                r.watch_dinos.push([a,b]);
+            }
+            "watch_site" => {
+                let coords = v.split_whitespace().map(str::parse::<f32>).collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| "invalid watch_site")?;
+                let [x,y,z] = coords[..] else { return Err("watch_site needs x y z".into()) };
+                if !coords.iter().all(|n| n.is_finite()) || r.watch_sites.len() >= 32 {
+                    return Err("invalid or excessive site selectors".into());
+                }
+                r.watch_sites.push([x,y,z]);
+            }
             "waypoint" => {
                 let p: Vec<f32> = v.split_whitespace().filter_map(|x| x.parse::<f32>().ok().filter(|f| f.is_finite())).collect();
                 let [x, y, z] = p[..] else { return Err(format!("waypoint: '{v}' is not three numbers")) };
@@ -301,6 +321,8 @@ impl Sample {
 #[cfg(target_os = "linux")]
 mod runtime;
 #[cfg(target_os = "linux")]
+mod observe;
+#[cfg(target_os = "linux")]
 mod stand_in;
 #[cfg(target_os = "linux")]
 mod wake;
@@ -310,6 +332,19 @@ pub use runtime::on_tick;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observation_selectors_are_explicit_and_bounded() {
+        let plain = parse_request("run control").unwrap();
+        assert!(plain.watch_dinos.is_empty() && plain.watch_sites.is_empty());
+        let r = parse_request("run observation\nwatch_dino 12 4294967295\nwatch_site -1.1 5 7").unwrap();
+        assert_eq!(r.watch_dinos, [[12, u32::MAX]]);
+        assert_eq!(r.watch_sites, [[-1.1, 5., 7.]]);
+        for bad in ["watch_site NaN 1 2", "watch_site 1 2 3 extra", "watch_dino 0 0", "watch_dino 9"] {
+            assert!(parse_request(&format!("run bad\n{bad}")).is_err());
+        }
+        assert!(parse_request(&format!("run bad\n{}", "watch_dino 1 2\n".repeat(17))).is_err());
+    }
 
     #[test]
     fn request_parses_and_rejects_unknown_keys() {

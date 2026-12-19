@@ -285,7 +285,7 @@ export function restoreInputs(args: string[], command: "inventory" | "world") {
   const flags = new Map<string,string>();
   for (let i=0; i<options.length; i+=2) {
     const key = options[i];
-    if (!["--save","--profile","--content","--supplement"].includes(key) || flags.has(key) || !options[i+1])
+    if (!["--save","--profile","--content","--supplement","--game-ini"].includes(key) || flags.has(key) || !options[i+1])
       throw Error("Invalid " + command + " option " + key);
     flags.set(key,resolve(root,options[i+1]));
   }
@@ -300,7 +300,8 @@ export function restoreInputs(args: string[], command: "inventory" | "world") {
   const content = flags.get("--content") ?? detectContentDir();
   if (!content || !statSync(content).isDirectory()) throw Error("Specify --content <Content-directory>");
   const text = readFileSync(resolve(root,file),"utf8");
-  return {text, fixture:{save:readFileSync(save), profile:readFileSync(profile), content, supplement:flags.get("--supplement")}};
+  return {text, fixture:{save:readFileSync(save), profile:readFileSync(profile), content,
+    gameIni:flags.has("--game-ini") ? readFileSync(flags.get("--game-ini")!) : undefined, supplement:flags.get("--supplement")}};
 }
 
 export async function offlineInventory(args: string[], onReport?: (file:string) => void, prepared?:string) {

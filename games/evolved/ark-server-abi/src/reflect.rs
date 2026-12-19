@@ -235,6 +235,31 @@ pub fn get<T: Copy>(obj: usize, field: &'static str) -> Option<T> {
     offset(obj, field).map(|o| unsafe { *((obj + o) as *const T) })
 }
 
+/// Copy a reflected TArray<uint32> on the game thread. Reject stale or
+/// unexpected layouts instead of interpreting object pointers as IDs.
+pub fn u32_array(obj: usize, field: &str, limit: usize) -> Option<Vec<u32>> {
+    copy_array(obj, field, "UInt32Property", limit)
+}
+
+/// Preserve null slots when reading references. Use only during the current game tick.
+pub fn object_array(obj: usize, field: &str, limit: usize) -> Option<Vec<usize>> {
+    copy_array(obj, field, "ObjectProperty", limit)
+}
+
+fn copy_array<T: Copy>(obj: usize, field: &str, expected: &str, limit: usize) -> Option<Vec<T>> {
+    let (prop, kind, off, dim) = find_prop_ci(obj, field)?;
+    if kind != "ArrayProperty" || dim != 1 { return None; }
+    let inner = unsafe { *((prop + ARRAY_INNER) as *const usize) };
+    if !crate::ue::is_canonical_ptr(inner) || class_name(inner) != expected
+        || unsafe { *((inner + PROP_ELEM_SIZE) as *const i32) } != std::mem::size_of::<T>() as i32 { return None; }
+    let a = unsafe { &*((obj + off) as *const crate::ue::TArray<T>) };
+    let len = usize::try_from(a.num).ok()?;
+    if len > limit || a.num > a.max { return None; }
+    if len == 0 { return Some(vec![]); }
+    if !crate::ue::is_canonical_ptr(a.data as usize) || !a.data.is_aligned() { return None; }
+    Some(unsafe { std::slice::from_raw_parts(a.data, len) }.to_vec())
+}
+
 pub fn set<T: Copy>(obj: usize, field: &'static str, val: T) -> bool {
     let Some(o) = offset(obj, field) else { return false };
     unsafe { *((obj + o) as *mut T) = val };

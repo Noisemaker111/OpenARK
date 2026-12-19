@@ -63,9 +63,9 @@ test("same-size edits to a pinned recording, save, profile, collision data or su
   const dir=mkdtempSync(join(tmpdir(),"survivor-loop-"));
   try {
     const p={raw:join(dir,"raw"),save:join(dir,"save"),profile:join(dir,"profile"),
-      physics:join(dir,"physics"),content:dir,supplement:join(dir,"extra")};
+      physics:join(dir,"physics"),gameIni:join(dir,"Game.ini"),content:dir,supplement:join(dir,"extra")};
     mkdirSync(join(p.supplement,"Dinos"),{recursive:true});
-    const files=[p.raw,p.save,p.profile,p.physics,join(p.supplement,"Dinos","test.uasset")];
+    const files=[p.raw,p.save,p.profile,p.physics,p.gameIni,join(p.supplement,"Dinos","test.uasset")];
     for (const f of files) writeFileSync(f,"1");
     const before=fingerprints(p);
     for (const f of files) {

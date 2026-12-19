@@ -16,8 +16,7 @@ use crate::perception::{
     ActorId, PerceivableActor, PerceptionConfig, PerceptionState, TargetingTeam,
 };
 
-/// Stock ASE unstasis radius (`FUnstasisRangeCheck::DoTask` `0x142761930`):
-/// squared distance threshold `5.76e+08` = `24,000^2` cm (240 m).
+/// Stock ASE unstasis box half-size and base for custom range checks.
 pub const DEFAULT_UNSTASIS_RADIUS_CM: f32 = 24_000.0;
 /// Stock ASE awake hysteresis multiplier on squared distance (`5.76e+08 * 1.1`).
 pub const DEFAULT_RESTASIS_DIST_SQ_MULTIPLIER: f32 = 1.1;
@@ -387,11 +386,12 @@ impl StasisManager {
         self.should_stasis_with_multiplier(actor_pos, currently_stasised, 1.0, casters)
     }
 
-    /// Exact `FUnstasisRangeCheck::DoTask` (`0x142761930`) + `AActor::GetNetStasisAndRangeMultiplier`
-    /// (`0x142476df0`) evaluation:
-    /// - `range_multiplier <= 0.0` defaults to `1.0`.
-    /// - Strict `<` against `(mult * radius)^2` where awake radius uses the `1.1x` squared
-    ///   hysteresis band (`restasis_radius_cm`).
+    /// FUnstasisRangeCheck (142761930) queries an axis-aligned box. AActor
+    /// (142476df0) maps 1 to 0, disabling the additional radial test. An
+    /// in-box actor gets refreshed even when already awake. Outside that
+    /// box, ShouldStasis (1427616c0) still has its radial hysteresis band.
+    /// We have actor centres here. Component extents and custom spatial
+    /// overrides are unavailable, so retain the scaled radius for custom ranges.
     pub fn should_stasis_with_multiplier(
         &self,
         actor_pos: Vec3,
@@ -407,7 +407,17 @@ impl StasisManager {
         };
         let r2 = (mult * mult) * (radius * radius);
         for c in casters {
-            if c.is_valid_unstasis_caster(self.controller_grace_s) && actor_pos.dist_sq(c.pos) < r2 {
+            if !c.is_valid_unstasis_caster(self.controller_grace_s) {
+                continue;
+            }
+            let delta = actor_pos.sub(c.pos);
+            if mult == 1.0 && delta.x.abs() <= self.unstasis_radius_cm
+                && delta.y.abs() <= self.unstasis_radius_cm
+                && delta.z.abs() <= self.unstasis_radius_cm
+            {
+                return false;
+            }
+            if delta.length_sq() < r2 {
                 return false;
             }
         }

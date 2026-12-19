@@ -25,6 +25,7 @@ enum Kind {
 }
 
 struct Run {
+    watch: Option<super::observe::Watch>,
     req: Request,
     out: PathBuf,
     started: Instant,
@@ -117,6 +118,11 @@ pub fn on_tick(dir: &Path) {
     STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         let now = Instant::now();
+        if let Some(run) = st.run.as_mut()
+            && let Some(watch) = run.watch.as_mut()
+        {
+            watch.sample(run.stand_in.as_ref(), run.route_started.map(|t| now.duration_since(t).as_secs_f32()));
+        }
         if let Some(run) = &st.run
             && let Some(since) = run.route_started
             && let Some(at) = route_position(&run.waypoints, now.duration_since(since).as_secs_f32())
@@ -229,6 +235,7 @@ fn start(st: &mut State, dir: &Path, req: Request) {
     append(&out, &head.to_string());
     eprintln!("parity: run {} started ({} waypoints from {} wild dinos)", req.run, waypoints.len(), spots.len());
     st.run = Some(Run {
+        watch: super::observe::Watch::start(dir, world, &req),
         req,
         out,
         started: Instant::now(),

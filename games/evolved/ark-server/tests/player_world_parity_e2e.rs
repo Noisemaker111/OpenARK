@@ -212,6 +212,8 @@ fn restored_player_identity_status_insulation_engrams_weapon_and_items() {
     set_obj_ref_index(&mut world, pawn, "MyCharacterStatusComponent", status_comp);
     let mut saved_values = [0.0f32; 12];
     saved_values[Stat::Health.index()] = 88.0;
+    saved_values[Stat::Weight.index()] = 300.0;
+    saved_values[Stat::Oxygen.index()] = 1_000.0;
     saved_values[Stat::Food.index()] = 36.42;
     saved_values[Stat::Water.index()] = 32.13;
     saved_values[Stat::Stamina.index()] = 55.5;
@@ -343,6 +345,10 @@ fn restored_player_identity_status_insulation_engrams_weapon_and_items() {
     assert_eq!(p.status.current_values[Stat::Food.index()], 36.42);
     assert_eq!(p.status.current_values[Stat::Water.index()], 32.13);
     assert_eq!(p.status.current_values[Stat::Health.index()], 88.0);
+    assert_eq!(p.status.max_values[Stat::Oxygen.index()], 100.0);
+    assert_eq!(p.status.current_values[Stat::Oxygen.index()], 100.0);
+    assert_eq!(p.status.max_values[Stat::Weight.index()], 100.0);
+    assert_eq!(p.status.current_values[Stat::Weight.index()], 300.0);
     assert_eq!(p.status.current_values[Stat::Stamina.index()], 55.5);
 
     // Insulation = saved clothing + Fortitude(max 102) * 2.29 / 2.30.

@@ -1136,6 +1136,21 @@ fn perception_sight_cone_hearing_damage_and_memory_decay() {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn default_wake_box_refreshes_corners_but_custom_ranges_still_check_distance() {
+    let mgr = StasisManager::default();
+    let player = UnstasisCaster::player_with_pawn(ActorId(1), ActorId(2), Vec3::ZERO);
+    for asleep in [true, false] {
+        for mult in [0., 1.] {
+            let corner = Vec3::new(-24_000., 24_000., -24_000.);
+            assert!(!mgr.should_stasis_with_multiplier(corner, asleep, mult, &[player]));
+            assert!(mgr.should_stasis_with_multiplier(Vec3::new(0., 0., -26_000.), asleep, mult, &[player]));
+        }
+        let outside = Vec3::new(10_000., 10_000., 0.);
+        assert!(mgr.should_stasis_with_multiplier(outside, asleep, 0.5, &[player]));
+    }
+}
+
+#[test]
 fn stasis_wake_matches_wild_ai_wake_rules() {
     let mgr = StasisManager::default();
     assert_eq!(mgr.unstasis_radius_cm, 24_000.0);

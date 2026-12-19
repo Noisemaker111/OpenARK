@@ -13,14 +13,14 @@ import {detectContentDir} from "./rust-loop.ts";
 
 const root = resolve(import.meta.dir,"..");
 const base = join(root,"target","survivor-loop");
-export const survivorUsage = "openark stock-compare pin <name> <raw.jsonl> --save <world.ark> --physics <physnav.bin> [--profile <file>] [--content <dir>] [--supplement <dir>]\nopenark stock-compare loop [name ...]\nopenark stock-compare bench <name> [cycles=1000]\nopenark stock-compare recheck <suite-report.json>\nopenark stock-compare checklist <name>";
+export const survivorUsage = "openark stock-compare pin <name> <raw.jsonl> --save <world.ark> --physics <physnav.bin> [--profile <file>] [--content <dir>] [--supplement <dir>] [--game-ini <Game.ini>]\nopenark stock-compare loop [name ...]\nopenark stock-compare bench <name> [cycles=1000]\nopenark stock-compare recheck <suite-report.json>\nopenark stock-compare checklist <name>";
 
 function caseName(id:string) {
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) throw Error(survivorUsage);
   return id+".json";
 }
 const sha = (path:string)=>new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
-type Paths = {raw:string; save:string; profile:string; physics:string; content:string; supplement?:string};
+type Paths = {raw:string; save:string; profile:string; physics:string; content:string; supplement?:string; gameIni?:string};
 
 export function fingerprints(p:Paths) {
   if (!statSync(p.content).isDirectory()) throw Error("Missing local Content");
@@ -29,7 +29,7 @@ export function fingerprints(p:Paths) {
       const path = join(p.supplement!,name);
       return statSync(path).isFile() ? [[name,sha(path)]] : [];
     }) : [];
-  return {raw:sha(p.raw),save:sha(p.save),profile:sha(p.profile),physics:sha(p.physics),supplements};
+  return {raw:sha(p.raw),save:sha(p.save),profile:sha(p.profile),physics:sha(p.physics),...(p.gameIni?{gameIni:sha(p.gameIni)}:{}),supplements};
 }
 
 function pin(dir:string, id:string, raw:string, ...args:string[]) {
@@ -38,7 +38,7 @@ function pin(dir:string, id:string, raw:string, ...args:string[]) {
   const flags = new Map<string,string>();
   for (let i=0;i<args.length;i+=2) {
     const k=args[i], v=args[i+1];
-    if (!["--save","--profile","--physics","--content","--supplement"].includes(k) || flags.has(k) || !v)
+    if (!["--save","--profile","--physics","--content","--supplement","--game-ini"].includes(k) || flags.has(k) || !v)
       throw Error(survivorUsage);
     flags.set(k,resolve(root,v));
   }
@@ -50,7 +50,7 @@ function pin(dir:string, id:string, raw:string, ...args:string[]) {
     if (files.length!==1) throw Error("Specify one survivor with --profile");
     profile=join(dirname(save),files[0]);
   }
-  const paths:Paths = {raw:resolve(root,raw),save,profile,physics,content,supplement:flags.get("--supplement")};
+  const paths:Paths = {raw:resolve(root,raw),save,profile,physics,content,supplement:flags.get("--supplement"),gameIni:flags.get("--game-ini")};
   const packets=recordedPackets(readFileSync(paths.raw,"utf8")).length;
   writeFileSync(dest,JSON.stringify({paths,hashes:fingerprints(paths)},null,2)+"\n",{flag:"wx"});
   console.log("Pinned",id,packets,"packets. Run openark stock-compare loop",id);
@@ -103,7 +103,7 @@ function pinned(id:string, dir:string) {
   const verify=()=>{if (!isDeepStrictEqual(hashes,fingerprints(p))) throw Error("Pinned input changed for "+id);};
   verify();
   const options=["--save",p.save,"--profile",p.profile,"--content",p.content,
-    ...(p.supplement?["--supplement",p.supplement]:[])];
+    ...(p.gameIni?["--game-ini",p.gameIni]:[]),...(p.supplement?["--supplement",p.supplement]:[])];
   return {p,hashes,verify,options};
 }
 
@@ -113,7 +113,7 @@ async function replay(id:string, dir:string) {
   const code=await offlineSuite([p.raw,"--physics",p.physics,...options],file=>path=file);
   verify();
   const suite=JSON.parse(readFileSync(path,"utf8"));
-  if (suite.raw!==hashes.raw || (suite.save && suite.save!==hashes.save) || (suite.profile && suite.profile!==hashes.profile))
+  if (suite.raw!==hashes.raw || suite.gameIni!==hashes.gameIni || (suite.save && suite.save!==hashes.save) || (suite.profile && suite.profile!==hashes.profile))
     throw Error("Mismatched suite inputs");
   const decoded=join(dirname(path),"stock.decoded.jsonl");
   if (sha(decoded)!==suite.capture) throw Error("Changed decoded recording");
@@ -142,7 +142,7 @@ export async function survivorLoop(args:string[]) {
     const {p,hashes}=pinned(id,dir);
     const run=lastRun(base,id,hashes);
     const suite=JSON.parse(readFileSync(run.path,"utf8"));
-    if (!suite.restarts || suite.raw!==hashes.raw || suite.save!==hashes.save || suite.profile!==hashes.profile)
+    if (!suite.restarts || suite.raw!==hashes.raw || suite.gameIni!==hashes.gameIni || suite.save!==hashes.save || suite.profile!==hashes.profile)
       throw Error("Expected a survivor loop on the pinned inputs");
     const checked=recheckSuite(run.path,true);
     const decoded=join(dirname(run.path),"stock.decoded.jsonl");

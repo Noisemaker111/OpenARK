@@ -2864,16 +2864,17 @@ impl GameplayWorld {
             status.wild_points = r.level_up_points;
             status.rescale_all_max_stats(&self.rules.stat_multipliers);
             status.set_all_stats_to_max();
-            // Exact saved status values win over the full refill: stock survivors
-            // rejoin at their saved Food/Water/Health/... (e.g. Food `36.42`),
-            // not blindly topped up. Non-finite slots were never saved: keep max there.
+            // UPrimalCharacterStatusComponent::Serialize recomputes maxima with the
+            // current server rates. Carried weight can exceed capacity. Missing
+            // (non-finite) slots keep their freshly calculated value.
             if let Some(saved_values) = &r.current_status_values {
                 for (i, &v) in saved_values.iter().enumerate() {
                     if v.is_finite() {
-                        status.current_values[i] = v;
-                        if v > status.max_values[i] {
-                            status.max_values[i] = v;
-                        }
+                        status.current_values[i] = if i == ark_gameplay::status::Stat::Weight.index() {
+                            v
+                        } else {
+                            v.min(status.max_values[i])
+                        };
                     }
                 }
             }
@@ -5997,9 +5998,10 @@ impl GameplayWorld {
             if !c.is_valid_unstasis_caster(self.stasis.controller_grace_s) {
                 continue;
             }
-            let nearby = world
-                .objects()
-                .query_radius([c.pos.x, c.pos.y, c.pos.z], self.stasis.unstasis_radius_cm * self.max_dino_stasis_mult);
+            // The default wake query includes corners outside a 240 m sphere.
+            let half = self.stasis.unstasis_radius_cm * self.max_dino_stasis_mult;
+            let center = c.pos.to_array();
+            let nearby = world.objects().query_aabb(center.map(|v| v - half), center.map(|v| v + half));
             for id in nearby {
                 if let Some(stub) = self.dino_stubs.get(&id)
                     && !self.active_dinos.contains_key(&id)
