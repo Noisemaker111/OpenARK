@@ -57,6 +57,29 @@ test("overlapping structures stay ambiguous and raw ID changes retain same-neigh
   expect(compare(a,wall(10,51,4,52)).byKind.structure).toBeUndefined();
 });
 
+test("bed identity survives a reordered stack and exposes a swapped cooldown", () => {
+  const bed = (guid:number, BedID:number, NextAllowedUseTime:number) =>
+    [spawn(guid,"Bed_C"),props(guid,{StructureID:guid+100,BedID,NextAllowedUseTime})];
+  const a = [...bed(10,71,500),...bed(12,72,600)];
+  const reversed = compare(a,[...bed(20,72,600),...bed(22,71,500)]);
+  expect(reversed.byKind.structure).toBe(2);
+  expect(reversed.byField.NextAllowedUseTime).toBeUndefined();
+  expect(compare(a,[...bed(20,72,500),...bed(22,71,600)]).byField.NextAllowedUseTime.changed).toBe(2);
+  expect(compare(a,[...bed(20,71,500),...bed(22,71,600)]).ambiguous).toHaveLength(1);
+  expect(compare(a,[...bed(20,71,500),spawn(22,"Bed_C")]).ambiguous).toHaveLength(1);
+  expect(compare(a,bed(20,71,500)).stockOnly[0].fields.BedID).toBe(72);
+});
+
+test("a later channel reopen preserves the first health difference and the later observation", () => {
+  const first = dino(10,1,80);
+  const again = dino(10,1,60).map(e=>({...e,t_ms:2}));
+  const r = compare([...first,...again],dino(14,1,60));
+  expect(r.byKind.dino).toBe(1);
+  expect(r.byField.ReplicatedCurrentHealth.changed).toBe(1);
+  expect(r.reopens.stock[0].fields.ReplicatedCurrentHealth).toBe(60);
+  expect(compare([...first,...first],dino(14,1,60)).ambiguous).toHaveLength(1);
+});
+
 test("omissions, collisions, unknown fields and extra actors remain visible", () => {
   const r = compare([...dino(10,1,80),...dino(12,1,80),...dino(14,3,60),
     spawn(18,"Mod_C"),{kind:"raw_undecoded",guid:18,error:"missing schema"}],

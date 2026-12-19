@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { saveFingerprint, detectContentDir, readState, scratchDir, type LoopState } from "./rust-loop.ts";
 import { verifiedClonePort } from "./accept/identity.ts";
 
+import { offlineSuite, offlineUsage as suiteUsage } from "./offline-suite.ts";
 import { offlineInventory } from "./offline-inventory.ts";
 import { offlineWorld } from "./offline-world.ts";
 import { offlineMovement } from "./offline-movement.ts";
@@ -457,8 +458,9 @@ export function repeatGaps(a:Trace,b:Trace, manifests?:[Fixture,Fixture], hashes
 }
 
 export function main(args: string[]) {
-  const offlineUsage = "openark stock-compare inventory|world <stock.decoded.jsonl> --save <world.ark> [--profile <survivor.arkprofile>] [--content <Content-directory>] [--supplement <missing-base-packages>]\nopenark stock-compare effects <stock.decoded.jsonl>\nopenark stock-compare movement <stock.decoded.jsonl> [--physics <Content-directory-or-physnav.bin>]";
+  const offlineUsage = suiteUsage + "\n" + "openark stock-compare inventory|world <stock.decoded.jsonl> --save <world.ark> [--profile <survivor.arkprofile>] [--content <Content-directory>] [--supplement <missing-base-packages>]\nopenark stock-compare effects <stock.decoded.jsonl>\nopenark stock-compare movement <stock.decoded.jsonl> [--physics <Content-directory-or-physnav.bin>]";
   if (args.includes("--help")) { console.log(usage + "\n" + offlineUsage); return 0; }
+  if (args[0] === "offline") return offlineSuite(args.slice(1));
   if (args[0] === "inventory") return offlineInventory(args.slice(1));
   if (args[0] === "world") return offlineWorld(args.slice(1));
   if (args[0] === "effects" || args[0] === "movement") {

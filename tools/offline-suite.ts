@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { detectContentDir } from "./rust-loop.ts";
 import { offlineInventory } from "./offline-inventory.ts";
 import { offlineEffects } from "./offline-effects.ts";
+import { offlineWorld } from "./offline-world.ts";
 import { offlineMovement } from "./offline-movement.ts";
 
 const root = resolve(import.meta.dir,"..");
@@ -99,6 +100,7 @@ export function offlineSuite(args:string[]) {
   const inputs = [file,...Array.from(opts).flat()];
   const result = compareAll({
     inventory: report => offlineInventory(inputs,report),
+    world: report => offlineWorld(inputs,report),
     movement: report => offlineMovement(file,physics,report),
     effects: report => offlineEffects(file,report),
   },capture);
