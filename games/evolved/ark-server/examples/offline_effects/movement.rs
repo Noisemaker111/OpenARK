@@ -1,0 +1,184 @@
+//! Route decoded survivor movement through the server, keeping input routing,
+//! handler receipts and emitted packets independently observable.
+use super::{BootedServer, DecodedRpc, NetworkGuid, PLAYER, PropValue, RpcContext, RpcDirection};
+use ark_server::net_bridge::PendingRpc;
+use ark_server_net::bitstream::{NetName, Vec3};
+use std::str::FromStr;
+
+struct Fields<'a>(std::slice::Iter<'a, &'a str>);
+
+impl Fields<'_> {
+    fn take<T: FromStr>(&mut self) -> Result<T, String> {
+        self.0
+            .next()
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(|| "invalid move field".into())
+    }
+
+    fn vector(&mut self) -> Result<Vec3, String> {
+        let v = Vec3::new(self.take()?, self.take()?, self.take()?);
+        if !v.x.is_finite() || !v.y.is_finite() || !v.z.is_finite() {
+            return Err("nonfinite move".into());
+        }
+        Ok(v)
+    }
+
+    fn sample(&mut self, args: &mut Vec<PropValue>, current: bool) -> Result<(), String> {
+        args.push(PropValue::Float(self.take()?));
+        args.push(PropValue::Vector(self.vector()?));
+        if current {
+            args.push(PropValue::Vector(self.vector()?));
+        }
+        args.push(PropValue::Byte(self.take()?));
+        if current {
+            args.push(PropValue::Byte(self.take()?));
+        }
+        args.push(PropValue::UInt32(self.take()?));
+        if current {
+            args.push(PropValue::Object(NetworkGuid(self.take()?)));
+            args.push(PropValue::Name(NetName::Hardcoded(0)));
+            args.push(PropValue::Byte(self.take()?));
+        }
+        Ok(())
+    }
+}
+
+pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
+    let mut fields = Fields(fields.iter());
+    let movement = &mut server.gameplay.players.get_mut(&PLAYER).unwrap().movement;
+    let loc = fields.vector()?;
+    let vel = fields.vector()?;
+    if let Some(path) = std::env::args_os().nth(1) {
+        let path = std::path::Path::new(&path);
+        if !path.is_dir() {
+            server.physics = ark_server::physics_bridge::load_physnav_cache(path)?.world;
+        }
+        let bodies = server.physics.scene.body_count();
+        if bodies == 0 {
+            return Err("empty collision cache".into());
+        }
+        // Never silently substitute a flat floor when the map has a hole.
+        server.physics.fallback_floor_z = None;
+        println!("geometry {bodies}");
+    } else {
+        // A fixed plane at world Z=0 deeply embeds a survivor below sea level.
+        server.physics.fallback_floor_z =
+            Some(loc.z - movement.capsule.half_height - ark_movement::math::AVG_FLOOR_DIST);
+    }
+    movement.location = ark_movement::Vec3::new(loc.x, loc.y, loc.z);
+    movement.velocity = ark_movement::Vec3::new(vel.x, vel.y, vel.z);
+    Ok(())
+}
+
+pub fn route(server: &mut BootedServer, fields: &[&str], dt: u64) -> Result<(), String> {
+    let name = fields[1];
+    let mut input = Fields(fields[2..].iter());
+    let mut args = Vec::with_capacity(13);
+    let running = name == "ServerSetRunning";
+    match name {
+        "ServerSetRunning" => args.push(PropValue::Bool(input.take()?)),
+        "ServerMoveOld" => {
+            args.push(PropValue::Float(input.take()?));
+            args.push(PropValue::Vector(input.vector()?));
+            args.push(PropValue::Byte(input.take()?));
+        }
+        _ => {
+            if name == "ServerMoveDual" {
+                input.sample(&mut args, false)?;
+            }
+            input.sample(&mut args, true)?;
+        }
+    }
+    if input.0.next().is_some() {
+        return Err("unexpected move data".into());
+    }
+    server.world.clock_mut().advance(dt as f32 / 1000.0);
+    let net = server.network.as_mut().unwrap();
+    let player = net.player_guids[&PLAYER];
+    let class = if running {
+        "ShooterCharacter"
+    } else {
+        "CharacterMovementComponent"
+    };
+    let cache = net.udp.net.net_caches.get(class).ok_or("missing movement class")?;
+    let index = cache.index_of(name).ok_or_else(|| format!("unregistered {name}"))?;
+    let definition = cache.get_by_index(index).ok_or("missing movement definition")?;
+    let handled = net.udp.net.rpc_router.dispatch(
+        class,
+        &RpcContext {
+            connection_id: PLAYER,
+            actor_guid: player.character,
+            target_guid: if running {
+                NetworkGuid::INVALID
+            } else {
+                player.movement_component
+            },
+        },
+        &DecodedRpc {
+            function_name: name.to_owned(),
+            field_net_index: index,
+            reliable: definition.is_reliable(),
+            direction: RpcDirection::Server,
+            args,
+        },
+    )?;
+    if !handled {
+        return Err(format!("unrouted {name}"));
+    }
+    // Inspect without draining or editing the production queue.
+    let queue = net.rpc_queue.lock().unwrap();
+    if running {
+        return match queue.front() {
+            Some(PendingRpc::ServerSetRunning {
+                connection_id: PLAYER,
+                actor_guid,
+                ..
+            }) if *actor_guid == player.character && queue.len() == 1 => Ok(()),
+            _ => Err("missing sprint route".into()),
+        };
+    }
+    for rpc in queue.iter() {
+        let m = match rpc {
+            PendingRpc::ServerMove {
+                connection_id: PLAYER,
+                actor_guid,
+                input,
+            } if *actor_guid == player.character => *input,
+            PendingRpc::ServerMoveOld {
+                connection_id: PLAYER,
+                actor_guid,
+                input,
+            } if *actor_guid == player.character => {
+                // The old input has no view field. Report only its wire fields.
+                let a = input.old_accel;
+                println!(
+                    "sample [{},{},{},{},{},null,0,0,0,null]",
+                    input.old_timestamp, a.x, a.y, a.z, input.old_move_flags.0
+                );
+                continue;
+            }
+            _ => return Err("unexpected movement route".into()),
+        };
+        let a = m.in_accel;
+        let l = m.client_loc;
+        let loc = if l == ark_movement::SKIP_CLIENT_ERROR_CHECK_LOC {
+            "null".to_owned()
+        } else {
+            format!("[{},{},{}]", l.x, l.y, l.z)
+        };
+        println!(
+            "sample [{},{},{},{},{},{},{},{},{},{}]",
+            m.timestamp,
+            a.x,
+            a.y,
+            a.z,
+            m.compressed_flags.0,
+            m.view,
+            m.client_roll,
+            m.client_movement_base.unwrap_or(0),
+            m.client_movement_mode,
+            loc
+        );
+    }
+    Ok(())
+}

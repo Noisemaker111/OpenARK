@@ -274,53 +274,40 @@ export interface Registrations {
 
 const EMPTY_CLOSURE_RE = /\|\s*(?:_ctx|_)\s*,\s*(?:_args|_)\s*\|\s*Ok\(\s*\(\s*\)\s*\)/;
 
-/**
- * Parse `rpc_router.register(...)` call sites: literal-name registrations,
- * class-variable registrations (name still literal), and `for x in [...]`
- * loop registrations whose closure is the empty `Ok(())` noop.
- */
+// Read only the registration's second argument. Names mentioned in an
+// unrelated closure, or another loop using the same variable, are not routes.
+function* registrationCalls(src: string) {
+  const loops: {start:number; end:number; variable:string; names:string[]}[] = [];
+  for (const m of src.matchAll(/for\s+(?:\((\w+),[^)]*\)|(\w+))\s+in\s*\[([^\]]*)\]\s*\{/g)) {
+    const start = m.index + m[0].length - 1;
+    const body = extractBalanced(src, start);
+    if (!body) continue;
+    const names = [...m[3].matchAll(/(?:^|,)\s*\(?\s*"(Server\w+)"/g)].map(q => q[1]);
+    loops.push({start, end:start+body.length, variable:m[1] ?? m[2], names});
+  }
+  for (const m of src.matchAll(/\.register\s*\(/g)) {
+    const call = extractBalanced(src, m.index + m[0].length - 1, "(", ")");
+    if (!call) continue;
+    const arg = /^\(\s*[^,]+,\s*(?:"(Server\w+)"|(\w+))\s*,/.exec(call);
+    if (!arg) continue;
+    const names = arg[1] ? [arg[1]] : loops.findLast(l =>
+      l.variable === arg[2] && l.start < m.index && m.index < l.end)?.names ?? [];
+    for (const name of names) yield {name, call};
+  }
+}
+
 export function extractRegistrations(src: string): Registrations {
   const real = new Set<string>();
   const noop = new Set<string>();
   const bodies = new Map<string, string>();
-
-  // Loop arrays: `for VAR in [ "A", "B" ] { ...register(..., VAR, ...)`
-  const loopArrays = new Map<string, string[]>();
-  for (const m of src.matchAll(/for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s*\[([^\]]*)\]\s*\{/g)) {
-    const names = [...m[2].matchAll(/"([A-Za-z0-9_]+)"/g)].map((q) => q[1] as string);
-    if (names.length) loopArrays.set(m[1] as string, names);
-  }
-
-  for (const m of src.matchAll(/\.register\s*\(/g)) {
-    const openParen = src.indexOf("(", (m.index ?? 0));
-    const call = extractBalanced(src, openParen, "(", ")");
-    if (!call) continue;
-    const literals = [...call.matchAll(/"([A-Za-z0-9_]+)"/g)].map((q) => q[1] as string);
-    const serverName = literals.find((l) => l.startsWith("Server"));
-    const isNoop = EMPTY_CLOSURE_RE.test(call);
-    if (serverName) {
-      if (isNoop) noop.add(serverName);
-      else {
-        real.add(serverName);
-        if (!bodies.has(serverName)) bodies.set(serverName, call);
-      }
-      continue;
-    }
-    // Variable-name registration: second argument is a loop variable.
-    for (const [varName, names] of loopArrays) {
-      if (new RegExp(`\\b${varName}\\b`).test(call)) {
-        for (const n of names) {
-          if (isNoop) noop.add(n);
-          else {
-            real.add(n);
-            if (!bodies.has(n)) bodies.set(n, call);
-          }
-        }
-      }
+  for (const {name, call} of registrationCalls(src)) {
+    if (EMPTY_CLOSURE_RE.test(call)) noop.add(name);
+    else {
+      real.add(name);
+      if (!bodies.has(name)) bodies.set(name, call);
     }
   }
-  // A real typed route wins over a shadow noop registration for the same name
-  // (e.g. `ServerSetRunning` is real on ShooterCharacter, noop-only on dinos).
+  // Name-level inventory only. Class-specific shadows need dispatch tests.
   for (const n of real) noop.delete(n);
   return { real, noop, bodies };
 }
@@ -467,22 +454,16 @@ export function extractWorldToolsRuntime(runtimeSrc: string): WorldToolsRuntime 
 export function extractPendingRpcLiveNames(netBridgeSrc: string, runtimeSrc: string): Set<string> {
   // name -> variants whose registration reads args
   const byName = new Map<string, Set<string>>();
-  for (const m of netBridgeSrc.matchAll(/\.register\s*\(/g)) {
-    const openParen = netBridgeSrc.indexOf("(", m.index ?? 0);
-    const call = extractBalanced(netBridgeSrc, openParen, "(", ")") ?? "";
+  for (const {name, call} of registrationCalls(netBridgeSrc)) {
     const variants = [...call.matchAll(/PendingRpc::([A-Za-z0-9_]+)/g)]
       .map((m) => m[1] as string)
       .filter((v) => v !== "StockServerRpc");
     if (!variants.length) continue;
-    const usesArgs = /\bargs\.(?:first|get|iter|len)\b|\bargs\[|match\s+args/.test(call);
+    const usesArgs = /\bargs\.(?:first|get|iter|len)\b|\bargs\[|match\s+args|match\s*\([^)]*\bargs\b|\]\s*=\s*args\b/.test(call);
     if (!usesArgs) continue;
-    for (const q of call.matchAll(/"([A-Za-z0-9_]+)"/g)) {
-      const n = q[1] as string;
-      if (!n.startsWith("Server")) continue;
-      const set = byName.get(n) ?? new Set<string>();
-      for (const v of variants) set.add(v);
-      byName.set(n, set);
-    }
+    const set = byName.get(name) ?? new Set<string>();
+    for (const v of variants) set.add(v);
+    byName.set(name, set);
   }
   if (!byName.size) return new Set();
   // variant -> runtime arm body emits outbound?
@@ -1171,7 +1152,11 @@ export function buildLedger(opts: { usePdb?: boolean } = {}): Ledger {
   const genFields = parseGenFields(genSrc, replicatedSrc);
   const serverFiles = readRsDir(SERVER_SRC);
   const netFiles = readRsDir(SERVER_NET_SRC);
-  const netBridgeSrc = serverFiles.find((f) => f.file.endsWith("net_bridge.rs"))?.text ?? "";
+  const bridge = serverFiles.find(f => f.file.endsWith("net_bridge.rs"))?.text ?? "";
+  const modules = [...bridge.matchAll(/^mod (\w+);/gm)]
+    .filter(m => bridge.includes(m[1] + "::register("))
+    .map(m => readFileSync(join(SERVER_SRC, "net_bridge", m[1] + ".rs"), "utf8"));
+  const netBridgeSrc = [bridge, ...modules].join("\n");
   const runtimeSrc = serverFiles.find((f) => f.file.endsWith("runtime.rs"))?.text ?? "";
 
   const pdb = opts.usePdb === false ? null : scanPdbDenominator();

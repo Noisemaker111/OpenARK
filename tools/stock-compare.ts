@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { saveFingerprint, detectContentDir, readState, scratchDir, type LoopState } from "./rust-loop.ts";
 import { verifiedClonePort } from "./accept/identity.ts";
 
+import { offlineMovement } from "./offline-movement.ts";
 import { offlineEffects } from "./offline-effects.ts";
 const root = resolve(import.meta.dir, "..");
 const usage = "openark stock-compare fixture <capture> <starting-save> <config-bundle> <server-build> <scenario> <new-manifest>\nopenark stock-compare --stock <trace.jsonl> (--repeat <second-stock.jsonl> [--fixture-a <manifest> --fixture-b <manifest>] | --rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port> | --clone <backup.ark> [--fixture-a <manifest>] [--map TheIsland]) [--out <directory>] [--rig3]\nopenark stock-compare review <run-dir> [--against <baseline-dir>] [--focus <text>] [--json]";
@@ -454,10 +455,13 @@ export function repeatGaps(a:Trace,b:Trace, manifests?:[Fixture,Fixture], hashes
 }
 
 export function main(args: string[]) {
-  if (args.includes("--help")) { console.log(usage + "\nopenark stock-compare effects <stock.decoded.jsonl>"); return 0; }
-  if (args[0] === "effects") {
-    if (args.length !== 2) throw Error("openark stock-compare effects <stock.decoded.jsonl>");
-    return offlineEffects(args[1]);
+  const offlineUsage = "openark stock-compare effects <stock.decoded.jsonl>\nopenark stock-compare movement <stock.decoded.jsonl> [--physics <Content-directory-or-physnav.bin>]";
+  if (args.includes("--help")) { console.log(usage + "\n" + offlineUsage); return 0; }
+  if (args[0] === "effects" || args[0] === "movement") {
+    if (args[0] === "movement" && args.length === 4 && args[2] === "--physics" && args[3])
+      return offlineMovement(args[1], args[3]);
+    if (args.length !== 2) throw Error(offlineUsage);
+    return args[0] === "movement" ? offlineMovement(args[1]) : offlineEffects(args[1]);
   }
   if (args[0] === "review") return review(args.slice(1));
   if (args[0] === "fixture") {

@@ -10,6 +10,9 @@ use ark_server_net::wire_proxy::{DecodeStats, PassiveDecoder, WireDir};
 use ark_world::World;
 use std::io::{self, BufRead};
 
+#[path = "offline_effects/movement.rs"]
+mod movement;
+
 const PLAYER: u32 = 1;
 const STEAM_ID: u64 = 76561198000015201;
 
@@ -27,6 +30,18 @@ fn main() -> Result<(), String> {
         "--save-file",
         save.to_str().ok_or("invalid scratch path")?,
     ])?;
+    // A local Content directory builds TheIsland collision data with the
+    // production loader. Keep all settings, saves and cache writes isolated.
+    if let Some(content) = std::env::args_os()
+        .nth(1)
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
+    {
+        config.no_physics_submaps = false;
+        config.content_dir = Some(content);
+        config.config_dir = Some(save.parent().unwrap().join("config"));
+        config.save_out = Some(save.with_file_name("out.ark"));
+    }
     config.game_port = 0;
     config.query_port = 0;
     config.rcon_enabled = false;
@@ -76,9 +91,35 @@ fn main() -> Result<(), String> {
     };
     flush(&mut server, 0);
     let mut seeded = std::collections::HashSet::new();
+    let mut previous = 0;
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         let fields: Vec<_> = line.split_ascii_whitespace().collect();
+        if let ["spawn", values @ ..] = fields.as_slice() {
+            movement::spawn(&mut server, values)?;
+            continue;
+        }
+        if let [
+            time,
+            "ServerMove" | "ServerMoveDual" | "ServerMoveOld" | "ServerSetRunning",
+            ..,
+        ] = fields.as_slice()
+        {
+            let time: u64 = time.parse().map_err(|_| "bad timestamp")?;
+            let before = server.gameplay.players[&PLAYER].server_moves_processed;
+            movement::route(&mut server, &fields, time.checked_sub(previous).ok_or("move order")?)?;
+            server.debug_drain_rpcs(time as f64 / 1000.0)?;
+            if fields[1] == "ServerSetRunning" {
+                println!("running {}", server.gameplay.players[&PLAYER].is_running);
+            }
+            println!(
+                "processed {}",
+                server.gameplay.players[&PLAYER].server_moves_processed - before
+            );
+            flush(&mut server, time);
+            previous = time;
+            continue;
+        }
         let [time, rpc, lo, hi, path] = fields.as_slice() else {
             return Err("bad replay row".into());
         };

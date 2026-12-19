@@ -14,7 +14,7 @@ type Request = { line: number; ms: number; name: string; id: string; path: strin
 type Effect = { weapon: string | null; item?: string; owner?: boolean; pawn?: boolean; instigator?: boolean; sameTeam?: boolean };
 type Step = { input: Request; effects: Effect[] };
 
-function objectId(s: unknown) {
+export function objectId(s: unknown) {
   if (typeof s !== "string" || !/^guid:\d+$/.test(s)) throw Error("Unresolved object reference");
   const id = Number(s.slice(5));
   if (id > 0xffffffff) throw Error("Invalid object reference");
@@ -182,10 +182,9 @@ export function compareEffects(steps: Step[], observed: Effect[][]) {
     isDeepStrictEqual(effects, observed[i]) ? [] : [{ line: input.line, expected: effects, actual: observed[i] }]);
 }
 
-export function offlineEffects(file: string) {
-  const start = performance.now();
-  const text = readFileSync(resolve(root, file), "utf8");
-  const { inputs, steps, skippedInputs, undecoded } = extractEffects(text);
+// Use files in per-run scratch space for both directions. A long movement
+// stream can fill the Windows output pipe before the writer finishes stdin.
+export function runOffline(text: string, rows: string, start: number, physics?: string) {
   const base = join(root, "target", "offline-effects");
   mkdirSync(base, {recursive: true});
   const dir = mkdtempSync(join(base, "run-"));
@@ -203,21 +202,34 @@ export function offlineEffects(file: string) {
   const scratch = join(dir, "scratch");
   mkdirSync(scratch);
   const replayStart = performance.now();
-  const rows = steps.map(({input: r}) => [r.ms, r.name, r.id, r.path].join(" ")).join("\n");
-  const replay = Bun.spawnSync([binary], {cwd: scratch, stdin: Buffer.from(rows + "\n"), stdout: "pipe",
-    stderr: "pipe", timeout: 30000, env: {...process.env, OPENARK_NO_STEAM_MASTER: "1"}});
+  const stdin = join(scratch, "inputs.txt");
+  const stdout = join(dir, "rust.txt");
+  writeFileSync(stdin, rows + "\n");
+  const replay = Bun.spawnSync(physics ? [binary, physics] : [binary], {cwd: scratch, stdin: Bun.file(stdin), stdout: Bun.file(stdout),
+    stderr: "pipe", timeout: physics ? 180000 : 30000, env: {...process.env, OPENARK_NO_STEAM_MASTER: "1",
+      OPENARK_PHYSICS_CACHE_DIR: join(base,"physics")}});
   const end = performance.now();
   rmSync(scratch, {recursive:true, force:true});
-  writeFileSync(join(dir, "rust.txt"), replay.stdout);
   if (replay.exitCode !== 0) throw Error("Rust replay failed: " + replay.stderr.toString().slice(-500));
-  const observed = decodeReplay(replay.stdout.toString(), steps);
-  const differences = compareEffects(steps, observed);
   const digest = (data: string | Buffer) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
+  return { dir, output: readFileSync(stdout, "utf8"), evidence: {
+    capture: digest(text), adapter: digest(readFileSync(binary)),
+    timesMs: { extract: buildStart-start, build: replayStart-buildStart, replay: end-replayStart },
+  }};
+}
+
+export function offlineEffects(file: string) {
+  const start = performance.now();
+  const text = readFileSync(resolve(root, file), "utf8");
+  const { inputs, steps, skippedInputs, undecoded } = extractEffects(text);
+  const rows = steps.map(({input: r}) => [r.ms, r.name, r.id, r.path].join(" ")).join("\n");
+  const {dir, output, evidence} = runOffline(text, rows, start);
+  const observed = decodeReplay(output, steps);
+  const differences = compareEffects(steps, observed);
   const report = {
     scope: "Weapon references, owner, instigator, pawn, team and item identity only. Partial replay, no world parity claim.",
-    status: differences.length ? "different" : "observed-match", capture: digest(text), adapter: digest(readFileSync(binary)),
+    ...evidence, status: differences.length ? "different" : "observed-match",
     inputs, skippedInputs, undecoded, steps, observed, differences,
-    timesMs: { extract: buildStart-start, build: replayStart-buildStart, replay: end-replayStart },
   };
   writeFileSync(join(dir, "report.json"), JSON.stringify(report,null,2)+"\n");
   console.log(report.status, differences.length, "different of", steps.length, "weapon actions.", report.scope);

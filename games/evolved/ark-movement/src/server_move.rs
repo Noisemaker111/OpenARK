@@ -117,6 +117,40 @@ pub struct ServerMoveOldInput {
     pub old_move_flags: CompressedFlags,
 }
 
+impl ServerMoveDualInput {
+    /// First call from ServerMoveDual_Implementation (0x1424d8e30).
+    /// The pending sample contributes movement but carries no position check.
+    pub fn pending_move(self) -> ServerMoveInput {
+        ServerMoveInput {
+            timestamp: self.time_stamp0,
+            in_accel: self.in_accel0,
+            client_loc: SKIP_CLIENT_ERROR_CHECK_LOC,
+            compressed_flags: self.pending_flags,
+            client_roll: self.current.client_roll,
+            view: self.view0,
+            client_movement_base: self.current.client_movement_base,
+            client_movement_mode: self.current.client_movement_mode,
+        }
+    }
+}
+
+impl ServerMoveOldInput {
+    /// ServerMoveOld_Implementation (0x1424d7410) uses the current rotation
+    /// at execution time and does not report a new client location.
+    pub fn into_move(self, current_view: u32) -> ServerMoveInput {
+        ServerMoveInput {
+            timestamp: self.old_timestamp,
+            in_accel: self.old_accel,
+            client_loc: SKIP_CLIENT_ERROR_CHECK_LOC,
+            compressed_flags: self.old_move_flags,
+            client_roll: 0,
+            view: current_view,
+            client_movement_base: None,
+            client_movement_mode: 0,
+        }
+    }
+}
+
 /// Server-to-client response queued by `ServerMoveHandleClientError` (`FClientAdjustment`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ClientAdjustment {
@@ -492,16 +526,7 @@ impl CharacterMovement {
         net_config: &NetworkConfig,
         world: &Q,
     ) -> ReconcileOutcome {
-        let old_move = ServerMoveInput {
-            timestamp: dual.time_stamp0,
-            in_accel: dual.in_accel0,
-            client_loc: SKIP_CLIENT_ERROR_CHECK_LOC,
-            compressed_flags: dual.pending_flags,
-            client_roll: dual.current.client_roll,
-            view: dual.view0,
-            client_movement_base: dual.current.client_movement_base,
-            client_movement_mode: dual.current.client_movement_mode,
-        };
+        let old_move = dual.pending_move();
         let _ = self.server_move(
             old_move,
             server_now_secs,
@@ -531,16 +556,7 @@ impl CharacterMovement {
         net_config: &NetworkConfig,
         world: &Q,
     ) -> ReconcileOutcome {
-        let move_in = ServerMoveInput {
-            timestamp: old.old_timestamp,
-            in_accel: old.old_accel,
-            client_loc: SKIP_CLIENT_ERROR_CHECK_LOC,
-            compressed_flags: old.old_move_flags,
-            client_roll: 0,
-            view: self.rotation.to_packed_view(),
-            client_movement_base: None,
-            client_movement_mode: 0,
-        };
+        let move_in = old.into_move(self.rotation.to_packed_view());
         self.server_move(
             move_in,
             server_now_secs,
