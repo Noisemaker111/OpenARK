@@ -170,9 +170,22 @@ fn main() -> Result<(), String> {
         }
         let (requests, actions) = input.split_once("\nweapons\n").unwrap_or((&input, ""));
         let mut previous = inventory::replay(&mut server, requests.lines(), &mut flush)?;
+        let mut cycle = std::time::Instant::now();
         // The joined survivor keeps the same pawn, inventory and connection.
         // No class path, weapon template or replacement stack enters this path.
         for row in actions.lines() {
+            if row == "cycle" {
+                flush_switch(&mut server, u64::MAX, &mut previous, &mut flush)?;
+                // Without world relevancy ticks this adapter only allocates
+                // channels. Never compare a wrapped channel as a fresh actor.
+                let session = &server.network.as_ref().unwrap().udp.net.clients[&PLAYER];
+                if session.channel_to_actor.contains_key(&ark_server_net::packet::MAX_CHANNELS) {
+                    return Err("replay exhausted ASE actor channels".into());
+                }
+                println!("cycle {}", cycle.elapsed().as_nanos());
+                cycle = std::time::Instant::now();
+                continue;
+            }
             let fields: Vec<_> = row.split_ascii_whitespace().collect();
             let [ms, action @ ..] = fields.as_slice() else {
                 return Err("bad restored action".into());

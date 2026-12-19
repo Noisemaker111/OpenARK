@@ -271,20 +271,21 @@ function cacheDigest(path: string) {
   } finally { closeSync(fd); }
 }
 
-export function offlineMovement(file: string, cache?: string, onReport?: (file:string) => void, prepared?:string) {
+export async function offlineMovement(file: string, cache?: string, onReport?: (file:string) => void, prepared?:string) {
   const start = performance.now();
   const text = readFileSync(resolve(import.meta.dir, "..", file), "utf8");
   const ref = movementInputs(text);
   const physics = cache ? resolve(import.meta.dir, "..", cache) : undefined;
   const geometry = !physics ? {floor:"spawn"} : statSync(physics).isDirectory()
     ? {map:"TheIsland", source:"local content directory"} : {cache:cacheDigest(physics)};
-  const {dir, binary, output, evidence} = runOffline(text, ref.rows, start, physics, prepared);
+  const {dir, binary, output, evidence} = await runOffline(text, ref.rows, start, physics, prepared);
   const rust = movementOutput(output, ref.requests);
   if (!!physics !== !!rust.bodies) throw Error("Missing or unexpected map geometry receipt");
   const diff = compareMovement(ref, rust);
-  const grouped = ref.packets && (() => {
+  let grouped;
+  if (ref.packets) {
     const {rows, evidence:packets, gaps} = ref.packets;
-    const replay = runOffline(text, rows, performance.now(), physics, binary);
+    const replay = await runOffline(text, rows, performance.now(), physics, binary);
     const result = movementOutput(replay.output, ref.requests);
     if (replay.evidence.adapter !== evidence.adapter || result.bodies !== rust.bodies ||
         !isDeepStrictEqual(result.receipts, rust.receipts)) throw Error("Movement grouping changed replay inputs");
@@ -293,10 +294,10 @@ export function offlineMovement(file: string, cache?: string, onReport?: (file:s
     const unconfirmed = packets.filter(p=>p.receipt === undefined).length;
     console.log("First packet receipt grouping:", deferred, "deferred,", unconfirmed, "unconfirmed,",
       gaps, "packet sequence gaps,", comparison.replyDifferences.length, "timestamps differ.");
-    return {scope:"Diagnostic only. Shared first packet receipt is not proof of a shared server tick.",
+    grouped = {scope:"Diagnostic only. Shared first packet receipt is not proof of a shared server tick.",
       packets, gaps, deferred, unconfirmed, dir:replay.dir, timesMs:replay.evidence.timesMs,
       replies:result.replies, ...comparison};
-  })();
+  }
   const different = diff.inputDifferences.length > 0 || !diff.repliesMatch;
   const report = {
     totalMs: performance.now()-start,

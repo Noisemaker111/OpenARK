@@ -1,6 +1,7 @@
 import {expect,test} from "bun:test";
 import {inventoryReference,compareInventory,attachPrefixes} from "./offline-inventory.ts";
 import {checkpointSequence,compareRejoin,compareRestoredWeapons,weaponSequence} from "./offline-restored-weapons.ts";
+import {repeatSequence} from "./survivor-bench.ts";
 
 const inline = "08000000110000005072696d616c496e76656e746f72793100";
 function row(name:string, args: Record<string,unknown>, detail = "") {
@@ -89,6 +90,29 @@ test("restored switches require the specific item delivered to the survivor befo
   expect(compareRestoredWeapons(full,zeroReserve).differences).toHaveLength(2);
   expect(compareRestoredWeapons(full,output.replace(events(picked),events(fists))).initialMatch).toBe(false);
   expect(()=>compareRestoredWeapons(full,output.replace("end 51","end 52"))).toThrow();
+
+  expect(()=>repeatSequence(ref,2)).toThrow("original weapon");
+  expect(()=>repeatSequence(full,2)).toThrow("inventory closed");
+  const closed=weaponSequence([...picked,...inputs,...received,holster,...fists,use,...picked]
+    .map(e=>JSON.stringify({t_ms:100,...e})).join("\n"));
+  expect(()=>repeatSequence(closed,0)).toThrow();
+  const twice=repeatSequence(closed,2);
+  expect(twice.rows).toEndWith("51 holster\n201 4 5\ncycle\n1252 holster\n1402 4 5\ncycle");
+  const batch=["pawn 8",events(picked),"end 0",replay(received),
+    events(fists),"end 51",events(picked),"end 201","cycle 1000",
+    events(fists),"end 1252",events(picked),"end 1402","cycle 2000"].join("\n");
+  const repeated=(s:string)=>compareRestoredWeapons(twice,s,closed.actions.length);
+  expect(repeated(batch).status).toBe("observed-match");
+  expect(repeated(batch).cyclesMs).toEqual([0.001,0.002]);
+  expect(()=>repeated(batch.replace("cycle 2000",""))).toThrow();
+  expect(()=>repeated(batch.replace("cycle 1000","cycle 1000\ncycle 1000"))).toThrow();
+  expect(()=>repeated(batch.replace("end 201\ncycle 1000","cycle 1000\nend 201"))).toThrow();
+  const last=batch.lastIndexOf('"AssociatedItemNetInfo"');
+  for (const wrong of ['"AssociatedItemNetInfo":[4,5],"CurrentAmmoInClip":0','"AssociatedItemNetInfo":[6,7]']) {
+    const changed=batch.slice(0,last)+batch.slice(last).replace('"AssociatedItemNetInfo":[4,5]',wrong);
+    expect(repeated(changed).status).toBe("different");
+    expect(repeated(changed).differences).toHaveLength(1);
+  }
 });
 
 test("resolve the owning pawn even when the request predates the GUID export", () => {

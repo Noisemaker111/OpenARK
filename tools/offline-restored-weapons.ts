@@ -57,7 +57,7 @@ export function weaponSequence(text:string) {
   return {inventory,steps,rows,baseline:effects.baseline,actions,viewing,timeline};
 }
 
-export function compareRestoredWeapons(ref:ReturnType<typeof weaponSequence>, output:string) {
+export function compareRestoredWeapons(ref:ReturnType<typeof weaponSequence>, output:string, cycleSize?:number) {
   const parts = output.split(/^drained\r?$/m);
   if (parts.length !== 2) throw Error("Missing or repeated inventory drain");
   const [before,after] = parts;
@@ -75,7 +75,7 @@ export function compareRestoredWeapons(ref:ReturnType<typeof weaponSequence>, ou
   const pawn = Number(/^pawn (\d+)\r?$/m.exec(before)?.[1]);
   const viewing:boolean[] = [];
   const timeline:{change:string;ms?:number}[] = [];
-  const {lines:replies,timers}=actionWindows(after,ref.actions);
+  const {lines:replies,timers,cyclesMs}=actionWindows(after,ref.actions,cycleSize);
   for (const line of replies) {
     if (line.startsWith("event ")) {
       const e = JSON.parse(line.slice(6));
@@ -94,7 +94,7 @@ export function compareRestoredWeapons(ref:ReturnType<typeof weaponSequence>, ou
   const differences = compareEffects(ref.steps,observed);
   const status = !initialMatch || !viewingMatch || !orderMatch || differences.length || missing.length ? "different"
     : snapshot.problems.length || snapshot.unreadable.rust ? "incomplete" : "observed-match";
-  return {status,initialMatch,initial,expectedInitial:ref.baseline,viewingMatch,viewing,expectedViewing:ref.viewing,
+  return {status,cyclesMs,initialMatch,initial,expectedInitial:ref.baseline,viewingMatch,viewing,expectedViewing:ref.viewing,
     orderMatch,timeline,expectedTimeline:ref.timeline,timers,observed,differences,missing,
     delivered:snapshot.delivered,problems:snapshot.problems};
 }
@@ -139,12 +139,12 @@ export function checkpointSequence(ref:ReturnType<typeof weaponSequence>, stop:C
   return {...ref,steps,actions,viewing,rows,timeline};
 }
 
-export function restoredWeapons(args:string[], publish:(path:string)=>void, binary?:string, rejoin?:Checkpoint) {
+export async function restoredWeapons(args:string[], publish:(path:string)=>void, binary?:string, rejoin?:Checkpoint) {
   const start = performance.now();
   const {text,fixture} = restoreInputs(args,"inventory");
   const full = weaponSequence(text);
   const ref = rejoin ? checkpointSequence(full,rejoin) : full;
-  const {dir,output,evidence,restart} = runOffline(text,ref.rows,start,{...fixture,mods:ref.inventory.mods,
+  const {dir,output,evidence,restart} = await runOffline(text,ref.rows,start,{...fixture,mods:ref.inventory.mods,
     rejoinRequests:rejoin ? ref.rows.split("\nweapons\n")[0] : undefined},binary);
   const result = compareRestoredWeapons(ref,output);
   const path = join(dir,"report.json");

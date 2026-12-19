@@ -172,13 +172,21 @@ export function extractEffects(text: string, restored = false) {
 // Timers complete between requests. Keep the original receipts, then
 // associate each timed change with its pending selection, even if a view
 // request arrived in between. No reference response time enters the replay.
-export function actionWindows(text:string, actions:{ms:number;command:string}[]) {
-  const lines:string[] = [], timers:number[] = [];
+export function actionWindows(text:string, actions:{ms:number;command:string}[], cycleSize?:number) {
+  const lines:string[] = [], timers:number[] = [], cyclesMs:number[] = [];
   let pending:number|undefined, timer:number|undefined, next=0, previous=0;
   let batch:string[] = [];
   for (const line of text.trim().split(/\r?\n/)) {
     if (!line) continue;
-    if (line.startsWith("timer ")) {
+    if (line.startsWith("cycle ")) {
+      const ns=Number(line.slice(6));
+      if (!cycleSize || batch.length || timer!==undefined || pending===undefined ||
+          next!==(cyclesMs.length+1)*cycleSize || !/^cycle \d+$/.test(line) || !Number.isSafeInteger(ns) || ns<=0)
+        throw Error("Unexpected cycle receipt");
+      lines.push("end "+pending);
+      pending=undefined;
+      cyclesMs.push(ns/1e6);
+    } else if (line.startsWith("timer ")) {
       if (batch.length || timer!==undefined || pending===undefined || !/^timer \d+$/.test(line))
         throw Error("Unexpected switch timer");
       timer=Number(line.slice(6));
@@ -203,10 +211,11 @@ export function actionWindows(text:string, actions:{ms:number;command:string}[])
     } else if (line.startsWith("event ")) batch.push(line);
     else throw Error("Unexpected action output");
   }
-  if (next!==actions.length || batch.length || timer!==undefined || pending===undefined)
+  if (next!==actions.length || batch.length || timer!==undefined ||
+      (cycleSize ? cyclesMs.length*cycleSize!==next || pending!==undefined : pending===undefined))
     throw Error("Missing action receipt");
-  lines.push("end "+pending);
-  return {lines,timers};
+  if (pending!==undefined) lines.push("end "+pending);
+  return {lines,timers,cyclesMs};
 }
 
 export function decodeReplay(output: string, steps: Step[], restoredBaseline?: Effect[]) {
@@ -269,7 +278,7 @@ export function buildOffline(dir:string): string {
 export const fingerprintAdapter = (file:string) =>
   new Bun.CryptoHasher("sha256").update(readFileSync(file)).digest("hex");
 
-export function runOffline(text: string, rows: string, start: number, source?: string | Fixture, prepared?:string) {
+export async function runOffline(text: string, rows: string, start: number, source?: string | Fixture, prepared?:string) {
   const inventory = typeof source === "object" ? source : undefined;
   const physics = typeof source === "string" ? source : undefined;
   const base = join(root, "target", "offline-effects");
@@ -283,6 +292,7 @@ export function runOffline(text: string, rows: string, start: number, source?: s
   const replayStart = performance.now();
   const stdin = join(scratch, "inputs.txt");
   const stdout = join(dir, "rust.txt");
+  const resources:{cpuMs:number;peakBytes:number}[]=[];
   let restart: {output:string; save:string; profile:string; ms:number} | undefined;
   try {
     if (inventory) {
@@ -292,14 +302,17 @@ export function runOffline(text: string, rows: string, start: number, source?: s
     writeFileSync(stdin, rows + "\n");
     const cmd = inventory ? [binary,"--inventory",inventory.content,
       ...(inventory.supplement ? ["--supplement", inventory.supplement] : []), ...inventory.mods] : physics ? [binary,physics] : [binary];
-    const launch = (cwd:string, input:string, output:string, checkpoint:boolean) => {
+    const launch = async (cwd:string, input:string, output:string, checkpoint:boolean) => {
       const argv = checkpoint ? [...cmd.slice(0,3),"--checkpoint",...cmd.slice(3)] : cmd;
-      const replay = Bun.spawnSync(argv, {cwd, stdin: Bun.file(input), stdout: Bun.file(output),
+      const replay = Bun.spawn(argv, {cwd, stdin: Bun.file(input), stdout: Bun.file(output),
         stderr:"pipe", timeout: physics || inventory ? 180000 : 30000, env: {...process.env, OPENARK_NO_STEAM_MASTER:"1",
           OPENARK_PHYSICS_CACHE_DIR:join(base,"physics")}});
-      if (replay.exitCode !== 0) throw Error("Rust replay failed: " + replay.stderr.toString().slice(-500));
+      const [code,stderr]=await Promise.all([replay.exited,new Response(replay.stderr).text()]);
+      if (code !== 0) throw Error("Rust replay failed: " + stderr.slice(-500));
+      const usage=replay.resourceUsage();
+      if (usage) resources.push({cpuMs:Number(usage.cpuTime.total)/1000,peakBytes:usage.maxRSS});
     };
-    launch(scratch,stdin,stdout,!!inventory?.rejoinRequests);
+    await launch(scratch,stdin,stdout,!!inventory?.rejoinRequests);
     if (inventory?.rejoinRequests) {
       // Fresh process, fresh session. Only the server's published files and
       // the inventory requests travel across this boundary.
@@ -311,7 +324,7 @@ export function runOffline(text: string, rows: string, start: number, source?: s
       const output = join(dir,"rejoin.txt");
       writeFileSync(stdin, inventory.rejoinRequests+"\n");
       const then = performance.now();
-      launch(cwd,stdin,output,false);
+      await launch(cwd,stdin,output,false);
       restart = {save,profile,ms:performance.now()-then,output:readFileSync(output,"utf8")};
     }
   } finally {
@@ -324,17 +337,17 @@ export function runOffline(text: string, rows: string, start: number, source?: s
   return { dir, binary, output, restart, evidence: {
     responseHash:digest(output), rejoinHash:restart && digest(restart.output),
     ...(inventory ? {save:digest(inventory.save), profile:digest(inventory.profile)} : {}),
-    capture: digest(text), adapter,
+    capture: digest(text), adapter, resources,
     timesMs: { extract: buildStart-start, build: replayStart-buildStart, replay: end-replayStart },
   }};
 }
 
-export function offlineEffects(file: string, onReport?: (file:string) => void, prepared?:string) {
+export async function offlineEffects(file: string, onReport?: (file:string) => void, prepared?:string) {
   const start = performance.now();
   const text = readFileSync(resolve(root, file), "utf8");
   const { inputs, steps, skippedInputs, undecoded } = extractEffects(text);
   const rows = steps.map(({input: r}) => [r.ms, r.name, r.id, r.path].join(" ")).join("\n");
-  const {dir, output, evidence} = runOffline(text, rows, start, undefined, prepared);
+  const {dir, output, evidence} = await runOffline(text, rows, start, undefined, prepared);
   const observed = decodeReplay(output, steps);
   const differences = compareEffects(steps, observed);
   const report = {

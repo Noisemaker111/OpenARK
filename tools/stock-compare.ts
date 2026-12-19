@@ -462,7 +462,7 @@ export function repeatGaps(a:Trace,b:Trace, manifests?:[Fixture,Fixture], hashes
 export function main(args: string[]) {
   const offlineUsage = suiteUsage + "\n" + "openark stock-compare inventory|world <stock.decoded.jsonl> --save <world.ark> [--profile <survivor.arkprofile>] [--content <Content-directory>] [--supplement <missing-base-packages>]\nopenark stock-compare effects <stock.decoded.jsonl>\nopenark stock-compare movement <stock.decoded.jsonl> [--physics <Content-directory-or-physnav.bin>]";
   if (args.includes("--help")) { console.log(usage + "\n" + offlineUsage + "\n" + survivorUsage); return 0; }
-  if (args[0] === "pin" || args[0] === "loop") return survivorLoop(args);
+  if (["pin","loop","bench"].includes(args[0])) return survivorLoop(args);
   if (args[0] === "recheck") {
     if (args.length !== 2) throw Error(survivorUsage);
     const result=recheckSuite(resolve(root,args[1]));
@@ -679,6 +679,6 @@ function compareRun(buildMs:number, stockPath:string, candidate:string | undefin
 }
 
 if (import.meta.main) {
-  try { process.exit(main(process.argv.slice(2))); }
+  try { process.exit(await main(process.argv.slice(2))); }
   catch (e) { console.error((e as Error).message); process.exitCode = 2; }
 }

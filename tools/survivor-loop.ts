@@ -3,13 +3,14 @@
 import {mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync} from "node:fs";
 import {dirname, join, resolve} from "node:path";
 import {isDeepStrictEqual} from "node:util";
-import {offlineSuite, recordedPackets} from "./offline-suite.ts";
+import {decodeRecording, offlineSuite, recordedPackets} from "./offline-suite.ts";
+import {bench} from "./survivor-bench.ts";
 import {recheckSuite} from "./offline-recheck.ts";
 import {detectContentDir} from "./rust-loop.ts";
 
 const root = resolve(import.meta.dir,"..");
 const base = join(root,"target","survivor-loop");
-export const survivorUsage = "openark stock-compare pin <name> <raw.jsonl> --save <world.ark> --physics <physnav.bin> [--profile <file>] [--content <dir>] [--supplement <dir>]\nopenark stock-compare loop [name ...]\nopenark stock-compare recheck <suite-report.json>";
+export const survivorUsage = "openark stock-compare pin <name> <raw.jsonl> --save <world.ark> --physics <physnav.bin> [--profile <file>] [--content <dir>] [--supplement <dir>]\nopenark stock-compare loop [name ...]\nopenark stock-compare bench <name> [cycles=1000]\nopenark stock-compare recheck <suite-report.json>";
 
 function caseName(id:string) {
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) throw Error(survivorUsage);
@@ -112,13 +113,19 @@ export function capturePlan(text:string, travel?:{distinctReportedLocations:numb
     unverified:["continuous world clock","AI and taming","mounted travel","second player","original server restart"]};
 }
 
-function replay(id:string, dir:string) {
+function pinned(id:string, dir:string) {
   const {paths:p,hashes}=JSON.parse(readFileSync(join(dir,caseName(id)),"utf8")) as {paths:Paths;hashes:ReturnType<typeof fingerprints>};
   const verify=()=>{if (!isDeepStrictEqual(hashes,fingerprints(p))) throw Error("Pinned input changed for "+id);};
   verify();
+  const options=["--save",p.save,"--profile",p.profile,"--content",p.content,
+    ...(p.supplement?["--supplement",p.supplement]:[])];
+  return {p,hashes,verify,options};
+}
+
+async function replay(id:string, dir:string) {
+  const {p,hashes,verify,options}=pinned(id,dir);
   let path="";
-  const code=offlineSuite([p.raw,"--save",p.save,"--profile",p.profile,"--physics",p.physics,"--content",p.content,
-    ...(p.supplement?["--supplement",p.supplement]:[])],file=>path=file);
+  const code=await offlineSuite([p.raw,"--physics",p.physics,...options],file=>path=file);
   verify();
   const suite=JSON.parse(readFileSync(path,"utf8"));
   if (suite.raw!==hashes.raw || (suite.save && suite.save!==hashes.save) || (suite.profile && suite.profile!==hashes.profile))
@@ -140,19 +147,29 @@ function replay(id:string, dir:string) {
   return {id,code:recheck.errors.length?2:code,path,hashes,observations,plan,recheck};
 }
 
-export function survivorLoop(args:string[]) {
+export async function survivorLoop(args:string[]) {
   const dir=join(base,"cases");
   mkdirSync(dir,{recursive:true});
   if (args[0]==="pin") return pin(dir,args[1],args[2],...args.slice(3));
+  if (args[0]==="bench") {
+    const start=performance.now();
+    const [,id,n="1000"]=args;
+    if (!id || args.length>3 || !/^[1-9]\d*$/.test(n)) throw Error(survivorUsage);
+    const {p,hashes,verify,options}=pinned(id,dir);
+    const recording=decodeRecording(p.raw,p.content);
+    if (recording.raw!==hashes.raw) throw Error("Mismatched raw recording");
+    return bench(id,Number(n),recording,options,start,verify);
+  }
   const ids=args.length>1 ? [...new Set(args.slice(1))] :
     readdirSync(dir).filter(n=>n.endsWith(".json")).sort().map(n=>n.slice(0,-5));
   const run=mkdtempSync(join(base,"run-"));
   const start=performance.now();
   const rust=headless(run);
-  const cases=ids.map(id=>{
-    try {return replay(id,dir);}
-    catch (e) {console.error(id,String(e));return {id,code:2,error:String(e)};}
-  });
+  const cases=[];
+  for (const id of ids) {
+    try {cases.push(await replay(id,dir));}
+    catch (e) {console.error(id,String(e));cases.push({id,code:2,error:String(e)});}
+  }
   if (!ids.length) console.error("No pinned recordings.",survivorUsage);
   const code=!rust.ok ? 1 : !ids.length || cases.some(c=>c.code===2) ? 2 : cases.some(c=>c.code===1) ? 1 : 0;
   const path=join(run,"report.json");

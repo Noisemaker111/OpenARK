@@ -33,22 +33,45 @@ test("only complete raw packets in both directions reach the current decoder", (
   expect(() => recordedPackets(JSON.stringify(row))).toThrow();
 });
 
-test("one blocked comparison keeps other results and mixed inputs cannot pass", () => {
+test("bounded parallel comparisons finish independently and validate in declared order",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"concurrent-checks-"));
+  try {
+    const started:string[]=[];
+    let release!:()=>void;
+    const pending=new Promise<void>(resolve=>{release=resolve;});
+    const job=(name:string,adapter:string)=>async(publish:(file:string)=>void)=>{
+      started.push(name);
+      if (name==="first") await pending;
+      if (name==="third") release();
+      const file=join(dir,name+".json");
+      writeFileSync(file,JSON.stringify({capture:"a",adapter}));
+      publish(file);
+      return 0;
+    };
+    const run=compareAll({first:job("first","b"),second:job("second","c"),third:job("third","b")},"a",2);
+    expect(started).toEqual(["first","second"]);
+    const result=await run;
+    expect(result.runs.map(r=>[r.name,r.code])).toEqual([["first",0],["second",2],["third",0]]);
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});
+
+test("one blocked comparison keeps other results and mixed inputs cannot pass", async () => {
   const dir = mkdtempSync(join(tmpdir(),"offline-suite-"));
   try {
-    const file = join(dir,"receipt.json");
+    let next=0;
     const run = (code:number,changes={}) => (publish:(path:string)=>void) => {
+      const file=join(dir,"receipt"+next+++".json");
       writeFileSync(file,JSON.stringify({capture:"a",adapter:"b",save:"c",profile:"d",...changes}));
       publish(file);
       return code;
     };
-    const result = compareAll({inventory:run(1),movement:()=>{throw Error("missing")},effects:run(0)},"a");
+    const result = await compareAll({inventory:run(1),movement:()=>{throw Error("missing")},effects:run(0)},"a");
     expect(result.code).toBe(2);
     expect(result.runs.map(r=>r.code)).toEqual([1,2,0]);
     for (const key of ["capture","adapter","save","profile"])
-      expect(compareAll({inventory:run(0),world:run(0,{[key]:"other"})},"a").code).toBe(2);
-    expect(compareAll({inventory:run(0),restoredWeapons:run(0,{profile:"other"})},"a").code).toBe(2);
-    expect(compareAll({inventory:run(0),world:run(1)},"a").code).toBe(1);
-    expect(compareAll({inventory:run(0),world:run(0)},"a").code).toBe(0);
+      expect((await compareAll({inventory:run(0),world:run(0,{[key]:"other"})},"a")).code).toBe(2);
+    expect((await compareAll({inventory:run(0),restoredWeapons:run(0,{profile:"other"})},"a")).code).toBe(2);
+    expect((await compareAll({inventory:run(0),world:run(1)},"a")).code).toBe(1);
+    expect((await compareAll({inventory:run(0),world:run(0)},"a")).code).toBe(0);
   } finally { rmSync(dir,{recursive:true,force:true}); }
 });

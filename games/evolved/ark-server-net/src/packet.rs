@@ -15,7 +15,7 @@
 
 use crate::bitstream::{BitReader, BitWriter};
 use crate::netguid::PackageMapClient;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 /// Packet sequence modulus (`0x4000`, verified at `0x025f4ce2`).
 pub const MAX_PACKET_ID: u32 = 0x4000;
@@ -502,6 +502,9 @@ pub struct NetConnection {
     queued_bunches: VecDeque<Bunch>,
     /// Active channels indexed by `ch_index`.
     channels: HashMap<u32, ChannelState>,
+    /// Only an outstanding open or reliable bunch can react to an ACK.
+    /// Keep channel history intact without revisiting every past actor on every packet.
+    awaiting_ack: BTreeSet<u32>,
     /// Separate sequence counter for unreliable partial bunches (`UNetConnection+0x100C` in
     /// `UChannel::SendBunch @ 0x02a5683e`), never colliding with per-channel `out_reliable`.
     out_unreliable_partial_seq: i32,
@@ -549,6 +552,7 @@ impl NetConnection {
             pending_acks: VecDeque::new(),
             queued_bunches: VecDeque::new(),
             channels,
+            awaiting_ack: BTreeSet::new(),
             out_unreliable_partial_seq: 0,
             sent_times: HashMap::new(),
             packet_hashes: HashMap::new(),
@@ -845,11 +849,14 @@ impl NetConnection {
     pub fn flush_net_capped(&mut self, now_secs: f64, max_packets: usize) -> Vec<(i32, Vec<u8>)> {
         // First enqueue any reliable bunches that were NAKed and need resend (in sequence order).
         let mut resends = Vec::new();
-        for ch in self.channels.values_mut() {
-            for entry in ch.out_rec.values_mut() {
-                if !entry.acked && entry.needs_resend {
-                    entry.needs_resend = false;
-                    resends.push(entry.bunch.clone());
+        // Preserve the original cross-channel packing order on loss.
+        if self.has_pending_resends() {
+            for ch in self.channels.values_mut() {
+                for entry in ch.out_rec.values_mut() {
+                    if !entry.acked && entry.needs_resend {
+                        entry.needs_resend = false;
+                        resends.push(entry.bunch.clone());
+                    }
                 }
             }
         }
@@ -911,8 +918,10 @@ impl NetConnection {
                 if let Some(ch) = self.channels.get_mut(&bunch.ch_index) {
                     if bunch.open && ch.open_packet_id.is_none() {
                         ch.open_packet_id = Some(packet_id);
+                        self.awaiting_ack.insert(bunch.ch_index);
                     }
                     if bunch.reliable {
+                        self.awaiting_ack.insert(bunch.ch_index);
                         ch.out_rec.insert(
                             bunch.ch_sequence,
                             SentReliableBunch {
@@ -1069,7 +1078,8 @@ impl NetConnection {
                 self.stats.avg_rtt_secs = self.stats.avg_rtt_secs * 0.8 + rtt * 0.2;
             }
         }
-        for ch in self.channels.values_mut() {
+        self.awaiting_ack.retain(|index| {
+            let ch = self.channels.get_mut(index).unwrap();
             if ch.open_packet_id == Some(ack_id) {
                 ch.open_acked = true;
             }
@@ -1087,13 +1097,15 @@ impl NetConnection {
                     break;
                 }
             }
-        }
+            !ch.out_rec.is_empty() || (ch.open_packet_id.is_some() && !ch.open_acked)
+        });
     }
 
     fn handle_nak(&mut self, nak_id: i32) {
         self.sent_times.remove(&nak_id);
         self.stats.packets_lost_out += 1;
-        for ch in self.channels.values_mut() {
+        for index in &self.awaiting_ack {
+            let ch = self.channels.get_mut(index).unwrap();
             for entry in ch.out_rec.values_mut() {
                 if !entry.acked && entry.packet_id == nak_id {
                     entry.needs_resend = true;
@@ -1104,17 +1116,19 @@ impl NetConnection {
 
     /// True if any reliable bunch is awaiting ACK or resend.
     pub fn has_unacked_reliable(&self) -> bool {
-        self.channels.values().any(|c| !c.out_rec.is_empty())
+        self.awaiting_ack.iter().any(|index| !self.channels[index].out_rec.is_empty())
     }
 
     /// True if outgoing bunches or NAKed reliable resends are waiting to flush (excluding passive
     /// piggyback ACKs that wait for the next outgoing control/data packet or keepalive timer).
     pub fn has_pending_data(&self) -> bool {
-        !self.queued_bunches.is_empty()
-            || self
-                .channels
-                .values()
-                .any(|ch| ch.out_rec.values().any(|e| !e.acked && e.needs_resend))
+        !self.queued_bunches.is_empty() || self.has_pending_resends()
+    }
+
+    fn has_pending_resends(&self) -> bool {
+        self.awaiting_ack
+            .iter()
+            .any(|index| self.channels[index].out_rec.values().any(|e| !e.acked && e.needs_resend))
     }
 }
 
@@ -1134,6 +1148,40 @@ mod tests {
         assert_eq!(make_relative(0, 0x3FFF, 0x4000), 0x4000);
         assert_eq!(make_relative(5, 0x3FFE, 0x4000), 0x4005);
         assert_eq!(make_relative(0x3FFE, 1, 0x4000), -2);
+    }
+
+    #[test]
+    fn ack_tracking_handles_unreliable_opens_and_reliable_gaps_without_scanning_idle_channels() {
+        let mut server = NetConnection::new();
+        for index in 1..4000 {
+            server.open_channel(index, ChannelType::Actor);
+        }
+        for index in [1, 2] {
+            let mut open = Bunch::new(index, ChannelType::Actor, index == 2, BitWriter::new());
+            open.open = true;
+            server.send_bunch(open).unwrap();
+        }
+        let first = server.flush_net(0.1)[0].0;
+        assert_eq!(server.awaiting_ack, BTreeSet::from([1, 2]));
+        server.handle_ack(first, 0.2);
+        assert!(server.awaiting_ack.is_empty());
+        assert!(server.channel(1).unwrap().open_acked && server.channel(2).unwrap().open_acked);
+        let mut send = |now| {
+            server.send_bunch(Bunch::new(2, ChannelType::Actor, true, BitWriter::new())).unwrap();
+            server.flush_net(now)[0].0
+        };
+        let lost = send(0.3);
+        let next = send(0.4);
+        server.handle_nak(lost);
+        server.handle_ack(next, 0.5);
+        assert_eq!(server.channel_reliable_in_flight(2), 2);
+        assert!(server.has_pending_data());
+        let resent = server.flush_net(0.6)[0].0;
+        server.handle_ack(lost, 0.7);
+        assert!(server.has_unacked_reliable());
+        server.handle_ack(resent, 0.8);
+        assert!(server.awaiting_ack.is_empty());
+        assert!(!server.has_unacked_reliable());
     }
 
     #[test]

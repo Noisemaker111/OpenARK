@@ -2,6 +2,7 @@
 // Never use the embedded decoded events of an older decoder as evidence.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { availableParallelism, freemem } from "node:os";
 import { detectContentDir } from "./rust-loop.ts";
 import { offlineInventory } from "./offline-inventory.ts";
 import { buildOffline, fingerprintAdapter, offlineEffects } from "./offline-effects.ts";
@@ -33,17 +34,41 @@ export function recordedPackets(text:string) {
 }
 
 type Run = {name:string; code:number; report?:string; reportHash?:string; error?:string};
-type Compare = (report:(file:string)=>void) => number;
+type Compare = (report:(file:string)=>void) => number | Promise<number>;
 
-export function compareAll(checks:Record<string,Compare>, capture:string) {
-  const runs:Run[] = [];
+// Isolated processes share only the decoded source and compiled executable.
+// Start the longer restart pairs first, keeping each save before its rejoin.
+export async function compareAll(checks:Record<string,Compare>, capture:string, slots=1) {
+  const queue=Object.entries(checks).sort(([a],[b])=>Number(b.startsWith("restart") || b==="restoredWeapons")
+    - Number(a.startsWith("restart") || a==="restoredWeapons"));
+  const completed=new Map<string,Run>();
+  async function worker() {
+    for (;;) {
+      const job=queue.shift();
+      if (!job) return;
+      const [name,compare]=job;
+      let report:string|undefined;
+      try {
+        const code=await compare(file=>{report=file;});
+        if (!report || ![0,1,2].includes(code)) throw Error("No verified report");
+        completed.set(name,{name,code,report,reportHash:fingerprint(report)});
+      } catch (err) {
+        completed.set(name,{name,code:2,report,error:String(err)});
+      }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(slots,queue.length)},worker));
+  // Validate in declaration order, regardless of which process finished first.
+  const runs:Run[]=[];
   let adapter:string|undefined, save:string|undefined, profile:string|undefined;
-  for (const [name,compare] of Object.entries(checks)) {
-    let report:string|undefined;
+  for (const name of Object.keys(checks)) {
+    const run=completed.get(name)!;
+    const {report}=run;
+    if (run.error || !report) {runs.push(run);continue;}
     try {
-      const code = compare(file => { report = file; });
-      if (!report || ![0,1,2].includes(code)) throw Error("No verified report");
-      const evidence = JSON.parse(readFileSync(report,"utf8"));
+      const bytes=readFileSync(report);
+      if (digest(bytes)!==run.reportHash) throw Error("Changed comparison report");
+      const evidence = JSON.parse(bytes.toString("utf8"));
       if (evidence.capture !== capture || !evidence.adapter || (adapter && adapter !== evidence.adapter))
         throw Error("Recording or Rust adapter differs between checks");
       adapter = evidence.adapter;
@@ -53,7 +78,7 @@ export function compareAll(checks:Record<string,Compare>, capture:string) {
         save = evidence.save;
         profile = evidence.profile;
       }
-      runs.push({name,code,report,reportHash:fingerprint(report)});
+      runs.push(run);
     } catch (err) {
       runs.push({name,code:2,report,error:String(err)});
     }
@@ -62,19 +87,7 @@ export function compareAll(checks:Record<string,Compare>, capture:string) {
   return {code,adapter,save,profile,runs};
 }
 
-export function offlineSuite(args:string[], loop?: (path:string)=>void) {
-  const start = performance.now();
-  const [raw,...rest] = args;
-  const opts = new Map<string,string>();
-  for (let i=0; i<rest.length; i+=2) {
-    const k = rest[i], v = rest[i+1];
-    if (!["--save","--profile","--physics","--content","--supplement"].includes(k) || !v || v.startsWith("--") || opts.has(k))
-      throw Error(offlineUsage);
-    opts.set(k,resolve(root,v));
-  }
-  const physics = opts.get("--physics");
-  if (!raw || !physics || !opts.has("--save")) throw Error(offlineUsage);
-  opts.delete("--physics");
+export function decodeRecording(raw:string, content=detectContentDir()) {
   const original = readFileSync(resolve(root,raw));
   const packets = recordedPackets(original.toString("utf8"));
   const base = join(root,"target","offline-effects");
@@ -90,7 +103,6 @@ export function offlineSuite(args:string[], loop?: (path:string)=>void) {
     {cwd:root,stdout:"inherit",stderr:"inherit",timeout:900000});
   if (build.exitCode !== 0) throw Error("Cannot build packet decoder");
   const decoder = fingerprint(tool);
-  const content = opts.get("--content") ?? detectContentDir();
   const decoded = Bun.spawnSync([tool,"redecode","--in",snapshot,"--out",file,"--packets"], {
     cwd:root,stdout:"pipe",stderr:"pipe",timeout:300000,
     env:content ? {...process.env,OPENARK_CONTENT_DIR:content} : process.env,
@@ -98,12 +110,32 @@ export function offlineSuite(args:string[], loop?: (path:string)=>void) {
   if (decoded.exitCode !== 0 || fingerprint(tool) !== decoder)
     throw Error("Packet decoder failed or changed " + decoded.stderr.toString().slice(-500));
   const capture = fingerprint(file);
+  return {dir,file,decoder,capture,raw:digest(original),packets:packets.length};
+}
+
+export async function offlineSuite(args:string[], loop?: (path:string)=>void) {
+  const start = performance.now();
+  const [raw,...rest] = args;
+  const opts = new Map<string,string>();
+  for (let i=0; i<rest.length; i+=2) {
+    const k = rest[i], v = rest[i+1];
+    if (!["--save","--profile","--physics","--content","--supplement"].includes(k) || !v || v.startsWith("--") || opts.has(k))
+      throw Error(offlineUsage);
+    opts.set(k,resolve(root,v));
+  }
+  const physics = opts.get("--physics");
+  if (!raw || !physics || !opts.has("--save")) throw Error(offlineUsage);
+  opts.delete("--physics");
+  const {dir,file,capture,...recording} = decodeRecording(raw,opts.get("--content"));
   const inputs = [file,...Array.from(opts).flat()];
   // Build once per suite. Re-entering Cargo for every check can wait behind
   // unrelated builds, or compare a different revision halfway through.
   const binary = buildOffline(dir);
   const adapter = fingerprintAdapter(binary);
-  const result = compareAll({
+  // Peak on the Island save/rejoin was 1.45 GiB per process. Budget 4 GiB
+  // per worker plus 8 GiB free for other work. Larger saves can run serially.
+  const slots=Math.max(1,Math.min(4,Math.floor(availableParallelism()/4),Math.floor((freemem()/2**30-8)/4)));
+  const result = await compareAll({
     inventory: report => offlineInventory(inputs,report,binary),
     world: report => offlineWorld(inputs,report,binary),
     movement: report => offlineMovement(file,physics,report,binary),
@@ -113,13 +145,13 @@ export function offlineSuite(args:string[], loop?: (path:string)=>void) {
       "restart-changed": (publish:(path:string)=>void) => restoredWeapons(inputs,publish,binary,"changed"),
       "restart-holstered": (publish:(path:string)=>void) => restoredWeapons(inputs,publish,binary,"holstered"),
     } : {}),
-  },capture);
+  },capture,slots);
   if (fingerprintAdapter(binary) !== adapter || (result.adapter && result.adapter !== adapter)) {
     result.code = 2;
     result.runs.push({name:"adapter",code:2,error:"Rust adapter changed during suite"});
   }
   const summary = {scope:"Observed fields only. Independent replays, no shared clock or whole-session claim.",
-    raw:digest(original),packets:packets.length,decoder,capture,restarts:!!loop,...result,totalMs:performance.now()-start};
+    ...recording,capture,restarts:!!loop,slots,...result,totalMs:performance.now()-start};
   const path = join(dir,"report.json");
   writeFileSync(path,JSON.stringify(summary,null,2)+"\n");
   for (const run of result.runs) console.log(run.name,["observed match","different","incomplete"][run.code],run.error ?? "");
