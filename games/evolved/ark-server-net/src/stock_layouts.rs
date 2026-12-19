@@ -2247,10 +2247,13 @@ pub const PRIMAL_STRUCTURE_ITEM_CONTAINER_SUPPLY_CRATE: StockClassSpec = StockCl
 /// `APrimalStructureDoor` RepLayout (Windows server `GetLifetimeReplicatedProps @ 0x0098cc40` +
 /// UHT field offsets: `bIsLocked +0xb3c:4`, `bIsPinLocked +0xb3c:5`,
 /// `bAdminOnlyAccess +0xb3c:6`, `DoorOpenState +0xb48`).
+/// `UClass::Link` sorts by byte offset alone before assigning RepIndex. Its small-array
+/// sort (Windows `0x141fa0e80`) swaps the first maximum to the end on each pass,
+/// rotating the three equal-offset flags from locked/PIN/admin to PIN/admin/locked.
 const PRIMAL_STRUCTURE_DOOR_CMDS: &[StockRepCmd] = &[
-    StockRepCmd { handle: 46, kind: 3, elem_size: 1, name: "bIsLocked", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
-    StockRepCmd { handle: 47, kind: 3, elem_size: 1, name: "bIsPinLocked", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
-    StockRepCmd { handle: 48, kind: 3, elem_size: 1, name: "bAdminOnlyAccess", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 46, kind: 3, elem_size: 1, name: "bIsPinLocked", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 47, kind: 3, elem_size: 1, name: "bAdminOnlyAccess", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
+    StockRepCmd { handle: 48, kind: 3, elem_size: 1, name: "bIsLocked", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 49, kind: 2, elem_size: 1, name: "DoorOpenState", prop_class: "Int8Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
 ];
 pub const PRIMAL_STRUCTURE_DOOR: StockClassSpec = StockClassSpec {
@@ -2814,6 +2817,49 @@ mod tests {
     use crate::replayout::RepLayout;
 
     #[test]
+    fn door_lock_flags_match_native_property_bits() {
+        use crate::bitstream::{BitReader, BitWriter};
+        use crate::netguid::PackageMapClient;
+        use crate::replayout::{PropValue, RepState, ReplicationFlags};
+
+        let door = PRIMAL_STRUCTURE_DOOR.build_rep_layout();
+        // Isolate the four door fields with a fresh checksum bit and terminator.
+        // The Island capture has only locked set. The control sets only admin.
+        for (locked, admin, bits) in [
+            (true, false, [0xb8, 0x78, 0x01, 0x2b, 0x06, 0x00, 0x00]),
+            (false, true, [0xb8, 0x78, 0x05, 0x23, 0x06, 0x00, 0x00]),
+        ] {
+            let mut expected = door.default_values();
+            let mut shadow = RepState::new(&door);
+            // Force all four fields onto the wire, including explicit false and closed.
+            for (name, value) in [
+                ("bIsPinLocked", false),
+                ("bAdminOnlyAccess", admin),
+                ("bIsLocked", locked),
+            ] {
+                door.set_by_name(&mut expected, name, PropValue::Bool(value));
+                door.set_by_name(&mut shadow.values, name, PropValue::Bool(!value));
+            }
+            door.set_by_name(&mut shadow.values, "DoorOpenState", PropValue::Int8(1));
+            let mut received = shadow.values.clone();
+            let mut pm = PackageMapClient::new();
+            let mut cache = NetGuidCache::new();
+            let mut reader = BitReader::new(&bits, 52).unwrap();
+            door.receive_properties(&mut reader, &mut received, &mut pm, &mut cache).unwrap();
+            assert_eq!(reader.bits_left(), 0);
+            for name in ["bIsLocked", "bAdminOnlyAccess", "bIsPinLocked", "DoorOpenState"] {
+                assert_eq!(door.get_by_name(&received, name), door.get_by_name(&expected, name), "{name}");
+            }
+
+            let mut writer = BitWriter::new();
+            door.send_properties(&mut writer, &expected, &mut shadow, ReplicationFlags::default(), &mut pm, &cache)
+                .unwrap();
+            assert_eq!(writer.num_bits(), 52);
+            assert_eq!(writer.as_bytes(), bits);
+        }
+    }
+
+    #[test]
     fn all_ten_core_stock_classes_and_movement_build_cleanly_with_exact_handles() {
         assert_eq!(ALL_CORE_STOCK_CLASSES.len(), 25);
         for spec in ALL_CORE_STOCK_CLASSES {
@@ -2843,13 +2889,17 @@ mod tests {
             assert_ne!(cache.checksum(), 0);
         }
 
-        // Verify exact PDB UHT handles for structure subclasses (Item #3).
+        // Verify wire handles for structure subclasses.
         let door = PRIMAL_STRUCTURE_DOOR.build_rep_layout();
         assert_eq!(door.property_by_handle(45).unwrap().1.name, "bManualPlacementOnShip");
-        assert_eq!(door.property_by_handle(46).unwrap().1.name, "bIsLocked");
-        assert_eq!(door.property_by_handle(47).unwrap().1.name, "bIsPinLocked");
-        assert_eq!(door.property_by_handle(48).unwrap().1.name, "bAdminOnlyAccess");
+        assert_eq!(door.property_by_handle(46).unwrap().1.name, "bIsPinLocked");
+        assert_eq!(door.property_by_handle(47).unwrap().1.name, "bAdminOnlyAccess");
+        assert_eq!(door.property_by_handle(48).unwrap().1.name, "bIsLocked");
         assert_eq!(door.property_by_handle(49).unwrap().1.name, "DoorOpenState");
+
+        let container = PRIMAL_STRUCTURE_ITEM_CONTAINER.build_rep_layout();
+        assert_eq!(container.property_by_handle(50).unwrap().1.name, "bIsLocked");
+        assert_eq!(container.property_by_handle(51).unwrap().1.name, "bIsPinLocked");
 
         let pipe = PRIMAL_STRUCTURE_WATER_PIPE.build_rep_layout();
         assert_eq!(pipe.property_by_handle(45).unwrap().1.name, "bManualPlacementOnShip");
