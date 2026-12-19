@@ -155,3 +155,15 @@ test("coverage attributes missing fields only to matched unambiguous actors", ()
   expect(r).toMatchObject({matched:1,ambiguous:1,stockOnly:1,rustOnly:0});
   expect(r.fields).toEqual([{field:"Intent",expected:1,missing:1,classes:1,sample:"Animal#dino(1,2)"}]);
 });
+
+test("compare full level paths before visibility, retaining wrong and missing words", () => {
+  const mesh = (guid:number,level:string,words:number[]) => [
+    {kind:"subobject",detail:";object_path=/Game/Maps/"+level+"."+level+".PersistentLevel.Foliage.Mesh_1"},
+    {kind:"props",props:Object.fromEntries(words.map((v,i)=>["InstancesVisibility["+i+"]",v]))},
+  ].map(e=>JSON.stringify({t_ms:1,dir:"S2C",class:"Mesh",guid,...e})).join("\n");
+  const stock=inspectTrace([mesh(3,"A",[1,2]),mesh(5,"B",[1]),mesh(7,"C",[3])].join("\n"));
+  const rust=inspectTrace([mesh(13,"b",[1]),mesh(15,"a",[1]),mesh(17,"C",[])].join("\n"));
+  const r=compareEvidence(stock,rust,[]).replication.staticObjects;
+  expect(r).toMatchObject({paired:3,masksEqual:1,masksDifferent:1,masksMissing:1});
+  expect(r.examples).toHaveLength(2);
+});

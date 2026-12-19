@@ -361,6 +361,7 @@ function review(args: string[]) {
     if (r.startup.every(Boolean)) console.log("Startup",...r.startup);
     console.log("First input mismatch", r.firstInput, "first response mismatch", r.firstReply);
     if (r.replication) {
+      if (r.replication.staticObjects) console.log("Level objects by export path", r.replication.staticObjects);
       console.log("Matched actor coverage",r.replication.matched,"ambiguous keys",r.replication.ambiguous);
       for (const row of r.replication.fields.filter(row=>!focus || row.field.toLowerCase().includes(focus.toLowerCase())).slice(0,8))
         console.log(row.field,"missing on",row.missing,"of",row.expected,"matched actors across",row.classes,"classes",row.sample);
