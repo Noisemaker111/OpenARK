@@ -80,6 +80,7 @@ pub enum PendingRpc {
     },
     ServerRequestRespawn {
         connection_id: u32,
+        spawn_point: Option<i32>,
     },
     ServerRequestActorItems {
         connection_id: u32,
@@ -291,11 +292,7 @@ pub struct ConnectionRpcState {
     pub exec_commands: Vec<String>,
     /// Generic `StockServerRpc` hits by RPC name (Stage 88.46 coverage telemetry).
     pub stock_rpc_counts: HashMap<String, u64>,
-    /// Stage 88.53: real `ServerRequestRespawnAtPoint` wire args
-    /// (`SpawnPointID` Int @0, `spawnRegionIndex` Int @1 in `gen_layouts`),
-    /// preserved here (not on `PendingRpc::ServerRequestRespawn`, whose shape
-    /// is frozen for `runtime.rs`) so the respawn consumer can honor the
-    /// chosen bed/spawn point instead of the default grounded point.
+    /// Last wire request for diagnostics. The queue owns the actual selection.
     pub last_requested_spawn_point_id: Option<i32>,
     pub last_requested_spawn_region_index: Option<i32>,
     /// Stage 88.53: `ServerRequestMySpawnPoints` wire tracking
@@ -1144,6 +1141,8 @@ pub struct LiveDispatchers {
     /// Stage 88.53: last `ServerRequestRespawnAtPoint` spawn-point id/region
     /// per connection (wire Int @0/@1), preserved for the respawn consumer.
     pub last_requested_spawn_point_id: HashMap<u32, i32>,
+    /// Beds are owned by LinkedPlayerID, independent of Steam and temporary connection IDs.
+    pub bed_player_ids: HashMap<u32, u64>,
     pub last_requested_spawn_region_index: HashMap<u32, i32>,
     /// Stage 88.53: queued `ServerRequestMySpawnPoints` responses: connection
     /// -> real owned/tribe bed structure ids collected from the live beds.
@@ -1203,6 +1202,7 @@ impl LiveDispatchers {
             open_remote_inventories: HashMap::new(),
             selected_order_groups: HashMap::new(),
             last_requested_spawn_point_id: HashMap::new(),
+            bed_player_ids: HashMap::new(),
             last_requested_spawn_region_index: HashMap::new(),
             pending_spawn_point_lists: HashMap::new(),
             rejection_log: VecDeque::new(),
@@ -2362,6 +2362,7 @@ impl LiveDispatchers {
             let requested_count = arg_array_len_at(args, 0).unwrap_or(0) as u32;
             Some(R::RequestStructuresPlacedOnFloor { player_id: pid, requested_count })
         } else if rpc_name == "ServerRequestFastTravelToPoint" {
+            let pid = self.bed_player_ids.get(&connection_id).copied().unwrap_or(pid);
             match (arg_i32_at(args, 0), arg_i32_at(args, 1)) {
                 (Some(from), Some(to)) if from >= 0 && to >= 0 => {
                     let player_team = self
@@ -2499,29 +2500,7 @@ impl LiveDispatchers {
         let Some(r) = r else {
             return self.reject_family_rpc(connection_id, rpc_name, "no structure family op for this RPC");
         };
-        let evs = match r {
-            crate::rpc_structures::StructureServerRpc::RequestFastTravelToPoint {
-                player_id,
-                player_team,
-                from_spawn_point,
-                to_spawn_point,
-                at_time,
-            } => self.structures.handle(
-                crate::rpc_structures::StructureServerRpc::FastTravel {
-                    player_id,
-                    player_team,
-                    from_structure_id: from_spawn_point as ark_gameplay::structures::StructureId,
-                    to_structure_id: to_spawn_point as ark_gameplay::structures::StructureId,
-                    at_time,
-                },
-                &self.tribes,
-                &mut self.structure_world,
-                at_time,
-            ),
-            other => self
-                .structures
-                .handle(other, &self.tribes, &mut self.structure_world, now),
-        };
+        let evs = self.structures.handle(r, &self.tribes, &mut self.structure_world, now);
         let mut n = self.push_structure_family_events(connection_id, evs);
         if n == 0 {
             self.outbound.push_back((
@@ -2876,6 +2855,7 @@ impl LiveDispatchers {
         // collect the real owned/tribe beds from the live bed table and queue
         // the spawn-point list for this connection.
         if rpc_name == "ServerRequestMySpawnPoints" {
+            let player = self.bed_player_ids.get(&connection_id).copied().unwrap_or(player);
             let tribe = self.tribes.tribe_of(player as ark_gameplay::structures::PlayerId);
             let ignore = arg_i32_at(args, 0);
             let mut beds: Vec<ark_gameplay::structures::StructureId> = self
@@ -2886,7 +2866,9 @@ impl LiveDispatchers {
                     bed.owner == player as ark_gameplay::structures::PlayerId
                         || (tribe.is_some() && tribe == Some(bed.team))
                 })
-                .filter(|(sid, _)| Some(i32::try_from(**sid).ok().unwrap_or(-1)) != ignore)
+                .filter(|(sid, _)| self.structures.spawn_point_id(**sid).is_some_and(|point| {
+                    Some(point) != ignore && self.structures.bed_for_spawn_point(point) == Some(**sid)
+                }))
                 .map(|(sid, _)| *sid)
                 .collect();
             beds.sort_unstable();
@@ -8905,16 +8887,15 @@ fn register_core_ark_net_classes(
             "ShooterPlayerController",
             "ServerRequestRespawnAtPoint",
             move |ctx, args| {
-                // Stage 88.53: preserve the real SpawnPointID (@0)/region (@1)
-                // in per-connection state (PendingRpc shape stays frozen for
-                // runtime.rs); the respawn consumer reads them via
-                // `connection_rpc_state`.
+                // Keep the choice with this request even if two arrive in one tick.
+                let spawn_point = arg_i32_at(args, 0).ok_or("missing SpawnPointID")?;
                 {
                     let mut guard = st.lock().unwrap();
                     let state = guard.entry(ctx.connection_id).or_default();
                     record_respawn_at_point_state(state, args);
                 }
                 q.lock().unwrap().push_back(PendingRpc::ServerRequestRespawn {
+                    spawn_point: Some(spawn_point),
                     connection_id: ctx.connection_id,
                 });
                 Ok(())
@@ -8991,6 +8972,7 @@ fn register_core_ark_net_classes(
                     .lock()
                     .unwrap()
                     .push_back(PendingRpc::ServerRequestRespawn {
+                        spawn_point: None,
                         connection_id: ctx.connection_id,
                     });
                 Ok(())

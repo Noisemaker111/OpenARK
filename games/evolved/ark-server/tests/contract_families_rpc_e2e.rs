@@ -629,7 +629,16 @@ fn contract_family_4_structure_placement_travel_seating_ladder() {
     );
     assert_eq!(live.structures.floor_lists[&1], vec![1]);
 
-    call(&mut live, 1, "ServerRequestFastTravelToPoint", &[PropValue::Int32(1), PropValue::Int32(2)], 100.0);
+    // Spawn-point IDs are independent of structure IDs. Ambiguous points
+    // never travel, consume inventory or start either bed's cooldown.
+    live.structures.bed_ids.extend([(1, 51), (2, 51)]);
+    call(&mut live, 1, "ServerRequestFastTravelToPoint", &[PropValue::Int32(51), PropValue::Int32(52)], 100.0);
+    assert!(live.structures.beds[&1].last_used_at.is_none());
+    assert_eq!(live.structures.player_inventory[&1], ["Rifle"]);
+    live.structures.bed_ids.insert(2, 52);
+    call(&mut live, 1, "ServerRequestMySpawnPoints", &[PropValue::Int32(51), PropValue::Object(NetworkGuid::INVALID)], 100.0);
+    assert_eq!(live.pending_spawn_point_lists[&1], [2]);
+    call(&mut live, 1, "ServerRequestFastTravelToPoint", &[PropValue::Int32(51), PropValue::Int32(52)], 100.0);
     assert!(live.structures.beds[&1].last_used_at.is_some());
     assert!(live.structures.beds[&2].last_used_at.is_some());
     assert!(live.structures.player_inventory[&1].is_empty());
