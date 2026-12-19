@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { saveFingerprint, detectContentDir, readState, scratchDir, type LoopState } from "./rust-loop.ts";
 import { verifiedClonePort } from "./accept/identity.ts";
 
+import { offlineEffects } from "./offline-effects.ts";
 const root = resolve(import.meta.dir, "..");
 const usage = "openark stock-compare fixture <capture> <starting-save> <config-bundle> <server-build> <scenario> <new-manifest>\nopenark stock-compare --stock <trace.jsonl> (--repeat <second-stock.jsonl> [--fixture-a <manifest> --fixture-b <manifest>] | --rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port> | --clone <backup.ark> [--fixture-a <manifest>] [--map TheIsland]) [--out <directory>] [--rig3]\nopenark stock-compare review <run-dir> [--against <baseline-dir>] [--focus <text>] [--json]";
 type Event = { t_ms: number; dir: string; kind: string; name?: string; class?: string; target?: string; guid?: number; actor_guid?: number; actor?: string; args?: unknown; props?: Record<string, unknown>; detail?: string; hex?: string };
@@ -453,7 +454,11 @@ export function repeatGaps(a:Trace,b:Trace, manifests?:[Fixture,Fixture], hashes
 }
 
 export function main(args: string[]) {
-  if (args.includes("--help")) { console.log(usage); return 0; }
+  if (args.includes("--help")) { console.log(usage + "\nopenark stock-compare effects <stock.decoded.jsonl>"); return 0; }
+  if (args[0] === "effects") {
+    if (args.length !== 2) throw Error("openark stock-compare effects <stock.decoded.jsonl>");
+    return offlineEffects(args[1]);
+  }
   if (args[0] === "review") return review(args.slice(1));
   if (args[0] === "fixture") {
     if (args.length !== 7) throw Error(usage);

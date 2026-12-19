@@ -5306,12 +5306,30 @@ impl NetworkRuntime {
         }
     }
 
+    // A replacement publishes one CurrentWeapon transition. Sending the result
+    // of unequip first inserts a null between two valid references on the wire.
+    fn publish_weapon(&mut self, connection_id: u32, character: NetworkGuid, weapon: NetworkGuid, now: f64) {
+        let net = &mut self.udp.net;
+        // The equipped actor carries the owning pawn's current targeting team.
+        if let Some(pawn) = net.actors.get(&character)
+            && let Some(layout) = net.layouts.get(&pawn.class_name)
+            && let Some(PropValue::Int32(team)) = layout.get_by_name(&pawn.properties, "TargetingTeam")
+        {
+            net.set_actor_property(weapon, "TargetingTeam", PropValue::Int32(*team));
+        }
+        let _ = net.replicate_actor_for_client(connection_id, weapon, now);
+        net.set_actor_property(character, "CurrentWeapon", PropValue::Object(weapon));
+        let _ = net.replicate_actor_for_client(connection_id, character, now);
+        if let Some(previous) = self.player_weapon_guids.insert(connection_id, weapon) {
+            net.retire_weapon(connection_id, previous);
+        }
+    }
+
     /// Equips bare fists (`WeapFists_C`) as `connection_id`'s `CurrentWeapon`: spawns the
     /// stock `AShooterWeapon` fists actor owned by the pawn (no inventory item backs it,
     /// matching stock fresh-survivor spawn) and replicates weapon then pawn.
     pub fn equip_player_fists(&mut self, connection_id: u32, world_time: f64) -> Option<NetworkGuid> {
         let g = self.player_guids.get(&connection_id).copied()?;
-        self.unequip_player_weapon(connection_id);
         let weap_arch = self
             .udp
             .net
@@ -5359,12 +5377,7 @@ impl NetworkRuntime {
         );
         self.udp.net.set_actor_property(weapon_guid, "CurrentAmmo", PropValue::Int32(0));
         self.udp.net.set_actor_property(weapon_guid, "CurrentAmmoInClip", PropValue::Int32(1));
-        let _ = self.udp.net.replicate_actor_for_client(connection_id, weapon_guid, world_time);
-        self.udp
-            .net
-            .set_actor_property(g.character, "CurrentWeapon", PropValue::Object(weapon_guid));
-        let _ = self.udp.net.replicate_actor_for_client(connection_id, g.character, world_time);
-        self.player_weapon_guids.insert(connection_id, weapon_guid);
+        self.publish_weapon(connection_id, g.character, weapon_guid, world_time);
         Some(weapon_guid)
     }
 
@@ -5396,8 +5409,6 @@ impl NetworkRuntime {
     ) -> Option<NetworkGuid> {
         let g = self.player_guids.get(&connection_id).copied()?;
         let (pkg_path, weap_cls) = self.resolve_weapon_template(&item.class_name)?;
-        // Tear down any prior weapon actor before spawning the new one.
-        self.unequip_player_weapon(connection_id);
         let pkg_path = self.rewrite_numeric_mod_path(&pkg_path);
         let weap_arch = self
             .udp
@@ -5464,19 +5475,7 @@ impl NetworkRuntime {
                 PropValue::ItemNetInfo(Box::new(info)),
             );
         }
-        // Weapon actor first, then the pawn's `CurrentWeapon` handle pointing at it.
-        let _ = self
-            .udp
-            .net
-            .replicate_actor_for_client(connection_id, weapon_guid, world_time);
-        self.udp
-            .net
-            .set_actor_property(g.character, "CurrentWeapon", PropValue::Object(weapon_guid));
-        let _ = self
-            .udp
-            .net
-            .replicate_actor_for_client(connection_id, g.character, world_time);
-        self.player_weapon_guids.insert(connection_id, weapon_guid);
+        self.publish_weapon(connection_id, g.character, weapon_guid, world_time);
         Some(weapon_guid)
     }
 
@@ -10375,6 +10374,7 @@ mod tests {
         assert_eq!(wp("MyPawn"), Some(PropValue::Object(guids.character)));
         assert_eq!(wp("Owner"), Some(PropValue::Object(guids.character)));
         assert_eq!(wp("Instigator"), Some(PropValue::Object(guids.character)));
+        assert_eq!(wp("TargetingTeam"), Some(PropValue::Int32(50_007)));
         assert!(matches!(wp("AssociatedItemNetInfo"), Some(PropValue::ItemNetInfo(_))));
         assert_eq!(wp("CurrentAmmo"), Some(PropValue::Int32(0)));
         assert_eq!(wp("CurrentAmmoInClip"), Some(PropValue::Int32(1)));
@@ -10399,6 +10399,14 @@ mod tests {
         let meat = ark_gameplay::inventory::PrimalItem::resource(2, "PrimalItemConsumable_RawMeat_C", 1, 1, 0.5);
         assert_eq!(srv.equip_player_weapon(1, &meat, 11.0), None);
         assert_eq!(srv.player_weapon_guids.get(&1), Some(&weapon_guid));
+
+        let generation = srv.udp.net.actors[&guids.character].change_gen;
+        let fists = srv.equip_player_fists(1, 12.0).unwrap();
+        assert!(!srv.udp.net.actors.contains_key(&weapon_guid));
+        assert_eq!(srv.udp.net.actors[&guids.character].change_gen, generation + 1);
+        let weapon_guid = srv.equip_player_weapon(1, &pick, 13.0).unwrap();
+        assert!(!srv.udp.net.actors.contains_key(&fists));
+        assert_eq!(srv.udp.net.actors[&guids.character].change_gen, generation + 2);
 
         // Unequip clears the handle, the map entry, and the actor itself.
         srv.unequip_player_weapon(1);

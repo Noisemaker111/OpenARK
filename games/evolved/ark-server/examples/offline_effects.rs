@@ -1,0 +1,131 @@
+//! In-process replay adapter for tools/offline-effects.ts. Only inputs cross
+//! stdin. Expected effects never reach this process. No tick loop or UDP traffic.
+use ark_server::net_bridge::combine_item_id;
+use ark_server::{BootedServer, LaunchConfig};
+use ark_server_net::netguid::NetworkGuid;
+use ark_server_net::packet::{NetConnection, build_ark_preconnect};
+use ark_server_net::replayout::{DecodedRpc, PropValue, RpcContext, RpcDirection};
+use ark_server_net::server::ClientSession;
+use ark_server_net::wire_proxy::{DecodeStats, PassiveDecoder, WireDir};
+use ark_world::World;
+use std::io::{self, BufRead};
+
+const PLAYER: u32 = 1;
+const STEAM_ID: u64 = 76561198000015201;
+
+fn main() -> Result<(), String> {
+    let save = std::env::current_dir().unwrap().join("fixture.ark");
+    std::fs::File::create_new(&save)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, &World::new().export_save_bytes()))
+        .map_err(|e| e.to_string())?;
+    let mut config = LaunchConfig::parse_args([
+        "TheIsland?listen",
+        "--bind",
+        "127.0.0.1",
+        "--no-steam-auth",
+        "--no-physics-submaps",
+        "--save-file",
+        save.to_str().ok_or("invalid scratch path")?,
+    ])?;
+    config.game_port = 0;
+    config.query_port = 0;
+    config.rcon_enabled = false;
+    let mut server = BootedServer::boot(config)?;
+    let peer = "127.0.0.1:1".parse().unwrap();
+    let mut session = ClientSession::new(PLAYER, peer, 1);
+    session.conn = NetConnection::new_ark_server();
+    server
+        .network
+        .as_mut()
+        .ok_or("missing network")?
+        .udp
+        .net
+        .clients
+        .insert(PLAYER, session);
+    server.debug_join_player(PLAYER, STEAM_ID, "Offline")?;
+    let net = server.network.as_mut().unwrap();
+    let player = net.player_guids[&PLAYER];
+
+    let mut decoder = PassiveDecoder::new();
+    let mut stats = DecodeStats::default();
+    decoder.observe(
+        WireDir::C2S,
+        &build_ark_preconnect(1),
+        peer,
+        0,
+        &mut stats,
+        &mut Vec::new(),
+    );
+    if !net.player_weapon_guids.contains_key(&PLAYER) {
+        net.equip_player_fists(PLAYER, 0.0).ok_or("missing initial weapon")?;
+    }
+    println!("pawn {}", player.character.0);
+    let mut flush = |server: &mut BootedServer, millis: u64| {
+        let net = &mut server.network.as_mut().unwrap().udp.net;
+        let session = net.clients.get_mut(&PLAYER).unwrap();
+        let mut events = Vec::new();
+        for (_, bytes) in session.conn.flush_net(millis as f64 / 1000.0) {
+            decoder.observe(WireDir::S2C, &bytes, peer, millis, &mut stats, &mut events);
+        }
+        for event in events {
+            if event.kind != "datagram" {
+                println!("event {}", event.to_json_line());
+            }
+        }
+        println!("end {millis}");
+    };
+    flush(&mut server, 0);
+    let mut seeded = std::collections::HashSet::new();
+    for line in io::stdin().lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let fields: Vec<_> = line.split_ascii_whitespace().collect();
+        let [time, rpc, lo, hi, path] = fields.as_slice() else {
+            return Err("bad replay row".into());
+        };
+        if *rpc != "ServerRequestInventoryUseItem" {
+            return Err("unsupported input".into());
+        }
+        let time: u64 = time.parse().map_err(|_| "bad timestamp")?;
+        let lo: u32 = lo.parse().map_err(|_| "bad id")?;
+        let hi: u32 = hi.parse().map_err(|_| "bad id")?;
+        let id = combine_item_id(lo, hi);
+        let net = server.network.as_mut().unwrap();
+        let (_, class) = path.rsplit_once('.').ok_or("missing item path")?;
+        net.resolve_blueprint_class_guid(path).ok_or("invalid item path")?;
+        net.resolve_weapon_template(class)
+            .ok_or_else(|| format!("unresolved weapon {class}"))?;
+        // Never put a lost stack back just because another request mentions it.
+        if seeded.insert(id) {
+            let item = server.gameplay.make_item(id, class, 1);
+            let inventory = &mut server.gameplay.players.get_mut(&PLAYER).unwrap().inventory;
+            if inventory.items.iter().any(|i| i.id == id) {
+                return Err("replay identity collides with initial inventory".into());
+            }
+            inventory.items.push(item);
+        }
+        let handled = net.udp.net.rpc_router.dispatch(
+            "ShooterPlayerController",
+            &RpcContext {
+                connection_id: PLAYER,
+                actor_guid: player.player_controller,
+                target_guid: NetworkGuid::INVALID,
+            },
+            &DecodedRpc {
+                function_name: rpc.to_string(),
+                field_net_index: 0,
+                reliable: true,
+                direction: RpcDirection::Server,
+                args: vec![
+                    PropValue::Object(player.inventory_component),
+                    PropValue::Struct(vec![PropValue::UInt32(lo), PropValue::UInt32(hi)]),
+                ],
+            },
+        )?;
+        if !handled {
+            return Err(format!("unrouted {rpc}"));
+        }
+        server.debug_drain_rpcs(time as f64 / 1000.0)?;
+        flush(&mut server, time);
+    }
+    Ok(())
+}
