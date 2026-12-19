@@ -184,7 +184,7 @@ export function compareEffects(steps: Step[], observed: Effect[][]) {
 
 // Use files in per-run scratch space for both directions. A long movement
 // stream can fill the Windows output pipe before the writer finishes stdin.
-type Fixture = {save: Buffer; profile: Buffer; content:string; mods:string[]};
+type Fixture = {save: Buffer; profile: Buffer; content:string; mods:string[]; supplement?:string};
 export function runOffline(text: string, rows: string, start: number, source?: string | Fixture) {
   const inventory = typeof source === "object" ? source : undefined;
   const physics = typeof source === "string" ? source : undefined;
@@ -213,7 +213,8 @@ export function runOffline(text: string, rows: string, start: number, source?: s
       writeFileSync(join(scratch, "survivor.arkprofile"), inventory.profile);
     }
     writeFileSync(stdin, rows + "\n");
-    const cmd = inventory ? [binary,"--inventory",inventory.content,...inventory.mods] : physics ? [binary,physics] : [binary];
+    const cmd = inventory ? [binary,"--inventory",inventory.content,
+      ...(inventory.supplement ? ["--supplement", inventory.supplement] : []), ...inventory.mods] : physics ? [binary,physics] : [binary];
     const replay = Bun.spawnSync(cmd, {cwd: scratch, stdin: Bun.file(stdin), stdout: Bun.file(stdout),
       stderr:"pipe", timeout: physics || inventory ? 180000 : 30000, env: {...process.env, OPENARK_NO_STEAM_MASTER:"1",
         OPENARK_PHYSICS_CACHE_DIR:join(base,"physics")}});

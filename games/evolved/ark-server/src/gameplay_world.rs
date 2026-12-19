@@ -2902,8 +2902,15 @@ impl GameplayWorld {
                 // Preserve the EXACT restored item id: push directly instead of
                 // `add_item` (which reassigns `1..` ids, merges stacks, and splits
                 // quantities — all of which break stock `AssociatedWeapon`/hotbar refs).
-                if item.can_spoil() && item.remaining_spoil_time <= 0.0 {
-                    item.remaining_spoil_time = inventory.item_spoiling_time(&item, global_spoil);
+                if item.can_spoil() {
+                    let period = inventory.item_spoiling_time(&item, global_spoil);
+                    item.remaining_spoil_time = r.item_world_ids.get(idx)
+                        .filter(|(iid, _)| *iid == item.id)
+                        .and_then(|(_, oid)| crate::live_world_sync::saved_spoil_remaining(world, *oid, period))
+                        .unwrap_or(period);
+                    if let Some(into) = &item.spoils_into {
+                        item.spoils_into = Some(self.remap_item_class(into));
+                    }
                 }
                 let live_id = item.id;
                 inventory.items.push(item);
@@ -2929,6 +2936,14 @@ impl GameplayWorld {
             // so future `add_item`/`alloc_id` calls can never collide with a saved item.
             if max_restored_item_id > 0 {
                 inventory.set_next_id_min(max_restored_item_id.saturating_add(1));
+            }
+            // A spoil product can merge into a stack later in the save.
+            // Resolve only after every item and its original id are present.
+            let spoiled = inventory.settle_saved_spoilage(global_spoil);
+            if spoiled != 0 {
+                self.items_spoiled += u64::from(spoiled);
+                hotbar_slots.retain(|id, _| !item_world_ids.contains_key(id)
+                    || inventory.items.iter().chain(&inventory.equipped).any(|it| it.id == *id));
             }
         }
 
@@ -3099,6 +3114,10 @@ impl GameplayWorld {
                 && world.objects().is_active(existing_id)
             {
                 kept_world_ids.insert(existing_id);
+                crate::live_world_sync::write_spoil_deadline(
+                    world, existing_id, p.inventory.item_spoiling_time(item, self.rules.global_spoiling_time_multiplier),
+                    item.remaining_spoil_time,
+                );
                 if world.objects().get_u32(existing_id, world.names(), "ItemQuantity").unwrap_or(1) != item.quantity {
                     set_world_u32_prop(world, existing_id, "ItemQuantity", item.quantity);
                 }
@@ -3110,16 +3129,17 @@ impl GameplayWorld {
                 }
             }
         }
+        let restored_ids: std::collections::HashSet<_> = p.item_world_ids.values().copied().collect();
         let old_items: Vec<ObjectId> = world
             .objects()
             .iter_ids()
             .filter(|&id| {
                 if !world.objects().is_active(id)
                     || kept_world_ids.contains(&id)
-                    || !world
+                    || (!restored_ids.contains(&id) && !world
                         .objects()
                         .class_of(id)
-                        .is_some_and(|c| crate::cdo_compiler::is_item_like_class_name(&world.names().resolve(c)))
+                        .is_some_and(|c| crate::cdo_compiler::is_item_like_class_name(&world.names().resolve(c))))
                 {
                     return false;
                 }
@@ -3132,6 +3152,9 @@ impl GameplayWorld {
                     .as_deref()
                     == Some(sid_str.as_str())
                     || world.objects().outer_of(id) == Some(inv_id)
+                    || (restored_ids.contains(&id)
+                        && world.objects().get_obj_ref(id, world.names(), "OwnerInventory")
+                            .is_some_and(|owner| obj_ref_matches(world, &owner, inv_id)))
             })
             .collect();
         for old_id in old_items {
@@ -3150,6 +3173,10 @@ impl GameplayWorld {
             let _ = world.set_prop_str(item_obj, "OpenArkOwnerSteamId", &sid_str);
             let _ = world.set_prop_str(item_obj, "OpenArkItemId", &item.id.to_string());
             set_world_u32_prop(world, item_obj, "ItemQuantity", item.quantity.max(1));
+            crate::live_world_sync::write_spoil_deadline(
+                world, item_obj, p.inventory.item_spoiling_time(item, self.rules.global_spoiling_time_multiplier),
+                item.remaining_spoil_time,
+            );
             if item.custom_item_id != 0 {
                 set_world_i32_prop(world, item_obj, "CustomItemID", item.custom_item_id);
             }
@@ -6713,7 +6740,8 @@ fn profile_spawn_day(profile: &ArkProfile) -> (Option<i32>, Option<f32>) {
 /// to `target` in `world`.
 fn obj_ref_matches(world: &World, r: &SavedObjRef, target: ObjectId) -> bool {
     match r {
-        SavedObjRef::Index(idx) => *idx >= 0 && target.index == *idx as u32,
+        SavedObjRef::Index(idx) => *idx >= 0 && world.objects().resolve_save_index(*idx)
+            .map_or_else(|| target.index == *idx as u32, |resolved| resolved == target),
         SavedObjRef::Path(path) => world
             .objects()
             .full_name(target, world.names())

@@ -192,6 +192,20 @@ export function compareInventory(ref: ReturnType<typeof inventoryReference>, out
   };
   checkUnique(stock.snapshots,true);
   checkUnique(rust.snapshots,false);
+  // Recovered headers were appended after the full decodes. Compare them
+  // at their actual wire positions. One missing item must not shift every
+  // following item into a fictitious order mismatch.
+  const order = stock.snapshots.map((s,i) => {
+    const sent = rust.snapshots[i]?.items ?? [];
+    const ids = (items: Item[]) => [...items].sort((a,b) => a.line-b.line).map(it => it.id);
+    const a = ids(s.items), b = ids(sent);
+    const stockSet = new Set(a), rustSet = new Set(b);
+    const expected = a.filter(id => rustSet.has(id)), actual = b.filter(id => stockSet.has(id));
+    const first = expected.findIndex((id,n) => id !== actual[n]);
+    if (first >= 0) problems.push("shared item order differs in response " + (i+1));
+    return {equipped:s.equipped, compared:expected.length,
+      firstDifference:first < 0 ? null : {index:first, expected:expected[first], actual:actual[first]}};
+  });
   let common = 0, partialMatches = 0;
   for (const [i,s] of stock.snapshots.entries()) {
     const actual = rust.snapshots[i];
@@ -224,7 +238,7 @@ export function compareInventory(ref: ReturnType<typeof inventoryReference>, out
   if (undelivered && !unknown(rust)) problems.push("restored and delivered totals differ");
   const status = problems.length || changes.length || extra.length || (missing.length && !unknown(rust))
     ? "different" : partial || unknown(stock) || unknown(rust) ? "incomplete" : "observed-match";
-  return {status, saved, undelivered, readable:count(stock)-partial, partial, partialMatches, delivered:count(rust), common,
+  return {status, saved, order, undelivered, readable:count(stock)-partial, partial, partialMatches, delivered:count(rust), common,
     unreadable:{stock:unknown(stock),rust:unknown(rust)}, problems, missing, extra, unverified, changes, byField, rust};
 }
 
@@ -234,7 +248,7 @@ export function offlineInventory(args: string[]) {
   const flags = new Map<string,string>();
   for (let i=0; i<options.length; i+=2) {
     const key = options[i];
-    if (!["--save","--profile","--content"].includes(key) || flags.has(key) || !options[i+1])
+    if (!["--save","--profile","--content","--supplement"].includes(key) || flags.has(key) || !options[i+1])
       throw Error("Invalid inventory option " + key);
     flags.set(key,resolve(root,options[i+1]));
   }
@@ -252,18 +266,21 @@ export function offlineInventory(args: string[]) {
   const ref = inventoryReference(text);
   const inputs = ref.requests.map(r => [r.bag,r.first].join(" ")).join("\n");
   const {dir,binary,output,evidence} = runOffline(text, inputs, begin, {
-    save:readFileSync(save), profile:readFileSync(profile), content, mods:ref.mods,
+    save:readFileSync(save), profile:readFileSync(profile), content, mods:ref.mods, supplement:flags.get("--supplement"),
   });
   inspectItems(binary,ref);
   const result = compareInventory(ref,output);
+  const packages = output.split(/\r?\n/).filter(s => s.startsWith("package ")).map(s => s.slice(8)).sort();
+  if (flags.has("--supplement") && !packages.length) throw Error("Missing package verification");
   const bootMs = Object.fromEntries(Array.from(output.matchAll(/^phase (\w+) ([\d.]+)\r?$/gm),
     ([,name,ms]) => [name,Number(ms)]));
   const totalMs = performance.now()-begin;
-  const scope = "Initial inventory membership, fields and response boundaries only. Same survivor does not establish identical save time, assets or order within a response.";
-  writeFileSync(join(dir,"report.json"), JSON.stringify({scope,totalMs,bootMs,...evidence,...ref,...result},null,2)+"\n");
+  const scope = "Initial inventory membership, relative order of shared IDs, observed fields and response boundaries. Same survivor does not establish identical save time or assets.";
+  writeFileSync(join(dir,"report.json"), JSON.stringify({scope,totalMs,bootMs,packages,...evidence,...ref,...result},null,2)+"\n");
   console.log(result.status, result.common,"of",result.readable,"readable original items inside the corresponding response.",
     result.partialMatches,"of",result.partial,"additional item IDs from partial messages.",result.unreadable,"undecoded rows.",result.unverified.length,"unconfirmed additions.");
   console.log("Restored",result.saved,"delivered",result.delivered,"missing",result.missing.length,"extra",result.extra.length);
+  console.log("Shared item order",result.order);
   console.log(result.problems,result.byField,scope);
   console.log("ms",evidence.timesMs,"total",totalMs,dir);
   return result.status === "different" ? 1 : result.status === "incomplete" ? 2 : 0;

@@ -1434,6 +1434,13 @@ fn sync_player_inventory_hud(
     gameplay: &GameplayWorld,
     connection_id: u32,
 ) {
+    mirror_player_inventory(net, gameplay, connection_id);
+    if let Some(p) = gameplay.players.get(&connection_id) {
+        net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
+    }
+}
+
+fn mirror_player_inventory(net: &mut NetworkRuntime, gameplay: &GameplayWorld, connection_id: u32) {
     // Keep the generic `LiveDispatchers` FullInventory mirror aligned with the
     // authoritative GameplayWorld inventory so tick spoilage/other stock RPCs
     // never emit deltas from a stale copy.
@@ -1450,9 +1457,6 @@ fn sync_player_inventory_hud(
                 *entry = Some(id);
             }
         }
-    }
-    if let Some(p) = gameplay.players.get(&connection_id) {
-        net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
     }
 }
 
@@ -3229,6 +3233,9 @@ impl BootedServer {
         // Stage 88.47: seed this player's live FullInventory + combatant from their
         // restored `.ark` pawn + `.arkprofile` (saved items, hotbar, level/XP/points).
         crate::live_world_sync::hydrate_player_into_live(&self.world, &self.gameplay, connection_id, steam_id, &mut net.live);
+        // Keep the pre-join baseline for save deltas, but never expose a
+        // second, unexpired copy to handlers after survivor restoration.
+        mirror_player_inventory(net, &self.gameplay, connection_id);
         // Stock `ShooterGameServer` never pushes an unsolicited inventory snapshot on join:
         // the client requests equipped (`bInventoryItems=false`) and bag+engrams
         // (`bInventoryItems=true`) once via `ServerRequestActorItems`, avoiding duplicate items.
@@ -3267,7 +3274,8 @@ impl BootedServer {
         if target_inv != g.inventory_component && remote_world_id.is_none() {
             return;
         }
-        let net_items: Vec<ark_server_net::replayout::ItemNetInfo> = if let Some(rw_id) =
+        let mut source_inventory = None;
+        let mut net_items: Vec<ark_server_net::replayout::ItemNetInfo> = if let Some(rw_id) =
             remote_world_id
         {
             // Stage 145: read remote container/dino items from `net.live.container_inventories`
@@ -3279,6 +3287,7 @@ impl BootedServer {
             } else {
                 crate::net_bridge::find_actor_inventory_subobject(&self.world, rw_id).map(|(oid, _, _)| oid)
             };
+            source_inventory = inv_obj_id.or(Some(rw_id));
             let live_items = inv_obj_id
                 .and_then(|oid| net.live.container_inventories.get(&oid))
                 .map(|full| {
@@ -3319,6 +3328,7 @@ impl BootedServer {
                     .unwrap_or_default()
             }
         } else if let Some(p) = self.gameplay.players.get(&connection_id) {
+            source_inventory = Some(p.world_inventory_id);
             if equipped_only {
                 let mut built = Vec::with_capacity(p.inventory.equipped.len());
                 let mut dropped: Vec<String> = Vec::new();
@@ -3359,6 +3369,9 @@ impl BootedServer {
         } else {
             Vec::new()
         };
+        if let Some(owner) = source_inventory {
+            crate::net_bridge::order_snapshot(&self.world, owner, equipped_only, &mut net_items);
+        }
         net.queue_inventory_snapshot(connection_id, target_inv, net_items, equipped_only, first_spawn);
     }
 

@@ -895,6 +895,16 @@ impl Inventory {
         if dt <= 0.0 {
             return 0;
         }
+        self.advance_spoilage(dt, global_spoil_mult)
+    }
+
+    /// Settle already elapsed deadlines after loading all stacks, without
+    /// advancing a fresh timer or charging the first simulation tick twice.
+    pub fn settle_saved_spoilage(&mut self, global_spoil_mult: f32) -> u32 {
+        self.advance_spoilage(0.0, global_spoil_mult)
+    }
+
+    fn advance_spoilage(&mut self, dt: f32, global_spoil_mult: f32) -> u32 {
         let mut spoiled_total = 0;
         let mut spawned: Vec<PrimalItem> = Vec::new();
         let mut i = 0;

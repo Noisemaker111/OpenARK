@@ -34,21 +34,30 @@ impl NetworkRuntime {
     }
 }
 
-fn saved_packages(bytes: &[u8], missing: &HashSet<String>) -> Result<HashMap<String, String>, String> {
+pub fn visit_package_index(bytes: &[u8], mut visit: impl FnMut(&str, [u8; 16])) -> Result<(), String> {
     let mut reader = Reader::new(bytes);
-    let mut found = HashMap::new();
-    let mut ambiguous = HashSet::new();
     for _ in 0..reader.count()? {
         let package = reader.string()?.to_string_lossy();
         // ASE package entry: FString, GUID and 64-bit file size.
-        reader.bytes(16 + 8)?;
-        let Some(path) = package.strip_prefix("/GAME/") else {
-            continue;
-        };
-        let Some(leaf) = path.rsplit('/').next() else { continue };
+        let guid = reader.bytes(16)?.try_into().map_err(|_| "invalid package GUID")?;
+        reader.bytes(8)?;
+        visit(&package, guid);
+    }
+    if reader.remaining() != 0 {
+        return Err("unexpected trailing package data".into());
+    }
+    Ok(())
+}
+
+fn saved_packages(bytes: &[u8], missing: &HashSet<String>) -> Result<HashMap<String, String>, String> {
+    let mut found = HashMap::new();
+    let mut ambiguous = HashSet::new();
+    visit_package_index(bytes, |package, _| {
+        let Some(path) = package.strip_prefix("/GAME/") else { return };
+        let Some(leaf) = path.rsplit('/').next() else { return };
         let stem = leaf.to_ascii_lowercase();
         if !missing.contains(&stem) {
-            continue;
+            return;
         }
         let path = format!("/Game/{path}");
         if let Some(previous) = found.insert(stem.clone(), path.clone())
@@ -56,10 +65,7 @@ fn saved_packages(bytes: &[u8], missing: &HashSet<String>) -> Result<HashMap<Str
         {
             ambiguous.insert(stem);
         }
-    }
-    if reader.remaining() != 0 {
-        return Err("unexpected trailing package data".into());
-    }
+    })?;
     found.retain(|stem, _| !ambiguous.contains(stem));
     Ok(found)
 }

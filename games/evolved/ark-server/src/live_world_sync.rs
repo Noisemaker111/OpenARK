@@ -477,6 +477,27 @@ pub(crate) fn saved_creation_time(world: &World, id: ObjectId) -> f64 {
     get_f64(world, id, "CreationTime").filter(|v| v.is_finite()).unwrap_or(0.0)
 }
 
+// RefreshItemSpoilingTimes (Windows 0x7808db) computes the remaining
+// fraction against UWorld::TimeSeconds in double precision. RecalcSpoilingTime
+// applies the current inventory's multiplier. Negative fractions are overdue.
+pub(crate) fn saved_spoil_remaining(world: &World, id: ObjectId, period: f32) -> Option<f32> {
+    let next = get_f64(world, id, "NextSpoilingTime")?;
+    let last = get_f64(world, id, "LastSpoilingTime")?;
+    if !(last.is_finite() && last > 0.0 && next.is_finite() && next > 0.0) {
+        return None;
+    }
+    let remaining = ((next - world.clock().world_time_seconds()) / last) as f32 * period;
+    remaining.is_finite().then_some(remaining)
+}
+
+pub(crate) fn write_spoil_deadline(world: &mut World, id: ObjectId, period: f32, remaining: f32) {
+    if period.is_finite() && period > 0.0 && remaining.is_finite() {
+        let next = world.clock().world_time_seconds() + f64::from(remaining);
+        set_f64(world, id, "NextSpoilingTime", next);
+        set_f64(world, id, "LastSpoilingTime", f64::from(period));
+    }
+}
+
 fn get_f64(world: &World, id: ObjectId, prop: &str) -> Option<f64> {
     let p = world.objects().find_property(id, world.names(), prop, 0)?;
     let b = world.objects().property_bytes(&p);
@@ -587,9 +608,8 @@ fn item_from_world(
     if let Some(name) = world.objects().get_str(id, world.names(), "CustomItemName") {
         item.custom_name = name;
     }
-    // Preserve saved CreationTime verbatim (Some(0.0) when delta-omitted):
-    // stock sends this exact value in FItemNetInfo::CreationTime, never the
-    // send-time clock. Non-finite saved values sanitize to the 0.0 default.
+    // Preserve saved CreationTime. A missing property is distinct from
+    // a newly created item that still needs a timestamp.
     item.creation_time = Some(saved_creation_time(world, id));
     item
 }
@@ -3814,6 +3834,50 @@ mod tests {
         let fourth = flush_live_mutations_to_world(&mut world, &mut live);
         assert_eq!(fourth.structures_spawned, 0, "mapped active structure never double-spawns");
         assert_eq!(live.structure_world_ids[&new_sid], campfire_oid);
+    }
+
+    #[test]
+    fn overdue_survivor_stacks_settle_once_and_keep_their_fraction_on_rejoin() {
+        let mut world = World::new();
+        *world.clock_mut() = ark_world::WorldClock::from_save_game_time(10_000.0);
+        let pawn = world.spawn_actor("PlayerPawnTest_Male_C", [0.0; 6]);
+        assert!(world.set_prop_str(pawn, "OpenArkSteamId", "42"));
+        let inv = world.spawn_actor("PrimalInventoryComponent", [0.0; 6]);
+        assert!(world.objects_mut().set_outer(inv, pawn));
+        let mut add = |class, qty, id| {
+            let oid = world.spawn_actor(class, [0.0; 6]);
+            assert!(set_obj_ref(&mut world, oid, "OwnerInventory", inv));
+            set_item_net_id(&mut world, oid, id);
+            set_u32(&mut world, oid, "ItemQuantity", qty);
+            oid
+        };
+        let single = add("PrimalItemConsumable_CookedMeat_C", 1, 11);
+        let stack = add("PrimalItemConsumable_RawMeat_C", 4, 12);
+        let spoiled = add("PrimalItemConsumable_SpoiledMeat_C", 1, 13);
+        set_i32(&mut world, single, "SlotIndex", 4);
+        // Both deadlines are in the past. The second has missed one
+        // full period plus half of another under the old multiplier.
+        write_spoil_deadline(&mut world, single, 100.0, -10.0);
+        write_spoil_deadline(&mut world, stack, 100.0, -150.0);
+        let join = |world: &mut World| {
+            let mut gp = GameplayWorld::new(ark_gameplay::ServerRules::default());
+            gp.spawn_player_for_connection(world, 7, 42, "survivor".into(),
+                NetworkGuid(71), NetworkGuid(72), [0.0; 3]);
+            let p = &gp.players[&7];
+            assert!(!p.hotbar_slots.contains_key(&11));
+            assert_eq!(p.inventory.items.len(), 2);
+            let raw = p.inventory.items.iter().find(|i| i.id == 12).unwrap();
+            assert_eq!(raw.quantity, 2);
+            assert_eq!(raw.remaining_spoil_time, 0.5 * p.inventory.item_spoiling_time(raw, gp.rules.global_spoiling_time_multiplier));
+            assert_eq!(p.inventory.items.iter().find(|i| i.id == 13).unwrap().quantity, 4);
+            gp
+        };
+        let mut gp = join(&mut world);
+        assert_eq!(gp.items_spoiled, 3);
+        gp.persist_player_to_world_and_profile(&mut world, 7, "TheIsland");
+        assert!(!world.objects().is_active(single));
+        assert_eq!(world.objects().get_u32(spoiled, world.names(), "ItemQuantity"), Some(4));
+        assert_eq!(join(&mut world).items_spoiled, 0);
     }
 
     #[test]

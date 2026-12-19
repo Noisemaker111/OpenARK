@@ -1045,6 +1045,31 @@ impl ObjectStore {
         }
     }
 
+    /// Ordered save references. Null entries still occupy slots. A truncated
+    /// or unknown encoding cannot establish the order of the remaining slots.
+    pub fn get_obj_ref_array(&self, id: ObjectId, names: &NameTable, prop_name: &str) -> Option<Vec<SavedObjRef>> {
+        let p = self.find_property(id, names, prop_name, 0)?;
+        let Tag::Array(inner) = p.tag else { return None };
+        if !names.eq_base_ignore_ascii_case(inner, "ObjectProperty") {
+            return None;
+        }
+        let mut r = Reader::new(self.property_bytes(&p));
+        let count = usize::try_from(r.i32().ok()?).ok()?;
+        if count > r.remaining() / 4 {
+            return None;
+        }
+        let mut refs = Vec::with_capacity(count);
+        for _ in 0..count {
+            refs.push(match r.i32().ok()? {
+                -1 => SavedObjRef::Index(-1),
+                0 => SavedObjRef::Index(r.i32().ok()?),
+                1 => SavedObjRef::Path(names.resolve(r.name().ok()?)),
+                _ => return None,
+            });
+        }
+        (r.remaining() == 0).then_some(refs)
+    }
+
     /// Reads an `ArrayProperty` of `UInt32Property` values (e.g. `InstancesVisibility` on
     /// saved `InstancedStaticMeshComponent` foliage subobjects).
     pub fn get_u32_array(&self, id: ObjectId, names: &NameTable, prop_name: &str) -> Option<Vec<u32>> {
@@ -1407,6 +1432,30 @@ mod tests {
         assert_eq!(store.kind_of(id), Some(ObjectKind::Dino));
         assert_eq!(store.kind_count(ObjectKind::Actor), 0);
         assert_eq!(store.kind_count(ObjectKind::Dino), 1);
+    }
+
+    #[test]
+    fn saved_reference_array_preserves_slots_and_rejects_partial_reads() {
+        let mut names = NameTable::new();
+        let mut store = ObjectStore::new();
+        let cls = names.intern("PrimalInventoryComponent");
+        let id = store.insert(&names, ObjectDesc::object(cls, vec![cls]));
+        let name = names.intern("InventoryItems");
+        let ty = names.intern("ArrayProperty");
+        let tag = Tag::Array(names.intern("ObjectProperty"));
+        let mut decode = |words: &[i32]| {
+            let value: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            assert!(store.set_property(id, Property { name, ty, size: value.len() as i32, index: 0, tag, value }));
+            store.get_obj_ref_array(id, &names, "InventoryItems")
+        };
+        assert_eq!(decode(&[4, 0, 99, -1, 1, cls.index, 0, 0, 5]), Some(vec![
+            SavedObjRef::Index(99), SavedObjRef::Index(-1),
+            SavedObjRef::Path("PrimalInventoryComponent".into()), SavedObjRef::Index(5),
+        ]));
+        assert_eq!(decode(&[2, 0, 99, 0]), None);
+        assert_eq!(decode(&[1, 33]), None);
+        assert_eq!(decode(&[0, -1]), None);
+        assert_eq!(decode(&[i32::MAX]), None);
     }
 
     #[test]
