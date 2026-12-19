@@ -3653,6 +3653,32 @@ impl BootedServer {
                     self.gameplay
                         .handle_server_move(&mut self.world, &self.physics, connection_id, input, sim_now)
                 };
+                if let Some(trace) = &net.udp.net.trace {
+                    use ark_server_net::trace::{NetTraceRecord, TraceDir};
+                    let decision = match move_outcome {
+                        None => "no_player",
+                        Some(ReconcileOutcome::Rejected { .. }) => "rejected",
+                        Some(ReconcileOutcome::Accepted { .. }) => "accepted",
+                        Some(ReconcileOutcome::Corrected { .. }) => "corrected",
+                        Some(ReconcileOutcome::SimulatedNoCheck { .. }) => {
+                            if on_mounted_dino {
+                                "mounted_no_check"
+                            } else if self.gameplay.players.get(&connection_id)
+                                .is_some_and(|p| p.prediction.burst_spike_detected)
+                            {
+                                "burst_spike"
+                            } else if input.client_loc == ark_movement::server_move::SKIP_CLIENT_ERROR_CHECK_LOC {
+                                "sentinel"
+                            } else {
+                                "update_delay"
+                            }
+                        }
+                    };
+                    trace.record(&NetTraceRecord::new(sim_now, TraceDir::Event, "move_decision")
+                        .with_conn(connection_id)
+                        .with_name(decision)
+                        .with_detail(format!("actor={} timestamp={}", actor_guid.0, input.timestamp)));
+                }
                 if let Some(outcome) = move_outcome {
                     let stock_guids = net.player_guids.get(&connection_id).copied();
                     let move_target = self

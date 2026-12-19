@@ -165,6 +165,7 @@ async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool,
   // libtest's per-test times (`--report-time`) sit behind -Z unstable-options; RUSTC_BOOTSTRAP=1 is
   // read by the test binary at run time only (nothing is compiled differently).
   const testEnv = { ...env, RUSTC_BOOTSTRAP: "1", RUST_BACKTRACE: "1" };
+  const isolated: Suite[] = [];
   const testThreads = String(Math.max(2, Math.min(4, Math.floor(availableParallelism() / 6))));
   for (const ws of workspaces) {
     if (ws.skip) {
@@ -179,16 +180,21 @@ async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool,
     pool.results.push(build);
     onDone(build);
     if (code !== 0) continue;
-    pool.push(
-      ...testBinaries(root, out).map((b) => ({
+    for (const b of testBinaries(root, out)) {
+      // The WinHTTP benchmark compares sequential timings. Other tests and
+      // concurrent Cargo builds can starve just one half of the measurement.
+      const benchmark = process.platform === "win32" && b.name.endsWith(" ark_payload");
+      const suite: Suite = {
         name: `rust ${b.name}`,
-        cmd: [b.exe, "--test-threads", testThreads, "-Z", "unstable-options", "--report-time"],
+        cmd: [b.exe, "--test-threads", benchmark ? "1" : testThreads, "-Z", "unstable-options", "--report-time"],
         cwd: b.crateDir,
         env: { ...testEnv, CARGO_MANIFEST_DIR: b.crateDir },
         timeoutMs: SUITE_TIMEOUT_MS,
         parse: parseLibtest,
-      })),
-    );
+      };
+      if (benchmark) isolated.push(suite);
+      else pool.push(suite);
+    }
   }
   // Doctests last: they need cargo (and its build lock) again, and every workspace's binaries are already running.
   for (const ws of workspaces.filter((w) => !w.skip)) {
@@ -198,6 +204,10 @@ async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool,
       continue;
     }
     pool.push({ name: `rust ${ws.dir} doctests`, cmd: [cargo, ...cargoTestArgs(ws), "--doc"], cwd: root, env: testEnv, timeoutMs: SUITE_TIMEOUT_MS, parse: parseLibtest });
+  }
+  for (const suite of isolated) {
+    await pool.drained();
+    pool.push(suite);
   }
 }
 

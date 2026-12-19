@@ -4868,6 +4868,43 @@ impl NetworkRuntime {
             .set_actor_property(guid, "ReplicatedMovement", PropValue::RepMovement(rm));
     }
 
+    /// Replicates `LastMovementDesiredRotation` (Character handle 34,
+    /// `Rotator_NetQuantizeSmartPitch`) from the simulation's actual
+    /// movement intent, never from the actor's current yaw:
+    /// - mounted dino: the rider's client control rotation that drove
+    ///   `MountedMoveState` this tick (`server_move_dino` input);
+    /// - unmounted dino: `DinoAIController::desired_forward`, set only
+    ///   where the BT assigned a move/attack facing goal.
+    /// A dino with neither (idle before its first BT move/face, stasised,
+    /// or never woken) has no trustworthy intent upstream, so nothing is
+    /// written — substituting the current yaw would fabricate a value
+    /// stock never sent for that pawn.
+    fn sync_dino_desired_rotation(
+        &mut self,
+        gameplay: &crate::gameplay_world::GameplayWorld,
+        id: ObjectId,
+        guid: NetworkGuid,
+        riders: &HashMap<ObjectId, Option<NetRotator>>,
+    ) {
+        let desired = match riders.get(&id) {
+            // Before the first rider input, stale AI intent is not rider intent.
+            Some(rotation) => *rotation,
+            None => gameplay.active_dinos.get(&id).and_then(|ai| ai.desired_forward)
+                .map(|f| NetRotator {
+                    pitch: f.z.atan2(f.length_2d()).to_degrees(),
+                    yaw: f.y.atan2(f.x).to_degrees(),
+                    roll: 0.0,
+                }),
+        };
+        if let Some(desired) = desired {
+            self.udp.net.set_actor_property(
+                guid,
+                "LastMovementDesiredRotation",
+                PropValue::Rotator(desired),
+            );
+        }
+    }
+
     /// Applies live `DinoWireState` properties to one replicated dino actor and returns the
     /// resolved state so callers can also hydrate its status subobject.
     fn sync_dino_live_props(
@@ -5453,7 +5490,7 @@ impl NetworkRuntime {
         self.foliage_actor_guids.clear();
     }
 
-    /// Spawns stably-named `InstancedFoliageActor` channels and attaches every harvested
+    /// Spawns stably-named `InstancedFoliageActor` channels and attaches every saved
     /// `HierarchicalInstancedStaticMeshComponent_*` subobject with its saved `InstancesVisibility`
     /// bitmask so rocks, trees, and bushes harvested in the `.ark` save stay hidden on the client.
     ///
@@ -5490,12 +5527,9 @@ impl NetworkRuntime {
             if !visible_sublevels.contains(&sub_lo) {
                 continue;
             }
-            let harvested_comps: Vec<&(String, Vec<u32>)> = actor
-                .components
-                .iter()
-                .filter(|(_, words)| words.iter().any(|&w| w != u32::MAX))
-                .collect();
-            if harvested_comps.is_empty() {
+            // An all-visible mask is an explicit restoration. Omitting it leaves
+            // stale harvested instances hidden on a client that streamed back in.
+            if !actor.components.iter().any(|(_, words)| !words.is_empty()) {
                 continue;
             }
             let loc = actor
@@ -5514,7 +5548,7 @@ impl NetworkRuntime {
                 a.meta.always_relevant = true;
                 a.meta.net_priority = 8.0;
             }
-            for (comp_name, words) in harvested_comps {
+            for (comp_name, words) in actor.components.iter().filter(|(_, words)| !words.is_empty()) {
                 if let Ok(sub_guid) = self.udp.net.attach_subobject(
                     actor_guid,
                     "HierarchicalInstancedStaticMeshComponent",
@@ -5812,6 +5846,16 @@ impl NetworkRuntime {
         struct_candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
         struct_candidates.truncate(MAX_REPLICATED_STRUCTURES);
 
+        // Index riders once per sync, rather than scanning every player per dinosaur.
+        let riders: HashMap<_, _> = gameplay.players.values().filter_map(|player| {
+            let id = player.mounted_dino?;
+            let rotation = player.mounted_state.as_ref().map(|s| NetRotator {
+                pitch: s.movement.rotation.pitch,
+                yaw: s.movement.rotation.yaw,
+                roll: s.movement.rotation.roll,
+            });
+            Some((id, rotation))
+        }).collect();
         let mut spawned_dinos_this_pass = 0usize;
         let mut spawned_tamed_this_pass = 0usize;
         let mut unresolved_dino_classes: Vec<String> = Vec::new();
@@ -5833,6 +5877,7 @@ impl NetworkRuntime {
                     .map(|ai| [ai.velocity.x, ai.velocity.y, ai.velocity.z])
                     .unwrap_or([0.0; 3]);
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], vel, [loc[3], loc[4], loc[5]]);
+                self.sync_dino_desired_rotation(gameplay, id, guid, &riders);
                 // Live knock-out/torpor/health/team/taming state on every sync pass.
                 let state = self.sync_dino_live_props(
                     world,
@@ -5905,6 +5950,8 @@ impl NetworkRuntime {
                 );
                 self.udp.net.set_actor_property(guid, "bHidden", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "bTearOff", PropValue::Bool(false));
+                // A spawned pawn instigates its own actions, independently of its controller.
+                self.udp.net.set_actor_property(guid, "Instigator", PropValue::Object(guid));
                 self.udp.net.set_actor_property(guid, "bBonesHidden", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "bNoPhysics", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));
@@ -5928,6 +5975,7 @@ impl NetworkRuntime {
                     .net
                     .set_actor_property(guid, "DinoID2", PropValue::UInt32(dino_id2));
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], [0.0; 3], [loc[3], loc[4], loc[5]]);
+                self.sync_dino_desired_rotation(gameplay, id, guid, &riders);
                 // Shared live knock-out/torpor/health/team/taming state (same path as
                 // updates so initial spawn and later refreshes can never diverge).
                 let state = self.sync_dino_live_props(
@@ -9206,64 +9254,7 @@ fn register_core_ark_net_classes(
     stock_guids
 }
 
-/// Last-resort `bUseItemStats` guess for classes whose cooked package is unreachable from the
-/// mounted roots (Stage 140: proven wrong against live CDOs for `*NoStats` weapons, S+ tools,
-/// water containers, and saddle-named structures — used only when [`crate::item_cdo`] cannot
-/// resolve the class). NEVER infer `bUseItemStats` from `item.uses_durability`: water jars,
-/// waterskins, canteens, and some torches have durability with `bUseItemStats = false`, and
-/// flipping `use_item_stats` shifts `FItemNetInfo::NetSerialize` by 8 bits (causing client
-/// `ReceivedBunch_WrappedNet FAILED`).
-/// Class-name heuristic for callers holding only a
-/// Blueprint class name (engram sync). The engram builder MUST use the same
-/// fallback as the real-item builder: an engram whose cooked CDO is unreachable
-/// from sparse content (e.g. `PrimalItem_WeaponStoneClub` in a Tiny install)
-/// with `bUseItemStats` guessed `false` shifts `FItemNetInfo::NetSerialize`
-/// and the client drops the connection (`ReceivedBunch_WrappedNet FAILED`).
-fn heuristic_use_item_stats_for_class(class_name: &str) -> bool {
-    if name_has_any_token(
-        class_name,
-        &[
-            "structure",
-            "primalitemskin",
-            "costume",
-            "primalitemammo",
-            "water",
-            "canteen",
-            "nostats",
-            // Stock Taxidermy Tool CDO `bUseItemStats=false` (Extinction
-            // `PrimalItem_WeaponTaxidermyTool` chain); the `weapon`/`tool`
-            // tokens below would wrongly guess true when the sparse-content
-            // CDO chain is unreachable (Dec 18 live disconnect at the
-            // LethalReusable Taxidermy Tool engram).
-            "taxidermy",
-            // Stage-140 measured CDO-false families whose names still trip the
-            // `weapon` token (MagnifyingGlass live disconnect, Dec 18): when
-            // their cooked packages are absent from sparse content the CDO
-            // resolver returns None and this heuristic is the only guard.
-            "magnifyingglass",
-            "spyglass",
-            "compass",
-            "paintbrush",
-            "boomerang",
-            // UltraStacks OilJar: live-proven Dec 18 — bisect 158 pass /
-            // 159 fail on the full Island save; stock OilJar CDO is
-            // `bUseItemStats=false` despite the `weapon` name.
-            "oiljar",
-            // UltraStacks AlarmTrap: live-proven Dec 18 — bisect 159 pass /
-            // 160 fail. Same missing-parent US trap family (PoisonTrap_US,
-            // FishingNet_US): stock parents are generic ammoless weapons
-            // whose CDO chains never set `bUseItemStats=true`.
-            "trap",
-            "fishingnet",
-        ],
-    ) {
-        return false;
-    }
-    // `whip`: LR Whip's stock parent (`PrimalItem_WeaponWhip`) is absent from
-    // sparse content and the leaf carries no weapon token, yet the client
-    // CDO chain expects stats (Dec 18 live disconnect at Whip_LR engram).
-    name_has_any_token(class_name, &["weapon", "armor", "saddle", "tool", "whip"])
-}
+use ark_package::item_cdo::heuristic_use_item_stats_for_class;
 
 /// Canonical core starter tools/weapons `WeaponTemplate` fallback table
 /// (`(package_path, weapon_class)`), used when no cooked CDO chain is reachable
@@ -10302,6 +10293,32 @@ mod tests {
         assert_eq!(net_engram.creation_time, 9999.0);
 
         srv.a2s.stop();
+    }
+
+    #[test]
+    fn streamed_level_restores_all_visible_masks_without_duplicate_attachments() {
+        let mut srv = NetworkRuntime::bind(
+            "127.0.0.1", 0, 0, 0, false, String::new(), "Foliage".into(),
+            "TheIsland".into(), "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+            None, 10, true, false, &[],
+        ).unwrap();
+        let path = "/Game/Maps/North.North:PersistentLevel.InstancedFoliageActor_0";
+        srv.set_foliage_visibility_actors(vec![crate::foliage_visibility::ResolvedFoliageVisibilityActor {
+            static_actor_path: path.into(), package_guid: [1;16], sublevel_name: "North".into(),
+            actor_name: "InstancedFoliageActor_0".into(), centroid: None,
+            components: vec![("HierarchicalInstancedStaticMeshComponent_7".into(),vec![u32::MAX])],
+        }]);
+        srv.sync_foliage_visibility_actors(&[]);
+        assert!(srv.foliage_actor_guids.is_empty());
+        srv.live.tribe_social.level_visibility.insert(1,vec![("/Game/Maps/North_0".into(),true)]);
+        srv.sync_foliage_visibility_actors(&[]);
+        srv.sync_foliage_visibility_actors(&[]);
+        let actor = &srv.udp.net.actors[&srv.foliage_actor_guids[path]];
+        assert_eq!(actor.subobjects.len(),1);
+        let sub = &actor.subobjects[0];
+        let layout = srv.udp.net.layouts.get(&sub.class_name).unwrap();
+        assert_eq!(layout.get_by_name(&sub.properties, "InstancesVisibility"),
+            Some(&PropValue::Array(vec![PropValue::UInt32(u32::MAX)])));
     }
 
     #[test]

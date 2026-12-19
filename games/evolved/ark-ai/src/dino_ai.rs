@@ -1158,6 +1158,14 @@ pub struct DinoAIController {
     pub config: DinoAiConfig,
     pub pos: Vec3,
     pub forward: Vec3,
+    /// Last heading the BT actually asked the pawn to move toward or face
+    /// (`LastMovementDesiredRotation` intent): assigned only at the two
+    /// places the BT sets a facing goal — the navmesh move direction in
+    /// `move_along_navmesh` (wander/chase/flee/follow/move-to) and the
+    /// attack facing in `BTTask_AttackTarget`. `None` until the BT first
+    /// moves or faces something; never derived from the current yaw or
+    /// position, so an idle/stasised dino carries no invented intent.
+    pub desired_forward: Option<Vec3>,
     pub velocity: Vec3,
     pub health: f32,
     pub torpor: f32,
@@ -1246,6 +1254,7 @@ impl DinoAIController {
             config,
             pos,
             forward: Vec3::new(1.0, 0.0, 0.0),
+            desired_forward: None,
             velocity: Vec3::ZERO,
             health,
             torpor: 0.0,
@@ -2394,6 +2403,13 @@ impl DinoAIController {
             }
             let dir = delta.normalize_2d_or_zero();
             self.forward = dir;
+            // Ground steering uses the planar heading. Swimmers and flyers
+            // also pursue the waypoint altitude interpolated below.
+            self.desired_forward = Some(if habitat.is_water() || habitat.is_flyer() {
+                delta.normalize_or_zero()
+            } else {
+                dir
+            });
             if dist <= remaining_move {
                 self.pos = Vec3::new(wp.x, wp.y, wp.z);
                 remaining_move -= dist;
@@ -2526,6 +2542,7 @@ impl<'a> BtContext for DinoBtContext<'a> {
                 let to_target = tpos.sub(self.ctrl.pos).normalize_2d_or_zero();
                 if to_target.length_sq() > 1e-4 {
                     self.ctrl.forward = to_target;
+                    self.ctrl.desired_forward = Some(to_target);
                 }
                 if self.ctrl.pos.dist(tpos) > self.ctrl.config.attack_range_cm {
                     bb.set_bool("WithinAttackRange", false);

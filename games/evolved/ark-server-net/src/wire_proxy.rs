@@ -671,9 +671,46 @@ struct DecoderState {
     seen_subobjects: HashSet<NetworkGuid>,
 }
 
+// The wire has no presence flag for item stats. Cache the class decision per
+// connection by full export path, independently of the peer's numerical GUIDs.
+#[derive(Default)]
+struct ItemLayouts {
+    cooked: ark_package::item_cdo::ItemCdoCache,
+    decisions: HashMap<String, bool>,
+    mods: HashMap<String, Option<std::path::PathBuf>>,
+}
+
+impl ItemLayouts {
+    fn hint(&mut self, path: &str) -> Option<bool> {
+        let (package, class) = path.split_once('.')?;
+        let class = class.strip_prefix("Default__").unwrap_or(class);
+        // Never turn arbitrary packet strings into filesystem paths.
+        if !class.ends_with("_C") || !package.starts_with("/Game/")
+            || !class.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            || !package[6..].split('/').all(|part| !part.is_empty()
+                && part.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b' ')))
+        {
+            return None;
+        }
+        let leaf = package.rsplit('/').next()?;
+        if class.strip_suffix("_C")? != leaf { return None; }
+        Some(*self.decisions.entry(path.to_owned()).or_insert_with(|| {
+            self.cooked.mod_roots.clear();
+            if let Some((folder,_)) = package.strip_prefix("/Game/Mods/").and_then(|p| p.split_once('/'))
+                && let Some(Some(dir)) = self.mods.get(&folder.to_ascii_lowercase())
+            {
+                self.cooked.mod_roots.push(dir.clone());
+            }
+            self.cooked.exported_item_stats(package, class)
+                .unwrap_or_else(|| ark_package::item_cdo::heuristic_use_item_stats_for_class(class))
+        }))
+    }
+}
+
 /// Passive per-connection UE 4.5 decoder: turns copied wire datagrams (either direction) into
 /// semantic [`WireEvent`]s without ever touching the forwarded stream.
 pub struct PassiveDecoder {
+    item_layouts: ItemLayouts,
     state: DecoderState,
     pm_c2s: PackageMapClient,
     pm_s2c: PackageMapClient,
@@ -694,6 +731,14 @@ pub struct PassiveDecoder {
 impl PassiveDecoder {
     pub fn new() -> Self {
         Self {
+            item_layouts: {
+                let mut layouts = ItemLayouts::default();
+                if let Some(root) = std::env::var_os("OPENARK_CONTENT_DIR").filter(|r| !r.is_empty()) {
+                    layouts.mods = ark_package::item_cdo::ItemCdoCache::recording_roots(std::path::Path::new(&root));
+                    layouts.cooked.content_roots.push(root.into());
+                }
+                layouts
+            },
             state: DecoderState::default(),
             pm_c2s: PackageMapClient::new(),
             pm_s2c: PackageMapClient::new(),
@@ -1040,16 +1085,24 @@ impl PassiveDecoder {
                 return (events, false);
             }
         };
-        if bunch.has_guids && let Err(e) = pm.read_export_block(&mut r, cache) {
-            events.push(raw_event(
-                t_ms,
-                dir,
-                bunch,
-                ch_type_name,
-                &bunch.data,
-                &format!("NetGUID export block decode failed: {e}"),
-            ));
-            return (events, false);
+        if bunch.has_guids {
+            let exports = match pm.read_export_block(&mut r, cache) {
+                Ok(exports) => exports,
+                Err(e) => {
+                    events.push(raw_event(t_ms, dir, bunch, ch_type_name, &bunch.data,
+                        &format!("NetGUID export block decode failed: {e}")));
+                    return (events, false);
+                }
+            };
+            if dir == WireDir::S2C {
+                for guid in exports {
+                    if let Some(path) = cache.full_path(guid)
+                        && let Some(stats) = self.item_layouts.hint(&path)
+                    {
+                        pm.set_item_stats_hint(guid, stats);
+                    }
+                }
+            }
         }
         if bunch.has_must_be_mapped_guids {
             match r.read_u16() {
@@ -1099,6 +1152,7 @@ impl PassiveDecoder {
                             loc.x, loc.y, loc.z, vel.x, vel.y, vel.z
                         ));
                     }
+                    append_object_path(&mut ev.detail, cache, actor_guid);
                     events.push(ev);
                 }
                 Err(e) => {
@@ -1177,6 +1231,7 @@ impl PassiveDecoder {
                 ev.actor_guid = Some(actor_guid.0);
                 ev.actor = non_empty(&actor_class);
                 ev.name = Some("deleted".to_string());
+                append_object_path(&mut ev.detail, cache, hdr.target_guid);
                 events.push(ev);
                 continue;
             }
@@ -1229,6 +1284,7 @@ impl PassiveDecoder {
                 ev.target = non_empty(&target_identity);
                 ev.class = non_empty(&target_class);
                 ev.name = Some(subobject_name(&target_identity));
+                append_object_path(&mut ev.detail, cache, hdr.target_guid);
                 events.push(ev);
             }
 
@@ -1310,6 +1366,7 @@ impl PassiveDecoder {
                         ev.actor_guid = Some(actor_guid.0);
                         ev.actor = non_empty(&actor_class);
                         ev.target = non_empty(&target_identity);
+                        ev.class = non_empty(&target_class);
                         events.push(ev);
                     }
                 }
@@ -1432,6 +1489,7 @@ impl PassiveDecoder {
                         ev.actor_guid = Some(actor_guid.0);
                         ev.actor = non_empty(&actor_class);
                         ev.target = non_empty(&target_identity);
+                        ev.class = non_empty(&target_class);
                         events.push(ev);
                     }
                 }
@@ -1470,6 +1528,46 @@ fn non_empty(s: &str) -> Option<String> {
 
 fn subobject_name(identity: &str) -> String {
     identity.rsplit('/').next().unwrap_or(identity).to_string()
+}
+
+/// Full UE object path for a static GUID, only when the exported outer chain
+/// in `cache` verifiably reaches a package root: every outer must be present,
+/// the walk must terminate at the invalid root (no cycle/truncation), and the
+/// root segment must be an absolute (`/`-prefixed) package path free of the
+/// `;` detail-token separator. Decoded short names alone collide across
+/// sublevels (e.g. every `InstancedFoliageActor_0` HISM component), so static
+/// spawns/subobjects carry this path as their stable identity instead of
+/// their session-local NetGUID.
+fn verified_static_object_path(cache: &NetGuidCache, guid: NetworkGuid) -> Option<String> {
+    if !guid.is_static() {
+        return None;
+    }
+    let mut chain: Vec<&str> = Vec::new();
+    let mut cur = guid;
+    while cur.is_valid() {
+        if chain.len() >= 16 {
+            return None;
+        }
+        let entry = cache.get(cur)?;
+        chain.push(entry.path_name.as_str());
+        cur = entry.outer;
+    }
+    chain.reverse();
+    let path = chain.join(".");
+    if path.starts_with('/') && !path.contains(';') {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+/// Appends `;object_path=<verified path>` to an existing detail token stream
+/// (creating it when absent); a no-op when no verified static path exists.
+fn append_object_path(detail: &mut Option<String>, cache: &NetGuidCache, guid: NetworkGuid) {
+    if let Some(path) = verified_static_object_path(cache, guid) {
+        let detail = detail.get_or_insert_with(String::new);
+        let _ = write!(detail, ";object_path={path}");
+    }
 }
 
 /// Canonical `(target_identity, target_class)` for one subobject content block.
@@ -2061,6 +2159,16 @@ mod tests {
     }
 
     #[test]
+    fn exported_layouts_separate_classes_and_reject_non_package_paths() {
+        let mut hints = ItemLayouts::default();
+        assert_eq!(hints.hint("/Game/A/PrimalItem_WeaponMetalPick.PrimalItem_WeaponMetalPick_C"), Some(true));
+        assert_eq!(hints.hint("/Game/A/PrimalItem_WeaponSpyglass.PrimalItem_WeaponSpyglass_C"), Some(false));
+        assert_eq!(hints.hint("/Game/../A/A.A_C"), None);
+        assert_eq!(hints.hint("/Game/A/A.B_C"), None);
+        assert_eq!(hints.hint("/Game/A/A.A_C.Part"), None);
+    }
+
+    #[test]
     fn passive_decoder_never_panics_on_garbage() {
         let mut dec = PassiveDecoder::new();
         let mut stats = DecodeStats::default();
@@ -2361,6 +2469,216 @@ mod tests {
         assert!(err.contains("unknown RPC field_net_index 96"), "{err}");
         assert!(err.contains("generated-cache retry failed"), "{err}");
         assert!(err.contains("FString narrow length 159383553"), "{err}");
+    }
+
+    /// Synthetic actor bunch: export block (actor + subobject outer chains),
+    /// stably-named (classless static) spawn, then one stable subobject block.
+    fn static_actor_bunch(
+        ch_index: u32,
+        actor_guid: NetworkGuid,
+        sub_guid: NetworkGuid,
+        cache: &NetGuidCache,
+    ) -> Bunch {
+        use crate::bitstream::BitWriter;
+        let mut pm = PackageMapClient::new();
+        let mut w = BitWriter::new();
+        pm.write_export_block(&mut w, &[actor_guid, sub_guid], cache, 0);
+        ActorSpawnHeader::stably_named(actor_guid).write_to(&mut w, &mut pm, cache);
+        ContentBlockHeader::stable_subobject(true, sub_guid, false)
+            .write_to(&mut w, &mut pm, cache);
+        w.write_int_packed(0);
+        let mut bunch = Bunch::new(ch_index, ChannelType::Actor, true, w);
+        bunch.open = true;
+        bunch.has_guids = true;
+        bunch
+    }
+
+    /// Regression (run-R7qCUf): 134 stock / 52 Rust foliage subobjects sit on
+    /// classless static actors, so decoded names alone (`Hierarchical..._1`
+    /// on `InstancedFoliageActor_0`) collide across sublevels. The verified
+    /// exported outer chain must ride along as `;object_path=...` on both the
+    /// spawn and subobject events, identical across sessions whose static
+    /// NetGUID assignments differ (paired captures), and distinct per sublevel.
+    #[test]
+    fn static_spawn_and_subobject_record_verified_object_path_across_sublevels() {
+        use crate::bitstream::Guid;
+        const ACTOR_A: &str = "/Game/Maps/TheIslandSubMaps/A1_Near_WIP.A1_Near_WIP:PersistentLevel.InstancedFoliageActor_0";
+        const SUB_A: &str = "/Game/Maps/TheIslandSubMaps/A1_Near_WIP.A1_Near_WIP:PersistentLevel.InstancedFoliageActor_0.HierarchicalInstancedStaticMeshComponent_1";
+        const ACTOR_B: &str = "/Game/Maps/TheIslandSubMaps/B2_Far_WIP.B2_Far_WIP:PersistentLevel.InstancedFoliageActor_0";
+        const SUB_B: &str = "/Game/Maps/TheIslandSubMaps/B2_Far_WIP.B2_Far_WIP:PersistentLevel.InstancedFoliageActor_0.HierarchicalInstancedStaticMeshComponent_1";
+        let build = |shift: usize| {
+            let mut cache = NetGuidCache::new();
+            for i in 0..shift {
+                cache.register_static_path(
+                    &format!("/Game/Dummy{i}.Dummy{i}_C"),
+                    Guid::ZERO,
+                );
+            }
+            let guids = [
+                cache.register_static_path(ACTOR_A, Guid::ZERO),
+                cache.register_static_path(SUB_A, Guid::ZERO),
+                cache.register_static_path(ACTOR_B, Guid::ZERO),
+                cache.register_static_path(SUB_B, Guid::ZERO),
+            ];
+            (cache, guids)
+        };
+        let decode_pair = |shift: usize| {
+            let (cache, guids) = build(shift);
+            let mut dec = PassiveDecoder::new();
+            let mut events = Vec::new();
+            for (slot, ch) in [(0usize, 7u32), (2, 8)] {
+                let bunch = static_actor_bunch(ch, guids[slot], guids[slot + 1], &cache);
+                let (mut evs, _) = dec.decode_bunch(WireDir::S2C, &bunch, 1000, &[]);
+                events.append(&mut evs);
+            }
+            (events, guids)
+        };
+        let (events_a, guids_a) = decode_pair(0);
+        // Paired capture: dummy registrations shift every static GUID, the
+        // stable object paths must not move with them.
+        let (events_b, guids_b) = decode_pair(3);
+        assert_ne!(guids_a, guids_b, "paired captures must assign different static GUIDs");
+        let detail = |events: &[WireEvent], kind: &str, guid: NetworkGuid| {
+            events
+                .iter()
+                .find(|e| e.kind == kind && e.guid == Some(guid.0))
+                .unwrap_or_else(|| panic!("{kind} for {guid:?} in {events:?}"))
+                .detail
+                .clone()
+        };
+        for (slot, expected_actor, expected_sub) in [
+            (
+                0usize,
+                "/Game/Maps/TheIslandSubMaps/A1_Near_WIP.A1_Near_WIP.PersistentLevel.InstancedFoliageActor_0",
+                "/Game/Maps/TheIslandSubMaps/A1_Near_WIP.A1_Near_WIP.PersistentLevel.InstancedFoliageActor_0.HierarchicalInstancedStaticMeshComponent_1",
+            ),
+            (
+                2,
+                "/Game/Maps/TheIslandSubMaps/B2_Far_WIP.B2_Far_WIP.PersistentLevel.InstancedFoliageActor_0",
+                "/Game/Maps/TheIslandSubMaps/B2_Far_WIP.B2_Far_WIP.PersistentLevel.InstancedFoliageActor_0.HierarchicalInstancedStaticMeshComponent_1",
+            ),
+        ] {
+            assert_eq!(
+                detail(&events_a, "spawn", guids_a[slot]).as_deref(),
+                Some(format!(";object_path={expected_actor}").as_str()),
+            );
+            assert_eq!(
+                detail(&events_a, "subobject", guids_a[slot + 1]).as_deref(),
+                Some(format!(";object_path={expected_sub}").as_str()),
+            );
+            assert_eq!(
+                detail(&events_b, "spawn", guids_b[slot]),
+                detail(&events_a, "spawn", guids_a[slot]),
+                "paired spawn path must be GUID-independent",
+            );
+            assert_eq!(
+                detail(&events_b, "subobject", guids_b[slot + 1]),
+                detail(&events_a, "subobject", guids_a[slot + 1]),
+                "paired subobject path must be GUID-independent",
+            );
+        }
+        // Same decoded names in both sublevels (the collision), different paths.
+        let target = |events: &[WireEvent], guid: NetworkGuid| {
+            events
+                .iter()
+                .find(|e| e.kind == "subobject" && e.guid == Some(guid.0))
+                .unwrap()
+                .target
+                .clone()
+        };
+        assert_eq!(
+            target(&events_a, guids_a[1]),
+            target(&events_a, guids_a[3]),
+            "leaf subobject names collide across sublevels: {events_a:?}",
+        );
+        assert_ne!(
+            detail(&events_a, "subobject", guids_a[1]),
+            detail(&events_a, "subobject", guids_a[3]),
+        );
+    }
+
+    /// Negative cases: an exported entry whose outer was never exported must
+    /// record no `object_path` (never guess), and neither must a dynamic GUID
+    /// or a path containing the detail-token separator.
+    #[test]
+    fn static_object_path_requires_a_verified_outer_chain() {
+        use crate::bitstream::Guid;
+        use crate::netguid::NetGuidEntry;
+        let mut cache = NetGuidCache::new();
+        // Actor 301's outer 299 is absent from the export chain.
+        cache.register_imported(NetGuidEntry {
+            guid: NetworkGuid(301),
+            outer: NetworkGuid(299),
+            path_name: "InstancedFoliageActor_0".into(),
+            package_guid: None,
+            no_load: false,
+        });
+        cache.register_imported(NetGuidEntry {
+            guid: NetworkGuid(303),
+            outer: NetworkGuid(301),
+            path_name: "HierarchicalInstancedStaticMeshComponent_1".into(),
+            package_guid: None,
+            no_load: false,
+        });
+        assert_eq!(verified_static_object_path(&cache, NetworkGuid(301)), None);
+        assert_eq!(verified_static_object_path(&cache, NetworkGuid(303)), None);
+        let dyn_guid = cache.assign_dynamic(NetworkGuid::INVALID, "Dodo_Character_BP_C_0");
+        assert_eq!(verified_static_object_path(&cache, dyn_guid), None);
+        let bad = cache.register_static_path(
+            "/Game/Bad;Map.Bad;Map:PersistentLevel.Actor_0",
+            Guid::ZERO,
+        );
+        assert_eq!(verified_static_object_path(&cache, bad), None);
+
+        let bunch = static_actor_bunch(9, NetworkGuid(301), NetworkGuid(303), &cache);
+        let mut dec = PassiveDecoder::new();
+        let (events, _) = dec.decode_bunch(WireDir::S2C, &bunch, 1000, &[]);
+        let spawn = events.iter().find(|e| e.kind == "spawn").expect("spawn event");
+        assert_eq!(spawn.detail, None, "missing outer must not invent a path: {events:?}");
+        let sub = events
+            .iter()
+            .find(|e| e.kind == "subobject")
+            .expect("subobject event");
+        assert_eq!(sub.detail, None, "missing outer must not invent a path: {events:?}");
+        assert_eq!(
+            sub.target.as_deref(),
+            Some("HierarchicalInstancedStaticMeshComponent_1"),
+            "decoded leaf identity is still recorded: {events:?}",
+        );
+    }
+
+    /// Dynamic spawns keep their exact existing `loc`/`vel` detail and gain no
+    /// `object_path` token (their NetGUID is session-volatile).
+    #[test]
+    fn dynamic_spawn_detail_is_preserved_without_object_path() {
+        use crate::bitstream::{BitWriter, Guid, Rotator, Vec3};
+        let mut cache = NetGuidCache::new();
+        let archetype = cache.register_static_path(
+            "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C",
+            Guid::ZERO,
+        );
+        let actor = cache.assign_dynamic(NetworkGuid::INVALID, "Dodo_Character_BP_C_0");
+        let mut pm = PackageMapClient::new();
+        let mut w = BitWriter::new();
+        pm.write_export_block(&mut w, &[archetype], &cache, 0);
+        ActorSpawnHeader::dynamic(
+            actor,
+            archetype,
+            Vec3 { x: 1.0, y: 2.0, z: 3.0 },
+            Rotator::ZERO,
+        )
+        .write_to(&mut w, &mut pm, &cache);
+        let mut bunch = Bunch::new(4, ChannelType::Actor, true, w);
+        bunch.open = true;
+        bunch.has_guids = true;
+        let mut dec = PassiveDecoder::new();
+        let (events, _) = dec.decode_bunch(WireDir::S2C, &bunch, 1000, &[]);
+        let spawn = events.iter().find(|e| e.kind == "spawn").expect("spawn event");
+        assert_eq!(
+            spawn.detail.as_deref(),
+            Some("loc=[1.0,2.0,3.0] vel=[0.0,0.0,0.0]"),
+            "{events:?}",
+        );
     }
 
     #[test]

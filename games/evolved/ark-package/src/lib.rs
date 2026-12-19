@@ -24,6 +24,8 @@
 //! server loaded (`arkpkg defaults <class-defaults.txt> <Content dir>`).
 pub mod defaults;
 pub mod fields;
+pub mod item_cdo;
+pub mod class_names;
 pub mod props;
 pub mod script;
 pub mod summary;
