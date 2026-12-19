@@ -63,25 +63,32 @@ struct Rd<R: Read> {
     r: R,
 }
 impl<R: Read> Rd<R> {
+    // Millions of fixed-width fields per map. Only variable-length data
+    // that outlives the reader needs an owned buffer.
+    fn fixed<const N: usize>(&mut self) -> io::Result<[u8; N]> {
+        let mut b = [0; N];
+        self.r.read_exact(&mut b)?;
+        Ok(b)
+    }
     fn bytes(&mut self, n: usize) -> io::Result<Vec<u8>> {
         let mut b = vec![0u8; n];
         self.r.read_exact(&mut b)?;
         Ok(b)
     }
     fn u8(&mut self) -> io::Result<u8> {
-        Ok(self.bytes(1)?[0])
+        Ok(self.fixed::<1>()?[0])
     }
     fn u16(&mut self) -> io::Result<u16> {
-        Ok(u16::from_le_bytes(self.bytes(2)?.try_into().expect("2B")))
+        Ok(u16::from_le_bytes(self.fixed()?))
     }
     fn i32(&mut self) -> io::Result<i32> {
-        Ok(i32::from_le_bytes(self.bytes(4)?.try_into().expect("4B")))
+        Ok(i32::from_le_bytes(self.fixed()?))
     }
     fn u32(&mut self) -> io::Result<u32> {
-        Ok(u32::from_le_bytes(self.bytes(4)?.try_into().expect("4B")))
+        Ok(u32::from_le_bytes(self.fixed()?))
     }
     fn u64(&mut self) -> io::Result<u64> {
-        Ok(u64::from_le_bytes(self.bytes(8)?.try_into().expect("8B")))
+        Ok(u64::from_le_bytes(self.fixed()?))
     }
     fn f32(&mut self) -> io::Result<f32> {
         Ok(f32::from_bits(self.u32()?))
@@ -323,8 +330,7 @@ fn r_tile<R: Read>(r: &mut Rd<R>) -> io::Result<NavTile> {
     let ndt = r.count()?;
     let mut detail_tris = Vec::with_capacity(ndt);
     for _ in 0..ndt {
-        let b = r.bytes(4)?;
-        detail_tris.push([b[0], b[1], b[2], b[3]]);
+        detail_tris.push(r.fixed()?);
     }
     let nbv = r.count()?;
     let mut bv_nodes = Vec::with_capacity(nbv);
@@ -431,7 +437,7 @@ impl NavMesh {
     /// Decodes a navmesh written by [`NavMesh::write_to`], rebuilding `tile_grid` in tile order.
     pub fn read_from<R: Read>(r: R) -> io::Result<Self> {
         let mut rd = Rd { r };
-        let magic = rd.bytes(8)?;
+        let magic = rd.fixed::<8>()?;
         if magic.as_slice() != NAVMESH_CACHE_MAGIC.as_slice() {
             return Err(invalid("invalid NavMesh cache magic"));
         }

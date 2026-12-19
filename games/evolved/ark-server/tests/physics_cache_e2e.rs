@@ -19,7 +19,7 @@ use ark_physics::physx::PxHeightField;
 use ark_server::foliage_visibility::UmapFoliageActorBinding;
 use ark_server::physics_bridge::{
     CachedPhysNav, PhysicsWorld, decode_physnav_cache, encode_physnav_cache, load_physnav_cache,
-    physnav_cache_filename, physnav_cache_fingerprint, save_physnav_cache,
+    load_replay_physics, physnav_cache_filename, physnav_cache_fingerprint, save_physnav_cache,
 };
 
 fn sample_world() -> (
@@ -305,6 +305,7 @@ fn physnav_cache_atomic_save_reload_and_windows_overwrite() {
     save_physnav_cache(&path, &world, &foliage2, &bindings, &levels, &starts).expect("overwrite save");
     save_physnav_cache(&path, &world, &foliage2, &bindings, &levels, &starts).expect("third save");
     let hit = load_physnav_cache(&path).expect("reload after overwrite");
+    assert_worlds_query_identical(&hit.world, &load_replay_physics(&path).unwrap());
     assert_eq!(hit.foliage_instances, foliage2);
     assert_worlds_query_identical(&world, &hit.world);
     let leftovers: Vec<_> = std::fs::read_dir(&dir)
@@ -352,6 +353,7 @@ fn physnav_cache_corruption_and_version_mismatch_fall_back_without_panic() {
     // Writing corrupt bytes to the cache path, then load -> Err (caller rebuilds + re-saves).
     std::fs::write(&path, &flipped).unwrap();
     assert!(load_physnav_cache(&path).is_err());
+    assert!(load_replay_physics(&path).is_err());
     save_physnav_cache(&path, &world, &foliage, &bindings, &levels, &starts).expect("rebuild save over corrupt file");
     let hit = load_physnav_cache(&path).expect("reload after rebuild");
     assert_worlds_query_identical(&world, &hit.world);

@@ -395,8 +395,13 @@ fn parse_harvest_entry(pkg: &Package, s: &Props) -> HarvestResourceEntryCdo {
 /// `BlueprintGeneratedClass` super chain head.
 pub fn parse_world_package_facts(bytes: &[u8]) -> Option<WorldPackageFacts> {
     let pkg = Package::read(bytes).ok()?;
+    Some(world_package_facts(&pkg, bytes))
+}
+
+/// Reuse the parsed header when extracting several sets of facts from the same bytes.
+pub(crate) fn world_package_facts(pkg: &Package, bytes: &[u8]) -> WorldPackageFacts {
     let mut facts = WorldPackageFacts::default();
-    let (parent_stem, parent_vpath) = parent_stem_and_vpath(&pkg);
+    let (parent_stem, parent_vpath) = parent_stem_and_vpath(pkg);
     facts.parent_stem = parent_stem;
     facts.parent_vpath = parent_vpath;
     let cdo_idx = pkg
@@ -420,29 +425,29 @@ pub fn parse_world_package_facts(bytes: &[u8]) -> Option<WorldPackageFacts> {
             continue;
         };
         if is_cdo {
-            apply_world_props(&pkg, &props, &mut facts);
+            apply_world_props(pkg, &props, &mut facts);
         } else {
             let obj_name = pkg.name(exp.object_name);
-            let class_leaf = pkg_obj_name(&pkg, exp.class).unwrap_or_default();
+            let class_leaf = pkg_obj_name(pkg, exp.class).unwrap_or_default();
             let hay = format!("{obj_name} {class_leaf}");
             if crate::cdo_compiler::name_has_any_token(&hay, &["statuscomponent", "characterstatus"]) {
                 if !facts.status_from_subobject {
-                    facts.status_component_class = resolve_object_ref_template(&pkg, exp.class);
+                    facts.status_component_class = resolve_object_ref_template(pkg, exp.class);
                 }
                 facts.status_from_subobject = true;
                 facts.status_object_name = Some(obj_name.clone());
-                apply_status_props(&pkg, &props, &mut facts);
+                apply_status_props(pkg, &props, &mut facts);
             }
             if crate::cdo_compiler::name_has_token(&hay, "harvest") {
                 if !facts.harvest_from_subobject {
-                    facts.harvest_component_class = resolve_object_ref_template(&pkg, exp.class);
+                    facts.harvest_component_class = resolve_object_ref_template(pkg, exp.class);
                 }
                 facts.harvest_from_subobject = true;
-                apply_harvest_props(&pkg, &props, &mut facts);
+                apply_harvest_props(pkg, &props, &mut facts);
             }
         }
     }
-    Some(facts)
+    facts
 }
 
 /// Walks a cooked chain child-first collecting `(stem, facts)` pairs (depth 16,

@@ -51,7 +51,7 @@ pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
     if let Some(path) = std::env::args_os().nth(1) {
         let path = std::path::Path::new(&path);
         if !path.is_dir() {
-            server.physics = ark_server::physics_bridge::load_physnav_cache(path)?.world;
+            server.physics = ark_server::physics_bridge::load_replay_physics(path)?;
         }
         let bodies = server.physics.scene.body_count();
         if bodies == 0 {

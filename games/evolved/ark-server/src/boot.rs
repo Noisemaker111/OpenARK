@@ -384,44 +384,49 @@ impl BootedServer {
         // Phase 5: Hydrate `ark-gameplay` + `ark-ai` + tick/timer graph
         // ------------------------------------------------------------------
         let t0 = Instant::now();
-        let (reclassified_objs, stasis_mults_loaded, stem_to_vpath, mut class_info_cache) =
-            if !mod_runtime.vfs.is_empty() {
-                resolve_cooked_world_classes_and_stasis(&mod_runtime.vfs, &mut world, &mut gameplay)
-            } else {
-                (0, 0, HashMap::new(), HashMap::new())
-            };
-        // Stage 150-A / 151: register lazy cooked-CDO caches (item weights/recipes/durability,
-        // engram costs, species stats/water flags, harvest tables) BEFORE `hydrate_from_world`
-        // so hydrated wild dinos and saved items resolve real cooked CDOs from the start.
-        {
-            let content_roots: Vec<PathBuf> = launch
-                .content_dir
-                .clone()
-                .into_iter()
-                .collect();
-            let mod_roots: Vec<PathBuf> = launch
-                .content_dir
-                .as_ref()
-                .map(|content| {
-                    launch
-                        .active_mods
-                        .iter()
-                        .map(|id| content.join("Mods").join(id.to_string()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            gameplay.set_cdo_context(content_roots, mod_roots, stem_to_vpath.clone());
-            gameplay.set_item_remaps(mod_runtime.pgd.item_remaps().clone());
-        }
-        let mut hydration = gameplay.hydrate_from_world(
-            &mut world,
-            mod_runtime.config.user_settings.auto_save_period_minutes,
-        );
-        let (cooked_crate_vols, cooked_npc_zones) = if !mod_runtime.vfs.is_empty() {
-            extract_cooked_world_spawners(&mod_runtime.vfs, &launch.map_name)
-        } else {
-            (Vec::new(), Vec::new())
-        };
+        // Spawners read only mounted map packages. Keep gameplay and its
+        // thread-local CDO registry on the boot thread, and join before init.
+        let (reclassified_objs, stasis_mults_loaded, stem_to_vpath, mut class_info_cache,
+             mut hydration, (cooked_crate_vols, cooked_npc_zones)) = std::thread::scope(|scope| {
+            let spawners = (!mod_runtime.vfs.is_empty()).then(|| {
+                scope.spawn(|| extract_cooked_world_spawners(&mod_runtime.vfs, &launch.map_name))
+            });
+            let (reclassified_objs, stasis_mults_loaded, stem_to_vpath, class_info_cache) =
+                if !mod_runtime.vfs.is_empty() {
+                    resolve_cooked_world_classes_and_stasis(&mod_runtime.vfs, &mut world, &mut gameplay)
+                } else {
+                    (0, 0, HashMap::new(), HashMap::new())
+                };
+            // Stage 150-A / 151: register lazy cooked-CDO caches (item weights/recipes/durability,
+            // engram costs, species stats/water flags, harvest tables) BEFORE `hydrate_from_world`
+            // so hydrated wild dinos and saved items resolve real cooked CDOs from the start.
+            {
+                let content_roots: Vec<PathBuf> = launch
+                    .content_dir
+                    .clone()
+                    .into_iter()
+                    .collect();
+                let mod_roots: Vec<PathBuf> = launch
+                    .content_dir
+                    .as_ref()
+                    .map(|content| {
+                        launch
+                            .active_mods
+                            .iter()
+                            .map(|id| content.join("Mods").join(id.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                gameplay.set_cdo_context(content_roots, mod_roots, stem_to_vpath.clone());
+                gameplay.set_item_remaps(mod_runtime.pgd.item_remaps().clone());
+            }
+            let report = gameplay.hydrate_from_world(
+                &mut world,
+                mod_runtime.config.user_settings.auto_save_period_minutes,
+            );
+            let spawns = spawners.map(|job| job.join().expect("map spawners")).unwrap_or_default();
+            (reclassified_objs, stasis_mults_loaded, stem_to_vpath, class_info_cache, report, spawns)
+        });
         let crate_vol_count = cooked_crate_vols.len();
         let npc_zone_count = cooked_npc_zones.len();
         gameplay.init_cooked_world_spawners(&world, cooked_crate_vols, cooked_npc_zones);
@@ -1610,7 +1615,7 @@ fn bind_bpvm_from_runtime(
         let Ok(pkg) = Package::read(&bytes) else {
             continue;
         };
-        census.scan_bytes(&vpath, &bytes);
+        census.scan_package(&vpath, &pkg, &bytes);
 
         if let Ok(loaded) = gameplay.bp_host.load_package(&pkg, &bytes) {
             pkgs_loaded += 1;

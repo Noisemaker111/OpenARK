@@ -20,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cargoTestArgs, cargoWorkspaces, changedSinceMain, gateOs, linuxCrates, linuxCratesTouched, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
 import { contentTree, recordPass } from "./gate/pass.ts";
+import { recordBuilds } from "./command-perf.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
@@ -211,10 +212,15 @@ async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool,
   }
 }
 
-function line(r: SuiteResult): string {
+export function suiteLine(r: SuiteResult): string {
   const c = r.counts;
   const counts = c ? `${c.pass} pass / ${c.fail} fail${c.skip ? ` / ${c.skip} skipped` : ""}` : r.ok ? "ok" : "failed";
-  return `${r.ok ? "ok  " : "FAIL"} ${(r.ms / 1000).toFixed(1).padStart(6)} s  ${r.name}  (${r.timedOut ? "TIMED OUT" : counts})`;
+  const line = `${r.ok ? "ok  " : "FAIL"} ${(r.ms / 1000).toFixed(1).padStart(6)} s  ${r.name}  (${r.timedOut ? "TIMED OUT" : counts})`;
+  if (r.ok) return line;
+  // Name the first failure while other builds run. Keep the full tail
+  // at the end too, for ready --json and other consumers of the last lines.
+  const clue = r.output.match(/^(?:test .+ \.\.\. FAILED|\(fail\)|(?:.*? )?error(?:\[E\d+\]| TS\d+)?: |thread .* panicked at).*$/m);
+  return clue ? line + "  " + clue[0].slice(0, 240) : line;
 }
 
 if (import.meta.main) {
@@ -247,7 +253,7 @@ if (import.meta.main) {
   const t0 = performance.now();
   // What this run tests; recorded on a pass only if nothing changed on disk meanwhile.
   const treeAtStart = contentTree(cwd);
-  const print = (r: SuiteResult) => console.log(line(r));
+  const print = (r: SuiteResult) => console.log(suiteLine(r));
   // Keep total concurrent threads near hardware cores (each Rust binary runs up to `testThreads`
   // worker threads, so spawning `availableParallelism()` binaries at once oversubscribes by ~10-20x
   // and starves real-time latency tests like `full_parity_20_clients` and loopback WinHTTP benches).
@@ -258,6 +264,8 @@ if (import.meta.main) {
   await pool.drained();
   const wall = (performance.now() - t0) / 1000;
   const results = pool.results;
+  try { recordBuilds(cwd, os, results); }
+  catch (e) { console.warn("Could not record local build timings", e); }
   const failed = results.filter((r) => !r.ok);
   for (const f of failed) console.log(`\n---- ${f.name} ----\n${f.output.trim().split("\n").slice(-80).join("\n")}`);
   const sum = (prefix: string) =>
@@ -267,6 +275,7 @@ if (import.meta.main) {
   console.log(`\nslowest tests:`);
   for (const s of slowest(results)) console.log(`  ${(s.ms / 1000).toFixed(2).padStart(6)} s  ${s.test}  [${s.suite.replace(/^\w+\s+/, "")}]`);
   console.log(`\ntests passed: ${t.pass} TS in ${t.suites} files, ${rs.pass} Rust in ${rs.suites} binaries/doctest runs (${t.skip + rs.skip} skipped/ignored)`);
+  for (const f of failed) console.log(suiteLine(f));
   console.log(`[check] ${failed.length ? `FAILED ${failed.length}/${results.length}` : `all ${results.length} suites ok`} in ${wall.toFixed(1)} s wall on ${os}`);
   if (!failed.length) {
     rmSync(sandbox, { recursive: true, force: true });

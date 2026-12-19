@@ -2009,6 +2009,10 @@ impl GameplayWorld {
             })
         });
 
+        // Species data is constant for this load. Keep the memo local so
+        // another save, new mod mounts or hot reloads always resolve afresh.
+        let mut species = HashMap::new();
+        let mut status_defaults = HashMap::new();
         for id in all_ids {
             let Some(class_ref) = world.objects().class_of(id) else {
                 continue;
@@ -2028,13 +2032,17 @@ impl GameplayWorld {
                     // replace every saved wild species' team with 1.
                     let team = TargetingTeam::from_raw_team_id(saved_team.unwrap_or(1));
                     let is_tamed = team.is_tribe();
-                    let stasis_mult = self
-                        .stasis_range_multipliers
-                        .get(&lower)
-                        .copied()
-                        .filter(|&m| m.is_finite() && m > 0.0)
-                        .unwrap_or(1.0);
-                    let classification = self.classify_wild_dino_class(&class_name);
+                    let (classification, stasis_mult, is_ground_species) = *species.entry(class_ref).or_insert_with(|| {
+                        let mult = self.stasis_range_multipliers.get(&lower).copied()
+                            .filter(|m| m.is_finite() && *m > 0.0).unwrap_or(1.0);
+                        let classification = self.classify_wild_dino_class(&class_name);
+                        let flags = self.stasis_range_multipliers.get(&format!("{META_FLAGS_PREFIX}{lower}"))
+                            .copied().unwrap_or(0.0) as u32;
+                        let ground = classification.habitat == DinoHabitat::Land
+                            && (flags & (DINO_FLAG_FLYER | DINO_FLAG_WATER)) == 0
+                            && !crate::cdo_compiler::stem_has_token(&class_name, "bee_queen");
+                        (classification, mult, ground)
+                    });
                     let is_herbivore_flee =
                         classification.temperament == DinoTemperament::HerbivoreFlee;
                     if is_tamed {
@@ -2042,17 +2050,7 @@ impl GameplayWorld {
                     } else {
                         report.wild_dinos += 1;
                     }
-                    let cooked_flags = self
-                        .stasis_range_multipliers
-                        .get(&format!("{META_FLAGS_PREFIX}{lower}"))
-                        .copied()
-                        .unwrap_or(0.0) as u32;
-                    // Only ground species ground-snap in `tick_dino`; aquatic/amphibious/
-                    // flyer dinos stay in their habitat volume (never lifted onto land).
-                    let is_land_walker = !is_tamed
-                        && classification.habitat == DinoHabitat::Land
-                        && (cooked_flags & (DINO_FLAG_FLYER | DINO_FLAG_WATER)) == 0
-                        && !crate::cdo_compiler::stem_has_token(&class_name, "bee_queen");
+                    let is_land_walker = !is_tamed && is_ground_species;
                     // All dinos start stasised at boot (0 players) matching stock ARK
                     // `AWorldSettings::ShouldStasis`; waking around players registers their
                     // `TickScheduler` function and materializes `DinoAIController` lazily.
@@ -2179,11 +2177,9 @@ impl GameplayWorld {
                     let is_dino = owner.is_some() || crate::cdo_compiler::stem_has_token(&class_name, "dino");
                     let is_tamed = owner.is_some_and(|(_, tamed)| *tamed);
                     let defaults = if is_dino {
-                        if let Some((species_class, _)) = owner {
-                            self.world_cdos.species_status_defaults(species_class)
-                        } else {
-                            self.world_cdos.species_status_defaults(&class_name)
-                        }
+                        let key = owner.map_or(&class_name, |(class, _)| class);
+                        status_defaults.entry(key.clone())
+                            .or_insert_with(|| self.world_cdos.species_status_defaults(key)).clone()
                     } else {
                         StatusSpeciesDefaults::human_player()
                     };
@@ -5206,6 +5202,9 @@ impl GameplayWorld {
                 }
                 found
             };
+        // Classification depends on the class alone, while positions and
+        // day-cycle values are still read from each saved actor in order.
+        let mut roles = HashMap::new();
         for id in world.objects().iter_ids() {
             if !world.objects().is_active(id) {
                 continue;
@@ -5213,20 +5212,22 @@ impl GameplayWorld {
             let Some(cls_ref) = world.objects().class_of(id) else {
                 continue;
             };
-            let cls = world.names().resolve(cls_ref);
-            if crate::cdo_compiler::name_has_token(&cls, "daycycle")
-                && !adopted_from_game_state
+            let (cls, day_cycle, supply, artifact, bee) = roles.entry(cls_ref).or_insert_with(|| {
+                let cls = world.names().resolve(cls_ref);
+                let role = |name| crate::cdo_compiler::name_has_token(&cls, name);
+                let flags = (role("daycycle"), role("supplycrate"), role("artifactcrate"), role("bee_queen"));
+                (cls, flags.0, flags.1, flags.2, flags.3)
+            });
+            if *day_cycle && !adopted_from_game_state
                 && let Some(ct) = world.objects().get_f32(id, world.names(), "CurrentTime")
-                && ct.is_finite()
-                && ct >= 0.0
+                && ct.is_finite() && ct >= 0.0
             {
                 self.set_day_time(f64::from(ct) % 86_400.0);
-            } else if crate::cdo_compiler::name_has_any_token(&cls, &["supplycrate", "artifactcrate"])
+            } else if (*supply || *artifact)
                 && let Some(loc) = world.objects().location_of(id)
             {
-                let is_artifact = crate::cdo_compiler::name_has_token(&cls, "artifactcrate");
-                existing_crates.push((id, [loc[0], loc[1], loc[2]], cls, is_artifact));
-            } else if crate::cdo_compiler::name_has_token(&cls, "bee_queen") {
+                existing_crates.push((id, [loc[0], loc[1], loc[2]], cls.clone(), *artifact));
+            } else if *bee {
                 existing_bees += 1;
             }
         }
@@ -7216,6 +7217,14 @@ mod tests {
             let stub = &gp.dino_stubs[&id];
             assert_eq!(stub.team.raw_team_id(),raw);
             assert_eq!(stub.is_tamed,raw >= 50_000);
+            assert_eq!(stub.is_land_walker, raw < 50_000);
+        }
+        // A fresh hydration must use changed species data, even with
+        // the same name table, while team membership stays per actor.
+        gp.stasis_range_multipliers.insert("raptor_character_bp_c".into(), 2.0);
+        gp.hydrate_from_world(&mut world,15.0);
+        for stub in gp.dino_stubs.values() {
+            assert_eq!(stub.stasis_mult, 2.0);
         }
     }
 

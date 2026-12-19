@@ -239,6 +239,7 @@ export function offlineEffects(file: string) {
   const observed = decodeReplay(output, steps);
   const differences = compareEffects(steps, observed);
   const report = {
+    totalMs: performance.now()-start,
     scope: "Weapon references, owner, instigator, pawn, team and item identity only. Partial replay, no world parity claim.",
     ...evidence, status: differences.length ? "different" : "observed-match",
     inputs, skippedInputs, undecoded, steps, observed, differences,

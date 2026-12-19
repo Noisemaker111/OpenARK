@@ -555,6 +555,11 @@ pub fn merged_stat_slot(chain: &[PackageFacts], slot: usize) -> Option<ItemStatS
 /// `bUseItemStats` bool property and the `BlueprintGeneratedClass` super chain head.
 pub fn parse_package_facts(bytes: &[u8]) -> Option<PackageFacts> {
     let pkg = Package::read(bytes).ok()?;
+    Some(package_facts(&pkg, bytes))
+}
+
+/// Reuse the parsed header when extracting several sets of facts from the same bytes.
+pub fn package_facts(pkg: &Package, bytes: &[u8]) -> PackageFacts {
     let mut facts = PackageFacts::default();
     for exp in &pkg.exports {
         if exp.object_flags & RF_CLASS_DEFAULT_OBJECT != 0
@@ -563,66 +568,67 @@ pub fn parse_package_facts(bytes: &[u8]) -> Option<PackageFacts> {
             && let Some(props) = body.props
         {
             for p in &props.props {
-                if pkg.name(p.name).eq_ignore_ascii_case("bUseItemStats") {
+                let name = pkg.name(p.name);
+                if name.eq_ignore_ascii_case("bUseItemStats") {
                     match &p.tag {
                         Tag::Bool(b) => facts.own_use_item_stats = Some(*b != 0),
                         _ if p.value == PkgValue::Bool => facts.own_use_item_stats = Some(true),
                         _ => {}
                     }
                 }
-                if pkg.name(p.name).eq_ignore_ascii_case("WeaponTemplate")
+                if name.eq_ignore_ascii_case("WeaponTemplate")
                     && let PkgValue::Object(pkg_idx) = p.value
                     && pkg_idx != 0
                 {
-                    facts.weapon_template = resolve_object_ref_template(&pkg, pkg_idx);
+                    facts.weapon_template = resolve_object_ref_template(pkg, pkg_idx);
                 }
-                if prop_name_is(&pkg, p, "BaseItemWeight") {
+                if name.eq_ignore_ascii_case("BaseItemWeight") {
                     facts.own_base_item_weight = prop_f32(p);
                 }
-                if prop_name_is(&pkg, p, "MaxItemQuantity") {
+                if name.eq_ignore_ascii_case("MaxItemQuantity") {
                     facts.own_max_item_quantity = prop_i32(p);
                 }
-                if prop_name_is(&pkg, p, "ItemQuantity")
+                if name.eq_ignore_ascii_case("ItemQuantity")
                     && let Some(q) = prop_i32(p).filter(|&v| v > 0)
                 {
                     facts.own_item_quantity = Some(q as u32);
                 }
-                if prop_name_is(&pkg, p, "ItemStatInfos") {
+                if name.eq_ignore_ascii_case("ItemStatInfos") {
                     match &p.value {
                         PkgValue::Array(_) => {
-                            for (slot, elem) in struct_array_props(&pkg, &p.value).iter().enumerate().take(8) {
-                                facts.own_item_stat_slots[slot] = Some(parse_item_stat_scaling(&pkg, elem));
+                            for (slot, elem) in struct_array_props(pkg, &p.value).iter().enumerate().take(8) {
+                                facts.own_item_stat_slots[slot] = Some(parse_item_stat_scaling(pkg, elem));
                             }
                         }
                         _ => {
                             if (0..8).contains(&p.index)
-                                && let Some(elem) = struct_prop_props(&pkg, p)
+                                && let Some(elem) = struct_prop_props(pkg, p)
                             {
-                                facts.own_item_stat_slots[p.index as usize] = Some(parse_item_stat_scaling(&pkg, &elem));
+                                facts.own_item_stat_slots[p.index as usize] = Some(parse_item_stat_scaling(pkg, &elem));
                             }
                         }
                     }
                 }
-                if prop_name_is(&pkg, p, "MyItemType") {
-                    facts.own_item_type = prop_item_type_u8(&pkg, p);
+                if name.eq_ignore_ascii_case("MyItemType") {
+                    facts.own_item_type = prop_item_type_u8(pkg, p);
                 }
-                if prop_name_is(&pkg, p, "bIsBlueprint") {
+                if name.eq_ignore_ascii_case("bIsBlueprint") {
                     facts.own_b_is_blueprint = prop_bool(p);
                 }
-                if prop_name_is(&pkg, p, "BaseCraftingResourceRequirements")
+                if name.eq_ignore_ascii_case("BaseCraftingResourceRequirements")
                     && let PkgValue::Array(_) = p.value
                 {
                     facts.own_crafting_requirements = Some(
-                        struct_array_props(&pkg, &p.value)
+                        struct_array_props(pkg, &p.value)
                             .iter()
-                            .map(|s| parse_crafting_ingredient(&pkg, s))
+                            .map(|s| parse_crafting_ingredient(pkg, s))
                             .collect(),
                     );
                 }
-                if prop_name_is(&pkg, p, "MyEquipmentType") {
-                    facts.own_my_equipment_type = prop_equipment_type_u8(&pkg, p);
+                if name.eq_ignore_ascii_case("MyEquipmentType") {
+                    facts.own_my_equipment_type = prop_equipment_type_u8(pkg, p);
                 }
-                if prop_name_is(&pkg, p, "EquipRequiresExplicitOwnerClasses")
+                if name.eq_ignore_ascii_case("EquipRequiresExplicitOwnerClasses")
                     && let PkgValue::Array(items) = &p.value
                 {
                     facts.own_equip_requires_owner_classes = Some(
@@ -630,14 +636,14 @@ pub fn parse_package_facts(bytes: &[u8]) -> Option<PackageFacts> {
                             .iter()
                             .filter_map(|it| match it {
                                 PkgValue::Object(idx) if *idx != 0 => {
-                                    resolve_object_ref_template(&pkg, *idx)
+                                    resolve_object_ref_template(pkg, *idx)
                                 }
                                 _ => None,
                             })
                             .collect(),
                     );
                 }
-                if prop_name_is(&pkg, p, "EquipRequiresExplicitOwnerTags")
+                if name.eq_ignore_ascii_case("EquipRequiresExplicitOwnerTags")
                     && let PkgValue::Array(items) = &p.value
                 {
                     facts.own_equip_requires_owner_tags = Some(
@@ -651,39 +657,39 @@ pub fn parse_package_facts(bytes: &[u8]) -> Option<PackageFacts> {
                             .collect(),
                     );
                 }
-                if prop_name_is(&pkg, p, "bAllowEquppingItem") {
+                if name.eq_ignore_ascii_case("bAllowEquppingItem") {
                     facts.own_b_allow_equpping_item = prop_bool(p);
                 }
-                if prop_name_is(&pkg, p, "bCanSlot") {
+                if name.eq_ignore_ascii_case("bCanSlot") {
                     facts.own_b_can_slot = prop_bool(p);
                 }
-                if prop_name_is(&pkg, p, "bPreventOpeningInventory") {
+                if name.eq_ignore_ascii_case("bPreventOpeningInventory") {
                     facts.own_b_prevent_opening_inventory = prop_bool(p);
                 }
-                if prop_name_is(&pkg, p, "bCanBuildStructures") {
+                if name.eq_ignore_ascii_case("bCanBuildStructures") {
                     facts.own_b_can_build_structures = prop_bool(p);
                 }
-                if prop_name_is(&pkg, p, "bUseBPCanUnequipSaddleWithStructures") {
+                if name.eq_ignore_ascii_case("bUseBPCanUnequipSaddleWithStructures") {
                     facts.own_b_use_bp_can_unequip_saddle = prop_bool(p);
                 }
-                if prop_name_is(&pkg, p, "EquippingRequiresEngrams")
+                if name.eq_ignore_ascii_case("EquippingRequiresEngrams")
                     && let PkgValue::Array(items) = &p.value
                 {
                     facts.own_equipping_requires_engrams = Some(items.len());
                 }
-                if prop_name_is(&pkg, p, "bOnlyEquipWhenUnconscious") {
+                if name.eq_ignore_ascii_case("bOnlyEquipWhenUnconscious") {
                     facts.own_b_only_equip_when_unconscious = prop_bool(p);
                 }
-                if prop_name_is(&pkg, p, "bPreventModifyArmorValue") {
+                if name.eq_ignore_ascii_case("bPreventModifyArmorValue") {
                     facts.own_b_prevent_modify_armor_value = prop_bool(p);
                 }
             }
         }
     }
-    let (parent_stem, parent_vpath) = parent_stem_and_vpath(&pkg);
+    let (parent_stem, parent_vpath) = parent_stem_and_vpath(pkg);
     facts.parent_stem = parent_stem;
     facts.parent_vpath = parent_vpath;
-    Some(facts)
+    facts
 }
 
 /// Lowercased asset stem for a Blueprint class name (`PrimalItem_WeaponSpyglass_C` ->

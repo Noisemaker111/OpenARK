@@ -222,6 +222,7 @@ export function offlineMovement(file: string, cache?: string) {
   const diff = compareMovement(ref, rust);
   const different = diff.inputDifferences.length > 0 || !diff.repliesMatch;
   const report = {
+    totalMs: performance.now()-start,
     ...evidence, geometry, status:different ? "different" : "observed-match",
     scope:"Survivor movement inputs, processed counts and ordered reply names/timestamps. Capture clock. Map version, dynamic bases, positions and correction payloads unverified.",
     requests:ref.requests, skippedInputs:ref.other, expectedReplies:ref.replies, rust, ...diff,
