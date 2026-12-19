@@ -270,18 +270,17 @@ export function compareInventory(ref: ReturnType<typeof inventoryReference>, out
     unreadable:{stock:unknown(stock),rust:unknown(rust)}, problems, missing, extra, unverified, changes, byField, rust};
 }
 
-export function offlineInventory(args: string[], onReport?: (file:string) => void) {
-  const begin = performance.now();
+export function restoreInputs(args: string[], command: "inventory" | "world") {
   const [file,...options] = args;
   const flags = new Map<string,string>();
   for (let i=0; i<options.length; i+=2) {
     const key = options[i];
     if (!["--save","--profile","--content","--supplement"].includes(key) || flags.has(key) || !options[i+1])
-      throw Error("Invalid inventory option " + key);
+      throw Error("Invalid " + command + " option " + key);
     flags.set(key,resolve(root,options[i+1]));
   }
   const save = flags.get("--save");
-  if (!file || !save) throw Error("Inventory requires a decoded recording and --save <world.ark>");
+  if (!file || !save) throw Error(command + " requires a decoded recording and --save <world.ark>");
   let profile = flags.get("--profile");
   if (!profile) {
     const profiles = readdirSync(dirname(save)).filter(n => /\.arkprofile$/i.test(n));
@@ -291,15 +290,19 @@ export function offlineInventory(args: string[], onReport?: (file:string) => voi
   const content = flags.get("--content") ?? detectContentDir();
   if (!content || !statSync(content).isDirectory()) throw Error("Specify --content <Content-directory>");
   const text = readFileSync(resolve(root,file),"utf8");
+  return {text, fixture:{save:readFileSync(save), profile:readFileSync(profile), content, supplement:flags.get("--supplement")}};
+}
+
+export function offlineInventory(args: string[], onReport?: (file:string) => void) {
+  const begin = performance.now();
+  const {text,fixture} = restoreInputs(args,"inventory");
   const ref = inventoryReference(text);
   const inputs = ref.requests.map(r => [r.bag,r.first].join(" ")).join("\n");
-  const {dir,binary,output,evidence} = runOffline(text, inputs, begin, {
-    save:readFileSync(save), profile:readFileSync(profile), content, mods:ref.mods, supplement:flags.get("--supplement"),
-  });
+  const {dir,binary,output,evidence} = runOffline(text, inputs, begin, {...fixture, mods:ref.mods});
   inspectItems(binary,ref);
   const result = compareInventory(ref,output);
   const packages = output.split(/\r?\n/).filter(s => s.startsWith("package ")).map(s => s.slice(8)).sort();
-  if (flags.has("--supplement") && !packages.length) throw Error("Missing package verification");
+  if (fixture.supplement && !packages.length) throw Error("Missing package verification");
   const bootMs = Object.fromEntries(Array.from(output.matchAll(/^phase (\w+) ([\d.]+)\r?$/gm),
     ([,name,ms]) => [name,Number(ms)]));
   const totalMs = performance.now()-begin;
