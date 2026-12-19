@@ -104,18 +104,21 @@ const median = (values: number[]): number => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
-export function replayClock(stock: any[], rust: any[]): ReplayClockResult {
+export function replayClock(stock: any[], rust: any[], verifiedOrder = false): ReplayClockResult {
   if (!Array.isArray(stock) || !Array.isArray(rust)) throw new TypeError("replayClock expects (stock: any[], rust: any[])");
 
   const s = analyzeSide(stock);
   const r = analyzeSide(rust);
 
+  // The caller can supply a prefix already verified by target, arguments
+  // and method. Session-local labels can differ inside that prefix.
+  const matchKey = (ref:ReplayRpcRef,i:number) => verifiedOrder ? String(i) : keyOf(ref);
   const rustQueues = new Map<string, ReplayRpcRef[]>();
   const rustHead = new Map<string, number>();
   const unmatchedRust: ReplayUnmatched[] = [];
-  for (const ref of r.rpcs) {
+  for (const [i,ref] of r.rpcs.entries()) {
     if (ref.name === null) { unmatchedRust.push({ ...ref, reason: "missing-name" }); continue; }
-    const k = keyOf(ref);
+    const k = matchKey(ref,i);
     const q = rustQueues.get(k) ?? [];
     q.push(ref);
     rustQueues.set(k, q);
@@ -124,9 +127,9 @@ export function replayClock(stock: any[], rust: any[]): ReplayClockResult {
   const matched: { stockRef: ReplayRpcRef; rustRef: ReplayRpcRef }[] = [];
   const unmatchedStock: ReplayUnmatched[] = [];
   const consumedRust = new Set<number>();
-  for (const ref of s.rpcs) {
+  for (const [i,ref] of s.rpcs.entries()) {
     if (ref.name === null) { unmatchedStock.push({ ...ref, reason: "missing-name" }); continue; }
-    const k = keyOf(ref);
+    const k = matchKey(ref,i);
     const head = rustHead.get(k) ?? 0;
     const q = rustQueues.get(k);
     if (!q || head >= q.length) { unmatchedStock.push({ ...ref, reason: "no counterpart" }); continue; }

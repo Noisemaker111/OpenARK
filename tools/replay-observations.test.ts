@@ -187,3 +187,10 @@ test("stable review rejects order-only pairs and caps observation at semantic mi
   expect(r.pairing.byBasis.ordinal).toBe(0);
   expect(r.appearance.beyondMatchedPrefix).toBe(1);
 });
+
+test("a shared location cannot rescue conflicting IDs or turn component data into actor updates", () => {
+  const side = (id:number) => [spawn(2,"Dino","1,2,3"),dinoProps(2,"Dino",id,2),
+    {...props(5,"Component",{active:true}),actor_guid:2}];
+  expect(replayObservations(side(1),side(3)).pairing.paired).toBe(0);
+  expect(replayObservations(side(1),side(1)).actors[0]!.stock.propsCount).toBe(1);
+});
