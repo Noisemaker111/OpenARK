@@ -707,3 +707,6 @@ fn real_theisland_save_lossless_round_trip() {
         audit.objects, audit_before.structures, audit.structures, audit_before.items, audit.items, report2.tamed_dinos, report.container_items, report2.container_items
     );
 }
+
+#[path = "support/continuity.rs"]
+mod continuity;
