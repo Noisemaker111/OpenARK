@@ -5,6 +5,7 @@
 
 pub mod fast_paths;
 pub mod file_index;
+pub(crate) mod open_cost;
 pub mod keep_assets;
 pub mod keep_world;
 mod gobj_index;

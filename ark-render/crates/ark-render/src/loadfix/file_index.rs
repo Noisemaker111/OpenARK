@@ -139,11 +139,11 @@ static UNIQUE_ASSETS_OPENED: AtomicU64 = AtomicU64::new(0);
 
 static SEEN_OPENED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
-fn record_asset_opened(norm: &str) {
+fn record_asset_opened(norm: String) {
     ASSETS_OPENED.fetch_add(1, Relaxed);
     let set = SEEN_OPENED.get_or_init(|| Mutex::new(HashSet::with_capacity(8192)));
     if let Ok(mut g) = set.lock() {
-        if g.len() < DEFAULT_PREWARM_SEEN_CAP && g.insert(norm.to_string()) {
+        if g.len() < DEFAULT_PREWARM_SEEN_CAP && g.insert(norm) {
             UNIQUE_ASSETS_OPENED.fetch_add(1, Relaxed);
         }
     }
@@ -269,44 +269,35 @@ pub(crate) fn normalize_path(raw: &str, base_dir: &str) -> Option<String> {
     }
     let bytes = trimmed.as_bytes();
     let is_abs = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
-    let mut parts: Vec<String> = Vec::with_capacity(12);
-    let drive: String;
-    let rest: &str;
-    if is_abs {
-        drive = format!("{}:", (bytes[0] as char).to_ascii_lowercase());
-        rest = trimmed[2..].trim_start_matches(['/', '\\']);
+    // One allocation for the whole key. Path lookup is shared by every
+    // OpenRead, FileExists, FileSize, timestamp and extension probe.
+    let (root, rest) = if is_abs {
+        (&trimmed[..2], &trimmed[2..])
     } else {
-        let base_bytes = base_dir.as_bytes();
-        if base_bytes.len() < 2 || base_bytes[1] != b':' {
+        if base_dir.as_bytes().get(1) != Some(&b':') {
             return None;
         }
-        drive = format!("{}:", (base_bytes[0] as char).to_ascii_lowercase());
-        for seg in base_dir[2..].split(['/', '\\']) {
-            if !seg.is_empty() && seg != "." {
-                parts.push(seg.to_ascii_lowercase());
-            }
+        (base_dir, trimmed)
+    };
+    let mut out = String::with_capacity(root.len() + 1 + rest.len());
+    out.push_str(&root[..2]);
+    for seg in root[2..].split(['/', '\\']) {
+        if !seg.is_empty() && seg != "." {
+            out.push('\\');
+            out.push_str(seg);
         }
-        rest = trimmed;
     }
     for seg in rest.split(['/', '\\']) {
-        if seg.is_empty() || seg == "." {
-            continue;
+        match seg {
+            "" | "." => {}
+            ".." => out.truncate(out.rfind('\\').unwrap_or(2)),
+            _ => {
+                out.push('\\');
+                out.push_str(seg);
+            }
         }
-        if seg == ".." {
-            parts.pop();
-        } else {
-            parts.push(seg.to_ascii_lowercase());
-        }
     }
-    if parts.is_empty() {
-        return Some(drive);
-    }
-    let mut out = String::with_capacity(drive.len() + parts.iter().map(|s| s.len() + 1).sum::<usize>());
-    out.push_str(&drive);
-    for p in parts {
-        out.push('\\');
-        out.push_str(&p);
-    }
+    out.make_ascii_lowercase();
     Some(out)
 }
 
@@ -1131,20 +1122,19 @@ unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) ->
                     if super::stream_file::is_active() {
                         let handle = super::stream_file::open_read(&norm);
                         if !handle.is_null() {
-                            record_asset_opened(&norm);
+                            record_asset_opened(norm);
                             return handle;
                         }
                     }
                     OPEN_READ_FAST_MISSES.fetch_add(1, Relaxed);
                     return std::ptr::null_mut();
                 }
-                record_asset_opened(&norm);
-                if perf_cache
-                    && is_prewarmable_asset(&norm)
+                if perf_cache && is_prewarmable_asset(&norm)
                     && crate::in_shootergame()
                     && !crate::has_switch("-noarkmemfile")
                 {
                     if let Some(data) = mem_file::get_cached(&norm) {
+                        record_asset_opened(norm);
                         return FMemFileHandle::into_raw(data);
                     }
                     if mem_file::is_enabled() {
@@ -1152,15 +1142,28 @@ unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) ->
                             let len = buf.len();
                             let data = Arc::new(buf);
                             mem_file::record_sync_bulk_read(len);
+                            record_asset_opened(norm.clone());
                             let _ = mem_file::put_cached(norm, Arc::clone(&data));
                             return FMemFileHandle::into_raw(data);
                         }
                     }
                 }
+                record_asset_opened(norm);
+                return windows_open(this, path, true);
             }
         }
     }
-    unsafe { ORIG_OPEN_READ.get().unwrap()(this, path) }
+    windows_open(this, path, false)
+}
+
+// Time the original call itself. Sampling only engine frames cannot distinguish
+// waiting for Windows from spending CPU in the hook or streaming fallback.
+fn windows_open(this: *mut c_void, path: *const u16, indexed: bool) -> *mut c_void {
+    let orig = ORIG_OPEN_READ.get().unwrap();
+    let start = std::time::Instant::now();
+    let handle = unsafe { orig(this, path) };
+    super::open_cost::record(indexed, handle.is_null(), start.elapsed());
+    handle
 }
 
 /// Scans a local directory preserving original Windows filename casing (returns `None` if absent).
@@ -1411,6 +1414,20 @@ pub(super) fn install(perf_cache_enabled: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalized_keys_preserve_root_parent_and_non_ascii_rules() {
+        let base = r"C:\Game\\ShooterGame\.\Binaries\Win64\";
+        for (path, expected) in [
+            ("../../../ENGINE/A.uasset", r"c:\game\engine\a.uasset"),
+            ("..//.././../..//../..", "c:"),
+            (r"\\?\D:\MiXeD\Üß\..\Ö.umap", r"d:\mixed\Ö.umap"),
+            (r"  E:Foo//bar\..  ", r"e:\foo"),
+            ("./a/.", r"c:\game\shootergame\binaries\win64\a"),
+        ] {
+            assert_eq!(normalize_path(path, base).as_deref(), Some(expected));
+        }
+    }
 
     #[test]
     fn normalize_path_and_indexable_filter() {

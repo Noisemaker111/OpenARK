@@ -277,6 +277,7 @@ struct LoadProfileState {
     started_ms: u64,
     gt0: Counts,
     assets0: u64,
+    opens0: crate::loadfix::open_cost::Snapshot,
     bytes0: u64,
     suspended0: u64,
 }
@@ -321,6 +322,7 @@ impl LoadProfileScope {
                         started_ms: super::elapsed_ms(),
                         gt0: live_counts().into_iter().next().unwrap_or_default(),
                         assets0: lf.assets_opened,
+                        opens0: crate::loadfix::open_cost::snapshot(),
                         bytes0: lf.total_bytes_read,
                         suspended0: suspended_ns(),
                     });
@@ -405,6 +407,7 @@ impl Drop for LoadProfileScope {
             incl.iter().take(6).cloned().collect::<Vec<_>>().join(", "),
             top.iter().take(6).cloned().collect::<Vec<_>>().join(", "),
         ));
+        crate::loadfix::open_cost::report(&label, st.opens0);
         let parts = parts_text(&st.parts);
         if !parts.is_empty() {
             crate::log(&format!("diag: LOAD_PARTS {label} {parts}"));

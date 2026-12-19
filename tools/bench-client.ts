@@ -194,11 +194,16 @@ export function verifyLoad(text: string, map: string, sha: string, log = "") {
       top_gt: m[4].trim().split(", "),
     }),
   );
+  const timings = [...log.matchAll(/diag: WINDOWS_OPEN (\S+) (\{[^\r\n]+\})/g)]
+    .filter(([,label]) => label.toLowerCase().split("+").some(s =>
+      s.startsWith("load_map:") && s.split(/[/:?]/).at(-1) === map.toLowerCase()));
+  const windowsOpen = timings.length === 1 ? JSON.parse(timings[0][2]) : null;
   const d = parseDiagDelta(text, map);
   if (!d.loadMs && records.length) Object.assign(d, parseDiagDelta(records.join("\n"), map), { l2Bytes: d.l2Bytes });
   if (!d.loadMs) throw Error("No matching map load");
   return {
     loadMs: d.loadMs,
+    windowsOpen,
     findPackageSharePct: d.findPackageSharePct,
     openReadSharePct: d.openReadSharePct,
     hooks: loaded[0].hooks,

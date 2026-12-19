@@ -198,3 +198,12 @@ test("historical rows are labelled and different fixtures are refused", () => {
   expect(() => references(result, "TheIsland", "rig-2", 15, "a")).toThrow();
   expect(() => references(result, "TheIsland", "rig-1", 10, "a")).toThrow();
 });
+
+test("reports elapsed Windows opens only for the matching load, not menu or sampler estimates", () => {
+  const text = [line({kind:"boot",cmd:"TheIsland?listen"}),line({kind:"payload_loaded",sha256:"a"}),
+    line({kind:"load_profile",label:"load_map:TheIsland",dur_ms:400,gt_samples:120})].join("\n");
+  const log = 'diag: WINDOWS_OPEN load_map:MainMenu {"asset":55}\n' +
+    'diag: WINDOWS_OPEN browse:+load_map:/Game/maps/theisland+load_game_mods {"asset":100,"asset_us":201245}';
+  expect(verifyLoad(text,"TheIsland","a",log).windowsOpen).toEqual({asset:100, asset_us:201245});
+  expect(verifyLoad(text,"TheIsland","a").windowsOpen).toBeNull();
+});
