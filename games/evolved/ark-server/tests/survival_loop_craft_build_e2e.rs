@@ -1436,3 +1436,59 @@ fn tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e() {
         net.shutdown();
     }
 }
+
+#[test]
+fn queued_bed_respawn_keeps_gear_in_one_cache_across_repeated_saves() {
+    use ark_gameplay::structures::{Structure, StructureMaterial};
+    use ark_gameplay::structures_full::{Bed, BedKind};
+    const CLASS: &str = "PrimalItemResource_Stone_C";
+    for save_first in [false, true] {
+        let mut s = boot_server(if save_first { "saved_death" } else { "same_tick_death" });
+        let stone = add_item(&mut s, CLASS, 7, false);
+        s.world.clock_mut().advance(0.1);
+        let now = s.world.clock().world_time_seconds();
+        let live = &mut s.network.as_mut().unwrap().live;
+        live.bed_player_ids.insert(CONN, 700777);
+        for sid in [10, 11] {
+            live.structures.beds.insert(sid, Bed::new(BedKind::SimpleBed, 0, 700777));
+            live.structures.bed_ids.insert(sid, 71);
+            live.structure_world.structures.insert(sid, Structure::new(
+                sid, "SimpleBed_C", StructureMaterial::Wood, ark_gameplay::Vec3::new(101., 202., 333.),
+                0, 700777, 1000., false, 0.,
+            ));
+        }
+        let request = |s: &mut BootedServer, point| dispatch_rpc_at(s, "ShooterPlayerController",
+            "ServerRequestRespawnAtPoint", vec![PropValue::Int32(point), PropValue::Int32(-1)], 850.0);
+        request(&mut s, 71);
+        assert_eq!(inventory_quantity(&s, CLASS, false), 7);
+        dispatch_rpc(&mut s, "ShooterPlayerController", "ServerSuicide", vec![]);
+        request(&mut s, 71);
+        assert!(s.network.as_ref().unwrap().live.combat.players[&1].combatant.dead);
+        s.network.as_mut().unwrap().live.structures.bed_ids.insert(11, 72);
+        if save_first {
+            s.debug_export_save_bytes();
+        }
+        request(&mut s, 72);
+        assert_eq!(s.gameplay.players[&CONN].movement.location.z, 428.);
+        let live = &s.network.as_ref().unwrap().live;
+        assert!(!live.combat.players[&1].combatant.dead);
+        assert_eq!(live.structures.beds[&10].last_used_at, None);
+        assert_eq!(live.structures.beds[&11].last_used_at, Some(now));
+        assert_eq!(inventory_quantity(&s, CLASS, false), 0);
+        request(&mut s, 71);
+        assert_eq!(s.network.as_ref().unwrap().live.structures.beds[&10].last_used_at, None);
+        for _ in 0..2 {
+            let bytes = s.debug_export_save_bytes();
+            let (w, _) = World::load_save_bytes(&bytes).unwrap();
+            let mut restored = ark_server::net_bridge::LiveDispatchers::new();
+            ark_server::live_world_sync::hydrate_live_dispatchers_from_world(
+                &w, &Default::default(), &Default::default(), &Default::default(), &mut restored);
+            let copies: Vec<_> = restored.container_inventories.iter()
+                .filter_map(|(&oid, inv)| inv.find_item(stone).map(|item| (oid, item.quantity))).collect();
+            assert_eq!(copies.len(), 1, "lost or duplicated stack after death");
+            assert_eq!(copies[0].1, 7);
+            let bag = w.objects().outer_of(copies[0].0).unwrap();
+            assert_eq!(w.get_prop_str(bag, "OpenArkDeathBagOwner").as_deref(), Some("1"));
+        }
+    }
+}

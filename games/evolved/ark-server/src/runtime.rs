@@ -43,6 +43,7 @@ use crate::physics_bridge::PhysicsWorld;
 use crate::smoke_client::{SmokeReport, run_smoke_client};
 
 mod movement_replies;
+mod respawn;
 
 #[path = "handover_hook.rs"]
 pub mod handover_hook;
@@ -2466,6 +2467,9 @@ impl BootedServer {
                     dt_f32,
                     sim_now,
                 );
+                for (&cid, player) in &mut self.gameplay.players {
+                    crate::live_world_sync::deposit_death_cache(&mut self.world, &mut net.live, cid, player);
+                }
                 let wt = self.world.clock().world_time_seconds();
                 reconcile_finished_reloads(net, &mut self.gameplay, wt);
                 // Stage 88.47: encode queued typed client events (inventory/structure/
@@ -3002,6 +3006,8 @@ impl BootedServer {
             return Ok(());
         };
         let profile = self.gameplay.profiles.get(&steam_id.to_string());
+        let bed_owner = profile.and_then(|p| p.player_data_id()).filter(|&id| id != 0).unwrap_or(steam_id);
+        net.live.bed_player_ids.insert(connection_id, bed_owner);
         let player_id = profile
             .and_then(|p| p.player_data_id())
             .map(|id| id as i32)
@@ -3378,6 +3384,14 @@ impl BootedServer {
             net.unequip_player_weapon(connection_id);
             net.hud_initialized.remove(&connection_id);
             net.last_inv_close_time.remove(&connection_id);
+            net.live.bed_player_ids.remove(&connection_id);
+            net.live.pending_spawn_point_lists.remove(&connection_id);
+            net.live.last_requested_spawn_point_id.remove(&connection_id);
+            net.live.last_requested_spawn_region_index.remove(&connection_id);
+            let combat_id = u64::from(connection_id.max(1));
+            net.live.spawned_death_bags.remove(&combat_id);
+            net.live.combat.players.remove(&combat_id);
+            net.live.combat.respawned_pending.remove(&combat_id);
             net.inventory_snapshots.remove(&connection_id);
             if let Some(guids) = net.player_guids.remove(&connection_id) {
                 net.udp.net.actors.remove(&guids.character);
@@ -3408,8 +3422,6 @@ impl BootedServer {
             }
             other => other,
         };
-        let respawn_pos_if_needed = matches!(rpc, PendingRpc::ServerRequestRespawn { .. })
-            .then(|| self.resolve_grounded_spawn_point());
         let Some(ref mut net) = self.network else {
             return Ok(());
         };
@@ -3586,154 +3598,8 @@ impl BootedServer {
                     );
                 }
             }
-            PendingRpc::ServerRequestRespawn { connection_id } => {
-                // Stage 88.54: respawn at the player's real owned/tribe bed when one
-                // is off cooldown (marking it used = 300 s cooldown / sleeping-bag
-                // consumption via the structure dispatcher), else the grounded
-                // beach spawn. The typed route carries no requested spawn point.
-                // Stock gate: the combat layer only respawns a dead combatant
-                // (`on_respawn` no-ops while alive); consume its success flag so
-                // a living player cannot free-teleport to a bed.
-                let respawn_pid = self
-                    .gameplay
-                    .players
-                    .get(&connection_id)
-                    .map(|p| if p.steam_id != 0 { p.steam_id } else { u64::from(connection_id.max(1)) })
-                    .unwrap_or(0);
-                let respawn_ok = net.live.combat.respawned_pending.remove(&respawn_pid);
-                let bed_choice = {
-                    if !respawn_ok {
-                        None
-                    } else {
-                    let (pid, team) = self
-                        .gameplay
-                        .players
-                        .get(&connection_id)
-                        .map(|p| {
-                            let pid = if p.steam_id != 0 { p.steam_id } else { u64::from(connection_id.max(1)) };
-                            (pid, p.targeting_team)
-                        })
-                        .unwrap_or((0, 0));
-                    let candidates: Vec<(
-                        ark_gameplay::structures::StructureId,
-                        ark_gameplay::structures_full::Bed,
-                        [f32; 3],
-                    )> = net
-                        .live
-                        .structures
-                        .beds
-                        .iter()
-                        .filter_map(|(sid, bed)| {
-                            let loc = net
-                                .live
-                                .structure_world
-                                .structures
-                                .get(sid)
-                                .map(|s| [s.location.x, s.location.y, s.location.z])
-                                .or_else(|| {
-                                    net.live.structure_world_ids.get(sid).and_then(|wid| {
-                                        self.gameplay.structures.get(wid).map(|s| {
-                                            [s.location.x, s.location.y, s.location.z]
-                                        })
-                                    })
-                                })?;
-                            Some((*sid, bed.clone(), loc))
-                        })
-                        .collect();
-                    let requested = net
-                        .live
-                        .last_requested_spawn_point_id
-                        .remove(&connection_id)
-                        .or_else(|| {
-                            net.connection_rpc_state(connection_id)
-                                .and_then(|s| s.last_requested_spawn_point_id)
-                        })
-                        .filter(|&id| id > 0)
-                        .map(|id| id as u32);
-                    resolve_bed_respawn(&candidates, pid, team, sim_now, requested).map(|(sid, loc, _)| {
-                        let events = {
-                            let (structures, tribes, world) = (
-                                &mut net.live.structures,
-                                &net.live.tribes,
-                                &mut net.live.structure_world,
-                            );
-                            structures.handle(
-                                crate::rpc_structures::StructureServerRpc::BedRespawn {
-                                    player_id: pid,
-                                    structure_id: sid,
-                                    player_team: team,
-                                    at_time: sim_now,
-                                },
-                                tribes,
-                                world,
-                                sim_now,
-                            )
-                        };
-                        for e in events {
-                            net.live.outbound.push_back((
-                                connection_id,
-                                crate::live_world_sync::OutboundClientEvent::Structure(e),
-                            ));
-                        }
-                        [loc[0], loc[1], loc[2] + 95.0]
-                    })
-                    }
-                };
-                let respawn_pos = if respawn_ok {
-                    Some(bed_choice.or(respawn_pos_if_needed).unwrap_or([0.0, 0.0, 98.0]))
-                } else {
-                    None
-                };
-                if respawn_ok {
-                    // Stock death moved the whole inventory to the death cache
-                    // (`DropInventoryDeposit`); the respawned survivor starts
-                    // empty except the Specimen Implant (`FRESH_SURVIVOR_ITEM_CLASS`).
-                    let before_inv = snapshot_inventory_items(&self.gameplay, connection_id);
-                    if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                        p.inventory
-                            .items
-                            .retain(|it| it.class_name == crate::gameplay_world::FRESH_SURVIVOR_ITEM_CLASS);
-                        let kept: std::collections::HashSet<u64> =
-                            p.inventory.items.iter().map(|it| it.id).collect();
-                        p.hotbar_slots.retain(|id, _| kept.contains(id));
-                        if p.equipped_item_id.is_some_and(|id| !kept.contains(&id)) {
-                            p.equipped_item_id = None;
-                        }
-                    }
-                    send_inventory_ui_delta(net, &self.gameplay, connection_id, &before_inv, sim_now);
-                    sync_player_inventory_hud(net, &self.gameplay, connection_id);
-                }
-                if let (Some(respawn_pos), Some(p)) =
-                    (respawn_pos, self.gameplay.players.get_mut(&connection_id))
-                {
-                    p.movement.location =
-                        ark_movement::math::Vec3::new(respawn_pos[0], respawn_pos[1], respawn_pos[2]);
-                    p.movement.velocity = ark_movement::math::Vec3::ZERO;
-                    p.status.set_all_stats_to_max();
-                    net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
-                    if let Some(g) = net.player_guids.get(&connection_id).copied() {
-                        let _ = net.udp.net.send_subobject_client_rpc(
-                            connection_id,
-                            g.character,
-                            g.movement_component,
-                            "ClientAdjustPosition",
-                            &[
-                                PropValue::Float(sim_now as f32),
-                                PropValue::Vector(NetVec3::new(
-                                    respawn_pos[0],
-                                    respawn_pos[1],
-                                    respawn_pos[2],
-                                )),
-                                PropValue::Vector(NetVec3::ZERO),
-                                PropValue::Object(NetworkGuid::INVALID),
-                                PropValue::Name(NetName::Hardcoded(0)),
-                                PropValue::Bool(false),
-                                PropValue::Bool(false),
-                                PropValue::Byte(1),
-                            ],
-                        );
-                    }
-                }
+            PendingRpc::ServerRequestRespawn { connection_id, spawn_point } => {
+                self.respawn_survivor(connection_id, spawn_point, sim_now)?;
             }
             PendingRpc::ServerRequestActorItems {
                 connection_id,
@@ -6688,7 +6554,14 @@ impl BootedServer {
                             }
                         }
                         if !weapon_handled {
-                            net.live.handle_stock_rpc(connection_id, &rpc_name, &args, sim_now);
+                            let now = if rpc_name == "ServerRequestFastTravelToPoint" || rpc_name == "ServerRequestMySpawnPoints" {
+                                let now = self.world.clock().world_time_seconds();
+                                net.live.structures.bed_world_time = now;
+                                now
+                            } else {
+                                sim_now
+                            };
+                            net.live.handle_stock_rpc(connection_id, &rpc_name, &args, now);
                         }
                         if let Some((clip_before, mode, loaded_class, _wclass)) = fire_reconcile {
                             let pid = u64::from(connection_id.max(1));

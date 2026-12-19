@@ -42,6 +42,9 @@ fn flush(world: &mut World, gameplay: &mut GameplayWorld, live: &mut LiveDispatc
     // The standalone live exporter writes minimal tribes immediately. Here
     // the complete tribe containers join the same batch as their profiles.
     live.tribe_save_dir = None;
+    for (&cid, player) in &mut gameplay.players {
+        crate::live_world_sync::deposit_death_cache(world, live, cid, player);
+    }
     // Early Rust saves linked items directly to a Steam ID. Only consider
     // stacks that left a connected player's inventory since the last flush.
     let mut departed = Vec::new();

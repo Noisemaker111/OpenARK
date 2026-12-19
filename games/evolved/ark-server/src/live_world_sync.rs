@@ -22,6 +22,8 @@
 //!    (`extra=[0,0,0,0]`, `LinkedPlayerDataID`) because it only edits tagged properties on
 //!    the existing objects (new objects are spawned fresh).
 
+mod death_cache;
+pub(crate) use death_cache::deposit_death_cache;
 mod structure_state;
 pub(crate) use structure_state::saved_pin;
 
@@ -1956,7 +1958,8 @@ impl LiveDispatchers {
     ) -> Vec<OutboundClientEvent> {
         let dt = if dt_secs.is_finite() && dt_secs > 0.0 { dt_secs } else { 0.0 };
         let now = world_time_secs;
-        self.structures.bed_world_time = now;
+        // Other tick systems use elapsed server time, bed deadlines are in saved world time.
+        self.structures.bed_world_time = world.clock().world_time_seconds();
         let mut out: Vec<OutboundClientEvent> = Vec::new();
 
         // --- 1 Hz slow cadence (power/water solve + spoilage + decay). ---
