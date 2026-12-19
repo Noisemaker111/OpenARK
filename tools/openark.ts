@@ -439,7 +439,7 @@ export const REGISTRY: Delegation[] = [
   { name: "decompile", group: "data", blurb: "private Ghidra analysis (gen, resume, audit or retry <server|client>, where). Read a completed function with openark pdb client src <name>", script: { ark: "../tools/decompile.ts" }, ownsFlags: true },
   { name: "difftest", group: "server", blurb: "a Rust port of one server function (openark-engine ports/<name>) against stock on real calls: live in a testmap, or record once and replay in ~1 s (<port> | record <port> | replay <port>)", script: { ark: "../tools/difftest.ts" }, ownsFlags: true },
   { name: "floor", group: "server", blurb: "what a stock server holds, measured, for the native Rust server's estimate: RSS by mapping, jemalloc heap by subsystem, UObjects by class on a stock testmap (ram [--map TheIsland] [--from-save])", script: { ark: "../tools/floor.ts" }, ownsFlags: true },
-  { name: "net", group: "data", blurb: "ASE net protocol (module 3 of the native server): record a stock testmap session with the rig player (record), every datagram decoded and written back byte for byte (roundtrip)", script: { ark: "../tools/net.ts" }, ownsFlags: true },
+  { name: "net", group: "data", blurb: "Record an ASE testmap session with the rig, pull its private recording, or convert <recording.bin> <out.jsonl> [--peer <ip:port>] for offline replay", script: { ark: "../tools/net.ts" }, ownsFlags: true },
   { name: "maps", group: "data", blurb: "rectified map PNG art generation/upload", script: { ark: "tools/gen-map-art.ts" } },
   { name: "panel-data", group: "data", blurb: "panel settings audit (game exe vs settings.json)", script: { ark: "tools/gen-panel-data.ts" } },
   // meta & setup
