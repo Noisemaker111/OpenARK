@@ -4,6 +4,9 @@ use super::{BootedServer, DecodedRpc, NetworkGuid, PLAYER, PropValue, RpcContext
 use std::io::{self, BufRead};
 use std::path::Path;
 
+#[path = "inventory_timing.rs"]
+mod timing;
+
 /// Tiny may have a mod but not its parent blueprint. Only admit missing base
 /// packages from the installed game's index. Never replace a mounted package.
 pub fn validate_supplement(content: &Path, root: &Path) -> Result<(), String> {
@@ -68,6 +71,7 @@ pub fn prepare(server: &mut BootedServer) -> Result<u64, String> {
         return Err("unresolved survivor or inventory in save".into());
     }
     println!("survivor {player_id}");
+    timing::report(server, &saved);
     Ok(key)
 }
 

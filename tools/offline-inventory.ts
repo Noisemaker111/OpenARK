@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { itemId, objectId, runOffline } from "./offline-effects.ts";
 import { detectContentDir } from "./rust-loop.ts";
+import { creationEvidence, itemTiming } from "./offline-item-timing.ts";
 
 const root = resolve(import.meta.dir,"..");
 const start = "ClientStartReceivingActorItems", finish = "ClientFinishedReceivingActorItems";
@@ -116,7 +117,7 @@ function collect(rows: Event[], controller: number, inventory: number, from: num
     }
   }
   if (active) problems.push("missing finish");
-  return {inventory, snapshots, outside, problems, bindings, snippets};
+  return {original, inventory, snapshots, outside, problems, bindings, snippets};
 }
 
 function ownedReference(hex: string, pawn: number) {
@@ -208,6 +209,9 @@ export function compareInventory(ref: ReturnType<typeof inventoryReference>, out
   if (rust.snapshots.length !== stock.snapshots.length) problems.push("response count");
   const changes = [], missing: Item[] = [], extra: Item[] = [], unverified: Item[] = [];
   const byField: Record<string,number> = {};
+  const rawByField: Record<string,number> = {};
+  const timing = itemTiming(output);
+  const creationTimes = [];
   const checkUnique = (snapshots: Snapshot[], original: boolean) => {
     const seen = new Set<string>();
     for (const s of snapshots) for (const item of s.items) {
@@ -248,8 +252,13 @@ export function compareInventory(ref: ReturnType<typeof inventoryReference>, out
       if (expected.partial) partialMatches++;
       else common++;
       items.delete(item.id);
+      // Rust-to-Rust cold rejoin must preserve even unconsumed values exactly.
+      const creation = creationEvidence(expected,item,stock.original ? timing.get(item.id) : undefined);
+      creationTimes.push(creation);
       for (const key of expected.partial ? Object.keys(expected.fields) : new Set([...Object.keys(expected.fields),...Object.keys(item.fields)])) {
         if (expected.fields[key] === item.fields[key]) continue;
+        rawByField[key] = (rawByField[key] ?? 0)+1;
+        if (key === "creation_time" && creation.rule === "unused") continue;
         byField[key] = (byField[key] ?? 0)+1;
         changes.push({id:item.id, field:key, stock:expected.fields[key], rust:item.fields[key]});
       }
@@ -267,7 +276,8 @@ export function compareInventory(ref: ReturnType<typeof inventoryReference>, out
   const status = problems.length || changes.length || extra.length || (missing.length && !unknown(rust))
     ? "different" : partial || unknown(stock) || unknown(rust) ? "incomplete" : "observed-match";
   return {status, saved, order, undelivered, readable:count(stock)-partial, partial, partialMatches, delivered:count(rust), common,
-    unreadable:{stock:unknown(stock),rust:unknown(rust)}, problems, missing, extra, unverified, changes, byField, rust};
+    unreadable:{stock:unknown(stock),rust:unknown(rust)}, problems, missing, extra, unverified, changes, byField,
+    rawByField, creationTimes, rust};
 }
 
 export function restoreInputs(args: string[], command: "inventory" | "world") {
@@ -306,14 +316,14 @@ export async function offlineInventory(args: string[], onReport?: (file:string) 
   const bootMs = Object.fromEntries(Array.from(output.matchAll(/^phase (\w+) ([\d.]+)\r?$/gm),
     ([,name,ms]) => [name,Number(ms)]));
   const totalMs = performance.now()-begin;
-  const scope = "Initial inventory membership, relative order of shared IDs, observed fields and response boundaries. Same survivor does not establish identical save time or assets.";
+  const scope = "Initial inventory membership, relative order of shared IDs, observed fields and response boundaries. Creation times use saved overrides and mounted class defaults. Same survivor does not establish identical save time or assets.";
   writeFileSync(join(dir,"report.json"), JSON.stringify({scope,totalMs,bootMs,packages,...evidence,...ref,...result},null,2)+"\n");
   onReport?.(join(dir,"report.json"));
   console.log(result.status, result.common,"of",result.readable,"readable original items inside the corresponding response.",
     result.partialMatches,"of",result.partial,"additional item IDs from partial messages.",result.unreadable,"undecoded rows.",result.unverified.length,"unconfirmed additions.");
   console.log("Restored",result.saved,"delivered",result.delivered,"missing",result.missing.length,"extra",result.extra.length);
   console.log("Shared item order",result.order);
-  console.log(result.problems,result.byField,scope);
+  console.log(result.problems,"raw",result.rawByField,"compared",result.byField,scope);
   console.log("ms",evidence.timesMs,"total",totalMs,dir);
   return result.status === "different" ? 1 : result.status === "incomplete" ? 2 : 0;
 }

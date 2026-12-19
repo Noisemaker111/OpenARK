@@ -25,6 +25,48 @@ const ref = (events:unknown[]=received, link=inline) => inventoryReference([...i
 const replay = (events:unknown[]) => ["survivor 42","inventory 2 84 0 0 1",
   ...events.map(e => "event "+JSON.stringify(e)),"drained"].join("\n");
 
+const timed = (time:number) => [...received.slice(0,3), {...item,args:{...item.args,
+  ItemInfo:String(item.args.ItemInfo).replace("slot_index: 3","slot_index: 3, creation_time: "+time)}},end(false)];
+const inherit = "-,-,-,-";
+function evidence(parent=inherit, child=inherit, instance=inherit) {
+  return ["item-time 4 5","/Game/A.A_C","12.512","-","-",instance,"/Game/A.A_C|"+child,
+    "/Game/Mods/M/Base.Base_C|"+parent,"/Script/ShooterGame.PrimalItem|false,0,false,false"].join("\t")+"\n";
+}
+
+test("both native guards must be closed, while preserving the save, raw wire differences and other fields", () => {
+  const original = ref(timed(7.25));
+  const result = compareInventory(original,evidence("true,900,-,-","false,0,-,-")+replay(timed(12.5)));
+  expect(result.status).toBe("observed-match");
+  expect(result.byField).toEqual({});
+  expect(result.rawByField).toEqual({creation_time:1});
+  expect(result.creationTimes[0]).toMatchObject({rule:"unused",stock:"7.25",rust:"12.5",evidence:{saved:12.512},
+    client:{usesCreation:false,spoiling:0},server:{usesCreation:false,spoiling:0}});
+  expect(compareInventory(original,evidence()+replay(timed(12.5)).replace("slot_index: 3","slot_index: 4"))
+    .byField).toEqual({slot_index:1});
+  expect(compareInventory(original,evidence()+replay(timed(13))).byField).toEqual({creation_time:1});
+  expect(compareInventory({...original,stock:result.rust},evidence().replace("12.512","8")+replay(timed(8)))
+    .byField).toEqual({creation_time:1});
+});
+
+test("inherited, client-only, instance-only and dynamic timing, spoilage and missing mod defaults stay strict", () => {
+  for (const input of [
+    evidence("true,-,-,-"), evidence("-,2,-,-"), evidence("true,2,-,-","false,-,-,-"),
+    evidence("true,2,-,-","-,0,-,-"), evidence("true,2,-,-",inherit,"false,0,-,-"),
+    evidence(inherit,inherit,"true,-,-,-"), evidence(inherit,inherit,"-,1,-,-"),
+    evidence("-,-,true,-"), evidence(inherit,inherit,"-,-,-,true"),
+    evidence().replace("12.512\t-\t-","12.512\t13\t1"),
+    evidence().replace(/\t\/Game\/Mods.*$/m,"\tunknown|/Game/Mods/M/Base.Base_C"),
+    evidence().replace("/Game/A.","/Game/Mods/M/A."), evidence().replace("4 5","7 5"),
+    evidence().replace("/Script/ShooterGame.PrimalItem","/Script/Unknown.Base"),
+    "item-time 4 5\tunknown\tA_C\n", "",
+  ]) {
+    const result = compareInventory(ref(timed(7.25)),input+replay(timed(12.5)));
+    expect(result.status).toBe("different");
+    expect(result.byField).toEqual({creation_time:1});
+  }
+  expect(()=>compareInventory(ref(timed(7)),evidence()+evidence()+replay(timed(12.5)))).toThrow("duplicate");
+});
+
 test("restored switches require the specific item delivered to the survivor before use", () => {
   const links = {TargetingTeam:7,Owner:"guid:8",MyPawn:"guid:8",Instigator:"guid:8"};
   const weapon = (guid:number, name:string, fields={}) => [

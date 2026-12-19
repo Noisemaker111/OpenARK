@@ -12,6 +12,8 @@
 //! MagnifyingGlass, Paintbrush, EmptyCryopod, US-variant traps/nets/jars), the S+ Omni/Multi
 //! tools, and `Platform_Saddle_Raft` alike — each such item shifts the bunch bitstream.
 
+pub mod timing;
+
 use crate::Package;
 use crate::props::{Prop, Props, RF_CLASS_DEFAULT_OBJECT, Tag, Value as PkgValue};
 use std::collections::HashMap;
