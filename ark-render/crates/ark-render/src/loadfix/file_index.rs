@@ -1377,6 +1377,15 @@ pub(super) fn install(perf_cache_enabled: bool) {
             let _ = ORIG_DELETE_DIR.set(std::mem::transmute::<usize, PathBoolFn>(f));
         });
     }
+    // Bench hatch: ARK_BENCH_NO_FIND_PKG=1 leaves the detour out entirely (stock-baseline legs).
+    if std::env::var_os("ARK_BENCH_NO_FIND_PKG").is_some_and(|v| v == "1") {
+        crate::log("loadfix: FindPackageFileWithoutExtension detour skipped (ARK_BENCH_NO_FIND_PKG=1)");
+        crate::log(&format!(
+            "loadfix: FWindowsPlatformFile {} installed ({patched} vtable slots)",
+            if perf_cache_enabled { "directory index" } else { "stream-only VFS" }
+        ));
+        return;
+    }
     match crate::ue::sym(SYM_FIND_PACKAGE_FILE) {
         Some(addr) => {
             match unsafe {
