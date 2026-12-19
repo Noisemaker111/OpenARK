@@ -543,8 +543,54 @@ pub struct InventoryTransferOutcome {
     pub moved_item: PrimalItem,
     pub source_item_id: u64,
     pub source_remaining_qty: u32,
-    pub dest_merged_item_id: Option<u64>,
-    pub dest_new_qty: u32,
+    pub merged: Vec<(u64, u32)>,
+    pub added: Vec<PrimalItem>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TransferDirection {
+    Deposit,
+    Withdraw,
+}
+
+impl LivePlayer {
+    pub(crate) fn transfer_stack(
+        &mut self,
+        remote: &mut Inventory,
+        direction: TransferDirection,
+        item_id: u64,
+        requested_qty: i32,
+        global_spoil: f32,
+        next_id: &mut u64,
+    ) -> Option<InventoryTransferOutcome> {
+        let (source, dest) = match direction {
+            TransferDirection::Deposit => (&mut self.inventory, remote),
+            TransferDirection::Withdraw => (remote, &mut self.inventory),
+        };
+        let limit = if requested_qty <= 0 { u32::MAX } else { requested_qty as u32 };
+        let change = source.transfer_stack_to(dest, item_id, limit, global_spoil, Some(next_id))?;
+        // Slot and equip references must name an actual receiving stack.
+        let mut moved_item = if let Some(item) = change.added.last() {
+            item.clone()
+        } else {
+            let first = change.merged[0].0;
+            dest.items.iter().find(|it| it.id == first).unwrap().clone()
+        };
+        moved_item.quantity = change.quantity;
+        if direction == TransferDirection::Deposit && change.remaining == 0 {
+            self.hotbar_slots.remove(&item_id);
+            if self.equipped_item_id == Some(item_id) {
+                self.equipped_item_id = None;
+            }
+        }
+        Some(InventoryTransferOutcome {
+            moved_item,
+            source_item_id: item_id,
+            source_remaining_qty: change.remaining,
+            merged: change.merged,
+            added: change.added,
+        })
+    }
 }
 
 /// Restored persistent player state loaded from `.ark` v9 + `.arkprofile` on rejoin.
@@ -3733,68 +3779,16 @@ impl GameplayWorld {
         item_id: u64,
         requested_qty: i32,
     ) -> Option<InventoryTransferOutcome> {
-        let is_dino = self.dino_stubs.contains_key(&remote_world_id);
-        let global_spoil = self.rules.global_spoiling_time_multiplier;
-        let (moved_cls, move_qty, source_remaining_qty, base_item) = {
-            let p = self.players.get_mut(&connection_id)?;
-            let pos = p.inventory.items.iter().position(|it| it.id == item_id)?;
-            let cur_qty = p.inventory.items[pos].quantity;
-            let qty = if requested_qty <= 0 || requested_qty as u32 >= cur_qty {
-                cur_qty
-            } else {
-                requested_qty as u32
-            };
-            let base = p.inventory.items[pos].clone();
-            let rem = cur_qty.saturating_sub(qty);
-            if rem == 0 {
-                p.inventory.items.remove(pos);
-                p.hotbar_slots.remove(&item_id);
-                if p.equipped_item_id == Some(item_id) {
-                    p.equipped_item_id = None;
-                }
-            } else {
-                p.inventory.items[pos].quantity = rem;
-            }
-            (base.class_name.clone(), qty, rem, base)
-        };
-
-        let new_id = if source_remaining_qty == 0 {
-            item_id
-        } else {
-            self.alloc_item_id()
-        };
-        let mut moved = base_item;
-        moved.id = new_id;
-        moved.quantity = move_qty;
-
-        let remote_inv = self.ensure_remote_inventory(remote_world_id, is_dino);
-        if let Some(existing) = remote_inv
-            .items
-            .iter_mut()
-            .find(|it| it.class_name == moved_cls && !it.uses_durability)
-        {
-            existing.quantity = existing.quantity.saturating_add(move_qty);
-            let merged_id = existing.id;
-            let new_qty = existing.quantity;
-            return Some(InventoryTransferOutcome {
-                moved_item: moved,
-                source_item_id: item_id,
-                source_remaining_qty,
-                dest_merged_item_id: Some(merged_id),
-                dest_new_qty: new_qty,
-            });
-        }
-        let _ = remote_inv.add_item(moved.clone(), global_spoil);
-        if let Some(stored) = remote_inv.items.last() {
-            moved.id = stored.id;
-        }
-        Some(InventoryTransferOutcome {
-            moved_item: moved,
-            source_item_id: item_id,
-            source_remaining_qty,
-            dest_merged_item_id: None,
-            dest_new_qty: move_qty,
-        })
+        self.players.get(&connection_id)?.inventory.items.iter().find(|it| it.id == item_id)?;
+        self.ensure_remote_inventory(remote_world_id, self.dino_stubs.contains_key(&remote_world_id));
+        self.players.get_mut(&connection_id)?.transfer_stack(
+            self.inventories.get_mut(&remote_world_id)?,
+            TransferDirection::Deposit,
+            item_id,
+            requested_qty,
+            self.rules.global_spoiling_time_multiplier,
+            &mut self.next_live_item_id,
+        )
     }
 
     /// Transfers `requested_qty` (or full stack when `<= 0`) of `item_id` from `remote_world_id`'s
@@ -3806,67 +3800,14 @@ impl GameplayWorld {
         item_id: u64,
         requested_qty: i32,
     ) -> Option<InventoryTransferOutcome> {
-        if !self.players.contains_key(&connection_id) {
-            return None;
-        }
-        let global_spoil = self.rules.global_spoiling_time_multiplier;
-        let (moved_cls, move_qty, source_remaining_qty, base_item) = {
-            let remote_inv = self.inventories.get_mut(&remote_world_id)?;
-            let pos = remote_inv.items.iter().position(|it| it.id == item_id)?;
-            let cur_qty = remote_inv.items[pos].quantity;
-            let qty = if requested_qty <= 0 || requested_qty as u32 >= cur_qty {
-                cur_qty
-            } else {
-                requested_qty as u32
-            };
-            let base = remote_inv.items[pos].clone();
-            let rem = cur_qty.saturating_sub(qty);
-            if rem == 0 {
-                remote_inv.items.remove(pos);
-            } else {
-                remote_inv.items[pos].quantity = rem;
-            }
-            (base.class_name.clone(), qty, rem, base)
-        };
-
-        let new_id = if source_remaining_qty == 0 {
-            item_id
-        } else {
-            self.alloc_item_id()
-        };
-        let mut moved = base_item;
-        moved.id = new_id;
-        moved.quantity = move_qty;
-
-        let p = self.players.get_mut(&connection_id)?;
-        if let Some(existing) = p
-            .inventory
-            .items
-            .iter_mut()
-            .find(|it| it.class_name == moved_cls && !it.uses_durability)
-        {
-            existing.quantity = existing.quantity.saturating_add(move_qty);
-            let merged_id = existing.id;
-            let new_qty = existing.quantity;
-            return Some(InventoryTransferOutcome {
-                moved_item: moved,
-                source_item_id: item_id,
-                source_remaining_qty,
-                dest_merged_item_id: Some(merged_id),
-                dest_new_qty: new_qty,
-            });
-        }
-        let _ = p.inventory.add_item(moved.clone(), global_spoil);
-        if let Some(stored) = p.inventory.items.last() {
-            moved.id = stored.id;
-        }
-        Some(InventoryTransferOutcome {
-            moved_item: moved,
-            source_item_id: item_id,
-            source_remaining_qty,
-            dest_merged_item_id: None,
-            dest_new_qty: move_qty,
-        })
+        self.players.get_mut(&connection_id)?.transfer_stack(
+            self.inventories.get_mut(&remote_world_id)?,
+            TransferDirection::Withdraw,
+            item_id,
+            requested_qty,
+            self.rules.global_spoiling_time_multiplier,
+            &mut self.next_live_item_id,
+        )
     }
 
     /// Builds the stock `APrimalDinoCharacter::CanRide` fact sheet for

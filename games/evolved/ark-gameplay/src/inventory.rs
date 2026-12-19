@@ -482,6 +482,15 @@ pub struct Inventory {
     next_id: ItemId,
 }
 
+/// Actual destination changes from one transfer, in insertion order.
+#[derive(Clone, Debug)]
+pub struct StackTransfer {
+    pub quantity: u32,
+    pub remaining: u32,
+    pub merged: Vec<(ItemId, u32)>,
+    pub added: Vec<PrimalItem>,
+}
+
 impl Inventory {
     pub fn new(max_slots: usize, max_weight: f32, spoil_preset: ContainerSpoilPreset) -> Self {
         Self {
@@ -635,9 +644,18 @@ impl Inventory {
 
     /// Adds an item, merging into existing stacks when allowed and initializing/recalculating
     /// spoil timer via `RecalcSpoilingTime`. Returns leftover quantity that did not fit.
-    pub fn add_item(&mut self, mut item: PrimalItem, global_spoil_mult: f32) -> u32 {
-        if item.quantity == 0 {
-            return 0;
+    pub fn add_item(&mut self, item: PrimalItem, global_spoil_mult: f32) -> u32 {
+        self.add_tracking_merges(item, global_spoil_mult, |_| {})
+    }
+
+    fn add_tracking_merges(
+        &mut self,
+        mut item: PrimalItem,
+        global_spoil_mult: f32,
+        mut merged: impl FnMut(&PrimalItem),
+    ) -> u32 {
+        if item.quantity == 0 || item.max_stack == 0 {
+            return item.quantity;
         }
         if item.id == 0 {
             item.id = self.alloc_id();
@@ -652,6 +670,7 @@ impl Inventory {
                 let space = existing.max_stack - existing.quantity;
                 let moved = space.min(item.quantity);
                 existing.quantity += moved;
+                merged(existing);
                 item.quantity -= moved;
                 if item.quantity == 0 {
                     return 0;
@@ -687,6 +706,76 @@ impl Inventory {
             item.quantity -= chunk;
         }
         0
+    }
+
+    /// Credit the destination first. A full inventory can still accept a partial
+    /// merge. Never remove and reinsert the source on rejection (that changes
+    /// identity, slot references and spoil time). Live worlds supply their ID counter.
+    pub fn transfer_stack_to(
+        &mut self,
+        dst: &mut Inventory,
+        id: ItemId,
+        limit: u32,
+        global_spoil: f32,
+        mut world_next: Option<&mut ItemId>,
+    ) -> Option<StackTransfer> {
+        let pos = self.items.iter().position(|it| it.id == id)?;
+        let source = &self.items[pos];
+        let mut take = limit.min(source.quantity);
+        if !dst.infinite_weight && dst.max_weight > 0.0 && !source.is_engram && !source.is_blueprint {
+            let unit = source.base_weight * dst.class_weight_multiplier(&source.class_name);
+            if unit > 0.0 {
+                let capacity = (dst.max_weight - dst.total_weight()).max(0.0);
+                take = take.min((capacity / unit).floor() as u32);
+            }
+        }
+        if take == 0 || source.max_stack == 0 {
+            return None;
+        }
+        let mut piece = source.clone();
+        piece.quantity = take;
+        if piece.can_spoil() {
+            let total = self.item_spoiling_time(source, global_spoil).max(1e-6);
+            let fraction = (piece.remaining_spoil_time / total).clamp(0.0, 1.0);
+            piece.remaining_spoil_time = fraction * dst.item_spoiling_time(&piece, global_spoil);
+        }
+        let first_new = dst.items.len();
+        let mut merged = Vec::new();
+        let leftover = dst.add_tracking_merges(piece, global_spoil, |it| merged.push((it.id, it.quantity)));
+        let quantity = take - leftover;
+        if quantity == 0 {
+            return None;
+        }
+        let remaining = source.quantity - quantity;
+        // Only a complete move can carry the original ID across. Allocate
+        // identities for real splits, never for a failed transfer or pure merge.
+        for index in first_new..dst.items.len() {
+            if remaining == 0 && dst.items[index].id == id {
+                continue;
+            }
+            let fresh = loop {
+                let candidate = if let Some(next) = world_next.as_deref_mut() {
+                    let value = *next;
+                    *next = next.wrapping_add(1).max(1);
+                    value
+                } else {
+                    dst.alloc_id()
+                };
+                if candidate != 0
+                    && !self.items.iter().chain(&self.equipped).any(|it| it.id == candidate)
+                    && !dst.items.iter().chain(&dst.equipped).any(|it| it.id == candidate)
+                {
+                    break candidate;
+                }
+            };
+            dst.items[index].id = fresh;
+        }
+        if remaining == 0 {
+            self.items.remove(pos);
+        } else {
+            self.items[pos].quantity = remaining;
+        }
+        Some(StackTransfer { quantity, remaining, merged, added: dst.items[first_new..].to_vec() })
     }
 
     /// Equips an item by ID into its equipment slot (swapping any previously equipped item back).

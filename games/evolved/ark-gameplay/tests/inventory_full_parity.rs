@@ -552,6 +552,73 @@ fn transfer_weight_limit_partial_merge() {
     assert_eq!(heavy_box.inv.total_weight(), 11.0);
 }
 
+#[test]
+fn transfer_conserves_stacks_and_reports_only_written_slots() {
+    // Vary capacity independently of the request. Reconstruct the receiver
+    // from reported mutations alone and compare it to the stored inventory.
+    for slots in 2..=5 {
+        for room in 0..=15 {
+            for request in [1, 5, 12, u32::MAX] {
+                let mut src = player().inv;
+                let mut dst = player().inv;
+                src.items.push(PrimalItem::resource(40, "Wood_C", 12, 12, 1.0));
+                dst.items.push(PrimalItem::resource(41, "Wood_C", 3, 5, 1.0));
+                dst.items.push(PrimalItem::resource(42, "Wood_C", 4, 5, 1.0));
+                dst.max_slots = slots;
+                dst.max_weight = (7 + room) as f32;
+                let mut next = 40;
+                let before = vec![(41, 3), (42, 4)];
+                let mut replay = before.clone();
+                let change = src.transfer_stack_to(&mut dst, 40, request, 1.0, Some(&mut next));
+                let moved = change.as_ref().map_or(0, |c| c.quantity);
+                assert_eq!(moved, request.min(12).min(room).min(if slots == 2 { 3 } else { 12 }));
+                if let Some(change) = change {
+                    assert_eq!(change.remaining, 12 - moved);
+                    for (id, qty) in change.merged {
+                        let entry = replay.iter_mut().find(|(key, _)| *key == id).unwrap();
+                        assert!(qty > entry.1);
+                        entry.1 = qty;
+                    }
+                    replay.extend(change.added.iter().map(|it| (it.id, it.quantity)));
+                } else {
+                    assert_eq!(next, 40);
+                    assert_eq!(replay, before);
+                }
+                assert_eq!(replay, dst.items.iter().map(|it| (it.id, it.quantity)).collect::<Vec<_>>());
+                assert_eq!(src.count_item("Wood_C") + dst.count_item("Wood_C"), 19);
+                let mut ids = HashSet::new();
+                assert!(src.items.iter().chain(&dst.items).all(|it|
+                    it.quantity > 0 && it.quantity <= it.max_stack && ids.insert(it.id)));
+                assert!(dst.total_weight() <= dst.max_weight);
+            }
+        }
+    }
+}
+
+#[test]
+fn incompatible_stack_cannot_absorb_a_transfer_or_change_a_rejected_source() {
+    let mut src = player().inv;
+    let mut dst = player().inv;
+    let mut berry = PrimalItem::resource(77, "Berry_C", 12, 20, 1.0);
+    berry.base_spoiling_time = 100.0;
+    berry.remaining_spoil_time = 50.0;
+    src.items.push(berry.clone());
+    let mut blueprint = berry;
+    blueprint.id = 12;
+    blueprint.is_blueprint = true;
+    dst.items.push(blueprint);
+    dst.max_slots = 1;
+    dst.spoil_multiplier = 4.0;
+    assert!(src.transfer_stack_to(&mut dst, 77, 5, 1.0, None).is_none());
+    assert_eq!(src.items.len(), 1);
+    assert_eq!(src.items[0].remaining_spoil_time, 50.0);
+    dst.max_slots = 2;
+    let change = src.transfer_stack_to(&mut dst, 77, 5, 1.0, None).unwrap();
+    assert_eq!(change.added[0].remaining_spoil_time, 200.0);
+    assert_eq!((src.items[0].id, src.items[0].quantity), (77, 7));
+    assert_eq!(dst.items[0].quantity, 12);
+}
+
 // --- folders / use / sort ------------------------------------------------------------
 
 #[test]

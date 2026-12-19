@@ -36,6 +36,7 @@ use crate::net_bridge::{
     NetworkRuntime, PendingRpc, ServerRpcCategory, classify_server_rpc, combine_item_id,
     split_item_id,
 };
+use crate::gameplay_world::{InventoryTransferOutcome, TransferDirection};
 use crate::physics_bridge::PhysicsWorld;
 use crate::smoke_client::{SmokeReport, run_smoke_client};
 
@@ -1163,153 +1164,68 @@ fn resolve_live_container_oid(
         .filter(|oid| live.container_inventories.contains_key(oid))
 }
 
-/// Transfers `requested_qty` (or full stack when `<= 0`) from a player's authoritative
-/// inventory into a hydrated `net.live.container_inventories` entry.
-fn transfer_player_to_live_container(
+fn transfer_live_stack(
     gameplay: &mut GameplayWorld,
     live: &mut crate::net_bridge::LiveDispatchers,
     connection_id: u32,
     container_oid: ObjectId,
+    direction: TransferDirection,
     item_id: u64,
     requested_qty: i32,
-) -> Option<crate::gameplay_world::InventoryTransferOutcome> {
-    if !live.container_inventories.contains_key(&container_oid) {
-        return None;
-    }
-    let global_spoil = gameplay.rules.global_spoiling_time_multiplier;
-    let (moved_cls, move_qty, source_remaining_qty, base_item) = {
-        let p = gameplay.players.get_mut(&connection_id)?;
-        let pos = p.inventory.items.iter().position(|it| it.id == item_id)?;
-        let cur_qty = p.inventory.items[pos].quantity;
-        let qty = if requested_qty <= 0 || requested_qty as u32 >= cur_qty {
-            cur_qty
-        } else {
-            requested_qty as u32
-        };
-        let base = p.inventory.items[pos].clone();
-        let rem = cur_qty.saturating_sub(qty);
-        if rem == 0 {
-            p.inventory.items.remove(pos);
-            p.hotbar_slots.remove(&item_id);
-            if p.equipped_item_id == Some(item_id) {
-                p.equipped_item_id = None;
-            }
-        } else {
-            p.inventory.items[pos].quantity = rem;
-        }
-        (base.class_name.clone(), qty, rem, base)
-    };
-
-    let new_id = if source_remaining_qty == 0 {
-        item_id
-    } else {
-        gameplay.alloc_item_id()
-    };
-    let mut moved = base_item;
-    moved.id = new_id;
-    moved.quantity = move_qty;
-
-    let remote_inv = &mut live.container_inventories.get_mut(&container_oid)?.inv;
-    if let Some(existing) = remote_inv
-        .items
-        .iter_mut()
-        .find(|it| it.class_name == moved_cls && !it.uses_durability)
-    {
-        existing.quantity = existing.quantity.saturating_add(move_qty);
-        let merged_id = existing.id;
-        let new_qty = existing.quantity;
-        return Some(crate::gameplay_world::InventoryTransferOutcome {
-            moved_item: moved,
-            source_item_id: item_id,
-            source_remaining_qty,
-            dest_merged_item_id: Some(merged_id),
-            dest_new_qty: new_qty,
-        });
-    }
-    let _ = remote_inv.add_item(moved.clone(), global_spoil);
-    if let Some(stored) = remote_inv.items.last() {
-        moved.id = stored.id;
-    }
-    Some(crate::gameplay_world::InventoryTransferOutcome {
-        moved_item: moved,
-        source_item_id: item_id,
-        source_remaining_qty,
-        dest_merged_item_id: None,
-        dest_new_qty: move_qty,
-    })
+) -> Option<InventoryTransferOutcome> {
+    gameplay.players.get_mut(&connection_id)?.transfer_stack(
+        &mut live.container_inventories.get_mut(&container_oid)?.inv,
+        direction,
+        item_id,
+        requested_qty,
+        gameplay.rules.global_spoiling_time_multiplier,
+        &mut gameplay.next_live_item_id,
+    )
 }
 
-/// Transfers `requested_qty` (or full stack when `<= 0`) from a hydrated
-/// `net.live.container_inventories` entry into a player's authoritative inventory.
-fn transfer_live_container_to_player(
-    gameplay: &mut GameplayWorld,
-    live: &mut crate::net_bridge::LiveDispatchers,
+fn send_transfer_delta(
+    net: &mut NetworkRuntime,
     connection_id: u32,
-    container_oid: ObjectId,
-    item_id: u64,
-    requested_qty: i32,
-) -> Option<crate::gameplay_world::InventoryTransferOutcome> {
-    if !gameplay.players.contains_key(&connection_id) {
-        return None;
-    }
-    let global_spoil = gameplay.rules.global_spoiling_time_multiplier;
-    let (moved_cls, move_qty, source_remaining_qty, base_item) = {
-        let remote_inv = &mut live.container_inventories.get_mut(&container_oid)?.inv;
-        let pos = remote_inv.items.iter().position(|it| it.id == item_id)?;
-        let cur_qty = remote_inv.items[pos].quantity;
-        let qty = if requested_qty <= 0 || requested_qty as u32 >= cur_qty {
-            cur_qty
+    remote: NetworkGuid,
+    direction: TransferDirection,
+    out: &InventoryTransferOutcome,
+    equipped_on_dino: bool,
+    world_time: f64,
+) {
+    let Some(g) = net.player_guids.get(&connection_id).copied() else {
+        return;
+    };
+    let (source, dest) = match direction {
+        TransferDirection::Deposit => (g.inventory_component, remote),
+        TransferDirection::Withdraw => (remote, g.inventory_component),
+    };
+    let pc = g.player_controller;
+    if source.is_valid() {
+        let (lo, hi) = split_item_id(out.source_item_id);
+        if out.source_remaining_qty > 0 {
+            let _ = net.udp.net.send_client_update_item_quantity(
+                connection_id, pc, source, lo, hi, out.source_remaining_qty as i32,
+            );
         } else {
-            requested_qty as u32
-        };
-        let base = remote_inv.items[pos].clone();
-        let rem = cur_qty.saturating_sub(qty);
-        if rem == 0 {
-            remote_inv.items.remove(pos);
-        } else {
-            remote_inv.items[pos].quantity = rem;
+            let _ = net.udp.net.send_client_remove_actor_item(connection_id, pc, source, lo, hi, false);
         }
-        (base.class_name.clone(), qty, rem, base)
-    };
-
-    let new_id = if source_remaining_qty == 0 {
-        item_id
-    } else {
-        gameplay.alloc_item_id()
-    };
-    let mut moved = base_item;
-    moved.id = new_id;
-    moved.quantity = move_qty;
-
-    let p = gameplay.players.get_mut(&connection_id)?;
-    if let Some(existing) = p
-        .inventory
-        .items
-        .iter_mut()
-        .find(|it| it.class_name == moved_cls && !it.uses_durability)
-    {
-        existing.quantity = existing.quantity.saturating_add(move_qty);
-        let merged_id = existing.id;
-        let new_qty = existing.quantity;
-        return Some(crate::gameplay_world::InventoryTransferOutcome {
-            moved_item: moved,
-            source_item_id: item_id,
-            source_remaining_qty,
-            dest_merged_item_id: Some(merged_id),
-            dest_new_qty: new_qty,
-        });
     }
-    let _ = p.inventory.add_item(moved.clone(), global_spoil);
-    if let Some(stored) = p.inventory.items.last() {
-        moved.id = stored.id;
+    if !dest.is_valid() {
+        return;
     }
-    Some(crate::gameplay_world::InventoryTransferOutcome {
-        moved_item: moved,
-        source_item_id: item_id,
-        source_remaining_qty,
-        dest_merged_item_id: None,
-        dest_new_qty: move_qty,
-    })
+    for &(id, quantity) in &out.merged {
+        let (lo, hi) = split_item_id(id);
+        let _ = net.udp.net.send_client_update_item_quantity(
+            connection_id, pc, dest, lo, hi, quantity as i32,
+        );
+    }
+    for item in &out.added {
+        if let Some(info) = net.build_item_net_info(item, None, world_time) {
+            let _ = net.udp.net.send_client_add_actor_item(
+                connection_id, pc, dest, info, equipped_on_dino, direction == TransferDirection::Withdraw,
+            );
+        }
+    }
 }
 
 /// Pushes the updated `CurrentItemCount` onto the owning container structure actor's
@@ -5693,40 +5609,11 @@ impl BootedServer {
                                             && let Some(out) = self
                                                 .gameplay
                                                 .transfer_to_remote_inventory(connection_id, rw_id, iid, 2)
-                                            && let Some(g) = net.player_guids.get(&connection_id).copied()
                                         {
-                                            let (s1, s2) = split_item_id(out.source_item_id);
-                                            if out.source_remaining_qty > 0 {
-                                                let _ = net.udp.net.send_client_update_item_quantity(
-                                                    connection_id,
-                                                    g.player_controller,
-                                                    g.inventory_component,
-                                                    s1,
-                                                    s2,
-                                                    out.source_remaining_qty as i32,
-                                                );
-                                            } else {
-                                                let _ = net.udp.net.send_client_remove_actor_item(
-                                                    connection_id,
-                                                    g.player_controller,
-                                                    g.inventory_component,
-                                                    s1,
-                                                    s2,
-                                                    false,
-                                                );
-                                            }
-                                            if remote_inv_guid.is_valid()
-                                                && let Some(info) = net.build_item_net_info(&out.moved_item, None, world_time)
-                                            {
-                                                let _ = net.udp.net.send_client_add_actor_item(
-                                                    connection_id,
-                                                    g.player_controller,
-                                                    remote_inv_guid,
-                                                    info,
-                                                    false,
-                                                    false,
-                                                );
-                                            }
+                                            send_transfer_delta(
+                                                net, connection_id, remote_inv_guid,
+                                                TransferDirection::Deposit, &out, false, world_time,
+                                            );
                                         }
                                     } else {
                                         let item_id_opt = self
@@ -5738,50 +5625,11 @@ impl BootedServer {
                                             && let Some(out) = self
                                                 .gameplay
                                                 .transfer_from_remote_inventory(connection_id, rw_id, iid, 1)
-                                            && let Some(g) = net.player_guids.get(&connection_id).copied()
                                         {
-                                            if remote_inv_guid.is_valid() {
-                                                let (s1, s2) = split_item_id(out.source_item_id);
-                                                if out.source_remaining_qty > 0 {
-                                                    let _ = net.udp.net.send_client_update_item_quantity(
-                                                        connection_id,
-                                                        g.player_controller,
-                                                        remote_inv_guid,
-                                                        s1,
-                                                        s2,
-                                                        out.source_remaining_qty as i32,
-                                                    );
-                                                } else {
-                                                    let _ = net.udp.net.send_client_remove_actor_item(
-                                                        connection_id,
-                                                        g.player_controller,
-                                                        remote_inv_guid,
-                                                        s1,
-                                                        s2,
-                                                        false,
-                                                    );
-                                                }
-                                            }
-                                            if let Some(mid) = out.dest_merged_item_id {
-                                                let (m1, m2) = split_item_id(mid);
-                                                let _ = net.udp.net.send_client_update_item_quantity(
-                                                    connection_id,
-                                                    g.player_controller,
-                                                    g.inventory_component,
-                                                    m1,
-                                                    m2,
-                                                    out.dest_new_qty as i32,
-                                                );
-                                            } else if let Some(info) = net.build_item_net_info(&out.moved_item, None, world_time) {
-                                                let _ = net.udp.net.send_client_add_actor_item(
-                                                    connection_id,
-                                                    g.player_controller,
-                                                    g.inventory_component,
-                                                    info,
-                                                    false,
-                                                    true,
-                                                );
-                                            }
+                                            send_transfer_delta(
+                                                net, connection_id, remote_inv_guid,
+                                                TransferDirection::Withdraw, &out, false, world_time,
+                                            );
                                         }
                                     }
                                 }
@@ -5933,11 +5781,12 @@ impl BootedServer {
                 if let Some(rw_id) = net.resolve_remote_inventory_world_id(inventory_guid) {
                     let inv_oid = resolve_live_container_oid(&self.world, &net.live, rw_id);
                     let transfer = if let Some(c_oid) = inv_oid {
-                        transfer_player_to_live_container(
+                        transfer_live_stack(
                             &mut self.gameplay,
                             &mut net.live,
                             connection_id,
                             c_oid,
+                            TransferDirection::Deposit,
                             item_id,
                             requested_quantity,
                         )
@@ -6173,7 +6022,7 @@ impl BootedServer {
                                 .inv
                                 .items
                                 .iter()
-                                .position(|it| it.id == out.moved_item.id)
+                                .position(|it| it.id == out.moved_item.id && it.quantity == 1)
                         {
                             let mut saddle = full.inv.items.remove(pos);
                             saddle.quantity = 1;
@@ -6220,54 +6069,16 @@ impl BootedServer {
                                 world_time,
                             );
                         }
-                        let (s1, s2) = split_item_id(out.source_item_id);
-                        if out.source_remaining_qty > 0 {
-                            let _ = net.udp.net.send_client_update_item_quantity(
-                                connection_id,
-                                g.player_controller,
-                                g.inventory_component,
-                                s1,
-                                s2,
-                                out.source_remaining_qty as i32,
-                            );
-                        } else {
-                            let _ = net.udp.net.send_client_remove_actor_item(
-                                connection_id,
-                                g.player_controller,
-                                g.inventory_component,
-                                s1,
-                                s2,
-                                false,
-                            );
-                        }
-                        if let Some(mid) = out.dest_merged_item_id {
-                            let (m1, m2) = split_item_id(mid);
-                            let _ = net.udp.net.send_client_update_item_quantity(
-                                connection_id,
-                                g.player_controller,
-                                inventory_guid,
-                                m1,
-                                m2,
-                                out.dest_new_qty as i32,
-                            );
-                        } else if let Some(info) =
-                            net.build_item_net_info(&out.moved_item, None, world_time)
-                        {
-                            let _ = net.udp.net.send_client_add_actor_item(
-                                connection_id,
-                                g.player_controller,
-                                inventory_guid,
-                                info,
-                                equipped_on_dino,
-                                false,
-                            );
-                        }
+                        send_transfer_delta(
+                            net, connection_id, inventory_guid,
+                            TransferDirection::Deposit, &out, equipped_on_dino, world_time,
+                        );
                         // Stage 88.54: honor `also_equip` — echo the destination-side
                         // equip confirmation for the moved item (slot 0). Stock sends
                         // no confirmation when the equip was refused (CanEquipItem
                         // failed / ClientFailedRemoveSaddle above).
                         if also_equip && !saddle_equip_blocked {
-                            let moved_id = out.dest_merged_item_id.unwrap_or(out.moved_item.id);
+                            let moved_id = out.moved_item.id;
                             let (m1, m2) = split_item_id(moved_id);
                             let _ = net.udp.net.send_net_add_item_to_slot(
                                 connection_id,
@@ -6295,11 +6106,12 @@ impl BootedServer {
                 if let Some(rw_id) = net.resolve_remote_inventory_world_id(inventory_guid) {
                     let inv_oid = resolve_live_container_oid(&self.world, &net.live, rw_id);
                     let transfer = if let Some(c_oid) = inv_oid {
-                        transfer_live_container_to_player(
+                        transfer_live_stack(
                             &mut self.gameplay,
                             &mut net.live,
                             connection_id,
                             c_oid,
+                            TransferDirection::Withdraw,
                             item_id,
                             requested_quantity,
                         )
@@ -6325,50 +6137,14 @@ impl BootedServer {
                                 world_time,
                             );
                         }
-                        let (s1, s2) = split_item_id(out.source_item_id);
-                        if out.source_remaining_qty > 0 {
-                            let _ = net.udp.net.send_client_update_item_quantity(
-                                connection_id,
-                                g.player_controller,
-                                inventory_guid,
-                                s1,
-                                s2,
-                                out.source_remaining_qty as i32,
-                            );
-                        } else {
-                            let _ = net.udp.net.send_client_remove_actor_item(
-                                connection_id,
-                                g.player_controller,
-                                inventory_guid,
-                                s1,
-                                s2,
-                                false,
-                            );
-                        }
-                        if let Some(mid) = out.dest_merged_item_id {
-                            let (m1, m2) = split_item_id(mid);
-                            let _ = net.udp.net.send_client_update_item_quantity(
-                                connection_id,
-                                g.player_controller,
-                                g.inventory_component,
-                                m1,
-                                m2,
-                                out.dest_new_qty as i32,
-                            );
-                        } else if let Some(info) = net.build_item_net_info(&out.moved_item, None, world_time) {
-                            let _ = net.udp.net.send_client_add_actor_item(
-                                connection_id,
-                                g.player_controller,
-                                g.inventory_component,
-                                info,
-                                false,
-                                true,
-                            );
-                        }
+                        send_transfer_delta(
+                            net, connection_id, inventory_guid,
+                            TransferDirection::Withdraw, &out, false, world_time,
+                        );
                         // Stage 88.54: honor `to_slot_index` / `equip_item` — place
                         // the moved item in the requested hotbar slot and/or equip
                         // it, echoing the slot assignment back to the client.
-                        let moved_id = out.dest_merged_item_id.unwrap_or(out.moved_item.id);
+                        let moved_id = out.moved_item.id;
                         let mut echo_slot: Option<i32> = None;
                         if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
                             if (0..10).contains(&to_slot_index) {
@@ -6416,11 +6192,12 @@ impl BootedServer {
                         .unwrap_or_default();
                     for iid in ids {
                         if let Some(c_oid) = inv_oid {
-                            let _ = transfer_player_to_live_container(
+                            let _ = transfer_live_stack(
                                 &mut self.gameplay,
                                 &mut net.live,
                                 connection_id,
                                 c_oid,
+                                TransferDirection::Deposit,
                                 iid,
                                 -1,
                             );
@@ -6467,11 +6244,12 @@ impl BootedServer {
                     };
                     for iid in ids {
                         if let Some(c_oid) = inv_oid {
-                            let _ = transfer_live_container_to_player(
+                            let _ = transfer_live_stack(
                                 &mut self.gameplay,
                                 &mut net.live,
                                 connection_id,
                                 c_oid,
+                                TransferDirection::Withdraw,
                                 iid,
                                 -1,
                             );
