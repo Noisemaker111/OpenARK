@@ -43,7 +43,10 @@ use ark_server_net::stock_layouts::SHOOTER_PLAYER_CONTROLLER;
 use ark_world::World;
 use ark_world::store::ObjectId;
 use std::collections::HashMap;
-use std::net::{SocketAddr, TcpListener, UdpSocket};
+use std::net::{SocketAddr, UdpSocket};
+
+#[path = "support/loopback.rs"]
+mod loopback;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -64,13 +67,6 @@ fn temp_dir(tag: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
     dir
-}
-
-fn free_tcp_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
-fn free_udp_port() -> u16 {
-    UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 // --- tagged-property setters on a fixture World (intern first, then set; sequential borrows)
@@ -389,13 +385,12 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
     std::fs::write(save_dir.join(format!("{STEAM_ID}.arkprofile")), make_profile().write()).unwrap();
     std::fs::write(save_dir.join(format!("{TRIBE_ID}.arktribe")), make_tribe().write()).unwrap();
     let trace_path = dir.join("net-trace.jsonl");
-    let (game_port, query_port, rcon_port) = (free_udp_port(), free_udp_port(), free_tcp_port());
     let save_out = save_dir.join("out.ark");
     let args = vec![
         "TheIsland?listen".to_string(),
-        format!("-Port={game_port}"),
-        format!("-QueryPort={query_port}"),
-        format!("-RCONPort={rcon_port}"),
+        "-Port=0".to_string(),
+        "-QueryPort=0".to_string(),
+        "-RCONPort=0".to_string(),
         format!("-ServerPassword={JOIN_PASSWORD}"),
         format!("-ServerAdminPassword={ADMIN_PASSWORD}"),
         "--bind".into(),
@@ -414,9 +409,9 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
         trace_path.to_string_lossy().into_owned(),
     ];
     let cfg = LaunchConfig::parse_args(args).expect("parse launch");
-    let server = std::thread::spawn(move || ark_server::run_server(cfg));
-    let game_addr: SocketAddr = format!("127.0.0.1:{game_port}").parse().unwrap();
-    wait_server_up(format!("127.0.0.1:{query_port}").parse().unwrap());
+    let (server, bound) = loopback::spawn(cfg);
+    let game_addr = bound.game_udp;
+    wait_server_up(bound.query_udp);
 
     let mut client = HeadlessClient::connect(game_addr, STEAM_ID, "SyncSurvivor");
     let join_deadline = Instant::now() + Duration::from_secs(3);
@@ -442,7 +437,7 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
     );
 
     // RCON SaveWorld flushes live state into .ark v9, then clean exit.
-    let rcon_addr: SocketAddr = format!("127.0.0.1:{rcon_port}").parse().unwrap();
+    let rcon_addr = bound.rcon_tcp.expect("bound RCON listener");
     let reply = ark_server_net::rcon::rcon_client_command(rcon_addr, ADMIN_PASSWORD, "SaveWorld", Duration::from_secs(3));
     assert!(reply.unwrap_or_default().contains("World Saved"), "SaveWorld reply");
     pump_for(&mut client, Duration::from_millis(150));

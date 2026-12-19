@@ -36,7 +36,10 @@ use ark_server_net::packet::{CONTROL_CHANNEL_INDEX, ChannelType, NetConnection};
 use ark_server_net::rcon::rcon_client_command;
 use ark_server_net::replayout::{ClassNetCache, PropValue, RepLayout};
 use ark_server_net::stock_layouts::SHOOTER_PLAYER_CONTROLLER;
-use std::net::{SocketAddr, TcpListener, UdpSocket};
+use std::net::{SocketAddr, UdpSocket};
+
+#[path = "support/loopback.rs"]
+mod loopback;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -59,14 +62,6 @@ fn temp_dir(tag: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
     dir
-}
-
-fn free_tcp_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
-
-fn free_udp_port() -> u16 {
-    UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 fn wait_server_up(query_addr: SocketAddr) {
@@ -426,12 +421,11 @@ fn full_gameplay_udp_loop_and_20_client_stress_under_5s() {
         std::fs::write(&save_file, w.export_save_bytes()).unwrap();
     }
     let trace_path = dir.join("net-trace.jsonl");
-    let (game_port, query_port, rcon_port) = (free_udp_port(), free_udp_port(), free_tcp_port());
     let args = vec![
         "TheIsland?listen".to_string(),
-        format!("-Port={game_port}"),
-        format!("-QueryPort={query_port}"),
-        format!("-RCONPort={rcon_port}"),
+        "-Port=0".to_string(),
+        "-QueryPort=0".to_string(),
+        "-RCONPort=0".to_string(),
         format!("-ServerPassword={JOIN_PASSWORD}"),
         format!("-ServerAdminPassword={ADMIN_PASSWORD}"),
         "--bind".into(),
@@ -450,9 +444,9 @@ fn full_gameplay_udp_loop_and_20_client_stress_under_5s() {
         trace_path.to_string_lossy().into_owned(),
     ];
     let cfg = LaunchConfig::parse_args(args).expect("parse launch");
-    let server = std::thread::spawn(move || ark_server::run_server(cfg));
-    let game_addr: SocketAddr = format!("127.0.0.1:{game_port}").parse().unwrap();
-    wait_server_up(format!("127.0.0.1:{query_port}").parse().unwrap());
+    let (server, bound) = loopback::spawn(cfg);
+    let game_addr = bound.game_udp;
+    wait_server_up(bound.query_udp);
 
     // --- Connect 20 concurrent headless clients (interleaved pumping) -------
     let mut clients: Vec<HeadlessClient> = (0..20)
@@ -536,7 +530,7 @@ fn full_gameplay_udp_loop_and_20_client_stress_under_5s() {
     }
 
     // --- Clean shutdown + tick budget ----------------------------------------
-    let rcon_addr: SocketAddr = format!("127.0.0.1:{rcon_port}").parse().unwrap();
+    let rcon_addr = bound.rcon_tcp.expect("bound RCON listener");
     let _ = rcon_client_command(rcon_addr, ADMIN_PASSWORD, "DoExit", Duration::from_secs(3));
     let summary = server.join().expect("server thread").expect("server run");
     assert_eq!(summary.players_joined_total, 20, "20 players joined");
