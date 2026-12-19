@@ -293,12 +293,12 @@ export function restoreInputs(args: string[], command: "inventory" | "world") {
   return {text, fixture:{save:readFileSync(save), profile:readFileSync(profile), content, supplement:flags.get("--supplement")}};
 }
 
-export function offlineInventory(args: string[], onReport?: (file:string) => void) {
+export function offlineInventory(args: string[], onReport?: (file:string) => void, prepared?:string) {
   const begin = performance.now();
   const {text,fixture} = restoreInputs(args,"inventory");
   const ref = inventoryReference(text);
   const inputs = ref.requests.map(r => [r.bag,r.first].join(" ")).join("\n");
-  const {dir,binary,output,evidence} = runOffline(text, inputs, begin, {...fixture, mods:ref.mods});
+  const {dir,binary,output,evidence} = runOffline(text, inputs, begin, {...fixture, mods:ref.mods}, prepared);
   inspectItems(binary,ref);
   const result = compareInventory(ref,output);
   const packages = output.split(/\r?\n/).filter(s => s.startsWith("package ")).map(s => s.slice(8)).sort();

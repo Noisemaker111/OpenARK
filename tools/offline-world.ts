@@ -267,11 +267,11 @@ export function compareWorld(ref:ReturnType<typeof worldReference>, output:strin
     structureSites:compareStructureSites(structureRows(a.keyed),structureRows(b.keyed))};
 }
 
-export function offlineWorld(args:string[], onReport?: (file:string) => void) {
+export function offlineWorld(args:string[], onReport?: (file:string) => void, prepared?:string) {
   const begin = performance.now();
   const {text,fixture} = restoreInputs(args,"world");
   const ref = worldReference(text);
-  const {dir,output,evidence} = runOffline(text,ack,begin,{...fixture,mods:ref.stock.mods});
+  const {dir,output,evidence} = runOffline(text,ack,begin,{...fixture,mods:ref.stock.mods}, prepared);
   const packages = output.split(/\r?\n/).filter(s => s.startsWith("package ")).map(s => s.slice(8)).sort();
   if (fixture.supplement && !packages.length) throw Error("Missing package verification");
   const result = compareWorld(ref,output);

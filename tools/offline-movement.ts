@@ -209,14 +209,14 @@ function cacheDigest(path: string) {
   } finally { closeSync(fd); }
 }
 
-export function offlineMovement(file: string, cache?: string, onReport?: (file:string) => void) {
+export function offlineMovement(file: string, cache?: string, onReport?: (file:string) => void, prepared?:string) {
   const start = performance.now();
   const text = readFileSync(resolve(import.meta.dir, "..", file), "utf8");
   const ref = movementInputs(text);
   const physics = cache ? resolve(import.meta.dir, "..", cache) : undefined;
   const geometry = !physics ? {floor:"spawn"} : statSync(physics).isDirectory()
     ? {map:"TheIsland", source:"local content directory"} : {cache:cacheDigest(physics)};
-  const {dir, output, evidence} = runOffline(text, ref.rows, start, physics);
+  const {dir, output, evidence} = runOffline(text, ref.rows, start, physics, prepared);
   const rust = movementOutput(output, ref.requests);
   if (!!physics !== !!rust.bodies) throw Error("Missing or unexpected map geometry receipt");
   const diff = compareMovement(ref, rust);

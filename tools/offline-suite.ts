@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { detectContentDir } from "./rust-loop.ts";
 import { offlineInventory } from "./offline-inventory.ts";
-import { offlineEffects } from "./offline-effects.ts";
+import { buildOffline, fingerprintAdapter, offlineEffects } from "./offline-effects.ts";
 import { offlineWorld } from "./offline-world.ts";
 import { offlineMovement } from "./offline-movement.ts";
 
@@ -98,12 +98,20 @@ export function offlineSuite(args:string[]) {
     throw Error("Packet decoder failed or changed " + decoded.stderr.toString().slice(-500));
   const capture = fingerprint(file);
   const inputs = [file,...Array.from(opts).flat()];
+  // Build once per suite. Re-entering Cargo for every check can wait behind
+  // unrelated builds, or compare a different revision halfway through.
+  const binary = buildOffline(dir);
+  const adapter = fingerprintAdapter(binary);
   const result = compareAll({
-    inventory: report => offlineInventory(inputs,report),
-    world: report => offlineWorld(inputs,report),
-    movement: report => offlineMovement(file,physics,report),
-    effects: report => offlineEffects(file,report),
+    inventory: report => offlineInventory(inputs,report,binary),
+    world: report => offlineWorld(inputs,report,binary),
+    movement: report => offlineMovement(file,physics,report,binary),
+    effects: report => offlineEffects(file,report,binary),
   },capture);
+  if (fingerprintAdapter(binary) !== adapter || (result.adapter && result.adapter !== adapter)) {
+    result.code = 2;
+    result.runs.push({name:"adapter",code:2,error:"Rust adapter changed during suite"});
+  }
   const summary = {scope:"Observed fields only. Independent replays, no shared clock or whole-session claim.",
     raw:digest(original),packets:packets.length,decoder,capture,...result,totalMs:performance.now()-start};
   const path = join(dir,"report.json");
