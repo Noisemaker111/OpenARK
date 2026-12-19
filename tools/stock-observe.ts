@@ -102,7 +102,7 @@ async function observe(save:string, plan:string, built?:string) {
   }
 }
 
-function verify(dir:string, save:string, service?:string) {
+function verify(dir:string, save:string, service?:string, task?:string) {
   const {spec,name,build,text} = JSON.parse(readFileSync(join(dir,"input.json"),"utf8"));
   if (digest(readFileSync(save))!==spec.saveHash || text!==request(name,spec))
     throw Error("Starting save or observation request changed");
@@ -123,11 +123,15 @@ function verify(dir:string, save:string, service?:string) {
     writeFileSync(draws,report.flightDraws.join("\n")+"\n");
     console.log("Replaying",report.flightDraws.length,"observed draws against service",digest(readFileSync(service)));
   }
+  if (task) {
+    if (!report.takeoffs.length) throw Error("No fresh seek task at a native walking-to-flying transition");
+    console.log(report.takeoffs.length,"observed takeoff(s). Checking both seek task keys against",digest(readFileSync(task)));
+  }
   const run=Bun.spawnSync([process.platform==="win32"?"cargo.exe":"cargo","test","--offline","--profile","fast",
     "--target-dir","target","--manifest-path","games/evolved/ark-server/Cargo.toml",
     "--test","native_observations","--","--ignored","--nocapture",...(service?[]:["--exact","native_actor_observations"])], {
     cwd:root,stdout:"inherit",stderr:"inherit",env:{...process.env,OPENARK_OBS_SAVE:save,OPENARK_OBS_CASES:file,
-      OPENARK_OBS_SERVICE:service,OPENARK_OBS_DRAWS:draws}
+      OPENARK_OBS_SERVICE:service,OPENARK_OBS_DRAWS:draws,OPENARK_OBS_TASK:task}
   });
   if (run.exitCode!==0) throw Error("Rust did not verify native observations");
 }
@@ -135,9 +139,10 @@ function verify(dir:string, save:string, service?:string) {
 if(import.meta.main) {
   const [flag,save,plan,built,...extra]=process.argv.slice(2);
   if (flag==="review" && save && !plan) summarize(resolve(root,save));
-  else if (flag==="verify" && save && plan && !extra.length) verify(resolve(root,save),resolve(root,plan),built && resolve(root,built));
+  else if (flag==="verify" && save && plan && extra.length<=1)
+    verify(resolve(root,save),resolve(root,plan),built && resolve(root,built),extra[0] && resolve(root,extra[0]));
   else if(flag!=="--from-save"||!save||!plan||extra.length)
     throw Error("openark stock-observe --from-save <TheIsland.ark> <plan.json> [server-build.json]\n"+
-      "openark stock-observe review <run-dir> | verify <run-dir> <starting.ark> [DinoShouldFly_SRV.uasset]");
+      "openark stock-observe review <run-dir> | verify <run-dir> <starting.ark> [DinoShouldFly_SRV.uasset [BeginFly_TK.uasset]]");
   else await observe(resolve(root,save),resolve(root,plan),built && resolve(root,built));
 }

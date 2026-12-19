@@ -14,7 +14,7 @@ function sample() {
   const target={...ref,refs:[],links:[]};
   const dino={key:"12",class:"Dino",dino:[42,43],pos:[10,20,30]};
   const head={kind:"actors",run,viewer:"connectionless",actors:[source,target,dino]};
-  const frame=(n:number)=>({frame:n,route_s:n===1?null:n*10-1,viewer:n===1?null:plan.viewers[0],scale:1,
+  const frame=(n:number)=>({frame:n,world:100+n,route_s:n===1?null:n*10-1,viewer:n===1?null:plan.viewers[0],scale:1,
     actors:[{}, {}, {stasis:n===1,controller:n!==1,flight:false,mode:1,pos:dino.pos}]});
   return {source,target,ref,head,frames:[frame(1),frame(2),frame(3)]};
 }
@@ -73,4 +73,23 @@ test("flight replay excludes stale temporaries, unexecuted nodes and airborne sa
   expect(check().flightDraws).toEqual([]);
   Object.assign(frames[2].actors[2],{ai:{...ai,key:"201"}});
   expect(check().flightDraws).toEqual(["0.3 0.1 true"]);
+});
+
+test("fresh takeoff needs an uninterrupted owner and a newly bound task on the same pawn",()=>{
+  const {head,frames}=sample();
+  const node={key:"300",node:"BeginFly_TK_C",tree:"DinoFlyerSeek_BT",pawn:false,owner:false};
+  const execute={...node,pawn:true,owner:true};
+  const ai={key:"200",nodes:[execute]};
+  Object.assign(frames[1].actors[2],{ai:{key:"200",nodes:[node]}});
+  Object.assign(frames[2].actors[2],{ai,flight:true,mode:4});
+  const check=()=>analyze(run,plan,route,encode([head,...frames])).takeoffs;
+  expect(check()).toEqual([{id:[42,43],frame:3,world:103,controller:"200",task:"300"}]);
+  node.pawn=node.owner=true;
+  expect(check()).toEqual([]);
+  node.pawn=node.owner=false;
+  ai.key="201";
+  expect(check()).toEqual([]);
+  ai.key="200";
+  frames[2].frame++;
+  expect(check()).toEqual([]);
 });

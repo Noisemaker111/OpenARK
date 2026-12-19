@@ -57,6 +57,7 @@ export function analyze(name: string, spec: Observation, parity: string, trace: 
   });
   const checks: string[] = [];
   const flightDraws: string[] = [];
+  const takeoffs: {id:number[]; frame:number; world:number; controller:string; task:string}[] = [];
   const dinos = spec.dinos.map(id => {
     const selected = actors.flatMap((a,i) => a.dino?.join(":") === id.join(":") ? [i] : []);
     if (selected.length !== 1) {
@@ -64,6 +65,20 @@ export function analyze(name: string, spec: Observation, parity: string, trace: 
       return { id, count: selected.length };
     }
     const i = selected[0];
+    // Both BeginFly tasks in the seek tree can retain their last owner.
+    // Require the binding itself to change in consecutive frames on the
+    // same awake controller. A prior successful roll need not be the cause.
+    const seekTask = (n:FlightNode) => n.node==="BeginFly_TK_C" && n.tree==="DinoFlyerSeek_BT";
+    for (let j=1;j<frames.length;j++) {
+      const prev=frames[j-1], next=frames[j];
+      const a=prev.actors[i], b=next.actors[i];
+      if (next.frame!==prev.frame+1 || !a?.ai || !b?.ai || a.ai.key!==b.ai.key ||
+          !a.controller || !b.controller || a.stasis!==false || b.stasis!==false ||
+          a.flight!==false || a.mode!==1 || b.flight!==true || b.mode!==4) continue;
+      const bound=b.ai.nodes?.filter(n=>seekTask(n) && n.owner===true && n.pawn===true &&
+        a.ai?.nodes?.some(p=>seekTask(p) && p.key===n.key && p.owner===false && p.pawn===false));
+      if (bound?.length===1) takeoffs.push({id,frame:next.frame,world:next.world,controller:b.ai.key,task:bound[0].key});
+    }
     let last = "", missing = 0, maxDisplacement = 0;
     const changes = frames.flatMap(f => {
       const s = f.actors[i];
@@ -150,7 +165,7 @@ export function analyze(name: string, spec: Observation, parity: string, trace: 
     if (!verified) issues.push("Unconfirmed link "+source+"["+slot+"] -> "+target);
     return {source,slot,target,verified};
   });
-  return { name, checks, flightDraws, expected, viewer:head.viewer, frames:frames.length, views, dinos, sites, edges, issues };
+  return { name, checks, flightDraws, takeoffs, expected, viewer:head.viewer, frames:frames.length, views, dinos, sites, edges, issues };
 }
 
 export function summarize(dir: string) {

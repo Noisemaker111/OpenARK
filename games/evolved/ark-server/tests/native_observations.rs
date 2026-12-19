@@ -169,4 +169,95 @@ fn stock_flight_draws() {
     assert_eq!(service_tick(&bytes, 0.5, 0.5, false), (false, false));
     assert_eq!(service_tick(&bytes, 0.5, 0.2, true), (false, false));
     println!("{seen} native flight service draws matched");
+    if let Some(path) = std::env::var_os("OPENARK_OBS_TASK") {
+        check_begin_fly_task(&std::fs::read(path).unwrap());
+    }
+}
+
+// The trace identifies a freshly bound task and its pawn at the mode
+// transition, but not which of the seek tree's two key selectors was used.
+// Require both to issue the same native request. This checks the task's
+// calls, not the physics of SetFlight or when the tree selected the task.
+fn check_begin_fly_task(bytes: &[u8]) {
+    use ark_bpvm::{MemoryHost, Value, Vm, VmHost};
+    let pkg = ark_package::Package::read(bytes).unwrap();
+    for key in ["IsFlying", "NavigationTargetPoint"] {
+        let mut host = MemoryHost::new();
+        let classes = ark_bpvm::load_package(&pkg, bytes, &mut host).unwrap().classes;
+        assert_eq!(classes, ["BeginFly_TK_C"]);
+        let task = host.spawn_object("task", &classes[0]);
+        let controller = host.spawn_object("controller", "PrimalDinoAIController");
+        host.spawn_object("pawn", "PrimalDinoCharacter");
+        host.spawn_object("tree", "BehaviorTreeComponent");
+        for name in ["Dino Should Fly Check", "Dino Should Land Check"] {
+            host.spawn_object(name, "BTService_BlueprintBase");
+        }
+        host.set_property(task, "OnFlyKey", Value::Name(key.into())).unwrap();
+        host.register_native("K2_GetPawn", |h, c, _| {
+            assert_eq!(c, h.resolve_object("controller"));
+            Ok(Some(Value::Object(h.resolve_object("pawn"))))
+        });
+        host.register_native("GetBehaviorTree", |h, _, _| {
+            Ok(Some(Value::Object(h.resolve_object("tree"))))
+        });
+        host.register_native("FindService", |h, t, args| {
+            assert_eq!(t, h.resolve_object("tree"));
+            let [Value::Str(name)] = args else {
+                panic!("invalid service lookup")
+            };
+            Ok(Some(Value::Object(h.resolve_object(name))))
+        });
+        host.register_native("ResetInterval", |h, t, args| {
+            assert_eq!(args, [Value::Object(h.resolve_object("tree"))]);
+            h.print_log.push(h.objects[&t.unwrap()].name.clone());
+            Ok(None)
+        });
+        host.register_native("SetFlight", |h, t, args| {
+            assert_eq!(t, h.resolve_object("pawn"));
+            assert_eq!(args, [Value::Bool(true), Value::Bool(false), Value::Bool(false)]);
+            h.print_log.push("takeoff".into());
+            Ok(None)
+        });
+        host.register_native("SetBlackboardValueAsBool", |h, _, args| {
+            let task = h.resolve_object("task").unwrap();
+            assert_eq!(
+                args,
+                [
+                    Value::Object(Some(task)),
+                    h.get_property(task, "OnFlyKey")?,
+                    Value::Bool(false)
+                ]
+            );
+            h.print_log.push("clear".into());
+            Ok(None)
+        });
+        host.register_native("FinishExecute", |h, t, args| {
+            assert_eq!(t, h.resolve_object("task"));
+            assert_eq!(args, [Value::Bool(true)]);
+            h.print_log.push("success".into());
+            Ok(None)
+        });
+        let vm = Vm {
+            step_limit: 4096,
+            call_depth_limit: 32,
+        };
+        vm.call_by_name(
+            &mut host,
+            task,
+            "ReceiveExecute",
+            &mut [Value::Object(Some(controller))],
+        )
+        .unwrap();
+        assert_eq!(
+            host.print_log,
+            [
+                "clear",
+                "takeoff",
+                "Dino Should Fly Check",
+                "Dino Should Land Check",
+                "success"
+            ]
+        );
+    }
+    println!("Both seek task keys requested takeoff and reset both service intervals");
 }
