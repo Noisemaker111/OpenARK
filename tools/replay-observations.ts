@@ -180,7 +180,7 @@ function scanSide(events: any[]): SideScan {
       if (kind === "rpc") inputNames.push(typeof e.name === "string" ? e.name : "");
       continue;
     }
-    // Anything that is not a C2S input is treated as a server observation.
+    if (e.dir !== "S2C") continue;
     if (kind !== "spawn" && kind !== "props" && kind !== "rpc" && kind !== "subobject") continue;
 
     if (kind === "spawn") {
@@ -204,6 +204,8 @@ function scanSide(events: any[]): SideScan {
 
     const rec = recordFor(e, index);
     if (kind === "props") {
+      // A component update is not a second actor property sample.
+      if (e.actor_guid !== undefined && e.guid !== undefined && e.guid !== e.actor_guid) continue;
       rec.propsCount++;
       const props = e.props;
       if (props && typeof props === "object") {
@@ -373,6 +375,10 @@ export function replayObservations(stock: any[], rust: any[], options?: { stable
   for (const basis of BASIS_PRIORITY) {
     for (const edge of candidates[basis]) {
       if (pairedStock.has(edge.stock) || pairedRust.has(edge.rust)) continue;
+      // A position or occurrence cannot override an explicit identity, even
+      // when the corresponding actor is absent from the other capture.
+      if (basis !== "dino" && (stockScan.actors[edge.stock]!.dinoIds.size ||
+          rustScan.actors[edge.rust]!.dinoIds.size)) continue;
       pairedStock.add(edge.stock);
       pairedRust.add(edge.rust);
       pairs.push({ ...edge, basis });

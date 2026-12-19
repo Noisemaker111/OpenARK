@@ -187,3 +187,10 @@ test("world clock observations retain zero, input position and missing evidence"
   expect(r.worldClock.rustMinusStockSeconds).toBe(-20);
   expect(alignmentEvidence(request,sample(1),0).worldClock.rustMinusStockSeconds).toBeNull();
 });
+
+test("a dropped repeated request cannot move a later timestamp into the common prefix", () => {
+  const events = (times:number[])=>times.map(t_ms=>JSON.stringify({dir:"C2S",kind:"rpc",name:"Move",t_ms})).join("\n");
+  const {clock} = alignmentEvidence(events([0,10,20,30]),events([0,10,30]),2);
+  expect(clock.timing.pairCount).toBe(2);
+  expect(clock.timing.durationDiffMs).toBe(0);
+});

@@ -278,7 +278,14 @@ export function serverReceipt(text:string, sent:Trace) {
 export function alignmentEvidence(stock:string, rust:string, limit:number) {
   const events = (text:string) => text.split("\n").filter(line=>line.trim()).map(line=>JSON.parse(line));
   const a = events(stock), b = events(rust);
-  const clock = replayClock(a,b);
+  // A dropped repeated RPC shifts every later occurrence. Only compare
+  // the semantically verified prefix, never search ahead for the same name.
+  function prefixEvents(events:any[]) {
+    let count = 0;
+    const end = events.findIndex(e=>e.dir==="C2S" && e.kind==="rpc" && (!e.name || ++count>limit));
+    return end < 0 ? events : events.slice(0,end);
+  }
+  const clock = replayClock(prefixEvents(a),prefixEvents(b),true);
   const observations = replayObservations(a,b,{stableOnly:true,inputLimit:limit});
   // First observed network time is a sample, never a save timestamp.
   function firstSample(events:any[]) {
@@ -295,10 +302,10 @@ export function alignmentEvidence(stock:string, rust:string, limit:number) {
   const stockSample = firstSample(a), rustSample = firstSample(b);
   const worldClock = {stock:stockSample, rust:rustSample,
     rustMinusStockSeconds:stockSample && rustSample ? rustSample.networkSeconds-stockSample.networkSeconds : null};
-  return {clock, observations, worldClock};
+  return {clock, observations, worldClock, semanticPrefix:limit};
 }
 
-type Report = ReturnType<typeof compareEvidence> & { alignment?:ReturnType<typeof alignmentEvidence>; clockShifts?:ReturnType<typeof parseClockShifts>; structureSites?: ReturnType<typeof compareStructureSites>; cloneFixture?: LoopState["fixture"]; comparison?: "stock-vs-stock" | "stock-vs-rust"; receipt?: ReturnType<typeof serverReceipt>; itemEvidence?:Record<string,number> };
+type Report = ReturnType<typeof compareEvidence> & { reference?:Fixture; captureHashes?:[string,string]; alignment?:ReturnType<typeof alignmentEvidence>; clockShifts?:ReturnType<typeof parseClockShifts>; structureSites?: ReturnType<typeof compareStructureSites>; cloneFixture?: LoopState["fixture"]; comparison?: "stock-vs-stock" | "stock-vs-rust"; receipt?: ReturnType<typeof serverReceipt>; itemEvidence?:Record<string,number> };
 
 /** Preserve multiplicity. Changes on two actors can cancel out in a count by name. */
 export function reviewEvidence(current: Report, baseline?: Report, focus = "") {
@@ -337,6 +344,10 @@ export function reviewEvidence(current: Report, baseline?: Report, focus = "") {
     groups.set(name,g);
   }
   const gaps = [...current.gaps];
+  if (current.cloneFixture) {
+    const gap = startingStateGap(current.captureHashes?.[0] ?? "",current.reference,current.cloneFixture.sha256);
+    if (gap && !gaps.includes(gap)) gaps.push(gap);
+  }
   if (baseline && (current.cloneFixture || baseline.cloneFixture) && current.cloneFixture?.sha256 !== baseline.cloneFixture?.sha256)
     gaps.push("different or unverified clone saves and profiles");
   if (baseline && (baseline.firstInputMismatch || current.firstInputMismatch ||
@@ -375,7 +386,7 @@ function review(args: string[]) {
     if (digest(dir) !== digest(against)) throw Error("Stock evidence differs. Re-decode both runs against the same capture.");
   }
   const report = read(dir), prior = against ? read(against) : undefined;
-  if (!report.alignment?.worldClock) {
+  if (report.alignment?.semanticPrefix !== report.matchingPrefix || !report.alignment) {
     const decoded = (side:string) => readFileSync(resolve(root,dir,side+".decoded.jsonl"),"utf8");
     report.alignment = alignmentEvidence(decoded("stock"),decoded(report.comparison==="stock-vs-stock"?"stock-repeat":"rust"),report.matchingPrefix);
   }
@@ -386,9 +397,10 @@ function review(args: string[]) {
   else {
     const {clock,observations,worldClock} = report.alignment;
     console.log("First observed world clocks",worldClock);
-    console.log("RPC timing (name pairs, ms)",clock.timing.stockDurationMs,clock.timing.rustDurationMs,
+    console.log("RPC timing (semantic prefix, ms)",clock.timing.stockDurationMs,clock.timing.rustDurationMs,
       "largest increase",clock.timing.largestIncrease);
-    console.log("Stable actor pairs",observations.pairing.paired,observations.appearance,observations.coverage);
+    console.log("Actor pairs by evidence",observations.pairing.byBasis,observations.appearance,observations.coverage);
+    if (r.structureSites) console.log("Linked structure slots",r.structureSites.slots);
     console.log(r.comparison, r.status, r.prefix, "matching requests,", r.total, "differences,", r.histories, "field histories");
     for (const gap of r.gaps) console.log(" ",gap);
     for (const [side,errors] of Object.entries(r.errors)) {
