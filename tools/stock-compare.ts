@@ -1,9 +1,10 @@
 // Recorded stock vs Rust. Raw captures are decoded by the same build before comparison.
 // A packet replay can fail at a session challenge. Never infer playability from sent input.
+import { ReplicationCoverage, pairedCoverage, exportedLevelPath } from "./replication-coverage.ts";
 import { compareStructureSites } from "./structure-evidence.ts";
 import { statSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { readState, scratchDir, type LoopState } from "./rust-loop.ts";
+import { detectContentDir, readState, scratchDir, type LoopState } from "./rust-loop.ts";
 import { verifiedClonePort } from "./accept/identity.ts";
 
 const root = resolve(import.meta.dir, "..");
@@ -13,6 +14,7 @@ type Difference = { kind: string; dir: string; name: string; identity: string; s
 type Trace = ReturnType<typeof inspectTrace>;
 
 export function inspectTrace(text: string) {
+  const replication = new ReplicationCoverage();
   const inputs: string[] = [];
   const packets = new Bun.CryptoHasher("sha256");
   const startup: {firstRequest?: string; firstReply?: string; requestsBeforeReply:number; repliesBeforeRequest:number} = {
@@ -52,6 +54,7 @@ export function inspectTrace(text: string) {
     const e: Event = JSON.parse(raw);
     if (!e || !Number.isSafeInteger(e.t_ms) || !["C2S", "S2C"].includes(e.dir) || !e.kind)
       throw Error("Invalid trace event at line " + (line + 1));
+    if (e.dir === "S2C") replication.observe(e);
     start ??= e.t_ms;
     const ms = e.t_ms - start;
     if (e.kind === "datagram") {
@@ -92,10 +95,15 @@ export function inspectTrace(text: string) {
       actions.set(e.name, (actions.get(e.name) ?? 0) + 1);
     }
     if (e.dir !== "S2C") continue;
+    const levelPath = exportedLevelPath(e.detail);
     if (e.kind === "spawn") {
       spawns++;
       firstSpawnMs ??= ms;
-      if (e.guid !== undefined && e.class) {
+      if (e.guid !== undefined && levelPath) {
+        locations.delete(e.guid);
+        components.delete(e.guid);
+        ids.set(e.guid,levelPath);
+      } else if (e.guid !== undefined && e.class) {
         locations.delete(e.guid);
         components.delete(e.guid);
         const loc = e.detail?.match(/^loc=\[[^\]]+\]/)?.[0];
@@ -114,7 +122,7 @@ export function inspectTrace(text: string) {
           components.set(e.guid,{parent:e.actor_guid,name});
         }
         const parent = ids.get(e.actor_guid ?? -1) ?? e.actor ?? "UnknownActor";
-        ids.set(e.guid, parent + "/" + (e.name ?? e.target?.split("/").at(-1) ?? e.class));
+        ids.set(e.guid, levelPath ?? parent + "/" + (e.name ?? e.target?.split("/").at(-1) ?? e.class));
       }
     }
     if (e.kind === "rpc" && e.name) {
@@ -149,7 +157,7 @@ export function inspectTrace(text: string) {
       changes.set(key, seq);
     }
   }
-  return { inputs, requests, routing, responses, changes, coverage: { startup, packetDigest:datagrams ? packets.digest("hex") : undefined, datagrams, sends, spawns, firstSpawnMs, fields, replies, unknown, undecodedInputs,
+  return { replication, inputs, requests, routing, responses, changes, coverage: { startup, packetDigest:datagrams ? packets.digest("hex") : undefined, datagrams, sends, spawns, firstSpawnMs, fields, replies, unknown, undecodedInputs,
     ambiguousSites: [...structureSites].filter(([,guids])=>guids.size>1).map(([site,guids])=>({site,actors:guids.size})),
     decoderErrors: [...errors].map(([reason, stats]) => ({reason,...stats})).sort((a,b)=>b.count-a.count),
     decodedRequests: inputs.length, actions: Object.fromEntries(actions) } };
@@ -223,7 +231,7 @@ export function compareEvidence(stock: Trace, rust: Trace, differences: Differen
     }
   }
   const status = gaps.length ? "inconclusive" : differences.length || transitions.length || firstResponseMismatch ? "different" : "observed-match";
-  return { status, gaps, matchingPrefix: index ?? stock.inputs.length, firstInputMismatch, firstResponseMismatch, stock: stock.coverage, rust: rust.coverage,
+  return { replication: pairedCoverage(stock.replication, rust.replication), status, gaps, matchingPrefix: index ?? stock.inputs.length, firstInputMismatch, firstResponseMismatch, stock: stock.coverage, rust: rust.coverage,
     groups: Object.fromEntries([...groups].sort((a,b) => b[1] - a[1])), transitions, differences };
 }
 
@@ -310,6 +318,7 @@ export function reviewEvidence(current: Report, baseline?: Report, focus = "") {
   const matches = (s:string) => s.toLowerCase().includes(focus.toLowerCase());
   return { comparison:current.comparison ?? "stock-vs-rust", startup:[current.stock.startup,current.rust.startup],
     status: gaps.length ? "inconclusive" : current.status, gaps, prefix: current.matchingPrefix,
+    replication: current.replication,
     itemEvidence: current.itemEvidence,
     structureSites: current.structureSites,
     structureLinks: current.structureSites?.slots ?? structureLinkEvidence(current.differences),
@@ -351,6 +360,11 @@ function review(args: string[]) {
     }
     if (r.startup.every(Boolean)) console.log("Startup",...r.startup);
     console.log("First input mismatch", r.firstInput, "first response mismatch", r.firstReply);
+    if (r.replication) {
+      console.log("Matched actor coverage",r.replication.matched,"ambiguous keys",r.replication.ambiguous);
+      for (const row of r.replication.fields.filter(row=>!focus || row.field.toLowerCase().includes(focus.toLowerCase())).slice(0,8))
+        console.log(row.field,"missing on",row.missing,"of",row.expected,"matched actors across",row.classes,"classes",row.sample);
+    }
     if (r.itemEvidence && (!focus || /item/i.test(focus))) console.log("Inventory by item ID",r.itemEvidence);
     if (!focus || /structure/i.test(focus)) console.log(r.structureSites ? "All paired structure sites" : "Structure link differences by neighbor",r.structureSites ?? r.structureLinks);
     if (against) console.log(r.groups.reduce((n,g)=>n+g.repeated,0),"exact repeats in selected groups");
@@ -459,10 +473,12 @@ export function main(args: string[]) {
 
 function compareRun(buildMs:number, stockPath:string, candidate:string | undefined, replay:string | undefined, rig3:boolean, dir:string, repeat?:{manifests:[Fixture,Fixture] | undefined}) {
   const times: Record<string, number> = {build: buildMs};
+  const content = detectContentDir();
+  const env = content ? {...process.env, OPENARK_CONTENT_DIR: content} : process.env;
   let replayStop: string | undefined;
   function run(stage: string, cmd: string[], allowDiff = false) {
     const start = performance.now();
-    const p = Bun.spawnSync(cmd, {cwd: root, stdout: "pipe", stderr: "pipe", timeout: 300000});
+    const p = Bun.spawnSync(cmd, {cwd: root, env, stdout: "pipe", stderr: "pipe", timeout: 300000});
     times[stage] = Math.round(performance.now() - start);
     if (stage === "replay" && p.exitCode === 1 && p.stderr.toString().match(/^gameplay: (stopped at|unresolved) request /)) {
       replayStop = p.stderr.toString().trim();
