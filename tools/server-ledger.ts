@@ -800,12 +800,12 @@ export function scanPropWrites(files: SourceFile[]): Map<string, PropWrite> {
   }
   for (const { text } of files) {
     const live = stripTestModule(text);
-    for (const m of live.matchAll(/for\s+\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*[A-Za-z_][A-Za-z0-9_]*\s*\)\s+in\s+(?:crate::[A-Za-z_][A-Za-z0-9_:.]*::)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
+    for (const m of live.matchAll(/for\s+\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*[A-Za-z_][A-Za-z0-9_]*\s*\)\s+in\s+(?:\[|(?:crate::[A-Za-z_][A-Za-z0-9_:.]*::)?([A-Za-z_][A-Za-z0-9_]*)\s*\()/g)) {
       const varName = m[1] as string;
-      const callee = m[2] as string;
-      const body = fnBodies.get(callee);
+      const open = m.index! + m[0].length - 1;
+      const body = m[2] ? fnBodies.get(m[2]) : extractBalanced(live, open, "[", "]");
       if (!body) continue;
-      const braceIdx = live.indexOf("{", (m.index ?? 0) + m[0].length);
+      const braceIdx = live.indexOf("{", open + (m[2] ? 1 : body.length));
       const loopBody = braceIdx === -1 ? "" : extractBalanced(live, braceIdx) ?? "";
       if (!new RegExp(`\\.(?:set_actor_property|set_subobject_property)\\s*\\([^)]*\\b${varName}\\b`).test(loopBody)) continue;
       for (const q of body.matchAll(/\(\s*"([A-Za-z0-9_.]+(?:\[\d+\])?)"\s*,/g)) {
@@ -1166,9 +1166,16 @@ export function buildLedger(opts: { usePdb?: boolean } = {}): Ledger {
   const serverFiles = readRsDir(SERVER_SRC);
   const netFiles = readRsDir(SERVER_NET_SRC);
   const bridge = serverFiles.find(f => f.file.endsWith("net_bridge.rs"))?.text ?? "";
-  const modules = [...bridge.matchAll(/^mod (\w+);/gm)]
-    .filter(m => bridge.includes(m[1] + "::register("))
-    .map(m => readFileSync(join(SERVER_SRC, "net_bridge", m[1] + ".rs"), "utf8"));
+  // Property writers can live in bridge modules without registering RPCs.
+  // Include the declared production modules only, never external test fixtures.
+  const declared = bridge.replace(/^#\[cfg\(test\)\]\s*mod\s+\w+\s*;/gm, "");
+  const modules:string[]=[];
+  for (const [,name] of declared.matchAll(/^mod (\w+);/gm)) {
+    const path = join(SERVER_SRC, "net_bridge", name + ".rs");
+    const text = readFileSync(path, "utf8");
+    serverFiles.push({file:relative(REPO,path).replace(/\\/g,"/"),text});
+    if (bridge.includes(name + "::register(")) modules.push(text);
+  }
   const netBridgeSrc = [bridge, ...modules].join("\n");
   const runtime = serverFiles.find((f) => f.file.endsWith("runtime.rs"))?.text ?? "";
   // A dispatch helper can both consume a pending RPC and write properties.

@@ -260,7 +260,7 @@ export function compareEffects(steps: Step[], observed: Effect[][]) {
 
 // Use files in per-run scratch space for both directions. A long movement
 // stream can fill the Windows output pipe before the writer finishes stdin.
-type Fixture = {gameIni?:Buffer; save: Buffer; profile: Buffer; content:string; mods:string[]; supplement?:string; rejoinRequests?:string};
+type Fixture = {gameIni?:Buffer; actorDefaults?:Buffer; save: Buffer; profile: Buffer; content:string; mods:string[]; supplement?:string; rejoinRequests?:string};
 export function buildOffline(dir:string): string {
   // A compiler helper can keep an inherited pipe open after Cargo exits on Windows.
   const artifacts = join(dir, "cargo.jsonl");
@@ -305,9 +305,10 @@ export async function runOffline(text: string, rows: string, start: number, sour
     const launch = async (cwd:string, input:string, output:string, checkpoint:boolean) => {
       // Both processes must read the same server rates. The rejoin starts
       // with only the newly published survivor data and the pinned settings.
-      if (inventory?.gameIni) {
+      if (inventory?.gameIni || inventory?.actorDefaults) {
         mkdirSync(join(cwd,"config"),{recursive:true});
-        writeFileSync(join(cwd,"config","Game.ini"), inventory.gameIni);
+        if (inventory.gameIni) writeFileSync(join(cwd,"config","Game.ini"), inventory.gameIni);
+        if (inventory.actorDefaults) writeFileSync(join(cwd,"config","actor-defaults.tsv"), inventory.actorDefaults);
       }
       const argv = checkpoint ? [...cmd.slice(0,3),"--checkpoint",...cmd.slice(3)] : cmd;
       const replay = Bun.spawn(argv, {cwd, stdin: Bun.file(input), stdout: Bun.file(output),
@@ -343,7 +344,7 @@ export async function runOffline(text: string, rows: string, start: number, sour
   return { dir, binary, output, restart, evidence: {
     responseHash:digest(output), rejoinHash:restart && digest(restart.output),
     ...(inventory ? {save:digest(inventory.save), profile:digest(inventory.profile),
-      gameIni:inventory.gameIni && digest(inventory.gameIni)} : {}),
+      gameIni:inventory.gameIni && digest(inventory.gameIni), actorDefaults:inventory.actorDefaults && digest(inventory.actorDefaults)} : {}),
     capture: digest(text), adapter, resources,
     timesMs: { extract: buildStart-start, build: replayStart-buildStart, replay: end-replayStart },
   }};

@@ -33,6 +33,10 @@ use std::collections::HashMap;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 
+mod actor_defaults;
+mod player_status;
+use actor_defaults::ActorDefaults;
+
 // ASE UNetDriver::InternalProcessRemoteFunction (0x025f9375) checks
 // FUNC_NetReliable before UNetConnection::IsNetReady(false). Check before
 // allocating a channel or staging exports. Unknown names still go through
@@ -58,6 +62,7 @@ pub struct ReplicatedSubobject {
 pub struct ReplicatedActor {
     pub guid: NetworkGuid,
     pub archetype_guid: NetworkGuid,
+    initial_defaults: ActorDefaults,
     pub class_name: String,
     pub meta: NetActorMeta,
     pub rotation: Rotator,
@@ -283,6 +288,8 @@ pub const UE_KEEPALIVE_INTERVAL_SECS: f64 = 0.5;
 
 /// Full UE 4.5 / ARK dedicated server network state machine.
 pub struct DedicatedNetServer {
+    actor_defaults: HashMap<String, ActorDefaults>,
+    player_status_layout: Option<RepLayout>,
     pub config: HandshakeConfig,
     pub guid_cache: NetGuidCache,
     pub layouts: HashMap<String, RepLayout>,
@@ -309,6 +316,8 @@ pub struct DedicatedNetServer {
 impl DedicatedNetServer {
     pub fn new(config: HandshakeConfig) -> Self {
         let mut server = Self {
+            actor_defaults: HashMap::new(),
+            player_status_layout: None,
             config,
             guid_cache: NetGuidCache::new(),
             layouts: HashMap::new(),
@@ -350,6 +359,9 @@ impl DedicatedNetServer {
 
     pub fn register_class(&mut self, layout: RepLayout, net_cache: ClassNetCache) {
         let name = layout.class_name.clone();
+        if name == "PrimalCharacterStatusComponent" {
+            self.player_status_layout = Some(player_status::layout(&layout));
+        }
         self.layouts.insert(name.clone(), layout);
         self.net_caches.insert(name, net_cache);
     }
@@ -361,6 +373,13 @@ impl DedicatedNetServer {
             self.register_class(spec.build_rep_layout(), spec.build_class_net_cache());
         }
         StockNetGuidRegistry::register_all(&mut self.guid_cache)
+    }
+
+    /// Load a matching server's class defaults before spawning dynamic
+    /// Blueprints. Existing actors retain their original channel baseline.
+    pub fn load_actor_defaults(&mut self, text: &str) -> Result<(), String> {
+        self.actor_defaults = ActorDefaults::parse(text)?;
+        Ok(())
     }
 
     /// Spawns a dynamic replicated actor in the server world and assigns it a dynamic `NetGUID`.
@@ -377,13 +396,22 @@ impl DedicatedNetServer {
             .get(class_name)
             .ok_or_else(|| format!("class {class_name} not registered"))?;
         let guid = self.guid_cache.assign_dynamic(NetworkGuid::INVALID, instance_name);
-        let properties = layout.default_values();
+        let initial_defaults = if self.actor_defaults.is_empty() {
+            ActorDefaults::default()
+        } else {
+            self.guid_cache.full_path(archetype_guid)
+                .and_then(|path| self.actor_defaults.get(&path.to_ascii_lowercase()).copied())
+                .unwrap_or_default()
+        };
+        let mut properties = layout.default_values();
+        initial_defaults.apply(layout, &mut properties);
         let meta = NetActorMeta::new(guid, location);
         self.actors.insert(
             guid,
             ReplicatedActor {
                 guid,
                 archetype_guid,
+                initial_defaults,
                 class_name: class_name.to_string(),
                 meta,
                 rotation,
@@ -418,6 +446,7 @@ impl DedicatedNetServer {
             ReplicatedActor {
                 guid,
                 archetype_guid: NetworkGuid::INVALID,
+                initial_defaults: ActorDefaults::default(),
                 class_name: class_name.to_string(),
                 meta,
                 rotation: Rotator::ZERO,
@@ -463,6 +492,25 @@ impl DedicatedNetServer {
         });
         actor.change_gen = actor.change_gen.wrapping_add(1).max(1);
         Ok(sub_guid)
+    }
+
+    /// Seed missing native flags before restoring saved properties. Explicit
+    /// false values from the Blueprint or the save must both survive.
+    pub fn seed_actor_flags(&mut self, guid: NetworkGuid, damage: bool, movement: bool) {
+        let Some(actor) = self.actors.get(&guid) else { return };
+        let defaults = actor.initial_defaults;
+        if defaults.damage.is_none() {
+            self.set_actor_property(guid, "bCanBeDamaged", PropValue::Bool(damage));
+        }
+        if defaults.movement.is_none() {
+            self.set_actor_property(guid, "bReplicateMovement", PropValue::Bool(movement));
+        }
+    }
+
+    /// Dino GetLifetimeReplicatedProps excludes the upload deadline for
+    /// upload-prevented classes. A missing class sample is not permission.
+    pub fn dino_prevents_upload(&self, guid: NetworkGuid) -> Option<bool> {
+        self.actors.get(&guid)?.initial_defaults.prevent_uploading
     }
 
     /// Sets a replicated property by name on an actor.
@@ -1117,6 +1165,7 @@ impl DedicatedNetServer {
             && let Some(layout) = self.layouts.get(&class_name)
         {
             channel.rep_state = RepState::new(layout);
+            self.actors[&actor_guid].initial_defaults.apply(layout, &mut channel.rep_state.values);
             channel.last_replicated_gen = 0;
         }
     }
@@ -1239,6 +1288,11 @@ impl DedicatedNetServer {
                 actor.rotation,
             )
         };
+        if actor.guid.is_dynamic()
+            && let Some(PropValue::RepMovement(m)) = layout.get_by_name(&actor.properties, "ReplicatedMovement")
+        {
+            spawn.velocity = Some(m.linear_velocity);
+        }
         if actor.class_name.contains("PlayerController") {
             // `APlayerController::OnSerializeNewActor` (`0x14262ac70`) writes `NetPlayerIndex` (`u8`)
             // right after `SerializeNewActor` so `OnActorChannelOpen` (`0x14262ab90`) binds the
@@ -1251,6 +1305,7 @@ impl DedicatedNetServer {
             net_simulated: actor.meta.owner_connection != Some(cid),
             rep_physics: false,
             replay: false,
+            dormant_structure: actor.initial_defaults.dormant_structure(&actor.class_name),
         };
 
         let c = self
@@ -1268,13 +1323,17 @@ impl DedicatedNetServer {
             c.alloc_actor_channel(actor.guid, layout);
         }
 
-        // Prepare per-connection shadow states for all attached subobjects.
+        // A channel that closed on loss of relevancy may leave old
+        // subobject shadows behind. The new client instances haven't seen
+        // any of those properties yet.
+        let opening = !c.actor_channels[&actor.guid].opened;
         let mut sub_shadows: Vec<RepState> = Vec::with_capacity(actor.subobjects.len());
         for sub in &actor.subobjects {
             if let Some(sub_layout) = self.layouts.get(&sub.class_name) {
                 let st = c
                     .subobject_rep_states
                     .remove(&sub.guid)
+                    .filter(|_| !opening)
                     .unwrap_or_else(|| RepState::new(sub_layout));
                 sub_shadows.push(st);
             } else {
@@ -1284,7 +1343,12 @@ impl DedicatedNetServer {
 
         let mut sub_inputs: Vec<SubobjectRepInput<'_>> = Vec::with_capacity(actor.subobjects.len());
         for (sub, shadow) in actor.subobjects.iter().zip(sub_shadows.iter_mut()) {
-            if let Some(sub_layout) = self.layouts.get(&sub.class_name) {
+            let layout = if actor.class_name == "ShooterCharacter" && sub.class_name == "PrimalCharacterStatusComponent" {
+                self.player_status_layout.as_ref()
+            } else {
+                None
+            };
+            if let Some(sub_layout) = layout.or_else(|| self.layouts.get(&sub.class_name)) {
                 sub_inputs.push(SubobjectRepInput {
                     guid: sub.guid,
                     class_guid: sub.class_guid,
@@ -1297,6 +1361,9 @@ impl DedicatedNetServer {
         }
 
         let ch = c.actor_channels.get_mut(&actor.guid).unwrap();
+        if opening {
+            actor.initial_defaults.apply(layout, &mut ch.rep_state.values);
+        }
         let rep_res = ch.replicate_actor_and_subobjects(
             &spawn,
             layout,
@@ -3282,6 +3349,29 @@ mod tests {
             .iter()
             .map(|(_, pkt)| pkt.len())
             .sum()
+    }
+
+    #[test]
+    fn channel_reopen_resends_unchanged_inventory_against_a_fresh_baseline() {
+        fn opening(cached: bool, active: bool) -> Vec<(i32, Vec<u8>)> {
+            let mut server = DedicatedNetServer::new(HandshakeConfig::default());
+            let reg = server.register_stock_ark_classes();
+            let cid = add_client(&mut server, peer(41022), HandshakeState::Joined, None, 10., 10., 1);
+            let pawn = server.spawn_actor("ShooterCharacter", reg.shooter_character_archetype,
+                "Pawn", Vec3::ZERO, Rotator::ZERO).unwrap();
+            let inv = server.attach_subobject(pawn, "PrimalInventoryComponent",
+                reg.inventory_component_class, "PrimalInventory1", true).unwrap();
+            assert!(server.set_subobject_property(pawn, inv, "bIsActive", PropValue::Bool(active)));
+            if cached {
+                let values = server.actors[&pawn].subobjects[0].properties.clone();
+                server.clients.get_mut(&cid).unwrap().subobject_rep_states.insert(inv, RepState { values });
+            }
+            server.replicate_actor_for_client(cid, pawn, 11.).unwrap();
+            server.clients.get_mut(&cid).unwrap().conn.flush_net(11.)
+        }
+        let fresh = opening(false, true);
+        assert_ne!(fresh, opening(false, false));
+        assert_eq!(fresh, opening(true, true));
     }
 
     /// Stage 147-B: post-load singleton + HUD re-assertion opens missing

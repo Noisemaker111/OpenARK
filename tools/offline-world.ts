@@ -221,6 +221,33 @@ function compareActor(stock:Actor, rust:Actor) {
   return {stock,rust,equal,changes,ambiguousComponents};
 }
 
+// Preserve the raw GUID comparison above. Only a unique, readable actor
+// on each side of an independent pair can prove a reference's destination.
+function referenceTargets(pairs:({key:string}&ReturnType<typeof compareActor>)[], stock:Actor[], rust:Actor[]) {
+  function index(side:"stock"|"rust", actors:Actor[]) {
+    const counts=new Map<number,number>();
+    for (const {guid} of actors) counts.set(guid,(counts.get(guid)??0)+1);
+    const keys=new Map<string,string>();
+    for (const p of pairs) {
+      const a=p[side];
+      if (counts.get(a.guid)!==1 || a.errors.length || a.conflicts.length) continue;
+      if (p.key.startsWith("structure:") && !(Number(a.fields.StructureID)>0)) continue;
+      keys.set("guid:"+a.guid,p.key);
+    }
+    return keys;
+  }
+  const a=index("stock",stock), b=index("rust",rust);
+  const fields:Record<string,{same:number;different:number;unknown:number}>=Object.create(null);
+  for (const p of pairs) for (const c of p.changes) {
+    if (c.kind!=="unresolved" || typeof c.stock!=="string" || typeof c.rust!=="string" ||
+        !/^guid:[1-9]\d*$/.test(c.stock) || !/^guid:[1-9]\d*$/.test(c.rust)) continue;
+    const x=a.get(c.stock), y=b.get(c.rust);
+    const row=fields[c.field]??={same:0,different:0,unknown:0};
+    row[!x || !y?"unknown":x===y?"same":"different"]++;
+  }
+  return fields;
+}
+
 // Both sides may omit a default. Only compare numbers actually transmitted.
 function dinoObservations(pairs:{key:string;stock:Actor;rust:Actor}[]) {
   const dinos = pairs.filter(p=>p.key.startsWith("dino:"));
@@ -282,6 +309,7 @@ export function compareWorld(ref:ReturnType<typeof worldReference>, output:strin
     reopens:{stock:a.reopens,rust:b.reopens},
     unkeyed:{stock:a.unkeyed,rust:b.unkeyed},ambiguous,stockOnly,rustOnly,byKind,byField,pairs,
     dinoObservations:dinoObservations(pairs),
+    referenceTargets:referenceTargets(pairs,stock.actors,rust.actors),
     structureSites:compareStructureSites(structureRows(a.keyed),structureRows(b.keyed))};
 }
 
@@ -300,6 +328,7 @@ export async function offlineWorld(args:string[], onReport?: (file:string) => vo
   console.log("Stock only",result.stockOnly.length,"Rust only",result.rustOnly.length,"ambiguous groups",result.ambiguous.length,
     "without identity",result.unkeyed.stock.length,result.unkeyed.rust.length,"undecoded",result.stock.undecoded.length,result.rust.undecoded.length);
   console.log("Structure links",result.structureSites.slots);
+  console.log("Changed structure IDs",result.structureSites.idChanges,"Reference targets",result.referenceTargets);
   console.log("Unclaimed structure IDs in paired slots",result.structureSites.unclaimedIds);
   console.log("Paired creature observations",result.dinoObservations);
   console.log(result.scope);

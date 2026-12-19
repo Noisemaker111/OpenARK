@@ -1352,7 +1352,7 @@ impl PassiveDecoder {
                         ev.target = non_empty(&target_identity);
                         ev.class = non_empty(&target_class);
                         for name in &res.changed_properties {
-                            let Some(v) = layout.get_by_name(vals, name) else {
+                            let Some(v) = layout.received_wire_value(vals, name) else {
                                 continue;
                             };
                             match v {

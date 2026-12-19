@@ -46,6 +46,66 @@ fn sent(srv: &NetworkRuntime, cid: u32, id: ObjectId, field: &str) -> PropValue 
 }
 
 #[test]
+fn sleeping_public_status_survives_wake_without_leaking_current_owner_values() {
+    let mut srv = runtime();
+    let net = &mut srv.udp.net;
+    let pawn = net.spawn_actor("ShooterCharacter", srv.archetype_player_pawn, "Player", NetVec3::ZERO, NetRotator::ZERO).unwrap();
+    net.actors.get_mut(&pawn).unwrap().meta.owner_connection = Some(1);
+    let component = net.attach_subobject(pawn, "PrimalCharacterStatusComponent", srv.stock_guids.status_component_class,
+        "PlayerCharacterStatus", true).unwrap();
+    let mut status = ark_gameplay::status::CharacterStatus::new(
+        ark_gameplay::status::StatusSpeciesDefaults::human_player(), [0; 12], false, &Default::default(),
+    );
+    for (now, asleep, hp) in [(1., true, 65.), (2., false, 95.)] {
+        status.current_values[0] = hp;
+        net.set_actor_property(pawn, "bIsSleeping", PropValue::Bool(asleep));
+        survivor_status::stats(net, pawn, component, &status, survivor_status::SurvivorView::Connected { carried_weight: 12.5 });
+        for viewer in [1, 2] {
+            net.replicate_actor_for_client(viewer, pawn, now).unwrap();
+            let shadow = &net.clients[&viewer].subobject_rep_states[&component];
+            let read = |name| net.layouts["PrimalCharacterStatusComponent"].get_by_name(&shadow.values, name).cloned();
+            assert_eq!(read("ReplicatedCurrentStatusValues"), Some(PropValue::Float(if viewer == 1 { hp } else { 0. })));
+            assert_eq!(read("ReplicatedGlobalCurrentStatusValues"), Some(PropValue::Float(if viewer == 1 { 0. } else { 65. })));
+        }
+    }
+    srv.shutdown();
+}
+
+#[test]
+fn upload_deadline_requires_an_eligible_class_and_keeps_saved_precision() {
+    let mut srv = runtime();
+    let mut world = World::new();
+    let id = world.spawn_actor("Example_Character_BP_C", [0.0; 6]);
+    let created = 991260.9267537305_f64;
+    let name = world.names_mut().intern("OriginalCreationTime");
+    let ty = world.names_mut().intern("DoubleProperty");
+    world.objects_mut().set_property(id, ue_archive::tagged::Property {
+        name, ty, size: 8, index: 0, tag: ue_archive::tagged::Tag::None,
+        value: created.to_le_bytes().to_vec(),
+    });
+    let net = &mut srv.udp.net;
+    net.load_actor_defaults(
+        "/Game/Prevented.Default__Example_C\tbPreventUploading\tBoolProperty\ttrue\n\
+         /Game/Eligible.Default__Example_C\tbPreventUploading\tBoolProperty\tfalse"
+    ).unwrap();
+    for (package, layout, expected) in [
+        ("/Game/Eligible", "Dino_Character_BP_C", created),
+        ("/Game/Prevented", "Dino_Character_BP_C", 0.0),
+        ("/Game/Unknown", "Dino_Character_BP_C", 0.0),
+        ("/Game/Player", "ShooterCharacter", created),
+    ] {
+        let arch = net.guid_cache.register_class_and_archetype(package, "Example_C", Guid::ZERO).2;
+        let guid = net.spawn_actor(layout, arch, package, NetVec3::ZERO, NetRotator::ZERO).unwrap();
+        crate::schema_sync::seed_upload_time(net, &world, id, guid);
+        assert_eq!(
+            net.layouts[layout].get_by_name(&net.actors[&guid].properties, "UploadEarliestValidTime"),
+            Some(&PropValue::Double(expected)), "{package}"
+        );
+    }
+    srv.shutdown();
+}
+
+#[test]
 fn dino_channels_follow_taming_riding_and_dismount() {
     use crate::mounted_movement::MountedMoveState;
     use ark_movement::types::MovementMode;

@@ -285,7 +285,7 @@ export function restoreInputs(args: string[], command: "inventory" | "world") {
   const flags = new Map<string,string>();
   for (let i=0; i<options.length; i+=2) {
     const key = options[i];
-    if (!["--save","--profile","--content","--supplement","--game-ini"].includes(key) || flags.has(key) || !options[i+1])
+    if (!["--save","--profile","--content","--supplement","--game-ini","--actor-defaults"].includes(key) || flags.has(key) || !options[i+1])
       throw Error("Invalid " + command + " option " + key);
     flags.set(key,resolve(root,options[i+1]));
   }
@@ -301,6 +301,7 @@ export function restoreInputs(args: string[], command: "inventory" | "world") {
   if (!content || !statSync(content).isDirectory()) throw Error("Specify --content <Content-directory>");
   const text = readFileSync(resolve(root,file),"utf8");
   return {text, fixture:{save:readFileSync(save), profile:readFileSync(profile), content,
+    actorDefaults:flags.has("--actor-defaults") ? readFileSync(flags.get("--actor-defaults")!) : undefined,
     gameIni:flags.has("--game-ini") ? readFileSync(flags.get("--game-ini")!) : undefined, supplement:flags.get("--supplement")}};
 }
 

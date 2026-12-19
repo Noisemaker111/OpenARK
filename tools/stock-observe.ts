@@ -9,6 +9,7 @@ import {placeScript,remote} from "./net.ts";
 import {bootScript,bootVerdict} from "./parity/steps.ts";
 import {summarize} from "./stock-observations.ts";
 import {hex} from "./parity/cases.ts";
+import {CLASS_DEFAULTS_REQ,CLASS_DEFAULTS_TXT,DUMP_LINE} from "./pkg.ts";
 
 const root=resolve(import.meta.dir,"..");
 const digest=(bytes:Buffer)=>new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -16,11 +17,13 @@ export type Observation = {
   saveHash:string; mods:string[]; viewers:number[][]; dinos:number[][]; sites:number[][];
   // [source site, compacted slot, target site], all zero-based.
   links?:number[][];
+  defaults?:boolean;
 };
 
 export function request(name:string, spec:Observation) {
   const xyz=(a:number[])=>Array.isArray(a)&&a.length===3&&a.every(n=>Number.isFinite(n)&&Math.abs(n)<1e7);
   if (!/^obs-[a-f0-9]{12}$/.test(name) || !/^[a-f0-9]{64}$/.test(spec.saveHash)
+    || (spec.defaults!==undefined && typeof spec.defaults!=="boolean")
     || !spec.mods.every(m=>typeof m==="string" && /^[1-9]\d{0,18}$/.test(m))
     || !spec.viewers.length || spec.viewers.length>5 || !spec.viewers.every(xyz)
     || !spec.sites.every(xyz) || spec.sites.length>32 || spec.dinos.length>16
@@ -45,6 +48,46 @@ async function checked(cmd:string) {
   const r=await remote(cmd,false);
   if(r.status) throw Error("Stock testmap operation failed: "+r.out.slice(-500));
   return r.out;
+}
+
+// First enumerate actual loaded paths, including mod classes. Then request
+// inherited fields explicitly: the normal dump only shows child overrides.
+const baselineFields=["Role","RemoteRole","bCanBeDamaged","bReplicateMovement","bIsFoundation",
+  "bIsLocked","bIsPinLocked","bHasFuel","bAdminOnlyAccess","DoorOpenState","OwningPlayerName",
+  "BedName","LinkedPlayerName","LinkedPlayerID","NextAllowedUseTime","bIsActive","bReplicates",
+  "bPreventUploading","NetDormancy","bUseNetworkSpatialization","OverrideStasisComponentRadius",
+  "bActiveRequiresPower","bAllowAutoActivateWhenNoPower","NumSeats","bReplicateGlobalStatusValues",
+  "MaxStatusValues","BaseLevelMaxStatusValues","BaseCharacterLevel",
+  "bReplicateRotationHighQuality","bReplicateVelocityHighQuality","bReplicatePitchWhileSwimming"];
+const baselineFile="actor-defaults.tsv";
+export function evidenceFiles(spec:Observation,hashes:Record<string,string>) {
+  const files=["parity.jsonl","parity-actors.jsonl",...(spec.defaults?[baselineFile]:[])];
+  if (files.length!==Object.keys(hashes).length || files.some(f=>!Object.hasOwn(hashes,f)))
+    throw Error("Native evidence files disagree with observation request");
+  return files;
+}
+
+async function actorDefaults(name:string,out:string) {
+  const dir="/srv/ark/testmaps/"+name+"/state";
+  console.log(name,"enumerating loaded class defaults before route");
+  await checked(placeScript(name,CLASS_DEFAULTS_REQ,""));
+  await checked(testmapLineScript(name,DUMP_LINE,120));
+  await checked(`set -eu
+cd ${dir}
+awk -F '\\t' '$1=="C"{print "W\\t"$2"\\t${baselineFields.join("\\t")}"}' ${CLASS_DEFAULTS_TXT} > .request
+test -s .request
+mv ${CLASS_DEFAULTS_TXT} enumerated.txt
+mv .request ${CLASS_DEFAULTS_REQ}`);
+  await checked(testmapLineScript(name,DUMP_LINE,120,2));
+  await checked(`set -eu
+cd ${dir}
+awk -F '\\t' '$1=="C"{path=$2} $1=="V" && $2~/^(${baselineFields.join("|")})$/{print path"\\t"$2"\\t"$3"\\t"$5}' ${CLASS_DEFAULTS_TXT} > ${baselineFile}
+test -s ${baselineFile}`);
+  const dest=join(out,baselineFile);
+  await sshPullFile(dir+"/"+baselineFile,dest);
+  const data=readFileSync(dest);
+  console.log(name,"actor class defaults",data.length,"bytes",digest(data));
+  return digest(data);
 }
 
 async function observe(save:string, plan:string, built?:string) {
@@ -79,10 +122,11 @@ async function observe(save:string, plan:string, built?:string) {
     const boot=bootVerdict(await checked(bootScript([name])),[{name,label:"stock",mask}],build.hashes);
     if(boot.errors.length) throw Error(boot.errors.join("\n"));
     writeFileSync(join(out,"boot.json"),JSON.stringify(boot,null,2));
+    const hashes:Record<string,string>={};
+    if(spec.defaults) hashes[baselineFile]=await actorDefaults(name,out);
     console.log(name,"verified stock mask and libraries, starting route");
     await checked(placeScript(name,"parity.req",text));
     await checked(testmapLineScript(name,"parity: run "+name+" ended (done)",120+30*spec.viewers.length));
-    const hashes:Record<string,string>={};
     for(const file of ["parity.jsonl","parity-actors.jsonl"]) {
       const path=join(out,file);
       await sshPullFile(state+"/"+file,path);
@@ -111,7 +155,7 @@ function verify(dir:string, save:string, service?:string, task?:string) {
   if (boot.errors.length || boot.lines[0]!==expected)
     throw Error("Missing native server boot evidence");
   const hashes=JSON.parse(readFileSync(join(dir,"hashes.json"),"utf8"));
-  for(const file of ["parity.jsonl","parity-actors.jsonl"])
+  for(const file of evidenceFiles(spec,hashes))
     if (digest(readFileSync(join(dir,file)))!==hashes[file]) throw Error("Changed native evidence "+file);
   const report=summarize(dir);
   if (report.issues.length || !report.checks.length) throw Error("Incomplete observation");

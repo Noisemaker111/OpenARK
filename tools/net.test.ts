@@ -39,5 +39,10 @@ describe("openark net", () => {
     const w = testmapLineScript("netrec-x", RECORDING_LINE, 30);
     expect(w).toContain("timeout 30 journalctl --user -u ark-test-netrec-x.service -o cat -n all -f");
     expect(w).toContain(`grep -m1 -F -- '${RECORDING_LINE}'`);
+    const second = testmapLineScript("netrec-x", RECORDING_LINE, 30, 2);
+    expect(second).toContain("grep -m2 -F");
+    // grep also succeeds on a single match when journalctl times out.
+    expect(second).toContain('wc -l)" = 2 ]');
+    expect(() => testmapLineScript("netrec-x", RECORDING_LINE, 30, 0)).toThrow();
   });
 });

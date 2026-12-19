@@ -354,6 +354,16 @@ describe("server-ledger synthetic classification", () => {
     expect(writes.get("Torpor")?.constantSites.length).toBe(1);
   });
 
+  test("inline property tuple loops require a write through the loop variable", () => {
+    const writes = scanPropWrites([{file:"bridge.rs",text:[
+      'for (field, value) in [("Health", hp), ("Weight", carried)] { net.set_actor_property(pawn, field, value); }',
+      'for (field, value) in [("Ignored", hp)] { net.set_actor_property(pawn, "Other", value); }',
+    ].join("\n")}]);
+    expect(writes.get("Health")?.dynamic).toBe(1);
+    expect(writes.get("Weight")?.dynamic).toBe(1);
+    expect(writes.has("Ignored")).toBe(false);
+  });
+
   test("prop writes: const name-array tables and format! dynamic names credited", () => {
     const files: SourceFile[] = [
       {

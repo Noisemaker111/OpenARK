@@ -3125,6 +3125,7 @@ impl BootedServer {
         // initial property rides reliably inside each channel's opening bunch (`bOpen=true,
         // bReliable=true`), matching stock `ShooterGameServer`.
         if let Some(p) = self.gameplay.players.get(&connection_id) {
+            crate::schema_sync::seed_upload_time(&mut net.udp.net, &self.world, p.world_pawn_id, guids.character);
             let carried = p.inventory.total_weight();
             net.sync_player_status(connection_id, &p.status, carried);
         }

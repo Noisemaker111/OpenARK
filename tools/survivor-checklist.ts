@@ -76,11 +76,15 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
   const world=result.checks.find(c=>c.name==="world");
   if (!world || !("work" in world) || !world.work) throw Error("Missing detailed world recheck");
   const slots=world.structures;
+  const ids=world.idChanges, floors=world.referenceTargets.PlacedOnFloorStructure;
   const movement=result.checks.find(c=>c.name==="movement");
   if (!movement || !("requests" in movement)) throw Error("Missing movement recheck");
   const experimentsByCount=workLines(world.work);
   const coverage=[
     "Outside the pairs   stock only "+world.stockOnly+"   Rust only "+world.rustOnly+"   ambiguous "+world.ambiguous,
+    "Changed structure IDs   "+ids.total+" raw   verified sites "+ids.matchedSites+"   verified links "+ids.sameNeighbor+
+      "   different "+ids.differentNeighbor+"   unresolved "+(ids.unresolvedSites+ids.unresolvedNeighbor),
+    "Paired floor references   same "+(floors?.same??0)+"   different "+(floors?.different??0)+"   unknown "+(floors?.unknown??0),
     "Ordered structure links   same "+slots.sameNeighbor+"   different "+slots.differentNeighbor+
       "   unresolved "+slots.unresolved+"   missing "+slots.missing+"   extra "+slots.extra,
     "Movement   "+movement.requests+" requests   "+movement.samples+" samples   "+movement.inputs+
@@ -95,6 +99,12 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
     "Rechecked saved replies   "+result.ms+" ms",
     ...result.checks.map(r=>"  "+r.name+"   "+("status" in r?r.status:"unverified")),
     "Undecoded client events   "+plan.unknown,
+    "Original recording   joined "+plan.evidence.joined+"   possession "+plan.evidence.possessed+
+      "   good moves "+plan.evidence.travel.goodMoves+" at "+plan.evidence.travel.locations+" reported locations",
+    "Whole-stack receipts   deposit "+plan.evidence.deposit.receipts.length+"/"+plan.evidence.deposit.inputs+
+      "   withdrawal "+plan.evidence.withdraw.receipts.length+"/"+plan.evidence.withdraw.inputs,
+    "Missing original receipts   "+(plan.evidence.missingReceipts.join(", ")||"none detected"),
+    "Outside receipt proof   "+plan.evidence.unverified.join(", "),
     "Missing original inputs   "+(plan.missing.join(", ")||"none detected"),
     "Still unverified   "+plan.unverified.join(", "),
     "Current command scan   "+ledger.counts.LIVE_WIRED+"/"+ledger.totalServerRpcs+" connected ("+ledger.denominatorSource+")",
@@ -120,6 +130,8 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
     cmd+'rust-loop audit --save "'+save+'"',
     "After a weapon change, repeat the recorded sequence on one connection",
     compare+"bench "+id+" 1000",
+    "During spawn and replication edits, rebuild and replay just the pinned opening world",
+    compare+"snapshot "+id,
     "After a server or decoder change, rebuild and replay the pinned case including cold rejoins",
     compare+"loop "+id,
     "After integration, repeat all pinned cases, inspect fields and run the full gate",
@@ -133,7 +145,11 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
     "Compare a fresh Rust clone and check server receipts. New actions may need a replay adapter.",
     compare+"--stock <raw-a> --clone <save> --fixture-a <manifest-a>",
     compare+"review <run-dir> --against <baseline-dir>",
-    compare+"pin <new-name> <raw> --save <save> --profile <profile> --physics <cache> --content <content> --game-ini <Game.ini>",
+    'For native actor defaults, set "defaults" to true in a private observation plan with matching save hash and mods.',
+    cmd+"stock-observe --from-save <save> <plan.json>",
+    cmd+"stock-observe verify <observation-dir> <save>",
+    "Pin the resulting table only with the matching server and mod versions. Keep the original case for comparison.",
+    compare+"pin <new-name> <raw> --save <save> --profile <profile> --physics <cache> --content <content> --game-ini <Game.ini> [--actor-defaults <observation-dir>/actor-defaults.tsv]",
     "Match the original supplements if needed. The local survivor loop currently targets TheIsland.",
     "Require the same ordered inputs, intermediate effects, final state, and a control that fails.",
     "Keep missing inputs, non-repeatable stock behavior and unresolved identities open.",

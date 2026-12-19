@@ -76,6 +76,74 @@ fn links_follow_duplicate_object_references_across_runtime_id_reassignment() {
 }
 
 #[test]
+fn attachment_follows_canonical_floor_across_replication_order_and_reentry() {
+    use ark_server::gameplay_world::GameplayWorld;
+    use ark_server::net_bridge::NetworkRuntime;
+    use ark_server_net::netguid::NetworkGuid;
+    use ark_server_net::replayout::PropValue;
+
+    let mut srv = NetworkRuntime::bind(
+        "127.0.0.1", 0, 0, 0, false, String::new(), "attachment".into(),
+        "TheIsland".into(), "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
+        None, 10, true, false, &[],
+    ).unwrap();
+    let mut world = World::new();
+    let names = world.names_mut();
+    let pos = |x| [x, 0., 98., 0., 0., 0.];
+    let mut wall = ObjectDesc::actor(names.intern("Wall_Stone_C"), names.intern("Wall"), pos(100.));
+    wall.save_index = Some(0);
+    wall.properties.push(Property {
+        name: names.intern("PlacedOnFloorStructure"), ty: names.intern("ObjectProperty"),
+        size: 8, index: 0, tag: Tag::None,
+        value: [0_i32, 2].into_iter().flat_map(i32::to_le_bytes).collect(),
+    });
+    let mut floor = ObjectDesc::actor(names.intern("Floor_Stone_C"), names.intern("Floor"), pos(200.));
+    floor.guid = [1; 16];
+    floor.save_index = Some(1);
+    let names = names.clone();
+    let wall = world.objects_mut().insert(&names, wall);
+    let parent = world.objects_mut().insert(&names, floor.clone());
+    floor.save_index = Some(2);
+    let alias = world.objects_mut().insert(&names, floor);
+    let mut gp = GameplayWorld::new(Default::default());
+    gp.hydrate_from_world(&mut world, 15.);
+    gp.spawn_player_for_connection(&mut world, 1, 76561198000000778, "Tester".into(),
+        NetworkGuid(100), NetworkGuid(101), [0., 0., 98.]);
+    let read = |s: &NetworkRuntime, name| {
+        let a = &s.udp.net.actors[&s.world_to_net_guid[&wall]];
+        s.udp.net.layouts[&a.class_name].get_by_name(&a.properties, name).cloned().unwrap()
+    };
+    let link = "PlacedOnFloorStructure";
+    srv.sync_nearby_world_actors(&world, &gp);
+    assert!(!srv.world_to_net_guid.contains_key(&alias));
+    let first = srv.world_to_net_guid[&parent];
+    assert_eq!(read(&srv, link), PropValue::Object(first));
+    let child = srv.world_to_net_guid[&wall];
+    srv.udp.net.set_actor_property(child, "ReplicatedHealth", PropValue::Float(17.));
+    world.objects_mut().set_location(parent, pos(60_000.));
+    srv.sync_nearby_world_actors(&world, &gp);
+    assert_eq!(read(&srv, link), PropValue::Object(NetworkGuid::INVALID));
+    world.objects_mut().set_location(parent, pos(50.));
+    srv.sync_nearby_world_actors(&world, &gp);
+    let next = srv.world_to_net_guid[&parent];
+    assert_ne!(next, first);
+    assert_eq!(read(&srv, link), PropValue::Object(next));
+    assert_eq!(read(&srv, "ReplicatedHealth"), PropValue::Float(17.));
+    world.objects_mut().set_location(wall, pos(60_000.));
+    srv.sync_nearby_world_actors(&world, &gp);
+    world.objects_mut().set_location(wall, pos(100.));
+    srv.sync_nearby_world_actors(&world, &gp);
+    assert_eq!(read(&srv, link), PropValue::Object(next));
+    srv.udp.net.set_actor_property(srv.world_to_net_guid[&wall], link, PropValue::Object(NetworkGuid::INVALID));
+    world.objects_mut().set_location(parent, pos(60_000.));
+    srv.sync_nearby_world_actors(&world, &gp);
+    world.objects_mut().set_location(parent, pos(50.));
+    srv.sync_nearby_world_actors(&world, &gp);
+    assert_eq!(read(&srv, link), PropValue::Object(NetworkGuid::INVALID));
+    srv.a2s.stop();
+}
+
+#[test]
 #[ignore = "supply a private stock .ark via OPENARK_STRUCTURE_SAVE"]
 fn stock_structures() {
     let bytes = std::fs::read(std::env::var_os("OPENARK_STRUCTURE_SAVE").unwrap()).unwrap();

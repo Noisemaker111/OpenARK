@@ -43,6 +43,19 @@ test("reordering and session GUIDs do not choose a dino or hide changed actor an
   });
 });
 
+test("a floor link needs a unique paired destination even when the GUID numbers agree", () => {
+  const child=(target:number)=>[spawn(10,"Bed_C"),props(10,{StructureID:5,PlacedOnFloorStructure:"guid:"+target})];
+  const floor=(guid:number,x:number)=>[spawn(guid,"Floor_C","loc=["+x+",0,0]"),props(guid,{StructureID:guid})];
+  const stock=[...child(12),...floor(12,1),...floor(14,2)];
+  const floors=[...floor(12,2),...floor(14,1)];
+  const good=compare(stock,[...child(14),...floors]);
+  expect(good.byField.PlacedOnFloorStructure).toEqual({unresolved:1});
+  expect(good.referenceTargets.PlacedOnFloorStructure).toEqual({same:1,different:0,unknown:0});
+  expect(compare(stock,[...child(12),...floors]).referenceTargets.PlacedOnFloorStructure.different).toBe(1);
+  for (const rows of [child(14),[...child(14),...floors,...floor(16,1)],[...child(14),...floors,...floor(14,3)]])
+    expect(compare(stock,rows).referenceTargets.PlacedOnFloorStructure.unknown).toBe(1);
+});
+
 test("overlapping structures stay ambiguous and raw ID changes retain same-neighbor evidence", () => {
   const wall = (guid:number,id:number,x:number,link:number) =>
     [spawn(guid,"Wall_C","loc=["+x+",0,0]"),props(guid,{StructureID:id,"LinkedStructuresID[0]":link})];

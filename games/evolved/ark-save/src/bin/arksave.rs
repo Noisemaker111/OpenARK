@@ -1,5 +1,6 @@
 //! `arksave`: read, write and compare ASE world saves (Stage 88).
 //!   arksave stats <file.ark>           version, objects, names, sections, top classes
+//!   arksave survivors <file.ark> [--status]  saved survivor links and optional status values
 //!   arksave roundtrip <file.ark>       read then write; proves the bytes come back identical
 //!   arksave diff <a.ark> <b.ark>       object-by-object, property-by-property differences
 //!   arksave dinos <file.ark> [filter]  every dino (DinoID1:DinoID2, class, name, tamer, location); filter = a:b or text
@@ -75,8 +76,19 @@ fn dinos(path: &str, filter: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-fn survivors(path: &str) -> Result<(), String> {
+fn survivors(path: &str, status: bool) -> Result<(), String> {
+    use ark_save::value::{decode, ObjRef, Value};
     let (_, save, _) = load(path)?;
+    let mut children = std::collections::HashMap::<_, Vec<usize>>::new();
+    if status {
+        for (id, component) in save.objects.iter().enumerate() {
+            if let Some(outer) = component.names.get(1..)
+                && !outer.is_empty() && save.name(component.class).contains("StatusComponent")
+            {
+                children.entry(outer).or_default().push(id);
+            }
+        }
+    }
     for (index, obj) in save.objects.iter().enumerate() {
         let class = save.name(obj.class);
         if !class.starts_with("PlayerPawn") { continue; }
@@ -88,6 +100,28 @@ fn survivors(path: &str) -> Result<(), String> {
             }
         }
         println!();
+        if !status { continue; }
+        let linked = obj.properties.iter().find_map(|p| match save.name(p.name).as_str() {
+            "MyCharacterStatusComponent" => match decode(&save, p) {
+                Value::Object(ObjRef::Index(id)) => usize::try_from(id).ok(),
+                _ => None,
+            },
+            _ => None,
+        });
+        let by_name = children.get(&obj.names[..]).into_iter().flatten().copied();
+        for id in linked.into_iter().chain(by_name.filter(|&i| Some(i) != linked)) {
+            let Some(component) = save.objects.get(id) else { continue };
+            let kind = save.name(component.class);
+            print!("  {id} {kind} linked={}", Some(id) == linked);
+            for p in &component.properties {
+                let name = save.name(p.name);
+                if matches!(name.as_str(), "CurrentStatusValues" | "ReplicatedCurrentStatusValues"
+                    | "NumberOfLevelUpPointsApplied" | "ExtraCharacterLevel" | "bReplicateGlobalStatusValues") {
+                    print!(" {name}[{}]={:?}", p.index, decode(&save, p));
+                }
+            }
+            println!();
+        }
     }
     Ok(())
 }
@@ -96,12 +130,13 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let res = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["stats", f] => stats(f),
-        ["survivors", f] => survivors(f),
+        ["survivors", f] => survivors(f, false),
+        ["survivors", f, "--status"] => survivors(f, true),
         ["roundtrip", f] => roundtrip(f),
         ["diff", a, b] => diff(a, b),
         ["dinos", f] => dinos(f, None),
         ["dinos", f, filter] => dinos(f, Some(filter)),
-        _ => Err("usage: arksave survivors <file.ark> | stats <file.ark> | roundtrip <file.ark> | diff <a.ark> <b.ark> | dinos <file.ark> [<id1:id2>|<text>]".into()),
+        _ => Err("usage: arksave survivors <file.ark> [--status] | stats <file.ark> | roundtrip <file.ark> | diff <a.ark> <b.ark> | dinos <file.ark> [<id1:id2>|<text>]".into()),
     };
     if let Err(e) = res {
         eprintln!("{e}");

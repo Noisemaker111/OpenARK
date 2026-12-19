@@ -183,6 +183,8 @@ fn wire_proxy_loopback_relay_decode_and_semantic_diff() {
             Rotator::ZERO,
         )
         .unwrap();
+    // The test compares private stats received by the autonomous player.
+    srv.net.actors.get_mut(&actor_guid).unwrap().meta.owner_connection = Some(cid);
     let status_guid = srv
         .net
         .attach_subobject(

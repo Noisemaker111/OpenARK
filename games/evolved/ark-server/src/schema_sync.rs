@@ -23,6 +23,87 @@ use ue_archive::tagged::Tag;
 /// static arrays, index 0 uses the base name and later indices use `Name[i]`, matching layouts).
 pub type ReplicatedDefaults = HashMap<String, PropValue>;
 
+/// Indexed references are loaded in save order but actors enter replication
+/// in distance order. Keep only actual links, never a second actor snapshot.
+#[derive(Default)]
+pub(crate) struct SavedActorRefs(Vec<SavedLink>);
+
+struct SavedLink {
+    owner: NetworkGuid,
+    field: String,
+    target: ObjectId,
+    previous: NetworkGuid,
+}
+
+impl SavedActorRefs {
+    pub(crate) fn track(
+        &mut self,
+        net: &DedicatedNetServer,
+        world: &World,
+        id: ObjectId,
+        owner: NetworkGuid,
+        aliases: &HashMap<ObjectId, ObjectId>,
+    ) {
+        let Some(actor) = net.actors.get(&owner) else { return };
+        let Some(layout) = net.layouts.get(&actor.class_name) else { return };
+        for prop in &layout.properties {
+            if !matches!(prop.ty, PropType::Object) { continue; }
+            let (name, index) = split_array_name(&prop.name);
+            let Some(p) = world.objects().find_property(id, world.names(), name, index.unwrap_or(prop.array_index) as i32) else { continue };
+            let Some(SavedObjRef::Index(i)) = decode_obj_ref(world, world.objects().property_bytes(&p)) else { continue };
+            let Some(target) = world.objects().resolve_save_index(i) else { continue };
+            let Some(&PropValue::Object(previous)) = layout.get_by_name(&actor.properties, &prop.name) else { continue };
+            self.0.push(SavedLink {
+                owner, field: prop.name.clone(), target: aliases.get(&target).copied().unwrap_or(target), previous,
+            });
+        }
+    }
+
+    pub(crate) fn refresh(&mut self, net: &mut DedicatedNetServer, guids: &HashMap<ObjectId, NetworkGuid>) {
+        self.0.retain_mut(|link| {
+            let Some(actor) = net.actors.get(&link.owner) else { return false };
+            let Some(layout) = net.layouts.get(&actor.class_name) else { return false };
+            // A live mutation supersedes a saved attachment permanently.
+            if layout.get_by_name(&actor.properties, &link.field) != Some(&PropValue::Object(link.previous)) {
+                return false;
+            }
+            let target = guids.get(&link.target).copied().unwrap_or(NetworkGuid::INVALID);
+            if target != link.previous {
+                net.set_actor_property(link.owner, &link.field, PropValue::Object(target));
+                link.previous = target;
+            }
+            true
+        });
+    }
+}
+
+/// AShooterCharacter and APrimalDinoCharacter copy the saved actor's creation
+/// clock in BeginPlay. It is independent of last ally contact and join time.
+/// Fresh pawns keep the spawn path's clock if no saved creation time exists.
+pub(crate) fn seed_upload_time(
+    net: &mut DedicatedNetServer,
+    world: &World,
+    id: ObjectId,
+    guid: NetworkGuid,
+) {
+    let Some(actor) = net.actors.get(&guid) else { return };
+    if actor.class_name != "ShooterCharacter" && net.dino_prevents_upload(guid) != Some(false) {
+        return;
+    }
+    let Some(p) = world.objects().find_property(id, world.names(), "OriginalCreationTime", 0) else {
+        return;
+    };
+    if world.names().resolve(p.ty) != "DoubleProperty" {
+        return;
+    }
+    if let Ok(bytes) = world.objects().property_bytes(&p).try_into() {
+        let time = f64::from_le_bytes(bytes);
+        if time.is_finite() {
+            net.set_actor_property(guid, "UploadEarliestValidTime", PropValue::Double(time));
+        }
+    }
+}
+
 /// Syncs one world object's properties onto a replicated actor using its registered schema.
 pub fn sync_world_object_to_actor(
     net: &mut DedicatedNetServer,
@@ -345,10 +426,8 @@ fn resolve_obj_guid(
     match saved {
         SavedObjRef::Index(idx) => {
             if idx >= 0 {
-                if let Some(oid) = world.objects().resolve_save_index(idx)
-                    && let Some(&guid) = world_to_guid.get(&oid)
-                {
-                    return guid;
+                if let Some(oid) = world.objects().resolve_save_index(idx) {
+                    return world_to_guid.get(&oid).copied().unwrap_or(NetworkGuid::INVALID);
                 }
                 if let Some((_, &guid)) =
                     world_to_guid.iter().find(|(oid, _)| oid.index == idx as u32)

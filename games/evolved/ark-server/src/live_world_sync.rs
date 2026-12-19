@@ -268,7 +268,7 @@ fn is_structure_class(lower: &str) -> bool {
 /// Gameplay and RPC dispatch must use the same saved key, even if one
 /// hydrator filters out more actors. Reserve all saved IDs before filling
 /// holes so an earlier unsaved actor can't take a later actor's ID.
-pub(crate) fn structure_ids(world: &World, ids: &[ObjectId]) -> (HashMap<ObjectId, u32>, HashSet<ObjectId>) {
+pub(crate) fn structure_ids(world: &World, ids: &[ObjectId]) -> (HashMap<ObjectId, u32>, HashMap<ObjectId, ObjectId>) {
     let mut used = HashSet::new();
     let mut paths = HashMap::new();
     let mut aliases = HashMap::new();
@@ -313,7 +313,7 @@ pub(crate) fn structure_ids(world: &World, ids: &[ObjectId]) -> (HashMap<ObjectI
     for (&alias, canonical) in &aliases {
         result.insert(alias, result[canonical]);
     }
-    (result, aliases.into_keys().collect())
+    (result, aliases)
 }
 
 // Stock saves use an ordered array of object references. The wire carries
@@ -694,7 +694,7 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
     let ids: Vec<ObjectId> = world.objects().iter_ids().collect();
     let (structure_ids, aliases) = structure_ids(world, &ids);
     live.structures.save_aliases.clear();
-    for &alias in &aliases {
+    for &alias in aliases.keys() {
         live.structures.save_aliases.entry(structure_ids[&alias]).or_default().push(alias);
     }
     // Status components by outer (dino -> status) for level/imprint reads.
@@ -752,7 +752,7 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
         }
 
         if kind == ObjectKind::Structure || is_structure_class(&lower) {
-            if aliases.contains(&id) { continue; }
+            if aliases.contains_key(&id) { continue; }
             let Some(&sid) = structure_ids.get(&id) else { continue };
             let team = world.objects().get_i32(id, world.names(), "TargetingTeam").unwrap_or(0);
             let hp = world.objects().get_f32(id, world.names(), "Health").unwrap_or(10_000.0);

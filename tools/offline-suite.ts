@@ -13,7 +13,7 @@ import { restoredWeapons } from "./offline-restored-weapons.ts";
 const root = resolve(import.meta.dir,"..");
 const digest = (data:Buffer) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
 const fingerprint = (file:string) => digest(readFileSync(file));
-export const offlineUsage = "openark stock-compare offline <raw.jsonl> --save <world.ark> --physics <content-or-physnav> [--profile <survivor.arkprofile>] [--content <Content-directory>] [--supplement <missing-base-packages>] [--game-ini <Game.ini>]";
+export const offlineUsage = "openark stock-compare offline <raw.jsonl> --save <world.ark> --physics <content-or-physnav> [--profile <survivor.arkprofile>] [--content <Content-directory>] [--supplement <missing-base-packages>] [--game-ini <Game.ini>] [--actor-defaults <actor-defaults.tsv>]";
 
 export function recordedPackets(text:string) {
   const packets:string[] = [];
@@ -60,7 +60,7 @@ export async function compareAll(checks:Record<string,Compare>, capture:string, 
   await Promise.all(Array.from({length:Math.min(slots,queue.length)},worker));
   // Validate in declaration order, regardless of which process finished first.
   const runs:Run[]=[];
-  let adapter:string|undefined, save:string|undefined, profile:string|undefined, gameIni:string|undefined;
+  let adapter:string|undefined, save:string|undefined, profile:string|undefined, gameIni:string|undefined, actorDefaults:string|undefined;
   for (const name of Object.keys(checks)) {
     const run=completed.get(name)!;
     const {report}=run;
@@ -74,10 +74,11 @@ export async function compareAll(checks:Record<string,Compare>, capture:string, 
       adapter = evidence.adapter;
       if (name === "inventory" || name === "world" || name === "restoredWeapons" || name.startsWith("restart-")) {
         if (!evidence.save || !evidence.profile || (save && save !== evidence.save) ||
-            (profile && (profile !== evidence.profile || gameIni !== evidence.gameIni))) throw Error("Different save, survivor or game settings");
+            (profile && (profile !== evidence.profile || gameIni !== evidence.gameIni || actorDefaults !== evidence.actorDefaults))) throw Error("Different save, survivor or game settings");
         save = evidence.save;
         profile = evidence.profile;
         gameIni = evidence.gameIni;
+        actorDefaults = evidence.actorDefaults;
       }
       runs.push(run);
     } catch (err) {
@@ -85,7 +86,7 @@ export async function compareAll(checks:Record<string,Compare>, capture:string, 
     }
   }
   const code = !runs.length || runs.some(r => r.code === 2) ? 2 : runs.some(r => r.code === 1) ? 1 : 0;
-  return {code,adapter,save,profile,gameIni,runs};
+  return {code,adapter,save,profile,gameIni,actorDefaults,runs};
 }
 
 export function decodeRecording(raw:string, content=detectContentDir()) {
@@ -120,7 +121,7 @@ export async function offlineSuite(args:string[], loop?: (path:string)=>void) {
   const opts = new Map<string,string>();
   for (let i=0; i<rest.length; i+=2) {
     const k = rest[i], v = rest[i+1];
-    if (!["--save","--profile","--physics","--content","--supplement","--game-ini"].includes(k) || !v || v.startsWith("--") || opts.has(k))
+    if (!["--save","--profile","--physics","--content","--supplement","--game-ini","--actor-defaults"].includes(k) || !v || v.startsWith("--") || opts.has(k))
       throw Error(offlineUsage);
     opts.set(k,resolve(root,v));
   }

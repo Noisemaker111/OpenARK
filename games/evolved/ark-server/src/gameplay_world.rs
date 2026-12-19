@@ -1022,7 +1022,7 @@ pub struct GameplayWorld {
     pub next_live_structure_id: StructureId,
     /// Saved IDs may overlap the range used for newly placed pieces.
     pub reserved_structure_ids: HashSet<StructureId>,
-    pub structure_aliases: HashSet<ObjectId>,
+    pub structure_aliases: HashMap<ObjectId, ObjectId>,
     pub(crate) structure_bounds: crate::structure_spatial::StructureBounds,
     /// Monotonic counter for newly created tribe IDs (`>= 1_000_000_001`).
     pub next_tribe_id: i32,
@@ -1153,7 +1153,7 @@ impl GameplayWorld {
             next_live_item_id: 100_001,
             next_live_structure_id: 500_001,
             reserved_structure_ids: HashSet::new(),
-            structure_aliases: HashSet::new(),
+            structure_aliases: HashMap::new(),
             structure_bounds: Default::default(),
             next_tribe_id: 1_000_000_001,
             taming_progress: HashMap::new(),
@@ -2087,7 +2087,7 @@ impl GameplayWorld {
                         orphaned_horde_walls.push(id);
                         continue;
                     }
-                    if self.structure_aliases.contains(&id) {
+                    if self.structure_aliases.contains_key(&id) {
                         continue;
                     }
                     let Some(&sid) = structure_ids.get(&id) else { continue };
@@ -2254,12 +2254,20 @@ impl GameplayWorld {
                 }
                 ObjectKind::Character => {
                     // Saved sleeping/offline survivor pawn: track status & inventory container.
-                    let status = CharacterStatus::new(
+                    let saved = resolve_saved_status_component(world, id);
+                    let mut status = CharacterStatus::new(
                         StatusSpeciesDefaults::human_player(),
-                        [0u8; STAT_COUNT],
+                        saved.map(|sid| saved_survivor_points(world, sid)).unwrap_or_default(),
                         false,
                         &self.rules.stat_multipliers,
                     );
+                    if let Some(sid) = saved {
+                        status.extra_character_level = world_small_u32(world, sid, "ExtraCharacterLevel")
+                            .unwrap_or_default().min(u16::MAX as u32) as u16;
+                        status.rescale_all_max_stats(&self.rules.stat_multipliers);
+                        status.set_all_stats_to_max();
+                        apply_survivor_values(&mut status, &saved_survivor_values(world, sid));
+                    }
                     self.statuses.insert(id, status);
                     self.buffs.insert(id, BuffContainer::new());
                     report.status_components_hydrated += 1;
@@ -2429,18 +2437,7 @@ impl GameplayWorld {
         let status_comp_id = resolve_saved_status_component(world, existing_pawn_id);
         // Missing indexed stats stay `NaN`: spawn skips non-finite slots so a
         // partially-saved status component never zeroes the unrecorded stats.
-        let current_status_values = status_comp_id.map(|sid| {
-            let mut values = [f32::NAN; STAT_COUNT];
-            for (i, slot) in values.iter_mut().enumerate() {
-                if let Some(v) = world_indexed_f32(world, sid, "CurrentStatusValues", i as i32)
-                    .or_else(|| world_indexed_f32(world, sid, "ReplicatedCurrentStatusValues", i as i32))
-                    && v.is_finite()
-                {
-                    *slot = v;
-                }
-            }
-            values
-        });
+        let current_status_values = status_comp_id.map(|sid| saved_survivor_values(world, sid));
         let hypo_insulation_saved = status_comp_id
             .and_then(|sid| {
                 world
@@ -2664,7 +2661,8 @@ impl GameplayWorld {
         let xp = profile.and_then(ArkProfile::experience_points).unwrap_or(0.0);
         let level_up_points = profile
             .map(ArkProfile::level_up_points_applied)
-            .unwrap_or([0u8; STAT_COUNT]);
+            .or_else(|| status_comp_id.map(|sid| saved_survivor_points(world, sid)))
+            .unwrap_or_default();
         // Stock Level 1 survivors start with 0 engram points; restored profiles keep their saved EP.
         let total_ep = profile.and_then(ArkProfile::total_engram_points).unwrap_or(0);
         let purchased_ep = profile.and_then(ArkProfile::purchased_engram_points).unwrap_or(0);
@@ -2865,19 +2863,8 @@ impl GameplayWorld {
             status.wild_points = r.level_up_points;
             status.rescale_all_max_stats(&self.rules.stat_multipliers);
             status.set_all_stats_to_max();
-            // UPrimalCharacterStatusComponent::Serialize recomputes maxima with the
-            // current server rates. Carried weight can exceed capacity. Missing
-            // (non-finite) slots keep their freshly calculated value.
             if let Some(saved_values) = &r.current_status_values {
-                for (i, &v) in saved_values.iter().enumerate() {
-                    if v.is_finite() {
-                        status.current_values[i] = if i == ark_gameplay::status::Stat::Weight.index() {
-                            v
-                        } else {
-                            v.min(status.max_values[i])
-                        };
-                    }
-                }
+                apply_survivor_values(&mut status, saved_values);
             }
             hypo_insulation_saved = r.hypo_insulation_saved;
             hyper_insulation_saved = r.hyper_insulation_saved;
@@ -7049,10 +7036,35 @@ fn mark_item_default_durability(item: &mut PrimalItem, class_name: &str) {
     }
 }
 
+fn saved_survivor_points(world: &World, sid: ObjectId) -> [u8; STAT_COUNT] {
+    std::array::from_fn(|i| {
+        world_indexed_byte(world, sid, "NumberOfLevelUpPointsApplied", i as i32).unwrap_or_default()
+    })
+}
+
+fn saved_survivor_values(world: &World, sid: ObjectId) -> [f32; STAT_COUNT] {
+    std::array::from_fn(|i| {
+        world_indexed_f32(world, sid, "CurrentStatusValues", i as i32)
+            .or_else(|| world_indexed_f32(world, sid, "ReplicatedCurrentStatusValues", i as i32))
+            .filter(|v| v.is_finite())
+            .unwrap_or(f32::NAN)
+    })
+}
+
+// Serialize recomputes maxima with the current server rates. Missing slots
+// keep their fresh values, and actual carried weight can exceed capacity.
+fn apply_survivor_values(status: &mut CharacterStatus, values: &[f32; STAT_COUNT]) {
+    for (i, &v) in values.iter().enumerate() {
+        if v.is_finite() {
+            status.current_values[i] = if i == Stat::Weight.index() { v } else { v.min(status.max_values[i]) };
+        }
+    }
+}
+
 fn world_indexed_byte(world: &World, id: ObjectId, prop_name: &str, index: i32) -> Option<u8> {
     let p = world.objects().find_property(id, world.names(), prop_name, index)?;
     let b = world.objects().property_bytes(&p);
-    (b.len() == 1).then_some(b[0])
+    (b.len() == 1).then(|| b[0])
 }
 
 fn world_indexed_f32(world: &World, id: ObjectId, prop_name: &str, index: i32) -> Option<f32> {
@@ -7249,6 +7261,36 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn sleeping_survivor_retains_injuries_points_and_overloaded_weight_without_a_profile() {
+        let mut world = World::new();
+        let pawn = world.spawn_actor("PlayerPawnTest_Male_C", [0.0; 6]);
+        let sid = world.spawn_component(pawn, "PlayerCharacterStatusComponent_BP_C", "PlayerCharacterStatus").unwrap();
+        set_world_bool_prop(&mut world, pawn, "bIsSleeping", true);
+        set_world_f32_prop(&mut world, sid, "CurrentStatusValues", 41.25);
+        for (field, ty, index, value) in [
+            ("NumberOfLevelUpPointsApplied", "ByteProperty", 0, vec![2]),
+            ("CurrentStatusValues", "FloatProperty", 7, 151.5_f32.to_le_bytes().to_vec()),
+            ("ReplicatedCurrentStatusValues", "FloatProperty", 5, 0_f32.to_le_bytes().to_vec()),
+        ] {
+            let name = world.names_mut().intern(field);
+            let ty = world.names_mut().intern(ty);
+            world.objects_mut().set_property(sid, TaggedProp {
+                name, ty, index, size: value.len() as i32, tag: TaggedTag::None, value,
+            });
+        }
+        let mut gp = GameplayWorld::new(ServerRules::default());
+        gp.hydrate_from_world(&mut world, 15.0);
+        let status = &gp.statuses[&pawn];
+        assert_eq!(status.wild_points[0], 2);
+        assert!(status.max_values[0] > 100.0);
+        assert_eq!(status.current_values[0], 41.25);
+        assert_eq!(status.current_values[1], status.max_values[1]);
+        assert_eq!(status.current_values[5], 0.0);
+        assert_eq!(status.current_values[7], 151.5);
+        assert_eq!(status.max_values[7], 100.0);
+    }
 
     #[test]
     fn hydrate_keeps_wild_team_ids_and_classifies_the_tribe_boundary() {

@@ -819,6 +819,16 @@ impl BootedServer {
         network.live.dinos.map_profile =
             crate::rpc_dinos_cluster::MapClusterProfile::for_map(&launch.map_name);
         network.set_class_vpaths(stem_to_vpath);
+        // An isolated stock-observe run can supply resolved Blueprint
+        // defaults for the matching content build and mod set.
+        if let Some(dir) = launch.resolved_config_dir() {
+            let file = dir.join("actor-defaults.tsv");
+            match std::fs::read_to_string(&file) {
+                Ok(data) => network.udp.net.load_actor_defaults(&data)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("{}: {e}", file.display())),
+            }
+        }
         network.restore_item_fields(&world);
         if let Some(content) = &launch.content_dir {
             network.add_saved_package_names(content, &world);
@@ -2244,9 +2254,11 @@ fn resolve_cooked_class_chain(
     if let Some(&cached) = cache.get(&cache_key) {
         return cached;
     }
-    if stem == "primaldinocharacter" {
+    // A resolved AShooterCharacter parent must not fall through to the
+    // generic native actor downgrade and lose the saved survivor's status.
+    if stem == "shootercharacter" || stem == "primaldinocharacter" {
         let info = CookedClassInfo {
-            kind_override: Some(ObjectKind::Dino),
+            kind_override: Some(if stem == "shootercharacter" { ObjectKind::Character } else { ObjectKind::Dino }),
             ..CookedClassInfo::default()
         };
         cache.insert(cache_key, info);
@@ -2944,6 +2956,10 @@ mod tests {
         let vfs = VirtualFs::new();
         let stems = HashMap::new();
         let mut cache = HashMap::new();
+        assert_eq!(
+            resolve_cooked_class_chain(&vfs, &stems, "shootercharacter", None, &mut cache, 0).kind_override,
+            Some(ObjectKind::Character)
+        );
 
         assert_eq!(
             resolve_cooked_class_chain(&vfs, &stems, "primaldinocharacter", None, &mut cache, 0)

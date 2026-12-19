@@ -1,6 +1,6 @@
 import {expect, test} from "bun:test";
 import {analyze} from "./stock-observations.ts";
-import {request, type Observation} from "./stock-observe.ts";
+import {evidenceFiles, request, type Observation} from "./stock-observe.ts";
 
 const run="obs-0123456789ab";
 const plan:Observation={saveHash:"a".repeat(64),mods:["123"],viewers:[[400,100,300]],
@@ -18,6 +18,18 @@ function sample() {
     actors:[{}, {}, {stasis:n===1,controller:n!==1,flight:false,mode:1,pos:dino.pos}]});
   return {source,target,ref,head,frames:[frame(1),frame(2),frame(3)]};
 }
+
+test("the class dump is tied to the observation even though the pawn route is identical",()=>{
+  const withDefaults={...plan,defaults:true};
+  expect(request(run,withDefaults)).toBe(request(run,plan));
+  expect(()=>request(run,{...plan,defaults:1 as unknown as boolean})).toThrow();
+  const files={"parity.jsonl":"a","parity-actors.jsonl":"b"};
+  const full={...files,"actor-defaults.tsv":"c"};
+  expect(evidenceFiles(plan,files)).toEqual(Object.keys(files));
+  expect(evidenceFiles(withDefaults,full)).toEqual(Object.keys(full));
+  expect(()=>evidenceFiles(withDefaults,files)).toThrow();
+  expect(()=>evidenceFiles(plan,full)).toThrow();
+});
 
 test("observation requests preserve the pawn location and reject invalid clone inputs",()=>{
   expect(request(run,plan)).toContain("waypoint 0 100 0");

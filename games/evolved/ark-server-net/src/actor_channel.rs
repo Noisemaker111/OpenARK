@@ -361,6 +361,20 @@ impl ActorChannel {
         let mut bunch_bits = BitWriter::new();
         if is_open {
             spawn.write_to(&mut bunch_bits, pm, cache);
+            // UPackageMapClient::SerializeNewActor writes these three values
+            // into the channel's static buffer before comparing properties.
+            // Keep flags and angular velocity from the archetype. Actors with
+            // no gathered movement must not send a reset to the world origin.
+            if spawn.actor_guid.is_dynamic()
+                && let Some(i) = layout.property_index("ReplicatedMovement")
+                && let Some(PropValue::RepMovement(live)) = live_values.get(i)
+                && *live != Default::default()
+                && let Some(PropValue::RepMovement(shadow)) = self.rep_state.values.get_mut(i)
+            {
+                shadow.location = spawn.location.unwrap_or_default();
+                shadow.rotation = spawn.rotation.unwrap_or_default();
+                shadow.linear_velocity = spawn.velocity.unwrap_or_default();
+            }
         }
 
         let mut prop_bits = BitWriter::new();
@@ -386,7 +400,7 @@ impl ActorChannel {
                 &mut sub_bits,
                 sub.live_values,
                 sub.shadow,
-                eff_flags,
+                ReplicationFlags { dormant_structure: None, ..eff_flags },
                 pm,
                 cache,
             )?;

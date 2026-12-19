@@ -143,6 +143,34 @@ pub struct ReplicationFlags {
     pub net_simulated: bool,
     pub rep_physics: bool,
     pub replay: bool,
+    /// Native NetDormancy > DORM_Awake affects property comparison even
+    /// before a viewer has an open channel. This is not scheduler state.
+    pub dormant_structure: Option<DormantStructure>,
+}
+
+/// Class conditions from APrimalStructureItemContainer and Seating.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DormantStructure {
+    pub requires_power: bool,
+    pub allow_auto_activate: bool,
+    pub has_seats: bool,
+}
+
+impl DormantStructure {
+    // UActorChannel + FRepLayout::CompareProperties_r. These scalar fields
+    // carry the native 0x2000000000000 flag, absent from the small command
+    // flags. The registered layout determines which fields the class has.
+    fn forces(self, name: &str) -> bool {
+        match name {
+            "ReplicatedHealth" | "bIsLocked" | "bIsPinLocked" | "bHasFuel"
+            | "bAdminOnlyAccess" | "DoorOpenState" | "LinkedPlayerID"
+            | "LinkedPlayerName" | "BedName" | "NextAllowedUseTime" => true,
+            "bIsPowered" | "LinkedPowerJunctionStructureID" => self.requires_power,
+            "bAutoActivateWhenNoPower" => self.allow_auto_activate,
+            "SeatedCharacter" => self.has_seats,
+            _ => false,
+        }
+    }
 }
 
 /// Replicated property wire type.
@@ -734,15 +762,18 @@ impl PropValue {
             (Self::NetworkGuid(a), Self::NetworkGuid(b)) => a == b,
             (Self::ItemNetInfo(a), Self::ItemNetInfo(b)) => a == b,
             (Self::RepMovement(a), Self::RepMovement(b)) => {
+                // FRepMovement::operator== (0x142681d80). The serialization
+                // choice for yaw alone is not a change. Pitch becomes
+                // significant when enabled, and roll is never compared.
                 a.simulated_physic_sleep == b.simulated_physic_sleep
                     && a.rep_physics == b.rep_physics
-                    && a.compressed_rotation == b.compressed_rotation
                     && a.compressed_rotation_pitch == b.compressed_rotation_pitch
                     && a.linear_velocity_hq == b.linear_velocity_hq
-                    && Self::Vector(a.location).net_eq(&Self::Vector(b.location))
-                    && Self::Rotator(a.rotation).net_eq(&Self::Rotator(b.rotation))
-                    && Self::Vector(a.linear_velocity).net_eq(&Self::Vector(b.linear_velocity))
-                    && Self::Vector(a.angular_velocity).net_eq(&Self::Vector(b.angular_velocity))
+                    && a.location.dist_sq(b.location) < 1.0
+                    && a.linear_velocity.dist_sq(b.linear_velocity) < 1.0
+                    && a.angular_velocity.dist_sq(b.angular_velocity) < 1.0
+                    && (a.rotation.yaw - b.rotation.yaw).abs() <= 1.25
+                    && (!a.compressed_rotation_pitch || (a.rotation.pitch - b.rotation.pitch).abs() <= 1.25)
             }
             (Self::Struct(a), Self::Struct(b)) | (Self::Array(a), Self::Array(b)) => {
                 a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.net_eq(y))
@@ -1087,6 +1118,12 @@ impl RepLayout {
         values.get(idx)
     }
 
+    /// The decoder reports server field names. ReceiveProperties writes
+    /// Role and RemoteRole into the opposite slots in the client's state.
+    pub(crate) fn received_wire_value<'a>(&self, values: &'a [PropValue], name: &str) -> Option<&'a PropValue> {
+        values.get(self.swapped_index(self.property_index(name)?))
+    }
+
     pub fn default_values(&self) -> Vec<PropValue> {
         self.properties.iter().map(|p| p.ty.default_value()).collect()
     }
@@ -1139,12 +1176,11 @@ impl RepLayout {
             } else {
                 &current[idx]
             };
-            if flags.net_initial || !live_val.net_eq(&shadow.values[idx]) {
-                // On initial replication, skip values that still equal the class default (UE4 CDO delta).
-                if flags.net_initial && live_val.net_eq(&prop.ty.default_value()) {
-                    shadow.values[idx] = live_val.clone();
-                    continue;
-                }
+            // FObjectReplicator::InitWithObject seeds recent properties from
+            // the class default object. Zero and false can be real overrides.
+            if !live_val.net_eq(&shadow.values[idx])
+                || flags.dormant_structure.is_some_and(|structure| structure.forces(&prop.name))
+            {
                 changed.push((prop.handle, idx));
             }
         }
@@ -2454,6 +2490,19 @@ mod tests {
             .unwrap();
         assert_eq!(owner_state[0], PropValue::Byte(2), "owner Role must be AutonomousProxy");
         assert_eq!(owner_state[1], PropValue::Byte(3), "owner RemoteRole must be Authority");
+        assert_eq!(layout.received_wire_value(&owner_state, "Role"), Some(&PropValue::Byte(3)));
+        assert_eq!(layout.received_wire_value(&owner_state, "RemoteRole"), Some(&PropValue::Byte(2)));
+
+        // A lone RemoteRole delta must not report the old authority value.
+        let mut delta = BitWriter::new();
+        let mut changed = live.clone();
+        changed[1] = PropValue::Byte(1);
+        layout.send_properties(&mut delta, &changed, &mut owner_shadow, ReplicationFlags::default(), &mut spm, &cache).unwrap();
+        let mut reader = BitReader::new(delta.as_bytes(), delta.num_bits()).unwrap();
+        let update = layout.receive_properties(&mut reader, &mut owner_state, &mut cpm, &mut cache).unwrap();
+        assert_eq!(update.changed_properties, ["RemoteRole"]);
+        assert_eq!(layout.received_wire_value(&owner_state, &update.changed_properties[0]), Some(&PropValue::Byte(1)));
+        assert_eq!(layout.get_by_name(&owner_state, "RemoteRole"), Some(&PropValue::Byte(3)));
 
         // Non-owning client receives downgraded SimulatedProxy (swapped into Role = 1).
         let mut sim_shadow = RepState::new(&layout);

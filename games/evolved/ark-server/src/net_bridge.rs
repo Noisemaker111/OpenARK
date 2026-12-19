@@ -9,6 +9,7 @@ mod item_data;
 pub(crate) use inventory::order_snapshot;
 mod movement;
 mod package_index;
+mod survivor_status;
 pub use package_index::visit_package_index;
 
 use ark_mods_runtime::vfs::MountedMod;
@@ -4017,6 +4018,7 @@ pub struct NetworkRuntime {
     /// Live `ark-world` `ObjectId` -> replicated `DedicatedNetServer` `NetworkGuid` for nearby
     /// wild/tamed dinos and structures.
     pub world_to_net_guid: HashMap<ObjectId, NetworkGuid>,
+    saved_refs: crate::schema_sync::SavedActorRefs,
     /// Reverse map from replicated actor `NetworkGuid` -> `ark-world` `ObjectId`.
     pub net_guid_to_world: HashMap<NetworkGuid, ObjectId>,
     /// Live `ark-world` `ObjectId` (dino or container structure) -> replicated `UPrimalInventoryComponent` `NetworkGuid`.
@@ -4541,6 +4543,7 @@ impl NetworkRuntime {
                 c
             },
             world_to_net_guid: HashMap::new(),
+            saved_refs: Default::default(),
             net_guid_to_world: HashMap::new(),
             world_to_inv_guid: HashMap::new(),
             inv_guid_to_world: HashMap::new(),
@@ -4879,7 +4882,7 @@ impl NetworkRuntime {
             actor.meta.location = net_loc;
             actor.rotation = net_rot;
         }
-        let rm = RepMovement {
+        let mut rm = RepMovement {
             location: net_loc,
             rotation: net_rot,
             linear_velocity: NetVec3::new(vel[0], vel[1], vel[2]),
@@ -4888,6 +4891,15 @@ impl NetworkRuntime {
             rep_physics: false,
             ..RepMovement::default()
         };
+        if let Some(actor) = self.udp.net.actors.get(&guid)
+            && actor.class_name == "Dino_Character_BP_C"
+            && let Some(PropValue::Byte(packed)) = self.udp.net.layouts[&actor.class_name]
+                .get_by_name(&actor.properties, "ReplicatedMovementMode")
+        {
+            use ark_movement::types::MovementMode;
+            let (mode, _) = MovementMode::unpack_network(*packed);
+            actor.dino_movement_precision(&mut rm, mode == MovementMode::Flying, mode == MovementMode::Swimming);
+        }
         self.udp
             .net
             .set_actor_property(guid, "ReplicatedMovement", PropValue::RepMovement(rm));
@@ -4952,8 +4964,8 @@ impl NetworkRuntime {
                 (velocity, mode.pack_network(0), flying, desired)
             }
         };
-        self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], velocity, [loc[3], loc[4], loc[5]]);
         self.udp.net.set_actor_property(guid, "ReplicatedMovementMode", PropValue::Byte(mode));
+        self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], velocity, [loc[3], loc[4], loc[5]]);
         self.udp.net.set_actor_property(guid, "bIsFlying", PropValue::Bool(flying));
         if let Some(desired) = desired {
             self.udp.net.set_actor_property(
@@ -5820,6 +5832,7 @@ impl NetworkRuntime {
         // Collect candidate dinos & structures near any connected player, sorted by distance.
         // Prioritize tamed dinos first, then sort wild dinos purely by distance so nearby coastal
         // fish (Coel) and beach wildlife are never crowded out by distant inland dinos.
+        let registered_before = self.world_to_net_guid.len();
         let mut dino_candidates: Vec<(bool, f32, ObjectId)> = Vec::new();
         let mut struct_candidates: Vec<(f32, ObjectId)> = Vec::new();
         let mut seen: HashSet<ObjectId> = HashSet::new();
@@ -5880,7 +5893,7 @@ impl NetworkRuntime {
                 } else if is_struct {
                     // Don't respawn a duplicate save record with synthetic defaults
                     // or let it consume a nearby structure's replication slot.
-                    if !gameplay.structure_aliases.contains(&id) {
+                    if !gameplay.structure_aliases.contains_key(&id) {
                         struct_candidates.push((d2, id));
                     }
                 } else if !connected.contains(&id) && !self.world_to_net_guid.contains_key(&id)
@@ -5905,8 +5918,23 @@ impl NetworkRuntime {
                         format!("{class}_{}", id.index), location, rotation) else { continue };
                     let net = &mut self.udp.net;
                     crate::schema_sync::sync_world_object_to_actor(net, world, id, guid, &self.world_to_net_guid);
+                    self.saved_refs.track(net, world, id, guid, &gameplay.structure_aliases);
+                    crate::schema_sync::seed_upload_time(net, world, id, guid);
+                    net.set_actor_property(guid, "Instigator", PropValue::Object(guid));
                     net.set_actor_property(guid, "bIsConnected", PropValue::Bool(false));
                     net.set_actor_property(guid, "bIsSleeping", PropValue::Bool(true));
+                    if let Some(status) = gameplay.statuses.get(&id) {
+                        let weight = status.current_values[ark_gameplay::status::Stat::Weight.index()];
+                        survivor_status::vitals(net, guid, status, weight);
+                        if let Some((sid, name, _)) = find_actor_status_subobject(world, id)
+                            && world.objects().get_bool(sid, world.names(), "bReplicateGlobalStatusValues") != Some(false)
+                            && let Ok(component) = net.attach_subobject(guid, "PrimalCharacterStatusComponent",
+                                self.stock_guids.status_component_class, &name, true)
+                        {
+                            self.world_to_status_guid.insert(id, component);
+                            survivor_status::stats(net, guid, component, status, survivor_status::SurvivorView::Sleeping);
+                        }
+                    }
                     net.set_actor_property(guid, "Role", PropValue::Byte(3));
                     net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
                     net.set_actor_property(guid, "bReplicateMovement", PropValue::Bool(true));
@@ -6015,6 +6043,7 @@ impl NetworkRuntime {
                 // Convert-Once Wave 2 Track B: hydrate baseline dino RepLayout fields from
                 // the authoritative `World` save object first so live/normalized overrides
                 // below (`TargetingTeam`, `bIsSleeping`, torpor, health) always take precedence.
+                self.udp.net.seed_actor_flags(guid, true, true);
                 let _ = crate::schema_sync::sync_dino_and_status_from_world(
                     &mut self.udp.net,
                     world,
@@ -6024,6 +6053,8 @@ impl NetworkRuntime {
                     None,
                     &self.world_to_net_guid,
                 );
+                self.saved_refs.track(&self.udp.net, world, id, guid, &gameplay.structure_aliases);
+                crate::schema_sync::seed_upload_time(&mut self.udp.net, world, id, guid);
                 self.udp.net.set_actor_property(guid, "bHidden", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "bTearOff", PropValue::Bool(false));
                 // A spawned pawn instigates its own actions, independently of its controller.
@@ -6032,12 +6063,6 @@ impl NetworkRuntime {
                 self.udp.net.set_actor_property(guid, "bNoPhysics", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));
                 self.udp.net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
-                self.udp
-                    .net
-                    .set_actor_property(guid, "bReplicateMovement", PropValue::Bool(true));
-                self.udp
-                    .net
-                    .set_actor_property(guid, "bCanBeDamaged", PropValue::Bool(true));
                 self.udp
                     .net
                     .set_actor_property(guid, "WildRandomScale", PropValue::Float(wild_scale));
@@ -6165,6 +6190,7 @@ impl NetworkRuntime {
                 // Convert-Once Track 1 + Wave 2 Track B: overlay cooked structure CDO defaults
                 // and raw `World` save properties first so authoritative live overrides below
                 // always take precedence.
+                self.udp.net.seed_actor_flags(guid, true, false);
                 let _ = crate::schema_sync::sync_structure_with_cdo_defaults(
                     &mut self.udp.net,
                     world,
@@ -6173,12 +6199,10 @@ impl NetworkRuntime {
                     guid,
                     &self.world_to_net_guid,
                 );
+                self.saved_refs.track(&self.udp.net, world, id, guid, &gameplay.structure_aliases);
                 self.udp.net.set_actor_property(guid, "bHidden", PropValue::Bool(false));
                 self.udp.net.set_actor_property(guid, "Role", PropValue::Byte(3));
                 self.udp.net.set_actor_property(guid, "RemoteRole", PropValue::Byte(1));
-                self.udp
-                    .net
-                    .set_actor_property(guid, "bCanBeDamaged", PropValue::Bool(true));
                 self.udp
                     .net
                     .set_actor_property(guid, "bIsFoundation", PropValue::Bool(is_foundation));
@@ -6201,12 +6225,12 @@ impl NetworkRuntime {
                     self.udp.net.set_actor_property(guid, "LinkedStructuresID", PropValue::Array(ids));
                 }
                 if !owner_name.is_empty() {
+                    // NetUpdateTeamAndOwnerName changes the tribe label.
+                    // NetUpdateOriginalOwnerNameAndID manages a separate
+                    // builder identity, already restored by schema sync.
                     self.udp
                         .net
-                        .set_actor_property(guid, "OwnerName", PropValue::Str(owner_name.clone()));
-                    self.udp
-                        .net
-                        .set_actor_property(guid, "OwningPlayerName", PropValue::Str(owner_name));
+                        .set_actor_property(guid, "OwnerName", PropValue::Str(owner_name));
                 }
                 // Stage 145: attach the container structure's stably-named `PrimalInventoryComponent`
                 // subobject (`PrimalInventoryBP_AnvilBench_C1`, `PrimalInventoryBP_Forge_C1`, etc.)
@@ -6286,6 +6310,7 @@ impl NetworkRuntime {
                 })
             })
             .collect();
+        let removed = !to_remove.is_empty();
         for id in to_remove {
             self.always_relevant_world_ids.remove(&id);
             if let Some(guid) = self.world_to_net_guid.remove(&id) {
@@ -6296,6 +6321,9 @@ impl NetworkRuntime {
                 self.inv_guid_to_world.remove(&inv_g);
             }
             self.world_to_move_guid.remove(&id);
+        }
+        if removed || self.world_to_net_guid.len() != registered_before {
+            self.saved_refs.refresh(&mut self.udp.net, &self.world_to_net_guid);
         }
         if spawned_dinos_this_pass > 0 || !unresolved_dino_classes.is_empty() {
             eprintln!(
@@ -6862,8 +6890,7 @@ impl NetworkRuntime {
     }
 
     /// Synchronizes a player's live `UPrimalCharacterStatusComponent` values (all 12 stats,
-    /// max/base/global/current, level, XP), `AShooterCharacter` health/torpor, and
-    /// `UPrimalInventoryComponent::MaxInventoryWeight`.
+    /// max/base/current, level, XP), pawn vitals and inventory capacity.
     pub fn sync_player_status(
         &mut self,
         connection_id: u32,
@@ -6873,164 +6900,22 @@ impl NetworkRuntime {
         let Some(g) = self.player_guids.get(&connection_id).copied() else {
             return;
         };
-        let cur = &status.current_values;
-        let max = &status.max_values;
-        let base_max = &status.base_level_max_values;
-        self.udp.net.set_actor_property(
-            g.character,
-            "ReplicatedCurrentHealth",
-            PropValue::Float(cur[0]),
-        );
-        self.udp.net.set_actor_property(
-            g.character,
-            "ReplicatedMaxHealth",
-            PropValue::Float(max[0]),
-        );
-        self.udp.net.set_actor_property(
-            g.character,
-            "ReplicatedCurrentTorpor",
-            PropValue::Float(cur[2]),
-        );
-        self.udp.net.set_actor_property(
-            g.character,
-            "ReplicatedMaxTorpor",
-            PropValue::Float(max[2]),
-        );
-        // Pawn-level carried weight mirrors status[7] below (stock replicates both).
-        self.udp.net.set_actor_property(
-            g.character,
-            "ReplicatedWeight",
-            PropValue::Float(carried_weight.max(0.0)),
-        );
-        self.udp.net.set_subobject_property(
-            g.character,
-            g.status_component,
-            "BaseCharacterLevel",
-            PropValue::Int32(status.base_character_level),
-        );
-        self.udp.net.set_subobject_property(
-            g.character,
-            g.status_component,
-            "ExtraCharacterLevel",
-            PropValue::UInt16(status.extra_character_level),
-        );
-        self.udp.net.set_subobject_property(
-            g.character,
-            g.status_component,
-            "ReplicatedExperiencePoints",
-            PropValue::Float(status.experience_points),
-        );
-        const MAX_NAMES: [&str; 12] = [
-            "MaxStatusValues",
-            "MaxStatusValues[1]",
-            "MaxStatusValues[2]",
-            "MaxStatusValues[3]",
-            "MaxStatusValues[4]",
-            "MaxStatusValues[5]",
-            "MaxStatusValues[6]",
-            "MaxStatusValues[7]",
-            "MaxStatusValues[8]",
-            "MaxStatusValues[9]",
-            "MaxStatusValues[10]",
-            "MaxStatusValues[11]",
-        ];
-        const GLOBAL_MAX_NAMES: [&str; 12] = [
-            "ReplicatedGlobalMaxStatusValues",
-            "ReplicatedGlobalMaxStatusValues[1]",
-            "ReplicatedGlobalMaxStatusValues[2]",
-            "ReplicatedGlobalMaxStatusValues[3]",
-            "ReplicatedGlobalMaxStatusValues[4]",
-            "ReplicatedGlobalMaxStatusValues[5]",
-            "ReplicatedGlobalMaxStatusValues[6]",
-            "ReplicatedGlobalMaxStatusValues[7]",
-            "ReplicatedGlobalMaxStatusValues[8]",
-            "ReplicatedGlobalMaxStatusValues[9]",
-            "ReplicatedGlobalMaxStatusValues[10]",
-            "ReplicatedGlobalMaxStatusValues[11]",
-        ];
-        const BASE_MAX_NAMES: [&str; 12] = [
-            "ReplicatedBaseLevelMaxStatusValues",
-            "ReplicatedBaseLevelMaxStatusValues[1]",
-            "ReplicatedBaseLevelMaxStatusValues[2]",
-            "ReplicatedBaseLevelMaxStatusValues[3]",
-            "ReplicatedBaseLevelMaxStatusValues[4]",
-            "ReplicatedBaseLevelMaxStatusValues[5]",
-            "ReplicatedBaseLevelMaxStatusValues[6]",
-            "ReplicatedBaseLevelMaxStatusValues[7]",
-            "ReplicatedBaseLevelMaxStatusValues[8]",
-            "ReplicatedBaseLevelMaxStatusValues[9]",
-            "ReplicatedBaseLevelMaxStatusValues[10]",
-            "ReplicatedBaseLevelMaxStatusValues[11]",
-        ];
-        const CUR_NAMES: [&str; 12] = [
-            "ReplicatedCurrentStatusValues",
-            "ReplicatedCurrentStatusValues[1]",
-            "ReplicatedCurrentStatusValues[2]",
-            "ReplicatedCurrentStatusValues[3]",
-            "ReplicatedCurrentStatusValues[4]",
-            "ReplicatedCurrentStatusValues[5]",
-            "ReplicatedCurrentStatusValues[6]",
-            "ReplicatedCurrentStatusValues[7]",
-            "ReplicatedCurrentStatusValues[8]",
-            "ReplicatedCurrentStatusValues[9]",
-            "ReplicatedCurrentStatusValues[10]",
-            "ReplicatedCurrentStatusValues[11]",
-        ];
-        const GLOBAL_CUR_NAMES: [&str; 12] = [
-            "ReplicatedGlobalCurrentStatusValues",
-            "ReplicatedGlobalCurrentStatusValues[1]",
-            "ReplicatedGlobalCurrentStatusValues[2]",
-            "ReplicatedGlobalCurrentStatusValues[3]",
-            "ReplicatedGlobalCurrentStatusValues[4]",
-            "ReplicatedGlobalCurrentStatusValues[5]",
-            "ReplicatedGlobalCurrentStatusValues[6]",
-            "ReplicatedGlobalCurrentStatusValues[7]",
-            "ReplicatedGlobalCurrentStatusValues[8]",
-            "ReplicatedGlobalCurrentStatusValues[9]",
-            "ReplicatedGlobalCurrentStatusValues[10]",
-            "ReplicatedGlobalCurrentStatusValues[11]",
-        ];
-        for idx in 0..12 {
-            // Weight (`idx == 7`) current value is the real carried weight (summed
-            // inventory weight, e.g. `0.01` for a fresh survivor's Specimen Implant),
-            // never max weight and never a hardcoded `0.0`.
-            let cur_val = if idx == 7 { carried_weight.max(0.0) } else { cur[idx] };
-            self.udp.net.set_subobject_property(
-                g.character,
-                g.status_component,
-                MAX_NAMES[idx],
-                PropValue::Float(max[idx]),
-            );
-            self.udp.net.set_subobject_property(
-                g.character,
-                g.status_component,
-                GLOBAL_MAX_NAMES[idx],
-                PropValue::Float(max[idx]),
-            );
-            self.udp.net.set_subobject_property(
-                g.character,
-                g.status_component,
-                BASE_MAX_NAMES[idx],
-                PropValue::Float(base_max[idx]),
-            );
-            self.udp.net.set_subobject_property(
-                g.character,
-                g.status_component,
-                CUR_NAMES[idx],
-                PropValue::Float(cur_val),
-            );
-            self.udp.net.set_subobject_property(
-                g.character,
-                g.status_component,
-                GLOBAL_CUR_NAMES[idx],
-                PropValue::Float(cur_val),
-            );
+        let net = &mut self.udp.net;
+        survivor_status::vitals(net, g.character, status, carried_weight);
+        survivor_status::stats(net, g.character, g.status_component, status,
+            survivor_status::SurvivorView::Connected { carried_weight });
+        for (field, value) in [
+            ("BaseCharacterLevel", PropValue::Int32(status.base_character_level)),
+            ("ExtraCharacterLevel", PropValue::UInt16(status.extra_character_level)),
+            ("ReplicatedExperiencePoints", PropValue::Float(status.experience_points)),
+        ] {
+            net.set_subobject_property(g.character, g.status_component, field, value);
         }
-        self.udp.net.set_subobject_property(
+        net.set_subobject_property(
             g.character,
             g.inventory_component,
             "MaxInventoryWeight",
-            PropValue::Float(max[7].max(100.0)),
+            PropValue::Float(status.max_values[ark_gameplay::status::Stat::Weight.index()].max(100.0)),
         );
     }
 
@@ -9813,12 +9698,20 @@ mod tests {
         let wall_id = world.spawn_actor("Wall_Stone_C", [300.0, 200.0, 98.0, 0.0, 45.0, 0.0]);
         let small_wall_id =
             world.spawn_actor("Thatch_Wall_Small_C", [500.0, 200.0, 98.0, 0.0, 0.0, 0.0]);
+        for id in [wall_id, small_wall_id] {
+            assert!(world.set_prop_str(id, "OwnerName", "Stone Tribe"));
+        }
+        assert!(world.set_prop_str(small_wall_id, "OwningPlayerName", "Builder"));
+        srv.udp.net.load_actor_defaults(
+            "/Game/PrimalEarth/Structures/Stone/Stone_Wall/Wall_Stone.Default__Wall_Stone_C\tbCanBeDamaged\tBoolProperty\tfalse\n"
+        ).unwrap();
         assert_eq!(world.objects().kind_of(wall_id), Some(ObjectKind::Structure));
         assert_eq!(
             world.objects().kind_of(small_wall_id),
             Some(ObjectKind::Structure)
         );
         let mut gp = crate::gameplay_world::GameplayWorld::new(ark_gameplay::ServerRules::default());
+        gp.hydrate_from_world(&mut world, 15.);
         gp.spawn_player_for_connection(
             &mut world,
             1,
@@ -9838,6 +9731,17 @@ mod tests {
             srv.world_to_net_guid.contains_key(&small_wall_id),
             "Thatch_Wall_Small_C must replicate without a VFS archetype index"
         );
+        let prop = |id, name| {
+            let actor = &srv.udp.net.actors[&srv.world_to_net_guid[&id]];
+            srv.udp.net.layouts[&actor.class_name].get_by_name(&actor.properties, name).cloned()
+        };
+        for id in [wall_id, small_wall_id] {
+            assert_eq!(prop(id, "OwnerName"), Some(PropValue::Str("Stone Tribe".into())));
+        }
+        assert_eq!(prop(wall_id, "OwningPlayerName"), Some(PropValue::Str(String::new())));
+        assert_eq!(prop(small_wall_id, "OwningPlayerName"), Some(PropValue::Str("Builder".into())));
+        assert_eq!(prop(wall_id, "bCanBeDamaged"), Some(PropValue::Bool(false)));
+        assert_eq!(prop(small_wall_id, "bCanBeDamaged"), Some(PropValue::Bool(true)));
 
         srv.a2s.stop();
     }
@@ -10240,6 +10144,19 @@ mod tests {
 
         let mut world = World::new();
         let dodo_id = world.spawn_actor("Dodo_Character_BP_C", [100.0, 200.0, 98.0, 0.0, 45.0, 0.0]);
+        srv.udp.net.load_actor_defaults(
+            "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Default__Dodo_Character_BP_C\tbPreventUploading\tBoolProperty\tfalse\n\
+             /Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Default__Dodo_Character_BP_C\tbCanBeDamaged\tBoolProperty\ttrue"
+        ).unwrap();
+        let created = 777756.2869661055_f64;
+        for (field, time) in [("OriginalCreationTime", created), ("LastInAllyRangeTime", created + 90.0)] {
+            let name = world.names_mut().intern(field);
+            let ty = world.names_mut().intern("DoubleProperty");
+            world.objects_mut().set_property(dodo_id, ue_archive::tagged::Property {
+                name, ty, size: 8, index: 0, tag: ue_archive::tagged::Tag::None,
+                value: time.to_le_bytes().to_vec(),
+            });
+        }
         let _dodo_inv = world
             .spawn_component(dodo_id, "PrimalInventoryComponent", "PrimalInventory1")
             .expect("dodo inventory component");
@@ -10318,6 +10235,10 @@ mod tests {
         let dodo_layout = srv.udp.net.layouts.get("Dino_Character_BP_C").unwrap().clone();
         {
             let actor = srv.udp.net.actors.get(&dodo_guid).unwrap();
+            assert_eq!(
+                dodo_layout.get_by_name(&actor.properties, "UploadEarliestValidTime"),
+                Some(&PropValue::Double(created))
+            );
             assert_eq!(
                 dodo_layout.get_by_name(&actor.properties, "TargetingTeam"),
                 Some(&PropValue::Int32(50_007))
