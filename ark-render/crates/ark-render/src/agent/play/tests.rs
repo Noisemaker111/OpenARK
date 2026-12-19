@@ -239,3 +239,206 @@ fn hotbar_names_follow_msvc_template_spelling() {
         assert_eq!(*name, want);
     }
 }
+
+fn sample_item(owner_inv: usize, id1: u32, id2: u32, qty: i32, name: &str, class: &str) -> transfer::ItemSnapshot {
+    transfer::ItemSnapshot {
+        owner_inv,
+        item_id1: id1,
+        item_id2: id2,
+        quantity: qty,
+        display_name: name.into(),
+        class_name: class.into(),
+        object_name: format!("{class}_1"),
+        is_engram: false,
+        is_equipped: false,
+        is_blueprint: false,
+    }
+}
+
+fn sample_box(inv_addr: usize) -> transfer::ContainerMeta {
+    transfer::ContainerMeta {
+        inv_addr,
+        actor_name: "StorageBox_Small_C_12".into(),
+        actor_class: "StorageBox_Small_C".into(),
+        comp_name: "PrimalInventoryBP_StorageBox_Small_C_12".into(),
+        comp_class: "PrimalInventoryBP_StorageBox_Small_C".into(),
+    }
+}
+
+#[test]
+fn transfer_action_parsing_valid_and_invalid() {
+    assert_eq!(parse_action("transfer:list"), ParsedAction::TransferList);
+    assert_eq!(parse_action(" TRANSFER:LIST "), ParsedAction::TransferList);
+
+    assert_eq!(
+        parse_action("deposit:id=111:222,target=StorageBox_Small_C"),
+        ParsedAction::Transfer(TransferSpec {
+            dir: TransferDir::Deposit,
+            selector: transfer::ItemSelector::Id(111, 222),
+            target: "StorageBox_Small_C".into(),
+            qty: None,
+        })
+    );
+    assert_eq!(
+        parse_action("WITHDRAW:ID=333:444,TARGET=StorageBox_Small_C_12,QTY=5"),
+        ParsedAction::Transfer(TransferSpec {
+            dir: TransferDir::Withdraw,
+            selector: transfer::ItemSelector::Id(333, 444),
+            target: "StorageBox_Small_C_12".into(),
+            qty: Some(5),
+        })
+    );
+    assert_eq!(
+        parse_action("deposit:item=Stone Pick, target=StorageBox_Small_C"),
+        ParsedAction::Transfer(TransferSpec {
+            dir: TransferDir::Deposit,
+            selector: transfer::ItemSelector::Name("Stone Pick".into()),
+            target: "StorageBox_Small_C".into(),
+            qty: None,
+        })
+    );
+
+    // Negative parsing controls: every malformed form fails closed with Invalid.
+    for bad in [
+        "deposit",
+        "withdraw",
+        "deposit:",
+        "transfer:drop",
+        "deposit:id=1:2",
+        "deposit:target=StorageBox_Small_C",
+        "deposit:id=1:2,item=Stone,target=StorageBox_Small_C",
+        "deposit:id=0:0,target=StorageBox_Small_C",
+        "deposit:id=123,target=StorageBox_Small_C",
+        "deposit:id=abc:2,target=StorageBox_Small_C",
+        "deposit:id=1:2,target=StorageBox_Small_C,qty=0",
+        "deposit:id=1:2,target=StorageBox_Small_C,qty=-3",
+        "deposit:id=1:2,target=StorageBox_Small_C,qty=abc",
+        "deposit:id=1:2,target=StorageBox_Small_C,foo=bar",
+        "deposit:id=1:2,,target=StorageBox_Small_C",
+        "withdraw:id=1:2,target=StorageBox_Small_C,target=Other_C",
+    ] {
+        assert!(matches!(parse_action(bad), ParsedAction::Invalid(_)), "expected Invalid for {bad:?}, got {:?}", parse_action(bad));
+    }
+}
+
+#[test]
+fn transfer_resolve_deposit_and_withdraw_happy_paths() {
+    let own_addr = 0x1000;
+    let rem_addr = 0x2000;
+    let box_meta = sample_box(rem_addr);
+    let stone = sample_item(own_addr, 101, 202, 10, "Stone", "PrimalItemResource_Stone_C");
+    let mut pick_engram = sample_item(own_addr, 301, 302, 1, "Stone Pick", "PrimalItem_WeaponStonePick_C");
+    pick_engram.is_engram = true;
+    let real_pick = sample_item(own_addr, 401, 402, 1, "Stone Pick", "PrimalItem_WeaponStonePick_C");
+    let remote_wood = sample_item(rem_addr, 501, 502, 7, "Wood", "PrimalItemResource_Wood_C");
+
+    // Deposit full stack by exact ID.
+    let spec = parse_transfer_spec(TransferDir::Deposit, "id=101:202,target=StorageBox_Small_C").unwrap();
+    let res = transfer::resolve_transfer(&spec, own_addr, &[stone.clone()], Some(&box_meta), &[remote_wood.clone()]).unwrap();
+    assert_eq!(res.dir, TransferDir::Deposit);
+    assert_eq!(res.quantity, 10);
+    assert_eq!(res.item.packed_id(), 101u64 | (202u64 << 32));
+    assert_eq!(res.remote_inv_addr, rem_addr);
+    let text = transfer::format_dispatch_text(&res);
+    assert!(text.contains("ServerTransferToRemoteInventory"), "{text}");
+    assert!(text.contains("asynchronous"), "{text}");
+    assert!(!text.contains("confirmed"), "{text}");
+
+    // Deposit by name ignores same-named engram and picks the unique real item.
+    let spec = parse_transfer_spec(TransferDir::Deposit, "item=Stone Pick,target=StorageBox_Small_C_12").unwrap();
+    let res = transfer::resolve_transfer(&spec, own_addr, &[pick_engram, real_pick], Some(&box_meta), &[]).unwrap();
+    assert_eq!((res.item.item_id1, res.item.item_id2), (401, 402));
+
+    // Withdraw partial stack by class name without _C.
+    let spec = parse_transfer_spec(TransferDir::Withdraw, "item=PrimalItemResource_Wood,target=StorageBox_Small,qty=3").unwrap();
+    let res = transfer::resolve_transfer(&spec, own_addr, &[stone], Some(&box_meta), &[remote_wood]).unwrap();
+    assert_eq!(res.dir, TransferDir::Withdraw);
+    assert_eq!(res.quantity, 3);
+    assert_eq!((res.item.item_id1, res.item.item_id2), (501, 502));
+    let text = transfer::format_dispatch_text(&res);
+    assert!(text.contains("ServerTransferFromRemoteInventory"), "{text}");
+    assert!(text.contains("asynchronous"), "{text}");
+}
+
+#[test]
+fn transfer_resolve_rejects_ambiguous_wrong_owner_target_and_bounds() {
+    let own_addr = 0x1000;
+    let rem_addr = 0x2000;
+    let box_meta = sample_box(rem_addr);
+    let stone_a = sample_item(own_addr, 10, 20, 5, "Stone", "PrimalItemResource_Stone_C");
+    let stone_b = sample_item(own_addr, 30, 40, 8, "Stone", "PrimalItemResource_Stone_C");
+    let rem_item = sample_item(rem_addr, 50, 60, 4, "Flint", "PrimalItemResource_Flint_C");
+
+    // 1. Ambiguous item name in source inventory.
+    let spec = parse_transfer_spec(TransferDir::Deposit, "item=Stone,target=StorageBox_Small_C").unwrap();
+    let err = transfer::resolve_transfer(&spec, own_addr, &[stone_a.clone(), stone_b.clone()], Some(&box_meta), &[]).unwrap_err();
+    assert!(err.contains("ambiguous") && err.contains("10:20") && err.contains("30:40"), "{err}");
+
+    // 2. Ambiguous duplicate ID present in both inventories.
+    let dup = sample_item(rem_addr, 10, 20, 5, "Stone", "PrimalItemResource_Stone_C");
+    let spec = parse_transfer_spec(TransferDir::Deposit, "id=10:20,target=StorageBox_Small_C").unwrap();
+    let err = transfer::resolve_transfer(&spec, own_addr, &[stone_a.clone()], Some(&box_meta), &[dup]).unwrap_err();
+    assert!(err.contains("ambiguous"), "{err}");
+
+    // 3. Wrong owner: deposit requested for item that belongs to remote inventory.
+    let spec = parse_transfer_spec(TransferDir::Deposit, "id=50:60,target=StorageBox_Small_C").unwrap();
+    let err = transfer::resolve_transfer(&spec, own_addr, &[stone_a.clone()], Some(&box_meta), &[rem_item.clone()]).unwrap_err();
+    assert!(err.contains("wrong owner"), "{err}");
+
+    // 4. Wrong owner: withdraw requested for item that belongs to own inventory (by name).
+    let spec = parse_transfer_spec(TransferDir::Withdraw, "item=Stone,target=StorageBox_Small_C").unwrap();
+    let err = transfer::resolve_transfer(&spec, own_addr, &[stone_a.clone()], Some(&box_meta), &[rem_item.clone()]).unwrap_err();
+    assert!(err.contains("wrong owner"), "{err}");
+
+    // 5. Wrong owner: item snapshot's owner_inv does not match source inventory.
+    let bad_owner = sample_item(0x9999, 77, 88, 1, "Thatch", "PrimalItemResource_Thatch_C");
+    let spec = parse_transfer_spec(TransferDir::Deposit, "id=77:88,target=StorageBox_Small_C").unwrap();
+    let err = transfer::resolve_transfer(&spec, own_addr, &[bad_owner], Some(&box_meta), &[]).unwrap_err();
+    assert!(err.contains("wrong owner"), "{err}");
+
+    // 6. Wrong target container open.
+    let spec = parse_transfer_spec(TransferDir::Deposit, "id=10:20,target=Campfire_C").unwrap();
+    let err = transfer::resolve_transfer(&spec, own_addr, &[stone_a.clone()], Some(&box_meta), &[]).unwrap_err();
+    assert!(err.contains("target mismatch"), "{err}");
+
+    // 7. No open remote inventory.
+    let spec = parse_transfer_spec(TransferDir::Deposit, "id=10:20,target=StorageBox_Small_C").unwrap();
+    let err = transfer::resolve_transfer(&spec, own_addr, &[stone_a.clone()], None, &[]).unwrap_err();
+    assert!(err.contains("no remote container"), "{err}");
+
+    // 8. Remote inventory aliases own inventory.
+    let aliased = sample_box(own_addr);
+    let err = transfer::resolve_transfer(&spec, own_addr, &[stone_a.clone()], Some(&aliased), &[]).unwrap_err();
+    assert!(err.contains("aliases"), "{err}");
+
+    // 9. Non-transferable items (engram, equipped) rejected by ID.
+    let mut engram = sample_item(own_addr, 70, 71, 1, "Torch", "PrimalItem_WeaponTorch_C");
+    engram.is_engram = true;
+    let spec = parse_transfer_spec(TransferDir::Deposit, "id=70:71,target=StorageBox_Small_C").unwrap();
+    let err = transfer::resolve_transfer(&spec, own_addr, &[engram], Some(&box_meta), &[]).unwrap_err();
+    assert!(err.contains("not transferable") && err.contains("engram"), "{err}");
+
+    let mut equipped = sample_item(own_addr, 72, 73, 1, "Cloth Shirt", "PrimalItemArmor_ClothShirt_C");
+    equipped.is_equipped = true;
+    let spec = parse_transfer_spec(TransferDir::Deposit, "id=72:73,target=StorageBox_Small_C").unwrap();
+    let err = transfer::resolve_transfer(&spec, own_addr, &[equipped], Some(&box_meta), &[]).unwrap_err();
+    assert!(err.contains("not transferable") && err.contains("equipped"), "{err}");
+
+    // 10. Requested quantity exceeds available stack size.
+    let spec = parse_transfer_spec(TransferDir::Deposit, "id=10:20,target=StorageBox_Small_C,qty=6").unwrap();
+    let err = transfer::resolve_transfer(&spec, own_addr, &[stone_a], Some(&box_meta), &[]).unwrap_err();
+    assert!(err.contains("invalid quantity"), "{err}");
+}
+
+#[test]
+fn transfer_list_hides_engrams_and_reports_closed_remote() {
+    let own_addr = 0x1000;
+    let stone = sample_item(own_addr, 10, 20, 5, "Stone", "PrimalItemResource_Stone_C");
+    let mut engram = sample_item(own_addr, 30, 40, 1, "Torch", "PrimalItem_WeaponTorch_C");
+    engram.is_engram = true;
+    let text = transfer::format_transfer_list(&[stone, engram], None, &[]);
+    assert!(text.contains("own: 1 transferable (2 total)"), "{text}");
+    assert!(text.contains("id=10:20"), "{text}");
+    assert!(!text.contains("id=30:40"), "{text}");
+    assert!(text.contains("remote: none"), "{text}");
+}

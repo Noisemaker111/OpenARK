@@ -31,6 +31,8 @@ type ServerLevelUp = unsafe extern "system" fn(*mut c_void, *mut c_void, u8);
 type GetNumLevelUps = unsafe extern "system" fn(*const c_void) -> i32;
 type ApplyEngram = unsafe extern "system" fn(*mut c_void, *mut c_void);
 type UseItem = unsafe extern "system" fn(*mut c_void, *mut c_void, u64);
+type TransferToRemote = unsafe extern "system" fn(*mut c_void, *mut c_void, u64, bool, i32);
+type TransferFromRemote = unsafe extern "system" fn(*mut c_void, *mut c_void, u64, i32, i32, bool);
 type PlayEmote = unsafe extern "system" fn(*mut c_void, u8);
 type FNameToString = unsafe extern "system" fn(*const c_void, *mut FString);
 type FreeFn = unsafe extern "system" fn(*mut c_void);
@@ -61,6 +63,8 @@ const SYM_SERVER_LEVEL_UP: &str = "?ServerRequestLevelUp@AShooterPlayerControlle
 const SYM_GET_NUM_LEVEL_UPS: &str = "?GetNumLevelUpsAvailable@UPrimalCharacterStatusComponent@@QEAAHXZ";
 const SYM_APPLY_ENGRAM: &str = "?ServerRequestApplyEngramPoints@AShooterPlayerState@@QEAAXV?$TSubclassOf@VUPrimalItem@@@@@Z";
 const SYM_USE_ITEM: &str = "?ServerRequestInventoryUseItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z";
+const SYM_TRANSFER_TO_REMOTE: &str = "?ServerTransferToRemoteInventory@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@_NH@Z";
+const SYM_TRANSFER_FROM_REMOTE: &str = "?ServerTransferFromRemoteInventory@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@HH_N@Z";
 const SYM_FNAME_TO_STRING: &str = "?ToString@FName@@QEBAXAEAVFString@@@Z";
 const SYM_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
 const SYM_GENGINE: &str = "?GEngine@@3PEAVUEngine@@EA";
@@ -115,6 +119,8 @@ struct Fns {
     get_num_level_ups: Option<GetNumLevelUps>,
     apply_engram: Option<ApplyEngram>,
     use_item: Option<UseItem>,
+    transfer_to_remote: Option<TransferToRemote>,
+    transfer_from_remote: Option<TransferFromRemote>,
     fname_to_string: Option<FNameToString>,
     free: Option<FreeFn>,
     hotbar: [Option<PlayerInput>; 10],
@@ -143,6 +149,8 @@ fn fns() -> Option<&'static Fns> {
             get_num_level_ups: at(SYM_GET_NUM_LEVEL_UPS).and_then(GameFn::from_addr).map(GameFn::as_fn),
             apply_engram: at(SYM_APPLY_ENGRAM).and_then(GameFn::from_addr).map(GameFn::as_fn),
             use_item: at(SYM_USE_ITEM).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            transfer_to_remote: at(SYM_TRANSFER_TO_REMOTE).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            transfer_from_remote: at(SYM_TRANSFER_FROM_REMOTE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             fname_to_string: at(SYM_FNAME_TO_STRING).and_then(GameFn::from_addr).map(GameFn::as_fn),
             free: at(SYM_FREE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             hotbar: SYMS_USE_SLOT.map(|name| at(name).and_then(GameFn::from_addr).map(GameFn::as_fn)),
@@ -420,11 +428,20 @@ enum ParsedAction {
     Jump,
     Use,
     AccessInventory,
+    TransferList,
+    Transfer(TransferSpec),
+    Invalid(String),
     Unknown,
 }
 
+fn strip_prefix_ascii_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    (s.len() >= prefix.len() && s.is_char_boundary(prefix.len()) && s[..prefix.len()].eq_ignore_ascii_case(prefix))
+        .then(|| &s[prefix.len()..])
+}
+
 fn parse_action(raw: &str) -> ParsedAction {
-    let name = raw.trim().to_ascii_lowercase();
+    let trimmed = raw.trim();
+    let name = trimmed.to_ascii_lowercase();
     match name.as_str() {
         "fire" => ParsedAction::Fire,
         "reload" => ParsedAction::Reload,
@@ -435,6 +452,10 @@ fn parse_action(raw: &str) -> ParsedAction {
         "jump" => ParsedAction::Jump,
         "use" | "pickup" => ParsedAction::Use,
         "access-inventory" | "access_inventory" => ParsedAction::AccessInventory,
+        "transfer:list" => ParsedAction::TransferList,
+        "deposit" | "withdraw" => ParsedAction::Invalid(format!(
+            "{name} requires parameters: {name}:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>]"
+        )),
         _ => {
             if let Some(n) = name.strip_prefix("hotbar:") {
                 return n.parse::<u8>().ok().filter(|v| *v <= 9).map_or(ParsedAction::Unknown, ParsedAction::Hotbar);
@@ -445,12 +466,27 @@ fn parse_action(raw: &str) -> ParsedAction {
             if let Some(n) = name.strip_prefix("emote:") {
                 return n.parse::<u8>().map_or(ParsedAction::Unknown, ParsedAction::Emote);
             }
+            if let Some(rest) = strip_prefix_ascii_ci(trimmed, "deposit:") {
+                return match parse_transfer_spec(TransferDir::Deposit, rest) {
+                    Ok(spec) => ParsedAction::Transfer(spec),
+                    Err(msg) => ParsedAction::Invalid(msg),
+                };
+            }
+            if let Some(rest) = strip_prefix_ascii_ci(trimmed, "withdraw:") {
+                return match parse_transfer_spec(TransferDir::Withdraw, rest) {
+                    Ok(spec) => ParsedAction::Transfer(spec),
+                    Err(msg) => ParsedAction::Invalid(msg),
+                };
+            }
+            if let Some(sub) = strip_prefix_ascii_ci(trimmed, "transfer:") {
+                return ParsedAction::Invalid(format!("unknown transfer subcommand {sub:?}; expected transfer:list"));
+            }
             ParsedAction::Unknown
         }
     }
 }
 
-const KNOWN_ACTIONS: &str = "jump, use, pickup, access-inventory, fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, inventory, wheel:<commands|ammo|tame>[:<n>]";
+const KNOWN_ACTIONS: &str = "jump, use, pickup, access-inventory, transfer:list, deposit:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], withdraw:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, inventory, wheel:<commands|ammo|tame>[:<n>]";
 
 fn filter_engrams(rows: &[EngramRow], learnable_only: bool) -> Vec<EngramRow> {
     rows.iter().filter(|r| !learnable_only || r.learnable).cloned().collect()
@@ -980,6 +1016,9 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
                 AgentResponse::err("TryAccessInventory returned false")
             }
         }
+        ParsedAction::TransferList => list_transferable(f, pc),
+        ParsedAction::Transfer(spec) => execute_transfer(f, pc, &spec),
+        ParsedAction::Invalid(msg) => AgentResponse::err(msg),
         ParsedAction::Unknown => AgentResponse::err(format!("unknown action {name:?}; known actions: {KNOWN_ACTIONS}")),
     }
 }
@@ -1193,7 +1232,11 @@ pub fn live_facts(pc: *mut c_void) -> LiveFacts {
 }
 
 mod consume;
+mod transfer;
 use consume::{suicide, use_consumable};
+use transfer::{
+    execute_transfer, list_transferable, parse_transfer_spec, TransferDir, TransferSpec,
+};
 
 #[cfg(test)]
 mod tests;

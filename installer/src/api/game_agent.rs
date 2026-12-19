@@ -831,7 +831,7 @@ impl Command for Action {
     type Args = ActionArgs;
     type Output = AgentResponse;
     const NAME: &'static str = "game action";
-    const SUMMARY: &'static str = "Named player action: use, reload, fire, inventory, pickup, eat, drink, hotbar:<0-9>, ...";
+    const SUMMARY: &'static str = "Named player action: use, access-inventory, transfer:list, deposit:..., withdraw:..., reload, fire, inventory, pickup, eat, drink, hotbar:<0-9>, ...";
     const ARGS: &'static [Arg] = &[Arg::positional("name", "Action name (see `game state` help in the payload error)"), PID_ARG, TIMEOUT_ARG];
     fn run(ctx: &Ctx, a: ActionArgs) -> Result<AgentResponse, String> {
         let name = non_empty("Action name", &a.name)?;
