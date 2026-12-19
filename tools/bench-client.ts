@@ -143,8 +143,20 @@ function sampleProc(exe: string): ProcSample | null {
   return m ? { cpuS: Number(m[1]), wsMiB: Number(m[2]) } : null;
 }
 
+/** Builds OpenARK.exe into this checkout's accept target once (rig `up` requires it even for the stock leg). */
+function ensureOpenarkExe(): void {
+  const exe = join(ROOT, "target", "accept", "cargo", "fast", "ark-patcher.exe");
+  if (existsSync(exe)) return;
+  const cargo = join(process.env.USERPROFILE ?? "", ".cargo", "bin", "cargo.exe");
+  const r = spawnSync(existsSync(cargo) ? cargo : "cargo.exe",
+    ["build", "-q", "--profile", "fast", "--bin", "ark-patcher", "--target-dir", join(ROOT, "target", "accept", "cargo")],
+    { cwd: join(ROOT, "installer"), encoding: "utf8", timeout: 600000, shell: false });
+  if (r.status !== 0) throw new Error(`ark-patcher build failed (exit ${r.status}): ${String(r.stderr ?? "").slice(-500)}`);
+}
+
 function stageVariant(info: SlotInfo, variant: VariantName, ref?: string): void {
   sh(["down", "--keep"], { capture: true });
+  ensureOpenarkExe();
   if (variant === "stock") {
     // True stock: no loader, no payload in the slot's Win64 at all.
     for (const f of ["d3d11.dll", "ark_payload.dll", "ark_payload.pdb", "ark_symbols.bin"]) {
