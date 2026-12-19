@@ -506,6 +506,8 @@ fn stage_152c_coel_status_knockout_and_taming_sync_on_wire() {
             .get(id)
             .unwrap_or_else(|| panic!("dino {:?} status subobject missing", id));
         let actor = srv.udp.net.actors.get(&dino_guid).expect("dino actor");
+        let layout = srv.udp.net.layouts.get(&actor.class_name).unwrap();
+        assert_eq!(layout.get_by_name(&actor.properties, "Instigator"), Some(&PropValue::Object(dino_guid)));
         let sub = actor
             .subobjects
             .iter()

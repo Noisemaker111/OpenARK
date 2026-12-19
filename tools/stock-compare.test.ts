@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareEvidence, inspectTrace, main, prefix, repeatGaps, reviewEvidence, serverReceipt } from "./stock-compare.ts";
+import { alignmentEvidence, compareEvidence, inspectTrace, main, parseClockShifts, prefix, startingStateGap, repeatGaps, reviewEvidence, serverReceipt } from "./stock-compare.ts";
 
 test("review preserves actor changes and duplicate occurrences even with equal totals", () => {
   const trace = inspectTrace(session([1]));
@@ -120,9 +120,14 @@ test("stock repeat requires independent raw traffic bound to matching starting s
   const trace = (hex:string,t_ms:number) => inspectTrace(JSON.stringify({kind:"datagram",dir:"C2S",hex,t_ms})+"\n"+session([1]));
   const a=trace("01",0), b=trace("02",1);
   const x="a".repeat(64), y="b".repeat(64);
-  const first={captureSha256:x,saveSha256:x,configSha256:x,buildSha256:x,scenarioSha256:x};
+  const first={captureSha256:x,bundleSha256:x,saveSha256:x,configSha256:x,buildSha256:x,scenarioSha256:x};
   const second={...first,captureSha256:y};
   expect(repeatGaps(a,b,[first,second],[x,y])).toEqual([]);
+  expect(startingStateGap(x,first,x)).toBeUndefined();
+  expect(startingStateGap(y,first,x)).toContain("another capture");
+  expect(startingStateGap(x,first,y)).toContain("different");
+  expect(startingStateGap(x,{captureSha256:x},x)).toContain("unverified");
+  expect(repeatGaps(a,b,[first,{...second,bundleSha256:y}],[x,y])).toContain("different starting save, profiles or tribes");
   expect(repeatGaps(a,trace("01",4),[first,second],[x,y])).toContain("same packet stream supplied twice");
   expect(repeatGaps(a,b,[first,{...second,saveSha256:y}],[x,y])).toContain("missing or different saveSha256");
   expect(repeatGaps(a,b,[first,second],[x,x])).toContain("capture hash does not match fixture");
@@ -135,4 +140,57 @@ test("startup counts only RPCs before the first opposing RPC", () => {
     firstRequest:"rpc2",firstReply:"rpc0",requestsBeforeReply:0,repliesBeforeRequest:2,
   });
   expect(() => main(["--stock","a","--repeat","b","--clone","save"])).toThrow();
+});
+
+test("movement decisions and gaps stay separate from incoming RPC receipts", () => {
+  const move = (sim_t:number) => JSON.stringify({sim_t, dir:"in",kind:"rpc",peer:"a",name:"Move::ServerMoveDual"});
+  const log = [move(1), JSON.stringify({dir:"event",kind:"move_decision",name:"burst_spike"}), move(3.15)].join("\n");
+  expect(serverReceipt(log,inspectTrace(session([1])))).toMatchObject({
+    received:2, movement:{longestMoveGapMs:2150,decisions:{burst_spike:1}},
+  });
+});
+
+test("coverage attributes missing fields only to matched unambiguous actors", () => {
+  const actor = (guid:number,id:number,fields:object) => [
+    {kind:"spawn",guid}, {kind:"props",guid,props:{DinoID1:id,DinoID2:2,...fields}},
+  ].map(e=>JSON.stringify({t_ms:1,dir:"S2C",class:"Animal",...e})).join("\n");
+  const stock=inspectTrace([actor(2,1,{Intent:1}),actor(4,2,{OnlyStock:1}),actor(6,3,{Ambiguous:1})].join("\n"));
+  const rust=inspectTrace([actor(20,1,{}),actor(22,3,{}),actor(24,3,{})].join("\n"));
+  const r=compareEvidence(stock,rust,[]).replication;
+  expect(r).toMatchObject({matched:1,ambiguous:1,stockOnly:1,rustOnly:0});
+  expect(r.fields).toEqual([{field:"Intent",expected:1,missing:1,classes:1,sample:"Animal#dino(1,2)"}]);
+});
+
+test("compare full level paths before visibility, retaining wrong and missing words", () => {
+  const mesh = (guid:number,level:string,words:number[]) => [
+    {kind:"subobject",detail:";object_path=/Game/Maps/"+level+"."+level+".PersistentLevel.Foliage.Mesh_1"},
+    {kind:"props",props:Object.fromEntries(words.map((v,i)=>["InstancesVisibility["+i+"]",v]))},
+  ].map(e=>JSON.stringify({t_ms:1,dir:"S2C",class:"Mesh",guid,...e})).join("\n");
+  const stock=inspectTrace([mesh(3,"A",[1,2]),mesh(5,"B",[1]),mesh(7,"C",[3])].join("\n"));
+  const rust=inspectTrace([mesh(13,"b",[1]),mesh(15,"a",[1]),mesh(17,"C",[])].join("\n"));
+  const r=compareEvidence(stock,rust,[]).replication.staticObjects;
+  expect(r).toMatchObject({paired:3,masksEqual:1,masksDifferent:1,masksMissing:1});
+  expect(r.examples).toHaveLength(2);
+});
+
+test("replay shifts preserve request numbers and exclude pre-clock waits", () => {
+  const log = "replay-ready Ack elapsed_us=400000\r\nreplay-clock request=26 name=Read shift_us=1483243\r\n";
+  expect(parseClockShifts(log)).toEqual([{request:26,name:"Read",shiftUs:1483243}]);
+  expect(()=>parseClockShifts("replay-clock broken")).toThrow("Malformed");
+});
+
+test("world clock observations retain zero, input position and missing evidence", () => {
+  const sample = (NetworkTime:number) => JSON.stringify({dir:"S2C",kind:"props",class:"ShooterGameState",props:{NetworkTime}});
+  const request = JSON.stringify({dir:"C2S",kind:"rpc",name:"Start",t_ms:3});
+  const r = alignmentEvidence([request,sample(20),sample(30)].join("\n"),sample(0),0);
+  expect(r.worldClock.stock?.inputs).toBe(1);
+  expect(r.worldClock.rustMinusStockSeconds).toBe(-20);
+  expect(alignmentEvidence(request,sample(1),0).worldClock.rustMinusStockSeconds).toBeNull();
+});
+
+test("a dropped repeated request cannot move a later timestamp into the common prefix", () => {
+  const events = (times:number[])=>times.map(t_ms=>JSON.stringify({dir:"C2S",kind:"rpc",name:"Move",t_ms})).join("\n");
+  const {clock} = alignmentEvidence(events([0,10,20,30]),events([0,10,30]),2);
+  expect(clock.timing.pairCount).toBe(2);
+  expect(clock.timing.durationDiffMs).toBe(0);
 });

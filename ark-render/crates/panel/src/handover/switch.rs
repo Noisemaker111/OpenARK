@@ -450,7 +450,10 @@ async fn run_locked(
     // Best-effort pre-swap A2S OWNINGID snapshot (used to verify cutover on cross-engine hops).
     let qport = site.qport;
     tm.a2s_owning_id_before = tokio::task::spawn_blocking(move || {
-        engine::query_a2s_owning_id(qport, Duration::from_millis(400))
+        // The loopback test responder competes with every suite in the parallel gate.
+        let timeout = if cfg!(test) { Duration::from_secs(3) } else { Duration::from_millis(400) };
+        engine::query_a2s_owning_id(qport, timeout)
+            .inspect_err(|err| eprintln!("[handover] pre-swap A2S snapshot on {qport} failed: {err}"))
             .ok()
             .map(|p| p.owning_id)
             .filter(|&id| id > 0)

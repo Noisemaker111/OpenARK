@@ -15,7 +15,7 @@ pub mod diag;
 pub mod foliage_visibility;
 pub mod gameplay_world;
 pub mod gamestate_config;
-pub mod item_cdo;
+pub use ark_package::item_cdo;
 pub mod live_world_sync;
 pub mod mounted_movement;
 pub mod mount_rules;
