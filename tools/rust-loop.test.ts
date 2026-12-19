@@ -6,7 +6,7 @@ import {
   type LoopState,
   canonicalMapName,
   cmdServe,
-  copySaveIsolated,
+  copySaveIsolated, saveFingerprint,
   stageFreshSave,
   copyServerExeForRun,
   defaultSavePath,
@@ -266,6 +266,10 @@ describe("isolated save copy", () => {
       writeFileSync(join(src,"player.arkprofile"),"one");
       const second = stageFreshSave(save,root);
       expect(second.fixture.files).toBe(2);
+      expect(saveFingerprint(save)).toEqual(second.fixture);
+      writeFileSync(join(src,"group.ARKTRIBE"),"tribe");
+      expect(saveFingerprint(save)).toEqual(stageFreshSave(save,root).fixture);
+      expect(saveFingerprint(save)).not.toEqual(second.fixture);
       writeFileSync(join(src,"player.arkprofile"),"two");
       expect(stageFreshSave(save,root).fixture.sha256).not.toBe(second.fixture.sha256);
       expect(readFileSync(join(root,"stale.arkprofile"),"utf8")).toBe("old");

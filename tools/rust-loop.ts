@@ -388,28 +388,32 @@ export function copySaveIsolated(srcArk: string, destDir: string): CopyResult {
   if (!existsSync(src)) throw new Error(`save not found: ${src}`);
   mkdirSync(dest, { recursive: true });
   const copied: string[] = [];
-  const saveDest = join(dest, basename(src));
-  copyFileSync(src, saveDest);
-  copied.push(saveDest);
-  for (const name of readdirSync(dirname(src))) {
-    const lower = name.toLowerCase();
-    if (lower.endsWith(".arkprofile") || lower.endsWith(".arktribe")) {
-      const to = join(dest, name);
-      copyFileSync(join(dirname(src), name), to);
-      copied.push(to);
-    }
+  for (const file of saveFiles(src)) {
+    const to = join(dest,basename(file));
+    copyFileSync(file,to);
+    copied.push(to);
   }
-  return { saveDest, copied };
+  return { saveDest: copied[0]!, copied };
 }
 
-// Keep unrelated profiles from previous boots out of a recorded comparison.
-export function stageFreshSave(src: string, dir: string) {
-  const staged = copySaveIsolated(src, mkdtempSync(join(dir,"fixture-")));
+function saveFiles(src:string) {
+  return [src,...readdirSync(dirname(src)).filter(name=>/\.ark(profile|tribe)$/i.test(name))
+    .map(name=>join(dirname(src),name))];
+}
+
+// Hash the same file set for the untouched reference and the staged clone.
+export function saveFingerprint(src:string) {
+  const files = saveFiles(resolve(src)).sort();
   const digest = new Bun.CryptoHasher("sha256");
-  for (const file of [...staged.copied].sort()) {
+  for (const file of files) {
     digest.update(JSON.stringify([basename(file),new Bun.CryptoHasher("sha256").update(readFileSync(file)).digest("hex")]));
   }
-  return {save:staged.saveDest, fixture:{sha256:digest.digest("hex"),files:staged.copied.length}};
+  return {sha256:digest.digest("hex"),files:files.length};
+}
+
+export function stageFreshSave(src: string, dir: string) {
+  const staged = copySaveIsolated(src, mkdtempSync(join(dir,"fixture-")));
+  return {save:staged.saveDest, fixture:saveFingerprint(staged.saveDest)};
 }
 
 export function defaultSavePath(root: string, map: string): string {
