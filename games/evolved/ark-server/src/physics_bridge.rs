@@ -461,7 +461,8 @@ impl CollisionQuery for PhysicsWorld {
 /// Cache format magic / version fed into the fingerprint (`OPENARK_PHYSNAV_CACHE_V1`).
 pub const PHYSNAV_CACHE_MAGIC: &[u8] = b"OPENARK_PHYSNAV_CACHE_V1";
 /// On-disk physnav cache format version.
-pub const PHYSNAV_CACHE_VERSION: u32 = 1;
+// Version 1 discarded all but one component per foliage type.
+pub const PHYSNAV_CACHE_VERSION: u32 = 2;
 /// Environment variable disabling the physnav disk cache when set to `1`.
 pub const NO_PHYSICS_CACHE_ENV: &str = "OPENARK_NO_PHYSICS_CACHE";
 /// Environment variable overriding the physnav cache directory.
@@ -823,7 +824,8 @@ pub fn encode_physnav_cache(
         w.str(&b.sublevel_name);
         w.bytes(&b.package_guid);
         w.str(&b.actor_name);
-        let mut pairs: Vec<(&String, &String)> = b.type_to_component.iter().collect();
+        let mut pairs: Vec<(&String, &String)> = b.type_to_component.iter()
+            .flat_map(|(k, names)| names.iter().map(move |name| (k, name))).collect();
         pairs.sort();
         w.u64(pairs.len() as u64);
         for (k, v) in pairs {
@@ -905,7 +907,7 @@ pub fn decode_physnav_cache(bytes: &[u8]) -> Result<CachedPhysNav, String> {
         for _ in 0..nm {
             let k = r.str()?;
             let v = r.str()?;
-            type_to_component.insert(k, v);
+            type_to_component.entry(k).or_insert_with(std::collections::BTreeSet::new).insert(v);
         }
         let centroid = r.opt_pos()?;
         umap_foliage_bindings.push(crate::foliage_visibility::UmapFoliageActorBinding {

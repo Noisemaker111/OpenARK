@@ -788,9 +788,14 @@ impl BootedServer {
         network.live.dinos.map_profile =
             crate::rpc_dinos_cluster::MapClusterProfile::for_map(&launch.map_name);
         network.set_class_vpaths(stem_to_vpath);
-        if !umap_foliage_bindings.is_empty() {
+        if !umap_foliage_bindings.is_empty() || launch.content_dir.is_some() {
             let saved_foliage =
                 crate::foliage_visibility::parse_saved_foliage_visibility(&world);
+            if let Some(content) = &launch.content_dir {
+                crate::foliage_visibility::fill_missing_bindings(
+                    content, &launch.map_name, &saved_foliage, &mut umap_foliage_bindings,
+                );
+            }
             let resolved_foliage = crate::foliage_visibility::resolve_foliage_visibility_actors(
                 &saved_foliage,
                 &umap_foliage_bindings,

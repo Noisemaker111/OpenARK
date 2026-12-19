@@ -4,7 +4,7 @@
 //! corrupt/truncated files fall back gracefully (no panic), and atomic save overwrites
 //! an existing cache file cleanly (Windows rename semantics).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -121,8 +121,8 @@ fn sample_world() -> (
         ("Palm_02".to_string(), [-40.5, 0.25, 900.0]),
     ];
     let mut type_to_component = HashMap::new();
-    type_to_component.insert("ztree_type".to_string(), "Comp_Z".to_string());
-    type_to_component.insert("arock_type".to_string(), "Comp_A".to_string());
+    type_to_component.insert("ztree_type".to_string(), BTreeSet::from(["Comp_Z".to_string(), "Comp_Y".to_string()]));
+    type_to_component.insert("arock_type".to_string(), BTreeSet::from(["Comp_A".to_string()]));
     let bindings = vec![UmapFoliageActorBinding {
         package_vpath: "/Game/Maps/TestSubMaps/A1_Near".to_string(),
         sublevel_name: "A1_Near".to_string(),
