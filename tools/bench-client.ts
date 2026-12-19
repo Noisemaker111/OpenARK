@@ -1,8 +1,11 @@
 #!/usr/bin/env bun
-// Client benchmark CLI: stock (no payload) vs a base payload ref vs now, same rig slot,
-// same map, same timed in-world segment. External process sampling (CPU seconds, working
-// set) covers every variant; payload variants additionally yield sampler function shares,
-// heartbeat GT/RT/GPU medians and hitch counts from the diag delta this run produced.
+// Client benchmark CLI: stock vs a base payload ref vs now, same rig slot, same map,
+// same timed in-world segment. "stock" is opts-off on the now payload (ARK_ALL_OPTS=0 +
+// ARK_BENCH_NO_FIND_PKG=1): a thin Tiny slot cannot launch payload-less because its
+// content arrives through the streaming VFS, so the boot-required streaming path stays
+// in every leg and only the optional perf patches toggle. External process sampling
+// (CPU seconds, working set) covers every variant identically; diag sampler function
+// shares, heartbeat GT/RT/GPU medians and hitch counts come from each run's diag delta.
 //
 // Usage:
 //   bun tools/bench-client.ts [--map TheIsland] [--seconds 15]
@@ -11,7 +14,7 @@
 // Defaults: base = the commit before the streamfix integration branch, now = its HEAD.
 // Results: target/bench-client/<stamp>.json (one file per invocation) + printed table.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -125,10 +128,9 @@ interface SlotInfo { slot: string; win64: string; diag: string; exe: string }
 
 function slotPaths(slot: string): SlotInfo {
   const { out } = sh(["paths", "--slot", slot], { capture: true });
-  const line = out.split("\n").find((l) => l.includes(slot)) ?? out;
-  const root = (line.match(/[A-Za-z]:\\[^\s]+/) ?? [])[0] ?? join(process.env.LOCALAPPDATA ?? "", "OpenARK-accept", slot, "ARK (Stream)");
-  const win64 = join(root.replace(/^.*?ARK \(Stream\)/, (m) => m), "ShooterGame", "Binaries", "Win64");
-  return { slot, win64, diag: join(win64, "ark-render-diag.jsonl"), exe: join(win64, "ShooterGame.exe") };
+  const arr = JSON.parse(out.slice(out.indexOf("["), out.lastIndexOf("]") + 1)) as Array<Record<string, string>>;
+  const row = arr.find((r) => r.slot === slot) ?? arr[0]!;
+  return { slot, win64: row.win64!, diag: row.diag!, exe: join(row.win64!, "ShooterGame.exe") };
 }
 
 interface ProcSample { cpuS: number; wsMiB: number }
@@ -189,27 +191,16 @@ function ensureLoaderStaged(info: SlotInfo, ref?: string): void {
 function stageVariant(info: SlotInfo, variant: VariantName, ref?: string): void {
   sh(["down", "--keep"], { capture: true });
   ensureOpenarkExe();
-  // Undo a previous stock leg first: payload cache dir renamed aside (see below).
-  const cacheDir = join(info.win64, "ark-payload");
-  const cacheBak = join(info.win64, "ark-payload.stock-bak");
-  if (!existsSync(cacheDir) && existsSync(cacheBak)) renameSync(cacheBak, cacheDir);
-  if (variant === "stock") {
-    // True stock gameplay: Tiny readiness needs the loader + symbols present, but the
-    // payload cache moved aside means the loader activates nothing (payload_none path).
-    // Install once so loader/symbols exist, then hide every payload copy.
-    const inst = sh(["install", "--ref", ref ?? "6518c0fb"], { timeoutS: 1200, capture: true });
-    if (inst.code !== 0) throw new Error(`rig install (for stock staging) failed (exit ${inst.code}): ${inst.out.slice(-600)}`);
-    sh(["down", "--keep"], { capture: true });
-    ensureLoaderStaged(info, ref ?? "6518c0fb");
-    const dll = join(info.win64, "ark_payload.dll");
-    if (existsSync(dll)) unlinkSync(dll);
-    if (existsSync(cacheDir)) renameSync(cacheDir, cacheBak);
-    console.log(`[bench] stock: payload cache hidden, loader inert`);
-    return;
-  }
-  const r = sh(["install", "--ref", ref!], { timeoutS: 1200 });
-  if (r.code !== 0) throw new Error(`rig install --ref ${ref} failed (exit ${r.code})`);
-  ensureLoaderStaged(info, ref);
+  // Every leg stages a payload: a thin Tiny slot cannot launch payload-less (its content
+  // arrives through the streaming VFS). "stock" therefore means the now payload with ALL
+  // optional perf opts off (ARK_ALL_OPTS=0) plus ARK_BENCH_NO_FIND_PKG=1 at launch —
+  // labelled opts-off everywhere it is reported, never passed off as payload-free stock.
+  const stageRef = variant === "stock" ? (ref ?? "0d5b6083") : ref!;
+  const r = sh(["install", "--ref", stageRef], { timeoutS: 1200, capture: variant === "stock" });
+  if (r.code !== 0) throw new Error(`rig install --ref ${stageRef} failed (exit ${r.code}): ${r.out.slice(-600)}`);
+  sh(["down", "--keep"], { capture: true });
+  ensureLoaderStaged(info, stageRef);
+  if (variant === "stock") console.log(`[bench] stock leg: opts-off (ARK_ALL_OPTS=0) on payload from ${stageRef.slice(0, 12)}`);
 }
 
 async function runVariant(info: SlotInfo, variant: VariantName, ref: string | undefined, map: string, seconds: number): Promise<VariantResult> {
@@ -227,14 +218,13 @@ async function runVariant(info: SlotInfo, variant: VariantName, ref: string | un
       }
     })();
     const t0 = Date.now();
-    const up = sh(["up", "--map", map, "--timeout", "600"], { timeoutS: 660 });
+    const upArgs = ["up", "--map", map, "--timeout", "600"];
+    if (variant === "stock") upArgs.push("--opt", "ARK_ALL_OPTS=0", "--opt", "ARK_BENCH_NO_FIND_PKG=1");
+    const up = sh(upArgs, { timeoutS: 660 });
     res.upSeconds = (Date.now() - t0) / 1000;
     if (up.code !== 0) throw new Error(`rig up failed (exit ${up.code})`);
     const segStart = Date.now();
-    if (variant === "stock") {
-      // No payload agent exists to walk with; hold the same in-world dwell externally.
-      await sleepMs(seconds * 1000);
-    } else {
+    {
       // t.MaxFPS 0 for the window only: at the 60fps cap, UE4's GGPUFrameTime includes the
       // Present() wait (~16.5ms), which would swamp real GPU cost in the comparison.
       const steps = ["console:t.MaxFPS 0", `console:arkprofile start bench${seconds}`, `walk:${seconds}`, "look:180", "console:arkprofile stop", "console:t.MaxFPS 60"];
@@ -250,7 +240,7 @@ async function runVariant(info: SlotInfo, variant: VariantName, ref: string | un
       res.wsPeakMiB = Math.max(...samples.map((s) => s.wsMiB));
       res.wsMedianMiB = median(samples.map((s) => s.wsMiB)) ?? undefined;
     }
-    if (variant !== "stock" && existsSync(info.diag)) {
+    if (existsSync(info.diag)) {
       const text = readFileSync(info.diag, "utf8").slice(diagBefore);
       const d = parseDiagDelta(text, map);
       res.loadMs = d.loadMs; res.findPackageSharePct = d.findPackageSharePct;
@@ -297,8 +287,9 @@ async function main(): Promise<number> {
   const variants = take("--variants", "stock,base,now").split(",").map((s) => s.trim()) as VariantName[];
   const refs: Record<string, string> = {
     base: take("--base-ref", "2028023d"),
-    now: take("--now-ref", "6518c0fb"),
+    now: take("--now-ref", "0d5b6083"),
   };
+  refs.stock = refs.now; // opts-off leg stages the now payload, launches with all perf opts off
   const slotPref = take("--slot", "any");
   const sess = sh(["session", slotPref, "--owner", OWNER, "--wait-timeout", "120"], { timeoutS: 180 });
   if (sess.code !== 0) { console.error("[bench] could not claim a rig slot"); return 2; }
@@ -310,10 +301,6 @@ async function main(): Promise<number> {
     console.log(`\n[bench] === ${v} ${refs[v] ?? ""} ===`);
     rows.push(await runVariant(info, v, refs[v], map, seconds));
   }
-  // Restore a hidden payload cache if the stock leg ran last.
-  const cacheDir = join(info.win64, "ark-payload");
-  const cacheBak = join(info.win64, "ark-payload.stock-bak");
-  if (!existsSync(cacheDir) && existsSync(cacheBak)) renameSync(cacheBak, cacheDir);
   sh(["release"], { capture: true });
   printTable(rows);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
