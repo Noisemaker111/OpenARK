@@ -897,6 +897,8 @@ pub struct GameplayWorld {
     pub players: HashMap<u32, LivePlayer>,
     /// Compact metadata for every hydrated wild & tamed dino (active or stasised).
     pub dino_stubs: HashMap<ObjectId, StasisedDino>,
+    /// Upper bound for spatial queries only. Each actor still has its own exact threshold.
+    max_dino_stasis_mult: f32,
     /// Live `DinoAIController`s materialized only for currently unstasis'd (awake) dinos.
     pub active_dinos: HashMap<ObjectId, DinoAIController>,
     /// Map from `ObjectId` -> `CharacterStatus` for hydrated status components/characters.
@@ -1059,6 +1061,7 @@ impl GameplayWorld {
             rng: DeterministicRng::new(0xA8C0_5EED_2026_1215),
             players: HashMap::new(),
             dino_stubs: HashMap::new(),
+            max_dino_stasis_mult: 1.0,
             active_dinos: HashMap::new(),
             statuses: HashMap::new(),
             buffs: HashMap::new(),
@@ -1404,6 +1407,7 @@ impl GameplayWorld {
     /// while preserving all compiled Blueprint classes, structs, and functions in `bp_host`.
     pub fn reset_for_world_reload(&mut self) {
         self.dino_stubs.clear();
+        self.max_dino_stasis_mult = 1.0;
         self.active_dinos.clear();
         self.statuses.clear();
         self.buffs.clear();
@@ -1999,6 +2003,7 @@ impl GameplayWorld {
                     // All dinos start stasised at boot (0 players) matching stock ARK
                     // `AWorldSettings::ShouldStasis`; waking around players registers their
                     // `TickScheduler` function and materializes `DinoAIController` lazily.
+                    self.max_dino_stasis_mult = self.max_dino_stasis_mult.max(stasis_mult);
                     self.dino_stubs.insert(
                         id,
                         StasisedDino {
@@ -3485,6 +3490,9 @@ impl GameplayWorld {
         let is_land_walker = classification.habitat == DinoHabitat::Land
             && (cooked_flags & (DINO_FLAG_FLYER | DINO_FLAG_WATER)) == 0
             && !crate::cdo_compiler::stem_has_token(&cls, "bee_queen");
+        let stasis_mult = self.stasis_range_multipliers.get(&cls.to_ascii_lowercase()).copied()
+            .filter(|m| m.is_finite() && *m > 0.0).unwrap_or(1.0);
+        self.max_dino_stasis_mult = self.max_dino_stasis_mult.max(stasis_mult);
         self.dino_stubs.insert(
             dino_id,
             StasisedDino {
@@ -3497,7 +3505,7 @@ impl GameplayWorld {
                 is_land_walker,
                 bad_floor_penetrations: 0,
                 ground_clearance_z: Some(110.0),
-                stasis_mult: 1.0,
+                stasis_mult,
                 tick_id: None,
             },
         );
@@ -3623,6 +3631,9 @@ impl GameplayWorld {
                     &self.rules.stat_multipliers,
                 );
                 self.statuses.insert(did, st);
+                let stasis_mult = self.stasis_range_multipliers.get("para_character_bp_c").copied()
+                    .filter(|m| m.is_finite() && *m > 0.0).unwrap_or(1.0);
+                self.max_dino_stasis_mult = self.max_dino_stasis_mult.max(stasis_mult);
                 self.dino_stubs.insert(
                     did,
                     StasisedDino {
@@ -3635,7 +3646,7 @@ impl GameplayWorld {
                         is_land_walker: true,
                         bad_floor_penetrations: 0,
                         ground_clearance_z: Some(110.0),
-                        stasis_mult: 1.0,
+                        stasis_mult,
                         tick_id: None,
                     },
                 );
@@ -5936,6 +5947,7 @@ impl GameplayWorld {
                     && spawn_classification.habitat == DinoHabitat::Land
                     && (cooked_flags & (DINO_FLAG_FLYER | DINO_FLAG_WATER)) == 0
                     && !crate::cdo_compiler::stem_has_token(&zone.spec.spawn_class, "bee_queen");
+                self.max_dino_stasis_mult = self.max_dino_stasis_mult.max(stasis_mult);
                 self.dino_stubs.insert(
                     dino_id,
                     StasisedDino {
@@ -6023,21 +6035,23 @@ impl GameplayWorld {
             }
             let nearby = world
                 .objects()
-                .query_radius([c.pos.x, c.pos.y, c.pos.z], self.stasis.unstasis_radius_cm);
+                .query_radius([c.pos.x, c.pos.y, c.pos.z], self.stasis.unstasis_radius_cm * self.max_dino_stasis_mult);
             for id in nearby {
-                if self.dino_stubs.contains_key(&id) {
+                if let Some(stub) = self.dino_stubs.get(&id)
+                    && !self.active_dinos.contains_key(&id)
+                    && !self.stasis.should_stasis_with_multiplier(
+                        AiVec3::new(stub.pos[0],stub.pos[1],stub.pos[2]), true,
+                        stub.stasis_mult, std::slice::from_ref(c))
+                {
                     should_be_awake.insert(id);
                 }
             }
         }
 
-        // Wake any stasised dinos inside the 250 m unstasis bubble.
+        // The broad phase must include larger species, without waking smaller ones.
         for id in &should_be_awake {
-            if self.active_dinos.contains_key(id) {
-                continue;
-            }
-            let Some((is_tamed, owner_tribe, team, mut stub_pos)) =
-                self.dino_stubs.get(id).map(|s| (s.is_tamed, s.owner_tribe, s.team, s.pos))
+            let Some((is_tamed, owner_tribe, team, mut stub_pos, mult)) =
+                self.dino_stubs.get(id).map(|s| (s.is_tamed, s.owner_tribe, s.team, s.pos, s.stasis_mult))
             else {
                 continue;
             };
@@ -6050,6 +6064,7 @@ impl GameplayWorld {
                 .map(|c| world.names().resolve(c))
                 .unwrap_or_default();
             let mut cfg = wild_dino_ai_config(&class_name, is_tamed);
+            cfg.net_stasis_range_multiplier = mult;
             // Stage 150-A: cooked species CDO water flag (or the Aquatic
             // classification) upgrades to the hard-clamped `Water` habitat at
             // wake, and the stub is clamped strictly below the ocean surface so
@@ -6083,13 +6098,13 @@ impl GameplayWorld {
             }
         }
 
-        // Re-stasis any currently active dino that moved past the 275 m hysteresis radius.
+        // Apply the same species multiplier to the hysteresis boundary.
         let to_restasis: Vec<ObjectId> = self
             .active_dinos
             .iter()
             .filter_map(|(&id, ai)| {
                 self.stasis
-                    .should_stasis(ai.pos, false, casters)
+                    .should_stasis_with_multiplier(ai.pos, false, ai.config.net_stasis_range_multiplier, casters)
                     .then_some(id)
             })
             .collect();

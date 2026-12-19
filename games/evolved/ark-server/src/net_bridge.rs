@@ -4884,28 +4884,18 @@ impl NetworkRuntime {
         gameplay: &crate::gameplay_world::GameplayWorld,
         id: ObjectId,
         guid: NetworkGuid,
+        riders: &HashMap<ObjectId, Option<NetRotator>>,
     ) {
-        let desired: Option<NetRotator> = gameplay
-            .players
-            .values()
-            .find(|p| p.mounted_dino == Some(id))
-            .and_then(|p| p.mounted_state.as_ref())
-            .map(|s| NetRotator {
-                pitch: s.movement.rotation.pitch,
-                yaw: s.movement.rotation.yaw,
-                roll: s.movement.rotation.roll,
-            })
-            .or_else(|| {
-                gameplay
-                    .active_dinos
-                    .get(&id)
-                    .and_then(|ai| ai.desired_forward)
-                    .map(|f| NetRotator {
-                        pitch: 0.0,
-                        yaw: f.y.atan2(f.x).to_degrees(),
-                        roll: 0.0,
-                    })
-            });
+        let desired = match riders.get(&id) {
+            // Before the first rider input, stale AI intent is not rider intent.
+            Some(rotation) => *rotation,
+            None => gameplay.active_dinos.get(&id).and_then(|ai| ai.desired_forward)
+                .map(|f| NetRotator {
+                    pitch: f.z.atan2(f.length_2d()).to_degrees(),
+                    yaw: f.y.atan2(f.x).to_degrees(),
+                    roll: 0.0,
+                }),
+        };
         if let Some(desired) = desired {
             self.udp.net.set_actor_property(
                 guid,
@@ -5856,6 +5846,16 @@ impl NetworkRuntime {
         struct_candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
         struct_candidates.truncate(MAX_REPLICATED_STRUCTURES);
 
+        // Index riders once per sync, rather than scanning every player per dinosaur.
+        let riders: HashMap<_, _> = gameplay.players.values().filter_map(|player| {
+            let id = player.mounted_dino?;
+            let rotation = player.mounted_state.as_ref().map(|s| NetRotator {
+                pitch: s.movement.rotation.pitch,
+                yaw: s.movement.rotation.yaw,
+                roll: s.movement.rotation.roll,
+            });
+            Some((id, rotation))
+        }).collect();
         let mut spawned_dinos_this_pass = 0usize;
         let mut spawned_tamed_this_pass = 0usize;
         let mut unresolved_dino_classes: Vec<String> = Vec::new();
@@ -5877,7 +5877,7 @@ impl NetworkRuntime {
                     .map(|ai| [ai.velocity.x, ai.velocity.y, ai.velocity.z])
                     .unwrap_or([0.0; 3]);
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], vel, [loc[3], loc[4], loc[5]]);
-                self.sync_dino_desired_rotation(gameplay, id, guid);
+                self.sync_dino_desired_rotation(gameplay, id, guid, &riders);
                 // Live knock-out/torpor/health/team/taming state on every sync pass.
                 let state = self.sync_dino_live_props(
                     world,
@@ -5975,7 +5975,7 @@ impl NetworkRuntime {
                     .net
                     .set_actor_property(guid, "DinoID2", PropValue::UInt32(dino_id2));
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], [0.0; 3], [loc[3], loc[4], loc[5]]);
-                self.sync_dino_desired_rotation(gameplay, id, guid);
+                self.sync_dino_desired_rotation(gameplay, id, guid, &riders);
                 // Shared live knock-out/torpor/health/team/taming state (same path as
                 // updates so initial spawn and later refreshes can never diverge).
                 let state = self.sync_dino_live_props(

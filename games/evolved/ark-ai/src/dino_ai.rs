@@ -2403,7 +2403,13 @@ impl DinoAIController {
             }
             let dir = delta.normalize_2d_or_zero();
             self.forward = dir;
-            self.desired_forward = Some(dir);
+            // Ground steering uses the planar heading. Swimmers and flyers
+            // also pursue the waypoint altitude interpolated below.
+            self.desired_forward = Some(if habitat.is_water() || habitat.is_flyer() {
+                delta.normalize_or_zero()
+            } else {
+                dir
+            });
             if dist <= remaining_move {
                 self.pos = Vec3::new(wp.x, wp.y, wp.z);
                 remaining_move -= dist;
