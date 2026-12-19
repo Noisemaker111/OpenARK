@@ -3963,6 +3963,8 @@ pub struct BoundAddresses {
 
 /// Live UDP Game + UDP A2S + TCP RCON network subsystem.
 pub struct NetworkRuntime {
+    pub(crate) water_volumes: crate::physics_bridge::water::WaterVolumes,
+    pub(crate) swim_profiles: HashMap<String, crate::physics_bridge::water::SwimProfile>,
     pub udp: UdpGameServer,
     pub a2s: A2sUdpServer,
     /// Valve Steam Master registration (`SteamGameServer012`), when started. When present it
@@ -4499,6 +4501,8 @@ impl NetworkRuntime {
         let game_state_guid = world_singletons.game_state;
 
         Ok(Self {
+            water_volumes: Default::default(),
+            swim_profiles: HashMap::new(),
             udp,
             a2s,
             steam_master,
@@ -4916,17 +4920,26 @@ impl NetworkRuntime {
             }
             rider => {
                 let flying = world.objects().get_bool(id, world.names(), "bIsFlying").unwrap_or(false);
-                // The AI's bounded water habitat is known to be submerged.
-                // Depth alone cannot identify a water volume (e.g. dry caves).
                 let swimming = ai.is_some_and(|a| matches!(a.config.habitat,
                     ark_ai::dino_ai::DinoHabitat::Water { surface_z, .. } if loc[2] < surface_z));
                 let mode = if flying {
                     MovementMode::Flying
                 } else {
-                    world.objects().class_of(id)
-                        .and_then(|class| gameplay.world_cdos.cached_species(&world.names().resolve(class)))
-                        .map(|s| s.default_movement_mode(swimming))
-                        .unwrap_or(if swimming { MovementMode::Swimming } else { MovementMode::Walking })
+                    let class = world.objects().class_of(id).map(|c| world.names().resolve(c));
+                    let species = class.as_deref().and_then(|c| gameplay.world_cdos.cached_species(c));
+                    // UpdateSwimmingState (004ebe3f) applies the character's submerged
+                    // mode (native Swimming, 004b62ff) even when CharMoveComp defaults
+                    // to Walking in water. Preserve aquatic AI and rider authority.
+                    if !swimming && rider.is_none()
+                        && let Some(s) = species.filter(|s| s.is_amphibious && !s.is_water_dino)
+                        && let Some(&profile) = self.swim_profiles.get(&ark_package::item_cdo::class_stem(&s.species_class))
+                        && self.water_volumes.submerged([loc[0], loc[1], loc[2]], profile)
+                    {
+                        MovementMode::Swimming
+                    } else {
+                        species.map(|s| s.default_movement_mode(swimming))
+                            .unwrap_or(if swimming { MovementMode::Swimming } else { MovementMode::Walking })
+                    }
                 };
                 // Do not substitute an AI goal or the actor yaw while rider state initializes.
                 let ai = ai.filter(|_| rider.is_none());

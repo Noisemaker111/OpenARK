@@ -718,11 +718,12 @@ impl BootedServer {
                             let _ = gameplay.load_profiles_and_tribes(sd);
                         }
                         if !mod_runtime.vfs.is_empty() {
-                            let _ = resolve_cooked_world_classes_and_stasis(
+                            let (_, _, _, fresh_classes) = resolve_cooked_world_classes_and_stasis(
                                 &mod_runtime.vfs,
                                 &mut world,
                                 &mut gameplay,
                             );
+                            class_info_cache = fresh_classes;
                         }
                         hydration = gameplay.hydrate_from_world(
                             &mut world,
@@ -788,6 +789,14 @@ impl BootedServer {
         // gate backed by the Steam master handle started above when present;
         // `--no-steam-auth` is the explicit Goldberg/rig opt-in.
         network.set_no_steam_auth(launch.no_steam_auth);
+        // Read persistent gameplay data from the active mounts on every boot,
+        // including physnav cache hits and restores without collision submaps.
+        network.water_volumes =
+            crate::physics_bridge::water::WaterVolumes::load(&mod_runtime.vfs, &launch.map_name);
+        network.swim_profiles = class_info_cache
+            .into_iter()
+            .filter_map(|(stem, info)| Some((stem, info.swim_profile?)))
+            .collect();
 
         // Stamp our server's 64-bit Steam `OWNINGID` into A2S rules & INFO reply.
         if let Ok(mut guard) = network.a2s.state().write() {
@@ -1929,6 +1938,7 @@ fn is_non_script_asset_path(vpath: &str) -> bool {
 
 #[derive(Clone, Copy, Debug, Default)]
 struct CookedClassInfo {
+    swim_profile: Option<crate::physics_bridge::water::SwimProfile>,
     kind_override: Option<ObjectKind>,
     stasis_range_mult: Option<f32>,
     max_walk_speed: Option<f32>,
@@ -2295,6 +2305,7 @@ fn resolve_cooked_class_chain(
             && let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags)
             && let Some(props) = body.props
         {
+            own.swim_profile = crate::physics_bridge::water::SwimProfile::read(&pkg, &bytes, &props);
             let mut suppress_wild_hunting = false;
             for p in &props.props {
                 let pname = pkg.name(p.name);
@@ -2483,6 +2494,7 @@ fn resolve_cooked_class_chain(
     });
 
     let info = CookedClassInfo {
+        swim_profile: own.swim_profile,
         kind_override: resolved_kind,
         stasis_range_mult: own.stasis_range_mult.or(parent_info.stasis_range_mult),
         max_walk_speed: own.max_walk_speed.or(parent_info.max_walk_speed),

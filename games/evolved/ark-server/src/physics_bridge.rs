@@ -1,6 +1,8 @@
 //! Bridges `ark-physics` (`StaticScene`) and `ark-ai` (`NavMesh`) into `ark-movement`'s
 //! `CollisionQuery` trait with zero circular dependencies.
 
+pub(crate) mod water;
+
 use ark_ai::math::Vec3 as AiVec3;
 use ark_ai::navmesh::{
     DtNavMeshParams, NavMesh, NavMeshActorProps, NavMeshTileIndex, NavQuery,
