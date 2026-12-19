@@ -2277,3 +2277,73 @@ fn stage149b_temperament_gates_dodo_trike_raptor_and_unknown_species() {
     assert_eq!(coel.get_targeting_desire(2.0, &swimmer, &[]), 0.0);
     assert_eq!(coel.find_target(2.0, &[swimmer], &[]), None);
 }
+
+#[test]
+fn desired_forward_records_bt_intent_and_stays_none_when_idle() {
+    // `LastMovementDesiredRotation` intent is recorded only where the BT
+    // assigns a facing goal (navmesh move direction, attack facing) —
+    // never invented from the default/current forward while idle.
+    let nav = build_grid_navmesh(2, 2, 8, 200.0, &[], &[]);
+    let mgr = StasisManager::dedicated_server();
+    let mut dino = DinoAIController::new(
+        ActorId(7),
+        TargetingTeam::Wild(1),
+        Vec3::from_recast([400.0, 0.0, 400.0]),
+        DinoAiConfig::carnivore_default(),
+        42,
+    );
+    assert_eq!(
+        dino.desired_forward, None,
+        "fresh controller must not invent intent from default forward"
+    );
+    dino.is_tamed = true;
+    dino.allow_wandering = false;
+    let caster = UnstasisCaster::player_with_pawn(ActorId(1), ActorId(2), dino.pos);
+    let mut attacks = Vec::new();
+
+    // Idle ticks (no orders, no targets): no intent may appear.
+    for i in 0..3 {
+        dino.tick(1.0 + i as f64 * 0.1, 0.1, &nav, &mgr, &[caster], &[], &mut attacks);
+    }
+    assert_eq!(
+        dino.desired_forward, None,
+        "idle BT must not fabricate desired rotation"
+    );
+
+    // MoveTo whistle due north (+Y): the BT move assigns the intent.
+    let dest = Vec3::new(dino.pos.x, dino.pos.y + 2000.0, dino.pos.z);
+    assert!(dino.issue_whistle_at(2.0, crate::dino_ai::WhistleCommand::MoveTo(dest)));
+    dino.tick(2.0, 0.1, &nav, &mgr, &[caster], &[], &mut attacks);
+    let desired = dino.desired_forward.expect("BT move must record desired intent");
+    assert!(
+        desired.y > 0.9 && desired.x.abs() < 0.1,
+        "move intent must face the destination, got {desired:?}"
+    );
+
+    // Attack order with the target due south: intent turns to the target.
+    let target_id = ActorId(100);
+    let target_pos = Vec3::new(dino.pos.x, dino.pos.y - 200.0, dino.pos.z);
+    assert!(dino.order_attack_target(3.0, target_id, Some(TargetingTeam::Tribe(1))));
+    let target = PerceivableActor {
+        id: target_id,
+        team: TargetingTeam::Tribe(1),
+        pos: target_pos,
+        alive: true,
+    };
+    for i in 0..5 {
+        dino.tick(
+            3.0 + i as f64 * 0.1,
+            0.1,
+            &nav,
+            &mgr,
+            &[caster],
+            &[target],
+            &mut attacks,
+        );
+    }
+    let desired = dino.desired_forward.expect("attack/chase must record desired intent");
+    assert!(
+        desired.y < -0.9 && desired.x.abs() < 0.1,
+        "attack intent must face the target, got {desired:?}"
+    );
+}
