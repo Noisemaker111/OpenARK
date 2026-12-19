@@ -1263,6 +1263,33 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
 }
 
 #[test]
+fn a_pending_switch_uses_the_latest_slot_without_extending_or_reviving_a_dropped_item() {
+    let mut server = boot_server("switch_timer");
+    let bow = add_item(&mut server, "PrimalItem_WeaponCrossbow_C", 1, false);
+    let pick = add_item(&mut server, "PrimalItem_WeaponMetalPick_C", 1, false);
+    let inv = player_guid(&server).inventory_component;
+    let select = |s: &mut BootedServer, id, now| {
+        dispatch_rpc_at(
+            s, "ShooterPlayerController", "ServerRequestInventoryUseItem",
+            vec![PropValue::Object(inv), item_id_struct(id)], now,
+        );
+    };
+    let fists = server.network.as_ref().unwrap().player_weapon_guids[&CONN];
+    select(&mut server, bow, 1.0);
+    select(&mut server, pick, 1.2);
+    assert_eq!(server.network.as_ref().unwrap().player_weapon_guids[&CONN], fists);
+    server.debug_drain_rpcs(1.35).unwrap();
+    assert_eq!(server.gameplay.players[&CONN].equipped_item_id, Some(pick));
+    assert!(server.debug_weapon_switch_deadline(CONN).is_none());
+    select(&mut server, bow, 2.0);
+    server.gameplay.players.get_mut(&CONN).unwrap().inventory.items.retain(|it| it.id != bow);
+    server.debug_drain_rpcs(2.35).unwrap();
+    let player = &server.gameplay.players[&CONN];
+    assert!(player.equipped_item_id.is_none());
+    assert!(!player.inventory.items.iter().any(|it| it.id == bow));
+}
+
+#[test]
 fn restored_crossbow_uses_its_own_clip_then_saves_empty_and_reloads_once() {
     let mut server = boot_server("weapon_clip");
     let bow = "PrimalItem_WeaponCrossbow_C";
@@ -1281,6 +1308,7 @@ fn restored_crossbow_uses_its_own_clip_then_saves_empty_and_reloads_once() {
         .weapon_clip_ammo = 1;
     let inv = player_guid(&server).inventory_component;
     let select = |s: &mut BootedServer, id, now| {
+        let previous = s.gameplay.players[&CONN].equipped_item_id;
         dispatch_rpc_at(
             s,
             "ShooterPlayerController",
@@ -1288,6 +1316,9 @@ fn restored_crossbow_uses_its_own_clip_then_saves_empty_and_reloads_once() {
             vec![PropValue::Object(inv), item_id_struct(id)],
             now,
         );
+        s.debug_drain_rpcs(now + 0.349).unwrap();
+        assert_eq!(s.gameplay.players[&CONN].equipped_item_id, previous);
+        s.debug_drain_rpcs(now + 0.350).unwrap();
         assert_eq!(s.gameplay.players[&CONN].equipped_item_id, Some(id));
     };
     let clip = |s: &BootedServer, id| {

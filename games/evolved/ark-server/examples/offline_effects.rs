@@ -178,29 +178,20 @@ fn main() -> Result<(), String> {
                 return Err("bad restored action".into());
             };
             let ms: u64 = ms.parse().map_err(|_| "bad timestamp")?;
-            let elapsed = ms.checked_sub(previous).ok_or("action before inventory drained")?;
-            if elapsed > 0 {
-                let session = server
-                    .network
-                    .as_mut()
-                    .unwrap()
-                    .udp
-                    .net
-                    .clients
-                    .get_mut(&PLAYER)
-                    .unwrap();
-                session.conn.tick_bandwidth(elapsed as f64 / 1000.0);
-            }
+            flush_switch(&mut server, ms, &mut previous, &mut flush)?;
+            advance_connection(&mut server, ms, &mut previous)?;
             let request = match action {
                 ["holster"] => WeaponAction::Holster,
                 ["view", flag] => WeaponAction::View(flag.parse().map_err(|_| "bad viewing flag")?),
+                ["release", "ServerStopFire"] => WeaponAction::Release("ServerStopFire"),
+                ["release", "ServerStopSecondaryAction"] => WeaponAction::Release("ServerStopSecondaryAction"),
                 [lo, hi] => WeaponAction::Use(lo.parse().map_err(|_| "bad id")?, hi.parse().map_err(|_| "bad id")?),
                 _ => return Err("invalid weapon action".into()),
             };
             weapon_action(&mut server, ms, request)?;
             flush(&mut server, ms)?;
-            previous = ms;
         }
+        flush_switch(&mut server, u64::MAX, &mut previous, &mut flush)?;
         if checkpoint {
             server.debug_disconnect_and_save(PLAYER)?;
         }
@@ -254,6 +245,8 @@ fn main() -> Result<(), String> {
         let lo: u32 = lo.parse().map_err(|_| "bad id")?;
         let hi: u32 = hi.parse().map_err(|_| "bad id")?;
         let id = combine_item_id(lo, hi);
+        flush_switch(&mut server, time, &mut previous, &mut flush)?;
+        advance_connection(&mut server, time, &mut previous)?;
         let net = server.network.as_mut().unwrap();
         let (_, class) = path.rsplit_once('.').ok_or("missing item path")?;
         net.resolve_blueprint_class_guid(path).ok_or("invalid item path")?;
@@ -271,16 +264,54 @@ fn main() -> Result<(), String> {
         weapon_action(&mut server, time, WeaponAction::Use(lo, hi))?;
         flush(&mut server, time)?;
     }
+    flush_switch(&mut server, u64::MAX, &mut previous, &mut flush)?;
     Ok(())
+}
+
+fn advance_connection(server: &mut BootedServer, ms: u64, previous: &mut u64) -> Result<(), String> {
+    let elapsed = ms.checked_sub(*previous).ok_or("replay clock went backwards")?;
+    if elapsed > 0 {
+        let net = server.network.as_mut().ok_or("missing replay network")?;
+        let session = net.udp.net.clients.get_mut(&PLAYER).ok_or("missing replay connection")?;
+        session.conn.tick_bandwidth(elapsed as f64 / 1000.0);
+    }
+    *previous = ms;
+    Ok(())
+}
+
+// Run the same timer as a normal server frame, without sleeping or taking
+// the reference server's response times as input.
+fn flush_switch(
+    server: &mut BootedServer,
+    through: u64,
+    previous: &mut u64,
+    flush: &mut impl FnMut(&mut BootedServer, u64) -> Result<(), String>,
+) -> Result<(), String> {
+    let Some(deadline) = server.debug_weapon_switch_deadline(PLAYER) else { return Ok(()) };
+    let ms = (deadline * 1000.0).ceil() as u64;
+    if ms > through {
+        return Ok(());
+    }
+    advance_connection(server, ms, previous)?;
+    server.debug_drain_rpcs(ms as f64 / 1000.0)?;
+    if server.debug_weapon_switch_deadline(PLAYER).is_some() {
+        return Err("weapon switch timer did not complete".into());
+    }
+    println!("timer {ms}");
+    flush(server, ms)
 }
 
 enum WeaponAction {
     Use(u32, u32),
     Holster,
     View(bool),
+    Release(&'static str),
 }
 
 fn weapon_action(server: &mut BootedServer, time: u64, request: WeaponAction) -> Result<(), String> {
+    if matches!(request, WeaponAction::Release(_)) && server.debug_weapon_switch_deadline(PLAYER).is_none() {
+        return Err("release outside outgoing weapon lifetime".into());
+    }
     let net = server.network.as_mut().unwrap();
     let player = net.player_guids[&PLAYER];
     let (class, actor, name, args) = match request {
@@ -294,6 +325,12 @@ fn weapon_action(server: &mut BootedServer, time: u64, request: WeaponAction) ->
             ],
         ),
         WeaponAction::Holster => ("ShooterCharacter", player.character, "ServerGiveDefaultWeapon", vec![]),
+        WeaponAction::Release(name) => (
+            "ShooterWeapon",
+            *net.player_weapon_guids.get(&PLAYER).ok_or("missing outgoing weapon")?,
+            name,
+            vec![],
+        ),
         WeaponAction::View(flag) => (
             "ShooterCharacter",
             player.character,

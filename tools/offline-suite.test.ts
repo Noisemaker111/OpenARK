@@ -3,6 +3,27 @@ import {mkdtempSync,writeFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {compareAll,recordedPackets} from "./offline-suite.ts";
+import {recheckSuite} from "./offline-recheck.ts";
+
+test("a recheck cannot accept a changed recording, a substituted response or missing checks",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"frozen-suite-"));
+  const hash=(text:string)=>new Bun.CryptoHasher("sha256").update(text).digest("hex");
+  try {
+    const source=join(dir,"stock.decoded.jsonl"), file=join(dir,"suite.json"), report=join(dir,"inventory.json");
+    const header={adapter:"a",capture:hash("source"),save:"s",profile:"p"};
+    const inventory=JSON.stringify({...header,responseHash:hash("old")});
+    writeFileSync(source,"source");
+    writeFileSync(report,inventory);
+    writeFileSync(file,JSON.stringify({...header,runs:[{name:"inventory",report,reportHash:hash(inventory),code:0}]}));
+    writeFileSync(join(dir,"rust.txt"),"new");
+    const recheck=recheckSuite(file);
+    expect(recheck.code).toBe(2);
+    expect(recheck.errors).toContain("Unexpected suite size");
+    expect(recheck.errors.join(" ")).toContain("rust.txt");
+    writeFileSync(source,"another recording");
+    expect(()=>recheckSuite(file)).toThrow("Missing or changed evidence");
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});
 
 test("only complete raw packets in both directions reach the current decoder", () => {
   const row = {kind:"datagram",t_ms:15,dir:"S2C",hex:"01",bytes:1};

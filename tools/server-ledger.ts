@@ -369,17 +369,14 @@ const OUTBOUND_TOKENS_RE =
 export function extractRuntimeSpecials(runtimeSrc: string): { noop: Set<string>; outbound: Set<string> } {
   const noop = new Set<string>();
   const outbound = new Set<string>();
-  for (const m of runtimeSrc.matchAll(/rpc_name\s*==\s*"([A-Za-z0-9_]+)"/g)) {
-    const name = m[1] as string;
-    const braceIdx = runtimeSrc.indexOf("{", (m.index ?? 0) + m[0].length);
-    if (braceIdx === -1) continue;
-    const block = extractBalanced(runtimeSrc, braceIdx) ?? "";
-    if (OUTBOUND_TOKENS_RE.test(block)) outbound.add(name);
-    // A block whose body is solely `return Ok(());` is a genuine noop. A
-    // block that extracts args and delegates to a handler helper (e.g.
-    // `handle_place_structure_rpc`) is not: downstream category evidence
-    // decides its verdict, so it must not be pre-classified NOOP here.
-    else if (/^\{\s*return Ok\(\(\)\);\s*\}$/.test(block.trim())) noop.add(name);
+  // Only a direct name test can unconditionally drop an RPC. A boolean
+  // assignment followed by an unrelated guard is not a dispatch arm.
+  for (const m of runtimeSrc.matchAll(/\bif\s+rpc_name\s*==\s*"\w+"(?:\s*\|\|\s*rpc_name\s*==\s*"\w+")*\s*\{/g)) {
+    const block = extractBalanced(runtimeSrc, m.index! + m[0].length - 1) ?? "";
+    for (const [,name] of m[0].matchAll(/"(\w+)"/g)) {
+      if (OUTBOUND_TOKENS_RE.test(block)) outbound.add(name);
+      else if (/^\{\s*return Ok\(\(\)\);\s*\}$/.test(block.trim())) noop.add(name);
+    }
   }
   return { noop, outbound };
 }

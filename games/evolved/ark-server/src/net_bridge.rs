@@ -3986,6 +3986,7 @@ pub struct NetworkRuntime {
     /// Sim-time timestamp of the client's most recent `ServerSetViewingInventory(false)`.
     /// Used to distinguish automatic post-inventory-close weapon restore from manual toggle-off.
     pub last_inv_close_time: HashMap<u32, f64>,
+    pub(crate) weapon_switches: HashMap<u32, crate::runtime::weapon_switch::PendingSwitch>,
     pub stock_guids: StockNetGuidRegistry,
     pub world_singletons: WorldSingletonGuids,
     pub archetype_player_pawn: NetworkGuid,
@@ -4514,6 +4515,7 @@ impl NetworkRuntime {
             player_weapon_guids: HashMap::new(),
             hud_initialized: HashSet::new(),
             last_inv_close_time: HashMap::new(),
+            weapon_switches: HashMap::new(),
             stock_guids,
             world_singletons,
             archetype_player_pawn,
@@ -5332,6 +5334,7 @@ impl NetworkRuntime {
     /// `player_weapon_guids` and the replicated actor set, and clears
     /// `AShooterCharacter::CurrentWeapon` (handle 90) to invalid on the pawn.
     pub fn unequip_player_weapon(&mut self, connection_id: u32) {
+        self.weapon_switches.remove(&connection_id);
         if let Some(weapon_guid) = self.player_weapon_guids.remove(&connection_id) {
             self.udp.net.retire_weapon(connection_id, weapon_guid);
         }
@@ -5347,6 +5350,7 @@ impl NetworkRuntime {
     // A replacement publishes one CurrentWeapon transition. Sending the result
     // of unequip first inserts a null between two valid references on the wire.
     fn publish_weapon(&mut self, connection_id: u32, character: NetworkGuid, weapon: NetworkGuid, now: f64) {
+        self.weapon_switches.remove(&connection_id);
         let net = &mut self.udp.net;
         // The equipped actor carries the owning pawn's current targeting team.
         if let Some(pawn) = net.actors.get(&character)

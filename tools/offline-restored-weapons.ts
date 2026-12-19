@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { compareEffects, decodeReplay, extractEffects, runOffline } from "./offline-effects.ts";
+import { actionWindows, compareEffects, decodeReplay, extractEffects, objectId, runOffline } from "./offline-effects.ts";
 import { compareInventory, inventoryReference, restoreInputs } from "./offline-inventory.ts";
 
 export function weaponSequence(text:string) {
@@ -22,16 +22,31 @@ export function weaponSequence(text:string) {
   });
   const actions = steps.map(({input})=>({line:input.line,ms:input.ms,command:input.id || "holster"}));
   const viewing:boolean[] = [];
+  const timeline:{change:string;ms:number;line:number}[] = [];
+  let current:number|undefined;
   for (const [i,line] of lines.entries()) {
-    if (!line.trim() || i+1 <= finish) continue;
+    if (!line.trim()) continue;
     const e = JSON.parse(line);
+    if (e.dir==="S2C" && e.kind==="props" && e.guid===effects.pawn && e.props?.CurrentWeapon!==undefined)
+      current=objectId(e.props.CurrentWeapon);
+    if (i+1 <= finish) continue;
+    if (e.dir==="C2S" && e.kind==="rpc" && ["ServerStopFire","ServerStopSecondaryAction"].includes(e.name)) {
+      if (!current || e.guid!==current || !Number.isSafeInteger(e.t_ms) || e.args && Object.keys(e.args).length)
+        throw Error("Unresolved outgoing weapon release at line "+(i+1));
+      actions.push({line:i+1,ms:e.t_ms-start+1,command:"release "+e.name});
+    }
     if (e.dir === "C2S" && e.kind === "rpc" && e.name === "ServerSetViewingInventory") {
       if (e.guid !== effects.pawn || typeof e.args?.bIsViewing !== "boolean" || !Number.isSafeInteger(e.t_ms))
         throw Error("Unresolved inventory viewer");
       actions.push({line:i+1,ms:e.t_ms-start+1,command:"view "+e.args.bIsViewing});
     }
-    if (e.dir === "S2C" && e.kind === "props" && e.guid === effects.pawn && "bIsViewingInventory" in (e.props ?? {}))
-      viewing.push(e.props.bIsViewingInventory);
+    if (e.dir === "S2C" && e.kind === "props" && e.guid === effects.pawn && e.props) {
+      if ("CurrentWeapon" in e.props) timeline.push({change:"weapon",ms:e.t_ms-start+1,line:i+1});
+      if ("bIsViewingInventory" in e.props) {
+        viewing.push(e.props.bIsViewingInventory);
+        timeline.push({change:"view "+e.props.bIsViewingInventory,ms:e.t_ms-start+1,line:i+1});
+      }
+    }
   }
   actions.sort((a,b)=>a.line-b.line);
   const views = actions.filter(a=>a.command.startsWith("view "));
@@ -39,7 +54,7 @@ export function weaponSequence(text:string) {
     throw Error("Unconfirmed inventory viewing changes");
   const rows = [...inventory.requests.map(r => [r.bag,r.first].join(" ")), "weapons",
     ...actions.map(a=>[a.ms,a.command].join(" "))].join("\n");
-  return {inventory,steps,rows,baseline:effects.baseline,actions,viewing};
+  return {inventory,steps,rows,baseline:effects.baseline,actions,viewing,timeline};
 }
 
 export function compareRestoredWeapons(ref:ReturnType<typeof weaponSequence>, output:string) {
@@ -59,31 +74,28 @@ export function compareRestoredWeapons(ref:ReturnType<typeof weaponSequence>, ou
   const initial:typeof ref.baseline = [];
   const pawn = Number(/^pawn (\d+)\r?$/m.exec(before)?.[1]);
   const viewing:boolean[] = [];
-  let next = 0;
-  const replies = after.trim().split(/\r?\n/).filter(line=>{
-    if (line.startsWith("end ")) {
-      const action = ref.actions[next++];
-      if (!action || line !== "end "+action.ms) throw Error("Unexpected action receipt");
-      // A viewing request can arrive with the holster request. Preserve
-      // all weapon changes in the enclosing weapon action window.
-      return !action.command.startsWith("view ");
-    }
+  const timeline:{change:string;ms?:number}[] = [];
+  const {lines:replies,timers}=actionWindows(after,ref.actions);
+  for (const line of replies) {
     if (line.startsWith("event ")) {
       const e = JSON.parse(line.slice(6));
-      if (e.dir === "S2C" && e.kind === "props" && e.guid === pawn && "bIsViewingInventory" in (e.props ?? {}))
+      if (e.dir !== "S2C" || e.kind !== "props" || e.guid !== pawn || !e.props) continue;
+      if ("CurrentWeapon" in e.props) timeline.push({change:"weapon",ms:e.t_ms});
+      if ("bIsViewingInventory" in e.props) {
         viewing.push(e.props.bIsViewingInventory);
+        timeline.push({change:"view "+e.props.bIsViewingInventory,ms:e.t_ms});
+      }
     }
-    return true;
-  });
-  if (next !== ref.actions.length) throw Error("Missing action receipt");
+  }
   const observed = decodeReplay([...baseline,"end 0",...replies].join("\n"),ref.steps,initial);
   const initialMatch = isDeepStrictEqual(initial,ref.baseline);
   const viewingMatch = isDeepStrictEqual(viewing,ref.viewing);
+  const orderMatch = isDeepStrictEqual(timeline.map(t=>t.change),ref.timeline.map(t=>t.change));
   const differences = compareEffects(ref.steps,observed);
-  const status = !initialMatch || !viewingMatch || differences.length || missing.length ? "different"
+  const status = !initialMatch || !viewingMatch || !orderMatch || differences.length || missing.length ? "different"
     : snapshot.problems.length || snapshot.unreadable.rust ? "incomplete" : "observed-match";
   return {status,initialMatch,initial,expectedInitial:ref.baseline,viewingMatch,viewing,expectedViewing:ref.viewing,
-    observed,differences,missing,
+    orderMatch,timeline,expectedTimeline:ref.timeline,timers,observed,differences,missing,
     delivered:snapshot.delivered,problems:snapshot.problems};
 }
 
@@ -121,7 +133,10 @@ export function checkpointSequence(ref:ReturnType<typeof weaponSequence>, stop:C
   const steps = ref.steps.filter(s=>s.input.line<=changed.input.line);
   const viewing = ref.viewing.slice(0,actions.filter(a=>a.command.startsWith("view ")).length);
   const rows = [ref.rows.split("\nweapons\n")[0],"weapons",...actions.map(a=>a.ms+" "+a.command)].join("\n");
-  return {...ref,steps,actions,viewing,rows};
+  const next = ref.steps[steps.length]?.input.line ?? Infinity;
+  let views=0;
+  const timeline=ref.timeline.filter(t=>t.line<next && (t.change==="weapon" || ++views<=viewing.length));
+  return {...ref,steps,actions,viewing,rows,timeline};
 }
 
 export function restoredWeapons(args:string[], publish:(path:string)=>void, binary?:string, rejoin?:Checkpoint) {
@@ -133,7 +148,7 @@ export function restoredWeapons(args:string[], publish:(path:string)=>void, bina
     rejoinRequests:rejoin ? ref.rows.split("\nweapons\n")[0] : undefined},binary);
   const result = compareRestoredWeapons(ref,output);
   const path = join(dir,"report.json");
-  const scope = "Restored inventory, viewing flags, weapon switches and transmitted ammo counts in one session. Null means omitted. Firing, reloads and world ticks excluded.";
+  const scope = "Restored inventory, ordered viewing flags and weapon references, trigger releases during unequip, item identity and ammo. Null means omitted. Timers advance in isolation. Transport latency, world ticks, firing and reloads excluded.";
   const continuity = restart && {checkpoint:rejoin,scope:"Rust disconnect, shutdown save, new process and inventory requests only.",
     save:restart.save,profile:restart.profile,ms:restart.ms,...compareRejoin(ref,output,restart.output)};
   writeFileSync(path,JSON.stringify({scope,...evidence,survivor:ref.inventory.survivor,actions:ref.actions,steps:ref.steps,...result,continuity},null,2)+"\n");

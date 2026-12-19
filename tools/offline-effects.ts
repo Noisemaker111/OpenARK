@@ -169,7 +169,53 @@ export function extractEffects(text: string, restored = false) {
   return { inputs, steps, skippedInputs, undecoded, inventory, baseline, pawn };
 }
 
+// Timers complete between requests. Keep the original receipts, then
+// associate each timed change with its pending selection, even if a view
+// request arrived in between. No reference response time enters the replay.
+export function actionWindows(text:string, actions:{ms:number;command:string}[]) {
+  const lines:string[] = [], timers:number[] = [];
+  let pending:number|undefined, timer:number|undefined, next=0, previous=0;
+  let batch:string[] = [];
+  for (const line of text.trim().split(/\r?\n/)) {
+    if (!line) continue;
+    if (line.startsWith("timer ")) {
+      if (batch.length || timer!==undefined || pending===undefined || !/^timer \d+$/.test(line))
+        throw Error("Unexpected switch timer");
+      timer=Number(line.slice(6));
+    } else if (line.startsWith("end ")) {
+      const ms=Number(line.slice(4));
+      if (!Number.isSafeInteger(ms) || ms<previous) throw Error("Invalid action clock");
+      previous=ms;
+      if (timer!==undefined) {
+        if (timer!==ms || timers.at(-1)===ms) throw Error("Unexpected timer receipt");
+        timers.push(ms);
+        timer=undefined;
+      } else {
+        const action=actions[next++];
+        if (!action || action.ms!==ms) throw Error("Unexpected action receipt");
+        if (!action.command.startsWith("view ") && !action.command.startsWith("release ")) {
+          if (pending!==undefined) lines.push("end "+pending);
+          pending=ms;
+        }
+      }
+      lines.push(...batch);
+      batch=[];
+    } else if (line.startsWith("event ")) batch.push(line);
+    else throw Error("Unexpected action output");
+  }
+  if (next!==actions.length || batch.length || timer!==undefined || pending===undefined)
+    throw Error("Missing action receipt");
+  lines.push("end "+pending);
+  return {lines,timers};
+}
+
 export function decodeReplay(output: string, steps: Step[], restoredBaseline?: Effect[]) {
+  if (!restoredBaseline && output.includes("\ntimer ")) {
+    const parts=output.split(/^end 0\r?$/m);
+    if (parts.length!==2) throw Error("Missing initial flush");
+    const {lines}=actionWindows(parts[1],steps.map(({input})=>({ms:input.ms,command:input.name})));
+    output=parts[0]+"end 0\n"+lines.join("\n");
+  }
   const trace = new Observations(restoredBaseline !== undefined);
   let pawn = 0, initial = false;
   const observed: Effect[][] = [];
@@ -274,7 +320,9 @@ export function runOffline(text: string, rows: string, start: number, source?: s
   const end = performance.now();
   const digest = (data: string | Buffer) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
   if (fingerprintAdapter(binary) !== adapter) throw Error("Rust adapter changed during replay");
-  return { dir, binary, output: readFileSync(stdout, "utf8"), restart, evidence: {
+  const output = readFileSync(stdout,"utf8");
+  return { dir, binary, output, restart, evidence: {
+    responseHash:digest(output), rejoinHash:restart && digest(restart.output),
     ...(inventory ? {save:digest(inventory.save), profile:digest(inventory.profile)} : {}),
     capture: digest(text), adapter,
     timesMs: { extract: buildStart-start, build: replayStart-buildStart, replay: end-replayStart },

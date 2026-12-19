@@ -32,7 +32,7 @@ export function recordedPackets(text:string) {
   return packets;
 }
 
-type Run = {name:string; code:number; report?:string; error?:string};
+type Run = {name:string; code:number; report?:string; reportHash?:string; error?:string};
 type Compare = (report:(file:string)=>void) => number;
 
 export function compareAll(checks:Record<string,Compare>, capture:string) {
@@ -53,7 +53,7 @@ export function compareAll(checks:Record<string,Compare>, capture:string) {
         save = evidence.save;
         profile = evidence.profile;
       }
-      runs.push({name,code,report});
+      runs.push({name,code,report,reportHash:fingerprint(report)});
     } catch (err) {
       runs.push({name,code:2,report,error:String(err)});
     }
@@ -119,7 +119,7 @@ export function offlineSuite(args:string[], loop?: (path:string)=>void) {
     result.runs.push({name:"adapter",code:2,error:"Rust adapter changed during suite"});
   }
   const summary = {scope:"Observed fields only. Independent replays, no shared clock or whole-session claim.",
-    raw:digest(original),packets:packets.length,decoder,capture,...result,totalMs:performance.now()-start};
+    raw:digest(original),packets:packets.length,decoder,capture,restarts:!!loop,...result,totalMs:performance.now()-start};
   const path = join(dir,"report.json");
   writeFileSync(path,JSON.stringify(summary,null,2)+"\n");
   for (const run of result.runs) console.log(run.name,["observed match","different","incomplete"][run.code],run.error ?? "");

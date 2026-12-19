@@ -38,6 +38,11 @@ test("restored switches require the specific item delivered to the survivor befo
   const sequence = (target=use) => weaponSequence([...fists,...inputs,...received,target,...picked]
     .map(e=>JSON.stringify({t_ms:100,...e})).join("\n"));
   const ref = sequence();
+  const release = (guid:number) => weaponSequence([...fists,...inputs,...received,use,
+    {...row("ServerStopFire",{}),guid,t_ms:320},...picked]
+    .map(e=>JSON.stringify({t_ms:100,...e})).join("\n"));
+  expect(release(10).rows).toEndWith("221 release ServerStopFire");
+  expect(()=>release(12)).toThrow("outgoing weapon");
   expect(ref.rows).toBe("false true\ntrue true\nweapons\n201 4 5");
   const events = (rows:unknown[])=>rows.map(e=>"event "+JSON.stringify(e)).join("\n");
   const good = ["pawn 8",events(fists),"end 0",replay(received),events(picked),"end 201"].join("\n");
@@ -65,6 +70,14 @@ test("restored switches require the specific item delivered to the survivor befo
   const output = ["pawn 8",events(picked),"end 0",replay(received),events(fists),"end 51",
     events([visible]),"end 51",events(picked),"end 201"].join("\n");
   expect(compareRestoredWeapons(full,output).status).toBe("observed-match");
+  const delayed = ["pawn 8",events(picked),"end 0",replay(received),"end 51",events([visible]),"end 51",
+    "timer 151",events(fists),"end 151",events(picked),"end 201"].join("\n");
+  const reordered = compareRestoredWeapons(full,delayed);
+  expect(reordered.viewingMatch).toBe(true);
+  expect(reordered.differences).toEqual([]);
+  expect(reordered.orderMatch).toBe(false);
+  expect(reordered.status).toBe("different");
+  expect(()=>compareRestoredWeapons(full,delayed.replace("timer 151","timer 152"))).toThrow();
   expect(()=>checkpointSequence(full,"changed")).toThrow();
   const holstered = checkpointSequence(full,"holstered");
   expect(holstered.rows).toEndWith("weapons\n51 holster");

@@ -607,6 +607,7 @@ pub struct CompiledPackageFacts {
     pub own_crop_water_nearby_structure_range: Option<f32>,
     pub own_fertilizer_effectiveness_multiplier: Option<f32>,
     pub own_weapon_ammo_item_template: Option<String>,
+    pub own_weapon_unequip_delay: Option<f32>,
     pub own_weapon_config: Option<WeaponAmmoCdoFacts>,
 }
 
@@ -713,6 +714,8 @@ fn apply_compiled_props(pkg: &Package, props: &Props, out: &mut CompiledPackageF
             || name.eq_ignore_ascii_case("HarvestDamageAmount")
         {
             out.own_harvest_damage_mult = prop_f32(p);
+        } else if name.eq_ignore_ascii_case("WeaponUnequipDelay") {
+            out.own_weapon_unequip_delay = prop_f32(p).filter(|s| s.is_finite());
         } else if name.eq_ignore_ascii_case("WeaponAmmoItemTemplate") {
             out.own_weapon_ammo_item_template = prop_object_ref(pkg, p).map(|(_, cls)| cls);
         } else if name.eq_ignore_ascii_case("WeaponConfig") {
@@ -1706,6 +1709,16 @@ impl CdoRegistry {
         } else {
             class_stem(class_or_vpath)
         }
+    }
+
+    /// AShooterWeapon native constructor sets 0.35 s. The outgoing weapon's
+    /// blueprint (including its parents) can override that duration.
+    pub fn weapon_unequip_delay(&self, class_or_vpath: &str) -> f32 {
+        let (class, path) = self.class_and_vpath(class_or_vpath);
+        collect_chain_with(&class, path.as_deref(), &["shooterweapon"], &mut |s, v| self.facts_for(s, v))
+            .and_then(|chain| chain_first(&chain.entries, |f| f.own_weapon_unequip_delay))
+            .unwrap_or(0.35)
+            .max(0.0)
     }
 
     /// Resolves (and caches per class stem) cooked item/tool/weapon/consumable CDO facts.

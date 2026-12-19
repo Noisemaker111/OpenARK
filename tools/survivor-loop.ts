@@ -4,11 +4,12 @@ import {mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSy
 import {dirname, join, resolve} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 import {offlineSuite, recordedPackets} from "./offline-suite.ts";
+import {recheckSuite} from "./offline-recheck.ts";
 import {detectContentDir} from "./rust-loop.ts";
 
 const root = resolve(import.meta.dir,"..");
 const base = join(root,"target","survivor-loop");
-export const survivorUsage = "openark stock-compare pin <name> <raw.jsonl> --save <world.ark> --physics <physnav.bin> [--profile <file>] [--content <dir>] [--supplement <dir>]\nopenark stock-compare loop [name ...]";
+export const survivorUsage = "openark stock-compare pin <name> <raw.jsonl> --save <world.ark> --physics <physnav.bin> [--profile <file>] [--content <dir>] [--supplement <dir>]\nopenark stock-compare loop [name ...]\nopenark stock-compare recheck <suite-report.json>";
 
 function caseName(id:string) {
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) throw Error(survivorUsage);
@@ -57,6 +58,7 @@ const tests = {
   survival:"survival_loop_craft_eat_split_place_and_save_persist",
   transfer:"hydrated_container_transfer_remote_craft_and_door_toggle_e2e",
   ammo:"restored_crossbow_uses_its_own_clip_then_saves_empty_and_reloads_once",
+  switching:"a_pending_switch_uses_the_latest_slot_without_extending_or_reviving_a_dropped_item",
   riding:"tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e",
   death:"queued_bed_respawn_keeps_gear_in_one_cache_across_repeated_saves",
   restart:"continuity::cold_rejoin",
@@ -133,7 +135,9 @@ function replay(id:string, dir:string) {
   });
   const plan=capturePlan(readFileSync(decoded,"utf8"),travel);
   console.log(id,"missing original inputs",plan.missing.join(", "),"undecoded client events",plan.unknown);
-  return {id,code,path,hashes,observations,plan};
+  const recheck=recheckSuite(path);
+  console.log("Frozen response recheck",recheck.ms,"ms",recheck.errors);
+  return {id,code:recheck.errors.length?2:code,path,hashes,observations,plan,recheck};
 }
 
 export function survivorLoop(args:string[]) {

@@ -2,6 +2,7 @@
 //! graceful `.ark` v9 save export, and structured `ark-server-diag/v1` summary finalization.
 
 pub(crate) mod persistence;
+pub(crate) mod weapon_switch;
 
 use ark_ai::dino_ai::{DinoAttackEvent, UnstasisCaster};
 use ark_ai::perception::PerceivableActor;
@@ -3965,44 +3966,14 @@ impl BootedServer {
                     .as_ref()
                     .is_some_and(|it| net.resolve_weapon_template(&it.class_name).is_some());
                 if is_weapon {
-                    if let Some(item) = item_clone {
-                        let world_time = self.world.clock().world_time_seconds();
-                        let currently_equipped = self
-                            .gameplay
-                            .players
-                            .get(&connection_id)
-                            .is_some_and(|p| p.equipped_item_id == Some(item_id));
-                        let recently_closed_inv = net
-                            .last_inv_close_time
-                            .get(&connection_id)
-                            .is_some_and(|&t| (sim_now - t) < 2.0);
-                        if currently_equipped && recently_closed_inv {
-                            // Closing the inventory UI automatically re-sends
-                            // `ServerRequestInventoryUseItem` to restore the active weapon;
-                            // keep it equipped instead of treating it as a manual toggle-off.
-                        } else if currently_equipped {
-                            if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                                p.equipped_item_id = None;
-                            }
-                            // Manual toggle-off returns to bare fists (stock `WeapFists_C`),
-                            // never an invalid `CurrentWeapon`.
-                            clear_weapon_binding(net, connection_id);
-                            net.equip_player_fists(connection_id, world_time);
-                        } else {
-                            if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                                p.equipped_item_id = Some(item_id);
-                            }
-                            let reserve = self
-                                .gameplay
-                                .reserve_ammo_for_weapon(connection_id, &item.class_name);
-                            let _ = net.equip_player_weapon_with_ammo(
-                                connection_id,
-                                &item,
-                                reserve,
-                                world_time,
-                            );
-                            sync_contract_loaded_on_equip(net, &self.gameplay, connection_id, &item.class_name);
-                        }
+                    let active = self.gameplay.players.get(&connection_id)
+                        .is_some_and(|p| p.equipped_item_id == Some(item_id));
+                    let recently_closed = net.last_inv_close_time.get(&connection_id)
+                        .is_some_and(|&t| sim_now - t < 2.0);
+                    // Closing inventory can re-send the currently selected slot.
+                    if !active || !recently_closed {
+                        weapon_switch::start(net, &mut self.gameplay, connection_id, (!active).then_some(item_id),
+                            sim_now, self.world.clock().world_time_seconds());
                     }
                 } else if let Some(item) = item_clone {
                     let class_name = item.class_name.clone();
@@ -4348,6 +4319,11 @@ impl BootedServer {
                 weapon_guid,
                 alt_fire,
             } => {
+                if net.weapon_switches.contains_key(&connection_id)
+                    || (weapon_guid != NetworkGuid::INVALID && net.player_weapon_guids.get(&connection_id) != Some(&weapon_guid))
+                {
+                    return Ok(());
+                }
                 // Stage 88.54: route by the player's actually equipped weapon.
                 // Melee tools keep the authoritative harvest swing; ranged,
                 // projectile, bola, grapple, thrown, explosive and C4 weapons
@@ -4660,6 +4636,9 @@ impl BootedServer {
                 connection_id,
                 weapon_guid,
             } => {
+                if net.weapon_switches.contains_key(&connection_id) {
+                    return Ok(());
+                }
                 if weapon_guid != NetworkGuid::INVALID
                     && net.player_weapon_guids.get(&connection_id) != Some(&weapon_guid)
                 {
@@ -6271,12 +6250,7 @@ impl BootedServer {
                             // active weapon to `DefaultWeapon` (`WeapFists_C`); UE 4.5's
                             // `UCharacterViewPanelWidget::RefreshPreviewWidget` (`0x0017bbb0`) gates
                             // the 3D survivor preview on `CurrentWeapon->Class == DefaultWeapon`.
-                            if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                                p.equipped_item_id = None;
-                            }
-                            let world_time = self.world.clock().world_time_seconds();
-                            clear_weapon_binding(net, connection_id);
-                            net.equip_player_fists(connection_id, world_time);
+                            weapon_switch::start(net, &mut self.gameplay, connection_id, None, sim_now, self.world.clock().world_time_seconds());
                         }
                         if rpc_name == "ServerSetViewingInventory" {
                             let viewing = matches!(args.first(), Some(PropValue::Bool(true)));
@@ -6306,6 +6280,11 @@ impl BootedServer {
                         let weapon_state_pre = live_weapon_state(net, &self.gameplay, connection_id);
                         let is_projectile_fire =
                             rpc_name == "ServerFireProjectile" || rpc_name == "ServerFireProjectileEx";
+                        if net.weapon_switches.contains_key(&connection_id)
+                            && (is_projectile_fire || matches!(rpc_name.as_str(), "ServerStartReload" | "ServerReloadWeapon" | "ServerSwitchAmmoType"))
+                        {
+                            return Ok(());
+                        }
                         let mut weapon_handled = false;
                         if rpc_name == "ServerRequestInventoryUseItemWithItem" {
                             weapon_handled = true;
@@ -7117,6 +7096,7 @@ impl BootedServer {
     /// spawning the real UDP server loop.
     #[doc(hidden)]
     pub fn debug_step_combat_and_taming(&mut self, dt_secs: f32, sim_now: f64, run_taming: bool) {
+        self.finish_weapon_switches(sim_now);
         self.sync_combat_dinos_before_tick();
         let evs = if let Some(ref mut net) = self.network {
             finish_inventory_reloads(net, &mut self.gameplay, self.world.clock().world_time_seconds(), sim_now);

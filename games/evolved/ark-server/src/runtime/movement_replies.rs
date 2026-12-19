@@ -13,6 +13,7 @@ impl BootedServer {
     }
 
     pub(super) fn dispatch_rpc_batch(&mut self, rpcs: Vec<PendingRpc>, now: f64) -> Result<(), String> {
+        self.finish_weapon_switches(now);
         for rpc in rpcs {
             self.dispatch_pending_rpc(rpc, now)?;
         }

@@ -12,6 +12,7 @@ import {
   extractPendingRpcLiveNames,
   extractPreDispatchNames,
   extractRegistrations,
+  extractRuntimeSpecials,
   extractWorldToolsHandlers,
   extractWorldToolsRuntime,
   formatScoreboard,
@@ -23,6 +24,15 @@ import {
 } from "./server-ledger.ts";
 
 const REPO = resolve(import.meta.dir, "..");
+test("a boolean predicate followed by a conditional rejection is not an unconditional RPC drop",()=>{
+  const src = `
+    let shooting = rpc_name == "ServerFireProjectile" || rpc_name == "ServerFireProjectileEx";
+    if switching && shooting { return Ok(()); }
+    if rpc_name == "ServerFoo" && paused { return Ok(()); }
+    if rpc_name == "ServerBar" || rpc_name == "ServerBaz" { return Ok(()); }
+  `;
+  expect([...extractRuntimeSpecials(src).noop]).toEqual(["ServerBar","ServerBaz"]);
+});
 const NET_BRIDGE = readFileSync(join(REPO, "games", "evolved", "ark-server", "src", "net_bridge.rs"), "utf8");
 
 // Synthetic net_bridge exercising every classification branch.
