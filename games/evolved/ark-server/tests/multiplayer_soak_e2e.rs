@@ -12,7 +12,6 @@ use ark_server::wire_audit::audit_world_wire_contracts;
 use ark_server_net::netguid::NetworkGuid;
 use ark_server_net::replayout::{DecodedRpc, PropValue, RpcContext, RpcDirection};
 use ark_world::World;
-use std::net::{TcpListener, UdpSocket};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -37,14 +36,6 @@ fn temp_dir(tag: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
     dir
-}
-
-fn free_udp_port() -> u16 {
-    UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
-
-fn free_tcp_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 fn item_id_struct(id: u64) -> PropValue {
@@ -265,12 +256,11 @@ fn four_survivor_soak_forge_combat_ride_save_restore() {
 
     let save_file = save_dir.join("TheIsland.ark");
     std::fs::write(&save_file, w.export_save_bytes()).unwrap();
-    let (game_port, query_port, rcon_port) = (free_udp_port(), free_udp_port(), free_tcp_port());
     let args = vec![
         "TheIsland?listen?TamingSpeedMultiplier=15.0".to_string(),
-        format!("-Port={game_port}"),
-        format!("-QueryPort={query_port}"),
-        format!("-RCONPort={rcon_port}"),
+        "-Port=0".to_string(),
+        "-QueryPort=0".to_string(),
+        "-RCONPort=0".to_string(),
         "--bind".into(),
         "127.0.0.1".into(),
         "--save-file".into(),

@@ -22,7 +22,6 @@ use ark_server_net::bitstream::{NetName, Rotator, Vec3};
 use ark_server_net::netguid::NetworkGuid;
 use ark_server_net::replayout::{DecodedRpc, PropValue, RpcContext, RpcDirection};
 use ark_world::World;
-use std::net::{TcpListener, UdpSocket};
 use std::path::PathBuf;
 
 const CONN: u32 = 1;
@@ -38,35 +37,17 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-fn free_udp_port() -> u16 {
-    UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
-fn free_tcp_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 fn boot_server(tag: &str) -> BootedServer {
     let dir = temp_dir(tag);
     let save_dir = dir.join("save");
     std::fs::create_dir_all(&save_dir).unwrap();
     let save_file = save_dir.join("TheIsland.ark");
     std::fs::write(&save_file, World::new().export_save_bytes()).unwrap();
-    let (game_port, query_port, rcon_port) =
-        (free_udp_port(), free_udp_port(), free_tcp_port());
     let args = vec![
         "TheIsland?listen".to_string(),
-        format!("-Port={game_port}"),
-        format!("-QueryPort={query_port}"),
-        format!("-RCONPort={rcon_port}"),
+        "-Port=0".to_string(),
+        "-QueryPort=0".to_string(),
+        "-RCONPort=0".to_string(),
         "--bind".into(),
         "127.0.0.1".into(),
         "--save-file".into(),
@@ -700,12 +681,11 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
 
     let save_file = save_dir.join("TheIsland.ark");
     std::fs::write(&save_file, w.export_save_bytes()).unwrap();
-    let (game_port, query_port, rcon_port) = (free_udp_port(), free_udp_port(), free_tcp_port());
     let args = vec![
         "TheIsland?listen".to_string(),
-        format!("-Port={game_port}"),
-        format!("-QueryPort={query_port}"),
-        format!("-RCONPort={rcon_port}"),
+        "-Port=0".to_string(),
+        "-QueryPort=0".to_string(),
+        "-RCONPort=0".to_string(),
         "--bind".into(),
         "127.0.0.1".into(),
         "--save-file".into(),
@@ -1077,12 +1057,11 @@ fn tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e() {
 
     let save_file = save_dir.join("TheIsland.ark");
     std::fs::write(&save_file, w.export_save_bytes()).unwrap();
-    let (game_port, query_port, rcon_port) = (free_udp_port(), free_udp_port(), free_tcp_port());
     let args = vec![
         "TheIsland?listen?TamingSpeedMultiplier=15.0".to_string(),
-        format!("-Port={game_port}"),
-        format!("-QueryPort={query_port}"),
-        format!("-RCONPort={rcon_port}"),
+        "-Port=0".to_string(),
+        "-QueryPort=0".to_string(),
+        "-RCONPort=0".to_string(),
         "--bind".into(),
         "127.0.0.1".into(),
         "--save-file".into(),
