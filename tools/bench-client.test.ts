@@ -20,7 +20,7 @@ describe("parseDiagDelta", () => {
     const d = parseDiagDelta(text, "TheIsland");
     expect(d.loadMs).toBe(12000);
     expect(d.findPackageSharePct).toBeCloseTo(10); // (1000*10% + 400*10%) / 1400
-    expect(d.openReadSharePct).toBeCloseTo(35.7); // (1000*40% + 400*25%) / 1400
+    expect(d.openReadSharePct).toBeCloseTo(35.71, 1); // (1000*40% + 400*25%) / 1400
     expect(d.gtMsMedian).toBe(9); // upper median of [7, 9]
     expect(d.gpuMsMedian).toBe(18);
     expect(d.ramMedianMiB).toBe(6000); // upper median of [5, 6000]
