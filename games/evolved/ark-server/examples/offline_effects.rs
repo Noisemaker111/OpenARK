@@ -109,7 +109,7 @@ fn main() -> Result<(), String> {
         &mut stats,
         &mut Vec::new(),
     );
-    if !net.player_weapon_guids.contains_key(&PLAYER) {
+    if !inventory && !net.player_weapon_guids.contains_key(&PLAYER) {
         net.equip_player_fists(PLAYER, 0.0).ok_or("missing initial weapon")?;
     }
     println!("pawn {}", player.character.0);
@@ -142,7 +142,15 @@ fn main() -> Result<(), String> {
         Ok(())
     };
     let mut flush = |server: &mut BootedServer, millis: u64| -> Result<(), String> {
-        let session = server.network.as_mut().unwrap().udp.net.clients.get_mut(&PLAYER).unwrap();
+        let session = server
+            .network
+            .as_mut()
+            .unwrap()
+            .udp
+            .net
+            .clients
+            .get_mut(&PLAYER)
+            .unwrap();
         let packets = session.conn.flush_net(millis as f64 / 1000.0);
         receive(session, millis, packets.into_iter().map(|(_, bytes)| bytes).collect())
     };
@@ -152,13 +160,46 @@ fn main() -> Result<(), String> {
         if input.trim() == "ServerReceivedPlayerControllerAck" {
             return world::replay(&mut server, receive);
         }
-        return inventory::replay(&mut server, input.lines(), flush);
+        let (requests, actions) = input.split_once("\nweapons\n").unwrap_or((&input, ""));
+        let mut previous = inventory::replay(&mut server, requests.lines(), &mut flush)?;
+        // The joined survivor keeps the same pawn, inventory and connection.
+        // No class path, weapon template or replacement stack enters this path.
+        for row in actions.lines() {
+            let fields: Vec<_> = row.split_ascii_whitespace().collect();
+            let [ms, action @ ..] = fields.as_slice() else {
+                return Err("bad restored action".into());
+            };
+            let ms: u64 = ms.parse().map_err(|_| "bad timestamp")?;
+            let elapsed = ms.checked_sub(previous).ok_or("action before inventory drained")?;
+            if elapsed > 0 {
+                let session = server
+                    .network
+                    .as_mut()
+                    .unwrap()
+                    .udp
+                    .net
+                    .clients
+                    .get_mut(&PLAYER)
+                    .unwrap();
+                session.conn.tick_bandwidth(elapsed as f64 / 1000.0);
+            }
+            let request = match action {
+                ["holster"] => WeaponAction::Holster,
+                ["view", flag] => WeaponAction::View(flag.parse().map_err(|_| "bad viewing flag")?),
+                [lo, hi] => WeaponAction::Use(lo.parse().map_err(|_| "bad id")?, hi.parse().map_err(|_| "bad id")?),
+                _ => return Err("invalid weapon action".into()),
+            };
+            weapon_action(&mut server, ms, request)?;
+            flush(&mut server, ms)?;
+            previous = ms;
+        }
+        return Ok(());
     }
     let mut seeded = std::collections::HashSet::new();
     let mut previous = 0;
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
-        let fields: Vec<_> = line.split_ascii_whitespace().collect();
+        let mut fields: Vec<_> = line.split_ascii_whitespace().collect();
         if let ["spawn", values @ ..] = fields.as_slice() {
             movement::spawn(&mut server, values)?;
             continue;
@@ -171,8 +212,12 @@ fn main() -> Result<(), String> {
         {
             let time: u64 = time.parse().map_err(|_| "bad timestamp")?;
             let before = server.gameplay.players[&PLAYER].server_moves_processed;
+            let replicate = fields.last() != Some(&"defer");
+            if !replicate {
+                fields.pop();
+            }
             movement::route(&mut server, &fields, time.checked_sub(previous).ok_or("move order")?)?;
-            server.debug_drain_rpcs(time as f64 / 1000.0)?;
+            server.debug_drain_rpc_batch(time as f64 / 1000.0, replicate)?;
             if fields[1] == "ServerSetRunning" {
                 println!("running {}", server.gameplay.players[&PLAYER].is_running);
             }
@@ -180,7 +225,11 @@ fn main() -> Result<(), String> {
                 "processed {}",
                 server.gameplay.players[&PLAYER].server_moves_processed - before
             );
-            flush(&mut server, time)?;
+            if replicate {
+                flush(&mut server, time)?;
+            } else {
+                println!("end {time}");
+            }
             previous = time;
             continue;
         }
@@ -208,29 +257,72 @@ fn main() -> Result<(), String> {
             }
             inventory.items.push(item);
         }
-        let handled = net.udp.net.rpc_router.dispatch(
-            "ShooterPlayerController",
-            &RpcContext {
-                connection_id: PLAYER,
-                actor_guid: player.player_controller,
-                target_guid: NetworkGuid::INVALID,
-            },
-            &DecodedRpc {
-                function_name: rpc.to_string(),
-                field_net_index: 0,
-                reliable: true,
-                direction: RpcDirection::Server,
-                args: vec![
-                    PropValue::Object(player.inventory_component),
-                    PropValue::Struct(vec![PropValue::UInt32(lo), PropValue::UInt32(hi)]),
-                ],
-            },
-        )?;
-        if !handled {
-            return Err(format!("unrouted {rpc}"));
-        }
-        server.debug_drain_rpcs(time as f64 / 1000.0)?;
+        weapon_action(&mut server, time, WeaponAction::Use(lo, hi))?;
         flush(&mut server, time)?;
+    }
+    Ok(())
+}
+
+enum WeaponAction {
+    Use(u32, u32),
+    Holster,
+    View(bool),
+}
+
+fn weapon_action(server: &mut BootedServer, time: u64, request: WeaponAction) -> Result<(), String> {
+    let net = server.network.as_mut().unwrap();
+    let player = net.player_guids[&PLAYER];
+    let (class, actor, name, args) = match request {
+        WeaponAction::Use(lo, hi) => (
+            "ShooterPlayerController",
+            player.player_controller,
+            "ServerRequestInventoryUseItem",
+            vec![
+                PropValue::Object(player.inventory_component),
+                PropValue::Struct(vec![PropValue::UInt32(lo), PropValue::UInt32(hi)]),
+            ],
+        ),
+        WeaponAction::Holster => ("ShooterCharacter", player.character, "ServerGiveDefaultWeapon", vec![]),
+        WeaponAction::View(flag) => (
+            "ShooterCharacter",
+            player.character,
+            "ServerSetViewingInventory",
+            vec![PropValue::Bool(flag)],
+        ),
+    };
+    let cache = net.udp.net.net_caches.get(class).ok_or("missing weapon action class")?;
+    let index = cache.index_of(name).ok_or_else(|| format!("unregistered {name}"))?;
+    let definition = cache.get_by_index(index).ok_or("missing weapon action definition")?;
+    let handled = net.udp.net.rpc_router.dispatch(
+        class,
+        &RpcContext {
+            connection_id: PLAYER,
+            actor_guid: actor,
+            target_guid: NetworkGuid::INVALID,
+        },
+        &DecodedRpc {
+            function_name: name.into(),
+            field_net_index: index,
+            reliable: definition.is_reliable(),
+            direction: RpcDirection::Server,
+            args,
+        },
+    )?;
+    if !handled {
+        return Err(format!("unrouted {name}"));
+    }
+    let now = time as f64 / 1000.0;
+    server.debug_drain_rpcs(now)?;
+    if matches!(request, WeaponAction::View(_)) {
+        // The normal tick sends the changed pawn property. This replay
+        // advances packet time only and has no world replication loop.
+        server
+            .network
+            .as_mut()
+            .unwrap()
+            .udp
+            .net
+            .replicate_actor_for_client(PLAYER, player.character, now)?;
     }
     Ok(())
 }

@@ -601,13 +601,17 @@ impl NetConnection {
         self.max_packet_bytes.saturating_sub(64).max(64) * 8
     }
 
-    /// Updates leaky-bucket bandwidth allowance for a tick of `dt` seconds.
+    /// ASE UNetConnection::Tick (0x025f6afb) charges whole bytes and caps
+    /// unused credit at twice this tick's allowance, not a fixed time window.
     pub fn tick_bandwidth(&mut self, dt: f64) {
-        let drain = (self.current_net_speed as f64 * 8.0 * dt) as i64;
-        self.queued_bits = (self.queued_bits - drain).max(-((self.current_net_speed as i64) * 8 / 4));
+        let bytes = self.current_net_speed as f32 * dt.max(0.0) as f32;
+        let drain = i64::from(bytes as i32) * 8;
+        let credit = i64::from((bytes * 2.0) as i32) * 8;
+        self.queued_bits = (self.queued_bits - drain).max(-credit);
     }
 
-    /// True if sending more replication data this tick would exceed `current_net_speed`.
+    /// Positive debt from flushed packets prevents unreliable RPCs. The
+    /// unflushed UE SendBuffer has no exact counterpart in our bunch queue.
     pub fn is_net_ready(&self, saturate: bool) -> bool {
         if saturate {
             true
@@ -1130,6 +1134,22 @@ mod tests {
         assert_eq!(make_relative(0, 0x3FFF, 0x4000), 0x4000);
         assert_eq!(make_relative(5, 0x3FFE, 0x4000), 0x4005);
         assert_eq!(make_relative(0x3FFE, 1, 0x4000), -2);
+    }
+
+    #[test]
+    fn bandwidth_uses_whole_bytes_and_two_ticks_of_credit() {
+        let mut conn = NetConnection::new_ark_server();
+        conn.current_net_speed = 1000;
+        conn.queued_bits = 11 * 8;
+        conn.tick_bandwidth(0.01075);
+        assert_eq!(conn.queued_bits, 8);
+        assert!(!conn.is_net_ready(false));
+        conn.tick_bandwidth(0.001);
+        assert!(conn.is_net_ready(false));
+        for _ in 0..4 {
+            conn.tick_bandwidth(0.01075);
+        }
+        assert_eq!(conn.queued_bits, -21 * 8);
     }
 
     #[test]

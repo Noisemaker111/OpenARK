@@ -21,6 +21,7 @@ const result = [...header, first, last, "processed 2", event(ack.name), "end 1"]
 
 test("paired inputs retain distinct fields and share base and roll, with a delayed reply", () => {
   const ref = capture(request, old, run, ack);
+  expect(ref.coverage).toEqual({distinctReportedLocations:1,acceleratedSamples:3,sprintCommands:1});
   const output = [...header, "geometry 45", first, last, "processed 2","end 1",
     "sample [0.125,10,0,-2,1,null,0,0,0,null]", "processed 1", "end 1",
     "running true", "processed 0", event(ack.name), "end 1"].join("\n");
@@ -66,4 +67,34 @@ test("refuses unbound, ambiguous or incomplete movement evidence", () => {
   expect(()=>movementOutput([...header,"geometry 0",...result.slice(2)].join("\n"),ref.requests)).toThrow();
   expect(()=>movementOutput(result.slice(0,-1).join("\n"),ref.requests)).toThrow();
   expect(()=>movementOutput(result.join("\n").replace("end 1","end 2"),ref.requests)).toThrow();
+});
+
+const packet = (dir:string,id:number,acks:number[]=[]) => ({dir,kind:"packet",t_ms:100,args:{id,acks}});
+const moveAt = (stamp:number) => ({...request,args:{...request.args,TimeStamp0:stamp-0.125,TimeStamp:stamp}});
+
+test("receipt grouping uses the first transport ACK only and preserves an unconfirmed tail", () => {
+  const events = [
+    packet("C2S",4), request, packet("C2S",5), moveAt(0.5),
+    packet("S2C",20,[4,5]), packet("C2S",6), moveAt(0.75),
+    packet("S2C",21,[4,5,6]), packet("C2S",7), moveAt(1),
+  ];
+  const ref = capture(...events,ack);
+  const grouped = ref.packets!;
+  expect(ref.coverage.distinctReportedLocations).toBe(1);
+  expect(grouped.gaps).toBe(0);
+  expect(grouped.evidence.map(p=>[p.id,p.receipt,p.defer])).toEqual([
+    [4,20,true],[5,20,false],[6,21,false],[7,undefined,false],
+  ]);
+  expect(grouped.rows.replace(" defer","")).toBe(ref.rows);
+  expect(ref.rows).not.toContain("defer");
+  // Deliberately change the expected reply. It must never drive scheduling.
+  expect(capture(...events,{...ack,args:{TimeStamp:1}}).packets).toEqual(grouped);
+  expect(capture(request,ack).packets).toBeUndefined();
+});
+
+test("packet evidence rejects stale boundaries and exposes capture gaps", () => {
+  expect(()=>capture(packet("S2C",1),request,ack)).toThrow("Missing packet");
+  expect(()=>capture(packet("C2S",1),request,packet("C2S",1),ack)).toThrow("Repeated packet");
+  expect(()=>capture(packet("C2S",1),{...request,t_ms:101},ack)).toThrow("Missing packet");
+  expect(capture(packet("C2S",1),request,packet("C2S",3),ack).packets?.gaps).toBe(1);
 });

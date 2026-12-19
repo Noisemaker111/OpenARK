@@ -221,6 +221,23 @@ function compareActor(stock:Actor, rust:Actor) {
   return {stock,rust,equal,changes,ambiguousComponents};
 }
 
+// Both sides may omit a default. Only compare numbers actually transmitted.
+function dinoObservations(pairs:{key:string;stock:Actor;rust:Actor}[]) {
+  const dinos = pairs.filter(p=>p.key.startsWith("dino:"));
+  const fields = ["ReplicatedMaxHealth","ReplicatedCurrentHealth","ReplicatedMaxTorpor","ReplicatedMovementMode"];
+  return Object.fromEntries(fields.map(field => {
+    const counts = {matched:0,changed:0,stockOnly:0,rustOnly:0,unobserved:0};
+    for (const {stock,rust} of dinos) {
+      const a = stock.fields[field], b = rust.fields[field];
+      if (Number.isFinite(a) && Number.isFinite(b)) counts[a === b ? "matched" : "changed"]++;
+      else if (Number.isFinite(a)) counts.stockOnly++;
+      else if (Number.isFinite(b)) counts.rustOnly++;
+      else counts.unobserved++;
+    }
+    return [field,counts] as const;
+  }));
+}
+
 export function compareWorld(ref:ReturnType<typeof worldReference>, output:string) {
   const frames = /^world drained (\d+)$/.exec(output.trimEnd().split("\n").at(-1)!)?.[1];
   const pawn = Number(/^pawn (\d+)\r?$/m.exec(output)?.[1]);
@@ -264,6 +281,7 @@ export function compareWorld(ref:ReturnType<typeof worldReference>, output:strin
       notObserved:nearby.filter(guid => !sent.has(guid))},
     reopens:{stock:a.reopens,rust:b.reopens},
     unkeyed:{stock:a.unkeyed,rust:b.unkeyed},ambiguous,stockOnly,rustOnly,byKind,byField,pairs,
+    dinoObservations:dinoObservations(pairs),
     structureSites:compareStructureSites(structureRows(a.keyed),structureRows(b.keyed))};
 }
 
@@ -282,6 +300,7 @@ export function offlineWorld(args:string[], onReport?: (file:string) => void, pr
   console.log("Stock only",result.stockOnly.length,"Rust only",result.rustOnly.length,"ambiguous groups",result.ambiguous.length,
     "without identity",result.unkeyed.stock.length,result.unkeyed.rust.length,"undecoded",result.stock.undecoded.length,result.rust.undecoded.length);
   console.log("Structure links",result.structureSites.slots);
+  console.log("Paired creature observations",result.dinoObservations);
   console.log(result.scope);
   console.log("ms",evidence.timesMs,"total",totalMs,dir);
   return 2;

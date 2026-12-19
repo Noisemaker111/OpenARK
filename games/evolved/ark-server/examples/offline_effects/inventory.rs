@@ -75,7 +75,7 @@ pub fn replay(
     server: &mut BootedServer,
     requests: std::str::Lines<'_>,
     mut flush: impl FnMut(&mut BootedServer, u64) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     let g = server.network.as_ref().unwrap().player_guids[&PLAYER];
     let p = &server.gameplay.players[&PLAYER];
     let dispatch = server.network.as_ref().unwrap().live.inventories.get(&PLAYER)
@@ -125,7 +125,7 @@ pub fn replay(
         let net = server.network.as_mut().unwrap();
         if !net.inventory_snapshot_pending(PLAYER) {
             println!("drained");
-            return Ok(());
+            return Ok(clock);
         }
         net.pump_inventory_snapshots();
         clock += 33;

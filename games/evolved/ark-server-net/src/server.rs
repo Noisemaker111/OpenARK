@@ -33,6 +33,15 @@ use std::collections::HashMap;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 
+// ASE UNetDriver::InternalProcessRemoteFunction (0x025f9375) checks
+// FUNC_NetReliable before UNetConnection::IsNetReady(false). Check before
+// allocating a channel or staging exports. Unknown names still go through
+// the encoder so a typo cannot turn into a successful send under load.
+fn skip_unreliable_rpc(conn: &NetConnection, cache: &ClassNetCache, name: &str) -> bool {
+    !conn.is_net_ready(false)
+        && cache.index_of(name).and_then(|i| cache.get_by_index(i)).is_some_and(|rpc| !rpc.is_reliable())
+}
+
 /// Replicated subobject component attached to a [`ReplicatedActor`] (e.g.
 /// `UPrimalCharacterStatusComponent`, `UPrimalInventoryComponent`, `UCharacterMovementComponent`).
 #[derive(Clone, Debug)]
@@ -2215,6 +2224,9 @@ impl DedicatedNetServer {
             .clients
             .get_mut(&connection_id)
             .ok_or_else(|| format!("client {connection_id} not found"))?;
+        if skip_unreliable_rpc(&client.conn, net_cache, func_name) {
+            return Ok(());
+        }
         let peer = client.addr;
         if !client.actor_channels.contains_key(&actor_guid) {
             client.alloc_actor_channel(actor_guid, layout);
@@ -2285,6 +2297,9 @@ impl DedicatedNetServer {
             .clients
             .get_mut(&connection_id)
             .ok_or_else(|| format!("client {connection_id} not found"))?;
+        if skip_unreliable_rpc(&client.conn, sub_net_cache, func_name) {
+            return Ok(());
+        }
         let peer = client.addr;
         if !client.actor_channels.contains_key(&actor_guid) {
             client.alloc_actor_channel(actor_guid, actor_layout);
@@ -2954,6 +2969,21 @@ impl UdpGameServer {
 mod tests {
     use super::*;
     use crate::bitstream::Guid;
+
+    #[test]
+    fn saturated_connections_still_send_reliable_rpcs_and_report_unknown_names() {
+        use crate::stock_layouts::{CHARACTER_MOVEMENT_COMPONENT, SHOOTER_PLAYER_CONTROLLER};
+        let movement = CHARACTER_MOVEMENT_COMPONENT.build_class_net_cache();
+        let controller = SHOOTER_PLAYER_CONTROLLER.build_class_net_cache();
+        let mut conn = NetConnection::new_ark_server();
+        assert!(!skip_unreliable_rpc(&conn, &movement, "ClientAckGoodMove"));
+        conn.queued_bits = 8;
+        for name in ["ClientAckGoodMove", "ClientAdjustPosition", "ClientVeryShortAdjustPosition"] {
+            assert!(skip_unreliable_rpc(&conn, &movement, name));
+        }
+        assert!(!skip_unreliable_rpc(&conn, &controller, "ClientChatMessage"));
+        assert!(!skip_unreliable_rpc(&conn, &controller, "UnknownRpc"));
+    }
 
     fn peer(port: u16) -> SocketAddr {
         SocketAddr::from(([127, 0, 0, 1], port))

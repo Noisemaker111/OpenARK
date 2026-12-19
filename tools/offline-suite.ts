@@ -7,6 +7,7 @@ import { offlineInventory } from "./offline-inventory.ts";
 import { buildOffline, fingerprintAdapter, offlineEffects } from "./offline-effects.ts";
 import { offlineWorld } from "./offline-world.ts";
 import { offlineMovement } from "./offline-movement.ts";
+import { restoredWeapons } from "./offline-restored-weapons.ts";
 
 const root = resolve(import.meta.dir,"..");
 const digest = (data:Buffer) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
@@ -46,7 +47,7 @@ export function compareAll(checks:Record<string,Compare>, capture:string) {
       if (evidence.capture !== capture || !evidence.adapter || (adapter && adapter !== evidence.adapter))
         throw Error("Recording or Rust adapter differs between checks");
       adapter = evidence.adapter;
-      if (name === "inventory" || name === "world") {
+      if (name === "inventory" || name === "world" || name === "restoredWeapons") {
         if (!evidence.save || !evidence.profile || (save && save !== evidence.save) ||
             (profile && profile !== evidence.profile)) throw Error("Different save or survivor");
         save = evidence.save;
@@ -90,7 +91,7 @@ export function offlineSuite(args:string[]) {
   if (build.exitCode !== 0) throw Error("Cannot build packet decoder");
   const decoder = fingerprint(tool);
   const content = opts.get("--content") ?? detectContentDir();
-  const decoded = Bun.spawnSync([tool,"redecode","--in",snapshot,"--out",file], {
+  const decoded = Bun.spawnSync([tool,"redecode","--in",snapshot,"--out",file,"--packets"], {
     cwd:root,stdout:"pipe",stderr:"pipe",timeout:300000,
     env:content ? {...process.env,OPENARK_CONTENT_DIR:content} : process.env,
   });
@@ -107,6 +108,7 @@ export function offlineSuite(args:string[]) {
     world: report => offlineWorld(inputs,report,binary),
     movement: report => offlineMovement(file,physics,report,binary),
     effects: report => offlineEffects(file,report,binary),
+    restoredWeapons: report => restoredWeapons(inputs,report,binary),
   },capture);
   if (fingerprintAdapter(binary) !== adapter || (result.adapter && result.adapter !== adapter)) {
     result.code = 2;

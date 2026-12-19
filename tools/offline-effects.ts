@@ -71,11 +71,12 @@ class Observations {
   }
 }
 
-export function extractEffects(text: string) {
+export function extractEffects(text: string, restored = false) {
   const trace = new Observations();
   const items = new Map<string, string>();
   const inputs: Record<string, number> = Object.create(null);
   const steps: Step[] = [];
+  let baseline: Effect[] = [];
   const undecoded: Record<string, number> = Object.create(null);
   const unresolved = new Set<number>();
   let pawn: number | undefined, controller: number | undefined, inventory: number | undefined;
@@ -85,6 +86,7 @@ export function extractEffects(text: string) {
     const effects = trace.effects(pawn);
     const last = effects.at(-1);
     if (!last || !last.owner || !last.pawn || !last.instigator || !last.sameTeam ||
+        (pending.name === "ServerGiveDefaultWeapon" && last.weapon !== "WeapFists_C") ||
         (last.weapon !== "WeapFists_C" && last.item !== pending.id))
       throw Error("No attributable weapon response for input at line " + pending.line);
     steps.push({ input: pending, effects });
@@ -124,12 +126,23 @@ export function extractEffects(text: string) {
     inputs[e.name] = (inputs[e.name] ?? 0) + 1;
     if (e.name === "ServerAcknowledgePossession" && pawn && objectId(e.args?.P) !== pawn)
       throw Error("Possession does not match observed pawn");
-    if (e.name !== useItem) continue;
-    if (!pawn || e.guid !== controller || !Number.isSafeInteger(e.t_ms)) throw Error("Unresolved player or timestamp");
+    const holster = restored && e.name === "ServerGiveDefaultWeapon";
+    if (e.name !== useItem && !holster) continue;
+    if (!pawn || e.guid !== (holster ? pawn : controller) || !Number.isSafeInteger(e.t_ms))
+      throw Error("Unresolved player or timestamp");
     if (pending) finish();
     else {
       first = e.t_ms;
-      requireFists(trace.effects(pawn));
+      baseline = trace.effects(pawn);
+      if (!restored) requireFists(baseline);
+      else if (!baseline.length || baseline.some(w=>!w.owner || !w.pawn || !w.instigator || !w.sameTeam ||
+          (w.weapon !== "WeapFists_C" && !w.item))) throw Error("Unresolved restored weapon");
+    }
+    const ms = e.t_ms - first + 1;
+    if (pending && ms < pending.ms) throw Error("Out-of-order inputs");
+    if (holster) {
+      pending = {line:index+1,ms,name:e.name,id:"",path:""};
+      continue;
     }
     const inv = objectId(e.args?.InventoryComp);
     if (!inv || inventory !== undefined && inv !== inventory) throw Error("Inventory changed in reference");
@@ -137,8 +150,6 @@ export function extractEffects(text: string) {
     const id = itemId(e.args?.ItemId);
     const path = items.get(inv + ":" + id);
     if (!path) throw Error("Missing pre-action item evidence at line " + (index + 1));
-    const ms = e.t_ms - first + 1;
-    if (pending && ms < pending.ms) throw Error("Out-of-order inputs");
     pending = { line: index + 1, ms, name: e.name, id, path };
   }
   finish();
@@ -146,10 +157,10 @@ export function extractEffects(text: string) {
   if ([pawn, controller, inventory].some(id => id !== undefined && unresolved.has(id)))
     throw Error("Undecoded player or inventory data");
   const skippedInputs = Object.values(inputs).reduce((sum, n) => sum + n, 0) - steps.length;
-  return { inputs, steps, skippedInputs, undecoded };
+  return { inputs, steps, skippedInputs, undecoded, inventory, baseline, pawn };
 }
 
-export function decodeReplay(output: string, steps: Step[]) {
+export function decodeReplay(output: string, steps: Step[], restoredBaseline?: Effect[]) {
   const trace = new Observations();
   let pawn = 0, initial = false;
   const observed: Effect[][] = [];
@@ -168,6 +179,7 @@ export function decodeReplay(output: string, steps: Step[]) {
       if (!pawn || ms !== (initial ? steps[observed.length]?.input.ms : 0)) throw Error("Replay receipt mismatch");
       const effects = trace.effects(pawn);
       if (initial) observed.push(effects);
+      else if (restoredBaseline) restoredBaseline.push(...effects);
       else requireFists(effects);
       initial = true;
     } else if (line) throw Error("Unexpected adapter output");

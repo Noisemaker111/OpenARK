@@ -27,6 +27,9 @@ test("reordering and session GUIDs do not choose a dino or hide changed actor an
   const baseline = compare(a,b);
   expect(baseline.status).toBe("inconclusive");
   expect(baseline.byKind.dino).toBe(2);
+  expect(baseline.dinoObservations.ReplicatedMaxTorpor).toEqual({
+    matched:0,changed:0,stockOnly:0,rustOnly:0,unobserved:2,
+  });
   expect(baseline.byField).toEqual({Controller:{unresolved:1}});
   const changes = compare(a,[...dino(10,2,60),...dino(12,1,78,13),
     {...props(12,{ReplicatedCurrentHealth:80}),t_ms:2}]);
@@ -35,6 +38,9 @@ test("reordering and session GUIDs do not choose a dino or hide changed actor an
     {field:"DinoStatus.BaseCharacterLevel",kind:"changed",stock:12,rust:13},
   ]);
   expect(changes.rust.laterProps).toBe(1);
+  expect(changes.dinoObservations.ReplicatedCurrentHealth).toEqual({
+    matched:1,changed:1,stockOnly:0,rustOnly:0,unobserved:0,
+  });
 });
 
 test("overlapping structures stay ambiguous and raw ID changes retain same-neighbor evidence", () => {
@@ -91,6 +97,7 @@ test("omissions, collisions, unknown fields and extra actors remain visible", ()
   expect(r.unkeyed.stock[0].errors).toEqual([r.stock.undecoded[0].line]);
   const missing = compare(dino(10,1,80),[spawn(12,"Dodo_C"),props(12,{DinoID1:9,DinoID2:1})]);
   expect(missing.byField.ReplicatedCurrentHealth).toEqual({stockOnly:1});
+  expect(missing.dinoObservations.ReplicatedCurrentHealth.stockOnly).toBe(1);
   expect(missing.byField["DinoStatus.BaseCharacterLevel"]).toEqual({stockOnly:1});
 });
 

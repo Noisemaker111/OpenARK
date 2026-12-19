@@ -231,7 +231,11 @@ describe("server-ledger synthetic classification", () => {
       self.process_rpc_batch(pending_rpcs, now)?;
       PendingRpc::ServerWidgetChat { text } => { p.prediction.pending_adjustment = Some(text); }
       fn process_rpc_batch() {
-        self.dispatch_pending_rpc(rpc, now)?;
+        self.dispatch_rpc_batch(rpcs, now)?;
+        self.send_movement_replies();
+      }
+      fn dispatch_rpc_batch() { self.dispatch_pending_rpc(rpc, now)?; }
+      fn send_movement_replies() {
         if let Some(reply) = player.prediction.pending_adjustment.take() {
           send(net, cid, actor, component, reply);
         }
@@ -239,8 +243,11 @@ describe("server-ledger synthetic classification", () => {
       fn send() { match reply { Ack => net.send_subobject_client_rpc(actor, component) } }`;
     const traced = (s:string) => extractPendingRpcLiveNames(SYNTH_NET_BRIDGE, s).has("ServerWidgetChat");
     expect(traced(src)).toBe(true);
-    for (const token of ["self.process_rpc_batch", "Some(text)", "take()", "send(net", "send_subobject_client_rpc"])
+    for (const token of ["self.process_rpc_batch", "self.dispatch_rpc_batch", "self.dispatch_pending_rpc",
+        "self.send_movement_replies", "Some(text)", "take()", "send(net", "send_subobject_client_rpc"])
       expect(traced(src.replace(token, "removed"))).toBe(false);
+    expect(traced(src.replace("self.send_movement_replies();", "")
+      .replace("self.dispatch_rpc_batch", "self.send_movement_replies(); self.dispatch_rpc_batch"))).toBe(false);
   });
 
   test("LIVE_WIRED via world-tools evidence only when arm mutates+emits and runtime helper sends; silent arm stays dropped", () => {

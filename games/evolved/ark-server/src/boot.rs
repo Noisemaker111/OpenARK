@@ -167,6 +167,13 @@ impl BootedServer {
                     vfs_notes.push(format!("base_content: {e}"));
                 }
             }
+            // A disk search root alone only resolves explicit /Game paths.
+            // Saved actors and status components start with a short class
+            // name, so their missing packages must enter the VFS index too.
+            // Equal-priority mounts keep the installed package first.
+            if let Some(root) = &supplement {
+                base_files += vfs.mount_base_dir(root)?;
+            }
             // Official DLC maps located under `ShooterGame/Content/Mods/<MapDir>` (e.g. Ragnarok,
             // TheCenter, Valguero, CrystalIsles, LostIsland, FjordurOfficial) are skipped by
             // `mount_base_dir` so Workshop mods stay isolated; mount the active map's own DLC dir.

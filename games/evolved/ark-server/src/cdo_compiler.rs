@@ -310,6 +310,9 @@ impl CompiledItemCdo {
 pub struct CompiledStructureCdo {
     pub class_name: String,
     pub kind: StructureClassKind,
+    pub locked_by_default: bool,
+    pub force_door_open_in: bool,
+    pub force_door_open_out: bool,
     pub max_health: Option<f32>,
     pub max_inventory_items: Option<i32>,
     pub structure_material: StructureMaterial,
@@ -412,6 +415,9 @@ impl CompiledStructureCdo {
         Self {
             class_name: class_name.to_string(),
             kind,
+            locked_by_default: kind == StructureClassKind::Door,
+            force_door_open_in: false,
+            force_door_open_out: false,
             max_health: Some(max_health),
             max_inventory_items: if can_have_inventory { Some(30) } else { None },
             structure_material: material,
@@ -530,6 +536,9 @@ pub struct CompiledPackageFacts {
     pub own_b_is_foundation: Option<bool>,
     pub own_b_is_floor: Option<bool>,
     pub own_b_is_wall: Option<bool>,
+    pub own_b_is_locked: Option<bool>,
+    pub own_force_door_open_in: Option<bool>,
+    pub own_force_door_open_out: Option<bool>,
     pub own_b_requires_power: Option<bool>,
     pub own_b_is_water_pipe: Option<bool>,
     pub own_b_is_electrical_generator: Option<bool>,
@@ -667,6 +676,12 @@ fn apply_compiled_props(pkg: &Package, props: &Props, out: &mut CompiledPackageF
             out.own_b_is_floor = prop_bool(p);
         } else if name.eq_ignore_ascii_case("bIsWall") {
             out.own_b_is_wall = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bIsLocked") {
+            out.own_b_is_locked = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bForceDoorOpenIn") {
+            out.own_force_door_open_in = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bForceDoorOpenOut") {
+            out.own_force_door_open_out = prop_bool(p);
         } else if name.eq_ignore_ascii_case("bRequiresPower") || name.eq_ignore_ascii_case("bActiveRequiresPower") {
             out.own_b_requires_power = prop_bool(p);
         } else if name.eq_ignore_ascii_case("bIsWaterPipe") {
@@ -1261,6 +1276,10 @@ where
     Some(CompiledStructureCdo {
         class_name: class_name.to_string(),
         kind,
+        // APrimalStructureDoor constructor (Windows server 0x98bf56) sets bIsLocked.
+        locked_by_default: chain_first(entries, |f| f.own_b_is_locked).unwrap_or(kind == StructureClassKind::Door),
+        force_door_open_in: chain_first(entries, |f| f.own_force_door_open_in).unwrap_or(false),
+        force_door_open_out: chain_first(entries, |f| f.own_force_door_open_out).unwrap_or(false),
         max_health,
         max_inventory_items,
         structure_material: material,
@@ -1413,7 +1432,10 @@ fn classify_structure_kind(
     if name_has_token(&stem, "turret") {
         return StructureClassKind::Turret;
     }
-    if name_has_any_token(&stem, &["door", "gate", "doorframe", "gateframe", "hatch"]) {
+    if name_has_any_token(&stem, &["doorframe", "gateframe"]) {
+        return StructureClassKind::Wall;
+    }
+    if name_has_any_token(&stem, &["door", "gate", "hatch"]) {
         return StructureClassKind::Door;
     }
     if name_has_any_token(&stem, &["bed", "sleepingbag", "bunkbed"]) {

@@ -706,6 +706,41 @@ fn live_parity_probe_emits_stage105_jsonl_and_freeze_wild_stops_dinos() {
 }
 
 #[test]
+fn supplement_indexes_saved_class_names_without_shadowing_installed_packages() {
+    let dir = temp_test_dir("supplement-index");
+    let content = dir.join("Content");
+    let supplement = dir.join("missing");
+    for root in [&content, &supplement] {
+        std::fs::create_dir_all(root.join("Dinos")).unwrap();
+    }
+    let actor = "Dinos/Dodo_Character_BP.uasset";
+    let status = "Dinos/DinoCharacterStatusComponent_BP_Dodo.uasset";
+    std::fs::write(content.join(actor), b"installed").unwrap();
+    std::fs::write(supplement.join(actor), b"shadow").unwrap();
+    std::fs::write(supplement.join(status), b"missing").unwrap();
+    let mut world = World::new();
+    let dodo = world.spawn_actor("Dodo_Character_BP_C", [0.0; 6]);
+    world.spawn_component(dodo, "DinoCharacterStatusComponent_BP_Dodo_C", "MyCharacterStatusComponent");
+    let save = dir.join("world.ark");
+    std::fs::write(&save, world.export_save_bytes()).unwrap();
+    let mut launch = LaunchConfig::parse_args([
+        "TheIsland?listen", "--bind", "127.0.0.1", "--no-steam-auth", "--no-physics-submaps",
+        "--save-file", save.to_str().unwrap(),
+    ]).unwrap();
+    launch.content_dir = Some(content);
+    launch.game_port = 0;
+    launch.query_port = 0;
+    launch.rcon_enabled = false;
+    let server = BootedServer::boot_with_cdo_supplement(launch, Some(supplement)).unwrap();
+    let index = &server.gameplay.world_cdos.stem_to_vpath;
+    assert_eq!(server.mod_runtime.vfs.read_bytes(&index["dodo_character_bp"]).unwrap(), b"installed");
+    let path = &index["dinocharacterstatuscomponent_bp_dodo"];
+    assert_eq!(server.mod_runtime.vfs.read_bytes(path).unwrap(), b"missing");
+    drop(server);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn discover_map_umaps_prioritizes_gen2_persistent_and_pgs_navigation() {
     let dir = temp_test_dir("gen2-vfs");
     let gen2_dir = dir.join("Maps").join("Genesis2");

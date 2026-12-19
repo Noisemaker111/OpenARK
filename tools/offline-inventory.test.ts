@@ -1,5 +1,6 @@
 import {expect,test} from "bun:test";
 import {inventoryReference,compareInventory,attachPrefixes} from "./offline-inventory.ts";
+import {compareRestoredWeapons,weaponSequence} from "./offline-restored-weapons.ts";
 
 const inline = "08000000110000005072696d616c496e76656e746f72793100";
 function row(name:string, args: Record<string,unknown>, detail = "") {
@@ -22,6 +23,45 @@ const ref = (events:unknown[]=received, link=inline) => inventoryReference([...i
   item,row("ServerRequestInventoryUseItem",{},";ref:84="+link)].map(e => JSON.stringify(e)).join("\n"));
 const replay = (events:unknown[]) => ["survivor 42","inventory 2 84 0 0 1",
   ...events.map(e => "event "+JSON.stringify(e)),"drained"].join("\n");
+
+test("restored switches require the specific item delivered to the survivor before use", () => {
+  const links = {TargetingTeam:7,Owner:"guid:8",MyPawn:"guid:8",Instigator:"guid:8"};
+  const weapon = (guid:number, name:string, fields={}) => [
+    {dir:"S2C",kind:"spawn",guid,class:name},
+    {dir:"S2C",kind:"props",guid,props:{...links,...fields}},
+    {dir:"S2C",kind:"props",class:"PlayerPawn_C",guid:8,
+      props:{TargetingTeam:7,Controller:"guid:2",CurrentWeapon:"guid:"+guid}},
+  ];
+  const fists = weapon(10,"WeapFists_C");
+  const picked = weapon(12,"WeapPick_C",{AssociatedItemNetInfo:[4,5]});
+  const use = {...row("ServerRequestInventoryUseItem",{InventoryComp:forInventory,ItemId:[4,5]},";ref:84="+inline),t_ms:300};
+  const sequence = (target=use) => weaponSequence([...fists,...inputs,...received,target,...picked]
+    .map(e=>JSON.stringify({t_ms:100,...e})).join("\n"));
+  const ref = sequence();
+  expect(ref.rows).toBe("false true\ntrue true\nweapons\n201 4 5");
+  const events = (rows:unknown[])=>rows.map(e=>"event "+JSON.stringify(e)).join("\n");
+  const good = ["pawn 8",events(fists),"end 0",replay(received),events(picked),"end 201"].join("\n");
+  const check = (s:string) => compareRestoredWeapons(ref,s);
+  expect(check(good).status).toBe("observed-match");
+  expect(check(good.replace("/Game/A","/Game/B")).status).toBe("different");
+  expect(check(good.replace(events([item]),"")).missing).toHaveLength(1);
+  expect(check(good.replace(events(picked),"")).differences).toHaveLength(1);
+  expect(()=>check(good.replace("survivor 42","survivor 43"))).toThrow();
+  expect(()=>check(good.replace("drained",""))).toThrow();
+  expect(()=>sequence({...use,t_ms:99})).toThrow();
+  const view = {...row("ServerSetViewingInventory",{bIsViewing:true}),guid:8,t_ms:150};
+  const visible = {dir:"S2C",kind:"props",guid:8,props:{bIsViewingInventory:true}};
+  const holster = {...row("ServerGiveDefaultWeapon",{}),guid:8,t_ms:150};
+  const full = weaponSequence([...picked,...inputs,...received,holster,view,...fists,visible,use,...picked]
+    .map(e=>JSON.stringify({t_ms:100,...e})).join("\n"));
+  expect(full.rows).toEndWith("51 holster\n51 view true\n201 4 5");
+  const output = ["pawn 8",events(picked),"end 0",replay(received),events(fists),"end 51",
+    events([visible]),"end 51",events(picked),"end 201"].join("\n");
+  expect(compareRestoredWeapons(full,output).status).toBe("observed-match");
+  expect(compareRestoredWeapons(full,output.replace(events([visible]),"")).status).toBe("different");
+  expect(compareRestoredWeapons(full,output.replace(events(picked),events(fists))).initialMatch).toBe(false);
+  expect(()=>compareRestoredWeapons(full,output.replace("end 51","end 52"))).toThrow();
+});
 
 test("resolve the owning pawn even when the request predates the GUID export", () => {
   expect(() => ref(received, "09"+inline.slice(2))).toThrow();

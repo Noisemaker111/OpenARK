@@ -202,7 +202,13 @@ fn movement_replies_use_the_latest_checked_move_per_replication_pass() {
         &mut stats,
         &mut Vec::new(),
     );
+    let mut previous = 0.0;
     let mut pass = |timestamps: &[f32], now: f64| {
+        let session = server.network.as_mut().unwrap().udp.net.clients.get_mut(&CONN).unwrap();
+        if now > previous {
+            session.conn.tick_bandwidth(now - previous);
+        }
+        previous = now;
         for &timestamp in timestamps {
             let pos = server.gameplay.players[&CONN].movement.location;
             let net = server.network.as_mut().unwrap();
@@ -269,13 +275,17 @@ fn movement_replies_use_the_latest_checked_move_per_replication_pass() {
             .collect::<Vec<_>>()
     };
     assert!(pass(&[], 0.0).is_empty());
+    // The join packets spent the connection's initial credit. Still process
+    // the move, discard its unreliable reply and never retry it on recovery.
+    assert!(pass(&[0.01], 0.0).is_empty());
+    assert!(pass(&[], 0.5).is_empty());
     assert_eq!(pass(&[0.02, 0.04], 1.0), [("ClientAckGoodMove".into(), 0.04)]);
     assert!(pass(&[], 1.01).is_empty());
     assert_eq!(pass(&[0.06], 1.02), [("ClientAckGoodMove".into(), 0.06)]);
     assert_eq!(pass(&[0.08], 1.04), [("ClientAckGoodMove".into(), 0.08)]);
     // A stale input that produced no decision cannot erase a newer pending reply.
     assert_eq!(pass(&[0.10, 0.08], 1.06), [("ClientAckGoodMove".into(), 0.10)]);
-    assert_eq!(server.gameplay.players[&CONN].server_moves_processed, 6);
+    assert_eq!(server.gameplay.players[&CONN].server_moves_processed, 7);
 }
 
 #[test]
@@ -764,10 +774,11 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         );
     }
 
-    let door_actor = w.spawn_actor("Door_Wood_C", [200.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+    let door_actor = w.spawn_actor("Door_Stone_C", [200.0, 0.0, 100.0, 0.0, 0.0, 0.0]);
+    let frame = w.spawn_actor("Doorframe_Stone_C", [200.0, 0.0, 95.0, 0.0, 0.0, 0.0]);
     let n_team = w.names_mut().intern("TargetingTeam");
     let ty_i32 = w.names_mut().intern("IntProperty");
-    for oid in [box_actor, door_actor] {
+    for oid in [box_actor, door_actor, frame] {
         w.objects_mut().set_property(
             oid,
             ue_archive::tagged::Property {
@@ -827,12 +838,15 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
     let mut decoder = PassiveDecoder::new();
     let mut stats = DecodeStats::default();
     decoder.observe(WireDir::C2S, &build_ark_preconnect(1), peer, 0, &mut stats, &mut Vec::new());
-    let mut inventory_messages = |server: &mut BootedServer| {
+    let mut messages = |server: &mut BootedServer| {
         let session = server.network.as_mut().unwrap().udp.net.clients.get_mut(&CONN).unwrap();
         let mut events = Vec::new();
         for (_, bytes) in session.conn.flush_net(1.0) {
             decoder.observe(WireDir::S2C, &bytes, peer, 1000, &mut stats, &mut events);
         }
+        events
+    };
+    let inventory_messages = |events: Vec<ark_server_net::wire_proxy::WireEvent>| {
         events.into_iter().filter(|e| matches!(e.name.as_deref(),
             Some("ClientRemoveActorItem" | "ClientUpdateItemQuantity" | "ClientAddActorItem"
                 | "ClientStartReceivingActorItems" | "ClientFinishedReceivingActorItems" | "NetAddItemToSlot")
@@ -850,8 +864,6 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
             });
     }
     if let Some(net) = server.network.as_mut() {
-        net.blueprint_archetypes
-            .insert("Door_Wood_C".into(), net.archetype_structure);
         net.sync_nearby_world_actors(&server.world, &server.gameplay);
     }
 
@@ -895,13 +907,13 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
                     .class_of(oid)
                     .map(|c| server.world.names().resolve(c))
                     .as_deref()
-                    == Some("Door_Wood_C")
+                    == Some("Door_Stone_C")
             })
-            .expect("Door_Wood_C replicated");
+            .expect("Door_Stone_C replicated");
         (b_guid, b_inv_guid, b_inv_oid, stone_id, d_guid, d_oid)
     };
 
-    inventory_messages(&mut server);
+    inventory_messages(messages(&mut server));
     let player_inv = player_guid(&server).inventory_component;
     let player = server.gameplay.players.get_mut(&CONN).unwrap();
     let player_slots = player.inventory.max_slots;
@@ -911,7 +923,7 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         vec![PropValue::Object(box_inv_guid), item_id_struct(stone_id_in_box),
              PropValue::Int32(5), PropValue::Int32(2), PropValue::Bool(true)],
     );
-    assert!(inventory_messages(&mut server).is_empty());
+    assert!(inventory_messages(messages(&mut server)).is_empty());
     assert_eq!(inventory_quantity(&server, "PrimalItemResource_Stone_C", false), 0);
     assert_eq!(server.network.as_ref().unwrap().live.container_inventories[&box_inv_oid]
         .inv.count_item("PrimalItemResource_Stone_C"), 20);
@@ -943,7 +955,7 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         assert_eq!(rem_stone, 15, "hydrated box lost 5 stone");
     }
 
-    let received = inventory_messages(&mut server);
+    let received = inventory_messages(messages(&mut server));
     assert_eq!(received.len(), 2, "{received:?}");
     assert_eq!(received[0].name.as_deref(), Some("ClientUpdateItemQuantity"));
     assert_eq!(received[0].args[0].1, WireValue::Guid(box_inv_guid.0));
@@ -963,7 +975,7 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         vec![PropValue::Object(box_inv_guid), item_id_struct(fiber_id), PropValue::Bool(false), PropValue::Int32(12)],
     );
     assert_eq!(inventory_quantity(&server, "PrimalItemResource_Fibers_C", false), 12, "full box lost the source stack");
-    assert!(inventory_messages(&mut server).is_empty());
+    assert!(inventory_messages(messages(&mut server)).is_empty());
     assert_eq!(server.gameplay.players[&CONN].hotbar_slots.get(&fiber_id), Some(&4));
     let container = &mut server.network.as_mut().unwrap().live.container_inventories.get_mut(&box_inv_oid).unwrap().inv;
     assert!(!container.items.iter().any(|i| i.id == fiber_id));
@@ -999,7 +1011,7 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         );
     }
 
-    let sent = inventory_messages(&mut server);
+    let sent = inventory_messages(messages(&mut server));
     assert_eq!(sent.len(), 2, "{sent:?}");
     let (lo, hi) = split_item_id(fiber_id);
     assert_eq!(sent[0].name.as_deref(), Some("ClientRemoveActorItem"));
@@ -1040,21 +1052,71 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         );
     }
 
-    // 4. Door_Wood_C multi-use UseIndex=500 (stock APrimalStructureDoor::TryMultiUse)
-    // flips DoorOpenState (0 -> 1) on wire and in World.
-    if let Some(net) = server.network.as_mut() {
-        let door_defaults = net
-            .udp
-            .net
-            .layouts
-            .get("PrimalStructureDoor")
-            .expect("PrimalStructureDoor layout registered")
-            .default_values();
-        if let Some(actor) = net.udp.net.actors.get_mut(&door_guid) {
-            actor.class_name = "PrimalStructureDoor".to_string();
-            actor.properties = door_defaults;
-        }
+    // 4. No fabricated actor layout. The closed door defaults to locked.
+    // A seat in the tribe for the temporary connection ID grants no access.
+    inventory_messages(messages(&mut server));
+    let mut door_states = |server: &mut BootedServer| {
+        messages(server)
+            .into_iter()
+            .filter(|event| event.guid == Some(door_guid.0))
+            .flat_map(|event| event.props)
+            .filter_map(|(name, value)| (name == "DoorOpenState").then_some(value))
+            .collect::<Vec<_>>()
+    };
+    let net = server.network.as_mut().unwrap();
+    let actor = &net.udp.net.actors[&door_guid];
+    assert_eq!(actor.class_name, "PrimalStructureDoor");
+    let layout = &net.udp.net.layouts[&actor.class_name];
+    assert_eq!(
+        layout.get_by_name(&actor.properties, "bIsLocked"),
+        Some(&PropValue::Bool(true))
+    );
+    let frame = server.world.objects().resolve_save_index(frame.index as i32).unwrap();
+    let frame_guid = net.world_to_net_guid[&frame];
+    assert_eq!(net.udp.net.actors[&frame_guid].class_name, "PrimalStructure");
+    net.live
+        .tribes
+        .create_tribe(50_000, "Builders", u64::from(CONN), Default::default());
+    let survivor = net.live.survivor_ids[&CONN];
+    assert_ne!(survivor, u64::from(CONN));
+    dispatch_rpc(
+        &mut server,
+        "ShooterPlayerController",
+        "ServerMultiUse",
+        vec![PropValue::Object(door_guid), PropValue::Int32(500)],
+    );
+    assert_eq!(
+        server
+            .world
+            .objects()
+            .get_i8(door_world_id, server.world.names(), "DoorOpenState"),
+        None
+    );
+    let net = server.network.as_mut().unwrap();
+    assert!(net.live.tribes.add_member(50_000, survivor, false, 10));
+    for (guid, index) in [(frame_guid, 500), (door_guid, 600)] {
+        dispatch_rpc(
+            &mut server,
+            "ShooterPlayerController",
+            "ServerMultiUse",
+            vec![PropValue::Object(guid), PropValue::Int32(index)],
+        );
     }
+    assert_eq!(
+        server
+            .world
+            .objects()
+            .get_i8(frame, server.world.names(), "DoorOpenState"),
+        None
+    );
+    assert_eq!(
+        server
+            .world
+            .objects()
+            .get_i8(door_world_id, server.world.names(), "DoorOpenState"),
+        None
+    );
+    assert!(door_states(&mut server).is_empty());
     dispatch_rpc(
         &mut server,
         "ShooterPlayerController",
@@ -1079,16 +1141,79 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
             "DoorOpenState replicated on PrimalStructureDoor wire actor"
         );
     }
+    assert_eq!(door_states(&mut server), [WireValue::Int(1)]);
+    let (saved, _) = World::load_save_bytes(&server.debug_export_save_bytes()).unwrap();
+    let find_door = |saved: &World| {
+        saved
+            .objects()
+            .iter_ids()
+            .find(|&oid| {
+                saved
+                    .objects()
+                    .class_of(oid)
+                    .is_some_and(|class| saved.names().resolve(class) == "Door_Stone_C")
+            })
+            .unwrap()
+    };
+    let door = find_door(&saved);
+    assert_eq!(saved.objects().get_i8(door, saved.names(), "DoorOpenState"), Some(1));
+    assert_eq!(
+        saved.objects().get_bool(door, saved.names(), "bContainerActivated"),
+        None
+    );
+    // Owner-only access restricts a ranked member too. Closing an open
+    // door must survive a second export as an explicit zero.
+    let name = server.world.names_mut().intern("bAdminOnlyAccess");
+    let ty = server.world.names_mut().intern("BoolProperty");
+    server.world.objects_mut().set_property(
+        door_world_id,
+        ue_archive::tagged::Property {
+            name,
+            ty,
+            size: 0,
+            index: 0,
+            tag: ue_archive::tagged::Tag::Bool(1),
+            value: vec![],
+        },
+    );
+    let use_door = |server: &mut BootedServer| {
+        dispatch_rpc(
+            server,
+            "ShooterPlayerController",
+            "ServerMultiUse",
+            vec![PropValue::Object(door_guid), PropValue::Int32(500)],
+        );
+        server
+            .world
+            .objects()
+            .get_i8(door_world_id, server.world.names(), "DoorOpenState")
+    };
+    assert_eq!(use_door(&mut server), Some(1));
+    assert!(door_states(&mut server).is_empty());
+    let net = server.network.as_mut().unwrap();
+    net.live.tribes.tribes.get_mut(&50_000).unwrap().owner_id = survivor;
+    assert_eq!(use_door(&mut server), Some(0));
+    assert_eq!(door_states(&mut server), [WireValue::Int(0)]);
+    let (closed, _) = World::load_save_bytes(&server.debug_export_save_bytes()).unwrap();
+    assert_eq!(
+        closed
+            .objects()
+            .get_i8(find_door(&closed), closed.names(), "DoorOpenState"),
+        Some(0)
+    );
+    server.gameplay.players.get_mut(&CONN).unwrap().movement.location.x = 250.0;
+    assert_eq!(use_door(&mut server), Some(2));
+    assert_eq!(door_states(&mut server), [WireValue::Int(2)]);
 
     // A stale fallback must not refill a chest after the last withdrawal.
-    inventory_messages(&mut server);
+    inventory_messages(messages(&mut server));
     let live = &mut server.network.as_mut().unwrap().live.container_inventories.get_mut(&box_inv_oid).unwrap().inv;
     assert!(!live.items.is_empty());
     server.gameplay.inventories.insert(box_inv_oid, live.clone());
     live.items.clear();
     dispatch_rpc(&mut server, "ShooterPlayerController", "ServerRequestActorItems",
         vec![PropValue::Object(box_inv_guid), PropValue::Bool(true), PropValue::Bool(false)]);
-    let empty = inventory_messages(&mut server);
+    let empty = inventory_messages(messages(&mut server));
     assert_eq!(empty.iter().filter_map(|m| m.name.as_deref()).collect::<Vec<_>>(),
         ["ClientStartReceivingActorItems", "ClientFinishedReceivingActorItems"]);
 
@@ -1105,7 +1230,7 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         dispatch_rpc(&mut server, "ShooterPlayerController", "ServerRequestActorItems",
             vec![PropValue::Object(player_inv), PropValue::Bool(true), PropValue::Bool(first)]);
     }
-    let mut replies = inventory_messages(&mut server);
+    let mut replies = inventory_messages(messages(&mut server));
     assert!(replies.len() <= 24);
     let net = server.network.as_mut().unwrap();
     assert!(net.inventory_snapshot_pending(CONN));
@@ -1114,7 +1239,7 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
     net.udp.net.clients.insert(CONN, session);
     for _ in 0..5 {
         server.network.as_mut().unwrap().pump_inventory_snapshots();
-        replies.extend(inventory_messages(&mut server));
+        replies.extend(inventory_messages(messages(&mut server)));
     }
     assert!(!server.network.as_ref().unwrap().inventory_snapshot_pending(CONN));
     let mut events = replies.iter();
@@ -1448,7 +1573,7 @@ fn queued_bed_respawn_keeps_gear_in_one_cache_across_repeated_saves() {
         s.world.clock_mut().advance(0.1);
         let now = s.world.clock().world_time_seconds();
         let live = &mut s.network.as_mut().unwrap().live;
-        live.bed_player_ids.insert(CONN, 700777);
+        live.survivor_ids.insert(CONN, 700777);
         for sid in [10, 11] {
             live.structures.beds.insert(sid, Bed::new(BedKind::SimpleBed, 0, 700777));
             live.structures.bed_ids.insert(sid, 71);

@@ -557,6 +557,8 @@ pub(crate) fn fallback_parent_class(class_name: &str) -> Option<&'static str> {
         Some("PrimalStructureBed")
     } else if matches!(class_name, "MortarAndPestle_C" | "BeaverDam_C" | "StandingTorch_C") {
         Some("PrimalStructureItemContainer")
+    } else if let Some(parent) = crate::stock_layouts::door_piece_parent(class_name) {
+        Some(parent)
     } else if class_name.starts_with("Wall_")
         || class_name.starts_with("Floor_")
         || class_name.starts_with("Ceiling_")
@@ -726,6 +728,7 @@ pub struct PassiveDecoder {
     sns_handshake_seen: bool,
     raw_session: bool,
     pub record_datagrams: bool,
+    record_packets: bool,
 }
 
 impl PassiveDecoder {
@@ -753,6 +756,7 @@ impl PassiveDecoder {
             sns_handshake_seen: false,
             raw_session: false,
             record_datagrams: true,
+            record_packets: false,
         }
     }
 
@@ -985,6 +989,16 @@ impl PassiveDecoder {
         };
         match result {
             Ok(res) => {
+                // A transport datagram can contain several UE packets. Keep the
+                // boundary even on ACK-only packets and before decoding bunches.
+                if self.record_packets && res.packet_id > saved_in_packet_id {
+                    let mut packet = WireEvent::new(t_ms, dir, "packet");
+                    packet.bytes = payload.len();
+                    packet.args.push(("id".into(), WireValue::Int(res.packet_id.into())));
+                    let acks = res.acked_packets.iter().map(|&id| WireValue::Int(id.into())).collect();
+                    packet.args.push(("acks".into(), WireValue::Array(acks)));
+                    events.push(packet);
+                }
                 for bunch in &res.delivered_bunches {
                     stats.total_bunches += 1;
                     let (mut evs, full) = self.decode_bunch(dir, bunch, t_ms, payload);
@@ -1940,8 +1954,14 @@ fn a2s_relay_loop(listen_sock: UdpSocket, ctx: ProxyCtx) {
 /// (in file order) through a fresh [`PassiveDecoder`] and the decoded events are returned.
 /// Datagram echo events are suppressed so the output is a clean decoded stream.
 pub fn redecode_trace(trace_text: &str) -> Result<(DecodeStats, Vec<WireEvent>), String> {
+    redecode_trace_with_packets(trace_text, false)
+}
+
+/// Include UE packet boundaries and peer receipt evidence for offline diagnostics.
+pub fn redecode_trace_with_packets(trace_text: &str, packets: bool) -> Result<(DecodeStats, Vec<WireEvent>), String> {
     let mut decoder = PassiveDecoder::new();
     decoder.record_datagrams = false;
+    decoder.record_packets = packets;
     let mut stats = DecodeStats::default();
     let mut events = Vec::new();
     let mut parsed = 0usize;
@@ -2137,6 +2157,28 @@ fn decode_hex(hex: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::a2s::{A2sState, parse_a2s_info};
+
+    #[test]
+    fn optional_packet_rows_preserve_ack_only_receipts_and_ignore_duplicates() {
+        let mut client = NetConnection::new_ark_client();
+        let mut server = NetConnection::new_ark_server();
+        let (_, sent) = client.send_keepalive(1.0);
+        server.received_packet(&sent, 1.0).unwrap();
+        let (_, ack) = server.flush_net(1.0).pop().unwrap();
+        let mut trace = String::new();
+        for (dir, bytes) in [(WireDir::C2S, &sent), (WireDir::S2C, &ack), (WireDir::S2C, &ack)] {
+            let mut row = WireEvent::new(1000, dir, "datagram");
+            row.hex = Some(hex_prefix(bytes, bytes.len()));
+            trace.push_str(&row.to_json_line());
+            trace.push('\n');
+        }
+        assert!(redecode_trace(&trace).unwrap().1.is_empty());
+        let (_, events) = redecode_trace_with_packets(&trace, true).unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].kind, "packet");
+        assert_eq!(events[1].dir, WireDir::S2C);
+        assert!(events[1].to_json_line().contains(r#""args":{"id":0,"acks":[0]}"#));
+    }
 
     #[test]
     fn replay_rejects_reassigned_channels_before_sending() {
@@ -2424,6 +2466,10 @@ mod tests {
             Some("PrimalStructureItemContainer_SupplyCrate")
         );
         assert_eq!(fallback_parent_class("Wall_Stone_C"), Some("PrimalStructure"));
+        assert_eq!(fallback_parent_class("Doorframe_Stone_C"), Some("PrimalStructure"));
+        assert_eq!(fallback_parent_class("Door_Stone_C"), Some("PrimalStructureDoor"));
+        assert_eq!(fallback_parent_class("PrimalItemStructure_Doorframe_Stone_C"), None);
+        assert_eq!(fallback_parent_class("Doorframe_Stone_Modded_C"), None);
         assert_eq!(fallback_parent_class("Ceiling_Stone_C"), Some("PrimalStructure"));
         assert_eq!(fallback_parent_class("Floor_Stone_C"), Some("PrimalStructure"));
         assert_eq!(fallback_parent_class("Thatch_Floor_C"), Some("PrimalStructure"));
@@ -2434,7 +2480,7 @@ mod tests {
         assert_eq!(fallback_parent_class("SimpleBed_C"), Some("PrimalStructureBed"));
         assert_eq!(fallback_parent_class("StandingTorch_C"), Some("PrimalStructureItemContainer"));
         let mut cache = HashMap::new();
-        for class in ["SimpleBed_C", "MortarAndPestle_C", "Thatch_Floor_C"] {
+        for class in ["SimpleBed_C", "MortarAndPestle_C", "Thatch_Floor_C", "Door_Stone_C", "Doorframe_Stone_C"] {
             assert!(resolve_class(&mut cache, class).0.is_some(), "{class}");
         }
         assert_eq!(fallback_parent_class("DroppedItemTorch_C"), Some("DroppedItem"));

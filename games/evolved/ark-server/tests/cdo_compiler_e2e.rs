@@ -155,12 +155,17 @@ fn structure_chain_compiles_kind_bools_health_material_and_inventory() {
     let mut door = CompiledPackageFacts::default();
     door.parent_stem = Some("primalstructuredoor".to_string());
     door.world.parent_stem = Some("primalstructuredoor".to_string());
+    let mut unlocked = door.clone();
+    unlocked.own_b_is_locked = Some(false);
+    unlocked.own_force_door_open_out = Some(true);
 
     let table: HashMap<&'static str, CompiledPackageFacts> = [
         ("floor_wood_sm_new", floor),
         ("primalstructurepowergenerator", generator),
         ("primalstructurecampfire", campfire),
         ("door_wood_sm", door),
+        ("door_unlocked", unlocked),
+        ("doorframe_stone", CompiledPackageFacts::default()),
     ]
     .into_iter()
     .collect();
@@ -188,6 +193,14 @@ fn structure_chain_compiles_kind_bools_health_material_and_inventory() {
 
     let door = resolve_structure_cdo_with("Door_Wood_SM_C", None, &mut read).expect("door resolves");
     assert_eq!(door.kind, StructureClassKind::Door);
+    assert!(door.locked_by_default);
+    let unlocked = resolve_structure_cdo_with("Door_Unlocked_C", None, &mut read).unwrap();
+    assert!(!unlocked.locked_by_default);
+    assert!(unlocked.force_door_open_out);
+    assert!(!unlocked.force_door_open_in);
+    let frame = resolve_structure_cdo_with("Doorframe_Stone_C", None, &mut read).unwrap();
+    assert_eq!(frame.kind, StructureClassKind::Wall);
+    assert!(!frame.locked_by_default);
     assert!(door.turret_kind().is_none());
     assert!(door.bed_kind().is_none());
 }

@@ -2244,7 +2244,7 @@ pub const PRIMAL_STRUCTURE_ITEM_CONTAINER_SUPPLY_CRATE: StockClassSpec = StockCl
     rpcs: PRIMAL_STRUCTURE_ITEM_CONTAINER_RPCS,
 };
 
-/// `APrimalStructureDoor` RepLayout (PDB `GetLifetimeReplicatedProps @ 0x00b336a0` +
+/// `APrimalStructureDoor` RepLayout (Windows server `GetLifetimeReplicatedProps @ 0x0098cc40` +
 /// UHT field offsets: `bIsLocked +0xb3c:4`, `bIsPinLocked +0xb3c:5`,
 /// `bAdminOnlyAccess +0xb3c:6`, `DoorOpenState +0xb48`).
 const PRIMAL_STRUCTURE_DOOR_CMDS: &[StockRepCmd] = &[
@@ -2516,6 +2516,18 @@ pub fn find_stock_class(name_or_path: &str) -> Option<&'static StockClassSpec> {
         .iter()
         .copied()
         .find(|s| s.short_name == name_or_path || s.class_path == name_or_path)
+}
+
+/// Verified cooked parents for door pieces. These two classes are absent
+/// from the generated layout table and can be missing on a streamed install.
+pub fn door_piece_parent(class_name: &str) -> Option<&'static str> {
+    match class_name {
+        // Stone_Door/Door_Stone -> Door_Base_SM -> PrimalStructureDoor.
+        "Door_Stone_C" => Some("PrimalStructureDoor"),
+        // Doorframe_Base_SM -> Wall_Base_Small_SM -> StructureBaseBP.
+        "Doorframe_Stone_C" => Some("PrimalStructure"),
+        _ => None,
+    }
 }
 
 /// Static UE 4.5 `NetGUID` outer-chain registry (`Package -> Class -> Default__<Class>` CDO

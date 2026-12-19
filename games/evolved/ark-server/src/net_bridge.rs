@@ -1141,8 +1141,8 @@ pub struct LiveDispatchers {
     /// Stage 88.53: last `ServerRequestRespawnAtPoint` spawn-point id/region
     /// per connection (wire Int @0/@1), preserved for the respawn consumer.
     pub last_requested_spawn_point_id: HashMap<u32, i32>,
-    /// Beds are owned by LinkedPlayerID, independent of Steam and temporary connection IDs.
-    pub bed_player_ids: HashMap<u32, u64>,
+    /// Saved survivor identity for structure ownership, independent of temporary connection IDs.
+    pub survivor_ids: HashMap<u32, u64>,
     pub last_requested_spawn_region_index: HashMap<u32, i32>,
     /// Stage 88.53: queued `ServerRequestMySpawnPoints` responses: connection
     /// -> real owned/tribe bed structure ids collected from the live beds.
@@ -1202,7 +1202,7 @@ impl LiveDispatchers {
             open_remote_inventories: HashMap::new(),
             selected_order_groups: HashMap::new(),
             last_requested_spawn_point_id: HashMap::new(),
-            bed_player_ids: HashMap::new(),
+            survivor_ids: HashMap::new(),
             last_requested_spawn_region_index: HashMap::new(),
             pending_spawn_point_lists: HashMap::new(),
             rejection_log: VecDeque::new(),
@@ -2362,7 +2362,7 @@ impl LiveDispatchers {
             let requested_count = arg_array_len_at(args, 0).unwrap_or(0) as u32;
             Some(R::RequestStructuresPlacedOnFloor { player_id: pid, requested_count })
         } else if rpc_name == "ServerRequestFastTravelToPoint" {
-            let pid = self.bed_player_ids.get(&connection_id).copied().unwrap_or(pid);
+            let pid = self.survivor_ids.get(&connection_id).copied().unwrap_or(pid);
             match (arg_i32_at(args, 0), arg_i32_at(args, 1)) {
                 (Some(from), Some(to)) if from >= 0 && to >= 0 => {
                     let player_team = self
@@ -2855,7 +2855,7 @@ impl LiveDispatchers {
         // collect the real owned/tribe beds from the live bed table and queue
         // the spawn-point list for this connection.
         if rpc_name == "ServerRequestMySpawnPoints" {
-            let player = self.bed_player_ids.get(&connection_id).copied().unwrap_or(player);
+            let player = self.survivor_ids.get(&connection_id).copied().unwrap_or(player);
             let tribe = self.tribes.tribe_of(player as ark_gameplay::structures::PlayerId);
             let ignore = arg_i32_at(args, 0);
             let mut beds: Vec<ark_gameplay::structures::StructureId> = self
@@ -4914,12 +4914,18 @@ impl NetworkRuntime {
             }
             rider => {
                 let flying = world.objects().get_bool(id, world.names(), "bIsFlying").unwrap_or(false);
-                // Some aquatic species use MOVE_Flying even underwater, without
-                // the dino flight flag. Only infer a mode independent of immersion.
-                let fixed_mode = world.objects().class_of(id)
-                    .and_then(|class| gameplay.world_cdos.cached_species(&world.names().resolve(class)))
-                    .and_then(|s| s.default_land_mode.filter(|_| s.default_land_mode == s.default_water_mode));
-                let mode = if flying { MovementMode::Flying } else { fixed_mode.unwrap_or(MovementMode::Walking) };
+                // The AI's bounded water habitat is known to be submerged.
+                // Depth alone cannot identify a water volume (e.g. dry caves).
+                let swimming = ai.is_some_and(|a| matches!(a.config.habitat,
+                    ark_ai::dino_ai::DinoHabitat::Water { surface_z, .. } if loc[2] < surface_z));
+                let mode = if flying {
+                    MovementMode::Flying
+                } else {
+                    world.objects().class_of(id)
+                        .and_then(|class| gameplay.world_cdos.cached_species(&world.names().resolve(class)))
+                        .map(|s| s.default_movement_mode(swimming))
+                        .unwrap_or(if swimming { MovementMode::Swimming } else { MovementMode::Walking })
+                };
                 // Do not substitute an AI goal or the actor yaw while rider state initializes.
                 let ai = ai.filter(|_| rider.is_none());
                 let velocity = ai.map(|a| [a.velocity.x, a.velocity.y, a.velocity.z]).unwrap_or_default();
@@ -6056,9 +6062,8 @@ impl NetworkRuntime {
             };
             let actor_name = format!("{}_{}", cls_name.trim_end_matches("_C"), id.index);
             let found_inv = find_actor_inventory_subobject(world, id);
-            // Pick the structure's exact PDB-verified native RepLayout using ONLY the cooked
-            // `.uasset` super-chain (never a name-token guess) plus saved inventory subobject
-            // presence so we never emit a derived handle to a class whose C++ parent lacks it.
+            // Use the cooked parent, or the verified stock class when the
+            // streamed install lacks its package. A frame is not a door.
             let layout_class = match gameplay.cdos.compile_structure(&cls_name).map(|c| c.kind) {
                 Some(crate::cdo_compiler::StructureClassKind::Door) => "PrimalStructureDoor",
                 Some(crate::cdo_compiler::StructureClassKind::Bed) => "PrimalStructureBed",
@@ -6073,7 +6078,7 @@ impl NetworkRuntime {
                     | crate::cdo_compiler::StructureClassKind::Turret,
                 ) => "PrimalStructureItemContainer",
                 _ if found_inv.is_some() => "PrimalStructureItemContainer",
-                _ => "PrimalStructure",
+                _ => ark_server_net::stock_layouts::door_piece_parent(&cls_name).unwrap_or("PrimalStructure"),
             };
             if let Ok(guid) = self.udp.net.spawn_actor(
                 layout_class,

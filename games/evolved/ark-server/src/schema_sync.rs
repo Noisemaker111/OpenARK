@@ -111,6 +111,7 @@ pub fn sync_structure_with_cdo_defaults(
         .unwrap_or_default();
     let facts = cdo.compile_structure_or_fallback(&class_name);
     let mut defaults = ReplicatedDefaults::new();
+    defaults.insert("bIsLocked".into(), PropValue::Bool(facts.locked_by_default));
     // CurrentPinCode is private. A saved flag wins over an inferred flag.
     if crate::live_world_sync::saved_pin(world, obj).is_some() {
         defaults.insert("bIsPinLocked".into(), PropValue::Bool(true));

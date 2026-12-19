@@ -778,7 +778,7 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
             if let Some(snapped) = world.objects().get_bool(id, world.names(), "bWasPlacementSnapped") {
                 st.was_placement_snapped = snapped;
             }
-            let locked = world.objects().get_bool(id, world.names(), "bIsLocked").unwrap_or(false);
+            let locked = world.objects().get_bool(id, world.names(), "bIsLocked").unwrap_or(sfacts.locked_by_default);
             live.structure_locked.insert(sid, locked);
             let is_generator = sfacts.is_electrical_generator
                 || sfacts.kind == crate::cdo_compiler::StructureClassKind::ElectricalGenerator;

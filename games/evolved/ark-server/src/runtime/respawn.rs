@@ -29,7 +29,7 @@ impl BootedServer {
         let now = self.world.clock().world_time_seconds();
         let pid = net
             .live
-            .bed_player_ids
+            .survivor_ids
             .get(&connection_id)
             .copied()
             .unwrap_or(player.steam_id);

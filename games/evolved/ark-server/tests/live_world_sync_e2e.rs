@@ -3,7 +3,7 @@
 //! Phase A (in-process): builds a stock-shaped `.ark` fixture (foundation, generator,
 //! outlet, auto-turret, door, simple bed, storage box, tamed Parasaur, survivor pawn with
 //! saved items), hydrates `LiveDispatchers` from it, mutates every subsystem through the
-//! typed dispatchers (PIN+lock door, turret range, item split/hotbar, dino rename/whistle,
+//! typed dispatchers (PIN+unlock door, turret range, item split/hotbar, dino rename/whistle,
 //! cryopod capture/release, suicide death bag, new campfire placement), flushes back into
 //! `World`, exports `.ark` bytes and cold-reloads them asserting 0 lost mutations.
 //!
@@ -241,16 +241,17 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
         10.0,
     );
     assert!(matches!(ev.first(), Some(ark_server::rpc_structures::StructureClientEvent::PinSet { .. })), "door PIN set: {ev:?}");
+    assert!(live.structure_locked[&door_sid], "native door default is locked");
     let ev = live.structures.handle(
-        StructureServerRpc::ToggleLock { player_id: PLAYER_DATA_ID, structure_id: door_sid, locked: true },
+        StructureServerRpc::ToggleLock { player_id: PLAYER_DATA_ID, structure_id: door_sid, locked: false },
         &live.tribes.clone(),
         &mut live.structure_world,
         11.0,
     );
-    assert!(matches!(ev.first(), Some(ark_server::rpc_structures::StructureClientEvent::LockToggled { locked: true, .. })));
+    assert!(matches!(ev.first(), Some(ark_server::rpc_structures::StructureClientEvent::LockToggled { locked: false, .. })));
     // ToggleLock stores no Structure field; emit_client_events records it into
     // structure_locked (exercised over the wire in Phase B). Record it the same way here.
-    live.structure_locked.insert(door_sid, true);
+    live.structure_locked.insert(door_sid, false);
 
     let ev = live.structures.handle(
         StructureServerRpc::SetTurretRange { player_id: PLAYER_DATA_ID, structure_id: turret_sid, range: TurretRange::High },
@@ -319,7 +320,7 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
     let (reloaded, _stats) = World::load_save_bytes(&bytes).expect("cold reload of flushed .ark");
     let door2 = find_by_class(&reloaded, "door_wood").expect("door after reload");
     assert_eq!(reloaded.objects().get_i32(door2, reloaded.names(), "CurrentPinCode"), Some(4321), "door PIN persisted");
-    assert_eq!(reloaded.objects().get_bool(door2, reloaded.names(), "bIsLocked"), Some(true), "door lock persisted");
+    assert_eq!(reloaded.objects().get_bool(door2, reloaded.names(), "bIsLocked"), Some(false), "explicit unlock persisted");
     let turret2 = find_by_class(&reloaded, "turretauto").expect("turret after reload");
     assert_eq!(reloaded.objects().get_f32(turret2, reloaded.names(), "TurretRange"), Some(6300.0), "turret High range persisted");
     let dino2 = find_by_class(&reloaded, "para_character").expect("released dino after reload");

@@ -48,6 +48,11 @@ pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
     let movement = &mut server.gameplay.players.get_mut(&PLAYER).unwrap().movement;
     let loc = fields.vector()?;
     let vel = fields.vector()?;
+    let before_first_move: u64 = fields.take()?;
+    if before_first_move > 0 {
+        let connection = &mut server.network.as_mut().unwrap().udp.net.clients.get_mut(&PLAYER).unwrap().conn;
+        connection.tick_bandwidth(before_first_move as f64 / 1000.0);
+    }
     if let Some(path) = std::env::args_os().nth(1) {
         let path = std::path::Path::new(&path);
         if !path.is_dir() {
@@ -94,6 +99,9 @@ pub fn route(server: &mut BootedServer, fields: &[&str], dt: u64) -> Result<(), 
     }
     server.world.clock_mut().advance(dt as f32 / 1000.0);
     let net = server.network.as_mut().unwrap();
+    if dt > 0 {
+        net.udp.net.clients.get_mut(&PLAYER).unwrap().conn.tick_bandwidth(dt as f64 / 1000.0);
+    }
     let player = net.player_guids[&PLAYER];
     let class = if running {
         "ShooterCharacter"

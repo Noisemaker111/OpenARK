@@ -7,10 +7,20 @@ use super::{BootedServer, ClientAdjustment, NetName, NetVec3, NetworkGuid, Netwo
 
 impl BootedServer {
     pub(super) fn process_rpc_batch(&mut self, rpcs: Vec<PendingRpc>, now: f64) -> Result<(), String> {
+        self.dispatch_rpc_batch(rpcs, now)?;
+        self.send_movement_replies();
+        Ok(())
+    }
+
+    pub(super) fn dispatch_rpc_batch(&mut self, rpcs: Vec<PendingRpc>, now: f64) -> Result<(), String> {
         for rpc in rpcs {
             self.dispatch_pending_rpc(rpc, now)?;
         }
-        let Some(net) = &mut self.network else { return Ok(()) };
+        Ok(())
+    }
+
+    fn send_movement_replies(&mut self) {
+        let Some(net) = &mut self.network else { return };
         for (&cid, player) in &mut self.gameplay.players {
             if let Some(reply) = player.prediction.pending_adjustment.take()
                 && let Some(guids) = net.player_guids.get(&cid).copied()
@@ -28,7 +38,6 @@ impl BootedServer {
                 send(net, cid, actor, component, reply);
             }
         }
-        Ok(())
     }
 }
 

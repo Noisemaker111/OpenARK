@@ -181,6 +181,17 @@ pub fn is_platform_base_class(class_name: &str) -> bool {
 }
 
 impl SpeciesCdoFacts {
+    /// UCharacterMovementComponent::SetDefaultMovementMode (0x24b3e90)
+    /// selects the land default unless the pawn is swimming in a water volume.
+    /// A flying movement mode alone does not imply the dino flight flag.
+    pub(crate) fn default_movement_mode(&self, swimming: bool) -> MovementMode {
+        if swimming {
+            self.default_water_mode.unwrap_or(MovementMode::Swimming)
+        } else {
+            self.default_land_mode.unwrap_or(MovementMode::Walking)
+        }
+    }
+
     /// Defaults when no cooked package is reachable (all flags false, arrays zero,
     /// `tamed_base_health_mult = 1.0`).
     pub fn default_for(species_class: &str) -> Self {
@@ -1339,6 +1350,17 @@ mod tests {
         assert_eq!(facts.tamed_per_level[0], 0.2);
         assert_eq!(facts.tamed_base_health_mult, 0.9);
         assert_eq!(facts.status_object_name.as_deref(), Some("MyCharacterStatusComponent"));
+    }
+
+    #[test]
+    fn movement_defaults_use_the_active_medium_even_when_they_differ() {
+        let mut facts = SpeciesCdoFacts::default_for("Dino");
+        assert_eq!(facts.default_movement_mode(false), MovementMode::Walking);
+        assert_eq!(facts.default_movement_mode(true), MovementMode::Swimming);
+        facts.default_land_mode = Some(MovementMode::Falling);
+        facts.default_water_mode = Some(MovementMode::Flying);
+        assert_eq!(facts.default_movement_mode(false), MovementMode::Falling);
+        assert_eq!(facts.default_movement_mode(true), MovementMode::Flying);
     }
 
     #[test]

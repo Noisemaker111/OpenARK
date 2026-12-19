@@ -42,6 +42,7 @@ use crate::gameplay_world::{InventoryTransferOutcome, TransferDirection};
 use crate::physics_bridge::PhysicsWorld;
 use crate::smoke_client::{SmokeReport, run_smoke_client};
 
+mod doors;
 mod movement_replies;
 mod respawn;
 
@@ -3006,8 +3007,8 @@ impl BootedServer {
             return Ok(());
         };
         let profile = self.gameplay.profiles.get(&steam_id.to_string());
-        let bed_owner = profile.and_then(|p| p.player_data_id()).filter(|&id| id != 0).unwrap_or(steam_id);
-        net.live.bed_player_ids.insert(connection_id, bed_owner);
+        let survivor_id = profile.and_then(|p| p.player_data_id()).filter(|&id| id != 0).unwrap_or(steam_id);
+        net.live.survivor_ids.insert(connection_id, survivor_id);
         let player_id = profile
             .and_then(|p| p.player_data_id())
             .map(|id| id as i32)
@@ -3384,7 +3385,7 @@ impl BootedServer {
             net.unequip_player_weapon(connection_id);
             net.hud_initialized.remove(&connection_id);
             net.last_inv_close_time.remove(&connection_id);
-            net.live.bed_player_ids.remove(&connection_id);
+            net.live.survivor_ids.remove(&connection_id);
             net.live.pending_spawn_point_lists.remove(&connection_id);
             net.live.last_requested_spawn_point_id.remove(&connection_id);
             net.live.last_requested_spawn_region_index.remove(&connection_id);
@@ -4196,6 +4197,15 @@ impl BootedServer {
                                     net.sync_nearby_world_actors(&self.world, &self.gameplay);
                                 }
                             }
+                            "ToggleActivate" if use_index == 500 || net.udp.net.actors.get(&target_guid)
+                                .is_some_and(|a| a.class_name == "PrimalStructureDoor") => {
+                                if use_index == 500 {
+                                    doors::toggle(
+                                        net, &mut self.world, &self.gameplay, connection_id,
+                                        target_guid, target_world, sim_now,
+                                    );
+                                }
+                            }
                             "ToggleActivate" | "Pickup" => {
                                 if let Some((sid, _)) = net
                                     .live
@@ -4250,65 +4260,27 @@ impl BootedServer {
                                             crate::live_world_sync::OutboundClientEvent::Structure(e),
                                         ));
                                     }
-                                    if action == "ToggleActivate" {
-                                        let is_door = net
-                                            .udp
-                                            .net
-                                            .actors
-                                            .get(&target_guid)
-                                            .is_some_and(|a| a.class_name == "PrimalStructureDoor");
-                                        if is_door {
-                                            let cur_open = self
-                                                .world
-                                                .objects()
-                                                .get_i8(target_world, self.world.names(), "DoorOpenState")
-                                                .unwrap_or(0);
-                                            let next_open: i8 = if cur_open == 0 { 1 } else { 0 };
-                                            let pname = self.world.names_mut().intern("DoorOpenState");
-                                            let pty = self.world.names_mut().intern("Int8Property");
-                                            self.world.objects_mut().set_property(
-                                                target_world,
-                                                ue_archive::tagged::Property {
-                                                    name: pname,
-                                                    ty: pty,
-                                                    size: 1,
-                                                    index: 0,
-                                                    tag: ue_archive::tagged::Tag::None,
-                                                    value: vec![next_open as u8],
-                                                },
-                                            );
-                                            net.udp.net.set_actor_property(
-                                                target_guid,
-                                                "DoorOpenState",
-                                                PropValue::Int8(next_open),
-                                            );
-                                            let _ = net.udp.net.replicate_actor_for_client(
-                                                connection_id,
-                                                target_guid,
-                                                sim_now,
-                                            );
-                                        } else if let Some(active) = new_active {
-                                            net.udp.net.set_actor_property(
-                                                target_guid,
-                                                "bContainerActivated",
-                                                PropValue::Bool(active),
-                                            );
-                                            let time_prop = if active {
-                                                "LastActivatedTime"
-                                            } else {
-                                                "LastDeactivatedTime"
-                                            };
-                                            net.udp.net.set_actor_property(
-                                                target_guid,
-                                                time_prop,
-                                                PropValue::Double(sim_now),
-                                            );
-                                            let _ = net.udp.net.replicate_actor_for_client(
-                                                connection_id,
-                                                target_guid,
-                                                sim_now,
-                                            );
-                                        }
+                                    if let Some(active) = new_active {
+                                        net.udp.net.set_actor_property(
+                                            target_guid,
+                                            "bContainerActivated",
+                                            PropValue::Bool(active),
+                                        );
+                                        let time_prop = if active {
+                                            "LastActivatedTime"
+                                        } else {
+                                            "LastDeactivatedTime"
+                                        };
+                                        net.udp.net.set_actor_property(
+                                            target_guid,
+                                            time_prop,
+                                            PropValue::Double(sim_now),
+                                        );
+                                        let _ = net.udp.net.replicate_actor_for_client(
+                                            connection_id,
+                                            target_guid,
+                                            sim_now,
+                                        );
                                     }
                                 }
                             }
@@ -7192,12 +7164,23 @@ impl BootedServer {
     /// Test hook: drains the live network RPC queue through the real dispatcher.
     #[doc(hidden)]
     pub fn debug_drain_rpcs(&mut self, sim_now: f64) -> Result<(), String> {
+        self.debug_drain_rpc_batch(sim_now, true)
+    }
+
+    /// Inspect an individual input before the next replication pass. Finish
+    /// the batch with debug_drain_rpcs to emit the pending adjustments.
+    #[doc(hidden)]
+    pub fn debug_drain_rpc_batch(&mut self, sim_now: f64, replicate: bool) -> Result<(), String> {
         let rpcs = self
             .network
             .as_ref()
             .map(|net| net.drain_rpcs())
             .unwrap_or_default();
-        self.process_rpc_batch(rpcs, sim_now)
+        if replicate {
+            self.process_rpc_batch(rpcs, sim_now)
+        } else {
+            self.dispatch_rpc_batch(rpcs, sim_now)
+        }
     }
 
     /// Test hook: flushes live mutations + player state and returns `.ark` v9 save bytes.

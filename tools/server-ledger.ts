@@ -469,9 +469,13 @@ export function extractPendingRpcLiveNames(netBridgeSrc: string, runtimeSrc: str
   // A pending adjustment alone is only state. Trace it through the batch
   // that dispatches the request, consumes that value and sends the reply.
   const batch = extractFnBody(runtimeSrc, "process_rpc_batch") ?? "";
+  const dispatch = extractFnBody(runtimeSrc, "dispatch_rpc_batch") ?? "";
+  const replies = extractFnBody(runtimeSrc, "send_movement_replies") ?? "";
   const send = extractFnBody(runtimeSrc, "send") ?? "";
   const sendsAdjustment = /self\.process_rpc_batch\(pending_rpcs,/.test(runtimeSrc) &&
-    /self\.dispatch_pending_rpc\([\s\S]*?Some\(reply\)\s*=\s*\w+\.prediction\.pending_adjustment\.take\(\)[^{]*\{\s*send\(net,[^;]*,\s*reply\)/.test(batch) &&
+    /self\.dispatch_rpc_batch\(rpcs,\s*now\)\?;\s*self\.send_movement_replies\(\)/.test(batch) &&
+    /self\.dispatch_pending_rpc\(rpc,\s*now\)/.test(dispatch) &&
+    /Some\(reply\)\s*=\s*player\.prediction\.pending_adjustment\.take\(\)[^{]*\{\s*send\(net,[^;]*,\s*reply\)/.test(replies) &&
     /match\s+reply\s*\{/.test(send) && /\.send_subobject_client_rpc\(/.test(send);
   const respawn = extractFnBody(runtimeSrc, "respawn_survivor") ?? "";
   // variant -> runtime arm body emits outbound?
@@ -1170,9 +1174,14 @@ export function buildLedger(opts: { usePdb?: boolean } = {}): Ledger {
     .map(m => readFileSync(join(SERVER_SRC, "net_bridge", m[1] + ".rs"), "utf8"));
   const netBridgeSrc = [bridge, ...modules].join("\n");
   const runtime = serverFiles.find((f) => f.file.endsWith("runtime.rs"))?.text ?? "";
-  const replyModules = ["movement_replies", "respawn"].filter(name => runtime.includes(`mod ${name};`));
-  const runtimeSrc = [runtime, ...replyModules.map(name =>
-    readFileSync(join(SERVER_SRC, "runtime", name + ".rs"), "utf8"))].join("\n");
+  // A dispatch helper can both consume a pending RPC and write properties.
+  // Give both scans the same declared modules, with their real source paths.
+  const helpers = [...runtime.matchAll(/^mod (\w+);/gm)].map(([, name]) => {
+    const path = join(SERVER_SRC, "runtime", name + ".rs");
+    return {file: relative(REPO, path).replace(/\\/g, "/"), text: readFileSync(path, "utf8")};
+  });
+  serverFiles.push(...helpers);
+  const runtimeSrc = [runtime, ...helpers.map(f => f.text)].join("\n");
 
   const pdb = opts.usePdb === false ? null : scanPdbDenominator();
   return buildLedgerFromInputs(

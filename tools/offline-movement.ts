@@ -33,15 +33,67 @@ function reply(row: Row): Reply | undefined {
   return {timestamp: float(row.args?.TimeStamp), name: row.name};
 }
 
+// UE ACKs describe transport receipt, independent of the gameplay replies
+// being tested. Never infer a replication boundary from a reply or from two
+// datagrams having the same capture timestamp.
+class MovementPackets {
+  current?: {dir:string; ms:number; id:number};
+  inputs: (number | undefined)[] = [];
+  firstReceipt = new Map<number,number>();
+  last = new Map<string,number>();
+  gaps = 0;
+
+  observe(e:Row) {
+    if (e.kind !== "packet") return;
+    const id = uint(e.args?.id, 0x7fffffff);
+    const acks = e.args?.acks;
+    if (!["C2S","S2C"].includes(e.dir) || !Array.isArray(acks)) throw Error("Invalid packet boundary");
+    const prev = this.last.get(e.dir);
+    if (prev !== undefined) {
+      if (id <= prev) throw Error("Repeated packet sequence");
+      this.gaps += id - prev - 1;
+    }
+    this.last.set(e.dir,id);
+    this.current = {dir:e.dir,ms:e.t_ms,id};
+    if (e.dir === "S2C") for (const value of acks) {
+      const input = uint(value, 0x7fffffff);
+      if (!this.firstReceipt.has(input)) this.firstReceipt.set(input,id);
+    }
+  }
+
+  input(e:Row) {
+    const p = this.current;
+    this.inputs.push(p && p.dir === e.dir && p.ms === e.t_ms ? p.id : undefined);
+  }
+
+  schedule(requests:Request[], rows:string[]) {
+    if (!this.last.size) return;
+    const grouped = [...rows];
+    const evidence = this.inputs.map((id,i) => {
+      if (id === undefined) throw Error("Missing packet boundary at line " + requests[i].line);
+      const receipt = this.firstReceipt.get(id);
+      // Preserve inputs without a receipt, including a truncated final move.
+      // A repeated transport ACK must not join otherwise independent groups.
+      const next = this.inputs[i+1];
+      const defer = next !== undefined && receipt !== undefined && receipt === this.firstReceipt.get(next);
+      if (defer) grouped[i+1] += " defer"; // row zero sets the spawn
+      return {line:requests[i].line, id, receipt, defer};
+    });
+    return {rows:grouped.join("\n"), evidence, gaps:this.gaps};
+  }
+}
+
 export function movementInputs(text: string) {
   const requests: Request[] = [], replies: Reply[] = [], rows: string[] = [];
-  const spawns = new Map<number, string>();
+  const spawns = new Map<number, Row>();
+  const transport = new MovementPackets();
   const unresolved = new Set<number>();
   const sent = new Set<number>();
   let pawn = 0, first = 0, last = -1, other = 0;
   for (const [i, line] of text.split("\n").entries()) {
     if (!line.trim()) continue;
     const e: Row = JSON.parse(line);
+    transport.observe(e);
     if (e.error || e.kind === "raw_undecoded") {
       const actor = e.actor_guid ?? e.guid;
       if (actor) unresolved.add(actor);
@@ -50,7 +102,7 @@ export function movementInputs(text: string) {
       continue;
     }
     if (e.dir === "S2C" && e.kind === "spawn" && e.guid && e.class?.startsWith("PlayerPawn"))
-      spawns.set(e.guid, e.detail ?? "");
+      spawns.set(e.guid, e);
     if (e.kind !== "rpc") continue;
     if (e.dir === "C2S" && e.name === "ServerAcknowledgePossession") {
       const id = objectId(e.args?.P);
@@ -72,11 +124,15 @@ export function movementInputs(text: string) {
     if (!pawn || e.actor_guid !== pawn || (!sprint && e.class !== "CharacterMovementComponent"))
       throw Error("Unresolved movement owner at line " + (i + 1));
     if (!requests.length) {
-      const spawn = /loc=(\[[^\]]+\]) vel=(\[[^\]]+\])/.exec(spawns.get(pawn) ?? "");
+      const initial = spawns.get(pawn);
+      const spawn = /loc=(\[[^\]]+\]) vel=(\[[^\]]+\])/.exec(initial?.detail ?? "");
       if (!spawn) throw Error("Missing starting pawn position or velocity");
-      rows.push(["spawn", ...vector(JSON.parse(spawn[1])), ...vector(JSON.parse(spawn[2]))].join(" "));
       first = e.t_ms;
+      const elapsed = first - (initial?.t_ms ?? first);
+      if (!Number.isSafeInteger(elapsed) || elapsed < 0) throw Error("Invalid spawn clock");
+      rows.push(["spawn", ...vector(JSON.parse(spawn[1])), ...vector(JSON.parse(spawn[2])), elapsed].join(" "));
     }
+    transport.input(e);
     const ms = e.t_ms - first + 1;
     if (!Number.isSafeInteger(e.t_ms) || ms < (requests.at(-1)?.ms ?? 1)) throw Error("Invalid movement clock");
     const a = e.args;
@@ -117,7 +173,13 @@ export function movementInputs(text: string) {
     rows.push(fields.join(" "));
   }
   if (!requests.length || !replies.length || unresolved.has(pawn)) throw Error("Incomplete movement evidence");
-  return {requests, replies, other, rows:rows.join("\n")};
+  const samples = requests.flatMap(r=>r.samples);
+  const coverage = {
+    distinctReportedLocations:new Set(samples.flatMap(s=>s[9] ? [s[9].join(",")] : [])).size,
+    acceleratedSamples:samples.filter(s=>s[1] || s[2] || s[3]).length,
+    sprintCommands:requests.filter(r=>r.running !== undefined).length,
+  };
+  return {requests, replies, other, coverage, rows:rows.join("\n"), packets:transport.schedule(requests,rows)};
 }
 
 export function movementOutput(output: string, requests: Request[]) {
@@ -216,16 +278,31 @@ export function offlineMovement(file: string, cache?: string, onReport?: (file:s
   const physics = cache ? resolve(import.meta.dir, "..", cache) : undefined;
   const geometry = !physics ? {floor:"spawn"} : statSync(physics).isDirectory()
     ? {map:"TheIsland", source:"local content directory"} : {cache:cacheDigest(physics)};
-  const {dir, output, evidence} = runOffline(text, ref.rows, start, physics, prepared);
+  const {dir, binary, output, evidence} = runOffline(text, ref.rows, start, physics, prepared);
   const rust = movementOutput(output, ref.requests);
   if (!!physics !== !!rust.bodies) throw Error("Missing or unexpected map geometry receipt");
   const diff = compareMovement(ref, rust);
+  const grouped = ref.packets && (() => {
+    const {rows, evidence:packets, gaps} = ref.packets;
+    const replay = runOffline(text, rows, performance.now(), physics, binary);
+    const result = movementOutput(replay.output, ref.requests);
+    if (replay.evidence.adapter !== evidence.adapter || result.bodies !== rust.bodies ||
+        !isDeepStrictEqual(result.receipts, rust.receipts)) throw Error("Movement grouping changed replay inputs");
+    const comparison = compareMovement(ref, result);
+    const deferred = packets.filter(p=>p.defer).length;
+    const unconfirmed = packets.filter(p=>p.receipt === undefined).length;
+    console.log("First packet receipt grouping:", deferred, "deferred,", unconfirmed, "unconfirmed,",
+      gaps, "packet sequence gaps,", comparison.replyDifferences.length, "timestamps differ.");
+    return {scope:"Diagnostic only. Shared first packet receipt is not proof of a shared server tick.",
+      packets, gaps, deferred, unconfirmed, dir:replay.dir, timesMs:replay.evidence.timesMs,
+      replies:result.replies, ...comparison};
+  })();
   const different = diff.inputDifferences.length > 0 || !diff.repliesMatch;
   const report = {
     totalMs: performance.now()-start,
     ...evidence, geometry, status:different ? "different" : "observed-match",
     scope:"Survivor movement inputs, processed counts and ordered reply names/timestamps. Capture clock. Map version, dynamic bases, positions and correction payloads unverified.",
-    requests:ref.requests, skippedInputs:ref.other, expectedReplies:ref.replies, rust, ...diff,
+    requests:ref.requests, coverage:ref.coverage, skippedInputs:ref.other, expectedReplies:ref.replies, rust, ...diff, grouped,
   };
   writeFileSync(join(dir,"report.json"), JSON.stringify(report)+"\n");
   onReport?.(join(dir,"report.json"));
@@ -235,6 +312,7 @@ export function offlineMovement(file: string, cache?: string, onReport?: (file:s
     "timestamps differ. Ordered match:", diff.repliesMatch);
   console.log("Reply differences by recorded movement mode", diff.byMode);
   console.log(ref.other, "other requests skipped. Processed counts include stale inputs.");
+  console.log("Recorded movement coverage",ref.coverage);
   console.log(rust.bodies ? rust.bodies + " collision bodies." : "Flat floor at spawn height.", report.scope, report.timesMs, dir);
   return different ? 1 : 0;
 }
