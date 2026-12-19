@@ -1032,6 +1032,7 @@ mod tests {
             equip_requires_owner_classes: None,
             equip_requires_owner_tags: None,
             b_allow_equpping_item: true,
+            b_allow_removal_from_inventory: true,
             b_can_slot: true,
             b_prevent_opening_inventory: false,
             b_can_build_structures: false,

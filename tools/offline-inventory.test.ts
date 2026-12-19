@@ -82,3 +82,16 @@ test("order uses original message positions, including recovered headers and gap
   expect(compareInventory(partial,send(second,item)).order[1].firstDifference).toBeNull();
   expect(compareInventory(partial,send(item,second)).order[1].firstDifference?.index).toBe(0);
 });
+
+test("nested mod settings use exported paths and preserve quoted strings and array order", () => {
+  const withData = (guid:number, path:string, values:string) => received.map(e => e !== item ? e : {
+    ...item, detail:item.detail + (path ? ";item_ref:"+guid+"="+path : ""),
+    args:{...item.args,ItemInfo:String(item.args.ItemInfo).replace(" })",
+      ', custom_item_data: CustomItemFields { records: [CustomItemData { strings: ["], NetworkGuid(3), [{", "a, b"], floats: ['+values+'], classes: [NetworkGuid('+guid+')] }], colors: [], resources: [] } })')},
+  });
+  const original = ref(withData(3,"/Game/One.A","0.1, 2.0"));
+  expect(compareInventory(original,replay(withData(7,"/Game/One.A","0.1, 2.0"))).status).toBe("observed-match");
+  for (const changed of [withData(3,"/Game/Two.A","0.1, 2.0"),withData(3,"/Game/One.A","2.0, 0.1"),received])
+    expect(compareInventory(original,replay(changed)).byField).toEqual({custom_item_data:1});
+  expect(() => ref(withData(3,"","0.1, 2.0"))).toThrow("Unresolved");
+});

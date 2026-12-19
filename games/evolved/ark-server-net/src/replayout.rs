@@ -205,6 +205,7 @@ pub struct ItemNetInfo {
     /// tools/weapons/armor/saddles (writes 8x `DefaultPack<u16>`), `false` for resources/consumables/structures.
     pub use_item_stats: bool,
     pub item_stat_values: [u16; 8],
+    pub custom_item_data: crate::item_data::CustomItemFields,
 }
 
 impl Default for ItemNetInfo {
@@ -229,6 +230,7 @@ impl Default for ItemNetInfo {
             item_quality_index: 0,
             use_item_stats: false,
             item_stat_values: [0; 8],
+            custom_item_data: Default::default(),
         }
     }
 }
@@ -337,8 +339,7 @@ impl ItemNetInfo {
         }
         // 16. bHasColorsOrSkin = false
         w.write_bit(false);
-        // 17. bHasCustomDatas = false
-        w.write_bit(false);
+        crate::item_data::write_data(w, pm, cache, &self.custom_item_data);
         // 18. bHasSpoilingTime = false
         w.write_bit(false);
     }
@@ -459,9 +460,7 @@ impl ItemNetInfo {
                 let _ = pm.read_object_ref(r)?;
             }
         }
-        if r.read_bit()? {
-            return Err("CustomItemDatas decoding not implemented".into());
-        }
+        let custom_item_data = crate::item_data::read_data(r, pm)?;
         if r.read_bit()? {
             let _ = read_pack_time(r, creation_time)?;
             let _ = read_pack_time(r, creation_time)?;
@@ -486,6 +485,7 @@ impl ItemNetInfo {
             item_quality_index,
             use_item_stats,
             item_stat_values,
+            custom_item_data,
         })
     }
 }
@@ -522,7 +522,7 @@ fn read_default_pack_i32(r: &mut BitReader<'_>, default: i32) -> Result<i32, Str
     }
 }
 
-fn write_default_pack_f32(w: &mut BitWriter, val: f32, default: f32) {
+pub(crate) fn write_default_pack_f32(w: &mut BitWriter, val: f32, default: f32) {
     let non_default = val != default;
     w.write_bit(non_default);
     if non_default {
@@ -530,7 +530,7 @@ fn write_default_pack_f32(w: &mut BitWriter, val: f32, default: f32) {
     }
 }
 
-fn read_default_pack_f32(r: &mut BitReader<'_>, default: f32) -> Result<f32, String> {
+pub(crate) fn read_default_pack_f32(r: &mut BitReader<'_>, default: f32) -> Result<f32, String> {
     if r.read_bit()? {
         r.read_f32()
     } else {

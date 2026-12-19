@@ -3,6 +3,7 @@
 //! server runtime.
 
 mod inventory;
+mod item_data;
 pub(crate) use inventory::order_snapshot;
 mod movement;
 mod package_index;
@@ -4015,6 +4016,7 @@ pub struct NetworkRuntime {
     /// Lowercased Blueprint asset stem -> UE package path (e.g. `dodo_character_bp` ->
     /// `/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP`), populated from VFS at boot.
     pub class_vpaths: HashMap<String, String>,
+    saved_item_fields: item_data::ItemFields,
     /// Cached real cooked Blueprint archetype NetGUIDs keyed by short class name (`Dodo_Character_BP_C`).
     pub blueprint_archetypes: HashMap<String, NetworkGuid>,
     /// Cached real cooked Blueprint `UClass` NetGUIDs keyed by short class name (`PrimalItemResource_Stone_C`).
@@ -4516,6 +4518,7 @@ impl NetworkRuntime {
             game_state_guid,
             game_state_config_done: false,
             class_vpaths: HashMap::new(),
+            saved_item_fields: Default::default(),
             blueprint_archetypes: HashMap::new(),
             blueprint_classes: HashMap::new(),
             mod_folder_by_id,
@@ -5203,6 +5206,7 @@ impl NetworkRuntime {
             .use_item_stats(&item.class_name)
             .unwrap_or_else(|| heuristic_use_item_stats_for_class(&item.class_name));
         Some(ItemNetInfo {
+            custom_item_data: self.saved_item_fields.for_item(item.id, &self.world_to_net_guid),
             item_archetype: cls_guid,
             item_id1: id1,
             item_id2: id2,
@@ -5222,7 +5226,11 @@ impl NetworkRuntime {
             custom_item_description: String::new(),
             is_blueprint: item.is_blueprint,
             is_engram: false,
-            allow_removal_from_inventory: true,
+            // UPrimalItem::GetItemNetInfo (0x7a6e95) copies the instance flag
+            // into bit 5. Delta saves omit values equal to the cooked default.
+            allow_removal_from_inventory: self.saved_item_fields.removal.get(&item.id).copied()
+                .or_else(|| self.item_cdos.item_cdo_facts(&item.class_name).map(|f| f.b_allow_removal_from_inventory))
+                .unwrap_or(true),
             hide_from_inventory_display: false,
             durability: if item.uses_durability { item.durability } else { 0.0 },
             // UE 4.5 `FItemNetInfo::NetSerialize` (`0x1408ac424`) packs `ItemDurability` against
@@ -5265,6 +5273,7 @@ impl NetworkRuntime {
             .use_item_stats(leaf)
             .unwrap_or_else(|| heuristic_use_item_stats_for_class(leaf));
         Some(ItemNetInfo {
+            custom_item_data: self.saved_item_fields.for_item(recipe.id, &self.world_to_net_guid),
             item_archetype: cls_guid,
             item_id1: id1,
             item_id2: id2,
@@ -5277,7 +5286,7 @@ impl NetworkRuntime {
             custom_item_description: String::new(),
             is_blueprint: true,
             is_engram: true,
-            allow_removal_from_inventory: false,
+            allow_removal_from_inventory: self.saved_item_fields.removal.get(&recipe.id).copied().unwrap_or(false),
             hide_from_inventory_display: false,
             durability: recipe.durability,
             default_durability: recipe.base_durability,
