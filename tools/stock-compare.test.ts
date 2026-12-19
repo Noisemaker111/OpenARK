@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareEvidence, inspectTrace, main, parseClockShifts, prefix, startingStateGap, repeatGaps, reviewEvidence, serverReceipt } from "./stock-compare.ts";
+import { alignmentEvidence, compareEvidence, inspectTrace, main, parseClockShifts, prefix, startingStateGap, repeatGaps, reviewEvidence, serverReceipt } from "./stock-compare.ts";
 
 test("review preserves actor changes and duplicate occurrences even with equal totals", () => {
   const trace = inspectTrace(session([1]));
@@ -177,4 +177,13 @@ test("replay shifts preserve request numbers and exclude pre-clock waits", () =>
   const log = "replay-ready Ack elapsed_us=400000\r\nreplay-clock request=26 name=Read shift_us=1483243\r\n";
   expect(parseClockShifts(log)).toEqual([{request:26,name:"Read",shiftUs:1483243}]);
   expect(()=>parseClockShifts("replay-clock broken")).toThrow("Malformed");
+});
+
+test("world clock observations retain zero, input position and missing evidence", () => {
+  const sample = (NetworkTime:number) => JSON.stringify({dir:"S2C",kind:"props",class:"ShooterGameState",props:{NetworkTime}});
+  const request = JSON.stringify({dir:"C2S",kind:"rpc",name:"Start",t_ms:3});
+  const r = alignmentEvidence([request,sample(20),sample(30)].join("\n"),sample(0),0);
+  expect(r.worldClock.stock?.inputs).toBe(1);
+  expect(r.worldClock.rustMinusStockSeconds).toBe(-20);
+  expect(alignmentEvidence(request,sample(1),0).worldClock.rustMinusStockSeconds).toBeNull();
 });
