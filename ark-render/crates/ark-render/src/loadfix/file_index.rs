@@ -128,9 +128,6 @@ static BASE_DIR_LOWER: OnceLock<String> = OnceLock::new();
 /// True when Product 1 (`client-perf`) local pre-warming and `FMemFileHandle` RAM caching are active.
 /// False in `StreamOnly` mode so `FWindowsPlatformFile` acts purely as the streaming VFS mount.
 static PERF_CACHE_ENABLED: AtomicBool = AtomicBool::new(true);
-// Tiny + perf can coalesce reads of local files without starting the prewarm pool
-// or retaining a second cache alongside the streaming client's L1.
-static BUFFER_LOCAL_READS: AtomicBool = AtomicBool::new(false);
 
 static OPEN_READ_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
 static FILE_SIZE_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
@@ -883,8 +880,8 @@ unsafe extern "system" {
         template_file: *mut c_void,
     ) -> *mut c_void;
     fn CloseHandle(handle: *mut c_void) -> i32;
-    pub(super) fn GetFileSizeEx(handle: *mut c_void, file_size: *mut i64) -> i32;
-    pub(super) fn ReadFile(
+    fn GetFileSizeEx(handle: *mut c_void, file_size: *mut i64) -> i32;
+    fn ReadFile(
         handle: *mut c_void,
         buffer: *mut u8,
         number_of_bytes_to_read: u32,
@@ -1130,8 +1127,7 @@ unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) ->
     if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
         if let Some(norm) = normalize_path(&raw, base) {
             if is_indexable_asset_path(&norm) {
-                let local = lookup_indexed(&norm, false);
-                if local == Some(false) {
+                if lookup_indexed(&norm, false) == Some(false) {
                     if super::stream_file::is_active() {
                         let handle = super::stream_file::open_read(&norm);
                         if !handle.is_null() {
@@ -1143,14 +1139,6 @@ unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) ->
                     return std::ptr::null_mut();
                 }
                 record_asset_opened(&norm);
-                if BUFFER_LOCAL_READS.load(Relaxed)
-                    && local == Some(true)
-                    && mem_file::is_enabled()
-                    && is_prewarmable_ext(&norm)
-                    && let Some(handle) = FMemFileHandle::open_buffered(&norm)
-                {
-                    return handle;
-                }
                 if perf_cache
                     && is_prewarmable_asset(&norm)
                     && crate::in_shootergame()
@@ -1329,11 +1317,8 @@ unsafe extern "system" fn delete_dir_hook(this: *mut c_void, path: *const u16) -
     unsafe { ORIG_DELETE_DIR.get().unwrap()(this, path) }
 }
 
-pub(super) fn install(perf_cache_enabled: bool, perf_hooks: bool) {
+pub(super) fn install(perf_cache_enabled: bool) {
     PERF_CACHE_ENABLED.store(perf_cache_enabled, std::sync::atomic::Ordering::Release);
-    let buffer_local = perf_hooks && !perf_cache_enabled && super::stream_file::is_active()
-        && crate::in_shootergame() && !crate::has_switch("-noarkmemfile");
-    BUFFER_LOCAL_READS.store(buffer_local, Relaxed);
     let Some(vt) = crate::ue::sym("??_7FWindowsPlatformFile@@6B@") else {
         crate::log("loadfix: no FWindowsPlatformFile vtable for file index");
         return;
@@ -1419,7 +1404,7 @@ pub(super) fn install(perf_cache_enabled: bool, perf_hooks: bool) {
     }
     crate::log(&format!(
         "loadfix: FWindowsPlatformFile {} installed ({patched} vtable slots)",
-        if perf_cache_enabled { "directory index" } else if buffer_local { "VFS with buffered local reads" } else { "stream-only VFS" }
+        if perf_cache_enabled { "directory index" } else { "stream-only VFS" }
     ));
 }
 

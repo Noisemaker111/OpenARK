@@ -45,7 +45,7 @@ pub fn install(
             crate::log("loadfix: stream_file disabled by opt_registry (loadfix.stream_file)");
         }
         if plan.install_loadfix_perf_hooks || stream_file::is_active() {
-            file_index::install(plan.install_file_index_prewarm, plan.install_loadfix_perf_hooks);
+            file_index::install(plan.install_file_index_prewarm);
         }
     }
     if plan.install_loadfix_perf_hooks {
