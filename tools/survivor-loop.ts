@@ -122,7 +122,7 @@ async function replay(id:string, dir:string) {
     if (run.error || !run.report) return run;
     const r=JSON.parse(readFileSync(run.report,"utf8"));
     if (run.name==="movement") travel=r.coverage;
-    return {...run,recorded:r.status,fields:r.byField,firstDifference:r.changes?.[0] ?? r.replyDifferences?.[0] ?? r.differences?.[0],
+    return {...run,recorded:r.status,fields:r.byField,rawFields:r.rawByField,firstDifference:r.changes?.[0] ?? r.replyDifferences?.[0] ?? r.differences?.[0],
       continuity:r.continuity && {status:r.continuity.status,weapon:r.continuity.actual,inventory:r.continuity.inventory.delivered}};
   });
   const plan=capturePlan(readFileSync(decoded,"utf8"),travel);

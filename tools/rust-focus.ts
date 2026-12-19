@@ -6,6 +6,7 @@ import {join,resolve} from "node:path";
 export const survivorTests = {
   movement:"routed_moves_match_the_movement_implementations_with_distinct_pending_input",
   replies:"movement_replies_use_the_latest_checked_move_per_replication_pass",
+  scheduling:"identical_movement_packets_can_follow_different_replication_passes",
   survival:"survival_loop_craft_eat_split_place_and_save_persist",
   transfer:"hydrated_container_transfer_remote_craft_and_door_toggle_e2e",
   ammo:"restored_crossbow_uses_its_own_clip_then_saves_empty_and_reloads_once",
@@ -26,7 +27,7 @@ const t=survivorTests;
 const play="survival_loop_craft_build_e2e";
 type Focus={target:string, tests:Record<string,string>, suite:string};
 export const scenarios = {
-  movement:{target:play, tests:{movement:t.movement,replies:t.replies}, suite:"offline-movement"},
+  movement:{target:play, tests:{movement:t.movement,replies:t.replies,scheduling:t.scheduling}, suite:"offline-movement"},
   inventory:{target:play, tests:{transfer:t.transfer,survival:t.survival}, suite:"offline-inventory"},
   weapons:{target:play, tests:{ammo:t.ammo,switching:t.switching}, suite:"offline-effects"},
   riding:{target:play, tests:{riding:t.riding}, suite:"offline-world"},
