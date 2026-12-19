@@ -1,6 +1,8 @@
 //! Real 30 Hz UE 4.5 / ARK dedicated server simulation loop, live network/RCON/RPC dispatch,
 //! graceful `.ark` v9 save export, and structured `ark-server-diag/v1` summary finalization.
 
+pub(crate) mod persistence;
+
 use ark_ai::dino_ai::{DinoAttackEvent, UnstasisCaster};
 use ark_ai::perception::PerceivableActor;
 use ark_gameplay::inventory::PrimalItem;
@@ -2054,6 +2056,11 @@ impl BootedServer {
             });
         }
 
+        if let Some(dir) = self.launch.resolved_save_dir() {
+            persistence::check_source(&dir)?;
+        }
+        let _smoke_output = persistence::SmokeOutput::configure(&mut self.launch)?;
+
         // Attach `--net-trace` and Steam-auth mode before the first UDP poll.
         // Steam auth is independent of BattlEye (`-NoBattlEye` must not
         // silently disable ticket admission): only the explicit launch flag
@@ -2070,14 +2077,7 @@ impl BootedServer {
         // `.ark` world (+ `.arktribe`/`.arkprofile`) instead of starting them empty.
         // Runs here (after boot) so standby `go` delta reloads are covered too.
         if let Some(ref mut net) = self.network {
-            net.live.tribe_save_dir = self
-                .launch
-                .save_out
-                .as_deref()
-                .and_then(|p| p.parent())
-                .filter(|p| !p.as_os_str().is_empty())
-                .map(PathBuf::from)
-                .or_else(|| self.launch.resolved_save_dir());
+            net.live.tribe_save_dir = None;
             let report = crate::live_world_sync::hydrate_live_dispatchers_from_world_with_rules(
                 &self.world,
                 &self.gameplay.profiles,
@@ -2179,6 +2179,7 @@ impl BootedServer {
         let mut handover_game_paused = false;
         let mut handover_query_hidden = false;
 
+        let mut retry_save_after = Instant::now();
         while !stop_requested {
             if let Some(max) = effective_max_ticks
                 && tick_num >= max
@@ -2223,7 +2224,9 @@ impl BootedServer {
                         self.on_player_joined(connection_id, steam_id, player_name)?;
                     }
                     ServerEvent::PlayerDisconnected { connection_id, reason } => {
-                        self.on_player_disconnected(connection_id, &reason);
+                        if self.on_player_disconnected(connection_id, &reason).is_err() {
+                            retry_save_after = Instant::now() + Duration::from_secs(5);
+                        }
                     }
                     ServerEvent::RpcReceived { .. } => {
                         rpcs_processed_total += 1;
@@ -2492,9 +2495,12 @@ impl BootedServer {
                 guard.paused = handover_query_hidden;
             }
 
-            if self.gameplay.save_requested {
-                self.gameplay.save_requested = false;
-                self.persist_world_and_profiles_to_disk();
+            if self.gameplay.save_requested && Instant::now() >= retry_save_after {
+                if self.launch.save_out.is_none() {
+                    self.gameplay.save_requested = false;
+                } else if self.save_progress(None).is_err() {
+                    retry_save_after = Instant::now() + Duration::from_secs(5);
+                }
             }
 
             let elapsed_ms = tick_start.elapsed().as_secs_f64() * 1_000.0;
@@ -2657,62 +2663,7 @@ impl BootedServer {
             net.shutdown();
         }
 
-        let (save_exported_bytes, save_export_byte_identical) = if let Some(ref save_out) = self.launch.save_out {
-            let t_save = Instant::now();
-            if let Some(ref mut net) = self.network {
-                let _ = crate::live_world_sync::flush_live_mutations_to_world(&mut self.world, &mut net.live);
-            }
-            self.gameplay
-                .persist_all_players(&mut self.world, &self.launch.map_name);
-            if let Some(save_dir) = save_out.parent().filter(|p| !p.as_os_str().is_empty()) {
-                let _ = self.gameplay.write_profiles_to_dir(save_dir);
-            }
-            let exported = self.export_stock_compatible_save_bytes();
-            write_file_atomic(save_out, &exported)?;
-            // Re-parse the exported `.ark` v9 file once and verify byte-identical serialization.
-            let verify_t0 = Instant::now();
-            let parsed = ark_save::read(&exported)
-                .map_err(|e| format!("re-parse exported save {}: {e}", save_out.display()))?;
-            let obj_count = parsed.objects.len();
-            let re_written = ark_save::write(&parsed);
-            drop(parsed);
-            let sd = if exported == re_written {
-                SaveDiffEvent {
-                    save_path: save_out.display().to_string(),
-                    bytes_checked: exported.len() as u64,
-                    byte_identical: true,
-                    objects_checked: obj_count as u64,
-                    diff_count: 0,
-                    first_diff_offset: None,
-                    duration_ms: verify_t0.elapsed().as_secs_f64() * 1_000.0,
-                    detail: None,
-                }
-            } else {
-                SaveDiffEvent::from_save_bytes(
-                    save_out.display().to_string(),
-                    &exported,
-                    &re_written,
-                )?
-            };
-            let identical = sd.byte_identical && sd.diff_count == 0;
-            self.diag.record_phase(
-                "save_export",
-                if identical { PhaseStatus::Ok } else { PhaseStatus::Fail },
-                t_save.elapsed().as_secs_f64() * 1_000.0,
-                Some(format!(
-                    "path={} bytes={} objs={} reparse_byte_identical={identical}",
-                    save_out.display(),
-                    exported.len(),
-                    obj_count,
-                )),
-                Some(self.world.memory_breakdown().total_mib()),
-                Some(self.world.objects().len() as u64),
-            );
-            self.diag.record_save_diff(sd);
-            (Some(exported.len()), Some(identical))
-        } else {
-            (None, None)
-        };
+        let (save_exported_bytes, save_export_byte_identical) = self.shutdown_save()?;
 
         // Drain any runtime `missing_thunk` telemetry collected during Blueprint tick execution.
         let runtime_missing_records = self.gameplay.bp_host.missing_thunks().ranked();
@@ -3420,42 +3371,9 @@ impl BootedServer {
         ark_save::write(&save)
     }
 
-    fn persist_world_and_profiles_to_disk(&mut self) {
-        // Stage 88.47: flush every live dispatcher mutation back into `World` first.
-        if let Some(ref mut net) = self.network {
-            let _ = crate::live_world_sync::flush_live_mutations_to_world(&mut self.world, &mut net.live);
-        }
-        self.gameplay
-            .persist_all_players(&mut self.world, &self.launch.map_name);
-        if let Some(ref out_path) = self.launch.save_out {
-            let bytes = self.export_stock_compatible_save_bytes();
-            let _ = write_file_atomic(out_path, &bytes);
-            if let Some(dir) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                let _ = self.gameplay.write_profiles_to_dir(dir);
-            }
-        } else if let Some(dir) = self.launch.resolved_save_dir() {
-            let _ = self.gameplay.write_profiles_to_dir(&dir);
-        }
-    }
-
-    fn on_player_disconnected(&mut self, connection_id: u32, reason: &str) {
+    fn on_player_disconnected(&mut self, connection_id: u32, reason: &str) -> Result<(), String> {
         eprintln!("net: player disconnected cid={connection_id} reason={reason}");
-        if let Some(ref mut net) = self.network {
-            let _ = crate::live_world_sync::flush_live_mutations_to_world(&mut self.world, &mut net.live);
-        }
-        self.gameplay
-            .despawn_player_for_connection(&mut self.world, connection_id);
-        if let Some(dir) = self
-            .launch
-            .save_out
-            .as_deref()
-            .and_then(|p| p.parent())
-            .filter(|p| !p.as_os_str().is_empty())
-            .map(PathBuf::from)
-            .or_else(|| self.launch.resolved_save_dir())
-        {
-            let _ = self.gameplay.write_profiles_to_dir(&dir);
-        }
+        let result = self.save_progress(Some(connection_id));
         if let Some(ref mut net) = self.network {
             net.unequip_player_weapon(connection_id);
             net.hud_initialized.remove(&connection_id);
@@ -3468,6 +3386,7 @@ impl BootedServer {
             }
             net.sync_a2s(self.world.clock().world_time_seconds());
         }
+        result
     }
 
     fn dispatch_pending_rpc(&mut self, rpc: PendingRpc, sim_now: f64) -> Result<(), String> {
@@ -5020,7 +4939,17 @@ impl BootedServer {
                     }
                     "saveworld" => {
                         let _ = net;
-                        self.persist_world_and_profiles_to_disk();
+                        if let Err(error) = self.save_progress(None)
+                            && let Some(net) = &mut self.network
+                        {
+                            eprintln!("console SaveWorld failed: {error}");
+                            net.live.outbound.push_back((connection_id,
+                                crate::live_world_sync::OutboundClientEvent::BpNotification(
+                                    "ClientMessage:SaveWorld failed".into(),
+                                ),
+                            ));
+                            crate::live_world_sync::emit_queued_client_events(net, connection_id, sim_now);
+                        }
                     }
                     "openarkaction" => {
                         let sub = parts.next().unwrap_or("").to_ascii_lowercase();
@@ -6807,28 +6736,10 @@ impl BootedServer {
         let trimmed = cmd.trim();
         let lower = trimmed.to_ascii_lowercase();
         match lower.as_str() {
-            "saveworld" => {
-                // Persist live player pawns, inventories, placed structures & `.arkprofile`s,
-                // then export `.ark` v9 cleanly without stalling the tick loop.
-                if let Some(ref mut net) = self.network {
-                    let _ = crate::live_world_sync::flush_live_mutations_to_world(&mut self.world, &mut net.live);
-                }
-                self.gameplay
-                    .persist_all_players(&mut self.world, &self.launch.map_name);
-                if let Some(ref out_path) = self.launch.save_out {
-                    if let Some(dir) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                        let _ = self.gameplay.write_profiles_to_dir(dir);
-                    }
-                    let bytes = self.export_stock_compatible_save_bytes();
-                    let dest = out_path.clone();
-                    let _ = std::thread::spawn(move || {
-                        let _ = write_file_atomic(&dest, &bytes);
-                    });
-                } else if let Some(dir) = self.launch.resolved_save_dir() {
-                    let _ = self.gameplay.write_profiles_to_dir(&dir);
-                }
-                ("World Saved".into(), false)
-            }
+            "saveworld" => match self.save_progress(None) {
+                Ok(()) => ("World Saved".into(), false),
+                Err(error) => (format!("SaveWorld failed: {error}"), false),
+            },
             "doexit" => ("Exiting...".into(), true),
             "serverstatus" => {
                 let mem = sample_os_memory();
@@ -7419,14 +7330,7 @@ impl BootedServer {
     /// Test hook: flushes live mutations + player state and returns `.ark` v9 save bytes.
     #[doc(hidden)]
     pub fn debug_export_save_bytes(&mut self) -> Vec<u8> {
-        if let Some(ref mut net) = self.network {
-            let _ = crate::live_world_sync::flush_live_mutations_to_world(
-                &mut self.world,
-                &mut net.live,
-            );
-        }
-        self.gameplay
-            .persist_all_players(&mut self.world, &self.launch.map_name);
+        self.capture_save(None);
         self.export_stock_compatible_save_bytes()
     }
 }

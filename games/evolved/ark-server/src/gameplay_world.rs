@@ -3255,47 +3255,14 @@ impl GameplayWorld {
         }
     }
 
-    /// Writes all in-memory `.arkprofile` files atomically into `save_dir`.
+    /// Publishes profiles and tribes as one rollback-capable batch.
     pub fn write_profiles_to_dir(&self, save_dir: &std::path::Path) -> Result<usize, String> {
-        std::fs::create_dir_all(save_dir)
-            .map_err(|e| format!("create save dir {}: {e}", save_dir.display()))?;
-        let mut written = 0usize;
-        for (sid, profile) in &self.profiles {
-            if sid.is_empty() {
-                continue;
-            }
-            let dest = save_dir.join(format!("{sid}.arkprofile"));
-            let tmp = save_dir.join(format!("{sid}.arkprofile.{}.tmp", std::process::id()));
-            let bytes = profile.write();
-            std::fs::write(&tmp, &bytes)
-                .map_err(|e| format!("write {}: {e}", tmp.display()))?;
-            std::fs::rename(&tmp, &dest)
-                .map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), dest.display()))?;
-            written += 1;
-        }
-        written += self.write_tribes_to_dir(save_dir)?;
-        Ok(written)
+        crate::runtime::persistence::write_siblings(save_dir, self, true)
     }
 
-    /// Writes all in-memory `.arktribe` files atomically into `save_dir`.
+    /// Publishes only the tribe files.
     pub fn write_tribes_to_dir(&self, save_dir: &std::path::Path) -> Result<usize, String> {
-        std::fs::create_dir_all(save_dir)
-            .map_err(|e| format!("create save dir {}: {e}", save_dir.display()))?;
-        let mut written = 0usize;
-        for (&tid, tribe) in &self.tribe_files {
-            if tid <= 0 {
-                continue;
-            }
-            let dest = save_dir.join(format!("{tid}.arktribe"));
-            let tmp = save_dir.join(format!("{tid}.arktribe.{}.tmp", std::process::id()));
-            let bytes = tribe.write();
-            std::fs::write(&tmp, &bytes)
-                .map_err(|e| format!("write {}: {e}", tmp.display()))?;
-            std::fs::rename(&tmp, &dest)
-                .map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), dest.display()))?;
-            written += 1;
-        }
-        Ok(written)
+        crate::runtime::persistence::write_siblings(save_dir, self, false)
     }
 
     /// Creates a new tribe owned by `connection_id`, persists it into `self.tribe_files`
