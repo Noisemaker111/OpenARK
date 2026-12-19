@@ -229,13 +229,70 @@ pub fn update_context(map: &str, mode: &str, loading: bool, in_body: bool) {
     }
 }
 
-fn process_ram_mb() -> u64 {
-    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+/// Byte-precise process memory snapshot for the heartbeat/hitch events, so client RAM
+/// claims are measured per scene (`map`/`mode`/`loading`/`in_body` ride in the same
+/// JSON) instead of modelled. `ram_mb` keeps its legacy meaning (working set in whole
+/// MiB) for existing consumers; the `*_bytes` fields lose nothing to truncation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ProcessMemory {
+    pub working_set_bytes: u64,
+    pub peak_working_set_bytes: u64,
+    pub private_bytes: u64,
+    pub pagefile_bytes: u64,
+    pub peak_pagefile_bytes: u64,
+}
+
+impl ProcessMemory {
+    /// Legacy whole-MiB working set (`ram_mb` in the heartbeat/hitch JSON and report).
+    pub fn working_set_mb(&self) -> u64 {
+        self.working_set_bytes / (1024 * 1024)
+    }
+
+    fn from_counters(m: &windows_sys::Win32::System::ProcessStatus::PROCESS_MEMORY_COUNTERS_EX) -> Self {
+        Self {
+            working_set_bytes: m.WorkingSetSize as u64,
+            peak_working_set_bytes: m.PeakWorkingSetSize as u64,
+            private_bytes: m.PrivateUsage as u64,
+            pagefile_bytes: m.PagefileUsage as u64,
+            peak_pagefile_bytes: m.PeakPagefileUsage as u64,
+        }
+    }
+
+    /// Extra heartbeat fields (always emitted, zeros when the sample failed).
+    fn json_fields(&self, sampled: bool) -> String {
+        format!(
+            ",\"ram_sampled\":{sampled},\"ram_ws_bytes\":{},\"ram_peak_ws_bytes\":{},\"ram_private_bytes\":{},\"ram_pagefile_bytes\":{},\"ram_peak_pagefile_bytes\":{}",
+            self.working_set_bytes,
+            self.peak_working_set_bytes,
+            self.private_bytes,
+            self.pagefile_bytes,
+            self.peak_pagefile_bytes,
+        )
+    }
+}
+
+/// Samples the current process (the game, in production; the test runner under
+/// `cargo test`) via PSAPI. `None` when the API fails — never a fabricated zero
+/// presented as a measurement (callers emit `ram_sampled:false` instead).
+pub fn current_process_memory() -> Option<ProcessMemory> {
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+    };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    let mut m: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
-    m.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
-    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut m, m.cb) };
-    (m.WorkingSetSize as u64) / (1024 * 1024)
+    let mut m: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+    m.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    let ok = unsafe {
+        K32GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            &mut m as *mut PROCESS_MEMORY_COUNTERS_EX as *mut PROCESS_MEMORY_COUNTERS,
+            m.cb,
+        )
+    };
+    (ok != 0).then(|| ProcessMemory::from_counters(&m))
+}
+
+fn process_ram_mb() -> u64 {
+    current_process_memory().map_or(0, |m| m.working_set_mb())
 }
 
 struct FrameContext {
@@ -277,11 +334,17 @@ fn capture_context_and_rhi(total_frames: u64, frame_ms: u64, gt_ms: f64, rt_ms: 
             res
         })
         .unwrap_or((0, 0, 0, 0));
-    let ram_mb = process_ram_mb();
+    let mem_sample = current_process_memory();
+    let (mem, ram_sampled) = match mem_sample {
+        Some(m) => (m, true),
+        None => (ProcessMemory::default(), false),
+    };
+    let ram_mb = mem.working_set_mb();
     let json = format!(
-        ",\"bottleneck\":\"{bottleneck}\",\"map\":\"{}\",\"mode\":\"{}\",\"loading\":{loading},\"in_body\":{in_body},\"ram_mb\":{ram_mb},\"draws_pf\":{dpf},\"resolves_pf\":{rpf},\"queries_pf\":{qpf},\"mergeable_pf\":{mpf}",
+        ",\"bottleneck\":\"{bottleneck}\",\"map\":\"{}\",\"mode\":\"{}\",\"loading\":{loading},\"in_body\":{in_body},\"ram_mb\":{ram_mb}{},\"draws_pf\":{dpf},\"resolves_pf\":{rpf},\"queries_pf\":{qpf},\"mergeable_pf\":{mpf}",
         json_escape(&map),
         json_escape(&mode),
+        mem.json_fields(ram_sampled),
     );
     FrameContext {
         bottleneck,
@@ -909,6 +972,45 @@ mod tests {
         };
         assert_eq!(count_items(&long_json, "\"top_gt\":["), 20);
         assert_eq!(count_items(&long_json, "\"top_gt_incl\":["), 15);
+    }
+
+    #[test]
+    fn process_memory_maps_counters_verbatim_and_keeps_legacy_mb() {
+        use windows_sys::Win32::System::ProcessStatus::PROCESS_MEMORY_COUNTERS_EX;
+        let mut m: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+        m.WorkingSetSize = 5_500 * 1024 + 123; // 5.5 MiB + slack: legacy mb truncates, bytes do not
+        m.PeakWorkingSetSize = 6_000 * 1024;
+        m.PrivateUsage = 4_900 * 1024;
+        m.PagefileUsage = 4_800 * 1024;
+        m.PeakPagefileUsage = 5_040 * 1024; // ~the 5.04 GB winclient OOM anchor scale
+        let mem = ProcessMemory::from_counters(&m);
+        assert_eq!(mem.working_set_bytes, 5_500 * 1024 + 123);
+        assert_eq!(mem.peak_working_set_bytes, 6_000 * 1024);
+        assert_eq!(mem.private_bytes, 4_900 * 1024);
+        assert_eq!(mem.pagefile_bytes, 4_800 * 1024);
+        assert_eq!(mem.peak_pagefile_bytes, 5_040 * 1024);
+        assert_eq!(mem.working_set_mb(), 5);
+        let json = mem.json_fields(true);
+        assert!(json.contains("\"ram_sampled\":true"), "{json}");
+        assert!(json.contains("\"ram_ws_bytes\":5632123"), "{json}");
+        assert!(json.contains("\"ram_peak_ws_bytes\":6144000"), "{json}");
+        assert!(json.contains("\"ram_private_bytes\":5017600"), "{json}");
+        assert!(json.contains("\"ram_peak_pagefile_bytes\":5160960"), "{json}");
+        assert!(ProcessMemory::default().json_fields(false).contains("\"ram_sampled\":false"));
+        assert_eq!(ProcessMemory::default().working_set_mb(), 0);
+    }
+
+    #[test]
+    fn current_process_memory_samples_this_dummy_process() {
+        // No game run: the `cargo test` runner process is the dummy process. A real
+        // PSAPI sample must succeed, be non-zero, sane, and peak >= current.
+        let mem = current_process_memory().expect("PSAPI sample of the test process");
+        assert!(mem.working_set_bytes > 0, "{mem:?}");
+        assert!(mem.working_set_bytes < 64 * 1024 * 1024 * 1024, "{mem:?}");
+        assert!(mem.peak_working_set_bytes >= mem.working_set_bytes, "{mem:?}");
+        assert!(mem.private_bytes > 0, "{mem:?}");
+        assert_eq!(process_ram_mb(), mem.working_set_mb());
+        eprintln!("dummy-process memory: {mem:?} (ws_mb={})", mem.working_set_mb());
     }
 
     #[test]

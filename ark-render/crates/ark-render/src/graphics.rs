@@ -10,6 +10,9 @@
 //!    - High/Epic texture quality (`sg.TextureQuality >= 2`) sizes `r.Streaming.PoolSize` to
 //!      match the GPU's real dedicated VRAM (e.g. `4500–5000 MB` on an 8 GB RTX 3070 instead of
 //!      starving at `2500 MB`, eliminating texture pop-in and `RHIAsyncCreateTexture2D` stalls).
+//!    - Opt-in low-RAM profile: `ARK_TEXTURE_POOL_MB=low|balanced|<MB>` hard-caps
+//!      `r.Streaming.PoolSize` (512/1024 MB tiers, clamped 128..=2048) and wins over the
+//!      VRAM-aware raise. Unset/`off` preserves the raise behaviour byte-identically.
 //!    - Durable in-game Frame Rate Cap (`ark-map-settings.json` -> `fps_cap`) is enforced live
 //!      via `t.MaxFPS` on startup, payload hot-reload, slider/preset changes, `ApplySettings`,
 //!      and map transitions (`GWorld` change), without touching `GameUserSettings.ini`.
@@ -91,6 +94,70 @@ pub fn fps_cap_to_cvar_value(cap: Option<u32>) -> Option<f32> {
 pub fn notify_fps_cap_changed(persisted: bool) {
     let want: u8 = if persisted { 2 } else { 1 };
     let _ = FPS_CAP_DIRTY.fetch_max(want, Ordering::AcqRel);
+}
+
+/// Named low-RAM texture-pool tiers for `ARK_TEXTURE_POOL_MB`.
+/// `512` matches the Tiny stream RAM-cache cap already accepted as a client budget;
+/// `1024` is the balanced tier (2x headroom, still 4-5x below the VRAM-aware raise).
+pub const TEXTURE_POOL_LOW_MB: i32 = 512;
+pub const TEXTURE_POOL_BALANCED_MB: i32 = 1024;
+/// Accepted range for an explicit numeric cap. Below `128` MB UE4.5 texture streaming
+/// thrashes (constant re-upload); above `2048` MB the setting stops being a low-RAM
+/// profile, so larger values clamp instead of silently disabling the cap and letting
+/// the VRAM-aware raise (up to 6144 MB) take over.
+pub const TEXTURE_POOL_MIN_MB: i32 = 128;
+pub const TEXTURE_POOL_MAX_MB: i32 = 2048;
+
+/// Parses `ARK_TEXTURE_POOL_MB` into a hard `r.Streaming.PoolSize` cap (MB), or `None`
+/// (profile off, stock/VRAM-aware behaviour preserved exactly).
+/// Accepts `low` (=512), `balanced` (=1024), decimals (`512`), `512mb`/`512mib`, and
+/// `1gb`/`1gib` (=1024). `0`/`off`/`default`/`none`, empty, unset, and unparseable
+/// values are all off — a typo can never raise the pool or disable an unrelated fix.
+/// Numeric values clamp to `TEXTURE_POOL_MIN_MB..=TEXTURE_POOL_MAX_MB`.
+pub fn parse_texture_pool_cap_mb(raw: Option<&str>) -> Option<i32> {
+    let s = raw?.trim().to_ascii_lowercase();
+    let s = s.split_whitespace().next().unwrap_or("");
+    match s {
+        "" | "0" | "off" | "default" | "none" => None,
+        "low" => Some(TEXTURE_POOL_LOW_MB),
+        "balanced" => Some(TEXTURE_POOL_BALANCED_MB),
+        _ => {
+            let (digits, mult) = if let Some(d) = s.strip_suffix("gib").or_else(|| s.strip_suffix("gb")) {
+                (d, 1024)
+            } else if let Some(d) = s.strip_suffix("mib").or_else(|| s.strip_suffix("mb")) {
+                (d, 1)
+            } else {
+                (s, 1)
+            };
+            let parsed: i64 = digits.parse().ok()?;
+            let mb = parsed.saturating_mul(mult);
+            if mb <= 0 {
+                None
+            } else {
+                Some(mb.clamp(TEXTURE_POOL_MIN_MB as i64, TEXTURE_POOL_MAX_MB as i64) as i32)
+            }
+        }
+    }
+}
+
+/// The process's explicit low-RAM cap from `ARK_TEXTURE_POOL_MB`, read once (cached).
+pub fn texture_pool_cap_mb() -> Option<i32> {
+    static CAP: OnceLock<Option<i32>> = OnceLock::new();
+    *CAP.get_or_init(|| parse_texture_pool_cap_mb(std::env::var("ARK_TEXTURE_POOL_MB").ok().as_deref()))
+}
+
+/// Effective `r.Streaming.PoolSize` (MB): an explicit low-RAM cap wins over everything
+/// (even on small-VRAM GPUs / low texture quality, where the raise path returns `None`),
+/// otherwise the existing VRAM-aware behaviour applies unchanged.
+pub fn compute_effective_texture_pool_mb(
+    dedicated_vram_mb: u64,
+    texture_quality: i32,
+    cap_mb: Option<i32>,
+) -> Option<i32> {
+    if let Some(cap) = cap_mb {
+        return Some(cap.clamp(TEXTURE_POOL_MIN_MB, TEXTURE_POOL_MAX_MB));
+    }
+    compute_vram_texture_pool_mb(dedicated_vram_mb, texture_quality)
 }
 
 /// Computes a safe VRAM-aware `r.Streaming.PoolSize` (MB) for `sg.TextureQuality` (`0..=3`).
@@ -308,9 +375,16 @@ unsafe fn apply_live_fixes_for(gus: *mut c_void, f: &GraphicsFns) {
     }
 
     let vram_mb = dedicated_vram_mb();
-    if let Some(pool_mb) = compute_vram_texture_pool_mb(vram_mb, tex_quality) {
+    let cap_mb = texture_pool_cap_mb();
+    if let Some(pool_mb) = compute_effective_texture_pool_mb(vram_mb, tex_quality, cap_mb) {
         if unsafe { set_int_cvar(f, "r.Streaming.PoolSize", pool_mb) } {
-            applied_parts.push(format!("r.Streaming.PoolSize={pool_mb}MB (VRAM {vram_mb}MB, texQ={tex_quality})"));
+            if cap_mb.is_some() {
+                applied_parts.push(format!(
+                    "r.Streaming.PoolSize={pool_mb}MB (low-RAM cap ARK_TEXTURE_POOL_MB, VRAM {vram_mb}MB, texQ={tex_quality})"
+                ));
+            } else {
+                applied_parts.push(format!("r.Streaming.PoolSize={pool_mb}MB (VRAM {vram_mb}MB, texQ={tex_quality})"));
+            }
         }
     }
 
@@ -468,6 +542,56 @@ mod tests {
         assert!((4_800..=5_200).contains(&pool_epic), "got {pool_epic}");
         // 16 GB GPU on Epic: clamped at 6144 MB.
         assert_eq!(compute_vram_texture_pool_mb(16_384, 3), Some(6_144));
+    }
+
+    #[test]
+    fn low_ram_texture_pool_cap_parses_tiers_suffixes_and_clamps() {
+        // Off: unset/empty/explicit-off/garbage never changes stock behaviour.
+        for raw in [None, Some(""), Some("  "), Some("0"), Some("off"), Some("OFF"), Some("default"), Some("none"), Some("banana"), Some("-5")] {
+            assert_eq!(parse_texture_pool_cap_mb(raw), None, "{raw:?}");
+        }
+        // Named tiers and suffixed/decimals forms.
+        assert_eq!(parse_texture_pool_cap_mb(Some("low")), Some(512));
+        assert_eq!(parse_texture_pool_cap_mb(Some(" LOW ")), Some(512));
+        assert_eq!(parse_texture_pool_cap_mb(Some("balanced")), Some(1024));
+        assert_eq!(parse_texture_pool_cap_mb(Some("512")), Some(512));
+        assert_eq!(parse_texture_pool_cap_mb(Some("512mb")), Some(512));
+        assert_eq!(parse_texture_pool_cap_mb(Some("512MiB")), Some(512));
+        assert_eq!(parse_texture_pool_cap_mb(Some("1gb")), Some(1024));
+        assert_eq!(parse_texture_pool_cap_mb(Some("1GiB")), Some(1024));
+        assert_eq!(parse_texture_pool_cap_mb(Some("768")), Some(768));
+        // Clamps: below the thrash floor up to 128, above the low-RAM ceiling down to 2048
+        // (never silently off, which would let the raise path restore a ~5 GB pool).
+        assert_eq!(parse_texture_pool_cap_mb(Some("64")), Some(128));
+        assert_eq!(parse_texture_pool_cap_mb(Some("4096")), Some(2048));
+        assert_eq!(parse_texture_pool_cap_mb(Some("999999999gib")), Some(2048));
+    }
+
+    #[test]
+    fn low_ram_cap_wins_over_vram_raise_and_default_is_byte_identical() {
+        // Default (no cap): the existing sparing/raise behaviour, unchanged.
+        for (vram, tq) in [(4_096, 2), (4_096, 3), (8_192, 0), (8_192, 1)] {
+            assert_eq!(compute_effective_texture_pool_mb(vram, tq, None), None, "{vram}/{tq}");
+        }
+        assert_eq!(
+            compute_effective_texture_pool_mb(8_192, 2, None),
+            compute_vram_texture_pool_mb(8_192, 2)
+        );
+        assert_eq!(
+            compute_effective_texture_pool_mb(16_384, 3, None),
+            compute_vram_texture_pool_mb(16_384, 3)
+        );
+        // Explicit cap wins everywhere the raise would fire...
+        assert_eq!(compute_effective_texture_pool_mb(8_192, 2, Some(512)), Some(512));
+        assert_eq!(compute_effective_texture_pool_mb(8_192, 3, Some(1024)), Some(1024));
+        assert_eq!(compute_effective_texture_pool_mb(16_384, 3, Some(512)), Some(512));
+        // ...and also where the raise spares small GPUs / low quality (hard cap = hard cap).
+        assert_eq!(compute_effective_texture_pool_mb(4_096, 2, Some(512)), Some(512));
+        assert_eq!(compute_effective_texture_pool_mb(8_192, 0, Some(1024)), Some(1024));
+        assert_eq!(compute_effective_texture_pool_mb(0, 0, Some(512)), Some(512));
+        // A cap constructed programmatically is clamped to the same rails.
+        assert_eq!(compute_effective_texture_pool_mb(8_192, 3, Some(1)), Some(128));
+        assert_eq!(compute_effective_texture_pool_mb(8_192, 3, Some(99_999)), Some(2048));
     }
 
     #[test]
