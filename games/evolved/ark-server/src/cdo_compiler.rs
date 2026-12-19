@@ -26,12 +26,12 @@
 
 use crate::item_cdo::{
     class_stem, find_prop, package_disk_candidates, prop_bool, prop_f32, prop_i32, prop_object_leaf, prop_object_ref,
-    prop_text, struct_array_props, CraftingIngredientCdo, ItemStatScaling, PackageFacts, parse_package_facts,
+    prop_text, struct_array_props, CraftingIngredientCdo, ItemStatScaling, PackageFacts, package_facts,
 };
 pub use crate::item_cdo::effective_max_durability;
 pub use crate::item_cdo::ItemStatScaling as CompiledItemStatScaling;
 use crate::world_cdo::{
-    parse_world_package_facts, resolve_species_with, species_defaults_from_cdo, HarvestResourceEntryCdo,
+    world_package_facts, resolve_species_with, species_defaults_from_cdo, HarvestResourceEntryCdo,
     SpeciesCdoFacts, WorldPackageFacts,
 };
 use ark_ai::dino_ai::{DinoHabitat, DinoTemperament};
@@ -604,9 +604,9 @@ pub struct CompiledPackageFacts {
 /// Extracts [`CompiledPackageFacts`] from cooked `.uasset` bytes (single logical parse shared by
 /// the existing item/world parsers plus this compiler's extra typed properties).
 pub fn parse_compiled_package_facts(bytes: &[u8]) -> Option<CompiledPackageFacts> {
-    let item = parse_package_facts(bytes)?;
-    let world = parse_world_package_facts(bytes)?;
     let pkg = Package::read(bytes).ok()?;
+    let item = package_facts(&pkg, bytes);
+    let world = world_package_facts(&pkg, bytes);
     let mut out = CompiledPackageFacts {
         parent_stem: item.parent_stem.clone().or_else(|| world.parent_stem.clone()),
         parent_vpath: item.parent_vpath.clone().or_else(|| world.parent_vpath.clone()),

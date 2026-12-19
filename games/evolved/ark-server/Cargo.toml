@@ -46,6 +46,10 @@ lto = "thin"
 [profile.fast]
 inherits = "release"
 opt-level = 2
-lto = false
+# false still runs local ThinLTO across the units changed by an edit.
+lto = "off"
 codegen-units = 16
 incremental = true
+
+[profile.fast.package.ark-server]
+codegen-units = 256

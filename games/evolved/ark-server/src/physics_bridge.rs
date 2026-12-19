@@ -764,9 +764,10 @@ impl<'a> BlobReader<'a> {
         }
     }
     fn str(&mut self) -> Result<String, String> {
-        let n = self.count()?;
-        let b = self.take(n)?;
-        String::from_utf8(b.to_vec()).map_err(|_| "physnav cache: invalid utf-8".to_string())
+        self.text().map(str::to_owned)
+    }
+    fn text(&mut self) -> Result<&'a str, String> {
+        std::str::from_utf8(self.blob()?).map_err(|_| "physnav cache: invalid utf-8".to_string())
     }
     fn blob(&mut self) -> Result<&'a [u8], String> {
         let n = self.count()?;
@@ -856,6 +857,10 @@ pub fn encode_physnav_cache(
 /// Decodes a physnav cache blob written by [`encode_physnav_cache`]; any mismatch in
 /// magic, version, checksum, or truncation is an `Err` (never a panic).
 pub fn decode_physnav_cache(bytes: &[u8]) -> Result<CachedPhysNav, String> {
+    decode_physnav(bytes, true)
+}
+
+fn decode_physnav(bytes: &[u8], retain_foliage: bool) -> Result<CachedPhysNav, String> {
     if bytes.len() < 8 {
         return Err("physnav cache: truncated (no checksum)".into());
     }
@@ -887,11 +892,13 @@ pub fn decode_physnav_cache(bytes: &[u8]) -> Result<CachedPhysNav, String> {
     let navmesh = NavMesh::from_bytes(r.blob()?)
         .map_err(|e| format!("physnav cache: navmesh decode failed: {e}"))?;
     let nf = r.count()?;
-    let mut foliage_instances = Vec::with_capacity(nf);
+    let mut foliage_instances = Vec::with_capacity(if retain_foliage { nf } else { 0 });
     for _ in 0..nf {
-        let path = r.str()?;
+        let path = r.text()?;
         let pos = [r.f32()?, r.f32()?, r.f32()?];
-        foliage_instances.push((path, pos));
+        if retain_foliage {
+            foliage_instances.push((path.to_owned(), pos));
+        }
     }
     let nb = r.count()?;
     let mut umap_foliage_bindings = Vec::with_capacity(nb);
@@ -967,10 +974,37 @@ pub fn load_physnav_cache(path: &Path) -> Result<CachedPhysNav, String> {
     decode_physnav_cache(&bytes)
 }
 
+/// Movement replays use only the world. Validate the entire file, including
+/// foliage UTF-8 and positions, without owning millions of discarded names.
+pub fn load_replay_physics(path: &Path) -> Result<PhysicsWorld, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("physnav cache: read {}: {e}", path.display()))?;
+    Ok(decode_physnav(&bytes, false)?.world)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use ark_mods_runtime::vfs::{VfsLayer, VfsSource};
+
+    #[test]
+    fn replay_validates_foliage_even_when_it_does_not_retain_it() {
+        let marker = "test-foliage-name";
+        let mut bytes = encode_physnav_cache(
+            &PhysicsWorld::empty_with_fallback_floor(0.0),
+            &[(marker.into(), [0.0; 3])], &[], &HashMap::new(), &[],
+        ).unwrap();
+        assert!(decode_physnav(&bytes, false).unwrap().foliage_instances.is_empty());
+        let payload_len = bytes.len() - 8;
+        let (data, checksum) = bytes.split_at_mut(payload_len);
+        let start = data.windows(marker.len()).position(|s| s == marker.as_bytes()).unwrap();
+        data[start] = 0xff;
+        let mut hash = Fnv1a::new();
+        hash.feed(data);
+        checksum.copy_from_slice(&hash.get().to_le_bytes());
+        for retain in [false, true] {
+            assert_eq!(decode_physnav(&bytes, retain).err().as_deref(), Some("physnav cache: invalid utf-8"));
+        }
+    }
 
     #[test]
     fn discover_map_umaps_enforces_directory_boundary_between_genesis_and_genesis2() {

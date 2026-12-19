@@ -113,6 +113,8 @@ bun tools/openark.ts commands       # List all CLI commands
 bun tools/openark.ts hygiene-check  # Verify 3-file root docs, rails, FString and raw-offset rules
 bun tools/openark.ts dev            # Live-swap the payload into the running Tiny ARK (--server <maps>: also hot-swap server maps)
 bun run check                       # The one test gate: every *.test.ts, every Rust test binary, tsc, lints (CI runs it on Linux)
+bun tools/command-perf.ts           # Five slowest recorded commands by median, then local build, gate, land, replay and inventory boot timings in milliseconds
+bun tools/command-perf.ts --compare run-BEFORE run-AFTER # One or more replay pairs. Fail on changed inputs or outcomes, excluding timings and build ID
 bun tools/offsite-backup.ts install # Put the 3-hourly world copy to Google Cloud Storage on the server host (run, list, restore on the host)
 ```
 

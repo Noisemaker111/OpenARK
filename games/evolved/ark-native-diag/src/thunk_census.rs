@@ -156,10 +156,10 @@ impl CensusBuilder {
 
     /// Scans a single in-memory cooked package labeled by `pkg_label`.
     pub fn scan_bytes(&mut self, pkg_label: &str, bytes: &[u8]) {
-        self.packages_scanned += 1;
         let pkg = match Package::read(bytes) {
             Ok(p) => p,
             Err(e) => {
+                self.packages_scanned += 1;
                 self.packages_failed += 1;
                 if self.failures.len() < 32 {
                     self.failures.push(format!("{pkg_label}: {e}"));
@@ -167,12 +167,18 @@ impl CensusBuilder {
                 return;
             }
         };
+        self.scan_package(pkg_label, &pkg, bytes);
+    }
+
+    /// Count a package already decoded by the loader, preserving the same census.
+    pub fn scan_package(&mut self, pkg_label: &str, pkg: &Package, bytes: &[u8]) {
+        self.packages_scanned += 1;
         if pkg.summary.file_version_ue4 < VER_SCRIPT_LOADED || pkg.summary.file_version_licensee_ue4 < 0 {
             self.packages_parsed += 1;
             return;
         }
         self.packages_parsed += 1;
-        let index = PackageCallIndex::build(&pkg, bytes);
+        let index = PackageCallIndex::build(pkg, bytes);
 
         for (exp_idx, export) in pkg.exports.iter().enumerate() {
             let Some(layout) = pkg.layout(export) else {
@@ -191,9 +197,9 @@ impl CensusBuilder {
                 continue;
             }
             self.scripts_decoded += 1;
-            let self_native = index.enclosing_native_class(&pkg, (exp_idx + 1) as PackageIndex);
+            let self_native = index.enclosing_native_class(pkg, (exp_idx + 1) as PackageIndex);
             let mut walk_ctx = WalkCtx {
-                pkg: &pkg,
+                pkg,
                 index: &index,
                 pkg_label,
                 self_native: self_native.as_ref(),

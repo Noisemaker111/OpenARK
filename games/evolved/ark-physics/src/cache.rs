@@ -74,28 +74,35 @@ struct Rd<R: Read> {
     r: R,
 }
 impl<R: Read> Rd<R> {
+    // Millions of fixed-width fields per map. Only variable-length data
+    // that outlives the reader needs an owned buffer.
+    fn fixed<const N: usize>(&mut self) -> io::Result<[u8; N]> {
+        let mut b = [0; N];
+        self.r.read_exact(&mut b)?;
+        Ok(b)
+    }
     fn bytes(&mut self, n: usize) -> io::Result<Vec<u8>> {
         let mut b = vec![0u8; n];
         self.r.read_exact(&mut b)?;
         Ok(b)
     }
     fn u8(&mut self) -> io::Result<u8> {
-        Ok(self.bytes(1)?[0])
+        Ok(self.fixed::<1>()?[0])
     }
     fn u16(&mut self) -> io::Result<u16> {
-        Ok(u16::from_le_bytes(self.bytes(2)?.try_into().expect("2B")))
+        Ok(u16::from_le_bytes(self.fixed()?))
     }
     fn i16(&mut self) -> io::Result<i16> {
-        Ok(i16::from_le_bytes(self.bytes(2)?.try_into().expect("2B")))
+        Ok(i16::from_le_bytes(self.fixed()?))
     }
     fn u32(&mut self) -> io::Result<u32> {
-        Ok(u32::from_le_bytes(self.bytes(4)?.try_into().expect("4B")))
+        Ok(u32::from_le_bytes(self.fixed()?))
     }
     fn f32(&mut self) -> io::Result<f32> {
         Ok(f32::from_bits(self.u32()?))
     }
     fn vec3(&mut self) -> io::Result<Vec3> {
-        let b = self.bytes(12)?;
+        let b = self.fixed::<12>()?;
         Ok(Vec3::new(
             f32::from_bits(u32::from_le_bytes(b[0..4].try_into().expect("4B"))),
             f32::from_bits(u32::from_le_bytes(b[4..8].try_into().expect("4B"))),
@@ -609,7 +616,7 @@ impl StaticScene {
     /// body shape/filter references so corrupt streams fail instead of panicking later.
     pub fn read_from<R: Read>(r: R) -> io::Result<Self> {
         let mut rd = Rd { r };
-        let magic = rd.bytes(8)?;
+        let magic = rd.fixed::<8>()?;
         if magic.as_slice() != STATIC_SCENE_CACHE_MAGIC.as_slice() {
             return Err(invalid("invalid StaticScene cache magic"));
         }

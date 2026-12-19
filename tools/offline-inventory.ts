@@ -256,9 +256,11 @@ export function offlineInventory(args: string[]) {
   });
   inspectItems(binary,ref);
   const result = compareInventory(ref,output);
+  const bootMs = Object.fromEntries(Array.from(output.matchAll(/^phase (\w+) ([\d.]+)\r?$/gm),
+    ([,name,ms]) => [name,Number(ms)]));
   const totalMs = performance.now()-begin;
   const scope = "Initial inventory membership, fields and response boundaries only. Same survivor does not establish identical save time, assets or order within a response.";
-  writeFileSync(join(dir,"report.json"), JSON.stringify({scope,totalMs,...evidence,...ref,...result},null,2)+"\n");
+  writeFileSync(join(dir,"report.json"), JSON.stringify({scope,totalMs,bootMs,...evidence,...ref,...result},null,2)+"\n");
   console.log(result.status, result.common,"of",result.readable,"readable original items inside the corresponding response.",
     result.partialMatches,"of",result.partial,"additional item IDs from partial messages.",result.unreadable,"undecoded rows.",result.unverified.length,"unconfirmed additions.");
   console.log("Restored",result.saved,"delivered",result.delivered,"missing",result.missing.length,"extra",result.extra.length);

@@ -4,11 +4,20 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expectedLandExit, packageRoot, repoCheckFindings, testBinaries } from "../check.ts";
+import { expectedLandExit, packageRoot, repoCheckFindings, suiteLine, testBinaries } from "../check.ts";
 import { cargoTestArgs, cargoWorkspaces, runnableDocExamples, tsTestFiles } from "./plan.ts";
 import { bunSuiteCounts, parseBunJunit, parseLibtest, Pool, runSuite, sandboxEnv, slowest } from "./run.ts";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
+
+test("suite lines identify failures immediately and in the short ready tail", () => {
+  const result = { name:"rust server", ms:250, ok:false, timedOut:false,
+    output:"test error::works ... ok\ntest load::save ... FAILED <0.1s>\nmore diagnostics" };
+  expect(suiteLine(result)).toEndWith("test load::save ... FAILED <0.1s>");
+  expect(suiteLine({...result, output:"(fail) input > stale"})).toEndWith("(fail) input > stale");
+  expect(suiteLine({...result, output:"a.ts(1,1): error TS1000: missing"})).toEndWith("error TS1000: missing");
+  expect(suiteLine({...result, ok:true})).not.toContain("load::save");
+});
 
 function withDir(fn: (dir: string) => void | Promise<void>) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "openark-gate-test-"));

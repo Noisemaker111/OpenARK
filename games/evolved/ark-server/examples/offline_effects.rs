@@ -63,6 +63,13 @@ fn main() -> Result<(), String> {
     config.query_port = 0;
     config.rcon_enabled = false;
     let mut server = BootedServer::boot(config)?;
+    if inventory {
+        for e in server.diag.events() {
+            if let ark_native_diag::boot_diag::DiagPayload::Phase(phase) = &e.payload {
+                println!("phase {} {}", phase.name, phase.duration_ms);
+            }
+        }
+    }
     let peer = "127.0.0.1:1".parse().unwrap();
     let mut session = ClientSession::new(PLAYER, peer, 1);
     session.conn = NetConnection::new_ark_server();
