@@ -15,19 +15,23 @@ function readChecked(file:string, expected:string) {
   return bytes.toString("utf8");
 }
 
-function measure(name:string, text:string, output:string, rejoin?:string) {
+function measure(name:string, text:string, output:string, rejoin?:string, details=false) {
   if (name==="inventory") {
     const r=compareInventory(inventoryReference(text),output);
-    return {status:r.status,delivered:r.delivered,fields:r.byField,problems:r.problems};
+    return {status:r.status,delivered:r.delivered,common:r.common,fields:r.byField,problems:r.problems,
+      missing:r.missing.length,extra:r.extra.length,unreadable:r.unreadable};
   }
   if (name==="world") {
     const r=compareWorld(worldReference(text),output);
-    return {status:r.status,pairs:r.byKind,structures:r.structureSites.slots,creatures:r.dinoObservations};
+    return {status:r.status,pairs:r.byKind,structures:r.structureSites.slots,creatures:r.dinoObservations,
+      stockOnly:r.stockOnly.length,rustOnly:r.rustOnly.length,ambiguous:r.ambiguous.length,
+      undecoded:{stock:r.stock.undecoded.length,rust:r.rust.undecoded.length},fields:details?r.byField:undefined};
   }
   if (name==="movement") {
     const ref=movementInputs(text);
     const r=compareMovement(ref,movementOutput(output,ref.requests));
     return {status:r.inputDifferences.length || !r.repliesMatch?"different":"observed-match",
+      coverage:ref.coverage,requests:ref.requests.length,samples:ref.requests.reduce((n,q)=>n+q.samples.length,0),
       inputs:r.inputDifferences.length,replies:r.replyDifferences.length,first:r.replyDifferences[0]};
   }
   if (name==="effects") {
@@ -45,7 +49,7 @@ function measure(name:string, text:string, output:string, rejoin?:string) {
     releases:ref.actions.filter(a=>a.command.startsWith("release ")).length,restart:cold?.status};
 }
 
-export function recheckSuite(file:string) {
+export function recheckSuite(file:string, details=false) {
   const start=performance.now();
   const suite=JSON.parse(readFileSync(file,"utf8"));
   const text=readChecked(join(dirname(file),"stock.decoded.jsonl"),suite.capture);
@@ -67,7 +71,7 @@ export function recheckSuite(file:string) {
       const dir=dirname(row.report);
       const output=readChecked(join(dir,"rust.txt"),r.responseHash);
       const rejoin=restored && suite.restarts ? readChecked(join(dir,"rejoin.txt"),r.rejoinHash) : undefined;
-      const result=measure(name,text,output,rejoin);
+      const result=measure(name,text,output,rejoin,details);
       const code=result.status==="observed-match"?0:result.status==="different"?1:2;
       if (code!==row.code) errors.push(name+" verdict changed from "+row.code+" to "+code);
       return {name,code,...result};

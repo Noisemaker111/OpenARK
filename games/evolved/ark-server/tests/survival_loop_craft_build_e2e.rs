@@ -295,7 +295,10 @@ fn movement_replies_use_the_latest_checked_move_per_replication_pass() {
     assert!(replicate(&[0.12], 1.08, Some(3)).is_empty());
     assert!(replicate(&[], 1.09, None).is_empty());
     assert_eq!(replicate(&[0.14], 1.10, Some(4)), [("ClientAckGoodMove".into(), 0.14)]);
-    assert_eq!(server.gameplay.players[&CONN].server_moves_processed, 9);
+    // A later pass containing only stale inputs must not resend the last reply.
+    assert!(replicate(&[0.14, 0.12], 1.12, None).is_empty());
+    assert_eq!(replicate(&[0.16], 1.14, None), [("ClientAckGoodMove".into(), 0.16)]);
+    assert_eq!(server.gameplay.players[&CONN].server_moves_processed, 12);
 }
 
 #[test]

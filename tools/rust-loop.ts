@@ -1,9 +1,8 @@
 #!/usr/bin/env bun
-// rust-loop — 1-minute local fast-loop CLI for the pure-Rust ark-server (`bun.exe tools/openark.ts rust-loop`).
+// rust-loop — local checks for the pure-Rust ark-server (`bun.exe tools/openark.ts rust-loop`).
 //
-// Every subcommand measures wall-clock time per step and prints a crisp 1-line timing summary.
-//   check   fast local iteration gate (~5-10s): ark-server lib tests (+ whole-save audit test),
-//           wire-pdb-lint, hygiene-check. NEVER runs the 218-suite tools/check.ts.
+//   focus   exact Rust tests and typed comparator checks, optionally on save.
+//   check   ark-server lib tests (+ whole-save audit test), wire-pdb-lint, hygiene-check.
 //   audit   offline whole-save audit scorecard (wire_contract_audit if present, else real_save_audit).
 //   serve   build ark-server, copy a save into an isolated scratch dir, boot on loopback isolated
 //           ports, wait event-driven for the ready line. The source save is never modified.
@@ -11,6 +10,7 @@
 //   stop    terminate the tracked scratch server PID only, remove state.json.
 //
 // Cross-platform: on win32 the tools are cargo.exe/bun.exe/ark-server.exe, elsewhere cargo/bun/ark-server.
+import { focus, focusUsage } from "./rust-focus.ts";
 import { spawn } from "node:child_process";
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, unwatchFile, watch, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -43,12 +43,13 @@ export interface ParsedArgs {
 
 export const USAGE = `usage: openark rust-loop <subcommand> [flags]
 
-1-minute local fast loop for the pure-Rust ark-server. Every subcommand prints a
-1-line timing summary (per-step ms + total). Step failures fail fast with the
-exact step name and elapsed ms.
+Local checks for the pure-Rust ark-server with per-step timings.
 
+  ${focusUsage}
+      Run exact Rust tests, comparator tests and strict tool type checks.
+      Watch repeats the affected checks on save. This is local feedback only.
   check [--test <name>...] [--crate ark-server|ark-server-net|all]
-      Fast local gate (~5-10s): cargo test --lib (+ whole-save audit test)
+      Local gate: cargo test --lib (+ whole-save audit test)
       for the chosen crate(s), then wire-pdb-lint, then hygiene-check.
       Never runs the full tools/check.ts gate.
   audit [--save <path>]
@@ -245,7 +246,7 @@ export function planCheckSteps(opts: CheckOpts, deps: PlanDeps): StepPlan[] {
   const crates = opts.crate === "all" ? ["ark-server", "ark-server-net"] : [opts.crate];
   for (const crate of crates) {
     const manifest = crate === "ark-server-net" ? ARK_SERVER_NET_MANIFEST : ARK_SERVER_MANIFEST;
-    const argv = [cargo, "test", "--manifest-path", manifest, "--lib"];
+    const argv = [cargo, "test", "--manifest-path", manifest, "--profile", "fast", "--target-dir", "target", "--lib"];
     if (crate === "ark-server") {
       argv.push("--test", auditTestTarget(deps.root, exists));
       for (const t of opts.tests) argv.push("--test", t);
@@ -262,15 +263,15 @@ export function planAuditSteps(opts: AuditOpts, deps: PlanDeps): StepPlan[] {
   const exists = deps.exists ?? existsSync;
   const cargo = deps.platform ? toolExe("cargo", platform) : resolveCargoExe(platform, process.env, exists);
   const target = auditTestTarget(deps.root, exists);
-  const argv = [cargo, "test", "--manifest-path", ARK_SERVER_MANIFEST, "--test", target];
+  const argv = [cargo, "test", "--manifest-path", ARK_SERVER_MANIFEST, "--profile", "fast", "--target-dir", "target", "--test", target];
   const env: Record<string, string> = {};
   if (target === "wire_contract_audit") {
     argv.push("--", "--nocapture");
-    if (opts.save) env.OPENARK_AUDIT_SAVE = resolve(opts.save);
+    if (opts.save) env.OPENARK_AUDIT_SAVE = resolve(deps.root, opts.save);
   } else if (opts.save) {
     // real_save_audit reads OPENARK_AUDIT_SAVES_DIR + OPENARK_AUDIT_ONLY and its real
     // audit test is #[ignore]d; map the single --save file onto those env vars.
-    const save = resolve(opts.save);
+    const save = resolve(deps.root, opts.save);
     argv.push("audit_real_cluster_saves", "--", "--ignored", "--nocapture");
     env.OPENARK_AUDIT_SAVE = save;
     env.OPENARK_AUDIT_SAVES_DIR = dirname(save);
@@ -518,9 +519,9 @@ async function cmdCheck(opts: CheckOpts, root: string): Promise<number> {
 }
 
 async function cmdAudit(opts: AuditOpts, root: string): Promise<number> {
-  if (opts.save && !existsSync(resolve(opts.save))) {
+  if (opts.save && !existsSync(resolve(root, opts.save))) {
     console.error(formatTimingSummary("audit", [], 0, false));
-    console.error(`rust-loop audit: save not found: ${resolve(opts.save)}`);
+    console.error(`rust-loop audit: save not found: ${resolve(root, opts.save)}`);
     return 2;
   }
   return runSteps("audit", planAuditSteps(opts, { root }), root);
@@ -753,6 +754,7 @@ async function cmdStop(root: string): Promise<number> {
 export async function main(argv: string[]): Promise<number> {
   let parsed: ParsedArgs;
   try {
+    if (argv[0] === "focus") return await focus(resolve(import.meta.dir, ".."), resolveCargoExe(), argv.slice(1));
     parsed = parseRustLoopArgs(argv);
   } catch (e) {
     console.error((e as Error).message);

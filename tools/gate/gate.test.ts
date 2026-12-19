@@ -4,11 +4,25 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expectedLandExit, packageRoot, repoCheckFindings, suiteLine, testBinaries } from "../check.ts";
+import { expectedLandExit, packageRoot, repoCheckFindings, splitQueryProbe, suiteLine, testBinaries } from "../check.ts";
 import { cargoTestArgs, cargoWorkspaces, runnableDocExamples, tsTestFiles } from "./plan.ts";
 import { bunSuiteCounts, parseBunJunit, parseLibtest, Pool, runSuite, sandboxEnv, slowest } from "./run.ts";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
+
+test("each A2S probe runs exactly once and a stale name or ignored test fails",()=>{
+  for (const name of ["rust games/evolved/ark-server lib ark_server","rust ark-render/crates/panel bin ark"]) {
+    const suite={name,cmd:["exe","--report-time"],cwd:repo,timeoutMs:1000};
+    const isolated=splitQueryProbe(suite)!;
+    const testName=isolated.cmd.at(-1)!;
+    expect(suite.cmd.slice(-3)).toEqual(["--exact","--skip",testName]);
+    expect(isolated.cmd).toEqual(["exe","--report-time","--exact",testName]);
+    const summary="test result: ok. 1 passed; 0 failed; 0 ignored";
+    expect(isolated.parse!("test "+testName+" ... ok <0.025s>\n"+summary).fail).toBe(0);
+    expect(isolated.parse!("test other ... ok <0.025s>\n"+summary).fail).toBe(1);
+    expect(isolated.parse!("test result: ok. 0 passed; 0 failed; 1 ignored").fail).toBe(1);
+  }
+});
 
 test("suite lines identify failures immediately and in the short ready tail", () => {
   const result = { name:"rust server", ms:250, ok:false, timedOut:false,

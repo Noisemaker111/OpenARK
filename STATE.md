@@ -16,6 +16,10 @@ Scope: ARK: Survival Evolved (UE 4.5) only. Capability map and commands live in 
 
 ## Rust server continuity
 
+Use `openark rust-loop focus movement --watch` during edits. It runs the selected Rust tests, comparator tests and strict tool type check, then repeats the affected checks on save. See `openark rust-loop --help` for other scenarios.
+
+Run `openark stock-compare checklist <name>` from the repo root after a pinned loop. It rechecks saved replies and lists the original-server experiments, related Rust tests, current static command findings and every flagged field grouped by owner and class. The private checklist inherits the comparison exit status. Refresh with `openark stock-compare loop <name>` after a server change. Use `openark rust-loop audit --save <path>` to audit a specific copy. Relative saves resolve from the repository root.
+
 Goal: a survivor can return after a server restart and find the same identity, tribe, possessions and world. Only isolated copies are eligible. Keep evidence under ignored target/ and keep private saves out of Git.
 
 Check the interleaved order of inventory viewing and weapon references. The Island recording opens inventory before switching to fists. The outgoing weapon remains current for its unequip delay (native default 350 ms) and receives the four recorded trigger releases. The offline adapter advances the server's own timer. Packet arrival includes additional delay and does not establish exact server tick timing.

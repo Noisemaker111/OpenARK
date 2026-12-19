@@ -1,8 +1,42 @@
 import {expect, test} from "bun:test";
-import {mkdtempSync, mkdirSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {capturePlan, fingerprints, rustChecks} from "./survivor-loop.ts";
+import {experiments, groupFields, lastRun} from "./survivor-checklist.ts";
+
+test("the checklist keeps every class binding and identifies real test targets",()=>{
+  const groups=groupFields([
+    {owner:"movement",cls:"A",field:"Mode"},{owner:"movement",cls:"B",field:"Mode"},
+    {owner:"doors",cls:"C",field:"Mode"},
+  ]);
+  expect(groups[0]).toEqual({owner:"movement",bindings:2,fields:[["Mode",["A","B"]]]});
+  expect(groups[1].bindings).toBe(1);
+  for (const [name] of experiments)
+    expect(existsSync(join(import.meta.dir,"../games/evolved/ark-server/tests",name+".rs"))).toBe(true);
+});
+
+test("a failed or mismatched recent case cannot be hidden by an older passing loop",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"last-loop-"));
+  const report=(n:number,row:object)=>{
+    const path=join(dir,"run-"+n);
+    mkdirSync(path);
+    const file=join(path,"report.json");
+    writeFileSync(file,JSON.stringify({cases:[row],rust:{ok:true},ms:300}));
+    utimesSync(file,100+n,100+n);
+  };
+  try {
+    const hashes={raw:"a"};
+    expect(()=>lastRun(dir,"island",hashes)).toThrow("No loop");
+    report(1,{id:"island",hashes,path:"old"});
+    report(2,{id:"other",hashes,path:"other"});
+    expect(lastRun(dir,"island",hashes).path).toBe("old");
+    report(3,{id:"island",hashes:{raw:"b"},path:"different"});
+    expect(()=>lastRun(dir,"island",hashes)).toThrow("Latest run");
+    report(4,{id:"island",error:"missing adapter"});
+    expect(()=>lastRun(dir,"island",hashes)).toThrow("Latest run");
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});
 
 test("a release, stationary moves, and replies are not evidence of a shot or travel",()=>{
   const row = (name:string,more={})=>JSON.stringify({name,dir:"C2S",kind:"rpc",...more});

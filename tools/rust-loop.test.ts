@@ -140,7 +140,7 @@ describe("tool names + plans", () => {
       const steps = planCheckSteps({ tests: ["extra_one"], crate: "ark-server" }, { root, platform: "win32", exists: no });
       expect(steps.map((s) => s.name)).toEqual(["cargo-test-ark-server", "wire-pdb-lint", "hygiene-check"]);
       expect(steps[0]!.argv).toEqual([
-        "cargo.exe", "test", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--lib",
+        "cargo.exe", "test", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--profile", "fast", "--target-dir", "target", "--lib",
         "--test", "real_save_audit", "--test", "extra_one",
       ]);
       expect(steps[1]!.argv).toEqual(["bun.exe", "tools/wire-pdb-lint.ts"]);
@@ -158,7 +158,7 @@ describe("tool names + plans", () => {
       expect(steps[0]!.argv[0]).toBe("cargo");
 
       const net = planCheckSteps({ tests: ["ignored_for_net"], crate: "ark-server-net" }, { root, platform: "win32", exists: no });
-      expect(net[0]!.argv).toEqual(["cargo.exe", "test", "--manifest-path", "games/evolved/ark-server-net/Cargo.toml", "--lib"]);
+      expect(net[0]!.argv).toEqual(["cargo.exe", "test", "--manifest-path", "games/evolved/ark-server-net/Cargo.toml", "--profile", "fast", "--target-dir", "target", "--lib"]);
       expect(net[0]!.argv.join(" ")).not.toContain("ignored_for_net");
 
       const all = planCheckSteps({ tests: [], crate: "all" }, { root, platform: "win32", exists: no });
@@ -171,7 +171,7 @@ describe("tool names + plans", () => {
     try {
       const bare = planAuditSteps({}, { root, platform: "win32", exists: no });
       expect(bare).toHaveLength(1);
-      expect(bare[0]!.argv).toEqual(["cargo.exe", "test", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--test", "real_save_audit", "--", "--nocapture"]);
+      expect(bare[0]!.argv).toEqual(["cargo.exe", "test", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--profile", "fast", "--target-dir", "target", "--test", "real_save_audit", "--", "--nocapture"]);
       expect(bare[0]!.env).toBeUndefined();
 
       const withSave = planAuditSteps({ save: join(root, "saves", "TheIsland.ark") }, { root, platform: "win32", exists: no });
@@ -181,9 +181,9 @@ describe("tool names + plans", () => {
       expect(withSave[0]!.env?.OPENARK_AUDIT_ONLY).toBe("TheIsland.ark");
 
       const wire = planAuditSteps({ save: "w.ark" }, { root, platform: "linux", exists: (p) => p.endsWith("wire_contract_audit.rs") });
-      expect(wire[0]!.argv).toEqual(["cargo", "test", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--test", "wire_contract_audit", "--", "--nocapture"]);
+      expect(wire[0]!.argv).toEqual(["cargo", "test", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--profile", "fast", "--target-dir", "target", "--test", "wire_contract_audit", "--", "--nocapture"]);
       expect(wire[0]!.env?.OPENARK_AUDIT_SAVES_DIR).toBeUndefined();
-      expect(wire[0]!.env?.OPENARK_AUDIT_SAVE?.endsWith("w.ark")).toBe(true);
+      expect(wire[0]!.env?.OPENARK_AUDIT_SAVE).toBe(join(root,"w.ark"));
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 

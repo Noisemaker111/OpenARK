@@ -5,12 +5,15 @@ import {dirname, join, resolve} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 import {decodeRecording, offlineSuite, recordedPackets} from "./offline-suite.ts";
 import {bench} from "./survivor-bench.ts";
+import {checklist,lastRun} from "./survivor-checklist.ts";
 import {recheckSuite} from "./offline-recheck.ts";
+import {rustChecks} from "./rust-focus.ts";
+export {rustChecks} from "./rust-focus.ts";
 import {detectContentDir} from "./rust-loop.ts";
 
 const root = resolve(import.meta.dir,"..");
 const base = join(root,"target","survivor-loop");
-export const survivorUsage = "openark stock-compare pin <name> <raw.jsonl> --save <world.ark> --physics <physnav.bin> [--profile <file>] [--content <dir>] [--supplement <dir>]\nopenark stock-compare loop [name ...]\nopenark stock-compare bench <name> [cycles=1000]\nopenark stock-compare recheck <suite-report.json>";
+export const survivorUsage = "openark stock-compare pin <name> <raw.jsonl> --save <world.ark> --physics <physnav.bin> [--profile <file>] [--content <dir>] [--supplement <dir>]\nopenark stock-compare loop [name ...]\nopenark stock-compare bench <name> [cycles=1000]\nopenark stock-compare recheck <suite-report.json>\nopenark stock-compare checklist <name>";
 
 function caseName(id:string) {
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) throw Error(survivorUsage);
@@ -52,24 +55,6 @@ function pin(dir:string, id:string, raw:string, ...args:string[]) {
   writeFileSync(dest,JSON.stringify({paths,hashes:fingerprints(paths)},null,2)+"\n",{flag:"wx"});
   console.log("Pinned",id,packets,"packets. Run openark stock-compare loop",id);
   return 0;
-}
-
-const tests = {
-  movement:"routed_moves_match_the_movement_implementations_with_distinct_pending_input",
-  survival:"survival_loop_craft_eat_split_place_and_save_persist",
-  transfer:"hydrated_container_transfer_remote_craft_and_door_toggle_e2e",
-  ammo:"restored_crossbow_uses_its_own_clip_then_saves_empty_and_reloads_once",
-  switching:"a_pending_switch_uses_the_latest_slot_without_extending_or_reviving_a_dropped_item",
-  riding:"tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e",
-  death:"queued_bed_respawn_keeps_gear_in_one_cache_across_repeated_saves",
-  restart:"continuity::cold_rejoin",
-  multiplayer:"full_gameplay_udp_loop_and_20_client_stress_under_5s",
-};
-
-export function rustChecks(output:string, exit:number) {
-  const passed = new Set(Array.from(output.matchAll(/^test (\S+) \.\.\. ok\r?$/gm),m=>m[1]));
-  const missing=Object.entries(tests).filter(([,name])=>!passed.has(name)).map(([id])=>id);
-  return {ok:exit===0 && !missing.length,exit,missing,passed:[...passed]};
 }
 
 function headless(dir:string) {
@@ -151,6 +136,23 @@ export async function survivorLoop(args:string[]) {
   const dir=join(base,"cases");
   mkdirSync(dir,{recursive:true});
   if (args[0]==="pin") return pin(dir,args[1],args[2],...args.slice(3));
+  if (args[0]==="checklist") {
+    const id=args[1];
+    if (!id || args.length!==2) throw Error(survivorUsage);
+    const {p,hashes}=pinned(id,dir);
+    const run=lastRun(base,id,hashes);
+    const suite=JSON.parse(readFileSync(run.path,"utf8"));
+    if (!suite.restarts || suite.raw!==hashes.raw || suite.save!==hashes.save || suite.profile!==hashes.profile)
+      throw Error("Expected a survivor loop on the pinned inputs");
+    const checked=recheckSuite(run.path,true);
+    const decoded=join(dirname(run.path),"stock.decoded.jsonl");
+    const text=readFileSync(decoded,"utf8");
+    if (new Bun.CryptoHasher("sha256").update(text).digest("hex")!==suite.capture)
+      throw Error("Changed decoded recording");
+    const move=checked.checks.find(c=>c.name==="movement");
+    const plan=capturePlan(text,move && "coverage" in move ? move.coverage : undefined);
+    return checklist(base,id,p.save,run,checked,plan);
+  }
   if (args[0]==="bench") {
     const start=performance.now();
     const [,id,n="1000"]=args;

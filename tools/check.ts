@@ -160,6 +160,24 @@ export function testBinaries(root: string, jsonLines: string): { name: string; e
   return out;
 }
 
+// These two loopback probes lost A2S requests during concurrent Windows
+// builds. Move just the named tests out of the pool, keeping their original
+// deadlines and assertions. A stale selector must fail the gate.
+export function splitQueryProbe(suite:Suite): Suite | undefined {
+  const test = suite.name==="rust games/evolved/ark-server lib ark_server"
+    ? "tests::net_trace_jsonl_and_stock_post_join_smoke_pass"
+    : suite.name==="rust ark-render/crates/panel bin ark"
+      ? "handover::switch::tests::mock_bidirectional_cpp_to_rust_to_cpp_and_fail_closed_abort" : undefined;
+  if (!test) return;
+  const cmd=[...suite.cmd,"--exact",test];
+  suite.cmd.push("--exact","--skip",test);
+  return {...suite,name:suite.name+" (A2S)",cmd,parse:text=>{
+    const counts=parseLibtest(text);
+    if (counts.pass!==1 || counts.skip || !counts.times.some(t=>t.test===test)) counts.fail=Math.max(1,counts.fail);
+    return counts;
+  }};
+}
+
 /** Builds each workspace's tests (cargo serializes builds on the shared target dir), queueing its binaries as soon as it is built. */
 async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool, env: Record<string, string>, onDone: (r: SuiteResult) => void) {
   const cargo = Bun.which("cargo.exe") ?? Bun.which("cargo") ?? "cargo";
@@ -193,6 +211,8 @@ async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool,
         timeoutMs: SUITE_TIMEOUT_MS,
         parse: parseLibtest,
       };
+      const probe = process.platform === "win32" ? splitQueryProbe(suite) : undefined;
+      if (probe) isolated.push(probe);
       if (benchmark) isolated.push(suite);
       else pool.push(suite);
     }
@@ -238,7 +258,7 @@ if (import.meta.main) {
   const ts = tsSuites(cwd, env, junitDir);
   const lints = staticSuites(cwd);
   if (os === "windows") {
-    const linux = linuxCratesTouched(linuxCrates(cwd), changedSinceMain(cwd)).map((c) => c.name);
+    const linux = linuxCratesTouched(linuxCrates(cwd), changedSinceMain(cwd), cwd).map((c) => c.name);
     if (linux.length) lints.push(linuxSuite(cwd, linux));
     else console.log("skip linux lane (no Linux-only crate, nor the code they share, changed since origin/main)");
   }

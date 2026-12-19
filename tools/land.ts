@@ -257,7 +257,7 @@ if (nothing) {
 async function gate(changed: string[], label = "gate") {
   // Linux-only crates the commits touch (gate/plan.ts). On Windows check.ts runs them on the box itself
   // (its Linux lane), so a reused or fresh check covers them; elsewhere land runs the lane.
-  const linux = linuxCratesTouched(linuxCrates(root), changed);
+  const linux = linuxCratesTouched(linuxCrates(root), changed, root);
   const parity = parityGate(true);
   const rerun = [...new Set(parity.rerun)];
   if (rerun.length) {
