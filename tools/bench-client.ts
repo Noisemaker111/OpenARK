@@ -77,7 +77,7 @@ export function parseDiagDelta(text: string, map: string): DiagSummary {
     if (!line) continue;
     let j: any;
     try { j = JSON.parse(line); } catch { continue; }
-    if (j.kind === "load_profile" && typeof j.label === "string" && j.label.includes(`load_map:/Game/Maps/${map}`)) {
+    if (j.kind === "load_profile" && typeof j.label === "string" && j.label.includes("load_map:") && j.label.toLowerCase().includes(map.toLowerCase())) {
       loadMs += j.dur_ms ?? 0;
       samples += j.gt_samples ?? 0;
       for (const t of j.top_gt ?? []) {
@@ -124,22 +124,29 @@ function sh(args: string[], opts: { timeoutS?: number; capture?: boolean } = {})
 
 const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-interface SlotInfo { slot: string; win64: string; diag: string; exe: string }
+interface SlotInfo { slot: string; win64: string; diag: string; exe: string; rigJson: string }
 
 function slotPaths(slot: string): SlotInfo {
   const { out } = sh(["paths", "--slot", slot], { capture: true });
   const arr = JSON.parse(out.slice(out.indexOf("["), out.lastIndexOf("]") + 1)) as Array<Record<string, string>>;
   const row = arr.find((r) => r.slot === slot) ?? arr[0]!;
-  return { slot, win64: row.win64!, diag: row.diag!, exe: join(row.win64!, "ShooterGame.exe") };
+  return { slot, win64: row.win64!, diag: row.diag!, rigJson: row.rigJson!, exe: join(row.win64!, "ShooterGame.exe") };
 }
 
 interface ProcSample { cpuS: number; wsMiB: number }
 
-/** One external sample of the slot's ShooterGame process (works with no payload loaded). */
-function sampleProc(exe: string): ProcSample | null {
-  const esc = exe.replace(/'/g, "''");
+/** Pid from the slot's rig.json (the pid rig itself recorded at launch — never guessed). */
+function slotPid(info: SlotInfo): number | null {
+  try {
+    const j = JSON.parse(readFileSync(info.rigJson, "utf8")) as { pid?: number };
+    return typeof j.pid === "number" && j.pid > 0 ? j.pid : null;
+  } catch { return null; }
+}
+
+/** One external sample of the slot's ShooterGame process by pid (works with no payload loaded). */
+function sampleProc(pid: number): ProcSample | null {
   const r = spawnSync("powershell", ["-NoProfile", "-Command",
-    `$p = Get-CimInstance Win32_Process -Filter "ExecutablePath='${esc}'" -ErrorAction SilentlyContinue | Select-Object -First 1; if ($p) { "{0}|{1}" -f [math]::Round(($p.KernelModeTime+$p.UserModeTime)/10000000,2), [math]::Round($p.WorkingSetSize/1048576,1) }`],
+    `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { "{0}|{1}" -f [math]::Round($p.CPU,2), [math]::Round($p.WorkingSet64/1048576,1) }`],
     { encoding: "utf8", timeout: 20000 });
   const m = (r.stdout ?? "").trim().match(/^([\d.]+)\|([\d.]+)/);
   return m ? { cpuS: Number(m[1]), wsMiB: Number(m[2]) } : null;
@@ -203,16 +210,24 @@ function stageVariant(info: SlotInfo, variant: VariantName, ref?: string): void 
   if (variant === "stock") console.log(`[bench] stock leg: opts-off (ARK_ALL_OPTS=0) on payload from ${stageRef.slice(0, 12)}`);
 }
 
-async function runVariant(info: SlotInfo, variant: VariantName, ref: string | undefined, map: string, seconds: number): Promise<VariantResult> {
+async function runVariant(info: SlotInfo, variant: VariantName, ref: string | undefined, map: string, seconds: number, warmup: boolean): Promise<VariantResult> {
   const res: VariantResult = { variant, ref, ok: false };
   try {
     stageVariant(info, variant, ref);
+    if (warmup) {
+      // First launch warms shader caches, stream cache and OS file cache; measure the second.
+      console.log(`[bench] ${variant}: warm-up launch (unmeasured)`);
+      sh(["up", "--map", map, "--timeout", "600"], { timeoutS: 660, capture: true });
+      sh(["down", "--keep"], { capture: true });
+      await sleepMs(2000);
+    }
     const diagBefore = existsSync(info.diag) ? statSync(info.diag).size : 0;
     const samples: ProcSample[] = [];
     let stop = false;
     const sampler = (async () => {
       while (!stop) {
-        const s = sampleProc(info.exe);
+        const pid = slotPid(info);
+        const s = pid ? sampleProc(pid) : null;
         if (s) samples.push(s);
         await sleepMs(500);
       }
@@ -227,7 +242,7 @@ async function runVariant(info: SlotInfo, variant: VariantName, ref: string | un
     {
       // t.MaxFPS 0 for the window only: at the 60fps cap, UE4's GGPUFrameTime includes the
       // Present() wait (~16.5ms), which would swamp real GPU cost in the comparison.
-      const steps = ["console:t.MaxFPS 0", `console:arkprofile start bench${seconds}`, `walk:${seconds}`, "look:180", "console:arkprofile stop", "console:t.MaxFPS 60"];
+      const steps = ["console:t.MaxFPS 0", `console:arkprofile start bench${seconds}`, "spawn", `walk:${seconds}`, "look:180", "console:arkprofile stop", "console:t.MaxFPS 60"];
       const play = sh(["play", "--json", ...steps], { timeoutS: seconds + 180, capture: true });
       if (play.code !== 0) console.log(`[bench] play segment exit ${play.code} (continuing to collect diag)\n${play.out.slice(-800)}`);
     }
@@ -297,9 +312,10 @@ async function main(): Promise<number> {
   console.log(`[bench] slot ${slot} · map ${map} · segment ${seconds}s · variants ${variants.join(",")}`);
   const info = slotPaths(slot);
   const rows: VariantResult[] = [];
+  const warmup = !args.includes("--no-warmup");
   for (const v of variants) {
     console.log(`\n[bench] === ${v} ${refs[v] ?? ""} ===`);
-    rows.push(await runVariant(info, v, refs[v], map, seconds));
+    rows.push(await runVariant(info, v, refs[v], map, seconds, warmup));
   }
   sh(["release"], { capture: true });
   printTable(rows);
