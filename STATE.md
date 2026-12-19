@@ -13,3 +13,13 @@ Scope: ARK: Survival Evolved (UE 4.5) only. Capability map and commands live in 
 - Queued ships waiting for train: `bun tools/openark.ts train status`
 - Active test gate: `bun.exe tools/check.ts`
 - Presence check (excludes agent rig): `presence ark --exclude-path openark-accept`
+
+## Rust server continuity
+
+Goal: a survivor can return after a server restart and find the same identity, tribe, possessions and world. Only isolated copies are eligible. Keep evidence under ignored target/ and keep private saves out of Git.
+
+1. Run cargo test --manifest-path games/evolved/ark-server/Cargo.toml --test save_roundtrip_e2e continuity -- --nocapture. Decide whether persistence is ready for a client trial. Require two fresh copies of an unchanged world/profile/tribe fixture, one transfer, process exit, cold rejoin, exact stack identity, count and owner, unrelated state and a rejected wrong expectation. The headless test uses the inventory transfer operation between two storage boxes. It leaves client input, authorization, real server shutdown and client-visible recovery unverified. Next replay through an isolated rig and record both inventories before and after reconnect.
+2. Before attributing a difference to an engine, require independent fixture fingerprints, settings, scenario, build identities, clock samples at corresponding input receipts and same-engine repeats. Preserve raw differences. Missing provenance means unverified. Separate control timing variance from reproducible failures. Legacy captures with a reused reference cannot establish alignment.
+3. Add a second survivor racing for one stack, disconnect and reconnect, then interrupt saves and recover the last complete generation. Require one owner and conserved totals. Extend elapsed world time, then vary settings, mods and maps individually. Record CPU, memory and soak failures with world parity. Never reduce simulation work to pass.
+
+Keep one decision active. Stop on source mutation, unsafe isolation or loss. After two identical failures test another explanation. Reuse unchanged builds. Advance only on reproducible observations and record remaining risk.
