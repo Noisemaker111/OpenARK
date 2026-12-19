@@ -4,6 +4,7 @@
 //! `FTimerManager` semantics.
 
 pub mod clock;
+pub mod item_data;
 pub mod memory;
 pub mod names;
 pub mod package_loader;

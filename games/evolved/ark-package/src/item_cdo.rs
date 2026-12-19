@@ -58,6 +58,7 @@ pub struct PackageFacts {
     pub own_equip_requires_owner_tags: Option<Vec<String>>,
     /// `bAllowEquppingItem` (stock field spelling) on this package's own CDO.
     pub own_b_allow_equpping_item: Option<bool>,
+    pub own_b_allow_removal_from_inventory: Option<bool>,
     /// `bCanSlot` on this package's own CDO (`UPrimalItem::AllowSlotting` gate).
     pub own_b_can_slot: Option<bool>,
     /// `bPreventOpeningInventory` on this package's own CDO (weapon actors; stock
@@ -660,6 +661,9 @@ pub fn package_facts(pkg: &Package, bytes: &[u8]) -> PackageFacts {
                 if name.eq_ignore_ascii_case("bAllowEquppingItem") {
                     facts.own_b_allow_equpping_item = prop_bool(p);
                 }
+                if name.eq_ignore_ascii_case("bAllowRemovalFromInventory") {
+                    facts.own_b_allow_removal_from_inventory = prop_bool(p);
+                }
                 if name.eq_ignore_ascii_case("bCanSlot") {
                     facts.own_b_can_slot = prop_bool(p);
                 }
@@ -806,6 +810,7 @@ pub struct ItemCdoFacts {
     /// default `true`, matching `UPrimalItem::AllowEquipItem`'s base arm for the
     /// common case and keeping unmounted synthetic content equippable).
     pub b_allow_equpping_item: bool,
+    pub b_allow_removal_from_inventory: bool,
     /// Resolved `bCanSlot` (native default `false`; `AllowSlotting` also passes for
     /// blueprints and non-`Equipment` item types — see `mount_rules::allow_slotting`).
     pub b_can_slot: bool,
@@ -914,6 +919,8 @@ where
             .iter()
             .find_map(|f| f.own_b_allow_equpping_item)
             .unwrap_or(true),
+        b_allow_removal_from_inventory: chain.iter()
+            .find_map(|f| f.own_b_allow_removal_from_inventory).unwrap_or(true),
         b_can_slot: chain.iter().find_map(|f| f.own_b_can_slot).unwrap_or(false),
         b_prevent_opening_inventory: chain
             .iter()
@@ -1388,6 +1395,7 @@ mod tests {
                 "primalitemweapongeneric",
                 PackageFacts {
                     own_use_item_stats: Some(true),
+                    own_b_allow_removal_from_inventory: Some(false),
                     own_max_item_quantity: Some(1),
                     own_item_type: Some(2),
                     parent_stem: Some("primalitem".to_string()),
@@ -1400,6 +1408,7 @@ mod tests {
         let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
         let facts = resolve_item_cdo_with("PrimalItem_WeaponStonePick_C", None, &mut read).expect("resolvable");
         assert_eq!(facts.base_item_weight, 2.5);
+        assert!(!facts.b_allow_removal_from_inventory);
         assert_eq!(facts.max_item_quantity, 1);
         assert_eq!(facts.item_type, Some(2));
         assert!(facts.use_item_stats);

@@ -803,6 +803,7 @@ impl BootedServer {
         network.live.dinos.map_profile =
             crate::rpc_dinos_cluster::MapClusterProfile::for_map(&launch.map_name);
         network.set_class_vpaths(stem_to_vpath);
+        network.restore_item_fields(&world);
         if let Some(content) = &launch.content_dir {
             network.add_saved_package_names(content, &world);
         }

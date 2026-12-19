@@ -36,6 +36,7 @@ pub mod rcon;
 pub mod relevancy;
 mod replay_args;
 pub mod replayout;
+pub mod item_data;
 pub mod server;
 pub mod sns;
 pub mod steam_master;

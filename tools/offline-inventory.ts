@@ -27,13 +27,41 @@ function readItem(row: Event, line: number): Item {
   // arrays containing commas. The archetype GUID is local to each session.
   const fields: Record<string,string> = {};
   const body = /^ItemNetInfo\(ItemNetInfo \{ (.*) \}\)$/.exec(info)?.[1];
-  const field = /(\w+): ("(?:[^"\\]|\\.)*"|\[[^\]]*\]|[^,]+)(?:, |$)/y;
-  let pos = 0;
-  while (body && pos < body.length) {
-    const match = field.exec(body);
+  if (!body) throw Error("Malformed item at " + line);
+  const stack: string[] = [];
+  let start = 0, quoted = false;
+  for (let i=0; i<=body.length; i++) {
+    const ch = body[i];
+    if (quoted && ch === "\\") { i++; continue; }
+    if (ch === '"') { quoted = !quoted; continue; }
+    if (quoted) continue;
+    const open = "([{".indexOf(ch);
+    if (open >= 0) stack.push(")]}"[open]);
+    if (")]}".includes(ch) && stack.pop() !== ch) throw Error("Bad item nesting at " + line);
+    if (stack.length || (ch !== "," && i !== body.length)) continue;
+    const match = /^(\w+): (.+)$/.exec(body.slice(start,i).trim());
     if (!match || match[1] in fields) throw Error("Malformed item at " + line);
     fields[match[1]] = match[2];
-    pos = field.lastIndex;
+    start = i+1;
+  }
+  if (start !== body.length+1) throw Error("Unterminated item at " + line);
+  // Older complete decodes only supported an absent custom block.
+  if (fields.custom_item_data === "CustomItemFields { records: [], colors: [], resources: [] }") {
+    delete fields.custom_item_data;
+  } else if (fields.custom_item_data) {
+    const refs = new Map<string,string>();
+    for (const [,id,p] of (row.detail ?? "").matchAll(/(?:^|;)item_ref:(\d+)=(\/[^;]+)/g)) {
+      if (refs.has(id) && refs.get(id) !== p.toLowerCase()) throw Error("Ambiguous item reference at " + line);
+      refs.set(id,p.toLowerCase());
+    }
+    // A literal string in a mod's settings can itself contain "NetworkGuid(42)".
+    fields.custom_item_data = fields.custom_item_data.replace(/"(?:[^"\\]|\\.)*"|NetworkGuid\((\d+)\)/g,
+      (token,id) => {
+        if (!id || id === "0") return token;
+        const target = refs.get(id);
+        if (!target) throw Error("Unresolved custom item reference at " + line);
+        return "Path("+JSON.stringify(target)+")";
+      });
   }
   if (!fields.item_quantity || !fields.slot_index || !fields.item_stat_values || !fields.is_engram)
     throw Error("Incomplete item at " + line);

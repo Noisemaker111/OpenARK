@@ -1460,6 +1460,17 @@ impl PassiveDecoder {
                             {
                                 let detail = ev.detail.get_or_insert_with(String::new);
                                 let _ = write!(detail,";item_path={path}");
+                                let custom = &item.custom_item_data;
+                                let refs = custom.records.iter().flat_map(|d| d.objects.iter().chain(&d.classes))
+                                    .chain(custom.resources.iter().map(|r| &r.class));
+                                for &g in refs {
+                                    if g.0 > 1 && g.0 % 2 == 1
+                                        && let Some(path) = cache.full_path(g)
+                                        && path.starts_with('/') && !path.contains(';')
+                                    {
+                                        let _ = write!(detail, ";item_ref:{}={path}", g.0);
+                                    }
+                                }
                             }
                             ev.args.push((pname, WireValue::from_prop(arg)));
                         }

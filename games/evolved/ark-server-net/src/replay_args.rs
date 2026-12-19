@@ -534,8 +534,69 @@ fn debug_vec3(token: &str, path: &str) -> Result<Vec3, String> {
     ))
 }
 
+fn parse_item_fields(
+    token: &str,
+    remap: &dyn Fn(u32) -> Option<u32>,
+    path: &str,
+) -> Result<crate::item_data::CustomItemFields, String> {
+    use crate::item_data::{CustomItemData, CustomItemFields, ResourceRequirement};
+    let list = |fields: &[(String,String)], key: &str| -> Result<Vec<String>,String> {
+        let body = debug_field(fields,key,path)?.strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']')).ok_or_else(|| format!("{path}: invalid {key} array"))?;
+        Ok(split_top_level(body))
+    };
+    let guid = |s: &str| {
+        let id = s.strip_prefix("NetworkGuid(").and_then(|s| s.strip_suffix(')'))
+            .and_then(|s| s.parse().ok()).ok_or_else(|| format!("{path}: invalid item object"))?;
+        remap_guid(id,remap,path)
+    };
+    let name = |s: &str| -> Result<NetName,String> {
+        if let Some(n) = s.strip_prefix("Hardcoded(").and_then(|s|s.strip_suffix(')')) {
+            return n.parse().map(NetName::Hardcoded).map_err(|_| format!("{path}: invalid name"));
+        }
+        let fields = debug_fields(s,path)?;
+        Ok(NetName::Dynamic {
+            name: parse_debug_string(debug_field(&fields,"name",path)?,path)?,
+            number: debug_field(&fields,"number",path)?.parse().map_err(|_| format!("{path}: invalid number"))?,
+        })
+    };
+    let fields = debug_fields(token,path)?;
+    let mut data = CustomItemFields::default();
+    for token in list(&fields,"records")? {
+        let f = debug_fields(&token,path)?;
+        let key = match debug_field(&f,"name",path)? {
+            "None" => None,
+            s => Some(name(s.strip_prefix("Some(").and_then(|s|s.strip_suffix(')'))
+                .ok_or_else(|| format!("{path}: invalid custom data name"))?)?),
+        };
+        data.records.push(CustomItemData {
+            name:key,
+            strings:list(&f,"strings")?.iter().map(|s|parse_debug_string(s,path)).collect::<Result<_,_>>()?,
+            floats:list(&f,"floats")?.iter().map(|s|s.parse().map_err(|_|format!("{path}: invalid float"))).collect::<Result<_,_>>()?,
+            objects:list(&f,"objects")?.iter().map(|s|guid(s)).collect::<Result<_,_>>()?,
+            classes:list(&f,"classes")?.iter().map(|s|guid(s)).collect::<Result<_,_>>()?,
+            names:list(&f,"names")?.iter().map(|s|name(s)).collect::<Result<_,_>>()?,
+            doubles:list(&f,"doubles")?.iter().map(|s|debug_f64(s,path)).collect::<Result<_,_>>()?,
+        });
+    }
+    for color in list(&fields,"colors")? {
+        data.colors.push(color.parse().map_err(|_| format!("{path}: invalid color"))?);
+    }
+    for token in list(&fields,"resources")? {
+        let f = debug_fields(&token,path)?;
+        data.resources.push(ResourceRequirement {
+            amount:debug_field(&f,"amount",path)?.parse().map_err(|_| format!("{path}: invalid resource amount"))?,
+            class:guid(debug_field(&f,"class",path)?)?,
+            exact:debug_bool(debug_field(&f,"exact",path)?,path)?,
+        });
+    }
+    Ok(data)
+}
+
 fn parse_item_net_info(s: &str, remap: &dyn Fn(u32) -> Option<u32>, path: &str) -> Result<ItemNetInfo, String> {
     let fields = debug_fields(s, path)?;
+    let custom_item_data = fields.iter().find(|(key,_)| key == "custom_item_data")
+        .map(|(_,value)| parse_item_fields(value,remap,path)).transpose()?.unwrap_or_default();
     let archetype_token = debug_field(&fields, "item_archetype", path)?;
     let archetype_raw: u32 = archetype_token
         .trim()
@@ -603,6 +664,7 @@ fn parse_item_net_info(s: &str, remap: &dyn Fn(u32) -> Option<u32>, path: &str) 
             .map_err(|_| format!("{path}: field 'item_quality_index' is not a u8"))?,
         use_item_stats: debug_bool(debug_field(&fields, "use_item_stats", path)?, path)?,
         item_stat_values,
+        custom_item_data,
     })
 }
 
@@ -983,6 +1045,25 @@ mod tests {
                 PropValue::Array(vec![]),
             ])
         );
+    }
+
+    #[test]
+    fn custom_item_debug_roundtrip_remaps_nested_references() {
+        use crate::item_data::{CustomItemData, ResourceRequirement};
+        let mut item = ItemNetInfo { item_archetype: NetworkGuid(51), ..Default::default() };
+        item.custom_item_data.records.push(CustomItemData {
+            name:Some(NetName::Dynamic {name:"key".into(),number:3}),
+            strings:vec!["], \"[".into()], names:vec![NetName::Hardcoded(5)],
+            classes:vec![NetworkGuid(7)], ..Default::default()
+        });
+        item.custom_item_data.resources.push(ResourceRequirement { amount:2.0,class:NetworkGuid(9),exact:true });
+        let text = format!("ItemNetInfo({item:?})");
+        let actual = parse_item_net_info(&text,&shift,"item").unwrap();
+        item.item_archetype = NetworkGuid(1051);
+        item.custom_item_data.records[0].classes[0] = NetworkGuid(1007);
+        item.custom_item_data.resources[0].class = NetworkGuid(1009);
+        assert_eq!(actual,item);
+        assert!(parse_item_net_info(&text,&|n| (n!=7).then_some(n),"item").is_err());
     }
 
     #[test]
