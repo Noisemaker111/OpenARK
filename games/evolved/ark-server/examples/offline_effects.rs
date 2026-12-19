@@ -14,6 +14,8 @@ use std::io::{self, BufRead};
 mod inventory;
 #[path = "offline_effects/movement.rs"]
 mod movement;
+#[path = "offline_effects/world.rs"]
+mod world;
 
 const PLAYER: u32 = 1;
 const STEAM_ID: u64 = 76561198000015201;
@@ -112,11 +114,9 @@ fn main() -> Result<(), String> {
     }
     println!("pawn {}", player.character.0);
     let mut client = NetConnection::new_ark_client();
-    let mut flush = |server: &mut BootedServer, millis: u64| -> Result<(), String> {
-        let net = &mut server.network.as_mut().unwrap().udp.net;
-        let session = net.clients.get_mut(&PLAYER).unwrap();
+    let mut receive = |session: &mut ClientSession, millis: u64, packets: Vec<Vec<u8>>| -> Result<(), String> {
         let mut events = Vec::new();
-        for (_, bytes) in session.conn.flush_net(millis as f64 / 1000.0) {
+        for bytes in packets {
             if inventory {
                 client.received_packet(&bytes, millis as f64 / 1000.0)?;
             }
@@ -124,7 +124,13 @@ fn main() -> Result<(), String> {
         }
         if inventory {
             for (_, ack) in client.flush_net(millis as f64 / 1000.0) {
-                session.conn.received_packet_without_ack(&ack, millis as f64 / 1000.0)?;
+                let result = session.conn.received_packet_without_ack(&ack, millis as f64 / 1000.0)?;
+                for id in result.acked_packets {
+                    session.package_map.on_packet_acked(id);
+                }
+                for id in result.naked_packets {
+                    session.package_map.on_packet_naked(id);
+                }
             }
         }
         for event in events {
@@ -135,9 +141,18 @@ fn main() -> Result<(), String> {
         println!("end {millis}");
         Ok(())
     };
+    let mut flush = |server: &mut BootedServer, millis: u64| -> Result<(), String> {
+        let session = server.network.as_mut().unwrap().udp.net.clients.get_mut(&PLAYER).unwrap();
+        let packets = session.conn.flush_net(millis as f64 / 1000.0);
+        receive(session, millis, packets.into_iter().map(|(_, bytes)| bytes).collect())
+    };
     flush(&mut server, 0)?;
     if inventory {
-        return inventory::replay(&mut server, flush);
+        let input = io::read_to_string(io::stdin()).map_err(|e| e.to_string())?;
+        if input.trim() == "ServerReceivedPlayerControllerAck" {
+            return world::replay(&mut server, receive);
+        }
+        return inventory::replay(&mut server, input.lines(), flush);
     }
     let mut seeded = std::collections::HashSet::new();
     let mut previous = 0;

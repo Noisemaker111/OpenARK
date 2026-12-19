@@ -73,6 +73,7 @@ pub fn prepare(server: &mut BootedServer) -> Result<u64, String> {
 
 pub fn replay(
     server: &mut BootedServer,
+    requests: std::str::Lines<'_>,
     mut flush: impl FnMut(&mut BootedServer, u64) -> Result<(), String>,
 ) -> Result<(), String> {
     let g = server.network.as_ref().unwrap().player_guids[&PLAYER];
@@ -91,8 +92,7 @@ pub fn replay(
         p.saved_engram_items.len()
     );
     let mut clock = 1;
-    for line in io::stdin().lock().lines() {
-        let line = line.map_err(|e| e.to_string())?;
+    for line in requests {
         let (bag, first) = line.split_once(' ').ok_or("invalid inventory request")?;
         let net = server.network.as_mut().unwrap();
         let handled = net.udp.net.rpc_router.dispatch(

@@ -1,0 +1,93 @@
+import { expect, test } from "bun:test";
+import { compareWorld, worldReference } from "./offline-world.ts";
+
+const spawn = (guid:number, cls:string, detail="loc=[1.0,2.0,3.0]") =>
+  ({kind:"spawn",guid,actor_guid:guid,class:cls,detail});
+const props = (guid:number,fields:object,actor_guid=guid) => ({kind:"props",guid,actor_guid,props:fields});
+const requests = [
+  {dir:"C2S",kind:"rpc",guid:2,name:"ServerReceivedPlayerControllerAck"},
+  {dir:"C2S",kind:"rpc",guid:2,name:"ServerAcknowledgePossession",args:{P:"guid:8"}},
+];
+const player = [spawn(8,"PlayerPawn_C"),props(8,{LinkedPlayerDataID:42,Controller:"guid:2"})];
+const json = (e:object) => JSON.stringify({dir:"S2C",t_ms:1,...e});
+const trace = (extra:object[]) => [...requests,...player,...extra].map(json).join("\n");
+const replay = (extra:object[]) => ["survivor 42","pawn 8",...[...player,...extra].map(e=>"event "+json(e)),
+  "world drained 9"].join("\n");
+const compare = (a:object[],b:object[]) => compareWorld(worldReference(trace(a)),replay(b));
+
+function dino(guid:number, id:number, health:number, level=12) {
+  return [spawn(guid,"Dodo_C"),props(guid,{DinoID1:9,DinoID2:id,ReplicatedCurrentHealth:health,Instigator:"guid:"+guid}),
+    {kind:"subobject",actor_guid:guid,guid:guid+1,class:"PrimalCharacterStatusComponent",name:"DinoStatus"},
+    props(guid+1,{BaseCharacterLevel:level},guid)];
+}
+
+test("reordering and session GUIDs do not choose a dino or hide changed actor and component state", () => {
+  const a = [...dino(10,1,80),...dino(12,2,60)];
+  const b = [...dino(10,2,60),...dino(12,1,80)];
+  const baseline = compare(a,b);
+  expect(baseline.status).toBe("inconclusive");
+  expect(baseline.byKind.dino).toBe(2);
+  expect(baseline.byField).toEqual({Controller:{unresolved:1}});
+  const changes = compare(a,[...dino(10,2,60),...dino(12,1,78,13),
+    {...props(12,{ReplicatedCurrentHealth:80}),t_ms:2}]);
+  expect(changes.pairs.find(p=>p.key==="dino:9:1")?.changes).toEqual([
+    {field:"ReplicatedCurrentHealth",kind:"changed",stock:80,rust:78},
+    {field:"DinoStatus.BaseCharacterLevel",kind:"changed",stock:12,rust:13},
+  ]);
+  expect(changes.rust.laterProps).toBe(1);
+});
+
+test("overlapping structures stay ambiguous and raw ID changes retain same-neighbor evidence", () => {
+  const wall = (guid:number,id:number,x:number,link:number) =>
+    [spawn(guid,"Wall_C","loc=["+x+",0,0]"),props(guid,{StructureID:id,"LinkedStructuresID[0]":link})];
+  const a = [...wall(10,51,2,52),...wall(12,52,3,51)];
+  const b = [...wall(24,3,3,4),...wall(26,4,2,3)];
+  const r = compare(a,b);
+  expect(r.byField.StructureID.changed).toBe(2);
+  expect(r.structureSites.slots.sameNeighbor).toBe(2);
+  const collision = compare([...a,...wall(14,53,2,52)],b);
+  expect(collision.ambiguous[0].stock).toHaveLength(2);
+  expect(collision.byKind.structure).toBe(1);
+  expect(collision.structureSites.slots.unresolved).toBe(1);
+  const unreadable = compare([...a,spawn(14,"Wall_C","loc=[2,0,0]"),
+    {kind:"raw_undecoded",guid:14,error:"bad block"}],b);
+  expect(unreadable.ambiguous[0].stock).toHaveLength(2);
+  expect(unreadable.byKind.structure).toBe(1);
+  expect(unreadable.structureSites.pairedSites).toBe(1);
+  expect(compare(a,wall(10,51,4,52)).byKind.structure).toBeUndefined();
+});
+
+test("omissions, collisions, unknown fields and extra actors remain visible", () => {
+  const r = compare([...dino(10,1,80),...dino(12,1,80),...dino(14,3,60),
+    spawn(18,"Mod_C"),{kind:"raw_undecoded",guid:18,error:"missing schema"}],
+    [...dino(10,1,80),...dino(14,4,60)]);
+  expect(r.stockOnly.map(a=>a.guid)).toEqual([14]);
+  expect(r.rustOnly.map(a=>a.guid)).toEqual([14]);
+  expect(r.ambiguous.map(a=>a.key)).toEqual(["dino:9:1"]);
+  expect(r.byKind.dino).toBeUndefined();
+  expect(r.unkeyed.stock[0].errors).toEqual([r.stock.undecoded[0].line]);
+  const missing = compare(dino(10,1,80),[spawn(12,"Dodo_C"),props(12,{DinoID1:9,DinoID2:1})]);
+  expect(missing.byField.ReplicatedCurrentHealth).toEqual({stockOnly:1});
+  expect(missing.byField["DinoStatus.BaseCharacterLevel"]).toEqual({stockOnly:1});
+});
+
+test("static paths pair across GUIDs and large survivor IDs stay distinct", () => {
+  const path = "object_path=/Game/World.World.PersistentLevel.Tree";
+  const side = (guid:number) => [spawn(guid,"Tree",path),props(guid,{Visible:true}),
+    spawn(14,"PlayerPawn_C"),props(14,{LinkedPlayerDataID:1001})];
+  const result = compareWorld(worldReference(trace(side(10)).replace("1001","76561198000000001")),
+    replay(side(12)).replace("1001","76561198000000002"));
+  expect(result.byKind).toEqual({static:1,player:1});
+  expect(result.stockOnly[0].fields.LinkedPlayerDataID).toBe("76561198000000001");
+  expect(result.rustOnly[0].fields.LinkedPlayerDataID).toBe("76561198000000002");
+});
+
+test("insufficient evidence cannot be called a world match", () => {
+  expect(() => worldReference(trace([]).split("\n").slice(1).join("\n"))).toThrow();
+  expect(() => worldReference(trace([]).replace('"guid":2','"guid":3'))).toThrow();
+  const ref = worldReference(trace([]));
+  expect(() => compareWorld(ref,replay([]).replace("survivor 42","survivor 43"))).toThrow();
+  expect(() => compareWorld(ref,replay([]).replace("pawn 8","pawn 12"))).toThrow();
+  expect(() => compareWorld(ref,replay([]).replace("world drained 9",""))).toThrow();
+  expect(compare([],[]).status).toBe("inconclusive");
+});
