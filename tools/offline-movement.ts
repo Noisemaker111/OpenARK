@@ -209,7 +209,7 @@ function cacheDigest(path: string) {
   } finally { closeSync(fd); }
 }
 
-export function offlineMovement(file: string, cache?: string) {
+export function offlineMovement(file: string, cache?: string, onReport?: (file:string) => void) {
   const start = performance.now();
   const text = readFileSync(resolve(import.meta.dir, "..", file), "utf8");
   const ref = movementInputs(text);
@@ -228,6 +228,7 @@ export function offlineMovement(file: string, cache?: string) {
     requests:ref.requests, skippedInputs:ref.other, expectedReplies:ref.replies, rust, ...diff,
   };
   writeFileSync(join(dir,"report.json"), JSON.stringify(report)+"\n");
+  onReport?.(join(dir,"report.json"));
   console.log(ref.requests.length, "movement requests,", ref.requests.reduce((n,r)=>n+r.samples.length,0),
     "samples,", rust.receipts.reduce((n,r)=>n+r.processed,0), "processed,", diff.inputDifferences.length, "requests differ.");
   console.log(ref.replies.length, "original replies,", rust.replies.length, "Rust replies,", diff.replyDifferences.length,

@@ -270,7 +270,7 @@ export function compareInventory(ref: ReturnType<typeof inventoryReference>, out
     unreadable:{stock:unknown(stock),rust:unknown(rust)}, problems, missing, extra, unverified, changes, byField, rust};
 }
 
-export function offlineInventory(args: string[]) {
+export function offlineInventory(args: string[], onReport?: (file:string) => void) {
   const begin = performance.now();
   const [file,...options] = args;
   const flags = new Map<string,string>();
@@ -305,6 +305,7 @@ export function offlineInventory(args: string[]) {
   const totalMs = performance.now()-begin;
   const scope = "Initial inventory membership, relative order of shared IDs, observed fields and response boundaries. Same survivor does not establish identical save time or assets.";
   writeFileSync(join(dir,"report.json"), JSON.stringify({scope,totalMs,bootMs,packages,...evidence,...ref,...result},null,2)+"\n");
+  onReport?.(join(dir,"report.json"));
   console.log(result.status, result.common,"of",result.readable,"readable original items inside the corresponding response.",
     result.partialMatches,"of",result.partial,"additional item IDs from partial messages.",result.unreadable,"undecoded rows.",result.unverified.length,"unconfirmed additions.");
   console.log("Restored",result.saved,"delivered",result.delivered,"missing",result.missing.length,"extra",result.extra.length);
