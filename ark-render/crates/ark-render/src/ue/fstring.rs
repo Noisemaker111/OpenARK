@@ -40,6 +40,22 @@ impl FString {
         debug_assert!(buf.last() == Some(&0), "FString::borrowed needs a NUL-terminated buffer");
         Self { data: buf.as_ptr().cast_mut(), num: buf.len() as i32, max: buf.len() as i32 }
     }
+
+    /// Replaces this string's buffer with a game-heap-owned one (the pattern stock code uses
+    /// when it steals a freshly built candidate into an out-parameter): the old buffer is freed
+    /// with the game allocator, exactly once. Returns false — leaving `self` untouched — when
+    /// the replacement could not be allocated, so callers can fall back to the original code.
+    pub fn replace_with_owned(&mut self, owned: OwnedFString) -> bool {
+        let new = owned.into_by_value();
+        if new.data.is_null() {
+            return false;
+        }
+        if let Some(heap) = game_heap().filter(|_| !self.data.is_null()) {
+            unsafe { (heap.free)(self.data.cast()) };
+        }
+        *self = new;
+        true
+    }
 }
 
 /// `FMemory::Malloc(size, align)` and `FMemory::Free(ptr)`: the allocator the game frees
@@ -164,6 +180,13 @@ mod tests {
 
     static LIVE: AtomicUsize = AtomicUsize::new(0);
 
+    /// Serializes the LIVE-counter tests: the counter is process-global, so two of these
+    /// tests holding buffers at once would corrupt each other's relative assertions.
+    static HEAP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn heap_guard() -> std::sync::MutexGuard<'static, ()> {
+        HEAP_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Stand-in for `FMemory` in unit tests: a size header in front of each block.
     pub(super) fn rust_heap() -> Option<GameHeap> {
         unsafe extern "system" fn malloc(size: usize, _align: u32) -> *mut c_void {
@@ -183,6 +206,7 @@ mod tests {
 
     #[test]
     fn owned_fstring_holds_nul_terminated_text_from_the_game_heap_and_frees_it() {
+        let _guard = heap_guard();
         let before = LIVE.load(SeqCst);
         {
             let s = OwnedFString::new("Hello Ä");
@@ -195,12 +219,29 @@ mod tests {
 
     #[test]
     fn by_value_hands_ownership_to_the_callee() {
+        let _guard = heap_guard();
         let before = LIVE.load(SeqCst);
         let raw = OwnedFString::new("arkmods").into_by_value();
         assert_eq!(read_fstring(&raw), "arkmods");
         assert_eq!(LIVE.load(SeqCst), before + 1, "into_by_value must not free");
         // The callee's destructor: FMemory::Free.
         unsafe { (game_heap().unwrap().free)(raw.data.cast()) };
+        assert_eq!(LIVE.load(SeqCst), before);
+    }
+
+    #[test]
+    fn replace_with_owned_frees_the_old_buffer_exactly_once() {
+        let _guard = heap_guard();
+        let before = LIVE.load(SeqCst);
+        let mut target = OwnedFString::new("old").into_by_value();
+        assert_eq!(LIVE.load(SeqCst), before + 1);
+        assert!(target.replace_with_owned(OwnedFString::new("new candidate")));
+        assert_eq!(read_fstring(&target), "new candidate");
+        assert_eq!(LIVE.load(SeqCst), before + 1, "old buffer freed, new buffer owned");
+        // Failed replacement (empty owned = no allocation) leaves the target untouched.
+        assert!(!target.replace_with_owned(OwnedFString::new("")));
+        assert_eq!(read_fstring(&target), "new candidate");
+        unsafe { (game_heap().unwrap().free)(target.data.cast()) };
         assert_eq!(LIVE.load(SeqCst), before);
     }
 

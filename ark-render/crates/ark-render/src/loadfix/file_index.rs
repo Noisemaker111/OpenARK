@@ -48,6 +48,82 @@ static ORIG_OPEN_WRITE: OnceLock<OpenWriteFn> = OnceLock::new();
 static ORIG_CREATE_DIR: OnceLock<PathBoolFn> = OnceLock::new();
 static ORIG_DELETE_DIR: OnceLock<PathBoolFn> = OnceLock::new();
 
+/// `FPackageName::FindPackageFileWithoutExtension(const FString&, FString&)` (private static):
+/// probes `name + ext` for each entry of the two-element `PackageExtensions` array
+/// (`.uasset`, `.umap` — array at RVA 0x4B433C0, sentinel `UniqueIndex` at +0x10) via
+/// FileExists and steals the first hit into the out-parameter. Rig sampler data puts this at
+/// 8.4% of game-thread load samples (14.4% during mod loads); answering from the directory
+/// index eliminates the per-call filesystem probes. Only an unambiguous single index hit is
+/// answered here — zero hits, both-extensions hits, or any allocation failure falls through
+/// to the stock function, so behaviour cannot diverge from stock.
+pub(super) const SYM_FIND_PACKAGE_FILE: &str =
+    "?FindPackageFileWithoutExtension@FPackageName@@CA_NAEBVFString@@AEAV2@@Z";
+// Prologue verified via pdbscan disasm (16B): mov [rsp+10h],rdx; mov [rsp+8],rcx; push rbp,rbx,rsi,rdi,r12
+pub(super) const PROLOGUE_FIND_PACKAGE_FILE: &[u8] = &[
+    0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54,
+];
+type FindPackageFn = unsafe extern "system" fn(*const crate::ue::FString, *mut crate::ue::FString) -> bool;
+static FIND_PACKAGE_ORIG: game_toolkit::call::OrigSlot<FindPackageFn> = game_toolkit::call::OrigSlot::new();
+static FIND_PACKAGE_HITS: AtomicU64 = AtomicU64::new(0);
+static FIND_PACKAGE_FALLBACKS: AtomicU64 = AtomicU64::new(0);
+/// Stock `PackageExtensions` contents, probed in this order.
+const PACKAGE_EXTENSIONS: [&str; 2] = [".uasset", ".umap"];
+
+/// Returns the single candidate (original casing preserved, exactly as stock builds it:
+/// `name + ext`) whose normalized path the lookup proves present, or None when the answer
+/// would be ambiguous or unknown and the caller must fall through to stock.
+pub(crate) fn find_package_candidate(
+    raw: &str,
+    base_dir: &str,
+    lookup: &dyn Fn(&str) -> Option<bool>,
+) -> Option<String> {
+    if raw.is_empty() {
+        return None;
+    }
+    let mut hit: Option<String> = None;
+    for ext in PACKAGE_EXTENSIONS {
+        let candidate = format!("{raw}{ext}");
+        let Some(norm) = normalize_path(&candidate, base_dir) else { continue };
+        if lookup(&norm) == Some(true) {
+            if hit.is_some() {
+                return None; // both extensions exist: stock's winner depends on its array order — never guess
+            }
+            hit = Some(candidate);
+        }
+    }
+    hit
+}
+
+unsafe extern "system" fn find_package_file_hook(
+    input: *const crate::ue::FString,
+    out: *mut crate::ue::FString,
+) -> bool {
+    let fallback = |input: *const crate::ue::FString, out: *mut crate::ue::FString| -> bool {
+        FIND_PACKAGE_FALLBACKS.fetch_add(1, Relaxed);
+        match FIND_PACKAGE_ORIG.load() {
+            Some(orig) => unsafe { orig(input, out) },
+            None => false,
+        }
+    };
+    let Some(base) = BASE_DIR_LOWER.get() else { return fallback(input, out) };
+    if input.is_null() || out.is_null() {
+        return fallback(input, out);
+    }
+    let raw = crate::ue::read_fstring(input);
+    match find_package_candidate(&raw, base, &|norm| lookup_indexed(norm, false)) {
+        Some(candidate) => {
+            let owned = crate::ue::OwnedFString::new(&candidate);
+            if unsafe { (*out).replace_with_owned(owned) } {
+                FIND_PACKAGE_HITS.fetch_add(1, Relaxed);
+                true
+            } else {
+                fallback(input, out)
+            }
+        }
+        None => fallback(input, out),
+    }
+}
+
 static BASE_DIR_LOWER: OnceLock<String> = OnceLock::new();
 /// True when Product 1 (`client-perf`) local pre-warming and `FMemFileHandle` RAM caching are active.
 /// False in `StreamOnly` mode so `FWindowsPlatformFile` acts purely as the streaming VFS mount.
@@ -91,6 +167,8 @@ pub struct FileIndexStats {
     pub finish_incremental_sweeps: u64,
     pub finish_full_sweeps: u64,
     pub same_mod_skips: u64,
+    pub find_package_index_hits: u64,
+    pub find_package_fallbacks: u64,
 }
 
 pub fn stats() -> FileIndexStats {
@@ -112,6 +190,8 @@ pub fn stats() -> FileIndexStats {
         finish_incremental_sweeps: finish_inc,
         finish_full_sweeps: finish_full,
         same_mod_skips: super::mod_cache::skip_count(),
+        find_package_index_hits: FIND_PACKAGE_HITS.load(Relaxed),
+        find_package_fallbacks: FIND_PACKAGE_FALLBACKS.load(Relaxed),
     }
 }
 
@@ -1297,6 +1377,22 @@ pub(super) fn install(perf_cache_enabled: bool) {
             let _ = ORIG_DELETE_DIR.set(std::mem::transmute::<usize, PathBoolFn>(f));
         });
     }
+    match crate::ue::sym(SYM_FIND_PACKAGE_FILE) {
+        Some(addr) => {
+            match unsafe {
+                crate::host::hook_detour(
+                    addr,
+                    PROLOGUE_FIND_PACKAGE_FILE,
+                    game_toolkit::call::fn_addr(find_package_file_hook as FindPackageFn),
+                    FIND_PACKAGE_ORIG.slot(),
+                )
+            } {
+                Ok(_) => crate::log("loadfix: FindPackageFileWithoutExtension index detour installed"),
+                Err(e) => crate::log(&format!("loadfix: FindPackageFileWithoutExtension detour skipped ({e})")),
+            }
+        }
+        None => crate::log("loadfix: FindPackageFileWithoutExtension symbol not found (stock path kept)"),
+    }
     crate::log(&format!(
         "loadfix: FWindowsPlatformFile {} installed ({patched} vtable slots)",
         if perf_cache_enabled { "directory index" } else { "stream-only VFS" }
@@ -1577,5 +1673,28 @@ mod tests {
         assert!(collected.iter().any(|(p, d)| p == "../../../ShooterGame/Content/Mods/1404697612.mod" && !*d));
         assert!(collected.iter().any(|(p, d)| p == "../../../ShooterGame/Content/Mods/FjordurOfficial" && *d));
         assert!(collected.iter().any(|(p, d)| p == "../../../ShooterGame/Content/Mods/Ragnarok" && *d));
+    }
+
+    #[test]
+    fn find_package_candidate_answers_only_unambiguous_index_hits() {
+        let base = r"c:\game\shootergame\binaries\win64";
+        let raw = r"..\..\..\ShooterGame\Content\PrimalEarth\CoreBlueprints\Foo";
+        fn with<'a>(present: &'a [&'a str]) -> impl Fn(&str) -> Option<bool> + 'a {
+            move |norm: &str| Some(present.iter().any(|p| norm.ends_with(p)))
+        }
+        // Exactly one extension present: answered, original casing/ext preserved.
+        assert_eq!(
+            find_package_candidate(raw, base, &with(&[r"foo.uasset"])).as_deref(),
+            Some(r"..\..\..\ShooterGame\Content\PrimalEarth\CoreBlueprints\Foo.uasset")
+        );
+        assert_eq!(
+            find_package_candidate(raw, base, &with(&[r"foo.umap"])).as_deref(),
+            Some(r"..\..\..\ShooterGame\Content\PrimalEarth\CoreBlueprints\Foo.umap")
+        );
+        // Both present, none present, unknown lookup, and empty input: caller falls through to stock.
+        assert_eq!(find_package_candidate(raw, base, &with(&[r"foo.uasset", r"foo.umap"])), None);
+        assert_eq!(find_package_candidate(raw, base, &with(&[])), None);
+        assert_eq!(find_package_candidate(raw, base, &|_| None), None);
+        assert_eq!(find_package_candidate("", base, &with(&[r".uasset"])), None);
     }
 }
