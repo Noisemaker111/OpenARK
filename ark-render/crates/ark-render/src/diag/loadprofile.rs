@@ -331,6 +331,7 @@ impl LoadProfileScope {
             }
         };
         if outermost {
+            crate::loadfix::open_cost::start();
             IN_LOAD_SCOPE.store(true, Relaxed);
             load_gate().store(true, Relaxed);
         }
@@ -355,6 +356,7 @@ impl Drop for LoadProfileScope {
         if !self.outermost {
             return;
         }
+        crate::loadfix::open_cost::stop();
         IN_LOAD_SCOPE.store(false, Relaxed);
         sync_gate();
         let Some(st) = LOAD_PROFILE.lock().ok().and_then(|mut g| g.take()) else { return };

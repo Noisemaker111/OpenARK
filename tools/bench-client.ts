@@ -312,6 +312,7 @@ async function measure(lease: rig.RigLease, v: Variant, map: string, seconds: nu
   const before = offset(diag);
   const logBefore = offset(lease.paths.logFile);
   const env: Record<string, string> = v === "opts-off" ? { ARK_ALL_OPTS: "0", ARK_BENCH_NO_FIND_PKG: "1" } : {};
+  if (v === "now" && process.env.ARK_BENCH_OPEN_CONTROL === "1") env.ARK_BENCH_OPEN_CONTROL = "1";
   const t = elapsed();
   const pid = stage(v, "launch-to-world", () => rig.up(lease, 600, [], lease.paths.desktop, true, { map, env }));
   const upMs = elapsed() - t;
