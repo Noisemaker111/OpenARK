@@ -107,6 +107,12 @@ pub enum StructureClientEvent {
 pub struct StructureRpcDispatcher {
     pub turrets: HashMap<StructureId, Turret>,
     pub beds: HashMap<StructureId, Bed>,
+    /// APrimalStructure::BedID is the spawn-point key, independent of StructureID.
+    pub bed_ids: HashMap<StructureId, i32>,
+    /// Additional save records for the same named, GUID-identified actor.
+    pub(crate) save_aliases: HashMap<StructureId, Vec<ark_world::ObjectId>>,
+    /// Absolute world seconds, in the same epoch as saved NextAllowedUseTime.
+    pub bed_world_time: f64,
     pub activated: HashMap<StructureId, bool>,
     pub warning_override: HashMap<StructureId, f32>,
     pub player_inventory: HashMap<PlayerId, Vec<String>>,
@@ -125,6 +131,9 @@ pub struct StructureRpcDispatcher {
     pub watered_structures: HashSet<StructureId>,
     /// Persistent electrical graph (fuel state survives re-solves).
     pub power_network: PowerNetwork,
+    /// Whole inventory units at the last solve, separate from fractional burn time.
+    pub generator_fuel_stacks: HashMap<StructureId, u32>,
+    pub baseline_fuel: HashMap<StructureId, u32>,
     /// Persistent water graph (crop growth survives re-solves).
     pub water_network: WaterNetwork,
     /// `CropGrowthSpeedMultiplier` / `CropDecaySpeedMultiplier` ini values,
@@ -133,6 +142,8 @@ pub struct StructureRpcDispatcher {
     pub crop_decay_speed_multiplier: f32,
     /// Extended structure/sign/seating/climbing/placement contract state.
     pub sign_texts: HashMap<StructureId, String>,
+    pub box_names: HashMap<StructureId, String>,
+    pub(crate) baseline_box_names: HashMap<StructureId, String>,
     pub edited_texts: HashMap<(u32, u32), String>,
     pub verified_placements: HashMap<u64, bool>,
     pub floor_lists: HashMap<PlayerId, Vec<StructureId>>,
@@ -154,6 +165,19 @@ impl StructureRpcDispatcher {
         self.grid_dirty = true;
     }
 
+    pub fn spawn_point_id(&self, sid: StructureId) -> Option<i32> {
+        self.beds.get(&sid)?;
+        self.bed_ids.get(&sid).copied().or_else(|| i32::try_from(sid).ok())
+    }
+
+    /// Never select a different bed by location, iteration order, or a coincident structure ID.
+    pub fn bed_for_spawn_point(&self, point: i32) -> Option<StructureId> {
+        if point <= 0 { return None; }
+        let mut matches = self.beds.keys().copied().filter(|&sid| self.spawn_point_id(sid) == Some(point));
+        let sid = matches.next()?;
+        matches.next().is_none().then_some(sid)
+    }
+
     fn access_ok(&self, tribes: &TribeRegistry, player_id: PlayerId, s: &Structure) -> bool {
         structures_full::can_activate(tribes, player_id, s, None)
             || tribes.can_access_structure(player_id, s, None)
@@ -168,6 +192,9 @@ impl StructureRpcDispatcher {
     ) -> Vec<StructureClientEvent> {
         match rpc {
             StructureServerRpc::Place { structure, link_to, is_ceiling } => {
+                if world.structures.contains_key(&structure.id) || structure.id == 0 {
+                    return rejected(structure.id, "invalid or duplicate structure ID");
+                }
                 let _ = self.pvp; // 6000 cm in both PvP and PvE
                 world.enemy_foundation_prevent_radius = 6000.0;
                 if let Err(reason) = structures_full::can_place(world, &structure, tribes, is_ceiling) {
@@ -202,6 +229,9 @@ impl StructureRpcDispatcher {
                             };
                             self.beds.entry(id).or_insert_with(|| Bed::new(kind, team, placer));
                         }
+                        if crate::cdo_compiler::CompiledStructureCdo::fallback(&class_name).has_inventory() {
+                            self.box_names.entry(id).or_default();
+                        }
                         if crate::cdo_compiler::name_has_token(&class_name, "generator") {
                             self.activated.entry(id).or_insert(false);
                         }
@@ -222,6 +252,8 @@ impl StructureRpcDispatcher {
                 let destroyed = structures_full::cascade_destroy(world, structure_id, tribes);
                 self.turrets.retain(|id, _| !destroyed.contains(id));
                 self.beds.retain(|id, _| !destroyed.contains(id));
+                self.bed_ids.retain(|id, _| !destroyed.contains(id));
+                self.box_names.retain(|id, _| !destroyed.contains(id));
                 self.activated.retain(|id, _| !destroyed.contains(id));
                 self.warning_override.retain(|id, _| !destroyed.contains(id));
                 self.mark_grid_dirty();
@@ -246,6 +278,8 @@ impl StructureRpcDispatcher {
                 }
                 self.turrets.remove(&structure_id);
                 self.beds.remove(&structure_id);
+                self.bed_ids.remove(&structure_id);
+                self.box_names.remove(&structure_id);
                 self.activated.remove(&structure_id);
                 self.warning_override.remove(&structure_id);
                 self.mark_grid_dirty();
@@ -255,7 +289,7 @@ impl StructureRpcDispatcher {
                 let Some(s) = world.structures.get_mut(&structure_id) else {
                     return rejected(structure_id, "no such structure");
                 };
-                if !self.access_ok(tribes, player_id, s) {
+                if player_id == 0 || !structures_full::can_activate(tribes, player_id, s, None) {
                     return rejected(structure_id, "no access");
                 }
                 if structures_full::set_pin(s, pin) {
@@ -268,7 +302,7 @@ impl StructureRpcDispatcher {
                 let Some(s) = world.structures.get(&structure_id) else {
                     return rejected(structure_id, "no such structure");
                 };
-                if s.pin_code == Some(pin) {
+                if structures_full::valid_pin(pin) && s.pin_code == Some(pin) {
                     vec![StructureClientEvent::PinUnlocked { structure_id, player_id }]
                 } else {
                     rejected(structure_id, "wrong PIN")
@@ -278,20 +312,18 @@ impl StructureRpcDispatcher {
                 let Some(s) = world.structures.get(&structure_id) else {
                     return rejected(structure_id, "no such structure");
                 };
-                if !self.access_ok(tribes, player_id, s) {
+                if player_id == 0 || !structures_full::can_activate(tribes, player_id, s, None) {
                     return rejected(structure_id, "no access");
                 }
-                if locked && s.pin_code.is_none() {
-                    // Locking with no PIN set clears?? Stock requires a PIN first.
-                    return rejected(structure_id, "set a PIN before locking");
-                }
+                // Door and container TryMultiUse flip bIsLocked independently
+                // of bIsPinLocked (server RVAs 0x98f8a9 and 0x9ae4b9).
                 vec![StructureClientEvent::LockToggled { structure_id, locked }]
             }
             StructureServerRpc::ToggleActivation { player_id, structure_id, active } => {
                 let Some(s) = world.structures.get(&structure_id) else {
                     return rejected(structure_id, "no such structure");
                 };
-                if !structures_full::can_activate(tribes, player_id, s, None) {
+                if player_id == 0 || !structures_full::can_activate(tribes, player_id, s, None) {
                     return rejected(structure_id, "activation rank not met");
                 }
                 self.activated.insert(structure_id, active);
@@ -321,13 +353,19 @@ impl StructureRpcDispatcher {
                 vec![StructureClientEvent::TurretConfigUpdated { structure_id }]
             }
             StructureServerRpc::Rename { player_id, structure_id, name } => {
-                let Some(s) = world.structures.get_mut(&structure_id) else {
+                let Some(s) = world.structures.get(&structure_id) else {
                     return rejected(structure_id, "no such structure");
                 };
-                if !self.access_ok(tribes, player_id, s) {
+                if player_id == 0 || !structures_full::can_activate(tribes, player_id, s, None) {
                     return rejected(structure_id, "no access");
                 }
-                s.owner_name = name.clone();
+                if let Some(bed) = self.beds.get_mut(&structure_id) {
+                    bed.name = name.clone();
+                } else if let Some(label) = self.box_names.get_mut(&structure_id) {
+                    label.clone_from(&name);
+                } else {
+                    return rejected(structure_id, "structure has no editable name");
+                }
                 vec![StructureClientEvent::Renamed { structure_id, name }]
             }
             StructureServerRpc::BedRespawn { player_id, structure_id, player_team, at_time } => {
@@ -378,6 +416,7 @@ impl StructureRpcDispatcher {
                         }
                     }
                     self.beds.remove(&structure_id);
+                    self.bed_ids.remove(&structure_id);
                     self.turrets.remove(&structure_id);
                     self.activated.remove(&structure_id);
                     self.mark_grid_dirty();
@@ -453,15 +492,18 @@ impl StructureRpcDispatcher {
                 to_spawn_point,
                 at_time,
             } => {
-                if from_spawn_point < 0 || to_spawn_point < 0 {
-                    return rejected(0, "invalid spawn point id");
-                }
+                let (Some(from_structure_id), Some(to_structure_id)) = (
+                    self.bed_for_spawn_point(from_spawn_point),
+                    self.bed_for_spawn_point(to_spawn_point),
+                ) else {
+                    return rejected(0, "unknown or ambiguous spawn point");
+                };
                 self.handle(
                     StructureServerRpc::FastTravel {
                         player_id,
                         player_team,
-                        from_structure_id: from_spawn_point as StructureId,
-                        to_structure_id: to_spawn_point as StructureId,
+                        from_structure_id,
+                        to_structure_id,
                         at_time,
                     },
                     tribes,
@@ -470,7 +512,7 @@ impl StructureRpcDispatcher {
                 )
             }
             StructureServerRpc::NotifyEditText {
-                player_id: _,
+                player_id,
                 structure_id,
                 extra_id1,
                 extra_id2,
@@ -481,7 +523,20 @@ impl StructureRpcDispatcher {
                 }
                 match structure_id {
                     Some(sid) => {
-                        self.sign_texts.insert(sid, text.clone());
+                        let Some(s) = world.structures.get(&sid) else {
+                            return rejected(sid, "no such structure");
+                        };
+                        if player_id == 0 || !structures_full::can_activate(tribes, player_id, s, None) {
+                            return rejected(sid, "no access");
+                        }
+                        if let Some(bed) = self.beds.get_mut(&sid) {
+                            bed.name = text.clone();
+                        }
+                        if let Some(label) = self.box_names.get_mut(&sid) {
+                            label.clone_from(&text);
+                        } else {
+                            self.sign_texts.insert(sid, text.clone());
+                        }
                         vec![StructureClientEvent::Renamed { structure_id: sid, name: text }]
                     }
                     None => {

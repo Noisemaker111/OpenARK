@@ -111,6 +111,10 @@ pub fn sync_structure_with_cdo_defaults(
         .unwrap_or_default();
     let facts = cdo.compile_structure_or_fallback(&class_name);
     let mut defaults = ReplicatedDefaults::new();
+    // CurrentPinCode is private. A saved flag wins over an inferred flag.
+    if crate::live_world_sync::saved_pin(world, obj).is_some() {
+        defaults.insert("bIsPinLocked".into(), PropValue::Bool(true));
+    }
     if let Some(max_health) = facts.max_health {
         defaults.insert("MaxHealth".to_string(), PropValue::Float(max_health));
         defaults.insert("ReplicatedHealth".to_string(), PropValue::Float(max_health));
@@ -210,6 +214,9 @@ fn resolve_property(
     defaults: &ReplicatedDefaults,
 ) -> Option<PropValue> {
     let (base, suffix_index) = split_array_name(&prop.name);
+    if base.eq_ignore_ascii_case("CurrentPinCode") {
+        return None;
+    }
     let array_index = suffix_index.unwrap_or(prop.array_index);
     let default = defaults.get(&prop.name).or_else(|| {
         if array_index == 0 {
