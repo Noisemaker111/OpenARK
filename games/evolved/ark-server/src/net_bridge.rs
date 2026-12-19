@@ -5106,6 +5106,7 @@ impl NetworkRuntime {
     /// Populates the Blueprint asset stem -> UE package path index from VFS for dynamic
     /// `NetGuidCache` archetype registration of real wild dinos and structures.
     pub fn set_class_vpaths(&mut self, stem_to_vpath: HashMap<String, String>) {
+        self.saved_item_fields.defaults.clear();
         self.class_vpaths.clear();
         for (stem, vpath) in stem_to_vpath {
             let trimmed = vpath
@@ -5122,6 +5123,7 @@ impl NetworkRuntime {
     /// Registers the base `ShooterGame/Content` root for cooked-CDO `bUseItemStats` lookups
     /// (mod roots are derived from the mounted mods passed to `bind`).
     pub fn set_item_cdo_content_dir(&mut self, content_dir: PathBuf) {
+        self.saved_item_fields.defaults.clear();
         if !self.item_cdos.content_roots.contains(&content_dir) {
             self.item_cdos.content_roots.push(content_dir);
         }
@@ -5230,7 +5232,7 @@ impl NetworkRuntime {
             .use_item_stats(&item.class_name)
             .unwrap_or_else(|| heuristic_use_item_stats_for_class(&item.class_name));
         Some(ItemNetInfo {
-            custom_item_data: self.saved_item_fields.for_item(item.id, &self.world_to_net_guid),
+            custom_item_data: self.custom_item_fields(item.id, &item.class_name),
             item_archetype: cls_guid,
             item_id1: id1,
             item_id2: id2,
@@ -5297,7 +5299,7 @@ impl NetworkRuntime {
             .use_item_stats(leaf)
             .unwrap_or_else(|| heuristic_use_item_stats_for_class(leaf));
         Some(ItemNetInfo {
-            custom_item_data: self.saved_item_fields.for_item(recipe.id, &self.world_to_net_guid),
+            custom_item_data: self.custom_item_fields(recipe.id, class_name),
             item_archetype: cls_guid,
             item_id1: id1,
             item_id2: id2,

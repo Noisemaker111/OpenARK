@@ -6,9 +6,14 @@ use ark_server_net::item_data::{CustomItemData, CustomItemFields};
 use ark_world::{ObjectId, SavedObjRef, World, item_data::saved_item_data};
 use std::collections::HashMap;
 
+mod cooked;
+#[cfg(test)]
+mod tests;
+
 #[derive(Default)]
 pub(super) struct ItemFields {
     records: HashMap<u64, Vec<Record>>,
+    pub(super) defaults: HashMap<String, CustomItemFields>,
     pub(super) removal: HashMap<u64, bool>,
 }
 
@@ -59,7 +64,11 @@ impl NetworkRuntime {
             if !store.is_active(id) {
                 continue;
             }
-            let has_records = store.find_property(id, world.names(), "CustomItemDatas", 0).is_some();
+            let has_records = store.properties_of(id).is_some_and(|props| {
+                props
+                    .iter()
+                    .any(|p| world.names().eq_base_ignore_ascii_case(p.name, "CustomItemDatas"))
+            });
             let allowed = store.get_bool(id, world.names(), "bAllowRemovalFromInventory");
             if !has_records && allowed.is_none() {
                 continue;
@@ -100,35 +109,34 @@ impl NetworkRuntime {
                     })
                     .collect::<Result<Vec<_>, String>>()
             });
-            match records {
-                Ok(records) => {
-                    let key = combine_item_id(lo, hi);
-                    if let std::collections::hash_map::Entry::Vacant(e) = fields.entry(key) {
-                        e.insert(records);
-                    } else {
-                        // Never attribute one item's settings to another on a duplicate ID.
-                        fields.insert(key, Vec::new());
-                        eprintln!("ambiguous saved custom item {id:?}");
-                    }
-                }
-                Err(error) => eprintln!("cannot restore custom item {id:?}: {error}"),
+            // An invalid override must not silently expose the class defaults.
+            let records = records.unwrap_or_else(|error| {
+                eprintln!("cannot restore custom item {id:?}: {error}");
+                Vec::new()
+            });
+            let key = combine_item_id(lo, hi);
+            if fields.insert(key, records).is_some() {
+                // Never attribute one item's settings to another on a duplicate ID.
+                fields.insert(key, Vec::new());
+                eprintln!("ambiguous saved custom item {id:?}");
             }
         }
         self.saved_item_fields = ItemFields {
             records: fields,
             removal,
+            defaults: HashMap::new(),
         };
     }
-}
 
-impl ItemFields {
-    pub(super) fn for_item(&self, id: u64, actors: &HashMap<ObjectId, NetworkGuid>) -> CustomItemFields {
-        let Some(saved) = self.records.get(&id) else {
-            return Default::default();
+    pub(super) fn custom_item_fields(&mut self, id: u64, class: &str) -> CustomItemFields {
+        // UE delta saves omit the entire array when it equals the CDO. A
+        // present array replaces it wholesale, even when its count is zero.
+        let Some(saved) = self.saved_item_fields.records.get(&id) else {
+            return self.cooked_item_fields(class);
         };
         let resolve = |r: &Reference| match r {
             Reference::Static(guid) => *guid,
-            Reference::Actor(actor) => actors.get(actor).copied().unwrap_or_else(|| {
+            Reference::Actor(actor) => self.world_to_net_guid.get(actor).copied().unwrap_or_else(|| {
                 eprintln!("unmapped custom item actor {actor:?}");
                 NetworkGuid::INVALID
             }),
