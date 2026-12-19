@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use ark_stream::http_origin::HttpRangeTransport;
-use ark_stream::origin::{DirChild, OriginClient, OriginClientConfig, OriginClientMetrics};
+use ark_stream::origin::{DirChild, OriginClient, OriginClientConfig, OriginClientMetrics, KEEP_DOWNLOADS_BYTES};
 
 pub(crate) use handle::{FStreamFileHandle, live_handle_count};
 #[allow(unused_imports)]
@@ -82,6 +82,17 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
     let server_url = settings.origin_url.clone();
     let cache_dir = settings.cache_dir.clone();
     let max_ram_mb = settings.max_ram_mb;
+    // Unset cap keeps every download (append-only ring); a set cap bounds the
+    // L2 ring with FIFO eviction (`Some(0)` = RAM-only, no disk persistence).
+    let max_disk_bytes = settings
+        .max_disk_mb
+        .map(|mb| mb.saturating_mul(1024 * 1024))
+        .unwrap_or(KEEP_DOWNLOADS_BYTES);
+    let storage_label = match settings.max_disk_mb {
+        None => "keep downloads".to_string(),
+        Some(0) => "no L2 disk cache".to_string(),
+        Some(mb) => format!("L2 cap {mb} MiB"),
+    };
     let exe_dir = crate::exe_dir();
     let base_dir = exe_dir.to_string_lossy().replace('/', "\\");
     let http_transport: Option<Arc<dyn HttpRangeTransport>> =
@@ -103,6 +114,7 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
         server_addr: server_url.clone(),
         base_dir: Some(base_dir),
         disk_cache_dir: Some(cache_dir.clone()),
+        max_disk_bytes,
         max_ram_bytes: max_ram_mb.saturating_mul(1024 * 1024),
         read_ahead_blocks: 8,
         enable_bg_prefetch: true,
@@ -120,7 +132,7 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
             let _ = STREAM_CLIENT.set(client);
             STREAM_ACTIVE.store(true, Ordering::Release);
             crate::log(&format!(
-                "ark-stream: connected to {server_url} in {ms:.1} ms ({} virtual files, catalog {:.1} KiB wire, L1={} MiB RAM, keep downloads [restored={} blks, recover={}] @ {})",
+                "ark-stream: connected to {server_url} in {ms:.1} ms ({} virtual files, catalog {:.1} KiB wire, L1={} MiB RAM, {storage_label} [restored={} blks, recover={}] @ {})",
                 m.catalog_files,
                 m.catalog_wire_bytes as f64 / 1024.0,
                 max_ram_mb,
@@ -132,8 +144,15 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
                 "stream_connected",
                 "ark-stream connected",
                 &format!(
-                    "\"catalog_files\":{},\"catalog_wire_bytes\":{},\"connect_ms\":{:.1},\"keep_downloads\":true,\"ram_cap_mb\":{},\"l2_restored_blocks\":{},\"l2_corrupt_recoveries\":{}",
-                    m.catalog_files, m.catalog_wire_bytes, ms, max_ram_mb, m.l2_restored_blocks, m.l2_corrupt_recoveries
+                    "\"catalog_files\":{},\"catalog_wire_bytes\":{},\"connect_ms\":{:.1},\"keep_downloads\":{},\"disk_cap_mb\":{},\"ram_cap_mb\":{},\"l2_restored_blocks\":{},\"l2_corrupt_recoveries\":{}",
+                    m.catalog_files,
+                    m.catalog_wire_bytes,
+                    ms,
+                    settings.max_disk_mb.is_none(),
+                    settings.max_disk_mb.map_or_else(|| "null".to_string(), |mb| mb.to_string()),
+                    max_ram_mb,
+                    m.l2_restored_blocks,
+                    m.l2_corrupt_recoveries
                 ),
             );
         }

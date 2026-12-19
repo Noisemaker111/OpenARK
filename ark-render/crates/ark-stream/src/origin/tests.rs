@@ -621,6 +621,158 @@ fn default_keeps_downloads() {
     assert_eq!(OriginClientConfig::default().max_disk_bytes, KEEP_DOWNLOADS_BYTES);
 }
 
+/// Finite-cap regression: a handle opened before its blocks are evicted keeps
+/// reading bit-exact bytes (re-fetched from origin), the on-disk ring stays
+/// within cap, and the persisted index reloads cleanly after evictions.
+#[test]
+fn live_handle_survives_l2_eviction_refetches_bit_exact_and_index_reloads() {
+    let base = std::env::temp_dir().join(format!("ark-origin-evict-refetch-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let root = base.join("ARK");
+    let cache_dir = base.join("Cache");
+    let content = root.join("ShooterGame/Content/PrimalEarth");
+    fs::create_dir_all(&content).unwrap();
+
+    let noise = |seed: u64, len: usize| {
+        let mut rng = seed;
+        (0..len)
+            .map(|_| {
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                (rng & 0xff) as u8
+            })
+            .collect::<Vec<u8>>()
+    };
+    let a_data = noise(0xa11ce, 3 * 1024 * 1024);
+    // B alone exceeds the 4 MiB RAM floor, so streaming it evicts A from L1 too.
+    let b_data = noise(0xb0b, 5 * 1024 * 1024);
+    fs::write(content.join("A.uasset"), &a_data).unwrap();
+    fs::write(content.join("B.uasset"), &b_data).unwrap();
+
+    let idx = Arc::new(OriginIndex::scan(&root, true).unwrap());
+    let mut srv = OriginServerHandle::start(idx, "127.0.0.1:0", NetProfile::LAN, 8 * 1024 * 1024).unwrap();
+    let cap = 1024 * 1024;
+    let connect = |c: &Path| {
+        OriginClient::connect(OriginClientConfig {
+            server_addr: srv.addr.to_string(),
+            disk_cache_dir: Some(c.to_path_buf()),
+            max_ram_bytes: 4 * 1024 * 1024,
+            max_disk_bytes: cap,
+            read_ahead_blocks: 0,
+            enable_bg_prefetch: false,
+            ..Default::default()
+        })
+        .unwrap()
+    };
+
+    let client = connect(&cache_dir);
+    let mut ha = client.open_read("ShooterGame/Content/PrimalEarth/A.uasset").unwrap();
+    let mut first = vec![0u8; ORIGIN_BLOCK_SIZE];
+    assert!(ha.read(&mut first));
+    assert_eq!(first.as_slice(), &a_data[..ORIGIN_BLOCK_SIZE]);
+
+    // Stream B fully: A's oldest blocks leave both RAM (LRU) and the L2 ring (FIFO).
+    let got_b = read_all_4k(&client, "ShooterGame/Content/PrimalEarth/B.uasset");
+    assert_eq!(Sha256::digest(&got_b), Sha256::digest(&b_data));
+    let m = client.metrics();
+    assert!(m.l2_evictions > 0, "expected L2 evictions under the 1 MiB cap");
+    assert!(client.measure_disk_bytes_on_fs() <= cap as u64, "ring file exceeded cap");
+    let misses_before = m.net_misses;
+
+    // The still-open A handle re-reads its first block bit-exact via re-fetch.
+    assert!(ha.seek(0));
+    let mut again = vec![0u8; ORIGIN_BLOCK_SIZE];
+    assert!(ha.read(&mut again));
+    assert_eq!(again.as_slice(), &a_data[..ORIGIN_BLOCK_SIZE]);
+    assert!(
+        client.metrics().net_misses > misses_before,
+        "evicted block must be re-fetched from origin, not served stale"
+    );
+    drop(ha);
+    client.shutdown();
+
+    // Index persisted after evictions reloads cleanly under the same cap.
+    let client2 = connect(&cache_dir);
+    let pre = client2.metrics();
+    assert!(pre.l2_restored_blocks > 0, "expected restored blocks after evictions");
+    assert_eq!(pre.l2_corrupt_recoveries, 0);
+    let got_b2 = read_all_4k(&client2, "ShooterGame/Content/PrimalEarth/B.uasset");
+    assert_eq!(Sha256::digest(&got_b2), Sha256::digest(&b_data));
+    assert!(client2.measure_disk_bytes_on_fs() <= cap as u64);
+    client2.shutdown();
+
+    srv.stop();
+    let _ = fs::remove_dir_all(&base);
+}
+
+/// A disk snapshot taken before newer inserts still loads its exact bytes
+/// after older ring entries are evicted; the flushed index reopens valid.
+#[test]
+fn disk_snapshot_survives_eviction_of_older_ring_entries() {
+    let dir = std::env::temp_dir().join(format!("ark-ring-snapshot-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let cap = 256 * 1024; // exactly four 64 KiB wire blocks
+    let fp = 0x5eed_1234;
+    let noise_block = |seed: u64| {
+        let mut rng = seed;
+        (0..ORIGIN_BLOCK_SIZE)
+            .map(|_| {
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                (rng & 0xff) as u8
+            })
+            .collect::<Vec<u8>>()
+    };
+    let put = |c: &mut BlockLruCache, key: u64, seed: u64| {
+        let raw = noise_block(seed);
+        let (wire, codec) = compress_block_with(&raw, WireCodec::Lz4).unwrap();
+        c.put_decompressed(key, Arc::new(raw), &wire, codec, false).unwrap();
+    };
+
+    let mut c = BlockLruCache::open_with_fingerprint(Some(dir.clone()), 4 * 1024 * 1024, cap, fp).unwrap();
+    for k in 1..=4u64 {
+        put(&mut c, k, 0x1000 + k);
+    }
+    // Force the disk path, then snapshot the newest (back-of-ring) entry.
+    c.ram.clear();
+    c.ram_lru.clear();
+    c.ram_bytes = 0;
+    let snap = c.snapshot_block(4).expect("key 4 is on disk");
+    let (sfile, soff, swlen, sraw_len, scodec) = match &snap {
+        BlockSnapshot::Disk { file, offset, wire_len, raw_len, codec, .. } => {
+            (Arc::clone(file), *offset, *wire_len, *raw_len, *codec)
+        }
+        BlockSnapshot::Ram(_) => panic!("ram was cleared; expected a disk snapshot"),
+    };
+
+    // Two newer blocks wrap the ring and evict the two oldest entries.
+    put(&mut c, 5, 0x1005);
+    put(&mut c, 6, 0x1006);
+    assert!(c.l2_evictions >= 2, "expected FIFO evictions, got {}", c.l2_evictions);
+    assert!(!c.contains_any(1) && !c.contains_any(2), "oldest entries must be gone");
+    assert!(c.measure_disk_bytes_on_fs() <= cap as u64, "ring file exceeded cap");
+
+    // The in-flight snapshot still loads its exact original bytes.
+    let loaded = BlockLruCache::load_disk_snapshot(&sfile, soff, swlen, sraw_len, scodec).unwrap();
+    assert_eq!(loaded.as_slice(), noise_block(0x1004).as_slice());
+
+    c.flush_index().unwrap();
+    drop(c);
+
+    // Reopen: index written after evictions is valid and still within cap.
+    let mut c2 = BlockLruCache::open_with_fingerprint(Some(dir.clone()), 4 * 1024 * 1024, cap, fp).unwrap();
+    assert_eq!(c2.l2_corrupt_recoveries, 0);
+    assert!(c2.l2_restored_blocks > 0);
+    assert!(!c2.contains_any(1));
+    let got = c2.get(4).unwrap().expect("key 4 restored from disk");
+    assert_eq!(got.as_slice(), noise_block(0x1004).as_slice());
+    assert!(c2.measure_disk_bytes_on_fs() <= cap as u64);
+    drop(c2);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn all_13_maps_and_workshop_mods_stream_discover_and_resolve_sublevels() {
     let base = std::env::temp_dir().join(format!("ark-origin-all13-{}", std::process::id()));

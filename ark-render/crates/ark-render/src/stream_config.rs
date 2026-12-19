@@ -85,6 +85,9 @@ struct RawStreamConfig {
     perf_hooks_enabled: Option<bool>,
     origin_url: Option<String>,
     ram_mb: Option<usize>,
+    disk_mb: Option<usize>,
+    /// Legacy alias for `disk_mb` written by older launchers.
+    cache_mb: Option<usize>,
     cache_dir: Option<String>,
 }
 
@@ -101,6 +104,8 @@ pub struct StreamFileConfig {
     pub perf_hooks_enabled: bool,
     pub origin_url: Option<String>,
     pub ram_mb: Option<usize>,
+    /// L2 disk cap in MiB (`disk_mb`, else legacy `cache_mb`); absent = keep all downloads.
+    pub disk_mb: Option<usize>,
     pub cache_dir: Option<PathBuf>,
 }
 
@@ -129,6 +134,10 @@ pub struct ResolvedStreamSettings {
     pub origin_url: String,
     pub cache_dir: PathBuf,
     pub max_ram_mb: usize,
+    /// L2 disk cap in MiB. `None` preserves the current keep-every-download behaviour
+    /// (unbounded append-only ring); `Some(n)` bounds the ring at n MiB with FIFO
+    /// eviction of the oldest entries (`Some(0)` = RAM-only, no disk persistence).
+    pub max_disk_mb: Option<usize>,
 }
 
 /// Fully resolved mode + streaming parameters for this activation.
@@ -151,11 +160,16 @@ impl ResolvedRuntimeConfig {
         };
         match &self.stream {
             Some(s) => format!(
-                "mode: {} (src={src}, perf_hooks={}, stream=on, origin={}, l1={} MiB, storage=keep all, cache={})",
+                "mode: {} (src={src}, perf_hooks={}, stream=on, origin={}, l1={} MiB, storage={}, cache={})",
                 self.mode.as_str(),
                 self.perf_hooks_enabled,
                 s.origin_url,
                 s.max_ram_mb,
+                match s.max_disk_mb {
+                    None => "keep all".to_string(),
+                    Some(0) => "no L2 disk cache".to_string(),
+                    Some(mb) => format!("l2<={mb} MiB"),
+                },
                 s.cache_dir.display(),
             ),
             None => format!(
@@ -361,6 +375,7 @@ pub fn parse_stream_config_json(raw: &str) -> Result<StreamFileConfig, String> {
         perf_hooks_enabled: parsed.perf_hooks_enabled.unwrap_or(true),
         origin_url,
         ram_mb: parsed.ram_mb,
+        disk_mb: parsed.disk_mb.or(parsed.cache_mb),
         cache_dir,
     })
 }
@@ -444,10 +459,18 @@ pub fn resolve_runtime_config<F: Fn(&str) -> Option<String>>(
             .or_else(|| file_cfg.and_then(|f| f.ram_mb))
             .unwrap_or(DEFAULT_STREAM_RAM_MB);
 
+        // L2 disk cap: CLI > env > ark-stream.json (`disk_mb`/`cache_mb`) > keep all.
+        let cli_disk = switch_value_in(cmd_line, "-arkstreamcachemb=");
+        let env_disk = env("ARK_STREAM_L2_MB");
+        let max_disk_mb = parse_usize_opt(cli_disk.as_deref())
+            .or_else(|| parse_usize_opt(env_disk.as_deref()))
+            .or_else(|| file_cfg.and_then(|f| f.disk_mb));
+
         ResolvedStreamSettings {
             origin_url: url,
             cache_dir,
             max_ram_mb,
+            max_disk_mb,
         }
     });
 
@@ -741,6 +764,7 @@ mod tests {
         assert_eq!(sf.origin_url, "http://file-origin:8088");
         assert_eq!(sf.cache_dir, PathBuf::from(r"C:\FileCache"));
         assert_eq!(sf.max_ram_mb, 512);
+        assert_eq!(sf.max_disk_mb, Some(2048), "legacy cache_mb in ark-stream.json is the disk cap");
 
         // 2. Env vars override ark-stream.json.
         let env = env_from(&[
@@ -757,6 +781,7 @@ mod tests {
         assert_eq!(se.origin_url, "https://env-origin.r2.dev");
         assert_eq!(se.cache_dir, PathBuf::from(r"D:\EnvCache"));
         assert_eq!(se.max_ram_mb, 1024);
+        assert_eq!(se.max_disk_mb, Some(4096), "ARK_STREAM_L2_MB beats ark-stream.json");
 
         // 3. Legacy off flags cannot disable a Tiny install.
         let env_off = resolve_runtime_config(
@@ -795,6 +820,7 @@ mod tests {
         assert_eq!(sc.origin_url, "http://cli-origin:9000");
         assert_eq!(sc.cache_dir, PathBuf::from(r"E:\CliCache"));
         assert_eq!(sc.max_ram_mb, 768);
+        assert_eq!(sc.max_disk_mb, Some(8192), "-arkstreamcachemb beats env and ark-stream.json");
 
         // 5. Tiny ignores the old disable switch; `-arkperf` beats `ARK_PERF_HOOKS=0`.
         let cli_flip = resolve_runtime_config(
@@ -822,6 +848,42 @@ mod tests {
         );
         assert_eq!(bare_cli.mode, PayloadMode::StreamOnly);
         assert_eq!(bare_cli.stream.as_ref().unwrap().origin_url, "http://file:8088");
+    }
+
+    #[test]
+    fn disk_cap_defaults_to_keep_all_and_honors_disk_mb_then_legacy_cache_mb() {
+        let exe_dir = Path::new(r"C:\Steam\ARK\ShooterGame\Binaries\Win64");
+
+        // No cap anywhere -> keep every download (current production behaviour).
+        let raw = patcher_ase_stream_json("http://127.0.0.1:8088", false);
+        let cfg = resolve_runtime_config(
+            &ConfigLoadOutcome::Loaded(parse_stream_config_json(&raw).unwrap()),
+            "ShooterGame.exe",
+            exe_dir,
+            no_env,
+        );
+        let s = cfg.stream.as_ref().unwrap();
+        assert_eq!(s.max_disk_mb, None);
+        assert!(cfg.summary_line().contains("storage=keep all"), "summary: {}", cfg.summary_line());
+
+        // `disk_mb` wins over legacy `cache_mb` when both are present.
+        let raw = r#"{"schema_version": 1, "game": "ase", "origin_url": "http://127.0.0.1:8088", "disk_mb": 8192, "cache_mb": 2048}"#;
+        let parsed = parse_stream_config_json(raw).unwrap();
+        assert_eq!(parsed.disk_mb, Some(8192));
+        let cfg = resolve_runtime_config(&ConfigLoadOutcome::Loaded(parsed), "ShooterGame.exe", exe_dir, no_env);
+        assert_eq!(cfg.stream.as_ref().unwrap().max_disk_mb, Some(8192));
+        assert!(cfg.summary_line().contains("storage=l2<=8192 MiB"), "summary: {}", cfg.summary_line());
+
+        // `Some(0)` is an explicit RAM-only choice, distinct from unset.
+        let raw = r#"{"schema_version": 1, "game": "ase", "origin_url": "http://127.0.0.1:8088", "disk_mb": 0}"#;
+        let cfg = resolve_runtime_config(
+            &ConfigLoadOutcome::Loaded(parse_stream_config_json(raw).unwrap()),
+            "ShooterGame.exe",
+            exe_dir,
+            no_env,
+        );
+        assert_eq!(cfg.stream.as_ref().unwrap().max_disk_mb, Some(0));
+        assert!(cfg.summary_line().contains("storage=no L2 disk cache"), "summary: {}", cfg.summary_line());
     }
 
     #[test]
