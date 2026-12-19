@@ -899,43 +899,11 @@ impl FullInventory {
         if qty == 0 {
             return Err(InvOpError::InvalidAmount);
         }
-        let pos = self.find_pos(id).ok_or(InvOpError::NotFound(id))?;
-        let mut take = qty.min(self.inv.items[pos].quantity);
-        // Weight gate: the destination's remaining capacity caps the move even when the
-        // units would merge into an existing stack (stock AddItem weight checks cover merges).
-        if !dst.inv.infinite_weight && dst.inv.max_weight > 0.0 {
-            let unit = self.inv.items[pos].base_weight
-                * dst.inv.class_weight_multiplier(&self.inv.items[pos].class_name);
-            if unit > 0.0 {
-                let capacity = (dst.inv.max_weight - dst.inv.total_weight()).max(0.0);
-                let by_weight = (capacity / unit).floor() as u32;
-                take = take.min(by_weight);
-            }
-        }
-        if take == 0 {
+        self.find_pos(id).ok_or(InvOpError::NotFound(id))?;
+        let Some(change) = self.inv.transfer_stack_to(&mut dst.inv, id, qty, 1.0, None) else {
             return Ok(0);
-        }
-        let piece_id = if take < self.inv.items[pos].quantity {
-            self.split_stack(id, take as i32)?
-        } else {
-            id
         };
-        let piece_pos = self.find_pos(piece_id).ok_or(InvOpError::NotFound(piece_id))?;
-        let mut piece = self.inv.items.remove(piece_pos);
-        // Recalc spoil timer proportionally to the destination container (RecalcSpoilingTime).
-        if piece.can_spoil() {
-            let old_total = self.inv.item_spoiling_time(&piece, 1.0).max(1e-6);
-            let frac = (piece.remaining_spoil_time / old_total).clamp(0.0, 1.0);
-            piece.remaining_spoil_time = frac * dst.inv.item_spoiling_time(&piece, 1.0);
-        }
-        let leftover = dst.inv.add_item(piece.clone(), 1.0);
-        let moved = take - leftover;
-        if leftover > 0 {
-            // Destination full (slots/weight): the unmoved remainder stays home.
-            let mut back = piece;
-            back.quantity = leftover;
-            self.inv.items.push(back);
-        }
+        let moved = change.quantity;
         self.prune_refs();
         dst.prune_refs();
         Ok(moved)

@@ -654,6 +654,27 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
             "PrimalInventoryBP_StorageBox_Small_C must hydrate as a container (not a structure): {rep:?}"
         );
     }
+    // Drain the same serialized responses a client would see, without a game process.
+    use ark_server_net::packet::{NetConnection, build_ark_preconnect};
+    use ark_server_net::server::ClientSession;
+    use ark_server_net::wire_proxy::{DecodeStats, PassiveDecoder, WireDir, WireValue};
+    let peer = "127.0.0.1:1".parse().unwrap();
+    let mut session = ClientSession::new(CONN, peer, 1);
+    session.conn = NetConnection::new_ark_server();
+    server.network.as_mut().unwrap().udp.net.clients.insert(CONN, session);
+    let mut decoder = PassiveDecoder::new();
+    let mut stats = DecodeStats::default();
+    decoder.observe(WireDir::C2S, &build_ark_preconnect(1), peer, 0, &mut stats, &mut Vec::new());
+    let mut inventory_messages = |server: &mut BootedServer| {
+        let session = server.network.as_mut().unwrap().udp.net.clients.get_mut(&CONN).unwrap();
+        let mut events = Vec::new();
+        for (_, bytes) in session.conn.flush_net(1.0) {
+            decoder.observe(WireDir::S2C, &bytes, peer, 1000, &mut stats, &mut events);
+        }
+        events.into_iter().filter(|e| matches!(e.name.as_deref(),
+            Some("ClientRemoveActorItem" | "ClientUpdateItemQuantity" | "ClientAddActorItem")
+        )).collect::<Vec<_>>()
+    };
     server.debug_join_player(CONN, STEAM_ID, "ContainerTester").expect("join player");
     // Place the player right next to the structures and sync nearby world actors onto the wire.
     if let Some(p) = server.gameplay.players.get_mut(&CONN) {
@@ -715,6 +736,22 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         (b_guid, b_inv_guid, b_inv_oid, stone_id, d_guid, d_oid)
     };
 
+    inventory_messages(&mut server);
+    let player_inv = player_guid(&server).inventory_component;
+    let player = server.gameplay.players.get_mut(&CONN).unwrap();
+    let player_slots = player.inventory.max_slots;
+    player.inventory.max_slots = player.inventory.items.len();
+    dispatch_rpc(
+        &mut server, "ShooterPlayerController", "ServerTransferFromRemoteInventory",
+        vec![PropValue::Object(box_inv_guid), item_id_struct(stone_id_in_box),
+             PropValue::Int32(5), PropValue::Int32(2), PropValue::Bool(true)],
+    );
+    assert!(inventory_messages(&mut server).is_empty());
+    assert_eq!(inventory_quantity(&server, "PrimalItemResource_Stone_C", false), 0);
+    assert_eq!(server.network.as_ref().unwrap().live.container_inventories[&box_inv_oid]
+        .inv.count_item("PrimalItemResource_Stone_C"), 20);
+    server.gameplay.players.get_mut(&CONN).unwrap().inventory.max_slots = player_slots;
+
     // 1. Transfer 5 Stone from hydrated container -> player inventory.
     dispatch_rpc(
         &mut server,
@@ -741,8 +778,31 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         assert_eq!(rem_stone, 15, "hydrated box lost 5 stone");
     }
 
+    let received = inventory_messages(&mut server);
+    assert_eq!(received.len(), 2, "{received:?}");
+    assert_eq!(received[0].name.as_deref(), Some("ClientUpdateItemQuantity"));
+    assert_eq!(received[0].args[0].1, WireValue::Guid(box_inv_guid.0));
+    assert_eq!(received[0].args[2].1, WireValue::Int(15));
+    assert_eq!(received[1].name.as_deref(), Some("ClientAddActorItem"));
+    assert_eq!(received[1].args[0].1, WireValue::Guid(player_inv.0));
+
     // 2. Transfer a fresh Fiber stack from player -> hydrated container and verify CurrentItemCount updates.
     let fiber_id = add_item(&mut server, "PrimalItemResource_Fibers_C", 12, false);
+    // A rejected deposit must not remove the player's stack or its hotbar link.
+    let container = &mut server.network.as_mut().unwrap().live.container_inventories.get_mut(&box_inv_oid).unwrap().inv;
+    let slots = container.max_slots;
+    container.max_slots = container.items.len();
+    server.gameplay.players.get_mut(&CONN).unwrap().hotbar_slots.insert(fiber_id, 4);
+    dispatch_rpc(
+        &mut server, "ShooterPlayerController", "ServerTransferToRemoteInventory",
+        vec![PropValue::Object(box_inv_guid), item_id_struct(fiber_id), PropValue::Bool(false), PropValue::Int32(12)],
+    );
+    assert_eq!(inventory_quantity(&server, "PrimalItemResource_Fibers_C", false), 12, "full box lost the source stack");
+    assert!(inventory_messages(&mut server).is_empty());
+    assert_eq!(server.gameplay.players[&CONN].hotbar_slots.get(&fiber_id), Some(&4));
+    let container = &mut server.network.as_mut().unwrap().live.container_inventories.get_mut(&box_inv_oid).unwrap().inv;
+    assert!(!container.items.iter().any(|i| i.id == fiber_id));
+    container.max_slots = slots;
     dispatch_rpc(
         &mut server,
         "ShooterPlayerController",
@@ -755,6 +815,7 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         ],
     );
     assert_eq!(inventory_quantity(&server, "PrimalItemResource_Fibers_C", false), 0);
+    assert!(!server.gameplay.players[&CONN].hotbar_slots.contains_key(&fiber_id));
     {
         let net = server.network.as_ref().unwrap();
         let box_items = &net.live.container_inventories[&box_inv_oid].inv.items;
@@ -772,6 +833,29 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
             "CurrentItemCount replicated on container wire actor"
         );
     }
+
+    let sent = inventory_messages(&mut server);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    let (lo, hi) = split_item_id(fiber_id);
+    assert_eq!(sent[0].name.as_deref(), Some("ClientRemoveActorItem"));
+    assert_eq!(sent[0].args[0].1, WireValue::Guid(player_inv.0));
+    assert_eq!(sent[0].args[1].1, WireValue::Array(vec![WireValue::UInt(lo.into()), WireValue::UInt(hi.into())]));
+    assert_eq!(sent[1].name.as_deref(), Some("ClientAddActorItem"));
+    assert_eq!(sent[1].args[0].1, WireValue::Guid(box_inv_guid.0));
+    let (saved, _) = World::load_save_bytes(&server.debug_export_save_bytes()).unwrap();
+    let objects = saved.objects();
+    let owners: Vec<_> = objects.iter_ids().filter(|&id| objects.is_active(id)
+        && objects.get_item_net_id(id, saved.names()) == Some((lo, hi)))
+        .map(|id| {
+            let Some(ark_world::store::SavedObjRef::Index(index)) =
+                objects.get_obj_ref(id, saved.names(), "OwnerInventory")
+            else {
+                panic!("missing saved owner for transferred item");
+            };
+            let inv = objects.resolve_save_index(index).expect("owner inventory must resolve");
+            (saved.names().resolve(objects.class_of(inv).unwrap()), objects.get_u32(id, saved.names(), "ItemQuantity"))
+        }).collect();
+    assert_eq!(owners, vec![("PrimalInventoryBP_StorageBox_Small_C".to_string(), Some(12))]);
 
     // 3. Remote crafting inside the hydrated container using a saved `.ark` engram item ID!
     dispatch_rpc(
