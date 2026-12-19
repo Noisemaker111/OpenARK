@@ -276,6 +276,21 @@ pub enum EquipmentSlot {
 /// Network item ID (`FItemNetID`).
 pub type ItemId = u64;
 
+/// Shared by save, wire and Blueprint item operations. ASE's first field
+/// occupies the low word. Locally allocated short IDs use 1 as the high word.
+pub fn split_item_id(id: u64) -> (u32, u32) {
+    ((id & 0xFFFF_FFFF) as u32, ((id >> 32) as u32).max(1))
+}
+
+/// Combines UE 4.5 `FItemNetID { ItemID1, ItemID2 }` back to our 64-bit `PrimalItem::id`.
+pub fn combine_item_id(id1: u32, id2: u32) -> u64 {
+    if id2 <= 1 {
+        u64::from(id1)
+    } else {
+        (u64::from(id2) << 32) | u64::from(id1)
+    }
+}
+
 /// Live item instance (`UPrimalItem`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrimalItem {

@@ -9261,7 +9261,6 @@ fn canonical_blueprint_package_path(stem_lower: &str) -> Option<&'static str> {
     }
 }
 
-/// Splits a 64-bit `PrimalItem::id` into UE 4.5 `FItemNetID { ItemID1, ItemID2 }`.
 /// Normalizes either a short Blueprint class name (`PrimalItem_WeaponStoneHatchet_C`) or a
 /// full `.arkprofile` UE4 object reference (`BlueprintGeneratedClass'/Game/.../Foo.Foo_C'` or
 /// `/Game/.../Foo.Foo_C`) into `(Option<package_path>, class_name)`.
@@ -9291,18 +9290,7 @@ fn parse_blueprint_ref(raw: &str) -> Option<(Option<&str>, &str)> {
     }
 }
 
-pub fn split_item_id(id: u64) -> (u32, u32) {
-    ((id & 0xFFFF_FFFF) as u32, ((id >> 32) as u32).max(1))
-}
-
-/// Combines UE 4.5 `FItemNetID { ItemID1, ItemID2 }` back to our 64-bit `PrimalItem::id`.
-pub fn combine_item_id(id1: u32, id2: u32) -> u64 {
-    if id2 <= 1 {
-        u64::from(id1)
-    } else {
-        (u64::from(id2) << 32) | u64::from(id1)
-    }
-}
+pub use ark_gameplay::inventory::{combine_item_id, split_item_id};
 
 #[cfg(test)]
 mod tests {
