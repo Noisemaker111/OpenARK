@@ -1222,9 +1222,7 @@ impl GameplayWorld {
     /// spec fallback values baked in by [`make_survival_item`].
     pub fn apply_item_cdo_facts(&mut self, item: &mut PrimalItem) {
         if let Some(facts) = self.cdos.compile_item(&item.class_name) {
-            if facts.base_item_weight.is_finite() && facts.base_item_weight >= 0.0 {
-                item.base_weight = facts.base_item_weight;
-            }
+            facts.apply_weights(item);
             if facts.max_item_quantity > 0 {
                 item.max_stack = facts.max_item_quantity as u32;
             }
@@ -2169,6 +2167,9 @@ impl GameplayWorld {
                         .unwrap_or(1)
                         .max(1);
                     let mut item = PrimalItem::resource(next_item_id, class_name.clone(), qty, qty.max(100), 0.1);
+                    if let Some(facts) = self.cdos.compile_item(&class_name) {
+                        facts.apply_weights(&mut item);
+                    }
                     if let Some(dur) = world.objects().get_f32(id, world.names(), "ItemDurability") {
                         item.uses_durability = true;
                         item.durability = dur;

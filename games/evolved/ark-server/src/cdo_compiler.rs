@@ -27,6 +27,7 @@
 use crate::item_cdo::{
     class_stem, find_prop, package_disk_candidates, prop_bool, prop_f32, prop_i32, prop_object_leaf, prop_object_ref,
     prop_text, struct_array_props, CraftingIngredientCdo, ItemStatScaling, PackageFacts, package_facts,
+    NATIVE_BASE_ITEM_WEIGHT, NATIVE_BLUEPRINT_WEIGHT,
 };
 pub use crate::item_cdo::effective_max_durability;
 pub use crate::item_cdo::ItemStatScaling as CompiledItemStatScaling;
@@ -36,7 +37,7 @@ use crate::world_cdo::{
 };
 use ark_ai::dino_ai::{DinoHabitat, DinoTemperament};
 use ark_gameplay::combat_full::WeaponDef;
-use ark_gameplay::inventory::ContainerSpoilPreset;
+use ark_gameplay::inventory::{ContainerSpoilPreset, PrimalItem};
 use ark_gameplay::status::StatusSpeciesDefaults;
 use ark_gameplay::structures::StructureMaterial;
 use ark_gameplay::structures_full::{BedKind, TurretKind};
@@ -77,6 +78,7 @@ pub use crate::item_cdo::CraftingIngredientCdo as CompiledCraftingIngredient;
 pub struct CompiledItemCdo {
     pub class_name: String,
     pub base_item_weight: f32,
+    pub blueprint_weight: f32,
     pub max_item_quantity: i32,
     /// Cooked CDO `ItemQuantity` default (`None` => `1`). Used when UE4 delta-saves omit
     /// `ItemQuantity` because the stack matched its CDO default (e.g. Ultra Stacks `15`, Sparkpowder `2`).
@@ -155,6 +157,16 @@ pub struct WeaponAmmoCdoFacts {
 }
 
 impl CompiledItemCdo {
+    /// Apply class weights independently, preserving each fallback for invalid data.
+    pub fn apply_weights(&self, item: &mut PrimalItem) {
+        if self.base_item_weight.is_finite() && self.base_item_weight >= 0.0 {
+            item.base_weight = self.base_item_weight;
+        }
+        if self.blueprint_weight.is_finite() && self.blueprint_weight >= 0.0 {
+            item.blueprint_weight = self.blueprint_weight;
+        }
+    }
+
     /// Effective max durability under the stock MaxDurability stat roll (`ItemStatValues[2]`).
     pub fn effective_max_durability(&self, dur_stat_value: u16) -> f32 {
         if let Some(scaling) = &self.durability_stat_scaling {
@@ -260,6 +272,7 @@ impl CompiledItemCdo {
         Self {
             class_name: class_name.to_string(),
             base_item_weight,
+            blueprint_weight: NATIVE_BLUEPRINT_WEIGHT,
             max_item_quantity,
             default_item_quantity: None,
             item_type: fallback_item_type(&stem),
@@ -1138,7 +1151,8 @@ where
     };
     Some(CompiledItemCdo {
         class_name: class_name.to_string(),
-        base_item_weight: chain_first(entries, |f| f.item.own_base_item_weight).unwrap_or(0.0),
+        base_item_weight: chain_first(entries, |f| f.item.own_base_item_weight).unwrap_or(NATIVE_BASE_ITEM_WEIGHT),
+        blueprint_weight: chain_first(entries, |f| f.item.own_blueprint_weight).unwrap_or(NATIVE_BLUEPRINT_WEIGHT),
         max_item_quantity: chain_first(entries, |f| f.item.own_max_item_quantity).unwrap_or(1),
         default_item_quantity: chain_first(entries, |f| f.item.own_item_quantity),
         item_type: chain_first(entries, |f| f.item.own_item_type),

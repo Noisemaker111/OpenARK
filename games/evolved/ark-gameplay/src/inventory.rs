@@ -300,6 +300,8 @@ pub struct PrimalItem {
     pub max_stack: u32,
     /// Weight per single item unit (`BaseItemWeight`).
     pub base_weight: f32,
+    /// Weight of the blueprint itself, independent of the item it crafts.
+    pub blueprint_weight: f32,
     pub is_blueprint: bool,
     pub is_engram: bool,
     pub uses_durability: bool,
@@ -347,6 +349,7 @@ impl PrimalItem {
             quantity,
             max_stack: max_stack.max(1),
             base_weight,
+            blueprint_weight: ark_package::item_cdo::NATIVE_BLUEPRINT_WEIGHT,
             is_blueprint: false,
             is_engram: false,
             uses_durability: false,
@@ -392,7 +395,7 @@ impl PrimalItem {
     }
 
     /// Total weight of this item stack (`UPrimalItem::GetItemWeight @ 0x008effb0`):
-    /// engrams weigh `0.0`, blueprints weigh `BlueprintWeight` (`0.1` native CDO default),
+    /// engrams weigh `0.0`, blueprints weigh their class's `BlueprintWeight` once,
     /// and physical items weigh `base_weight * quantity * class_weight_mult`.
     #[inline]
     pub fn stack_weight(&self, class_weight_mult: f32) -> f32 {
@@ -400,7 +403,7 @@ impl PrimalItem {
             return 0.0;
         }
         if self.is_blueprint {
-            return 0.1;
+            return self.blueprint_weight;
         }
         self.base_weight * (self.quantity as f32) * class_weight_mult.max(0.0)
     }

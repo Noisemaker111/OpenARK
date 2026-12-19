@@ -11,6 +11,7 @@ use ark_server::cdo_compiler::{
     resolve_structure_cdo_with,
 };
 use ark_gameplay::ServerRules;
+use ark_gameplay::inventory::PrimalItem;
 use ark_gameplay::structures::StructureMaterial;
 use ark_server::gameplay_world::{GameplayWorld, MeleeHarvestOutcome};
 use ark_server::item_cdo::CraftingIngredientCdo;
@@ -32,6 +33,44 @@ fn slots(pairs: &[(usize, f32)]) -> [Option<f32>; 12] {
         out[i] = Some(v);
     }
     out
+}
+
+#[test]
+fn item_weights_inherit_independently_and_zero_is_an_override() {
+    let mut parent = CompiledPackageFacts::default();
+    parent.parent_stem = Some("primalitem".into());
+    parent.item.parent_stem = parent.parent_stem.clone();
+    parent.item.own_blueprint_weight = Some(0.375);
+    let mut child = CompiledPackageFacts::default();
+    child.parent_stem = Some("primalitem_parent".into());
+    child.item.parent_stem = child.parent_stem.clone();
+    child.item.own_base_item_weight = Some(0.0);
+    let mut other = child.clone();
+    other.item.own_base_item_weight = None;
+    other.item.own_blueprint_weight = Some(0.0);
+
+    let table = HashMap::from([
+        ("primalitem_parent", parent),
+        ("primalitem_child", child),
+        ("primalitem_other", other),
+    ]);
+    for (class, base, blueprint) in [
+        ("PrimalItem_Child_C", 0.0, 0.375),
+        ("PrimalItem_Other_C", 0.5, 0.0),
+    ] {
+        let package = ark_server::item_cdo::resolve_item_cdo_with(class, None, &mut |stem, _| {
+            table.get(stem).map(|f| f.item.clone())
+        }).unwrap();
+        assert_eq!((package.base_item_weight, package.blueprint_weight), (base, blueprint));
+        let compiled = resolve_item_cdo_with(class, None, &mut |stem, _| table.get(stem).cloned()).unwrap();
+        let mut item = PrimalItem::resource(1, class, 3, 10, 9.0);
+        compiled.apply_weights(&mut item);
+        assert_eq!(item.stack_weight(0.5), base * 3.0 * 0.5);
+        item.is_blueprint = true;
+        assert_eq!(item.stack_weight(0.5), blueprint);
+        item.is_engram = true;
+        assert_eq!(item.stack_weight(0.5), 0.0);
+    }
 }
 
 #[test]

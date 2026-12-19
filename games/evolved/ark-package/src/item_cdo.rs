@@ -19,6 +19,11 @@ use crate::props::{Prop, Props, RF_CLASS_DEFAULT_OBJECT, Tag, Value as PkgValue}
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+// UPrimalItem::UPrimalItem initializes these independently before cooked CDO
+// deltas are applied. An explicit zero overrides the inherited value.
+pub const NATIVE_BASE_ITEM_WEIGHT: f32 = 0.5;
+pub const NATIVE_BLUEPRINT_WEIGHT: f32 = 0.05;
+
 /// What one cooked package says about its class: its own CDO `bUseItemStats` (when the CDO
 /// export sets it), its own CDO `WeaponTemplate` (`TSubclassOf<AShooterWeapon>` Blueprint
 /// class, resolved to `(package_path, class_name)`), and its Blueprint parent (stem + exact
@@ -29,6 +34,8 @@ pub struct PackageFacts {
     pub weapon_template: Option<(String, String)>,
     /// `BaseItemWeight` FloatProperty on this package's own CDO.
     pub own_base_item_weight: Option<f32>,
+    /// `BlueprintWeight` FloatProperty on this package's own CDO.
+    pub own_blueprint_weight: Option<f32>,
     /// `MaxItemQuantity` IntProperty on this package's own CDO.
     pub own_max_item_quantity: Option<i32>,
     /// `ItemQuantity` IntProperty/UInt32Property on this package's own CDO (UE4 delta-saves omit
@@ -588,6 +595,9 @@ pub fn package_facts(pkg: &Package, bytes: &[u8]) -> PackageFacts {
                 if name.eq_ignore_ascii_case("BaseItemWeight") {
                     facts.own_base_item_weight = prop_f32(p);
                 }
+                if name.eq_ignore_ascii_case("BlueprintWeight") {
+                    facts.own_blueprint_weight = prop_f32(p);
+                }
                 if name.eq_ignore_ascii_case("MaxItemQuantity") {
                     facts.own_max_item_quantity = prop_i32(p);
                 }
@@ -779,7 +789,7 @@ where
 
 /// Fully resolved cooked item facts for one class: every field first-set-wins down the
 /// `Default__<Class>` inheritance chain, with the native `UPrimalItem` C++ defaults at the
-/// chain head (`BaseItemWeight=0.0`, `MaxItemQuantity=1`, `bIsBlueprint=false`,
+/// chain head (`BaseItemWeight=0.5`, `BlueprintWeight=0.05`, `MaxItemQuantity=1`, `bIsBlueprint=false`,
 /// `bUseItemStats=false`, no crafting requirements). This replaces the fabricated
 /// constants the pure-Rust server used to invent (weight `0.0` for everything, flat
 /// crafting costs).
@@ -789,6 +799,7 @@ pub struct ItemCdoFacts {
     pub class_name: String,
     pub use_item_stats: bool,
     pub base_item_weight: f32,
+    pub blueprint_weight: f32,
     pub max_item_quantity: i32,
     pub item_type: Option<u8>,
     pub b_is_blueprint: bool,
@@ -902,7 +913,8 @@ where
     Some(ItemCdoFacts {
         class_name: class_name.to_string(),
         use_item_stats: chain.iter().find_map(|f| f.own_use_item_stats).unwrap_or(false),
-        base_item_weight: chain.iter().find_map(|f| f.own_base_item_weight).unwrap_or(0.0),
+        base_item_weight: chain.iter().find_map(|f| f.own_base_item_weight).unwrap_or(NATIVE_BASE_ITEM_WEIGHT),
+        blueprint_weight: chain.iter().find_map(|f| f.own_blueprint_weight).unwrap_or(NATIVE_BLUEPRINT_WEIGHT),
         max_item_quantity: chain.iter().find_map(|f| f.own_max_item_quantity).unwrap_or(1),
         item_type: chain.iter().find_map(|f| f.own_item_type),
         b_is_blueprint: chain.iter().find_map(|f| f.own_b_is_blueprint).unwrap_or(false),
@@ -1436,7 +1448,8 @@ mod tests {
         .collect();
         let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
         let facts = resolve_item_cdo_with("PrimalItemConsumable_Water_C", None, &mut read).expect("resolvable");
-        assert_eq!(facts.base_item_weight, 0.0);
+        assert_eq!(facts.base_item_weight, 0.5);
+        assert_eq!(facts.blueprint_weight, 0.05);
         assert_eq!(facts.max_item_quantity, 1);
         assert_eq!(facts.item_type, None);
         assert!(!facts.use_item_stats);

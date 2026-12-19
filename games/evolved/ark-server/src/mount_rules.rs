@@ -1021,6 +1021,7 @@ mod tests {
             class_name: "PrimalItemArmor_ParaSaddle_C".into(),
             use_item_stats: true,
             base_item_weight: 1.0,
+            blueprint_weight: crate::item_cdo::NATIVE_BLUEPRINT_WEIGHT,
             max_item_quantity: 1,
             item_type: Some(1),
             b_is_blueprint: false,

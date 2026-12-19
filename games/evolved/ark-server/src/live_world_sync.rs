@@ -520,18 +520,16 @@ fn item_from_world(
         .map(|c| c.max_item_quantity.max(1) as u32)
         .unwrap_or(if uses_durability { 1 } else { 100 });
     let max_stack = if uses_durability { 1 } else { qty.max(cdo_max_stack) };
-    let weight = compiled
-        .as_ref()
-        .map(|c| c.base_item_weight)
-        .filter(|w| w.is_finite() && *w > 0.0)
-        .unwrap_or(if uses_durability { 2.0 } else { 0.1 });
     let mut item = PrimalItem::resource(
         item_id,
         class_name.to_string(),
         qty,
         max_stack,
-        weight,
+        if uses_durability { 2.0 } else { 0.1 },
     );
+    if let Some(facts) = &compiled {
+        facts.apply_weights(&mut item);
+    }
     item.uses_durability = uses_durability;
     item.weapon_clip_ammo = world.objects().get_u32(id, world.names(), "WeaponClipAmmo").unwrap_or(0);
     item.is_blueprint = world.objects().get_bool(id, world.names(), "bIsBlueprint") == Some(true);
