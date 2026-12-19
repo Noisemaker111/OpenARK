@@ -276,7 +276,7 @@ impl ProcessMemory {
 /// presented as a measurement (callers emit `ram_sampled:false` instead).
 pub fn current_process_memory() -> Option<ProcessMemory> {
     use windows_sys::Win32::System::ProcessStatus::{
-        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX,
     };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut m: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
@@ -284,7 +284,7 @@ pub fn current_process_memory() -> Option<ProcessMemory> {
     let ok = unsafe {
         K32GetProcessMemoryInfo(
             GetCurrentProcess(),
-            &mut m as *mut PROCESS_MEMORY_COUNTERS_EX as *mut PROCESS_MEMORY_COUNTERS,
+            std::ptr::from_mut(&mut m).cast(),
             m.cb,
         )
     };
