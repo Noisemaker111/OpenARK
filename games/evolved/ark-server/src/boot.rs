@@ -1938,6 +1938,8 @@ fn is_non_script_asset_path(vpath: &str) -> bool {
 
 #[derive(Clone, Copy, Debug, Default)]
 struct CookedClassInfo {
+    takeoff: Option<crate::gameplay_world::flight::DeferredTakeoff>,
+    use_bp_can_fly: Option<bool>,
     swim_profile: Option<crate::physics_bridge::water::SwimProfile>,
     kind_override: Option<ObjectKind>,
     stasis_range_mult: Option<f32>,
@@ -2090,6 +2092,7 @@ fn resolve_cooked_world_classes_and_stasis(
     gameplay: &mut GameplayWorld,
 ) -> (usize, usize, HashMap<String, String>, HashMap<String, CookedClassInfo>) {
     // 1. Collect unique actor class names currently in `world`.
+    gameplay.deferred_takeoffs.clear();
     let mut class_names: HashSet<String> = HashSet::new();
     for id in world.objects().iter_ids() {
         if world.objects().location_of(id).is_none() {
@@ -2209,6 +2212,10 @@ fn resolve_cooked_world_classes_and_stasis(
             continue;
         };
         let lower = world.names().resolve(cls_ref).to_ascii_lowercase();
+        let stem = lower.strip_suffix("_c").unwrap_or(&lower);
+        if let Some(takeoff) = cache.get(stem).and_then(|info| info.takeoff) {
+            gameplay.deferred_takeoffs.insert(id, takeoff);
+        }
         if let Some(&target_kind) = kind_by_class.get(&lower)
             && world.objects().kind_of(id) != Some(target_kind)
             && world.objects_mut().set_kind(id, target_kind)
@@ -2315,6 +2322,10 @@ fn resolve_cooked_class_chain(
                         if v.is_finite() && v > 0.0 {
                             own.stasis_range_mult = Some(v);
                         }
+                    }
+                } else if pname.eq_ignore_ascii_case("bUseBP_CanFly") {
+                    if let ark_package::props::Tag::Bool(b) = p.tag {
+                        own.use_bp_can_fly = Some(b != 0);
                     }
                 } else if pname.eq_ignore_ascii_case("bIsFlyerDino") {
                     if let ark_package::props::Tag::Bool(b) = p.tag {
@@ -2493,14 +2504,27 @@ fn resolve_cooked_class_chain(
         (parent_stem.is_some() && parent_vpath.is_none()).then_some(ObjectKind::Object)
     });
 
+    let is_flyer = own.is_flyer.or(parent_info.is_flyer);
+    let use_bp_can_fly = own.use_bp_can_fly.or(parent_info.use_bp_can_fly);
+    // Resolve only the actual class's event graph. A child may replace
+    // either BeginPlay or a virtual call anywhere along its path.
+    let takeoff = if resolved_kind == Some(ObjectKind::Dino) && is_flyer == Some(true)
+        && use_bp_can_fly != Some(true)
+    {
+        crate::gameplay_world::flight::deferred_takeoff(&pkg, &bytes)
+    } else {
+        None
+    };
     let info = CookedClassInfo {
+        takeoff,
+        use_bp_can_fly,
         swim_profile: own.swim_profile,
         kind_override: resolved_kind,
         stasis_range_mult: own.stasis_range_mult.or(parent_info.stasis_range_mult),
         max_walk_speed: own.max_walk_speed.or(parent_info.max_walk_speed),
         max_fly_speed: own.max_fly_speed.or(parent_info.max_fly_speed),
         max_swim_speed: own.max_swim_speed.or(parent_info.max_swim_speed),
-        is_flyer: own.is_flyer.or(parent_info.is_flyer),
+        is_flyer,
         is_water: own.is_water.or(parent_info.is_water),
         is_carnivore: own.is_carnivore.or(parent_info.is_carnivore),
         has_death_loot: own.has_death_loot.or(parent_info.has_death_loot),

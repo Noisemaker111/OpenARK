@@ -1,6 +1,8 @@
 //! Hydrates and steps `ark-gameplay`, `ark-ai`, `ark-movement`, and `ark-bpvm` state
 //! synchronized with `ark-world`'s compact `ObjectStore`.
 
+pub(crate) mod flight;
+
 use ark_ai::dino_ai::{
     DEFAULT_FLYER_MAX_ALT_CM, DEFAULT_FLYER_MIN_ALT_CM, DinoAIController, DinoAiConfig,
     DinoAttackEvent, DinoHabitat, DinoTemperament, StasisManager, UnstasisCaster,
@@ -961,6 +963,7 @@ pub struct GameplayWorld {
     max_dino_stasis_mult: f32,
     /// Live `DinoAIController`s materialized only for currently unstasis'd (awake) dinos.
     pub active_dinos: HashMap<ObjectId, DinoAIController>,
+    pub(crate) deferred_takeoffs: HashMap<ObjectId, flight::DeferredTakeoff>,
     /// Map from `ObjectId` -> `CharacterStatus` for hydrated status components/characters.
     pub statuses: HashMap<ObjectId, CharacterStatus>,
     /// Map from `ObjectId` -> `BuffContainer` for active characters with buffs.
@@ -1124,6 +1127,7 @@ impl GameplayWorld {
             dino_stubs: HashMap::new(),
             max_dino_stasis_mult: 1.0,
             active_dinos: HashMap::new(),
+            deferred_takeoffs: HashMap::new(),
             statuses: HashMap::new(),
             buffs: HashMap::new(),
             inventories: HashMap::new(),
@@ -1462,6 +1466,7 @@ impl GameplayWorld {
     /// while preserving all compiled Blueprint classes, structs, and functions in `bp_host`.
     pub fn reset_for_world_reload(&mut self) {
         self.dino_stubs.clear();
+        self.deferred_takeoffs.clear();
         self.max_dino_stasis_mult = 1.0;
         self.active_dinos.clear();
         self.statuses.clear();
@@ -3020,6 +3025,12 @@ impl GameplayWorld {
             default_slot_engrams,
         };
         self.players.insert(connection_id, player);
+        // A returning survivor already has a possessed pawn. Materialize
+        // nearby controllers before the first relevancy pass, without
+        // advancing the clock or simulating any movement.
+        if restored.is_some() {
+            self.update_stasis_bubble(world, &self.build_unstasis_casters());
+        }
 
         // Brand-new survivor (no restored pawn/profile): stock spawns them with ONLY the
         // Specimen Implant and bare fists — never the old hardcoded dev starter kit
@@ -6018,16 +6029,17 @@ impl GameplayWorld {
                 .unwrap_or_default();
             let mut cfg = wild_dino_ai_config(&class_name, is_tamed);
             cfg.net_stasis_range_multiplier = mult;
-            // Stage 150-A: cooked species CDO water flag (or the Aquatic
-            // classification) upgrades to the hard-clamped `Water` habitat at
-            // wake, and the stub is clamped strictly below the ocean surface so
-            // `ark-ai` never lets it breach — even beside a beach player.
-            let cdo_water = self
-                .world_cdos
-                .species(&class_name)
-                .map(|f| f.is_water_dino)
-                .unwrap_or(false);
-            if cdo_water || matches!(cfg.habitat, DinoHabitat::Aquatic) {
+            let species = self.world_cdos.species(&class_name);
+            let water = species.as_ref().is_some_and(|s| s.is_water_dino);
+            let flyer = species.as_ref().is_some_and(|s| s.is_flyer_dino);
+            // A cooked flyer takes precedence over an aquatic name match.
+            // Flight wander heights are relative to terrain. Applying the
+            // synthetic spawn band as absolute world Z at possession can
+            // move a saved pawn straight out of its own unstasis bubble.
+            if !water && (flyer || cfg.habitat.is_flyer()) {
+                cfg.habitat = DinoHabitat::Flyer { min_alt_cm: f32::MIN, max_alt_cm: f32::MAX };
+                cfg.die_if_left_water = false;
+            } else if water || matches!(cfg.habitat, DinoHabitat::Aquatic) {
                 cfg.habitat = water_habitat();
                 cfg.die_if_left_water = true;
                 stub_pos[2] = stub_pos[2].min(WATER_SURFACE_Z_CM - WATER_MIN_DEPTH_CM);
@@ -6039,6 +6051,9 @@ impl GameplayWorld {
             ai.is_tamed = is_tamed;
             ai.owner_tribe = owner_tribe;
             ai.stasised = false;
+            if let Some(takeoff) = self.deferred_takeoffs.remove(id) {
+                takeoff.on_possession(self, world, *id, &mut ai);
+            }
             self.active_dinos.insert(*id, ai);
             if let Some(stub) = self.dino_stubs.get_mut(id) {
                 stub.pos = stub_pos;

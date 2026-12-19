@@ -1166,6 +1166,9 @@ pub struct DinoAIController {
     /// moves or faces something; never derived from the current yaw or
     /// position, so an idle/stasised dino carries no invented intent.
     pub desired_forward: Option<Vec3>,
+    /// Controller overrides written by the pawn's Blueprint after possession.
+    pub find_landing_position_z_offset: Option<f32>,
+    pub seeking_percent_chance_to_land: Option<f32>,
     pub velocity: Vec3,
     pub health: f32,
     pub torpor: f32,
@@ -1255,6 +1258,8 @@ impl DinoAIController {
             pos,
             forward: Vec3::new(1.0, 0.0, 0.0),
             desired_forward: None,
+            find_landing_position_z_offset: None,
+            seeking_percent_chance_to_land: None,
             velocity: Vec3::ZERO,
             health,
             torpor: 0.0,
