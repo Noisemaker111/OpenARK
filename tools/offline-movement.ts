@@ -1,0 +1,238 @@
+// Input preservation and wire replies are distinct checks. A capture clock
+// cannot reconstruct original server tick boundaries, terrain or packet loss.
+import { statSync, closeSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { objectId, runOffline } from "./offline-effects.ts";
+
+type Row = {
+  t_ms: number; dir: string; kind: string; name?: string; class?: string; guid?: number;
+  actor_guid?: number; detail?: string; error?: string; args?: Record<string, unknown>;
+};
+type Sample = [stamp: number, ax: number, ay: number, az: number, flags: number, view: number | null,
+  roll: number, base: number, mode: number, clientLocation: number[] | null];
+type Request = {line: number; ms: number; name: string; running?: boolean; samples: Sample[]};
+type Reply = {timestamp: number; name: string};
+type Receipt = {running?: boolean; samples: Sample[]; processed: number};
+
+function float(x: unknown) {
+  if (typeof x !== "number" || !Number.isFinite(Math.fround(x))) throw Error("Invalid movement float");
+  return Math.fround(x) || 0;
+}
+function uint(x: unknown, max = 255) {
+  if (typeof x !== "number" || !Number.isInteger(x) || x < 0 || x > max) throw Error("Invalid movement integer");
+  return x;
+}
+function vector(v: unknown): [number, number, number] {
+  if (!Array.isArray(v) || v.length !== 3) throw Error("Invalid movement vector");
+  return [float(v[0]), float(v[1]), float(v[2])];
+}
+function reply(row: Row): Reply | undefined {
+  if (row.dir !== "S2C" || row.kind !== "rpc" || !row.name ||
+      !/^Client(AckGoodMove|.*Adjust.*Position)/.test(row.name)) return;
+  return {timestamp: float(row.args?.TimeStamp), name: row.name};
+}
+
+export function movementInputs(text: string) {
+  const requests: Request[] = [], replies: Reply[] = [], rows: string[] = [];
+  const spawns = new Map<number, string>();
+  const unresolved = new Set<number>();
+  const sent = new Set<number>();
+  let pawn = 0, first = 0, last = -1, other = 0;
+  for (const [i, line] of text.split("\n").entries()) {
+    if (!line.trim()) continue;
+    const e: Row = JSON.parse(line);
+    if (e.error || e.kind === "raw_undecoded") {
+      const actor = e.actor_guid ?? e.guid;
+      if (actor) unresolved.add(actor);
+      if (e.class === "CharacterMovementComponent" || e.name?.startsWith("ServerMove"))
+        throw Error("Undecoded movement at line " + (i + 1));
+      continue;
+    }
+    if (e.dir === "S2C" && e.kind === "spawn" && e.guid && e.class?.startsWith("PlayerPawn"))
+      spawns.set(e.guid, e.detail ?? "");
+    if (e.kind !== "rpc") continue;
+    if (e.dir === "C2S" && e.name === "ServerAcknowledgePossession") {
+      const id = objectId(e.args?.P);
+      if (!id || pawn && pawn !== id) throw Error("Movement requires one possessed survivor");
+      pawn = id;
+    }
+    const response = reply(e);
+    if (response) {
+      if (!pawn || e.actor_guid !== pawn) throw Error("Movement reply for another pawn");
+      if (!sent.has(response.timestamp)) throw Error("Reply without a recorded movement input at line " + (i+1));
+      replies.push(response);
+    }
+    if (e.dir !== "C2S") continue;
+    if (!e.name) throw Error("Unnamed client request");
+    const sprint = e.name === "ServerSetRunning";
+    if (!sprint && !e.name?.startsWith("ServerMove")) { other++; continue; }
+    const dual = e.name === "ServerMoveDual";
+    if (!sprint && !dual && e.name !== "ServerMove" && e.name !== "ServerMoveOld") throw Error("Unsupported movement input " + e.name);
+    if (!pawn || e.actor_guid !== pawn || (!sprint && e.class !== "CharacterMovementComponent"))
+      throw Error("Unresolved movement owner at line " + (i + 1));
+    if (!requests.length) {
+      const spawn = /loc=(\[[^\]]+\]) vel=(\[[^\]]+\])/.exec(spawns.get(pawn) ?? "");
+      if (!spawn) throw Error("Missing starting pawn position or velocity");
+      rows.push(["spawn", ...vector(JSON.parse(spawn[1])), ...vector(JSON.parse(spawn[2]))].join(" "));
+      first = e.t_ms;
+    }
+    const ms = e.t_ms - first + 1;
+    if (!Number.isSafeInteger(e.t_ms) || ms < (requests.at(-1)?.ms ?? 1)) throw Error("Invalid movement clock");
+    const a = e.args;
+    if (sprint) {
+      if (typeof a?.bNewRunning !== "boolean") throw Error("Invalid sprint state");
+      requests.push({line:i+1, ms, name:"ServerSetRunning", samples:[], running:a.bNewRunning});
+      rows.push([ms, e.name, a.bNewRunning].join(" "));
+      continue;
+    }
+    if (e.name === "ServerMoveOld") {
+      const old = [float(a?.OldTimeStamp), ...vector(a?.OldAccel), uint(a?.OldMoveFlags)] as const;
+      sent.add(old[0]);
+      requests.push({line:i+1, ms, name:e.name, samples:[[...old, null, 0, 0, 0, null]]});
+      rows.push([ms, e.name, ...old].join(" "));
+      continue;
+    }
+    if (!a || a.ClientBaseBoneName !== "#0") throw Error("Missing movement arguments or unsupported base bone");
+    const roll = uint(a.ClientRoll), base = objectId(a.ClientMovementBase), mode = uint(a.ClientMovementMode);
+    const samples: Sample[] = [];
+    const fields: (number|string)[] = [ms, e.name];
+    // ServerMoveDual_Implementation sends two samples through ServerMove.
+    // The pending sample has no client position. Both share the current base, roll and mode.
+    if (dual) {
+      const old = [float(a.TimeStamp0), ...vector(a.InAccel0), uint(a.PendingFlags), uint(a.View0, 0xffffffff)] as const;
+      fields.push(...old);
+      samples.push([...old, roll, base, mode, null]);
+    }
+    const t = float(a.TimeStamp), accel = vector(a.InAccel), loc = vector(a.ClientLoc);
+    const flags = uint(dual ? a.NewFlags : a.CompressedMoveFlags), view = uint(a.View, 0xffffffff);
+    fields.push(t, ...accel, ...loc, flags, roll, view, base, mode);
+    samples.push([t, ...accel, flags, view, roll, base, mode, loc]);
+    for (const [stamp] of samples) {
+      if (stamp <= last) throw Error("Repeated or reset move timestamp requires a separate segment");
+      last = stamp;
+      sent.add(stamp);
+    }
+    requests.push({line:i+1, ms, name:e.name, samples});
+    rows.push(fields.join(" "));
+  }
+  if (!requests.length || !replies.length || unresolved.has(pawn)) throw Error("Incomplete movement evidence");
+  return {requests, replies, other, rows:rows.join("\n")};
+}
+
+export function movementOutput(output: string, requests: Request[]) {
+  const receipts: Receipt[] = [], replies: Reply[] = [];
+  let bodies: number | undefined, running: boolean | undefined;
+  let pawn = 0, initial = false, processed: number | undefined, samples: Sample[] = [];
+  for (const line of output.trim().split(/\r?\n/)) {
+    if (!pawn && line.startsWith("pawn ")) {
+      pawn = objectId("guid:" + line.slice(5));
+    } else if (!pawn || receipts.length === requests.length) throw Error("Unexpected movement output");
+    else if (initial && bodies === undefined && !receipts.length && /^geometry [1-9]\d*$/.test(line)) {
+      bodies = uint(Number(line.slice(9)), 0xffffffff);
+    } else if (line.startsWith("event ")) {
+      const e: Row = JSON.parse(line.slice(6));
+      if (e.error || e.kind === "raw_undecoded") throw Error("Undecoded movement output");
+      const r = reply(e);
+      if (r) {
+        if (e.actor_guid !== pawn || !initial) throw Error("Unexpected movement reply owner");
+        replies.push(r);
+      }
+    } else if (initial && processed === undefined && line.startsWith("sample ")) {
+      const v = JSON.parse(line.slice(7));
+      if (!Array.isArray(v) || v.length !== 10) throw Error("Invalid sample receipt");
+      samples.push([float(v[0]), float(v[1]), float(v[2]), float(v[3]), uint(v[4]), v[5] === null ? null : uint(v[5], 0xffffffff),
+        uint(v[6]), uint(v[7], 0xffffffff), uint(v[8]), v[9] === null ? null : vector(v[9])]);
+    } else if (initial && running === undefined && /^running (true|false)$/.test(line)) {
+      running = line === "running true";
+    } else if (initial && processed === undefined && /^processed \d+$/.test(line)) {
+      processed = uint(Number(line.slice(10)));
+    } else if (!initial && line === "end 0") initial = true;
+    else if (initial && processed !== undefined && line === "end " + requests[receipts.length].ms) {
+      receipts.push({samples, processed, running});
+      running = undefined;
+      samples = [];
+      processed = undefined;
+    } else throw Error("Unexpected movement receipt " + line.slice(0, 50));
+  }
+  if (receipts.length !== requests.length) throw Error("Incomplete movement replay");
+  return {receipts, replies, bodies};
+}
+
+export function compareMovement(ref: ReturnType<typeof movementInputs>, rust: ReturnType<typeof movementOutput>) {
+  if (!ref.requests.length || ref.requests.length !== rust.receipts.length) throw Error("Incomplete comparison");
+  const inputDifferences = ref.requests.flatMap(({line, samples, running}, i) => {
+    const actual = rust.receipts[i];
+    return actual.running === running && actual.processed === samples.length && isDeepStrictEqual(samples, actual.samples)
+      ? [] : [{line, expected:samples, running, actual}];
+  });
+  // Replies may arrive many requests later. Align by the client's own timestamp,
+  // preserving repeated responses and checking order independently.
+  const group = (replies: Reply[]) => {
+    const map = new Map<number,string[]>();
+    for (const r of replies) {
+      const names = map.get(r.timestamp) ?? [];
+      names.push(r.name);
+      map.set(r.timestamp, names);
+    }
+    return map;
+  };
+  const expected = group(ref.replies), actual = group(rust.replies);
+  const source = new Map<number, {line: number; mode: number}>();
+  for (const {samples, line} of ref.requests)
+    for (const sample of samples) if (sample[9]) source.set(sample[0], {line, mode:sample[8]});
+  const replyDifferences = [...new Set([...expected.keys(), ...actual.keys()])].flatMap(timestamp => {
+    const a = expected.get(timestamp) ?? [], b = actual.get(timestamp) ?? [];
+    return isDeepStrictEqual(a,b) ? [] : [{timestamp, ...source.get(timestamp), expected:a, actual:b}];
+  });
+  const byMode: Record<string, {missing: number; extra: number; changed: number}> = {};
+  for (const d of replyDifferences) {
+    const counts = byMode[d.mode ?? "unattributed"] ??= {missing:0, extra:0, changed:0};
+    if (!d.expected.length) counts.extra++;
+    else if (!d.actual.length) counts.missing++;
+    else counts.changed++;
+  }
+  const repliesMatch = isDeepStrictEqual(ref.replies, rust.replies);
+  return {inputDifferences, replyDifferences, repliesMatch, byMode};
+}
+
+function cacheDigest(path: string) {
+  const hash = new Bun.CryptoHasher("sha256");
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const fd = openSync(path, "r");
+  try {
+    for (;;) {
+      const n = readSync(fd, buffer, 0, buffer.length, null);
+      if (!n) return hash.digest("hex");
+      hash.update(buffer.subarray(0, n));
+    }
+  } finally { closeSync(fd); }
+}
+
+export function offlineMovement(file: string, cache?: string) {
+  const start = performance.now();
+  const text = readFileSync(resolve(import.meta.dir, "..", file), "utf8");
+  const ref = movementInputs(text);
+  const physics = cache ? resolve(import.meta.dir, "..", cache) : undefined;
+  const geometry = !physics ? {floor:"spawn"} : statSync(physics).isDirectory()
+    ? {map:"TheIsland", source:"local content directory"} : {cache:cacheDigest(physics)};
+  const {dir, output, evidence} = runOffline(text, ref.rows, start, physics);
+  const rust = movementOutput(output, ref.requests);
+  if (!!physics !== !!rust.bodies) throw Error("Missing or unexpected map geometry receipt");
+  const diff = compareMovement(ref, rust);
+  const different = diff.inputDifferences.length > 0 || !diff.repliesMatch;
+  const report = {
+    ...evidence, geometry, status:different ? "different" : "observed-match",
+    scope:"Survivor movement inputs, processed counts and ordered reply names/timestamps. Capture clock. Map version, dynamic bases, positions and correction payloads unverified.",
+    requests:ref.requests, skippedInputs:ref.other, expectedReplies:ref.replies, rust, ...diff,
+  };
+  writeFileSync(join(dir,"report.json"), JSON.stringify(report)+"\n");
+  console.log(ref.requests.length, "movement requests,", ref.requests.reduce((n,r)=>n+r.samples.length,0),
+    "samples,", rust.receipts.reduce((n,r)=>n+r.processed,0), "processed,", diff.inputDifferences.length, "requests differ.");
+  console.log(ref.replies.length, "original replies,", rust.replies.length, "Rust replies,", diff.replyDifferences.length,
+    "timestamps differ. Ordered match:", diff.repliesMatch);
+  console.log("Reply differences by recorded movement mode", diff.byMode);
+  console.log(ref.other, "other requests skipped. Processed counts include stale inputs.");
+  console.log(rust.bodies ? rust.bodies + " collision bodies." : "Flat floor at spawn height.", report.scope, report.timesMs, dir);
+  return different ? 1 : 0;
+}

@@ -158,6 +158,17 @@ fn dispatch_rpc(
 }
 
 fn dispatch_rpc_at(server: &mut BootedServer, class_name: &str, rpc_name: &str, args: Vec<PropValue>, now: f64) {
+    dispatch_to_actor(server, class_name, NetworkGuid::INVALID, rpc_name, args, now);
+}
+
+fn dispatch_to_actor(
+    server: &mut BootedServer,
+    class_name: &str,
+    actor_guid: NetworkGuid,
+    rpc_name: &str,
+    args: Vec<PropValue>,
+    now: f64,
+) {
     let handled = {
         let net = server.network.as_mut().expect("live network");
         net.udp
@@ -167,7 +178,7 @@ fn dispatch_rpc_at(server: &mut BootedServer, class_name: &str, rpc_name: &str, 
                 class_name,
                 &RpcContext {
                     connection_id: CONN,
-                    actor_guid: NetworkGuid::INVALID,
+                    actor_guid,
                     target_guid: NetworkGuid::INVALID,
                 },
                 &DecodedRpc {
@@ -184,6 +195,75 @@ fn dispatch_rpc_at(server: &mut BootedServer, class_name: &str, rpc_name: &str, 
     server
         .debug_drain_rpcs(now)
         .unwrap_or_else(|e| panic!("process {class_name}::{rpc_name}: {e}"));
+}
+
+#[test]
+fn routed_moves_match_the_movement_implementations_with_distinct_pending_input() {
+    use ark_movement::{CompressedFlags, ServerMoveDualInput, ServerMoveInput, ServerMoveOldInput};
+    let mut server = boot_server("movement_route");
+    let pawn = player_guid(&server).character;
+    let player = &server.gameplay.players[&CONN];
+    let mut model = player.movement.clone();
+    model.config.max_walk_speed = player.effective_max_walk_speed();
+    let mut prediction = player.prediction.clone();
+    let config = server.gameplay.net_move_config.clone();
+    let world_time = server.world.clock().world_time_seconds();
+    let pos = model.location;
+    // Use the existing movement implementation as a routing oracle. The
+    // first sample accelerates on a different axis and has a different view.
+    let dual = ServerMoveDualInput {
+        time_stamp0: 0.02,
+        in_accel0: ark_movement::Vec3::new(1024.0, 0.0, 0.0),
+        pending_flags: CompressedFlags(0),
+        view0: 123,
+        current: ServerMoveInput {
+            timestamp: 0.04,
+            in_accel: ark_movement::Vec3::new(0.0, 2048.0, 0.0),
+            client_loc: pos,
+            compressed_flags: CompressedFlags(0),
+            client_roll: 3,
+            view: 456,
+            client_movement_base: None,
+            client_movement_mode: 1,
+        },
+    };
+    model.server_move_dual(dual, 1.0, world_time, &mut prediction, &config, &server.physics);
+    dispatch_to_actor(
+        &mut server, "CharacterMovementComponent", pawn, "ServerMoveDual",
+        vec![
+            PropValue::Float(dual.time_stamp0), PropValue::Vector(Vec3::new(1024.0, 0.0, 0.0)),
+            PropValue::Byte(0), PropValue::UInt32(dual.view0),
+            PropValue::Float(dual.current.timestamp), PropValue::Vector(Vec3::new(0.0, 2048.0, 0.0)),
+            PropValue::Vector(Vec3::new(pos.x, pos.y, pos.z)), PropValue::Byte(0), PropValue::Byte(3),
+            PropValue::UInt32(dual.current.view), PropValue::Object(NetworkGuid::INVALID),
+            PropValue::Name(NetName::Hardcoded(0)), PropValue::Byte(1),
+        ], 1.0,
+    );
+    let actual = &server.gameplay.players[&CONN];
+    assert_eq!(actual.server_moves_processed, 2);
+    assert_eq!(actual.prediction, prediction);
+    assert_eq!(actual.movement.location, model.location);
+    assert_eq!(actual.movement.velocity, model.velocity);
+    // A recovered move has no client location. It must not trigger a
+    // correction toward the world origin. A repeated delivery is stale.
+    for time in [1.02, 1.04] {
+        let old = ServerMoveOldInput {
+            old_timestamp: 0.06,
+            old_accel: ark_movement::Vec3::new(0.0, 256.0, 0.0),
+            old_move_flags: CompressedFlags(0),
+        };
+        model.server_move_old(old, time, world_time, &mut prediction, &config, &server.physics);
+        dispatch_to_actor(
+            &mut server, "CharacterMovementComponent", pawn, "ServerMoveOld",
+            vec![PropValue::Float(old.old_timestamp), PropValue::Vector(Vec3::new(0.0, 256.0, 0.0)),
+                 PropValue::Byte(0)], time,
+        );
+        let actual = &server.gameplay.players[&CONN];
+        assert_eq!(actual.prediction, prediction);
+        assert_eq!(actual.movement.location, model.location);
+        assert_eq!(actual.movement.velocity, model.velocity);
+    }
+    server.network.as_mut().unwrap().shutdown();
 }
 
 fn player_guid(server: &BootedServer) -> ark_server_net::server::PostJoinPlayerGuids {
@@ -1186,8 +1266,24 @@ fn tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e() {
         );
     }
 
+    // Concrete dino RPC registrations must not shadow the sprint handler on
+    // PrimalCharacter. A delayed command for a different pawn cannot toggle the rider.
+    for class in ["PrimalDinoCharacter", "Dino_Character_BP_C"] {
+        for running in [true, false] {
+            dispatch_to_actor(
+                &mut server, class, para_guid, "ServerSetRunning", vec![PropValue::Bool(running)], 2.0,
+            );
+            let rider = &server.gameplay.players[&CONN];
+            assert_eq!(rider.mounted_state.as_ref().unwrap().running, running, "{class}");
+            assert!(!rider.is_running);
+        }
+    }
     dispatch_rpc(&mut server, "PrimalDinoCharacter", "ServerClearRider", vec![]);
     assert_eq!(server.gameplay.players[&CONN].mounted_dino, None);
+    dispatch_to_actor(
+        &mut server, "PrimalDinoCharacter", para_guid, "ServerSetRunning", vec![PropValue::Bool(true)], 3.0,
+    );
+    assert!(!server.gameplay.players[&CONN].is_running);
     {
         let net = server.network.as_ref().unwrap();
         let g = net.player_guids[&CONN];

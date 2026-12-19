@@ -264,6 +264,16 @@ describe("server-ledger synthetic classification", () => {
     expect(regs.real.has("ServerShortTimeout")).toBe(true);
   });
 
+  test("tuple and simple route loops keep their names scoped to the registration", () => {
+    const regs = extractRegistrations([
+      'for (name, paired) in [("ServerA", true), ("ServerB", false)] {',
+      '  router.register("Pawn", name, |ctx, args| { log("ServerUnrelated"); Ok(()) }); }',
+      'for name in ["ServerC"] { router.register("Pawn", name, |_ctx, _args| Ok(())); }',
+    ].join("\n"));
+    expect([...regs.real]).toEqual(["ServerA", "ServerB"]);
+    expect([...regs.noop]).toEqual(["ServerC"]);
+  });
+
   test("explicit-other parsing: names, prefixes, contains", () => {
     const ex = parseExplicitOther(SYNTH_NET_BRIDGE);
     expect(ex.names.has("ServerShortTimeout")).toBe(true);
@@ -396,6 +406,9 @@ describe("server-ledger real-repo smoke", () => {
     expect(byName.get("ServerSetSupressAdminIcon")?.classification).toBe("LIVE_WIRED");
     // Layouts-only denominator carries only a handful of non-PDB aliases; PDB
     // denominator (338) hits 0 NOOP_OR_DROPPED.
+    for (const name of ["ServerMove", "ServerMoveDual", "ServerMoveWithRotation", "ServerMoveDualWithRotation"]) {
+      expect(byName.get(name)?.classification).toBe("LIVE_WIRED");
+    }
     expect(ledger.counts.NOOP_OR_DROPPED).toBeLessThanOrEqual(5);
     expect(byName.get("ServerUpdateLevelVisibility")?.classification).toBe("LIVE_WIRED");
     expect(byName.get("ServerStopWeaponFire")?.classification).toBe("LIVE_WIRED");

@@ -2,6 +2,8 @@
 //! verified stock v361.7 `FRepLayout` / `FClassNetCache`, and `RpcRouter`) to the authoritative
 //! server runtime.
 
+mod movement;
+
 use ark_mods_runtime::vfs::MountedMod;
 use ark_movement::math::Vec3 as MoveVec3;
 use ark_movement::server_move::ServerMoveInput;
@@ -42,6 +44,11 @@ pub enum PendingRpc {
         connection_id: u32,
         actor_guid: NetworkGuid,
         input: ServerMoveInput,
+    },
+    ServerMoveOld {
+        connection_id: u32,
+        actor_guid: NetworkGuid,
+        input: ark_movement::ServerMoveOldInput,
     },
     ServerSetRunning {
         connection_id: u32,
@@ -7720,126 +7727,7 @@ fn register_core_ark_net_classes(
 
     // 3. Wire inbound stock movement RPCs on `UCharacterMovementComponent`
     //    (`ServerMove = 8`, `ServerMoveDual = 9`, `ServerMoveOld = 12`).
-    {
-        let q = Arc::clone(&rpc_queue);
-        let st = Arc::clone(&client_rpc_state);
-        udp.net
-            .rpc_router
-            .register("CharacterMovementComponent", "ServerMove", move |ctx, args| {
-                if args.len() < 9 {
-                    return Err(format!("stock ServerMove expected 9 args, got {}", args.len()));
-                }
-                let timestamp = match args[0] { PropValue::Float(v) => v, _ => 0.0 };
-                let in_accel = match args[1] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let client_loc = match args[2] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let compressed_flags = match args[3] { PropValue::Byte(b) => CompressedFlags(b), _ => CompressedFlags(0) };
-                let client_roll = match args[4] { PropValue::Byte(b) => b, _ => 0 };
-                let view = match args[5] { PropValue::UInt32(v) => v, _ => 0 };
-                let client_movement_base = match args[6] {
-                    PropValue::Object(g) if g.is_valid() => Some(u64::from(g.0)),
-                    _ => None,
-                };
-                let client_movement_mode = match args[8] { PropValue::Byte(b) => b, _ => 1 };
-                st.lock()
-                    .unwrap()
-                    .entry(ctx.connection_id)
-                    .or_default()
-                    .server_move_count += 1;
-                q.lock().unwrap().push_back(PendingRpc::ServerMove {
-                    connection_id: ctx.connection_id,
-                    actor_guid: ctx.actor_guid,
-                    input: ServerMoveInput {
-                        timestamp,
-                        in_accel,
-                        client_loc,
-                        compressed_flags,
-                        client_roll,
-                        view,
-                        client_movement_base,
-                        client_movement_mode,
-                    },
-                });
-                Ok(())
-            });
-    }
-
-    {
-        let q = Arc::clone(&rpc_queue);
-        let st = Arc::clone(&client_rpc_state);
-        udp.net
-            .rpc_router
-            .register("CharacterMovementComponent", "ServerMoveDual", move |ctx, args| {
-                if args.len() < 13 {
-                    return Err(format!("stock ServerMoveDual expected 13 args, got {}", args.len()));
-                }
-                let timestamp = match args[4] { PropValue::Float(v) => v, _ => 0.0 };
-                let in_accel = match args[5] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let client_loc = match args[6] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let compressed_flags = match args[7] { PropValue::Byte(b) => CompressedFlags(b), _ => CompressedFlags(0) };
-                let client_roll = match args[8] { PropValue::Byte(b) => b, _ => 0 };
-                let view = match args[9] { PropValue::UInt32(v) => v, _ => 0 };
-                let client_movement_base = match args[10] {
-                    PropValue::Object(g) if g.is_valid() => Some(u64::from(g.0)),
-                    _ => None,
-                };
-                let client_movement_mode = match args[12] { PropValue::Byte(b) => b, _ => 1 };
-                st.lock()
-                    .unwrap()
-                    .entry(ctx.connection_id)
-                    .or_default()
-                    .server_move_dual_count += 1;
-                q.lock().unwrap().push_back(PendingRpc::ServerMove {
-                    connection_id: ctx.connection_id,
-                    actor_guid: ctx.actor_guid,
-                    input: ServerMoveInput {
-                        timestamp,
-                        in_accel,
-                        client_loc,
-                        compressed_flags,
-                        client_roll,
-                        view,
-                        client_movement_base,
-                        client_movement_mode,
-                    },
-                });
-                Ok(())
-            });
-    }
-
-    {
-        let q = Arc::clone(&rpc_queue);
-        let st = Arc::clone(&client_rpc_state);
-        udp.net
-            .rpc_router
-            .register("CharacterMovementComponent", "ServerMoveOld", move |ctx, args| {
-                if args.len() < 3 {
-                    return Err(format!("stock ServerMoveOld expected 3 args, got {}", args.len()));
-                }
-                let timestamp = match args[0] { PropValue::Float(v) => v, _ => 0.0 };
-                let in_accel = match args[1] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let compressed_flags = match args[2] { PropValue::Byte(b) => CompressedFlags(b), _ => CompressedFlags(0) };
-                st.lock()
-                    .unwrap()
-                    .entry(ctx.connection_id)
-                    .or_default()
-                    .server_move_old_count += 1;
-                q.lock().unwrap().push_back(PendingRpc::ServerMove {
-                    connection_id: ctx.connection_id,
-                    actor_guid: ctx.actor_guid,
-                    input: ServerMoveInput {
-                        timestamp,
-                        in_accel,
-                        client_loc: MoveVec3::ZERO,
-                        compressed_flags,
-                        client_roll: 0,
-                        view: 0,
-                        client_movement_base: None,
-                        client_movement_mode: 1,
-                    },
-                });
-                Ok(())
-            });
-    }
+    movement::register(udp, &rpc_queue, &client_rpc_state);
 
     // Stock rotation variants on `UCharacterMovementComponent` (raw-stock-netlayout
     // 851-865 flags, 8943-9028 params): DualOnlyRotation=10, DualWithRotation=11,
@@ -7898,101 +7786,6 @@ fn register_core_ark_net_classes(
         let st = Arc::clone(&client_rpc_state);
         udp.net.rpc_router.register(
             "CharacterMovementComponent",
-            "ServerMoveDualWithRotation",
-            move |ctx, args| {
-                if args.len() < 15 {
-                    return Err(format!(
-                        "stock ServerMoveDualWithRotation expected 15 args, got {}",
-                        args.len()
-                    ));
-                }
-                let timestamp = match args[4] { PropValue::Float(v) => v, _ => 0.0 };
-                let in_accel = match args[5] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let client_loc = match args[6] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let compressed_flags = match args[7] { PropValue::Byte(b) => CompressedFlags(b), _ => CompressedFlags(0) };
-                let client_roll = match args[8] { PropValue::Byte(b) => b, _ => 0 };
-                let view = match args[9] { PropValue::UInt32(v) => v, _ => 0 };
-                let client_movement_base = match args[10] {
-                    PropValue::Object(g) if g.is_valid() => Some(u64::from(g.0)),
-                    _ => None,
-                };
-                let client_movement_mode = match args[12] { PropValue::Byte(b) => b, _ => 1 };
-                let rotation = match args[14] { PropValue::Rotator(r) => Some(r), _ => None };
-                {
-                    let mut map = st.lock().unwrap();
-                    let entry = map.entry(ctx.connection_id).or_default();
-                    entry.server_move_dual_with_rotation_count += 1;
-                    entry.last_client_roll = client_roll;
-                    entry.last_view = view;
-                    entry.camera_pitch_and_yaw = view as i32;
-                    if rotation.is_some() { entry.last_rotation = rotation; }
-                }
-                q.lock().unwrap().push_back(PendingRpc::ServerMove {
-                    connection_id: ctx.connection_id,
-                    actor_guid: ctx.actor_guid,
-                    input: ServerMoveInput {
-                        timestamp,
-                        in_accel,
-                        client_loc,
-                        compressed_flags,
-                        client_roll,
-                        view,
-                        client_movement_base,
-                        client_movement_mode,
-                    },
-                });
-                Ok(())
-            },
-        );
-    }
-
-    {
-        let q = Arc::clone(&rpc_queue);
-        let st = Arc::clone(&client_rpc_state);
-        udp.net.rpc_router.register(
-            "CharacterMovementComponent",
-            "ServerMoveOldWithRotation",
-            move |ctx, args| {
-                if args.len() < 4 {
-                    return Err(format!(
-                        "stock ServerMoveOldWithRotation expected 4 args, got {}",
-                        args.len()
-                    ));
-                }
-                let timestamp = match args[0] { PropValue::Float(v) => v, _ => 0.0 };
-                let in_accel = match args[1] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let compressed_flags = match args[2] { PropValue::Byte(b) => CompressedFlags(b), _ => CompressedFlags(0) };
-                let rotation = match args[3] { PropValue::Rotator(r) => Some(r), _ => None };
-                {
-                    let mut map = st.lock().unwrap();
-                    let entry = map.entry(ctx.connection_id).or_default();
-                    entry.server_move_old_with_rotation_count += 1;
-                    if rotation.is_some() { entry.last_rotation = rotation; }
-                }
-                q.lock().unwrap().push_back(PendingRpc::ServerMove {
-                    connection_id: ctx.connection_id,
-                    actor_guid: ctx.actor_guid,
-                    input: ServerMoveInput {
-                        timestamp,
-                        in_accel,
-                        client_loc: MoveVec3::ZERO,
-                        compressed_flags,
-                        client_roll: 0,
-                        view: 0,
-                        client_movement_base: None,
-                        client_movement_mode: 1,
-                    },
-                });
-                Ok(())
-            },
-        );
-    }
-
-    {
-        let q = Arc::clone(&rpc_queue);
-        let st = Arc::clone(&client_rpc_state);
-        udp.net.rpc_router.register(
-            "CharacterMovementComponent",
             "ServerMoveOnlyRotation",
             move |ctx, args| {
                 if args.len() < 3 {
@@ -8018,59 +7811,6 @@ fn register_core_ark_net_classes(
                     timestamp,
                     client_roll,
                     view,
-                });
-                Ok(())
-            },
-        );
-    }
-
-    {
-        let q = Arc::clone(&rpc_queue);
-        let st = Arc::clone(&client_rpc_state);
-        udp.net.rpc_router.register(
-            "CharacterMovementComponent",
-            "ServerMoveWithRotation",
-            move |ctx, args| {
-                if args.len() < 10 {
-                    return Err(format!(
-                        "stock ServerMoveWithRotation expected 10 args, got {}",
-                        args.len()
-                    ));
-                }
-                let timestamp = match args[0] { PropValue::Float(v) => v, _ => 0.0 };
-                let in_accel = match args[1] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let client_loc = match args[2] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let compressed_flags = match args[3] { PropValue::Byte(b) => CompressedFlags(b), _ => CompressedFlags(0) };
-                let client_roll = match args[4] { PropValue::Byte(b) => b, _ => 0 };
-                let view = match args[5] { PropValue::UInt32(v) => v, _ => 0 };
-                let client_movement_base = match args[6] {
-                    PropValue::Object(g) if g.is_valid() => Some(u64::from(g.0)),
-                    _ => None,
-                };
-                let client_movement_mode = match args[8] { PropValue::Byte(b) => b, _ => 1 };
-                let rotation = match args[9] { PropValue::Rotator(r) => Some(r), _ => None };
-                {
-                    let mut map = st.lock().unwrap();
-                    let entry = map.entry(ctx.connection_id).or_default();
-                    entry.server_move_with_rotation_count += 1;
-                    entry.last_client_roll = client_roll;
-                    entry.last_view = view;
-                    entry.camera_pitch_and_yaw = view as i32;
-                    if rotation.is_some() { entry.last_rotation = rotation; }
-                }
-                q.lock().unwrap().push_back(PendingRpc::ServerMove {
-                    connection_id: ctx.connection_id,
-                    actor_guid: ctx.actor_guid,
-                    input: ServerMoveInput {
-                        timestamp,
-                        in_accel,
-                        client_loc,
-                        compressed_flags,
-                        client_roll,
-                        view,
-                        client_movement_base,
-                        client_movement_mode,
-                    },
                 });
                 Ok(())
             },
@@ -8197,16 +7937,18 @@ fn register_core_ark_net_classes(
     // the possessed pawn — the ridden dino while mounted — so register
     // on the shared `PrimalCharacter` chain head as well as
     // `ShooterCharacter` (router walks superclasses).
-    for running_class in ["ShooterCharacter", "PrimalCharacter"] {
+    for running_class in ["ShooterCharacter", "PrimalCharacter", "PrimalDinoCharacter", "Dino_Character_BP_C"] {
         let q = Arc::clone(&rpc_queue);
         udp.net
             .rpc_router
             .register(running_class, "ServerSetRunning", move |ctx, args| {
-                let running = matches!(args.first(), Some(PropValue::Bool(true)));
+                let [PropValue::Bool(running)] = args else {
+                    return Err("invalid ServerSetRunning input".into());
+                };
                 q.lock().unwrap().push_back(PendingRpc::ServerSetRunning {
                     connection_id: ctx.connection_id,
                     actor_guid: ctx.actor_guid,
-                    running,
+                    running: *running,
                 });
                 Ok(())
             });
@@ -9143,11 +8885,6 @@ fn register_core_ark_net_classes(
                 Ok(())
             },
         );
-        udp.net.rpc_router.register(
-            dino_class,
-            "ServerSetRunning",
-            move |_ctx, _args| Ok(()),
-        );
     }
 
     {
@@ -9863,15 +9600,21 @@ mod tests {
                 .any(|r| matches!(r, PendingRpc::ServerMove { connection_id, .. } if *connection_id == cid)),
             "expected queued ServerMove from CharacterMovementComponent subobject RPC"
         );
-        // ServerMove + DualWithRotation + OldWithRotation + WithRotation queue moves;
-        // the two OnlyRotation RPCs update view state only (no queued move above).
-        assert_eq!(
-            pending
-                .iter()
-                .filter(|r| matches!(r, PendingRpc::ServerMove { connection_id, .. } if *connection_id == cid))
-                .count(),
-            4
-        );
+        let moves: Vec<_> = pending.iter().filter_map(|rpc| match rpc {
+            PendingRpc::ServerMove { connection_id, input, .. } if *connection_id == cid => Some(input),
+            _ => None,
+        }).collect();
+        assert_eq!(moves.len(), 4);
+        let pending_move = moves[1];
+        assert_eq!(pending_move.timestamp, 0.40);
+        assert_eq!(pending_move.in_accel, MoveVec3::new(5.0, 0.0, 0.0));
+        assert_eq!(pending_move.view, 0x1000);
+        assert_eq!(pending_move.client_loc, ark_movement::SKIP_CLIENT_ERROR_CHECK_LOC);
+        assert_eq!(moves[2].timestamp, 0.44);
+        assert_eq!(moves[2].in_accel, MoveVec3::new(10.0, 0.0, 0.0));
+        assert_eq!(moves[2].view, 0x3000);
+        assert!(pending.iter().any(|rpc| matches!(rpc,
+            PendingRpc::ServerMoveOld { input, .. } if input.old_timestamp == 0.30)));
         srv.a2s.stop();
     }
 

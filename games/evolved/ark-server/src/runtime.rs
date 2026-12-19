@@ -3466,12 +3466,31 @@ impl BootedServer {
     }
 
     fn dispatch_pending_rpc(&mut self, rpc: PendingRpc, sim_now: f64) -> Result<(), String> {
+        // Old moves do not include view. Resolve it here, after earlier
+        // queued moves have updated the survivor or mounted pawn.
+        let rpc = match rpc {
+            PendingRpc::ServerMoveOld { connection_id, actor_guid, input } => {
+                let Some(player) = self.gameplay.players.get(&connection_id) else {
+                    return Ok(());
+                };
+                let movement = player.mounted_state.as_ref()
+                    .filter(|_| player.mounted_dino_guid == Some(actor_guid))
+                    .map_or(&player.movement, |state| &state.movement);
+                PendingRpc::ServerMove {
+                    connection_id,
+                    actor_guid,
+                    input: input.into_move(movement.rotation.to_packed_view()),
+                }
+            }
+            other => other,
+        };
         let respawn_pos_if_needed = matches!(rpc, PendingRpc::ServerRequestRespawn { .. })
             .then(|| self.resolve_grounded_spawn_point());
         let Some(ref mut net) = self.network else {
             return Ok(());
         };
         match rpc {
+            PendingRpc::ServerMoveOld { .. } => unreachable!("normalized above"),
             PendingRpc::ServerSetRunning {
                 connection_id,
                 actor_guid,
@@ -3479,12 +3498,15 @@ impl BootedServer {
             } => {
                 // Stock lands sprint on the possessed pawn: the ridden
                 // dino while mounted, the survivor otherwise.
-                let on_mounted_dino = self
-                    .gameplay
-                    .players
-                    .get(&connection_id)
-                    .and_then(|p| p.mounted_dino_guid)
-                    .is_some_and(|g| g == actor_guid);
+                let Some(player) = self.gameplay.players.get(&connection_id) else {
+                    return Ok(());
+                };
+                let on_mounted_dino = player.mounted_dino_guid == Some(actor_guid);
+                if !on_mounted_dino && (player.mounted_dino_guid.is_some()
+                    || !net.player_guids.get(&connection_id).is_some_and(|g| g.character == actor_guid))
+                {
+                    return Ok(());
+                }
                 self.gameplay.set_mounted_running(connection_id, on_mounted_dino, running);
             }
             PendingRpc::ServerMoveOnlyRotation {
