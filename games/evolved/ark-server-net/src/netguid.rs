@@ -223,6 +223,13 @@ pub struct PackageMapClient {
     pending_bunch_exports: Vec<NetworkGuid>,
     /// GUIDs exported in each sent `packet_id`, awaiting ACK or NAK.
     in_flight: HashMap<i32, Vec<NetworkGuid>>,
+    /// Per-archetype `UPrimalItem::bUseItemStats` hints for passive `FItemNetInfo`
+    /// decode (`ItemNetInfo::read_net_serialize`): the wire carries no presence bit
+    /// for the eight stat values, so the generic property/RPC reader decides from
+    /// the archetype GUID it just read. Populated by the caller (lead) from exported
+    /// paths resolved against cooked CDOs; absence means `false` (legacy behavior).
+    /// Instance state only — never shared between package maps.
+    item_stats_hints: HashMap<NetworkGuid, bool>,
 }
 
 impl PackageMapClient {
@@ -241,6 +248,19 @@ impl PackageMapClient {
     /// Marks `guid` as already known to the peer (e.g. via `NMT_NetGUIDAssign`).
     pub fn mark_acked(&mut self, guid: NetworkGuid) {
         self.acked_guids.insert(guid);
+    }
+
+    /// Records whether items whose archetype is `guid` carry the eight
+    /// `UPrimalItem::bUseItemStats` stat values on the wire. The generic
+    /// `FItemNetInfo` reader (`read_prop_value`) consults this hint after
+    /// reading the archetype GUID; an unset GUID defaults to `false`.
+    pub fn set_item_stats_hint(&mut self, guid: NetworkGuid, use_stats: bool) {
+        self.item_stats_hints.insert(guid, use_stats);
+    }
+
+    /// The `bUseItemStats` hint recorded for `guid`, if any.
+    pub(crate) fn item_stats_hint(&self, guid: NetworkGuid) -> Option<bool> {
+        self.item_stats_hints.get(&guid).copied()
     }
 
     /// Takes the GUIDs exported while writing the current bunch (returns true if any were exported).

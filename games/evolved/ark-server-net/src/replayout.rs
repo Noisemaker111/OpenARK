@@ -319,6 +319,7 @@ impl ItemNetInfo {
     }
 
     /// Deserializes a subset of `FItemNetInfo` (for unit/roundtrip verification).
+    /// The explicit `use_item_stats` always wins over any hint recorded on `pm`.
     pub fn read_net_serialize(
         r: &mut BitReader<'_>,
         pm: &mut PackageMapClient,
@@ -329,13 +330,40 @@ impl ItemNetInfo {
 
     /// Deserializes `FItemNetInfo` with the CDO's `default_durability` matching
     /// `FItemNetInfo::NetSerialize` (`0x1408ac424`).
+    /// The explicit `use_item_stats` always wins over any hint recorded on `pm`.
     pub fn read_net_serialize_with_default(
         r: &mut BitReader<'_>,
         pm: &mut PackageMapClient,
         use_item_stats: bool,
         default_durability: f32,
     ) -> Result<Self, String> {
+        Self::read_net_serialize_inner(r, pm, Some(use_item_stats), default_durability)
+    }
+
+    /// Deserializes `FItemNetInfo` deciding the eight-stat block from the hint
+    /// recorded on `pm` for the archetype GUID just read
+    /// ([`PackageMapClient::set_item_stats_hint`]); no hint means no stat block.
+    /// This is the passive path used by generic property/RPC decoding.
+    pub fn read_net_serialize_with_hint(
+        r: &mut BitReader<'_>,
+        pm: &mut PackageMapClient,
+    ) -> Result<Self, String> {
+        Self::read_net_serialize_inner(r, pm, None, 0.0)
+    }
+
+    fn read_net_serialize_inner(
+        r: &mut BitReader<'_>,
+        pm: &mut PackageMapClient,
+        use_item_stats: Option<bool>,
+        default_durability: f32,
+    ) -> Result<Self, String> {
         let item_archetype = pm.read_object_ref(r)?;
+        // The stat block has no presence bit: stock gates it on the archetype
+        // CDO's `bUseItemStats`. Explicit callers pass `Some(..)`; the passive
+        // generic reader passes `None` and falls back to the per-package-map
+        // hint keyed by the archetype GUID read above (unset = `false`).
+        let use_item_stats =
+            use_item_stats.unwrap_or_else(|| pm.item_stats_hint(item_archetype).unwrap_or(false));
         let item_id1 = r.read_u32()?;
         let item_id2 = r.read_u32()?;
         let item_quantity = read_default_pack_u32(r, 0)?;
@@ -822,7 +850,14 @@ pub fn read_prop_value(
         PropType::UniqueNetId => PropValue::UniqueNetId(r.read_unique_net_id()?),
         PropType::NetworkGuid => PropValue::NetworkGuid(NetworkGuid(r.read_u32()?)),
         PropType::ItemNetInfo => {
-            PropValue::ItemNetInfo(Box::new(ItemNetInfo::read_net_serialize(r, pm, false)?))
+            // Passive decode: the eight-stat block is gated by the archetype
+            // CDO's `bUseItemStats`, which the wire does not carry. Consult the
+            // hint recorded on this package map for the archetype GUID read
+            // inside `read_net_serialize_with_hint` (unset = no stat block, the
+            // previous behavior). Hardcoding `false` here desynced every
+            // stat-bearing item (e.g. MetalPick read 200 bits instead of 238,
+            // inventing handle 56 from the stat bytes instead of handle 19).
+            PropValue::ItemNetInfo(Box::new(ItemNetInfo::read_net_serialize_with_hint(r, pm)?))
         }
         PropType::Struct { name, fields } => {
             if fields.is_empty() {
@@ -2170,6 +2205,137 @@ mod tests {
         assert!(r4.at_end(), "exact bit consumption for broken Apprentice ItemNetInfo");
         assert_eq!(decoded_ghillie.durability, 0.0);
         assert_eq!(decoded_ghillie.item_quality_index, 2);
+    }
+
+    #[test]
+    fn generic_item_net_info_decode_uses_per_package_map_stats_hint() {
+        // Passive (generic property/RPC) decoding must consume the eight-stat
+        // block exactly when the archetype's hint says so, leaving the following
+        // field bit-aligned; hints are per-`PackageMapClient` instance state.
+        let mut cache = NetGuidCache::new();
+        let (_, stone_cls, _) = cache.register_class_and_archetype(
+            "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Stone",
+            "PrimalItemResource_Stone_C",
+            crate::bitstream::Guid::ZERO,
+        );
+        let (_, pick_cls, _) = cache.register_class_and_archetype(
+            "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponMetalPick",
+            "PrimalItem_WeaponMetalPick_C",
+            crate::bitstream::Guid::ZERO,
+        );
+        let stat_values = [100u16, 7, 0, 65535, 1, 0, 0, 42];
+        let pick = ItemNetInfo {
+            item_archetype: pick_cls,
+            item_id1: 2002,
+            item_id2: 1,
+            item_quantity: 1,
+            slot_index: 0,
+            creation_time: 42.5,
+            durability: 40.0,
+            default_durability: 40.0,
+            use_item_stats: true,
+            item_stat_values: stat_values,
+            ..ItemNetInfo::default()
+        };
+        let stone = ItemNetInfo {
+            item_archetype: stone_cls,
+            item_id1: 2001,
+            item_id2: 1,
+            item_quantity: 25,
+            slot_index: -1,
+            creation_time: 42.5,
+            use_item_stats: false,
+            ..ItemNetInfo::default()
+        };
+        const SENTINEL: u32 = 0x1234_5678;
+
+        // Wire bytes: ItemNetInfo value immediately followed by a UInt32 field,
+        // written through the generic writer for both items.
+        let encode = |item: &ItemNetInfo| {
+            let mut spm = PackageMapClient::new();
+            let mut w = BitWriter::new();
+            write_prop_value(&mut w, &PropType::ItemNetInfo, &PropValue::ItemNetInfo(Box::new(item.clone())), &mut spm, &cache).unwrap();
+            write_prop_value(&mut w, &PropType::UInt32, &PropValue::UInt32(SENTINEL), &mut spm, &cache).unwrap();
+            (w.as_bytes().to_vec(), w.num_bits())
+        };
+
+        let decode_pair = |bytes: &[u8], bits: usize, pm: &mut PackageMapClient| {
+            let mut client_cache = NetGuidCache::new();
+            let mut r = BitReader::new(bytes, bits).unwrap();
+            let item = read_prop_value(&mut r, &PropType::ItemNetInfo, pm, &mut client_cache).unwrap();
+            let next = read_prop_value(&mut r, &PropType::UInt32, pm, &mut client_cache).unwrap();
+            (item, next, r.at_end())
+        };
+
+        // Stats ON: hint recorded for the pick archetype -> stat block consumed,
+        // following field intact, reader exactly at end.
+        let (pick_bytes, pick_bits) = encode(&pick);
+        let mut hinted_pm = PackageMapClient::new();
+        hinted_pm.set_item_stats_hint(pick_cls, true);
+        hinted_pm.set_item_stats_hint(stone_cls, false);
+        let (decoded, next, at_end) = decode_pair(&pick_bytes, pick_bits, &mut hinted_pm);
+        assert!(at_end, "hinted stats-on decode must consume exactly the written bits");
+        assert_eq!(next, PropValue::UInt32(SENTINEL), "field after stats-on item must stay aligned");
+        let PropValue::ItemNetInfo(decoded_pick) = &decoded else { panic!("expected ItemNetInfo") };
+        assert_eq!(decoded_pick.item_archetype, pick_cls);
+        assert!(decoded_pick.use_item_stats);
+        assert_eq!(decoded_pick.item_stat_values, stat_values);
+
+        // Stats OFF: hinted `false` for the resource archetype -> no stat block,
+        // following field intact.
+        let (stone_bytes, stone_bits) = encode(&stone);
+        let (decoded, next, at_end) = decode_pair(&stone_bytes, stone_bits, &mut hinted_pm);
+        assert!(at_end, "hinted stats-off decode must consume exactly the written bits");
+        assert_eq!(next, PropValue::UInt32(SENTINEL), "field after stats-off item must stay aligned");
+        let PropValue::ItemNetInfo(decoded_stone) = &decoded else { panic!("expected ItemNetInfo") };
+        assert_eq!(decoded_stone.item_archetype, stone_cls);
+        assert!(!decoded_stone.use_item_stats);
+        assert_eq!(decoded_stone.item_stat_values, [0; 8]);
+
+        // Independent package maps: a fresh map without the hint must not inherit
+        // it — the pick then decodes stats-off (legacy behavior), proving the
+        // hint is instance state, not a global.
+        let mut bare_pm = PackageMapClient::new();
+        let mut client_cache = NetGuidCache::new();
+        let mut r = BitReader::new(&pick_bytes, pick_bits).unwrap();
+        let decoded = read_prop_value(&mut r, &PropType::ItemNetInfo, &mut bare_pm, &mut client_cache).unwrap();
+        let PropValue::ItemNetInfo(decoded_pick) = &decoded else { panic!("expected ItemNetInfo") };
+        assert!(!decoded_pick.use_item_stats, "unhinted package map must default to stats-off");
+        assert_eq!(decoded_pick.item_stat_values, [0; 8]);
+
+        // Explicit read API preserved and wins over the hint: forcing `false`
+        // on the hinted map still skips the stat block.
+        let mut r = BitReader::new(&pick_bytes, pick_bits).unwrap();
+        let explicit = ItemNetInfo::read_net_serialize(&mut r, &mut hinted_pm, false).unwrap();
+        assert!(!explicit.use_item_stats);
+        assert_eq!(explicit.item_stat_values, [0; 8]);
+
+        // Property path: the same item travels a RepLayout delta
+        // (`receive_properties` -> `read_prop_value`) with a following Int32
+        // property; both must land intact on the hinted map.
+        let mut b = RepLayout::builder("PrimalInventoryComponent");
+        b.add("MyItemInfo", PropType::ItemNetInfo, LifetimeCondition::None, None);
+        b.add("NextField", PropType::Int32, LifetimeCondition::None, None);
+        let layout = b.build();
+        let live = vec![
+            PropValue::ItemNetInfo(Box::new(pick.clone())),
+            PropValue::Int32(424242),
+        ];
+        let mut shadow = RepState::new(&layout);
+        let mut spm = PackageMapClient::new();
+        let mut w = BitWriter::new();
+        layout
+            .send_properties(&mut w, &live, &mut shadow, ReplicationFlags::default(), &mut spm, &cache)
+            .unwrap();
+        let mut r = BitReader::new(w.as_bytes(), w.num_bits()).unwrap();
+        let mut target = layout.default_values();
+        let mut recv_cache = NetGuidCache::new();
+        layout.receive_properties(&mut r, &mut target, &mut hinted_pm, &mut recv_cache).unwrap();
+        assert!(r.at_end(), "property-path decode must consume exactly the written bits");
+        assert_eq!(target[1], PropValue::Int32(424242), "property after the item must stay aligned");
+        let PropValue::ItemNetInfo(recv_pick) = &target[0] else { panic!("expected ItemNetInfo property") };
+        assert_eq!(recv_pick.item_stat_values, stat_values);
+        assert_eq!(recv_pick.item_archetype, pick_cls);
     }
 
     #[test]
