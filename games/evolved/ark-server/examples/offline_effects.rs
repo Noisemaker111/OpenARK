@@ -50,19 +50,26 @@ fn main() -> Result<(), String> {
         config.config_dir = Some(save.parent().unwrap().join("config"));
         config.save_out = Some(save.with_file_name("out.ark"));
     }
+    let mut supplement = None;
     if inventory {
         config.config_dir = Some(save.with_file_name("config"));
         config.save_out = Some(save.with_file_name("out.ark"));
         config.content_dir = std::env::args_os().nth(2).map(std::path::PathBuf::from);
-        config.active_mods = std::env::args()
-            .skip(3)
+        let mut args = std::env::args().skip(3).peekable();
+        if args.peek().is_some_and(|s| s == "--supplement") {
+            args.next();
+            let root = std::path::PathBuf::from(args.next().ok_or("missing supplement root")?);
+            inventory::validate_supplement(config.content_dir.as_deref().ok_or("missing Content")?, &root)?;
+            supplement = Some(root);
+        }
+        config.active_mods = args
             .map(|v| v.parse().map_err(|_| "invalid mod ID"))
             .collect::<Result<_, _>>()?;
     }
     config.game_port = 0;
     config.query_port = 0;
     config.rcon_enabled = false;
-    let mut server = BootedServer::boot(config)?;
+    let mut server = BootedServer::boot_with_cdo_supplement(config, supplement)?;
     if inventory {
         for e in server.diag.events() {
             if let ark_native_diag::boot_diag::DiagPayload::Phase(phase) = &e.payload {

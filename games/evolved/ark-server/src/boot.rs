@@ -90,7 +90,13 @@ pub struct BootedServer {
 impl BootedServer {
     /// Executes the full 8-phase structured server boot sequence (with optional `--standby-dir` gate
     /// parking between Phase 7 and Phase 8 so live ports are bound only after `go`).
-    pub fn boot(mut launch: LaunchConfig) -> Result<Self, String> {
+    pub fn boot(launch: LaunchConfig) -> Result<Self, String> {
+        Self::boot_with_cdo_supplement(launch, None)
+    }
+
+    /// Additional cooked base packages for an incomplete streamed install.
+    /// Use the same class resolution during hydration and network encoding.
+    pub fn boot_with_cdo_supplement(mut launch: LaunchConfig, supplement: Option<PathBuf>) -> Result<Self, String> {
         let boot_started = Instant::now();
         let build_sha = option_env!("OPENARK_BUILD_SHA").unwrap_or("dev");
 
@@ -405,6 +411,7 @@ impl BootedServer {
                     .content_dir
                     .clone()
                     .into_iter()
+                    .chain(supplement.iter().cloned())
                     .collect();
                 let mod_roots: Vec<PathBuf> = launch
                     .content_dir
@@ -788,6 +795,9 @@ impl BootedServer {
         // exact cooked CDO `bUseItemStats` even on unmodded servers.
         if let Some(content_dir) = launch.content_dir.clone() {
             network.set_item_cdo_content_dir(content_dir);
+        }
+        if let Some(root) = supplement {
+            network.set_item_cdo_content_dir(root);
         }
         network.live.dinos.cluster_dir = launch.cluster_dir.clone();
         network.live.dinos.map_profile =

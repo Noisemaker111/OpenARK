@@ -3,8 +3,10 @@
 //! server runtime.
 
 mod inventory;
+pub(crate) use inventory::order_snapshot;
 mod movement;
 mod package_index;
+pub use package_index::visit_package_index;
 
 use ark_mods_runtime::vfs::MountedMod;
 use ark_movement::math::Vec3 as MoveVec3;
@@ -5211,12 +5213,10 @@ impl NetworkRuntime {
             // Stock `FItemNetInfo::SlotIndex` is 1-based on the wire (`1..=10` for hotbar slots
             // `0..=9`, `0` for non-hotbar bag items).
             slot_index: slot_index.map(|s| i32::from(s) + 1).unwrap_or(0),
-            // Stock sends the item's own CreationTime, never the send-time
-            // clock: saved items carry the hydrated value verbatim
-            // (Some(0.0) when delta-omitted in the save, matching stock's
-            // 0.0 for those items). Only never-hydrated runtime items fall
-            // back to the caller-supplied creation moment (`world_time`),
-            // which those callers pass at creation/send of a fresh item.
+            // UPrimalItem::GetItemNetInfo (0x7a7507) only writes this for
+            // bUsesCreationTime or positive SpoilingTime. FItemNetInfo's
+            // constructor (0x1dcbb0) leaves this slot untouched. Preserve
+            // the saved value and keep unexplained wire differences visible.
             creation_time: item.creation_time.filter(|v| v.is_finite()).unwrap_or(world_time),
             custom_item_name: item.custom_name.clone(),
             custom_item_description: String::new(),
@@ -9994,8 +9994,7 @@ mod tests {
     fn item_net_info_creation_time_preserves_saved_value_not_send_clock() {
         // Stock-compare run-GyPPd6: 318 shared ClientAddActorItem ids differed
         // only in creation_time because we sent the send-time world clock.
-        // Saved CreationTime must go on the wire verbatim (Some(0.0) for
-        // delta-omitted items, exactly like stock); only never-hydrated
+        // Keep the item's value (Some(0.0) for a missing property). Only new
         // runtime items may use the caller-supplied creation moment.
         let mut srv = NetworkRuntime::bind(
             "127.0.0.1",

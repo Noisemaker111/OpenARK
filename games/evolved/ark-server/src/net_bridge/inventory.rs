@@ -1,7 +1,45 @@
 //! A controller has one reliable stream. Keep each inventory response together,
 //! including learned recipes, even when it spans many replication ticks.
 use super::{ItemNetInfo, NetworkGuid, NetworkRuntime, PropValue};
-use std::collections::VecDeque;
+use ark_world::{ObjectId, SavedObjRef, World};
+use std::collections::{HashMap, VecDeque};
+
+// UPrimalInventoryComponent::ServerRequestItems (Windows 0x75ea9c,
+// 0x75ebee) walks EquippedItems or InventoryItems, including engrams
+// interleaved with bag items. Save object indices are not inventory slots.
+pub(crate) fn order_snapshot(world: &World, owner: ObjectId, equipped: bool, items: &mut [ItemNetInfo]) {
+    if items.len() < 2 {
+        return;
+    }
+    let property = if equipped { "EquippedItems" } else { "InventoryItems" };
+    let store = world.objects();
+    let Some(refs) = store.get_obj_ref_array(owner, world.names(), property) else { return };
+    let ids = refs.into_iter().filter_map(|r| {
+        let SavedObjRef::Index(idx) = r else { return None };
+        let id = store.resolve_save_index(idx)?;
+        store.get_item_net_id(id, world.names())
+    });
+    order_current_items(items, ids);
+}
+
+fn order_current_items(items: &mut [ItemNetInfo], saved: impl Iterator<Item = (u32, u32)>) {
+    // The live inventory decides membership. Deleted entries stay absent and
+    // newly acquired items keep their insertion order after surviving entries.
+    let mut rank = HashMap::new();
+    for (i, id) in saved.enumerate() {
+        rank.entry(id).or_insert(i);
+    }
+    items.sort_by_key(|it| rank.get(&(it.item_id1, it.item_id2)).copied().unwrap_or(usize::MAX));
+}
+
+#[test]
+fn snapshot_preserves_interleaved_recipes_without_restoring_removed_items() {
+    let mut items = [5, 7, 6, 3, 2].map(|id| ItemNetInfo {
+        item_id1: 42, item_id2: id, is_engram: id <= 3, ..Default::default()
+    });
+    order_current_items(&mut items, [3, 4, 5, 2, 3].into_iter().map(|id| (42, id)));
+    assert_eq!(items.map(|it| it.item_id2), [3, 5, 2, 7, 6]);
+}
 
 pub(crate) struct Snapshot {
     inventory: NetworkGuid,

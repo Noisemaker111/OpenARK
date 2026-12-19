@@ -63,3 +63,22 @@ test("an independently recovered prefix proves identity but never full fields", 
   expect(result.status).toBe("incomplete");
   expect(compareInventory(partial,output.replace("time: 1.0","time: 2.0")).byField).toEqual({creation_time:1});
 });
+
+test("order uses original message positions, including recovered headers and gaps", () => {
+  const second = {...item,args:{...item.args,ItemInfo:String(item.args.ItemInfo).replace("id1: 4","id1: 7")}};
+  const pair = (...items: unknown[]) => [...received.slice(0,3), ...items, end(false)];
+  const send = (...items: unknown[]) => replay(pair(...items)).replace("0 0 1","0 0 "+items.length);
+  const source = ref(pair(second,item));
+  expect(compareInventory(source,send(second,item)).status).toBe("observed-match");
+  const reversed = compareInventory(source,send(item,second));
+  expect(reversed.status).toBe("different");
+  expect(reversed.order[1].firstDifference).toEqual({index:0,expected:"7 5",actual:"4 5"});
+  const missing = compareInventory(source,send(item));
+  expect(missing.missing).toHaveLength(1);
+  expect(missing.order[1]).toMatchObject({compared:1,firstDifference:null});
+  const partial = ref(pair({dir:"S2C",kind:"raw_undecoded",guid:2,
+    bytes:61,hex:"7a",error:"ItemNetInfo frame mismatch"},item));
+  attachPrefixes(partial,["84 7 5 2 0 3 1.0"]);
+  expect(compareInventory(partial,send(second,item)).order[1].firstDifference).toBeNull();
+  expect(compareInventory(partial,send(item,second)).order[1].firstDifference?.index).toBe(0);
+});

@@ -2,6 +2,51 @@
 //! controller. The original inventory response never reaches the server.
 use super::{BootedServer, DecodedRpc, NetworkGuid, PLAYER, PropValue, RpcContext, RpcDirection};
 use std::io::{self, BufRead};
+use std::path::Path;
+
+/// Tiny may have a mod but not its parent blueprint. Only admit missing base
+/// packages from the installed game's index. Never replace a mounted package.
+pub fn validate_supplement(content: &Path, root: &Path) -> Result<(), String> {
+    let index = content.parent().and_then(Path::parent).ok_or("missing game root")?.join("PackageInfo.bin");
+    let mut packages = std::collections::HashMap::new();
+    let mut dirs = vec![root.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let ty = entry.file_type().map_err(|e| e.to_string())?;
+            let file = entry.path();
+            if ty.is_dir() {
+                dirs.push(file);
+                continue;
+            }
+            let rel = file.strip_prefix(root).map_err(|e| e.to_string())?;
+            if !ty.is_file() || !file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("uasset"))
+                || content.join(rel).exists() {
+                return Err("supplement must contain only missing cooked assets".into());
+            }
+            let path = format!("/GAME/{}", rel.with_extension("").to_string_lossy().replace('\\', "/").to_ascii_uppercase());
+            let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
+            let guid = ark_package::Package::read(&bytes)?.summary.guid;
+            if guid == [0; 16] || packages.insert(path, guid).is_some() {
+                return Err("invalid or duplicate supplement package".into());
+            }
+        }
+    }
+    if packages.is_empty() {
+        return Err("empty package supplement".into());
+    }
+    let bytes = std::fs::read(index).map_err(|e| e.to_string())?;
+    ark_server::net_bridge::visit_package_index(&bytes, |name, guid| {
+        if packages.get(name) == Some(&guid) {
+            packages.remove(name);
+            println!("package {name} {guid:02x?}");
+        }
+    })?;
+    if !packages.is_empty() {
+        return Err("package path or GUID does not match installed game".into());
+    }
+    Ok(())
+}
 
 pub fn prepare(server: &mut BootedServer) -> Result<u64, String> {
     let profiles = &server.gameplay.profiles;
@@ -32,6 +77,11 @@ pub fn replay(
 ) -> Result<(), String> {
     let g = server.network.as_ref().unwrap().player_guids[&PLAYER];
     let p = &server.gameplay.players[&PLAYER];
+    let dispatch = server.network.as_ref().unwrap().live.inventories.get(&PLAYER)
+        .ok_or("missing restored inventory for item commands")?;
+    if dispatch.inv.items != p.inventory.items || dispatch.inv.equipped != p.inventory.equipped {
+        return Err("restored command and snapshot inventories disagree".into());
+    }
     println!(
         "inventory {} {} {} {} {}",
         g.player_controller.0,
