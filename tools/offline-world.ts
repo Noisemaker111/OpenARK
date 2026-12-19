@@ -140,6 +140,7 @@ function identity(a:Actor, structureClasses:Set<string>) {
 
 function group(actors:Actor[], structureClasses:Set<string>) {
   const keyed = new Map<string,Actor[]>(), unkeyed:Actor[] = [];
+  const reopens:Actor[] = [];
   for (const a of actors) {
     const key = identity(a,structureClasses);
     if (!key) { unkeyed.push(a); continue; }
@@ -147,7 +148,35 @@ function group(actors:Actor[], structureClasses:Set<string>) {
     group.push(a);
     keyed.set(key,group);
   }
-  return {keyed,unkeyed};
+  for (const [key,rows] of keyed) {
+    // A returning creature can reopen its channel after leaving view.
+    // Keep the first observation intact. Never fill in fields from later play.
+    if (key.startsWith("dino:") && rows.length > 1 && rows.every((a,i) =>
+      a.guid === rows[0].guid && a.fields.$class === rows[0].fields.$class &&
+      !a.conflicts.length && (!i || a.ms > rows[i-1].ms))) {
+      reopens.push(...rows.splice(1));
+    }
+  }
+  return {keyed,unkeyed,reopens};
+}
+
+// APrimalStructureBed saves its spawn point across sessions. Only refine
+// overlapping sites when every observation has a unique, readable BedID.
+function splitBedSites(stock:Map<string,Actor[]>, rust:Map<string,Actor[]>) {
+  for (const key of new Set([...stock.keys(),...rust.keys()])) {
+    if (!key.startsWith("structure:")) continue;
+    const sides = [stock,rust].map(side => side.get(key) ?? []);
+    if (!sides.some(rows => rows.length > 1)) continue;
+    if (!sides.every(rows => rows.every(a => {
+      const id = a.fields.BedID;
+      return !a.conflicts.length && typeof id === "number" && Number.isInteger(id) && id > 0 && id <= 0x7fffffff;
+    }) && new Set(rows.map(a => a.fields.BedID)).size === rows.length)) continue;
+    for (const side of [stock,rust]) {
+      const rows = side.get(key) ?? [];
+      side.delete(key);
+      for (const row of rows) side.set(key+"#bed:"+row.fields.BedID,[row]);
+    }
+  }
 }
 
 // Feed only spawn-time structure observations into the shared link
@@ -208,6 +237,7 @@ export function compareWorld(ref:ReturnType<typeof worldReference>, output:strin
       structures.add(fields.$class);
   }
   const a = group(stock.actors,structures), b = group(rust.actors,structures);
+  splitBedSites(a.keyed,b.keyed);
   const stockOnly:Actor[] = [], rustOnly:Actor[] = [], ambiguous = [], pairs = [];
   const byKind:Record<string,number> = {}, byField:Record<string,Record<string,number>> = Object.create(null);
   for (const key of new Set([...a.keyed.keys(),...b.keyed.keys()])) {
@@ -232,11 +262,12 @@ export function compareWorld(ref:ReturnType<typeof worldReference>, output:strin
     scope:"Spawn-time fields only. The original includes later spawns after other inputs. Rust advances packet time only. Save time, settings, build, assets and input timing are unverified. Raw structure IDs are local. See structureSites for resolved links.",
     stock:coverage(stock),rust:{...coverage(rust),frames:Number(frames),nearby:nearby.length,
       notObserved:nearby.filter(guid => !sent.has(guid))},
+    reopens:{stock:a.reopens,rust:b.reopens},
     unkeyed:{stock:a.unkeyed,rust:b.unkeyed},ambiguous,stockOnly,rustOnly,byKind,byField,pairs,
     structureSites:compareStructureSites(structureRows(a.keyed),structureRows(b.keyed))};
 }
 
-export function offlineWorld(args:string[]) {
+export function offlineWorld(args:string[], onReport?: (file:string) => void) {
   const begin = performance.now();
   const {text,fixture} = restoreInputs(args,"world");
   const ref = worldReference(text);
@@ -246,6 +277,7 @@ export function offlineWorld(args:string[]) {
   const result = compareWorld(ref,output);
   const totalMs = performance.now()-begin;
   writeFileSync(join(dir,"report.json"),JSON.stringify({totalMs,packages,...evidence,...result},null,2)+"\n");
+  onReport?.(join(dir,"report.json"));
   console.log(result.status,result.pairs.length,"unique pairs",result.byKind);
   console.log("Stock only",result.stockOnly.length,"Rust only",result.rustOnly.length,"ambiguous groups",result.ambiguous.length,
     "without identity",result.unkeyed.stock.length,result.unkeyed.rust.length,"undecoded",result.stock.undecoded.length,result.rust.undecoded.length);
