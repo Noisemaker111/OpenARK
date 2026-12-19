@@ -1,5 +1,7 @@
 // Recorded stock vs Rust. Raw captures are decoded by the same build before comparison.
 // A packet replay can fail at a session challenge. Never infer playability from sent input.
+import { replayClock } from "./replay-clock.ts";
+import { replayObservations } from "./replay-observations.ts";
 import { ReplicationCoverage, pairedCoverage, exportedLevelPath } from "./replication-coverage.ts";
 import { compareStructureSites } from "./structure-evidence.ts";
 import { statSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -271,7 +273,17 @@ export function serverReceipt(text:string, sent:Trace) {
     complete: peers.size === 1 && routed === sent.inputs.length && matched === sent.inputs.length && matched === received.length };
 }
 
-type Report = ReturnType<typeof compareEvidence> & { clockShifts?:ReturnType<typeof parseClockShifts>; structureSites?: ReturnType<typeof compareStructureSites>; cloneFixture?: LoopState["fixture"]; comparison?: "stock-vs-stock" | "stock-vs-rust"; receipt?: ReturnType<typeof serverReceipt>; itemEvidence?:Record<string,number> };
+// Name-based timing is diagnostic only. Actor histories stop counting aligned
+// inputs at the first semantic mismatch, even when RPC names still agree.
+export function alignmentEvidence(stock:string, rust:string, limit:number) {
+  const events = (text:string) => text.split("\n").filter(line=>line.trim()).map(line=>JSON.parse(line));
+  const a = events(stock), b = events(rust);
+  const clock = replayClock(a,b);
+  const observations = replayObservations(a,b,{stableOnly:true,inputLimit:limit});
+  return {clock, observations};
+}
+
+type Report = ReturnType<typeof compareEvidence> & { alignment?:ReturnType<typeof alignmentEvidence>; clockShifts?:ReturnType<typeof parseClockShifts>; structureSites?: ReturnType<typeof compareStructureSites>; cloneFixture?: LoopState["fixture"]; comparison?: "stock-vs-stock" | "stock-vs-rust"; receipt?: ReturnType<typeof serverReceipt>; itemEvidence?:Record<string,number> };
 
 /** Preserve multiplicity. Changes on two actors can cancel out in a count by name. */
 export function reviewEvidence(current: Report, baseline?: Report, focus = "") {
@@ -318,7 +330,7 @@ export function reviewEvidence(current: Report, baseline?: Report, focus = "") {
   const matches = (s:string) => s.toLowerCase().includes(focus.toLowerCase());
   return { comparison:current.comparison ?? "stock-vs-rust", startup:[current.stock.startup,current.rust.startup],
     status: gaps.length ? "inconclusive" : current.status, gaps, prefix: current.matchingPrefix,
-    replication: current.replication, clockShifts:current.clockShifts,
+    replication: current.replication, alignment:current.alignment, clockShifts:current.clockShifts,
     itemEvidence: current.itemEvidence,
     structureSites: current.structureSites,
     structureLinks: current.structureSites?.slots ?? structureLinkEvidence(current.differences),
@@ -348,11 +360,19 @@ function review(args: string[]) {
     if (digest(dir) !== digest(against)) throw Error("Stock evidence differs. Re-decode both runs against the same capture.");
   }
   const report = read(dir), prior = against ? read(against) : undefined;
+  if (!report.alignment) {
+    const decoded = (side:string) => readFileSync(resolve(root,dir,side+".decoded.jsonl"),"utf8");
+    report.alignment = alignmentEvidence(decoded("stock"),decoded(report.comparison==="stock-vs-stock"?"stock-repeat":"rust"),report.matchingPrefix);
+  }
   if (prior && (report.comparison ?? "stock-vs-rust") !== (prior.comparison ?? "stock-vs-rust"))
     throw Error("Cannot compare a stock repeat to a Rust regression run");
   const r = reviewEvidence(report, prior, focus);
   if (json) console.log(JSON.stringify(r));
   else {
+    const {clock,observations} = report.alignment;
+    console.log("RPC timing (name pairs, ms)",clock.timing.stockDurationMs,clock.timing.rustDurationMs,
+      "largest increase",clock.timing.largestIncrease);
+    console.log("Stable actor pairs",observations.pairing.paired,observations.appearance,observations.coverage);
     console.log(r.comparison, r.status, r.prefix, "matching requests,", r.total, "differences,", r.histories, "field histories");
     for (const gap of r.gaps) console.log(" ",gap);
     for (const [side,errors] of Object.entries(r.errors)) {
@@ -595,8 +615,10 @@ function compareRun(buildMs:number, stockPath:string, candidate:string | undefin
     console.log("Before requests diverged:", count, "matching requests,", before.divergences.length, "semantic differences");
   }
   console.log("Decoded requests", rust.trace.inputs.length, "of", stock.trace.inputs.length, "matching prefix", result.matchingPrefix);
-  const structureSites = compareStructureSites(readFileSync(stock.path,"utf8"),readFileSync(rust.path,"utf8"));
-  writeFileSync(join(dir, "report.json"), JSON.stringify({ ...result, structureSites, comparison, clockShifts, cloneFixture, reference, captureHashes, fixtures:repeat?.manifests, receipt, commonInputDiff, itemEvidence:diff.itemEvidence, timesMs: times }, null, 2));
+  const a = readFileSync(stock.path,"utf8"), b = readFileSync(rust.path,"utf8");
+  const structureSites = compareStructureSites(a,b);
+  const alignment = alignmentEvidence(a,b,result.matchingPrefix);
+  writeFileSync(join(dir, "report.json"), JSON.stringify({ ...result, alignment, structureSites, comparison, clockShifts, cloneFixture, reference, captureHashes, fixtures:repeat?.manifests, receipt, commonInputDiff, itemEvidence:diff.itemEvidence, timesMs: times }, null, 2));
   console.log(result.status, diff.divergences.length, "semantic differences,", result.transitions.length, "field histories differ");
   for (const gap of result.gaps) console.log("  " + gap);
   for (const [key,n] of Object.entries(result.groups).slice(0, 10)) console.log(" ", n, key);

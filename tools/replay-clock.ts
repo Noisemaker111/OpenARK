@@ -193,6 +193,8 @@ export function replayClock(stock: any[], rust: any[]): ReplayClockResult {
     if (f) postLargestStepFit = { ...f, fromPairIndex: largestStep.pairIndex };
   }
 
+  const lo = deltas.reduce((a,b)=>Math.min(a,b),Infinity);
+  const hi = deltas.reduce((a,b)=>Math.max(a,b),-Infinity);
   return {
     stock: s.side,
     rust: r.side,
@@ -210,7 +212,7 @@ export function replayClock(stock: any[], rust: any[]): ReplayClockResult {
       durationRatio: stockDurationMs !== null && rustDurationMs !== null && stockDurationMs !== 0 ? rustDurationMs / stockDurationMs : null,
       delta: pairs.length ? {
         firstMs: deltas[0], lastMs: deltas[deltas.length - 1],
-        minMs: Math.min(...deltas), maxMs: Math.max(...deltas), rangeMs: Math.max(...deltas) - Math.min(...deltas),
+        minMs: lo, maxMs: hi, rangeMs: hi - lo,
         meanMs: deltas.reduce((sum, v) => sum + v, 0) / deltas.length,
         medianMs: median(deltas),
         firstNonZeroPairIndex: firstNonZero < 0 ? null : firstNonZero,
