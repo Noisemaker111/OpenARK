@@ -172,22 +172,50 @@ pub fn demolish_returns(structure: &Structure) -> Vec<crate::inventory::Crafting
     structure.demolish_returns()
 }
 
-/// Decay refresh: any same/allied tribe member within `radius_cm` resets the decay clock
-/// (stock renders-range presence refreshes `LastInAllyRangeTime`).
+/// APrimalCharacter::TagFriendlyStructures queries the internal primitive
+/// octree. These are stasis component flags, not physics collision channels.
+pub const FRIENDLY_HALF_EXTENT_CM: f32 = 24_000.0;
+pub const STRUCTURE_STASIS_FLAG: u32 = 0x10; // APrimalStructure ctor, RVA 008e72cd
+pub const TAMED_STASIS_FLAG: u32 = 0x8000; // APrimalDinoCharacter::BeginPlay + tame
+
+#[derive(Clone, Copy, Debug)]
+pub struct FriendlyComponent {
+    pub octree_mask: u32,
+    pub can_be_damaged: bool,
+    pub extent: Vec3,
+}
+
+impl FriendlyComponent {
+    pub fn in_range(self, team: TribeId, pos: Vec3, owner_team: TribeId, center: Vec3) -> bool {
+        // TConstElementBoxMaskedIterator accepts *any* matching bit and
+        // includes touching bounds. No stasis distance multiplier applies.
+        team == owner_team
+            && self.can_be_damaged
+            && self.octree_mask & (STRUCTURE_STASIS_FLAG | TAMED_STASIS_FLAG) != 0
+            && overlaps_box(pos, center, self.extent, FRIENDLY_HALF_EXTENT_CM)
+    }
+}
+
+fn overlaps_box(pos: Vec3, center: Vec3, extent: Vec3, half: f32) -> bool {
+    (pos.x - center.x).abs() <= half + extent.x
+        && (pos.y - center.y).abs() <= half + extent.y
+        && (pos.z - center.z).abs() <= half + extent.z
+}
+
+/// Point-only variant for callers with an already eligible structure.
 pub fn refresh_decay_if_member_near(
     structure: &mut Structure,
     team_positions: impl IntoIterator<Item = (TribeId, Vec3)>,
-    tribes: &TribeRegistry,
-    radius_cm: f32,
+    _tribes: &TribeRegistry,
+    half_extent_cm: f32,
     world_time: f64,
 ) -> bool {
-    let r_sq = radius_cm * radius_cm;
     let near = team_positions.into_iter().any(|(team, pos)| {
-        tribes.is_same_or_allied(structure.targeting_team, team)
-            && structure.location.dist_sq_2d(pos) <= r_sq
+        structure.targeting_team == team
+            && overlaps_box(pos, structure.location, Vec3::ZERO, half_extent_cm)
     });
     if near {
-        structure.refresh_decay(world_time);
+        structure.last_in_ally_range_time = world_time;
     }
     near
 }

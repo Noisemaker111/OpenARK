@@ -47,6 +47,7 @@ use std::rc::Rc;
 
 use crate::physics_bridge::PhysicsWorld;
 
+mod friendly;
 mod saved_weapon;
 
 /// Well-known `TickScheduler` callback tags distinguishing subsystem tick registrations.
@@ -957,6 +958,9 @@ pub struct GameplayWorld {
 
     /// Active player sessions keyed by `DedicatedNetServer` `connection_id`.
     pub players: HashMap<u32, LivePlayer>,
+    /// AShooterGameMode::bDisableSaveLoad suppresses friendly tagging.
+    pub disable_save_load: bool,
+    friendly: friendly::FriendlyTimers,
     /// Compact metadata for every hydrated wild & tamed dino (active or stasised).
     pub dino_stubs: HashMap<ObjectId, StasisedDino>,
     /// Upper bound for spatial queries only. Each actor still has its own exact threshold.
@@ -1124,6 +1128,8 @@ impl GameplayWorld {
             stasis: StasisManager::default(),
             rng: DeterministicRng::new(0xA8C0_5EED_2026_1215),
             players: HashMap::new(),
+            disable_save_load: false,
+            friendly: Default::default(),
             dino_stubs: HashMap::new(),
             max_dino_stasis_mult: 1.0,
             active_dinos: HashMap::new(),
@@ -1463,6 +1469,7 @@ impl GameplayWorld {
     /// Clears hydrated per-save state before reloading a fresh handover delta/full `.ark` save
     /// while preserving all compiled Blueprint classes, structs, and functions in `bp_host`.
     pub fn reset_for_world_reload(&mut self) {
+        self.friendly.reset_world();
         self.dino_stubs.clear();
         self.deferred_takeoffs.clear();
         self.max_dino_stasis_mult = 1.0;
@@ -2052,6 +2059,7 @@ impl GameplayWorld {
                     let is_herbivore_flee =
                         classification.temperament == DinoTemperament::HerbivoreFlee;
                     if is_tamed {
+                        self.friendly.restore_tame(world, id);
                         report.tamed_dinos += 1;
                     } else {
                         report.wild_dinos += 1;
@@ -2142,21 +2150,11 @@ impl GameplayWorld {
                     {
                         st.was_placement_snapped = snapped;
                     }
-                    // Stock `LoadedFromSaveGame`/`BeginPlay` keep the saved
-                    // `LastInAllyRangeTime` (resetting only when it is 0); without
-                    // it every boot would hand structures a fresh decay period.
-                    if let Some(p) = world
+                    st.immune_to_auto_demolish = world
                         .objects()
-                        .find_property(id, world.names(), "LastInAllyRangeTime", 0)
-                    {
-                        let b = world.objects().property_bytes(&p);
-                        if b.len() == 8 {
-                            let t = f64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
-                            if t > 0.0 && t.is_finite() {
-                                st.last_in_ally_range_time = t;
-                            }
-                        }
-                    }
+                        .get_bool(id, world.names(), "bImmuneToAutoDemolish")
+                        .unwrap_or(false);
+                    st.last_in_ally_range_time = friendly::restored_time(world, id);
                     self.structures.insert(id, st);
                     report.structures_hydrated += 1;
                 }
@@ -3014,6 +3012,7 @@ impl GameplayWorld {
             default_slot_engrams,
         };
         self.players.insert(connection_id, player);
+        self.friendly.add_controller(connection_id);
         // A returning survivor already has a possessed pawn. Materialize
         // nearby controllers before the first relevancy pass, without
         // advancing the clock or simulating any movement.
@@ -3281,6 +3280,7 @@ impl GameplayWorld {
 
     /// Persists all currently connected players into `World` + `self.profiles`.
     pub fn persist_all_players(&mut self, world: &mut World, map_name: &str) {
+        self.persist_ally_range_times(world);
         let cids: Vec<u32> = self.players.keys().copied().collect();
         for cid in cids {
             self.persist_player_to_world_and_profile(world, cid, map_name);
@@ -3740,6 +3740,7 @@ impl GameplayWorld {
         }
 
         if let Some(stub) = self.dino_stubs.get_mut(&chosen_id) {
+            self.friendly.restore_tame(world, chosen_id);
             stub.is_tamed = true;
             stub.team = TargetingTeam::Tribe(team as u32);
             stub.owner_tribe = Some(team as u32);
@@ -5035,6 +5036,7 @@ impl GameplayWorld {
     pub fn despawn_player_for_connection(&mut self, world: &mut World, connection_id: u32) {
         self.persist_player_to_world_and_profile(world, connection_id, "TheIsland");
         if let Some(p) = self.players.remove(&connection_id) {
+            self.friendly.remove_controller(connection_id);
             set_world_bool_prop(world, p.world_pawn_id, "bIsSleeping", true);
             world.destroy(p.world_controller_id);
         }
@@ -5415,6 +5417,7 @@ impl GameplayWorld {
         physics: &PhysicsWorld,
         dt: f32,
     ) -> WorldSpawnEvents {
+        self.tick_friendly_range(world);
         let mut events = WorldSpawnEvents::default();
         let now = world.clock().world_time_seconds();
         // Advance `ADayCycleManager::CurrentTime` (standard 50-min ARK day: 86400 / 3000 = 28.8 s/s).
@@ -6167,36 +6170,17 @@ impl GameplayWorld {
 
     /// Stock structure auto-decay (`APrimalStructure::Unstasis` /
     /// `LoadedFromSaveGame` destroy branch + `GetStructureDemolishTime`):
-    /// every pass first refreshes `LastInAllyRangeTime` for structures with a
-    /// same/allied survivor inside the unstasis radius, then destroys overdue
-    /// roots — skipping immune, snapped-to-parent, and floor-placed structures
+    /// destroy overdue roots, skipping immune, snapped-to-parent, and floor-placed structures
     /// (stock `PlacedOnFloorStructure`/`PrimarySnappedStructureParent` null
     /// checks; the snapshot has no floor back-reference, so snapped/linked is
     /// the proxy) — and cascades to dependents that lose foundation support.
     /// Gating mirrors the stock claim branch: PvE decays unless
     /// `bDisableStructureDecayPvE`; PvP decays only with `bPvPStructureDecay`.
     pub fn run_structure_decay_pass(&mut self, world: &mut World) {
+        // Timers run before the game-mode update. Consume this frame's
+        // single controller slot before deciding whether to destroy a root.
+        self.tick_friendly_range(world);
         let now = world.clock().world_time_seconds();
-        let radius = self.stasis.unstasis_radius_cm;
-        let player_positions: Vec<(i32, GpVec3)> = self
-            .players
-            .values()
-            .map(|p| {
-                (
-                    p.targeting_team,
-                    GpVec3::new(p.movement.location.x, p.movement.location.y, p.movement.location.z),
-                )
-            })
-            .collect();
-        for s in self.structures.values_mut() {
-            let _ = ark_gameplay::structures_full::refresh_decay_if_member_near(
-                s,
-                player_positions.iter().copied(),
-                &self.tribes,
-                radius,
-                now,
-            );
-        }
         let rules = self.rules.clone();
         let decay_active = if rules.server_pve {
             !rules.disable_structure_decay_pve
