@@ -91,7 +91,7 @@ fn desired_rotation_replicates_sim_intent_not_actual_yaw() {
 
     // Sim intent diverges from every actor's actual heading.
     gp.active_dinos.get_mut(&rex).unwrap().desired_forward = Some(AiVec3::new(0.0, 1.0, 0.0));
-    gp.active_dinos.get_mut(&coel).unwrap().desired_forward = Some(AiVec3::new(-1.0, -1.0, 0.0));
+    gp.active_dinos.get_mut(&coel).unwrap().desired_forward = Some(AiVec3::new(-1.0, -1.0, -std::f32::consts::SQRT_2));
     // Dodo stays idle: woken, but its BT has assigned no facing goal.
 
     let replicated = srv.sync_nearby_world_actors(&world, &gp);
@@ -118,6 +118,7 @@ fn desired_rotation_replicates_sim_intent_not_actual_yaw() {
 
     // Coel (different species/layout chain): intent yaw -135, actual 30.
     let coel_desired = desired_yaw(&srv, coel_guid);
+    assert!((coel_desired.pitch + 45.0).abs() < 1e-3);
     assert!(
         (coel_desired.yaw + 135.0).abs() < 1e-3,
         "coel desired yaw must be the BT intent (-135), got {}",
@@ -211,4 +212,25 @@ fn mounted_dino_desired_rotation_is_rider_control_rotation() {
     );
 
     srv.a2s.stop();
+}
+
+#[test]
+fn wake_and_restasis_use_the_same_cooked_species_multiplier_as_ai() {
+    let mut world = World::new();
+    let rex = world.spawn_actor("Rex_Character_BP_C", [28_000.0,0.0,0.0,0.0,0.0,0.0]);
+    let dodo = world.spawn_actor("Dodo_Character_BP_C", [14_000.0,0.0,0.0,0.0,0.0,0.0]);
+    let mut gp = GameplayWorld::new(ServerRules::default());
+    gp.stasis_range_multipliers.insert("rex_character_bp_c".into(),1.25);
+    gp.stasis_range_multipliers.insert("dodo_character_bp_c".into(),0.5);
+    gp.hydrate_from_world(&mut world,15.0);
+    let caster = |x| UnstasisCaster::player_with_pawn(AiActorId(1), AiActorId(2), AiVec3::new(x,0.0,0.0));
+    gp.update_stasis_bubble(&mut world,&[caster(0.0)]);
+    assert_eq!(gp.active_dinos[&rex].config.net_stasis_range_multiplier,1.25);
+    assert!(!gp.active_dinos.contains_key(&dodo));
+    gp.update_stasis_bubble(&mut world,&[caster(-3_000.0)]);
+    assert!(gp.active_dinos.contains_key(&rex));
+    gp.update_stasis_bubble(&mut world,&[caster(-8_000.0)]);
+    assert!(!gp.active_dinos.contains_key(&rex));
+    gp.update_stasis_bubble(&mut world,&[caster(8_000.0)]);
+    assert!(gp.active_dinos.contains_key(&dodo));
 }
