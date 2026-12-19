@@ -11,7 +11,7 @@
 // Defaults: base = the commit before the streamfix integration branch, now = its HEAD.
 // Results: target/bench-client/<stamp>.json (one file per invocation) + printed table.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -157,13 +157,21 @@ function ensureOpenarkExe(): void {
 function stageVariant(info: SlotInfo, variant: VariantName, ref?: string): void {
   sh(["down", "--keep"], { capture: true });
   ensureOpenarkExe();
+  // Undo a previous stock leg first: payload cache dir renamed aside (see below).
+  const cacheDir = join(info.win64, "ark-payload");
+  const cacheBak = join(info.win64, "ark-payload.stock-bak");
+  if (!existsSync(cacheDir) && existsSync(cacheBak)) renameSync(cacheBak, cacheDir);
   if (variant === "stock") {
-    // True stock: no loader, no payload in the slot's Win64 at all.
-    for (const f of ["d3d11.dll", "ark_payload.dll", "ark_payload.pdb", "ark_symbols.bin"]) {
-      const p = join(info.win64, f);
-      if (existsSync(p)) unlinkSync(p);
-    }
-    console.log(`[bench] stock: payload files removed from slot`);
+    // True stock gameplay: Tiny readiness needs the loader + symbols present, but the
+    // payload cache moved aside means the loader activates nothing (payload_none path).
+    // Install once so loader/symbols exist, then hide every payload copy.
+    const inst = sh(["install", "--ref", ref ?? "6518c0fb"], { timeoutS: 1200, capture: true });
+    if (inst.code !== 0) throw new Error(`rig install (for stock staging) failed (exit ${inst.code}): ${inst.out.slice(-600)}`);
+    sh(["down", "--keep"], { capture: true });
+    const dll = join(info.win64, "ark_payload.dll");
+    if (existsSync(dll)) unlinkSync(dll);
+    if (existsSync(cacheDir)) renameSync(cacheDir, cacheBak);
+    console.log(`[bench] stock: payload cache hidden, loader inert`);
     return;
   }
   const r = sh(["install", "--ref", ref!], { timeoutS: 1200 });
@@ -193,7 +201,9 @@ async function runVariant(info: SlotInfo, variant: VariantName, ref: string | un
       // No payload agent exists to walk with; hold the same in-world dwell externally.
       await sleepMs(seconds * 1000);
     } else {
-      const steps = [`console:arkprofile start bench${seconds}`, `walk:${seconds}`, "look:180", "console:arkprofile stop"];
+      // t.MaxFPS 0 for the window only: at the 60fps cap, UE4's GGPUFrameTime includes the
+      // Present() wait (~16.5ms), which would swamp real GPU cost in the comparison.
+      const steps = ["console:t.MaxFPS 0", `console:arkprofile start bench${seconds}`, `walk:${seconds}`, "look:180", "console:arkprofile stop", "console:t.MaxFPS 60"];
       const play = sh(["play", "--json", ...steps], { timeoutS: seconds + 180, capture: true });
       if (play.code !== 0) console.log(`[bench] play segment exit ${play.code} (continuing to collect diag)\n${play.out.slice(-800)}`);
     }
@@ -266,6 +276,10 @@ async function main(): Promise<number> {
     console.log(`\n[bench] === ${v} ${refs[v] ?? ""} ===`);
     rows.push(await runVariant(info, v, refs[v], map, seconds));
   }
+  // Restore a hidden payload cache if the stock leg ran last.
+  const cacheDir = join(info.win64, "ark-payload");
+  const cacheBak = join(info.win64, "ark-payload.stock-bak");
+  if (!existsSync(cacheDir) && existsSync(cacheBak)) renameSync(cacheBak, cacheDir);
   sh(["release"], { capture: true });
   printTable(rows);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
