@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareEvidence, inspectTrace, main, prefix, startingStateGap, repeatGaps, reviewEvidence, serverReceipt } from "./stock-compare.ts";
+import { compareEvidence, inspectTrace, main, parseClockShifts, prefix, startingStateGap, repeatGaps, reviewEvidence, serverReceipt } from "./stock-compare.ts";
 
 test("review preserves actor changes and duplicate occurrences even with equal totals", () => {
   const trace = inspectTrace(session([1]));
@@ -171,4 +171,10 @@ test("compare full level paths before visibility, retaining wrong and missing wo
   const r=compareEvidence(stock,rust,[]).replication.staticObjects;
   expect(r).toMatchObject({paired:3,masksEqual:1,masksDifferent:1,masksMissing:1});
   expect(r.examples).toHaveLength(2);
+});
+
+test("replay shifts preserve request numbers and exclude pre-clock waits", () => {
+  const log = "replay-ready Ack elapsed_us=400000\r\nreplay-clock request=26 name=Read shift_us=1483243\r\n";
+  expect(parseClockShifts(log)).toEqual([{request:26,name:"Read",shiftUs:1483243}]);
+  expect(()=>parseClockShifts("replay-clock broken")).toThrow("Malformed");
 });

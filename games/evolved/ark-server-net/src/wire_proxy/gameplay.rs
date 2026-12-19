@@ -530,6 +530,8 @@ impl Client<'_> {
             } else {
                 Duration::from_secs(22)
             };
+        let wait_start = Instant::now();
+        let mut waiting = false;
         loop {
             let missing_rpcs: Vec<String> = match &ack_gate_class {
                 Some(class) => self.world.missing_rpc_prerequisites(original, class),
@@ -544,7 +546,17 @@ impl Client<'_> {
                 && missing_rpcs.is_empty()
                 && !(target == 1 && inline_component(&self.world).is_none())
             {
+                if waiting {
+                    eprintln!("replay-ready {name} elapsed_us={}", wait_start.elapsed().as_micros());
+                }
                 break;
+            }
+            if !waiting {
+                waiting = true;
+                eprintln!(
+                    "replay-wait {name} unresolved={unresolved:?} prerequisites={missing_rpcs:?} inline={}",
+                    target == 1 && inline_component(&self.world).is_none()
+                );
             }
             let Some(left) = deadline.checked_duration_since(Instant::now()) else {
                 let mut reasons: Vec<String> =
@@ -720,6 +732,7 @@ pub fn replay_gameplay(
                 waited_for_world = true;
             }
             if let Some((_, start)) = &mut base {
+                eprintln!("replay-clock request={index} name={name} shift_us={}", delay.as_micros());
                 *start += delay;
             }
         }
