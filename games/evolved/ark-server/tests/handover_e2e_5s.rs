@@ -28,6 +28,7 @@ use ark_contracts::handover::{
     compare_snapshots, format_reconnect, inventory_fingerprint, parse_reconnect, parse_snapshot,
     players_file,
 };
+use ark_contracts::kv::atomic_write;
 use ark_contracts::paths::LIVE_RECONNECT_DONE;
 use ark_handover::gate::StandbyGate;
 use ark_server_net::a2s::{SINGLE_HEADER, parse_a2s_info};
@@ -656,9 +657,11 @@ fn headless_wire_handover_zero_loss() {
     // one-shot hook `start()` harvest snapshot.
 
     // --- Test 1: handover-players.req (before) zero-loss snapshot ------------
+    // Publish requests atomically like the panel. The hook consumes a
+    // visible empty file immediately and interprets an empty tag as "after".
     let before_path = state_a.join(players_file("before"));
     let _ = std::fs::remove_file(&before_path);
-    std::fs::write(state_a.join("handover-players.req"), "before\n").unwrap();
+    atomic_write(&state_a.join("handover-players.req"), "before\n").unwrap();
     wait_until("before snapshot", STEP_TIMEOUT, || before_path.is_file());
 
     let before_all = parse_snapshot(&std::fs::read_to_string(&before_path).unwrap());
@@ -684,7 +687,7 @@ fn headless_wire_handover_zero_loss() {
 
     // --- Test 2: live-reconnect.txt -> wire RPCs -> done -> pause/thaw -------
     let reconnect_line = format_reconnect(&format!("127.0.0.1:{game_b}"), query_b, JOIN_PASSWORD);
-    std::fs::write(state_a.join("live-reconnect.txt"), &reconnect_line).unwrap();
+    atomic_write(&state_a.join("live-reconnect.txt"), &reconnect_line).unwrap();
 
     let rpc_deadline = Instant::now() + STEP_TIMEOUT;
     loop {
@@ -755,7 +758,7 @@ fn headless_wire_handover_zero_loss() {
     }
 
     // Thaw resumes A cleanly (both clients and original SERVER_STEAM_ID visible in A2S again).
-    std::fs::write(state_a.join("handover-thaw.req"), "thaw\n").unwrap();
+    atomic_write(&state_a.join("handover-thaw.req"), "thaw\n").unwrap();
     {
         let deadline = Instant::now() + STEP_TIMEOUT;
         let mut thaw_ok = false;
@@ -826,7 +829,7 @@ fn headless_wire_handover_zero_loss() {
 
     // --- After snapshot: 0 lost ----------------------------------------------
     let after_path = state_b.join(players_file("after"));
-    std::fs::write(state_b.join("handover-players.req"), "after\n").unwrap();
+    atomic_write(&state_b.join("handover-players.req"), "after\n").unwrap();
     wait_until("after snapshot", STEP_TIMEOUT, || after_path.is_file());
     let after = parse_snapshot(&std::fs::read_to_string(&after_path).unwrap());
     let diffs = compare_snapshots(&before, &after);
