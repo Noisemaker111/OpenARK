@@ -40,6 +40,8 @@ use crate::gameplay_world::{InventoryTransferOutcome, TransferDirection};
 use crate::physics_bridge::PhysicsWorld;
 use crate::smoke_client::{SmokeReport, run_smoke_client};
 
+mod movement_replies;
+
 #[path = "handover_hook.rs"]
 pub mod handover_hook;
 
@@ -2236,9 +2238,7 @@ impl BootedServer {
                 .expect("live network bound")
                 .drain_rpcs();
             let pending_rpcs = if handover_game_paused { Vec::new() } else { pending_rpcs };
-            for rpc in pending_rpcs {
-                self.dispatch_pending_rpc(rpc, sim_now)?;
-            }
+            self.process_rpc_batch(pending_rpcs, sim_now)?;
 
             // 2b. Keep raft/platform-saddle structures glued to their moving bases.
             let moved_basing = self.gameplay.sync_platform_basing(&mut self.world);
@@ -3527,13 +3527,8 @@ impl BootedServer {
                 // LastAckedMove; skipping it strands a mounted client's
                 // LastAckedMove so it only ever sends rotation-only
                 // moves and the dino never translates (Dec 18 proof).
-                let mounted = self
-                    .gameplay
-                    .players
-                    .get(&connection_id)
-                    .map(|p| (p.mounted_dino, p.mounted_dino_guid))
-                    .unwrap_or((None, None));
-                let on_mounted_dino = mounted.1.is_some_and(|g| g == actor_guid);
+                let on_mounted_dino = self.gameplay.players.get(&connection_id)
+                    .is_some_and(|p| p.mounted_dino_guid == Some(actor_guid));
                 let applied = self.gameplay.apply_rotation_only_move(
                     &mut self.world,
                     connection_id,
@@ -3541,25 +3536,14 @@ impl BootedServer {
                     view,
                     client_roll,
                 );
-                if applied {
-                    let target = if on_mounted_dino {
-                        mounted
-                            .0
-                            .and_then(|did| net.world_to_move_guid.get(&did).copied())
-                            .map(|mguid| (actor_guid, mguid))
+                if applied && let Some(p) = self.gameplay.players.get_mut(&connection_id) {
+                    let ack = Some(ClientAdjustment::AckGoodMove { timestamp });
+                    if on_mounted_dino {
+                        if let Some(state) = &mut p.mounted_state {
+                            state.prediction.pending_adjustment = ack;
+                        }
                     } else {
-                        net.player_guids
-                            .get(&connection_id)
-                            .map(|g| (g.character, g.movement_component))
-                    };
-                    if let Some((target_actor, target_move)) = target {
-                        let _ = net.udp.net.send_subobject_client_rpc(
-                            connection_id,
-                            target_actor,
-                            target_move,
-                            "ClientAckGoodMove",
-                            &[PropValue::Float(timestamp)],
-                        );
+                        p.prediction.pending_adjustment = ack;
                     }
                 }
             }
@@ -3622,157 +3606,18 @@ impl BootedServer {
                         .with_name(decision)
                         .with_detail(format!("actor={} timestamp={}", actor_guid.0, input.timestamp)));
                 }
-                if let Some(outcome) = move_outcome {
-                    let stock_guids = net.player_guids.get(&connection_id).copied();
-                    let move_target = self
-                        .gameplay
-                        .players
-                        .get(&connection_id)
-                        .and_then(|p| {
-                            let did = p.mounted_dino?;
-                            let dguid = p.mounted_dino_guid?;
-                            if actor_guid == dguid {
-                                let mguid = net.world_to_move_guid.get(&did).copied()?;
-                                Some((dguid, mguid))
-                            } else {
-                                None
-                            }
-                        })
-                        .or_else(|| stock_guids.map(|g| (g.character, g.movement_component)));
-                    match outcome {
-                        ReconcileOutcome::Accepted {
-                            adjustment: ClientAdjustment::AckGoodMove { timestamp },
-                            ..
+                // Movement simulation already recorded the pending adjustment.
+                // The collision reconciliation above can change a correction to
+                // an acceptance. Keep the final decision for this component.
+                if let Some(ReconcileOutcome::Accepted { adjustment, .. }) = move_outcome
+                    && let Some(p) = self.gameplay.players.get_mut(&connection_id)
+                {
+                    if on_mounted_dino {
+                        if let Some(state) = &mut p.mounted_state {
+                            state.prediction.pending_adjustment = Some(adjustment);
                         }
-                        | ReconcileOutcome::Corrected {
-                            adjustment: ClientAdjustment::AckGoodMove { timestamp },
-                            ..
-                        }
-                        | ReconcileOutcome::Rejected {
-                            adjustment: Some(ClientAdjustment::AckGoodMove { timestamp }),
-                            ..
-                        } => {
-                            if let Some((target_actor, target_move)) = move_target {
-                                let _ = net.udp.net.send_subobject_client_rpc(
-                                    connection_id,
-                                    target_actor,
-                                    target_move,
-                                    "ClientAckGoodMove",
-                                    &[PropValue::Float(timestamp)],
-                                );
-                            } else {
-                                let _ = net.udp.net.send_client_rpc(
-                                    connection_id,
-                                    actor_guid,
-                                    "ClientAckGoodMove",
-                                    &[PropValue::Float(timestamp)],
-                                );
-                            }
-                        }
-                        ReconcileOutcome::Corrected {
-                            adjustment:
-                                ClientAdjustment::VeryShortAdjustPosition {
-                                    timestamp,
-                                    new_loc,
-                                    server_movement_mode,
-                                    ..
-                                },
-                            ..
-                        }
-                        | ReconcileOutcome::Rejected {
-                            adjustment:
-                                Some(ClientAdjustment::VeryShortAdjustPosition {
-                                    timestamp,
-                                    new_loc,
-                                    server_movement_mode,
-                                    ..
-                                }),
-                            ..
-                        } => {
-                            if let Some((target_actor, target_move)) = move_target {
-                                let _ = net.udp.net.send_subobject_client_rpc(
-                                    connection_id,
-                                    target_actor,
-                                    target_move,
-                                    "ClientVeryShortAdjustPosition",
-                                    &[
-                                        PropValue::Float(timestamp),
-                                        PropValue::Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
-                                        PropValue::Object(NetworkGuid::INVALID),
-                                        PropValue::Name(NetName::Hardcoded(0)),
-                                        PropValue::Bool(false),
-                                        PropValue::Bool(false),
-                                        PropValue::Byte(server_movement_mode),
-                                    ],
-                                );
-                            } else {
-                                let _ = net.udp.net.send_client_rpc(
-                                    connection_id,
-                                    actor_guid,
-                                    "ClientAdjustPosition",
-                                    &[
-                                        PropValue::Float(timestamp),
-                                        PropValue::Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
-                                        PropValue::Vector(NetVec3::ZERO),
-                                        PropValue::Byte(server_movement_mode),
-                                    ],
-                                );
-                            }
-                        }
-                        ReconcileOutcome::Corrected {
-                            adjustment:
-                                ClientAdjustment::AdjustPosition {
-                                    timestamp,
-                                    new_loc,
-                                    new_vel,
-                                    server_movement_mode,
-                                    ..
-                                },
-                            ..
-                        }
-                        | ReconcileOutcome::Rejected {
-                            adjustment:
-                                Some(ClientAdjustment::AdjustPosition {
-                                    timestamp,
-                                    new_loc,
-                                    new_vel,
-                                    server_movement_mode,
-                                    ..
-                                }),
-                            ..
-                        } => {
-                            if let Some((target_actor, target_move)) = move_target {
-                                let _ = net.udp.net.send_subobject_client_rpc(
-                                    connection_id,
-                                    target_actor,
-                                    target_move,
-                                    "ClientAdjustPosition",
-                                    &[
-                                        PropValue::Float(timestamp),
-                                        PropValue::Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
-                                        PropValue::Vector(NetVec3::new(new_vel.x, new_vel.y, new_vel.z)),
-                                        PropValue::Object(NetworkGuid::INVALID),
-                                        PropValue::Name(NetName::Hardcoded(0)),
-                                        PropValue::Bool(false),
-                                        PropValue::Bool(false),
-                                        PropValue::Byte(server_movement_mode),
-                                    ],
-                                );
-                            } else {
-                                let _ = net.udp.net.send_client_rpc(
-                                    connection_id,
-                                    actor_guid,
-                                    "ClientAdjustPosition",
-                                    &[
-                                        PropValue::Float(timestamp),
-                                        PropValue::Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
-                                        PropValue::Vector(NetVec3::new(new_vel.x, new_vel.y, new_vel.z)),
-                                        PropValue::Byte(server_movement_mode),
-                                    ],
-                                );
-                            }
-                        }
-                        _ => {}
+                    } else {
+                        p.prediction.pending_adjustment = Some(adjustment);
                     }
                 }
             }
@@ -7568,10 +7413,7 @@ impl BootedServer {
             .as_ref()
             .map(|net| net.drain_rpcs())
             .unwrap_or_default();
-        for rpc in rpcs {
-            self.dispatch_pending_rpc(rpc, sim_now)?;
-        }
-        Ok(())
+        self.process_rpc_batch(rpcs, sim_now)
     }
 
     /// Test hook: flushes live mutations + player state and returns `.ark` v9 save bytes.

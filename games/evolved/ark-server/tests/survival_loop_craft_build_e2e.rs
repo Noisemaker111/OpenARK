@@ -38,6 +38,12 @@ fn temp_dir(tag: &str) -> PathBuf {
 }
 
 fn boot_server(tag: &str) -> BootedServer {
+    let mut server = before_join(tag);
+    server.debug_join_player(CONN, STEAM_ID, "SurvivalLoopTester").expect("join player");
+    server
+}
+
+fn before_join(tag: &str) -> BootedServer {
     let dir = temp_dir(tag);
     let save_dir = dir.join("save");
     std::fs::create_dir_all(&save_dir).unwrap();
@@ -62,11 +68,7 @@ fn boot_server(tag: &str) -> BootedServer {
         "--no-steam-auth".into(),
     ];
     let cfg = LaunchConfig::parse_args(args).expect("parse launch config");
-    let mut server = BootedServer::boot(cfg).expect("boot server");
-    server
-        .debug_join_player(CONN, STEAM_ID, "SurvivalLoopTester")
-        .expect("join player");
-    server
+    BootedServer::boot(cfg).expect("boot server")
 }
 
 fn item_id_struct(id: u64) -> PropValue {
@@ -179,6 +181,104 @@ fn dispatch_to_actor(
 }
 
 #[test]
+fn movement_replies_use_the_latest_checked_move_per_replication_pass() {
+    use ark_server_net::packet::{NetConnection, build_ark_preconnect};
+    use ark_server_net::server::ClientSession;
+    use ark_server_net::wire_proxy::{DecodeStats, PassiveDecoder, WireDir, WireValue};
+    let mut server = before_join("move_replies");
+    let peer = "127.0.0.1:1".parse().unwrap();
+    let mut session = ClientSession::new(CONN, peer, 1);
+    session.conn = NetConnection::new_ark_server();
+    server.network.as_mut().unwrap().udp.net.clients.insert(CONN, session);
+    server.debug_join_player(CONN, STEAM_ID, "Movement").unwrap();
+    let pawn = player_guid(&server).character;
+    let mut decoder = PassiveDecoder::new();
+    let mut stats = DecodeStats::default();
+    decoder.observe(
+        WireDir::C2S,
+        &build_ark_preconnect(1),
+        peer,
+        0,
+        &mut stats,
+        &mut Vec::new(),
+    );
+    let mut pass = |timestamps: &[f32], now: f64| {
+        for &timestamp in timestamps {
+            let pos = server.gameplay.players[&CONN].movement.location;
+            let net = server.network.as_mut().unwrap();
+            let handled = net
+                .udp
+                .net
+                .rpc_router
+                .dispatch(
+                    "CharacterMovementComponent",
+                    &RpcContext {
+                        connection_id: CONN,
+                        actor_guid: pawn,
+                        target_guid: NetworkGuid::INVALID,
+                    },
+                    &DecodedRpc {
+                        function_name: "ServerMove".into(),
+                        field_net_index: 0,
+                        reliable: false,
+                        direction: RpcDirection::Server,
+                        args: vec![
+                            PropValue::Float(timestamp),
+                            PropValue::Vector(Vec3::ZERO),
+                            PropValue::Vector(Vec3::new(pos.x, pos.y, pos.z)),
+                            PropValue::Byte(0),
+                            PropValue::Byte(0),
+                            PropValue::UInt32(0),
+                            PropValue::Object(NetworkGuid::INVALID),
+                            PropValue::Name(NetName::Hardcoded(0)),
+                            PropValue::Byte(1),
+                        ],
+                    },
+                )
+                .unwrap();
+            assert!(handled);
+        }
+        server.debug_drain_rpcs(now).unwrap();
+        let mut events = Vec::new();
+        let session = server.network.as_mut().unwrap().udp.net.clients.get_mut(&CONN).unwrap();
+        for (_, bytes) in session.conn.flush_net(now) {
+            decoder.observe(
+                WireDir::S2C,
+                &bytes,
+                peer,
+                (now * 1000.0) as u64,
+                &mut stats,
+                &mut events,
+            );
+        }
+        events
+            .into_iter()
+            .filter_map(|e| {
+                let name = e.name?;
+                if !matches!(
+                    name.as_str(),
+                    "ClientAckGoodMove" | "ClientAdjustPosition" | "ClientVeryShortAdjustPosition"
+                ) {
+                    return None;
+                }
+                let WireValue::Float(t) = e.args[0].1 else {
+                    panic!("missing timestamp")
+                };
+                Some((name, t as f32))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(pass(&[], 0.0).is_empty());
+    assert_eq!(pass(&[0.02, 0.04], 1.0), [("ClientAckGoodMove".into(), 0.04)]);
+    assert!(pass(&[], 1.01).is_empty());
+    assert_eq!(pass(&[0.06], 1.02), [("ClientAckGoodMove".into(), 0.06)]);
+    assert_eq!(pass(&[0.08], 1.04), [("ClientAckGoodMove".into(), 0.08)]);
+    // A stale input that produced no decision cannot erase a newer pending reply.
+    assert_eq!(pass(&[0.10, 0.08], 1.06), [("ClientAckGoodMove".into(), 0.10)]);
+    assert_eq!(server.gameplay.players[&CONN].server_moves_processed, 6);
+}
+
+#[test]
 fn routed_moves_match_the_movement_implementations_with_distinct_pending_input() {
     use ark_movement::{CompressedFlags, ServerMoveDualInput, ServerMoveInput, ServerMoveOldInput};
     let mut server = boot_server("movement_route");
@@ -222,6 +322,8 @@ fn routed_moves_match_the_movement_implementations_with_distinct_pending_input()
     );
     let actual = &server.gameplay.players[&CONN];
     assert_eq!(actual.server_moves_processed, 2);
+    // The standalone simulation stops before the runtime sends the reply.
+    prediction.pending_adjustment = None;
     assert_eq!(actual.prediction, prediction);
     assert_eq!(actual.movement.location, model.location);
     assert_eq!(actual.movement.velocity, model.velocity);
