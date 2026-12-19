@@ -2975,7 +2975,11 @@ fn set_item_net_id(world: &mut World, oid: ObjectId, item_id: u64) {
 #[allow(clippy::too_many_arguments)]
 fn write_item_props(world: &mut World, oid: ObjectId, item: &PrimalItem, slot: Option<i32>, equipped: bool, owner_inv: Option<ObjectId>, write_net_id: bool) {
     set_u32(world, oid, "ItemQuantity", item.quantity.max(1));
-    set_f32(world, oid, "ItemDurability", sanitized_durability(item.durability));
+    // Presence of ItemDurability marks the stack as durable on reload.
+    // Zero is meaningful for broken equipment and absent for resources.
+    if item.uses_durability {
+        set_f32(world, oid, "ItemDurability", sanitized_durability(item.durability));
+    }
     if item.rating.is_finite() && item.rating != 0.0 {
         set_f32(world, oid, "ItemRating", item.rating.max(0.0));
     }

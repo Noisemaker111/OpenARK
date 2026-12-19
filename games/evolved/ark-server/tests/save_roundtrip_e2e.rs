@@ -564,7 +564,30 @@ fn real_theisland_save_lossless_round_trip() {
     let report = hydrate_live_dispatchers_from_world(&world, &HashMap::new(), &HashMap::new(), &TribeRegistry::new(), &mut live);
     eprintln!("real save hydration: {report:?}");
     assert_eq!(report.tamed_dinos, 13, "13 tamed dinos in real TheIsland.ark: {report:?}");
-    assert!(report.structures >= 900, "931+ structures expected: {report:?}");
+    // Count saved records separately from distinct structures. Every repeated
+    // record must match a live actor by GUID, class and object path.
+    let store = world.objects();
+    let identity = |oid| {
+        let guid = store.guid_of(oid).filter(|g| *g != [0; 16])?;
+        let path = store.full_name(oid, world.names()).filter(|s| !s.is_empty())?;
+        Some((guid, store.class_of(oid)?, path.to_ascii_lowercase()))
+    };
+    let canonical: HashSet<_> = live.structure_world_ids.values().copied().collect();
+    assert_eq!(canonical.len(), report.structures);
+    let mut represented = HashMap::new();
+    for &oid in &canonical {
+        if let Some(key) = identity(oid) {
+            assert!(represented.insert(key, oid).is_none(), "duplicate live structure");
+        }
+    }
+    let mut copies = HashMap::new();
+    for id in store.iter_ids().filter(|&id| store.is_active(id)) {
+        if let Some(oid) = identity(id).and_then(|key| represented.get(&key)) {
+            *copies.entry(*oid).or_insert(0usize) += 1;
+        }
+    }
+    let records = canonical.iter().map(|oid| copies.get(oid).copied().unwrap_or(1)).sum::<usize>();
+    assert!(records >= 900, "missing saved structures: {records} records for {report:?}");
     assert!(report.container_items >= 414, "414+ container items expected: {report:?}");
 
     // Pick containers deterministically (sorted by ObjectId index).
@@ -616,6 +639,7 @@ fn real_theisland_save_lossless_round_trip() {
             .expect("a container-less structure to destroy")
     };
     let destroy_class = live.structure_world.structures[&destroy_sid].class_name.clone();
+    let destroyed_records = copies.get(&live.structure_world_ids[&destroy_sid]).copied().unwrap_or(1);
     let destroy_loc = live.structure_world.structures[&destroy_sid].location;
     live.structure_world
         .structures
@@ -643,7 +667,7 @@ fn real_theisland_save_lossless_round_trip() {
     let flush = flush_live_mutations_to_world(&mut world, &mut live);
     eprintln!("real save flush: {flush:?}");
     assert_eq!(flush.structures_spawned, 1, "placed campfire spawned once: {flush:?}");
-    assert_eq!(flush.structures_destroyed, 1, "destroyed structure removed once: {flush:?}");
+    assert_eq!(flush.structures_destroyed, destroyed_records, "all copies removed: {flush:?}");
     assert!(flush.items_spawned >= 1, "fresh item spawned: {flush:?}");
 
     let bytes_out = world.export_save_bytes();
@@ -655,8 +679,8 @@ fn real_theisland_save_lossless_round_trip() {
     eprintln!("real save reloaded audit: {}", audit.format_summary());
     assert!(audit.hard_failures.is_empty(), "reloaded real save hard failures: {:?} (destroyed={destroy_class})", audit.hard_failures);
     assert_eq!(audit.orphan_items, 0, "zero orphan items after real round-trip");
-    assert_eq!(audit.objects, objects_before + 1, "census: +placed campfire +fresh item -destroyed structure = net +1 (destroy cascade may add removals if any)");
-    assert_eq!(audit.structures, audit_before.structures, "structures net conserved (+1 placed, -1 destroyed)");
+    assert_eq!(audit.objects + destroyed_records, objects_before + 2, "campfire and fresh item added");
+    assert_eq!(audit.structures + destroyed_records, audit_before.structures + 1, "one structure placed");
     assert_eq!(audit.items, audit_before.items + 1, "items net +1 (fresh item; moved/mutated preserved)");
 
     // No NaN ItemDurability written anywhere; stock handcuffs NaN preserved x4.
@@ -695,6 +719,8 @@ fn real_theisland_save_lossless_round_trip() {
     assert_eq!(report2.container_items, report.container_items + 1, "container items +1 fresh, moved preserved");
     assert!(live2.item_world_ids.contains_key(&moved_id), "moved real item {moved_class} id={moved_id} survives transfer");
     assert!(live2.item_world_ids.contains_key(&REAL_NEW_ITEM_ID), "fresh real item survives by ItemNetID");
+    let stone = live2.container_inventories.values().find_map(|inv| inv.find_item(REAL_NEW_ITEM_ID)).unwrap();
+    assert!(!stone.uses_durability, "a saved resource must not reload as broken gear");
     let mutated = live2
         .container_inventories
         .values()

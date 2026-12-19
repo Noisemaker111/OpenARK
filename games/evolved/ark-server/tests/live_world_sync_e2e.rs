@@ -146,6 +146,7 @@ fn build_fixture() -> (World, FixtureIds) {
     set_u64(&mut w, pawn, "LinkedPlayerDataID", PLAYER_DATA_ID);
     set_str(&mut w, pawn, "OpenArkSteamId", &STEAM_ID.to_string());
     let inv = w.spawn_component(pawn, "PrimalInventoryBP_Player_C", "PrimalInventoryBP_Player_C_1").expect("spawn inventory component");
+    w.spawn_component(pawn, "PrimalCharacterStatusComponent_C", "StatusComp_C").expect("survivor status");
 
     let stone = w.spawn_actor("PrimalItemResource_Stone_C", loc(100.0));
     w.objects_mut().set_outer(stone, inv);
@@ -304,11 +305,13 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
 
     // Suicide -> death bag must land in World on flush.
     let _ = live.combat.dispatch(CombatServerRpc::Suicide { player: 1 }, 22.0);
+    live.combat.players.get_mut(&1).unwrap().combatant.status.experience_points = 123.5;
     let flush2 = flush_live_mutations_to_world(&mut world, &mut live);
     assert!(flush2.death_bags_spawned >= 1, "death bag spawned into World: {flush2:?}");
     assert!(flush1.structures_spawned >= 1, "placed campfire spawned into World on first flush: {flush1:?}");
     assert!(flush1.items_spawned + flush1.items_updated >= 1, "split item persisted on first flush: {flush1:?}");
-    assert!(flush2.total() >= 3, "second flush wrote cryo-release + death bag + status: {flush2:?}");
+    assert_eq!(flush2.dinos_spawned, 1, "cryo release: {flush2:?}");
+    assert_eq!(flush2.player_status_updated, 1, "survivor status: {flush2:?}");
     let _ = world.flush_pending_kill();
 
     // Cold reload: every mutation persisted byte-cleanly.
@@ -351,6 +354,8 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
     assert!(find_by_class(&reloaded, "campfire").is_some(), "placed campfire persisted");
     assert!(find_by_class(&reloaded, "droppeditem").is_some(), "death bag persisted");
     let pawn2 = find_by_class(&reloaded, "playerpawn").expect("pawn after reload");
+    assert!(reloaded.objects().iter_ids().any(|id| reloaded.objects().outer_of(id) == Some(pawn2)
+        && reloaded.objects().get_f32(id, reloaded.names(), "ExperiencePoints") == Some(123.5)));
     // LinkedPlayerDataID preserved verbatim (stock C++ handover identity).
     let linked = reloaded.objects().find_property(pawn2, reloaded.names(), "LinkedPlayerDataID", 0).map(|p| {
         let b = reloaded.objects().property_bytes(&p);
