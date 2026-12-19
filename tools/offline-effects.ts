@@ -231,7 +231,7 @@ export function runOffline(text: string, rows: string, start: number, source?: s
   }};
 }
 
-export function offlineEffects(file: string) {
+export function offlineEffects(file: string, onReport?: (file:string) => void) {
   const start = performance.now();
   const text = readFileSync(resolve(root, file), "utf8");
   const { inputs, steps, skippedInputs, undecoded } = extractEffects(text);
@@ -246,6 +246,7 @@ export function offlineEffects(file: string) {
     inputs, skippedInputs, undecoded, steps, observed, differences,
   };
   writeFileSync(join(dir, "report.json"), JSON.stringify(report,null,2)+"\n");
+  onReport?.(join(dir,"report.json"));
   console.log(report.status, differences.length, "different of", steps.length, "weapon actions.", report.scope);
   console.log(skippedInputs, "other requests skipped,", Object.values(undecoded).reduce((a,b) => a+b, 0),
     "undecoded rows in capture. Inventory transfers and ammunition unverified.");
