@@ -12,6 +12,7 @@ import {recheckSuite} from "./offline-recheck.ts";
 import {rustChecks} from "./rust-focus.ts";
 export {rustChecks} from "./rust-focus.ts";
 import {detectContentDir} from "./rust-loop.ts";
+import {recordingEvidence} from "./recording-evidence.ts";
 
 const root = resolve(import.meta.dir,"..");
 const base = join(root,"target","survivor-loop");
@@ -75,20 +76,11 @@ function headless(dir:string) {
   return {...result,ms:performance.now()-start};
 }
 
-// Presence only. No scripted action, one-sided field or stop-fire request
-// establishes an outcome. Preserve unhandled requests for adapter work.
+// Keep missing inputs separate from what the server actually answered.
 export function capturePlan(text:string, travel?:{distinctReportedLocations:number;acceleratedSamples:number}) {
-  const requests:Record<string,number>=Object.create(null);
-  let unknown=0;
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    const e=JSON.parse(line);
-    if (e.dir!=="C2S") continue;
-    if (e.kind==="raw_undecoded" || e.error) {unknown++;continue;}
-    if (e.kind==="rpc" && typeof e.name==="string") requests[e.name]=(requests[e.name]??0)+1;
-  }
+  const {requests,unknown,evidence}=recordingEvidence(text);
   const hints = {
-    travel:!!travel && travel.distinctReportedLocations>1 && travel.acceleratedSamples>0,
+    travel:travel ? travel.distinctReportedLocations>1 && travel.acceleratedSamples>0 : evidence.travel.input,
     craft:!!requests.ServerCraftItem,
     build:!!requests.ServerRequestPlaceStructure,
     deposit:!!requests.ServerTransferToRemoteInventory,
@@ -97,7 +89,7 @@ export function capturePlan(text:string, travel?:{distinctReportedLocations:numb
     reload:!!(requests.ServerStartReload || requests.ServerReloadWeapon),
     dismount:!!requests.ServerClearRider,
   };
-  return {requests,unknown,travel,missing:Object.entries(hints).filter(([,found])=>!found).map(([name])=>name),
+  return {requests,unknown,travel,evidence,missing:Object.entries(hints).filter(([,found])=>!found).map(([name])=>name),
     unverified:["continuous world clock","AI and taming","mounted travel","second player","original server restart"]};
 }
 
