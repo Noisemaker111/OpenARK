@@ -752,7 +752,8 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
             decoder.observe(WireDir::S2C, &bytes, peer, 1000, &mut stats, &mut events);
         }
         events.into_iter().filter(|e| matches!(e.name.as_deref(),
-            Some("ClientRemoveActorItem" | "ClientUpdateItemQuantity" | "ClientAddActorItem")
+            Some("ClientRemoveActorItem" | "ClientUpdateItemQuantity" | "ClientAddActorItem"
+                | "ClientStartReceivingActorItems" | "ClientFinishedReceivingActorItems" | "NetAddItemToSlot")
         )).collect::<Vec<_>>()
     };
     server.debug_join_player(CONN, STEAM_ID, "ContainerTester").expect("join player");
@@ -762,7 +763,9 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
         p.movement.location.x = 150.0;
         p.movement.location.y = 0.0;
         p.movement.location.z = 100.0;
-        p.saved_engram_items.push(("PrimalItem_WeaponStonePick_C".into(), 99_887_766, 0.0));
+        p.saved_engram_items.push(ark_server::gameplay_world::SavedEngram {
+                class: "PrimalItem_WeaponStonePick_C".into(), id: 99_887_766, ..Default::default()
+            });
     }
     if let Some(net) = server.network.as_mut() {
         net.blueprint_archetypes
@@ -994,6 +997,58 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
             "DoorOpenState replicated on PrimalStructureDoor wire actor"
         );
     }
+
+    // A stale fallback must not refill a chest after the last withdrawal.
+    inventory_messages(&mut server);
+    let live = &mut server.network.as_mut().unwrap().live.container_inventories.get_mut(&box_inv_oid).unwrap().inv;
+    assert!(!live.items.is_empty());
+    server.gameplay.inventories.insert(box_inv_oid, live.clone());
+    live.items.clear();
+    dispatch_rpc(&mut server, "ShooterPlayerController", "ServerRequestActorItems",
+        vec![PropValue::Object(box_inv_guid), PropValue::Bool(true), PropValue::Bool(false)]);
+    let empty = inventory_messages(&mut server);
+    assert_eq!(empty.iter().filter_map(|m| m.name.as_deref()).collect::<Vec<_>>(),
+        ["ClientStartReceivingActorItems", "ClientFinishedReceivingActorItems"]);
+
+    // Queue a second response behind a multi-tick one. A temporarily unavailable
+    // client must stall the first item rather than consuming it or losing finish.
+    let p = server.gameplay.players.get_mut(&CONN).unwrap();
+    p.inventory.items.clear();
+    p.saved_engram_items = (1..=32).map(|id| ark_server::gameplay_world::SavedEngram {
+        class: "PrimalItem_WeaponStonePick_C".into(), id, ..Default::default()
+    }).collect();
+    p.hotbar_slots.clear();
+    p.hotbar_slots.insert(32, 9);
+    for first in [true, false] {
+        dispatch_rpc(&mut server, "ShooterPlayerController", "ServerRequestActorItems",
+            vec![PropValue::Object(player_inv), PropValue::Bool(true), PropValue::Bool(first)]);
+    }
+    let mut replies = inventory_messages(&mut server);
+    assert!(replies.len() <= 24);
+    let net = server.network.as_mut().unwrap();
+    assert!(net.inventory_snapshot_pending(CONN));
+    let session = net.udp.net.clients.remove(&CONN).unwrap();
+    net.pump_inventory_snapshots();
+    net.udp.net.clients.insert(CONN, session);
+    for _ in 0..5 {
+        server.network.as_mut().unwrap().pump_inventory_snapshots();
+        replies.extend(inventory_messages(&mut server));
+    }
+    assert!(!server.network.as_ref().unwrap().inventory_snapshot_pending(CONN));
+    let mut events = replies.iter();
+    for first in [true, false] {
+        assert_eq!(events.next().unwrap().name.as_deref(), Some("ClientStartReceivingActorItems"));
+        for id in 1..=32 {
+            let item = events.next().unwrap();
+            assert_eq!(item.name.as_deref(), Some("ClientAddActorItem"));
+            assert_eq!(item.args[3].1, WireValue::Bool(first));
+            let (lo, hi) = split_item_id(id);
+            assert!(item.to_json_line().contains(&format!("item_id1: {lo}, item_id2: {hi},")));
+        }
+        assert_eq!(events.next().unwrap().name.as_deref(), Some("ClientFinishedReceivingActorItems"));
+    }
+    assert_eq!(events.next().unwrap().name.as_deref(), Some("NetAddItemToSlot"));
+    assert!(events.next().is_none());
 
     if let Some(net) = server.network.as_mut() {
         net.shutdown();

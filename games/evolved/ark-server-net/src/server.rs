@@ -2534,64 +2534,6 @@ impl DedicatedNetServer {
         )
     }
 
-    /// Sends a full inventory snapshot sequence (`ClientStartReceivingActorItems` ->
-    /// `ClientAddActorItem` x N -> `ClientFinishedReceivingActorItems` + hotbar slot assignments).
-    pub fn send_client_inventory_snapshot(
-        &mut self,
-        connection_id: u32,
-        pc_guid: NetworkGuid,
-        character_guid: NetworkGuid,
-        inv_guid: NetworkGuid,
-        items: &[ItemNetInfo],
-        equipped_only: bool,
-    ) -> Result<(), String> {
-        self.send_client_rpc(
-            connection_id,
-            pc_guid,
-            "ClientStartReceivingActorItems",
-            &[PropValue::Object(inv_guid), PropValue::Bool(equipped_only)],
-        )?;
-        let mut hotbar_bindings: Vec<(u32, u32, i32)> = Vec::new();
-        for item in items {
-            let slot = item.slot_index;
-            let id1 = item.item_id1;
-            let id2 = item.item_id2;
-            self.send_client_add_actor_item(
-                connection_id,
-                pc_guid,
-                inv_guid,
-                item.clone(),
-                equipped_only,
-                false,
-            )?;
-            // Stock `FItemNetInfo::SlotIndex` is 1-based on the wire (`1..=10` for hotbar slots
-            // `0..=9`, `0` for non-hotbar bag items). `NetAddItemToSlot` takes 0-based `0..=9`.
-            if !equipped_only && (1..=10).contains(&slot) {
-                hotbar_bindings.push((id1, id2, slot - 1));
-            }
-        }
-        self.send_client_rpc(
-            connection_id,
-            pc_guid,
-            "ClientFinishedReceivingActorItems",
-            &[PropValue::Object(inv_guid), PropValue::Bool(equipped_only)],
-        )?;
-        // Send hotbar bindings AFTER `ClientFinishedReceivingActorItems` so the client's
-        // inventory has every item instantiated before `NetAddItemToSlot` resolves `ItemId`.
-        for (id1, id2, slot) in hotbar_bindings {
-            let _ = self.send_net_add_item_to_slot(
-                connection_id,
-                character_guid,
-                inv_guid,
-                id1,
-                id2,
-                slot,
-                true,
-            );
-        }
-        Ok(())
-    }
-
     /// Runs one server replication tick (`UNetDriver::ServerReplicateActors`) for every joined
     /// client, returning all outgoing UDP packets `(peer_addr, bytes)`.
     pub fn tick_replicate(&mut self, dt: f64, now_secs: f64) -> Result<Vec<(SocketAddr, Vec<u8>)>, String> {

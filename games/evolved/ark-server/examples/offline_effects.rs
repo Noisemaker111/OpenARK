@@ -1,5 +1,5 @@
-//! In-process replay adapter for tools/offline-effects.ts. Only inputs cross
-//! stdin. Expected effects never reach this process. No tick loop or UDP traffic.
+//! In-process replay accepts only inputs. A separate, post-replay inspection
+//! process can read original item headers without creating a server.
 use ark_server::net_bridge::combine_item_id;
 use ark_server::{BootedServer, LaunchConfig};
 use ark_server_net::netguid::NetworkGuid;
@@ -10,6 +10,8 @@ use ark_server_net::wire_proxy::{DecodeStats, PassiveDecoder, WireDir};
 use ark_world::World;
 use std::io::{self, BufRead};
 
+#[path = "offline_effects/inventory.rs"]
+mod inventory;
 #[path = "offline_effects/movement.rs"]
 mod movement;
 
@@ -17,10 +19,16 @@ const PLAYER: u32 = 1;
 const STEAM_ID: u64 = 76561198000015201;
 
 fn main() -> Result<(), String> {
+    if std::env::args_os().nth(1).is_some_and(|v| v == "--inspect-items") {
+        return inventory::inspect();
+    }
     let save = std::env::current_dir().unwrap().join("fixture.ark");
-    std::fs::File::create_new(&save)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, &World::new().export_save_bytes()))
-        .map_err(|e| e.to_string())?;
+    let inventory = std::env::args_os().nth(1).is_some_and(|v| v == "--inventory");
+    if !inventory {
+        std::fs::File::create_new(&save)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, &World::new().export_save_bytes()))
+            .map_err(|e| e.to_string())?;
+    }
     let mut config = LaunchConfig::parse_args([
         "TheIsland?listen",
         "--bind",
@@ -42,6 +50,15 @@ fn main() -> Result<(), String> {
         config.config_dir = Some(save.parent().unwrap().join("config"));
         config.save_out = Some(save.with_file_name("out.ark"));
     }
+    if inventory {
+        config.config_dir = Some(save.with_file_name("config"));
+        config.save_out = Some(save.with_file_name("out.ark"));
+        config.content_dir = std::env::args_os().nth(2).map(std::path::PathBuf::from);
+        config.active_mods = std::env::args()
+            .skip(3)
+            .map(|v| v.parse().map_err(|_| "invalid mod ID"))
+            .collect::<Result<_, _>>()?;
+    }
     config.game_port = 0;
     config.query_port = 0;
     config.rcon_enabled = false;
@@ -57,7 +74,12 @@ fn main() -> Result<(), String> {
         .net
         .clients
         .insert(PLAYER, session);
-    server.debug_join_player(PLAYER, STEAM_ID, "Offline")?;
+    let steam_id = if inventory {
+        inventory::prepare(&mut server)?
+    } else {
+        STEAM_ID
+    };
+    server.debug_join_player(PLAYER, steam_id, "Offline")?;
     let net = server.network.as_mut().unwrap();
     let player = net.player_guids[&PLAYER];
 
@@ -75,12 +97,21 @@ fn main() -> Result<(), String> {
         net.equip_player_fists(PLAYER, 0.0).ok_or("missing initial weapon")?;
     }
     println!("pawn {}", player.character.0);
-    let mut flush = |server: &mut BootedServer, millis: u64| {
+    let mut client = NetConnection::new_ark_client();
+    let mut flush = |server: &mut BootedServer, millis: u64| -> Result<(), String> {
         let net = &mut server.network.as_mut().unwrap().udp.net;
         let session = net.clients.get_mut(&PLAYER).unwrap();
         let mut events = Vec::new();
         for (_, bytes) in session.conn.flush_net(millis as f64 / 1000.0) {
+            if inventory {
+                client.received_packet(&bytes, millis as f64 / 1000.0)?;
+            }
             decoder.observe(WireDir::S2C, &bytes, peer, millis, &mut stats, &mut events);
+        }
+        if inventory {
+            for (_, ack) in client.flush_net(millis as f64 / 1000.0) {
+                session.conn.received_packet_without_ack(&ack, millis as f64 / 1000.0)?;
+            }
         }
         for event in events {
             if event.kind != "datagram" {
@@ -88,8 +119,12 @@ fn main() -> Result<(), String> {
             }
         }
         println!("end {millis}");
+        Ok(())
     };
-    flush(&mut server, 0);
+    flush(&mut server, 0)?;
+    if inventory {
+        return inventory::replay(&mut server, flush);
+    }
     let mut seeded = std::collections::HashSet::new();
     let mut previous = 0;
     for line in io::stdin().lock().lines() {
@@ -116,7 +151,7 @@ fn main() -> Result<(), String> {
                 "processed {}",
                 server.gameplay.players[&PLAYER].server_moves_processed - before
             );
-            flush(&mut server, time);
+            flush(&mut server, time)?;
             previous = time;
             continue;
         }
@@ -166,7 +201,7 @@ fn main() -> Result<(), String> {
             return Err(format!("unrouted {rpc}"));
         }
         server.debug_drain_rpcs(time as f64 / 1000.0)?;
-        flush(&mut server, time);
+        flush(&mut server, time)?;
     }
     Ok(())
 }

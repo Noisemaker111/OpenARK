@@ -1,0 +1,65 @@
+import {expect,test} from "bun:test";
+import {inventoryReference,compareInventory,attachPrefixes} from "./offline-inventory.ts";
+
+const inline = "08000000110000005072696d616c496e76656e746f72793100";
+function row(name:string, args: Record<string,unknown>, detail = "") {
+  return {dir:name.startsWith("Server")?"C2S":"S2C",kind:"rpc",guid:2,name,args,detail};
+}
+const forInventory = "guid:84";
+const begin = (equipped:boolean) => row("ClientStartReceivingActorItems",{forInventory,bEquippedItems:equipped});
+const end = (equipped:boolean) => row("ClientFinishedReceivingActorItems",{forInventory,bEquippedItems:equipped});
+const item = row("ClientAddActorItem", {forInventory,bEquipItem:false,ShowHUDNotification:true,
+  ItemInfo:'ItemNetInfo(ItemNetInfo { item_archetype: NetworkGuid(7), item_id1: 4, item_id2: 5, item_quantity: 2, slot_index: 3, is_engram: true, custom_item_name: "a, b", item_stat_values: [2, 1] })'
+}, ";item_path=/Game/A.A_C");
+const inputs = [
+  {dir:"S2C",kind:"props",guid:8,props:{Controller:"guid:2",LinkedPlayerDataID:42}},
+  row("ServerAcknowledgePossession",{P:"guid:8"}),
+  ...[false,true].map(bInventoryItems => row("ServerRequestActorItems",
+    {forInventory:"guid:1",bInventoryItems,bIsFirstSpawn:true},"inline:"+inline)),
+];
+const received = [begin(true),end(true),begin(false),item,end(false)];
+const ref = (events:unknown[]=received, link=inline) => inventoryReference([...inputs,...events,
+  item,row("ServerRequestInventoryUseItem",{},";ref:84="+link)].map(e => JSON.stringify(e)).join("\n"));
+const replay = (events:unknown[]) => ["survivor 42","inventory 2 84 0 0 1",
+  ...events.map(e => "event "+JSON.stringify(e)),"drained"].join("\n");
+
+test("resolve the owning pawn even when the request predates the GUID export", () => {
+  expect(() => ref(received, "09"+inline.slice(2))).toThrow();
+  expect(() => ref(received.slice(0,-1))).toThrow();
+  expect(() => compareInventory(ref(),replay(received).replace("survivor 42","survivor 43"))).toThrow();
+  const result = compareInventory(ref(),replay(received).replace("NetworkGuid(7)","NetworkGuid(9)").replace("/Game/A","/game/a"));
+  expect(result.status).toBe("observed-match");
+  expect(result.common).toBe(1);
+});
+
+test("missing, duplicate, late, and changed items cannot pass", () => {
+  const noItem = received.filter(e => e !== item);
+  expect(compareInventory(ref(),replay(noItem)).missing).toHaveLength(1);
+  expect(compareInventory(ref(),replay([...noItem,item])).rust.outside).toHaveLength(1);
+  expect(compareInventory(ref(),replay([...received.slice(0,-1),item,end(false)])).problems).toContain("duplicate item 4 5");
+  expect(compareInventory(ref(),replay(received).replace("slot_index: 3","slot_index: 0")).byField).toEqual({slot_index:1});
+  expect(compareInventory(ref(),replay(received.slice(0,-1))).status).toBe("different");
+});
+
+test("unknown original rows block a match without inventing extra items", () => {
+  const partial = ref([...received.slice(0,-1),{dir:"S2C",kind:"raw_undecoded",guid:2},end(false)]);
+  expect(compareInventory(partial,replay(received)).status).toBe("incomplete");
+  const second = {...item,args:{...item.args,ItemInfo:String(item.args.ItemInfo).replace("id1: 4","id1: 7")}};
+  const result = compareInventory(partial,replay([...received.slice(0,-1),second,end(false)]).replace("0 0 1","0 0 2"));
+  expect(result.unverified).toHaveLength(1);
+  expect(result.extra).toHaveLength(0);
+  expect(result.status).toBe("incomplete");
+});
+
+test("an independently recovered prefix proves identity but never full fields", () => {
+  const partial = ref([...received.slice(0,-1),{dir:"S2C",kind:"raw_undecoded",guid:2,
+    bytes:61,hex:"7a",error:"ItemNetInfo frame mismatch"},end(false)]);
+  attachPrefixes(partial,["84 7 5 2 0 3 1.0"]);
+  const prefixItem = {...item,args:{...item.args,ItemInfo:String(item.args.ItemInfo)
+    .replace("id1: 4","id1: 7").replace("slot_index: 3","slot_index: 3, custom_item_id: 0, creation_time: 1.0")}};
+  const output = replay([...received.slice(0,-1),prefixItem,end(false)]).replace("0 0 1","0 0 2");
+  const result = compareInventory(partial,output);
+  expect(result.partialMatches).toBe(1);
+  expect(result.status).toBe("incomplete");
+  expect(compareInventory(partial,output.replace("time: 1.0","time: 2.0")).byField).toEqual({creation_time:1});
+});

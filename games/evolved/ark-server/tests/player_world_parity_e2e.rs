@@ -232,7 +232,7 @@ fn restored_player_identity_status_insulation_engrams_weapon_and_items() {
     // Hotbar slot 0: undamaged hatchet with a saved ItemDurability.
     let hatchet = world.spawn_actor("PrimalItem_WeaponStoneHatchet_C", loc);
     world.objects_mut().set_outer(hatchet, inv);
-    set_u32(&mut world, hatchet, "ItemQuantity", 1);
+    set_u32(&mut world, hatchet, "ItemQuantity", 2);
     set_i32(&mut world, hatchet, "SlotIndex", 0);
     set_f32(&mut world, hatchet, "ItemDurability", 40.0);
     set_obj_ref_index(&mut world, hatchet, "AssociatedWeapon", weapon_actor);
@@ -255,8 +255,12 @@ fn restored_player_identity_status_insulation_engrams_weapon_and_items() {
     // Learned-engram entry: recorded separately, never carried as an item.
     let engram_item = world.spawn_actor("PrimalItem_WeaponTorch_C", loc);
     world.objects_mut().set_outer(engram_item, inv);
-    set_u32(&mut world, engram_item, "ItemQuantity", 1);
+    set_u32(&mut world, engram_item, "ItemQuantity", 3);
+    set_f32(&mut world, engram_item, "SavedDurability", 0.25);
     set_bool(&mut world, engram_item, "bIsEngram", true);
+    set_i32(&mut world, engram_item, "SlotIndex", 8);
+    set_i32(&mut world, engram_item, "CustomItemID", 11);
+    set_i32(&mut world, hatchet, "CustomItemID", 17);
     set_prop(&mut world, engram_item, "CreationTime", "DoubleProperty", 0, 123.5_f64.to_le_bytes().to_vec());
     set_str(&mut world, engram_item, "OpenArkItemId", "777001");
 
@@ -275,7 +279,10 @@ fn restored_player_identity_status_insulation_engrams_weapon_and_items() {
     assert_eq!(restored.spawn_day_time, Some(12_345.0));
     assert_eq!(
         restored.saved_engram_items,
-        vec![("PrimalItem_WeaponTorch_C".to_string(), 777_001u64, 123.5)]
+        vec![ark_server::gameplay_world::SavedEngram {
+            class: "PrimalItem_WeaponTorch_C".to_string(), id: 777_001, creation_time: 123.5,
+            custom_item_id: 11, slot: Some(8), quantity: 3, durability: 10.0, base_durability: 40.0,
+        }]
     );
     assert_eq!(restored.restored_weapon_item_id, Some(hatchet_saved_id));
     assert_eq!(
@@ -312,6 +319,8 @@ fn restored_player_identity_status_insulation_engrams_weapon_and_items() {
         [0.0, 0.0, 0.0],
     );
     let p = &gp.players[&1];
+    assert_eq!(p.hotbar_slots.get(&777_001), Some(&8));
+    assert_eq!(p.inventory.items.iter().find(|it| it.id == hatchet_saved_id).unwrap().custom_item_id, 17);
     assert_eq!(p.character_name, "Human");
     assert_eq!(p.platform_profile_name, "Jon");
     assert_eq!(p.body_colors[0], [0.11, 0.22, 0.33, 1.0]);
@@ -396,6 +405,11 @@ fn restored_player_identity_status_insulation_engrams_weapon_and_items() {
         !restored_ids.contains(&fresh_id) && fresh_id > *restored_ids.iter().max().unwrap(),
         "next inventory id {fresh_id} must pass restored ids {restored_ids:?}"
     );
+    let item = gp.players.get_mut(&1).unwrap().inventory.items.iter_mut().find(|it| it.id == hatchet_saved_id).unwrap();
+    assert_eq!(item.quantity, 2);
+    item.quantity = 1;
+    gp.persist_player_to_world_and_profile(&mut world, 1, "TheIsland");
+    assert_eq!(world.objects().get_u32(hatchet, world.names(), "ItemQuantity"), Some(1));
 }
 
 #[test]

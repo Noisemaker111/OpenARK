@@ -246,6 +246,11 @@ pub fn item_from_save_object(save: &Save, obj: &Object, fallback_id: ItemId) -> 
         let idx = usize::try_from(prop.index).ok();
         let val = decode(save, prop);
         match name.as_str() {
+            "CustomItemID" => {
+                if let Some(id) = as_i64(&val) {
+                    item.custom_item_id = id as i32;
+                }
+            }
             "ItemQuantity" => {
                 if let Some(v) = as_u64(&val) {
                     item.quantity = v.max(1) as u32;

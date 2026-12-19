@@ -1134,8 +1134,8 @@ fn resolve_craft_target_class(
     if let Some(item) = p.inventory.items.iter().find(|it| it.id == item_id) {
         return Some(item.class_name.clone());
     }
-    if let Some((ecls, _, _)) = p.saved_engram_items.iter().find(|(_, eid, _)| *eid == item_id) {
-        return Some(ecls.clone());
+    if let Some(recipe) = p.saved_engram_items.iter().find(|e| e.id == item_id) {
+        return Some(recipe.class.clone());
     }
     let (id1, id2) = split_item_id(item_id);
     if id1 == ENGRAM_BLUEPRINT_ITEM_ID1 {
@@ -3244,6 +3244,7 @@ impl BootedServer {
         connection_id: u32,
         inv_guid: NetworkGuid,
         equipped_only: bool,
+        first_spawn: bool,
     ) {
         let Some(ref mut net) = self.network else {
             return;
@@ -3286,8 +3287,8 @@ impl BootedServer {
                     } else {
                         full.inv.items.clone()
                     }
-                })
-                .filter(|v| !v.is_empty());
+                });
+            // An empty hydrated container is authoritative, even if a stale copy exists.
             if let Some(items) = live_items {
                 let mut built = Vec::with_capacity(items.len());
                 let mut dropped: Vec<String> = Vec::new();
@@ -3342,16 +3343,13 @@ impl BootedServer {
                         dropped.push(it.class_name.clone());
                     }
                 }
-                // Queue saved `bIsEngram=true` items into the paced outbound stream so 300+
-                // craftable engrams never overflow UE 4.5's 256-slot reliable bunch limit.
-                if !p.saved_engram_items.is_empty() {
-                    let mut q = std::collections::VecDeque::with_capacity(p.saved_engram_items.len());
-                    for (ecls, eid, created) in &p.saved_engram_items {
-                        if let Some(info) = net.build_engram_item_net_info(ecls, *eid, *created) {
-                            q.push_back((target_inv, info));
-                        }
+                built.reserve(p.saved_engram_items.len());
+                for recipe in &p.saved_engram_items {
+                    if let Some(info) = net.build_engram_item_net_info(recipe, p.hotbar_slots.get(&recipe.id).copied()) {
+                        built.push(info);
+                    } else if dropped.len() < 8 {
+                        dropped.push(recipe.class.clone());
                     }
-                    net.pending_engram_sends.insert(connection_id, q);
                 }
                 if !dropped.is_empty() {
                     eprintln!("net: player inventory snapshot unresolved item classes: {dropped:?}");
@@ -3361,14 +3359,7 @@ impl BootedServer {
         } else {
             Vec::new()
         };
-        let _ = net.udp.net.send_client_inventory_snapshot(
-            connection_id,
-            g.player_controller,
-            g.character,
-            target_inv,
-            &net_items,
-            equipped_only,
-        );
+        net.queue_inventory_snapshot(connection_id, target_inv, net_items, equipped_only, first_spawn);
     }
 
     /// Exports `.ark` v9 bytes compatible with stock C++ `UWorld::LoadFromFile`:
@@ -3456,6 +3447,7 @@ impl BootedServer {
             net.unequip_player_weapon(connection_id);
             net.hud_initialized.remove(&connection_id);
             net.last_inv_close_time.remove(&connection_id);
+            net.inventory_snapshots.remove(&connection_id);
             if let Some(guids) = net.player_guids.remove(&connection_id) {
                 net.udp.net.actors.remove(&guids.character);
                 net.udp.net.actors.remove(&guids.player_state);
@@ -3970,10 +3962,10 @@ impl BootedServer {
                 connection_id,
                 inventory_guid,
                 inventory_items,
-                ..
+                is_first_spawn,
             } => {
                 let _ = net;
-                self.send_full_inventory_snapshot(connection_id, inventory_guid, !inventory_items);
+                self.send_full_inventory_snapshot(connection_id, inventory_guid, !inventory_items, is_first_spawn);
             }
             PendingRpc::ServerEquipPawnItem {
                 connection_id,
@@ -4467,8 +4459,8 @@ impl BootedServer {
                             &[PropValue::Object(target_guid), PropValue::Int32(use_index)],
                         );
                     }
-                    self.send_full_inventory_snapshot(connection_id, target_guid, false);
-                    self.send_full_inventory_snapshot(connection_id, target_guid, true);
+                    self.send_full_inventory_snapshot(connection_id, target_guid, false, false);
+                    self.send_full_inventory_snapshot(connection_id, target_guid, true, false);
                     return Ok(());
                 }
                 // Stage 88.54: honor the exact `use_index`. Blueprint/mod targets
@@ -4696,8 +4688,8 @@ impl BootedServer {
                             &[PropValue::Object(inv_guid), PropValue::Int32(0)],
                         );
                     }
-                    self.send_full_inventory_snapshot(connection_id, inv_guid, false);
-                    self.send_full_inventory_snapshot(connection_id, inv_guid, true);
+                    self.send_full_inventory_snapshot(connection_id, inv_guid, false, false);
+                    self.send_full_inventory_snapshot(connection_id, inv_guid, true, false);
                 }
             }
             PendingRpc::ServerStartWeaponFire {
@@ -6241,8 +6233,8 @@ impl BootedServer {
                         );
                     }
                     let _ = net;
-                    self.send_full_inventory_snapshot(connection_id, NetworkGuid::INVALID, false);
-                    self.send_full_inventory_snapshot(connection_id, inventory_guid, false);
+                    self.send_full_inventory_snapshot(connection_id, NetworkGuid::INVALID, false, false);
+                    self.send_full_inventory_snapshot(connection_id, inventory_guid, false, false);
                 }
             }
             PendingRpc::ServerTransferAllFromRemoteInventory {
@@ -6293,8 +6285,8 @@ impl BootedServer {
                         );
                     }
                     let _ = net;
-                    self.send_full_inventory_snapshot(connection_id, NetworkGuid::INVALID, false);
-                    self.send_full_inventory_snapshot(connection_id, inventory_guid, false);
+                    self.send_full_inventory_snapshot(connection_id, NetworkGuid::INVALID, false, false);
+                    self.send_full_inventory_snapshot(connection_id, inventory_guid, false, false);
                 }
             }
             PendingRpc::ServerClearRider { connection_id, .. } => {
@@ -7052,37 +7044,7 @@ impl BootedServer {
             net.sync_game_state_config(&self.gameplay.rules);
             net.sync_day_cycle_rain(self.gameplay.is_raining);
         }
-        // Drain paced craftable-engram `ClientAddActorItem` sends while PC channel stays
-        // well below UE 4.5's 256-bunch reliable window.
-        let engram_cids: Vec<u32> = net.pending_engram_sends.keys().copied().collect();
-        for cid in engram_cids {
-            let Some(g) = net.player_guids.get(&cid).copied() else {
-                net.pending_engram_sends.remove(&cid);
-                continue;
-            };
-            let mut sent_this_tick = 0usize;
-            while sent_this_tick < 24
-                && net.udp.net.reliable_in_flight_for_actor(cid, g.player_controller) < 120
-            {
-                let next = net
-                    .pending_engram_sends
-                    .get_mut(&cid)
-                    .and_then(|q| q.pop_front());
-                let Some((inv_guid, info)) = next else {
-                    net.pending_engram_sends.remove(&cid);
-                    break;
-                };
-                let _ = net.udp.net.send_client_add_actor_item(
-                    cid,
-                    g.player_controller,
-                    inv_guid,
-                    info,
-                    false,
-                    false,
-                );
-                sent_this_tick += 1;
-            }
-        }
+        net.pump_inventory_snapshots();
         let mut player_cids = if periodic_10hz {
             Vec::with_capacity(self.gameplay.players.len())
         } else {
