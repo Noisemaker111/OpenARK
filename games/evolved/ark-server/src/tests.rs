@@ -237,7 +237,7 @@ fn end_to_end_live_udp_a2s_rcon_save_and_diag_pass() {
         "--save-out",
         save_out.to_str().unwrap(),
         "--max-ticks",
-        "60",
+        "900",
         "--tick-hz",
         "60",
         "--no-physics-submaps",
@@ -251,9 +251,9 @@ fn end_to_end_live_udp_a2s_rcon_save_and_diag_pass() {
     assert_eq!(booted.hydration.profiles_loaded, 1);
     assert_eq!(booted.hydration.tribes_loaded, 1);
 
-    let summary = booted.run(None).expect("run server with live smoke client");
+    let summary = booted.run_smoke_test().expect("run server with live smoke client");
     assert_eq!(summary.verdict, VerdictStatus::Pass);
-    assert_eq!(summary.tick_summary.ticks, 60);
+    assert!((1..900).contains(&summary.tick_summary.ticks));
     assert_eq!(summary.players_joined_total, 1);
     assert!(summary.rpcs_processed_total >= 1);
     assert!(summary.rcon_commands_total >= 3);
@@ -885,7 +885,7 @@ fn net_trace_jsonl_and_stock_post_join_smoke_pass() {
         trace_path.to_str().unwrap(),
         "--no-steam-auth",
         "--max-ticks",
-        "60",
+        "900",
         "--tick-hz",
         "60",
         "--no-physics-submaps",
@@ -896,7 +896,7 @@ fn net_trace_jsonl_and_stock_post_join_smoke_pass() {
     assert!(launch.no_steam_auth);
 
     let booted = BootedServer::boot(launch).expect("boot server");
-    let summary = booted.run(None).expect("run smoke client with net-trace");
+    let summary = booted.run_smoke_test().expect("run smoke client with net-trace");
     assert_eq!(summary.verdict, VerdictStatus::Pass);
     assert_eq!(summary.players_joined_total, 1);
     let smoke = summary.smoke_report.expect("smoke report");

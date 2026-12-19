@@ -2030,7 +2030,19 @@ impl BootedServer {
     /// Runs the real UE 4.5 server tick loop until `--max-ticks` is reached, `stop_flag` is set,
     /// `--parity-out` finishes, or RCON `DoExit` is received. Performs graceful `.ark` v9 save
     /// export and writes structured `ark-server-diag/v1` telemetry.
-    pub fn run(mut self, external_stop: Option<Arc<AtomicBool>>) -> Result<RunSummary, String> {
+    pub fn run(self, external_stop: Option<Arc<AtomicBool>>) -> Result<RunSummary, String> {
+        self.run_inner(external_stop, false)
+    }
+
+    /// The embedded client performs several round trips after joining. Keep
+    /// servicing UDP and RCON until it finishes, even under a busy test runner.
+    #[cfg(test)]
+    pub(crate) fn run_smoke_test(self) -> Result<RunSummary, String> {
+        assert!(self.launch.smoke_client && self.launch.max_ticks.is_some());
+        self.run_inner(None, true)
+    }
+
+    fn run_inner(mut self, external_stop: Option<Arc<AtomicBool>>, stop_after_smoke: bool) -> Result<RunSummary, String> {
         let target_hz = self.launch.tick_hz.max(1.0);
         let dt_secs = 1.0 / target_hz;
         let dt_f32 = dt_secs as f32;
@@ -2210,6 +2222,9 @@ impl BootedServer {
 
         let mut retry_save_after = Instant::now();
         while !stop_requested {
+            if stop_after_smoke && smoke_handle.as_ref().is_some_and(|client| client.is_finished()) {
+                break;
+            }
             if let Some(max) = effective_max_ticks
                 && tick_num >= max
             {

@@ -381,58 +381,63 @@ type A2sQueryBundle = (
 );
 
 fn query_a2s_all(query_addr: SocketAddr) -> Result<A2sQueryBundle, String> {
-    let sock = UdpSocket::bind("127.0.0.1:0").map_err(|e| format!("bind A2S client: {e}"))?;
-    sock.set_read_timeout(Some(Duration::from_secs(3)))
-        .map_err(|e| format!("set A2S timeout: {e}"))?;
-
-    // A2S_INFO
-    let mut info_req = b"\xff\xff\xff\xffTSource Engine Query\0".to_vec();
-    sock.send_to(&info_req, query_addr)
-        .map_err(|e| format!("send A2S_INFO: {e}"))?;
-    let mut raw = recv_a2s_response(&sock)?;
-    if raw.len() >= 9 && raw[..4] == SINGLE_HEADER && raw[4] == b'A' {
-        info_req.extend_from_slice(&raw[5..9]);
-        sock.send_to(&info_req, query_addr)
-            .map_err(|e| format!("send A2S_INFO challenge: {e}"))?;
-        raw = recv_a2s_response(&sock)?;
-    }
+    let raw = a2s_query(query_addr, b'T')?;
     let info = parse_a2s_info(&raw).ok_or_else(|| "failed to parse A2S_INFO reply".to_string())?;
 
     // A2S_PLAYER (challenge -> response)
-    let player_payload = a2s_challenged_query(&sock, query_addr, b'U')?;
+    let player_payload = a2s_query(query_addr, b'U')?;
     let players = parse_a2s_players(&player_payload)?;
 
     // A2S_RULES (challenge -> response, supports Valve split packets)
-    let rules_payload = a2s_challenged_query(&sock, query_addr, b'V')?;
+    let rules_payload = a2s_query(query_addr, b'V')?;
     let rules = parse_a2s_rules(&rules_payload)?;
 
     Ok((info, players, rules))
 }
 
-fn a2s_challenged_query(
-    sock: &UdpSocket,
-    query_addr: SocketAddr,
-    kind: u8,
-) -> Result<Vec<u8>, String> {
-    let mut req = [0xFF, 0xFF, 0xFF, 0xFF, kind, 0xFF, 0xFF, 0xFF, 0xFF];
-    sock.send_to(&req, query_addr)
-        .map_err(|e| format!("send A2S 0x{kind:02x}: {e}"))?;
-    let first = recv_a2s_response(sock)?;
+// Discovery is UDP. Retry only a lost datagram, never a malformed reply.
+// Each attempt has its own port so a late split packet or challenge from
+// another transaction cannot be mistaken for the current response.
+fn a2s_query(query_addr: SocketAddr, kind: u8) -> Result<Vec<u8>, String> {
+    for attempt in 1..=3 {
+        match a2s_attempt(query_addr, kind) {
+            Ok(reply) => return Ok(reply),
+            Err(e) if attempt < 3 && matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                eprintln!("smoke: A2S {} attempt {attempt} timed out", char::from(kind));
+            }
+            Err(e) => return Err(format!("A2S {} attempt {attempt}: {e}", char::from(kind))),
+        }
+    }
+    unreachable!()
+}
+
+fn a2s_attempt(query_addr: SocketAddr, kind: u8) -> std::io::Result<Vec<u8>> {
+    let sock = UdpSocket::bind("127.0.0.1:0")?;
+    sock.connect(query_addr)?;
+    sock.set_read_timeout(Some(Duration::from_secs(1)))?;
+    let mut req = if kind == b'T' {
+        b"\xff\xff\xff\xffTSource Engine Query\0".to_vec()
+    } else {
+        vec![0xFF, 0xFF, 0xFF, 0xFF, kind, 0xFF, 0xFF, 0xFF, 0xFF]
+    };
+    sock.send(&req)?;
+    let first = recv_a2s_response(&sock)?;
     if first.len() >= 9 && first[..4] == SINGLE_HEADER && first[4] == b'A' {
-        req[5..9].copy_from_slice(&first[5..9]);
-        sock.send_to(&req, query_addr)
-            .map_err(|e| format!("send A2S 0x{kind:02x} with challenge: {e}"))?;
-        recv_a2s_response(sock)
+        if kind == b'T' {
+            req.extend_from_slice(&first[5..9]);
+        } else {
+            req[5..9].copy_from_slice(&first[5..9]);
+        }
+        sock.send(&req)?;
+        recv_a2s_response(&sock)
     } else {
         Ok(first)
     }
 }
 
-fn recv_a2s_response(sock: &UdpSocket) -> Result<Vec<u8>, String> {
+fn recv_a2s_response(sock: &UdpSocket) -> std::io::Result<Vec<u8>> {
     let mut buf = [0u8; 4096];
-    let (n, _) = sock
-        .recv_from(&mut buf)
-        .map_err(|e| format!("recv A2S: {e}"))?;
+    let n = sock.recv(&mut buf)?;
     let first = &buf[..n];
     if first.len() >= 12 && first[..4] == SPLIT_HEADER {
         let total = first[8] as usize;
@@ -443,9 +448,7 @@ fn recv_a2s_response(sock: &UdpSocket) -> Result<Vec<u8>, String> {
         }
         let mut received = 1usize;
         while received < total {
-            let (m, _) = sock
-                .recv_from(&mut buf)
-                .map_err(|e| format!("recv A2S split part: {e}"))?;
+            let m = sock.recv(&mut buf)?;
             let pkt = &buf[..m];
             if pkt.len() >= 12 && pkt[..4] == SPLIT_HEADER {
                 let idx = pkt[9] as usize;
