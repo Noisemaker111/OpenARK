@@ -203,10 +203,14 @@ fn movement_replies_use_the_latest_checked_move_per_replication_pass() {
         &mut Vec::new(),
     );
     let mut previous = 0.0;
-    let mut pass = |timestamps: &[f32], now: f64| {
+    let mut replicate = |timestamps: &[f32], now: f64, ack_credit_bytes: Option<i64>| {
         let session = server.network.as_mut().unwrap().udp.net.clients.get_mut(&CONN).unwrap();
         if now > previous {
             session.conn.tick_bandwidth(now - previous);
+        }
+        if let Some(bytes) = ack_credit_bytes {
+            session.conn.queue_ack(34);
+            session.conn.queued_bits = -bytes * 8;
         }
         previous = now;
         for &timestamp in timestamps {
@@ -274,6 +278,7 @@ fn movement_replies_use_the_latest_checked_move_per_replication_pass() {
             })
             .collect::<Vec<_>>()
     };
+    let mut pass = |moves: &[f32], now| replicate(moves, now, None);
     assert!(pass(&[], 0.0).is_empty());
     // The join packets spent the connection's initial credit. Still process
     // the move, discard its unreliable reply and never retry it on recovery.
@@ -285,7 +290,12 @@ fn movement_replies_use_the_latest_checked_move_per_replication_pass() {
     assert_eq!(pass(&[0.08], 1.04), [("ClientAckGoodMove".into(), 0.08)]);
     // A stale input that produced no decision cannot erase a newer pending reply.
     assert_eq!(pass(&[0.10, 0.08], 1.06), [("ClientAckGoodMove".into(), 0.10)]);
-    assert_eq!(server.gameplay.players[&CONN].server_moves_processed, 7);
+    // Only a transport ACK is buffered. At three bytes of credit the
+    // gameplay reply is discarded. At four the next move is acknowledged.
+    assert!(replicate(&[0.12], 1.08, Some(3)).is_empty());
+    assert!(replicate(&[], 1.09, None).is_empty());
+    assert_eq!(replicate(&[0.14], 1.10, Some(4)), [("ClientAckGoodMove".into(), 0.14)]);
+    assert_eq!(server.gameplay.players[&CONN].server_moves_processed, 9);
 }
 
 #[test]

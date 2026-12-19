@@ -156,6 +156,11 @@ impl Bunch {
 
     /// Writes the exact `UNetConnection::SendRawBunch` (`0x025f5f30..0x025f6077`) header + payload.
     pub fn write_to(&self, w: &mut BitWriter, max_packet_bits: u32) {
+        self.write_header(w, max_packet_bits);
+        w.write_bits(&self.data, self.num_bits);
+    }
+
+    fn write_header(&self, w: &mut BitWriter, max_packet_bits: u32) {
         let control = self.open || self.close;
         w.write_bit(control);
         if control {
@@ -182,7 +187,6 @@ impl Bunch {
             w.write_int_wrapped(self.ch_type as u32, CHTYPE_MAX);
         }
         w.write_int_wrapped(self.num_bits as u32, max_packet_bits);
-        w.write_bits(&self.data, self.num_bits);
     }
 
     /// Reads one bunch header + payload matching `UNetConnection::ReceivedPacket` (`0x025f50dc`).
@@ -614,14 +618,83 @@ impl NetConnection {
         self.queued_bits = (self.queued_bits - drain).max(-credit);
     }
 
-    /// Positive debt from flushed packets prevents unreliable RPCs. The
-    /// unflushed UE SendBuffer has no exact counterpart in our bunch queue.
+    // Use the same framing and packet boundaries both to check readiness
+    // and to send. A size probe writes only headers, never payload bytes.
+    fn frame_packet(
+        &self,
+        packet_id: i32,
+        ack_start: usize,
+        bunch_start: usize,
+        mut output: Option<&mut BitWriter>,
+    ) -> (usize, usize, usize) {
+        let budget = (self.max_packet_bytes * 8).saturating_sub(8);
+        let mut header = BitWriter::with_bit_capacity(80);
+        header.write_int_wrapped((packet_id as u32) & (MAX_PACKET_ID - 1), MAX_PACKET_ID);
+        let send_hash = self.should_send_ark_ack_hash();
+        let mut acks = 0;
+        for &id in self.pending_acks.iter().skip(ack_start) {
+            let hash = send_hash && (id & 15) == 0;
+            let reserved = if hash { 48 } else { 16 };
+            if header.num_bits() + reserved > budget {
+                break;
+            }
+            header.write_bit(true);
+            header.write_int_wrapped((id as u32) & (MAX_PACKET_ID - 1), MAX_PACKET_ID);
+            if hash {
+                let value = self.packet_hashes.get(&((id & (MAX_PACKET_ID as i32 - 1)) >> 4));
+                header.write_bit(value.is_some());
+                if let Some(&h) = value {
+                    header.write_u32(h);
+                }
+            }
+            acks += 1;
+        }
+        let mut bits = header.num_bits();
+        if let Some(w) = &mut output {
+            w.write_bitwriter(&header);
+        }
+        let mut bunches = 0;
+        for b in self.queued_bunches.iter().skip(bunch_start) {
+            header.reset();
+            header.write_bit(false);
+            b.write_header(&mut header, self.max_packet_bits());
+            let next = bits + header.num_bits() + b.num_bits;
+            if next > budget && (bunches != 0 || bits > 20) {
+                break;
+            }
+            if let Some(w) = &mut output {
+                w.write_bitwriter(&header);
+                w.write_bits(&b.data, b.num_bits);
+            }
+            bits = next;
+            bunches += 1;
+        }
+        (bits, acks, bunches)
+    }
+
+    /// ASE UNetConnection::IsNetReady(false) adds ceil(SendBuffer.Num / 8)
+    /// to QueuedBytes. Rust defers framing, so account for completed packets
+    /// with termination bits and only the last, still open packet without one.
     pub fn is_net_ready(&self, saturate: bool) -> bool {
         if saturate {
-            true
-        } else {
-            self.queued_bits <= 0
+            return true;
         }
+        let mut debt = self.queued_bits;
+        let (mut ack, mut bunch) = (0, 0);
+        while ack < self.pending_acks.len() || bunch < self.queued_bunches.len() {
+            if debt >= 0 {
+                return false;
+            }
+            let (bits, a, b) = self.frame_packet(self.out_packet_id, ack, bunch, None);
+            if a + b == 0 {
+                return false;
+            }
+            ack += a;
+            bunch += b;
+            let full = ack < self.pending_acks.len() || bunch < self.queued_bunches.len();
+            debt += (bits + usize::from(full)).div_ceil(8) as i64 * 8;
+        }
+        debt <= 0
     }
 
     pub fn open_channel(&mut self, ch_index: u32, ch_type: ChannelType) -> &mut ChannelState {
@@ -866,9 +939,6 @@ impl NetConnection {
         }
 
         let mut packets = Vec::new();
-        let max_bits = self.max_packet_bits();
-        // Reserve room for trailing termination bit.
-        let packet_bit_budget = (self.max_packet_bytes * 8).saturating_sub(8);
 
         while (!self.queued_bunches.is_empty() || !self.pending_acks.is_empty())
             && packets.len() < max_packets
@@ -877,44 +947,9 @@ impl NetConnection {
             self.out_packet_id += 1;
 
             let mut w = BitWriter::with_bit_capacity(self.max_packet_bytes * 8);
-            w.write_int_wrapped((packet_id as u32) & (MAX_PACKET_ID - 1), MAX_PACKET_ID);
-
-            // Pack pending ACKs first.
-            let send_hash = self.should_send_ark_ack_hash();
-            while let Some(&ack_id) = self.pending_acks.front() {
-                let ack_cost = if send_hash && (ack_id & 15) == 0 { 48 } else { 16 };
-                if w.num_bits() + ack_cost > packet_bit_budget {
-                    break;
-                }
-                self.pending_acks.pop_front();
-                w.write_bit(true); // IsAck = 1
-                w.write_int_wrapped((ack_id as u32) & (MAX_PACKET_ID - 1), MAX_PACKET_ID);
-                if send_hash && (ack_id & 15) == 0 {
-                    if let Some(&h) = self.packet_hashes.get(&((ack_id & (MAX_PACKET_ID as i32 - 1)) >> 4)) {
-                        w.write_bit(true);
-                        w.write_u32(h);
-                    } else {
-                        w.write_bit(false);
-                    }
-                }
-            }
-
-            // Pack queued bunches into remaining packet space.
-            let mut packed_any_bunch = false;
-            while let Some(bunch) = self.queued_bunches.front() {
-                let mut probe = BitWriter::with_bit_capacity(bunch.num_bits + 64);
-                probe.write_bit(false); // IsAck = 0
-                bunch.write_to(&mut probe, max_bits);
-                if w.num_bits() + probe.num_bits() > packet_bit_budget
-                    && (packed_any_bunch || w.num_bits() > 20)
-                {
-                    // Start a new packet for this bunch.
-                    break;
-                }
-                let bunch = self.queued_bunches.pop_front().unwrap();
-                w.write_bitwriter(&probe);
-                packed_any_bunch = true;
-
+            let (_, acks, bunches) = self.frame_packet(packet_id, 0, 0, Some(&mut w));
+            self.pending_acks.drain(..acks);
+            for bunch in self.queued_bunches.drain(..bunches) {
                 if let Some(ch) = self.channels.get_mut(&bunch.ch_index) {
                     if bunch.open && ch.open_packet_id.is_none() {
                         ch.open_packet_id = Some(packet_id);
@@ -1182,6 +1217,28 @@ mod tests {
         server.handle_ack(resent, 0.8);
         assert!(server.awaiting_ack.is_empty());
         assert!(!server.has_unacked_reliable());
+    }
+
+    #[test]
+    fn readiness_charges_whole_buffered_bytes_before_termination_without_flushing() {
+        for bits in [0usize, 1, 7, 8, 17, 2639, 8193] {
+            let mut conn = NetConnection::new_ark_server();
+            conn.queue_ack(34);
+            let mut payload = BitWriter::new();
+            payload.write_bits(&vec![0; bits.div_ceil(8)], bits);
+            conn.send_bunch(Bunch::new(13, ChannelType::Actor, true, payload)).unwrap();
+            let mut reference = conn.clone();
+            let mut packets = reference.flush_net(0.0);
+            let (_, last) = packets.pop().unwrap();
+            let pending = BitReader::from_packet_bytes(&last).unwrap().num_bits().div_ceil(8);
+            let bytes = pending + packets.iter().map(|(_, raw)| raw.len()).sum::<usize>();
+            conn.queued_bits = -((bytes as i64 - 1) * 8);
+            assert!(!conn.is_net_ready(false), "one byte over budget at {bits} payload bits");
+            conn.queued_bits -= 8;
+            assert!(conn.is_net_ready(false));
+            assert_eq!(conn.out_packet_id, 0);
+            assert_eq!(conn.flush_net(0.0).last().unwrap().1, last);
+        }
     }
 
     #[test]

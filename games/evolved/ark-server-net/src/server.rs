@@ -38,8 +38,8 @@ use std::sync::Arc;
 // allocating a channel or staging exports. Unknown names still go through
 // the encoder so a typo cannot turn into a successful send under load.
 fn skip_unreliable_rpc(conn: &NetConnection, cache: &ClassNetCache, name: &str) -> bool {
-    !conn.is_net_ready(false)
-        && cache.index_of(name).and_then(|i| cache.get_by_index(i)).is_some_and(|rpc| !rpc.is_reliable())
+    cache.index_of(name).and_then(|i| cache.get_by_index(i)).is_some_and(|rpc| !rpc.is_reliable())
+        && !conn.is_net_ready(false)
 }
 
 /// Replicated subobject component attached to a [`ReplicatedActor`] (e.g.
@@ -2976,6 +2976,13 @@ mod tests {
         let movement = CHARACTER_MOVEMENT_COMPONENT.build_class_net_cache();
         let controller = SHOOTER_PLAYER_CONTROLLER.build_class_net_cache();
         let mut conn = NetConnection::new_ark_server();
+        assert!(!skip_unreliable_rpc(&conn, &movement, "ClientAckGoodMove"));
+        conn.queue_ack(34);
+        // 14 packet bits, one ACK flag and 14 bits for the acknowledged ID.
+        conn.queued_bits = -3 * 8;
+        assert!(skip_unreliable_rpc(&conn, &movement, "ClientAckGoodMove"));
+        assert!(!skip_unreliable_rpc(&conn, &controller, "ClientChatMessage"));
+        conn.queued_bits = -4 * 8;
         assert!(!skip_unreliable_rpc(&conn, &movement, "ClientAckGoodMove"));
         conn.queued_bits = 8;
         for name in ["ClientAckGoodMove", "ClientAdjustPosition", "ClientVeryShortAdjustPosition"] {
