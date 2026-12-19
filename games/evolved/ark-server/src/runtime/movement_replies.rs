@@ -1,0 +1,89 @@
+//! ASE ServerMoveHandleClientError (0x24da3ca, 0x24da53a) updates a
+//! single pending adjustment per movement component. ServerReplicateActors
+//! (0x25ffa2d) calls SendClientAdjustment, which clears it at 0x24daf6a.
+//! Simulate every sample, including recovered and paired moves. Only the
+//! reply is deferred to the end of the batch feeding the next network tick.
+use super::{BootedServer, ClientAdjustment, NetName, NetVec3, NetworkGuid, NetworkRuntime, PendingRpc, PropValue};
+
+impl BootedServer {
+    pub(super) fn process_rpc_batch(&mut self, rpcs: Vec<PendingRpc>, now: f64) -> Result<(), String> {
+        for rpc in rpcs {
+            self.dispatch_pending_rpc(rpc, now)?;
+        }
+        let Some(net) = &mut self.network else { return Ok(()) };
+        for (&cid, player) in &mut self.gameplay.players {
+            if let Some(reply) = player.prediction.pending_adjustment.take()
+                && let Some(guids) = net.player_guids.get(&cid).copied()
+                && player.mounted_dino_guid.is_none()
+            {
+                send(net, cid, guids.character, guids.movement_component, reply);
+            }
+            if let Some(state) = &mut player.mounted_state
+                && let Some(reply) = state.prediction.pending_adjustment.take()
+                && let Some(actor) = player.mounted_dino_guid
+                && let Some(component) = player
+                    .mounted_dino
+                    .and_then(|d| net.world_to_move_guid.get(&d).copied())
+            {
+                send(net, cid, actor, component, reply);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn send(net: &mut NetworkRuntime, cid: u32, actor: NetworkGuid, component: NetworkGuid, reply: ClientAdjustment) {
+    use PropValue::{Bool, Byte, Float, Name, Object, Vector};
+    let result = match reply {
+        ClientAdjustment::AckGoodMove { timestamp } => {
+            net.udp
+                .net
+                .send_subobject_client_rpc(cid, actor, component, "ClientAckGoodMove", &[Float(timestamp)])
+        }
+        ClientAdjustment::VeryShortAdjustPosition {
+            timestamp,
+            new_loc,
+            server_movement_mode,
+            ..
+        } => net.udp.net.send_subobject_client_rpc(
+            cid,
+            actor,
+            component,
+            "ClientVeryShortAdjustPosition",
+            &[
+                Float(timestamp),
+                Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
+                Object(NetworkGuid::INVALID),
+                Name(NetName::Hardcoded(0)),
+                Bool(false),
+                Bool(false),
+                Byte(server_movement_mode),
+            ],
+        ),
+        ClientAdjustment::AdjustPosition {
+            timestamp,
+            new_loc,
+            new_vel,
+            server_movement_mode,
+            ..
+        } => net.udp.net.send_subobject_client_rpc(
+            cid,
+            actor,
+            component,
+            "ClientAdjustPosition",
+            &[
+                Float(timestamp),
+                Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
+                Vector(NetVec3::new(new_vel.x, new_vel.y, new_vel.z)),
+                Object(NetworkGuid::INVALID),
+                Name(NetName::Hardcoded(0)),
+                Bool(false),
+                Bool(false),
+                Byte(server_movement_mode),
+            ],
+        ),
+    };
+    if let Err(error) = result {
+        eprintln!("movement reply for {cid} failed: {error}");
+    }
+}
