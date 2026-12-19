@@ -6,6 +6,7 @@ import {isDeepStrictEqual} from "node:util";
 import {buildLedger, type Ledger} from "./server-ledger.ts";
 import type {recheckSuite} from "./offline-recheck.ts";
 import type {capturePlan} from "./survivor-loop.ts";
+import {workLines} from "./world-work.ts";
 
 export function lastRun(base:string,id:string,hashes:unknown) {
   const files=readdirSync(base).filter(x=>x.startsWith("run-")).map(x=>join(base,x,"report.json"))
@@ -72,7 +73,21 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
   const groups=groupFields(fc.realMissing);
   const cmd="bun.exe tools/openark.ts ";
   const compare=cmd+"stock-compare ";
-  const lines=[
+  const world=result.checks.find(c=>c.name==="world");
+  if (!world || !("work" in world) || !world.work) throw Error("Missing detailed world recheck");
+  const slots=world.structures;
+  const movement=result.checks.find(c=>c.name==="movement");
+  if (!movement || !("requests" in movement)) throw Error("Missing movement recheck");
+  const experimentsByCount=workLines(world.work);
+  const coverage=[
+    "Outside the pairs   stock only "+world.stockOnly+"   Rust only "+world.rustOnly+"   ambiguous "+world.ambiguous,
+    "Ordered structure links   same "+slots.sameNeighbor+"   different "+slots.differentNeighbor+
+      "   unresolved "+slots.unresolved+"   missing "+slots.missing+"   extra "+slots.extra,
+    "Movement   "+movement.requests+" requests   "+movement.samples+" samples   "+movement.inputs+
+      " input differences   replies "+movement.originalReplies+" stock / "+movement.rustReplies+" Rust   "+
+      movement.replies+" differing timestamps   ordered match "+movement.orderedMatch,
+  ];
+  const overview=[
     "OpenARK ASE   /   "+id+"   /   "+new Date().toISOString(),
     "Current source scan and last completed offline loop. No full-session verdict.",
     "Saved evidence   "+run.path,
@@ -85,6 +100,15 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
     "Current command scan   "+ledger.counts.LIVE_WIRED+"/"+ledger.totalServerRpcs+" connected ("+ledger.denominatorSource+")",
     "Field review   "+fc.realMissing.length+" class/field entries, "+new Set(fc.realMissing.map(x=>x.field)).size+" distinct names",
     "One name can represent different behavior across classes. Verify actual messages before closing an entry.",
+  ];
+  const lines=[
+    ...overview, "", ...coverage, ...experimentsByCount,
+    "", "RUN ORDER   /   keep the same starting files and check both successful and denied actions",
+    "1. Replay the saved join first. Verify class defaults, ownership and access before attributing packet volume to scheduling.",
+    "2. Match save age and world time. Compare timers, stats and creature state before wake, at wake and on later ticks.",
+    "3. Record a joined player on a private original clone. Capture pending movement timestamps, replication passes, queued bytes and buffered bits at each reply decision.",
+    "4. Repeat one route with travel, deposit and withdrawal, crafting, placement, firing, reloading and riding. Require server receipts and resulting state after each step.",
+    "5. Repeat with two players, reconnect and restart. Check both inventories, tribe access, structures and tames before broader map and load runs.",
     "", "REPEATED CHECKS   /   run from the project root",
     "During edits, run targeted tests and strict tool type checks on save",
     cmd+"rust-loop focus movement --watch",
@@ -109,7 +133,7 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
     "Compare a fresh Rust clone and check server receipts. New actions may need a replay adapter.",
     compare+"--stock <raw-a> --clone <save> --fixture-a <manifest-a>",
     compare+"review <run-dir> --against <baseline-dir>",
-    compare+"pin <new-name> <raw> --save <save> --profile <profile> --physics <cache> --content <content>",
+    compare+"pin <new-name> <raw> --save <save> --profile <profile> --physics <cache> --content <content> --game-ini <Game.ini>",
     "Match the original supplements if needed. The local survivor loop currently targets TheIsland.",
     "Require the same ordered inputs, intermediate effects, final state, and a control that fails.",
     "Keep missing inputs, non-repeatable stock behavior and unresolved identities open.",
@@ -145,7 +169,8 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
   ];
   const file=join(base,"checklist-"+id+".txt");
   writeFileSync(file,lines.join("\n")+"\n");
-  console.log(lines.slice(0,18).join("\n"));
+  console.log(overview.join("\n"));
+  console.log([...coverage,...experimentsByCount.filter(line=>!line.startsWith("  "))].join("\n"));
   console.log("Checklist",file);
   return !run.headless || !ledger.pdbAvailable || fc.unclassified.length ? 2 : result.code;
 }

@@ -4,6 +4,32 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {capturePlan, fingerprints, rustChecks} from "./survivor-loop.ts";
 import {experiments, groupFields, lastRun} from "./survivor-checklist.ts";
+import {worldWork,workLines} from "./world-work.ts";
+
+test("world plan preserves omissions, changed values and unknown fields without double counting",()=>{
+  const pairs=[{key:"structure:door",changes:[
+    {field:"Role",kind:"rustOnly",rust:1},
+    {field:"RemoteRole",kind:"changed",stock:0,rust:3},
+    {field:"bIsLocked",kind:"stockOnly",stock:false},
+    {field:"LinkedStructuresID[3]",kind:"changed",stock:78,rust:1},
+    {field:"LinkedStructuresID[0]",kind:"changed",stock:33,rust:2},
+    {field:"NewComponent.Owner",kind:"unresolved",stock:"guid:2",rust:"guid:2"},
+    {field:"DoorOpenState",kind:"stockOnly",stock:0},
+    {field:"BedName",kind:"stockOnly",stock:""},
+  ]},{key:"dino:1",changes:[{field:"Role",kind:"rustOnly",rust:1}]},{key:"dino:2",changes:[]}];
+  const plan=worldWork(pairs);
+  expect(plan.total).toBe(9);
+  expect(plan.paired).toBe(3);
+  expect(plan.batches.map(b=>[b.id,b.actors,b.total])).toEqual([
+    ["baseline",2,3],["structures",1,3],["links",1,2],["other",1,1],
+  ]);
+  expect(plan.batches[0]).toMatchObject({rustOnly:2,changed:1,firstChange:"structure:door / RemoteRole"});
+  expect(plan.batches.at(-1)?.unresolved).toBe(1);
+  expect(plan.stockZeros).toEqual([["BedName",1],["bIsLocked",1],["DoorOpenState",1]]);
+  expect(workLines(plan).join("\n")).toContain("9 raw field differences");
+  expect(worldWork([]).batches).toEqual([]);
+  expect(()=>worldWork([{key:"x",changes:[{field:"Role",kind:"new-verdict"}]}])).toThrow("Unhandled");
+});
 
 test("the checklist keeps every class binding and identifies real test targets",()=>{
   const groups=groupFields([

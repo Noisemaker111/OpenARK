@@ -6,6 +6,7 @@ import {compareEffects,decodeReplay,extractEffects} from "./offline-effects.ts";
 import {compareInventory,inventoryReference} from "./offline-inventory.ts";
 import {compareMovement,movementEvidence,movementInputs,movementOutput} from "./offline-movement.ts";
 import {compareWorld,worldReference} from "./offline-world.ts";
+import {worldWork} from "./world-work.ts";
 import {checkpointSequence,compareRejoin,compareRestoredWeapons,weaponSequence} from "./offline-restored-weapons.ts";
 
 function readChecked(file:string, expected:string) {
@@ -24,6 +25,7 @@ function measure(name:string, text:string, output:string, rejoin?:string, detail
   if (name==="world") {
     const r=compareWorld(worldReference(text),output);
     return {status:r.status,pairs:r.byKind,structures:r.structureSites.slots,creatures:r.dinoObservations,
+      work:details?worldWork(r.pairs):undefined,
       structureSites:{stockOnly:r.structureSites.sites.stockOnly.length,rustOnly:r.structureSites.sites.rustOnly.length},
       stockOnly:r.stockOnly.length,rustOnly:r.rustOnly.length,ambiguous:r.ambiguous.length,
       undecoded:{stock:r.stock.undecoded.length,rust:r.rust.undecoded.length},fields:details?r.byField:undefined};
@@ -35,7 +37,8 @@ function measure(name:string, text:string, output:string, rejoin?:string, detail
     return {status:r.inputDifferences.length || !r.repliesMatch?"different":"observed-match",
       replyReceipts:movementEvidence(ref,replay,r).counts,replicationPasses:replay.passes.length,
       coverage:ref.coverage,requests:ref.requests.length,samples:ref.requests.reduce((n,q)=>n+q.samples.length,0),
-      inputs:r.inputDifferences.length,replies:r.replyDifferences.length,first:r.replyDifferences[0]};
+      inputs:r.inputDifferences.length,replies:r.replyDifferences.length,orderedMatch:r.repliesMatch,
+      originalReplies:ref.replies.length,rustReplies:replay.replies.length,first:r.replyDifferences[0]};
   }
   if (name==="effects") {
     const {steps}=extractEffects(text);
