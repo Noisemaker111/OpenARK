@@ -633,6 +633,48 @@ fn flying_and_wild_dino_nav_walking() {
 }
 
 #[test]
+fn same_world_tick_can_replace_a_correction_but_next_tick_obeys_update_delay() {
+    let world = AnalyticalWorld::flat_floor(0.0);
+    let capsule = CapsuleShape::default();
+    let start = Vec3::new(0.0, 0.0, capsule.half_height + AVG_FLOOR_DIST);
+    let mut server = CharacterMovement::new(start, capsule, MovementConfig::default());
+    let mut data = ServerPredictionData::default();
+    let config = NetworkConfig {
+        move_rep_size: 100.0,
+        current_net_speed: 1000.0,
+        ..NetworkConfig::default()
+    };
+    let mut submit = |timestamp, world_time, location| {
+        let result = server.server_move(
+            ServerMoveInput {
+                timestamp,
+                in_accel: Vec3::ZERO,
+                client_loc: location,
+                compressed_flags: CompressedFlags::NONE,
+                client_roll: 0,
+                view: 0,
+                client_movement_base: None,
+                client_movement_mode: 1,
+            },
+            world_time,
+            world_time,
+            &mut data,
+            &config,
+            &world,
+        );
+        (result, data.pending_adjustment)
+    };
+    let far = start + Vec3::new(100.0, 0.0, 0.0);
+    assert!(matches!(submit(0.01, 5.0, far).0, ReconcileOutcome::Corrected { .. }));
+    let ack = Some(ClientAdjustment::AckGoodMove { timestamp: 0.02 });
+    assert_eq!(submit(0.02, 5.0, start).1, ack);
+    let (delayed, pending) = submit(0.03, 5.01, far);
+    assert!(matches!(delayed, ReconcileOutcome::SimulatedNoCheck { .. }));
+    assert_eq!(pending, ack);
+    assert!(matches!(submit(0.04, 5.2, far).0, ReconcileOutcome::Corrected { .. }));
+}
+
+#[test]
 fn server_move_reconciliation_thresholds_and_anti_speedhack() {
     let world = AnalyticalWorld::flat_floor(0.0);
     let capsule = CapsuleShape::default();

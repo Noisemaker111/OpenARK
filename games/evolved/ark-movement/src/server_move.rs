@@ -705,8 +705,12 @@ impl CharacterMovement {
             return ReconcileOutcome::SimulatedNoCheck { delta_time };
         }
 
-        // Bandwidth-based correction rate limit (`AGameNetworkManager::WithinUpdateDelayBounds`, `0x1425432a0`).
-        if within_update_delay_bounds(world_time_secs, server_data.last_update_time, net_config) {
+        // ASE ServerMoveHandleClientError (0x1424d9e20) bypasses the delay
+        // in the correction's own world tick. Another checked move can
+        // still replace the pending response before SendClientAdjustment.
+        if world_time_secs != server_data.last_update_time
+            && within_update_delay_bounds(world_time_secs, server_data.last_update_time, net_config)
+        {
             return ReconcileOutcome::SimulatedNoCheck { delta_time };
         }
 

@@ -14,6 +14,8 @@ type Sample = [stamp: number, ax: number, ay: number, az: number, flags: number,
 type Request = {line: number; ms: number; name: string; running?: boolean; samples: Sample[]};
 type Reply = {timestamp: number; name: string};
 type Receipt = {running?: boolean; samples: Sample[]; processed: number};
+type Pass = {ms:number; pending:Reply|null; replicate:boolean; queuedBits:number; ready:boolean;
+  enqueued:number; remaining:Reply|null};
 
 function float(x: unknown) {
   if (typeof x !== "number" || !Number.isFinite(Math.fround(x))) throw Error("Invalid movement float");
@@ -39,7 +41,7 @@ function reply(row: Row): Reply | undefined {
 class MovementPackets {
   current?: {dir:string; ms:number; id:number};
   inputs: (number | undefined)[] = [];
-  firstReceipt = new Map<number,number>();
+  receipts = new Map<number,number[]>();
   last = new Map<string,number>();
   gaps = 0;
 
@@ -57,7 +59,9 @@ class MovementPackets {
     this.current = {dir:e.dir,ms:e.t_ms,id};
     if (e.dir === "S2C") for (const value of acks) {
       const input = uint(value, 0x7fffffff);
-      if (!this.firstReceipt.has(input)) this.firstReceipt.set(input,id);
+      const seen = this.receipts.get(input) ?? [];
+      seen.push(id);
+      this.receipts.set(input,seen);
     }
   }
 
@@ -68,17 +72,25 @@ class MovementPackets {
 
   schedule(requests:Request[], rows:string[]) {
     if (!this.last.size) return;
-    const grouped = [...rows];
     const evidence = this.inputs.map((id,i) => {
       if (id === undefined) throw Error("Missing packet boundary at line " + requests[i].line);
-      const receipt = this.firstReceipt.get(id);
+      // Send one ACK per movement-bearing client packet, independently of
+      // whether the stock server ever confirmed receiving that packet.
+      if (id !== this.inputs[i-1]) rows[i+1] += " ack " + id;
+      const receipts = this.receipts.get(id) ?? [];
+      const receipt = receipts.at(0);
       // Preserve inputs without a receipt, including a truncated final move.
       // A repeated transport ACK must not join otherwise independent groups.
       const next = this.inputs[i+1];
-      const defer = next !== undefined && receipt !== undefined && receipt === this.firstReceipt.get(next);
-      if (defer) grouped[i+1] += " defer"; // row zero sets the spawn
-      return {line:requests[i].line, id, receipt, defer};
+      const defer = next !== undefined && receipt !== undefined && receipt === this.receipts.get(next)?.[0];
+      return {line:requests[i].line, id, receipt, receipts, defer};
     });
+    const grouped = [...rows];
+    let end = 0;
+    for (let i = evidence.length-1; i >= 0; i--) {
+      if (evidence[i].defer) grouped[i+1] += " defer " + end; // row zero sets the spawn
+      else end = requests[i].ms;
+    }
     return {rows:grouped.join("\n"), evidence, gaps:this.gaps};
   }
 }
@@ -87,6 +99,7 @@ export function movementInputs(text: string) {
   const requests: Request[] = [], replies: Reply[] = [], rows: string[] = [];
   const spawns = new Map<number, Row>();
   const transport = new MovementPackets();
+  const replyPackets: (number|undefined)[] = [];
   const unresolved = new Set<number>();
   const sent = new Set<number>();
   let pawn = 0, first = 0, last = -1, other = 0;
@@ -114,6 +127,8 @@ export function movementInputs(text: string) {
       if (!pawn || e.actor_guid !== pawn) throw Error("Movement reply for another pawn");
       if (!sent.has(response.timestamp)) throw Error("Reply without a recorded movement input at line " + (i+1));
       replies.push(response);
+      const p = transport.current;
+      replyPackets.push(p?.dir === e.dir && p.ms === e.t_ms ? p.id : undefined);
     }
     if (e.dir !== "C2S") continue;
     if (!e.name) throw Error("Unnamed client request");
@@ -179,11 +194,13 @@ export function movementInputs(text: string) {
     acceleratedSamples:samples.filter(s=>s[1] || s[2] || s[3]).length,
     sprintCommands:requests.filter(r=>r.running !== undefined).length,
   };
-  return {requests, replies, other, coverage, rows:rows.join("\n"), packets:transport.schedule(requests,rows)};
+  const packets = transport.schedule(requests,rows);
+  return {requests, replies, replyPackets, other, coverage, rows:rows.join("\n"), packets};
 }
 
 export function movementOutput(output: string, requests: Request[]) {
   const receipts: Receipt[] = [], replies: Reply[] = [];
+  const passes: Pass[] = [];
   let bodies: number | undefined, running: boolean | undefined;
   let pawn = 0, initial = false, processed: number | undefined, samples: Sample[] = [];
   for (const line of output.trim().split(/\r?\n/)) {
@@ -205,6 +222,16 @@ export function movementOutput(output: string, requests: Request[]) {
       if (!Array.isArray(v) || v.length !== 10) throw Error("Invalid sample receipt");
       samples.push([float(v[0]), float(v[1]), float(v[2]), float(v[3]), uint(v[4]), v[5] === null ? null : uint(v[5], 0xffffffff),
         uint(v[6]), uint(v[7], 0xffffffff), uint(v[8]), v[9] === null ? null : vector(v[9])]);
+    } else if (initial && processed === undefined && line.startsWith("pass ")) {
+      const p: Pass = JSON.parse(line.slice(5));
+      if (passes.length !== receipts.length || !Number.isSafeInteger(p.ms) || p.ms < requests[receipts.length].ms ||
+          typeof p.replicate !== "boolean" || typeof p.ready !== "boolean" || !Number.isSafeInteger(p.queuedBits) ||
+          !Number.isSafeInteger(p.enqueued) || p.enqueued < 0) throw Error("Invalid movement pass");
+      for (const v of [p.pending,p.remaining]) if (v !== null) {
+        if (!/^Client(AckGoodMove|.*Adjust.*Position)$/.test(v.name)) throw Error("Invalid pending reply");
+        v.timestamp = float(v.timestamp);
+      }
+      passes.push(p);
     } else if (initial && running === undefined && /^running (true|false)$/.test(line)) {
       running = line === "running true";
     } else if (initial && processed === undefined && /^processed \d+$/.test(line)) {
@@ -218,7 +245,9 @@ export function movementOutput(output: string, requests: Request[]) {
     } else throw Error("Unexpected movement receipt " + line.slice(0, 50));
   }
   if (receipts.length !== requests.length) throw Error("Incomplete movement replay");
-  return {receipts, replies, bodies};
+  // Old saved replays predate pass diagnostics. Never accept a partial trace.
+  if (passes.length && passes.length !== requests.length) throw Error("Incomplete movement pass trace");
+  return {receipts, replies, bodies, passes};
 }
 
 export function compareMovement(ref: ReturnType<typeof movementInputs>, rust: ReturnType<typeof movementOutput>) {
@@ -258,6 +287,31 @@ export function compareMovement(ref: ReturnType<typeof movementInputs>, rust: Re
   return {inputDifferences, replyDifferences, repliesMatch, byMode};
 }
 
+// Join the evidence only after comparing ordered output. A packet boundary
+// locates a receipt, but tells us neither the stock pass nor its byte credit.
+export function movementEvidence(ref: ReturnType<typeof movementInputs>, rust: ReturnType<typeof movementOutput>,
+    diff: ReturnType<typeof compareMovement>) {
+  const byStamp = new Map<number,number>();
+  for (const [i, request] of ref.requests.entries())
+    for (const sample of request.samples) if (sample[9]) byStamp.set(sample[0],i);
+  const packets = ref.packets?.evidence;
+  const firstReceiptReplies = ref.replies.filter(({timestamp},i) => {
+    const index = byStamp.get(timestamp);
+    return index !== undefined && ref.replyPackets[i] !== undefined && packets?.[index].receipt === ref.replyPackets[i];
+  }).length;
+  const extras = diff.replyDifferences.flatMap(d => {
+    if (d.expected.length) return [];
+    const index = byStamp.get(d.timestamp);
+    const packet = index === undefined ? undefined : packets?.[index];
+    const category = !packet ? "unknown" : packet.receipt === undefined ? "unconfirmed"
+      : packet.defer ? "sharedWithNext" : "lastInReceipt";
+    return [{timestamp:d.timestamp, category, packet, pass:index === undefined ? undefined : rust.passes[index]}];
+  });
+  const counts:Record<string,number> = {};
+  for (const {category} of extras) counts[category] = (counts[category] ?? 0) + 1;
+  return {firstReceiptReplies, counts, extras};
+}
+
 function cacheDigest(path: string) {
   const hash = new Bun.CryptoHasher("sha256");
   const buffer = Buffer.allocUnsafe(1024 * 1024);
@@ -280,13 +334,18 @@ export async function offlineMovement(file: string, cache?: string, onReport?: (
     ? {map:"TheIsland", source:"local content directory"} : {cache:cacheDigest(physics)};
   const {dir, binary, output, evidence} = await runOffline(text, ref.rows, start, physics, prepared);
   const rust = movementOutput(output, ref.requests);
+  if (rust.passes.length !== ref.requests.length || rust.passes.some((p,i)=>!p.replicate || p.ms !== ref.requests[i].ms))
+    throw Error("Missing or shifted strict movement passes");
   if (!!physics !== !!rust.bodies) throw Error("Missing or unexpected map geometry receipt");
   const diff = compareMovement(ref, rust);
+  const transport = movementEvidence(ref,rust,diff);
   let grouped;
   if (ref.packets) {
     const {rows, evidence:packets, gaps} = ref.packets;
     const replay = await runOffline(text, rows, performance.now(), physics, binary);
     const result = movementOutput(replay.output, ref.requests);
+    if (result.passes.length !== packets.length || result.passes.some((p,i)=>p.replicate === packets[i].defer ||
+        p.ms !== (p.replicate ? ref.requests[i].ms : result.passes[i+1]?.ms))) throw Error("Shifted diagnostic movement passes");
     if (replay.evidence.adapter !== evidence.adapter || result.bodies !== rust.bodies ||
         !isDeepStrictEqual(result.receipts, rust.receipts)) throw Error("Movement grouping changed replay inputs");
     const comparison = compareMovement(ref, result);
@@ -296,14 +355,16 @@ export async function offlineMovement(file: string, cache?: string, onReport?: (
       gaps, "packet sequence gaps,", comparison.replyDifferences.length, "timestamps differ.");
     grouped = {scope:"Diagnostic only. Shared first packet receipt is not proof of a shared server tick.",
       packets, gaps, deferred, unconfirmed, dir:replay.dir, timesMs:replay.evidence.timesMs,
-      replies:result.replies, ...comparison};
+      passes:result.passes, replies:result.replies, ...comparison};
+    console.log(transport.firstReceiptReplies, "stock replies in first receipt packet. Strict extra timestamps", transport.counts);
   }
   const different = diff.inputDifferences.length > 0 || !diff.repliesMatch;
   const report = {
     totalMs: performance.now()-start,
     ...evidence, geometry, status:different ? "different" : "observed-match",
-    scope:"Survivor movement inputs, processed counts and ordered reply names/timestamps. Capture clock. Map version, dynamic bases, positions and correction payloads unverified.",
-    requests:ref.requests, coverage:ref.coverage, skippedInputs:ref.other, expectedReplies:ref.replies, rust, ...diff, grouped,
+    scope:"Ordered movement replies and inputs. One strict pass per request on the capture clock. Readiness includes movement packet ACKs when available. Stock tick timing, other traffic, byte credit, positions and correction payloads unverified.",
+    requests:ref.requests, coverage:ref.coverage, skippedInputs:ref.other, expectedReplies:ref.replies,
+    replyPackets:ref.replyPackets, transport, rust, ...diff, grouped,
   };
   writeFileSync(join(dir,"report.json"), JSON.stringify(report)+"\n");
   onReport?.(join(dir,"report.json"));

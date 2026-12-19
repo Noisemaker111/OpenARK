@@ -75,7 +75,62 @@ pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn route(server: &mut BootedServer, fields: &[&str], dt: u64) -> Result<(), String> {
+fn pending(server: &BootedServer) -> String {
+    use ark_movement::ClientAdjustment::*;
+    let (name, stamp) = match server.gameplay.players[&PLAYER].prediction.pending_adjustment {
+        None => return "null".into(),
+        Some(AckGoodMove { timestamp }) => ("ClientAckGoodMove", timestamp),
+        Some(VeryShortAdjustPosition { timestamp, .. }) => ("ClientVeryShortAdjustPosition", timestamp),
+        Some(AdjustPosition { timestamp, .. }) => ("ClientAdjustPosition", timestamp),
+    };
+    format!(r#"{{"name":"{name}","timestamp":{stamp}}}"#)
+}
+
+pub fn process(server: &mut BootedServer, fields: &mut Vec<&str>, time: u64, previous: &mut u64) -> Result<bool, String> {
+    // A diagnostic batch shares one world clock and one bandwidth tick.
+    // Keep the original capture clock on the individual sample receipts.
+    let (pass, replicate) = if let [.., "defer", end] = fields.as_slice() {
+        let pass = end.parse::<u64>().map_err(|_| "bad movement pass")?;
+        fields.truncate(fields.len() - 2);
+        (pass, false)
+    } else {
+        (time, true)
+    };
+    if pass < time {
+        return Err("movement pass precedes input".into());
+    }
+    if let [.., "ack", id] = fields.as_slice() {
+        let id = id.parse::<i32>().map_err(|_| "bad movement packet")?;
+        server.network.as_mut().unwrap().udp.net.clients.get_mut(&PLAYER).unwrap().conn.queue_ack(id);
+        fields.truncate(fields.len() - 2);
+    }
+    let before = server.gameplay.players[&PLAYER].server_moves_processed;
+    route(server, fields, pass.checked_sub(*previous).ok_or("move order")?)?;
+    *previous = pass;
+    server.debug_drain_rpc_batch(pass as f64 / 1000.0, false)?;
+    let adjustment = pending(server);
+    let conn = &server.network.as_ref().unwrap().udp.net.clients[&PLAYER].conn;
+    let ready = conn.is_net_ready(false);
+    let queued_bits = conn.queued_bits;
+    let bunches = conn.queued_bunches_len();
+    if replicate {
+        server.debug_send_movement_replies();
+    }
+    let conn = &server.network.as_ref().unwrap().udp.net.clients[&PLAYER].conn;
+    let enqueued = conn.queued_bunches_len() - bunches;
+    println!(
+        r#"pass {{"ms":{pass},"pending":{adjustment},"replicate":{replicate},"queuedBits":{queued_bits},"ready":{ready},"enqueued":{enqueued},"remaining":{}}}"#,
+        pending(server)
+    );
+    let player = &server.gameplay.players[&PLAYER];
+    if fields[1] == "ServerSetRunning" {
+        println!("running {}", player.is_running);
+    }
+    println!("processed {}", player.server_moves_processed - before);
+    Ok(replicate)
+}
+
+fn route(server: &mut BootedServer, fields: &[&str], dt: u64) -> Result<(), String> {
     let name = fields[1];
     let mut input = Fields(fields[2..].iter());
     let mut args = Vec::with_capacity(13);

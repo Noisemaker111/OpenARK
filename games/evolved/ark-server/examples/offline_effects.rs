@@ -226,26 +226,11 @@ fn main() -> Result<(), String> {
         ] = fields.as_slice()
         {
             let time: u64 = time.parse().map_err(|_| "bad timestamp")?;
-            let before = server.gameplay.players[&PLAYER].server_moves_processed;
-            let replicate = fields.last() != Some(&"defer");
-            if !replicate {
-                fields.pop();
-            }
-            movement::route(&mut server, &fields, time.checked_sub(previous).ok_or("move order")?)?;
-            server.debug_drain_rpc_batch(time as f64 / 1000.0, replicate)?;
-            if fields[1] == "ServerSetRunning" {
-                println!("running {}", server.gameplay.players[&PLAYER].is_running);
-            }
-            println!(
-                "processed {}",
-                server.gameplay.players[&PLAYER].server_moves_processed - before
-            );
-            if replicate {
+            if movement::process(&mut server, &mut fields, time, &mut previous)? {
                 flush(&mut server, time)?;
             } else {
                 println!("end {time}");
             }
-            previous = time;
             continue;
         }
         let [time, rpc, lo, hi, path] = fields.as_slice() else {

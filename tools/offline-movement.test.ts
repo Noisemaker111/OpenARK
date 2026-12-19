@@ -1,5 +1,5 @@
 import {expect, test} from "bun:test";
-import {compareMovement, movementInputs, movementOutput} from "./offline-movement.ts";
+import {compareMovement, movementEvidence, movementInputs, movementOutput} from "./offline-movement.ts";
 
 const spawn = {dir:"S2C", kind:"spawn", guid:8, class:"PlayerPawnTest_C", detail:"loc=[1,2,-10] vel=[0,0,0]"};
 const possess = {dir:"C2S", kind:"rpc", name:"ServerAcknowledgePossession", args:{P:"guid:8"}};
@@ -85,11 +85,47 @@ test("receipt grouping uses the first transport ACK only and preserves an unconf
   expect(grouped.evidence.map(p=>[p.id,p.receipt,p.defer])).toEqual([
     [4,20,true],[5,20,false],[6,21,false],[7,undefined,false],
   ]);
-  expect(grouped.rows.replace(" defer","")).toBe(ref.rows);
+  expect(grouped.rows.replace(" defer 1","")).toBe(ref.rows);
   expect(ref.rows).not.toContain("defer");
   // Deliberately change the expected reply. It must never drive scheduling.
   expect(capture(...events,{...ack,args:{TimeStamp:1}}).packets).toEqual(grouped);
   expect(capture(request,ack).packets).toBeUndefined();
+});
+
+test("a diagnostic pass shares one clock across packets and charges transport once per client packet", () => {
+  const ref = capture(packet("C2S",4), request, run, {...packet("C2S",5),t_ms:130},
+    {...moveAt(0.5),t_ms:130}, {...packet("S2C",20,[4,5]),t_ms:170}, {...ack,t_ms:170});
+  expect(ref.rows.match(/ack \d+/g)).toEqual(["ack 4","ack 5"]);
+  expect(ref.packets!.rows.split("\n").map(s=>s.match(/defer \d+/)?.[0]))
+    .toEqual([undefined,"defer 31","defer 31",undefined]);
+  expect(ref.rows).not.toContain("defer");
+});
+
+test("shared receipts, separate receipts and an unconfirmed tail do not excuse any strict extra", () => {
+  const ref = capture(packet("C2S",1),request,packet("C2S",2),moveAt(0.5),
+    packet("S2C",9,[1,2]),packet("S2C",10,[1,2]),packet("C2S",3),moveAt(0.75),
+    packet("S2C",11,[3]),{...ack,t_ms:100,args:{TimeStamp:0.75}},packet("C2S",4),moveAt(1));
+  const replies = [0.25,0.5,0.75,1].map(timestamp=>({timestamp,name:ack.name}));
+  const rust = {replies, receipts: ref.requests.map(r=>({...r,processed:r.samples.length})), passes:[],bodies:undefined};
+  const diff = compareMovement(ref,rust);
+  expect(diff.repliesMatch).toBe(false);
+  const evidence = movementEvidence(ref,rust,diff);
+  expect(evidence.counts).toEqual({sharedWithNext:1,lastInReceipt:1,unconfirmed:1});
+  expect(evidence.extras[0].packet?.receipts).toEqual([9,10]);
+  expect(evidence.firstReceiptReplies).toBe(1);
+  ref.replies = [...replies].reverse();
+  expect(compareMovement(ref,rust)).toMatchObject({repliesMatch:false,replyDifferences:[]});
+});
+
+test("pending and readiness traces stay independent of wire evidence", () => {
+  const ref = capture(request,ack);
+  const pass = {ms:1,pending:ref.replies[0],ready:false,queuedBits:80,enqueued:0,replicate:true,remaining:null};
+  const lines = [...header,first,last,"pass "+JSON.stringify(pass),"processed 2","end 1"];
+  const rust = movementOutput(lines.join("\n"),ref.requests);
+  expect(rust.passes).toEqual([pass]);
+  expect(compareMovement(ref,rust)).toMatchObject({repliesMatch:false,inputDifferences:[]});
+  expect(()=>movementOutput([...lines,...result.slice(2)].join("\n"),capture(request,moveAt(0.5),ack).requests))
+    .toThrow("Incomplete movement pass trace");
 });
 
 test("packet evidence rejects stale boundaries and exposes capture gaps", () => {

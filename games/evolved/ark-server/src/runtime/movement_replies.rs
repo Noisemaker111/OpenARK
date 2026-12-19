@@ -20,6 +20,13 @@ impl BootedServer {
         Ok(())
     }
 
+    /// Complete a replay pass after inspecting the dispatched moves. This
+    /// runs the production sender without dispatching a second empty batch.
+    #[doc(hidden)]
+    pub fn debug_send_movement_replies(&mut self) {
+        self.send_movement_replies();
+    }
+
     fn send_movement_replies(&mut self) {
         let Some(net) = &mut self.network else { return };
         for (&cid, player) in &mut self.gameplay.players {

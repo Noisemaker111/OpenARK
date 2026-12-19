@@ -181,6 +181,76 @@ fn dispatch_to_actor(
 }
 
 #[test]
+fn identical_movement_packets_can_follow_different_replication_passes() {
+    use ark_movement::{CompressedFlags, ServerMoveInput};
+    use ark_server::net_bridge::PendingRpc;
+    use ark_server_net::packet::NetConnection;
+    use ark_server_net::server::ClientSession;
+
+    // ASE SendAck does not mark the buffer TimeSensitive. Without a data
+    // bunch, even two distinct passes can share a first receipt packet.
+    let replay = |tag, separate: bool, limited: bool| {
+        let mut server = before_join(tag);
+        let mut session = ClientSession::new(CONN, "127.0.0.1:1".parse().unwrap(), 1);
+        session.conn = NetConnection::new_ark_server();
+        server.network.as_mut().unwrap().udp.net.clients.insert(CONN, session);
+        server.debug_join_player(CONN, STEAM_ID, "Movement").unwrap();
+        let pawn = player_guid(&server).character;
+        let mut client = NetConnection::new_ark_client();
+        let session = server.network.as_mut().unwrap().udp.net.clients.get_mut(&CONN).unwrap();
+        for (_, bytes) in session.conn.flush_net(0.0) {
+            client.received_packet_without_ack(&bytes, 0.0).unwrap();
+        }
+        let mut packets = Vec::new();
+        for (id, timestamp) in [(1, 0.02), (2, 0.04)] {
+            let now = if separate && id == 1 { 1.0 } else { 1.02 };
+            let net = server.network.as_mut().unwrap();
+            let conn = &mut net.udp.net.clients.get_mut(&CONN).unwrap().conn;
+            conn.queue_ack(id);
+            conn.queued_bits = if limited && id == 1 { 0 } else { -8000 };
+            net.rpc_queue.lock().unwrap().push_back(PendingRpc::ServerMove {
+                connection_id: CONN,
+                actor_guid: pawn,
+                input: ServerMoveInput {
+                    timestamp,
+                    in_accel: ark_movement::Vec3::ZERO,
+                    client_loc: server.gameplay.players[&CONN].movement.location,
+                    compressed_flags: CompressedFlags::NONE,
+                    client_roll: 0,
+                    view: 0,
+                    client_movement_base: None,
+                    client_movement_mode: 1,
+                },
+            });
+            server.debug_drain_rpc_batch(now, false).unwrap();
+            assert_eq!(
+                server.gameplay.players[&CONN].prediction.pending_adjustment,
+                Some(ark_movement::ClientAdjustment::AckGoodMove { timestamp })
+            );
+            if separate || id == 2 {
+                server.debug_send_movement_replies();
+                assert!(server.gameplay.players[&CONN].prediction.pending_adjustment.is_none());
+                let conn = &mut server.network.as_mut().unwrap().udp.net.clients.get_mut(&CONN).unwrap().conn;
+                if conn.has_pending_data() {
+                    for (_, bytes) in conn.flush_net(now) {
+                        let received = client.received_packet_without_ack(&bytes, now).unwrap();
+                        assert_eq!(received.delivered_bunches.len(), 1);
+                        packets.push((received.acked_packets, bytes));
+                    }
+                }
+            }
+        }
+        assert_eq!(server.gameplay.players[&CONN].server_moves_processed, 2);
+        packets
+    };
+    let combined = replay("combined", false, false);
+    assert_eq!(combined.len(), 1);
+    assert_eq!(combined[0].0, [1, 2]);
+    assert_eq!(replay("limited", true, true), combined);
+    assert_eq!(replay("unlimited", true, false).len(), 2);
+}
+
+#[test]
 fn movement_replies_use_the_latest_checked_move_per_replication_pass() {
     use ark_server_net::packet::{NetConnection, build_ark_preconnect};
     use ark_server_net::server::ClientSession;
