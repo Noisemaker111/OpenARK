@@ -19,7 +19,9 @@ use ark_package::Package;
 use ark_package::props::{Value as PkgValue};
 use ark_world::World;
 use ark_world::store::ObjectId;
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::io::{Read, Seek, SeekFrom};
 use ue_archive::{ArkStr, NameRef, Reader, tagged};
 
 /// Cooked sublevel `.umap` binding for one `InstancedFoliageActor` export.
@@ -33,8 +35,8 @@ pub struct UmapFoliageActorBinding {
     pub package_guid: [u8; 16],
     /// Level actor export name, e.g. `"InstancedFoliageActor_0"`.
     pub actor_name: String,
-    /// `lowercase(foliage_type_name)` -> exact `HierarchicalInstancedStaticMeshComponent_<N>` name.
-    pub type_to_component: HashMap<String, String>,
+    /// One foliage type can back several distinct `HierarchicalInstancedStaticMeshComponent_<N>` name.
+    pub type_to_component: HashMap<String, BTreeSet<String>>,
     /// World-space centroid `[x, y, z]` of foliage instances in this sublevel (when known).
     pub centroid: Option<[f32; 3]>,
 }
@@ -82,6 +84,71 @@ pub fn extract_umap_foliage_bindings(
     package_vpath: &str,
     centroid: Option<[f32; 3]>,
 ) -> Vec<UmapFoliageActorBinding> {
+    extract_bindings(pkg, package_vpath, centroid, |exp| {
+        pkg.export_data(pkg_bytes, exp).ok().map(Cow::Borrowed)
+    })
+}
+
+// The server cook can omit an entire sublevel. Its client cook still contains
+// the stable actor/type table. Read only the package header and relevant exports,
+// never the full terrain, texture or mesh payloads.
+fn seekfree_bindings(path: &std::path::Path, vpath: &str) -> Option<Vec<UmapFoliageActorBinding>> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    let mut header = vec![0; size.min(65536) as usize];
+    file.read_exact(&mut header).ok()?;
+    let summary = ark_package::summary::Summary::read(&mut Reader::new(&header)).ok()?;
+    let end = usize::try_from(summary.total_header_size).ok()?;
+    if end > 32 * 1024 * 1024 || end as u64 > size { return None; }
+    if end > header.len() {
+        let start = header.len();
+        header.resize(end,0);
+        file.read_exact(&mut header[start..]).ok()?;
+    }
+    let pkg = Package::read(&header[..end]).ok()?;
+    Some(extract_bindings(&pkg,vpath,None,|exp| {
+        let offset = u64::try_from(exp.serial_offset).ok()?;
+        let len = usize::try_from(exp.serial_size).ok()?;
+        if offset < end as u64 || len > 4 * 1024 * 1024 || offset.checked_add(len as u64)? > size {
+            return None;
+        }
+        file.seek(SeekFrom::Start(offset)).ok()?;
+        let mut bytes = vec![0;len];
+        file.read_exact(&mut bytes).ok()?;
+        Some(Cow::Owned(bytes))
+    }))
+}
+
+pub fn fill_missing_bindings(
+    content: &std::path::Path, map: &str, saved: &[SavedFoliageActorVisibility],
+    bindings: &mut Vec<UmapFoliageActorBinding>,
+) {
+    let Some(parent) = content.parent() else { return };
+    let root = parent.join("SeekFreeContent");
+    if !root.is_dir() { return; }
+    let mut seen: HashSet<_> = bindings.iter().map(|b| b.sublevel_name.to_ascii_lowercase()).collect();
+    let prefixes = crate::physics_bridge::map_content_prefixes(map);
+    for actor in saved {
+        let level = &actor.sublevel_name;
+        if level.is_empty() || !level.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            || !seen.insert(level.to_ascii_lowercase()) { continue; }
+        for prefix in &prefixes {
+            let Some(rel) = prefix.strip_prefix("/Game/") else { continue };
+            if !rel.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c,b'_'|b'/')) || rel.starts_with('/') { continue; }
+            let path = root.join(rel).join(format!("{level}.umap"));
+            if let Some(found) = seekfree_bindings(&path,&format!("{prefix}{level}"))
+                && !found.is_empty() {
+                bindings.extend(found);
+                break;
+            }
+        }
+    }
+}
+
+fn extract_bindings<'a>(
+    pkg: &Package, package_vpath: &str, centroid: Option<[f32;3]>,
+    mut data_for: impl FnMut(&ark_package::Export) -> Option<Cow<'a,[u8]>>,
+) -> Vec<UmapFoliageActorBinding> {
     let sublevel_name = package_vpath
         .rsplit('/')
         .next()
@@ -97,10 +164,10 @@ pub fn extract_umap_foliage_bindings(
         }
         let actor_export_id = (idx as i32) + 1;
         let actor_name = pkg.name(exp.object_name);
-        let mut type_to_component: HashMap<String, String> = HashMap::new();
+        let mut type_to_component: HashMap<String, BTreeSet<String>> = HashMap::new();
 
-        if let Ok(data) = pkg.export_data(pkg_bytes, exp)
-            && let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags)
+        if let Some(data) = data_for(exp)
+            && let Ok(body) = pkg.read_body(&data, exp.class, exp.object_flags)
         {
             // Cooked `AInstancedFoliageActor::Serialize` (`0x142b1c977`, `!IsSaveGame()`)
             // writes `FoliageMeshes` (`TMap<UFoliageType*, TUniqueObj<FFoliageMeshInfo>>`) in
@@ -133,7 +200,7 @@ pub fn extract_umap_foliage_bindings(
                             resolve_pkg_obj_name(pkg, ft_ref),
                             resolve_pkg_obj_name(pkg, comp_ref),
                         ) {
-                            type_to_component.insert(ft_name.to_ascii_lowercase(), comp_name);
+                            type_to_component.entry(ft_name.to_ascii_lowercase()).or_default().insert(comp_name);
                         }
                     }
                 }
@@ -147,7 +214,7 @@ pub fn extract_umap_foliage_bindings(
                     {
                         type_to_component
                             .entry(ft_name.to_ascii_lowercase())
-                            .or_insert(comp_name);
+                            .or_default().insert(comp_name);
                     }
                 }
             }
@@ -166,8 +233,8 @@ pub fn extract_umap_foliage_bindings(
             {
                 continue;
             }
-            if let Ok(data) = pkg.export_data(pkg_bytes, comp_exp)
-                && let Ok(body) = pkg.read_body(data, comp_exp.class, comp_exp.object_flags)
+            if let Some(data) = data_for(comp_exp)
+                && let Ok(body) = pkg.read_body(&data, comp_exp.class, comp_exp.object_flags)
                 && let Some(props) = &body.props
             {
                 for p in &props.props {
@@ -177,7 +244,7 @@ pub fn extract_umap_foliage_bindings(
                     {
                         type_to_component
                             .entry(ft_name.to_ascii_lowercase())
-                            .or_insert_with(|| pkg.name(comp_exp.object_name));
+                            .or_default().insert(pkg.name(comp_exp.object_name));
                     }
                 }
             }
@@ -414,14 +481,23 @@ pub fn resolve_foliage_visibility_actors(
         };
 
         let mut matched: Vec<(String, Vec<u32>)> = Vec::new();
+        let mut by_type: HashMap<String, Vec<&[u32]>> = HashMap::new();
         for comp in &s.components {
-            // Preserve explicit all-visible masks as well as harvested instances.
-            if let Some(comp_name) = binding
-                .type_to_component
-                .get(&comp.foliage_type_name.to_ascii_lowercase())
-            {
-                matched.push((comp_name.clone(), comp.instances_visibility.clone()));
+            by_type.entry(comp.foliage_type_name.to_ascii_lowercase()).or_default()
+                .push(&comp.instances_visibility);
+        }
+        for comp in &s.components {
+            let key = comp.foliage_type_name.to_ascii_lowercase();
+            let Some(saved) = by_type.remove(&key) else { continue };
+            let Some(names) = binding.type_to_component.get(&key) else { continue };
+            // Save rows identify a type, not an export. Repeated types admit
+            // exactly one result only when every assignment gives the same mask.
+            if saved.len() != names.len() || saved.iter().any(|mask| *mask != saved[0]) {
+                eprintln!("foliage: unresolved type {key} on {} ({} saved, {} exports)",
+                    binding.sublevel_name, saved.len(), names.len());
+                continue;
             }
+            matched.extend(names.iter().map(|name| (name.clone(), saved[0].to_vec())));
         }
         if matched.is_empty() {
             continue;
@@ -458,7 +534,7 @@ mod tests {
         let binding = |name: &str| UmapFoliageActorBinding {
             package_vpath: "/Game/Maps/North".into(), sublevel_name: "North".into(),
             package_guid: [1;16], actor_name: name.into(), centroid: None,
-            type_to_component: HashMap::from([("pine".into(),"Mesh_1".into())]),
+            type_to_component: HashMap::from([("pine".into(),BTreeSet::from(["Mesh_1".into()]))]),
         };
         let save = [SavedFoliageActorVisibility {
             object_id: ObjectId::NONE, actor_name: "Trees".into(), sublevel_name: "North".into(),
@@ -472,6 +548,15 @@ mod tests {
         assert_eq!(matched.len(),1);
         assert_eq!(matched[0].actor_name,"Trees");
         assert_eq!(matched[0].components[0].1,vec![u32::MAX]);
+        let mut trees = binding("Trees");
+        trees.type_to_component.get_mut("pine").unwrap().insert("Mesh_2".into());
+        let mut duplicate = save;
+        duplicate[0].components.push(duplicate[0].components[0].clone());
+        let bindings = [trees];
+        let paired = resolve_foliage_visibility_actors(&duplicate,&bindings);
+        assert_eq!(paired[0].components.len(),2);
+        duplicate[0].components[1].instances_visibility[0] = 0;
+        assert!(resolve_foliage_visibility_actors(&duplicate,&bindings).is_empty());
     }
 
     #[test]
@@ -527,6 +612,46 @@ mod tests {
             srv.guid_cache.full_path(sub_guid).as_deref(),
             Some("/Game/Maps/TheIslandSubMaps/D4_Far_WIP.D4_Far_WIP.PersistentLevel.InstancedFoliageActor_0.HierarchicalInstancedStaticMeshComponent_154")
         );
+    }
+
+    #[test]
+    #[ignore = "requires OPENARK_CONTENT_DIR and OPENARK_FIXTURE_SAVE"]
+    fn compare_saved_and_cooked_foliage_bindings() {
+        let root = std::path::PathBuf::from(std::env::var_os("OPENARK_CONTENT_DIR").unwrap());
+        let save = std::fs::read(std::env::var_os("OPENARK_FIXTURE_SAVE").unwrap()).unwrap();
+        let (world, _) = World::load_save_bytes(&save).unwrap();
+        let saved = parse_saved_foliage_visibility(&world);
+        let level = saved.iter().find(|s| s.sublevel_name.eq_ignore_ascii_case("E4_Near_WIP")).unwrap();
+        let package = "/Game/Maps/TheIslandSubMaps/E4_Near_WIP";
+        for folder in [root.clone(),root.parent().unwrap().join("SeekFreeContent")] {
+            let bindings = seekfree_bindings(&folder.join("Maps/TheIslandSubMaps/E4_Near_WIP.umap"),package).unwrap();
+            let resolved = resolve_foliage_visibility_actors(std::slice::from_ref(level),&bindings);
+            assert_eq!(resolved.len(),1);
+            let names: BTreeSet<_> = resolved[0].components.iter().map(|(n,_)| n.as_str()).collect();
+            assert_eq!(names.len(),level.components.len());
+            assert!(names.contains("HierarchicalInstancedStaticMeshComponent_310"));
+            assert!(names.contains("HierarchicalInstancedStaticMeshComponent_311"));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires OPENARK_CONTENT_DIR and OPENARK_FIXTURE_SAVE"]
+    fn missing_sublevel_resolves_from_client_export_table() {
+        let root = std::path::PathBuf::from(std::env::var_os("OPENARK_CONTENT_DIR").unwrap());
+        let save = std::fs::read(std::env::var_os("OPENARK_FIXTURE_SAVE").unwrap()).unwrap();
+        let (world, _) = World::load_save_bytes(&save).unwrap();
+        let saved: Vec<_> = parse_saved_foliage_visibility(&world).into_iter()
+            .filter(|s| s.sublevel_name.eq_ignore_ascii_case("D3_Far_WIP")).collect();
+        assert!(!saved.is_empty());
+        let mut bindings = Vec::new();
+        fill_missing_bindings(&root, "TheIsland", &saved, &mut bindings);
+        assert_eq!(bindings.len(),1);
+        let matched = resolve_foliage_visibility_actors(&saved, &bindings);
+        assert_eq!(matched.len(),1);
+        assert!(!matched[0].components.is_empty());
+        eprintln!("D3 foliage: {} matched of {} saved",matched[0].components.len(),saved[0].components.len());
+        fill_missing_bindings(&root, "TheIsland", &saved, &mut bindings);
+        assert_eq!(bindings.len(),1);
     }
 
     #[test]
