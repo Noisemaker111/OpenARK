@@ -2,6 +2,10 @@
 //! decoded through packets, channels, control messages and actor channels, then written back; prints
 //! what matched, what did not, and how many bits each layer read. The session's layout dump next to
 //! it (`<name>.layout.txt`) reads the content block payloads too.
+//! `arknet convert` exports one peer's raw datagrams for offline comparison.
+#[path = "arknet/convert.rs"]
+mod convert;
+
 use ark_contracts::{net_layout, net_record};
 use ark_net::layout::Index;
 use ark_net::session;
@@ -10,8 +14,18 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let ok = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["roundtrip", file] => roundtrip(file),
+        ["convert", rest @ ..] => match convert::run(rest) {
+            Ok(count) => {
+                println!("Wrote {count} datagrams with elapsed milliseconds. Keep the recording and JSONL private.");
+                true
+            }
+            Err(e) => {
+                eprintln!("net convert: {e}");
+                std::process::exit(2);
+            }
+        },
         _ => {
-            eprintln!("usage: arknet roundtrip <recording>");
+            eprintln!("usage: arknet roundtrip <recording> | {}", convert::USAGE);
             false
         }
     };

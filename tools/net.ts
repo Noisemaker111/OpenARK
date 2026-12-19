@@ -8,6 +8,8 @@
 //       (they hold player and tribe names: never in Git). The rig slot is leased for the whole
 //       session and gets this checkout's client first (rig.ts install).
 //   openark net pull <kept recording>   copies a kept recording and its layouts to target/net/ on this PC
+//   openark net convert <recording.bin> <out.jsonl> [--peer <ip:port>]
+//       offline export for stock-compare. Keep both files private under ignored target/net/.
 import { mkdirSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { defaultWorkspace } from "../ark-render/tools/vps/build.ts";
@@ -179,8 +181,16 @@ async function main(args: string[]): Promise<number> {
       return record(rest);
     case "pull":
       return pull(rest[0]);
+    case "convert": {
+      // Use the recorder's own binary contract. The dispatcher starts us in ark-render/.
+      const cargo = process.platform === "win32" ? "cargo.exe" : "cargo";
+      return Bun.spawn([cargo, "run", "--quiet", "--offline", "--profile", "fast", "-p", "ark-net",
+        "--bin", "arknet", "--", "convert", ...rest], {
+        cwd: ROOT, stdin: "ignore", stdout: "inherit", stderr: "inherit",
+      }).exited;
+    }
   }
-  console.error("usage: openark net record [--map TheIsland] [--from-save] [--slot rig-1] [--secs 60] [--keep] | pull <kept recording>");
+  console.error("usage: openark net record [--map TheIsland] [--from-save] [--slot rig-1] [--secs 60] [--keep] | pull <kept recording> | convert <recording.bin> <out.jsonl> [--peer <ip:port>]");
   return 2;
 }
 
