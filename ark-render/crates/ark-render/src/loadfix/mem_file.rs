@@ -8,6 +8,10 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom};
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -57,17 +61,85 @@ static MEM_FILE_VTABLE: IFileHandleVtable = IFileHandleVtable {
 
 static LIVE_MEM_HANDLES: AtomicUsize = AtomicUsize::new(0);
 
-/// Rust-owned UE4 `IFileHandle` implementation backed by an immutable `Arc<Vec<u8>>`.
+// Limit read-ahead to 64 MiB across live handles. A busy loader can have
+// thousands of packages open concurrently, some just to read their headers.
+const WINDOW_BYTES: usize = 16 * 1024;
+const MAX_WINDOWS: usize = 64 * 1024 * 1024 / WINDOW_BYTES;
+static LIVE_WINDOWS: AtomicUsize = AtomicUsize::new(0);
+
+enum Source {
+    Memory(Arc<Vec<u8>>),
+    Local(LocalWindow),
+}
+
+struct LocalWindow {
+    file: File,
+    // Only [end - valid, end) is initialized with file bytes. The OS cursor
+    // stays at end, even as UE seeks within that range.
+    bytes: Vec<u8>,
+    valid: usize,
+    end: usize,
+}
+
+impl LocalWindow {
+    fn seek(&mut self, pos: usize) -> bool {
+        if (self.end - self.valid..=self.end).contains(&pos) {
+            return true;
+        }
+        if self.file.seek(SeekFrom::Start(pos as u64)).is_err() {
+            return false;
+        }
+        self.valid = 0;
+        self.end = pos;
+        true
+    }
+
+    /// The caller provides space for want bytes, potentially uninitialized.
+    unsafe fn read(&mut self, pos: usize, dst: *mut u8, want: usize) -> usize {
+        if pos == self.end {
+            if want >= WINDOW_BYTES {
+                // Like stock, pass large reads straight through in up to 1 MiB
+                // pieces. Splitting 64 KiB requests into four copies regressed
+                // the local 128 MiB microbench from 34 to 53 ms.
+                let mut got = 0;
+                let ok = unsafe {
+                    super::file_index::ReadFile(
+                        self.file.as_raw_handle(), dst, want.min(1024 * 1024) as u32,
+                        &mut got, std::ptr::null_mut(),
+                    )
+                };
+                if ok == 0 { return 0 }
+                self.valid = 0;
+                self.end += got as usize;
+                record_sync_bulk_read(got as usize);
+                return got as usize;
+            }
+            self.bytes.resize(WINDOW_BYTES, 0);
+            self.valid = 0;
+            let Ok(n) = self.file.read(&mut self.bytes) else { return 0 };
+            self.valid = n;
+            self.end += n;
+            record_sync_bulk_read(n);
+        }
+        let remaining = self.end - pos;
+        let n = want.min(remaining);
+        let bytes = &self.bytes[self.valid - remaining..self.valid];
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, n) };
+        n
+    }
+}
+
+/// Rust-owned UE4 `IFileHandle` backed by cached bytes or one open local file.
 ///
-/// Safe across cache eviction and payload hot-swap: each live handle holds its own strong `Arc`
-/// reference to the file bytes until UE4 invokes `delete Handle` (`vtable[0]`), and `ark-loader`
+/// Safe across cache eviction and payload hot-swap: each handle owns its source
+/// until UE4 invokes `delete Handle` (`vtable[0]`), and `ark-loader`
 /// keeps previous payload DLL code pages mapped for the process lifetime.
 #[repr(C)]
 pub(crate) struct FMemFileHandle {
     vtable: *const IFileHandleVtable,
-    data: Option<Arc<Vec<u8>>>,
+    data: Option<Source>,
+    len: usize,
     pos: usize,
-    counted: bool,
 }
 
 const _: () = assert!(core::mem::offset_of!(FMemFileHandle, vtable) == 0);
@@ -76,32 +148,60 @@ impl FMemFileHandle {
     /// Allocates a new `FMemFileHandle` on the heap and returns it as a raw UE4 `IFileHandle*`.
     pub(crate) fn into_raw(data: Arc<Vec<u8>>) -> *mut c_void {
         LIVE_MEM_HANDLES.fetch_add(1, Ordering::Relaxed);
-        let handle = Box::new(Self {
+        let len = data.len();
+        Self::new_handle(Source::Memory(data), len)
+    }
+
+    /// Match FWindowsPlatformFile::OpenRead (client RVA 0x22a3320):
+    /// GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING. Hold that same file until
+    /// destruction so a simultaneous write or replacement cannot tear a window.
+    pub(crate) fn open_buffered(path: &str) -> Option<*mut c_void> {
+        const FILE_SHARE_READ: u32 = 1;
+        let file = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path).ok()?;
+        let mut len = 0;
+        if unsafe { super::file_index::GetFileSizeEx(file.as_raw_handle(), &mut len) } == 0 || len < 0 {
+            return None;
+        }
+        LIVE_WINDOWS.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            (n < MAX_WINDOWS).then_some(n + 1)
+        }).ok()?;
+        let local = LocalWindow { file, bytes: Vec::new(), valid: 0, end: 0 };
+        Some(Self::new_handle(Source::Local(local), len as usize))
+    }
+
+    fn new_handle(data: Source, len: usize) -> *mut c_void {
+        Box::into_raw(Box::new(Self {
             vtable: &MEM_FILE_VTABLE,
             data: Some(data),
+            len,
             pos: 0,
-            counted: true,
-        });
-        Box::into_raw(handle).cast::<c_void>()
+        })).cast()
     }
 
-    #[inline]
-    fn bytes(&self) -> &[u8] {
-        self.data.as_deref().map_or(&[], Vec::as_slice)
-    }
-
-    #[inline]
-    fn release_accounting(&mut self) {
-        if self.counted {
-            self.counted = false;
-            LIVE_MEM_HANDLES.fetch_sub(1, Ordering::Relaxed);
+    fn seek(&mut self, pos: usize) -> bool {
+        if let Some(Source::Local(reader)) = &mut self.data
+            && !reader.seek(pos)
+        {
+            return false;
         }
+        self.pos = pos;
+        true
+    }
+
+    fn release(&mut self) {
+        match self.data.take() {
+            Some(Source::Memory(_)) => LIVE_MEM_HANDLES.fetch_sub(1, Ordering::Relaxed),
+            Some(Source::Local(_)) => LIVE_WINDOWS.fetch_sub(1, Ordering::Relaxed),
+            None => return,
+        };
+        self.len = 0;
+        self.pos = 0;
     }
 }
 
 impl Drop for FMemFileHandle {
     fn drop(&mut self) {
-        self.release_accounting();
+        self.release();
     }
 }
 
@@ -117,10 +217,7 @@ unsafe extern "system" fn mem_file_dtor(this: *mut FMemFileHandle, flags: u32) -
         let boxed = unsafe { Box::from_raw(this) };
         drop(boxed);
     } else {
-        let h = unsafe { &mut *this };
-        h.data = None;
-        h.pos = 0;
-        h.release_accounting();
+        unsafe { (*this).release() };
     }
     this.cast::<c_void>()
 }
@@ -136,10 +233,7 @@ unsafe extern "system" fn mem_file_seek(this: *mut FMemFileHandle, new_pos: i64)
     if this.is_null() || new_pos < 0 {
         return false;
     }
-    unsafe {
-        (*this).pos = new_pos as usize;
-    }
-    true
+    unsafe { (*this).seek(new_pos as usize) }
 }
 
 unsafe extern "system" fn mem_file_seek_from_end(
@@ -150,15 +244,14 @@ unsafe extern "system" fn mem_file_seek_from_end(
         return false;
     }
     let h = unsafe { &mut *this };
-    let len = h.bytes().len() as i64;
+    let len = h.len as i64;
     let Some(target) = len.checked_add(rel_end) else {
         return false;
     };
     if target < 0 {
         return false;
     }
-    h.pos = target as usize;
-    true
+    h.seek(target as usize)
 }
 
 unsafe extern "system" fn mem_file_read(
@@ -177,19 +270,25 @@ unsafe extern "system" fn mem_file_read(
         return false;
     }
     let h = unsafe { &mut *this };
-    let buf = h.bytes();
     let want = bytes_to_read as usize;
-    let available = buf.len().saturating_sub(h.pos);
-    if available == 0 {
-        return false;
+    let mut copied = 0;
+    while copied < want && h.pos < h.len {
+        let remaining = (want - copied).min(h.len - h.pos);
+        let out = unsafe { dst.add(copied) };
+        let n = match &mut h.data {
+            Some(Source::Memory(data)) => {
+                unsafe { std::ptr::copy_nonoverlapping(data.as_ptr().add(h.pos), out, remaining) };
+                remaining
+            }
+            Some(Source::Local(reader)) => unsafe { reader.read(h.pos, out, remaining) },
+            None => return false,
+        };
+        if n == 0 { return false }
+        h.pos += n;
+        copied += n;
     }
-    let copy_len = want.min(available);
-    unsafe {
-        std::ptr::copy_nonoverlapping(buf.as_ptr().add(h.pos), dst, copy_len);
-    }
-    h.pos += copy_len;
     // Matches `FFileHandleWindows::Read` (`0x022a2406`): returns true only if all requested bytes were read.
-    copy_len == want
+    copied == want
 }
 
 unsafe extern "system" fn mem_file_write(
@@ -204,7 +303,7 @@ unsafe extern "system" fn mem_file_size(this: *mut FMemFileHandle) -> i64 {
     if this.is_null() {
         return -1;
     }
-    unsafe { (*this).bytes().len() as i64 }
+    unsafe { (*this).len as i64 }
 }
 
 // ---------------------------------------------------------------------------
@@ -474,6 +573,86 @@ mod tests {
     unsafe fn vtable_of(raw: *mut c_void) -> &'static IFileHandleVtable {
         let h = raw.cast::<FMemFileHandle>();
         unsafe { &*(*h).vtable }
+    }
+
+    #[test]
+    fn buffered_local_file_preserves_seek_short_reads_and_open_lifetime() {
+        let path = std::env::temp_dir().join(format!("ark-read-window-{}.uasset", std::process::id()));
+        let src: Vec<u8> = (0..=250).cycle().take(3 * WINDOW_BYTES + 17).collect();
+        std::fs::write(&path, &src).unwrap();
+        let raw = FMemFileHandle::open_buffered(path.to_str().unwrap()).unwrap();
+        let h = raw.cast::<FMemFileHandle>();
+        let vt = unsafe { vtable_of(raw) };
+        assert!(OpenOptions::new().write(true).open(&path).is_err());
+        unsafe {
+            assert_eq!((vt.size)(h), src.len() as i64);
+            assert!((vt.read)(h, std::ptr::null_mut(), 0));
+            assert!(!(vt.seek)(h, -1));
+            let mut out = vec![0; 2 * WINDOW_BYTES + 7];
+            for (start, len) in [
+                (0, 1024), (1024, 1024), (23, 17), (WINDOW_BYTES - 5, out.len()),
+                (3 * WINDOW_BYTES - 13, 27), (1, 13), (0, 2 * WINDOW_BYTES), (WINDOW_BYTES, 32),
+            ] {
+                assert!((vt.seek)(h, start as i64));
+                assert!((vt.read)(h, out.as_mut_ptr(), len as i64));
+                assert_eq!(&out[..len], &src[start..start + len]);
+                assert_eq!((vt.tell)(h), (start + len) as i64);
+            }
+            assert!((vt.seek)(h, src.len() as i64 + 10));
+            assert!(!(vt.read)(h, out.as_mut_ptr(), 1));
+            assert!((vt.seek_from_end)(h, -7));
+            out.fill(0xff);
+            assert!(!(vt.read)(h, out.as_mut_ptr(), 10));
+            assert_eq!(&out[..7], &src[src.len() - 7..]);
+            assert_eq!(out[7], 0xff);
+            assert_eq!((vt.tell)(h), src.len() as i64);
+            (vt.scalar_deleting_dtor)(h, 1);
+        }
+        // A new open must see a replaced file, even with the same path and size.
+        std::fs::write(&path, vec![0xab; src.len()]).unwrap();
+        let raw = FMemFileHandle::open_buffered(path.to_str().unwrap()).unwrap();
+        let h = raw.cast::<FMemFileHandle>();
+        let mut byte = 0;
+        unsafe {
+            assert!((vt.read)(h, &mut byte, 1));
+            assert_eq!(byte, 0xab);
+            (vt.scalar_deleting_dtor)(h, 1);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    #[ignore = "Windows I/O microbenchmark, run alone with --ignored --nocapture"]
+    fn bench_buffered_local_package_reads() {
+        use std::time::Instant;
+        let path = std::env::temp_dir().join(format!("ark-bench-window-{}.uasset", std::process::id()));
+        let src: Vec<u8> = (0..=250).cycle().take(256 * 1024).collect();
+        std::fs::write(&path, &src).unwrap();
+        let mut dst = vec![0; src.len()];
+        for chunk in [1024, 64 * 1024] {
+            for buffered in [false, true, true, false] {
+                let start = Instant::now();
+                for _ in 0..512 {
+                    if buffered {
+                        let raw = FMemFileHandle::open_buffered(path.to_str().unwrap()).unwrap();
+                        let h = raw.cast::<FMemFileHandle>();
+                        let vt = unsafe { vtable_of(raw) };
+                        for part in dst.chunks_mut(chunk) {
+                            assert!(unsafe { (vt.read)(h, part.as_mut_ptr(), part.len() as i64) });
+                        }
+                        unsafe { (vt.scalar_deleting_dtor)(h, 1) };
+                    } else {
+                        let mut file = OpenOptions::new().read(true).share_mode(1).open(&path).unwrap();
+                        for part in dst.chunks_mut(chunk) {
+                            file.read_exact(part).unwrap();
+                        }
+                    }
+                    assert_eq!(dst, src);
+                }
+                eprintln!("128 MiB, {chunk} B reads, buffered={buffered}, {:?}", start.elapsed());
+            }
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
