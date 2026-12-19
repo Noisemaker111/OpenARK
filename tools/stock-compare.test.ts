@@ -144,3 +144,14 @@ test("movement decisions and gaps stay separate from incoming RPC receipts", () 
     received:2, movement:{longestMoveGapMs:2150,decisions:{burst_spike:1}},
   });
 });
+
+test("coverage attributes missing fields only to matched unambiguous actors", () => {
+  const actor = (guid:number,id:number,fields:object) => [
+    {kind:"spawn",guid}, {kind:"props",guid,props:{DinoID1:id,DinoID2:2,...fields}},
+  ].map(e=>JSON.stringify({t_ms:1,dir:"S2C",class:"Animal",...e})).join("\n");
+  const stock=inspectTrace([actor(2,1,{Intent:1}),actor(4,2,{OnlyStock:1}),actor(6,3,{Ambiguous:1})].join("\n"));
+  const rust=inspectTrace([actor(20,1,{}),actor(22,3,{}),actor(24,3,{})].join("\n"));
+  const r=compareEvidence(stock,rust,[]).replication;
+  expect(r).toMatchObject({matched:1,ambiguous:1,stockOnly:1,rustOnly:0});
+  expect(r.fields).toEqual([{field:"Intent",expected:1,missing:1,classes:1,sample:"Animal#dino(1,2)"}]);
+});

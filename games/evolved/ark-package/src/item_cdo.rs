@@ -12,8 +12,8 @@
 //! MagnifyingGlass, Paintbrush, EmptyCryopod, US-variant traps/nets/jars), the S+ Omni/Multi
 //! tools, and `Platform_Saddle_Raft` alike — each such item shifts the bunch bitstream.
 
-use ark_package::Package;
-use ark_package::props::{Prop, Props, RF_CLASS_DEFAULT_OBJECT, Tag, Value as PkgValue};
+use crate::Package;
+use crate::props::{Prop, Props, RF_CLASS_DEFAULT_OBJECT, Tag, Value as PkgValue};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -102,7 +102,7 @@ pub const ITEM_STAT_ARMOR: usize = 1;
 
 /// Decodes an `EPrimalEquipmentType` byte property to its discriminant (see
 /// [`PackageFacts::own_my_equipment_type`] for the verified order).
-pub(crate) fn prop_equipment_type_u8(pkg: &Package, p: &Prop) -> Option<u8> {
+pub fn prop_equipment_type_u8(pkg: &Package, p: &Prop) -> Option<u8> {
     match &p.value {
         PkgValue::Byte(b) => Some(*b),
         PkgValue::Enum(n) => {
@@ -196,7 +196,7 @@ pub fn effective_max_durability(base_dur: f32, dur_stat_value: u16) -> f32 {
     .get_modifier(dur_stat_value)
 }
 
-pub(crate) fn pkg_obj_name(pkg: &Package, idx: i32) -> Option<String> {
+pub fn pkg_obj_name(pkg: &Package, idx: i32) -> Option<String> {
     if idx > 0 {
         pkg.exports.get((idx - 1) as usize).map(|e| pkg.name(e.object_name))
     } else if idx < 0 {
@@ -218,7 +218,7 @@ fn normalize_bp_vpath(raw: &str) -> String {
 /// Resolves an object package index (an import or export) to `(package_path, class_name)`
 /// by walking its outer chain to the `/Game/...` package import, stripping `.uasset`/`.umap`
 /// (e.g. `("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapStonePick", "WeapStonePick_C")`).
-pub(crate) fn resolve_object_ref_template(pkg: &Package, idx: i32) -> Option<(String, String)> {
+pub fn resolve_object_ref_template(pkg: &Package, idx: i32) -> Option<(String, String)> {
     let leaf = pkg_obj_name(pkg, idx)?;
     if leaf.is_empty() {
         return None;
@@ -261,13 +261,13 @@ pub(crate) fn resolve_object_ref_template(pkg: &Package, idx: i32) -> Option<(St
 
 /// Case-insensitive property-name comparison (cooked tags preserve the editor's spelling,
 /// which varies by property: `BluePrintEntry` vs `BlueprintEntry`).
-pub(crate) fn prop_name_is(pkg: &Package, p: &Prop, name: &str) -> bool {
+pub fn prop_name_is(pkg: &Package, p: &Prop, name: &str) -> bool {
     pkg.name(p.name).eq_ignore_ascii_case(name)
 }
 
 /// Decoded `FloatProperty` value (`Value::F32` bits; a 4-byte `Raw` never matches the
 /// decoder's size check, but accept it so one bad element cannot drop the whole array).
-pub(crate) fn prop_f32(p: &Prop) -> Option<f32> {
+pub fn prop_f32(p: &Prop) -> Option<f32> {
     match &p.value {
         PkgValue::F32(bits) => Some(f32::from_bits(*bits)),
         PkgValue::Raw(b) if b.len() == 4 => Some(f32::from_le_bytes(b[..4].try_into().ok()?)),
@@ -276,7 +276,7 @@ pub(crate) fn prop_f32(p: &Prop) -> Option<f32> {
 }
 
 /// Decoded `IntProperty` value (`Value::I32`, or a same-shaped smaller int).
-pub(crate) fn prop_i32(p: &Prop) -> Option<i32> {
+pub fn prop_i32(p: &Prop) -> Option<i32> {
     match &p.value {
         PkgValue::I32(v) => Some(*v),
         PkgValue::I16(v) => Some(i32::from(*v)),
@@ -288,7 +288,7 @@ pub(crate) fn prop_i32(p: &Prop) -> Option<i32> {
 }
 
 /// Decoded `BoolProperty` value: the tag byte at top level, `Value::Bool` elsewhere.
-pub(crate) fn prop_bool(p: &Prop) -> Option<bool> {
+pub fn prop_bool(p: &Prop) -> Option<bool> {
     match &p.tag {
         Tag::Bool(b) => Some(*b != 0),
         _ if p.value == PkgValue::Bool => Some(true),
@@ -299,7 +299,7 @@ pub(crate) fn prop_bool(p: &Prop) -> Option<bool> {
 /// Decodes a `ByteProperty` to `u8`: the raw byte when the tag carries no enum, or the
 /// `EPrimalItemType::Type` discriminant when the tag names the enumerator (discriminants
 /// verified against `ShooterGameServer.pdb`, same table as the client item-remap code).
-pub(crate) fn prop_item_type_u8(pkg: &Package, p: &Prop) -> Option<u8> {
+pub fn prop_item_type_u8(pkg: &Package, p: &Prop) -> Option<u8> {
     match &p.value {
         PkgValue::Byte(b) => Some(*b),
         PkgValue::Enum(n) => {
@@ -325,7 +325,7 @@ pub(crate) fn prop_item_type_u8(pkg: &Package, p: &Prop) -> Option<u8> {
 }
 
 /// Object/class property resolved to `(package_path, class_name)`.
-pub(crate) fn prop_object_ref(pkg: &Package, p: &Prop) -> Option<(String, String)> {
+pub fn prop_object_ref(pkg: &Package, p: &Prop) -> Option<(String, String)> {
     match &p.value {
         PkgValue::Object(idx) if *idx != 0 => resolve_object_ref_template(pkg, *idx),
         _ => None,
@@ -333,7 +333,7 @@ pub(crate) fn prop_object_ref(pkg: &Package, p: &Prop) -> Option<(String, String
 }
 
 /// Object name of an object property (leaf only, no package walk).
-pub(crate) fn prop_object_leaf(pkg: &Package, p: &Prop) -> Option<String> {
+pub fn prop_object_leaf(pkg: &Package, p: &Prop) -> Option<String> {
     match &p.value {
         PkgValue::Object(idx) if *idx != 0 => pkg_obj_name(pkg, *idx),
         _ => None,
@@ -341,7 +341,7 @@ pub(crate) fn prop_object_leaf(pkg: &Package, p: &Prop) -> Option<String> {
 }
 
 /// String/name/text property as text (`Value::Str`, or a `NameProperty` leaf).
-pub(crate) fn prop_text(pkg: &Package, p: &Prop) -> Option<String> {
+pub fn prop_text(pkg: &Package, p: &Prop) -> Option<String> {
     match &p.value {
         PkgValue::Str(s) => Some(s.to_string_lossy()),
         PkgValue::Name(n) => Some(pkg.name(*n)),
@@ -354,7 +354,7 @@ pub(crate) fn prop_text(pkg: &Package, p: &Prop) -> Option<String> {
 /// `Raw` elements (struct arrays whose elements the package reader keeps raw because they
 /// do not divide evenly) are re-read as tagged streams and kept only when the stream
 /// consumes the element exactly.
-pub(crate) fn struct_array_props(pkg: &Package, value: &PkgValue) -> Vec<Props> {
+pub fn struct_array_props(pkg: &Package, value: &PkgValue) -> Vec<Props> {
     let PkgValue::Array(items) = value else {
         return Vec::new();
     };
@@ -377,7 +377,7 @@ pub(crate) fn struct_array_props(pkg: &Package, value: &PkgValue) -> Vec<Props> 
 }
 
 /// First property in `props` with `name` (case-insensitive).
-pub(crate) fn find_prop<'a>(pkg: &Package, props: &'a Props, name: &str) -> Option<&'a Prop> {
+pub fn find_prop<'a>(pkg: &Package, props: &'a Props, name: &str) -> Option<&'a Prop> {
     props.props.iter().find(|p| prop_name_is(pkg, p, name))
 }
 
@@ -385,7 +385,7 @@ pub(crate) fn find_prop<'a>(pkg: &Package, props: &'a Props, name: &str) -> Opti
 /// static array as one tagged property per overridden slot (tag `index` = slot), a single
 /// scalar at index 0 when only slot 0 is overridden, or a plain `ArrayProperty` when the
 /// whole array is set. All three shapes overlay into `out` by slot.
-pub(crate) fn overlay_fixed_f32_slots(pkg: &Package, props: &Props, name: &str, out: &mut [Option<f32>; 12]) {
+pub fn overlay_fixed_f32_slots(pkg: &Package, props: &Props, name: &str, out: &mut [Option<f32>; 12]) {
     for p in &props.props {
         if !prop_name_is(pkg, p, name) {
             continue;
@@ -411,7 +411,7 @@ pub(crate) fn overlay_fixed_f32_slots(pkg: &Package, props: &Props, name: &str, 
 
 /// `BlueprintGeneratedClass` super of this package: `(parent_stem, parent_vpath)`, stem
 /// lowercased without the `_C` suffix, vpath normalized to a `.uasset` `/Game/...` path.
-pub(crate) fn parent_stem_and_vpath(pkg: &Package) -> (Option<String>, Option<String>) {
+pub fn parent_stem_and_vpath(pkg: &Package) -> (Option<String>, Option<String>) {
     let mut stem = None;
     let mut vpath = None;
     for exp in &pkg.exports {
@@ -446,7 +446,7 @@ pub(crate) fn parent_stem_and_vpath(pkg: &Package) -> (Option<String>, Option<St
 /// Parses one `BaseCraftingResourceRequirements` struct element. The resource may be an
 /// object property (`ResourceItemType`, cooked) or a class-name string (the ini form);
 /// the string form resolves to `("", class_name)` because no package path is known.
-pub(crate) fn parse_crafting_ingredient(pkg: &Package, s: &Props) -> CraftingIngredientCdo {
+pub fn parse_crafting_ingredient(pkg: &Package, s: &Props) -> CraftingIngredientCdo {
     let resource_item_type = find_prop(pkg, s, "ResourceItemType")
         .and_then(|p| prop_object_ref(pkg, p))
         .or_else(|| {
@@ -467,7 +467,7 @@ pub(crate) fn parse_crafting_ingredient(pkg: &Package, s: &Props) -> CraftingIng
 
 /// On-disk candidate paths for a UE package path under the given roots (base content
 /// first, then the numeric-id mod directory tails under each mounted mod root).
-pub(crate) fn package_disk_candidates(content_roots: &[PathBuf], mod_roots: &[PathBuf], vpath: &str) -> Vec<PathBuf> {
+pub fn package_disk_candidates(content_roots: &[PathBuf], mod_roots: &[PathBuf], vpath: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let rel = vpath.strip_prefix("/Game/").unwrap_or(vpath);
     let rel_path = Path::new(rel);
@@ -502,7 +502,7 @@ pub(crate) fn package_disk_candidates(content_roots: &[PathBuf], mod_roots: &[Pa
 
 /// Tagged-property set of one struct-typed property (`Struct`, or a `Raw` element re-read
 /// as a tagged stream consuming the bytes exactly, mirroring [`struct_array_props`]).
-pub(crate) fn struct_prop_props(pkg: &Package, p: &Prop) -> Option<Props> {
+pub fn struct_prop_props(pkg: &Package, p: &Prop) -> Option<Props> {
     match &p.value {
         PkgValue::Struct(s) => Some(s.clone()),
         PkgValue::Raw(b) => {
@@ -515,7 +515,7 @@ pub(crate) fn struct_prop_props(pkg: &Package, p: &Prop) -> Option<Props> {
 }
 
 /// Parses one `FItemStatInfo` struct element, keeping only the fields the CDO serializes.
-pub(crate) fn parse_item_stat_scaling(pkg: &Package, props: &Props) -> ItemStatScaling {
+pub fn parse_item_stat_scaling(pkg: &Package, props: &Props) -> ItemStatScaling {
     let mut out = ItemStatScaling::default();
     for p in &props.props {
         if prop_name_is(pkg, p, "bUsed") {
@@ -538,7 +538,7 @@ pub(crate) fn parse_item_stat_scaling(pkg: &Package, props: &Props) -> ItemStatS
 }
 
 /// Merges one `ItemStatInfos` slot down a child-first chain (first-set field wins).
-pub(crate) fn merged_stat_slot(chain: &[PackageFacts], slot: usize) -> Option<ItemStatScaling> {
+pub fn merged_stat_slot(chain: &[PackageFacts], slot: usize) -> Option<ItemStatScaling> {
     let mut merged: Option<ItemStatScaling> = None;
     for facts in chain {
         if let Some(own) = facts.own_item_stat_slots.get(slot).copied().flatten() {
@@ -845,7 +845,7 @@ impl ItemCdoFacts {
 /// (depth 16, cycle-guarded), stopping at the native `UPrimalItem` head. Returns `None`
 /// only when the starting class itself is unresolvable; a chain that breaks mid-way
 /// resolves the fields set so far and defaults the rest at the break.
-pub(crate) fn collect_item_chain_with<F>(class_name: &str, initial_vpath: Option<&str>, read: &mut F) -> Option<Vec<PackageFacts>>
+pub fn collect_item_chain_with<F>(class_name: &str, initial_vpath: Option<&str>, read: &mut F) -> Option<Vec<PackageFacts>>
 where
     F: FnMut(&str, Option<&str>) -> Option<PackageFacts>,
 {
@@ -1032,6 +1032,25 @@ impl ItemCdoCache {
         None
     }
 
+    /// Build the virtual mod folder index once for offline recordings. Two installed
+    /// mods claiming one folder are ambiguous without a recorded mount order.
+    pub fn recording_roots(root: &Path) -> HashMap<String,Option<PathBuf>> {
+        let mut folders = HashMap::new();
+        for entry in std::fs::read_dir(root.join("Mods")).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().parse::<u64>().is_err() { continue; }
+            let Ok(data) = std::fs::read(entry.path().join("mod.info")) else { continue };
+            let Ok(folder) = ue_archive::Reader::new(&data).string() else { continue };
+            folders.entry(folder.to_string_lossy().to_ascii_lowercase())
+                .and_modify(|value| *value = None).or_insert_with(|| Some(entry.path()));
+        }
+        folders
+    }
+
+    /// Resolve exported classes by package, since mods can reuse a leaf class name.
+    pub fn exported_item_stats(&self, package: &str, class: &str) -> Option<bool> {
+        resolve_use_item_stats_with(class, Some(package), &mut |stem, path| self.facts_for(stem, path))
+    }
+
     /// Exact cooked `bUseItemStats` for `class_name`, or `None` when no cooked package is
     /// reachable from the configured roots (caller falls back explicitly).
     pub fn use_item_stats(&mut self, class_name: &str) -> Option<bool> {
@@ -1077,6 +1096,66 @@ impl ItemCdoCache {
         self.item_facts.insert(class_name.to_string(), resolved.clone());
         resolved
     }
+}
+
+use crate::class_names::name_has_any_token;
+/// Last-resort `bUseItemStats` guess for classes whose cooked package is unreachable from the
+/// mounted roots (Stage 140: proven wrong against live CDOs for `*NoStats` weapons, S+ tools,
+/// water containers, and saddle-named structures — used only when [`crate::item_cdo`] cannot
+/// resolve the class). NEVER infer `bUseItemStats` from `item.uses_durability`: water jars,
+/// waterskins, canteens, and some torches have durability with `bUseItemStats = false`, and
+/// flipping `use_item_stats` shifts `FItemNetInfo::NetSerialize` by 8 bits (causing client
+/// `ReceivedBunch_WrappedNet FAILED`).
+/// Class-name heuristic for callers holding only a
+/// Blueprint class name (engram sync). The engram builder MUST use the same
+/// fallback as the real-item builder: an engram whose cooked CDO is unreachable
+/// from sparse content (e.g. `PrimalItem_WeaponStoneClub` in a Tiny install)
+/// with `bUseItemStats` guessed `false` shifts `FItemNetInfo::NetSerialize`
+/// and the client drops the connection (`ReceivedBunch_WrappedNet FAILED`).
+pub fn heuristic_use_item_stats_for_class(class_name: &str) -> bool {
+    if name_has_any_token(
+        class_name,
+        &[
+            "structure",
+            "primalitemskin",
+            "costume",
+            "primalitemammo",
+            "water",
+            "canteen",
+            "nostats",
+            // Stock Taxidermy Tool CDO `bUseItemStats=false` (Extinction
+            // `PrimalItem_WeaponTaxidermyTool` chain); the `weapon`/`tool`
+            // tokens below would wrongly guess true when the sparse-content
+            // CDO chain is unreachable (Dec 18 live disconnect at the
+            // LethalReusable Taxidermy Tool engram).
+            "taxidermy",
+            // Stage-140 measured CDO-false families whose names still trip the
+            // `weapon` token (MagnifyingGlass live disconnect, Dec 18): when
+            // their cooked packages are absent from sparse content the CDO
+            // resolver returns None and this heuristic is the only guard.
+            "magnifyingglass",
+            "spyglass",
+            "compass",
+            "paintbrush",
+            "boomerang",
+            // UltraStacks OilJar: live-proven Dec 18 — bisect 158 pass /
+            // 159 fail on the full Island save; stock OilJar CDO is
+            // `bUseItemStats=false` despite the `weapon` name.
+            "oiljar",
+            // UltraStacks AlarmTrap: live-proven Dec 18 — bisect 159 pass /
+            // 160 fail. Same missing-parent US trap family (PoisonTrap_US,
+            // FishingNet_US): stock parents are generic ammoless weapons
+            // whose CDO chains never set `bUseItemStats=true`.
+            "trap",
+            "fishingnet",
+        ],
+    ) {
+        return false;
+    }
+    // `whip`: LR Whip's stock parent (`PrimalItem_WeaponWhip`) is absent from
+    // sparse content and the leaf carries no weapon token, yet the client
+    // CDO chain expects stats (Dec 18 live disconnect at Whip_LR engram).
+    name_has_any_token(class_name, &["weapon", "armor", "saddle", "tool", "whip"])
 }
 
 #[cfg(test)]
@@ -1380,6 +1459,8 @@ mod tests {
         ] {
             cache.stem_to_vpath.insert(stem.to_string(), vpath.to_string());
         }
+        assert_eq!(cache.exported_item_stats("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponMetalPick",
+            "PrimalItem_WeaponMetalPick_C"), Some(true));
         assert_eq!(cache.use_item_stats("PrimalItem_WeaponSpyglass_C"), Some(false));
         assert_eq!(cache.use_item_stats("PrimalItem_WeaponStonePick_C"), Some(true));
         let pick_template = cache

@@ -283,6 +283,14 @@ struct CanonTrace {
     identities: BTreeSet<String>,
 }
 
+/// A static export is rooted in the level package. Its leaf alone is
+/// ambiguous because every streamed sublevel can have the same component.
+fn exported_level_path(ev: &ParsedEvent) -> Option<String> {
+    ev.detail.as_deref()?.split(';').find_map(|v| v.strip_prefix("object_path="))
+        .map(str::to_ascii_lowercase)
+        .filter(|p| p.starts_with("/game/") && p.contains(".persistentlevel."))
+}
+
 /// Index by spawn event rather than by GUID: a channel may be reused later.
 /// Only use unambiguous keys observed in both sessions. Leave changed IDs
 /// in the occurrence pass so the differing properties still get reported.
@@ -293,6 +301,9 @@ fn unique_spawns(events: &[ParsedEvent]) -> HashMap<String, Vec<usize>> {
         let Some(guid) = ev.guid.or(ev.actor_guid) else { continue };
         if ev.kind == "spawn" {
             open.insert(guid,i);
+            if let Some(path) = exported_level_path(ev) {
+                keys.entry(i).or_default().insert(format!("StaticActor#path({path})"));
+            }
             continue;
         }
         if ev.kind != "props" || ev.actor_guid.is_some_and(|actor| actor != guid) { continue; }
@@ -348,6 +359,11 @@ impl CanonTrace {
                         .or_else(|| ev.target.clone())
                         .unwrap_or_else(|| "UnknownActor".to_string());
                     let identity = aligned.get(&index).cloned().unwrap_or_else(|| {
+                        // A known, unmatched level must never pair by occurrence
+                        // with a different level or a spawn missing its export.
+                        if let Some(path) = exported_level_path(ev) {
+                            return format!("StaticActor#unpaired({path},{index})");
+                        }
                         let n = class_counts.entry(class.clone()).or_default();
                         let id = format!("{class}#{n}");
                         *n += 1;
@@ -379,7 +395,10 @@ impl CanonTrace {
                         .or_else(|| ev.target.as_ref().and_then(|t| t.rsplit('/').next().map(str::to_string)))
                         .or_else(|| ev.class.clone())
                         .unwrap_or_else(|| "subobject".to_string());
-                    let identity = format!("{parent}/{sub_name}");
+                    let identity = match exported_level_path(ev) {
+                        Some(path) => format!("{parent}/path({path})"),
+                        None => format!("{parent}/{sub_name}"),
+                    };
                     if let Some(g) = ev.guid {
                         guid_map.entry(g).or_insert_with(|| identity.clone());
                         seen_sub_guids.insert(g, identity.clone());
@@ -1277,6 +1296,30 @@ mod tests {
         let report = diff_traces(&stock,&rust,&WireDiffOptions::default()).unwrap();
         assert_eq!(report.divergences.len(),2);
         assert!(report.divergences.iter().all(|d| d.name=="StructureID"));
+    }
+
+    #[test]
+    fn static_component_identity_uses_outer_chain_even_without_actor_class() {
+        let component = |level: &str, g: u32, value: u32| {
+            let path = format!("/Game/Maps/{level}.{level}.PersistentLevel.InstancedFoliageActor_0");
+            let sub = g+2;
+            [
+                line("S2C","spawn",&format!(r#","guid":{g},"detail":";object_path={path}""#)),
+                line("S2C","subobject",&format!(r#","actor_guid":{g},"guid":{sub},"name":"Mesh_1","detail":";object_path={path}.Mesh_1""#)),
+                line("S2C","props",&format!(r#","guid":{sub},"props":{{"Visibility":{value}}}"#)),
+            ].join("
+")
+        };
+        let stock = [component("North",3,7),component("South",7,9)].join("
+");
+        let compare = |level, v| diff_traces(&stock,
+            &[component("South",11,9),component(level,15,v)].join("
+"), &WireDiffOptions::default()).unwrap();
+        assert!(compare("north",7).is_identical());
+        assert!(!compare("West",7).is_identical());
+        let wrong = compare("North",9);
+        assert_eq!(wrong.divergences.len(),1);
+        assert!(wrong.divergences[0].identity.contains("north"));
     }
 
     #[test]

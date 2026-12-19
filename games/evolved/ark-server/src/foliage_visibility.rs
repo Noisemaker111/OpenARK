@@ -390,13 +390,15 @@ pub fn resolve_foliage_visibility_actors(
     saved: &[SavedFoliageActorVisibility],
     umap_bindings: &[UmapFoliageActorBinding],
 ) -> Vec<ResolvedFoliageVisibilityActor> {
-    let mut by_key: HashMap<(String, String), &UmapFoliageActorBinding> = HashMap::new();
-    let mut by_sublevel: HashMap<String, &UmapFoliageActorBinding> = HashMap::new();
+    let mut by_key: HashMap<(String, String), Option<&UmapFoliageActorBinding>> = HashMap::new();
+    let mut by_sublevel: HashMap<String, Option<&UmapFoliageActorBinding>> = HashMap::new();
     for b in umap_bindings {
         let sub_lo = b.sublevel_name.to_ascii_lowercase();
         let act_lo = b.actor_name.to_ascii_lowercase();
-        by_key.insert((sub_lo.clone(), act_lo), b);
-        by_sublevel.entry(sub_lo).or_insert(b);
+        // A save may omit the actor suffix. Never pick the first actor of a
+        // multi-actor level, or the last export for a duplicate exact key.
+        by_key.entry((sub_lo.clone(), act_lo)).and_modify(|v| *v = None).or_insert(Some(b));
+        by_sublevel.entry(sub_lo).and_modify(|v| *v = None).or_insert(Some(b));
     }
 
     let mut out = Vec::new();
@@ -406,15 +408,14 @@ pub fn resolve_foliage_visibility_actors(
         let Some(binding) = by_key
             .get(&(sub_lo.clone(), act_lo))
             .or_else(|| by_sublevel.get(&sub_lo))
-            .copied()
+            .copied().flatten()
         else {
             continue;
         };
 
         let mut matched: Vec<(String, Vec<u32>)> = Vec::new();
         for comp in &s.components {
-            // Only replicate components that actually have at least one harvested bit (`!= u32::MAX`)
-            // OR preserve exact Stock behavior for any saved component entry.
+            // Preserve explicit all-visible masks as well as harvested instances.
             if let Some(comp_name) = binding
                 .type_to_component
                 .get(&comp.foliage_type_name.to_ascii_lowercase())
@@ -451,6 +452,27 @@ mod tests {
     use ark_server_net::server::{ClientSession, DedicatedNetServer};
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::path::Path;
+
+    #[test]
+    fn foliage_binding_never_guesses_between_actors_in_one_level() {
+        let binding = |name: &str| UmapFoliageActorBinding {
+            package_vpath: "/Game/Maps/North".into(), sublevel_name: "North".into(),
+            package_guid: [1;16], actor_name: name.into(), centroid: None,
+            type_to_component: HashMap::from([("pine".into(),"Mesh_1".into())]),
+        };
+        let save = [SavedFoliageActorVisibility {
+            object_id: ObjectId::NONE, actor_name: "Trees".into(), sublevel_name: "North".into(),
+            components: vec![SavedFoliageComponentVisibility {
+                foliage_type_name: "Pine".into(), instances_visibility: vec![u32::MAX],
+            }],
+        }];
+        assert!(resolve_foliage_visibility_actors(&save,&[binding("A"),binding("B")]).is_empty());
+        assert!(resolve_foliage_visibility_actors(&save,&[binding("Trees"),binding("Trees")]).is_empty());
+        let matched = resolve_foliage_visibility_actors(&save,&[binding("A"),binding("Trees")]);
+        assert_eq!(matched.len(),1);
+        assert_eq!(matched[0].actor_name,"Trees");
+        assert_eq!(matched[0].components[0].1,vec![u32::MAX]);
+    }
 
     #[test]
     fn stably_named_foliage_actor_and_hism_visibility_replicate_on_wire() {
