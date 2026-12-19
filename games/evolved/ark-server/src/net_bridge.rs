@@ -4868,6 +4868,53 @@ impl NetworkRuntime {
             .set_actor_property(guid, "ReplicatedMovement", PropValue::RepMovement(rm));
     }
 
+    /// Replicates `LastMovementDesiredRotation` (Character handle 34,
+    /// `Rotator_NetQuantizeSmartPitch`) from the simulation's actual
+    /// movement intent, never from the actor's current yaw:
+    /// - mounted dino: the rider's client control rotation that drove
+    ///   `MountedMoveState` this tick (`server_move_dino` input);
+    /// - unmounted dino: `DinoAIController::desired_forward`, set only
+    ///   where the BT assigned a move/attack facing goal.
+    /// A dino with neither (idle before its first BT move/face, stasised,
+    /// or never woken) has no trustworthy intent upstream, so nothing is
+    /// written — substituting the current yaw would fabricate a value
+    /// stock never sent for that pawn.
+    fn sync_dino_desired_rotation(
+        &mut self,
+        gameplay: &crate::gameplay_world::GameplayWorld,
+        id: ObjectId,
+        guid: NetworkGuid,
+    ) {
+        let desired: Option<NetRotator> = gameplay
+            .players
+            .values()
+            .find(|p| p.mounted_dino == Some(id))
+            .and_then(|p| p.mounted_state.as_ref())
+            .map(|s| NetRotator {
+                pitch: s.movement.rotation.pitch,
+                yaw: s.movement.rotation.yaw,
+                roll: s.movement.rotation.roll,
+            })
+            .or_else(|| {
+                gameplay
+                    .active_dinos
+                    .get(&id)
+                    .and_then(|ai| ai.desired_forward)
+                    .map(|f| NetRotator {
+                        pitch: 0.0,
+                        yaw: f.y.atan2(f.x).to_degrees(),
+                        roll: 0.0,
+                    })
+            });
+        if let Some(desired) = desired {
+            self.udp.net.set_actor_property(
+                guid,
+                "LastMovementDesiredRotation",
+                PropValue::Rotator(desired),
+            );
+        }
+    }
+
     /// Applies live `DinoWireState` properties to one replicated dino actor and returns the
     /// resolved state so callers can also hydrate its status subobject.
     fn sync_dino_live_props(
@@ -5830,6 +5877,7 @@ impl NetworkRuntime {
                     .map(|ai| [ai.velocity.x, ai.velocity.y, ai.velocity.z])
                     .unwrap_or([0.0; 3]);
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], vel, [loc[3], loc[4], loc[5]]);
+                self.sync_dino_desired_rotation(gameplay, id, guid);
                 // Live knock-out/torpor/health/team/taming state on every sync pass.
                 let state = self.sync_dino_live_props(
                     world,
@@ -5927,6 +5975,7 @@ impl NetworkRuntime {
                     .net
                     .set_actor_property(guid, "DinoID2", PropValue::UInt32(dino_id2));
                 self.sync_actor_transform(guid, [loc[0], loc[1], loc[2]], [0.0; 3], [loc[3], loc[4], loc[5]]);
+                self.sync_dino_desired_rotation(gameplay, id, guid);
                 // Shared live knock-out/torpor/health/team/taming state (same path as
                 // updates so initial spawn and later refreshes can never diverge).
                 let state = self.sync_dino_live_props(
