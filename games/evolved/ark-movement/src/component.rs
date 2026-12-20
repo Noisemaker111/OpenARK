@@ -18,6 +18,51 @@ use crate::types::{
     MovementInput, MovementMode,
 };
 
+/// Owner state read by the native survivor's swimming tick.
+#[derive(Clone, Debug)]
+pub struct SwimmingOwnerState {
+    pub conscious: bool,
+    pub is_riding: bool,
+    pub is_on_seating_structure: bool,
+    pub is_climbing: bool,
+    /// Result of the active weapon virtual at +0xd38, when a weapon is equipped.
+    pub current_weapon_is_climbing_pick: Option<bool>,
+    pub allow_full_submerged_check: bool,
+    pub can_ignore_water: bool,
+    pub inside_vacuum_sealed_space: bool,
+    pub use_zero_gravity_wander: bool,
+    pub can_underwater_walk: bool,
+    pub underwater_walking_enabled: bool,
+    pub underwater_walking_toggled_on: bool,
+    pub is_locally_controlled: bool,
+    pub last_time_submerged: f64,
+    pub last_submerged_check_location: Vec3,
+    pub last_checked_submerged_full: bool,
+}
+
+impl Default for SwimmingOwnerState {
+    fn default() -> Self {
+        Self {
+            conscious: true,
+            is_riding: false,
+            is_on_seating_structure: false,
+            is_climbing: false,
+            current_weapon_is_climbing_pick: None,
+            allow_full_submerged_check: true,
+            can_ignore_water: false,
+            inside_vacuum_sealed_space: false,
+            use_zero_gravity_wander: false,
+            can_underwater_walk: false,
+            underwater_walking_enabled: false,
+            underwater_walking_toggled_on: false,
+            is_locally_controlled: false,
+            last_time_submerged: 0.0,
+            last_submerged_check_location: Vec3::ZERO,
+            last_checked_submerged_full: false,
+        }
+    }
+}
+
 /// Standalone, engine-free UE 4.5 / ARK character movement component.
 #[derive(Clone, Debug)]
 pub struct CharacterMovement {
@@ -59,6 +104,7 @@ pub struct CharacterMovement {
     /// Current owner eye position and rotation for the water jump object sweep.
     pub water_jump_view: Option<(Vec3, Rotator)>,
     pub last_water_check_is_raft: bool,
+    pub swimming_owner: SwimmingOwnerState,
 
     /// Pending forces and impulses accumulated between ticks (`+0x2bc`, `+0x2c8`, `+0x440`).
     pub pending_force_to_apply: Vec3,
@@ -133,6 +179,7 @@ impl Default for CharacterMovement {
             has_root_motion: false,
             water_jump_view: None,
             last_water_check_is_raft: false,
+            swimming_owner: SwimmingOwnerState::default(),
             pending_force_to_apply: Vec3::ZERO,
             pending_impulse_to_apply: Vec3::ZERO,
             pending_launch_velocity: Vec3::ZERO,

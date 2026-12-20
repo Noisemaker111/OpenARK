@@ -1343,7 +1343,7 @@ impl CharacterMovement {
         }
 
         if let Some(water) = current {
-            if !self.is_swimming() && self.check_enter_water(world) {
+            if !self.is_swimming() && self.is_owner_submerged(water, false, world) {
                 self.set_movement_mode(self.config.default_water_movement_mode, 0);
                 self.events.push(MovementEvent::EnteredWater { surface_z: water.surface_z });
             }
@@ -1393,29 +1393,87 @@ impl CharacterMovement {
         }
     }
 
-    /// Matches `APrimalCharacter::UpdateSwimmingState` (`0x004ebb30`), called
-    /// once per character tick (`APrimalCharacter::Tick` `0x004e8868`) rather
-    /// than inside `ServerMove`. Sets movement mode directly without
-    /// `StartSwimming` plunge boost, waterline pull, or base clearing.
+    /// `AShooterCharacter::IsUsingClimbingPick` (`0x140b9fc10`).
+    fn is_using_climbing_pick(&self) -> bool {
+        self.swimming_owner.current_weapon_is_climbing_pick == Some(true)
+    }
+
+    /// `AShooterCharacter::UpdateSwimmingState` (`0x140b859f0`).
     pub fn update_swimming_state<Q: CollisionQuery>(&mut self, world: &Q) {
+        if !self.swimming_owner.is_riding
+            && !self.swimming_owner.is_on_seating_structure
+            && !self.swimming_owner.is_climbing
+            && !self.is_using_climbing_pick()
+        {
+            self.update_primal_swimming_state(world);
+        }
+    }
+
+    /// `APrimalCharacter::UpdateSwimmingState` (`0x1404ebb30`).
+    fn update_primal_swimming_state<Q: CollisionQuery>(&mut self, world: &Q) {
+        let submerged_mode = self.config.submerged_water_movement_mode;
+        let unsubmerged_mode = self.config.unsubmerged_water_movement_mode;
+        if unsubmerged_mode == submerged_mode || !self.swimming_owner.conscious {
+            return;
+        }
         let Some(water) = world.water_volume_at(self.location, self.capsule) else {
+            if self.swimming_owner.use_zero_gravity_wander {
+                self.swimming_owner.last_time_submerged = self.world_time_secs;
+                self.swimming_owner.last_submerged_check_location = self.location;
+                self.swimming_owner.last_checked_submerged_full = true;
+            }
             return;
         };
-        let swim_mode = self.config.default_water_movement_mode;
-        if self.check_enter_water(world) {
-            if self.movement_mode != swim_mode {
-                self.last_swim_time = self.world_time_secs;
-                self.events.push(MovementEvent::EnteredWater {
-                    surface_z: water.surface_z,
-                });
-                self.set_movement_mode(swim_mode, 0, world);
+        if !self.is_owner_submerged(water, true, world) {
+            if self.movement_mode == submerged_mode {
+                self.set_movement_mode(unsubmerged_mode, 0, world);
+                self.events.push(MovementEvent::ExitedWater { surface_z: Some(water.surface_z) });
+                if self.swimming_owner.is_locally_controlled
+                    && self.acceleration.z > 0.0
+                    && let Some(view) = self.should_jump_out_of_water()
+                    && view.dot(self.acceleration) > 0.0
+                    && let Some(direction) = self.check_water_jump(view, world)
+                {
+                    let flags = if self.last_water_check_is_raft { 3 } else { 1 };
+                    self.do_water_jump(direction, flags, world);
+                }
             }
-        } else if self.movement_mode == swim_mode {
-            self.events.push(MovementEvent::ExitedWater {
-                surface_z: Some(water.surface_z),
-            });
-            self.set_movement_mode(MovementMode::Falling, 0, world);
+        } else {
+            self.swimming_owner.last_time_submerged = self.world_time_secs;
+            if self.underwater_walking_toggled() && self.movement_mode == submerged_mode {
+                self.set_movement_mode(unsubmerged_mode, 0, world);
+            } else if self.movement_mode != submerged_mode {
+                // AShooterCharacter's virtual at +0x860 returns false (0x1401b5330).
+                self.set_movement_mode(submerged_mode, 0, world);
+                self.events.push(MovementEvent::EnteredWater { surface_z: water.surface_z });
+            }
         }
+    }
+
+    fn underwater_walking_toggled(&self) -> bool {
+        self.swimming_owner.can_underwater_walk && self.swimming_owner.underwater_walking_enabled
+            && self.swimming_owner.underwater_walking_toggled_on
+    }
+
+    fn is_owner_submerged<Q: CollisionQuery>(&self, water: WaterVolumeInfo, full: bool, world: &Q) -> bool {
+        // The on-foot survivor does not use the flyer's fast/full selection or a passenger's location.
+        if self.swimming_owner.can_ignore_water {
+            return false;
+        }
+        if !full || !self.swimming_owner.allow_full_submerged_check {
+            return !water.prevent_water_submersion
+                && (self.movement_mode == self.config.submerged_water_movement_mode
+                    || (self.underwater_walking_toggled()
+                        && self.swimming_owner.allow_full_submerged_check
+                        && self.is_owner_submerged(water, true, world)));
+        }
+        let threshold = if self.is_prone {
+            self.config.prone_water_submerged_depth_threshold
+        } else {
+            self.config.water_submerged_depth_threshold
+        };
+        self.immersion_depth(world) > threshold && !water.prevent_water_submersion
+            && !self.swimming_owner.inside_vacuum_sealed_space
     }
 
     /// `UCharacterMovementComponent::StartSwimming` (`0x1424c3c50`).

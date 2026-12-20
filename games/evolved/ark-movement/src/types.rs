@@ -326,6 +326,7 @@ pub struct WaterVolumeInfo {
     pub dynamic_water_volume: bool,
     pub passthrough_immersion_depth: bool,
     pub physics_on_contact: bool,
+    pub prevent_water_submersion: bool,
     /// Sphere component origin, scaled component radius and SphereVolumeRadius.
     pub sphere: Option<(Vec3, f32, f32)>,
 }
@@ -341,6 +342,7 @@ impl Default for WaterVolumeInfo {
             dynamic_water_volume: false,
             passthrough_immersion_depth: false,
             physics_on_contact: false,
+            prevent_water_submersion: false,
             sphere: None,
         }
     }
