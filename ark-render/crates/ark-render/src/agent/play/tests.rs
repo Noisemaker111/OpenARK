@@ -322,6 +322,25 @@ fn transfer_action_parsing_valid_and_invalid() {
 }
 
 #[test]
+fn stack_wait_requires_one_complete_replicated_owner_and_the_original_container() {
+    let mut meta = sample_box(2);
+    let args = format!("remote:id=101:202,target={},qty=10", meta.actor_name);
+    let wait = StackWait::parse(&args).unwrap();
+    let stone = |addr, qty| sample_item(addr, 101, 202, qty, "Stone", "PrimalItemResource_Stone_C");
+    assert!(!wait.matches(1, &[stone(1, 10)], &meta, &[]));
+    assert!(!wait.matches(1, &[], &meta, &[]));
+    assert!(!wait.matches(1, &[stone(1, 10)], &meta, &[stone(2, 10)]));
+    assert!(!wait.matches(1, &[], &meta, &[stone(2, 11)]));
+    assert!(wait.matches(1, &[], &meta, &[stone(2, 10)]));
+    let back = StackWait::parse(&args.replace("remote:", "own:")).unwrap();
+    assert!(back.matches(1, &[stone(1, 10)], &meta, &[]));
+    meta.actor_name.push_str("_different");
+    assert!(!back.matches(1, &[stone(1, 10)], &meta, &[]));
+    assert!(StackWait::parse("own:item=Stone,target=Box,qty=10").is_err());
+    assert!(StackWait::parse("remote:id=1:2,target=Box").is_err());
+}
+
+#[test]
 fn transfer_resolve_deposit_and_withdraw_happy_paths() {
     let own_addr = 0x1000;
     let rem_addr = 0x2000;

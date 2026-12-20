@@ -14,6 +14,7 @@ describe("openark net", () => {
     const route={actor:"Box_C",item:"5:2",stop:[200,0],aim:[300,0,50],speed:200,eyeHeight:60};
     const plan=transferRoute(JSON.stringify(route));
     const actions:string[]=[];
+    const waits:string[]=[];
     const play=(middle:string)=>{
       let x=0;
       const views=["own",middle,"own"];
@@ -22,10 +23,12 @@ describe("openark net", () => {
         if (verb==="move") x=200;
         if (name==="transfer:list") return "remote: Box_C actor=Box_C_3 comp=Inventory\n  "+views.shift()+" id=5:2 qty=3 name=stone class=Stone_C";
         if (verb==="action") actions.push(name);
+        if (verb==="wait") waits.push(name);
         return "";
       });
     };
     play("remote");
+    expect(waits).toEqual(["screen:inventory","stack:remote:id=5:2,target=Box_C_3,qty=3","stack:own:id=5:2,target=Box_C_3,qty=3"]);
     expect(actions).toEqual(["access-inventory","deposit:id=5:2,target=Box_C_3,qty=3","withdraw:id=5:2,target=Box_C_3,qty=3"]);
     actions.length=0;
     expect(()=>play("own")).toThrow("after deposit");

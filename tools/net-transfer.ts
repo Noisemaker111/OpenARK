@@ -51,7 +51,9 @@ export function roundTrip(plan:TransferRoute, game:(...args:string[])=>string) {
   const first=read();
   if (first.owner!=="own") throw Error("Stack does not belong to the survivor");
   for (const [verb,owner] of [["deposit","remote"],["withdraw","own"]]) {
-    game("action",verb+":id="+plan.item+",target="+first.actor+",qty="+first.quantity);
+    const spec=":id="+plan.item+",target="+first.actor+",qty="+first.quantity;
+    game("action",verb+spec);
+    game("wait","stack:"+owner+spec,"--timeout","10");
     const after=read();
     if (after.actor!==first.actor || after.owner!==owner || after.quantity!==first.quantity)
       throw Error("Client did not see the complete stack after "+verb);

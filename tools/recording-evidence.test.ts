@@ -41,6 +41,7 @@ test("one survivor, acknowledged travel and two distinct full-stack notification
   expect(p.evidence.missingReceipts).toEqual([]);
   expect(p.evidence.travel).toMatchObject({goodMoves:2,locations:2,acknowledged:true});
   expect(p.evidence.deposit.receipts[0].added).toBeLessThan(p.evidence.withdraw.receipts[0].request);
+  expect(p.evidence.roundTrips).toEqual([{deposit:p.evidence.deposit.receipts[0].request,withdraw:p.evidence.withdraw.receipts[0].request}]);
   expect(p.missing).toEqual(["craft","build","fire","reload","dismount"]);
   expect(p.evidence.unverified).toContain("saved inventory ownership");
 });
@@ -67,6 +68,19 @@ test("missing, duplicated or conflicting player links cannot support later recei
     expect(e.deposit.receipts).toEqual([]);
     expect(e.withdraw.receipts).toEqual([]);
   }
+});
+
+test("the same container and item must return the entire stack",()=>{
+  const zero=rpc("ClientUpdateItemQuantity",{forInventory:bag,ItemId:itemID,ItemQuantity:0});
+  const take=rpc("ClientRemoveActorItem",{forInventory:bag,ItemId:itemID,showHUDMessage:true});
+  const out=[...join,possess,...inventory,deposit,zero,take,add(box)];
+  const p=plan(...out,withdraw,remove(box),add(bag)).evidence;
+  expect(p.deposit.receipts[0]).toMatchObject({zeroed:out.length-2,removeNotice:true,addNotice:true,equipped:false});
+  expect(p.roundTrips).toHaveLength(1);
+  const other=JSON.parse(JSON.stringify([withdraw,remove(box),add(bag)]).replaceAll("[4,5]","[4,6]").replace("item_id2: 5","item_id2: 6"));
+  const different=plan(...out,...other).evidence;
+  expect(different.withdraw.receipts).toHaveLength(1);
+  expect(different.roundTrips).toEqual([]);
 });
 
 test("withdrawal cannot reuse a deposit, and inputs stay visible without matched receipts",()=>{

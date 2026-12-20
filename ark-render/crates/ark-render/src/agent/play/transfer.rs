@@ -502,6 +502,52 @@ pub(super) fn list_transferable(f: &Fns, pc: *mut c_void) -> AgentResponse {
     r
 }
 
+/// Only hold an identifier across frames. Never retain game pointers or
+/// retransmit a request while replication catches up with the local UI.
+pub(crate) struct StackWait(TransferSpec);
+
+impl StackWait {
+    pub(crate) fn parse(args: &str) -> Result<Self, String> {
+        // Validate the named inventory as the source of a possible next
+        // operation. Resolving a source is read-only.
+        let (dir, rest) = if let Some(rest) = args.strip_prefix("remote:") {
+            (TransferDir::Withdraw, rest)
+        } else if let Some(rest) = args.strip_prefix("own:") {
+            (TransferDir::Deposit, rest)
+        } else {
+            return Err("expected stack:own: or stack:remote:".into());
+        };
+        let spec = parse_transfer_spec(dir, rest)?;
+        if !matches!(spec.selector, ItemSelector::Id(..)) || spec.qty.is_none() {
+            return Err("a stack wait requires the exact item ID and quantity".into());
+        }
+        Ok(Self(spec))
+    }
+
+    pub(super) fn matches(&self, own_addr: usize, own: &[ItemSnapshot], remote: &ContainerMeta, other: &[ItemSnapshot]) -> bool {
+        remote.actor_name.eq_ignore_ascii_case(&self.0.target) &&
+            resolve_transfer(&self.0, own_addr, own, Some(remote), other)
+                .is_ok_and(|r| r.item.quantity == r.quantity)
+    }
+
+    pub(crate) fn observe(&self, pc: *mut c_void) -> Option<AgentResponse> {
+        if !valid(pc.cast_const()) { return Some(no_pc()); }
+        let Some(f) = fns() else { return Some(AgentResponse::err("missing game symbols")); };
+        let Some(pawn) = crate::ue::player_character(pc) else { return Some(no_pawn()); };
+        let inv: *mut c_void = read_or(pawn.ptr().cast_const(), AShooterCharacter_MyInventoryComponent);
+        let Some((other, remote)) = remote_container_meta(f, pc) else {
+            return Some(AgentResponse::err("container closed while waiting for the stack"));
+        };
+        if !valid(inv.cast_const()) || !remote.actor_name.eq_ignore_ascii_case(&self.0.target) {
+            return Some(AgentResponse::err("inventory changed while waiting for the stack"));
+        }
+        match (read_inventory_items(f, inv), read_inventory_items(f, other)) {
+            (Ok(a), Ok(b)) => self.matches(inv.addr(), &a, &remote, &b).then(AgentResponse::ok),
+            (Err(e), _) | (_, Err(e)) => Some(AgentResponse::err(e)),
+        }
+    }
+}
+
 pub(super) fn execute_transfer(f: &Fns, pc: *mut c_void, spec: &TransferSpec) -> AgentResponse {
     let Some(survivor) = crate::ue::player_character(pc) else {
         return no_pawn();

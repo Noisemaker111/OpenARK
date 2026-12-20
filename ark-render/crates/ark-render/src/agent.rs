@@ -54,6 +54,7 @@ enum PendingKind {
         applied: bool,
     },
     WaitFor { what: String },
+    Stack { expected: play::StackWait, last_check: Instant },
     /// A learn RPC is issued; polled (throttled) until the unlock replicates or the deadline ends.
     Learn { begin: play::LearnBegin, last_check: Instant },
     Move { input: MoveInput, until: Instant },
@@ -397,6 +398,15 @@ fn start_job(job: Job, game: &mut GameSide) {
                 AgentRequest::WaitFor { what, .. } => what.clone(),
                 _ => unreachable!(),
             };
+            if let Some(args) = what.strip_prefix("stack:") {
+                match play::StackWait::parse(args) {
+                    Ok(expected) => game.pending = Some(Pending {
+                        kind: PendingKind::Stack { expected, last_check: Instant::now() }, tx, deadline,
+                    }),
+                    Err(e) => { let _ = tx.send(AgentResponse::err(e)); }
+                }
+                return;
+            }
             if !matches!(what.as_str(), "world" | "menu" | "pawn" | "loading_done") {
                 let _ = tx.send(AgentResponse::err(format!("unknown wait condition '{what}'; use world, menu, pawn or loading_done")));
                 return;
@@ -498,6 +508,7 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
             PendingKind::Join => AgentResponse::err("join timed out (still connecting, loading mods, or the server is unreachable); check `state`"),
             PendingKind::Spawn { .. } => AgentResponse::err("spawn timed out; the character may still be loading (try `state`, then spawn again)"),
             PendingKind::WaitFor { what } => AgentResponse::err(format!("timed out waiting for '{what}'; check `state`")),
+            PendingKind::Stack { .. } => AgentResponse::err("timed out waiting for replicated stack ownership"),
             PendingKind::Learn { begin, .. } => {
                 let pc = pc_ptr_of_controller();
                 let now = play::player_stats(pc).map_or(begin.points_before, |s| s.engram_points);
@@ -588,6 +599,11 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
             let mut r = AgentResponse::ok();
             r.servers = Some(filtered.into_iter().take(cap).collect());
             Some(r)
+        }
+        PendingKind::Stack { expected, last_check } => {
+            if last_check.elapsed() < Duration::from_millis(100) { return None; }
+            *last_check = Instant::now();
+            expected.observe(pc_ptr_of_controller())
         }
         PendingKind::WaitFor { what } => {
             let (map, mode, loading, has_pawn, has_controller) = agent_hooks::agent_view();

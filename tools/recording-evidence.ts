@@ -86,9 +86,11 @@ function movement(text:string,rows:Row[],pawn?:number) {
   } catch { return {...none,reason:"Missing or ambiguous movement samples or replies"}; }
 }
 
-type Receipt = {request:number; removed:number; added:number};
+type Receipt = {request:number; removed:number; added:number; zeroed?:number;
+  removeNotice?:boolean; addNotice?:boolean; equipped?:boolean};
+type Transfers = {deposit:Receipt[];withdraw:Receipt[];roundTrips:{deposit:number;withdraw:number}[]};
 function transfers(text:string, rows:Row[], controller:number, after:number) {
-  const receipts:{deposit:Receipt[];withdraw:Receipt[]}={deposit:[],withdraw:[]};
+  const receipts:Transfers={deposit:[],withdraw:[],roundTrips:[]};
   let inventory:number;
   try {
     // Require the survivor's own PrimalInventory1 and completed initial
@@ -99,6 +101,7 @@ function transfers(text:string, rows:Row[], controller:number, after:number) {
   } catch { return receipts; }
   const requests=rows.flatMap((e,i)=>e.dir==="C2S" && e.kind==="rpc" && (e.name===to || e.name===from)?[i]:[]);
   const owners=new Map<string,number>();
+  const deposits=new Map<string,{request:number;remote:number;quantity:number}>();
   for (const [i,start] of requests.entries()) {
     const r=rows[start];
     const remote=ref(r.args?.inventoryComp), quantity=r.args?.requestedQuantity;
@@ -121,7 +124,19 @@ function transfers(text:string, rows:Row[], controller:number, after:number) {
       const count=/^ItemNetInfo\(ItemNetInfo \{ item_archetype: NetworkGuid\(\d+\), item_id1: \d+, item_id2: \d+, item_quantity: (\d+),/.exec(info);
       if (!count || Number(count[1])+1!==quantity) continue;
       owners.set(id,destination);
-      receipts[deposit?"deposit":"withdraw"].push({request:r.line,removed:removed.line,added:added.line});
+      const zero=unique(replies.filter(e=>e.name==="ClientUpdateItemQuantity" && e.line<removed.line &&
+        e.args?.ItemQuantity===0 && ref(e.args.forInventory)===source && itemId(e.args.ItemId)===id));
+      const flag=(v:unknown)=>typeof v==="boolean" ? v : undefined;
+      receipts[deposit?"deposit":"withdraw"].push({request:r.line,removed:removed.line,added:added.line,
+        zeroed:zero?.line,removeNotice:flag(removed.args?.showHUDMessage),
+        addNotice:flag(added.args?.ShowHUDNotification),equipped:flag(added.args?.bEquipItem)});
+      if (deposit) deposits.set(id,{request:r.line,remote,quantity});
+      else {
+        const sent=deposits.get(id);
+        if (sent?.remote===remote && sent.quantity===quantity)
+          receipts.roundTrips.push({deposit:sent.request,withdraw:r.line});
+        deposits.delete(id);
+      }
     } catch { /* A malformed identity cannot establish a matching pair. */ }
   }
   return receipts;
@@ -145,13 +160,13 @@ export function recordingEvidence(text:string) {
   const player=session(rows), joined=!!player, possessed=!!player?.possession;
   const travel=movement(text,rows,player?.possession?.pawn);
   const pairs=player?.possession && (requests[to] || requests[from]) ?
-    transfers(text,rows,player.controller,player.possession.line) : {deposit:[],withdraw:[]};
+    transfers(text,rows,player.controller,player.possession.line) : {deposit:[],withdraw:[],roundTrips:[]};
   const deposit={inputs:requests[to]??0,receipts:pairs.deposit};
   const withdraw={inputs:requests[from]??0,receipts:pairs.withdraw};
   const checks={joined,possessed,travel:travel.acknowledged,
     deposit:deposit.inputs>0 && deposit.inputs===deposit.receipts.length,
     withdraw:withdraw.inputs>0 && withdraw.inputs===withdraw.receipts.length};
   const missingReceipts=Object.entries(checks).filter(([,ok])=>!ok).map(([key])=>key);
-  return {requests,unknown,evidence:{joined,possessed,travel,deposit,withdraw,missingReceipts,
+  return {requests,unknown,evidence:{joined,possessed,travel,deposit,withdraw,roundTrips:pairs.roundTrips,missingReceipts,
     unverified:["authoritative travel path","split or merged stacks","saved inventory ownership"]}};
 }

@@ -1233,6 +1233,7 @@ pub fn live_facts(pc: *mut c_void) -> LiveFacts {
 
 mod consume;
 mod transfer;
+pub(super) use transfer::StackWait;
 use consume::{suicide, use_consumable};
 use transfer::{
     execute_transfer, list_transferable, parse_transfer_spec, TransferDir, TransferSpec,

@@ -559,7 +559,7 @@ impl Command for Wait {
     const NAME: &'static str = "game wait";
     const SUMMARY: &'static str = "Wait until world (character creation or spawned; at once if already there; a crash or exit ends it), menu, pawn, loading_done, or any game event (screen:main_menu, dialog:password, connected, death, ...)";
     const ARGS: &'static [Arg] = &[
-        Arg::positional("what", "world | menu | pawn | loading_done | an event: kind[:value] as in `game events --until`"),
+        Arg::positional("what", "world | menu | pawn | loading_done | stack:<own|remote>:id=A:B,target=Actor,qty=N | an event: kind[:value] as in `game events --until`"),
         PID_ARG,
         TIMEOUT_ARG,
     ];
@@ -569,7 +569,7 @@ impl Command for Wait {
         if what == "world" {
             return events::wait_world(ctx, a.pid, s);
         }
-        if !PAYLOAD_WAITS.contains(&what.as_str()) {
+        if !PAYLOAD_WAITS.contains(&what.as_str()) && !what.starts_with("stack:") {
             let out = events::wait_event(ctx, a.pid, &what, s)?;
             let mut r = AgentResponse::ok();
             r.text = out.matched.map(|m| events::event_line(&serde_json::to_value(m).unwrap_or_default()));
