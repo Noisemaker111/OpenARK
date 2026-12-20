@@ -1,0 +1,15 @@
+{
+  "reference": "Stock ARK: Survival Evolved ShooterGameServer (Windows build with ShooterGameServer.pdb), read as Ghidra pseudo-C via `openark pdb server src <Class::Function>`; replays of recorded stock sessions are the final gate (`openark stock-compare moves`, `openark rust-loop score --refresh`)",
+  "coverage": "bun tools/openark.ts rust-loop port",
+  "paths": [
+    "games/evolved/ark-movement/src/**/*.rs",
+    "games/evolved/ark-server/src/**/*.rs"
+  ],
+  "ignore": ["**/tests/**", "**/tests.rs", "**/*_tests.rs"],
+  "citePatterns": [
+    "\\b[AUF][A-Z]\\w*::~?\\w+",
+    "\\bMovementBaseUtility::\\w+",
+    "\\b0x(?:0?0[0-9a-f]{7}|14[0-9a-f]{7})\\b"
+  ],
+  "scoreHeadline": "movement functions copied and verified X/Y"
+}
