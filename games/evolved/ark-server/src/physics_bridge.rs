@@ -557,6 +557,16 @@ impl CollisionQuery for PhysicsWorld {
         self.water.contains(volume_id, to_phys(point))
     }
 
+    fn first_water_volume_hit(&self, start: MoveVec3, end: MoveVec3) -> Option<(MoveVec3, usize)> {
+        let blocking_time = self.line_trace(start, end).map_or(1.0, |hit| hit.time);
+        self.water.first_ray_hit(to_phys(start), to_phys(end), blocking_time)
+            .map(|(hit, id)| (from_phys(hit), id))
+    }
+
+    fn trace_water_brush(&self, volume_id: usize, start: MoveVec3, end: MoveVec3) -> Option<f32> {
+        self.water.trace_brush(volume_id, to_phys(start), to_phys(end))
+    }
+
     fn project_to_navmesh(&self, location: MoveVec3, max_up: f32, max_down: f32) -> Option<MoveVec3> {
         if self.navmesh.tiles.is_empty() {
             return self

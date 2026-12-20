@@ -17,6 +17,29 @@ impl WaterVolumes {
         self.0.get(volume_id).is_some_and(|(bounds, _)| bounds.contains_point(point))
     }
 
+    pub(crate) fn trace_brush(&self, volume_id: usize, start: Vec3, end: Vec3) -> Option<f32> {
+        let (bounds, _) = self.0.get(volume_id)?;
+        ark_physics::intersect::ray_aabb_local(
+            start - bounds.center(),
+            end - start,
+            1.0,
+            (bounds.max - bounds.min) * 0.5,
+        ).map(|hit| hit.t)
+    }
+
+    pub(crate) fn first_ray_hit(&self, start: Vec3, end: Vec3, blocking_time: f32) -> Option<(Vec3, usize)> {
+        if start == end {
+            return None;
+        }
+        (0..self.0.len())
+            .filter_map(|id| {
+                let time = self.trace_brush(id, start, end)?;
+                (time <= blocking_time).then_some((time, id))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(time, id)| (start + (end - start) * time, id))
+    }
+
     // A movement query asks which volume contains the capsule centre.
     // IsSubmerged additionally applies its own immersion threshold.
     pub(crate) fn at(&self, point: Vec3) -> Option<WaterVolumeInfo> {

@@ -1306,24 +1306,18 @@ impl CharacterMovement {
         }
     }
 
-    /// Exact UE 4.5 `UCharacterMovementComponent::FindWaterLine` (`0x1424c4e30`).
+    /// `UCharacterMovementComponent::FindWaterLine` (`0x1424c4e30`).
     pub fn find_water_line<Q: CollisionQuery>(&self, in_water: Vec3, out_of_water: Vec3, world: &Q) -> Vec3 {
-        if let Some(water) = world.water_volume_at(in_water, self.capsule) {
-            let plane = water.surface_z -
-                (2.0 * self.config.water_submerged_depth_threshold - 1.0) * self.capsule.half_height;
-            let dz = out_of_water.z - in_water.z;
-            if dz.abs() > SMALL_NUMBER {
-                let t = ((plane - in_water.z) / dz).clamp(0.0, 1.0);
-                // FindWaterLine offsets the crossing 0.1 cm toward the
-                // current side. Splitting exactly on the plane at high world
-                // coordinates can otherwise bounce between falling and swimming.
-                let direction = (out_of_water - in_water).safe_normal(SMALL_NUMBER);
-                let side = if self.location == in_water { -0.1 } else { 0.1 };
-                return in_water + (out_of_water - in_water) * t + direction * side;
-            }
-            return Vec3::new(out_of_water.x, out_of_water.y, plane);
+        let Some((hit, volume_id)) = world.first_water_volume_hit(out_of_water, in_water) else {
+            return out_of_water;
+        };
+        let direction = (in_water - out_of_water).safe_normal(SMALL_NUMBER);
+        let current = world.water_volume_at(self.location, self.capsule);
+        if current.is_some_and(|water| water.volume_id == volume_id) {
+            hit + direction * 0.1
+        } else {
+            hit - direction * 0.1
         }
-        in_water
     }
 
     /// `UCharacterMovementComponent::Swim` (`0x1424c4210`).
