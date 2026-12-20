@@ -11,6 +11,13 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 - `bun tools/openark.ts hygiene-check` — root docs (`README.md`, `AGENTS.md`, `docs/`), drift, rails, FString and raw-offset gate.
 - `bun run check` — full test gate (CI runs the same file on Linux).
 
+## Rust server parity loop
+
+- What stock does: `openark pdb server src <Class::Function>` prints the whole function as pseudo-C in under a second. Use `disasm` only for exact offsets or bytes.
+- After each movement edit: `openark stock-compare moves` replays movement for all 4 scored captures (~30 s), shows the change per capture and groups differing replies by cause. `moves --at <timestamp> <capture>` shows stock vs Rust side by side from that scan. `rust-loop score --refresh` (~2 min) stays the acceptance run.
+- Rust tests: `openark rust-loop check --crate ark-movement|ark-server|all`. `ark-movement` sits outside the root workspace, so `cargo test -p ark-movement` finds nothing.
+- `openark rust-loop drift [path]` checks every gameplay number against the decompiled stock function its comment cites. Port the cited stock function; don't add tolerances, fallbacks or tuned numbers to make a replay pass. hygiene-check blocks new numbers that cite no stock function.
+
 ## Hard boundaries
 
 - Live 6-map cluster stays Stock C++ `ShooterGameServer` until pure-Rust `ark-server` is fully verified across vanilla defaults and real mods/settings. Test `ark-server` strictly on isolated `--from-save` clones on separate ports.
