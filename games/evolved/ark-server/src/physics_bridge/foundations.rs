@@ -251,6 +251,8 @@ impl CollisionQuery for MovementScene<'_> {
     ) -> Option<MoveHitResult> {
         self.nearest(
             self.map.sweep_floor_box(start, end, half_extents, yaw),
+            start,
+            end,
             CollisionChannel::PlayerPawn,
             |scene, filter| {
                 scene.sweep_box(
@@ -327,6 +329,8 @@ impl CollisionQuery for MovementScene<'_> {
     fn water_jump_line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
         self.nearest(
             self.map.water_jump_line_trace(start, end),
+            start,
+            end,
             CollisionChannel::PlayerPawn,
             |scene, filter| scene.line_trace_single(to_phys(start), to_phys(end), filter),
         )

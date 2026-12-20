@@ -1479,14 +1479,6 @@ impl BootedServer {
             spawn_pos,
             &self.physics,
         );
-        // The pawn enters MOVE_Walking at spawn; UCharacterMovementComponent::OnMovementModeChanged
-        // finds its floor then, so the first ServerMove starts on a floor rather than querying one.
-        {
-            let scene = self.gameplay.foundations.query(&self.physics, &self.world);
-            if let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                p.movement.on_enter_walking(&scene);
-            }
-        }
         // Hydrate the survivor's full restored `.arkprofile` + `.ark` state (all 12 rescaled
         // stats, ExtraCharacterLevel, thermal insulation, 700+ EngramItemBlueprints,
         // DefaultItemSlotClasses, MyTribeData) *before* opening actor channels so every

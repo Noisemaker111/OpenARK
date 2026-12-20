@@ -519,7 +519,7 @@ impl CollisionQuery for PhysicsWorld {
                 to_phys(start), to_phys(end), to_phys(half_extents),
                 PhysQuat::from_axis_angle(PhysVec3::Z, yaw), &filter,
             )
-            .map(|hit| convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id)))
+            .map(|hit| convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end))
     }
 
     fn line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
@@ -612,7 +612,7 @@ impl CollisionQuery for PhysicsWorld {
         }
         let filter = PhysQueryFilter::by_channel(CollisionChannel::PlayerPawn);
         let hit = self.scene.line_trace_single(to_phys(start), to_phys(end), &filter)?;
-        Some(convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id)))
+        Some(convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end))
     }
 
     fn trace_water_brush(&self, volume_id: usize, start: MoveVec3, end: MoveVec3) -> Option<f32> {

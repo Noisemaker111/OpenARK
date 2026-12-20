@@ -1070,7 +1070,7 @@ impl CharacterMovement {
     }
 
     /// UCharacterMovementComponent::IsSwimming (0x1424be170).
-    fn is_swimming(&self) -> bool {
+    pub fn is_swimming(&self) -> bool {
         self.config.has_updated_component && self.movement_mode == MovementMode::Swimming
     }
 
@@ -1324,12 +1324,6 @@ impl CharacterMovement {
         self.immersion_depth(world) > self.config.water_submerged_depth_threshold
     }
 
-    /// `UCharacterMovementComponent::IsSwimming` (`0x1424be170`).
-    pub fn is_swimming(&self) -> bool {
-        // The standalone component always has an owner and an updated capsule.
-        self.movement_mode == MovementMode::Swimming
-    }
-
     /// `UCharacterMovementComponent::PhysicsVolumeChanged` (`0x1424cea00`).
     fn physics_volume_changed<Q: CollisionQuery>(
         &mut self,
@@ -1344,13 +1338,13 @@ impl CharacterMovement {
 
         if let Some(water) = current {
             if !self.is_swimming() && self.is_owner_submerged(water, false, world) {
-                self.set_movement_mode(self.config.default_water_movement_mode, 0);
+                self.set_movement_mode(self.config.default_water_movement_mode, 0, world);
                 self.events.push(MovementEvent::EnteredWater { surface_z: water.surface_z });
             }
         } else if self.is_swimming()
             && !self.prevents_exiting_water()
         {
-            self.set_movement_mode(MovementMode::Falling, 0);
+            self.set_movement_mode(MovementMode::Falling, 0, world);
             self.events.push(MovementEvent::ExitedWater {
                 surface_z: previous.map(|water| water.surface_z),
             });
@@ -1359,7 +1353,7 @@ impl CharacterMovement {
                 && view.dot(self.acceleration) > 0.0
                 && let Some(jump_direction) = self.check_water_jump(view, world)
             {
-                self.do_water_jump(jump_direction, 0);
+                self.do_water_jump(jump_direction, 0, world);
                 self.velocity.z = self.config.out_of_water_z;
             }
         }
@@ -1597,6 +1591,8 @@ impl CharacterMovement {
 
         let old_location = self.location;
         let old_base = self.movement_base;
+        // RevertMove (0x1424c7990) restores against the base's saved location.
+        let old_base_transform = old_base.and_then(|base| world.base_transform(base));
         let old_floor = self.current_floor;
         let mut adjusted = delta;
         if self.config.prevent_water_surface_hopping && adjusted.z > 0.0
@@ -1646,7 +1642,7 @@ impl CharacterMovement {
         let mut air_fraction = 0.0;
         if current_water.is_none() {
             if self.prevents_exiting_water() {
-                self.revert_walking_move(old_location, old_base, old_floor, true);
+                self.revert_walking_move(old_location, old_base, old_base_transform, old_floor, true, world);
                 return (hit, 0.0);
             }
             let water_line = self.find_water_line(old_location, self.location, world);

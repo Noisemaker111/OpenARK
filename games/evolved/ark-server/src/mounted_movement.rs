@@ -298,7 +298,7 @@ impl GameplayWorld {
             player.movement.location = loc;
             player.movement.rotation = rot;
             player.movement.velocity = vel;
-            player.movement.set_movement_mode(mode, custom_mode);
+            player.movement.set_movement_mode(mode, custom_mode, &scene);
             world.objects_mut().set_location(dino_id, pose);
             if let Some(stub) = self.dino_stubs.get_mut(&dino_id) {
                 stub.pos = [loc.x, loc.y, loc.z];
@@ -341,8 +341,9 @@ mod tests {
             capsule,
             MovementConfig::default(),
         );
-        movement.set_movement_mode(MovementMode::Walking, 0);
-        movement.on_enter_walking(&physics);
+        // Enter walking the stock way so OnMovementModeChanged finds the floor.
+        movement.set_movement_mode(MovementMode::Falling, 0, &physics);
+        movement.set_movement_mode(MovementMode::Walking, 0, &physics);
         movement.velocity.x = 300.0;
         let mut prediction = ServerPredictionData::default();
         let config = NetworkConfig::default();
@@ -400,7 +401,8 @@ mod tests {
         assert!((state.movement.rotation.yaw - 45.0).abs() < 0.001);
         assert_eq!(state.movement.movement_mode, MovementMode::Walking);
         assert_eq!(state.movement.capsule, capsule);
-        assert_eq!(state.movement.config, config);
+        // The ridden dino's component reports itself as a dino with a rider.
+        assert_eq!(state.movement.config, MovementConfig { is_dino: true, dino_has_rider: true, ..config });
         assert!(!state.running);
     }
 
