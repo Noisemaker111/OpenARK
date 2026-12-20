@@ -561,15 +561,6 @@ pub fn maintain_horizontal_ground_velocity(velocity: &mut Vec3, config: &Movemen
     }
 }
 
-/// Exact UE 4.5 `UCharacterMovementComponent::ShouldCheckForValidLandingSpot` (`0x1424d20c0`).
-#[inline]
-pub fn should_check_for_valid_landing_spot(capsule: CapsuleShape, hit: &HitResult) -> bool {
-    !hit.start_penetrating
-        && hit.normal.z > KINDA_SMALL_NUMBER
-        && (hit.normal - hit.impact_normal).size_squared() > SMALL_NUMBER
-        && is_within_edge_tolerance(hit.location, hit.impact_point, capsule.radius)
-}
-
 /// Exact UE 4.5 `UCharacterMovementComponent::IsValidLandingSpot` (`0x1424d1f20`).
 pub fn is_valid_landing_spot<Q: CollisionQuery>(
     capsule_location: Vec3,

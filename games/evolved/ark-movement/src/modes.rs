@@ -868,7 +868,7 @@ impl CharacterMovement {
                 }
 
                 let impact_delta = self.velocity * time_tick;
-                if self.should_check_falling_edge_landing(&hit) {
+                if !hit.start_penetrating && self.should_check_falling_edge_landing(&hit) {
                     let mut floor = FindFloorResult::default();
                     find_floor(
                         self.location,
@@ -985,8 +985,7 @@ impl CharacterMovement {
     /// UCharacterMovementComponent::ShouldCheckForValidLandingSpot (0x024d20c0).
     fn should_check_falling_edge_landing(&self, hit: &HitResult) -> bool {
         let normal_difference = hit.normal - hit.impact_normal;
-        !hit.start_penetrating
-            && hit.normal.z > KINDA_SMALL_NUMBER
+        hit.normal.z > KINDA_SMALL_NUMBER
             && (normal_difference.x.abs() >= KINDA_SMALL_NUMBER
                 || normal_difference.y.abs() >= KINDA_SMALL_NUMBER
                 || normal_difference.z.abs() >= KINDA_SMALL_NUMBER)
@@ -995,8 +994,7 @@ impl CharacterMovement {
 
     fn is_falling_landing_spot<Q: CollisionQuery>(&self, hit: &HitResult, world: &Q) -> bool {
         // IsValidLandingSpot re-tests IsWalkable on the original hit after FindFloor.
-        !hit.start_penetrating
-            && is_valid_landing_spot(self.location, hit, self.capsule, &self.config, world)
+        is_valid_landing_spot(self.location, hit, self.capsule, &self.config, world)
     }
 
     fn sweep_falling_slide<Q: CollisionQuery>(
