@@ -562,13 +562,11 @@ impl CollisionQuery for PhysicsWorld {
         None
     }
 
+    /// Capsule-channel trace for UShooterCharacterMovement::ResolvePenetrationImpl (0x140bbc2b0).
     fn penetration_line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
         let filter = PhysQueryFilter::by_channel(CollisionChannel::PlayerPawn);
         self.scene.line_trace_single(to_phys(start), to_phys(end), &filter)
             .map(|hit| convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end))
-            .or_else(|| self.fallback_floor_z.and_then(|z| {
-                fallback_sweep_plane(start, end, CapsuleShape::new(0.0, 0.0), z)
-            }))
     }
 
     fn overlap_capsule(&self, location: MoveVec3, capsule: CapsuleShape) -> bool {
