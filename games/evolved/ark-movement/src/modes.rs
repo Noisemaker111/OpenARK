@@ -22,7 +22,7 @@ use crate::math::{
 };
 use crate::slide::{
     apply_impact_physics_forces, compute_slide_vector, get_penetration_adjustment, handle_slope_boosting, resolve_penetration,
-    safe_move_updated_component, slide_along_surface, two_wall_adjust,
+    safe_move_updated_component, safe_move_updated_component_with_hit, slide_along_surface, two_wall_adjust,
 };
 use crate::types::{
     CUSTOM_MOVE_CLIMBING, CUSTOM_MOVE_LADDER, CapsuleShape, FindFloorResult, HitActorKind, HitResult,
@@ -220,11 +220,12 @@ impl CharacterMovement {
 
         // 3. Move DOWN by step_travel_down_height.
         let down_delta = grav_dir * step_travel_down_height;
-        let down_res = safe_move_updated_component(
+        let down_res = safe_move_updated_component_with_hit(
             &mut self.location,
             self.capsule,
             down_delta,
             true,
+            sweep_hit,
             &self.config,
             self.bad_floor_penetration_count,
             &mut self.events,
@@ -345,11 +346,12 @@ impl CharacterMovement {
                 false,
                 &self.config,
             );
-            hit = safe_move_updated_component(
+            hit = safe_move_updated_component_with_hit(
                 &mut self.location,
                 self.capsule,
                 ramp,
                 true,
+                hit,
                 &self.config,
                 self.bad_floor_penetration_count,
                 &mut self.events,
@@ -929,7 +931,7 @@ impl CharacterMovement {
                     && !self.config.prevent_sliding_while_falling
                     && self.config.has_updated_component
                 {
-                    hit = self.sweep_falling_slide(delta, "slide", world);
+                    hit = self.sweep_falling_slide(delta, "slide", hit, world);
                     if hit.time < 1.0 {
                         sub_time_remaining *= 1.0 - hit.time;
                         if self.is_falling_landing_spot(&hit, world) {
@@ -964,14 +966,14 @@ impl CharacterMovement {
                             && delta.z.abs() <= KINDA_SMALL_NUMBER
                             && old_impact_normal.dot(hit.impact_normal) < 0.0;
 
-                        hit = self.sweep_falling_slide(delta, "slide2", world);
+                        hit = self.sweep_falling_slide(delta, "slide2", hit, world);
                         if hit.time == 0.0 {
                             let mut side = (old_hit_normal + hit.impact_normal).safe_normal_2d(SMALL_NUMBER);
                             if side.x.abs() < KINDA_SMALL_NUMBER && side.y.abs() < KINDA_SMALL_NUMBER {
                                 side = Vec3::new(old_hit_normal.y, -old_hit_normal.x, 0.0)
                                     .safe_normal(SMALL_NUMBER);
                             }
-                            hit = self.sweep_falling_slide(side, "side step", world);
+                            hit = self.sweep_falling_slide(side, "side step", hit, world);
                         }
                         // PhysFalling (0x024c66bd): the final landing checks walkability
                         // and gives ProcessLanded zero remaining time.
@@ -995,7 +997,7 @@ impl CharacterMovement {
                                 let random_y = stock_rand_fraction();
                                 self.velocity.y += self.get_max_speed() * 0.25 * (random_y - 0.5);
                                 self.velocity.z = (self.config.jump_z_velocity * 0.25).max(1.0);
-                                self.sweep_falling_slide(self.velocity * time_tick, "perch nudge", world);
+                                self.sweep_falling_slide(self.velocity * time_tick, "perch nudge", hit, world);
                             }
                         }
                     }
@@ -1140,13 +1142,15 @@ impl CharacterMovement {
         &mut self,
         delta: Vec3,
         stage: &'static str,
+        incoming_hit: HitResult,
         world: &Q,
     ) -> HitResult {
-        let swept = safe_move_updated_component(
+        let swept = safe_move_updated_component_with_hit(
             &mut self.location,
             self.capsule,
             delta,
             true,
+            incoming_hit,
             &self.config,
             self.bad_floor_penetration_count,
             &mut self.events,

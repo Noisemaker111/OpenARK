@@ -162,8 +162,34 @@ pub fn safe_move_updated_component<Q: CollisionQuery>(
     events: &mut Vec<MovementEvent>,
     world: &Q,
 ) -> SafeMoveResult {
+    safe_move_updated_component_with_hit(
+        location, capsule, delta, sweep, HitResult::default(), config,
+        bad_floor_penetration_count, events, world,
+    )
+}
+
+/// `UMovementComponent::SafeMoveUpdatedComponent` (`0x1425f08e0`) with a reused hit result.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn safe_move_updated_component_with_hit<Q: CollisionQuery>(
+    location: &mut Vec3,
+    capsule: CapsuleShape,
+    delta: Vec3,
+    sweep: bool,
+    incoming_hit: HitResult,
+    config: &MovementConfig,
+    bad_floor_penetration_count: i32,
+    events: &mut Vec<MovementEvent>,
+    world: &Q,
+) -> SafeMoveResult {
     if !config.has_updated_component {
-        return SafeMoveResult::default();
+        return SafeMoveResult {
+            hit: HitResult {
+                trace_start: incoming_hit.trace_start,
+                trace_end: incoming_hit.trace_end,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
     }
     if !sweep {
         *location += delta;
@@ -501,11 +527,12 @@ fn movement_slide_along_surface<Q: CollisionQuery>(
         return 0.0;
     }
 
-    *hit = safe_move_updated_component(
+    *hit = safe_move_updated_component_with_hit(
         location,
         capsule,
         slide_delta,
         true,
+        *hit,
         config,
         bad_floor_penetration_count,
         events,
@@ -530,11 +557,12 @@ fn movement_slide_along_surface<Q: CollisionQuery>(
         return first_hit_time.clamp(0.0, 1.0);
     }
 
-    *hit = safe_move_updated_component(
+    *hit = safe_move_updated_component_with_hit(
         location,
         capsule,
         slide_delta,
         true,
+        *hit,
         config,
         bad_floor_penetration_count,
         events,
