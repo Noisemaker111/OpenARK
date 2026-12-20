@@ -522,6 +522,19 @@ impl CharacterMovement {
         zero_delta: bool,
         world: &impl CollisionQuery,
     ) -> FindFloorResult {
+        // FindFloor (0x1424d1500) reuses the current floor only on a valid static base.
+        if !self.config.always_check_floor
+            && zero_delta
+            && !self.force_next_floor_check
+            && !self.just_teleported
+            && self.movement_base.is_some_and(|base| world.can_reuse_movement_base_floor(base))
+        {
+            floor = self.current_floor;
+            floor.hit_result.start_penetrating = false;
+            return floor;
+        }
+        self.force_next_floor_check = false;
+
         // Owner CapsuleComponent (+0x518) is present for a standalone movement pawn.
         // The byte at +0x180 is MovementMode.
         let water_walking =
@@ -534,7 +547,7 @@ impl CharacterMovement {
         find_floor_at(
             self.location,
             &mut floor,
-            zero_delta,
+            false,
             None,
             self.capsule,
             self.movement_mode,
@@ -547,6 +560,22 @@ impl CharacterMovement {
             self.last_water_walking_network_time = self.world_time_secs;
         }
         floor
+    }
+
+    /// UCharacterMovementComponent::UpdateFloorFromAdjustment (0x1424dacd0).
+    pub fn update_floor_from_adjustment(&mut self, world: &impl CollisionQuery) {
+        if !self.has_valid_movement_data()
+            || (self.owner_net_role == 2
+                && self.movement_base.is_some_and(|base| world.is_dynamic_base(base)))
+        {
+            return;
+        }
+        if self.movement_base.is_some() {
+            self.current_floor = self.query_walking_floor(self.current_floor, false, world);
+        } else {
+            self.current_floor.clear();
+        }
+        self.force_next_floor_check = true;
     }
 }
 
