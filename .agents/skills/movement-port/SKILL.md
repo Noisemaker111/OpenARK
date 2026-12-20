@@ -15,7 +15,7 @@ The movement scoreboard is `bun tools/openark.ts rust-loop port`: stock function
 - Read stock with `bun tools/openark.ts pdb server src <Class::Function>`. Its header shows earlier portmap notes, linked Rust ports and checklist status; read them first. Use `pdb server disasm <addr>` when pseudo-C is ambiguous and `pdb server vtable UShooterCharacterMovement --slot 0xNNN` to name a virtual call.
 - Record any non-obvious stock finding with `portmap note <Class::Function> "<finding>"` (PC-only; not through `compute`).
 - Never add a condition, branch, clamp, tolerance, fallback or number the stock function lacks, even if a replay gets worse. Where stock needs data the server lacks, leave that branch documented as unported; don't substitute a default.
-- Every Rust fn that ports a stock function has a doc comment naming `Class::Function` and its address.
+- Every Rust fn that ports a stock function carries a `/// Stock `Class::Function`` tag and its address. `portmap lint --changed --base origin/main` (part of the land gate) fails on untagged ports.
 - Don't run `rust-loop port verify`; an independent reviewer records checks.
 - Checks: `rust-loop check --crate ark-movement` and `--crate ark-server`, `cargo test --profile fast --manifest-path games/evolved/ark-server/Cargo.toml --no-run`, `bun test tools/server-ledger.test.ts`, then `stock-compare moves` (report numbers, never tune to them). `--profile fast`, no game/rig/server launches, no `git stash`, one slice per commit naming the stock function, don't land.
 - Report: per commit what changed; what stays unported and why; functions ready for an independent check; final replay numbers.
