@@ -474,7 +474,7 @@ export function extractPendingRpcLiveNames(netBridgeSrc: string, runtimeSrc: str
     /self\.dispatch_rpc_batch\(rpcs,\s*now\)\?;[\s\S]*?self\.send_movement_replies\(\)/.test(batch) &&
     /self\.dispatch_pending_rpc\(rpc,\s*now\)/.test(dispatch) &&
     /Some\(reply\)\s*=\s*player\.prediction\.pending_adjustment\.take\(\)[\s\S]*?\bsend\(net,[^;]*\breply\b[^;]*\)/.test(replies) &&
-    /match\s+reply\s*\{/.test(send) && /\.send_subobject_client_rpc\(/.test(send);
+    /match\s+(?:client_adjustment_for_wire\()?reply\)?\s*\{/.test(send) && /\.send_subobject_client_rpc\(/.test(send);
   const respawn = extractFnBody(runtimeSrc, "respawn_survivor") ?? "";
   // variant -> runtime arm body emits outbound?
   const armOutbound = new Map<string, boolean>();

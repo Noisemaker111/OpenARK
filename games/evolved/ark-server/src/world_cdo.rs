@@ -36,7 +36,7 @@ use std::path::PathBuf;
 pub struct WorldPackageFacts {
     pub parent_stem: Option<String>,
     pub parent_vpath: Option<String>,
-    pub(crate) pawn_movement: PawnMovementOverrides,
+    pub pawn_movement: PawnMovementOverrides,
     // EngramEntry fields.
     pub blueprint_entry: Option<(String, String)>,
     pub required_character_level: Option<i32>,
@@ -100,7 +100,7 @@ pub struct WorldPackageFacts {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct PawnMovementOverrides {
+pub struct PawnMovementOverrides {
     pub water_submerged_depth_threshold: Option<f32>,
     pub running_speed_modifier: Option<f32>,
     capsule_radius: Option<f32>,
