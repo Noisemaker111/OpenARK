@@ -93,7 +93,7 @@ impl WaterVolumes {
             let Ok(pkg) = Package::read(&bytes) else { continue };
             for (i, actor) in pkg.exports.iter().enumerate() {
                 let class = pkg.class_of(actor);
-                if matches!(class, "PhysicsVolume" | "SpherePhysicsVolume")
+                if matches!(class.as_str(), "PhysicsVolume" | "SpherePhysicsVolume")
                     && let Some(props) = properties(&pkg, &bytes, actor)
                     && find_prop(&pkg, &props, "bWaterVolume").and_then(prop_bool) == Some(true)
                 {
