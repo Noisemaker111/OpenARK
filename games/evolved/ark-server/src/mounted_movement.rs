@@ -42,6 +42,7 @@ use ark_world::World;
 use ark_world::store::ObjectId;
 
 use crate::gameplay_world::GameplayWorld;
+use crate::mounted_speed::{DinoSpeedState, DinoStatusSpeed, RiddenDinoSpeed};
 use crate::pawn_movement::{DinoRiderDefaults, NativePawnClass, PawnMovementDefaults};
 use crate::physics_bridge::PhysicsWorld;
 
@@ -53,9 +54,12 @@ use crate::physics_bridge::PhysicsWorld;
 pub struct MountedMoveState {
     pub movement: CharacterMovement,
     pub prediction: ServerPredictionData,
-    /// `APrimalCharacter::bIsRunning` on the dino (`ServerSetRunning`).
+    /// `APrimalCharacter::bWantsToRun` on the dino (`ServerSetRunning`).
     pub running: bool,
     pub is_flyer: bool,
+    /// The dino's `GetMaxSpeedModifier` inputs, installed on `movement` as its
+    /// `max_speed_modifier`. `init_mounted_state` sets it from the dino's class and actor.
+    pub speed: Option<RiddenDinoSpeed>,
 }
 
 impl MountedMoveState {
@@ -79,7 +83,16 @@ impl MountedMoveState {
             prediction: ServerPredictionData::default(),
             running: false,
             is_flyer,
+            speed: None,
         }
+    }
+
+    /// Installs `speed` as the component's `GetMaxSpeedModifier`, with this state's
+    /// `bWantsToRun`.
+    pub fn set_speed(&mut self, mut speed: RiddenDinoSpeed) {
+        speed.state.wants_to_run = self.running;
+        self.movement.max_speed_modifier = Some(speed.hook());
+        self.speed = Some(speed);
     }
 }
 
@@ -152,13 +165,84 @@ pub fn set_rider_movement(
 }
 
 impl GameplayWorld {
+    /// The ridden dino's actor state that its speed functions read, from the world actor
+    /// (properties a save does not carry keep their class default) and its status component.
+    /// `rotation` is the dino's current rotation.
+    ///
+    /// Actor state Rust does not model keeps its constructor value: no attached explosive,
+    /// no `PreventRunning` buff, `AdditionalStatusValues[9] == 0`, not dragging, and
+    /// `LastTempDampenMovementInputAccelerationFrame == -1000` (only
+    /// `TempDampenInputAcceleration`, vtable `+0x1658`, writes it), which makes
+    /// `GetMaxSpeedModifier` skip the controller and frame-counter reads. The controller's
+    /// desired rotation is read only when `RunningMaxDesiredRotDelta > 0`;
+    /// `init_mounted_state` reports that case.
+    pub fn ridden_dino_speed_state(
+        &self,
+        world: &World,
+        dino_id: ObjectId,
+        cdo: &DinoRiderDefaults,
+        rotation: Rotator,
+    ) -> DinoSpeedState {
+        let objects = world.objects();
+        let names = world.names();
+        let flag = |name| objects.get_bool(dino_id, names, name) == Some(true);
+        let status = self.statuses.get(&dino_id).map(|status| DinoStatusSpeed {
+            speed_modifier: status.movement_speed_modifier(false),
+            swimming_speed_modifier: status.movement_speed_modifier(true),
+            encumbered: status.flags.encumbered,
+            winded: status.flags.winded,
+            injured: status.flags.injured,
+            additional_speed: 0.0,
+        });
+        DinoSpeedState {
+            is_simulated: false,
+            remote_running: false,
+            wants_to_run: false,
+            is_dragging_character: false,
+            targeting_team: objects.get_i32(dino_id, names, "TargetingTeam").unwrap_or(0),
+            has_rider: true,
+            rider_valid: true,
+            is_baby: flag("bIsBaby"),
+            baby_age: objects.get_f32(dino_id, names, "BabyAge").unwrap_or(cdo.baby_age),
+            is_female: flag("bIsFemale"),
+            is_flying: flag("bIsFlying"),
+            is_dead: flag("bIsDead"),
+            is_sleeping: flag("bIsSleeping"),
+            is_immobilized: flag("bIsImmobilized"),
+            is_charging: flag("bIsCharging"),
+            role_is_simulated_proxy: false,
+            has_attached_explosive: false,
+            wild_random_scale: objects.get_f32(dino_id, names, "WildRandomScale").unwrap_or(cdo.wild_random_scale),
+            status,
+            controller_desired_rotation: rotation,
+            buff_prevents_running: false,
+            bp_custom_max_speed_modifier: 1.0,
+            last_temp_dampen_frame: -1000,
+            has_controller: true,
+            controller_dampen_check: false,
+            frame_counter: 0,
+        }
+    }
+
+    /// Re-reads the ridden dino's actor and status state before a move runs on its
+    /// component, so each `GetMaxSpeed` in the move sees it.
+    fn refresh_mounted_speed(&mut self, world: &World, connection_id: u32) {
+        let Some(player) = self.players.get(&connection_id) else { return };
+        let (Some(dino_id), Some(state)) = (player.mounted_dino, player.mounted_state.as_ref()) else { return };
+        let Some(speed) = state.speed else { return };
+        let live = self.ridden_dino_speed_state(world, dino_id, &speed.cdo, state.movement.rotation);
+        if let Some(state) = self.players.get_mut(&connection_id).and_then(|p| p.mounted_state.as_mut()) {
+            state.set_speed(RiddenDinoSpeed { state: live, ..speed });
+        }
+    }
+
     /// Builds the ridden dino's movement component as it stands when the rider mounts (its
     /// class default object's component with the dino's live transform, velocity and
     /// movement mode), then applies `APrimalDinoCharacter::SetRider` to it and the rider's.
     pub fn init_mounted_state(&mut self, connection_id: u32, world: &World, dino_id: ObjectId) {
         let class = world.objects().class_of(dino_id).map(|name| world.names().resolve(name));
         let class = class.as_deref().unwrap_or("PrimalDinoCharacter");
-        let PawnMovementDefaults { config: cdo, capsule, dino_rider, .. } =
+        let PawnMovementDefaults { config: cdo, capsule, dino_rider, running_speed_modifier } =
             self.cdos.spawn_pawn_movement(class, None, NativePawnClass::PrimalDinoCharacter);
         let dino_rider = dino_rider.expect("PrimalDinoCharacter movement carries its SetRider fields");
         let species = self.world_cdos.species(class);
@@ -185,6 +269,27 @@ impl GameplayWorld {
         if let Some(ai) = self.active_dinos.get(&dino_id) {
             state.movement.velocity = MoveVec3::new(ai.velocity.x, ai.velocity.y, ai.velocity.z);
         }
+        if dino_rider.use_bp_custom_modifier_max_speed {
+            eprintln!(
+                "ERROR gameplay: {class} sets bUseBP_CustomModifier_MaxSpeed; BP_GetCustomModifier_MaxSpeed \
+                 is not run, so GetMaxSpeedModifier (0x14064ceb0) leaves that factor out"
+            );
+        }
+        if dino_rider.running_max_desired_rot_delta > 0.0 {
+            eprintln!(
+                "ERROR gameplay: {class} sets RunningMaxDesiredRotDelta; IsRunning (0x1404de580) compares the \
+                 mount's rotation with its AI controller's desired rotation, which is not modeled (the mount's \
+                 own rotation stands in)"
+            );
+        }
+        if !self.statuses.contains_key(&dino_id) {
+            eprintln!(
+                "ERROR gameplay: {class} has no status component; GetMaxSpeedModifier runs without \
+                 GetMovementSpeedModifier and the encumbered/winded/injured checks"
+            );
+        }
+        let live = self.ridden_dino_speed_state(world, dino_id, &dino_rider, rot);
+        state.set_speed(RiddenDinoSpeed { cdo: dino_rider, running_speed_modifier, state: live });
         let Some(p) = self.players.get_mut(&connection_id) else {
             return;
         };
@@ -224,6 +329,7 @@ impl GameplayWorld {
         // Resolve everything that borrows `self` immutably first.
         let world_time = world.clock().world_time_seconds();
         let net_config = self.net_move_config;
+        self.refresh_mounted_speed(world, connection_id);
 
         let player = self.players.get_mut(&connection_id)?;
         let dino_id = player.mounted_dino?;
@@ -281,6 +387,7 @@ impl GameplayWorld {
         view: u32,
         server_now: f64,
     ) {
+        self.refresh_mounted_speed(world, connection_id);
         let Some(player) = self.players.get_mut(&connection_id) else {
             return;
         };
@@ -330,6 +437,9 @@ impl GameplayWorld {
         if on_mounted_dino {
             if let Some(state) = p.mounted_state.as_mut() {
                 state.running = running;
+                if let Some(speed) = state.speed {
+                    state.set_speed(speed);
+                }
             }
         } else {
             p.is_running = running;
@@ -445,7 +555,11 @@ mod tests {
         let mut flyer = CharacterMovement::new(MoveVec3::ZERO, CapsuleShape::default(), cdo);
         flyer.set_movement_mode(MovementMode::Flying, 0);
         flyer.velocity = MoveVec3::new(0.0, 500.0, 0.0);
-        let auto = DinoRiderDefaults { rider_jump_toggles_flight: true, flyer_prevent_rider_auto_fly: false };
+        let auto = DinoRiderDefaults {
+            rider_jump_toggles_flight: true,
+            flyer_prevent_rider_auto_fly: false,
+            ..DinoRiderDefaults::native()
+        };
         assert!(set_rider_movement(&mut flyer, &mut dino_prediction, &mut rider_prediction, &cdo, &auto));
         assert_eq!(flyer.velocity, MoveVec3::new(0.0, 500.0, 0.0));
     }
@@ -508,5 +622,12 @@ mod tests {
         // APrimalDinoCharacter::APrimalDinoCharacter, then SetRider's bAlwaysCheckFloor.
         assert_eq!((config.max_simulation_iterations, config.max_acceleration), (1, 10000.0));
         assert!(config.is_dino && config.always_check_floor);
+        // The cooked running and speed fields GetMaxSpeedModifier reads.
+        let speed = state.speed.expect("init_mounted_state installs the speed functions");
+        assert!(speed.cdo.can_run && speed.cdo.allow_run);
+        assert_eq!(speed.running_speed_modifier, 3.055);
+        assert_eq!(speed.cdo.extra_tamed_speed_multiplier, 0.75);
+        assert_eq!(speed.cdo.untamed_running_speed_modifier, 1.5);
+        assert!(state.movement.max_speed_modifier.is_some());
     }
 }

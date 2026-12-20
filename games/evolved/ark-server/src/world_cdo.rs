@@ -293,19 +293,83 @@ cooked_movement_overrides! {
     }
 }
 
-/// What one cooked dino package sets on its `APrimalDinoCharacter` CDO that
-/// `APrimalDinoCharacter::SetRider` reads. `None` means the package does not set it.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct DinoRiderOverrides {
-    pub rider_jump_toggles_flight: Option<bool>,
-    pub flyer_prevent_rider_auto_fly: Option<bool>,
+macro_rules! cooked_dino_rider_overrides {
+    ($($field:ident: $ty:ty = $prop:literal),+ $(,)?) => {
+        /// What one cooked dino package sets on its actor CDO among the fields a ridden dino
+        /// reads in `APrimalDinoCharacter::SetRider`, `APrimalCharacter::IsRunning` and the
+        /// `GetRunningSpeedModifier` / `GetMaxSpeedModifier` overrides. `None` (or a `None`
+        /// slot) means the package does not set it.
+        #[derive(Clone, Debug, Default, PartialEq)]
+        pub struct DinoRiderOverrides {
+            $(pub $field: Option<$ty>,)+
+            /// `GenderSpeedMultipliers[2]`: a static array serializes one tagged property
+            /// per overridden slot, the tag index naming the slot.
+            pub gender_speed_multipliers: [Option<f32>; 2],
+        }
+
+        impl DinoRiderOverrides {
+            fn read(&mut self, pkg: &Package, props: &Props) {
+                $(self.$field = <$ty as CookedMovementProp>::read(pkg, props, $prop);)+
+                for p in &props.props {
+                    if prop_name_is(pkg, p, "GenderSpeedMultipliers")
+                        && let Some(slot) = usize::try_from(p.index).ok().filter(|&i| i < 2)
+                    {
+                        self.gender_speed_multipliers[slot] = prop_f32(p);
+                    }
+                }
+            }
+
+            /// Overlays the properties this package sets onto its parent's values.
+            pub(crate) fn apply(&self, defaults: &mut crate::pawn_movement::DinoRiderDefaults) {
+                $(if let Some(value) = self.$field { defaults.$field = value; })+
+                for (slot, value) in self.gender_speed_multipliers.iter().enumerate() {
+                    if let Some(value) = value {
+                        defaults.gender_speed_multipliers[slot] = *value;
+                    }
+                }
+            }
+        }
+    };
 }
 
-impl DinoRiderOverrides {
-    fn read(&mut self, pkg: &Package, props: &Props) {
-        self.rider_jump_toggles_flight = bool::read(pkg, props, "bRiderJumpTogglesFlight");
-        self.flyer_prevent_rider_auto_fly = bool::read(pkg, props, "bFlyerPreventRiderAutoFly");
-    }
+cooked_dino_rider_overrides! {
+    rider_jump_toggles_flight: bool = "bRiderJumpTogglesFlight",
+    flyer_prevent_rider_auto_fly: bool = "bFlyerPreventRiderAutoFly",
+    can_run: bool = "bCanRun",
+    allow_run: bool = "bAllowRun",
+    only_allow_running_while_flying: bool = "bOnlyAllowRunningWhileFlying",
+    prevent_running_while_walking: bool = "bPreventRunningWhileWalking",
+    allow_running_while_swimming: bool = "bAllowRunningWhileSwimming",
+    is_running_check_ignore_velocity: bool = "bIsRunningCheckIgnoreVelocity",
+    is_water_dino: bool = "bIsWaterDino",
+    is_flyer_dino: bool = "bIsFlyerDino",
+    flying_or_water_dino_prevent_backwards_run: bool = "bFlyingOrWaterDinoPreventBackwardsRun",
+    run_min_velocity_rot_dot: f32 = "RunMinVelocityRotDot",
+    running_max_desired_rot_delta: f32 = "RunningMaxDesiredRotDelta",
+    extra_max_speed_modifier: f32 = "ExtraMaxSpeedModifier",
+    prevent_immobilization: bool = "bPreventImmobilization",
+    rider_max_speed_modifier: f32 = "RiderMaxSpeedModifier",
+    rider_extra_max_speed_modifier: f32 = "RiderExtraMaxSpeedModifier",
+    rider_max_run_speed_modifier: f32 = "RiderMaxRunSpeedModifier",
+    extra_tamed_speed_multiplier: f32 = "ExtraTamedSpeedMultiplier",
+    extra_untamed_speed_multiplier: f32 = "ExtraUnTamedSpeedMultiplier",
+    baby_speed_multiplier: f32 = "BabySpeedMultiplier",
+    baby_age: f32 = "BabyAge",
+    untamed_walking_speed_modifier: f32 = "UntamedWalkingSpeedModifier",
+    tamed_walking_speed_modifier: f32 = "TamedWalkingSpeedModifier",
+    untamed_running_speed_modifier: f32 = "UntamedRunningSpeedModifier",
+    tamed_running_speed_modifier: f32 = "TamedRunningSpeedModifier",
+    flying_run_speed_modifier: f32 = "FlyingRunSpeedModifier",
+    swimming_run_speed_modifier: f32 = "SwimmingRunSpeedModifier",
+    riding_swimming_run_speed_modifier: f32 = "RidingSwimmingRunSpeedModifier",
+    flyer_allow_flying_with_explosive: bool = "bFlyerAllowFlyingWithExplosive",
+    is_boss_dino: bool = "bIsBossDino",
+    flyer_attached_explosive_speed_multiplier: f32 = "FlyerAttachedExplosiveSpeedMultiplier",
+    charge_speed_multiplier: f32 = "ChargeSpeedMultiplier",
+    scale_extra_running_speed_modifier: bool = "bScaleExtraRunningSpeedModifier",
+    extra_running_speed_modifier: f32 = "ExtraRunningSpeedModifier",
+    use_bp_custom_modifier_max_speed: bool = "bUseBP_CustomModifier_MaxSpeed",
+    wild_random_scale: f32 = "WildRandomScale",
 }
 
 /// Resolved engram facts for one `EngramEntry_*` class.

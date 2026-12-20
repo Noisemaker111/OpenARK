@@ -18,6 +18,7 @@ pub mod gamestate_config;
 pub use ark_package::item_cdo;
 pub mod live_world_sync;
 pub mod mounted_movement;
+pub mod mounted_speed;
 pub mod mount_rules;
 pub mod pawn_movement;
 pub mod net_bridge;

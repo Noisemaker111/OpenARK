@@ -170,6 +170,21 @@ pub struct CharacterMovement {
 
     /// Events emitted during the latest `perform_movement` / `server_move` call.
     pub events: Vec<MovementEvent>,
+    /// The owner's virtual `GetMaxSpeedModifier`, when it depends on live component state.
+    pub max_speed_modifier: Option<MaxSpeedModifier>,
+}
+
+/// The owner's `APrimalCharacter::GetMaxSpeedModifier` (vtable `+0x13e8`), which
+/// `UShooterCharacterMovement::GetMaxSpeed` (`0x140bb84e0`) calls on every evaluation. It
+/// receives the component as it stands at that call. Without one, `get_max_speed` reads
+/// `MovementConfig::character_speed_multiplier`.
+#[derive(Clone)]
+pub struct MaxSpeedModifier(pub std::sync::Arc<dyn Fn(&CharacterMovement) -> f32 + Send + Sync>);
+
+impl std::fmt::Debug for MaxSpeedModifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MaxSpeedModifier")
+    }
 }
 
 impl Default for CharacterMovement {
@@ -228,6 +243,7 @@ impl Default for CharacterMovement {
             climbing_target_rotation: Rotator::ZERO,
             override_flying_velocity: None,
             events: Vec::new(),
+            max_speed_modifier: None,
         }
     }
 }
@@ -266,7 +282,11 @@ impl CharacterMovement {
         if self.config.is_dragging_character {
             base = base.min(self.config.max_drag_movement_speed);
         }
-        (base * self.config.character_speed_multiplier) * self.config.max_speed_multiplier
+        let modifier = match &self.max_speed_modifier {
+            Some(owner) => (owner.0)(self),
+            None => self.config.character_speed_multiplier,
+        };
+        (base * modifier) * self.config.max_speed_multiplier
     }
 
     /// Exact `UCharacterMovementComponent::GetMaxAcceleration` (`0x1424bf850`).
