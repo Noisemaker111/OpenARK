@@ -14,7 +14,7 @@ use crate::collision::CollisionQuery;
 use crate::component::CharacterMovement;
 use crate::floor::{
     adjust_floor_height, compute_ground_movement_delta, find_floor, is_valid_landing_spot,
-    is_walkable, is_within_edge_tolerance, maintain_horizontal_ground_velocity,
+    is_walkable, is_walkable_with_volume_z, is_within_edge_tolerance, maintain_horizontal_ground_velocity,
 };
 use crate::math::{
     AVG_FLOOR_DIST, KINDA_SMALL_NUMBER, MAX_FLOOR_DIST, MIN_TICK_TIME, Rotator, SMALL_NUMBER,
@@ -1337,17 +1337,8 @@ impl CharacterMovement {
         current: Option<WaterVolumeInfo>,
         world: &Q,
     ) {
-        // HasValidData clears invalid velocity. This component has a live owner,
-        // an updated capsule and an authority role (AActor::Role at +0x130).
-        if !self.velocity.is_finite() {
-            self.velocity = Vec3::ZERO;
-            return;
-        }
-        if !self.location.is_finite()
-            || !self.rotation.pitch.is_finite()
-            || !self.rotation.yaw.is_finite()
-            || !self.rotation.roll.is_finite()
-        {
+        // Owner role is authority (AActor::Role at +0x130) in this server component.
+        if !self.has_valid_swim_data() {
             return;
         }
 
@@ -1372,6 +1363,18 @@ impl CharacterMovement {
                 self.velocity.z = self.config.out_of_water_z;
             }
         }
+    }
+
+    fn has_valid_swim_data(&mut self) -> bool {
+        // The component always has an owner and an updated capsule.
+        if !self.velocity.is_finite() {
+            self.velocity = Vec3::ZERO;
+            return false;
+        }
+        self.location.is_finite()
+            && self.rotation.pitch.is_finite()
+            && self.rotation.yaw.is_finite()
+            && self.rotation.roll.is_finite()
     }
 
     fn prevents_exiting_water(&self) -> bool {
@@ -1454,21 +1457,43 @@ impl CharacterMovement {
         }
     }
 
-    /// Exact UE 4.5 `UCharacterMovementComponent::CheckWaterJump` (`0x1424ceda0`).
-    ///
-    /// Probes forward `1.2 * radius` for a non-character ledge, then casts an elevated line trace
-    /// at `+max(half_height, MaxOutOfWaterStepHeight)` out by `3.2 * radius` to verify clearance
-    /// onto a walkable ledge. Returns `Some(wall_normal)` if a water jump is valid.
-    pub fn check_water_jump<Q: CollisionQuery>(&self, check_dir: Vec3, world: &Q) -> Option<Vec3> {
-        let dir_2d = check_dir.safe_normal_2d(SMALL_NUMBER);
-        if dir_2d.is_zero() {
+    /// `UShooterCharacterMovement::CheckWaterJump` (`0x140bbed40`).
+    pub fn check_water_jump<Q: CollisionQuery>(&mut self, check_dir: Vec3, world: &Q) -> Option<Vec3> {
+        self.last_water_check_is_raft = false;
+        // The AShooterCharacter owner virtual at +0x870 returns true (0x1401e84f0).
+        if let Some((eyes, view_rotation)) = self.water_jump_view {
+            let view = view_rotation.forward_vector();
+            if let Some(raft_location) = world.sweep_water_jump_raft(eyes, eyes + view * 100.0, 100.0, 0x12002000) {
+                let mut direction = self.location - raft_location;
+                direction.z = 0.0;
+                if direction.size_squared() > SMALL_NUMBER {
+                    direction = direction.safe_normal(SMALL_NUMBER);
+                }
+                let mut approach = if self.velocity.size_2d() > 0.1 { self.velocity } else { view };
+                approach.z = 0.0;
+                if approach.size_squared() > SMALL_NUMBER {
+                    approach = approach.safe_normal(SMALL_NUMBER);
+                }
+                if direction.dot(-approach) > 0.0 {
+                    self.last_water_check_is_raft = true;
+                    return Some(direction);
+                }
+            }
+        }
+        self.check_water_jump_base(check_dir, world)
+    }
+
+    /// `UCharacterMovementComponent::CheckWaterJump` (`0x1424ceda0`).
+    fn check_water_jump_base<Q: CollisionQuery>(&mut self, check_dir: Vec3, world: &Q) -> Option<Vec3> {
+        if !self.has_valid_swim_data() {
             return None;
         }
-        let check_end = self.location + dir_2d * (self.capsule.radius * 1.2);
+        let direction = check_dir.safe_normal_2d(SMALL_NUMBER);
+        let check_end = self.location + direction * (self.capsule.radius * 1.2);
         let first_hit = if self.capsule.radius > KINDA_SMALL_NUMBER {
             world.sweep_capsule(self.location, check_end, self.capsule)
         } else {
-            world.line_trace(self.location, check_end)
+            world.line_trace(check_end, self.location)
         }?;
         if first_hit.actor_kind == HitActorKind::Character {
             return None;
@@ -1482,7 +1507,9 @@ impl CharacterMovement {
         let end = start + wall_normal * (self.capsule.radius * 3.2);
         match world.line_trace(start, end) {
             None => Some(wall_normal),
-            Some(top_hit) if is_walkable(&top_hit, &self.config) => Some(wall_normal),
+            Some(top_hit) if is_walkable_with_volume_z(
+                &top_hit, &self.config, world.physics_volume_walkable_floor_z(self.location),
+            ) => Some(wall_normal),
             Some(_) => None,
         }
     }

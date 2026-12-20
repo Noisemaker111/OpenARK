@@ -56,6 +56,9 @@ pub struct CharacterMovement {
     pub avoidance_lock_timer: f32,
     pub just_teleported: bool,
     pub has_root_motion: bool,
+    /// Current owner eye position and rotation for the water jump object sweep.
+    pub water_jump_view: Option<(Vec3, Rotator)>,
+    pub last_water_check_is_raft: bool,
 
     /// Pending forces and impulses accumulated between ticks (`+0x2bc`, `+0x2c8`, `+0x440`).
     pub pending_force_to_apply: Vec3,
@@ -128,6 +131,8 @@ impl Default for CharacterMovement {
             avoidance_lock_timer: 0.0,
             just_teleported: false,
             has_root_motion: false,
+            water_jump_view: None,
+            last_water_check_is_raft: false,
             pending_force_to_apply: Vec3::ZERO,
             pending_impulse_to_apply: Vec3::ZERO,
             pending_launch_velocity: Vec3::ZERO,
