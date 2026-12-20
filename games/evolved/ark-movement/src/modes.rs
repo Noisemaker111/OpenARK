@@ -817,6 +817,7 @@ impl CharacterMovement {
                 &mut self.events,
                 world,
             );
+            self.just_teleported |= move_res.depenetrated;
             let mut hit = move_res.hit;
 
             // PhysFalling (0x024c5c31): mark a zero-time hit penetrating and resolve it once.
@@ -824,11 +825,13 @@ impl CharacterMovement {
             if hit.time == 0.0 && !hit.start_penetrating {
                 hit.start_penetrating = true;
                 let adj = get_penetration_adjustment(&hit);
-                let _ = resolve_penetration(
+                self.just_teleported |= crate::slide::resolve_sweep_penetration(
                     &mut self.location,
                     self.capsule,
                     adj,
                     &hit,
+                    move_res.trace_start,
+                    Some(move_res.trace_end),
                     &self.config,
                     self.bad_floor_penetration_count,
                     &mut self.events,
@@ -990,7 +993,7 @@ impl CharacterMovement {
         stage: &'static str,
         world: &Q,
     ) -> HitResult {
-        let hit = safe_move_updated_component(
+        let swept = safe_move_updated_component(
             &mut self.location,
             self.capsule,
             delta,
@@ -999,7 +1002,9 @@ impl CharacterMovement {
             self.bad_floor_penetration_count,
             &mut self.events,
             world,
-        ).hit;
+        );
+        self.just_teleported |= swept.depenetrated;
+        let hit = swept.hit;
         if hit.blocking_hit {
             self.events.push(MovementEvent::SweepHit { stage, hit });
         }

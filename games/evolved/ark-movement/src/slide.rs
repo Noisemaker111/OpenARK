@@ -25,13 +25,14 @@ unsafe extern "C" {
 }
 
 pub(crate) fn stock_rand_fraction() -> f32 {
+    // UShooterCharacterMovement::ResolvePenetrationImpl divides by the CRT RAND_MAX.
     #[cfg(windows)]
-    const RAND_MAX: f32 = 32767.0;
+    const RAND_MAX: std::ffi::c_int = 32_767;
     #[cfg(not(windows))]
-    const RAND_MAX: f32 = 2147483647.0;
+    const RAND_MAX: std::ffi::c_int = std::ffi::c_int::MAX;
 
     // SAFETY: rand takes no arguments and returns a value in 0..=RAND_MAX.
-    unsafe { rand() as f32 / RAND_MAX }
+    unsafe { rand() as f32 / RAND_MAX as f32 }
 }
 
 /// Result of moving the updated capsule with sweep & penetration resolution.
@@ -39,6 +40,9 @@ pub(crate) fn stock_rand_fraction() -> f32 {
 pub struct SafeMoveResult {
     pub moved: bool,
     pub hit: HitResult,
+    pub(crate) trace_start: Vec3,
+    pub(crate) trace_end: Vec3,
+    pub(crate) depenetrated: bool,
 }
 
 /// Exact UE 4.5 `UMovementComponent::GetPenetrationAdjustment` (push out along normal by depth + 0.125 cm).
@@ -47,6 +51,7 @@ pub fn get_penetration_adjustment(hit: &HitResult) -> Vec3 {
     if !hit.start_penetrating {
         return Vec3::ZERO;
     }
+    // UMovementComponent::GetPenetrationAdjustment uses the default p.PenetrationPullbackDistance.
     const PENETRATION_PULLBACK_DISTANCE: f32 = 0.125;
     let depth = if hit.penetration_depth > 0.0 {
         hit.penetration_depth
@@ -72,6 +77,40 @@ pub fn resolve_penetration<Q: CollisionQuery>(
     events: &mut Vec<MovementEvent>,
     world: &Q,
 ) -> bool {
+    // Floor-query hits have a location but carry no TraceEnd through HitResult.
+    resolve_sweep_penetration(
+        location, capsule, adjustment, hit, hit.location, None, config,
+        bad_floor_penetration_count, events, world,
+    )
+}
+
+/// UShooterCharacterMovement::ResolvePenetrationImpl (0x00bbc2b0).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_sweep_penetration<Q: CollisionQuery>(
+    location: &mut Vec3,
+    capsule: CapsuleShape,
+    mut adjustment: Vec3,
+    hit: &HitResult,
+    trace_start: Vec3,
+    trace_end: Option<Vec3>,
+    config: &MovementConfig,
+    bad_floor_penetration_count: i32,
+    events: &mut Vec<MovementEvent>,
+    world: &Q,
+) -> bool {
+    // Stock compares character root positions. The reported movement-base location
+    // supplies the hit capsule center when the collision backend exposes it.
+    if hit.actor_kind == HitActorKind::Character
+        && let Some(other) = hit.base_id.and_then(|id| world.base_transform(id))
+    {
+        let separation = *location - other.location;
+        if separation.x.abs() < 4.0 && separation.y.abs() < 4.0 && separation.z.abs() < 4.0 {
+            let y = stock_rand_fraction() * 2.0 - 1.0;
+            let x = stock_rand_fraction() * 2.0 - 1.0;
+            adjustment = Vec3::new(x, y, 0.0).safe_normal(SMALL_NUMBER) * 10.0;
+        }
+    }
+
     if config.is_awake_wild_dino
         && bad_floor_penetration_count > BAD_FLOOR_PENETRATION_LIMIT
         && !matches!(hit.actor_kind, HitActorKind::Character | HitActorKind::Structure)
@@ -83,52 +122,32 @@ pub fn resolve_penetration<Q: CollisionQuery>(
         return false;
     }
 
-    let mut adjustment = adjustment;
-
-    // `UShooterCharacterMovement::ResolvePenetrationImpl` (`0x140bbc2b0` lines 3755-4293):
-    // 1. Character-on-character close overlap (< 4.0 cm) gets a 10.0 cm horizontal separation nudge.
-    if hit.actor_kind == HitActorKind::Character
-        && (hit.location.x - hit.impact_point.x).abs() < 4.0
-        && (hit.location.y - hit.impact_point.y).abs() < 4.0
-        && (hit.location.z - hit.impact_point.z).abs() < 4.0
-    {
-        adjustment += Vec3::new(10.0, 0.0, 0.0);
-    }
-
-    // 2. Pure vertical penetration gets a small (+0.8, 0, 0) horizontal nudge (`0x140bbda60`)
-    //    to break vertical-only jams.
-    if adjustment.size_squared_2d().abs() < SMALL_NUMBER && adjustment.z.abs() > 0.0 {
+    if adjustment.size_squared_2d() < SMALL_NUMBER {
         adjustment.x += 0.8;
     }
-
-    if adjustment.is_nearly_zero(KINDA_SMALL_NUMBER) {
+    if adjustment.is_zero() {
         return false;
     }
 
-    // Attempt direct depenetration move without sweep; verify non-overlapping.
-    let target = *location + adjustment;
-    if !world.overlap_capsule(target, capsule) {
-        *location = target;
+    // GetCollisionShape(0.1) inflates both the radius and half height.
+    let inflated = CapsuleShape::new(capsule.radius + 0.1, capsule.half_height + 0.1);
+    if !world.overlap_capsule(trace_start + adjustment, inflated) {
+        *location += adjustment;
         return true;
     }
 
-    // Fallback: try swept push-out along normal.
-    if let Some(sweep_hit) = world.sweep_capsule(*location, target, capsule) {
-        if !sweep_hit.start_penetrating {
-            *location = sweep_hit.location;
-            return true;
-        }
-        // Try double adjustment as last resort when barely wedged.
-        let target2 = *location + adjustment * 2.0;
-        if !world.overlap_capsule(target2, capsule) {
-            *location = target2;
-            return true;
-        }
-        return false;
+    if move_with_sweep(location, capsule, adjustment, world).moved {
+        return true;
     }
 
-    *location = target;
-    true
+    // The supported movement modes have no plane constraint.
+    if let Some(trace_end) = trace_end {
+        let attempted_delta = trace_end - trace_start;
+        if !attempted_delta.is_zero() {
+            return move_with_sweep(location, capsule, adjustment + attempted_delta, world).moved;
+        }
+    }
+    false
 }
 
 // UPrimitiveComponent::MoveComponentImpl (0x142641070) pulls the move time
@@ -160,51 +179,62 @@ pub fn safe_move_updated_component<Q: CollisionQuery>(
 ) -> SafeMoveResult {
     if !sweep {
         *location += delta;
-        return SafeMoveResult { moved: true, hit: HitResult::default() };
+        return SafeMoveResult { moved: true, ..Default::default() };
     }
 
-    let start = *location;
-    let end = start + delta;
-    match world.sweep_capsule(start, end, capsule) {
-        None => {
-            *location = end;
-            SafeMoveResult { moved: true, hit: HitResult::default() }
-        }
-        Some(mut hit) if !hit.start_penetrating => {
-            *location = swept_destination(start, delta, &mut hit);
-            SafeMoveResult { moved: *location != start, hit }
-        }
-        Some(pen_hit) => {
-            let adj = get_penetration_adjustment(&pen_hit);
-            if resolve_penetration(
-                location,
-                capsule,
-                adj,
-                &pen_hit,
-                config,
-                bad_floor_penetration_count,
-                events,
-                world,
-            ) {
-                let retry_start = *location;
-                let retry_end = retry_start + delta;
-                match world.sweep_capsule(retry_start, retry_end, capsule) {
-                    None => {
-                        *location = retry_end;
-                        SafeMoveResult { moved: true, hit: HitResult::default() }
-                    }
-                    Some(mut hit2) => {
-                        if !hit2.start_penetrating {
-                            *location = swept_destination(retry_start, delta, &mut hit2);
-                        }
-                        SafeMoveResult { moved: *location != retry_start, hit: hit2 }
-                    }
-                }
-            } else {
-                SafeMoveResult { moved: false, hit: pen_hit }
-            }
+    let mut result = move_with_sweep(location, capsule, delta, world);
+    if result.hit.start_penetrating {
+        let hit = result.hit;
+        let adj = get_penetration_adjustment(&hit);
+        if resolve_sweep_penetration(
+            location,
+            capsule,
+            adj,
+            &hit,
+            result.trace_start,
+            Some(result.trace_end),
+            config,
+            bad_floor_penetration_count,
+            events,
+            world,
+        ) {
+            result = move_with_sweep(location, capsule, delta, world);
+            result.depenetrated = true;
         }
     }
+    result
+}
+
+fn move_with_sweep<Q: CollisionQuery>(
+    location: &mut Vec3,
+    capsule: CapsuleShape,
+    delta: Vec3,
+    world: &Q,
+) -> SafeMoveResult {
+    let start = *location;
+    let end = start + delta;
+    let mut result = SafeMoveResult {
+        trace_start: start,
+        trace_end: end,
+        ..Default::default()
+    };
+    // UPrimitiveComponent::MoveComponentImpl (0x02641070) skips tiny sweeps
+    // when the component's rotation is unchanged.
+    if delta.size_squared() <= 1.5999998e-07 {
+        result.moved = true;
+        return result;
+    }
+    if let Some(mut hit) = world.sweep_capsule(start, end, capsule) {
+        if !hit.start_penetrating {
+            *location = swept_destination(start, delta, &mut hit);
+        }
+        result.hit = hit;
+        result.moved = *location != start;
+    } else {
+        *location = end;
+        result.moved = true;
+    }
+    result
 }
 
 /// Exact UE 4.5 `UCharacterMovementComponent::HandleSlopeBoosting` (`0x024bc700`).
