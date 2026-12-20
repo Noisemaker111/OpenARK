@@ -1590,9 +1590,11 @@ fn slip_off_ledges_start_swimming_plunge_boost_and_update_delay_bounds() {
     let mut water_world = AnalyticalWorld::flat_floor(-1000.0);
     water_world.add_water(Vec3::new(-500.0, -500.0, -1000.0), Vec3::new(500.0, 500.0, 0.0), 0.3);
     let mut diver = CharacterMovement::new(Vec3::new(0.0, 0.0, -20.0), capsule, MovementConfig::default());
-    diver.set_movement_mode(MovementMode::Falling, 0, &water_world);
+    // StartSwimming (0x1424c3c50) runs after the mode change and requires a simulation tick.
+    diver.set_movement_mode(MovementMode::Swimming, 0, &water_world);
+    diver.just_teleported = true;
     diver.velocity = Vec3::new(100.0, 0.0, -50.0);
-    diver.start_swimming(Vec3::new(0.0, 0.0, -20.0), diver.velocity, 0.0, 0.0, 0, &water_world);
+    diver.start_swimming(diver.location, diver.velocity, 0.01, 0.0, 0, &water_world);
     assert_eq!(diver.movement_mode, MovementMode::Swimming);
     // -80.0 - 0.7 * 100.0 = -150.0
     assert!((diver.velocity.z - (-150.0)).abs() < 1e-3, "expected plunge boost -150.0, got {}", diver.velocity.z);
