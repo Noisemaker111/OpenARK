@@ -356,6 +356,7 @@ pub struct CompiledStructureCdo {
     pub is_electrical_generator: bool,
     pub can_have_inventory: bool,
     pub is_foundation_flag: bool,
+    pub(crate) no_collision: bool,
     // Crop-plot CDO facts (APrimalStructureItemContainer_CropPlot ctor defaults
     // in comments; all None for non-crop structures).
     pub crop_max_water_amount: Option<f32>,
@@ -463,6 +464,7 @@ impl CompiledStructureCdo {
             is_electrical_generator: kind == StructureClassKind::ElectricalGenerator,
             can_have_inventory,
             is_foundation_flag: matches!(kind, StructureClassKind::Foundation | StructureClassKind::Pillar),
+            no_collision: false,
             crop_max_water_amount: None,
             crop_refresh_interval_min: None,
             crop_refresh_interval_max: None,
@@ -573,6 +575,7 @@ pub struct CompiledPackageFacts {
     pub own_structure_material: Option<String>,
     pub own_phys_material: Option<String>,
     pub own_b_is_foundation: Option<bool>,
+    pub own_b_no_collision: Option<bool>,
     pub own_b_is_floor: Option<bool>,
     pub own_b_is_wall: Option<bool>,
     pub own_b_is_locked: Option<bool>,
@@ -713,6 +716,8 @@ fn apply_compiled_props(pkg: &Package, props: &Props, out: &mut CompiledPackageF
             out.own_phys_material = prop_enum_or_text(pkg, p);
         } else if name.eq_ignore_ascii_case("bIsFoundation") {
             out.own_b_is_foundation = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("bNoCollision") {
+            out.own_b_no_collision = prop_bool(p);
         } else if name.eq_ignore_ascii_case("bIsFloor") {
             out.own_b_is_floor = prop_bool(p);
         } else if name.eq_ignore_ascii_case("bIsWall") {
@@ -1367,6 +1372,7 @@ where
         is_foundation_flag: bools
             .b_is_foundation
             .unwrap_or(matches!(kind, StructureClassKind::Foundation | StructureClassKind::Pillar)),
+        no_collision: chain_first(entries, |f| f.own_b_no_collision).unwrap_or(false),
         crop_max_water_amount: chain_first(entries, |f| f.own_crop_max_water_amount),
         crop_refresh_interval_min: chain_first(entries, |f| f.own_crop_refresh_interval_min),
         crop_refresh_interval_max: chain_first(entries, |f| f.own_crop_refresh_interval_max),

@@ -1,5 +1,5 @@
 //! A save can change independently of a map's physnav cache. Keep the
-//! static foundations and walls in a separate scene, sharing one shape per component.
+//! static placed structures in a separate scene, sharing one shape per component.
 use super::*;
 use ark_gameplay::structures::Structure;
 use ark_physics::{StructureResolver, geometry::ShapeGeometry, math::Transform};
@@ -11,30 +11,28 @@ pub(crate) struct Foundations {
     meshes: HashMap<String, Option<ark_physics::structure::ResolvedStructure>>,
     scene: Option<StaticScene>,
     owners: Vec<ObjectId>,
-    walls: std::collections::HashSet<ObjectId>,
+    excluded: std::collections::HashSet<ObjectId>,
+    foundation_count: usize,
 }
 
 impl Foundations {
     pub fn reset(&mut self) {
-        self.walls.clear();
+        self.excluded.clear();
         self.invalidate();
     }
 
     pub fn register(&mut self, id: ObjectId, facts: &crate::cdo_compiler::CompiledStructureCdo) {
-        // A wall can stop the elevated forward sweep of StepUp even when
-        // the original ground-level sweep hit the foundation first.
-        if facts.kind == crate::cdo_compiler::StructureClassKind::Wall {
-            self.walls.insert(id);
-            self.invalidate();
-        } else if facts.is_foundation() {
-            self.invalidate();
+        // BeginPlay honors bNoCollision. APrimalStructureDoor::GotoDoorState
+        // drives Blueprint animation, so the static mesh pose is insufficient.
+        if facts.no_collision || facts.kind == crate::cdo_compiler::StructureClassKind::Door {
+            self.excluded.insert(id);
         }
+        self.invalidate();
     }
 
-    pub fn remove(&mut self, id: ObjectId, is_foundation: bool) {
-        if self.walls.remove(&id) || is_foundation {
-            self.invalidate();
-        }
+    pub fn remove(&mut self, id: ObjectId) {
+        self.excluded.remove(&id);
+        self.invalidate();
     }
 
     pub fn configure(&mut self, content: &Path) {
@@ -46,6 +44,7 @@ impl Foundations {
     pub fn invalidate(&mut self) {
         self.scene = None;
         self.owners.clear();
+        self.foundation_count = 0;
     }
 
     pub fn prepare(
@@ -66,7 +65,7 @@ impl Foundations {
         let mut ids: Vec<_> = structures
             .iter()
             .filter_map(|(&id, s)| {
-                ((s.is_foundation || self.walls.contains(&id))
+                (!self.excluded.contains(&id)
                     && s.health > 0.0
                     && world.objects().is_active(id)
                     && !platforms.is_based(id))
@@ -77,6 +76,9 @@ impl Foundations {
         for id in ids {
             let objects = world.objects();
             let Some(loc) = objects.location_of(id) else { continue };
+            if objects.get_bool(id, world.names(), "bNoCollision") == Some(true) {
+                continue;
+            }
             // The class mesh is not evidence for a different saved variant.
             if ["CurrentVariantIndex", "StructureMesh", "RelativeScale3D"]
                 .iter()
@@ -93,7 +95,7 @@ impl Foundations {
                     {
                         Ok(value) => value.cloned(),
                         Err(e) => {
-                            eprintln!("foundation collision unavailable for {class}: {e}");
+                            eprintln!("placed structure collision unavailable for {class}: {e}");
                             None
                         }
                     }
@@ -103,6 +105,7 @@ impl Foundations {
                 resolved
                     .components
                     .iter()
+                    .filter(|c| c.filter.enabled.query_enabled())
                     .map(|c| {
                         let shape = builder.geometry_mut().add(ShapeGeometry::Body(c.geometry.clone()));
                         (shape, c.local_transform, c.filter)
@@ -121,13 +124,14 @@ impl Foundations {
             }
             if placed {
                 self.owners.push(id);
+                self.foundation_count += usize::from(structures[&id].is_foundation);
             }
         }
         self.scene = Some(builder.build());
     }
 
     pub fn count(&self) -> usize {
-        self.owners.iter().filter(|id| !self.walls.contains(id)).count()
+        self.foundation_count
     }
 
     pub fn query<'a>(&'a self, map: &'a PhysicsWorld, world: &'a World) -> MovementScene<'a> {
@@ -326,7 +330,7 @@ mod tests {
         assert!(((hit.location - hit.impact_point).size_2d() - 45.).abs() < 0.02);
         world.destroy(wall);
         assert!(sweep(&placed, &world).is_none());
-        placed.remove(wall, false);
+        placed.remove(wall);
         structures.remove(&wall);
         placed.prepare(&world, &structures, &Default::default());
         assert_eq!(placed.count(), 1);
