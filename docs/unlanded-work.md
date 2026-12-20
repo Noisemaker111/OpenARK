@@ -25,6 +25,7 @@ onto current `main` (most targets were split or moved since), then delete the br
 | Accept rig | `wip/pc-clean-2026-12-16/t3-e962bbe0-…` | Dino-walk rig driver, `launch --switches` (may be one-off proof tooling) | easy |
 | Join debugging | `refs/archive/2026-12-20/dirty/t3/join-wedge-root-cause` | join-loop tool: repeated rig joins, wedge rate, minidump on hang | easy |
 | World kit | `refs/archive/2026-12-20/dirty/stage72-world-kit` (worktree `OpenARK-w72`) | `openark world`: give/dino/tp/time/god/level/snapshot/presets for a testmap or rig | easy |
+| Movement parity | `wip/falling-zero-time-hit` | Stock `PhysFalling` zero-time hit handling (flag the hit penetrating, one `ResolvePenetration`, no retry, impact gated on `Time < 1`; `IsValidLandingSpot` re-tests `IsWalkable` on the hit). Correct against the client at island-config-volumes 5.16 s, but that capture goes 72 → 87 differing replies on its own: at 5.16 s and 23.10 s the stock server never touches the seabed slope after a swim slide, while Rust ends the swim tick ~0.03 units from it. Fix that gap first (`moves --at 23.09 island-config-volumes` shows the swim and fall sweep hits), then land both | medium |
 | Gate | `lead/tooling-dec18` | At most 2 concurrent `check.ts` runs on this PC (gate slot lock) | easy |
 
 Restore a deleted branch: `git branch <name> refs/archive/2026-12-20/<name>`.
