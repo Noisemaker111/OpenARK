@@ -127,6 +127,11 @@ export function staticSuites(root: string): Suite[] {
       },
     });
   } else console.log("skip lint repo-check (not on PATH here; it lives in ~/4thwall on Jon's PC)");
+  // `/// Stock `Class::Function`` tags name real stock symbols, and new or changed Rust that clearly
+  // recreates a stock function says which one (.portmap.toml; skips where the private decompile is absent).
+  const portmap = Bun.which("portmap");
+  if (portmap) suites.push({ name: "lint portmap (stock tags)", cmd: [portmap, "lint", "--changed"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS });
+  else console.log("skip lint portmap (not on PATH here; Better Rust Dev installs it on Jon's PC)");
   return suites;
 }
 

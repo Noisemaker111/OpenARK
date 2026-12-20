@@ -1,0 +1,106 @@
+# portmap (Better Rust Dev): one-call dossiers + shared notes for stock ASE functions, and the
+# `/// Stock `Class::Function`` tags that link our Rust to the stock function it recreates.
+# Private corpora and notes stay in openark-engine (OPENARK_ENGINE); nothing private lands here.
+#   portmap show UCharacterMovementComponent::PhysWalking   body + callers/calls + ports + notes
+#   portmap note <Class::Function> "<finding>"              shared with every later agent
+#   portmap lint --changed                                  runs inside `bun run check`
+
+[project]
+name = "openark"
+tags = ["Stock"]
+variants = ["Port of stock", "Ports stock", "Stock port of", "Port of"]
+# Prose lead-ins already used here ("Mirrors `X::Y` (`0x..`)"): links when X::Y is a real original; never rewritten.
+aliases = ["Mirrors", "Mirrors stock", "Matches", "Matches stock", "Exact", "Replaces", "Evaluates"]
+optout = "none"
+symbol = '[A-Z]\w*(?:::~?[A-Za-z_]\w*)+'
+member_sep = "::"
+owner_segment_seps = ["::"]
+owner_prefix = '^[AUFSTEI]([A-Z]\w*)$'
+store = "{engine}/portmap"
+store_outside_repo = true
+autocommit = true
+commit_branch = "main"
+
+[vars]
+engine = "${OPENARK_ENGINE:-{main}/../openark-engine}"
+ark_dir = "${ARK_DIR:-C:/Program Files (x86)/Steam/steamapps/common/ARK}"
+pdbscan = "{main}/target/release/pdbscan.exe"
+
+[[source]]
+name = "server"
+label = "ShooterGameServer"
+index = "{engine}/decompile/server/index.tsv"
+columns = ["symbol", "addr", "file", "line", "lines", "sig"]
+fingerprint = ["{engine}/decompile/server/exe.sha256"]
+body_file = "{engine}/decompile/server/{file}"
+body_start = "{line}"
+body_count = "{lines}"
+env = { ARK_DIR = "{ark_dir}" }
+
+[[source.extra]]
+name = "linux address"
+grep_file = "{engine}/map/server/index/symbols.tsv"
+grep = '^L\t{symbol_re}\t'
+max_lines = 2
+
+[[source.extra]]
+name = "callers + calls"
+cmd = "{pdbscan} server cg {symbol}"
+max_lines = 45
+
+[[source.extra]]
+name = "layout"
+owner = true
+cmd = "{pdbscan} server class {owner}"
+max_lines = 40
+
+[[source]]
+name = "client"
+label = "ShooterGame"
+index = "{engine}/decompile/client/index.tsv"
+columns = ["symbol", "addr", "file", "line", "lines", "sig"]
+fingerprint = ["{engine}/decompile/client/exe.sha256"]
+body_file = "{engine}/decompile/client/{file}"
+body_start = "{line}"
+body_count = "{lines}"
+env = { ARK_DIR = "{ark_dir}" }
+
+[[source.extra]]
+name = "callers + calls"
+cmd = "{pdbscan} client cg {symbol}"
+max_lines = 45
+
+# Fields and enum values are real stock symbols too: tags may cite them (resolve only).
+[[source]]
+name = "server fields"
+resolve_only = true
+index = "{engine}/map/server/index/types.tsv"
+filter = "F\t"
+symbol = "{1}::{2}"
+
+[[source]]
+name = "client fields"
+resolve_only = true
+index = "{engine}/map/client/index/types.tsv"
+filter = "F\t"
+symbol = "{1}::{2}"
+
+[lint]
+scan = ["games", "ark-render", "helpers"]
+# Port code: rule 2 nags here, and a doc naming the same-named stock fn counts as its link.
+# `!` carves out crates that call/patch stock rather than recreate it (FFI, handover, diag, PDB tools).
+port_dirs = [
+  "games/evolved",
+  "!games/evolved/ark-server-abi",
+  "!games/evolved/ark-handover",
+  "!games/evolved/ark-native-diag",
+  "!games/evolved/arkpdb",
+]
+base = "origin/main"
+
+[hint]
+# Raw lookups the PreToolUse hook reports on (capture 1 = the stock symbol or class).
+patterns = [
+  '''(?:\bpdb\b|pdbscan)\S*\s.*?\b(?:src|disasm|calls|callers|cg|summary|xrefs|linux)\s+["']?([A-Z]\w*(?:::~?\w+)+)''',
+]
+files = ['''decompile/(?:server|client)/src/\w/(\w+)\.c''']
