@@ -179,7 +179,7 @@ impl CharacterMovement {
         if sweep_hit.blocking_hit {
             if up_hit.blocking_hit {
                 self.events.push(MovementEvent::SweepHit { stage: "step up impact", hit: up_hit });
-                world.on_step_up_impact(self, &up_hit);
+                world.on_floor_move_impact(self, &up_hit);
             }
 
             if sweep_hit.start_penetrating {
@@ -189,7 +189,7 @@ impl CharacterMovement {
             }
 
             self.events.push(MovementEvent::SweepHit { stage: "step forward impact", hit: sweep_hit });
-            world.on_step_up_impact(self, &sweep_hit);
+            world.on_floor_move_impact(self, &sweep_hit);
             if self.movement_mode == MovementMode::Falling {
                 return true;
             }
@@ -328,72 +328,70 @@ impl CharacterMovement {
             world,
         );
         let mut hit = res.hit;
-        let mut last_move_time_slice = delta_seconds;
 
         if hit.start_penetrating {
             self.just_teleported = true;
+        }
+        if !hit.is_valid_blocking_hit() {
             return;
         }
 
-        if hit.is_valid_blocking_hit() {
-            let mut percent_time_applied = hit.time;
-            if hit.time > 0.0 && hit.normal.z > KINDA_SMALL_NUMBER && is_walkable(&hit, &self.config) {
-                // Hit another walkable ramp: continue along the new ramp for the remaining fraction (`0x024c80b8..0x024c81b0`).
-                let initial_percent_remaining = 1.0 - percent_time_applied;
-                let ramp2 = compute_ground_movement_delta(
-                    delta * initial_percent_remaining,
-                    &hit,
-                    false,
-                    &self.config,
-                );
-                last_move_time_slice *= initial_percent_remaining;
-                let res2 = safe_move_updated_component(
-                    &mut self.location,
-                    self.capsule,
-                    ramp2,
-                    true,
-                    &self.config,
-                    self.bad_floor_penetration_count,
-                    &mut self.events,
-                    world,
-                );
-                hit = res2.hit;
-                let second_hit_percent = hit.time * initial_percent_remaining;
-                percent_time_applied = (percent_time_applied + second_hit_percent).clamp(0.0, 1.0);
-            }
-
-            if hit.is_valid_blocking_hit() {
-                let mut stepped_up = false;
-                if self.can_step_up(&hit) {
-                    let grav_dir = Vec3::DOWN;
-                    let remaining_delta = delta * (1.0 - percent_time_applied);
-                    stepped_up = self.step_up(
-                        grav_dir,
-                        remaining_delta,
-                        &hit,
-                        out_step_down_result,
-                        world,
-                    );
-                }
-                if !stepped_up {
-                    let _ = last_move_time_slice;
-                    slide_along_surface(
-                        &mut self.location,
-                        self.capsule,
-                        delta,
-                        1.0 - percent_time_applied,
-                        hit.normal,
-                        &mut hit,
-                        self.movement_mode,
-                        &self.current_floor,
-                        &self.config,
-                        self.bad_floor_penetration_count,
-                        &mut self.events,
-                        world,
-                    );
-                }
-            }
+        let mut percent_time_applied = hit.time;
+        if hit.time > 0.0 && hit.normal.z > KINDA_SMALL_NUMBER && is_walkable(&hit, &self.config) {
+            let initial_percent_remaining = 1.0 - percent_time_applied;
+            let ramp = compute_ground_movement_delta(
+                delta * initial_percent_remaining,
+                &hit,
+                false,
+                &self.config,
+            );
+            hit = safe_move_updated_component(
+                &mut self.location,
+                self.capsule,
+                ramp,
+                true,
+                &self.config,
+                self.bad_floor_penetration_count,
+                &mut self.events,
+                world,
+            ).hit;
+            percent_time_applied = (percent_time_applied + hit.time * initial_percent_remaining)
+                .clamp(0.0, 1.0);
         }
+
+        if !hit.is_valid_blocking_hit() {
+            return;
+        }
+        let remaining_fraction = 1.0 - percent_time_applied;
+        if self.can_step_up(&hit)
+            || self.movement_base.is_some_and(|base| world.floor_hit_is_owned_by_base(base, &hit))
+        {
+            if self.step_up(Vec3::DOWN, delta * remaining_fraction, &hit, out_step_down_result, world) {
+                self.just_teleported |= !self.config.maintain_horizontal_ground_velocity;
+                return;
+            }
+        } else if !world.floor_hit_has_component(&hit)
+            || world.floor_hit_component_allows_step_up(&hit)
+        {
+            return;
+        }
+
+        self.events.push(MovementEvent::SweepHit { stage: "move along floor impact", hit });
+        world.on_floor_move_impact(self, &hit);
+        slide_along_surface(
+            &mut self.location,
+            self.capsule,
+            delta,
+            remaining_fraction,
+            hit.normal,
+            &mut hit,
+            self.movement_mode,
+            &self.current_floor,
+            &self.config,
+            self.bad_floor_penetration_count,
+            &mut self.events,
+            world,
+        );
     }
 
     /// Exact UE 4.5 + ARK `UCharacterMovementComponent::PhysWalking` (`0x024cac60`).
