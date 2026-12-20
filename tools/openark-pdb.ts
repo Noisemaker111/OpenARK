@@ -321,6 +321,57 @@ export function decompiledHint(target: "client" | "server", name: string, engine
     " -- read that first; use disasm only for exact offsets or bytes";
 }
 
+/** Shared memory printed above `pdb server src`: portmap notes and Rust ports, plus the movement
+ *  checklist status, so every stock lookup shows what earlier agents learned. Empty when portmap
+ *  is unavailable (it is PC-only) or the query is not a Class::Function. */
+export async function portHeader(query: string): Promise<string[]> {
+  if (!/^[A-Za-z_]\w*(?:::~?\w+)+$/.test(query)) return [];
+  const r = spawnSync("portmap", ["-C", REPO, "show", query, "--body", "0"], { encoding: "utf8", timeout: 10_000 });
+  if (r.error || r.status !== 0 || !r.stdout) return [];
+  return portHeaderLines(r.stdout, await movementStatus(r.stdout));
+}
+
+export function portHeaderLines(show: string, status?: string): string[] {
+  const lines = show.split("\n");
+  const name = lines[0]?.match(/━━ (\S+) ━━/)?.[1];
+  if (!name) return [];
+  const history = lines.find((l) => l.trim().startsWith("history:"))?.trim().replace(/^history:\s*/, "");
+  const section = (title: string) => {
+    const at = lines.findIndex((l) => l.startsWith("── " + title));
+    if (at < 0) return [];
+    const out: string[] = [];
+    for (const l of lines.slice(at + 1)) { if (l.startsWith("── ")) break; if (l.trim()) out.push(l.trim()); }
+    return out;
+  };
+  const ports = section("Rust ports");
+  const notes = section("notes");
+  return [
+    `// portmap ${name}${history ? " | " + history : ""}`,
+    `// Rust ports: ${ports.length ? ports.join("; ") : "none tagged"}`,
+    ...(notes.length ? [`// notes (${notes.length}):`, ...notes.map((n) => "//   " + n)] : ["// notes: none yet"]),
+    ...(status ? ["// movement checklist: " + status] : []),
+    `// Learned something non-obvious about it? portmap note ${name} "<finding>"`,
+  ];
+}
+
+const statusText: Record<string, string> = {
+  verified: "checked line by line",
+  "not-needed": "not needed on the server",
+  stale: "Rust changed since its line-by-line check",
+  ported: "ported, never checked line by line",
+  missing: "not ported",
+};
+
+async function movementStatus(show: string): Promise<string | undefined> {
+  const name = show.match(/━━ (\S+) ━━/)?.[1];
+  const { readPortTree, portLines } = await import("./stock-drift.ts");
+  const tree = readPortTree();
+  const row = tree && name ? portLines(tree).find((l) => l.name === name) : undefined;
+  if (!row) return undefined;
+  const check = row.check ? ` by ${row.check.by} ${row.check.date}${row.check.note ? " (" + row.check.note + ")" : ""}` : "";
+  return statusText[row.status] + check + (row.rust.length ? " | " + row.rust.join(", ") : "");
+}
+
 export async function cmdPdb(args: string[]): Promise<number> {
   const json = wantsJson(args);
   const [target, ...rest] = args.filter((a) => a !== "--json");
@@ -336,7 +387,9 @@ export async function cmdPdb(args: string[]): Promise<number> {
   if (rest[0] === "src") {
     if (target === "payload") return commandError("pdb payload src: only client and server are decompiled", json);
     if (rest.length < 2) return commandError(`pdb ${target} src: name a function\n${PDB_USAGE}`, json);
-    return printSource(target as "client" | "server", rest.slice(1).join(" "));
+    const query = rest.slice(1).join(" ");
+    if (target === "server") for (const line of await portHeader(query)) console.log(line);
+    return printSource(target as "client" | "server", query);
   }
   const parsed = pdbscanArgs(rest);
   if (!parsed.args.length) return commandError(`pdb ${target}: missing verb\n${PDB_USAGE}`, json);

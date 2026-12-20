@@ -1,6 +1,6 @@
 // `openark pdb`: verbs, the which-PDB header, the Linux reflection reader and prologue formatting.
 import { describe, expect, test } from "bun:test";
-import { elfFileOffset, emptySearchHint, LINUX_VERBS, linuxFields, PDB_USAGE, PDB_VERBS, pdbHeader, pdbscanArgs, type ReflectDump, rustBytes, topLinuxAddress } from "./openark-pdb.ts";
+import { elfFileOffset, emptySearchHint, LINUX_VERBS, linuxFields, PDB_USAGE, PDB_VERBS, pdbHeader, pdbscanArgs, portHeaderLines, type ReflectDump, rustBytes, topLinuxAddress } from "./openark-pdb.ts";
 
 describe("openark pdb verbs", () => {
   test("every named verb has an example that calls it, and usage lists both targets' verbs", () => {
@@ -50,4 +50,27 @@ describe("openark pdb server-linux", () => {
     expect(elfFileOffset(0x5824c18)).toBe(0x5224c18);
     expect(rustBytes("X_PROLOGUE", " 55 48 89 e5\n 41 57\n")).toBe("pub const X_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57];");
   });
+});
+
+test("pdb server src header carries portmap notes, Rust ports and checklist status", () => {
+  const show = [
+    "━━ UCharacterMovementComponent::GetLedgeMove ━━ server ShooterGameServer · build bd3c36349d65",
+    "  FVector GetLedgeMove(UCharacterMovementComponent * this, ...)",
+    "  addr 1424c7640 · 44 lines",
+    "  history: 3 raw lookups and 1 dossier views by 1 other agent(s)",
+    "── Rust ports (1) ──",
+    "  games/evolved/ark-movement/src/modes.rs:76  CharacterMovement::get_ledge_move",
+    "── notes (1) ──",
+    "  2026-12-20 · t:x · Checked line by line against stock by reviewer.",
+    "── linux address ──",
+    "L\tUCharacterMovementComponent::GetLedgeMove\t0x25802d0",
+  ].join("\n");
+  const lines = portHeaderLines(show, "checked line by line by reviewer 2026-12-20");
+  expect(lines[0]).toBe("// portmap UCharacterMovementComponent::GetLedgeMove | 3 raw lookups and 1 dossier views by 1 other agent(s)");
+  expect(lines).toContain("// Rust ports: games/evolved/ark-movement/src/modes.rs:76  CharacterMovement::get_ledge_move");
+  expect(lines).toContain("//   2026-12-20 · t:x · Checked line by line against stock by reviewer.");
+  expect(lines).toContain("// movement checklist: checked line by line by reviewer 2026-12-20");
+  expect(lines.at(-1)).toBe('// Learned something non-obvious about it? portmap note UCharacterMovementComponent::GetLedgeMove "<finding>"');
+  expect(lines.every((l) => l.startsWith("//"))).toBe(true);
+  expect(portHeaderLines("── notes: none yet ──\n")).toEqual([]);
 });
