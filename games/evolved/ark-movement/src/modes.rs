@@ -1331,8 +1331,8 @@ impl CharacterMovement {
         current: Option<WaterVolumeInfo>,
         world: &Q,
     ) {
-        // Owner role is authority (AActor::Role at +0x130) in this server component.
-        if !self.has_valid_swim_data() {
+        // CharacterMovement represents an existing owner. Simulated proxies skip this callback.
+        if !self.has_valid_swim_data() || self.owner_net_role <= 1 {
             return;
         }
 
@@ -1359,16 +1359,17 @@ impl CharacterMovement {
         }
     }
 
+    /// Swimming subset of UCharacterMovementComponent::HasValidData (0x1424b3090).
+    /// The character owner exists by construction. Native component transform diagnostics are unported.
     fn has_valid_swim_data(&mut self) -> bool {
-        // The component always has an owner and an updated capsule.
+        if !self.config.has_updated_component {
+            return false;
+        }
         if !self.velocity.is_finite() {
             self.velocity = Vec3::ZERO;
             return false;
         }
-        self.location.is_finite()
-            && self.rotation.pitch.is_finite()
-            && self.rotation.yaw.is_finite()
-            && self.rotation.roll.is_finite()
+        true
     }
 
     fn prevents_exiting_water(&self) -> bool {
