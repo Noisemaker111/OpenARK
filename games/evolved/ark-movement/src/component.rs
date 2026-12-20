@@ -35,6 +35,8 @@ pub struct CharacterMovement {
     pub movement_mode: MovementMode,
     pub custom_movement_mode: u8,
     pub current_floor: FindFloorResult,
+    /// UShooterCharacterMovement::FloorSweepTest (0x140bc20e0).
+    pub last_water_walking_network_time: f64,
     pub movement_base: Option<BaseId>,
     pub crouch_maintains_base_location: bool,
     pub prevent_physics_mode_change: bool,
@@ -105,6 +107,7 @@ impl Default for CharacterMovement {
             movement_mode: MovementMode::Walking,
             custom_movement_mode: 0,
             current_floor: FindFloorResult::default(),
+            last_water_walking_network_time: 0.0,
             movement_base: None,
             crouch_maintains_base_location: true,
             prevent_physics_mode_change: false,

@@ -199,6 +199,25 @@ impl CollisionQuery for MovementScene<'_> {
         )
     }
 
+    fn sweep_floor_box(
+        &self,
+        start: MoveVec3,
+        end: MoveVec3,
+        half_extents: MoveVec3,
+        yaw: f32,
+    ) -> Option<MoveHitResult> {
+        self.nearest(
+            self.map.sweep_floor_box(start, end, half_extents, yaw),
+            CollisionChannel::PlayerPawn,
+            |scene, filter| {
+                scene.sweep_box(
+                    to_phys(start), to_phys(end), to_phys(half_extents),
+                    PhysQuat::from_axis_angle(PhysVec3::Z, yaw), filter,
+                )
+            },
+        )
+    }
+
     fn line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
         self.nearest(
             self.map.line_trace(start, end),
