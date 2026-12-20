@@ -1733,6 +1733,7 @@ impl CharacterMovement {
     }
 
     /// `UCharacterMovementComponent::PhysSwimming` (`0x1424c28a0`).
+    /// Friction from a non-water physics volume is unported.
     pub fn phys_swimming<Q: CollisionQuery>(
         &mut self,
         delta_time: f32,
@@ -1769,8 +1770,10 @@ impl CharacterMovement {
             let mut old_location = self.location;
             let step_water = world.water_volume_at(old_location, self.capsule);
             if !self.has_root_motion {
-                let volume_friction = step_water.map_or(self.config.air_fluid_friction, |water| water.fluid_friction);
-                let friction = volume_friction * 0.5 * depth * self.config.character_fluid_friction_scale;
+                let Some(volume) = step_water else {
+                    return;
+                };
+                let friction = volume.fluid_friction * 0.5 * depth * self.config.character_fluid_friction_scale;
                 if let Some(override_acceleration) = self.swimming_owner.override_swimming_acceleration {
                     override_acceleration(&mut self.acceleration, time_tick);
                 }
