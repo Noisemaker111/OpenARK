@@ -1533,6 +1533,53 @@ impl CharacterMovement {
         current
     }
 
+    // PhysSwimming's authority-only overlap and push block at 0x1424c28f8..0x1424c331c.
+    fn apply_swimming_push<Q: CollisionQuery>(&mut self, delta_time: f32, world: &Q) {
+        let owner = &self.swimming_owner;
+        if (!owner.can_be_pushed || !owner.allows_character_push)
+            && owner.force_big_pushing_time <= self.world_time_secs
+        {
+            return;
+        }
+        if self.movement_base.and_then(|id| world.base_transform(id)).is_some_and(|base| base.is_dynamic) {
+            return;
+        }
+
+        let shape = CapsuleShape::new(self.capsule.radius - 0.15, self.capsule.half_height - 0.15);
+        let location = self.location;
+        for pusher in world.swim_push_overlaps(location, shape) {
+            if !pusher.can_push_others || (!self.swimming_owner.can_be_pushed && !pusher.is_big_pusher)
+                || pusher.is_ignored || !pusher.allows_push
+            {
+                continue;
+            }
+            self.events.push(MovementEvent::SwimmingBumped { actor: pusher.actor });
+            let mut away = pusher.location - location;
+            away.z = 0.0;
+            if away.size_squared() > SMALL_NUMBER {
+                away = away.safe_normal(SMALL_NUMBER);
+            }
+            let direction = Vec3::new(-away.x, -away.y, 10.0);
+            let Some(spot) = world.find_swim_push_spot(location, direction, shape) else {
+                continue;
+            };
+            let offset = spot - location;
+            let distance = offset.size();
+            let mut push = offset.safe_normal(SMALL_NUMBER) * (self.config.max_walk_speed * 2.0 * delta_time);
+            if distance < KINDA_SMALL_NUMBER {
+                push = Vec3::ZERO;
+            } else if push.size_squared() > distance * distance {
+                push = push.safe_normal(SMALL_NUMBER) * distance;
+            }
+            let previous = world.water_volume_at(self.location, self.capsule);
+            self.location += push;
+            self.update_swim_physics_volume(previous, world);
+            self.safe_swim_move(Vec3::DOWN * 10.0, world);
+            self.events.push(MovementEvent::SwimmingPushed { actor: pusher.actor });
+            break;
+        }
+    }
+
     /// `UCharacterMovementComponent::PhysSwimming` (`0x1424c28a0`).
     pub fn phys_swimming<Q: CollisionQuery>(
         &mut self,
@@ -1544,6 +1591,7 @@ impl CharacterMovement {
             return;
         }
 
+        self.apply_swimming_push(delta_time, world);
         let depth = self.immersion_depth_with_trace(true, world);
         let mut net_buoyancy = self.config.buoyancy * depth;
         if !self.has_root_motion && self.velocity.z > 0.5 * self.get_max_speed() && net_buoyancy != 0.0 {

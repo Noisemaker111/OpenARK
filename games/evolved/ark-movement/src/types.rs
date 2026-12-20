@@ -347,6 +347,8 @@ pub enum MovementEvent {
     EnteredWater { surface_z: f32 },
     ExitedWater { surface_z: Option<f32> },
     WaterJumped,
+    SwimmingBumped { actor: u64 },
+    SwimmingPushed { actor: u64 },
     JumpApexReached { location: Vec3 },
     /// Emitted when an awake wild dino exceeds `BAD_FLOOR_PENETRATION_LIMIT` (10) while
     /// penetrating world static geometry (`UShooterCharacterMovement::ResolvePenetrationImpl`,

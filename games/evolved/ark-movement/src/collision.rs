@@ -8,6 +8,17 @@ use crate::types::{
     WaterVolumeInfo,
 };
 
+/// Actor data from the swimming capsule overlap.
+#[derive(Clone, Copy, Debug)]
+pub struct SwimPushOverlap {
+    pub actor: u64,
+    pub location: Vec3,
+    pub can_push_others: bool,
+    pub is_big_pusher: bool,
+    pub is_ignored: bool,
+    pub allows_push: bool,
+}
+
 /// World geometry and volume query interface required by UE 4.5 / ARK character movement.
 pub trait CollisionQuery {
     /// Sweeps a vertical capsule from `start` to `end`.
@@ -76,6 +87,16 @@ pub trait CollisionQuery {
 
     /// Object-type sphere sweep returning the first hit actor's origin if it is a raft.
     fn sweep_water_jump_raft(&self, _start: Vec3, _end: Vec3, _radius: f32, _object_mask: u32) -> Option<Vec3> {
+        None
+    }
+
+    fn swim_push_overlaps(&self, _location: Vec3, _capsule: CapsuleShape) -> Vec<SwimPushOverlap> {
+        Vec::new()
+    }
+
+    /// The swimming call to FindGoodSpot searches with iteration limit 4,
+    /// structure channels 3 and 10, zero preferred point and the initial sweep enabled.
+    fn find_swim_push_spot(&self, _location: Vec3, _direction: Vec3, _capsule: CapsuleShape) -> Option<Vec3> {
         None
     }
 
