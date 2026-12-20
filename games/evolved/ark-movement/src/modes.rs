@@ -1519,11 +1519,18 @@ impl CharacterMovement {
             &mut self.events,
             world,
         ).hit;
+        let current = self.update_swim_physics_volume(previous, world);
+        (hit, current)
+    }
+
+    fn update_swim_physics_volume<Q: CollisionQuery>(
+        &mut self, previous: Option<WaterVolumeInfo>, world: &Q,
+    ) -> Option<WaterVolumeInfo> {
         let current = world.water_volume_at(self.location, self.capsule);
         if previous.map(|volume| volume.volume_id) != current.map(|volume| volume.volume_id) {
             self.physics_volume_changed(previous, current, world);
         }
-        (hit, current)
+        current
     }
 
     /// `UCharacterMovementComponent::PhysSwimming` (`0x1424c28a0`).
@@ -1537,26 +1544,20 @@ impl CharacterMovement {
             return;
         }
 
-        let water_info = world.water_volume_at(self.location, self.capsule);
         let depth = self.immersion_depth_with_trace(true, world);
-
-        let net_buoyancy = self.config.buoyancy * depth;
-        let max_speed = self.get_max_speed();
-
-        // Surface upward velocity damping (`0x1424c28a0`).
-        if self.velocity.z > 0.5 * max_speed && net_buoyancy != 0.0 {
+        let mut net_buoyancy = self.config.buoyancy * depth;
+        if !self.has_root_motion && self.velocity.z > 0.5 * self.get_max_speed() && net_buoyancy != 0.0 {
             self.velocity.z *= depth;
         }
 
         let mut remaining_time = delta_time;
 
-        while remaining_time >= MIN_TICK_TIME
-            && iterations < self.config.max_simulation_iterations
-            && self.movement_mode == MovementMode::Swimming
-        {
+        loop {
+            if remaining_time < MIN_TICK_TIME || iterations >= self.config.max_simulation_iterations {
+                return;
+            }
             iterations += 1;
             self.just_teleported = false;
-
             let time_tick = get_simulation_time_step(
                 remaining_time,
                 iterations,
@@ -1567,54 +1568,64 @@ impl CharacterMovement {
 
             let mut old_location = self.location;
             let step_water = world.water_volume_at(old_location, self.capsule);
-            let step_volume = step_water.unwrap_or_default();
-            // Exact fluid friction (`0x1424c28a0`):
-            // Friction = 0.5 * FluidFriction * Depth * CharacterFluidFrictionScale
-            let swim_friction =
-                step_volume.fluid_friction * 0.5 * depth * self.config.character_fluid_friction_scale;
+            if !self.has_root_motion {
+                let volume_friction = step_water.map_or(self.config.air_fluid_friction, |water| water.fluid_friction);
+                let friction = volume_friction * 0.5 * depth * self.config.character_fluid_friction_scale;
+                if let Some(override_acceleration) = self.swimming_owner.override_swimming_acceleration {
+                    override_acceleration(&mut self.acceleration, time_tick);
+                }
 
-            let max_accel = self.get_max_acceleration();
-            let forward_dir = self.rotation.forward_vector();
-            let req_ctx = RequestedMoveContext {
-                movement_mode: MovementMode::Swimming,
-                forward_dir,
-                world_time_secs: self.world_time_secs,
-                last_landed_time: self.last_landed_time,
-            };
-            let mut llt = self.last_landed_time;
-            calc_velocity_with_context(
-                &mut self.velocity,
-                &mut self.acceleration,
-                &mut self.analog_input_modifier,
-                &self.config,
-                CalcVelocityInput {
-                    delta_time: time_tick,
-                    friction: swim_friction,
-                    fluid: true,
-                    braking_deceleration: self.config.braking_deceleration_swimming,
-                    max_speed,
-                    max_accel,
+                let max_speed = self.get_max_speed();
+                let max_accel = self.get_max_acceleration();
+                let forward_dir = self.rotation.forward_vector();
+                let req_ctx = RequestedMoveContext {
+                    movement_mode: MovementMode::Swimming,
                     forward_dir,
-                    is_walking_or_falling: false,
-                    has_requested_velocity: self.has_requested_velocity,
-                    requested_velocity: self.requested_velocity,
-                    requested_move_with_max_speed: self.requested_move_with_max_speed,
-                },
-                req_ctx,
-                Some(&mut llt),
-            );
-            self.last_landed_time = llt;
-
-            // Buoyancy + gravity (`0x1424c28a0`):
-            // Velocity.Z += GetGravityZ() * timeTick * (1.0 - NetBuoyancy)
-            self.velocity.z += self.config.gravity_z() * time_tick * (1.0 - net_buoyancy);
+                    world_time_secs: self.world_time_secs,
+                    last_landed_time: self.last_landed_time,
+                };
+                calc_velocity_with_context(
+                    &mut self.velocity,
+                    &mut self.acceleration,
+                    &mut self.analog_input_modifier,
+                    &self.config,
+                    CalcVelocityInput {
+                        delta_time: time_tick,
+                        friction,
+                        fluid: true,
+                        braking_deceleration: self.config.braking_deceleration_swimming,
+                        max_speed,
+                        max_accel,
+                        forward_dir,
+                        is_walking_or_falling: false,
+                        has_requested_velocity: self.has_requested_velocity,
+                        requested_velocity: self.requested_velocity,
+                        requested_move_with_max_speed: self.requested_move_with_max_speed,
+                    },
+                    req_ctx,
+                    Some(&mut self.last_landed_time),
+                );
+                if let Some(override_buoyancy) = self.swimming_owner.override_swimming_buoyancy {
+                    let mut buoyancy = self.config.buoyancy;
+                    override_buoyancy(&mut buoyancy, depth, time_tick);
+                    net_buoyancy = buoyancy * depth;
+                }
+                let gravity = Vec3::UP * self.config.gravity_z();
+                if let Some(override_velocity) = self.swimming_owner.override_swimming_velocity {
+                    override_velocity(&mut self.velocity, gravity, friction, net_buoyancy, time_tick);
+                } else if let Some(override_fall) = self.swimming_owner.override_new_fall_velocity {
+                    override_fall(&mut self.velocity, gravity, time_tick);
+                } else {
+                    self.velocity.z += gravity.z * time_tick * (1.0 - net_buoyancy);
+                }
+            }
 
             // `PhysSwimming` applies bPreventEnteringWater after gravity on each step.
             if self.config.prevent_entering_water && step_water.is_some() {
                 if depth < 0.3 && self.velocity.z < 0.0 {
                     self.velocity.z = 0.0;
                 } else if depth > 0.3 {
-                    self.velocity.z = max_speed * depth;
+                    self.velocity.z = self.get_max_speed() * depth;
                 }
             }
 
@@ -1623,7 +1634,7 @@ impl CharacterMovement {
             let air_time = air_fraction * time_tick;
             self.last_swim_time = self.world_time_secs;
 
-            if self.movement_mode != MovementMode::Swimming {
+            if !self.is_swimming() {
                 self.start_new_physics(air_time, iterations, world);
                 return;
             }
@@ -1638,6 +1649,7 @@ impl CharacterMovement {
                         let pre_step_z = self.location.z;
                         let pre_step_velocity = self.velocity;
                         self.velocity.z = 1.0;
+                        let previous_water = world.water_volume_at(self.location, self.capsule);
                         stepped_up = self.step_up(
                             Vec3::DOWN,
                             delta * (1.0 - hit.time),
@@ -1645,8 +1657,9 @@ impl CharacterMovement {
                             None,
                             world,
                         );
+                        self.update_swim_physics_volume(previous_water, world);
                         if stepped_up {
-                            if self.movement_mode != MovementMode::Swimming {
+                            if !self.is_swimming() {
                                 self.start_new_physics(air_time, iterations, world);
                                 return;
                             }
@@ -1661,6 +1674,7 @@ impl CharacterMovement {
 
                 if !stepped_up {
                     let prev_hit_time = hit.time;
+                    let previous_water = world.water_volume_at(self.location, self.capsule);
                     slide_along_surface(
                         &mut self.location,
                         self.capsule,
@@ -1675,13 +1689,14 @@ impl CharacterMovement {
                         &mut self.events,
                         world,
                     );
+                    self.update_swim_physics_volume(previous_water, world);
                 }
             }
 
             let outside_water = !self.config.enable_swimming_outside_of_water
                 && world.water_volume_at(self.location, self.capsule).is_none();
             let water_time = time_tick - air_time;
-            if !self.just_teleported && water_time > KINDA_SMALL_NUMBER {
+            if !self.has_root_motion && !self.just_teleported && water_time > KINDA_SMALL_NUMBER {
                 let old_vel_z = self.velocity.z;
                 self.velocity = (self.location - old_location) * water_time.recip();
                 // PhysSwimming preserves Z outside water or immediately after a surface-hop correction.
@@ -1692,11 +1707,13 @@ impl CharacterMovement {
                     self.velocity.z = old_vel_z;
                 }
             }
-            if outside_water {
-                self.events.push(MovementEvent::ExitedWater {
-                    surface_z: step_water.or(water_info).map(|water| water.surface_z),
-                });
+            if outside_water && self.is_swimming() {
                 self.set_movement_mode(MovementMode::Falling, 0);
+                self.events.push(MovementEvent::ExitedWater {
+                    surface_z: step_water.map(|water| water.surface_z),
+                });
+            }
+            if !self.is_swimming() {
                 self.start_new_physics(air_time, iterations, world);
                 return;
             }
