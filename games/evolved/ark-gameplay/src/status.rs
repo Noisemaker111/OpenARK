@@ -966,6 +966,37 @@ impl CharacterStatus {
         }
     }
 
+    /// Native save-load stripping from `UPrimalCharacterStatusComponent::Serialize`
+    /// (server `0x1405831b0`, dino branch): points spent on a stat the species
+    /// CDO marks `CanLevelUpValue == false` are removed on load and the character
+    /// levels drop by the same amounts. Flyer dinosaurs gain speed as levelable only
+    /// when the GameMode sets `bAllowFlyerSpeedLeveling` (native ctor default `false`),
+    /// in which case native flips speed (index 9) back to levelable first.
+    ///
+    /// Call after restoring saved points/levels and before [`Self::rescale_all_max_stats`];
+    /// mirrors the stock load order (strip, then recompute max/base-level values).
+    pub fn strip_non_levelable_points(&mut self, is_flyer_dino: bool, allow_flyer_speed_leveling: bool) {
+        if !self.defaults.is_dino {
+            return;
+        }
+        if is_flyer_dino && allow_flyer_speed_leveling {
+            self.defaults.can_level_up[Stat::SpeedMultiplier.index()] = true;
+            self.defaults.dont_use_value[Stat::SpeedMultiplier.index()] = false;
+        }
+        for stat in Stat::ALL {
+            let i = stat.index();
+            if self.defaults.can_level_up[i] {
+                continue;
+            }
+            self.base_character_level = self.base_character_level.saturating_sub(i32::from(self.wild_points[i])).max(1);
+            self.wild_points[i] = 0;
+            self.extra_character_level = self
+                .extra_character_level
+                .saturating_sub(u16::from(self.tamed_points[i]));
+            self.tamed_points[i] = 0;
+        }
+    }
+
     /// Sets every stat except Weight and Torpidity to its max (Torpidity starts at 0, Weight at 0).
     pub fn set_all_stats_to_max(&mut self) {
         for stat in Stat::ALL {

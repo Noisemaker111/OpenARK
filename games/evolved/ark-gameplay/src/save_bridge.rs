@@ -227,6 +227,11 @@ pub fn status_from_save_object(
     status.experience_points = xp;
     status.imprinting_quality = imprint;
     status.tamed_ineffectiveness_modifier = ineffectiveness;
+    // Native `Serialize` strips points spent on `CanLevelUpValue == false` stats
+    // (e.g. flyer speed) and drops the levels by the same amounts before it
+    // recomputes. This bridge has no owner/GameMode context, so the flyer-speed
+    // override stays off (its GameMode default is `false`).
+    status.strip_non_levelable_points(false, false);
     status.rescale_all_max_stats(multipliers);
 
     for (i, cur) in saved_current.into_iter().enumerate() {

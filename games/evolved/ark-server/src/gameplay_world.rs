@@ -1511,7 +1511,7 @@ impl GameplayWorld {
         self.buffs.clear();
         self.inventories.clear();
         self.structures.clear();
-        self.foundations.invalidate();
+        self.foundations.reset();
         self.reserved_structure_ids.clear();
         self.structure_aliases.clear();
         self.structure_bounds = Default::default();
@@ -1708,6 +1708,7 @@ impl GameplayWorld {
             };
             const SS: &str = "ServerSettings";
             const GM: &str = "/Script/ShooterGame.ShooterGameMode";
+            rules.allow_flyer_speed_leveling = raw_bool(GM, "bAllowFlyerSpeedLeveling").unwrap_or(false);
             if let Some(v) = raw_f32(SS, "PvEStructureDecayPeriodMultiplier")
                 .or_else(|| raw_f32(GM, "PvEStructureDecayPeriodMultiplier"))
             {
@@ -1895,7 +1896,7 @@ impl GameplayWorld {
         world: &mut World,
         auto_save_minutes: f32,
     ) -> HydrationReport {
-        self.foundations.invalidate();
+        self.foundations.reset();
         let mut report = HydrationReport {
             total_world_objects: world.objects().len(),
             profiles_loaded: self.profiles.len(),
@@ -2141,6 +2142,7 @@ impl GameplayWorld {
                             .compile_structure(&class_name)
                             .unwrap_or_else(|| crate::cdo_compiler::CompiledStructureCdo::fallback(&class_name));
                         self.structure_bounds.register(world, id, sfacts.spatial);
+                        self.foundations.register(id, &sfacts);
                         let max_h = sfacts
                             .max_health
                             .filter(|v| v.is_finite() && *v > 0.0)
@@ -2255,6 +2257,10 @@ impl GameplayWorld {
                     if let Some(ineff) = world.objects().get_f32(id, world.names(), "TamedIneffectivenessModifier") {
                         status.tamed_ineffectiveness_modifier = ineff;
                     }
+                    let is_flyer = owner.is_some_and(|(cls, _)| {
+                        self.world_cdos.cached_species(cls).is_some_and(|facts| facts.is_flyer_dino)
+                    });
+                    status.strip_non_levelable_points(is_flyer, self.rules.allow_flyer_speed_leveling);
                     status.rescale_all_max_stats(&self.rules.stat_multipliers);
                     // APrimalDinoCharacter::BeginPlay 0067b306 -> 0067c1d7.
                     // On reload only the maximum is scaled. Current health in
@@ -5055,7 +5061,7 @@ impl GameplayWorld {
         st.rotation = GpRotator::new(rotation[0], rotation[1], rotation[2]);
         st.was_placement_snapped = snapped;
         self.structure_bounds.register(world, world_id, sfacts.spatial);
-        if st.is_foundation { self.foundations.invalidate(); }
+        self.foundations.register(world_id, &sfacts);
         self.structures.insert(world_id, st);
         if has_inventory {
             self.inventories.insert(
@@ -5129,7 +5135,7 @@ impl GameplayWorld {
                 Some((input.timestamp, error_squared, false)),
             _ => None,
         };
-        // The map plus resolved static foundations still lack ceilings,
+        // The map plus resolved static foundations and walls still lack ceilings,
         // ramps, moving platforms and removed harvested rocks/trees. When a player
         // walks on/near a placed structure or static `.umap` reports `start_penetrating`, accept
         // physically speed-bounded client steps instead of trapping them in a zero-velocity
@@ -5151,7 +5157,9 @@ impl GameplayWorld {
                     let dz = s.location.z - input.client_loc.z;
                     dx * dx + dy * dy < 450.0 * 450.0 && dz.abs() < 450.0
                 });
-            if near_structure && horiz <= max_horiz && step.z.abs() <= 350.0 {
+            if near_structure && horiz <= max_horiz && step.z.abs() <= 350.0
+                && !scene.crosses_support(player.movement.location, input.client_loc, player.movement.capsule)
+            {
                 if let Some((_, _, overridden)) = &mut player.last_position_check {
                     *overridden = true;
                 }
@@ -6288,7 +6296,7 @@ impl GameplayWorld {
             let Some(removed) = self.structures.remove(&id) else {
                 continue;
             };
-            if removed.is_foundation { self.foundations.invalidate(); }
+            self.foundations.remove(id, removed.is_foundation);
             self.structure_bounds.actors.remove(&id);
             world.destroy(id);
             self.inventories.remove(&id);
@@ -7305,6 +7313,16 @@ fn is_known_engine_class(lower: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn flyer_speed_leveling_uses_the_game_mode_setting() {
+        for (config, expected) in [("", false), ("bAllowFlyerSpeedLeveling=True", true),
+                                   ("bAllowFlyerSpeedLeveling=False", false)] {
+            let game = format!("[/Script/ShooterGame.ShooterGameMode]\n{config}\n");
+            let cfg = ServerConfig::from_ini_texts("", &game, None);
+            assert_eq!(GameplayWorld::rules_from_config(&cfg).allow_flyer_speed_leveling, expected);
+        }
+    }
+
     #[test]
     fn saved_wear_uses_cooked_maximum_even_when_the_fallback_was_higher() {
         let mut armor = super::make_survival_item(42, "PrimalItemArmor_HideBoots_C", 1);

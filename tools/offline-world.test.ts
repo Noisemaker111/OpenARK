@@ -55,6 +55,67 @@ test("private controller references must be unique, stable, dynamic and never ad
     expect(compare(a,bad).controllerReferences.stockOnlyPrivate).toBe(1);
 });
 
+const tamedInv = (actor:number,guid:number,name:string,cls:string,fields:object) => [
+  {kind:"subobject",actor_guid:actor,guid,class:cls,name},props(guid,fields,actor)];
+const invCls = "DinoTamedInventoryComponent_Argent_C";
+const invFields = {MaxInventoryWeight:100};
+
+test("differently named tamed inventory components alias only on unique owner, base name and class", () => {
+  const stock = [...dino(10,1,80),...tamedInv(10,13,invCls,invCls,invFields)];
+  const rust = [...dino(12,1,80),...tamedInv(12,15,invCls+"_0",invCls,{...invFields,bIsActive:true})];
+  const r = compare(stock,rust);
+  expect(r.componentIdentity.aliased).toBe(1);
+  expect(r.componentIdentity.exactName).toBe(1); // DinoStatus stays with the raw comparison
+  expect(r.componentIdentity.wrongClass).toBe(0);
+  expect(r.componentIdentity.ambiguous).toBe(0);
+  expect(r.componentIdentity.unpairedStock).toBe(0);
+  expect(r.componentIdentity.unpairedRust).toBe(0);
+  expect(r.componentIdentity.fields.$class).toEqual({equal:1,changed:0,stockOnly:0,rustOnly:0,unresolved:0});
+  expect(r.componentIdentity.fields.MaxInventoryWeight).toEqual({equal:1,changed:0,stockOnly:0,rustOnly:0,unresolved:0});
+  expect(r.componentIdentity.fields.bIsActive).toEqual({equal:0,changed:0,stockOnly:0,rustOnly:1,unresolved:0});
+  expect(r.componentIdentity.samples).toEqual([
+    {key:"dino:9:1",stockName:invCls,rustName:invCls+"_0",class:invCls}]);
+  // Raw exact-name counts are preserved, not rewritten by the audit.
+  expect(r.byField[invCls+".$class"]).toEqual({stockOnly:1});
+  expect(r.byField[invCls+"_0.$class"]).toEqual({rustOnly:1});
+  expect(r.byField[invCls+".MaxInventoryWeight"]).toEqual({stockOnly:1});
+  // A different value is a changed field in the audit, still raw stock/rust only.
+  const changed = compare(stock,[...dino(12,1,80),
+    ...tamedInv(12,15,invCls+"_0",invCls,{MaxInventoryWeight:101})]);
+  expect(changed.componentIdentity.fields.MaxInventoryWeight.changed).toBe(1);
+  // The suffix may be on either side.
+  const flipped = compare([...dino(10,1,80),...tamedInv(10,13,invCls+"_2",invCls,invFields)],
+    [...dino(12,1,80),...tamedInv(12,15,invCls,invCls,invFields)]);
+  expect(flipped.componentIdentity.aliased).toBe(1);
+  const numbered = compare([...dino(10,1,80),...tamedInv(10,13,invCls+"_2",invCls,invFields)],rust);
+  expect(numbered.componentIdentity.aliased).toBe(0);
+  expect(numbered.componentIdentity.ambiguous).toBe(1);
+});
+
+test("the identity audit fails missing, wrong-class, duplicate and wrong-owner controls", () => {
+  const stock = [...dino(10,1,80),...tamedInv(10,13,invCls,invCls,invFields)];
+  const bareRust = dino(12,1,80);
+  const missing = compare(stock,bareRust);
+  expect(missing.componentIdentity.aliased).toBe(0);
+  expect(missing.componentIdentity.unpairedStock).toBe(1);
+  const wrongClass = compare(stock,[...bareRust,...tamedInv(12,15,invCls+"_0",
+    "DinoTamedInventoryComponent_Rex_C",invFields)]);
+  expect(wrongClass.componentIdentity.aliased).toBe(0);
+  expect(wrongClass.componentIdentity.wrongClass).toBe(1);
+  expect(wrongClass.componentIdentity.fields.MaxInventoryWeight).toBeUndefined();
+  const duplicate = compare(stock,[...bareRust,...tamedInv(12,15,invCls+"_0",invCls,invFields),
+    ...tamedInv(12,16,invCls+"_1",invCls,invFields)]);
+  expect(duplicate.componentIdentity.aliased).toBe(0);
+  expect(duplicate.componentIdentity.ambiguous).toBe(1);
+  // The same component under a different dino is not this pair's counterpart.
+  const wrongOwnerStock = [...stock,...dino(20,2,80)];
+  const wrongOwnerRust = [...bareRust,...dino(22,2,80),...tamedInv(22,25,invCls+"_0",invCls,invFields)];
+  const wrongOwner = compare(wrongOwnerStock,wrongOwnerRust);
+  expect(wrongOwner.componentIdentity.aliased).toBe(0);
+  expect(wrongOwner.componentIdentity.unpairedStock).toBe(1);
+  expect(wrongOwner.componentIdentity.unpairedRust).toBe(1);
+});
+
 test("a floor link needs a unique paired destination even when the GUID numbers agree", () => {
   const child=(target:number)=>[spawn(10,"Bed_C"),props(10,{StructureID:5,PlacedOnFloorStructure:"guid:"+target})];
   const floor=(guid:number,x:number)=>[spawn(guid,"Floor_C","loc=["+x+",0,0]"),props(guid,{StructureID:guid})];

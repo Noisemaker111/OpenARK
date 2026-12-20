@@ -1,5 +1,5 @@
 //! A save can change independently of a map's physnav cache. Keep the
-//! static foundations in a separate scene, sharing one shape per component.
+//! static foundations and walls in a separate scene, sharing one shape per component.
 use super::*;
 use ark_gameplay::structures::Structure;
 use ark_physics::{StructureResolver, geometry::ShapeGeometry, math::Transform};
@@ -11,9 +11,32 @@ pub(crate) struct Foundations {
     meshes: HashMap<String, Option<ark_physics::structure::ResolvedStructure>>,
     scene: Option<StaticScene>,
     owners: Vec<ObjectId>,
+    walls: std::collections::HashSet<ObjectId>,
 }
 
 impl Foundations {
+    pub fn reset(&mut self) {
+        self.walls.clear();
+        self.invalidate();
+    }
+
+    pub fn register(&mut self, id: ObjectId, facts: &crate::cdo_compiler::CompiledStructureCdo) {
+        // A wall can stop the elevated forward sweep of StepUp even when
+        // the original ground-level sweep hit the foundation first.
+        if facts.kind == crate::cdo_compiler::StructureClassKind::Wall {
+            self.walls.insert(id);
+            self.invalidate();
+        } else if facts.is_foundation() {
+            self.invalidate();
+        }
+    }
+
+    pub fn remove(&mut self, id: ObjectId, is_foundation: bool) {
+        if self.walls.remove(&id) || is_foundation {
+            self.invalidate();
+        }
+    }
+
     pub fn configure(&mut self, content: &Path) {
         self.meshes.clear();
         self.content = Some(content.into());
@@ -43,8 +66,11 @@ impl Foundations {
         let mut ids: Vec<_> = structures
             .iter()
             .filter_map(|(&id, s)| {
-                (s.is_foundation && s.health > 0.0 && world.objects().is_active(id) && !platforms.is_based(id))
-                    .then_some(id)
+                ((s.is_foundation || self.walls.contains(&id))
+                    && s.health > 0.0
+                    && world.objects().is_active(id)
+                    && !platforms.is_based(id))
+                .then_some(id)
             })
             .collect();
         ids.sort_unstable();
@@ -101,7 +127,7 @@ impl Foundations {
     }
 
     pub fn count(&self) -> usize {
-        self.owners.len()
+        self.owners.iter().filter(|id| !self.walls.contains(id)).count()
     }
 
     pub fn query<'a>(&'a self, map: &'a PhysicsWorld, world: &'a World) -> MovementScene<'a> {
@@ -120,6 +146,22 @@ pub(crate) struct MovementScene<'a> {
 }
 
 impl MovementScene<'_> {
+    // On rejoin, the pawn can arrive before its floor. Never let a fallback
+    // snap from a supported position put the survivor below a known floor.
+    pub(crate) fn crosses_support(&self, from: MoveVec3, to: MoveVec3, capsule: CapsuleShape) -> bool {
+        if to.z >= from.z {
+            return false;
+        }
+        let start = MoveVec3::new(to.x, to.y, from.z);
+        let end = to - MoveVec3::UP * capsule.half_height;
+        self.line_trace(start, end).is_some_and(|hit| {
+            hit.actor_kind == HitActorKind::Structure
+                && !hit.start_penetrating
+                && hit.impact_normal.z > 0.0
+                && hit.impact_point.z <= from.z - capsule.half_height
+        })
+    }
+
     fn active(&self, index: u32) -> bool {
         self.placed
             .owners
@@ -243,11 +285,74 @@ mod tests {
         };
         assert!((trace(&world).location.z - 50.).abs() < 0.01);
         assert_eq!(trace(&world).actor_kind, HitActorKind::Structure);
+        let from = MoveVec3::UP * 138.;
+        let capsule = CapsuleShape::new(45., 86.);
+        let scene = placed.query(&map, &world);
+        assert!(scene.crosses_support(from, MoveVec3::UP * 100., capsule));
+        assert!(!scene.crosses_support(from, MoveVec3::UP * 137., capsule));
+        assert!(!scene.crosses_support(from, MoveVec3::new(200., 0., 100.), capsule));
         world.destroy(placed.owners[0]);
         assert!((trace(&world).location.z - 20.).abs() < 0.01);
         world.destroy(placed.owners[1]);
         assert_eq!(trace(&world).actor_kind, HitActorKind::WorldStatic);
         assert!(trace(&world).location.z.abs() < 0.01);
+    }
+
+    #[test]
+    #[ignore = "recorded elevated StepUp: set OPENARK_CONTENT_DIR"]
+    fn elevated_forward_sweep_stops_at_saved_wall_until_demolition() {
+        let content = std::env::var_os("OPENARK_CONTENT_DIR").unwrap();
+        let mut world = World::new();
+        let mut structures = HashMap::new();
+        let mut placed = Foundations::default();
+        placed.configure(Path::new(&content));
+        // The save has two coincident wall actors. Isolate one copy so
+        // removing it really leaves the edge unobstructed.
+        let floor = world.spawn_actor("Floor_Stone_C", [66236.99, 251015.05, -14359.495, 0., -94.0155, 0.]);
+        let wall = world.spawn_actor("Wall_Stone_C", [66095.14, 251025., -14303.495, 0., 175.98445, 0.]);
+        for (id, class) in [(floor, "Floor_Stone_C"), (wall, "Wall_Stone_C")] {
+            let facts = crate::cdo_compiler::CompiledStructureCdo::fallback(class);
+            placed.register(id, &facts);
+            structures.insert(
+                id,
+                Structure::new(
+                    id.index,
+                    class,
+                    facts.structure_material,
+                    ark_gameplay::Vec3::ZERO,
+                    1,
+                    1,
+                    100.,
+                    facts.is_foundation(),
+                    0.,
+                ),
+            );
+        }
+        let map = PhysicsWorld::empty_with_fallback_floor(-15000.);
+        let sweep = |placed: &Foundations, world: &World| {
+            placed.query(&map, world).sweep_capsule(
+                MoveVec3::new(66031.75, 250975.70, -14200.),
+                MoveVec3::new(66035.42, 250977.86, -14200.),
+                CapsuleShape::new(45., 86.),
+            )
+        };
+        placed.prepare(&world, &structures, &Default::default());
+        let hit = sweep(&placed, &world).expect("forward sweep must stop at the wall");
+        assert!(
+            !hit.start_penetrating && hit.actor_kind == HitActorKind::Structure,
+            "{hit:?}"
+        );
+        // The recorded end of the move also includes the slide along the
+        // wall. At the sweep hit the capsule must be tangent to its face.
+        assert!(hit.impact_normal.x < -0.99 && hit.impact_normal.z.abs() < 0.01);
+        assert!(((hit.location - hit.impact_point).size_2d() - 45.).abs() < 0.02);
+        world.destroy(wall);
+        assert!(sweep(&placed, &world).is_none());
+        placed.remove(wall, false);
+        structures.remove(&wall);
+        placed.prepare(&world, &structures, &Default::default());
+        assert_eq!(placed.count(), 1);
+        assert!(sweep(&placed, &world).is_none());
     }
 
     #[test]

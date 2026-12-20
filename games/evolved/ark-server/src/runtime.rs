@@ -1478,18 +1478,18 @@ fn sync_player_inventory_hud(
     gameplay: &GameplayWorld,
     connection_id: u32,
 ) {
-    mirror_player_inventory(net, gameplay, connection_id);
+    mirror_player_inventory(&mut net.live, gameplay, connection_id);
     if let Some(p) = gameplay.players.get(&connection_id) {
         net.sync_player_status(connection_id, &p.status, p.inventory.total_weight());
     }
 }
 
-fn mirror_player_inventory(net: &mut NetworkRuntime, gameplay: &GameplayWorld, connection_id: u32) {
+fn mirror_player_inventory(live: &mut crate::net_bridge::LiveDispatchers, gameplay: &GameplayWorld, connection_id: u32) {
     // Keep the generic `LiveDispatchers` FullInventory mirror aligned with the
     // authoritative GameplayWorld inventory so tick spoilage/other stock RPCs
     // never emit deltas from a stale copy.
     if let Some(p) = gameplay.players.get(&connection_id)
-        && let Some(full) = net.live.inventories.get_mut(&connection_id)
+        && let Some(full) = live.inventories.get_mut(&connection_id)
     {
         full.inv.items = p.inventory.items.clone();
         full.inv.equipped = p.inventory.equipped.clone();
@@ -3252,7 +3252,7 @@ impl BootedServer {
         crate::live_world_sync::hydrate_player_into_live(&self.world, &self.gameplay, connection_id, steam_id, &mut net.live);
         // Keep the pre-join baseline for save deltas, but never expose a
         // second, unexpired copy to handlers after survivor restoration.
-        mirror_player_inventory(net, &self.gameplay, connection_id);
+        mirror_player_inventory(&mut net.live, &self.gameplay, connection_id);
         // Stock `ShooterGameServer` never pushes an unsolicited inventory snapshot on join:
         // the client requests equipped (`bInventoryItems=false`) and bag+engrams
         // (`bInventoryItems=true`) once via `ServerRequestActorItems`, avoiding duplicate items.
@@ -4114,6 +4114,17 @@ impl BootedServer {
                 // (which calls `UPrimalInventoryComponent::ClientMultiUse -> AShooterHUD::ShowInventory`)
                 // and stream the hydrated remote inventory snapshot.
                 if let Some(&inv_owner_world) = net.inv_guid_to_world.get(&target_guid) {
+                    // A snapshot may be unsolicited (nearby tame). Record the
+                    // actual access target using its persistent actor identity.
+                    if let Some(trace) = &net.udp.net.trace
+                        && let Some(parent) = self.world.objects().outer_of(inv_owner_world)
+                        && let Some(key) = crate::live_world_sync::saved_inventory_actor_key(&self.world, parent)
+                    {
+                        use ark_server_net::trace::{NetTraceRecord, TraceDir};
+                        trace.record(&NetTraceRecord::new(sim_now, TraceDir::Event, "remote_inventory")
+                            .with_conn(connection_id)
+                            .with_detail(format!("structure={key} inventory={}", target_guid.0)));
+                    }
                     eprintln!(
                         "net: ServerMultiUse cid={connection_id} inv_guid={target_guid:?} owner_oid={} use_index={use_index} -> OpenRemoteInventory",
                         inv_owner_world.index
@@ -5435,6 +5446,7 @@ impl BootedServer {
                         && let Some(g) = net.player_guids.get(&connection_id).copied()
                     {
                         let world_time = self.world.clock().world_time_seconds();
+                        sync_player_inventory_hud(net, &self.gameplay, connection_id);
                         // Resolve owning actor `ObjectId` (in case `rw_id` is the inventory subobject).
                         let owner_actor_oid = if self.gameplay.dino_stubs.contains_key(&rw_id) {
                             Some(rw_id)
@@ -5789,6 +5801,7 @@ impl BootedServer {
                                 echo_slot = echo_slot.or(Some(0));
                             }
                         }
+                        sync_player_inventory_hud(net, &self.gameplay, connection_id);
                         if let Some(slot) = echo_slot {
                             let (m1, m2) = split_item_id(moved_id);
                             let _ = net.udp.net.send_net_add_item_to_slot(
@@ -5851,7 +5864,7 @@ impl BootedServer {
                             world_time,
                         );
                     }
-                    let _ = net;
+                    sync_player_inventory_hud(net, &self.gameplay, connection_id);
                     self.send_full_inventory_snapshot(connection_id, NetworkGuid::INVALID, false, false);
                     self.send_full_inventory_snapshot(connection_id, inventory_guid, false, false);
                 }
@@ -5903,7 +5916,7 @@ impl BootedServer {
                             world_time,
                         );
                     }
-                    let _ = net;
+                    sync_player_inventory_hud(net, &self.gameplay, connection_id);
                     self.send_full_inventory_snapshot(connection_id, NetworkGuid::INVALID, false, false);
                     self.send_full_inventory_snapshot(connection_id, inventory_guid, false, false);
                 }

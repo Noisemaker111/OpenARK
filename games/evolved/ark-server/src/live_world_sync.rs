@@ -23,6 +23,8 @@
 //!    the existing objects (new objects are spawned fresh).
 
 mod death_cache;
+mod inventory_links;
+pub use inventory_links::saved_inventory_actor_key;
 pub(crate) use death_cache::deposit_death_cache;
 mod structure_state;
 pub(crate) use structure_state::saved_pin;
@@ -3033,6 +3035,7 @@ fn flush_inventory(
     report: &mut FlushReport,
 ) {
     let current = InventoryBaseline::capture(inv);
+    let links = inventory_links::Changes::departures(live, baseline, &current);
     // Removed / changed / new items. An item that vanished from THIS
     // inventory but is still live in another (player/container/dino) was
     // transferred, not consumed: never destroy it here — the target
@@ -3083,6 +3086,9 @@ fn flush_inventory(
             }
             None => {}
         }
+    }
+    if let Some(owner) = inv_oid {
+        links.apply(world, live, owner, inv, baseline);
     }
 }
 

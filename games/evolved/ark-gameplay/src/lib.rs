@@ -242,6 +242,7 @@ pub struct ServerRules {
     pub crop_decay_speed_multiplier: f32,
     /// `AShooterGameMode::bAllowAnyoneBabyImprintCuddle` (+0x21f5)
     pub allow_anyone_baby_imprint_cuddle: bool,
+    pub allow_flyer_speed_leveling: bool,
     /// `APrimalWorldSettings::bAllowRidingFliers` (+0x1049), ctor default `true`.
     pub allow_riding_fliers: bool,
     /// `AShooterGameMode::bDisableDinoRiding` (+0x23ba), native default `false`
@@ -393,6 +394,7 @@ impl Default for ServerRules {
             crop_growth_speed_multiplier: 1.0,
             crop_decay_speed_multiplier: 1.0,
             allow_anyone_baby_imprint_cuddle: false,
+            allow_flyer_speed_leveling: false,
             allow_riding_fliers: true,
             disable_dino_riding: false,
             game_state_config: GameStateConfig::default(),

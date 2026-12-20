@@ -313,6 +313,19 @@ fn isolated_clone_cold_rejoin() {
         };
         let owner = w.objects().resolve_save_index(index).unwrap();
         assert_eq!(w.objects().full_name(owner, w.names()).unwrap(), var("OWNER"));
+        let mut holders = Vec::new();
+        for inv in w.objects().iter_ids().filter(|&id| w.objects().is_active(id)) {
+            for prop in ["InventoryItems", "EquippedItems"] {
+                for r in w.objects().get_obj_ref_array(inv, w.names(), prop).unwrap_or_default() {
+                    if let ark_world::SavedObjRef::Index(i) = r
+                        && w.objects().resolve_save_index(i) == Some(item)
+                    {
+                        holders.push((inv, prop));
+                    }
+                }
+            }
+        }
+        assert_eq!(holders, [(owner, "InventoryItems")], "saved inventory membership");
         assert_eq!(
             w.objects().get_u32(item, w.names(), "ItemQuantity"),
             Some(qty),
@@ -384,7 +397,6 @@ fn isolated_clone_cold_rejoin() {
     .unwrap();
     assert_eq!(change.source_remaining_qty, 0);
     assert_eq!(change.added[0].id, moved.id);
-    live.inventories.get_mut(&7).unwrap().inv.items = s.gameplay.players[&7].inventory.items.clone();
     super::flush(&mut s.world, &mut s.gameplay, &mut live);
     let before = files(&dir.0);
     let locked = deny_replace(&out);
@@ -473,7 +485,6 @@ fn legacy_deposit_and_new_stack_each_have_one_owner_after_repeated_save() {
     .unwrap();
     assert_eq!(moved.added[0].id, 710);
     s.gameplay.players.get_mut(&7).unwrap().inventory.items.push(stack(711));
-    live.inventories.get_mut(&7).unwrap().inv.items = s.gameplay.players[&7].inventory.items.clone();
     for _ in 0..2 {
         super::flush(&mut s.world, &mut s.gameplay, &mut live);
         assert_eq!(s.execute_rcon_command("SaveWorld").0, "World Saved");

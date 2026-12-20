@@ -5066,6 +5066,41 @@ impl NetworkRuntime {
         state
     }
 
+    // UPrimalCharacterStatusComponent::UpdateInventoryWeight. Tame inventory
+    // blueprints use the owner's stat. A saved override takes precedence.
+    fn sync_dino_inventory_weight(
+        &mut self,
+        world: &World,
+        id: ObjectId,
+        guid: NetworkGuid,
+        found_status: Option<&(ObjectId, String, String)>,
+        state: &DinoWireState,
+    ) {
+        let Some(status) = state.status.as_ref() else { return };
+        let Some(&inv) = self.world_to_inv_guid.get(&id) else { return };
+        let Some(&owner) = self.inv_guid_to_world.get(&inv) else { return };
+        let store = world.objects();
+        let names = world.names();
+        let use_status = store.get_bool(owner, names, "bMaxInventoryWeightUseCharacterStatus").unwrap_or_else(|| {
+            state.is_tamed && store.class_of(owner).is_some_and(|class|
+                names.resolve(class).starts_with("DinoTamedInventoryComponent_"))
+        });
+        if !use_status { return; }
+        let weight = if status.infinite_weight {
+            999_999.0
+        } else {
+            let minimum = found_status.and_then(|(sid, _, _)| store.get_f32(*sid, names, "MinInventoryWeight"))
+                .unwrap_or(0.5);
+            let growth = if store.get_bool(id, names, "bIsBaby") == Some(true) {
+                store.get_f32(id, names, "BabyAge").unwrap_or(0.0)
+            } else {
+                1.0
+            };
+            (status.max_values[ark_gameplay::status::Stat::Weight.index()] * growth).max(minimum)
+        };
+        self.udp.net.set_subobject_property(guid, inv, "MaxInventoryWeight", PropValue::Float(weight));
+    }
+
     /// Ensures `guid` carries its `PrimalCharacterStatusComponent` subobject and hydrates
     /// it from the live `CharacterStatus`. Called for every synced dino on spawn and on
     /// every update pass. Wild creatures send their level. Global arrays
@@ -6014,6 +6049,7 @@ impl NetworkRuntime {
                     found_status.as_ref(),
                     &state,
                 );
+                self.sync_dino_inventory_weight(world, id, guid, found_status.as_ref(), &state);
                 continue;
             }
             if cls_name.is_empty() {
@@ -6135,6 +6171,7 @@ impl NetworkRuntime {
                         self.world_to_inv_guid.insert(id, inv_guid);
                         self.world_to_inv_guid.insert(inv_obj_id, inv_guid);
                         self.inv_guid_to_world.insert(inv_guid, inv_obj_id);
+                        self.sync_dino_inventory_weight(world, id, guid, found_status.as_ref(), &state);
                     }
                 }
                 self.world_to_net_guid.insert(id, guid);
@@ -6577,6 +6614,7 @@ impl NetworkRuntime {
             found_status.as_ref(),
             &wire_state,
         );
+        self.sync_dino_inventory_weight(world, id, guid, found_status.as_ref(), &wire_state);
         let cids: Vec<u32> = self.player_guids.keys().copied().collect();
         for cid in cids {
             let _ = self.udp.net.replicate_actor_for_client(cid, guid, now_secs);
@@ -10247,6 +10285,16 @@ mod tests {
             },
         );
 
+        use ark_gameplay::status::{CharacterStatus, Stat, StatusSpeciesDefaults, StatMultipliers, STAT_COUNT};
+        let mut status = CharacterStatus::new(StatusSpeciesDefaults::rex(), [0; STAT_COUNT], true,
+            &StatMultipliers::official_defaults());
+        status.max_values[Stat::Weight.index()] = 82.0;
+        gp.statuses.insert(dodo_id, status);
+        let name = world.names_mut().intern("bMaxInventoryWeightUseCharacterStatus");
+        let ty = world.names_mut().intern("BoolProperty");
+        world.objects_mut().set_property(_dodo_inv, ue_archive::tagged::Property {
+            name, ty, size: 0, index: 0, tag: ue_archive::tagged::Tag::Bool(1), value: Vec::new(),
+        });
         let replicated_count = srv.sync_nearby_world_actors(&world, &gp);
         assert_eq!(replicated_count, 2);
 
@@ -10299,15 +10347,32 @@ mod tests {
         );
 
         // Update path: a later stub team below the band re-normalizes too.
+        let weight = |srv:&NetworkRuntime| sub_prop(srv,dodo_guid,"PrimalInventoryComponent","MaxInventoryWeight");
+        assert_eq!(weight(&srv), Some(PropValue::Float(82.0)));
+        world.set_prop_f32(dodo_id, "BabyAge", 0.25);
+        gp.statuses.get_mut(&dodo_id).unwrap().max_values[Stat::Weight.index()] = 96.0;
         if let Some(stub) = gp.dino_stubs.get_mut(&dodo_id) {
             stub.team = ark_ai::perception::TargetingTeam::Tribe(9);
         }
         let _ = srv.sync_nearby_world_actors(&world, &gp);
+        assert_eq!(weight(&srv), Some(PropValue::Float(96.0)));
         let actor = srv.udp.net.actors.get(&dodo_guid).unwrap();
         assert_eq!(
             dodo_layout.get_by_name(&actor.properties, "TargetingTeam"),
             Some(&PropValue::Int32(50_009))
         );
+        let baby = world.names_mut().intern("bIsBaby");
+        world.objects_mut().set_property(dodo_id, ue_archive::tagged::Property {
+            name: baby, ty, size: 0, index: 0, tag: ue_archive::tagged::Tag::Bool(1), value: Vec::new(),
+        });
+        let _ = srv.sync_nearby_world_actors(&world, &gp);
+        assert_eq!(weight(&srv), Some(PropValue::Float(24.0)));
+        world.objects_mut().set_property(_dodo_inv, ue_archive::tagged::Property {
+            name, ty, size: 0, index: 0, tag: ue_archive::tagged::Tag::Bool(0), value: Vec::new(),
+        });
+        gp.statuses.get_mut(&dodo_id).unwrap().infinite_weight = true;
+        let _ = srv.sync_nearby_world_actors(&world, &gp);
+        assert_eq!(weight(&srv), Some(PropValue::Float(24.0)));
 
         srv.a2s.stop();
     }

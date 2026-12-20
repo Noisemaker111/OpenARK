@@ -317,5 +317,10 @@ fn real_cooked_content_resolves_when_present() {
         let facts = world.species("Rex_Character_BP_C").expect("cooked Rex species facts");
         assert!(facts.max_status_values[0] > 0.0, "Rex base health={}", facts.max_status_values[0]);
         assert!(facts.status_component_class.is_some(), "Rex status component class resolved");
+        // Generic DinoCharacterStatusComponent_BP sets melee TamingMaxStatMultipliers[8]=0.4
+        // and CanLevelUpValue slots as ByteProperty entries (measured on the Steam assets).
+        assert_eq!(facts.taming_multipliers[8], Some(0.4), "generic melee taming multiplier");
+        assert_eq!(facts.can_level_up_value[0], Some(true), "generic health levelable");
+        assert_eq!(facts.can_level_up_value[9], Some(true), "generic speed levelable (flyer child clears it)");
     }
 }

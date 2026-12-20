@@ -79,6 +79,8 @@ pub struct WorldPackageFacts {
     pub status_object_name: Option<String>,
     pub prevent_tamed_stat_replication: Option<bool>,
     pub taming_additions: [Option<f32>; 12],
+    pub taming_multipliers: [Option<f32>; 12],
+    pub can_level_up_value: [Option<bool>; 12],
     pub max_status_slots: [Option<f32>; 12],
     pub wild_per_level_slots: [Option<f32>; 12],
     pub tamed_per_level_slots: [Option<f32>; 12],
@@ -131,6 +133,8 @@ pub struct SpeciesCdoFacts {
     pub supports_passenger_seats: bool,
     pub prevent_tamed_stat_replication: bool,
     pub taming_additions: [Option<f32>; 12],
+    pub taming_multipliers: [Option<f32>; 12],
+    pub can_level_up_value: [Option<bool>; 12],
     pub is_water_dino: bool,
     pub is_flyer_dino: bool,
     pub is_amphibious: bool,
@@ -203,6 +207,8 @@ impl SpeciesCdoFacts {
             supports_passenger_seats: false,
             prevent_tamed_stat_replication: false,
             taming_additions: [None; 12],
+            taming_multipliers: [None; 12],
+            can_level_up_value: [None; 12],
             is_water_dino: false,
             is_flyer_dino: false,
             is_amphibious: false,
@@ -388,6 +394,8 @@ fn apply_status_props(pkg: &Package, props: &Props, facts: &mut WorldPackageFact
         facts.prevent_tamed_stat_replication = prop_bool(p);
     }
     overlay_fixed_f32_slots(pkg, props, "TamingMaxStatAdditions", &mut facts.taming_additions);
+    overlay_fixed_f32_slots(pkg, props, "TamingMaxStatMultipliers", &mut facts.taming_multipliers);
+    overlay_fixed_bool_slots(pkg, props, "CanLevelUpValue", &mut facts.can_level_up_value);
     overlay_fixed_f32_slots(pkg, props, "MaxStatusValues", &mut facts.max_status_slots);
     overlay_fixed_f32_slots(pkg, props, "AmountMaxGainedPerLevelUpValue", &mut facts.wild_per_level_slots);
     overlay_fixed_f32_slots(pkg, props, "AmountMaxGainedPerLevelUpValueTamed", &mut facts.tamed_per_level_slots);
@@ -619,6 +627,58 @@ fn overlay_slots(dst: &mut [Option<f32>; 12], src: &[Option<f32>; 12]) {
     }
 }
 
+fn overlay_bool_slots(dst: &mut [Option<bool>; 12], src: &[Option<bool>; 12]) {
+    for (d, s) in dst.iter_mut().zip(src.iter()) {
+        if s.is_some() {
+            *d = *s;
+        }
+    }
+}
+
+/// Fixed-size bool[12] slots (`CanLevelUpValue` and friends): cooked CDOs serialize a
+/// static bool array as one tagged property per overridden slot — a `ByteProperty`
+/// (0/1) on `DinoCharacterStatusComponent_BP` and its FlyerRide child — a single
+/// scalar at index 0 when only slot 0 is overridden, or a plain `ArrayProperty`.
+/// Mirrors [`overlay_fixed_f32_slots`] for the f32 arrays.
+fn overlay_fixed_bool_slots(
+    pkg: &Package,
+    props: &Props,
+    name: &str,
+    out: &mut [Option<bool>; 12],
+) {
+    use ark_package::props::Value as PkgValue;
+    let decode = |v: &PkgValue| -> Option<bool> {
+        match v {
+            PkgValue::Bool => Some(true),
+            PkgValue::BoolItem(b) => Some(*b != 0),
+            PkgValue::Byte(b) => Some(*b != 0),
+            _ => None,
+        }
+    };
+    for p in &props.props {
+        if !prop_name_is(pkg, p, name) {
+            continue;
+        }
+        match &p.value {
+            PkgValue::Array(items) => {
+                for (i, item) in items.iter().take(out.len()).enumerate() {
+                    if let Some(v) = decode(item) {
+                        out[i] = Some(v);
+                    }
+                }
+            }
+            _ => {
+                // `prop_bool` first: a `Value::Bool` slot carries its bit in the tag.
+                if (0..out.len() as i32).contains(&p.index)
+                    && let Some(v) = prop_bool(p).or_else(|| decode(&p.value))
+                {
+                    out[p.index as usize] = Some(v);
+                }
+            }
+        }
+    }
+}
+
 fn slots_to_array(slots: [Option<f32>; 12]) -> [f32; 12] {
     slots.map(|v| v.unwrap_or(0.0))
 }
@@ -671,6 +731,8 @@ where
     let mut tamed_slots = [None; 12];
     let mut tamed_base_health_mult: Option<f32> = None;
     let mut taming_additions = [None; 12];
+    let mut taming_multipliers = [None; 12];
+    let mut can_level_up_value = [None; 12];
     let mut prevent_tamed_stat_replication = false;
     // Base values from the referenced status component package's own chain.
     if let Some((pkg_path, status_class)) = &status_component_class
@@ -686,6 +748,8 @@ where
         ) {
             for (_, f) in status_chain.iter().rev() {
                 overlay_slots(&mut taming_additions, &f.taming_additions);
+                overlay_slots(&mut taming_multipliers, &f.taming_multipliers);
+                overlay_bool_slots(&mut can_level_up_value, &f.can_level_up_value);
                 if let Some(prevent) = f.prevent_tamed_stat_replication {
                     prevent_tamed_stat_replication = prevent;
                 }
@@ -699,6 +763,8 @@ where
     // Per-Blueprint status-subobject overrides from the dino chain win over the base.
     for (_, f) in chain.iter().rev() {
         overlay_slots(&mut taming_additions, &f.taming_additions);
+        overlay_slots(&mut taming_multipliers, &f.taming_multipliers);
+        overlay_bool_slots(&mut can_level_up_value, &f.can_level_up_value);
         if let Some(prevent) = f.prevent_tamed_stat_replication {
             prevent_tamed_stat_replication = prevent;
         }
@@ -718,6 +784,8 @@ where
         can_be_torpid: first_bool(&|f| f.b_can_be_torpid).unwrap_or(true),
         prevent_tamed_stat_replication,
         taming_additions,
+        taming_multipliers,
+        can_level_up_value,
         is_water_dino,
         is_flyer_dino: first_bool(&|f| f.b_is_flyer_dino).unwrap_or(false),
         is_amphibious: first_bool(&|f| f.b_is_amphibious).unwrap_or(b_can_swim && !is_water_dino),
@@ -787,6 +855,8 @@ where
     let mut facts = SpeciesCdoFacts::default_for(class_name);
     for (_, f) in chain.iter().rev() {
         overlay_slots(&mut facts.taming_additions, &f.taming_additions);
+        overlay_slots(&mut facts.taming_multipliers, &f.taming_multipliers);
+        overlay_bool_slots(&mut facts.can_level_up_value, &f.can_level_up_value);
     }
     facts.prevent_tamed_stat_replication = chain.iter()
         .find_map(|(_, f)| f.prevent_tamed_stat_replication).unwrap_or(false);
@@ -917,6 +987,12 @@ pub fn species_defaults_from_cdo(facts: &SpeciesCdoFacts) -> StatusSpeciesDefaul
     for i in 0..12 {
         if let Some(add) = facts.taming_additions[i].filter(|v| v.is_finite()) {
             defaults.taming_max_stat_additions[i] = add;
+        }
+        if let Some(mul) = facts.taming_multipliers[i].filter(|v| v.is_finite()) {
+            defaults.taming_max_stat_multipliers[i] = mul;
+        }
+        if let Some(can) = facts.can_level_up_value[i] {
+            defaults.can_level_up[i] = can;
         }
         if facts.max_status_values[i].is_finite() && facts.max_status_values[i] != 0.0 {
             defaults.base_max_values[i] = facts.max_status_values[i];
@@ -1350,6 +1426,74 @@ mod tests {
         assert_eq!(facts.tamed_per_level[0], 0.2);
         assert_eq!(facts.tamed_base_health_mult, 0.9);
         assert_eq!(facts.status_object_name.as_deref(), Some("MyCharacterStatusComponent"));
+    }
+
+    #[test]
+    fn taming_multipliers_and_can_level_up_overlay_the_status_chain() {
+        // Mirrors the cooked DinoCharacterStatusComponent_BP chain measured on the
+        // Steam assets: the generic BP sets TamingMaxStatMultipliers[8]=0.4 and
+        // CanLevelUpValue[9]=true; its FlyerRide child clears speed [9]; the Ptero
+        // species BP adds TamingMaxStatMultipliers[4]=0.15 (food).
+        let bool_slots = |pairs: &[(usize, bool)]| {
+            let mut out = [None; 12];
+            for &(i, v) in pairs {
+                out[i] = Some(v);
+            }
+            out
+        };
+        let table: HashMap<&str, WorldPackageFacts> = [
+            (
+                "ptero_character_bp",
+                WorldPackageFacts {
+                    b_is_flyer_dino: Some(true),
+                    status_component_class: Some((
+                        "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Ptero".to_string(),
+                        "DinoCharacterStatusComponent_BP_Ptero_C".to_string(),
+                    )),
+                    parent_stem: Some("primaldinocharacter".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+            (
+                "dinocharacterstatuscomponent_bp_ptero",
+                WorldPackageFacts {
+                    taming_multipliers: slots(&[(4, 0.15)]),
+                    max_status_slots: slots(&[(0, 210.0), (4, 1200.0)]),
+                    parent_stem: Some("dinocharacterstatuscomponent_bp_flyerride".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+            (
+                "dinocharacterstatuscomponent_bp_flyerride",
+                WorldPackageFacts {
+                    can_level_up_value: bool_slots(&[(9, false)]),
+                    parent_stem: Some("dinocharacterstatuscomponent_bp".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+            (
+                "dinocharacterstatuscomponent_bp",
+                WorldPackageFacts {
+                    taming_multipliers: slots(&[(8, 0.4)]),
+                    can_level_up_value: bool_slots(&[(0, true), (9, true)]),
+                    parent_stem: Some("dinocharacterstatuscomponent".to_string()),
+                    ..WorldPackageFacts::default()
+                },
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let mut read = |stem: &str, _v: Option<&str>| table.get(stem).cloned();
+        let facts = resolve_species_with("Ptero_Character_BP_C", None, &mut read).expect("resolvable");
+        assert_eq!(facts.taming_multipliers[4], Some(0.15), "species food multiplier survives");
+        assert_eq!(facts.taming_multipliers[8], Some(0.4), "generic melee multiplier survives");
+        assert_eq!(facts.can_level_up_value[9], Some(false), "flyer child clears speed");
+        assert_eq!(facts.can_level_up_value[0], Some(true), "generic health slot survives");
+        let defaults = species_defaults_from_cdo(&facts);
+        assert_eq!(defaults.taming_max_stat_multipliers[4], 0.15);
+        assert_eq!(defaults.taming_max_stat_multipliers[8], 0.4);
+        assert!(!defaults.can_level_up[Stat::SpeedMultiplier.index()]);
+        assert!(defaults.can_level_up[Stat::Health.index()]);
     }
 
     #[test]

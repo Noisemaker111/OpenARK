@@ -197,6 +197,17 @@ function structureRows(groups:Map<string,Actor[]>) {
   return rows.join("\n");
 }
 
+function compareField(stock:Actor, rust:Actor, a:Fields, b:Fields, field:string) {
+  const x=a[field], y=b[field];
+  // A non-null object reference is session-local. Only self references
+  // are independently attributable here. Even equal GUIDs can be unrelated.
+  const unresolved = (v:unknown,owner:Actor) => typeof v === "string" &&
+    /^(guid:[1-9]\d*$)|NetworkGuid\(/.test(v) && v !== "guid:"+owner.guid;
+  return !Object.hasOwn(b,field) ? "stockOnly" : !Object.hasOwn(a,field) ? "rustOnly" :
+    unresolved(x,stock) || unresolved(y,rust) ? "unresolved" :
+    isDeepStrictEqual(x,y) || x === "guid:"+stock.guid && y === "guid:"+rust.guid ? "equal" : "changed";
+}
+
 function compareActor(stock:Actor, rust:Actor) {
   const changes:{field:string; kind:string; stock?:unknown; rust?:unknown}[] = [];
   const ambiguousComponents:string[] = [];
@@ -204,13 +215,7 @@ function compareActor(stock:Actor, rust:Actor) {
   function compare(a:Fields,b:Fields,prefix:string) {
     for (const field of new Set([...Object.keys(a),...Object.keys(b)])) {
       const x = a[field], y = b[field];
-      // A non-null object reference is session-local. Only self references
-      // are independently attributable here. Even equal GUIDs can be unrelated.
-      const unresolved = (v:unknown,owner:Actor) => typeof v === "string" &&
-        /^(guid:[1-9]\d*$)|NetworkGuid\(/.test(v) && v !== "guid:"+owner.guid;
-      const kind = !Object.hasOwn(b,field) ? "stockOnly" : !Object.hasOwn(a,field) ? "rustOnly" :
-        unresolved(x,stock) || unresolved(y,rust) ? "unresolved" :
-        isDeepStrictEqual(x,y) || x === "guid:"+stock.guid && y === "guid:"+rust.guid ? "equal" : "changed";
+      const kind = compareField(stock,rust,a,b,field);
       if (kind === "equal") equal++;
       else changes.push({field:prefix+field,kind,stock:x,rust:y});
     }
@@ -289,6 +294,55 @@ function controllerReferences(pairs:({key:string}&ReturnType<typeof compareActor
   return counts;
 }
 
+// Dynamically created subobjects (a tame's DinoTamedInventoryComponent_*_C_0,
+// made by NewObject at tame time) carry a trailing _<digits> instance suffix on
+// one side only; stock-compare.ts already aliases name == class + "_<digits>"
+// for them. Preserve the raw exact-name comparison above and independently
+// prove destination identity for the differently named remainder: same paired
+// owner, exactly one candidate per side after stripping one trailing
+// _<digits>, and identical $class. Only then compare that pair's fields, with
+// the same self-reference rule as compareActor. Missing, wrong-class,
+// duplicate and wrong-owner counterparts stay counted, never aliased.
+function componentIdentity(pairs:({key:string}&ReturnType<typeof compareActor>)[]) {
+  const report={aliased:0,exactName:0,wrongClass:0,ambiguous:0,unpairedStock:0,unpairedRust:0,
+    fields:Object.create(null) as Record<string,{equal:number;changed:number;stockOnly:number;rustOnly:number;unresolved:number}>,
+    samples:[] as {key:string;stockName:string;rustName:string;class:string}[]};
+  const base=(name:string)=>name.replace(/_\d+$/,"");
+  const group=(comps:Component[])=>{
+    const held=new Map<string,Component[]>();
+    for(const c of comps) held.set(base(c.name),[...held.get(base(c.name))??[],c]);
+    return held;
+  };
+  for(const p of pairs) {
+    // Exact-name pairs with one candidate per side are already compared raw.
+    const stock=[...p.stock.components], rust=[...p.rust.components];
+    for(const name of new Set(stock.map(c=>c.name))) {
+      const a=stock.filter(c=>c.name===name), b=rust.filter(c=>c.name===name);
+      if(a.length!==1||b.length!==1) continue;
+      report.exactName++;
+      stock.splice(stock.indexOf(a[0]),1); rust.splice(rust.indexOf(b[0]),1);
+    }
+    const left=group(stock), right=group(rust);
+    for(const key of new Set([...left.keys(),...right.keys()])) {
+      const a=left.get(key)??[], b=right.get(key)??[];
+      if(!a.length){report.unpairedRust+=b.length;continue;}
+      if(!b.length){report.unpairedStock+=a.length;continue;}
+      if(a.length>1||b.length>1){report.ambiguous++;continue;}
+      const cls=a[0].fields.$class;
+      if(typeof cls!=="string"||cls!==b[0].fields.$class){report.wrongClass++;continue;}
+      // Two differently numbered instances could be distinct components.
+      if (key!==cls || (a[0].name!==cls && b[0].name!==cls)) {report.ambiguous++;continue;}
+      report.aliased++;
+      if(report.samples.length<32) report.samples.push({key:p.key,stockName:a[0].name,rustName:b[0].name,class:cls});
+      for(const field of new Set([...Object.keys(a[0].fields),...Object.keys(b[0].fields)])) {
+        const row=report.fields[field]??={equal:0,changed:0,stockOnly:0,rustOnly:0,unresolved:0};
+        row[compareField(p.stock,p.rust,a[0].fields,b[0].fields,field)]++;
+      }
+    }
+  }
+  return report;
+}
+
 // Both sides may omit a default. Only compare numbers actually transmitted.
 function dinoObservations(pairs:{key:string;stock:Actor;rust:Actor}[]) {
   const dinos = pairs.filter(p=>p.key.startsWith("dino:"));
@@ -352,6 +406,7 @@ export function compareWorld(ref:ReturnType<typeof worldReference>, output:strin
     dinoObservations:dinoObservations(pairs),
     referenceTargets:referenceTargets(pairs,stock.actors,rust.actors),
     controllerReferences:controllerReferences(pairs,stock,rust),
+    componentIdentity:componentIdentity(pairs),
     structureSites:compareStructureSites(structureRows(a.keyed),structureRows(b.keyed))};
 }
 
@@ -372,6 +427,7 @@ export async function offlineWorld(args:string[], onReport?: (file:string) => vo
   console.log("Structure links",result.structureSites.slots);
   console.log("Changed structure IDs",result.structureSites.idChanges,"Reference targets",result.referenceTargets);
   console.log("Creature controller references (wire shape only)",result.controllerReferences);
+  console.log("Differently named subobject identity (independent audit)",result.componentIdentity);
   console.log("Unclaimed structure IDs in paired slots",result.structureSites.unclaimedIds);
   console.log("Paired creature observations",result.dinoObservations);
   console.log(result.scope);

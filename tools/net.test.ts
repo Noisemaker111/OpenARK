@@ -4,12 +4,37 @@ import { resolve } from "node:path";
 import { testmapLineScript } from "../ark-render/tools/vps/testmap.ts";
 import {recordingJoin,recordingLease,verifyProbe} from "./net.ts";
 import {fixtureInputs} from "./net-fixture.ts";
-import {roundTrip,transferRoute} from "./net-transfer.ts";
+import {openedStructure,requireStack,roundTrip,stackOwner,transferRoute,transferStack} from "./net-transfer.ts";
 import { keptRecording, layoutOf, NET_LAYOUT_DONE, NET_LAYOUT_REQ, NET_LAYOUT_TXT, NET_RECORD_BIN, NET_RECORD_DONE, NET_RECORD_REQ, NET_RECORD_STOP, placeScript, RECORDING_LINE, testmapAccess } from "./net.ts";
 
 const read = (p: string) => readFileSync(resolve(import.meta.dir, "..", p), "utf8");
 
 describe("openark net", () => {
+  test("remote inventory requests must identify one saved structure across channel changes",()=>{
+    const key=(sid:number)=>String(sid).padStart(32,"0")+"-61620030";
+    const row=(sid:number,guid:number)=>JSON.stringify({dir:"event",kind:"remote_inventory",detail:"structure="+key(sid)+" inventory="+guid});
+    const access=JSON.stringify({dir:"in",kind:"rpc",name:"ShooterPlayerController::ServerMultiUse"});
+    const opened=(rows:string)=>openedStructure([row(3,4),access,rows].join("\n"),"ab");
+    expect(opened(row(42,11)+"\n"+row(42,20))).toBe(key(42));
+    expect(()=>opened(row(42,11)+"\n"+row(43,11))).toThrow("ambiguous");
+    expect(()=>opened(row(0,11))).toThrow("Invalid");
+    expect(()=>opened("")).toThrow("Missing");
+    expect(()=>openedStructure(access+"\n"+row(42,11),"other")).toThrow("Invalid");
+  });
+  test("a restart must return the same stack once in the intended inventory",()=>{
+    const header="remote: Box_C actor=Box_C_3 comp=Inventory\n";
+    const row="remote id=5:2 qty=3 name=stone class=Stone_C";
+    const parse=(list:string)=>stackOwner(header+list,"Box_C","5:2");
+    const before=parse(row);
+    expect(()=>requireStack(parse(row),before,"on rejoin")).not.toThrow();
+    for (const bad of [{actor:"Box_C_4"},{owner:"own"},{quantity:2}])
+      expect(()=>requireStack({...before,...bad},before,"on rejoin")).toThrow("on rejoin");
+    expect(()=>parse(row+"\n"+row.replace("remote","own"))).toThrow("ambiguous");
+    expect(()=>parse(row.replace("5:2","5:3"))).toThrow("Missing");
+    const plan=transferRoute(JSON.stringify({actor:"Box_C",item:"5:2",stop:[0,0],aim:[0,0,0],speed:100,eyeHeight:50}));
+    expect(()=>transferStack(plan,()=>header+row,before,"withdraw")).toThrow("after withdraw");
+    expect(()=>transferStack(plan,()=>{throw Error("unexpected action")},before,"deposit")).toThrow("before deposit");
+  });
   test("a full stack must change owners on the same container before it can come back",()=>{
     const route={actor:"Box_C",item:"5:2",stop:[200,0],aim:[300,0,50],speed:200,eyeHeight:60};
     const plan=transferRoute(JSON.stringify(route));

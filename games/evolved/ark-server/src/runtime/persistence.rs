@@ -42,6 +42,11 @@ fn flush(world: &mut World, gameplay: &mut GameplayWorld, live: &mut LiveDispatc
     // The standalone live exporter writes minimal tribes immediately. Here
     // the complete tribe containers join the same batch as their profiles.
     live.tribe_save_dir = None;
+    // A disconnect can be saved before the next HUD update. Take both
+    // halves of a transfer from the same authoritative simulation state.
+    for &cid in gameplay.players.keys() {
+        super::mirror_player_inventory(live, gameplay, cid);
+    }
     for (&cid, player) in &mut gameplay.players {
         crate::live_world_sync::deposit_death_cache(world, live, cid, player);
         // The previous save can have created an item before the dispatcher

@@ -1228,6 +1228,7 @@ impl CharacterMovement {
         }
 
         let depth = self.immersion_depth(world);
+        // DEAD-END: exiting only outside the water volume raised Island resets from 21 to 33 and the surface plunge from 490 to 1003 cm/s.
         // A step split precisely at the waterline retains the mode of the
         // crossing. Otherwise the remaining fraction exits and re-enters.
         if depth < self.config.water_submerged_depth_threshold && !self.config.enable_swimming_outside_of_water {
