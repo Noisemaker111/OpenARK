@@ -35,10 +35,13 @@
 use ark_ai::math::Vec3 as AiVec3;
 use ark_handover::parity_probe::{DINO_FLAG_FLYER, META_FLAGS_PREFIX, META_SPEED_PREFIX};
 use ark_movement::component::CharacterMovement;
-use ark_movement::config::MovementConfig;
+use ark_movement::config::{MovementConfig, NetworkConfig};
 use ark_movement::math::{Rotator, Vec3 as MoveVec3};
-use ark_movement::server_move::{ReconcileOutcome, ServerMoveInput, ServerPredictionData};
-use ark_movement::types::{CapsuleShape, MovementMode};
+use ark_movement::server_move::{
+    ReconcileOutcome, ServerMoveInput, ServerPredictionData, process_client_timestamp, verify_client_timestamp,
+};
+use ark_movement::types::{CapsuleShape, CompressedFlags, MovementInput, MovementMode};
+use ark_movement::CollisionQuery;
 use ark_world::World;
 use ark_world::store::ObjectId;
 
@@ -111,6 +114,59 @@ pub fn unpack_rotation_view(view: u32, client_roll: u8) -> Rotator {
     let mut rot = Rotator::from_packed_view(view);
     rot.roll = client_roll as f32 * (360.0 / 256.0);
     rot
+}
+
+#[allow(clippy::too_many_arguments)]
+fn simulate_rotation_only(
+    movement: &mut CharacterMovement,
+    prediction: &mut ServerPredictionData,
+    timestamp: f32,
+    rotation: Rotator,
+    server_now: f64,
+    world_time: f64,
+    config: &NetworkConfig,
+    scene: &impl CollisionQuery,
+) -> bool {
+    // ServerMoveOnlyRotation_Implementation verifies before updating either
+    // clock. A failed timestamp check returns without queuing a correction.
+    if !timestamp.is_finite()
+        || !verify_client_timestamp(timestamp, prediction, config)
+        || !process_client_timestamp(timestamp, server_now, prediction, config)
+    {
+        return false;
+    }
+    let delta_time = (timestamp - prediction.current_client_timestamp).min(prediction.max_response_time);
+    prediction.current_client_timestamp = timestamp;
+    prediction.server_time_stamp = server_now;
+    if delta_time > 0.0 {
+        movement.move_autonomous(
+            timestamp,
+            delta_time,
+            MovementInput {
+                acceleration: MoveVec3::ZERO,
+                control_rotation: rotation,
+                // The immediate value in the MoveAutonomous call preserves jump and stance flags.
+                compressed_flags: CompressedFlags(CompressedFlags::RESERVED_1),
+            },
+            scene,
+        );
+    }
+    // Stock sends the current component location, base and packed mode to
+    // ServerMoveHandleClientError, which applies its usual reply timing.
+    movement.server_move_handle_client_error(
+        timestamp,
+        delta_time,
+        movement.location,
+        movement.movement_base,
+        movement.movement_mode.pack_network(movement.custom_movement_mode),
+        None,
+        false,
+        world_time,
+        prediction,
+        config,
+        scene,
+    );
+    true
 }
 
 impl GameplayWorld {
@@ -240,47 +296,55 @@ impl GameplayWorld {
         Some(outcome)
     }
 
-    /// Applies one stock rotation-only move (`ServerMoveOnlyRotation`
-    /// semantics) to the currently possessed pawn: the mounted dino
-    /// when `on_mounted_dino`, else the survivor pawn. The caller acks
-    /// the timestamp on the owning CMC channel (stock
-    /// `SendClientMoveResponse`), which is what stops the client from
-    /// getting stuck sending rotation-only moves forever.
-    pub fn apply_rotation_only_move(
+    /// Runs ServerMoveOnlyRotation on the possessed pawn's movement component.
+    pub(crate) fn apply_rotation_only_move(
         &mut self,
         world: &mut World,
+        physics: &PhysicsWorld,
         connection_id: u32,
-        on_mounted_dino: bool,
-        view: u32,
-        client_roll: u8,
-    ) -> bool {
-        let rot = unpack_rotation_view(view, client_roll);
+        timestamp: f32,
+        server_now: f64,
+        rotation: Rotator,
+    ) {
         let Some(player) = self.players.get_mut(&connection_id) else {
-            return false;
+            return;
         };
-        if on_mounted_dino {
-            let Some(dino_id) = player.mounted_dino else {
-                return false;
-            };
-            if let Some(state) = player.mounted_state.as_mut() {
-                state.movement.rotation = rot;
-            }
-            player.movement.rotation = rot;
-            if let Some(loc) = world.objects().location_of(dino_id) {
-                let _ = world
-                    .objects_mut()
-                    .set_location(dino_id, [loc[0], loc[1], loc[2], rot.pitch, rot.yaw, rot.roll]);
-            }
+        let mounted = player.mounted_dino;
+        let (movement, prediction) = if mounted.is_some() {
+            let Some(state) = player.mounted_state.as_mut() else { return };
+            (&mut state.movement, &mut state.prediction)
         } else {
+            player.refresh_movement_speed();
+            (&mut player.movement, &mut player.prediction)
+        };
+        self.foundations.prepare(world, &self.structures, &self.platform_basing);
+        let scene = self.foundations.query(physics, world);
+        if !simulate_rotation_only(
+            movement, prediction, timestamp, rotation, server_now,
+            world.clock().world_time_seconds(), &self.net_move_config, &scene,
+        ) {
+            return;
+        }
+        let loc = movement.location;
+        let rot = movement.rotation;
+        let vel = movement.velocity;
+        let mode = movement.movement_mode;
+        let custom_mode = movement.custom_movement_mode;
+        let pose = [loc.x, loc.y, loc.z, rot.pitch, rot.yaw, rot.roll];
+        if let Some(dino_id) = mounted {
+            player.movement.location = loc;
             player.movement.rotation = rot;
-            let pawn_id = player.world_pawn_id;
-            if let Some(loc) = world.objects().location_of(pawn_id) {
-                let _ = world
-                    .objects_mut()
-                    .set_location(pawn_id, [loc[0], loc[1], loc[2], rot.pitch, rot.yaw, rot.roll]);
+            player.movement.velocity = vel;
+            player.movement.set_movement_mode(mode, custom_mode);
+            world.objects_mut().set_location(dino_id, pose);
+            if let Some(stub) = self.dino_stubs.get_mut(&dino_id) {
+                stub.pos = [loc.x, loc.y, loc.z];
+            }
+            if let Some(ai) = self.active_dinos.get_mut(&dino_id) {
+                ai.pos = AiVec3::new(loc.x, loc.y, loc.z);
             }
         }
-        true
+        world.objects_mut().set_location(player.world_pawn_id, pose);
     }
 
     /// `ServerSetRunning` on the possessed pawn: while mounted it lands
@@ -304,6 +368,40 @@ impl GameplayWorld {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotation_only_simulates_and_rejects_duplicate_timestamps() {
+        let physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+        let capsule = CapsuleShape::default();
+        let mut movement = CharacterMovement::new(
+            MoveVec3::new(0.0, 0.0, capsule.half_height + 2.0),
+            capsule,
+            MovementConfig::default(),
+        );
+        movement.set_movement_mode(MovementMode::Walking, 0);
+        movement.velocity.x = 300.0;
+        let mut prediction = ServerPredictionData::default();
+        let config = NetworkConfig::default();
+        let rotation = Rotator::new(0.0, 90.0, 0.0);
+        assert!(simulate_rotation_only(
+            &mut movement, &mut prediction, 0.05, rotation, 1.0, 0.0, &config, &physics,
+        ));
+        assert_eq!(prediction.current_client_timestamp, 0.05);
+        assert_eq!(movement.rotation, rotation);
+        assert!(movement.location.x > 0.0);
+        assert!(movement.velocity.x < 300.0);
+        assert!(matches!(
+            prediction.pending_adjustment.take(),
+            Some(ark_movement::ClientAdjustment::AckGoodMove { timestamp }) if timestamp == 0.05
+        ));
+        let location = movement.location;
+        assert!(!simulate_rotation_only(
+            &mut movement, &mut prediction, 0.05, Rotator::default(), 1.05, 0.05, &config, &physics,
+        ));
+        assert_eq!(movement.location, location);
+        assert_eq!(movement.rotation, rotation);
+        assert!(prediction.pending_adjustment.is_none());
+    }
 
     #[test]
     fn unpack_rotation_view_matches_stock_scaling() {
