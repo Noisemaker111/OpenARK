@@ -5,6 +5,7 @@
 
 pub mod fast_paths;
 pub mod file_index;
+pub(crate) mod open_cost;
 pub mod keep_assets;
 pub mod keep_world;
 mod gobj_index;
@@ -45,7 +46,7 @@ pub fn install(
             crate::log("loadfix: stream_file disabled by opt_registry (loadfix.stream_file)");
         }
         if plan.install_loadfix_perf_hooks || stream_file::is_active() {
-            file_index::install(plan.install_file_index_prewarm);
+            file_index::install(plan.install_file_index_prewarm, plan.install_loadfix_perf_hooks);
         }
     }
     if plan.install_loadfix_perf_hooks {
