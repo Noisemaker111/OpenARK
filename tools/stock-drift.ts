@@ -7,7 +7,7 @@
 //   unread      the cited names are fields, globals or missing from the decompile
 // A literal can still be correct when Ghidra folded it differently. This is a
 // worklist and a ratchet, not proof either way.
-import {existsSync,readFileSync,readdirSync,statSync,writeFileSync} from "node:fs";
+import {closeSync,existsSync,openSync,readFileSync,readdirSync,rmSync,statSync,writeFileSync} from "node:fs";
 import {join,relative,resolve} from "node:path";
 import type {Row} from "./decompile.ts";
 
@@ -359,22 +359,40 @@ export function portCheckNote(name:string, check:PortCheck, rust:string[]) {
 
 const mark:Record<PortStatus,string>={verified:"[x]","not-needed":"[-]",stale:"[!]",ported:"[~]",missing:"[ ]"};
 
+/** Run `f` holding an exclusive lock beside tools/movement-port.json. A held lock fails fast so the
+ * reviewer reruns; a lock older than a minute was left by a crashed run and is taken over. */
+export function withPortLock<T>(f:()=>T, lock=portFile+".lock"):T {
+  try { closeSync(openSync(lock,"wx")); }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code!=="EEXIST") throw e;
+    if (Date.now()-statSync(lock).mtimeMs<60_000) throw Error(`Another rust-loop port verify is recording right now (${lock}); rerun this command.`);
+    rmSync(lock,{force:true});
+    closeSync(openSync(lock,"wx"));
+  }
+  try { return f(); } finally { rmSync(lock,{force:true}); }
+}
+
 export async function port(args:string[]) {
   const flag=(f:string)=>{ const i=args.indexOf(f); return i>=0?args[i+1]:undefined; };
   if (args[0]==="verify") {
     const name=args[1], by=flag("--by"), notNeeded=flag("--not-needed"), note=flag("--note");
-    const tree=readPortTree();
-    if (!tree) throw Error("No movement tree. Run openark rust-loop port --refresh");
-    const row=tree.rows.find(r=>r.name===name);
-    if (!name || !row) throw Error(`Not in the stock movement tree: ${name}`);
     if (!by) throw Error("Name who compared it line by line: --by <agent or thread>");
-    const rust=rustPorts(tree.rows).get(name)??[];
-    if (!notNeeded && !rust.length) throw Error(`No Rust function's doc comment cites ${name}; port it first or pass --not-needed <reason>`);
-    row.check={by,date:new Date().toISOString().slice(0,10),hash:notNeeded?"":portHash(rust),kind:notNeeded?"not-needed":"port",...(notNeeded||note?{note:notNeeded??note}:{})};
-    writeFileSync(portFile,JSON.stringify(tree,null,1)+"\n");
+    // Several reviewers record checks at once: read, update and write the tree under a lock.
+    const {check,rust}=withPortLock(()=>{
+      const tree=readPortTree();
+      if (!tree) throw Error("No movement tree. Run openark rust-loop port --refresh");
+      const row=tree.rows.find(r=>r.name===name);
+      if (!name || !row) throw Error(`Not in the stock movement tree: ${name}`);
+      const rust=rustPorts(tree.rows).get(name)??[];
+      if (!notNeeded && !rust.length) throw Error(`No Rust function's doc comment cites ${name}; port it first or pass --not-needed <reason>`);
+      const check:PortCheck={by,date:new Date().toISOString().slice(0,10),hash:notNeeded?"":portHash(rust),kind:notNeeded?"not-needed":"port",...(notNeeded||note?{note:notNeeded??note}:{})};
+      row.check=check;
+      writeFileSync(portFile,JSON.stringify(tree,null,1)+"\n");
+      return {check,rust};
+    });
     console.log(`${name} checked against stock by ${by}${rust.length?" | Rust "+rust.map(p=>p.where).join(", "):""}`);
     // Every independent check becomes shared memory for the next agent that opens this function.
-    const shared=portCheckNote(name,row.check,rust.map(p=>p.where));
+    const shared=portCheckNote(name,check,rust.map(p=>p.where));
     const pm=Bun.spawnSync(["portmap","-C",root,"note",name,shared],{stdout:"pipe",stderr:"pipe"});
     console.log(pm.success?`portmap note written: ${shared}`:`portmap note not written (${pm.stderr.toString().trim()||"portmap unavailable"}); run: portmap note ${name} "${shared}"`);
     return 0;

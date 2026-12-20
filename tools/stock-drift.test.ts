@@ -1,8 +1,8 @@
 import {expect,test} from "bun:test";
-import {mkdtempSync,writeFileSync} from "node:fs";
+import {existsSync,mkdtempSync,utimesSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {addresses,calleesOf,citations,codeOnly,isDriftScoped,numbersIn,portCheckNote,portHash,portLines,readPortTree,rustPorts,scanFile,type PortCheck} from "./stock-drift.ts";
+import {addresses,calleesOf,citations,codeOnly,isDriftScoped,numbersIn,portCheckNote,portHash,portLines,readPortTree,rustPorts,scanFile,withPortLock,type PortCheck} from "./stock-drift.ts";
 
 // A two-function decompile: PhysFalling stores 120.0 as raw float bits, as Ghidra prints it.
 function decompile() {
@@ -140,4 +140,23 @@ test("port verify writes the check as a shared portmap note",()=>{
   expect(portCheckNote("UCharacterMovementComponent::CanWalkOffLedges",{by:"reviewer",date:"d",hash:"h",kind:"port"},["modes.rs::can_walk_off_ledges"]))
     .toBe("Checked line by line against stock by reviewer: Rust matches UCharacterMovementComponent::CanWalkOffLedges branch for branch. Rust: modes.rs::can_walk_off_ledges (rust-loop port verify; editing the Rust marks it stale).");
   expect(portCheckNote("X::Y",{by:"r",date:"d",hash:"",kind:"not-needed",note:"client only"},[])).toBe("Not needed on the server: client only. Recorded by r (rust-loop port verify).");
+});
+
+test("parallel port verify runs never overwrite each other",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"port-lock-"));
+  const lock=join(dir,"x.lock");
+  let inside=0, overlap=false;
+  const run=()=>withPortLock(()=>{ inside++; if (inside>1) overlap=true; inside--; return 1; },lock);
+  expect(run()+run()).toBe(2);
+  expect(overlap).toBe(false);
+  expect(existsSync(lock)).toBe(false);
+  // A held lock refuses at once instead of overwriting another reviewer's check.
+  writeFileSync(lock,"");
+  expect(()=>withPortLock(()=>0,lock)).toThrow(/rerun/);
+  // A lock left by a crashed reviewer more than a minute ago is taken over.
+  writeFileSync(lock,"");
+  const old=new Date(Date.now()-120_000);
+  utimesSync(lock,old,old);
+  expect(withPortLock(()=>7,lock)).toBe(7);
+  expect(existsSync(lock)).toBe(false);
 });
