@@ -73,6 +73,8 @@ const MOUNTED_SPEED_HEADROOM: f32 = 1.6;
 impl MountedMoveState {
     pub fn new(location: MoveVec3, rotation: Rotator, base_walk_speed: f32, base_fly_speed: f32, is_flyer: bool) -> Self {
         let mut config = MovementConfig {
+            is_dino: true,
+            dino_has_rider: true,
             max_walk_speed: (base_walk_speed * MOUNTED_SPEED_HEADROOM).max(1.0),
             max_fly_speed: (base_fly_speed * MOUNTED_SPEED_HEADROOM).max(1.0),
             max_swim_speed: (base_walk_speed * MOUNTED_SPEED_HEADROOM).max(1.0),

@@ -237,6 +237,8 @@ pub struct MovementConfig {
     pub prevent_zero_pitch_and_roll_while_falling: bool,
     /// Whether this character is a dino (`PhysFalling` zero-gravity early-out, default `false`).
     pub is_dino: bool,
+    /// `APrimalDinoCharacter::bHasRider`.
+    pub dino_has_rider: bool,
     /// True for awake wild dinos subject to `ResolvePenetrationImpl` stuck-in-floor destruction.
     pub is_awake_wild_dino: bool,
 }
@@ -352,6 +354,7 @@ impl Default for MovementConfig {
             zero_pitch_when_no_acceleration: false,
             prevent_zero_pitch_and_roll_while_falling: false,
             is_dino: false,
+            dino_has_rider: false,
             is_awake_wild_dino: false,
         }
     }
