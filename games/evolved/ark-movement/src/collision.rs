@@ -74,6 +74,11 @@ pub trait CollisionQuery {
         None
     }
 
+    /// Object-type sphere sweep returning the first hit actor's origin if it is a raft.
+    fn sweep_water_jump_raft(&self, _start: Vec3, _end: Vec3, _radius: f32, _object_mask: u32) -> Option<Vec3> {
+        None
+    }
+
     /// Optional `APhysicsVolume` walkable-floor Z override (`UCharacterMovementComponent::IsWalkable`).
     fn physics_volume_walkable_floor_z(&self, _location: Vec3) -> Option<f32> {
         None
