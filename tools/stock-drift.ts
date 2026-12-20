@@ -7,7 +7,7 @@
 //   unread      the cited names are fields, globals or missing from the decompile
 // A literal can still be correct when Ghidra folded it differently. This is a
 // worklist and a ratchet, not proof either way.
-import {closeSync,existsSync,openSync,readFileSync,readdirSync,rmSync,statSync,writeFileSync} from "node:fs";
+import {existsSync,mkdirSync,readFileSync,readdirSync,statSync,writeFileSync} from "node:fs";
 import {join,relative,resolve} from "node:path";
 import type {Row} from "./decompile.ts";
 
@@ -141,6 +141,11 @@ export function scanFile(file:string, src:string, d:Decompile|undefined):Literal
 /** Production Rust under the drift roots: no tests/ dirs, no tests.rs. */
 export const isDriftScoped=(rel:string)=>driftRoots.some(r=>rel.startsWith(r+"/")) && rel.endsWith(".rs") && !/\/tests(\/|\.rs$)/.test(rel.slice(rel.indexOf("/src/")));
 
+/** Every .rs file under dir, tests included. */
+function listRs(dir:string):string[] {
+  return existsSync(dir)?readdirSync(dir,{recursive:true,encoding:"utf8"}).filter(n=>n.endsWith(".rs")).map(n=>join(dir,n)):[];
+}
+
 function rustFiles(dir:string):string[] {
   if (!statSync(dir).isDirectory()) return dir.endsWith(".rs")?[dir]:[];
   return readdirSync(dir,{recursive:true,encoding:"utf8"}).map(n=>join(dir,n))
@@ -184,10 +189,13 @@ export async function drift(args:string[]) {
 // and checked line by line against the decompile, not by how many replay replies differ.
 // tools/movement-port.json holds the stock tree from ServerMove_Implementation down
 // (static calls from the decompile, virtual calls through the UShooterCharacterMovement
-// vtable) plus each line-by-line check. A check pins a hash of the Rust functions whose doc
-// comment cites that stock function, so editing them makes the row stale until re-checked.
+// vtable). Each line-by-line check is its own file in tools/movement-checks/, so parallel
+// reviewers never touch the same file. A check pins a hash of the Rust functions whose doc
+// comment cites that stock function (names and text, not their file), so editing them makes
+// the row stale until re-checked while moving them between files does not.
 
 export const portFile=join(root,"tools","movement-port.json");
+export const checkDir=join(root,"tools","movement-checks");
 // The server receives moves through the ServerMove RPCs, answers through SendClientAdjustment,
 // and AShooterCharacter::Tick flips swimming/falling after the moves (UpdateSwimmingState).
 export const portRoots=[
@@ -281,17 +289,44 @@ export async function buildPortTree(previous?:PortTree):Promise<PortTree> {
   return {roots:portRoots,generated:new Date().toISOString().slice(0,10),unresolvedVirtualCalls:unresolved,rows:[...rows.values()]};
 }
 
-export function readPortTree():PortTree|undefined {
-  return existsSync(portFile)?JSON.parse(readFileSync(portFile,"utf8")):undefined;
+const checkFile=(name:string, dir=checkDir)=>join(dir,name.replace("::","--")+".json");
+
+/** One file per checked stock function: tools/movement-checks/<Class>--<Function>.json. */
+export function readChecks(dir=checkDir) {
+  const checks=new Map<string,PortCheck>();
+  if (!existsSync(dir)) return checks;
+  for (const f of readdirSync(dir).filter(f=>f.endsWith(".json"))) {
+    const {name,...check}=JSON.parse(readFileSync(join(dir,f),"utf8")) as PortCheck&{name:string};
+    checks.set(name,check);
+  }
+  return checks;
+}
+
+export function writeCheck(name:string, check:PortCheck, dir=checkDir) {
+  mkdirSync(dir,{recursive:true});
+  writeFileSync(checkFile(name,dir),JSON.stringify({name,...check},null,1)+"\n");
+}
+
+export function readPortTree(dir=checkDir):PortTree|undefined {
+  if (!existsSync(portFile)) return;
+  const tree:PortTree=JSON.parse(readFileSync(portFile,"utf8")), checks=readChecks(dir);
+  for (const r of tree.rows) { const c=checks.get(r.name); if (c) r.check=c; else delete r.check; }
+  return tree;
+}
+
+/** The tree file never carries checks; those live one per file. */
+function writePortTree(tree:PortTree) {
+  writeFileSync(portFile,JSON.stringify({...tree,rows:tree.rows.map(({check:_,...r})=>r)},null,1)+"\n");
 }
 
 /** Rust functions whose doc comment cites each stock function by name or address. */
-export function rustPorts(rows:PortRow[]) {
+export function rustPorts(rows:PortRow[], sources?:Source[]) {
   const byAddress=new Map(rows.filter(r=>r.address).map(r=>[parseInt(r.address,16)-0x140000000,r.name]));
   const names=new Set(rows.map(r=>r.name));
   const ports=new Map<string,{where:string;text:string}[]>();
-  for (const file of driftRoots.flatMap(p=>rustFiles(resolve(root,p)))) {
-    const src=readFileSync(file,"utf8").replaceAll("\r\n","\n"), rel=relative(root,file).replaceAll("\\","/");
+  const files=sources??driftRoots.flatMap(p=>rustFiles(resolve(root,p))).map(f=>({file:relative(root,f).replaceAll("\\","/"),text:readFileSync(f,"utf8")}));
+  for (const {file:rel,text} of files) {
+    const src=text.replaceAll("\r\n","\n");
     for (const u of units(src).found) {
       const cited=new Set([...u.doc.matchAll(/\b(\w+::~?\w+)/g)].map(m=>m[1]).filter(n=>names.has(n)));
       for (const a of addresses(u.doc)) { const n=byAddress.get(a); if (n) cited.add(n); }
@@ -301,8 +336,13 @@ export function rustPorts(rows:PortRow[]) {
   return ports;
 }
 
-export const portHash=(rust:{where:string;text:string}[])=>
-  new Bun.CryptoHasher("sha1").update(rust.toSorted((a,b)=>a.where<b.where?-1:1).map(p=>p.where+"\n"+p.text).join("\n")).digest("hex").slice(0,16);
+const sha=(s:string)=>new Bun.CryptoHasher("sha1").update(s).digest("hex").slice(0,16);
+const fnName=(where:string)=>where.slice(where.lastIndexOf("::")+2);
+/** Hash of the citing Rust functions by name and text, so a behavior-free move between files keeps checks. */
+export const portHash=(rust:{where:string;text:string}[])=>sha(rust.map(p=>fnName(p.where)+"\n"+p.text).toSorted().join("\n"));
+/** The hash checks recorded before 2026-12-20 pinned: it included each function's file. */
+export const legacyPortHash=(rust:{where:string;text:string}[])=>
+  sha(rust.toSorted((a,b)=>a.where<b.where?-1:1).map(p=>p.where+"\n"+p.text).join("\n"));
 
 export function portLines(tree:PortTree):PortLine[] {
   const ports=rustPorts(tree.rows);
@@ -332,6 +372,46 @@ export function subtree(lines:PortLine[], name:string) {
 
 const done=(s:PortStatus)=>s==="verified"||s==="not-needed";
 
+// Subtree owners must never edit the same file. Every ark-movement source and test file names the
+// stock subtree it belongs to in a `//! Stock subtree: <Class::Function>` line (or `shared` for
+// helpers no single subtree owns), and every stock function a source file ports must be reachable
+// from that root.
+export const ownedDirs=["games/evolved/ark-movement/src","games/evolved/ark-movement/tests"];
+const ownerLine=/^\/\/! Stock subtree: (shared|\w+::~?\w+)\s*$/m;
+export type FileOwner={file:string;root?:string;problems:string[]};
+type Source={file:string;text:string};
+const ownedSources=():Source[]=>ownedDirs.flatMap(d=>listRs(resolve(root,d))).map(f=>({file:relative(root,f).replaceAll("\\","/"),text:readFileSync(f,"utf8")}));
+
+export function fileOwners(tree:PortTree, sources=ownedSources()):FileOwner[] {
+  const calls=new Map(tree.rows.map(r=>[r.name,r.calls]));
+  const reach=(r:string)=>{ const seen=new Set<string>(), todo=[r]; while (todo.length) { const n=todo.pop()!; if (seen.has(n)) continue; seen.add(n); todo.push(...calls.get(n)??[]); } return seen; };
+  const ports=rustPorts(tree.rows,sources);
+  const roots=new Map<string,string[]>();
+  const owners=sources.map(({file,text}):FileOwner=>{
+    const root=text.match(ownerLine)?.[1], problems:string[]=[];
+    const cited=[...ports].filter(([,l])=>l.some(p=>p.where.startsWith(file+"::"))).map(([n])=>n);
+    if (!root) problems.push("no //! Stock subtree line");
+    else if (root!=="shared") {
+      if (!calls.has(root)) problems.push(`${root} is not in the stock movement tree`);
+      const key=(file.includes("/tests/")?"tests ":"src ")+root;
+      roots.set(key,[...roots.get(key)??[],file]);
+      const r=reach(root), outside=cited.filter(n=>!r.has(n));
+      if (outside.length) problems.push(`ports outside ${root}: ${outside.join(", ")}`);
+    }
+    return {file,root,problems};
+  });
+  for (const [key,files] of roots) if (files.length>1) for (const o of owners) if (files.includes(o.file)) o.problems.push(`shares ${key.split(" ")[1]} with ${files.filter(f=>f!==o.file).join(", ")}`);
+  return owners;
+}
+
+export function ownershipLines(owners:FileOwner[]) {
+  const ok=owners.filter(o=>!o.problems.length), shared=ok.filter(o=>o.root==="shared").length;
+  return [
+    `Movement files owned by one stock subtree ${ok.length}/${owners.length} (shared helpers ${shared}) | goal ${owners.length}/${owners.length}, so two owners never edit the same file`,
+    ...owners.filter(o=>o.problems.length).slice(0,6).map(o=>`  ${o.file}: ${o.problems.join("; ")}`),
+  ];
+}
+
 /** Subtrees to hand out as assignments: biggest unfinished first, nested ones folded into their parent. */
 export function portWork(lines:PortLine[], limit=8) {
   const {kids}=subtree(lines,portRoots[0]);
@@ -359,37 +439,18 @@ export function portCheckNote(name:string, check:PortCheck, rust:string[]) {
 
 const mark:Record<PortStatus,string>={verified:"[x]","not-needed":"[-]",stale:"[!]",ported:"[~]",missing:"[ ]"};
 
-/** Run `f` holding an exclusive lock beside tools/movement-port.json. A held lock fails fast so the
- * reviewer reruns; a lock older than a minute was left by a crashed run and is taken over. */
-export function withPortLock<T>(f:()=>T, lock=portFile+".lock"):T {
-  try { closeSync(openSync(lock,"wx")); }
-  catch (e) {
-    if ((e as NodeJS.ErrnoException).code!=="EEXIST") throw e;
-    if (Date.now()-statSync(lock).mtimeMs<60_000) throw Error(`Another rust-loop port verify is recording right now (${lock}); rerun this command.`);
-    rmSync(lock,{force:true});
-    closeSync(openSync(lock,"wx"));
-  }
-  try { return f(); } finally { rmSync(lock,{force:true}); }
-}
-
 export async function port(args:string[]) {
   const flag=(f:string)=>{ const i=args.indexOf(f); return i>=0?args[i+1]:undefined; };
   if (args[0]==="verify") {
     const name=args[1], by=flag("--by"), notNeeded=flag("--not-needed"), note=flag("--note");
     if (!by) throw Error("Name who compared it line by line: --by <agent or thread>");
-    // Several reviewers record checks at once: read, update and write the tree under a lock.
-    const {check,rust}=withPortLock(()=>{
-      const tree=readPortTree();
-      if (!tree) throw Error("No movement tree. Run openark rust-loop port --refresh");
-      const row=tree.rows.find(r=>r.name===name);
-      if (!name || !row) throw Error(`Not in the stock movement tree: ${name}`);
-      const rust=rustPorts(tree.rows).get(name)??[];
-      if (!notNeeded && !rust.length) throw Error(`No Rust function's doc comment cites ${name}; port it first or pass --not-needed <reason>`);
-      const check:PortCheck={by,date:new Date().toISOString().slice(0,10),hash:notNeeded?"":portHash(rust),kind:notNeeded?"not-needed":"port",...(notNeeded||note?{note:notNeeded??note}:{})};
-      row.check=check;
-      writeFileSync(portFile,JSON.stringify(tree,null,1)+"\n");
-      return {check,rust};
-    });
+    const tree=readPortTree();
+    if (!tree) throw Error("No movement tree. Run openark rust-loop port --refresh");
+    if (!name || !tree.rows.some(r=>r.name===name)) throw Error(`Not in the stock movement tree: ${name}`);
+    const rust=rustPorts(tree.rows).get(name)??[];
+    if (!notNeeded && !rust.length) throw Error(`No Rust function's doc comment cites ${name}; port it first or pass --not-needed <reason>`);
+    const check:PortCheck={by,date:new Date().toISOString().slice(0,10),hash:notNeeded?"":portHash(rust),kind:notNeeded?"not-needed":"port",...(notNeeded||note?{note:notNeeded??note}:{})};
+    writeCheck(name,check);
     console.log(`${name} checked against stock by ${by}${rust.length?" | Rust "+rust.map(p=>p.where).join(", "):""}`);
     // Every independent check becomes shared memory for the next agent that opens this function.
     const shared=portCheckNote(name,check,rust.map(p=>p.where));
@@ -397,10 +458,25 @@ export async function port(args:string[]) {
     console.log(pm.success?`portmap note written: ${shared}`:`portmap note not written (${pm.stderr.toString().trim()||"portmap unavailable"}); run: portmap note ${name} "${shared}"`);
     return 0;
   }
+  if (args[0]==="import-checks") {
+    // Checks recorded inside the old single tree file. Import those whose Rust is unchanged.
+    const old:PortTree=JSON.parse(readFileSync(args[1],"utf8")), tree=readPortTree();
+    if (!tree) throw Error("No movement tree. Run openark rust-loop port --refresh");
+    const ports=rustPorts(tree.rows);
+    for (const r of old.rows) {
+      if (!r.check) continue;
+      const rust=ports.get(r.name)??[];
+      if (r.check.kind==="not-needed") writeCheck(r.name,r.check);
+      else if (rust.length && (r.check.hash===legacyPortHash(rust) || r.check.hash===portHash(rust))) writeCheck(r.name,{...r.check,hash:portHash(rust)});
+      else { console.log(`skipped ${r.name}: its Rust changed since ${r.check.by} checked it`); continue; }
+      console.log(`imported ${r.name} (${r.check.by})`);
+    }
+    return 0;
+  }
   let tree=readPortTree();
   if (args.includes("--refresh") || !tree) {
     tree=await buildPortTree(tree);
-    writeFileSync(portFile,JSON.stringify(tree,null,1)+"\n");
+    writePortTree(tree);
   }
   const lines=portLines(tree);
   if (args.includes("--json")) { console.log(JSON.stringify(lines,null,1)); return 0; }
@@ -417,6 +493,7 @@ export async function port(args:string[]) {
     return 0;
   }
   console.log(portHeadline(lines).join("\n"));
+  console.log(ownershipLines(fileOwners(tree)).join("\n"));
   console.log(`Stock tree from the ServerMove RPCs, SendClientAdjustment and UpdateSwimmingState (decompile + vtable, ${tree.generated}); ${tree.unresolvedVirtualCalls} virtual calls on the component had no vtable slot. Calls into the owning character are not followed yet.`);
   console.log("Assign by subtree, biggest unfinished first:");
   for (const w of portWork(lines)) console.log(`  ${w.name}  ${w.open} of ${w.total} unfinished`);

@@ -1,8 +1,8 @@
 import {expect,test} from "bun:test";
-import {existsSync,mkdtempSync,utimesSync,writeFileSync} from "node:fs";
+import {mkdtempSync,readdirSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {addresses,calleesOf,citations,codeOnly,isDriftScoped,numbersIn,portCheckNote,portHash,portLines,readPortTree,rustPorts,scanFile,withPortLock,type PortCheck} from "./stock-drift.ts";
+import {addresses,calleesOf,citations,codeOnly,isDriftScoped,numbersIn,portCheckNote,portHash,portLines,readPortTree,rustPorts,scanFile,fileOwners,legacyPortHash,ownershipLines,readChecks,writeCheck,type PortCheck} from "./stock-drift.ts";
 
 // A two-function decompile: PhysFalling stores 120.0 as raw float bits, as Ghidra prints it.
 function decompile() {
@@ -142,21 +142,38 @@ test("port verify writes the check as a shared portmap note",()=>{
   expect(portCheckNote("X::Y",{by:"r",date:"d",hash:"",kind:"not-needed",note:"client only"},[])).toBe("Not needed on the server: client only. Recorded by r (rust-loop port verify).");
 });
 
-test("parallel port verify runs never overwrite each other",()=>{
-  const dir=mkdtempSync(join(tmpdir(),"port-lock-"));
-  const lock=join(dir,"x.lock");
-  let inside=0, overlap=false;
-  const run=()=>withPortLock(()=>{ inside++; if (inside>1) overlap=true; inside--; return 1; },lock);
-  expect(run()+run()).toBe(2);
-  expect(overlap).toBe(false);
-  expect(existsSync(lock)).toBe(false);
-  // A held lock refuses at once instead of overwriting another reviewer's check.
-  writeFileSync(lock,"");
-  expect(()=>withPortLock(()=>0,lock)).toThrow(/rerun/);
-  // A lock left by a crashed reviewer more than a minute ago is taken over.
-  writeFileSync(lock,"");
-  const old=new Date(Date.now()-120_000);
-  utimesSync(lock,old,old);
-  expect(withPortLock(()=>7,lock)).toBe(7);
-  expect(existsSync(lock)).toBe(false);
+test("each check is its own file and survives moving its Rust to another file",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"port-checks-"));
+  const fn={where:"games/evolved/ark-movement/src/modes.rs::phys_walking",text:"fn phys_walking() {}"};
+  const moved={...fn,where:"games/evolved/ark-movement/src/phys_walking.rs::phys_walking"};
+  expect(portHash([moved])).toBe(portHash([fn]));
+  expect(legacyPortHash([moved])).not.toBe(legacyPortHash([fn]));
+  expect(portHash([{...fn,text:"fn phys_walking() { x }"}])).not.toBe(portHash([fn]));
+  writeCheck("A::B",{by:"r1",date:"d",hash:"h1",kind:"port"},dir);
+  writeCheck("C::D",{by:"r2",date:"d",hash:"",kind:"not-needed",note:"client only"},dir);
+  expect(readdirSync(dir).toSorted()).toEqual(["A--B.json","C--D.json"]);
+  expect(readChecks(dir).get("C::D")).toEqual({by:"r2",date:"d",hash:"",kind:"not-needed",note:"client only"});
+});
+
+test("every movement file belongs to one stock subtree",()=>{
+  const tree={roots:["R::Root"],generated:"d",unresolvedVirtualCalls:0,rows:[
+    {name:"R::Root",address:"",depth:0,via:null,calls:["R::Fall","R::Walk"]},
+    {name:"R::Fall",address:"",depth:1,via:"R::Root",calls:["R::Floor"]},
+    {name:"R::Walk",address:"",depth:1,via:"R::Root",calls:["R::Floor"]},
+    {name:"R::Floor",address:"",depth:2,via:"R::Fall",calls:[]},
+  ]};
+  const src=(file:string,head:string,...cites:string[])=>({file,text:head+cites.map((c,i)=>`/// Stock \`${c}\`\npub fn f${i}() {}\n`).join("")});
+  const owners=fileOwners(tree,[
+    src("m/src/falling.rs","//! Stock subtree: R::Fall\n","R::Fall","R::Floor"),
+    src("m/src/walking.rs","//! Stock subtree: R::Walk\n","R::Walk","R::Fall"),
+    src("m/src/modes.rs","","R::Floor"),
+    src("m/src/math.rs","//! Stock subtree: shared\n"),
+    src("m/tests/falling.rs","//! Stock subtree: R::Fall\n"),
+  ]);
+  const by=(f:string)=>owners.find(o=>o.file===f)!.problems;
+  expect(by("m/src/falling.rs")).toEqual([]);
+  expect(by("m/src/walking.rs")).toEqual(["ports outside R::Walk: R::Fall"]);
+  expect(by("m/src/modes.rs")).toEqual(["no //! Stock subtree line"]);
+  expect(by("m/tests/falling.rs")).toEqual([]);
+  expect(ownershipLines(owners)[0]).toStartWith("Movement files owned by one stock subtree 3/5 (shared helpers 1)");
 });

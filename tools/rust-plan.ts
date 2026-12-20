@@ -3,7 +3,7 @@
 import {experiments} from "./survivor-checklist.ts";
 import {cases} from "./rust-score-run.ts";
 import {maps,proposedSavings,readScore,repeats,scoreSummary,type SavedScore} from "./rust-score.ts";
-import {portHeadline,portLines,portWork,readPortTree,type PortLine} from "./stock-drift.ts";
+import {fileOwners,ownershipLines,portHeadline,portLines,portWork,readPortTree,type PortLine} from "./stock-drift.ts";
 
 const oa="bun.exe tools/openark.ts ";
 const rust=oa+"rust-loop ";
@@ -59,12 +59,46 @@ function firstBatch(score:SavedScore, port:PortLine[]|undefined) {
   return work.length?work:["Resolve any remaining baseline differences and evidence gaps before expanding player coverage."];
 }
 
-export function plan(score=readScore(), tree=readPortTree()) {
+/** One movement commit on main: when it was written, last re-committed (rebase/merge), and reached origin/main (push reflog; only on the PC that lands). */
+export type Landed={authored:number;committed:number;landed?:number};
+
+const median=(xs:number[])=>{ const s=xs.toSorted((a,b)=>a-b); return s.length?s[Math.floor((s.length-1)/2)]:0; };
+const p90=(xs:number[])=>{ const s=xs.toSorted((a,b)=>a-b); return s.length?s[Math.floor(0.9*(s.length-1))]:0; };
+const mins=(sec:number)=>Math.round(sec/60);
+
+export function paceLine(rows:Landed[], hours=4) {
+  if (!rows.length) return `Movement slices landed in the last ${hours} h: none`;
+  const rebase=rows.map(r=>r.committed-r.authored), lag=rows.flatMap(r=>r.landed===undefined?[]:[r.landed-r.authored]);
+  return `Movement slices landed in the last ${hours} h: ${rows.length} | rebase/merge median ${mins(median(rebase))} min (p90 ${mins(p90(rebase))})`
+    +(lag.length?` | written to landed median ${mins(median(lag))} min`:" | written to landed: no push reflog on this machine");
+}
+
+/** Commits on origin/main touching ark-movement or ark-server, committed in the last `hours`. */
+export function landedSlices(hours=4):Landed[] {
+  const git=(...a:string[])=>Bun.spawnSync(["git",...a],{cwd:import.meta.dir+"/..",stdout:"pipe",stderr:"pipe"}).stdout.toString();
+  const pushes=git("reflog","show","--date=unix","refs/remotes/origin/main").split("\n").flatMap(l=>{
+    const m=l.match(/^(\w+) \S+@\{(\d+)\}/); return m?[{sha:m[1],at:Number(m[2])}]:[];
+  });
+  // A commit committed in the window landed in a push inside it.
+  const since=Date.now()/1000-hours*3600, recent=pushes.findIndex(p=>p.at<since);
+  const landedAt=new Map<string,number>();
+  for (let i=Math.min(recent<0?pushes.length-1:recent,pushes.length-1)-1;i>=0;i--)
+    for (const h of git("rev-list",`${pushes[i+1].sha}..${pushes[i].sha}`).split("\n").filter(Boolean)) if (!landedAt.has(h)) landedAt.set(h,pushes[i].at);
+  return git("log","--first-parent",`--since=${hours} hours ago`,"--format=%H %at %ct","origin/main","--","games/evolved/ark-movement","games/evolved/ark-server").split("\n").filter(Boolean).map(l=>{
+    const [h,a,c]=l.split(" ");
+    const landed=landedAt.get(h);
+    return {authored:Number(a),committed:Number(c),...(landed===undefined?{}:{landed})};
+  });
+}
+
+export function plan(score=readScore(), tree=readPortTree(), landed=landedSlices()) {
   const rows=outcomes();
   const port=tree&&portLines(tree);
   return [
     "RUST SERVER   /   The Island first, then all six isolated copies. Production stays on stock.",
     ...(port?portHeadline(port):["Movement functions copied and verified: no stock call tree yet ("+rust+"port --refresh)"]),
+    ...(tree?ownershipLines(fileOwners(tree)).slice(0,1):[]),
+    paceLine(landed),
     "  "+rust+"port shows the tree and what to copy next. Replay movement differences are the final gate below, not the target.",
     "",
     "A. Match the original ASE server on The Island with default settings and no Workshop mods.",

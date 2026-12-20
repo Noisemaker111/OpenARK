@@ -678,13 +678,7 @@
    "via": "UCharacterMovementComponent::FindFloor",
    "calls": [
     "UCharacterMovementComponent::GetValidPerchRadius"
-   ],
-   "check": {
-    "by": "independent reviewer review2-walking",
-    "date": "2026-12-20",
-    "hash": "36791b2cddfcfd52",
-    "kind": "port"
-   }
+   ]
   },
   {
    "name": "UCharacterMovementComponent::UpdateBasedMovement",
@@ -1283,13 +1277,7 @@
    "via": "UCharacterMovementComponent::PhysWalking",
    "calls": [
     "UCharacterMovementComponent::IsCrouching"
-   ],
-   "check": {
-    "by": "independent reviewer review2-walking",
-    "date": "2026-12-20",
-    "hash": "bb6f7d1a0809de60",
-    "kind": "port"
-   }
+   ]
   },
   {
    "name": "UCharacterMovementComponent::CheckFall",
@@ -1309,14 +1297,7 @@
    "via": "UCharacterMovementComponent::PhysWalking",
    "calls": [
     "UCharacterMovementComponent::CheckLedgeDirection"
-   ],
-   "check": {
-    "by": "independent reviewer review2-walking",
-    "date": "2026-12-20",
-    "hash": "f7a84b5260bc3445",
-    "kind": "port",
-    "note": "Rust matches 0x1424c7640 as reviewed at f54a3e84: the second side direction is the first one negated, Z included, so stock returns Z = -0.0 there (local_38.Z = -0.0)"
-   }
+   ]
   },
   {
    "name": "UCharacterMovementComponent::GetMovementBase",
