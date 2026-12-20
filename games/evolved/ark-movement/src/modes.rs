@@ -95,6 +95,7 @@ impl CharacterMovement {
     }
 
     /// UCharacterMovementComponent::CanStepUp (0x1424d24a0).
+    /// Stock `UCharacterMovementComponent::CanStepUp`
     fn can_step_up(&mut self, hit: &HitResult) -> bool {
         hit.is_valid_blocking_hit()
             && self.has_valid_movement_data()
@@ -638,6 +639,7 @@ impl CharacterMovement {
         }
     }
 
+    /// Stock `UCharacterMovementComponent::RevertMove`
     fn revert_move(
         &mut self,
         old_location: Vec3,
@@ -679,6 +681,7 @@ impl CharacterMovement {
 
     /// UCharacterMovementComponent::CheckFall (0x1424c7790).
     #[allow(clippy::too_many_arguments)]
+    /// Stock `UCharacterMovementComponent::CheckFall`
     fn check_fall<Q: CollisionQuery>(
         &mut self,
         old_floor: FindFloorResult,
@@ -1078,6 +1081,7 @@ impl CharacterMovement {
     }
 
     /// UCharacterMovementComponent::IsSwimming (0x1424be170).
+    /// Stock `UCharacterMovementComponent::IsSwimming`
     pub fn is_swimming(&self) -> bool {
         self.config.has_updated_component && self.movement_mode == MovementMode::Swimming
     }
@@ -1255,6 +1259,7 @@ impl CharacterMovement {
         );
     }
 
+    /// Stock `UCharacterMovementComponent::ImmersionDepth`
     pub fn immersion_depth<Q: CollisionQuery>(&self, world: &Q) -> f32 {
         self.immersion_depth_with_trace(false, world)
     }

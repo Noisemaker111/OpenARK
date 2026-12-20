@@ -281,6 +281,7 @@ impl CharacterMovement {
     }
 
     /// UCharacterMovementComponent::SetMovementMode (0x1424b3f10).
+    /// Stock `UCharacterMovementComponent::SetMovementMode`
     pub fn set_movement_mode<Q: CollisionQuery>(
         &mut self,
         new_mode: MovementMode,
@@ -320,6 +321,7 @@ impl CharacterMovement {
     }
 
     /// UCharacterMovementComponent::SetBase (0x1424b7e40).
+    /// Stock `UCharacterMovementComponent::SetBase`
     pub(crate) fn set_base(&mut self, base: Option<BaseId>) {
         self.movement_base = base;
     }
