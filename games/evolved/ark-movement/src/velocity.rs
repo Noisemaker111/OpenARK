@@ -401,7 +401,7 @@ pub fn is_exceeding_max_speed(velocity: Vec3, max_speed: f32) -> bool {
     velocity.size_squared() > max_sq * 1.01
 }
 
-/// Exact UE 4.5 + ARK `UCharacterMovementComponent::NewFallVelocity` (`0x024bca00`).
+/// `UCharacterMovementComponent::NewFallVelocity` (`0x1424bca00`).
 pub fn new_fall_velocity(
     initial_velocity: Vec3,
     gravity: Vec3,
@@ -468,10 +468,8 @@ pub fn boost_air_control(
     }
 }
 
-/// Exact UE 4.5 `UCharacterMovementComponent::GetFallingLateralAcceleration` (`0x1424c5430`).
-///
-/// UE 4.5 clamps lateral acceleration to `GetMaxAcceleration() * AirControl` (rather than
-/// scaling partial analog input by `AirControl` first).
+/// Clamp lateral acceleration to `GetMaxAcceleration() * AirControl`.
+/// The movement component supplies air control after its predictive collision query.
 pub fn falling_lateral_acceleration(
     acceleration: Vec3,
     velocity: Vec3,

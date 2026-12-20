@@ -29,7 +29,7 @@ use crate::types::{
     MovementEvent, MovementMode, StepDownResult,
 };
 use crate::velocity::{
-    CalcVelocityInput, RequestedMoveContext, calc_velocity, calc_velocity_with_context,
+    CalcVelocityInput, RequestedMoveContext, boost_air_control, calc_velocity, calc_velocity_with_context,
     falling_lateral_acceleration, get_simulation_time_step, new_fall_velocity,
 };
 
@@ -723,13 +723,7 @@ impl CharacterMovement {
             return;
         }
 
-        let fall_acceleration = if self.has_animation_root_motion {
-            Vec3::new(self.acceleration.x, self.acceleration.y, 0.0)
-        } else {
-            falling_lateral_acceleration(
-                self.acceleration, self.velocity, delta_time, &self.config, None,
-            )
-        };
+        let fall_acceleration = self.get_falling_lateral_acceleration(delta_time, world);
 
         let mut remaining_time = delta_time;
 
@@ -992,6 +986,60 @@ impl CharacterMovement {
                 self.velocity.y = 0.0;
             }
         }
+    }
+
+    /// `UCharacterMovementComponent::GetFallingLateralAcceleration` (`0x1424c5430`).
+    fn get_falling_lateral_acceleration<Q: CollisionQuery>(&self, delta_time: f32, world: &Q) -> Vec3 {
+        let lateral = Vec3::new(self.acceleration.x, self.acceleration.y, 0.0);
+        if !self.has_animation_root_motion && lateral.size_squared_2d() > 0.0 {
+            // AShooterCharacter::ModifyAirControl returns the input when unmounted.
+            let air_control = self.get_air_control(delta_time, lateral, world);
+            return falling_lateral_acceleration(
+                lateral, self.velocity, delta_time, &self.config, Some(air_control),
+            );
+        }
+        lateral
+    }
+
+    /// `UCharacterMovementComponent::GetAirControl` (`0x1424c5620`).
+    fn get_air_control<Q: CollisionQuery>(&self, delta_time: f32, lateral: Vec3, world: &Q) -> f32 {
+        let mut air_control = self.config.air_control;
+        if air_control > 0.0 {
+            air_control = boost_air_control(air_control, self.velocity, &self.config);
+            if air_control > 0.0
+                && let Some(hit) = self.find_air_control_impact(delta_time, air_control, lateral, world)
+            {
+                return self.limit_air_control(air_control, &hit, world);
+            }
+        }
+        air_control
+    }
+
+    /// `UCharacterMovementComponent::FindAirControlImpact` (`0x1424c69f0`).
+    fn find_air_control_impact<Q: CollisionQuery>(
+        &self, delta_time: f32, air_control: f32, lateral: Vec3, world: &Q,
+    ) -> Option<HitResult> {
+        let time = delta_time.max(0.05);
+        let mut acceleration = lateral.safe_normal(SMALL_NUMBER) * (self.get_max_acceleration() * air_control);
+        acceleration.z += self.config.gravity_z();
+        let delta = (acceleration * time + self.velocity) * time;
+        if delta.is_zero() {
+            return None;
+        }
+        let end = self.location + delta;
+        if self.capsule.radius > KINDA_SMALL_NUMBER {
+            world.sweep_capsule(self.location, end, self.capsule)
+        } else {
+            world.penetration_line_trace(self.location, end)
+        }
+    }
+
+    /// `UCharacterMovementComponent::LimitAirControl` (`0x1424c7030`).
+    fn limit_air_control<Q: CollisionQuery>(&self, air_control: f32, hit: &HitResult, world: &Q) -> f32 {
+        if hit.blocking_hit && !is_valid_landing_spot(hit.location, hit, self.capsule, &self.config, world) {
+            return 0.0;
+        }
+        air_control
     }
 
     /// UCharacterMovementComponent::IsSwimming (0x1424be170).
