@@ -1215,7 +1215,7 @@ impl CharacterMovement {
         }
     }
 
-    /// Exact UE 4.5 + ARK `UCharacterMovementComponent::StartSwimming` (`0x1424c3c50`).
+    /// `UCharacterMovementComponent::StartSwimming` (`0x1424c3c50`).
     #[allow(clippy::too_many_arguments)]
     pub fn start_swimming<Q: CollisionQuery>(
         &mut self,
@@ -1226,50 +1226,31 @@ impl CharacterMovement {
         iterations: i32,
         world: &Q,
     ) {
-        if !self.just_teleported && time_tick > MIN_TICK_TIME {
-            let new_vel = ((self.location - old_location) / time_tick) * 2.0 - old_velocity;
-            if new_vel.is_finite() {
-                self.velocity = new_vel;
-            }
+        if time_tick < MIN_TICK_TIME {
+            return;
+        }
+        if !self.has_root_motion && !self.just_teleported {
+            self.velocity = (self.location - old_location) * time_tick.recip() * 2.0 - old_velocity;
+            // The stock terminal-speed path computes an inverse square root
+            // and never writes a scaled result back (0x1424c3e83..0x1424c3ea3).
         }
 
         let water_line = self.find_water_line(self.location, old_location, world);
-        if time_tick > MIN_TICK_TIME && (water_line - self.location).size_squared() > SMALL_NUMBER {
-            let total_dist = (self.location - old_location).size();
-            if total_dist > SMALL_NUMBER {
-                let in_water_dist = (self.location - water_line).size();
-                let in_water_frac = (in_water_dist / total_dist).clamp(0.0, 1.0);
-                remaining_time += time_tick * in_water_frac;
-                // Pull back gently to waterline if it remains immersed.
-                let pull_delta = water_line - self.location;
-                let _ = safe_move_updated_component(
-                    &mut self.location,
-                    self.capsule,
-                    pull_delta,
-                    true,
-                    &self.config,
-                    self.bad_floor_penetration_count,
-                    &mut self.events,
-                    world,
-                );
+        if water_line != self.location {
+            let total_distance = (self.location - old_location).size();
+            let pull_delta = water_line - self.location;
+            if total_distance > KINDA_SMALL_NUMBER {
+                remaining_time += pull_delta.size() * time_tick / total_distance;
             }
+            self.safe_swim_move(pull_delta, world);
         }
 
-        // Exact UE 4.5 plunge boost (`0x1424c3c50` lines 24965-24985).
-        if self.velocity.z > -160.0 && self.velocity.z < 0.0 {
-            self.velocity.z = -80.0 - 0.7 * self.velocity.size_2d();
+        if !self.has_root_motion && self.velocity.z > -160.0 && self.velocity.z < 0.0 {
+            self.velocity.z = -80.0 - self.velocity.size_2d() * 0.7;
         }
 
-        let surface_z = world
-            .water_volume_at(self.location, self.capsule)
-            .map_or(self.location.z, |w| w.surface_z);
-        self.last_swim_time = self.world_time_secs;
-        if self.movement_mode != MovementMode::Swimming {
-            self.events.push(MovementEvent::EnteredWater { surface_z });
-            self.set_movement_mode(MovementMode::Swimming, 0);
-        }
-        if remaining_time >= MIN_TICK_TIME {
-            self.start_new_physics(remaining_time, iterations, world);
+        if remaining_time >= MIN_TICK_TIME && iterations < self.config.max_simulation_iterations {
+            self.phys_swimming(remaining_time, iterations, world);
         }
     }
 
