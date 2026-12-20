@@ -45,6 +45,7 @@ impl Fields<'_> {
 
 pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
     let mut fields = Fields(fields.iter());
+    server.gameplay.debug_record_structure_contacts();
     if server.physics.scene.body_count() == 0 && let Some(content) = server.launch.content_dir.as_deref() {
         // With a pinned cache the map scene is attached below, after boot.
         server.gameplay.prepare_foundations(&server.world, content);
@@ -185,12 +186,19 @@ pub fn process(server: &mut BootedServer, fields: &mut Vec<&str>, time: u64, pre
     let enqueued = conn.queued_bunches_len() - bunches;
     let check = server.gameplay.players[&PLAYER].last_position_check.map_or_else(|| "null".to_string(),
         |(timestamp, error)| format!(r#"{{"timestamp":{timestamp},"errorSquared":{error}}}"#));
+    let contacts = server.gameplay.debug_take_structure_contacts().into_iter()
+        .filter_map(|id| server.world.objects().class_of(id).map(|name| {
+            let class = server.world.names().resolve(name);
+            format!("{:?}", format!("{class}#{}", id.index))
+        }))
+        .collect::<Vec<_>>()
+        .join(",");
     let player = &server.gameplay.players[&PLAYER];
     let m = &player.movement;
     let v = m.velocity;
     let l = m.location;
     println!(
-        r#"pass {{"ms":{pass},"positionCheck":{check},"pending":{adjustment},"replicate":{replicate},"queuedBits":{queued_bits},"ready":{ready},"enqueued":{enqueued},"remaining":{},"location":[{},{},{}],"velocity":[{},{},{}],"penetrating":{},"mode":{},"events":[{}],"water":{}}}"#,
+        r#"pass {{"ms":{pass},"positionCheck":{check},"pending":{adjustment},"replicate":{replicate},"queuedBits":{queued_bits},"ready":{ready},"enqueued":{enqueued},"remaining":{},"location":[{},{},{}],"velocity":[{},{},{}],"penetrating":{},"mode":{},"events":[{}],"structureContacts":[{contacts}],"water":{}}}"#,
         pending(server),l.x,l.y,l.z,v.x,v.y,v.z,m.current_floor.hit_result.start_penetrating,m.movement_mode as u8,
         events(&m.events),
         // Water volume under the capsule centre and the immersion depth IsSubmerged compares.
