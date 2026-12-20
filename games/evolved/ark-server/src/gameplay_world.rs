@@ -119,6 +119,7 @@ pub struct LivePlayer {
     /// correction. Keep the measured error distinct from the final reply.
     pub last_position_check: Option<(f32, f32)>,
     pub is_running: bool,
+    running_speed_modifier: f32,
     pub move_diag_logged: u8,
     /// Total thermal insulation against cold: saved `LastHypothermalCharacterInsulationValue`
     /// plus Fortitude (`max_values[TemperatureFortitude] * 2.29`), matching stock replication.
@@ -177,11 +178,11 @@ impl LivePlayer {
     /// APrimalCharacter::GetMaxSpeedModifier uses the current status,
     /// including injury, exhaustion and inventory encumbrance.
     pub fn effective_max_walk_speed(&self) -> f32 {
-        SURVIVOR_WALK_SPEED * self.speed_modifier(false)
+        self.movement.config.max_walk_speed * self.speed_modifier(false)
     }
 
     fn speed_modifier(&self, swimming: bool) -> f32 {
-        let run_mult = if self.is_running { SURVIVOR_RUNNING_MODIFIER } else { 1.0 };
+        let run_mult = if self.is_running { self.running_speed_modifier } else { 1.0 };
         run_mult * self.status.movement_speed_modifier(swimming)
     }
 
