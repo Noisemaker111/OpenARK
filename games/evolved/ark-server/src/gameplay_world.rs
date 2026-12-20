@@ -565,6 +565,7 @@ pub struct InventoryTransferOutcome {
     pub source_remaining_qty: u32,
     pub merged: Vec<(u64, u32)>,
     pub added: Vec<PrimalItem>,
+    pub replenished_slots: Vec<(u64, u8)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -603,12 +604,29 @@ impl LivePlayer {
                 self.equipped_item_id = None;
             }
         }
+        // UPrimalItem checks the player state's default slot classes as
+        // each new stack arrives. A quantity merge does not add an item.
+        let mut replenished_slots = Vec::new();
+        if direction == TransferDirection::Withdraw {
+            for item in &change.added {
+                if let Some(index) = self.default_slot_classes.iter().enumerate().find_map(|(i, class)| {
+                    (class.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(&item.class_name))
+                        && (!item.is_engram || self.default_slot_engrams[i] != 0)
+                        && !self.hotbar_slots.values().any(|&slot| slot as usize == i))
+                        .then_some(i as u8)
+                }) {
+                    self.hotbar_slots.insert(item.id, index);
+                    replenished_slots.push((item.id, index));
+                }
+            }
+        }
         Some(InventoryTransferOutcome {
             moved_item,
             source_item_id: item_id,
             source_remaining_qty: change.remaining,
             merged: change.merged,
             added: change.added,
+            replenished_slots,
         })
     }
 }

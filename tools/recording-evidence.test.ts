@@ -83,6 +83,20 @@ test("the same container and item must return the entire stack",()=>{
   expect(different.roundTrips).toEqual([]);
 });
 
+test("only the original hotbar assignment may follow the unslotted withdrawal",()=>{
+  const alternate=(f:string,t:string)=>JSON.parse(JSON.stringify(add(bag)).replace(f,t));
+  const unslotted=alternate("slot_index: 3","slot_index: 0");
+  const prefix=[...join,possess,...inventory,...both.slice(0,-1),unslotted];
+  const correct=plan(...prefix,add(bag)).evidence;
+  expect(correct.roundTrips).toHaveLength(1);
+  expect(correct.withdraw.receipts[0].restoredSlot).toBe(3);
+  for (const extra of [unslotted,alternate("slot_index: 3","slot_index: 2"),alternate("NetworkGuid(7)","NetworkGuid(8)"),
+      alternate("item_quantity: 2","item_quantity: 1"),add(box)]) {
+    expect(plan(...prefix,extra).evidence.withdraw.receipts).toEqual([]);
+  }
+  expect(plan(...prefix,add(bag),add(bag)).evidence.roundTrips).toEqual([]);
+});
+
 test("withdrawal cannot reuse a deposit, and inputs stay visible without matched receipts",()=>{
   for (const replies of [[],[add(box)],[remove(bag)],[remove(box),add(bag)],[remove(bag),add("guid:99")],
       [remove(bag),{...add(box),...body(9)}],[remove(bag),add(box),add(box)],

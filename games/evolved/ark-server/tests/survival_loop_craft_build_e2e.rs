@@ -1122,6 +1122,8 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
     let slots = container.max_slots;
     container.max_slots = container.items.len();
     server.gameplay.players.get_mut(&CONN).unwrap().hotbar_slots.insert(fiber_id, 4);
+    server.gameplay.players.get_mut(&CONN).unwrap().default_slot_classes[4] =
+        Some("PrimalItemResource_Fibers_C".into());
     dispatch_rpc(
         &mut server, "ShooterPlayerController", "ServerTransferToRemoteInventory",
         vec![PropValue::Object(box_inv_guid), item_id_struct(fiber_id), PropValue::Bool(false), PropValue::Int32(12)],
@@ -1164,13 +1166,20 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
     }
 
     let sent = inventory_messages(messages(&mut server));
-    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent.len(), 3, "{sent:?}");
     let (lo, hi) = split_item_id(fiber_id);
-    assert_eq!(sent[0].name.as_deref(), Some("ClientRemoveActorItem"));
+    assert_eq!(sent[0].name.as_deref(), Some("ClientUpdateItemQuantity"));
     assert_eq!(sent[0].args[0].1, WireValue::Guid(player_inv.0));
     assert_eq!(sent[0].args[1].1, WireValue::Array(vec![WireValue::UInt(lo.into()), WireValue::UInt(hi.into())]));
-    assert_eq!(sent[1].name.as_deref(), Some("ClientAddActorItem"));
-    assert_eq!(sent[1].args[0].1, WireValue::Guid(box_inv_guid.0));
+    assert_eq!(sent[0].args[2].1, WireValue::Int(0));
+    assert_eq!(sent[1].name.as_deref(), Some("ClientRemoveActorItem"));
+    assert_eq!(sent[1].args[0].1, sent[0].args[0].1);
+    assert_eq!(sent[1].args[1].1, sent[0].args[1].1);
+    assert_eq!(sent[1].args[2].1, WireValue::Bool(true));
+    assert_eq!(sent[2].name.as_deref(), Some("ClientAddActorItem"));
+    assert_eq!(sent[2].args[0].1, WireValue::Guid(box_inv_guid.0));
+    assert_eq!(sent[2].args[2].1, WireValue::Bool(false));
+    assert_eq!(sent[2].args[3].1, WireValue::Bool(true));
     let (saved, _) = World::load_save_bytes(&server.debug_export_save_bytes()).unwrap();
     let objects = saved.objects();
     let owners: Vec<_> = objects.iter_ids().filter(|&id| objects.is_active(id)
@@ -1185,6 +1194,35 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
             (saved.names().resolve(objects.class_of(inv).unwrap()), objects.get_u32(id, saved.names(), "ItemQuantity"))
         }).collect();
     assert_eq!(owners, vec![("PrimalInventoryBP_StorageBox_Small_C".to_string(), Some(12))]);
+
+    // Return the complete saved stack through the client's normal action.
+    // A partial withdrawal above left the source and sent no removal.
+    dispatch_rpc(
+        &mut server, "ShooterPlayerController", "ServerTransferFromRemoteInventory",
+        vec![PropValue::Object(box_inv_guid), item_id_struct(fiber_id),
+            PropValue::Int32(12), PropValue::Int32(-1), PropValue::Bool(false)],
+    );
+    let back = inventory_messages(messages(&mut server));
+    assert_eq!(back.len(), 4, "{back:?}");
+    for (i, event) in back[..3].iter().enumerate() {
+        assert_eq!(event.name, sent[i].name);
+        let owner = if i == 2 { player_inv } else { box_inv_guid };
+        assert_eq!(event.args[0].1, WireValue::Guid(owner.0));
+        if i < 2 {
+            assert_eq!(event.args[1].1, sent[i].args[1].1);
+        }
+        assert_eq!(event.args[2..], sent[i].args[2..]);
+    }
+    assert_eq!(server.gameplay.players[&CONN].hotbar_slots.get(&fiber_id), Some(&4));
+    assert_eq!(back[3].name, back[2].name);
+    assert_eq!(back[3].args[0], back[2].args[0]);
+    assert_eq!(back[3].args[2..], back[2].args[2..]);
+    let WireValue::Str(base) = &back[2].args[1].1 else { panic!("missing item info") };
+    assert!(base.contains("slot_index: 0,"));
+    assert_eq!(back[3].args[1].1, WireValue::Str(base.replace("slot_index: 0,", "slot_index: 5,")));
+    assert_eq!(inventory_quantity(&server, "PrimalItemResource_Fibers_C", false), 12);
+    assert!(!server.network.as_ref().unwrap().live.container_inventories[&box_inv_oid]
+        .inv.items.iter().any(|it| it.id == fiber_id));
 
     // 3. Remote crafting inside the hydrated container using a saved `.ark` engram item ID!
     dispatch_rpc(

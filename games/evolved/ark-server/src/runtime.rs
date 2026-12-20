@@ -1235,12 +1235,13 @@ fn send_transfer_delta(
     let pc = g.player_controller;
     if source.is_valid() {
         let (lo, hi) = split_item_id(out.source_item_id);
-        if out.source_remaining_qty > 0 {
-            let _ = net.udp.net.send_client_update_item_quantity(
-                connection_id, pc, source, lo, hi, out.source_remaining_qty as i32,
-            );
-        } else {
-            let _ = net.udp.net.send_client_remove_actor_item(connection_id, pc, source, lo, hi, false);
+        // UPrimalItem::IncrementItemQuantity notifies even at zero, then
+        // removes the empty stack. A partial transfer leaves the source.
+        let _ = net.udp.net.send_client_update_item_quantity(
+            connection_id, pc, source, lo, hi, out.source_remaining_qty as i32,
+        );
+        if out.source_remaining_qty == 0 {
+            let _ = net.udp.net.send_client_remove_actor_item(connection_id, pc, source, lo, hi, true);
         }
     }
     if !dest.is_valid() {
@@ -1254,9 +1255,19 @@ fn send_transfer_delta(
     }
     for item in &out.added {
         if let Some(info) = net.build_item_net_info(item, None, world_time) {
+            let slotted = out.replenished_slots.iter().find(|(id, _)| *id == item.id).map(|&(_, slot)| {
+                let mut update = info.clone();
+                update.slot_index = i32::from(slot) + 1;
+                update
+            });
             let _ = net.udp.net.send_client_add_actor_item(
-                connection_id, pc, dest, info, equipped_on_dino, direction == TransferDirection::Withdraw,
+                connection_id, pc, dest, info, equipped_on_dino, true,
             );
+            if let Some(update) = slotted {
+                let _ = net.udp.net.send_client_add_actor_item(
+                    connection_id, pc, dest, update, equipped_on_dino, true,
+                );
+            }
         }
     }
 }

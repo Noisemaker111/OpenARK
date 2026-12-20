@@ -86,7 +86,7 @@ function movement(text:string,rows:Row[],pawn?:number) {
   } catch { return {...none,reason:"Missing or ambiguous movement samples or replies"}; }
 }
 
-type Receipt = {request:number; removed:number; added:number; zeroed?:number;
+type Receipt = {request:number; removed:number; added:number; zeroed?:number; restoredSlot?:number;
   removeNotice?:boolean; addNotice?:boolean; equipped?:boolean};
 type Transfers = {deposit:Receipt[];withdraw:Receipt[];roundTrips:{deposit:number;withdraw:number}[]};
 function transfers(text:string, rows:Row[], controller:number, after:number) {
@@ -117,10 +117,28 @@ function transfers(text:string, rows:Row[], controller:number, after:number) {
       const id=itemId(r.args?.itemID);
       if (owners.has(id) && owners.get(id)!==source) continue;
       const removed=unique(replies.filter(e=>e.name==="ClientRemoveActorItem" && itemId(e.args?.ItemId)===id));
-      const added=unique(replies.filter(e=>e.name==="ClientAddActorItem" && itemId(e.args?.ItemInfo)===id));
+      const additions=replies.filter(e=>e.name==="ClientAddActorItem" && itemId(e.args?.ItemInfo)===id);
+      const [added,update]=additions;
       if (!removed || !added || removed.line>=added.line || ref(removed.args?.forInventory)!==source ||
           ref(added.args?.forInventory)!==destination) continue;
       const info=String(added.args?.ItemInfo);
+      let restoredSlot:number|undefined;
+      if (update) {
+        // The inventory first receives an unslotted item. A matching empty
+        // default hotbar slot can then produce a second copy of the same
+        // notification with only the one-based slot changed.
+        if (deposit || additions.length!==2 || update.line!==added.line+1 ||
+            !info.includes(", slot_index: 0,") || ref(update.args?.forInventory)!==destination ||
+            update.args?.bEquipItem!==added.args?.bEquipItem ||
+            update.args?.ShowHUDNotification!==added.args?.ShowHUDNotification) continue;
+        const initial=unique(rows.filter(e=>e.line<=after && actor(e,controller) &&
+          e.dir==="S2C" && e.name==="ClientAddActorItem" && ref(e.args?.forInventory)===inventory &&
+          itemId(e.args?.ItemInfo)===id));
+        const slot=/, slot_index: ([1-9]|10),/.exec(String(initial?.args?.ItemInfo))?.[1];
+        if (!slot || !deposits.has(id) ||
+            update.args?.ItemInfo!==info.replace(", slot_index: 0,",", slot_index: "+slot+",")) continue;
+        restoredSlot=Number(slot);
+      }
       const count=/^ItemNetInfo\(ItemNetInfo \{ item_archetype: NetworkGuid\(\d+\), item_id1: \d+, item_id2: \d+, item_quantity: (\d+),/.exec(info);
       if (!count || Number(count[1])+1!==quantity) continue;
       owners.set(id,destination);
@@ -128,7 +146,7 @@ function transfers(text:string, rows:Row[], controller:number, after:number) {
         e.args?.ItemQuantity===0 && ref(e.args.forInventory)===source && itemId(e.args.ItemId)===id));
       const flag=(v:unknown)=>typeof v==="boolean" ? v : undefined;
       receipts[deposit?"deposit":"withdraw"].push({request:r.line,removed:removed.line,added:added.line,
-        zeroed:zero?.line,removeNotice:flag(removed.args?.showHUDMessage),
+        zeroed:zero?.line,restoredSlot,removeNotice:flag(removed.args?.showHUDMessage),
         addNotice:flag(added.args?.ShowHUDNotification),equipped:flag(added.args?.bEquipItem)});
       if (deposit) deposits.set(id,{request:r.line,remote,quantity});
       else {
