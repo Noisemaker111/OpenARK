@@ -65,8 +65,18 @@ pub trait CollisionQuery {
         None
     }
 
-    /// HandleImpact dispatch during StepUp (0x1424d2620).
-    fn on_step_up_impact(&self, _movement: &mut CharacterMovement, _hit: &HitResult) {}
+    /// HandleImpact dispatch during StepUp (0x1424d2620) or MoveAlongFloor (0x1424c7ed0).
+    fn on_floor_move_impact(&self, _movement: &mut CharacterMovement, _hit: &HitResult) {}
+
+    /// Whether the hit actor owns the current movement base.
+    fn floor_hit_is_owned_by_base(&self, base: BaseId, hit: &HitResult) -> bool {
+        hit.base_id == Some(base)
+    }
+
+    /// Component-level step-up permission, independent from its owner's permission.
+    fn floor_hit_component_allows_step_up(&self, hit: &HitResult) -> bool {
+        hit.can_character_step_up
+    }
 
     /// Whether the floor hit resolves to a primitive component.
     fn floor_hit_has_component(&self, hit: &HitResult) -> bool {
