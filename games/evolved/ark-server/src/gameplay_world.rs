@@ -1809,6 +1809,15 @@ impl GameplayWorld {
         self.foundations.count()
     }
 
+    /// Placed structures the last collision scene left out for a data gap, per reason.
+    pub fn foundation_gaps(&self) -> Vec<(&'static str, usize)> {
+        let gaps = self.foundations.gaps();
+        crate::physics_bridge::foundations::GAP_REASONS
+            .iter()
+            .map(|&reason| (reason, gaps.get(reason).copied().unwrap_or(0)))
+            .collect()
+    }
+
     #[doc(hidden)]
     pub fn debug_record_structure_contacts(&mut self) {
         self.foundations.record_contacts();

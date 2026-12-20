@@ -291,6 +291,29 @@ impl CollisionFilter {
                     | CollisionChannel::PlayerPawn.bit()
                     | CollisionChannel::DinoPawn.bit(),
             },
+            // DefaultEngine.ini `[/Script/Engine.CollisionProfile]` +Profiles: QueryAndPhysics,
+            // ObjectTypeName="Structure", and CustomResponses that block StructureAny, the
+            // profile's own channel, StationaryObjects, OnlyCollideWithStationary,
+            // StationaryObjectsIK and PlayerControlStationaryObjectIK.
+            "StructureFloor" | "StructureWall" | "StructureFoundation" => {
+                let own = match name {
+                    "StructureFloor" => CollisionChannel::StructureFloor,
+                    "StructureWall" => CollisionChannel::StructureWall,
+                    _ => CollisionChannel::StructureFoundation,
+                };
+                let mut f = Self::from_defaults(CollisionChannel::Structure, CollisionEnabled::QueryAndPhysics);
+                for ch in [
+                    CollisionChannel::StructureAny,
+                    own,
+                    CollisionChannel::StationaryObjects,
+                    CollisionChannel::OnlyCollideWithStationary,
+                    CollisionChannel::StationaryObjectsIk,
+                    CollisionChannel::PlayerControlStationaryObjectIk,
+                ] {
+                    f.set_response(ch, CollisionResponse::Block);
+                }
+                f
+            }
             "BlockAllExceptPawns" => {
                 let mut f = Self::block_all();
                 f.set_response(CollisionChannel::PlayerPawn, CollisionResponse::Ignore);
@@ -312,6 +335,16 @@ impl CollisionFilter {
             CollisionResponse::Overlap => self.overlap_mask |= bit,
             CollisionResponse::Block => self.block_mask |= bit,
         }
+    }
+
+    /// UE4 `UPrimitiveComponent::SetCollisionResponseToAllChannels`.
+    #[inline]
+    pub fn set_response_to_all_channels(&mut self, resp: CollisionResponse) {
+        (self.block_mask, self.overlap_mask) = match resp {
+            CollisionResponse::Ignore => (0, 0),
+            CollisionResponse::Overlap => (0, u32::MAX),
+            CollisionResponse::Block => (u32::MAX, 0),
+        };
     }
 
     #[inline]

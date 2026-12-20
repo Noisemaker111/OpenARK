@@ -1,11 +1,41 @@
 //! A save can change independently of a map's physnav cache. Keep the
 //! static placed structures in a separate scene, sharing one shape per component.
 use super::*;
-use crate::cdo_compiler::{CompiledStructureCdo, DEFAULT_STRUCTURE_SCALE_FACTOR};
+use crate::cdo_compiler::{CompiledStructureCdo, DEFAULT_STRUCTURE_SCALE_FACTOR, StructureFlag, StructureFlags};
 use ark_gameplay::structures::Structure;
-use ark_physics::{StructureResolver, geometry::ShapeGeometry, math::Transform};
+use ark_physics::channel::{CollisionEnabled, CollisionResponse};
+use ark_physics::{CollisionFilter, StructureResolver, geometry::ShapeGeometry, math::Transform};
 use ark_world::{World, store::ObjectId};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+/// Class CDO facts one placed structure's collision starts from.
+#[derive(Clone, Copy, Debug)]
+struct ClassFacts {
+    no_collision: bool,
+    scale_factor: f32,
+    flags: StructureFlags,
+}
+
+impl From<&CompiledStructureCdo> for ClassFacts {
+    fn from(facts: &CompiledStructureCdo) -> Self {
+        Self { no_collision: facts.no_collision, scale_factor: facts.scale_factor, flags: facts.flags }
+    }
+}
+
+/// One cached class component: its shape plus what `prepare` needs per actor.
+struct ClassComponent {
+    shape: ark_physics::ShapeId,
+    local: Transform,
+    filter: CollisionFilter,
+    is_root: bool,
+    custom_tag: Option<String>,
+}
+
+/// Placed structures left out of the scene for a reason stock does not share.
+pub(crate) const GAP_BLUEPRINT_COLLISION_CHANNELS: &str = "blueprintPostSetStructureCollisionChannels";
+/// Every reason `prepare` counts.
+pub(crate) const GAP_REASONS: [&str; 1] = [GAP_BLUEPRINT_COLLISION_CHANNELS];
 
 /// The component a movement base names (`ACharacter::BasedMovement.MovementBase`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -50,9 +80,9 @@ pub(crate) struct Foundations {
     shape_components: HashMap<u32, String>,
     bases: RefCell<BaseRegistry>,
     excluded: std::collections::HashSet<ObjectId>,
-    /// Structures whose class CDO sets `bNoCollision`; a saved value replaces it.
-    class_no_collision: std::collections::HashSet<ObjectId>,
-    scales: HashMap<ObjectId, f32>,
+    classes: HashMap<ObjectId, ClassFacts>,
+    /// Data gaps by reason, counted on the last `prepare`.
+    gaps: BTreeMap<&'static str, usize>,
     foundation_count: usize,
     contacts: Option<RefCell<Vec<ObjectId>>>,
 }
@@ -82,11 +112,96 @@ fn apply_scale(root_relative_scale: PhysVec3, scale_factor: f32) -> PhysVec3 {
     )
 }
 
+/// `APrimalStructure::SetStructureCollisionChannels` (0x1408ec7f0) for one
+/// `UMeshComponent` of `OwnedComponents`, as `PostSpawnInitialize`
+/// (0x1408eacc0) runs it the tick after `BeginPlay` (0x1408e81d0) schedules it
+/// for a structure without `bNoCollision`. On a dedicated server
+/// `IsActorTickAllowed` (0x1401d15d0) is 1, which skips the dynamic material
+/// and destructible-mesh branches; the remaining primary-mesh and draw-scale
+/// writes do not touch collision. `attached_to` is `AttachedTo != nullptr`.
+/// The profile names resolve through `UCollisionProfile` (DefaultEngine.ini).
+fn set_structure_collision_channels(
+    flags: StructureFlags,
+    no_collision: bool,
+    attached_to: bool,
+    custom_tag: Option<&str>,
+    mut c: CollisionFilter,
+) -> CollisionFilter {
+    use CollisionChannel as Ch;
+    use CollisionResponse::{Block, Ignore, Overlap};
+    use StructureFlag as F;
+    let tag_is = |name: &str| custom_tag.is_some_and(|tag| tag.eq_ignore_ascii_case(name));
+    if flags.get(F::DontSetStructureCollisionChannels) {
+        return c;
+    }
+    if tag_is("CustomCollision") || tag_is("NoCollision") {
+        return c;
+    }
+    if tag_is("OnlyBlockSelfTrace") {
+        c.set_response_to_all_channels(Ignore);
+        c.set_response(Ch::OnlyBlockSelfTrace, Block);
+        return c;
+    }
+    if no_collision {
+        c.enabled = CollisionEnabled::NoCollision;
+        return c;
+    }
+    if !flags.get(F::DontOverrideCollisionProfile) {
+        if flags.get(F::IsFloor) {
+            c = CollisionFilter::from_profile_name("StructureFloor");
+        } else if flags.get(F::IsWall) {
+            c = CollisionFilter::from_profile_name("StructureWall");
+        } else if flags.get(F::IsFoundation) {
+            c = CollisionFilter::from_profile_name("StructureFoundation");
+        } else {
+            c.object_channel = Ch::Structure;
+        }
+    } else {
+        c.object_channel = Ch::Structure;
+    }
+    if flags.get(F::ForceBlockIk) {
+        c.set_response(Ch::StationaryObjectsIk, Block);
+        c.set_response(Ch::PlayerControlStationaryObjectIk, Block);
+    }
+    if flags.get(F::ForceBlockStationaryTraces) {
+        c.set_response(Ch::StationaryObjects, Block);
+    }
+    let floor = flags.get(F::IsFloor) || flags.get(F::ForceFloorCollisionGroup);
+    c.set_response(Ch::StructureFloor, if floor { Block } else { Ignore });
+    c.set_response(Ch::StructureWall, if flags.get(F::IsWall) { Block } else { Ignore });
+    c.set_response(Ch::StructureFoundation, if flags.get(F::IsFoundation) { Block } else { Ignore });
+    if flags.get(F::IgnorePawns) && !tag_is("ForceBlockPawns") {
+        c.set_response(Ch::PlayerPawn, Ignore);
+        c.set_response(Ch::DinoPawn, Ignore);
+        c.set_response(Ch::DinoPawnCollideWithRider, Ignore);
+        c.set_response(Ch::PhysicsBody, Ignore);
+        c.set_response(Ch::StationaryObjectsIk, Ignore);
+        c.set_response(Ch::StructureAny, Overlap);
+    } else {
+        c.set_response(Ch::StructureAny, Block);
+    }
+    if flags.get(F::ForceIgnoreStationaryObjectTrace) {
+        c.set_response(Ch::StationaryObjects, Ignore);
+    }
+    if flags.get(F::UseOnlyBlockSelfTraceChannel) {
+        c.set_response(Ch::OnlyBlockSelfTrace, Block);
+    }
+    if !flags.get(F::AllowAttachToPawn) || !attached_to {
+        c.set_response(Ch::OnlyCollideWithStationary, Block);
+    } else {
+        c.set_response(Ch::Visibility, Ignore);
+    }
+    if flags.get(F::StructureUseAltCollisionChannel) {
+        c.set_response(Ch::StructureAny, Ignore);
+        c.object_channel = Ch::FlightBlocker;
+    }
+    c
+}
+
 impl Foundations {
     pub fn reset(&mut self) {
         self.excluded.clear();
-        self.class_no_collision.clear();
-        self.scales.clear();
+        self.classes.clear();
         self.invalidate();
     }
 
@@ -96,19 +211,13 @@ impl Foundations {
         if facts.kind == crate::cdo_compiler::StructureClassKind::Door {
             self.excluded.insert(id);
         }
-        if facts.no_collision {
-            self.class_no_collision.insert(id);
-        }
-        if facts.scale_factor != DEFAULT_STRUCTURE_SCALE_FACTOR {
-            self.scales.insert(id, facts.scale_factor);
-        }
+        self.classes.insert(id, facts.into());
         self.invalidate();
     }
 
     pub fn remove(&mut self, id: ObjectId) {
         self.excluded.remove(&id);
-        self.class_no_collision.remove(&id);
-        self.scales.remove(&id);
+        self.classes.remove(&id);
         self.invalidate();
     }
 
@@ -122,7 +231,13 @@ impl Foundations {
         self.scene = None;
         self.owners.clear();
         self.shape_components.clear();
+        self.gaps.clear();
         self.foundation_count = 0;
+    }
+
+    /// Placed structures left out of the last scene, by data-gap reason.
+    pub fn gaps(&self) -> &BTreeMap<&'static str, usize> {
+        &self.gaps
     }
 
     pub fn prepare(
@@ -153,9 +268,27 @@ impl Foundations {
         ids.sort_unstable();
         for id in ids {
             let objects = world.objects();
+            let names = world.names();
             let Some(loc) = objects.location_of(id) else { continue };
-            let saved_no_collision = objects.get_bool(id, world.names(), "bNoCollision");
-            if !actor_enable_collision(saved_no_collision, self.class_no_collision.contains(&id)) {
+            let class_facts = self.classes.get(&id).copied().unwrap_or(ClassFacts {
+                no_collision: false,
+                scale_factor: DEFAULT_STRUCTURE_SCALE_FACTOR,
+                flags: StructureFlags::default(),
+            });
+            let saved_no_collision = objects.get_bool(id, names, "bNoCollision");
+            if !actor_enable_collision(saved_no_collision, class_facts.no_collision) {
+                continue;
+            }
+            // Saved properties load over the class CDO.
+            let mut flags = class_facts.flags;
+            for flag in StructureFlag::ALL {
+                if let Some(value) = objects.get_bool(id, names, flag.property()) {
+                    flags.set(flag, value);
+                }
+            }
+            // Blueprint code may rewrite the channels after the native pass.
+            if flags.get(StructureFlag::BpPostSetStructureCollisionChannels) {
+                *self.gaps.entry(GAP_BLUEPRINT_COLLISION_CHANNELS).or_default() += 1;
                 continue;
             }
             // A saved CurrentVariant keeps the class collision on a dedicated
@@ -181,20 +314,25 @@ impl Foundations {
                 let components = resolved
                     .components
                     .iter()
-                    .filter(|c| c.filter.enabled.query_enabled())
                     .map(|c| {
                         let shape = builder.geometry_mut().add(ShapeGeometry::Body(c.geometry.clone()));
                         self.shape_components.insert(shape.0, c.component_name.clone());
-                        (shape, c.local_transform, c.filter, c.is_root)
+                        ClassComponent {
+                            shape,
+                            local: c.local_transform,
+                            filter: c.filter,
+                            is_root: c.is_root,
+                            custom_tag: c.custom_tag.clone(),
+                        }
                     })
                     .collect();
                 (resolved.root_scale, components)
             });
             let (root_scale, components) = &*components;
             // The saved position and rotation are independent of ScaleFactor.
-            let scale_factor = objects.get_f32(id, world.names(), "ScaleFactor")
-                .or_else(|| self.scales.get(&id).copied())
-                .unwrap_or(DEFAULT_STRUCTURE_SCALE_FACTOR);
+            let scale_factor = objects
+                .get_f32(id, names, "ScaleFactor")
+                .unwrap_or(class_facts.scale_factor);
             let location = PhysVec3::new(loc[0], loc[1], loc[2]);
             let rotation = PhysQuat::from_ue_rotator_deg(loc[3], loc[4], loc[5]);
             // A mesh that is itself the root carries its own RelativeScale3D
@@ -203,9 +341,14 @@ impl Foundations {
             let root_mesh = Transform::new(location, rotation, apply_scale(PhysVec3::ONE, scale_factor));
             let owner = self.owners.len() as u32;
             let mut placed = false;
-            for &(shape, local, filter, is_root) in components.iter() {
-                let parent = if is_root { root_mesh } else { root };
-                placed |= builder.add_body(shape, local.compose(parent), filter, owner);
+            for c in components {
+                // AttachedTo is a live pawn pointer a save never restores.
+                let filter = set_structure_collision_channels(flags, false, false, c.custom_tag.as_deref(), c.filter);
+                if !filter.enabled.query_enabled() {
+                    continue;
+                }
+                let parent = if c.is_root { root_mesh } else { root };
+                placed |= builder.add_body(c.shape, c.local.compose(parent), filter, owner);
             }
             if placed {
                 self.owners.push(id);
@@ -450,7 +593,6 @@ impl CollisionQuery for MovementScene<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ark_physics::CollisionFilter;
 
     /// One-box class already resolved, so `prepare` never opens content.
     pub(super) fn synthetic_class(
@@ -480,6 +622,7 @@ mod tests {
                 mesh_path: String::new(),
                 local_transform: local,
                 is_root,
+                custom_tag: None,
                 filter,
                 geometry,
             }],
@@ -560,6 +703,78 @@ mod tests {
         placed.prepare(&world, &HashMap::from([(id, structure)]), &Default::default());
         let top = top_z(&placed, &world, 0., 0.).unwrap();
         assert!((top - 30.).abs() < 0.01, "{top}");
+    }
+
+    /// A unit box at the origin whose class sets `flags` and whose mesh
+    /// template has `filter` and `tag`; returns the pawn trace's top hit.
+    fn channels_top(filter: CollisionFilter, tag: Option<&str>, set: &[StructureFlag]) -> (Option<f32>, Foundations) {
+        let mut world = World::new();
+        let class = "Channels_C";
+        let (id, structure) = placed_structure(&mut world, class, [0., 0., 0., 0., 0., 0.]);
+        let mut placed = synthetic_class(class, Transform::IDENTITY, false, PhysVec3::ONE, filter);
+        if let Some(Some(resolved)) = placed.meshes.get_mut(class) {
+            resolved.components[0].custom_tag = tag.map(str::to_owned);
+        }
+        let mut facts = CompiledStructureCdo::fallback(class);
+        for &flag in set {
+            facts.flags.set(flag, true);
+        }
+        placed.register(id, &facts);
+        placed.prepare(&world, &HashMap::from([(id, structure)]), &Default::default());
+        (top_z(&placed, &world, 0., 0.), placed)
+    }
+
+    fn blocks(filter: CollisionFilter, tag: Option<&str>, set: &[StructureFlag]) -> bool {
+        channels_top(filter, tag, set).0.is_some_and(|z| (z - 5.).abs() < 0.01)
+    }
+
+    #[test]
+    fn floor_profile_gives_a_no_collision_template_pawn_collision() {
+        use StructureFlag::*;
+        let none = CollisionFilter::no_collision();
+        assert!(!blocks(none, None, &[]));
+        // SetCollisionProfileName("StructureFloor") enables QueryAndPhysics.
+        assert!(blocks(none, None, &[IsFloor]));
+        assert!(blocks(none, None, &[IsWall]));
+        assert!(blocks(none, None, &[IsFoundation]));
+        // bDontOverrideCollisionProfile only retypes the object channel.
+        assert!(!blocks(none, None, &[IsFloor, DontOverrideCollisionProfile]));
+        // Tagged meshes keep their own settings.
+        assert!(!blocks(none, Some("CustomCollision"), &[IsFloor]));
+        assert!(!blocks(none, Some("NoCollision"), &[IsFloor]));
+        assert!(!blocks(none, None, &[IsFloor, DontSetStructureCollisionChannels]));
+    }
+
+    #[test]
+    fn ignore_pawns_and_self_trace_tags_drop_pawn_blocking() {
+        use StructureFlag::*;
+        let all = CollisionFilter::block_all();
+        assert!(blocks(all, None, &[]));
+        assert!(!blocks(all, None, &[IgnorePawns]));
+        assert!(blocks(all, Some("ForceBlockPawns"), &[IgnorePawns]));
+        assert!(!blocks(all, Some("OnlyBlockSelfTrace"), &[IsFloor]));
+        let filter = set_structure_collision_channels(
+            StructureFlags::default(),
+            false,
+            false,
+            None,
+            all,
+        );
+        assert_eq!(filter.object_channel, CollisionChannel::Structure);
+        assert_eq!(filter.response_to(CollisionChannel::StructureAny), CollisionResponse::Block);
+        assert_eq!(filter.response_to(CollisionChannel::StructureFloor), CollisionResponse::Ignore);
+        assert_eq!(filter.response_to(CollisionChannel::OnlyCollideWithStationary), CollisionResponse::Block);
+    }
+
+    #[test]
+    fn blueprint_post_channels_is_a_counted_gap() {
+        let (top, placed) = channels_top(
+            CollisionFilter::block_all(),
+            None,
+            &[StructureFlag::BpPostSetStructureCollisionChannels],
+        );
+        assert_eq!(top, None);
+        assert_eq!(placed.gaps().get(GAP_BLUEPRINT_COLLISION_CHANNELS), Some(&1));
     }
 
     #[test]
