@@ -334,6 +334,7 @@ mod tests {
             MovementConfig::default(),
         );
         movement.set_movement_mode(MovementMode::Walking, 0);
+        movement.on_enter_walking(&physics);
         movement.velocity.x = 300.0;
         let mut prediction = ServerPredictionData::default();
         let config = NetworkConfig::default();
