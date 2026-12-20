@@ -172,7 +172,8 @@ pub struct MovementConfig {
     pub prevent_sliding_while_falling: bool,
     /// `bPreventAddingImpulse` (`0x1424b2700`, default `false`).
     pub prevent_adding_impulse: bool,
-    /// `bAllowImpactDeflection` (`PhysFalling`, `0x1424c5760`, default `false`).
+    /// `bAllowImpactDeflection` (`+0x244 bit 10`, read by `PhysFalling` `0x1424c5760`). The
+    /// `UCharacterMovementComponent` constructor sets it (`bts ecx,0Ah` at `0x1424b2b4e`).
     pub allow_impact_deflection: bool,
     /// `bWaterBaseOnly` (`UShooterCharacterMovement::IsWalkable`, `0x140bbe8a0`, default `false`).
     pub water_base_only: bool,
@@ -302,7 +303,7 @@ impl Default for MovementConfig {
             can_slide: true,
             prevent_sliding_while_falling: false,
             prevent_adding_impulse: false,
-            allow_impact_deflection: false,
+            allow_impact_deflection: true,
             water_base_only: false,
             allow_water_walking: false,
             slip_off_ledges: false,

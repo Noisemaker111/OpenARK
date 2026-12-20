@@ -1550,6 +1550,9 @@ fn slip_off_ledges_start_swimming_plunge_boost_and_update_delay_bounds() {
     assert!(floor.is_walkable_floor());
     assert!(floor.should_slide, "precarious ledge edge must set should_slide=true");
     slipper.current_floor = floor;
+    // The constructor sets `LastStepUpTime = 1000.0` (`0x1424b2700`); PhysWalking only slips
+    // once more than 0.33 s of world time has passed since it, so run this past that point.
+    slipper.world_time_secs = 2000.0;
     slipper.perform_movement(1.0 / 30.0, &edge_world);
     assert!(slipper.location.x > 35.0, "ledge slip should push character outward (+X): {:?}", slipper.location);
 
