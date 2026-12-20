@@ -20,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandError, wantsJson } from "./openark-shared";
 import { addedLinesVsMain, findOffsetArithmetic, OFFSET_FIX, type AddedLine } from "./offset-lint";
+import { driftRoots, isDriftScoped, scanFile } from "./stock-drift";
 
 export const HYGIENE_DOC_FILES = [
   "README.md",
@@ -40,6 +41,9 @@ export const HYGIENE_RAILS_BASELINE_FILE = "tools/hygiene-rails-baseline.json";
 const RAILS_ROOTS = ["ark-render", "installer"] as const;
 
 export const HYGIENE_HEURISTICS_BASELINE_FILE = "tools/hygiene-heuristics-baseline.json";
+/** Per-file ceilings for float literals in server gameplay code that cite no stock function (tools/stock-drift.ts). */
+export const HYGIENE_DRIFT_BASELINE_FILE = "tools/hygiene-drift-baseline.json";
+const DRIFT_FIX = "Name the stock function the value comes from in a comment beside it (find it with openark pdb server src <Class::Function>), or delete the invented rule. openark rust-loop drift <file> lists each value";
 const HEURISTICS_SRC_ROOT = "games/evolved/ark-server/src";
 export type HeuristicsBaseline = Record<string, number>;
 
@@ -436,6 +440,16 @@ export function checkHygiene(root: string, opts: {
   if (staleHeuristics.length) add("ratchet:stale-heuristics-baseline", false, `stale heuristics baseline entries (file missing or count now 0): ${staleHeuristics.join(", ")} (openark hygiene-check --tighten)`);
   add("heuristics:count", true, `${Object.keys(heuristicsBaseline).length} baselined files in ${HYGIENE_HEURISTICS_BASELINE_FILE} (ceilings only shrink)`);
 
+  // 5c. Stock-drift ratchet: gameplay numbers that cite no stock function may only shrink.
+  const driftBaseline = readCountBaseline(root, HYGIENE_DRIFT_BASELINE_FILE, exists, readFile);
+  const driftCounts = scanDriftCounts(root, { exists, readFile, walk });
+  for (const [r, count] of [...driftCounts.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    if (count > (driftBaseline[r] ?? 0)) add(`drift:${r}`, false, `${r}: ${count} uncited gameplay literals exceed ceiling ${driftBaseline[r] ?? 0}`);
+  }
+  const staleDrift = Object.keys(driftBaseline).filter((r) => !driftCounts.has(r)).sort();
+  if (staleDrift.length) add("ratchet:stale-drift-baseline", false, `stale drift baseline entries (file missing or count now 0): ${staleDrift.join(", ")} (openark hygiene-check --tighten)`);
+  add("drift:count", true, `${[...driftCounts.values()].reduce((a, b) => a + b, 0)} uncited gameplay literals across ${driftCounts.size} files (${HYGIENE_DRIFT_BASELINE_FILE}, ceilings only shrink)`);
+
   // 6. No hand-built FString over Rust memory outside ue/ (by-value FStrings are freed by the game).
   let fstringFiles = 0;
   for (const top of FSTRING_ROOTS) {
@@ -648,8 +662,51 @@ function readRailsBaseline(root: string, exists: (p: string) => boolean, readFil
  * gone or now all-zero. Never raises a ceiling and never adds a file or pattern: growth must
  * refactor onto helpers/game-toolkit instead.
  */
+/** Uncited float literals per production gameplay file. Needs no decompile, so CI and every PC agree. */
+export function scanDriftCounts(root: string, opts: {
+  exists?: (p: string) => boolean;
+  readFile?: (p: string) => string;
+  walk?: (dir: string) => string[];
+} = {}): Map<string, number> {
+  const exists = opts.exists ?? existsSync;
+  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+  const walk = opts.walk ?? walkFiles;
+  const out = new Map<string, number>();
+  for (const top of driftRoots) {
+    const abs = path.join(root, top);
+    if (!exists(abs)) continue;
+    for (const f of walk(abs)) {
+      const r = path.relative(root, f).replace(/\\/g, "/");
+      if (!isDriftScoped(r)) continue;
+      try {
+        const n = scanFile(r, readFile(f), undefined).filter((l) => l.verdict === "uncited").length;
+        if (n > 0) out.set(r, n);
+      } catch {
+        continue;
+      }
+    }
+  }
+  return out;
+}
+
+export function tightenDriftBaseline(root: string): { before: number; after: number; removed: string[] } {
+  const baseline = readCountBaseline(root, HYGIENE_DRIFT_BASELINE_FILE, existsSync, (p) => readFileSync(p, "utf8"));
+  const counts = scanDriftCounts(root);
+  const next: Record<string, number> = {};
+  for (const [r, ceiling] of Object.entries(baseline).sort(([a], [b]) => a.localeCompare(b))) {
+    const v = Math.min(counts.get(r) ?? 0, ceiling);
+    if (v > 0) next[r] = v;
+  }
+  writeFileSync(path.join(root, HYGIENE_DRIFT_BASELINE_FILE), `${JSON.stringify(next, null, 1)}\n`);
+  return { before: Object.keys(baseline).length, after: Object.keys(next).length, removed: Object.keys(baseline).filter((r) => !(r in next)) };
+}
+
 function readHeuristicsBaseline(root: string, exists: (p: string) => boolean, readFile: (p: string) => string): HeuristicsBaseline {
-  const p = path.join(root, HYGIENE_HEURISTICS_BASELINE_FILE);
+  return readCountBaseline(root, HYGIENE_HEURISTICS_BASELINE_FILE, exists, readFile);
+}
+
+function readCountBaseline(root: string, file: string, exists: (p: string) => boolean, readFile: (p: string) => string): Record<string, number> {
+  const p = path.join(root, file);
   if (!exists(p)) return {};
   try {
     const raw = JSON.parse(readFile(p)) as Record<string, unknown>;
@@ -769,6 +826,14 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
       });
       continue;
     }
+    if (check.id.startsWith("drift:")) {
+      actions.push({ fix: `[${check.id}] ${check.detail}`, how: DRIFT_FIX });
+      continue;
+    }
+    if (check.id === "ratchet:stale-drift-baseline") {
+      actions.push({ fix: `[${check.id}] ${check.detail}`, how: `Run openark hygiene-check --tighten to lower ${HYGIENE_DRIFT_BASELINE_FILE}` });
+      continue;
+    }
     if (check.id.startsWith("fstring:")) {
       const at = check.id.slice("fstring:".length);
       actions.push({
@@ -839,6 +904,8 @@ export async function cmdHygieneCheck(args: string[]): Promise<number> {
     console.log(`tightened rails baseline: ${rt.before} -> ${rt.after} files${rt.removed.length ? ` (dropped ${rt.removed.join(", ")})` : ""}`);
     const ht = tightenHeuristicsBaseline(root);
     console.log(`tightened heuristics baseline: ${ht.before} -> ${ht.after} files${ht.removed.length ? ` (dropped ${ht.removed.join(", ")})` : ""}`);
+    const dt = tightenDriftBaseline(root);
+    console.log(`tightened drift baseline: ${dt.before} -> ${dt.after} files${dt.removed.length ? ` (dropped ${dt.removed.join(", ")})` : ""}`);
   }
   const report = checkHygiene(root);
   if (json) {

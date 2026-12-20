@@ -162,7 +162,10 @@ describe("tool names + plans", () => {
       expect(net[0]!.argv.join(" ")).not.toContain("ignored_for_net");
 
       const all = planCheckSteps({ tests: [], crate: "all" }, { root, platform: "win32", exists: no });
-      expect(all.map((s) => s.name)).toEqual(["cargo-test-ark-server", "cargo-test-ark-server-net", "wire-pdb-lint", "hygiene-check"]);
+      expect(all.map((s) => s.name)).toEqual(["cargo-test-ark-movement", "cargo-test-ark-server", "cargo-test-ark-server-net", "wire-pdb-lint", "hygiene-check"]);
+      // Outside the root workspace, with its suite in tests/: by manifest, without --lib.
+      const movement = planCheckSteps({ tests: [], crate: "ark-movement" }, { root, platform: "win32", exists: no });
+      expect(movement[0]!.argv).toEqual(["cargo.exe", "test", "--manifest-path", "games/evolved/ark-movement/Cargo.toml", "--profile", "fast", "--target-dir", "target"]);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 

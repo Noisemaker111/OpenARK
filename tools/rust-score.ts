@@ -204,5 +204,7 @@ export async function score(args:string[]) {
     }
     console.log("Work order and finish conditions", "rust-loop plan");
   }
-  return r.code;
+  // Remaining differences are the reading, not a failed command: agents retried or
+  // abandoned a finished 130 s refresh because it exited 1. Fail only without a score.
+  return r.finished && !r.issues.length ? 0 : 2;
 }

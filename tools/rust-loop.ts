@@ -20,7 +20,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, 
 import { basename, dirname, join, resolve } from "node:path";
 
 export type RustLoopCommand = "check" | "audit" | "serve" | "status" | "stop" | "help";
-export type CrateChoice = "ark-server" | "ark-server-net" | "all";
+export type CrateChoice = "ark-server" | "ark-server-net" | "ark-movement" | "all";
 
 export interface CheckOpts { tests: string[]; crate: CrateChoice }
 export interface AuditOpts { save?: string }
@@ -53,7 +53,11 @@ Local checks for the pure-Rust ark-server with per-step timings.
       Show the saved offline score, ordered work and numeric completion criteria.
   score [--refresh | --json]
       Regrade the last Island baseline or refresh it from pinned inputs offline.
-      Exit 0 covers only that baseline, 1 differences, 2 incomplete or stale evidence.
+      Exit 0 when a score was produced (differences are in the numbers), 2 when stale or blocked.
+      During movement edits use openark stock-compare moves (all 4 captures, movement only, ~30 s).
+  drift [path...] [--json]
+      Every float literal in server gameplay code checked against the decompiled stock
+      function its comments cite: in-stock, not-in-stock, uncited. hygiene-check ratchets uncited.
   ${quickUsage}
       Compare source RPC numbers against saved layouts under target/net or named files.
       --api also builds the offline checker and compares Rust startup tables.
@@ -61,7 +65,7 @@ Local checks for the pure-Rust ark-server with per-step timings.
   ${focusUsage}
       Run exact Rust tests, comparator tests and strict tool type checks.
       Watch repeats the affected checks on save. This is local feedback only.
-  check [--test <name>...] [--crate ark-server|ark-server-net|all]
+  check [--test <name>...] [--crate ark-server|ark-server-net|ark-movement|all]
       Local gate: cargo test --lib (+ whole-save audit test)
       for the chosen crate(s), then wire-pdb-lint, then hygiene-check.
       Never runs the full tools/check.ts gate.
@@ -181,7 +185,7 @@ export function parseRustLoopArgs(argv: string[]): ParsedArgs {
       if (flag === "--test") { for (const t of val(flag).split(",").map((s) => s.trim()).filter(Boolean)) check.tests.push(t); continue; }
       if (flag === "--crate") {
         const v = val(flag);
-        if (v !== "ark-server" && v !== "ark-server-net" && v !== "all") throw new Error(`--crate must be ark-server|ark-server-net|all, got "${v}"`);
+        if (v !== "ark-server" && v !== "ark-server-net" && v !== "ark-movement" && v !== "all") throw new Error(`--crate must be ark-server|ark-server-net|ark-movement|all, got "${v}"`);
         check.crate = v;
         continue;
       }
@@ -242,6 +246,7 @@ export interface PlanDeps { root: string; platform?: string; exists?: (p: string
 
 const ARK_SERVER_MANIFEST = "games/evolved/ark-server/Cargo.toml";
 const ARK_SERVER_NET_MANIFEST = "games/evolved/ark-server-net/Cargo.toml";
+const ARK_MOVEMENT_MANIFEST = "games/evolved/ark-movement/Cargo.toml";
 
 /** The whole-save audit integration test that exists in this checkout, if any. */
 export function auditTestTarget(root: string, exists: (p: string) => boolean = existsSync): string {
@@ -256,10 +261,11 @@ export function planCheckSteps(opts: CheckOpts, deps: PlanDeps): StepPlan[] {
   const cargo = deps.platform ? toolExe("cargo", platform) : resolveCargoExe(platform, process.env, exists);
   const bun = toolExe("bun", platform);
   const steps: StepPlan[] = [];
-  const crates = opts.crate === "all" ? ["ark-server", "ark-server-net"] : [opts.crate];
+  const crates = opts.crate === "all" ? ["ark-movement", "ark-server", "ark-server-net"] : [opts.crate];
   for (const crate of crates) {
-    const manifest = crate === "ark-server-net" ? ARK_SERVER_NET_MANIFEST : ARK_SERVER_MANIFEST;
-    const argv = [cargo, "test", "--manifest-path", manifest, "--profile", "fast", "--target-dir", "target", "--lib"];
+    const manifest = crate === "ark-server-net" ? ARK_SERVER_NET_MANIFEST : crate === "ark-movement" ? ARK_MOVEMENT_MANIFEST : ARK_SERVER_MANIFEST;
+    // ark-movement is outside the root workspace (`cargo test -p ark-movement` finds nothing) and keeps its suite in tests/.
+    const argv = [cargo, "test", "--manifest-path", manifest, "--profile", "fast", "--target-dir", "target", ...(crate === "ark-movement" ? [] : ["--lib"])];
     if (crate === "ark-server") {
       argv.push("--test", auditTestTarget(deps.root, exists));
       for (const t of opts.tests) argv.push("--test", t);
@@ -760,6 +766,7 @@ export async function main(argv: string[]): Promise<number> {
       console.log((await import("./rust-plan.ts")).plan());
       return 0;
     }
+    if (argv[0]==="drift") return await (await import("./stock-drift.ts")).drift(argv.slice(1));
     if (argv[0]==="score") return await (await import("./rust-score.ts")).score(argv.slice(1));
     if (argv[0] === "quick") return quick(resolve(import.meta.dir, ".."), resolveCargoExe(), argv.slice(1));
     if (argv[0] === "focus") return await focus(resolve(import.meta.dir, ".."), resolveCargoExe(), argv.slice(1));

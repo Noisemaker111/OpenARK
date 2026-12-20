@@ -96,7 +96,7 @@ export function capturePlan(text:string, travel?:{distinctReportedLocations:numb
     unverified:["continuous world clock","AI and taming","mounted travel","second player","original server restart"]};
 }
 
-function pinned(id:string, dir:string) {
+export function pinned(id:string, dir=join(base,"cases")) {
   const {paths:p,hashes}=JSON.parse(readFileSync(join(dir,caseName(id)),"utf8")) as {paths:Paths;hashes:ReturnType<typeof fingerprints>};
   const verify=()=>{if (!isDeepStrictEqual(hashes,fingerprints(p))) throw Error("Pinned input changed for "+id);};
   verify();

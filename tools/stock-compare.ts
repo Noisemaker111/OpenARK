@@ -11,13 +11,14 @@ import { verifiedClonePort } from "./accept/identity.ts";
 
 import { offlineSuite, offlineUsage as suiteUsage } from "./offline-suite.ts";
 import { survivorLoop, survivorUsage } from "./survivor-loop.ts";
+import { moves, movesUsage } from "./movement-scan.ts";
 import { recheckAction, recheckSuite } from "./offline-recheck.ts";
 import { offlineInventory } from "./offline-inventory.ts";
 import { offlineWorld } from "./offline-world.ts";
 import { offlineMovement } from "./offline-movement.ts";
 import { offlineEffects } from "./offline-effects.ts";
 const root = resolve(import.meta.dir, "..");
-const usage = "openark stock-compare fixture <capture> <starting-save> <config-bundle> <server-build> <scenario> <new-manifest>\nopenark stock-compare --stock <trace.jsonl> (--repeat <second-stock.jsonl> [--fixture-a <manifest> --fixture-b <manifest>] | --rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port> | --clone <backup.ark> [--fixture-a <manifest>] [--map TheIsland]) [--out <directory>] [--rig3]\nopenark stock-compare review <run-dir> [--against <baseline-dir>] [--focus <text>] [--json]";
+const usage = movesUsage + "\nopenark stock-compare fixture <capture> <starting-save> <config-bundle> <server-build> <scenario> <new-manifest>\nopenark stock-compare --stock <trace.jsonl> (--repeat <second-stock.jsonl> [--fixture-a <manifest> --fixture-b <manifest>] | --rust <trace.jsonl> | --replay 127.0.0.1:<clone-query-port> | --clone <backup.ark> [--fixture-a <manifest>] [--map TheIsland]) [--out <directory>] [--rig3]\nopenark stock-compare review <run-dir> [--against <baseline-dir>] [--focus <text>] [--json]";
 type Event = { t_ms: number; dir: string; kind: string; name?: string; class?: string; target?: string; guid?: number; actor_guid?: number; actor?: string; args?: unknown; props?: Record<string, unknown>; detail?: string; hex?: string };
 type Difference = { kind: string; dir: string; name: string; identity: string; stock?: string | null; rust?: string | null };
 type Trace = ReturnType<typeof inspectTrace>;
@@ -462,6 +463,7 @@ export function repeatGaps(a:Trace,b:Trace, manifests?:[Fixture,Fixture], hashes
 export function main(args: string[]) {
   const offlineUsage = suiteUsage + "\n" + "openark stock-compare inventory|world <stock.decoded.jsonl> --save <world.ark> [--profile <survivor.arkprofile>] [--content <Content-directory>] [--supplement <missing-base-packages>]\nopenark stock-compare effects <stock.decoded.jsonl>\nopenark stock-compare movement <stock.decoded.jsonl> [--physics <Content-directory-or-physnav.bin>]";
   if (args.includes("--help")) { console.log(usage + "\n" + offlineUsage + "\n" + survivorUsage); return 0; }
+  if (args[0] === "moves") return moves(args.slice(1));
   if (["pin","snapshot","loop","bench","checklist","projectile","transfer"].includes(args[0])) return survivorLoop(args);
   if (args[0] === "recheck") {
     if (args.length !== 2 && args.length !== 3) throw Error(survivorUsage);
