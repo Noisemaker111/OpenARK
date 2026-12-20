@@ -470,9 +470,10 @@ export function extractPendingRpcLiveNames(netBridgeSrc: string, runtimeSrc: str
   const replies = extractFnBody(runtimeSrc, "send_movement_replies") ?? "";
   const send = extractFnBody(runtimeSrc, "send") ?? "";
   const sendsAdjustment = /self\.process_rpc_batch\(pending_rpcs,/.test(runtimeSrc) &&
-    /self\.dispatch_rpc_batch\(rpcs,\s*now\)\?;\s*self\.send_movement_replies\(\)/.test(batch) &&
+    // Order matters, not adjacency: other per-batch steps may run between dispatch and reply.
+    /self\.dispatch_rpc_batch\(rpcs,\s*now\)\?;[\s\S]*?self\.send_movement_replies\(\)/.test(batch) &&
     /self\.dispatch_pending_rpc\(rpc,\s*now\)/.test(dispatch) &&
-    /Some\(reply\)\s*=\s*player\.prediction\.pending_adjustment\.take\(\)[^{]*\{\s*send\(net,[^;]*,\s*reply\)/.test(replies) &&
+    /Some\(reply\)\s*=\s*player\.prediction\.pending_adjustment\.take\(\)[\s\S]*?\bsend\(net,[^;]*\breply\b[^;]*\)/.test(replies) &&
     /match\s+reply\s*\{/.test(send) && /\.send_subobject_client_rpc\(/.test(send);
   const respawn = extractFnBody(runtimeSrc, "respawn_survivor") ?? "";
   // variant -> runtime arm body emits outbound?
@@ -845,7 +846,29 @@ export function buildLedgerFromInputs(inputs: LedgerInputs, startedAt = Date.now
   };
 }
 
-function readRsDir(dir: string): SourceFile[] {
+/** A Rust module file plus every production submodule it declares (`mod x;`, `pub(crate) mod x;`),
+ *  recursively, never `#[cfg(test)]` ones. Only one level was read before, so splitting
+ *  net_bridge/dispatchers.rs into submodules dropped its RPC registrations from the ledger. */
+export function moduleTreeSource(files: SourceFile[], rootFile: string): string {
+  const byPath = new Map(files.map((f) => [f.file, f.text]));
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const visit = (file: string) => {
+    const text = byPath.get(file);
+    if (text === undefined || seen.has(file)) return;
+    seen.add(file);
+    out.push(text);
+    const dir = /\/(mod|lib|main)\.rs$/.test(file) ? file.slice(0, file.lastIndexOf("/")) : file.slice(0, -3);
+    const production = text.replace(/^\s*#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*;/gm, "");
+    for (const [, name] of production.matchAll(/^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/gm)) {
+      visit(byPath.has(`${dir}/${name}.rs`) ? `${dir}/${name}.rs` : `${dir}/${name}/mod.rs`);
+    }
+  };
+  visit(rootFile);
+  return out.join("\n");
+}
+
+export function readRsDir(dir: string): SourceFile[] {
   const out: SourceFile[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     const p = join(dir, entry.name);
@@ -871,21 +894,10 @@ export function buildLedger(opts: { usePdb?: boolean } = {}): Ledger {
   const genFields = parseGenFields(genSrc, replicatedSrc);
   const serverFiles = readRsDir(SERVER_SRC);
   const netFiles = readRsDir(SERVER_NET_SRC);
-  const bridge = serverFiles.find((f) => f.file.endsWith("/net_bridge.rs"))?.text ?? "";
-  // Include declared production submodules that register RPCs or re-export bridge tables,
-  // never external `#[cfg(test)]` modules.
-  const declared = bridge.replace(/^#\[cfg\(test\)\]\s*mod\s+\w+\s*;/gm, "");
-  const modules = [...declared.matchAll(/^mod (\w+);/gm)]
-    .map(([, name]) => serverFiles.find((f) => f.file === `games/evolved/ark-server/src/net_bridge/${name}.rs`)?.text)
-    .filter((t): t is string => t !== undefined);
-  const netBridgeSrc = [bridge, ...modules].join("\n");
-  const runtime = serverFiles.find((f) => f.file.endsWith("/runtime.rs"))?.text ?? "";
-  // A dispatch helper can both consume a pending RPC and write properties.
-  // Give both scans the same declared modules, with their real source paths.
-  const helpers = [...runtime.matchAll(/^mod (\w+);/gm)]
-    .map(([, name]) => serverFiles.find((f) => f.file === `games/evolved/ark-server/src/runtime/${name}.rs`)?.text)
-    .filter((t): t is string => t !== undefined);
-  const runtimeSrc = [runtime, ...helpers].join("\n");
+  // Registrations and dispatch helpers live in declared submodules at any depth
+  // (net_bridge/dispatchers/stock_rpc.rs). A file split must not hide them.
+  const netBridgeSrc = moduleTreeSource(serverFiles, "games/evolved/ark-server/src/net_bridge.rs");
+  const runtimeSrc = moduleTreeSource(serverFiles, "games/evolved/ark-server/src/runtime.rs");
 
   const pdb = opts.usePdb === false ? null : scanPdbDenominator();
   return buildLedgerFromInputs(

@@ -16,8 +16,10 @@ import {
   extractWorldToolsHandlers,
   extractWorldToolsRuntime,
   formatScoreboard,
+  moduleTreeSource,
   parseExplicitOther,
   parseGenFields,
+  readRsDir,
   scanAttachSites,
   scanPropWrites,
   type SourceFile,
@@ -33,12 +35,8 @@ test("a boolean predicate followed by a conditional rejection is not an uncondit
   `;
   expect([...extractRuntimeSpecials(src).noop]).toEqual(["ServerBar","ServerBaz"]);
 });
-const NET_BRIDGE = [
-  readFileSync(join(REPO, "games", "evolved", "ark-server", "src", "net_bridge.rs"), "utf8"),
-  ...["rpc_types.rs", "dispatchers.rs", "movement.rs", "net_tables.rs"].map((f) =>
-    readFileSync(join(REPO, "games", "evolved", "ark-server", "src", "net_bridge", f), "utf8"),
-  ),
-].join("\n");
+// The ledger reads the same declared module tree, so the test cannot drift from it after a split.
+const NET_BRIDGE = moduleTreeSource(readRsDir(join(REPO, "games", "evolved", "ark-server", "src")), "games/evolved/ark-server/src/net_bridge.rs");
 
 // Synthetic net_bridge exercising every classification branch.
 const SYNTH_NET_BRIDGE = `
@@ -570,5 +568,22 @@ describe("server-ledger real-repo smoke", () => {
     expect(ledger.denominatorSource).toBe("pdb");
     expect(ledger.counts.MISSING_FROM_LAYOUT).toBe(1);
     expect(ledger.replicated.pdbClassesMissingFromLayouts).toContain("DroppedItem");
+  });
+});
+
+describe("moduleTreeSource", () => {
+  test("follows declared submodules at any depth, including pub ones, and skips test modules", () => {
+    const files: SourceFile[] = [
+      { file: "src/a.rs", text: "mod b;\npub(crate) mod c;\n#[cfg(test)]\nmod t;\nfn a() {}" },
+      { file: "src/a/b.rs", text: "pub mod d;\nfn b() {}" },
+      { file: "src/a/b/d.rs", text: "fn d() {}" },
+      { file: "src/a/c/mod.rs", text: "fn c() {}" },
+      { file: "src/a/t.rs", text: "fn t() {}" },
+      { file: "src/other.rs", text: "fn other() {}" },
+    ];
+    const src = moduleTreeSource(files, "src/a.rs");
+    for (const name of ["fn a", "fn b", "fn d", "fn c"]) expect(src).toContain(name);
+    expect(src).not.toContain("fn t");
+    expect(src).not.toContain("fn other");
   });
 });
