@@ -150,7 +150,8 @@ pub struct CharacterMovement {
     pub world_time_secs: f64,
     /// `UCharacterMovementComponent::LastLandedTime` (`0x1424b2700`, default `-1000.0`).
     pub last_landed_time: f64,
-    /// `UCharacterMovementComponent::LastStepUpTime` (`0x1424cac60`, default `-1000.0`).
+    /// `UCharacterMovementComponent::LastStepUpTime` (set by `StepUp` `0x1424cac60`; the
+    /// constructor `0x1424b2700` initializes it to `1000.0`).
     pub last_step_up_time: f64,
     /// `UCharacterMovementComponent::LastSwimTime` (`0x1424b2700`, default `-1000.0`).
     pub last_swim_time: f64,
@@ -218,7 +219,7 @@ impl Default for CharacterMovement {
             bad_floor_penetration_count: 0,
             world_time_secs: 0.0,
             last_landed_time: -1000.0,
-            last_step_up_time: -1000.0,
+            last_step_up_time: 1000.0,
             last_swim_time: -1000.0,
             prevent_water_hopping_last_time_at_surface: -1000.0,
             current_ledge_slip_push_velocity: 0.0,

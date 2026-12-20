@@ -193,7 +193,8 @@ pub struct MovementConfig {
     pub push_force_point_z_offset_factor: f32,
     /// `bPreventAddingImpulse` (`0x1424b2700`, default `false`).
     pub prevent_adding_impulse: bool,
-    /// `bAllowImpactDeflection` (`PhysFalling`, `0x1424c5760`, default `false`).
+    /// `bAllowImpactDeflection` (`+0x244 bit 10`, read by `PhysFalling` `0x1424c5760`). The
+    /// `UCharacterMovementComponent` constructor sets it (`bts ecx,0Ah` at `0x1424b2b4e`).
     pub allow_impact_deflection: bool,
     /// An attached UpdatedComponent is required by movement sweeps.
     pub has_updated_component: bool,
@@ -342,7 +343,7 @@ impl Default for MovementConfig {
             push_force_factor: 750000.0,
             push_force_point_z_offset_factor: -0.75,
             prevent_adding_impulse: false,
-            allow_impact_deflection: false,
+            allow_impact_deflection: true,
             has_updated_component: true,
             use_additional_line_penetration_checks: false,
             water_base_only: false,
