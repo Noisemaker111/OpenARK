@@ -5,14 +5,14 @@ import {basename,join,resolve} from "node:path";
 import {sshRun,sshPullFile} from "../ark-render/tools/lib/ssh.ts";
 import {DEFAULT_VPS_IP} from "../ark-render/tools/lib/env.ts";
 import {testmapLineScript} from "../ark-render/tools/vps/testmap.ts";
-import {type RigSlotName,slotPaths} from "./accept/lease.ts";
+import {type RigLease,type RigSlotName,slotPaths} from "./accept/lease.ts";
 import {goldbergSteamId} from "./accept/identity.ts";
 import {bootScript,bootVerdict} from "./parity/steps.ts";
 import {hex} from "./parity/cases.ts";
-import {transferRoute} from "./net-transfer.ts";
+import {transferRoute,type TransferRoute} from "./net-transfer.ts";
 import {NET_LAYOUT_DONE,NET_LAYOUT_REQ,NET_LAYOUT_TXT,NET_RECORD_BIN,NET_RECORD_DONE,
   NET_RECORD_REQ,NET_RECORD_STOP,RECORDING_LINE,placeScript,remote,session,testmapAccess,
-  convertRecording,probeRecorder,restartRecorder} from "./net.ts";
+  convertRecording,probeRecorder,restartRecorder,withRecordingSlot} from "./net.ts";
 
 const root=resolve(import.meta.dir,"..");
 const hash=(data:Buffer)=>new Bun.CryptoHasher("sha256").update(data).digest("hex");
@@ -39,9 +39,15 @@ export function fixtureInputs(id:string,observer:string,slot:RigSlotName,secs:nu
 
 export async function recordFixture(id:string,observer:string,slot:RigSlotName,secs:number,probeOnly=false,plan="") {
   const route=plan ? transferRoute(readFileSync(resolve(root,plan),"utf8")):undefined;
-  const {save,profile,gameIni,identity,hashes,build,mods}=fixtureInputs(id,observer,slot,secs);
-  const fixture={save:hashes.save,profile:hashes.profile,gameIni:hashes.gameIni??null};
+  const inputs=fixtureInputs(id,observer,slot,secs);
   const name="netrec-"+crypto.randomUUID().replaceAll("-","").slice(0,12);
+  const run=(lease?:RigLease)=>recordClone(name,id,observer,slot,secs,inputs,route,lease);
+  return probeOnly ? run() : withRecordingSlot(slot,name,run);
+}
+
+async function recordClone(name:string,id:string,observer:string,slot:RigSlotName,secs:number,
+  {save,profile,gameIni,identity,hashes,build,mods}:ReturnType<typeof fixtureInputs>,route?:TransferRoute,lease?:RigLease) {
+  const fixture={save:hashes.save,profile:hashes.profile,gameIni:hashes.gameIni??null};
   const dir=join(root,"target/net",name);
   mkdirSync(dir,{recursive:true});
   const dest="/srv/ark/server/ShooterGame/Saved/TestMap_"+name;
@@ -83,12 +89,12 @@ export async function recordFixture(id:string,observer:string,slot:RigSlotName,s
     if (boot.errors.length) throw Error("Stock boot or library mismatch");
     writeFileSync(join(dir,"start.json"),JSON.stringify({id,observer,slot,mods,boot,...fixture}));
     await probeRecorder(name,ports.game);
-    if (probeOnly) return 0;
+    if (!lease) return 0;
     await restartRecorder(name,ports.game);
     let layout=false;
     let routeError:unknown;
     try {
-      await session(slot,name,DEFAULT_VPS_IP+":"+ports.query,ports.password,secs,async()=>{
+      await session(lease,DEFAULT_VPS_IP+":"+ports.query,ports.password,secs,async()=>{
         await checked(placeScript(name,NET_LAYOUT_REQ,"layout"));
         await checked(testmapLineScript(name,NET_LAYOUT_DONE,120));
         layout=true;

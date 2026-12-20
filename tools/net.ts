@@ -22,7 +22,7 @@ import { acquireOrWait, down, freeVramMiB, install, jonPids, openarkArgs, rigPid
 import { assertJoinable, goldbergSteamId } from "./accept/identity.ts";
 import { presenceLine } from "./play/instances.ts";
 import {roundTrip,type TransferRoute} from "./net-transfer.ts";
-import { RIG_SLOTS, type RigSlotName } from "./accept/lease.ts";
+import { RIG_SLOTS, type RigLease, type RigSlotName } from "./accept/lease.ts";
 import { hex } from "./parity/cases.ts";
 import { bootScript, bootVerdict, upWithMask } from "./parity/run.ts";
 
@@ -87,16 +87,29 @@ export function recordingLease(slot: RigSlotName) {
   return { slot, only: true, wait: true };
 }
 
+// A pinned clone is only usable by the exact survivor. Reserve that slot
+// before uploading private inputs or starting the server's finite TTL.
+export async function withRecordingSlot<T>(slot:RigSlotName, owner:string, run:(lease:RigLease)=>Promise<T>) {
+  say(`[${slot}] reserving the recording slot`);
+  const lease = await acquireOrWait(owner, 5400, recordingLease(slot));
+  try {
+    if (rigPid(slot)) throw Error("Recording slot has a running client");
+    return await run(lease);
+  } finally {
+    lease.release();
+  }
+}
+
 /**
  * One rig player session on `addr` (host:query port) under one lease for its whole length, so no
  * other worker restages the slot between the install and the join: this checkout's client is
  * installed (`rig.ts install`), then the player joins, spawns (a new survivor on a fresh world),
  * walks and looks around for `secs`, runs `inWorld` while still connected, and disconnects.
  */
-export async function session(slot: RigSlotName, owner: string, addr: string, password: string, secs: number, inWorld: () => Promise<void>, profile?:string, route?:TransferRoute): Promise<void> {
+export async function session(lease: RigLease, addr: string, password: string, secs: number, inWorld: () => Promise<void>, profile?:string, route?:TransferRoute): Promise<void> {
   if (route && !profile) throw Error("Container actions require an isolated pinned survivor");
-  say(`[${slot}] taking the rig slot (waits for another worker's lease to end)`);
-  const lease = await acquireOrWait(owner, 5400, recordingLease(slot));
+  lease.assertValid();
+  const slot=lease.slot;
   const loader=join(lease.paths.win64,"d3d11.dll");
   let original:Buffer|undefined;
   let staged=false,launching=false;
@@ -152,14 +165,10 @@ export async function session(slot: RigSlotName, owner: string, addr: string, pa
     game(["disconnect", "--timeout", "120"], false);
     if (transferError) throw transferError;
   } finally {
-    try {
-      if (launching) down(lease);
-      if (profile && staged && !rigPid(slot)) {
-        if (original) writeFileSync(loader,original);
-        else if (existsSync(loader)) unlinkSync(loader);
-      }
-    } finally {
-      lease.release();
+    if (launching) down(lease);
+    if (profile && staged && !rigPid(slot)) {
+      if (original) writeFileSync(loader,original);
+      else if (existsSync(loader)) unlinkSync(loader);
     }
   }
 }
@@ -252,7 +261,7 @@ async function record(args: string[]): Promise<number> {
       if ((await remote(placeScript(name, NET_LAYOUT_REQ, "layout"))).status) throw new Error("the layout request was not placed");
       if ((await remote(testmapLineScript(name, NET_LAYOUT_DONE, 120))).status) throw new Error(`${name} never wrote its net layouts`);
     };
-    await session(slot, "net-record", `${DEFAULT_VPS_IP}:${ports.query}`, ports.password, secs, layout);
+    await withRecordingSlot(slot, "net-record", lease=>session(lease, `${DEFAULT_VPS_IP}:${ports.query}`, ports.password, secs, layout));
     say("stopping the recording");
     if ((await remote(placeScript(name, NET_RECORD_STOP, "stop"))).status) throw new Error("the stop request was not placed");
     const stopped=await remote(testmapLineScript(name, NET_RECORD_DONE, 120,2));
