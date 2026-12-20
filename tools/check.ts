@@ -93,11 +93,14 @@ export function expectedLandExit(code: number, stdout: string, run: string | und
 
 export function staticSuites(root: string): Suite[] {
   const bun = process.execPath;
+  const cargo = Bun.which("cargo.exe") ?? Bun.which("cargo") ?? "cargo";
   const suites: Suite[] = [
     { name: "lint hygiene-check", cmd: [bun, "tools/openark.ts", "hygiene-check"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     // Root tools/site typecheck. It caught tools/pack-patcher.ts calling removed variables.
     { name: "lint tsc (root)", cmd: [bun, "x", "tsc", "--noEmit", "-p", "."], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     { name: "lint tsc (ark-render)", cmd: [bun, "x", "tsc", "--noEmit", "-p", "."], cwd: path.join(root, "ark-render"), timeoutMs: SUITE_TIMEOUT_MS },
+    // Keep pure-Rust ark-server free of clippy rot (runs on the Linux compute pool from Windows, native on CI).
+    { name: "lint clippy (ark-server)", cmd: [cargo, "clippy", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     // Every hook prologue paired with its symbol; compared with ShooterGame.exe where its PDB exists (skips elsewhere).
     { name: "lint prologues", cmd: [bun, "ark-render/tools/prologues.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     // Every symbol name the payload source writes resolves in ShooterGame.pdb (PDB part skips where there is none).

@@ -408,13 +408,15 @@ fn check_structures_and_containers(
         if is_container {
             report.containers += 1;
         }
-        if (is_container || facts.status) && (facts.structure || kind_structure) && !facts.supply_crate {
-            if misclass_verdicted.insert((cls.clone(), kind_structure)) {
-                report.hard(format!(
-                    "structure-classification: {cls} idx={} classified as structure (class_structure={} kind_structure={kind_structure} container={is_container} status={})",
-                    id.index, facts.structure, facts.status
-                ));
-            }
+        if (is_container || facts.status)
+            && (facts.structure || kind_structure)
+            && !facts.supply_crate
+            && misclass_verdicted.insert((cls.clone(), kind_structure))
+        {
+            report.hard(format!(
+                "structure-classification: {cls} idx={} classified as structure (class_structure={} kind_structure={kind_structure} container={is_container} status={})",
+                id.index, facts.structure, facts.status
+            ));
         }
         if facts.structure {
             report.structures += 1;

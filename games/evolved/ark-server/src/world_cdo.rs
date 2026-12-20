@@ -1201,13 +1201,10 @@ impl WorldCdoCache {
             &stem[..pos]
         } else if let Some(pos) = stem.find("_character") {
             &stem[..pos]
-        } else if let Some(rest) = stem
-            .strip_prefix("dinocharacterstatuscomponent_bp_")
-            .or_else(|| stem.strip_prefix("dinocharacterstatus_bp_"))
-        {
-            rest
         } else {
-            ""
+            stem.strip_prefix("dinocharacterstatuscomponent_bp_")
+                .or_else(|| stem.strip_prefix("dinocharacterstatus_bp_"))
+                .unwrap_or_default()
         };
         if !species.is_empty() {
             out.push(format!("DinoCharacterStatusComponent_BP_{species}_C"));

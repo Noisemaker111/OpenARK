@@ -544,6 +544,7 @@ impl CompiledSpeciesCdo {
 
 /// One compiled asset domain result.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum CompiledCdoFacts {
     Item(CompiledItemCdo),
     Structure(CompiledStructureCdo),
@@ -1398,12 +1399,11 @@ where
     }
     if let Some((vpath, cls)) = chain_first(entries, |f| f.own_structure_settings.clone()) {
         let stem = class_stem(&cls);
-        if let Some(settings) = read(&stem, Some(vpath.as_str())) {
-            if let Some(raw) = settings.own_structure_material.clone().or(settings.own_phys_material.clone())
-                && let Some(m) = material_from_cooked_text(&raw)
-            {
-                return m;
-            }
+        if let Some(settings) = read(&stem, Some(vpath.as_str()))
+            && let Some(raw) = settings.own_structure_material.clone().or(settings.own_phys_material.clone())
+            && let Some(m) = material_from_cooked_text(&raw)
+        {
+            return m;
         }
     }
     material_from_name(&class_stem(class_name))
@@ -1558,10 +1558,10 @@ fn classify_structure_kind(
     if name_has_any_token(&stem, &["floor", "foundation", "ramp", "stairs", "platform"]) {
         return StructureClassKind::Foundation;
     }
-    if all_stems.iter().any(|s| *s == "primalstructurewaterpipe") {
+    if all_stems.contains(&"primalstructurewaterpipe") {
         return StructureClassKind::WaterPipe;
     }
-    if all_stems.iter().any(|s| *s == "primalstructureitemcontainer") {
+    if all_stems.contains(&"primalstructureitemcontainer") {
         return StructureClassKind::ItemContainer;
     }
     // 4. CDO bool flags.
@@ -1751,12 +1751,9 @@ impl CdoRegistry {
     }
 
     fn facts_for(&self, stem: &str, vpath: Option<&str>) -> Option<CompiledPackageFacts> {
-        let hint = vpath
+        let vpath = vpath
             .map(str::to_string)
-            .or_else(|| self.stem_to_vpath.get(stem).cloned());
-        let Some(vpath) = hint else {
-            return None;
-        };
+            .or_else(|| self.stem_to_vpath.get(stem).cloned())?;
         let key = format!("{}|{}", stem, vpath.to_ascii_lowercase());
         if let Some(cached) = self.package_cache.borrow().get(&key) {
             return cached.clone();

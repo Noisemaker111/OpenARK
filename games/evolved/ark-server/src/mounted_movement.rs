@@ -196,7 +196,7 @@ impl GameplayWorld {
     ) -> Option<ReconcileOutcome> {
         // Resolve everything that borrows `self` immutably first.
         let world_time = world.clock().world_time_seconds();
-        let net_config = self.net_move_config.clone();
+        let net_config = self.net_move_config;
 
         let player = self.players.get_mut(&connection_id)?;
         let dino_id = player.mounted_dino?;

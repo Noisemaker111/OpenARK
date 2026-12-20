@@ -311,7 +311,7 @@ impl MapClusterProfile {
     }
 
     pub fn supports_boss_arena(&self, arena: &str) -> bool {
-        self.boss_arenas.iter().any(|a| *a == arena)
+        self.boss_arenas.contains(&arena)
     }
 
     /// Download-side transfer restriction for `dino` on this map.
@@ -1034,12 +1034,11 @@ impl DinoClusterRpcDispatcher {
     pub fn download_dino_record(&mut self, key: &str, now: f64) -> Result<DinoRecord, String> {
         self.sync_all_from_disk()?;
         let peek = self.cluster.store.dinos.get(key).cloned();
-        if let Some(up) = &peek {
-            if let Some(profile) = self.map_profile {
-                if let Some(reason) = profile.download_rejection(&up.snapshot.dino) {
-                    return Err(reason);
-                }
-            }
+        if let Some(up) = &peek
+            && let Some(profile) = self.map_profile
+            && let Some(reason) = profile.download_rejection(&up.snapshot.dino)
+        {
+            return Err(reason);
         }
         match self.cluster.download_dino(key, now) {
             Ok(d) => {
@@ -1053,8 +1052,10 @@ impl DinoClusterRpcDispatcher {
                 }
             }
             Err(e) => {
-                if matches!(e, DinoClusterError::UploadExpired) {
-                    if let Some(p) = &peek { let _ = self.flush_owner(p.snapshot.dino.owner_player_id); }
+                if matches!(e, DinoClusterError::UploadExpired)
+                    && let Some(p) = &peek
+                {
+                    let _ = self.flush_owner(p.snapshot.dino.owner_player_id);
                 }
                 Err(format!("{e:?}"))
             }
@@ -1108,10 +1109,10 @@ impl DinoClusterRpcDispatcher {
 
     /// This map's download verdict for `dino` (profile rules + allowlist).
     pub fn can_download_dino_here(&self, dino: &DinoRecord) -> Result<(), String> {
-        if let Some(profile) = self.map_profile {
-            if let Some(reason) = profile.download_rejection(dino) {
-                return Err(reason);
-            }
+        if let Some(profile) = self.map_profile
+            && let Some(reason) = profile.download_rejection(dino)
+        {
+            return Err(reason);
         }
         if !self.cluster.can_download_species(&dino.species) {
             return Err(format!("{:?}", DinoClusterError::SpeciesNotAllowed(dino.species.clone())));
@@ -1145,16 +1146,16 @@ impl DinoClusterRpcDispatcher {
             // Merge the species' fertilized-egg item facts (temperature band,
             // durability drain, initial durability = incubation duration).
             for cand in fertilized_egg_class_candidates(&key) {
-                if let Some(item) = cdos.compile_item(&cand) {
-                    if item.egg_min_temperature.is_some() || item.egg_max_temperature.is_some() {
-                        if let Some(v) = item.egg_min_temperature { cdo.egg_min_temperature = v; }
-                        if let Some(v) = item.egg_max_temperature { cdo.egg_max_temperature = v; }
-                        if let Some(v) = item.egg_lose_durability_per_second { cdo.egg_lose_durability_per_second = v; }
-                        if let Some(v) = item.extra_egg_lose_durability_per_second_multiplier { cdo.extra_egg_lose_durability_per_second_multiplier = v; }
-                        if let Some(v) = item.egg_dropped_invalid_temp_lose_item_rating_speed { cdo.egg_dropped_invalid_temp_lose_item_rating_speed = v; }
-                        if let Some(v) = item.base_wire_durability() { cdo.egg_incubation_duration_secs = v; }
-                        break;
-                    }
+                if let Some(item) = cdos.compile_item(&cand)
+                    && (item.egg_min_temperature.is_some() || item.egg_max_temperature.is_some())
+                {
+                    if let Some(v) = item.egg_min_temperature { cdo.egg_min_temperature = v; }
+                    if let Some(v) = item.egg_max_temperature { cdo.egg_max_temperature = v; }
+                    if let Some(v) = item.egg_lose_durability_per_second { cdo.egg_lose_durability_per_second = v; }
+                    if let Some(v) = item.extra_egg_lose_durability_per_second_multiplier { cdo.extra_egg_lose_durability_per_second_multiplier = v; }
+                    if let Some(v) = item.egg_dropped_invalid_temp_lose_item_rating_speed { cdo.egg_dropped_invalid_temp_lose_item_rating_speed = v; }
+                    if let Some(v) = item.base_wire_durability() { cdo.egg_incubation_duration_secs = v; }
+                    break;
                 }
             }
         }
@@ -1690,7 +1691,7 @@ impl DinoClusterRpcDispatcher {
                 }
             }
             DinoClusterRequest::ClearRider { player_id, dino_id, override_unboard_dir } => {
-                if override_unboard_dir < -1 || override_unboard_dir > 3 {
+                if !(-1..=3).contains(&override_unboard_dir) {
                     return Some(Self::reject_request("ClearRider OverrideUnboardDirection out of range"));
                 }
                 if let Err(e) = self.require_owned_dino(player_id, dino_id) {

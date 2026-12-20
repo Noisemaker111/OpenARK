@@ -194,27 +194,27 @@ pub fn can_ride(f: &DinoMountFacts, skip_distance_checks: bool) -> CanRideOutcom
     // IsConscious()` and no valid current Rider, then the tamed/team gate, then
     // stamina, then (unless param_4) water + distance.
     let mut in_range = false;
-    if f.b_allow_riding && f.rider_present && !f.rider_is_carried && f.dino_is_conscious {
-        if !f.current_rider_valid {
-            let team_gate = if f.b_riding_requires_tamed {
-                f.targeting_team > TAMED_TEAM_MIN - 1 && f.rider_is_of_tribe
-            } else {
-                true
-            };
-            if team_gate {
-                let stamina_ok = f.min_stamina_for_rider == 0.0
-                    || f.min_stamina_for_rider <= f.stamina_current_plus_max;
-                if stamina_ok {
-                    if skip_distance_checks {
-                        in_range = true;
-                    } else if f.b_allow_riding_in_water || !f.dino_is_submerged {
-                        let flyer_bonus = if f.is_flyer_dino { 100.0 } else { 0.0 };
-                        // Rider `IsLocallyControlled()` is always false for a remote
-                        // pawn on the server, so the +100 slack always applies here.
-                        let local_bonus = 100.0;
-                        in_range = f.allow_riding_max_distance + flyer_bonus + local_bonus
-                            > f.distance_cm - f.bounds_radius_xz_cm * 0.5;
-                    }
+    if f.b_allow_riding && f.rider_present && !f.rider_is_carried && f.dino_is_conscious
+        && !f.current_rider_valid
+    {
+        let team_gate = if f.b_riding_requires_tamed {
+            f.targeting_team > TAMED_TEAM_MIN - 1 && f.rider_is_of_tribe
+        } else {
+            true
+        };
+        if team_gate {
+            let stamina_ok = f.min_stamina_for_rider == 0.0
+                || f.min_stamina_for_rider <= f.stamina_current_plus_max;
+            if stamina_ok {
+                if skip_distance_checks {
+                    in_range = true;
+                } else if f.b_allow_riding_in_water || !f.dino_is_submerged {
+                    let flyer_bonus = if f.is_flyer_dino { 100.0 } else { 0.0 };
+                    // Rider `IsLocallyControlled()` is always false for a remote
+                    // pawn on the server, so the +100 slack always applies here.
+                    let local_bonus = 100.0;
+                    in_range = f.allow_riding_max_distance + flyer_bonus + local_bonus
+                        > f.distance_cm - f.bounds_radius_xz_cm * 0.5;
                 }
             }
         }
@@ -225,18 +225,12 @@ pub fn can_ride(f: &DinoMountFacts, skip_distance_checks: bool) -> CanRideOutcom
     let viewing = if in_range { f.remote_inventory_allow_viewing } else { false };
 
     // Final block: needs viewing && saddle, then the trace check.
-    let mut trace_ok = false;
-    if viewing && has_saddle {
-        if !f.rider_is_immobilized && f.trace_no_hit {
-            trace_ok = true;
-        } else if f.saddle_struct_saddle_present {
-            if f.trace_hit_is_this_dino == Some(true) {
-                trace_ok = true;
-            } else if f.trace_hit_actor_is_structure && f.trace_hit_structure_saddle_dino_is_this {
-                trace_ok = true;
-            }
-        }
-    }
+    let trace_ok = viewing
+        && has_saddle
+        && ((!f.rider_is_immobilized && f.trace_no_hit)
+            || (f.saddle_struct_saddle_present
+                && (f.trace_hit_is_this_dino == Some(true)
+                    || (f.trace_hit_actor_is_structure && f.trace_hit_structure_saddle_dino_is_this))));
 
     if trace_ok && f.is_flyer_dino && f.flyer_cave_restricted {
         return CanRideOutcome { can_ride: false, has_saddle, in_range: viewing };
@@ -421,17 +415,13 @@ pub fn allow_equipping_item_type_inv(
         let _ = equipment_type;
         return false;
     }
-    if owner_is_dino
+    !(owner_is_dino
         && !allow_equipping_item_type_dino(
             owner.owner_targeting_team,
             owner.owner_b_allow_wild_dino_equipment,
             owner.owner_is_baby,
             bp_allow_dino_type,
-        )
-    {
-        return false;
-    }
-    true
+        ))
 }
 
 /// `UPrimalItem::AllowEquipItem` (whole). `bp_prevent_equip` is the item BP's
@@ -455,15 +445,15 @@ pub fn allow_equip_item(
     if bp_prevent_equip {
         return false;
     }
-    if item.requires_dlc && !inv.b_ignore_dlc_equip_restrictions {
-        if !owner.owner_is_player_character || !owner.player_owns_required_dlc {
-            return false;
-        }
+    if item.requires_dlc && !inv.b_ignore_dlc_equip_restrictions
+        && (!owner.owner_is_player_character || !owner.player_owns_required_dlc)
+    {
+        return false;
     }
-    if item.equipping_requires_engrams > 0 && !inv.b_ignore_engram_equip_restrictions {
-        if !owner.owner_is_player_character || !owner.player_has_required_engrams {
-            return false;
-        }
+    if item.equipping_requires_engrams > 0 && !inv.b_ignore_engram_equip_restrictions
+        && (!owner.owner_is_player_character || !owner.player_has_required_engrams)
+    {
+        return false;
     }
     // Base arm: stock rejects when `!bAllowEquppingItem || MyItemType != Equipment
     // || bIsRepairing || IsBroken` — i.e. allowance requires MyItemType == 1 here

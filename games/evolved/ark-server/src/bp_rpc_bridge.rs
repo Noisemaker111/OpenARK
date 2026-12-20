@@ -414,6 +414,7 @@ impl BpRpcBridge {
     /// RPC name, `_Implementation`, and the stock Blueprint net-exec entry points;
     /// when no Blueprint script is loaded returns `NoBlueprintScript` so callers
     /// can fall back to native routing without erroring or panicking.
+    #[allow(clippy::too_many_arguments)]
     pub fn dispatch_server_rpc(
         &self,
         world: &World,
@@ -812,8 +813,7 @@ impl BpRpcBridge {
                 let first_is_delta = func
                     .params
                     .iter()
-                    .filter(|p| p.is_parm() && !p.is_return())
-                    .next()
+                    .find(|p| p.is_parm() && !p.is_return())
                     .is_some_and(|p| p.prop_class.eq_ignore_ascii_case("FloatProperty"));
                 if first_is_delta {
                     *first = VmValue::Float(delta_seconds);

@@ -2228,10 +2228,10 @@ impl GameplayWorld {
                     let mut wild_points = [0u8; STAT_COUNT];
                     let mut tamed_points = [0u8; STAT_COUNT];
                     for i in 0..STAT_COUNT {
-                        if let Some(v) = world_indexed_byte(&world, id, "NumberOfLevelUpPointsApplied", i as i32) {
+                        if let Some(v) = world_indexed_byte(world, id, "NumberOfLevelUpPointsApplied", i as i32) {
                             wild_points[i] = v;
                         }
-                        if let Some(v) = world_indexed_byte(&world, id, "NumberOfLevelUpPointsAppliedTamed", i as i32) {
+                        if let Some(v) = world_indexed_byte(world, id, "NumberOfLevelUpPointsAppliedTamed", i as i32) {
                             tamed_points[i] = v;
                         }
                     }
@@ -2241,7 +2241,7 @@ impl GameplayWorld {
                     if let Some(bl) = world.objects().get_i32(id, world.names(), "BaseCharacterLevel") {
                         status.base_character_level = bl;
                     }
-                    if let Some(el) = world_small_u32(&world, id, "ExtraCharacterLevel") {
+                    if let Some(el) = world_small_u32(world, id, "ExtraCharacterLevel") {
                         status.extra_character_level = el.min(u16::MAX as u32) as u16;
                     }
                     if let Some(xp) = world.objects().get_f32(id, world.names(), "ExperiencePoints") {
@@ -2269,8 +2269,8 @@ impl GameplayWorld {
                         status.max_values[Stat::Health.index()] *= scale;
                     }
                     for stat in 0..STAT_COUNT {
-                        if let Some(v) = world_indexed_f32(&world, id, "CurrentStatusValues", stat as i32)
-                            .or_else(|| world_indexed_f32(&world, id, "ReplicatedCurrentStatusValues", stat as i32))
+                        if let Some(v) = world_indexed_f32(world, id, "CurrentStatusValues", stat as i32)
+                            .or_else(|| world_indexed_f32(world, id, "ReplicatedCurrentStatusValues", stat as i32))
                         {
                             status.current_values[stat] = v;
                             if v.is_finite() && v > status.max_values[stat] {
@@ -4777,7 +4777,7 @@ impl GameplayWorld {
                     ^ ppos[2].to_bits().rotate_left(13)
                     ^ (now.to_bits() as u32).rotate_left(3)
                     ^ connection_id;
-                let primary = if (h >> 1) % 2 == 0 {
+                let primary = if (h >> 1).is_multiple_of(2) {
                     "PrimalItemResource_Stone_C"
                 } else {
                     "PrimalItemConsumable_Berry_Amarberry_C"
@@ -4910,7 +4910,7 @@ impl GameplayWorld {
         let sfacts = self.cdos.compile_structure_or_fallback(structure_class);
         let mat = sfacts.structure_material;
         let is_foundation = sfacts.is_foundation();
-        let max_hp = sfacts.max_health.unwrap_or_else(|| match mat {
+        let max_hp = sfacts.max_health.unwrap_or(match mat {
             StructureMaterial::Thatch => 1_600.0,
             StructureMaterial::Wood => 5_000.0,
             StructureMaterial::Stone => 10_000.0,

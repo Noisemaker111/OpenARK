@@ -385,7 +385,7 @@ fn handle_world_tools_rpc(
             PropValue::Double(f) => Some(*f as f32),
             _ => None,
         })
-        .unwrap_or_else(|| int_value as f32);
+        .unwrap_or(int_value as f32);
     let string_value = args
         .iter()
         .find_map(prop_to_name_string)
@@ -1060,12 +1060,11 @@ fn finish_inventory_reloads(net: &mut NetworkRuntime, gameplay: &mut GameplayWor
             continue;
         }
         let Some(state) = combat.players.get_mut(&pid) else { continue };
-        if state.weapon.take_due_reload(now).is_some() {
-            if let (Ok(cid), Some(item), Some(class)) =
+        if state.weapon.take_due_reload(now).is_some()
+            && let (Ok(cid), Some(item), Some(class)) =
                 (u32::try_from(pid), contract.weapon_item_id, contract.pending_reload_class.take())
-            {
-                due.push((cid, item, class));
-            }
+        {
+            due.push((cid, item, class));
         }
     }
     for (cid, item, class) in due {
@@ -1695,6 +1694,7 @@ fn handle_player_inventory_stock_rpc(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_place_structure_rpc(
     net: &mut NetworkRuntime,
     gameplay: &mut GameplayWorld,
@@ -6490,74 +6490,73 @@ impl BootedServer {
                         // once, then consume-on-fire from the real stack.
                         let mut fire_reconcile: Option<(i32, crate::combat_ammo::AmmoConsumeMode, Option<String>, String)> =
                             None;
-                        if is_projectile_fire {
-                            if let (Some(origin_arr), Some(st_pre)) =
+                        if is_projectile_fire
+                            && let (Some(origin_arr), Some(st_pre)) =
                                 (rpc_vec3_arg(&args, 0), weapon_state_pre.clone())
+                        {
+                            let origin = ark_gameplay::Vec3::new(origin_arr[0], origin_arr[1], origin_arr[2]);
+                            let pid = u64::from(connection_id.max(1));
+                            let weapon_changed = st_pre.needs_binding;
+                            let _ = prepare_live_weapon_combatant(net, &self.gameplay, connection_id, origin);
+                            if weapon_changed
+                                && let Some(st) = live_weapon_state(net, &self.gameplay, connection_id)
                             {
-                                let origin = ark_gameplay::Vec3::new(origin_arr[0], origin_arr[1], origin_arr[2]);
-                                let pid = u64::from(connection_id.max(1));
-                                let weapon_changed = st_pre.needs_binding;
-                                let _ = prepare_live_weapon_combatant(net, &self.gameplay, connection_id, origin);
-                                if weapon_changed
-                                    && let Some(st) = live_weapon_state(net, &self.gameplay, connection_id)
-                                {
-                                    apply_equip_load(net, &mut self.gameplay, connection_id, &st, world_time);
-                                }
-                                if let Some(st) = live_weapon_state(net, &self.gameplay, connection_id) {
-                                    // Camera-cache clamps (stock bounds from the
-                                    // weapon CDO; skipped when CDO facts absent).
-                                    if let (Some(facts), Some(cam)) = (
-                                        self.gameplay.weapon_ammo_facts_for(&st.weapon_class),
-                                        net.connection_rpc_state(connection_id),
-                                    ) {
-                                        if facts.server_max_projectile_origin_error > 0.0
-                                            && let Some(cloc) = cam.camera_location
-                                        {
-                                            let center = ark_gameplay::Vec3::new(cloc.x, cloc.y, cloc.z);
-                                            let clamped = crate::combat_ammo::clamp_projectile_origin(
-                                                origin,
-                                                center,
-                                                facts.server_max_projectile_origin_error * 1.5,
-                                            );
-                                            if let Some(PropValue::Vector(v)) = args.get_mut(0) {
-                                                v.x = clamped.x;
-                                                v.y = clamped.y;
-                                                v.z = clamped.z;
-                                            }
-                                        }
-                                        if facts.server_max_projectile_angle_error > 0.0
-                                            && cam.camera_pitch_and_yaw != 0
-                                            && let Some(dir_arr) = rpc_vec3_arg(&args, 1)
-                                        {
-                                            let (pitch, yaw) =
-                                                crate::combat_ammo::decode_camera_pitch_yaw(cam.camera_pitch_and_yaw);
-                                            let clamped_dir = crate::combat_ammo::clamp_shoot_dir(
-                                                ark_gameplay::Vec3::new(dir_arr[0], dir_arr[1], dir_arr[2]),
-                                                pitch,
-                                                yaw,
-                                                facts.server_max_projectile_angle_error * 1.25,
-                                            );
-                                            if let Some(PropValue::Vector(v)) = args.get_mut(1) {
-                                                v.x = clamped_dir.x;
-                                                v.y = clamped_dir.y;
-                                                v.z = clamped_dir.z;
-                                            }
+                                apply_equip_load(net, &mut self.gameplay, connection_id, &st, world_time);
+                            }
+                            if let Some(st) = live_weapon_state(net, &self.gameplay, connection_id) {
+                                // Camera-cache clamps (stock bounds from the
+                                // weapon CDO; skipped when CDO facts absent).
+                                if let (Some(facts), Some(cam)) = (
+                                    self.gameplay.weapon_ammo_facts_for(&st.weapon_class),
+                                    net.connection_rpc_state(connection_id),
+                                ) {
+                                    if facts.server_max_projectile_origin_error > 0.0
+                                        && let Some(cloc) = cam.camera_location
+                                    {
+                                        let center = ark_gameplay::Vec3::new(cloc.x, cloc.y, cloc.z);
+                                        let clamped = crate::combat_ammo::clamp_projectile_origin(
+                                            origin,
+                                            center,
+                                            facts.server_max_projectile_origin_error * 1.5,
+                                        );
+                                        if let Some(PropValue::Vector(v)) = args.get_mut(0) {
+                                            v.x = clamped.x;
+                                            v.y = clamped.y;
+                                            v.z = clamped.z;
                                         }
                                     }
-                                    let clip_now = net
-                                        .live
-                                        .combat
-                                        .players
-                                        .get(&pid)
-                                        .map(|s| s.weapon.loaded_ammo as i32)
-                                        .unwrap_or(0);
-                                    fire_reconcile = Some((
-                                        clip_now,
-                                        st.mode,
-                                        st.loaded_class.clone(),
-                                        st.weapon_class.clone(),
-                                    ));
+                                    if facts.server_max_projectile_angle_error > 0.0
+                                        && cam.camera_pitch_and_yaw != 0
+                                        && let Some(dir_arr) = rpc_vec3_arg(&args, 1)
+                                    {
+                                        let (pitch, yaw) =
+                                            crate::combat_ammo::decode_camera_pitch_yaw(cam.camera_pitch_and_yaw);
+                                        let clamped_dir = crate::combat_ammo::clamp_shoot_dir(
+                                            ark_gameplay::Vec3::new(dir_arr[0], dir_arr[1], dir_arr[2]),
+                                            pitch,
+                                            yaw,
+                                            facts.server_max_projectile_angle_error * 1.25,
+                                        );
+                                        if let Some(PropValue::Vector(v)) = args.get_mut(1) {
+                                            v.x = clamped_dir.x;
+                                            v.y = clamped_dir.y;
+                                            v.z = clamped_dir.z;
+                                        }
+                                    }
                                 }
+                                let clip_now = net
+                                    .live
+                                    .combat
+                                    .players
+                                    .get(&pid)
+                                    .map(|s| s.weapon.loaded_ammo as i32)
+                                    .unwrap_or(0);
+                                fire_reconcile = Some((
+                                    clip_now,
+                                    st.mode,
+                                    st.loaded_class.clone(),
+                                    st.weapon_class.clone(),
+                                ));
                             }
                         }
                         if !weapon_handled {

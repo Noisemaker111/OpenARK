@@ -1068,7 +1068,7 @@ fn arg_summary_at(args: &[PropValue], idx: usize) -> Option<String> {
                 .collect::<Vec<_>>()
                 .join(","),
         ),
-        Some(other) => arg_str_at(&[other.clone()], 0),
+        Some(other) => arg_str_at(std::slice::from_ref(other), 0),
         None => None,
     }
 }
@@ -2374,7 +2374,7 @@ impl LiveDispatchers {
                     let player_team = self
                         .tribes
                         .tribe_of(pid)
-                        .map(|t| t.max(0) as i32)
+                        .map(|t| t.max(0))
                         .unwrap_or(0);
                     Some(R::RequestFastTravelToPoint {
                         player_id: pid,
@@ -4790,6 +4790,7 @@ impl NetworkRuntime {
     /// `DayNumber`, `NumPlayerConnected`, `NumNPC`, `NumActiveNPC`, `ServerFramerate`,
     /// `TimeUTC`) from live server state every tick (Stage 149-D: all dynamic, none
     /// constant-only).
+    #[allow(clippy::too_many_arguments)]
     pub fn update_game_state(
         &mut self,
         world_time_secs: f64,

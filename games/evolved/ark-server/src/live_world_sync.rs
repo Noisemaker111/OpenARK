@@ -214,9 +214,11 @@ pub fn sanitized_durability(v: f32) -> f32 {
 /// stat_values, quality_index, is_blueprint, custom_name, creation_time, custom_item_id, weapon_clip_ammo)` —
 /// every field a stock `.ark` item carries, so quality/stat/name/creation-time
 /// mutations flush too and idle items stay byte-identical.
+pub type InventoryItemSnapshot = (String, u32, f32, f32, [u16; 8], Option<u8>, bool, String, Option<f64>, i32, u32);
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InventoryBaseline {
-    pub items: HashMap<u64, (String, u32, f32, f32, [u16; 8], Option<u8>, bool, String, Option<f64>, i32, u32)>,
+    pub items: HashMap<u64, InventoryItemSnapshot>,
     pub equipped: HashSet<u64>,
     pub hotbar: [Option<u64>; 10],
     pub armor: [Option<u64>; 5],
@@ -880,23 +882,23 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
             rec.next_cuddle_time = get_f64(world, id, "BabyNextCuddleTime").unwrap_or(0.0);
             rec.cuddle_type = world.objects().get_i8(id, world.names(), "BabyCuddleType").map(|v| v as u8).unwrap_or(0);
             rec.cuddle_food = world.objects().get_str(id, world.names(), "BabyCuddleFood").filter(|s| !s.is_empty());
-            for i in 0..6 {
+            for (i, slot) in rec.colors.iter_mut().enumerate() {
                 if let Some(c) = indexed_u8(world, id, "ColorSetIndices", i as i32) {
-                    rec.colors[i] = c;
+                    *slot = c;
                 }
             }
             rec.mutations_female = world.objects().get_i32(id, world.names(), "RandomMutationsFemale").unwrap_or(0);
             rec.mutations_male = world.objects().get_i32(id, world.names(), "RandomMutationsMale").unwrap_or(0);
             // Gestation state on the female (`ServerUpdateGestation` props).
             rec.gestation_progress = world.objects().get_f32(id, world.names(), "BabyGestationProgress").unwrap_or(0.0);
-            for i in 0..STAT_COUNT {
+            for (i, slot) in rec.gestation_wild_points.iter_mut().enumerate().take(STAT_COUNT) {
                 if let Some(v) = indexed_u8(world, id, "GestationEggNumberOfLevelUpPointsApplied", i as i32) {
-                    rec.gestation_wild_points[i] = u32::from(v);
+                    *slot = u32::from(v);
                 }
             }
-            for i in 0..6 {
+            for (i, slot) in rec.gestation_colors.iter_mut().enumerate() {
                 if let Some(c) = indexed_u8(world, id, "GestationEggColorSetIndices", i as i32) {
-                    rec.gestation_colors[i] = c;
+                    *slot = c;
                 }
             }
             rec.gestation_sex = match world.objects().get_i8(id, world.names(), "GestationGenderOverride") {
@@ -961,9 +963,9 @@ pub fn hydrate_live_dispatchers_from_world_with_rules(
                         *slot = v;
                     }
                 }
-                for i in 0..STAT_COUNT {
+                for (i, slot) in rec.wild_points.iter_mut().enumerate().take(STAT_COUNT) {
                     if let Some(v) = indexed_u8(world, *sid, "NumberOfLevelUpPointsApplied", i as i32) {
-                        rec.wild_points[i] = u32::from(v);
+                        *slot = u32::from(v);
                     }
                 }
             }
@@ -1532,13 +1534,13 @@ fn emit_bp_notification(net: &mut NetworkRuntime, connection_id: u32, guids: ark
         return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientUploadedCharactersLoaded", &[PropValue::Bool(true), PropValue::Array(listings)]).is_ok();
     }
     if text.starts_with("ClientDownloadDinoRequestFinished:") {
-        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientDownloadDinoRequestFinished", &[PropValue::Bool(crate::cdo_compiler::name_has_token(&text, "success=true"))]).is_ok();
+        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientDownloadDinoRequestFinished", &[PropValue::Bool(crate::cdo_compiler::name_has_token(text, "success=true"))]).is_ok();
     }
     if text.starts_with("ClientOnArkTributeItemsAdded:") {
         return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientFinishedLoadArkItems", &[PropValue::Object(guids.inventory_component)]).is_ok();
     }
     if text.starts_with("ClientNotifyPaintFinished") {
-        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientNotifyPaintFinished", &[PropValue::Bool(crate::cdo_compiler::name_has_token(&text, "finished: true"))]).is_ok();
+        return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientNotifyPaintFinished", &[PropValue::Bool(crate::cdo_compiler::name_has_token(text, "finished: true"))]).is_ok();
     }
     if text.starts_with("ClientShowPaintingUI:") {
         return net.send_stock_client_rpc(connection_id, pc, "ShooterPlayerController", "ClientShowPaintingUI", &[PropValue::Object(guids.character)]).is_ok();
@@ -1555,7 +1557,7 @@ fn emit_bp_notification(net: &mut NetworkRuntime, connection_id: u32, guids: ark
     if let Some(rest) = text.strip_prefix("ClientMessage:") {
         return notify_text(net, connection_id, pc, rest);
     }
-    if crate::cdo_compiler::name_has_token(&text, "MultiUse") {
+    if crate::cdo_compiler::name_has_token(text, "MultiUse") {
         // Stock `ClientDoMultiUse(ForObject Object, UseIndex Int)`.
         // Parse `ClientDoMultiUse:target=<world_idx>:use_index=<n>` so the client receives
         // the real target actor/component GUID and UseIndex instead of `(pc, 0)`.
@@ -2474,10 +2476,10 @@ impl LiveDispatchers {
         let snapshot_container = |snapshots: &mut HashMap<ObjectId, HashMap<u64, (String, u32)>>,
                                       containers: &HashMap<ObjectId, FullInventory>,
                                       key: ObjectId| {
-            if !snapshots.contains_key(&key) {
-                if let Some(inv) = containers.get(&key) {
-                    snapshots.insert(key, inv_snapshot(inv));
-                }
+            if let std::collections::hash_map::Entry::Vacant(e) = snapshots.entry(key)
+                && let Some(inv) = containers.get(&key)
+            {
+                e.insert(inv_snapshot(inv));
             }
         };
 
@@ -2531,31 +2533,31 @@ impl LiveDispatchers {
                 && node.water_amount == 0.0
                 && node.fertilizer_amount == 0.0;
             let oid_opt = self.structure_world_ids.get(sid).copied();
-            if first_solve {
-                if let Some(oid) = oid_opt {
-                    if let Some(w) = world.objects().get_f32(oid, world.names(), "WaterAmount") {
-                        node.water_amount = w.clamp(0.0, max_water);
-                    }
-                    if let Some(p) = indexed_u8(world, oid, "CurrentCropPhase", 0) {
-                        node.crop_phase = p;
-                    }
-                    if let Some(c) = world.objects().get_f32(oid, world.names(), "CropPhaseFertilizerCache") {
-                        node.crop_phase_cache = c;
-                    }
-                    if let Some(c) = world.objects().get_f32(oid, world.names(), "CropFruitFertilizerCache") {
-                        node.crop_fruit_cache = c;
-                    }
-                    if let Some(fa) = world.objects().get_i32(oid, world.names(), "FertilizerAmount") {
-                        node.fertilizer_amount = fa.max(0) as f32;
-                    }
-                    if let Some(cls) = planted_crop_class(world, oid) {
-                        node.planted_seed = Some(cls);
-                    }
-                    if let Some(ng) = indexed_u8(world, oid, "NumGreenHouseStructures", 0) {
-                        node.num_greenhouse = u32::from(ng).min(max_greenhouse.max(0) as u32);
-                    }
-                    node.growth = node.crop_phase as f32 / 3.0;
+            if first_solve
+                && let Some(oid) = oid_opt
+            {
+                if let Some(w) = world.objects().get_f32(oid, world.names(), "WaterAmount") {
+                    node.water_amount = w.clamp(0.0, max_water);
                 }
+                if let Some(p) = indexed_u8(world, oid, "CurrentCropPhase", 0) {
+                    node.crop_phase = p;
+                }
+                if let Some(c) = world.objects().get_f32(oid, world.names(), "CropPhaseFertilizerCache") {
+                    node.crop_phase_cache = c;
+                }
+                if let Some(c) = world.objects().get_f32(oid, world.names(), "CropFruitFertilizerCache") {
+                    node.crop_fruit_cache = c;
+                }
+                if let Some(fa) = world.objects().get_i32(oid, world.names(), "FertilizerAmount") {
+                    node.fertilizer_amount = fa.max(0) as f32;
+                }
+                if let Some(cls) = planted_crop_class(world, oid) {
+                    node.planted_seed = Some(cls);
+                }
+                if let Some(ng) = indexed_u8(world, oid, "NumGreenHouseStructures", 0) {
+                    node.num_greenhouse = u32::from(ng).min(max_greenhouse.max(0) as u32);
+                }
+                node.growth = node.crop_phase as f32 / 3.0;
             }
             // Container-driven sync: fertilizer pool + effectiveness, fruit
             // count, and seed planting. Snapshot before any mutation.
@@ -2569,14 +2571,13 @@ impl LiveDispatchers {
                 for item in &inv.inv.items {
                     if is_fertilizer(&item.class_name) {
                         fert_total += if item.durability > 0.0 { item.durability } else { item.quantity as f32 };
-                        if effectiveness == 1.0 {
-                            if let Some(m) = cdos
+                        if effectiveness == 1.0
+                            && let Some(m) = cdos
                                 .compile_item_or_fallback(&item.class_name)
                                 .fertilizer_effectiveness_multiplier
                                 .filter(|v| *v > 0.0)
-                            {
-                                effectiveness = m;
-                            }
+                        {
+                            effectiveness = m;
                         }
                     }
                 }
@@ -2585,19 +2586,18 @@ impl LiveDispatchers {
                 }
                 node.fertilizer_effectiveness = effectiveness;
                 // Fruit count reflects items actually in the plot.
-                if node.planted_seed.is_some() {
-                    if let Some(seed_params) = crop_seed_params(&cdos, &crate::cdo_compiler::name_has_token, node.planted_seed.as_deref().unwrap_or("")) {
-                        if !seed_params.fruit_items.is_empty() {
-                            let fruits: HashSet<String> = seed_params.fruit_items.iter().map(|(c, _)| c.clone()).collect();
-                            node.fruit_count = inv
-                                .inv
-                                .items
-                                .iter()
-                                .filter(|i| fruits.contains(&i.class_name))
-                                .map(|i| i.quantity)
-                                .sum();
-                        }
-                    }
+                if node.planted_seed.is_some()
+                    && let Some(seed_params) = crop_seed_params(&cdos, &crate::cdo_compiler::name_has_token, node.planted_seed.as_deref().unwrap_or(""))
+                    && !seed_params.fruit_items.is_empty()
+                {
+                    let fruits: HashSet<String> = seed_params.fruit_items.iter().map(|(c, _)| c.clone()).collect();
+                    node.fruit_count = inv
+                        .inv
+                        .items
+                        .iter()
+                        .filter(|i| fruits.contains(&i.class_name))
+                        .map(|i| i.quantity)
+                        .sum();
                 }
                 // Planting: AreCropRequirementsMet (water > 0, fertilized,
                 // seeded) — consume one seed item.
@@ -2680,14 +2680,14 @@ impl LiveDispatchers {
 
         // --- Apply events: fruit into containers, fertilizer drain sync. ---
         for ev in &events {
-            if let CropEvent::FruitSpawned { structure_id, item } = ev {
-                if let Some(key) = container_key_for(self, world, *structure_id) {
-                    snapshot_container(&mut snapshots, &self.container_inventories, key);
-                    if let Some(inv) = self.container_inventories.get_mut(&key) {
-                        let mut fruit = PrimalItem::resource(0, item.clone(), 1, 100, 0.5);
-                        fruit.max_stack = 100;
-                        inv.inv.add_item(fruit, 1.0);
-                    }
+            if let CropEvent::FruitSpawned { structure_id, item } = ev
+                && let Some(key) = container_key_for(self, world, *structure_id)
+            {
+                snapshot_container(&mut snapshots, &self.container_inventories, key);
+                if let Some(inv) = self.container_inventories.get_mut(&key) {
+                    let mut fruit = PrimalItem::resource(0, item.clone(), 1, 100, 0.5);
+                    fruit.max_stack = 100;
+                    inv.inv.add_item(fruit, 1.0);
                 }
             }
         }
@@ -2868,7 +2868,7 @@ fn set_indexed_u8(world: &mut World, id: ObjectId, name: &str, index: i32, value
     let existing = world
         .objects()
         .find_property(id, world.names(), name, index)
-        .map(|p| (p.tag.clone(), (p.val_len as i32).max(1)));
+        .map(|p| (p.tag, (p.val_len as i32).max(1)));
     let (tag, size) = match existing {
         Some((t @ ue_archive::tagged::Tag::Byte(_), sz)) => (t, sz),
         Some((_, sz)) => (ue_archive::tagged::Tag::Byte(world.names_mut().none_ref_mut()), sz),
@@ -3595,17 +3595,17 @@ fn write_dino_props(world: &mut World, oid: ObjectId, d: &DinoRecord) {
     set_u64(world, oid, "ImprinterPlayerDataID", d.imprint_player_id);
     set_f64(world, oid, "BabyNextCuddleTime", d.next_cuddle_time);
     set_u8(world, oid, "BabyCuddleType", d.cuddle_type);
-    for i in 0..6 {
-        set_indexed_u8(world, oid, "ColorSetIndices", i as i32, d.colors[i]);
+    for (i, &c) in d.colors.iter().enumerate() {
+        set_indexed_u8(world, oid, "ColorSetIndices", i as i32, c);
     }
     set_i32(world, oid, "RandomMutationsFemale", d.mutations_female);
     set_i32(world, oid, "RandomMutationsMale", d.mutations_male);
     set_f32(world, oid, "BabyGestationProgress", d.gestation_progress);
-    for i in 0..STAT_COUNT {
-        set_indexed_u8(world, oid, "GestationEggNumberOfLevelUpPointsApplied", i as i32, d.gestation_wild_points[i] as u8);
+    for (i, &pts) in d.gestation_wild_points.iter().enumerate().take(STAT_COUNT) {
+        set_indexed_u8(world, oid, "GestationEggNumberOfLevelUpPointsApplied", i as i32, pts as u8);
     }
-    for i in 0..6 {
-        set_indexed_u8(world, oid, "GestationEggColorSetIndices", i as i32, d.gestation_colors[i]);
+    for (i, &c) in d.gestation_colors.iter().enumerate() {
+        set_indexed_u8(world, oid, "GestationEggColorSetIndices", i as i32, c);
     }
     set_u8(world, oid, "GestationGenderOverride", match d.gestation_sex {
         Some(Sex::Female) => 1,
