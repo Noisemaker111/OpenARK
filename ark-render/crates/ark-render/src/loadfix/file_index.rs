@@ -52,6 +52,43 @@ static BASE_DIR_LOWER: OnceLock<String> = OnceLock::new();
 /// True when Product 1 (`client-perf`) local pre-warming and `FMemFileHandle` RAM caching are active.
 /// False in `StreamOnly` mode so `FWindowsPlatformFile` acts purely as the streaming VFS mount.
 static PERF_CACHE_ENABLED: AtomicBool = AtomicBool::new(true);
+static OPEN_AHEAD: AtomicBool = AtomicBool::new(false);
+static BENCH_CONTROL: AtomicBool = AtomicBool::new(false);
+
+// An open-only hint cannot supply stale data. Windows gets a chance to
+// resolve the file in parallel, then we close it. UE always opens the live
+// path itself, with its original flags and sharing checks. No reads or writes.
+fn open_hint(path: &str) -> bool {
+    std::fs::File::open(path).is_ok()
+}
+
+fn held_out(norm: &str) -> bool {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    if !BENCH_CONTROL.load(Relaxed) { return false; }
+    let mut hash = DefaultHasher::new();
+    norm.hash(&mut hash);
+    hash.finish() & 7 == 0
+}
+
+fn hint_allowed(path: &str, base: &str) -> bool {
+    let Some(root) = base.strip_suffix(r"\shootergame\binaries\win64") else { return false };
+    let Some(rel) = path.strip_prefix(root) else { return false };
+    (rel.starts_with(r"\shootergame\content\") || rel.starts_with(r"\engine\content\"))
+        && !rel.contains(r"\mods\") && !rel.contains(':')
+        && !rel.split('\\').any(|p| p == "..")
+        && is_prewarmable_ext(rel)
+}
+
+pub(crate) fn end_open_hints() {
+    if !OPEN_AHEAD.load(Relaxed) { return; }
+    if let Some(pool) = PREWARM_POOL.get()
+        && let Ok(mut q) = pool.shared.0.lock()
+    {
+        q.queue.clear();
+        q.seen.clear();
+    }
+}
+
 
 static OPEN_READ_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
 static FILE_SIZE_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
@@ -63,11 +100,11 @@ static UNIQUE_ASSETS_OPENED: AtomicU64 = AtomicU64::new(0);
 
 static SEEN_OPENED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
-fn record_asset_opened(norm: &str) {
+fn record_asset_opened(norm: String) {
     ASSETS_OPENED.fetch_add(1, Relaxed);
     let set = SEEN_OPENED.get_or_init(|| Mutex::new(HashSet::with_capacity(8192)));
     if let Ok(mut g) = set.lock() {
-        if g.len() < DEFAULT_PREWARM_SEEN_CAP && g.insert(norm.to_string()) {
+        if g.len() < DEFAULT_PREWARM_SEEN_CAP && g.insert(norm) {
             UNIQUE_ASSETS_OPENED.fetch_add(1, Relaxed);
         }
     }
@@ -189,44 +226,35 @@ pub(crate) fn normalize_path(raw: &str, base_dir: &str) -> Option<String> {
     }
     let bytes = trimmed.as_bytes();
     let is_abs = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
-    let mut parts: Vec<String> = Vec::with_capacity(12);
-    let drive: String;
-    let rest: &str;
-    if is_abs {
-        drive = format!("{}:", (bytes[0] as char).to_ascii_lowercase());
-        rest = trimmed[2..].trim_start_matches(['/', '\\']);
+    // One allocation for the whole key. Path lookup is shared by every
+    // OpenRead, FileExists, FileSize, timestamp and extension probe.
+    let (root, rest) = if is_abs {
+        (&trimmed[..2], &trimmed[2..])
     } else {
-        let base_bytes = base_dir.as_bytes();
-        if base_bytes.len() < 2 || base_bytes[1] != b':' {
+        if base_dir.as_bytes().get(1) != Some(&b':') {
             return None;
         }
-        drive = format!("{}:", (base_bytes[0] as char).to_ascii_lowercase());
-        for seg in base_dir[2..].split(['/', '\\']) {
-            if !seg.is_empty() && seg != "." {
-                parts.push(seg.to_ascii_lowercase());
-            }
+        (base_dir, trimmed)
+    };
+    let mut out = String::with_capacity(root.len() + 1 + rest.len());
+    out.push_str(&root[..2]);
+    for seg in root[2..].split(['/', '\\']) {
+        if !seg.is_empty() && seg != "." {
+            out.push('\\');
+            out.push_str(seg);
         }
-        rest = trimmed;
     }
     for seg in rest.split(['/', '\\']) {
-        if seg.is_empty() || seg == "." {
-            continue;
+        match seg {
+            "" | "." => {}
+            ".." => out.truncate(out.rfind('\\').unwrap_or(2)),
+            _ => {
+                out.push('\\');
+                out.push_str(seg);
+            }
         }
-        if seg == ".." {
-            parts.pop();
-        } else {
-            parts.push(seg.to_ascii_lowercase());
-        }
     }
-    if parts.is_empty() {
-        return Some(drive);
-    }
-    let mut out = String::with_capacity(drive.len() + parts.iter().map(|s| s.len() + 1).sum::<usize>());
-    out.push_str(&drive);
-    for p in parts {
-        out.push('\\');
-        out.push_str(&p);
-    }
+    out.make_ascii_lowercase();
     Some(out)
 }
 
@@ -391,16 +419,19 @@ fn ensure_pool_started() {
         return;
     }
     // Never spawn threads before the game thread has started ticking (avoids DllMain loader lock).
-    if crate::focusfix::game_thread_id() == 0 {
+    // A direct map load enters Browse after loader activation but before its first tick.
+    if crate::focusfix::game_thread_id() == 0 && !(OPEN_AHEAD.load(Relaxed) && super::open_cost::in_load()) {
         return;
     }
     if p.started.swap(true, std::sync::atomic::Ordering::AcqRel) {
         return;
     }
+    let hints = OPEN_AHEAD.load(Relaxed);
     let n_workers = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(8)
         .clamp(8, 12);
+    let n_workers = if hints { 4 } else { n_workers };
     let mut handles = Vec::with_capacity(n_workers);
     for idx in 0..n_workers {
         let shared = Arc::clone(&p.shared);
@@ -414,6 +445,10 @@ fn ensure_pool_started() {
     let count = handles.len();
     if let Ok(mut w) = p.workers.lock() {
         w.extend(handles);
+    }
+    if hints {
+        crate::log(&format!("loadfix: {count} local package open workers (no reads)"));
+        return;
     }
     crate::log(&format!(
         "loadfix: parallel bulk pre-reader pool started ({count} workers, {} MiB LRU cache)",
@@ -468,7 +503,11 @@ fn prewarm_worker(shared: Arc<(Mutex<PrewarmQueue>, Condvar)>) {
             q.pop()
         };
         if let Some(path) = next {
-            if prewarm_read_file(&path) {
+            if OPEN_AHEAD.load(Relaxed) {
+                if super::open_cost::in_load() && open_hint(&path) {
+                    PREWARM_COMPLETED.fetch_add(1, Relaxed);
+                }
+            } else if prewarm_read_file(&path) {
                 PREWARM_COMPLETED.fetch_add(1, Relaxed);
             }
         }
@@ -890,10 +929,15 @@ fn lookup_indexed(norm: &str, want_dir: bool) -> Option<bool> {
     let ans = match &entry {
         DirEntry::Missing => false,
         DirEntry::Present { files, dirs } => {
-            if PERF_CACHE_ENABLED.load(Relaxed) && is_indexable_asset_path(parent) {
+            let bulk = PERF_CACHE_ENABLED.load(Relaxed);
+            let hints = OPEN_AHEAD.load(Relaxed) && super::open_cost::slow_local_load();
+            if (bulk || hints) && is_indexable_asset_path(parent) {
                 for f in files {
                     if is_prewarmable_ext(f) {
-                        to_prewarm.push(format!("{parent}\\{f}"));
+                        let path = format!("{parent}\\{f}");
+                        if bulk || (f != leaf && !held_out(&path) && BASE_DIR_LOWER.get().is_some_and(|base| hint_allowed(&path,base))) {
+                            to_prewarm.push(path);
+                        }
                     }
                 }
             }
@@ -1051,20 +1095,19 @@ unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) ->
                     if super::stream_file::is_active() {
                         let handle = super::stream_file::open_read(&norm);
                         if !handle.is_null() {
-                            record_asset_opened(&norm);
+                            record_asset_opened(norm);
                             return handle;
                         }
                     }
                     OPEN_READ_FAST_MISSES.fetch_add(1, Relaxed);
                     return std::ptr::null_mut();
                 }
-                record_asset_opened(&norm);
-                if perf_cache
-                    && is_prewarmable_asset(&norm)
+                if perf_cache && is_prewarmable_asset(&norm)
                     && crate::in_shootergame()
                     && !crate::has_switch("-noarkmemfile")
                 {
                     if let Some(data) = mem_file::get_cached(&norm) {
+                        record_asset_opened(norm);
                         return FMemFileHandle::into_raw(data);
                     }
                     if mem_file::is_enabled() {
@@ -1072,15 +1115,29 @@ unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) ->
                             let len = buf.len();
                             let data = Arc::new(buf);
                             mem_file::record_sync_bulk_read(len);
+                            record_asset_opened(norm.clone());
                             let _ = mem_file::put_cached(norm, Arc::clone(&data));
                             return FMemFileHandle::into_raw(data);
                         }
                     }
                 }
+                let control = held_out(&norm);
+                record_asset_opened(norm);
+                return windows_open(this, path, true, control);
             }
         }
     }
-    unsafe { ORIG_OPEN_READ.get().unwrap()(this, path) }
+    windows_open(this, path, false, false)
+}
+
+// Time the original call itself. Sampling only engine frames cannot distinguish
+// waiting for Windows from spending CPU in the hook or streaming fallback.
+fn windows_open(this: *mut c_void, path: *const u16, indexed: bool, control: bool) -> *mut c_void {
+    let orig = ORIG_OPEN_READ.get().unwrap();
+    let start = std::time::Instant::now();
+    let handle = unsafe { orig(this, path) };
+    super::open_cost::record(indexed, control, handle.is_null(), start.elapsed());
+    handle
 }
 
 /// Scans a local directory preserving original Windows filename casing (returns `None` if absent).
@@ -1237,7 +1294,11 @@ unsafe extern "system" fn delete_dir_hook(this: *mut c_void, path: *const u16) -
     unsafe { ORIG_DELETE_DIR.get().unwrap()(this, path) }
 }
 
-pub(super) fn install(perf_cache_enabled: bool) {
+pub(super) fn install(perf_cache_enabled: bool, perf: bool) {
+    let hints = perf && !perf_cache_enabled && super::stream_file::is_active()
+        && crate::in_shootergame() && !crate::has_switch("-noarkprewarm");
+    OPEN_AHEAD.store(hints, Relaxed);
+    BENCH_CONTROL.store(hints && std::env::var_os("ARK_BENCH_OPEN_CONTROL").is_some_and(|v| v == "1"), Relaxed);
     PERF_CACHE_ENABLED.store(perf_cache_enabled, std::sync::atomic::Ordering::Release);
     let Some(vt) = crate::ue::sym("??_7FWindowsPlatformFile@@6B@") else {
         crate::log("loadfix: no FWindowsPlatformFile vtable for file index");
@@ -1306,6 +1367,31 @@ pub(super) fn install(perf_cache_enabled: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hints_exclude_mutable_and_outside_paths() {
+        let base = r"c:\tiny\shootergame\binaries\win64";
+        assert!(hint_allowed(r"c:\tiny\shootergame\content\assets\a.uasset",base));
+        for p in [r"d:\tiny\shootergame\content\a.uasset",r"c:\tiny\shootergame\content\mods\a.uasset",
+                  r"c:\tiny\shootergame\content\..\a.uasset",r"c:\tiny\shootergame\saved\a.umap",
+                  r"c:\tiny\engine\content\a.ini",r"c:\tiny\engine\content\a:stream.uasset"] {
+            assert!(!hint_allowed(p,base));
+        }
+    }
+
+    #[test]
+    fn normalized_keys_preserve_root_parent_and_non_ascii_rules() {
+        let base = r"C:\Game\\ShooterGame\.\Binaries\Win64\";
+        for (path, expected) in [
+            ("../../../ENGINE/A.uasset", r"c:\game\engine\a.uasset"),
+            ("..//.././../..//../..", "c:"),
+            (r"\\?\D:\MiXeD\Üß\..\Ö.umap", r"d:\mixed\Ö.umap"),
+            (r"  E:Foo//bar\..  ", r"e:\foo"),
+            ("./a/.", r"c:\game\shootergame\binaries\win64\a"),
+        ] {
+            assert_eq!(normalize_path(path, base).as_deref(), Some(expected));
+        }
+    }
 
     #[test]
     fn normalize_path_and_indexable_filter() {

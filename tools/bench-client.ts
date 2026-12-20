@@ -1,0 +1,672 @@
+#!/usr/bin/env bun
+// Local Windows only. A Tiny install needs the VFS, so opts-off is never called stock.
+import {
+  appendFileSync,
+  closeSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+  rmSync,
+  readdirSync,
+} from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { parseArgs } from "node:util";
+import { createHash } from "node:crypto";
+import { prepare } from "./bench-client-build.ts";
+import * as rig from "./accept/rig.ts";
+import { deltaCm, parseGameState } from "./accept/rig-play.ts";
+import { processMeter, type ProcessSample } from "./kit/process-sample-win32.ts";
+
+const root = rig.root;
+const dir = join(root, "target", "bench-client");
+const start = performance.now();
+const elapsed = () => Math.round(performance.now() - start);
+const run = new Date().toISOString().replace(/[:.]/g, "-");
+const hash = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+type Variant = "opts-off" | "base" | "now";
+
+export function options(args: string[]) {
+  const { values: v } = parseArgs({
+    args,
+    options: {
+      map: { type: "string", default: "TheIsland" },
+      seconds: { type: "string", default: "15" },
+      slot: { type: "string", default: "any" },
+      variants: { type: "string" },
+      compare: { type: "boolean" },
+      "base-ref": { type: "string", default: "2028023d" },
+      "now-ref": { type: "string", default: "HEAD" },
+      report: { type: "string" },
+      against: { type: "string" },
+      "no-warmup": { type: "boolean" },
+      "open-control": { type: "boolean" },
+      help: { type: "boolean" },
+    },
+  });
+  const seconds = Number(v.seconds);
+  const variants = (v.variants ?? (v.compare ? "now,base,opts-off" : "now"))
+    .split(",")
+    .map((x) => (x.trim() === "stock" ? "opts-off" : x.trim())) as Variant[];
+  if (
+    variants.some((x) => !["opts-off", "base", "now"].includes(x)) ||
+    new Set(variants).size !== variants.length ||
+    !Number.isInteger(seconds) ||
+    seconds < 1 ||
+    seconds > 60 ||
+    !/^\w+$/.test(v.map) ||
+    !["any", "rig-1", "rig-2"].includes(v.slot) ||
+    (v.compare && v.variants) ||
+    (v.against && (v.compare || v.variants || v.report))
+  )
+    throw Error("Invalid benchmark options. See --help");
+  return { ...v, seconds, variants };
+}
+
+export interface DiagSummary {
+  loadMs: number;
+  findPackageSharePct: number | null;
+  openReadSharePct: number | null;
+  gtMsMedian: number | null;
+  rtMsMedian: number | null;
+  gpuMsMedian: number | null;
+  ramMedianMiB: number | null;
+  hitches: number;
+  maxFrameMs: number;
+  l2Bytes: number | null;
+}
+
+const median = (xs: number[]): number | null => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)]!;
+};
+
+/** Pure parser over one run's diag delta (text from the pre-run byte offset). */
+export function parseDiagDelta(text: string, map: string): DiagSummary {
+  let loadMs = 0;
+  let samples = 0;
+  let findPkgW = 0;
+  let openReadW = 0;
+  const gt: number[] = [],
+    rt: number[] = [],
+    gpu: number[] = [],
+    ram: number[] = [];
+  let hitches = 0,
+    maxFrameMs = 0;
+  let l2Bytes: number | null = null;
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    let j: any;
+    try {
+      j = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (
+      j.kind === "load_profile" &&
+      typeof j.label === "string" &&
+      j.label
+        .toLowerCase()
+        .split("+")
+        .some((s: string) => s.startsWith("load_map:") && s.split(/[/:?]/).at(-1) === map.toLowerCase())
+    ) {
+      loadMs += j.dur_ms ?? 0;
+      samples += j.gt_samples ?? 0;
+      for (const t of j.top_gt ?? []) {
+        const m = String(t).match(/^(.*) \((\d+(?:\.\d+)?)%\)$/);
+        if (!m) continue;
+        const w = ((j.gt_samples ?? 0) * Number(m[2])) / 100;
+        if (m[1].includes("FindPackageFileWithoutExtension") || m[1] === "0x22db200") findPkgW += w;
+        else if (m[1].includes("FWindowsPlatformFile::OpenRead")) openReadW += w;
+      }
+    } else if (j.kind === "heartbeat" && j.in_body && !j.loading) {
+      if (j.gt_ms > 0) gt.push(j.gt_ms);
+      if (j.rt_ms > 0) rt.push(j.rt_ms);
+      if (j.gpu_ms > 0) gpu.push(j.gpu_ms);
+      if (typeof j.ram_ws_bytes === "number" && j.ram_ws_bytes > 0) ram.push(j.ram_ws_bytes / 1048576);
+      else if (typeof j.ram_mb === "number" && j.ram_mb > 0) ram.push(j.ram_mb);
+    } else if (j.kind === "hitch") {
+      hitches++;
+      if (typeof j.frame_ms === "number") maxFrameMs = Math.max(maxFrameMs, j.frame_ms);
+    } else if (j.kind === "stream_stats" && typeof j.l2_bytes === "number") {
+      l2Bytes = j.l2_bytes;
+    }
+  }
+  return {
+    loadMs,
+    findPackageSharePct: findPkgW ? (100 * findPkgW) / samples : null,
+    openReadSharePct: openReadW ? (100 * openReadW) / samples : null,
+    gtMsMedian: median(gt),
+    rtMsMedian: median(rt),
+    gpuMsMedian: median(gpu),
+    ramMedianMiB: median(ram),
+    hitches,
+    maxFrameMs,
+    l2Bytes,
+  };
+}
+
+function offset(file: string) {
+  return existsSync(file) ? statSync(file).size : 0;
+}
+export function delta(file: string, from: number) {
+  const length = offset(file) - from;
+  if (length < 0) throw Error("Diagnostics rotated during benchmark");
+  const buf = Buffer.alloc(length);
+  const fd = openSync(file, "r");
+  try {
+    return buf.toString("utf8", 0, readSync(fd, buf, 0, length, from));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function verifyLoad(text: string, map: string, sha: string, log = "") {
+  const events = text.split("\n").flatMap((line) => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
+  const loaded = events.filter((e) => e.kind === "payload_loaded");
+  const boots = events.filter((e) => e.kind === "boot");
+  if (
+    boots.length !== 1 ||
+    loaded.length !== 1 ||
+    loaded[0].sha256 !== sha ||
+    !boots[0].cmd?.toLowerCase().includes(map.toLowerCase() + "?listen")
+  )
+    throw Error("Wrong map, ambiguous boot or payload mismatch");
+  // Diag emission is best-effort. The same scope writes a separate human log.
+  // Only accept lines for the PID of this boot, never the previous session.
+  const records = Array.from(log.matchAll(/diag: LOAD_PROFILE (\S+) (\d+)ms samples=(\d+).*?\| leaves: (.*)/g), (m) =>
+    JSON.stringify({
+      kind: "load_profile",
+      label: m[1],
+      dur_ms: Number(m[2]),
+      gt_samples: Number(m[3]),
+      top_gt: m[4].trim().split(", "),
+    }),
+  );
+  const timings = [...log.matchAll(/diag: WINDOWS_OPEN (\S+) (\{[^\r\n]+\})/g)].filter(([, label]) =>
+    label
+      .toLowerCase()
+      .split("+")
+      .some((s) => s.startsWith("load_map:") && s.split(/[/:?]/).at(-1) === map.toLowerCase()),
+  );
+  const windowsOpen = timings.length === 1 ? JSON.parse(timings[0][2]) : null;
+  const d = parseDiagDelta(text, map);
+  if (!d.loadMs && records.length) Object.assign(d, parseDiagDelta(records.join("\n"), map), { l2Bytes: d.l2Bytes });
+  if (!d.loadMs) throw Error("No matching map load");
+  return {
+    loadMs: d.loadMs,
+    windowsOpen,
+    findPackageSharePct: d.findPackageSharePct,
+    openReadSharePct: d.openReadSharePct,
+    hooks: loaded[0].hooks,
+    l2Bytes: d.l2Bytes,
+  };
+}
+
+export function summarize(samples: ProcessSample[], seconds: number) {
+  const a = samples[0],
+    b = samples.at(-1);
+  if (!a || !b || b.ms - a.ms < seconds * 1000 || b.cpu <= a.cpu || samples.some((s) => s.ws <= 0))
+    throw Error("Incomplete process samples");
+  return {
+    segmentMs: Math.round(b.ms - a.ms),
+    samples: samples.length,
+    cpuSeconds: b.cpu - a.cpu,
+    cpuCores: ((b.cpu - a.cpu) * 1000) / (b.ms - a.ms),
+    wsMedianMiB: median(samples.map((s) => s.ws / 1048576)),
+    wsPeakMiB: Math.max(...samples.map((s) => s.ws)) / 1048576,
+    privateMiB: b.privateBytes / 1048576,
+    processReadBytes: b.read - a.read,
+    processWriteBytes: b.written - a.written,
+  };
+}
+
+function resolveRef(ref: string) {
+  const git = (...args: string[]) => rig.sh(["git", ...args]).trim();
+  const sha = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}");
+  // Reuse an existing ref checkout only if every non-benchmark input is identical.
+  const refs = join(root, "target", "accept", "ref");
+  if (existsSync(refs))
+    for (const name of readdirSync(refs)) {
+      if (!/^[a-f0-9]{12}$/.test(name) || !existsSync(join(refs, name, ".git"))) continue;
+      if (
+        !git(
+          "diff",
+          "--name-only",
+          name,
+          sha,
+          "--",
+          ".",
+          ":!tools/bench-client*.ts",
+          ":!tools/kit/process-sample-win32.ts",
+          ":!README.md",
+          ":!tools/perf-ledger.jsonl",
+        ) &&
+        git("-C", join(refs, name), "rev-parse", "HEAD").startsWith(name) &&
+        !git("-C", join(refs, name), "status", "--porcelain")
+      )
+        return { sha, build: git("rev-parse", name) };
+    }
+  if (existsSync(join(refs, sha.slice(0, 12), ".git"))) throw Error("Pinned checkout changed, refusing stale build");
+  return { sha, build: sha };
+}
+
+function stage<T>(variant: string, name: string, fn: () => T) {
+  const t = elapsed();
+  let ok = false;
+  try {
+    const result = fn();
+    ok = true;
+    return result;
+  } finally {
+    const ms = elapsed() - t;
+    appendFileSync(
+      join(dir, "stages.jsonl"),
+      JSON.stringify({ run, variant, stage: name, ms, ok, elapsedMs: elapsed() }) + "\n",
+    );
+    console.log(`[+${(elapsed() / 1000).toFixed(2)}s] ${variant} ${name} ${ms}ms${ok ? "" : " FAILED"}`);
+  }
+}
+
+// The game mutates saves on exit. Keep the original intact, give each boot its own
+// copy, and retain the test output separately for diagnosis (also after failures).
+function isolate(lease: rig.RigLease, variant: Variant, map: string) {
+  const saved = join(lease.paths.dir, "ShooterGame", "Saved");
+  const live = join(saved, "SavedArksLocal");
+  const backup = join(saved, "bench-client-original");
+  const output = join(lease.paths.home, "bench-client", run, variant);
+  if (existsSync(backup)) throw Error("Interrupted benchmark, original save held at " + backup);
+  mkdirSync(output, { recursive: true });
+  const hadSave = existsSync(live);
+  const save = join(live, map + ".ark");
+  const fingerprint = existsSync(save) ? hash(save) : null;
+  if (hadSave) renameSync(live, backup);
+  const restore = (success = false) => {
+    lease.assertValid();
+    if (existsSync(live)) renameSync(live, join(output, "SavedArksLocal"));
+    if (hadSave) renameSync(backup, live);
+    if (fingerprint && hash(save) !== fingerprint) throw Error("Original world changed");
+    // Only discard this invocation's throwaway copy after the original is back.
+    if (success && resolve(output).startsWith(resolve(lease.paths.home, "bench-client", run) + sep))
+      rmSync(output, { recursive: true, force: true });
+  };
+  try {
+    if (hadSave) cpSync(backup, live, { recursive: true });
+  } catch (e) {
+    restore();
+    throw e;
+  }
+  return { restore, fingerprint };
+}
+
+// A brand new survivor can be in_world while the introductory animation still
+// owns input. Wait for movement from an actual key hold before timing the walk.
+export function confirmMovement<T extends { pos: [number, number, number] | null }>(
+  start: T,
+  step: () => T,
+  deadline: number,
+): T {
+  let last = start;
+  do {
+    const current = step();
+    if (last.pos && current.pos && Math.hypot(current.pos[0] - last.pos[0], current.pos[1] - last.pos[1]) > 1)
+      return current;
+    last = current;
+  } while (performance.now() < deadline);
+  throw Error("Survivor never responded to forward input");
+}
+
+async function measure(
+  lease: rig.RigLease,
+  v: Variant,
+  map: string,
+  seconds: number,
+  sha: string,
+  control: boolean,
+  row: Partial<ReturnType<typeof verifyLoad>>,
+) {
+  const diag = join(lease.paths.win64, "ark-render-diag.jsonl");
+  const before = offset(diag);
+  const logBefore = offset(lease.paths.logFile);
+  const env: Record<string, string> = v === "opts-off" ? { ARK_ALL_OPTS: "0", ARK_BENCH_NO_FIND_PKG: "1" } : {};
+  env.ARK_BENCH_OPEN_CONTROL = v === "now" && control ? "1" : "0";
+  const t = elapsed();
+  const pid = stage(v, "launch-to-world", () => rig.up(lease, 600, [], lease.paths.desktop, true, { map, env }));
+  const upMs = elapsed() - t;
+  const game = (...args: string[]) => rig.openark(["game", ...args, "--pid", String(pid)], [0], undefined, lease);
+  const state = () => {
+    const s = parseGameState(game("state", "--json"));
+    if (s.phase !== "in_world" || s.map?.toLowerCase() !== map.toLowerCase() || !s.pos)
+      throw Error("Invalid player state: " + JSON.stringify(s));
+    return s;
+  };
+  const meter = processMeter(pid);
+  try {
+    const world = meter.read();
+    const log = delta(lease.paths.logFile, offset(lease.paths.logFile) < logBefore ? 0 : logBefore);
+    const anchor = log.lastIndexOf("openark-agent-" + pid + " serving");
+    const load = verifyLoad(delta(diag, before), map, sha, anchor < 0 ? "" : log.slice(anchor));
+    Object.assign(row, { ...load, pid, payload: sha, upMs });
+    const from = stage(v, "spawn", () => {
+      game("spawn");
+      const initial = state();
+      if (!delta(diag, before).includes('"screen":"character_creation"')) return initial;
+      return confirmMovement(
+        initial,
+        () => {
+          game("move", "--forward", "1", "--ms", "1000");
+          return state();
+        },
+        performance.now() + 30000,
+      );
+    });
+    const playableMs = elapsed();
+    console.log("[bench] playable", from.map, from.pos, load);
+    game("console", "t.MaxFPS 60");
+    const playOffset = offset(diag);
+    // The command may wait until the hold ends. Start sampling concurrently.
+    const { cmd, env: slotEnv } = rig.openarkArgs(
+      [
+        "game",
+        "move",
+        "--forward",
+        "1",
+        "--ms",
+        String(seconds * 1000),
+        "--timeout",
+        String(seconds + 15),
+        "--pid",
+        String(pid),
+      ],
+      lease,
+    );
+    const move = Bun.spawn(cmd, {
+      cwd: root,
+      env: { ...process.env, ...slotEnv },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: (seconds + 20) * 1000,
+    });
+    const output = new Response(move.stdout).text(),
+      errors = new Response(move.stderr).text();
+    const samples = [meter.read()];
+    const end = samples[0].ms + seconds * 1000;
+    while (samples.at(-1)!.ms < end && (move.exitCode === null || move.exitCode === 0)) {
+      await Bun.sleep(Math.max(1, Math.min(250, Math.ceil(end - performance.now()))));
+      samples.push(meter.read());
+    }
+    if ((await move.exited) !== 0) throw Error("Move failed: " + (await output) + (await errors));
+
+    const metrics = summarize(samples, seconds);
+    appendFileSync(
+      join(dir, "stages.jsonl"),
+      JSON.stringify({
+        run,
+        variant: v,
+        stage: "play",
+        ms: metrics.segmentMs,
+        ok: true,
+        cpu_s: metrics.cpuSeconds,
+        peak_mb: metrics.wsPeakMiB,
+        bytes_in: metrics.processReadBytes,
+        bytes_out: metrics.processWriteBytes,
+        items: metrics.samples,
+        elapsedMs: elapsed(),
+      }) + "\n",
+    );
+    const to = state();
+    const movedCm = deltaCm(from.pos, to.pos);
+    if (!movedCm) throw Error("Player did not move during the timed segment");
+    const play = delta(diag, playOffset);
+    if (/"kind":"(?:boot|payload_loaded|payload_swapped)"/.test(play)) throw Error("Build changed during segment");
+    const { gtMsMedian, rtMsMedian, gpuMsMedian, hitches, maxFrameMs } = parseDiagDelta(play, map);
+    return {
+      pid,
+      payload: sha,
+      upMs,
+      commandToPlayerMs: playableMs,
+      launchToPlayerMs: playableMs - t,
+      ...load,
+      startupCpuSeconds: world.cpu,
+      startupPeakMiB: world.peak / 1048576,
+      startupReadBytes: world.read,
+      ...metrics,
+      from: from.pos,
+      to: to.pos,
+      movedCm,
+      gtMsMedian,
+      rtMsMedian,
+      gpuMsMedian,
+      hitches,
+      maxFrameMs,
+    };
+  } finally {
+    meter.close();
+  }
+}
+
+type Measurement = Awaited<ReturnType<typeof measure>>;
+type Row = Partial<Measurement> & {
+  recorded?: boolean;
+  variant: Variant;
+  ok: boolean;
+  ref?: string;
+  buildRef?: string;
+  saveSha?: string | null;
+  totalMs?: number;
+  playableMs?: number;
+  error?: string;
+  reusedBuild?: boolean;
+};
+
+interface OpenStats {
+  asset: number;
+  asset_us: number;
+  control?: number;
+  control_us?: number;
+}
+export function openMeans(s: OpenStats) {
+  if (!s.control || s.control >= s.asset || s.control_us === undefined || s.control_us > s.asset_us) return null;
+  return { controlUs: s.control_us / s.control, eligibleUs: (s.asset_us - s.control_us) / (s.asset - s.control) };
+}
+
+export function report(rows: Row[]) {
+  const seconds = (ms?: number) => (ms === undefined ? "-" : (ms / 1000).toFixed(2));
+  console.table(
+    rows.map((r) => ({
+      variant: r.variant,
+      status: r.recorded ? "recorded" : r.ok ? "ok" : "incomplete",
+      "to player s": seconds(r.playableMs),
+      "map s": seconds(r.loadMs),
+      "asset open s": r.windowsOpen ? (r.windowsOpen.asset_us / 1e6).toFixed(2) : "-",
+      "play s": seconds(r.segmentMs),
+      "play CPU s": r.cpuSeconds?.toFixed(2),
+      "WS MiB": r.wsMedianMiB?.toFixed(0),
+      "GPU frame ms*": r.gpuMsMedian?.toFixed(2) ?? "-",
+      "walk m": r.movedCm ? (r.movedCm / 100).toFixed(1) : "-",
+      "total s": seconds(r.totalMs),
+    })),
+  );
+  for (const r of rows) {
+    const m = r.windowsOpen && openMeans(r.windowsOpen);
+    if (m)
+      console.log(
+        r.variant,
+        "mean Windows open time (us) | control",
+        m.controlUs.toFixed(1),
+        "| eligible for parallel opens",
+        m.eligibleUs.toFixed(1),
+      );
+  }
+  console.log("* Capped frame timing can include Present waits. opts-off still runs the Tiny loader and VFS.");
+  const base = rows.find((r) => r.variant === "base");
+  const now = rows.find((r) => r.variant === "now");
+  if (base?.ok && now?.ok && base.loadMs && now.loadMs && base.saveSha && base.saveSha === now.saveSha)
+    console.log("Current minus previous map load", ((now.loadMs - base.loadMs) / 1000).toFixed(3), "s");
+}
+interface Result {
+  recorded?: Row[];
+  run: string;
+  map: string;
+  slot: string;
+  seconds: number;
+  elapsedMs: number;
+  rows: Row[];
+}
+export function readResult(file: string): Result {
+  const data: Result = JSON.parse(readFileSync(file, "utf8"));
+  if (
+    !data.run ||
+    !data.rows?.length ||
+    data.rows.some(
+      (r) => !r.ok || !r.segmentMs || r.segmentMs < data.seconds * 1000 || !r.cpuSeconds || !r.movedCm || !r.payload,
+    )
+  )
+    throw Error("Incomplete benchmark. Cannot report as a comparison.");
+  return data;
+}
+export function references(data: Result, map: string, slot: string, seconds: number, saveSha: string | null) {
+  const refs = data.rows.filter((r) => r.variant === "base" || r.variant === "opts-off");
+  if (
+    data.map !== map ||
+    data.slot !== slot ||
+    data.seconds !== seconds ||
+    !saveSha ||
+    refs.length !== 2 ||
+    refs[0].variant === refs[1].variant ||
+    refs.some((r) => r.saveSha !== saveSha || !r.ok)
+  )
+    throw Error("Need a three-way run from the same rig, map, save and duration");
+  return refs.map((r) => ({ ...r, recorded: true }));
+}
+
+async function main() {
+  const opts = options(process.argv.slice(2));
+  if (opts.help) {
+    console.log(
+      "bun tools/bench-client.ts [--report file.json | --against file.json] [--compare | --variants now,base,opts-off] [--open-control] [--seconds 15] [--map TheIsland] [--slot any|rig-1|rig-2] [--base-ref 2028023d] [--now-ref HEAD]\nDefault: current commit only. --compare adds the previous build and Tiny with optional fixes off. One launch per leg.",
+    );
+    return;
+  }
+  if (opts.report) {
+    const data = readResult(opts.report);
+    console.log("Recorded", data.run, data.map, data.slot, "total", data.elapsedMs, "ms");
+    report([...data.rows, ...(data.recorded ?? [])]);
+    return;
+  }
+  mkdirSync(dir, { recursive: true });
+  const history = opts.against ? readResult(opts.against) : null;
+  const slot = opts.slot === "any" && history ? history.slot : opts.slot;
+  if (!["any", "rig-1", "rig-2"].includes(slot)) throw Error("Invalid rig slot");
+  const refs = new Map<string, ReturnType<typeof resolveRef>>();
+  for (const v of opts.variants) {
+    const which = v === "base" ? "base" : "now";
+    if (!refs.has(which)) refs.set(which, resolveRef(opts[which === "base" ? "base-ref" : "now-ref"]));
+  }
+  const lease = stage("all", "lease", () =>
+    rig.acquire("bench-" + process.pid, 1800, slot === "any" ? {} : { slot: slot as rig.RigSlotName, only: true }),
+  );
+  const rows: Row[] = [];
+  let recorded: Row[] = [];
+  const save = () =>
+    writeFileSync(
+      join(dir, run + ".json"),
+      JSON.stringify(
+        {
+          run,
+          map: opts.map,
+          seconds: opts.seconds,
+          slot: lease.slot,
+          elapsedMs: elapsed(),
+          rows,
+          against: history?.run,
+          recorded,
+        },
+        null,
+        2,
+      ),
+    );
+  try {
+    const loader = join(lease.paths.win64, "d3d11.dll");
+    const initialFiles = [
+      loader,
+      join(lease.paths.win64, "ark_symbols.bin"),
+      ...[".ark-patcher-stream.json", ".ark-patcher-state.json"].map((x) => join(lease.paths.dir, x)),
+    ];
+    const payload = join(lease.paths.win64, "ark-payload");
+    const managed = () =>
+      (existsSync(payload) ? readdirSync(payload) : [])
+        .filter((x) => /^payload-v\d+\.(dll|manifest\.json)$/.test(x) || ["state.json", "swap-now.txt"].includes(x))
+        .map((x) => join(payload, x));
+    const previous = new Map(
+      [...initialFiles, ...managed()].map((file) => [file, existsSync(file) ? readFileSync(file) : null] as const),
+    );
+    try {
+      for (const variant of opts.variants) {
+        const row: Row = { variant, ok: false };
+        rows.push(row);
+        const t = rows.length === 1 ? 0 : elapsed();
+        try {
+          const { sha, build } = refs.get(variant === "base" ? "base" : "now")!;
+          Object.assign(row, { ref: sha, buildRef: build });
+          if (rig.rigPid(lease.slot)) throw Error("Slot occupied, refusing to replace game");
+          const built = stage(variant, "build-and-stage", () => prepare(lease, build, dir));
+          row.reusedBuild = built.reused;
+          if (!((rig.freeVramMiB() ?? 0) >= 512)) throw Error("Cannot verify 512 MiB spare VRAM");
+          const fixture = stage(variant, "copy-save", () => isolate(lease, variant, opts.map));
+          row.saveSha = fixture.fingerprint;
+          try {
+            if (history) {
+              recorded = references(history, opts.map, lease.slot, opts.seconds, row.saveSha);
+              console.log("Historical comparison", history.run, "(only now is fresh)");
+            }
+            Object.assign(
+              row,
+              await measure(lease, variant, opts.map, opts.seconds, built.sha12, Boolean(opts["open-control"]), row),
+            );
+            row.playableMs = row.commandToPlayerMs! - t;
+            save();
+          } finally {
+            stage(variant, "shutdown", () => rig.down(lease));
+            fixture.restore(row.segmentMs !== undefined);
+          }
+          row.ok = true;
+        } catch (e) {
+          row.error = String(e);
+          throw e;
+        } finally {
+          row.totalMs = elapsed() - t;
+          save();
+          if (row.error) console.error(row.error);
+        }
+      }
+    } finally {
+      lease.assertValid();
+      if (!rig.rigPid(lease.slot)) {
+        for (const file of managed()) if (!previous.has(file)) rmSync(file, { force: true });
+        for (const [file, bytes] of previous) {
+          if (!bytes) rmSync(file, { force: true });
+          else if (!existsSync(file) || !readFileSync(file).equals(bytes)) writeFileSync(file, bytes);
+        }
+      }
+    }
+  } finally {
+    lease.release();
+    save();
+    report([...rows, ...recorded]);
+    console.log("[bench] total", elapsed(), "ms", join(dir, run + ".json"));
+  }
+}
+if (import.meta.main) await main();
