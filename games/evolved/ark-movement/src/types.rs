@@ -177,6 +177,22 @@ pub enum HitActorKind {
 /// Stable opaque identifier for a movement base component (`UPrimitiveComponent*`).
 pub type BaseId = u64;
 
+/// Component identity within the collision query's scene.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HitComponentId {
+    MapBody(u32),
+    StructureBody(u32),
+    AnalyticalBase(BaseId),
+}
+
+/// Body information used by `UCharacterMovementComponent::ApplyImpactPhysicsForces`.
+/// Returned only for components simulating physics.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImpactBody {
+    pub velocity: Vec3,
+    pub hit_body_mass_and_bounds: Option<(f32, Vec3, Vec3)>,
+}
+
 /// Sweep / line trace hit result matching UE 4.5 `FHitResult` fields used by character movement.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HitResult {
@@ -199,6 +215,7 @@ pub struct HitResult {
     pub penetration_depth: f32,
     pub actor_kind: HitActorKind,
     pub base_id: Option<BaseId>,
+    pub component_id: Option<HitComponentId>,
     pub walkable_slope: WalkableSlopeBehavior,
     pub can_character_step_up: bool,
 }
@@ -219,6 +236,7 @@ impl Default for HitResult {
             penetration_depth: 0.0,
             actor_kind: HitActorKind::WorldStatic,
             base_id: None,
+            component_id: None,
             walkable_slope: WalkableSlopeBehavior::Default,
             can_character_step_up: true,
         }

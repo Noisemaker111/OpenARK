@@ -249,6 +249,62 @@ pub fn handle_slope_boosting(
     result
 }
 
+/// `UCharacterMovementComponent::ApplyImpactPhysicsForces` (`0x1424d30f0`).
+pub(crate) fn apply_impact_physics_forces<Q: CollisionQuery>(
+    hit: &HitResult,
+    impact_acceleration: Vec3,
+    impact_velocity: Vec3,
+    max_speed: f32,
+    config: &MovementConfig,
+    world: &Q,
+) {
+    if !config.enable_physics_interaction || !hit.blocking_hit || hit.component_id.is_none() {
+        return;
+    }
+    let Some(body) = world.impact_body(hit) else {
+        return;
+    };
+
+    let mut point = hit.impact_point;
+    let mut body_mass = 1.0;
+    if let Some((mass, bounds_min, bounds_max)) = body.hit_body_mass_and_bounds {
+        body_mass = mass.max(1.0);
+        let extent = (bounds_max - bounds_min) * 0.5;
+        if extent.x.abs() >= KINDA_SMALL_NUMBER
+            || extent.y.abs() >= KINDA_SMALL_NUMBER
+            || extent.z.abs() >= KINDA_SMALL_NUMBER
+        {
+            point.z = extent.z * config.push_force_point_z_offset_factor + extent.z + bounds_min.z;
+        }
+    }
+
+    let target_velocity = if impact_acceleration.is_zero() {
+        impact_velocity
+    } else {
+        impact_acceleration.safe_normal(SMALL_NUMBER) * max_speed
+    };
+    let body_moving = body.velocity.x.abs() >= KINDA_SMALL_NUMBER
+        || body.velocity.y.abs() >= KINDA_SMALL_NUMBER
+        || body.velocity.z.abs() >= KINDA_SMALL_NUMBER;
+    let mut force_scale = 1.0;
+    if config.scale_push_force_to_velocity && body_moving {
+        let dot = target_velocity.dot(body.velocity);
+        if 0.0 < dot && dot < 1.0 {
+            force_scale = dot;
+        }
+    }
+    if config.push_force_scaled_to_mass {
+        force_scale *= body_mass;
+    }
+    let mut force = -hit.impact_normal * force_scale;
+    if body_moving {
+        force = force * config.push_force_factor;
+    } else {
+        force = force * config.initial_push_force_factor;
+    }
+    world.apply_impact_force(hit, force, point, !body_moving);
+}
+
 /// `UCharacterMovementComponent::AdjustUpperHemisphereImpact` (`0x1424bc9a0`).
 pub fn adjust_upper_hemisphere_impact(mut delta: Vec3, hit: &HitResult, normal_scale: f32) -> Vec3 {
     delta.z *= (1.0 - hit.normal.z.abs() * normal_scale).clamp(0.0, 1.0);

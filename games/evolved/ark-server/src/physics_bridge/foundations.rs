@@ -177,6 +177,7 @@ impl MovementScene<'_> {
             }
             let mut result = convert_hit(hit, WalkableSlopeBehavior::Default, start, end);
             result.actor_kind = HitActorKind::Structure;
+            result.component_id = Some(HitComponentId::StructureBody(hit.body_index));
             return Some(result);
         }
         terrain

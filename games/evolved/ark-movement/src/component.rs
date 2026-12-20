@@ -43,6 +43,7 @@ pub struct CharacterMovement {
     pub wants_to_prone: bool,
     pub pressed_jump: bool,
     pub notify_apex: bool,
+    pub avoidance_lock_timer: f32,
     pub just_teleported: bool,
 
     /// Pending forces and impulses accumulated between ticks (`+0x2bc`, `+0x2c8`, `+0x440`).
@@ -106,6 +107,7 @@ impl Default for CharacterMovement {
             wants_to_prone: false,
             pressed_jump: false,
             notify_apex: false,
+            avoidance_lock_timer: 0.0,
             just_teleported: false,
             pending_force_to_apply: Vec3::ZERO,
             pending_impulse_to_apply: Vec3::ZERO,
