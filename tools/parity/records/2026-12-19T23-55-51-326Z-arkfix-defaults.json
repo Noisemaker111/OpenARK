@@ -1,0 +1,469 @@
+{
+  "case": "arkfix-defaults",
+  "at": "2026-12-19T23:55:51.326Z",
+  "commit": "bda5f88b",
+  "code_hash": "7e5494c25850505e",
+  "hash_v": 2,
+  "pass": true,
+  "expect": "pass",
+  "a": {
+    "mask": "0",
+    "idle": 1,
+    "tick": 30
+  },
+  "b": {
+    "mask": "95cf50f1acf7f",
+    "idle": 1,
+    "tick": 30
+  },
+  "bits": [
+    "BIT_CACHED_PREREQS",
+    "BIT_CORES",
+    "BIT_DIRECT_CHAINS",
+    "BIT_DIRECT_TICK",
+    "BIT_FAST_GETTID",
+    "BIT_FAST_LATENT",
+    "BIT_FAST_RUNTICKGROUP",
+    "BIT_FAST_STARTFRAME",
+    "BIT_FIND_FUNC",
+    "BIT_FNAME",
+    "BIT_FORK_SAVE",
+    "BIT_GT_FAST_PATH",
+    "BIT_HEARTBEAT",
+    "BIT_IDLE_EVENT_POLL",
+    "BIT_INCREMENTAL_TICKS",
+    "BIT_INLINE_UNSTASIS",
+    "BIT_LOADFIX",
+    "BIT_NO_RENDER_SYNC",
+    "BIT_PERSISTENT_TICKS",
+    "BIT_PHYSX_INLINE",
+    "BIT_POSTPHYSICS_DIRECT",
+    "BIT_PREFETCH",
+    "BIT_RAM_CAS",
+    "BIT_RAM_LAZY_FOLIAGE",
+    "BIT_RAM_OPT",
+    "BIT_SKIP_EMPTY_ASYNC_PHYSX",
+    "BIT_THROTTLE_RCON",
+    "BIT_WAVE18_OPT",
+    "BIT_WAVE21_OPT",
+    "BIT_WAVE22_OPT",
+    "BIT_WAVE23_OPT",
+    "BIT_WORLD_TICK_OPT"
+  ],
+  "map": "TheIsland",
+  "save_sha256": "11c8a68f7175f7c86f4a91fe1caccaefe5b36b0e67ad47c7d8412c3ff39555a7",
+  "seconds": {
+    "empty": 60,
+    "route": 480
+  },
+  "resources": {
+    "a": {
+      "cpu_pct_empty": 10.5,
+      "cpu_pct_route": 99.1,
+      "cpu_s_empty": 6.1,
+      "cpu_s_route": 475.6,
+      "cpu_psi_some_pct_empty": 0.2,
+      "cpu_psi_some_pct_route": 1.9,
+      "cpu_pin": "0-11",
+      "rss_mb": 3910,
+      "pss_mb": 3847,
+      "save_mb": 74,
+      "boot": {
+        "secs": 185.4,
+        "cpu_s": 177.9,
+        "rss_mb": 3886,
+        "reclaim": null,
+        "settled": true
+      }
+    },
+    "b": {
+      "cpu_pct_empty": 9.5,
+      "cpu_pct_route": 45.1,
+      "cpu_s_empty": 5.6,
+      "cpu_s_route": 216.3,
+      "cpu_psi_some_pct_empty": 0.2,
+      "cpu_psi_some_pct_route": 0.9,
+      "cpu_pin": "0-11",
+      "rss_mb": 2903,
+      "pss_mb": 2851,
+      "save_mb": 74,
+      "boot": {
+        "secs": 184.7,
+        "cpu_s": 88.8,
+        "rss_mb": 2759,
+        "reclaim": null,
+        "settled": true
+      }
+    }
+  },
+  "host": {
+    "start": {
+      "load1": 1.45,
+      "cores": 12,
+      "mem_available_mb": 45016,
+      "swap_used_mb": 45,
+      "swapout_kbps": 0,
+      "cpu_some_avg10": 0,
+      "testmaps": [],
+      "cpu_topology": [
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6
+        ],
+        [
+          7
+        ],
+        [
+          8
+        ],
+        [
+          9
+        ],
+        [
+          10
+        ],
+        [
+          11
+        ]
+      ]
+    },
+    "end": {
+      "load1": 4.88,
+      "cores": 12,
+      "mem_available_mb": 31566,
+      "swap_used_mb": 45,
+      "swapout_kbps": 0,
+      "cpu_some_avg10": 3.53,
+      "testmaps": [
+        "par-5kh679-1a",
+        "par-5kh679-1b",
+        "par-5kh679-1c",
+        "par-q0wec0-1a",
+        "par-q0wec0-1b",
+        "par-q0wec0-1c"
+      ],
+      "cpu_topology": [
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6
+        ],
+        [
+          7
+        ],
+        [
+          8
+        ],
+        [
+          9
+        ],
+        [
+          10
+        ],
+        [
+          11
+        ]
+      ],
+      "pinned_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    }
+  },
+  "exercised": {
+    "ok": true,
+    "moving_s": 28035,
+    "awake_s": 55009,
+    "near_awake_s": 29540,
+    "near_moving_s": 19807
+  },
+  "problems": [],
+  "failed": [],
+  "metrics": [
+    {
+      "phase": "empty",
+      "metric": "world_rate",
+      "a": 0.9946851851849782,
+      "b": 0.9975185185181478,
+      "ok": true,
+      "why": "world clock seconds per wall second; a skipped tick slows it"
+    },
+    {
+      "phase": "empty",
+      "metric": "awake",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "dinos out of stasis; stasis shortcuts park them"
+    },
+    {
+      "phase": "empty",
+      "metric": "moving_frac",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "share of awake dinos that moved in the last second; frozen dinos (not judged: too few samples on either side)"
+    },
+    {
+      "phase": "empty",
+      "metric": "speed",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "cm/s of moving dinos; throttled movement ticks (not judged: too few samples on either side)"
+    },
+    {
+      "phase": "empty",
+      "metric": "tamed_food_rate",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "tamed food per second, a timer that stasis shortcuts stop"
+    },
+    {
+      "phase": "empty",
+      "metric": "crates",
+      "a": 48.94,
+      "b": 49,
+      "ok": true,
+      "why": "supply drops present (stock-vs-stock empty-phase spawn noise measured 2.7)"
+    },
+    {
+      "phase": "empty",
+      "metric": "crates_moving_frac",
+      "a": 0.5108295872496935,
+      "b": 0.5102040816326531,
+      "ok": true,
+      "why": "supply drops falling; frozen supply drops"
+    },
+    {
+      "phase": "empty",
+      "metric": "crate_fall_rate",
+      "a": 455.7676800000001,
+      "b": 426.0696923076922,
+      "ok": true,
+      "why": "cm/s a falling supply drop comes down"
+    },
+    {
+      "phase": "empty",
+      "metric": "dinos_end",
+      "a": 27244,
+      "b": 27244,
+      "ok": true,
+      "why": "wild dinos alive at the end (spawns, repopulation; stock-vs-stock noise measured 3)"
+    },
+    {
+      "phase": "empty",
+      "metric": "structures_end",
+      "a": 369,
+      "b": 369,
+      "ok": true,
+      "why": "structures at the end (decay, crates; stock-vs-stock empty-phase noise measured 7)"
+    },
+    {
+      "phase": "empty",
+      "metric": "wild_spawns_per_min",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "wild dinos spawned per world minute (zone managers' refill) (not judged: too few samples on either side)"
+    },
+    {
+      "phase": "empty",
+      "metric": "wild_gone_per_min",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "wild dinos gone per world minute (deaths, despawns, auto-kills) (not judged: too few samples on either side)"
+    },
+    {
+      "phase": "empty",
+      "metric": "crate_spawns_per_min",
+      "a": 1.1170480144473869,
+      "b": 0,
+      "ok": true,
+      "why": "supply drops appearing per world minute (not judged: too few samples on either side)"
+    },
+    {
+      "phase": "empty",
+      "metric": "stuck_per_min",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "wild dinos destroyed as stuck in their floor per world minute (not judged: too few samples on either side)"
+    },
+    {
+      "phase": "route",
+      "metric": "world_rate",
+      "a": 0.9986540084388668,
+      "b": 0.9981687763713954,
+      "ok": true,
+      "why": "world clock seconds per wall second; a skipped tick slows it"
+    },
+    {
+      "phase": "route",
+      "metric": "awake",
+      "a": 118.80993520518359,
+      "b": 116.71336206896552,
+      "ok": true,
+      "why": "dinos out of stasis; stasis shortcuts park them"
+    },
+    {
+      "phase": "route",
+      "metric": "moving_frac",
+      "a": 0.5096438764565798,
+      "b": 0.5195272827993722,
+      "ok": true,
+      "why": "share of awake dinos that moved in the last second; frozen dinos"
+    },
+    {
+      "phase": "route",
+      "metric": "speed",
+      "a": 180.67118245050824,
+      "b": 180.00887862093464,
+      "ok": true,
+      "why": "cm/s of moving dinos; throttled movement ticks"
+    },
+    {
+      "phase": "route",
+      "metric": "near_awake",
+      "a": 63.80129589632829,
+      "b": 63.536637931034484,
+      "ok": true,
+      "why": "awake within 250 m of the route; what a flying player sees"
+    },
+    {
+      "phase": "route",
+      "metric": "near_moving_frac",
+      "a": 0.6705145565335139,
+      "b": 0.6681252332010448,
+      "ok": true,
+      "why": "dinos moving around the route"
+    },
+    {
+      "phase": "route",
+      "metric": "near_speed",
+      "a": 185.5996364921493,
+      "b": 185.6040463014672,
+      "ok": true,
+      "why": "speed around the route"
+    },
+    {
+      "phase": "route",
+      "metric": "tamed_food_rate",
+      "a": 0,
+      "b": 0,
+      "ok": true,
+      "why": "tamed food per second, a timer that stasis shortcuts stop"
+    },
+    {
+      "phase": "route",
+      "metric": "crates",
+      "a": 48.91144708423326,
+      "b": 49.4073275862069,
+      "ok": true,
+      "why": "supply drops present (stock-vs-stock empty-phase spawn noise measured 2.7)"
+    },
+    {
+      "phase": "route",
+      "metric": "crates_moving_frac",
+      "a": 0.02861432482557626,
+      "b": 0.031057797164667392,
+      "ok": true,
+      "why": "supply drops falling; frozen supply drops"
+    },
+    {
+      "phase": "route",
+      "metric": "crate_fall_rate",
+      "a": 331.33302469135793,
+      "b": 345.1540730337078,
+      "ok": true,
+      "why": "cm/s a falling supply drop comes down"
+    },
+    {
+      "phase": "route",
+      "metric": "dinos_end",
+      "a": 27306,
+      "b": 27288,
+      "ok": true,
+      "why": "wild dinos alive at the end (spawns, repopulation; stock-vs-stock noise measured 3)"
+    },
+    {
+      "phase": "route",
+      "metric": "structures_end",
+      "a": 395,
+      "b": 396,
+      "ok": true,
+      "why": "structures at the end (decay, crates; stock-vs-stock empty-phase noise measured 7)"
+    },
+    {
+      "phase": "route",
+      "metric": "wild_spawns_per_min",
+      "a": 12.295030019308097,
+      "b": 10.906047360989213,
+      "ok": true,
+      "why": "wild dinos spawned per world minute (zone managers' refill)"
+    },
+    {
+      "phase": "route",
+      "metric": "wild_gone_per_min",
+      "a": 4.0560923775037026,
+      "b": 4.94576566370441,
+      "ok": true,
+      "why": "wild dinos gone per world minute (deaths, despawns, auto-kills)"
+    },
+    {
+      "phase": "route",
+      "metric": "crate_spawns_per_min",
+      "a": 0,
+      "b": 0.12681450419754897,
+      "ok": true,
+      "why": "supply drops appearing per world minute (not judged: too few samples on either side)"
+    },
+    {
+      "phase": "route",
+      "metric": "stuck_per_min",
+      "a": 0.38025866039097206,
+      "b": 0.3804435125926469,
+      "ok": true,
+      "why": "wild dinos destroyed as stuck in their floor per world minute (not judged: too few samples on either side)"
+    }
+  ]
+}
