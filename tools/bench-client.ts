@@ -45,6 +45,7 @@ export function options(args: string[]) {
       report: { type: "string" },
       against: { type: "string" },
       "no-warmup": { type: "boolean" },
+      "open-control": { type: "boolean" },
       help: { type: "boolean" },
     },
   });
@@ -194,9 +195,12 @@ export function verifyLoad(text: string, map: string, sha: string, log = "") {
       top_gt: m[4].trim().split(", "),
     }),
   );
-  const timings = [...log.matchAll(/diag: WINDOWS_OPEN (\S+) (\{[^\r\n]+\})/g)]
-    .filter(([,label]) => label.toLowerCase().split("+").some(s =>
-      s.startsWith("load_map:") && s.split(/[/:?]/).at(-1) === map.toLowerCase()));
+  const timings = [...log.matchAll(/diag: WINDOWS_OPEN (\S+) (\{[^\r\n]+\})/g)].filter(([, label]) =>
+    label
+      .toLowerCase()
+      .split("+")
+      .some((s) => s.startsWith("load_map:") && s.split(/[/:?]/).at(-1) === map.toLowerCase()),
+  );
   const windowsOpen = timings.length === 1 ? JSON.parse(timings[0][2]) : null;
   const d = parseDiagDelta(text, map);
   if (!d.loadMs && records.length) Object.assign(d, parseDiagDelta(records.join("\n"), map), { l2Bytes: d.l2Bytes });
@@ -307,12 +311,37 @@ function isolate(lease: rig.RigLease, variant: Variant, map: string) {
   return { restore, fingerprint };
 }
 
-async function measure(lease: rig.RigLease, v: Variant, map: string, seconds: number, sha: string) {
+// A brand new survivor can be in_world while the introductory animation still
+// owns input. Wait for movement from an actual key hold before timing the walk.
+export function confirmMovement<T extends { pos: [number, number, number] | null }>(
+  start: T,
+  step: () => T,
+  deadline: number,
+): T {
+  let last = start;
+  do {
+    const current = step();
+    if (last.pos && current.pos && Math.hypot(current.pos[0] - last.pos[0], current.pos[1] - last.pos[1]) > 1)
+      return current;
+    last = current;
+  } while (performance.now() < deadline);
+  throw Error("Survivor never responded to forward input");
+}
+
+async function measure(
+  lease: rig.RigLease,
+  v: Variant,
+  map: string,
+  seconds: number,
+  sha: string,
+  control: boolean,
+  row: Partial<ReturnType<typeof verifyLoad>>,
+) {
   const diag = join(lease.paths.win64, "ark-render-diag.jsonl");
   const before = offset(diag);
   const logBefore = offset(lease.paths.logFile);
   const env: Record<string, string> = v === "opts-off" ? { ARK_ALL_OPTS: "0", ARK_BENCH_NO_FIND_PKG: "1" } : {};
-  if (v === "now" && process.env.ARK_BENCH_OPEN_CONTROL === "1") env.ARK_BENCH_OPEN_CONTROL = "1";
+  env.ARK_BENCH_OPEN_CONTROL = v === "now" && control ? "1" : "0";
   const t = elapsed();
   const pid = stage(v, "launch-to-world", () => rig.up(lease, 600, [], lease.paths.desktop, true, { map, env }));
   const upMs = elapsed() - t;
@@ -329,9 +358,19 @@ async function measure(lease: rig.RigLease, v: Variant, map: string, seconds: nu
     const log = delta(lease.paths.logFile, offset(lease.paths.logFile) < logBefore ? 0 : logBefore);
     const anchor = log.lastIndexOf("openark-agent-" + pid + " serving");
     const load = verifyLoad(delta(diag, before), map, sha, anchor < 0 ? "" : log.slice(anchor));
+    Object.assign(row, { ...load, pid, payload: sha, upMs });
     const from = stage(v, "spawn", () => {
       game("spawn");
-      return state();
+      const initial = state();
+      if (!delta(diag, before).includes('"screen":"character_creation"')) return initial;
+      return confirmMovement(
+        initial,
+        () => {
+          game("move", "--forward", "1", "--ms", "1000");
+          return state();
+        },
+        performance.now() + 30000,
+      );
     });
     const playableMs = elapsed();
     console.log("[bench] playable", from.map, from.pos, load);
@@ -432,6 +471,17 @@ type Row = Partial<Measurement> & {
   reusedBuild?: boolean;
 };
 
+interface OpenStats {
+  asset: number;
+  asset_us: number;
+  control?: number;
+  control_us?: number;
+}
+export function openMeans(s: OpenStats) {
+  if (!s.control || s.control >= s.asset || s.control_us === undefined || s.control_us > s.asset_us) return null;
+  return { controlUs: s.control_us / s.control, eligibleUs: (s.asset_us - s.control_us) / (s.asset - s.control) };
+}
+
 export function report(rows: Row[]) {
   const seconds = (ms?: number) => (ms === undefined ? "-" : (ms / 1000).toFixed(2));
   console.table(
@@ -440,6 +490,7 @@ export function report(rows: Row[]) {
       status: r.recorded ? "recorded" : r.ok ? "ok" : "incomplete",
       "to player s": seconds(r.playableMs),
       "map s": seconds(r.loadMs),
+      "asset open s": r.windowsOpen ? (r.windowsOpen.asset_us / 1e6).toFixed(2) : "-",
       "play s": seconds(r.segmentMs),
       "play CPU s": r.cpuSeconds?.toFixed(2),
       "WS MiB": r.wsMedianMiB?.toFixed(0),
@@ -448,6 +499,17 @@ export function report(rows: Row[]) {
       "total s": seconds(r.totalMs),
     })),
   );
+  for (const r of rows) {
+    const m = r.windowsOpen && openMeans(r.windowsOpen);
+    if (m)
+      console.log(
+        r.variant,
+        "mean Windows open time (us) | control",
+        m.controlUs.toFixed(1),
+        "| eligible for parallel opens",
+        m.eligibleUs.toFixed(1),
+      );
+  }
   console.log("* Capped frame timing can include Present waits. opts-off still runs the Tiny loader and VFS.");
   const base = rows.find((r) => r.variant === "base");
   const now = rows.find((r) => r.variant === "now");
@@ -494,7 +556,7 @@ async function main() {
   const opts = options(process.argv.slice(2));
   if (opts.help) {
     console.log(
-      "bun tools/bench-client.ts [--report file.json | --against file.json] [--compare | --variants now,base,opts-off] [--seconds 15] [--map TheIsland] [--slot any|rig-1|rig-2] [--base-ref 2028023d] [--now-ref HEAD]\nDefault: current commit only. --compare adds the previous build and Tiny with optional fixes off. One launch per leg.",
+      "bun tools/bench-client.ts [--report file.json | --against file.json] [--compare | --variants now,base,opts-off] [--open-control] [--seconds 15] [--map TheIsland] [--slot any|rig-1|rig-2] [--base-ref 2028023d] [--now-ref HEAD]\nDefault: current commit only. --compare adds the previous build and Tiny with optional fixes off. One launch per leg.",
     );
     return;
   }
@@ -570,7 +632,10 @@ async function main() {
               recorded = references(history, opts.map, lease.slot, opts.seconds, row.saveSha);
               console.log("Historical comparison", history.run, "(only now is fresh)");
             }
-            Object.assign(row, await measure(lease, variant, opts.map, opts.seconds, built.sha12));
+            Object.assign(
+              row,
+              await measure(lease, variant, opts.map, opts.seconds, built.sha12, Boolean(opts["open-control"]), row),
+            );
             row.playableMs = row.commandToPlayerMs! - t;
             save();
           } finally {

@@ -112,6 +112,8 @@ One row per job, client and server. `openark` is `bun tools/openark.ts`. `openar
 
 On a Windows test rig, `bun tools/bench-client.ts` measures one direct Island launch of the current commit and 15 seconds of walking. It uses a private copy of the slot save and checks the loaded payload, player state and movement. Use `--compare` for three fresh runs (current, pre-change, and Tiny with optional fixes off). Tiny needs its streaming layer even with fixes off. This is not a retail Steam baseline.
 
+For a within-load Windows file-open comparison, add `--open-control`. The client holds out a stable subset of package paths and reports the game thread’s mean time in the original Windows open for each group. Eligibility does not guarantee a worker got there first. The loader never substitutes file contents.
+
 Use `--against <comparison.json>` to launch once and show recorded reference rows from the same slot, map, save and duration. Use `--report <file.json>` to read results without launching. Reports and per-stage timings go under `target/bench-client/`. Use `--base-ref` and `--now-ref` to pin other commits. Play CPU is process CPU time during the walk. Process I/O includes cache hits. GPU frame timing at the 60 fps limit includes waits.
 
 ```sh

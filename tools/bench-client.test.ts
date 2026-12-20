@@ -200,10 +200,30 @@ test("historical rows are labelled and different fixtures are refused", () => {
 });
 
 test("reports elapsed Windows opens only for the matching load, not menu or sampler estimates", () => {
-  const text = [line({kind:"boot",cmd:"TheIsland?listen"}),line({kind:"payload_loaded",sha256:"a"}),
-    line({kind:"load_profile",label:"load_map:TheIsland",dur_ms:400,gt_samples:120})].join("\n");
-  const log = 'diag: WINDOWS_OPEN load_map:MainMenu {"asset":55}\n' +
+  const text = [
+    line({ kind: "boot", cmd: "TheIsland?listen" }),
+    line({ kind: "payload_loaded", sha256: "a" }),
+    line({ kind: "load_profile", label: "load_map:TheIsland", dur_ms: 400, gt_samples: 120 }),
+  ].join("\n");
+  const log =
+    'diag: WINDOWS_OPEN load_map:MainMenu {"asset":55}\n' +
     'diag: WINDOWS_OPEN browse:+load_map:/Game/maps/theisland+load_game_mods {"asset":100,"asset_us":201245}';
-  expect(verifyLoad(text,"TheIsland","a",log).windowsOpen).toEqual({asset:100, asset_us:201245});
-  expect(verifyLoad(text,"TheIsland","a").windowsOpen).toBeNull();
+  expect(verifyLoad(text, "TheIsland", "a", log).windowsOpen).toEqual({ asset: 100, asset_us: 201245 });
+  expect(verifyLoad(text, "TheIsland", "a").windowsOpen).toBeNull();
+});
+
+import { openMeans } from "./bench-client.ts";
+
+test("Windows holdout means use disjoint calls and never divide by zero", () => {
+  expect(openMeans({ asset: 100, asset_us: 700, control: 10, control_us: 250 })).toEqual({ controlUs: 25, eligibleUs: 5 });
+  expect(openMeans({ asset: 100, asset_us: 700 })).toBeNull();
+  expect(openMeans({ asset: 10, asset_us: 700, control: 10, control_us: 700 })).toBeNull();
+});
+
+import { confirmMovement } from "./bench-client.ts";
+test("first spawn needs horizontal movement, not the spawn animation", () => {
+  const at = (x: number, z: number): { pos: [number, number, number] } => ({ pos: [x, 0, z] });
+  const frames = [at(0, 30), at(0, 45), at(80, 45)];
+  expect(confirmMovement(at(0, 0), () => frames.shift()!, performance.now() + 500)).toEqual(at(80, 45));
+  expect(() => confirmMovement(at(0, 0), () => at(0, 35), 0)).toThrow();
 });
