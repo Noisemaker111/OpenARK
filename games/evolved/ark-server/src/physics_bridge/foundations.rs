@@ -65,6 +65,11 @@ struct ClassShape {
 }
 
 /// Placed structures left out of the scene for a reason stock does not share.
+/// The resolver found no collision mesh among the class's CDO subobjects;
+/// stock also builds Blueprint construction-script components
+/// (`AActor::ExecuteConstruction` 0x14247a470 runs
+/// `USimpleConstructionScript::ExecuteScriptOnActor` 0x142693440).
+pub(crate) const GAP_CLASS_UNRESOLVED: &str = "classCollisionUnresolved";
 pub(crate) const GAP_BLUEPRINT_COLLISION_CHANNELS: &str = "blueprintPostSetStructureCollisionChannels";
 pub(crate) const GAP_DOOR_BLUEPRINT_STATE: &str = "doorBlueprintGotoDoorState";
 pub(crate) const GAP_DOOR_PIVOT: &str = "doorPivotUnresolved";
@@ -75,7 +80,8 @@ pub(crate) const GAP_ATTACHED_TO_PAWN: &str = "attachedToPawnMoving";
 /// Not a gap: stock's own [`begin_play_destroys`], counted so it shows.
 pub(crate) const STOCK_BEGIN_PLAY_DESTROY: &str = "stockBeginPlayDestroy";
 /// Every reason `prepare` counts.
-pub(crate) const GAP_REASONS: [&str; 6] = [
+pub(crate) const GAP_REASONS: [&str; 7] = [
+    GAP_CLASS_UNRESOLVED,
     GAP_BLUEPRINT_COLLISION_CHANNELS,
     GAP_DOOR_BLUEPRINT_STATE,
     GAP_DOOR_PIVOT,
@@ -455,6 +461,10 @@ impl Foundations {
                     second_door_parent: resolved.second_door_parent.clone(),
                 }
             });
+            if shape.components.is_empty() {
+                *self.gaps.entry(GAP_CLASS_UNRESOLVED).or_default() += 1;
+                continue;
+            }
             let pivots = if class_facts.is_door {
                 let door_open_state = objects.get_i8(id, names, "DoorOpenState").unwrap_or(class_facts.door_open_state);
                 match door_pivots(flags, door_open_state, shape) {
@@ -889,6 +899,26 @@ mod tests {
         assert_eq!(placed.gaps().get(GAP_DOOR_PIVOT), Some(&1));
         let (_, placed) = door(None, &[StructureFlag::UseSecondDoor], Some(Some("DoorRoot")));
         assert_eq!(placed.gaps().get(GAP_DOOR_PIVOT), Some(&1));
+    }
+
+    #[test]
+    fn a_class_without_resolved_collision_is_a_counted_gap() {
+        let mut world = World::new();
+        let class = "Unresolved_C";
+        let (id, structure) = placed_structure(&mut world, class, [0., 0., 0., 0., 0., 0.]);
+        let mut placed = Foundations {
+            content: Some(PathBuf::from("synthetic")),
+            meshes: HashMap::from([(class.to_owned(), None)]),
+            ..Default::default()
+        };
+        // A door must not report a pivot it never had a mesh for.
+        let facts = CompiledStructureCdo::fallback("Door_Unresolved_C");
+        assert_eq!(facts.kind, crate::cdo_compiler::StructureClassKind::Door);
+        placed.register(id, &facts);
+        placed.prepare(&world, &HashMap::from([(id, structure)]), &Default::default());
+        assert!(top_z(&placed, &world, 0., 0.).is_none());
+        assert_eq!(placed.gaps().get(GAP_CLASS_UNRESOLVED), Some(&1));
+        assert_eq!(placed.gaps().get(GAP_DOOR_PIVOT), None);
     }
 
     #[test]
