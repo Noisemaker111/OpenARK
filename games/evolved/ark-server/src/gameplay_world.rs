@@ -2157,7 +2157,7 @@ impl GameplayWorld {
             let Some(removed) = self.structures.remove(&id) else {
                 continue;
             };
-            self.foundations.remove(id, removed.is_foundation);
+            self.foundations.remove(id);
             self.structure_bounds.actors.remove(&id);
             world.destroy(id);
             self.inventories.remove(&id);
