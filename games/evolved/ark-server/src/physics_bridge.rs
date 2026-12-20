@@ -62,6 +62,9 @@ pub struct PhysicsWorld {
     pub navmesh_tiles_indexed: usize,
     /// Instance-index -> `StaticScene` `user_id` ranges for instanced foliage components.
     pub foliage_body_groups: Vec<FoliageBodyGroup>,
+    /// Sorted non-overlapping `(first_uid, count, override_z, player_override_z)` runs for
+    /// `UInstancedStaticMeshComponent::GetOverrideWalkableZ`.
+    pub walkable_overrides: Vec<(u32, u32, f32, f32)>,
 }
 
 impl Default for PhysicsWorld {
@@ -96,6 +99,7 @@ impl PhysicsWorld {
             navmesh_tiles_loaded: 0,
             navmesh_tiles_indexed: 0,
             foliage_body_groups: Vec::new(),
+            walkable_overrides: Vec::new(),
         }
     }
 
@@ -175,12 +179,35 @@ impl PhysicsWorld {
             navmesh_tiles_loaded,
             navmesh_tiles_indexed: navmesh_tiles_loaded,
             foliage_body_groups: Vec::new(),
+            walkable_overrides: Vec::new(),
         }
     }
 
     pub fn with_foliage_body_groups(mut self, groups: Vec<FoliageBodyGroup>) -> Self {
         self.foliage_body_groups = groups;
         self
+    }
+
+    pub fn with_walkable_overrides(mut self, overrides: Vec<(u32, u32, f32, f32)>) -> Self {
+        self.walkable_overrides = overrides;
+        self
+    }
+
+    #[inline]
+    fn walkable_slope_for_user_id(&self, user_id: u32) -> WalkableSlopeBehavior {
+        if self.walkable_overrides.is_empty() {
+            return WalkableSlopeBehavior::Default;
+        }
+        let idx = self.walkable_overrides.partition_point(|&(first, _, _, _)| first <= user_id);
+        if idx == 0 {
+            return WalkableSlopeBehavior::Default;
+        }
+        let (first, count, _ov, pov) = self.walkable_overrides[idx - 1];
+        if user_id.wrapping_sub(first) < count && pov != 0.0 {
+            WalkableSlopeBehavior::Override(pov)
+        } else {
+            WalkableSlopeBehavior::Default
+        }
     }
 
     pub fn with_navmesh_indexed(mut self, indexed: usize) -> Self {
@@ -372,7 +399,7 @@ fn from_phys(v: PhysVec3) -> MoveVec3 {
 }
 
 #[inline]
-fn convert_hit(h: PhysHitResult) -> MoveHitResult {
+fn convert_hit(h: PhysHitResult, walkable_slope: WalkableSlopeBehavior) -> MoveHitResult {
     MoveHitResult {
         blocking_hit: h.blocking_hit,
         start_penetrating: h.start_penetrating,
@@ -385,7 +412,7 @@ fn convert_hit(h: PhysHitResult) -> MoveHitResult {
         penetration_depth: h.penetration_depth,
         actor_kind: HitActorKind::WorldStatic,
         base_id: None,
-        walkable_slope: WalkableSlopeBehavior::Default,
+        walkable_slope,
         can_character_step_up: true,
     }
 }
@@ -458,7 +485,7 @@ impl CollisionQuery for PhysicsWorld {
                 PhysQuat::IDENTITY,
                 &filter,
             ) {
-                return Some(convert_hit(hit));
+                return Some(convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id)));
             }
         }
         self.fallback_floor_z
@@ -472,7 +499,7 @@ impl CollisionQuery for PhysicsWorld {
                 .scene
                 .line_trace_single(to_phys(start), to_phys(end), &filter)
             {
-                return Some(convert_hit(hit));
+                return Some(convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id)));
             }
         }
         if let Some(floor_z) = self.fallback_floor_z {
@@ -549,7 +576,8 @@ pub const PHYSNAV_CACHE_MAGIC: &[u8] = b"OPENARK_PHYSNAV_CACHE_V1";
 /// On-disk physnav cache format version.
 // Version 1 discarded all but one component per foliage type.
 // Version 2 lacked per-instance foliage body mappings for harvested collision toggling.
-pub const PHYSNAV_CACHE_VERSION: u32 = 3;
+// Version 3 lacked per-component OverrideWalkableFloorZ / PlayerOverrideWalkableFloorZ runs.
+pub const PHYSNAV_CACHE_VERSION: u32 = 4;
 /// Environment variable disabling the physnav disk cache when set to `1`.
 pub const NO_PHYSICS_CACHE_ENV: &str = "OPENARK_NO_PHYSICS_CACHE";
 /// Environment variable overriding the physnav cache directory.
@@ -950,6 +978,13 @@ pub fn encode_physnav_cache(
             w.u32(count);
         }
     }
+    w.u64(world.walkable_overrides.len() as u64);
+    for &(first_uid, count, ov, pov) in &world.walkable_overrides {
+        w.u32(first_uid);
+        w.u32(count);
+        w.f32(ov);
+        w.f32(pov);
+    }
     let mut hasher = Fnv1a::new();
     hasher.feed(&w.buf);
     w.u64(hasher.get());
@@ -978,7 +1013,7 @@ fn decode_physnav(bytes: &[u8], retain_foliage: bool) -> Result<CachedPhysNav, S
         return Err("physnav cache: bad magic".into());
     }
     let version = r.u32()?;
-    if version != 2 && version != PHYSNAV_CACHE_VERSION {
+    if version != 2 && version != 3 && version != PHYSNAV_CACHE_VERSION {
         return Err("physnav cache: version mismatch".into());
     }
     let fallback_floor_z = r.opt_f32()?;
@@ -1057,6 +1092,16 @@ fn decode_physnav(bytes: &[u8], retain_foliage: bool) -> Result<CachedPhysNav, S
     } else {
         Vec::new()
     };
+    let walkable_overrides = if version >= 4 {
+        let nw = r.count()?;
+        let mut ovs = Vec::with_capacity(nw);
+        for _ in 0..nw {
+            ovs.push((r.u32()?, r.u32()?, r.f32()?, r.f32()?));
+        }
+        ovs
+    } else {
+        Vec::new()
+    };
     r.finish()?;
     let world = PhysicsWorld {
         scene,
@@ -1071,6 +1116,7 @@ fn decode_physnav(bytes: &[u8], retain_foliage: bool) -> Result<CachedPhysNav, S
         navmesh_tiles_loaded,
         navmesh_tiles_indexed,
         foliage_body_groups,
+        walkable_overrides,
     };
     Ok(CachedPhysNav { world, foliage_instances, umap_foliage_bindings, level_struct_counts, player_starts })
 }
@@ -1125,6 +1171,25 @@ mod tests {
         for retain in [false, true] {
             assert_eq!(decode_physnav(&bytes, retain).err().as_deref(), Some("physnav cache: invalid utf-8"));
         }
+    }
+
+    #[test]
+    fn walkable_overrides_roundtrip_and_lookup_by_user_id() {
+        let world = PhysicsWorld::empty_with_fallback_floor(0.0).with_walkable_overrides(vec![
+            (10, 5, 0.4, 0.4),
+            (20, 2, 0.8, 0.0),
+            (30, 1, 2.0, 2.0),
+        ]);
+        assert_eq!(world.walkable_slope_for_user_id(9), WalkableSlopeBehavior::Default);
+        assert_eq!(world.walkable_slope_for_user_id(10), WalkableSlopeBehavior::Override(0.4));
+        assert_eq!(world.walkable_slope_for_user_id(14), WalkableSlopeBehavior::Override(0.4));
+        assert_eq!(world.walkable_slope_for_user_id(15), WalkableSlopeBehavior::Default);
+        assert_eq!(world.walkable_slope_for_user_id(20), WalkableSlopeBehavior::Default);
+        assert_eq!(world.walkable_slope_for_user_id(30), WalkableSlopeBehavior::Override(2.0));
+
+        let bytes = encode_physnav_cache(&world, &[], &[], &HashMap::new(), &[]).unwrap();
+        let decoded = decode_physnav_cache(&bytes).unwrap();
+        assert_eq!(decoded.world.walkable_overrides, world.walkable_overrides);
     }
 
     #[test]

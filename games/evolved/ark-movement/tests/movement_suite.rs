@@ -1174,6 +1174,40 @@ fn get_ledge_move_returns_nonzero_perpendicular_slide_and_step_up_rejects_unwalk
 }
 
 #[test]
+fn instanced_mesh_walkable_floor_z_override_replaces_actor_threshold() {
+    let cfg = MovementConfig {
+        walkable_floor_z: 0.64278764,
+        ..MovementConfig::default()
+    };
+    let steep = HitResult {
+        blocking_hit: true,
+        impact_normal: Vec3::new(0.716, -0.298, 0.631),
+        walkable_slope: WalkableSlopeBehavior::Default,
+        ..HitResult::default()
+    };
+    assert!(!ark_movement::floor::is_walkable_with_volume_z(&steep, &cfg, None));
+
+    let lower_override = HitResult {
+        walkable_slope: WalkableSlopeBehavior::Override(0.4),
+        ..steep
+    };
+    assert!(ark_movement::floor::is_walkable_with_volume_z(&lower_override, &cfg, None));
+
+    let higher_override = HitResult {
+        walkable_slope: WalkableSlopeBehavior::Override(0.9),
+        ..steep
+    };
+    assert!(!ark_movement::floor::is_walkable_with_volume_z(&higher_override, &cfg, None));
+
+    let unwalkable_override = HitResult {
+        impact_normal: Vec3::UP,
+        walkable_slope: WalkableSlopeBehavior::Override(2.0),
+        ..steep
+    };
+    assert!(!ark_movement::floor::is_walkable_with_volume_z(&unwalkable_override, &cfg, Some(0.5)));
+}
+
+#[test]
 fn ladder_and_climbing_custom_movement_modes() {
     let world = AnalyticalWorld::flat_floor(0.0);
     let capsule = CapsuleShape::default();

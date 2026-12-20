@@ -113,6 +113,10 @@ pub struct InstancedMeshGroup {
     pub mesh_path: String,
     pub component_transform: Transform,
     pub filter: CollisionFilter,
+    /// `UInstancedStaticMeshComponent::OverrideWalkableFloorZ` (`0.0` = no override).
+    pub override_walkable_floor_z: f32,
+    /// `UInstancedStaticMeshComponent::PlayerOverrideWalkableFloorZ` (`0.0` = no override).
+    pub player_override_walkable_floor_z: f32,
     /// Per-instance transforms in component-local space (compose with `component_transform` for world).
     pub instances: Vec<Transform>,
 }
@@ -507,6 +511,13 @@ fn decode_instanced_mesh_component(
     let filter = find_struct_prop(pkg, props, "BodyInstance")
         .map(|bi| parse_body_instance_filter(pkg, bi, CollisionFilter::block_all()))
         .unwrap_or_else(CollisionFilter::block_all);
+    let override_walkable_floor_z = find_f32_prop(pkg, props, "OverrideWalkableFloorZ")
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let player_override_walkable_floor_z =
+        find_f32_prop(pkg, props, "PlayerOverrideWalkableFloorZ")
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0);
 
     // Native UInstancedStaticMeshComponent::Serialize (verified on A1_Near.umap export 44):
     //   UStaticMeshComponent::Serialize writes LODData count (u32, typically 0),
@@ -535,6 +546,8 @@ fn decode_instanced_mesh_component(
         mesh_path,
         component_transform,
         filter,
+        override_walkable_floor_z,
+        player_override_walkable_floor_z,
         instances,
     }))
 }

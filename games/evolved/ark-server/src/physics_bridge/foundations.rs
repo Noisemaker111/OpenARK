@@ -189,7 +189,7 @@ impl MovementScene<'_> {
                 filter.ignore_user_ids.push(hit.user_id);
                 continue;
             }
-            let mut result = convert_hit(hit);
+            let mut result = convert_hit(hit, WalkableSlopeBehavior::Default);
             result.actor_kind = HitActorKind::Structure;
             return Some(result);
         }

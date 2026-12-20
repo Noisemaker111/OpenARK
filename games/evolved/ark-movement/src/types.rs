@@ -127,10 +127,14 @@ pub enum WalkableSlopeBehavior {
     Increase(f32),
     Decrease(f32),
     Unwalkable,
+    /// Exact floor-Z replacement from `UInstancedStaticMeshComponent::GetOverrideWalkableZ`
+    /// (`OverrideWalkableFloorZ` / `PlayerOverrideWalkableFloorZ` in `IsWalkable`).
+    Override(f32),
 }
 
 impl WalkableSlopeBehavior {
-    /// Mirrors `FWalkableSlopeOverride::ModifyWalkableFloorZ`.
+    /// Mirrors `FWalkableSlopeOverride::ModifyWalkableFloorZ` (and `GetOverrideWalkableZ`
+    /// replacement when `Self::Override`).
     #[inline]
     pub fn modify_walkable_floor_z(self, current_walkable_floor_z: f32) -> f32 {
         match self {
@@ -138,6 +142,7 @@ impl WalkableSlopeBehavior {
             Self::Increase(override_z) => current_walkable_floor_z.min(override_z),
             Self::Decrease(override_z) => current_walkable_floor_z.max(override_z),
             Self::Unwalkable => 2.0,
+            Self::Override(override_z) => override_z,
         }
     }
 }

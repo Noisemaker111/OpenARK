@@ -48,6 +48,9 @@ pub fn is_walkable_with_volume_z(
     if hit.impact_normal.z < KINDA_SMALL_NUMBER {
         return false;
     }
+    if matches!(hit.walkable_slope, crate::types::WalkableSlopeBehavior::Override(z) if z >= 2.0) {
+        return false;
+    }
     let mut test_walkable_z = hit
         .walkable_slope
         .modify_walkable_floor_z(config.walkable_floor_z);

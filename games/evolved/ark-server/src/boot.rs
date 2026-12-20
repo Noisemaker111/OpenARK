@@ -1327,6 +1327,7 @@ fn load_map_physics_and_navmesh(
     let mut mesh_shape_cache: HashMap<String, Option<ShapeId>> = HashMap::new();
     let mut inline_mesh_shapes: HashMap<String, ShapeId> = HashMap::new();
     let mut foliage_body_groups: Vec<crate::physics_bridge::FoliageBodyGroup> = Vec::new();
+    let mut walkable_overrides: Vec<(u32, u32, f32, f32)> = Vec::new();
     let mut navmesh = NavMesh::new(7, DtNavMeshParams::default());
 
     let mut submaps_scanned = 0usize;
@@ -1445,6 +1446,8 @@ fn load_map_physics_and_navmesh(
                     )
                 };
                 let filter = ism.filter;
+                let ov_wz = ism.override_walkable_floor_z;
+                let pov_wz = ism.player_override_walkable_floor_z;
                 let mut body_ranges: Vec<(u32, u32, u32)> = Vec::new();
                 for (inst_idx, inst_xf) in ism.instances.into_iter().enumerate() {
                     let world_xf = compose_transform(ism.component_transform, inst_xf);
@@ -1476,6 +1479,19 @@ fn load_map_physics_and_navmesh(
                         }
                         next_user_id = next_user_id.wrapping_add(1);
                         instanced_meshes_loaded += 1;
+                    }
+                }
+                if !body_ranges.is_empty() && (ov_wz != 0.0 || pov_wz != 0.0) {
+                    for &(_, first_uid, count) in &body_ranges {
+                        if let Some(last) = walkable_overrides.last_mut()
+                            && last.0.wrapping_add(last.1) == first_uid
+                            && last.2 == ov_wz
+                            && last.3 == pov_wz
+                        {
+                            last.1 += count;
+                        } else {
+                            walkable_overrides.push((first_uid, count, ov_wz, pov_wz));
+                        }
                     }
                 }
                 if !body_ranges.is_empty() && !ism.export_name.is_empty() {
@@ -1560,7 +1576,8 @@ fn load_map_physics_and_navmesh(
         navmesh_tiles_loaded,
     )
     .with_navmesh_indexed(navmesh_tiles_indexed)
-    .with_foliage_body_groups(foliage_body_groups);
+    .with_foliage_body_groups(foliage_body_groups)
+    .with_walkable_overrides(walkable_overrides);
     if let Some(path) = &cache_path {
         match crate::physics_bridge::save_physnav_cache(
             path,
