@@ -24,7 +24,8 @@ use crate::channel::CollisionFilter;
 use crate::geometry::BodyGeometry;
 use crate::math::{Aabb, Transform, Vec3};
 use crate::package::{
-    body_instance_is_explicit, decode_body_setup_from_export, find_object_prop, find_prop, find_struct_prop,
+    body_instance_is_explicit, decode_body_setup_from_export, find_object_prop, find_prop, find_rotator_prop,
+    find_struct_prop,
     parse_body_instance_filter, parse_component_transform,
 };
 
@@ -45,6 +46,11 @@ pub struct ResolvedStructureComponent {
     /// ARK `UActorComponent::CustomTag` (`None` when unset), which
     /// `APrimalStructure::SetStructureCollisionChannels` compares against.
     pub custom_tag: Option<String>,
+    /// The component's own `Relative*` transform.
+    pub relative_transform: Transform,
+    /// `AttachParent` chain nearest first, up to but excluding `RootComponent`.
+    /// `local_transform` is `relative_transform` composed under each in turn.
+    pub parents: Vec<ResolvedAttachParent>,
     /// Effective collision filter (component `BodyInstance` when explicit, else `UBodySetup::DefaultInstance`).
     pub filter: CollisionFilter,
     /// Decoded `UBodySetup` collision geometry in mesh-local space (before `local_transform`).
@@ -66,6 +72,18 @@ impl ResolvedStructureComponent {
     }
 }
 
+/// One scene component between a mesh and the `RootComponent`.
+#[derive(Clone, Debug)]
+pub struct ResolvedAttachParent {
+    /// Component export name on the CDO (e.g. `"DoorRoot"`).
+    pub component_name: String,
+    /// Template `Relative*` transform.
+    pub transform: Transform,
+    /// Template `RelativeRotation` as `FRotator` degrees `[pitch, yaw, roll]`
+    /// (`None` when cooked as a quaternion).
+    pub rotator: Option<[f32; 3]>,
+}
+
 /// Resolved collision components for one placed structure Blueprint class.
 #[derive(Clone, Debug)]
 pub struct ResolvedStructure {
@@ -76,6 +94,11 @@ pub struct ResolvedStructure {
     /// Template `RelativeScale3D` of the CDO's `RootComponent` (`USceneComponent` default
     /// `(1, 1, 1)`); every non-root `local_transform` sits under it.
     pub root_scale: Vec3,
+    /// `AttachParent` of the CDO's `MyStaticMesh`: `Some(None)` when that is the
+    /// `RootComponent`, `None` without a `MyStaticMesh`.
+    pub my_static_mesh_parent: Option<Option<String>>,
+    /// `AttachParent` of the CDO-owned `StaticMeshComponent` named `SecondDoor`, as above.
+    pub second_door_parent: Option<Option<String>>,
 }
 
 impl ResolvedStructure {
@@ -318,12 +341,22 @@ impl BoundedPackage {
     }
 }
 
+/// Mesh components and root facts extracted from one Blueprint CDO.
+struct ExtractedCdo {
+    root_scale: Vec3,
+    my_static_mesh_parent: Option<Option<String>>,
+    second_door_parent: Option<Option<String>>,
+    components: Vec<ExtractedComponentRef>,
+}
+
 /// Extracted mesh component reference from a Blueprint CDO before resolving its `BodySetup`.
 struct ExtractedComponentRef {
     component_name: String,
     local_transform: Transform,
     is_root: bool,
     custom_tag: Option<String>,
+    relative_transform: Transform,
+    parents: Vec<ResolvedAttachParent>,
     explicit_filter: Option<CollisionFilter>,
     mesh_ref: MeshRef,
 }
@@ -420,7 +453,7 @@ impl StructureResolver {
         };
 
         // 2. Extract StaticMeshComponent references and their Relative* actor-local transforms.
-        let (root_scale, comp_refs) = {
+        let ExtractedCdo { root_scale, my_static_mesh_parent, second_door_parent, components: comp_refs } = {
             let bp = self
                 .opened_packages
                 .get_mut(&cdo_pkg_path)
@@ -465,6 +498,8 @@ impl StructureResolver {
                 local_transform: comp.local_transform,
                 is_root: comp.is_root,
                 custom_tag: comp.custom_tag,
+                relative_transform: comp.relative_transform,
+                parents: comp.parents,
                 filter,
                 geometry: body.geometry,
             });
@@ -478,6 +513,8 @@ impl StructureResolver {
             class_name: class_name.to_string(),
             components,
             root_scale,
+            my_static_mesh_parent,
+            second_door_parent,
         }))
     }
 
@@ -548,14 +585,34 @@ pub fn resolve_structure_collision(
     Ok(resolver.resolve(blueprint_class)?.cloned())
 }
 
+/// Cooked properties of one export (`None` when it has none or fails to read).
+fn export_props(bp: &mut BoundedPackage, idx: PackageIndex) -> Option<ark_package::props::Props> {
+    let exp = bp.pkg.exports.get(usize::try_from(idx - 1).ok()?).cloned()?;
+    let bytes = bp.read_export_bytes(&exp).ok()?;
+    bp.pkg.read_body(&bytes, exp.class, exp.object_flags).ok()?.props
+}
+
+/// `AttachParent` of export `idx` relative to the root: `Some(None)` when it is the root.
+fn attach_parent_name(bp: &mut BoundedPackage, idx: PackageIndex, root: Option<PackageIndex>) -> Option<Option<String>> {
+    let props = export_props(bp, idx)?;
+    let parent = find_object_prop(&bp.pkg, &props, "AttachParent").filter(|&p| p > 0);
+    Some(match parent {
+        Some(p) if Some(p) != root => bp.pkg.exports.get((p - 1) as usize).map(|e| bp.pkg.name(e.object_name)),
+        _ => None,
+    })
+}
+
 /// Extracts all `StaticMeshComponent` references and their actor-local `Relative*` transforms
 /// from a Blueprint CDO export, plus the `RootComponent`'s template `RelativeScale3D`.
-fn extract_cdo_mesh_components(
-    bp: &mut BoundedPackage,
-    cdo_idx: usize,
-) -> Result<(Vec3, Vec<ExtractedComponentRef>), String> {
+fn extract_cdo_mesh_components(bp: &mut BoundedPackage, cdo_idx: usize) -> Result<ExtractedCdo, String> {
+    let mut extracted = ExtractedCdo {
+        root_scale: Vec3::ONE,
+        my_static_mesh_parent: None,
+        second_door_parent: None,
+        components: Vec::new(),
+    };
     let Some(cdo_exp) = bp.pkg.exports.get(cdo_idx - 1).cloned() else {
-        return Ok((Vec3::ONE, Vec::new()));
+        return Ok(extracted);
     };
     let cdo_bytes = bp.read_export_bytes(&cdo_exp)?;
     let cdo_body = bp.pkg.read_body(&cdo_bytes, cdo_exp.class, cdo_exp.object_flags)?;
@@ -572,15 +629,27 @@ fn extract_cdo_mesh_components(
 
     // A root without a cooked RelativeScale3D keeps the USceneComponent
     // constructor's (1, 1, 1).
-    let mut root_scale = Vec3::ONE;
     if let Some(root_idx) = root_comp_idx
         && let Some(root_exp) = bp.pkg.exports.get((root_idx - 1) as usize).cloned()
     {
         let root_bytes = bp.read_export_bytes(&root_exp)?;
         let root_body = bp.pkg.read_body(&root_bytes, root_exp.class, root_exp.object_flags)?;
         if let Some(props) = &root_body.props {
-            root_scale = parse_component_transform(&bp.pkg, props).scale;
+            extracted.root_scale = parse_component_transform(&bp.pkg, props).scale;
         }
+    }
+    // APrimalStructureDoor::Tick rotates MyStaticMesh's AttachParent, and
+    // APrimalStructureDoor::PostInitializeComponents finds the SecondDoor mesh.
+    if let Some(mesh) = primary_mesh_idx {
+        extracted.my_static_mesh_parent = attach_parent_name(bp, mesh, root_comp_idx);
+    }
+    let second_door = bp.pkg.exports.iter().position(|exp| {
+        exp.outer == cdo_idx as PackageIndex
+            && bp.pkg.class_of(exp) == "StaticMeshComponent"
+            && bp.pkg.name(exp.object_name) == "SecondDoor"
+    });
+    if let Some(i) = second_door {
+        extracted.second_door_parent = attach_parent_name(bp, (i + 1) as PackageIndex, root_comp_idx);
     }
 
     // Collect candidate StaticMeshComponent exports owned by the CDO (`MyStaticMesh` first).
@@ -605,7 +674,6 @@ fn extract_cdo_mesh_components(
         }
     }
 
-    let mut out = Vec::new();
     for comp_idx in comp_indices {
         let Some(comp_exp) = bp.pkg.exports.get(comp_idx - 1).cloned() else {
             continue;
@@ -635,7 +703,9 @@ fn extract_cdo_mesh_components(
             })
             .filter(|tag| !tag.eq_ignore_ascii_case("None"));
 
-        let mut local_transform = parse_component_transform(&bp.pkg, props);
+        let relative_transform = parse_component_transform(&bp.pkg, props);
+        let mut local_transform = relative_transform;
+        let mut parents = Vec::new();
         let attach_parent = find_object_prop(&bp.pkg, props, "AttachParent");
         let component_name = bp.pkg.name(comp_exp.object_name);
 
@@ -670,20 +740,29 @@ fn extract_cdo_mesh_components(
             };
             let parent_xf = parse_component_transform(&bp.pkg, p_props);
             local_transform = local_transform.compose(parent_xf);
+            parents.push(ResolvedAttachParent {
+                component_name: bp.pkg.name(p_exp.object_name),
+                transform: parent_xf,
+                rotator: find_rotator_prop(&bp.pkg, p_props, "RelativeRotation").or_else(|| {
+                    find_prop(&bp.pkg, p_props, "RelativeRotation").is_none().then_some([0.0; 3])
+                }),
+            });
             cur_parent = find_object_prop(&bp.pkg, p_props, "AttachParent");
         }
 
-        out.push(ExtractedComponentRef {
+        extracted.components.push(ExtractedComponentRef {
             component_name,
             local_transform,
             is_root: root_comp_idx == Some(comp_idx as PackageIndex),
             custom_tag,
+            relative_transform,
+            parents,
             explicit_filter,
             mesh_ref,
         });
     }
 
-    Ok((root_scale, out))
+    Ok(extracted)
 }
 
 fn is_structure_mesh_component_class(cls: &str) -> bool {
@@ -931,6 +1010,34 @@ mod tests {
         assert!(resolver.resolve("Floor_Stone_C").unwrap().is_none());
         // Cached negative lookup stays None.
         assert!(resolver.resolve("Floor_Stone_C").unwrap().is_none());
+    }
+
+    #[test]
+    #[ignore = "private installed content: set OPENARK_CONTENT_DIR"]
+    fn resolves_the_stone_door_pivot() {
+        let content_dir = PathBuf::from(std::env::var_os("OPENARK_CONTENT_DIR").expect("set OPENARK_CONTENT_DIR"));
+        let mut resolver = StructureResolver::new(&content_dir);
+        let door = resolver.resolve("Door_Stone_C").unwrap().expect("Door_Stone_C").clone();
+        // APrimalStructureDoor::BeginPlay (0x14098c060) pivots the
+        // MyStaticMesh attach parent; the Door_Stone_C CDO names `DoorRoot`.
+        assert_eq!(door.my_static_mesh_parent, Some(Some("DoorRoot".to_owned())));
+        assert_eq!(door.second_door_parent, None);
+        assert_eq!(door.root_scale, Vec3::ONE);
+        let [leaf] = door.components.as_slice() else {
+            panic!("Door_Stone_C has one collision component: {:?}", door.components.len())
+        };
+        assert!(leaf.component_name.eq_ignore_ascii_case("StructureMesh"));
+        assert!(!leaf.is_root);
+        assert_eq!(leaf.custom_tag, None);
+        let [pivot] = leaf.parents.as_slice() else {
+            panic!("StructureMesh hangs under DoorRoot only: {:?}", leaf.parents.len())
+        };
+        assert!(pivot.component_name.eq_ignore_ascii_case("DoorRoot"));
+        assert_eq!(pivot.rotator, Some([0.0; 3]));
+        assert!((pivot.transform.translation - Vec3::ZERO).len() < 1e-4);
+        // The leaf sits 61.4 along +Y of the pivot, 96 up, turned 180 yaw.
+        assert!((leaf.relative_transform.translation - Vec3::new(-0.99994, 61.42482, 96.0)).len() < 1e-3);
+        assert!((leaf.relative_transform.scale - Vec3::new(1.0, 1.025, 1.0)).len() < 1e-4);
     }
 
     #[test]

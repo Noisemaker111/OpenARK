@@ -340,8 +340,10 @@ impl CompiledItemCdo {
 pub(crate) const DEFAULT_STRUCTURE_SCALE_FACTOR: f32 = 1.0;
 
 /// `APrimalStructure` bool properties `SetStructureCollisionChannels`
-/// (0x1408ec7f0) reads. `APrimalStructure::APrimalStructure` (0x1408e5d20)
-/// sets none of them, so each is false unless a Blueprint CDO sets it.
+/// (0x1408ec7f0) reads, then the `APrimalStructureDoor` ones its `BeginPlay`
+/// (0x14098c060) and `Tick` (0x14098c1d0) read for the door pose. Of these the
+/// constructors (`APrimalStructure` 0x1408e5d20, `APrimalStructureDoor`
+/// 0x14098bce0) set only `bRotateYaw`; see [`StructureFlag::native_default`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StructureFlag {
     DontSetStructureCollisionChannels,
@@ -358,10 +360,18 @@ pub(crate) enum StructureFlag {
     AllowAttachToPawn,
     StructureUseAltCollisionChannel,
     BpPostSetStructureCollisionChannels,
+    InvertOpenCloseDirection,
+    RotatePitch,
+    RotateRoll,
+    RotateYaw,
+    PreventDoorInterpolation,
+    UseBpGotoDoorState,
+    UseSecondDoor,
+    IsDoorMoving,
 }
 
 impl StructureFlag {
-    pub(crate) const ALL: [Self; 14] = [
+    pub(crate) const ALL: [Self; 22] = [
         Self::DontSetStructureCollisionChannels,
         Self::DontOverrideCollisionProfile,
         Self::IsFloor,
@@ -376,7 +386,21 @@ impl StructureFlag {
         Self::AllowAttachToPawn,
         Self::StructureUseAltCollisionChannel,
         Self::BpPostSetStructureCollisionChannels,
+        Self::InvertOpenCloseDirection,
+        Self::RotatePitch,
+        Self::RotateRoll,
+        Self::RotateYaw,
+        Self::PreventDoorInterpolation,
+        Self::UseBpGotoDoorState,
+        Self::UseSecondDoor,
+        Self::IsDoorMoving,
     ];
+
+    /// `APrimalStructureDoor::APrimalStructureDoor` (0x14098bce0) sets
+    /// `bRotateYaw` (`or byte [this+0xb3d],0x80`); only doors read it.
+    pub(crate) const fn native_default(self) -> bool {
+        matches!(self, Self::RotateYaw)
+    }
 
     pub(crate) const fn property(self) -> &'static str {
         match self {
@@ -394,6 +418,14 @@ impl StructureFlag {
             Self::AllowAttachToPawn => "bAllowAttachToPawn",
             Self::StructureUseAltCollisionChannel => "bStructureUseAltCollisionChannel",
             Self::BpPostSetStructureCollisionChannels => "bBPPostSetStructureCollisionChannels",
+            Self::InvertOpenCloseDirection => "bInvertOpenCloseDirection",
+            Self::RotatePitch => "bRotatePitch",
+            Self::RotateRoll => "bRotateRoll",
+            Self::RotateYaw => "bRotateYaw",
+            Self::PreventDoorInterpolation => "bPreventDoorInterpolation",
+            Self::UseBpGotoDoorState => "bUseBPGotoDoorState",
+            Self::UseSecondDoor => "bUseSecondDoor",
+            Self::IsDoorMoving => "bIsDoorMoving",
         }
     }
 
@@ -407,6 +439,15 @@ impl StructureFlag {
 pub(crate) struct StructureFlags(u32);
 
 impl StructureFlags {
+    /// Constructor defaults before any Blueprint CDO.
+    pub(crate) fn native() -> Self {
+        let mut flags = Self::default();
+        for flag in StructureFlag::ALL {
+            flags.set(flag, flag.native_default());
+        }
+        flags
+    }
+
     pub(crate) fn get(self, flag: StructureFlag) -> bool {
         self.0 & (1 << flag as u32) != 0
     }
@@ -444,6 +485,8 @@ pub struct CompiledStructureCdo {
     pub(crate) no_collision: bool,
     pub(crate) scale_factor: f32,
     pub(crate) flags: StructureFlags,
+    /// `APrimalStructureDoor::DoorOpenState`; its constructor leaves it 0.
+    pub(crate) door_open_state: i8,
     // Crop-plot CDO facts (APrimalStructureItemContainer_CropPlot ctor defaults
     // in comments; all None for non-crop structures).
     pub crop_max_water_amount: Option<f32>,
@@ -553,7 +596,8 @@ impl CompiledStructureCdo {
             is_foundation_flag: matches!(kind, StructureClassKind::Foundation | StructureClassKind::Pillar),
             no_collision: false,
             scale_factor: DEFAULT_STRUCTURE_SCALE_FACTOR,
-            flags: StructureFlags::default(),
+            flags: StructureFlags::native(),
+            door_open_state: 0,
             crop_max_water_amount: None,
             crop_refresh_interval_min: None,
             crop_refresh_interval_max: None,
@@ -667,6 +711,7 @@ pub struct CompiledPackageFacts {
     pub own_b_no_collision: Option<bool>,
     pub own_structure_scale_factor: Option<f32>,
     pub own_structure_flags: [Option<bool>; StructureFlag::ALL.len()],
+    pub own_door_open_state: Option<i8>,
     pub own_b_is_floor: Option<bool>,
     pub own_b_is_wall: Option<bool>,
     pub own_b_is_locked: Option<bool>,
@@ -781,6 +826,12 @@ fn apply_compiled_props(pkg: &Package, props: &Props, out: &mut CompiledPackageF
         let name = pkg.name(p.name);
         if let Some(flag) = StructureFlag::from_property(&name) {
             out.own_structure_flags[flag as usize] = prop_bool(p);
+        } else if name.eq_ignore_ascii_case("DoorOpenState") {
+            out.own_door_open_state = match p.value {
+                PkgValue::I8(v) => Some(v),
+                PkgValue::Byte(v) => Some(v as i8),
+                _ => None,
+            };
         }
         if name.eq_ignore_ascii_case("StructureToBuild") {
             out.own_structure_to_build = prop_object_ref(pkg, p);
@@ -1473,10 +1524,14 @@ where
         flags: {
             let mut flags = StructureFlags::default();
             for flag in StructureFlag::ALL {
-                flags.set(flag, chain_first(entries, |f| f.own_structure_flags[flag as usize]).unwrap_or(false));
+                flags.set(
+                    flag,
+                    chain_first(entries, |f| f.own_structure_flags[flag as usize]).unwrap_or(flag.native_default()),
+                );
             }
             flags
         },
+        door_open_state: chain_first(entries, |f| f.own_door_open_state).unwrap_or(0),
         crop_max_water_amount: chain_first(entries, |f| f.own_crop_max_water_amount),
         crop_refresh_interval_min: chain_first(entries, |f| f.own_crop_refresh_interval_min),
         crop_refresh_interval_max: chain_first(entries, |f| f.own_crop_refresh_interval_max),
