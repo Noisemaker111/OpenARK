@@ -642,7 +642,7 @@ fn outer_actor_transform(pkg: &Package, pkg_bytes: &[u8], exp: &Export) -> Optio
     None
 }
 
-fn parse_agg_geom(pkg: &Package, ag: &Props) -> AggregateGeom {
+pub(crate) fn parse_agg_geom(pkg: &Package, ag: &Props) -> AggregateGeom {
     let mut out = AggregateGeom::default();
     if let Some(arr) = find_array_prop(pkg, ag, "SphereElems") {
         for v in arr {
@@ -727,6 +727,18 @@ fn parse_agg_geom(pkg: &Package, ag: &Props) -> AggregateGeom {
     out
 }
 
+/// True when an `FBodyInstance` struct carries any explicit collision field.
+/// A lone `PhysMaterialOverride` (the stock serialization for volume brush
+/// components) is not a profile and must not override class defaults.
+pub(crate) fn body_instance_is_explicit(pkg: &Package, bi: &Props) -> bool {
+    bi.props.iter().any(|p| {
+        matches!(
+            pkg.name(p.name).as_str(),
+            "CollisionProfileName" | "CollisionEnabled" | "ObjectType" | "CollisionResponses"
+        )
+    })
+}
+
 /// Stock spawn, water and post-processing volume brushes overlap by
 /// default. Keep actual blocking volumes and BSP geometry solid.
 fn is_volume_brush_component(pkg: &Package, comp: &Export) -> bool {
@@ -749,7 +761,7 @@ fn export_by_index(pkg: &Package, index: PackageIndex) -> Option<&Export> {
     }
 }
 
-fn parse_body_instance_filter(pkg: &Package, bi: &Props, base: CollisionFilter) -> CollisionFilter {
+pub(crate) fn parse_body_instance_filter(pkg: &Package, bi: &Props, base: CollisionFilter) -> CollisionFilter {
     let mut filter = if let Some(p) = find_prop(pkg, bi, "CollisionProfileName")
         && let Value::Name(n) = p.value
     {
@@ -805,18 +817,18 @@ fn parse_transform_props(pkg: &Package, props: &Props) -> Transform {
     Transform::new(translation, rotation, scale)
 }
 
-fn parse_component_transform(pkg: &Package, props: &Props) -> Transform {
+pub(crate) fn parse_component_transform(pkg: &Package, props: &Props) -> Transform {
     let translation = find_vec3_prop(pkg, props, "RelativeLocation").unwrap_or(Vec3::ZERO);
     let rotation = find_quat_or_rotator_prop(pkg, props, "RelativeRotation").unwrap_or(Quat::IDENTITY);
     let scale = find_vec3_prop(pkg, props, "RelativeScale3D").unwrap_or(Vec3::ONE);
     Transform::new(translation, rotation, scale)
 }
 
-fn find_prop<'a>(pkg: &Package, props: &'a Props, name: &str) -> Option<&'a Prop> {
+pub(crate) fn find_prop<'a>(pkg: &Package, props: &'a Props, name: &str) -> Option<&'a Prop> {
     props.props.iter().find(|p| pkg.name(p.name).eq_ignore_ascii_case(name))
 }
 
-fn find_struct_prop<'a>(pkg: &Package, props: &'a Props, name: &str) -> Option<&'a Props> {
+pub(crate) fn find_struct_prop<'a>(pkg: &Package, props: &'a Props, name: &str) -> Option<&'a Props> {
     match &find_prop(pkg, props, name)?.value {
         Value::Struct(s) => Some(s),
         _ => None,
@@ -844,7 +856,7 @@ fn find_f32_prop(pkg: &Package, props: &Props, name: &str) -> Option<f32> {
     }
 }
 
-fn find_object_prop(pkg: &Package, props: &Props, name: &str) -> Option<PackageIndex> {
+pub(crate) fn find_object_prop(pkg: &Package, props: &Props, name: &str) -> Option<PackageIndex> {
     match find_prop(pkg, props, name)?.value {
         Value::Object(i) => Some(i),
         _ => None,
@@ -897,7 +909,7 @@ fn parse_fbox(b: &[u8]) -> Option<Aabb> {
     Some(Aabb::new(min, max))
 }
 
-fn object_ref_name(pkg: &Package, idx: PackageIndex) -> String {
+pub(crate) fn object_ref_name(pkg: &Package, idx: PackageIndex) -> String {
     match idx {
         0 => String::new(),
         i if i < 0 => pkg
@@ -913,7 +925,7 @@ fn object_ref_name(pkg: &Package, idx: PackageIndex) -> String {
     }
 }
 
-fn resolve_asset_path(pkg: &Package, idx: PackageIndex) -> String {
+pub(crate) fn resolve_asset_path(pkg: &Package, idx: PackageIndex) -> String {
     if idx < 0
         && let Some(imp) = pkg.imports.get((-idx - 1) as usize)
     {
@@ -926,4 +938,119 @@ fn resolve_asset_path(pkg: &Package, idx: PackageIndex) -> String {
         return obj;
     }
     object_ref_name(pkg, idx)
+}
+
+/// Decodes a single `UBodySetup` export from its bounded serial bytes, reading external
+/// `BULKDATA_PayloadAtEndOfFile` payloads on demand via `read_bulk(abs_offset, size)`.
+pub(crate) fn decode_body_setup_from_export<F>(
+    pkg: &Package,
+    exp: &Export,
+    export_bytes: &[u8],
+    mut read_bulk: F,
+) -> Result<ExtractedBodySetup, String>
+where
+    F: FnMut(u64, usize) -> Result<Vec<u8>, String>,
+{
+    let body = pkg.read_body(export_bytes, exp.class, exp.object_flags)?;
+    let export_name = pkg.name(exp.object_name);
+    let owner_name = object_ref_name(pkg, exp.outer);
+
+    let mut trace_flag = CollisionTraceFlag::UseDefault;
+    let mut double_sided = false;
+    let mut default_filter = CollisionFilter::block_all();
+    let mut agg_geom = AggregateGeom::default();
+
+    if let Some(props) = &body.props {
+        if let Some(p) = find_prop(pkg, props, "CollisionTraceFlag")
+            && let Value::Enum(n) = p.value
+            && let Some(tf) = CollisionTraceFlag::from_name(&pkg.name(n))
+        {
+            trace_flag = tf;
+        }
+        if let Some(p) = find_prop(pkg, props, "bDoubleSidedGeometry")
+            && let Tag::Bool(v) = p.tag
+        {
+            double_sided = v != 0;
+        }
+        if let Some(bi) = find_struct_prop(pkg, props, "DefaultInstance") {
+            default_filter = parse_body_instance_filter(pkg, bi, CollisionFilter::block_all());
+        }
+        if let Some(ag) = find_struct_prop(pkg, props, "AggGeom") {
+            agg_geom = parse_agg_geom(pkg, ag);
+        }
+    }
+
+    let mut r = Reader::new(body.native);
+    let guid = if r.remaining() >= 16 { r.guid()? } else { [0u8; 16] };
+    let mut cooked_physx = None;
+
+    if r.remaining() >= 4 {
+        let b_cooked = r.u32()?;
+        if b_cooked != 0 && r.remaining() >= 8 {
+            let _b_has_cooked = r.u32()?;
+            let num_formats = r.i32()?;
+            if !(0..=32).contains(&num_formats) {
+                return Err(format!("invalid FFormatContainer format count {num_formats}"));
+            }
+            for _ in 0..num_formats {
+                let fmt_name = pkg.name(r.name()?);
+                let flags = r.u32()?;
+                let element_count = r.i32()?;
+                let size_on_disk = r.i32()?;
+                let offset_in_file = if pkg.summary.file_version_ue4 >= 0xc6 {
+                    r.i64()?
+                } else {
+                    r.i32()? as i64
+                };
+
+                if element_count <= 0 || size_on_disk <= 0 {
+                    continue;
+                }
+                let size = usize::try_from(size_on_disk)
+                    .map_err(|_| format!("invalid bulk size {size_on_disk}"))?;
+                if flags & BULKDATA_STORE_IN_SEPARATE_FILE != 0 {
+                    continue;
+                }
+                if flags & BULKDATA_PAYLOAD_AT_END_OF_FILE != 0
+                    && flags & BULKDATA_FORCE_INLINE_PAYLOAD == 0
+                {
+                    if fmt_name.eq_ignore_ascii_case("PhysXPC") {
+                        let bulk_base = pkg.summary.bulk_data_start();
+                        let abs_off = if offset_in_file < bulk_base {
+                            bulk_base.checked_add(offset_in_file)
+                        } else {
+                            Some(offset_in_file)
+                        };
+                        let start = abs_off
+                            .and_then(|o| u64::try_from(o).ok())
+                            .ok_or_else(|| {
+                                format!(
+                                    "invalid bulk file offset {offset_in_file} (base {bulk_base})"
+                                )
+                            })?;
+                        let bulk_bytes = read_bulk(start, size)?;
+                        if !bulk_bytes.is_empty() {
+                            cooked_physx = Some(PhysXFormatData::read(&bulk_bytes)?);
+                        }
+                    }
+                } else {
+                    let inline_bytes = r.bytes(size)?;
+                    if fmt_name.eq_ignore_ascii_case("PhysXPC") && !inline_bytes.is_empty() {
+                        cooked_physx = Some(PhysXFormatData::read(inline_bytes)?);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(ExtractedBodySetup {
+        export_name,
+        owner_name,
+        guid,
+        trace_flag,
+        double_sided,
+        default_filter,
+        agg_geom,
+        cooked_physx,
+    })
 }

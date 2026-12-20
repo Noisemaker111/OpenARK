@@ -14,6 +14,7 @@ pub mod math;
 pub mod package;
 pub mod physx;
 pub mod scene;
+pub mod structure;
 pub mod sweep;
 
 pub use cache::{STATIC_SCENE_CACHE_MAGIC, STATIC_SCENE_CACHE_VERSION};
@@ -32,6 +33,9 @@ pub use physx::{
     PxHeightField, PxTriangleMesh, UE4_LANDSCAPE_ZSCALE,
 };
 pub use scene::{HitResult, OverlapResult, SceneMemoryStats, StaticBody, StaticScene, StaticSceneBuilder};
+pub use structure::{
+    ResolvedStructure, ResolvedStructureComponent, StructureResolver, resolve_structure_collision,
+};
 pub use sweep::QueryShape;
 
 #[cfg(test)]
