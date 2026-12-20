@@ -156,6 +156,8 @@ impl MovementScene<'_> {
     fn nearest(
         &self,
         terrain: Option<MoveHitResult>,
+        start: MoveVec3,
+        end: MoveVec3,
         channel: CollisionChannel,
         query: impl Fn(&StaticScene, &PhysQueryFilter) -> Option<PhysHitResult>,
     ) -> Option<MoveHitResult> {
@@ -173,7 +175,7 @@ impl MovementScene<'_> {
                 filter.ignore_user_ids.push(hit.user_id);
                 continue;
             }
-            let mut result = convert_hit(hit, WalkableSlopeBehavior::Default);
+            let mut result = convert_hit(hit, WalkableSlopeBehavior::Default, start, end);
             result.actor_kind = HitActorKind::Structure;
             return Some(result);
         }
@@ -185,6 +187,8 @@ impl CollisionQuery for MovementScene<'_> {
     fn sweep_capsule(&self, start: MoveVec3, end: MoveVec3, capsule: CapsuleShape) -> Option<MoveHitResult> {
         self.nearest(
             self.map.sweep_capsule(start, end, capsule),
+            start,
+            end,
             CollisionChannel::PlayerPawn,
             |scene, filter| {
                 scene.sweep_capsule(
@@ -202,6 +206,8 @@ impl CollisionQuery for MovementScene<'_> {
     fn line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
         self.nearest(
             self.map.line_trace(start, end),
+            start,
+            end,
             // A character floor test uses the pawn's channel. GroundTrace
             // is a terrain query and intentionally passes through buildings.
             CollisionChannel::PlayerPawn,

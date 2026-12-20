@@ -399,7 +399,12 @@ fn from_phys(v: PhysVec3) -> MoveVec3 {
 }
 
 #[inline]
-fn convert_hit(h: PhysHitResult, walkable_slope: WalkableSlopeBehavior) -> MoveHitResult {
+fn convert_hit(
+    h: PhysHitResult,
+    walkable_slope: WalkableSlopeBehavior,
+    start: MoveVec3,
+    end: MoveVec3,
+) -> MoveHitResult {
     MoveHitResult {
         blocking_hit: h.blocking_hit,
         start_penetrating: h.start_penetrating,
@@ -408,6 +413,8 @@ fn convert_hit(h: PhysHitResult, walkable_slope: WalkableSlopeBehavior) -> MoveH
         location: from_phys(h.location),
         impact_point: from_phys(h.impact_point),
         normal: from_phys(h.normal),
+        trace_start: start,
+        trace_end: end,
         impact_normal: from_phys(h.impact_normal),
         penetration_depth: h.penetration_depth,
         actor_kind: HitActorKind::WorldStatic,
@@ -434,6 +441,8 @@ fn fallback_sweep_plane(
             location: start,
             impact_point: MoveVec3::new(start.x, start.y, floor_z),
             normal: MoveVec3::UP,
+            trace_start: start,
+            trace_end: end,
             impact_normal: MoveVec3::UP,
             penetration_depth: floor_z - bottom0,
             actor_kind: HitActorKind::WorldStatic,
@@ -457,6 +466,8 @@ fn fallback_sweep_plane(
         location: loc,
         impact_point: MoveVec3::new(loc.x, loc.y, floor_z),
         normal: MoveVec3::UP,
+        trace_start: start,
+        trace_end: end,
         impact_normal: MoveVec3::UP,
         penetration_depth: 0.0,
         actor_kind: HitActorKind::WorldStatic,
@@ -485,7 +496,7 @@ impl CollisionQuery for PhysicsWorld {
                 PhysQuat::IDENTITY,
                 &filter,
             ) {
-                return Some(convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id)));
+                return Some(convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end));
             }
         }
         self.fallback_floor_z
@@ -499,7 +510,7 @@ impl CollisionQuery for PhysicsWorld {
                 .scene
                 .line_trace_single(to_phys(start), to_phys(end), &filter)
             {
-                return Some(convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id)));
+                return Some(convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end));
             }
         }
         if let Some(floor_z) = self.fallback_floor_z {
@@ -516,6 +527,8 @@ impl CollisionQuery for PhysicsWorld {
                     location: pt,
                     impact_point: pt,
                     normal: MoveVec3::UP,
+                    trace_start: start,
+                    trace_end: end,
                     impact_normal: MoveVec3::UP,
                     penetration_depth: 0.0,
                     actor_kind: HitActorKind::WorldStatic,
