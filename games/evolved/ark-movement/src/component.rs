@@ -43,6 +43,7 @@ pub struct CharacterMovement {
     pub wants_to_prone: bool,
     pub pressed_jump: bool,
     pub notify_apex: bool,
+    pub has_animation_root_motion: bool,
     pub avoidance_lock_timer: f32,
     pub just_teleported: bool,
 
@@ -107,6 +108,7 @@ impl Default for CharacterMovement {
             wants_to_prone: false,
             pressed_jump: false,
             notify_apex: false,
+            has_animation_root_motion: false,
             avoidance_lock_timer: 0.0,
             just_teleported: false,
             pending_force_to_apply: Vec3::ZERO,
