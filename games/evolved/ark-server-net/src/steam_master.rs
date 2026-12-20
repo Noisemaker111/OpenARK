@@ -816,6 +816,7 @@ fn pump_loop(
     let gs = gs_addr as *mut c_void;
     let run_callbacks: unsafe extern "C" fn() = unsafe { std::mem::transmute(run_callbacks_addr) };
     let mut last: Option<PublishSig> = None;
+    let mut last_paused = false;
     while !stop.load(Ordering::Relaxed) {
         unsafe {
             run_callbacks();
@@ -839,6 +840,15 @@ fn pump_loop(
                     continue;
                 }
             };
+            // Pause Steam master heartbeats while handover hides the server. Note: Steam's
+            // own direct UDP A2S socket on `query_port` stays bound until shutdown.
+            if snapshot.paused != last_paused {
+                call_set_bool(gs, SLOT_ENABLE_HEARTBEATS, !snapshot.paused);
+                if !snapshot.paused {
+                    call0(gs, SLOT_FORCE_HEARTBEAT);
+                }
+                last_paused = snapshot.paused;
+            }
             let sid = steam_id.load(Ordering::Acquire);
             let sig = publish_signature(&snapshot, sid);
             if last.as_ref() != Some(&sig) {

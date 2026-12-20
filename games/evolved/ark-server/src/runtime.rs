@@ -732,6 +732,9 @@ impl BootedServer {
                     && let Ok(mut guard) = net.a2s.state().write()
                 {
                     guard.paused = handover_query_hidden;
+                    if let Some(ref sm) = net.steam_master {
+                        sm.update(&guard);
+                    }
                 }
             }
 
@@ -891,6 +894,9 @@ impl BootedServer {
                 && let Ok(mut guard) = net.a2s.state().write()
             {
                 guard.paused = handover_query_hidden;
+                if let Some(ref sm) = net.steam_master {
+                    sm.update(&guard);
+                }
             }
 
             if self.gameplay.save_requested && Instant::now() >= retry_save_after {
