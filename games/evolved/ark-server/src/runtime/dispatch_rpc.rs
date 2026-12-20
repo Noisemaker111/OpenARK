@@ -149,20 +149,6 @@ impl BootedServer {
                         .with_name(decision)
                         .with_detail(format!("actor={} timestamp={}", actor_guid.0, input.timestamp)));
                 }
-                // Movement simulation already recorded the pending adjustment.
-                // The collision reconciliation above can change a correction to
-                // an acceptance. Keep the final decision for this component.
-                if let Some(ReconcileOutcome::Accepted { adjustment, .. }) = move_outcome
-                    && let Some(p) = self.gameplay.players.get_mut(&connection_id)
-                {
-                    if on_mounted_dino {
-                        if let Some(state) = &mut p.mounted_state {
-                            state.prediction.pending_adjustment = Some(adjustment);
-                        }
-                    } else {
-                        p.prediction.pending_adjustment = Some(adjustment);
-                    }
-                }
             }
             PendingRpc::ServerChat {
                 connection_id,

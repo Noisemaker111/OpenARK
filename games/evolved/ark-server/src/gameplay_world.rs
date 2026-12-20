@@ -1817,14 +1817,11 @@ impl GameplayWorld {
         server_now_secs: f64,
     ) -> Option<ReconcileOutcome> {
         let player = self.players.get_mut(&connection_id)?;
-        let old_loc = player.movement.location;
-        let old_velocity = player.movement.velocity;
-        let max_walk = player.effective_max_walk_speed();
         player.refresh_movement_speed();
         let world_time = world.clock().world_time_seconds();
         self.foundations.prepare(world, &self.structures, &self.platform_basing);
         let scene = self.foundations.query(physics, world);
-        let mut outcome = player.movement.server_move(
+        let outcome = player.movement.server_move(
             input,
             server_now_secs,
             world_time,
@@ -1837,49 +1834,6 @@ impl GameplayWorld {
                 Some((input.timestamp, error_squared, false)),
             _ => None,
         };
-        // The map plus resolved static foundations and walls still lack ceilings,
-        // ramps, moving platforms and removed harvested rocks/trees. When a player
-        // walks on/near a placed structure or static `.umap` reports `start_penetrating`, accept
-        // physically speed-bounded client steps instead of trapping them in a zero-velocity
-        // `ClientVeryShortAdjustPosition` rubber-band loop.
-        if let ReconcileOutcome::Corrected { delta_time, .. } = outcome
-            && input.client_loc.is_finite()
-            && input.client_loc != ark_movement::server_move::SKIP_CLIENT_ERROR_CHECK_LOC
-        {
-            let step = input.client_loc - old_loc;
-            let dt_eff = delta_time.max(0.033);
-            let horiz = (step.x * step.x + step.y * step.y).sqrt();
-            let max_horiz = max_walk * 1.65 * dt_eff + 120.0;
-            let near_structure = player.movement.current_floor.hit_result.start_penetrating
-                || physics.overlap_capsule(old_loc, player.movement.capsule)
-                || self.structures.values().any(|s| {
-                    let dx = s.location.x - input.client_loc.x;
-                    let dy = s.location.y - input.client_loc.y;
-                    let dz = s.location.z - input.client_loc.z;
-                    dx * dx + dy * dy < 450.0 * 450.0 && dz.abs() < 450.0
-                });
-            if near_structure && horiz <= max_horiz && step.z.abs() <= 350.0
-                && !scene.crosses_support(player.movement.location, input.client_loc, player.movement.capsule)
-            {
-                if let Some((_, _, overridden)) = &mut player.last_position_check {
-                    *overridden = true;
-                }
-                player.movement.location = input.client_loc;
-                // The rejected simulation can include a depenetration. The
-                // client displacement also contains accumulated position
-                // error. Neither is a reliable velocity for the next step.
-                player.movement.velocity = old_velocity;
-                let (mode, custom) = MovementMode::unpack_network(input.client_movement_mode);
-                player.movement.set_movement_mode(mode, custom);
-                outcome = ReconcileOutcome::Accepted {
-                    delta_time,
-                    error_squared: 0.0,
-                    adjustment: ark_movement::server_move::ClientAdjustment::AckGoodMove {
-                        timestamp: input.timestamp,
-                    },
-                };
-            }
-        }
         player.server_moves_processed += 1;
         if matches!(outcome, ReconcileOutcome::Corrected { .. }) {
             player.server_moves_corrected += 1;

@@ -146,22 +146,6 @@ pub(crate) struct MovementScene<'a> {
 }
 
 impl MovementScene<'_> {
-    // On rejoin, the pawn can arrive before its floor. Never let a fallback
-    // snap from a supported position put the survivor below a known floor.
-    pub(crate) fn crosses_support(&self, from: MoveVec3, to: MoveVec3, capsule: CapsuleShape) -> bool {
-        if to.z >= from.z {
-            return false;
-        }
-        let start = MoveVec3::new(to.x, to.y, from.z);
-        let end = to - MoveVec3::UP * capsule.half_height;
-        self.line_trace(start, end).is_some_and(|hit| {
-            hit.actor_kind == HitActorKind::Structure
-                && !hit.start_penetrating
-                && hit.impact_normal.z > 0.0
-                && hit.impact_point.z <= from.z - capsule.half_height
-        })
-    }
-
     fn active(&self, index: u32) -> bool {
         self.placed
             .owners
@@ -285,12 +269,6 @@ mod tests {
         };
         assert!((trace(&world).location.z - 50.).abs() < 0.01);
         assert_eq!(trace(&world).actor_kind, HitActorKind::Structure);
-        let from = MoveVec3::UP * 138.;
-        let capsule = CapsuleShape::new(45., 86.);
-        let scene = placed.query(&map, &world);
-        assert!(scene.crosses_support(from, MoveVec3::UP * 100., capsule));
-        assert!(!scene.crosses_support(from, MoveVec3::UP * 137., capsule));
-        assert!(!scene.crosses_support(from, MoveVec3::new(200., 0., 100.), capsule));
         world.destroy(placed.owners[0]);
         assert!((trace(&world).location.z - 20.).abs() < 0.01);
         world.destroy(placed.owners[1]);

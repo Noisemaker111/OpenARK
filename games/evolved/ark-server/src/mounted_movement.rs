@@ -37,7 +37,7 @@ use ark_handover::parity_probe::{DINO_FLAG_FLYER, META_FLAGS_PREFIX, META_SPEED_
 use ark_movement::component::CharacterMovement;
 use ark_movement::config::MovementConfig;
 use ark_movement::math::{Rotator, Vec3 as MoveVec3};
-use ark_movement::server_move::{ClientAdjustment, ReconcileOutcome, ServerMoveInput, ServerPredictionData};
+use ark_movement::server_move::{ReconcileOutcome, ServerMoveInput, ServerPredictionData};
 use ark_movement::types::{CapsuleShape, MovementMode};
 use ark_world::World;
 use ark_world::store::ObjectId;
@@ -205,9 +205,7 @@ impl GameplayWorld {
         let mut client_rotation = Rotator::from_packed_view(input.view);
         client_rotation.roll = input.client_roll as f32 * (360.0 / 256.0);
 
-        let old_loc = state.movement.location;
-        let bound = state.speed_bound();
-        let mut outcome = state.movement.server_move_dino(
+        let outcome = state.movement.server_move_dino(
             input,
             client_rotation,
             server_now_secs,
@@ -216,31 +214,6 @@ impl GameplayWorld {
             &net_config,
             physics,
         );
-
-        // Same accept-on-bounds fallback as the survivor path: when the
-        // static-physics sim over-corrects a physically plausible
-        // client step (structure basing, large capsule, flyer air
-        // control), accept the client location instead of rubber-banding.
-        if let ReconcileOutcome::Corrected { delta_time, .. } = outcome
-            && input.client_loc.is_finite()
-            && input.client_loc != ark_movement::server_move::SKIP_CLIENT_ERROR_CHECK_LOC
-        {
-            let step = input.client_loc - old_loc;
-            let dt_eff = delta_time.max(0.033);
-            let horiz = (step.x * step.x + step.y * step.y).sqrt();
-            let max_horiz = bound * dt_eff + 300.0;
-            if horiz <= max_horiz && step.z.abs() <= bound * dt_eff + 600.0 {
-                state.movement.location = input.client_loc;
-                state.movement.velocity = step * (1.0 / dt_eff);
-                let (mode, custom) = MovementMode::unpack_network(input.client_movement_mode);
-                state.movement.set_movement_mode(mode, custom);
-                outcome = ReconcileOutcome::Accepted {
-                    delta_time,
-                    error_squared: 0.0,
-                    adjustment: ClientAdjustment::AckGoodMove { timestamp: input.timestamp },
-                };
-            }
-        }
 
         let loc = state.movement.location;
         let rot = state.movement.rotation;
