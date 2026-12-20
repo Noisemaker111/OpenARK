@@ -350,6 +350,13 @@ export function portWork(lines:PortLine[], limit=8) {
   return picks.filter(p=>p.total>=4 || p.name.endsWith("(own body)")).toSorted((a,b)=>b.open-a.open).slice(0,limit);
 }
 
+/** The portmap note `rust-loop port verify` records alongside the checklist entry. */
+export function portCheckNote(name:string, check:PortCheck, rust:string[]) {
+  return check.kind==="not-needed"
+    ? `Not needed on the server: ${check.note}. Recorded by ${check.by} (rust-loop port verify).`
+    : `Checked line by line against stock by ${check.by}: ${check.note??"Rust matches "+name+" branch for branch"}. Rust: ${rust.join(", ")} (rust-loop port verify; editing the Rust marks it stale).`;
+}
+
 const mark:Record<PortStatus,string>={verified:"[x]","not-needed":"[-]",stale:"[!]",ported:"[~]",missing:"[ ]"};
 
 export async function port(args:string[]) {
@@ -366,6 +373,10 @@ export async function port(args:string[]) {
     row.check={by,date:new Date().toISOString().slice(0,10),hash:notNeeded?"":portHash(rust),kind:notNeeded?"not-needed":"port",...(notNeeded||note?{note:notNeeded??note}:{})};
     writeFileSync(portFile,JSON.stringify(tree,null,1)+"\n");
     console.log(`${name} checked against stock by ${by}${rust.length?" | Rust "+rust.map(p=>p.where).join(", "):""}`);
+    // Every independent check becomes shared memory for the next agent that opens this function.
+    const shared=portCheckNote(name,row.check,rust.map(p=>p.where));
+    const pm=Bun.spawnSync(["portmap","-C",root,"note",name,shared],{stdout:"pipe",stderr:"pipe"});
+    console.log(pm.success?`portmap note written: ${shared}`:`portmap note not written (${pm.stderr.toString().trim()||"portmap unavailable"}); run: portmap note ${name} "${shared}"`);
     return 0;
   }
   let tree=readPortTree();

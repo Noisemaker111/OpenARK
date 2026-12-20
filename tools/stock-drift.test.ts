@@ -2,7 +2,7 @@ import {expect,test} from "bun:test";
 import {mkdtempSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {addresses,calleesOf,citations,codeOnly,isDriftScoped,numbersIn,portHash,portLines,readPortTree,rustPorts,scanFile,type PortCheck} from "./stock-drift.ts";
+import {addresses,calleesOf,citations,codeOnly,isDriftScoped,numbersIn,portCheckNote,portHash,portLines,readPortTree,rustPorts,scanFile,type PortCheck} from "./stock-drift.ts";
 
 // A two-function decompile: PhysFalling stores 120.0 as raw float bits, as Ghidra prints it.
 function decompile() {
@@ -134,4 +134,10 @@ test("committed movement tree covers the stock server movement path and checks g
   expect(status({by:"t",date:"d",kind:"port",hash:portHash(rust)})).toBe("verified");
   expect(status({by:"t",date:"d",kind:"port",hash:"0000000000000000"})).toBe("stale");
   expect(status({by:"t",date:"d",kind:"not-needed",hash:"",note:"client only"})).toBe("not-needed");
+});
+
+test("port verify writes the check as a shared portmap note",()=>{
+  expect(portCheckNote("UCharacterMovementComponent::CanWalkOffLedges",{by:"reviewer",date:"d",hash:"h",kind:"port"},["modes.rs::can_walk_off_ledges"]))
+    .toBe("Checked line by line against stock by reviewer: Rust matches UCharacterMovementComponent::CanWalkOffLedges branch for branch. Rust: modes.rs::can_walk_off_ledges (rust-loop port verify; editing the Rust marks it stale).");
+  expect(portCheckNote("X::Y",{by:"r",date:"d",hash:"",kind:"not-needed",note:"client only"},[])).toBe("Not needed on the server: client only. Recorded by r (rust-loop port verify).");
 });
