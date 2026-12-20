@@ -341,9 +341,11 @@ pub(crate) const DEFAULT_STRUCTURE_SCALE_FACTOR: f32 = 1.0;
 
 /// `APrimalStructure` bool properties `SetStructureCollisionChannels`
 /// (0x1408ec7f0) reads, then the `APrimalStructureDoor` ones its `BeginPlay`
-/// (0x14098c060) and `Tick` (0x14098c1d0) read for the door pose. Of these the
-/// constructors (`APrimalStructure` 0x1408e5d20, `APrimalStructureDoor`
-/// 0x14098bce0) set only `bRotateYaw`; see [`StructureFlag::native_default`].
+/// (0x14098c060) and `Tick` (0x14098c1d0) read for the door pose, and
+/// `bWasAttachedToPawn`, which `APrimalStructure::BeginPlay` (0x1408e81d0)
+/// reads. Of these the constructors (`APrimalStructure` 0x1408e5d20,
+/// `APrimalStructureDoor` 0x14098bce0) set only `bRotateYaw`; see
+/// [`StructureFlag::native_default`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StructureFlag {
     DontSetStructureCollisionChannels,
@@ -368,10 +370,11 @@ pub(crate) enum StructureFlag {
     UseBpGotoDoorState,
     UseSecondDoor,
     IsDoorMoving,
+    WasAttachedToPawn,
 }
 
 impl StructureFlag {
-    pub(crate) const ALL: [Self; 22] = [
+    pub(crate) const ALL: [Self; 23] = [
         Self::DontSetStructureCollisionChannels,
         Self::DontOverrideCollisionProfile,
         Self::IsFloor,
@@ -394,6 +397,7 @@ impl StructureFlag {
         Self::UseBpGotoDoorState,
         Self::UseSecondDoor,
         Self::IsDoorMoving,
+        Self::WasAttachedToPawn,
     ];
 
     /// `APrimalStructureDoor::APrimalStructureDoor` (0x14098bce0) sets
@@ -426,6 +430,7 @@ impl StructureFlag {
             Self::UseBpGotoDoorState => "bUseBPGotoDoorState",
             Self::UseSecondDoor => "bUseSecondDoor",
             Self::IsDoorMoving => "bIsDoorMoving",
+            Self::WasAttachedToPawn => "bWasAttachedToPawn",
         }
     }
 
