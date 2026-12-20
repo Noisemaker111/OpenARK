@@ -52,12 +52,21 @@ impl CharacterMovement {
         grav_dir: Vec3,
         world: &Q,
     ) -> bool {
-        let start = old_location + side_step;
-        let end = start + grav_dir * (self.config.max_step_height + self.config.ledge_check_threshold);
-        matches!(
-            world.sweep_capsule(start, end, self.capsule),
-            Some(hit) if hit.is_valid_blocking_hit() && is_walkable(&hit, &self.config)
-        )
+        let side_location = old_location + side_step;
+        let sweep = |start, end| {
+            if self.capsule.radius > KINDA_SMALL_NUMBER {
+                world.sweep_capsule(start, end, self.capsule)
+            } else {
+                world.line_trace(start, end)
+            }
+        };
+        let hit = sweep(old_location, side_location)
+            .filter(|hit| hit.blocking_hit)
+            .or_else(|| {
+                let down = grav_dir * (self.config.max_step_height + self.config.ledge_check_threshold);
+                sweep(side_location, side_location + down)
+            });
+        hit.is_some_and(|hit| hit.time < 1.0 && is_walkable(&hit, &self.config))
     }
 
     /// Exact UE 4.5 `UCharacterMovementComponent::GetLedgeMove` (`0x1424c7640` lines 9200-9225).
@@ -72,7 +81,7 @@ impl CharacterMovement {
         grav_dir: Vec3,
         world: &Q,
     ) -> Vec3 {
-        if delta.is_zero() {
+        if delta.size_squared() <= 0.0 {
             return Vec3::ZERO;
         }
         let side = Vec3::new(delta.y, -delta.x, 0.0);
@@ -400,6 +409,7 @@ impl CharacterMovement {
 
         let mut remaining_time = delta_time;
         let mut tried_ledge_move = false;
+        let mut checked_fall = false;
 
         while remaining_time >= MIN_TICK_TIME
             && iterations < self.config.max_simulation_iterations
@@ -471,17 +481,17 @@ impl CharacterMovement {
             {
                 let push_max = self.config.ledge_slip_push_velocity;
                 self.current_ledge_slip_push_velocity = (self.current_ledge_slip_push_velocity
-                    + push_max * self.config.ledge_slip_velocity_buildup_multiplier * time_tick)
+                    + push_max * self.config.ledge_slip_velocity_buildup_multiplier * delta_time)
                     .min(push_max);
                 let push_dir = (self.location - self.current_floor.hit_result.impact_point)
                     .safe_normal_2d(SMALL_NUMBER);
-                self.velocity += push_dir * (self.current_ledge_slip_push_velocity * time_tick);
+                self.velocity += (push_dir * self.current_ledge_slip_push_velocity) * delta_time;
             } else {
                 self.current_ledge_slip_push_velocity = 0.0;
             }
 
             // Compute move delta & check floor if needed (`0x1424cac60` line 17542: `KINDA_SMALL_NUMBER`).
-            let mut move_velocity = self.velocity;
+            let move_velocity = self.velocity;
             let delta = move_velocity * time_tick;
             let zero_delta = delta.is_nearly_zero(KINDA_SMALL_NUMBER);
             let mut step_down_result = StepDownResult::default();
@@ -526,31 +536,20 @@ impl CharacterMovement {
                     self.get_ledge_move(old_location, delta, grav_dir, world)
                 };
                 if !new_delta.is_zero() {
-                    self.revert_move(old_location, old_base, old_floor);
+                    self.revert_walking_move(old_location, old_base, old_floor, false);
                     tried_ledge_move = true;
                     self.velocity = new_delta / time_tick;
                     remaining_time += time_tick;
                     continue;
-                } else {
-                    let must_jump = zero_delta
-                        || !self.check_fall(
-                            old_floor,
-                            delta,
-                            old_location,
-                            remaining_time,
-                            time_tick,
-                            iterations,
-                            true,
-                            world,
-                        );
-                    if must_jump {
-                        self.revert_move(old_location, old_base, old_floor);
-                        self.velocity = Vec3::ZERO;
-                        break;
-                    }
-                    self.revert_move(old_location, old_base, old_floor);
-                    break;
                 }
+                let must_jump = zero_delta || old_base.is_none();
+                if (must_jump || !checked_fall)
+                    && self.check_fall(old_floor, delta, old_location, remaining_time, time_tick, iterations, must_jump, world)
+                {
+                    return;
+                }
+                self.revert_walking_move(old_location, old_base, old_floor, true);
+                break;
             } else {
                 // Adjust floor height & track ARK `BadFloorPenetrationCount` (`0x1424cac60` lines 17712-17726).
                 if self.current_floor.is_walkable_floor() {
@@ -596,18 +595,15 @@ impl CharacterMovement {
                     return;
                 }
 
-                // If no valid walkable floor, start falling.
+                // A walkable floor suppresses CheckFall. A penetrating floor is resolved above.
                 if !self.current_floor.is_walkable_floor() && !self.current_floor.hit_result.start_penetrating {
-                    self.start_falling(
-                        iterations,
-                        remaining_time,
-                        time_tick,
-                        delta,
-                        old_location,
-                        old_floor,
-                        world,
-                    );
-                    return;
+                    let must_jump = self.just_teleported || zero_delta || old_base.is_none();
+                    if (must_jump || !checked_fall)
+                        && self.check_fall(old_floor, delta, old_location, remaining_time, time_tick, iterations, must_jump, world)
+                    {
+                        return;
+                    }
+                    checked_fall = true;
                 }
             }
 
@@ -618,11 +614,9 @@ impl CharacterMovement {
             }
 
             // Stop iterating if we didn't make progress.
-            if self.location == old_location && !tried_ledge_move {
+            if self.location == old_location {
                 break;
             }
-            tried_ledge_move = false;
-            let _ = &mut move_velocity;
         }
 
         if self.movement_mode == MovementMode::Walking {
@@ -641,23 +635,43 @@ impl CharacterMovement {
         self.current_floor = old_floor;
     }
 
+    /// `RevertMove` (0x1424c7990) clears teleport state and stops failed walking moves.
+    fn revert_walking_move(
+        &mut self,
+        old_location: Vec3,
+        old_base: Option<u64>,
+        old_floor: FindFloorResult,
+        fail_move: bool,
+    ) {
+        self.location = old_location;
+        self.just_teleported = false;
+        self.movement_base = old_base;
+        if old_base.is_some() {
+            self.current_floor = old_floor;
+        }
+        if fail_move {
+            self.velocity = Vec3::ZERO;
+            self.acceleration = Vec3::ZERO;
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn check_fall<Q: CollisionQuery>(
-        &self,
-        _old_floor: FindFloorResult,
+        &mut self,
+        old_floor: FindFloorResult,
         delta: Vec3,
         old_location: Vec3,
-        _remaining_time: f32,
-        _time_tick: f32,
-        _iterations: i32,
+        remaining_time: f32,
+        time_tick: f32,
+        iterations: i32,
         must_jump: bool,
         world: &Q,
     ) -> bool {
-        if must_jump || self.can_walk_off_ledges() {
-            let test_end = old_location + delta + Vec3::new(0.0, 0.0, -(self.config.max_step_height + MAX_FLOOR_DIST));
-            return world.sweep_capsule(old_location + delta, test_end, self.capsule).is_none();
+        if !must_jump && !self.can_walk_off_ledges() {
+            return false;
         }
-        false
+        self.start_falling(iterations, remaining_time, time_tick, delta, old_location, old_floor, world);
+        true
     }
 
     /// Exact UE 4.5 `UCharacterMovementComponent::StartFalling` (`0x024c7850`).
