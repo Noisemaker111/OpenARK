@@ -98,7 +98,7 @@ impl CharacterMovement {
         out_step_down_result: Option<&mut StepDownResult>,
         world: &Q,
     ) -> bool {
-        if !in_hit.can_character_step_up {
+        if !in_hit.can_character_step_up || self.config.max_step_height <= 0.0 {
             return false;
         }
         let pawn_half_height = self.capsule.half_height;
@@ -110,32 +110,25 @@ impl CharacterMovement {
         let step_side_z = -in_hit.impact_normal.dot(grav_dir);
 
         let pawn_initial_floor_base_z = self.location.z - pawn_half_height;
+        let initial_impact_z = in_hit.impact_point.z;
+        if initial_impact_z > self.location.z + (pawn_half_height - pawn_radius)
+            || initial_impact_z <= pawn_initial_floor_base_z
+        {
+            return false;
+        }
         let mut pawn_floor_point_z = pawn_initial_floor_base_z;
 
         if self.movement_mode.is_moving_on_ground() && self.current_floor.is_walkable_floor() {
-            let floor_dist = self.current_floor.floor_dist.max(0.0);
-            pawn_floor_point_z -= floor_dist;
-            step_travel_up_height = (step_travel_up_height - floor_dist).max(0.0);
+            let floor_dist = self.current_floor.floor_dist;
+            step_travel_up_height = (step_travel_up_height - floor_dist.max(0.0)).max(0.0);
 
             if !self.current_floor.line_trace
-                && is_within_edge_tolerance(
-                    self.location,
-                    self.current_floor.hit_result.impact_point,
-                    pawn_radius,
-                )
+                && is_within_edge_tolerance(in_hit.location, in_hit.impact_point, pawn_radius)
             {
                 pawn_floor_point_z = self.current_floor.hit_result.impact_point.z;
+            } else {
+                pawn_floor_point_z -= floor_dist;
             }
-        }
-
-        // Exact UE 4.5 (`0x1424d2620` lines 25555-25575): reject impact on upper hemisphere
-        // (`impact_z > location.z + (half_height - radius)`) or at/below feet.
-        let initial_impact_z = in_hit.impact_point.z;
-        if initial_impact_z > self.location.z + (pawn_half_height - pawn_radius) {
-            return false;
-        }
-        if initial_impact_z <= pawn_floor_point_z {
-            return false;
         }
 
         let saved_location = self.location;
@@ -143,7 +136,7 @@ impl CharacterMovement {
 
         // 1. Move UP by step_travel_up_height.
         let up_delta = -grav_dir * step_travel_up_height;
-        let up_res = safe_move_updated_component(
+        safe_move_updated_component(
             &mut self.location,
             self.capsule,
             up_delta,
@@ -153,12 +146,6 @@ impl CharacterMovement {
             &mut self.events,
             world,
         );
-        if up_res.hit.start_penetrating {
-            self.location = saved_location;
-            self.current_floor = saved_floor;
-            return false;
-        }
-
         // 2. Move FORWARD by horizontal delta.
         let fwd_res = safe_move_updated_component(
             &mut self.location,
@@ -285,8 +272,8 @@ impl CharacterMovement {
             *out = step_down_result;
         }
 
+        self.just_teleported |= !self.config.maintain_horizontal_ground_velocity;
         self.last_step_up_time = self.world_time_secs;
-        let _ = step_side_z;
         true
     }
 
