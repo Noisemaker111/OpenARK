@@ -4,6 +4,7 @@ use super::*;
 use ark_gameplay::structures::Structure;
 use ark_physics::{StructureResolver, geometry::ShapeGeometry, math::Transform};
 use ark_world::{World, store::ObjectId};
+use std::cell::RefCell;
 
 #[derive(Default)]
 pub(crate) struct Foundations {
@@ -13,6 +14,7 @@ pub(crate) struct Foundations {
     owners: Vec<ObjectId>,
     excluded: std::collections::HashSet<ObjectId>,
     foundation_count: usize,
+    contacts: Option<RefCell<Vec<ObjectId>>>,
 }
 
 impl Foundations {
@@ -134,6 +136,14 @@ impl Foundations {
         self.foundation_count
     }
 
+    pub fn record_contacts(&mut self) {
+        self.contacts = Some(RefCell::new(Vec::new()));
+    }
+
+    pub fn take_contacts(&mut self) -> Vec<ObjectId> {
+        self.contacts.as_mut().map_or_else(Vec::new, |contacts| std::mem::take(contacts.get_mut()))
+    }
+
     pub fn query<'a>(&'a self, map: &'a PhysicsWorld, world: &'a World) -> MovementScene<'a> {
         MovementScene {
             map,
@@ -157,6 +167,16 @@ impl MovementScene<'_> {
             .is_some_and(|&id| self.world.objects().is_active(id))
     }
 
+    fn record_contact(&self, index: u32) {
+        if let Some(contacts) = &self.placed.contacts {
+            let id = self.placed.owners[index as usize];
+            let mut contacts = contacts.borrow_mut();
+            if !contacts.contains(&id) {
+                contacts.push(id);
+            }
+        }
+    }
+
     fn nearest(
         &self,
         terrain: Option<MoveHitResult>,
@@ -177,6 +197,7 @@ impl MovementScene<'_> {
                 filter.ignore_user_ids.push(hit.user_id);
                 continue;
             }
+            self.record_contact(hit.user_id);
             let mut result = convert_hit(hit, WalkableSlopeBehavior::Default);
             result.actor_kind = HitActorKind::Structure;
             return Some(result);
@@ -225,7 +246,14 @@ impl CollisionQuery for MovementScene<'_> {
                         &PhysQueryFilter::by_channel(CollisionChannel::PlayerPawn),
                     )
                     .iter()
-                    .any(|hit| hit.blocking && self.active(hit.user_id))
+                    .any(|hit| {
+                        if hit.blocking && self.active(hit.user_id) {
+                            self.record_contact(hit.user_id);
+                            true
+                        } else {
+                            false
+                        }
+                    })
             })
     }
 

@@ -23,7 +23,7 @@ export const movesUsage=[
 
 type Diff={timestamp:number;line?:number;mode?:number;expected:string[];actual:string[]};
 type Pass={location?:number[];velocity?:number[];mode?:number;penetrating?:boolean;events?:string[];water?:{surface:number;depth:number}|null;
-  positionCheck?:{timestamp:number;errorSquared:number}|null};
+  structureContacts?:string[];positionCheck?:{timestamp:number;errorSquared:number}|null};
 type Request={line:number;ms:number;name:string;samples:(number|number[]|null)[][];rotation?:number[]};
 type Movement={replyDifferences:Diff[];inputDifferences:unknown[];expectedReplies:unknown[];requests:Request[];
   rust:{replies:unknown[];passes:Pass[]};status:string;adapter?:string};
@@ -223,7 +223,7 @@ function at(args:string[]) {
     console.log((diffs.has(t)?"* ":"  ")+t.toFixed(4).padEnd(8),
       sample.padEnd(36),"|",
       fmtReply(stock.get(t)).padEnd(31),"|",fmtReply(rust.get(t)).padEnd(31),"|",
-      p?`${modeName(p.mode)} ${v3(p.location)} vel ${v3(p.velocity)} off ${fromClient} err2 ${p.positionCheck?.errorSquared?.toFixed(1)??"-"}${p.penetrating?" penetrating":""}${p.water===undefined?"":p.water?` water ${p.water.depth.toFixed(3)}`:" dry"}${p.events?.length?" | "+p.events.join(", "):""}`:"-");
+      p?`${modeName(p.mode)} ${v3(p.location)} vel ${v3(p.velocity)} off ${fromClient} err2 ${p.positionCheck?.errorSquared?.toFixed(1)??"-"}${p.penetrating?" penetrating":""}${p.water===undefined?"":p.water?` water ${p.water.depth.toFixed(3)}`:" dry"}${p.events?.length?" | "+p.events.join(", "):""}${p.structureContacts?.length?" | structures "+p.structureContacts.join(", "):""}`:"-");
   };
   for (const r of m.requests) {
     if (r.rotation) {

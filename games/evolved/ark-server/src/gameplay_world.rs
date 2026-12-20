@@ -1811,6 +1811,16 @@ impl GameplayWorld {
         self.foundations.count()
     }
 
+    #[doc(hidden)]
+    pub fn debug_record_structure_contacts(&mut self) {
+        self.foundations.record_contacts();
+    }
+
+    #[doc(hidden)]
+    pub fn debug_take_structure_contacts(&mut self) -> Vec<ObjectId> {
+        self.foundations.take_contacts()
+    }
+
     /// Processes a client `ServerMove` RPC using `ark-movement` against `PhysicsWorld`.
     pub fn handle_server_move(
         &mut self,
