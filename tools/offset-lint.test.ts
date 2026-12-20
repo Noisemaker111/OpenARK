@@ -50,3 +50,21 @@ test("git diff -U0 parses into added lines with new-file line numbers", () => {
   expect(added.map((l) => l.line)).toEqual([11, 12, 42]);
   expect(findOffsetArithmetic(added)).toEqual([{ file: "ark-render/crates/arkfix/src/a.rs", line: 12, text: "let r = actor + 0x90;" }]);
 });
+
+test("code moved between files in one diff is not new", () => {
+  const diff = [
+    "--- a/ark-render/crates/arkfix/src/ram/mod.rs",
+    "+++ b/ark-render/crates/arkfix/src/ram/mod.rs",
+    "@@ -5,2 +4,0 @@",
+    "-    let p = (entry + 0x10) as *const u32;",
+    "-    let p = (entry + 0x10) as *const u32;",
+    "--- /dev/null",
+    "+++ b/ark-render/crates/arkfix/src/ram/audit.rs",
+    "@@ -0,0 +1,3 @@",
+    "+        let p = (entry + 0x10) as *const u32;",
+    "+        let p = (entry + 0x10) as *const u32;",
+    "+        let p = (entry + 0x10) as *const u32;",
+  ].join("\n");
+  // Two copies moved; the third is new and still reported.
+  expect(findOffsetArithmetic(parseAddedLines(diff)).map((l) => l.line)).toEqual([3]);
+});

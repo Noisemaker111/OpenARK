@@ -49,9 +49,12 @@ export function findOffsetArithmetic(lines: AddedLine[]): AddedLine[] {
   });
 }
 
-/** Parse `git diff -U0` output into the added lines with their new-file line numbers. */
+/** Parse `git diff -U0` output into the added lines with their new-file line numbers.
+ *  A line the same diff deletes elsewhere was moved, not written: splitting a file must
+ *  not turn its old code into new violations (16 false hits after splitting ram/mod.rs). */
 export function parseAddedLines(diff: string): AddedLine[] {
   const out: AddedLine[] = [];
+  const removed = new Map<string, number>();
   let file = "";
   let next = 0;
   for (const raw of diff.split("\n")) {
@@ -60,16 +63,28 @@ export function parseAddedLines(diff: string): AddedLine[] {
       file = line.startsWith("+++ b/") ? line.slice(6) : "";
       continue;
     }
+    if (line.startsWith("--- ")) continue;
     const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
     if (hunk) {
       next = Number(hunk[1]);
+      continue;
+    }
+    if (line.startsWith("-")) {
+      const t = line.slice(1).trim();
+      removed.set(t, (removed.get(t) ?? 0) + 1);
       continue;
     }
     if (!file) continue;
     if (line.startsWith("+")) out.push({ file, line: next++, text: line.slice(1) });
     else if (line.startsWith(" ")) next++;
   }
-  return out;
+  return out.filter((l) => {
+    const t = l.text.trim();
+    const n = removed.get(t) ?? 0;
+    if (!n) return true;
+    removed.set(t, n - 1);
+    return false;
+  });
 }
 
 /** Lines this checkout (commits + working tree) adds since its merge base with origin/main; [] without git or the ref. */
