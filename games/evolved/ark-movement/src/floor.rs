@@ -123,7 +123,8 @@ pub fn compute_perch_result<Q: CollisionQuery>(
     }
     let in_hit_above_base = (in_hit.impact_point.z - (in_hit.location.z - capsule.half_height)).max(0.0);
     let perch_line_dist = (in_max_floor_dist - in_hit_above_base).max(0.0);
-    let perch_sweep_dist = in_max_floor_dist;
+    // ComputePerchResult (0x1424d2370) extends only the sweep by the full capsule radius.
+    let perch_sweep_dist = in_max_floor_dist + capsule.radius;
 
     let mut out_perch_floor = FindFloorResult::default();
     compute_floor_dist(
@@ -570,5 +571,5 @@ pub fn is_valid_landing_spot<Q: CollisionQuery>(
         config,
         world,
     );
-    floor_result.is_walkable_floor() && is_walkable(&floor_result.hit_result, config)
+    floor_result.is_walkable_floor() && is_walkable(hit, config)
 }
