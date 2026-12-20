@@ -1463,18 +1463,16 @@ impl CharacterMovement {
                 return;
             }
 
-            if hit.is_valid_blocking_hit() {
+            if hit.time < 1.0 {
                 // Swim `StepUp` onto shallow shore (`0x1424c28a0` lines 16595-16632).
                 let mut stepped_up = false;
-                if hit.time < 1.0
-                    && hit.impact_normal.z.abs() < 0.2
-                    && hit.can_character_step_up
-                    && self.config.max_step_height > 0.0
-                {
+                if hit.impact_normal.z.abs() < 0.2 && hit.can_character_step_up {
                     let vel_dir = self.velocity.safe_normal(SMALL_NUMBER);
                     let neg_vz = -vel_dir.z;
                     if neg_vz > -0.2 && neg_vz < 0.5 {
                         let pre_step_z = self.location.z;
+                        let pre_step_velocity = self.velocity;
+                        self.velocity.z = 1.0;
                         stepped_up = self.step_up(
                             Vec3::DOWN,
                             delta * (1.0 - hit.time),
@@ -1490,8 +1488,9 @@ impl CharacterMovement {
                             // `UCharacterMovementComponent::PhysSwimming` (`0x1424c28a0` line 16627):
                             // shift `OldLocation.Z` by the step-up delta so recomputed velocity
                             // doesn't turn a shore step into an upward launch.
-                            old_location.z += self.location.z - pre_step_z;
+                            old_location.z = (old_location.z - pre_step_z) + self.location.z;
                         }
+                        self.velocity = pre_step_velocity;
                     }
                 }
 
