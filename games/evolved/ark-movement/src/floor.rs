@@ -118,6 +118,21 @@ pub fn compute_perch_result<Q: CollisionQuery>(
     config: &MovementConfig,
     world: &Q,
 ) -> Option<FindFloorResult> {
+    compute_perch_result_at(
+        test_radius, in_hit, in_max_floor_dist, capsule, config, world,
+        config.allow_water_walking.then_some(in_hit.location),
+    )
+}
+
+fn compute_perch_result_at<Q: CollisionQuery>(
+    test_radius: f32,
+    in_hit: &HitResult,
+    in_max_floor_dist: f32,
+    capsule: CapsuleShape,
+    config: &MovementConfig,
+    world: &Q,
+    water_walking_location: Option<Vec3>,
+) -> Option<FindFloorResult> {
     if in_max_floor_dist <= 0.0 {
         return None;
     }
@@ -127,7 +142,7 @@ pub fn compute_perch_result<Q: CollisionQuery>(
     let perch_sweep_dist = in_max_floor_dist + capsule.radius;
 
     let mut out_perch_floor = FindFloorResult::default();
-    compute_floor_dist(
+    compute_floor_dist_at(
         in_hit.location,
         perch_line_dist,
         perch_sweep_dist,
@@ -137,6 +152,7 @@ pub fn compute_perch_result<Q: CollisionQuery>(
         capsule,
         config,
         world,
+        water_walking_location,
     );
 
     if !out_perch_floor.is_walkable_floor() {
@@ -161,6 +177,26 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
     capsule: CapsuleShape,
     config: &MovementConfig,
     world: &Q,
+) {
+    compute_floor_dist_at(
+        capsule_location, line_distance, sweep_distance, out_floor_result, sweep_radius,
+        downward_sweep_result, capsule, config, world,
+        config.allow_water_walking.then_some(capsule_location),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_floor_dist_at<Q: CollisionQuery>(
+    capsule_location: Vec3,
+    line_distance: f32,
+    sweep_distance: f32,
+    out_floor_result: &mut FindFloorResult,
+    sweep_radius: f32,
+    downward_sweep_result: Option<&HitResult>,
+    capsule: CapsuleShape,
+    config: &MovementConfig,
+    world: &Q,
+    water_walking_location: Option<Vec3>,
 ) {
     out_floor_result.clear();
 
@@ -188,6 +224,20 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
         return;
     }
 
+    // UShooterCharacterMovement::FloorSweepTest (0x140bc20e0) first traces down
+    // one full capsule half-height from the unshrunk capsule's feet. A water
+    // hit replaces the sweep and retains the line trace's contact and time.
+    let floor_sweep = |start, end, shape| {
+        if let Some(location) = water_walking_location {
+            let feet = location + Vec3::DOWN * pawn_half_height;
+            let end = feet + Vec3::DOWN * pawn_half_height;
+            if let Some(hit) = world.water_surface_line_trace(feet, end) {
+                return Some(hit);
+            }
+        }
+        world.sweep_capsule(start, end, shape)
+    };
+
     // 1. Capsule sweep downward (plus `UShooterCharacterMovement::FloorSweepTest` water-walk trace).
     if !skip_sweep && sweep_distance > 0.0 && sweep_radius > 0.0 {
         let shrink_scale = 0.9_f32;
@@ -196,28 +246,11 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
         let mut trace_dist = sweep_distance + shrink_height;
         let mut query_capsule = CapsuleShape::new(sweep_radius, pawn_half_height - shrink_height);
 
-        let mut initial_hit = world.sweep_capsule(
+        let initial_hit = floor_sweep(
             capsule_location,
             capsule_location - Vec3::new(0.0, 0.0, trace_dist),
             query_capsule,
         );
-
-        // `UShooterCharacterMovement::FloorSweepTest` (`0x140bc20e0`): when `bAllowWaterWalking`
-        // is enabled, trace down from capsule bottom to detect walkable water surface.
-        if config.allow_water_walking {
-            let water_start = capsule_location - Vec3::new(0.0, 0.0, query_capsule.half_height);
-            let water_end = water_start - Vec3::new(0.0, 0.0, trace_dist);
-            if let Some(mut w_hit) = world.water_surface_line_trace(water_start, water_end) {
-                w_hit.location = Vec3::new(
-                    capsule_location.x,
-                    capsule_location.y,
-                    w_hit.impact_point.z + query_capsule.half_height,
-                );
-                if initial_hit.as_ref().is_none_or(|h| w_hit.time < h.time) {
-                    initial_hit = Some(w_hit);
-                }
-            }
-        }
 
         if let Some(mut hit) = initial_hit {
             // If we started penetrating or hit outside edge tolerance, shrink more and retry
@@ -232,13 +265,12 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
                     new_radius,
                     (pawn_half_height - shrink_height).max(new_radius),
                 );
-                hit = world
-                    .sweep_capsule(
-                        capsule_location,
-                        capsule_location - Vec3::new(0.0, 0.0, trace_dist),
-                        query_capsule,
-                    )
-                    .unwrap_or_default();
+                hit = floor_sweep(
+                    capsule_location,
+                    capsule_location - Vec3::new(0.0, 0.0, trace_dist),
+                    query_capsule,
+                )
+                .unwrap_or_default();
             }
 
             if hit.blocking_hit || hit.start_penetrating {
@@ -262,24 +294,22 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
                         let slip_half_h = (pawn_half_height - shrink_height).max(slip_r);
                         let slip_capsule = CapsuleShape::new(slip_r, slip_half_h);
                         let slip_dist = trace_dist * 0.5;
-                        let center_clear = world
-                            .sweep_capsule(
-                                capsule_location,
-                                capsule_location - Vec3::new(0.0, 0.0, slip_dist),
-                                slip_capsule,
-                            )
-                            .is_none();
+                        let center_clear = floor_sweep(
+                            capsule_location,
+                            capsule_location - Vec3::new(0.0, 0.0, slip_dist),
+                            slip_capsule,
+                        )
+                        .is_none();
                         if center_clear {
                             let away_dir = (capsule_location - hit.impact_point)
                                 .safe_normal_2d(SMALL_NUMBER);
                             let offset_start = capsule_location + away_dir * sweep_radius;
-                            let offset_clear = world
-                                .sweep_capsule(
-                                    offset_start,
-                                    offset_start - Vec3::new(0.0, 0.0, slip_dist),
-                                    slip_capsule,
-                                )
-                                .is_none();
+                            let offset_clear = floor_sweep(
+                                offset_start,
+                                offset_start - Vec3::new(0.0, 0.0, slip_dist),
+                                slip_capsule,
+                            )
+                            .is_none();
                             if offset_clear {
                                 out_floor_result.should_slide = true;
                             }
@@ -350,12 +380,14 @@ pub fn find_floor<Q: CollisionQuery>(
     // Exact UE 4.5 `FindFloor` (`0x1424d1500` lines 7394-7405): `max(MAX_FLOOR_DIST, MaxStepHeight + HeightCheckAdjust)`.
     let floor_sweep_trace_dist = MAX_FLOOR_DIST.max(config.max_step_height + height_check_adjust);
     let floor_line_trace_dist = floor_sweep_trace_dist;
+    let water_walking_location = (config.allow_water_walking && mode == MovementMode::Walking)
+        .then_some(capsule_location);
 
     let mut need_to_validate_floor = true;
 
     if floor_line_trace_dist > 0.0 || floor_sweep_trace_dist > 0.0 {
         if config.always_check_floor || !zero_delta {
-            compute_floor_dist(
+            compute_floor_dist_at(
                 capsule_location,
                 floor_line_trace_dist,
                 floor_sweep_trace_dist,
@@ -365,6 +397,7 @@ pub fn find_floor<Q: CollisionQuery>(
                 capsule,
                 config,
                 world,
+                water_walking_location,
             );
         } else {
             need_to_validate_floor = false;
@@ -383,13 +416,14 @@ pub fn find_floor<Q: CollisionQuery>(
             }
 
             let valid_perch_radius = get_valid_perch_radius(capsule.radius, config);
-            if let Some(perch_floor) = compute_perch_result(
+            if let Some(perch_floor) = compute_perch_result_at(
                 valid_perch_radius,
                 &out_floor_result.hit_result,
                 max_perch_floor_dist,
                 capsule,
                 config,
                 world,
+                water_walking_location,
             ) {
                 let avg_floor_dist = AVG_FLOOR_DIST;
                 let move_up_dist = avg_floor_dist - out_floor_result.floor_dist;
