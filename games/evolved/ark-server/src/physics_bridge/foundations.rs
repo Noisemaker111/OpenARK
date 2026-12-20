@@ -1,6 +1,7 @@
 //! A save can change independently of a map's physnav cache. Keep the
 //! static placed structures in a separate scene, sharing one shape per component.
 use super::*;
+use crate::cdo_compiler::{CompiledStructureCdo, DEFAULT_STRUCTURE_SCALE_FACTOR};
 use ark_gameplay::structures::Structure;
 use ark_physics::{StructureResolver, geometry::ShapeGeometry, math::Transform};
 use ark_world::{World, store::ObjectId};
@@ -13,6 +14,7 @@ pub(crate) struct Foundations {
     scene: Option<StaticScene>,
     owners: Vec<ObjectId>,
     excluded: std::collections::HashSet<ObjectId>,
+    scales: HashMap<ObjectId, f32>,
     foundation_count: usize,
     contacts: Option<RefCell<Vec<ObjectId>>>,
 }
@@ -20,20 +22,25 @@ pub(crate) struct Foundations {
 impl Foundations {
     pub fn reset(&mut self) {
         self.excluded.clear();
+        self.scales.clear();
         self.invalidate();
     }
 
-    pub fn register(&mut self, id: ObjectId, facts: &crate::cdo_compiler::CompiledStructureCdo) {
+    pub fn register(&mut self, id: ObjectId, facts: &CompiledStructureCdo) {
         // BeginPlay honors bNoCollision. APrimalStructureDoor::GotoDoorState
         // drives Blueprint animation, so the static mesh pose is insufficient.
         if facts.no_collision || facts.kind == crate::cdo_compiler::StructureClassKind::Door {
             self.excluded.insert(id);
+        }
+        if facts.scale_factor != DEFAULT_STRUCTURE_SCALE_FACTOR {
+            self.scales.insert(id, facts.scale_factor);
         }
         self.invalidate();
     }
 
     pub fn remove(&mut self, id: ObjectId) {
         self.excluded.remove(&id);
+        self.scales.remove(&id);
         self.invalidate();
     }
 
@@ -114,10 +121,16 @@ impl Foundations {
                     })
                     .collect()
             });
+            // ApplyScale multiplies the root component's relative scale on
+            // BeginPlay for an unmounted structure. The saved position and
+            // rotation are independent of the ScaleFactor field.
+            let scale = objects.get_f32(id, world.names(), "ScaleFactor")
+                .or_else(|| self.scales.get(&id).copied())
+                .unwrap_or(DEFAULT_STRUCTURE_SCALE_FACTOR);
             let actor = Transform::new(
                 PhysVec3::new(loc[0], loc[1], loc[2]),
                 PhysQuat::from_ue_rotator_deg(loc[3], loc[4], loc[5]),
-                PhysVec3::ONE,
+                PhysVec3::ONE * scale,
             );
             let owner = self.owners.len() as u32;
             let mut placed = false;
