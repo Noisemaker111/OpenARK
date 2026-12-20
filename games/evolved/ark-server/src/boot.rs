@@ -919,6 +919,9 @@ impl BootedServer {
             None,
         );
 
+        if physics.scene.body_count() > 0 && let Some(content) = launch.content_dir.as_deref() {
+            gameplay.prepare_foundations(&world, content);
+        }
         let cold_boot_ms = boot_started.elapsed().as_secs_f64() * 1_000.0;
 
         Ok(Self {

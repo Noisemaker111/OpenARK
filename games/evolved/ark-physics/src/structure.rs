@@ -725,7 +725,7 @@ pub(crate) fn parse_blueprint_class_name(raw: &str) -> Option<(Option<String>, S
 
     // Strip any `Default__` prefix (case-insensitive) so both `Floor_Stone_C` and
     // `Default__Floor_Stone_C` normalize to `Floor_Stone_C`.
-    if cls.len() >= 9 && cls[..9].eq_ignore_ascii_case("default__") {
+    if cls.get(..9).is_some_and(|prefix| prefix.eq_ignore_ascii_case("default__")) {
         cls = &cls[9..];
     }
     if cls.is_empty() {
@@ -840,8 +840,7 @@ fn resolve_game_asset_on_disk(content_roots: &[PathBuf], game_pkg_path: &str) ->
     let rel = game_pkg_path
         .strip_prefix("/Game/")
         .or_else(|| game_pkg_path.strip_prefix("/game/"))?;
-    let rel = rel.trim_start_matches('/');
-    if rel.is_empty() {
+    if rel.contains(['\\', ':']) || rel.split('/').any(|part| matches!(part, "" | "." | "..")) {
         return None;
     }
     let rel_uasset = format!("{rel}.uasset");
@@ -966,7 +965,7 @@ mod tests {
             hit.impact_point.z
         );
 
-        // Capsule sweep (survivor radius=42, half_height=48 -> total half-height 90) lands at support_z + 90.
+        // PlayerPawnTest has a 45 cm radius and 41 cm half-segment.
         let sweep = scene
             .sweep_capsule(
                 Vec3::new(0.0, 0.0, actor_z + 300.0),

@@ -1,0 +1,294 @@
+//! A save can change independently of a map's physnav cache. Keep the
+//! static foundations in a separate scene, sharing one shape per component.
+use super::*;
+use ark_gameplay::structures::Structure;
+use ark_physics::{StructureResolver, geometry::ShapeGeometry, math::Transform};
+use ark_world::{World, store::ObjectId};
+
+#[derive(Default)]
+pub(crate) struct Foundations {
+    content: Option<PathBuf>,
+    meshes: HashMap<String, Option<ark_physics::structure::ResolvedStructure>>,
+    scene: Option<StaticScene>,
+    owners: Vec<ObjectId>,
+}
+
+impl Foundations {
+    pub fn configure(&mut self, content: &Path) {
+        self.meshes.clear();
+        self.content = Some(content.into());
+        self.invalidate();
+    }
+
+    pub fn invalidate(&mut self) {
+        self.scene = None;
+        self.owners.clear();
+    }
+
+    pub fn prepare(
+        &mut self,
+        world: &World,
+        structures: &HashMap<ObjectId, Structure>,
+        platforms: &crate::mount_rules::PlatformBasing,
+    ) {
+        let Some(root) = &self.content else { return };
+        if self.scene.is_some() {
+            return;
+        }
+        // Drop package headers after initial extraction. A subsequent build
+        // or decay only needs to reindex instances of already known meshes.
+        let mut resolver = None;
+        let mut builder = StaticSceneBuilder::new(GeometryStore::new());
+        let mut classes = HashMap::new();
+        let mut ids: Vec<_> = structures
+            .iter()
+            .filter_map(|(&id, s)| {
+                (s.is_foundation && s.health > 0.0 && world.objects().is_active(id) && !platforms.is_based(id))
+                    .then_some(id)
+            })
+            .collect();
+        ids.sort_unstable();
+        for id in ids {
+            let objects = world.objects();
+            let Some(loc) = objects.location_of(id) else { continue };
+            // The class mesh is not evidence for a different saved variant.
+            if ["CurrentVariantIndex", "StructureMesh", "RelativeScale3D"]
+                .iter()
+                .any(|name| objects.find_property(id, world.names(), name, 0).is_some())
+            {
+                continue;
+            }
+            let class = structures[&id].class_name.as_str();
+            let components = classes.entry(class).or_insert_with(|| {
+                let Some(resolved) = self.meshes.entry(class.to_owned()).or_insert_with(|| {
+                    match resolver
+                        .get_or_insert_with(|| StructureResolver::new(root))
+                        .resolve(class)
+                    {
+                        Ok(value) => value.cloned(),
+                        Err(e) => {
+                            eprintln!("foundation collision unavailable for {class}: {e}");
+                            None
+                        }
+                    }
+                }) else {
+                    return Vec::new();
+                };
+                resolved
+                    .components
+                    .iter()
+                    .map(|c| {
+                        let shape = builder.geometry_mut().add(ShapeGeometry::Body(c.geometry.clone()));
+                        (shape, c.local_transform, c.filter)
+                    })
+                    .collect()
+            });
+            let actor = Transform::new(
+                PhysVec3::new(loc[0], loc[1], loc[2]),
+                PhysQuat::from_ue_rotator_deg(loc[3], loc[4], loc[5]),
+                PhysVec3::ONE,
+            );
+            let owner = self.owners.len() as u32;
+            let mut placed = false;
+            for &(shape, local, filter) in components.iter() {
+                placed |= builder.add_body(shape, local.compose(actor), filter, owner);
+            }
+            if placed {
+                self.owners.push(id);
+            }
+        }
+        self.scene = Some(builder.build());
+    }
+
+    pub fn count(&self) -> usize {
+        self.owners.len()
+    }
+
+    pub fn query<'a>(&'a self, map: &'a PhysicsWorld, world: &'a World) -> MovementScene<'a> {
+        MovementScene {
+            map,
+            world,
+            placed: self,
+        }
+    }
+}
+
+pub(crate) struct MovementScene<'a> {
+    map: &'a PhysicsWorld,
+    world: &'a World,
+    placed: &'a Foundations,
+}
+
+impl MovementScene<'_> {
+    fn active(&self, index: u32) -> bool {
+        self.placed
+            .owners
+            .get(index as usize)
+            .is_some_and(|&id| self.world.objects().is_active(id))
+    }
+
+    fn nearest(
+        &self,
+        terrain: Option<MoveHitResult>,
+        channel: CollisionChannel,
+        query: impl Fn(&StaticScene, &PhysQueryFilter) -> Option<PhysHitResult>,
+    ) -> Option<MoveHitResult> {
+        let Some(scene) = &self.placed.scene else {
+            return terrain;
+        };
+        let mut filter = PhysQueryFilter::by_channel(channel);
+        while let Some(hit) = query(scene, &filter) {
+            if terrain.as_ref().is_some_and(|other| other.time <= hit.time) {
+                break;
+            }
+            // A demolition can precede the gameplay map's next sync. Resolve
+            // the full generation handle, then continue past a dead body.
+            if !self.active(hit.user_id) {
+                filter.ignore_user_ids.push(hit.user_id);
+                continue;
+            }
+            let mut result = convert_hit(hit);
+            result.actor_kind = HitActorKind::Structure;
+            return Some(result);
+        }
+        terrain
+    }
+}
+
+impl CollisionQuery for MovementScene<'_> {
+    fn sweep_capsule(&self, start: MoveVec3, end: MoveVec3, capsule: CapsuleShape) -> Option<MoveHitResult> {
+        self.nearest(
+            self.map.sweep_capsule(start, end, capsule),
+            CollisionChannel::PlayerPawn,
+            |scene, filter| {
+                scene.sweep_capsule(
+                    to_phys(start),
+                    to_phys(end),
+                    capsule.radius,
+                    capsule.hemisphere_offset(),
+                    PhysQuat::IDENTITY,
+                    filter,
+                )
+            },
+        )
+    }
+
+    fn line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
+        self.nearest(
+            self.map.line_trace(start, end),
+            // A character floor test uses the pawn's channel. GroundTrace
+            // is a terrain query and intentionally passes through buildings.
+            CollisionChannel::PlayerPawn,
+            |scene, filter| scene.line_trace_single(to_phys(start), to_phys(end), filter),
+        )
+    }
+
+    fn overlap_capsule(&self, location: MoveVec3, capsule: CapsuleShape) -> bool {
+        self.map.overlap_capsule(location, capsule)
+            || self.placed.scene.as_ref().is_some_and(|scene| {
+                scene
+                    .overlap_capsule(
+                        to_phys(location),
+                        capsule.radius,
+                        capsule.hemisphere_offset(),
+                        PhysQuat::IDENTITY,
+                        &PhysQueryFilter::by_channel(CollisionChannel::PlayerPawn),
+                    )
+                    .iter()
+                    .any(|hit| hit.blocking && self.active(hit.user_id))
+            })
+    }
+
+    fn water_volume_at(&self, location: MoveVec3, capsule: CapsuleShape) -> Option<WaterVolumeInfo> {
+        self.map.water_volume_at(location, capsule)
+    }
+
+    fn project_to_navmesh(&self, location: MoveVec3, max_up: f32, max_down: f32) -> Option<MoveVec3> {
+        self.map.project_to_navmesh(location, max_up, max_down)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ark_physics::CollisionFilter;
+
+    #[test]
+    fn removed_support_exposes_the_live_floor_and_then_terrain() {
+        let mut world = World::new();
+        let mut builder = StaticSceneBuilder::new(GeometryStore::new());
+        let shape = builder.geometry_mut().add_box(PhysVec3::new(100., 100., 5.));
+        let mut owners = vec![];
+        for z in [45., 15.] {
+            let id = world.spawn_actor("Foundation_C", [0., 0., z, 0., 0., 0.]);
+            assert!(builder.add_body(
+                shape,
+                Transform::from_translation(PhysVec3::new(0., 0., z)),
+                CollisionFilter::block_all(),
+                owners.len() as u32
+            ));
+            owners.push(id);
+        }
+        let placed = Foundations {
+            owners,
+            scene: Some(builder.build()),
+            ..Default::default()
+        };
+        let map = PhysicsWorld::empty_with_fallback_floor(0.);
+        let trace = |world: &World| {
+            placed
+                .query(&map, world)
+                .line_trace(MoveVec3::UP * 100., -MoveVec3::UP * 10.)
+                .unwrap()
+        };
+        assert!((trace(&world).location.z - 50.).abs() < 0.01);
+        assert_eq!(trace(&world).actor_kind, HitActorKind::Structure);
+        world.destroy(placed.owners[0]);
+        assert!((trace(&world).location.z - 20.).abs() < 0.01);
+        world.destroy(placed.owners[1]);
+        assert_eq!(trace(&world).actor_kind, HitActorKind::WorldStatic);
+        assert!(trace(&world).location.z.abs() < 0.01);
+    }
+
+    #[test]
+    #[ignore = "real Island step: set OPENARK_CONTENT_DIR"]
+    fn first_contact_with_the_rotated_stone_foundation() {
+        let content = std::env::var_os("OPENARK_CONTENT_DIR").expect("set OPENARK_CONTENT_DIR");
+        let mut world = World::new();
+        let class = "Floor_Stone_C";
+        let id = world.spawn_actor(class, [66236.992, 251015.05, -14359.495, 0., -94.0155, 0.]);
+        let floor = Structure::new(
+            1,
+            class,
+            ark_gameplay::structures::StructureMaterial::Stone,
+            ark_gameplay::Vec3::ZERO,
+            1,
+            1,
+            100.,
+            true,
+            0.,
+        );
+        let mut placed = Foundations::default();
+        placed.configure(Path::new(&content));
+        placed.prepare(&world, &HashMap::from([(id, floor)]), &Default::default());
+        assert_eq!(placed.count(), 1);
+        let map = PhysicsWorld::empty_with_fallback_floor(-15000.);
+        let scene = placed.query(&map, &world);
+        let capsule = CapsuleShape::new(45., 86.);
+        let before = MoveVec3::new(66034.35, 250980.61, -14268.48);
+        let after = MoveVec3::new(66034.70, 250983.19, -14268.53);
+        assert!(!scene.overlap_capsule(before, capsule));
+        let hit = scene
+            .sweep_capsule(before, after, capsule)
+            .expect("crossing the side must hit");
+        assert_eq!(hit.actor_kind, HitActorKind::Structure);
+        assert!(!hit.start_penetrating);
+        let top = scene
+            .line_trace(
+                MoveVec3::new(66237., 251015., -14000.),
+                MoveVec3::new(66237., 251015., -14500.),
+            )
+            .unwrap();
+        assert!((top.location.z + 14305.233).abs() < 0.02, "{top:?}");
+    }
+}

@@ -997,6 +997,7 @@ pub struct GameplayWorld {
     pub inventories: HashMap<ObjectId, Inventory>,
     /// Map from `ObjectId` -> `Structure` for hydrated player structures.
     pub structures: HashMap<ObjectId, Structure>,
+    pub(crate) foundations: crate::physics_bridge::foundations::Foundations,
     /// Map from `ObjectId` -> `NpcZoneManager` wild spawners.
     pub spawners: HashMap<ObjectId, NpcZoneManager>,
     /// Cooked per-class `NetworkAndStasisRangeMultiplier` (lowercased class name -> multiplier).
@@ -1136,8 +1137,7 @@ impl GameplayWorld {
         bp_host.vm_to_world.clear();
         bp_host.world_to_vm.clear();
 
-        // 15 cm^2 tolerance accounts for cooked landscape heightfield vs client PhysX mesh
-        // triangulation deltas while still correcting real desyncs/teleports.
+        // DEAD-END: stock 9 cm² without fallback gave 1,074 wrong replies vs 12 after first foundation contact.
         let net_move_config = NetworkConfig {
             player_position_error_tolerance_override: 225.0,
             ..NetworkConfig::default()
@@ -1159,6 +1159,7 @@ impl GameplayWorld {
             buffs: HashMap::new(),
             inventories: HashMap::new(),
             structures: HashMap::new(),
+            foundations: Default::default(),
             spawners: HashMap::new(),
             stasis_range_multipliers: HashMap::new(),
             crate_volumes: Vec::new(),
@@ -1499,6 +1500,7 @@ impl GameplayWorld {
         self.buffs.clear();
         self.inventories.clear();
         self.structures.clear();
+        self.foundations.invalidate();
         self.reserved_structure_ids.clear();
         self.structure_aliases.clear();
         self.structure_bounds = Default::default();
@@ -1882,6 +1884,7 @@ impl GameplayWorld {
         world: &mut World,
         auto_save_minutes: f32,
     ) -> HydrationReport {
+        self.foundations.invalidate();
         let mut report = HydrationReport {
             total_world_objects: world.objects().len(),
             profiles_loaded: self.profiles.len(),
@@ -2830,6 +2833,8 @@ impl GameplayWorld {
             max_walk_speed: SURVIVOR_WALK_SPEED,
             max_walk_speed_crouched: 200.0,
             max_walk_speed_prone: 75.0,
+            // CalcVelocity gates the cooked backwards cap on this flag.
+            reduce_backwards_movement: true,
             backwards_max_speed_multiplier: 0.65,
             max_step_height: 70.0,
             jump_z_velocity: 500.0,
@@ -5038,6 +5043,7 @@ impl GameplayWorld {
         st.rotation = GpRotator::new(rotation[0], rotation[1], rotation[2]);
         st.was_placement_snapped = snapped;
         self.structure_bounds.register(world, world_id, sfacts.spatial);
+        if st.is_foundation { self.foundations.invalidate(); }
         self.structures.insert(world_id, st);
         if has_inventory {
             self.inventories.insert(
@@ -5071,6 +5077,16 @@ impl GameplayWorld {
         }
     }
 
+    /// Save-specific bodies stay outside the reusable map collision cache.
+    pub fn prepare_foundations(&mut self, world: &World, content: &std::path::Path) {
+        self.foundations.configure(content);
+        self.foundations.prepare(world, &self.structures, &self.platform_basing);
+    }
+
+    pub fn foundation_count(&self) -> usize {
+        self.foundations.count()
+    }
+
     /// Processes a client `ServerMove` RPC using `ark-movement` against `PhysicsWorld`.
     pub fn handle_server_move(
         &mut self,
@@ -5085,21 +5101,23 @@ impl GameplayWorld {
         let max_walk = player.effective_max_walk_speed();
         player.movement.config.max_walk_speed = max_walk;
         let world_time = world.clock().world_time_seconds();
+        self.foundations.prepare(world, &self.structures, &self.platform_basing);
+        let scene = self.foundations.query(physics, world);
         let mut outcome = player.movement.server_move(
             input,
             server_now_secs,
             world_time,
             &mut player.prediction,
             &self.net_move_config,
-            physics,
+            &scene,
         );
         player.last_position_check = match outcome {
             ReconcileOutcome::Accepted { error_squared, .. } | ReconcileOutcome::Corrected { error_squared, .. } =>
                 Some((input.timestamp, error_squared, false)),
             _ => None,
         };
-        // Stage 145: Static `.umap` `PhysicsWorld` does not contain player-placed structures
-        // (foundations/ceilings/ramps/platforms) nor removed harvested rocks/trees. When a player
+        // The map plus resolved static foundations still lack ceilings,
+        // ramps, moving platforms and removed harvested rocks/trees. When a player
         // walks on/near a placed structure or static `.umap` reports `start_penetrating`, accept
         // physically speed-bounded client steps instead of trapping them in a zero-velocity
         // `ClientVeryShortAdjustPosition` rubber-band loop.
@@ -6254,6 +6272,7 @@ impl GameplayWorld {
             let Some(removed) = self.structures.remove(&id) else {
                 continue;
             };
+            if removed.is_foundation { self.foundations.invalidate(); }
             self.structure_bounds.actors.remove(&id);
             world.destroy(id);
             self.inventories.remove(&id);

@@ -2,6 +2,7 @@
 //! `CollisionQuery` trait with zero circular dependencies.
 
 pub(crate) mod water;
+pub(crate) mod foundations;
 
 use ark_ai::math::Vec3 as AiVec3;
 use ark_ai::navmesh::{

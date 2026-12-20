@@ -191,11 +191,27 @@ fn survivor_ground_speed_uses_current_load_and_inherited_pawn_shape() {
     assert!((cfg.walkable_floor_angle() - 50.0).abs() < 0.001);
     assert_eq!((cfg.max_walk_speed_crouched, cfg.max_walk_speed_prone), (200.0, 75.0));
     assert_eq!(cfg.backwards_max_speed_multiplier, 0.65);
+    assert!(cfg.reduce_backwards_movement);
     p.status.max_values[Stat::Weight.index()] = 240.0;
     p.status.current_values[Stat::Weight.index()] = 213.95003;
     p.status.current_values[Stat::SpeedMultiplier.index()] = 0.285;
     // Joined survivor walks at 276.49 to 276.99 cm/s over the open terrain.
     assert!((276.49..=276.99).contains(&p.effective_max_walk_speed()));
+    let speed = |direction: f32| {
+        let mut pawn = p.movement.clone();
+        pawn.config.max_walk_speed = p.effective_max_walk_speed();
+        pawn.location = ark_movement::Vec3::UP * 88.15;
+        let floor = ark_server::physics_bridge::PhysicsWorld::empty_with_fallback_floor(0.);
+        for _ in 0..20 {
+            pawn.move_autonomous(0., 0.02, ark_movement::MovementInput {
+                acceleration: ark_movement::Vec3::FORWARD * (direction * 2048.),
+                ..Default::default()
+            }, &floor);
+        }
+        pawn.velocity.x
+    };
+    assert!((276.1..277.1).contains(&speed(1.)));
+    assert!((-180.2..-179.3).contains(&speed(-1.)));
     p.status.current_values[Stat::Weight.index()] = 0.0;
     assert!((p.effective_max_walk_speed() - 492.8 * 1.285).abs() < 0.001);
     p.is_running = true;

@@ -45,6 +45,11 @@ impl Fields<'_> {
 
 pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
     let mut fields = Fields(fields.iter());
+    if server.physics.scene.body_count() == 0 && let Some(content) = server.launch.content_dir.as_deref() {
+        // With a pinned cache the map scene is attached below, after boot.
+        server.gameplay.prepare_foundations(&server.world, content);
+    }
+    let foundations = server.gameplay.foundation_count();
     // Live servers tick status between possession and the first input.
     // Resolve the restored load before computing the first speed limit.
     let id=server.gameplay.players[&PLAYER].world_pawn_id;
@@ -86,7 +91,7 @@ pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
     movement.velocity = ark_movement::Vec3::new(vel.x, vel.y, vel.z);
     use ark_movement::CollisionQuery;
     let overlap = server.physics.overlap_capsule(movement.location, movement.capsule);
-    println!(r#"survivor-state {{"halfHeight":{},"radius":{},"speed":{speed},"weight":{},"capacity":{},"inventoryWeight":{},"overlap":{overlap}}}"#,
+    println!(r#"survivor-state {{"halfHeight":{},"radius":{},"speed":{speed},"weight":{},"capacity":{},"inventoryWeight":{},"overlap":{overlap},"foundations":{foundations}}}"#,
         movement.capsule.half_height,movement.capsule.radius,player.status.current_values[weight],
         player.status.max_values[weight],player.inventory.total_weight());
     Ok(())
