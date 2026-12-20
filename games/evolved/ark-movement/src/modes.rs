@@ -273,16 +273,8 @@ impl CharacterMovement {
             }
 
             if out_step_down_result.is_some() {
-                find_floor(
-                    self.location,
-                    &mut step_down_result.floor_result,
-                    false,
-                    None,
-                    self.capsule,
-                    self.movement_mode,
-                    &self.config,
-                    world,
-                );
+                step_down_result.floor_result =
+                    self.query_walking_floor(step_down_result.floor_result, false, world);
                 // Reject stepping up onto a spot with no valid floor when step-up elevated us (`0x1424d2e20..0x1424d2e59`).
                 if down_hit.location.z > saved_location.z
                     && !step_down_result.floor_result.blocking_hit
@@ -528,18 +520,7 @@ impl CharacterMovement {
             if step_down_result.computed_floor {
                 self.current_floor = step_down_result.floor_result;
             } else {
-                let mut floor = self.current_floor;
-                find_floor(
-                    self.location,
-                    &mut floor,
-                    zero_delta,
-                    None,
-                    self.capsule,
-                    self.movement_mode,
-                    &self.config,
-                    world,
-                );
-                self.current_floor = floor;
+                self.current_floor = self.query_walking_floor(self.current_floor, zero_delta, world);
             }
 
             // Ledge check when `CanWalkOffLedges()` is false.
@@ -1193,16 +1174,7 @@ impl CharacterMovement {
                 if self.owner_net_role == 1 {
                     self.prevent_physics_mode_change = true;
                 }
-                find_floor(
-                    self.location,
-                    &mut self.current_floor,
-                    false,
-                    None,
-                    self.capsule,
-                    self.movement_mode,
-                    &self.config,
-                    world,
-                );
+                self.current_floor = self.query_walking_floor(self.current_floor, false, world);
                 self.adjust_current_floor_height(world);
                 self.set_base(self.current_floor.hit_result.base_id);
                 self.prevent_physics_mode_change = false;

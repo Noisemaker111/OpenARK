@@ -12,7 +12,10 @@
 //! - `UCharacterMovementComponent::MaintainHorizontalGroundVelocity` (`0x024c8430`)
 //! - `UCharacterMovementComponent::IsValidLandingSpot` (`0x024d1f20`)
 
+use std::cell::Cell;
+
 use crate::collision::CollisionQuery;
+use crate::component::CharacterMovement;
 use crate::config::MovementConfig;
 use crate::math::{
     AVG_FLOOR_DIST, KINDA_SMALL_NUMBER, MAX_FLOOR_DIST, MIN_FLOOR_DIST, MIN_PERCH_RADIUS,
@@ -80,7 +83,12 @@ pub fn is_within_edge_tolerance(
 #[inline]
 pub fn get_valid_perch_radius(capsule_radius: f32, config: &MovementConfig) -> f32 {
     let threshold = config.perch_radius_threshold.max(0.0);
-    (capsule_radius - threshold).clamp(MIN_PERCH_RADIUS, capsule_radius)
+    let radius = capsule_radius - threshold;
+    if radius < MIN_PERCH_RADIUS {
+        MIN_PERCH_RADIUS
+    } else {
+        radius.min(capsule_radius)
+    }
 }
 
 /// Exact UE 4.5 `UCharacterMovementComponent::ShouldComputePerchResult` (`0x024d2300`).
@@ -94,7 +102,7 @@ pub fn should_compute_perch_result(
     if !hit.is_valid_blocking_hit() {
         return false;
     }
-    if config.perch_radius_threshold <= SWEEP_EDGE_REJECT_DISTANCE {
+    if !(config.perch_radius_threshold > SWEEP_EDGE_REJECT_DISTANCE) {
         return false;
     }
     if check_radius {
@@ -120,7 +128,7 @@ pub fn compute_perch_result<Q: CollisionQuery>(
 ) -> Option<FindFloorResult> {
     compute_perch_result_at(
         test_radius, in_hit, in_max_floor_dist, capsule, config, world,
-        config.allow_water_walking.then_some(in_hit.location),
+        None,
     )
 }
 
@@ -131,7 +139,7 @@ fn compute_perch_result_at<Q: CollisionQuery>(
     capsule: CapsuleShape,
     config: &MovementConfig,
     world: &Q,
-    water_walking_location: Option<Vec3>,
+    water_walking: Option<&WaterWalkingFloor>,
 ) -> Option<FindFloorResult> {
     if in_max_floor_dist <= 0.0 {
         return None;
@@ -152,7 +160,7 @@ fn compute_perch_result_at<Q: CollisionQuery>(
         capsule,
         config,
         world,
-        water_walking_location,
+        water_walking,
     );
 
     if !out_perch_floor.is_walkable_floor() {
@@ -181,7 +189,7 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
     compute_floor_dist_at(
         capsule_location, line_distance, sweep_distance, out_floor_result, sweep_radius,
         downward_sweep_result, capsule, config, world,
-        config.allow_water_walking.then_some(capsule_location),
+        None,
     );
 }
 
@@ -196,7 +204,7 @@ fn compute_floor_dist_at<Q: CollisionQuery>(
     capsule: CapsuleShape,
     config: &MovementConfig,
     world: &Q,
-    water_walking_location: Option<Vec3>,
+    water_walking: Option<&WaterWalkingFloor>,
 ) {
     out_floor_result.clear();
 
@@ -224,18 +232,8 @@ fn compute_floor_dist_at<Q: CollisionQuery>(
         return;
     }
 
-    // UShooterCharacterMovement::FloorSweepTest (0x140bc20e0) first traces down
-    // one full capsule half-height from the unshrunk capsule's feet. A water
-    // hit replaces the sweep and retains the line trace's contact and time.
     let floor_sweep = |start, end, shape| {
-        if let Some(location) = water_walking_location {
-            let feet = location + Vec3::DOWN * pawn_half_height;
-            let end = feet + Vec3::DOWN * pawn_half_height;
-            if let Some(hit) = world.water_surface_line_trace(feet, end) {
-                return Some(hit);
-            }
-        }
-        world.sweep_capsule(start, end, shape)
+        shooter_floor_sweep_test(start, end, shape, config, world, water_walking)
     };
 
     // 1. Capsule sweep downward (plus `UShooterCharacterMovement::FloorSweepTest` water-walk trace).
@@ -359,6 +357,55 @@ fn compute_floor_dist_at<Q: CollisionQuery>(
     out_floor_result.floor_dist = sweep_distance;
 }
 
+struct WaterWalkingFloor {
+    capsule_location: Vec3,
+    capsule_down: Vec3,
+    hit_water: Cell<bool>,
+}
+
+/// UShooterCharacterMovement::FloorSweepTest (0x140bc20e0).
+fn shooter_floor_sweep_test(
+    start: Vec3,
+    end: Vec3,
+    shape: CapsuleShape,
+    config: &MovementConfig,
+    world: &impl CollisionQuery,
+    water_walking: Option<&WaterWalkingFloor>,
+) -> Option<HitResult> {
+    if let Some(water_walking) = water_walking {
+        let feet = water_walking.capsule_location + water_walking.capsule_down;
+        if let Some(hit) = world.water_surface_line_trace(feet, feet + water_walking.capsule_down)
+            && hit.blocking_hit
+            && hit.actor_kind == HitActorKind::WaterSurface
+        {
+            water_walking.hit_water.set(true);
+            return Some(hit);
+        }
+    }
+    floor_sweep_test(start, end, shape, config, world)
+}
+
+/// UCharacterMovementComponent::FloorSweepTest (0x1424d1d20).
+fn floor_sweep_test(
+    start: Vec3,
+    end: Vec3,
+    capsule: CapsuleShape,
+    config: &MovementConfig,
+    world: &impl CollisionQuery,
+) -> Option<HitResult> {
+    if !config.use_flat_base_for_floor_checks {
+        return world.sweep_capsule(start, end, capsule);
+    }
+
+    let half_width = capsule.radius * 0.707;
+    let half_extents = Vec3::new(half_width, half_width, capsule.half_height);
+    // Stock builds the quaternion using -sin(0.3926991) and cos(0.3926991).
+    let yaw = -0.3926991 * 2.0;
+    world.sweep_floor_box(start, end, half_extents, yaw)
+        .filter(|hit| hit.blocking_hit)
+        .or_else(|| world.sweep_floor_box(start, end, half_extents, 0.0))
+}
+
 /// Exact UE 4.5 `UCharacterMovementComponent::FindFloor` (`0x1424d1500`).
 #[allow(clippy::too_many_arguments)]
 pub fn find_floor<Q: CollisionQuery>(
@@ -371,6 +418,32 @@ pub fn find_floor<Q: CollisionQuery>(
     config: &MovementConfig,
     world: &Q,
 ) {
+    // A standalone floor query has a valid, upright owner capsule.
+    let water_walking = (config.allow_water_walking && mode == MovementMode::Walking).then(|| {
+        WaterWalkingFloor {
+            capsule_location,
+            capsule_down: Vec3::DOWN * capsule.half_height,
+            hit_water: Cell::new(false),
+        }
+    });
+    find_floor_at(
+        capsule_location, out_floor_result, zero_delta, downward_sweep_result,
+        capsule, mode, config, world, water_walking.as_ref(),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn find_floor_at<Q: CollisionQuery>(
+    capsule_location: Vec3,
+    out_floor_result: &mut FindFloorResult,
+    zero_delta: bool,
+    downward_sweep_result: Option<&HitResult>,
+    capsule: CapsuleShape,
+    mode: MovementMode,
+    config: &MovementConfig,
+    world: &Q,
+    water_walking: Option<&WaterWalkingFloor>,
+) {
     let height_check_adjust = if mode.is_moving_on_ground() {
         MAX_FLOOR_DIST + KINDA_SMALL_NUMBER
     } else {
@@ -380,8 +453,6 @@ pub fn find_floor<Q: CollisionQuery>(
     // Exact UE 4.5 `FindFloor` (`0x1424d1500` lines 7394-7405): `max(MAX_FLOOR_DIST, MaxStepHeight + HeightCheckAdjust)`.
     let floor_sweep_trace_dist = MAX_FLOOR_DIST.max(config.max_step_height + height_check_adjust);
     let floor_line_trace_dist = floor_sweep_trace_dist;
-    let water_walking_location = (config.allow_water_walking && mode == MovementMode::Walking)
-        .then_some(capsule_location);
 
     let mut need_to_validate_floor = true;
 
@@ -397,7 +468,7 @@ pub fn find_floor<Q: CollisionQuery>(
                 capsule,
                 config,
                 world,
-                water_walking_location,
+                water_walking,
             );
         } else {
             need_to_validate_floor = false;
@@ -423,7 +494,7 @@ pub fn find_floor<Q: CollisionQuery>(
                 capsule,
                 config,
                 world,
-                water_walking_location,
+                water_walking,
             ) {
                 let avg_floor_dist = AVG_FLOOR_DIST;
                 let move_up_dist = avg_floor_dist - out_floor_result.floor_dist;
@@ -441,6 +512,41 @@ pub fn find_floor<Q: CollisionQuery>(
                 out_floor_result.walkable_floor = false;
             }
         }
+    }
+}
+
+impl CharacterMovement {
+    pub(crate) fn query_walking_floor(
+        &mut self,
+        mut floor: FindFloorResult,
+        zero_delta: bool,
+        world: &impl CollisionQuery,
+    ) -> FindFloorResult {
+        // Owner CapsuleComponent (+0x518) is present for a standalone movement pawn.
+        // The byte at +0x180 is MovementMode.
+        let water_walking =
+            (self.config.allow_water_walking && self.movement_mode == MovementMode::Walking)
+                .then(|| WaterWalkingFloor {
+                    capsule_location: self.location,
+                    capsule_down: Vec3::DOWN * self.capsule.half_height,
+                    hit_water: Cell::new(false),
+                });
+        find_floor_at(
+            self.location,
+            &mut floor,
+            zero_delta,
+            None,
+            self.capsule,
+            self.movement_mode,
+            &self.config,
+            world,
+            water_walking.as_ref(),
+        );
+        if water_walking.is_some_and(|query| query.hit_water.get()) {
+            // AShooterGameState::NetworkTime is published from the world simulation clock.
+            self.last_water_walking_network_time = self.world_time_secs;
+        }
+        floor
     }
 }
 

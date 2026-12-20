@@ -20,6 +20,11 @@ pub trait CollisionQuery {
         capsule: CapsuleShape,
     ) -> Option<HitResult>;
 
+    /// Sweeps the flat base box used by FloorSweepTest (0x1424d1d20).
+    fn sweep_floor_box(&self, _start: Vec3, _end: Vec3, _half_extents: Vec3, _yaw: f32) -> Option<HitResult> {
+        None
+    }
+
     /// Casts a single segment line trace from `start` to `end`.
     fn line_trace(&self, start: Vec3, end: Vec3) -> Option<HitResult>;
 
@@ -107,8 +112,7 @@ pub trait CollisionQuery {
         self.water_volume_at(point, CapsuleShape::new(0.0, 0.0))
     }
 
-    /// Optional water-surface line trace used by `UShooterCharacterMovement::FloorSweepTest`
-    /// (`0x140bc20e0`) when `bAllowWaterWalking` is active.
+    /// Water-walking object trace. WaterSurface identifies an APhysicsVolume with bWaterVolume.
     fn water_surface_line_trace(&self, _start: Vec3, _end: Vec3) -> Option<HitResult> {
         None
     }

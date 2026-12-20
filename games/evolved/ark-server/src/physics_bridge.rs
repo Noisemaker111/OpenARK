@@ -506,6 +506,22 @@ impl CollisionQuery for PhysicsWorld {
             .and_then(|z| fallback_sweep_plane(start, end, capsule, z))
     }
 
+    fn sweep_floor_box(
+        &self,
+        start: MoveVec3,
+        end: MoveVec3,
+        half_extents: MoveVec3,
+        yaw: f32,
+    ) -> Option<MoveHitResult> {
+        let filter = PhysQueryFilter::by_channel(CollisionChannel::PlayerPawn);
+        self.scene
+            .sweep_box(
+                to_phys(start), to_phys(end), to_phys(half_extents),
+                PhysQuat::from_axis_angle(PhysVec3::Z, yaw), &filter,
+            )
+            .map(|hit| convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id)))
+    }
+
     fn line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
         if self.scene.body_count() > 0 {
             // ComputeFloorDist passes the updated component's collision channel.
