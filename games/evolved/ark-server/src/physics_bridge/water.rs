@@ -13,6 +13,10 @@ use ue_archive::Reader;
 pub(crate) struct WaterVolumes(Vec<(Aabb, WaterVolumeInfo)>);
 
 impl WaterVolumes {
+    pub(crate) fn contains(&self, volume_id: usize, point: Vec3) -> bool {
+        self.0.get(volume_id).is_some_and(|(bounds, _)| bounds.contains_point(point))
+    }
+
     // A movement query asks which volume contains the capsule centre.
     // IsSubmerged additionally applies its own immersion threshold.
     pub(crate) fn at(&self, point: Vec3) -> Option<WaterVolumeInfo> {
@@ -37,12 +41,16 @@ impl WaterVolumes {
                     let read = |field| find_prop(&pkg, &props, field)
                         .and_then(prop_f32)
                         .filter(|v| v.is_finite());
+                    let flag = |field| find_prop(&pkg, &props, field).and_then(prop_bool).unwrap_or(false);
                     let info = WaterVolumeInfo {
                         volume_id: boxes.len(),
                         surface_z: bounds.max.z,
                         fluid_friction: read("FluidFriction").unwrap_or(defaults.fluid_friction),
                         terminal_velocity: read("TerminalVelocity").unwrap_or(defaults.terminal_velocity),
                         priority: find_prop(&pkg, &props, "Priority").and_then(prop_i32).unwrap_or(defaults.priority),
+                        dynamic_water_volume: flag("bDynamicWaterVolume"),
+                        passthrough_immersion_depth: flag("bPassthroughImmersionDepth"),
+                        physics_on_contact: flag("bPhysicsOnContact"),
                     };
                     boxes.push((bounds, info));
                 }

@@ -1479,8 +1479,100 @@ impl CharacterMovement {
         in_water
     }
 
-    /// Exact UE 4.5 + ARK `UCharacterMovementComponent::PhysSwimming` (`0x1424c28a0`) +
-    /// `Swim` (`0x1424c4210`).
+    /// `UCharacterMovementComponent::Swim` (`0x1424c4210`).
+    fn swim<Q: CollisionQuery>(&mut self, delta: Vec3, world: &Q) -> (HitResult, f32) {
+        if !self.config.prevent_water_surface_hopping && delta.x == 0.0 && delta.y == 0.0 {
+            return (HitResult::default(), 0.0);
+        }
+
+        let old_location = self.location;
+        let old_base = self.movement_base;
+        let old_floor = self.current_floor;
+        let mut adjusted = delta;
+        if self.config.prevent_water_surface_hopping && adjusted.z > 0.0
+            && let Some(water) = world.water_volume_at(old_location, self.capsule)
+            && !water.passthrough_immersion_depth
+        {
+            let half_height = self.capsule.half_height;
+            let threshold = self.config.water_submerged_depth_threshold;
+            let mut start = old_location;
+            start.z += (threshold * half_height * 2.0 - half_height)
+                - self.config.prevent_water_hopping_plane_offset;
+            let end = start + adjusted;
+            let probe = end + Vec3::UP * (half_height * 0.2);
+            if !world.water_volume_contains(water.volume_id, probe) {
+                let distance_to_surface = water.surface_z - start.z;
+                if distance_to_surface > 0.0 && end.z > water.surface_z {
+                    let time = distance_to_surface / (end.z - start.z);
+                    let direction = delta.safe_normal(SMALL_NUMBER);
+                    let intersection = start + (end - start) * time - direction * 0.1;
+                    let remaining = delta.size() - (intersection - start).size();
+                    let along_surface = direction * remaining;
+                    adjusted = intersection + Vec3::new(along_surface.x, along_surface.y, 0.0) - start;
+                    if water.dynamic_water_volume {
+                        adjusted.z = 0.0;
+                    }
+                    self.prevent_water_hopping_last_time_at_surface = self.world_time_secs;
+                }
+                if distance_to_surface < 0.0 {
+                    if adjusted.z > 0.0 {
+                        adjusted.z = -adjusted.z;
+                    }
+                    if adjusted.z > -9.8 {
+                        adjusted.z = -9.8;
+                    }
+                    if water.dynamic_water_volume {
+                        adjusted.z = 0.0;
+                    }
+                    self.prevent_water_hopping_last_time_at_surface = self.world_time_secs;
+                }
+            }
+        }
+
+        let (mut hit, current_water) = self.safe_swim_move(adjusted, world);
+        if hit.blocking_hit {
+            self.events.push(MovementEvent::SweepHit { stage: "swim", hit });
+        }
+        let mut air_fraction = 0.0;
+        if current_water.is_none() {
+            if self.prevents_exiting_water() {
+                self.revert_walking_move(old_location, old_base, old_floor, true);
+                return (hit, 0.0);
+            }
+            let water_line = self.find_water_line(old_location, self.location, world);
+            let delta_length = delta.size();
+            if water_line != self.location && delta_length > KINDA_SMALL_NUMBER {
+                let return_delta = water_line - self.location;
+                air_fraction = return_delta.size() / delta_length;
+                if (self.location - old_location).dot(return_delta) > 0.0 {
+                    air_fraction = 0.0;
+                }
+                (hit, _) = self.safe_swim_move(return_delta, world);
+            }
+        }
+        (hit, air_fraction)
+    }
+
+    fn safe_swim_move<Q: CollisionQuery>(&mut self, delta: Vec3, world: &Q) -> (HitResult, Option<WaterVolumeInfo>) {
+        let previous = world.water_volume_at(self.location, self.capsule);
+        let hit = safe_move_updated_component(
+            &mut self.location,
+            self.capsule,
+            delta,
+            true,
+            &self.config,
+            self.bad_floor_penetration_count,
+            &mut self.events,
+            world,
+        ).hit;
+        let current = world.water_volume_at(self.location, self.capsule);
+        if previous.map(|volume| volume.volume_id) != current.map(|volume| volume.volume_id) {
+            self.physics_volume_changed(previous, current, world);
+        }
+        (hit, current)
+    }
+
+    /// `UCharacterMovementComponent::PhysSwimming` (`0x1424c28a0`).
     pub fn phys_swimming<Q: CollisionQuery>(
         &mut self,
         delta_time: f32,
@@ -1520,8 +1612,6 @@ impl CharacterMovement {
             remaining_time -= time_tick;
 
             let mut old_location = self.location;
-            let old_base = self.movement_base;
-            let old_floor = self.current_floor;
             let step_water = world.water_volume_at(old_location, self.capsule);
             let step_volume = step_water.unwrap_or_default();
             // Exact fluid friction (`0x1424c28a0`):
@@ -1574,105 +1664,10 @@ impl CharacterMovement {
                 }
             }
 
-            // Swim move (`UCharacterMovementComponent::Swim`, `0x1424c4210`).
             let delta = self.velocity * time_tick;
-            let mut adjusted = delta;
-
-            // ARK `bPreventWaterSurfaceHopping` (`0x1424c4210` lines 25862-25995).
-            if self.config.prevent_water_surface_hopping && adjusted.z > 0.0 && let Some(water) = step_water {
-                let half_h = self.capsule.half_height;
-                let sub_thresh = self.config.water_submerged_depth_threshold;
-                let start_plane_z = old_location.z
-                    + ((sub_thresh * half_h * 2.0 - half_h)
-                        - self.config.prevent_water_hopping_plane_offset);
-                let end_plane_z = start_plane_z + adjusted.z;
-                let probe = Vec3::new(
-                    old_location.x + adjusted.x,
-                    old_location.y + adjusted.y,
-                    end_plane_z + half_h * 0.2,
-                );
-                if world.is_point_in_water(probe).is_none() {
-                    let dist_below_surface = water.surface_z - start_plane_z;
-                    let no_hop = world.water_volume_no_surface_hop(old_location);
-                    if dist_below_surface > 0.0 && end_plane_z > water.surface_z {
-                        let start = Vec3::new(old_location.x, old_location.y, start_plane_z);
-                        let end = Vec3::new(probe.x, probe.y, end_plane_z);
-                        let t = dist_below_surface / (end.z - start.z);
-                        let dir = delta.safe_normal(SMALL_NUMBER);
-                        let hit_pt = start + (end - start) * t - dir * 0.1;
-                        let remaining = delta.size() - (hit_pt - start).size();
-                        let along_surface = Vec3::new(dir.x * remaining, dir.y * remaining, 0.0);
-                        adjusted = hit_pt + along_surface - start;
-                        if no_hop {
-                            adjusted.z = 0.0;
-                        }
-                        self.prevent_water_hopping_last_time_at_surface = self.world_time_secs;
-                    } else if dist_below_surface < 0.0 {
-                        adjusted.z = (-adjusted.z).min(-9.8);
-                        if no_hop {
-                            adjusted.z = 0.0;
-                        }
-                        self.prevent_water_hopping_last_time_at_surface = self.world_time_secs;
-                    }
-                }
-            }
-
-            let skip_swim_move = !self.config.prevent_water_surface_hopping && delta.x == 0.0 && delta.y == 0.0;
-            let mut hit = if skip_swim_move {
-                HitResult::default()
-            } else {
-                safe_move_updated_component(
-                    &mut self.location,
-                    self.capsule,
-                    adjusted,
-                    true,
-                    &self.config,
-                    self.bad_floor_penetration_count,
-                    &mut self.events,
-                    world,
-                ).hit
-            };
+            let (mut hit, air_fraction) = self.swim(delta, world);
+            let air_time = air_fraction * time_tick;
             self.last_swim_time = self.world_time_secs;
-            if hit.blocking_hit {
-                self.events.push(MovementEvent::SweepHit { stage: "swim", hit });
-            }
-
-            // Swim returns the fraction of the original delta spent out of the water.
-            let mut air_time = 0.0;
-            let prevent_exit = self.prevents_exiting_water();
-            let post_water = world.water_volume_at(self.location, self.capsule);
-            if step_water.map(|volume| volume.volume_id) != post_water.map(|volume| volume.volume_id) {
-                self.physics_volume_changed(step_water, post_water, world);
-            }
-            let post_in_water = post_water.is_some();
-            if !post_in_water && !skip_swim_move {
-                if prevent_exit {
-                    self.revert_move(old_location, old_base, old_floor);
-                    // Swim calls RevertMove with bFailMove set.
-                    self.just_teleported = false;
-                    self.velocity = Vec3::ZERO;
-                    self.acceleration = Vec3::ZERO;
-                } else {
-                    let waterline = self.find_water_line(old_location, self.location, world);
-                    let return_delta = waterline - self.location;
-                    let delta_length = delta.size();
-                    if waterline != self.location && delta_length > KINDA_SMALL_NUMBER {
-                        if (self.location - old_location).dot(return_delta) <= 0.0 {
-                            air_time = (return_delta.size() / delta_length) * time_tick;
-                        }
-                        hit = safe_move_updated_component(
-                            &mut self.location,
-                            self.capsule,
-                            return_delta,
-                            true,
-                            &self.config,
-                            self.bad_floor_penetration_count,
-                            &mut self.events,
-                            world,
-                        ).hit;
-                    }
-                }
-            }
 
             if self.movement_mode != MovementMode::Swimming {
                 self.start_new_physics(air_time, iterations, world);

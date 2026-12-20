@@ -137,9 +137,9 @@ pub trait CollisionQuery {
         None
     }
 
-    /// True if the water volume at `location` forbids vertical surface-hop Z delta (`0x4bc & 2`).
-    fn water_volume_no_surface_hop(&self, _location: Vec3) -> bool {
-        false
+    /// Tests the current volume's brush, independently of the priority of other volumes.
+    fn water_volume_contains(&self, volume_id: usize, point: Vec3) -> bool {
+        self.is_point_in_water(point).is_some_and(|water| water.volume_id == volume_id)
     }
 
     /// Optional `APhysicsVolume` walkable-floor Z override (`UCharacterMovementComponent::IsWalkable`).
@@ -185,7 +185,6 @@ pub struct AnalyticalWorld {
     pub water_regions: Vec<WaterRegion>,
     pub navmesh_z: Option<f32>,
     pub bases: Vec<(BaseId, BaseTransform)>,
-    pub water_no_surface_hop: bool,
     pub physics_volume_walkable_floor_z: Option<f32>,
 }
 
@@ -229,6 +228,7 @@ impl AnalyticalWorld {
                 fluid_friction,
                 terminal_velocity: 4000.0,
                 priority: 0,
+                ..WaterVolumeInfo::default()
             },
         });
         self
@@ -603,8 +603,12 @@ impl CollisionQuery for AnalyticalWorld {
         best
     }
 
-    fn water_volume_no_surface_hop(&self, _location: Vec3) -> bool {
-        self.water_no_surface_hop
+    fn water_volume_contains(&self, volume_id: usize, point: Vec3) -> bool {
+        self.water_regions.get(volume_id).is_some_and(|region| {
+            point.x >= region.min.x && point.x <= region.max.x
+                && point.y >= region.min.y && point.y <= region.max.y
+                && point.z >= region.min.z && point.z <= region.max.z
+        })
     }
 
     fn physics_volume_walkable_floor_z(&self, _location: Vec3) -> Option<f32> {

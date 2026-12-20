@@ -323,6 +323,9 @@ pub struct WaterVolumeInfo {
     pub terminal_velocity: f32,
     /// `APhysicsVolume::Priority`.
     pub priority: i32,
+    pub dynamic_water_volume: bool,
+    pub passthrough_immersion_depth: bool,
+    pub physics_on_contact: bool,
 }
 
 impl Default for WaterVolumeInfo {
@@ -333,6 +336,9 @@ impl Default for WaterVolumeInfo {
             fluid_friction: 0.3,
             terminal_velocity: 4000.0,
             priority: 0,
+            dynamic_water_volume: false,
+            passthrough_immersion_depth: false,
+            physics_on_contact: false,
         }
     }
 }

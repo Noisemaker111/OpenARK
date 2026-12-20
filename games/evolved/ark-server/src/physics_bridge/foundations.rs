@@ -314,6 +314,10 @@ impl CollisionQuery for MovementScene<'_> {
         self.map.water_volume_at(location, capsule)
     }
 
+    fn water_volume_contains(&self, volume_id: usize, point: MoveVec3) -> bool {
+        self.map.water_volume_contains(volume_id, point)
+    }
+
     fn project_to_navmesh(&self, location: MoveVec3, max_up: f32, max_down: f32) -> Option<MoveVec3> {
         self.map.project_to_navmesh(location, max_up, max_down)
     }

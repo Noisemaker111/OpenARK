@@ -596,6 +596,10 @@ impl CollisionQuery for PhysicsWorld {
         self.water.at(to_phys(location))
     }
 
+    fn water_volume_contains(&self, volume_id: usize, point: MoveVec3) -> bool {
+        self.water.contains(volume_id, to_phys(point))
+    }
+
     fn project_to_navmesh(&self, location: MoveVec3, max_up: f32, max_down: f32) -> Option<MoveVec3> {
         if self.navmesh.tiles.is_empty() {
             return self
