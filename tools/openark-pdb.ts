@@ -22,6 +22,7 @@ import { gunzipSync } from "node:zlib";
 import { mainCheckout, resolveArkDir, resolvePdbscanPath } from "../ark-render/tools/lib/env.ts";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
 import { printSource } from "./decompile.ts";
+import { engineRepo } from "./map.ts";
 import { commandError, flag, wantsJson } from "./openark-shared.ts";
 
 export const PDB_TARGETS = ["client", "server", "payload", "server-linux"] as const;
@@ -52,8 +53,8 @@ export const LINUX_VERBS: Record<string, { what: string; example: string }> = {
 
 export const PDB_USAGE = [
   "openark pdb <client|server|payload> <verb> <arg...> [--out <file>]",
+  "  src      START HERE to learn what stock does: a whole function as readable pseudo-C (Ghidra decompile, <1 s)\n           e.g. openark pdb server src UCharacterMovementComponent::ServerMoveHandleClientError",
   ...Object.entries(PDB_VERBS).map(([v, m]) => `  ${v.padEnd(8)} ${m.what}\n           e.g. ${m.example}`),
-  "  src      a function's pseudo-C from the Ghidra decompile in the private engine repo (openark decompile gen)\n           e.g. openark pdb server src UNetDriver::TickFlush",
   "  other    any pdbscan command passes through (cg, field, summary, ini, enum, linux, sdk, ...)",
   "openark pdb server-linux <verb> <arg...>   the Linux server (addresses and offsets differ from `server`)",
   ...Object.entries(LINUX_VERBS).map(([v, m]) => `  ${v.padEnd(8)} ${m.what}\n           e.g. ${m.example}`),
@@ -306,6 +307,20 @@ async function runLinux(args: string[], json: boolean): Promise<number> {
 
 // ---------------------------------------------------------------------------------------------
 
+/** Agents paged one function's disassembly through 19 address-range filters while the whole
+ *  function sat in the decompile as pseudo-C. Point at it whenever a named function has one. */
+export function decompiledHint(target: "client" | "server", name: string, engine = engineRepo()): string | undefined {
+  if (!name || /^(0x)?[0-9a-f]+$/i.test(name)) return;
+  const index = path.join(engine, "decompile", target, "index.tsv");
+  if (!existsSync(index)) return;
+  const text = readFileSync(index, "utf8");
+  const at = text.startsWith(name + "\t") ? 0 : text.indexOf("\n" + name + "\t");
+  if (at < 0) return;
+  const lines = Number(text.slice(at, text.indexOf("\n", at + 1)).trim().split("\t")[4]);
+  return `# readable pseudo-C (${Number.isFinite(lines) ? lines + " lines" : "whole function"}): openark pdb ${target} src ${name}` +
+    " -- read that first; use disasm only for exact offsets or bytes";
+}
+
 export async function cmdPdb(args: string[]): Promise<number> {
   const json = wantsJson(args);
   const [target, ...rest] = args.filter((a) => a !== "--json");
@@ -328,6 +343,10 @@ export async function cmdPdb(args: string[]): Promise<number> {
   const plan = planPdb(target as WinTarget, parsed.args);
   if (plan.problem) return commandError(`pdb ${target}: ${plan.problem}`, json, 1);
   console.log(pdbHeader(target as PdbTarget, plan.pdb));
+  if (parsed.args[0] === "disasm" && target !== "payload") {
+    const hint = decompiledHint(target as "client" | "server", parsed.args[1] ?? "");
+    if (hint) console.log(hint);
+  }
   const r = spawnSync(plan.argv[0]!, plan.argv.slice(1), {
     cwd: REPO,
     env: { ...process.env, ...plan.env },
