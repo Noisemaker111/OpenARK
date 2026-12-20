@@ -10,8 +10,6 @@
 //! - `UStaticMeshComponent` & `U(Hierarchical)InstancedStaticMeshComponent`: mesh asset ref,
 //!   `BodyInstance` collision profile, component transform, and `PerInstanceSMData` (80 B/instance)
 
-use std::collections::HashMap;
-
 use ark_package::props::{Prop, Props, Tag, Value};
 use ark_package::{Export, Package, PackageIndex};
 use ue_archive::Reader;
@@ -152,32 +150,10 @@ pub fn extract_package_collision(pkg_bytes: &[u8]) -> Result<PackageCollision, S
         }
     }
 
-    // Pre-scan owning components' explicit BodyInstance profiles. Level packages embed
-    // one BodySetup per BrushComponent (volumes, BSP): in stock UE4 the *component's*
-    // FBodyInstance governs the created physics state, not UBodySetup::DefaultInstance.
-    // A BodyInstance carrying only e.g. PhysMaterialOverride has no explicit profile and
-    // falls through to the class rules in `decode_body_setup`.
-    let mut component_filters: HashMap<PackageIndex, CollisionFilter> = HashMap::new();
-    for (idx, exp) in pkg.exports.iter().enumerate() {
-        let cls = pkg.class_of(exp);
-        if !cls.ends_with("Component") {
-            continue;
-        }
-        if let Ok(data) = pkg.export_data(pkg_bytes, exp)
-            && let Ok(body) = pkg.read_body(data, exp.class, exp.object_flags)
-            && let Some(props) = &body.props
-            && let Some(bi) = find_struct_prop(&pkg, props, "BodyInstance")
-            && body_instance_is_explicit(&pkg, bi)
-        {
-            let f = parse_body_instance_filter(&pkg, bi, CollisionFilter::block_all());
-            component_filters.insert(idx as PackageIndex + 1, f);
-        }
-    }
-
     for exp in &pkg.exports {
         let cls = pkg.class_of(exp);
         match cls.as_str() {
-            "BodySetup" => match decode_body_setup(&pkg, pkg_bytes, exp, &component_filters) {
+            "BodySetup" => match decode_body_setup(&pkg, pkg_bytes, exp) {
                 Ok(bs) => out.body_setups.push(bs),
                 Err(e) => out.warnings.push(format!("BodySetup {}: {e}", pkg.name(exp.object_name))),
             },
@@ -229,7 +205,6 @@ fn decode_body_setup(
     pkg: &Package,
     pkg_bytes: &[u8],
     exp: &Export,
-    component_filters: &HashMap<PackageIndex, CollisionFilter>,
 ) -> Result<ExtractedBodySetup, String> {
     let data = pkg.export_data(pkg_bytes, exp)?;
     let body = pkg.read_body(data, exp.class, exp.object_flags)?;
@@ -261,17 +236,23 @@ fn decode_body_setup(
         }
     }
 
-    // UE4 creates the physics state from the owning component's FBodyInstance when
-    // the component carries an explicit profile; that overrides DefaultInstance.
-    if let Some(f) = component_filters.get(&exp.outer) {
-        default_filter = *f;
-    } else if is_volume_brush_component(pkg, exp) {
-        // AVolume-family brush volumes (spawn/biome/water/post-process zones) are
-        // QueryOnly overlap volumes in stock: their BrushComponent carries no
-        // explicit profile (absent, or PhysMaterialOverride only), so the cooked
-        // brush solid must overlap, never block pawn sweeps. ABlockingVolume and
-        // explicit component profiles above keep their blocking semantics.
-        default_filter = CollisionFilter::from_profile_name("OverlapAll");
+    // Only decode the component that owns this setup. Parsing every component
+    // in a map a second time is particularly expensive for instanced foliage.
+    if let Some(comp) = export_by_index(pkg, exp.outer)
+        && pkg.class_of(comp).ends_with("Component")
+    {
+        // UE4 builds the physics state from the component's FBodyInstance.
+        // A lone material override still inherits the actor's collision profile.
+        if is_volume_brush_component(pkg, comp) {
+            default_filter = CollisionFilter::from_profile_name("OverlapAll");
+        }
+        if let Ok(data) = pkg.export_data(pkg_bytes, comp)
+            && let Ok(body) = pkg.read_body(data, comp.class, comp.object_flags)
+            && let Some(props) = &body.props
+            && let Some(bi) = find_struct_prop(pkg, props, "BodyInstance")
+        {
+            default_filter = parse_body_instance_filter(pkg, bi, default_filter);
+        }
     }
 
     // Native UBodySetup::Serialize tail (verified against ShooterGameServer.pdb 0x029403a0):
@@ -746,28 +727,9 @@ fn parse_agg_geom(pkg: &Package, ag: &Props) -> AggregateGeom {
     out
 }
 
-/// True when an `FBodyInstance` struct carries any explicit collision field.
-/// A lone `PhysMaterialOverride` (the stock serialization for volume brush
-/// components) is not a profile and must not override class defaults.
-fn body_instance_is_explicit(pkg: &Package, bi: &Props) -> bool {
-    bi.props.iter().any(|p| {
-        matches!(
-            pkg.name(p.name).as_str(),
-            "CollisionProfileName" | "CollisionEnabled" | "ObjectType" | "CollisionResponses"
-        )
-    })
-}
-
-/// True when BodySetup export `exp` belongs to the `BrushComponent` of a volume actor:
-/// the owning component's class is exactly `BrushComponent`, and the actor's class name
-/// (Blueprint names carry a trailing `_C`) ends in `Volume` without being a
-/// `BlockingVolume`. Verified on TheIsland sublevels: every giant brush-solid setup
-/// enclosing walkable ground belongs to such an actor (BiomeZoneVolume,
-/// NPCZoneVolume, PhysicsVolume, PostProcessVolume, ...), none to a BSP `Brush`.
-fn is_volume_brush_component(pkg: &Package, exp: &Export) -> bool {
-    let Some(comp) = export_by_index(pkg, exp.outer) else {
-        return false;
-    };
+/// Stock spawn, water and post-processing volume brushes overlap by
+/// default. Keep actual blocking volumes and BSP geometry solid.
+fn is_volume_brush_component(pkg: &Package, comp: &Export) -> bool {
     if pkg.class_of(comp) != "BrushComponent" {
         return false;
     }

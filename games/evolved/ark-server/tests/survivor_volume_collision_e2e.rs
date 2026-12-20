@@ -16,10 +16,9 @@
 //! Private-optional (real game content required):
 //! ```text
 //! OPENARK_SURVIVOR_CONTENT_DIR=<SeekFreeContent/Maps/TheIslandSubMaps> \
-//! OPENARK_SURVIVOR_PHYSICS_CACHE=<pinned physnav .bin> \
+//! OPENARK_SURVIVOR_PHYSICS_CACHE=<rebuilt physnav .bin> \
 //!   cargo test --test survivor_volume_collision_e2e -- --ignored --nocapture
 //! ```
-//! `OPENARK_SURVIVOR_CONTENT_DIR` defaults to this PC's Tiny streaming content.
 
 use std::path::PathBuf;
 
@@ -30,11 +29,7 @@ use ark_physics::scene::StaticSceneBuilder;
 use ark_physics::{CollisionFilter, extract_package_collision};
 
 fn content_dir() -> PathBuf {
-    std::env::var_os("OPENARK_SURVIVOR_CONTENT_DIR").map(PathBuf::from).unwrap_or_else(|| {
-        PathBuf::from(
-            r"C:\Program Files (x86)\Steam\steamapps\common\ARK (Stream)\ShooterGame\seekfreecontent\Maps\TheIslandSubMaps",
-        )
-    })
+    PathBuf::from(std::env::var_os("OPENARK_SURVIVOR_CONTENT_DIR").expect("set OPENARK_SURVIVOR_CONTENT_DIR"))
 }
 
 /// Survivor capsule from the pinned recordings: radius 45, half-height 86
@@ -184,12 +179,17 @@ fn explicit_component_profile_still_governs() {
 #[test]
 #[ignore = "private cache: set OPENARK_SURVIVOR_PHYSICS_CACHE and run with --ignored"]
 fn heightfield_surface_sits_under_recorded_survivor() {
-    let Some(path) = std::env::var_os("OPENARK_SURVIVOR_PHYSICS_CACHE").map(PathBuf::from) else {
-        eprintln!("OPENARK_SURVIVOR_PHYSICS_CACHE not set; skipping cache ground check");
-        return;
-    };
+    let path = PathBuf::from(std::env::var_os("OPENARK_SURVIVOR_PHYSICS_CACHE").expect("set OPENARK_SURVIVOR_PHYSICS_CACHE"));
     let world = ark_server::physics_bridge::load_replay_physics(&path).expect("load pinned cache");
     let scene = &world.scene;
+    let pawn = QueryFilter::by_channel(CollisionChannel::PlayerPawn);
+    assert!(scene.sweep_capsule(
+        CENTER, CENTER + Vec3::new(20.0, 0.0, 0.0), RADIUS, SEG_HALF, Quat::IDENTITY, &pawn,
+    ).is_none(), "spawn must be clear for the first step");
+    let floor = scene.sweep_capsule(
+        CENTER, CENTER - Vec3::new(0.0, 0.0, 20.0), RADIUS, SEG_HALF, Quat::IDENTITY, &pawn,
+    ).expect("pawn must still collide with ground");
+    assert!(!floor.start_penetrating);
     let filter = QueryFilter::by_channel(CollisionChannel::GroundTrace);
     let hit = scene
         .line_trace_single(CENTER + Vec3::new(0.0, 0.0, 100.0), CENTER - Vec3::new(0.0, 0.0, 500.0), &filter)

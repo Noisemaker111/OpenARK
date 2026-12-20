@@ -554,6 +554,10 @@ pub fn physnav_cache_fingerprint(
     let mut h = Fnv1a::new();
     h.feed(PHYSNAV_CACHE_MAGIC);
     h.feed_u64(u64::from(PHYSNAV_CACHE_VERSION));
+    // New builds must re-extract the owning component's collision profile.
+    // The disk format is unchanged so archived pre-fix evidence can still
+    // be replayed explicitly against the exact pinned cache.
+    h.feed(b"brush-component-filter-v2");
     h.feed(map_name.to_ascii_lowercase().as_bytes());
     h.feed(&[0]);
     match max_submaps {
