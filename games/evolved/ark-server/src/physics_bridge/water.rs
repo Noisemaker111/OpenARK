@@ -38,6 +38,7 @@ impl WaterVolumes {
                         .and_then(prop_f32)
                         .filter(|v| v.is_finite());
                     let info = WaterVolumeInfo {
+                        volume_id: boxes.len(),
                         surface_z: bounds.max.z,
                         fluid_friction: read("FluidFriction").unwrap_or(defaults.fluid_friction),
                         terminal_velocity: read("TerminalVelocity").unwrap_or(defaults.terminal_velocity),
