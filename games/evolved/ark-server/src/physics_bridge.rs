@@ -13,7 +13,7 @@ use ark_mods_runtime::vfs::{VirtualFs, VfsSource};
 use ark_movement::collision::CollisionQuery;
 use ark_movement::math::Vec3 as MoveVec3;
 use ark_movement::types::{
-    CapsuleShape, HitActorKind, HitResult as MoveHitResult, WalkableSlopeBehavior, WaterVolumeInfo,
+    CapsuleShape, HitActorKind, HitComponentId, HitResult as MoveHitResult, WalkableSlopeBehavior, WaterVolumeInfo,
 };
 use ark_package::Package;
 use ark_package::props::Value as PkgValue;
@@ -419,6 +419,7 @@ fn convert_hit(
         penetration_depth: h.penetration_depth,
         actor_kind: HitActorKind::WorldStatic,
         base_id: None,
+        component_id: Some(HitComponentId::MapBody(h.body_index)),
         walkable_slope,
         can_character_step_up: true,
     }
@@ -447,6 +448,7 @@ fn fallback_sweep_plane(
             penetration_depth: floor_z - bottom0,
             actor_kind: HitActorKind::WorldStatic,
             base_id: None,
+            component_id: None,
             walkable_slope: WalkableSlopeBehavior::Default,
             can_character_step_up: true,
         });
@@ -472,6 +474,7 @@ fn fallback_sweep_plane(
         penetration_depth: 0.0,
         actor_kind: HitActorKind::WorldStatic,
         base_id: None,
+        component_id: None,
         walkable_slope: WalkableSlopeBehavior::Default,
         can_character_step_up: true,
     })
@@ -534,6 +537,7 @@ impl CollisionQuery for PhysicsWorld {
                     penetration_depth: 0.0,
                     actor_kind: HitActorKind::WorldStatic,
                     base_id: None,
+                    component_id: None,
                     walkable_slope: WalkableSlopeBehavior::Default,
                     can_character_step_up: true,
                 });

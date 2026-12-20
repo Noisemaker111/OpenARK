@@ -21,7 +21,7 @@ use crate::math::{
     VERTICAL_SLOPE_NORMAL_Z, Vec3,
 };
 use crate::slide::{
-    compute_slide_vector, get_penetration_adjustment, handle_slope_boosting, resolve_penetration,
+    apply_impact_physics_forces, compute_slide_vector, get_penetration_adjustment, handle_slope_boosting, resolve_penetration,
     safe_move_updated_component, slide_along_surface, two_wall_adjust,
 };
 use crate::types::{
@@ -886,6 +886,10 @@ impl CharacterMovement {
                     }
                 }
 
+                self.handle_impact(&hit, world);
+                if self.movement_mode != MovementMode::Falling {
+                    return;
+                }
                 let old_hit_normal = hit.normal;
                 let old_impact_normal = hit.impact_normal;
                 let mut delta = compute_slide_vector(
@@ -911,6 +915,10 @@ impl CharacterMovement {
                             return;
                         }
 
+                        self.handle_impact(&hit, world);
+                        if self.movement_mode != MovementMode::Falling {
+                            return;
+                        }
                         let first_slide_delta = delta;
                         two_wall_adjust(
                             &mut delta,
@@ -984,6 +992,34 @@ impl CharacterMovement {
     /// CharacterMovement represents the attached owner and updated component.
     fn is_swimming(&self) -> bool {
         self.movement_mode == MovementMode::Swimming
+    }
+
+    /// `UShooterCharacterMovement::HandleImpact` (`0x140bb8710`).
+    fn handle_impact<Q: CollisionQuery>(&mut self, hit: &HitResult, world: &Q) {
+        // The offline survivor has no dino AI controller.
+        self.character_movement_handle_impact(hit, world);
+    }
+
+    /// `UCharacterMovementComponent::HandleImpact` (`0x1424d2fb0`).
+    fn character_movement_handle_impact<Q: CollisionQuery>(&mut self, hit: &HitResult, world: &Q) {
+        // The survivor's MoveBlocked callback folds to the empty function at 0x1401bcbb0.
+        if hit.actor_kind == HitActorKind::Character {
+            self.notify_bumped_pawn();
+        }
+        if self.config.enable_physics_interaction {
+            let mut impact_acceleration = self.acceleration;
+            if self.movement_mode == MovementMode::Falling {
+                impact_acceleration.z += self.config.gravity_z();
+            }
+            apply_impact_physics_forces(
+                hit, impact_acceleration, self.velocity, self.get_max_speed(), &self.config, world,
+            );
+        }
+    }
+
+    /// `UCharacterMovementComponent::NotifyBumpedPawn` (`0x1424bf770`).
+    fn notify_bumped_pawn(&mut self) {
+        self.avoidance_lock_timer = 0.0;
     }
 
     /// UCharacterMovementComponent::ShouldCheckForValidLandingSpot (0x024d20c0).

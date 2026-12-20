@@ -4,7 +4,7 @@
 
 use crate::math::{KINDA_SMALL_NUMBER, SMALL_NUMBER, Vec3};
 use crate::types::{
-    BaseId, BaseTransform, CapsuleShape, HitActorKind, HitResult, WalkableSlopeBehavior,
+    BaseId, BaseTransform, CapsuleShape, HitActorKind, HitComponentId, HitResult, ImpactBody, WalkableSlopeBehavior,
     WaterVolumeInfo,
 };
 
@@ -26,6 +26,12 @@ pub trait CollisionQuery {
     fn penetration_line_trace(&self, start: Vec3, end: Vec3) -> Option<HitResult> {
         self.line_trace(start, end)
     }
+
+    fn impact_body(&self, _hit: &HitResult) -> Option<ImpactBody> {
+        None
+    }
+
+    fn apply_impact_force(&self, _hit: &HitResult, _force: Vec3, _point: Vec3, _impulse: bool) {}
 
     /// Returns `true` if `capsule` centered at `location` overlaps blocking geometry.
     fn overlap_capsule(&self, location: Vec3, capsule: CapsuleShape) -> bool;
@@ -195,6 +201,7 @@ fn sweep_capsule_plane(
             penetration_depth: -d0,
             actor_kind,
             base_id: None,
+            component_id: None,
             walkable_slope,
             can_character_step_up: can_step_up,
         });
@@ -225,6 +232,7 @@ fn sweep_capsule_plane(
         penetration_depth: 0.0,
         actor_kind,
         base_id: None,
+        component_id: None,
         walkable_slope,
         can_character_step_up: can_step_up,
     })
@@ -281,6 +289,7 @@ fn sweep_capsule_aabb(
             penetration_depth: depth,
             actor_kind,
             base_id,
+            component_id: base_id.map(HitComponentId::AnalyticalBase),
             walkable_slope,
             can_character_step_up: can_step_up,
         });
@@ -378,6 +387,7 @@ fn sweep_capsule_aabb(
         penetration_depth: 0.0,
         actor_kind,
         base_id,
+        component_id: base_id.map(HitComponentId::AnalyticalBase),
         walkable_slope,
         can_character_step_up: can_step_up,
     })
@@ -504,6 +514,7 @@ impl CollisionQuery for AnalyticalWorld {
                         penetration_depth: 0.0,
                         actor_kind: HitActorKind::WaterSurface,
                         base_id: None,
+                        component_id: None,
                         walkable_slope: WalkableSlopeBehavior::Default,
                         can_character_step_up: true,
                     };
