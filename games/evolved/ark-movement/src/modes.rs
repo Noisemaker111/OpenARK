@@ -1034,33 +1034,38 @@ impl CharacterMovement {
         iterations: i32,
         world: &Q,
     ) {
-        self.last_landed_time = self.world_time_secs;
         let impact_vel_z = self.velocity.z;
         self.events.push(MovementEvent::Landed {
             hit: *hit,
             impact_velocity_z: impact_vel_z,
         });
 
+        if self.movement_mode != MovementMode::Falling {
+            self.start_new_physics(remaining_time, iterations, world);
+            return;
+        }
+        self.last_landed_time = self.world_time_secs;
+
         // SetPostLandedPhysics (`0x1424cd160`).
         if self.check_enter_water(world) {
             self.set_movement_mode(self.config.default_water_movement_mode, 0);
         } else {
-            self.set_movement_mode(self.config.default_land_movement_mode, 0);
+            self.set_movement_mode(MovementMode::Walking, 0);
         }
 
         if self.movement_mode.is_moving_on_ground() {
-            let mut floor = FindFloorResult::default();
+            // OnMovementModeChanged (0x1424b4030) finds the new walking floor
+            // without using the landing hit as a downward sweep.
             find_floor(
                 self.location,
-                &mut floor,
+                &mut self.current_floor,
                 false,
-                Some(hit),
+                None,
                 self.capsule,
                 self.movement_mode,
                 &self.config,
                 world,
             );
-            self.current_floor = floor;
             if self.current_floor.is_walkable_floor() {
                 self.bad_floor_penetration_count = 0;
                 self.movement_base = self.current_floor.hit_result.base_id;

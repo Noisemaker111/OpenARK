@@ -11,7 +11,7 @@
 
 use crate::collision::CollisionQuery;
 use crate::config::MovementConfig;
-use crate::floor::{find_floor, maintain_horizontal_ground_velocity};
+use crate::floor::maintain_horizontal_ground_velocity;
 use crate::math::{KINDA_SMALL_NUMBER, MIN_TICK_TIME, Rotator, SMALL_NUMBER, Vec3};
 use crate::types::{
     BaseId, CUSTOM_MOVE_LADDER, CapsuleShape, CompressedFlags, FindFloorResult, MovementEvent,
@@ -482,25 +482,6 @@ impl CharacterMovement {
         // Process jump input before physics.
         if self.pressed_jump {
             self.do_jump();
-        }
-
-        // Ensure floor is initialized if starting a walking tick without a floor result.
-        if self.movement_mode == MovementMode::Walking && !self.current_floor.blocking_hit {
-            let mut floor = FindFloorResult::default();
-            find_floor(
-                self.location,
-                &mut floor,
-                false,
-                None,
-                self.capsule,
-                self.movement_mode,
-                &self.config,
-                world,
-            );
-            self.current_floor = floor;
-            if !self.current_floor.is_walkable_floor() && !self.current_floor.hit_result.start_penetrating {
-                self.set_movement_mode(MovementMode::Falling, 0);
-            }
         }
 
         // Apply forces & pending launch.
