@@ -1354,7 +1354,14 @@ fn water_walking_water_base_only_and_check_water_jump() {
         assert_eq!(crossing.velocity.z > 400., should_jump, "pitch {pitch}");
     }
     swimmer.velocity = Vec3::new(150.0, 50.0, 10.0);
-    swimmer.do_water_jump(true, &world);
+    // UShooterCharacterMovement::DoWaterJump (0x140bb8310) fires OnJumped
+    // for a volume-change jump and applies velocity only with bit zero set.
+    let original_velocity = swimmer.velocity;
+    swimmer.do_water_jump(Vec3::FORWARD, 0, &world);
+    assert_eq!(swimmer.velocity, original_velocity);
+    assert_eq!(swimmer.movement_mode, MovementMode::Swimming);
+    assert!(swimmer.events.contains(&MovementEvent::WaterJumped));
+    swimmer.do_water_jump(Vec3::FORWARD, 3, &world);
     assert_eq!(swimmer.movement_mode, MovementMode::Falling);
     assert_eq!(swimmer.velocity.x, 0.0);
     assert_eq!(swimmer.velocity.y, 0.0);
