@@ -444,6 +444,21 @@ impl BootedServer {
         let crate_vol_count = cooked_crate_vols.len();
         let npc_zone_count = cooked_npc_zones.len();
         gameplay.init_cooked_world_spawners(&world, cooked_crate_vols, cooked_npc_zones);
+        let map_package = launch.ue_map_path();
+        if let Some(entry) = mod_runtime.vfs.resolve(&format!("{map_package}.umap")) {
+            let day_cycle = match &entry.source {
+                VfsSource::Disk(path) => std::fs::File::open(path).ok().and_then(|mut file| {
+                    ark_package::level::day_cycle_track(&mut file, &map_package)
+                }),
+                VfsSource::Memory(bytes) => ark_package::level::day_cycle_track(
+                    &mut std::io::Cursor::new(bytes.as_ref()),
+                    &map_package,
+                ),
+            };
+            if let Some(track) = day_cycle {
+                gameplay.load_day_cycle_track(track, &world, &map_package, source_save_path.is_some());
+            }
+        }
         for (cls, &cnt) in &hydration.unhandled_classes {
             diag.record_unhandled(
                 UnhandledKind::Class,
@@ -784,6 +799,25 @@ impl BootedServer {
             }
         };
 
+        // The package advertised in NMT_Welcome is the persistent level the client loaded.
+        if let Some(entry) = mod_runtime.vfs.resolve(&format!("{map_package}.umap")) {
+            let cooked = match &entry.source {
+                VfsSource::Disk(path) => std::fs::File::open(path).ok().and_then(|mut file| {
+                    ark_package::level::world_settings_export(&mut file, &map_package)
+                }),
+                VfsSource::Memory(bytes) => ark_package::level::world_settings_export(
+                    &mut std::io::Cursor::new(bytes.as_ref()), &map_package,
+                ),
+            };
+            if let Some(cooked) = cooked
+                && let Some(guid) = network.udp.net.bind_placed_world_settings(
+                    network.world_singletons.world_settings, &cooked,
+                )
+            {
+                network.world_singletons.world_settings = guid;
+            }
+        }
+
         // Explicit Steam-auth wiring: the launch flag alone decides (never
         // BattlEye). `--steam-auth` (default) arms the fail-closed ticket
         // gate backed by the Steam master handle started above when present;
@@ -842,10 +876,15 @@ impl BootedServer {
                     content, &launch.map_name, &saved_foliage, &mut umap_foliage_bindings,
                 );
             }
-            let resolved_foliage = crate::foliage_visibility::resolve_foliage_visibility_actors(
+            let mut resolved_foliage = crate::foliage_visibility::resolve_foliage_visibility_actors(
                 &saved_foliage,
                 &umap_foliage_bindings,
             );
+            if let Some(content) = &launch.content_dir {
+                crate::foliage_visibility::extend_empty_level_foliage(
+                    content, &launch.map_name, &world, &mut resolved_foliage,
+                );
+            }
             network.set_foliage_visibility_actors(resolved_foliage);
         }
         network.update_game_state(

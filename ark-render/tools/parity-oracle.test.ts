@@ -376,11 +376,23 @@ describe("time-matched ABA gate", () => {
   const a0 = animateRegion(a, 8, 8, 40, 24, 0);
   const a2 = withNoise(a0, 31, 2);
 
+  test("a persistent regression cannot set its own acceptable noise level", () => {
+    const b = paintRect(a0, 100, 60, 4, 4, [255, 0, 255]);
+    const b10 = paintRect(a10, 100, 60, 4, 4, [255, 0, 255]);
+    const res = evaluateAbaParity(
+      { stockBaseline: img(a2), stockA: img(a0), stockA10: img(a10), patchedB: img(b), patchedB10: img(b10), stockA2: img(b) },
+      parseLayer2Traps(""),
+    );
+    expect(res.patchedVsStockAfter?.pass).toBe(true);
+    expect(res.stockVsPatched?.pass).toBe(false);
+    expect(res.verdict.pass).toBe(false);
+  });
+
   test("healthy patched arm between two stock arms passes", () => {
     const b = withNoise(a0, 41, 2);
     const b10 = animateRegion(withNoise(a, 41, 2), 8, 8, 40, 24, 1.2);
     const res = evaluateAbaParity(
-      { stockA: img(a0), stockA10: img(a10), patchedB: img(b), patchedB10: img(b10), stockA2: img(a2) },
+      { stockBaseline: img(a0), stockA: img(a0), stockA10: img(a10), patchedB: img(b), patchedB10: img(b10), stockA2: img(a2) },
       parseLayer2Traps(""),
     );
     expect(res.verdict.failures).toEqual([]);
@@ -390,14 +402,14 @@ describe("time-matched ABA gate", () => {
   test("halo in the patched arm fails; missing frames or trap log fail instead of passing", () => {
     const b = paintRect(withNoise(a0, 41, 2), 100, 60, 4, 4, [255, 0, 255]);
     const res = evaluateAbaParity(
-      { stockA: img(a0), stockA10: img(a10), patchedB: img(b), patchedB10: img(b), stockA2: img(a2) },
+      { stockBaseline: img(a0), stockA: img(a0), stockA10: img(a10), patchedB: img(b), patchedB10: img(b), stockA2: img(a2) },
       parseLayer2Traps(""),
     );
     expect(res.verdict.pass).toBe(false);
     expect(res.verdict.failures.some((f) => f.startsWith("tile-diff"))).toBe(true);
 
-    const empty = evaluateAbaParity({ stockA: null, stockA10: null, patchedB: null, patchedB10: null, stockA2: null }, null);
+    const empty = evaluateAbaParity({ stockBaseline: null, stockA: null, stockA10: null, patchedB: null, patchedB10: null, stockA2: null }, null);
     expect(empty.verdict.pass).toBe(false);
-    expect(empty.verdict.failures.length).toBe(3);
+    expect(empty.verdict.failures).toContain("Missing independent stockBaseline before the patched arm");
   });
 });

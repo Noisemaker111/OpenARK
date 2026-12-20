@@ -47,6 +47,7 @@ use std::rc::Rc;
 
 use crate::physics_bridge::PhysicsWorld;
 
+mod day_cycle;
 mod friendly;
 mod saved_weapon;
 
@@ -621,7 +622,12 @@ impl LivePlayer {
         if direction == TransferDirection::Withdraw {
             for item in &change.added {
                 if let Some(index) = self.default_slot_classes.iter().enumerate().find_map(|(i, class)| {
-                    (class.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(&item.class_name))
+                    // Preserve the full saved reference for replication. The
+                    // inventory stores only the generated class's leaf name.
+                    (class.as_deref().is_some_and(|name| {
+                        let leaf = crate::net_bridge::parse_blueprint_ref(name).map_or(name, |(_, cls)| cls);
+                        leaf.eq_ignore_ascii_case(&item.class_name)
+                    })
                         && (!item.is_engram || self.default_slot_engrams[i] != 0)
                         && !self.hotbar_slots.values().any(|&slot| slot as usize == i))
                         .then_some(i as u8)
@@ -1030,7 +1036,7 @@ pub struct GameplayWorld {
     pub viewer_scan_accum_s: f32,
     /// Wild land dinos destroyed after `BadFloorPenetrationCount > 10` (`ResolvePenetrationImpl`).
     pub stuck_in_floor_removals: u32,
-    /// `ADayCycleManager::CurrentTime` in in-game seconds (`0..86400`, default `25_200` = `07:00`).
+    /// `ADayCycleManager::CurrentTime` in in-game seconds (`0..=86400`).
     /// Used by `BPAllowSpawningCrate` (`ASupplyCrateSpawningVolume.c:532`) to gate Aberration
     /// surface drops during burning daylight (`05:30..17:30`).
     pub day_time_s: f64,
@@ -1043,6 +1049,7 @@ pub struct GameplayWorld {
     pub day_number: i32,
     /// Last value both day-time aliases were synced to (external-write detection).
     day_time_synced_s: f64,
+    day_cycle_clock: Option<day_cycle::DayCycleClock>,
     /// Live `ADayCycleManager::bIsRaining` state, advanced by a seeded deterministic
     /// weather cycle in `tick_world_spawners_and_crates` (stock rolls rain episodes
     /// from the same manager; replicated every tick by `net_bridge`).
@@ -1185,6 +1192,7 @@ impl GameplayWorld {
             day_time_secs: 25_200.0,
             day_number: 1,
             day_time_synced_s: 25_200.0,
+            day_cycle_clock: None,
             is_raining: false,
             next_weather_change_world_time: 900.0,
             stand_in_viewer: None,
@@ -1399,7 +1407,7 @@ impl GameplayWorld {
 
     /// Adopts an external write to either day-time alias: whichever alias moved away
     /// from the last synced value wins (both moved -> `day_time_secs` wins).
-    fn sync_day_time_aliases(&mut self) {
+    fn sync_day_time_aliases(&mut self) -> bool {
         let synced = self.day_time_synced_s;
         let s_moved = self.day_time_s != synced;
         let secs_moved = self.day_time_secs != synced;
@@ -1409,24 +1417,13 @@ impl GameplayWorld {
             self.day_time_secs = self.day_time_s;
         }
         self.day_time_synced_s = self.day_time_s;
+        s_moved || secs_moved
     }
 
     /// Adopts saved `ShooterGameState` `DayNumber`/`DayTime` from `world` when present
     /// (stock `.ark` stores e.g. `DayNumber = 214`, `DayTime = 58580.8` there).
     fn adopt_saved_day_clock(&mut self, world: &World) {
-        for id in world.objects().iter_ids() {
-            if !world.objects().is_active(id) {
-                continue;
-            }
-            let Some(cls_ref) = world.objects().class_of(id) else {
-                continue;
-            };
-            let cls = world.names().resolve(cls_ref);
-            if !cls.eq_ignore_ascii_case("ShooterGameState")
-                && !crate::cdo_compiler::name_has_token(&cls.to_ascii_lowercase(), "shootergamestate")
-            {
-                continue;
-            }
+        if let Some(id) = day_cycle::saved_game_state(world) {
             if let Some(day) = world_i32_value(world, id, "DayNumber") {
                 self.day_number = day;
             }
@@ -1434,9 +1431,8 @@ impl GameplayWorld {
                 && t.is_finite()
                 && t >= 0.0
             {
-                self.set_day_time(f64::from(t) % 86_400.0);
+                self.set_day_time(if t <= 86_400.0 { f64::from(t) } else { f64::from(t) % 86_400.0 });
             }
-            break;
         }
     }
 
@@ -5499,16 +5495,26 @@ impl GameplayWorld {
         self.tick_friendly_range(world);
         let mut events = WorldSpawnEvents::default();
         let now = world.clock().world_time_seconds();
-        // Advance `ADayCycleManager::CurrentTime` (standard 50-min ARK day: 86400 / 3000 = 28.8 s/s).
-        // Adopt any external write to either alias first, then advance `DayNumber`
-        // by one for every full wrap past `86_400.0`.
-        self.sync_day_time_aliases();
-        let advanced = self.day_time_s + f64::from(dt.max(0.0)) * 28.8;
-        let wraps = (advanced / 86_400.0).floor();
-        if wraps > 0.0 && wraps.is_finite() {
-            self.day_number = self.day_number.saturating_add(wraps as i32);
+        let moved = self.sync_day_time_aliases();
+        if let Some(clock) = &mut self.day_cycle_clock {
+            if moved {
+                clock.seek(self.day_time_s as f32);
+            }
+            let delta = world.clock().delta_seconds();
+            if delta > 0.0 {
+                let (time, new_day) = clock.advance(delta, &self.rules.game_state_config);
+                self.day_number = self.day_number.saturating_add(i32::from(new_day));
+                self.set_day_time(time);
+            }
+        } else {
+            // Retain the previous clock for worlds without a supported cooked native track.
+            let advanced = self.day_time_s + f64::from(dt.max(0.0)) * 28.8;
+            let wraps = (advanced / 86_400.0).floor();
+            if wraps > 0.0 && wraps.is_finite() {
+                self.day_number = self.day_number.saturating_add(wraps as i32);
+            }
+            self.set_day_time(advanced.rem_euclid(86_400.0));
         }
-        self.set_day_time(advanced.rem_euclid(86_400.0));
         // Seeded weather cycle driving `DayCycleManager::bIsRaining`: roll a new
         // rain/clear episode every 300-1200 s of world time (~35% rain), matching
         // stock's dynamic (never constant) replication of the flag.

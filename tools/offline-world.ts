@@ -1,4 +1,4 @@
-// Only the controller ACK and mod list cross into the isolated restore.
+// Replay the controller ACK and the recorded streaming inputs before travel.
 // Compare what each decoder observed at spawn, never the server's actor table.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -6,18 +6,20 @@ import { isDeepStrictEqual } from "node:util";
 import { objectId, runOffline } from "./offline-effects.ts";
 import { restoreInputs } from "./offline-inventory.ts";
 import { exportedLevelPath } from "./replication-coverage.ts";
+import { stockFrames } from "./stock-frames.ts";
 import { compareStructureSites } from "./structure-evidence.ts";
 
 const ack = "ServerReceivedPlayerControllerAck";
+const levelVisibility = "ServerUpdateLevelVisibility";
 type Fields = Record<string,unknown>;
 type Event = {
   t_ms:number; dir:string; kind:string; guid?:number; actor_guid?:number; name?:string;
-  class?:string; detail?:string; props?:Fields; args?:Fields; error?:string;
+  class?:string; detail?:string; props?:Fields; args?:Fields; error?:string; ch_index?:number; timeline?:string;
 };
 type Component = {guid:number; line:number; name:string; fields:Fields};
 type Actor = {
   guid:number; line:number; ms:number; fields:Fields; path?:string; components:Component[];
-  errors:number[]; conflicts:string[];
+  errors:number[]; conflicts:string[]; channel?:number; packet?:number;
 };
 
 function decode(line:string): Event {
@@ -46,26 +48,60 @@ function snapshot(text:string, replay:boolean) {
   const actors:Actor[] = [], open = new Map<number,Actor>();
   const errors:{line:number; reason:string; guid?:number}[] = [], orphan:number[] = [];
   const mods = new Set<string>(), controllers = new Set<number>(), pawns = new Set<number>();
+  const welcomeLevels = new Set<string>();
+  const packets:Partial<Record<Event["dir"],{ms:number;id:number}>> = {};
+  const openingLevels:{ms:number;packageName:string;visible:boolean}[]=[];
   let laterProps = 0, skippedInputs = 0, undecodedInputs = 0;
+  let firstMove:{line:number;ms:number}|undefined;
+  let ackMs:number|undefined;
+  let ackPacket:number|undefined, timeline:string|undefined;
+  let firstGameClock:{line:number;ms:number;dayTime:number;networkTime:number}|undefined;
   for (const [i,raw] of text.split(/\r?\n/).entries()) {
     if (!raw.trim() || replay && !raw.startsWith("event ")) continue;
     const line = i+1, json = replay ? raw.slice(6) : raw, e = decode(json);
-    if (!replay && e.kind==="stockFrames") continue;
+    if (!replay && e.kind==="stockFrames") { timeline=e.timeline; continue; }
     if (!Number.isSafeInteger(e.t_ms) || !["C2S","S2C"].includes(e.dir) || !e.kind)
       throw Error("Invalid world event at " + line);
+    if (e.kind==="packet") {
+      const id=e.args?.id;
+      if (typeof id==="number" && Number.isSafeInteger(id) && id>=0) packets[e.dir]={ms:e.t_ms,id};
+      else delete packets[e.dir];
+      continue;
+    }
+    const seenPacket=packets[e.dir];
+    const packet=seenPacket?.ms===e.t_ms ? seenPacket.id : undefined;
     if (validGuid(e.guid)) addressed.add(e.guid);
     if (validGuid(e.actor_guid)) addressed.add(e.actor_guid);
     if (e.dir === "C2S") {
       if (e.kind === "raw_undecoded" || e.error) { undecodedInputs++; continue; }
-      if (e.kind === "rpc" && e.name === ack && validGuid(e.guid)) controllers.add(e.guid);
-      else if (e.kind === "rpc") {
+      if (e.kind === "rpc" && e.name === ack && validGuid(e.guid)) {
+        controllers.add(e.guid);
+        if (ackMs===undefined) {
+          ackMs=e.t_ms;
+          ackPacket=packet;
+        }
+      } else if (!replay && !firstMove && ackMs!==undefined && e.kind==="rpc" && e.name===levelVisibility &&
+          e.guid!==undefined && controllers.has(e.guid) && (e.actor_guid===undefined || e.actor_guid===e.guid)) {
+        const {PackageName:packageName,bIsVisible:visible}=e.args??{};
+        const ms=e.t_ms-ackMs;
+        if (typeof packageName!=="string" || !packageName.startsWith("/") || /\s|\p{Cc}/u.test(packageName) ||
+            typeof visible!=="boolean" || ms<(openingLevels.at(-1)?.ms??0))
+          throw Error("Invalid opening streaming input at "+line);
+        openingLevels.push({ms,packageName,visible});
+      } else if (e.kind === "rpc") {
         skippedInputs++;
+        if (!firstMove && e.name?.startsWith("ServerMove") && e.actor_guid && pawns.has(e.actor_guid))
+          firstMove={line,ms:e.t_ms};
         if (e.name === "ServerAcknowledgePossession") {
           if (!e.guid || !controllers.has(e.guid)) throw Error("Possession from an unacknowledged controller");
           pawns.add(objectId(e.args?.P));
         }
       }
       continue;
+    }
+    if (e.kind==="control" && e.name==="NMT_Welcome") {
+      const packageName=/^level=(\/Game\/[^.\s]+)(?:\s|$)/i.exec(e.detail??"")?.[1];
+      if (packageName) welcomeLevels.add(packageName.toLowerCase());
     }
     if (e.kind === "control" && e.name === "NMT_ArkModInfo") {
       const id = /^id=([1-9]\d*)\b/.exec(e.detail ?? "")?.[1];
@@ -75,6 +111,7 @@ function snapshot(text:string, replay:boolean) {
     if (e.kind === "spawn") {
       if (!validGuid(e.guid)) { orphan.push(line); continue; }
       const actor:Actor = {guid:e.guid,line,ms:e.t_ms,path:exportedLevelPath(e.detail),
+        channel:e.ch_index,packet,
         fields:Object.create(null),components:[],errors:[],conflicts:[]};
       if (e.class) actor.fields.$class = e.class;
       if (e.detail) actor.fields.$spawn = e.detail;
@@ -90,6 +127,12 @@ function snapshot(text:string, replay:boolean) {
     }
     if (e.kind !== "props" && e.kind !== "subobject") continue;
     if (!actor || !validGuid(e.guid)) { orphan.push(line); continue; }
+    if (!firstGameClock && e.kind==="props" && e.guid===actor.guid && actor.fields.$class==="ShooterGameState") {
+      const {DayTime:dayTime,NetworkTime:networkTime}=e.props??{};
+      if (typeof dayTime==="number" && Number.isFinite(dayTime) &&
+          typeof networkTime==="number" && Number.isFinite(networkTime))
+        firstGameClock={line,ms:e.t_ms,dayTime,networkTime};
+    }
     // Later updates can be well after movement or other gameplay. They
     // cannot fill a hole in the initial bunch. A reopen starts a new record.
     if (e.t_ms !== actor.ms) {
@@ -111,7 +154,9 @@ function snapshot(text:string, replay:boolean) {
       else target.fields[field] = value;
     }
   }
-  return {actors,errors,orphan,laterProps,skippedInputs,undecodedInputs,mods:[...mods],controllers,pawns,addressed};
+  const mapPackage=welcomeLevels.size===1 ? [...welcomeLevels][0] : undefined;
+  return {actors,errors,orphan,laterProps,skippedInputs,undecodedInputs,mods:[...mods],controllers,pawns,addressed,firstMove,
+    openingLevels,mapPackage,ackMs,ackPacket,timeline,firstGameClock};
 }
 
 export function worldReference(text:string) {
@@ -122,6 +167,36 @@ export function worldReference(text:string) {
   if (stock.controllers.size !== 1 || stock.pawns.size !== 1 || owned.length !== 1 || owned[0].conflicts.length || !survivor)
     throw Error("Missing or ambiguous controller acknowledgement and survivor possession");
   return {survivor,stock};
+}
+
+function persistentLevelOpenings(stock:ReturnType<typeof snapshot>,rust:ReturnType<typeof snapshot>) {
+  const {mapPackage,ackMs,ackPacket}=stock;
+  if (!mapPackage) return;
+  const mapName=mapPackage.split("/").at(-1);
+  const prefix=`${mapPackage}.${mapName}.persistentlevel.`;
+  let frames:ReturnType<typeof stockFrames> = [];
+  try { if (stock.timeline) frames=stockFrames(stock.timeline); }
+  catch { /* Keep the packet observations if the frame evidence is invalid. */ }
+  const frameCovering=(id:number|undefined,direction:"input"|"output")=>{
+    if (id===undefined) return;
+    const index=frames.findIndex(f=>f[direction]>=id);
+    if (index>0) return frames[index].frame;
+  };
+  const ackFrame=frameCovering(ackPacket,"input");
+  // DEAD-END: Cooked-only registration paired 6/6 Matinees in each recording and left 5/6 opening payloads different.
+  const opens=(side:typeof stock)=>{
+    return side.actors.flatMap(a=>{
+      if (!a.path?.startsWith(prefix) || a.path.slice(prefix.length).includes(".")) return [];
+      const afterAckMs=side===stock && ackMs!==undefined ? a.ms-ackMs : undefined;
+      const outputFrame=side===stock ? frameCovering(a.packet,"output") : undefined;
+      return [{path:a.path,class:a.fields.$class,line:a.line,ms:a.ms,channel:a.channel,packet:a.packet,
+        afterAckMs,framesAfterAck:outputFrame!==undefined && ackFrame!==undefined ? outputFrame-ackFrame : undefined,
+        props:Object.fromEntries(Object.entries(a.fields).filter(([field])=>!field.startsWith("$"))),
+        undecoded:a.errors,conflicts:a.conflicts}];
+    });
+  };
+  return {mapPackage,controllerAck:{ms:ackMs,packet:ackPacket,frame:ackFrame},firstMove:stock.firstMove,
+    stock:opens(stock),rust:opens(rust)};
 }
 
 function identity(a:Actor, structureClasses:Set<string>) {
@@ -362,6 +437,10 @@ function dinoObservations(pairs:{key:string;stock:Actor;rust:Actor}[]) {
 
 export function compareWorld(ref:ReturnType<typeof worldReference>, output:string) {
   const frames = /^world drained (\d+)$/.exec(output.trimEnd().split("\n").at(-1)!)?.[1];
+  const levelReceipts=[...output.matchAll(/^opening-levels (\d+)\r?$/gm)];
+  const openingLevelUpdates=levelReceipts.length?Number(levelReceipts[0][1]):undefined;
+  if (levelReceipts.length>1 || (openingLevelUpdates!==undefined && openingLevelUpdates!==ref.stock.openingLevels.length))
+    throw Error("Invalid opening streaming receipt");
   const pawn = Number(/^pawn (\d+)\r?$/m.exec(output)?.[1]);
   if (!frames || /^survivor (\d+)\r?$/m.exec(output)?.[1] !== ref.survivor)
     throw Error("Survivor mismatch or incomplete world replay");
@@ -397,12 +476,31 @@ export function compareWorld(ref:ReturnType<typeof worldReference>, output:strin
   }
   const coverage = (side:typeof stock) => ({spawns:side.actors.length,undecoded:side.errors,
     orphan:side.orphan,laterProps:side.laterProps,skippedInputs:side.skippedInputs,undecodedInputs:side.undecodedInputs});
-  return {status:"inconclusive",survivor:ref.survivor,mods:stock.mods,
+  const countsByClass=(actors:Actor[])=>{
+    const counts:Record<string,number>=Object.create(null);
+    for (const actor of actors) {
+      const cls=String(actor.fields.$class??"Unresolved class");
+      counts[cls]=(counts[cls]??0)+1;
+    }
+    return counts;
+  };
+  // Packet order at equal timestamps does not establish game-thread order.
+  // Keep all unmatched actors, including the ones first seen during travel.
+  const stockWindow=stock.firstMove && {
+    firstMove:stock.firstMove,
+    beforeMove:countsByClass(stockOnly.filter(a=>a.ms<stock.firstMove!.ms)),
+    atOrAfterMove:countsByClass(stockOnly.filter(a=>a.ms>=stock.firstMove!.ms)),
+  };
+  return {status:"inconclusive",survivor:ref.survivor,mods:stock.mods,openingLevelUpdates,
+    persistentLevelOpenings:persistentLevelOpenings(stock,rust),
+    firstGameClock:{stock:stock.firstGameClock,rust:rust.firstGameClock},
     scope:"Spawn-time fields only. The original includes later spawns after other inputs. Rust advances packet time only. Save time, settings, build, assets and input timing are unverified. Raw structure IDs are local. See structureSites for resolved links.",
-    stock:coverage(stock),rust:{...coverage(rust),frames:Number(frames),nearby:nearby.length,
+    stock:{...coverage(stock),skippedInputs:stock.skippedInputs+(openingLevelUpdates===undefined?stock.openingLevels.length:0)},
+    rust:{...coverage(rust),frames:Number(frames),nearby:nearby.length,
       notObserved:nearby.filter(guid => !sent.has(guid))},
     reopens:{stock:a.reopens,rust:b.reopens},
     unkeyed:{stock:a.unkeyed,rust:b.unkeyed},ambiguous,stockOnly,rustOnly,byKind,byField,pairs,
+    unmatchedActors:{stockWindow,rustByClass:countsByClass(rustOnly)},
     dinoObservations:dinoObservations(pairs),
     referenceTargets:referenceTargets(pairs,stock.actors,rust.actors),
     controllerReferences:controllerReferences(pairs,stock,rust),
@@ -414,11 +512,13 @@ export async function offlineWorld(args:string[], onReport?: (file:string) => vo
   const begin = performance.now();
   const {text,fixture} = restoreInputs(args,"world");
   const ref = worldReference(text);
-  const {dir,output,evidence} = await runOffline(text,ack,begin,{...fixture,mods:ref.stock.mods}, prepared);
+  const inputs=[ack,...ref.stock.openingLevels.map(({ms,packageName,visible})=>[ms,Number(visible),packageName].join(" "))];
+  const {dir,output,evidence} = await runOffline(text,inputs.join("\n"),begin,{...fixture,mods:ref.stock.mods}, prepared);
   const packages = output.split(/\r?\n/).filter(s => s.startsWith("package ")).map(s => s.slice(8)).sort();
   if (fixture.supplement && !packages.length) throw Error("Missing package verification");
   const result = compareWorld(ref,output);
   const totalMs = performance.now()-begin;
+  if (result.openingLevelUpdates===undefined) throw Error("Missing opening streaming receipt");
   writeFileSync(join(dir,"report.json"),JSON.stringify({totalMs,packages,...evidence,...result},null,2)+"\n");
   onReport?.(join(dir,"report.json"));
   console.log(result.status,result.pairs.length,"unique pairs",result.byKind);

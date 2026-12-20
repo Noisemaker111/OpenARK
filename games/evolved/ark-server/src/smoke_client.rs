@@ -100,7 +100,8 @@ pub fn run_smoke_client(
     let mut pawn_guid: Option<NetworkGuid> = None;
     let mut move_comp_guid: Option<NetworkGuid> = None;
     let mut move_comp_class_guid: Option<NetworkGuid> = None;
-    let mut sent_server_move = false;
+    let mut move_timestamps = Vec::new();
+    let mut next_move = started;
     let mut server_move_ack_received = false;
 
     let mut buf = [0u8; 4096];
@@ -217,6 +218,7 @@ pub fn run_smoke_client(
                                             move_comp_class_guid = Some(hdr.subobject_class_guid);
                                         }
                                         if !hdr.has_rep_layout
+                                            && move_comp_guid == Some(hdr.target_guid)
                                             && let Ok(mut pr) =
                                                 BitReader::new(&payload_bytes, payload_bits as usize)
                                             && let Ok(rpc) =
@@ -225,6 +227,7 @@ pub fn run_smoke_client(
                                                 || rpc.function_name == "ClientAdjustPosition"
                                                 || rpc.function_name
                                                     == "ClientVeryShortAdjustPosition")
+                                            && matches!(rpc.args.first(), Some(PropValue::Float(ts)) if move_timestamps.contains(ts))
                                         {
                                             server_move_ack_received = true;
                                         }
@@ -243,16 +246,19 @@ pub fn run_smoke_client(
             Err(e) => return Err(format!("client UDP recv: {e}")),
         }
 
-        // Once we received our replicated ShooterCharacter + CharMoveComp subobject, send a real
-        // 9-arg stock `UCharacterMovementComponent::ServerMove` subobject RPC!
-        if !sent_server_move
+        // Join traffic can saturate the first pass and legitimately drop
+        // ClientAckGoodMove. Continue sending distinct moves like a client
+        // and require a reply for an actual timestamp on this component.
+        if !server_move_ack_received && Instant::now() >= next_move
             && let (Some(ch_idx), Some(pg), Some(mg), Some(_mcls)) =
                 (pawn_channel_idx, pawn_guid, move_comp_guid, move_comp_class_guid)
         {
-            sent_server_move = true;
+            let timestamp = (move_timestamps.len() + 1) as f32 / 30.0;
+            move_timestamps.push(timestamp);
+            next_move = Instant::now() + Duration::from_secs_f64(1.0 / 30.0);
             let ch = ActorChannel::new(ch_idx, pg, &char_layout);
             let args = vec![
-                PropValue::Float(0.0333),
+                PropValue::Float(timestamp),
                 PropValue::Vector(NetVec3::new(100.0, 0.0, 0.0)),
                 PropValue::Vector(NetVec3::new(10.0, 0.0, 96.0)),
                 PropValue::Byte(0),

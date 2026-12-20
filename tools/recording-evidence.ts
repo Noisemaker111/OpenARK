@@ -160,6 +160,39 @@ function transfers(text:string, rows:Row[], controller:number, after:number) {
   return receipts;
 }
 
+// Single-shot proof. Follow the possessed pawn to its actual weapon, then
+// require the echoed projectile, both clip transitions and the reload RPCs.
+// A second shot or a switch inside the window makes attribution ambiguous.
+function projectileCycle(rows:Row[], possession?:{pawn:number;line:number}) {
+  if (!possession) return;
+  const {pawn,line}=possession;
+  const start=unique(rows.filter(e=>e.kind==="rpc" && e.dir==="C2S" && e.name==="ServerStartFire"));
+  const weapon=start?.guid;
+  if (!start || !weapon || start.line<=line || !actor(start,weapon)) return;
+  const props=(id:number)=>rows.filter(e=>e.kind==="props" && e.dir==="S2C" && actor(e,id));
+  const current=props(pawn).filter(e=>e.props?.CurrentWeapon!==undefined);
+  if (ref(current.filter(e=>e.line<start.line).at(-1)?.props?.CurrentWeapon)!==weapon) return;
+  const initial=props(weapon).filter(e=>e.line<start.line);
+  const before=(key:string)=>initial.filter(e=>e.props?.[key]!==undefined).at(-1)?.props?.[key];
+  if (ref(before("Owner"))!==pawn || ref(before("MyPawn"))!==pawn || before("CurrentAmmoInClip")!==1) return;
+  const rpc=(dir:string,name:string)=>unique(rows.filter(e=>e.line>start.line && actor(e,weapon) &&
+    e.dir===dir && e.kind==="rpc" && e.name===name));
+  const shot=rpc("C2S","ServerFireProjectile"), echo=rpc("S2C","ClientsFireProjectile");
+  const reload=rpc("C2S","ServerStartReload"), ack=rpc("S2C","ClientStartReload");
+  if (!shot || !echo || !reload || !ack || !(shot.line<echo.line && echo.line<reload.line && reload.line<ack.line)) return;
+  for (const key of ["Origin","ShootDir"]) {
+    const vec=shot.args?.[key], answer=echo.args?.[key];
+    if (!Array.isArray(vec) || vec.length!==3 || !vec.every(Number.isFinite) ||
+        !Array.isArray(answer) || answer.length!==3 || vec.some((n,i)=>n!==answer[i])) return;
+  }
+  const changes=props(weapon).filter(e=>e.line>start.line && e.props?.CurrentAmmoInClip!==undefined);
+  const [empty,loaded]=changes;
+  if (changes.length!==2 || empty.props?.CurrentAmmoInClip!==0 || loaded.props?.CurrentAmmoInClip!==1 ||
+      empty.line<=shot.line || empty.line>=reload.line || loaded.line<=ack.line ||
+      current.some(e=>e.line>start.line && e.line<loaded.line && ref(e.props?.CurrentWeapon)!==weapon)) return;
+  return {weapon,shot:shot.line,echo:echo.line,reload:reload.line,reloaded:loaded.line,clip:[1,0,1]};
+}
+
 export function recordingEvidence(text:string) {
   const requests:Record<string,number>=Object.create(null);
   let unknown=0;
@@ -185,6 +218,6 @@ export function recordingEvidence(text:string) {
     deposit:deposit.inputs>0 && deposit.inputs===deposit.receipts.length,
     withdraw:withdraw.inputs>0 && withdraw.inputs===withdraw.receipts.length};
   const missingReceipts=Object.entries(checks).filter(([,ok])=>!ok).map(([key])=>key);
-  return {requests,unknown,evidence:{joined,possessed,travel,deposit,withdraw,roundTrips:pairs.roundTrips,missingReceipts,
+  return {requests,unknown,evidence:{joined,possessed,travel,deposit,withdraw,projectile:projectileCycle(rows,player?.possession),roundTrips:pairs.roundTrips,missingReceipts,
     unverified:["authoritative travel path","split or merged stacks","saved inventory ownership"]}};
 }

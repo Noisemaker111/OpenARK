@@ -126,7 +126,7 @@ async function recordClone(name:string,id:string,observer:string,slot:RigSlotNam
       // both inputs, and the normal packet decoder only reads datagrams.
       const timeline=await frames.text();
       if (timeline.trim().split("\n").length<2) throw Error("Missing game-thread samples for joined client");
-      appendFileSync(raw,JSON.stringify({kind:"stockFrames",source:hash(readFileSync(raw)),timeline,fixture})+"\n");
+      appendFileSync(raw,JSON.stringify({kind:"stockFrames",source:hash(readFileSync(raw)),timeline,fixture,layout:hash(readFileSync(join(dir,NET_LAYOUT_TXT)))})+"\n");
     }
     if (routeError) throw routeError;
     return 0;

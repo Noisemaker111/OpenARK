@@ -146,14 +146,19 @@ fn extra_gen_classes_caches_and_layouts_are_mounted() {
         assert!(srv.udp.net.layouts.contains_key(name), "EXTRA layout {name} mounted");
     }
     let weapon_cache = srv.udp.net.net_caches.get("ShooterWeapon").unwrap();
-    assert_eq!(weapon_cache.index_of("ServerStartFire"), Some(47));
-    assert_eq!(weapon_cache.get_by_index(47).map(|d| d.name.as_str()), Some("ServerStartFire"));
-    assert_eq!(weapon_cache.index_of("ServerStopFire"), Some(51));
-    assert_eq!(weapon_cache.get_by_index(51).map(|d| d.name.as_str()), Some("ServerStopFire"));
+    // Independent recorded indices. Encoding and decoding with the same
+    // stale table previously passed while stock fire decoded as reload.
+    assert_eq!(weapon_cache.max_field_index(), 56);
+    assert_eq!(weapon_cache.index_of("ServerStartReload"), Some(49));
+    assert_eq!(srv.udp.net.net_caches["ShooterWeapon_Projectile"].index_of("ServerFireProjectile"), Some(58));
+    assert_eq!(weapon_cache.index_of("ServerStartFire"), Some(48));
+    assert_eq!(weapon_cache.get_by_index(48).map(|d| d.name.as_str()), Some("ServerStartFire"));
+    assert_eq!(weapon_cache.index_of("ServerStopFire"), Some(52));
+    assert_eq!(weapon_cache.get_by_index(52).map(|d| d.name.as_str()), Some("ServerStopFire"));
     let bow_cache = srv.udp.net.net_caches.get("PrimalWeaponBow").unwrap();
-    assert_eq!(bow_cache.index_of("ServerSetPullString"), Some(60));
+    assert_eq!(bow_cache.index_of("ServerSetPullString"), Some(62));
     assert_eq!(
-        bow_cache.get_by_index(60).map(|d| d.name.as_str()),
+        bow_cache.get_by_index(62).map(|d| d.name.as_str()),
         Some("ServerSetPullString")
     );
     srv.a2s.stop();
@@ -176,7 +181,7 @@ fn subclass_rpc_dispatch_falls_back_to_shooter_weapon_handler() {
                 },
                 &DecodedRpc {
                     function_name: "ServerStartFire".to_string(),
-                    field_net_index: 47,
+                    field_net_index: 48,
                     reliable: true,
                     direction: RpcDirection::Server,
                     args: Vec::new(),
@@ -198,6 +203,40 @@ fn subclass_rpc_dispatch_falls_back_to_shooter_weapon_handler() {
         2,
         "both subclass calls must route as typed WeaponFire, got {queued:?}"
     );
+    srv.a2s.stop();
+}
+
+#[test]
+fn crossbow_receives_the_native_projectile_call_only_on_its_owners_channel() {
+    let mut srv = bind_test_runtime();
+    let steam = 76561198000015101;
+    let (peer, mut client, cid, mut t) = join_client(&mut srv, 59026, steam, "Archer");
+    spawn_player(&mut srv, cid, steam, "Archer");
+    let bow = ark_gameplay::inventory::PrimalItem::resource(42, "PrimalItem_WeaponCrossbow_C", 1, 1, 2.0);
+    let guid = srv.equip_player_weapon(cid, &bow, 10.0).unwrap();
+    let actor = &srv.udp.net.actors[&guid];
+    assert_eq!(actor.class_name, "ShooterWeapon_Projectile");
+    let cache = srv.udp.net.net_caches[&actor.class_name].clone();
+    assert_eq!(cache.max_field_index(), 61);
+    assert_eq!(cache.index_of("ServerFireProjectile"), Some(58));
+    assert_eq!(srv.udp.net.net_caches["ShooterWeapon"].index_of("ServerFireProjectile"), None);
+    let channel = ActorChannel::new(srv.udp.net.clients[&cid].actor_channels[&guid].ch_index, guid,
+        &srv.udp.net.layouts[&actor.class_name]);
+    let args = [PropValue::Vector(Vec3::new(12.5, -10.0, 100.0)), PropValue::Vector(Vec3::new(1.0, 0.0, 0.0))];
+    for owner in [cid + 1, cid] {
+        srv.udp.net.actors.get_mut(&guid).unwrap().meta.owner_connection = Some(owner);
+        let (bunch, _) = channel.build_rpc_bunch(&cache, guid, "ServerFireProjectile", &args,
+            &mut PackageMapClient::new(), &NetGuidCache::new()).unwrap();
+        client.send_bunch(bunch).unwrap();
+        for (_, pkt) in client.flush_net(t) {
+            t += 0.01;
+            srv.udp.net.on_udp_packet(peer, &pkt, t).unwrap();
+        }
+        let shots = srv.drain_rpcs().into_iter().filter(|r| matches!(r, PendingRpc::StockServerRpc {
+            connection_id, rpc_name, args: decoded, ..
+        } if *connection_id == cid && rpc_name == "ServerFireProjectile" && decoded.as_slice() == args)).count();
+        assert_eq!(shots, usize::from(owner == cid));
+    }
     srv.a2s.stop();
 }
 

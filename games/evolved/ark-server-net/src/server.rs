@@ -29,13 +29,15 @@ use crate::replayout::{
 use crate::sns::{SnsInbound, SnsTransport};
 use crate::stock_layouts::{ALL_CORE_STOCK_CLASSES, StockNetGuidRegistry};
 use crate::trace::{NetTraceRecord, NetTraceWriter, TraceDir, sniff_non_ue_datagram};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 
 mod actor_defaults;
 mod player_status;
 use actor_defaults::ActorDefaults;
+
+pub const PLAYER_CONTROLLER_NETWORK_CLASS: &str = "ShooterPlayerController";
 
 // ASE UNetDriver::InternalProcessRemoteFunction (0x025f9375) checks
 // FUNC_NetReliable before UNetConnection::IsNetReady(false). Check before
@@ -63,7 +65,11 @@ pub struct ReplicatedActor {
     pub guid: NetworkGuid,
     pub archetype_guid: NetworkGuid,
     initial_defaults: ActorDefaults,
+    placed_defaults: Option<Vec<PropValue>>,
     pub class_name: String,
+    /// A Blueprint may extend the RPC range without changing the native
+    /// property slots or the handler that owns an inherited method.
+    pub rpc_table: Option<&'static str>,
     pub meta: NetActorMeta,
     pub rotation: Rotator,
     pub properties: Vec<PropValue>,
@@ -188,6 +194,7 @@ pub struct ClientSession {
     /// false for this viewer (see `relevancy::Viewer`).
     pub client_received_actor_ack: bool,
     pub loaded_world_package: Option<String>,
+    visible_streamed_levels: HashSet<String>,
     /// True when this peer initiated with ARK's 156-byte raw-UDP pre-connection packet
     /// (`UIpNetDriver::TickDispatch`), enabling strict stock BuildId/ProjectID validation.
     pub strict_ark_hello: bool,
@@ -196,6 +203,18 @@ pub struct ClientSession {
 }
 
 impl ClientSession {
+    pub fn streamed_level_is_visible(&self, package: &str) -> bool {
+        self.visible_streamed_levels.contains(package)
+    }
+
+    /// ASE UNetConnection::ClientHasInitializedLevelFor checks streamed packages
+    /// against this connection's ClientVisibleLevelNames before actor relevancy.
+    pub fn has_initialized_level_for(&self, actor: &NetActorMeta) -> bool {
+        actor.streamed_level.as_deref().is_none_or(|package| {
+            self.streamed_level_is_visible(package)
+        })
+    }
+
     pub fn new(id: u32, addr: SocketAddr, nonce: u64) -> Self {
         Self {
             id,
@@ -216,6 +235,7 @@ impl ClientSession {
             acknowledged_pawn_guid: None,
             client_received_actor_ack: false,
             loaded_world_package: None,
+            visible_streamed_levels: HashSet::new(),
             strict_ark_hello: false,
             pending_packet_exports: Vec::new(),
         }
@@ -243,6 +263,7 @@ impl ClientSession {
             acknowledged_pawn_guid: None,
             client_received_actor_ack: false,
             loaded_world_package: None,
+            visible_streamed_levels: HashSet::new(),
             strict_ark_hello: true,
             pending_packet_exports: Vec::new(),
         }
@@ -405,6 +426,19 @@ impl DedicatedNetServer {
         };
         let mut properties = layout.default_values();
         initial_defaults.apply(layout, &mut properties);
+        let rpc_table = if class_name.starts_with("PrimalStructure") ||
+            matches!(class_name, "PrimalBuff" | "Actor" | "MatineeActor" | "PlayerPawnTest_Male_C" | "ShooterCharacter")
+        {
+            self.guid_cache.full_path(archetype_guid)
+                .and_then(|path| crate::inherited_rpc::binding(&path))
+                .filter(|&(_, parent)| parent == class_name ||
+                    (class_name.starts_with("PrimalStructure") && parent.starts_with("PrimalStructure")) ||
+                    (class_name == "ShooterCharacter" && parent == "PlayerPawnTest_Male_C"))
+                .map(|(key, _)| key)
+                .filter(|key| self.net_caches.contains_key(*key))
+        } else {
+            None
+        };
         let meta = NetActorMeta::new(guid, location);
         self.actors.insert(
             guid,
@@ -412,7 +446,9 @@ impl DedicatedNetServer {
                 guid,
                 archetype_guid,
                 initial_defaults,
+                placed_defaults: None,
                 class_name: class_name.to_string(),
+                rpc_table,
                 meta,
                 rotation,
                 properties,
@@ -447,7 +483,9 @@ impl DedicatedNetServer {
                 guid,
                 archetype_guid: NetworkGuid::INVALID,
                 initial_defaults: ActorDefaults::default(),
+                placed_defaults: None,
                 class_name: class_name.to_string(),
+                rpc_table: None,
                 meta,
                 rotation: Rotator::ZERO,
                 properties,
@@ -643,6 +681,47 @@ impl DedicatedNetServer {
         Ok(WorldSingletonGuids { world_settings, day_cycle_manager, game_state })
     }
 
+    /// Replicate world settings on the persistent level's existing actor channel.
+    /// The replacement happens at boot, before any connection can see the fallback ID.
+    pub fn bind_placed_world_settings(
+        &mut self,
+        fallback: NetworkGuid,
+        cooked: &ark_package::level::WorldSettingsExport,
+    ) -> Option<NetworkGuid> {
+        use crate::gen_layouts::find_gen_class;
+
+        const CLASS: &str = "WorldSettings";
+        const CLASS_PATH: &str = "/Script/Engine.WorldSettings";
+        let native = find_gen_class(CLASS_PATH)?;
+        let mut class = find_gen_class(&cooked.class_path)?;
+        while class.class_path != CLASS_PATH {
+            if class.field_count != 0 || class.max_field_index != native.max_field_index {
+                return None;
+            }
+            class = find_gen_class(class.super_class?)?;
+        }
+        if !self.clients.is_empty() || !fallback.is_dynamic() {
+            return None;
+        }
+        let previous = self.actors.get(&fallback).filter(|a| a.class_name == CLASS)?;
+        let layout = self.layouts.get(CLASS)?;
+        let mut properties = previous.properties.clone();
+        let mut meta = previous.meta.clone();
+        // A placed actor already exists on the client with its cooked state.
+        layout.set_by_name(&mut properties, "TimeDilation", PropValue::Float(cooked.time_dilation));
+        layout.set_by_name(&mut properties, "MatineeTimeDilation", PropValue::Float(cooked.matinee_time_dilation));
+        let mut defaults = properties.clone();
+        layout.set_by_name(&mut defaults, "WorldGravityZ", PropValue::Float(cooked.gravity_z));
+        let guid = self.spawn_stably_named_actor(CLASS, &cooked.path, crate::bitstream::Guid::from_bytes(cooked.package_guid), meta.location).ok()?;
+        meta.actor_guid = guid;
+        let actor = self.actors.get_mut(&guid)?;
+        actor.meta = meta;
+        actor.placed_defaults = Some(defaults);
+        actor.properties = properties;
+        self.actors.remove(&fallback);
+        Some(guid)
+    }
+
     /// Spawns a joined player's stock UE 4.5 / ARK actor set after `NMT_Join`:
     /// - `AShooterPlayerController` (`Role = Authority (3)`, `RemoteRole = AutonomousProxy (2)`, owner-only)
     /// - `AShooterPlayerState` (linked to controller, `PlayerName`, `PlayerId`, optional `UniqueID`)
@@ -694,7 +773,7 @@ impl DedicatedNetServer {
     ) -> Result<PostJoinPlayerGuids, String> {
         let cid = cfg.connection_id;
         let pc = self.spawn_actor(
-            "ShooterPlayerController",
+            PLAYER_CONTROLLER_NETWORK_CLASS,
             reg.shooter_player_controller_archetype,
             format!("ShooterPlayerController_{cid}"),
             cfg.spawn_location,
@@ -1152,7 +1231,7 @@ impl DedicatedNetServer {
     /// channel does not exist yet (replication will open it) or is not
     /// opened yet (the open bunch already carries net-initial state).
     fn mark_replication_dirty(&mut self, cid: u32, actor_guid: NetworkGuid) {
-        let Some(class_name) = self.actors.get(&actor_guid).map(|a| a.class_name.clone()) else {
+        let Some(actor) = self.actors.get(&actor_guid) else {
             return;
         };
         let Some(client) = self.clients.get_mut(&cid) else {
@@ -1162,10 +1241,10 @@ impl DedicatedNetServer {
             return;
         };
         if channel.opened
-            && let Some(layout) = self.layouts.get(&class_name)
+            && let Some(layout) = self.layouts.get(&actor.class_name)
         {
             channel.rep_state = RepState::new(layout);
-            self.actors[&actor_guid].initial_defaults.apply(layout, &mut channel.rep_state.values);
+            actor.seed_replication_shadow(layout, &mut channel.rep_state);
             channel.last_replicated_gen = 0;
         }
     }
@@ -1313,6 +1392,9 @@ impl DedicatedNetServer {
             .clients
             .get_mut(&cid)
             .ok_or_else(|| format!("client {cid} not found"))?;
+        if !c.has_initialized_level_for(&actor.meta) {
+            return Ok(Vec::new());
+        }
         if let Some(ch) = c.actor_channels.get(&actor.guid)
             && ch.opened
             && ch.last_replicated_gen == actor.change_gen
@@ -1363,7 +1445,7 @@ impl DedicatedNetServer {
 
         let ch = c.actor_channels.get_mut(&actor.guid).unwrap();
         if opening {
-            actor.initial_defaults.apply(layout, &mut ch.rep_state.values);
+            actor.seed_replication_shadow(layout, &mut ch.rep_state);
         }
         let rep_res = ch.replicate_actor_and_subobjects(
             &spawn,
@@ -1967,7 +2049,8 @@ impl DedicatedNetServer {
 
     pub fn retire_weapon(&mut self, owner: u32, guid: NetworkGuid) {
         if let Some(actor) = self.actors.remove(&guid)
-            && actor.class_name == "ShooterWeapon" && actor.meta.owner_connection == Some(owner)
+            && matches!(actor.class_name.as_str(), "ShooterWeapon" | "ShooterWeapon_Projectile")
+            && actor.meta.owner_connection == Some(owner)
             && let Some(c) = self.clients.get_mut(&owner)
             && c.actor_channels.contains_key(&guid)
         {
@@ -2000,7 +2083,7 @@ impl DedicatedNetServer {
             .ok_or_else(|| format!("missing RepLayout for {class_name}"))?;
         let net_cache = self
             .net_caches
-            .get(class_name)
+            .get(actor.rpc_table.unwrap_or(class_name))
             .ok_or_else(|| format!("missing ClassNetCache for {class_name}"))?;
 
         // Parse leading exports + content blocks, resolving subobject RPCs/properties against
@@ -2085,7 +2168,11 @@ impl DedicatedNetServer {
                         }
                     }
                 } else {
-                    let target_cache = self.net_caches.get(target_class).unwrap_or(net_cache);
+                    let target_cache = if hdr.is_actor {
+                        net_cache
+                    } else {
+                        self.net_caches.get(target_class).unwrap_or(net_cache)
+                    };
                     *client.package_map.capture_inline.get_mut() = Some(Vec::new());
                     let decoded = target_cache.decode_rpc(
                         &mut pr,
@@ -2109,8 +2196,20 @@ impl DedicatedNetServer {
                                 };
                                 *g = guid;
                             }
+                            // Only Blueprint additions dispatch on the leaf.
+                            // Inherited methods keep their native handlers.
+                            let route = actor.rpc_table.filter(|_| hdr.is_actor).and_then(|key| {
+                                if let Some((_, parent)) = crate::inherited_rpc::binding(key) {
+                                    return Some(if rpc.field_net_index >= self.net_caches[parent].max_field_index() {
+                                        key
+                                    } else {
+                                        parent
+                                    });
+                                }
+                                (rpc.field_net_index >= self.net_caches[class_name].max_field_index()).then_some(key)
+                            });
                             decoded_blocks.push((
-                                target_class.to_string(),
+                                route.unwrap_or(target_class).to_string(),
                                 ActorBunchBlock::Rpc {
                                     target_guid: hdr.target_guid,
                                     rpc,
@@ -2144,6 +2243,12 @@ impl DedicatedNetServer {
         for (target_class, block) in decoded_blocks {
             match block {
                 ActorBunchBlock::Rpc { target_guid, rpc } => {
+                    if matches!(rpc.function_name.as_str(), "ServerFireProjectile" | "ServerFireProjectileEx")
+                        && (target_guid != actor_guid || self.actors.get(&actor_guid)
+                            .and_then(|a| a.meta.owner_connection) != Some(client_id))
+                    {
+                        continue;
+                    }
                     if retiring && (target_guid != actor_guid ||
                         !matches!(rpc.function_name.as_str(), "ServerStopFire" | "ServerStopAltFire" | "ServerStopSecondaryAction")) {
                         continue;
@@ -2284,7 +2389,7 @@ impl DedicatedNetServer {
             .ok_or_else(|| format!("missing RepLayout {}", actor.class_name))?;
         let net_cache = self
             .net_caches
-            .get(&actor.class_name)
+            .get(actor.rpc_table.unwrap_or(&actor.class_name))
             .ok_or_else(|| format!("missing ClassNetCache {}", actor.class_name))?;
 
         let actor_class = actor.class_name.as_str();
@@ -2292,6 +2397,9 @@ impl DedicatedNetServer {
             .clients
             .get_mut(&connection_id)
             .ok_or_else(|| format!("client {connection_id} not found"))?;
+        if !client.has_initialized_level_for(&actor.meta) {
+            return Ok(());
+        }
         if skip_unreliable_rpc(&client.conn, net_cache, func_name) {
             return Ok(());
         }
@@ -2365,6 +2473,9 @@ impl DedicatedNetServer {
             .clients
             .get_mut(&connection_id)
             .ok_or_else(|| format!("client {connection_id} not found"))?;
+        if !client.has_initialized_level_for(&actor.meta) {
+            return Ok(());
+        }
         if skip_unreliable_rpc(&client.conn, sub_net_cache, func_name) {
             if self.trace.is_some() {
                 let balance = client.conn.queued_bits;
@@ -2624,6 +2735,42 @@ impl DedicatedNetServer {
         )
     }
 
+    /// Update the connection and close its channels for a level on unload.
+    /// ServerUpdateLevelVisibility closes them before the next replication pass.
+    pub fn set_streamed_level_visibility(&mut self, cid: u32, package: &str, visible: bool, now: f64) {
+        let Some(client) = self.clients.get_mut(&cid) else { return };
+        let package = package.to_ascii_lowercase();
+        if visible {
+            client.visible_streamed_levels.insert(package);
+        } else if client.visible_streamed_levels.remove(&package) {
+            let unloaded: Vec<_> = client.actor_channels.keys().copied().filter(|guid| {
+                self.actors.get(guid).is_some_and(|actor| {
+                    actor.meta.streamed_level.as_deref() == Some(package.as_str())
+                })
+            }).collect();
+            for guid in unloaded {
+                self.close_actor_channel(cid, guid, now, "level-hidden");
+            }
+        }
+    }
+
+    fn close_actor_channel(&mut self, cid: u32, guid: NetworkGuid, now: f64, reason: &str) {
+        let client = self.clients.get_mut(&cid).unwrap();
+        let Some(channel) = client.actor_channels.remove(&guid) else { return };
+        client.retiring_weapons.remove(&guid);
+        client.channel_to_actor.remove(&channel.ch_index);
+        let _ = client.conn.close_channel(channel.ch_index, false);
+        let peer = client.addr;
+        self.emit_trace(
+            &NetTraceRecord::new(now, TraceDir::Out, "actor_close")
+                .with_peer(peer)
+                .with_conn(cid)
+                .with_channel(channel.ch_index, "Actor", None)
+                .with_flags(true, false, true, false)
+                .with_detail(format!("guid={} reason={reason}", guid.0)),
+        );
+    }
+
     /// Runs one server replication tick (`UNetDriver::ServerReplicateActors`) for every joined
     /// client, returning all outgoing UDP packets `(peer_addr, bytes)`.
     pub fn tick_replicate(&mut self, dt: f64, now_secs: f64) -> Result<Vec<(SocketAddr, Vec<u8>)>, String> {
@@ -2750,7 +2897,8 @@ impl DedicatedNetServer {
                 } else {
                     &actor_metas
                 };
-                let channels = &self.clients[&cid].actor_channels;
+                let client = &self.clients[&cid];
+                let channels = &client.actor_channels;
                 let mut plan = self.scheduler.schedule_pending(
                     &viewer,
                     metas_for_client,
@@ -2758,6 +2906,7 @@ impl DedicatedNetServer {
                     now_secs,
                     bit_budget,
                     256,
+                    |actor| client.has_initialized_level_for(actor),
                     |guid| !channels.get(&guid).is_some_and(|ch| ch.opened &&
                         self.actors.get(&guid).is_some_and(|a| ch.last_replicated_gen == a.change_gen)),
                 );
@@ -2775,27 +2924,7 @@ impl DedicatedNetServer {
 
                 // Close channels that became irrelevant.
                 for irr_guid in plan.become_irrelevant {
-                    let closed_ch = {
-                        let c = self.clients.get_mut(&cid).unwrap();
-                        if let Some(ch) = c.actor_channels.remove(&irr_guid) {
-                            c.retiring_weapons.remove(&irr_guid);
-                            c.channel_to_actor.remove(&ch.ch_index);
-                            let _ = c.conn.close_channel(ch.ch_index, false);
-                            Some(ch.ch_index)
-                        } else {
-                            None
-                        }
-                    };
-                    if let Some(ch_idx) = closed_ch {
-                        self.emit_trace(
-                            &NetTraceRecord::new(now_secs, TraceDir::Out, "actor_close")
-                                .with_peer(peer)
-                                .with_conn(cid)
-                                .with_channel(ch_idx, "Actor", None)
-                                .with_flags(true, false, true, false)
-                                .with_detail(format!("guid={} reason=irrelevant", irr_guid.0)),
-                        );
-                    }
+                    self.close_actor_channel(cid, irr_guid, now_secs, "irrelevant");
                 }
 
                 // Replicate prioritized actors (and any attached subobjects) within bandwidth budget.
@@ -3373,6 +3502,60 @@ mod tests {
             .iter()
             .map(|(_, pkt)| pkt.len())
             .sum()
+    }
+
+    #[test]
+    fn placed_world_settings_opens_with_only_the_runtime_gravity_delta() {
+        use crate::{actor_channel::ContentBlockHeader, bitstream::BitReader};
+        use ark_package::level::WorldSettingsExport;
+
+        let mut server = DedicatedNetServer::new(HandshakeConfig::default());
+        let reg = server.register_stock_ark_classes();
+        let world = server.spawn_world_singletons(&reg, "Test", 1, 0., 0., false).unwrap();
+        let fallback = world.world_settings;
+        let mut cooked = WorldSettingsExport {
+            path: "/Game/Maps/TestMap.TestMap:PersistentLevel.Settings".into(),
+            class_path: "/Script/WrongPackage.PrimalWorldSettings".into(),
+            package_guid: [7; 16],
+            time_dilation: 0.75,
+            matinee_time_dilation: 0.5,
+            gravity_z: 0.0,
+        };
+        assert_eq!(server.bind_placed_world_settings(fallback, &cooked), None);
+        assert!(server.actors.contains_key(&fallback));
+        cooked.class_path = "/Script/ShooterGame.PrimalWorldSettings".into();
+        let guid = server.bind_placed_world_settings(fallback, &cooked).unwrap();
+        assert_eq!(server.actors.len(), 3);
+        assert!(!server.actors.contains_key(&fallback));
+        assert!(server.actors[&guid].meta.always_relevant);
+
+        let cid = add_client(&mut server, peer(41008), HandshakeState::Joined, None, 0., 0., 0);
+        server.replicate_actor_for_client(cid, guid, 1.0).unwrap();
+        let packets = server.clients.get_mut(&cid).unwrap().conn.flush_net(1.0);
+        let mut client = NetConnection::new();
+        let bunches: Vec<_> = packets.iter().flat_map(|(_, bytes)| {
+            client.received_packet(bytes, 1.1).unwrap().delivered_bunches
+        }).collect();
+        let [bunch] = bunches.as_slice() else { panic!("expected one open bunch") };
+        assert!(bunch.open && bunch.has_guids);
+        let mut reader = BitReader::new(&bunch.data, bunch.num_bits).unwrap();
+        let mut pm = PackageMapClient::new();
+        let mut cache = NetGuidCache::new();
+        pm.read_export_block(&mut reader, &mut cache).unwrap();
+        let spawn = ActorSpawnHeader::read_from(&mut reader, &mut pm, &mut cache).unwrap();
+        assert_eq!(spawn.actor_guid, guid);
+        assert_eq!(spawn.archetype_guid, NetworkGuid::INVALID);
+        assert_eq!(cache.full_path(guid).unwrap(), cooked.path.replace(':', "."));
+        let header = ContentBlockHeader::read_from(&mut reader, guid, &mut pm, &mut cache).unwrap();
+        assert!(header.is_actor && header.has_rep_layout);
+        let bits = reader.read_int_packed().unwrap() as usize;
+        assert_eq!(reader.bits_left(), bits);
+        let layout = &server.layouts["WorldSettings"];
+        let mut values = layout.default_values();
+        let delta = layout.receive_properties(&mut reader, &mut values, &mut pm, &mut cache).unwrap();
+        assert_eq!(delta.changed_properties, ["WorldGravityZ"]);
+        assert_eq!(layout.get_by_name(&values, "WorldGravityZ"), Some(&PropValue::Float(-980.0)));
+        assert!(reader.at_end());
     }
 
     #[test]

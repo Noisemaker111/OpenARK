@@ -134,6 +134,7 @@ impl BootedServer {
         }
         self.gameplay
             .persist_all_players(&mut self.world, &self.launch.map_name);
+        self.gameplay.persist_day_cycle(&mut self.world);
     }
 
     fn publish_save(&self, out: &Path, bytes: &[u8]) -> Result<(), String> {

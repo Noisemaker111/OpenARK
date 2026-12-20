@@ -453,6 +453,112 @@ fn perch_radius_and_edge_tolerance_rules() {
 }
 
 #[test]
+fn floor_line_fallback_retains_sweep_contact_and_uses_line_support() {
+    struct FloorAtLedge {
+        penetrating: bool,
+        sweep_hit: bool,
+        clear_on_retry: bool,
+        sweep_calls: std::cell::Cell<u32>,
+        line_calls: std::cell::Cell<u32>,
+    }
+    impl CollisionQuery for FloorAtLedge {
+        fn sweep_capsule(&self, start: Vec3, end: Vec3, _capsule: CapsuleShape) -> Option<HitResult> {
+            let retry = self.sweep_calls.get() > 0;
+            self.sweep_calls.set(self.sweep_calls.get() + 1);
+            if !self.sweep_hit || (retry && self.clear_on_retry) {
+                return None;
+            }
+            let time = if self.penetrating { 0.0 } else { 0.5 };
+            let location = start + (end - start) * time;
+            Some(HitResult {
+                blocking_hit: true,
+                start_penetrating: self.penetrating,
+                time,
+                location,
+                impact_point: location + Vec3::new(1.0, 0.0, -2.0),
+                normal: Vec3::new(1.0, 0.0, 0.0),
+                impact_normal: Vec3::new(1.0, 0.0, 0.0),
+                base_id: Some(10),
+                ..HitResult::default()
+            })
+        }
+        fn line_trace(&self, start: Vec3, end: Vec3) -> Option<HitResult> {
+            self.line_calls.set(self.line_calls.get() + 1);
+            let point = start + (end - start) * 0.75;
+            Some(HitResult {
+                blocking_hit: true,
+                time: 0.75,
+                location: point,
+                impact_point: point,
+                normal: Vec3::UP,
+                impact_normal: Vec3::UP,
+                base_id: Some(20),
+                ..HitResult::default()
+            })
+        }
+        fn overlap_capsule(&self, _point: Vec3, _capsule: CapsuleShape) -> bool {
+            false
+        }
+        fn water_volume_at(&self, _point: Vec3, _capsule: CapsuleShape) -> Option<WaterVolumeInfo> {
+            None
+        }
+    }
+
+    let run = |world: &FloorAtLedge| {
+        let mut floor = FindFloorResult::default();
+        ark_movement::floor::compute_floor_dist(
+            Vec3::new(0.0, 0.0, 100.0),
+            20.0,
+            20.0,
+            &mut floor,
+            10.0,
+            None,
+            CapsuleShape::new(10.0, 20.0),
+            &MovementConfig::default(),
+            world,
+        );
+        floor
+    };
+    for penetrating in [false, true] {
+        let world = FloorAtLedge {
+            penetrating,
+            sweep_hit: true,
+            clear_on_retry: false,
+            sweep_calls: std::cell::Cell::new(0),
+            line_calls: std::cell::Cell::new(0),
+        };
+        let floor = run(&world);
+        let (sweep_time, sweep_z, sweep_dist) = if penetrating { (0.0, 100.0, -9.0) } else { (0.5, 89.5, 9.5) };
+        assert_eq!(world.sweep_calls.get(), if penetrating { 2 } else { 1 });
+        assert_eq!(world.line_calls.get(), 1);
+        assert!(floor.is_walkable_floor() && floor.line_trace);
+        assert_eq!(floor.line_dist, 10.0);
+        assert_eq!(floor.floor_dist, sweep_dist);
+        assert_eq!(floor.hit_result.time, sweep_time);
+        assert_eq!(floor.hit_result.location, Vec3::new(0.0, 0.0, sweep_z));
+        assert_eq!(floor.hit_result.impact_point, Vec3::new(1.0, 0.0, sweep_z - 2.0));
+        assert!(!floor.hit_result.start_penetrating);
+        assert_eq!(floor.hit_result.impact_normal, Vec3::UP);
+        assert_eq!(floor.hit_result.base_id, Some(20));
+    }
+    for retry in [false, true] {
+        let clear = FloorAtLedge {
+            penetrating: retry,
+            sweep_hit: retry,
+            clear_on_retry: retry,
+            sweep_calls: std::cell::Cell::new(0),
+            line_calls: std::cell::Cell::new(0),
+        };
+        let floor = run(&clear);
+        assert_eq!(clear.sweep_calls.get(), if retry { 2 } else { 1 });
+        assert_eq!(clear.line_calls.get(), 0);
+        assert!(!floor.blocking_hit);
+        assert_eq!(floor.floor_dist, 20.0);
+        assert_eq!(floor.hit_result, HitResult::default());
+    }
+}
+
+#[test]
 fn bad_floor_penetration_count_wild_dino_destroy_rule() {
     // Custom world that always returns a start-penetrating WorldStatic floor hit.
     struct StuckWorld {

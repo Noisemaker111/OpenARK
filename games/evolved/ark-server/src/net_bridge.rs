@@ -15,9 +15,8 @@ pub use package_index::visit_package_index;
 use ark_mods_runtime::vfs::MountedMod;
 use ark_movement::math::Vec3 as MoveVec3;
 use ark_movement::server_move::ServerMoveInput;
-use ark_movement::types::CompressedFlags;
 use ark_server_net::a2s::{A2sState, A2sUdpServer, ARK_A2S_BUILD_VERSION};
-use ark_server_net::bitstream::{Guid, NetName, RepMovement, Rotator as NetRotator, UniqueNetIdRepl, Vec3 as NetVec3, VectorQuantize};
+use ark_server_net::bitstream::{Guid, NetName, RepMovement, Rotator as NetRotator, UniqueNetIdRepl, Vec3 as NetVec3};
 use ark_server_net::control::HandshakeConfig;
 use ark_server_net::gen_layouts::{ALL_GEN_CLASSES, EXTRA_GEN_CLASSES, gen_rpc_direction};
 use ark_server_net::netguid::NetworkGuid;
@@ -48,6 +47,12 @@ use std::time::Duration;
 /// Incoming gameplay RPC captured by `RpcRouter` callbacks and processed synchronously in the tick loop.
 #[derive(Clone, Debug)]
 pub enum PendingRpc {
+    MountedBlueprint {
+        connection_id: u32,
+        actor_guid: NetworkGuid,
+        rpc_name: &'static str,
+        args: Vec<PropValue>,
+    },
     ServerMove {
         connection_id: u32,
         actor_guid: NetworkGuid,
@@ -2819,7 +2824,13 @@ impl LiveDispatchers {
                 E::AllianceInvite { alliance_id, name, from, to } => format!("ClientInviteToAlliance:alliance={alliance_id}:name={name}:from={from}:to={to}"),
                 // Stock UE4 `ServerUpdateLevelVisibility` updates server streaming visibility
                 // silently without sending a `ClientMessage` back to the client.
-                E::LevelVisibilityUpdated { .. } => continue,
+                E::LevelVisibilityUpdated { package_name, visible, .. } => {
+                    self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::LevelVisibility {
+                        package: package_name.clone(),
+                        visible: *visible,
+                    }));
+                    continue;
+                }
                 other => format!("{}:{other:?}", other.client_rpc_name()),
             };
             self.outbound.push_back((connection_id, crate::live_world_sync::OutboundClientEvent::BpNotification(text)));
@@ -4790,7 +4801,9 @@ impl NetworkRuntime {
         server_framerate: f32,
     ) {
         let day_num = day_number.max(1);
-        let day_time = if day_time_secs.is_finite() {
+        let day_time = if (0.0..=86_400.0).contains(&day_time_secs) {
+            day_time_secs
+        } else if day_time_secs.is_finite() {
             day_time_secs.rem_euclid(86_400.0)
         } else {
             43_200.0
@@ -5408,6 +5421,13 @@ impl NetworkRuntime {
             .or_else(|| canonical_weapon_template(class_name))
     }
 
+    pub(crate) fn projectile_weapon(&self, connection_id: u32) -> Option<NetworkGuid> {
+        let guid = *self.player_weapon_guids.get(&connection_id)?;
+        let actor = self.udp.net.actors.get(&guid)?;
+        (actor.class_name == "ShooterWeapon_Projectile"
+            && actor.meta.owner_connection == Some(connection_id)).then_some(guid)
+    }
+
     /// Tears down `connection_id`'s live weapon actor (if any): removes it from
     /// `player_weapon_guids` and the replicated actor set, and clears
     /// `AShooterCharacter::CurrentWeapon` (handle 90) to invalid on the pawn.
@@ -5547,7 +5567,7 @@ impl NetworkRuntime {
             .udp
             .net
             .spawn_actor(
-                "ShooterWeapon",
+                weapon_network_class(&pkg_path, &weap_cls),
                 weap_arch,
                 format!("{weap_cls}_{connection_id}_{}", item.id),
                 char_loc,
@@ -5609,46 +5629,28 @@ impl NetworkRuntime {
         self.foliage_actor_guids.clear();
     }
 
-    /// Spawns stably-named `InstancedFoliageActor` channels and attaches every saved
+    /// Apply the controller's level visibility to its own connection. Materialize
+    /// shared foliage actors when the first viewer streams their cooked package.
+    pub(crate) fn update_streamed_level(&mut self, cid: u32, package: &str, visible: bool, now: f64) {
+        self.udp.net.set_streamed_level_visibility(cid, package, visible, now);
+        if visible {
+            self.register_level_foliage(package);
+        }
+    }
+
+    /// Registers stably-named `InstancedFoliageActor` actors and attaches every saved
     /// `HierarchicalInstancedStaticMeshComponent_*` subobject with its saved `InstancesVisibility`
     /// bitmask so rocks, trees, and bushes harvested in the `.ark` save stay hidden on the client.
     ///
-    /// Strictly gated by the client's `ServerUpdateLevelVisibility` streamed-sublevel set so we
-    /// never open an `InstancedFoliageActor` channel for an unstreamed sublevel (which would
-    /// cause the client to reject it with `NMT_Abort`).
-    fn sync_foliage_visibility_actors(&mut self, _viewer_positions: &[[f32; 3]]) {
-        let mut visible_sublevels: HashSet<String> = HashSet::new();
-        for entries in self.live.tribe_social.level_visibility.values() {
-            for (pkg_name, is_visible) in entries {
-                if !*is_visible {
-                    continue;
-                }
-                let leaf = pkg_name
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or(pkg_name)
-                    .to_ascii_lowercase();
-                // UE4's `PackageName` FName appends `_0` (instance number 0) on streamed levels,
-                // e.g. `/Game/Maps/TheIslandSubMaps/e4_near_wip_0` -> `e4_near_wip`.
-                let normalized = leaf.strip_suffix("_0").unwrap_or(&leaf).to_string();
-                visible_sublevels.insert(normalized);
-                visible_sublevels.insert(leaf);
-            }
-        }
-        if visible_sublevels.is_empty() {
-            return;
-        }
+    fn register_level_foliage(&mut self, package: &str) {
         for actor in &self.foliage_visibility_actors {
             if self.foliage_actor_guids.contains_key(&actor.static_actor_path) {
                 continue;
             }
-            let sub_lo = actor.sublevel_name.to_ascii_lowercase();
-            if !visible_sublevels.contains(&sub_lo) {
+            let Some((actor_package, _)) = actor.static_actor_path.split_once('.') else {
                 continue;
-            }
-            // An all-visible mask is an explicit restoration. Omitting it leaves
-            // stale harvested instances hidden on a client that streamed back in.
-            if !actor.components.iter().any(|(_, words)| !words.is_empty()) {
+            };
+            if !actor_package.eq_ignore_ascii_case(package) {
                 continue;
             }
             let loc = actor
@@ -5664,9 +5666,11 @@ impl NetworkRuntime {
                 continue;
             };
             if let Some(a) = self.udp.net.actors.get_mut(&actor_guid) {
+                a.meta.streamed_level = Some(actor_package.to_ascii_lowercase().into());
                 a.meta.always_relevant = true;
                 a.meta.net_priority = 8.0;
             }
+            // An all-visible mask is an explicit restoration on a client that streamed back in.
             for (comp_name, words) in actor.components.iter().filter(|(_, words)| !words.is_empty()) {
                 if let Ok(sub_guid) = self.udp.net.attach_subobject(
                     actor_guid,
@@ -5870,11 +5874,6 @@ impl NetworkRuntime {
             })
             .collect();
 
-        // Replicate harvested foliage visibility (`InstancedFoliageActor` ->
-        // `HierarchicalInstancedStaticMeshComponent::InstancesVisibility`) so cleared rocks,
-        // trees, and bushes stay gone on the client identically to Stock C++.
-        self.sync_foliage_visibility_actors(&viewer_positions);
-
         // Replicate map-wide `bAlwaysRelevant` supply crates (`SupplyCrate_Level*_C`) so loot
         // beams descend across the sky instead of being culled by 360m ground distance.
         let active_crate_ids = self.sync_active_supply_crates(world, gameplay);
@@ -6063,7 +6062,7 @@ impl NetworkRuntime {
             };
             let actor_name = format!("{}_{}", cls_name.trim_end_matches("_C"), id.index);
             if let Ok(guid) = self.udp.net.spawn_actor(
-                "Dino_Character_BP_C",
+                DINO_NETWORK_CLASS,
                 arch_guid,
                 actor_name,
                 NetVec3::new(loc[0], loc[1], loc[2]),
@@ -6077,7 +6076,10 @@ impl NetworkRuntime {
                 if !is_wild {
                     spawned_tamed_this_pass += 1;
                 }
+                let rpc_table = self.udp.net.guid_cache.full_path(arch_guid)
+                    .and_then(|path| dino_rpc_table(&path));
                 if let Some(a) = self.udp.net.actors.get_mut(&guid) {
+                    a.rpc_table = rpc_table;
                     a.meta.net_cull_distance_sq = RELEVANCY_RADIUS_CM * RELEVANCY_RADIUS_CM;
                     // Dinos must out-prioritize 512 static base walls/foundations so wildlife
                     // and tribe mounts replicate immediately on join.
@@ -6699,7 +6701,6 @@ impl NetworkRuntime {
     /// `EngramItemBlueprints` (resolved Blueprint class guids of `unlocked_engrams`),
     /// `TotalEngramPoints`/`FreeEngramPoints`, and the dynamic `MyPlayerDataStruct`
     /// fields (UniqueID, level/XP/engram totals, spawn day) — Stage 149-D.
-    #[allow(clippy::too_many_arguments)]
     #[allow(clippy::too_many_arguments)]
     pub fn sync_player_state(
         &mut self,
@@ -7361,48 +7362,12 @@ pub fn build_player_pawn_net_class() -> (RepLayout, ClassNetCache) {
     );
     let layout = b.build();
 
-    // Preserves `smoke_client.rs` & `runtime.rs` RPC signatures on the pawn channel using
-    // stock `CharacterMovementComponent` FieldNetIndices (`2`, `3`, `8`).
-    let entries = vec![
-        (
-            stock_rpc_indices::CLIENT_ACK_GOOD_MOVE,
-            RpcFunctionDef {
-                name: "ClientAckGoodMove".into(),
-                flags: func_flags::NET | func_flags::NET_CLIENT,
-                params: vec![("TimeStamp".into(), PropType::Float)],
-            },
-        ),
-        (
-            stock_rpc_indices::CLIENT_ADJUST_POSITION,
-            RpcFunctionDef {
-                name: "ClientAdjustPosition".into(),
-                flags: func_flags::NET | func_flags::NET_CLIENT,
-                params: vec![
-                    ("TimeStamp".into(), PropType::Float),
-                    ("NewLoc".into(), PropType::QuantizeVector(VectorQuantize::Hundredth)),
-                    ("NewVel".into(), PropType::QuantizeVector(VectorQuantize::Tenth)),
-                    ("ServerMovementMode".into(), PropType::Byte),
-                ],
-            },
-        ),
-        (
-            stock_rpc_indices::SERVER_MOVE,
-            RpcFunctionDef {
-                name: "ServerMove".into(),
-                flags: func_flags::NET | func_flags::NET_SERVER,
-                params: vec![
-                    ("TimeStamp".into(), PropType::Float),
-                    ("InAccel".into(), PropType::QuantizeVector(VectorQuantize::Tenth)),
-                    ("ClientLoc".into(), PropType::QuantizeVector(VectorQuantize::Hundredth)),
-                    ("CompressedMoveFlags".into(), PropType::Byte),
-                    ("ClientRoll".into(), PropType::Byte),
-                    ("View".into(), PropType::UInt32),
-                    ("ClientMovementMode".into(), PropType::Byte),
-                ],
-            },
-        ),
-    ];
-    let cache = ClassNetCache::with_stock_indices("PlayerPawnTest_Male_C", 2, 16, entries);
+    // The pawn and its movement component share an actor channel, but
+    // each uses its own ClassNetCache. Putting ServerMove on the pawn
+    // overwrote an actor RPC and shortened the wrapped index bitstream.
+    let cache = ark_server_net::gen_layouts::find_gen_class("PlayerPawnTest_Male_C")
+        .expect("generated survivor class")
+        .build_inherited_class_net_cache();
     (layout, cache)
 }
 
@@ -7471,9 +7436,34 @@ pub fn build_player_controller_net_class() -> (RepLayout, ClassNetCache) {
     (layout, cache)
 }
 
+/// Saved dinosaurs all spawn against this table, even when the species
+/// declares additional fields. The offline audit checks those differences.
+pub const DINO_NETWORK_CLASS: &str = "Dino_Character_BP_C";
+
+/// Match a full class path or the CDO of that same package. Mod packages
+/// may reuse a stock short name with an entirely different wire layout.
+pub fn dino_rpc_table(path: &str) -> Option<&'static str> {
+    let (package, name) = path.rsplit_once('.')?;
+    let name = name.strip_prefix("Default__").unwrap_or(name);
+    ark_server_net::dino_rpc_ranges::DINO_RPC_RANGES.iter().find_map(|&(key, _, _)| {
+        let (pkg, class) = key.rsplit_once('.')?;
+        (class.eq_ignore_ascii_case(name) && pkg.eq_ignore_ascii_case(package)).then_some(key)
+    })
+}
+
+pub fn weapon_network_class(package: &str, class: &str) -> &'static str {
+    if let Some(stem) = package.strip_prefix("/Game/PrimalEarth/CoreBlueprints/Weapons/")
+        && class.strip_suffix("_C").is_some_and(|name| name.eq_ignore_ascii_case(stem))
+        && let Some(native) = ark_server_net::stock_projectile_class(class)
+    {
+        return native;
+    }
+    "ShooterWeapon"
+}
+
 /// Builds `Dino_Character_BP_C` backed by all 165 verified stock v361.7 `APrimalDinoCharacter` handles.
 pub fn build_dino_net_class() -> (RepLayout, ClassNetCache) {
-    let mut b = RepLayout::builder("Dino_Character_BP_C");
+    let mut b = RepLayout::builder(DINO_NETWORK_CLASS);
     b.add_with_handle(
         stock_handles::ACTOR_ROLE,
         "Role",
@@ -7613,15 +7603,13 @@ fn net_name_to_string(name: &NetName) -> String {
     }
 }
 
-fn register_core_ark_net_classes(
-    udp: &mut UdpGameServer,
-    rpc_queue: Arc<Mutex<VecDeque<PendingRpc>>>,
-    client_rpc_state: Arc<Mutex<ClientRpcStateMap>>,
-) -> StockNetGuidRegistry {
+/// Build exactly the network tables used at startup without binding sockets,
+/// loading a map, or running a simulation. Used by the offline API audit.
+pub fn register_core_net_tables(net: &mut ark_server_net::server::DedicatedNetServer) -> StockNetGuidRegistry {
     // 1. Register all 11 canonical stock v361.7 classes & static NetGUID outer chains.
-    let stock_guids = udp.net.register_stock_ark_classes();
-    if !udp.net.layouts.contains_key("InstancedFoliageActor") {
-        udp.net.layouts.insert(
+    let stock_guids = net.register_stock_ark_classes();
+    if !net.layouts.contains_key("InstancedFoliageActor") {
+        net.layouts.insert(
             "InstancedFoliageActor".to_string(),
             RepLayout::builder("InstancedFoliageActor").build(),
         );
@@ -7636,12 +7624,17 @@ fn register_core_ark_net_classes(
     let (gs_layout, gs_cache) = build_game_state_net_class();
     let (weapon_layout, weapon_cache) = build_shooter_weapon_net_class();
 
-    udp.net.register_class(pawn_layout, pawn_cache);
-    udp.net.register_class(pc_layout, pc_cache);
-    udp.net.register_class(dino_layout, dino_cache);
-    udp.net.register_class(struct_layout, struct_cache);
-    udp.net.register_class(gs_layout, gs_cache);
-    udp.net.register_class(weapon_layout, weapon_cache);
+    net.register_class(pawn_layout, pawn_cache);
+    net.register_class(pc_layout, pc_cache);
+    net.register_class(dino_layout, dino_cache);
+    net.register_class(struct_layout, struct_cache);
+    net.register_class(gs_layout, gs_cache);
+    // Projectile weapons add five functions but no replicated properties.
+    // Keep the original property handles alongside the derived RPC cache.
+    let mut projectile_layout = weapon_layout.clone();
+    projectile_layout.class_name = "ShooterWeapon_Projectile".into();
+    net.layouts.insert(projectile_layout.class_name.clone(), projectile_layout);
+    net.register_class(weapon_layout, weapon_cache);
 
     // 2b. Stage 88.46: mount every generated stock layout (38 classes, 591 RPCs).
     //     Existing manual caches keep precedence (exact-index conflicts skipped);
@@ -7652,14 +7645,14 @@ fn register_core_ark_net_classes(
         // PrimalStructureTurret/Bed/Door, ...). Classes without a manual layout get an
         // empty RepLayout (their field handles are not in the PDB dump); the manual
         // `ShooterWeapon` / `PrimalStructure` / etc. layouts keep precedence.
-        if !udp.net.layouts.contains_key(spec.short_name) {
-            udp.net.layouts.insert(
+        if !net.layouts.contains_key(spec.short_name) {
+            net.layouts.insert(
                 spec.short_name.to_string(),
                 RepLayout::builder(spec.short_name).build(),
             );
         }
         let inherited = spec.build_inherited_class_net_cache();
-        if let Some(existing) = udp.net.net_caches.get_mut(spec.short_name) {
+        if let Some(existing) = net.net_caches.get_mut(spec.short_name) {
             for def in &inherited.functions {
                 if let Some(idx) = inherited.index_of(&def.name)
                     && existing.index_of(&def.name).is_none()
@@ -7669,9 +7662,46 @@ fn register_core_ark_net_classes(
                 }
             }
         } else {
-            udp.net
+            net
                 .net_caches
                 .insert(spec.short_name.to_string(), inherited);
+        }
+    }
+
+    ark_server_net::inherited_rpc::register(&mut net.net_caches);
+    // Keep unverified Blueprint-only slots empty. Reuse proven inherited
+    // signatures with the correct per-class bound for both send and receive.
+    for &(key, base, end) in ark_server_net::dino_rpc_ranges::DINO_RPC_RANGES {
+        let parent = &net.net_caches[DINO_NETWORK_CLASS];
+        let mut entries: Vec<_> = parent.functions.iter()
+            .map(|f| (parent.index_of(&f.name).expect("registered dino RPC"), f.clone()))
+            .collect();
+        for &(leaf, index, owner, name) in ark_server_net::dino_rpc_ranges::DINO_RPC_FIELDS {
+            if leaf == key && let Some(def) = ark_server_net::cooked_rpc_signatures::definition(owner, name) {
+                assert!(index >= parent.max_field_index() && index < end && parent.index_of(name).is_none());
+                entries.push((index, def));
+            }
+        }
+        net.net_caches.insert(key.into(), ClassNetCache::with_stock_indices(key, base, end, entries));
+    }
+    stock_guids
+}
+
+fn register_core_ark_net_classes(
+    udp: &mut UdpGameServer,
+    rpc_queue: Arc<Mutex<VecDeque<PendingRpc>>>,
+    client_rpc_state: Arc<Mutex<ClientRpcStateMap>>,
+) -> StockNetGuidRegistry {
+    let stock_guids = register_core_net_tables(&mut udp.net);
+    for &(leaf, index, _, name) in ark_server_net::dino_rpc_ranges::DINO_RPC_FIELDS {
+        if udp.net.net_caches[leaf].get_by_index(index).is_some_and(|f| f.direction() == RpcDirection::Server) {
+            let q = Arc::clone(&rpc_queue);
+            udp.net.rpc_router.register(leaf, name, move |ctx, args| {
+                q.lock().unwrap().push_back(PendingRpc::MountedBlueprint {
+                    connection_id: ctx.connection_id, actor_guid: ctx.actor_guid, rpc_name: name, args: args.to_vec(),
+                });
+                Ok(())
+            });
         }
     }
 
@@ -8925,42 +8955,7 @@ fn register_core_ark_net_classes(
     // answers with the real hydrated bed list (generic gen route above
     // queues `StockServerRpc` -> `handle_stock_rpc`).
 
-    // 5. Legacy `smoke_client.rs` / `runtime.rs` compatibility routes on `PlayerPawnTest_Male_C`
-    //    and `ShooterPlayerController`.
-    {
-        let q_move = Arc::clone(&rpc_queue);
-        udp.net
-            .rpc_router
-            .register("PlayerPawnTest_Male_C", "ServerMove", move |ctx, args| {
-                if args.len() < 7 {
-                    return Err(format!("ServerMove expected 7 args, got {}", args.len()));
-                }
-                let timestamp = match args[0] { PropValue::Float(v) => v, _ => 0.0 };
-                let in_accel = match args[1] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let client_loc = match args[2] { PropValue::Vector(v) => MoveVec3::new(v.x, v.y, v.z), _ => MoveVec3::ZERO };
-                let flags = match args[3] { PropValue::Byte(b) => CompressedFlags(b), _ => CompressedFlags(0) };
-                let client_roll = match args[4] { PropValue::Byte(b) => b, _ => 0 };
-                let view = match args[5] { PropValue::UInt32(v) => v, _ => 0 };
-                let client_movement_mode = match args[6] { PropValue::Byte(b) => b, _ => 1 };
-                let input = ServerMoveInput {
-                    timestamp,
-                    in_accel,
-                    client_loc,
-                    compressed_flags: flags,
-                    client_roll,
-                    view,
-                    client_movement_base: None,
-                    client_movement_mode,
-                };
-                q_move.lock().unwrap().push_back(PendingRpc::ServerMove {
-                    connection_id: ctx.connection_id,
-                    actor_guid: ctx.actor_guid,
-                    input,
-                });
-                Ok(())
-            });
-    }
-
+    // Legacy controller chat route. Movement belongs to CharMoveComp.
     {
         let q_chat = Arc::clone(&rpc_queue);
         udp.net
@@ -9265,7 +9260,7 @@ fn canonical_blueprint_package_path(stem_lower: &str) -> Option<&'static str> {
 /// Normalizes either a short Blueprint class name (`PrimalItem_WeaponStoneHatchet_C`) or a
 /// full `.arkprofile` UE4 object reference (`BlueprintGeneratedClass'/Game/.../Foo.Foo_C'` or
 /// `/Game/.../Foo.Foo_C`) into `(Option<package_path>, class_name)`.
-fn parse_blueprint_ref(raw: &str) -> Option<(Option<&str>, &str)> {
+pub(crate) fn parse_blueprint_ref(raw: &str) -> Option<(Option<&str>, &str)> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -10061,7 +10056,9 @@ mod tests {
     }
 
     #[test]
-    fn streamed_level_restores_all_visible_masks_without_duplicate_attachments() {
+    fn streamed_level_channels_follow_each_viewer_and_restore_the_saved_mask() {
+        use ark_server_net::{control::HandshakeState, server::ClientSession};
+
         let mut srv = NetworkRuntime::bind(
             "127.0.0.1", 0, 0, 0, false, String::new(), "Foliage".into(),
             "TheIsland".into(), "/Game/Maps/TheIslandSubMaps/TheIsland".into(),
@@ -10073,16 +10070,65 @@ mod tests {
             actor_name: "InstancedFoliageActor_0".into(), centroid: None,
             components: vec![("HierarchicalInstancedStaticMeshComponent_7".into(),vec![u32::MAX])],
         }]);
-        srv.sync_foliage_visibility_actors(&[]);
+        for cid in [1, 2] {
+            let addr = format!("127.0.0.1:{}", 28000 + cid).parse().unwrap();
+            let mut client = ClientSession::new(cid, addr, 0);
+            client.handshake.state = HandshakeState::Joined;
+            srv.udp.net.clients.insert(cid, client);
+            let guids = srv.spawn_stock_post_join_player(&PostJoinPlayerConfig {
+                connection_id: cid,
+                steam_id: u64::from(cid),
+                player_id: cid as i32,
+                player_name: format!("Viewer {cid}"),
+                tribe_name: String::new(),
+                targeting_team: cid as i32,
+                spawn_location: NetVec3::ZERO,
+                spawn_rotation: NetRotator::ZERO,
+                max_health: 100.0,
+                current_health: 100.0,
+                max_inventory_weight: 100.0,
+                base_character_level: 1,
+                include_unique_id: false,
+            }).unwrap();
+            srv.player_guids.insert(cid, guids);
+        }
+        let update = |srv: &mut NetworkRuntime, cid, name: &str, number, visible, now| {
+            srv.live.handle_stock_rpc(cid, "ServerUpdateLevelVisibility", &[
+                PropValue::Name(NetName::Dynamic { name: name.into(), number }),
+                PropValue::Bool(visible),
+            ], now);
+            crate::live_world_sync::emit_queued_client_events(srv, cid, now);
+        };
+        update(&mut srv, 1, "/Game/Other/North", 0, true, 0.0);
+        update(&mut srv, 2, "/Game/Maps/North", 1, true, 0.0);
         assert!(srv.foliage_actor_guids.is_empty());
-        srv.live.tribe_social.level_visibility.insert(1,vec![("/Game/Maps/North_0".into(),true)]);
-        srv.sync_foliage_visibility_actors(&[]);
-        srv.sync_foliage_visibility_actors(&[]);
-        let actor = &srv.udp.net.actors[&srv.foliage_actor_guids[path]];
-        assert_eq!(actor.subobjects.len(),1);
+
+        update(&mut srv, 1, "/Game/Maps/North", 0, true, 1.0);
+        let guid = srv.foliage_actor_guids[path];
+        srv.udp.net.replicate_actor_for_client(2, guid, 1.0).unwrap();
+        srv.udp.net.tick_replicate(0.1, 1.0).unwrap();
+        let first_channel = srv.udp.net.clients[&1].actor_channels[&guid].ch_index;
+        assert!(!srv.udp.net.clients[&2].actor_channels.contains_key(&guid));
+
+        update(&mut srv, 2, "/Game/Maps/North", 0, true, 2.0);
+        srv.udp.net.tick_replicate(0.1, 2.0).unwrap();
+        let other_channel = srv.udp.net.clients[&2].actor_channels[&guid].ch_index;
+
+        update(&mut srv, 1, "/game/maps/north", 0, false, 3.0);
+        assert!(!srv.udp.net.clients[&1].actor_channels.contains_key(&guid));
+        srv.udp.net.tick_replicate(0.1, 3.0).unwrap();
+        assert!(!srv.udp.net.clients[&1].actor_channels.contains_key(&guid));
+        assert_eq!(srv.udp.net.clients[&2].actor_channels[&guid].ch_index, other_channel);
+        update(&mut srv, 1, "/Game/Maps/North", 0, true, 4.0);
+        srv.udp.net.tick_replicate(0.1, 4.0).unwrap();
+
+        let actor = &srv.udp.net.actors[&guid];
+        assert_eq!(actor.subobjects.len(), 1);
         let sub = &actor.subobjects[0];
         let layout = srv.udp.net.layouts.get(&sub.class_name).unwrap();
-        assert_eq!(layout.get_by_name(&sub.properties, "InstancesVisibility"),
+        let client = &srv.udp.net.clients[&1];
+        assert_ne!(client.actor_channels[&guid].ch_index, first_channel);
+        assert_eq!(layout.get_by_name(&client.subobject_rep_states[&sub.guid].values, "InstancesVisibility"),
             Some(&PropValue::Array(vec![PropValue::UInt32(u32::MAX)])));
     }
 

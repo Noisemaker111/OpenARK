@@ -1765,6 +1765,16 @@ impl ClassNetCache {
         pm: &mut PackageMapClient,
         cache: &mut NetGuidCache,
     ) -> Result<DecodedRpc, String> {
+        self.decode_rpc_framed(r, pm, cache, false)
+    }
+
+    pub(crate) fn decode_rpc_framed(
+        &self,
+        r: &mut BitReader<'_>,
+        pm: &mut PackageMapClient,
+        cache: &mut NetGuidCache,
+        strict: bool,
+    ) -> Result<DecodedRpc, String> {
         let field_idx = r.read_int_wrapped(self.max_index())?;
         let def = self
             .get_by_index(field_idx)
@@ -1788,6 +1798,9 @@ impl ClassNetCache {
             } else {
                 args.push(pty.default_value());
             }
+        }
+        if strict && (pr.bits_left() != 0 || r.bits_left() != 0) {
+            return Err(format!("{}: trailing recorded RPC data", def.name));
         }
         Ok(DecodedRpc {
             function_name: def.name.clone(),
@@ -1942,6 +1955,51 @@ fn read_export_field(pkg: &Package, raw_file: &[u8], export_1based: PackageIndex
     let end = start.checked_add(len).filter(|&e| e <= raw_file.len()).ok_or("export slice out of bounds")?;
     let body = pkg.read_body(&raw_file[start..end], exp.class, exp.object_flags)?;
     fields::read_field(body.native, layout)
+}
+
+/// Read an imported Blueprint struct in the order of the UStruct child
+/// chain. Reject partial schemas and unsupported layouts before generation.
+pub fn cooked_scalar_struct(pkg: &Package, bytes: &[u8], name: &str) -> Result<PropType, String> {
+    let mut exports = pkg.exports.iter().enumerate().filter(|(_, e)| {
+        pkg.class_of(e) == "UserDefinedStruct" && pkg.name(e.object_name) == name && e.outer == 0
+    });
+    let (idx, _) = exports.next().ok_or("missing user struct")?;
+    if exports.next().is_some() {
+        return Err(format!("ambiguous struct {name}"));
+    }
+    let owner = (idx + 1) as i32;
+    let Field::ScriptStruct { st, .. } = read_export_field(pkg, bytes, owner)? else {
+        return Err(format!("not a struct {name}"));
+    };
+    if st.super_struct != 0 {
+        return Err(format!("inherited struct {name}"));
+    }
+    let mut fields = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut cur = st.children;
+    while cur != 0 {
+        if cur < 0 || !seen.insert(cur) {
+            return Err(format!("invalid child chain in {name}"));
+        }
+        let e = pkg.exports.get((cur - 1) as usize).ok_or("missing struct child")?;
+        let kind = pkg.class_of(e);
+        if e.outer != owner || !matches!(kind.as_str(),
+            "IntProperty" | "FloatProperty" | "BoolProperty" | "StrProperty" | "ClassProperty" | "ObjectProperty")
+        {
+            return Err(format!("unsupported {name} field {kind}"));
+        }
+        let Field::Property { next, array_dim: 1, flags, extra, .. } = read_export_field(pkg, bytes, cur)? else {
+            return Err(format!("unsupported field in {name}"));
+        };
+        if flags & cpf::REP_SKIP == 0 {
+            fields.push((pkg.name(e.object_name), prop_type_from_package(pkg, bytes, &kind, extra)?));
+        }
+        cur = next;
+    }
+    if fields.is_empty() || pkg.exports.iter().filter(|e| e.outer == owner).count() != seen.len() {
+        return Err(format!("incomplete struct {name}"));
+    }
+    Ok(PropType::Struct { name: name.into(), fields })
 }
 
 fn extract_function_params(

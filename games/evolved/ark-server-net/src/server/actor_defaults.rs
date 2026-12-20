@@ -1,10 +1,18 @@
 //! Sparse actor defaults from the isolated original server. The native
 //! RepLayout is shared by many Blueprints, including mod classes with
 //! different defaults. Only the complete archetype path identifies a CDO.
-use crate::replayout::{DormantStructure, PropValue, RepLayout};
+use crate::replayout::{DormantStructure, PropValue, RepLayout, RepState};
 use std::collections::HashMap;
 
 impl super::ReplicatedActor {
+    pub(super) fn seed_replication_shadow(&self, layout: &RepLayout, shadow: &mut RepState) {
+        if let Some(defaults) = &self.placed_defaults {
+            shadow.values.clone_from(defaults);
+        } else {
+            self.initial_defaults.apply(layout, &mut shadow.values);
+        }
+    }
+
     /// Use the loaded game's measured default first. A cooked species
     /// chain also supports servers running without a native observation.
     pub fn seed_taming_eligibility(&mut self, cooked: bool) {

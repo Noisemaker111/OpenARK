@@ -25,7 +25,7 @@ fn usage() -> ! {
          ark-wire-tool record --listen <addr> --upstream <addr> --out <file> [--a2s-listen <addr> --a2s-upstream <addr>] [--duration-secs <n>]\n  \
          ark-wire-tool diff --stock <file> --rust <file> [--json] [--eps <f>] [--core-only]\n  \
          ark-wire-tool replay --trace <file> --server <addr> --out <file> [--gameplay]\n  \
-         ark-wire-tool redecode --in <trace> --out <decoded> [--packets]"
+         ark-wire-tool redecode --in <trace> --out <decoded> [--packets] [--layout <net-layout.txt>]"
     );
     std::process::exit(2);
 }
@@ -165,7 +165,13 @@ fn redecode(args: &[String]) {
             std::process::exit(1);
         }
     };
-    let (stats, events) = match ark_server_net::wire_proxy::redecode_trace_with_packets(&trace_text, has_flag(args, "--packets")) {
+    let layout = has_flag(args, "--layout").then(|| {
+        std::fs::read_to_string(require_arg(args, "--layout")).unwrap_or_else(|e| {
+            eprintln!("read layout: {e}");
+            std::process::exit(1);
+        })
+    });
+    let (stats, events) = match ark_server_net::wire_proxy::redecode_with_layout(&trace_text, has_flag(args, "--packets"), layout.as_deref()) {
         Ok(v) => v,
         Err(e) => {
             eprintln!("redecode: {e}");

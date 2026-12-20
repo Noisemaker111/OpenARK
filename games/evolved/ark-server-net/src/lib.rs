@@ -28,6 +28,10 @@ pub mod a2s;
 pub mod actor_channel;
 pub mod bitstream;
 pub mod control;
+pub mod dino_rpc_ranges;
+pub mod cooked_rpc_signatures;
+pub mod inherited_rpc;
+mod inherited_rpc_ranges;
 pub mod gen_layouts;
 pub mod gen_replicated_classes;
 pub mod netguid;
@@ -44,3 +48,13 @@ pub mod stock_layouts;
 pub mod trace;
 pub mod wire_diff;
 pub mod wire_proxy;
+
+/// Stock class dumps show both crossbow blueprints add no fields above
+/// ShooterWeapon_Projectile. Its five RPCs use a different wrapped index
+/// range from ShooterWeapon, even for some inherited calls.
+pub fn stock_projectile_class(class: &str) -> Option<&'static str> {
+    match class {
+        "WeapCrossbow_C" | "WeapCrossbow_Tranq_C" => Some("ShooterWeapon_Projectile"),
+        _ => None,
+    }
+}

@@ -16,6 +16,7 @@
 //! component — identical to Stock C++.
 
 use ark_package::Package;
+use ark_package::level::read_package_header as read_umap_header;
 use ark_package::props::{Value as PkgValue};
 use ark_world::World;
 use ark_world::store::ObjectId;
@@ -94,18 +95,7 @@ pub fn extract_umap_foliage_bindings(
 // never the full terrain, texture or mesh payloads.
 fn seekfree_bindings(path: &std::path::Path, vpath: &str) -> Option<Vec<UmapFoliageActorBinding>> {
     let mut file = std::fs::File::open(path).ok()?;
-    let size = file.metadata().ok()?.len();
-    let mut header = vec![0; size.min(65536) as usize];
-    file.read_exact(&mut header).ok()?;
-    let summary = ark_package::summary::Summary::read(&mut Reader::new(&header)).ok()?;
-    let end = usize::try_from(summary.total_header_size).ok()?;
-    if end > 32 * 1024 * 1024 || end as u64 > size { return None; }
-    if end > header.len() {
-        let start = header.len();
-        header.resize(end,0);
-        file.read_exact(&mut header[start..]).ok()?;
-    }
-    let pkg = Package::read(&header[..end]).ok()?;
+    let (pkg, end, size) = read_umap_header(&mut file)?;
     Some(extract_bindings(&pkg,vpath,None,|exp| {
         let offset = u64::try_from(exp.serial_offset).ok()?;
         let len = usize::try_from(exp.serial_size).ok()?;
@@ -117,6 +107,77 @@ fn seekfree_bindings(path: &std::path::Path, vpath: &str) -> Option<Vec<UmapFoli
         file.read_exact(&mut bytes).ok()?;
         Some(Cow::Owned(bytes))
     }))
+}
+
+/// Stock's AInstancedFoliageActor constructor enables replication even when
+/// the cooked level has no instanced mesh components. Read the save's level
+/// catalogue and register those exports without inventing any component state.
+pub(crate) fn extend_empty_level_foliage(
+    content: &std::path::Path,
+    map: &str,
+    world: &World,
+    actors: &mut Vec<ResolvedFoliageVisibilityActor>,
+) {
+    let seekfree = content.with_file_name("SeekFreeContent");
+    let prefixes = crate::physics_bridge::map_content_prefixes(map);
+    let mut roots = Vec::new();
+    for root in [content, &seekfree] {
+        for prefix in &prefixes {
+            let Some(rel) = prefix.strip_prefix("/Game/") else { continue };
+            if rel.starts_with('/') || !rel.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'/')) {
+                continue;
+            }
+            let dir = root.join(rel);
+            if dir.is_dir() {
+                roots.push((dir, prefix));
+            }
+        }
+    }
+    let mut seen: HashSet<_> = actors.iter().map(|a| a.static_actor_path.to_ascii_lowercase()).collect();
+    let mut levels = HashSet::new();
+    for name in &world.envelope().data_files {
+        let level = name.to_string_lossy();
+        if !level.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            || level.is_empty() || !levels.insert(level.to_ascii_lowercase())
+        {
+            continue;
+        }
+        let umap = format!("{level}.umap");
+        let Some((package, prefix)) = roots.iter().find_map(|(dir, prefix)| {
+            let mut file = std::fs::File::open(dir.join(&umap)).ok()?;
+            let (package, _, _) = read_umap_header(&mut file)?;
+            Some((package, *prefix))
+        }) else { continue };
+        for (index, exp) in package.exports.iter().enumerate() {
+            let outer = exp.outer.checked_sub(1).and_then(|n| usize::try_from(n).ok())
+                .and_then(|n| package.exports.get(n));
+            if package.class_of(exp) != "InstancedFoliageActor"
+                || !outer.is_some_and(|e| package.name(e.object_name) == "PersistentLevel")
+            {
+                continue;
+            }
+            let export_id = index as i32 + 1;
+            // The native actor creates a scene root even when it has no foliage.
+            // Any other owned export leaves component state to the saved-mask path.
+            if package.exports.iter().any(|child| {
+                child.outer == export_id && package.class_of(child) != "SceneComponent"
+            }) {
+                continue;
+            }
+            let actor_name = package.name(exp.object_name);
+            let static_actor_path = format!("{prefix}{level}.{level}:PersistentLevel.{actor_name}");
+            if seen.insert(static_actor_path.to_ascii_lowercase()) {
+                actors.push(ResolvedFoliageVisibilityActor {
+                    static_actor_path,
+                    package_guid: package.summary.guid,
+                    sublevel_name: level.clone(),
+                    actor_name,
+                    centroid: None,
+                    components: Vec::new(),
+                });
+            }
+        }
+    }
 }
 
 pub fn fill_missing_bindings(

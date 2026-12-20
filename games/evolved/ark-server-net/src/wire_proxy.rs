@@ -26,6 +26,7 @@
 
 pub mod gameplay;
 mod passive_decode;
+mod recorded_rpc;
 
 use crate::actor_channel::{ActorSpawnHeader, ContentBlockHeader};
 use crate::bitstream::BitReader;
@@ -538,6 +539,31 @@ struct ChannelInfo {
     archetype_guid: NetworkGuid,
 }
 
+fn channel_actor_class(
+    cache: &NetGuidCache,
+    level_classes: &mut ark_package::level::LevelClasses,
+    actor: NetworkGuid,
+    archetype: NetworkGuid,
+) -> Option<String> {
+    if archetype.is_valid() {
+        return cache.full_path(archetype).map(|path| short_class_name(&path));
+    }
+    if !actor.is_static() {
+        return None;
+    }
+    let mut outer = actor;
+    for _ in 0..16 {
+        let entry = cache.get(outer)?;
+        if entry.outer.is_valid() {
+            outer = entry.outer;
+        } else {
+            let path = cache.full_path(actor)?;
+            return level_classes.class_for(&path, entry.package_guid?.to_bytes()).map(str::to_owned);
+        }
+    }
+    None
+}
+
 /// Native stock parent for a Blueprint class absent from the generated table, by name pattern:
 /// dino character BPs -> `PrimalDinoCharacter`, the player-controller BP ->
 /// `ShooterPlayerController`, player pawns -> `ShooterCharacter`, weapons -> `ShooterWeapon`.
@@ -574,6 +600,8 @@ pub(crate) fn fallback_parent_class(class_name: &str) -> Option<&'static str> {
         // Structure Blueprint classes (`Wall_Stone_C`, `Floor_Stone_C`, ...)
         // inherit the native `APrimalStructure` layout (Stage 149-C).
         Some("PrimalStructure")
+    } else if let Some(projectile) = crate::stock_projectile_class(class_name) {
+        Some(projectile)
     } else if class_name.starts_with("Weap") {
         Some("ShooterWeapon")
     } else if class_name.contains("Character") && class_name.ends_with("_C") {
@@ -649,6 +677,11 @@ fn resolve_class(class_cache: &mut HashMap<String, ResolvedClass>, class_name: &
     // silently mis-decode, and stays visible in the `raw_undecoded` histogram.
     if layout.is_none() && net_cache.is_none() {
         let parent = fallback_parent_class(class_name);
+        if let Some(projectile) = crate::stock_projectile_class(class_name) {
+            let resolved = resolve_class(class_cache, projectile);
+            class_cache.insert(class_name.to_string(), Arc::clone(&resolved));
+            return resolved;
+        }
         if let Some(parent) = parent
             && let Some(spec) = find_stock_class(parent)
         {
@@ -712,7 +745,9 @@ impl ItemLayouts {
 /// Passive per-connection UE 4.5 decoder: turns copied wire datagrams (either direction) into
 /// semantic [`WireEvent`]s without ever touching the forwarded stream.
 pub struct PassiveDecoder {
+    recorded_rpcs: HashMap<String,ClassNetCache>,
     item_layouts: ItemLayouts,
+    level_classes: ark_package::level::LevelClasses,
     state: DecoderState,
     pm_c2s: PackageMapClient,
     pm_s2c: PackageMapClient,
@@ -734,6 +769,7 @@ pub struct PassiveDecoder {
 impl PassiveDecoder {
     pub fn new() -> Self {
         Self {
+            recorded_rpcs: HashMap::new(),
             item_layouts: {
                 let mut layouts = ItemLayouts::default();
                 if let Some(root) = std::env::var_os("OPENARK_CONTENT_DIR").filter(|r| !r.is_empty()) {
@@ -742,6 +778,7 @@ impl PassiveDecoder {
                 }
                 layouts
             },
+            level_classes: Default::default(),
             state: DecoderState::default(),
             pm_c2s: PackageMapClient::new(),
             pm_s2c: PackageMapClient::new(),
@@ -758,6 +795,10 @@ impl PassiveDecoder {
             record_datagrams: true,
             record_packets: false,
         }
+    }
+
+    pub fn set_level_content(&mut self, content: &Path, supplement: Option<&Path>) {
+        self.level_classes = ark_package::level::LevelClasses::new(content, supplement);
     }
 
     /// Observes one copied wire datagram. Never panics and never blocks the relay: every failure
@@ -1081,6 +1122,7 @@ impl PassiveDecoder {
             state,
             pm_c2s,
             pm_s2c,
+            level_classes,
             ..
         } = self;
         let DecoderState {
@@ -1137,12 +1179,7 @@ impl PassiveDecoder {
             match ActorSpawnHeader::read_from(&mut r, pm, cache) {
                 Ok(spawn) => {
                     actor_guid = spawn.actor_guid;
-                    let actor_class = spawn
-                        .archetype_guid
-                        .is_valid()
-                        .then(|| cache.full_path(spawn.archetype_guid))
-                        .flatten()
-                        .map(|p| short_class_name(&p))
+                    let actor_class = channel_actor_class(cache, level_classes, actor_guid, spawn.archetype_guid)
                         .unwrap_or_default();
                     channels.insert(
                         bunch.ch_index,
@@ -1188,14 +1225,11 @@ impl PassiveDecoder {
             .map(|c| c.actor_class.clone())
             .unwrap_or_default();
         if actor_class.is_empty()
-            && let Some(info) = channels.get(&bunch.ch_index)
-            && info.archetype_guid.is_valid()
-            && let Some(path) = cache.full_path(info.archetype_guid)
+            && let Some(info) = channels.get_mut(&bunch.ch_index)
+            && let Some(class) = channel_actor_class(cache, level_classes, info.actor_guid, info.archetype_guid)
         {
-            actor_class = short_class_name(&path);
-            if let Some(info) = channels.get_mut(&bunch.ch_index) {
-                info.actor_class.clone_from(&actor_class);
-            }
+            actor_class = class;
+            info.actor_class.clone_from(&actor_class);
         }
         // Full archetype path (e.g. `/Game/Mods/...`) for precise missing-schema
         // classification of the channel's own actor blocks.
@@ -1386,7 +1420,8 @@ impl PassiveDecoder {
                 }
             } else {
                 let resolved = resolve_class(class_cache, if hdr.is_actor { &actor_class } else { &target_class });
-                let Some(net_cache) = &resolved.1 else {
+                let recorded = self.recorded_rpcs.get(if hdr.is_actor { &actor_class } else { &target_class });
+                let Some(net_cache) = recorded.or(resolved.1.as_ref()) else {
                     full = false;
                     let mut ev = raw_event(
                         t_ms,
@@ -1409,11 +1444,11 @@ impl PassiveDecoder {
                 };
                 let mut net_cache = (*net_cache).clone();
                 *pm.capture_inline.get_mut() = Some(Vec::new());
-                let mut rpc_result = net_cache.decode_rpc(&mut pr, pm, cache);
+                let mut rpc_result = net_cache.decode_rpc_framed(&mut pr, pm, cache, recorded.is_some());
                 // The hand-verified stock cache is sparse: real Stock C++ invokes superclass
                 // and Blueprint RPCs (e.g. `PlayerControllerBlueprint_C` indexes 35/85/211)
                 // that only the generated inherited cache knows. Retry once with that cache.
-                if matches!(&rpc_result, Err(e) if e.contains("unknown RPC field_net_index"))
+                if recorded.is_none() && matches!(&rpc_result, Err(e) if e.contains("unknown RPC field_net_index"))
                     && let Ok(mut pr2) = BitReader::new(&payload, payload_bits)
                     && let Some(gen_cache) = gen_net_cache_for(
                         if hdr.is_actor { &actor_class } else { &target_class },
@@ -1967,7 +2002,19 @@ pub fn redecode_trace(trace_text: &str) -> Result<(DecodeStats, Vec<WireEvent>),
 
 /// Include UE packet boundaries and peer receipt evidence for offline diagnostics.
 pub fn redecode_trace_with_packets(trace_text: &str, packets: bool) -> Result<(DecodeStats, Vec<WireEvent>), String> {
+    redecode_with_layout(trace_text, packets, None)
+}
+
+/// Use only a class dump collected from this connection during recording.
+pub fn redecode_with_layout(trace_text: &str, packets: bool, layout: Option<&str>) -> Result<(DecodeStats, Vec<WireEvent>), String> {
     let mut decoder = PassiveDecoder::new();
+    if let Some(content) = std::env::var_os("OPENARK_CONTENT_DIR").filter(|path| !path.is_empty()) {
+        let supplement = std::env::var_os("OPENARK_CONTENT_SUPPLEMENT").filter(|path| !path.is_empty());
+        decoder.set_level_content(Path::new(&content), supplement.as_deref().map(Path::new));
+    }
+    if let Some(text) = layout {
+        decoder.recorded_rpcs = recorded_rpc::caches(&ark_contracts::net_layout::parse(text)?)?;
+    }
     decoder.record_datagrams = false;
     decoder.record_packets = packets;
     let mut stats = DecodeStats::default();

@@ -125,6 +125,7 @@ pub enum OutboundClientEvent {
     Structure(StructureClientEvent),
     Combat(CombatClientEvent),
     DinoCluster(DinoClusterClientEvent),
+    LevelVisibility { package: String, visible: bool },
     /// Blueprint-bridge notification text (`ClientDoMultiUse:...`, net-exec lines).
     BpNotification(String),
 }
@@ -137,6 +138,7 @@ impl OutboundClientEvent {
             Self::Structure(e) => format!("Structure({e:?})"),
             Self::Combat(e) => format!("Combat({e:?})"),
             Self::DinoCluster(e) => format!("DinoCluster({e:?})"),
+            Self::LevelVisibility { package, visible } => format!("LevelVisibility({package}, {visible})"),
             Self::BpNotification(n) => format!("Bp({n})"),
         }
     }
@@ -1261,6 +1263,10 @@ pub fn emit_client_events(
             OutboundClientEvent::Structure(e) => emit_structure(net, connection_id, pc, e),
             OutboundClientEvent::Combat(e) => emit_combat(net, connection_id, guids, e),
             OutboundClientEvent::DinoCluster(e) => emit_dino_cluster(net, connection_id, guids, e),
+            OutboundClientEvent::LevelVisibility { package, visible } => {
+                net.update_streamed_level(connection_id, package, *visible, sim_now);
+                false
+            }
             OutboundClientEvent::BpNotification(text) => emit_bp_notification(net, connection_id, guids, text),
         };
         sent += usize::from(ok);
@@ -1721,6 +1727,22 @@ fn emit_structure(net: &mut NetworkRuntime, connection_id: u32, pc: NetworkGuid,
 }
 
 fn emit_combat(net: &mut NetworkRuntime, connection_id: u32, guids: ark_server_net::server::PostJoinPlayerGuids, e: &CombatClientEvent) -> bool {
+    // The owning connection receives the weapon RPCs and replicated ammo.
+    // An inventory-backed reload spends ammo only at completion.
+    if let Some(guid) = net.projectile_weapon(connection_id) {
+        match e {
+            CombatClientEvent::ReloadStarted { player, .. } if *player == u64::from(connection_id) =>
+                return net.udp.net.send_client_rpc(connection_id, guid, "ClientStartReload", &[]).is_ok(),
+            CombatClientEvent::ReloadCompleted { player, loaded_ammo } if *player == u64::from(connection_id) =>
+                return net.udp.net.send_client_rpc(connection_id, guid, "ClientSetClipAmmo",
+                    &[PropValue::Int32(*loaded_ammo as i32), PropValue::Bool(false)]).is_ok(),
+            CombatClientEvent::AmmoUpdated { player, .. }
+            | CombatClientEvent::WeaponFiredMulticast { player, .. }
+            | CombatClientEvent::ProjectileSpawned { owner: player, .. } if *player == u64::from(connection_id) =>
+                return true,
+            _ => {}
+        }
+    }
     let pc = guids.player_controller;
     let char_guid = guids.character;
     let at = |net: &NetworkRuntime, id: u64| net.live.combat.players.get(&id).map(|s| s.combatant.position).unwrap_or(ark_gameplay::Vec3::ZERO);

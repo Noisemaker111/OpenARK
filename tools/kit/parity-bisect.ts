@@ -168,6 +168,7 @@ export function evaluateParityGateCore<M extends { pass: boolean; reason: string
 }
 
 export interface AbaParityFramesCore {
+  stockBaseline: DecodedRgbaImage | null;
   stockA: DecodedRgbaImage | null;
   stockA10: DecodedRgbaImage | null;
   patchedB: DecodedRgbaImage | null;
@@ -181,7 +182,7 @@ export function sameSizeCore(...imgs: Array<DecodedRgbaImage | null>): boolean {
   return imgs.every((i) => i !== null && i.width === first.width && i.height === first.height);
 }
 
-/** Time-matched ABA verdict: noise floor from A vs A2, patched B checked against both neighbours. */
+/** Calibrate before enabling any patches. A2 can still contain persistent changes. */
 export function evaluateAbaParityCore<M extends { pass: boolean; reason: string }, T extends Layer2TrapSummaryLike>(
   frames: AbaParityFramesCore,
   layer2Traps: T | null,
@@ -195,15 +196,15 @@ export function evaluateAbaParityCore<M extends { pass: boolean; reason: string 
   patchedVsStockAfter: TileDiffResult | null;
   verdict: ParityGateVerdictCore<M, T>;
 } {
-  const { stockA, stockA10, patchedB, patchedB10, stockA2 } = frames;
+  const { stockBaseline, stockA, stockA10, patchedB, patchedB10, stockA2 } = frames;
   let noiseFloor: StockNoiseFloor | null = null;
   let stockVsPatched: TileDiffResult | null = null;
   let patchedVsStockAfter: TileDiffResult | null = null;
   let motionParity: M | null = null;
-  if (sameSizeCore(stockA, patchedB, stockA2)) {
+  if (sameSizeCore(stockBaseline, stockA, patchedB, stockA2)) {
     const w = stockA!.width;
     const h = stockA!.height;
-    noiseFloor = calibrateStockNoiseFloor(stockA!.rgba, stockA2!.rgba, w, h);
+    noiseFloor = calibrateStockNoiseFloor(stockBaseline!.rgba, stockA!.rgba, w, h);
     stockVsPatched = computeTileDiff(stockA!.rgba, patchedB!.rgba, w, h, { stockNoiseFloor: noiseFloor });
     patchedVsStockAfter = computeTileDiff(patchedB!.rgba, stockA2!.rgba, w, h, { stockNoiseFloor: noiseFloor });
   }
@@ -217,5 +218,9 @@ export function evaluateAbaParityCore<M extends { pass: boolean; reason: string 
     else tileDiff = stockVsPatched.worstTileError >= patchedVsStockAfter.worstTileError ? stockVsPatched : patchedVsStockAfter;
   }
   const verdict = evaluateParityGateCore({ tileDiff, motionParity, layer2Traps, requireEvidence: true }, { trapMissingFailure: opts.trapMissingFailure });
+  if (!stockBaseline) verdict.failures.push("Missing independent stockBaseline before the patched arm");
+  if (noiseFloor && !computeTileDiff(stockA!.rgba, stockA2!.rgba, stockA!.width, stockA!.height, { stockNoiseFloor: noiseFloor }).pass)
+    verdict.failures.push("Stock frames disagree after the patched arm. Verify rollback before comparing.");
+  verdict.pass = verdict.failures.length === 0;
   return { noiseFloor, stockVsPatched, patchedVsStockAfter, verdict };
 }

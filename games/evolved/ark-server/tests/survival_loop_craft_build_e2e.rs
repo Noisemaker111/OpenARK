@@ -1177,8 +1177,10 @@ fn hydrated_container_transfer_remote_craft_and_door_toggle_e2e() {
     let slots = container.max_slots;
     container.max_slots = container.items.len();
     server.gameplay.players.get_mut(&CONN).unwrap().hotbar_slots.insert(fiber_id, 4);
+    server.gameplay.players.get_mut(&CONN).unwrap().default_slot_classes[3] =
+        Some("BlueprintGeneratedClass /Game/Items/PrimalItemResource_Fibers.PrimalItemResource_Fibers_Other_C".into());
     server.gameplay.players.get_mut(&CONN).unwrap().default_slot_classes[4] =
-        Some("PrimalItemResource_Fibers_C".into());
+        Some("BlueprintGeneratedClass /Game/Items/PrimalItemResource_Fibers.PrimalItemResource_Fibers_C".into());
     dispatch_rpc(
         &mut server, "ShooterPlayerController", "ServerTransferToRemoteInventory",
         vec![PropValue::Object(box_inv_guid), item_id_struct(fiber_id), PropValue::Bool(false), PropValue::Int32(12)],

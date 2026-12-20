@@ -11,7 +11,7 @@ fn build(bodies: &[&[u8]], gap: usize) -> Vec<u8> {
         Import { class_package: n(0), class_name: n(2), outer: 0, object_name: n(0) },
         Import { class_package: n(0), class_name: n(1), outer: -1, object_name: n(3) },
     ];
-    let mut exports: Vec<Export> = (0..bodies.len())
+    let exports: Vec<Export> = (0..bodies.len())
         .map(|i| Export {
             class: -2,
             super_index: 0,
@@ -28,7 +28,7 @@ fn build(bodies: &[&[u8]], gap: usize) -> Vec<u8> {
             not_for_editor_game: 0,
         })
         .collect();
-    let mut summary = Summary {
+    let summary = Summary {
         legacy_file_version: -3,
         legacy_ue3_version: Some(864),
         file_version_ue4: 405,
@@ -61,17 +61,24 @@ fn build(bodies: &[&[u8]], gap: usize) -> Vec<u8> {
         chunk_ids: ChunkIds::Array(vec![]),
     };
     let regions = [Region::Summary, Region::Names, Region::Imports, Region::Exports, Region::Depends, Region::StringAssetRefs, Region::AssetRegistry];
-    let mut p = Package {
-        summary: summary.clone(),
+    let p = Package {
+        summary,
         names,
         imports,
-        exports: exports.clone(),
+        exports,
         depends: vec![vec![-1]; bodies.len()],
         string_asset_refs: vec![ArkStr::new("/Game/PrimalEarth/UI/Icons/HUD")],
         asset_registry: vec![],
         world_tile: None,
         regions: regions.iter().map(|r| (0, 0, r.clone())).collect(),
     };
+    write_fixture(p, bodies, gap)
+}
+
+fn write_fixture(mut p: Package, bodies: &[&[u8]], gap: usize) -> Vec<u8> {
+    p.summary.name_count = p.names.len() as i32;
+    p.summary.import_count = p.imports.len() as i32;
+    p.summary.export_count = p.exports.len() as i32;
     // Region sizes do not depend on the offsets' values, so one sizing pass sets every offset.
     let size = |p: &Package, i: usize| {
         let one = Package { regions: vec![(0, 0, p.regions[i].2.clone())], ..p.clone() };
@@ -79,11 +86,12 @@ fn build(bodies: &[&[u8]], gap: usize) -> Vec<u8> {
     };
     let mut at = 0;
     let mut starts = vec![];
-    for i in 0..regions.len() {
+    for i in 0..p.regions.len() {
         starts.push(at);
         at += size(&p, i);
     }
     let header = at + gap;
+    let summary = &mut p.summary;
     summary.name_offset = starts[1] as i32;
     summary.import_offset = starts[2] as i32;
     summary.export_offset = starts[3] as i32;
@@ -92,13 +100,12 @@ fn build(bodies: &[&[u8]], gap: usize) -> Vec<u8> {
     summary.asset_registry_data_offset = Some(starts[6] as i32);
     summary.total_header_size = header as i32;
     let mut data_at = header as i64;
-    for (e, body) in exports.iter_mut().zip(bodies) {
+    for (e, body) in p.exports.iter_mut().zip(bodies) {
         e.serial_offset = data_at;
+        e.serial_size = body.len() as i64;
         data_at += body.len() as i64;
     }
     summary.bulk_data_start_offset = Some(data_at);
-    p.summary = summary;
-    p.exports = exports;
     let mut b = p.write_header();
     b.extend(std::iter::repeat_n(0xAB, gap));
     for body in bodies {
@@ -106,6 +113,64 @@ fn build(bodies: &[&[u8]], gap: usize) -> Vec<u8> {
     }
     b.extend_from_slice(&summary::PACKAGE_FILE_TAG.to_le_bytes());
     b
+}
+
+#[test]
+fn world_settings_and_level_classes_require_the_cooked_outer_chain() {
+    const MAP_PACKAGE: &str = "/Game/Maps/TestMap";
+    const ACTOR: &str = "/Game/Maps/TestMap.TestMap:PersistentLevel.SettingsFromActorArray";
+    let mut p = Package::read(&build(&[&[][..]; 5], 0)).unwrap();
+    let mut name = |s| {
+        let index = p.names.len() as i32;
+        p.names.push(ArkStr::new(s));
+        NameRef { index, instance: 0 }
+    };
+    let script = name("/Script/Engine");
+    let core = NameRef { index: 0, instance: 0 };
+    let class = NameRef { index: 1, instance: 0 };
+    let package = NameRef { index: 2, instance: 0 };
+    p.imports = vec![Import { class_package: core, class_name: package, outer: 0, object_name: script }];
+    for s in ["World", "Level", "WorldSettings"] {
+        p.imports.push(Import { class_package: core, class_name: class, outer: -1, object_name: name(s) });
+    }
+    for (e, (class, outer, s)) in p.exports.iter_mut().zip([
+        (-2, 0, "TestMap"), (-3, 1, "PersistentLevel"), (-4, 2, "OtherSettings"),
+        (-4, 2, "SettingsFromActorArray"), (-4, 3, "SettingsFromActorArray"),
+    ]) {
+        e.object_flags = 0;
+        (e.class, e.outer, e.object_name) = (class, outer, name(s));
+    }
+    let mut object = ue_archive::Writer::default();
+    object.name(NameRef { index: 5, instance: 0 }); // None
+    object.i32(0); // No object GUID.
+    let object = object.into_vec();
+    let mut level = ue_archive::Writer::default();
+    level.bytes(&object);
+    for word in [0, 2, 4, 3] { // Model, actor count, actors in level order.
+        level.i32(word);
+    }
+    let level = level.into_vec();
+    let bytes = write_fixture(p, &[&object, &level, &object, &object, &object], 0);
+    let actor = crate::level::world_settings_export(&mut std::io::Cursor::new(&bytes), MAP_PACKAGE).unwrap();
+    assert_eq!(actor.path, ACTOR);
+    assert_eq!(actor.class_path, "/Script/Engine.WorldSettings");
+    assert_eq!(actor.package_guid, [7; 16]);
+
+    let dir = std::env::temp_dir().join(format!("arkpkg-level-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("maps")).unwrap();
+    std::fs::write(dir.join("maps/testmap.umap"), bytes).unwrap();
+    let mut resolver = crate::level::LevelClasses::new(&dir, None);
+    let wrong_guid = resolver.class_for(ACTOR, [8; 16]).map(str::to_owned);
+    let nested = resolver.class_for("/Game/Maps/TestMap.TestMap.PersistentLevel.OtherSettings.SettingsFromActorArray", [7; 16]).map(str::to_owned);
+    let wrong_world = resolver.class_for("/Game/Maps/TestMap.OtherWorld.PersistentLevel.SettingsFromActorArray", [7; 16]).map(str::to_owned);
+    let exact = resolver.class_for(ACTOR, [7; 16]).map(str::to_owned);
+    std::fs::remove_file(dir.join("maps/testmap.umap")).unwrap();
+    std::fs::remove_dir(dir.join("maps")).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(wrong_guid, None);
+    assert_eq!(nested, None);
+    assert_eq!(wrong_world, None);
+    assert_eq!(exact.as_deref(), Some("WorldSettings"));
 }
 
 #[test]

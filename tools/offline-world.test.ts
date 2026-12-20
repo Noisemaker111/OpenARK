@@ -55,6 +55,85 @@ test("private controller references must be unique, stable, dynamic and never ad
     expect(compare(a,bad).controllerReferences.stockOnlyPrivate).toBe(1);
 });
 
+test("opening world keeps unmatched actors on both sides of the first observed pawn move", () => {
+  const result=compare([
+    ...dino(10,1,80),
+    {dir:"C2S",kind:"rpc",name:"ServerMove",actor_guid:18,t_ms:2},
+    {dir:"C2S",kind:"rpc",name:"ServerMove",actor_guid:8,t_ms:3},
+    ...dino(12,2,60).map(e=>({...e,t_ms:3})),
+  ],dino(14,3,70));
+  expect(result.unmatchedActors.stockWindow).toMatchObject({firstMove:{ms:3},beforeMove:{Dodo_C:1},
+    atOrAfterMove:{Dodo_C:1}});
+  expect(result.unmatchedActors.rustByClass).toEqual({Dodo_C:1});
+  expect(result.stockOnly).toHaveLength(2);
+  expect(result.status).toBe("inconclusive");
+});
+
+test("opening stream requests come from the acknowledged controller before travel", () => {
+  const level=(guid:number,t_ms:number,bIsVisible:boolean)=>({
+    dir:"C2S",kind:"rpc",guid,t_ms,name:"ServerUpdateLevelVisibility",
+    args:{PackageName:"/Game/Maps/PersistentGameplaySublevel_0",bIsVisible},
+  });
+  const ref=worldReference(trace([
+    level(2,1,true),level(9,2,true),level(2,3,false),
+    {dir:"C2S",kind:"rpc",name:"ServerMove",actor_guid:8,t_ms:4},
+    level(2,5,true),
+  ]));
+  expect(ref.stock.openingLevels).toEqual([
+    {ms:0,packageName:"/Game/Maps/PersistentGameplaySublevel_0",visible:true},
+    {ms:2,packageName:"/Game/Maps/PersistentGameplaySublevel_0",visible:false},
+  ]);
+  const result=(n:number)=>compareWorld(ref,replay([]).replace("world drained","opening-levels "+n+"\nworld drained"));
+  expect(result(2).openingLevelUpdates).toBe(2);
+  expect(()=>result(1)).toThrow("Invalid opening streaming receipt");
+  expect(compareWorld(ref,replay([])).openingLevelUpdates).toBeUndefined();
+});
+
+test("persistent level evidence retains channel and clock timing without aligning replay timestamps", () => {
+  const base="/Game/Maps/Test/Test.Test";
+  const placed=(name:string)=>";object_path="+base+".PersistentLevel."+name;
+  const clock=(t_ms:number,dayTime:number,networkTime:number)=>(
+    {...props(22,{DayTime:dayTime,NetworkTime:networkTime}),t_ms}
+  );
+  const packet=(t_ms:number,id:number,dir="S2C")=>({kind:"packet",dir,t_ms,args:{id}});
+  const frames=[
+    "frame\tworld\tconnection\tinPacket\toutPacket\tticks\tqueuedBytes\telapsedNs",
+    "9\t2\t8\t3\t6\t0\t0\t0",
+    "10\t3\t8\t4\t7\t0\t0\t1000000",
+    "11\t4\t8\t4\t8\t0\t0\t2000000",
+    "12\t5\t8\t4\t9\t0\t0\t3000000",
+  ].join("\n");
+  const input=[
+    {kind:"control",name:"NMT_Welcome",detail:"level=/Game/Maps/Test/Test game=/Game/Game.Game"},
+    packet(1,4,"C2S"), ...requests,...player,
+    {...spawn(22,"ShooterGameState"),t_ms:2},clock(2,8100,123),
+    packet(3,9),{...spawn(31,"MatineeActor",placed("Door")),ch_index:9,t_ms:3},
+    {...props(31,{InterpPosition:0}),t_ms:3},
+    {...props(31,{InterpPosition:1}),t_ms:4},
+    {...spawn(33,"Actor",placed("Door.Component")),t_ms:4},
+    {...spawn(35,"Actor",placed("OtherLevel").replace("Test.Test","Test.Other")),t_ms:4},
+    {kind:"stockFrames",timeline:frames},
+  ];
+  const simulated=replay([spawn(22,"ShooterGameState"),clock(1,7900,120),spawn(17,"MatineeActor",placed("Door"))]);
+  const result=compareWorld(worldReference(input.map(json).join("\n")),simulated);
+  expect(result.firstGameClock).toMatchObject({
+    stock:{ms:2,dayTime:8100,networkTime:123},rust:{ms:1,dayTime:7900,networkTime:120},
+  });
+  expect(result.persistentLevelOpenings).toMatchObject({
+    controllerAck:{ms:1,packet:4,frame:10},
+    stock:[{channel:9,packet:9,ms:3,afterAckMs:2,framesAfterAck:2,props:{InterpPosition:0}}],
+    rust:[{ms:1,props:{}}],
+  });
+  expect(result.persistentLevelOpenings?.rust[0].afterAckMs).toBeUndefined();
+  const untimed=compareWorld(worldReference(input.slice(0,-1).map(json).join("\n")),simulated);
+  expect(untimed.persistentLevelOpenings?.stock[0].framesAfterAck).toBeUndefined();
+  const late=compareWorld(worldReference([...input.slice(0,-1),{
+    kind:"stockFrames",timeline:frames.split("\n").filter((_,i)=>i!==1).join("\n"),
+  }].map(json).join("\n")),simulated);
+  expect(late.persistentLevelOpenings?.controllerAck.frame).toBeUndefined();
+  expect(late.persistentLevelOpenings?.stock[0].framesAfterAck).toBeUndefined();
+});
+
 const tamedInv = (actor:number,guid:number,name:string,cls:string,fields:object) => [
   {kind:"subobject",actor_guid:actor,guid,class:cls,name},props(guid,fields,actor)];
 const invCls = "DinoTamedInventoryComponent_Argent_C";

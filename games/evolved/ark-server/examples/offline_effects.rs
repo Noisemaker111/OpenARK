@@ -3,6 +3,7 @@
 use ark_server::net_bridge::combine_item_id;
 use ark_server::{BootedServer, LaunchConfig};
 use ark_server_net::netguid::NetworkGuid;
+use ark_server_net::bitstream::Vec3;
 use ark_server_net::packet::{NetConnection, build_ark_preconnect};
 use ark_server_net::replayout::{DecodedRpc, PropValue, RpcContext, RpcDirection};
 use ark_server_net::server::ClientSession;
@@ -14,6 +15,8 @@ use std::io::{self, BufRead};
 mod inventory;
 #[path = "offline_effects/movement.rs"]
 mod movement;
+#[path = "offline_effects/transfer.rs"]
+mod transfer;
 #[path = "offline_effects/world.rs"]
 mod world;
 
@@ -27,7 +30,8 @@ fn main() -> Result<(), String> {
     let save = std::env::current_dir().unwrap().join("fixture.ark");
     let inventory = std::env::args_os().nth(1).is_some_and(|v| v == "--inventory");
     let walking = std::env::args_os().nth(1).is_some_and(|v| v == "--movement");
-    let restored = inventory || walking;
+    let transfer = std::env::args_os().nth(1).is_some_and(|v| v == "--transfer");
+    let restored = inventory || walking || transfer;
     if !restored {
         std::fs::File::create_new(&save)
             .and_then(|mut f| std::io::Write::write_all(&mut f, &World::new().export_save_bytes()))
@@ -84,6 +88,10 @@ fn main() -> Result<(), String> {
     config.game_port = 0;
     config.query_port = 0;
     config.rcon_enabled = false;
+    let mut decoder = PassiveDecoder::new();
+    if let Some(content) = config.content_dir.as_deref() {
+        decoder.set_level_content(content, supplement.as_deref());
+    }
     let mut server = BootedServer::boot_with_cdo_supplement(config, supplement)?;
     if inventory {
         for e in server.diag.events() {
@@ -108,11 +116,13 @@ fn main() -> Result<(), String> {
     } else {
         STEAM_ID
     };
+    if transfer {
+        return transfer::run(server, steam_id, peer);
+    }
     server.debug_join_player(PLAYER, steam_id, "Offline")?;
     let net = server.network.as_mut().unwrap();
     let player = net.player_guids[&PLAYER];
 
-    let mut decoder = PassiveDecoder::new();
     let mut stats = DecodeStats::default();
     decoder.observe(
         WireDir::C2S,
@@ -170,8 +180,9 @@ fn main() -> Result<(), String> {
     flush(&mut server, 0)?;
     if inventory {
         let input = io::read_to_string(io::stdin()).map_err(|e| e.to_string())?;
-        if input.trim() == "ServerReceivedPlayerControllerAck" {
-            return world::replay(&mut server, receive);
+        let mut rows = input.lines();
+        if rows.next() == Some("ServerReceivedPlayerControllerAck") {
+            return world::replay(&mut server, rows, receive);
         }
         let (requests, actions) = input.split_once("\nweapons\n").unwrap_or((&input, ""));
         let mut previous = inventory::replay(&mut server, requests.lines(), &mut flush)?;
@@ -199,6 +210,14 @@ fn main() -> Result<(), String> {
             flush_switch(&mut server, ms, &mut previous, &mut flush)?;
             advance_connection(&mut server, ms, &mut previous)?;
             let request = match action {
+                ["trigger", name @ ("ServerStartFire" | "ServerStopFire" | "ServerStartReload")] => {
+                    WeaponAction::Trigger(name)
+                }
+                ["projectile", x, y, z, dx, dy, dz] => {
+                    let number = |s: &str| s.parse::<f32>().ok().filter(|n| n.is_finite()).ok_or("invalid aim");
+                    WeaponAction::Shot(Vec3::new(number(x)?, number(y)?, number(z)?),
+                        Vec3::new(number(dx)?, number(dy)?, number(dz)?))
+                }
                 ["holster"] => WeaponAction::Holster,
                 ["view", flag] => WeaponAction::View(flag.parse().map_err(|_| "bad viewing flag")?),
                 ["release", "ServerStopFire"] => WeaponAction::Release("ServerStopFire"),
@@ -207,6 +226,22 @@ fn main() -> Result<(), String> {
                 _ => return Err("invalid weapon action".into()),
             };
             weapon_action(&mut server, ms, request)?;
+            flush(&mut server, ms)?;
+        }
+        // The recording supplies input timestamps only. Run the actual combat
+        // timer at its own deadline, without using the recorded reload response.
+        if let Some(deadline) = server.network.as_ref().unwrap().live.combat.players
+            .get(&u64::from(PLAYER)).and_then(|s| s.weapon.reload_ready_at)
+        {
+            let ms = (deadline * 1000.0).ceil() as u64;
+            advance_connection(&mut server, ms, &mut previous)?;
+            let now = ms as f64 / 1000.0;
+            server.debug_step_combat_and_taming(0.0, now, false);
+            let net = server.network.as_mut().unwrap();
+            ark_server::live_world_sync::emit_queued_client_events(net, PLAYER, now);
+            let guid = net.player_weapon_guids[&PLAYER];
+            net.udp.net.replicate_actor_for_client(PLAYER, guid, now)?;
+            println!("reload {ms}");
             flush(&mut server, ms)?;
         }
         flush_switch(&mut server, u64::MAX, &mut previous, &mut flush)?;
@@ -304,20 +339,33 @@ fn flush_switch(
     flush(server, ms)
 }
 
-enum WeaponAction {
+enum WeaponAction<'a> {
     Use(u32, u32),
     Holster,
     View(bool),
     Release(&'static str),
+    Trigger(&'a str),
+    Shot(Vec3, Vec3),
 }
 
-fn weapon_action(server: &mut BootedServer, time: u64, request: WeaponAction) -> Result<(), String> {
+fn weapon_action(server: &mut BootedServer, time: u64, request: WeaponAction<'_>) -> Result<(), String> {
     if matches!(request, WeaponAction::Release(_)) && server.debug_weapon_switch_deadline(PLAYER).is_none() {
         return Err("release outside outgoing weapon lifetime".into());
     }
     let net = server.network.as_mut().unwrap();
     let player = net.player_guids[&PLAYER];
+    let projectile = matches!(request, WeaponAction::Trigger(_) | WeaponAction::Shot(..));
     let (class, actor, name, args) = match request {
+        WeaponAction::Trigger(_) | WeaponAction::Shot(..) => {
+            let weapon = *net.player_weapon_guids.get(&PLAYER).ok_or("missing equipped weapon")?;
+            let class = net.udp.net.actors.get(&weapon).ok_or("missing weapon actor")?.class_name.as_str();
+            match request {
+                WeaponAction::Trigger(name) => (class, weapon, name, vec![]),
+                WeaponAction::Shot(origin, dir) => (class, weapon, "ServerFireProjectile",
+                    vec![PropValue::Vector(origin), PropValue::Vector(dir)]),
+                _ => unreachable!(),
+            }
+        }
         WeaponAction::Use(lo, hi) => (
             "ShooterPlayerController",
             player.player_controller,
@@ -364,6 +412,9 @@ fn weapon_action(server: &mut BootedServer, time: u64, request: WeaponAction) ->
     }
     let now = time as f64 / 1000.0;
     server.debug_drain_rpcs(now)?;
+    if projectile {
+        server.network.as_mut().unwrap().udp.net.replicate_actor_for_client(PLAYER, actor, now)?;
+    }
     if matches!(request, WeaponAction::View(_)) {
         // The normal tick sends the changed pawn property. This replay
         // advances packet time only and has no world replication loop.

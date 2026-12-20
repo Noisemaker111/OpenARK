@@ -140,20 +140,38 @@ pub struct WeaponAmmoCdoFacts {
     pub ammo_per_clip: i32,
     pub ammo_per_shot: i32,
     pub time_between_shots: f32,
-    pub no_anim_reload_duration: f32,
+    pub no_anim_reload_duration: Option<f32>,
+    pub b_force_reload_duration: Option<bool>,
+    pub b_looped_reload_anim: Option<bool>,
     pub reload_duration_per_ammo_count: f32,
     /// `AShooterWeapon::bConsumeAmmoItemOnReload`: inventory stack shrinks at reload end.
-    pub b_consume_ammo_item_on_reload: bool,
+    pub b_consume_ammo_item_on_reload: Option<bool>,
+    /// Only this flag makes UseAmmo call ConsumeAmmoItem for the shot.
+    pub b_consume_ammo_on_use_ammo: Option<bool>,
     /// `AShooterWeapon::bUseAmmoOnFiring`: `UseAmmo` runs in `HandleFiring`.
     pub b_use_ammo_on_firing: bool,
     /// `AShooterWeapon_Projectile::bUseAmmoOnFireProjectile`: `UseAmmo` runs in `FireProjectile`.
     pub b_use_ammo_on_fire_projectile: bool,
     /// `AShooterWeapon::bDontActuallyConsumeItemAmmo`: `ConsumeAmmoItem` is a no-op.
-    pub b_dont_actually_consume_item_ammo: bool,
+    pub b_dont_actually_consume_item_ammo: Option<bool>,
     /// `AShooterWeapon_Projectile::ServerMaxProjectileOriginError` (cm, clamp ×1.5 stock).
     pub server_max_projectile_origin_error: f32,
     /// `AShooterWeapon_Projectile::ServerMaxProjectileAngleError` (deg, clamp ×1.25 stock).
     pub server_max_projectile_angle_error: f32,
+}
+
+impl WeaponAmmoCdoFacts {
+    /// PlayReloadAnimation returns the cooked duration for a forced, non-looping
+    /// reload. StartReload commits ammo one tenth of a second before that end.
+    /// Animation-derived and looping durations have separate native paths.
+    pub fn forced_reload_commit_secs(&self) -> Option<f32> {
+        if self.b_force_reload_duration != Some(true) || self.b_looped_reload_anim == Some(true) {
+            return None;
+        }
+        // FWeaponData's native constructor initializes NoAnimReloadDuration.
+        let duration = self.no_anim_reload_duration.unwrap_or(1.0);
+        duration.is_finite().then(|| (duration - 0.1).max(0.01))
+    }
 }
 
 impl CompiledItemCdo {
@@ -740,15 +758,19 @@ fn apply_compiled_props(pkg: &Package, props: &Props, out: &mut CompiledPackageF
         } else if name.eq_ignore_ascii_case("WeaponAmmoItemTemplate") {
             out.own_weapon_ammo_item_template = prop_object_ref(pkg, p).map(|(_, cls)| cls);
         } else if name.eq_ignore_ascii_case("WeaponConfig") {
-            out.own_weapon_config = Some(parse_weapon_config(pkg, p));
+            let config = parse_weapon_config(pkg, p);
+            // Standalone actor flags can appear before the nested struct.
+            out.own_weapon_config = Some(merge_weapon_ammo_facts(config, out.own_weapon_config.unwrap_or_default()));
         } else if name.eq_ignore_ascii_case("bConsumeAmmoItemOnReload") {
-            set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.b_consume_ammo_item_on_reload = prop_bool(p).unwrap_or(false));
+            set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.b_consume_ammo_item_on_reload = prop_bool(p));
+        } else if name.eq_ignore_ascii_case("bConsumeAmmoOnUseAmmo") {
+            set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.b_consume_ammo_on_use_ammo = prop_bool(p));
         } else if name.eq_ignore_ascii_case("bUseAmmoOnFiring") {
             set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.b_use_ammo_on_firing = prop_bool(p).unwrap_or(false));
         } else if name.eq_ignore_ascii_case("bUseAmmoOnFireProjectile") {
             set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.b_use_ammo_on_fire_projectile = prop_bool(p).unwrap_or(false));
         } else if name.eq_ignore_ascii_case("bDontActuallyConsumeItemAmmo") {
-            set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.b_dont_actually_consume_item_ammo = prop_bool(p).unwrap_or(false));
+            set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.b_dont_actually_consume_item_ammo = prop_bool(p));
         } else if name.eq_ignore_ascii_case("ServerMaxProjectileOriginError") {
             set_weapon_ammo_flag(&mut out.own_weapon_config, |f| f.server_max_projectile_origin_error = prop_f32(p).unwrap_or(0.0));
         } else if name.eq_ignore_ascii_case("ServerMaxProjectileAngleError") {
@@ -951,7 +973,9 @@ fn parse_weapon_config(pkg: &Package, p: &Prop) -> WeaponAmmoCdoFacts {
     facts.ammo_per_clip = i("AmmoPerClip");
     facts.ammo_per_shot = i("AmmoPerShot");
     facts.time_between_shots = f("TimeBetweenShots");
-    facts.no_anim_reload_duration = f("NoAnimReloadDuration");
+    facts.no_anim_reload_duration = find_prop(pkg, props, "NoAnimReloadDuration").and_then(prop_f32);
+    facts.b_force_reload_duration = find_prop(pkg, props, "bForceReloadDuration").and_then(prop_bool);
+    facts.b_looped_reload_anim = find_prop(pkg, props, "bLoopedReloadAnim").and_then(prop_bool);
     facts.reload_duration_per_ammo_count = f("ReloadDurationPerAmmoCount");
     facts
 }
@@ -1232,9 +1256,7 @@ where
 }
 
 /// Child-first merge: non-default parent fields fill only slots the child left unset.
-/// Bools are OR-merged only when the child struct came from a `WeaponConfig` parse
-/// (default false is indistinguishable from explicit false, so a parent `true` wins —
-/// matching CDO inheritance where the child omits the prop entirely).
+/// The inventory debit flags preserve explicit false across inheritance.
 fn merge_weapon_ammo_facts(child: WeaponAmmoCdoFacts, parent: WeaponAmmoCdoFacts) -> WeaponAmmoCdoFacts {
     WeaponAmmoCdoFacts {
         b_infinite_ammo: child.b_infinite_ammo || parent.b_infinite_ammo,
@@ -1245,14 +1267,39 @@ fn merge_weapon_ammo_facts(child: WeaponAmmoCdoFacts, parent: WeaponAmmoCdoFacts
         ammo_per_clip: if child.ammo_per_clip != 0 { child.ammo_per_clip } else { parent.ammo_per_clip },
         ammo_per_shot: if child.ammo_per_shot != 0 { child.ammo_per_shot } else { parent.ammo_per_shot },
         time_between_shots: if child.time_between_shots != 0.0 { child.time_between_shots } else { parent.time_between_shots },
-        no_anim_reload_duration: if child.no_anim_reload_duration != 0.0 { child.no_anim_reload_duration } else { parent.no_anim_reload_duration },
+        no_anim_reload_duration: child.no_anim_reload_duration.or(parent.no_anim_reload_duration),
+        b_force_reload_duration: child.b_force_reload_duration.or(parent.b_force_reload_duration),
+        b_looped_reload_anim: child.b_looped_reload_anim.or(parent.b_looped_reload_anim),
         reload_duration_per_ammo_count: if child.reload_duration_per_ammo_count != 0.0 { child.reload_duration_per_ammo_count } else { parent.reload_duration_per_ammo_count },
-        b_consume_ammo_item_on_reload: child.b_consume_ammo_item_on_reload || parent.b_consume_ammo_item_on_reload,
+        b_consume_ammo_item_on_reload: child.b_consume_ammo_item_on_reload.or(parent.b_consume_ammo_item_on_reload),
+        b_consume_ammo_on_use_ammo: child.b_consume_ammo_on_use_ammo.or(parent.b_consume_ammo_on_use_ammo),
         b_use_ammo_on_firing: child.b_use_ammo_on_firing || parent.b_use_ammo_on_firing,
         b_use_ammo_on_fire_projectile: child.b_use_ammo_on_fire_projectile || parent.b_use_ammo_on_fire_projectile,
-        b_dont_actually_consume_item_ammo: child.b_dont_actually_consume_item_ammo || parent.b_dont_actually_consume_item_ammo,
+        b_dont_actually_consume_item_ammo: child.b_dont_actually_consume_item_ammo.or(parent.b_dont_actually_consume_item_ammo),
         server_max_projectile_origin_error: if child.server_max_projectile_origin_error != 0.0 { child.server_max_projectile_origin_error } else { parent.server_max_projectile_origin_error },
         server_max_projectile_angle_error: if child.server_max_projectile_angle_error != 0.0 { child.server_max_projectile_angle_error } else { parent.server_max_projectile_angle_error },
+    }
+}
+
+#[test]
+fn forced_reload_uses_the_inherited_cooked_duration_and_preserves_overrides() {
+    let parent = WeaponAmmoCdoFacts {
+        no_anim_reload_duration: Some(2.3),
+        b_force_reload_duration: Some(true),
+        ..WeaponAmmoCdoFacts::default()
+    };
+    let inherited = merge_weapon_ammo_facts(WeaponAmmoCdoFacts::default(), parent);
+    assert!((inherited.forced_reload_commit_secs().unwrap() - 2.2).abs() < 1e-6);
+    let immediate = merge_weapon_ammo_facts(WeaponAmmoCdoFacts {
+        no_anim_reload_duration: Some(0.0),
+        ..WeaponAmmoCdoFacts::default()
+    }, parent);
+    assert_eq!(immediate.forced_reload_commit_secs(), Some(0.01));
+    for child in [
+        WeaponAmmoCdoFacts { b_force_reload_duration: Some(false), ..WeaponAmmoCdoFacts::default() },
+        WeaponAmmoCdoFacts { b_looped_reload_anim: Some(true), ..WeaponAmmoCdoFacts::default() },
+    ] {
+        assert_eq!(merge_weapon_ammo_facts(child, parent).forced_reload_commit_secs(), None);
     }
 }
 

@@ -26,6 +26,7 @@ pub mod defaults;
 pub mod fields;
 pub mod item_cdo;
 pub mod class_names;
+pub mod level;
 pub mod props;
 pub mod script;
 pub mod summary;

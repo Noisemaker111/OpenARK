@@ -60,6 +60,23 @@ describe("openark net", () => {
     expect(actions.some(a=>a.startsWith("withdraw"))).toBe(false);
     expect(()=>transferRoute(JSON.stringify({...route,item:"5:2,target=bad"}))).toThrow();
   });
+  test("only request the shot on the planned weapon and recheck before reloading",()=>{
+    const plan=transferRoute(JSON.stringify({actor:"Box_C",item:"5:2",stop:[0,0],aim:[0,0,0],
+      speed:200,eyeHeight:60,shootBeforeTravel:"WeapTest_C"}));
+    const run=(weapons:string[])=>{
+      const actions:string[]=[];
+      expect(()=>roundTrip(plan,(cmd,name)=>{
+        if (cmd==="state") return JSON.stringify({state:{phase:"in_world",equipped_weapon:weapons.shift()}});
+        if (cmd==="action") actions.push(name);
+        return "";
+      })).toThrow("Unexpected starting weapon");
+      return actions;
+    };
+    expect(run(["Wrong_C"])).toEqual([]);
+    expect(run(["WeapTest_C","Wrong_C"])).toEqual(["fire"]);
+    expect(run(["WeapTest_C","WeapTest_C","Wrong_C"])).toEqual(["fire","reload"]);
+    expect(()=>transferRoute(JSON.stringify({...plan,shootBeforeTravel:12}))).toThrow();
+  });
   test("preflight must observe the actual exchange in order on a single peer",()=>{
     const incoming={dir:"C2S",peer:"127.0.0.1:4567",hex:"2010"};
     const outgoing={dir:"S2C",peer:incoming.peer,hex:"210d"};

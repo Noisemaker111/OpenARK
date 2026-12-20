@@ -171,10 +171,9 @@ pub fn damage_type_for_loaded_ammo(base: DamageTypeConfig, loaded_class: Option<
     }
 }
 
-/// Per-weapon consumption mode resolved from CDO facts with stock defaults:
-/// projectile weapons consume in `FireProjectile` (`bUseAmmoOnFireProjectile`),
-/// consumed-on-reload otherwise (`bConsumeAmmoItemOnReload`), never when
-/// `bDontActuallyConsumeItemAmmo`.
+/// AShooterWeapon constructor enables inventory debit on reload. The two
+/// bUseAmmoOn* flags select when the clip changes. Inventory debit from
+/// UseAmmo is separately gated by bConsumeAmmoOnUseAmmo.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AmmoConsumeMode {
     pub consume_on_reload: bool,
@@ -190,9 +189,9 @@ impl AmmoConsumeMode {
     pub fn from_cdo(facts: Option<&WeaponAmmoCdoFacts>) -> Self {
         match facts {
             Some(f) => Self {
-                consume_on_reload: f.b_consume_ammo_item_on_reload,
-                consume_on_fire: f.b_use_ammo_on_fire_projectile || f.b_use_ammo_on_firing,
-                dont_actually_consume: f.b_dont_actually_consume_item_ammo,
+                consume_on_reload: f.b_consume_ammo_item_on_reload.unwrap_or(true),
+                consume_on_fire: f.b_consume_ammo_on_use_ammo.unwrap_or(false),
+                dont_actually_consume: f.b_dont_actually_consume_item_ammo.unwrap_or(false),
                 b_uses_ammo: f.b_uses_ammo,
                 b_never_reload: f.b_never_reload,
                 b_dont_take_ammo_on_reload: f.b_dont_take_ammo_on_reload,
@@ -411,6 +410,25 @@ mod tests {
         let single = AmmoConsumeMode { b_full_reload_from_single_item: true, ..Default::default() };
         let out = reload_weapon_port(0, 3, 1, single);
         assert_eq!((out.clip, out.reserve, out.consume_n), (1, 2, 1));
+    }
+
+    #[test]
+    fn use_ammo_and_inventory_debit_have_separate_native_flags() {
+        let mut facts = WeaponAmmoCdoFacts {
+            b_use_ammo_on_fire_projectile: true,
+            b_use_ammo_on_firing: true,
+            ..Default::default()
+        };
+        let mode = AmmoConsumeMode::from_cdo(Some(&facts));
+        assert!(!mode.consume_item_on_shot());
+        assert!(mode.consume_item_on_reload());
+        facts.b_consume_ammo_item_on_reload = Some(false);
+        facts.b_consume_ammo_on_use_ammo = Some(true);
+        let mode = AmmoConsumeMode::from_cdo(Some(&facts));
+        assert!(mode.consume_item_on_shot());
+        assert!(!mode.consume_item_on_reload());
+        facts.b_dont_actually_consume_item_ammo = Some(true);
+        assert!(!AmmoConsumeMode::from_cdo(Some(&facts)).consume_item_on_shot());
     }
 
     #[test]

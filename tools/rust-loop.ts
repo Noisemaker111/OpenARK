@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // rust-loop — local checks for the pure-Rust ark-server (`bun.exe tools/openark.ts rust-loop`).
 //
+//   quick   compare existing stock layouts offline, optionally check startup tables.
 //   focus   exact Rust tests and typed comparator checks, optionally on save.
 //   check   ark-server lib tests (+ whole-save audit test), wire-pdb-lint, hygiene-check.
 //   audit   offline whole-save audit scorecard (wire_contract_audit if present, else real_save_audit).
@@ -11,6 +12,7 @@
 //
 // Cross-platform: on win32 the tools are cargo.exe/bun.exe/ark-server.exe, elsewhere cargo/bun/ark-server.
 import { focus, focusUsage } from "./rust-focus.ts";
+import { quick, quickUsage } from "./rust-quick.ts";
 import { spawn } from "node:child_process";
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, unwatchFile, watch, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -45,6 +47,15 @@ export const USAGE = `usage: openark rust-loop <subcommand> [flags]
 
 Local checks for the pure-Rust ark-server with per-step timings.
 
+  plan
+      Show the saved offline score, ordered work and numeric completion criteria.
+  score [--refresh | --json]
+      Regrade the last Island baseline or refresh it from pinned inputs offline.
+      Exit 0 covers only that baseline, 1 differences, 2 incomplete or stale evidence.
+  ${quickUsage}
+      Compare source RPC numbers against saved layouts under target/net or named files.
+      --api also builds the offline checker and compares Rust startup tables.
+      Exit 1 for differences, 2 for incomplete evidence or invalid inputs. No game or host.
   ${focusUsage}
       Run exact Rust tests, comparator tests and strict tool type checks.
       Watch repeats the affected checks on save. This is local feedback only.
@@ -754,6 +765,12 @@ async function cmdStop(root: string): Promise<number> {
 export async function main(argv: string[]): Promise<number> {
   let parsed: ParsedArgs;
   try {
+    if (argv[0]==="plan" && argv.length===1) {
+      console.log((await import("./rust-plan.ts")).plan());
+      return 0;
+    }
+    if (argv[0]==="score") return await (await import("./rust-score.ts")).score(argv.slice(1));
+    if (argv[0] === "quick") return quick(resolve(import.meta.dir, ".."), resolveCargoExe(), argv.slice(1));
     if (argv[0] === "focus") return await focus(resolve(import.meta.dir, ".."), resolveCargoExe(), argv.slice(1));
     parsed = parseRustLoopArgs(argv);
   } catch (e) {

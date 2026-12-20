@@ -13,10 +13,12 @@ import {rustChecks} from "./rust-focus.ts";
 export {rustChecks} from "./rust-focus.ts";
 import {detectContentDir} from "./rust-loop.ts";
 import {recordingEvidence} from "./recording-evidence.ts";
+import {offlineProjectile} from "./offline-projectile.ts";
+import {offlineTransfer} from "./offline-transfer.ts";
 
 const root = resolve(import.meta.dir,"..");
 const base = join(root,"target","survivor-loop");
-export const survivorUsage = "openark stock-compare pin <name> <raw.jsonl> --save <world.ark> --physics <physnav.bin> [--profile <file>] [--content <dir>] [--supplement <dir>] [--game-ini <Game.ini>] [--actor-defaults <actor-defaults.tsv>]\nopenark stock-compare snapshot <name>\nopenark stock-compare loop [name ...]\nopenark stock-compare bench <name> [cycles=1000]\nopenark stock-compare recheck <suite-report.json>\nopenark stock-compare checklist <name>";
+export const survivorUsage = "openark stock-compare pin <name> <raw.jsonl> --save <world.ark> --physics <physnav.bin> [--profile <file>] [--content <dir>] [--supplement <dir>] [--game-ini <Game.ini>] [--actor-defaults <actor-defaults.tsv>]\nopenark stock-compare snapshot <name>\nopenark stock-compare loop [name ...]\nopenark stock-compare bench <name> [cycles=1000]\nopenark stock-compare projectile|transfer <name>\nopenark stock-compare recheck <suite-report.json>\nopenark stock-compare recheck <action-report.json> <stock.decoded.jsonl>\nopenark stock-compare checklist <name>";
 
 function caseName(id:string) {
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) throw Error(survivorUsage);
@@ -128,17 +130,34 @@ async function replay(id:string, dir:string) {
   return {id,code:recheck.errors.length?2:code,path,hashes,observations,plan,recheck};
 }
 
-export async function survivorLoop(args:string[]) {
+export async function survivorLoop(args:string[], published?:(file:string,decoded?:string)=>void) {
   const dir=join(base,"cases");
   mkdirSync(dir,{recursive:true});
   if (args[0]==="pin") return pin(dir,args[1],args[2],...args.slice(3));
+  if (args[0]==="projectile" || args[0]==="transfer") {
+    if (args.length!==2) throw Error("Usage: openark stock-compare projectile|transfer <pinned-case>");
+    const {p,hashes,verify,options}=pinned(args[1],dir);
+    const recording=decodeRecording(p.raw,p.content,p.supplement);
+    if (recording.raw!==hashes.raw) throw Error("Mismatched raw recording");
+    if (recording.frames) checkRecordingFixture(recording.frames,hashes);
+    let report="";
+    const publish=(file:string)=>{
+      report=file;
+      console.log('Recheck offline with openark stock-compare recheck "'+file+'" "'+recording.file+'"');
+    };
+    const code=args[0]==="transfer" ? await offlineTransfer([recording.file,...options],publish)
+      : await offlineProjectile([recording.file,...options],publish);
+    verify();
+    if (report) published?.(report,recording.file);
+    return code;
+  }
   if (args[0]==="snapshot") {
     const start=performance.now();
     if (args.length!==2) throw Error(survivorUsage);
     const {p,hashes,verify,options}=pinned(args[1],dir);
     // Rebuild the decoder as well as the adapter. Keep this isolated from
     // lastRun so it can never replace evidence from a complete survivor loop.
-    const {file,capture,raw}=decodeRecording(p.raw,p.content);
+    const {file,capture,raw}=decodeRecording(p.raw,p.content,p.supplement);
     let path="";
     const code=await offlineWorld([file,...options],report=>path=report);
     verify();
@@ -173,7 +192,7 @@ export async function survivorLoop(args:string[]) {
     const [,id,n="1000"]=args;
     if (!id || args.length>3 || !/^[1-9]\d*$/.test(n)) throw Error(survivorUsage);
     const {p,hashes,verify,options}=pinned(id,dir);
-    const recording=decodeRecording(p.raw,p.content);
+    const recording=decodeRecording(p.raw,p.content,p.supplement);
     if (recording.raw!==hashes.raw) throw Error("Mismatched raw recording");
     return bench(id,Number(n),recording,options,start,verify);
   }
@@ -193,5 +212,6 @@ export async function survivorLoop(args:string[]) {
   writeFileSync(path,JSON.stringify({scope:"Separate Rust tests, Rust restart checks and recorded slices. No full session claim.",
     code,rust,cases,ms:performance.now()-start},null,2)+"\n");
   console.log("Survivor loop",["observed match","different or failed","incomplete"][code],path);
+  published?.(path);
   return code;
 }

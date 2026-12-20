@@ -1197,7 +1197,7 @@ impl TribeSocialRpcDispatcher {
                 }
                 self.note_online(player);
                 let entries = self.level_visibility.entry(player).or_default();
-                entries.retain(|(n, _)| n != &package_name);
+                entries.retain(|(n, _)| !n.eq_ignore_ascii_case(&package_name));
                 entries.push((package_name.clone(), is_visible));
                 vec![TribeSocialClientEvent::LevelVisibilityUpdated { player, package_name, visible: is_visible }]
             }

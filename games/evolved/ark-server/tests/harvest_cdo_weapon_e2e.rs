@@ -104,7 +104,7 @@ fn shooter_weapon_start_fire_dispatches_and_fists_harvest_tree() {
             },
             &DecodedRpc {
                 function_name: "ServerStartFire".to_string(),
-                field_net_index: 47,
+                field_net_index: srv.udp.net.net_caches["ShooterWeapon"].index_of("ServerStartFire").unwrap(),
                 reliable: true,
                 direction: RpcDirection::Server,
                 args: vec![],

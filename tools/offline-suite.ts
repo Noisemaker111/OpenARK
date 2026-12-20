@@ -1,7 +1,7 @@
 // Run each independent offline comparison from one immutable recording.
 // Never use the embedded decoded events of an older decoder as evidence.
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { availableParallelism, freemem } from "node:os";
 import { detectContentDir } from "./rust-loop.ts";
 import { offlineInventory, restoreInputs } from "./offline-inventory.ts";
@@ -9,6 +9,7 @@ import { buildOffline, fingerprintAdapter, offlineEffects } from "./offline-effe
 import { offlineWorld } from "./offline-world.ts";
 import { offlineMovement } from "./offline-movement.ts";
 import { restoredWeapons } from "./offline-restored-weapons.ts";
+import { offlineProjectile, hasProjectile } from "./offline-projectile.ts";
 
 const root = resolve(import.meta.dir,"..");
 const digest = (data:Buffer) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
@@ -33,7 +34,7 @@ export function recordedPackets(text:string, frames?:(line:string)=>void) {
       const prefix=lines.slice(0,i).join("\n")+"\n";
       if (lines.slice(i+1).some(l=>l.trim()) || row.source!==digest(Buffer.from(prefix)) ||
           typeof row.timeline!=="string" || !row.timeline.trim()) throw Error("Unbound stock frame timeline");
-      frames?.(JSON.stringify({kind:"stockFrames",source:row.source,timeline:row.timeline,fixture:row.fixture}));
+      frames?.(JSON.stringify({kind:"stockFrames",source:row.source,timeline:row.timeline,fixture:row.fixture,layout:row.layout}));
       continue;
     }
     if (row.kind !== "datagram") continue;
@@ -87,7 +88,7 @@ export async function compareAll(checks:Record<string,Compare>, capture:string, 
       if (evidence.capture !== capture || !evidence.adapter || (adapter && adapter !== evidence.adapter))
         throw Error("Recording or Rust adapter differs between checks");
       adapter = evidence.adapter;
-      if (name === "inventory" || name === "world" || name === "movement" || name === "restoredWeapons" || name.startsWith("restart-")) {
+      if (name === "inventory" || name === "world" || name === "movement" || name === "projectile" || name === "restoredWeapons" || name.startsWith("restart-")) {
         if (!evidence.save || !evidence.profile || (save && save !== evidence.save) ||
             (profile && (profile !== evidence.profile || gameIni !== evidence.gameIni || actorDefaults !== evidence.actorDefaults))) throw Error("Different save, survivor or game settings");
         save = evidence.save;
@@ -104,7 +105,18 @@ export async function compareAll(checks:Record<string,Compare>, capture:string, 
   return {code,adapter,save,profile,gameIni,actorDefaults,runs};
 }
 
-export function decodeRecording(raw:string, content=detectContentDir()) {
+// A nearby file is insufficient evidence. Use a layout only when the
+// pinned trailer binds both its hash and the original packet stream.
+export function recordedLayout(raw:string, frames?:string) {
+  const expected=frames && JSON.parse(frames).layout;
+  if (expected===undefined) return;
+  if (typeof expected!=="string" || !/^[a-f0-9]{64}$/.test(expected)) throw Error("Invalid recorded layout hash");
+  const data=readFileSync(join(dirname(resolve(root,raw)),"net-layout.txt"));
+  if (digest(data)!==expected) throw Error("Changed recorded layout");
+  return data;
+}
+
+export function decodeRecording(raw:string, content=detectContentDir(), supplement?:string) {
   const original = readFileSync(resolve(root,raw));
   let frames:string|undefined;
   const packets = recordedPackets(original.toString("utf8"),line=>{frames=line;});
@@ -121,9 +133,12 @@ export function decodeRecording(raw:string, content=detectContentDir()) {
     {cwd:root,stdout:"inherit",stderr:"inherit",timeout:900000});
   if (build.exitCode !== 0) throw Error("Cannot build packet decoder");
   const decoder = fingerprint(tool);
-  const decoded = Bun.spawnSync([tool,"redecode","--in",snapshot,"--out",file,"--packets"], {
+  const layout=recordedLayout(raw,frames);
+  const table=join(dir,"net-layout.txt");
+  if (layout) writeFileSync(table,layout);
+  const decoded = Bun.spawnSync([tool,"redecode","--in",snapshot,"--out",file,"--packets",...(layout?["--layout",table]:[])], {
     cwd:root,stdout:"pipe",stderr:"pipe",timeout:300000,
-    env:content ? {...process.env,OPENARK_CONTENT_DIR:content} : process.env,
+    env:{...process.env,...(content?{OPENARK_CONTENT_DIR:content}:{}),OPENARK_CONTENT_SUPPLEMENT:supplement??""},
   });
   if (decoded.exitCode !== 0 || fingerprint(tool) !== decoder)
     throw Error("Packet decoder failed or changed " + decoded.stderr.toString().slice(-500));
@@ -145,7 +160,7 @@ export async function offlineSuite(args:string[], loop?: (path:string)=>void) {
   const physics = opts.get("--physics");
   if (!raw || !physics || !opts.has("--save")) throw Error(offlineUsage);
   opts.delete("--physics");
-  const {dir,file,capture,frames,...recording} = decodeRecording(raw,opts.get("--content"));
+  const {dir,file,capture,frames,...recording} = decodeRecording(raw,opts.get("--content"),opts.get("--supplement"));
   const inputs = [file,...Array.from(opts).flat()];
   if (frames) {
     const {fixture}=restoreInputs(inputs,"world");
@@ -163,6 +178,9 @@ export async function offlineSuite(args:string[], loop?: (path:string)=>void) {
     inventory: report => offlineInventory(inputs,report,binary),
     world: report => offlineWorld(inputs,report,binary),
     movement: report => offlineMovement(file,physics,report,binary,inputs),
+    ...(hasProjectile(readFileSync(file,"utf8")) ? {
+      projectile: (report:(path:string)=>void) => offlineProjectile(inputs,report,binary),
+    } : {}),
     effects: report => offlineEffects(file,report,binary),
     restoredWeapons: report => restoredWeapons(inputs,report,binary,loop ? "final" : undefined),
     ...(loop ? {

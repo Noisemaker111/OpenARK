@@ -251,24 +251,17 @@ impl FindFloorResult {
 
     /// Mirrors `FFindFloorResult::SetFromLineTrace` (`0x024b2580`).
     #[inline]
-    pub fn set_from_line_trace(
-        &mut self,
-        hit: HitResult,
-        sweep_dist: f32,
-        line_dist: f32,
-        is_walkable: bool,
-    ) {
-        if self.hit_result.blocking_hit {
-            let mut merged = hit;
-            if self.hit_result.time <= 0.0 && self.hit_result.start_penetrating {
-                merged.start_penetrating = true;
-            }
-            self.blocking_hit = merged.is_valid_blocking_hit();
-            self.walkable_floor = is_walkable;
+    pub fn set_from_line_trace(&mut self, hit: HitResult, line_dist: f32) {
+        if hit.blocking_hit {
+            self.hit_result = HitResult {
+                time: self.hit_result.time,
+                location: self.hit_result.location,
+                impact_point: self.hit_result.impact_point,
+                ..hit
+            };
+            self.walkable_floor = true;
             self.line_trace = true;
-            self.floor_dist = sweep_dist;
             self.line_dist = line_dist;
-            self.hit_result = merged;
         }
     }
 }

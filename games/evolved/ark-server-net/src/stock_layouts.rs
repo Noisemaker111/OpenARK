@@ -261,6 +261,17 @@ fn rpc_param_prop_type(p: &StockRpcParam) -> PropType {
             .collect();
         return PropType::Struct { name: p.detail.to_string(), fields };
     }
+    if p.prop_class == "ArrayProperty" {
+        // `detail` carries the inner-element spec (`"IntProperty"` or
+        // `"StructProperty(Vector)"`), matching `StockRepCmd` details and the
+        // generated tables; passing `"-"` here used to decode every element
+        // as a byte.
+        let inner = match p.detail.split_once('(') {
+            Some((cls, rest)) => prop_type_from_stock(cls, rest.trim_end_matches(')'), "-", "-"),
+            None => prop_type_from_stock(p.detail, "-", "-", "-"),
+        };
+        return PropType::DynamicArray(Box::new(inner));
+    }
     prop_type_from_stock(p.prop_class, p.detail, "-", "-")
 }
 
@@ -1140,12 +1151,11 @@ pub const SHOOTER_WEAPON: StockClassSpec = StockClassSpec {
     short_name: "ShooterWeapon",
     class_path: "/Script/ShooterGame.ShooterWeapon",
     super_class: Some("/Script/Engine.Actor"),
-    // Unified field space (Actor 29 + 7 replicated + 18 net RPCs, Stage 149-C
-    // PDB derivation in `gen_layouts::EXTRA_GEN_CLASSES`); RPC decode retries
-    // the generated cache, whose max must equal this 54.
+    // The in-world class dump interleaves properties and RPCs, including
+    // slots with no local definition. Generated retry needs this exact range.
     fields_base: 29,
-    field_count: 25,
-    max_field_index: 54,
+    field_count: 27,
+    max_field_index: 56,
     cmds: SHOOTER_WEAPON_CMDS,
     rpcs: SHOOTER_WEAPON_RPCS,
 };
@@ -1833,14 +1843,21 @@ const RPC_PARAMS_MULTICASTHIDEINSTANCE: &[StockRpcParam] = &[
     StockRpcParam { name: "InstanceIndex", prop_class: "IntProperty", detail: "-", elem_size: 4, struct_fields: &[] },
     StockRpcParam { name: "HitLocation", prop_class: "StructProperty", detail: "Vector", elem_size: 12, struct_fields: &[] },
 ];
+const RPC_PARAMS_MULTICASTSHOWINSTANCES: &[StockRpcParam] = &[
+    StockRpcParam { name: "Indices", prop_class: "ArrayProperty", detail: "IntProperty", elem_size: 16, struct_fields: &[] },
+    StockRpcParam { name: "bMarkRenderStateDirty", prop_class: "BoolProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
 /// `UInstancedStaticMeshComponent` net RPCs (PDB `_Implementation` signatures;
-/// indices derived props-first per `gen_layouts::EXTRA_GEN_CLASSES` note).
-/// `MulticastShowInstances(TArray<int>&, bool)` is intentionally absent: the
-/// stock-param path cannot type its array element (decoded as byte), so it
-/// stays visibly undecoded instead of silently garbling.
+/// indices verified by the recorded class tables).
+/// `MulticastShowInstances`: client `Z_Construct_UFunction_..._MulticastShowInstances`
+/// @0x339f7c0 and server @0x2c9a530 both store flags `0x00024cc0` at
+/// `UFunction+0x90` and build Bool `bMarkRenderStateDirty` then
+/// `ArrayProperty`/`IntProperty` `Indices` (reverse declaration order; C++
+/// `(const TArray<int>&, bool)` gives the wire order below).
 const INSTANCED_STATIC_MESH_COMPONENT_RPCS: &[StockRpcSpec] = &[
+    StockRpcSpec { field_net_index: 15, name: "MulticastShowInstances", owner_class: "/Script/Engine.InstancedStaticMeshComponent", flags: 0x00024cc0, params: RPC_PARAMS_MULTICASTSHOWINSTANCES },
     StockRpcSpec { field_net_index: 14, name: "MulticastShowInstance", owner_class: "/Script/Engine.InstancedStaticMeshComponent", flags: 0x00024cc0, params: RPC_PARAMS_MULTICASTSHOWINSTANCE },
-    StockRpcSpec { field_net_index: 15, name: "MulticastHideInstance", owner_class: "/Script/Engine.InstancedStaticMeshComponent", flags: 0x04824cc0, params: RPC_PARAMS_MULTICASTHIDEINSTANCE },
+    StockRpcSpec { field_net_index: 13, name: "MulticastHideInstance", owner_class: "/Script/Engine.InstancedStaticMeshComponent", flags: 0x04824cc0, params: RPC_PARAMS_MULTICASTHIDEINSTANCE },
 ];
 pub const INSTANCED_STATIC_MESH_COMPONENT: StockClassSpec = StockClassSpec {
     short_name: "InstancedStaticMeshComponent",
@@ -2238,8 +2255,8 @@ pub const PRIMAL_STRUCTURE_ITEM_CONTAINER_SUPPLY_CRATE: StockClassSpec = StockCl
     class_path: "/Script/ShooterGame.PrimalStructureItemContainer_SupplyCrate",
     super_class: Some("/Script/ShooterGame.PrimalStructureItemContainer"),
     fields_base: 101,
-    field_count: 4,
-    max_field_index: 105,
+    field_count: 1,
+    max_field_index: 102,
     cmds: PRIMAL_STRUCTURE_ITEM_CONTAINER_SUPPLY_CRATE_CMDS,
     rpcs: PRIMAL_STRUCTURE_ITEM_CONTAINER_RPCS,
 };
@@ -2256,15 +2273,25 @@ const PRIMAL_STRUCTURE_DOOR_CMDS: &[StockRepCmd] = &[
     StockRepCmd { handle: 48, kind: 3, elem_size: 1, name: "bIsLocked", prop_class: "BoolProperty", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
     StockRepCmd { handle: 49, kind: 2, elem_size: 1, name: "DoorOpenState", prop_class: "Int8Property", detail: "-", array_index: 0, condition: 0, flags: 0x1, array_inner_class: "-", array_inner_detail: "-", array_inner_size: 0 },
 ];
+/// `APrimalStructureDoor::NetGotoDoorState` (PDB-verified: client
+/// `Z_Construct_UFunction_APrimalStructureDoor_NetGotoDoorState` @0x1f38900 and
+/// server @0x1bc1f20 pass flags `0x00024cc0` and build one `UInt8Property`
+/// param `DoorState`; C++ `(signed char)`. No enum is attached in the ctor.)
+const RPC_PARAMS_NETGOTODOORSTATE: &[StockRpcParam] = &[
+    StockRpcParam { name: "DoorState", prop_class: "ByteProperty", detail: "-", elem_size: 1, struct_fields: &[] },
+];
+const PRIMAL_STRUCTURE_DOOR_RPCS: &[StockRpcSpec] = &[
+    StockRpcSpec { field_net_index: 77, name: "NetGotoDoorState", owner_class: "/Script/ShooterGame.PrimalStructureDoor", flags: 0x00024cc0, params: RPC_PARAMS_NETGOTODOORSTATE },
+];
 pub const PRIMAL_STRUCTURE_DOOR: StockClassSpec = StockClassSpec {
     short_name: "PrimalStructureDoor",
     class_path: "/Script/ShooterGame.PrimalStructureDoor",
     super_class: Some("/Script/ShooterGame.PrimalStructure"),
-    fields_base: 74,
-    field_count: 4,
+    fields_base: 73,
+    field_count: 5,
     max_field_index: 78,
     cmds: PRIMAL_STRUCTURE_DOOR_CMDS,
-    rpcs: PRIMAL_STRUCTURE_RPCS,
+    rpcs: PRIMAL_STRUCTURE_DOOR_RPCS,
 };
 
 /// `APrimalStructureWaterPipe` RepLayout (PDB base `APrimalStructure` + `bHasWater +0xb18:1`).
@@ -3020,6 +3047,140 @@ mod tests {
         assert_eq!(
             cache.full_path(reg.movement_component_class).as_deref(),
             Some("/Script/Engine.CharacterMovementComponent")
+        );
+    }
+
+    /// The seven RPCs the recorded-layout audit found missing from the saved
+    /// stock tables. Indices come from the seven saved `net-layout.txt` class
+    /// ranges; flags and params from the client/server
+    /// `Z_Construct_UFunction_*` bodies (they agree). Neighbour slots are
+    /// asserted as wrong-index controls so a renumbering cannot pass.
+    #[test]
+    fn pdb_verified_missing_rpcs_have_exact_indices_flags_and_params() {
+        use crate::bitstream::{BitReader, BitWriter};
+        use crate::gen_layouts::find_gen_class;
+        use crate::netguid::{NetGuidCache, PackageMapClient};
+        use crate::replayout::{
+            PropType, PropValue, RpcDirection, read_prop_value, write_prop_value,
+        };
+
+        type Params = &'static [(&'static str, PropType)];
+        let cases: &[(&str, &str, u32, u32, RpcDirection, Params)] = &[
+            ("ShooterWeapon", "StartUnequip", 55, 0x0402_4cc0, RpcDirection::NetMulticast, &[]),
+            (
+                "PrimalBuff",
+                "ClientReceiveRelatedMissionData",
+                32,
+                0x0102_0cc0,
+                RpcDirection::Client,
+                &[
+                    ("InMission", PropType::Object),
+                    ("InHasRelatedMission", PropType::Bool),
+                ],
+            ),
+            (
+                "PrimalBuff",
+                "Multi_SyncBuffLifetime",
+                34,
+                0x0402_4cc0,
+                RpcDirection::NetMulticast,
+                &[("NewDeactivateAfterTime", PropType::Float)],
+            ),
+            ("PrimalBuff", "NetDeactivate", 35, 0x0002_4cc0, RpcDirection::NetMulticast, &[]),
+            ("PrimalBuff", "NetResetBuffStart", 36, 0x0002_4cc0, RpcDirection::NetMulticast, &[]),
+        ];
+        for &(class, name, index, flags, direction, params) in cases {
+            let cache = find_gen_class(class)
+                .unwrap_or_else(|| panic!("{class} gen spec"))
+                .build_inherited_class_net_cache();
+            assert_eq!(cache.index_of(name), Some(index), "{class}.{name} index");
+            let def = cache.get_by_index(index).unwrap_or_else(|| panic!("{class}.{name} at {index}"));
+            assert_eq!(def.name, name, "{class} slot {index} is another RPC");
+            assert_eq!(def.flags, flags, "{class}.{name} flags");
+            assert_eq!(def.direction(), direction, "{class}.{name} direction");
+            let got: Vec<(&str, PropType)> = def.params.iter().map(|(n, t)| (n.as_str(), t.clone())).collect();
+            assert_eq!(got.as_slice(), params, "{class}.{name} params");
+        }
+
+        // Wrong-index controls in the generated tables.
+        let weapon = find_gen_class("ShooterWeapon").unwrap().build_inherited_class_net_cache();
+        assert_eq!(weapon.max_field_index(), 56);
+        assert_eq!(weapon.get_by_index(54).unwrap().name, "ServerToggleAccessory");
+        let buff = find_gen_class("PrimalBuff").unwrap().build_inherited_class_net_cache();
+        assert_eq!(buff.max_field_index(), 39);
+        assert_eq!(buff.get_by_index(38).unwrap().name, "ServerRequestRelatedMissionData");
+        assert!(buff.get_by_index(33).is_none(), "33 is the DamageCauser property slot, not an RPC");
+        assert!(buff.get_by_index(31).is_none(), "31 is the BuffStartTime property slot, not an RPC");
+
+        // Door: hand-verified stock spec and generated spec must agree exactly.
+        let door_stock = PRIMAL_STRUCTURE_DOOR.build_class_net_cache();
+        let door_gen = find_gen_class("PrimalStructureDoor").unwrap().build_inherited_class_net_cache();
+        for cache in [&door_stock, &door_gen] {
+            assert_eq!(cache.index_of("NetGotoDoorState"), Some(77));
+            let def = cache.get_by_index(77).unwrap();
+            assert_eq!(def.flags, 0x0002_4cc0);
+            assert_eq!(def.direction(), RpcDirection::NetMulticast);
+            assert_eq!(def.params, vec![("DoorState".to_string(), PropType::Byte)]);
+            assert_eq!(cache.max_field_index(), 78);
+        }
+        assert_eq!(door_stock.get_by_index(77), door_gen.get_by_index(77), "stock and generated Door RPCs diverge");
+        assert!(door_stock.get_by_index(76).is_none(), "76 is the DoorOpenState property slot");
+
+        // ShowInstances: stock spec (also inherited verbatim by the hierarchical
+        // subclass spec) with a typed `TArray<int>` first param.
+        for spec in [INSTANCED_STATIC_MESH_COMPONENT, HIERARCHICAL_INSTANCED_STATIC_MESH_COMPONENT] {
+            let cache = spec.build_class_net_cache();
+            assert_eq!(cache.index_of("MulticastShowInstances"), Some(15), "{}", spec.short_name);
+            assert_eq!(cache.get_by_index(14).unwrap().name, "MulticastShowInstance");
+            assert_eq!(cache.get_by_index(13).unwrap().name, "MulticastHideInstance");
+            let def = cache.get_by_index(15).unwrap();
+            assert_eq!(def.flags, 0x0002_4cc0);
+            assert_eq!(def.direction(), RpcDirection::NetMulticast);
+            assert_eq!(
+                def.params,
+                vec![
+                    ("Indices".to_string(), PropType::DynamicArray(Box::new(PropType::Int32))),
+                    ("bMarkRenderStateDirty".to_string(), PropType::Bool),
+                ]
+            );
+        }
+
+        // Codec proof for the array element: int32 elements round-trip exactly,
+        // and the old byte-element typing cannot reproduce the same values.
+        let cache = INSTANCED_STATIC_MESH_COMPONENT.build_class_net_cache();
+        let def = cache.get_by_index(15).unwrap().clone();
+        let values = [
+            PropValue::Array(vec![PropValue::Int32(7), PropValue::Int32(-3)]),
+            PropValue::Bool(true),
+        ];
+        let guid_cache = NetGuidCache::new();
+        let mut pm = PackageMapClient::new();
+        let mut writer = BitWriter::new();
+        for ((_, ty), value) in def.params.iter().zip(&values) {
+            write_prop_value(&mut writer, ty, value, &mut pm, &guid_cache).unwrap();
+        }
+        let bits = writer.num_bits();
+        let bytes = writer.into_bytes();
+        let decode = |types: &[PropType]| -> Option<(Vec<PropValue>, usize)> {
+            let mut pm = PackageMapClient::new();
+            let mut cache = NetGuidCache::new();
+            let mut reader = BitReader::new(&bytes, bits).ok()?;
+            let mut out = Vec::new();
+            for ty in types {
+                out.push(read_prop_value(&mut reader, ty, &mut pm, &mut cache).ok()?);
+            }
+            Some((out, reader.bits_left()))
+        };
+        let types: Vec<PropType> = def.params.iter().map(|(_, t)| t.clone()).collect();
+        assert_eq!(decode(&types), Some((values.to_vec(), 0)), "ShowInstances codec round-trip");
+        let wrong_types = [
+            PropType::DynamicArray(Box::new(PropType::Byte)),
+            PropType::Bool,
+        ];
+        assert_ne!(
+            decode(&wrong_types),
+            Some((values.to_vec(), 0)),
+            "byte-element control must not reproduce the int32 payload"
         );
     }
 }

@@ -115,3 +115,17 @@ test("withdrawal cannot reuse a deposit, and inputs stay visible without matched
   expect(plan(...join,possess,...inventory,wrongCount,remove(bag),add(box)).evidence.deposit.receipts).toEqual([]);
   expect(plan(...join,possess,...both).evidence.deposit.receipts).toEqual([]);
 });
+test("require the possessed weapon, same projectile and both clip changes",()=>{
+  const weapon=(name:string,args:object={})=>({...rpc(name,args),...body(22)});
+  const aim={Origin:[1,2,3],ShootDir:[0,1,0]};
+  const evidence=(reply:object,finish:object[])=>plan(...join,possess,props(8,{CurrentWeapon:"guid:22"}),
+    props(22,{Owner:"guid:8",MyPawn:"guid:8",CurrentAmmoInClip:1}),weapon("ServerStartFire"),
+    weapon("ServerFireProjectile",aim),reply,props(22,{CurrentAmmoInClip:0}),
+    weapon("ServerStartReload"),weapon("ClientStartReload"),...finish).evidence.projectile;
+  const echo=weapon("ClientsFireProjectile",aim), end=props(22,{CurrentAmmoInClip:1});
+  expect(evidence(echo,[end])?.clip).toEqual([1,0,1]);
+  expect(evidence(echo,[])).toBeUndefined();
+  expect(evidence({...echo,...body(24)},[end])).toBeUndefined();
+  expect(evidence(echo,[props(8,{CurrentWeapon:"guid:24"}),end])).toBeUndefined();
+  expect(evidence(weapon("ClientsFireProjectile",{...aim,Origin:[1,2,4]}),[end])).toBeUndefined();
+});

@@ -918,7 +918,8 @@ function abArms(registry: readonly OptRegistryEntry[]): AseAbArm[] {
       name,
       env,
       overrideFile: formatOverrideFile(env, `grind --ab arm ${name}`),
-      captures: name === "stockA2" ? [`${name}.bmp`] : [`${name}.bmp`, `${name}10.bmp`],
+      captures: name === "stockA" ? ["stockBaseline.bmp", "stockA.bmp", "stockA10.bmp"]
+        : name === "stockA2" ? ["stockA2.bmp"] : ["patchedB.bmp", "patchedB10.bmp"],
     };
   });
 }
@@ -1015,7 +1016,7 @@ export async function buildAseAbPlan(opts: {
     steps: [
       "per map: one bench/run.ts session (no relaunch between arms); BootOnly opts stay at their launch state in every arm",
       `per arm: write ${OPT_OVERRIDE_FILE_NAME} next to ShooterGame.exe, hot-swap the payload (activation re-reads it), settle, HighResShot T0 + T10 (~0.6 s)`,
-      "arms run stockA -> patchedB -> stockA2 at equal gaps; noise floor = stockA vs stockA2",
+      "Capture stockBaseline before stockA, then patchedB and stockA2 at equal gaps. Only the two pre-patch frames set the noise floor.",
       "gate: worst 8x8/4x4 tile diff vs both stock neighbours, motion-delta parity, 0 Layer-2 traps in ark-render-diag.jsonl",
       opts.bisect
         ? `on FAIL: bisect ${candidates.length} HotToggle Tier0/Tier1 opts in <= ${maxSteps} hot-swaps via ARK_OPT_BISECT_MASK`
@@ -1056,7 +1057,7 @@ export interface AseAbFramesVerdict {
   result: AbaParityResult;
 }
 
-/** Judge one captured A/B/A2 set offline: `<dir>/{stockA,stockA10,patchedB,patchedB10,stockA2}.bmp|png` + `ark-render-diag.jsonl`. */
+/** Judge a pre-patch baseline and one captured A/B/A2 set offline. */
 export function evaluateAbFramesDir(dir: string): AseAbFramesVerdict {
   const missing: string[] = [];
   const load = (name: string): DecodedRgbaImage | null => {
@@ -1068,6 +1069,7 @@ export function evaluateAbFramesDir(dir: string): AseAbFramesVerdict {
     return null;
   };
   const frames: AbaParityFrames = {
+    stockBaseline: load("stockBaseline"),
     stockA: load("stockA"),
     stockA10: load("stockA10"),
     patchedB: load("patchedB"),

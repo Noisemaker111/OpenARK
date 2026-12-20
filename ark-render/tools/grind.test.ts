@@ -590,6 +590,7 @@ describe("Layer 3+4 stock-vs-patched A/B (`grind.ts --ab`)", () => {
     };
     const writeSet = (dir: string, patchedFrozen: boolean, diag: string | null) => {
       const set: Record<string, Uint8Array> = {
+        stockBaseline: frame(0),
         stockA: frame(0),
         stockA10: frame(1.2),
         patchedB: frame(0),

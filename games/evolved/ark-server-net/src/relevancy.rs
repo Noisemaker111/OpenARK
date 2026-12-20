@@ -50,6 +50,8 @@ impl StasisBounds {
 #[derive(Clone, Debug)]
 pub struct NetActorMeta {
     pub actor_guid: NetworkGuid,
+    /// Full cooked package name for actors in streamed levels.
+    pub streamed_level: Option<std::sync::Arc<str>>,
     pub location: Vec3,
     pub owner_connection: Option<u32>,
     pub always_relevant: bool,
@@ -71,6 +73,7 @@ impl NetActorMeta {
     pub fn new(actor_guid: NetworkGuid, location: Vec3) -> Self {
         Self {
             actor_guid,
+            streamed_level: None,
             location,
             owner_connection: None,
             always_relevant: false,
@@ -228,7 +231,7 @@ impl RelevancyScheduler {
         bit_budget: i64,
         estimated_bits_per_actor: i64,
     ) -> SchedulePlan {
-        self.schedule_pending(viewer, actors, open_channels, now_secs, bit_budget, estimated_bits_per_actor, |_| true)
+        self.schedule_pending(viewer, actors, open_channels, now_secs, bit_budget, estimated_bits_per_actor, |_| true, |_| true)
     }
 
     // Already replicated actors still participate in relevancy and channel
@@ -237,6 +240,7 @@ impl RelevancyScheduler {
     pub(crate) fn schedule_pending(
         &self, viewer: &Viewer, actors: &[NetActorMeta], open_channels: &[NetworkGuid],
         now_secs: f64, bit_budget: i64, estimated_bits_per_actor: i64,
+        level_initialized: impl Fn(&NetActorMeta) -> bool,
         pending: impl Fn(NetworkGuid) -> bool,
     ) -> SchedulePlan {
         let mut plan = SchedulePlan::default();
@@ -247,7 +251,7 @@ impl RelevancyScheduler {
 
         for actor in actors {
             let is_open = open_set.contains(&actor.actor_guid);
-            if !actor.is_relevant_for(viewer) {
+            if !level_initialized(actor) || !actor.is_relevant_for(viewer) {
                 continue;
             }
             relevant_set.insert(actor.actor_guid);
@@ -381,7 +385,7 @@ mod tests {
         let actors = [NetActorMeta::new(NetworkGuid(2), Vec3::ZERO),
                       NetActorMeta::new(NetworkGuid(4), Vec3::ZERO)];
         let plan = RelevancyScheduler::new().schedule_pending(&viewer, &actors, &[NetworkGuid(2)],
-            1.0, 256, 256, |g| g != NetworkGuid(2));
+            1.0, 256, 256, |_| true, |g| g != NetworkGuid(2));
         assert_eq!(plan.replicate_now[0].actor_guid, NetworkGuid(4));
         assert!(plan.become_irrelevant.is_empty());
     }

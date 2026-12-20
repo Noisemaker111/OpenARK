@@ -169,15 +169,21 @@ export function parseExplainJson(text: string): ExplainInput {
   const j = JSON.parse(text) as AnyObj;
   const verdict = (j.verdict ?? {}) as AnyObj;
   const rawMetrics = (Array.isArray(j.world) ? j.world : Array.isArray(verdict.metrics) ? verdict.metrics : Array.isArray(j.metrics) ? j.metrics : []) as AnyObj[];
-  const metrics: MetricDiff[] = rawMetrics
-    .filter((m) => num(m.a) !== null && num(m.b) !== null)
-    .map((m) => ({ phase: String(m.phase ?? "route"), metric: String(m.metric ?? ""), a: num(m.a)!, b: num(m.b)!, ok: m.ok !== false, why: String(m.why ?? "") }));
+  const problems = (Array.isArray(verdict.problems) ? verdict.problems : Array.isArray(j.problems) ? j.problems : []).map(String);
+  const metrics: MetricDiff[] = [];
+  for (const [index, m] of rawMetrics.entries()) {
+    const a = num(m?.a), b = num(m?.b);
+    if (a === null || b === null || typeof m.ok !== "boolean" || typeof m.metric !== "string" || !m.metric.trim()) {
+      problems.push(`Incomplete parity metric at row ${index + 1} (${m?.metric ?? "unnamed"})`);
+      continue;
+    }
+    metrics.push({ phase: String(m.phase ?? "route"), metric: m.metric, a, b, ok: m.ok, why: String(m.why ?? "") });
+  }
   const sa = j.side_a as AnyObj | undefined;
   const sb = j.side_b as AnyObj | undefined;
   const sm = saveMetric(sa ? num(sa.save_bytes) : null, sb ? num(sb.save_bytes) : null, "save_bytes")
     ?? saveMetric((j.resources as AnyObj | undefined)?.a ? num(((j.resources as AnyObj).a as AnyObj).save_mb) : null, (j.resources as AnyObj | undefined)?.b ? num(((j.resources as AnyObj).b as AnyObj).save_mb) : null, "save_mb");
   if (sm) metrics.push(sm);
-  const problems = (Array.isArray(verdict.problems) ? verdict.problems : Array.isArray(j.problems) ? j.problems : []).map(String);
   const diagParts: string[] = [];
   const rbd = j.rust_boot_diag as AnyObj | undefined;
   if (rbd) for (const [phase, detail] of Object.entries(rbd)) diagParts.push(JSON.stringify({ event: "phase", name: phase, detail: String(detail) }));
@@ -208,7 +214,10 @@ export function parseExplainText(text: string): ExplainInput {
     if (t.startsWith("INVALID ")) { problems.push(t.slice("INVALID ".length)); continue; }
     // verdictTable: "FAIL route dinos_end A ... B ... why"; StockVsRust table: "FAIL route   dinos_end  ..." columns.
     const m = /^(ok|FAIL|info)\s+(empty|route|info)\s+(\S+)\s+(.*)$/.exec(t);
-    if (!m) continue;
+    if (!m) {
+      if (/^(ok|FAIL)\s+(empty|route)\b/.test(t)) problems.push("Incomplete parity row " + t);
+      continue;
+    }
     const rest = m[4]!;
     let a: number | null, b: number | null, why = "";
     const ab = /\bA\s+(\S+)\s+B\s+(\S+)\s*(.*)$/.exec(rest);
@@ -219,8 +228,11 @@ export function parseExplainText(text: string): ExplainInput {
       b = toks[1] === "-" ? null : num(Number(toks[1]));
       why = toks.slice(2).join(" ");
     }
-    if (a === null || b === null || !m[3] || m[3] === "A") continue;
     if (m[1] === "info") continue; // fps / moved dino-s: speed info, not parity
+    if (a === null || b === null || !m[3] || m[3] === "A") {
+      problems.push("Incomplete parity row " + t);
+      continue;
+    }
     metrics.push({ phase: m[2]!, metric: m[3]!, a, b, ok: m[1] === "ok", why });
   }
   const saveRow = /^Save bytes.*?(?:\bB\b|:)?\s*([\d.]+)\s+([\d.]+)/m.exec(text);
@@ -249,7 +261,11 @@ export function explain(input: ExplainInput, diagText?: string): Explanation {
     g.failed_count++;
     g.worst_severity = Math.max(g.worst_severity, m.severity);
   }
-  for (const p of input.problems) {
+  const problems = [...input.problems];
+  const total = new Set(input.metrics.filter((m) => m.metric !== "save_bytes" && m.metric !== "save_mb").map((m) => `${m.phase}:${m.metric}`)).size;
+  if (!total) problems.push("No comparable world metrics");
+  if (input.pass === false && !failing.length && !problems.length) problems.push("Report verdict failed without a matching metric");
+  for (const p of problems) {
     const name = PROBLEM_GROUP_RULES.find(([re]) => re.test(p))?.[1] ?? VALIDITY_GROUP;
     groupOf(name).problems.push(p);
   }
@@ -258,17 +274,17 @@ export function explain(input: ExplainInput, diagText?: string): Explanation {
     .filter((g) => g.failed_count > 0 || g.problems.length > 0 || g.diag.length > 0)
     .sort((x, y) => y.worst_severity - x.worst_severity || (y.failed_count + y.problems.length + y.diag.length) - (x.failed_count + x.problems.length + x.diag.length) || x.name.localeCompare(y.name));
   for (const g of ranked) g.metrics.sort((x, y) => y.severity - x.severity || x.metric.localeCompare(y.metric));
-  const issues = failing.length + input.problems.length + diag.length;
+  const issues = failing.length + problems.length + diag.length;
   return {
     schema: 1,
     pass: issues === 0 && (input.pass ?? true),
     issues,
-    total_metrics: new Set(input.metrics.filter((m) => m.metric !== "save_bytes" && m.metric !== "save_mb").map((m) => `${m.phase}:${m.metric}`)).size,
+    total_metrics: total,
     failed_count: failing.length,
-    problem_count: input.problems.length,
+    problem_count: problems.length,
     diag_count: diag.length,
     map: input.map, run_id: input.run_id, commit: input.commit,
-    groups: ranked, diag, problems: input.problems,
+    groups: ranked, diag, problems,
   };
 }
 

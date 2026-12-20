@@ -403,6 +403,7 @@ export function evaluateParityGate(input: {
 }
 
 export interface AbaParityFrames {
+  stockBaseline: DecodedRgbaImage | null;
   stockA: DecodedRgbaImage | null;
   stockA10: DecodedRgbaImage | null;
   patchedB: DecodedRgbaImage | null;

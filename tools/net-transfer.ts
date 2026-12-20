@@ -4,12 +4,13 @@ import {parseGameState} from "./accept/rig-play.ts";
 
 export type TransferRoute = {
   stop:[number,number]; aim:[number,number,number]; eyeHeight:number;
-  speed:number; actor:string; item:string;
+  speed:number; actor:string; item:string; shootBeforeTravel?:string;
 };
 export function transferRoute(text:string):TransferRoute {
   const p=JSON.parse(text);
   const point=(v:unknown,n:number)=>Array.isArray(v) && v.length===n && v.every(Number.isFinite);
-  if (!p || !point(p.aim,3) || !point(p.stop,2) || !Number.isFinite(p.eyeHeight) ||
+  if (!p || (p.shootBeforeTravel!==undefined && (typeof p.shootBeforeTravel!=="string" ||
+      !/^Weap[A-Za-z0-9_]+_C$/.test(p.shootBeforeTravel))) || !point(p.aim,3) || !point(p.stop,2) || !Number.isFinite(p.eyeHeight) ||
       !Number.isFinite(p.speed) || p.speed<=0 || typeof p.actor!=="string" || !/^[A-Za-z0-9_]+_C$/.test(p.actor) ||
       typeof p.item!=="string" || !/^\d+:\d+$/.test(p.item) || p.item==="0:0") throw Error("Invalid transfer route");
   return p;
@@ -97,6 +98,25 @@ export function transferStack(plan:TransferRoute, game:Game, before:Stack, verb:
 }
 
 export function roundTrip(plan:TransferRoute, game:Game) {
+  if (plan.shootBeforeTravel) {
+    // Only called by the isolated fixture recorder. Aim into the ground
+    // before leaving spawn. Requests alone do not prove ammo changed.
+    const check=()=>{
+      const raw=JSON.parse(game("state","--json"));
+      const state=raw.state??raw;
+      if (state.phase!=="in_world" || state.equipped_weapon!==plan.shootBeforeTravel)
+        throw Error("Unexpected starting weapon or player state: "+state.equipped_weapon);
+    };
+    game("look","--yaw","0","--pitch","-65");
+    game("move","--forward","0","--ms","2000");
+    check();
+    game("action","fire");
+    game("move","--forward","0","--ms","500");
+    check();
+    game("action","reload");
+    game("move","--forward","0","--ms","4500");
+    check();
+  }
   const first=visitContainer(plan,game);
   const deposited=transferStack(plan,game,first,"deposit");
   transferStack(plan,game,deposited,"withdraw");

@@ -184,9 +184,6 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
         return;
     }
 
-    let mut blocking_hit = false;
-    let mut hit = HitResult::default();
-
     // 1. Capsule sweep downward (plus `UShooterCharacterMovement::FloorSweepTest` water-walk trace).
     if !skip_sweep && sweep_distance > 0.0 && sweep_radius > 0.0 {
         let shrink_scale = 0.9_f32;
@@ -218,13 +215,11 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
             }
         }
 
-        if let Some(mut sweep_hit) = initial_hit {
-            blocking_hit = sweep_hit.blocking_hit;
-
+        if let Some(mut hit) = initial_hit {
             // If we started penetrating or hit outside edge tolerance, shrink more and retry
             // (`0x1424d0670` lines 4886-4896: retry radius clamps to `0.0`).
-            if sweep_hit.start_penetrating
-                || !is_within_edge_tolerance(capsule_location, sweep_hit.impact_point, query_capsule.radius)
+            if hit.start_penetrating
+                || !is_within_edge_tolerance(capsule_location, hit.impact_point, query_capsule.radius)
             {
                 let new_radius = (sweep_radius - SWEEP_EDGE_REJECT_DISTANCE - KINDA_SMALL_NUMBER).max(0.0);
                 shrink_height = (pawn_half_height - pawn_radius) * (1.0 - shrink_scale_overlap);
@@ -233,28 +228,26 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
                     new_radius,
                     (pawn_half_height - shrink_height).max(new_radius),
                 );
-                if let Some(retry_hit) = world.sweep_capsule(
-                    capsule_location,
-                    capsule_location - Vec3::new(0.0, 0.0, trace_dist),
-                    query_capsule,
-                ) {
-                    sweep_hit = retry_hit;
-                    blocking_hit = sweep_hit.blocking_hit;
-                } else {
-                    blocking_hit = false;
-                }
+                hit = world
+                    .sweep_capsule(
+                        capsule_location,
+                        capsule_location - Vec3::new(0.0, 0.0, trace_dist),
+                        query_capsule,
+                    )
+                    .unwrap_or_default();
             }
 
-            if blocking_hit {
+            if hit.blocking_hit || hit.start_penetrating {
                 let max_pen_adjust = MAX_FLOOR_DIST.max(pawn_radius);
-                let sweep_result_dist = (sweep_hit.time * trace_dist - shrink_height).max(-max_pen_adjust);
-                hit = sweep_hit;
+                let sweep_result_dist = (hit.time * trace_dist - shrink_height).max(-max_pen_adjust);
+                // Stock keeps the sweep even when only the later line hit can supply a walkable normal.
+                out_floor_result.set_from_sweep(hit, sweep_result_dist, false);
 
                 if hit.is_valid_blocking_hit()
                     && is_walkable_with_volume_z(&hit, config, vol_walkable_z)
                     && sweep_result_dist <= sweep_distance
                 {
-                    out_floor_result.set_from_sweep(hit, sweep_result_dist, true);
+                    out_floor_result.walkable_floor = true;
 
                     // ARK `bSlipOffLedges` (`0x1424d0670` lines 4914-5039): test a narrowed
                     // capsule at the center and offset away from the contact point to flag
@@ -295,9 +288,8 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
         }
     }
 
-    // If sweep hit nothing and line_distance == 0, nothing more to test.
-    if !blocking_hit && downward_sweep_result.is_none() {
-        out_floor_result.hit_result = hit;
+    // A clear sweep provides no line fallback. Initial penetration does.
+    if !out_floor_result.blocking_hit && !out_floor_result.hit_result.start_penetrating {
         out_floor_result.floor_dist = sweep_distance;
         return;
     }
@@ -310,35 +302,27 @@ pub fn compute_floor_dist<Q: CollisionQuery>(
         let line_end = line_start - Vec3::new(0.0, 0.0, trace_dist);
 
         if let Some(line_hit) = world.line_trace(line_start, line_end)
-            && line_hit.is_valid_blocking_hit()
+            && line_hit.blocking_hit
             && line_hit.time > 0.0
         {
             let max_pen_adjust = MAX_FLOOR_DIST.max(pawn_radius);
             let line_result_dist =
                 (line_hit.time * trace_dist - shrink_height).max(-max_pen_adjust);
+            out_floor_result.blocking_hit = true;
             if line_result_dist <= line_distance
                 && is_walkable_with_volume_z(&line_hit, config, vol_walkable_z)
             {
-                let sweep_dist = if out_floor_result.hit_result.blocking_hit {
-                    out_floor_result.floor_dist
-                } else {
-                    line_result_dist
-                };
-                if !out_floor_result.hit_result.blocking_hit {
-                    out_floor_result.hit_result = hit;
-                    out_floor_result.hit_result.blocking_hit = true;
+                if out_floor_result.hit_result.blocking_hit {
+                    out_floor_result.set_from_line_trace(line_hit, line_result_dist);
                 }
-                out_floor_result.set_from_line_trace(line_hit, sweep_dist, line_result_dist, true);
                 return;
             }
         }
     }
 
     // No walkable floor found; record the blocking hit (if any) and sweep_distance (`0x1424d0670`).
-    out_floor_result.blocking_hit = hit.is_valid_blocking_hit();
     out_floor_result.walkable_floor = false;
     out_floor_result.floor_dist = sweep_distance;
-    out_floor_result.hit_result = hit;
 }
 
 /// Exact UE 4.5 `UCharacterMovementComponent::FindFloor` (`0x1424d1500`).
@@ -408,12 +392,10 @@ pub fn find_floor<Q: CollisionQuery>(
                 if move_up_dist + perch_floor.floor_dist >= max_perch_floor_dist {
                     out_floor_result.floor_dist = avg_floor_dist;
                 }
-                if !out_floor_result.walkable_floor {
+                if !out_floor_result.walkable_floor && out_floor_result.hit_result.blocking_hit {
                     out_floor_result.set_from_line_trace(
                         perch_floor.hit_result,
-                        out_floor_result.floor_dist,
                         perch_floor.floor_dist.min(perch_floor.line_dist),
-                        true,
                     );
                 }
             } else {

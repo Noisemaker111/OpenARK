@@ -2,7 +2,7 @@ import {expect,test} from "bun:test";
 import {mkdtempSync,writeFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {checkRecordingFixture,compareAll,recordedPackets} from "./offline-suite.ts";
+import {checkRecordingFixture,compareAll,recordedPackets,recordedLayout} from "./offline-suite.ts";
 import {recheckSuite} from "./offline-recheck.ts";
 
 test("a recheck cannot accept a changed recording, a substituted response or missing checks",()=>{
@@ -14,12 +14,14 @@ test("a recheck cannot accept a changed recording, a substituted response or mis
     const inventory=JSON.stringify({...header,responseHash:hash("old")});
     writeFileSync(source,"source");
     writeFileSync(report,inventory);
-    writeFileSync(file,JSON.stringify({...header,runs:[{name:"inventory",report,reportHash:hash(inventory),code:0}]}));
+    writeFileSync(file,JSON.stringify({...header,runs:[{name:"inventory",report,reportHash:hash(inventory),code:0},
+      {name:"effects",error:"No supported item-use requests"}]}));
     writeFileSync(join(dir,"rust.txt"),"new");
     const recheck=recheckSuite(file);
     expect(recheck.code).toBe(2);
     expect(recheck.errors).toContain("Unexpected suite size");
     expect(recheck.errors.join(" ")).toContain("rust.txt");
+    expect(recheck.errors.join(" ")).toContain("No supported item-use requests");
     writeFileSync(source,"another recording");
     expect(()=>recheckSuite(file)).toThrow("Missing or changed evidence");
   } finally {rmSync(dir,{recursive:true,force:true});}
@@ -91,4 +93,17 @@ test("one blocked comparison keeps other results and mixed inputs cannot pass", 
     expect((await compareAll({inventory:run(0),world:run(1)},"a")).code).toBe(1);
     expect((await compareAll({inventory:run(0),world:run(0)},"a")).code).toBe(0);
   } finally { rmSync(dir,{recursive:true,force:true}); }
+});
+
+test("ignore unbound neighboring layouts and reject substituted recorded layouts",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"recorded-layout-"));
+  try {
+    const path=join(dir,"trace.jsonl"), table=join(dir,"net-layout.txt");
+    const layout=new Bun.CryptoHasher("sha256").update("fixture").digest("hex");
+    writeFileSync(table,"fixture");
+    expect(recordedLayout(path,"{}")).toBeUndefined();
+    expect(recordedLayout(path,JSON.stringify({layout}))?.toString()).toBe("fixture");
+    writeFileSync(table,"other");
+    expect(()=>recordedLayout(path,JSON.stringify({layout}))).toThrow("Changed recorded layout");
+  } finally {rmSync(dir,{recursive:true,force:true});}
 });

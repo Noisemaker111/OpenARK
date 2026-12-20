@@ -40,8 +40,8 @@ export function groupFields(fields:Field[]) {
   })).sort((a,b)=>b.bindings-a.bindings || a.owner.localeCompare(b.owner));
 }
 
-// Each row specifies an original-server experiment and a focused Rust test.
-// Passing the Rust test alone cannot clear the experiment.
+// These are desired outcomes, not instructions to run a live scenario.
+// A focused Rust test alone cannot establish stock parity.
 export const experiments = [
   ["minute0_wire_parity","Join twice with the same profile and tribe. Check possession, spawn order, appearance, stats, inventory and nearby objects."],
   ["wire_rpc_decode_e2e","Decode every client request and verify server receipt, ownership, arguments, duplicate handling and the first visible response."],
@@ -65,14 +65,59 @@ export const experiments = [
   ["full_parity_20_clients","Repeat with concurrent users and a long-running world. Compare simulation progress, tick times, CPU, memory and storage on identical cloned saves."],
 ] as const;
 
+export function offlineSteps(id:string,save:string,report:string) {
+  const cmd="bun.exe tools/openark.ts ";
+  const compare=cmd+"stock-compare ";
+  return [
+    "", "OFFLINE CHECKS   /   choose the cheapest check that can disprove the change",
+    "1. Check the API, then translate the native functions and group missing dependencies before editing gameplay.",
+    cmd+"rust-loop quick",
+    "For behavior, generate Rust and check the compiled instructions. Start with shared blockers in blockers.json.",
+    "bun.exe tools/port-factory/translate.ts",
+    "To recheck an existing batch without regeneration",
+    "bun.exe tools/port-factory/translate.ts --recheck <private batch directory>",
+    "A caller match depends on the callee implementations. A linked static check still leaves runtime behavior unverified.",
+    "For startup registrations and encoding, include the offline Rust build",
+    cmd+"rust-loop quick --api",
+    "For signatures and handler coverage",
+    "bun.exe tools/wire-pdb-lint.ts",cmd+"server-ledger --json",
+    "2. Add a failing counterexample and a passing control. Use the relevant focused test below.",
+    cmd+"rust-loop focus <scenario> --watch",
+    "3. Reuse saved inputs. A missing recording is an evidence gap. It proves neither a defect nor a match.",
+    "For comparator edits, recheck saved replies",
+    compare+'recheck "'+report+'"',
+    "For save edits, audit the private copy",
+    cmd+'rust-loop audit --save "'+save+'"',
+    "For weapon edits, repeat the recorded sequence",compare+"bench "+id+" 1000",
+    "For a confirmed shot or full-stack transfer, run the matching isolated offline check only",
+    compare+"projectile "+id,compare+"transfer "+id,
+    "For a standalone check, regrade sealed outputs without rebuilding",
+    compare+"recheck <action-report.json> <stock.decoded.jsonl>",
+    "For spawn and replication edits, replay the pinned opening world",compare+"snapshot "+id,
+    "For server or decoder changes, replay the pinned case including cold rejoins",compare+"loop "+id,
+    "Refresh this report",compare+"checklist "+id,
+    "4. At integration, run all pinned cases and the project gate. Check existing acceptance receipts before landing.",
+    compare+"loop","bun.exe tools/check.ts","accept gate --repo .",
+    "Keep stale receipts open. Landing can launch a client. Do not start a game to resolve an offline failure.",
+  ];
+}
+
 export function checklist(base:string,id:string,save:string,run:ReturnType<typeof lastRun>,
     result:ReturnType<typeof recheckSuite>,plan:ReturnType<typeof capturePlan>) {
-  if (result.errors.length) throw Error("Cannot verify saved responses: "+result.errors.join(", "));
+  const file=join(base,"checklist-"+id+".txt");
+  const steps=offlineSteps(id,save,run.path);
+  if (result.errors.length) {
+    // Replace any stale success with the blockers. Do not present a coverage
+    // report from partial or changed responses, or require new recordings.
+    const blocked=["UNVERIFIED   /   "+id+"   /   saved responses failed verification",...result.errors,...steps];
+    writeFileSync(file,blocked.join("\n")+"\n");
+    console.error(blocked.join("\n"));
+    return 2;
+  }
   const ledger=buildLedger();
   const fc=ledger.replicated.fieldClassification;
   const groups=groupFields(fc.realMissing);
   const cmd="bun.exe tools/openark.ts ";
-  const compare=cmd+"stock-compare ";
   const world=result.checks.find(c=>c.name==="world");
   if (!world || !("work" in world) || !world.work) throw Error("Missing detailed world recheck");
   const slots=world.structures;
@@ -117,69 +162,12 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
   ];
   const lines=[
     ...overview, "", ...coverage, ...experimentsByCount,
-    "", "RUN ORDER   /   keep the same starting files and check both successful and denied actions",
-    "1. Replay the saved join first. Verify class defaults, ownership and access before attributing packet volume to scheduling.",
-    "2. Match save age and world time. Compare timers, stats and creature state before wake, at wake and on later ticks.",
-    "3. Record a joined player on a private original clone. Capture pending movement timestamps, replication passes, queued bytes and buffered bits at each reply decision.",
-    "4. Repeat one route with travel, deposit and withdrawal, crafting, placement, firing, reloading and riding. Require server receipts and resulting state after each step.",
-    "5. Repeat with two players, reconnect and restart. Check both inventories, tribe access, structures and tames before broader map and load runs.",
-    "", "REPEATED CHECKS   /   run from the project root",
-    "During edits, run targeted tests and strict tool type checks on save",
-    cmd+"rust-loop focus movement --watch",
-    "Also available   inventory, weapons, riding, world, restart, death, multiplayer",
-    "After a comparator edit, recalculate the sealed responses",
-    compare+'recheck "'+run.path+'"',
-    "After a handler edit, reproduce the failure and add a negative control. Run the focused test below.",
-    "After a save change, check the actual clone",
-    cmd+'rust-loop audit --save "'+save+'"',
-    "After a weapon change, repeat the recorded sequence on one connection",
-    compare+"bench "+id+" 1000",
-    "During spawn and replication edits, rebuild and replay just the pinned opening world",
-    compare+"snapshot "+id,
-    "After a server or decoder change, rebuild and replay the pinned case including cold rejoins",
-    compare+"loop "+id,
-    "After integration, repeat all pinned cases, inspect fields and run the full gate",
-    compare+"loop",cmd+"server-ledger --json","bun.exe tools/check.ts",
-    "Refresh this report",compare+"checklist "+id,
-    "", "NEW EVIDENCE   /   isolated clones only",
-    "Preserve the untouched world, profiles, tribes, settings, mod versions, builds and action script.",
-    "Record the same action twice on original servers. Verify the starting bundle and stable outputs.",
-    compare+"fixture <raw> <save> <config> <build> <scenario> <manifest>",
-    compare+"--stock <raw-a> --repeat <raw-b> --fixture-a <manifest-a> --fixture-b <manifest-b>",
-    "Compare a fresh Rust clone and check server receipts. New actions may need a replay adapter.",
-    compare+"--stock <raw-a> --clone <save> --fixture-a <manifest-a>",
-    compare+"review <run-dir> --against <baseline-dir>",
-    'For native actor defaults, set "defaults" to true in a private observation plan with matching save hash and mods.',
-    cmd+"stock-observe --from-save <save> <plan.json>",
-    cmd+"stock-observe verify <observation-dir> <save>",
-    "Pin the resulting table only with the matching server and mod versions. Keep the original case for comparison.",
-    compare+"pin <new-name> <raw> --save <save> --profile <profile> --physics <cache> --content <content> --game-ini <Game.ini> [--actor-defaults <observation-dir>/actor-defaults.tsv]",
-    "Match the original supplements if needed. The local survivor loop currently targets TheIsland.",
-    "Require the same ordered inputs, intermediate effects, final state, and a control that fails.",
-    "Keep missing inputs, non-repeatable stock behavior and unresolved identities open.",
-    "", "ISOLATED GAME CHECKS   /   reserve a test rig before client work",
-    "Check presence before launching or closing a client. Require idle-open and may-close=true.",
-    "presence ark --exclude-path openark-accept",
-    "The stock testmap capture walks and looks. Preserve a separate starting bundle before recording.",
-    cmd+"net record --map TheIsland --from-save --slot rig-1 --secs 60 --keep",
-    cmd+"net pull <kept-recording>",
-    cmd+"net convert target/net/<recording.bin> target/net/<new.jsonl> [--peer <ip:port>]",
-    "For multiple peers, select the rig client explicitly. Keep the original binary and layouts.",
-    "Use the converted JSONL as <raw> above. Confirm the intended actions were recorded and received.",
-    "Use an isolated clone with matching map, save, settings and mod order. Check both views and server receipts.",
-    cmd+"rust-loop serve --from-save <save> --map TheIsland --content <content> --mods <ordered-ids> --trace <server-log>",
-    cmd+"rust-loop status",
-    "bun.exe tools/play-proof.ts 127.0.0.1:<clone-query-port> --rig <owner> --scenario full-play",
-    cmd+"rust-loop stop",
-    "Repeat on separate testmaps for TheIsland, Ragnarok, Aberration, Extinction, Genesis and Gen2.",
-    cmd+"parity run --engine-b rust --host <isolated-test-host> --map <map> --report-out <report>",
-    cmd+"parity explain <absolute-report> --plan",
-    "Only accept performance results alongside equivalent world behavior. Never switch live maps.",
-    "", "OUTCOMES TO VERIFY   /   each command exercises a related Rust test only",
+    ...steps,
+    "", "BEHAVIOR REFERENCE   /   use these as offline test cases. Each command exercises a related Rust test only.",
     ...experiments.flatMap(([test,action],i)=>["",String(i+1)+". "+action,test==="structure_restore"
       ? cmd+'rust-loop focus structures --save "'+save+'"'
       : cmd+"rust-loop check --test "+test]),
-    "", "COMMANDS REQUIRING A TRACE",
+    "", "COMMANDS TO CHECK AGAINST NATIVE CODE AND SAVED EVIDENCE",
     ...ledger.rpcs.filter(r=>r.classification!=="LIVE_WIRED").map(r=>r.classification+"   "+r.cls+"."+r.name),
     "", "REPLAY DETAILS   /   includes fields only one side sent and unresolved references",
     JSON.stringify(result.checks,null,2),
@@ -187,7 +175,6 @@ export function checklist(base:string,id:string,save:string,run:ReturnType<typeo
     ...groups.flatMap(g=>["",g.owner+"   "+g.bindings+" entries",...g.fields.map(([f,classes])=>"  "+f+"   "+classes.join(", "))]),
     ...fc.unclassified.map(x=>"UNCLASSIFIED   "+x.cls+"."+x.field),
   ];
-  const file=join(base,"checklist-"+id+".txt");
   writeFileSync(file,lines.join("\n")+"\n");
   console.log(overview.join("\n"));
   console.log([...coverage,...experimentsByCount.filter(line=>!line.startsWith("  "))].join("\n"));

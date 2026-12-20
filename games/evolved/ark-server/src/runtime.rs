@@ -552,18 +552,19 @@ fn try_dispatch_blueprint_server_rpc(
     gameplay: &mut GameplayWorld,
     world: &World,
     connection_id: u32,
+    receiver: Option<ObjectId>,
     rpc_name: &str,
     args: &[PropValue],
 ) -> bool {
     let Some(player_id) = gameplay.players.get(&connection_id).map(|p| p.world_pawn_id) else {
         return false;
     };
-    let target_id = args
+    let target_id = receiver.or_else(|| args
         .iter()
         .find_map(|a| match a {
             PropValue::Object(g) | PropValue::NetworkGuid(g) => net.net_guid_to_world.get(g).copied(),
             _ => None,
-        })
+        }))
         .unwrap_or(player_id);
     let class_name = world
         .objects()
@@ -609,6 +610,7 @@ fn try_dispatch_blueprint_server_rpc(
         None,
     );
     match outcome {
+        crate::bp_rpc_bridge::BpRpcDispatchOutcome::Handled { .. } if receiver.is_some() => true,
         crate::bp_rpc_bridge::BpRpcDispatchOutcome::Handled { function, .. } => {
             net.live.outbound.push_back((
                 connection_id,
@@ -751,9 +753,12 @@ fn resolve_loaded_ammo_class(
 /// Ammo consumption mode for a weapon: CDO facts when the cooked BP was read;
 /// headless fallback = consume-on-reload for ammo-using families (every stock
 /// bow/rifle/pistol CDO sets `bConsumeAmmoItemOnReload`).
-fn weapon_ammo_mode(gameplay: &GameplayWorld, weapon_class: &str) -> crate::combat_ammo::AmmoConsumeMode {
-    match gameplay.weapon_ammo_facts_for(weapon_class) {
-        Some(facts) => crate::combat_ammo::AmmoConsumeMode::from_cdo(Some(&facts)),
+fn weapon_ammo_mode(
+    facts: Option<&crate::cdo_compiler::WeaponAmmoCdoFacts>,
+    weapon_class: &str,
+) -> crate::combat_ammo::AmmoConsumeMode {
+    match facts {
+        Some(facts) => crate::combat_ammo::AmmoConsumeMode::from_cdo(Some(facts)),
         None => {
             let mut mode = crate::combat_ammo::AmmoConsumeMode::default();
             if crate::combat_ammo::ammo_family_for_weapon(weapon_class) != crate::combat_ammo::AmmoFamily::None {
@@ -775,6 +780,10 @@ fn live_weapon_state(
     let item_id = p.equipped_item_id?;
     let item = p.inventory.items.iter().find(|it| it.id == item_id)?;
     let mut def = weapon_def_for_class(&item.class_name)?;
+    let ammo_facts = gameplay.weapon_ammo_facts_for(&item.class_name);
+    if let Some(delay) = ammo_facts.as_ref().and_then(|facts| facts.forced_reload_commit_secs()) {
+        def.reload_time_secs = delay;
+    }
     // Crafted weapon damage % scaling (stock `GetWeaponDamageMultiplier`).
     let dmg_stat = item.stat_values[ark_gameplay::inventory::ItemStat::WeaponDamagePercent.index()];
     if dmg_stat > 0 {
@@ -804,7 +813,7 @@ fn live_weapon_state(
         def,
         loaded_class,
         reserve_qty,
-        mode: weapon_ammo_mode(gameplay, &item.class_name),
+        mode: weapon_ammo_mode(ammo_facts.as_ref(), &item.class_name),
         clip: clip.min(i32::MAX as u32) as i32,
         magazine_size: def.magazine_size as i32,
         needs_binding: instance.is_none(),
@@ -3449,6 +3458,7 @@ impl BootedServer {
             net.live.last_requested_spawn_point_id.remove(&connection_id);
             net.live.last_requested_spawn_region_index.remove(&connection_id);
             let combat_id = u64::from(connection_id.max(1));
+            net.live.tribe_social.level_visibility.remove(&combat_id);
             net.live.spawned_death_bags.remove(&combat_id);
             net.live.combat.players.remove(&combat_id);
             net.live.combat.weapon_contracts.remove(&combat_id);
@@ -3488,6 +3498,20 @@ impl BootedServer {
         };
         match rpc {
             PendingRpc::ServerMoveOld { .. } => unreachable!("normalized above"),
+            PendingRpc::MountedBlueprint { connection_id, actor_guid, rpc_name, args } => {
+                // Recheck after draining earlier dismounts. A client-provided
+                // object argument must never select the receiving dinosaur.
+                let Some(player) = self.gameplay.players.get(&connection_id) else { return Ok(()) };
+                let Some(target) = player.mounted_dino else { return Ok(()) };
+                if player.mounted_dino_guid != Some(actor_guid) || net.net_guid_to_world.get(&actor_guid) != Some(&target) {
+                    return Ok(());
+                }
+                if !try_dispatch_blueprint_server_rpc(net, &mut self.gameplay, &self.world,
+                    connection_id, Some(target), rpc_name, &args)
+                {
+                    eprintln!("net: unresolved mounted Blueprint RPC {rpc_name} on {actor_guid:?}");
+                }
+            }
             PendingRpc::ServerSetRunning {
                 connection_id,
                 actor_guid,
@@ -6196,6 +6220,7 @@ impl BootedServer {
                         &mut self.gameplay,
                         &self.world,
                         connection_id,
+                        None,
                         &rpc_name,
                         &args,
                     )
@@ -6576,6 +6601,21 @@ impl BootedServer {
                             }
                             remember_clip(net, &mut self.gameplay, connection_id, clip_after);
                             set_weapon_ammo_props(net, connection_id, None, clip_after, reserve, None);
+                            // Only an accepted shot can acknowledge a clip change. Echo
+                            // the server-validated vectors to existing weapon channels.
+                            if spent > 0 && rpc_name == "ServerFireProjectile"
+                                && let Some(guid) = net.projectile_weapon(connection_id)
+                            {
+                                let server = &mut net.udp.net;
+                                let _ = server.send_client_rpc(connection_id, guid, "ClientSetClipAmmo",
+                                    &[PropValue::Int32(clip_after), PropValue::Bool(true)]);
+                                let viewers: Vec<_> = server.clients.iter()
+                                    .filter_map(|(&id, c)| c.actor_channels.contains_key(&guid).then_some(id))
+                                    .collect();
+                                for id in viewers {
+                                    let _ = server.send_client_rpc(id, guid, "ClientsFireProjectile", &args);
+                                }
+                            }
                             eprintln!(
                                 "combat: projectile-fire cid={connection_id} spent={spent} clip={clip_after} reserve={reserve} loaded={loaded_class:?}"
                             );

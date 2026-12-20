@@ -112,6 +112,21 @@ describe("parity explain: boot_diag JSONL", () => {
   });
 });
 
+test("empty, partial and malformed reports never certify world parity", () => {
+  const good = metric("dinos_end", 10, 10);
+  const report = (world: unknown[]) => JSON.stringify({ world, pass: true, side_a: {save_bytes: 1}, side_b: {save_bytes: 1} });
+  expect(explain(parseReportText(report([good]))).pass).toBe(true);
+  for (const text of ["", "garbage", "verdict=PASS", report([]),
+    report([good, { ...good, ok: undefined, b: 1 }]), report([good, { ...good, ok: "false" }]),
+    report([good, { ...good, b: null }]), "ok route crates 1 1\nFAIL route dinos_end A 10 B -",
+    "ok route crates 1 1\nFAIL route dinos_end", "verdict=FAIL\nok route crates 1 1"]) {
+    const result = explain(parseReportText(text));
+    expect(result.pass).toBe(false);
+    expect(result.issues).toBeGreaterThan(0);
+    expect(explainText(result)).not.toContain("every metric within tolerance");
+  }
+});
+
 describe("parity explain: text input", () => {
   const TEXT = [
     "INVALID different worlds at start: 27000 vs 26000 wild dinos (a boot-time change or a different save)",

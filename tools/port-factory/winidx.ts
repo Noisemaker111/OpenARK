@@ -35,6 +35,7 @@ export interface WinIndexData {
   callees: Uint32Array;
   callers: Uint32Array;
   vtableFuncIds: Set<number>;
+  vtables?: { rva: number; name: string; className: string; slots: Uint32Array }[];
   /** Displacement offsets touched by each function id (lazy-built if requested). */
   fieldDispsByFunc?: Map<number, number[]>;
 }
@@ -174,7 +175,7 @@ export function ensureServerIndices(repo = REPO): { winidx: string; sdkidx: stri
 }
 
 /** Parse an `ARKWIN04` `.winidx` file in ~150 ms. */
-export function loadWinIndex(filePath: string, opts: { loadFieldRefs?: boolean } = {}): WinIndexData {
+export function loadWinIndex(filePath: string, opts: { loadFieldRefs?: boolean; loadVtables?: boolean } = {}): WinIndexData {
   const buf = readFileSync(filePath);
   const c = new BinCursor(buf);
   const magic = UTF8.decode(c.take(8));
@@ -263,19 +264,22 @@ export function loadWinIndex(filePath: string, opts: { loadFieldRefs?: boolean }
   // Jump straight to vtables section to collect every virtual-dispatch function ID.
   c.pos = vtablesOff;
   const nVt = c.u32();
+  const tables=[];
   for (let i = 0; i < nVt; i++) {
-    c.take(12); // rva + slots_start + slots_len
-    const nLen = c.u32();
-    c.take(nLen);
-    const cLen = c.u32();
-    c.take(cLen);
+    const rva=c.u32(),start=c.u32(),length=c.u32(),name=c.str(),className=c.str();
+    if (opts.loadVtables) tables.push({rva,start,length,name,className});
   }
   const nSlots = c.u32();
   const slots = c.u32Array(nSlots);
   const vtableFuncIds = new Set<number>();
   for (let i = 0; i < slots.length; i++) vtableFuncIds.add(slots[i]!);
 
-  return { path: filePath, imageBase, funcs, callees, callers, vtableFuncIds, ...(fieldDispsByFunc ? { fieldDispsByFunc } : {}) };
+  const vtables=opts.loadVtables?tables.map(({rva,start,length,name,className})=>{
+    if (start+length>slots.length) throw Error("Windows vtable slot range out of bounds");
+    return {rva,name,className,slots:slots.subarray(start,start+length)};
+  }):undefined;
+  return { path: filePath, imageBase, funcs, callees, callers, vtableFuncIds, vtables,
+    ...(fieldDispsByFunc ? { fieldDispsByFunc } : {}) };
 }
 
 /** Parse an `ARKSDK01` `.sdkidx` file for exact struct layouts and sizes. */
