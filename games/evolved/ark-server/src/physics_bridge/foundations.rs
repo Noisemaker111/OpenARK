@@ -234,9 +234,17 @@ impl CollisionQuery for MovementScene<'_> {
     }
 
     fn first_water_volume_hit(&self, start: MoveVec3, end: MoveVec3) -> Option<(MoveVec3, usize)> {
-        let blocking_time = self.line_trace(start, end).map_or(1.0, |hit| hit.time);
+        let blocking_time = self.water_jump_line_trace(start, end).map_or(1.0, |hit| hit.time);
         self.map.water.first_ray_hit(to_phys(start), to_phys(end), blocking_time)
             .map(|(hit, id)| (from_phys(hit), id))
+    }
+
+    fn water_jump_line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
+        self.nearest(
+            self.map.water_jump_line_trace(start, end),
+            CollisionChannel::PlayerPawn,
+            |scene, filter| scene.line_trace_single(to_phys(start), to_phys(end), filter),
+        )
     }
 
     fn trace_water_brush(&self, volume_id: usize, start: MoveVec3, end: MoveVec3) -> Option<f32> {
