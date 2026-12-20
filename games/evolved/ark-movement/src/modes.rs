@@ -26,7 +26,7 @@ use crate::slide::{
 };
 use crate::types::{
     CUSTOM_MOVE_CLIMBING, CUSTOM_MOVE_LADDER, FindFloorResult, HitActorKind, HitResult,
-    MovementEvent, MovementMode, StepDownResult,
+    MovementEvent, MovementMode, StepDownResult, WaterVolumeInfo,
 };
 use crate::velocity::{
     CalcVelocityInput, RequestedMoveContext, boost_air_control, calc_velocity, calc_velocity_with_context,
@@ -1277,6 +1277,72 @@ impl CharacterMovement {
         self.immersion_depth(world) > self.config.water_submerged_depth_threshold
     }
 
+    /// `UCharacterMovementComponent::IsSwimming` (`0x1424be170`).
+    pub fn is_swimming(&self) -> bool {
+        // The standalone component always has an owner and an updated capsule.
+        self.movement_mode == MovementMode::Swimming
+    }
+
+    /// `UCharacterMovementComponent::PhysicsVolumeChanged` (`0x1424cea00`).
+    fn physics_volume_changed<Q: CollisionQuery>(
+        &mut self,
+        previous: Option<WaterVolumeInfo>,
+        current: Option<WaterVolumeInfo>,
+        world: &Q,
+    ) {
+        // HasValidData clears invalid velocity. This component has a live owner,
+        // an updated capsule and an authority role (AActor::Role at +0x130).
+        if !self.velocity.is_finite() {
+            self.velocity = Vec3::ZERO;
+            return;
+        }
+        if !self.location.is_finite()
+            || !self.rotation.pitch.is_finite()
+            || !self.rotation.yaw.is_finite()
+            || !self.rotation.roll.is_finite()
+        {
+            return;
+        }
+
+        if let Some(water) = current {
+            if !self.is_swimming() && self.check_enter_water(world) {
+                self.set_movement_mode(self.config.default_water_movement_mode, 0);
+                self.events.push(MovementEvent::EnteredWater { surface_z: water.surface_z });
+            }
+        } else if self.is_swimming()
+            && !self.prevents_exiting_water()
+        {
+            self.set_movement_mode(MovementMode::Falling, 0);
+            self.events.push(MovementEvent::ExitedWater {
+                surface_z: previous.map(|water| water.surface_z),
+            });
+            if self.acceleration.z > 0.0
+                && let Some(view) = self.should_jump_out_of_water()
+                && view.dot(self.acceleration) > 0.0
+                && let Some(jump_direction) = self.check_water_jump(view, world)
+            {
+                self.do_water_jump(jump_direction, 0);
+                self.velocity.z = self.config.out_of_water_z;
+            }
+        }
+    }
+
+    fn prevents_exiting_water(&self) -> bool {
+        // AShooterCharacter's +0xe68 virtual returns false (0x1401b5330).
+        self.config.prevent_exiting_water || self.config.force_prevent_exiting_water
+    }
+
+    /// `UCharacterMovementComponent::ShouldJumpOutOfWater` (`0x1424cec10`).
+    fn should_jump_out_of_water(&self) -> Option<Vec3> {
+        if self.velocity.z > 0.0
+            && Rotator::normalize_axis(self.rotation.pitch) > self.config.jump_out_of_water_pitch
+        {
+            Some(self.rotation.forward_vector())
+        } else {
+            None
+        }
+    }
+
     /// Matches `APrimalCharacter::UpdateSwimmingState` (`0x004ebb30`), called
     /// once per character tick (`APrimalCharacter::Tick` `0x004e8868`) rather
     /// than inside `ServerMove`. Sets movement mode directly without
@@ -1296,7 +1362,7 @@ impl CharacterMovement {
             }
         } else if self.movement_mode == swim_mode {
             self.events.push(MovementEvent::ExitedWater {
-                surface_z: water.surface_z,
+                surface_z: Some(water.surface_z),
             });
             self.set_movement_mode(MovementMode::Falling, 0, world);
         }
@@ -1573,9 +1639,12 @@ impl CharacterMovement {
 
             // Swim returns the fraction of the original delta spent out of the water.
             let mut air_time = 0.0;
-            let prevent_exit =
-                self.config.prevent_exiting_water || self.config.force_prevent_exiting_water;
-            let post_in_water = world.water_volume_at(self.location, self.capsule).is_some();
+            let prevent_exit = self.prevents_exiting_water();
+            let post_water = world.water_volume_at(self.location, self.capsule);
+            if step_water.map(|volume| volume.volume_id) != post_water.map(|volume| volume.volume_id) {
+                self.physics_volume_changed(step_water, post_water, world);
+            }
+            let post_in_water = post_water.is_some();
             if !post_in_water && !skip_swim_move {
                 if prevent_exit {
                     self.revert_move(old_location, old_base, old_floor);
@@ -1584,21 +1653,6 @@ impl CharacterMovement {
                     self.velocity = Vec3::ZERO;
                     self.acceleration = Vec3::ZERO;
                 } else {
-                    if let Some(water) = step_water {
-                        // PhysicsVolumeChanged switches modes during the outbound move.
-                        self.events.push(MovementEvent::ExitedWater { surface_z: water.surface_z });
-                        self.set_movement_mode(MovementMode::Falling, 0, world);
-                        let view = self.rotation.forward_vector();
-                        if self.acceleration.z > 0.0
-                            && self.velocity.z > 0.0
-                            && Rotator::normalize_axis(self.rotation.pitch) > self.config.jump_out_of_water_pitch
-                            && view.dot(self.acceleration) > 0.0
-                            && self.check_water_jump(view, world).is_some()
-                        {
-                            // PhysicsVolumeChanged calls DoWaterJump with flags 0, then assigns Z.
-                            self.velocity.z = self.config.out_of_water_z;
-                        }
-                    }
                     let waterline = self.find_water_line(old_location, self.location, world);
                     let return_delta = waterline - self.location;
                     let delta_length = delta.size();
@@ -1691,7 +1745,7 @@ impl CharacterMovement {
             }
             if outside_water {
                 self.events.push(MovementEvent::ExitedWater {
-                    surface_z: step_water.or(water_info).map_or(self.location.z, |water| water.surface_z),
+                    surface_z: step_water.or(water_info).map(|water| water.surface_z),
                 });
                 self.set_movement_mode(MovementMode::Falling, 0, world);
                 self.start_new_physics(air_time, iterations, world);

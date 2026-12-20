@@ -313,6 +313,8 @@ pub struct StepDownResult {
 /// Water volume parameters at a world position (`APhysicsVolume` with `bWaterVolume = true`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WaterVolumeInfo {
+    /// Stable index within this collision world's water volumes.
+    pub volume_id: usize,
     /// World Z of the water surface top.
     pub surface_z: f32,
     /// `APhysicsVolume::FluidFriction` (default `0.3` from `UPhysicsSettings`).
@@ -326,6 +328,7 @@ pub struct WaterVolumeInfo {
 impl Default for WaterVolumeInfo {
     fn default() -> Self {
         Self {
+            volume_id: 0,
             surface_z: 0.0,
             fluid_friction: 0.3,
             terminal_velocity: 4000.0,
@@ -366,7 +369,7 @@ pub enum MovementEvent {
     SweepHit { stage: &'static str, hit: HitResult },
     WalkedOffLedge { old_floor_normal: Vec3, location: Vec3 },
     EnteredWater { surface_z: f32 },
-    ExitedWater { surface_z: f32 },
+    ExitedWater { surface_z: Option<f32> },
     WaterJumped,
     JumpApexReached { location: Vec3 },
     /// Emitted when an awake wild dino exceeds `BAD_FLOOR_PENETRATION_LIMIT` (10) while

@@ -224,6 +224,7 @@ impl AnalyticalWorld {
             min,
             max,
             info: WaterVolumeInfo {
+                volume_id: self.water_regions.len(),
                 surface_z: max.z,
                 fluid_friction,
                 terminal_velocity: 4000.0,
