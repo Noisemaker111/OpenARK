@@ -39,6 +39,11 @@ pub trait CollisionQuery {
         None
     }
 
+    /// Velocity contributed by the current base when the owner starts falling.
+    fn imparted_movement_base_velocity(&self, _base_id: BaseId) -> Vec3 {
+        Vec3::ZERO
+    }
+
     /// Returns water volume containing a single world point (used by `Swim` surface-plane checks
     /// and `FindWaterLine`). Defaults to querying `water_volume_at` with a zero-size capsule.
     fn is_point_in_water(&self, point: Vec3) -> Option<WaterVolumeInfo> {

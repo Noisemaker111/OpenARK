@@ -224,7 +224,7 @@ fn survivor_ground_speed_uses_current_load_and_inherited_pawn_shape() {
         assert!((player.movement.get_max_speed() - player.effective_max_walk_speed()).abs() < 0.001);
     }
     let player = server.gameplay.players.get_mut(&CONN).unwrap();
-    player.movement.set_movement_mode(ark_movement::MovementMode::Swimming, 0);
+    player.movement.set_movement_mode(ark_movement::MovementMode::Swimming, 0, &server.physics);
     assert!((player.movement.get_max_speed() - 300.0 * 2.4).abs() < 0.001);
 }
 

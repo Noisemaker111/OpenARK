@@ -355,6 +355,30 @@ impl GameplayWorld {
         net_pawn_guid: NetworkGuid,
         spawn_pos: [f32; 3],
     ) -> ObjectId {
+        self.spawn_player_with_collision(
+            world,
+            connection_id,
+            steam_id,
+            player_name,
+            net_controller_guid,
+            net_pawn_guid,
+            spawn_pos,
+            &ark_movement::AnalyticalWorld::default(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn spawn_player_with_collision(
+        &mut self,
+        world: &mut World,
+        connection_id: u32,
+        steam_id: u64,
+        player_name: String,
+        net_controller_guid: NetworkGuid,
+        net_pawn_guid: NetworkGuid,
+        spawn_pos: [f32; 3],
+        collision: &impl ark_movement::CollisionQuery,
+    ) -> ObjectId {
         let restored = self.find_saved_player(world, steam_id);
         let (eff_pos, eff_rot) = restored
             .as_ref()
@@ -464,7 +488,11 @@ impl GameplayWorld {
             yaw: eff_rot[1],
             roll: eff_rot[2],
         };
-        movement.set_movement_mode(MovementMode::Walking, 0);
+        movement.world_time_secs = world.clock().world_time_seconds();
+        // The newly created pawn is entering its initial movement mode on its creation tick.
+        movement.owner_creation_time = Some(movement.world_time_secs);
+        movement.movement_mode = MovementMode::None;
+        movement.set_movement_mode(MovementMode::Walking, 0, collision);
 
         let mut status = CharacterStatus::new(
             StatusSpeciesDefaults::human_player(),

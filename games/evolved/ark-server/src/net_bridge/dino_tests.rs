@@ -324,7 +324,7 @@ fn dino_channels_follow_taming_riding_and_dismount() {
         .as_mut()
         .unwrap()
         .movement
-        .set_movement_mode(MovementMode::Falling, 0);
+        .set_movement_mode(MovementMode::Falling, 0, &ark_movement::AnalyticalWorld::default());
     srv.sync_nearby_world_actors(&world, &gp);
     srv.udp.net.replicate_actor_for_client(2, guid, 4.).unwrap();
     assert_eq!(sent(&srv, 2, id, "ReplicatedMovementMode"), PropValue::Byte(2));

@@ -82,7 +82,9 @@ impl MountedMoveState {
         config.max_walk_speed_prone = config.max_walk_speed;
         let mut movement = CharacterMovement::new(location, CapsuleShape::default(), config);
         movement.rotation = rotation;
-        movement.set_movement_mode(if is_flyer { MovementMode::Flying } else { MovementMode::Walking }, 0);
+        if is_flyer {
+            movement.set_movement_mode(MovementMode::Flying, 0, &ark_movement::AnalyticalWorld::default());
+        }
         Self {
             movement,
             prediction: ServerPredictionData::default(),
@@ -223,7 +225,11 @@ impl GameplayWorld {
         player.movement.location = loc;
         player.movement.rotation = rot;
         player.movement.velocity = state.movement.velocity;
-        player.movement.set_movement_mode(state.movement.movement_mode, state.movement.custom_movement_mode);
+        player.movement.set_movement_mode(
+            state.movement.movement_mode,
+            state.movement.custom_movement_mode,
+            physics,
+        );
         let _ = world.objects_mut().set_location(
             player.world_pawn_id,
             [loc.x, loc.y, loc.z, rot.pitch, rot.yaw, rot.roll],

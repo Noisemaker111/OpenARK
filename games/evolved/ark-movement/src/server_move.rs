@@ -793,7 +793,7 @@ impl CharacterMovement {
             {
                 self.location = client_loc;
                 let (cmode, ccustom) = MovementMode::unpack_network(client_movement_mode);
-                self.set_movement_mode(cmode, ccustom);
+                self.set_movement_mode(cmode, ccustom, world);
             }
             let adj = ClientAdjustment::AckGoodMove { timestamp: client_timestamp };
             server_data.pending_adjustment = Some(adj);

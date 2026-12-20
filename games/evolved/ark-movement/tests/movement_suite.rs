@@ -692,7 +692,7 @@ fn water_entry_swimming_buoyancy_and_exit() {
     assert!((wader.find_water_line(wet, dry, &world).z + 51.7).abs() < 0.001);
     wader.location = dry;
     assert!((wader.find_water_line(wet, dry, &world).z + 51.5).abs() < 0.001);
-    cm.set_movement_mode(MovementMode::Falling, 0);
+    cm.set_movement_mode(MovementMode::Falling, 0, &world);
 
     let mut entered = false;
     for _ in 0..60 {
@@ -740,7 +740,7 @@ fn water_entry_swimming_buoyancy_and_exit() {
     aquatic_cfg.prevent_exiting_water = true;
     aquatic_cfg.prevent_water_surface_hopping = false;
     let mut mega = CharacterMovement::new(Vec3::new(0.0, 0.0, -20.0), capsule, aquatic_cfg);
-    mega.set_movement_mode(MovementMode::Swimming, 0);
+    mega.set_movement_mode(MovementMode::Swimming, 0, &world);
     for _ in 0..40 {
         mega.prepare_input_acceleration(Vec3::new(0.0, 0.0, 2048.0));
         mega.perform_movement(1.0 / 30.0, &world);
@@ -757,7 +757,7 @@ fn flying_and_wild_dino_nav_walking() {
 
     // Flying mode: accelerates in 3D, stops immediately under CheatFlying with zero accel.
     let mut fly = CharacterMovement::new(Vec3::new(0.0, 0.0, 500.0), capsule, MovementConfig::default());
-    fly.set_movement_mode(MovementMode::Flying, 0);
+    fly.set_movement_mode(MovementMode::Flying, 0, &world);
     for _ in 0..20 {
         fly.prepare_input_acceleration(Vec3::new(1200.0, 0.0, 1200.0));
         fly.perform_movement(1.0 / 30.0, &world);
@@ -775,7 +775,7 @@ fn flying_and_wild_dino_nav_walking() {
         capsule,
         MovementConfig::default(),
     );
-    dino.set_movement_mode(MovementMode::NavWalking, 0);
+    dino.set_movement_mode(MovementMode::NavWalking, 0, &world);
     for _ in 0..30 {
         dino.request_direct_move(Vec3::new(400.0, 0.0, 0.0), false);
         dino.perform_movement(1.0 / 30.0, &world);
@@ -1090,6 +1090,7 @@ fn calc_velocity_brakes_against_max_input_speed_and_falling_lateral_clamps_to_ai
 
 #[test]
 fn add_impulse_and_apply_accumulated_forces_match_ark_rules() {
+    let world = AnalyticalWorld::default();
     let mut cfg = MovementConfig::default();
     cfg.max_impulse_velocity_z = 500.0;
     cfg.max_impulse_velocity_magnitude = 600.0;
@@ -1112,15 +1113,15 @@ fn add_impulse_and_apply_accumulated_forces_match_ark_rules() {
     assert_eq!(cm.pending_impulse_to_apply, Vec3::ZERO);
 
     // Flying + velocity_change bypasses Z/magnitude/min clamping.
-    cm.set_movement_mode(MovementMode::Flying, 0);
+    cm.set_movement_mode(MovementMode::Flying, 0, &world);
     cm.velocity = Vec3::ZERO;
     cm.add_impulse(Vec3::new(0.0, 0.0, 15.0), true);
     assert_eq!(cm.pending_impulse_to_apply, Vec3::new(0.0, 0.0, 15.0));
 
     // ApplyAccumulatedForces transitions unconditionally from Walking to Falling on any non-zero Z impulse.
-    cm.set_movement_mode(MovementMode::Walking, 0);
+    cm.set_movement_mode(MovementMode::Walking, 0, &world);
     cm.pending_impulse_to_apply = Vec3::new(0.0, 0.0, 1.0); // tiny Z < gravity*dt!
-    cm.apply_accumulated_forces(1.0 / 30.0);
+    cm.apply_accumulated_forces(1.0 / 30.0, &world);
     assert_eq!(cm.movement_mode, MovementMode::Falling);
     assert_eq!(cm.velocity.z, 1.0);
 
@@ -1216,7 +1217,7 @@ fn ladder_and_climbing_custom_movement_modes() {
 
     // 1. Ladder mode (`CUSTOM_MOVE_LADDER = 0`): forward input climbs +Z, XY velocity forced 0.
     let mut climber = CharacterMovement::new(Vec3::new(0.0, 0.0, 200.0), capsule, MovementConfig::default());
-    climber.set_movement_mode(MovementMode::Custom, CUSTOM_MOVE_LADDER);
+    climber.set_movement_mode(MovementMode::Custom, CUSTOM_MOVE_LADDER, &world);
     assert!(climber.is_using_ladder_physics());
     let start_z = climber.location.z;
     for _ in 0..20 {
@@ -1228,7 +1229,7 @@ fn ladder_and_climbing_custom_movement_modes() {
     assert_eq!(climber.velocity.y, 0.0);
 
     // 2. Climbing pick mode (`CUSTOM_MOVE_CLIMBING = 1`): moves to climbing_target_position/rotation.
-    climber.set_movement_mode(MovementMode::Custom, CUSTOM_MOVE_CLIMBING);
+    climber.set_movement_mode(MovementMode::Custom, CUSTOM_MOVE_CLIMBING, &world);
     let target_pos = Vec3::new(25.0, 10.0, 320.0);
     let target_rot = Rotator::new(15.0, 90.0, 0.0);
     climber.set_climbing_target(target_pos, target_rot);
@@ -1320,7 +1321,7 @@ fn water_walking_water_base_only_and_check_water_jump() {
     // 2. `CheckWaterJump` detects a low shoreline ledge and `DoWaterJump` launches cleanly.
     world.add_aabb(Vec3::new(45.0, -100.0, -200.0), Vec3::new(200.0, 100.0, 20.0));
     let mut swimmer = CharacterMovement::new(Vec3::new(0.0, 0.0, -10.0), capsule, MovementConfig::default());
-    swimmer.set_movement_mode(MovementMode::Swimming, 0);
+    swimmer.set_movement_mode(MovementMode::Swimming, 0, &world);
     assert!(swimmer.check_water_jump(Vec3::FORWARD, &world).is_some());
     for (pitch, should_jump) in [(11.25, false), (30., true), (350., false)] {
         let mut crossing = swimmer.clone();
@@ -1334,7 +1335,7 @@ fn water_walking_water_base_only_and_check_water_jump() {
         assert_eq!(crossing.velocity.z > 400., should_jump, "pitch {pitch}");
     }
     swimmer.velocity = Vec3::new(150.0, 50.0, 10.0);
-    swimmer.do_water_jump(true);
+    swimmer.do_water_jump(true, &world);
     assert_eq!(swimmer.movement_mode, MovementMode::Falling);
     assert_eq!(swimmer.velocity.x, 0.0);
     assert_eq!(swimmer.velocity.y, 0.0);
@@ -1559,7 +1560,7 @@ fn slip_off_ledges_start_swimming_plunge_boost_and_update_delay_bounds() {
     let mut water_world = AnalyticalWorld::flat_floor(-1000.0);
     water_world.add_water(Vec3::new(-500.0, -500.0, -1000.0), Vec3::new(500.0, 500.0, 0.0), 0.3);
     let mut diver = CharacterMovement::new(Vec3::new(0.0, 0.0, -20.0), capsule, MovementConfig::default());
-    diver.set_movement_mode(MovementMode::Falling, 0);
+    diver.set_movement_mode(MovementMode::Falling, 0, &water_world);
     diver.velocity = Vec3::new(100.0, 0.0, -50.0);
     diver.start_swimming(Vec3::new(0.0, 0.0, -20.0), diver.velocity, 0.0, 0.0, 0, &water_world);
     assert_eq!(diver.movement_mode, MovementMode::Swimming);

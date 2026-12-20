@@ -36,6 +36,12 @@ pub struct CharacterMovement {
     pub custom_movement_mode: u8,
     pub current_floor: FindFloorResult,
     pub movement_base: Option<BaseId>,
+    pub crouch_maintains_base_location: bool,
+    pub prevent_physics_mode_change: bool,
+    /// Network role of the character owner. Standalone server pawns are authoritative.
+    pub owner_net_role: u8,
+    /// Actor creation time in the world clock, when available.
+    pub owner_creation_time: Option<f64>,
 
     pub is_crouching: bool,
     pub is_prone: bool,
@@ -100,6 +106,10 @@ impl Default for CharacterMovement {
             custom_movement_mode: 0,
             current_floor: FindFloorResult::default(),
             movement_base: None,
+            crouch_maintains_base_location: true,
+            prevent_physics_mode_change: false,
+            owner_net_role: 3,
+            owner_creation_time: None,
             is_crouching: false,
             is_prone: false,
             wants_to_crouch: false,
@@ -191,41 +201,56 @@ impl CharacterMovement {
         self.climbing_target_rotation = rotation;
     }
 
-    /// Exact `UCharacterMovementComponent::SetMovementMode` (`0x024b3f10`).
-    pub fn set_movement_mode(&mut self, new_mode: MovementMode, new_custom_mode: u8) {
-        if self.movement_mode == new_mode
-            && (new_mode != MovementMode::Custom || self.custom_movement_mode == new_custom_mode)
-        {
-            return;
-        }
-        let prev_mode = self.movement_mode;
-        self.movement_mode = new_mode;
-        self.custom_movement_mode = if new_mode == MovementMode::Custom {
+    /// UCharacterMovementComponent::SetMovementMode (0x1424b3f10).
+    pub fn set_movement_mode<Q: CollisionQuery>(
+        &mut self,
+        new_mode: MovementMode,
+        new_custom_mode: u8,
+        world: &Q,
+    ) {
+        let new_custom_mode = if new_mode == MovementMode::Custom {
             new_custom_mode
         } else {
             0
         };
-
-        // `OnMovementModeChanged` (`0x024b4030`):
-        if new_mode == MovementMode::Walking || new_mode == MovementMode::NavWalking {
-            self.velocity.z = 0.0;
-        } else {
-            self.current_floor.clear();
-            self.movement_base = None;
-            if new_mode == MovementMode::None {
-                self.velocity = Vec3::ZERO;
-                self.acceleration = Vec3::ZERO;
-            }
+        if (self.config.cheat_flying && new_mode == MovementMode::Swimming)
+            || (self.movement_mode == new_mode
+                && (new_mode != MovementMode::Custom || self.custom_movement_mode == new_custom_mode))
+            || (self.prevent_physics_mode_change && new_mode == MovementMode::Falling)
+        {
+            return;
         }
-        let _ = prev_mode;
+
+        self.movement_mode = new_mode;
+        self.custom_movement_mode = new_custom_mode;
+        if self.has_valid_movement_data() {
+            self.on_movement_mode_changed(world);
+        }
+    }
+
+    /// Standalone representation of the data checked by HasValidData (0x1424b3090).
+    pub(crate) fn has_valid_movement_data(&mut self) -> bool {
+        if !self.velocity.is_finite() {
+            self.velocity = Vec3::ZERO;
+            return false;
+        }
+        self.location.is_finite()
+            && self.rotation.pitch.is_finite()
+            && self.rotation.yaw.is_finite()
+            && self.rotation.roll.is_finite()
+    }
+
+    /// UCharacterMovementComponent::SetBase (0x1424b7e40).
+    pub(crate) fn set_base(&mut self, base: Option<BaseId>) {
+        self.movement_base = base;
     }
 
     /// Exact `UCharacterMovementComponent::DoJump` (`0x1424b35c0`) +
     /// `UShooterCharacterMovement::GetJumpZVelocity` (`0x140bb85b0`).
-    pub fn do_jump(&mut self) -> bool {
+    pub fn do_jump<Q: CollisionQuery>(&mut self, world: &Q) -> bool {
         if self.movement_mode.is_moving_on_ground() {
             self.velocity.z = self.get_jump_z_velocity();
-            self.set_movement_mode(MovementMode::Falling, 0);
+            self.set_movement_mode(MovementMode::Falling, 0, world);
             true
         } else {
             false
@@ -236,11 +261,11 @@ impl CharacterMovement {
     ///
     /// Zeroes horizontal velocity, sets `velocity.z = OutofWaterZ * (1.5 if high_jump else 1.0)`,
     /// and transitions into `Falling`.
-    pub fn do_water_jump(&mut self, high_jump: bool) {
+    pub fn do_water_jump<Q: CollisionQuery>(&mut self, high_jump: bool, world: &Q) {
         self.velocity.x = 0.0;
         self.velocity.y = 0.0;
         self.velocity.z = self.config.out_of_water_z * if high_jump { 1.5 } else { 1.0 };
-        self.set_movement_mode(MovementMode::Falling, 0);
+        self.set_movement_mode(MovementMode::Falling, 0, world);
     }
 
     /// Exact `UCharacterMovementComponent::Launch` (`0x024b3810`).
@@ -249,11 +274,11 @@ impl CharacterMovement {
     }
 
     /// Exact `UCharacterMovementComponent::HandlePendingLaunch` (`0x024b3840`).
-    pub fn handle_pending_launch(&mut self) -> bool {
+    pub fn handle_pending_launch<Q: CollisionQuery>(&mut self, world: &Q) -> bool {
         if !self.pending_launch_velocity.is_zero() {
             self.velocity = self.pending_launch_velocity;
             self.pending_launch_velocity = Vec3::ZERO;
-            self.set_movement_mode(MovementMode::Falling, 0);
+            self.set_movement_mode(MovementMode::Falling, 0, world);
             return true;
         }
         false
@@ -334,11 +359,11 @@ impl CharacterMovement {
     ///
     /// Transitions unconditionally to `Falling` when grounded and any non-zero vertical force or
     /// impulse is queued.
-    pub fn apply_accumulated_forces(&mut self, delta_seconds: f32) {
+    pub fn apply_accumulated_forces<Q: CollisionQuery>(&mut self, delta_seconds: f32, world: &Q) {
         if (self.pending_impulse_to_apply.z != 0.0 || self.pending_force_to_apply.z != 0.0)
             && self.movement_mode.is_moving_on_ground()
         {
-            self.set_movement_mode(MovementMode::Falling, 0);
+            self.set_movement_mode(MovementMode::Falling, 0, world);
         }
         self.velocity = (self.pending_force_to_apply * delta_seconds
             + self.pending_impulse_to_apply)
@@ -481,12 +506,12 @@ impl CharacterMovement {
 
         // Process jump input before physics.
         if self.pressed_jump {
-            self.do_jump();
+            self.do_jump(world);
         }
 
         // Apply forces & pending launch.
-        self.apply_accumulated_forces(delta_seconds);
-        let _ = self.handle_pending_launch();
+        self.apply_accumulated_forces(delta_seconds, world);
+        let _ = self.handle_pending_launch(world);
 
         // Dispatch physics mode.
         self.start_new_physics(delta_seconds, 0, world);

@@ -703,7 +703,7 @@ impl CharacterMovement {
                 old_floor_normal: old_floor.hit_result.impact_normal,
                 location: self.location,
             });
-            self.set_movement_mode(MovementMode::Falling, 0);
+            self.set_movement_mode(MovementMode::Falling, 0, world);
         }
         self.start_new_physics(rem, iterations, world);
     }
@@ -1023,41 +1023,59 @@ impl CharacterMovement {
         hit
     }
 
-    /// The walking branch of `UCharacterMovementComponent::OnMovementModeChanged` (`0x1424b4030`):
-    /// find the new floor without reusing any landing hit, adjust to it and take it as the base.
-    /// Callers that put a pawn into walking (landing, spawn) run this right after the mode change.
-    pub fn on_enter_walking<Q: CollisionQuery>(&mut self, world: &Q) {
-        // OnMovementModeChanged (0x1424b4030) finds the new walking floor
-        // without using the landing hit as a downward sweep.
-        find_floor(
-            self.location,
+    /// UCharacterMovementComponent::OnMovementModeChanged (0x1424b4030).
+    pub(crate) fn on_movement_mode_changed<Q: CollisionQuery>(&mut self, world: &Q) {
+        if self.movement_mode == MovementMode::Walking {
+            self.crouch_maintains_base_location = true;
+            self.velocity.z = 0.0;
+            // The comparison at 0x1424b40de reads CharacterOwner->Role (+0x130).
+            // It does not read the previous movement mode held in r15.
+            if self.owner_creation_time.is_none_or(|created| created < self.world_time_secs)
+                && (self.owner_net_role > 1 || !self.velocity.is_zero())
+            {
+                if self.owner_net_role == 1 {
+                    self.prevent_physics_mode_change = true;
+                }
+                find_floor(
+                    self.location,
+                    &mut self.current_floor,
+                    false,
+                    None,
+                    self.capsule,
+                    self.movement_mode,
+                    &self.config,
+                    world,
+                );
+                self.adjust_current_floor_height(world);
+                self.set_base(self.current_floor.hit_result.base_id);
+                self.prevent_physics_mode_change = false;
+            }
+        } else {
+            self.current_floor.clear();
+            self.crouch_maintains_base_location = false;
+            if self.movement_mode == MovementMode::Falling {
+                if let Some(base) = self.movement_base {
+                    self.velocity += world.imparted_movement_base_velocity(base);
+                }
+            }
+            self.set_base(None);
+            if self.movement_mode == MovementMode::None {
+                self.velocity = Vec3::ZERO;
+                self.acceleration = Vec3::ZERO;
+            }
+        }
+    }
+
+    fn adjust_current_floor_height<Q: CollisionQuery>(&mut self, world: &Q) {
+        self.just_teleported |= adjust_floor_height(
+            &mut self.location,
             &mut self.current_floor,
-            false,
-            None,
             self.capsule,
-            self.movement_mode,
             &self.config,
+            self.bad_floor_penetration_count,
+            &mut self.events,
             world,
         );
-        if self.current_floor.is_walkable_floor() {
-            self.bad_floor_penetration_count = 0;
-            self.movement_base = self.current_floor.hit_result.base_id;
-            let mut f = self.current_floor;
-            let teleported = adjust_floor_height(
-                &mut self.location,
-                &mut f,
-                self.capsule,
-                &self.config,
-                self.bad_floor_penetration_count,
-                &mut self.events,
-                world,
-            );
-            if teleported {
-                self.just_teleported = true;
-            }
-            self.current_floor = f;
-        }
-        maintain_horizontal_ground_velocity(&mut self.velocity, &self.config);
     }
 
     /// Exact UE 4.5 `UCharacterMovementComponent::ProcessLanded` (`0x1424cd090`).
@@ -1082,13 +1100,9 @@ impl CharacterMovement {
 
         // SetPostLandedPhysics (`0x1424cd160`).
         if self.check_enter_water(world) {
-            self.set_movement_mode(self.config.default_water_movement_mode, 0);
+            self.set_movement_mode(self.config.default_water_movement_mode, 0, world);
         } else {
-            self.set_movement_mode(MovementMode::Walking, 0);
-        }
-
-        if self.movement_mode.is_moving_on_ground() {
-            self.on_enter_walking(world);
+            self.set_movement_mode(MovementMode::Walking, 0, world);
         }
 
         self.start_new_physics(remaining_time, iterations, world);
@@ -1139,13 +1153,13 @@ impl CharacterMovement {
                 self.events.push(MovementEvent::EnteredWater {
                     surface_z: water.surface_z,
                 });
-                self.set_movement_mode(swim_mode, 0);
+                self.set_movement_mode(swim_mode, 0, world);
             }
         } else if self.movement_mode == swim_mode {
             self.events.push(MovementEvent::ExitedWater {
                 surface_z: water.surface_z,
             });
-            self.set_movement_mode(MovementMode::Falling, 0);
+            self.set_movement_mode(MovementMode::Falling, 0, world);
         }
     }
 
@@ -1200,7 +1214,7 @@ impl CharacterMovement {
         self.last_swim_time = self.world_time_secs;
         if self.movement_mode != MovementMode::Swimming {
             self.events.push(MovementEvent::EnteredWater { surface_z });
-            self.set_movement_mode(MovementMode::Swimming, 0);
+            self.set_movement_mode(MovementMode::Swimming, 0, world);
         }
         if remaining_time >= MIN_TICK_TIME {
             self.start_new_physics(remaining_time, iterations, world);
@@ -1434,7 +1448,7 @@ impl CharacterMovement {
                     if let Some(water) = step_water {
                         // PhysicsVolumeChanged switches modes during the outbound move.
                         self.events.push(MovementEvent::ExitedWater { surface_z: water.surface_z });
-                        self.set_movement_mode(MovementMode::Falling, 0);
+                        self.set_movement_mode(MovementMode::Falling, 0, world);
                         let view = self.rotation.forward_vector();
                         if self.acceleration.z > 0.0
                             && self.velocity.z > 0.0
@@ -1540,7 +1554,7 @@ impl CharacterMovement {
                 self.events.push(MovementEvent::ExitedWater {
                     surface_z: step_water.or(water_info).map_or(self.location.z, |water| water.surface_z),
                 });
-                self.set_movement_mode(MovementMode::Falling, 0);
+                self.set_movement_mode(MovementMode::Falling, 0, world);
                 self.start_new_physics(air_time, iterations, world);
                 return;
             }
@@ -1957,7 +1971,7 @@ impl CharacterMovement {
                 }
             } else {
                 // Lost navmesh: fall back to standard Walking / Falling.
-                self.set_movement_mode(MovementMode::Walking, 0);
+                self.set_movement_mode(MovementMode::Walking, 0, world);
                 let mut floor = FindFloorResult::default();
                 find_floor(
                     self.location,
@@ -1971,7 +1985,7 @@ impl CharacterMovement {
                 );
                 self.current_floor = floor;
                 if !self.current_floor.is_walkable_floor() {
-                    self.set_movement_mode(MovementMode::Falling, 0);
+                    self.set_movement_mode(MovementMode::Falling, 0, world);
                 }
                 self.start_new_physics(remaining_time + time_tick, iterations, world);
                 return;

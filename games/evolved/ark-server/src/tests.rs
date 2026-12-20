@@ -126,7 +126,7 @@ fn physics_bridge_drives_character_movement_and_server_move() {
         capsule,
         MovementConfig::default(),
     );
-    cm.set_movement_mode(MovementMode::Walking, 0);
+    cm.set_movement_mode(MovementMode::Walking, 0, &physics);
 
     let mut pred = ServerPredictionData::default();
     let net_cfg = NetworkConfig::default();
