@@ -78,7 +78,8 @@ pub fn resolve_penetration<Q: CollisionQuery>(
     let mut adjustment = adjustment;
     // Stock compares character root positions. The reported movement-base location
     // supplies the hit capsule center when the collision backend exposes it.
-    if config.is_dino && hit.actor_kind == HitActorKind::Character
+    // Owner and hit-actor slot +0x878 both return true for survivors and dinos.
+    if hit.actor_kind == HitActorKind::Character
         && let Some(other) = hit.base_id.and_then(|id| world.base_transform(id))
     {
         let separation = *location - other.location;
@@ -90,6 +91,7 @@ pub fn resolve_penetration<Q: CollisionQuery>(
     }
 
     if config.is_awake_wild_dino
+        && !config.dino_has_rider
         && bad_floor_penetration_count > BAD_FLOOR_PENETRATION_LIMIT
         && !matches!(hit.actor_kind, HitActorKind::Character | HitActorKind::Structure)
     {
@@ -103,14 +105,16 @@ pub fn resolve_penetration<Q: CollisionQuery>(
     if adjustment.size_squared_2d() < SMALL_NUMBER {
         adjustment.x += 0.8;
     }
-    if adjustment.is_zero() {
+    if adjustment.is_zero() || !config.has_updated_component {
         return false;
     }
 
     // GetCollisionShape(0.1) inflates both the radius and half height.
     let inflated = CapsuleShape::new(capsule.radius + 0.1, capsule.half_height + 0.1);
     let adjusted_start = hit.trace_start + adjustment;
-    if (!config.use_additional_line_penetration_checks
+    let check_line = config.use_additional_line_penetration_checks
+        || (config.is_dino && config.dino_has_rider);
+    if (!check_line
         || !world.penetration_line_trace(hit.trace_start, adjusted_start).is_some_and(|hit| hit.blocking_hit))
         && !world.overlap_capsule(adjusted_start, inflated)
     {

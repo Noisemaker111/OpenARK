@@ -69,6 +69,8 @@ impl MountedMoveState {
         mode: MovementMode,
         is_flyer: bool,
     ) -> Self {
+        // ResolvePenetrationImpl's rider gates read these on the ridden dino.
+        let config = MovementConfig { is_dino: true, dino_has_rider: true, ..config };
         let mut movement = CharacterMovement::new(location, capsule, config);
         movement.rotation = rotation;
         movement.set_movement_mode(mode, 0);
