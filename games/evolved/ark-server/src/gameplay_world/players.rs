@@ -437,21 +437,6 @@ impl GameplayWorld {
             )
         });
 
-        // Preserve the survivor defaults for boots without cooked content.
-        let mut move_cfg = MovementConfig {
-            max_walk_speed: SURVIVOR_WALK_SPEED,
-            max_walk_speed_crouched: 200.0,
-            max_walk_speed_prone: 75.0,
-            // CalcVelocity gates the cooked backwards cap on this flag.
-            reduce_backwards_movement: true,
-            water_submerged_depth_threshold: 0.8,
-            backwards_max_speed_multiplier: 0.65,
-            max_step_height: 70.0,
-            jump_z_velocity: 500.0,
-            walkable_floor_z: 0.64278764,
-            ..MovementConfig::default()
-        };
-        let mut capsule = CapsuleShape { radius: 45.0, half_height: 86.0 };
         let class = world.objects().class_of(pawn_id).map(|name| world.names().resolve(name));
         let vpath = match class.as_deref() {
             Some("PlayerPawnTest_Male_C") => Some("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male"),
@@ -459,9 +444,11 @@ impl GameplayWorld {
             Some("PlayerPawnTest_C") => Some("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest"),
             _ => None,
         };
-        let running_speed_modifier = class.as_deref().and_then(|class| {
-            self.cdos.apply_pawn_movement(class, vpath, &mut move_cfg, &mut capsule)
-        }).unwrap_or(SURVIVOR_RUNNING_MODIFIER);
+        let PawnMovementDefaults { config: move_cfg, capsule, running_speed_modifier } = self.cdos.spawn_pawn_movement(
+            class.as_deref().unwrap_or("ShooterCharacter"),
+            vpath,
+            NativePawnClass::ShooterCharacter,
+        );
         let mut movement = CharacterMovement::new(
             MoveVec3::new(eff_pos[0], eff_pos[1], eff_pos[2]), capsule, move_cfg,
         );

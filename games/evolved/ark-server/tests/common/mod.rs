@@ -71,3 +71,56 @@ pub fn set_str(world: &mut World, id: ObjectId, name: &str, value: &str) {
     wr.string(&ue_archive::ArkStr::new(value));
     set_prop(world, id, name, "StrProperty", 0, Tag::None, wr.into_vec());
 }
+
+/// Values the cooked survivor chain serializes, copied from `PlayerPawnTest`,
+/// `PlayerPawnTest_Child`, `PlayerPawnTest_Male` and `PlayerPawnTest_Female`
+/// (`openark pkg show`). `survivor_fixture_matches_cooked_packages` in
+/// `world_cdo_ground_truth.rs` checks them against the packages when content is present.
+pub fn survivor_content_fixture() -> Vec<(&'static str, ark_server::cdo_compiler::CompiledPackageFacts)> {
+    use ark_server::cdo_compiler::CompiledPackageFacts;
+    use ark_server::world_cdo::{PawnMovementOverrides, WorldPackageFacts};
+    let package = |parent: &str, pawn_movement: PawnMovementOverrides| CompiledPackageFacts {
+        parent_stem: Some(parent.to_string()),
+        world: WorldPackageFacts { pawn_movement, ..WorldPackageFacts::default() },
+        ..CompiledPackageFacts::default()
+    };
+    let base = PawnMovementOverrides {
+        capsule_radius: Some(45.0),
+        capsule_half_height: Some(86.0),
+        running_speed_modifier: Some(1.81),
+        max_step_height: Some(70.0),
+        jump_z_velocity: Some(500.0),
+        jump_off_jump_z_factor: Some(0.6),
+        walkable_floor_z: Some(0.7771459),
+        max_walk_speed: Some(492.8),
+        max_walk_speed_crouched: Some(200.0),
+        max_walk_speed_prone: Some(75.0),
+        max_custom_movement_speed: Some(440.0),
+        max_fly_speed: Some(375.0),
+        prone_half_height: Some(15.0),
+        reduce_backwards_movement: Some(true),
+        backwards_max_speed_multiplier: Some(0.65),
+        water_submerged_depth_threshold: Some(0.8),
+        max_drag_movement_speed: Some(400.0),
+        ..PawnMovementOverrides::default()
+    };
+    let male = PawnMovementOverrides { walkable_floor_z: Some(0.64278764), ..PawnMovementOverrides::default() };
+    let female = PawnMovementOverrides {
+        walkable_floor_z: Some(0.64278764),
+        jump_off_jump_z_factor: Some(0.78),
+        ..PawnMovementOverrides::default()
+    };
+    vec![
+        ("playerpawntest", package("shootercharacter", base)),
+        ("playerpawntest_child", package("playerpawntest", PawnMovementOverrides::default())),
+        ("playerpawntest_male", package("playerpawntest_child", male)),
+        ("playerpawntest_female", package("playerpawntest_child", female)),
+    ]
+}
+
+/// Registers [`survivor_content_fixture`] on a registry booted without cooked content.
+pub fn install_survivor_content_fixture(cdos: &mut ark_server::cdo_compiler::CdoRegistry) {
+    for (stem, facts) in survivor_content_fixture() {
+        cdos.insert_package_fixture(stem, facts);
+    }
+}

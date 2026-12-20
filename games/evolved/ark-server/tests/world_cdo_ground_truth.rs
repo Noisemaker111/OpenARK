@@ -18,6 +18,8 @@ use ark_server::world_cdo::{
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+mod common;
+
 fn item_reader(
     table: HashMap<&str, PackageFacts>,
 ) -> impl FnMut(&str, Option<&str>) -> Option<PackageFacts> {
@@ -322,5 +324,28 @@ fn real_cooked_content_resolves_when_present() {
         assert_eq!(facts.taming_multipliers[8], Some(0.4), "generic melee taming multiplier");
         assert_eq!(facts.can_level_up_value[0], Some(true), "generic health levelable");
         assert_eq!(facts.can_level_up_value[9], Some(true), "generic speed levelable (flyer child clears it)");
+    }
+}
+
+/// The survivor fixture contentless tests install must equal what the cooked
+/// `PlayerPawnTest*` packages resolve to; skips when no content tree is present.
+#[test]
+fn survivor_fixture_matches_cooked_packages() {
+    let content = std::env::var("OPENARK_CONTENT_DIR")
+        .or_else(|_| std::env::var("ARK_CONTENT_DIR"))
+        .ok()
+        .map(PathBuf::from)
+        .filter(|c| c.join("PrimalEarth/CoreBlueprints/PlayerPawnTest.uasset").is_file());
+    let Some(content) = content else {
+        return;
+    };
+    let mut cooked = ark_server::cdo_compiler::CdoRegistry::new();
+    cooked.set_roots(vec![content], Vec::new());
+    let mut fixture = ark_server::cdo_compiler::CdoRegistry::new();
+    common::install_survivor_content_fixture(&mut fixture);
+    for class in ["PlayerPawnTest_Male", "PlayerPawnTest_Female"] {
+        let vpath = format!("/Game/PrimalEarth/CoreBlueprints/{class}");
+        let from_disk = cooked.resolve_pawn_movement(class, Some(&vpath)).expect("cooked survivor chain");
+        assert_eq!(fixture.resolve_pawn_movement(class, None).unwrap(), from_disk, "{class}");
     }
 }

@@ -99,63 +99,196 @@ pub struct WorldPackageFacts {
     pub harvest_from_subobject: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct PawnMovementOverrides {
-    pub water_submerged_depth_threshold: Option<f32>,
-    pub running_speed_modifier: Option<f32>,
-    capsule_radius: Option<f32>,
-    capsule_half_height: Option<f32>,
-    max_walk_speed: Option<f32>,
-    max_walk_speed_crouched: Option<f32>,
-    max_walk_speed_prone: Option<f32>,
-    max_swim_speed: Option<f32>,
-    max_fly_speed: Option<f32>,
-    max_custom_movement_speed: Option<f32>,
-    max_step_height: Option<f32>,
-    jump_z_velocity: Option<f32>,
-    jump_off_jump_z_factor: Option<f32>,
-    prone_half_height: Option<f32>,
-    walkable_floor_z: Option<f32>,
-    reduce_backwards_movement: Option<bool>,
-    backwards_max_speed_multiplier: Option<f32>,
+/// A serialized property type the cooked movement overlay reads.
+trait CookedMovementProp: Sized {
+    fn read(pkg: &Package, props: &Props, name: &str) -> Option<Self>;
 }
 
-impl PawnMovementOverrides {
-    fn read_movement_component(&mut self, pkg: &Package, props: &Props) {
-        let float = |name| find_prop(pkg, props, name).and_then(prop_f32);
-        self.max_walk_speed = float("MaxWalkSpeed");
-        self.max_walk_speed_crouched = float("MaxWalkSpeedCrouched");
-        self.max_walk_speed_prone = float("MaxWalkSpeedProne");
-        self.max_swim_speed = float("MaxSwimSpeed");
-        self.max_fly_speed = float("MaxFlySpeed");
-        self.max_custom_movement_speed = float("MaxCustomMovementSpeed");
-        self.max_step_height = float("MaxStepHeight");
-        self.jump_z_velocity = float("JumpZVelocity");
-        self.jump_off_jump_z_factor = float("JumpOffJumpZFactor");
-        self.prone_half_height = float("ProneHalfHeight");
-        self.walkable_floor_z = float("WalkableFloorZ");
-        self.reduce_backwards_movement = find_prop(pkg, props, "bReduceBackwardsMovement").and_then(prop_bool);
-        self.backwards_max_speed_multiplier = float("BackwardsMaxSpeedMultiplier");
+impl CookedMovementProp for f32 {
+    fn read(pkg: &Package, props: &Props, name: &str) -> Option<Self> {
+        find_prop(pkg, props, name).and_then(prop_f32)
     }
+}
 
-    pub(crate) fn apply(&self, config: &mut MovementConfig, capsule: &mut CapsuleShape) {
-        macro_rules! apply_config {
-            ($($field:ident),+ $(,)?) => {
+impl CookedMovementProp for i32 {
+    fn read(pkg: &Package, props: &Props, name: &str) -> Option<Self> {
+        find_prop(pkg, props, name).and_then(prop_i32)
+    }
+}
+
+impl CookedMovementProp for bool {
+    fn read(pkg: &Package, props: &Props, name: &str) -> Option<Self> {
+        find_prop(pkg, props, name).and_then(prop_bool)
+    }
+}
+
+impl CookedMovementProp for ark_movement::math::Rotator {
+    /// `FRotator` is an immutable struct: `Pitch`, `Yaw`, `Roll` as three floats.
+    fn read(pkg: &Package, props: &Props, name: &str) -> Option<Self> {
+        let ark_package::props::Value::Binary(bytes) = &find_prop(pkg, props, name)?.value else {
+            return None;
+        };
+        let float = |i: usize| Some(f32::from_le_bytes(bytes.get(i * 4..i * 4 + 4)?.try_into().ok()?));
+        Some(Self::new(float(0)?, float(1)?, float(2)?))
+    }
+}
+
+impl CookedMovementProp for MovementMode {
+    /// `TEnumAsByte<EMovementMode>`: the enumerator name, or the raw byte.
+    fn read(pkg: &Package, props: &Props, name: &str) -> Option<Self> {
+        use ark_package::props::Value;
+        let index = match find_prop(pkg, props, name)?.value {
+            Value::Enum(n) | Value::Name(n) => {
+                ["MOVE_None", "MOVE_Walking", "MOVE_Falling", "MOVE_Swimming", "MOVE_Flying", "MOVE_Custom"]
+                    .iter()
+                    .position(|e| *e == pkg.name(n))?
+            }
+            Value::Byte(b) => usize::from(b),
+            _ => return None,
+        };
+        [
+            MovementMode::None,
+            MovementMode::Walking,
+            MovementMode::Falling,
+            MovementMode::Swimming,
+            MovementMode::Flying,
+            MovementMode::Custom,
+        ]
+        .get(index)
+        .copied()
+    }
+}
+
+macro_rules! cooked_movement_overrides {
+    (
+        component { $($field:ident: $ty:ty = $prop:literal),+ $(,)? }
+        actor { $($afield:ident: $aty:ty = $aprop:literal),+ $(,)? }
+    ) => {
+        /// What one cooked pawn package serializes over its parent: the `CharMoveComp`
+        /// subobject's `UCharacterMovementComponent`/`UShooterCharacterMovement` UPROPERTYs,
+        /// the `CollisionCylinder` capsule size, and the actor CDO's movement UPROPERTYs.
+        /// `None` means the package does not set the property.
+        #[derive(Clone, Debug, Default, PartialEq)]
+        pub struct PawnMovementOverrides {
+            pub capsule_radius: Option<f32>,
+            pub capsule_half_height: Option<f32>,
+            /// `APrimalCharacter::RunningSpeedModifier` on the actor CDO.
+            pub running_speed_modifier: Option<f32>,
+            $(pub $field: Option<$ty>,)+
+            $(pub $afield: Option<$aty>,)+
+        }
+
+        impl PawnMovementOverrides {
+            fn read_movement_component(&mut self, pkg: &Package, props: &Props) {
+                $(self.$field = <$ty as CookedMovementProp>::read(pkg, props, $prop);)+
+            }
+
+            fn read_actor(&mut self, pkg: &Package, props: &Props) {
+                self.running_speed_modifier = f32::read(pkg, props, "RunningSpeedModifier");
+                $(self.$afield = <$aty as CookedMovementProp>::read(pkg, props, $aprop);)+
+            }
+
+            /// Overlays the properties this package sets onto its parent's values.
+            pub(crate) fn apply(&self, config: &mut MovementConfig, capsule: &mut CapsuleShape) {
                 $(if let Some(value) = self.$field { config.$field = value; })+
-            };
+                $(if let Some(value) = self.$afield { config.$afield = value; })+
+                if let Some(radius) = self.capsule_radius {
+                    capsule.radius = radius;
+                }
+                if let Some(half_height) = self.capsule_half_height {
+                    capsule.half_height = half_height;
+                }
+            }
         }
-        apply_config!(
-            water_submerged_depth_threshold, max_walk_speed, max_walk_speed_crouched,
-            max_walk_speed_prone, max_swim_speed, max_fly_speed,
-            max_custom_movement_speed, max_step_height, jump_z_velocity, jump_off_jump_z_factor,
-            prone_half_height, walkable_floor_z, reduce_backwards_movement, backwards_max_speed_multiplier,
-        );
-        if let Some(radius) = self.capsule_radius {
-            capsule.radius = radius;
-        }
-        if let Some(half_height) = self.capsule_half_height {
-            capsule.half_height = half_height;
-        }
+    };
+}
+
+cooked_movement_overrides! {
+    component {
+        gravity_scale: f32 = "GravityScale",
+        max_step_height: f32 = "MaxStepHeight",
+        jump_z_velocity: f32 = "JumpZVelocity",
+        jump_off_jump_z_factor: f32 = "JumpOffJumpZFactor",
+        walkable_floor_z: f32 = "WalkableFloorZ",
+        ground_friction: f32 = "GroundFriction",
+        max_walk_speed: f32 = "MaxWalkSpeed",
+        max_walk_speed_crouched: f32 = "MaxWalkSpeedCrouched",
+        max_walk_speed_prone: f32 = "MaxWalkSpeedProne",
+        max_custom_movement_speed: f32 = "MaxCustomMovementSpeed",
+        max_swim_speed: f32 = "MaxSwimSpeed",
+        max_fly_speed: f32 = "MaxFlySpeed",
+        max_speed_multiplier: f32 = "MaxSpeedMultiplier",
+        max_acceleration: f32 = "MaxAcceleration",
+        braking_deceleration_walking: f32 = "BrakingDecelerationWalking",
+        braking_deceleration_falling: f32 = "BrakingDecelerationFalling",
+        braking_deceleration_swimming: f32 = "BrakingDecelerationSwimming",
+        braking_deceleration_flying: f32 = "BrakingDecelerationFlying",
+        air_control: f32 = "AirControl",
+        air_control_boost_multiplier: f32 = "AirControlBoostMultiplier",
+        air_control_boost_velocity_threshold: f32 = "AirControlBoostVelocityThreshold",
+        falling_lateral_friction: f32 = "FallingLateralFriction",
+        crouched_half_height: f32 = "CrouchedHalfHeight",
+        prone_half_height: f32 = "ProneHalfHeight",
+        buoyancy: f32 = "Buoyancy",
+        perch_radius_threshold: f32 = "PerchRadiusThreshold",
+        perch_additional_height: f32 = "PerchAdditionalHeight",
+        max_out_of_water_step_height: f32 = "MaxOutOfWaterStepHeight",
+        out_of_water_z: f32 = "OutofWaterZ",
+        mass: f32 = "Mass",
+        backwards_max_speed_multiplier: f32 = "BackwardsMaxSpeedMultiplier",
+        backwards_movement_dot_threshold: f32 = "BackwardsMovementDotThreshold",
+        reduce_backwards_movement: bool = "bReduceBackwardsMovement",
+        max_simulation_time_step: f32 = "MaxSimulationTimeStep",
+        max_simulation_iterations: i32 = "MaxSimulationIterations",
+        ledge_check_threshold: f32 = "LedgeCheckThreshold",
+        jump_out_of_water_pitch: f32 = "JumpOutOfWaterPitch",
+        minimum_impulse_to_apply: f32 = "MinimumImpulseToApply",
+        max_impulse_velocity_magnitude: f32 = "MaxImpulseVelocityMagnitude",
+        max_impulse_velocity_z: f32 = "MaxImpulseVelocityZ",
+        default_land_movement_mode: MovementMode = "DefaultLandMovementMode",
+        default_water_movement_mode: MovementMode = "DefaultWaterMovementMode",
+        maintain_horizontal_ground_velocity: bool = "bMaintainHorizontalGroundVelocity",
+        can_walk_off_ledges: bool = "bCanWalkOffLedges",
+        can_walk_off_ledges_when_crouching: bool = "bCanWalkOffLedgesWhenCrouching",
+        always_check_floor: bool = "bAlwaysCheckFloor",
+        use_flat_base_for_floor_checks: bool = "bUseFlatBaseForFloorChecks",
+        force_max_accel: bool = "bForceMaxAccel",
+        requested_move_use_acceleration: bool = "bRequestedMoveUseAcceleration",
+        prevent_exiting_water: bool = "bPreventExitingWater",
+        prevent_entering_water: bool = "bPreventEnteringWater",
+        prevent_water_surface_hopping: bool = "bPreventWaterSurfaceHopping",
+        prevent_water_hopping_plane_offset: f32 = "PreventWaterHoppingPlaneOffset",
+        enable_swimming_outside_of_water: bool = "bEnableSwimmingOutsideOfWater",
+        can_slide: bool = "bCanSlide",
+        prevent_sliding_while_falling: bool = "bPreventSlidingWhileFalling",
+        prevent_adding_impulse: bool = "bPreventAddingImpulse",
+        allow_impact_deflection: bool = "bAllowImpactDeflection",
+        water_base_only: bool = "bWaterBaseOnly",
+        allow_water_walking: bool = "bAllowWaterWalking",
+        slip_off_ledges: bool = "bSlipOffLedges",
+        ledge_slip_push_velocity: f32 = "LedgeSlipPushVelocity",
+        ledge_slip_velocity_buildup_multiplier: f32 = "LedgeSlipVelocityBuildUpMultiplier",
+        ledge_slip_capsule_radius_multiplier: f32 = "LedgeSlipCapsuleRadiusMultiplier",
+        acceleration_follows_rotation: bool = "bAccelerationFollowsRotation",
+        acceleration_follows_rotation_min_dot: f32 = "AccelerationFollowsRotationMinDot",
+        swimming_accel_z_multiplier: f32 = "SwimmingAccelZMultiplier",
+        tamed_swimming_accel_z_multiplier: f32 = "TamedSwimmingAccelZMultiplier",
+        landed_prevent_requested_move_interval: f32 = "LandedPreventRequestedMoveInterval",
+        landed_prevent_requested_move_min_vel: f32 = "LandedPreventRequestedMoveMinVelocityMagnitude",
+        rotation_rate: ark_movement::math::Rotator = "RotationRate",
+        orient_rotation_to_movement: bool = "bOrientRotationToMovement",
+        use_controller_desired_rotation: bool = "bUseControllerDesiredRotation",
+        use_rotation_acceleration: bool = "bUseRotationAcceleration",
+        ignore_rotation_acceleration_when_swimming: bool = "bIgnoreRotationAccelerationWhenSwimming",
+        rotation_acceleration: f32 = "RotationAcceleration",
+        rotation_braking: f32 = "RotationBraking",
+        angle_to_start_rotation_braking: f32 = "AngleToStartRotationBraking",
+        zero_pitch_when_no_acceleration: bool = "bZeroPitchWhenNoAcceleration",
+        prevent_zero_pitch_and_roll_while_falling: bool = "bPreventZeroPitchAndRollWhileFalling",
+    }
+    actor {
+        water_submerged_depth_threshold: f32 = "WaterSubmergedDepthThreshold",
+        max_drag_movement_speed: f32 = "MaxDragMovementSpeed",
     }
 }
 
@@ -540,31 +673,14 @@ pub(crate) fn world_package_facts(pkg: &Package, bytes: &[u8]) -> WorldPackageFa
         };
         if is_cdo {
             apply_world_props(pkg, &props, &mut facts);
-            facts.pawn_movement.water_submerged_depth_threshold =
-                find_prop(pkg, &props, "WaterSubmergedDepthThreshold").and_then(prop_f32);
-            facts.pawn_movement.running_speed_modifier =
-                find_prop(pkg, &props, "RunningSpeedModifier").and_then(prop_f32);
+            facts.pawn_movement.read_actor(pkg, &props);
         } else {
             let obj_name = pkg.name(exp.object_name);
             let class_leaf = pkg_obj_name(pkg, exp.class).unwrap_or_default();
             if obj_name == "CharMoveComp" {
                 facts.pawn_movement.read_movement_component(pkg, &props);
-                let mode = |field| {
-                    use ark_package::props::Value;
-                    match find_prop(pkg, &props, field)?.value {
-                        Value::Enum(n) | Value::Name(n) => match pkg.name(n).as_str() {
-                            "MOVE_Walking" => Some(MovementMode::Walking),
-                            "MOVE_Falling" => Some(MovementMode::Falling),
-                            "MOVE_Swimming" => Some(MovementMode::Swimming),
-                            "MOVE_Flying" => Some(MovementMode::Flying),
-                            _ => None,
-                        },
-                        Value::Byte(b @ 1..=4) => Some(MovementMode::unpack_network(b).0),
-                        _ => None,
-                    }
-                };
-                facts.default_land_mode = mode("DefaultLandMovementMode");
-                facts.default_water_mode = mode("DefaultWaterMovementMode");
+                facts.default_land_mode = facts.pawn_movement.default_land_movement_mode;
+                facts.default_water_mode = facts.pawn_movement.default_water_movement_mode;
             }
             if obj_name == "CollisionCylinder" && class_leaf == "CapsuleComponent" {
                 facts.pawn_movement.capsule_radius = find_prop(pkg, &props, "CapsuleRadius").and_then(prop_f32);
@@ -1377,31 +1493,6 @@ impl WorldCdoCache {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    #[ignore = "requires cooked packages in OPENARK_CONTENT_DIR"]
-    fn survivor_movement_reads_inherited_and_sex_specific_cdo_properties() {
-        use super::*;
-        let content = std::env::var_os("OPENARK_CONTENT_DIR").unwrap();
-        let mut cdos = crate::cdo_compiler::CdoRegistry::new();
-        cdos.set_roots(vec![PathBuf::from(content)], vec![]);
-        for (class, jump_off) in [("PlayerPawnTest_Male", 0.6), ("PlayerPawnTest_Female", 0.78)] {
-            let mut config = MovementConfig::default();
-            let mut capsule = CapsuleShape::default();
-            let sprint = cdos.apply_pawn_movement(
-                class,
-                Some(&format!("/Game/PrimalEarth/CoreBlueprints/{class}")),
-                &mut config,
-                &mut capsule,
-            );
-            assert_eq!(config.jump_off_jump_z_factor, jump_off);
-            assert_eq!(config.walkable_floor_z, 0.64278764);
-            assert_eq!(config.max_walk_speed, 492.8);
-            assert_eq!(config.water_submerged_depth_threshold, 0.8);
-            assert_eq!(capsule, CapsuleShape::new(45.0, 86.0));
-            assert_eq!(sprint, Some(1.81));
-        }
-    }
-
     use super::*;
 
     fn slots(pairs: &[(usize, f32)]) -> [Option<f32>; 12] {
