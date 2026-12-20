@@ -1015,7 +1015,7 @@ fn steam_master_wanted(launch: &LaunchConfig) -> bool {
     }
     launch.query_port != 0
         && !env_truthy("OPENARK_NO_STEAM_MASTER")
-        && (env_truthy("OPENARK_STEAM_MASTER") || !launch.no_steam_auth || launch.state_dir.is_some())
+        && (env_truthy("OPENARK_STEAM_MASTER") || !launch.no_steam_auth)
 }
 
 /// Initial A2S snapshot for Steam master registration, mirroring the state
