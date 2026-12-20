@@ -1,22 +1,33 @@
 use super::*;
-use crate::mounted_movement::unpack_rotation_view;
 
 impl BootedServer {
     pub(super) fn dispatch_pending_rpc(&mut self, rpc: PendingRpc, sim_now: f64) -> Result<(), String> {
-        // Old moves do not include view. Resolve it here, after earlier
-        // queued moves have updated the survivor or mounted pawn.
+        // The ridden dino's old moves keep the dino move path (ServerMoveOldWithRotation is
+        // not ported): replay them as a sentinel ServerMove with the dino's current view.
         let rpc = match rpc {
-            PendingRpc::ServerMoveOld { connection_id, actor_guid, input } => {
-                let Some(player) = self.gameplay.players.get(&connection_id) else {
-                    return Ok(());
-                };
-                let movement = player.mounted_state.as_ref()
-                    .filter(|_| player.mounted_dino_guid == Some(actor_guid))
-                    .map_or(&player.movement, |state| &state.movement);
+            PendingRpc::ServerMoveOld { connection_id, actor_guid, input }
+                if self.gameplay.players.get(&connection_id)
+                    .is_some_and(|p| p.mounted_dino_guid == Some(actor_guid)) =>
+            {
+                let player = &self.gameplay.players[&connection_id];
+                let view = player.mounted_state.as_ref()
+                    .map_or(player.movement.rotation, |state| state.movement.rotation)
+                    .to_packed_view();
                 PendingRpc::ServerMove {
                     connection_id,
                     actor_guid,
-                    input: input.into_move(movement.rotation.to_packed_view()),
+                    input: ark_movement::ServerMoveInput {
+                        timestamp: input.old_timestamp,
+                        in_accel: input.old_accel,
+                        client_loc: ark_movement::SKIP_CLIENT_ERROR_CHECK_LOC,
+                        compressed_flags: input.old_move_flags,
+                        client_roll: 0,
+                        view,
+                        client_movement_base: None,
+                        client_base_bone_name: ark_movement::BoneName::NONE,
+                        client_movement_mode: 0,
+                    },
+                    client_base: NetworkGuid::INVALID,
                 }
             }
             other => other,
@@ -25,7 +36,13 @@ impl BootedServer {
             return Ok(());
         };
         match rpc {
-            PendingRpc::ServerMoveOld { .. } => unreachable!("normalized above"),
+            PendingRpc::ServerMoveOld { connection_id, actor_guid, input } => {
+                // ServerMoveOld_Implementation (0x1424d7410) on the survivor's CMC.
+                if !net.player_guids.get(&connection_id).is_some_and(|g| g.character == actor_guid) {
+                    return Ok(());
+                }
+                self.gameplay.handle_server_move_old(&mut self.world, &self.physics, connection_id, input, sim_now);
+            }
             PendingRpc::MountedBlueprint { connection_id, actor_guid, rpc_name, args } => {
                 // Recheck after draining earlier dismounts. A client-provided
                 // object argument must never select the receiving dinosaur.
@@ -77,15 +94,20 @@ impl BootedServer {
                     &self.physics,
                     connection_id,
                     timestamp,
+                    client_roll,
+                    view,
                     sim_now,
-                    unpack_rotation_view(view, client_roll),
                 );
             }
             PendingRpc::ServerMove {
                 connection_id,
                 actor_guid,
-                input,
+                mut input,
+                client_base,
             } => {
+                // The package map resolves ClientMovementBase before ServerMove_Implementation.
+                input.client_movement_base =
+                    super::movement_replies::resolve_client_movement_base(net, &self.gameplay.foundations, client_base);
                 // Ignore stale in-flight survivor `ServerMove` packets while riding a dino
                 // (prevents an immediate mount-transition `VeryShortAdjustPosition` snap).
                 if let Some(p) = self.gameplay.players.get(&connection_id)

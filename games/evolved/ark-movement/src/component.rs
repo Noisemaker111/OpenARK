@@ -14,8 +14,8 @@ use crate::config::MovementConfig;
 use crate::floor::maintain_horizontal_ground_velocity;
 use crate::math::{KINDA_SMALL_NUMBER, MIN_TICK_TIME, Rotator, SMALL_NUMBER, Vec3};
 use crate::types::{
-    BaseId, CUSTOM_MOVE_LADDER, CapsuleShape, CompressedFlags, FindFloorResult, MovementEvent,
-    MovementInput, MovementMode,
+    BaseId, BoneName, CUSTOM_MOVE_LADDER, CapsuleShape, CompressedFlags, FindFloorResult,
+    MovementEvent, MovementInput, MovementMode,
 };
 
 type OverrideSwimmingVelocity = fn(&mut Vec3, Vec3, f32, f32, f32);
@@ -96,16 +96,26 @@ pub struct CharacterMovement {
     pub movement_mode: MovementMode,
     pub custom_movement_mode: u8,
     pub current_floor: FindFloorResult,
+    /// `UCharacterMovementComponent::bForceNextFloorCheck`.
     pub force_next_floor_check: bool,
     /// UShooterCharacterMovement::FloorSweepTest (0x140bc20e0).
     pub last_water_walking_network_time: f64,
+    /// `ACharacter::BasedMovement.MovementBase`.
     pub movement_base: Option<BaseId>,
+    /// `ACharacter::BasedMovement.BoneName`.
+    pub movement_base_bone_name: BoneName,
+    /// `ACharacter::BasedMovement.Location`: capsule bottom relative to a dynamic base,
+    /// written by `SaveBaseLocation` (`0x1424ba370`).
+    pub based_movement_location: Vec3,
     pub crouch_maintains_base_location: bool,
     pub prevent_physics_mode_change: bool,
     /// Network role of the character owner. Standalone server pawns are authoritative.
     pub owner_net_role: u8,
     /// Actor creation time in the world clock, when available.
     pub owner_creation_time: Option<f64>,
+    /// `PrimaryComponentTick.bTickEnabled` (`FTickFunction +0x0c` bit 8), gated by every
+    /// `ServerMove*_Implementation`.
+    pub primary_component_tick_enabled: bool,
 
     pub is_crouching: bool,
     pub is_prone: bool,
@@ -183,6 +193,9 @@ impl Default for CharacterMovement {
             prevent_physics_mode_change: false,
             owner_net_role: 3,
             owner_creation_time: None,
+            movement_base_bone_name: BoneName::NONE,
+            based_movement_location: Vec3::ZERO,
+            primary_component_tick_enabled: true,
             is_crouching: false,
             is_prone: false,
             wants_to_crouch: false,
@@ -320,10 +333,16 @@ impl CharacterMovement {
             && self.rotation.roll.is_finite()
     }
 
-    /// UCharacterMovementComponent::SetBase (0x1424b7e40).
-    /// Stock `UCharacterMovementComponent::SetBase`
-    pub(crate) fn set_base(&mut self, base: Option<BaseId>) {
+    /// UCharacterMovementComponent::SetBase (0x1424b7e40), which calls
+    /// `ACharacter::SetBase` (`0x1424ad960`): records the new base and bone. The early return
+    /// for an unchanged base and bone is stock; the based-pawn bookkeeping and tick
+    /// prerequisites have no Rust counterpart.
+    pub(crate) fn set_base(&mut self, base: Option<BaseId>, bone_name: BoneName) {
+        if base == self.movement_base && bone_name == self.movement_base_bone_name {
+            return;
+        }
         self.movement_base = base;
+        self.movement_base_bone_name = bone_name;
     }
 
     /// Exact `UCharacterMovementComponent::DoJump` (`0x1424b35c0`) +
@@ -479,6 +498,35 @@ impl CharacterMovement {
         self.wants_to_prone = flags.wants_to_prone();
     }
 
+    /// `UCharacterMovementComponent::ApplyNetworkMovementMode` (`0x1424b4720`).
+    pub fn apply_network_movement_mode<Q: CollisionQuery>(&mut self, received_mode: u8, world: &Q) {
+        let (mode, custom) = if received_mode < 6 {
+            (MovementMode::unpack_network(received_mode).0, 0)
+        } else {
+            (MovementMode::Custom, received_mode.wrapping_add(0xfa))
+        };
+        self.set_movement_mode(mode, custom, world);
+    }
+
+    /// `UCharacterMovementComponent::SaveBaseLocation` (`0x1424ba370`): stores the capsule
+    /// bottom relative to a dynamic base (`IsDynamicBase`, `GetMovementBaseTransform`).
+    /// The relative rotation stored beside it has no reader in the Rust port.
+    pub fn save_base_location<Q: CollisionQuery>(&mut self, world: &Q) {
+        if !self.has_valid_data() {
+            return;
+        }
+        if let Some(base) = self.movement_base.and_then(|id| world.base_transform(id))
+            && base.is_dynamic
+        {
+            let foot = Vec3::new(
+                self.location.x,
+                self.location.y,
+                self.location.z - self.capsule.half_height,
+            );
+            self.based_movement_location = base.rotation.unrotate_vector(foot - base.location);
+        }
+    }
+
     /// Updates crouch / prone capsule half-height if requested and unobstructed.
     pub fn update_character_state_before_movement<Q: CollisionQuery>(&mut self, world: &Q) {
         // Prone takes priority over crouch when both set.
@@ -604,6 +652,8 @@ impl CharacterMovement {
 
         // Clear one-shot AI requested velocity after consumption and advance simulation clock.
         self.has_requested_velocity = false;
+        // PerformMovement (0x1424b9560) ends with SaveBaseLocation (vtable 0x690).
+        self.save_base_location(world);
         self.world_time_secs += delta_seconds as f64;
     }
 }

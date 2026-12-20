@@ -627,8 +627,12 @@ pub struct NetworkConfig {
     pub replicate_relative_to_attached_parent: bool,
     /// `bDisableTimestampVerification` (`+0x394 bit 25`, default `false`).
     pub disable_timestamp_verification: bool,
-    /// Anti-speedhack drift resolution rate (`TimeMargin` decay factor in `ProcessClientTimeStamp`).
-    pub time_discrepancy_resolution_rate: f64,
+    /// `GSpeedHackMultiplier` (`0x1448b2ab4`, `1.0f`, `-speedhackbias=` in `FEngineLoop::PreInit`
+    /// `0x1401b6689`): `TimeMargin` decay factor in `ProcessClientTimeStamp` (`0x1424d9564`).
+    pub speed_hack_multiplier: f32,
+    /// `GIsUsingSpeedHackDetection` (`FEngineLoop::PreInit` `0x1401b665d`, false only with
+    /// `-noantispeedhack`).
+    pub using_speed_hack_detection: bool,
     /// `AGameNetworkManager::MoveRepSize` used by `WithinUpdateDelayBounds` (`0x1425432a0`, default `64.0`).
     pub move_rep_size: f32,
     /// Player connection `CurrentNetSpeed` bytes/s for `WithinUpdateDelayBounds` (`0.0` = disabled).
@@ -652,7 +656,8 @@ impl Default for NetworkConfig {
             server_correct_for_movement_mode_changes: true,
             replicate_relative_to_attached_parent: false,
             disable_timestamp_verification: false,
-            time_discrepancy_resolution_rate: 1.0,
+            speed_hack_multiplier: 1.0,
+            using_speed_hack_detection: true,
             move_rep_size: 64.0,
             current_net_speed: 0.0,
         }

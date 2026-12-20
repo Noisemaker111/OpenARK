@@ -129,6 +129,13 @@ pub trait CollisionQuery {
         Vec3::ZERO
     }
 
+    /// `ProcessClientTimeStamp` (`0x1424d9180`) skips the speed-hack margin when the base's
+    /// owner is a dino (`AActor` vtable `0x860`) with `TargetingTeam < 50001` tagged `Kaiju`.
+    /// Only a world containing dino bodies can answer `true`.
+    fn base_owner_is_wild_kaiju_dino(&self, _base_id: BaseId) -> bool {
+        false
+    }
+
     /// Returns water volume containing a single world point (used by `Swim` surface-plane checks
     /// and `FindWaterLine`). Defaults to querying `water_volume_at` with a zero-size capsule.
     fn is_point_in_water(&self, point: Vec3) -> Option<WaterVolumeInfo> {

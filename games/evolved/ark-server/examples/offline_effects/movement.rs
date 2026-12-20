@@ -102,16 +102,20 @@ pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
 }
 
 fn pending(server: &BootedServer) -> String {
-    use ark_movement::ClientAdjustment::*;
-    let reply = server.gameplay.players[&PLAYER].prediction.pending_adjustment
-        .map(ark_server::runtime::client_adjustment_for_wire);
-    let (name, stamp) = match reply {
-        None => return "null".into(),
-        Some(AckGoodMove { timestamp }) => ("ClientAckGoodMove", timestamp),
-        Some(VeryShortAdjustPosition { timestamp, .. }) => ("ClientVeryShortAdjustPosition", timestamp),
-        Some(AdjustPosition { timestamp, .. }) => ("ClientAdjustPosition", timestamp),
+    let adjustment = &server.gameplay.players[&PLAYER].prediction.pending_adjustment;
+    let replicate = ark_server::runtime::replicate_movement_to_simulated_clients();
+    let Some(name) = ark_server::runtime::client_adjustment_rpc(adjustment, replicate) else {
+        return "null".into();
     };
-    format!(r#"{{"name":"{name}","timestamp":{stamp}}}"#)
+    let base = server.debug_movement_base_name(adjustment.new_base)
+        .map_or_else(|| "null".to_owned(), |name| format!("{name:?}"));
+    format!(
+        r#"{{"name":"{name}","timestamp":{},"base":{base},"bone":{},"hasBase":{},"relative":{}}}"#,
+        adjustment.time_stamp,
+        adjustment.new_base_bone_name.0,
+        adjustment.new_base.is_some(),
+        adjustment.base_relative_position,
+    )
 }
 
 /// Mode transitions from the last simulated move of the pass, as short tags.
@@ -303,7 +307,8 @@ fn route(server: &mut BootedServer, fields: &[&str], dt: u64) -> Result<(), Stri
                 connection_id: PLAYER,
                 actor_guid,
                 input,
-            } if *actor_guid == player.character => *input,
+                client_base,
+            } if *actor_guid == player.character => (*input, *client_base),
             PendingRpc::ServerMoveOld {
                 connection_id: PLAYER,
                 actor_guid,
@@ -319,6 +324,7 @@ fn route(server: &mut BootedServer, fields: &[&str], dt: u64) -> Result<(), Stri
             }
             _ => return Err("unexpected movement route".into()),
         };
+        let (m, client_base) = m;
         let a = m.in_accel;
         let l = m.client_loc;
         let loc = if l == ark_movement::SKIP_CLIENT_ERROR_CHECK_LOC {
@@ -335,7 +341,7 @@ fn route(server: &mut BootedServer, fields: &[&str], dt: u64) -> Result<(), Stri
             m.compressed_flags.0,
             m.view,
             m.client_roll,
-            m.client_movement_base.unwrap_or(0),
+            client_base.0,
             m.client_movement_mode,
             loc
         );

@@ -822,10 +822,10 @@ fn same_world_tick_can_replace_a_correction_but_next_tick_obeys_update_delay() {
                 client_roll: 0,
                 view: 0,
                 client_movement_base: None,
+                client_base_bone_name: ark_movement::BoneName::NONE,
                 client_movement_mode: 1,
             },
-            world_time,
-            world_time,
+            &ark_movement::ServerMoveContext::player(world_time, world_time),
             &mut data,
             &config,
             &world,
@@ -834,8 +834,9 @@ fn same_world_tick_can_replace_a_correction_but_next_tick_obeys_update_delay() {
     };
     let far = start + Vec3::new(100.0, 0.0, 0.0);
     assert!(matches!(submit(0.01, 5.0, far).0, ReconcileOutcome::Corrected { .. }));
-    let ack = Some(ClientAdjustment::AckGoodMove { timestamp: 0.02 });
-    assert_eq!(submit(0.02, 5.0, start).1, ack);
+    // ServerMoveHandleClientError (0x1424d9e20) acks by setting bAckGoodMove and TimeStamp.
+    let ack = submit(0.02, 5.0, start).1;
+    assert!(ack.ack_good_move && ack.time_stamp == 0.02);
     let (delayed, pending) = submit(0.03, 5.01, far);
     assert!(matches!(delayed, ReconcileOutcome::SimulatedNoCheck { .. }));
     assert_eq!(pending, ack);
@@ -885,10 +886,10 @@ fn server_move_reconciliation_thresholds_and_anti_speedhack() {
                 client_roll: 0,
                 view: rot.to_packed_view(),
                 client_movement_base: None,
+                client_base_bone_name: ark_movement::BoneName::NONE,
                 client_movement_mode: client.movement_mode.pack_network(0),
             },
-            now,
-            now,
+            &ark_movement::ServerMoveContext::player(now, now),
             &mut server_data,
             &net_cfg,
             &world,
@@ -922,10 +923,10 @@ fn server_move_reconciliation_thresholds_and_anti_speedhack() {
             client_roll: 0,
             view: 0,
             client_movement_base: None,
+            client_base_bone_name: ark_movement::BoneName::NONE,
             client_movement_mode: client.movement_mode.pack_network(0),
         },
-        ts_ok as f64,
-        ts_ok as f64,
+        &ark_movement::ServerMoveContext::player(ts_ok as f64, ts_ok as f64),
         &mut server_data,
         &net_cfg,
         &world,
@@ -942,10 +943,10 @@ fn server_move_reconciliation_thresholds_and_anti_speedhack() {
             client_roll: 0,
             view: 0,
             client_movement_base: None,
+            client_base_bone_name: ark_movement::BoneName::NONE,
             client_movement_mode: client.movement_mode.pack_network(0),
         },
-        ts_bad as f64,
-        ts_bad as f64,
+        &ark_movement::ServerMoveContext::player(ts_bad as f64, ts_bad as f64),
         &mut server_data,
         &net_cfg,
         &world,
@@ -953,7 +954,7 @@ fn server_move_reconciliation_thresholds_and_anti_speedhack() {
     assert!(matches!(
         res_over,
         ReconcileOutcome::Corrected {
-            adjustment: ClientAdjustment::AdjustPosition { .. },
+            adjustment: ClientAdjustment { ack_good_move: false, .. },
             ..
         }
     ));
@@ -966,8 +967,7 @@ fn server_move_reconciliation_thresholds_and_anti_speedhack() {
             old_accel: Vec3::ZERO,
             old_move_flags: CompressedFlags::NONE,
         },
-        ts_old as f64,
-        ts_old as f64,
+        &ark_movement::ServerMoveContext::player(ts_old as f64, ts_old as f64),
         &mut server_data,
         &net_cfg,
         &world,
@@ -986,11 +986,11 @@ fn server_move_reconciliation_thresholds_and_anti_speedhack() {
             client_roll: 0,
             view: 0,
             client_movement_base: None,
+            client_base_bone_name: ark_movement::BoneName::NONE,
             client_movement_mode: MovementMode::Walking.pack_network(0),
         },
         Rotator::new(0.0, 10.0, 0.0),
-        dt as f64,
-        dt as f64,
+        &ark_movement::ServerMoveContext::player(dt as f64, dt as f64),
         &mut dino_data,
         &net_cfg,
         &world,
@@ -1006,11 +1006,11 @@ fn server_move_reconciliation_thresholds_and_anti_speedhack() {
             client_roll: 0,
             view: 0,
             client_movement_base: None,
+            client_base_bone_name: ark_movement::BoneName::NONE,
             client_movement_mode: MovementMode::Walking.pack_network(0),
         },
         Rotator::new(0.0, 10.0, 0.0),
-        (2.0 * dt) as f64,
-        (2.0 * dt) as f64,
+        &ark_movement::ServerMoveContext::player((2.0 * dt) as f64, (2.0 * dt) as f64),
         &mut dino_data,
         &net_cfg,
         &world,
@@ -1021,13 +1021,14 @@ fn server_move_reconciliation_thresholds_and_anti_speedhack() {
     // At 2x clock (client_dt=0.1, server_dt=0.05), net margin gain is (0.05 - 0.01) = 0.04/step,
     // crossing TIMESTAMP_SPEEDHACK_TRIGGER (2.0) at step 50.
     let mut sh_data = ServerPredictionData::default();
-    assert!(process_client_timestamp(1.0, 1.0, &mut sh_data, &net_cfg));
+    let sh_ctx = |now| ServerMoveContext::player(now, now);
+    assert!(server.process_client_timestamp(1.0, &sh_ctx(1.0), &mut sh_data, &net_cfg, &world));
     sh_data.current_client_timestamp = 1.0;
     let mut tripped = false;
     for step in 1..=60 {
         let client_ts = 1.0 + step as f32 * 0.1; // 2x real time!
         let server_now = 1.0 + step as f64 * 0.05;
-        if !process_client_timestamp(client_ts, server_now, &mut sh_data, &net_cfg) {
+        if !server.process_client_timestamp(client_ts, &sh_ctx(server_now), &mut sh_data, &net_cfg, &world) {
             tripped = true;
             assert!(sh_data.speed_hack_detected);
             assert!((49..=52).contains(&step), "expected trip near step 50, tripped at {step}");
@@ -1461,10 +1462,10 @@ fn server_move_dynamic_base_burst_spike_and_dino_yaw_only_check() {
             client_roll: 0,
             view: 0,
             client_movement_base: Some(base_id),
+            client_base_bone_name: ark_movement::BoneName::NONE,
             client_movement_mode: MovementMode::Walking.pack_network(0),
         },
-        1.0 / 30.0,
-        1.0 / 30.0,
+        &ark_movement::ServerMoveContext::player(1.0 / 30.0, 1.0 / 30.0),
         &mut data,
         &net_cfg,
         &world,
@@ -1487,10 +1488,11 @@ fn server_move_dynamic_base_burst_spike_and_dino_yaw_only_check() {
             client_roll: 0,
             view: 0,
             client_movement_base: Some(base_id),
+            client_base_bone_name: ark_movement::BoneName::NONE,
             client_movement_mode: MovementMode::Walking.pack_network(0),
         },
-        3.0, // > 2.0 s server stall
-        3.0,
+        // > 2.0 s server stall
+        &ark_movement::ServerMoveContext::player(3.0, 3.0),
         &mut data,
         &net_cfg,
         &world,
@@ -1515,11 +1517,11 @@ fn server_move_dynamic_base_burst_spike_and_dino_yaw_only_check() {
             client_roll: 0,
             view: 0,
             client_movement_base: None,
+            client_base_bone_name: ark_movement::BoneName::NONE,
             client_movement_mode: MovementMode::Walking.pack_network(0),
         },
         Rotator::new(60.0, 5.0, 45.0),
-        1.0 / 30.0,
-        1.0 / 30.0,
+        &ark_movement::ServerMoveContext::player(1.0 / 30.0, 1.0 / 30.0),
         &mut dino_data,
         &net_cfg,
         &world,

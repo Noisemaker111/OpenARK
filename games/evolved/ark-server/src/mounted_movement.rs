@@ -34,13 +34,10 @@
 
 use ark_ai::math::Vec3 as AiVec3;
 use ark_movement::component::CharacterMovement;
-use ark_movement::config::{MovementConfig, NetworkConfig};
+use ark_movement::config::MovementConfig;
 use ark_movement::math::{Rotator, Vec3 as MoveVec3};
-use ark_movement::server_move::{
-    ReconcileOutcome, ServerMoveInput, ServerPredictionData, process_client_timestamp, verify_client_timestamp,
-};
-use ark_movement::types::{CapsuleShape, CompressedFlags, MovementInput, MovementMode};
-use ark_movement::CollisionQuery;
+use ark_movement::server_move::{ReconcileOutcome, ServerMoveContext, ServerMoveInput, ServerPredictionData};
+use ark_movement::types::{CapsuleShape, MovementMode};
 use ark_world::World;
 use ark_world::store::ObjectId;
 
@@ -93,59 +90,6 @@ pub fn unpack_rotation_view(view: u32, client_roll: u8) -> Rotator {
     let mut rot = Rotator::from_packed_view(view);
     rot.roll = client_roll as f32 * (360.0 / 256.0);
     rot
-}
-
-#[allow(clippy::too_many_arguments)]
-fn simulate_rotation_only(
-    movement: &mut CharacterMovement,
-    prediction: &mut ServerPredictionData,
-    timestamp: f32,
-    rotation: Rotator,
-    server_now: f64,
-    world_time: f64,
-    config: &NetworkConfig,
-    scene: &impl CollisionQuery,
-) -> bool {
-    // ServerMoveOnlyRotation_Implementation verifies before updating either
-    // clock. A failed timestamp check returns without queuing a correction.
-    if !timestamp.is_finite()
-        || !verify_client_timestamp(timestamp, prediction, config)
-        || !process_client_timestamp(timestamp, server_now, prediction, config)
-    {
-        return false;
-    }
-    let delta_time = (timestamp - prediction.current_client_timestamp).min(prediction.max_response_time);
-    prediction.current_client_timestamp = timestamp;
-    prediction.server_time_stamp = server_now;
-    if delta_time > 0.0 {
-        movement.move_autonomous(
-            timestamp,
-            delta_time,
-            MovementInput {
-                acceleration: MoveVec3::ZERO,
-                control_rotation: rotation,
-                // The immediate value in the MoveAutonomous call preserves jump and stance flags.
-                compressed_flags: CompressedFlags(CompressedFlags::RESERVED_1),
-            },
-            scene,
-        );
-    }
-    // Stock sends the current component location, base and packed mode to
-    // ServerMoveHandleClientError, which applies its usual reply timing.
-    movement.server_move_handle_client_error(
-        timestamp,
-        delta_time,
-        movement.location,
-        movement.movement_base,
-        movement.movement_mode.pack_network(movement.custom_movement_mode),
-        None,
-        false,
-        world_time,
-        prediction,
-        config,
-        scene,
-    );
-    true
 }
 
 impl GameplayWorld {
@@ -223,8 +167,7 @@ impl GameplayWorld {
         let outcome = state.movement.server_move_dino(
             input,
             client_rotation,
-            server_now_secs,
-            world_time,
+            &ServerMoveContext::player(server_now_secs, world_time),
             &mut state.prediction,
             &net_config,
             physics,
@@ -266,8 +209,9 @@ impl GameplayWorld {
         physics: &PhysicsWorld,
         connection_id: u32,
         timestamp: f32,
+        client_roll: u8,
+        view: u32,
         server_now: f64,
-        rotation: Rotator,
     ) {
         let Some(player) = self.players.get_mut(&connection_id) else {
             return;
@@ -282,12 +226,10 @@ impl GameplayWorld {
         };
         self.foundations.prepare(world, &self.structures, &self.platform_basing);
         let scene = self.foundations.query(physics, world);
-        if !simulate_rotation_only(
-            movement, prediction, timestamp, rotation, server_now,
-            world.clock().world_time_seconds(), &self.net_move_config, &scene,
-        ) {
-            return;
-        }
+        let ctx = ServerMoveContext::player(server_now, world.clock().world_time_seconds());
+        let _ = movement.server_move_only_rotation(
+            timestamp, client_roll, view, &ctx, prediction, &self.net_move_config, &scene,
+        );
         let loc = movement.location;
         let rot = movement.rotation;
         let vel = movement.velocity;
@@ -331,6 +273,7 @@ impl GameplayWorld {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ark_movement::config::NetworkConfig;
 
     #[test]
     fn rotation_only_simulates_and_rejects_duplicate_timestamps() {
@@ -347,25 +290,28 @@ mod tests {
         movement.velocity.x = 300.0;
         let mut prediction = ServerPredictionData::default();
         let config = NetworkConfig::default();
-        let rotation = Rotator::new(0.0, 90.0, 0.0);
-        assert!(simulate_rotation_only(
-            &mut movement, &mut prediction, 0.05, rotation, 1.0, 0.0, &config, &physics,
-        ));
+        // Yaw 90 degrees packed into the high 16 bits of View.
+        let view = 0x4000u32 << 16;
+        let rotation = unpack_rotation_view(view, 0);
+        let outcome = movement.server_move_only_rotation(
+            0.05, 0, view, &ServerMoveContext::player(1.0, 0.0), &mut prediction, &config, &physics,
+        );
+        assert!(matches!(outcome, ReconcileOutcome::Accepted { .. }), "{outcome:?}");
         assert_eq!(prediction.current_client_timestamp, 0.05);
         assert_eq!(movement.rotation, rotation);
         assert!(movement.location.x > 0.0);
         assert!(movement.velocity.x < 300.0);
-        assert!(matches!(
-            prediction.pending_adjustment.take(),
-            Some(ark_movement::ClientAdjustment::AckGoodMove { timestamp }) if timestamp == 0.05
-        ));
+        assert!(prediction.pending_adjustment.ack_good_move);
+        assert_eq!(prediction.pending_adjustment.time_stamp, 0.05);
+        prediction.pending_adjustment = ark_movement::ClientAdjustment::default();
         let location = movement.location;
-        assert!(!simulate_rotation_only(
-            &mut movement, &mut prediction, 0.05, Rotator::default(), 1.05, 0.05, &config, &physics,
-        ));
+        let outcome = movement.server_move_only_rotation(
+            0.05, 0, 0, &ServerMoveContext::player(1.05, 0.05), &mut prediction, &config, &physics,
+        );
+        assert!(matches!(outcome, ReconcileOutcome::Rejected { .. }), "{outcome:?}");
         assert_eq!(movement.location, location);
         assert_eq!(movement.rotation, rotation);
-        assert!(prediction.pending_adjustment.is_none());
+        assert_eq!(prediction.pending_adjustment.time_stamp, 0.0);
     }
 
     #[test]

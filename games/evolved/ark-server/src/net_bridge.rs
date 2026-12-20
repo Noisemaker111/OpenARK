@@ -7,7 +7,7 @@ mod dino_tests;
 mod inventory;
 mod item_data;
 pub(crate) use inventory::order_snapshot;
-mod movement;
+pub(crate) mod movement;
 mod package_index;
 mod survivor_status;
 pub use package_index::visit_package_index;

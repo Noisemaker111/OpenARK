@@ -169,6 +169,19 @@ impl NetGuidCache {
         guid
     }
 
+    /// Dynamic `NetGUID` of a named default subobject of a dynamic actor (e.g. a placed
+    /// structure's `StructureMesh` referenced as a movement base), assigned once per
+    /// `(outer, name)` like `FNetGUIDCache::AssignNewNetGUID_Server`.
+    pub fn get_or_assign_dynamic(&mut self, outer: NetworkGuid, name: impl Into<String>) -> NetworkGuid {
+        let name = name.into();
+        if let Some(&existing) = self.by_key.get(&(outer, name.clone())) {
+            return existing;
+        }
+        let guid = self.assign_dynamic(outer, name.clone());
+        self.by_key.insert((outer, name), guid);
+        guid
+    }
+
     /// Inserts an explicit GUID mapping received over the wire (client-side import).
     pub fn register_imported(&mut self, entry: NetGuidEntry) {
         self.by_key.insert((entry.outer, entry.path_name.clone()), entry.guid);

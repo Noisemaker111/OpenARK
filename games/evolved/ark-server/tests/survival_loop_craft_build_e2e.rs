@@ -259,8 +259,9 @@ fn one_socket_frame_flushes_the_newest_adjustment_with_its_input_receipts() {
                 timestamp:id as f32*0.02, in_accel:ark_movement::Vec3::ZERO,
                 client_loc:server.gameplay.players[&CONN].movement.location,
                 compressed_flags:CompressedFlags::NONE,client_roll:0,view:0,
-                client_movement_base:None,client_movement_mode:1,
+                client_movement_base:None,client_base_bone_name:ark_movement::BoneName::NONE,client_movement_mode:1,
             },
+            client_base:NetworkGuid::INVALID,
         });
     }
     server.debug_drain_rpcs(1.0).unwrap();
@@ -270,7 +271,7 @@ fn one_socket_frame_flushes_the_newest_adjustment_with_its_input_receipts() {
     let packet=client.received_packet_without_ack(&buf[..n],1.0).unwrap();
     assert_eq!(packet.acked_packets,vec![1,2]);
     assert_eq!(packet.delivered_bunches.len(),1);
-    assert!(server.gameplay.players[&CONN].prediction.pending_adjustment.is_none());
+    assert_eq!(server.gameplay.players[&CONN].prediction.pending_adjustment.time_stamp, 0.0);
 }
 
 #[test]
@@ -314,17 +315,17 @@ fn identical_movement_packets_can_follow_different_replication_passes() {
                     client_roll: 0,
                     view: 0,
                     client_movement_base: None,
+                    client_base_bone_name: ark_movement::BoneName::NONE,
                     client_movement_mode: 1,
                 },
+                client_base: NetworkGuid::INVALID,
             });
             server.debug_drain_rpc_batch(now, false).unwrap();
-            assert_eq!(
-                server.gameplay.players[&CONN].prediction.pending_adjustment,
-                Some(ark_movement::ClientAdjustment::AckGoodMove { timestamp })
-            );
+            let pending = server.gameplay.players[&CONN].prediction.pending_adjustment;
+            assert!(pending.ack_good_move && pending.time_stamp == timestamp, "{pending:?}");
             if separate || id == 2 {
                 server.debug_send_movement_replies();
-                assert!(server.gameplay.players[&CONN].prediction.pending_adjustment.is_none());
+                assert_eq!(server.gameplay.players[&CONN].prediction.pending_adjustment.time_stamp, 0.0);
                 let conn = &mut server.network.as_mut().unwrap().udp.net.clients.get_mut(&CONN).unwrap().conn;
                 if conn.has_pending_data() {
                     for (_, bytes) in conn.flush_net(now) {
@@ -493,10 +494,12 @@ fn routed_moves_match_the_movement_implementations_with_distinct_pending_input()
             client_roll: 3,
             view: 456,
             client_movement_base: None,
+            client_base_bone_name: ark_movement::BoneName::NONE,
             client_movement_mode: 1,
         },
     };
-    model.server_move_dual(dual, 1.0, world_time, &mut prediction, &config, &server.physics);
+    let ctx = |now| ark_movement::ServerMoveContext::player(now, world_time);
+    model.server_move_dual(dual, &ctx(1.0), &mut prediction, &config, &server.physics);
     dispatch_to_actor(
         &mut server, "CharacterMovementComponent", pawn, "ServerMoveDual",
         vec![
@@ -511,7 +514,8 @@ fn routed_moves_match_the_movement_implementations_with_distinct_pending_input()
     let actual = &server.gameplay.players[&CONN];
     assert_eq!(actual.server_moves_processed, 2);
     // The standalone simulation stops before the runtime sends the reply.
-    prediction.pending_adjustment = None;
+    prediction.pending_adjustment.time_stamp = 0.0;
+    prediction.pending_adjustment.ack_good_move = false;
     assert_eq!(actual.prediction, prediction);
     assert_eq!(actual.movement.location, model.location);
     assert_eq!(actual.movement.velocity, model.velocity);
@@ -523,7 +527,7 @@ fn routed_moves_match_the_movement_implementations_with_distinct_pending_input()
             old_accel: ark_movement::Vec3::new(0.0, 256.0, 0.0),
             old_move_flags: CompressedFlags(0),
         };
-        model.server_move_old(old, time, world_time, &mut prediction, &config, &server.physics);
+        model.server_move_old(old, &ctx(time), &mut prediction, &config, &server.physics);
         dispatch_to_actor(
             &mut server, "CharacterMovementComponent", pawn, "ServerMoveOld",
             vec![PropValue::Float(old.old_timestamp), PropValue::Vector(Vec3::new(0.0, 256.0, 0.0)),

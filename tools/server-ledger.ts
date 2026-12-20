@@ -468,13 +468,16 @@ export function extractPendingRpcLiveNames(netBridgeSrc: string, runtimeSrc: str
   const batch = extractFnBody(runtimeSrc, "process_rpc_batch") ?? "";
   const dispatch = extractFnBody(runtimeSrc, "dispatch_rpc_batch") ?? "";
   const replies = extractFnBody(runtimeSrc, "send_movement_replies") ?? "";
-  const send = extractFnBody(runtimeSrc, "send") ?? "";
+  const send = extractFnBody(runtimeSrc, "send_client_adjustment") ?? "";
+  // SendClientAdjustment: sends while the pending TimeStamp is positive, then clears it.
   const sendsAdjustment = /self\.process_rpc_batch\(pending_rpcs,/.test(runtimeSrc) &&
     // Order matters, not adjacency: other per-batch steps may run between dispatch and reply.
     /self\.dispatch_rpc_batch\(rpcs,\s*now\)\?;[\s\S]*?self\.send_movement_replies\(\)/.test(batch) &&
     /self\.dispatch_pending_rpc\(rpc,\s*now\)/.test(dispatch) &&
-    /Some\(reply\)\s*=\s*player\.prediction\.pending_adjustment\.take\(\)[\s\S]*?\bsend\(net,[^;]*\breply\b[^;]*\)/.test(replies) &&
-    /match\s+(?:client_adjustment_for_wire\()?reply\)?\s*\{/.test(send) && /\.send_subobject_client_rpc\(/.test(send);
+    /\bsend_client_adjustment\([^;]*&mut\s+player\.prediction\s*,?\s*\)/.test(replies) &&
+    /0\.0\s*<\s*data\.pending_adjustment\.time_stamp\b/.test(send) &&
+    /\.send_subobject_client_rpc\(/.test(send) &&
+    /data\.pending_adjustment\.time_stamp\s*=\s*0\.0\s*;/.test(send);
   const respawn = extractFnBody(runtimeSrc, "respawn_survivor") ?? "";
   // variant -> runtime arm body emits outbound?
   const armOutbound = new Map<string, boolean>();

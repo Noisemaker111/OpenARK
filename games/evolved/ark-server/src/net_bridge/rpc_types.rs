@@ -13,6 +13,9 @@ pub enum PendingRpc {
         connection_id: u32,
         actor_guid: NetworkGuid,
         input: ServerMoveInput,
+        /// `ClientMovementBase` as received; the dispatcher resolves it to the
+        /// component (`input.client_movement_base`) the way the package map does.
+        client_base: NetworkGuid,
     },
     ServerMoveOld {
         connection_id: u32,

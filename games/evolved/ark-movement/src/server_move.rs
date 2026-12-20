@@ -3,72 +3,99 @@
 //! / `ClientVeryShortAdjustPosition`).
 //!
 //! Every threshold and branch order is verified against `ShooterGameServer.pdb`:
-//! - `UCharacterMovementComponent::VerifyClientTimeStamp` (`0x024d8f80`)
-//! - `UCharacterMovementComponent::ProcessClientTimeStamp` (`0x024d9180`)
-//! - `UCharacterMovementComponent::ServerMove_Implementation` (`0x024d9670`)
-//! - `UCharacterMovementComponent::ServerMoveHandleClientError` (`0x024d9e20`)
-//! - `UCharacterMovementComponent::ServerMoveHandleClientErrorForDinos` (`0x024d86f0`)
+//! - `UCharacterMovementComponent::VerifyClientTimeStamp` (`0x1424d8f80`)
+//! - `UCharacterMovementComponent::ReadjustClientPositionToCurrent` (`0x1424d8fd0`)
+//! - `UCharacterMovementComponent::ProcessClientTimeStamp` (`0x1424d9180`)
+//! - `UCharacterMovementComponent::ServerMove_Implementation` (`0x1424d9670`)
+//! - `UCharacterMovementComponent::ServerMoveDual_Implementation` (`0x1424d8e30`)
+//! - `UCharacterMovementComponent::ServerMoveOld_Implementation` (`0x1424d7410`)
+//! - `UCharacterMovementComponent::ServerMoveOnlyRotation_Implementation` (`0x1424da580`)
+//! - `UCharacterMovementComponent::ServerMoveHandleClientError` (`0x1424d9e20`)
+//! - `UCharacterMovementComponent::ServerMoveHandleClientErrorForDinos` (`0x1424d86f0`)
+//!
+//! `GAllowServerCombineMoves` (`FEngineLoop::PreInit` `0x1401b66e4`, true unless
+//! `-nocombineclientmoves`) makes the RPC entry points store the move in `ClientMovedData` and
+//! return; `ExecuteStoredMoves` (`0x1424b4b80`) later calls the same `_Implementation` with
+//! `GInExecuteMove` set. The functions here are that executing pass. Queueing belongs to the
+//! server glue, which owns the per-connection RPC batch.
 
 use crate::collision::CollisionQuery;
 use crate::component::CharacterMovement;
 use crate::config::NetworkConfig;
 use crate::math::{Rotator, Vec3};
-use crate::types::{BaseId, CompressedFlags, MovementInput, MovementMode};
+use crate::types::{BaseId, BoneName, CompressedFlags, MovementInput, MovementMode};
 
 /// UE 4.5 sentinel `ClientLoc == FVector(1.0, 2.0, 3.0)` that skips error checking
-/// (`ServerMoveHandleClientError` `0x024d9e50..0x024d9e76`).
+/// (`ServerMoveHandleClientError` `0x1424d9e20` first branch).
 pub const SKIP_CLIENT_ERROR_CHECK_LOC: Vec3 = Vec3::new(1.0, 2.0, 3.0);
 
-/// Anti-speedhack constants decoded from `ProcessClientTimeStamp` (`0x024d9180..0x024d9631`).
-pub const TIMESTAMP_MIN_DRIFT_DENOM: f64 = 0.01;
-pub const TIMESTAMP_SPIKE_THRESHOLD: f64 = 1.25;
-pub const TIMESTAMP_SPEEDHACK_CLEAR: f64 = 1.0;
-pub const TIMESTAMP_MIN_MARGIN: f64 = -1.25;
-pub const TIMESTAMP_MAX_MARGIN: f64 = 2.25;
-pub const TIMESTAMP_SPEEDHACK_TRIGGER: f64 = 2.0;
-pub const TIMESTAMP_REWIND_WINDOW_SECS: f64 = 10.0;
-pub const TIMESTAMP_REWIND_MAX_DELTA: f32 = 200.0;
-/// `ProcessClientTimeStamp` (`0x1424d9180`) burst-spike threshold & delay.
-pub const TIMESTAMP_BURST_SPIKE_THRESHOLD: f64 = 2.0;
-pub const TIMESTAMP_BURST_SPIKE_DELAY: f64 = 0.25;
+/// `FClientAdjustment` (`FNetworkPredictionData_Server_Character::PendingAdjustment`, `+0x10`,
+/// 72 bytes). `SendClientAdjustment` (`0x1424dae00`) sends it while `TimeStamp > 0` and then
+/// clears `TimeStamp` and `bAckGoodMove`; the other fields keep their last values.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClientAdjustment {
+    /// `TimeStamp` (`+0x10`).
+    pub time_stamp: f32,
+    /// `DeltaTime` (`+0x14`).
+    pub delta_time: f32,
+    /// `NewLoc` (`+0x18`): world location, or `BasedMovement.Location` when base-relative.
+    pub new_loc: Vec3,
+    /// `NewVel` (`+0x24`).
+    pub new_vel: Vec3,
+    /// `NewRot` (`+0x30`).
+    pub new_rot: Rotator,
+    /// `NewBase` (`+0x40`).
+    pub new_base: Option<BaseId>,
+    /// `NewBaseBoneName` (`+0x48`).
+    pub new_base_bone_name: BoneName,
+    /// `bAckGoodMove` (`+0x50`).
+    pub ack_good_move: bool,
+    /// `bBaseRelativePosition` (`+0x51`).
+    pub base_relative_position: bool,
+    /// `MovementMode` (`+0x52`, packed).
+    pub movement_mode: u8,
+}
 
-/// Mirrors `FNetworkPredictionData_Server_Character` (`size = 136`, `+0x58..+0x84`).
+/// `FNetworkPredictionData_Server_Character` (`size = 136`), allocated by
+/// `UCharacterMovementComponent::GetPredictionData_Server` (`0x1424d5510`), plus the two
+/// `UCharacterMovementComponent` fields `ProcessClientTimeStamp` reads beside it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServerPredictionData {
-    /// `+0x08`: server wall-clock time (seconds) of the last accepted move.
+    /// `FNetworkPredictionData_Server::ServerTimeStamp` (`+0x08`, `FPlatformTime::Seconds`).
     pub server_time_stamp: f64,
-    /// `+0x58`: last accepted client timestamp (`f32`).
+    /// `PendingAdjustment` (`+0x10`).
+    pub pending_adjustment: ClientAdjustment,
+    /// `CurrentClientTimeStamp` (`+0x58`).
     pub current_client_timestamp: f32,
-    /// `+0x60`: world time (seconds) when the last correction was sent.
+    /// `LastUpdateTime` (`+0x60`, `UWorld::TimeSeconds` of the last correction).
     pub last_update_time: f64,
-    /// `+0x68`: per-move delta time cap (`0.125` s).
+    /// `MaxResponseTime` (`+0x68`, `0x3e000000` = `0.125`).
     pub max_response_time: f32,
-    /// `+0x70`: accumulated client-vs-server clock drift margin.
+    /// `TimeMargin` (`+0x70`).
     pub time_margin: f64,
-    /// `+0x78`: spike allowance margin.
+    /// `SpikeMargin` (`+0x78`).
     pub spike_margin: f64,
-    /// `+0x80`: true while client is flagged for speedhack throttling.
+    /// `bSpeedHackDetected` (`+0x80`).
     pub speed_hack_detected: bool,
-    /// `+0x81`: true while recovering from a server/client stall spike.
+    /// `bSpikeDetected` (`+0x81`).
     pub spike_detected: bool,
-    /// `bBurstSpikeDetected` (`0x1424d9180`): skips `MoveAutonomous` & client error checks while >0.
-    pub burst_spike_detected: bool,
-    /// `BurstSpikeDelay` (`0x1424d9180`): set to `0.25` s when `server_delta > 2.0` s.
-    pub burst_spike_delay: f64,
-    /// `+0x82`: true once the first move has been processed.
+    /// `bHasProcessedAny` (`+0x82`).
     pub has_processed_any: bool,
-    /// `UCharacterMovementComponent::LastTimeStamp` (`+0x534`).
+    /// `bBurstSpikeDetected` (`+0x83`): skips `MoveAutonomous` and error checks while set.
+    pub burst_spike_detected: bool,
+    /// `BurstSpikeDelay` (`+0x84`).
+    pub burst_spike_delay: f32,
+    /// `UCharacterMovementComponent::LastTimeStamp` (`+0x534`, constructor `-1.0f`, `0x1424b2cc1`).
     pub last_timestamp: f32,
-    /// `UCharacterMovementComponent::LastMoveAtTime` (`+0x538`).
+    /// `UCharacterMovementComponent::LastMoveAtTime` (`+0x538`, constructor `-1.0`, `0x1424b2ccb`).
     pub last_move_at_time: f64,
-    /// Pending adjustment waiting to be sent to the client (`+0x10`).
-    pub pending_adjustment: Option<ClientAdjustment>,
 }
 
 impl Default for ServerPredictionData {
     fn default() -> Self {
         Self {
             server_time_stamp: 0.0,
+            pending_adjustment: ClientAdjustment::default(),
             current_client_timestamp: 0.0,
             last_update_time: 0.0,
             max_response_time: 0.125,
@@ -76,17 +103,47 @@ impl Default for ServerPredictionData {
             spike_margin: 0.0,
             speed_hack_detected: false,
             spike_detected: false,
+            has_processed_any: false,
             burst_spike_detected: false,
             burst_spike_delay: 0.0,
-            has_processed_any: false,
             last_timestamp: -1.0,
             last_move_at_time: -1.0,
-            pending_adjustment: None,
         }
     }
 }
 
-/// Wire payload of `ServerMove_Implementation` (`0x024d9670`).
+/// World and controller state the `ServerMove*_Implementation` functions read outside the
+/// movement component.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ServerMoveContext {
+    /// `FPlatformTime::Seconds()` at execution (`ServerTimeStamp`, `LastMoveAtTime`).
+    pub server_now_secs: f64,
+    /// `GetWorld()->TimeSeconds` (`LastUpdateTime`, `WithinUpdateDelayBounds`).
+    pub world_time_secs: f64,
+    /// `Cast<APlayerController>(CharacterOwner->Controller)`: `None` when the owner has no
+    /// player controller, else the result of
+    /// `APlayerController::NotifyServerReceivedClientData(CharacterOwner, TimeStamp)` (`0x10f8`).
+    pub player_controller: Option<bool>,
+    /// `AWorldSettings::Pauser != nullptr`.
+    pub paused: bool,
+    /// `AWorldSettings::GetEffectiveTimeDilation()` (`ServerMoveOld_Implementation`).
+    pub time_dilation: f32,
+}
+
+impl ServerMoveContext {
+    /// A possessed, acknowledged player pawn in an unpaused world without time dilation.
+    pub fn player(server_now_secs: f64, world_time_secs: f64) -> Self {
+        Self {
+            server_now_secs,
+            world_time_secs,
+            player_controller: Some(true),
+            paused: false,
+            time_dilation: 1.0,
+        }
+    }
+}
+
+/// Wire payload of `ServerMove_Implementation` (`0x1424d9670`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ServerMoveInput {
     pub timestamp: f32,
@@ -96,10 +153,11 @@ pub struct ServerMoveInput {
     pub client_roll: u8,
     pub view: u32,
     pub client_movement_base: Option<BaseId>,
+    pub client_base_bone_name: BoneName,
     pub client_movement_mode: u8,
 }
 
-/// Wire payload of `ServerMoveDual_Implementation` (`0x024d8e30`): old move + current move.
+/// Wire payload of `ServerMoveDual_Implementation` (`0x1424d8e30`): old move + current move.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ServerMoveDualInput {
     pub time_stamp0: f32,
@@ -109,7 +167,7 @@ pub struct ServerMoveDualInput {
     pub current: ServerMoveInput,
 }
 
-/// Wire payload of `ServerMoveOld_Implementation` (`0x024d7410`).
+/// Wire payload of `ServerMoveOld_Implementation` (`0x1424d7410`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ServerMoveOldInput {
     pub old_timestamp: f32,
@@ -118,8 +176,8 @@ pub struct ServerMoveOldInput {
 }
 
 impl ServerMoveDualInput {
-    /// First call from ServerMoveDual_Implementation (0x1424d8e30).
-    /// The pending sample contributes movement but carries no position check.
+    /// First `ServerMove_Implementation` call of `ServerMoveDual_Implementation` (`0x1424d8e30`):
+    /// `ClientLoc = (1,2,3)` with the current move's roll, base, bone and mode.
     pub fn pending_move(self) -> ServerMoveInput {
         ServerMoveInput {
             timestamp: self.time_stamp0,
@@ -129,57 +187,16 @@ impl ServerMoveDualInput {
             client_roll: self.current.client_roll,
             view: self.view0,
             client_movement_base: self.current.client_movement_base,
+            client_base_bone_name: self.current.client_base_bone_name,
             client_movement_mode: self.current.client_movement_mode,
         }
     }
 }
 
-impl ServerMoveOldInput {
-    /// ServerMoveOld_Implementation (0x1424d7410) uses the current rotation
-    /// at execution time and does not report a new client location.
-    pub fn into_move(self, current_view: u32) -> ServerMoveInput {
-        ServerMoveInput {
-            timestamp: self.old_timestamp,
-            in_accel: self.old_accel,
-            client_loc: SKIP_CLIENT_ERROR_CHECK_LOC,
-            compressed_flags: self.old_move_flags,
-            client_roll: 0,
-            view: current_view,
-            client_movement_base: None,
-            client_movement_mode: 0,
-        }
-    }
-}
-
-/// Server-to-client response queued by `ServerMoveHandleClientError` (`FClientAdjustment`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ClientAdjustment {
-    /// `ClientAckGoodMove(TimeStamp)` (`0x024db880`).
-    AckGoodMove { timestamp: f32 },
-    /// `ClientVeryShortAdjustPosition(...)` (`0x024dafa0`): used when velocity is near zero (`<= 9.0`).
-    VeryShortAdjustPosition {
-        timestamp: f32,
-        new_loc: Vec3,
-        new_base: Option<BaseId>,
-        base_is_relative: bool,
-        server_movement_mode: u8,
-    },
-    /// `ClientAdjustPosition(...)` (`0x024db070`): full position + velocity + mode correction.
-    AdjustPosition {
-        timestamp: f32,
-        new_loc: Vec3,
-        new_vel: Vec3,
-        new_rotation: Option<Rotator>,
-        new_base: Option<BaseId>,
-        base_is_relative: bool,
-        server_movement_mode: u8,
-    },
-}
-
 /// Outcome of processing a `ServerMove` RPC.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ReconcileOutcome {
-    /// Rejected due to NaN/Inf, stale timestamp, or speedhack throttle.
+    /// Rejected by the entry gates, `VerifyClientTimeStamp` or `ProcessClientTimeStamp`.
     Rejected {
         reason: RejectReason,
         adjustment: Option<ClientAdjustment>,
@@ -209,137 +226,24 @@ pub enum RejectReason {
     SpeedHackOrRewind,
 }
 
-/// Exact UE 4.5 `UCharacterMovementComponent::VerifyClientTimeStamp` (`0x024d8f80`).
-///
-/// Handles monotonic timestamp progression and clean wraparound reset when the timestamp
-/// jumps backward by more than `MinTimeBetweenTimeStampResets * 0.5` (120 s).
+/// UE 4.5 `UCharacterMovementComponent::VerifyClientTimeStamp` (`0x1424d8f80`).
 pub fn verify_client_timestamp(
     timestamp: f32,
     server_data: &mut ServerPredictionData,
     net_config: &NetworkConfig,
 ) -> bool {
     let delta = timestamp - server_data.current_client_timestamp;
-    let reset_half = net_config.min_time_between_timestamp_resets * 0.5;
-    if delta.abs() > reset_half {
-        if delta < 0.0 {
-            // Client timestamp reset to 0 after >120 s.
-            server_data.current_client_timestamp = 0.0;
-            return true;
-        }
-        return false;
+    if delta.abs() <= net_config.min_time_between_timestamp_resets * 0.5 {
+        return server_data.current_client_timestamp < timestamp;
     }
-    timestamp > server_data.current_client_timestamp
+    if delta < 0.0 {
+        server_data.current_client_timestamp = 0.0;
+        return true;
+    }
+    false
 }
 
-/// Exact ARK `UCharacterMovementComponent::ProcessClientTimeStamp` (`0x024d9180`).
-///
-/// Tracks `TimeMargin` / `SpikeMargin` against server wall-clock `server_now_secs` to detect
-/// speedhacks and timestamp rewinds while tolerating temporary stalls (`> 1.25` s).
-pub fn process_client_timestamp(
-    timestamp: f32,
-    server_now_secs: f64,
-    server_data: &mut ServerPredictionData,
-    net_config: &NetworkConfig,
-) -> bool {
-    if !server_data.has_processed_any {
-        server_data.has_processed_any = true;
-        server_data.server_time_stamp = server_now_secs;
-        server_data.last_timestamp = timestamp;
-        server_data.last_move_at_time = server_now_secs;
-        return true;
-    }
-
-    // Rewind guard (`0x024d91f4..0x024d92a3`):
-    // Reject if within 10 s of last move and timestamp went backward by < 200 s.
-    if server_data.last_move_at_time > 0.0
-        && server_data.last_move_at_time + TIMESTAMP_REWIND_WINDOW_SECS > server_now_secs
-        && timestamp <= server_data.last_timestamp
-        && (server_data.last_timestamp - timestamp).abs() < TIMESTAMP_REWIND_MAX_DELTA
-    {
-        server_data.speed_hack_detected = true;
-        server_data.current_client_timestamp = timestamp;
-        server_data.server_time_stamp = server_now_secs;
-        return false;
-    }
-
-    server_data.last_timestamp = timestamp;
-    server_data.last_move_at_time = server_now_secs;
-
-    if net_config.disable_timestamp_verification {
-        return true;
-    }
-
-    if server_data.server_time_stamp <= 0.0 {
-        server_data.server_time_stamp = server_now_secs;
-        return true;
-    }
-
-    let server_delta = (server_now_secs - server_data.server_time_stamp).max(0.0);
-    let client_delta = (timestamp - server_data.current_client_timestamp) as f64;
-    let time_diff = client_delta - server_delta;
-
-    // Exact drift decay (`0x024d953e..0x024d9573`):
-    // decay = (server_delta / max(|time_diff|, 0.01)) * 0.01 * resolution_rate
-    let denom = time_diff.abs().max(TIMESTAMP_MIN_DRIFT_DENOM);
-    let drift_decay = (server_delta / denom)
-        * TIMESTAMP_MIN_DRIFT_DENOM
-        * net_config.time_discrepancy_resolution_rate;
-
-    // Burst-spike detection (`0x1424d9180` lines 19859-19879):
-    // server stall > 2.0 s sets `bBurstSpikeDetected` for 0.25 s.
-    if server_delta > TIMESTAMP_BURST_SPIKE_THRESHOLD {
-        server_data.burst_spike_detected = true;
-        server_data.burst_spike_delay = TIMESTAMP_BURST_SPIKE_DELAY;
-    } else if server_data.burst_spike_detected {
-        server_data.burst_spike_delay -= server_delta;
-        if server_data.burst_spike_delay < 0.0 {
-            server_data.burst_spike_detected = false;
-        }
-    }
-
-    // Spike detection (`0x1424d9573..0x1424d95b3`).
-    if server_delta > TIMESTAMP_SPIKE_THRESHOLD {
-        server_data.spike_detected = true;
-        server_data.spike_margin = server_delta;
-    } else if server_data.spike_detected {
-        server_data.spike_margin -= server_delta;
-        if server_data.spike_margin < TIMESTAMP_SPIKE_THRESHOLD {
-            server_data.spike_detected = false;
-        }
-    }
-
-    // Speedhack recovery (`0x024d95b3..0x024d95df`).
-    if server_data.speed_hack_detected {
-        server_data.time_margin -= server_delta;
-        if server_data.time_margin >= TIMESTAMP_SPEEDHACK_CLEAR {
-            server_data.current_client_timestamp = timestamp;
-            server_data.server_time_stamp = server_now_secs;
-            return false;
-        }
-        server_data.speed_hack_detected = false;
-    }
-
-    // Clamp updated TimeMargin (`0x024d95df..0x024d9631`).
-    let min_margin = if server_data.spike_detected {
-        -server_data.spike_margin
-    } else {
-        TIMESTAMP_MIN_MARGIN
-    };
-    let next_margin = (server_data.time_margin + time_diff - drift_decay)
-        .clamp(min_margin, TIMESTAMP_MAX_MARGIN);
-    server_data.time_margin = next_margin;
-
-    if next_margin >= TIMESTAMP_SPEEDHACK_TRIGGER {
-        server_data.speed_hack_detected = true;
-        server_data.current_client_timestamp = timestamp;
-        server_data.server_time_stamp = server_now_secs;
-        return false;
-    }
-
-    true
-}
-
-/// Exact UE 4.5 `AGameNetworkManager::WithinUpdateDelayBounds` (`0x1425432a0`).
+/// UE 4.5 `AGameNetworkManager::WithinUpdateDelayBounds` (`0x1425432a0`).
 #[inline]
 pub fn within_update_delay_bounds(
     world_time_secs: f64,
@@ -353,72 +257,175 @@ pub fn within_update_delay_bounds(
     (world_time_secs - last_update_time) < min_interval
 }
 
+/// `ServerMove_Implementation` (`0x1424d9670`) view unpacking:
+/// `(View & 0xffff) * 360 * 1.5258789e-05`, `(View >> 16) * 360 * 1.5258789e-05`,
+/// `ClientRoll * 360 * 0.00390625`.
+fn view_rotation(view: u32, client_roll: u8) -> Rotator {
+    Rotator::new(
+        (view & 0xffff) as f32 * 360.0 * 1.525_878_9e-5,
+        (view >> 16) as f32 * 360.0 * 1.525_878_9e-5,
+        client_roll as f32 * 360.0 * 0.003_906_25,
+    )
+}
+
 impl CharacterMovement {
-    /// Builds the pending `ClientAdjustPosition` from current server state.
-    fn build_correction(
+    /// `UCharacterMovementComponent::HasValidData` (`0x640`): the Rust component always owns its
+    /// updated capsule and character.
+    #[inline]
+    pub fn has_valid_data(&self) -> bool {
+        true
+    }
+
+    /// `MovementBaseUtility::IsDynamicBase` (`0x1424ad210`) +
+    /// `MovementBaseUtility::GetMovementBaseTransform` (`0x1424ad800`): the base transform when
+    /// the base is a movable component that allows based characters.
+    fn dynamic_base_transform(
+        world: &impl CollisionQuery,
+        base: Option<BaseId>,
+    ) -> Option<crate::types::BaseTransform> {
+        base.and_then(|id| world.base_transform(id)).filter(|t| t.is_dynamic)
+    }
+
+    /// `UCharacterMovementComponent::ReadjustClientPositionToCurrent` (`0x1424d8fd0`).
+    pub fn readjust_client_position_to_current(
         &self,
         timestamp: f32,
-        include_rotation: bool,
+        world_time_secs: f64,
+        server_data: &mut ServerPredictionData,
         world: &impl CollisionQuery,
-    ) -> ClientAdjustment {
-        let server_mode = self.movement_mode.pack_network(self.custom_movement_mode);
-        let (loc_to_send, vel_to_send, base_is_relative) =
-            self.encode_client_loc_and_vel(include_rotation, world);
-
-        // Stock ServerMoveHandleClientError (0x1424d9e20) always fills PendingAdjustment with the
-        // server velocity. SendClientAdjustment (0x1424dae00) picks ClientVeryShortAdjustPosition
-        // only when that velocity is exactly zero; the sender makes that choice.
-        ClientAdjustment::AdjustPosition {
-            timestamp,
-            new_loc: loc_to_send,
-            new_vel: vel_to_send,
-            new_rotation: include_rotation.then_some(self.rotation),
-            new_base: self.movement_base,
-            base_is_relative,
-            server_movement_mode: server_mode,
+    ) {
+        let adjustment = &mut server_data.pending_adjustment;
+        adjustment.new_vel = self.velocity;
+        adjustment.new_base = self.movement_base;
+        adjustment.new_base_bone_name = self.movement_base_bone_name;
+        adjustment.new_loc = self.location;
+        adjustment.new_rot = self.rotation;
+        adjustment.base_relative_position =
+            Self::dynamic_base_transform(world, self.movement_base).is_some();
+        if adjustment.base_relative_position {
+            adjustment.new_loc = self.based_movement_location;
         }
+        adjustment.time_stamp = timestamp;
+        adjustment.delta_time = 0.0;
+        server_data.last_update_time = world_time_secs;
+        adjustment.ack_good_move = false;
+        adjustment.movement_mode = self.movement_mode.pack_network(self.custom_movement_mode);
     }
 
-    /// Encodes world location (and velocity for players) into dynamic-base relative coordinates
-    /// matching `ServerMoveHandleClientError` (`0x1424d9e20` lines 22277-22284):
-    /// base-relative location is stored from the capsule bottom (`location.z - half_height`).
-    fn encode_client_loc_and_vel(
+    /// ARK `UCharacterMovementComponent::ProcessClientTimeStamp` (`0x1424d9180`).
+    pub fn process_client_timestamp(
         &self,
-        is_dino: bool,
+        timestamp: f32,
+        ctx: &ServerMoveContext,
+        server_data: &mut ServerPredictionData,
+        net_config: &NetworkConfig,
         world: &impl CollisionQuery,
-    ) -> (Vec3, Vec3, bool) {
-        if let Some(base_id) = self.movement_base
-            && let Some(base_tf) = world.base_transform(base_id)
-            && base_tf.is_dynamic
-        {
-            let foot_loc = Vec3::new(
-                self.location.x,
-                self.location.y,
-                self.location.z - self.capsule.half_height,
-            );
-            let rel_loc = base_tf.rotation.unrotate_vector(foot_loc - base_tf.location);
-            let rel_vel = if is_dino {
-                self.velocity
-            } else {
-                base_tf.rotation.unrotate_vector(self.velocity)
-            };
-            return (rel_loc, rel_vel, true);
+    ) -> bool {
+        if !server_data.has_processed_any {
+            server_data.has_processed_any = true;
+            return true;
         }
-        (self.location, self.velocity, false)
+        let now = ctx.server_now_secs;
+        let mut server_delta = 0.0f64;
+        if server_data.last_move_at_time == 0.0
+            || server_data.last_move_at_time + 10.0 <= now
+            || server_data.last_timestamp < timestamp
+            || 200.0 <= (server_data.last_timestamp - timestamp).abs()
+        {
+            server_data.last_timestamp = timestamp;
+            server_data.last_move_at_time = now;
+            let mut burst_check = true;
+            if net_config.disable_timestamp_verification || 0.0 < server_data.server_time_stamp {
+                server_delta = now - server_data.server_time_stamp;
+                if server_delta > 2.0 {
+                    server_data.burst_spike_detected = true;
+                    server_data.burst_spike_delay = 0.25;
+                    burst_check = false;
+                }
+            } else {
+                server_data.server_time_stamp = now;
+            }
+            if burst_check && server_data.burst_spike_detected {
+                server_data.burst_spike_delay =
+                    (server_data.burst_spike_delay as f64 - server_delta) as f32;
+                if server_data.burst_spike_delay < 0.0 {
+                    server_data.burst_spike_detected = false;
+                }
+            }
+            if !net_config.using_speed_hack_detection {
+                return true;
+            }
+            if let Some(base) = self.movement_base
+                && world.base_owner_is_wild_kaiju_dino(base)
+            {
+                return true;
+            }
+            let time_diff = (timestamp - server_data.current_client_timestamp) as f64 - server_delta;
+            let mut denom = time_diff.abs();
+            if denom < 0.01 {
+                denom = 0.01;
+            }
+            let multiplier = net_config.speed_hack_multiplier as f64;
+            if server_delta <= 1.25 {
+                if server_data.spike_detected {
+                    server_data.spike_margin -= server_delta;
+                    if server_data.spike_margin < 1.25 {
+                        server_data.spike_detected = false;
+                    }
+                }
+            } else {
+                server_data.spike_detected = true;
+                server_data.spike_margin = server_delta;
+            }
+            let mut readjust_only = false;
+            if server_data.speed_hack_detected {
+                server_data.time_margin -= server_delta;
+                if 1.0 <= server_data.time_margin {
+                    readjust_only = true;
+                } else {
+                    server_data.speed_hack_detected = false;
+                }
+            }
+            if !readjust_only {
+                let min_margin = if server_data.spike_detected {
+                    -server_data.spike_margin
+                } else {
+                    -1.25
+                };
+                let margin =
+                    (time_diff + server_data.time_margin) - (server_delta / denom) * 0.01 * multiplier;
+                server_data.time_margin = if min_margin <= margin {
+                    if margin < 2.25 { margin } else { 2.25 }
+                } else {
+                    min_margin
+                };
+                if server_data.time_margin < 2.0 {
+                    return true;
+                }
+                server_data.speed_hack_detected = true;
+            }
+        } else {
+            server_data.speed_hack_detected = true;
+        }
+        server_data.current_client_timestamp = timestamp;
+        server_data.server_time_stamp = now;
+        self.readjust_client_position_to_current(timestamp, ctx.world_time_secs, server_data, world);
+        false
     }
 
-    /// Exact UE 4.5 + ARK `UCharacterMovementComponent::ServerMove_Implementation` (`0x1424d9670`).
+    /// UE 4.5 + ARK `UCharacterMovementComponent::ServerMove_Implementation` (`0x1424d9670`),
+    /// executing branch (`!GAllowServerCombineMoves || GInExecuteMove`).
     pub fn server_move<Q: CollisionQuery>(
         &mut self,
         input: ServerMoveInput,
-        server_now_secs: f64,
-        world_time_secs: f64,
+        ctx: &ServerMoveContext,
         server_data: &mut ServerPredictionData,
         net_config: &NetworkConfig,
         world: &Q,
     ) -> ReconcileOutcome {
-        // 1. Validate all floats are finite (`0x1424d96b4..0x1424d986a`).
-        if !input.timestamp.is_finite()
+        if !self.has_valid_data()
+            || !self.primary_component_tick_enabled
+            || input.timestamp.is_nan()
             || !input.in_accel.is_finite()
             || !input.client_loc.is_finite()
         {
@@ -427,145 +434,224 @@ impl CharacterMovement {
                 adjustment: None,
             };
         }
-
-        // 2. Verify monotonic timestamp & reset (`VerifyClientTimeStamp`).
         if !verify_client_timestamp(input.timestamp, server_data, net_config) {
             return ReconcileOutcome::Rejected {
                 reason: RejectReason::StaleTimestamp,
                 adjustment: None,
             };
         }
-
-        // 3. Anti-speedhack, spike margin & burst-spike detection (`ProcessClientTimeStamp`).
-        if !process_client_timestamp(input.timestamp, server_now_secs, server_data, net_config) {
-            let adj = self.build_correction(input.timestamp, false, world);
-            server_data.pending_adjustment = Some(adj);
+        if !self.process_client_timestamp(input.timestamp, ctx, server_data, net_config, world) {
             return ReconcileOutcome::Rejected {
                 reason: RejectReason::SpeedHackOrRewind,
-                adjustment: Some(adj),
+                adjustment: Some(server_data.pending_adjustment),
             };
         }
-
-        // 4. Compute bounded server delta time (`0x1424d9a67..0x1424d9a83`).
-        let max_dt = server_data.max_response_time.min(net_config.max_response_time);
-        let delta_time = (input.timestamp - server_data.current_client_timestamp)
-            .clamp(0.0, max_dt);
-        server_data.current_client_timestamp = input.timestamp;
-        server_data.server_time_stamp = server_now_secs;
-
-        // 5. Convert dynamic-base relative InAccel & ControlRotation to world space (`0x1424d9670` lines 23370, 23407-23419).
-        let mut world_accel = input.in_accel;
-        let mut control_rot = Rotator::from_packed_view(input.view);
-        control_rot.roll = (input.client_roll as f32) * (360.0 / 256.0);
-        if let Some(base_id) = input.client_movement_base
-            && let Some(base_tf) = world.base_transform(base_id)
-            && base_tf.is_dynamic
+        let mut accel = input.in_accel;
+        let mut received_client_data = true;
+        if let Some(received) = ctx.player_controller {
+            received_client_data = received;
+            if !received {
+                accel = Vec3::ZERO;
+            }
+        }
+        // bReplicateRelativeToAttachedParent == 0: ConvertToAbsAccel (0x1424d4b00 inlined
+        // template). The attached-parent branch converts only when the pawn has an attach
+        // parent actor; Rust pawns have none.
+        if !net_config.replicate_relative_to_attached_parent
+            && let Some(base) = Self::dynamic_base_transform(world, input.client_movement_base)
         {
-            world_accel = base_tf.rotation.rotate_vector(world_accel);
-            let base_rot = base_tf.rotation.to_rotator();
-            control_rot.pitch += base_rot.pitch;
-            control_rot.yaw += base_rot.yaw;
+            accel = base.rotation.rotate_vector(accel);
         }
-
-        // Burst-spike guard (`0x1424d9670` line 23423): skip MoveAutonomous & error handling.
-        if server_data.burst_spike_detected {
-            return ReconcileOutcome::SimulatedNoCheck { delta_time };
+        let delta_time = (input.timestamp - server_data.current_client_timestamp)
+            .min(server_data.max_response_time);
+        server_data.current_client_timestamp = input.timestamp;
+        server_data.server_time_stamp = ctx.server_now_secs;
+        let mut view_rot = view_rotation(input.view, input.client_roll);
+        if let Some(base) = Self::dynamic_base_transform(world, input.client_movement_base) {
+            let base_rot = base.rotation.to_rotator();
+            view_rot.pitch += base_rot.pitch;
+            view_rot.yaw += base_rot.yaw;
         }
-
-        // Skip MoveAutonomous when delta_time <= 0.0 (`0x1424d9670` line 23425), still checking client error.
-        let quantized_accel = world_accel.net_quantize_100();
-        if delta_time > 0.0 {
-            self.move_autonomous(
+        if received_client_data && !server_data.burst_spike_detected {
+            if !ctx.paused && 0.0 < delta_time {
+                // PC->SetControlRotation + PC->UpdateRotation feed the pawn rotation that
+                // MoveAutonomous runs with.
+                self.move_autonomous(
+                    input.timestamp,
+                    delta_time,
+                    MovementInput {
+                        acceleration: accel,
+                        control_rotation: view_rot,
+                        compressed_flags: input.compressed_flags,
+                    },
+                    world,
+                );
+            }
+            return self.server_move_handle_client_error(
                 input.timestamp,
                 delta_time,
+                accel,
+                input.client_loc,
+                input.client_movement_base,
+                input.client_base_bone_name,
+                input.client_movement_mode,
+                ctx,
+                server_data,
+                net_config,
+                world,
+            );
+        }
+        ReconcileOutcome::SimulatedNoCheck { delta_time }
+    }
+
+    /// `ServerMoveDual_Implementation` (`0x1424d8e30`): `ServerMove_Implementation` for the
+    /// pending move with `ClientLoc = (1,2,3)`, then for the current move.
+    pub fn server_move_dual<Q: CollisionQuery>(
+        &mut self,
+        dual: ServerMoveDualInput,
+        ctx: &ServerMoveContext,
+        server_data: &mut ServerPredictionData,
+        net_config: &NetworkConfig,
+        world: &Q,
+    ) -> ReconcileOutcome {
+        let _ = self.server_move(dual.pending_move(), ctx, server_data, net_config, world);
+        self.server_move(dual.current, ctx, server_data, net_config, world)
+    }
+
+    /// `ServerMoveOld_Implementation` (`0x1424d7410`), executing branch: replays a dropped
+    /// move through `MoveAutonomous` without a client error check.
+    pub fn server_move_old<Q: CollisionQuery>(
+        &mut self,
+        old: ServerMoveOldInput,
+        ctx: &ServerMoveContext,
+        server_data: &mut ServerPredictionData,
+        net_config: &NetworkConfig,
+        world: &Q,
+    ) -> ReconcileOutcome {
+        if !self.has_valid_data()
+            || !self.primary_component_tick_enabled
+            || old.old_timestamp.is_nan()
+            || !old.old_accel.is_finite()
+        {
+            return ReconcileOutcome::Rejected {
+                reason: RejectReason::InvalidInput,
+                adjustment: None,
+            };
+        }
+        if !verify_client_timestamp(old.old_timestamp, server_data, net_config) {
+            return ReconcileOutcome::Rejected {
+                reason: RejectReason::StaleTimestamp,
+                adjustment: None,
+            };
+        }
+        if !self.process_client_timestamp(old.old_timestamp, ctx, server_data, net_config, world) {
+            return ReconcileOutcome::Rejected {
+                reason: RejectReason::SpeedHackOrRewind,
+                adjustment: Some(server_data.pending_adjustment),
+            };
+        }
+        let max_delta = ctx.time_dilation * server_data.max_response_time;
+        let mut delta_time = old.old_timestamp - server_data.current_client_timestamp;
+        if max_delta < delta_time {
+            delta_time = max_delta;
+        }
+        // MoveAutonomous runs with the pawn's current rotation; ServerMoveOld carries no view.
+        let rotation = self.rotation;
+        self.move_autonomous(
+            old.old_timestamp,
+            delta_time,
+            MovementInput {
+                acceleration: old.old_accel,
+                control_rotation: rotation,
+                compressed_flags: old.old_move_flags,
+            },
+            world,
+        );
+        server_data.current_client_timestamp = old.old_timestamp;
+        server_data.server_time_stamp = ctx.server_now_secs;
+        ReconcileOutcome::SimulatedNoCheck { delta_time }
+    }
+
+    /// `ServerMoveOnlyRotation_Implementation` (`0x1424da580`), executing branch.
+    pub fn server_move_only_rotation<Q: CollisionQuery>(
+        &mut self,
+        timestamp: f32,
+        client_roll: u8,
+        view: u32,
+        ctx: &ServerMoveContext,
+        server_data: &mut ServerPredictionData,
+        net_config: &NetworkConfig,
+        world: &Q,
+    ) -> ReconcileOutcome {
+        if !self.has_valid_data() || !self.primary_component_tick_enabled || timestamp.is_nan() {
+            return ReconcileOutcome::Rejected {
+                reason: RejectReason::InvalidInput,
+                adjustment: None,
+            };
+        }
+        if !verify_client_timestamp(timestamp, server_data, net_config) {
+            return ReconcileOutcome::Rejected {
+                reason: RejectReason::StaleTimestamp,
+                adjustment: None,
+            };
+        }
+        if !self.process_client_timestamp(timestamp, ctx, server_data, net_config, world) {
+            return ReconcileOutcome::Rejected {
+                reason: RejectReason::SpeedHackOrRewind,
+                adjustment: Some(server_data.pending_adjustment),
+            };
+        }
+        let delta_time =
+            (timestamp - server_data.current_client_timestamp).min(server_data.max_response_time);
+        server_data.current_client_timestamp = timestamp;
+        server_data.server_time_stamp = ctx.server_now_secs;
+        let view_rot = view_rotation(view, client_roll);
+        // PC->SetControlRotation precedes NotifyServerReceivedClientData here.
+        if ctx.player_controller == Some(false) {
+            return ReconcileOutcome::SimulatedNoCheck { delta_time };
+        }
+        if !ctx.paused && 0.0 < delta_time {
+            // MoveAutonomous(TimeStamp, DeltaTime, 0x10, FVector::ZeroVector) (0x1424da7df).
+            self.move_autonomous(
+                timestamp,
+                delta_time,
                 MovementInput {
-                    acceleration: quantized_accel,
-                    control_rotation: control_rot,
-                    compressed_flags: input.compressed_flags,
+                    acceleration: Vec3::ZERO,
+                    control_rotation: view_rot,
+                    compressed_flags: CompressedFlags(CompressedFlags::RESERVED_1),
                 },
                 world,
             );
         }
-
-        // 6. Compare resulting server position/mode against client prediction.
-        self.server_move_handle_client_error_internal(
-            input.timestamp,
+        // ServerMoveHandleClientError(TimeStamp, DeltaTime, ZeroVector, component location,
+        // BasedMovement.MovementBase, BasedMovement.BoneName, PackNetworkMovementMode()).
+        let location = self.location;
+        let base = self.movement_base;
+        let bone = self.movement_base_bone_name;
+        let mode = self.movement_mode.pack_network(self.custom_movement_mode);
+        self.server_move_handle_client_error(
+            timestamp,
             delta_time,
-            quantized_accel,
-            input.client_loc.net_quantize_100(),
-            input.client_movement_base,
-            input.client_movement_mode,
-            None,
-            false,
-            world_time_secs,
+            Vec3::ZERO,
+            location,
+            base,
+            bone,
+            mode,
+            ctx,
             server_data,
             net_config,
             world,
         )
     }
 
-    /// Exact UE 4.5 + ARK `ServerMoveDual_Implementation` (`0x1424d8e30`): replays missed old move
-    /// with `(1,2,3)` sentinel (forwarding `client_roll`, `client_movement_base`, `client_movement_mode`)
-    /// followed by current move.
-    pub fn server_move_dual<Q: CollisionQuery>(
-        &mut self,
-        dual: ServerMoveDualInput,
-        server_now_secs: f64,
-        world_time_secs: f64,
-        server_data: &mut ServerPredictionData,
-        net_config: &NetworkConfig,
-        world: &Q,
-    ) -> ReconcileOutcome {
-        let old_move = dual.pending_move();
-        let _ = self.server_move(
-            old_move,
-            server_now_secs,
-            world_time_secs,
-            server_data,
-            net_config,
-            world,
-        );
-        self.server_move(
-            dual.current,
-            server_now_secs,
-            world_time_secs,
-            server_data,
-            net_config,
-            world,
-        )
-    }
-
-    /// Exact UE 4.5 `ServerMoveOld_Implementation` (`0x1424d7410`): replays a dropped older move
-    /// without client position error checking.
-    pub fn server_move_old<Q: CollisionQuery>(
-        &mut self,
-        old: ServerMoveOldInput,
-        server_now_secs: f64,
-        world_time_secs: f64,
-        server_data: &mut ServerPredictionData,
-        net_config: &NetworkConfig,
-        world: &Q,
-    ) -> ReconcileOutcome {
-        let move_in = old.into_move(self.rotation.to_packed_view());
-        self.server_move(
-            move_in,
-            server_now_secs,
-            world_time_secs,
-            server_data,
-            net_config,
-            world,
-        )
-    }
-
-    /// Exact ARK `ServerMoveWithRotation` / `ServerMoveHandleClientErrorForDinos` (`0x1424d86f0`)
+    /// ARK `ServerMoveWithRotation` / `ServerMoveHandleClientErrorForDinos` (`0x1424d86f0`)
     /// used when a player rides a dino.
     #[allow(clippy::too_many_arguments)]
     pub fn server_move_dino<Q: CollisionQuery>(
         &mut self,
         input: ServerMoveInput,
         client_rotation: Rotator,
-        server_now_secs: f64,
-        world_time_secs: f64,
+        ctx: &ServerMoveContext,
         server_data: &mut ServerPredictionData,
         net_config: &NetworkConfig,
         world: &Q,
@@ -585,25 +671,20 @@ impl CharacterMovement {
                 adjustment: None,
             };
         }
-        if !process_client_timestamp(input.timestamp, server_now_secs, server_data, net_config) {
-            let adj = self.build_correction(input.timestamp, true, world);
-            server_data.pending_adjustment = Some(adj);
+        if !self.process_client_timestamp(input.timestamp, ctx, server_data, net_config, world) {
             return ReconcileOutcome::Rejected {
                 reason: RejectReason::SpeedHackOrRewind,
-                adjustment: Some(adj),
+                adjustment: Some(server_data.pending_adjustment),
             };
         }
 
         let max_dt = server_data.max_response_time.min(net_config.max_response_time);
         let delta_time = (input.timestamp - server_data.current_client_timestamp).clamp(0.0, max_dt);
         server_data.current_client_timestamp = input.timestamp;
-        server_data.server_time_stamp = server_now_secs;
+        server_data.server_time_stamp = ctx.server_now_secs;
 
         let mut world_accel = input.in_accel;
-        if let Some(base_id) = input.client_movement_base
-            && let Some(base_tf) = world.base_transform(base_id)
-            && base_tf.is_dynamic
-        {
+        if let Some(base_tf) = Self::dynamic_base_transform(world, input.client_movement_base) {
             world_accel = base_tf.rotation.rotate_vector(world_accel);
         }
 
@@ -625,57 +706,150 @@ impl CharacterMovement {
             );
         }
 
-        self.server_move_handle_client_error_internal(
+        self.server_move_handle_client_error_for_dinos(
             input.timestamp,
             delta_time,
             quantized_accel,
             input.client_loc.net_quantize_100(),
             input.client_movement_base,
             input.client_movement_mode,
-            Some(client_rotation),
-            true,
-            world_time_secs,
+            client_rotation,
+            ctx,
             server_data,
             net_config,
             world,
         )
     }
 
-    /// Exact UE 4.5 + ARK `ServerMoveHandleClientError` (`0x1424d9e20`) and
-    /// `ServerMoveHandleClientErrorForDinos` (`0x1424d86f0`).
+    /// Fills `PendingAdjustment` for a correction the way `ServerMoveHandleClientError`
+    /// (`0x1424d9e20`) and `ServerMoveHandleClientErrorForDinos` (`0x1424d86f0`) do.
+    fn fill_pending_correction(
+        &self,
+        delta_time: f32,
+        ctx: &ServerMoveContext,
+        server_data: &mut ServerPredictionData,
+        world: &impl CollisionQuery,
+    ) {
+        let base = self.movement_base;
+        let adjustment = &mut server_data.pending_adjustment;
+        adjustment.new_vel = self.velocity;
+        adjustment.new_base = base;
+        adjustment.new_base_bone_name = self.movement_base_bone_name;
+        adjustment.new_loc = self.location;
+        adjustment.new_rot = self.rotation;
+        let relative = Self::dynamic_base_transform(world, base);
+        adjustment.base_relative_position = relative.is_some();
+        if let Some(base_tf) = relative {
+            adjustment.new_loc = self.based_movement_location;
+            // ConvertToRelativeAccel (0x1424d4820): rotate NewVel by the inverse base quat.
+            adjustment.new_vel = base_tf.rotation.unrotate_vector(adjustment.new_vel);
+        }
+        adjustment.delta_time = delta_time;
+        adjustment.ack_good_move = false;
+        server_data.last_update_time = ctx.world_time_secs;
+        adjustment.movement_mode = self.movement_mode.pack_network(self.custom_movement_mode);
+    }
+
+    /// UE 4.5 + ARK `UCharacterMovementComponent::ServerMoveHandleClientError` (`0x1424d9e20`).
     #[allow(clippy::too_many_arguments)]
     pub fn server_move_handle_client_error<Q: CollisionQuery>(
         &mut self,
         client_timestamp: f32,
         delta_time: f32,
-        client_loc_in: Vec3,
+        _accel: Vec3,
+        relative_client_loc: Vec3,
         client_movement_base: Option<BaseId>,
+        client_base_bone_name: BoneName,
         client_movement_mode: u8,
-        client_rotation: Option<Rotator>,
-        is_dino: bool,
-        world_time_secs: f64,
+        ctx: &ServerMoveContext,
         server_data: &mut ServerPredictionData,
         net_config: &NetworkConfig,
         world: &Q,
     ) -> ReconcileOutcome {
-        self.server_move_handle_client_error_internal(
-            client_timestamp,
-            delta_time,
-            self.acceleration,
-            client_loc_in,
-            client_movement_base,
-            client_movement_mode,
-            client_rotation,
-            is_dino,
-            world_time_secs,
-            server_data,
-            net_config,
-            world,
-        )
+        if relative_client_loc == SKIP_CLIENT_ERROR_CHECK_LOC {
+            return ReconcileOutcome::SimulatedNoCheck { delta_time };
+        }
+        if ctx.world_time_secs != server_data.last_update_time
+            && within_update_delay_bounds(ctx.world_time_secs, server_data.last_update_time, net_config)
+        {
+            return ReconcileOutcome::SimulatedNoCheck { delta_time };
+        }
+        // Base-relative ClientLoc is the capsule bottom: rotate into world space, add the base
+        // location and the scaled capsule half height.
+        let client_base = Self::dynamic_base_transform(world, client_movement_base);
+        let mut client_loc = relative_client_loc;
+        if let Some(base_tf) = client_base {
+            let world_foot = base_tf.rotation.rotate_vector(relative_client_loc) + base_tf.location;
+            client_loc = Vec3::new(
+                world_foot.x,
+                world_foot.y,
+                world_foot.z + self.capsule.half_height,
+            );
+        }
+        let mut loc_diff = self.location - client_loc;
+        let server_mode = self.movement_mode.pack_network(self.custom_movement_mode);
+        if net_config.replicate_relative_to_attached_parent {
+            loc_diff.x = 0.0;
+            loc_diff.y = 0.0;
+        }
+        let error_sq = loc_diff.size_squared();
+        let tolerance_sq = if 0.0 < net_config.player_position_error_tolerance_override {
+            net_config.player_position_error_tolerance_override
+        } else if net_config.replicate_relative_to_attached_parent {
+            net_config.attached_parent_error_squared
+        } else if client_base.is_some() {
+            net_config.dynamic_base_error_squared
+        } else {
+            net_config.max_position_error_squared
+        };
+        let within = error_sq < tolerance_sq || error_sq == tolerance_sq;
+        let outcome = if !within || server_mode != client_movement_mode {
+            self.fill_pending_correction(delta_time, ctx, server_data, world);
+            ReconcileOutcome::Corrected {
+                delta_time,
+                error_squared: error_sq,
+                tolerance_squared: tolerance_sq,
+                mode_mismatch: server_mode != client_movement_mode,
+                adjustment: server_data.pending_adjustment,
+            }
+        } else {
+            if net_config.client_authoritative_position && !loc_diff.is_zero() {
+                self.location = client_loc;
+                self.apply_network_movement_mode(client_movement_mode, world);
+                self.set_base(client_movement_base, client_base_bone_name);
+                self.update_floor_from_adjustment(world);
+                self.save_base_location(world);
+            }
+            server_data.pending_adjustment.ack_good_move = true;
+            ReconcileOutcome::Accepted {
+                delta_time,
+                error_squared: error_sq,
+                adjustment: server_data.pending_adjustment,
+            }
+        };
+        server_data.pending_adjustment.time_stamp = client_timestamp;
+        match outcome {
+            ReconcileOutcome::Corrected { delta_time, error_squared, tolerance_squared, mode_mismatch, .. } => {
+                ReconcileOutcome::Corrected {
+                    delta_time,
+                    error_squared,
+                    tolerance_squared,
+                    mode_mismatch,
+                    adjustment: server_data.pending_adjustment,
+                }
+            }
+            ReconcileOutcome::Accepted { delta_time, error_squared, .. } => ReconcileOutcome::Accepted {
+                delta_time,
+                error_squared,
+                adjustment: server_data.pending_adjustment,
+            },
+            other => other,
+        }
     }
 
+    /// ARK `UCharacterMovementComponent::ServerMoveHandleClientErrorForDinos` (`0x1424d86f0`).
     #[allow(clippy::too_many_arguments)]
-    fn server_move_handle_client_error_internal<Q: CollisionQuery>(
+    fn server_move_handle_client_error_for_dinos<Q: CollisionQuery>(
         &mut self,
         client_timestamp: f32,
         delta_time: f32,
@@ -683,115 +857,70 @@ impl CharacterMovement {
         client_loc_in: Vec3,
         client_movement_base: Option<BaseId>,
         client_movement_mode: u8,
-        client_rotation: Option<Rotator>,
-        is_dino: bool,
-        world_time_secs: f64,
+        client_rotation: Rotator,
+        ctx: &ServerMoveContext,
         server_data: &mut ServerPredictionData,
         net_config: &NetworkConfig,
         world: &Q,
     ) -> ReconcileOutcome {
-        // Sentinel `(1.0, 2.0, 3.0)` skips client error checking (`0x1424d9e50..0x1424d9e76`).
         if client_loc_in == SKIP_CLIENT_ERROR_CHECK_LOC {
             return ReconcileOutcome::SimulatedNoCheck { delta_time };
         }
-
-        // ASE ServerMoveHandleClientError (0x1424d9e20) bypasses the delay
-        // in the correction's own world tick. Another checked move can
-        // still replace the pending response before SendClientAdjustment.
-        if world_time_secs != server_data.last_update_time
-            && within_update_delay_bounds(world_time_secs, server_data.last_update_time, net_config)
+        if ctx.world_time_secs != server_data.last_update_time
+            && within_update_delay_bounds(ctx.world_time_secs, server_data.last_update_time, net_config)
         {
             return ReconcileOutcome::SimulatedNoCheck { delta_time };
         }
-
-        // Convert client location from dynamic base space to world space (`0x1424d9e20` lines 22115-22181):
-        // base-relative ClientLoc is stored from the capsule bottom, so add `capsule.half_height` to Z.
         let mut client_loc = client_loc_in;
-        let mut client_on_dynamic_base = false;
-        if let Some(base_id) = client_movement_base
-            && let Some(base_tf) = world.base_transform(base_id)
-            && base_tf.is_dynamic
-        {
-            client_on_dynamic_base = true;
-            let world_foot =
-                base_tf.location + base_tf.rotation.rotate_vector(client_loc_in);
+        if let Some(base_tf) = Self::dynamic_base_transform(world, client_movement_base) {
+            let world_foot = base_tf.location + base_tf.rotation.rotate_vector(client_loc_in);
             client_loc = Vec3::new(
                 world_foot.x,
                 world_foot.y,
                 world_foot.z + self.capsule.half_height,
             );
         }
-
-        let mut loc_diff = self.location - client_loc;
+        let loc_diff = self.location - client_loc;
         let server_mode = self.movement_mode.pack_network(self.custom_movement_mode);
-
-        if net_config.replicate_relative_to_attached_parent && !is_dino {
-            loc_diff.x = 0.0;
-            loc_diff.y = 0.0;
-        }
-
         let error_sq = loc_diff.size_squared();
-
-        let (tolerance_sq, rot_exceeded, mode_mismatch) = if is_dino {
-            // `ServerMoveHandleClientErrorForDinos` (`0x1424d86f0` lines 22490-22502, 22548):
-            // - uses incoming `in_accel` (not post-movement acceleration) for moving vs stopped tolerance
-            // - checks YAW ONLY against 15 deg tolerance (not pitch/roll)
-            let is_moving_or_flying =
-                self.movement_mode == MovementMode::Flying || !in_accel.is_zero();
-            let tol = if is_moving_or_flying {
-                net_config.dino_position_error_tolerance_moving_flying
-            } else {
-                net_config.dino_position_error_tolerance_stopped
-            };
-            let rot_bad = client_rotation.is_some_and(|cr| {
-                self.rotation.yaw_angular_diff_degrees(cr)
-                    > net_config.dino_rotation_error_tolerance_degrees
-            });
-            let mode_bad = net_config.server_correct_for_movement_mode_changes
-                && server_mode != client_movement_mode;
-            (tol, rot_bad, mode_bad)
+        // Uses the incoming acceleration for the moving vs stopped tolerance and checks yaw only.
+        let is_moving_or_flying = self.movement_mode == MovementMode::Flying || !in_accel.is_zero();
+        let tolerance_sq = if is_moving_or_flying {
+            net_config.dino_position_error_tolerance_moving_flying
         } else {
-            // `ServerMoveHandleClientError` (`0x1424da231..0x1424da34f`).
-            let tol = if net_config.player_position_error_tolerance_override > 0.0 {
-                net_config.player_position_error_tolerance_override
-            } else if net_config.replicate_relative_to_attached_parent {
-                net_config.attached_parent_error_squared
-            } else if client_on_dynamic_base {
-                net_config.dynamic_base_error_squared
-            } else {
-                net_config.max_position_error_squared
-            };
-            let mode_bad = server_mode != client_movement_mode;
-            (tol, false, mode_bad)
+            net_config.dino_position_error_tolerance_stopped
         };
-
-        if error_sq > tolerance_sq || rot_exceeded || mode_mismatch {
-            let adj = self.build_correction(client_timestamp, is_dino, world);
-            server_data.pending_adjustment = Some(adj);
-            server_data.last_update_time = world_time_secs;
+        let rot_exceeded = self.rotation.yaw_angular_diff_degrees(client_rotation)
+            > net_config.dino_rotation_error_tolerance_degrees;
+        let mode_mismatch =
+            net_config.server_correct_for_movement_mode_changes && server_mode != client_movement_mode;
+        let outcome = if error_sq > tolerance_sq || rot_exceeded || mode_mismatch {
+            self.fill_pending_correction(delta_time, ctx, server_data, world);
+            server_data.pending_adjustment.new_vel = self.velocity;
+            server_data.pending_adjustment.time_stamp = client_timestamp;
             ReconcileOutcome::Corrected {
                 delta_time,
                 error_squared: error_sq,
                 tolerance_squared: tolerance_sq,
                 mode_mismatch,
-                adjustment: adj,
+                adjustment: server_data.pending_adjustment,
             }
         } else {
-            // Within tolerance: optionally accept client authoritative position (`0x1424da34f..0x1424da3ca`).
             if net_config.client_authoritative_position
-                && (!loc_diff.is_zero() || (is_dino && server_mode != client_movement_mode))
+                && (!loc_diff.is_zero() || server_mode != client_movement_mode)
             {
                 self.location = client_loc;
                 let (cmode, ccustom) = MovementMode::unpack_network(client_movement_mode);
                 self.set_movement_mode(cmode, ccustom, world);
             }
-            let adj = ClientAdjustment::AckGoodMove { timestamp: client_timestamp };
-            server_data.pending_adjustment = Some(adj);
+            server_data.pending_adjustment.ack_good_move = true;
+            server_data.pending_adjustment.time_stamp = client_timestamp;
             ReconcileOutcome::Accepted {
                 delta_time,
                 error_squared: error_sq,
-                adjustment: adj,
+                adjustment: server_data.pending_adjustment,
             }
-        }
+        };
+        outcome
     }
 }

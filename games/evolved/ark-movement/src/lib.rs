@@ -33,11 +33,11 @@ pub use math::{
 };
 pub use server_move::{
     ClientAdjustment, ReconcileOutcome, RejectReason, SKIP_CLIENT_ERROR_CHECK_LOC,
-    ServerMoveDualInput, ServerMoveInput, ServerMoveOldInput, ServerPredictionData,
-    process_client_timestamp, verify_client_timestamp, within_update_delay_bounds,
+    ServerMoveContext, ServerMoveDualInput, ServerMoveInput, ServerMoveOldInput,
+    ServerPredictionData, verify_client_timestamp, within_update_delay_bounds,
 };
 pub use types::{
-    BaseId, BaseTransform, CUSTOM_MOVE_CLIMBING, CUSTOM_MOVE_LADDER, CapsuleShape,
+    BaseId, BaseTransform, BoneName, CUSTOM_MOVE_CLIMBING, CUSTOM_MOVE_LADDER, CapsuleShape,
     CompressedFlags, FindFloorResult, HitActorKind, HitResult, MovementEvent, MovementInput,
     MovementMode, StepDownResult, WalkableSlopeBehavior, WaterVolumeInfo,
 };

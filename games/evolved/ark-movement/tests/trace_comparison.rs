@@ -381,16 +381,18 @@ fn property_fuzz_determinism_finiteness_and_lockstep_zero_drift() {
         let outcome = run_b.server_move(
             ServerMoveInput {
                 timestamp: ts,
-                in_accel: raw_accel,
+                // InAccel is an FVector_NetQuantize100 RPC parameter: the wire delivers it
+                // quantized and ServerMove_Implementation (0x1424d9670) uses it as received.
+                in_accel: raw_accel.net_quantize_100(),
                 client_loc: run_a.location,
                 compressed_flags: flags,
                 client_roll: 0,
                 view: rot.to_packed_view(),
                 client_movement_base: None,
+                client_base_bone_name: ark_movement::BoneName::NONE,
                 client_movement_mode: run_a.movement_mode.pack_network(run_a.custom_movement_mode),
             },
-            ts as f64,
-            ts as f64,
+            &ark_movement::ServerMoveContext::player(ts as f64, ts as f64),
             &mut server_data,
             &net_cfg,
             &world,

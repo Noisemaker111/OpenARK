@@ -3,7 +3,9 @@
 //! (0x25ffa2d) calls SendClientAdjustment, which clears it at 0x24daf6a.
 //! Simulate every sample, including recovered and paired moves. Only the
 //! reply is deferred to the end of the batch feeding the next network tick.
-use super::{BootedServer, ClientAdjustment, NetName, NetVec3, NetworkGuid, NetworkRuntime, PendingRpc, PropValue};
+use super::{BootedServer, ClientAdjustment, NetVec3, NetworkGuid, NetworkRuntime, PendingRpc, PropValue};
+use crate::physics_bridge::foundations::{BaseKey, Foundations};
+use ark_movement::{BaseId, CharacterMovement, ServerPredictionData};
 
 impl BootedServer {
     pub(super) fn process_rpc_batch(&mut self, rpcs: Vec<PendingRpc>, now: f64) -> Result<(), String> {
@@ -37,108 +39,159 @@ impl BootedServer {
         self.send_movement_replies();
     }
 
+    /// Names the component behind a movement base for replay output: `map:<body>` for a
+    /// map body, `<class>.<component>@[x,y,z]` (owner actor location) for a placed
+    /// structure, so a replay can match it to the stock server's actor of that class there.
+    #[doc(hidden)]
+    pub fn debug_movement_base_name(&self, base: Option<BaseId>) -> Option<String> {
+        Some(match self.gameplay.foundations.base_key(base?)? {
+            BaseKey::MapBody(body) => format!("map:{body}"),
+            BaseKey::Placed { owner, component } => {
+                let objects = self.world.objects();
+                let class = objects.class_of(owner)
+                    .map_or_else(String::new, |name| self.world.names().resolve(name).to_string());
+                let [x, y, z, ..] = objects.location_of(owner).unwrap_or_default();
+                format!("{class}.{component}@[{x},{y},{z}]")
+            }
+        })
+    }
+
     fn send_movement_replies(&mut self) {
         let Some(net) = &mut self.network else { return };
+        let foundations = &self.gameplay.foundations;
         for (&cid, player) in &mut self.gameplay.players {
-            if let Some(reply) = player.prediction.pending_adjustment.take()
-                && let Some(guids) = net.player_guids.get(&cid).copied()
+            if let Some(guids) = net.player_guids.get(&cid).copied()
                 && player.mounted_dino_guid.is_none()
             {
-                let mode = player
-                    .movement
-                    .movement_mode
-                    .pack_network(player.movement.custom_movement_mode);
-                send(net, cid, guids.character, guids.movement_component, reply, mode);
+                send_client_adjustment(
+                    net, foundations, cid, guids.character, guids.movement_component,
+                    &player.movement, &mut player.prediction,
+                );
             }
             if let Some(state) = &mut player.mounted_state
-                && let Some(reply) = state.prediction.pending_adjustment.take()
                 && let Some(actor) = player.mounted_dino_guid
                 && let Some(component) = player
                     .mounted_dino
                     .and_then(|d| net.world_to_move_guid.get(&d).copied())
             {
-                let mode = state
-                    .movement
-                    .movement_mode
-                    .pack_network(state.movement.custom_movement_mode);
-                send(net, cid, actor, component, reply, mode);
+                send_client_adjustment(
+                    net, foundations, cid, actor, component, &state.movement, &mut state.prediction,
+                );
             }
         }
     }
 }
 
-/// Stock SendClientAdjustment chooses the very-short RPC only when every
-/// component of the pending velocity compares equal to zero.
-pub fn client_adjustment_for_wire(reply: ClientAdjustment) -> ClientAdjustment {
-    match reply {
-        ClientAdjustment::AdjustPosition {
-            timestamp, new_loc, new_vel, new_base, base_is_relative, server_movement_mode, ..
-        } if new_vel.is_zero() => ClientAdjustment::VeryShortAdjustPosition {
-            timestamp, new_loc, new_base, base_is_relative, server_movement_mode,
-        },
-        _ => reply,
+/// The client RPC `SendClientAdjustment` (`0x1424dae00`) would call for the pending
+/// adjustment, given `ACharacter::ReplicateMovementToSimulatedClients()`: `None` while
+/// `TimeStamp <= 0`; the very-short form only when every `NewVel` component equals zero.
+pub fn client_adjustment_rpc(adjustment: &ClientAdjustment, replicate_movement: bool) -> Option<&'static str> {
+    if !(0.0 < adjustment.time_stamp) {
+        return None;
+    }
+    if adjustment.ack_good_move {
+        return Some("ClientAckGoodMove");
+    }
+    if !replicate_movement {
+        return None;
+    }
+    let v = adjustment.new_vel;
+    Some(if v.x == 0.0 && v.y == 0.0 && v.z == 0.0 {
+        "ClientVeryShortAdjustPosition"
+    } else {
+        "ClientAdjustPosition"
+    })
+}
+
+/// `ACharacter::ReplicateMovementToSimulatedClients` (`0x142a0d3b0`) is a
+/// BlueprintNativeEvent; the native implementation (`ACharacter` vtable `0xbc8`, folded
+/// with `IModuleInterface::SupportsAutomaticShutdown`) returns `true`.
+pub fn replicate_movement_to_simulated_clients() -> bool {
+    true
+}
+
+/// `NetworkGuid` the package map writes for a movement base component. Placed structure
+/// components are default subobjects of their replicated actor (`<actor>.<component>`).
+/// A map component with no recorded path, or a structure actor without a channel,
+/// serializes as null, the way `UPackageMapClient::SerializeObject` writes an object
+/// that is not supported for networking.
+pub(crate) fn movement_base_guid(
+    net: &mut NetworkRuntime,
+    foundations: &Foundations,
+    base: Option<BaseId>,
+) -> NetworkGuid {
+    match base.and_then(|id| foundations.base_key(id)) {
+        Some(BaseKey::Placed { owner, component }) => net
+            .world_to_net_guid
+            .get(&owner)
+            .copied()
+            .map_or(NetworkGuid::INVALID, |actor| {
+                net.udp.net.guid_cache.get_or_assign_dynamic(actor, component)
+            }),
+        Some(BaseKey::MapBody(_)) | None => NetworkGuid::INVALID,
     }
 }
 
-fn send(
+/// The component a client's `ClientMovementBase` reference names, as the package map
+/// resolves it for `ServerMove_Implementation`: a default subobject of a replicated placed
+/// structure. References the server cannot resolve (map components without a recorded
+/// path) arrive as null.
+pub(crate) fn resolve_client_movement_base(
+    net: &NetworkRuntime,
+    foundations: &Foundations,
+    guid: NetworkGuid,
+) -> Option<BaseId> {
+    let entry = net.udp.net.guid_cache.get(guid)?;
+    let owner = net.net_guid_to_world.get(&entry.outer).copied()?;
+    Some(foundations.base_id(BaseKey::Placed { owner, component: entry.path_name.clone() }))
+}
+
+/// `UCharacterMovementComponent::SendClientAdjustment` (`0x1424dae00`).
+fn send_client_adjustment(
     net: &mut NetworkRuntime,
+    foundations: &Foundations,
     cid: u32,
     actor: NetworkGuid,
     component: NetworkGuid,
-    reply: ClientAdjustment,
-    server_movement_mode: u8,
+    movement: &CharacterMovement,
+    data: &mut ServerPredictionData,
 ) {
     use PropValue::{Bool, Byte, Float, Name, Object, Vector};
-    let result = match client_adjustment_for_wire(reply) {
-        ClientAdjustment::AckGoodMove { timestamp } => {
-            net.udp
-                .net
-                .send_subobject_client_rpc(cid, actor, component, "ClientAckGoodMove", &[Float(timestamp)])
+    if !movement.has_valid_data() || !(0.0 < data.pending_adjustment.time_stamp) {
+        return;
+    }
+    let adjustment = data.pending_adjustment;
+    let rpc = client_adjustment_rpc(&adjustment, replicate_movement_to_simulated_clients());
+    let mode = || movement.movement_mode.pack_network(movement.custom_movement_mode);
+    let result = match rpc {
+        Some("ClientAckGoodMove") => net.udp.net.send_subobject_client_rpc(
+            cid, actor, component, "ClientAckGoodMove", &[Float(adjustment.time_stamp)],
+        ),
+        Some(name) => {
+            let base = movement_base_guid(net, foundations, adjustment.new_base);
+            let bone = crate::net_bridge::movement::bone_net_name(adjustment.new_base_bone_name);
+            let loc = adjustment.new_loc;
+            let mut args = vec![Float(adjustment.time_stamp), Vector(NetVec3::new(loc.x, loc.y, loc.z))];
+            if name == "ClientAdjustPosition" {
+                let vel = adjustment.new_vel;
+                args.push(Vector(NetVec3::new(vel.x, vel.y, vel.z)));
+            }
+            args.extend([
+                Object(base),
+                Name(bone),
+                Bool(adjustment.new_base.is_some()),
+                Bool(adjustment.base_relative_position),
+                Byte(mode()),
+            ]);
+            net.udp.net.send_subobject_client_rpc(cid, actor, component, name, &args)
         }
-        ClientAdjustment::VeryShortAdjustPosition {
-            timestamp,
-            new_loc,
-            ..
-        } => net.udp.net.send_subobject_client_rpc(
-            cid,
-            actor,
-            component,
-            "ClientVeryShortAdjustPosition",
-            &[
-                Float(timestamp),
-                Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
-                Object(NetworkGuid::INVALID),
-                Name(NetName::Hardcoded(0)),
-                Bool(false),
-                Bool(false),
-                Byte(server_movement_mode),
-            ],
-        ),
-        ClientAdjustment::AdjustPosition {
-            timestamp,
-            new_loc,
-            new_vel,
-            ..
-        } => net.udp.net.send_subobject_client_rpc(
-            cid,
-            actor,
-            component,
-            "ClientAdjustPosition",
-            &[
-                Float(timestamp),
-                Vector(NetVec3::new(new_loc.x, new_loc.y, new_loc.z)),
-                Vector(NetVec3::new(new_vel.x, new_vel.y, new_vel.z)),
-                Object(NetworkGuid::INVALID),
-                Name(NetName::Hardcoded(0)),
-                Bool(false),
-                Bool(false),
-                Byte(server_movement_mode),
-            ],
-        ),
+        None => Ok(()),
     };
     if let Err(error) = result {
         eprintln!("movement reply for {cid} failed: {error}");
     }
+    data.pending_adjustment.time_stamp = 0.0;
+    data.pending_adjustment.ack_good_move = false;
 }
 
 #[cfg(test)]
@@ -148,22 +201,30 @@ mod tests {
 
     #[test]
     fn stock_very_short_adjustment_requires_exactly_zero_velocity() {
-        let adjustment = |new_vel| ClientAdjustment::AdjustPosition {
-            timestamp: 1.0,
-            new_loc: Vec3::ZERO,
+        let adjustment = |new_vel| ClientAdjustment {
+            time_stamp: 1.0,
             new_vel,
-            new_rotation: None,
             new_base: Some(7),
-            base_is_relative: true,
-            server_movement_mode: 1,
+            base_relative_position: true,
+            movement_mode: 1,
+            ..ClientAdjustment::default()
         };
-        assert!(matches!(
-            client_adjustment_for_wire(adjustment(Vec3::new(0.0, -0.0, 0.0))),
-            ClientAdjustment::VeryShortAdjustPosition { new_base: Some(7), base_is_relative: true, .. }
-        ));
+        assert_eq!(
+            client_adjustment_rpc(&adjustment(Vec3::new(0.0, -0.0, 0.0)), true),
+            Some("ClientVeryShortAdjustPosition")
+        );
         for velocity in [Vec3::new(f32::MIN_POSITIVE, 0.0, 0.0), Vec3::new(0.0, 0.1, 0.0), Vec3::new(0.0, 0.0, -0.1)] {
-            let full_reply = adjustment(velocity);
-            assert_eq!(client_adjustment_for_wire(full_reply), full_reply);
+            assert_eq!(client_adjustment_rpc(&adjustment(velocity), true), Some("ClientAdjustPosition"));
         }
+    }
+
+    #[test]
+    fn send_client_adjustment_requires_a_positive_timestamp_and_replication_for_corrections() {
+        let ack = ClientAdjustment { time_stamp: 0.5, ack_good_move: true, ..ClientAdjustment::default() };
+        assert_eq!(client_adjustment_rpc(&ack, false), Some("ClientAckGoodMove"));
+        let correction = ClientAdjustment { time_stamp: 0.5, ..ClientAdjustment::default() };
+        assert_eq!(client_adjustment_rpc(&correction, false), None);
+        assert_eq!(client_adjustment_rpc(&ClientAdjustment { time_stamp: 0.0, ..ack }, true), None);
+        assert_eq!(client_adjustment_rpc(&ClientAdjustment { time_stamp: -1.0, ..ack }, true), None);
     }
 }

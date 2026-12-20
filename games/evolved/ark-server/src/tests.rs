@@ -140,9 +140,11 @@ fn physics_bridge_drives_character_movement_and_server_move() {
         client_roll: 0,
         view: 0,
         client_movement_base: None,
+        client_base_bone_name: ark_movement::BoneName::NONE,
         client_movement_mode: MovementMode::Walking.pack_network(0),
     };
-    let outcome = cm.server_move(bad_move, 0.0333, 0.0333, &mut pred, &net_cfg, &physics);
+    let ctx = ark_movement::ServerMoveContext::player(0.0333, 0.0333);
+    let outcome = cm.server_move(bad_move, &ctx, &mut pred, &net_cfg, &physics);
     assert!(
         matches!(outcome, ReconcileOutcome::Corrected { .. }),
         "expected correction on large client drift, got {outcome:?}"

@@ -1,12 +1,48 @@
 //! Position-bearing and recovered CharacterMovementComponent requests.
 //! Decode the common fields once for the ordinary and rotation-bearing forms.
 use super::{ClientRpcStateMap, MoveVec3, PendingRpc, UdpGameServer};
-use ark_movement::{CompressedFlags, ServerMoveDualInput, ServerMoveInput, ServerMoveOldInput};
+use ark_movement::{BoneName, CompressedFlags, ServerMoveDualInput, ServerMoveInput, ServerMoveOldInput};
+use ark_server_net::bitstream::NetName;
+use ark_server_net::netguid::NetworkGuid;
 use ark_server_net::replayout::PropValue;
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
-fn current(args: &[PropValue]) -> Result<ServerMoveInput, String> {
+/// Process-wide bone `FName` table, like the engine's global name table. Hardcoded names
+/// keep their index (`NAME_None == 0`); other names get the indices above `1 << 31`.
+fn bone_names() -> &'static Mutex<Vec<NetName>> {
+    static NAMES: OnceLock<Mutex<Vec<NetName>>> = OnceLock::new();
+    NAMES.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+const DYNAMIC_BONE: u32 = 1 << 31;
+
+/// `ClientBaseBoneName` as the movement component's `FName`.
+pub(crate) fn intern_bone(name: &NetName) -> BoneName {
+    match name {
+        NetName::Hardcoded(index) if *index < DYNAMIC_BONE => BoneName(*index),
+        other => {
+            let mut names = bone_names().lock().unwrap();
+            let index = names.iter().position(|n| n == other).unwrap_or_else(|| {
+                names.push(other.clone());
+                names.len() - 1
+            });
+            BoneName(DYNAMIC_BONE | index as u32)
+        }
+    }
+}
+
+/// The wire `FName` of an interned bone (`NewBaseBoneName`).
+pub(crate) fn bone_net_name(bone: BoneName) -> NetName {
+    if bone.0 & DYNAMIC_BONE == 0 {
+        return NetName::Hardcoded(bone.0);
+    }
+    bone_names().lock().unwrap()[(bone.0 & !DYNAMIC_BONE) as usize].clone()
+}
+
+/// The decoded sample and its `ClientMovementBase` reference. The base stays a wire
+/// reference until the dispatcher resolves it.
+fn current(args: &[PropValue]) -> Result<(ServerMoveInput, NetworkGuid), String> {
     use PropValue::*;
     let [
         Float(timestamp),
@@ -16,36 +52,38 @@ fn current(args: &[PropValue]) -> Result<ServerMoveInput, String> {
         Byte(roll),
         UInt32(view),
         Object(base),
-        Name(_),
+        Name(bone),
         Byte(mode),
     ] = args
     else {
         return Err("invalid ServerMove fields".into());
     };
-    Ok(ServerMoveInput {
+    Ok((ServerMoveInput {
         timestamp: *timestamp,
         in_accel: MoveVec3::new(accel.x, accel.y, accel.z),
         client_loc: MoveVec3::new(loc.x, loc.y, loc.z),
         compressed_flags: CompressedFlags(*flags),
         client_roll: *roll,
         view: *view,
-        client_movement_base: base.is_valid().then_some(u64::from(base.0)),
+        client_movement_base: None,
+        client_base_bone_name: intern_bone(bone),
         client_movement_mode: *mode,
-    })
+    }, *base))
 }
 
-fn dual(args: &[PropValue]) -> Result<ServerMoveDualInput, String> {
+fn dual(args: &[PropValue]) -> Result<(ServerMoveDualInput, NetworkGuid), String> {
     use PropValue::*;
     let [Float(t), Vector(accel), Byte(flags), UInt32(view), rest @ ..] = args else {
         return Err("invalid pending ServerMoveDual fields".into());
     };
-    Ok(ServerMoveDualInput {
+    let (current, base) = current(rest)?;
+    Ok((ServerMoveDualInput {
         time_stamp0: *t,
         in_accel0: MoveVec3::new(accel.x, accel.y, accel.z),
         pending_flags: CompressedFlags(*flags),
         view0: *view,
-        current: current(rest)?,
-    })
+        current,
+    }, base))
 }
 
 pub(super) fn register(
@@ -71,11 +109,12 @@ pub(super) fn register(
                     (_, false, fields) => (fields, None),
                     _ => return Err(format!("missing rotation on {name}")),
                 };
-                let (pending, input) = if paired {
-                    let pair = dual(fields)?;
-                    (Some(pair.pending_move()), pair.current)
+                let (pending, input, client_base) = if paired {
+                    let (pair, base) = dual(fields)?;
+                    (Some(pair.pending_move()), pair.current, base)
                 } else {
-                    (None, current(fields)?)
+                    let (input, base) = current(fields)?;
+                    (None, input, base)
                 };
                 {
                     let mut states = states.lock().unwrap();
@@ -100,6 +139,7 @@ pub(super) fn register(
                         connection_id: ctx.connection_id,
                         actor_guid: ctx.actor_guid,
                         input: sample,
+                        client_base,
                     });
                 }
                 Ok(())

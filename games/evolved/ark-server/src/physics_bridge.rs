@@ -480,13 +480,15 @@ fn fallback_sweep_plane(
     })
 }
 
-impl CollisionQuery for PhysicsWorld {
-    fn sweep_capsule(
+impl PhysicsWorld {
+    /// Capsule sweep against the map scene. The second value is the hit map body's
+    /// `user_id` (one per cooked component or instance), `None` when no map body was hit.
+    pub(crate) fn sweep_capsule_body(
         &self,
         start: MoveVec3,
         end: MoveVec3,
         capsule: CapsuleShape,
-    ) -> Option<MoveHitResult> {
+    ) -> Option<(MoveHitResult, Option<u32>)> {
         if self.scene.body_count() > 0 {
             let filter = PhysQueryFilter::by_channel(CollisionChannel::PlayerPawn);
             // `ark-physics` capsule `half_height` is cylinder segment half-length.
@@ -499,30 +501,16 @@ impl CollisionQuery for PhysicsWorld {
                 PhysQuat::IDENTITY,
                 &filter,
             ) {
-                return Some(convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end));
+                return Some((convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end), Some(hit.user_id)));
             }
         }
         self.fallback_floor_z
             .and_then(|z| fallback_sweep_plane(start, end, capsule, z))
+            .map(|hit| (hit, None))
     }
 
-    fn sweep_floor_box(
-        &self,
-        start: MoveVec3,
-        end: MoveVec3,
-        half_extents: MoveVec3,
-        yaw: f32,
-    ) -> Option<MoveHitResult> {
-        let filter = PhysQueryFilter::by_channel(CollisionChannel::PlayerPawn);
-        self.scene
-            .sweep_box(
-                to_phys(start), to_phys(end), to_phys(half_extents),
-                PhysQuat::from_axis_angle(PhysVec3::Z, yaw), &filter,
-            )
-            .map(|hit| convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end))
-    }
-
-    fn line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
+    /// Line trace against the map scene; see [`Self::sweep_capsule_body`].
+    pub(crate) fn line_trace_body(&self, start: MoveVec3, end: MoveVec3) -> Option<(MoveHitResult, Option<u32>)> {
         if self.scene.body_count() > 0 {
             // ComputeFloorDist passes the updated component's collision channel.
             let filter = PhysQueryFilter::by_channel(CollisionChannel::PlayerPawn);
@@ -530,9 +518,13 @@ impl CollisionQuery for PhysicsWorld {
                 .scene
                 .line_trace_single(to_phys(start), to_phys(end), &filter)
             {
-                return Some(convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end));
+                return Some((convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end), Some(hit.user_id)));
             }
         }
+        self.floor_plane_line_trace(start, end).map(|hit| (hit, None))
+    }
+
+    fn floor_plane_line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
         if let Some(floor_z) = self.fallback_floor_z {
             let dz = end.z - start.z;
             if start.z >= floor_z && end.z <= floor_z && dz < -1e-6 {
@@ -560,6 +552,37 @@ impl CollisionQuery for PhysicsWorld {
             }
         }
         None
+    }
+}
+
+impl CollisionQuery for PhysicsWorld {
+    fn sweep_capsule(
+        &self,
+        start: MoveVec3,
+        end: MoveVec3,
+        capsule: CapsuleShape,
+    ) -> Option<MoveHitResult> {
+        self.sweep_capsule_body(start, end, capsule).map(|(hit, _)| hit)
+    }
+
+    fn sweep_floor_box(
+        &self,
+        start: MoveVec3,
+        end: MoveVec3,
+        half_extents: MoveVec3,
+        yaw: f32,
+    ) -> Option<MoveHitResult> {
+        let filter = PhysQueryFilter::by_channel(CollisionChannel::PlayerPawn);
+        self.scene
+            .sweep_box(
+                to_phys(start), to_phys(end), to_phys(half_extents),
+                PhysQuat::from_axis_angle(PhysVec3::Z, yaw), &filter,
+            )
+            .map(|hit| convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end))
+    }
+
+    fn line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
+        self.line_trace_body(start, end).map(|(hit, _)| hit)
     }
 
     /// Capsule-channel trace for UShooterCharacterMovement::ResolvePenetrationImpl (0x140bbc2b0).

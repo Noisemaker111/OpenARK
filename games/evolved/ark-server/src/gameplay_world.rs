@@ -31,7 +31,9 @@ use ark_movement::collision::CollisionQuery;
 use ark_movement::component::CharacterMovement;
 use ark_movement::config::{MovementConfig, NetworkConfig};
 use ark_movement::math::Vec3 as MoveVec3;
-use ark_movement::server_move::{ReconcileOutcome, ServerMoveInput, ServerPredictionData};
+use ark_movement::server_move::{
+    ReconcileOutcome, ServerMoveContext, ServerMoveInput, ServerMoveOldInput, ServerPredictionData,
+};
 use ark_movement::types::{CapsuleShape, MovementMode};
 use ark_physics::channel::{CollisionChannel, QueryFilter as PhysQueryFilter};
 use ark_physics::geometry::GeometryStore;
@@ -1833,8 +1835,7 @@ impl GameplayWorld {
         let scene = self.foundations.query(physics, world);
         let outcome = player.movement.server_move(
             input,
-            server_now_secs,
-            world_time,
+            &ServerMoveContext::player(server_now_secs, world_time),
             &mut player.prediction,
             &self.net_move_config,
             &scene,
@@ -1898,6 +1899,36 @@ impl GameplayWorld {
                 ai.pos = AiVec3::new(loc.x, loc.y, loc.z);
             }
         }
+        Some(outcome)
+    }
+
+    /// `ServerMoveOld` on the survivor's own movement component.
+    pub fn handle_server_move_old(
+        &mut self,
+        world: &mut World,
+        physics: &PhysicsWorld,
+        connection_id: u32,
+        input: ServerMoveOldInput,
+        server_now_secs: f64,
+    ) -> Option<ReconcileOutcome> {
+        let player = self.players.get_mut(&connection_id)?;
+        player.refresh_movement_speed();
+        let world_time = world.clock().world_time_seconds();
+        self.foundations.prepare(world, &self.structures, &self.platform_basing);
+        let scene = self.foundations.query(physics, world);
+        let outcome = player.movement.server_move_old(
+            input,
+            &ServerMoveContext::player(server_now_secs, world_time),
+            &mut player.prediction,
+            &self.net_move_config,
+            &scene,
+        );
+        player.server_moves_processed += 1;
+        let loc = player.movement.location;
+        let rot = player.movement.rotation;
+        let _ = world
+            .objects_mut()
+            .set_location(player.world_pawn_id, [loc.x, loc.y, loc.z, rot.pitch, rot.yaw, rot.roll]);
         Some(outcome)
     }
 

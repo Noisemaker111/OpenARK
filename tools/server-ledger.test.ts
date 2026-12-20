@@ -249,15 +249,18 @@ describe("server-ledger synthetic classification", () => {
       }
       fn dispatch_rpc_batch() { self.dispatch_pending_rpc(rpc, now)?; }
       fn send_movement_replies() {
-        if let Some(reply) = player.prediction.pending_adjustment.take() {
-          send(net, cid, actor, component, reply);
-        }
+        send_client_adjustment(net, cid, actor, component, &mut player.prediction);
       }
-      fn send() { match reply { Ack => net.send_subobject_client_rpc(actor, component) } }`;
+      fn send_client_adjustment() {
+        if !(0.0 < data.pending_adjustment.time_stamp) { return; }
+        net.send_subobject_client_rpc(actor, component);
+        data.pending_adjustment.time_stamp = 0.0;
+      }`;
     const traced = (s:string) => extractPendingRpcLiveNames(SYNTH_NET_BRIDGE, s).has("ServerWidgetChat");
     expect(traced(src)).toBe(true);
     for (const token of ["self.process_rpc_batch", "self.dispatch_rpc_batch", "self.dispatch_pending_rpc",
-        "self.send_movement_replies", "Some(text)", "take()", "send(net", "send_subobject_client_rpc"])
+        "self.send_movement_replies", "Some(text)", "send_client_adjustment(net", "&mut player.prediction",
+        "0.0 < data", "send_subobject_client_rpc", "time_stamp = 0.0"])
       expect(traced(src.replace(token, "removed"))).toBe(false);
     expect(traced(src.replace("self.send_movement_replies();", "")
       .replace("self.dispatch_rpc_batch", "self.send_movement_replies(); self.dispatch_rpc_batch"))).toBe(false);

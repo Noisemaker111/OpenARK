@@ -362,6 +362,15 @@ pub struct BaseTransform {
     pub allow_based_characters: bool,
 }
 
+/// `FName` bone of a movement base (`FBasedMovementInfo::BoneName`, `FClientAdjustment::NewBaseBoneName`).
+/// The server glue interns names; `NONE` is `NAME_None`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+pub struct BoneName(pub u32);
+
+impl BoneName {
+    pub const NONE: Self = Self(0);
+}
+
 /// Per-tick control input supplied to `CharacterMovement::perform_movement`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MovementInput {

@@ -7,12 +7,48 @@ use ark_physics::{StructureResolver, geometry::ShapeGeometry, math::Transform};
 use ark_world::{World, store::ObjectId};
 use std::cell::RefCell;
 
+/// The component a movement base names (`ACharacter::BasedMovement.MovementBase`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum BaseKey {
+    /// A map collision body (`user_id` of the map scene; one per cooked component or instance).
+    MapBody(u32),
+    /// A cooked component of a placed structure actor.
+    Placed { owner: ObjectId, component: String },
+}
+
+/// Stable `BaseId`s for the components characters stand on, so the pending adjustment can
+/// carry `NewBase` across scene rebuilds.
+#[derive(Default)]
+pub(crate) struct BaseRegistry {
+    keys: Vec<BaseKey>,
+    ids: HashMap<BaseKey, ark_movement::BaseId>,
+}
+
+impl BaseRegistry {
+    fn intern(&mut self, key: BaseKey) -> ark_movement::BaseId {
+        if let Some(&id) = self.ids.get(&key) {
+            return id;
+        }
+        self.keys.push(key.clone());
+        let id = self.keys.len() as ark_movement::BaseId;
+        self.ids.insert(key, id);
+        id
+    }
+
+    pub fn key(&self, id: ark_movement::BaseId) -> Option<&BaseKey> {
+        usize::try_from(id).ok().and_then(|i| i.checked_sub(1)).and_then(|i| self.keys.get(i))
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Foundations {
     content: Option<PathBuf>,
     meshes: HashMap<String, Option<ark_physics::structure::ResolvedStructure>>,
     scene: Option<StaticScene>,
     owners: Vec<ObjectId>,
+    /// Cooked component name of each placed shape (`ResolvedStructureComponent::component_name`).
+    shape_components: HashMap<u32, String>,
+    bases: RefCell<BaseRegistry>,
     excluded: std::collections::HashSet<ObjectId>,
     scales: HashMap<ObjectId, f32>,
     foundation_count: usize,
@@ -53,6 +89,7 @@ impl Foundations {
     pub fn invalidate(&mut self) {
         self.scene = None;
         self.owners.clear();
+        self.shape_components.clear();
         self.foundation_count = 0;
     }
 
@@ -117,6 +154,7 @@ impl Foundations {
                     .filter(|c| c.filter.enabled.query_enabled())
                     .map(|c| {
                         let shape = builder.geometry_mut().add(ShapeGeometry::Body(c.geometry.clone()));
+                        self.shape_components.insert(shape.0, c.component_name.clone());
                         (shape, c.local_transform, c.filter)
                     })
                     .collect()
@@ -157,6 +195,16 @@ impl Foundations {
         self.contacts.as_mut().map_or_else(Vec::new, |contacts| std::mem::take(contacts.get_mut()))
     }
 
+    /// The movement `BaseId` of a component.
+    pub fn base_id(&self, key: BaseKey) -> ark_movement::BaseId {
+        self.bases.borrow_mut().intern(key)
+    }
+
+    /// The component behind a movement `BaseId` handed out by [`MovementScene`].
+    pub fn base_key(&self, id: ark_movement::BaseId) -> Option<BaseKey> {
+        self.bases.borrow().key(id).cloned()
+    }
+
     pub fn query<'a>(&'a self, map: &'a PhysicsWorld, world: &'a World) -> MovementScene<'a> {
         MovementScene {
             map,
@@ -190,6 +238,14 @@ impl MovementScene<'_> {
         }
     }
 
+    /// `FHitResult::Component` of a map hit, as a movement base.
+    fn map_hit(&self, hit: Option<(MoveHitResult, Option<u32>)>) -> Option<MoveHitResult> {
+        hit.map(|(mut hit, body)| {
+            hit.base_id = body.map(|uid| self.placed.bases.borrow_mut().intern(BaseKey::MapBody(uid)));
+            hit
+        })
+    }
+
     fn nearest(
         &self,
         terrain: Option<MoveHitResult>,
@@ -216,6 +272,12 @@ impl MovementScene<'_> {
             let mut result = convert_hit(hit, WalkableSlopeBehavior::Default, start, end);
             result.actor_kind = HitActorKind::Structure;
             result.component_id = Some(HitComponentId::StructureBody(hit.body_index));
+            let shape = scene.bodies[hit.body_index as usize].shape_id;
+            if let Some(component) = self.placed.shape_components.get(&shape) {
+                let owner = self.placed.owners[hit.user_id as usize];
+                let key = BaseKey::Placed { owner, component: component.clone() };
+                result.base_id = Some(self.placed.bases.borrow_mut().intern(key));
+            }
             return Some(result);
         }
         terrain
@@ -225,7 +287,7 @@ impl MovementScene<'_> {
 impl CollisionQuery for MovementScene<'_> {
     fn sweep_capsule(&self, start: MoveVec3, end: MoveVec3, capsule: CapsuleShape) -> Option<MoveHitResult> {
         self.nearest(
-            self.map.sweep_capsule(start, end, capsule),
+            self.map_hit(self.map.sweep_capsule_body(start, end, capsule)),
             start,
             end,
             CollisionChannel::PlayerPawn,
@@ -265,7 +327,7 @@ impl CollisionQuery for MovementScene<'_> {
 
     fn line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
         self.nearest(
-            self.map.line_trace(start, end),
+            self.map_hit(self.map.line_trace_body(start, end)),
             start,
             end,
             // A character floor test uses the pawn's channel. GroundTrace

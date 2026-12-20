@@ -10,6 +10,7 @@
 //! - `UCharacterMovementComponent::PhysSwimming` (`0x024c28a0`) / `Swim` (`0x024c4210`) / `FindWaterLine` (`0x024c4e30`)
 //! - `UCharacterMovementComponent::PhysFlying` (`0x024c0d90`)
 
+use crate::types::BoneName;
 use crate::collision::CollisionQuery;
 use crate::component::CharacterMovement;
 use crate::floor::{
@@ -567,7 +568,7 @@ impl CharacterMovement {
                     self.adjust_current_floor_height(world);
                     let floor_base = self.current_floor.hit_result.base_id;
                     if self.movement_base != floor_base {
-                        self.set_base(floor_base);
+                        self.set_base(floor_base, BoneName::NONE);
                     }
                 } else if self.current_floor.hit_result.start_penetrating && remaining_time <= 0.0 {
                     // Exact ARK order (`0x1424cac60` lines 17712-17726):
@@ -672,7 +673,7 @@ impl CharacterMovement {
         if base.is_some() {
             self.current_floor = old_floor;
         }
-        self.set_base(base);
+        self.set_base(base, BoneName::NONE);
         if fail_move {
             self.velocity = Vec3::ZERO;
             self.acceleration = Vec3::ZERO;
@@ -1186,7 +1187,7 @@ impl CharacterMovement {
                 }
                 self.current_floor = self.query_walking_floor(self.current_floor, false, world);
                 self.adjust_current_floor_height(world);
-                self.set_base(self.current_floor.hit_result.base_id);
+                self.set_base(self.current_floor.hit_result.base_id, BoneName::NONE);
                 self.prevent_physics_mode_change = false;
             }
         } else {
@@ -1197,7 +1198,7 @@ impl CharacterMovement {
                     self.velocity += world.imparted_movement_base_velocity(base);
                 }
             }
-            self.set_base(None);
+            self.set_base(None, BoneName::NONE);
             if self.movement_mode == MovementMode::None {
                 self.velocity = Vec3::ZERO;
                 self.acceleration = Vec3::ZERO;
