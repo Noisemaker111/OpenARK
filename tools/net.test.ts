@@ -4,11 +4,34 @@ import { resolve } from "node:path";
 import { testmapLineScript } from "../ark-render/tools/vps/testmap.ts";
 import {recordingJoin,recordingLease,verifyProbe} from "./net.ts";
 import {fixtureInputs} from "./net-fixture.ts";
+import {roundTrip,transferRoute} from "./net-transfer.ts";
 import { keptRecording, layoutOf, NET_LAYOUT_DONE, NET_LAYOUT_REQ, NET_LAYOUT_TXT, NET_RECORD_BIN, NET_RECORD_DONE, NET_RECORD_REQ, NET_RECORD_STOP, placeScript, RECORDING_LINE, testmapAccess } from "./net.ts";
 
 const read = (p: string) => readFileSync(resolve(import.meta.dir, "..", p), "utf8");
 
 describe("openark net", () => {
+  test("a full stack must change owners on the same container before it can come back",()=>{
+    const route={actor:"Box_C",item:"5:2",stop:[200,0],aim:[300,0,50],speed:200,eyeHeight:60};
+    const plan=transferRoute(JSON.stringify(route));
+    const actions:string[]=[];
+    const play=(middle:string)=>{
+      let x=0;
+      const views=["own",middle,"own"];
+      roundTrip(plan,(verb,name)=>{
+        if (verb==="state") return JSON.stringify({location:[x,0,0]});
+        if (verb==="move") x=200;
+        if (name==="transfer:list") return "remote: Box_C actor=Box_C_3 comp=Inventory\n  "+views.shift()+" id=5:2 qty=3 name=stone class=Stone_C";
+        if (verb==="action") actions.push(name);
+        return "";
+      });
+    };
+    play("remote");
+    expect(actions).toEqual(["access-inventory","deposit:id=5:2,target=Box_C_3,qty=3","withdraw:id=5:2,target=Box_C_3,qty=3"]);
+    actions.length=0;
+    expect(()=>play("own")).toThrow("after deposit");
+    expect(actions.some(a=>a.startsWith("withdraw"))).toBe(false);
+    expect(()=>transferRoute(JSON.stringify({...route,item:"5:2,target=bad"}))).toThrow();
+  });
   test("preflight must observe the actual exchange in order on a single peer",()=>{
     const incoming={dir:"C2S",peer:"127.0.0.1:4567",hex:"2010"};
     const outgoing={dir:"S2C",peer:incoming.peer,hex:"210d"};

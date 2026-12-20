@@ -1,6 +1,6 @@
 // Preserve the exact starting world and survivor for a joined stock recording.
 // The private recording and its boot evidence stay together under target/net.
-import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
+import {appendFileSync,mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {basename,join,resolve} from "node:path";
 import {sshRun,sshPullFile} from "../ark-render/tools/lib/ssh.ts";
 import {DEFAULT_VPS_IP} from "../ark-render/tools/lib/env.ts";
@@ -9,6 +9,7 @@ import {type RigSlotName,slotPaths} from "./accept/lease.ts";
 import {goldbergSteamId} from "./accept/identity.ts";
 import {bootScript,bootVerdict} from "./parity/steps.ts";
 import {hex} from "./parity/cases.ts";
+import {transferRoute} from "./net-transfer.ts";
 import {NET_LAYOUT_DONE,NET_LAYOUT_REQ,NET_LAYOUT_TXT,NET_RECORD_BIN,NET_RECORD_DONE,
   NET_RECORD_REQ,NET_RECORD_STOP,RECORDING_LINE,placeScript,remote,session,testmapAccess,
   convertRecording,probeRecorder,restartRecorder} from "./net.ts";
@@ -27,15 +28,19 @@ export function fixtureInputs(id:string,observer:string,slot:RigSlotName,secs:nu
   if (!identity || !/^\d{17}$/.test(identity) || basename(paths.profile)!==identity+".arkprofile")
     throw Error("Rig identity differs from starting profile");
   const save=readFileSync(paths.save),profile=readFileSync(paths.profile);
+  const gameIni=paths.gameIni ? readFileSync(paths.gameIni):undefined;
+  if ((gameIni && hash(gameIni))!==hashes.gameIni) throw Error("Changed starting Game.ini");
   if (hash(save)!==hashes.save || hash(profile)!==hashes.profile || spec.saveHash!==hashes.save ||
       basename(paths.save)!=="TheIsland.ark" || !observer.startsWith(name+"-") ||
       !spec.mods.every((m:string)=>/^[1-9]\d{0,18}$/.test(m)) || json(join(dir,"boot.json")).errors.length)
     throw Error("Unverified recording inputs");
-  return {save,profile,identity,hashes,build,mods:spec.mods as string[]};
+  return {save,profile,gameIni,identity,hashes,build,mods:spec.mods as string[]};
 }
 
-export async function recordFixture(id:string,observer:string,slot:RigSlotName,secs:number,probeOnly=false) {
-  const {save,profile,identity,hashes,build,mods}=fixtureInputs(id,observer,slot,secs);
+export async function recordFixture(id:string,observer:string,slot:RigSlotName,secs:number,probeOnly=false,plan="") {
+  const route=plan ? transferRoute(readFileSync(resolve(root,plan),"utf8")):undefined;
+  const {save,profile,gameIni,identity,hashes,build,mods}=fixtureInputs(id,observer,slot,secs);
+  const fixture={save:hashes.save,profile:hashes.profile,gameIni:hashes.gameIni??null};
   const name="netrec-"+crypto.randomUUID().replaceAll("-","").slice(0,12);
   const dir=join(root,"target/net",name);
   mkdirSync(dir,{recursive:true});
@@ -55,7 +60,14 @@ export async function recordFixture(id:string,observer:string,slot:RigSlotName,s
   console.log(name,"private recording",dir);
   await checked("umask 077; test ! -e /srv/ark/testmaps/"+name+" && mkdir "+dest);
   try {
-    for (const [file,bytes] of [["TheIsland.ark",save],[identity+".arkprofile",profile]] as const) {
+    // Testmaps run with -ConfigsUseAltDir. Copy settings before boot,
+    // otherwise the original reads defaults while replay uses custom rates.
+    const inputs:[string,Buffer][]=[["TheIsland.ark",save],[identity+".arkprofile",profile]];
+    if (gameIni) {
+      await checked("umask 077; mkdir -p "+dest+"/Config/LinuxServer");
+      inputs.push(["Config/LinuxServer/Game.ini",gameIni]);
+    }
+    for (const [file,bytes] of inputs) {
       const path=dest+"/"+file;
       const r=await sshRun("umask 077; cat > "+path+" && sha256sum "+path,{input:bytes,capture:true});
       if (r.status || String(r.stdout).trim().split(/\s/)[0]!==hash(bytes)) throw Error("Wrong starting fixture");
@@ -69,22 +81,29 @@ export async function recordFixture(id:string,observer:string,slot:RigSlotName,s
     await checked("ark wait "+name+" ready");
     const boot=bootVerdict(await checked(bootScript([name])),[{name,label:"stock",mask}],build.hashes);
     if (boot.errors.length) throw Error("Stock boot or library mismatch");
-    writeFileSync(join(dir,"start.json"),JSON.stringify({id,observer,slot,mods,boot,save:hashes.save,profile:hashes.profile}));
+    writeFileSync(join(dir,"start.json"),JSON.stringify({id,observer,slot,mods,boot,...fixture}));
     await probeRecorder(name,ports.game);
     if (probeOnly) return 0;
     await restartRecorder(name,ports.game);
     let layout=false;
+    let routeError:unknown;
     try {
       await session(slot,name,DEFAULT_VPS_IP+":"+ports.query,ports.password,secs,async()=>{
         await checked(placeScript(name,NET_LAYOUT_REQ,"layout"));
         await checked(testmapLineScript(name,NET_LAYOUT_DONE,120));
         layout=true;
-      },identity);
+      },identity,route);
+    } catch (error) {
+      if (!layout || !route) throw error;
+      routeError=error;
     } finally {
       // Keep partial captures for diagnosis but never mark a failed join complete.
       await checked(placeScript(name,NET_RECORD_STOP,"stop"));
       await checked(testmapLineScript(name,NET_RECORD_DONE,120,2));
-      for (const file of layout?[NET_RECORD_BIN,NET_LAYOUT_TXT]:[NET_RECORD_BIN]) {
+      const files=layout?[NET_RECORD_BIN,NET_LAYOUT_TXT]:[NET_RECORD_BIN];
+      if ((await checked("if test -f "+state+"/net-frames.tsv; then echo yes; fi")).trim()==="yes")
+        files.push("net-frames.tsv");
+      for (const file of files) {
         const local=join(dir,file);
         await sshPullFile(state+"/"+file,local);
         const digest=hash(readFileSync(local));
@@ -92,11 +111,24 @@ export async function recordFixture(id:string,observer:string,slot:RigSlotName,s
         console.log(file,digest);
       }
     }
-    return convertRecording([join(dir,NET_RECORD_BIN),join(dir,"stock.jsonl")]);
+    const raw=join(dir,"stock.jsonl");
+    const code=await convertRecording([join(dir,NET_RECORD_BIN),raw]);
+    if (code) return code;
+    const frames=Bun.file(join(dir,"net-frames.tsv"));
+    if (await frames.exists()) {
+      // Bind the timeline to exactly this converter output. The pin covers
+      // both inputs, and the normal packet decoder only reads datagrams.
+      const timeline=await frames.text();
+      if (timeline.trim().split("\n").length<2) throw Error("Missing game-thread samples for joined client");
+      appendFileSync(raw,JSON.stringify({kind:"stockFrames",source:hash(readFileSync(raw)),timeline,fixture})+"\n");
+    }
+    if (routeError) throw routeError;
+    return 0;
   } finally {
     if ((await checked("if test -d /srv/ark/testmaps/"+name+"; then echo yes; fi")).trim()==="yes")
       testmap("down","--purge");
-    else await checked("rm -f "+dest+"/TheIsland.ark "+dest+"/"+identity+".arkprofile && rmdir "+dest);
+    else await checked("set -e; cd "+dest+"; rm -f TheIsland.ark "+identity+".arkprofile Config/LinuxServer/Game.ini; "+
+      "if test -d Config/LinuxServer; then rmdir Config/LinuxServer; fi; if test -d Config; then rmdir Config; fi; cd ..; rmdir "+dest);
     console.log(name,"testmap removed");
   }
 }

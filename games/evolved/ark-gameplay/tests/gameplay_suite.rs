@@ -1040,7 +1040,9 @@ fn stage_88_22_status_decompile_parity_insulation_encumbrance_torpor_and_xp() {
     p.flags.injured = false;
     p.flags.winded = false;
     p.current_values[Stat::Weight.index()] = 95.0; // frac = 0.95
-    // 1.0 - 0.95^12 = 0.45964...
+    approx_eq(p.movement_speed_modifier(false), 1.0 - 0.95f32.powf(5.0), 1e-5);
+    // The class exponent is configurable. Preserve the native power too.
+    p.defaults.weight_speed_decrease_power = 12.0;
     approx_eq(p.movement_speed_modifier(false), 1.0 - 0.95f32.powf(12.0), 1e-5);
     p.current_values[Stat::Weight.index()] = 99.5; // 1 - 0.995^12 = 0.058 < 0.1 -> 0.0
     approx_eq(p.movement_speed_modifier(false), 0.0, 1e-6);

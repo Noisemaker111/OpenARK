@@ -106,7 +106,8 @@ test("shared receipts, separate receipts and an unconfirmed tail do not excuse a
     packet("S2C",9,[1,2]),packet("S2C",10,[1,2]),packet("C2S",3),moveAt(0.75),
     packet("S2C",11,[3]),{...ack,t_ms:100,args:{TimeStamp:0.75}},packet("C2S",4),moveAt(1));
   const replies = [0.25,0.5,0.75,1].map(timestamp=>({timestamp,name:ack.name}));
-  const rust = {replies, receipts: ref.requests.map(r=>({...r,processed:r.samples.length})), passes:[],bodies:undefined};
+  const rust = {replies, receipts: ref.requests.map(r=>({...r,processed:r.samples.length})), passes:[],bodies:undefined,
+    survivor:undefined,playerId:undefined,packages:[]};
   const diff = compareMovement(ref,rust);
   expect(diff.repliesMatch).toBe(false);
   const evidence = movementEvidence(ref,rust,diff);
@@ -146,4 +147,43 @@ test("packet evidence rejects stale boundaries and exposes capture gaps", () => 
   expect(()=>capture(packet("C2S",1),request,packet("C2S",1),ack)).toThrow("Repeated packet");
   expect(()=>capture(packet("C2S",1),{...request,t_ms:101},ack)).toThrow("Missing packet");
   expect(capture(packet("C2S",1),request,packet("C2S",3),ack).packets?.gaps).toBe(1);
+});
+
+const timeline=(...points:number[])=>({kind:"stockFrames",timeline:[
+  "frame\tworld\tconnection\tinPacket\toutPacket\tticks\tqueuedBytes\telapsedNs",
+  ...points.map((id,i)=>[10+i,i/30,"111111111111111111",id,5,i,-32,(90+i*25)*1e6].join("\t")),
+].join("\n")});
+
+test("measured packet watermarks split shared receipts and combine unacknowledged packets",()=>{
+  const events=[packet("C2S",1),request,packet("C2S",2),moveAt(0.5),packet("C2S",3),moveAt(0.75)];
+  const single=capture(...events,packet("S2C",5,[1,2]),ack,timeline(0,1,3));
+  expect(single.schedule?.passes).toEqual([
+    {frame:11,ms:16,defer:false,queuedBytes:-32},{frame:12,ms:41,defer:true,queuedBytes:-32},
+    {frame:12,ms:41,defer:false,queuedBytes:-32},
+  ]);
+  expect(single.rows).toContain("ack 1 dispatch 16 credit -32");
+  expect(single.rows).toContain("ack 2 defer 41");
+  expect(capture(...events,{...ack,args:{TimeStamp:0.75}},timeline(0,1,3)).rows).toEqual(single.rows);
+  expect(capture(...events,ack,timeline(0,3)).schedule?.batches).toBe(1);
+  expect(()=>capture(...events,ack,timeline(0,2,1))).toThrow("Discontinuous");
+  expect(()=>capture(...events,ack,timeline(1,3))).toThrow("Unbracketed");
+  expect(()=>capture(...events,ack,timeline(0,1))).toThrow("timeline ended");
+  const broken=timeline(0,1,3);
+  for (const body of [broken.timeline.replace("12\t","13\t"),broken.timeline.replace("111111111111111111","111111111111111112")])
+    expect(()=>capture(...events,ack,{...broken,timeline:body})).toThrow("Discontinuous");
+  const tail=capture(packet("C2S",1),request,ack,{...packet("C2S",2),t_ms:160},
+    {...moveAt(0.5),t_ms:160},timeline(0,1));
+  expect(tail.schedule?.unmeasured).toBe(1);
+  expect(tail.rows.split("\n")).toHaveLength(3);
+});
+
+test("rotation-only moves keep the packed view, roll and timestamp without fabricating a location",()=>{
+  const turn={...request,name:"ServerMoveOnlyRotation",args:{TimeStamp:0.25,ClientRoll:7,View:4294967295}};
+  const ref=capture(turn,ack);
+  const actual=movementOutput([...header,"rotation [0.25,7,4294967295]","processed 0",event(ack.name),"end 1"].join("\n"),ref.requests);
+  expect(ref.rows).toContain("ServerMoveOnlyRotation 0.25 7 4294967295");
+  expect(compareMovement(ref,actual).inputDifferences).toEqual([]);
+  expect(ref.coverage.distinctReportedLocations).toBe(0);
+  actual.receipts[0].rotation![1]++;
+  expect(compareMovement(ref,actual).inputDifferences).toHaveLength(1);
 });

@@ -1,10 +1,10 @@
 // Run each independent offline comparison from one immutable recording.
 // Never use the embedded decoded events of an older decoder as evidence.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { availableParallelism, freemem } from "node:os";
 import { detectContentDir } from "./rust-loop.ts";
-import { offlineInventory } from "./offline-inventory.ts";
+import { offlineInventory, restoreInputs } from "./offline-inventory.ts";
 import { buildOffline, fingerprintAdapter, offlineEffects } from "./offline-effects.ts";
 import { offlineWorld } from "./offline-world.ts";
 import { offlineMovement } from "./offline-movement.ts";
@@ -15,12 +15,27 @@ const digest = (data:Buffer) => new Bun.CryptoHasher("sha256").update(data).dige
 const fingerprint = (file:string) => digest(readFileSync(file));
 export const offlineUsage = "openark stock-compare offline <raw.jsonl> --save <world.ark> --physics <content-or-physnav> [--profile <survivor.arkprofile>] [--content <Content-directory>] [--supplement <missing-base-packages>] [--game-ini <Game.ini>] [--actor-defaults <actor-defaults.tsv>]";
 
-export function recordedPackets(text:string) {
+type FixtureHashes={save:string;profile:string;gameIni?:string};
+export function checkRecordingFixture(line:string, hashes:FixtureHashes) {
+  const {fixture}=JSON.parse(line);
+  if (fixture!==undefined && (fixture?.save!==hashes.save || fixture?.profile!==hashes.profile ||
+      fixture?.gameIni!==(hashes.gameIni??null))) throw Error("Recording save, survivor or Game.ini mismatch");
+}
+
+export function recordedPackets(text:string, frames?:(line:string)=>void) {
   const packets:string[] = [];
   const dirs = new Set<string>();
-  for (const [i,line] of text.split("\n").entries()) {
+  const lines=text.split("\n");
+  for (const [i,line] of lines.entries()) {
     if (!line.trim()) continue;
     const row = JSON.parse(line);
+    if (row.kind === "stockFrames") {
+      const prefix=lines.slice(0,i).join("\n")+"\n";
+      if (lines.slice(i+1).some(l=>l.trim()) || row.source!==digest(Buffer.from(prefix)) ||
+          typeof row.timeline!=="string" || !row.timeline.trim()) throw Error("Unbound stock frame timeline");
+      frames?.(JSON.stringify({kind:"stockFrames",source:row.source,timeline:row.timeline,fixture:row.fixture}));
+      continue;
+    }
     if (row.kind !== "datagram") continue;
     const {t_ms,dir,peer,hex,bytes} = row;
     if (!Number.isSafeInteger(t_ms) || t_ms < 0 || !["C2S","S2C"].includes(dir) ||
@@ -72,7 +87,7 @@ export async function compareAll(checks:Record<string,Compare>, capture:string, 
       if (evidence.capture !== capture || !evidence.adapter || (adapter && adapter !== evidence.adapter))
         throw Error("Recording or Rust adapter differs between checks");
       adapter = evidence.adapter;
-      if (name === "inventory" || name === "world" || name === "restoredWeapons" || name.startsWith("restart-")) {
+      if (name === "inventory" || name === "world" || name === "movement" || name === "restoredWeapons" || name.startsWith("restart-")) {
         if (!evidence.save || !evidence.profile || (save && save !== evidence.save) ||
             (profile && (profile !== evidence.profile || gameIni !== evidence.gameIni || actorDefaults !== evidence.actorDefaults))) throw Error("Different save, survivor or game settings");
         save = evidence.save;
@@ -91,7 +106,8 @@ export async function compareAll(checks:Record<string,Compare>, capture:string, 
 
 export function decodeRecording(raw:string, content=detectContentDir()) {
   const original = readFileSync(resolve(root,raw));
-  const packets = recordedPackets(original.toString("utf8"));
+  let frames:string|undefined;
+  const packets = recordedPackets(original.toString("utf8"),line=>{frames=line;});
   const base = join(root,"target","offline-effects");
   mkdirSync(base,{recursive:true});
   const dir = mkdtempSync(join(base,"suite-"));
@@ -111,8 +127,9 @@ export function decodeRecording(raw:string, content=detectContentDir()) {
   });
   if (decoded.exitCode !== 0 || fingerprint(tool) !== decoder)
     throw Error("Packet decoder failed or changed " + decoded.stderr.toString().slice(-500));
+  if (frames) appendFileSync(file,frames+"\n");
   const capture = fingerprint(file);
-  return {dir,file,decoder,capture,raw:digest(original),packets:packets.length};
+  return {dir,file,decoder,capture,raw:digest(original),packets:packets.length,frames};
 }
 
 export async function offlineSuite(args:string[], loop?: (path:string)=>void) {
@@ -128,8 +145,13 @@ export async function offlineSuite(args:string[], loop?: (path:string)=>void) {
   const physics = opts.get("--physics");
   if (!raw || !physics || !opts.has("--save")) throw Error(offlineUsage);
   opts.delete("--physics");
-  const {dir,file,capture,...recording} = decodeRecording(raw,opts.get("--content"));
+  const {dir,file,capture,frames,...recording} = decodeRecording(raw,opts.get("--content"));
   const inputs = [file,...Array.from(opts).flat()];
+  if (frames) {
+    const {fixture}=restoreInputs(inputs,"world");
+    checkRecordingFixture(frames,{save:digest(fixture.save),profile:digest(fixture.profile),
+      gameIni:fixture.gameIni && digest(fixture.gameIni)});
+  }
   // Build once per suite. Re-entering Cargo for every check can wait behind
   // unrelated builds, or compare a different revision halfway through.
   const binary = buildOffline(dir);
@@ -140,7 +162,7 @@ export async function offlineSuite(args:string[], loop?: (path:string)=>void) {
   const result = await compareAll({
     inventory: report => offlineInventory(inputs,report,binary),
     world: report => offlineWorld(inputs,report,binary),
-    movement: report => offlineMovement(file,physics,report,binary),
+    movement: report => offlineMovement(file,physics,report,binary,inputs),
     effects: report => offlineEffects(file,report,binary),
     restoredWeapons: report => restoredWeapons(inputs,report,binary,loop ? "final" : undefined),
     ...(loop ? {

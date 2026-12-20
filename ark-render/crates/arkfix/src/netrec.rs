@@ -57,6 +57,7 @@ fn tx_hook() -> usize {
 
 /// One recording in progress.
 pub struct Rec {
+    frames: String,
     port: u16,
     t0: Instant,
     buf: Vec<u8>,
@@ -73,7 +74,8 @@ pub struct Rec {
 
 impl Rec {
     pub fn new(port: u16, path: &Path, file: Option<std::fs::File>) -> Self {
-        Self { port, t0: Instant::now(), buf: header(port), fds: HashMap::new(), file, path: path.to_path_buf(), n: [0; 2], bytes: [0; 2], written: 0, other: [0; 2] }
+        Self { port, t0: Instant::now(), buf: header(port), fds: HashMap::new(), file, path: path.to_path_buf(), n: [0; 2], bytes: [0; 2], written: 0, other: [0; 2],
+            frames: "frame\tworld\tconnection\tinPacket\toutPacket\tticks\tqueuedBytes\telapsedNs\n".into() }
     }
 
     /// Copies one datagram if `fd` is the game port's socket (`local_port` asks the socket once).
@@ -195,6 +197,14 @@ pub fn parse_port(body: &str) -> Option<u16> {
 /// From `AGameMode::Tick`, on the game thread.
 pub fn on_tick() {
     if ON.load(Ordering::Acquire) {
+        // SAFETY: on_tick is driven by the stock GameMode::Tick hook.
+        if let Some((frame, world, key, input, output, ticks, queued)) = unsafe { ark_server_abi::net_drop::single_client_frame() }
+            && let Some(r) = REC.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+        {
+            use std::fmt::Write as _;
+            let ns = r.t0.elapsed().as_nanos();
+            let _ = writeln!(r.frames, "{frame}\t{world}\t{key}\t{input}\t{output}\t{ticks}\t{queued}\t{ns}");
+        }
         flush();
     }
     let now_ms = START.get_or_init(Instant::now).elapsed().as_millis() as u64;
@@ -371,6 +381,9 @@ fn stop(why: &str) {
     let msg = unsafe { unpatch_slot(SENDMSG_GOT, msg_hook(), MSG_SAVED.swap(0, Ordering::AcqRel)) };
     flush();
     let Some(r) = REC.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+    if let Err(e) = atomic_write(&r.path.with_file_name("net-frames.tsv"), &r.frames) {
+        eprintln!("arkfix: net record: frame timeline write failed: {e}");
+    }
     let mb = |b: u64| b as f64 / 1e6;
     eprintln!(
         "{NET_RECORD_DONE} ({why}): {} in ({:.1} MB), {} out ({:.1} MB), {:.1} MB written in {:.0} s -> {} (other sockets: {} in, {} out; GOT restored recvfrom={rx} sendto={tx} sendmsg={msg})",

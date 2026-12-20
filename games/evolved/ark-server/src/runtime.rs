@@ -2242,12 +2242,11 @@ impl BootedServer {
             let tick_start = Instant::now();
             let sim_now = loop_started.elapsed().as_secs_f64();
 
-            // 1. Poll live UDP game socket, process control handshakes/RPCs, run replication.
-            let net_events = self
-                .network
-                .as_mut()
-                .expect("live network bound")
-                .poll_and_tick(dt_secs, sim_now)?;
+            // 1. Poll one input batch. Stock sends the movement reply with
+            // this frame's packet receipts, before the next input batch.
+            let net = self.network.as_mut().expect("live network bound");
+            let net_events = net.udp.poll_inputs(sim_now)?;
+            net.sync_client_rpc_state();
             // While a seamless handover is paused, packets still flush outbound (the
             // reconnect RPCs) but nothing inbound reaches the world.
             let mut net_events = if handover_game_paused { Vec::new() } else { net_events };
@@ -2286,6 +2285,9 @@ impl BootedServer {
                 .drain_rpcs();
             let pending_rpcs = if handover_game_paused { Vec::new() } else { pending_rpcs };
             self.process_rpc_batch(pending_rpcs, sim_now)?;
+            // Keep the outbound pass even during a handover pause so queued
+            // reconnect messages and control traffic still leave the server.
+            self.network.as_mut().expect("live network bound").udp.replicate_and_flush(dt_secs, sim_now)?;
 
             // 2b. Keep raft/platform-saddle structures glued to their moving bases.
             let moved_basing = self.gameplay.sync_platform_basing(&mut self.world);

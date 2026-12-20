@@ -143,12 +143,24 @@ export function cases(b = arkfixBits()): Case[] {
   const defaults = defaultArkfixBits(b);
   const sameTick = sameTickBits(b);
   const stock: Side = { mask: 0n, idle: 1 };
+  // A common 120 Hz cap let stock run 50 frames/s and the optimized
+  // server 87. Stock visits one zone per frame, so this alone changed
+  // hive counts by 12. Keep that experiment, and isolate the bits at 30.
+  const native = { ...stock, tick: STOCK_TICK };
   const list: Case[] = [
     {
       id: "stock-vs-stock",
       says: "noise floor: two stock runs from one save; every tolerance must hold here",
       a: stock,
       b: stock,
+      expect: "pass",
+      covers: PROBE_FILES,
+    },
+    {
+      id: "stock-vs-stock-30",
+      says: "measure native spawn noise alongside the 30 Hz arkfix control on the same route",
+      a: native,
+      b: native,
       expect: "pass",
       covers: PROBE_FILES,
     },
@@ -162,10 +174,19 @@ export function cases(b = arkfixBits()): Case[] {
     },
     {
       id: "arkfix-defaults",
-      says: "every arkfix bit a server runs with by default (but the tick companions), against all fixes off at the same tick",
+      says: "default arkfix bits except tick companions against stock with both capped at stock's 30 Hz",
+      a: native,
+      b: { ...native, mask: maskOf(sameTick, b) },
+      expect: "pass",
+      covers: [...PROBE_FILES, ...ARKFIX_FILES],
+      bits: sameTick,
+    },
+    {
+      id: "arkfix-defaults-fast",
+      says: "both at the testmap cap without tick companions, exposing differences in achieved frame rate",
       a: stock,
       b: { mask: maskOf(sameTick, b), idle: 1 },
-      expect: "pass",
+      expect: "measure",
       covers: [...PROBE_FILES, ...ARKFIX_FILES],
       bits: sameTick,
     },
@@ -244,8 +265,8 @@ export function cases(b = arkfixBits()): Case[] {
     list.push({
       id,
       says: `default bits ${half[0]}..${half.at(-1)} together (bisect half of arkfix-defaults)`,
-      a: stock,
-      b: { mask: maskOf(half, b), idle: 1 },
+      a: native,
+      b: { ...native, mask: maskOf(half, b) },
       expect: "measure",
       covers: [...PROBE_FILES, ...ARKFIX_FILES],
       bits: half,

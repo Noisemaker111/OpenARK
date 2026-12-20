@@ -2366,6 +2366,13 @@ impl DedicatedNetServer {
             .get_mut(&connection_id)
             .ok_or_else(|| format!("client {connection_id} not found"))?;
         if skip_unreliable_rpc(&client.conn, sub_net_cache, func_name) {
+            if self.trace.is_some() {
+                let balance = client.conn.queued_bits;
+                self.emit_trace(&NetTraceRecord::new(self.sim_time, TraceDir::Out, "unreliable_skipped")
+                    .with_conn(connection_id)
+                    .with_name(func_name)
+                    .with_detail(format!("queued_bits={balance}")));
+            }
             return Ok(());
         }
         let peer = client.addr;
@@ -2704,8 +2711,7 @@ impl DedicatedNetServer {
 
         for cid in client_ids {
             let (is_joined, viewer, open_guids, bit_budget, peer) = {
-                let c = self.clients.get_mut(&cid).unwrap();
-                c.conn.tick_bandwidth(dt);
+                let c = &self.clients[&cid];
                 let budget = ((c.conn.current_net_speed as f64 * 8.0 * dt).max(512.0) as i64)
                     .saturating_sub(c.conn.queued_bits.max(0));
                 let open: Vec<NetworkGuid> = c.actor_channels.keys().copied().collect();
@@ -2889,6 +2895,9 @@ impl DedicatedNetServer {
                     outgoing.push((peer, pkt));
                 }
             }
+            // ASE UNetConnection::Tick purges ACKs and flushes before it
+            // drains QueuedBytes and caps unused credit for the next frame.
+            self.clients.get_mut(&cid).unwrap().conn.tick_bandwidth(dt);
         }
 
         // Wrap outgoing UE4 packets for any GameNetworkingSockets v5 peers and emit SNS keepalives.
@@ -2992,6 +3001,15 @@ impl UdpGameServer {
     /// Drains all waiting UDP datagrams, dispatches control/RPCs, runs one replication tick,
     /// and transmits all resulting UDP packets.
     pub fn poll_and_tick(&mut self, dt: f64, now_secs: f64) -> Result<Vec<ServerEvent>, String> {
+        let events = self.poll_inputs(now_secs)?;
+        self.replicate_and_flush(dt, now_secs)?;
+        Ok(events)
+    }
+
+    /// Receive one bounded input batch. Control replies (including rejection
+    /// and disconnect) are immediate. Leave gameplay ACKs buffered so the
+    /// owner can dispatch queued RPCs before this frame's replication.
+    pub fn poll_inputs(&mut self, now_secs: f64) -> Result<Vec<ServerEvent>, String> {
         /// Upper bound on datagrams drained in one tick so a burst of concurrent clients
         /// (or a UDP flood) cannot livelock `recv_from` and starve simulation/replication.
         const MAX_PACKETS_PER_TICK: usize = 256;
@@ -3025,11 +3043,16 @@ impl UdpGameServer {
                 Err(e) => return Err(format!("UDP recv_from error: {e}")),
             }
         }
+        Ok(events)
+    }
+
+    /// Finish one frame after its gameplay handlers have run.
+    pub fn replicate_and_flush(&mut self, dt:f64, now_secs:f64) -> Result<(), String> {
         let out = self.net.tick_replicate(dt, now_secs)?;
         for (to, pkt) in out {
             let _ = self.socket.send_to(&pkt, to);
         }
-        Ok(events)
+        Ok(())
     }
 }
 

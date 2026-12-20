@@ -4,17 +4,22 @@ import { statSync, closeSync, openSync, readFileSync, readSync, writeFileSync } 
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { objectId, runOffline } from "./offline-effects.ts";
+import { frameSchedule, stockFrames } from "./stock-frames.ts";
+import { restoreInputs } from "./offline-inventory.ts";
+import { worldReference } from "./offline-world.ts";
 
 type Row = {
   t_ms: number; dir: string; kind: string; name?: string; class?: string; guid?: number;
-  actor_guid?: number; detail?: string; error?: string; args?: Record<string, unknown>;
+  actor_guid?: number; detail?: string; error?: string; args?: Record<string, unknown>; timeline?:string;
 };
 type Sample = [stamp: number, ax: number, ay: number, az: number, flags: number, view: number | null,
   roll: number, base: number, mode: number, clientLocation: number[] | null];
-type Request = {line: number; ms: number; name: string; running?: boolean; samples: Sample[]};
+type Rotation=[stamp:number,roll:number,view:number];
+type Request = {line: number; ms: number; name: string; running?: boolean; samples: Sample[]; rotation?:Rotation};
 type Reply = {timestamp: number; name: string};
-type Receipt = {running?: boolean; samples: Sample[]; processed: number};
+type Receipt = {running?: boolean; samples: Sample[]; processed: number; rotation?:Rotation};
 type Pass = {ms:number; pending:Reply|null; replicate:boolean; queuedBits:number; ready:boolean;
+  velocity?:number[];location?:number[];penetrating?:boolean;mode?:number;
   enqueued:number; remaining:Reply|null; positionCheck?:{timestamp:number;errorSquared:number;overridden:boolean}|null};
 
 function float(x: unknown) {
@@ -99,6 +104,7 @@ export function movementInputs(text: string) {
   const requests: Request[] = [], replies: Reply[] = [], rows: string[] = [];
   const spawns = new Map<number, Row>();
   const transport = new MovementPackets();
+  let frames:ReturnType<typeof stockFrames>|undefined;
   const replyPackets: (number|undefined)[] = [];
   const unresolved = new Set<number>();
   const sent = new Set<number>();
@@ -106,6 +112,11 @@ export function movementInputs(text: string) {
   for (const [i, line] of text.split("\n").entries()) {
     if (!line.trim()) continue;
     const e: Row = JSON.parse(line);
+    if (e.kind==="stockFrames") {
+      if (frames || !e.timeline) throw Error("Missing or duplicate stock timeline");
+      frames=stockFrames(e.timeline);
+      continue;
+    }
     transport.observe(e);
     if (e.error || e.kind === "raw_undecoded") {
       const actor = e.actor_guid ?? e.guid;
@@ -135,7 +146,8 @@ export function movementInputs(text: string) {
     const sprint = e.name === "ServerSetRunning";
     if (!sprint && !e.name?.startsWith("ServerMove")) { other++; continue; }
     const dual = e.name === "ServerMoveDual";
-    if (!sprint && !dual && e.name !== "ServerMove" && e.name !== "ServerMoveOld") throw Error("Unsupported movement input " + e.name);
+    if (!sprint && !dual && e.name !== "ServerMove" && e.name !== "ServerMoveOld" && e.name !== "ServerMoveOnlyRotation")
+      throw Error("Unsupported movement input " + e.name);
     if (!pawn || e.actor_guid !== pawn || (!sprint && e.class !== "CharacterMovementComponent"))
       throw Error("Unresolved movement owner at line " + (i + 1));
     if (!requests.length) {
@@ -155,6 +167,16 @@ export function movementInputs(text: string) {
       if (typeof a?.bNewRunning !== "boolean") throw Error("Invalid sprint state");
       requests.push({line:i+1, ms, name:"ServerSetRunning", samples:[], running:a.bNewRunning});
       rows.push([ms, e.name, a.bNewRunning].join(" "));
+      continue;
+    }
+    if (e.name==="ServerMoveOnlyRotation") {
+      if (!a || Object.keys(a).length!==3) throw Error("Unexpected fields on rotation-only move");
+      const rotation:Rotation=[float(a?.TimeStamp),uint(a?.ClientRoll),uint(a?.View,0xffffffff)];
+      if (rotation[0]<=last) throw Error("Repeated or reset move timestamp requires a separate segment");
+      last=rotation[0];
+      sent.add(last);
+      requests.push({line:i+1,ms,name:e.name,samples:[],rotation});
+      rows.push([ms,e.name,...rotation].join(" "));
       continue;
     }
     if (e.name === "ServerMoveOld") {
@@ -195,20 +217,41 @@ export function movementInputs(text: string) {
     sprintCommands:requests.filter(r=>r.running !== undefined).length,
   };
   const packets = transport.schedule(requests,rows);
-  return {requests, replies, replyPackets, other, coverage, rows:rows.join("\n"), packets};
+  if (frames && (!packets || packets.gaps)) throw Error("Incomplete packet sequence for measured movement");
+  const schedule=frames && packets ? frameSchedule(frames,packets.evidence,requests,first,rows):undefined;
+  return {requests, replies, replyPackets, other, coverage, rows:schedule?.rows ?? rows.join("\n"), packets,schedule};
+}
+
+export function verifyMovementSchedule(ref:ReturnType<typeof movementInputs>,passes:Pass[]) {
+  if (passes.length!==ref.requests.length || passes.some((p,i)=>{
+    const step=ref.schedule?.passes[i];
+    return p.replicate!==(step ? !step.defer : true) || p.ms!==(step?.ms ?? ref.requests[i].ms) ||
+      (step?.queuedBytes!==undefined && p.replicate && p.queuedBits!==step.queuedBytes*8);
+  })) throw Error("Missing or shifted movement passes");
 }
 
 export function movementOutput(output: string, requests: Request[]) {
   const receipts: Receipt[] = [], replies: Reply[] = [];
   const passes: Pass[] = [];
   let bodies: number | undefined, running: boolean | undefined;
+  let rotation:Rotation|undefined, survivor:Record<string,number|boolean>|undefined;
+  let playerId:string|undefined;
+  const packages:string[]=[];
   let pawn = 0, initial = false, processed: number | undefined, samples: Sample[] = [];
   for (const line of output.trim().split(/\r?\n/)) {
-    if (!pawn && line.startsWith("pawn ")) {
+    if (!pawn && line.startsWith("package ")) packages.push(line);
+    else if (!pawn && !playerId && /^survivor [1-9]\d*$/.test(line)) playerId=line.slice(9);
+    else if (!pawn && line.startsWith("pawn ")) {
       pawn = objectId("guid:" + line.slice(5));
     } else if (!pawn || receipts.length === requests.length) throw Error("Unexpected movement output");
     else if (initial && bodies === undefined && !receipts.length && /^geometry [1-9]\d*$/.test(line)) {
       bodies = uint(Number(line.slice(9)), 0xffffffff);
+    } else if (initial && !receipts.length && !survivor && line.startsWith("survivor-state ")) {
+      survivor=JSON.parse(line.slice(15));
+    } else if (initial && !rotation && processed===undefined && line.startsWith("rotation ")) {
+      const v=JSON.parse(line.slice(9));
+      if (!Array.isArray(v)||v.length!==3) throw Error("Invalid rotation receipt");
+      rotation=[float(v[0]),uint(v[1]),uint(v[2],0xffffffff)];
     } else if (line.startsWith("event ")) {
       const e: Row = JSON.parse(line.slice(6));
       if (e.error || e.kind === "raw_undecoded") throw Error("Undecoded movement output");
@@ -245,7 +288,8 @@ export function movementOutput(output: string, requests: Request[]) {
       processed = uint(Number(line.slice(10)));
     } else if (!initial && line === "end 0") initial = true;
     else if (initial && processed !== undefined && line === "end " + requests[receipts.length].ms) {
-      receipts.push({samples, processed, running});
+      receipts.push({samples, processed, running,rotation});
+      rotation=undefined;
       running = undefined;
       samples = [];
       processed = undefined;
@@ -254,15 +298,15 @@ export function movementOutput(output: string, requests: Request[]) {
   if (receipts.length !== requests.length) throw Error("Incomplete movement replay");
   // Old saved replays predate pass diagnostics. Never accept a partial trace.
   if (passes.length && passes.length !== requests.length) throw Error("Incomplete movement pass trace");
-  return {receipts, replies, bodies, passes};
+  return {receipts, replies, bodies, passes,survivor,playerId,packages};
 }
 
 export function compareMovement(ref: ReturnType<typeof movementInputs>, rust: ReturnType<typeof movementOutput>) {
   if (!ref.requests.length || ref.requests.length !== rust.receipts.length) throw Error("Incomplete comparison");
-  const inputDifferences = ref.requests.flatMap(({line, samples, running}, i) => {
+  const inputDifferences = ref.requests.flatMap(({line, samples, running,rotation}, i) => {
     const actual = rust.receipts[i];
-    return actual.running === running && actual.processed === samples.length && isDeepStrictEqual(samples, actual.samples)
-      ? [] : [{line, expected:samples, running, actual}];
+    return actual.running === running && actual.processed === samples.length && isDeepStrictEqual(samples, actual.samples) &&
+      isDeepStrictEqual(rotation,actual.rotation) ? [] : [{line, expected:samples, running,rotation, actual}];
   });
   // Replies may arrive many requests later. Align by the client's own timestamp,
   // preserving repeated responses and checking order independently.
@@ -277,21 +321,24 @@ export function compareMovement(ref: ReturnType<typeof movementInputs>, rust: Re
   };
   const expected = group(ref.replies), actual = group(rust.replies);
   const source = new Map<number, {line: number; mode: number}>();
-  for (const {samples, line} of ref.requests)
+  for (const {samples, line,rotation} of ref.requests) {
+    if (rotation) source.set(rotation[0],{line,mode:-1});
     for (const sample of samples) if (sample[9]) source.set(sample[0], {line, mode:sample[8]});
+  }
   const replyDifferences = [...new Set([...expected.keys(), ...actual.keys()])].flatMap(timestamp => {
     const a = expected.get(timestamp) ?? [], b = actual.get(timestamp) ?? [];
     return isDeepStrictEqual(a,b) ? [] : [{timestamp, ...source.get(timestamp), expected:a, actual:b}];
   });
   const byMode: Record<string, {missing: number; extra: number; changed: number}> = {};
   for (const d of replyDifferences) {
-    const counts = byMode[d.mode ?? "unattributed"] ??= {missing:0, extra:0, changed:0};
+    const counts = byMode[d.mode===-1 ? "rotation" : d.mode ?? "unattributed"] ??= {missing:0, extra:0, changed:0};
     if (!d.expected.length) counts.extra++;
     else if (!d.actual.length) counts.missing++;
     else counts.changed++;
   }
   const repliesMatch = isDeepStrictEqual(ref.replies, rust.replies);
-  return {inputDifferences, replyDifferences, repliesMatch, byMode};
+  const timestampsMatch=isDeepStrictEqual(ref.replies.map(r=>r.timestamp),rust.replies.map(r=>r.timestamp));
+  return {inputDifferences, replyDifferences, repliesMatch, timestampsMatch, byMode};
 }
 
 // Join the evidence only after comparing ordered output. A packet boundary
@@ -299,8 +346,10 @@ export function compareMovement(ref: ReturnType<typeof movementInputs>, rust: Re
 export function movementEvidence(ref: ReturnType<typeof movementInputs>, rust: ReturnType<typeof movementOutput>,
     diff: ReturnType<typeof compareMovement>) {
   const byStamp = new Map<number,number>();
-  for (const [i, request] of ref.requests.entries())
+  for (const [i, request] of ref.requests.entries()) {
+    if (request.rotation) byStamp.set(request.rotation[0],i);
     for (const sample of request.samples) if (sample[9]) byStamp.set(sample[0],i);
+  }
   const packets = ref.packets?.evidence;
   const firstReceiptReplies = ref.replies.filter(({timestamp},i) => {
     const index = byStamp.get(timestamp);
@@ -331,7 +380,14 @@ export function movementEvidence(ref: ReturnType<typeof movementInputs>, rust: R
       if (overridden) group.overridden++;
     }
   }
-  return {firstReceiptReplies, counts, extras, positionChecks};
+  const checked=rust.passes.filter(p=>p.positionCheck && p.velocity && p.penetrating!==undefined);
+  const motion=checked.length ? {
+    checked:checked.length,
+    penetrating:checked.filter(p=>p.penetrating).length,
+    fallback:checked.filter(p=>p.positionCheck!.overridden).length,
+    movingWithoutFallback:checked.filter(p=>!p.positionCheck!.overridden && p.velocity!.some(Boolean)).length,
+  }:undefined;
+  return {firstReceiptReplies, counts, extras, positionChecks,motion};
 }
 
 function cacheDigest(path: string) {
@@ -347,28 +403,36 @@ function cacheDigest(path: string) {
   } finally { closeSync(fd); }
 }
 
-export async function offlineMovement(file: string, cache?: string, onReport?: (file:string) => void, prepared?:string) {
+export async function offlineMovement(file: string, cache?: string, onReport?: (file:string) => void, prepared?:string, inputs?:string[]) {
   const start = performance.now();
   const text = readFileSync(resolve(import.meta.dir, "..", file), "utf8");
   const ref = movementInputs(text);
   const physics = cache ? resolve(import.meta.dir, "..", cache) : undefined;
   const geometry = !physics ? {floor:"spawn"} : statSync(physics).isDirectory()
     ? {map:"TheIsland", source:"local content directory"} : {cache:cacheDigest(physics)};
-  const {dir, binary, output, evidence} = await runOffline(text, ref.rows, start, physics, prepared);
+  const restored=inputs && physics ? restoreInputs(inputs,"world"):undefined;
+  if (restored && restored.text!==text) throw Error("Movement recording changed during preparation");
+  const owner=restored && worldReference(text);
+  const source=restored && owner ? {...restored.fixture,mods:owner.stock.mods,movementPhysics:physics} : physics;
+  const {dir, binary, output, evidence} = await runOffline(text, ref.rows, start, source, prepared);
   const rust = movementOutput(output, ref.requests);
-  if (rust.passes.length !== ref.requests.length || rust.passes.some((p,i)=>!p.replicate || p.ms !== ref.requests[i].ms))
-    throw Error("Missing or shifted strict movement passes");
+  if (restored && (!rust.playerId || rust.playerId!==owner?.survivor || !rust.survivor || restored.fixture.supplement && !rust.packages.length))
+    throw Error("Missing movement survivor or package evidence");
+  verifyMovementSchedule(ref,rust.passes);
   if (!!physics !== !!rust.bodies) throw Error("Missing or unexpected map geometry receipt");
   const diff = compareMovement(ref, rust);
   const transport = movementEvidence(ref,rust,diff);
   let grouped;
-  if (ref.packets) {
+  // When actual frame boundaries are available, no second boot is needed
+  // to approximate them from transport receipts.
+  if (ref.packets && !ref.schedule) {
     const {rows, evidence:packets, gaps} = ref.packets;
-    const replay = await runOffline(text, rows, performance.now(), physics, binary);
+    const replay = await runOffline(text, rows, performance.now(), source, binary);
     const result = movementOutput(replay.output, ref.requests);
     if (result.passes.length !== packets.length || result.passes.some((p,i)=>p.replicate === packets[i].defer ||
         p.ms !== (p.replicate ? ref.requests[i].ms : result.passes[i+1]?.ms))) throw Error("Shifted diagnostic movement passes");
-    if (replay.evidence.adapter !== evidence.adapter || result.bodies !== rust.bodies ||
+    if (replay.evidence.adapter !== evidence.adapter || result.bodies !== rust.bodies || result.playerId!==rust.playerId ||
+        !isDeepStrictEqual(result.survivor,rust.survivor) ||
         !isDeepStrictEqual(result.receipts, rust.receipts)) throw Error("Movement grouping changed replay inputs");
     const comparison = compareMovement(ref, result);
     const deferred = packets.filter(p=>p.defer).length;
@@ -378,13 +442,18 @@ export async function offlineMovement(file: string, cache?: string, onReport?: (
     grouped = {scope:"Diagnostic only. Shared first packet receipt is not proof of a shared server tick.",
       packets, gaps, deferred, unconfirmed, dir:replay.dir, timesMs:replay.evidence.timesMs,
       passes:result.passes, replies:result.replies, ...comparison};
-    console.log(transport.firstReceiptReplies, "stock replies in first receipt packet. Strict extra timestamps", transport.counts);
+    console.log(transport.firstReceiptReplies, "stock replies in first receipt packet. Extra timestamps", transport.counts);
   }
+  const timeline=ref.schedule && {batches:ref.schedule.batches,unmeasured:ref.schedule.unmeasured,
+    blocked:rust.passes.filter(p=>p.replicate && !p.ready && p.pending).length,
+    first:ref.schedule.first,last:ref.schedule.last,passes:ref.schedule.passes};
+  if (timeline) console.log(timeline.batches,"measured movement batches,",timeline.unmeasured,"unmeasured tail inputs.");
   const different = diff.inputDifferences.length > 0 || !diff.repliesMatch;
   const report = {
     totalMs: performance.now()-start,
-    ...evidence, geometry, status:different ? "different" : "observed-match",
-    scope:"Ordered movement replies and inputs. One strict pass per request on the capture clock. Readiness includes movement packet ACKs when available. Stock tick timing, other traffic, byte credit, positions and correction payloads unverified.",
+    ...evidence, geometry, timeline, status:timeline?.unmeasured ? "incomplete" : different ? "different" : "observed-match",
+    scope:"Ordered movement replies and inputs. "+(timeline?"Measured GameMode frame batches and queued bytes, individual unmeasured tail inputs. ":"One pass per request on the capture clock. ")+
+      "Exact dispatch timing, buffered traffic, autonomous bandwidth prediction, positions and correction payloads unverified.",
     requests:ref.requests, coverage:ref.coverage, skippedInputs:ref.other, expectedReplies:ref.replies,
     replyPackets:ref.replyPackets, transport, rust, ...diff, grouped,
   };
@@ -393,11 +462,12 @@ export async function offlineMovement(file: string, cache?: string, onReport?: (
   console.log(ref.requests.length, "movement requests,", ref.requests.reduce((n,r)=>n+r.samples.length,0),
     "samples,", rust.receipts.reduce((n,r)=>n+r.processed,0), "processed,", diff.inputDifferences.length, "requests differ.");
   console.log(ref.replies.length, "original replies,", rust.replies.length, "Rust replies,", diff.replyDifferences.length,
-    "timestamps differ. Ordered match:", diff.repliesMatch);
+    "reply timestamps with missing, extra or changed responses. Ordered match:", diff.repliesMatch);
   console.log("Reply differences by recorded movement mode", diff.byMode);
+  console.log("Ordered timestamps match",diff.timestampsMatch,"Physical movement checks",transport.motion);
   console.log("Rust collision overrides by original reply",transport.positionChecks);
   console.log(ref.other, "other requests skipped. Processed counts include stale inputs.");
   console.log("Recorded movement coverage",ref.coverage);
   console.log(rust.bodies ? rust.bodies + " collision bodies." : "Flat floor at spawn height.", report.scope, report.timesMs, dir);
-  return different ? 1 : 0;
+  return timeline?.unmeasured ? 2 : different ? 1 : 0;
 }

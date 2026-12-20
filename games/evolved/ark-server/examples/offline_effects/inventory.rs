@@ -51,7 +51,7 @@ pub fn validate_supplement(content: &Path, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn prepare(server: &mut BootedServer) -> Result<u64, String> {
+pub fn prepare(server: &mut BootedServer, item_times: bool) -> Result<u64, String> {
     let profiles = &server.gameplay.profiles;
     if profiles.len() != 1 {
         return Err("expected a single isolated survivor profile".into());
@@ -71,7 +71,9 @@ pub fn prepare(server: &mut BootedServer) -> Result<u64, String> {
         return Err("unresolved survivor or inventory in save".into());
     }
     println!("survivor {player_id}");
-    timing::report(server, &saved);
+    if item_times {
+        timing::report(server, &saved);
+    }
     Ok(key)
 }
 

@@ -407,7 +407,8 @@ impl StatusSpeciesDefaults {
             winded_speed_modifier_swimming_or_flying: 0.35,
             injured_speed_modifier: 0.6,
             prevent_jump: false,
-            weight_speed_decrease_power: 12.0,
+            // PlayerCharacterStatusComponent_BP overrides the native exponent.
+            weight_speed_decrease_power: 5.0,
             weight_jump_decrease_power: 1.0,
             starvation_hp_drain: 1.0,
             dehydration_hp_drain: 1.0,

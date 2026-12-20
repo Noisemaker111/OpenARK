@@ -7,6 +7,32 @@
 //! a readable stderr log line and a structured JSONL record (`net-drops.jsonl`).
 use ark_contracts::kv::json_escape;
 
+/// Snapshot on the game thread after input dispatch. The packet counter
+/// belongs to UE, unlike the SNS sequence observed on the socket thread.
+/// Do not select a connection by array order on a multi-client map.
+///
+/// # Safety
+/// Only call from the game thread on the matching live Linux ASE build.
+#[cfg(target_os = "linux")]
+pub unsafe fn single_client_frame() -> Option<(u64, f64, u64, i32, i32, i32, i32)> {
+    use crate::ue::{gframe_counter, is_valid_uobj, read_tarray, weak_of};
+    let world = crate::world::game_world();
+    // SAFETY: called by GameMode::Tick on a live isolated server. Read only
+    // the same world driver and client array used by netlayout::dump_server.
+    unsafe {
+        if !is_valid_uobj(world) { return None; }
+        let driver = *((world + crate::offsets::WORLD_NET_DRIVER) as *const usize);
+        if !is_valid_uobj(driver) { return None; }
+        let (clients, count) = read_tarray(driver + crate::netlayout::DRIVER_CLIENTS);
+        if count != 1 { return None; }
+        let conn = *clients.cast::<usize>();
+        if !is_valid_uobj(conn) || *((conn + CONN_DRIVER) as *const usize) != driver { return None; }
+        let field = |offset: usize| *((conn + offset) as *const i32);
+        Some((gframe_counter(), crate::sim::world_time_seconds(world), weak_of(conn).key(),
+            field(CONN_IN_PACKET_ID), field(CONN_OUT_PACKET_ID), field(CONN_TICK_COUNT), field(CONN_QUEUED_BYTES)))
+    }
+}
+
 /// `UNetConnection::Close()` on Linux `ShooterGameServer` v361.7 (size 0x140, MAP EXACT).
 pub const NET_CONNECTION_CLOSE: usize = 0x272_e460;
 /// `push rbp; mov rbp,rsp; push r15; push r14; push rbx; sub rsp,0x18; mov rbx,rdi` (16 bytes).

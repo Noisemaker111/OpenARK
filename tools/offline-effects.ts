@@ -260,7 +260,7 @@ export function compareEffects(steps: Step[], observed: Effect[][]) {
 
 // Use files in per-run scratch space for both directions. A long movement
 // stream can fill the Windows output pipe before the writer finishes stdin.
-type Fixture = {gameIni?:Buffer; actorDefaults?:Buffer; save: Buffer; profile: Buffer; content:string; mods:string[]; supplement?:string; rejoinRequests?:string};
+type Fixture = {gameIni?:Buffer; actorDefaults?:Buffer; save: Buffer; profile: Buffer; content:string; mods:string[]; supplement?:string; rejoinRequests?:string; movementPhysics?:string};
 export function buildOffline(dir:string): string {
   // A compiler helper can keep an inherited pipe open after Cargo exits on Windows.
   const artifacts = join(dir, "cargo.jsonl");
@@ -300,7 +300,8 @@ export async function runOffline(text: string, rows: string, start: number, sour
       writeFileSync(join(scratch, "survivor.arkprofile"), inventory.profile);
     }
     writeFileSync(stdin, rows + "\n");
-    const cmd = inventory ? [binary,"--inventory",inventory.content,
+    const cmd = inventory ? [binary,inventory.movementPhysics?"--movement":"--inventory",inventory.content,
+      ...(inventory.movementPhysics?[inventory.movementPhysics]:[]),
       ...(inventory.supplement ? ["--supplement", inventory.supplement] : []), ...inventory.mods] : physics ? [binary,physics] : [binary];
     const launch = async (cwd:string, input:string, output:string, checkpoint:boolean) => {
       // Both processes must read the same server rates. The rejoin starts

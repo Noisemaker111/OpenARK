@@ -26,7 +26,9 @@ fn main() -> Result<(), String> {
     }
     let save = std::env::current_dir().unwrap().join("fixture.ark");
     let inventory = std::env::args_os().nth(1).is_some_and(|v| v == "--inventory");
-    if !inventory {
+    let walking = std::env::args_os().nth(1).is_some_and(|v| v == "--movement");
+    let restored = inventory || walking;
+    if !restored {
         std::fs::File::create_new(&save)
             .and_then(|mut f| std::io::Write::write_all(&mut f, &World::new().export_save_bytes()))
             .map_err(|e| e.to_string())?;
@@ -54,11 +56,14 @@ fn main() -> Result<(), String> {
     }
     let mut supplement = None;
     let mut checkpoint = false;
-    if inventory {
+    if restored {
         config.config_dir = Some(save.with_file_name("config"));
         config.save_out = Some(save.with_file_name("out.ark"));
         config.content_dir = std::env::args_os().nth(2).map(std::path::PathBuf::from);
-        let mut args = std::env::args().skip(3).peekable();
+        if walking && std::env::args_os().nth(3).is_some_and(|path| std::path::Path::new(&path).is_dir()) {
+            config.no_physics_submaps = false;
+        }
+        let mut args = std::env::args().skip(if walking {4} else {3}).peekable();
         if args.peek().is_some_and(|s| s == "--checkpoint") {
             args.next();
             let dir = save.with_file_name("rejoin");
@@ -98,8 +103,8 @@ fn main() -> Result<(), String> {
         .net
         .clients
         .insert(PLAYER, session);
-    let steam_id = if inventory {
-        inventory::prepare(&mut server)?
+    let steam_id = if restored {
+        inventory::prepare(&mut server, inventory)?
     } else {
         STEAM_ID
     };
@@ -117,7 +122,7 @@ fn main() -> Result<(), String> {
         &mut stats,
         &mut Vec::new(),
     );
-    if !inventory && !net.player_weapon_guids.contains_key(&PLAYER) {
+    if !restored && !net.player_weapon_guids.contains_key(&PLAYER) {
         net.equip_player_fists(PLAYER, 0.0).ok_or("missing initial weapon")?;
     }
     println!("pawn {}", player.character.0);
@@ -125,12 +130,12 @@ fn main() -> Result<(), String> {
     let mut receive = |session: &mut ClientSession, millis: u64, packets: Vec<Vec<u8>>| -> Result<(), String> {
         let mut events = Vec::new();
         for bytes in packets {
-            if inventory {
+            if restored {
                 client.received_packet(&bytes, millis as f64 / 1000.0)?;
             }
             decoder.observe(WireDir::S2C, &bytes, peer, millis, &mut stats, &mut events);
         }
-        if inventory {
+        if restored {
             for (_, ack) in client.flush_net(millis as f64 / 1000.0) {
                 let result = session.conn.received_packet_without_ack(&ack, millis as f64 / 1000.0)?;
                 for id in result.acked_packets {
@@ -221,7 +226,7 @@ fn main() -> Result<(), String> {
         }
         if let [
             time,
-            "ServerMove" | "ServerMoveDual" | "ServerMoveOld" | "ServerSetRunning",
+            "ServerMove" | "ServerMoveDual" | "ServerMoveOld" | "ServerSetRunning" | "ServerMoveOnlyRotation",
             ..,
         ] = fields.as_slice()
         {

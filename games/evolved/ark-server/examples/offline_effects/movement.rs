@@ -45,7 +45,14 @@ impl Fields<'_> {
 
 pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
     let mut fields = Fields(fields.iter());
-    let movement = &mut server.gameplay.players.get_mut(&PLAYER).unwrap().movement;
+    // Live servers tick status between possession and the first input.
+    // Resolve the restored load before computing the first speed limit.
+    let id=server.gameplay.players[&PLAYER].world_pawn_id;
+    server.gameplay.tick_player_status(&server.world,id,server.launch.tick_hz.recip() as f32);
+    let player = &mut server.gameplay.players.get_mut(&PLAYER).unwrap();
+    let speed = player.effective_max_walk_speed();
+    let weight = ark_gameplay::status::Stat::Weight.index();
+    let movement = &mut player.movement;
     let loc = fields.vector()?;
     let vel = fields.vector()?;
     let before_first_move: u64 = fields.take()?;
@@ -53,7 +60,12 @@ pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
         let connection = &mut server.network.as_mut().unwrap().udp.net.clients.get_mut(&PLAYER).unwrap().conn;
         connection.tick_bandwidth(before_first_move as f64 / 1000.0);
     }
-    if let Some(path) = std::env::args_os().nth(1) {
+    let mut args = std::env::args_os().skip(1);
+    let path = match args.next() {
+        Some(flag) if flag=="--movement" => Some(args.nth(1).ok_or("missing map collision source")?),
+        other => other,
+    };
+    if let Some(path) = path {
         let path = std::path::Path::new(&path);
         if !path.is_dir() {
             server.physics = ark_server::physics_bridge::load_replay_physics(path)?;
@@ -72,6 +84,11 @@ pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
     }
     movement.location = ark_movement::Vec3::new(loc.x, loc.y, loc.z);
     movement.velocity = ark_movement::Vec3::new(vel.x, vel.y, vel.z);
+    use ark_movement::CollisionQuery;
+    let overlap = server.physics.overlap_capsule(movement.location, movement.capsule);
+    println!(r#"survivor-state {{"halfHeight":{},"radius":{},"speed":{speed},"weight":{},"capacity":{},"inventoryWeight":{},"overlap":{overlap}}}"#,
+        movement.capsule.half_height,movement.capsule.radius,player.status.current_values[weight],
+        player.status.max_values[weight],player.inventory.total_weight());
     Ok(())
 }
 
@@ -87,12 +104,21 @@ fn pending(server: &BootedServer) -> String {
 }
 
 pub fn process(server: &mut BootedServer, fields: &mut Vec<&str>, time: u64, previous: &mut u64) -> Result<bool, String> {
-    // A diagnostic batch shares one world clock and one bandwidth tick.
+    // A batch shares one world clock and one bandwidth tick. For captured
+    // game frames even the last packet can precede the game thread sample.
     // Keep the original capture clock on the individual sample receipts.
-    let (pass, replicate) = if let [.., "defer", end] = fields.as_slice() {
+    let credit = if let [.., "dispatch", _, "credit", value] = fields.as_slice() {
+        let bytes = value.parse::<i32>().map_err(|_| "invalid frame byte balance")?;
+        fields.truncate(fields.len()-2);
+        Some(i64::from(bytes)*8)
+    } else {
+        None
+    };
+    let (pass, replicate) = if let [.., action @ ("defer" | "dispatch"), end] = fields.as_slice() {
         let pass = end.parse::<u64>().map_err(|_| "bad movement pass")?;
+        let replicate = *action == "dispatch";
         fields.truncate(fields.len() - 2);
-        (pass, false)
+        (pass, replicate)
     } else {
         (time, true)
     };
@@ -109,6 +135,11 @@ pub fn process(server: &mut BootedServer, fields: &mut Vec<&str>, time: u64, pre
     route(server, fields, pass.checked_sub(*previous).ok_or("move order")?)?;
     *previous = pass;
     server.debug_drain_rpc_batch(pass as f64 / 1000.0, false)?;
+    // A movement-only replay lacks the rest of the level replication
+    // traffic. Restore the measured pre-replication connection balance.
+    if let Some(bits) = credit {
+        server.network.as_mut().unwrap().udp.net.clients.get_mut(&PLAYER).unwrap().conn.queued_bits = bits;
+    }
     let adjustment = pending(server);
     let conn = &server.network.as_ref().unwrap().udp.net.clients[&PLAYER].conn;
     let ready = conn.is_net_ready(false);
@@ -121,11 +152,14 @@ pub fn process(server: &mut BootedServer, fields: &mut Vec<&str>, time: u64, pre
     let enqueued = conn.queued_bunches_len() - bunches;
     let check = server.gameplay.players[&PLAYER].last_position_check.map_or_else(|| "null".to_string(),
         |(timestamp, error, overridden)| format!(r#"{{"timestamp":{timestamp},"errorSquared":{error},"overridden":{overridden}}}"#));
-    println!(
-        r#"pass {{"ms":{pass},"positionCheck":{check},"pending":{adjustment},"replicate":{replicate},"queuedBits":{queued_bits},"ready":{ready},"enqueued":{enqueued},"remaining":{}}}"#,
-        pending(server)
-    );
     let player = &server.gameplay.players[&PLAYER];
+    let m = &player.movement;
+    let v = m.velocity;
+    let l = m.location;
+    println!(
+        r#"pass {{"ms":{pass},"positionCheck":{check},"pending":{adjustment},"replicate":{replicate},"queuedBits":{queued_bits},"ready":{ready},"enqueued":{enqueued},"remaining":{},"location":[{},{},{}],"velocity":[{},{},{}],"penetrating":{},"mode":{}}}"#,
+        pending(server),l.x,l.y,l.z,v.x,v.y,v.z,m.current_floor.hit_result.start_penetrating,m.movement_mode as u8
+    );
     if fields[1] == "ServerSetRunning" {
         println!("running {}", player.is_running);
     }
@@ -140,6 +174,11 @@ fn route(server: &mut BootedServer, fields: &[&str], dt: u64) -> Result<(), Stri
     let running = name == "ServerSetRunning";
     match name {
         "ServerSetRunning" => args.push(PropValue::Bool(input.take()?)),
+        "ServerMoveOnlyRotation" => {
+            args.push(PropValue::Float(input.take()?));
+            args.push(PropValue::Byte(input.take()?));
+            args.push(PropValue::UInt32(input.take()?));
+        }
         "ServerMoveOld" => {
             args.push(PropValue::Float(input.take()?));
             args.push(PropValue::Vector(input.vector()?));
@@ -205,6 +244,12 @@ fn route(server: &mut BootedServer, fields: &[&str], dt: u64) -> Result<(), Stri
     }
     for rpc in queue.iter() {
         let m = match rpc {
+            PendingRpc::ServerMoveOnlyRotation {
+                connection_id: PLAYER, actor_guid, timestamp, client_roll, view,
+            } if *actor_guid == player.character && queue.len() == 1 => {
+                println!("rotation [{timestamp},{client_roll},{view}]");
+                continue;
+            }
             PendingRpc::ServerMove {
                 connection_id: PLAYER,
                 actor_guid,

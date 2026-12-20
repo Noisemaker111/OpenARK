@@ -181,6 +181,70 @@ fn dispatch_to_actor(
 }
 
 #[test]
+fn survivor_ground_speed_uses_current_load_and_inherited_pawn_shape() {
+    use ark_gameplay::status::Stat;
+    let mut server = boot_server("survivor-speed");
+    let p = server.gameplay.players.get_mut(&CONN).unwrap();
+    assert_eq!((p.movement.capsule.radius,p.movement.capsule.half_height), (45.0,86.0));
+    p.status.max_values[Stat::Weight.index()] = 240.0;
+    p.status.current_values[Stat::Weight.index()] = 213.95003;
+    p.status.current_values[Stat::SpeedMultiplier.index()] = 0.285;
+    // Joined survivor walks at 276.49 to 276.99 cm/s over the open terrain.
+    assert!((276.49..=276.99).contains(&p.effective_max_walk_speed()));
+    p.status.current_values[Stat::Weight.index()] = 0.0;
+    assert!((p.effective_max_walk_speed() - 492.8 * 1.285).abs() < 0.001);
+    p.is_running = true;
+    assert!((p.effective_max_walk_speed() - 492.8 * 1.285 * 1.81).abs() < 0.001);
+    p.status.current_values[Stat::Weight.index()] = 240.0;
+    assert_eq!(p.effective_max_walk_speed(),0.0);
+}
+
+#[test]
+fn one_socket_frame_flushes_the_newest_adjustment_with_its_input_receipts() {
+    use ark_movement::{CompressedFlags, ServerMoveInput};
+    use ark_server::net_bridge::PendingRpc;
+    use ark_server_net::packet::NetConnection;
+    use ark_server_net::server::ClientSession;
+    use std::net::UdpSocket;
+    let mut server = before_join("socket-movement-pass");
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+    let mut session = ClientSession::new(CONN,socket.local_addr().unwrap(),1);
+    session.conn=NetConnection::new_ark_server();
+    server.network.as_mut().unwrap().udp.net.clients.insert(CONN,session);
+    server.debug_join_player(CONN,STEAM_ID,"Movement").unwrap();
+    let pawn=player_guid(&server).character;
+    let mut client=NetConnection::new_ark_client();
+    let net=server.network.as_mut().unwrap();
+    let session=net.udp.net.clients.get_mut(&CONN).unwrap();
+    for (_,bytes) in session.conn.flush_net(0.0) {
+        client.received_packet_without_ack(&bytes,0.0).unwrap();
+    }
+    session.conn.queued_bits=-8000;
+    net.udp.poll_inputs(1.0).unwrap();
+    for id in 1..=2 {
+        net.udp.net.clients.get_mut(&CONN).unwrap().conn.queue_ack(id);
+        net.rpc_queue.lock().unwrap().push_back(PendingRpc::ServerMove {
+            connection_id:CONN, actor_guid:pawn,
+            input:ServerMoveInput {
+                timestamp:id as f32*0.02, in_accel:ark_movement::Vec3::ZERO,
+                client_loc:server.gameplay.players[&CONN].movement.location,
+                compressed_flags:CompressedFlags::NONE,client_roll:0,view:0,
+                client_movement_base:None,client_movement_mode:1,
+            },
+        });
+    }
+    server.debug_drain_rpcs(1.0).unwrap();
+    server.network.as_mut().unwrap().udp.replicate_and_flush(1.0/30.0,1.0).unwrap();
+    let mut buf=[0u8;2048];
+    let n=socket.recv(&mut buf).unwrap();
+    let packet=client.received_packet_without_ack(&buf[..n],1.0).unwrap();
+    assert_eq!(packet.acked_packets,vec![1,2]);
+    assert_eq!(packet.delivered_bunches.len(),1);
+    assert!(server.gameplay.players[&CONN].prediction.pending_adjustment.is_none());
+}
+
+#[test]
 fn identical_movement_packets_can_follow_different_replication_passes() {
     use ark_movement::{CompressedFlags, ServerMoveInput};
     use ark_server::net_bridge::PendingRpc;

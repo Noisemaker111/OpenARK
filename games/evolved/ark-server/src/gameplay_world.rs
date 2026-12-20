@@ -168,16 +168,16 @@ pub fn solo_targeting_team(player_data_id: u64) -> i32 {
     if team == 0 { 1 } else { team }
 }
 
+// PlayerPawnTest.CharMoveComp.MaxWalkSpeed and RunningSpeedModifier.
+const SURVIVOR_WALK_SPEED: f32 = 492.8;
+const SURVIVOR_RUNNING_MODIFIER: f32 = 1.81;
+
 impl LivePlayer {
-    /// Stock `PlayerPawnTest_Male_C` effective ground speed (`442 cm/s` base * `SpeedMultiplier`
-    /// * `1.65` when sprinting via `ServerSetRunning`).
+    /// APrimalCharacter::GetMaxSpeedModifier uses the current status,
+    /// including injury, exhaustion and inventory encumbrance.
     pub fn effective_max_walk_speed(&self) -> f32 {
-        let speed_mult = self
-            .status
-            .display_max(ark_gameplay::status::Stat::SpeedMultiplier)
-            .clamp(0.5, 10.0);
-        let run_mult = if self.is_running { 1.65 } else { 1.0 };
-        442.0 * speed_mult * run_mult
+        let run_mult = if self.is_running { SURVIVOR_RUNNING_MODIFIER } else { 1.0 };
+        SURVIVOR_WALK_SPEED * (run_mult * self.status.movement_speed_modifier(false))
     }
 }
 
@@ -2806,14 +2806,15 @@ impl GameplayWorld {
             )
         });
 
-        // Stock `PlayerPawnTest_Male_C` base walk speed (442 cm/s).
         let move_cfg = MovementConfig {
-            max_walk_speed: 442.0,
+            max_walk_speed: SURVIVOR_WALK_SPEED,
             ..MovementConfig::default()
         };
         let mut movement = CharacterMovement::new(
             MoveVec3::new(eff_pos[0], eff_pos[1], eff_pos[2]),
-            CapsuleShape::default(),
+            // PlayerPawnTest.CollisionCylinder, inherited unchanged by the
+            // male and female survivors. A generic capsule embeds their feet.
+            CapsuleShape { radius: 45.0, half_height: 86.0 },
             move_cfg,
         );
         movement.rotation = ark_movement::math::Rotator {
@@ -2892,10 +2893,6 @@ impl GameplayWorld {
             default_slot_classes = r.default_slot_classes.clone();
             default_slot_engrams = r.default_slot_engrams;
             inventory.max_weight = status.max_values[ark_gameplay::status::Stat::Weight.index()].max(100.0);
-            movement.config.max_walk_speed = 442.0
-                * status
-                    .display_max(ark_gameplay::status::Stat::SpeedMultiplier)
-                    .clamp(0.5, 10.0);
             unlocked_engrams = r.unlocked_engrams.clone();
             engram_points_remaining = r.engram_points_remaining;
             let global_spoil = self.rules.global_spoiling_time_multiplier;
@@ -2969,6 +2966,8 @@ impl GameplayWorld {
             .map(|t| t.name.clone())
             .unwrap_or_default();
 
+        // Keep the saved status intact until the first status tick.
+        movement.config.max_walk_speed = SURVIVOR_WALK_SPEED * status.movement_speed_modifier(false);
         let player = LivePlayer {
             connection_id,
             steam_id,

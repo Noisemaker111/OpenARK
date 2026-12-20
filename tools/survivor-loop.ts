@@ -3,7 +3,7 @@
 import {mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync} from "node:fs";
 import {dirname, join, resolve} from "node:path";
 import {isDeepStrictEqual} from "node:util";
-import {decodeRecording, offlineSuite, recordedPackets} from "./offline-suite.ts";
+import {checkRecordingFixture, decodeRecording, offlineSuite, recordedPackets} from "./offline-suite.ts";
 import {bench} from "./survivor-bench.ts";
 import {offlineWorld} from "./offline-world.ts";
 import {worldWork, workLines} from "./world-work.ts";
@@ -55,8 +55,9 @@ function pin(dir:string, id:string, raw:string, ...args:string[]) {
     profile=join(dirname(save),files[0]);
   }
   const paths:Paths = {raw:resolve(root,raw),save,profile,physics,content,supplement:flags.get("--supplement"),gameIni:flags.get("--game-ini"),actorDefaults:flags.get("--actor-defaults")};
-  const packets=recordedPackets(readFileSync(paths.raw,"utf8")).length;
-  writeFileSync(dest,JSON.stringify({paths,hashes:fingerprints(paths)},null,2)+"\n",{flag:"wx"});
+  const hashes=fingerprints(paths);
+  const packets=recordedPackets(readFileSync(paths.raw,"utf8"),line=>checkRecordingFixture(line,hashes)).length;
+  writeFileSync(dest,JSON.stringify({paths,hashes},null,2)+"\n",{flag:"wx"});
   console.log("Pinned",id,packets,"packets. Run openark stock-compare loop",id);
   return 0;
 }

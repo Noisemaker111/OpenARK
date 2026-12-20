@@ -2,7 +2,7 @@ import {expect,test} from "bun:test";
 import {mkdtempSync,writeFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {compareAll,recordedPackets} from "./offline-suite.ts";
+import {checkRecordingFixture,compareAll,recordedPackets} from "./offline-suite.ts";
 import {recheckSuite} from "./offline-recheck.ts";
 
 test("a recheck cannot accept a changed recording, a substituted response or missing checks",()=>{
@@ -31,6 +31,23 @@ test("only complete raw packets in both directions reach the current decoder", (
   expect(recordedPackets(text)).toHaveLength(2);
   expect(() => recordedPackets(text.replace('"bytes":1','"bytes":2'))).toThrow();
   expect(() => recordedPackets(JSON.stringify(row))).toThrow();
+  const prefix=text+"\n";
+  const source=new Bun.CryptoHasher("sha256").update(prefix).digest("hex");
+  const frames=JSON.stringify({kind:"stockFrames",source,timeline:"example"});
+  const carried:string[]=[];
+  expect(recordedPackets(prefix+frames+"\n",s=>carried.push(s))).toHaveLength(2);
+  expect(carried).toEqual([frames]);
+  expect(()=>recordedPackets(prefix.replace("01","02")+frames)).toThrow("Unbound");
+  expect(()=>recordedPackets(prefix+frames+"\n"+frames)).toThrow("Unbound");
+});
+
+test("a recording with stock rates cannot acquire custom level multipliers on replay",()=>{
+  const hashes={save:"a",profile:"b"};
+  const raw=JSON.stringify({fixture:{...hashes,gameIni:null}});
+  checkRecordingFixture(raw,hashes);
+  for (const bad of [{gameIni:"tuned"},{save:"other"},{profile:"other"}])
+    expect(()=>checkRecordingFixture(raw,{...hashes,...bad})).toThrow("mismatch");
+  expect(()=>checkRecordingFixture(JSON.stringify({fixture:{...hashes,gameIni:"tuned"}}),hashes)).toThrow("mismatch");
 });
 
 test("bounded parallel comparisons finish independently and validate in declared order",async()=>{

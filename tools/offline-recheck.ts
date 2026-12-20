@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {dirname,join} from "node:path";
 import {compareEffects,decodeReplay,extractEffects} from "./offline-effects.ts";
 import {compareInventory,inventoryReference} from "./offline-inventory.ts";
-import {compareMovement,movementEvidence,movementInputs,movementOutput} from "./offline-movement.ts";
+import {compareMovement,movementEvidence,movementInputs,movementOutput,verifyMovementSchedule} from "./offline-movement.ts";
 import {compareWorld,worldReference} from "./offline-world.ts";
 import {worldWork} from "./world-work.ts";
 import {checkpointSequence,compareRejoin,compareRestoredWeapons,weaponSequence} from "./offline-restored-weapons.ts";
@@ -34,9 +34,14 @@ function measure(name:string, text:string, output:string, rejoin?:string, detail
   if (name==="movement") {
     const ref=movementInputs(text);
     const replay=movementOutput(output,ref.requests);
+    if (replay.playerId && replay.playerId!==worldReference(text).survivor) throw Error("Restored movement owner changed");
+    if (ref.schedule) verifyMovementSchedule(ref,replay.passes);
     const r=compareMovement(ref,replay);
-    return {status:r.inputDifferences.length || !r.repliesMatch?"different":"observed-match",
-      replyReceipts:movementEvidence(ref,replay,r).counts,replicationPasses:replay.passes.length,
+    const evidence=movementEvidence(ref,replay,r);
+    return {status:ref.schedule?.unmeasured?"incomplete":r.inputDifferences.length || !r.repliesMatch?"different":"observed-match",
+      replyReceipts:evidence.counts,replicationPasses:replay.passes.filter(p=>p.replicate).length,
+      timestampsMatch:r.timestampsMatch,byMode:r.byMode,motion:evidence.motion,survivor:replay.survivor,
+      measuredBatches:ref.schedule?.batches,unmeasured:ref.schedule?.unmeasured,
       coverage:ref.coverage,requests:ref.requests.length,samples:ref.requests.reduce((n,q)=>n+q.samples.length,0),
       inputs:r.inputDifferences.length,replies:r.replyDifferences.length,orderedMatch:r.repliesMatch,
       originalReplies:ref.replies.length,rustReplies:replay.replies.length,first:r.replyDifferences[0]};
@@ -72,7 +77,7 @@ export function recheckSuite(file:string, details=false) {
       const r=JSON.parse(readChecked(row.report,row.reportHash));
       const restored=name==="restoredWeapons" || name.startsWith("restart-");
       if (!suite.adapter || r.adapter!==suite.adapter || r.capture!==suite.capture ||
-          ((restored || name==="inventory" || name==="world") &&
+          ((restored || name==="inventory" || name==="world" || (name==="movement" && (r.save || r.timeline))) &&
             (!suite.save || !suite.profile || r.save!==suite.save || r.profile!==suite.profile || r.gameIni!==suite.gameIni || r.actorDefaults!==suite.actorDefaults)))
         throw Error("Incompatible recording, build or survivor");
       const dir=dirname(row.report);

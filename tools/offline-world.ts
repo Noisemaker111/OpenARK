@@ -50,6 +50,7 @@ function snapshot(text:string, replay:boolean) {
   for (const [i,raw] of text.split(/\r?\n/).entries()) {
     if (!raw.trim() || replay && !raw.startsWith("event ")) continue;
     const line = i+1, json = replay ? raw.slice(6) : raw, e = decode(json);
+    if (!replay && e.kind==="stockFrames") continue;
     if (!Number.isSafeInteger(e.t_ms) || !["C2S","S2C"].includes(e.dir) || !e.kind)
       throw Error("Invalid world event at " + line);
     if (validGuid(e.guid)) addressed.add(e.guid);

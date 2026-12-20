@@ -21,7 +21,7 @@ export function parityGate(release: boolean, l: Ledger = readLedger(), pending: 
       r.warnings.push(`${c.id}: ${why}; openark land is running it now`);
       return;
     }
-    const rec = latest(l, c.id, (x) => x.pass && match(x.bits));
+    const rec = latest(l, c.id, (x) => x.pass && match(x.bits) && x.a.tick === c.a.tick && x.b.tick === c.b.tick);
     if (!rec) {
       r.rerun.push(c.id);
       const last = latest(l, c.id, (x) => match(x.bits));

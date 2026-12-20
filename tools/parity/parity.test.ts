@@ -137,7 +137,9 @@ describe("cases read today's defaults from the code", () => {
     expect([t.a.tick, t.a.mask, t.b.tick]).toEqual([STOCK_TICK, 0n, panelTickRate()]);
     expect(t.b.mask).toBe(maskOf(defaultArkfixBits(b), b));
     expect(findCase("arkfix-defaults").b.mask).toBe(maskOf(sameTickBits(b), b));
-    expect(findCase("arkfix-defaults").b.tick).toBeUndefined();
+    const control=findCase("arkfix-defaults");
+    expect([control.a.tick,control.b.tick]).toEqual([STOCK_TICK,STOCK_TICK]);
+    expect(findCase("arkfix-defaults-fast").b.tick).toBeUndefined();
   });
   test("every case id is unique", () => {
     const ids = cases().map((c) => c.id);
@@ -147,12 +149,16 @@ describe("cases read today's defaults from the code", () => {
 
 function rec(c: string, pass: boolean, extra: Partial<ParityRecord> = {}): ParityRecord {
   const k = findCase(c);
-  return { case: c, at: "2026-12-13T00:00:00Z", commit: "x", code_hash: codeHash(k.covers), hash_v: HASH_V, pass, expect: k.expect, a: { mask: "0", idle: 1 }, b: { mask: "0", idle: 1 }, ...(k.bits ? { bits: k.bits } : {}), map: "TheIsland", save_sha256: "", seconds: { empty: 1, route: 1 }, resources: { a: {} as never, b: {} as never }, problems: [], failed: [], metrics: [], ...extra };
+  return { case: c, at: "2026-12-13T00:00:00Z", commit: "x", code_hash: codeHash(k.covers), hash_v: HASH_V, pass, expect: k.expect, a: { mask: "0", idle: 1, tick:k.a.tick }, b: { mask: "0", idle: 1, tick:k.b.tick }, ...(k.bits ? { bits: k.bits } : {}), map: "TheIsland", save_sha256: "", seconds: { empty: 1, route: 1 }, resources: { a: {} as never, b: {} as never }, problems: [], failed: [], metrics: [], ...extra };
 }
 
 describe("gate", () => {
   const opts = clientOpts().filter((o) => o.on).map((o) => o.id);
   const good: Ledger = { client_opts_unproven: { why: "", opts }, records: [rec("stock-vs-stock", true), rec("behavior-shortcuts", false), rec("arkfix-defaults", true), rec("low-tick-when-empty", true), rec("tick-vs-stock-30", true)] };
+  test("an unpinned high-cap run cannot certify the stock-rate control",()=>{
+    const records=good.records.map(r=>r.case==="arkfix-defaults"?{...r,b:{...r.b,tick:undefined}}:r);
+    expect(parityGate(false,{...good,records}).rerun).toContain("arkfix-defaults");
+  });
   test("a feature opt (the ammo wheel) on by default needs no parity record; a perf opt does", { timeout: 30_000 }, () => {
     const l: Ledger = { ...good, client_opts_unproven: { why: "", opts: opts.filter((o) => o !== "wheel" && o !== "cpufix") } };
     const errs = parityGate(true, l).errors.join();

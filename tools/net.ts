@@ -1,6 +1,6 @@
 // `openark net`: the ASE net protocol, module 3 of the native Rust server (games/evolved/ark-net).
 //   openark net record [--map TheIsland] [--from-save] [--slot rig-1] [--secs 60] [--keep] [--probe-only]
-//   openark net record --fixture <pinned-case> --observer <stock-run-name> [--slot rig-1] [--secs 60]
+//   openark net record --fixture <pinned-case> --observer <stock-run-name> [--slot rig-1] [--secs 60] [--transfer-plan <private.json>]
 //       a stock testmap (a fresh world with no mods, or --from-save the map's save and mods; arkfix
 //       mask 0, this checkout's arkfix + livemods) records every
 //       datagram on its game port (arkfix netrec: net-record.req) while the rig player joins, spawns,
@@ -21,6 +21,7 @@ import { shQuote, sshPullFile, sshRun } from "../ark-render/tools/lib/ssh.ts";
 import { acquireOrWait, down, freeVramMiB, install, jonPids, openarkArgs, rigPid, up } from "./accept/rig.ts";
 import { assertJoinable, goldbergSteamId } from "./accept/identity.ts";
 import { presenceLine } from "./play/instances.ts";
+import {roundTrip,type TransferRoute} from "./net-transfer.ts";
 import { RIG_SLOTS, type RigSlotName } from "./accept/lease.ts";
 import { hex } from "./parity/cases.ts";
 import { bootScript, bootVerdict, upWithMask } from "./parity/run.ts";
@@ -92,7 +93,8 @@ export function recordingLease(slot: RigSlotName) {
  * installed (`rig.ts install`), then the player joins, spawns (a new survivor on a fresh world),
  * walks and looks around for `secs`, runs `inWorld` while still connected, and disconnects.
  */
-export async function session(slot: RigSlotName, owner: string, addr: string, password: string, secs: number, inWorld: () => Promise<void>, profile?:string): Promise<void> {
+export async function session(slot: RigSlotName, owner: string, addr: string, password: string, secs: number, inWorld: () => Promise<void>, profile?:string, route?:TransferRoute): Promise<void> {
+  if (route && !profile) throw Error("Container actions require an isolated pinned survivor");
   say(`[${slot}] taking the rig slot (waits for another worker's lease to end)`);
   const lease = await acquireOrWait(owner, 5400, recordingLease(slot));
   const loader=join(lease.paths.win64,"d3d11.dll");
@@ -127,13 +129,28 @@ export async function session(slot: RigSlotName, owner: string, addr: string, pa
     say(`[${slot}] in the world; spawning`);
     game(["spawn", "--timeout", "300"]);
     const until = performance.now() + secs * 1000;
-    for (let i = 0; performance.now() < until; i++) {
+    let transferError:unknown;
+    if (route) {
+      try {
+        roundTrip(route,(...args)=>{
+          const pass=["game",...args,"--pid",String(pid)];
+          assertJoinable(lease.paths.dir,pass);
+          const {cmd,env}=openarkArgs(pass,lease);
+          const call=Bun.spawnSync(cmd,{env:{...process.env,...env},stdout:"pipe",stderr:"pipe",timeout:30000});
+          if (call.exitCode!==0) throw Error(args[0]+" failed: "+call.stderr.toString().slice(-240));
+          return call.stdout.toString();
+        });
+        say("Client observed the round trip. Check the stock wire receipts separately.");
+      } catch (error) {transferError=error;}
+    }
+    for (let i = 0; !route && performance.now() < until; i++) {
       game(["move", "--forward", i % 3 === 2 ? "-1" : "1", "--ms", "3000"], false);
       game(["look", "--yaw", String(((i * 70) % 360) - 180), "--pitch", String((i % 3) * 10 - 10)], false);
     }
     await inWorld();
     say(`[${slot}] disconnecting`);
     game(["disconnect", "--timeout", "120"], false);
+    if (transferError) throw transferError;
   } finally {
     try {
       if (launching) down(lease);
@@ -205,7 +222,7 @@ async function record(args: string[]): Promise<number> {
   const secs = Number(flag(args, "--secs", "60"));
   if (args.includes("--fixture")) {
     const {recordFixture}=await import("./net-fixture.ts");
-    return recordFixture(flag(args,"--fixture",""),flag(args,"--observer",""),slot,secs,args.includes("--probe-only"));
+    return recordFixture(flag(args,"--fixture",""),flag(args,"--observer",""),slot,secs,args.includes("--probe-only"),flag(args,"--transfer-plan",""));
   }
   const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
   const name = `netrec-${Math.random().toString(36).slice(2, 8)}`;
