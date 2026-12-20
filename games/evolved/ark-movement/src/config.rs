@@ -174,6 +174,8 @@ pub struct MovementConfig {
     pub prevent_adding_impulse: bool,
     /// `bAllowImpactDeflection` (`PhysFalling`, `0x1424c5760`, default `false`).
     pub allow_impact_deflection: bool,
+    /// Owner's Blueprint or buff veto for Walking in `APrimalCharacter::AllowMovementMode`.
+    pub prevent_walking: bool,
     /// `bWaterBaseOnly` (`UShooterCharacterMovement::IsWalkable`, `0x140bbe8a0`, default `false`).
     pub water_base_only: bool,
     /// `bAllowWaterWalking` (`UShooterCharacterMovement::FloorSweepTest`, `0x140bc20e0`, default `false`).
@@ -303,6 +305,7 @@ impl Default for MovementConfig {
             prevent_sliding_while_falling: false,
             prevent_adding_impulse: false,
             allow_impact_deflection: false,
+            prevent_walking: false,
             water_base_only: false,
             allow_water_walking: false,
             slip_off_ledges: false,
@@ -346,7 +349,13 @@ impl MovementConfig {
     /// Exact `UShooterCharacterMovement::GetGravityZ` (`0x140bc0190`).
     #[inline]
     pub fn gravity_z(&self) -> f32 {
-        (self.world_gravity_z * self.gravity_scale) * self.character_gravity_scale
+        self.character_movement_gravity_z() * self.character_gravity_scale
+    }
+
+    /// `UCharacterMovementComponent::GetGravityZ` (`0x1424bbd90`).
+    #[inline]
+    fn character_movement_gravity_z(&self) -> f32 {
+        self.world_gravity_z * self.gravity_scale
     }
 
     /// Exact `UCharacterMovementComponent::GetMaxAcceleration` (`0x1424bf850`).

@@ -1408,6 +1408,7 @@ fn server_move_dynamic_base_burst_spike_and_dino_yaw_only_check() {
         location: Vec3::new(1000.0, 2000.0, 0.0),
         rotation: Quat::from_yaw_degrees(90.0),
         is_dynamic: true,
+        ..Default::default()
     };
     world.bases.push((base_id, base_tf));
 
