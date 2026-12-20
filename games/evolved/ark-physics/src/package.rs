@@ -888,6 +888,18 @@ pub fn find_vec3_prop(pkg: &Package, props: &Props, name: &str) -> Option<Vec3> 
     }
 }
 
+/// A 12-byte `FRotator` property as degrees `[pitch, yaw, roll]`.
+pub(crate) fn find_rotator_prop(pkg: &Package, props: &Props, name: &str) -> Option<[f32; 3]> {
+    match &find_prop(pkg, props, name)?.value {
+        Value::Binary(b) | Value::Raw(b) if b.len() == 12 => Some([
+            f32::from_le_bytes(b[0..4].try_into().ok()?),
+            f32::from_le_bytes(b[4..8].try_into().ok()?),
+            f32::from_le_bytes(b[8..12].try_into().ok()?),
+        ]),
+        _ => None,
+    }
+}
+
 fn find_quat_or_rotator_prop(pkg: &Package, props: &Props, name: &str) -> Option<Quat> {
     let p = find_prop(pkg, props, name)?;
     match &p.value {

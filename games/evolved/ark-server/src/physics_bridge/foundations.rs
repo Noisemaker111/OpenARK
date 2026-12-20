@@ -4,6 +4,7 @@ use super::*;
 use crate::cdo_compiler::{CompiledStructureCdo, DEFAULT_STRUCTURE_SCALE_FACTOR, StructureFlag, StructureFlags};
 use ark_gameplay::structures::Structure;
 use ark_physics::channel::{CollisionEnabled, CollisionResponse};
+use ark_physics::structure::ResolvedAttachParent;
 use ark_physics::{CollisionFilter, StructureResolver, geometry::ShapeGeometry, math::Transform};
 use ark_world::{World, store::ObjectId};
 use std::cell::RefCell;
@@ -15,11 +16,31 @@ struct ClassFacts {
     no_collision: bool,
     scale_factor: f32,
     flags: StructureFlags,
+    is_door: bool,
+    door_open_state: i8,
+}
+
+impl Default for ClassFacts {
+    fn default() -> Self {
+        Self {
+            no_collision: false,
+            scale_factor: DEFAULT_STRUCTURE_SCALE_FACTOR,
+            flags: StructureFlags::native(),
+            is_door: false,
+            door_open_state: 0,
+        }
+    }
 }
 
 impl From<&CompiledStructureCdo> for ClassFacts {
     fn from(facts: &CompiledStructureCdo) -> Self {
-        Self { no_collision: facts.no_collision, scale_factor: facts.scale_factor, flags: facts.flags }
+        Self {
+            no_collision: facts.no_collision,
+            scale_factor: facts.scale_factor,
+            flags: facts.flags,
+            is_door: facts.kind == crate::cdo_compiler::StructureClassKind::Door,
+            door_open_state: facts.door_open_state,
+        }
     }
 }
 
@@ -27,15 +48,29 @@ impl From<&CompiledStructureCdo> for ClassFacts {
 struct ClassComponent {
     shape: ark_physics::ShapeId,
     local: Transform,
+    relative: Transform,
+    parents: Vec<ResolvedAttachParent>,
     filter: CollisionFilter,
     is_root: bool,
     custom_tag: Option<String>,
 }
 
+/// One resolved class as `prepare` places it.
+#[derive(Default)]
+struct ClassShape {
+    root_scale: PhysVec3,
+    components: Vec<ClassComponent>,
+    my_static_mesh_parent: Option<Option<String>>,
+    second_door_parent: Option<Option<String>>,
+}
+
 /// Placed structures left out of the scene for a reason stock does not share.
 pub(crate) const GAP_BLUEPRINT_COLLISION_CHANNELS: &str = "blueprintPostSetStructureCollisionChannels";
+pub(crate) const GAP_DOOR_BLUEPRINT_STATE: &str = "doorBlueprintGotoDoorState";
+pub(crate) const GAP_DOOR_PIVOT: &str = "doorPivotUnresolved";
 /// Every reason `prepare` counts.
-pub(crate) const GAP_REASONS: [&str; 1] = [GAP_BLUEPRINT_COLLISION_CHANNELS];
+pub(crate) const GAP_REASONS: [&str; 3] =
+    [GAP_BLUEPRINT_COLLISION_CHANNELS, GAP_DOOR_BLUEPRINT_STATE, GAP_DOOR_PIVOT];
 
 /// The component a movement base names (`ACharacter::BasedMovement.MovementBase`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -79,7 +114,6 @@ pub(crate) struct Foundations {
     /// Cooked component name of each placed shape (`ResolvedStructureComponent::component_name`).
     shape_components: HashMap<u32, String>,
     bases: RefCell<BaseRegistry>,
-    excluded: std::collections::HashSet<ObjectId>,
     classes: HashMap<ObjectId, ClassFacts>,
     /// Data gaps by reason, counted on the last `prepare`.
     gaps: BTreeMap<&'static str, usize>,
@@ -198,25 +232,115 @@ fn set_structure_collision_channels(
     c
 }
 
+/// `APrimalStructureDoor::BeginPlay` (0x14098c060) and `Tick` (0x14098c1d0):
+/// the angle `DoorOpenState` aims at, from -0x5a (0x5a with
+/// `bInvertOpenCloseDirection`).
+fn door_target_angle(door_open_state: i8, invert_open_close_direction: bool) -> f32 {
+    let open: i32 = if invert_open_close_direction { 0x5a } else { -0x5a };
+    match door_open_state {
+        0 => 0.0,
+        1 => open as f32,
+        _ => (-open) as f32,
+    }
+}
+
+/// `APrimalStructureDoor::Tick` (0x14098c1d0): `base` with `angle` added on
+/// the axis `bRotateYaw`, else `bRotatePitch`, else `bRotateRoll` picks.
+fn door_rotator(base: [f32; 3], angle: f32, flags: StructureFlags) -> [f32; 3] {
+    let [pitch, yaw, roll] = base;
+    if flags.get(StructureFlag::RotateYaw) {
+        [pitch + 0.0, angle + yaw, roll + 0.0]
+    } else if !flags.get(StructureFlag::RotatePitch) {
+        if flags.get(StructureFlag::RotateRoll) {
+            [pitch + 0.0, yaw + 0.0, angle + roll]
+        } else {
+            base
+        }
+    } else {
+        [angle + pitch, yaw + 0.0, roll + 0.0]
+    }
+}
+
+/// Door pivot rotators a placed `APrimalStructureDoor` ends up with, in the
+/// order `Tick` (0x14098c1d0) sets them. `BeginPlay` (0x14098c060) sets
+/// `CurrentDoorAngle` to the target and calls `GotoDoorState` (0x14098d710),
+/// which starts the tick unless `bPreventDoorInterpolation` (or calls
+/// `BPGotoDoorState` first with `bUseBPGotoDoorState`). `FInterpConstantTo`
+/// keeps an angle already at its target; `Tick` then sets `MyStaticMesh`'s
+/// `AttachParent` to the CDO pivot rotation plus the angle and, with
+/// `bUseSecondDoor`, the `SecondDoor` mesh's `AttachParent` to
+/// `SecondDoorDefaultRot` (its template rotation, copied in
+/// `PostInitializeComponents` 0x1409907c0) minus the angle. That lookup
+/// scans every actor component; the resolver only sees CDO-owned ones, so a
+/// missing `SecondDoor` is counted rather than read as stock's null mesh.
+fn door_pivots(
+    flags: StructureFlags,
+    door_open_state: i8,
+    shape: &ClassShape,
+) -> Result<Vec<(String, [f32; 3])>, &'static str> {
+    if flags.get(StructureFlag::UseBpGotoDoorState) {
+        return Err(GAP_DOOR_BLUEPRINT_STATE);
+    }
+    let ticks = flags.get(StructureFlag::IsDoorMoving) || !flags.get(StructureFlag::PreventDoorInterpolation);
+    if !ticks {
+        return Ok(Vec::new());
+    }
+    let angle = door_target_angle(door_open_state, flags.get(StructureFlag::InvertOpenCloseDirection));
+    // A pivot no collision mesh hangs under changes nothing here.
+    let template = |name: &str| {
+        shape
+            .components
+            .iter()
+            .flat_map(|c| &c.parents)
+            .find(|p| p.component_name == name)
+            .map(|p| p.rotator.ok_or(GAP_DOOR_PIVOT))
+            .transpose()
+    };
+    let mut pivots = Vec::new();
+    let Some(Some(pivot)) = &shape.my_static_mesh_parent else { return Err(GAP_DOOR_PIVOT) };
+    if let Some(base) = template(pivot)? {
+        pivots.push((pivot.clone(), door_rotator(base, angle, flags)));
+    }
+    if flags.get(StructureFlag::UseSecondDoor) {
+        let Some(Some(pivot)) = &shape.second_door_parent else { return Err(GAP_DOOR_PIVOT) };
+        if let Some(base) = template(pivot)? {
+            pivots.push((pivot.clone(), door_rotator(base, -angle, flags)));
+        }
+    }
+    Ok(pivots)
+}
+
+/// A component's actor-local transform with the given pivots re-rotated
+/// (`SetRelativeLocationAndRotation` keeps each pivot's location and scale).
+fn posed_local(c: &ClassComponent, pivots: &[(String, [f32; 3])]) -> Transform {
+    if pivots.is_empty() {
+        return c.local;
+    }
+    c.parents.iter().fold(c.relative, |local, parent| {
+        let transform = match pivots.iter().rev().find(|(name, _)| *name == parent.component_name) {
+            Some((_, [pitch, yaw, roll])) => Transform::new(
+                parent.transform.translation,
+                PhysQuat::from_ue_rotator_deg(*pitch, *yaw, *roll),
+                parent.transform.scale,
+            ),
+            None => parent.transform,
+        };
+        local.compose(transform)
+    })
+}
+
 impl Foundations {
     pub fn reset(&mut self) {
-        self.excluded.clear();
         self.classes.clear();
         self.invalidate();
     }
 
     pub fn register(&mut self, id: ObjectId, facts: &CompiledStructureCdo) {
-        // APrimalStructureDoor::GotoDoorState drives Blueprint animation, so
-        // the static mesh pose is insufficient.
-        if facts.kind == crate::cdo_compiler::StructureClassKind::Door {
-            self.excluded.insert(id);
-        }
         self.classes.insert(id, facts.into());
         self.invalidate();
     }
 
     pub fn remove(&mut self, id: ObjectId) {
-        self.excluded.remove(&id);
         self.classes.remove(&id);
         self.invalidate();
     }
@@ -258,8 +382,7 @@ impl Foundations {
         let mut ids: Vec<_> = structures
             .iter()
             .filter_map(|(&id, s)| {
-                (!self.excluded.contains(&id)
-                    && s.health > 0.0
+                (s.health > 0.0
                     && world.objects().is_active(id)
                     && !platforms.is_based(id))
                 .then_some(id)
@@ -270,11 +393,7 @@ impl Foundations {
             let objects = world.objects();
             let names = world.names();
             let Some(loc) = objects.location_of(id) else { continue };
-            let class_facts = self.classes.get(&id).copied().unwrap_or(ClassFacts {
-                no_collision: false,
-                scale_factor: DEFAULT_STRUCTURE_SCALE_FACTOR,
-                flags: StructureFlags::default(),
-            });
+            let class_facts = self.classes.get(&id).copied().unwrap_or_default();
             let saved_no_collision = objects.get_bool(id, names, "bNoCollision");
             if !actor_enable_collision(saved_no_collision, class_facts.no_collision) {
                 continue;
@@ -296,7 +415,7 @@ impl Foundations {
             // returns when IsActorTickAllowed (0x1401d15d0, `mov eax,1`)
             // is 1, and BeginPlay only calls it when that is not 1.
             let class = structures[&id].class_name.as_str();
-            let components = classes.entry(class).or_insert_with(|| {
+            let shape = &*classes.entry(class).or_insert_with(|| {
                 let Some(resolved) = self.meshes.entry(class.to_owned()).or_insert_with(|| {
                     match resolver
                         .get_or_insert_with(|| StructureResolver::new(root))
@@ -309,7 +428,7 @@ impl Foundations {
                         }
                     }
                 }) else {
-                    return (PhysVec3::ONE, Vec::new());
+                    return ClassShape::default();
                 };
                 let components = resolved
                     .components
@@ -320,15 +439,33 @@ impl Foundations {
                         ClassComponent {
                             shape,
                             local: c.local_transform,
+                            relative: c.relative_transform,
+                            parents: c.parents.clone(),
                             filter: c.filter,
                             is_root: c.is_root,
                             custom_tag: c.custom_tag.clone(),
                         }
                     })
                     .collect();
-                (resolved.root_scale, components)
+                ClassShape {
+                    root_scale: resolved.root_scale,
+                    components,
+                    my_static_mesh_parent: resolved.my_static_mesh_parent.clone(),
+                    second_door_parent: resolved.second_door_parent.clone(),
+                }
             });
-            let (root_scale, components) = &*components;
+            let pivots = if class_facts.is_door {
+                let door_open_state = objects.get_i8(id, names, "DoorOpenState").unwrap_or(class_facts.door_open_state);
+                match door_pivots(flags, door_open_state, shape) {
+                    Ok(pivots) => pivots,
+                    Err(gap) => {
+                        *self.gaps.entry(gap).or_default() += 1;
+                        continue;
+                    }
+                }
+            } else {
+                Vec::new()
+            };
             // The saved position and rotation are independent of ScaleFactor.
             let scale_factor = objects
                 .get_f32(id, names, "ScaleFactor")
@@ -337,18 +474,18 @@ impl Foundations {
             let rotation = PhysQuat::from_ue_rotator_deg(loc[3], loc[4], loc[5]);
             // A mesh that is itself the root carries its own RelativeScale3D
             // in `local`; every other component sits under the root's scale.
-            let root = Transform::new(location, rotation, apply_scale(*root_scale, scale_factor));
+            let root = Transform::new(location, rotation, apply_scale(shape.root_scale, scale_factor));
             let root_mesh = Transform::new(location, rotation, apply_scale(PhysVec3::ONE, scale_factor));
             let owner = self.owners.len() as u32;
             let mut placed = false;
-            for c in components {
+            for c in &shape.components {
                 // AttachedTo is a live pawn pointer a save never restores.
                 let filter = set_structure_collision_channels(flags, false, false, c.custom_tag.as_deref(), c.filter);
                 if !filter.enabled.query_enabled() {
                     continue;
                 }
                 let parent = if c.is_root { root_mesh } else { root };
-                placed |= builder.add_body(c.shape, c.local.compose(parent), filter, owner);
+                placed |= builder.add_body(c.shape, posed_local(c, &pivots).compose(parent), filter, owner);
             }
             if placed {
                 self.owners.push(id);
@@ -623,10 +760,14 @@ mod tests {
                 local_transform: local,
                 is_root,
                 custom_tag: None,
+                relative_transform: local,
+                parents: vec![],
                 filter,
                 geometry,
             }],
             root_scale,
+            my_static_mesh_parent: Some(None),
+            second_door_parent: None,
         };
         Foundations {
             content: Some(PathBuf::from("synthetic")),
@@ -775,6 +916,71 @@ mod tests {
         );
         assert_eq!(top, None);
         assert_eq!(placed.gaps().get(GAP_BLUEPRINT_COLLISION_CHANNELS), Some(&1));
+    }
+
+    /// A door leaf box 50 along +Y under an identity `DoorRoot` pivot.
+    fn door(saved_state: Option<i8>, set: &[StructureFlag], pivot: Option<Option<&str>>) -> (World, Foundations) {
+        let mut world = World::new();
+        let class = "Door_Test_C";
+        let (id, structure) = placed_structure(&mut world, class, [0., 0., 0., 0., 0., 0.]);
+        if let Some(state) = saved_state {
+            let name = world.names_mut().intern("DoorOpenState");
+            let ty = world.names_mut().intern("Int8Property");
+            let value = vec![state as u8];
+            let prop = ue_archive::tagged::Property { name, ty, size: 1, index: 0, tag: ue_archive::tagged::Tag::None, value };
+            assert!(world.objects_mut().set_property(id, prop));
+        }
+        let relative = Transform::from_translation(PhysVec3::new(0., 50., 0.));
+        let mut placed = synthetic_class(class, relative, false, PhysVec3::ONE, CollisionFilter::block_all());
+        if let Some(Some(resolved)) = placed.meshes.get_mut(class) {
+            resolved.my_static_mesh_parent = pivot.map(|p| p.map(str::to_owned));
+            resolved.components[0].parents = vec![ResolvedAttachParent {
+                component_name: "DoorRoot".into(),
+                transform: Transform::IDENTITY,
+                rotator: Some([0.; 3]),
+            }];
+        }
+        let mut facts = CompiledStructureCdo::fallback(class);
+        assert_eq!(facts.kind, crate::cdo_compiler::StructureClassKind::Door);
+        for &flag in set {
+            facts.flags.set(flag, true);
+        }
+        placed.register(id, &facts);
+        placed.prepare(&world, &HashMap::from([(id, structure)]), &Default::default());
+        (world, placed)
+    }
+
+    #[test]
+    fn a_closed_door_keeps_the_template_pose() {
+        let (world, placed) = door(None, &[], Some(Some("DoorRoot")));
+        assert!(top_z(&placed, &world, 0., 50.).is_some());
+        assert!(top_z(&placed, &world, 50., 0.).is_none());
+    }
+
+    #[test]
+    fn an_open_door_swings_its_pivot_by_ninety_degrees() {
+        // DoorOpenState 1 aims at -90 yaw; inverted it aims at +90.
+        let (world, placed) = door(Some(1), &[], Some(Some("DoorRoot")));
+        assert!(top_z(&placed, &world, 0., 50.).is_none());
+        assert!(top_z(&placed, &world, 50., 0.).is_some());
+        let (world, placed) = door(Some(1), &[StructureFlag::InvertOpenCloseDirection], Some(Some("DoorRoot")));
+        assert!(top_z(&placed, &world, -50., 0.).is_some());
+        let (world, placed) = door(Some(2), &[], Some(Some("DoorRoot")));
+        assert!(top_z(&placed, &world, -50., 0.).is_some());
+        // Without interpolation the tick never starts.
+        let (world, placed) = door(Some(1), &[StructureFlag::PreventDoorInterpolation], Some(Some("DoorRoot")));
+        assert!(top_z(&placed, &world, 0., 50.).is_some());
+    }
+
+    #[test]
+    fn unmodelled_door_poses_are_counted_gaps() {
+        let (world, placed) = door(None, &[StructureFlag::UseBpGotoDoorState], Some(Some("DoorRoot")));
+        assert!(top_z(&placed, &world, 0., 50.).is_none());
+        assert_eq!(placed.gaps().get(GAP_DOOR_BLUEPRINT_STATE), Some(&1));
+        let (_, placed) = door(None, &[], Some(None));
+        assert_eq!(placed.gaps().get(GAP_DOOR_PIVOT), Some(&1));
+        let (_, placed) = door(None, &[StructureFlag::UseSecondDoor], Some(Some("DoorRoot")));
+        assert_eq!(placed.gaps().get(GAP_DOOR_PIVOT), Some(&1));
     }
 
     #[test]
