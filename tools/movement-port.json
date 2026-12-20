@@ -1277,7 +1277,13 @@
    "via": "UCharacterMovementComponent::PhysWalking",
    "calls": [
     "UCharacterMovementComponent::IsCrouching"
-   ]
+   ],
+   "check": {
+    "by": "independent reviewer review2-walking",
+    "date": "2026-12-20",
+    "hash": "bb6f7d1a0809de60",
+    "kind": "port"
+   }
   },
   {
    "name": "UCharacterMovementComponent::CheckFall",
@@ -1297,7 +1303,14 @@
    "via": "UCharacterMovementComponent::PhysWalking",
    "calls": [
     "UCharacterMovementComponent::CheckLedgeDirection"
-   ]
+   ],
+   "check": {
+    "by": "independent reviewer review2-walking",
+    "date": "2026-12-20",
+    "hash": "8c02c54359282b58",
+    "kind": "port",
+    "note": "Rust matches 0x1424c7640 branch for branch: zero delta returns ZeroVector; tries (+Y,-X,0) then (-Y,+X,0) through CheckLedgeDirection"
+   }
   },
   {
    "name": "UCharacterMovementComponent::GetMovementBase",
