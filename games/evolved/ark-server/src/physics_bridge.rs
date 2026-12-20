@@ -606,10 +606,9 @@ impl CollisionQuery for PhysicsWorld {
             .map(|(hit, id)| (from_phys(hit), id))
     }
 
+    /// Movement-channel trace for UCharacterMovementComponent::FindWaterLine (0x1424c4e30)
+    /// and UCharacterMovementComponent::CheckWaterJump (0x1424ceda0).
     fn water_jump_line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
-        if self.scene.body_count() == 0 {
-            return self.line_trace(start, end);
-        }
         let filter = PhysQueryFilter::by_channel(CollisionChannel::PlayerPawn);
         let hit = self.scene.line_trace_single(to_phys(start), to_phys(end), &filter)?;
         Some(convert_hit(hit, self.walkable_slope_for_user_id(hit.user_id), start, end))
