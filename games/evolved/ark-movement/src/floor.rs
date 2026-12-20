@@ -580,8 +580,7 @@ impl CharacterMovement {
 
 /// Exact UE 4.5 `UCharacterMovementComponent::AdjustFloorHeight` (`0x1424ccc90`).
 ///
-/// Returns `true` when `bJustTeleported` should be set (so `PhysWalking` does not convert
-/// floor-snap Z delta into velocity).
+/// Returns the new `bJustTeleported` value when floor height is adjusted.
 pub fn adjust_floor_height<Q: CollisionQuery>(
     location: &mut Vec3,
     current_floor: &mut FindFloorResult,
@@ -590,15 +589,15 @@ pub fn adjust_floor_height<Q: CollisionQuery>(
     bad_floor_penetration_count: i32,
     events: &mut Vec<MovementEvent>,
     world: &Q,
-) -> bool {
+) -> Option<bool> {
     if !current_floor.blocking_hit {
-        return false;
+        return None;
     }
 
     let old_floor_dist = current_floor.floor_dist;
     if current_floor.line_trace && old_floor_dist < MIN_FLOOR_DIST {
         // Line trace hit too close; don't push upward off a ledge.
-        return false;
+        return None;
     }
 
     if !(MIN_FLOOR_DIST..=MAX_FLOOR_DIST).contains(&old_floor_dist) {
@@ -632,9 +631,9 @@ pub fn adjust_floor_height<Q: CollisionQuery>(
 
         // `0x1424ccc90` lines 554-558: mark teleported when not maintaining horizontal velocity
         // or when pulling out of negative floor distance.
-        return !config.maintain_horizontal_ground_velocity || old_floor_dist < 0.0;
+        return Some(!config.maintain_horizontal_ground_velocity || old_floor_dist < 0.0);
     }
-    false
+    None
 }
 
 /// Exact UE 4.5 + ARK `UCharacterMovementComponent::ComputeGroundMovementDelta` (`0x024c7b10`).

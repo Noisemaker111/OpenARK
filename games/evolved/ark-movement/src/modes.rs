@@ -1201,7 +1201,7 @@ impl CharacterMovement {
     }
 
     fn adjust_current_floor_height<Q: CollisionQuery>(&mut self, world: &Q) {
-        self.just_teleported |= adjust_floor_height(
+        if let Some(just_teleported) = adjust_floor_height(
             &mut self.location,
             &mut self.current_floor,
             self.capsule,
@@ -1209,7 +1209,9 @@ impl CharacterMovement {
             self.bad_floor_penetration_count,
             &mut self.events,
             world,
-        );
+        ) {
+            self.just_teleported = just_teleported;
+        }
     }
 
     /// `UCharacterMovementComponent::ProcessLanded` (`0x1424cd090`).
