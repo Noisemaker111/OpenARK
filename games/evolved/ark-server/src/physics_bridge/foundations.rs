@@ -243,6 +243,14 @@ impl CollisionQuery for MovementScene<'_> {
         self.map.trace_water_brush(volume_id, start, end)
     }
 
+    fn sweep_water_brush(&self, volume_id: usize, start: MoveVec3, end: MoveVec3, capsule: CapsuleShape) -> Option<MoveVec3> {
+        self.map.sweep_water_brush(volume_id, start, end, capsule)
+    }
+
+    fn underlying_water_volume(&self, volume_id: usize, location: MoveVec3) -> Option<WaterVolumeInfo> {
+        self.map.underlying_water_volume(volume_id, location)
+    }
+
     fn project_to_navmesh(&self, location: MoveVec3, max_up: f32, max_down: f32) -> Option<MoveVec3> {
         self.map.project_to_navmesh(location, max_up, max_down)
     }

@@ -25,7 +25,7 @@ use crate::slide::{
     safe_move_updated_component, slide_along_surface, two_wall_adjust,
 };
 use crate::types::{
-    CUSTOM_MOVE_CLIMBING, CUSTOM_MOVE_LADDER, FindFloorResult, HitActorKind, HitResult,
+    CUSTOM_MOVE_CLIMBING, CUSTOM_MOVE_LADDER, CapsuleShape, FindFloorResult, HitActorKind, HitResult,
     MovementEvent, MovementMode, StepDownResult, WaterVolumeInfo,
 };
 use crate::velocity::{
@@ -1094,24 +1094,71 @@ impl CharacterMovement {
         self.start_new_physics(remaining_time, iterations, world);
     }
 
-    /// Computes `[0.0, 1.0]` immersion depth matching `UCharacterMovementComponent::ImmersionDepth` (`0x1424bce20`).
     pub fn immersion_depth<Q: CollisionQuery>(&self, world: &Q) -> f32 {
-        let Some(water) = world.water_volume_at(self.location, self.capsule) else {
+        self.immersion_depth_with_trace(false, world)
+    }
+
+    /// `UCharacterMovementComponent::ImmersionDepth` (`0x1424bce20`).
+    fn immersion_depth_with_trace<Q: CollisionQuery>(&self, trace_volume: bool, world: &Q) -> f32 {
+        let Some(mut water) = world.water_volume_at(self.location, self.capsule) else {
             return 0.0;
         };
-        let extra_offset = if self.config.prevent_water_surface_hopping {
-            self.config.prevent_water_hopping_plane_offset.max(0.0)
-        } else {
-            0.0
-        };
-        let water_top_z = water.surface_z + extra_offset;
-        let bottom_z = self.location.z - self.capsule.half_height;
-        let full_height = (2.0 * self.capsule.half_height).max(KINDA_SMALL_NUMBER);
-        if bottom_z > water_top_z {
-            0.0
-        } else {
-            ((water_top_z - bottom_z) / full_height).clamp(0.0, 1.0)
+        let half_height = self.capsule.half_height;
+        if let Some((center, component_radius, volume_radius)) = water.sphere {
+            let distance = (self.location - center).size();
+            if distance <= component_radius {
+                if distance <= half_height * 2.0 {
+                    return 1.0;
+                }
+                if distance > volume_radius {
+                    return 0.0;
+                }
+                return 1.0 - ((distance - 30.0) * 0.05) / (volume_radius - 30.0);
+            }
         }
+        if water.passthrough_immersion_depth
+            && let Some(underlying) = world.underlying_water_volume(water.volume_id, self.location)
+        {
+            water = underlying;
+        }
+        if half_height == 0.0 || self.config.buoyancy == 0.0 {
+            return 1.0;
+        }
+
+        let mut plane_offset = 0.0;
+        if self.config.prevent_water_surface_hopping {
+            plane_offset = self.config.prevent_water_hopping_plane_offset;
+            if plane_offset < 0.0 {
+                plane_offset = 0.0;
+            }
+        }
+        if !trace_volume && !water.dynamic_water_volume {
+            let water_top = water.surface_z + plane_offset;
+            let capsule_bottom = self.location.z - half_height;
+            if water_top < capsule_bottom {
+                return 0.0;
+            }
+            return (water_top - capsule_bottom) / (half_height * 2.0);
+        }
+
+        let start = self.location + Vec3::UP * (half_height - plane_offset);
+        let end = self.location - Vec3::UP * (half_height + plane_offset);
+        if water.physics_on_contact {
+            let high = self.location + Vec3::UP * 5000.0;
+            let low = self.location - Vec3::UP * 5000.0;
+            let probe = CapsuleShape::new(self.capsule.radius * 1.2, half_height);
+            let inward = world.sweep_water_brush(water.volume_id, high, low, probe)
+                .map_or(Vec3::ZERO, |hit| (hit - self.location).safe_normal_2d(SMALL_NUMBER));
+            for distance in [1.0, 5.0, 200.0] {
+                let offset = inward * distance;
+                if let Some(time) = world.trace_water_brush(water.volume_id, start + offset, end + offset) {
+                    return 1.0 - time;
+                }
+            }
+            return 0.0;
+        }
+
+        1.0 - world.trace_water_brush(water.volume_id, start, end).unwrap_or(1.0)
     }
 
     /// APrimalCharacter::IsSubmerged compares immersion strictly against
@@ -1406,7 +1453,7 @@ impl CharacterMovement {
         }
 
         let water_info = world.water_volume_at(self.location, self.capsule);
-        let depth = self.immersion_depth(world);
+        let depth = self.immersion_depth_with_trace(true, world);
 
         let net_buoyancy = self.config.buoyancy * depth;
         let max_speed = self.get_max_speed();

@@ -2,11 +2,14 @@
 //! submerged amphibious character independently of its AI habitat.
 
 use ark_mods_runtime::vfs::VirtualFs;
-use ark_movement::types::WaterVolumeInfo;
+use ark_movement::{CapsuleShape, Vec3 as MoveVec3, WaterVolumeInfo};
 use ark_package::item_cdo::{find_prop, prop_bool, prop_f32, prop_i32};
 use ark_package::props::{Props, Value};
 use ark_package::{Export, Package, PackageIndex};
-use ark_physics::math::{Aabb, Vec3};
+use ark_physics::geometry::ShapeGeometry;
+use ark_physics::math::{Aabb, Quat, Transform, Vec3};
+use ark_physics::package::{BoxElem, SphereElem};
+use ark_physics::sweep::{QueryShape, sweep_shape};
 use ue_archive::Reader;
 
 #[derive(Clone, Debug, Default)]
@@ -14,17 +17,50 @@ pub(crate) struct WaterVolumes(Vec<(Aabb, WaterVolumeInfo)>);
 
 impl WaterVolumes {
     pub(crate) fn contains(&self, volume_id: usize, point: Vec3) -> bool {
-        self.0.get(volume_id).is_some_and(|(bounds, _)| bounds.contains_point(point))
+        self.0.get(volume_id).is_some_and(|(bounds, info)| contains_point(*bounds, *info, point))
     }
 
     pub(crate) fn trace_brush(&self, volume_id: usize, start: Vec3, end: Vec3) -> Option<f32> {
-        let (bounds, _) = self.0.get(volume_id)?;
+        let (bounds, info) = self.0.get(volume_id)?;
+        if let Some((center, radius, _)) = info.sphere {
+            return ark_physics::intersect::ray_sphere(start, end - start, 1.0, super::to_phys(center), radius)
+                .map(|hit| hit.t);
+        }
         ark_physics::intersect::ray_aabb_local(
             start - bounds.center(),
             end - start,
             1.0,
             (bounds.max - bounds.min) * 0.5,
         ).map(|hit| hit.t)
+    }
+
+    pub(crate) fn sweep_brush(&self, volume_id: usize, start: Vec3, end: Vec3, capsule: CapsuleShape) -> Option<Vec3> {
+        let (bounds, info) = self.0.get(volume_id)?;
+        let shape = if let Some((center, radius, _)) = info.sphere {
+            ShapeGeometry::Sphere(SphereElem { center: super::to_phys(center), radius })
+        } else {
+            ShapeGeometry::Box(BoxElem {
+                center: bounds.center(),
+                half_extents: (bounds.max - bounds.min) * 0.5,
+                rotation: Quat::IDENTITY,
+            })
+        };
+        let query = QueryShape::Capsule {
+            radius: capsule.radius,
+            half_height: capsule.hemisphere_offset(),
+            rotation: Quat::IDENTITY,
+        };
+        let delta = end - start;
+        sweep_shape(query, start, delta, 1.0, &shape, Transform::IDENTITY, false)
+            .map(|hit| hit.impact_point)
+    }
+
+    pub(crate) fn underlying(&self, volume_id: usize, point: Vec3) -> Option<WaterVolumeInfo> {
+        self.0.iter()
+            .filter(|(bounds, info)| info.volume_id != volume_id && info.priority > -1
+                && contains_point(*bounds, *info, point))
+            .map(|(_, info)| *info)
+            .max_by_key(|info| info.priority)
     }
 
     pub(crate) fn first_ray_hit(&self, start: Vec3, end: Vec3, blocking_time: f32) -> Option<(Vec3, usize)> {
@@ -44,7 +80,7 @@ impl WaterVolumes {
     // IsSubmerged additionally applies its own immersion threshold.
     pub(crate) fn at(&self, point: Vec3) -> Option<WaterVolumeInfo> {
         self.0.iter()
-            .filter(|(bounds, _)| bounds.contains_point(point))
+            .filter(|(bounds, info)| contains_point(*bounds, *info, point))
             .map(|(_, info)| *info)
             .max_by_key(|w| w.priority)
     }
@@ -56,10 +92,20 @@ impl WaterVolumes {
             let Ok(bytes) = vfs.read_bytes(&path) else { continue };
             let Ok(pkg) = Package::read(&bytes) else { continue };
             for (i, actor) in pkg.exports.iter().enumerate() {
-                if pkg.class_of(actor) == "PhysicsVolume"
+                let class = pkg.class_of(actor);
+                if matches!(class, "PhysicsVolume" | "SpherePhysicsVolume")
                     && let Some(props) = properties(&pkg, &bytes, actor)
-                    && let Some(bounds) = water_box(&pkg, &bytes, i as PackageIndex + 1, &props)
+                    && find_prop(&pkg, &props, "bWaterVolume").and_then(prop_bool) == Some(true)
                 {
+                    let sphere = if class == "SpherePhysicsVolume" { water_sphere(&pkg, &bytes, &props) } else { None };
+                    let bounds = if let Some((center, radius, _)) = sphere {
+                        let center = super::to_phys(center);
+                        let extent = Vec3::splat(radius);
+                        Some(Aabb::new(center - extent, center + extent))
+                    } else {
+                        water_box(&pkg, &bytes, i as PackageIndex + 1, &props)
+                    };
+                    let Some(bounds) = bounds else { continue };
                     let defaults = WaterVolumeInfo::default();
                     let read = |field| find_prop(&pkg, &props, field)
                         .and_then(prop_f32)
@@ -74,6 +120,7 @@ impl WaterVolumes {
                         dynamic_water_volume: flag("bDynamicWaterVolume"),
                         passthrough_immersion_depth: flag("bPassthroughImmersionDepth"),
                         physics_on_contact: flag("bPhysicsOnContact"),
+                        sphere,
                     };
                     boxes.push((bounds, info));
                 }
@@ -95,6 +142,23 @@ impl WaterVolumes {
                 && ((b.max.z - bottom) / (2. * profile.half_height)).min(1.) > profile.threshold
         })
     }
+}
+
+fn contains_point(bounds: Aabb, info: WaterVolumeInfo, point: Vec3) -> bool {
+    if let Some((center, radius, _)) = info.sphere {
+        (point - super::to_phys(center)).len_sq() <= radius * radius
+    } else {
+        bounds.contains_point(point)
+    }
+}
+
+fn water_sphere(pkg: &Package, bytes: &[u8], props: &Props) -> Option<(MoveVec3, f32, f32)> {
+    let volume_radius = prop_f32(find_prop(pkg, props, "SphereVolumeRadius")?)?;
+    let component = pkg.exports.get((object(pkg, props, "SphereComponent")? - 1) as usize)?;
+    let component_props = properties(pkg, bytes, component)?;
+    let radius = prop_f32(find_prop(pkg, &component_props, "SphereRadius")?)?;
+    let center = translation(pkg, structure(pkg, &component_props, "ComponentToWorld")?)?;
+    Some((super::from_phys(center), radius, volume_radius))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -149,9 +213,6 @@ fn structure<'a>(pkg: &Package, props: &'a Props, name: &str) -> Option<&'a Prop
 }
 
 fn water_box(pkg: &Package, bytes: &[u8], id: PackageIndex, props: &Props) -> Option<Aabb> {
-    if !prop_bool(find_prop(pkg, props, "bWaterVolume")?)? {
-        return None;
-    }
     let brush_id = object(pkg, props, "BrushComponent")?;
     let brush = pkg.exports.get((brush_id - 1) as usize)?;
     if brush.outer != id || pkg.class_of(brush) != "BrushComponent" {

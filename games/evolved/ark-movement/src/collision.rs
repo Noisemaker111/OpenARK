@@ -66,6 +66,14 @@ pub trait CollisionQuery {
         None
     }
 
+    fn sweep_water_brush(&self, _volume_id: usize, _start: Vec3, _end: Vec3, _shape: CapsuleShape) -> Option<Vec3> {
+        None
+    }
+
+    fn underlying_water_volume(&self, _volume_id: usize, _location: Vec3) -> Option<WaterVolumeInfo> {
+        None
+    }
+
     /// Optional `APhysicsVolume` walkable-floor Z override (`UCharacterMovementComponent::IsWalkable`).
     fn physics_volume_walkable_floor_z(&self, _location: Vec3) -> Option<f32> {
         None
@@ -538,6 +546,23 @@ impl CollisionQuery for AnalyticalWorld {
             HitActorKind::WaterSurface, None, WalkableSlopeBehavior::Default, false,
         )?;
         Some(hit.time)
+    }
+
+    fn sweep_water_brush(&self, volume_id: usize, start: Vec3, end: Vec3, shape: CapsuleShape) -> Option<Vec3> {
+        let region = self.water_regions.get(volume_id)?;
+        let hit = sweep_capsule_aabb(
+            start, end, shape, region.min, region.max,
+            HitActorKind::WaterSurface, None, WalkableSlopeBehavior::Default, false,
+        )?;
+        Some(hit.impact_point)
+    }
+
+    fn underlying_water_volume(&self, volume_id: usize, location: Vec3) -> Option<WaterVolumeInfo> {
+        self.water_regions.iter()
+            .map(|region| region.info)
+            .filter(|water| water.priority > -1 && water.volume_id != volume_id
+                && self.water_volume_contains(water.volume_id, location))
+            .max_by_key(|water| water.priority)
     }
 
     fn physics_volume_walkable_floor_z(&self, _location: Vec3) -> Option<f32> {

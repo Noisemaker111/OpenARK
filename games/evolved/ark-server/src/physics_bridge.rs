@@ -567,6 +567,14 @@ impl CollisionQuery for PhysicsWorld {
         self.water.trace_brush(volume_id, to_phys(start), to_phys(end))
     }
 
+    fn sweep_water_brush(&self, volume_id: usize, start: MoveVec3, end: MoveVec3, capsule: CapsuleShape) -> Option<MoveVec3> {
+        self.water.sweep_brush(volume_id, to_phys(start), to_phys(end), capsule).map(from_phys)
+    }
+
+    fn underlying_water_volume(&self, volume_id: usize, location: MoveVec3) -> Option<WaterVolumeInfo> {
+        self.water.underlying(volume_id, to_phys(location))
+    }
+
     fn project_to_navmesh(&self, location: MoveVec3, max_up: f32, max_down: f32) -> Option<MoveVec3> {
         if self.navmesh.tiles.is_empty() {
             return self
