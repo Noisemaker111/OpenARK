@@ -104,13 +104,10 @@ impl Foundations {
             if !actor_enable_collision(saved_no_collision, self.class_no_collision.contains(&id)) {
                 continue;
             }
-            // The class mesh is not evidence for a different saved variant.
-            if ["CurrentVariantIndex", "StructureMesh", "RelativeScale3D"]
-                .iter()
-                .any(|name| objects.find_property(id, world.names(), name, 0).is_some())
-            {
-                continue;
-            }
+            // A saved CurrentVariant keeps the class collision on a dedicated
+            // server: APrimalStructure::RefreshVariantSettings (0x14095f3f0)
+            // returns when IsActorTickAllowed (0x1401d15d0, `mov eax,1`)
+            // is 1, and BeginPlay only calls it when that is not 1.
             let class = structures[&id].class_name.as_str();
             let components = classes.entry(class).or_insert_with(|| {
                 let Some(resolved) = self.meshes.entry(class.to_owned()).or_insert_with(|| {
