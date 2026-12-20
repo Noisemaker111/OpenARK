@@ -793,7 +793,7 @@ impl CharacterMovement {
 
             if self.notify_apex && new_vel.z <= 0.0 {
                 self.notify_apex = false;
-                self.events.push(MovementEvent::JumpApexReached { location: self.location });
+                self.notify_jump_apex();
             }
 
             // UE 4.5 midpoint integration (`PhysFalling`):
@@ -994,6 +994,13 @@ impl CharacterMovement {
         self.movement_mode == MovementMode::Swimming
     }
 
+    /// `UCharacterMovementComponent::NotifyJumpApex` (`0x1424c5410`).
+    fn notify_jump_apex(&mut self) {
+        // AShooterCharacter slot +0xd40 is the empty function at 0x1401bcbb0.
+        // Record its dispatch for offline observers.
+        self.events.push(MovementEvent::JumpApexReached { location: self.location });
+    }
+
     /// `UShooterCharacterMovement::HandleImpact` (`0x140bb8710`).
     fn handle_impact<Q: CollisionQuery>(&mut self, hit: &HitResult, world: &Q) {
         // The offline survivor has no dino AI controller.
@@ -1118,24 +1125,29 @@ impl CharacterMovement {
             impact_velocity_z: impact_vel_z,
         });
 
-        if self.movement_mode != MovementMode::Falling {
-            self.start_new_physics(remaining_time, iterations, world);
+        if self.movement_mode == MovementMode::Falling {
+            self.last_landed_time = self.world_time_secs;
+            self.set_post_landed_physics(hit, world);
+        }
+        self.start_new_physics(remaining_time, iterations, world);
+    }
+
+    /// `UCharacterMovementComponent::SetPostLandedPhysics` (`0x1424cd160`).
+    fn set_post_landed_physics<Q: CollisionQuery>(&mut self, hit: &HitResult, world: &Q) {
+        if world.water_volume_at(self.location, self.capsule).is_some()
+            && self.config.can_swim
+            && self.check_enter_water(world)
+        {
+            self.set_movement_mode(self.config.default_water_movement_mode, 0);
             return;
         }
-        self.last_landed_time = self.world_time_secs;
-
-        // SetPostLandedPhysics (`0x1424cd160`).
-        if self.check_enter_water(world) {
-            self.set_movement_mode(self.config.default_water_movement_mode, 0);
-        } else {
-            self.set_movement_mode(MovementMode::Walking, 0);
-        }
-
-        if self.movement_mode.is_moving_on_ground() {
-            self.on_enter_walking(world);
-        }
-
-        self.start_new_physics(remaining_time, iterations, world);
+        let impact_velocity = self.velocity;
+        let impact_acceleration = self.acceleration + Vec3::new(0.0, 0.0, self.config.gravity_z());
+        self.set_movement_mode(MovementMode::Walking, 0);
+        self.on_enter_walking(world);
+        apply_impact_physics_forces(
+            hit, impact_acceleration, impact_velocity, self.get_max_speed(), &self.config, world,
+        );
     }
 
     /// Computes `[0.0, 1.0]` immersion depth matching `UCharacterMovementComponent::ImmersionDepth` (`0x1424bce20`).

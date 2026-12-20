@@ -133,6 +133,8 @@ pub struct MovementConfig {
     pub default_land_movement_mode: MovementMode,
     /// `DefaultWaterMovementMode` (`+0x391`, default `Swimming`).
     pub default_water_movement_mode: MovementMode,
+    /// `FNavAgentProperties::bCanSwim` read by SetPostLandedPhysics.
+    pub can_swim: bool,
 
     /// `bMaintainHorizontalGroundVelocity` (`+0x394 bit 0`, default `true`).
     pub maintain_horizontal_ground_velocity: bool,
@@ -294,6 +296,7 @@ impl Default for MovementConfig {
             max_impulse_velocity_z: 500.0,
             default_land_movement_mode: MovementMode::Walking,
             default_water_movement_mode: MovementMode::Swimming,
+            can_swim: true,
             maintain_horizontal_ground_velocity: true,
             can_walk_off_ledges: true,
             can_walk_off_ledges_when_crouching: true,
