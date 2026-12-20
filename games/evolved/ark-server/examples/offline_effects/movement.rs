@@ -126,7 +126,11 @@ fn events(list: &[ark_movement::MovementEvent]) -> String {
             SweepHit { stage, hit } => format!(r#""{stage} hit {}""#, describe(hit)),
             WalkedOffLedge { location, .. } => format!(r#""off ledge {}""#, v(*location)),
             EnteredWater { surface_z } => format!(r#""enter water {surface_z:.1}""#),
-            ExitedWater { surface_z } => format!(r#""exit water {surface_z:.1}""#),
+            ExitedWater { surface_z: Some(surface_z) } => format!(r#""exit water {surface_z:.1}""#),
+            ExitedWater { surface_z: None } => r#""exit water""#.into(),
+            WaterJumped => r#""water jump""#.into(),
+            SwimmingBumped { actor } => format!(r#""swim bump {actor}""#),
+            SwimmingPushed { actor } => format!(r#""swim push {actor}""#),
             JumpApexReached { .. } => r#""apex""#.into(),
             BadFloorPenetrationDestroy { count, .. } => format!(r#""bad floor {count}""#),
         })
