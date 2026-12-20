@@ -43,28 +43,135 @@ pub struct PawnMovementDefaults {
     pub dino_rider: Option<DinoRiderDefaults>,
 }
 
-/// The `APrimalDinoCharacter` CDO fields `APrimalDinoCharacter::SetRider` reads.
+/// The actor CDO fields a ridden dino reads in `APrimalDinoCharacter::SetRider`,
+/// `APrimalCharacter::IsRunning`, `APrimalDinoCharacter::GetRunningSpeedModifier` and
+/// `APrimalDinoCharacter::GetMaxSpeedModifier`. Live actor state that a save may carry
+/// (`BabyAge`, `WildRandomScale`) starts from these values when the save does not.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DinoRiderDefaults {
+    /// `bRiderJumpTogglesFlight` (`+0x14e4` bit 10).
     pub rider_jump_toggles_flight: bool,
+    /// `bFlyerPreventRiderAutoFly` (`+0x14f8` bit 19).
     pub flyer_prevent_rider_auto_fly: bool,
+    /// `bCanRun` (`+0x8a5` bit 1).
+    pub can_run: bool,
+    /// `bAllowRun` (`+0x8eb` bit 5).
+    pub allow_run: bool,
+    /// `bOnlyAllowRunningWhileFlying` (`+0x8b9` bit 5).
+    pub only_allow_running_while_flying: bool,
+    /// `bPreventRunningWhileWalking` (`+0x969` bit 2).
+    pub prevent_running_while_walking: bool,
+    /// `bAllowRunningWhileSwimming` (`+0x8c2` bit 7).
+    pub allow_running_while_swimming: bool,
+    /// `bIsRunningCheckIgnoreVelocity` (`+0x8c2` bit 0).
+    pub is_running_check_ignore_velocity: bool,
+    /// `bIsWaterDino` (`+0x8c1` bit 4).
+    pub is_water_dino: bool,
+    /// `bIsFlyerDino` (`+0x8c1` bit 5).
+    pub is_flyer_dino: bool,
+    /// `bFlyingOrWaterDinoPreventBackwardsRun` (`+0x96a` bit 6).
+    pub flying_or_water_dino_prevent_backwards_run: bool,
+    /// `RunMinVelocityRotDot` (`+0x1110`).
+    pub run_min_velocity_rot_dot: f32,
+    /// `RunningMaxDesiredRotDelta` (`+0xf88`).
+    pub running_max_desired_rot_delta: f32,
+    pub extra_max_speed_modifier: f32,
+    /// `bPreventImmobilization` (`+0x8bb` bit 4).
+    pub prevent_immobilization: bool,
+    pub rider_max_speed_modifier: f32,
+    pub rider_extra_max_speed_modifier: f32,
+    pub rider_max_run_speed_modifier: f32,
+    pub extra_tamed_speed_multiplier: f32,
+    pub extra_untamed_speed_multiplier: f32,
+    pub baby_speed_multiplier: f32,
+    pub baby_age: f32,
+    pub gender_speed_multipliers: [f32; 2],
+    pub untamed_walking_speed_modifier: f32,
+    pub tamed_walking_speed_modifier: f32,
+    pub untamed_running_speed_modifier: f32,
+    pub tamed_running_speed_modifier: f32,
+    pub flying_run_speed_modifier: f32,
+    pub swimming_run_speed_modifier: f32,
+    pub riding_swimming_run_speed_modifier: f32,
+    /// `bFlyerAllowFlyingWithExplosive` (`+0x1240` bit 24).
+    pub flyer_allow_flying_with_explosive: bool,
+    /// `bIsBossDino` (`+0x1ef8` bit 16).
+    pub is_boss_dino: bool,
+    pub flyer_attached_explosive_speed_multiplier: f32,
+    pub charge_speed_multiplier: f32,
+    /// `bScaleExtraRunningSpeedModifier` (`+0x1508` bit 1).
+    pub scale_extra_running_speed_modifier: bool,
+    pub extra_running_speed_modifier: f32,
+    /// `bUseBP_CustomModifier_MaxSpeed` (`+0x1f10` bit 1).
+    pub use_bp_custom_modifier_max_speed: bool,
+    /// `WildRandomScale` (`+0x1dc4`).
+    pub wild_random_scale: f32,
 }
 
 impl DinoRiderDefaults {
-    /// `APrimalDinoCharacter::APrimalDinoCharacter` (`0x1405ce5a0`) sets
-    /// `bFlyerPreventRiderAutoFly` (`+0x14f8` bit 19, `bts` at `0x1405d1fb1`) and leaves
-    /// `bRiderJumpTogglesFlight` (`+0x14e4` bit 10) clear.
+    /// The constructor chain's values. Every bit flag here is zero from allocation unless
+    /// a constructor sets it.
+    /// - `APrimalCharacter::APrimalCharacter` (`0x1404b4440`): sets `bAllowRun`
+    ///   (`or al,20h` at `0x1404b5170`), clears `bIsRunningCheckIgnoreVelocity`
+    ///   (`and al,0FEh` at `0x1404b552d`), `RunMinVelocityRotDot = 0.9` (`0x1404b53b1`),
+    ///   `ExtraMaxSpeedModifier = 1.0`; it leaves `bCanRun` and the other running flags clear.
+    /// - `APrimalDinoCharacter::APrimalDinoCharacter` (`0x1405ce5a0`): sets
+    ///   `bFlyerPreventRiderAutoFly` (`bts` at `0x1405d1fb1`), leaves
+    ///   `bRiderJumpTogglesFlight`, `bScaleExtraRunningSpeedModifier`,
+    ///   `bUseBP_CustomModifier_MaxSpeed`, `bIsBossDino` and `bFlyerAllowFlyingWithExplosive`
+    ///   clear and `WildRandomScale` zero; `BabySpeedMultiplier = 0.2`,
+    ///   `FlyerAttachedExplosiveSpeedMultiplier = 0.5`, `ChargeSpeedMultiplier = 1.15`,
+    ///   `BabyAge`, `GenderSpeedMultipliers[0..2]` and every rider, tamed, untamed, running,
+    ///   swimming and extra speed modifier `1.0`.
     pub fn native() -> Self {
-        Self { rider_jump_toggles_flight: false, flyer_prevent_rider_auto_fly: true }
+        Self {
+            rider_jump_toggles_flight: false,
+            flyer_prevent_rider_auto_fly: true,
+            can_run: false,
+            allow_run: true,
+            only_allow_running_while_flying: false,
+            prevent_running_while_walking: false,
+            allow_running_while_swimming: false,
+            is_running_check_ignore_velocity: false,
+            is_water_dino: false,
+            is_flyer_dino: false,
+            flying_or_water_dino_prevent_backwards_run: false,
+            // APrimalCharacter::APrimalCharacter (0x1404b4440).
+            run_min_velocity_rot_dot: 0.9,
+            running_max_desired_rot_delta: 0.0,
+            extra_max_speed_modifier: 1.0,
+            prevent_immobilization: false,
+            rider_max_speed_modifier: 1.0,
+            rider_extra_max_speed_modifier: 1.0,
+            rider_max_run_speed_modifier: 1.0,
+            extra_tamed_speed_multiplier: 1.0,
+            extra_untamed_speed_multiplier: 1.0,
+            // APrimalDinoCharacter::APrimalDinoCharacter (0x1405ce5a0).
+            baby_speed_multiplier: 0.2,
+            baby_age: 1.0,
+            gender_speed_multipliers: [1.0, 1.0],
+            untamed_walking_speed_modifier: 1.0,
+            tamed_walking_speed_modifier: 1.0,
+            untamed_running_speed_modifier: 1.0,
+            tamed_running_speed_modifier: 1.0,
+            flying_run_speed_modifier: 1.0,
+            swimming_run_speed_modifier: 1.0,
+            riding_swimming_run_speed_modifier: 1.0,
+            flyer_allow_flying_with_explosive: false,
+            is_boss_dino: false,
+            // APrimalDinoCharacter::APrimalDinoCharacter (0x1405ce5a0).
+            flyer_attached_explosive_speed_multiplier: 0.5,
+            // APrimalDinoCharacter::APrimalDinoCharacter (0x1405ce5a0).
+            charge_speed_multiplier: 1.15,
+            scale_extra_running_speed_modifier: false,
+            extra_running_speed_modifier: 1.0,
+            use_bp_custom_modifier_max_speed: false,
+            wild_random_scale: 0.0,
+        }
     }
 
     fn overlay(&mut self, overrides: &DinoRiderOverrides) {
-        if let Some(value) = overrides.rider_jump_toggles_flight {
-            self.rider_jump_toggles_flight = value;
-        }
-        if let Some(value) = overrides.flyer_prevent_rider_auto_fly {
-            self.flyer_prevent_rider_auto_fly = value;
-        }
+        overrides.apply(self);
     }
 }
 
