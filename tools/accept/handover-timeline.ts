@@ -10,6 +10,7 @@
 // Setup: a supervised `--from-save TheIsland` testmap (offpc by default, which the rig's Goldberg
 // identity needs; tools/accept/identity.ts) and the rig slot in the world on it (`rig.ts up`, `rig.ts openark game join
 // <host>:<qport>`, `game spawn`). Runs `ark gate handover <testmap>` on the game host.
+import { flag } from "../openark-shared.ts";
 import { existsSync, readdirSync, readFileSync, statSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sshExec } from "../../ark-render/tools/lib/ssh.ts";
@@ -110,11 +111,6 @@ function waitForText(file: string, from: number, needle: string, ms: number): Pr
       resolve();
     }
   });
-}
-
-function flag(args: string[], name: string): string | undefined {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
 }
 
 function row(name: string, v: number | undefined): string {

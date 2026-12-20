@@ -51,3 +51,19 @@ export function humanSize(n: number): string {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
   return `${(n / (1024 * 1024)).toFixed(2)} MiB`;
 }
+
+/** Value after `name` in `args`; returns `dflt` when absent or empty. */
+export function flag(args: string[], name: string): string | undefined;
+export function flag(args: string[], name: string, dflt: string): string;
+export function flag(args: string[], name: string, dflt?: string): string | undefined {
+  const i = args.indexOf(name);
+  const val = i >= 0 ? args[i + 1] : undefined;
+  if (dflt === undefined) return val;
+  return val ? val : dflt;
+}
+
+/** Value after `name` in `args`, ignoring a following `--...` flag token. */
+export function flagValue(args: string[], name: string): string | undefined {
+  const val = flag(args, name);
+  return val && !val.startsWith("--") ? val : undefined;
+}

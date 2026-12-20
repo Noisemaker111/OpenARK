@@ -11,6 +11,7 @@
 // Safety: `build-box` / `203.0.113.11` is explicitly forbidden for testmap spawning here so Jon's live
 // game host takes zero load until an off-box host (e.g., Cloud-box) has `/srv/ark/server`.
 import { spawnSync } from "node:child_process";
+import { flagValue } from "../openark-shared.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -712,11 +713,6 @@ export function buildRemoteCoveragePlan(opts: {
     preflightCmd,
     runScript,
   };
-}
-
-function flagValue(args: string[], flag: string): string | undefined {
-  const i = args.indexOf(flag);
-  return i >= 0 && args[i + 1] && !args[i + 1]!.startsWith("--") ? args[i + 1] : undefined;
 }
 
 function defaultSshKey(): string | undefined {

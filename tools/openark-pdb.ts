@@ -22,7 +22,7 @@ import { gunzipSync } from "node:zlib";
 import { mainCheckout, resolveArkDir, resolvePdbscanPath } from "../ark-render/tools/lib/env.ts";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
 import { printSource } from "./decompile.ts";
-import { commandError, wantsJson } from "./openark-shared.ts";
+import { commandError, flag, wantsJson } from "./openark-shared.ts";
 
 export const PDB_TARGETS = ["client", "server", "payload", "server-linux"] as const;
 export type PdbTarget = (typeof PDB_TARGETS)[number];
@@ -257,11 +257,6 @@ export function rustBytes(name: string, od: string): string {
   return `pub const ${name}: &[u8] = &[${bytes.map((b) => `0x${b.toLowerCase()}`).join(", ")}];`;
 }
 
-function flagValue(args: string[], flag: string): string | undefined {
-  const i = args.indexOf(flag);
-  return i >= 0 ? args[i + 1] : undefined;
-}
-
 async function runLinux(args: string[], json: boolean): Promise<number> {
   const [verb, arg, ...more] = args;
   if (!verb || !LINUX_VERBS[verb]) return commandError(`pdb server-linux: verb is one of ${Object.keys(LINUX_VERBS).join(", ")}\n${PDB_USAGE}`, json);
@@ -272,14 +267,14 @@ async function runLinux(args: string[], json: boolean): Promise<number> {
     const when = dump.generated_at ? new Date(dump.generated_at * 1000).toISOString() : "unknown time";
     console.log(`# runtime reflection dump from ${when}: UPROPERTY fields only (native C++ members are not reflected)`);
     if (verb === "classes") {
-      const want = (flagValue(args, "--match") ?? (arg?.startsWith("--") ? undefined : arg) ?? "").toLowerCase();
+      const want = (flag(args, "--match") ?? (arg?.startsWith("--") ? undefined : arg) ?? "").toLowerCase();
       const names = dump.classes.map((c) => c.cpp_name).filter((n) => n.toLowerCase().includes(want)).sort();
       for (const n of names.slice(0, 500)) console.log(n);
       console.log(`# ${names.length} reflected classes match "${want}"`);
       return 0;
     }
     if (!arg) return commandError("pdb server-linux fields <Class> [--match <text>]", json);
-    const r = linuxFields(dump, arg, flagValue(more, "--match"));
+    const r = linuxFields(dump, arg, flag(more, "--match"));
     if ("error" in r) return commandError(`pdb server-linux fields: ${r.error}`, json, 1);
     console.log(r.header);
     for (const l of r.lines) console.log(l);
@@ -293,7 +288,7 @@ async function runLinux(args: string[], json: boolean): Promise<number> {
     return r.status ?? 1;
   }
   // prologue
-  const len = Number(flagValue(more, "--len") ?? 16);
+  const len = Number(flag(more, "--len") ?? 16);
   let addr = /^0x[0-9a-f]+$/i.test(arg) ? parseInt(arg, 16) : undefined;
   if (addr === undefined) {
     const r = await sshRun(box(["--lines", "3"]), { capture: true });

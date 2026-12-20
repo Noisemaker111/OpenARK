@@ -12,6 +12,7 @@
 // same `difftest.txt` format with differing bytes named by field from openark-engine/map/server.
 // Exit 0 only when every compared call matched.
 import { createHash } from "node:crypto";
+import { flag } from "./openark-shared.ts";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { shQuote, sshPullFile, sshRun } from "../ark-render/tools/lib/ssh.ts";
@@ -236,11 +237,6 @@ export function summarize(calls: Call[], fields: Field[]): string[] {
     out.push(`  ${parts.join("; ")}`);
   }
   return out;
-}
-
-function flag(args: string[], name: string, dflt: string): string {
-  const i = args.indexOf(name);
-  return i >= 0 && args[i + 1] ? args[i + 1]! : dflt;
 }
 
 const USAGE = [

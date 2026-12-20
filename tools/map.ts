@@ -17,6 +17,7 @@
 // move fields (`AActor` is 8 bytes shorter on Linux), so its offsets come from `map linux`: the
 // server's own reflection data, lined up with the PDB's fields.
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { flag } from "./openark-shared.ts";
 import { dirname, join, resolve } from "node:path";
 import { mainCheckout, resolveArkDir, resolvePdbscanPath } from "../ark-render/tools/lib/env.ts";
 import { shQuote, sshExec, sshPullFile } from "../ark-render/tools/lib/ssh.ts";
@@ -104,11 +105,6 @@ async function gen(which: string): Promise<number> {
   }
   console.log(`regenerated in ${engine}; build with: cd ${engine} && cargo check`);
   return 0;
-}
-
-function flag(args: string[], name: string, dflt: string): string {
-  const i = args.indexOf(name);
-  return i >= 0 && args[i + 1] ? args[i + 1]! : dflt;
 }
 
 /** A stock testmap writes its native layouts; they land at [LINUX_LAYOUT] here. */

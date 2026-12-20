@@ -10,6 +10,7 @@
 //       subsystem from the jemalloc profile). Swap must stay 0: cold reclaim is off, and the numbers
 //       are real RSS.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { flag } from "./openark-shared.ts";
 import { join, resolve } from "node:path";
 import { shQuote, sshPullFile } from "../ark-render/tools/lib/ssh.ts";
 import { buildServerLibs } from "../ark-render/tools/vps/live.ts";
@@ -23,11 +24,6 @@ const say = (msg: string) => console.log(`  [${Math.round((performance.now() - t
 
 /** jemalloc heap profiling: one sample per 512 KiB allocated (`lg_prof_sample:19`). */
 export const PROF = "prof:true,prof_active:true,lg_prof_sample:19";
-
-function flag(args: string[], name: string, dflt: string): string {
-  const i = args.indexOf(name);
-  return i >= 0 && args[i + 1] ? args[i + 1]! : dflt;
-}
 
 /** Bash on the box: adds [PROF] to the testmap's MALLOC_CONF in every script that execs the
  * server, refuses unless each now has it, and restarts the testmap. */

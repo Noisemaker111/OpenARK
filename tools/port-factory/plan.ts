@@ -13,6 +13,7 @@
 //                                  [--executed <coverage.txt>] [--decompile-dir <dir>]
 //                                  [--out-dir <dir>] [--json]
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { flagValue } from "../openark-shared.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseCoverage } from "../../ark-render/tools/vps/coverage.ts";
@@ -1173,11 +1174,6 @@ export function buildPortPlan(opts: PlanOptions = {}): { manifest: PlanManifest;
   }
 
   return { manifest, batches };
-}
-
-function flagValue(args: string[], flag: string): string | undefined {
-  const i = args.indexOf(flag);
-  return i >= 0 && args[i + 1] && !args[i + 1]!.startsWith("--") ? args[i + 1] : undefined;
 }
 
 export function cmdPlan(args: string[]): number {

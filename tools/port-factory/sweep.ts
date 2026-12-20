@@ -12,6 +12,7 @@
 // Rust builds/replays execute via `compute run --need quiet,os=linux,tool=cargo` (Boat/Cloud-box),
 // never on build-box.
 import { spawnSync } from "node:child_process";
+import { flagValue } from "../openark-shared.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1089,11 +1090,6 @@ export function runRemoteBatchBench(
   } finally {
     rmSync(stageDir, { recursive: true, force: true });
   }
-}
-
-function flagValue(args: string[], flag: string): string | undefined {
-  const i = args.indexOf(flag);
-  return i >= 0 && args[i + 1] && !args[i + 1]!.startsWith("--") ? args[i + 1] : undefined;
 }
 
 export function cmdSweep(args: string[]): number {

@@ -18,6 +18,7 @@
 // waves execute concurrently on disjoint pinned CPU cores (`AllowedCPUs=`), measuring per-process
 // CPU-s + per-unit cgroup PSI + RSS + world parity; then testmaps tear down and CPU pins release.
 import { spawn } from "node:child_process";
+import { flag } from "../openark-shared.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -77,11 +78,6 @@ export function structureBreakdown(a: unknown, b: unknown) {
 export function caseArgs(rest: string[]): string[] {
   const valued = new Set(["--map", "--maps", "--empty", "--route", "--seed", "--libs", "--host", "--mods", "--engine-b", "--rust-bin", "--report-out", "--save-stock-baseline", "--against-baseline"]);
   return rest.filter((x, i) => !x.startsWith("--") && !valued.has(rest[i - 1] ?? ""));
-}
-
-function flag(args: string[], name: string, dflt: string): string {
-  const i = args.indexOf(name);
-  return i >= 0 && args[i + 1] ? args[i + 1]! : dflt;
 }
 
 /** `--maps Map1,Map2,...` from CLI args: trimmed, de-duplicated, order-preserving; `[]` when absent. */

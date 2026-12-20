@@ -13,17 +13,13 @@
 // Setup: `ark testmap up <name> --supervised --livemods <libmodharness.so>`, with this checkout's
 // liblivemods.so as `/srv/ark/testmaps/<name>/liblivemods.real.so`.
 import { shQuote, sshExec } from "../../../ark-render/tools/lib/ssh.ts";
+import { flag } from "../../openark-shared.ts";
 import { SimClient, type SimScenarioContext, type SimScenarioResult } from "../rpc.ts";
 
 const PC_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.PlayerControllerBlueprint_C";
 const PAWN = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male.PlayerPawnTest_Male_C";
 const SHINY = "2016338122";
 const SHINY_ITEM = "/Game/Mods/Shiny/Items/Tracker/PrimalItem_ShinyTracker.PrimalItem_ShinyTracker_C";
-
-function flag(args: string[], name: string): string | undefined {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
-}
 
 function sh(cmd: string): string {
   const r = sshExec(cmd, { capture: true });

@@ -12,6 +12,7 @@
 //   openark net convert <recording.bin> <out.jsonl> [--peer <ip:port>]
 //       offline export for stock-compare. Keep both files private under ignored target/net/.
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { flag } from "./openark-shared.ts";
 import { basename, join, resolve } from "node:path";
 import { defaultWorkspace } from "../ark-render/tools/vps/build.ts";
 import { buildServerLibs } from "../ark-render/tools/vps/live.ts";
@@ -41,11 +42,6 @@ export const NET_LAYOUT_DONE = "arkfix: net layout: ";
 const ROOT = resolve(import.meta.dir, "..");
 const t0 = performance.now();
 const say = (msg: string) => console.log(`  [${Math.round((performance.now() - t0) / 1000)}s] ${msg}`);
-
-function flag(args: string[], name: string, dflt: string): string {
-  const i = args.indexOf(name);
-  return i >= 0 && args[i + 1] ? args[i + 1]! : dflt;
-}
 
 /** Bash on the box, its output echoed unless `echo` is false. */
 export async function remote(cmd: string, echo = true): Promise<{ status: number; out: string }> {

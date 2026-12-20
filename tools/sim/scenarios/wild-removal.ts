@@ -10,6 +10,8 @@
 // 300 m of the fight removed for any reason but dying.
 // Run: openark sim run wild-removal --testmap <name> --json [-- --seconds 240 --class MegaCarno_Character_BP_C]
 import { spawnSync } from "node:child_process";
+import { flag } from "../../openark-shared.ts";
+export { flag };
 import path from "node:path";
 import type { SimClient, SimScenarioContext, SimScenarioResult, Vec3 } from "../rpc.ts";
 
@@ -78,11 +80,6 @@ export function badFloors(rows: WitnessRow[]): Record<string, { rows: number; di
     g.max = Math.max(g.max, r.count ?? 0);
   }
   return Object.fromEntries(Object.entries(out).map(([k, g]) => [k, { rows: g.rows, dinos: g.dinos.size, max: g.max }]));
-}
-
-export function flag(args: string[], name: string): string | undefined {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
 }
 
 /** Runs a shell line on the game host (`openark vps sh`), returning stdout. */

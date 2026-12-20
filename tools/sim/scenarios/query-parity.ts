@@ -13,6 +13,7 @@
 // Passes when every probe answers the same on both maps.
 // Run: openark sim run query-parity --testmap <changed> --json -- --vs <stock> [--witness <changed>] [--at "x,y,z"]
 import { spawnSync } from "node:child_process";
+import { flag } from "../../openark-shared.ts";
 import path from "node:path";
 import { SimClient, type SimScenarioContext, type SimScenarioResult, type Vec3 } from "../rpc.ts";
 
@@ -100,11 +101,6 @@ export function probes(at: Vec3): Probe[] {
     }
   }
   return out;
-}
-
-function flag(args: string[], name: string): string | undefined {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
 }
 
 /** Points from `--at "x,y,z;x,y,z"`. */

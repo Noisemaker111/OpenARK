@@ -12,6 +12,7 @@
 // Needs libmodharness.so on the testmap with this checkout's liblivemods.so chained behind it.
 // Args: `-- --wanted <code>` (default: the newest `vX.Y.Z` tag's payload code).
 import { spawnSync } from "node:child_process";
+import { flag } from "../../openark-shared.ts";
 import { sshExec } from "../../../ark-render/tools/lib/ssh.ts";
 import { versionCode } from "../../release-version.ts";
 import type { ObjRef, SimClient, SimScenarioContext, SimScenarioResult } from "../rpc.ts";
@@ -27,11 +28,6 @@ interface ClientRecord {
   client_dir?: string;
   told_payload?: number;
   update_notice?: number;
-}
-
-function flag(args: string[], name: string): string | undefined {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
 }
 
 function latestTagCode(): number {

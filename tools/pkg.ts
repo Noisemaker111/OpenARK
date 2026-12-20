@@ -11,6 +11,7 @@
 //       against it; the dump is kept on the box
 //   openark pkg defaults --dump <kept dump>                  the same check against a kept dump, no testmap
 import { cargoEnv, collectFiles, defaultWorkspace, packWorkspaceFiles, syncPrelude } from "../ark-render/tools/vps/build.ts";
+import { flag } from "./openark-shared.ts";
 import { buildServerLibs } from "../ark-render/tools/vps/live.ts";
 import { testmapLineScript } from "../ark-render/tools/vps/testmap.ts";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
@@ -28,11 +29,6 @@ export const DUMP_WAIT_S = 600;
 
 const t0 = performance.now();
 const say = (msg: string) => console.log(`  [${Math.round((performance.now() - t0) / 1000)}s] ${msg}`);
-
-function flag(args: string[], name: string, dflt: string): string {
-  const i = args.indexOf(name);
-  return i >= 0 && args[i + 1] ? args[i + 1]! : dflt;
-}
 
 /** A path under Content, refused when it would leave it. */
 export function underContent(rel = ""): string {
