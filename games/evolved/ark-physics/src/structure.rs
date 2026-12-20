@@ -24,7 +24,7 @@ use crate::channel::CollisionFilter;
 use crate::geometry::BodyGeometry;
 use crate::math::{Aabb, Transform, Vec3};
 use crate::package::{
-    body_instance_is_explicit, decode_body_setup_from_export, find_object_prop, find_struct_prop,
+    body_instance_is_explicit, decode_body_setup_from_export, find_object_prop, find_prop, find_struct_prop,
     parse_body_instance_filter, parse_component_transform,
 };
 
@@ -42,6 +42,9 @@ pub struct ResolvedStructureComponent {
     /// This component is the CDO's `RootComponent`, so `local_transform` is its own
     /// relative transform rather than one composed under [`ResolvedStructure::root_scale`].
     pub is_root: bool,
+    /// ARK `UActorComponent::CustomTag` (`None` when unset), which
+    /// `APrimalStructure::SetStructureCollisionChannels` compares against.
+    pub custom_tag: Option<String>,
     /// Effective collision filter (component `BodyInstance` when explicit, else `UBodySetup::DefaultInstance`).
     pub filter: CollisionFilter,
     /// Decoded `UBodySetup` collision geometry in mesh-local space (before `local_transform`).
@@ -320,6 +323,7 @@ struct ExtractedComponentRef {
     component_name: String,
     local_transform: Transform,
     is_root: bool,
+    custom_tag: Option<String>,
     explicit_filter: Option<CollisionFilter>,
     mesh_ref: MeshRef,
 }
@@ -460,6 +464,7 @@ impl StructureResolver {
                 mesh_path,
                 local_transform: comp.local_transform,
                 is_root: comp.is_root,
+                custom_tag: comp.custom_tag,
                 filter,
                 geometry: body.geometry,
             });
@@ -620,13 +625,15 @@ fn extract_cdo_mesh_components(
         let explicit_filter = find_struct_prop(&bp.pkg, props, "BodyInstance")
             .filter(|bi| body_instance_is_explicit(&bp.pkg, bi))
             .map(|bi| parse_body_instance_filter(&bp.pkg, bi, CollisionFilter::block_all()));
-
-        // Skip explicitly non-colliding decorative components.
-        if let Some(f) = explicit_filter
-            && f.enabled == crate::channel::CollisionEnabled::NoCollision
-        {
-            continue;
-        }
+        // A NoCollision template stays listed: APrimalStructure::SetStructureCollisionChannels
+        // can give it a collision profile, and UPrimitiveComponent::SetCollisionProfileName
+        // then recreates its physics state.
+        let custom_tag = find_prop(&bp.pkg, props, "CustomTag")
+            .and_then(|p| match p.value {
+                ark_package::props::Value::Name(n) => Some(bp.pkg.name(n)),
+                _ => None,
+            })
+            .filter(|tag| !tag.eq_ignore_ascii_case("None"));
 
         let mut local_transform = parse_component_transform(&bp.pkg, props);
         let attach_parent = find_object_prop(&bp.pkg, props, "AttachParent");
@@ -670,6 +677,7 @@ fn extract_cdo_mesh_components(
             component_name,
             local_transform,
             is_root: root_comp_idx == Some(comp_idx as PackageIndex),
+            custom_tag,
             explicit_filter,
             mesh_ref,
         });

@@ -339,6 +339,88 @@ impl CompiledItemCdo {
 // APrimalStructure::APrimalStructure initializes ScaleFactor.
 pub(crate) const DEFAULT_STRUCTURE_SCALE_FACTOR: f32 = 1.0;
 
+/// `APrimalStructure` bool properties `SetStructureCollisionChannels`
+/// (0x1408ec7f0) reads. `APrimalStructure::APrimalStructure` (0x1408e5d20)
+/// sets none of them, so each is false unless a Blueprint CDO sets it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StructureFlag {
+    DontSetStructureCollisionChannels,
+    DontOverrideCollisionProfile,
+    IsFloor,
+    IsWall,
+    IsFoundation,
+    ForceBlockIk,
+    ForceBlockStationaryTraces,
+    ForceFloorCollisionGroup,
+    IgnorePawns,
+    ForceIgnoreStationaryObjectTrace,
+    UseOnlyBlockSelfTraceChannel,
+    AllowAttachToPawn,
+    StructureUseAltCollisionChannel,
+    BpPostSetStructureCollisionChannels,
+}
+
+impl StructureFlag {
+    pub(crate) const ALL: [Self; 14] = [
+        Self::DontSetStructureCollisionChannels,
+        Self::DontOverrideCollisionProfile,
+        Self::IsFloor,
+        Self::IsWall,
+        Self::IsFoundation,
+        Self::ForceBlockIk,
+        Self::ForceBlockStationaryTraces,
+        Self::ForceFloorCollisionGroup,
+        Self::IgnorePawns,
+        Self::ForceIgnoreStationaryObjectTrace,
+        Self::UseOnlyBlockSelfTraceChannel,
+        Self::AllowAttachToPawn,
+        Self::StructureUseAltCollisionChannel,
+        Self::BpPostSetStructureCollisionChannels,
+    ];
+
+    pub(crate) const fn property(self) -> &'static str {
+        match self {
+            Self::DontSetStructureCollisionChannels => "bDontSetStructureCollisionChannels",
+            Self::DontOverrideCollisionProfile => "bDontOverrideCollisionProfile",
+            Self::IsFloor => "bIsFloor",
+            Self::IsWall => "bIsWall",
+            Self::IsFoundation => "bIsFoundation",
+            Self::ForceBlockIk => "bForceBlockIK",
+            Self::ForceBlockStationaryTraces => "bForceBlockStationaryTraces",
+            Self::ForceFloorCollisionGroup => "bForceFloorCollisionGroup",
+            Self::IgnorePawns => "bIgnorePawns",
+            Self::ForceIgnoreStationaryObjectTrace => "bForceIgnoreStationaryObjectTrace",
+            Self::UseOnlyBlockSelfTraceChannel => "bUseOnlyBlockSelfTraceChannel",
+            Self::AllowAttachToPawn => "bAllowAttachToPawn",
+            Self::StructureUseAltCollisionChannel => "bStructureUseAltCollisionChannel",
+            Self::BpPostSetStructureCollisionChannels => "bBPPostSetStructureCollisionChannels",
+        }
+    }
+
+    fn from_property(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.property().eq_ignore_ascii_case(name))
+    }
+}
+
+/// Resolved [`StructureFlag`] values for one class or placed actor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct StructureFlags(u32);
+
+impl StructureFlags {
+    pub(crate) fn get(self, flag: StructureFlag) -> bool {
+        self.0 & (1 << flag as u32) != 0
+    }
+
+    pub(crate) fn set(&mut self, flag: StructureFlag, value: bool) {
+        let bit = 1 << flag as u32;
+        if value {
+            self.0 |= bit;
+        } else {
+            self.0 &= !bit;
+        }
+    }
+}
+
 /// Fully resolved cooked CDO facts for one `APrimalStructure` Blueprint class.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompiledStructureCdo {
@@ -361,6 +443,7 @@ pub struct CompiledStructureCdo {
     pub is_foundation_flag: bool,
     pub(crate) no_collision: bool,
     pub(crate) scale_factor: f32,
+    pub(crate) flags: StructureFlags,
     // Crop-plot CDO facts (APrimalStructureItemContainer_CropPlot ctor defaults
     // in comments; all None for non-crop structures).
     pub crop_max_water_amount: Option<f32>,
@@ -470,6 +553,7 @@ impl CompiledStructureCdo {
             is_foundation_flag: matches!(kind, StructureClassKind::Foundation | StructureClassKind::Pillar),
             no_collision: false,
             scale_factor: DEFAULT_STRUCTURE_SCALE_FACTOR,
+            flags: StructureFlags::default(),
             crop_max_water_amount: None,
             crop_refresh_interval_min: None,
             crop_refresh_interval_max: None,
@@ -582,6 +666,7 @@ pub struct CompiledPackageFacts {
     pub own_b_is_foundation: Option<bool>,
     pub own_b_no_collision: Option<bool>,
     pub own_structure_scale_factor: Option<f32>,
+    pub own_structure_flags: [Option<bool>; StructureFlag::ALL.len()],
     pub own_b_is_floor: Option<bool>,
     pub own_b_is_wall: Option<bool>,
     pub own_b_is_locked: Option<bool>,
@@ -694,6 +779,9 @@ pub fn parse_compiled_package_facts(bytes: &[u8]) -> Option<CompiledPackageFacts
 fn apply_compiled_props(pkg: &Package, props: &Props, out: &mut CompiledPackageFacts) {
     for p in &props.props {
         let name = pkg.name(p.name);
+        if let Some(flag) = StructureFlag::from_property(&name) {
+            out.own_structure_flags[flag as usize] = prop_bool(p);
+        }
         if name.eq_ignore_ascii_case("StructureToBuild") {
             out.own_structure_to_build = prop_object_ref(pkg, p);
         } else if name.eq_ignore_ascii_case("SpoilingTime") {
@@ -1382,6 +1470,13 @@ where
             .unwrap_or(matches!(kind, StructureClassKind::Foundation | StructureClassKind::Pillar)),
         no_collision: chain_first(entries, |f| f.own_b_no_collision).unwrap_or(false),
         scale_factor: chain_first(entries, |f| f.own_structure_scale_factor).unwrap_or(DEFAULT_STRUCTURE_SCALE_FACTOR),
+        flags: {
+            let mut flags = StructureFlags::default();
+            for flag in StructureFlag::ALL {
+                flags.set(flag, chain_first(entries, |f| f.own_structure_flags[flag as usize]).unwrap_or(false));
+            }
+            flags
+        },
         crop_max_water_amount: chain_first(entries, |f| f.own_crop_max_water_amount),
         crop_refresh_interval_min: chain_first(entries, |f| f.own_crop_refresh_interval_min),
         crop_refresh_interval_max: chain_first(entries, |f| f.own_crop_refresh_interval_max),
