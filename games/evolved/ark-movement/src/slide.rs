@@ -213,7 +213,7 @@ fn move_with_sweep<Q: CollisionQuery>(
     result
 }
 
-/// Exact UE 4.5 `UCharacterMovementComponent::HandleSlopeBoosting` (`0x024bc700`).
+/// `UCharacterMovementComponent::HandleSlopeBoosting` (`0x1424bc700`).
 ///
 /// Prevents a character moving downward or horizontally into a steep/vertical wall from being
 /// boosted upward along the wall normal.
@@ -245,7 +245,13 @@ pub fn handle_slope_boosting(
     result
 }
 
-/// `UCharacterMovementComponent::ComputeSlideVector` (0x024bc490).
+/// `UCharacterMovementComponent::AdjustUpperHemisphereImpact` (`0x1424bc9a0`).
+pub fn adjust_upper_hemisphere_impact(mut delta: Vec3, hit: &HitResult, normal_scale: f32) -> Vec3 {
+    delta.z *= (1.0 - hit.normal.z.abs() * normal_scale).clamp(0.0, 1.0);
+    delta
+}
+
+/// `UCharacterMovementComponent::ComputeSlideVector` (`0x1424bc490`).
 pub fn compute_slide_vector(
     mut delta: Vec3,
     time: f32,
@@ -260,12 +266,13 @@ pub fn compute_slide_vector(
         // center for height and the sweep hit's location for its edge check.
         if delta.z > 0.0
             && hit.normal.z < KINDA_SMALL_NUMBER
-            && hit.impact_point.z > location.z + capsule.hemisphere_offset() + KINDA_SMALL_NUMBER
+            && hit.impact_point.z
+                > (location.z + capsule.half_height) - capsule.radius + KINDA_SMALL_NUMBER
             && is_within_edge_tolerance(hit.location, hit.impact_point, capsule.radius)
         {
             // UCharacterMovementComponent constructor (0x024b2700), UpperImpactNormalScale.
             const UPPER_IMPACT_NORMAL_SCALE: f32 = 0.5;
-            delta.z *= (1.0 - hit.normal.z.abs() * UPPER_IMPACT_NORMAL_SCALE).clamp(0.0, 1.0);
+            delta = adjust_upper_hemisphere_impact(delta, hit, UPPER_IMPACT_NORMAL_SCALE);
         }
         let result = delta.plane_project(normal) * time;
         if result.z > 0.0 {
@@ -276,7 +283,31 @@ pub fn compute_slide_vector(
     delta.plane_project(normal) * time
 }
 
-/// Exact UE 4.5 `UMovementComponent::TwoWallAdjust` + `UCharacterMovementComponent::TwoWallAdjust` (`0x024bc230`).
+/// `UMovementComponent::TwoWallAdjust` (`0x1425f12b0`).
+fn movement_two_wall_adjust(delta: &mut Vec3, hit: &HitResult, old_hit_normal: Vec3) {
+    let in_delta = *delta;
+    let hit_normal = hit.normal;
+    let alignment = old_hit_normal.dot(hit_normal);
+    let remaining = 1.0 - hit.time;
+    if alignment > 0.0 {
+        *delta = in_delta.plane_project(hit_normal) * remaining;
+        if delta.dot(in_delta) > 0.0 {
+            if (alignment - 1.0).abs() < KINDA_SMALL_NUMBER {
+                *delta += hit_normal * 0.1;
+            }
+        } else {
+            *delta = Vec3::ZERO;
+        }
+    } else {
+        let new_dir = old_hit_normal.cross(hit_normal).safe_normal(SMALL_NUMBER);
+        *delta = new_dir * (in_delta.dot(new_dir) * remaining);
+        if delta.dot(in_delta) < 0.0 {
+            *delta = *delta * -1.0;
+        }
+    }
+}
+
+/// `UCharacterMovementComponent::TwoWallAdjust` (`0x1424bc230`).
 pub fn two_wall_adjust(
     delta: &mut Vec3,
     hit: &HitResult,
@@ -287,27 +318,7 @@ pub fn two_wall_adjust(
 ) {
     let in_delta = *delta;
 
-    // UMovementComponent::TwoWallAdjust (0x1425f12b0). Both projections
-    // consume only what remains after the first slide hit the second face.
-    let hit_normal = hit.normal;
-    let alignment = old_hit_normal.dot(hit_normal);
-    let remaining = 1.0 - hit.time;
-    if alignment <= 0.0 {
-        // Acute corner (90 degrees or sharper): slide along crease = cross(hit_normal, old_hit_normal).
-        let new_dir = hit_normal.cross(old_hit_normal).safe_normal(SMALL_NUMBER);
-        *delta = new_dir * (in_delta.dot(new_dir) * remaining);
-        if delta.dot(in_delta) < 0.0 {
-            *delta = *delta * -1.0;
-        }
-    } else {
-        // Obtuse corner: project onto new hit normal; stop if it reverses direction.
-        *delta = delta.plane_project(hit_normal) * remaining;
-        if delta.dot(in_delta) <= 0.0 {
-            *delta = Vec3::ZERO;
-        } else if (alignment - 1.0).abs() < KINDA_SMALL_NUMBER {
-            *delta += hit_normal * 0.1;
-        }
-    }
+    movement_two_wall_adjust(delta, hit, old_hit_normal);
 
     // `UCharacterMovementComponent::TwoWallAdjust` (`0x024bc25e..0x024bc48f`):
     if mode.is_moving_on_ground() {
