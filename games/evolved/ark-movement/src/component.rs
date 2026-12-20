@@ -18,6 +18,8 @@ use crate::types::{
     MovementInput, MovementMode,
 };
 
+type OverrideSwimmingVelocity = fn(&mut Vec3, Vec3, f32, f32, f32);
+
 /// Owner state read by the native survivor's swimming tick.
 #[derive(Clone, Debug)]
 pub struct SwimmingOwnerState {
@@ -38,6 +40,10 @@ pub struct SwimmingOwnerState {
     pub last_time_submerged: f64,
     pub last_submerged_check_location: Vec3,
     pub last_checked_submerged_full: bool,
+    pub override_swimming_acceleration: Option<fn(&mut Vec3, f32)>,
+    pub override_swimming_buoyancy: Option<fn(&mut f32, f32, f32)>,
+    pub override_swimming_velocity: Option<OverrideSwimmingVelocity>,
+    pub override_new_fall_velocity: Option<fn(&mut Vec3, Vec3, f32)>,
 }
 
 impl Default for SwimmingOwnerState {
@@ -59,6 +65,10 @@ impl Default for SwimmingOwnerState {
             last_time_submerged: 0.0,
             last_submerged_check_location: Vec3::ZERO,
             last_checked_submerged_full: false,
+            override_swimming_acceleration: None,
+            override_swimming_buoyancy: None,
+            override_swimming_velocity: None,
+            override_new_fall_velocity: None,
         }
     }
 }
