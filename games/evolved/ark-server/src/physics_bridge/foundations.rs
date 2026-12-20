@@ -68,9 +68,21 @@ struct ClassShape {
 pub(crate) const GAP_BLUEPRINT_COLLISION_CHANNELS: &str = "blueprintPostSetStructureCollisionChannels";
 pub(crate) const GAP_DOOR_BLUEPRINT_STATE: &str = "doorBlueprintGotoDoorState";
 pub(crate) const GAP_DOOR_PIVOT: &str = "doorPivotUnresolved";
+/// Stock keeps these colliding where their dino or pawn carries them; the
+/// static scene has no moving bodies.
+pub(crate) const GAP_SADDLE_BASED: &str = "saddleBasedMoving";
+pub(crate) const GAP_ATTACHED_TO_PAWN: &str = "attachedToPawnMoving";
+/// Not a gap: stock's own [`begin_play_destroys`], counted so it shows.
+pub(crate) const STOCK_BEGIN_PLAY_DESTROY: &str = "stockBeginPlayDestroy";
 /// Every reason `prepare` counts.
-pub(crate) const GAP_REASONS: [&str; 3] =
-    [GAP_BLUEPRINT_COLLISION_CHANNELS, GAP_DOOR_BLUEPRINT_STATE, GAP_DOOR_PIVOT];
+pub(crate) const GAP_REASONS: [&str; 6] = [
+    GAP_BLUEPRINT_COLLISION_CHANNELS,
+    GAP_DOOR_BLUEPRINT_STATE,
+    GAP_DOOR_PIVOT,
+    GAP_SADDLE_BASED,
+    GAP_ATTACHED_TO_PAWN,
+    STOCK_BEGIN_PLAY_DESTROY,
+];
 
 #[derive(Default)]
 pub(crate) struct Foundations {
@@ -79,7 +91,7 @@ pub(crate) struct Foundations {
     scene: Option<StaticScene>,
     owners: Vec<ObjectId>,
     classes: HashMap<ObjectId, ClassFacts>,
-    /// Data gaps by reason, counted on the last `prepare`.
+    /// Structures left out by [`GAP_REASONS`], counted on the last `prepare`.
     gaps: BTreeMap<&'static str, usize>,
     foundation_count: usize,
     contacts: Option<RefCell<Vec<ObjectId>>>,
@@ -194,6 +206,23 @@ fn set_structure_collision_channels(
         c.object_channel = Ch::FlightBlocker;
     }
     c
+}
+
+/// `APrimalStructure::BeginPlay` (0x1408e81d0), authority branch after the
+/// `SaddleDino` attach: a structure saved on a dino whose `SaddleDino` is
+/// null, or saved `bWasAttachedToPawn` with a null `AttachedTo`, sets
+/// `bStructureIgnoreDying` and calls `Destroy(false, true)` (vtable slot 162,
+/// `AActor::Destroy`), returning before the rest of `BeginPlay`.
+fn begin_play_destroys(attached_to_dino_id1: u32, saddle_dino: bool, was_attached_to_pawn: bool, attached_to: bool) -> bool {
+    (attached_to_dino_id1 != 0 && !saddle_dino) || (was_attached_to_pawn && !attached_to)
+}
+
+/// Whether a saved actor reference resolves to a live object.
+fn saved_actor_is_live(objects: &ark_world::ObjectStore, names: &ark_world::NameTable, id: ObjectId, prop: &str) -> bool {
+    matches!(
+        objects.get_obj_ref(id, names, prop),
+        Some(ark_world::store::SavedObjRef::Index(index)) if objects.resolve_save_index(index).is_some()
+    )
 }
 
 /// `APrimalStructureDoor::BeginPlay` (0x14098c060) and `Tick` (0x14098c1d0):
@@ -322,7 +351,7 @@ impl Foundations {
         self.foundation_count = 0;
     }
 
-    /// Placed structures left out of the last scene, by data-gap reason.
+    /// Placed structures left out of the last scene, by [`GAP_REASONS`].
     pub fn gaps(&self) -> &BTreeMap<&'static str, usize> {
         &self.gaps
     }
@@ -344,12 +373,7 @@ impl Foundations {
         let mut classes = HashMap::new();
         let mut ids: Vec<_> = structures
             .iter()
-            .filter_map(|(&id, s)| {
-                (s.health > 0.0
-                    && world.objects().is_active(id)
-                    && !platforms.is_based(id))
-                .then_some(id)
-            })
+            .filter_map(|(&id, s)| (s.health > 0.0 && world.objects().is_active(id)).then_some(id))
             .collect();
         ids.sort_unstable();
         for id in ids {
@@ -357,16 +381,34 @@ impl Foundations {
             let names = world.names();
             let Some(loc) = objects.location_of(id) else { continue };
             let class_facts = self.classes.get(&id).copied().unwrap_or_default();
-            let saved_no_collision = objects.get_bool(id, names, "bNoCollision");
-            if !actor_enable_collision(saved_no_collision, class_facts.no_collision) {
-                continue;
-            }
             // Saved properties load over the class CDO.
             let mut flags = class_facts.flags;
             for flag in StructureFlag::ALL {
                 if let Some(value) = objects.get_bool(id, names, flag.property()) {
                     flags.set(flag, value);
                 }
+            }
+            // `SaddleDino` resolves into platform basing at hydration. The
+            // constructor (0x1408e5d20) leaves `AttachedToDinoID1` 0.
+            let saddle_dino = platforms.is_based(id);
+            let attached_to = saved_actor_is_live(objects, names, id, "AttachedTo");
+            let attached_to_dino_id1 = objects.get_u32(id, names, "AttachedToDinoID1").unwrap_or(0);
+            let was_attached_to_pawn = flags.get(StructureFlag::WasAttachedToPawn);
+            if begin_play_destroys(attached_to_dino_id1, saddle_dino, was_attached_to_pawn, attached_to) {
+                *self.gaps.entry(STOCK_BEGIN_PLAY_DESTROY).or_default() += 1;
+                continue;
+            }
+            if saddle_dino {
+                *self.gaps.entry(GAP_SADDLE_BASED).or_default() += 1;
+                continue;
+            }
+            if attached_to {
+                *self.gaps.entry(GAP_ATTACHED_TO_PAWN).or_default() += 1;
+                continue;
+            }
+            let saved_no_collision = objects.get_bool(id, names, "bNoCollision");
+            if !actor_enable_collision(saved_no_collision, class_facts.no_collision) {
+                continue;
             }
             // Blueprint code may rewrite the channels after the native pass.
             if flags.get(StructureFlag::BpPostSetStructureCollisionChannels) {
@@ -438,8 +480,8 @@ impl Foundations {
             let owner = self.owners.len() as u32;
             let mut placed = false;
             for c in &shape.components {
-                // AttachedTo is a live pawn pointer a save never restores.
-                let filter = set_structure_collision_channels(flags, false, false, c.custom_tag.as_deref(), c.filter);
+                // Only structures with a null AttachedTo get here.
+                let filter = set_structure_collision_channels(flags, false, attached_to, c.custom_tag.as_deref(), c.filter);
                 if !filter.enabled.query_enabled() {
                     continue;
                 }
@@ -591,6 +633,7 @@ impl CollisionQuery for MovementScene<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ue_archive::tagged::{Property, Tag};
 
     /// One-box class already resolved, so `prepare` never opens content.
     pub(super) fn synthetic_class(
@@ -652,6 +695,14 @@ mod tests {
             0.,
         );
         (id, structure)
+    }
+
+    /// A property as the save loader leaves it on `id`.
+    fn save(world: &mut World, id: ObjectId, name: &str, ty: &str, tag: Tag, value: Vec<u8>) {
+        let name = world.names_mut().intern(name);
+        let ty = world.names_mut().intern(ty);
+        let size = value.len() as i32;
+        assert!(world.objects_mut().set_property(id, Property { name, ty, size, index: 0, tag, value }));
     }
 
     fn top_z(placed: &Foundations, world: &World, x: f32, y: f32) -> Option<f32> {
@@ -785,11 +836,7 @@ mod tests {
         let class = "Door_Test_C";
         let (id, structure) = placed_structure(&mut world, class, [0., 0., 0., 0., 0., 0.]);
         if let Some(state) = saved_state {
-            let name = world.names_mut().intern("DoorOpenState");
-            let ty = world.names_mut().intern("Int8Property");
-            let value = vec![state as u8];
-            let prop = ue_archive::tagged::Property { name, ty, size: 1, index: 0, tag: ue_archive::tagged::Tag::None, value };
-            assert!(world.objects_mut().set_property(id, prop));
+            save(&mut world, id, "DoorOpenState", "Int8Property", Tag::None, vec![state as u8]);
         }
         let relative = Transform::from_translation(PhysVec3::new(0., 50., 0.));
         let mut placed = synthetic_class(class, relative, false, PhysVec3::ONE, CollisionFilter::block_all());
@@ -842,6 +889,57 @@ mod tests {
         assert_eq!(placed.gaps().get(GAP_DOOR_PIVOT), Some(&1));
         let (_, placed) = door(None, &[StructureFlag::UseSecondDoor], Some(Some("DoorRoot")));
         assert_eq!(placed.gaps().get(GAP_DOOR_PIVOT), Some(&1));
+    }
+
+    #[test]
+    fn begin_play_destroys_structures_that_lost_their_dino_or_pawn() {
+        assert!(begin_play_destroys(7, false, false, false));
+        assert!(!begin_play_destroys(7, true, false, false));
+        assert!(begin_play_destroys(0, false, true, false));
+        assert!(!begin_play_destroys(0, false, true, true));
+        assert!(!begin_play_destroys(0, false, false, false));
+    }
+
+    /// A unit box at the origin with `saved` attach state; returns whether it
+    /// collides and the counts `prepare` left.
+    fn attached(dino_id1: Option<u32>, was_attached_to_pawn: bool, on_platform: bool) -> (bool, Foundations) {
+        let mut world = World::new();
+        let class = "Attached_C";
+        let (id, structure) = placed_structure(&mut world, class, [0., 0., 0., 0., 0., 0.]);
+        if let Some(dino_id1) = dino_id1 {
+            let value = dino_id1.to_le_bytes().to_vec();
+            save(&mut world, id, "AttachedToDinoID1", "UInt32Property", Tag::None, value);
+        }
+        if was_attached_to_pawn {
+            save(&mut world, id, "bWasAttachedToPawn", "BoolProperty", Tag::Bool(1), vec![]);
+        }
+        let mut platforms = crate::mount_rules::PlatformBasing::default();
+        if on_platform {
+            let raft = world.spawn_actor("Raft_BP_C", [0., 0., -50., 0., 0., 0.]);
+            platforms.register(id, raft, [0., 0., 50., 0.]);
+        }
+        let mut placed = synthetic_class(class, Transform::IDENTITY, false, PhysVec3::ONE, CollisionFilter::block_all());
+        placed.register(id, &CompiledStructureCdo::fallback(class));
+        placed.prepare(&world, &HashMap::from([(id, structure)]), &platforms);
+        (top_z(&placed, &world, 0., 0.).is_some(), placed)
+    }
+
+    #[test]
+    fn attached_structures_follow_begin_play() {
+        let (collides, placed) = attached(None, false, false);
+        assert!(collides);
+        assert!(placed.gaps().is_empty());
+        // Saved on a dino that did not load: stock destroys it.
+        let (collides, placed) = attached(Some(7), false, false);
+        assert!(!collides);
+        assert_eq!(placed.gaps().get(STOCK_BEGIN_PLAY_DESTROY), Some(&1));
+        let (collides, placed) = attached(None, true, false);
+        assert!(!collides);
+        assert_eq!(placed.gaps().get(STOCK_BEGIN_PLAY_DESTROY), Some(&1));
+        // Riding a loaded platform: stock keeps it, the static scene cannot.
+        let (collides, placed) = attached(Some(7), false, true);
+        assert!(!collides);
+        assert_eq!(placed.gaps().get(GAP_SADDLE_BASED), Some(&1));
     }
 
     #[test]
