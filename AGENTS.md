@@ -15,6 +15,7 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 
 - What stock does: `openark pdb server src <Class::Function>` prints the whole function as pseudo-C in under a second. Use `disasm` only for exact offsets or bytes.
 - After each movement edit: `openark stock-compare moves` replays movement for all 4 scored captures (~30 s), shows the change per capture and groups differing replies by cause. `moves --at <timestamp> <capture>` shows stock vs Rust side by side from that scan. `rust-loop score --refresh` (~2 min) stays the acceptance run.
+- If `moves --at` can't explain a difference, the view is missing a field: add it to `tools/movement-scan.ts` in one commit, then keep going on the same bug. Never parse replay logs with throwaway `bun -e` scripts or scratch tests under `tests/`.
 - Rust tests: `openark rust-loop check --crate ark-movement|ark-server|all`. `ark-movement` sits outside the root workspace, so `cargo test -p ark-movement` finds nothing.
 - `openark rust-loop drift [path]` checks every gameplay number against the decompiled stock function its comment cites. Port the cited stock function; don't add tolerances, fallbacks or tuned numbers to make a replay pass. hygiene-check blocks new numbers that cite no stock function.
 
@@ -32,4 +33,3 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 - Keep root markdown to `README.md` and `AGENTS.md` (no `STATE.md` diary logs at root). Put real research, design notes, and findings in `docs/`. Git log and `rust-loop score` hold history and scores.
 - One slice per commit. Don't leave unrelated dirty edits stacked on `main`, and don't add new `tools/*.ts` scripts when an existing command covers the job.
 - No PRs: `openark land --queue <sha>` moves `main` (fast-forward only). Jon decides when to ship (`openark train`).
-- If a score stays flat after two tries, stop rerunning the diff and fix the missing input or shared blocker instead.
