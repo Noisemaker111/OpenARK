@@ -1270,18 +1270,9 @@ impl CharacterMovement {
         }
 
         let water_info = world.water_volume_at(self.location, self.capsule);
-        // Stock `PhysSwimming` (`0x024c3b66..0x024c3b9e`) exits to `MOVE_Falling`
-        // only when leaving the water volume (`!bWaterVolume`), never on depth.
-        // Shallow-surface transitions happen in `APrimalCharacter::UpdateSwimmingState`.
-        if water_info.is_none() && !self.config.enable_swimming_outside_of_water {
-            self.events.push(MovementEvent::ExitedWater { surface_z: self.location.z });
-            self.set_movement_mode(MovementMode::Falling, 0);
-            self.start_new_physics(delta_time, iterations, world);
-            return;
-        }
         let depth = self.immersion_depth(world);
 
-        self.last_swim_time = self.world_time_secs;
+        let started_in_water = water_info.is_some();
         let water_info = water_info.unwrap_or_default();
         let net_buoyancy = self.config.buoyancy * depth;
         let max_speed = self.get_max_speed();
@@ -1289,15 +1280,6 @@ impl CharacterMovement {
         // Surface upward velocity damping (`0x1424c28a0`).
         if self.velocity.z > 0.5 * max_speed && net_buoyancy != 0.0 {
             self.velocity.z *= depth;
-        }
-
-        // ARK `bPreventEnteringWater` inside `PhysSwimming` (`0x1424c28a0` lines 16501-16514).
-        if self.config.prevent_entering_water {
-            if depth < 0.3 && self.velocity.z < 0.0 {
-                self.velocity.z = 0.0;
-            } else if depth > 0.3 {
-                self.velocity.z = max_speed * depth;
-            }
         }
 
         let mut remaining_time = delta_time;
@@ -1320,13 +1302,10 @@ impl CharacterMovement {
             let mut old_location = self.location;
             let old_base = self.movement_base;
             let old_floor = self.current_floor;
-            let cur_depth = self.immersion_depth(world);
-            let cur_buoyancy = self.config.buoyancy * cur_depth;
-
             // Exact fluid friction (`0x1424c28a0`):
             // Friction = 0.5 * FluidFriction * Depth * CharacterFluidFrictionScale
             let swim_friction =
-                water_info.fluid_friction * 0.5 * cur_depth * self.config.character_fluid_friction_scale;
+                water_info.fluid_friction * 0.5 * depth * self.config.character_fluid_friction_scale;
 
             let max_accel = self.get_max_acceleration();
             let forward_dir = self.rotation.forward_vector();
@@ -1362,14 +1341,23 @@ impl CharacterMovement {
 
             // Buoyancy + gravity (`0x1424c28a0`):
             // Velocity.Z += GetGravityZ() * timeTick * (1.0 - NetBuoyancy)
-            self.velocity.z += self.config.gravity_z() * time_tick * (1.0 - cur_buoyancy);
-            let old_vel_z = self.velocity.z;
+            self.velocity.z += self.config.gravity_z() * time_tick * (1.0 - net_buoyancy);
+
+            // `PhysSwimming` applies bPreventEnteringWater after gravity on each step.
+            if self.config.prevent_entering_water && world.water_volume_at(self.location, self.capsule).is_some() {
+                if depth < 0.3 && self.velocity.z < 0.0 {
+                    self.velocity.z = 0.0;
+                } else if depth > 0.3 {
+                    self.velocity.z = max_speed * depth;
+                }
+            }
 
             // Swim move (`UCharacterMovementComponent::Swim`, `0x1424c4210`).
-            let mut adjusted = self.velocity * time_tick;
+            let delta = self.velocity * time_tick;
+            let mut adjusted = delta;
 
             // ARK `bPreventWaterSurfaceHopping` (`0x1424c4210` lines 25862-25995).
-            if self.config.prevent_water_surface_hopping && adjusted.z > 0.0 {
+            if self.config.prevent_water_surface_hopping && adjusted.z > 0.0 && started_in_water {
                 let half_h = self.capsule.half_height;
                 let sub_thresh = self.config.water_submerged_depth_threshold;
                 let start_plane_z = old_location.z
@@ -1422,6 +1410,7 @@ impl CharacterMovement {
                 world,
             );
             let mut hit = move_res.hit;
+            self.last_swim_time = self.world_time_secs;
             if hit.blocking_hit {
                 self.events.push(MovementEvent::SweepHit { stage: "swim", hit });
             }
@@ -1481,7 +1470,7 @@ impl CharacterMovement {
                         let pre_step_z = self.location.z;
                         stepped_up = self.step_up(
                             Vec3::DOWN,
-                            adjusted * (1.0 - hit.time),
+                            delta * (1.0 - hit.time),
                             &hit,
                             None,
                             world,
@@ -1503,7 +1492,7 @@ impl CharacterMovement {
                     slide_along_surface(
                         &mut self.location,
                         self.capsule,
-                        adjusted,
+                        delta,
                         1.0 - prev_hit_time,
                         hit.normal,
                         &mut hit,
@@ -1518,6 +1507,7 @@ impl CharacterMovement {
             }
 
             if !self.just_teleported {
+                let old_vel_z = self.velocity.z;
                 // PhysSwimming subtracts the fraction spent out of the
                 // water returned by Swim. A collision or slide uses the
                 // entire submerged step. Exits have already returned above.
