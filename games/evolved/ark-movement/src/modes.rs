@@ -925,6 +925,7 @@ impl CharacterMovement {
                     MovementMode::Falling,
                     self.location,
                     self.capsule,
+                    &self.config,
                 );
                 // PhysFalling writes velocity before testing direction and bPreventSlidingWhileFalling.
                 if sub_time_remaining > KINDA_SMALL_NUMBER {

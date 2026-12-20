@@ -347,11 +347,14 @@ pub(crate) fn apply_impact_physics_forces<Q: CollisionQuery>(
 
 /// `UCharacterMovementComponent::AdjustUpperHemisphereImpact` (`0x1424bc9a0`).
 pub fn adjust_upper_hemisphere_impact(mut delta: Vec3, hit: &HitResult, normal_scale: f32) -> Vec3 {
-    delta.z *= (1.0 - hit.normal.z.abs() * normal_scale).clamp(0.0, 1.0);
+    let scale = 1.0 - hit.normal.z.abs() * normal_scale;
+    let scale = if scale >= 0.0 { scale.min(1.0) } else { 0.0 };
+    delta.z = scale * delta.z;
     delta
 }
 
 /// `UCharacterMovementComponent::ComputeSlideVector` (`0x1424bc490`).
+#[allow(clippy::too_many_arguments)]
 pub fn compute_slide_vector(
     mut delta: Vec3,
     time: f32,
@@ -360,6 +363,7 @@ pub fn compute_slide_vector(
     mode: MovementMode,
     location: Vec3,
     capsule: CapsuleShape,
+    config: &MovementConfig,
 ) -> Vec3 {
     if mode == MovementMode::Falling {
         // AdjustUpperHemisphereImpact (0x024bc9a0). Stock uses the current capsule
@@ -370,9 +374,7 @@ pub fn compute_slide_vector(
                 > (location.z + capsule.half_height) - capsule.radius + KINDA_SMALL_NUMBER
             && is_within_edge_tolerance(hit.location, hit.impact_point, capsule.radius)
         {
-            // UCharacterMovementComponent constructor (0x024b2700), UpperImpactNormalScale.
-            const UPPER_IMPACT_NORMAL_SCALE: f32 = 0.5;
-            delta = adjust_upper_hemisphere_impact(delta, hit, UPPER_IMPACT_NORMAL_SCALE);
+            delta = adjust_upper_hemisphere_impact(delta, hit, config.upper_impact_normal_scale);
         }
         let result = delta.plane_project(normal) * time;
         if result.z > 0.0 {
@@ -536,7 +538,7 @@ fn movement_slide_along_surface<Q: CollisionQuery>(
     if !hit.blocking_hit {
         return 0.0;
     }
-    let mut slide_delta = compute_slide_vector(delta, time, normal, hit, mode, *location, capsule);
+    let mut slide_delta = compute_slide_vector(delta, time, normal, hit, mode, *location, capsule, config);
     // UMovementComponent::SlideAlongSurface has this direction check for the first sweep.
     if slide_delta.dot(delta) <= 0.0 {
         return 0.0;

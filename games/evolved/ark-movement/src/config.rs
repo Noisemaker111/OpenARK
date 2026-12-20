@@ -182,6 +182,8 @@ pub struct MovementConfig {
     pub can_slide: bool,
     /// `bPreventSlidingWhileFalling` (`0x1424b2700`, default `false`).
     pub prevent_sliding_while_falling: bool,
+    /// UpperImpactNormalScale from UCharacterMovementComponent::UCharacterMovementComponent (0x1424b2700).
+    pub upper_impact_normal_scale: f32,
     /// Impact-force defaults from `UCharacterMovementComponent::UCharacterMovementComponent`.
     pub enable_physics_interaction: bool,
     pub push_force_scaled_to_mass: bool,
@@ -332,6 +334,7 @@ impl Default for MovementConfig {
             enable_swimming_outside_of_water: false,
             can_slide: true,
             prevent_sliding_while_falling: false,
+            upper_impact_normal_scale: 0.5,
             enable_physics_interaction: true,
             push_force_scaled_to_mass: false,
             scale_push_force_to_velocity: true,
