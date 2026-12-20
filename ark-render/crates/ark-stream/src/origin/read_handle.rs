@@ -105,6 +105,7 @@ impl OriginFileHandle {
     }
 
     #[inline]
+    #[cfg_attr(not(windows), allow(unused_variables))]
     pub fn write(&mut self, src: &[u8]) -> bool {
         match &mut self.inner {
             HandleInner::Base(_) => false,
