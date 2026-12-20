@@ -342,6 +342,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("UPrimalItem", "bEquippedItem"),
     ("UPrimalItem", "bIsBlueprint"),
     ("UPrimalItem", "bIsEngram"),
+    ("UPrimalItem", "StructureToBuild"),
     ("UPrimalItem", "SupportDragOntoItemClasses"),
     ("UPrimalItem", "AmmoSupportDragOntoWeaponItemWeaponTemplate"),
     ("UPrimalItem", "AmmoSupportDragOntoWeaponItemWeaponTemplates"),
@@ -396,6 +397,8 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("FWeaponData", "bDontTakeAmmoOnReload"),
     ("FWeaponData", "bFullReloadFromSingleItem"),
     ("AShooterWeapon", "WeaponAmmoItemTemplate"),
+    ("AShooterWeapon_Placer", "StructureToPlace"),
+    ("AShooterWeapon_Placer", "bStructureCanBePlaced"),
 
     // --- Structures & Beds ---
     ("APrimalStructurePlacer", "CurrentPlacingStructure"),

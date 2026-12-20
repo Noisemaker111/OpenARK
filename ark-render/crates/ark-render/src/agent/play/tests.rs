@@ -461,3 +461,265 @@ fn transfer_list_hides_engrams_and_reports_closed_remote() {
     assert!(!text.contains("id=30:40"), "{text}");
     assert!(text.contains("remote: none"), "{text}");
 }
+
+
+// --- Craft & place action parsing and validation ---
+
+fn sample_placeable(
+    owner_inv: usize,
+    id1: u32,
+    id2: u32,
+    display_name: &str,
+    class_name: &str,
+    is_engram: bool,
+    is_blueprint: bool,
+    is_equipped: bool,
+    is_placeable: bool,
+) -> craft::PlaceableSnapshot {
+    craft::PlaceableSnapshot {
+        item: transfer::ItemSnapshot {
+            owner_inv,
+            item_id1: id1,
+            item_id2: id2,
+            quantity: if is_engram { 0 } else { 1 },
+            display_name: display_name.into(),
+            class_name: class_name.into(),
+            object_name: format!("{class_name}_0"),
+            is_engram,
+            is_equipped,
+            is_blueprint,
+        },
+        is_placeable,
+        item_ptr: 0x1000_0000 + (id1 as usize),
+    }
+}
+
+#[test]
+fn parse_craft_and_place_actions() {
+    assert_eq!(
+        parse_action("craft:id=432166688:572622080"),
+        ParsedAction::Craft(CraftSpec {
+            selector: transfer::ItemSelector::Id(432_166_688, 572_622_080),
+        })
+    );
+    assert_eq!(
+        parse_action("CRAFT:item=PrimalItemStructure_Door_Thatch_C"),
+        ParsedAction::Craft(CraftSpec {
+            selector: transfer::ItemSelector::Name("PrimalItemStructure_Door_Thatch_C".into()),
+        })
+    );
+    assert_eq!(parse_action("place:status"), ParsedAction::Place(PlaceSpec::Status));
+    assert_eq!(
+        parse_action("place:equip:item=PrimalItemStructure_ThatchFloor_C"),
+        ParsedAction::Place(PlaceSpec::Action {
+            op: craft::PlaceOp::Equip,
+            selector: transfer::ItemSelector::Name("PrimalItemStructure_ThatchFloor_C".into()),
+        })
+    );
+    assert_eq!(
+        parse_action("place:confirm:id=111:222"),
+        ParsedAction::Place(PlaceSpec::Action {
+            op: craft::PlaceOp::Confirm,
+            selector: transfer::ItemSelector::Id(111, 222),
+        })
+    );
+
+    // Rejection controls
+    for bad in [
+        "craft",
+        "craft:",
+        "craft:id=0:0",
+        "craft:id=1:2,item=Wood",
+        "craft:foo=bar",
+        "place",
+        "place:",
+        "place:bogus",
+        "place:equip:",
+        "place:confirm:id=0:0",
+    ] {
+        assert!(
+            matches!(parse_action(bad), ParsedAction::Invalid(_)),
+            "expected Invalid for {bad:?}, got {:?}",
+            parse_action(bad)
+        );
+    }
+}
+
+#[test]
+fn resolve_craft_validates_engram_identity_and_rejects_bad_targets() {
+    let inv = 0x2000usize;
+    let engram = sample_placeable(
+        inv,
+        432_166_688,
+        572_622_080,
+        "S+ Thatch Door",
+        "PrimalItemStructure_Door_Thatch_C",
+        true,
+        false,
+        false,
+        false,
+    );
+    let regular_item = sample_placeable(
+        inv,
+        100,
+        200,
+        "Wood",
+        "PrimalItemResource_Wood_US_C",
+        false,
+        false,
+        false,
+        false,
+    );
+    let dup_bp = sample_placeable(
+        inv,
+        300,
+        400,
+        "S+ Thatch Door",
+        "PrimalItemStructure_Door_Thatch_C",
+        false,
+        true,
+        false,
+        false,
+    );
+    let foreign_engram = sample_placeable(
+        0x9999,
+        500,
+        600,
+        "Foreign Engram",
+        "PrimalItem_Note_C",
+        true,
+        false,
+        false,
+        false,
+    );
+
+    // Exact ID match succeeds
+    let spec_id = parse_craft_spec("id=432166688:572622080").unwrap();
+    let ok = craft::resolve_craft(&spec_id, inv, &[engram.clone(), regular_item.clone()]).unwrap();
+    assert_eq!(ok.item.id_str(), "432166688:572622080");
+
+    // Exact class name without _C succeeds
+    let spec_name = parse_craft_spec("item=PrimalItemStructure_Door_Thatch").unwrap();
+    let ok = craft::resolve_craft(&spec_name, inv, &[engram.clone(), regular_item.clone()]).unwrap();
+    assert_eq!(ok.item.id_str(), "432166688:572622080");
+
+    // Rejects non-engram/non-blueprint inventory item
+    let spec_wood = parse_craft_spec("id=100:200").unwrap();
+    let err = craft::resolve_craft(&spec_wood, inv, &[engram.clone(), regular_item.clone()]).unwrap_err();
+    assert!(err.contains("neither an engram nor a blueprint"), "err={err}");
+
+    // Rejects ambiguous name match across engram + blueprint
+    let err = craft::resolve_craft(&spec_name, inv, &[engram.clone(), dup_bp.clone()]).unwrap_err();
+    assert!(err.contains("ambiguous"), "err={err}");
+
+    // Rejects foreign inventory owner
+    let spec_foreign = parse_craft_spec("id=500:600").unwrap();
+    let err = craft::resolve_craft(&spec_foreign, inv, &[foreign_engram]).unwrap_err();
+    assert!(err.contains("does not belong"), "err={err}");
+}
+
+#[test]
+fn resolve_place_equip_and_confirm_guardrails() {
+    let inv = 0x3000usize;
+    let thatch_floor = sample_placeable(
+        inv,
+        11,
+        22,
+        "Thatch Foundation",
+        "PrimalItemStructure_ThatchFloor_C",
+        false,
+        false,
+        false,
+        true,
+    );
+    let thatch_engram = sample_placeable(
+        inv,
+        33,
+        44,
+        "Thatch Foundation",
+        "PrimalItemStructure_ThatchFloor_C",
+        true,
+        false,
+        false,
+        true,
+    );
+    let wood = sample_placeable(
+        inv,
+        55,
+        66,
+        "Wood",
+        "PrimalItemResource_Wood_US_C",
+        false,
+        false,
+        false,
+        false,
+    );
+    let equipped_floor = sample_placeable(
+        inv,
+        77,
+        88,
+        "Thatch Foundation",
+        "PrimalItemStructure_ThatchFloor_C",
+        false,
+        false,
+        true,
+        true,
+    );
+
+    // Equip succeeds for non-engram, non-equipped placeable item (ignores engram with same name)
+    let sel = transfer::ItemSelector::Name("PrimalItemStructure_ThatchFloor_C".into());
+    let ok = craft::resolve_place_equip(&sel, inv, &[thatch_engram, thatch_floor.clone(), wood.clone()]).unwrap();
+    assert_eq!(ok.item.id_str(), "11:22");
+
+    // Equip rejects non-placeable resource
+    let err = craft::resolve_place_equip(&transfer::ItemSelector::Id(55, 66), inv, &[wood]).unwrap_err();
+    assert!(err.contains("not a placeable structure"), "err={err}");
+
+    // Equip rejects already-equipped item
+    let err = craft::resolve_place_equip(&transfer::ItemSelector::Id(77, 88), inv, &[equipped_floor]).unwrap_err();
+    assert!(err.contains("already equipped"), "err={err}");
+
+    // Confirm rejects when no weapon held
+    let err = craft::resolve_place_confirm(&transfer::ItemSelector::Id(11, 22), None).unwrap_err();
+    assert!(err.contains("no weapon/placer currently held"), "err={err}");
+
+    // Confirm rejects non-placer weapon
+    let non_placer = craft::PlacerState {
+        weapon_class: "WeapMetalPick_C".into(),
+        has_structure_to_place: false,
+        can_be_placed: false,
+        associated_item: Some(thatch_floor.item.clone()),
+    };
+    let err = craft::resolve_place_confirm(&transfer::ItemSelector::Id(11, 22), Some(&non_placer)).unwrap_err();
+    assert!(err.contains("not an active structure placer"), "err={err}");
+
+    // Confirm rejects mismatched held item identity
+    let wrong_item = craft::PlacerState {
+        weapon_class: "WeapStructurePlacer_C".into(),
+        has_structure_to_place: true,
+        can_be_placed: true,
+        associated_item: Some(thatch_floor.item.clone()),
+    };
+    let err = craft::resolve_place_confirm(&transfer::ItemSelector::Id(99, 99), Some(&wrong_item)).unwrap_err();
+    assert!(err.contains("does not match"), "err={err}");
+
+    // Confirm rejects when engine says bStructureCanBePlaced=false
+    let blocked = craft::PlacerState {
+        weapon_class: "WeapStructurePlacer_C".into(),
+        has_structure_to_place: true,
+        can_be_placed: false,
+        associated_item: Some(thatch_floor.item.clone()),
+    };
+    let err = craft::resolve_place_confirm(&transfer::ItemSelector::Id(11, 22), Some(&blocked)).unwrap_err();
+    assert!(err.contains("bStructureCanBePlaced=false"), "err={err}");
+
+    // Confirm succeeds when held placer matches item and can_be_placed=true
+    let ready = craft::PlacerState {
+        weapon_class: "WeapStructurePlacer_C".into(),
+        has_structure_to_place: true,
+        can_be_placed: true,
+        associated_item: Some(thatch_floor.item.clone()),
+    };
+    let confirmed = craft::resolve_place_confirm(&transfer::ItemSelector::Id(11, 22), Some(&ready)).unwrap();
+    assert_eq!(confirmed.id_str(), "11:22");
+}

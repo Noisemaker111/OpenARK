@@ -31,6 +31,8 @@ type ServerLevelUp = unsafe extern "system" fn(*mut c_void, *mut c_void, u8);
 type GetNumLevelUps = unsafe extern "system" fn(*const c_void) -> i32;
 type ApplyEngram = unsafe extern "system" fn(*mut c_void, *mut c_void);
 type UseItem = unsafe extern "system" fn(*mut c_void, *mut c_void, u64);
+type ServerCraftItem = unsafe extern "system" fn(*mut c_void, *mut c_void, u64);
+type IsCraftingAllowed = unsafe extern "system" fn(*mut c_void, *mut c_void) -> bool;
 type TransferToRemote = unsafe extern "system" fn(*mut c_void, *mut c_void, u64, bool, i32);
 type TransferFromRemote = unsafe extern "system" fn(*mut c_void, *mut c_void, u64, i32, i32, bool);
 type PlayEmote = unsafe extern "system" fn(*mut c_void, u8);
@@ -63,6 +65,8 @@ const SYM_SERVER_LEVEL_UP: &str = "?ServerRequestLevelUp@AShooterPlayerControlle
 const SYM_GET_NUM_LEVEL_UPS: &str = "?GetNumLevelUpsAvailable@UPrimalCharacterStatusComponent@@QEAAHXZ";
 const SYM_APPLY_ENGRAM: &str = "?ServerRequestApplyEngramPoints@AShooterPlayerState@@QEAAXV?$TSubclassOf@VUPrimalItem@@@@@Z";
 const SYM_USE_ITEM: &str = "?ServerRequestInventoryUseItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z";
+const SYM_SERVER_CRAFT_ITEM: &str = "?ServerCraftItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z";
+const SYM_IS_CRAFTING_ALLOWED: &str = "?IsCraftingAllowed@UPrimalInventoryComponent@@QEAA_NPEAVUPrimalItem@@@Z";
 const SYM_TRANSFER_TO_REMOTE: &str = "?ServerTransferToRemoteInventory@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@_NH@Z";
 const SYM_TRANSFER_FROM_REMOTE: &str = "?ServerTransferFromRemoteInventory@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@HH_N@Z";
 const SYM_FNAME_TO_STRING: &str = "?ToString@FName@@QEBAXAEAVFString@@@Z";
@@ -119,6 +123,8 @@ struct Fns {
     get_num_level_ups: Option<GetNumLevelUps>,
     apply_engram: Option<ApplyEngram>,
     use_item: Option<UseItem>,
+    server_craft_item: Option<ServerCraftItem>,
+    is_crafting_allowed: Option<IsCraftingAllowed>,
     transfer_to_remote: Option<TransferToRemote>,
     transfer_from_remote: Option<TransferFromRemote>,
     fname_to_string: Option<FNameToString>,
@@ -149,6 +155,8 @@ fn fns() -> Option<&'static Fns> {
             get_num_level_ups: at(SYM_GET_NUM_LEVEL_UPS).and_then(GameFn::from_addr).map(GameFn::as_fn),
             apply_engram: at(SYM_APPLY_ENGRAM).and_then(GameFn::from_addr).map(GameFn::as_fn),
             use_item: at(SYM_USE_ITEM).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            server_craft_item: at(SYM_SERVER_CRAFT_ITEM).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            is_crafting_allowed: at(SYM_IS_CRAFTING_ALLOWED).and_then(GameFn::from_addr).map(GameFn::as_fn),
             transfer_to_remote: at(SYM_TRANSFER_TO_REMOTE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             transfer_from_remote: at(SYM_TRANSFER_FROM_REMOTE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             fname_to_string: at(SYM_FNAME_TO_STRING).and_then(GameFn::from_addr).map(GameFn::as_fn),
@@ -430,6 +438,8 @@ enum ParsedAction {
     AccessInventory,
     TransferList,
     Transfer(TransferSpec),
+    Craft(CraftSpec),
+    Place(PlaceSpec),
     Invalid(String),
     Unknown,
 }
@@ -456,6 +466,12 @@ fn parse_action(raw: &str) -> ParsedAction {
         "deposit" | "withdraw" => ParsedAction::Invalid(format!(
             "{name} requires parameters: {name}:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>]"
         )),
+        "craft" => ParsedAction::Invalid(
+            "craft requires parameters: craft:id=<id1>:<id2>|item=<name_or_class>".into(),
+        ),
+        "place" => ParsedAction::Invalid(
+            "place requires subcommand: place:status, place:equip:id=<id1>:<id2>|item=<name>, or place:confirm:id=<id1>:<id2>|item=<name>".into(),
+        ),
         _ => {
             if let Some(n) = name.strip_prefix("hotbar:") {
                 return n.parse::<u8>().ok().filter(|v| *v <= 9).map_or(ParsedAction::Unknown, ParsedAction::Hotbar);
@@ -481,12 +497,24 @@ fn parse_action(raw: &str) -> ParsedAction {
             if let Some(sub) = strip_prefix_ascii_ci(trimmed, "transfer:") {
                 return ParsedAction::Invalid(format!("unknown transfer subcommand {sub:?}; expected transfer:list"));
             }
+            if let Some(rest) = strip_prefix_ascii_ci(trimmed, "craft:") {
+                return match parse_craft_spec(rest) {
+                    Ok(spec) => ParsedAction::Craft(spec),
+                    Err(msg) => ParsedAction::Invalid(msg),
+                };
+            }
+            if let Some(rest) = strip_prefix_ascii_ci(trimmed, "place:") {
+                return match parse_place_spec(rest) {
+                    Ok(spec) => ParsedAction::Place(spec),
+                    Err(msg) => ParsedAction::Invalid(msg),
+                };
+            }
             ParsedAction::Unknown
         }
     }
 }
 
-const KNOWN_ACTIONS: &str = "jump, use, pickup, access-inventory, transfer:list, deposit:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], withdraw:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, inventory, wheel:<commands|ammo|tame>[:<n>]";
+const KNOWN_ACTIONS: &str = "jump, use, pickup, access-inventory, transfer:list, deposit:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], withdraw:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], craft:id=<id1>:<id2>|item=<name>, place:status, place:equip:id=<id1>:<id2>|item=<name>, place:confirm:id=<id1>:<id2>|item=<name>, fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, inventory, wheel:<commands|ammo|tame>[:<n>]";
 
 fn filter_engrams(rows: &[EngramRow], learnable_only: bool) -> Vec<EngramRow> {
     rows.iter().filter(|r| !learnable_only || r.learnable).cloned().collect()
@@ -1018,6 +1046,8 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
         }
         ParsedAction::TransferList => list_transferable(f, pc),
         ParsedAction::Transfer(spec) => execute_transfer(f, pc, &spec),
+        ParsedAction::Craft(spec) => execute_craft(f, pc, p, &spec),
+        ParsedAction::Place(spec) => execute_place(f, pc, p, &spec),
         ParsedAction::Invalid(msg) => AgentResponse::err(msg),
         ParsedAction::Unknown => AgentResponse::err(format!("unknown action {name:?}; known actions: {KNOWN_ACTIONS}")),
     }
@@ -1232,9 +1262,11 @@ pub fn live_facts(pc: *mut c_void) -> LiveFacts {
 }
 
 mod consume;
+mod craft;
 mod transfer;
 pub(super) use transfer::StackWait;
 use consume::{suicide, use_consumable};
+use craft::{execute_craft, execute_place, parse_craft_spec, parse_place_spec, CraftSpec, PlaceSpec};
 use transfer::{
     execute_transfer, list_transferable, parse_transfer_spec, TransferDir, TransferSpec,
 };
