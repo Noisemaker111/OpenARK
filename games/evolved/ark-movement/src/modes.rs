@@ -1299,7 +1299,7 @@ impl CharacterMovement {
             );
             remaining_time -= time_tick;
 
-            let old_location = self.location;
+            let mut old_location = self.location;
             let old_base = self.movement_base;
             let old_floor = self.current_floor;
             let cur_depth = self.immersion_depth(world);
@@ -1457,6 +1457,7 @@ impl CharacterMovement {
                     let vel_dir = self.velocity.safe_normal(SMALL_NUMBER);
                     let neg_vz = -vel_dir.z;
                     if neg_vz > -0.2 && neg_vz < 0.5 {
+                        let pre_step_z = self.location.z;
                         stepped_up = self.step_up(
                             Vec3::DOWN,
                             adjusted * (1.0 - hit.time),
@@ -1464,6 +1465,15 @@ impl CharacterMovement {
                             None,
                             world,
                         );
+                        if stepped_up {
+                            if self.movement_mode != MovementMode::Swimming {
+                                break;
+                            }
+                            // `UCharacterMovementComponent::PhysSwimming` (`0x1424c28a0` line 16627):
+                            // shift `OldLocation.Z` by the step-up delta so recomputed velocity
+                            // doesn't turn a shore step into an upward launch.
+                            old_location.z += self.location.z - pre_step_z;
+                        }
                     }
                 }
 
