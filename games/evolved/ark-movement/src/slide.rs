@@ -407,8 +407,7 @@ pub fn two_wall_adjust(
     }
 }
 
-/// Exact UE 4.5 + ARK `UCharacterMovementComponent::SlideAlongSurface` (`0x024bbeb0`) /
-/// `UShooterCharacterMovement::SlideAlongSurface` (`0x00bc0aa0`).
+/// `UShooterCharacterMovement::SlideAlongSurface` (`0x140bc0aa0`).
 ///
 /// Returns fraction of `time` actually applied (0.0..=1.0).
 #[allow(clippy::too_many_arguments)]
@@ -426,14 +425,19 @@ pub fn slide_along_surface<Q: CollisionQuery>(
     events: &mut Vec<MovementEvent>,
     world: &Q,
 ) -> f32 {
-    if !hit.blocking_hit || !config.can_slide {
+    if !hit.blocking_hit {
+        return 0.0;
+    }
+    // The stock survivor returns true at owner slot +0x870. With bCanSlide
+    // cleared, only a structure in the survivor controller's list can slide.
+    if !config.can_slide
+        && (config.is_dino || hit.actor_kind != HitActorKind::Structure || !world.is_linked_slide_structure(hit))
+    {
         return 0.0;
     }
 
     let mut normal = in_normal;
-    // `UShooterCharacterMovement::SlideAlongSurface` (`0x140bc0aa0`): apply horizontal normal
-    // projection both while moving on ground AND when swimming with water-exit prevention active.
-    // UCharacterMovementComponent::SlideAlongSurface / UShooterCharacterMovement::SlideAlongSurface.
+    // The survivor's owner virtual at +0xe68 returns false (0x1401b5330).
     const NEAR_UPWARD_FLOOR_NORMAL_Z: f32 = 0.99999;
     let horizontal_slide_mode = mode.is_moving_on_ground()
         || (mode == MovementMode::Swimming
@@ -458,6 +462,34 @@ pub fn slide_along_surface<Q: CollisionQuery>(
         }
     }
 
+    movement_slide_along_surface(
+        location, capsule, delta, time, normal, hit, mode, current_floor, config,
+        bad_floor_penetration_count, events, world, true,
+        |hit, _, _, stage, events| events.push(MovementEvent::SweepHit { stage, hit: *hit }),
+    )
+}
+
+/// `UMovementComponent::SlideAlongSurface` (`0x1425f1070`).
+#[allow(clippy::too_many_arguments)]
+fn movement_slide_along_surface<Q: CollisionQuery>(
+    location: &mut Vec3,
+    capsule: CapsuleShape,
+    delta: Vec3,
+    time: f32,
+    normal: Vec3,
+    hit: &mut HitResult,
+    mode: MovementMode,
+    current_floor: &FindFloorResult,
+    config: &MovementConfig,
+    bad_floor_penetration_count: i32,
+    events: &mut Vec<MovementEvent>,
+    world: &Q,
+    handle_impact: bool,
+    mut impact: impl FnMut(&HitResult, f32, Vec3, &'static str, &mut Vec<MovementEvent>),
+) -> f32 {
+    if !hit.blocking_hit {
+        return 0.0;
+    }
     let mut slide_delta = compute_slide_vector(delta, time, normal, hit, mode, *location, capsule);
     // UMovementComponent::SlideAlongSurface has this direction check for the first sweep.
     if slide_delta.dot(delta) <= 0.0 {
@@ -479,8 +511,9 @@ pub fn slide_along_surface<Q: CollisionQuery>(
         return first_hit_time.clamp(0.0, 1.0);
     }
 
-    // Record where the stock function dispatches HandleImpact.
-    events.push(MovementEvent::SweepHit { stage: "surface slide impact", hit: *hit });
+    if handle_impact {
+        impact(hit, first_hit_time * time, slide_delta, "surface slide impact", events);
+    }
     two_wall_adjust(&mut slide_delta, hit, normal, mode, current_floor, config);
     // UMovementComponent::SlideAlongSurface (0x025f1070): a component with magnitude
     // at least 0.001 is sufficient for the second sweep.
@@ -502,8 +535,9 @@ pub fn slide_along_surface<Q: CollisionQuery>(
         events,
         world,
     ).hit;
-    if hit.blocking_hit {
-        events.push(MovementEvent::SweepHit { stage: "second surface slide impact", hit: *hit });
+    let second_hit_time = (1.0 - first_hit_time) * hit.time;
+    if handle_impact && hit.blocking_hit {
+        impact(hit, second_hit_time * time, slide_delta, "second surface slide impact", events);
     }
-    (first_hit_time + (1.0 - first_hit_time) * hit.time).clamp(0.0, 1.0)
+    (first_hit_time + second_hit_time).clamp(0.0, 1.0)
 }
