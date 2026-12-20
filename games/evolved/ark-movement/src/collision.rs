@@ -55,6 +55,11 @@ pub trait CollisionQuery {
         true
     }
 
+    /// Whether a base still blocks the pawn and is eligible for cached floor reuse.
+    fn can_reuse_movement_base_floor(&self, base: BaseId) -> bool {
+        self.movement_base_collision_enabled(base) && !self.is_dynamic_base(base)
+    }
+
     /// Positive component step-height override used by StepUp (0x1424d287f).
     fn step_height_override(&self, _hit: &HitResult) -> Option<f32> {
         None
