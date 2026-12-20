@@ -111,6 +111,11 @@ pub trait CollisionQuery {
         self.water_volume_at(point, CapsuleShape::new(0.0, 0.0))
     }
 
+    /// UVictoryCore::GetNetworkTimeInSeconds (0x14128c660) returns zero without a game state.
+    fn network_time_seconds(&self) -> f64 {
+        0.0
+    }
+
     /// Water-walking object trace. WaterSurface identifies an APhysicsVolume with bWaterVolume.
     fn water_surface_line_trace(&self, _start: Vec3, _end: Vec3) -> Option<HitResult> {
         None

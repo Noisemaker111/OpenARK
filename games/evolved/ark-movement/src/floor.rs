@@ -556,8 +556,7 @@ impl CharacterMovement {
             water_walking.as_ref(),
         );
         if water_walking.is_some_and(|query| query.hit_water.get()) {
-            // AShooterGameState::NetworkTime is published from the world simulation clock.
-            self.last_water_walking_network_time = self.world_time_secs;
+            self.last_water_walking_network_time = world.network_time_seconds();
         }
         floor
     }

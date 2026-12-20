@@ -1318,6 +1318,19 @@ fn water_walking_water_base_only_and_check_water_jump() {
     assert!(floor.is_walkable_floor());
     assert_eq!(floor.hit_result.actor_kind, HitActorKind::WaterSurface);
 
+    // FloorSweepTest (0x140bc20e0) copies network time only when it accepts a water hit.
+    let mut water_walker = CharacterMovement::new(
+        Vec3::new(0.0, 0.0, capsule.half_height + AVG_FLOOR_DIST),
+        capsule,
+        cfg,
+    );
+    water_walker.last_water_walking_network_time = 1.0;
+    water_walker.set_movement_mode(MovementMode::Falling, 0, &world);
+    assert_eq!(water_walker.last_water_walking_network_time, 1.0);
+    water_walker.set_movement_mode(MovementMode::Walking, 0, &world);
+    assert_eq!(water_walker.current_floor.hit_result.actor_kind, HitActorKind::WaterSurface);
+    assert_eq!(water_walker.last_water_walking_network_time, 0.0);
+
     // 2. `CheckWaterJump` detects a low shoreline ledge and `DoWaterJump` launches cleanly.
     world.add_aabb(Vec3::new(45.0, -100.0, -200.0), Vec3::new(200.0, 100.0, 20.0));
     let mut swimmer = CharacterMovement::new(Vec3::new(0.0, 0.0, -10.0), capsule, MovementConfig::default());
