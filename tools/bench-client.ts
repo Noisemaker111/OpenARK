@@ -23,6 +23,7 @@ import { checkedLeaves, symbolizeLeaves } from "./bench-client-stacks.ts";
 import * as rig from "./accept/rig.ts";
 import { deltaCm, parseGameState } from "./accept/rig-play.ts";
 import { backgroundCpuPct, processMeter, systemCpu, type ProcessSample } from "./kit/process-sample-win32.ts";
+import { gpuMeter } from "./kit/gpu-sample-win32.ts";
 
 const root = rig.root;
 const dir = join(root, "target", "bench-client");
@@ -50,6 +51,7 @@ export function options(args: string[]) {
       "open-control": { type: "boolean" },
       "profile-walk": { type: "boolean" },
       "frames": { type: "boolean" },
+      gpu: { type: "boolean" },
       "no-load-sampler": { type: "boolean" },
       "sampler-pairs": { type: "string" },
       help: { type: "boolean" },
@@ -421,6 +423,7 @@ async function measure(
     return s;
   };
   const meter = processMeter(pid);
+  let gpu: ReturnType<typeof gpuMeter> | undefined;
   try {
     const world = meter.read();
     const startupBackgroundPct = backgroundCpuPct(systemStart, systemCpu(), world.cpu);
@@ -464,6 +467,7 @@ async function measure(
       lease,
     );
     const label = "walk-" + pid;
+    if (opts.gpu) gpu = gpuMeter(pid);
     const playStart = systemCpu();
     if (countFrames) game("console", "arkprofile " + (profileWalk ? "start " : "frames ") + label);
     const move = Bun.spawn(cmd, {
@@ -480,9 +484,11 @@ async function measure(
     while (samples.at(-1)!.ms < end && (move.exitCode === null || move.exitCode === 0)) {
       await Bun.sleep(Math.max(1, Math.min(250, Math.ceil(end - performance.now()))));
       samples.push(meter.read());
+      gpu?.read();
     }
     const exit = await move.exited;
     const playEnd = systemCpu();
+    const gpuEngines = gpu?.close();
     if (countFrames) game("console", "arkprofile stop");
     if (exit !== 0) throw Error("Move failed: " + (await output) + (await errors));
 
@@ -526,6 +532,7 @@ async function measure(
       startupReadBytes: world.read,
       ...metrics,
       window,
+      gpuEngines,
       walkMode: profileWalk ? "profile" : opts.frames ? "frames" : "process",
       loadSamplerDisabled: Boolean(opts["no-load-sampler"]),
       heartbeatCount,
@@ -540,6 +547,7 @@ async function measure(
       maxFrameMs,
     };
   } finally {
+    gpu?.close();
     meter.close();
   }
 }
@@ -586,11 +594,14 @@ export function report(rows: Row[]) {
       "CPU ms/frame": r.cpuMsPerFrame?.toFixed(2) ?? "-",
       "p95 ms": r.window?.p95Ms ?? "-",
       "GPU timeline ms*": r.window?.gpuTimelineMs?.toFixed(2) ?? "-",
+      "3D %": r.gpuEngines?.busy3dPct?.toFixed(1) ?? "-",
+      "copy %": r.gpuEngines?.copyPct?.toFixed(2) ?? "-",
       "walk m": r.movedCm ? (r.movedCm / 100).toFixed(1) : "-",
       "total s": seconds(r.totalMs),
     })),
   );
   for (const r of rows) {
+    if (r.gpuEngines) console.log(r.variant, "GPU intervals", r.gpuEngines.samples, r.gpuEngines.reason ?? "");
     if (r.startupBackgroundPct != null && r.playBackgroundPct != null)
       console.log(r.variant, "other CPU use | launch", r.startupBackgroundPct.toFixed(1) + "% | walk", r.playBackgroundPct.toFixed(1) + "%");
     const m = r.windowsOpen && openMeans(r.windowsOpen);
@@ -661,6 +672,7 @@ async function main() {
     );
     console.log("--frames counts actual frames during the walk. --profile-walk also samples game stacks. --no-load-sampler disables stack sampling for overhead checks. --report file.json --symbols output.json resolves all recorded leaves offline.");
     console.log("--sampler-pairs N alternates on/off order on the same save and signed payload with frame counts, 1 to 5 pairs.");
+    console.log("--gpu measures the game's busiest 3D and copy engines separately on Windows during movement.");
     return;
   }
   if (opts.report) {

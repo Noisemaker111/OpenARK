@@ -116,6 +116,8 @@ Add `--frames` for a full walk window with actual frame count, process CPU milli
 
 To measure the cost of sampling, run `bun tools/bench-client.ts --slot rig-1 --sampler-pairs 3` on a prepared rig with a returning survivor. This performs six launches with the same save and payload, alternating which setting runs first. Compare map time separately from setup and use the same cache conditions. For one control use `--frames --no-load-sampler`. Keep diagnostic walks separate from timed comparisons.
 
+Use `--frames --gpu` for the walk with Windows GPU Engine counters. The report measures only the game process, averaging the busiest 3D engine and busiest copy engine separately across time. An unavailable or incomplete counter is reported as missing. Check background CPU use during launch and play before comparing two runs.
+
 For a within-load Windows file-open comparison, add `--open-control`. The client holds out a stable subset of package paths and reports the game thread’s mean time in the original Windows open for each group. Eligibility does not guarantee a worker got there first. The loader never substitutes file contents.
 
 Use `--against <comparison.json>` to launch once and show recorded reference rows from the same slot, map, save and duration. Use `--report <file.json>` to read results without launching. Reports and per-stage timings go under `target/bench-client/`. Use `--base-ref` and `--now-ref` to pin other commits. Play CPU is process CPU time during the walk. Process I/O includes cache hits. GPU frame timing at the 60 fps limit includes waits.
