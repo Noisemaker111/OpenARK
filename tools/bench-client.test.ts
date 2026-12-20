@@ -1,7 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { parseDiagDelta } from "./bench-client.ts";
+import { frameWindow, parseDiagDelta } from "./bench-client.ts";
 
 const line = (o: object) => JSON.stringify(o);
+
+test("frame totals require a single complete PID-labelled interval, independent of heartbeats", () => {
+  const label = "live:walk-22";
+  const f = { kind: "live_frames", label, secs: 15.03, frames: 851, p50_ms: 16, p95_ms: 21, p99_ms: 29, gt_ms: 8, rt_ms: 4, gpu_ms: 0 };
+  const rows = [line({ ...f, label: "live:walk-2" }), line({ kind: "heartbeat", gpu_ms: 15 }), line(f)];
+  expect(frameWindow(rows.join("\n"), label, 15)).toMatchObject({ frames: 851, p95Ms: 21, gtSamples: 0, gpuTimelineMs: null });
+  expect(frameWindow([...rows, line({ kind: "load_profile", label, gt_samples: 6011, sampler_suspended_ms: 291 })].join("\n"), label, 15))
+    .toMatchObject({ gtSamples: 6011, suspendedMs: 291 });
+  for (const invalid of ["", rows.slice(0,2).join("\n"), rows.join("\n")+"\n"+line(f), line({...f,secs: 10}), line({...f,frames: 0}),line({...f,secs: 21})])
+    expect(() => frameWindow(invalid, label, 15)).toThrow();
+});
+
+test("no stack sampling and diagnostic walks cannot be mixed", () => {
+  expect(() => options(["--profile-walk", "--no-load-sampler"])).toThrow();
+  expect(() => options(["--profile-walk", "--frames"])).toThrow();
+  expect(options(["--frames", "--no-load-sampler"]).frames).toBe(true);
+});
 
 describe("parseDiagDelta", () => {
   test("aggregates load shares, heartbeat medians and hitches from one run delta", () => {
@@ -135,6 +152,8 @@ test("current boot log covers a missing load_profile event without mixing menu t
     "diag: LOAD_PROFILE browse:+load_map:/Game/maps/theislandsubmaps/theisland+load_game_mods 60133ms samples=24235 suspended=2087ms assets=36270 | incl: other | leaves: FWindowsPlatformFile::OpenRead (4%), 0x22db200 (4%)";
   expect(verifyLoad(text, "TheIsland", "a", log)).toMatchObject({
     loadMs: 60133,
+    loadSamples: 24235,
+    suspendedMs: 2087,
     openReadSharePct: 4,
     findPackageSharePct: 4,
   });

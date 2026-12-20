@@ -26,7 +26,7 @@ use super::loadprofile::LoadProfileScope;
 
 struct Live {
     label: String,
-    scope: LoadProfileScope,
+    scope: Option<LoadProfileScope>,
     base: Option<crate::hooks::WindowBase>,
     /// `elapsed_ms` at which `tick` stops it (`arkprofile start <name> <secs>`).
     until_ms: Option<u64>,
@@ -38,6 +38,7 @@ static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 #[derive(Debug, PartialEq, Eq)]
 pub enum LiveCmd {
     Start(String, Option<u32>),
+    Frames(String, Option<u32>),
     Stop,
     Status,
 }
@@ -50,10 +51,11 @@ pub fn parse(command: &str) -> Option<LiveCmd> {
         return None;
     }
     Some(match words.next().map(str::to_ascii_lowercase).as_deref() {
-        Some("start") => {
+        Some(mode @ ("start" | "frames")) => {
             let name: String = words.next().unwrap_or("live").chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).take(48).collect();
             let secs = words.next().and_then(|w| w.parse::<u32>().ok()).filter(|s| (1..=600).contains(s));
-            LiveCmd::Start(if name.is_empty() { "live".into() } else { name }, secs)
+            let name = if name.is_empty() { "live".into() } else { name };
+            if mode == "frames" { LiveCmd::Frames(name, secs) } else { LiveCmd::Start(name, secs) }
         }
         Some("stop") => LiveCmd::Stop,
         _ => LiveCmd::Status,
@@ -63,14 +65,18 @@ pub fn parse(command: &str) -> Option<LiveCmd> {
 /// Runs an `arkprofile` console line on the game thread; `None` when the line is not ours.
 pub fn console(command: &str) -> Option<String> {
     let cmd = parse(command)?;
+    let sample = !matches!(cmd, LiveCmd::Frames(..));
     let Ok(mut g) = LIVE.lock() else { return Some("arkprofile: busy".into()) };
     Some(match cmd {
-        LiveCmd::Start(name, secs) => {
+        LiveCmd::Start(name, secs) | LiveCmd::Frames(name, secs) => {
             if let Some(l) = g.as_ref() {
                 return Some(format!("arkprofile: already profiling '{}'; `arkprofile stop` first", l.label));
             }
             let label = format!("live:{name}");
-            *g = Some(begin(&label, secs));
+            *g = Some(begin(&label, secs, sample));
+            if !sample {
+                return Some(format!("arkprofile: counting frames for {label} without stack sampling"));
+            }
             match secs {
                 Some(s) => format!("arkprofile: profiling {label} for {s} s (500 Hz game thread); wait for `diag: LIVE_FRAMES {label}` in ark-render.log"),
                 None => format!("arkprofile: profiling {label} (500 Hz game thread); `arkprofile stop` writes the table"),
@@ -88,10 +94,11 @@ pub fn console(command: &str) -> Option<String> {
 }
 
 /// Opens the sampler scope and the frame window for `label`.
-fn begin(label: &str, secs: Option<u32>) -> Live {
+fn begin(label: &str, secs: Option<u32>, sample: bool) -> Live {
     let mut base = None;
     let _ = crate::hooks::window(&mut base);
-    let scope = LoadProfileScope::enter(label);
+    // A timed walk must not wake the stack sampler or mark gameplay as a load.
+    let scope = sample.then(|| LoadProfileScope::enter(label));
     crate::log(&format!("diag: LIVE_PROFILE start {label}"));
     let until_ms = secs.map(|s| super::elapsed_ms() + u64::from(s) * 1000);
     Live { label: label.to_string(), scope, base, until_ms }
@@ -159,7 +166,7 @@ pub fn tick() {
         a.last_auto = Some(now);
         a.slow_run = 0;
         let label = format!("slow:{}", crate::agent::events::current_screen().unwrap_or_else(|| "unknown".into()));
-        *g = Some(begin(&label, Some(AUTO_SECS)));
+        *g = Some(begin(&label, Some(AUTO_SECS), true));
     }
 }
 
@@ -223,6 +230,8 @@ mod tests {
 
     #[test]
     fn grammar() {
+        assert_eq!(parse("arkprofile frames walk 15"), Some(LiveCmd::Frames("walk".into(), Some(15))));
+        assert_eq!(parse("arkprofile frames walk"), Some(LiveCmd::Frames("walk".into(), None)));
         assert_eq!(parse("arkprofile start engrams"), Some(LiveCmd::Start("engrams".into(), None)));
         assert_eq!(parse("arkprofile start engrams 20"), Some(LiveCmd::Start("engrams".into(), Some(20))));
         assert_eq!(parse("arkprofile start engrams 0"), Some(LiveCmd::Start("engrams".into(), None)));

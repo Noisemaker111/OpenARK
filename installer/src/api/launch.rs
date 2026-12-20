@@ -210,7 +210,13 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
     };
     // Both passworded and blank-password joins travel in `openark-join-request.json` carrying `join_id`.
     // `-arkoffline` only when preflight found the feeds unreachable (offline mode), never unconditional.
-    let args = game_args(prefs, origin.as_deref(), map, None, offline, unattended);
+    let mut args = game_args(prefs, origin.as_deref(), map, None, offline, unattended);
+    // Keep the payload identical on both sides of a sampler overhead comparison.
+    if unattended && desktop.is_some() && map.is_some() && server.is_none()
+        && std::env::var_os("ARK_BENCH_NO_LOAD_SAMPLER").is_some_and(|v| v == "1")
+    {
+        args.push("-arknoloadprofile".into());
+    }
     let spawned = process::spawn_detached_on(&exe, &args, &dir, desktop)?;
     if let (Some(s), Some(jid)) = (server, join_id.as_ref()) {
         let mode = match install {

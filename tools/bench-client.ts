@@ -46,6 +46,9 @@ export function options(args: string[]) {
       against: { type: "string" },
       "no-warmup": { type: "boolean" },
       "open-control": { type: "boolean" },
+      "profile-walk": { type: "boolean" },
+      "frames": { type: "boolean" },
+      "no-load-sampler": { type: "boolean" },
       help: { type: "boolean" },
     },
   });
@@ -62,6 +65,7 @@ export function options(args: string[]) {
     !/^\w+$/.test(v.map) ||
     !["any", "rig-1", "rig-2"].includes(v.slot) ||
     (v.compare && v.variants) ||
+    (v["profile-walk"] && (v.frames || v["no-load-sampler"])) ||
     (v.against && (v.compare || v.variants || v.report))
   )
     throw Error("Invalid benchmark options. See --help");
@@ -69,6 +73,9 @@ export function options(args: string[]) {
 }
 
 export interface DiagSummary {
+  heartbeatCount: number;
+  loadSamples: number;
+  suspendedMs: number;
   loadMs: number;
   findPackageSharePct: number | null;
   openReadSharePct: number | null;
@@ -89,6 +96,7 @@ const median = (xs: number[]): number | null => {
 
 /** Pure parser over one run's diag delta (text from the pre-run byte offset). */
 export function parseDiagDelta(text: string, map: string): DiagSummary {
+  let suspendedMs = 0;
   let loadMs = 0;
   let samples = 0;
   let findPkgW = 0;
@@ -118,6 +126,7 @@ export function parseDiagDelta(text: string, map: string): DiagSummary {
     ) {
       loadMs += j.dur_ms ?? 0;
       samples += j.gt_samples ?? 0;
+      suspendedMs += j.sampler_suspended_ms ?? 0;
       for (const t of j.top_gt ?? []) {
         const m = String(t).match(/^(.*) \((\d+(?:\.\d+)?)%\)$/);
         if (!m) continue;
@@ -140,6 +149,9 @@ export function parseDiagDelta(text: string, map: string): DiagSummary {
   }
   return {
     loadMs,
+    heartbeatCount: gpu.length,
+    loadSamples: samples,
+    suspendedMs,
     findPackageSharePct: findPkgW ? (100 * findPkgW) / samples : null,
     openReadSharePct: openReadW ? (100 * openReadW) / samples : null,
     gtMsMedian: median(gt),
@@ -186,13 +198,14 @@ export function verifyLoad(text: string, map: string, sha: string, log = "") {
     throw Error("Wrong map, ambiguous boot or payload mismatch");
   // Diag emission is best-effort. The same scope writes a separate human log.
   // Only accept lines for the PID of this boot, never the previous session.
-  const records = Array.from(log.matchAll(/diag: LOAD_PROFILE (\S+) (\d+)ms samples=(\d+).*?\| leaves: (.*)/g), (m) =>
+  const records = Array.from(log.matchAll(/diag: LOAD_PROFILE (\S+) (\d+)ms samples=(\d+)(?: suspended=(\d+)ms)?.*?\| leaves: (.*)/g), (m) =>
     JSON.stringify({
       kind: "load_profile",
       label: m[1],
       dur_ms: Number(m[2]),
       gt_samples: Number(m[3]),
-      top_gt: m[4].trim().split(", "),
+      sampler_suspended_ms: Number(m[4] ?? 0),
+      top_gt: m[5].trim().split(", "),
     }),
   );
   const timings = [...log.matchAll(/diag: WINDOWS_OPEN (\S+) (\{[^\r\n]+\})/g)].filter(([, label]) =>
@@ -207,6 +220,8 @@ export function verifyLoad(text: string, map: string, sha: string, log = "") {
   if (!d.loadMs) throw Error("No matching map load");
   return {
     loadMs: d.loadMs,
+    loadSamples: d.loadSamples,
+    suspendedMs: d.suspendedMs,
     windowsOpen,
     findPackageSharePct: d.findPackageSharePct,
     openReadSharePct: d.openReadSharePct,
@@ -328,20 +343,50 @@ export function confirmMovement<T extends { pos: [number, number, number] | null
   throw Error("Survivor never responded to forward input");
 }
 
+export function frameWindow(text: string, label: string, seconds: number) {
+  const events = text.split("\n").flatMap((line) => {
+    try {
+      const event = JSON.parse(line);
+      return event?.label === label ? [event] : [];
+    } catch {
+      return [];
+    }
+  });
+  const frames = events.filter((event) => event.kind === "live_frames");
+  const profiles = events.filter((event) => event.kind === "load_profile");
+  const f = frames[0];
+  if (frames.length !== 1 || profiles.length > 1 || !Number.isSafeInteger(f.frames) || f.frames < 1 ||
+      !Number.isFinite(f.secs) || f.secs < seconds - 0.05 || f.secs > seconds + 1 ||
+      ![f.p50_ms, f.p95_ms, f.p99_ms, f.gt_ms, f.rt_ms, f.gpu_ms].every(x => Number.isFinite(x) && x >= 0))
+    throw Error("No complete frame window for " + label);
+  return {
+    frames: Number(f.frames), seconds: Number(f.secs), fps: f.frames / f.secs,
+    p50Ms: Number(f.p50_ms), p95Ms: Number(f.p95_ms), p99Ms: Number(f.p99_ms),
+    gameMs: Number(f.gt_ms), renderMs: Number(f.rt_ms), gpuTimelineMs: f.gpu_ms > 0 ? Number(f.gpu_ms) : null,
+    gtSamples: Number(profiles[0]?.gt_samples ?? 0),
+    suspendedMs: Number(profiles[0]?.sampler_suspended_ms ?? 0),
+    top: (profiles[0]?.top_gt ?? []) as string[],
+    inclusive: (profiles[0]?.top_gt_incl ?? []) as string[],
+  };
+}
+
 async function measure(
   lease: rig.RigLease,
   v: Variant,
   map: string,
   seconds: number,
   sha: string,
-  control: boolean,
+  opts: ReturnType<typeof options>,
   row: Partial<ReturnType<typeof verifyLoad>>,
 ) {
   const diag = join(lease.paths.win64, "ark-render-diag.jsonl");
   const before = offset(diag);
   const logBefore = offset(lease.paths.logFile);
   const env: Record<string, string> = v === "opts-off" ? { ARK_ALL_OPTS: "0", ARK_BENCH_NO_FIND_PKG: "1" } : {};
-  env.ARK_BENCH_OPEN_CONTROL = v === "now" && control ? "1" : "0";
+  const profileWalk = opts["profile-walk"];
+  const countFrames = profileWalk || opts.frames;
+  env.ARK_BENCH_NO_LOAD_SAMPLER = opts["no-load-sampler"] ? "1" : "0";
+  env.ARK_BENCH_OPEN_CONTROL = v === "now" && opts["open-control"] ? "1" : "0";
   const t = elapsed();
   const pid = stage(v, "launch-to-world", () => rig.up(lease, 600, [], lease.paths.desktop, true, { map, env }));
   const upMs = elapsed() - t;
@@ -359,6 +404,8 @@ async function measure(
     const anchor = log.lastIndexOf("openark-agent-" + pid + " serving");
     const load = verifyLoad(delta(diag, before), map, sha, anchor < 0 ? "" : log.slice(anchor));
     Object.assign(row, { ...load, pid, payload: sha, upMs });
+    if (opts["no-load-sampler"] && (load.loadSamples || !delta(diag, before).includes("-arknoloadprofile")))
+      throw Error("Load sampler control did not take effect");
     const from = stage(v, "spawn", () => {
       game("spawn");
       const initial = state();
@@ -392,6 +439,8 @@ async function measure(
       ],
       lease,
     );
+    const label = "walk-" + pid;
+    if (countFrames) game("console", "arkprofile " + (profileWalk ? "start " : "frames ") + label);
     const move = Bun.spawn(cmd, {
       cwd: root,
       env: { ...process.env, ...slotEnv },
@@ -407,7 +456,9 @@ async function measure(
       await Bun.sleep(Math.max(1, Math.min(250, Math.ceil(end - performance.now()))));
       samples.push(meter.read());
     }
-    if ((await move.exited) !== 0) throw Error("Move failed: " + (await output) + (await errors));
+    const exit = await move.exited;
+    if (countFrames) game("console", "arkprofile stop");
+    if (exit !== 0) throw Error("Move failed: " + (await output) + (await errors));
 
     const metrics = summarize(samples, seconds);
     appendFileSync(
@@ -431,7 +482,10 @@ async function measure(
     if (!movedCm) throw Error("Player did not move during the timed segment");
     const play = delta(diag, playOffset);
     if (/"kind":"(?:boot|payload_loaded|payload_swapped)"/.test(play)) throw Error("Build changed during segment");
-    const { gtMsMedian, rtMsMedian, gpuMsMedian, hitches, maxFrameMs } = parseDiagDelta(play, map);
+    const { gtMsMedian, rtMsMedian, gpuMsMedian, heartbeatCount, hitches, maxFrameMs } = parseDiagDelta(play, map);
+    const window = countFrames ? frameWindow(play, "live:" + label, seconds) : undefined;
+    if (window && (window.gtSamples > 0) !== Boolean(profileWalk))
+      throw Error("Unexpected walk sampler state");
     return {
       pid,
       payload: sha,
@@ -443,6 +497,11 @@ async function measure(
       startupPeakMiB: world.peak / 1048576,
       startupReadBytes: world.read,
       ...metrics,
+      window,
+      walkMode: profileWalk ? "profile" : opts.frames ? "frames" : "process",
+      loadSamplerDisabled: Boolean(opts["no-load-sampler"]),
+      heartbeatCount,
+      cpuMsPerFrame: window ? metrics.cpuSeconds * 1000 / window.frames : undefined,
       from: from.pos,
       to: to.pos,
       movedCm,
@@ -494,7 +553,10 @@ export function report(rows: Row[]) {
       "play s": seconds(r.segmentMs),
       "play CPU s": r.cpuSeconds?.toFixed(2),
       "WS MiB": r.wsMedianMiB?.toFixed(0),
-      "GPU frame ms*": r.gpuMsMedian?.toFixed(2) ?? "-",
+      "frames": r.window?.frames ?? "-",
+      "CPU ms/frame": r.cpuMsPerFrame?.toFixed(2) ?? "-",
+      "p95 ms": r.window?.p95Ms ?? "-",
+      "GPU timeline ms*": r.window?.gpuTimelineMs?.toFixed(2) ?? "-",
       "walk m": r.movedCm ? (r.movedCm / 100).toFixed(1) : "-",
       "total s": seconds(r.totalMs),
     })),
@@ -558,6 +620,7 @@ async function main() {
     console.log(
       "bun tools/bench-client.ts [--report file.json | --against file.json] [--compare | --variants now,base,opts-off] [--open-control] [--seconds 15] [--map TheIsland] [--slot any|rig-1|rig-2] [--base-ref 2028023d] [--now-ref HEAD]\nDefault: current commit only. --compare adds the previous build and Tiny with optional fixes off. One launch per leg.",
     );
+    console.log("--frames counts actual frames during the walk. --profile-walk also samples game stacks. --no-load-sampler disables stack sampling for overhead checks.");
     return;
   }
   if (opts.report) {
@@ -634,7 +697,7 @@ async function main() {
             }
             Object.assign(
               row,
-              await measure(lease, variant, opts.map, opts.seconds, built.sha12, Boolean(opts["open-control"]), row),
+              await measure(lease, variant, opts.map, opts.seconds, built.sha12, opts, row),
             );
             row.playableMs = row.commandToPlayerMs! - t;
             save();
