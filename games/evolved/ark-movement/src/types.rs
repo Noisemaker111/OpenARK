@@ -332,6 +332,7 @@ pub enum MovementEvent {
     WalkedOffLedge { old_floor_normal: Vec3, location: Vec3 },
     EnteredWater { surface_z: f32 },
     ExitedWater { surface_z: f32 },
+    WaterJumped,
     JumpApexReached { location: Vec3 },
     /// Emitted when an awake wild dino exceeds `BAD_FLOOR_PENETRATION_LIMIT` (10) while
     /// penetrating world static geometry (`UShooterCharacterMovement::ResolvePenetrationImpl`,

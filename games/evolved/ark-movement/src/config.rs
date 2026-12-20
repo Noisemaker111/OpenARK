@@ -133,6 +133,10 @@ pub struct MovementConfig {
     pub default_land_movement_mode: MovementMode,
     /// `DefaultWaterMovementMode` (`+0x391`, default `Swimming`).
     pub default_water_movement_mode: MovementMode,
+    /// `APrimalCharacter::UnSubmergedWaterMovementMode`.
+    pub unsubmerged_water_movement_mode: MovementMode,
+    /// Result of the owner's active buff overrides to water jump velocity.
+    pub override_water_jump_velocity: Option<f32>,
 
     /// `bMaintainHorizontalGroundVelocity` (`+0x394 bit 0`, default `true`).
     pub maintain_horizontal_ground_velocity: bool,
@@ -283,6 +287,8 @@ impl Default for MovementConfig {
             max_impulse_velocity_z: 500.0,
             default_land_movement_mode: MovementMode::Walking,
             default_water_movement_mode: MovementMode::Swimming,
+            unsubmerged_water_movement_mode: MovementMode::Falling,
+            override_water_jump_velocity: None,
             maintain_horizontal_ground_velocity: true,
             can_walk_off_ledges: true,
             can_walk_off_ledges_when_crouching: true,

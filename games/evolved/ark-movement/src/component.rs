@@ -232,15 +232,16 @@ impl CharacterMovement {
         }
     }
 
-    /// Exact `UShooterCharacterMovement::DoWaterJump` (`0x140bb8310`).
-    ///
-    /// Zeroes horizontal velocity, sets `velocity.z = OutofWaterZ * (1.5 if high_jump else 1.0)`,
-    /// and transitions into `Falling`.
-    pub fn do_water_jump(&mut self, high_jump: bool) {
-        self.velocity.x = 0.0;
-        self.velocity.y = 0.0;
-        self.velocity.z = self.config.out_of_water_z * if high_jump { 1.5 } else { 1.0 };
-        self.set_movement_mode(MovementMode::Falling, 0);
+    /// `UShooterCharacterMovement::DoWaterJump` (`0x140bb8310`).
+    pub fn do_water_jump(&mut self, _jump_direction: Vec3, flags: u8) {
+        self.events.push(MovementEvent::WaterJumped);
+        if flags & 1 != 0 {
+            // This component simulates authority. The Rust server processes
+            // incoming moves directly and has no native ClientMovedData queue.
+            self.set_movement_mode(self.config.unsubmerged_water_movement_mode, 0);
+            let jump_z = self.config.override_water_jump_velocity.unwrap_or(self.config.out_of_water_z);
+            self.velocity = Vec3::new(0.0, 0.0, if flags & 2 != 0 { jump_z * 1.5 } else { jump_z });
+        }
     }
 
     /// Exact `UCharacterMovementComponent::Launch` (`0x024b3810`).
