@@ -195,8 +195,9 @@ fn mounted_dino_desired_rotation_is_rider_control_rotation() {
         p.mounted_state = Some(MountedMoveState::new(
             ark_movement::math::Vec3::new(100.0, 0.0, 98.0),
             ark_movement::math::Rotator::new(5.0, 200.0, 0.0),
-            500.0,
-            500.0,
+            ark_movement::CapsuleShape::default(),
+            ark_movement::config::MovementConfig::default(),
+            ark_movement::MovementMode::Walking,
             false,
         ));
     }

@@ -33,7 +33,6 @@
 //!   only on `ShooterCharacter`.
 
 use ark_ai::math::Vec3 as AiVec3;
-use ark_handover::parity_probe::{DINO_FLAG_FLYER, META_FLAGS_PREFIX, META_SPEED_PREFIX};
 use ark_movement::component::CharacterMovement;
 use ark_movement::config::{MovementConfig, NetworkConfig};
 use ark_movement::math::{Rotator, Vec3 as MoveVec3};
@@ -58,50 +57,26 @@ pub struct MountedMoveState {
     pub prediction: ServerPredictionData,
     /// `APrimalCharacter::bIsRunning` on the dino (`ServerSetRunning`).
     pub running: bool,
-    /// Species base speeds from the cooked CMC CDO (`META_SPEED_PREFIX`,
-    /// boot-collected `MaxWalkSpeed`/`MaxFlySpeed`).
-    pub base_walk_speed: f32,
-    pub base_fly_speed: f32,
     pub is_flyer: bool,
 }
 
-/// Server reconciliation headroom over the species base speed. Stock
-/// limits the ridden dino through its BP-adjusted `MaxWalkSpeed`
-/// (`RunningSpeedModifier` per species BP); the cooked modifier is not
-/// in our compiled facts yet, so the bound is generous headroom over
-/// the base speed (covers every stock sprint multiplier <= 1.6) rather
-/// than a guessed exact value. The client is stock and self-limits.
-const MOUNTED_SPEED_HEADROOM: f32 = 1.6;
-
 impl MountedMoveState {
-    pub fn new(location: MoveVec3, rotation: Rotator, base_walk_speed: f32, base_fly_speed: f32, is_flyer: bool) -> Self {
-        let mut config = MovementConfig {
-            max_walk_speed: (base_walk_speed * MOUNTED_SPEED_HEADROOM).max(1.0),
-            max_fly_speed: (base_fly_speed * MOUNTED_SPEED_HEADROOM).max(1.0),
-            max_swim_speed: (base_walk_speed * MOUNTED_SPEED_HEADROOM).max(1.0),
-            ..MovementConfig::default()
-        };
-        config.max_walk_speed_crouched = config.max_walk_speed;
-        config.max_walk_speed_prone = config.max_walk_speed;
-        let mut movement = CharacterMovement::new(location, CapsuleShape::default(), config);
+    pub fn new(
+        location: MoveVec3,
+        rotation: Rotator,
+        capsule: CapsuleShape,
+        config: MovementConfig,
+        mode: MovementMode,
+        is_flyer: bool,
+    ) -> Self {
+        let mut movement = CharacterMovement::new(location, capsule, config);
         movement.rotation = rotation;
-        movement.set_movement_mode(if is_flyer { MovementMode::Flying } else { MovementMode::Walking }, 0);
+        movement.set_movement_mode(mode, 0);
         Self {
             movement,
             prediction: ServerPredictionData::default(),
             running: false,
-            base_walk_speed,
-            base_fly_speed,
             is_flyer,
-        }
-    }
-
-    /// Current reconciliation speed bound for the active mode.
-    pub fn speed_bound(&self) -> f32 {
-        match self.movement.movement_mode {
-            MovementMode::Flying => self.movement.config.max_fly_speed,
-            MovementMode::Swimming => self.movement.config.max_swim_speed,
-            _ => self.movement.config.max_walk_speed,
         }
     }
 }
@@ -170,45 +145,19 @@ fn simulate_rotation_only(
 }
 
 impl GameplayWorld {
-    /// Species `(walk, fly, is_flyer)` speeds for a dino from the
-    /// boot-collected cooked CMC facts (`META_SPEED_PREFIX`, already
-    /// clamped per habitat in boot). Falls back to stock-ish defaults
-    /// (flyer 580 cm/s from boot's own flyer clamp) when uncollected.
-    fn mounted_species_speeds(&self, world: &World, dino_id: ObjectId) -> (f32, f32, bool) {
-        let cls_name = world
-            .objects()
-            .class_of(dino_id)
-            .map(|r| world.names().resolve(r))
-            .unwrap_or_default();
-        let lower = cls_name.to_ascii_lowercase();
-        let stem = lower.strip_suffix("_c").unwrap_or(&lower).to_string();
-        let flags = self
-            .stasis_range_multipliers
-            .get(&format!("{META_FLAGS_PREFIX}{lower}"))
-            .or_else(|| self.stasis_range_multipliers.get(&format!("{META_FLAGS_PREFIX}{stem}")))
-            .copied()
-            .unwrap_or(0.0) as u32;
-        let is_flyer = flags & DINO_FLAG_FLYER != 0;
-        let meta_speed = self
-            .stasis_range_multipliers
-            .get(&format!("{META_SPEED_PREFIX}{lower}"))
-            .or_else(|| self.stasis_range_multipliers.get(&format!("{META_SPEED_PREFIX}{stem}")))
-            .copied()
-            .filter(|s| s.is_finite() && *s > 0.0);
-        let (walk, fly) = match meta_speed {
-            Some(s) if is_flyer => (s * 0.8, s),
-            Some(s) => (s, s),
-            None if is_flyer => (460.0, 580.0),
-            None => (500.0, 500.0),
-        };
-        (walk, fly, is_flyer)
-    }
-
     /// Creates the ridden dino's movement state at mount time, seeded
     /// from the dino's live world transform (stock: the possessed
     /// pawn's CMC keeps running; prediction starts at the pawn pose).
     pub fn init_mounted_state(&mut self, connection_id: u32, world: &World, dino_id: ObjectId) {
-        let (walk, fly, is_flyer) = self.mounted_species_speeds(world, dino_id);
+        let class = world.objects().class_of(dino_id).map(|name| world.names().resolve(name));
+        let mut config = MovementConfig::default();
+        // ACharacter::ACharacter initializes CapsuleRadius and CapsuleHalfHeight.
+        let mut capsule = CapsuleShape::new(34.0, 88.0);
+        if let Some(class) = class.as_deref() {
+            self.cdos.apply_pawn_movement(class, None, &mut config, &mut capsule);
+        }
+        let species = class.as_deref().and_then(|name| self.world_cdos.species(name));
+        let is_flyer = species.as_ref().is_some_and(|facts| facts.is_flyer_dino);
         let loc = world
             .objects()
             .location_of(dino_id)
@@ -219,10 +168,16 @@ impl GameplayWorld {
             .location_of(dino_id)
             .map(|l| Rotator::new(l[3], l[4], l[5]))
             .unwrap_or_default();
-        // Flyers usually sit landed at mount; stock sets the mode from
-        // the class default land mode (Walking) and switches to Flying
-        // on jump/fly input via the move's packed movement mode.
-        let state = MountedMoveState::new(loc, rot, walk, fly, is_flyer);
+        let flying = world.objects().get_bool(dino_id, world.names(), "bIsFlying") == Some(true);
+        let mode = if flying {
+            MovementMode::Flying
+        } else {
+            species.as_ref().map_or(MovementMode::Walking, |facts| facts.default_movement_mode(false))
+        };
+        let mut state = MountedMoveState::new(loc, rot, capsule, config, mode, is_flyer);
+        if let Some(ai) = self.active_dinos.get(&dino_id) {
+            state.movement.velocity = MoveVec3::new(ai.velocity.x, ai.velocity.y, ai.velocity.z);
+        }
         if let Some(p) = self.players.get_mut(&connection_id) {
             p.mounted_state = Some(state);
         }
@@ -416,18 +371,54 @@ mod tests {
     }
 
     #[test]
-    fn mounted_state_starts_at_dino_pose_with_species_bound() {
+    fn mounted_state_keeps_the_supplied_capsule_and_speed_limits() {
+        let capsule = CapsuleShape::new(80.0, 100.0);
+        let config = MovementConfig {
+            max_walk_speed: 260.0,
+            max_fly_speed: 600.0,
+            max_swim_speed: 300.0,
+            ..MovementConfig::default()
+        };
         let state = MountedMoveState::new(
             MoveVec3::new(100.0, 200.0, 300.0),
             Rotator::new(0.0, 45.0, 0.0),
-            500.0,
-            580.0,
-            false,
+            capsule,
+            config,
+            MovementMode::Walking,
+            true,
         );
         assert_eq!(state.movement.location, MoveVec3::new(100.0, 200.0, 300.0));
         assert!((state.movement.rotation.yaw - 45.0).abs() < 0.001);
         assert_eq!(state.movement.movement_mode, MovementMode::Walking);
-        assert!((state.speed_bound() - 500.0 * MOUNTED_SPEED_HEADROOM).abs() < 0.01);
+        assert_eq!(state.movement.capsule, capsule);
+        assert_eq!(state.movement.config, config);
         assert!(!state.running);
+    }
+
+    #[test]
+    #[ignore = "requires the cooked Pteranodon package in OPENARK_CONTENT_DIR"]
+    fn mount_uses_cooked_pteranodon_movement_and_capsule() {
+        let root = std::env::var_os("OPENARK_CONTENT_DIR").unwrap();
+        let mut gameplay = GameplayWorld::new(ark_gameplay::ServerRules::default());
+        gameplay.set_cdo_context(
+            vec![root.into()],
+            vec![],
+            [("ptero_character_bp".into(), "/Game/PrimalEarth/Dinos/Ptero/Ptero_Character_BP".into())].into(),
+        );
+        let mut world = World::new();
+        gameplay.spawn_player_for_connection(
+            &mut world, 1, 1, "Rider".into(),
+            ark_server_net::netguid::NetworkGuid::INVALID,
+            ark_server_net::netguid::NetworkGuid::INVALID,
+            [0.0; 3],
+        );
+        let dino = world.spawn_actor("Ptero_Character_BP_C", [0.0; 6]);
+        gameplay.init_mounted_state(1, &world, dino);
+        let state = gameplay.players[&1].mounted_state.as_ref().unwrap();
+        assert!(state.is_flyer);
+        assert_eq!(state.movement.movement_mode, MovementMode::Walking);
+        assert_eq!(state.movement.capsule, CapsuleShape::new(80.0, 100.0));
+        assert_eq!(state.movement.config.max_walk_speed, 260.0);
+        assert_eq!(state.movement.config.max_fly_speed, MovementConfig::default().max_fly_speed);
     }
 }

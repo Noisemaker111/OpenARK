@@ -294,8 +294,9 @@ fn dino_channels_follow_taming_riding_and_dismount() {
     let mut mount = MountedMoveState::new(
         MoveVec3::new(100., 0., 98.),
         ark_movement::math::Rotator::default(),
-        200.,
-        500.,
+        ark_movement::CapsuleShape::default(),
+        ark_movement::config::MovementConfig::default(),
+        ark_movement::MovementMode::Flying,
         true,
     );
     mount.movement.velocity = MoveVec3::new(70., -50., 35.);
