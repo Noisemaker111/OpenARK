@@ -158,6 +158,11 @@ pub trait CollisionQuery {
         None
     }
 
+    /// Water-jump raycast on the updated component's collision channel.
+    fn water_jump_line_trace(&self, start: Vec3, end: Vec3) -> Option<HitResult> {
+        self.line_trace(start, end)
+    }
+
     /// Line trace directly against the volume's primitive component.
     fn trace_water_brush(&self, _volume_id: usize, _start: Vec3, _end: Vec3) -> Option<f32> {
         None

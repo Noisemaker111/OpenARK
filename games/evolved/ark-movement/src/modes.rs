@@ -1460,20 +1460,23 @@ impl CharacterMovement {
         if self.swimming_owner.can_ignore_water {
             return false;
         }
-        if !full || !self.swimming_owner.allow_full_submerged_check {
-            return !water.prevent_water_submersion
-                && (self.movement_mode == self.config.submerged_water_movement_mode
-                    || (self.underwater_walking_toggled()
-                        && self.swimming_owner.allow_full_submerged_check
-                        && self.is_owner_submerged(water, true, world)));
+        if water.prevent_water_submersion {
+            return false;
+        }
+        if !self.swimming_owner.allow_full_submerged_check || !full {
+            if self.movement_mode == self.config.submerged_water_movement_mode {
+                return true;
+            }
+            if !self.underwater_walking_toggled() || !self.swimming_owner.allow_full_submerged_check {
+                return false;
+            }
         }
         let threshold = if self.is_prone {
             self.config.prone_water_submerged_depth_threshold
         } else {
             self.config.water_submerged_depth_threshold
         };
-        self.immersion_depth(world) > threshold && !water.prevent_water_submersion
-            && !self.swimming_owner.inside_vacuum_sealed_space
+        self.immersion_depth(world) > threshold && !self.swimming_owner.inside_vacuum_sealed_space
     }
 
     /// `UCharacterMovementComponent::StartSwimming` (`0x1424c3c50`).
@@ -1551,7 +1554,7 @@ impl CharacterMovement {
         let first_hit = if self.capsule.radius > KINDA_SMALL_NUMBER {
             world.sweep_capsule(self.location, check_end, self.capsule)
         } else {
-            world.line_trace(check_end, self.location)
+            world.water_jump_line_trace(check_end, self.location)
         }?;
         if first_hit.actor_kind == HitActorKind::Character {
             return None;
@@ -1563,7 +1566,7 @@ impl CharacterMovement {
             .max(self.config.max_out_of_water_step_height);
         let start = self.location + Vec3::new(0.0, 0.0, elevated_z);
         let end = start + wall_normal * (self.capsule.radius * 3.2);
-        match world.line_trace(start, end) {
+        match world.water_jump_line_trace(start, end) {
             None => Some(wall_normal),
             Some(top_hit) if is_walkable_with_volume_z(
                 &top_hit, &self.config, world.physics_volume_walkable_floor_z(self.location),
