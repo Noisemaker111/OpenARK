@@ -50,6 +50,14 @@ pub trait CollisionQuery {
         true
     }
 
+    /// Positive component step-height override used by StepUp (0x1424d287f).
+    fn step_height_override(&self, _hit: &HitResult) -> Option<f32> {
+        None
+    }
+
+    /// HandleImpact dispatch during StepUp (0x1424d2620).
+    fn on_step_up_impact(&self, _movement: &mut CharacterMovement, _hit: &HitResult) {}
+
     /// Whether the floor hit resolves to a primitive component.
     fn floor_hit_has_component(&self, hit: &HitResult) -> bool {
         hit.blocking_hit
