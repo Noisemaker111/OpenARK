@@ -33,6 +33,11 @@ pub trait CollisionQuery {
 
     fn apply_impact_force(&self, _hit: &HitResult, _force: Vec3, _point: Vec3, _impulse: bool) {}
 
+    /// Whether the hit structure belongs to the survivor controller's slide exception list.
+    fn is_linked_slide_structure(&self, _hit: &HitResult) -> bool {
+        false
+    }
+
     /// Returns `true` if `capsule` centered at `location` overlaps blocking geometry.
     fn overlap_capsule(&self, location: Vec3, capsule: CapsuleShape) -> bool;
 
