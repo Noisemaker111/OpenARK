@@ -1409,44 +1409,57 @@ impl CharacterMovement {
                 self.events.push(MovementEvent::SweepHit { stage: "swim", hit });
             }
 
-            // ARK `bPreventExitingWater` / `bForcePreventExitingWater` (`0x1424c4210` lines 26000-26011):
-            // revert the entire move back to `old_location` if post-move exits the water volume.
+            // Swim returns the fraction of the original delta spent out of the water.
+            let mut air_time = 0.0;
             let prevent_exit =
                 self.config.prevent_exiting_water || self.config.force_prevent_exiting_water;
             let post_in_water = world.water_volume_at(self.location, self.capsule).is_some();
-            if !post_in_water && !self.config.enable_swimming_outside_of_water {
+            if !post_in_water {
                 if prevent_exit {
                     self.revert_move(old_location, old_base, old_floor);
-                    if self.velocity.z > 0.0 {
-                        self.velocity.z = 0.0;
-                    }
-                    continue;
-                }
-                let waterline = self.find_water_line(old_location, self.location, world);
-                let total_dist = (self.location - old_location).size();
-                let water_dist = (waterline - old_location).size();
-                let frac_in_water = if total_dist > SMALL_NUMBER {
-                    (water_dist / total_dist).clamp(0.0, 1.0)
+                    // Swim calls RevertMove with bFailMove set.
+                    self.just_teleported = false;
+                    self.velocity = Vec3::ZERO;
+                    self.acceleration = Vec3::ZERO;
                 } else {
-                    1.0
-                };
-                self.location = waterline;
-                let rem = remaining_time + time_tick * (1.0 - frac_in_water);
-                self.events.push(MovementEvent::ExitedWater { surface_z: water_info.surface_z });
-                self.set_movement_mode(MovementMode::Falling, 0);
-                // PhysicsVolumeChanged and ShouldJumpOutOfWater (0x1424cea00,
-                // 0x1424cec10) require an upward input toward a clear ledge.
-                // Crossing the surface in open water preserves momentum.
-                let view = self.rotation.forward_vector();
-                if self.acceleration.z > 0.0
-                    && self.velocity.z > 0.0
-                    && Rotator::normalize_axis(self.rotation.pitch) > self.config.jump_out_of_water_pitch
-                    && view.dot(self.acceleration) > 0.0
-                    && self.check_water_jump(view, world).is_some()
-                {
-                    self.do_water_jump(false);
+                    if world.water_volume_at(old_location, self.capsule).is_some() {
+                        // PhysicsVolumeChanged switches modes during the outbound move.
+                        self.events.push(MovementEvent::ExitedWater { surface_z: water_info.surface_z });
+                        self.set_movement_mode(MovementMode::Falling, 0);
+                        let view = self.rotation.forward_vector();
+                        if self.acceleration.z > 0.0
+                            && self.velocity.z > 0.0
+                            && Rotator::normalize_axis(self.rotation.pitch) > self.config.jump_out_of_water_pitch
+                            && view.dot(self.acceleration) > 0.0
+                            && self.check_water_jump(view, world).is_some()
+                        {
+                            // PhysicsVolumeChanged calls DoWaterJump with flags 0, then assigns Z.
+                            self.velocity.z = self.config.out_of_water_z;
+                        }
+                    }
+                    let waterline = self.find_water_line(old_location, self.location, world);
+                    let return_delta = waterline - self.location;
+                    let delta_length = delta.size();
+                    if waterline != self.location && delta_length > KINDA_SMALL_NUMBER {
+                        if (self.location - old_location).dot(return_delta) <= 0.0 {
+                            air_time = (return_delta.size() / delta_length) * time_tick;
+                        }
+                        hit = safe_move_updated_component(
+                            &mut self.location,
+                            self.capsule,
+                            return_delta,
+                            true,
+                            &self.config,
+                            self.bad_floor_penetration_count,
+                            &mut self.events,
+                            world,
+                        ).hit;
+                    }
                 }
-                self.start_new_physics(rem, iterations, world);
+            }
+
+            if self.movement_mode != MovementMode::Swimming {
+                self.start_new_physics(air_time, iterations, world);
                 return;
             }
 
@@ -1471,7 +1484,8 @@ impl CharacterMovement {
                         );
                         if stepped_up {
                             if self.movement_mode != MovementMode::Swimming {
-                                break;
+                                self.start_new_physics(air_time, iterations, world);
+                                return;
                             }
                             // `UCharacterMovementComponent::PhysSwimming` (`0x1424c28a0` line 16627):
                             // shift `OldLocation.Z` by the step-up delta so recomputed velocity
@@ -1500,23 +1514,25 @@ impl CharacterMovement {
                 }
             }
 
-            if !self.just_teleported {
+            let outside_water = !self.config.enable_swimming_outside_of_water
+                && world.water_volume_at(self.location, self.capsule).is_none();
+            let water_time = time_tick - air_time;
+            if !self.just_teleported && water_time > KINDA_SMALL_NUMBER {
                 let old_vel_z = self.velocity.z;
-                // PhysSwimming subtracts the fraction spent out of the
-                // water returned by Swim. A collision or slide uses the
-                // entire submerged step. Exits have already returned above.
-                let actual_time = time_tick;
-                if actual_time >= MIN_TICK_TIME {
-                    self.velocity = (self.location - old_location) / actual_time;
-                    // `0x1424c28a0` lines 16667-16673: preserve pre-swim Z velocity when
-                    // `bPreventWaterHopCorrectionVelChange` triggered at the water surface.
-                    if self.config.prevent_water_hop_correction_vel_change
-                        && (self.world_time_secs - self.prevent_water_hopping_last_time_at_surface)
-                            < 1.0e-4
-                    {
-                        self.velocity.z = old_vel_z;
-                    }
+                self.velocity = (self.location - old_location) * water_time.recip();
+                // PhysSwimming preserves Z outside water or immediately after a surface-hop correction.
+                if outside_water || (self.config.prevent_water_hop_correction_vel_change
+                    && (self.world_time_secs - self.prevent_water_hopping_last_time_at_surface)
+                        < 1.0e-4_f32 as f64)
+                {
+                    self.velocity.z = old_vel_z;
                 }
+            }
+            if outside_water {
+                self.events.push(MovementEvent::ExitedWater { surface_z: water_info.surface_z });
+                self.set_movement_mode(MovementMode::Falling, 0);
+                self.start_new_physics(air_time, iterations, world);
+                return;
             }
         }
     }
