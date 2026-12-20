@@ -236,11 +236,10 @@ impl<In: Transport> Connector<In> for StealTransportConnector {
         _details: &ConnectionDetails,
         chained: Option<In>,
     ) -> std::result::Result<Option<Self::Out>, ureq::Error> {
-        if let Some(t) = chained {
-            if let Ok(mut g) = self.slot.lock() {
+        if let Some(t) = chained
+            && let Ok(mut g) = self.slot.lock() {
                 *g = Some(Box::new(t));
             }
-        }
         Err(ureq::Error::ConnectionFailed)
     }
 }

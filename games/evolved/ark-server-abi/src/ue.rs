@@ -136,7 +136,7 @@ pub unsafe fn read_fstring_max(addr: usize, max_chars: i32) -> String {
     }
     let data = unsafe { *(addr as *const *const u32) };
     let num = unsafe { *((addr + 8) as *const i32) };
-    if data.is_null() || (data as usize) % 4 != 0 || num <= 1 || num > max_chars {
+    if data.is_null() || !(data as usize).is_multiple_of(4) || num <= 1 || num > max_chars {
         return String::new();
     }
     (0..(num - 1) as usize)
@@ -193,7 +193,7 @@ pub unsafe fn read_tarray(base: usize) -> (*const u8, usize) {
 /// True when `ptr` is a non-null, 8-byte-aligned canonical user-space 64-bit address.
 #[inline]
 pub fn is_canonical_ptr(ptr: usize) -> bool {
-    ptr >= 0x10000 && ptr < 0x0000_8000_0000_0000 && (ptr & 0x7) == 0
+    (0x10000..0x0000_8000_0000_0000).contains(&ptr) && (ptr & 0x7) == 0
 }
 
 /// True when `obj` is a non-null, non-CDO, live `UObject` with a valid `UClass*`.

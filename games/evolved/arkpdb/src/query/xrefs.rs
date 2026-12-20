@@ -23,11 +23,10 @@ pub fn public_symbols(pdb_path: &Path) -> Vec<(u32, String)> {
     let (Ok(map), Ok(syms)) = (pdb.address_map(), pdb.global_symbols()) else { return out };
     let mut it = syms.iter();
     while let Ok(Some(s)) = it.next() {
-        if let Ok(pdb::SymbolData::Public(p)) = s.parse() {
-            if let Some(rva) = p.offset.to_rva(&map) {
+        if let Ok(pdb::SymbolData::Public(p)) = s.parse()
+            && let Some(rva) = p.offset.to_rva(&map) {
                 out.push((rva.0, p.name.to_string().into_owned()));
             }
-        }
     }
     out.sort();
     out

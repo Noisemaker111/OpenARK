@@ -71,11 +71,10 @@ impl LineSpec {
 
         if start_raw == 0 {
             let end = end_raw.map(|e| if inclusive_default && s.contains("..=") { e.saturating_add(1) } else { e });
-            if let Some(e) = end {
-                if e < start_raw {
+            if let Some(e) = end
+                && e < start_raw {
                     return Err(format!("invalid --lines range {raw:?}: end < start"));
                 }
-            }
             return Ok(LineSpec::Range { start: 0, end });
         }
 
@@ -206,11 +205,10 @@ impl DisasmFilter {
                     if !k {
                         continue;
                     }
-                    if let Some(p) = prev_kept {
-                        if i > p + 1 {
+                    if let Some(p) = prev_kept
+                        && i > p + 1 {
                             out.push("  --".to_string());
                         }
-                    }
                     out.push(window[i].clone());
                     prev_kept = Some(i);
                 }
@@ -405,7 +403,7 @@ pub fn suggest_similar<'a>(
         // 4. Whole-identifier Levenshtein distance (catches 1-3 char typos even across token boundaries)
         let dist = levenshtein(&ql, &cl).min(levenshtein(&q_stripped, &c_stripped));
         let max_len = ql.len().max(cl.len()).max(1);
-        let max_allowed_dist = (ql.len() / 3).max(2).min(5);
+        let max_allowed_dist = (ql.len() / 3).clamp(2, 5);
         let edit_close = dist <= max_allowed_dist && dist * 2 <= max_len;
         if edit_close {
             let sim = ((max_len - dist) * 1000) / max_len;
@@ -416,11 +414,10 @@ pub fn suggest_similar<'a>(
         }
 
         // Keep only genuinely plausible suggestions
-        if cl == ql || c_stripped == q_stripped || has_substring || sig_token_hits > 0 || edit_close {
-            if score > 0 {
+        if (cl == ql || c_stripped == q_stripped || has_substring || sig_token_hits > 0 || edit_close)
+            && score > 0 {
                 scored.push((score, cand.len(), cand));
             }
-        }
     }
 
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(b.2)));

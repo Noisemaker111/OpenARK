@@ -105,7 +105,7 @@ pub unsafe fn due_timers_with(mgr: usize, delta: f32, chunks: usize, num: i32) -
     let mut node = unsafe { *((mgr + TM_HEAD) as *const usize) };
     while canonical(node) && n < DUE_MAX {
         let expire = unsafe { *((node + TD_EXPIRE) as *const f64) };
-        if !(now > expire) {
+        if !matches!(now.partial_cmp(&expire), Some(std::cmp::Ordering::Greater)) {
             break;
         }
         let del = unsafe { *((node + TD_FUNC_DELEGATE) as *const usize) };

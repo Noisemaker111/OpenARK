@@ -130,14 +130,13 @@ fn parse_sig_param_classes(full_sig: &str, is_member: bool) -> Vec<(Register, St
 /// Infer return class from `Cast<T>`, `CastChecked<T>`, and well-known UE4/ARK getters.
 fn infer_callee_return_class(pretty: &str) -> Option<String> {
     for prefix in ["Cast<", "CastChecked<", "ExactCast<", "DynamicCast<"] {
-        if let Some(rest) = pretty.strip_prefix(prefix) {
-            if let Some(end) = rest.find(|c| c == '>' || c == ',') {
+        if let Some(rest) = pretty.strip_prefix(prefix)
+            && let Some(end) = rest.find(['>', ',']) {
                 let t = rest[..end].trim();
                 if !t.is_empty() {
                     return Some(t.to_string());
                 }
             }
-        }
     }
     if pretty.ends_with("::GetAuthGameMode") || pretty.contains("GetAuthGameMode<") {
         return Some("AShooterGameMode".to_string());
@@ -263,11 +262,10 @@ pub fn cmd_summary(
         let mut rsp_delta: i64 = 0;
         let mut rbp_delta: Option<i64> = None;
         let mut prologue_eax_imm: Option<i64> = None;
-        if let Some(ref tc) = this_class {
-            if get_layout(&mut layout_cache, types, tc).is_some() {
+        if let Some(ref tc) = this_class
+            && get_layout(&mut layout_cache, types, tc).is_some() {
                 reg_ty.insert(Register::RCX, tc.clone());
             }
-        }
         for (reg, pc) in &param_classes {
             if get_layout(&mut layout_cache, types, pc).is_some() {
                 reg_ty.insert(*reg, pc.clone());
@@ -365,8 +363,8 @@ pub fn cmd_summary(
                             | Mnemonic::Comisd
                             | Mnemonic::Ucomisd
                             | Mnemonic::Vmovsd
-                    ) {
-                        if let Some(b) = pe_read_bytes(&data_secs, trva, 8) {
+                    )
+                        && let Some(b) = pe_read_bytes(&data_secs, trva, 8) {
                             let v = f64::from_bits(u64::from_le_bytes(b.try_into().unwrap()));
                             if is_notable_f64(v) {
                                 let s = format!("{v:?}");
@@ -375,7 +373,6 @@ pub fn cmd_summary(
                                 }
                             }
                         }
-                    }
                 }
             }
 
@@ -406,8 +403,8 @@ pub fn cmd_summary(
                 let target = ins.near_branch_target();
                 if target >= idx.image_base {
                     let trva = (target - idx.image_base) as u32;
-                    if let Some(tfid) = idx.func_by_rva(trva) {
-                        if tfid != fid {
+                    if let Some(tfid) = idx.func_by_rva(trva)
+                        && tfid != fid {
                             let cname = idx.funcs[tfid].pretty.clone();
                             let bp = is_boilerplate(&cname);
                             if let Some(entry) = call_meta.get_mut(&cname) {
@@ -432,14 +429,12 @@ pub fn cmd_summary(
                             ] {
                                 reg_ty.remove(&vr);
                             }
-                            if let Some(ret_c) = infer_callee_return_class(&cname) {
-                                if get_layout(&mut layout_cache, types, &ret_c).is_some() {
+                            if let Some(ret_c) = infer_callee_return_class(&cname)
+                                && get_layout(&mut layout_cache, types, &ret_c).is_some() {
                                     reg_ty.insert(Register::RAX, ret_c);
                                 }
-                            }
                             continue;
                         }
-                    }
                 }
             }
 
@@ -449,15 +444,12 @@ pub fn cmd_summary(
                 let disp = ins.memory_displacement64();
                 let mut vname: Option<String> = None;
                 // Pattern: vtable pointer in `breg` was loaded from `[obj+0]`; if `breg` carries the object's class, look up slot!
-                if let Some(cname) = reg_ty.get(&breg).cloned() {
-                    if disp % 8 == 0 {
-                        if let Some(lay) = get_layout(&mut layout_cache, types, &cname) {
-                            if let Some(vm) = lay.virtuals.get(&((disp / 8) as u32)) {
+                if let Some(cname) = reg_ty.get(&breg).cloned()
+                    && disp % 8 == 0
+                        && let Some(lay) = get_layout(&mut layout_cache, types, &cname)
+                            && let Some(vm) = lay.virtuals.get(&((disp / 8) as u32)) {
                                 vname = Some(format!("vcall {vm} [+{disp:#x}]"));
                             }
-                        }
-                    }
-                }
                 let label = vname.unwrap_or_else(|| format!("vcall [+{disp:#x}]"));
                 if let Some(entry) = call_meta.get_mut(&label) {
                     entry.1 += 1;
@@ -510,12 +502,10 @@ pub fn cmd_summary(
                         continue;
                     } else if ins.op1_kind() == OpKind::Register
                         && norm_reg(ins.op1_register()) == Register::RAX
-                    {
-                        if let Some(imm) = prologue_eax_imm.take() {
+                        && let Some(imm) = prologue_eax_imm.take() {
                             rsp_delta -= imm;
                             continue;
                         }
-                    }
                 }
                 if m == Mnemonic::Lea
                     && ins.op_count() == 2
@@ -549,8 +539,8 @@ pub fn cmd_summary(
                 } else {
                     rbp_delta.map(|d| d + disp_i)
                 };
-                if let Some(slot) = slot {
-                    if m == Mnemonic::Mov && ins.op_count() == 2 {
+                if let Some(slot) = slot
+                    && m == Mnemonic::Mov && ins.op_count() == 2 {
                         if ins.op0_kind() == OpKind::Memory && ins.op1_kind() == OpKind::Register {
                             let src = norm_reg(ins.op1_register());
                             if let Some(t) = reg_ty.get(&src).cloned() {
@@ -567,7 +557,6 @@ pub fn cmd_summary(
                             }
                         }
                     }
-                }
                 continue;
             }
 
@@ -580,22 +569,19 @@ pub fn cmd_summary(
                 let rw = exact_mem_rw(&mut factory, ins);
                 let mut resolved_owner: Option<(String, String)> = None;
 
-                if let Some(cname) = reg_ty.get(&base_reg).cloned() {
-                    if let Some(lay) = get_layout(&mut layout_cache, types, &cname) {
-                        if let Some(lbl) = field_label(lay, disp as u64) {
+                if let Some(cname) = reg_ty.get(&base_reg).cloned()
+                    && let Some(lay) = get_layout(&mut layout_cache, types, &cname)
+                        && let Some(lbl) = field_label(lay, disp as u64) {
                             resolved_owner = Some((lay.name.clone(), lbl));
                         }
-                    }
-                }
                 // Fallback: try user-provided `--class` hints if reg wasn't tracked
                 if resolved_owner.is_none() && !extra_classes.is_empty() {
                     for ec in extra_classes {
-                        if let Some(lay) = get_layout(&mut layout_cache, types, ec) {
-                            if let Some(lbl) = field_label(lay, disp as u64) {
+                        if let Some(lay) = get_layout(&mut layout_cache, types, ec)
+                            && let Some(lbl) = field_label(lay, disp as u64) {
                                 resolved_owner = Some((format!("?{}", lay.name), lbl));
                                 break;
                             }
-                        }
                     }
                 }
 
@@ -679,15 +665,14 @@ pub fn cmd_summary(
             branch_count,
             loops.len()
         );
-        if let Some(ref lmap) = linux_map {
-            if let Some(lhits) = lmap.by_name.get(&f.pretty) {
+        if let Some(ref lmap) = linux_map
+            && let Some(lhits) = lmap.by_name.get(&f.pretty) {
                 let s: Vec<String> = lhits
                     .iter()
                     .map(|(a, sz)| format!("{a:#x} (size {sz:#x})"))
                     .collect();
                 outln!("  linux map: {}", s.join(", "));
             }
-        }
 
         // Callers & vtable
         let callers = idx.func_callers(fid);

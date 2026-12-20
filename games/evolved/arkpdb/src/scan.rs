@@ -60,16 +60,14 @@ pub fn demangle_full(mangled: &str) -> String {
 
 /// Directory for saved binary indexes, shared safely across git worktrees.
 pub fn index_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("PDBSCAN_INDEX_DIR") {
-        if !d.is_empty() {
+    if let Ok(d) = std::env::var("PDBSCAN_INDEX_DIR")
+        && !d.is_empty() {
             return PathBuf::from(d);
         }
-    }
-    if let Ok(d) = std::env::var("CARGO_TARGET_DIR") {
-        if !d.is_empty() {
+    if let Ok(d) = std::env::var("CARGO_TARGET_DIR")
+        && !d.is_empty() {
             return PathBuf::from(d).join("pdbscan-index");
         }
-    }
     if let Ok(exe) = std::env::current_exe() {
         for anc in exe.ancestors() {
             if anc.file_name().and_then(|n| n.to_str()) == Some("target") {
@@ -117,10 +115,9 @@ pub fn hash_file_128(path: &Path) -> io::Result<[u8; 16]> {
             break;
         }
         let slice = &buf[..n];
-        let chunks = slice.chunks_exact(8);
-        let rem = chunks.remainder();
+        let (chunks, rem) = slice.as_chunks::<8>();
         for c in chunks {
-            let w = u64::from_le_bytes(c.try_into().unwrap());
+            let w = u64::from_le_bytes(*c);
             h1 = (h1 ^ w).wrapping_mul(0x100000001b3);
             h2 = h2.wrapping_add(w).wrapping_mul(0x9e3779b97f4a7c15);
             h2 ^= h2 >> 29;
@@ -164,8 +161,8 @@ pub fn hash_file_128_cached(path: &Path, cache_dir: &Path) -> io::Result<[u8; 16
         .unwrap_or("binary");
     let cache_path = cache_dir.join(format!("{stem}-{:08x}.fhash", (path_hash as u32)));
 
-    if let Ok(raw) = std::fs::read(&cache_path) {
-        if raw.len() == 44 {
+    if let Ok(raw) = std::fs::read(&cache_path)
+        && raw.len() == 44 {
             let c_len = u64::from_le_bytes(raw[0..8].try_into().unwrap());
             let c_sec = u64::from_le_bytes(raw[8..16].try_into().unwrap());
             let c_nsec = u32::from_le_bytes(raw[16..20].try_into().unwrap());
@@ -174,7 +171,6 @@ pub fn hash_file_128_cached(path: &Path, cache_dir: &Path) -> io::Result<[u8; 16
                 return Ok(raw[28..44].try_into().unwrap());
             }
         }
-    }
 
     let hash = hash_file_128(path)?;
     if std::fs::create_dir_all(cache_dir).is_ok() {
@@ -201,16 +197,16 @@ pub fn pdb_fingerprint(path: &Path) -> io::Result<[u8; 16]> {
     let mut h2: u64 = 0x9e3779b97f4a7c15 ^ len.rotate_left(17);
     let mut buf = vec![0u8; 64 * 1024];
     let n1 = f.read(&mut buf)?;
-    for c in buf[..n1].chunks_exact(8) {
-        let w = u64::from_le_bytes(c.try_into().unwrap());
+    for c in buf[..n1].as_chunks::<8>().0 {
+        let w = u64::from_le_bytes(*c);
         h1 = (h1 ^ w).wrapping_mul(0x100000001b3);
         h2 = h2.wrapping_add(w).wrapping_mul(0x9e3779b97f4a7c15);
     }
     if len > 64 * 1024 {
         f.seek(SeekFrom::End(-(64 * 1024)))?;
         let n2 = f.read(&mut buf)?;
-        for c in buf[..n2].chunks_exact(8) {
-            let w = u64::from_le_bytes(c.try_into().unwrap());
+        for c in buf[..n2].as_chunks::<8>().0 {
+            let w = u64::from_le_bytes(*c);
             h1 = (h1 ^ w).wrapping_mul(0x100000001b3);
             h2 = h2.wrapping_add(w).wrapping_mul(0x9e3779b97f4a7c15);
         }

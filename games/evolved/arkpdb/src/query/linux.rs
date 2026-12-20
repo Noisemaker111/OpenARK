@@ -34,9 +34,9 @@ pub fn cmd_linux(
     });
 
     // Reverse lookup when given a Linux hex address (`0x...`)
-    if let Some(hex) = query.strip_prefix("0x").or_else(|| query.strip_prefix("0X")) {
-        if let Ok(addr) = u64::from_str_radix(hex, 16) {
-            if let Some(lfid) = lidx.func_by_addr(addr).or_else(|| lidx.owner_of_addr(addr)) {
+    if let Some(hex) = query.strip_prefix("0x").or_else(|| query.strip_prefix("0X"))
+        && let Ok(addr) = u64::from_str_radix(hex, 16)
+            && let Some(lfid) = lidx.func_by_addr(addr).or_else(|| lidx.owner_of_addr(addr)) {
                 let lf = &lidx.funcs[lfid];
                 let mname = lmap
                     .by_addr
@@ -92,8 +92,6 @@ pub fn cmd_linux(
                 }
                 return;
             }
-        }
-    }
 
     let whits = widx.resolve_funcs(query, 3);
     if whits.is_empty() {
@@ -183,8 +181,8 @@ pub fn cmd_linux(
             }
         }
 
-        if let Some(df) = disasm_filter {
-            if let Some(best) = cands.first() {
+        if let Some(df) = disasm_filter
+            && let Some(best) = cands.first() {
                 let class_hint = wf.pretty.split("::").next().filter(|_| wf.pretty.contains("::"));
                 outln!("\n--- Linux disasm of top match {:#x} ---", best.addr);
                 match disasm_linux_func_filtered(&elf_path, &lidx, &lmap, best.addr, df) {
@@ -195,7 +193,6 @@ pub fn cmd_linux(
                     Err(e) => eprintln!("disasm error: {e}"),
                 }
             }
-        }
     }
 }
 

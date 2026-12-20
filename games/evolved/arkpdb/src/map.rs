@@ -90,8 +90,8 @@ pub fn ident(name: &str) -> String {
     if let Some(rest) = name.strip_prefix('~') {
         return format!("dtor_{}", ident(rest).trim_start_matches('_'));
     }
-    if name.starts_with("operator ") {
-        return format!("op_cast_{}", ident(&name["operator ".len()..]).trim_start_matches('_'));
+    if let Some(rest) = name.strip_prefix("operator ") {
+        return format!("op_cast_{}", ident(rest).trim_start_matches('_'));
     }
     let mut s = String::with_capacity(name.len());
     let mut last_us = false;

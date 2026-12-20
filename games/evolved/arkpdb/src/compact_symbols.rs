@@ -165,7 +165,7 @@ impl CompactSymbolTable {
                 bytes.len()
             ));
         }
-        if &bytes[0..8] != COMPACT_SYMBOLS_MAGIC {
+        if bytes[0..8] != COMPACT_SYMBOLS_MAGIC {
             return Err("ark_symbols invalid magic".into());
         }
         let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
@@ -191,14 +191,13 @@ impl CompactSymbolTable {
             ));
         }
 
-        if let Some(want) = expected_pe {
-            if pe != want {
+        if let Some(want) = expected_pe
+            && pe != want {
                 return Err(format!(
                     "ark_symbols PE mismatch: table has ts={:#x} size={:#x}, exe has ts={:#x} size={:#x}",
                     pe.time_date_stamp, pe.size_of_image, want.time_date_stamp, want.size_of_image
                 ));
             }
-        }
 
         let mut pos = 0usize;
         let mut prev = String::new();
@@ -237,11 +236,10 @@ impl CompactSymbolTable {
 
     pub fn save_to_file(&self, path: &Path) -> io::Result<usize> {
         let encoded = self.encode();
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty() {
                 fs::create_dir_all(parent)?;
             }
-        }
         fs::write(path, &encoded)?;
         Ok(encoded.len())
     }
@@ -342,9 +340,9 @@ fn scan_rust_source(src: &str, exact: &mut BTreeSet<String>, prefixes: &mut BTre
                 }
                 i += 1;
             }
-            if valid && i < bytes.len() {
-                if let Ok(lit) = std::str::from_utf8(&bytes[start..i]) {
-                    if lit.len() >= 4
+            if valid && i < bytes.len()
+                && let Ok(lit) = std::str::from_utf8(&bytes[start..i])
+                    && lit.len() >= 4
                         && (lit.starts_with('?') || lit.starts_with("__imp_"))
                         && lit.is_ascii()
                     {
@@ -354,8 +352,6 @@ fn scan_rust_source(src: &str, exact: &mut BTreeSet<String>, prefixes: &mut BTre
                             exact.insert(lit.to_string());
                         }
                     }
-                }
-            }
         }
         i += 1;
     }
@@ -382,11 +378,10 @@ pub fn extract_from_pdb(
             let name = p.name.to_string();
             let matched = exact.contains(name.as_ref())
                 || prefixes.iter().any(|pref| name.starts_with(pref.as_str()));
-            if matched {
-                if let Some(rva) = p.offset.to_rva(&map) {
+            if matched
+                && let Some(rva) = p.offset.to_rva(&map) {
                     out.insert(name.into_owned(), rva.0);
                 }
-            }
         }
     }
     Ok(CompactSymbolTable::new(pe, out))

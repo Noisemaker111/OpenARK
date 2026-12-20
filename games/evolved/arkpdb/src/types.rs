@@ -2,6 +2,9 @@
 use pdb::{FallibleIterator, TypeData, TypeIndex};
 use std::collections::{HashMap, HashSet};
 
+/// Field search result: `(class_name, field, bitfield_range, field_size)`.
+pub type FieldHit = (String, Field, Option<(u8, u8)>, u64);
+
 pub struct Types<'s> {
     finder: pdb::TypeFinder<'s>,
     /// Full (non-forward) definition of each class/struct/enum by name.
@@ -353,19 +356,18 @@ impl<'s> Types<'s> {
         let mut result = HashSet::new();
         let mut stack = vec![base_name.to_string()];
         while let Some(cur) = stack.pop() {
-            if result.insert(cur.clone()) {
-                if let Some(subs) = children.get(&cur) {
+            if result.insert(cur.clone())
+                && let Some(subs) = children.get(&cur) {
                     for s in subs {
                         stack.push(s.clone());
                     }
                 }
-            }
         }
         result
     }
 
     /// Searches direct fields of all defined classes whose name contains `needle` (case-insensitive).
-    pub fn search_fields(&self, needle: &str) -> Vec<(String, Field, Option<(u8, u8)>, u64)> {
+    pub fn search_fields(&self, needle: &str) -> Vec<FieldHit> {
         let nl = needle.to_ascii_lowercase();
         let mut out = Vec::new();
         for (cname, &idx) in &self.defs {

@@ -151,14 +151,13 @@ pub struct ParityCvarReport {
 
 /// Infer the ASE root install directory from `ARK_DIR`, `pdb_path`, or standard Steam paths.
 pub fn resolve_ark_root(pdb_path: &Path) -> Option<PathBuf> {
-    if let Ok(d) = std::env::var("ARK_DIR") {
-        if !d.is_empty() {
+    if let Ok(d) = std::env::var("ARK_DIR")
+        && !d.is_empty() {
             let p = PathBuf::from(d);
             if p.join("ShooterGame").is_dir() {
                 return Some(p);
             }
         }
-    }
     for anc in pdb_path.ancestors() {
         if anc.join("ShooterGame").is_dir() && anc.join("Engine").is_dir() {
             return Some(anc.to_path_buf());
@@ -383,8 +382,8 @@ pub fn parse_engine_cvar_ini(
             // Look for `+CVars=r.Foo=1` or `CVars=r.Foo=1`
             if let Some((lhs, rhs)) = line.split_once('=') {
                 let lhs_clean = lhs.trim().trim_start_matches('+').trim_start_matches('-');
-                if lhs_clean.eq_ignore_ascii_case("cvars") {
-                    if let Some((cvar_k, _cvar_v)) = rhs.trim().split_once('=') {
+                if lhs_clean.eq_ignore_ascii_case("cvars")
+                    && let Some((cvar_k, _cvar_v)) = rhs.trim().split_once('=') {
                         let key = cvar_k.trim();
                         if is_cvar_like_name(key) {
                             let lower = key.to_ascii_lowercase();
@@ -400,7 +399,6 @@ pub fn parse_engine_cvar_ini(
                                 .insert(format!("{filename}:[{section}]"));
                         }
                     }
-                }
             }
             continue;
         }
@@ -880,26 +878,22 @@ fn extract_call_site_args(
                 if ins.op0_kind() == OpKind::Register
                     && ins.op1_kind() == OpKind::Memory
                     && ins.memory_base() == Register::RIP
-                {
-                    if let Some(dst) = canonical_gpr(ins.op0_register()) {
+                    && let Some(dst) = canonical_gpr(ins.op0_register()) {
                         let target = ins.memory_displacement64();
                         if target >= image_base && target < image_base + 0x2000_0000 {
                             reg_rva[dst as usize] = Some((target - image_base) as u32);
                             reg_imm[dst as usize] = None;
                         }
                     }
-                }
             }
             Mnemonic::Xor => {
                 if ins.op0_kind() == OpKind::Register
                     && ins.op1_kind() == OpKind::Register
                     && canonical_gpr(ins.op0_register()) == canonical_gpr(ins.op1_register())
-                {
-                    if let Some(dst) = canonical_gpr(ins.op0_register()) {
+                    && let Some(dst) = canonical_gpr(ins.op0_register()) {
                         reg_imm[dst as usize] = Some(0);
                         reg_rva[dst as usize] = None;
                     }
-                }
             }
             Mnemonic::Mov | Mnemonic::Movzx | Mnemonic::Movsx | Mnemonic::Movsxd => {
                 match (ins.op0_kind(), ins.op1_kind()) {
@@ -911,18 +905,17 @@ fn extract_call_site_args(
                             reg_imm[dst as usize] = reg_imm[src as usize];
                         }
                     }
-                    (OpKind::Register, k)
-                        if matches!(
-                            k,
-                            OpKind::Immediate8
-                                | OpKind::Immediate16
-                                | OpKind::Immediate32
-                                | OpKind::Immediate64
-                                | OpKind::Immediate8to16
-                                | OpKind::Immediate8to32
-                                | OpKind::Immediate8to64
-                                | OpKind::Immediate32to64
-                        ) =>
+                    (
+                        OpKind::Register,
+                        OpKind::Immediate8
+                        | OpKind::Immediate16
+                        | OpKind::Immediate32
+                        | OpKind::Immediate64
+                        | OpKind::Immediate8to16
+                        | OpKind::Immediate8to32
+                        | OpKind::Immediate8to64
+                        | OpKind::Immediate32to64,
+                    ) =>
                     {
                         if let Some(dst) = canonical_gpr(ins.op0_register()) {
                             reg_imm[dst as usize] = Some(ins.immediate(1));
@@ -1013,7 +1006,7 @@ fn extract_call_site_args(
 /// Decode the straight-line window immediately preceding a `call FConsoleManager::AddConsoleObject`
 /// site (where MSVC inlined `TAutoConsoleVariable<T>` / `FAutoConsoleVariableRef` -> `FConsoleVariableBase::ctor`
 /// + `AddConsoleObject`), recovering `Name` (RDX at `AddConsoleObject`), `Help` (RDX at `FConsoleVariableBase::ctor`),
-/// and `ECVF_*` flags (R8D at `FConsoleVariableBase::ctor`).
+///   and `ECVF_*` flags (R8D at `FConsoleVariableBase::ctor`).
 fn extract_add_console_object_args(
     text_rva: u32,
     text_bytes: &[u8],
@@ -1092,26 +1085,22 @@ fn extract_add_console_object_args(
                 if ins.op0_kind() == OpKind::Register
                     && ins.op1_kind() == OpKind::Memory
                     && ins.memory_base() == Register::RIP
-                {
-                    if let Some(dst) = canonical_gpr(ins.op0_register()) {
+                    && let Some(dst) = canonical_gpr(ins.op0_register()) {
                         let target = ins.memory_displacement64();
                         if target >= image_base && target < image_base + 0x2000_0000 {
                             reg_rva[dst as usize] = Some((target - image_base) as u32);
                             reg_imm[dst as usize] = Option::None;
                         }
                     }
-                }
             }
             Mnemonic::Xor => {
                 if ins.op0_kind() == OpKind::Register
                     && ins.op1_kind() == OpKind::Register
                     && canonical_gpr(ins.op0_register()) == canonical_gpr(ins.op1_register())
-                {
-                    if let Some(dst) = canonical_gpr(ins.op0_register()) {
+                    && let Some(dst) = canonical_gpr(ins.op0_register()) {
                         reg_imm[dst as usize] = Some(0);
                         reg_rva[dst as usize] = Option::None;
                     }
-                }
             }
             Mnemonic::Mov | Mnemonic::Movzx | Mnemonic::Movsx | Mnemonic::Movsxd => {
                 match (ins.op0_kind(), ins.op1_kind()) {
@@ -1123,18 +1112,17 @@ fn extract_add_console_object_args(
                             reg_imm[dst as usize] = reg_imm[src as usize];
                         }
                     }
-                    (OpKind::Register, k)
-                        if matches!(
-                            k,
-                            OpKind::Immediate8
-                                | OpKind::Immediate16
-                                | OpKind::Immediate32
-                                | OpKind::Immediate64
-                                | OpKind::Immediate8to16
-                                | OpKind::Immediate8to32
-                                | OpKind::Immediate8to64
-                                | OpKind::Immediate32to64
-                        ) =>
+                    (
+                        OpKind::Register,
+                        OpKind::Immediate8
+                        | OpKind::Immediate16
+                        | OpKind::Immediate32
+                        | OpKind::Immediate64
+                        | OpKind::Immediate8to16
+                        | OpKind::Immediate8to32
+                        | OpKind::Immediate8to64
+                        | OpKind::Immediate32to64,
+                    ) =>
                     {
                         if let Some(dst) = canonical_gpr(ins.op0_register()) {
                             reg_imm[dst as usize] = Some(ins.immediate(1));
@@ -1302,8 +1290,8 @@ fn scan_pe_cvar_registrations(
                             entry.reg_sites.push(call_rva);
                         }
                     }
-                } else if let Some(&kind) = target_rvas.get(&target) {
-                    if let Some((name, help, flags)) =
+                } else if let Some(&kind) = target_rvas.get(&target)
+                    && let Some((name, help, flags)) =
                         extract_call_site_args(text_rva, text_bytes, pos, image_base, kind, &data_secs)
                     {
                         total_sites += 1;
@@ -1324,7 +1312,6 @@ fn scan_pe_cvar_registrations(
                             entry.reg_sites.push(call_rva);
                         }
                     }
-                }
             }
             pos += 1;
         }
@@ -1549,7 +1536,7 @@ pub fn build_parity_cvar_report(
         });
     }
 
-    cvars.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    cvars.sort_by_key(|a| a.name.to_ascii_lowercase());
 
     Ok(ParityCvarReport {
         target: target.to_string(),
@@ -1802,16 +1789,14 @@ pub fn cmd_parity_cvar(pdb_path: &Path, exe_path: &Path, target: &str, args: &[S
         outln!("\n  Filtered CVars:");
         let mut shown = 0usize;
         for c in &report.cvars {
-            if let Some(ref pat) = filter_pat {
-                if !c.name.to_ascii_lowercase().contains(pat) {
+            if let Some(ref pat) = filter_pat
+                && !c.name.to_ascii_lowercase().contains(pat) {
                     continue;
                 }
-            }
-            if let Some(ref cls) = filter_class {
-                if !c.class.as_str().to_ascii_lowercase().contains(cls) {
+            if let Some(ref cls) = filter_class
+                && !c.class.as_str().to_ascii_lowercase().contains(cls) {
                     continue;
                 }
-            }
             outln!(
                 "    {:40}  {:20}  tier0={:<5}  {}",
                 c.name,

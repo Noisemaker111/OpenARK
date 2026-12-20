@@ -124,15 +124,13 @@ pub fn match_win_to_linux(
             let mut cand_vt: HashMap<usize, u32> = HashMap::new();
             for &w in wt {
                 let wn = widx.funcs[w as usize].pretty.as_str();
-                if let Some(lfs) = name_to_lfunc.get(wn) {
-                    if lfs.len() == 1 {
-                        if let Some(hits) = lslot.get(&(lfs[0] as u32)) {
+                if let Some(lfs) = name_to_lfunc.get(wn)
+                    && lfs.len() == 1
+                        && let Some(hits) = lslot.get(&(lfs[0] as u32)) {
                             for &(ti, _) in hits {
                                 *cand_vt.entry(ti).or_default() += 1;
                             }
                         }
-                    }
-                }
             }
             let Some((&best_lt, &votes)) = cand_vt.iter().max_by_key(|(_, v)| **v) else {
                 continue;
@@ -144,14 +142,13 @@ pub fn match_win_to_linux(
             let mut anchors: Vec<(usize, i64)> = Vec::new();
             for (k, &w) in wt.iter().enumerate() {
                 let wn = widx.funcs[w as usize].pretty.as_str();
-                if let Some(lfs) = name_to_lfunc.get(wn) {
-                    if lfs.len() == 1 {
+                if let Some(lfs) = name_to_lfunc.get(wn)
+                    && lfs.len() == 1 {
                         let lf = lfs[0] as u32;
                         if let Some(p) = lt.iter().position(|&x| x == lf) {
                             anchors.push((k, p as i64 - k as i64));
                         }
                     }
-                }
             }
             let before = anchors.iter().rev().find(|(i, _)| *i <= wslot).map(|a| a.1);
             let after = anchors.iter().find(|(i, _)| *i >= wslot).map(|a| a.1);
@@ -369,8 +366,8 @@ pub fn match_win_to_linux(
         }
 
         let in_map_as = lfunc_to_name.get(&lfid).cloned();
-        if !exact_map_hit {
-            if let Some(ref other) = in_map_as {
+        if !exact_map_hit
+            && let Some(ref other) = in_map_as {
                 // Penalize candidates already mapped to an unrelated class
                 let same_class = w_class_prefix
                     .as_ref()
@@ -379,7 +376,6 @@ pub fn match_win_to_linux(
                     score -= 4.5;
                 }
             }
-        }
         scored.push(MatchCandidate {
             linux_fid: lfid,
             addr: lf.addr,
@@ -469,12 +465,11 @@ pub fn disasm_linux_func_filtered(
     let mut stopped_early = false;
 
     while dec.can_decode() {
-        if let Some(cap) = decode_cap {
-            if decoded_lines.len() >= cap {
+        if let Some(cap) = decode_cap
+            && decoded_lines.len() >= cap {
                 stopped_early = true;
                 break;
             }
-        }
         dec.decode_out(&mut ins);
         text.clear();
         fmt.format(&ins, &mut text);
@@ -483,11 +478,10 @@ pub fn disasm_linux_func_filtered(
             let t = ins.near_branch_target();
             if let Some((_, name)) = lmap.by_addr.get(&t) {
                 note = format!("  ; {name}");
-            } else if let Some(fid) = lidx.func_by_addr(t) {
-                if !lidx.funcs[fid].exported.is_empty() {
+            } else if let Some(fid) = lidx.func_by_addr(t)
+                && !lidx.funcs[fid].exported.is_empty() {
                     note = format!("  ; {}", lidx.funcs[fid].exported);
                 }
-            }
         } else if ins.is_ip_rel_memory_operand() {
             let t = ins.ip_rel_memory_address();
             if let Some(s) = elf_string_at(&data_secs, t) {
@@ -499,14 +493,13 @@ pub fn disasm_linux_func_filtered(
                         note = format!("  ; {v:?}f");
                     }
                 }
-            } else if is_f64_load(ins.mnemonic()) {
-                if let Some(b) = elf_read_bytes(&data_secs, t, 8) {
+            } else if is_f64_load(ins.mnemonic())
+                && let Some(b) = elf_read_bytes(&data_secs, t, 8) {
                     let v = f64::from_bits(u64::from_le_bytes(b.try_into().unwrap()));
                     if v.is_finite() {
                         note = format!("  ; {v:?}");
                     }
                 }
-            }
         } else {
             for oi in 0..ins.op_count() {
                 if matches!(
@@ -514,12 +507,11 @@ pub fn disasm_linux_func_filtered(
                     OpKind::Immediate32 | OpKind::Immediate32to64 | OpKind::Immediate64
                 ) {
                     let v = ins.immediate(oi);
-                    if v > 0x10000 {
-                        if let Some(s) = elf_string_at(&data_secs, v) {
+                    if v > 0x10000
+                        && let Some(s) = elf_string_at(&data_secs, v) {
                             note = format!("  ; {s:?}");
                             break;
                         }
-                    }
                 }
             }
         }

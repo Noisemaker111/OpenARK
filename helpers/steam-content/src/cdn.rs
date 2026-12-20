@@ -171,7 +171,7 @@ impl Cdn {
         thread_local! {
             static SLOT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
         }
-        let preferred = self.hosts.len().min(PREFERRED_HOSTS).max(1);
+        let preferred = self.hosts.len().clamp(1, PREFERRED_HOSTS);
         let start = SLOT.with(|slot| match slot.get() {
             Some(i) => i,
             None => {
@@ -370,13 +370,11 @@ fn unzip_manifest_body(zip: &[u8]) -> std::result::Result<Vec<u8>, String> {
         return Err("zip entry header out of bounds".into());
     }
     // Data descriptor flag (bit 3): local header sizes are 0; read real comp_len from CD header.
-    if comp_len == 0 && (u16le(6) & 0x08) != 0 {
-        if let Some(cd) = zip.windows(4).rposition(|w| w == b"PK\x01\x02") {
-            if cd + 28 <= zip.len() {
+    if comp_len == 0 && (u16le(6) & 0x08) != 0
+        && let Some(cd) = zip.windows(4).rposition(|w| w == b"PK\x01\x02")
+            && cd + 28 <= zip.len() {
                 comp_len = u32le(cd + 20);
             }
-        }
-    }
     let data = if comp_len > 0 {
         zip.get(start..start + comp_len)
             .ok_or("zip compressed entry out of bounds")?

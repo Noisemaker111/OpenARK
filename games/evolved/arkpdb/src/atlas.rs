@@ -137,7 +137,7 @@ fn tokenize_stem(stem: &str) -> Vec<String> {
 
 /// Extract an `XYGrid` coordinate like `A1`, `B4`, `H10` from a submap stem (e.g. `A1_Near`, `AB_A2_Foliage1_Far`, `AQ_B4_NearSUB`, `Ragnarok_A1_Far_Final`).
 pub fn extract_xy_grid_cell(stem: &str) -> Option<String> {
-    for raw_part in stem.split(|c: char| c == '_' || c == '-' || c == '/') {
+    for raw_part in stem.split(['_', '-', '/']) {
         let b = raw_part.as_bytes();
         if (b.len() == 2 || b.len() == 3)
             && b[0].is_ascii_alphabetic()
@@ -480,11 +480,9 @@ fn walk_umaps_recursive(dir: &Path, root: &Path, out: &mut Vec<String>) {
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("umap"))
-        {
-            if let Ok(rel) = p.strip_prefix(root) {
+            && let Ok(rel) = p.strip_prefix(root) {
                 out.push(rel.to_string_lossy().replace('\\', "/"));
             }
-        }
     }
 }
 
@@ -642,8 +640,8 @@ pub fn scan_ase_world_atlas(ark_root: &Path) -> Result<AseWorldAtlasReport, Stri
     let mut dlc_mods_umaps: Vec<(String, Vec<String>)> = Vec::new();
     let mut workshop_mod_umaps = 0usize;
     let mods_dir = content_dir.join("Mods");
-    if mods_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&mods_dir) {
+    if mods_dir.is_dir()
+        && let Ok(entries) = fs::read_dir(&mods_dir) {
             let mut dirs: Vec<(String, PathBuf)> = entries
                 .flatten()
                 .filter_map(|e| {
@@ -666,12 +664,11 @@ pub fn scan_ase_world_atlas(ark_root: &Path) -> Result<AseWorldAtlasReport, Stri
                 }
             }
         }
-    }
 
     let mut overrides = Vec::new();
     let ov_dir = content_dir.join("WorldSettingsOverrides");
-    if ov_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&ov_dir) {
+    if ov_dir.is_dir()
+        && let Ok(entries) = fs::read_dir(&ov_dir) {
             for ent in entries.flatten() {
                 let p = ent.path();
                 if !p.is_file() {
@@ -694,7 +691,6 @@ pub fn scan_ase_world_atlas(ark_root: &Path) -> Result<AseWorldAtlasReport, Stri
                 });
             }
         }
-    }
     overrides.sort_by(|a, b| a.map_name.cmp(&b.map_name).then(a.file.cmp(&b.file)));
 
     let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;

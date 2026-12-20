@@ -27,11 +27,10 @@ pub const LAST_RUN_LOG: &str = "openark-last-run.log";
 /// SteamCMD install folder: `OPENARK_STEAMCMD_DIR`, else
 /// `%LOCALAPPDATA%\OpenARK\steamcmd`, else a temp folder.
 pub fn steamcmd_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("OPENARK_STEAMCMD_DIR") {
-        if !dir.is_empty() {
+    if let Some(dir) = std::env::var_os("OPENARK_STEAMCMD_DIR")
+        && !dir.is_empty() {
             return PathBuf::from(dir);
         }
-    }
     if let Some(base) = std::env::var_os("LOCALAPPDATA") {
         return PathBuf::from(base).join("OpenARK").join("steamcmd");
     }
@@ -67,11 +66,10 @@ pub fn parse_success_id(line: &str) -> Option<u64> {
 pub fn parse_downloaded_items(output: &str) -> Vec<u64> {
     let mut seen: Vec<u64> = Vec::new();
     for line in output.lines() {
-        if let Some(id) = parse_success_id(line) {
-            if !seen.contains(&id) {
+        if let Some(id) = parse_success_id(line)
+            && !seen.contains(&id) {
                 seen.push(id);
             }
-        }
     }
     seen
 }
@@ -310,12 +308,11 @@ fn run_once(exe: &Path, dir: &Path, missing: &[u64], on_progress: &dyn Fn(u64)) 
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
-            if let Some(id) = parse_success_id(&line) {
-                if !seen.contains(&id) {
+            if let Some(id) = parse_success_id(&line)
+                && !seen.contains(&id) {
                     seen.push(id);
                     on_progress(id);
                 }
-            }
             all.push_str(&line);
             all.push('\n');
             if tail.len() == 20 {

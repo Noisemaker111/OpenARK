@@ -183,13 +183,11 @@ impl WinIndex {
 
     /// Resolve a user query (0xRVA, exact pretty name, exact mangled name, or substring) to matching func IDs.
     pub fn resolve_funcs(&self, query: &str, max: usize) -> Vec<usize> {
-        if let Some(hex) = query.strip_prefix("0x").or_else(|| query.strip_prefix("0X")) {
-            if let Ok(rva) = u32::from_str_radix(hex, 16) {
-                if let Some(id) = self.func_by_rva(rva).or_else(|| self.owner_of_rva(rva)) {
+        if let Some(hex) = query.strip_prefix("0x").or_else(|| query.strip_prefix("0X"))
+            && let Ok(rva) = u32::from_str_radix(hex, 16)
+                && let Some(id) = self.func_by_rva(rva).or_else(|| self.owner_of_rva(rva)) {
                     return vec![id];
                 }
-            }
-        }
         let clean_q = clean_base_name(query);
         // 1. Exact mangled match
         let exact_mangled: Vec<usize> = self
@@ -255,15 +253,13 @@ impl WinIndex {
 }
 
 /// Normalize a demangled C++ function name to `Namespace::Class::Function` matching `symxfer.rs`.
-
 fn vtable_class_name(mangled: &str) -> String {
     let full = demangle_full(mangled);
     // e.g. "const ANPCZoneManager::`vftable'" or "const AShooterPlayerController::`vftable'{for `AActor'}"
-    if let Some(rest) = full.strip_prefix("const ") {
-        if let Some(pos) = rest.find("::`vftable'") {
+    if let Some(rest) = full.strip_prefix("const ")
+        && let Some(pos) = rest.find("::`vftable'") {
             return clean_base_name(&rest[..pos]);
         }
-    }
     if let Some(pos) = full.find("::`vftable'") {
         return clean_base_name(&full[..pos]);
     }
@@ -304,14 +300,13 @@ fn extract_vtable_class_from_query(query: &str) -> String {
     if dem != query {
         return dem;
     }
-    if let Some(rest) = query.strip_prefix("??_7") {
-        if let Some(end) = rest.find("@@") {
+    if let Some(rest) = query.strip_prefix("??_7")
+        && let Some(end) = rest.find("@@") {
             let parts: Vec<&str> = rest[..end].split('@').filter(|p| !p.is_empty()).collect();
             if !parts.is_empty() {
                 return parts.into_iter().rev().collect::<Vec<_>>().join("::");
             }
         }
-    }
     query.to_string()
 }
 
@@ -523,11 +518,10 @@ pub fn load_or_build(pdb_path: &Path, exe_path: &Path, force_rebuild: bool) -> i
         .unwrap_or("binary");
     let idx_path = dir.join(format!("{stem}-{}.winidx", hex_short(&exe_hash)));
 
-    if !force_rebuild && idx_path.exists() {
-        if let Ok(idx) = load_from_file(&idx_path, &exe_hash, &pdb_fp) {
+    if !force_rebuild && idx_path.exists()
+        && let Ok(idx) = load_from_file(&idx_path, &exe_hash, &pdb_fp) {
             return Ok(idx);
         }
-    }
 
     let t0 = std::time::Instant::now();
     eprintln!(
@@ -542,13 +536,11 @@ pub fn load_or_build(pdb_path: &Path, exe_path: &Path, force_rebuild: bool) -> i
         let prefix = format!("{stem}-");
         for e in entries.flatten() {
             let p = e.path();
-            if p != idx_path {
-                if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                    if name.starts_with(&prefix) && name.ends_with(".winidx") {
+            if p != idx_path
+                && let Some(name) = p.file_name().and_then(|n| n.to_str())
+                    && name.starts_with(&prefix) && name.ends_with(".winidx") {
                         let _ = std::fs::remove_file(&p);
                     }
-                }
-            }
         }
     }
     save_to_file(&idx, &idx_path)?;
@@ -604,9 +596,9 @@ fn build_win_index(
 
     // Parse .pdata for exact function bounds.
     let mut pdata_map: HashMap<u32, u32> = HashMap::new();
-    if let Some(psec) = pe.section_by_name(".pdata") {
-        if let Ok(pd) = psec.data() {
-            for c in pd.chunks_exact(12) {
+    if let Some(psec) = pe.section_by_name(".pdata")
+        && let Ok(pd) = psec.data() {
+            for c in pd.as_chunks::<12>().0 {
                 let start = u32::from_le_bytes(c[0..4].try_into().unwrap());
                 let end = u32::from_le_bytes(c[4..8].try_into().unwrap());
                 if end > start {
@@ -617,7 +609,6 @@ fn build_win_index(
                 }
             }
         }
-    }
 
     let text_sec = pe
         .section_by_name(".text")
@@ -707,13 +698,12 @@ fn build_win_index(
             let Some(bytes) = pe_read_bytes(&data_secs, cur, 8) else { break };
             let ptr = u64::from_le_bytes(bytes.try_into().unwrap());
             let target_rva = ptr.wrapping_sub(base) as u32;
-            if ptr >= base {
-                if let Some(&fid) = rva_to_func.get(&target_rva) {
+            if ptr >= base
+                && let Some(&fid) = rva_to_func.get(&target_rva) {
                     vtable_slots.push(fid);
                     cur = cur.wrapping_add(8);
                     continue;
                 }
-            }
             break;
         }
         let len = vtable_slots.len() as u32 - start_slot;
@@ -748,9 +738,9 @@ fn build_win_index(
     let mut cur_disps: HashMap<u32, u8> = HashMap::new();
     let mut ins = Instruction::default();
 
-    for fid in 0..funcs.len() {
-        let rva = funcs[fid].rva;
-        let size = funcs[fid].size;
+    for (fid, func) in funcs.iter_mut().enumerate() {
+        let rva = func.rva;
+        let size = func.size;
         if size == 0 || rva < text_rva {
             continue;
         }
@@ -776,11 +766,10 @@ fn build_win_index(
                 let target = ins.near_branch_target();
                 if target >= base {
                     let trva = (target - base) as u32;
-                    if let Some(&target_fid) = rva_to_func.get(&trva) {
-                        if target_fid as usize != fid && !cur_callees.contains(&target_fid) {
+                    if let Some(&target_fid) = rva_to_func.get(&trva)
+                        && target_fid as usize != fid && !cur_callees.contains(&target_fid) {
                             cur_callees.push(target_fid);
                         }
-                    }
                 }
             }
 
@@ -824,8 +813,8 @@ fn build_win_index(
                                     }
                                 }
                             }
-                        } else if is_f64_load_mnemonic(m) {
-                            if let Some(b) = pe_read_bytes(&data_secs, trva, 8) {
+                        } else if is_f64_load_mnemonic(m)
+                            && let Some(b) = pe_read_bytes(&data_secs, trva, 8) {
                                 let bits = u64::from_le_bytes(b.try_into().unwrap());
                                 let v = f64::from_bits(bits);
                                 if is_notable_f64(v) {
@@ -838,7 +827,6 @@ fn build_win_index(
                                     }
                                 }
                             }
-                        }
                     }
                 }
             }
@@ -885,19 +873,19 @@ fn build_win_index(
         }
 
         // Flush per-function arrays
-        funcs[fid].callees_start = callees.len() as u32;
-        funcs[fid].callees_len = cur_callees.len() as u32;
+        func.callees_start = callees.len() as u32;
+        func.callees_len = cur_callees.len() as u32;
         for &c in &cur_callees {
             callees.push(c);
             caller_lists[c as usize].push(fid as u32);
         }
 
-        funcs[fid].strings_start = func_strings.len() as u32;
-        funcs[fid].strings_len = cur_strings.len() as u32;
+        func.strings_start = func_strings.len() as u32;
+        func.strings_len = cur_strings.len() as u32;
         func_strings.extend_from_slice(&cur_strings);
 
-        funcs[fid].consts_start = consts.len() as u32;
-        funcs[fid].consts_len = cur_consts.len() as u32;
+        func.consts_start = consts.len() as u32;
+        func.consts_len = cur_consts.len() as u32;
         consts.extend_from_slice(&cur_consts);
 
         for (disp, flags) in cur_disps.drain() {
@@ -1081,11 +1069,10 @@ pub fn query_vtables_fast(
         .unwrap_or("binary");
     let idx_path = dir.join(format!("{stem}-{}.winidx", hex_short(&exe_hash)));
 
-    if idx_path.exists() {
-        if let Ok(res) = query_vtables_from_file(&idx_path, &exe_hash, &pdb_fp, query) {
+    if idx_path.exists()
+        && let Ok(res) = query_vtables_from_file(&idx_path, &exe_hash, &pdb_fp, query) {
             return Ok(res);
         }
-    }
 
     let idx = load_or_build(pdb_path, exe_path, false)?;
     Ok(resolve_fast_from_index(&idx, query))
@@ -1167,8 +1154,10 @@ fn query_vtables_from_file(
     let nslots = vc.u32()? as usize;
     let slots_raw = vc.take(nslots * 4)?;
     let vtable_slots: Vec<u32> = slots_raw
-        .chunks_exact(4)
-        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| u32::from_le_bytes(*b))
         .collect();
 
     let matched_ids = match resolve_vtables_in(&vtables, query) {
@@ -1284,8 +1273,10 @@ fn load_from_file(path: &Path, expected_exe: &[u8; 16], expected_pdb: &[u8; 16])
         let n = c.u32()? as usize;
         let raw = c.take(n * 4)?;
         Ok(raw
-            .chunks_exact(4)
-            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
             .collect())
     };
 

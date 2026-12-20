@@ -447,11 +447,10 @@ impl SdkIndex {
             return;
         }
         for b in self.class_bases(cid) {
-            if b.offset == 0 {
-                if let Some(bid) = self.class_by_name(self.str(b.class_name)) {
+            if b.offset == 0
+                && let Some(bid) = self.class_by_name(self.str(b.class_name)) {
                     self.collect_virtuals(bid, visited, out);
                 }
-            }
         }
         let owner = self.str(self.classes[cid].name);
         for m in self.class_virtuals(cid) {
@@ -493,11 +492,10 @@ impl SdkIndex {
         let mut ranked: Vec<(u8, FieldHit)> = Vec::new();
         for (cid, c) in self.classes.iter().enumerate() {
             let cname = self.str(c.name);
-            if let Some(ref clf) = cl {
-                if !cname.to_ascii_lowercase().contains(clf.as_str()) {
+            if let Some(ref clf) = cl
+                && !cname.to_ascii_lowercase().contains(clf.as_str()) {
                     continue;
                 }
-            }
             for f in self.class_fields(cid) {
                 let rank = field_match[f.name as usize];
                 if rank == 0 {
@@ -605,11 +603,10 @@ pub fn index_path_for(pdb_path: &Path, pdb_fp: &[u8; 16]) -> PathBuf {
 pub fn load_or_build(pdb_path: &Path, rebuild: bool) -> io::Result<SdkIndex> {
     let fp = pdb_fingerprint(pdb_path)?;
     let path = index_path_for(pdb_path, &fp);
-    if !rebuild && path.exists() {
-        if let Ok(idx) = load_from_file(&path, &fp) {
+    if !rebuild && path.exists()
+        && let Ok(idx) = load_from_file(&path, &fp) {
             return Ok(idx);
         }
-    }
     let t0 = Instant::now();
     let idx = build_from_pdb(pdb_path, fp)?;
     if let Some(parent) = path.parent() {
@@ -1320,16 +1317,14 @@ pub fn resolve_counterpart_pdb(primary: &Path) -> Option<(PathBuf, &'static str,
     }
     // 2. Environment overrides & standard VPS/Steam locations
     let mut roots: Vec<PathBuf> = Vec::new();
-    if let Ok(d) = std::env::var(if is_server { "ARK_DIR" } else { "ARK_SERVER_DIR" }) {
-        if !d.is_empty() {
+    if let Ok(d) = std::env::var(if is_server { "ARK_DIR" } else { "ARK_SERVER_DIR" })
+        && !d.is_empty() {
             roots.push(PathBuf::from(d));
         }
-    }
-    if let Ok(d) = std::env::var("ARK_DIR") {
-        if !d.is_empty() {
+    if let Ok(d) = std::env::var("ARK_DIR")
+        && !d.is_empty() {
             roots.push(PathBuf::from(d));
         }
-    }
     for cand in [
         "/srv/ark/winclient/game",
         "/srv/ark/server",
@@ -1440,11 +1435,10 @@ fn cmd_sdk_dump(pdb_path: &Path, args: &[String]) {
     };
 
     if let Some(out) = out_path {
-        if let Some(parent) = out.parent() {
-            if !parent.as_os_str().is_empty() {
+        if let Some(parent) = out.parent()
+            && !parent.as_os_str().is_empty() {
                 let _ = std::fs::create_dir_all(parent);
             }
-        }
         if let Err(e) = std::fs::write(&out, text.as_bytes()) {
             eprintln!("failed to write {}: {e}", out.display());
             std::process::exit(1);

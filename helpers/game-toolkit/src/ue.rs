@@ -100,7 +100,7 @@ impl<T, V: Validity> GameTArray<T, V> {
                 return None;
             }
             let align = std::mem::align_of::<T>();
-            if align > 1 && raw.data % align != 0 {
+            if align > 1 && !raw.data.is_multiple_of(align) {
                 return None;
             }
         }

@@ -34,10 +34,11 @@ pub fn udp_inodes_for_port(table: &str, port: u16) -> Vec<u64> {
         if u16::from_str_radix(hex_port, 16).ok() != Some(port) {
             continue;
         }
-        if let Ok(i) = inode.parse::<u64>() {
-            if i != 0 && !out.contains(&i) {
-                out.push(i);
-            }
+        if let Ok(i) = inode.parse::<u64>()
+            && i != 0
+            && !out.contains(&i)
+        {
+            out.push(i);
         }
     }
     out

@@ -116,7 +116,7 @@ pub fn index_functions_from_sections(
         }
         let off = (addr - text_addr) as usize;
         let avail = text_bytes.len() - off;
-        let pro_len = (size as usize).max(PROLOGUE_LEN).min(PROLOGUE_LEN).min(avail);
+        let pro_len = PROLOGUE_LEN.min(avail);
         let prologue_hex = format_prologue_hex(&text_bytes[off..off + pro_len]);
 
         let mut strings: Vec<String> = Vec::new();
@@ -159,14 +159,13 @@ pub fn index_functions_from_sections(
                             s
                         })
                     });
-                    if let Some(s) = hit {
-                        if !strings.iter().any(|prev| prev == s) {
+                    if let Some(s) = hit
+                        && !strings.iter().any(|prev| prev == s) {
                             strings.push(s.clone());
                             if strings.len() >= MAX_STRINGS_PER_FUNC {
                                 break;
                             }
                         }
-                    }
                 }
             }
         }
@@ -275,15 +274,14 @@ pub fn build_linux_bin_index(
     // Merge any dynamic exported text symbols not already present in the map.
     let mut seen_addrs: HashSet<u64> = entries.iter().map(|(a, _, _)| *a).collect();
     for sym in elf.dynamic_symbols() {
-        if sym.kind() == object::SymbolKind::Text && sym.is_definition() && sym.address() >= text_addr {
-            if let Ok(raw) = sym.name() {
+        if sym.kind() == object::SymbolKind::Text && sym.is_definition() && sym.address() >= text_addr
+            && let Ok(raw) = sym.name() {
                 let base = raw.split('@').next().unwrap_or(raw);
                 let name = clean_base_name(&demangle_name_only(base));
                 if !name.is_empty() && seen_addrs.insert(sym.address()) {
                     entries.push((sym.address(), sym.size().min(u32::MAX as u64) as u32, name));
                 }
             }
-        }
     }
     entries.sort_by_key(|(a, _, _)| *a);
 
@@ -298,8 +296,8 @@ pub fn build_linux_bin_index(
     // Enrich with Windows PDB RVA + signature if cached `.winidx` exists (or `--with-win` requested).
     if let Some(pdb) = win_pdb {
         let exe = crate::image::image_for_pdb(pdb);
-        if pdb.exists() && exe.exists() && (force_win || has_cached_winidx(&exe)) {
-            if let Ok(widx) = win_index::load_or_build(pdb, &exe, false) {
+        if pdb.exists() && exe.exists() && (force_win || has_cached_winidx(&exe))
+            && let Ok(widx) = win_index::load_or_build(pdb, &exe, false) {
                 let mut by_pretty: HashMap<&str, usize> = HashMap::with_capacity(widx.funcs.len());
                 for (i, wf) in widx.funcs.iter().enumerate() {
                     by_pretty.entry(wf.pretty.as_str()).or_insert(i);
@@ -312,7 +310,6 @@ pub fn build_linux_bin_index(
                     }
                 }
             }
-        }
     }
 
     Ok(LinuxBinIndex {
@@ -382,11 +379,10 @@ pub fn cmd_linux_index(pdb_path: &Path, args: &[String]) {
     let with_win_count = idx.functions.iter().filter(|f| f.win_rva.is_some()).count();
 
     if let Some(out) = out_path {
-        if let Some(parent) = out.parent() {
-            if !parent.as_os_str().is_empty() {
+        if let Some(parent) = out.parent()
+            && !parent.as_os_str().is_empty() {
                 let _ = std::fs::create_dir_all(parent);
             }
-        }
         let tmp = out.with_extension(format!("tmp.{}", std::process::id()));
         if let Err(e) = std::fs::write(&tmp, json.as_bytes()).and_then(|_| {
             if out.exists() {
@@ -442,11 +438,10 @@ pub struct ReflectAnnotator {
 impl ReflectAnnotator {
     pub fn default_sdk_paths() -> Vec<PathBuf> {
         let mut out = Vec::new();
-        if let Ok(p) = std::env::var("ARK_LINUX_REFLECT_SDK") {
-            if !p.trim().is_empty() {
+        if let Ok(p) = std::env::var("ARK_LINUX_REFLECT_SDK")
+            && !p.trim().is_empty() {
                 out.push(PathBuf::from(p.trim()));
             }
-        }
         out.push(PathBuf::from("target/ark-sdk/linux-reflect-sdk.json"));
         out.push(PathBuf::from("/srv/ark/sdk/linux-reflect-sdk.json"));
         out.push(index_dir().join("linux-reflect-sdk.json"));
@@ -458,13 +453,11 @@ impl ReflectAnnotator {
             return std::fs::read_to_string(p).ok().and_then(|s| Self::from_json(&s).ok());
         }
         for p in Self::default_sdk_paths() {
-            if p.exists() {
-                if let Ok(text) = std::fs::read_to_string(&p) {
-                    if let Ok(ann) = Self::from_json(&text) {
+            if p.exists()
+                && let Ok(text) = std::fs::read_to_string(&p)
+                    && let Ok(ann) = Self::from_json(&text) {
                         return Some(ann);
                     }
-                }
-            }
         }
         None
     }
@@ -556,20 +549,17 @@ impl ReflectAnnotator {
     pub fn lookup(&self, class_hint: Option<&str>, offset: u32) -> (bool, Vec<&ReflectFieldHit>) {
         if let Some(ch) = class_hint {
             let key = ch.to_ascii_lowercase();
-            if let Some(cmap) = self.by_class.get(&key) {
-                if let Some(hits) = cmap.get(&offset) {
+            if let Some(cmap) = self.by_class.get(&key)
+                && let Some(hits) = cmap.get(&offset) {
                     return (true, hits.iter().take(2).collect());
                 }
-            }
         }
         // Global fallback only for offsets >= 0x80 with low ambiguity (<= 3 matches).
-        if offset >= 0x80 {
-            if let Some(hits) = self.by_offset.get(&offset) {
-                if !hits.is_empty() && hits.len() <= 3 {
+        if offset >= 0x80
+            && let Some(hits) = self.by_offset.get(&offset)
+                && !hits.is_empty() && hits.len() <= 3 {
                     return (false, hits.iter().collect());
                 }
-            }
-        }
         (false, Vec::new())
     }
 
@@ -665,11 +655,10 @@ pub fn extract_reg_offsets(insn: &str) -> Vec<u32> {
                 continue;
             }
             let disp_str = inner[plus_pos + 1..].trim();
-            if let Some(val) = parse_asm_disp(disp_str) {
-                if val > 0 && val < 0x10_0000 {
+            if let Some(val) = parse_asm_disp(disp_str)
+                && val > 0 && val < 0x10_0000 {
                     out.push(val);
                 }
-            }
         }
     }
     out

@@ -69,7 +69,7 @@ impl<'a> Reader<'a> {
             Some(String::from_utf8_lossy(s.strip_suffix(&[0]).unwrap_or(s)).into_owned())
         } else {
             let s = self.take(len.unsigned_abs() as usize * 2)?;
-            let w: Vec<u16> = s.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let w: Vec<u16> = s.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             Some(String::from_utf16_lossy(w.strip_suffix(&[0]).unwrap_or(&w)))
         }
     }
@@ -129,11 +129,10 @@ pub fn modmeta_guid(bytes: &[u8]) -> Option<String> {
     };
     if bytes.len() >= 4 {
         let pairs = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
-        if pairs > 0 && pairs <= 1024 {
-            if let Some(g) = scan_pairs(4, pairs) {
+        if pairs > 0 && pairs <= 1024
+            && let Some(g) = scan_pairs(4, pairs) {
                 return Some(g);
             }
-        }
     }
     scan_pairs(0, 1024)
 }
@@ -160,11 +159,10 @@ pub fn steamcmd_tree_guid(dir: &Path, id: u64) -> Option<String> {
 /// `%LOCALAPPDATA%\OpenARK\mod-cache`, else a temp folder (mirrors
 /// [`crate::steamcmd::steamcmd_dir`]).
 pub fn mod_cache_root() -> PathBuf {
-    if let Some(dir) = std::env::var_os("OPENARK_MOD_CACHE_DIR") {
-        if !dir.is_empty() {
+    if let Some(dir) = std::env::var_os("OPENARK_MOD_CACHE_DIR")
+        && !dir.is_empty() {
             return PathBuf::from(dir);
         }
-    }
     if let Some(base) = std::env::var_os("LOCALAPPDATA") {
         return PathBuf::from(base).join("OpenARK").join("mod-cache");
     }

@@ -29,7 +29,7 @@ const MAX_DEPTH: usize = 32;
 const MAX_ELEMENTS: i32 = 1 << 20;
 
 pub(crate) fn ok(p: usize) -> bool {
-    (0x10000..1 << 47).contains(&p) && p % 8 == 0
+    (0x10000..1 << 47).contains(&p) && p.is_multiple_of(8)
 }
 
 /// # Safety

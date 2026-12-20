@@ -163,10 +163,12 @@ pub fn world_settings_export(file: &mut (impl Read + Seek), package_path: &str) 
     })
 }
 
+type PackageClasses = HashMap<String, Option<String>>;
+
 #[derive(Default)]
 pub struct LevelClasses {
     roots: Vec<PathBuf>,
-    packages: HashMap<(String, [u8; 16]), Option<HashMap<String, Option<String>>>>,
+    packages: HashMap<(String, [u8; 16]), Option<PackageClasses>>,
 }
 
 impl LevelClasses {

@@ -118,12 +118,11 @@ pub fn cmd_field(
     for (fid_u32, flags) in raw_hits {
         let fid = fid_u32 as usize;
         let f = &idx.funcs[fid];
-        if let Some(fc) = func_class(&f.pretty) {
-            if derived.contains(fc) {
+        if let Some(fc) = func_class(&f.pretty)
+            && derived.contains(fc) {
                 tier1.push((fid, flags));
                 continue;
             }
-        }
         // Tier 2: mentions class in signature, calls/called-by class/derived method, Cast<Class>, or GetAuthGameMode
         let template_pat = format!("<{class_name}>");
         let related = f.mangled.contains(&class_name)
@@ -181,9 +180,9 @@ pub fn cmd_field(
         for &(fid, flags) in list.iter().take(limit) {
             let f = &idx.funcs[fid];
             outln!("  {}  {:08x}  {}", format_rw(flags), f.rva, f.pretty);
-            if show_insns {
-                if let Some(ref pe) = pe {
-                    if let Some(code) = pe_func_slice(pe, idx.image_base, f.rva, f.size) {
+            if show_insns
+                && let Some(ref pe) = pe
+                    && let Some(code) = pe_func_slice(pe, idx.image_base, f.rva, f.size) {
                         let mut dec = Decoder::with_ip(
                             64,
                             code,
@@ -225,8 +224,6 @@ pub fn cmd_field(
                             outln!("        ... (+{} more accesses in this function)", total - shown);
                         }
                     }
-                }
-            }
         }
         if list.len() > limit {
             outln!("  ... (+{} more in [{label}]; pass --all to list)", list.len() - limit);

@@ -119,7 +119,7 @@ pub fn cmd_ini(idx: &WinIndex, types: &Types, query: &str, show_all: bool) {
             );
             // Show top readers/writers from field index
             let disp = f.offset as u32;
-            let span = (*sz as u32).max(1).min(128);
+            let span = (*sz as u32).clamp(1, 128);
             let refs = idx.field_refs_range(disp, disp + span);
             let derived = types.derived_classes(cname);
             let is_gm = cname.contains("GameMode");

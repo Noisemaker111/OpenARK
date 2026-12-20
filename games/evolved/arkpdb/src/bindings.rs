@@ -1585,12 +1585,11 @@ pub fn extract_selected_symbol_rvas<'s, S: pdb::Source<'s> + 's>(
         }
         if let Ok(pdb::SymbolData::Public(p)) = sym.parse() {
             let name = p.name.to_string();
-            if need.contains(name.as_ref()) {
-                if let Some(rva) = p.offset.to_rva(&map) {
+            if need.contains(name.as_ref())
+                && let Some(rva) = p.offset.to_rva(&map) {
                     need.remove(name.as_ref());
                     found.insert(name.into_owned(), rva.0);
                 }
-            }
         }
     }
     Ok(found)

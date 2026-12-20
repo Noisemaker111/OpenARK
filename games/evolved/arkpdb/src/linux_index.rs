@@ -145,8 +145,7 @@ fn scp_fetch(remote: &str, dest: &Path) -> io::Result<()> {
         .status()?;
     if !status.success() {
         let _ = std::fs::remove_file(&tmp);
-        return Err(io::Error::new(
-            io::ErrorKind::Other,
+        return Err(io::Error::other(
             format!("scp {remote} failed with {status}"),
         ));
     }
@@ -191,11 +190,10 @@ pub fn load_or_build_linux(elf_path: &Path, force_rebuild: bool) -> io::Result<L
     let dir = index_dir();
     let elf_hash = hash_file_128_cached(elf_path, &dir)?;
     let idx_path = dir.join(format!("ShooterGameServer-{}.elfidx", hex_short(&elf_hash)));
-    if !force_rebuild && idx_path.exists() {
-        if let Ok(idx) = load_linux_index(&idx_path, &elf_hash) {
+    if !force_rebuild && idx_path.exists()
+        && let Ok(idx) = load_linux_index(&idx_path, &elf_hash) {
             return Ok(idx);
         }
-    }
     let t0 = std::time::Instant::now();
     eprintln!(
         "[pdbscan] building Linux ELF index -> {} (one-time)...",
@@ -206,13 +204,11 @@ pub fn load_or_build_linux(elf_path: &Path, force_rebuild: bool) -> io::Result<L
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for e in entries.flatten() {
             let p = e.path();
-            if p != idx_path {
-                if let Some(n) = p.file_name().and_then(|s| s.to_str()) {
-                    if n.starts_with("ShooterGameServer-") && n.ends_with(".elfidx") {
+            if p != idx_path
+                && let Some(n) = p.file_name().and_then(|s| s.to_str())
+                    && n.starts_with("ShooterGameServer-") && n.ends_with(".elfidx") {
                         let _ = std::fs::remove_file(&p);
                     }
-                }
-            }
         }
     }
     save_linux_index(&idx, &idx_path)?;
@@ -234,12 +230,11 @@ fn build_linux_index(elf_path: &Path, elf_hash: [u8; 16]) -> io::Result<LinuxInd
 
     let mut exported: HashMap<u64, String> = HashMap::new();
     for s in elf.dynamic_symbols() {
-        if s.kind() == object::SymbolKind::Text && s.is_definition() {
-            if let Ok(n) = s.name() {
+        if s.kind() == object::SymbolKind::Text && s.is_definition()
+            && let Ok(n) = s.name() {
                 let raw = n.split('@').next().unwrap_or(n);
                 exported.insert(s.address(), demangle_name_only(raw));
             }
-        }
     }
 
     let hdr = elf
@@ -322,8 +317,8 @@ fn build_linux_index(elf_path: &Path, elf_hash: [u8; 16]) -> io::Result<LinuxInd
     {
         let Ok(d) = s.data() else { continue };
         let mut cur: Vec<u32> = Vec::new();
-        for c in d.chunks_exact(8) {
-            let v = u64::from_le_bytes(c.try_into().unwrap());
+        for c in d.as_chunks::<8>().0 {
+            let v = u64::from_le_bytes(*c);
             match addr_to_func.get(&v) {
                 Some(&f) => cur.push(f),
                 None => {
@@ -357,9 +352,9 @@ fn build_linux_index(elf_path: &Path, elf_hash: [u8; 16]) -> io::Result<LinuxInd
     let mut cur_consts: Vec<ConstEntry> = Vec::new();
     let mut ins = Instruction::default();
 
-    for fid in 0..funcs.len() {
-        let start = funcs[fid].addr;
-        let size = funcs[fid].size as usize;
+    for (fid, func) in funcs.iter_mut().enumerate() {
+        let start = func.addr;
+        let size = func.size as usize;
         let off = (start - lta) as usize;
         let code = &ltd[off..off + size];
         cur_callees.clear();
@@ -372,11 +367,10 @@ fn build_linux_index(elf_path: &Path, elf_hash: [u8; 16]) -> io::Result<LinuxInd
 
             if ins.is_call_near() || ins.is_jmp_near() {
                 let t = ins.near_branch_target();
-                if let Some(&tf) = addr_to_func.get(&t) {
-                    if tf as usize != fid && !cur_callees.contains(&tf) {
+                if let Some(&tf) = addr_to_func.get(&t)
+                    && tf as usize != fid && !cur_callees.contains(&tf) {
                         cur_callees.push(tf);
                     }
-                }
             }
 
             // Collect candidate data addresses (RIP-rel and absolute immediates, since non-PIE ELF uses imm32/64 for .rodata strings!)
@@ -400,8 +394,8 @@ fn build_linux_index(elf_path: &Path, elf_hash: [u8; 16]) -> io::Result<LinuxInd
                                 }
                             }
                         }
-                    } else if is_f64_load(m) {
-                        if let Some(b) = elf_read_bytes(&data_secs, a, 8) {
+                    } else if is_f64_load(m)
+                        && let Some(b) = elf_read_bytes(&data_secs, a, 8) {
                             let bits = u64::from_le_bytes(b.try_into().unwrap());
                             if is_notable_f64(f64::from_bits(bits)) {
                                 let ce = ConstEntry { kind: CONST_F64, bits };
@@ -410,7 +404,6 @@ fn build_linux_index(elf_path: &Path, elf_hash: [u8; 16]) -> io::Result<LinuxInd
                                 }
                             }
                         }
-                    }
                 }
             }
             for oi in 0..ins.op_count() {
@@ -426,7 +419,7 @@ fn build_linux_index(elf_path: &Path, elf_hash: [u8; 16]) -> io::Result<LinuxInd
                 }
                 if cur_consts.len() < 48 && is_notable_int_const(val) {
                     // Don't record ELF code/data pointers as integer constants
-                    if !(val >= 0x400000 && val < 0x8000000) {
+                    if !(0x400000..0x8000000).contains(&val) {
                         let ce = ConstEntry { kind: CONST_INT, bits: val };
                         if !cur_consts.contains(&ce) {
                             cur_consts.push(ce);
@@ -450,27 +443,26 @@ fn build_linux_index(elf_path: &Path, elf_hash: [u8; 16]) -> io::Result<LinuxInd
                         Some(id)
                     }
                 });
-                if let Some(lid) = lid_opt {
-                    if !cur_strings.contains(&lid) {
+                if let Some(lid) = lid_opt
+                    && !cur_strings.contains(&lid) {
                         cur_strings.push(lid);
                     }
-                }
             }
         }
 
-        funcs[fid].callees_start = callees.len() as u32;
-        funcs[fid].callees_len = cur_callees.len() as u32;
+        func.callees_start = callees.len() as u32;
+        func.callees_len = cur_callees.len() as u32;
         for &c in &cur_callees {
             callees.push(c);
             caller_lists[c as usize].push(fid as u32);
         }
 
-        funcs[fid].strings_start = func_strings.len() as u32;
-        funcs[fid].strings_len = cur_strings.len() as u32;
+        func.strings_start = func_strings.len() as u32;
+        func.strings_len = cur_strings.len() as u32;
         func_strings.extend_from_slice(&cur_strings);
 
-        funcs[fid].consts_start = consts.len() as u32;
-        funcs[fid].consts_len = cur_consts.len() as u32;
+        func.consts_start = consts.len() as u32;
+        func.consts_len = cur_consts.len() as u32;
         consts.extend_from_slice(&cur_consts);
     }
 
@@ -594,8 +586,10 @@ fn load_linux_index(path: &Path, expected_hash: &[u8; 16]) -> io::Result<LinuxIn
         let n = c.u32()? as usize;
         let raw = c.take(n * 4)?;
         Ok(raw
-            .chunks_exact(4)
-            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
             .collect())
     };
 

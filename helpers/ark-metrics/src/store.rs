@@ -235,7 +235,7 @@ impl MetricsStore {
     pub fn query_runs(&self, filter: &RunFilter) -> Result<Vec<BenchmarkRun>, String> {
         let idx = self.load_or_rebuild_index()?;
         let mut matched: Vec<&RunIndexEntry> = idx.entries.iter().filter(|e| filter.matches(e)).collect();
-        matched.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+        matched.sort_by_key(|a| std::cmp::Reverse(a.timestamp_ms));
         if let Some(limit) = filter.limit {
             matched.truncate(limit);
         }
@@ -365,7 +365,7 @@ impl MetricsStore {
                 out.push(frame);
             }
         }
-        out.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+        out.sort_by_key(|a| std::cmp::Reverse(a.timestamp_ms));
         if let Some(n) = limit {
             out.truncate(n);
         }
