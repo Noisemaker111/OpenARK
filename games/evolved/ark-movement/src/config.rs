@@ -142,6 +142,8 @@ pub struct MovementConfig {
     pub can_walk_off_ledges_when_crouching: bool,
     /// `bAlwaysCheckFloor` (`+0x394 bit 16`, default `true`).
     pub always_check_floor: bool,
+    /// UCharacterMovementComponent::PhysWalking (0x1424cc6d1), bAlwaysCheckForInvallidFloor.
+    pub always_check_for_invalid_floor: bool,
     /// `bUseFlatBaseForFloorChecks` (`+0x394 bit 17`, default `false`).
     pub use_flat_base_for_floor_checks: bool,
     /// `bForceMaxAccel` (`+0x244 bit 23`, default `false`).
@@ -287,6 +289,7 @@ impl Default for MovementConfig {
             can_walk_off_ledges: true,
             can_walk_off_ledges_when_crouching: true,
             always_check_floor: true,
+            always_check_for_invalid_floor: false,
             use_flat_base_for_floor_checks: false,
             force_max_accel: false,
             cheat_flying: false,

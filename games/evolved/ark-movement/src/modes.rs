@@ -87,7 +87,7 @@ impl CharacterMovement {
         if self.check_ledge_direction(old_location, side, grav_dir, world) {
             return side;
         }
-        let neg_side = Vec3::new(-delta.y, delta.x, 0.0);
+        let neg_side = -side;
         if self.check_ledge_direction(old_location, neg_side, grav_dir, world) {
             return neg_side;
         }
@@ -395,19 +395,13 @@ impl CharacterMovement {
             return;
         }
 
-        // Stock `PhysWalking` (`0x024cac60`) never checks `IsSubmerged` directly;
-        // water transitions happen in `APrimalCharacter::UpdateSwimmingState`.
-        if self.movement_mode == MovementMode::Swimming {
-            self.start_swimming(self.location, self.velocity, 0.0, delta_time, iterations, world);
-            return;
-        }
-
         if !self.velocity.is_finite() {
             self.velocity = Vec3::ZERO;
         }
 
         let mut remaining_time = delta_time;
         let mut tried_ledge_move = false;
+        // PhysWalking (0x1424cc7e9, 0x1424cc859, 0x1424cc9e6) stores this flag across iterations.
         let mut checked_fall = false;
 
         while remaining_time >= MIN_TICK_TIME
@@ -426,6 +420,7 @@ impl CharacterMovement {
             remaining_time -= time_tick;
 
             let old_base = self.movement_base;
+            let old_base_transform = old_base.and_then(|base| world.base_transform(base));
             let old_location = self.location;
             let old_floor = self.current_floor;
 
@@ -502,7 +497,9 @@ impl CharacterMovement {
                 self.move_along_floor(move_velocity, time_tick, Some(&mut step_down_result), world);
 
                 if self.movement_mode == MovementMode::Swimming {
-                    self.start_swimming(old_location, old_velocity, time_tick, remaining_time, iterations, world);
+                    if remaining_time >= MIN_TICK_TIME {
+                        self.start_swimming(old_location, old_velocity, time_tick, remaining_time, iterations, world);
+                    }
                     return;
                 }
             }
@@ -529,45 +526,45 @@ impl CharacterMovement {
             let check_ledges = !self.can_walk_off_ledges();
             if check_ledges && !self.current_floor.is_walkable_floor() {
                 let grav_dir = Vec3::DOWN;
-                let new_delta = if tried_ledge_move {
+                let new_delta = if tried_ledge_move || !self.has_valid_movement_data() {
                     Vec3::ZERO
                 } else {
                     self.get_ledge_move(old_location, delta, grav_dir, world)
                 };
                 if !new_delta.is_zero() {
-                    self.revert_walking_move(old_location, old_base, old_floor, false);
+                    self.revert_walking_move(old_location, old_base, old_base_transform, old_floor, false, world);
                     tried_ledge_move = true;
                     self.velocity = new_delta / time_tick;
                     remaining_time += time_tick;
                     continue;
                 }
-                let must_jump = zero_delta || old_base.is_none();
+                let must_jump = zero_delta || old_base.is_none_or(|base| {
+                    !world.movement_base_collision_enabled(base) && world.is_dynamic_base(base)
+                });
                 if (must_jump || !checked_fall)
+                    && self.has_valid_movement_data()
                     && self.check_fall(old_floor, delta, old_location, remaining_time, time_tick, iterations, must_jump, world)
                 {
                     return;
                 }
-                self.revert_walking_move(old_location, old_base, old_floor, true);
+                self.revert_walking_move(old_location, old_base, old_base_transform, old_floor, true, world);
                 break;
             } else {
                 // Adjust floor height & track ARK `BadFloorPenetrationCount` (`0x1424cac60` lines 17712-17726).
                 if self.current_floor.is_walkable_floor() {
                     self.bad_floor_penetration_count = 0;
-                    let mut floor = self.current_floor;
-                    let teleported = adjust_floor_height(
-                        &mut self.location,
-                        &mut floor,
-                        self.capsule,
-                        &self.config,
-                        self.bad_floor_penetration_count,
-                        &mut self.events,
-                        world,
-                    );
-                    if teleported {
-                        self.just_teleported = true;
+                    if world.should_fall_from_walkable_floor(self, &old_floor) {
+                        self.notify_walking_off_ledge(old_floor, world);
+                        if self.movement_mode.is_moving_on_ground() {
+                            self.start_falling(iterations, remaining_time, time_tick, delta, old_location, world);
+                        }
+                        return;
                     }
-                    self.current_floor = floor;
-                    self.movement_base = self.current_floor.hit_result.base_id;
+                    self.adjust_current_floor_height(world);
+                    let floor_base = self.current_floor.hit_result.base_id;
+                    if self.movement_base != floor_base {
+                        self.set_base(floor_base);
+                    }
                 } else if self.current_floor.hit_result.start_penetrating && remaining_time <= 0.0 {
                     // Exact ARK order (`0x1424cac60` lines 17712-17726):
                     // resolve penetration FIRST (checking existing `BadFloorPenetrationCount > 10`),
@@ -590,14 +587,27 @@ impl CharacterMovement {
 
                 // Stock `PhysWalking` checks only `IsSwimming()` (`0x024cc6b8`).
                 if self.movement_mode == MovementMode::Swimming {
-                    self.start_swimming(old_location, self.velocity, time_tick, remaining_time, iterations, world);
+                    if remaining_time >= MIN_TICK_TIME {
+                        self.start_swimming(old_location, self.velocity, time_tick, remaining_time, iterations, world);
+                    }
                     return;
                 }
 
-                // A walkable floor suppresses CheckFall. A penetrating floor is resolved above.
-                if !self.current_floor.is_walkable_floor() && !self.current_floor.hit_result.start_penetrating {
-                    let must_jump = self.just_teleported || zero_delta || old_base.is_none();
+                // PhysWalking (0x1424cc6c6) also checks a walkable result with a missing component.
+                let walkable_floor = self.current_floor.is_walkable_floor();
+                let invalid_floor = self.config.always_check_for_invalid_floor
+                    && walkable_floor
+                    && !world.floor_hit_has_component(&self.current_floor.hit_result)
+                    && self.owner_net_role == 3;
+                if (!walkable_floor || invalid_floor)
+                    && !self.current_floor.hit_result.start_penetrating
+                    && (world.owner_allows_walking_fall(self, delta) || invalid_floor)
+                {
+                    let must_jump = self.just_teleported || zero_delta || old_base.is_none_or(|base| {
+                        !world.movement_base_collision_enabled(base) && world.is_dynamic_base(base)
+                    });
                     if (must_jump || !checked_fall)
+                        && self.has_valid_movement_data()
                         && self.check_fall(old_floor, delta, old_location, remaining_time, time_tick, iterations, must_jump, world)
                     {
                         return;
@@ -607,7 +617,7 @@ impl CharacterMovement {
             }
 
             // Recompute actual velocity from displacement (unless teleported).
-            if !self.just_teleported {
+            if self.movement_mode.is_moving_on_ground() && !self.just_teleported && time_tick >= MIN_TICK_TIME {
                 let actual_delta = self.location - old_location;
                 self.velocity = actual_delta / time_tick;
             }
@@ -618,12 +628,11 @@ impl CharacterMovement {
             }
         }
 
-        if self.movement_mode == MovementMode::Walking {
+        if self.movement_mode.is_moving_on_ground() {
             maintain_horizontal_ground_velocity(&mut self.velocity, &self.config);
         }
     }
 
-    /// Stock `UCharacterMovementComponent::RevertMove`
     fn revert_move(
         &mut self,
         old_location: Vec3,
@@ -635,27 +644,34 @@ impl CharacterMovement {
         self.current_floor = old_floor;
     }
 
-    /// `RevertMove` (0x1424c7990) clears teleport state and stops failed walking moves.
-    fn revert_walking_move(
+    /// UCharacterMovementComponent::RevertMove (0x1424c7990).
+    fn revert_walking_move<Q: CollisionQuery>(
         &mut self,
         old_location: Vec3,
         old_base: Option<u64>,
+        old_base_transform: Option<crate::types::BaseTransform>,
         old_floor: FindFloorResult,
         fail_move: bool,
+        world: &Q,
     ) {
         self.location = old_location;
         self.just_teleported = false;
-        self.movement_base = old_base;
-        if old_base.is_some() {
+        let base = old_base.filter(|&base| {
+            !world.is_dynamic_base(base)
+                || world.base_transform(base).map(|transform| transform.location)
+                    == old_base_transform.map(|transform| transform.location)
+        });
+        if base.is_some() {
             self.current_floor = old_floor;
         }
+        self.set_base(base);
         if fail_move {
             self.velocity = Vec3::ZERO;
             self.acceleration = Vec3::ZERO;
         }
     }
 
-    /// Stock `UCharacterMovementComponent::CheckFall`
+    /// UCharacterMovementComponent::CheckFall (0x1424c7790).
     #[allow(clippy::too_many_arguments)]
     fn check_fall<Q: CollisionQuery>(
         &mut self,
@@ -671,8 +687,19 @@ impl CharacterMovement {
         if !must_jump && !self.can_walk_off_ledges() {
             return false;
         }
-        self.start_falling(iterations, remaining_time, time_tick, delta, old_location, old_floor, world);
+        self.notify_walking_off_ledge(old_floor, world);
+        if self.movement_mode.is_moving_on_ground() {
+            self.start_falling(iterations, remaining_time, time_tick, delta, old_location, world);
+        }
         true
+    }
+
+    fn notify_walking_off_ledge<Q: CollisionQuery>(&mut self, old_floor: FindFloorResult, world: &Q) {
+        self.events.push(MovementEvent::WalkedOffLedge {
+            old_floor_normal: old_floor.hit_result.impact_normal,
+            location: self.location,
+        });
+        world.on_walking_off_ledge(self);
     }
 
     /// Exact UE 4.5 `UCharacterMovementComponent::StartFalling` (`0x024c7850`).
@@ -684,7 +711,6 @@ impl CharacterMovement {
         time_tick: f32,
         delta: Vec3,
         sub_loc: Vec3,
-        old_floor: FindFloorResult,
         world: &Q,
     ) {
         // Exact UE 4.5 `StartFalling` (`0x1424c7850` lines 24690-24715):
@@ -698,11 +724,7 @@ impl CharacterMovement {
         };
 
         self.velocity.z = 0.0;
-        if self.movement_mode == MovementMode::Walking {
-            self.events.push(MovementEvent::WalkedOffLedge {
-                old_floor_normal: old_floor.hit_result.impact_normal,
-                location: self.location,
-            });
+        if self.movement_mode.is_moving_on_ground() {
             self.set_movement_mode(MovementMode::Falling, 0, world);
         }
         self.start_new_physics(rem, iterations, world);

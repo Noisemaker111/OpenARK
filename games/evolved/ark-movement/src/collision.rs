@@ -2,6 +2,7 @@
 //!
 //! `ark-physics` plugs directly into `CollisionQuery` with zero circular dependency.
 
+use crate::component::CharacterMovement;
 use crate::math::{KINDA_SMALL_NUMBER, SMALL_NUMBER, Vec3};
 use crate::types::{
     BaseId, BaseTransform, CapsuleShape, HitActorKind, HitResult, WalkableSlopeBehavior,
@@ -38,6 +39,38 @@ pub trait CollisionQuery {
     fn base_transform(&self, _base_id: BaseId) -> Option<BaseTransform> {
         None
     }
+
+    /// MovementBaseUtility::IsDynamicBase (0x1424ad210).
+    fn is_dynamic_base(&self, base: BaseId) -> bool {
+        self.base_transform(base).is_some_and(|transform| transform.is_dynamic)
+    }
+
+    /// GetCollisionEnabled for a resolved movement base component.
+    fn movement_base_collision_enabled(&self, _base: BaseId) -> bool {
+        true
+    }
+
+    /// Whether the floor hit resolves to a primitive component.
+    fn floor_hit_has_component(&self, hit: &HitResult) -> bool {
+        hit.blocking_hit
+    }
+
+    /// Owner callback at slot 0xd10 in PhysWalking (0x1424cc751).
+    fn owner_allows_walking_fall(&self, _movement: &CharacterMovement, _delta: Vec3) -> bool {
+        true
+    }
+
+    /// Walking-floor callback at slot 0x660 in PhysWalking (0x1424cc520).
+    fn should_fall_from_walkable_floor(
+        &self,
+        _movement: &CharacterMovement,
+        _old_floor: &crate::types::FindFloorResult,
+    ) -> bool {
+        false
+    }
+
+    /// Owner dispatch of ACharacter::OnWalkingOffLedge (0x142a0d370).
+    fn on_walking_off_ledge(&self, _movement: &mut CharacterMovement) {}
 
     /// Velocity contributed by the current base when the owner starts falling.
     fn imparted_movement_base_velocity(&self, _base_id: BaseId) -> Vec3 {
