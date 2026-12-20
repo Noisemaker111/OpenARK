@@ -468,7 +468,7 @@ impl GameplayWorld {
             Some("PlayerPawnTest_C") => Some("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest"),
             _ => None,
         };
-        let PawnMovementDefaults { config: move_cfg, capsule, running_speed_modifier } = self.cdos.spawn_pawn_movement(
+        let PawnMovementDefaults { config: move_cfg, capsule, running_speed_modifier, .. } = self.cdos.spawn_pawn_movement(
             class.as_deref().unwrap_or("ShooterCharacter"),
             vpath,
             NativePawnClass::ShooterCharacter,
