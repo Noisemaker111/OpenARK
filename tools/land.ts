@@ -32,7 +32,7 @@ import { acceptGate } from "./accept/gate.ts";
 import { passFor, contentTree } from "./gate/pass.ts";
 import { gateOs, linuxCrates, linuxCratesTouched } from "./gate/plan.ts";
 import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
-import { enqueue, hotfixWhy, LAND_PUSH_MARKER, primaryCheckoutRoot, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
+import { enqueue, gitIn, hotfixWhy, oldCommits, LAND_PUSH_MARKER, primaryCheckoutRoot, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
 
 const root = primaryCheckoutRoot(resolve(import.meta.dir, ".."));
@@ -233,6 +233,8 @@ try {
     [ahead, behind] = counts();
   }
   if (behind) throw new Error(`origin/main has ${behind} new commit(s); run: git rebase origin/main`);
+  const old = oldCommits(gitIn(root), "origin/main..main", Date.now() / 1000);
+  if (old) throw new Error(old);
   const taken = takeQueue(queueFile, join(logDir, `queue-${run}.jsonl`));
   tookQueue = true;
   if (taken.length) {

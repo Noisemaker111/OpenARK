@@ -84,6 +84,36 @@ export function gitIn(cwd: string): Git {
   };
 }
 
+/**
+ * Slices land within an hour of being written, from a branch cut off a current origin/main (Jon, Dec 20: an
+ * integrator cherry-picking helpers' stacked branches cost a long serial merge; owners land their own slices).
+ */
+export const SLICE_MAX_AGE_MIN = 60;
+
+/** Commits in `range` written more than `maxMin` minutes before `now`: stacked, long-lived or re-integrated work. */
+export function oldCommits(git: Git, range: string, now: number, maxMin = SLICE_MAX_AGE_MIN): string | null {
+  for (const line of git(["log", "--no-merges", "--format=%H %at %s", range]).out.split("\n").filter(Boolean)) {
+    const [sha, at, ...subject] = line.split(" ");
+    const age = Math.round((now - Number(at)) / 60);
+    if (age > maxMin)
+      return `commit ${sha.slice(0, 10)} "${subject.join(" ").slice(0, 60)}" was written ${age} min ago; slices land within ${maxMin} min of being written. Redo it as a fresh commit on a branch from origin/main (no stacked branches, no integrating another worker's commits)`;
+  }
+  return null;
+}
+
+/** Why the slice ending at `id` may not land on HEAD, or null: its branch base is stale or it carries old commits. */
+export function staleSliceWhy(git: Git, id: string, now: number, maxMin = SLICE_MAX_AGE_MIN): string | null {
+  const base = git(["merge-base", id, "HEAD"]).out;
+  // The first main commit after the branch's base: when main moved past it.
+  const passed = git(["rev-list", "--first-parent", "--reverse", `${base}..HEAD`]).out.split("\n").filter(Boolean)[0];
+  if (passed) {
+    const behind = Math.round((now - Number(git(["log", "-1", "--format=%ct", passed]).out)) / 60);
+    if (behind > maxMin)
+      return `its branch is based on a main that moved on ${behind} min ago; branch from origin/main (git rebase origin/main) and land within ${maxMin} min`;
+  }
+  return oldCommits(git, `${base}..${id}`, now, maxMin);
+}
+
 export interface StackResult {
   /** Landed into the stack: `fast-forward` keeps the worker's SHA (and its recorded check pass). */
   applied: { sha: string; how: "fast-forward" | "rebased"; commits: number }[];
@@ -97,7 +127,7 @@ export interface StackResult {
  * already stacked is dropped (the cherry-pick is aborted, so the branch is exactly as before it) and
  * named with the conflicting files; the rest go on.
  */
-export function stackOnto(cwd: string, entries: QueueEntry[]): StackResult {
+export function stackOnto(cwd: string, entries: QueueEntry[], now = Date.now() / 1000): StackResult {
   const git = gitIn(cwd);
   const r: StackResult = { applied: [], already: [], dropped: [] };
   for (const { sha } of entries) {
@@ -109,6 +139,11 @@ export function stackOnto(cwd: string, entries: QueueEntry[]): StackResult {
     const id = full.out;
     if (git(["merge-base", "--is-ancestor", id, "HEAD"]).code === 0) {
       r.already.push(sha);
+      continue;
+    }
+    const stale = staleSliceWhy(git, id, now);
+    if (stale) {
+      r.dropped.push({ sha, why: stale });
       continue;
     }
     if (git(["merge-base", "--is-ancestor", "HEAD", id]).code === 0) {

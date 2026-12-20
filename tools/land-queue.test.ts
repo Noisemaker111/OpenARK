@@ -2,7 +2,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { enqueue, gitIn, hotfixWhy, LAND_PUSH_MARKER, primaryCheckoutRoot, queued, rebaseOnMoved, stackOnto, takeQueue } from "./land-queue.ts";
+import { enqueue, gitIn, hotfixWhy, LAND_PUSH_MARKER, oldCommits, primaryCheckoutRoot, queued, rebaseOnMoved, stackOnto, takeQueue } from "./land-queue.ts";
 
 // Each scratch repo is ~20 git processes; on Windows that is several seconds.
 setDefaultTimeout(60_000);
@@ -69,6 +69,35 @@ describe("land queue", () => {
     expect(s.run(s.work, "rev-parse", "HEAD~1")).toBe(a); // w1 kept its SHA (its check pass is reused)
     s.run(s.work, "push", "-q", "origin", "main:main");
     expect(s.run(s.work, "log", "--format=%s", "origin/main")).toBe("w2\nw1\nbase");
+  });
+
+  test("a slice with commits written over an hour ago, or cut from a main that moved on long ago, is refused", () => {
+    const s = scratch();
+    const now = Date.now() / 1000, hours = (h: number) => now + h * 3600;
+    // A fresh slice whose branch base main moved past 90 min ago: refused until rebased.
+    const fresh = s.worker("w1", "b.txt", "b1\nfresh\n");
+    process.env.GIT_COMMITTER_DATE = `@${Math.round(hours(-1.5))}`;
+    writeFileSync(join(s.work, "c.txt"), "moved\n");
+    s.run(s.work, "add", "c.txt");
+    s.run(s.work, "commit", "-q", "-m", "main moved");
+    delete process.env.GIT_COMMITTER_DATE;
+    // A helper's commit from 2 h ago, re-integrated onto a branch from current main: refused (no stacked integration).
+    s.run(s.work, "checkout", "-q", "-b", "integrator", "main");
+    writeFileSync(join(s.work, "a.txt"), "old\na2\na3\n");
+    s.run(s.work, "commit", "-q", "-am", "helper work", `--date=@${Math.round(hours(-2))}`);
+    const old = s.run(s.work, "rev-parse", "HEAD");
+    s.run(s.work, "checkout", "-q", "main");
+    const r = stackOnto(s.work, [{ sha: old, at: "" }, { sha: fresh, at: "" }], now);
+    expect(r.applied).toEqual([]);
+    expect(r.dropped[0].why).toMatch(/^commit \w{10} "helper work" was written 120 min ago; slices land within 60 min/);
+    expect(r.dropped[1].why).toMatch(/^its branch is based on a main that moved on 90 min ago/);
+    // The same fresh slice rebased onto current main lands.
+    s.run(s.work, "checkout", "-q", "w1");
+    s.run(s.work, "rebase", "-q", "main");
+    const rebased = s.run(s.work, "rev-parse", "HEAD");
+    s.run(s.work, "checkout", "-q", "main");
+    expect(stackOnto(s.work, [{ sha: rebased, at: "" }], now).applied).toEqual([{ sha: rebased, how: "fast-forward", commits: 1 }]);
+    expect(oldCommits(gitIn(s.work), "origin/main..main", now)).toBeNull();
   });
 
   test("a SHA already on main (landed under another SHA or earlier) is reported, not re-applied", () => {
