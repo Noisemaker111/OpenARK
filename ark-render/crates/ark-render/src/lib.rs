@@ -83,9 +83,14 @@ pub const PAYLOAD_TAG: &str = match option_env!("ARK_PAYLOAD_TAG") {
 
 /// Whether D3D11 RHI vtable wrappers are requested on this launch. Normal play and
 /// `-arkjoin` leave `GDynamicRHI` untouched so zero per-draw wrapper overhead or table
-/// swaps sit in the D3D11 path.
+/// swaps sit in the D3D11 path. `ARK_BENCH_RENDER_WORK=1` opts into the same swap so
+/// `render_work` intervals carry real submitted-work counters instead of zeros.
 fn rhi_hooks_requested() -> bool {
-    !has_switch("-noarkrhihooks") && (bench::is_bench_mode() || has_switch("-arkdumpshaders") || has_switch("-arkprofile"))
+    !has_switch("-noarkrhihooks")
+        && (bench::is_bench_mode()
+            || has_switch("-arkdumpshaders")
+            || has_switch("-arkprofile")
+            || diag::render_work::enabled())
 }
 
 pub(crate) fn exe_dir() -> PathBuf {

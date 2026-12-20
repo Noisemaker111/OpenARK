@@ -138,8 +138,16 @@ static DRAW_KIND: OnceLock<Vec<u8>> = OnceLock::new();
 /// Draws whose only state change since the previous draw on that thread was per-object
 /// constants: the ones one instanced draw could absorb.
 static MERGEABLE: AtomicU64 = AtomicU64::new(0);
+/// Consecutive draws with the same slot and same nonzero first (buffer) argument and no
+/// intervening non-constant state change. Candidates only: `enter` carries no counts,
+/// start offsets or instance counts, so this never proves a draw was avoidable.
+static REPEAT_CANDIDATES: AtomicU64 = AtomicU64::new(0);
 thread_local! {
     static STATE_TOUCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// First argument of the draw currently inside `enter`/`leave` (0 = unavailable):
+    /// the generated wrappers pass only it, and only when it is a pointer.
+    static PENDING_DRAW_A0: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static PREV_DRAW_SIG: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Frames between profile writes: about 10 s at 60 fps, 60 s at 10 fps.
@@ -174,6 +182,61 @@ pub fn quick_rhi_counts() -> (u64, u64, u64, u64) {
     let resolves = resolve_slot.map_or(0, |s| STATS.calls[1][s].load(Relaxed));
     let queries = query_slot.map_or(0, |s| STATS.calls[0][s].load(Relaxed));
     (draws, resolves, queries, MERGEABLE.load(Relaxed))
+}
+
+/// True once the command-context table copy is published. On normal D3D11 play the
+/// tables are never swapped (`rhi_hooks_requested`), so every `STATS` counter stays
+/// zero: callers must report counters as unavailable, not as measured zeros.
+pub fn rhi_hooks_installed() -> bool {
+    ORIGINAL[1].get().is_some()
+}
+
+/// Cumulative submitted-work counters for `diag::render_work` intervals. Only real
+/// after [`rhi_hooks_installed`]; `draw_slots` is `(name, calls, ns)` in table order.
+#[derive(Clone, Debug, Default)]
+pub struct RenderWorkCumulative {
+    pub at_ns: u64,
+    pub frames: u64,
+    pub hooks_installed: bool,
+    pub draws: u64,
+    pub dispatches: u64,
+    pub resolves: u64,
+    pub render_query_polls: u64,
+    pub mergeable: u64,
+    pub repeat_candidates: u64,
+    pub rhi_calls: u64,
+    pub rhi_ns: u64,
+    pub draw_slots: Vec<(String, u64, u64)>,
+}
+
+pub fn render_work_cumulative() -> RenderWorkCumulative {
+    let mut out = RenderWorkCumulative {
+        at_ns: now_ns(),
+        frames: FRAMES.load(Relaxed),
+        hooks_installed: rhi_hooks_installed(),
+        mergeable: MERGEABLE.load(Relaxed),
+        repeat_candidates: REPEAT_CANDIDATES.load(Relaxed),
+        ..Default::default()
+    };
+    for (t, table) in TABLES.iter().enumerate() {
+        for s in table.iter() {
+            let calls = STATS.calls[t][s.index].load(Relaxed);
+            out.rhi_calls += calls;
+            out.rhi_ns += STATS.nanos[t][s.index].load(Relaxed);
+            if s.name == "RHIGetRenderQueryResult" {
+                out.render_query_polls += calls;
+            }
+            if t == 1 && s.name.starts_with("RHIDraw") {
+                out.draws += calls;
+                out.draw_slots.push((s.name.to_string(), calls, STATS.nanos[t][s.index].load(Relaxed)));
+            } else if t == 1 && s.name.starts_with("RHIDispatch") {
+                out.dispatches += calls;
+            } else if t == 1 && s.name == "RHICopyToResolveTarget" {
+                out.resolves += calls;
+            }
+        }
+    }
+    out
 }
 
 /// Records timing for an RHI call overridden outside the generated wrappers (e.g. Vulkan
@@ -290,6 +353,9 @@ pub fn original(table: usize, slot: usize) -> usize {
 }
 
 pub fn enter(table: usize, slot: usize, a0: *mut core::ffi::c_void) -> u64 {
+    if table == 1 && crate::diag::render_work::enabled() && DRAW_KIND.get().is_some_and(|k| k[slot] == 1) {
+        PENDING_DRAW_A0.set(a0 as usize);
+    }
     if table == 1 && crate::vulkan::has_pending_batch() {
         crate::vulkan::flush_current_thread();
     }
@@ -306,12 +372,24 @@ pub fn leave(table: usize, slot: usize, t0: u64) {
     if table == 1 {
         match DRAW_KIND.get().map_or(0, |k| k[slot]) {
             1 => {
-                if !STATE_TOUCHED.replace(false) {
+                let was_touched = STATE_TOUCHED.replace(false);
+                if !was_touched {
                     MERGEABLE.fetch_add(1, Relaxed);
+                }
+                if crate::diag::render_work::enabled() {
+                    let a0 = PENDING_DRAW_A0.take();
+                    let sig = if a0 != 0 { Some((slot, a0)) } else { None };
+                    if crate::diag::render_work::is_repeat(PREV_DRAW_SIG.get(), (slot, a0), was_touched) {
+                        REPEAT_CANDIDATES.fetch_add(1, Relaxed);
+                    }
+                    PREV_DRAW_SIG.set(sig);
                 }
             }
             2 => {}
-            _ => STATE_TOUCHED.set(true),
+            _ => {
+                STATE_TOUCHED.set(true);
+                PREV_DRAW_SIG.set(None);
+            }
         }
     }
     if table == 1 && END_FRAME_SLOT.get() == Some(&slot) {

@@ -112,7 +112,7 @@ if (!isMainThread && workerData?.gpuState) {
 
 /** Prime before starting movement (cold PDH setup can take hundreds of ms).
  * Call read() at each sample boundary and close() in finally. */
-export function gpuMeter(pid: number) {
+export function gpuMeter(pid: number, readTimeoutMs = 20) {
   const state = new Int32Array(new SharedArrayBuffer(512), 0, 1);
   const values = new Float64Array(state.buffer, 8, 3);
   const intervals: Interval[] = [];
@@ -144,13 +144,14 @@ export function gpuMeter(pid: number) {
       if (result) return;
       Atomics.store(state, 0, REQUEST);
       Atomics.notify(state, 0);
-      wait("read", 20);
+      wait("read", readTimeoutMs);
       if (!result) intervals.push({
         ms: values[0],
         busy3dPct: Number.isNaN(values[1]) ? null : values[1],
         copyPct: Number.isNaN(values[2]) ? null : values[2],
       });
     },
+    sampledMs: () => intervals.reduce((sum, row) => sum + row.ms, 0),
     close: () => close(),
   };
 }

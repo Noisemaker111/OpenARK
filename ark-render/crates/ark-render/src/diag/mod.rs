@@ -3,6 +3,7 @@ mod crash;
 mod failures;
 pub mod liveprofile;
 pub mod loadprofile;
+pub mod render_work;
 pub mod report;
 pub mod telemetry;
 
@@ -278,8 +279,11 @@ fn capture_context_and_rhi(total_frames: u64, frame_ms: u64, gt_ms: f64, rt_ms: 
         })
         .unwrap_or((0, 0, 0, 0));
     let ram_mb = process_ram_mb();
+    // Without the RHI swap the draw counters are structural zeros, not measured work:
+    // `draws_available:false` keeps downstream joins from reading them as real zeros.
+    let draws_available = crate::hooks::rhi_hooks_installed();
     let json = format!(
-        ",\"bottleneck\":\"{bottleneck}\",\"map\":\"{}\",\"mode\":\"{}\",\"loading\":{loading},\"in_body\":{in_body},\"ram_mb\":{ram_mb},\"draws_pf\":{dpf},\"resolves_pf\":{rpf},\"queries_pf\":{qpf},\"mergeable_pf\":{mpf}",
+        ",\"bottleneck\":\"{bottleneck}\",\"map\":\"{}\",\"mode\":\"{}\",\"loading\":{loading},\"in_body\":{in_body},\"ram_mb\":{ram_mb},\"draws_available\":{draws_available},\"draws_pf\":{dpf},\"resolves_pf\":{rpf},\"queries_pf\":{qpf},\"mergeable_pf\":{mpf}",
         json_escape(&map),
         json_escape(&mode),
     );
@@ -308,6 +312,19 @@ pub fn elapsed_ms() -> u64 {
 
 pub fn seen(kind: &str) -> bool {
     SEEN.lock().map(|s| s.iter().any(|k| k == kind)).unwrap_or(false)
+}
+
+fn needs_receipt(kind: &str, capture: bool) -> bool {
+    capture && matches!(kind, "boot" | "ui_screen" | "world_connected" | "world_disconnected" | "load_profile" | "live_frames" | "payload_swapped")
+}
+
+#[test]
+fn benchmark_receipts_survive_logger_contention_only_in_opt_in_runs() {
+    assert!(needs_receipt("live_frames", true));
+    assert!(needs_receipt("load_profile", true));
+    assert!(needs_receipt("ui_screen", true));
+    assert!(!needs_receipt("live_frames", false));
+    assert!(!needs_receipt("heartbeat", true));
 }
 
 pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
@@ -339,7 +356,15 @@ pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
     } else {
         "ark-render-diag.jsonl"
     };
-    if let Ok(_g) = DIAG_LOCK.try_lock() {
+    // An opt-in work window closes before its result is emitted. Losing either
+    // result to a concurrent heartbeat used to leave the driver waiting forever.
+    // Normal gameplay and render-thread diagnostics remain best effort.
+    let guard = if needs_receipt(kind, render_work::enabled()) {
+        DIAG_LOCK.lock().ok()
+    } else {
+        DIAG_LOCK.try_lock().ok()
+    };
+    if let Some(_g) = guard {
         if let Ok(mut f) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -602,8 +627,14 @@ enum BgTask {
         gpu_ms: f64,
         total_frames: u64,
     },
+    RenderWork {
+        cur: crate::hooks::RenderWorkCumulative,
+        gpu_ms: f64,
+    },
     WriteProfile,
 }
+
+static RENDER_WORK_TRACKER: Mutex<render_work::IntervalTracker> = Mutex::new(render_work::IntervalTracker::new());
 
 /// Bounded channel feeding a single background logger thread so `RHIEndFrame` on the RHI
 /// thread never blocks on disk I/O, PDB symbol sorting/demangling, or sampler locks.
@@ -704,6 +735,28 @@ fn handle_bg_task(task: BgTask) {
                 crate::log(&format!("diag: spike GT {gt_ms:.1}ms RT {rt_ms:.1}ms{hot_txt}"));
             }
         }
+        BgTask::RenderWork { cur, gpu_ms } => {
+            let hooks_installed = cur.hooks_installed;
+            let frame_end = cur.frames;
+            let outcome = RENDER_WORK_TRACKER.lock().map(|mut t| t.advance(cur)).unwrap_or(
+                render_work::IntervalOutcome::Unavailable { reason: "interval_tracker_locked", frame_start: frame_end, frame_end },
+            );
+            let (map, mode, loading, in_body) = GAME_CTX
+                .try_lock()
+                .map(|g| (g.map.clone(), g.mode.clone(), g.loading, g.in_body))
+                .unwrap_or_default();
+            let ctx = render_work::EventCtx {
+                map: &map,
+                mode: &mode,
+                loading,
+                in_body,
+                renderer: crate::ue::renderer_name(),
+                engine_gpu_ms: gpu_ms,
+                hooks_installed,
+            };
+            let extra = render_work::event_fields(&outcome, &ctx);
+            event("render_work", &render_work::summary_line(&outcome), &extra);
+        }
         BgTask::WriteProfile => {
             crate::hooks::write_profile();
         }
@@ -739,6 +792,10 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
                 total_frames,
             });
         }
+    }
+    // Opt-in renderer work: snapshot atomics only here; formatting/disk stay on the diag thread.
+    if render_work::enabled() && total_frames > 0 && total_frames % render_work::EVERY_FRAMES == 0 {
+        let _ = bg_sender().try_send(BgTask::RenderWork { cur: crate::hooks::render_work_cumulative(), gpu_ms });
     }
     let prev_snap = LAST_SNAPSHOT_MS.load(Relaxed);
     if now.saturating_sub(prev_snap) >= 10_000

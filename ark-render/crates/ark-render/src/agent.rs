@@ -329,6 +329,11 @@ fn ui_response(done: Result<Option<String>, String>) -> AgentResponse {
     }
 }
 
+/// Same absolute view input as game look, once per measured sweep tick.
+pub(crate) fn bench_view(yaw: f32) -> bool {
+    play::handle(pc_ptr_of_controller(), &AgentRequest::Look { yaw, pitch: 0.0 }).ok
+}
+
 fn pc_ptr_of_controller() -> *mut c_void {
     pc_ptr(agent_hooks::agent_controller())
 }

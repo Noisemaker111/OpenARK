@@ -31,15 +31,44 @@ struct Live {
     base: Option<crate::hooks::WindowBase>,
     /// `elapsed_ms` at which `tick` stops it (`arkprofile start <name> <secs>`).
     until_ms: Option<u64>,
+    work: Option<Work>,
+}
+
+struct Work {
+    start_tick: u64,
+    render_start: crate::hooks::RenderWorkCumulative,
+    sweep_views: Option<u32>,
+    ticks: u32,
+    cycles: Option<u64>,
+    quality: Vec<(&'static str, f32)>,
+}
+
+fn cycles() -> Option<u64> {
+    use windows_sys::Win32::System::{Threading::GetCurrentProcess, WindowsProgramming::QueryProcessCycleTime};
+    let mut count = 0;
+    // Process pseudo-handle, valid for the lifetime of this call.
+    (unsafe { QueryProcessCycleTime(GetCurrentProcess(), &mut count) } != 0).then_some(count)
 }
 
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum WorkMode {
+    Count,
+    Sample,
+    Sweep,
+}
+
+fn sweep_yaw(view: u32, ticks: u32) -> f32 {
+    360.0 * view as f32 / ticks as f32
+}
 
 /// What one console line asks of the live profiler. Pure, so the grammar is tested.
 #[derive(Debug, PartialEq, Eq)]
 pub enum LiveCmd {
     Start(String, Option<u32>),
     Frames(String, Option<u32>),
+    Work(String, u32, WorkMode),
     Stop,
     Status,
 }
@@ -52,8 +81,17 @@ pub fn parse(command: &str) -> Option<LiveCmd> {
         return None;
     }
     Some(match words.next().map(str::to_ascii_lowercase).as_deref() {
-        Some(mode @ ("start" | "frames")) => {
+        Some(mode @ ("start" | "frames" | "work" | "sample-work" | "sweep-work")) => {
             let name: String = words.next().unwrap_or("live").chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).take(48).collect();
+            if mode.ends_with("work") {
+                let ticks = words.next()?.parse::<u32>().ok()?;
+                let work = match mode {
+                    "sample-work" => WorkMode::Sample,
+                    "sweep-work" => WorkMode::Sweep,
+                    _ => WorkMode::Count,
+                };
+                return (!name.is_empty() && (1..=36000).contains(&ticks) && words.next().is_none()).then_some(LiveCmd::Work(name, ticks, work));
+            }
             let secs = words.next().and_then(|w| w.parse::<u32>().ok()).filter(|s| (1..=600).contains(s));
             let name = if name.is_empty() { "live".into() } else { name };
             if mode == "frames" { LiveCmd::Frames(name, secs) } else { LiveCmd::Start(name, secs) }
@@ -69,6 +107,26 @@ pub fn console(command: &str) -> Option<String> {
     let sample = !matches!(cmd, LiveCmd::Frames(..));
     let Ok(mut g) = LIVE.lock() else { return Some("arkprofile: busy".into()) };
     Some(match cmd {
+        LiveCmd::Work(name, ticks, mode) => {
+            let (world, start_tick) = super::world_frame_state();
+            if !world || g.is_some() {
+                return Some("arkprofile: work needs an idle profiler in world".into());
+            }
+            let quality = crate::graphics::quality_snapshot();
+            let sweep_views = if mode == WorkMode::Sweep {
+                if !std::env::var_os("ARK_BENCH_RENDER_WORK").is_some_and(|v| v == "1") || !crate::agent::bench_view(0.0) {
+                    return Some("arkprofile: sweep needs a benchmark survivor".into());
+                }
+                Some(1)
+            } else {
+                None
+            };
+            let mut l = begin(&format!("live:{name}"), None, mode == WorkMode::Sample);
+            let render_start = crate::hooks::render_work_cumulative();
+            l.work = Some(Work { start_tick, render_start, ticks, sweep_views, cycles: cycles(), quality });
+            *g = Some(l);
+            format!("arkprofile: work {name} {ticks} ticks")
+        }
         LiveCmd::Start(name, secs) | LiveCmd::Frames(name, secs) => {
             if let Some(l) = g.as_ref() {
                 return Some(format!("arkprofile: already profiling '{}'; `arkprofile stop` first", l.label));
@@ -103,7 +161,7 @@ fn begin(label: &str, secs: Option<u32>, sample: bool) -> Live {
     let mut base = None;
     let _ = crate::hooks::window(&mut base);
     let cpu_100ns = crate::bench::process_cpu();
-    Live { label: label.to_string(), cpu_100ns, scope, base, until_ms }
+    Live { label: label.to_string(), cpu_100ns, scope, base, until_ms, work: None }
 }
 
 /// A frame at or over this is "slow" (under 20 fps).
@@ -150,7 +208,20 @@ pub fn auto_due(slow_run: u32, in_world: bool, loading: bool, busy: bool, now_ms
 pub fn tick() {
     let Ok(mut g) = LIVE.try_lock() else { return };
     let now = super::elapsed_ms();
-    if g.as_ref().and_then(|l| l.until_ms).is_some_and(|t| now >= t) {
+    let due = g.as_mut().and_then(|l| l.work.as_mut()).is_some_and(|w| {
+        let (world, tick) = super::world_frame_state();
+        if !world || tick < w.start_tick || tick - w.start_tick >= u64::from(w.ticks) {
+            return true;
+        }
+        if let Some(view) = &mut w.sweep_views {
+            if tick - w.start_tick != u64::from(*view) || !crate::agent::bench_view(sweep_yaw(*view, w.ticks)) {
+                return true;
+            }
+            *view += 1;
+        }
+        false
+    });
+    if due || g.as_ref().and_then(|l| l.until_ms).is_some_and(|t| now >= t) {
         if let Some(l) = g.take() {
             finish(l);
         }
@@ -174,6 +245,8 @@ pub fn tick() {
 
 /// Closes the sampler scope (emits the `LOAD_PROFILE` table) and logs the stretch's frames.
 fn finish(mut l: Live) -> String {
+    let render_end = l.work.as_ref().map(|_| crate::hooks::render_work_cumulative());
+    let end_cycles = l.work.as_ref().and_then(|_| cycles());
     let end_cpu = crate::bench::process_cpu();
     let w = crate::hooks::window(&mut l.base);
     drop(l.scope);
@@ -184,6 +257,34 @@ fn finish(mut l: Live) -> String {
     crate::log(&format!("diag: LIVE_FRAMES {line}"));
     if let Some(w) = &w {
         let mut fields = frames_json(&l.label, w);
+        if let (Some(work), Some(render_end)) = (l.work, render_end) {
+            let (world, tick) = super::world_frame_state();
+            let ticks = tick.saturating_sub(work.start_tick);
+            if let Some(views) = work.sweep_views {
+                fields.push_str(&format!(",\"sweep_views\":{views}"));
+            }
+            fields.push_str(&crate::timeline::sample_gpu_telemetry().to_json_fields());
+            // A periodic renderer report can straddle a UI transition. Only use
+            // these local deltas for this window, and expose any boundary race.
+            let frame_source = if render_end.hooks_installed { "rhi_end_frame" } else { "engine_tick" };
+            fields.push_str(&format!(",\"frame_source\":\"{frame_source}\""));
+            match super::render_work::interval(&work.render_start, &render_end) {
+                super::render_work::IntervalOutcome::Available(s) if s.frames == w.frames => {
+                    fields.push_str(&format!(
+                        ",\"submitted\":{{\"start\":{},\"end\":{},\"draws\":{},\"dispatches\":{},\"resolves\":{},\"queries\":{},\"repeat_candidates\":{}}}",
+                        s.frame_start, s.frame_end, s.draws, s.dispatches, s.resolves, s.render_query_polls, s.repeat_candidates
+                    ));
+                }
+                _ => fields.push_str(",\"submitted\":null"),
+            }
+            let end = crate::graphics::quality_snapshot();
+            let stable = world && work.quality == end && !end.is_empty();
+            let quality = end.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect::<Vec<_>>().join(",");
+            fields.push_str(&format!(",\"game_ticks\":{ticks},\"quality_stable\":{stable},\"quality\":{{{quality}}}"));
+            if let Some(delta) = end_cycles.zip(work.cycles).and_then(|(b, a)| b.checked_sub(a)) {
+                fields.push_str(&format!(",\"cycles\":{delta}"));
+            }
+        }
         if l.cpu_100ns != 0 && end_cpu > l.cpu_100ns {
             fields.push_str(&format!(",\"cpu_100ns\":{}", end_cpu - l.cpu_100ns));
         }
@@ -233,10 +334,18 @@ fn frames_json(label: &str, w: &crate::hooks::Window) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{LiveCmd, parse};
+    use super::{LiveCmd, WorkMode, parse};
 
     #[test]
     fn grammar() {
+        assert_eq!(parse("arkprofile work base 1000"), Some(LiveCmd::Work("base".into(), 1000, WorkMode::Count)));
+        assert_eq!(parse("arkprofile sample-work base 120"), Some(LiveCmd::Work("base".into(), 120, WorkMode::Sample)));
+        assert_eq!(parse("arkprofile sweep-work view 600"), Some(LiveCmd::Work("view".into(), 600, WorkMode::Sweep)));
+        assert_eq!(super::sweep_yaw(300, 600), 180.0);
+        assert!(super::sweep_yaw(599, 600) < 360.0);
+        assert_eq!(parse("arkprofile work base 0"), None);
+        assert_eq!(parse("arkprofile work base 9999999999"), None);
+        assert_eq!(parse("arkprofile work base 60 s"), None);
         assert_eq!(parse("arkprofile frames walk 15"), Some(LiveCmd::Frames("walk".into(), Some(15))));
         assert_eq!(parse("arkprofile frames walk"), Some(LiveCmd::Frames("walk".into(), None)));
         assert_eq!(parse("arkprofile start engrams"), Some(LiveCmd::Start("engrams".into(), None)));

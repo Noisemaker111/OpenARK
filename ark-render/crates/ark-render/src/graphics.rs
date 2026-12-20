@@ -251,6 +251,21 @@ unsafe fn get_float_cvar(f: &GraphicsFns, name: &str) -> Option<f32> {
     Some(unsafe { get_float(cvar) })
 }
 
+/// Game thread only. Read back the live renderer after scalability and payload overrides.
+pub(crate) fn quality_snapshot() -> Vec<(&'static str, f32)> {
+    let Some(f) = FNS.get() else { return Vec::new() };
+    [
+        "r.ScreenPercentage", "r.ViewDistanceScale", "r.ShadowQuality", "r.PostProcessAAQuality",
+        "r.MaxAnisotropy", "r.Streaming.PoolSize", "r.MaterialQualityLevel", "t.MaxFPS",
+        "sg.ResolutionQuality", "sg.ViewDistanceQuality", "sg.AntiAliasingQuality",
+        "sg.ShadowQuality", "sg.PostProcessQuality", "sg.TextureQuality", "sg.EffectsQuality",
+    ].into_iter().filter_map(|name| {
+        // Same read path as apply_fps_cap. Missing CVars stay absent.
+        let v = unsafe { get_float_cvar(f, name) }?;
+        v.is_finite().then_some((name, v))
+    }).collect()
+}
+
 unsafe fn set_float_cvar(f: &GraphicsFns, name: &str, value: f32) -> bool {
     let Some(set_float) = f.cvar_set_float else {
         return false;
