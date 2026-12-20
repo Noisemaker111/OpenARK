@@ -723,8 +723,13 @@ impl CharacterMovement {
             return;
         }
 
-        let mut fall_acceleration = self.acceleration;
-        fall_acceleration.z = 0.0;
+        let fall_acceleration = if self.has_animation_root_motion {
+            Vec3::new(self.acceleration.x, self.acceleration.y, 0.0)
+        } else {
+            falling_lateral_acceleration(
+                self.acceleration, self.velocity, delta_time, &self.config, None,
+            )
+        };
 
         let mut remaining_time = delta_time;
 
@@ -744,39 +749,34 @@ impl CharacterMovement {
             let old_velocity = self.velocity;
             let old_velocity_z = self.velocity.z;
 
-            // Apply lateral air control & falling lateral friction (`ExtraFrictionModifier` scale, line 13623).
-            let mut lateral_accel = falling_lateral_acceleration(
-                fall_acceleration,
-                self.velocity,
-                time_tick,
-                &self.config,
-                None,
-            );
-            let mut horiz_vel = Vec3::new(self.velocity.x, self.velocity.y, 0.0);
-            let max_speed = self.get_max_speed();
-            let max_accel = self.get_max_acceleration();
-            let forward_dir = self.rotation.forward_vector();
-            calc_velocity(
-                &mut horiz_vel,
-                &mut lateral_accel,
-                &mut self.analog_input_modifier,
-                &self.config,
-                CalcVelocityInput {
-                    delta_time: time_tick,
-                    friction: self.config.falling_lateral_friction
-                        * self.config.character_fluid_friction_scale,
-                    fluid: false,
-                    braking_deceleration: self.config.braking_deceleration_falling,
-                    max_speed,
-                    max_accel,
-                    forward_dir,
-                    is_walking_or_falling: true,
-                    has_requested_velocity: false,
-                    requested_velocity: Vec3::ZERO,
-                    requested_move_with_max_speed: false,
-                },
-            );
-            self.velocity = Vec3::new(horiz_vel.x, horiz_vel.y, old_velocity_z);
+            if !self.has_animation_root_motion {
+                let mut lateral_accel = fall_acceleration;
+                let mut horiz_vel = Vec3::new(self.velocity.x, self.velocity.y, 0.0);
+                let max_speed = self.get_max_speed();
+                let max_accel = self.get_max_acceleration();
+                let forward_dir = self.rotation.forward_vector();
+                calc_velocity(
+                    &mut horiz_vel,
+                    &mut lateral_accel,
+                    &mut self.analog_input_modifier,
+                    &self.config,
+                    CalcVelocityInput {
+                        delta_time: time_tick,
+                        friction: self.config.falling_lateral_friction
+                            * self.config.character_fluid_friction_scale,
+                        fluid: false,
+                        braking_deceleration: self.config.braking_deceleration_falling,
+                        max_speed,
+                        max_accel,
+                        forward_dir,
+                        is_walking_or_falling: true,
+                        has_requested_velocity: false,
+                        requested_velocity: Vec3::ZERO,
+                        requested_move_with_max_speed: false,
+                    },
+                );
+                self.velocity = Vec3::new(horiz_vel.x, horiz_vel.y, old_velocity_z);
+            }
 
             // Compute gravity for full substep via NewFallVelocity (`0x1424c5760` line 13649:
             // NotifyJumpApex checks `velocity.z <= 0.0` AFTER NewFallVelocity, without splitting dt).
@@ -838,6 +838,9 @@ impl CharacterMovement {
             }
             if hit.blocking_hit {
                 self.events.push(MovementEvent::SweepHit { stage: "move", hit });
+            }
+            if !self.config.has_updated_component {
+                return;
             }
 
             let mut sub_time_remaining = (1.0 - hit.time) * time_tick;
@@ -903,10 +906,13 @@ impl CharacterMovement {
                 );
                 // PhysFalling writes velocity before testing direction and bPreventSlidingWhileFalling.
                 if sub_time_remaining > KINDA_SMALL_NUMBER {
-                    self.velocity = delta * sub_time_remaining.recip();
+                    self.set_falling_slide_velocity(delta * sub_time_remaining.recip());
                 }
 
-                if delta.dot(impact_delta) > 0.0 && !self.config.prevent_sliding_while_falling {
+                if delta.dot(impact_delta) > 0.0
+                    && !self.config.prevent_sliding_while_falling
+                    && self.config.has_updated_component
+                {
                     hit = self.sweep_falling_slide(delta, "slide", world);
                     if hit.time < 1.0 {
                         sub_time_remaining *= 1.0 - hit.time;
@@ -934,7 +940,7 @@ impl CharacterMovement {
                             );
                         }
                         if sub_time_remaining > KINDA_SMALL_NUMBER {
-                            self.velocity = delta * sub_time_remaining.recip();
+                            self.set_falling_slide_velocity(delta * sub_time_remaining.recip());
                         }
 
                         let ditch = old_impact_normal.z > 0.0
@@ -989,9 +995,16 @@ impl CharacterMovement {
     }
 
     /// UCharacterMovementComponent::IsSwimming (0x1424be170).
-    /// CharacterMovement represents the attached owner and updated component.
     fn is_swimming(&self) -> bool {
-        self.movement_mode == MovementMode::Swimming
+        self.config.has_updated_component && self.movement_mode == MovementMode::Swimming
+    }
+
+    fn set_falling_slide_velocity(&mut self, slide_velocity: Vec3) {
+        if self.has_animation_root_motion {
+            self.velocity.z = slide_velocity.z;
+        } else {
+            self.velocity = slide_velocity;
+        }
     }
 
     /// `UCharacterMovementComponent::NotifyJumpApex` (`0x1424c5410`).

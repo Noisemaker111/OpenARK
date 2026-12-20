@@ -158,6 +158,9 @@ pub fn safe_move_updated_component<Q: CollisionQuery>(
     events: &mut Vec<MovementEvent>,
     world: &Q,
 ) -> SafeMoveResult {
+    if !config.has_updated_component {
+        return SafeMoveResult::default();
+    }
     if !sweep {
         *location += delta;
         return SafeMoveResult { moved: true, ..Default::default() };
