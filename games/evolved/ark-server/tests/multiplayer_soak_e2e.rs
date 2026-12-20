@@ -11,9 +11,8 @@ use ark_server::wire_audit::audit_world_wire_contracts;
 
 use ark_server_net::netguid::NetworkGuid;
 use ark_server_net::replayout::{DecodedRpc, PropValue, RpcContext, RpcDirection};
+mod common;
 use ark_world::World;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 const CONN_A: u32 = 1;
@@ -27,16 +26,6 @@ const STEAM_D: u64 = 76561198000001104;
 const TRIBE_TEAM: i32 = 50_001;
 const SERVER_STEAM_ID: u64 = 90200014600000008;
 const CRAFTED_PICK_ID: u64 = 99_887_767;
-
-static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
-
-fn temp_dir(tag: &str) -> PathBuf {
-    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("openark-soak-{tag}-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("create temp dir");
-    dir
-}
 
 fn item_id_struct(id: u64) -> PropValue {
     let (id1, id2) = split_item_id(id);
@@ -179,7 +168,7 @@ fn count_class(world: &World, class_name: &str) -> usize {
 #[test]
 fn four_survivor_soak_forge_combat_ride_save_restore() {
     let wall = Instant::now();
-    let dir = temp_dir("soak");
+    let dir = common::temp_dir("openark-soak", "soak");
     let save_dir = dir.join("SavedArks");
     std::fs::create_dir_all(&save_dir).unwrap();
 

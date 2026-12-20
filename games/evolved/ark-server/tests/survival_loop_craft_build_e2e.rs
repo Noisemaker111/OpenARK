@@ -24,17 +24,13 @@ use ark_server_net::replayout::{DecodedRpc, PropValue, RpcContext, RpcDirection}
 use ark_world::World;
 use std::path::PathBuf;
 
+mod common;
+
 const CONN: u32 = 1;
 const STEAM_ID: u64 = 76561198000015201;
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "openark_survival_loop_{tag}_{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    common::temp_dir("openark_survival_loop", tag)
 }
 
 fn boot_server(tag: &str) -> BootedServer {

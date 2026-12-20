@@ -47,8 +47,8 @@ use std::net::{SocketAddr, UdpSocket};
 
 #[path = "support/loopback.rs"]
 mod loopback;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+mod common;
+use common::{set_f32, set_i32, set_str, set_u32, set_u64};
 use std::time::{Duration, Instant};
 
 const RECV_BUF: usize = 4096;
@@ -58,47 +58,6 @@ const STEAM_ID: u64 = 76561198000009999;
 const PLAYER_DATA_ID: u64 = 424242;
 const TRIBE_ID: i32 = 1001;
 const SERVER_STEAM_ID: u64 = 90200014700000001;
-
-static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
-
-fn temp_dir(tag: &str) -> PathBuf {
-    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("openark-live-sync-{tag}-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("create temp dir");
-    dir
-}
-
-// --- tagged-property setters on a fixture World (intern first, then set; sequential borrows)
-fn set_i32(w: &mut World, id: ObjectId, name: &str, v: i32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("IntProperty");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
-fn set_u32(w: &mut World, id: ObjectId, name: &str, v: u32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("UInt32Property");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
-fn set_u64(w: &mut World, id: ObjectId, name: &str, v: u64) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("UInt64Property");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 8, index: 0, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
-fn set_f32(w: &mut World, id: ObjectId, name: &str, v: f32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("FloatProperty");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
-fn set_str(w: &mut World, id: ObjectId, name: &str, v: &str) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("StrProperty");
-    let mut wr = ue_archive::Writer::default();
-    wr.string(&ue_archive::ArkStr::new(v));
-    let bytes = wr.into_vec();
-    let size = i32::try_from(bytes.len()).unwrap_or(0);
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size, index: 0, tag: ue_archive::tagged::Tag::None, value: bytes });
-}
 
 struct FixtureIds {
     door: ObjectId,
@@ -381,7 +340,7 @@ fn live_world_sync_hydrate_mutate_flush_reload_and_udp_wire() {
     drop((live, gp));
 
     // ---------------- Phase B: real server + UDP client + SaveWorld ----------------
-    let dir = temp_dir("e2e");
+    let dir = common::temp_dir("openark-live-sync", "e2e");
     let save_dir = dir.join("save");
     std::fs::create_dir_all(&save_dir).unwrap();
     {
@@ -1142,7 +1101,7 @@ fn every_outbound_client_rpc_encodes_with_exact_stock_params() {
             &mut srv.live.tribes,
         );
     }
-    let dir = temp_dir("tribe-flush");
+    let dir = common::temp_dir("openark-live-sync", "tribe-flush");
     let written = flush_tribes_to_dir(&srv.live, &dir).expect("flush tribes");
     assert_eq!(written, 1);
     let bytes = std::fs::read(dir.join(format!("{TRIBE_ID}.arktribe"))).expect(".arktribe written");

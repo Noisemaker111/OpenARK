@@ -40,45 +40,13 @@ const STONE_B_ID: u64 = 555_005;
 const FRESH_BOW_ID: u64 = 555_006;
 const REAL_NEW_ITEM_ID: u64 = 0xCAFE_0001;
 
-// --- tagged-property setters (mirror live_world_sync_e2e fixture style) -----
-fn set_i32(w: &mut World, id: ObjectId, name: &str, v: i32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("IntProperty");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
-fn set_u32(w: &mut World, id: ObjectId, name: &str, v: u32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("UInt32Property");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
+mod common;
+use common::{set_bool, set_f32, set_i32, set_str, set_u32};
 fn set_u32_indexed(w: &mut World, id: ObjectId, name: &str, index: i32, v: u32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("UInt32Property");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
+    common::set_prop(w, id, name, "UInt32Property", index, ue_archive::tagged::Tag::None, v.to_le_bytes().to_vec());
 }
 fn set_u16_indexed(w: &mut World, id: ObjectId, name: &str, index: i32, v: u16) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("IntProperty");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 2, index, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
-fn set_f32(w: &mut World, id: ObjectId, name: &str, v: f32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("FloatProperty");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
-fn set_bool(w: &mut World, id: ObjectId, name: &str, v: bool) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("BoolProperty");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 0, index: 0, tag: ue_archive::tagged::Tag::Bool(u8::from(v)), value: Vec::new() });
-}
-fn set_str(w: &mut World, id: ObjectId, name: &str, v: &str) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("StrProperty");
-    let mut wr = ue_archive::Writer::default();
-    wr.string(&ue_archive::ArkStr::new(v));
-    let bytes = wr.into_vec();
-    let size = i32::try_from(bytes.len()).unwrap_or(0);
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size, index: 0, tag: ue_archive::tagged::Tag::None, value: bytes });
+    common::set_prop(w, id, name, "IntProperty", index, ue_archive::tagged::Tag::None, v.to_le_bytes().to_vec());
 }
 fn set_obj_ref(w: &mut World, id: ObjectId, name: &str, target: ObjectId) {
     let n = w.names_mut().intern(name);

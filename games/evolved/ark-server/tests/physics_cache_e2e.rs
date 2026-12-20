@@ -4,9 +4,10 @@
 //! corrupt/truncated files fall back gracefully (no panic), and atomic save overwrites
 //! an existing cache file cleanly (Windows rename semantics).
 
+mod common;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use ark_ai::math::Vec3 as AiVec3;
 use ark_ai::navmesh::{NavQuery, QueryFilter as NavFilter, build_grid_navmesh};
@@ -252,13 +253,7 @@ fn assert_bindings_equal(a: &[UmapFoliageActorBinding], b: &[UmapFoliageActorBin
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    let dir = std::env::temp_dir().join(format!(
-        "openark-physnav-cache-test-{tag}-{}-{nanos}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create temp cache dir");
-    dir
+    common::temp_dir("openark-physnav-cache-test", tag)
 }
 
 #[test]

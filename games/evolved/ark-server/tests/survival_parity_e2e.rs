@@ -17,18 +17,10 @@ use ark_server::gameplay_world::{
 };
 use ark_server::world_cdo::{WorldCdoCache, species_archetype_defaults};
 use ark_server_net::netguid::NetworkGuid;
+mod common;
 use ark_world::World;
 use ark_world::store::ObjectId;
-
-fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "openark_survival_parity_{tag}_{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use common::{set_f32, set_str, set_u32};
 
 fn spawn_gp_player(
     gp: &mut GameplayWorld,
@@ -45,58 +37,6 @@ fn spawn_gp_player(
         NetworkGuid(200 + connection_id),
         NetworkGuid(300 + connection_id),
         pos,
-    );
-}
-
-fn set_f32(world: &mut World, id: ObjectId, name: &str, value: f32) {
-    let n = world.names_mut().intern(name);
-    let ty = world.names_mut().intern("FloatProperty");
-    world.objects_mut().set_property(
-        id,
-        ue_archive::tagged::Property {
-            name: n,
-            ty,
-            size: 4,
-            index: 0,
-            tag: ue_archive::tagged::Tag::None,
-            value: value.to_le_bytes().to_vec(),
-        },
-    );
-}
-
-fn set_u32(world: &mut World, id: ObjectId, name: &str, value: u32) {
-    let n = world.names_mut().intern(name);
-    let ty = world.names_mut().intern("UInt32Property");
-    world.objects_mut().set_property(
-        id,
-        ue_archive::tagged::Property {
-            name: n,
-            ty,
-            size: 4,
-            index: 0,
-            tag: ue_archive::tagged::Tag::None,
-            value: value.to_le_bytes().to_vec(),
-        },
-    );
-}
-
-fn set_str(world: &mut World, id: ObjectId, name: &str, value: &str) {
-    let n = world.names_mut().intern(name);
-    let ty = world.names_mut().intern("StrProperty");
-    let mut wr = ue_archive::Writer::default();
-    wr.string(&ue_archive::ArkStr::new(value));
-    let bytes = wr.into_vec();
-    let size = i32::try_from(bytes.len()).unwrap_or(0);
-    world.objects_mut().set_property(
-        id,
-        ue_archive::tagged::Property {
-            name: n,
-            ty,
-            size,
-            index: 0,
-            tag: ue_archive::tagged::Tag::None,
-            value: bytes,
-        },
     );
 }
 
@@ -119,7 +59,7 @@ fn set_indexed_byte(world: &mut World, id: ObjectId, name: &str, index: i32, val
 
 #[test]
 fn fresh_level1_survivor_starts_with_zero_engram_points_and_restored_keeps_saved_ep() {
-    let dir = temp_dir("engram_ep");
+    let dir = common::temp_dir("openark_survival_parity", "engram_ep");
     let steam_id = 76561198000015101u64;
     let mut world = World::new();
     let mut gp = GameplayWorld::new(ServerRules::default());

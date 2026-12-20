@@ -16,19 +16,13 @@ use ark_server::rpc_dinos_cluster::{
     DinoClusterClientEvent, DinoClusterRequest, DinoClusterRpcDispatcher, ExtendedItemUpload,
     MapClusterProfile, CLUSTER_FILE_SUFFIX, CLUSTER_MAX_UPLOADED_DINOS,
 };
+mod common;
 use std::path::PathBuf;
 
 const STEAM: u64 = 7_656_119_800_000_0001;
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("openark-cluster-e2e-{tag}-{}-{nanos}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("create temp cluster dir");
-    dir
+    common::temp_dir("openark-cluster-e2e", tag)
 }
 
 fn approx(a: f32, b: f32) -> bool {

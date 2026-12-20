@@ -21,17 +21,11 @@ use ark_server::net_bridge::NetworkRuntime;
 use ark_server::physics_bridge::PhysicsWorld;
 use ark_server_net::bitstream::{Rotator, Vec3};
 use ark_server_net::netguid::NetworkGuid;
+mod common;
 use ark_server_net::replayout::PropValue;
 use ark_server_net::server::PostJoinPlayerConfig;
 use ark_world::World;
 use std::collections::HashMap;
-
-fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("openark_minute0_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 #[test]
 fn fresh_survivor_spawns_with_implant_only_100hp_and_solo_team() {
@@ -78,7 +72,7 @@ fn engram_note_unlock_costs_three_persists_and_maps_from_entry_class() {
         "PrimalItem_WeaponStoneHatchet_C"
     );
 
-    let dir = temp_dir("engram");
+    let dir = common::temp_dir("openark_minute0", "engram");
     let steam_id = 76561198000014902u64;
     let save_path = dir.join("TheIsland.ark");
     let mut world = World::new();

@@ -40,8 +40,8 @@ use std::net::{SocketAddr, UdpSocket};
 
 #[path = "support/loopback.rs"]
 mod loopback;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+mod common;
+use std::path::Path;
 use std::time::{Duration, Instant};
 use ark_world::World;
 
@@ -50,19 +50,6 @@ const ADMIN_PASSWORD: &str = "adminpw";
 const SERVER_STEAM_ID: u64 = 90200014600000001;
 /// >= 2048-byte UDP receive buffers everywhere (Windows `WSAEMSGSIZE` safety).
 const RECV_BUF: usize = 4096;
-
-static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
-
-fn temp_dir(tag: &str) -> PathBuf {
-    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "openark-full-parity-{tag}-{}-{n}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("create temp dir");
-    dir
-}
 
 fn wait_server_up(query_addr: SocketAddr) {
     let sock = UdpSocket::bind("127.0.0.1:0").expect("bind A2S liveness probe");
@@ -410,7 +397,7 @@ fn trace_text(path: &Path) -> String {
 #[test]
 fn full_gameplay_udp_loop_and_20_client_stress_under_5s() {
     let wall = Instant::now();
-    let dir = temp_dir("20-clients");
+    let dir = common::temp_dir("openark-full-parity", "20-clients");
     let save_dir = dir.join("save");
     std::fs::create_dir_all(&save_dir).unwrap();
     // Fresh empty world fixture (no stock assets needed headless).

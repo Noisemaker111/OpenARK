@@ -4,25 +4,11 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+mod common;
 use ark_server::wire_audit::{audit_save_file, audit_world_wire_contracts};
 use ark_world::World;
 use ark_world::store::ObjectKind;
-
-fn set_f32(w: &mut World, id: ark_world::store::ObjectId, name: &str, v: f32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("FloatProperty");
-    w.objects_mut().set_property(
-        id,
-        ue_archive::tagged::Property {
-            name: n,
-            ty,
-            size: 4,
-            index: 0,
-            tag: ue_archive::tagged::Tag::None,
-            value: v.to_le_bytes().to_vec(),
-        },
-    );
-}
+use common::set_f32;
 
 fn set_obj_ref_index(w: &mut World, id: ark_world::store::ObjectId, name: &str, target_index: i32) {
     let n = w.names_mut().intern(name);

@@ -28,6 +28,7 @@
 //! tagged properties changed during flush/re-parse, and structure/dino/item
 //! classes that hydration's classifiers match but no dispatcher hydrated.
 
+mod common;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -754,35 +755,7 @@ fn render_diff(s: &mut String, label: &str, d: &Diff) {
 // Synthetic multi-base fixture (default, hermetic)
 // ---------------------------------------------------------------------------
 
-fn set_i32(w: &mut World, id: ObjectId, name: &str, v: i32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("IntProperty");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
-fn set_u32(w: &mut World, id: ObjectId, name: &str, v: u32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("UInt32Property");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
-fn set_u64(w: &mut World, id: ObjectId, name: &str, v: u64) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("UInt64Property");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 8, index: 0, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
-fn set_f32(w: &mut World, id: ObjectId, name: &str, v: f32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("FloatProperty");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size: 4, index: 0, tag: ue_archive::tagged::Tag::None, value: v.to_le_bytes().to_vec() });
-}
-fn set_str(w: &mut World, id: ObjectId, name: &str, v: &str) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("StrProperty");
-    let mut wr = ue_archive::Writer::default();
-    wr.string(&ue_archive::ArkStr::new(v));
-    let bytes = wr.into_vec();
-    let size = i32::try_from(bytes.len()).unwrap_or(0);
-    w.objects_mut().set_property(id, ue_archive::tagged::Property { name: n, ty, size, index: 0, tag: ue_archive::tagged::Tag::None, value: bytes });
-}
+use common::{set_f32, set_i32, set_str, set_u32, set_u64};
 fn set_obj_ref(w: &mut World, id: ObjectId, name: &str, target: ObjectId) {
     let n = w.names_mut().intern(name);
     let ty = w.names_mut().intern("ObjectProperty");

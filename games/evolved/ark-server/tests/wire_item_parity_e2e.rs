@@ -22,43 +22,8 @@ use ark_world::store::ObjectId;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-// --- fixture property setters (same tagged-property shapes as live_world_sync_e2e) ---
-fn set_u32(w: &mut World, id: ObjectId, name: &str, v: u32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("UInt32Property");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property {
-        name: n,
-        ty,
-        size: 4,
-        index: 0,
-        tag: ue_archive::tagged::Tag::None,
-        value: v.to_le_bytes().to_vec(),
-    });
-}
-fn set_f32(w: &mut World, id: ObjectId, name: &str, v: f32) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("FloatProperty");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property {
-        name: n,
-        ty,
-        size: 4,
-        index: 0,
-        tag: ue_archive::tagged::Tag::None,
-        value: v.to_le_bytes().to_vec(),
-    });
-}
-fn set_bool(w: &mut World, id: ObjectId, name: &str, v: bool) {
-    let n = w.names_mut().intern(name);
-    let ty = w.names_mut().intern("BoolProperty");
-    w.objects_mut().set_property(id, ue_archive::tagged::Property {
-        name: n,
-        ty,
-        size: 0,
-        index: 0,
-        tag: ue_archive::tagged::Tag::Bool(u8::from(v)),
-        value: Vec::new(),
-    });
-}
+mod common;
+use common::{set_bool, set_f32, set_u32};
 fn set_indexed_u16(w: &mut World, id: ObjectId, name: &str, index: i32, v: u16) {
     let n = w.names_mut().intern(name);
     let ty = w.names_mut().intern("UInt16Property");

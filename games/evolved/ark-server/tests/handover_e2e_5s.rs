@@ -44,9 +44,9 @@ use ark_server_net::replayout::{ClassNetCache, PropValue, RepLayout};
 use ark_server_net::stock_layouts::SHOOTER_PLAYER_CONTROLLER;
 use ark_world::World;
 use ark_world::store::ObjectId;
+mod common;
 use std::net::{SocketAddr, TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use ue_archive::tagged::{Property as TaggedProp, Tag as TaggedTag};
 
@@ -58,19 +58,6 @@ const FIXTURE_AT: [f32; 3] = [-113_926.9, 234_912.8, -14_341.5];
 const JOIN_PASSWORD: &str = "testpw";
 const ADMIN_PASSWORD: &str = "adminpw";
 const HATCHET: &str = "PrimalItem_WeaponStoneHatchet_C";
-
-static TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
-
-fn temp_dir(tag: &str) -> PathBuf {
-    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "openark-handover-5s-{tag}-{}-{n}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("create temp dir");
-    dir
-}
 
 /// Binds an ephemeral UDP port and keeps the socket held so no other
 /// parallel test process can claim the port in the window between
@@ -594,7 +581,7 @@ fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
 #[test]
 fn headless_wire_handover_zero_loss() {
     let wall = Instant::now();
-    let dir = temp_dir("e2e-5s");
+    let dir = common::temp_dir("openark-handover-5s", "e2e-5s");
     let save_a = dir.join("save-a");
     let save_b = dir.join("save-b");
     let state_a = dir.join("state-a");

@@ -23,72 +23,16 @@ use ark_server::physics_bridge::PhysicsWorld;
 use ark_server_net::netguid::NetworkGuid;
 use ark_world::World;
 use ark_world::store::ObjectId;
-use ue_archive::tagged::{Property, Tag};
+use ue_archive::tagged::Tag;
+
+mod common;
+use common::{set_bool, set_f32, set_i32, set_str, set_u32, set_u64};
 
 const STEAM_ID: u64 = 76561198000016101;
 const PLAYER_DATA_ID: u64 = 424_242_424;
 
-fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("openark_player_parity_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 fn set_prop(world: &mut World, id: ObjectId, name: &str, ty: &str, index: i32, value: Vec<u8>) {
-    let n = world.names_mut().intern(name);
-    let t = world.names_mut().intern(ty);
-    let size = value.len() as i32;
-    world.objects_mut().set_property(
-        id,
-        Property {
-            name: n,
-            ty: t,
-            size,
-            index,
-            tag: Tag::None,
-            value,
-        },
-    );
-}
-
-fn set_f32(world: &mut World, id: ObjectId, name: &str, value: f32) {
-    set_prop(world, id, name, "FloatProperty", 0, value.to_le_bytes().to_vec());
-}
-
-fn set_i32(world: &mut World, id: ObjectId, name: &str, value: i32) {
-    set_prop(world, id, name, "IntProperty", 0, value.to_le_bytes().to_vec());
-}
-
-fn set_u32(world: &mut World, id: ObjectId, name: &str, value: u32) {
-    set_prop(world, id, name, "UInt32Property", 0, value.to_le_bytes().to_vec());
-}
-
-fn set_u64(world: &mut World, id: ObjectId, name: &str, value: u64) {
-    set_prop(world, id, name, "UInt64Property", 0, value.to_le_bytes().to_vec());
-}
-
-fn set_str(world: &mut World, id: ObjectId, name: &str, value: &str) {
-    let mut wr = ue_archive::Writer::default();
-    wr.string(&ue_archive::ArkStr::new(value));
-    set_prop(world, id, name, "StrProperty", 0, wr.into_vec());
-}
-
-fn set_bool(world: &mut World, id: ObjectId, name: &str, value: bool) {
-    let n = world.names_mut().intern(name);
-    let t = world.names_mut().intern("BoolProperty");
-    world.objects_mut().set_property(
-        id,
-        Property {
-            name: n,
-            ty: t,
-            size: 0,
-            index: 0,
-            tag: Tag::Bool(u8::from(value)),
-            value: Vec::new(),
-        },
-    );
+    common::set_prop(world, id, name, ty, index, Tag::None, value);
 }
 
 fn set_obj_ref_index(world: &mut World, id: ObjectId, name: &str, target: ObjectId) {
@@ -416,7 +360,7 @@ fn restored_player_identity_status_insulation_engrams_weapon_and_items() {
 
 #[test]
 fn tribe_file_hydrates_all_members_names_and_ids() {
-    let dir = temp_dir("tribe_members");
+    let dir = common::temp_dir("openark_player_parity", "tribe_members");
     let tribe_id: i32 = 1_000_050_777;
     let mut tribe = ArkTribe::new_minimal(tribe_id, "ParityTribe", 111, "Human", "TheIsland");
     let root = tribe.container.root_mut().expect("tribe root");

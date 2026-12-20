@@ -21,30 +21,9 @@ use ark_server_net::replayout::{PropValue, RepLayout};
 use ark_server_net::server::DedicatedNetServer;
 use ark_world::store::ObjectId;
 use ark_world::World;
-use ue_archive::tagged::{Property, Tag};
-
-fn set_prop(
-    world: &mut World,
-    id: ObjectId,
-    name: &str,
-    type_name: &str,
-    index: i32,
-    tag: Tag,
-    value: Vec<u8>,
-) {
-    let prop_name = world.names_mut().intern(name);
-    let ty = world.names_mut().intern(type_name);
-    let size = i32::try_from(value.len()).expect("property value fits i32");
-    let ok = world.objects_mut().set_property(
-        id,
-        Property { name: prop_name, ty, size, index, tag, value },
-    );
-    assert!(ok, "set_property failed for {name}");
-}
-
-fn set_bool(world: &mut World, id: ObjectId, name: &str, value: bool) {
-    set_prop(world, id, name, "BoolProperty", 0, Tag::Bool(u8::from(value)), Vec::new());
-}
+mod common;
+use common::{set_bool, set_byte, set_f32, set_i32, set_prop, set_str, set_u32};
+use ue_archive::tagged::Tag;
 
 fn set_i8(world: &mut World, id: ObjectId, name: &str, value: i8) {
     set_prop(world, id, name, "Int8Property", 0, Tag::None, vec![value as u8]);
@@ -66,32 +45,9 @@ fn set_f64(world: &mut World, id: ObjectId, name: &str, value: f64) {
     set_prop(world, id, name, "DoubleProperty", 0, Tag::None, value.to_le_bytes().to_vec());
 }
 
-fn set_i32(world: &mut World, id: ObjectId, name: &str, value: i32) {
-    set_prop(world, id, name, "IntProperty", 0, Tag::None, value.to_le_bytes().to_vec());
-}
-
-fn set_u32(world: &mut World, id: ObjectId, name: &str, value: u32) {
-    set_prop(world, id, name, "UInt32Property", 0, Tag::None, value.to_le_bytes().to_vec());
-}
-
-fn set_f32(world: &mut World, id: ObjectId, name: &str, value: f32) {
-    set_prop(world, id, name, "FloatProperty", 0, Tag::None, value.to_le_bytes().to_vec());
-}
-
-fn set_byte(world: &mut World, id: ObjectId, name: &str, value: u8) {
-    set_prop(world, id, name, "ByteProperty", 0, Tag::None, vec![value]);
-}
-
 fn set_enum_byte(world: &mut World, id: ObjectId, name: &str, enum_name: &str, value: u8) {
     let enum_ref = world.names_mut().intern(enum_name);
     set_prop(world, id, name, "ByteProperty", 0, Tag::Byte(enum_ref), vec![value]);
-}
-
-fn set_str(world: &mut World, id: ObjectId, name: &str, value: &str) {
-    let mut w = ue_archive::Writer::default();
-    w.string(&ue_archive::ArkStr::new(value));
-    let bytes = w.into_vec();
-    set_prop(world, id, name, "StrProperty", 0, Tag::None, bytes);
 }
 
 fn set_object(world: &mut World, id: ObjectId, name: &str, target: ObjectId) {
