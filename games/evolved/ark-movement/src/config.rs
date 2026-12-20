@@ -135,6 +135,8 @@ pub struct MovementConfig {
     pub default_water_movement_mode: MovementMode,
     /// `APrimalCharacter::UnSubmergedWaterMovementMode`.
     pub unsubmerged_water_movement_mode: MovementMode,
+    /// `APrimalCharacter::SubmergedWaterMovementMode`.
+    pub submerged_water_movement_mode: MovementMode,
     /// Result of the owner's active buff overrides to water jump velocity.
     pub override_water_jump_velocity: Option<f32>,
 
@@ -168,6 +170,8 @@ pub struct MovementConfig {
     pub prevent_water_hop_correction_vel_change: bool,
     /// Character submerged depth threshold used by water-hopping plane (`Swim`, `0x1424c4210`, default `0.5`).
     pub water_submerged_depth_threshold: f32,
+    /// `APrimalCharacter::ProneWaterSubmergedDepthThreshold` (0x1404d8dc9..0x1404d8e5e).
+    pub prone_water_submerged_depth_threshold: f32,
     /// `bEnableSwimmingOutsideOfWater` (`+0x244 bit 19`, default `false`).
     pub enable_swimming_outside_of_water: bool,
     /// `bCanSlide` (`0x1424b2700`, default `true`).
@@ -288,6 +292,7 @@ impl Default for MovementConfig {
             default_land_movement_mode: MovementMode::Walking,
             default_water_movement_mode: MovementMode::Swimming,
             unsubmerged_water_movement_mode: MovementMode::Falling,
+            submerged_water_movement_mode: MovementMode::Swimming,
             override_water_jump_velocity: None,
             maintain_horizontal_ground_velocity: true,
             can_walk_off_ledges: true,
@@ -304,6 +309,7 @@ impl Default for MovementConfig {
             prevent_water_hopping_plane_offset: 0.0,
             prevent_water_hop_correction_vel_change: false,
             water_submerged_depth_threshold: 0.5,
+            prone_water_submerged_depth_threshold: 0.3,
             enable_swimming_outside_of_water: false,
             can_slide: true,
             prevent_sliding_while_falling: false,

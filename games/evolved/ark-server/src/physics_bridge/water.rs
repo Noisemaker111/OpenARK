@@ -120,6 +120,7 @@ impl WaterVolumes {
                         dynamic_water_volume: flag("bDynamicWaterVolume"),
                         passthrough_immersion_depth: flag("bPassthroughImmersionDepth"),
                         physics_on_contact: flag("bPhysicsOnContact"),
+                        prevent_water_submersion: flag("bPreventWaterSubmersion"),
                         sphere,
                     };
                     boxes.push((bounds, info));
