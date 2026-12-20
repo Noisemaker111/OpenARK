@@ -8,9 +8,10 @@ import {presenceLine} from "./play/instances.ts";
 import {main as rustLoop,readState,removeState,saveFingerprint,serverBinPath,type LoopState} from "./rust-loop.ts";
 import {withRecordingSlot} from "./net.ts";
 import {openedStructure,requireStack,transferRoute,transferStack,visitContainer,type Stack} from "./net-transfer.ts";
+import {sha256File} from "./kit/fs.ts";
 
 const root=resolve(import.meta.dir,"..");
-const sha=(path:string)=>new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
+const sha=sha256File;
 const json=(file:string)=>JSON.parse(readFileSync(file,"utf8"));
 const local=(port:number)=>"127.0.0.1:"+port;
 const companion=join(root,"target/fast/examples/survivor_return.exe");

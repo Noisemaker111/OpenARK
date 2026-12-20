@@ -34,8 +34,8 @@
 // --full also stages into the full Steam install (Jon's playable copy: explicit opt-in).
 // Never launches or closes ShooterGame.exe.
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, watch, writeFileSync, openSync, readSync, closeSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
+import { sha256Buffer, sha256File } from "./kit/fs.ts";
 import { versionCode, versionLabel } from "./release-version.ts";
 import {
   defaultRigHome,
@@ -167,7 +167,7 @@ function sh(cmd: string[], cwd = root): { code: number; out: string } {
   return { code: p.exitCode ?? 1, out: (p.stdout.toString() + p.stderr.toString()).trim() };
 }
 
-const sha256 = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+const sha256 = sha256File;
 
 function tinyWin64(explicit?: string): string {
   let dir = explicit;
@@ -253,7 +253,7 @@ export function clearStaleProbe(pdir: string, code: number): boolean {
 /** Record any file dev writes under Win64 (d3d11.dll, ark_symbols.bin, ark-payload/payload-vN.*) so Join's integrity check accepts it. */
 export function recordInReceipt(win64: string, fileName: string, bytes: Buffer): string {
   const root = resolve(win64, "..", "..", "..");
-  const hash = createHash("sha256").update(bytes).digest("hex");
+  const hash = sha256Buffer(bytes);
   for (const name of [".ark-patcher-stream.json", ".ark-patcher-state.json"]) {
     const file = join(root, name);
     if (!existsSync(file)) continue;
@@ -531,7 +531,7 @@ async function clientLeg(f: Flags): Promise<Row[]> {
       let loaderSha12: string | undefined;
       if (has("--loader")) {
         const loaderBytes = readFileSync(loaderFile);
-        loaderSha12 = createHash("sha256").update(loaderBytes).digest("hex").slice(0, 12);
+        loaderSha12 = sha256Buffer(loaderBytes).slice(0, 12);
         writeAtomic(join(t, "d3d11.dll"), loaderBytes);
         say(`  d3d11.dll replaced in ${t}; ${recordLoaderInReceipt(t, loaderBytes)}`);
       } else if (rigSlot) {
@@ -540,7 +540,7 @@ async function clientLeg(f: Flags): Promise<Row[]> {
       writeAtomic(join(pdir, TRIGGER), `${plan.code}\n`);
       if (!plan.live.includes(t)) clearStaleProbe(pdir, plan.code);
       if (rigSlot && loaderSha12) {
-        const symSha12 = createHash("sha256").update(symBytes).digest("hex").slice(0, 12);
+        const symSha12 = sha256Buffer(symBytes).slice(0, 12);
         const verLabel = versionLabel(plan.code);
         stampVerifiedLeaseBuild(rigSlot, {
           buildId: `${verLabel}-${loaderSha12}-${sha12}`,
