@@ -173,7 +173,10 @@ function payload(a:Record<string,unknown>|undefined) {
   if (!a) return "";
   const parts=[a.NewLoc?"loc "+v3(a.NewLoc):"",a.NewVel?"vel "+v3(a.NewVel):"",
     a.ServerMovementMode!==undefined?"mode "+modeName(a.ServerMovementMode as number):"",
-    a.NewBase && a.NewBase!=="guid:0"?"base "+a.NewBase:""];
+    a.NewBase && a.NewBase!=="guid:0"?"base "+a.NewBase:"",
+    a.NewBaseBoneName && a.NewBaseBoneName!=="None"?"bone "+a.NewBaseBoneName:"",
+    a.bHasBase!==undefined?"hasBase "+a.bHasBase:"",
+    a.bBaseRelativePosition!==undefined?"relative "+a.bBaseRelativePosition:""];
   return parts.filter(Boolean).join(" ");
 }
 // Movement replies keyed by client timestamp, payload included.
@@ -211,17 +214,26 @@ function at(args:string[]) {
   console.log(`${c.id} around ${stamp} s (+/-${window}) from scan ${scanned.dir}`);
   console.log("ts        client sample                        | stock reply                     | Rust reply                      | Rust pass");
   let shown=0;
-  for (const r of m.requests) for (const s of r.samples) {
-    const t=s[0] as number, loc=s[9] as number[]|null;
-    if (!loc || Math.abs(t-stamp)>window) continue;
+  const show=(t:number,sample:string,loc:number[]|null)=>{
+    if (Math.abs(t-stamp)>window) return;
     shown++;
     const p=passes.get(t);
     const fromClient=p?.location && loc ? Math.hypot(p.location[0]-loc[0],p.location[1]-loc[1]).toFixed(1)+"xy "+(p.location[2]-loc[2]).toFixed(1)+"z":"-";
     const fmtReply=(x?:{name:string;text:string}[])=>(x?.map(y=>y.name+(y.text?" "+y.text:"")).join("; ")||"none");
     console.log((diffs.has(t)?"* ":"  ")+t.toFixed(4).padEnd(8),
-      `${modeName(s[8] as number).padEnd(5)} ${v3(loc)} base ${s[7]}`.padEnd(36),"|",
+      sample.padEnd(36),"|",
       fmtReply(stock.get(t)).padEnd(31),"|",fmtReply(rust.get(t)).padEnd(31),"|",
       p?`${modeName(p.mode)} ${v3(p.location)} vel ${v3(p.velocity)} off ${fromClient} err2 ${p.positionCheck?.errorSquared?.toFixed(1)??"-"}${p.penetrating?" penetrating":""}${p.water===undefined?"":p.water?` water ${p.water.depth.toFixed(3)}`:" dry"}${p.events?.length?" | "+p.events.join(", "):""}`:"-");
+  };
+  for (const r of m.requests) {
+    if (r.rotation) {
+      const [t,roll,view]=r.rotation;
+      show(t,`rotation view ${view} roll ${roll}`,null);
+    }
+    for (const s of r.samples) {
+      const loc=s[9] as number[]|null;
+      if (loc) show(s[0] as number,`${modeName(s[8] as number).padEnd(5)} ${v3(loc)} base ${s[7]}`,loc);
+    }
   }
   if (!shown) console.log("No client samples in that window.");
   console.log("* = differing reply. off = Rust position minus client position. Stock replies carry the stock server's position.");
