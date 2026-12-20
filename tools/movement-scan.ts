@@ -22,7 +22,7 @@ export const movesUsage=[
 ].join("\n");
 
 type Diff={timestamp:number;line?:number;mode?:number;expected:string[];actual:string[]};
-type PendingReply={name:string;timestamp:number};
+type PendingReply={name:string;timestamp:number;base?:string|null;bone?:number;hasBase?:boolean;relative?:boolean};
 type Pass={location?:number[];velocity?:number[];mode?:number;penetrating?:boolean;events?:string[];water?:{surface:number;depth:number}|null;
   structureContacts?:string[];positionCheck?:{timestamp:number;errorSquared:number}|null;
   pending?:PendingReply|null;remaining?:PendingReply|null;replicate?:boolean;ready?:boolean;queuedBits?:number;enqueued?:number};
@@ -31,7 +31,7 @@ type Movement={replyDifferences:Diff[];inputDifferences:unknown[];expectedReplie
   rust:{replies:unknown[];passes:Pass[]};status:string;adapter?:string};
 export type Episode={from:number;to:number;count:number;kinds:Record<string,number>;modes:Record<string,number>};
 type CaseScan={id:string;report?:string;decoded?:string;different?:number;inputDifferences?:number;
-  stock?:number;rust?:number;episodes?:Episode[];error?:string;ms?:number};
+  baseDifferences?:Record<string,number>;baseDifferenceAt?:number[];stock?:number;rust?:number;episodes?:Episode[];error?:string;ms?:number};
 
 const modeNames=["none","walk","fall","swim","fly","custom","navwalk"];
 export const modeName=(m:number|undefined)=>m===undefined?"?":m===-1?"rotation":modeNames[m]??"mode "+m;
@@ -128,8 +128,12 @@ async function scan(ids:string[]) {
           job.verify();
           const m:Movement=JSON.parse(readFileSync(report,"utf8"));
           if (m.adapter && m.adapter!==adapter) throw Error("Replay used a different build");
+          const bases=baseDifferences(readFileSync(job.recording.file,"utf8").split("\n"),
+            readFileSync(join(dirname(report),"rust.txt"),"utf8").split("\n"),passByStamp(m));
+          const baseCounts:Record<string,number>={};
+          for (const d of bases) baseCounts[d.field]=(baseCounts[d.field]??0)+1;
           results.set(job.id,{id:job.id,report,decoded:job.recording.file,different:m.replyDifferences.length,
-            inputDifferences:m.inputDifferences.length,stock:m.expectedReplies.length,rust:m.rust.replies.length,
+            inputDifferences:m.inputDifferences.length,baseDifferences:baseCounts,baseDifferenceAt:[...new Set(bases.map(d=>d.timestamp))],stock:m.expectedReplies.length,rust:m.rust.replies.length,
             episodes:episodes(m.replyDifferences),ms:performance.now()-t});
         } catch(e) {results.set(job.id,{id:job.id,report,error:String(e)});}
       }
@@ -152,7 +156,8 @@ async function scan(ids:string[]) {
     console.log(c.id.padEnd(width),String(c.different).padStart(4),"differ",
       `| saved score ${score.get(c.id)??"none"}${change(c.different!,score.get(c.id))}`,
       `| last scan ${before??"none"}${change(c.different!,before)}`,
-      c.inputDifferences?`| ${c.inputDifferences} INPUTS DIFFER`:"");
+      c.inputDifferences?`| ${c.inputDifferences} INPUTS DIFFER`:"",
+      Object.keys(c.baseDifferences??{}).length?"| base fields differ: "+Object.entries(c.baseDifferences!).map(([k,n])=>`${k} x${n}`).join(", ")+` (first at ${c.baseDifferenceAt?.[0]?.toFixed(4)})`:"");
   }
   const scoreTotal=ids.every(id=>score.has(id))?ids.reduce((n,id)=>n+score.get(id)!,0):undefined;
   console.log(`Total ${complete?total:"incomplete"} differing reply timestamps | saved score ${scoreTotal??"n/a"} | goal 0`);
@@ -197,6 +202,80 @@ export function replyRows(lines:string[], prefix=""):Map<number,{name:string;tex
   return map;
 }
 
+// A `ref:<guid>=<hex>` export: the outer GUID, then the length-prefixed names of the path.
+export function parseExport(hex:string) {
+  const b=Buffer.from(hex,"hex"), names:string[]=[];
+  for (let i=4; i+4<=b.length;) {
+    const n=b.readInt32LE(i);
+    const s=n>1 && i+4+n<=b.length && b[i+3+n]===0 ? b.subarray(i+4,i+3+n) : undefined;
+    if (s && s.every(c=>c>=0x20 && c<0x7f)) {names.push(s.toString("latin1"));i+=4+n;}
+    else i++;
+  }
+  return {outer:b.length>=4?b.readUInt32LE(0):0,names};
+}
+
+// Stock base GUID -> `<class>.<component>@[x,y,z]` for a subobject of a spawned actor
+// (the actor's replicated spawn location), or the trailing path for a map component.
+export function stockBaseNames(lines:string[]) {
+  const exports=new Map<number,{outer:number;names:string[]}>();
+  const actors=new Map<number,{name:string;loc:string}>();
+  for (const line of lines) {
+    if (line.includes("ref:")) for (const m of line.matchAll(/ref:(\d+)=([0-9a-f]+)/g)) exports.set(Number(m[1]),parseExport(m[2]));
+    if (line.includes('"kind":"spawn"')) {
+      const e=JSON.parse(line), loc=/loc=(\[[^\]]+\])/.exec(e.detail??"");
+      if (loc) actors.set(e.guid,{name:e.class,loc:loc[1]});
+    }
+  }
+  return (ref:unknown)=>{
+    const guid=Number(/^guid:(\d+)$/.exec(String(ref))?.[1]);
+    const e=exports.get(guid), actor=e && actors.get(e.outer);
+    if (actor && e.names.length===1) return `${actor.name}.${e.names[0]}@${actor.loc}`;
+    return e?.names.length ? e.names.slice(-2).join(".") : undefined;
+  };
+}
+
+type BaseDiff={timestamp:number;field:string;stock:unknown;rust:unknown};
+const sameBase=(stock:string|undefined,rust:string|null|undefined)=>{
+  const at=(x:string)=>{const i=x.indexOf("@");return i<0?[x,undefined] as const:[x.slice(0,i),JSON.parse(x.slice(i+1)) as number[]] as const;};
+  if (!stock || !rust) return (stock??null)===(rust??null);
+  const [a,la]=at(stock), [b,lb]=at(rust);
+  // Stock spawn locations are FVector_NetQuantize10: one decimal.
+  return a===b && !!la && !!lb && la.every((v,i)=>Math.abs(v-lb[i])<=0.051);
+};
+
+/** Base fields of position corrections both servers sent for the same client timestamp. */
+export function baseDifferences(stockLines:string[],rustLines:string[],passes:Map<number,Pass>):BaseDiff[] {
+  const rows=(lines:string[],prefix:string)=>{
+    const map=new Map<number,{name:string;args:Record<string,unknown>}[]>();
+    for (const raw of lines) {
+      if (!raw.startsWith(prefix) || !raw.includes("\"S2C\"") || !/"name":"Client\w*Adjust\w*Position"/.test(raw)) continue;
+      const e:Row=JSON.parse(raw.slice(prefix.length));
+      const t=Math.fround(Number(e.args?.TimeStamp));
+      map.set(t,[...map.get(t)??[],{name:e.name!,args:e.args??{}}]);
+    }
+    return map;
+  };
+  const stock=rows(stockLines,""), rust=rows(rustLines,"event ");
+  const name=stockBaseNames(stockLines);
+  const out:BaseDiff[]=[];
+  for (const [timestamp,list] of stock) {
+    const s=list.at(-1)!, r=rust.get(timestamp)?.at(-1);
+    if (!r || r.name!==s.name) continue;
+    const push=(field:string,a:unknown,b:unknown)=>out.push({timestamp,field,stock:a,rust:b});
+    if (s.args.bHasBase!==r.args.bHasBase) push("hasBase",s.args.bHasBase,r.args.bHasBase);
+    if (s.args.bBaseRelativePosition!==r.args.bBaseRelativePosition) push("relative",s.args.bBaseRelativePosition,r.args.bBaseRelativePosition);
+    const nul=(x:unknown)=>!x || x==="guid:0";
+    if (nul(s.args.NewBase)!==nul(r.args.NewBase)) push("wire base null",s.args.NewBase,r.args.NewBase);
+    const pending=passes.get(timestamp)?.pending;
+    const rustName=pending?.timestamp===timestamp ? pending.base : undefined;
+    const stockName=nul(s.args.NewBase) ? undefined : name(s.args.NewBase);
+    if (!sameBase(stockName,rustName))
+      push(rustName?.startsWith("map:") && stockName && !stockName.includes("@") ? "map component (no path in physnav cache)" : "base component",
+        stockName??null,rustName??null);
+  }
+  return out;
+}
+
 function at(args:string[]) {
   const i=args.indexOf("--at"), w=args.indexOf("--window");
   const stamp=Number(args[i+1]), window=w>=0?Number(args[w+1]):0.15;
@@ -211,8 +290,11 @@ function at(args:string[]) {
   const m:Movement=JSON.parse(readFileSync(c.report,"utf8"));
   const passes=passByStamp(m);
   const diffs=new Map(m.replyDifferences.map(d=>[d.timestamp,d]));
-  const stock=replyRows(readFileSync(c.decoded,"utf8").split("\n"));
-  const rust=replyRows(readFileSync(join(dirname(c.report),"rust.txt"),"utf8").split("\n"),"event ");
+  const stockLines=readFileSync(c.decoded,"utf8").split("\n"), rustLines=readFileSync(join(dirname(c.report),"rust.txt"),"utf8").split("\n");
+  const stock=replyRows(stockLines);
+  const rust=replyRows(rustLines,"event ");
+  const baseDiffs=new Map<number,BaseDiff[]>();
+  for (const d of baseDifferences(stockLines,rustLines,passes)) baseDiffs.set(d.timestamp,[...baseDiffs.get(d.timestamp)??[],d]);
   console.log(`${c.id} around ${stamp} s (+/-${window}) from scan ${scanned.dir}`);
   console.log("ts        client sample                        | stock reply                     | Rust reply                      | Rust pass");
   let shown=0;
@@ -226,6 +308,7 @@ function at(args:string[]) {
       sample.padEnd(36),"|",
       fmtReply(stock.get(t)).padEnd(31),"|",fmtReply(rust.get(t)).padEnd(31),"|",
       p?`${modeName(p.mode)} ${v3(p.location)} vel ${v3(p.velocity)} off ${fromClient} err2 ${p.positionCheck?.errorSquared?.toFixed(1)??"-"}${p.penetrating?" penetrating":""}${p.water===undefined?"":p.water?` water ${p.water.depth.toFixed(3)}`:" dry"}${p.events?.length?" | "+p.events.join(", "):""}${p.structureContacts?.length?" | structures "+p.structureContacts.join(", "):""}`:"-");
+    for (const d of baseDiffs.get(t)??[]) console.log(`            base ${d.field}: stock ${JSON.stringify(d.stock)} | Rust ${JSON.stringify(d.rust)}`);
     if (diffs.has(t) && p?.enqueued !== undefined) {
       const reply=(value?:PendingReply|null)=>value?`${short(value.name)} @ ${value.timestamp.toFixed(4)}`:"none";
       console.log(`            Rust request ${ms} ms | pending ${reply(p.pending)} | replicate ${p.replicate} | ready ${p.ready} | queued bits ${p.queuedBits} | enqueued ${p.enqueued} | remaining ${reply(p.remaining)}`);
