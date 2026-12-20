@@ -12,6 +12,7 @@ use ark_handover::parity_probe::{
     ProbeConfig, StandInRouteWalker, StartRow, end_row_json, player_row_json,
 };
 use ark_movement::server_move::{ClientAdjustment, ReconcileOutcome};
+pub use movement_replies::client_adjustment_for_wire;
 use ark_native_diag::boot_diag::{
     PhaseStatus, SaveDiffEvent, Severity, TickSummaryEvent, UnhandledKind, VerdictStatus,
 };

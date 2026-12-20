@@ -102,7 +102,9 @@ pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
 
 fn pending(server: &BootedServer) -> String {
     use ark_movement::ClientAdjustment::*;
-    let (name, stamp) = match server.gameplay.players[&PLAYER].prediction.pending_adjustment {
+    let reply = server.gameplay.players[&PLAYER].prediction.pending_adjustment
+        .map(ark_server::runtime::client_adjustment_for_wire);
+    let (name, stamp) = match reply {
         None => return "null".into(),
         Some(AckGoodMove { timestamp }) => ("ClientAckGoodMove", timestamp),
         Some(VeryShortAdjustPosition { timestamp, .. }) => ("ClientVeryShortAdjustPosition", timestamp),

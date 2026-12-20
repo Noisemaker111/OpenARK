@@ -67,6 +67,19 @@ impl BootedServer {
     }
 }
 
+/// Stock SendClientAdjustment chooses the very-short RPC only when every
+/// component of the pending velocity compares equal to zero.
+pub fn client_adjustment_for_wire(reply: ClientAdjustment) -> ClientAdjustment {
+    match reply {
+        ClientAdjustment::AdjustPosition {
+            timestamp, new_loc, new_vel, new_base, base_is_relative, server_movement_mode, ..
+        } if new_vel.is_zero() => ClientAdjustment::VeryShortAdjustPosition {
+            timestamp, new_loc, new_base, base_is_relative, server_movement_mode,
+        },
+        _ => reply,
+    }
+}
+
 fn send(
     net: &mut NetworkRuntime,
     cid: u32,
@@ -76,7 +89,7 @@ fn send(
     server_movement_mode: u8,
 ) {
     use PropValue::{Bool, Byte, Float, Name, Object, Vector};
-    let result = match reply {
+    let result = match client_adjustment_for_wire(reply) {
         ClientAdjustment::AckGoodMove { timestamp } => {
             net.udp
                 .net
@@ -125,5 +138,32 @@ fn send(
     };
     if let Err(error) = result {
         eprintln!("movement reply for {cid} failed: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ark_movement::Vec3;
+
+    #[test]
+    fn stock_very_short_adjustment_requires_exactly_zero_velocity() {
+        let adjustment = |new_vel| ClientAdjustment::AdjustPosition {
+            timestamp: 1.0,
+            new_loc: Vec3::ZERO,
+            new_vel,
+            new_rotation: None,
+            new_base: Some(7),
+            base_is_relative: true,
+            server_movement_mode: 1,
+        };
+        assert!(matches!(
+            client_adjustment_for_wire(adjustment(Vec3::new(0.0, -0.0, 0.0))),
+            ClientAdjustment::VeryShortAdjustPosition { new_base: Some(7), base_is_relative: true, .. }
+        ));
+        for velocity in [Vec3::new(f32::MIN_POSITIVE, 0.0, 0.0), Vec3::new(0.0, 0.1, 0.0), Vec3::new(0.0, 0.0, -0.1)] {
+            let full_reply = adjustment(velocity);
+            assert_eq!(client_adjustment_for_wire(full_reply), full_reply);
+        }
     }
 }
