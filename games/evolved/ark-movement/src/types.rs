@@ -324,7 +324,10 @@ pub struct MovementInput {
 /// Observable gameplay events emitted during a movement tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MovementEvent {
-    Landed { impact_normal: Vec3, impact_velocity_z: f32 },
+    /// The hit `ProcessLanded` received, plus the vertical speed at impact.
+    Landed { hit: HitResult, impact_velocity_z: f32 },
+    /// A blocking sweep hit inside `PhysFalling` or `PhysSwimming`, tagged with the sweep that produced it.
+    SweepHit { stage: &'static str, hit: HitResult },
     WalkedOffLedge { old_floor_normal: Vec3, location: Vec3 },
     EnteredWater { surface_z: f32 },
     ExitedWater { surface_z: f32 },

@@ -22,7 +22,7 @@ export const movesUsage=[
 ].join("\n");
 
 type Diff={timestamp:number;line?:number;mode?:number;expected:string[];actual:string[]};
-type Pass={location?:number[];velocity?:number[];mode?:number;penetrating?:boolean;
+type Pass={location?:number[];velocity?:number[];mode?:number;penetrating?:boolean;events?:string[];water?:{surface:number;depth:number}|null;
   positionCheck?:{timestamp:number;errorSquared:number;overridden:boolean}|null};
 type Request={line:number;ms:number;name:string;samples:(number|number[]|null)[][];rotation?:number[]};
 type Movement={replyDifferences:Diff[];inputDifferences:unknown[];expectedReplies:unknown[];requests:Request[];
@@ -223,11 +223,11 @@ function at(args:string[]) {
     console.log((diffs.has(t)?"* ":"  ")+t.toFixed(4).padEnd(8),
       `${modeName(s[8] as number).padEnd(5)} ${v3(loc)} base ${s[7]}`.padEnd(36),"|",
       fmtReply(stock.get(t)).padEnd(31),"|",fmtReply(rust.get(t)).padEnd(31),"|",
-      p?`${modeName(p.mode)} ${v3(p.location)} vel ${v3(p.velocity)} off ${fromClient} err2 ${p.positionCheck?.errorSquared?.toFixed(1)??"-"}${p.positionCheck?.overridden?" FALLBACK":""}${p.penetrating?" penetrating":""}`:"-");
+      p?`${modeName(p.mode)} ${v3(p.location)} vel ${v3(p.velocity)} off ${fromClient} err2 ${p.positionCheck?.errorSquared?.toFixed(1)??"-"}${p.positionCheck?.overridden?" FALLBACK":""}${p.penetrating?" penetrating":""}${p.water===undefined?"":p.water?` water ${p.water.depth.toFixed(3)}`:" dry"}${p.events?.length?" | "+p.events.join(", "):""}`:"-");
   }
   if (!shown) console.log("No client samples in that window.");
   console.log("* = differing reply. off = Rust position minus client position. Stock replies carry the stock server's position.");
-  console.log(`Full Rust pass JSON (location, velocity, mode, position check) per tick: ${join(dirname(c.report),"rust.txt")} lines starting "pass ".`);
+  console.log(`Full Rust pass JSON (location, velocity, mode, position check) per tick (events = landed/water/ledge transitions of the last move): ${join(dirname(c.report),"rust.txt")} lines starting "pass ".`);
   return 0;
 }
 

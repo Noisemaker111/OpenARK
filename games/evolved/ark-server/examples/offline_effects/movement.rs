@@ -111,6 +111,29 @@ fn pending(server: &BootedServer) -> String {
     format!(r#"{{"name":"{name}","timestamp":{stamp}}}"#)
 }
 
+/// Mode transitions from the last simulated move of the pass, as short tags.
+fn events(list: &[ark_movement::MovementEvent]) -> String {
+    use ark_movement::MovementEvent::*;
+    let v = |v: ark_movement::Vec3| format!("[{:.3},{:.3},{:.3}]", v.x, v.y, v.z);
+    let describe = |h: &ark_movement::HitResult| format!(
+        "at {} impact {} n {} impact n {} t {:.4} {:?} base {:?}{}",
+        v(h.location), v(h.impact_point), v(h.normal), v(h.impact_normal), h.time, h.actor_kind, h.base_id,
+        if h.start_penetrating { " penetrating" } else { "" }
+    );
+    list.iter()
+        .map(|e| match e {
+            Landed { hit, impact_velocity_z } => format!(r#""landed vz {impact_velocity_z:.1} {}""#, describe(hit)),
+            SweepHit { stage, hit } => format!(r#""{stage} hit {}""#, describe(hit)),
+            WalkedOffLedge { location, .. } => format!(r#""off ledge {}""#, v(*location)),
+            EnteredWater { surface_z } => format!(r#""enter water {surface_z:.1}""#),
+            ExitedWater { surface_z } => format!(r#""exit water {surface_z:.1}""#),
+            JumpApexReached { .. } => r#""apex""#.into(),
+            BadFloorPenetrationDestroy { count, .. } => format!(r#""bad floor {count}""#),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 pub fn process(server: &mut BootedServer, fields: &mut Vec<&str>, time: u64, previous: &mut u64) -> Result<bool, String> {
     // A batch shares one world clock and one bandwidth tick. For captured
     // game frames even the last packet can precede the game thread sample.
@@ -165,8 +188,12 @@ pub fn process(server: &mut BootedServer, fields: &mut Vec<&str>, time: u64, pre
     let v = m.velocity;
     let l = m.location;
     println!(
-        r#"pass {{"ms":{pass},"positionCheck":{check},"pending":{adjustment},"replicate":{replicate},"queuedBits":{queued_bits},"ready":{ready},"enqueued":{enqueued},"remaining":{},"location":[{},{},{}],"velocity":[{},{},{}],"penetrating":{},"mode":{}}}"#,
-        pending(server),l.x,l.y,l.z,v.x,v.y,v.z,m.current_floor.hit_result.start_penetrating,m.movement_mode as u8
+        r#"pass {{"ms":{pass},"positionCheck":{check},"pending":{adjustment},"replicate":{replicate},"queuedBits":{queued_bits},"ready":{ready},"enqueued":{enqueued},"remaining":{},"location":[{},{},{}],"velocity":[{},{},{}],"penetrating":{},"mode":{},"events":[{}],"water":{}}}"#,
+        pending(server),l.x,l.y,l.z,v.x,v.y,v.z,m.current_floor.hit_result.start_penetrating,m.movement_mode as u8,
+        events(&m.events),
+        // Water volume under the capsule centre and the immersion depth IsSubmerged compares.
+        ark_movement::CollisionQuery::water_volume_at(&server.physics, l, m.capsule).map_or_else(|| "null".into(),
+            |w| format!(r#"{{"surface":{},"depth":{}}}"#, w.surface_z, m.immersion_depth(&server.physics)))
     );
     if fields[1] == "ServerSetRunning" {
         println!("running {}", player.is_running);

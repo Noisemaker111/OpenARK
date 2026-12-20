@@ -851,6 +851,9 @@ impl CharacterMovement {
                 }
             }
 
+            if hit.blocking_hit {
+                self.events.push(MovementEvent::SweepHit { stage: "move", hit });
+            }
             // Stock `PhysFalling` checks only `IsSwimming()` (`0x024c5cce`).
             if self.movement_mode == MovementMode::Swimming {
                 let used_time = time_tick * hit.time;
@@ -889,6 +892,9 @@ impl CharacterMovement {
                             &self.config,
                             world,
                         );
+                        if floor.blocking_hit {
+                            self.events.push(MovementEvent::SweepHit { stage: "edge floor", hit: floor.hit_result });
+                        }
                         if floor.is_walkable_floor()
                             && is_valid_landing_spot(
                                 self.location,
@@ -946,6 +952,9 @@ impl CharacterMovement {
                             world,
                         );
                         hit = slide_res.hit;
+                        if hit.blocking_hit {
+                            self.events.push(MovementEvent::SweepHit { stage: "slide", hit });
+                        }
 
                         if hit.is_valid_blocking_hit() {
                             if is_valid_landing_spot(self.location, &hit, self.capsule, &self.config, world) {
@@ -984,6 +993,9 @@ impl CharacterMovement {
                                     &mut self.events,
                                     world,
                                 );
+                                if res2.hit.blocking_hit {
+                                    self.events.push(MovementEvent::SweepHit { stage: "slide2", hit: res2.hit });
+                                }
                                 if res2.hit.is_valid_blocking_hit()
                                     && is_valid_landing_spot(
                                         self.location,
@@ -1025,7 +1037,7 @@ impl CharacterMovement {
         self.last_landed_time = self.world_time_secs;
         let impact_vel_z = self.velocity.z;
         self.events.push(MovementEvent::Landed {
-            impact_normal: hit.impact_normal,
+            hit: *hit,
             impact_velocity_z: impact_vel_z,
         });
 
@@ -1404,6 +1416,9 @@ impl CharacterMovement {
                 world,
             );
             let mut hit = move_res.hit;
+            if hit.blocking_hit {
+                self.events.push(MovementEvent::SweepHit { stage: "swim", hit });
+            }
 
             // ARK `bPreventExitingWater` / `bForcePreventExitingWater` (`0x1424c4210` lines 26000-26011):
             // revert the entire move back to `old_location` if post-move exits the water volume.
