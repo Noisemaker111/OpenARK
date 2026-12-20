@@ -186,6 +186,11 @@ fn survivor_ground_speed_uses_current_load_and_inherited_pawn_shape() {
     let mut server = boot_server("survivor-speed");
     let p = server.gameplay.players.get_mut(&CONN).unwrap();
     assert_eq!((p.movement.capsule.radius,p.movement.capsule.half_height), (45.0,86.0));
+    let cfg = &p.movement.config;
+    assert_eq!((cfg.max_step_height, cfg.jump_z_velocity), (70.0, 500.0));
+    assert!((cfg.walkable_floor_angle() - 50.0).abs() < 0.001);
+    assert_eq!((cfg.max_walk_speed_crouched, cfg.max_walk_speed_prone), (200.0, 75.0));
+    assert_eq!(cfg.backwards_max_speed_multiplier, 0.65);
     p.status.max_values[Stat::Weight.index()] = 240.0;
     p.status.current_values[Stat::Weight.index()] = 213.95003;
     p.status.current_values[Stat::SpeedMultiplier.index()] = 0.285;

@@ -2807,7 +2807,15 @@ impl GameplayWorld {
         });
 
         let move_cfg = MovementConfig {
+            // PlayerPawnTest.CharMoveComp and the survivor slope override.
+            // Keep the engine defaults for creatures and generic movement.
             max_walk_speed: SURVIVOR_WALK_SPEED,
+            max_walk_speed_crouched: 200.0,
+            max_walk_speed_prone: 75.0,
+            backwards_max_speed_multiplier: 0.65,
+            max_step_height: 70.0,
+            jump_z_velocity: 500.0,
+            walkable_floor_z: 0.64278764,
             ..MovementConfig::default()
         };
         let mut movement = CharacterMovement::new(
