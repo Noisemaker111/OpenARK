@@ -183,6 +183,11 @@ fn heightfield_surface_sits_under_recorded_survivor() {
     let world = ark_server::physics_bridge::load_replay_physics(&path).expect("load pinned cache");
     let scene = &world.scene;
     let pawn = QueryFilter::by_channel(CollisionChannel::PlayerPawn);
+    let shore = Vec3::new(67512.41, 252818.98, -14576.108);
+    let sweep = |delta| scene.sweep_capsule(shore,shore+delta,RADIUS,SEG_HALF,Quat::IDENTITY,&pawn);
+    let contact = sweep(Vec3::new(7.,12.,-4.)).expect("the swimmer reaches the sloping lake bed");
+    assert!(!contact.start_penetrating);
+    assert!(sweep(Vec3::new(0.,0.,10.)).is_none(), "the swimmer can leave the lake bed");
     assert!(scene.sweep_capsule(
         CENTER, CENTER + Vec3::new(20.0, 0.0, 0.0), RADIUS, SEG_HALF, Quat::IDENTITY, &pawn,
     ).is_none(), "spawn must be clear for the first step");

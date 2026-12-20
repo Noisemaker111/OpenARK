@@ -792,6 +792,14 @@ fn sweep_convex_ca<T: ConvexTarget>(
                 }
             }
             GjkResult::Separated { distance, point_b, normal } => {
+                // Conservative advancement's convergence tolerance is not
+                // penetration. At the start, the separating plane proves a
+                // tangent or outward sweep cannot hit this convex target,
+                // even if its clearance is smaller than eps. Keep stationary
+                // overlap queries and previously advanced contacts intact.
+                if iter == 0 && delta_len > 0.0 && -delta.dot(normal) <= 1e-8 {
+                    return None;
+                }
                 if distance <= eps {
                     let final_normal = if iter > 0 && distance < 1e-3 {
                         last_normal.unwrap_or(normal)

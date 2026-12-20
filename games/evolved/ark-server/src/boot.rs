@@ -793,6 +793,7 @@ impl BootedServer {
         // including physnav cache hits and restores without collision submaps.
         network.water_volumes =
             crate::physics_bridge::water::WaterVolumes::load(&mod_runtime.vfs, &launch.map_name);
+        physics.water = network.water_volumes.clone();
         network.swim_profiles = class_info_cache
             .into_iter()
             .filter_map(|(stem, info)| Some((stem, info.swim_profile?)))

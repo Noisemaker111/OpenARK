@@ -116,6 +116,20 @@ pub fn resolve_penetration<Q: CollisionQuery>(
     true
 }
 
+// UPrimitiveComponent::MoveComponentImpl (0x142641070) pulls the move time
+// back after ComponentSweepMulti. Leave the geometric contact intact for
+// floor and impact queries. The gap lets the next slide clear the same face.
+fn swept_destination(start: Vec3, delta: Vec3, hit: &mut HitResult) -> Vec3 {
+    let distance = delta.size();
+    if distance <= SMALL_NUMBER {
+        return start;
+    }
+    let inv = distance.recip();
+    let back = 0.1_f32.clamp(0.1 * inv, inv) + 0.001;
+    hit.time = (hit.time - back).clamp(0., 1.);
+    start + delta * hit.time
+}
+
 /// Mirrors `UMovementComponent::SafeMoveUpdatedComponent`: sweeps capsule from `*location`
 /// by `delta`; if initially penetrating, resolves penetration and retries once.
 #[allow(clippy::too_many_arguments)]
@@ -141,9 +155,9 @@ pub fn safe_move_updated_component<Q: CollisionQuery>(
             *location = end;
             SafeMoveResult { moved: true, hit: HitResult::default() }
         }
-        Some(hit) if !hit.start_penetrating => {
-            *location = hit.location;
-            SafeMoveResult { moved: hit.time > 0.0 || !delta.is_zero(), hit }
+        Some(mut hit) if !hit.start_penetrating => {
+            *location = swept_destination(start, delta, &mut hit);
+            SafeMoveResult { moved: *location != start, hit }
         }
         Some(pen_hit) => {
             let adj = get_penetration_adjustment(&pen_hit);
@@ -164,11 +178,11 @@ pub fn safe_move_updated_component<Q: CollisionQuery>(
                         *location = retry_end;
                         SafeMoveResult { moved: true, hit: HitResult::default() }
                     }
-                    Some(hit2) => {
+                    Some(mut hit2) => {
                         if !hit2.start_penetrating {
-                            *location = hit2.location;
+                            *location = swept_destination(retry_start, delta, &mut hit2);
                         }
-                        SafeMoveResult { moved: !hit2.start_penetrating, hit: hit2 }
+                        SafeMoveResult { moved: *location != retry_start, hit: hit2 }
                     }
                 }
             } else {
@@ -248,18 +262,23 @@ pub fn two_wall_adjust(
 ) {
     let in_delta = *delta;
 
-    // Base `UMovementComponent::TwoWallAdjust`:
+    // UMovementComponent::TwoWallAdjust (0x1425f12b0). Both projections
+    // consume only what remains after the first slide hit the second face.
     let hit_normal = hit.normal;
-    if old_hit_normal.dot(hit_normal) <= 0.0 {
+    let alignment = old_hit_normal.dot(hit_normal);
+    let remaining = 1.0 - hit.time;
+    if alignment <= 0.0 {
         // Acute corner (90 degrees or sharper): slide along crease = cross(hit_normal, old_hit_normal).
         let desired_dir = *delta;
         let new_dir = hit_normal.cross(old_hit_normal).safe_normal(SMALL_NUMBER);
-        *delta = new_dir * desired_dir.dot(new_dir);
+        *delta = new_dir * (desired_dir.dot(new_dir) * remaining);
     } else {
         // Obtuse corner: project onto new hit normal; stop if it reverses direction.
-        *delta = delta.plane_project(hit_normal);
+        *delta = delta.plane_project(hit_normal) * remaining;
         if delta.dot(in_delta) <= 0.0 {
             *delta = Vec3::ZERO;
+        } else if (alignment - 1.0).abs() < KINDA_SMALL_NUMBER {
+            *delta += hit_normal * 0.1;
         }
     }
 

@@ -323,7 +323,7 @@ impl GameplayWorld {
             }
         } else {
             p.is_running = running;
-            p.movement.config.max_walk_speed = p.effective_max_walk_speed();
+            p.refresh_movement_speed();
         }
     }
 }

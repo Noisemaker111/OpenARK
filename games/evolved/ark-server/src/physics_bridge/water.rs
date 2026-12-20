@@ -2,16 +2,26 @@
 //! submerged amphibious character independently of its AI habitat.
 
 use ark_mods_runtime::vfs::VirtualFs;
-use ark_package::item_cdo::{find_prop, prop_bool, prop_f32};
+use ark_movement::types::WaterVolumeInfo;
+use ark_package::item_cdo::{find_prop, prop_bool, prop_f32, prop_i32};
 use ark_package::props::{Props, Value};
 use ark_package::{Export, Package, PackageIndex};
 use ark_physics::math::{Aabb, Vec3};
 use ue_archive::Reader;
 
-#[derive(Default)]
-pub(crate) struct WaterVolumes(Vec<Aabb>);
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WaterVolumes(Vec<(Aabb, WaterVolumeInfo)>);
 
 impl WaterVolumes {
+    // A movement query asks which volume contains the capsule centre.
+    // IsSubmerged additionally applies its own immersion threshold.
+    pub(crate) fn at(&self, point: Vec3) -> Option<WaterVolumeInfo> {
+        self.0.iter()
+            .filter(|(bounds, _)| bounds.contains_point(point))
+            .map(|(_, info)| *info)
+            .max_by_key(|w| w.priority)
+    }
+
     pub(crate) fn load(vfs: &VirtualFs, map: &str) -> Self {
         let mut boxes = Vec::new();
         for prefix in super::map_content_prefixes(map) {
@@ -20,9 +30,20 @@ impl WaterVolumes {
             let Ok(pkg) = Package::read(&bytes) else { continue };
             for (i, actor) in pkg.exports.iter().enumerate() {
                 if pkg.class_of(actor) == "PhysicsVolume"
-                    && let Some(bounds) = water_box(&pkg, &bytes, i as PackageIndex + 1, actor)
+                    && let Some(props) = properties(&pkg, &bytes, actor)
+                    && let Some(bounds) = water_box(&pkg, &bytes, i as PackageIndex + 1, &props)
                 {
-                    boxes.push(bounds);
+                    let defaults = WaterVolumeInfo::default();
+                    let read = |field| find_prop(&pkg, &props, field)
+                        .and_then(prop_f32)
+                        .filter(|v| v.is_finite());
+                    let info = WaterVolumeInfo {
+                        surface_z: bounds.max.z,
+                        fluid_friction: read("FluidFriction").unwrap_or(defaults.fluid_friction),
+                        terminal_velocity: read("TerminalVelocity").unwrap_or(defaults.terminal_velocity),
+                        priority: find_prop(&pkg, &props, "Priority").and_then(prop_i32).unwrap_or(defaults.priority),
+                    };
+                    boxes.push((bounds, info));
                 }
             }
         }
@@ -36,7 +57,7 @@ impl WaterVolumes {
     pub(crate) fn submerged(&self, location: [f32; 3], profile: SwimProfile) -> bool {
         let point = Vec3::from_array(location);
         let bottom = point.z - profile.half_height;
-        self.0.iter().any(|b| {
+        self.0.iter().any(|(b, _)| {
             b.contains_point(point)
                 && bottom >= b.min.z
                 && ((b.max.z - bottom) / (2. * profile.half_height)).min(1.) > profile.threshold
@@ -95,12 +116,11 @@ fn structure<'a>(pkg: &Package, props: &'a Props, name: &str) -> Option<&'a Prop
     Some(fields)
 }
 
-fn water_box(pkg: &Package, bytes: &[u8], id: PackageIndex, actor: &Export) -> Option<Aabb> {
-    let props = properties(pkg, bytes, actor)?;
-    if !prop_bool(find_prop(pkg, &props, "bWaterVolume")?)? {
+fn water_box(pkg: &Package, bytes: &[u8], id: PackageIndex, props: &Props) -> Option<Aabb> {
+    if !prop_bool(find_prop(pkg, props, "bWaterVolume")?)? {
         return None;
     }
-    let brush_id = object(pkg, &props, "BrushComponent")?;
+    let brush_id = object(pkg, props, "BrushComponent")?;
     let brush = pkg.exports.get((brush_id - 1) as usize)?;
     if brush.outer != id || pkg.class_of(brush) != "BrushComponent" {
         return None;
@@ -197,8 +217,21 @@ mod tests {
     use ark_mods_runtime::vfs::{VfsLayer, VfsSource};
 
     #[test]
+    fn movement_reads_the_highest_priority_containing_volume() {
+        let deep = WaterVolumeInfo { priority: 2, surface_z: 60., fluid_friction: 0.95, ..Default::default() };
+        let shallow = WaterVolumeInfo { surface_z: 100., ..Default::default() };
+        let water = WaterVolumes(vec![
+            (Aabb::new(Vec3::ZERO, Vec3::splat(60.)), deep),
+            (Aabb::new(Vec3::ZERO, Vec3::splat(100.)), shallow),
+        ]);
+        assert_eq!(water.at(Vec3::splat(50.)).unwrap().fluid_friction, 0.95);
+        assert_eq!(water.at(Vec3::splat(80.)).unwrap().surface_z, 100.);
+        assert!(water.at(Vec3::splat(110.)).is_none());
+    }
+
+    #[test]
     fn immersion_requires_the_cooked_threshold_and_local_brush() {
-        let pool = WaterVolumes(vec![Aabb::new(Vec3::ZERO, Vec3::splat(100.))]);
+        let pool = WaterVolumes(vec![(Aabb::new(Vec3::ZERO, Vec3::splat(100.)), Default::default())]);
         let profile = SwimProfile {
             half_height: 10.,
             threshold: 0.75,
@@ -253,6 +286,13 @@ mod tests {
         let package = "/Game/Maps/TheIslandSubMaps/PersistentGameplaySublevel.umap";
         vfs.insert(package, VfsLayer::SeekFreeContent, VfsSource::Disk(path), size);
         let water = WaterVolumes::load(&vfs, "TheIsland");
+        let entry = Vec3::new(67154., 252500., -14509.);
+        let volume = water.at(entry).expect("the joined pawn entered the ocean here");
+        assert_eq!(volume.fluid_friction, 0.95);
+        let surface = volume.surface_z;
+        let threshold = surface - (2.0 * 0.8 - 1.0) * 86.0;
+        assert!((threshold - entry.z).abs() < 1., "surface {surface}");
+        assert!(water.at(Vec3::new(65086.9,250136.8,-14023.1)).is_none());
         let beaver = [71899.6, 258867., -14727.8];
         assert!(water.submerged(beaver, profile));
         assert!(water.submerged([72016.5, 259564.3, -14645.6], profile));
@@ -270,15 +310,15 @@ mod tests {
             find_prop(&pkg, &props, "bPhysicsOnContact").and_then(prop_bool),
             Some(true)
         );
-        let bounds = water_box(&pkg, &bytes, index as i32 + 1, actor).unwrap();
-        let pool = WaterVolumes(vec![bounds]);
+        let bounds = water_box(&pkg, &bytes, index as i32 + 1, &props).unwrap();
+        let pool = WaterVolumes(vec![(bounds, Default::default())]);
         assert!(pool.submerged(beaver, profile));
         assert!(pool.submerged([72016.5, 259564.3, -14645.6], profile));
         // The adjacent brush covers the far side of this edge.
         let adjacent = [bounds.max.x + 1., beaver[1], beaver[2]];
         assert!(!pool.submerged(adjacent, profile));
         assert!(water.submerged(adjacent, profile));
-        let east = water.0.iter().map(|b| b.max.x).reduce(f32::max).unwrap();
+        let east = water.0.iter().map(|(b, _)| b.max.x).reduce(f32::max).unwrap();
         assert!(!water.submerged([east + 1., beaver[1], beaver[2]], profile));
         assert!(!WaterVolumes::load(&vfs, "OtherMap").submerged(beaver, profile));
         vfs.insert(package, VfsLayer::BaseContent, VfsSource::Memory(Vec::new().into()), 0);

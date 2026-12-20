@@ -73,7 +73,7 @@ pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
     if let Some(path) = path {
         let path = std::path::Path::new(&path);
         if !path.is_dir() {
-            server.physics = ark_server::physics_bridge::load_replay_physics(path)?;
+            server.physics.attach_replay_physics(path)?;
         }
         let bodies = server.physics.scene.body_count();
         if bodies == 0 {

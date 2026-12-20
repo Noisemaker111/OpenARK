@@ -36,6 +36,7 @@ pub const DEFAULT_MAX_NAVMESH_TILES: usize = 1024;
 #[derive(Clone, Debug)]
 pub struct PhysicsWorld {
     pub scene: StaticScene,
+    pub(crate) water: water::WaterVolumes,
     pub navmesh: NavMesh,
     /// When the static scene has 0 bodies (e.g. `--no-physics-submaps` or synthetic test),
     /// provide an infinite flat ground plane at `fallback_floor_z` so `CharacterMovement`
@@ -57,11 +58,21 @@ impl Default for PhysicsWorld {
 }
 
 impl PhysicsWorld {
+    /// Persistent gameplay volumes are mounted separately from map collision
+    /// caches. Keep them when attaching a pinned scene to a restored world.
+    pub fn attach_replay_physics(&mut self, path: &Path) -> Result<(), String> {
+        let mut rebuilt = load_replay_physics(path)?;
+        rebuilt.water = std::mem::take(&mut self.water);
+        *self = rebuilt;
+        Ok(())
+    }
+
     pub fn empty_with_fallback_floor(floor_z: f32) -> Self {
         let scene = StaticSceneBuilder::new(GeometryStore::new()).build();
         let navmesh = NavMesh::new(7, DtNavMeshParams::default());
         Self {
             scene,
+            water: Default::default(),
             navmesh,
             fallback_floor_z: Some(floor_z),
             submaps_scanned: 0,
@@ -88,6 +99,7 @@ impl PhysicsWorld {
         let fallback_floor_z = (scene.body_count() == 0).then_some(0.0);
         Self {
             scene,
+            water: Default::default(),
             navmesh,
             fallback_floor_z,
             submaps_scanned,
@@ -439,8 +451,8 @@ impl CollisionQuery for PhysicsWorld {
         false
     }
 
-    fn water_volume_at(&self, _location: MoveVec3, _capsule: CapsuleShape) -> Option<WaterVolumeInfo> {
-        None
+    fn water_volume_at(&self, location: MoveVec3, _capsule: CapsuleShape) -> Option<WaterVolumeInfo> {
+        self.water.at(to_phys(location))
     }
 
     fn project_to_navmesh(&self, location: MoveVec3, max_up: f32, max_down: f32) -> Option<MoveVec3> {
@@ -948,6 +960,7 @@ fn decode_physnav(bytes: &[u8], retain_foliage: bool) -> Result<CachedPhysNav, S
     r.finish()?;
     let world = PhysicsWorld {
         scene,
+        water: Default::default(),
         navmesh,
         fallback_floor_z,
         submaps_scanned,

@@ -1094,13 +1094,14 @@ impl CharacterMovement {
         }
     }
 
-    /// Returns true if the character is sufficiently immersed (> 0.5) to enter swimming mode.
+    /// APrimalCharacter::IsSubmerged compares immersion strictly against
+    /// the pawn threshold. A survivor can wade with its centre underwater.
     #[inline]
     pub fn check_enter_water<Q: CollisionQuery>(&self, world: &Q) -> bool {
         if self.config.prevent_entering_water {
             return false;
         }
-        self.immersion_depth(world) > 0.5
+        self.immersion_depth(world) > self.config.water_submerged_depth_threshold
     }
 
     /// Exact UE 4.5 + ARK `UCharacterMovementComponent::StartSwimming` (`0x1424c3c50`).
@@ -1197,12 +1198,19 @@ impl CharacterMovement {
     /// Exact UE 4.5 `UCharacterMovementComponent::FindWaterLine` (`0x1424c4e30`).
     pub fn find_water_line<Q: CollisionQuery>(&self, in_water: Vec3, out_of_water: Vec3, world: &Q) -> Vec3 {
         if let Some(water) = world.water_volume_at(in_water, self.capsule) {
+            let plane = water.surface_z -
+                (2.0 * self.config.water_submerged_depth_threshold - 1.0) * self.capsule.half_height;
             let dz = out_of_water.z - in_water.z;
             if dz.abs() > SMALL_NUMBER {
-                let t = ((water.surface_z - in_water.z) / dz).clamp(0.0, 1.0);
-                return in_water + (out_of_water - in_water) * t;
+                let t = ((plane - in_water.z) / dz).clamp(0.0, 1.0);
+                // FindWaterLine offsets the crossing 0.1 cm toward the
+                // current side. Splitting exactly on the plane at high world
+                // coordinates can otherwise bounce between falling and swimming.
+                let direction = (out_of_water - in_water).safe_normal(SMALL_NUMBER);
+                let side = if self.location == in_water { -0.1 } else { 0.1 };
+                return in_water + (out_of_water - in_water) * t + direction * side;
             }
-            return Vec3::new(out_of_water.x, out_of_water.y, water.surface_z);
+            return Vec3::new(out_of_water.x, out_of_water.y, plane);
         }
         in_water
     }
@@ -1220,7 +1228,9 @@ impl CharacterMovement {
         }
 
         let depth = self.immersion_depth(world);
-        if depth <= 0.0 && !self.config.enable_swimming_outside_of_water {
+        // A step split precisely at the waterline retains the mode of the
+        // crossing. Otherwise the remaining fraction exits and re-enters.
+        if depth < self.config.water_submerged_depth_threshold && !self.config.enable_swimming_outside_of_water {
             self.events.push(MovementEvent::ExitedWater { surface_z: self.location.z });
             self.set_movement_mode(MovementMode::Falling, 0);
             self.start_new_physics(delta_time, iterations, world);
@@ -1374,7 +1384,7 @@ impl CharacterMovement {
             let prevent_exit =
                 self.config.prevent_exiting_water || self.config.force_prevent_exiting_water;
             let post_depth = self.immersion_depth(world);
-            if post_depth <= 0.0 && !self.config.enable_swimming_outside_of_water {
+            if post_depth < self.config.water_submerged_depth_threshold && !self.config.enable_swimming_outside_of_water {
                 if prevent_exit {
                     self.revert_move(old_location, old_base, old_floor);
                     if self.velocity.z > 0.0 {
@@ -1392,33 +1402,25 @@ impl CharacterMovement {
                 };
                 self.location = waterline;
                 let rem = remaining_time + time_tick * (1.0 - frac_in_water);
-                if self.velocity.z > 0.0 {
-                    self.velocity.z = self.velocity.z.max(self.config.out_of_water_z);
-                }
                 self.events.push(MovementEvent::ExitedWater { surface_z: water_info.surface_z });
                 self.set_movement_mode(MovementMode::Falling, 0);
+                // PhysicsVolumeChanged and ShouldJumpOutOfWater (0x1424cea00,
+                // 0x1424cec10) require an upward input toward a clear ledge.
+                // Crossing the surface in open water preserves momentum.
+                let view = self.rotation.forward_vector();
+                if self.acceleration.z > 0.0
+                    && self.velocity.z > 0.0
+                    && Rotator::normalize_axis(self.rotation.pitch) > self.config.jump_out_of_water_pitch
+                    && view.dot(self.acceleration) > 0.0
+                    && self.check_water_jump(view, world).is_some()
+                {
+                    self.do_water_jump(false);
+                }
                 self.start_new_physics(rem, iterations, world);
                 return;
             }
 
-            let mut swim_time_applied = hit.time;
-
             if hit.is_valid_blocking_hit() {
-                // Check water jump out onto a ledge (`CheckWaterJump` + `DoWaterJump`).
-                if !prevent_exit && self.velocity.z > 0.0 && cur_depth < 0.75 {
-                    let check_dir = if !self.acceleration.is_zero() {
-                        self.acceleration
-                    } else {
-                        self.velocity
-                    };
-                    if self.check_water_jump(check_dir, world).is_some() {
-                        self.do_water_jump(false);
-                        self.events.push(MovementEvent::ExitedWater { surface_z: water_info.surface_z });
-                        self.start_new_physics(remaining_time, iterations, world);
-                        return;
-                    }
-                }
-
                 // Swim `StepUp` onto shallow shore (`0x1424c28a0` lines 16595-16632).
                 let mut stepped_up = false;
                 if hit.time < 1.0
@@ -1441,7 +1443,7 @@ impl CharacterMovement {
 
                 if !stepped_up {
                     let prev_hit_time = hit.time;
-                    let slide_applied = slide_along_surface(
+                    slide_along_surface(
                         &mut self.location,
                         self.capsule,
                         adjusted,
@@ -1455,14 +1457,14 @@ impl CharacterMovement {
                         &mut self.events,
                         world,
                     );
-                    swim_time_applied += slide_applied * (1.0 - prev_hit_time);
-                } else {
-                    swim_time_applied = 1.0;
                 }
             }
 
-            if !self.just_teleported && swim_time_applied > SMALL_NUMBER {
-                let actual_time = time_tick * swim_time_applied.min(1.0);
+            if !self.just_teleported {
+                // PhysSwimming subtracts the fraction spent out of the
+                // water returned by Swim. A collision or slide uses the
+                // entire submerged step. Exits have already returned above.
+                let actual_time = time_tick;
                 if actual_time >= MIN_TICK_TIME {
                     self.velocity = (self.location - old_location) / actual_time;
                     // `0x1424c28a0` lines 16667-16673: preserve pre-swim Z velocity when

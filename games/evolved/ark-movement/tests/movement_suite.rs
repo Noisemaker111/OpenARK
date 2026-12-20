@@ -292,6 +292,41 @@ fn step_up_succeeds_under_max_and_blocks_over_max() {
 }
 
 #[test]
+fn swept_move_leaves_clearance_without_changing_the_contact() {
+    let capsule = CapsuleShape::new(45., 86.);
+    let world = AnalyticalWorld::flat_floor(0.);
+    let config = MovementConfig::default();
+    // Short, normal and long moves exercise both distance clamps.
+    for (length, clearance) in [(0.5, 0.1005), (5., 0.505), (20., 1.02)] {
+        let mut pos = Vec3::UP * (capsule.half_height + length * 0.5);
+        let result = ark_movement::slide::safe_move_updated_component(
+            &mut pos, capsule, Vec3::DOWN * length, true, &config, 0, &mut vec![], &world,
+        );
+        assert!(result.moved && result.hit.is_valid_blocking_hit());
+        assert_eq!(result.hit.location.z, capsule.half_height);
+        assert!((pos.z - capsule.half_height - clearance).abs() < 0.0001);
+        assert!(world.sweep_capsule(pos, pos + Vec3::UP, capsule).is_none());
+    }
+}
+
+#[test]
+fn swimmer_spends_only_the_remaining_slide_time_on_a_second_face() {
+    let hit = HitResult { normal: Vec3::UP, time: 0.75, blocking_hit: true, ..Default::default() };
+    for (first, lift) in [
+        (Vec3::new(0., 1., 0.), 0.),
+        (Vec3::new(0., 0.6, 0.8), 0.),
+        (Vec3::UP, 0.1),
+    ] {
+        let mut slide = Vec3::new(8., 0., 0.);
+        two_wall_adjust(
+            &mut slide, &hit, first, MovementMode::Swimming,
+            &FindFloorResult::default(), &MovementConfig::default(),
+        );
+        assert_eq!(slide, Vec3::new(2., 0., lift));
+    }
+}
+
+#[test]
 fn wall_slide_and_two_wall_corner_adjust() {
     let capsule = CapsuleShape::default();
     let mut world = AnalyticalWorld::flat_floor(0.0);
@@ -539,6 +574,18 @@ fn water_entry_swimming_buoyancy_and_exit() {
 
     // Fall into water from above.
     let mut cm = CharacterMovement::new(Vec3::new(0.0, 0.0, 120.0), capsule, MovementConfig::default());
+    let mut wader = cm.clone();
+    wader.capsule = CapsuleShape::new(45., 86.);
+    wader.config.water_submerged_depth_threshold = 0.8;
+    wader.location.z = -51.;
+    assert!(!wader.check_enter_water(&world));
+    let dry = wader.location;
+    wader.location.z = -52.;
+    assert!(wader.check_enter_water(&world));
+    let wet = wader.location;
+    assert!((wader.find_water_line(wet, dry, &world).z + 51.7).abs() < 0.001);
+    wader.location = dry;
+    assert!((wader.find_water_line(wet, dry, &world).z + 51.5).abs() < 0.001);
     cm.set_movement_mode(MovementMode::Falling, 0);
 
     let mut entered = false;
@@ -561,8 +608,9 @@ fn water_entry_swimming_buoyancy_and_exit() {
     assert_eq!(cm.movement_mode, MovementMode::Swimming);
     assert!(cm.location.z <= 2.0, "surface hopping prevention should keep swimmer at surface: {:?}", cm.location);
 
-    // Disabling `prevent_water_surface_hopping` allows swimming upward past surface into Falling with OutofWaterZ.
+    // Breaking the surface away from a ledge does not launch the swimmer.
     cm.config.prevent_water_surface_hopping = false;
+    cm.rotation = Rotator::new(30., 0., 0.);
     let mut exited = false;
     for _ in 0..90 {
         cm.prepare_input_acceleration(Vec3::new(0.0, 0.0, 2048.0));
@@ -574,7 +622,7 @@ fn water_entry_swimming_buoyancy_and_exit() {
     }
     assert!(exited);
     assert_eq!(cm.movement_mode, MovementMode::Falling);
-    assert!(cm.velocity.z >= cm.config.out_of_water_z - 50.0);
+    assert!(cm.velocity.z > 0.0 && cm.velocity.z < cm.config.out_of_water_z);
 
     // Prevent exiting water reverts move and keeps aquatic dino inside water volume.
     let mut aquatic_cfg = MovementConfig::default();
@@ -1129,6 +1177,17 @@ fn water_walking_water_base_only_and_check_water_jump() {
     let mut swimmer = CharacterMovement::new(Vec3::new(0.0, 0.0, -10.0), capsule, MovementConfig::default());
     swimmer.set_movement_mode(MovementMode::Swimming, 0);
     assert!(swimmer.check_water_jump(Vec3::FORWARD, &world).is_some());
+    for (pitch, should_jump) in [(11.25, false), (30., true), (350., false)] {
+        let mut crossing = swimmer.clone();
+        crossing.config.prevent_water_surface_hopping = false;
+        crossing.location.z = -0.5;
+        crossing.velocity = Vec3::new(10., 0., 100.);
+        crossing.rotation = Rotator::new(pitch, 0., 0.);
+        crossing.prepare_input_acceleration(Vec3::new(100., 0., 100.));
+        crossing.perform_movement(0.01, &world);
+        assert_eq!(crossing.movement_mode, MovementMode::Falling);
+        assert_eq!(crossing.velocity.z > 400., should_jump, "pitch {pitch}");
+    }
     swimmer.velocity = Vec3::new(150.0, 50.0, 10.0);
     swimmer.do_water_jump(true);
     assert_eq!(swimmer.movement_mode, MovementMode::Falling);

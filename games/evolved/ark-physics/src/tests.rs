@@ -678,6 +678,23 @@ fn capsule_wall_slide_and_start_penetrating_mtd() {
 }
 
 #[test]
+fn submillimetre_clearance_only_blocks_an_approaching_capsule() {
+    let mut builder = StaticSceneBuilder::new(GeometryStore::new());
+    let shape = builder.geometry_mut().add_box(Vec3::new(100., 100., 5.));
+    builder.add_body(shape, Transform::IDENTITY, CollisionFilter::block_all(), 1);
+    let scene = builder.build();
+    let filter = QueryFilter::by_channel(CollisionChannel::PlayerPawn);
+    let sweep = |z, delta| {
+        let start = Vec3::new(0., 0., z);
+        scene.sweep_capsule(start, start + delta, 2., 3., Quat::IDENTITY, &filter)
+    };
+    assert!(sweep(10.0005, Vec3::Z).is_none());
+    assert!(sweep(10.0005, Vec3::X).is_none());
+    assert!(sweep(10.0005, -Vec3::Z).is_some());
+    assert!(sweep(9.5, Vec3::Z).unwrap().start_penetrating);
+}
+
+#[test]
 fn sweep_box_sphere_and_negative_scale_trimesh() {
     let mut store = GeometryStore::new();
     // Floor quad at z=0 (single-sided +Z normal in local space).

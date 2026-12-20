@@ -191,6 +191,7 @@ fn survivor_ground_speed_uses_current_load_and_inherited_pawn_shape() {
     assert!((cfg.walkable_floor_angle() - 50.0).abs() < 0.001);
     assert_eq!((cfg.max_walk_speed_crouched, cfg.max_walk_speed_prone), (200.0, 75.0));
     assert_eq!(cfg.backwards_max_speed_multiplier, 0.65);
+    assert_eq!(cfg.water_submerged_depth_threshold, 0.8);
     assert!(cfg.reduce_backwards_movement);
     p.status.max_values[Stat::Weight.index()] = 240.0;
     p.status.current_values[Stat::Weight.index()] = 213.95003;
@@ -199,7 +200,7 @@ fn survivor_ground_speed_uses_current_load_and_inherited_pawn_shape() {
     assert!((276.49..=276.99).contains(&p.effective_max_walk_speed()));
     let speed = |direction: f32| {
         let mut pawn = p.movement.clone();
-        pawn.config.max_walk_speed = p.effective_max_walk_speed();
+        pawn.config.character_speed_multiplier = p.effective_max_walk_speed() / pawn.config.max_walk_speed;
         pawn.location = ark_movement::Vec3::UP * 88.15;
         let floor = ark_server::physics_bridge::PhysicsWorld::empty_with_fallback_floor(0.);
         for _ in 0..20 {
@@ -218,6 +219,44 @@ fn survivor_ground_speed_uses_current_load_and_inherited_pawn_shape() {
     assert!((p.effective_max_walk_speed() - 492.8 * 1.285 * 1.81).abs() < 0.001);
     p.status.current_values[Stat::Weight.index()] = 240.0;
     assert_eq!(p.effective_max_walk_speed(),0.0);
+    p.status.current_values[Stat::Weight.index()] = 0.0;
+    p.status.current_values[Stat::SpeedMultiplier.index()] = 1.4;
+    for running in [false, false, true, false] {
+        server.gameplay.set_mounted_running(CONN, false, running);
+        let player = &server.gameplay.players[&CONN];
+        assert_eq!(player.movement.config.max_walk_speed, 492.8);
+        assert!((player.movement.get_max_speed() - player.effective_max_walk_speed()).abs() < 0.001);
+    }
+    let player = server.gameplay.players.get_mut(&CONN).unwrap();
+    player.movement.set_movement_mode(ark_movement::MovementMode::Swimming, 0);
+    assert!((player.movement.get_max_speed() - 300.0 * 2.4).abs() < 0.001);
+}
+
+#[test]
+fn position_recovery_does_not_turn_accumulated_error_into_momentum() {
+    use ark_movement::{CompressedFlags, ServerMoveInput, Vec3};
+    let mut server = boot_server("survivor-recovery");
+    let player = server.gameplay.players.get_mut(&CONN).unwrap();
+    let start = Vec3::UP * 88.15;
+    let velocity = Vec3::FORWARD * 120.;
+    player.movement.location = start;
+    player.movement.velocity = velocity;
+    let floor = ark_server::physics_bridge::PhysicsWorld::empty_with_fallback_floor(0.);
+    let input = ServerMoveInput {
+        timestamp: 0.02,
+        in_accel: Vec3::ZERO,
+        client_loc: start + Vec3::new(40., 30., 0.),
+        compressed_flags: CompressedFlags::NONE,
+        client_roll: 0,
+        view: 0,
+        client_movement_base: Some(1),
+        client_movement_mode: 1,
+    };
+    server.gameplay.handle_server_move(&mut server.world, &floor, CONN, input, 1.).unwrap();
+    let player = &server.gameplay.players[&CONN];
+    assert!(player.last_position_check.unwrap().2);
+    assert_eq!(player.movement.location, input.client_loc);
+    assert_eq!(player.movement.velocity, velocity);
 }
 
 #[test]
@@ -463,7 +502,7 @@ fn routed_moves_match_the_movement_implementations_with_distinct_pending_input()
     let pawn = player_guid(&server).character;
     let player = &server.gameplay.players[&CONN];
     let mut model = player.movement.clone();
-    model.config.max_walk_speed = player.effective_max_walk_speed();
+    model.config.character_speed_multiplier = player.effective_max_walk_speed() / model.config.max_walk_speed;
     let mut prediction = player.prediction.clone();
     let config = server.gameplay.net_move_config.clone();
     let world_time = server.world.clock().world_time_seconds();

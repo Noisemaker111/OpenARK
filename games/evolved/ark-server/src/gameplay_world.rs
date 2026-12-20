@@ -176,8 +176,19 @@ impl LivePlayer {
     /// APrimalCharacter::GetMaxSpeedModifier uses the current status,
     /// including injury, exhaustion and inventory encumbrance.
     pub fn effective_max_walk_speed(&self) -> f32 {
+        SURVIVOR_WALK_SPEED * self.speed_modifier(false)
+    }
+
+    fn speed_modifier(&self, swimming: bool) -> f32 {
         let run_mult = if self.is_running { SURVIVOR_RUNNING_MODIFIER } else { 1.0 };
-        SURVIVOR_WALK_SPEED * (run_mult * self.status.movement_speed_modifier(false))
+        run_mult * self.status.movement_speed_modifier(swimming)
+    }
+
+    pub(crate) fn refresh_movement_speed(&mut self) {
+        // CalcVelocity caps reverse speed against unmodified MaxWalkSpeed.
+        // ServerSetRunning and ServerMove both refresh the same multiplier.
+        self.movement.config.character_speed_multiplier =
+            self.speed_modifier(self.movement.movement_mode == MovementMode::Swimming);
     }
 }
 
@@ -2835,6 +2846,7 @@ impl GameplayWorld {
             max_walk_speed_prone: 75.0,
             // CalcVelocity gates the cooked backwards cap on this flag.
             reduce_backwards_movement: true,
+            water_submerged_depth_threshold: 0.8,
             backwards_max_speed_multiplier: 0.65,
             max_step_height: 70.0,
             jump_z_velocity: 500.0,
@@ -2998,7 +3010,7 @@ impl GameplayWorld {
             .unwrap_or_default();
 
         // Keep the saved status intact until the first status tick.
-        movement.config.max_walk_speed = SURVIVOR_WALK_SPEED * status.movement_speed_modifier(false);
+        movement.config.character_speed_multiplier = status.movement_speed_modifier(false);
         let player = LivePlayer {
             connection_id,
             steam_id,
@@ -5098,8 +5110,9 @@ impl GameplayWorld {
     ) -> Option<ReconcileOutcome> {
         let player = self.players.get_mut(&connection_id)?;
         let old_loc = player.movement.location;
+        let old_velocity = player.movement.velocity;
         let max_walk = player.effective_max_walk_speed();
-        player.movement.config.max_walk_speed = max_walk;
+        player.refresh_movement_speed();
         let world_time = world.clock().world_time_seconds();
         self.foundations.prepare(world, &self.structures, &self.platform_basing);
         let scene = self.foundations.query(physics, world);
@@ -5143,7 +5156,10 @@ impl GameplayWorld {
                     *overridden = true;
                 }
                 player.movement.location = input.client_loc;
-                player.movement.velocity = step * (1.0 / dt_eff);
+                // The rejected simulation can include a depenetration. The
+                // client displacement also contains accumulated position
+                // error. Neither is a reliable velocity for the next step.
+                player.movement.velocity = old_velocity;
                 let (mode, custom) = MovementMode::unpack_network(input.client_movement_mode);
                 player.movement.set_movement_mode(mode, custom);
                 outcome = ReconcileOutcome::Accepted {
