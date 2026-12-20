@@ -1814,6 +1814,28 @@ impl CdoRegistry {
             .max(0.0)
     }
 
+    /// Overlay actor and movement-component serialized properties parent first.
+    pub(crate) fn apply_pawn_movement(
+        &self,
+        class_name: &str,
+        vpath: Option<&str>,
+        config: &mut ark_movement::config::MovementConfig,
+        capsule: &mut ark_movement::types::CapsuleShape,
+        running_speed_modifier: &mut f32,
+    ) {
+        let chain = collect_chain_with(
+            class_name,
+            vpath,
+            &["shootercharacter", "primaldinocharacter"],
+            &mut |s, v| self.facts_for(s, v),
+        );
+        if let Some(chain) = chain {
+            for (_, facts) in chain.entries.iter().rev() {
+                facts.world.pawn_movement.apply(config, capsule, running_speed_modifier);
+            }
+        }
+    }
+
     /// Resolves (and caches per class stem) cooked item/tool/weapon/consumable CDO facts.
     pub fn resolve_item(&self, class_or_vpath: &str) -> Option<CompiledItemCdo> {
         let key = Self::cache_key(class_or_vpath);

@@ -22,7 +22,8 @@ use crate::item_cdo::{
     struct_array_props, struct_prop_props,
 };
 use ark_gameplay::status::{Stat, StatusSpeciesDefaults};
-use ark_movement::types::MovementMode;
+use ark_movement::config::MovementConfig;
+use ark_movement::types::{CapsuleShape, MovementMode};
 use ark_package::Package;
 use ark_package::props::{Props, RF_CLASS_DEFAULT_OBJECT};
 use std::collections::HashMap;
@@ -35,6 +36,7 @@ use std::path::PathBuf;
 pub struct WorldPackageFacts {
     pub parent_stem: Option<String>,
     pub parent_vpath: Option<String>,
+    pub(crate) pawn_movement: PawnMovementOverrides,
     // EngramEntry fields.
     pub blueprint_entry: Option<(String, String)>,
     pub required_character_level: Option<i32>,
@@ -95,6 +97,69 @@ pub struct WorldPackageFacts {
     /// harvest class above, so a later plain class property must not overwrite it.
     pub status_from_subobject: bool,
     pub harvest_from_subobject: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct PawnMovementOverrides {
+    pub water_submerged_depth_threshold: Option<f32>,
+    pub running_speed_modifier: Option<f32>,
+    capsule_radius: Option<f32>,
+    capsule_half_height: Option<f32>,
+    max_walk_speed: Option<f32>,
+    max_walk_speed_crouched: Option<f32>,
+    max_walk_speed_prone: Option<f32>,
+    max_swim_speed: Option<f32>,
+    max_fly_speed: Option<f32>,
+    max_custom_movement_speed: Option<f32>,
+    max_step_height: Option<f32>,
+    jump_z_velocity: Option<f32>,
+    jump_off_jump_z_factor: Option<f32>,
+    prone_half_height: Option<f32>,
+    walkable_floor_z: Option<f32>,
+    reduce_backwards_movement: Option<bool>,
+    backwards_max_speed_multiplier: Option<f32>,
+}
+
+impl PawnMovementOverrides {
+    fn read_movement_component(&mut self, pkg: &Package, props: &Props) {
+        let float = |name| find_prop(pkg, props, name).and_then(prop_f32);
+        self.max_walk_speed = float("MaxWalkSpeed");
+        self.max_walk_speed_crouched = float("MaxWalkSpeedCrouched");
+        self.max_walk_speed_prone = float("MaxWalkSpeedProne");
+        self.max_swim_speed = float("MaxSwimSpeed");
+        self.max_fly_speed = float("MaxFlySpeed");
+        self.max_custom_movement_speed = float("MaxCustomMovementSpeed");
+        self.max_step_height = float("MaxStepHeight");
+        self.jump_z_velocity = float("JumpZVelocity");
+        self.jump_off_jump_z_factor = float("JumpOffJumpZFactor");
+        self.prone_half_height = float("ProneHalfHeight");
+        self.walkable_floor_z = float("WalkableFloorZ");
+        self.reduce_backwards_movement = find_prop(pkg, props, "bReduceBackwardsMovement").and_then(prop_bool);
+        self.backwards_max_speed_multiplier = float("BackwardsMaxSpeedMultiplier");
+    }
+
+    pub(crate) fn apply(&self, config: &mut MovementConfig, capsule: &mut CapsuleShape, running: &mut f32) {
+        macro_rules! apply_config {
+            ($($field:ident),+ $(,)?) => {
+                $(if let Some(value) = self.$field { config.$field = value; })+
+            };
+        }
+        apply_config!(
+            water_submerged_depth_threshold, max_walk_speed, max_walk_speed_crouched,
+            max_walk_speed_prone, max_swim_speed, max_fly_speed,
+            max_custom_movement_speed, max_step_height, jump_z_velocity, jump_off_jump_z_factor,
+            prone_half_height, walkable_floor_z, reduce_backwards_movement, backwards_max_speed_multiplier,
+        );
+        if let Some(radius) = self.capsule_radius {
+            capsule.radius = radius;
+        }
+        if let Some(half_height) = self.capsule_half_height {
+            capsule.half_height = half_height;
+        }
+        if let Some(modifier) = self.running_speed_modifier {
+            *running = modifier;
+        }
+    }
 }
 
 /// Resolved engram facts for one `EngramEntry_*` class.
@@ -478,10 +543,15 @@ pub(crate) fn world_package_facts(pkg: &Package, bytes: &[u8]) -> WorldPackageFa
         };
         if is_cdo {
             apply_world_props(pkg, &props, &mut facts);
+            facts.pawn_movement.water_submerged_depth_threshold =
+                find_prop(pkg, &props, "WaterSubmergedDepthThreshold").and_then(prop_f32);
+            facts.pawn_movement.running_speed_modifier =
+                find_prop(pkg, &props, "RunningSpeedModifier").and_then(prop_f32);
         } else {
             let obj_name = pkg.name(exp.object_name);
             let class_leaf = pkg_obj_name(pkg, exp.class).unwrap_or_default();
             if obj_name == "CharMoveComp" {
+                facts.pawn_movement.read_movement_component(pkg, &props);
                 let mode = |field| {
                     use ark_package::props::Value;
                     match find_prop(pkg, &props, field)?.value {
@@ -498,6 +568,10 @@ pub(crate) fn world_package_facts(pkg: &Package, bytes: &[u8]) -> WorldPackageFa
                 };
                 facts.default_land_mode = mode("DefaultLandMovementMode");
                 facts.default_water_mode = mode("DefaultWaterMovementMode");
+            }
+            if obj_name == "CollisionCylinder" && class_leaf == "CapsuleComponent" {
+                facts.pawn_movement.capsule_radius = find_prop(pkg, &props, "CapsuleRadius").and_then(prop_f32);
+                facts.pawn_movement.capsule_half_height = find_prop(pkg, &props, "CapsuleHalfHeight").and_then(prop_f32);
             }
             let hay = format!("{obj_name} {class_leaf}");
             if crate::cdo_compiler::name_has_any_token(&hay, &["statuscomponent", "characterstatus"]) {
@@ -1306,6 +1380,33 @@ impl WorldCdoCache {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore = "requires cooked packages in OPENARK_CONTENT_DIR"]
+    fn survivor_movement_reads_inherited_and_sex_specific_cdo_properties() {
+        use super::*;
+        let content = std::env::var_os("OPENARK_CONTENT_DIR").unwrap();
+        let mut cdos = crate::cdo_compiler::CdoRegistry::new();
+        cdos.set_roots(vec![PathBuf::from(content)], vec![]);
+        for (class, jump_off) in [("PlayerPawnTest_Male", 0.6), ("PlayerPawnTest_Female", 0.78)] {
+            let mut config = MovementConfig::default();
+            let mut capsule = CapsuleShape::default();
+            let mut sprint = 1.0;
+            cdos.apply_pawn_movement(
+                class,
+                Some(&format!("/Game/PrimalEarth/CoreBlueprints/{class}")),
+                &mut config,
+                &mut capsule,
+                &mut sprint,
+            );
+            assert_eq!(config.jump_off_jump_z_factor, jump_off);
+            assert_eq!(config.walkable_floor_z, 0.64278764);
+            assert_eq!(config.max_walk_speed, 492.8);
+            assert_eq!(config.water_submerged_depth_threshold, 0.8);
+            assert_eq!(capsule, CapsuleShape::new(45.0, 86.0));
+            assert_eq!(sprint, 1.81);
+        }
+    }
+
     use super::*;
 
     fn slots(pairs: &[(usize, f32)]) -> [Option<f32>; 12] {

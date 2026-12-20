@@ -437,9 +437,8 @@ impl GameplayWorld {
             )
         });
 
-        let move_cfg = MovementConfig {
-            // PlayerPawnTest.CharMoveComp and the survivor slope override.
-            // Keep the engine defaults for creatures and generic movement.
+        // Preserve the survivor defaults for boots without cooked content.
+        let mut move_cfg = MovementConfig {
             max_walk_speed: SURVIVOR_WALK_SPEED,
             max_walk_speed_crouched: 200.0,
             max_walk_speed_prone: 75.0,
@@ -452,12 +451,22 @@ impl GameplayWorld {
             walkable_floor_z: 0.64278764,
             ..MovementConfig::default()
         };
+        let mut capsule = CapsuleShape { radius: 45.0, half_height: 86.0 };
+        let mut running_speed_modifier = SURVIVOR_RUNNING_MODIFIER;
+        let class = world.objects().class_of(pawn_id).map(|name| world.names().resolve(name));
+        let vpath = match class.as_deref() {
+            Some("PlayerPawnTest_Male_C") => Some("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male"),
+            Some("PlayerPawnTest_Female_C") => Some("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Female"),
+            Some("PlayerPawnTest_C") => Some("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest"),
+            _ => None,
+        };
+        if let Some(class) = class.as_deref() {
+            self.cdos.apply_pawn_movement(
+                class, vpath, &mut move_cfg, &mut capsule, &mut running_speed_modifier,
+            );
+        }
         let mut movement = CharacterMovement::new(
-            MoveVec3::new(eff_pos[0], eff_pos[1], eff_pos[2]),
-            // PlayerPawnTest.CollisionCylinder, inherited unchanged by the
-            // male and female survivors. A generic capsule embeds their feet.
-            CapsuleShape { radius: 45.0, half_height: 86.0 },
-            move_cfg,
+            MoveVec3::new(eff_pos[0], eff_pos[1], eff_pos[2]), capsule, move_cfg,
         );
         movement.rotation = ark_movement::math::Rotator {
             pitch: eff_rot[0],
@@ -639,6 +648,7 @@ impl GameplayWorld {
             last_position_check: None,
             server_moves_corrected: 0,
             is_running: false,
+            running_speed_modifier,
             move_diag_logged: 0,
             hypo_insulation,
             hyper_insulation,
