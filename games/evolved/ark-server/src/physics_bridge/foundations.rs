@@ -14,23 +14,37 @@ pub(crate) struct Foundations {
     scene: Option<StaticScene>,
     owners: Vec<ObjectId>,
     excluded: std::collections::HashSet<ObjectId>,
+    /// Structures whose class CDO sets `bNoCollision`; a saved value replaces it.
+    class_no_collision: std::collections::HashSet<ObjectId>,
     scales: HashMap<ObjectId, f32>,
     foundation_count: usize,
     contacts: Option<RefCell<Vec<ObjectId>>>,
 }
 
+/// `APrimalStructure::ApplyScale` (0x1408ee580), first statement:
+/// `bActorEnableCollision = !bNoCollision`. `APrimalStructure::APrimalStructure`
+/// clears `bNoCollision`; the Blueprint CDO may set it and a saved value is
+/// loaded over the CDO before `BeginPlay` calls `ApplyScale(false)`.
+fn actor_enable_collision(saved_no_collision: Option<bool>, class_no_collision: bool) -> bool {
+    !saved_no_collision.unwrap_or(class_no_collision)
+}
+
 impl Foundations {
     pub fn reset(&mut self) {
         self.excluded.clear();
+        self.class_no_collision.clear();
         self.scales.clear();
         self.invalidate();
     }
 
     pub fn register(&mut self, id: ObjectId, facts: &CompiledStructureCdo) {
-        // BeginPlay honors bNoCollision. APrimalStructureDoor::GotoDoorState
-        // drives Blueprint animation, so the static mesh pose is insufficient.
-        if facts.no_collision || facts.kind == crate::cdo_compiler::StructureClassKind::Door {
+        // APrimalStructureDoor::GotoDoorState drives Blueprint animation, so
+        // the static mesh pose is insufficient.
+        if facts.kind == crate::cdo_compiler::StructureClassKind::Door {
             self.excluded.insert(id);
+        }
+        if facts.no_collision {
+            self.class_no_collision.insert(id);
         }
         if facts.scale_factor != DEFAULT_STRUCTURE_SCALE_FACTOR {
             self.scales.insert(id, facts.scale_factor);
@@ -40,6 +54,7 @@ impl Foundations {
 
     pub fn remove(&mut self, id: ObjectId) {
         self.excluded.remove(&id);
+        self.class_no_collision.remove(&id);
         self.scales.remove(&id);
         self.invalidate();
     }
@@ -85,7 +100,8 @@ impl Foundations {
         for id in ids {
             let objects = world.objects();
             let Some(loc) = objects.location_of(id) else { continue };
-            if objects.get_bool(id, world.names(), "bNoCollision") == Some(true) {
+            let saved_no_collision = objects.get_bool(id, world.names(), "bNoCollision");
+            if !actor_enable_collision(saved_no_collision, self.class_no_collision.contains(&id)) {
                 continue;
             }
             // The class mesh is not evidence for a different saved variant.
@@ -283,6 +299,14 @@ impl CollisionQuery for MovementScene<'_> {
 mod tests {
     use super::*;
     use ark_physics::CollisionFilter;
+
+    #[test]
+    fn saved_no_collision_replaces_the_class_default() {
+        assert!(actor_enable_collision(Some(false), true));
+        assert!(!actor_enable_collision(Some(true), false));
+        assert!(!actor_enable_collision(None, true));
+        assert!(actor_enable_collision(None, false));
+    }
 
     #[test]
     fn removed_support_exposes_the_live_floor_and_then_terrain() {
