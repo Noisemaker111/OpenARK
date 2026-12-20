@@ -55,6 +55,7 @@ pub struct CharacterMovement {
     pub has_animation_root_motion: bool,
     pub avoidance_lock_timer: f32,
     pub just_teleported: bool,
+    pub has_root_motion: bool,
 
     /// Pending forces and impulses accumulated between ticks (`+0x2bc`, `+0x2c8`, `+0x440`).
     pub pending_force_to_apply: Vec3,
@@ -126,6 +127,7 @@ impl Default for CharacterMovement {
             has_animation_root_motion: false,
             avoidance_lock_timer: 0.0,
             just_teleported: false,
+            has_root_motion: false,
             pending_force_to_apply: Vec3::ZERO,
             pending_impulse_to_apply: Vec3::ZERO,
             pending_launch_velocity: Vec3::ZERO,
