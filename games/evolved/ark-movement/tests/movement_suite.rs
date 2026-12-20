@@ -716,12 +716,14 @@ fn water_entry_swimming_buoyancy_and_exit() {
     assert_eq!(cm.movement_mode, MovementMode::Swimming);
     assert!(cm.location.z <= 2.0, "surface hopping prevention should keep swimmer at surface: {:?}", cm.location);
 
-    // Breaking the surface away from a ledge does not launch the swimmer.
+    // Breaking the surface away from a ledge does not launch the swimmer. Stock `Swim`
+    // (`0x1424c4210`) returns before moving when hopping is allowed and the delta has no XY, so
+    // the swimmer needs some forward input to reach the surface.
     cm.config.prevent_water_surface_hopping = false;
     cm.rotation = Rotator::new(30., 0., 0.);
     let mut exited = false;
     for _ in 0..90 {
-        cm.prepare_input_acceleration(Vec3::new(0.0, 0.0, 2048.0));
+        cm.prepare_input_acceleration(Vec3::new(512.0, 0.0, 2048.0));
         cm.perform_movement(1.0 / 30.0, &world);
         cm.update_swimming_state(&world);
         if cm.events.iter().any(|e| matches!(e, MovementEvent::ExitedWater { .. })) {
