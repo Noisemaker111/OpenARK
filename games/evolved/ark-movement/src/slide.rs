@@ -78,7 +78,7 @@ pub fn resolve_penetration<Q: CollisionQuery>(
     let mut adjustment = adjustment;
     // Stock compares character root positions. The reported movement-base location
     // supplies the hit capsule center when the collision backend exposes it.
-    if hit.actor_kind == HitActorKind::Character
+    if config.is_dino && hit.actor_kind == HitActorKind::Character
         && let Some(other) = hit.base_id.and_then(|id| world.base_transform(id))
     {
         let separation = *location - other.location;
@@ -109,7 +109,11 @@ pub fn resolve_penetration<Q: CollisionQuery>(
 
     // GetCollisionShape(0.1) inflates both the radius and half height.
     let inflated = CapsuleShape::new(capsule.radius + 0.1, capsule.half_height + 0.1);
-    if !world.overlap_capsule(hit.trace_start + adjustment, inflated) {
+    let adjusted_start = hit.trace_start + adjustment;
+    if (!config.use_additional_line_penetration_checks
+        || !world.penetration_line_trace(hit.trace_start, adjusted_start).is_some_and(|hit| hit.blocking_hit))
+        && !world.overlap_capsule(adjusted_start, inflated)
+    {
         *location += adjustment;
         return true;
     }
@@ -299,7 +303,7 @@ fn movement_two_wall_adjust(delta: &mut Vec3, hit: &HitResult, old_hit_normal: V
             *delta = Vec3::ZERO;
         }
     } else {
-        let new_dir = old_hit_normal.cross(hit_normal).safe_normal(SMALL_NUMBER);
+        let new_dir = hit_normal.cross(old_hit_normal).safe_normal(SMALL_NUMBER);
         *delta = new_dir * (in_delta.dot(new_dir) * remaining);
         if delta.dot(in_delta) < 0.0 {
             *delta = *delta * -1.0;

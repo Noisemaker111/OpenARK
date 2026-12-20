@@ -253,6 +253,16 @@ impl CollisionQuery for MovementScene<'_> {
         )
     }
 
+    fn penetration_line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
+        self.nearest(
+            self.map.penetration_line_trace(start, end),
+            start,
+            end,
+            CollisionChannel::PlayerPawn,
+            |scene, filter| scene.line_trace_single(to_phys(start), to_phys(end), filter),
+        )
+    }
+
     fn overlap_capsule(&self, location: MoveVec3, capsule: CapsuleShape) -> bool {
         self.map.overlap_capsule(location, capsule)
             || self.placed.scene.as_ref().is_some_and(|scene| {

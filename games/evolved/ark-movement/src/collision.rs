@@ -22,6 +22,11 @@ pub trait CollisionQuery {
     /// Casts a single segment line trace from `start` to `end`.
     fn line_trace(&self, start: Vec3, end: Vec3) -> Option<HitResult>;
 
+    /// Penetration line checks use the moving capsule's collision channel.
+    fn penetration_line_trace(&self, start: Vec3, end: Vec3) -> Option<HitResult> {
+        self.line_trace(start, end)
+    }
+
     /// Returns `true` if `capsule` centered at `location` overlaps blocking geometry.
     fn overlap_capsule(&self, location: Vec3, capsule: CapsuleShape) -> bool;
 
