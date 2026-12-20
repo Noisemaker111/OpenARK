@@ -15,7 +15,6 @@ use crate::component::CharacterMovement;
 use crate::floor::{
     adjust_floor_height, compute_ground_movement_delta, find_floor, is_valid_landing_spot,
     is_walkable, is_within_edge_tolerance, maintain_horizontal_ground_velocity,
-    should_check_for_valid_landing_spot,
 };
 use crate::math::{
     AVG_FLOOR_DIST, KINDA_SMALL_NUMBER, MAX_FLOOR_DIST, MIN_TICK_TIME, Rotator, SMALL_NUMBER,
@@ -866,7 +865,7 @@ impl CharacterMovement {
                 }
 
                 let impact_delta = self.velocity * time_tick;
-                if should_check_for_valid_landing_spot(self.capsule, &hit) {
+                if self.should_check_falling_edge_landing(&hit) {
                     let mut floor = FindFloorResult::default();
                     find_floor(
                         self.location,
@@ -978,6 +977,17 @@ impl CharacterMovement {
                 self.velocity.y = 0.0;
             }
         }
+    }
+
+    /// UCharacterMovementComponent::ShouldCheckForValidLandingSpot (0x024d20c0).
+    fn should_check_falling_edge_landing(&self, hit: &HitResult) -> bool {
+        let normal_difference = hit.normal - hit.impact_normal;
+        !hit.start_penetrating
+            && hit.normal.z > KINDA_SMALL_NUMBER
+            && (normal_difference.x.abs() >= KINDA_SMALL_NUMBER
+                || normal_difference.y.abs() >= KINDA_SMALL_NUMBER
+                || normal_difference.z.abs() >= KINDA_SMALL_NUMBER)
+            && is_within_edge_tolerance(self.location, hit.impact_point, self.capsule.radius)
     }
 
     fn is_falling_landing_spot<Q: CollisionQuery>(&self, hit: &HitResult, world: &Q) -> bool {
