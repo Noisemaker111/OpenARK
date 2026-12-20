@@ -23,8 +23,8 @@ onto current `main` (most targets were split or moved since), then delete the br
 | Play commands | `wip/pc-clean-2026-12-16/t3-433aabc2-…` | Stage 71 `openark launch/play/stop/doctor` (may overlap `accept/rig.ts`) | medium |
 | Accept rig | `t3/third-rig-slot-room-check` | Third rig slot (`rig-3`), room check for N slots | easy |
 | Accept rig | `wip/pc-clean-2026-12-16/t3-e962bbe0-…` | Dino-walk rig driver, `launch --switches` (may be one-off proof tooling) | easy |
-| Join debugging | `refs/archive/2026-12-20/dirty/t3/join-wedge-root-cause` | `tools/join-loop.ts`: repeated rig joins, wedge rate, minidump on hang | easy |
+| Join debugging | `refs/archive/2026-12-20/dirty/t3/join-wedge-root-cause` | join-loop tool: repeated rig joins, wedge rate, minidump on hang | easy |
 | World kit | `refs/archive/2026-12-20/dirty/stage72-world-kit` (worktree `OpenARK-w72`) | `openark world`: give/dino/tp/time/god/level/snapshot/presets for a testmap or rig | easy |
-| Gate | `lead/tooling-dec18` | At most 2 concurrent `check.ts` runs on this PC (`tools/gate/slot.ts`) | easy |
+| Gate | `lead/tooling-dec18` | At most 2 concurrent `check.ts` runs on this PC (gate slot lock) | easy |
 
 Restore a deleted branch: `git branch <name> refs/archive/2026-12-20/<name>`.
