@@ -288,6 +288,8 @@ fn identical_movement_packets_can_follow_different_replication_passes() {
         session.conn = NetConnection::new_ark_server();
         server.network.as_mut().unwrap().udp.net.clients.insert(CONN, session);
         server.debug_join_player(CONN, STEAM_ID, "Movement").unwrap();
+        // Start at rest on the test floor so the stock 9 cm^2 check acks a still client.
+        server.gameplay.players.get_mut(&CONN).unwrap().movement.location = ark_movement::Vec3::UP * 88.15;
         let pawn = player_guid(&server).character;
         let mut client = NetConnection::new_ark_client();
         let session = server.network.as_mut().unwrap().udp.net.clients.get_mut(&CONN).unwrap();

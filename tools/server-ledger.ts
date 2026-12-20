@@ -484,7 +484,9 @@ export function extractPendingRpcLiveNames(netBridgeSrc: string, runtimeSrc: str
     if (braceIdx === -1) continue;
     const body = extractBalanced(runtimeSrc, braceIdx) ?? "";
     if (OUTBOUND_TOKENS_RE.test(body) ||
-        (sendsAdjustment && /\.prediction\.pending_adjustment\s*=\s*(?:Some\(|ack\b)/.test(body)) ||
+        // Movement handlers record the pending adjustment inside ark-movement's server_move.
+        (sendsAdjustment && (/\.prediction\.pending_adjustment\s*=\s*(?:Some\(|ack\b)/.test(body) ||
+          /\.handle_(?:mounted_)?server_move\(/.test(body))) ||
         (/self\.respawn_survivor\(/.test(body) && OUTBOUND_TOKENS_RE.test(respawn))) armOutbound.set(variant, true);
     else if (!armOutbound.has(variant)) armOutbound.set(variant, false);
   }
