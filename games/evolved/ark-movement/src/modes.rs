@@ -656,9 +656,10 @@ impl CharacterMovement {
         self.location = old_location;
         self.just_teleported = false;
         let base = old_base.filter(|&base| {
-            !world.is_dynamic_base(base)
-                || world.base_transform(base).map(|transform| transform.location)
-                    == old_base_transform.map(|transform| transform.location)
+            world.base_transform(base).is_some_and(|current| {
+                !current.is_dynamic
+                    || old_base_transform.is_some_and(|old| current.location == old.location)
+            })
         });
         if base.is_some() {
             self.current_floor = old_floor;
