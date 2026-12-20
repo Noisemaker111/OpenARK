@@ -569,7 +569,7 @@ pub fn is_valid_landing_spot<Q: CollisionQuery>(
     config: &MovementConfig,
     world: &Q,
 ) -> bool {
-    if !hit.blocking_hit {
+    if !hit.blocking_hit || config.prevent_walking {
         return false;
     }
     if !hit.start_penetrating {

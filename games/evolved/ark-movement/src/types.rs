@@ -92,7 +92,7 @@ impl CompressedFlags {
     }
 }
 
-/// Collision capsule geometry (`UCapsuleComponent`).
+/// World-space collision capsule geometry (`UCapsuleComponent`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CapsuleShape {
     pub radius: f32,
@@ -110,6 +110,12 @@ impl CapsuleShape {
     #[inline]
     pub const fn new(radius: f32, half_height: f32) -> Self {
         Self { radius, half_height }
+    }
+
+    /// `UCapsuleComponent::GetShapeScale` uses the smallest absolute component scale.
+    pub fn from_component_scale(radius: f32, half_height: f32, scale: Vec3) -> Self {
+        let shape_scale = scale.x.abs().min(scale.y.abs()).min(scale.z.abs());
+        Self::new(radius * shape_scale, half_height * shape_scale)
     }
 
     /// Distance from capsule center to the bottom hemisphere center.
@@ -316,6 +322,10 @@ pub struct BaseTransform {
     pub location: Vec3,
     pub rotation: Quat,
     pub is_dynamic: bool,
+    /// The movement-base actor's role is `ROLE_AutonomousProxy`.
+    pub is_autonomous_proxy: bool,
+    /// `UPrimitiveComponent::bAllowBasedCharacters`.
+    pub allow_based_characters: bool,
 }
 
 /// Per-tick control input supplied to `CharacterMovement::perform_movement`.

@@ -728,10 +728,7 @@ impl CharacterMovement {
 
         let mut remaining_time = delta_time;
 
-        while remaining_time >= MIN_TICK_TIME
-            && iterations < self.config.max_simulation_iterations
-            && self.movement_mode == MovementMode::Falling
-        {
+        while remaining_time >= MIN_TICK_TIME && iterations < self.config.max_simulation_iterations {
             iterations += 1;
             let time_tick = get_simulation_time_step(
                 remaining_time,
@@ -821,9 +818,11 @@ impl CharacterMovement {
             self.just_teleported |= move_res.depenetrated;
             let mut hit = move_res.hit;
 
-            // PhysFalling (0x024c5c31): mark a zero-time hit penetrating and resolve it once.
-            // The current movement model clears MovementBase when entering Falling.
-            if hit.time == 0.0 && !hit.start_penetrating {
+            // PhysFalling (0x1424c5760) exempts autonomous bases that allow based characters.
+            if hit.time == 0.0 && !hit.start_penetrating
+                && !self.movement_base.and_then(|id| world.base_transform(id))
+                    .is_some_and(|base| base.is_autonomous_proxy && base.allow_based_characters)
+            {
                 hit.start_penetrating = true;
                 let adj = get_penetration_adjustment(&hit);
                 self.just_teleported |= resolve_penetration(
@@ -842,7 +841,7 @@ impl CharacterMovement {
             }
 
             let mut sub_time_remaining = (1.0 - hit.time) * time_tick;
-            if self.movement_mode == MovementMode::Swimming {
+            if self.is_swimming() {
                 remaining_time += sub_time_remaining;
                 if remaining_time >= MIN_TICK_TIME {
                     self.start_swimming(old_location, old_velocity, time_tick, remaining_time, iterations, world);
@@ -961,9 +960,10 @@ impl CharacterMovement {
                             let moved = self.location - old_location;
                             if moved.z.abs() <= time_tick * 0.2 && moved.size_squared_2d() <= time_tick * 4.0 {
                                 use crate::slide::stock_rand_fraction;
-                                let max_speed = self.get_max_speed();
-                                self.velocity.x += max_speed * 0.25 * (stock_rand_fraction() - 0.5);
-                                self.velocity.y += max_speed * 0.25 * (stock_rand_fraction() - 0.5);
+                                let random_x = stock_rand_fraction();
+                                self.velocity.x += self.get_max_speed() * 0.25 * (random_x - 0.5);
+                                let random_y = stock_rand_fraction();
+                                self.velocity.y += self.get_max_speed() * 0.25 * (random_y - 0.5);
                                 self.velocity.z = (self.config.jump_z_velocity * 0.25).max(1.0);
                                 self.sweep_falling_slide(self.velocity * time_tick, "perch nudge", world);
                             }
@@ -980,8 +980,17 @@ impl CharacterMovement {
         }
     }
 
+    /// UCharacterMovementComponent::IsSwimming (0x1424be170).
+    /// CharacterMovement represents the attached owner and updated component.
+    fn is_swimming(&self) -> bool {
+        self.movement_mode == MovementMode::Swimming
+    }
+
     /// UCharacterMovementComponent::ShouldCheckForValidLandingSpot (0x024d20c0).
     fn should_check_falling_edge_landing(&self, hit: &HitResult) -> bool {
+        if self.config.prevent_walking {
+            return false;
+        }
         let normal_difference = hit.normal - hit.impact_normal;
         hit.normal.z > KINDA_SMALL_NUMBER
             && (normal_difference.x.abs() >= KINDA_SMALL_NUMBER
@@ -1064,6 +1073,9 @@ impl CharacterMovement {
         iterations: i32,
         world: &Q,
     ) {
+        if self.config.prevent_walking {
+            return;
+        }
         let impact_vel_z = self.velocity.z;
         self.events.push(MovementEvent::Landed {
             hit: *hit,

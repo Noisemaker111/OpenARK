@@ -19,7 +19,8 @@ use crate::types::{
     CapsuleShape, FindFloorResult, HitActorKind, HitResult, MovementEvent, MovementMode,
 };
 
-// PhysFalling and ResolvePenetrationImpl consume the platform C runtime's rand stream.
+// PhysFalling and ResolvePenetrationImpl use the CRT stream. Its seed and prior
+// draws are absent from movement recordings, so replays cannot restore its state.
 unsafe extern "C" {
     fn rand() -> std::ffi::c_int;
 }
