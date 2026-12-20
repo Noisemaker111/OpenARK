@@ -354,11 +354,10 @@ pub fn within_update_delay_bounds(
 }
 
 impl CharacterMovement {
-    /// Builds a `ClientAdjustPosition` or `ClientVeryShortAdjustPosition` from current server state.
+    /// Builds the pending `ClientAdjustPosition` from current server state.
     fn build_correction(
         &self,
         timestamp: f32,
-        net_config: &NetworkConfig,
         include_rotation: bool,
         world: &impl CollisionQuery,
     ) -> ClientAdjustment {
@@ -366,26 +365,17 @@ impl CharacterMovement {
         let (loc_to_send, vel_to_send, base_is_relative) =
             self.encode_client_loc_and_vel(include_rotation, world);
 
-        if !include_rotation
-            && self.velocity.size_squared() <= net_config.max_near_zero_velocity_squared
-        {
-            ClientAdjustment::VeryShortAdjustPosition {
-                timestamp,
-                new_loc: loc_to_send,
-                new_base: self.movement_base,
-                base_is_relative,
-                server_movement_mode: server_mode,
-            }
-        } else {
-            ClientAdjustment::AdjustPosition {
-                timestamp,
-                new_loc: loc_to_send,
-                new_vel: vel_to_send,
-                new_rotation: include_rotation.then_some(self.rotation),
-                new_base: self.movement_base,
-                base_is_relative,
-                server_movement_mode: server_mode,
-            }
+        // Stock ServerMoveHandleClientError (0x1424d9e20) always fills PendingAdjustment with the
+        // server velocity. SendClientAdjustment (0x1424dae00) picks ClientVeryShortAdjustPosition
+        // only when that velocity is exactly zero; the sender makes that choice.
+        ClientAdjustment::AdjustPosition {
+            timestamp,
+            new_loc: loc_to_send,
+            new_vel: vel_to_send,
+            new_rotation: include_rotation.then_some(self.rotation),
+            new_base: self.movement_base,
+            base_is_relative,
+            server_movement_mode: server_mode,
         }
     }
 
@@ -448,7 +438,7 @@ impl CharacterMovement {
 
         // 3. Anti-speedhack, spike margin & burst-spike detection (`ProcessClientTimeStamp`).
         if !process_client_timestamp(input.timestamp, server_now_secs, server_data, net_config) {
-            let adj = self.build_correction(input.timestamp, net_config, false, world);
+            let adj = self.build_correction(input.timestamp, false, world);
             server_data.pending_adjustment = Some(adj);
             return ReconcileOutcome::Rejected {
                 reason: RejectReason::SpeedHackOrRewind,
@@ -596,7 +586,7 @@ impl CharacterMovement {
             };
         }
         if !process_client_timestamp(input.timestamp, server_now_secs, server_data, net_config) {
-            let adj = self.build_correction(input.timestamp, net_config, true, world);
+            let adj = self.build_correction(input.timestamp, true, world);
             server_data.pending_adjustment = Some(adj);
             return ReconcileOutcome::Rejected {
                 reason: RejectReason::SpeedHackOrRewind,
@@ -776,7 +766,7 @@ impl CharacterMovement {
         };
 
         if error_sq > tolerance_sq || rot_exceeded || mode_mismatch {
-            let adj = self.build_correction(client_timestamp, net_config, is_dino, world);
+            let adj = self.build_correction(client_timestamp, is_dino, world);
             server_data.pending_adjustment = Some(adj);
             server_data.last_update_time = world_time_secs;
             ReconcileOutcome::Corrected {

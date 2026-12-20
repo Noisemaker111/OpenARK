@@ -850,11 +850,7 @@ impl GameplayWorld {
         // Stock ServerMoveHandleClientError: AGameNetworkManager::MAXPOSITIONERRORSQUARED (9)
         // unless the cooked movement component sets PlayerClientPositionErrorToleranceOverride.
         // PlayerPawnTest's CharMoveComp sets none.
-        let net_move_config = NetworkConfig {
-            // Keep the pending velocity intact. SendClientAdjustment chooses the wire RPC.
-            max_near_zero_velocity_squared: f32::NEG_INFINITY,
-            ..NetworkConfig::default()
-        };
+        let net_move_config = NetworkConfig::default();
 
         Self {
             rules,

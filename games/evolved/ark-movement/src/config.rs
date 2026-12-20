@@ -552,8 +552,6 @@ impl PrimalSpeedModifiers {
 pub struct NetworkConfig {
     /// `AGameNetworkManager::MAXPOSITIONERRORSQUARED` (`+0x4b0`, `0x41100000` = `9.0`, i.e., 3.0 cm).
     pub max_position_error_squared: f32,
-    /// `AGameNetworkManager::MAXNEARZEROVELOCITYSQUARED` (`+0x4b4`, `0x41100000` = `9.0`).
-    pub max_near_zero_velocity_squared: f32,
     /// `AGameNetworkManager::MAXCLIENTUPDATEINTERVAL` (`+0x4bc`, `0x3e800000` = `0.25` s).
     pub max_client_update_interval: f32,
     /// `AGameNetworkManager::ClientAuthorativePosition` (`+0x4c0`, default `false`).
@@ -592,7 +590,6 @@ impl Default for NetworkConfig {
     fn default() -> Self {
         Self {
             max_position_error_squared: 9.0,
-            max_near_zero_velocity_squared: 9.0,
             max_client_update_interval: 0.25,
             client_authoritative_position: false,
             max_response_time: 0.125,

@@ -37,7 +37,6 @@ fn pdb_verified_defaults_and_wire_packing() {
 
     let net = NetworkConfig::default();
     assert_eq!(net.max_position_error_squared, 9.0);
-    assert_eq!(net.max_near_zero_velocity_squared, 9.0);
     assert_eq!(net.max_client_update_interval, 0.25);
     assert_eq!(net.max_response_time, 0.125);
     assert_eq!(net.min_time_between_timestamp_resets, 240.0);
