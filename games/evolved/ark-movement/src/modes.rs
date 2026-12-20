@@ -94,6 +94,14 @@ impl CharacterMovement {
         Vec3::ZERO
     }
 
+    /// UCharacterMovementComponent::CanStepUp (0x1424d24a0).
+    fn can_step_up(&mut self, hit: &HitResult) -> bool {
+        hit.is_valid_blocking_hit()
+            && self.has_valid_movement_data()
+            && self.movement_mode != MovementMode::Falling
+            && hit.can_character_step_up
+    }
+
     /// Exact UE 4.5 `UCharacterMovementComponent::StepUp` (`0x1424d2620`).
     ///
     /// Attempts to step up a vertical obstacle up to `MaxStepHeight`, move horizontally across
@@ -106,16 +114,11 @@ impl CharacterMovement {
         out_step_down_result: Option<&mut StepDownResult>,
         world: &Q,
     ) -> bool {
-        if !in_hit.can_character_step_up || self.config.max_step_height <= 0.0 {
+        if !self.can_step_up(in_hit) || self.config.max_step_height <= 0.0 {
             return false;
         }
         let pawn_half_height = self.capsule.half_height;
         let pawn_radius = self.capsule.radius;
-
-        let mut step_travel_up_height = self.config.max_step_height;
-        // Exact UE 4.5 (`0x1424d2620`): step down travel always includes `2 * MAX_FLOOR_DIST`.
-        let step_travel_down_height = self.config.max_step_height + MAX_FLOOR_DIST * 2.0;
-        let step_side_z = -in_hit.impact_normal.dot(grav_dir);
 
         let pawn_initial_floor_base_z = self.location.z - pawn_half_height;
         let initial_impact_z = in_hit.impact_point.z;
@@ -124,6 +127,13 @@ impl CharacterMovement {
         {
             return false;
         }
+        let max_step_height = world.step_height_override(in_hit)
+            .filter(|height| *height > 0.0)
+            .unwrap_or(self.config.max_step_height);
+        let mut step_travel_up_height = max_step_height;
+        // StepUp (0x1424d2b09) adds 4.8 to the component's effective step height.
+        let step_travel_down_height = max_step_height + MAX_FLOOR_DIST * 2.0;
+        let step_side_z = -in_hit.impact_normal.dot(grav_dir);
         let mut pawn_floor_point_z = pawn_initial_floor_base_z;
 
         if self.movement_mode.is_moving_on_ground() && self.current_floor.is_walkable_floor() {
@@ -144,7 +154,7 @@ impl CharacterMovement {
 
         // 1. Move UP by step_travel_up_height.
         let up_delta = -grav_dir * step_travel_up_height;
-        safe_move_updated_component(
+        let up_hit = safe_move_updated_component(
             &mut self.location,
             self.capsule,
             up_delta,
@@ -153,7 +163,7 @@ impl CharacterMovement {
             self.bad_floor_penetration_count,
             &mut self.events,
             world,
-        );
+        ).hit;
         // 2. Move FORWARD by horizontal delta.
         let fwd_res = safe_move_updated_component(
             &mut self.location,
@@ -167,34 +177,44 @@ impl CharacterMovement {
         );
         let mut sweep_hit = fwd_res.hit;
         if sweep_hit.blocking_hit {
+            if up_hit.blocking_hit {
+                self.events.push(MovementEvent::SweepHit { stage: "step up impact", hit: up_hit });
+                world.on_step_up_impact(self, &up_hit);
+            }
+
             if sweep_hit.start_penetrating {
                 self.location = saved_location;
                 self.current_floor = saved_floor;
                 return false;
             }
 
-            // Try sliding around the corner at the elevated height.
+            self.events.push(MovementEvent::SweepHit { stage: "step forward impact", hit: sweep_hit });
+            world.on_step_up_impact(self, &sweep_hit);
+            if self.movement_mode == MovementMode::Falling {
+                return true;
+            }
+
             let forward_hit_time = sweep_hit.time;
-            if forward_hit_time < 1.0 {
-                let slide_applied = slide_along_surface(
-                    &mut self.location,
-                    self.capsule,
-                    delta,
-                    1.0 - forward_hit_time,
-                    sweep_hit.normal,
-                    &mut sweep_hit,
-                    self.movement_mode,
-                    &self.current_floor,
-                    &self.config,
-                    self.bad_floor_penetration_count,
-                    &mut self.events,
-                    world,
-                );
-                if slide_applied == 0.0 && forward_hit_time == 0.0 {
-                    self.location = saved_location;
-                    self.current_floor = saved_floor;
-                    return false;
-                }
+            let slide_applied = slide_along_surface(
+                &mut self.location,
+                self.capsule,
+                delta,
+                1.0 - forward_hit_time,
+                sweep_hit.normal,
+                &mut sweep_hit,
+                self.movement_mode,
+                &self.current_floor,
+                &self.config,
+                self.bad_floor_penetration_count,
+                &mut self.events,
+                world,
+            );
+            if self.movement_mode == MovementMode::Falling
+                || (forward_hit_time == 0.0 && slide_applied == 0.0)
+            {
+                self.location = saved_location;
+                self.current_floor = saved_floor;
+                return false;
             }
         }
 
@@ -221,7 +241,7 @@ impl CharacterMovement {
         let mut step_down_result = StepDownResult::default();
         if down_hit.blocking_hit {
             let delta_z = down_hit.impact_point.z - pawn_floor_point_z;
-            if delta_z > self.config.max_step_height {
+            if delta_z > max_step_height {
                 self.location = saved_location;
                 self.current_floor = saved_floor;
                 return false;
@@ -246,7 +266,7 @@ impl CharacterMovement {
                 return false;
             }
 
-            if delta_z > 0.0 && !down_hit.can_character_step_up {
+            if delta_z > 0.0 && !self.can_step_up(&down_hit) {
                 self.location = saved_location;
                 self.current_floor = saved_floor;
                 return false;
@@ -257,7 +277,7 @@ impl CharacterMovement {
                     self.location,
                     &mut step_down_result.floor_result,
                     false,
-                    Some(&down_hit),
+                    None,
                     self.capsule,
                     self.movement_mode,
                     &self.config,
@@ -352,7 +372,7 @@ impl CharacterMovement {
 
             if hit.is_valid_blocking_hit() {
                 let mut stepped_up = false;
-                if hit.can_character_step_up && self.config.max_step_height > 0.0 {
+                if self.can_step_up(&hit) {
                     let grav_dir = Vec3::DOWN;
                     let remaining_delta = delta * (1.0 - percent_time_applied);
                     stepped_up = self.step_up(
