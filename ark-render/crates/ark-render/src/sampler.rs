@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::mem::zeroed;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Diagnostics::Debug::{
@@ -66,9 +66,49 @@ impl Counts {
     }
 }
 
+/// A load can start before the worker reaches its wait, so remember the level.
+#[derive(Default)]
+pub struct SampleGate {
+    open: Mutex<bool>,
+    changed: Condvar,
+    #[cfg(test)]
+    events: Option<std::sync::mpsc::Sender<tests::Event>>,
+}
+
+impl SampleGate {
+    pub fn set(&self, open: bool) {
+        let mut state = self.open.lock().unwrap();
+        let was_open = std::mem::replace(&mut *state, open);
+        if open && !was_open {
+            self.changed.notify_all();
+        }
+    }
+
+    fn wait_until_open(&self, stop: &AtomicBool) -> bool {
+        let open = self.open.lock().unwrap();
+        #[cfg(test)]
+        if !*open && !stop.load(Acquire) {
+            if let Some(tx) = &self.events {
+                let _ = tx.send(tests::Event::Waiting);
+            }
+        }
+        let _guard = self.changed.wait_while(open, |open| !*open && !stop.load(Acquire)).unwrap();
+        !stop.load(Acquire)
+    }
+
+    fn can_sample(&self, stop: &AtomicBool) -> bool {
+        #[cfg(test)]
+        if let Some(tx) = &self.events {
+            let _ = tx.send(tests::Event::Timer);
+        }
+        *self.open.lock().unwrap() && !stop.load(Acquire)
+    }
+}
+
 pub struct Sampler {
     counts: Arc<Mutex<Vec<Counts>>>,
     stop: Arc<AtomicBool>,
+    gate: Option<Arc<SampleGate>>,
     /// Total time the sampled threads spent suspended: the profiler's whole cost to them.
     suspended_ns: Arc<AtomicU64>,
 }
@@ -169,12 +209,12 @@ impl Sampler {
         Self::start_gated(thread_ids, base, end, period_ms, None)
     }
 
-    /// Like [`Sampler::start`], but while `gate` is `Some` and false the sampler thread
-    /// only waits: no thread is ever suspended. That makes the sampler cheap enough to
+    /// Like [`Sampler::start`], but while `gate` is closed the sampler thread
+    /// parks without arming its timer. That makes the sampler cheap enough to
     /// leave running for the whole session and switch on for a synchronous load, where
     /// the game-thread tick that would otherwise start it never returns until the load
     /// is over.
-    pub fn start_gated(thread_ids: &[u32], base: u64, end: u64, period_ms: u32, gate: Option<Arc<AtomicBool>>) -> Option<Sampler> {
+    pub fn start_gated(thread_ids: &[u32], base: u64, end: u64, period_ms: u32, gate: Option<Arc<SampleGate>>) -> Option<Sampler> {
         let mut targets = vec![];
         for &id in thread_ids {
             let h = unsafe { OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, 0, id) };
@@ -208,7 +248,7 @@ impl Sampler {
             });
         }
         let (c, s) = (counts.clone(), stop.clone());
-        let gate = gate.unwrap_or_else(|| Arc::new(AtomicBool::new(true)));
+        let worker_gate = gate.clone();
         let suspended_ns = Arc::new(AtomicU64::new(0));
         let held = suspended_ns.clone();
         std::thread::spawn(move || {
@@ -220,6 +260,9 @@ impl Sampler {
             };
             let due = -(period_ms as i64) * 10_000;
             while !s.load(Relaxed) {
+                if worker_gate.as_ref().is_some_and(|g| !g.wait_until_open(&s)) {
+                    break;
+                }
                 if timer.is_null() {
                     unsafe { Sleep(period_ms) };
                 } else {
@@ -228,7 +271,8 @@ impl Sampler {
                         WaitForSingleObject(timer, INFINITE);
                     }
                 }
-                if !gate.load(Relaxed) {
+                // A load may have finished while the one-shot timer was armed.
+                if worker_gate.as_ref().is_some_and(|g| !g.can_sample(&s)) {
                     continue;
                 }
                 for (i, t) in targets.iter().enumerate() {
@@ -275,7 +319,7 @@ impl Sampler {
                 unsafe { CloseHandle(timer) };
             }
         });
-        Some(Sampler { counts, stop, suspended_ns })
+        Some(Sampler { counts, stop, gate, suspended_ns })
     }
 
     pub fn suspended_ns(&self) -> u64 {
@@ -289,6 +333,60 @@ impl Sampler {
 
 impl Drop for Sampler {
     fn drop(&mut self) {
-        self.stop.store(true, Relaxed);
+        // Serialize stop with the check before waiting. The gate may be reused by
+        // a new sampler, so wake the old worker without opening it.
+        let _guard = self.gate.as_ref().map(|g| g.open.lock().unwrap());
+        self.stop.store(true, Release);
+        if let Some(gate) = &self.gate {
+            gate.changed.notify_all();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::time::Duration;
+
+    #[derive(Debug, PartialEq)]
+    pub(super) enum Event {
+        Waiting,
+        Timer,
+    }
+
+    #[test]
+    fn idle_sampler_parks_rearms_and_stops() {
+        let (tx, rx) = channel();
+        let gate = Arc::new(SampleGate { events: Some(tx), ..Default::default() });
+        let tid = unsafe { GetCurrentThreadId() };
+        let sampler = Sampler::start_gated(&[tid], 0, 0, 2, Some(gate.clone())).unwrap();
+        let deadline = Duration::from_secs(5);
+        assert_eq!(rx.recv_timeout(deadline), Ok(Event::Waiting));
+        for _ in 0..2 {
+            let before = sampler.counts()[0].samples;
+            gate.set(true);
+            // The second timer return proves the first walk has finished.
+            assert_eq!(rx.recv_timeout(deadline), Ok(Event::Timer));
+            assert_eq!(rx.recv_timeout(deadline), Ok(Event::Timer));
+            assert!(sampler.counts()[0].samples > before);
+            gate.set(false);
+            // Drain ticks already in flight, then require an untimed wait again.
+            let end = Instant::now() + deadline;
+            while rx.recv_timeout(end.saturating_duration_since(Instant::now())).unwrap() == Event::Timer {
+                assert!(Instant::now() < end, "sampler kept arming its timer while closed");
+            }
+        }
+        // Only the worker retains a sender after drop. It must exit while closed.
+        drop(gate);
+        drop(sampler);
+        assert_eq!(rx.recv_timeout(deadline), Err(RecvTimeoutError::Disconnected));
+    }
+
+    #[test]
+    fn gate_remembers_open_before_worker_waits() {
+        let gate = SampleGate::default();
+        gate.set(true);
+        assert!(gate.wait_until_open(&AtomicBool::new(false)));
     }
 }

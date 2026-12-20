@@ -3,8 +3,8 @@
 //! The live `SuspendThread` sampler (`crate::sampler`) normally starts from a game
 //! tick and would never see inside a load: the hitch IS the load, and no tick returns
 //! until it ends. This module keeps a game-thread sampler running for the session but
-//! gated (`load_gate` in `super`): while the gate is closed its thread only waits on
-//! its timer and suspends nobody, so normal play pays nothing. `LoadProfileScope`
+//! gated: while the gate is closed the sampler parks until signaled, without
+//! periodically waking or suspending the game thread. `LoadProfileScope`
 //! (entered by the `join_overlay` vtable hooks around the original calls) snapshots a
 //! baseline on the outermost nested scope, opens the gate, and on drop emits one
 //! `load_profile` diag event + `LOAD_PROFILE` log line with the ranked inclusive and
@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-use crate::sampler::{Counts, Sampler};
+use crate::sampler::{Counts, SampleGate, Sampler};
 
 /// Any game-thread hitch at or over this duration opens the sampler gate automatically.
 pub const HITCH_GATE_MS: u64 = 1_000;
@@ -29,9 +29,9 @@ const HITCH_WATCH_POLL_MS: u64 = 100;
 const HITCH_REPORT_FIRST_MS: u64 = 5_000;
 const HITCH_REPORT_EVERY_MS: u64 = 15_000;
 
-fn load_gate() -> &'static Arc<AtomicBool> {
-    static GATE: OnceLock<Arc<AtomicBool>> = OnceLock::new();
-    GATE.get_or_init(|| Arc::new(AtomicBool::new(false)))
+fn load_gate() -> &'static Arc<SampleGate> {
+    static GATE: OnceLock<Arc<SampleGate>> = OnceLock::new();
+    GATE.get_or_init(Arc::default)
 }
 
 static LAST_GT_TICK_MS: AtomicU64 = AtomicU64::new(0);
@@ -53,13 +53,13 @@ pub fn should_sample(in_load_scope: bool, last_tick_ms: u64, now_ms: u64) -> boo
 
 fn sync_gate() {
     let open = IN_LOAD_SCOPE.load(Relaxed) || HITCH_GATE_OPEN.load(Relaxed);
-    load_gate().store(open, Relaxed);
+    load_gate().set(open);
 }
 
 pub fn close_gate() {
     IN_LOAD_SCOPE.store(false, Relaxed);
     HITCH_GATE_OPEN.store(false, Relaxed);
-    load_gate().store(false, Relaxed);
+    load_gate().set(false);
 }
 
 fn start_hitch_watch() {
@@ -97,7 +97,7 @@ fn start_hitch_watch() {
                         hitch_gt0 = live_counts().into_iter().next().unwrap_or_default();
                         next_report_ms = last.saturating_add(HITCH_REPORT_FIRST_MS);
                     }
-                    load_gate().store(true, Relaxed);
+                    load_gate().set(true);
                     if !in_scope && now >= next_report_ms {
                         let gt = live_counts()
                             .into_iter()
@@ -160,7 +160,7 @@ fn profile_period_ms() -> Option<u32> {
 
 /// Starts the live sampler once, from the game thread (`gt` = its thread id, counts[0]).
 /// `-arkprofile`: game + render threads, ungated. Otherwise: game thread only, gated on
-/// `load_gate()` at 2 ms (500 Hz during a load; while gated off it only waits on its timer).
+/// `load_gate()` at 2 ms (500 Hz during a load, parked while idle).
 pub fn start_live_sampler(gt: u32) {
     let Some(s) = crate::symbols() else { return };
     let base = crate::exe_base();
@@ -333,7 +333,7 @@ impl LoadProfileScope {
         if outermost {
             crate::loadfix::open_cost::start();
             IN_LOAD_SCOPE.store(true, Relaxed);
-            load_gate().store(true, Relaxed);
+            load_gate().set(true);
         }
         Self { outermost, part }
     }
