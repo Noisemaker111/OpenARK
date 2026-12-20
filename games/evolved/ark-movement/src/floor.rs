@@ -576,7 +576,7 @@ pub fn is_valid_landing_spot<Q: CollisionQuery>(
         if !is_walkable(hit, config) {
             return false;
         }
-        let lower_hemisphere_z = hit.location.z - capsule.hemisphere_offset();
+        let lower_hemisphere_z = (hit.location.z - capsule.half_height) + capsule.radius;
         if hit.impact_point.z >= lower_hemisphere_z {
             return false;
         }

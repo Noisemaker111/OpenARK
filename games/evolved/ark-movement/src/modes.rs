@@ -961,7 +961,7 @@ impl CharacterMovement {
                         }
 
                         // PhysFalling (0x024c66da): escape a virtual ditch on a walkable surface.
-                        if self.config.perch_radius_threshold > 0.0
+                        if self.get_perch_radius_threshold() > 0.0
                             && hit.time == 1.0
                             && old_impact_normal.z >= self.config.walkable_floor_z
                         {
@@ -986,6 +986,12 @@ impl CharacterMovement {
                 self.velocity.y = 0.0;
             }
         }
+    }
+
+    /// `UCharacterMovementComponent::GetPerchRadiusThreshold` (`0x1424d2250`).
+    fn get_perch_radius_threshold(&self) -> f32 {
+        let threshold = self.config.perch_radius_threshold;
+        if threshold <= 0.0 { 0.0 } else { threshold }
     }
 
     /// `UCharacterMovementComponent::GetFallingLateralAcceleration` (`0x1424c5430`).

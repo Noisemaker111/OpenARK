@@ -297,10 +297,16 @@ fn swept_move_leaves_clearance_without_changing_the_contact() {
     let config = MovementConfig::default();
     // Short, normal and long moves exercise both distance clamps.
     for (length, clearance) in [(0.5, 0.1005), (5., 0.505), (20., 1.02)] {
-        let mut pos = Vec3::UP * (capsule.half_height + length * 0.5);
+        let start = Vec3::UP * (capsule.half_height + length * 0.5);
+        let mut pos = start;
+        let delta = Vec3::DOWN * length;
         let result = ark_movement::slide::safe_move_updated_component(
-            &mut pos, capsule, Vec3::DOWN * length, true, &config, 0, &mut vec![], &world,
+            &mut pos, capsule, delta, true, &config, 0, &mut vec![], &world,
         );
+        // UMovementComponent::SafeMoveUpdatedComponent preserves the query endpoints
+        // through UPrimitiveComponent::MoveComponentImpl's pullback.
+        assert_eq!(result.hit.trace_start, start);
+        assert_eq!(result.hit.trace_end, start + delta);
         assert!(result.moved && result.hit.is_valid_blocking_hit());
         assert_eq!(result.hit.location.z, capsule.half_height);
         assert!((pos.z - capsule.half_height - clearance).abs() < 0.0001);
@@ -590,6 +596,7 @@ fn bad_floor_penetration_count_wild_dino_destroy_rule() {
     }
 
     let mut cfg = MovementConfig::default();
+    cfg.is_dino = true;
     cfg.is_awake_wild_dino = true;
     let mut dino = CharacterMovement::new(Vec3::new(0.0, 0.0, 50.0), CapsuleShape::default(), cfg);
     let stuck_rock = StuckWorld { kind: HitActorKind::WorldStatic };
