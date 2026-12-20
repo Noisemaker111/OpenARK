@@ -2,6 +2,8 @@
 
 See [README.md](README.md) for what OpenARK covers and its full capability map.
 
+Jon sets the product direction (non-technical partner). Agents own implementation, verification, keeping `rust-loop plan` truthful, and pushing verified trunk commits so new chats never start behind. Pause only for money, real-data loss, live-cluster swaps, shipping to players (`openark train`), or genuine product trade-offs.
+
 ## Commands
 
 - `bun tools/openark.ts commands` — list all CLI commands and usage.
@@ -11,7 +13,7 @@ See [README.md](README.md) for what OpenARK covers and its full capability map.
 
 ## Hard boundaries
 
-- Live 6-map cluster stays Stock C++ `ShooterGameServer` until pure-Rust `ark-server` is fully verified. Test `ark-server` strictly on isolated `--from-save` clones on separate ports.
+- Live 6-map cluster stays Stock C++ `ShooterGameServer` until pure-Rust `ark-server` is fully verified across vanilla defaults and real mods/settings. Test `ark-server` strictly on isolated `--from-save` clones on separate ports.
 - Rust server parity stays offline against saved evidence and native symbols (`openark pdb`). Launch the game or a rig only when Jon asks for runtime observation or final validation (never launch just to eyeball screens).
 - Never modify Jon's playable Steam install, never stage unsigned `Win64/ark_payload.dll`, and never close/launch `ShooterGame.exe` unless `presence ark --exclude-path openark-accept` says `idle-open` with `may-close=true`.
 - Build locally on this PC (Linux compute boxes lack `ShooterGame.pdb`). Use `cargo test --lib` and `--profile fast`; reserve `--release` for live DLLs/shipping.
