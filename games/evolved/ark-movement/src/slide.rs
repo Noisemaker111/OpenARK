@@ -10,9 +10,9 @@
 
 use crate::collision::CollisionQuery;
 use crate::config::{BAD_FLOOR_PENETRATION_LIMIT, MovementConfig};
-use crate::floor::is_walkable;
+use crate::floor::{is_walkable, is_within_edge_tolerance};
 use crate::math::{
-    KINDA_SMALL_NUMBER, MIN_FLOOR_DIST, ONE_MINUS_KINDA_SMALL, SMALL_NUMBER,
+    KINDA_SMALL_NUMBER, MIN_FLOOR_DIST, SMALL_NUMBER,
     VERTICAL_SLOPE_NORMAL_Z, Vec3,
 };
 use crate::types::{
@@ -239,31 +239,35 @@ pub fn handle_slope_boosting(
     result
 }
 
-/// Exact UE 4.5 `UCharacterMovementComponent::ComputeSlideVector` (`0x024bc490`).
+/// `UCharacterMovementComponent::ComputeSlideVector` (0x024bc490).
 pub fn compute_slide_vector(
-    delta: Vec3,
+    mut delta: Vec3,
     time: f32,
     normal: Vec3,
     hit: &HitResult,
     mode: MovementMode,
-    config: &MovementConfig,
+    location: Vec3,
+    capsule: CapsuleShape,
 ) -> Vec3 {
-    let mut result = delta.plane_project(normal) * time;
-
-    // Prevent boosting up non-walkable slopes when falling.
     if mode == MovementMode::Falling {
-        result = handle_slope_boosting(result, delta, time, normal, hit);
-    } else if mode.is_moving_on_ground() && result.z > 0.0 && !is_walkable(hit, config) {
-        // When walking against an unwalkable ramp/wall, do not slide upward (`ComputeSlideVector`).
-        let normal_2d = normal.safe_normal_2d(SMALL_NUMBER);
-        if !normal_2d.is_zero() {
-            result = Vec3::new(delta.x, delta.y, 0.0).plane_project(normal_2d) * time;
-        } else {
-            result.z = 0.0;
+        // AdjustUpperHemisphereImpact (0x024bc9a0). Stock uses the current capsule
+        // center for height and the sweep hit's location for its edge check.
+        if delta.z > 0.0
+            && hit.normal.z < KINDA_SMALL_NUMBER
+            && hit.impact_point.z > location.z + capsule.hemisphere_offset() + KINDA_SMALL_NUMBER
+            && is_within_edge_tolerance(hit.location, hit.impact_point, capsule.radius)
+        {
+            // UCharacterMovementComponent constructor (0x024b2700), UpperImpactNormalScale.
+            const UPPER_IMPACT_NORMAL_SCALE: f32 = 0.5;
+            delta.z *= (1.0 - hit.normal.z.abs() * UPPER_IMPACT_NORMAL_SCALE).clamp(0.0, 1.0);
         }
+        let result = delta.plane_project(normal) * time;
+        if result.z > 0.0 {
+            return handle_slope_boosting(result, delta, time, normal, hit);
+        }
+        return result;
     }
-
-    result
+    delta.plane_project(normal) * time
 }
 
 /// Exact UE 4.5 `UMovementComponent::TwoWallAdjust` + `UCharacterMovementComponent::TwoWallAdjust` (`0x024bc230`).
@@ -284,9 +288,11 @@ pub fn two_wall_adjust(
     let remaining = 1.0 - hit.time;
     if alignment <= 0.0 {
         // Acute corner (90 degrees or sharper): slide along crease = cross(hit_normal, old_hit_normal).
-        let desired_dir = *delta;
         let new_dir = hit_normal.cross(old_hit_normal).safe_normal(SMALL_NUMBER);
-        *delta = new_dir * (desired_dir.dot(new_dir) * remaining);
+        *delta = new_dir * (in_delta.dot(new_dir) * remaining);
+        if delta.dot(in_delta) < 0.0 {
+            *delta = *delta * -1.0;
+        }
     } else {
         // Obtuse corner: project onto new hit normal; stop if it reverses direction.
         *delta = delta.plane_project(hit_normal) * remaining;
@@ -350,6 +356,8 @@ pub fn slide_along_surface<Q: CollisionQuery>(
     let mut normal = in_normal;
     // `UShooterCharacterMovement::SlideAlongSurface` (`0x140bc0aa0`): apply horizontal normal
     // projection both while moving on ground AND when swimming with water-exit prevention active.
+    // UCharacterMovementComponent::SlideAlongSurface / UShooterCharacterMovement::SlideAlongSurface.
+    const NEAR_UPWARD_FLOOR_NORMAL_Z: f32 = 0.99999;
     let horizontal_slide_mode = mode.is_moving_on_ground()
         || (mode == MovementMode::Swimming
             && (config.prevent_exiting_water || config.force_prevent_exiting_water));
@@ -365,7 +373,7 @@ pub fn slide_along_surface<Q: CollisionQuery>(
             // project to 2D so we do not push downward into the floor.
             if current_floor.floor_dist < MIN_FLOOR_DIST && current_floor.blocking_hit {
                 let floor_normal = current_floor.hit_result.normal;
-                if floor_normal.dot(delta) < 0.0 && floor_normal.z < ONE_MINUS_KINDA_SMALL {
+                if floor_normal.dot(delta) < 0.0 && floor_normal.z < NEAR_UPWARD_FLOOR_NORMAL_Z {
                     normal = floor_normal;
                 }
                 normal = normal.safe_normal_2d(SMALL_NUMBER);
@@ -373,54 +381,52 @@ pub fn slide_along_surface<Q: CollisionQuery>(
         }
     }
 
-    let mut percent_time_applied = 0.0_f32;
-    let old_hit_normal = normal;
-
-    let mut slide_delta = compute_slide_vector(delta, time, normal, hit, mode, config);
-
-    if slide_delta.dot(delta) > 0.0 {
-        let move_res = safe_move_updated_component(
-            location,
-            capsule,
-            slide_delta,
-            true,
-            config,
-            bad_floor_penetration_count,
-            events,
-            world,
-        );
-        *hit = move_res.hit;
-
-        let first_hit_percent = hit.time;
-        percent_time_applied = first_hit_percent;
-
-        if hit.is_valid_blocking_hit() {
-            // Second wall hit: adjust along the crease between the two walls.
-            two_wall_adjust(
-                &mut slide_delta,
-                hit,
-                old_hit_normal,
-                mode,
-                current_floor,
-                config,
-            );
-
-            if !slide_delta.is_nearly_zero(1.0e-3) && slide_delta.dot(delta) > 0.0 {
-                let move_res2 = safe_move_updated_component(
-                    location,
-                    capsule,
-                    slide_delta,
-                    true,
-                    config,
-                    bad_floor_penetration_count,
-                    events,
-                    world,
-                );
-                *hit = move_res2.hit;
-                percent_time_applied += hit.time * (1.0 - first_hit_percent);
-            }
-        }
+    let mut slide_delta = compute_slide_vector(delta, time, normal, hit, mode, *location, capsule);
+    // UMovementComponent::SlideAlongSurface has this direction check for the first sweep.
+    if slide_delta.dot(delta) <= 0.0 {
+        return 0.0;
     }
 
-    percent_time_applied
+    *hit = safe_move_updated_component(
+        location,
+        capsule,
+        slide_delta,
+        true,
+        config,
+        bad_floor_penetration_count,
+        events,
+        world,
+    ).hit;
+    let first_hit_time = hit.time;
+    if !hit.is_valid_blocking_hit() {
+        return first_hit_time.clamp(0.0, 1.0);
+    }
+
+    // Record where the stock function dispatches HandleImpact.
+    events.push(MovementEvent::SweepHit { stage: "surface slide impact", hit: *hit });
+    two_wall_adjust(&mut slide_delta, hit, normal, mode, current_floor, config);
+    // UMovementComponent::SlideAlongSurface (0x025f1070): a component with magnitude
+    // at least 0.001 is sufficient for the second sweep.
+    const MIN_SECOND_SLIDE_COMPONENT: f32 = 0.001;
+    if slide_delta.x.abs() < MIN_SECOND_SLIDE_COMPONENT
+        && slide_delta.y.abs() < MIN_SECOND_SLIDE_COMPONENT
+        && slide_delta.z.abs() < MIN_SECOND_SLIDE_COMPONENT
+    {
+        return first_hit_time.clamp(0.0, 1.0);
+    }
+
+    *hit = safe_move_updated_component(
+        location,
+        capsule,
+        slide_delta,
+        true,
+        config,
+        bad_floor_penetration_count,
+        events,
+        world,
+    ).hit;
+    if hit.blocking_hit {
+        events.push(MovementEvent::SweepHit { stage: "second surface slide impact", hit: *hit });
+    }
+    (first_hit_time + (1.0 - first_hit_time) * hit.time).clamp(0.0, 1.0)
 }
