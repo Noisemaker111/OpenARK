@@ -19,6 +19,21 @@ use crate::types::{
     CapsuleShape, FindFloorResult, HitActorKind, HitResult, MovementEvent, MovementMode,
 };
 
+// PhysFalling and ResolvePenetrationImpl consume the platform C runtime's rand stream.
+unsafe extern "C" {
+    fn rand() -> std::ffi::c_int;
+}
+
+pub(crate) fn stock_rand_fraction() -> f32 {
+    #[cfg(windows)]
+    const RAND_MAX: f32 = 32767.0;
+    #[cfg(not(windows))]
+    const RAND_MAX: f32 = 2147483647.0;
+
+    // SAFETY: rand takes no arguments and returns a value in 0..=RAND_MAX.
+    unsafe { rand() as f32 / RAND_MAX }
+}
+
 /// Result of moving the updated capsule with sweep & penetration resolution.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SafeMoveResult {

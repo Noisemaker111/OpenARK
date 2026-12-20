@@ -818,212 +818,190 @@ impl CharacterMovement {
             );
             let mut hit = move_res.hit;
 
-            // Zero-time non-penetrating hit recovery (`0x1424c5760` lines 13678-13688).
-            if hit.blocking_hit
-                && !hit.start_penetrating
-                && hit.time == 0.0
-                && !is_valid_landing_spot(self.location, &hit, self.capsule, &self.config, world)
-            {
-                let mut pen_hit = hit;
-                pen_hit.start_penetrating = true;
-                let adj = get_penetration_adjustment(&pen_hit);
-                if resolve_penetration(
+            // PhysFalling (0x024c5c31): mark a zero-time hit penetrating and resolve it once.
+            // The current movement model clears MovementBase when entering Falling.
+            if hit.time == 0.0 && !hit.start_penetrating {
+                hit.start_penetrating = true;
+                let adj = get_penetration_adjustment(&hit);
+                let _ = resolve_penetration(
                     &mut self.location,
                     self.capsule,
                     adj,
-                    &pen_hit,
+                    &hit,
                     &self.config,
                     self.bad_floor_penetration_count,
                     &mut self.events,
                     world,
-                ) {
-                    let retry = safe_move_updated_component(
-                        &mut self.location,
-                        self.capsule,
-                        adjusted,
-                        true,
-                        &self.config,
-                        self.bad_floor_penetration_count,
-                        &mut self.events,
-                        world,
-                    );
-                    hit = retry.hit;
-                }
+                );
             }
-
             if hit.blocking_hit {
                 self.events.push(MovementEvent::SweepHit { stage: "move", hit });
             }
-            // Stock `PhysFalling` checks only `IsSwimming()` (`0x024c5cce`).
+
+            let mut sub_time_remaining = (1.0 - hit.time) * time_tick;
             if self.movement_mode == MovementMode::Swimming {
-                let used_time = time_tick * hit.time;
-                let rem = remaining_time + (time_tick - used_time);
-                self.start_swimming(old_location, old_velocity, used_time, rem, iterations, world);
+                remaining_time += sub_time_remaining;
+                if remaining_time >= MIN_TICK_TIME {
+                    self.start_swimming(old_location, old_velocity, time_tick, remaining_time, iterations, world);
+                }
                 return;
             }
 
-            let mut sub_time_tick_remaining = time_tick * (1.0 - hit.time);
-
-            if hit.is_valid_blocking_hit() {
-                if is_valid_landing_spot(self.location, &hit, self.capsule, &self.config, world) {
-                    remaining_time += sub_time_tick_remaining;
-                    self.process_landed(&hit, remaining_time, iterations, world);
+            if hit.time < 1.0 {
+                if self.is_falling_landing_spot(&hit, world) {
+                    self.process_landed(&hit, remaining_time + sub_time_remaining, iterations, world);
                     return;
-                } else {
-                    // ARK `bAllowImpactDeflection` (`0x1424c5760` lines 13722-13729).
-                    if self.config.allow_impact_deflection
-                        && self.velocity.size_2d() < 0.001
-                        && self.velocity.z < 0.0
-                    {
-                        self.velocity.x = 200.0;
-                        self.velocity.z = 120.0;
-                    }
+                }
 
-                    // `ShouldCheckForValidLandingSpot` fallback (`0x1424c5760` lines 13733-13762).
-                    if should_check_for_valid_landing_spot(self.capsule, &hit) {
-                        let mut floor = FindFloorResult::default();
-                        find_floor(
-                            self.location,
-                            &mut floor,
-                            false,
-                            None,
-                            self.capsule,
-                            MovementMode::Falling,
-                            &self.config,
-                            world,
-                        );
-                        if floor.blocking_hit {
-                            self.events.push(MovementEvent::SweepHit { stage: "edge floor", hit: floor.hit_result });
-                        }
-                        if floor.is_walkable_floor()
-                            && is_valid_landing_spot(
-                                self.location,
-                                &floor.hit_result,
-                                self.capsule,
-                                &self.config,
-                                world,
-                            )
-                        {
-                            remaining_time += sub_time_tick_remaining;
-                            self.process_landed(&floor.hit_result, remaining_time, iterations, world);
-                            return;
-                        }
-                    }
+                // PhysFalling (0x024c5d56): ARK's optional impact deflection.
+                if self.config.allow_impact_deflection
+                    && self.velocity.size_2d() < 0.001
+                    && self.velocity.z < 0.0
+                {
+                    self.velocity.x = 200.0;
+                    self.velocity.z = 120.0;
+                }
 
-                    // ARK `bPreventSlidingWhileFalling` (`0x1424c5760` line 13780).
-                    if self.config.prevent_sliding_while_falling {
-                        self.velocity = Vec3::ZERO;
-                        continue;
-                    }
-
-                    // Impact against non-walkable wall or steep slope while falling: slide along it.
-                    let old_hit_normal = hit.normal;
-                    let mut delta = compute_slide_vector(
-                        adjusted,
-                        1.0 - hit.time,
-                        old_hit_normal,
-                        &hit,
+                let impact_delta = self.velocity * time_tick;
+                if should_check_for_valid_landing_spot(self.capsule, &hit) {
+                    let mut floor = FindFloorResult::default();
+                    find_floor(
+                        self.location,
+                        &mut floor,
+                        false,
+                        None,
+                        self.capsule,
                         MovementMode::Falling,
                         &self.config,
+                        world,
                     );
-                    delta = handle_slope_boosting(
-                        delta,
-                        adjusted,
-                        1.0 - hit.time,
-                        old_hit_normal,
-                        &hit,
-                    );
+                    if floor.blocking_hit {
+                        self.events.push(MovementEvent::SweepHit { stage: "edge floor", hit: floor.hit_result });
+                    }
+                    if floor.is_walkable_floor() && self.is_falling_landing_spot(&floor.hit_result, world) {
+                        self.process_landed(&floor.hit_result, remaining_time + sub_time_remaining, iterations, world);
+                        return;
+                    }
+                }
 
-                    // Decompiled `0x1424c5760` lines 13780-13875: compute slide velocity from
-                    // `delta / sub_time_tick_remaining`.
-                    if delta.dot(adjusted) > 0.0 {
-                        if sub_time_tick_remaining >= MIN_TICK_TIME {
-                            self.velocity = delta / sub_time_tick_remaining;
+                let old_hit_normal = hit.normal;
+                let old_impact_normal = hit.impact_normal;
+                let mut delta = compute_slide_vector(
+                    impact_delta,
+                    1.0 - hit.time,
+                    old_hit_normal,
+                    &hit,
+                    MovementMode::Falling,
+                    &self.config,
+                );
+                // PhysFalling writes velocity before testing direction and bPreventSlidingWhileFalling.
+                if sub_time_remaining > KINDA_SMALL_NUMBER {
+                    self.velocity = delta * sub_time_remaining.recip();
+                }
+
+                if delta.dot(impact_delta) > 0.0 && !self.config.prevent_sliding_while_falling {
+                    hit = self.sweep_falling_slide(delta, "slide", world);
+                    if hit.time < 1.0 {
+                        sub_time_remaining *= 1.0 - hit.time;
+                        if self.is_falling_landing_spot(&hit, world) {
+                            self.process_landed(&hit, remaining_time + sub_time_remaining, iterations, world);
+                            return;
                         }
 
-                        let slide_res = safe_move_updated_component(
-                            &mut self.location,
-                            self.capsule,
-                            delta,
-                            true,
+                        let first_slide_delta = delta;
+                        two_wall_adjust(
+                            &mut delta,
+                            &hit,
+                            old_hit_normal,
+                            MovementMode::Falling,
+                            &self.current_floor,
                             &self.config,
-                            self.bad_floor_penetration_count,
-                            &mut self.events,
-                            world,
                         );
-                        hit = slide_res.hit;
-                        if hit.blocking_hit {
-                            self.events.push(MovementEvent::SweepHit { stage: "slide", hit });
-                        }
-
-                        if hit.is_valid_blocking_hit() {
-                            if is_valid_landing_spot(self.location, &hit, self.capsule, &self.config, world) {
-                                sub_time_tick_remaining *= 1.0 - hit.time;
-                                remaining_time += sub_time_tick_remaining;
-                                self.process_landed(&hit, remaining_time, iterations, world);
-                                return;
-                            }
-
-                            // Two-wall corner deflection while falling + post-adjust slope boost clamp.
-                            two_wall_adjust(
-                                &mut delta,
-                                &hit,
-                                old_hit_normal,
-                                MovementMode::Falling,
-                                &self.current_floor,
-                                &self.config,
+                        if delta.z > 0.0 {
+                            delta = handle_slope_boosting(
+                                delta, first_slide_delta, 1.0 - hit.time, hit.normal, &hit,
                             );
-                            if delta.z > 0.0 {
-                                delta = handle_slope_boosting(
-                                    delta,
-                                    adjusted,
-                                    1.0 - hit.time,
-                                    hit.normal,
-                                    &hit,
-                                );
+                        }
+                        if sub_time_remaining > KINDA_SMALL_NUMBER {
+                            self.velocity = delta * sub_time_remaining.recip();
+                        }
+
+                        let ditch = old_impact_normal.z > 0.0
+                            && hit.impact_normal.z > 0.0
+                            && delta.z.abs() <= KINDA_SMALL_NUMBER
+                            && old_impact_normal.dot(hit.impact_normal) < 0.0;
+
+                        hit = self.sweep_falling_slide(delta, "slide2", world);
+                        if hit.time == 0.0 {
+                            let mut side = (old_hit_normal + hit.impact_normal).safe_normal_2d(SMALL_NUMBER);
+                            if side.x.abs() < KINDA_SMALL_NUMBER && side.y.abs() < KINDA_SMALL_NUMBER {
+                                side = Vec3::new(old_hit_normal.y, -old_hit_normal.x, 0.0)
+                                    .safe_normal(SMALL_NUMBER);
                             }
-                            if !delta.is_nearly_zero(1.0e-3) {
-                                let res2 = safe_move_updated_component(
-                                    &mut self.location,
-                                    self.capsule,
-                                    delta,
-                                    true,
-                                    &self.config,
-                                    self.bad_floor_penetration_count,
-                                    &mut self.events,
-                                    world,
-                                );
-                                if res2.hit.blocking_hit {
-                                    self.events.push(MovementEvent::SweepHit { stage: "slide2", hit: res2.hit });
-                                }
-                                if res2.hit.is_valid_blocking_hit()
-                                    && is_valid_landing_spot(
-                                        self.location,
-                                        &res2.hit,
-                                        self.capsule,
-                                        &self.config,
-                                        world,
-                                    )
-                                {
-                                    remaining_time += sub_time_tick_remaining * (1.0 - res2.hit.time);
-                                    self.process_landed(&res2.hit, remaining_time, iterations, world);
-                                    return;
-                                }
+                            hit = self.sweep_falling_slide(side, "side step", world);
+                        }
+                        // PhysFalling (0x024c66bd): the final landing checks walkability
+                        // and gives ProcessLanded zero remaining time.
+                        if (ditch || self.is_falling_landing_spot(&hit, world) || hit.time == 0.0)
+                            && is_walkable(&hit, &self.config)
+                        {
+                            self.process_landed(&hit, 0.0, iterations, world);
+                            return;
+                        }
+
+                        // PhysFalling (0x024c66da): escape a virtual ditch on a walkable surface.
+                        if self.config.perch_radius_threshold > 0.0
+                            && hit.time == 1.0
+                            && old_impact_normal.z >= self.config.walkable_floor_z
+                        {
+                            let moved = self.location - old_location;
+                            if moved.z.abs() <= time_tick * 0.2 && moved.size_squared_2d() <= time_tick * 4.0 {
+                                use crate::slide::stock_rand_fraction;
+                                let max_speed = self.get_max_speed();
+                                self.velocity.x += max_speed * 0.25 * (stock_rand_fraction() - 0.5);
+                                self.velocity.y += max_speed * 0.25 * (stock_rand_fraction() - 0.5);
+                                self.velocity.z = (self.config.jump_z_velocity * 0.25).max(1.0);
+                                self.sweep_falling_slide(self.velocity * time_tick, "perch nudge", world);
                             }
                         }
-                    } else if hit.normal.z < 0.0 && self.velocity.z > 0.0 {
-                        // Head bump against ceiling: zero positive Z velocity.
-                        self.velocity.z = 0.0;
                     }
                 }
             }
 
-            if self.velocity.size_squared_2d() <= KINDA_SMALL_NUMBER * 10.0 {
+            // PhysFalling (0x024c6890): clear very small horizontal velocity.
+            if self.velocity.size_squared_2d() <= 0.0009999999 {
                 self.velocity.x = 0.0;
                 self.velocity.y = 0.0;
             }
-            let _ = old_location;
         }
+    }
+
+    fn is_falling_landing_spot<Q: CollisionQuery>(&self, hit: &HitResult, world: &Q) -> bool {
+        // IsValidLandingSpot re-tests IsWalkable on the original hit after FindFloor.
+        !hit.start_penetrating
+            && is_valid_landing_spot(self.location, hit, self.capsule, &self.config, world)
+    }
+
+    fn sweep_falling_slide<Q: CollisionQuery>(
+        &mut self,
+        delta: Vec3,
+        stage: &'static str,
+        world: &Q,
+    ) -> HitResult {
+        let hit = safe_move_updated_component(
+            &mut self.location,
+            self.capsule,
+            delta,
+            true,
+            &self.config,
+            self.bad_floor_penetration_count,
+            &mut self.events,
+            world,
+        ).hit;
+        if hit.blocking_hit {
+            self.events.push(MovementEvent::SweepHit { stage, hit });
+        }
+        hit
     }
 
     /// Exact UE 4.5 `UCharacterMovementComponent::ProcessLanded` (`0x1424cd090`).
