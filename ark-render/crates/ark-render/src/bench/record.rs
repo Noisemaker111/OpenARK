@@ -88,7 +88,7 @@ pub(super) fn call_tree(out: &mut String, c: &Counts, share: &dyn Fn(u64) -> f64
 }
 
 /// User + kernel CPU time of the whole process, in 100 ns units.
-pub(super) fn process_cpu() -> u64 {
+pub(crate) fn process_cpu() -> u64 {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
     let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };

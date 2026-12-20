@@ -47,3 +47,27 @@ export function processMeter(pid: number) {
 }
 
 export type ProcessSample = ReturnType<ReturnType<typeof processMeter>["read"]>;
+
+// Whole-machine CPU accounting for a benchmark interval. Kernel time includes
+// idle. Read at the interval boundaries only, independently of the game PID.
+export function systemCpu() {
+  const { dlopen, ptr } = require("bun:ffi") as typeof import("bun:ffi");
+  const lib = dlopen("kernel32.dll", {
+    GetSystemTimes: { args: ["ptr","ptr","ptr"], returns: "i32" },
+  });
+  try {
+    const times = new BigUint64Array(3);
+    if (!lib.symbols.GetSystemTimes(ptr(times), ptr(times, 8), ptr(times, 16))) return null;
+    return { idle: Number(times[0]), total: Number(times[1] + times[2]) };
+  } finally {
+    lib.close();
+  }
+}
+
+type Cpu = ReturnType<typeof systemCpu>;
+export function backgroundCpuPct(a: Cpu, b: Cpu, gameSeconds: number) {
+  if (!a || !b || !Number.isFinite(gameSeconds) || gameSeconds < 0) return null;
+  const total = b.total - a.total, idle = b.idle - a.idle;
+  if (total <= 0 || idle < 0 || idle > total || gameSeconds * 1e7 > total) return null;
+  return 100 * Math.max(0, total - idle - gameSeconds * 1e7) / total;
+}

@@ -408,6 +408,26 @@ fn open_console(engine: *mut c_void) {
 
 const LONG_HITCH_THRESHOLD_MS: u64 = 2_000;
 
+// Only diagnostic benchmark sessions need every unrounded count. These are
+// module-relative addresses, symbolized offline after the player has moved.
+pub(crate) fn bench_leaves(c: &Counts, enabled: bool) -> String {
+    if !enabled || c.samples == 0 {
+        return String::new();
+    }
+    use std::fmt::Write;
+    let mut field = String::from(",\"gt_leaves\":[");
+    let mut sep = "";
+    for (&rva, &count) in &c.exclusive {
+        if count == 0 {
+            continue;
+        }
+        let _ = write!(&mut field, "{sep}[{rva},{count}]");
+        sep = ",";
+    }
+    field.push(']');
+    field
+}
+
 pub(crate) fn top_k_names(c: &Counts, k: usize) -> Vec<String> {
     if c.samples == 0 {
         return Vec::new();
@@ -836,6 +856,17 @@ pub fn install() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bench_keeps_rare_leaves_only_on_request() {
+        let mut c = Counts { samples: 20_000, ..Counts::default() };
+        c.exclusive.insert(12, 1);
+        c.exclusive.insert(53, 0);
+        assert_eq!(bench_leaves(&c, false), "");
+        assert_eq!(bench_leaves(&c, true), ",\"gt_leaves\":[[12,1]]");
+        c.exclusive.clear();
+        assert_eq!(bench_leaves(&c, true), ",\"gt_leaves\":[]");
+    }
 
     #[test]
     fn top_chains_walks_past_four_hops_to_true_leaf_and_format_hotspots_includes_leaves() {

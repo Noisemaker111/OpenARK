@@ -14,6 +14,7 @@ use autojoin::*;
 use combat::*;
 use probe::*;
 use record::*;
+pub(crate) use record::process_cpu;
 
 use crate::bench_script::{self, Step};
 use crate::game::slot;

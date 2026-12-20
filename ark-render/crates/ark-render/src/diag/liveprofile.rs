@@ -26,6 +26,7 @@ use super::loadprofile::LoadProfileScope;
 
 struct Live {
     label: String,
+    cpu_100ns: u64,
     scope: Option<LoadProfileScope>,
     base: Option<crate::hooks::WindowBase>,
     /// `elapsed_ms` at which `tick` stops it (`arkprofile start <name> <secs>`).
@@ -95,13 +96,14 @@ pub fn console(command: &str) -> Option<String> {
 
 /// Opens the sampler scope and the frame window for `label`.
 fn begin(label: &str, secs: Option<u32>, sample: bool) -> Live {
-    let mut base = None;
-    let _ = crate::hooks::window(&mut base);
     // A timed walk must not wake the stack sampler or mark gameplay as a load.
     let scope = sample.then(|| LoadProfileScope::enter(label));
     crate::log(&format!("diag: LIVE_PROFILE start {label}"));
     let until_ms = secs.map(|s| super::elapsed_ms() + u64::from(s) * 1000);
-    Live { label: label.to_string(), scope, base, until_ms }
+    let mut base = None;
+    let _ = crate::hooks::window(&mut base);
+    let cpu_100ns = crate::bench::process_cpu();
+    Live { label: label.to_string(), cpu_100ns, scope, base, until_ms }
 }
 
 /// A frame at or over this is "slow" (under 20 fps).
@@ -172,6 +174,7 @@ pub fn tick() {
 
 /// Closes the sampler scope (emits the `LOAD_PROFILE` table) and logs the stretch's frames.
 fn finish(mut l: Live) -> String {
+    let end_cpu = crate::bench::process_cpu();
     let w = crate::hooks::window(&mut l.base);
     drop(l.scope);
     let line = match &w {
@@ -180,7 +183,11 @@ fn finish(mut l: Live) -> String {
     };
     crate::log(&format!("diag: LIVE_FRAMES {line}"));
     if let Some(w) = &w {
-        super::event("live_frames", &format!("live profile {line}"), &frames_json(&l.label, w));
+        let mut fields = frames_json(&l.label, w);
+        if l.cpu_100ns != 0 && end_cpu > l.cpu_100ns {
+            fields.push_str(&format!(",\"cpu_100ns\":{}", end_cpu - l.cpu_100ns));
+        }
+        super::event("live_frames", &format!("live profile {line}"), &fields);
     }
     format!("arkprofile: {line} (table: `openark load-profile --map {}`)", l.label)
 }

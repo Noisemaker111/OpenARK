@@ -1,13 +1,47 @@
 import { describe, expect, test } from "bun:test";
-import { frameWindow, parseDiagDelta } from "./bench-client.ts";
+import { frameWindow, parseDiagDelta, schedule } from "./bench-client.ts";
+import { checkedLeaves, groupedLeaves } from "./bench-client-stacks.ts";
+import { backgroundCpuPct, systemCpu } from "./kit/process-sample-win32.ts";
 
 const line = (o: object) => JSON.stringify(o);
+
+test("background load excludes idle and the measured game across all cores", () => {
+  const a = { idle: 1e7, total: 2e7 }, b = { idle: 2e7, total: 6e7 };
+  expect(backgroundCpuPct(a, b, 2)).toBe(25);
+  expect(backgroundCpuPct(a, a, 0)).toBeNull();
+  expect(backgroundCpuPct(null, b, 0)).toBeNull();
+  expect(backgroundCpuPct(a, b, 7)).toBeNull();
+  if (process.platform === "win32") expect(systemCpu()?.total).toBeGreaterThan(0);
+});
+
+test("sampler pairs reverse order and cannot mix treatments", () => {
+  const args = ["--sampler-pairs", "3"];
+  const legs = schedule(options(args));
+  expect(legs.map(l => l.disabled)).toEqual([false,true,true,false,false,true]);
+  expect(legs.map(l => l.pair)).toEqual([1,1,2,2,3,3]);
+  for (const flag of ["--profile-walk", "--compare", "--open-control", "--no-load-sampler"])
+    expect(() => options([...args, flag])).toThrow();
+  for (const value of ["0", "1.5", "6"]) expect(() => options(["--sampler-pairs", value])).toThrow();
+});
+
+test("exact leaf counts keep unsymbolized and missing samples separate", () => {
+  const data = checkedLeaves([[4097, 3], [4098, 4], [8192, 1]], 10)!;
+  expect(data.missing).toBe(2);
+  expect(groupedLeaves(data, new Map([["0x1001", "Free+0x1"], ["0x1002","Free+0x2"]]))).toEqual([
+    {name:"Free", samples:7, pct:70}, {name:"0x2000", samples:1, pct:10}
+  ]);
+  expect(checkedLeaves(undefined, 2)).toBeUndefined();
+  for (const rows of [[[1, 3]], [[1, 1], [1, 1]], [[-1, 1]], [[1, 0]], [[1,"2"]]])
+    expect(() => checkedLeaves(rows, 2)).toThrow();
+});
 
 test("frame totals require a single complete PID-labelled interval, independent of heartbeats", () => {
   const label = "live:walk-22";
   const f = { kind: "live_frames", label, secs: 15.03, frames: 851, p50_ms: 16, p95_ms: 21, p99_ms: 29, gt_ms: 8, rt_ms: 4, gpu_ms: 0 };
   const rows = [line({ ...f, label: "live:walk-2" }), line({ kind: "heartbeat", gpu_ms: 15 }), line(f)];
   expect(frameWindow(rows.join("\n"), label, 15)).toMatchObject({ frames: 851, p95Ms: 21, gtSamples: 0, gpuTimelineMs: null });
+  expect(frameWindow(line(f), label, 15).cpuMsPerFrame).toBeNull();
+  expect(frameWindow(line({...f, cpu_100ns: 851 * 345000}), label, 15).cpuMsPerFrame).toBe(34.5);
   expect(frameWindow([...rows, line({ kind: "load_profile", label, gt_samples: 6011, sampler_suspended_ms: 291 })].join("\n"), label, 15))
     .toMatchObject({ gtSamples: 6011, suspendedMs: 291 });
   for (const invalid of ["", rows.slice(0,2).join("\n"), rows.join("\n")+"\n"+line(f), line({...f,secs: 10}), line({...f,frames: 0}),line({...f,secs: 21})])

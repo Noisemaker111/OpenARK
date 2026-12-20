@@ -275,6 +275,7 @@ struct LoadProfileState {
     /// runs LoadGameMods inside Browse/LoadMap, so the outer total alone hides it.
     parts: Vec<(String, u64, Option<u64>)>,
     started_ms: u64,
+    cpu_start: u64,
     gt0: Counts,
     assets0: u64,
     opens0: crate::loadfix::open_cost::Snapshot,
@@ -320,6 +321,7 @@ impl LoadProfileScope {
                         labels: vec![label.to_string()],
                         parts: Vec::new(),
                         started_ms: super::elapsed_ms(),
+                        cpu_start: crate::bench::process_cpu(),
                         gt0: live_counts().into_iter().next().unwrap_or_default(),
                         assets0: lf.assets_opened,
                         opens0: crate::loadfix::open_cost::snapshot(),
@@ -361,6 +363,7 @@ impl Drop for LoadProfileScope {
         sync_gate();
         let Some(st) = LOAD_PROFILE.lock().ok().and_then(|mut g| g.take()) else { return };
         let dur_ms = super::elapsed_ms().saturating_sub(st.started_ms);
+        let cpu_delta = crate::bench::process_cpu().saturating_sub(st.cpu_start);
         // Short loads (menu transitions) are not worth a ranked table in the log.
         if dur_ms < 250 {
             return;
@@ -388,7 +391,7 @@ impl Drop for LoadProfileScope {
             "load_profile",
             &format!("load profile {label} {dur_ms}ms samples={}", gt.samples),
             &format!(
-                "\"label\":\"{}\",\"dur_ms\":{},\"gt_samples\":{},\"rt_samples\":{},\"sampler_suspended_ms\":{},\"assets_opened\":{},\"bytes_read\":{},\"top_gt\":{},\"top_gt_incl\":{},\"gt_chains\":{}",
+                "\"label\":\"{}\",\"dur_ms\":{},\"gt_samples\":{},\"rt_samples\":{},\"sampler_suspended_ms\":{},\"assets_opened\":{},\"bytes_read\":{},\"top_gt\":{},\"top_gt_incl\":{},\"gt_chains\":{},\"cpu_100ns\":{}{}",
                 crate::ue::win::json_escape(&label),
                 dur_ms,
                 gt.samples,
@@ -399,6 +402,8 @@ impl Drop for LoadProfileScope {
                 arr(&top),
                 arr(&incl),
                 arr(&chains),
+                if st.cpu_start == 0 { 0 } else { cpu_delta },
+                super::bench_leaves(&gt, std::env::var_os("ARK_BENCH_LEAVES").is_some_and(|v| v == "1")),
             ),
         );
         crate::log(&format!(

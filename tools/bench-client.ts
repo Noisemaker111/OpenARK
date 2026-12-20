@@ -19,9 +19,10 @@ import { join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { createHash } from "node:crypto";
 import { prepare } from "./bench-client-build.ts";
+import { checkedLeaves, symbolizeLeaves } from "./bench-client-stacks.ts";
 import * as rig from "./accept/rig.ts";
 import { deltaCm, parseGameState } from "./accept/rig-play.ts";
-import { processMeter, type ProcessSample } from "./kit/process-sample-win32.ts";
+import { backgroundCpuPct, processMeter, systemCpu, type ProcessSample } from "./kit/process-sample-win32.ts";
 
 const root = rig.root;
 const dir = join(root, "target", "bench-client");
@@ -43,16 +44,19 @@ export function options(args: string[]) {
       "base-ref": { type: "string", default: "2028023d" },
       "now-ref": { type: "string", default: "HEAD" },
       report: { type: "string" },
+      symbols: { type: "string" },
       against: { type: "string" },
       "no-warmup": { type: "boolean" },
       "open-control": { type: "boolean" },
       "profile-walk": { type: "boolean" },
       "frames": { type: "boolean" },
       "no-load-sampler": { type: "boolean" },
+      "sampler-pairs": { type: "string" },
       help: { type: "boolean" },
     },
   });
   const seconds = Number(v.seconds);
+  const pairs = Number(v["sampler-pairs"] ?? 0);
   const variants = (v.variants ?? (v.compare ? "now,base,opts-off" : "now"))
     .split(",")
     .map((x) => (x.trim() === "stock" ? "opts-off" : x.trim())) as Variant[];
@@ -65,11 +69,21 @@ export function options(args: string[]) {
     !/^\w+$/.test(v.map) ||
     !["any", "rig-1", "rig-2"].includes(v.slot) ||
     (v.compare && v.variants) ||
+    (v.symbols && !v.report) ||
+    (v["sampler-pairs"] !== undefined && (!Number.isInteger(pairs) || pairs < 1 || pairs > 5 ||
+      v.compare || v.variants || v.against || v.report || v["open-control"] || v["no-load-sampler"] || v["profile-walk"])) ||
     (v["profile-walk"] && (v.frames || v["no-load-sampler"])) ||
     (v.against && (v.compare || v.variants || v.report))
   )
     throw Error("Invalid benchmark options. See --help");
-  return { ...v, seconds, variants };
+  return { ...v, seconds, variants, pairs };
+}
+
+/** Reverse order every other pair so the second boot is not always the same treatment. */
+export function schedule(opts: ReturnType<typeof options>) {
+  if (!opts.pairs) return opts.variants.map(variant => ({variant, pair: 0, disabled: Boolean(opts["no-load-sampler"])}));
+  return Array.from({length: opts.pairs}, (_, i) =>
+    (i % 2 ? [true, false] : [false, true]).map(disabled => ({variant: "now" as const, pair: i + 1, disabled}))).flat();
 }
 
 export interface DiagSummary {
@@ -218,8 +232,13 @@ export function verifyLoad(text: string, map: string, sha: string, log = "") {
   const d = parseDiagDelta(text, map);
   if (!d.loadMs && records.length) Object.assign(d, parseDiagDelta(records.join("\n"), map), { l2Bytes: d.l2Bytes });
   if (!d.loadMs) throw Error("No matching map load");
+  const loadProfile = events.find(e => e.kind === "load_profile" && e.dur_ms === d.loadMs &&
+    typeof e.label === "string" && e.label.toLowerCase().split("+").some((part: string) =>
+      part.startsWith("load_map:") && part.split(/[/:?]/).at(-1) === map.toLowerCase()));
   return {
     loadMs: d.loadMs,
+    loadLeaves: checkedLeaves(loadProfile?.gt_leaves, d.loadSamples),
+    mapCpuSeconds: loadProfile?.cpu_100ns > 0 ? loadProfile.cpu_100ns / 1e7 : null,
     loadSamples: d.loadSamples,
     suspendedMs: d.suspendedMs,
     windowsOpen,
@@ -363,7 +382,9 @@ export function frameWindow(text: string, label: string, seconds: number) {
     frames: Number(f.frames), seconds: Number(f.secs), fps: f.frames / f.secs,
     p50Ms: Number(f.p50_ms), p95Ms: Number(f.p95_ms), p99Ms: Number(f.p99_ms),
     gameMs: Number(f.gt_ms), renderMs: Number(f.rt_ms), gpuTimelineMs: f.gpu_ms > 0 ? Number(f.gpu_ms) : null,
+    cpuMsPerFrame: Number.isSafeInteger(f.cpu_100ns) && f.cpu_100ns > 0 ? f.cpu_100ns / 10000 / f.frames : null,
     gtSamples: Number(profiles[0]?.gt_samples ?? 0),
+    leaves: checkedLeaves(profiles[0]?.gt_leaves, profiles[0]?.gt_samples),
     suspendedMs: Number(profiles[0]?.sampler_suspended_ms ?? 0),
     top: (profiles[0]?.top_gt ?? []) as string[],
     inclusive: (profiles[0]?.top_gt_incl ?? []) as string[],
@@ -386,7 +407,9 @@ async function measure(
   const profileWalk = opts["profile-walk"];
   const countFrames = profileWalk || opts.frames;
   env.ARK_BENCH_NO_LOAD_SAMPLER = opts["no-load-sampler"] ? "1" : "0";
+  env.ARK_BENCH_LEAVES = profileWalk ? "1" : "0";
   env.ARK_BENCH_OPEN_CONTROL = v === "now" && opts["open-control"] ? "1" : "0";
+  const systemStart = systemCpu();
   const t = elapsed();
   const pid = stage(v, "launch-to-world", () => rig.up(lease, 600, [], lease.paths.desktop, true, { map, env }));
   const upMs = elapsed() - t;
@@ -400,6 +423,7 @@ async function measure(
   const meter = processMeter(pid);
   try {
     const world = meter.read();
+    const startupBackgroundPct = backgroundCpuPct(systemStart, systemCpu(), world.cpu);
     const log = delta(lease.paths.logFile, offset(lease.paths.logFile) < logBefore ? 0 : logBefore);
     const anchor = log.lastIndexOf("openark-agent-" + pid + " serving");
     const load = verifyLoad(delta(diag, before), map, sha, anchor < 0 ? "" : log.slice(anchor));
@@ -440,6 +464,7 @@ async function measure(
       lease,
     );
     const label = "walk-" + pid;
+    const playStart = systemCpu();
     if (countFrames) game("console", "arkprofile " + (profileWalk ? "start " : "frames ") + label);
     const move = Bun.spawn(cmd, {
       cwd: root,
@@ -457,6 +482,7 @@ async function measure(
       samples.push(meter.read());
     }
     const exit = await move.exited;
+    const playEnd = systemCpu();
     if (countFrames) game("console", "arkprofile stop");
     if (exit !== 0) throw Error("Move failed: " + (await output) + (await errors));
 
@@ -494,6 +520,8 @@ async function measure(
       launchToPlayerMs: playableMs - t,
       ...load,
       startupCpuSeconds: world.cpu,
+      startupBackgroundPct,
+      playBackgroundPct: backgroundCpuPct(playStart, playEnd, metrics.cpuSeconds),
       startupPeakMiB: world.peak / 1048576,
       startupReadBytes: world.read,
       ...metrics,
@@ -501,7 +529,7 @@ async function measure(
       walkMode: profileWalk ? "profile" : opts.frames ? "frames" : "process",
       loadSamplerDisabled: Boolean(opts["no-load-sampler"]),
       heartbeatCount,
-      cpuMsPerFrame: window ? metrics.cpuSeconds * 1000 / window.frames : undefined,
+      cpuMsPerFrame: window?.cpuMsPerFrame,
       from: from.pos,
       to: to.pos,
       movedCm,
@@ -518,6 +546,7 @@ async function measure(
 
 type Measurement = Awaited<ReturnType<typeof measure>>;
 type Row = Partial<Measurement> & {
+  pair?: number;
   recorded?: boolean;
   variant: Variant;
   ok: boolean;
@@ -545,7 +574,7 @@ export function report(rows: Row[]) {
   const seconds = (ms?: number) => (ms === undefined ? "-" : (ms / 1000).toFixed(2));
   console.table(
     rows.map((r) => ({
-      variant: r.variant,
+      variant: r.pair ? "pair " + r.pair + (r.loadSamplerDisabled ? " off" : " on") : r.variant,
       status: r.recorded ? "recorded" : r.ok ? "ok" : "incomplete",
       "to player s": seconds(r.playableMs),
       "map s": seconds(r.loadMs),
@@ -553,7 +582,7 @@ export function report(rows: Row[]) {
       "play s": seconds(r.segmentMs),
       "play CPU s": r.cpuSeconds?.toFixed(2),
       "WS MiB": r.wsMedianMiB?.toFixed(0),
-      "frames": r.window?.frames ?? "-",
+      frames: r.window?.frames ?? "-",
       "CPU ms/frame": r.cpuMsPerFrame?.toFixed(2) ?? "-",
       "p95 ms": r.window?.p95Ms ?? "-",
       "GPU timeline ms*": r.window?.gpuTimelineMs?.toFixed(2) ?? "-",
@@ -562,6 +591,8 @@ export function report(rows: Row[]) {
     })),
   );
   for (const r of rows) {
+    if (r.startupBackgroundPct != null && r.playBackgroundPct != null)
+      console.log(r.variant, "other CPU use | launch", r.startupBackgroundPct.toFixed(1) + "% | walk", r.playBackgroundPct.toFixed(1) + "%");
     const m = r.windowsOpen && openMeans(r.windowsOpen);
     if (m)
       console.log(
@@ -572,10 +603,18 @@ export function report(rows: Row[]) {
         m.eligibleUs.toFixed(1),
       );
   }
-  console.log("* Capped frame timing can include Present waits. opts-off still runs the Tiny loader and VFS.");
+  console.log("* GPU timeline time can include waits. A heartbeat alone is not a frame window. opts-off still runs the Tiny loader and VFS.");
+  for (const pair of new Set(rows.map(r => r.pair).filter(Boolean))) {
+    const on = rows.find(r => r.pair === pair && !r.loadSamplerDisabled);
+    const off = rows.find(r => r.pair === pair && r.loadSamplerDisabled);
+    if (on?.ok && off?.ok && on.loadMs && off.loadMs && on.loadSamples && off.loadSamples === 0
+        && on.saveSha && on.saveSha === off.saveSha && on.payload && on.payload === off.payload)
+      console.log("Pair", pair, "map time with sampler minus without (s)", ((on.loadMs-off.loadMs)/1000).toFixed(3));
+  }
   const base = rows.find((r) => r.variant === "base");
   const now = rows.find((r) => r.variant === "now");
-  if (base?.ok && now?.ok && base.loadMs && now.loadMs && base.saveSha && base.saveSha === now.saveSha)
+  if (base?.ok && now?.ok && base.loadMs && now.loadMs && base.saveSha && base.saveSha === now.saveSha &&
+      Boolean(base.loadSamplerDisabled) === Boolean(now.loadSamplerDisabled))
     console.log("Current minus previous map load", ((now.loadMs - base.loadMs) / 1000).toFixed(3), "s");
 }
 interface Result {
@@ -620,13 +659,23 @@ async function main() {
     console.log(
       "bun tools/bench-client.ts [--report file.json | --against file.json] [--compare | --variants now,base,opts-off] [--open-control] [--seconds 15] [--map TheIsland] [--slot any|rig-1|rig-2] [--base-ref 2028023d] [--now-ref HEAD]\nDefault: current commit only. --compare adds the previous build and Tiny with optional fixes off. One launch per leg.",
     );
-    console.log("--frames counts actual frames during the walk. --profile-walk also samples game stacks. --no-load-sampler disables stack sampling for overhead checks.");
+    console.log("--frames counts actual frames during the walk. --profile-walk also samples game stacks. --no-load-sampler disables stack sampling for overhead checks. --report file.json --symbols output.json resolves all recorded leaves offline.");
+    console.log("--sampler-pairs N alternates on/off order on the same save and signed payload with frame counts, 1 to 5 pairs.");
     return;
   }
   if (opts.report) {
     const data = readResult(opts.report);
     console.log("Recorded", data.run, data.map, data.slot, "total", data.elapsedMs, "ms");
     report([...data.rows, ...(data.recorded ?? [])]);
+    if (opts.symbols) {
+      const rows = data.rows.map(r => ({
+        variant: r.variant, pid: r.pid, payload: r.payload,
+        load: r.loadLeaves && symbolizeLeaves(checkedLeaves(r.loadLeaves.rows, r.loadLeaves.samples)!),
+        walk: r.window?.leaves && symbolizeLeaves(checkedLeaves(r.window.leaves.rows, r.window.leaves.samples)!),
+      }));
+      if (!rows.some(r => r.load || r.walk)) throw Error("No complete sample tables. Run --profile-walk on a supported build.");
+      writeFileSync(opts.symbols, JSON.stringify({run: data.run, rows}, null, 2), { flag: "wx" });
+    }
     return;
   }
   mkdirSync(dir, { recursive: true });
@@ -639,7 +688,7 @@ async function main() {
     if (!refs.has(which)) refs.set(which, resolveRef(opts[which === "base" ? "base-ref" : "now-ref"]));
   }
   const lease = stage("all", "lease", () =>
-    rig.acquire("bench-" + process.pid, 1800, slot === "any" ? {} : { slot: slot as rig.RigSlotName, only: true }),
+    rig.acquire("bench-" + process.pid, opts.pairs ? 7200 : 1800, slot === "any" ? {} : { slot: slot as rig.RigSlotName, only: true }),
   );
   const rows: Row[] = [];
   let recorded: Row[] = [];
@@ -677,14 +726,15 @@ async function main() {
       [...initialFiles, ...managed()].map((file) => [file, existsSync(file) ? readFileSync(file) : null] as const),
     );
     try {
-      for (const variant of opts.variants) {
-        const row: Row = { variant, ok: false };
+      for (const {variant, pair, disabled} of schedule(opts)) {
+        const row: Row = { variant, ok: false, pair, loadSamplerDisabled: disabled };
         rows.push(row);
         const t = rows.length === 1 ? 0 : elapsed();
         try {
           const { sha, build } = refs.get(variant === "base" ? "base" : "now")!;
           Object.assign(row, { ref: sha, buildRef: build });
           if (rig.rigPid(lease.slot)) throw Error("Slot occupied, refusing to replace game");
+          if (pair && rig.jonPids().length) throw Error("Player ARK opened during benchmark");
           const built = stage(variant, "build-and-stage", () => prepare(lease, build, dir));
           row.reusedBuild = built.reused;
           if (!((rig.freeVramMiB() ?? 0) >= 512)) throw Error("Cannot verify 512 MiB spare VRAM");
@@ -695,10 +745,14 @@ async function main() {
               recorded = references(history, opts.map, lease.slot, opts.seconds, row.saveSha);
               console.log("Historical comparison", history.run, "(only now is fresh)");
             }
+            if (pair && (!row.saveSha || rows[0].saveSha !== row.saveSha || (rows.length > 1 && rows[0].payload !== built.sha12)))
+              throw Error("Sampler pairs require an unchanged save and payload");
             Object.assign(
               row,
-              await measure(lease, variant, opts.map, opts.seconds, built.sha12, opts, row),
+              await measure(lease, variant, opts.map, opts.seconds, built.sha12,
+                pair ? { ...opts, frames: true, "no-load-sampler": disabled } : opts, row),
             );
+            if (pair && !disabled && !row.loadSamples) throw Error("Missing enabled sampler control");
             row.playableMs = row.commandToPlayerMs! - t;
             save();
           } finally {
