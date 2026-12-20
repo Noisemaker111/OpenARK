@@ -1369,10 +1369,9 @@ fn load_map_physics_and_navmesh(
                         });
                     if has_geom && !bs.owner_name.is_empty() {
                         let key = short_mesh_key(&bs.owner_name);
-                        if !inline_mesh_shapes.contains_key(&key) {
-                            let shape_id = builder.geometry_mut().add_body_setup(bs);
-                            inline_mesh_shapes.insert(key, shape_id);
-                        }
+                        inline_mesh_shapes
+                            .entry(key)
+                            .or_insert_with(|| builder.geometry_mut().add_body_setup(bs));
                     }
                     continue;
                 }
