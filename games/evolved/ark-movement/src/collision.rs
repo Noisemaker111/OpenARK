@@ -432,16 +432,16 @@ impl CollisionQuery for AnalyticalWorld {
             .is_some_and(|h| h.start_penetrating)
     }
 
-    fn water_volume_at(&self, location: Vec3, capsule: CapsuleShape) -> Option<WaterVolumeInfo> {
+    fn water_volume_at(&self, location: Vec3, _capsule: CapsuleShape) -> Option<WaterVolumeInfo> {
         let mut best: Option<WaterVolumeInfo> = None;
         for region in &self.water_regions {
-            let overlaps = location.x + capsule.radius >= region.min.x
-                && location.x - capsule.radius <= region.max.x
-                && location.y + capsule.radius >= region.min.y
-                && location.y - capsule.radius <= region.max.y
-                && location.z + capsule.half_height >= region.min.z
-                && location.z - capsule.half_height <= region.max.z;
-            if overlaps && best.is_none_or(|b| region.info.priority >= b.priority) {
+            let contains = location.x >= region.min.x
+                && location.x <= region.max.x
+                && location.y >= region.min.y
+                && location.y <= region.max.y
+                && location.z >= region.min.z
+                && location.z <= region.max.z;
+            if contains && best.is_none_or(|b| region.info.priority >= b.priority) {
                 best = Some(region.info);
             }
         }

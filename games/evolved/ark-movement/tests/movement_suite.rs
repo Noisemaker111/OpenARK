@@ -697,6 +697,7 @@ fn water_entry_swimming_buoyancy_and_exit() {
     let mut entered = false;
     for _ in 0..60 {
         cm.perform_movement(1.0 / 30.0, &world);
+        cm.update_swimming_state(&world);
         if cm.events.iter().any(|e| matches!(e, MovementEvent::EnteredWater { .. })) {
             entered = true;
             break;
@@ -710,6 +711,7 @@ fn water_entry_swimming_buoyancy_and_exit() {
     for _ in 0..45 {
         cm.prepare_input_acceleration(Vec3::new(0.0, 0.0, 2048.0));
         cm.perform_movement(1.0 / 30.0, &world);
+        cm.update_swimming_state(&world);
     }
     assert_eq!(cm.movement_mode, MovementMode::Swimming);
     assert!(cm.location.z <= 2.0, "surface hopping prevention should keep swimmer at surface: {:?}", cm.location);
@@ -721,6 +723,7 @@ fn water_entry_swimming_buoyancy_and_exit() {
     for _ in 0..90 {
         cm.prepare_input_acceleration(Vec3::new(0.0, 0.0, 2048.0));
         cm.perform_movement(1.0 / 30.0, &world);
+        cm.update_swimming_state(&world);
         if cm.events.iter().any(|e| matches!(e, MovementEvent::ExitedWater { .. })) {
             exited = true;
             break;

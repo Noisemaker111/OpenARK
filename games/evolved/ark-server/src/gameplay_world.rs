@@ -1850,8 +1850,7 @@ impl GameplayWorld {
             let dt_eff = delta_time.max(0.033);
             let horiz = (step.x * step.x + step.y * step.y).sqrt();
             let max_horiz = max_walk * 1.65 * dt_eff + 120.0;
-            let near_structure = input.client_movement_base.is_some()
-                || player.movement.current_floor.hit_result.start_penetrating
+            let near_structure = player.movement.current_floor.hit_result.start_penetrating
                 || physics.overlap_capsule(old_loc, player.movement.capsule)
                 || self.structures.values().any(|s| {
                     let dx = s.location.x - input.client_loc.x;

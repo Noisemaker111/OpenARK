@@ -230,8 +230,25 @@ fn survivor_ground_speed_uses_current_load_and_inherited_pawn_shape() {
 
 #[test]
 fn position_recovery_does_not_turn_accumulated_error_into_momentum() {
+    use ark_gameplay::Vec3 as GpVec3;
+    use ark_gameplay::structures::{Structure, StructureMaterial};
     use ark_movement::{CompressedFlags, ServerMoveInput, Vec3};
     let mut server = boot_server("survivor-recovery");
+    let structure_id = server.world.spawn_actor("Structure_Floor_Stone_C", [0.0; 6]);
+    server.gameplay.structures.insert(
+        structure_id,
+        Structure::new(
+            1,
+            "Structure_Floor_Stone_C".to_string(),
+            StructureMaterial::Stone,
+            GpVec3::new(0.0, 0.0, 0.0),
+            0,
+            0,
+            15000.0,
+            true,
+            1.0,
+        ),
+    );
     let player = server.gameplay.players.get_mut(&CONN).unwrap();
     let start = Vec3::UP * 88.15;
     let velocity = Vec3::FORWARD * 120.;
@@ -245,7 +262,7 @@ fn position_recovery_does_not_turn_accumulated_error_into_momentum() {
         compressed_flags: CompressedFlags::NONE,
         client_roll: 0,
         view: 0,
-        client_movement_base: Some(1),
+        client_movement_base: None,
         client_movement_mode: 1,
     };
     server.gameplay.handle_server_move(&mut server.world, &floor, CONN, input, 1.).unwrap();

@@ -400,8 +400,9 @@ impl CharacterMovement {
             return;
         }
 
-        // Check water entry before walking.
-        if self.check_enter_water(world) {
+        // Stock `PhysWalking` (`0x024cac60`) never checks `IsSubmerged` directly;
+        // water transitions happen in `APrimalCharacter::UpdateSwimmingState`.
+        if self.movement_mode == MovementMode::Swimming {
             self.start_swimming(self.location, self.velocity, 0.0, delta_time, iterations, world);
             return;
         }
@@ -504,7 +505,7 @@ impl CharacterMovement {
                 // Move along the current walkable floor (or step up / slide).
                 self.move_along_floor(move_velocity, time_tick, Some(&mut step_down_result), world);
 
-                if self.check_enter_water(world) {
+                if self.movement_mode == MovementMode::Swimming {
                     self.start_swimming(old_location, old_velocity, time_tick, remaining_time, iterations, world);
                     return;
                 }
@@ -602,8 +603,8 @@ impl CharacterMovement {
                     self.bad_floor_penetration_count += 1;
                 }
 
-                // Check water entry after floor adjust.
-                if self.check_enter_water(world) {
+                // Stock `PhysWalking` checks only `IsSwimming()` (`0x024cc6b8`).
+                if self.movement_mode == MovementMode::Swimming {
                     self.start_swimming(old_location, self.velocity, time_tick, remaining_time, iterations, world);
                     return;
                 }
@@ -850,8 +851,8 @@ impl CharacterMovement {
                 }
             }
 
-            // Check water entry during fall.
-            if self.check_enter_water(world) {
+            // Stock `PhysFalling` checks only `IsSwimming()` (`0x024c5cce`).
+            if self.movement_mode == MovementMode::Swimming {
                 let used_time = time_tick * hit.time;
                 let rem = remaining_time + (time_tick - used_time);
                 self.start_swimming(old_location, old_velocity, used_time, rem, iterations, world);
@@ -1082,15 +1083,13 @@ impl CharacterMovement {
         } else {
             0.0
         };
-        let top_z = self.location.z + self.capsule.half_height + extra_offset;
+        let water_top_z = water.surface_z + extra_offset;
         let bottom_z = self.location.z - self.capsule.half_height;
-        let full_height = (top_z - bottom_z).max(KINDA_SMALL_NUMBER);
-        if water.surface_z >= top_z {
-            1.0
-        } else if water.surface_z <= bottom_z {
+        let full_height = (2.0 * self.capsule.half_height).max(KINDA_SMALL_NUMBER);
+        if bottom_z > water_top_z {
             0.0
         } else {
-            ((water.surface_z - bottom_z) / full_height).clamp(0.0, 1.0)
+            ((water_top_z - bottom_z) / full_height).clamp(0.0, 1.0)
         }
     }
 
@@ -1102,6 +1101,31 @@ impl CharacterMovement {
             return false;
         }
         self.immersion_depth(world) > self.config.water_submerged_depth_threshold
+    }
+
+    /// Matches `APrimalCharacter::UpdateSwimmingState` (`0x004ebb30`), called
+    /// once per character tick (`APrimalCharacter::Tick` `0x004e8868`) rather
+    /// than inside `ServerMove`. Sets movement mode directly without
+    /// `StartSwimming` plunge boost, waterline pull, or base clearing.
+    pub fn update_swimming_state<Q: CollisionQuery>(&mut self, world: &Q) {
+        let Some(water) = world.water_volume_at(self.location, self.capsule) else {
+            return;
+        };
+        let swim_mode = self.config.default_water_movement_mode;
+        if self.check_enter_water(world) {
+            if self.movement_mode != swim_mode {
+                self.last_swim_time = self.world_time_secs;
+                self.events.push(MovementEvent::EnteredWater {
+                    surface_z: water.surface_z,
+                });
+                self.set_movement_mode(swim_mode, 0);
+            }
+        } else if self.movement_mode == swim_mode {
+            self.events.push(MovementEvent::ExitedWater {
+                surface_z: water.surface_z,
+            });
+            self.set_movement_mode(MovementMode::Falling, 0);
+        }
     }
 
     /// Exact UE 4.5 + ARK `UCharacterMovementComponent::StartSwimming` (`0x1424c3c50`).
@@ -1227,19 +1251,20 @@ impl CharacterMovement {
             return;
         }
 
-        let depth = self.immersion_depth(world);
-        // DEAD-END: exiting only outside the water volume raised Island resets from 21 to 33 and the surface plunge from 490 to 1003 cm/s.
-        // A step split precisely at the waterline retains the mode of the
-        // crossing. Otherwise the remaining fraction exits and re-enters.
-        if depth < self.config.water_submerged_depth_threshold && !self.config.enable_swimming_outside_of_water {
+        let water_info = world.water_volume_at(self.location, self.capsule);
+        // Stock `PhysSwimming` (`0x024c3b66..0x024c3b9e`) exits to `MOVE_Falling`
+        // only when leaving the water volume (`!bWaterVolume`), never on depth.
+        // Shallow-surface transitions happen in `APrimalCharacter::UpdateSwimmingState`.
+        if water_info.is_none() && !self.config.enable_swimming_outside_of_water {
             self.events.push(MovementEvent::ExitedWater { surface_z: self.location.z });
             self.set_movement_mode(MovementMode::Falling, 0);
             self.start_new_physics(delta_time, iterations, world);
             return;
         }
+        let depth = self.immersion_depth(world);
 
         self.last_swim_time = self.world_time_secs;
-        let water_info = world.water_volume_at(self.location, self.capsule).unwrap_or_default();
+        let water_info = water_info.unwrap_or_default();
         let net_buoyancy = self.config.buoyancy * depth;
         let max_speed = self.get_max_speed();
 
@@ -1384,8 +1409,8 @@ impl CharacterMovement {
             // revert the entire move back to `old_location` if post-move exits the water volume.
             let prevent_exit =
                 self.config.prevent_exiting_water || self.config.force_prevent_exiting_water;
-            let post_depth = self.immersion_depth(world);
-            if post_depth < self.config.water_submerged_depth_threshold && !self.config.enable_swimming_outside_of_water {
+            let post_in_water = world.water_volume_at(self.location, self.capsule).is_some();
+            if !post_in_water && !self.config.enable_swimming_outside_of_water {
                 if prevent_exit {
                     self.revert_move(old_location, old_base, old_floor);
                     if self.velocity.z > 0.0 {
@@ -1791,7 +1816,7 @@ impl CharacterMovement {
             return;
         }
 
-        if self.check_enter_water(world) {
+        if self.movement_mode == MovementMode::Swimming {
             self.start_swimming(self.location, self.velocity, 0.0, delta_time, iterations, world);
             return;
         }
@@ -1880,7 +1905,7 @@ impl CharacterMovement {
                 }
                 self.bad_floor_penetration_count = 0;
 
-                if self.check_enter_water(world) {
+                if self.movement_mode == MovementMode::Swimming {
                     self.start_swimming(old_location, self.velocity, time_tick, remaining_time, iterations, world);
                     return;
                 }

@@ -8,6 +8,7 @@ use super::{BootedServer, ClientAdjustment, NetName, NetVec3, NetworkGuid, Netwo
 impl BootedServer {
     pub(super) fn process_rpc_batch(&mut self, rpcs: Vec<PendingRpc>, now: f64) -> Result<(), String> {
         self.dispatch_rpc_batch(rpcs, now)?;
+        self.update_swimming_states();
         self.send_movement_replies();
         Ok(())
     }
@@ -20,10 +21,19 @@ impl BootedServer {
         Ok(())
     }
 
+    fn update_swimming_states(&mut self) {
+        for player in self.gameplay.players.values_mut() {
+            if player.mounted_dino_guid.is_none() {
+                player.movement.update_swimming_state(&self.physics);
+            }
+        }
+    }
+
     /// Complete a replay pass after inspecting the dispatched moves. This
     /// runs the production sender without dispatching a second empty batch.
     #[doc(hidden)]
     pub fn debug_send_movement_replies(&mut self) {
+        self.update_swimming_states();
         self.send_movement_replies();
     }
 
@@ -34,7 +44,11 @@ impl BootedServer {
                 && let Some(guids) = net.player_guids.get(&cid).copied()
                 && player.mounted_dino_guid.is_none()
             {
-                send(net, cid, guids.character, guids.movement_component, reply);
+                let mode = player
+                    .movement
+                    .movement_mode
+                    .pack_network(player.movement.custom_movement_mode);
+                send(net, cid, guids.character, guids.movement_component, reply, mode);
             }
             if let Some(state) = &mut player.mounted_state
                 && let Some(reply) = state.prediction.pending_adjustment.take()
@@ -43,13 +57,24 @@ impl BootedServer {
                     .mounted_dino
                     .and_then(|d| net.world_to_move_guid.get(&d).copied())
             {
-                send(net, cid, actor, component, reply);
+                let mode = state
+                    .movement
+                    .movement_mode
+                    .pack_network(state.movement.custom_movement_mode);
+                send(net, cid, actor, component, reply, mode);
             }
         }
     }
 }
 
-fn send(net: &mut NetworkRuntime, cid: u32, actor: NetworkGuid, component: NetworkGuid, reply: ClientAdjustment) {
+fn send(
+    net: &mut NetworkRuntime,
+    cid: u32,
+    actor: NetworkGuid,
+    component: NetworkGuid,
+    reply: ClientAdjustment,
+    server_movement_mode: u8,
+) {
     use PropValue::{Bool, Byte, Float, Name, Object, Vector};
     let result = match reply {
         ClientAdjustment::AckGoodMove { timestamp } => {
@@ -60,7 +85,6 @@ fn send(net: &mut NetworkRuntime, cid: u32, actor: NetworkGuid, component: Netwo
         ClientAdjustment::VeryShortAdjustPosition {
             timestamp,
             new_loc,
-            server_movement_mode,
             ..
         } => net.udp.net.send_subobject_client_rpc(
             cid,
@@ -81,7 +105,6 @@ fn send(net: &mut NetworkRuntime, cid: u32, actor: NetworkGuid, component: Netwo
             timestamp,
             new_loc,
             new_vel,
-            server_movement_mode,
             ..
         } => net.udp.net.send_subobject_client_rpc(
             cid,
