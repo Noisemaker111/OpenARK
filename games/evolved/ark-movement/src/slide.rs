@@ -429,7 +429,7 @@ pub fn two_wall_adjust(
     movement_two_wall_adjust(delta, hit, old_hit_normal);
 
     // `UCharacterMovementComponent::TwoWallAdjust` (`0x024bc25e..0x024bc48f`):
-    if mode.is_moving_on_ground() {
+    if mode.is_moving_on_ground(config.has_updated_component) {
         if delta.z > 0.0 {
             if (hit.normal.z >= config.walkable_floor_z || is_walkable(hit, config))
                 && hit.normal.z > KINDA_SMALL_NUMBER
@@ -485,7 +485,7 @@ pub fn slide_along_surface<Q: CollisionQuery>(
     let mut normal = in_normal;
     // The survivor's owner virtual at +0xe68 returns false (0x1401b5330).
     const NEAR_UPWARD_FLOOR_NORMAL_Z: f32 = 0.99999;
-    let horizontal_slide_mode = mode.is_moving_on_ground()
+    let horizontal_slide_mode = mode.is_moving_on_ground(config.has_updated_component)
         || (mode == MovementMode::Swimming
             && (config.prevent_exiting_water || config.force_prevent_exiting_water));
     if horizontal_slide_mode {

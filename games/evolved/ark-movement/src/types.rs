@@ -50,9 +50,11 @@ impl MovementMode {
         }
     }
 
+    /// UCharacterMovementComponent::IsMovingOnGround (0x1424be110).
+    /// CharacterMovement represents an existing owner.
     #[inline]
-    pub fn is_moving_on_ground(self) -> bool {
-        matches!(self, Self::Walking | Self::NavWalking)
+    pub fn is_moving_on_ground(self, has_updated_component: bool) -> bool {
+        has_updated_component && self == Self::Walking
     }
 }
 

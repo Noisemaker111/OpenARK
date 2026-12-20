@@ -444,7 +444,7 @@ fn find_floor_at<Q: CollisionQuery>(
     world: &Q,
     water_walking: Option<&WaterWalkingFloor>,
 ) {
-    let height_check_adjust = if mode.is_moving_on_ground() {
+    let height_check_adjust = if mode.is_moving_on_ground(config.has_updated_component) {
         MAX_FLOOR_DIST + KINDA_SMALL_NUMBER
     } else {
         -MAX_FLOOR_DIST
@@ -482,7 +482,7 @@ fn find_floor_at<Q: CollisionQuery>(
             // Exact UE 4.5 (`0x1424d1500` lines 7543-7555): includes `height_check_adjust`.
             let mut max_perch_floor_dist =
                 MAX_FLOOR_DIST.max(config.max_step_height + height_check_adjust);
-            if mode.is_moving_on_ground() {
+            if mode.is_moving_on_ground(config.has_updated_component) {
                 max_perch_floor_dist += config.perch_additional_height.max(0.0);
             }
 

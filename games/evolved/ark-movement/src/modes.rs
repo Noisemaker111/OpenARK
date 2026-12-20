@@ -136,7 +136,7 @@ impl CharacterMovement {
         let step_side_z = -in_hit.impact_normal.dot(grav_dir);
         let mut pawn_floor_point_z = pawn_initial_floor_base_z;
 
-        if self.movement_mode.is_moving_on_ground() && self.current_floor.is_walkable_floor() {
+        if self.movement_mode.is_moving_on_ground(self.config.has_updated_component) && self.current_floor.is_walkable_floor() {
             let floor_dist = self.current_floor.floor_dist;
             step_travel_up_height = (step_travel_up_height - floor_dist.max(0.0)).max(0.0);
 
@@ -558,7 +558,7 @@ impl CharacterMovement {
                     self.bad_floor_penetration_count = 0;
                     if world.should_fall_from_walkable_floor(self, &old_floor) {
                         self.notify_walking_off_ledge(old_floor, world);
-                        if self.movement_mode.is_moving_on_ground() {
+                        if self.movement_mode.is_moving_on_ground(self.config.has_updated_component) {
                             self.start_falling(iterations, remaining_time, time_tick, delta, old_location, world);
                         }
                         return;
@@ -622,7 +622,7 @@ impl CharacterMovement {
             }
 
             // Recompute actual velocity from displacement (unless teleported).
-            if self.movement_mode.is_moving_on_ground() && !self.just_teleported && time_tick >= MIN_TICK_TIME {
+            if self.movement_mode.is_moving_on_ground(self.config.has_updated_component) && !self.just_teleported && time_tick >= MIN_TICK_TIME {
                 let actual_delta = self.location - old_location;
                 self.velocity = actual_delta / time_tick;
             }
@@ -633,7 +633,7 @@ impl CharacterMovement {
             }
         }
 
-        if self.movement_mode.is_moving_on_ground() {
+        if self.movement_mode.is_moving_on_ground(self.config.has_updated_component) {
             maintain_horizontal_ground_velocity(&mut self.velocity, &self.config);
         }
     }
@@ -694,7 +694,7 @@ impl CharacterMovement {
             return false;
         }
         self.notify_walking_off_ledge(old_floor, world);
-        if self.movement_mode.is_moving_on_ground() {
+        if self.movement_mode.is_moving_on_ground(self.config.has_updated_component) {
             self.start_falling(iterations, remaining_time, time_tick, delta, old_location, world);
         }
         true
@@ -730,7 +730,7 @@ impl CharacterMovement {
         };
 
         self.velocity.z = 0.0;
-        if self.movement_mode.is_moving_on_ground() {
+        if self.movement_mode.is_moving_on_ground(self.config.has_updated_component) {
             self.set_movement_mode(MovementMode::Falling, 0, world);
         }
         self.start_new_physics(rem, iterations, world);
@@ -2170,7 +2170,7 @@ impl CharacterMovement {
             desired_rot = desired_control_rotation;
         }
 
-        if self.movement_mode.is_moving_on_ground()
+        if self.movement_mode.is_moving_on_ground(self.config.has_updated_component)
             || (self.movement_mode == MovementMode::Falling
                 && !self.config.prevent_zero_pitch_and_roll_while_falling)
         {

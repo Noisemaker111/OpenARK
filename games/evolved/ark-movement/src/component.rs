@@ -327,7 +327,7 @@ impl CharacterMovement {
     /// Exact `UCharacterMovementComponent::DoJump` (`0x1424b35c0`) +
     /// `UShooterCharacterMovement::GetJumpZVelocity` (`0x140bb85b0`).
     pub fn do_jump<Q: CollisionQuery>(&mut self, world: &Q) -> bool {
-        if self.movement_mode.is_moving_on_ground() {
+        if self.movement_mode.is_moving_on_ground(self.config.has_updated_component) {
             self.velocity.z = self.get_jump_z_velocity();
             self.set_movement_mode(MovementMode::Falling, 0, world);
             true
@@ -441,7 +441,7 @@ impl CharacterMovement {
     /// impulse is queued.
     pub fn apply_accumulated_forces<Q: CollisionQuery>(&mut self, delta_seconds: f32, world: &Q) {
         if (self.pending_impulse_to_apply.z != 0.0 || self.pending_force_to_apply.z != 0.0)
-            && self.movement_mode.is_moving_on_ground()
+            && self.movement_mode.is_moving_on_ground(self.config.has_updated_component)
         {
             self.set_movement_mode(MovementMode::Falling, 0, world);
         }
@@ -480,7 +480,7 @@ impl CharacterMovement {
     /// Updates crouch / prone capsule half-height if requested and unobstructed.
     pub fn update_character_state_before_movement<Q: CollisionQuery>(&mut self, world: &Q) {
         // Prone takes priority over crouch when both set.
-        if self.wants_to_prone && !self.is_prone && self.movement_mode.is_moving_on_ground() {
+        if self.wants_to_prone && !self.is_prone && self.movement_mode.is_moving_on_ground(self.config.has_updated_component) {
             let old_hh = self.capsule.half_height;
             let new_hh = self.config.prone_half_height.max(self.capsule.radius.min(self.config.prone_half_height));
             self.capsule.half_height = new_hh;
@@ -502,7 +502,7 @@ impl CharacterMovement {
                 self.is_prone = false;
                 self.is_crouching = self.wants_to_crouch;
             }
-        } else if self.wants_to_crouch && !self.is_crouching && self.movement_mode.is_moving_on_ground() {
+        } else if self.wants_to_crouch && !self.is_crouching && self.movement_mode.is_moving_on_ground(self.config.has_updated_component) {
             let old_hh = self.capsule.half_height;
             let new_hh = self.config.crouched_half_height;
             self.capsule.half_height = new_hh;
@@ -524,7 +524,7 @@ impl CharacterMovement {
     /// + `ComputeAnalogInputModifier` (`0x024d4770`).
     pub fn prepare_input_acceleration(&mut self, raw_accel: Vec3) {
         let mut constrained = raw_accel;
-        if self.movement_mode.is_moving_on_ground() || self.movement_mode == MovementMode::Falling {
+        if self.movement_mode.is_moving_on_ground(self.config.has_updated_component) || self.movement_mode == MovementMode::Falling {
             constrained.z = 0.0;
         }
         let max_accel = self.get_max_acceleration();
@@ -596,7 +596,7 @@ impl CharacterMovement {
         // Dispatch physics mode.
         self.start_new_physics(delta_seconds, 0, world);
 
-        if self.movement_mode.is_moving_on_ground() {
+        if self.movement_mode.is_moving_on_ground(self.config.has_updated_component) {
             maintain_horizontal_ground_velocity(&mut self.velocity, &self.config);
         }
 
