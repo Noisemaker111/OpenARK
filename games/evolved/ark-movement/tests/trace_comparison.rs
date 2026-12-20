@@ -127,6 +127,8 @@ fn trace_compare_walking_30hz_and_120hz_and_10hz_substep() {
             capsule,
             cfg,
         );
+        // Spawning into walking finds the floor (OnMovementModeChanged) before the first tick.
+        cm.on_enter_walking(&world);
 
         // Reference state advancing with exact stock UE 4.5 substepping.
         let mut ref_x = 0.0_f32;

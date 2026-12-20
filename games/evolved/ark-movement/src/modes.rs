@@ -1021,6 +1021,43 @@ impl CharacterMovement {
         hit
     }
 
+    /// The walking branch of `UCharacterMovementComponent::OnMovementModeChanged` (`0x1424b4030`):
+    /// find the new floor without reusing any landing hit, adjust to it and take it as the base.
+    /// Callers that put a pawn into walking (landing, spawn) run this right after the mode change.
+    pub fn on_enter_walking<Q: CollisionQuery>(&mut self, world: &Q) {
+        // OnMovementModeChanged (0x1424b4030) finds the new walking floor
+        // without using the landing hit as a downward sweep.
+        find_floor(
+            self.location,
+            &mut self.current_floor,
+            false,
+            None,
+            self.capsule,
+            self.movement_mode,
+            &self.config,
+            world,
+        );
+        if self.current_floor.is_walkable_floor() {
+            self.bad_floor_penetration_count = 0;
+            self.movement_base = self.current_floor.hit_result.base_id;
+            let mut f = self.current_floor;
+            let teleported = adjust_floor_height(
+                &mut self.location,
+                &mut f,
+                self.capsule,
+                &self.config,
+                self.bad_floor_penetration_count,
+                &mut self.events,
+                world,
+            );
+            if teleported {
+                self.just_teleported = true;
+            }
+            self.current_floor = f;
+        }
+        maintain_horizontal_ground_velocity(&mut self.velocity, &self.config);
+    }
+
     /// Exact UE 4.5 `UCharacterMovementComponent::ProcessLanded` (`0x1424cd090`).
     pub fn process_landed<Q: CollisionQuery>(
         &mut self,
@@ -1049,37 +1086,7 @@ impl CharacterMovement {
         }
 
         if self.movement_mode.is_moving_on_ground() {
-            // OnMovementModeChanged (0x1424b4030) finds the new walking floor
-            // without using the landing hit as a downward sweep.
-            find_floor(
-                self.location,
-                &mut self.current_floor,
-                false,
-                None,
-                self.capsule,
-                self.movement_mode,
-                &self.config,
-                world,
-            );
-            if self.current_floor.is_walkable_floor() {
-                self.bad_floor_penetration_count = 0;
-                self.movement_base = self.current_floor.hit_result.base_id;
-                let mut f = self.current_floor;
-                let teleported = adjust_floor_height(
-                    &mut self.location,
-                    &mut f,
-                    self.capsule,
-                    &self.config,
-                    self.bad_floor_penetration_count,
-                    &mut self.events,
-                    world,
-                );
-                if teleported {
-                    self.just_teleported = true;
-                }
-                self.current_floor = f;
-            }
-            maintain_horizontal_ground_velocity(&mut self.velocity, &self.config);
+            self.on_enter_walking(world);
         }
 
         self.start_new_physics(remaining_time, iterations, world);
