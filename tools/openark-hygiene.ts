@@ -356,7 +356,9 @@ export function checkHygiene(root: string, opts: {
   const allMd = walk(root)
     .map(rel)
     .filter((f) => f.toLowerCase().endsWith(".md") && !f.startsWith(".github/"));
-  const forbiddenMd = allMd.filter((f) => !ALLOWED_MD_FILES.has(f) && !f.startsWith("docs/"));
+  // Repo-local agent skills are one SKILL.md per .agents/skills/<name>/ (global rule: skills live there).
+  const isSkill = (f: string) => /^\.agents\/skills\/[\w-]+\/SKILL\.md$/.test(f);
+  const forbiddenMd = allMd.filter((f) => !ALLOWED_MD_FILES.has(f) && !f.startsWith("docs/") && !isSkill(f));
   add(
     "root-docs-only",
     forbiddenMd.length === 0,

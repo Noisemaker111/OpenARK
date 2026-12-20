@@ -651,6 +651,12 @@ describe("hygiene-check", () => {
       expect(report.ok).toBe(true);
       expect(report.checks.find((c) => c.id === "root-docs-only")?.ok).toBe(true);
     });
+    withHygieneFixture((root) => writeRel(root, ".agents/skills/movement-port/SKILL.md", "# skill\n"), (root) => {
+      expect(checkHygiene(root).checks.find((c) => c.id === "root-docs-only")?.ok).toBe(true);
+    });
+    withHygieneFixture((root) => writeRel(root, ".agents/skills/movement-port/notes.md", "# notes\n"), (root) => {
+      expect(checkHygiene(root).checks.find((c) => c.id === "root-docs-only")?.ok).toBe(false);
+    });
     withHygieneFixture((root) => writeRel(root, "STATE.md", "# diary\n"), (root) => {
       const report = checkHygiene(root);
       expect(report.ok).toBe(false);
