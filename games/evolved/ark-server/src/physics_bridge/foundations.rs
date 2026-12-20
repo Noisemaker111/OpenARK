@@ -306,6 +306,10 @@ impl CollisionQuery for MovementScene<'_> {
             })
     }
 
+    fn network_time_seconds(&self) -> f64 {
+        self.world.clock().world_time_seconds()
+    }
+
     fn water_volume_at(&self, location: MoveVec3, capsule: CapsuleShape) -> Option<WaterVolumeInfo> {
         self.map.water_volume_at(location, capsule)
     }
