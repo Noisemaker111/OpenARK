@@ -22,7 +22,7 @@ use ue_archive::Reader;
 
 use crate::channel::CollisionFilter;
 use crate::geometry::BodyGeometry;
-use crate::math::{Aabb, Transform};
+use crate::math::{Aabb, Transform, Vec3};
 use crate::package::{
     body_instance_is_explicit, decode_body_setup_from_export, find_object_prop, find_struct_prop,
     parse_body_instance_filter, parse_component_transform,
@@ -39,6 +39,9 @@ pub struct ResolvedStructureComponent {
     /// / `RelativeScale3D` (composed along any intermediate `AttachParent` chain up to
     /// `RootComponent`, never using stale cooked `ComponentToWorld`).
     pub local_transform: Transform,
+    /// This component is the CDO's `RootComponent`, so `local_transform` is its own
+    /// relative transform rather than one composed under [`ResolvedStructure::root_scale`].
+    pub is_root: bool,
     /// Effective collision filter (component `BodyInstance` when explicit, else `UBodySetup::DefaultInstance`).
     pub filter: CollisionFilter,
     /// Decoded `UBodySetup` collision geometry in mesh-local space (before `local_transform`).
@@ -67,6 +70,9 @@ pub struct ResolvedStructure {
     pub class_name: String,
     /// Colliding `StaticMeshComponent`s on the class default object (`MyStaticMesh` first when present).
     pub components: Vec<ResolvedStructureComponent>,
+    /// Template `RelativeScale3D` of the CDO's `RootComponent` (`USceneComponent` default
+    /// `(1, 1, 1)`); every non-root `local_transform` sits under it.
+    pub root_scale: Vec3,
 }
 
 impl ResolvedStructure {
@@ -313,6 +319,7 @@ impl BoundedPackage {
 struct ExtractedComponentRef {
     component_name: String,
     local_transform: Transform,
+    is_root: bool,
     explicit_filter: Option<CollisionFilter>,
     mesh_ref: MeshRef,
 }
@@ -409,7 +416,7 @@ impl StructureResolver {
         };
 
         // 2. Extract StaticMeshComponent references and their Relative* actor-local transforms.
-        let comp_refs = {
+        let (root_scale, comp_refs) = {
             let bp = self
                 .opened_packages
                 .get_mut(&cdo_pkg_path)
@@ -452,6 +459,7 @@ impl StructureResolver {
                 component_name: comp.component_name,
                 mesh_path,
                 local_transform: comp.local_transform,
+                is_root: comp.is_root,
                 filter,
                 geometry: body.geometry,
             });
@@ -464,6 +472,7 @@ impl StructureResolver {
         Ok(Some(ResolvedStructure {
             class_name: class_name.to_string(),
             components,
+            root_scale,
         }))
     }
 
@@ -535,13 +544,13 @@ pub fn resolve_structure_collision(
 }
 
 /// Extracts all `StaticMeshComponent` references and their actor-local `Relative*` transforms
-/// from a Blueprint CDO export.
+/// from a Blueprint CDO export, plus the `RootComponent`'s template `RelativeScale3D`.
 fn extract_cdo_mesh_components(
     bp: &mut BoundedPackage,
     cdo_idx: usize,
-) -> Result<Vec<ExtractedComponentRef>, String> {
+) -> Result<(Vec3, Vec<ExtractedComponentRef>), String> {
     let Some(cdo_exp) = bp.pkg.exports.get(cdo_idx - 1).cloned() else {
-        return Ok(Vec::new());
+        return Ok((Vec3::ONE, Vec::new()));
     };
     let cdo_bytes = bp.read_export_bytes(&cdo_exp)?;
     let cdo_body = bp.pkg.read_body(&cdo_bytes, cdo_exp.class, cdo_exp.object_flags)?;
@@ -555,6 +564,19 @@ fn extract_cdo_mesh_components(
     } else {
         (None, None)
     };
+
+    // A root without a cooked RelativeScale3D keeps the USceneComponent
+    // constructor's (1, 1, 1).
+    let mut root_scale = Vec3::ONE;
+    if let Some(root_idx) = root_comp_idx
+        && let Some(root_exp) = bp.pkg.exports.get((root_idx - 1) as usize).cloned()
+    {
+        let root_bytes = bp.read_export_bytes(&root_exp)?;
+        let root_body = bp.pkg.read_body(&root_bytes, root_exp.class, root_exp.object_flags)?;
+        if let Some(props) = &root_body.props {
+            root_scale = parse_component_transform(&bp.pkg, props).scale;
+        }
+    }
 
     // Collect candidate StaticMeshComponent exports owned by the CDO (`MyStaticMesh` first).
     let mut comp_indices: Vec<usize> = Vec::new();
@@ -647,12 +669,13 @@ fn extract_cdo_mesh_components(
         out.push(ExtractedComponentRef {
             component_name,
             local_transform,
+            is_root: root_comp_idx == Some(comp_idx as PackageIndex),
             explicit_filter,
             mesh_ref,
         });
     }
 
-    Ok(out)
+    Ok((root_scale, out))
 }
 
 fn is_structure_mesh_component_class(cls: &str) -> bool {
@@ -858,7 +881,7 @@ mod tests {
     use super::*;
     use crate::channel::{CollisionChannel, QueryFilter};
     use crate::geometry::{GeometryStore, ShapeGeometry};
-    use crate::math::{Quat, Vec3};
+    use crate::math::Quat;
     use crate::scene::StaticSceneBuilder;
 
     #[test]
@@ -925,6 +948,9 @@ mod tests {
         // Component RelativeScale3D is (1, 1, 0.95) and RelativeLocation is (0, 0, 0) (not stale ComponentToWorld).
         assert!((comp.local_transform.translation - Vec3::ZERO).len() < 1e-4);
         assert!((comp.local_transform.scale - Vec3::new(1.0, 1.0, 0.95)).len() < 1e-4);
+        // APrimalStructure::APrimalStructure attaches StructureMesh under SceneRoot.
+        assert!(!comp.is_root);
+        assert_eq!(floor.root_scale, Vec3::ONE);
         assert_eq!(comp.geometry.convexes.len(), 1);
 
         // Local Z range after component scale: -78.995..54.262.
