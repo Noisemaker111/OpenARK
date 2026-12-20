@@ -494,7 +494,8 @@ impl CollisionQuery for PhysicsWorld {
 
     fn line_trace(&self, start: MoveVec3, end: MoveVec3) -> Option<MoveHitResult> {
         if self.scene.body_count() > 0 {
-            let filter = PhysQueryFilter::by_channel(CollisionChannel::GroundTrace);
+            // ComputeFloorDist passes the updated component's collision channel.
+            let filter = PhysQueryFilter::by_channel(CollisionChannel::PlayerPawn);
             if let Some(hit) = self
                 .scene
                 .line_trace_single(to_phys(start), to_phys(end), &filter)
