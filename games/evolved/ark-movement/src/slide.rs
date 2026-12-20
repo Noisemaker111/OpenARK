@@ -435,10 +435,8 @@ pub fn slide_along_surface<Q: CollisionQuery>(
     if !hit.blocking_hit {
         return 0.0;
     }
-    // The stock survivor returns true at owner slot +0x870. With bCanSlide
-    // cleared, only a structure in the survivor controller's list can slide.
     if !config.can_slide
-        && (config.is_dino || hit.actor_kind != HitActorKind::Structure || !world.is_linked_slide_structure(hit))
+        && (hit.actor_kind != HitActorKind::Structure || !world.is_linked_slide_structure(hit))
     {
         return 0.0;
     }

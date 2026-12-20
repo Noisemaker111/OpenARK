@@ -50,7 +50,9 @@ pub trait CollisionQuery {
 
     fn apply_impact_force(&self, _hit: &HitResult, _force: Vec3, _point: Vec3, _impulse: bool) {}
 
-    /// Whether the hit structure belongs to the survivor controller's slide exception list.
+    /// Structure exception in UShooterCharacterMovement::SlideAlongSurface (0x140bc0aa0).
+    /// The backend must resolve owner slot +0x870 and the controller's linked structures.
+    /// This data is unported in the server, so the default grants no exception.
     fn is_linked_slide_structure(&self, _hit: &HitResult) -> bool {
         false
     }
