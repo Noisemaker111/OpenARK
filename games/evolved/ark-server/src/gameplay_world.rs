@@ -4382,26 +4382,49 @@ impl GameplayWorld {
         dt: f32,
         fired_bp_timers: &[u64],
     ) {
-        let singletons: Vec<(VmObjectId, String)> = self
-            .bp_singletons
-            .iter()
-            .map(|(_, vm_id, cls)| (*vm_id, cls.clone()))
-            .collect();
-        if singletons.is_empty() && fired_bp_timers.is_empty() && self.bp_host.pending_kill.is_empty() {
+        if self.bp_singletons.is_empty() && fired_bp_timers.is_empty() && self.bp_host.pending_kill.is_empty() {
             return;
         }
         self.with_live_bp_context(world, physics, mod_runtime, |gp| {
             gp.bp_host.last_delta_seconds = dt;
-            for (vm_id, cls) in singletons {
+            // Boot registers every loaded actor with a tick event here, dinos
+            // included. A stasised dino's AI does not tick (see
+            // `update_stasis_bubble`), and stock suspends the actor with it,
+            // so its Blueprint `ReceiveTick` must not run either: on the
+            // Island save that was ~1,473 VM executions per tick for far-away
+            // Mantas/Argents/Paras (~80 ms/tick), all for actors whose native
+            // AI is frozen. The gate only engages once the stasis system is
+            // live (a joined player or an awakened dino exists); the parity
+            // probe path, which never populates either, keeps ticking every
+            // registered actor exactly as before. Fired BP timers below are
+            // unaffected: they run on the timer manager, not the tick path.
+            let stasis_engaged = !gp.players.is_empty() || !gp.active_dinos.is_empty();
+            // Per-tick caches: thousands of registered actors share a handful
+            // of classes, so the class-chain walk and package lookup happen
+            // once per class per tick instead of once per actor.
+            let mut tick_fn_cache: HashMap<String, Option<(String, Rc<CompiledFunction>)>> = HashMap::new();
+            let mut pkg_cache: HashMap<String, Option<String>> = HashMap::new();
+            for idx in 0..gp.bp_singletons.len() {
+                let (wid, vm_id) = (gp.bp_singletons[idx].0, gp.bp_singletons[idx].1);
+                if stasis_engaged
+                    && gp.dino_stubs.contains_key(&wid)
+                    && !gp.active_dinos.contains_key(&wid)
+                {
+                    continue;
+                }
+                let cls = gp.bp_singletons[idx].2.clone();
                 if !gp.bp_host.is_valid_object(vm_id) {
                     continue;
                 }
-                let pkg = gp
-                    .bp_singleton_packages
-                    .get(&cls.to_ascii_lowercase())
-                    .cloned();
-                if let Some((fn_name, func)) =
-                    find_bp_class_function(&gp.bp_host, &cls, &["receivetick"])
+                let pkg = pkg_cache
+                    .entry(cls.clone())
+                    .or_insert_with(|| gp.bp_singleton_packages.get(&cls.to_ascii_lowercase()).cloned())
+                    .clone();
+                let tick_fn = tick_fn_cache
+                    .entry(cls.clone())
+                    .or_insert_with(|| find_bp_class_function(&gp.bp_host, &cls, &["receivetick"]))
+                    .clone();
+                if let Some((fn_name, func)) = tick_fn
                 {
                     let mut args = build_default_bp_args(&func);
                     if let Some(first) = args.first_mut() {

@@ -508,6 +508,122 @@ fn ark_native_host_executes_bp_singleton_and_flushes_pending_kill() {
 }
 
 #[test]
+fn bp_receive_tick_skips_stasised_dino_but_ticks_awakened_and_non_dino() {
+    use ark_ai::dino_ai::{DinoAIController, DinoHabitat};
+    use ark_ai::math::Vec3 as AiVec3;
+    use ark_ai::perception::{ActorId as AiActorId, TargetingTeam};
+    use crate::gameplay_world::{StasisedDino, wild_dino_ai_config};
+
+    let mut world = World::new();
+    let mut physics = PhysicsWorld::empty_with_fallback_floor(0.0);
+    let mut mods = ModRuntime::default();
+    let mut gp = GameplayWorld::new(ServerRules::default());
+    gp.sync_bp_host_from_world(&world, "TheIsland", 30.0);
+
+    // `ReceiveTick` destroys its own actor, so a tick execution is observable
+    // both as a call count and as the VM object being flushed invalid.
+    let mut functions = HashMap::new();
+    functions.insert(
+        "receivetick".to_string(),
+        Rc::new(CompiledFunction {
+            name: "ReceiveTick".into(),
+            owner_class: "TestDino_C".into(),
+            function_flags: 0,
+            params: vec![],
+            locals: vec![],
+            memory_size: 2,
+            stmts: vec![
+                CompiledExpr {
+                    token: Opcode::FinalFunction as u8,
+                    mem_offset: 0,
+                    args: vec![
+                        CompiledArg::Sym(SymbolRef::with_owner("K2_DestroyActor", "Actor")),
+                        CompiledArg::Exprs(vec![]),
+                    ],
+                },
+                CompiledExpr {
+                    token: Opcode::EndOfScript as u8,
+                    mem_offset: 1,
+                    args: vec![],
+                },
+            ],
+            offset_to_stmt: HashMap::from([(0, 0), (1, 1)]),
+        }),
+    );
+    gp.bp_host.memory.register_class(ClassDef {
+        name: "TestDino_C".into(),
+        super_class: Some("Actor".into()),
+        interfaces: vec![],
+        defaults: BTreeMap::new(),
+        functions,
+    });
+
+    // One registered dino pawn held in stasis (stub only, no active AI), plus
+    // one registered non-dino singleton actor.
+    let dino_wid = world.spawn_actor("TestDino_C", [0.0; 6]);
+    let dino_vm = gp.bp_host.memory.spawn_object("TestDino_0", "TestDino_C");
+    gp.bp_host.vm_to_world.insert(dino_vm, dino_wid);
+    gp.bp_host.world_to_vm.insert(dino_wid, dino_vm);
+    gp.bp_singletons.push((dino_wid, dino_vm, "TestDino_C".into()));
+    gp.dino_stubs.insert(
+        dino_wid,
+        StasisedDino {
+            pos: [0.0; 3],
+            team: TargetingTeam::Wild(0),
+            is_tamed: false,
+            owner_tribe: None,
+            is_herbivore_flee: false,
+            habitat: DinoHabitat::Land,
+            is_land_walker: true,
+            bad_floor_penetrations: 0,
+            ground_clearance_z: None,
+            stasis_mult: 1.0,
+            tick_id: None,
+        },
+    );
+    let other_wid = world.spawn_actor("TestDino_C", [10.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let other_vm = gp.bp_host.memory.spawn_object("TestDino_1", "TestDino_C");
+    gp.bp_host.vm_to_world.insert(other_vm, other_wid);
+    gp.bp_host.world_to_vm.insert(other_wid, other_vm);
+    gp.bp_singletons.push((other_wid, other_vm, "TestDino_C".into()));
+
+    // Engage the stasis system with an unrelated awakened dino.
+    let awake_wid = world.spawn_actor("TestDino_C", [20.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    gp.active_dinos.insert(
+        awake_wid,
+        DinoAIController::new(
+            AiActorId(awake_wid.index as u64),
+            TargetingTeam::Wild(0),
+            AiVec3::new(20.0, 0.0, 0.0),
+            wild_dino_ai_config("TestDino_C", false),
+            1,
+        ),
+    );
+
+    gp.tick_bp_singletons_live(&mut world, &mut physics, &mut mods, 1.0 / 30.0, &[]);
+    // The non-dino singleton ticked (and destroyed itself); the stasised
+    // dino's `ReceiveTick` did not run at all.
+    assert_eq!(gp.bp_tick_calls_ok, 1);
+    assert!(gp.bp_host.is_valid_object(dino_vm));
+    assert!(!gp.bp_host.is_valid_object(other_vm));
+
+    // Once awakened (unstasised), the same dino's `ReceiveTick` runs again.
+    gp.active_dinos.insert(
+        dino_wid,
+        DinoAIController::new(
+            AiActorId(dino_wid.index as u64),
+            TargetingTeam::Wild(0),
+            AiVec3::new(0.0, 0.0, 0.0),
+            wild_dino_ai_config("TestDino_C", false),
+            1,
+        ),
+    );
+    gp.tick_bp_singletons_live(&mut world, &mut physics, &mut mods, 1.0 / 30.0, &[]);
+    assert_eq!(gp.bp_tick_calls_ok, 2);
+    assert!(!gp.bp_host.is_valid_object(dino_vm));
+}
+
+#[test]
 fn standby_gate_go_reloads_delta_and_abort_never_binds_ports() {
     let dir = temp_test_dir("standby");
     let hdir_go = dir.join("hdir-go");
