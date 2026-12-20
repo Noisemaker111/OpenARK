@@ -1876,6 +1876,9 @@ pub struct CdoRegistry {
     structures: RefCell<HashMap<String, Option<CompiledStructureCdo>>>,
     foliage: RefCell<HashMap<String, Option<CompiledFoliageCdo>>>,
     species: RefCell<HashMap<String, Option<CompiledSpeciesCdo>>>,
+    /// In-memory packages by class stem that take precedence over disk
+    /// (`pawn_movement::install_survivor_content_fixture`).
+    pub(crate) fixtures: HashMap<String, CompiledPackageFacts>,
 }
 
 impl CdoRegistry {
@@ -1921,6 +1924,9 @@ impl CdoRegistry {
     }
 
     fn facts_for(&self, stem: &str, vpath: Option<&str>) -> Option<CompiledPackageFacts> {
+        if let Some(fixture) = self.fixtures.get(stem) {
+            return Some(fixture.clone());
+        }
         let vpath = vpath
             .map(str::to_string)
             .or_else(|| self.stem_to_vpath.get(stem).cloned())?;
@@ -1978,24 +1984,18 @@ impl CdoRegistry {
             .max(0.0)
     }
 
-    /// Overlay actor and movement-component serialized properties parent first.
-    pub(crate) fn apply_pawn_movement(
+    /// A pawn Blueprint's cooked packages, child first, and the class stem the chain
+    /// stopped at (a native head in `heads` when every package was read).
+    pub(crate) fn pawn_chain(
         &self,
         class_name: &str,
         vpath: Option<&str>,
-        config: &mut ark_movement::config::MovementConfig,
-        capsule: &mut ark_movement::types::CapsuleShape,
-    ) -> Option<f32> {
-        let chain = collect_chain_with(
-            class_name,
-            vpath,
-            &["shootercharacter", "primaldinocharacter"],
-            &mut |s, v| self.facts_for(s, v),
-        )?;
-        for (_, facts) in chain.entries.iter().rev() {
-            facts.world.pawn_movement.apply(config, capsule);
+        heads: &[&str],
+    ) -> (Vec<CompiledPackageFacts>, Option<String>) {
+        match collect_chain_with(class_name, vpath, heads, &mut |s, v| self.facts_for(s, v)) {
+            Some(chain) => (chain.entries.into_iter().map(|(_, facts)| facts).collect(), chain.native_tail),
+            None => (Vec::new(), None),
         }
-        chain_first(&chain.entries, |f| f.world.pawn_movement.running_speed_modifier)
     }
 
     /// Resolves (and caches per class stem) cooked item/tool/weapon/consumable CDO facts.

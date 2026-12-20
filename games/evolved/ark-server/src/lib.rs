@@ -19,6 +19,7 @@ pub use ark_package::item_cdo;
 pub mod live_world_sync;
 pub mod mounted_movement;
 pub mod mount_rules;
+pub mod pawn_movement;
 pub mod net_bridge;
 pub mod physics_bridge;
 pub mod rpc_combat;

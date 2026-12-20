@@ -42,6 +42,7 @@ use ark_world::World;
 use ark_world::store::ObjectId;
 
 use crate::gameplay_world::GameplayWorld;
+use crate::pawn_movement::{NativePawnClass, PawnMovementDefaults};
 use crate::physics_bridge::PhysicsWorld;
 
 /// Live CMC state for one ridden dino (the dino's own
@@ -98,12 +99,11 @@ impl GameplayWorld {
     /// pawn's CMC keeps running; prediction starts at the pawn pose).
     pub fn init_mounted_state(&mut self, connection_id: u32, world: &World, dino_id: ObjectId) {
         let class = world.objects().class_of(dino_id).map(|name| world.names().resolve(name));
-        let mut config = MovementConfig::default();
-        // ACharacter::ACharacter initializes CapsuleRadius and CapsuleHalfHeight.
-        let mut capsule = CapsuleShape::new(34.0, 88.0);
-        if let Some(class) = class.as_deref() {
-            self.cdos.apply_pawn_movement(class, None, &mut config, &mut capsule);
-        }
+        let PawnMovementDefaults { config, capsule, .. } = self.cdos.spawn_pawn_movement(
+            class.as_deref().unwrap_or("PrimalDinoCharacter"),
+            None,
+            NativePawnClass::PrimalDinoCharacter,
+        );
         let species = class.as_deref().and_then(|name| self.world_cdos.species(name));
         let is_flyer = species.as_ref().is_some_and(|facts| facts.is_flyer_dino);
         let loc = world

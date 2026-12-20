@@ -29,12 +29,12 @@ use ark_mods_runtime::ini::ServerConfig;
 use ark_mods_runtime::profiles::{ArkProfile, ArkTribe, StrProps, StrProperty};
 use ark_movement::collision::CollisionQuery;
 use ark_movement::component::CharacterMovement;
-use ark_movement::config::{MovementConfig, NetworkConfig};
+use ark_movement::config::NetworkConfig;
 use ark_movement::math::Vec3 as MoveVec3;
 use ark_movement::server_move::{
     ReconcileOutcome, ServerMoveContext, ServerMoveInput, ServerMoveOldInput, ServerPredictionData,
 };
-use ark_movement::types::{CapsuleShape, MovementMode};
+use ark_movement::types::MovementMode;
 use ark_physics::channel::{CollisionChannel, QueryFilter as PhysQueryFilter};
 use ark_physics::geometry::GeometryStore;
 use ark_physics::math::{Quat as PhysQuat, Vec3 as PhysVec3};
@@ -47,6 +47,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::pawn_movement::{NativePawnClass, PawnMovementDefaults};
 use crate::physics_bridge::PhysicsWorld;
 
 mod day_cycle;
@@ -171,10 +172,6 @@ pub fn solo_targeting_team(player_data_id: u64) -> i32 {
     let team = player_data_id as u32 as i32;
     if team == 0 { 1 } else { team }
 }
-
-// PlayerPawnTest.CharMoveComp.MaxWalkSpeed and RunningSpeedModifier.
-const SURVIVOR_WALK_SPEED: f32 = 492.8;
-const SURVIVOR_RUNNING_MODIFIER: f32 = 1.81;
 
 impl LivePlayer {
     /// APrimalCharacter::GetMaxSpeedModifier uses the current status,

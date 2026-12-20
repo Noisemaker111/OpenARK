@@ -179,7 +179,9 @@ fn dispatch_to_actor(
 #[test]
 fn survivor_ground_speed_uses_current_load_and_inherited_pawn_shape() {
     use ark_gameplay::status::Stat;
-    let mut server = boot_server("survivor-speed");
+    let mut server = before_join("survivor-speed");
+    common::install_survivor_content_fixture(&mut server.gameplay.cdos);
+    server.debug_join_player(CONN, STEAM_ID, "SurvivalLoopTester").expect("join player");
     let p = server.gameplay.players.get_mut(&CONN).unwrap();
     assert_eq!((p.movement.capsule.radius,p.movement.capsule.half_height), (45.0,86.0));
     let cfg = &p.movement.config;
