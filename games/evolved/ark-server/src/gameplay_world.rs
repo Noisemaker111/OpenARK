@@ -846,11 +846,10 @@ impl GameplayWorld {
         bp_host.vm_to_world.clear();
         bp_host.world_to_vm.clear();
 
-        // DEAD-END: stock 9 cm² without fallback gave 1,074 wrong replies vs 12 after first foundation contact.
-        let net_move_config = NetworkConfig {
-            player_position_error_tolerance_override: 225.0,
-            ..NetworkConfig::default()
-        };
+        // Stock ServerMoveHandleClientError: AGameNetworkManager::MAXPOSITIONERRORSQUARED (9)
+        // unless the cooked movement component sets PlayerClientPositionErrorToleranceOverride.
+        // PlayerPawnTest's CharMoveComp sets none.
+        let net_move_config = NetworkConfig::default();
 
         Self {
             rules,
