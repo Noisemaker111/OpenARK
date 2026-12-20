@@ -1,4 +1,5 @@
 use super::*;
+use crate::mounted_movement::unpack_rotation_view;
 
 impl BootedServer {
     pub(super) fn dispatch_pending_rpc(&mut self, rpc: PendingRpc, sim_now: f64) -> Result<(), String> {
@@ -64,31 +65,21 @@ impl BootedServer {
                 client_roll,
                 view,
             } => {
-                // Stock `ServerMoveOnlyRotation_Implementation`: apply
-                // the packed rotation to the possessed pawn and ack the
-                // timestamp on its CMC. The ack advances the client's
-                // LastAckedMove; skipping it strands a mounted client's
-                // LastAckedMove so it only ever sends rotation-only
-                // moves and the dino never translates (Dec 18 proof).
-                let on_mounted_dino = self.gameplay.players.get(&connection_id)
-                    .is_some_and(|p| p.mounted_dino_guid == Some(actor_guid));
-                let applied = self.gameplay.apply_rotation_only_move(
-                    &mut self.world,
-                    connection_id,
-                    on_mounted_dino,
-                    view,
-                    client_roll,
-                );
-                if applied && let Some(p) = self.gameplay.players.get_mut(&connection_id) {
-                    let ack = Some(ClientAdjustment::AckGoodMove { timestamp });
-                    if on_mounted_dino {
-                        if let Some(state) = &mut p.mounted_state {
-                            state.prediction.pending_adjustment = ack;
-                        }
-                    } else {
-                        p.prediction.pending_adjustment = ack;
-                    }
+                let Some(player) = self.gameplay.players.get(&connection_id) else { return Ok(()) };
+                let possessed = player.mounted_dino_guid.or_else(|| {
+                    net.player_guids.get(&connection_id).map(|g| g.character)
+                });
+                if possessed != Some(actor_guid) {
+                    return Ok(());
                 }
+                self.gameplay.apply_rotation_only_move(
+                    &mut self.world,
+                    &self.physics,
+                    connection_id,
+                    timestamp,
+                    sim_now,
+                    unpack_rotation_view(view, client_roll),
+                );
             }
             PendingRpc::ServerMove {
                 connection_id,
