@@ -869,7 +869,11 @@ pub fn call(
                     6 => ark_movement::MovementMode::NavWalking,
                     _ => ark_movement::MovementMode::None,
                 };
-                host.ensure_movement(id).set_movement_mode(new_mode, custom_u8);
+                host.ensure_movement(id).set_movement_mode(
+                    new_mode,
+                    custom_u8,
+                    &ark_movement::AnalyticalWorld::default(),
+                );
             }
             None
         }

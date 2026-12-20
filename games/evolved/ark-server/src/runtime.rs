@@ -1469,7 +1469,7 @@ impl BootedServer {
         )?;
         net.player_guids.insert(connection_id, guids);
 
-        self.gameplay.spawn_player_for_connection(
+        self.gameplay.spawn_player_with_collision(
             &mut self.world,
             connection_id,
             steam_id,
@@ -1477,6 +1477,7 @@ impl BootedServer {
             guids.player_controller,
             guids.character,
             spawn_pos,
+            &self.physics,
         );
         // The pawn enters MOVE_Walking at spawn; UCharacterMovementComponent::OnMovementModeChanged
         // finds its floor then, so the first ServerMove starts on a floor rather than querying one.

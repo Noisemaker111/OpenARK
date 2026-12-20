@@ -73,7 +73,9 @@ impl MountedMoveState {
         let config = MovementConfig { is_dino: true, dino_has_rider: true, ..config };
         let mut movement = CharacterMovement::new(location, capsule, config);
         movement.rotation = rotation;
-        movement.set_movement_mode(mode, 0);
+        // A new component starts in MOVE_Walking, so only a non-walking mode changes anything
+        // here, and OnMovementModeChanged queries collision only when entering walking.
+        movement.set_movement_mode(mode, 0, &ark_movement::AnalyticalWorld::default());
         Self {
             movement,
             prediction: ServerPredictionData::default(),
@@ -236,7 +238,11 @@ impl GameplayWorld {
         player.movement.location = loc;
         player.movement.rotation = rot;
         player.movement.velocity = state.movement.velocity;
-        player.movement.set_movement_mode(state.movement.movement_mode, state.movement.custom_movement_mode);
+        player.movement.set_movement_mode(
+            state.movement.movement_mode,
+            state.movement.custom_movement_mode,
+            physics,
+        );
         let _ = world.objects_mut().set_location(
             player.world_pawn_id,
             [loc.x, loc.y, loc.z, rot.pitch, rot.yaw, rot.roll],

@@ -128,7 +128,8 @@ fn trace_compare_walking_30hz_and_120hz_and_10hz_substep() {
             cfg,
         );
         // Spawning into walking finds the floor (OnMovementModeChanged) before the first tick.
-        cm.on_enter_walking(&world);
+        cm.set_movement_mode(MovementMode::Falling, 0, &world);
+        cm.set_movement_mode(MovementMode::Walking, 0, &world);
 
         // Reference state advancing with exact stock UE 4.5 substepping.
         let mut ref_x = 0.0_f32;
@@ -200,7 +201,7 @@ fn trace_compare_falling_bit_exact_30hz_120hz_and_10hz() {
         let dt = 1.0 / hz;
         let ticks = (3.0 * hz) as usize;
         let mut cm = CharacterMovement::new(Vec3::new(0.0, 0.0, 50_000.0), capsule, cfg);
-        cm.set_movement_mode(MovementMode::Falling, 0);
+        cm.set_movement_mode(MovementMode::Falling, 0, &world);
         cm.velocity.z = 420.0;
 
         let mut ref_z = 50_000.0_f32;
@@ -267,7 +268,7 @@ fn trace_compare_braking_and_swimming_bit_exact() {
     swim_cfg.buoyancy = 0.8; // slight sink
     let capsule = CapsuleShape::default();
     let mut cm = CharacterMovement::new(Vec3::new(0.0, 0.0, -500.0), capsule, swim_cfg);
-    cm.set_movement_mode(MovementMode::Swimming, 0);
+    cm.set_movement_mode(MovementMode::Swimming, 0, &water_world);
 
     let dt = 1.0 / 30.0;
     let mut ref_vz = 0.0_f32;
