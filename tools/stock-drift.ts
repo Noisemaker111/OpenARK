@@ -20,19 +20,10 @@ export type Verdict="in-stock"|"not-in-stock"|"uncited"|"unread";
 export type Literal={file:string;line:number;text:string;value:number;fn:string;cites:string[];verdict:Verdict};
 
 /** Replace comments and string contents with spaces, keeping offsets and newlines. */
+// One left-to-right pass: whichever of comment, string or char literal starts first wins.
+const blankable=/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"?|'(?:\\.|[^\\'\n])'/g;
 export function codeOnly(src:string) {
-  let out="";
-  for (let i=0;i<src.length;) {
-    if (src.startsWith("//",i)) { const j=src.indexOf("\n",i); const end=j<0?src.length:j; out+=" ".repeat(end-i); i=end; }
-    else if (src.startsWith("/*",i)) { const j=src.indexOf("*/",i+2); const end=j<0?src.length:j+2; out+=src.slice(i,end).replace(/[^\n]/g," "); i=end; }
-    else if (src[i]==='"') {
-      let j=i+1; while (j<src.length && src[j]!=='"') j+=src[j]==="\\"?2:1;
-      out+='"'+src.slice(i+1,j).replace(/[^\n]/g," ")+'"'; i=j+1;
-    }
-    else if (src[i]==="'" && /^'(\\.|[^\\'])'/.test(src.slice(i,i+4))) { const m=/^'(\\.|[^\\'])'/.exec(src.slice(i,i+4))!; out+=" ".repeat(m[0].length); i+=m[0].length; }
-    else { out+=src[i]; i++; }
-  }
-  return out;
+  return src.replace(blankable,m=>m[0]==='"' ? '"'+m.slice(1,-1).replace(/[^\n]/g," ")+'"' : m.replace(/[^\n]/g," "));
 }
 
 const citeRe=/\b([AUF][A-Z]\w*)::(~?\w+)/g;
