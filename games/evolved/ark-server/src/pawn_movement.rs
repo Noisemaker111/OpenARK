@@ -13,7 +13,7 @@ use ark_movement::config::MovementConfig;
 use ark_movement::types::CapsuleShape;
 
 use crate::cdo_compiler::{CdoRegistry, CompiledPackageFacts};
-use crate::world_cdo::PawnMovementOverrides;
+use crate::world_cdo::{DinoRiderOverrides, WorldPackageFacts};
 
 /// Native C++ class a pawn Blueprint chain ends at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +39,33 @@ pub struct PawnMovementDefaults {
     pub capsule: CapsuleShape,
     /// `APrimalCharacter::RunningSpeedModifier`.
     pub running_speed_modifier: f32,
+    /// `APrimalDinoCharacter` fields `SetRider` reads; `None` for a `ShooterCharacter`.
+    pub dino_rider: Option<DinoRiderDefaults>,
+}
+
+/// The `APrimalDinoCharacter` CDO fields `APrimalDinoCharacter::SetRider` reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DinoRiderDefaults {
+    pub rider_jump_toggles_flight: bool,
+    pub flyer_prevent_rider_auto_fly: bool,
+}
+
+impl DinoRiderDefaults {
+    /// `APrimalDinoCharacter::APrimalDinoCharacter` (`0x1405ce5a0`) sets
+    /// `bFlyerPreventRiderAutoFly` (`+0x14f8` bit 19, `bts` at `0x1405d1fb1`) and leaves
+    /// `bRiderJumpTogglesFlight` (`+0x14e4` bit 10) clear.
+    pub fn native() -> Self {
+        Self { rider_jump_toggles_flight: false, flyer_prevent_rider_auto_fly: true }
+    }
+
+    fn overlay(&mut self, overrides: &DinoRiderOverrides) {
+        if let Some(value) = overrides.rider_jump_toggles_flight {
+            self.rider_jump_toggles_flight = value;
+        }
+        if let Some(value) = overrides.flyer_prevent_rider_auto_fly {
+            self.flyer_prevent_rider_auto_fly = value;
+        }
+    }
 }
 
 impl PawnMovementDefaults {
@@ -49,18 +76,27 @@ impl PawnMovementDefaults {
         let mut config = MovementConfig::default();
         let capsule = character_ctor_capsule();
         let running_speed_modifier = apply_primal_character_ctor(&mut config);
-        match native {
-            NativePawnClass::ShooterCharacter => apply_shooter_character_ctor(&mut config),
-            NativePawnClass::PrimalDinoCharacter => apply_primal_dino_character_ctor(&mut config),
-        }
-        Self { config, capsule, running_speed_modifier }
+        let dino_rider = match native {
+            NativePawnClass::ShooterCharacter => {
+                apply_shooter_character_ctor(&mut config);
+                None
+            }
+            NativePawnClass::PrimalDinoCharacter => {
+                apply_primal_dino_character_ctor(&mut config);
+                Some(DinoRiderDefaults::native())
+            }
+        };
+        Self { config, capsule, running_speed_modifier, dino_rider }
     }
 
     /// Serializes one cooked package's overrides over these values.
-    fn overlay(&mut self, overrides: &PawnMovementOverrides) {
-        overrides.apply(&mut self.config, &mut self.capsule);
-        if let Some(modifier) = overrides.running_speed_modifier {
+    fn overlay(&mut self, facts: &WorldPackageFacts) {
+        facts.pawn_movement.apply(&mut self.config, &mut self.capsule);
+        if let Some(modifier) = facts.pawn_movement.running_speed_modifier {
             self.running_speed_modifier = modifier;
+        }
+        if let Some(dino_rider) = &mut self.dino_rider {
+            dino_rider.overlay(&facts.dino_rider);
         }
     }
 }
@@ -153,14 +189,16 @@ impl CdoRegistry {
             .ok_or_else(|| PawnMovementError { class_name: class_name.to_string(), stopped_at: tail.clone() })?;
         let mut defaults = PawnMovementDefaults::native(native);
         for facts in entries.iter().rev() {
-            defaults.overlay(&facts.world.pawn_movement);
+            defaults.overlay(&facts.world);
         }
         Ok((native, defaults))
     }
 
-    /// Movement for a pawn spawned as `class_name`. When the class cannot be resolved this
-    /// says so on stderr and uses the native constructor chain of `native`: as an error when
-    /// cooked content (or a fixture) is configured, as a notice on a boot without content.
+    /// Movement for a pawn spawned as `class_name`, whose native class is `native`. When the
+    /// class cannot be resolved to `native` this says so on stderr and uses the native
+    /// constructor chain of `native`: as an error when cooked content (or a fixture) is
+    /// configured or the chain ends at another native class, as a notice on a boot without
+    /// content.
     pub fn spawn_pawn_movement(
         &self,
         class_name: &str,
@@ -168,7 +206,11 @@ impl CdoRegistry {
         native: NativePawnClass,
     ) -> PawnMovementDefaults {
         match self.resolve_pawn_movement(class_name, vpath) {
-            Ok((_, defaults)) => defaults,
+            Ok((resolved, defaults)) if resolved == native => defaults,
+            Ok((resolved, _)) => {
+                eprintln!("ERROR gameplay: {class_name} resolves to {resolved:?}, not {native:?}; spawns with native {native:?} movement");
+                PawnMovementDefaults::native(native)
+            }
             Err(err) if self.has_content_roots() || !self.fixtures.is_empty() => {
                 eprintln!("ERROR gameplay: {err}; {class_name} spawns with native constructor movement");
                 PawnMovementDefaults::native(native)
@@ -189,7 +231,7 @@ impl CdoRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world_cdo::WorldPackageFacts;
+    use crate::world_cdo::PawnMovementOverrides;
 
     fn package(parent: &str, pawn_movement: PawnMovementOverrides) -> CompiledPackageFacts {
         CompiledPackageFacts {

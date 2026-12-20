@@ -45,7 +45,7 @@ use ark_world::World;
 use ark_world::store::ObjectId;
 
 use crate::gameplay_world::GameplayWorld;
-use crate::pawn_movement::{NativePawnClass, PawnMovementDefaults};
+use crate::pawn_movement::{DinoRiderDefaults, NativePawnClass, PawnMovementDefaults};
 use crate::physics_bridge::PhysicsWorld;
 
 /// Live CMC state for one ridden dino (the dino's own
@@ -145,18 +145,75 @@ fn simulate_rotation_only(
     true
 }
 
+/// Exact `UCharacterMovementComponent::ContextMoveReset` (`0x1424dfc40`):
+/// `LastTimeStamp = -1.0`, `LastMoveAtTime = -1.0`.
+pub fn context_move_reset(prediction: &mut ServerPredictionData) {
+    prediction.last_timestamp = -1.0;
+    prediction.last_move_at_time = -1.0;
+}
+
+/// Exact `UNavMovementComponent::StopMovementImmediately` (`0x140bc30c0`): zero `Velocity`,
+/// `UpdateComponentVelocity` (no Rust state), then the virtual
+/// `UCharacterMovementComponent::StopActiveMovement` (`0x4e8`): zero `Acceleration`, clear
+/// `bHasRequestedVelocity` and zero `RequestedVelocity`.
+pub fn stop_movement_immediately(movement: &mut CharacterMovement) {
+    movement.velocity = MoveVec3::ZERO;
+    movement.acceleration = MoveVec3::ZERO;
+    movement.has_requested_velocity = false;
+    movement.requested_velocity = MoveVec3::ZERO;
+}
+
+/// The movement-component writes of `APrimalDinoCharacter::SetRider` (`0x14061b850`) on the
+/// server (`Role == ROLE_Authority`), applied to the dino's existing component and the
+/// rider's, in stock order:
+/// - `if (CharacterMovement->IsMovingOnGround()) CharacterMovement->StopMovementImmediately()`
+///   (`0x14061bcb6`, `0x14061bcfd`); `IsMovingOnGround` is `MovementMode == MOVE_Walking`;
+/// - `CharacterMovement->Acceleration = FVector::ZeroVector` (`+0x2d4`, `0x14061bd38`);
+/// - `ContextMoveReset` on the dino's component (`0x14061bde2`) and the rider's (`0x14061c3be`);
+/// - `bAlwaysCheckFloor = true` (`+0x394` bit 16, `0x14061c552`);
+/// - `MaxWalkSpeed`, `AccelerationFollowsRotationMinDot`, `bAccelerationFollowsRotation` and
+///   `RotationRate` copied from the class default object's component (`0x14061caa8` to
+///   `0x14061cc62`).
+///
+/// Returns whether the `SetFlight(true, false, false)` branch passes its
+/// `bRiderJumpTogglesFlight && !bFlyerPreventRiderAutoFly` test (`0x14061cd26` to
+/// `0x14061cd58`); the stamina test after it and `SetFlight` are the caller's.
+/// `CalcCapsuleHalfHeight` (`0x140656950`) only queues a next-tick timer whose target is an
+/// empty function on the server (`0x14023db50`), so the capsule is unchanged. Writes with no
+/// Rust state: `bAllowSimulatedTickDistanceSkip`, `bDedicatedForceTickingEveryFrame`,
+/// collision responses and `ForceNetUpdate`.
+pub fn set_rider_movement(
+    dino: &mut CharacterMovement,
+    dino_prediction: &mut ServerPredictionData,
+    rider_prediction: &mut ServerPredictionData,
+    cdo: &MovementConfig,
+    rider: &DinoRiderDefaults,
+) -> bool {
+    if dino.movement_mode == MovementMode::Walking {
+        stop_movement_immediately(dino);
+    }
+    dino.acceleration = MoveVec3::ZERO;
+    context_move_reset(dino_prediction);
+    context_move_reset(rider_prediction);
+    dino.config.always_check_floor = true;
+    dino.config.max_walk_speed = cdo.max_walk_speed;
+    dino.config.acceleration_follows_rotation_min_dot = cdo.acceleration_follows_rotation_min_dot;
+    dino.config.acceleration_follows_rotation = cdo.acceleration_follows_rotation;
+    dino.config.rotation_rate = cdo.rotation_rate;
+    rider.rider_jump_toggles_flight && !rider.flyer_prevent_rider_auto_fly
+}
+
 impl GameplayWorld {
-    /// Creates the ridden dino's movement state at mount time, seeded
-    /// from the dino's live world transform (stock: the possessed
-    /// pawn's CMC keeps running; prediction starts at the pawn pose).
+    /// Builds the ridden dino's movement component as it stands when the rider mounts (its
+    /// class default object's component with the dino's live transform, velocity and
+    /// movement mode), then applies `APrimalDinoCharacter::SetRider` to it and the rider's.
     pub fn init_mounted_state(&mut self, connection_id: u32, world: &World, dino_id: ObjectId) {
         let class = world.objects().class_of(dino_id).map(|name| world.names().resolve(name));
-        let PawnMovementDefaults { config, capsule, .. } = self.cdos.spawn_pawn_movement(
-            class.as_deref().unwrap_or("PrimalDinoCharacter"),
-            None,
-            NativePawnClass::PrimalDinoCharacter,
-        );
-        let species = class.as_deref().and_then(|name| self.world_cdos.species(name));
+        let class = class.as_deref().unwrap_or("PrimalDinoCharacter");
+        let PawnMovementDefaults { config: cdo, capsule, dino_rider, .. } =
+            self.cdos.spawn_pawn_movement(class, None, NativePawnClass::PrimalDinoCharacter);
+        let dino_rider = dino_rider.expect("PrimalDinoCharacter movement carries its SetRider fields");
+        let species = self.world_cdos.species(class);
         let is_flyer = species.as_ref().is_some_and(|facts| facts.is_flyer_dino);
         let loc = world
             .objects()
@@ -174,13 +231,24 @@ impl GameplayWorld {
         } else {
             species.as_ref().map_or(MovementMode::Walking, |facts| facts.default_movement_mode(false))
         };
+        let mut config = cdo;
+        config.is_tamed = self.dino_stubs.get(&dino_id).is_some_and(|stub| stub.is_tamed);
         let mut state = MountedMoveState::new(loc, rot, capsule, config, mode, is_flyer);
         if let Some(ai) = self.active_dinos.get(&dino_id) {
             state.movement.velocity = MoveVec3::new(ai.velocity.x, ai.velocity.y, ai.velocity.z);
         }
-        if let Some(p) = self.players.get_mut(&connection_id) {
-            p.mounted_state = Some(state);
+        let Some(p) = self.players.get_mut(&connection_id) else {
+            return;
+        };
+        let auto_flight =
+            set_rider_movement(&mut state.movement, &mut state.prediction, &mut p.prediction, &cdo, &dino_rider);
+        if auto_flight {
+            eprintln!(
+                "ERROR gameplay: {class} SetRider requests SetFlight (0x14065bfc0), which is not ported; \
+                 the mount keeps its current flight state"
+            );
         }
+        p.mounted_state = Some(state);
     }
 
     /// Drops the ridden state at dismount.
@@ -397,6 +465,36 @@ mod tests {
     }
 
     #[test]
+    fn set_rider_stops_a_walking_mount_and_resets_both_move_contexts() {
+        let cdo = crate::pawn_movement::PawnMovementDefaults::native(NativePawnClass::PrimalDinoCharacter).config;
+        let mut dino = CharacterMovement::new(MoveVec3::ZERO, CapsuleShape::default(), cdo);
+        dino.set_movement_mode(MovementMode::Walking, 0);
+        dino.velocity = MoveVec3::new(300.0, 0.0, 0.0);
+        dino.acceleration = MoveVec3::new(10.0, 0.0, 0.0);
+        dino.has_requested_velocity = true;
+        let mut dino_prediction = ServerPredictionData { last_timestamp: 4.0, last_move_at_time: 9.0, ..Default::default() };
+        let mut rider_prediction = ServerPredictionData { last_timestamp: 2.0, last_move_at_time: 8.0, ..Default::default() };
+        let native = DinoRiderDefaults::native();
+        assert!(!set_rider_movement(&mut dino, &mut dino_prediction, &mut rider_prediction, &cdo, &native));
+        assert_eq!(dino.velocity, MoveVec3::ZERO);
+        assert_eq!(dino.acceleration, MoveVec3::ZERO);
+        assert!(!dino.has_requested_velocity);
+        assert!(dino.config.always_check_floor);
+        for p in [&dino_prediction, &rider_prediction] {
+            assert_eq!((p.last_timestamp, p.last_move_at_time), (-1.0, -1.0));
+        }
+
+        // A flying mount keeps its velocity; only a Blueprint that clears
+        // bFlyerPreventRiderAutoFly and sets bRiderJumpTogglesFlight reaches SetFlight.
+        let mut flyer = CharacterMovement::new(MoveVec3::ZERO, CapsuleShape::default(), cdo);
+        flyer.set_movement_mode(MovementMode::Flying, 0);
+        flyer.velocity = MoveVec3::new(0.0, 500.0, 0.0);
+        let auto = DinoRiderDefaults { rider_jump_toggles_flight: true, flyer_prevent_rider_auto_fly: false };
+        assert!(set_rider_movement(&mut flyer, &mut dino_prediction, &mut rider_prediction, &cdo, &auto));
+        assert_eq!(flyer.velocity, MoveVec3::new(0.0, 500.0, 0.0));
+    }
+
+    #[test]
     #[ignore = "requires the cooked Pteranodon package in OPENARK_CONTENT_DIR"]
     fn mount_uses_cooked_pteranodon_movement_and_capsule() {
         let root = std::env::var_os("OPENARK_CONTENT_DIR").unwrap();
@@ -421,5 +519,38 @@ mod tests {
         assert_eq!(state.movement.capsule, CapsuleShape::new(80.0, 100.0));
         assert_eq!(state.movement.config.max_walk_speed, 260.0);
         assert_eq!(state.movement.config.max_fly_speed, MovementConfig::default().max_fly_speed);
+    }
+
+    #[test]
+    #[ignore = "requires the cooked Parasaur package in OPENARK_CONTENT_DIR"]
+    fn mount_applies_set_rider_to_the_cooked_parasaur_component() {
+        let root = std::env::var_os("OPENARK_CONTENT_DIR").unwrap();
+        let mut gameplay = GameplayWorld::new(ark_gameplay::ServerRules::default());
+        gameplay.set_cdo_context(
+            vec![root.into()],
+            vec![],
+            [("para_character_bp".into(), "/Game/PrimalEarth/Dinos/Para/Para_Character_BP".into())].into(),
+        );
+        let mut world = World::new();
+        gameplay.spawn_player_for_connection(
+            &mut world, 1, 1, "Rider".into(),
+            ark_server_net::netguid::NetworkGuid::INVALID,
+            ark_server_net::netguid::NetworkGuid::INVALID,
+            [0.0; 3],
+        );
+        let dino = world.spawn_actor("Para_Character_BP_C", [0.0; 6]);
+        gameplay.init_mounted_state(1, &world, dino);
+        let state = gameplay.players[&1].mounted_state.as_ref().unwrap();
+        let config = &state.movement.config;
+        // Para_Character_BP CollisionCylinder and CharMoveComp.
+        assert_eq!(state.movement.capsule, CapsuleShape::new(125.0, 160.0));
+        assert_eq!((config.max_walk_speed, config.max_swim_speed, config.mass), (200.0, 450.0, 200.0));
+        assert!(config.use_rotation_acceleration);
+        // Dino_Character_BP CharMoveComp under it.
+        assert_eq!((config.ground_friction, config.backwards_movement_dot_threshold), (2.0, -0.7));
+        assert!(config.acceleration_follows_rotation && config.use_controller_desired_rotation);
+        // APrimalDinoCharacter::APrimalDinoCharacter, then SetRider's bAlwaysCheckFloor.
+        assert_eq!((config.max_simulation_iterations, config.max_acceleration), (1, 10000.0));
+        assert!(config.is_dino && config.always_check_floor);
     }
 }

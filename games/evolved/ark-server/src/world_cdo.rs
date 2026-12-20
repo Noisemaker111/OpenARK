@@ -37,6 +37,7 @@ pub struct WorldPackageFacts {
     pub parent_stem: Option<String>,
     pub parent_vpath: Option<String>,
     pub pawn_movement: PawnMovementOverrides,
+    pub dino_rider: DinoRiderOverrides,
     // EngramEntry fields.
     pub blueprint_entry: Option<(String, String)>,
     pub required_character_level: Option<i32>,
@@ -289,6 +290,21 @@ cooked_movement_overrides! {
     actor {
         water_submerged_depth_threshold: f32 = "WaterSubmergedDepthThreshold",
         max_drag_movement_speed: f32 = "MaxDragMovementSpeed",
+    }
+}
+
+/// What one cooked dino package sets on its `APrimalDinoCharacter` CDO that
+/// `APrimalDinoCharacter::SetRider` reads. `None` means the package does not set it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DinoRiderOverrides {
+    pub rider_jump_toggles_flight: Option<bool>,
+    pub flyer_prevent_rider_auto_fly: Option<bool>,
+}
+
+impl DinoRiderOverrides {
+    fn read(&mut self, pkg: &Package, props: &Props) {
+        self.rider_jump_toggles_flight = bool::read(pkg, props, "bRiderJumpTogglesFlight");
+        self.flyer_prevent_rider_auto_fly = bool::read(pkg, props, "bFlyerPreventRiderAutoFly");
     }
 }
 
@@ -674,6 +690,7 @@ pub(crate) fn world_package_facts(pkg: &Package, bytes: &[u8]) -> WorldPackageFa
         if is_cdo {
             apply_world_props(pkg, &props, &mut facts);
             facts.pawn_movement.read_actor(pkg, &props);
+            facts.dino_rider.read(pkg, &props);
         } else {
             let obj_name = pkg.name(exp.object_name);
             let class_leaf = pkg_obj_name(pkg, exp.class).unwrap_or_default();
