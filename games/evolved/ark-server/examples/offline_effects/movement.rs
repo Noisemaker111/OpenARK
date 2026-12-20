@@ -182,7 +182,7 @@ pub fn process(server: &mut BootedServer, fields: &mut Vec<&str>, time: u64, pre
     let conn = &server.network.as_ref().unwrap().udp.net.clients[&PLAYER].conn;
     let enqueued = conn.queued_bunches_len() - bunches;
     let check = server.gameplay.players[&PLAYER].last_position_check.map_or_else(|| "null".to_string(),
-        |(timestamp, error, overridden)| format!(r#"{{"timestamp":{timestamp},"errorSquared":{error},"overridden":{overridden}}}"#));
+        |(timestamp, error)| format!(r#"{{"timestamp":{timestamp},"errorSquared":{error}}}"#));
     let player = &server.gameplay.players[&PLAYER];
     let m = &player.movement;
     let v = m.velocity;

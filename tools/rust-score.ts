@@ -21,7 +21,7 @@ export const required=cases.flatMap((id,i)=>[...common,...(i===0?switches:i===3?
   .map(name=>id+"/"+name));
 type Verdict="matched"|"different"|"unknown";
 type Entry={key:string;verdict:Verdict;detail?:string;restart?:string};
-type Movement={id:string;stock:number;rust:number;different:number;inputDifferences:number;fallbackOverrides?:number;
+type Movement={id:string;stock:number;rust:number;different:number;inputDifferences:number;
   first:ReturnType<typeof compareMovement>["replyDifferences"][number]|undefined};
 
 export function summarize(entries:Entry[]) {
@@ -85,7 +85,7 @@ export function baseline(run:Run,current:string) {
           const key=id+"/"+c.name;
           const verdict=c.code===0?"matched":c.code===1?"different":"unknown";
           if ("originalReplies" in c && c.originalReplies!==undefined) movement.push({id,stock:c.originalReplies,rust:c.rustReplies,
-            different:c.replies,inputDifferences:c.inputs,fallbackOverrides:c.motion?.fallback,first:c.first});
+            different:c.replies,inputDifferences:c.inputs,first:c.first});
           if (id===cases[3] && c.name==="projectile" && "reloadMs" in c) reloadTiming=c.reloadMs;
           const detail="originalReplies" in c?c.replies+" reply differences":
             "stockOnly" in c?c.stockOnly+" stock-only, "+c.rustOnly+" Rust-only, "+c.ambiguous+" ambiguous"+

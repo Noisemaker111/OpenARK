@@ -125,16 +125,11 @@ test("pending and readiness traces stay independent of wire evidence", () => {
   const rust = movementOutput(lines.join("\n"),ref.requests);
   expect(rust.passes).toEqual([pass]);
   const withCheck=(timestamp:number,errorSquared:number)=>{
-    const positionCheck={timestamp,errorSquared,overridden:true};
+    const positionCheck={timestamp,errorSquared};
     const row="pass "+JSON.stringify({...pass,positionCheck});
     return movementOutput(lines.map(l=>l.startsWith("pass ")?row:l).join("\n"),ref.requests);
   };
-  expect(withCheck(0.25,256).passes[0].positionCheck?.overridden).toBe(true);
-  const checked=withCheck(0.25,256);
-  const evidence=()=>movementEvidence(ref,checked,compareMovement(ref,checked)).positionChecks.ClientAckGoodMove;
-  expect(evidence()).toEqual({checked:1,overridden:1,unknown:0});
-  checked.passes.push(checked.passes[0]);
-  expect(evidence()).toEqual({checked:0,overridden:0,unknown:1});
+  expect(withCheck(0.25,256).passes[0].positionCheck?.errorSquared).toBe(256);
   expect(()=>withCheck(0.125,256)).toThrow("Invalid movement position check");
   expect(()=>withCheck(0.25,-1)).toThrow("Invalid movement position check");
   expect(compareMovement(ref,rust)).toMatchObject({repliesMatch:false,inputDifferences:[]});

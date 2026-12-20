@@ -23,13 +23,13 @@ export const movesUsage=[
 
 type Diff={timestamp:number;line?:number;mode?:number;expected:string[];actual:string[]};
 type Pass={location?:number[];velocity?:number[];mode?:number;penetrating?:boolean;events?:string[];water?:{surface:number;depth:number}|null;
-  positionCheck?:{timestamp:number;errorSquared:number;overridden:boolean}|null};
+  positionCheck?:{timestamp:number;errorSquared:number}|null};
 type Request={line:number;ms:number;name:string;samples:(number|number[]|null)[][];rotation?:number[]};
 type Movement={replyDifferences:Diff[];inputDifferences:unknown[];expectedReplies:unknown[];requests:Request[];
-  rust:{replies:unknown[];passes:Pass[]};transport?:{motion?:{fallback:number}};status:string;adapter?:string};
-export type Episode={from:number;to:number;count:number;kinds:Record<string,number>;modes:Record<string,number>;fallback:number};
+  rust:{replies:unknown[];passes:Pass[]};status:string;adapter?:string};
+export type Episode={from:number;to:number;count:number;kinds:Record<string,number>;modes:Record<string,number>};
 type CaseScan={id:string;report?:string;decoded?:string;different?:number;inputDifferences?:number;
-  stock?:number;rust?:number;fallback?:number;episodes?:Episode[];error?:string;ms?:number};
+  stock?:number;rust?:number;episodes?:Episode[];error?:string;ms?:number};
 
 const modeNames=["none","walk","fall","swim","fly","custom","navwalk"];
 export const modeName=(m:number|undefined)=>m===undefined?"?":m===-1?"rotation":modeNames[m]??"mode "+m;
@@ -37,17 +37,16 @@ export const short=(name:string)=>name.replace(/^Client/,"").replace("AckGoodMov
 export const kind=(d:Diff)=>(d.expected.map(short).join("+")||"none")+" -> "+(d.actual.map(short).join("+")||"none");
 
 // Differences closer than `gap` seconds of client time belong to one episode.
-export function episodes(diffs:Diff[], passes:Map<number,Pass>, gap=0.5):Episode[] {
+export function episodes(diffs:Diff[], gap=0.5):Episode[] {
   const sorted=[...diffs].sort((a,b)=>a.timestamp-b.timestamp);
   const out:Episode[]=[];
   for (const d of sorted) {
     let e=out.at(-1);
-    if (!e || d.timestamp-e.to>gap) out.push(e={from:d.timestamp,to:d.timestamp,count:0,kinds:{},modes:{},fallback:0});
+    if (!e || d.timestamp-e.to>gap) out.push(e={from:d.timestamp,to:d.timestamp,count:0,kinds:{},modes:{}});
     e.to=d.timestamp;
     e.count++;
     e.kinds[kind(d)]=(e.kinds[kind(d)]??0)+1;
     e.modes[modeName(d.mode)]=(e.modes[modeName(d.mode)]??0)+1;
-    if (passes.get(d.timestamp)?.positionCheck?.overridden) e.fallback++;
   }
   return out;
 }
@@ -129,7 +128,7 @@ async function scan(ids:string[]) {
           if (m.adapter && m.adapter!==adapter) throw Error("Replay used a different build");
           results.set(job.id,{id:job.id,report,decoded:job.recording.file,different:m.replyDifferences.length,
             inputDifferences:m.inputDifferences.length,stock:m.expectedReplies.length,rust:m.rust.replies.length,
-            fallback:m.transport?.motion?.fallback,episodes:episodes(m.replyDifferences,passByStamp(m)),ms:performance.now()-t});
+            episodes:episodes(m.replyDifferences),ms:performance.now()-t});
         } catch(e) {results.set(job.id,{id:job.id,report,error:String(e)});}
       }
     }));
@@ -151,17 +150,16 @@ async function scan(ids:string[]) {
     console.log(c.id.padEnd(width),String(c.different).padStart(4),"differ",
       `| saved score ${score.get(c.id)??"none"}${change(c.different!,score.get(c.id))}`,
       `| last scan ${before??"none"}${change(c.different!,before)}`,
-      c.inputDifferences?`| ${c.inputDifferences} INPUTS DIFFER`:"",
-      c.fallback?`| ${c.fallback} Rust fallback overrides`:"");
+      c.inputDifferences?`| ${c.inputDifferences} INPUTS DIFFER`:"");
   }
   const scoreTotal=ids.every(id=>score.has(id))?ids.reduce((n,id)=>n+score.get(id)!,0):undefined;
   console.log(`Total ${complete?total:"incomplete"} differing reply timestamps | saved score ${scoreTotal??"n/a"} | goal 0`);
   const groups=cases.flatMap(c=>(c.episodes??[]).map(e=>({id:c.id,...e}))).sort((a,b)=>b.count-a.count);
-  if (groups.length) console.log("Largest groups (client seconds, count, stock -> Rust replies, recorded mode, fallback overrides):");
+  if (groups.length) console.log("Largest groups (client seconds, count, stock -> Rust replies, recorded mode):");
   for (const g of groups.slice(0,8)) {
     const kinds=Object.entries(g.kinds).sort((a,b)=>b[1]-a[1]).map(([k,n])=>k+" x"+n).join(", ");
     const modes=Object.entries(g.modes).map(([k,n])=>k+(Object.keys(g.modes).length>1?" x"+n:"")).join("/");
-    console.log(" ",g.id.padEnd(width),`${fmt(g.from)}-${fmt(g.to)}`.padEnd(13),String(g.count).padStart(4)," ",kinds,"|",modes,g.fallback?"| fallback "+g.fallback:"");
+    console.log(" ",g.id.padEnd(width),`${fmt(g.from)}-${fmt(g.to)}`.padEnd(13),String(g.count).padStart(4)," ",kinds,"|",modes);
   }
   if (groups.length>8) console.log(`  ... ${groups.length-8} smaller groups in ${join(dir,"summary.json")}`);
   if (groups.length) console.log(`Inspect one: openark stock-compare moves --at ${fmt(groups[0].from)} ${groups[0].id}`);
@@ -223,7 +221,7 @@ function at(args:string[]) {
     console.log((diffs.has(t)?"* ":"  ")+t.toFixed(4).padEnd(8),
       `${modeName(s[8] as number).padEnd(5)} ${v3(loc)} base ${s[7]}`.padEnd(36),"|",
       fmtReply(stock.get(t)).padEnd(31),"|",fmtReply(rust.get(t)).padEnd(31),"|",
-      p?`${modeName(p.mode)} ${v3(p.location)} vel ${v3(p.velocity)} off ${fromClient} err2 ${p.positionCheck?.errorSquared?.toFixed(1)??"-"}${p.positionCheck?.overridden?" FALLBACK":""}${p.penetrating?" penetrating":""}${p.water===undefined?"":p.water?` water ${p.water.depth.toFixed(3)}`:" dry"}${p.events?.length?" | "+p.events.join(", "):""}`:"-");
+      p?`${modeName(p.mode)} ${v3(p.location)} vel ${v3(p.velocity)} off ${fromClient} err2 ${p.positionCheck?.errorSquared?.toFixed(1)??"-"}${p.penetrating?" penetrating":""}${p.water===undefined?"":p.water?` water ${p.water.depth.toFixed(3)}`:" dry"}${p.events?.length?" | "+p.events.join(", "):""}`:"-");
   }
   if (!shown) console.log("No client samples in that window.");
   console.log("* = differing reply. off = Rust position minus client position. Stock replies carry the stock server's position.");

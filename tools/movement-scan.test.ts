@@ -3,17 +3,16 @@ import {episodes,kind,passByStamp,replyRows} from "./movement-scan.ts";
 
 const diff=(timestamp:number,expected:string[],actual:string[],mode=3)=>({timestamp,mode,expected,actual});
 
-test("differences split into episodes at gaps and keep kinds, modes and fallback overrides", () => {
-  const passes=new Map([[1.1,{positionCheck:{timestamp:1.1,errorSquared:200,overridden:true}}]]);
+test("differences split into episodes at gaps and keep kinds and modes", () => {
   const groups=episodes([
     diff(5,["ClientAckGoodMove"],["ClientAdjustPosition"]),
     diff(1,["ClientAckGoodMove"],["ClientAdjustPosition"]),
     diff(1.1,["ClientAdjustPosition"],["ClientAckGoodMove"],1),
     diff(1.5,["ClientAckGoodMove"],["ClientAdjustPosition"]),
     diff(1.9,["ClientAckGoodMove"],["ClientAdjustPosition"]),
-  ],passes);
+  ]);
   // 1.9 is 0.9 s after the episode began but only 0.4 s after its last difference.
-  expect(groups.map(g=>[g.from,g.to,g.count,g.fallback])).toEqual([[1,1.9,4,1],[5,5,1,0]]);
+  expect(groups.map(g=>[g.from,g.to,g.count])).toEqual([[1,1.9,4],[5,5,1]]);
   expect(groups[0].kinds).toEqual({"Ack -> Adjust":3,"Adjust -> Ack":1});
   expect(groups[0].modes).toEqual({swim:3,walk:1});
 });

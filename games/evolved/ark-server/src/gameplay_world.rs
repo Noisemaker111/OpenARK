@@ -117,7 +117,7 @@ pub struct LivePlayer {
     pub server_moves_corrected: u64,
     /// Last positional check, before the static-map fallback rewrites a
     /// correction. Keep the measured error distinct from the final reply.
-    pub last_position_check: Option<(f32, f32, bool)>,
+    pub last_position_check: Option<(f32, f32)>,
     pub is_running: bool,
     pub move_diag_logged: u8,
     /// Total thermal insulation against cold: saved `LastHypothermalCharacterInsulationValue`
@@ -1830,7 +1830,7 @@ impl GameplayWorld {
         );
         player.last_position_check = match outcome {
             ReconcileOutcome::Accepted { error_squared, .. } | ReconcileOutcome::Corrected { error_squared, .. } =>
-                Some((input.timestamp, error_squared, false)),
+                Some((input.timestamp, error_squared)),
             _ => None,
         };
         player.server_moves_processed += 1;

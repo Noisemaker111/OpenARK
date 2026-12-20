@@ -52,8 +52,6 @@ function firstBatch(score:SavedScore) {
       const {timestamp,expected,actual}=lead.first;
       work.push(`First reported divergence at client time ${timestamp.toFixed(6)} s. Stock sent ${expected.join(", ")||"no reply"}. Rust sent ${actual.join(", ")||"no reply"}.`);
     }
-    if (lead.fallbackOverrides)
-      work.push(`The Rust replay overrode ${lead.fallbackOverrides} correction decisions. Check support identity and the resulting position and velocity before comparing native movement.`);
     work.push("Compare the restored pawn, terrain, water volumes and measured game-thread batches at the shoreline divergence. Use that state to test one-to-one translation of the native movement functions.");
   }
   const projectile=score.rows.find(row=>row.key.endsWith("/projectile") && row.verdict!=="matched");

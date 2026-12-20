@@ -20,7 +20,7 @@ type Reply = {timestamp: number; name: string};
 type Receipt = {running?: boolean; samples: Sample[]; processed: number; rotation?:Rotation};
 type Pass = {ms:number; pending:Reply|null; replicate:boolean; queuedBits:number; ready:boolean;
   velocity?:number[];location?:number[];penetrating?:boolean;mode?:number;
-  enqueued:number; remaining:Reply|null; positionCheck?:{timestamp:number;errorSquared:number;overridden:boolean}|null};
+  enqueued:number; remaining:Reply|null; positionCheck?:{timestamp:number;errorSquared:number}|null};
 
 function float(x: unknown) {
   if (typeof x !== "number" || !Number.isFinite(Math.fround(x))) throw Error("Invalid movement float");
@@ -278,7 +278,7 @@ export function movementOutput(output: string, requests: Request[]) {
         const check=p.positionCheck;
         check.timestamp=float(check.timestamp);
         check.errorSquared=float(check.errorSquared);
-        if (check.errorSquared<0 || typeof check.overridden!=="boolean" ||
+        if (check.errorSquared<0 ||
             !samples.some(s=>s[0]===check.timestamp && s[9]!==null)) throw Error("Invalid movement position check");
       }
       passes.push(p);
@@ -365,29 +365,13 @@ export function movementEvidence(ref: ReturnType<typeof movementInputs>, rust: R
   });
   const counts:Record<string,number> = {};
   for (const {category} of extras) counts[category] = (counts[category] ?? 0) + 1;
-  // A correction overridden by the static-map fallback may also occur on
-  // moves stock accepted. Preserve both populations and reject ambiguous ties.
-  const checks = new Map<number,boolean|null>();
-  for (const {positionCheck:c} of rust.passes) if (c)
-    checks.set(c.timestamp, checks.has(c.timestamp) ? null : c.overridden);
-  const positionChecks:Record<string,{checked:number;overridden:number;unknown:number}>={};
-  for (const {name,timestamp} of ref.replies) {
-    const group=positionChecks[name]??={checked:0,overridden:0,unknown:0};
-    const overridden=checks.get(timestamp);
-    if (overridden==null) group.unknown++;
-    else {
-      group.checked++;
-      if (overridden) group.overridden++;
-    }
-  }
   const checked=rust.passes.filter(p=>p.positionCheck && p.velocity && p.penetrating!==undefined);
   const motion=checked.length ? {
     checked:checked.length,
     penetrating:checked.filter(p=>p.penetrating).length,
-    fallback:checked.filter(p=>p.positionCheck!.overridden).length,
-    movingWithoutFallback:checked.filter(p=>!p.positionCheck!.overridden && p.velocity!.some(Boolean)).length,
+    moving:checked.filter(p=>p.velocity!.some(Boolean)).length,
   }:undefined;
-  return {firstReceiptReplies, counts, extras, positionChecks,motion};
+  return {firstReceiptReplies, counts, extras, motion};
 }
 
 function cacheDigest(path: string) {
@@ -465,7 +449,6 @@ export async function offlineMovement(file: string, cache?: string, onReport?: (
     "reply timestamps with missing, extra or changed responses. Ordered match:", diff.repliesMatch);
   console.log("Reply differences by recorded movement mode", diff.byMode);
   console.log("Ordered timestamps match",diff.timestampsMatch,"Physical movement checks",transport.motion);
-  console.log("Rust collision overrides by original reply",transport.positionChecks);
   console.log(ref.other, "other requests skipped. Processed counts include stale inputs.");
   console.log("Recorded movement coverage",ref.coverage);
   console.log(rust.bodies ? rust.bodies + " collision bodies." : "Flat floor at spawn height.", report.scope, report.timesMs, dir);

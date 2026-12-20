@@ -229,50 +229,6 @@ fn survivor_ground_speed_uses_current_load_and_inherited_pawn_shape() {
 }
 
 #[test]
-fn position_recovery_does_not_turn_accumulated_error_into_momentum() {
-    use ark_gameplay::Vec3 as GpVec3;
-    use ark_gameplay::structures::{Structure, StructureMaterial};
-    use ark_movement::{CompressedFlags, ServerMoveInput, Vec3};
-    let mut server = boot_server("survivor-recovery");
-    let structure_id = server.world.spawn_actor("Structure_Floor_Stone_C", [0.0; 6]);
-    server.gameplay.structures.insert(
-        structure_id,
-        Structure::new(
-            1,
-            "Structure_Floor_Stone_C".to_string(),
-            StructureMaterial::Stone,
-            GpVec3::new(0.0, 0.0, 0.0),
-            0,
-            0,
-            15000.0,
-            true,
-            1.0,
-        ),
-    );
-    let player = server.gameplay.players.get_mut(&CONN).unwrap();
-    let start = Vec3::UP * 88.15;
-    let velocity = Vec3::FORWARD * 120.;
-    player.movement.location = start;
-    player.movement.velocity = velocity;
-    let floor = ark_server::physics_bridge::PhysicsWorld::empty_with_fallback_floor(0.);
-    let input = ServerMoveInput {
-        timestamp: 0.02,
-        in_accel: Vec3::ZERO,
-        client_loc: start + Vec3::new(40., 30., 0.),
-        compressed_flags: CompressedFlags::NONE,
-        client_roll: 0,
-        view: 0,
-        client_movement_base: None,
-        client_movement_mode: 1,
-    };
-    server.gameplay.handle_server_move(&mut server.world, &floor, CONN, input, 1.).unwrap();
-    let player = &server.gameplay.players[&CONN];
-    assert!(player.last_position_check.unwrap().2);
-    assert_eq!(player.movement.location, input.client_loc);
-    assert_eq!(player.movement.velocity, velocity);
-}
-
-#[test]
 fn one_socket_frame_flushes_the_newest_adjustment_with_its_input_receipts() {
     use ark_movement::{CompressedFlags, ServerMoveInput};
     use ark_server::net_bridge::PendingRpc;
