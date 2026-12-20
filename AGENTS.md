@@ -1,51 +1,26 @@
-# Working in OpenARK
+# OpenARK
 
-Read [README.md](README.md) and [STATE.md](STATE.md) before acting. OpenARK is ASE-only: ARK: Survival Evolved (UE 4.5). Deliverables are the reversible `OpenARK.exe` installer (`installer/`), signed `d3d11.dll` proxy loader + `ark_payload.dll` client payload (`ark-render/crates/ark-loader`, `ark-render/crates/ark-render`), low-RAM bare-metal ASE servers on `203.0.113.11`, and ASE Tiny Streaming (`ark-stream` + `ark-texwire`: a small install in a separate folder that streams the rest and keeps everything it loads on disk, never modifying a Steam install; Jon, Dec 13 2026).
+See [README.md](README.md) for what OpenARK covers and its full capability map.
 
-## Code is context & 3-file docs (`bun tools/openark.ts hygiene-check`)
+## Commands
 
-- Keep only 3 markdown files in the entire repo: `README.md`, `AGENTS.md`, and `STATE.md`. Never create `CLAUDE.md`, `docs/`, `NORTH_STAR.md`, or nested `.md` files — put durable technical truth in typed code, comments next to the code, or tests.
-- Organize code by clear domain responsibility so everything is easy to search and change in one place — never pile unrelated subsystems into 4k–9k monolith files. There is no line-count limit.
-- Squash trial-and-error, fixup, and reversal commits before merging to `main`. Delete failed experiments immediately instead of hiding them behind opt-in flags, leaving a 1-line `// DEAD-END: ...` comment with the measured numbers. Read current live code + `STATE.md` for ground truth rather than mining old `git log` commits (reverted commits are not active behavior).
-- Share contracts through `helpers/` (`ark-contracts`, `ark-metrics`, `game-toolkit`) and keep game-specific ground truth in `games/evolved/` (`arkpdb`, `ark-server-abi`); raw transmute/pointer-cast/hex-offset work belongs in `helpers/` + `games/`, not in feature crates (`hygiene-check` fails any new `ptr + 0x..` line in `ark-render/crates`, `installer`, or `tools`: name the field in `ark-server-abi` or the PDB map).
+- `bun tools/openark.ts commands` — list all CLI commands and usage.
+- `bun tools/openark.ts rust-loop plan` — live Rust server score and next offline batch (replaces any status doc).
+- `bun tools/openark.ts hygiene-check` — root docs (`README.md`, `AGENTS.md`, `docs/`), drift, rails, FString and raw-offset gate.
+- `bun run check` — full test gate (CI runs the same file on Linux).
 
-## Parallel work & ephemeral handoffs
+## Hard boundaries
 
-- For a failing world comparison, run `bun tools/openark.ts parity explain <absolute-report.json> --plan` on the exact run (exit 2 blocked, 1 discrepancy, 0 clear). Resolve invalid inputs once before splitting gameplay work. Keep private evidence on its host. Check run and revision before reusing a finding.
-- Use `delegate_task` with automatic routing for independent probes in parallel while the lead tests the decisive hypothesis. Reuse active or completed work by task ID. Never assign an entire game system. For other scenarios give each task Goal, Inputs, Ownership, Proof and Stop as separate labeled lines. Return one source-backed result or blocker. Read-only probes skip builds, ready and live runs.
-- Reconcile findings before assigning edits. Require a regression or counterexample. Track accepted findings, rework, rig waits and lead effort per verified outcome. Replan only when new evidence changes the next decision.
-- Split work by player outcome. Give each worker the failing case, the evidence that would settle it, and ownership through verification. Workers can challenge the diagnosis and change approach within their scope. Bring conflicting evidence or a shared-code decision back to the main chat.
-- Parallelize independent investigation and tests. Before assigning live runs, check local rig availability and give each free slot one owner. When tracks depend on the same broken join, prove that join first. The main chat replays the combined player flow on the integrated build and names any untested steps.
-- Use a short inline brief for a single change. For a shared effort, put common evidence and constraints in one temporary brief under `%TEMP%/opencode/openark-handoffs/`. Give each editor a separate worktree and name shared files with a single writer. The main chat owns architecture, visual review and landing.
+- Live 6-map cluster stays Stock C++ `ShooterGameServer` until pure-Rust `ark-server` is fully verified. Test `ark-server` strictly on isolated `--from-save` clones on separate ports.
+- Rust server parity stays offline against saved evidence and native symbols (`openark pdb`). Launch the game or a rig only when Jon asks for runtime observation or final validation (never launch just to eyeball screens).
+- Never modify Jon's playable Steam install, never stage unsigned `Win64/ark_payload.dll`, and never close/launch `ShooterGame.exe` unless `presence ark --exclude-path openark-accept` says `idle-open` with `may-close=true`.
+- Build locally on this PC (Linux compute boxes lack `ShooterGame.pdb`). Use `cargo test --lib` and `--profile fast`; reserve `--release` for live DLLs/shipping.
+- UE4 frees by-value `FString`s — always use `ue::OwnedFString`. Put raw pointer/offset work in `helpers/` or `games/evolved/`, never in feature crates.
+- Zero-TDR GPU safety: abort under 512 MiB free VRAM, never pass zeroed scratch buffers, read `crash-breadcrumb.txt` before retrying a crash, and clean up test `d3d11.dll`.
 
-## Local PC first, zero-TDR GPU safety & fast Cargo
+## How we keep it clean
 
-- Use Jon's local 24-core RTX 3070 PC first: run local builds (`cargo.exe`), tests, and GPU/client proofs directly on this PC — never route GPU jobs or local builds to `tuff`/cloud when the PC is idle.
-- Build while gaming: builds, tests, and releases run on the PC even while ARK or another game is open (Jon, Dec 13 2026). Never wait for the player to close the game; just never launch or close `ShooterGame.exe` yourself unless `presence ark --exclude-path openark-accept` says `idle-open` with `may-close=true` (the accept rig's own ARK is excluded, so it never reads as Jon's).
-- Zero-TDR GPU safety: guard VRAM headroom (`<512 MiB` free -> fail closed), never execute GPU work with dummy/zeroed scratch buffers, cap live visual-clarity runs at `-FPS=60`, never retry a live crash twice without reading `crash-breadcrumb.txt` and fixing offline first, and always clean up test `d3d11.dll` on exit.
-- Cargo: workspace `[lints.rust] warnings = "deny"` (never toggle `RUSTFLAGS="-D warnings"`), default to `cargo test --lib` and `--profile fast`, reserve `--release` for live DLLs/shipping.
-
-## Engine truth, landing & releases
-
-- ASE (`ark-render/`, `games/evolved/`): UE `4.5`. Proxy hook `d3d11.dll` (`ark-loader`) loads signed `ark_payload.dll` bundles — never stage a bare unsigned `Win64/ark_payload.dll`, and never touch Jon's playable Steam install without Go. Symbols/offsets come from `ShooterGame.pdb` / `ShooterGameServer.pdb` via `arkpdb` (`games/evolved/arkpdb`, `pdbscan`); Linux server truth lives in `ark-server-abi`. Use isolated saves for bench/test servers (`AltSaveDirectoryName=ArkBench` etc.). Cluster/host operations go through `ark-render/tools/vps.ts` (`bun tools/openark.ts vps`); the one test gate is `bun.exe tools/check.ts`.
-- Public repo & releases (Stage 104): no PRs. Workers run `openark ready`; the main chat runs `openark land --queue <sha>` (returns at once; one land takes every queued SHA, stacks them on main, drops and names any conflict, runs the one gate once reusing `ready`'s pass on the identical tree, Linux crates on the box, accept; parity records must already exist) and pushes to `main` (fast-forward only; CI runs `check` on every push). Landing never touches players. `openark train status` shows what waits to ship (`Hotfix: <why>` trailer commits first, player-facing vs not); Jon says when to ship (Jon, Dec 14: "let me control that"), then the main chat runs `openark train` (server `vps live --maps all`, panel, maps healthy, then client `app-release --bump patch`; ledger `target/train.jsonl`). Never ship by hand via `vps live`/`app-release`. Main moves only through land (`.githooks/pre-push` refuses any other push to main); land re-fetches before push and rebases if origin moved. Keep game binaries, assets, dumps, saves, and secrets (`~/.openark/secrets/`) out of Git. `openark release` alone skips payload signing and fails.
-
-## Traps agents keep missing
-
-- Core feature (Jon, Dec 13): everything (code, mods, settings) changes on servers and clients with players on, nothing lost. Server: hot swap in place, else seamless handover (new server starts in the background from a fresh save, players move over, ~1 s target). "Wait for players to leave" or "restart needed" is a bug to fix, never a plan.
-- Performance means the same game, faster (Jon, Dec 13): never skip, park, dehydrate, throttle, or freeze game behavior (dino AI/movement/animation, ticks, stasis) to save CPU or RAM. Nothing a player could notice may change (Jon, Dec 14): gameplay, timing, spawns, AI, physics, loot, saves, mods, what the client sees; any difference is a bug, never a tradeoff. Only identical work done faster counts, proved by a passing world-parity run (`openark parity`, Stage 55) recorded next to its CPU/RAM/storage numbers.
-- OpenARK is client and server. README "What OpenARK does" names the file and command for each capability; `repo-map <words>` finds the rest. Look there before grepping.
-- Test client changes with `openark dev` (live swap into Tiny, ~30 s), not a release. Server mods hot-reload too (`livemods`, panel `live-mods.txt` per map, cluster-wide by design). Server `.so` changes go through `openark vps`.
-- Rig (agent ARK slots with their own Goldberg identity, never Jon's Steam): `bun tools/accept/rig.ts session any --owner <you>` holds one slot across calls until `rig.ts down`; `rig.ts up --map TheIsland` is the default proof route (local listen world), `rig.ts dev` live-swaps the payload in world, `rig.ts openark game wait world` returns at character creation or in world (`game join` returns once sent).
-- When the game misbehaves, read `Win64/ark-render.log`, `Win64/ark-render-diag.jsonl`, `crash-breadcrumb.txt`, `Saved/Logs/*.crashstack`, or run `OpenARK.exe game status|crash|screenshot`. Wait on events (`watch-run wait --log ... --from-end`), never sleep or poll.
-- Tiny runs with ARK uninstalled in Steam, so Steam UGC returns nothing (subscribed list, install info, ConvertIdToModInfo) and Steam never downloads Workshop items. Mods come from anonymous steamcmd; mod identity comes from the local `.mod` (`modsync/modinfo.rs`).
-- UE4 frees a by-value FString it receives. Pass `ue::OwnedFString`, never a static or Rust-owned buffer. Hook prologues must match the shipping exe; `bun run check` verifies both.
-- `game join` takes `host:query_port`; the game port is separate (query `27015` is not a game port).
-- Before `openark land`, run `bun run check` (or `bun.exe tools/check.ts`) locally with `set -o pipefail` (a `| tail` hides failures). `tools/check.ts` carries a local-only check marker, so `bun run check` stays on this PC instead of routing to a PDB-less Linux box that would silently skip prologue and symbol checks. Use `cargo.exe` / `bun.exe` on this PC; compute's Linux boxes have no `ShooterGame.pdb`.
-- Before an editing worker reports, run `openark ready`: it fetches, rebases on `origin/main`, runs `tools/check.ts` (or reuses the pass recorded on the identical tree), runs `openark parity run` for any perf default whose covered files changed and commits the record (one file per run in `tools/parity/records/`), and prints the SHA (`Commit:` in the handoff report; a stale-base Commit is a bug). The main chat lands it with `openark land --queue <sha>`, reusing the check pass; one land per checkout, logged in `target/land-runs.jsonl`. Keep append-hot lists (tick calls, `mod` lists, `GAME_FIELDS`) one entry per line so parallel branches merge cleanly.
-- Symbols: `openark pdb <client|server|payload> <sym|disasm|fields|search> <arg> [--out file]` (`openark pdb where` shows what it found). Never set `ARK_DIR` by hand or copy `ark_payload.dll` to `.exe`.
-- Crashes: `OpenARK.exe game crash [--win64 <dir>]` names exe and payload frames (PDBs matched by dump GUID) and prints fault address and registers. Don't write minidump parsers.
-- Pattern rules: `openark hygiene-check --rules <path>` shows rails counts and banned patterns for one file.
-- Game host: `openark vps` lists every verb with an example (`openark vps help <verb>` for flags). Never raw `ssh` to the game host; use `openark vps sh|cmd|exec`.
-- **Live-server safety (Jon, Dec 16):** NEVER swap live production cluster maps to pure-Rust `ark-server` (`ark handover <live-map> --engine rust` is forbidden). All 6 live maps stay on Stock C++ `ShooterGameServer` permanently; test and play pure-Rust `ark-server` strictly on isolated cloned testmaps/backups (`--from-save`) on separate ports.
-- `bun run check` (`bun.exe tools/check.ts`) is the one test gate: every `*.test.ts` and every Rust test binary of every Cargo workspace in parallel, with per-suite times and the 10 slowest tests (runs `bun install` if `node_modules` is missing). OS-specific crates declare `test-os` in `Cargo.toml`; Linux-only crates run in CI, Windows-only ones on this PC (`openark ready`, `openark land`). Tests use private `LOCALAPPDATA`/`APPDATA`/`TEMP` and never read the player's real dirs.
+- Keep root markdown to `README.md` and `AGENTS.md` (no `STATE.md` diary logs at root). Put real research, design notes, and findings in `docs/`. Git log and `rust-loop score` hold history and scores.
+- One slice per commit. Don't leave unrelated dirty edits stacked on `main`, and don't add new `tools/*.ts` scripts when an existing command covers the job.
+- No PRs: `openark land --queue <sha>` moves `main` (fast-forward only). Jon decides when to ship (`openark train`).
+- If a score stays flat after two tries, stop rerunning the diff and fix the missing input or shared blocker instead.

@@ -45,7 +45,9 @@ export function fileRules(root: string, relPath: string): FileRules {
   if (r.toLowerCase().endsWith(".md")) {
     rules.push((HYGIENE_DOC_FILES as readonly string[]).includes(r)
       ? `doc: must not contain the banned stale phrases (${BANNED_DOC_PHRASES.length})`
-      : "doc: only README.md, AGENTS.md and STATE.md may exist; put this in code comments or tests");
+      : r.startsWith("docs/")
+        ? "doc: research/notes under docs/ are allowed"
+        : "doc: keep only README.md and AGENTS.md at root; put research/notes in docs/");
   }
   let rails: FileRules["rails"] = null;
   if (isRailsScopedPath(r)) {

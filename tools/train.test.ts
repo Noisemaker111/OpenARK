@@ -40,7 +40,7 @@ describe("lanes", () => {
     expect(c.server).toEqual(["ark-render/crates/livemods/src/lib.rs", "helpers/ark-contracts/src/lib.rs"]);
     expect(c.panel).toEqual(["ark-render/crates/panel/src/server.rs", "helpers/ark-contracts/src/lib.rs"]);
     expect(c.client).toEqual(["installer/src/main.rs", "helpers/ark-contracts/src/lib.rs"]);
-    expect(Object.values(laneChanges(["tools/train.ts", "README.md", "STATE.md"], paths)).flat()).toEqual([]);
+    expect(Object.values(laneChanges(["tools/train.ts", "README.md", "AGENTS.md"], paths)).flat()).toEqual([]);
   });
 });
 

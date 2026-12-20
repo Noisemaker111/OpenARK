@@ -215,10 +215,14 @@ let changed: string[] = [];
 let originBefore = "";
 let nothing = false;
 try {
-  if (sh(["git", "branch", "--show-current"]) !== "main") throw new Error("run from main");
+  const curBranch = sh(["git", "branch", "--show-current"]);
+  if (curBranch !== "main") throw new Error(`run from main checkout (currently on "${curBranch || "detached HEAD"}" in ${root})`);
   // A parity record from a run outside land is fine to carry; anything else must be committed first.
   const dirty = sh(["git", "status", "--porcelain", "--untracked-files=all"]).split("\n").filter((l) => l && !l.slice(3).startsWith(PARITY_RECORDS));
-  if (dirty.length) throw new Error(`commit or stash changes first:\n${dirty.join("\n")}`);
+  if (dirty.length) {
+    const shown = dirty.slice(0, 12).join("\n") + (dirty.length > 12 ? `\n... (+${dirty.length - 12} more)` : "");
+    throw new Error(`commit or stash ${dirty.length} dirty file(s) first:\n${shown}`);
+  }
   sh(["git", "fetch", "-q", "origin", "main"]);
   originBefore = sh(["git", "rev-parse", "origin/main"]);
   const counts = () => sh(["git", "rev-list", "--left-right", "--count", "main...origin/main"]).split(/\s+/).map(Number) as [number, number];

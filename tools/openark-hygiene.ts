@@ -1,7 +1,7 @@
-// openark-hygiene.ts — fail-closed 3-file root docs + doc-drift + code-pattern gate. No line-count
+// openark-hygiene.ts — fail-closed root docs + docs/ + doc-drift + code-pattern gate. No line-count
 // limits (Jon 12/14: removed; size is findable and fixable, a cap only made agents split files).
-//   (a) Exactly 3 markdown files in the entire repo: README.md, AGENTS.md, STATE.md (no docs/, no NORTH_STAR.md, no nested .md).
-//   (b) Zero stale detour contradictions in README.md, AGENTS.md, STATE.md.
+//   (a) At repo root, only README.md and AGENTS.md (no STATE.md diary). Research/notes belong in docs/**/*.md.
+//   (b) Zero stale detour contradictions in README.md, AGENTS.md.
 //   (c) No new raw offset arithmetic on a game pointer in feature code (diff vs origin/main): name the
 //       field in games/evolved/ark-server-abi or the generated PDB map instead (offset-lint.ts).
 //   (e) Rails ratchet (Stage 5.3b): per-file ceilings for transmute / raw pointer casts /
@@ -24,7 +24,6 @@ import { addedLinesVsMain, findOffsetArithmetic, OFFSET_FIX, type AddedLine } fr
 export const HYGIENE_DOC_FILES = [
   "README.md",
   "AGENTS.md",
-  "STATE.md",
 ] as const;
 
 const ALLOWED_MD_FILES = new Set<string>(HYGIENE_DOC_FILES);
@@ -332,7 +331,7 @@ export function findHandBuiltFStrings(text: string): { line: number; data: strin
 
 /**
  * Pure-ish fail-closed lint: injectable exists/readFile/walk for tests.
- * Enforces the 3-file markdown rule (README.md, AGENTS.md, STATE.md only),
+ * Enforces clean root markdown (README.md, AGENTS.md; research lives in docs/),
  * banned stale phrase detection, rails/FString/offset patterns and the README capability map.
  */
 export function checkHygiene(root: string, opts: {
@@ -349,20 +348,20 @@ export function checkHygiene(root: string, opts: {
   const add = (id: string, ok: boolean, detail: string) => checks.push({ id, ok, detail });
   const rel = (p: string) => path.relative(root, p).replace(/\\/g, "/");
 
-  // 1. Only README.md, AGENTS.md, and STATE.md may exist anywhere in the repo (zero docs/, zero nested .md).
+  // 1. Only README.md and AGENTS.md at root; research/notes may live in docs/**/*.md (no STATE.md, no nested AGENTS.md).
   const allMd = walk(root)
     .map(rel)
     .filter((f) => f.toLowerCase().endsWith(".md") && !f.startsWith(".github/"));
-  const forbiddenMd = allMd.filter((f) => !ALLOWED_MD_FILES.has(f));
+  const forbiddenMd = allMd.filter((f) => !ALLOWED_MD_FILES.has(f) && !f.startsWith("docs/"));
   add(
     "root-docs-only",
     forbiddenMd.length === 0,
     forbiddenMd.length === 0
-      ? "only README.md, AGENTS.md, and STATE.md exist (zero docs/ or nested .md)"
-      : `forbidden markdown file(s) outside {README.md, AGENTS.md, STATE.md}: ${forbiddenMd.join(", ")}`,
+      ? "root markdown limited to README.md and AGENTS.md (research allowed in docs/)"
+      : `forbidden markdown file(s) outside {README.md, AGENTS.md, docs/**}: ${forbiddenMd.join(", ")}`,
   );
 
-  // 2. Zero banned stale detour claims in README.md, AGENTS.md, STATE.md.
+  // 2. Zero banned stale detour claims in README.md, AGENTS.md.
   for (const doc of HYGIENE_DOC_FILES) {
     const p = path.join(root, doc);
     if (!exists(p)) {
@@ -724,8 +723,8 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
       if (files.length > 0) {
         for (const f of files) {
           actions.push({
-            fix: `[root-docs-only] stray markdown ${f} (only README.md, AGENTS.md, STATE.md may exist)`,
-            how: `git rm ${f}  # keep only README.md, AGENTS.md, STATE.md at repo root`,
+            fix: `[root-docs-only] stray markdown ${f} (keep README.md, AGENTS.md at root; research goes in docs/)`,
+            how: `move ${f} into docs/ or remove it  # keep only README.md, AGENTS.md outside docs/`,
           });
         }
         continue;

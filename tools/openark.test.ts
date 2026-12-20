@@ -645,12 +645,17 @@ describe("hygiene-check", () => {
     withHygieneFixture(failing("| Elsewhere | Odd | Automatic | none |"), (root) => { const d = detail(root).detail; expect(d).toContain('side "Elsewhere"'); expect(d).toContain("Code cell names no `path`"); });
   });
 
-  test("stray docs/ or nested AGENTS.md fails closed on root-docs-only", () => {
-    withHygieneFixture((root) => writeRel(root, "docs/EXTRA.md", "# stray\n"), (root) => {
+  test("docs/ is allowed; stray root markdown or nested AGENTS.md fails closed on root-docs-only", () => {
+    withHygieneFixture((root) => writeRel(root, "docs/research.md", "# research\n"), (root) => {
+      const report = checkHygiene(root);
+      expect(report.ok).toBe(true);
+      expect(report.checks.find((c) => c.id === "root-docs-only")?.ok).toBe(true);
+    });
+    withHygieneFixture((root) => writeRel(root, "STATE.md", "# diary\n"), (root) => {
       const report = checkHygiene(root);
       expect(report.ok).toBe(false);
       expect(report.checks.find((c) => c.id === "root-docs-only")?.ok).toBe(false);
-      expect(report.violations.join("\n")).toContain("docs/EXTRA.md");
+      expect(report.violations.join("\n")).toContain("STATE.md");
     });
     withHygieneFixture((root) => writeRel(root, "ark-render/AGENTS.md", "# nested\n"), (root) => {
       const report = checkHygiene(root);
@@ -661,20 +666,20 @@ describe("hygiene-check", () => {
 
   test("failed report formats Fix these / How to do that with concrete steps; clean report is ALL GATES PASS", () => {
     withHygieneFixture((root) => {
-      writeRel(root, "docs/EXTRA.md", "# stray\n");
+      writeRel(root, "EXTRA.md", "# stray\n");
       writeRel(root, "README.md", "pass-by-pass Vulkan proof\n");
     }, (root) => {
       const report = checkHygiene(root);
       expect(report.ok).toBe(false);
       const plan = formatHygieneActionPlan(report);
       expect(plan.startsWith("Fix these:\n1. ")).toBe(true);
-      expect(plan).toContain("[root-docs-only] stray markdown docs/EXTRA.md");
-      expect(plan).toContain("git rm docs/EXTRA.md");
+      expect(plan).toContain("[root-docs-only] stray markdown EXTRA.md");
+      expect(plan).toContain("move EXTRA.md into docs/ or remove it");
       expect(plan).toContain('Edit README.md -> remove banned phrase "pass-by-pass Vulkan proof"');
       expect(plan).toContain("\nHow to do that:\n1. ");
       const capped = formatHygieneActionPlan(report, 1);
       expect(capped).not.toContain("2. [");
-      expect(capped).toContain("git rm docs/EXTRA.md");
+      expect(capped).toContain("move EXTRA.md into docs/ or remove it");
     });
     withHygieneFixture(undefined, (root) => {
       const plan = formatHygieneActionPlan(checkHygiene(root));
