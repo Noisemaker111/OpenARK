@@ -85,6 +85,19 @@ impl WaterVolumes {
             .max_by_key(|w| w.priority)
     }
 
+    /// `APhysicsVolume::IsOverlapInVolume` (0x142622850) accepts a
+    /// touching capsule in a bPhysicsOnContact brush.
+    pub(crate) fn at_capsule(&self, point: Vec3, capsule: CapsuleShape) -> Option<WaterVolumeInfo> {
+        if capsule.radius == 0.0 && capsule.half_height == 0.0 {
+            return self.at(point);
+        }
+        self.0.iter()
+            .filter(|(bounds, info)| contains_point(*bounds, *info, point)
+                || (info.physics_on_contact && overlaps_capsule(*bounds, *info, point, capsule)))
+            .map(|(_, info)| *info)
+            .max_by_key(|info| info.priority)
+    }
+
     pub(crate) fn load(vfs: &VirtualFs, map: &str) -> Self {
         let mut boxes = Vec::new();
         for prefix in super::map_content_prefixes(map) {
@@ -150,6 +163,22 @@ fn contains_point(bounds: Aabb, info: WaterVolumeInfo, point: Vec3) -> bool {
         (point - super::to_phys(center)).len_sq() <= radius * radius
     } else {
         bounds.contains_point(point)
+    }
+}
+
+fn overlaps_capsule(bounds: Aabb, info: WaterVolumeInfo, point: Vec3, capsule: CapsuleShape) -> bool {
+    let segment_half = capsule.hemisphere_offset();
+    if let Some((center, radius, _)) = info.sphere {
+        let mut separation = super::to_phys(center) - point;
+        separation.z = (separation.z.abs() - segment_half).max(0.0);
+        let radius_sum = radius + capsule.radius;
+        separation.len_sq() <= radius_sum * radius_sum
+    } else {
+        let x = (bounds.min.x - point.x).max(point.x - bounds.max.x).max(0.0);
+        let y = (bounds.min.y - point.y).max(point.y - bounds.max.y).max(0.0);
+        let z = (bounds.min.z - (point.z + segment_half))
+            .max(point.z - segment_half - bounds.max.z).max(0.0);
+        Vec3::new(x, y, z).len_sq() <= capsule.radius * capsule.radius
     }
 }
 
