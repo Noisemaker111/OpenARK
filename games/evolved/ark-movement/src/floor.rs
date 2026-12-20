@@ -570,5 +570,6 @@ pub fn is_valid_landing_spot<Q: CollisionQuery>(
         config,
         world,
     );
-    floor_result.is_walkable_floor() && is_walkable(&floor_result.hit_result, config)
+    // Stock re-tests the landing hit itself (`0x024d2083`), which rejects penetrating hits.
+    floor_result.is_walkable_floor() && is_walkable(hit, config)
 }

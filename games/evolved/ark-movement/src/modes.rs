@@ -818,37 +818,26 @@ impl CharacterMovement {
             );
             let mut hit = move_res.hit;
 
-            // Zero-time non-penetrating hit recovery (`0x1424c5760` lines 13678-13688).
-            if hit.blocking_hit
-                && !hit.start_penetrating
-                && hit.time == 0.0
-                && !is_valid_landing_spot(self.location, &hit, self.capsule, &self.config, world)
-            {
-                let mut pen_hit = hit;
-                pen_hit.start_penetrating = true;
-                let adj = get_penetration_adjustment(&pen_hit);
-                if resolve_penetration(
+            // Stock `PhysFalling` (`0x024c5c31..0x024c5ca6`): a pulled-back zero-time hit that
+            // is not penetrating is flagged as penetrating on the hit itself, then
+            // `ResolvePenetration` runs once with its result ignored and no retried move.
+            // The flag makes the landing check below fail (its final `IsWalkable` rejects
+            // penetrating hits), so the character slides instead of landing.
+            // Stock skips this only for a movable base with `bAllowBasedCharacters`;
+            // `OnMovementModeChanged` clears the base on entering Falling, so it always runs here.
+            if hit.time == 0.0 && !hit.start_penetrating {
+                hit.start_penetrating = true;
+                let adj = get_penetration_adjustment(&hit);
+                let _ = resolve_penetration(
                     &mut self.location,
                     self.capsule,
                     adj,
-                    &pen_hit,
+                    &hit,
                     &self.config,
                     self.bad_floor_penetration_count,
                     &mut self.events,
                     world,
-                ) {
-                    let retry = safe_move_updated_component(
-                        &mut self.location,
-                        self.capsule,
-                        adjusted,
-                        true,
-                        &self.config,
-                        self.bad_floor_penetration_count,
-                        &mut self.events,
-                        world,
-                    );
-                    hit = retry.hit;
-                }
+                );
             }
 
             if hit.blocking_hit {
@@ -864,7 +853,8 @@ impl CharacterMovement {
 
             let mut sub_time_tick_remaining = time_tick * (1.0 - hit.time);
 
-            if hit.is_valid_blocking_hit() {
+            // Stock gates the impact on `Hit.Time < 1` (`0x024c5cdc`), penetrating or not.
+            if hit.time < 1.0 {
                 if is_valid_landing_spot(self.location, &hit, self.capsule, &self.config, world) {
                     remaining_time += sub_time_tick_remaining;
                     self.process_landed(&hit, remaining_time, iterations, world);
@@ -956,7 +946,7 @@ impl CharacterMovement {
                             self.events.push(MovementEvent::SweepHit { stage: "slide", hit });
                         }
 
-                        if hit.is_valid_blocking_hit() {
+                        if hit.time < 1.0 {
                             if is_valid_landing_spot(self.location, &hit, self.capsule, &self.config, world) {
                                 sub_time_tick_remaining *= 1.0 - hit.time;
                                 remaining_time += sub_time_tick_remaining;
