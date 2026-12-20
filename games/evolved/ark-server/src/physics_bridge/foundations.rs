@@ -65,6 +65,23 @@ fn actor_enable_collision(saved_no_collision: Option<bool>, class_no_collision: 
     !saved_no_collision.unwrap_or(class_no_collision)
 }
 
+/// `APrimalStructure::ApplyScale` (0x1408ee580) as `BeginPlay` calls it on the
+/// server (`param_1 == false`, `Role == ROLE_Authority`): unless `ScaleFactor`
+/// equals 1.0 (0x143fcce14), `RootComponent->SetRelativeScale3D(
+/// RootComponent->RelativeScale3D * ScaleFactor)`. Returns the root's new
+/// relative scale. The rest of the function scales placement offsets and
+/// reregisters or re-mobilizes components; none of that moves collision.
+fn apply_scale(root_relative_scale: PhysVec3, scale_factor: f32) -> PhysVec3 {
+    if scale_factor == 1.0 {
+        return root_relative_scale;
+    }
+    PhysVec3::new(
+        root_relative_scale.x * scale_factor,
+        root_relative_scale.y * scale_factor,
+        root_relative_scale.z * scale_factor,
+    )
+}
+
 impl Foundations {
     pub fn reset(&mut self) {
         self.excluded.clear();
@@ -159,34 +176,36 @@ impl Foundations {
                         }
                     }
                 }) else {
-                    return Vec::new();
+                    return (PhysVec3::ONE, Vec::new());
                 };
-                resolved
+                let components = resolved
                     .components
                     .iter()
                     .filter(|c| c.filter.enabled.query_enabled())
                     .map(|c| {
                         let shape = builder.geometry_mut().add(ShapeGeometry::Body(c.geometry.clone()));
                         self.shape_components.insert(shape.0, c.component_name.clone());
-                        (shape, c.local_transform, c.filter)
+                        (shape, c.local_transform, c.filter, c.is_root)
                     })
-                    .collect()
+                    .collect();
+                (resolved.root_scale, components)
             });
-            // ApplyScale multiplies the root component's relative scale on
-            // BeginPlay for an unmounted structure. The saved position and
-            // rotation are independent of the ScaleFactor field.
-            let scale = objects.get_f32(id, world.names(), "ScaleFactor")
+            let (root_scale, components) = &*components;
+            // The saved position and rotation are independent of ScaleFactor.
+            let scale_factor = objects.get_f32(id, world.names(), "ScaleFactor")
                 .or_else(|| self.scales.get(&id).copied())
                 .unwrap_or(DEFAULT_STRUCTURE_SCALE_FACTOR);
-            let actor = Transform::new(
-                PhysVec3::new(loc[0], loc[1], loc[2]),
-                PhysQuat::from_ue_rotator_deg(loc[3], loc[4], loc[5]),
-                PhysVec3::ONE * scale,
-            );
+            let location = PhysVec3::new(loc[0], loc[1], loc[2]);
+            let rotation = PhysQuat::from_ue_rotator_deg(loc[3], loc[4], loc[5]);
+            // A mesh that is itself the root carries its own RelativeScale3D
+            // in `local`; every other component sits under the root's scale.
+            let root = Transform::new(location, rotation, apply_scale(*root_scale, scale_factor));
+            let root_mesh = Transform::new(location, rotation, apply_scale(PhysVec3::ONE, scale_factor));
             let owner = self.owners.len() as u32;
             let mut placed = false;
-            for &(shape, local, filter) in components.iter() {
-                placed |= builder.add_body(shape, local.compose(actor), filter, owner);
+            for &(shape, local, filter, is_root) in components.iter() {
+                let parent = if is_root { root_mesh } else { root };
+                placed |= builder.add_body(shape, local.compose(parent), filter, owner);
             }
             if placed {
                 self.owners.push(id);
@@ -432,6 +451,116 @@ impl CollisionQuery for MovementScene<'_> {
 mod tests {
     use super::*;
     use ark_physics::CollisionFilter;
+
+    /// One-box class already resolved, so `prepare` never opens content.
+    pub(super) fn synthetic_class(
+        class: &str,
+        local: Transform,
+        is_root: bool,
+        root_scale: PhysVec3,
+        filter: CollisionFilter,
+    ) -> Foundations {
+        let box_elem = ark_physics::package::BoxElem {
+            center: PhysVec3::ZERO,
+            rotation: PhysQuat::IDENTITY,
+            half_extents: PhysVec3::new(5., 5., 5.),
+        };
+        let geometry = ark_physics::BodyGeometry::new(
+            Default::default(),
+            vec![],
+            vec![box_elem],
+            vec![],
+            vec![],
+            None,
+        );
+        let resolved = ark_physics::ResolvedStructure {
+            class_name: class.into(),
+            components: vec![ark_physics::ResolvedStructureComponent {
+                component_name: "StructureMesh".into(),
+                mesh_path: String::new(),
+                local_transform: local,
+                is_root,
+                filter,
+                geometry,
+            }],
+            root_scale,
+        };
+        Foundations {
+            content: Some(PathBuf::from("synthetic")),
+            meshes: HashMap::from([(class.to_owned(), Some(resolved))]),
+            ..Default::default()
+        }
+    }
+
+    fn placed_structure(world: &mut World, class: &str, loc: [f32; 6]) -> (ObjectId, Structure) {
+        let id = world.spawn_actor(class, loc);
+        let facts = CompiledStructureCdo::fallback(class);
+        let structure = Structure::new(
+            id.index,
+            class,
+            facts.structure_material,
+            ark_gameplay::Vec3::ZERO,
+            1,
+            1,
+            100.,
+            false,
+            0.,
+        );
+        (id, structure)
+    }
+
+    fn top_z(placed: &Foundations, world: &World, x: f32, y: f32) -> Option<f32> {
+        let map = PhysicsWorld::empty_with_fallback_floor(-10_000.);
+        let hit = placed
+            .query(&map, world)
+            .line_trace(MoveVec3::new(x, y, 1000.), MoveVec3::new(x, y, -1000.))?;
+        (hit.actor_kind == HitActorKind::Structure).then_some(hit.location.z)
+    }
+
+    #[test]
+    fn scale_factor_multiplies_the_root_template_scale() {
+        let mut world = World::new();
+        let class = "Scaled_C";
+        let (id, structure) = placed_structure(&mut world, class, [0., 0., 0., 0., 0., 0.]);
+        // StructureMesh sits 10 above a root whose template scale is (1, 1, 3).
+        let mut placed = synthetic_class(
+            class,
+            Transform::from_translation(PhysVec3::new(0., 0., 10.)),
+            false,
+            PhysVec3::new(1., 1., 3.),
+            CollisionFilter::block_all(),
+        );
+        let mut facts = CompiledStructureCdo::fallback(class);
+        facts.scale_factor = 2.;
+        placed.register(id, &facts);
+        placed.prepare(&world, &HashMap::from([(id, structure)]), &Default::default());
+        // Root scale (2, 2, 6): the mesh centre lands at 60, its half height is 30.
+        let top = top_z(&placed, &world, 0., 0.).unwrap();
+        assert!((top - 90.).abs() < 0.01, "{top}");
+        // The box spans 2 * 5 = 10 on each side in x.
+        assert!(top_z(&placed, &world, 9.9, 0.).is_some());
+        assert!(top_z(&placed, &world, 10.1, 0.).is_none());
+    }
+
+    #[test]
+    fn a_root_mesh_scales_only_its_own_relative_scale() {
+        let mut world = World::new();
+        let class = "RootMesh_C";
+        let (id, structure) = placed_structure(&mut world, class, [0., 0., 0., 0., 0., 0.]);
+        let mut placed = synthetic_class(
+            class,
+            Transform::new(PhysVec3::ZERO, PhysQuat::IDENTITY, PhysVec3::new(1., 1., 2.)),
+            true,
+            PhysVec3::new(1., 1., 2.),
+            CollisionFilter::block_all(),
+        );
+        let mut facts = CompiledStructureCdo::fallback(class);
+        facts.scale_factor = 3.;
+        placed.register(id, &facts);
+        placed.prepare(&world, &HashMap::from([(id, structure)]), &Default::default());
+        let top = top_z(&placed, &world, 0., 0.).unwrap();
+        assert!((top - 30.).abs() < 0.01, "{top}");
+    }
 
     #[test]
     fn saved_no_collision_replaces_the_class_default() {
