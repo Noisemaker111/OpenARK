@@ -183,6 +183,9 @@ pub struct HitResult {
     pub location: Vec3,
     /// Contact point on the hit surface.
     pub impact_point: Vec3,
+    /// Start and end of the original query, before contact or movement pullback.
+    pub trace_start: Vec3,
+    pub trace_end: Vec3,
     /// Shape normal at contact (points outward from hit surface).
     pub normal: Vec3,
     /// Surface face normal at `impact_point`.
@@ -203,6 +206,8 @@ impl Default for HitResult {
             distance: 0.0,
             location: Vec3::ZERO,
             impact_point: Vec3::ZERO,
+            trace_start: Vec3::ZERO,
+            trace_end: Vec3::ZERO,
             normal: Vec3::ZERO,
             impact_normal: Vec3::ZERO,
             penetration_depth: 0.0,
@@ -263,6 +268,8 @@ impl FindFloorResult {
                 time: self.hit_result.time,
                 location: self.hit_result.location,
                 impact_point: self.hit_result.impact_point,
+                trace_start: self.hit_result.trace_start,
+                trace_end: self.hit_result.trace_end,
                 ..hit
             };
             self.walkable_floor = true;

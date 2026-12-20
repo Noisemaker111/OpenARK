@@ -826,13 +826,11 @@ impl CharacterMovement {
             if hit.time == 0.0 && !hit.start_penetrating {
                 hit.start_penetrating = true;
                 let adj = get_penetration_adjustment(&hit);
-                self.just_teleported |= crate::slide::resolve_sweep_penetration(
+                self.just_teleported |= resolve_penetration(
                     &mut self.location,
                     self.capsule,
                     adj,
                     &hit,
-                    move_res.trace_start,
-                    Some(move_res.trace_end),
                     &self.config,
                     self.bad_floor_penetration_count,
                     &mut self.events,

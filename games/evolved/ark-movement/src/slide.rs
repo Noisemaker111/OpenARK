@@ -40,12 +40,10 @@ pub(crate) fn stock_rand_fraction() -> f32 {
 pub struct SafeMoveResult {
     pub moved: bool,
     pub hit: HitResult,
-    pub(crate) trace_start: Vec3,
-    pub(crate) trace_end: Vec3,
     pub(crate) depenetrated: bool,
 }
 
-/// Exact UE 4.5 `UMovementComponent::GetPenetrationAdjustment` (push out along normal by depth + 0.125 cm).
+/// `UMovementComponent::GetPenetrationAdjustment` (`0x1425f0a10`) with the default pullback and no plane constraint.
 #[inline]
 pub fn get_penetration_adjustment(hit: &HitResult) -> Vec3 {
     if !hit.start_penetrating {
@@ -61,8 +59,7 @@ pub fn get_penetration_adjustment(hit: &HitResult) -> Vec3 {
     hit.normal * (depth + PENETRATION_PULLBACK_DISTANCE)
 }
 
-/// Mirrors `UShooterCharacterMovement::ResolvePenetrationImpl` (`0x00bbc2b0`) and
-/// `UMovementComponent::ResolvePenetrationImpl`.
+/// `UShooterCharacterMovement::ResolvePenetrationImpl` (`0x140bbc2b0`).
 ///
 /// Emits `MovementEvent::BadFloorPenetrationDestroy` if an awake wild dino exceeds
 /// `BAD_FLOOR_PENETRATION_LIMIT` (10) against non-character, non-structure geometry.
@@ -77,27 +74,7 @@ pub fn resolve_penetration<Q: CollisionQuery>(
     events: &mut Vec<MovementEvent>,
     world: &Q,
 ) -> bool {
-    // Floor-query hits have a location but carry no TraceEnd through HitResult.
-    resolve_sweep_penetration(
-        location, capsule, adjustment, hit, hit.location, None, config,
-        bad_floor_penetration_count, events, world,
-    )
-}
-
-/// UShooterCharacterMovement::ResolvePenetrationImpl (0x00bbc2b0).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn resolve_sweep_penetration<Q: CollisionQuery>(
-    location: &mut Vec3,
-    capsule: CapsuleShape,
-    mut adjustment: Vec3,
-    hit: &HitResult,
-    trace_start: Vec3,
-    trace_end: Option<Vec3>,
-    config: &MovementConfig,
-    bad_floor_penetration_count: i32,
-    events: &mut Vec<MovementEvent>,
-    world: &Q,
-) -> bool {
+    let mut adjustment = adjustment;
     // Stock compares character root positions. The reported movement-base location
     // supplies the hit capsule center when the collision backend exposes it.
     if hit.actor_kind == HitActorKind::Character
@@ -131,7 +108,7 @@ pub(crate) fn resolve_sweep_penetration<Q: CollisionQuery>(
 
     // GetCollisionShape(0.1) inflates both the radius and half height.
     let inflated = CapsuleShape::new(capsule.radius + 0.1, capsule.half_height + 0.1);
-    if !world.overlap_capsule(trace_start + adjustment, inflated) {
+    if !world.overlap_capsule(hit.trace_start + adjustment, inflated) {
         *location += adjustment;
         return true;
     }
@@ -140,12 +117,11 @@ pub(crate) fn resolve_sweep_penetration<Q: CollisionQuery>(
         return true;
     }
 
-    // The supported movement modes have no plane constraint.
-    if let Some(trace_end) = trace_end {
-        let attempted_delta = trace_end - trace_start;
-        if !attempted_delta.is_zero() {
-            return move_with_sweep(location, capsule, adjustment + attempted_delta, world).moved;
-        }
+    // The +0x4c8 virtual constrains the trace delta to a plane. The supported
+    // movement model has no plane constraint.
+    let attempted_delta = hit.trace_end - hit.trace_start;
+    if !attempted_delta.is_zero() {
+        return move_with_sweep(location, capsule, adjustment + attempted_delta, world).moved;
     }
     false
 }
@@ -164,7 +140,7 @@ fn swept_destination(start: Vec3, delta: Vec3, hit: &mut HitResult) -> Vec3 {
     start + delta * hit.time
 }
 
-/// Mirrors `UMovementComponent::SafeMoveUpdatedComponent`: sweeps capsule from `*location`
+/// `UMovementComponent::SafeMoveUpdatedComponent` (`0x1425f08e0`) sweeps the capsule from `*location`
 /// by `delta`; if initially penetrating, resolves penetration and retries once.
 #[allow(clippy::too_many_arguments)]
 pub fn safe_move_updated_component<Q: CollisionQuery>(
@@ -186,13 +162,11 @@ pub fn safe_move_updated_component<Q: CollisionQuery>(
     if result.hit.start_penetrating {
         let hit = result.hit;
         let adj = get_penetration_adjustment(&hit);
-        if resolve_sweep_penetration(
+        if resolve_penetration(
             location,
             capsule,
             adj,
             &hit,
-            result.trace_start,
-            Some(result.trace_end),
             config,
             bad_floor_penetration_count,
             events,
@@ -214,8 +188,7 @@ fn move_with_sweep<Q: CollisionQuery>(
     let start = *location;
     let end = start + delta;
     let mut result = SafeMoveResult {
-        trace_start: start,
-        trace_end: end,
+        hit: HitResult { trace_start: start, trace_end: end, ..Default::default() },
         ..Default::default()
     };
     // UPrimitiveComponent::MoveComponentImpl (0x02641070) skips tiny sweeps
@@ -225,6 +198,8 @@ fn move_with_sweep<Q: CollisionQuery>(
         return result;
     }
     if let Some(mut hit) = world.sweep_capsule(start, end, capsule) {
+        hit.trace_start = start;
+        hit.trace_end = end;
         if !hit.start_penetrating {
             *location = swept_destination(start, delta, &mut hit);
         }
