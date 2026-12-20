@@ -1,11 +1,25 @@
 import { TOLERANCE } from "./diff.ts";
-import { explain } from "./explain.ts";
+import { explain, type ExplainedGroup, type ExplainedMetric } from "./explain.ts";
 import type { StockVsRustReport } from "./rust-engine.ts";
+
+function behaviorGroups(groups: ExplainedGroup[]) {
+  const batches: { owners: string[]; metrics: ExplainedMetric[] }[] = [];
+  for (const group of groups) {
+    const overlapping = batches.filter(batch => batch.owners.some(owner => group.owners.includes(owner)));
+    const merged = {
+      owners: [...new Set([...group.owners, ...overlapping.flatMap(batch => batch.owners)])],
+      metrics: [...group.metrics, ...overlapping.flatMap(batch => batch.metrics)],
+    };
+    for (const batch of overlapping) batches.splice(batches.indexOf(batch), 1);
+    batches.push(merged);
+  }
+  return batches;
+}
 
 /** Plan from the measured verdict only. Display rows also include informational
  * metrics, and re-parsing a text table loses the run's completion status. */
 export function planReplay(text: string, file: string) {
-  const blocked = (reason: string) => ({ state: "blocked", lead: reason, tasks: [] });
+  const blocked = (reason: string) => ({ state: "blocked", next: reason, tasks: [] });
   let report: StockVsRustReport;
   try { report = JSON.parse(text); }
   catch { return blocked("The JSON report is incomplete or malformed."); }
@@ -16,7 +30,7 @@ export function planReplay(text: string, file: string) {
     return blocked("Provide one complete stock-vs-Rust JSON report with run, map and revision.");
   }
   if (v.status === "INVALID" || v.problems.length) {
-    return blocked("Fix the shared measurement before investigating gameplay. " + (v.problems[0] ?? "Invalid run."));
+    return blocked("Fix the shared measurement before investigating gameplay. " + (v.problems.join(" | ") || "Invalid run."));
   }
   const failed = v.metrics.filter((m) => m?.ok === false).length;
   if (new Set(v.metrics.map((m) => [m?.phase, m?.metric].join("/"))).size !== v.metrics.length ||
@@ -27,39 +41,37 @@ export function planReplay(text: string, file: string) {
         !Number.isFinite(m.a) || !Number.isFinite(m.b))) {
     return blocked("Reconcile the missing or inconsistent world metrics with the original run.");
   }
-  if (!failed) return { state: "clear", lead: "No divergent world metrics in this report. Live play remains separate.", tasks: [] };
+  if (!failed) return { state: "clear", next: "All recorded world metrics matched within tolerance. Live play remains separate.", tasks: [] };
 
-  // Pick one discrepancy before fanning out. Several downstream metrics can
-  // describe the same root cause. Replan from the next integrated measurement.
-  const m = explain({ metrics: v.metrics, problems: [] }).groups[0]!.metrics[0]!;
-  const id = [report.run_id, report.map, m.phase, m.metric].join("/");
-  const inputs = `Use the inline measurement and source only (run ${report.run_id}, ${report.map}, revision ${report.commit}); ${m.phase} ${m.metric}, stock ${m.a}, Rust ${m.b}, allowed ±${m.band}.`;
-  const probe = (key: string, goal: string, scope: string, proof: string) => ({
-    id: id + "/" + key,
+  const { groups } = explain({ metrics: v.metrics, problems: [] });
+  const all = groups.flatMap(group => group.metrics);
+  const run = [report.run_id, report.map].join("/");
+  const probe = (id: string, metrics: ExplainedMetric[], goal: string, scope: string, proof: string) => ({
+    id: run + "/" + id,
     role: "research",
     task: [
       "Goal: " + goal,
-      "Inputs: " + inputs,
+      `Inputs: Run ${run}, revision ${report.commit}. ` +
+        metrics.map(m => `${m.phase} ${m.metric}, stock ${m.a}, Rust ${m.b}, allowed ±${m.band}`).join(" | "),
       "Ownership: " + scope + " Read only. No edits, builds, rigs or live runs.",
-      "Proof: " + proof + " Cite the source location or trace row and one observation that would disprove your conclusion.",
-      "Stop: Return one finding or blocker in at most 120 words, including proof and uncertainty. Stop before a second hypothesis, changing scope or rerunning the game.",
+      "Proof: " + proof + " Cite a source location or trace row and a counterexample.",
+      "Stop: Return a shared cause or the remaining distinct blockers. Use the saved evidence.",
     ].join("\n"),
   });
   const tasks = [
-    probe("measurement", `Can the sampling window or denominator explain the ${m.metric} gap?`,
-      "Only tools/parity/probe.ts and tools/parity/diff.ts.",
-      "Show the calculation and which samples are included on both sides."),
-    probe("behavior", `Which state transition can change ${m.metric} in the observed direction?`,
-      "Only the simulation path starting in " + m.owners.join(", ") + ".",
-      "Trace one branch and give the smallest deterministic regression case."),
+    probe("measurement", all, "Check shared sampling, denominator and identity assumptions across the failing metrics.",
+      "Comparison and probe code in tools/parity/probe.ts, tools/parity/diff.ts and games/evolved/ark-handover/src/parity_probe.rs.",
+      "Show which samples and entities enter each side's calculation."),
+    ...behaviorGroups(groups).map(({ owners, metrics }) => {
+      const { phase, metric } = metrics[0]!;
+      return probe(phase + "/" + metric + "/behavior", metrics,
+        "Find the state changes that account for these failures and identify which failures share a cause.",
+        "Trace simulation from " + owners.join(", ") + ".",
+        "Give the smallest deterministic regression for each independent cause.");
+    }),
   ];
-  if (m.metric === "wild_spawns_per_min") {
-    tasks.push(probe("identity", "Can disappearance and replacement in a single sample hide births?",
-      "Only entity identity accounting in games/evolved/ark-handover/src/parity_probe.rs.",
-      "Work through a lost and replaced dinosaur with unchanged population. Show both counters."));
-  }
   return {
-    state: "investigate", sourceReport: file, focus: id, remainingFailures: failed - 1, tasks,
-    lead: "Reconcile evidence first. Assign one writer per fix. Verify the regression, then replay the integrated build once against the same save, seed and route. Check every metric before replanning.",
+    state: "investigate", sourceReport: file, failedMetrics: failed, groups, tasks,
+    next: "Reconcile shared input problems and overlapping causes. Replay all metrics on the same save, seed and route after integration.",
   };
 }
