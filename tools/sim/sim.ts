@@ -138,7 +138,7 @@ function usage(): string {
   return `openark sim — Tier-0 cooked-asset & formula simulator (no game launch)
 
 Commands:
-  openark sim inspect <uasset-or-unreal-path> [--content <dir>] [--json]
+  openark sim inspect <uasset-or-unreal-path> [--content <dir>] [--json] [--subobject <component>]
   openark sim tame --dino <name|path> --level <N> --food <name|path>
                    [--preset live|stock] [--settings <live-settings.kv>]
                    [--taming-mult N] [--food-mult N] [--wild-food-mult N] [--wild-torpor-mult N]
@@ -168,7 +168,7 @@ export async function main(argv: string[]): Promise<number> {
 
       case "inspect": {
         const target = args.find((a) => !a.startsWith("--"));
-        if (!target) throw new Error("usage: openark sim inspect <uasset-or-unreal-path> [--content <dir>]");
+        if (!target) throw new Error("usage: openark sim inspect <uasset-or-unreal-path> [--content <dir>] [--subobject <component>]");
         const contentDir = existsSync(target) ? getFlag(args, "--content") : resolveContentDir(getFlag(args, "--content"));
         const t0 = performance.now();
         const res = resolveCdoChain(target, contentDir);
@@ -178,6 +178,12 @@ export async function main(argv: string[]): Promise<number> {
           properties: res.properties,
           subobjects: Object.keys(res.subobjects),
         };
+        const sub = getFlag(args, "--subobject");
+        if (sub !== undefined) {
+          if (!res.subobjects[sub]) throw new Error(`no subobject ${sub}; have ${out.subobjects.join(", ")}`);
+          console.log(JSON.stringify({chain: res.chain, subobject: sub, properties: res.subobjects[sub]}, null, 2));
+          return 0;
+        }
         console.log(JSON.stringify(out, null, 2));
         return 0;
       }
