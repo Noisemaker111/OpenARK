@@ -142,6 +142,16 @@ pub trait CollisionQuery {
         self.is_point_in_water(point).is_some_and(|water| water.volume_id == volume_id)
     }
 
+    /// First eligible water brush hit from the movement channel's multi raycast.
+    fn first_water_volume_hit(&self, _start: Vec3, _end: Vec3) -> Option<(Vec3, usize)> {
+        None
+    }
+
+    /// Line trace directly against the volume's primitive component.
+    fn trace_water_brush(&self, _volume_id: usize, _start: Vec3, _end: Vec3) -> Option<f32> {
+        None
+    }
+
     /// Optional `APhysicsVolume` walkable-floor Z override (`UCharacterMovementComponent::IsWalkable`).
     fn physics_volume_walkable_floor_z(&self, _location: Vec3) -> Option<f32> {
         None
@@ -609,6 +619,26 @@ impl CollisionQuery for AnalyticalWorld {
                 && point.y >= region.min.y && point.y <= region.max.y
                 && point.z >= region.min.z && point.z <= region.max.z
         })
+    }
+
+    fn first_water_volume_hit(&self, start: Vec3, end: Vec3) -> Option<(Vec3, usize)> {
+        let blocking_time = self.line_trace(start, end).map_or(1.0, |hit| hit.time);
+        self.water_regions.iter()
+            .filter_map(|region| {
+                let time = self.trace_water_brush(region.info.volume_id, start, end)?;
+                (time <= blocking_time).then_some((time, region.info.volume_id))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(time, id)| (start + (end - start) * time, id))
+    }
+
+    fn trace_water_brush(&self, volume_id: usize, start: Vec3, end: Vec3) -> Option<f32> {
+        let region = self.water_regions.get(volume_id)?;
+        let hit = sweep_capsule_aabb(
+            start, end, CapsuleShape::new(0.0, 0.0), region.min, region.max,
+            HitActorKind::WaterSurface, None, WalkableSlopeBehavior::Default, false,
+        )?;
+        Some(hit.time)
     }
 
     fn physics_volume_walkable_floor_z(&self, _location: Vec3) -> Option<f32> {

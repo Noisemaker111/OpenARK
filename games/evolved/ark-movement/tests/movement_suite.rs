@@ -691,13 +691,16 @@ fn water_entry_swimming_buoyancy_and_exit() {
     wader.config.water_submerged_depth_threshold = 0.8;
     wader.location.z = -51.;
     assert!(!wader.check_enter_water(&world));
-    let dry = wader.location;
     wader.location.z = -52.;
     assert!(wader.check_enter_water(&world));
     let wet = wader.location;
-    assert!((wader.find_water_line(wet, dry, &world).z + 51.7).abs() < 0.001);
+    // FindWaterLine (0x1424c4e30) raycasts the brush, not the submerged-depth plane.
+    let dry = Vec3::new(0.0, 0.0, 1.0);
+    assert!((wader.find_water_line(wet, dry, &world).z + 0.1).abs() < 0.001);
     wader.location = dry;
-    assert!((wader.find_water_line(wet, dry, &world).z + 51.5).abs() < 0.001);
+    assert!((wader.find_water_line(wet, dry, &world).z - 0.1).abs() < 0.001);
+    let above = Vec3::new(0.0, 0.0, 2.0);
+    assert_eq!(wader.find_water_line(dry, above, &world), above);
     cm.set_movement_mode(MovementMode::Falling, 0, &world);
 
     let mut entered = false;
