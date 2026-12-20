@@ -11,9 +11,10 @@
 //   from one build directory, and stamps the pair into lease.json (lone loader or lone payload is refused).
 // - Testmap leases live in <rigHome>/testmaps/<name>.json with the same owner/branch/since/expires model.
 import {
-  closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync,
+  closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync,
   statSync, watch, writeFileSync,
 } from "node:fs";
+import { writeJsonAtomic } from "../kit/fs.ts";
 import { dirname, join, resolve } from "node:path";
 
 export {
@@ -290,13 +291,6 @@ export function checkSlot2Ram(
     };
   }
   return { ok: true, requiredGiB };
-}
-
-function writeJsonAtomic(filePath: string, data: unknown): void {
-  mkdirSync(dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
-  renameSync(tmp, filePath);
 }
 
 export function readLease(slot: RigSlotName, home: string = defaultRigHome()): LeaseRecord | null {

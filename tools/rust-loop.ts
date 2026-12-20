@@ -12,6 +12,8 @@
 //
 // Cross-platform: on win32 the tools are cargo.exe/bun.exe/ark-server.exe, elsewhere cargo/bun/ark-server.
 import { focus, focusUsage } from "./rust-focus.ts";
+import { pidAlive } from "./land-lock.ts";
+export { pidAlive };
 import { quick, quickUsage } from "./rust-quick.ts";
 import { spawn } from "node:child_process";
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, unwatchFile, watch, watchFile, writeFileSync } from "node:fs";
@@ -477,17 +479,6 @@ export function removeState(root: string): boolean {
   const had = existsSync(file);
   rmSync(file, { force: true });
   return had;
-}
-
-/** Whether a pid is a live process (signal 0 checks without touching it). */
-export function pidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 export function formatUptime(ms: number): string {

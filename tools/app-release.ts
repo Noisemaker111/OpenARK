@@ -27,6 +27,7 @@
 //              (--dry-run in --rehearse), verifies Cloudflare deployment ID + version view + edge
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { sha256File } from "./kit/fs.ts";
 import { join, resolve } from "node:path";
 import { versionCode, versionLabel } from "./release-version.ts";
 import { arkWin64Dir } from "../ark-render/tools/lib/env.ts";
@@ -118,9 +119,7 @@ export interface GitHubWorkflowRunInfo {
   repository?: { full_name?: string };
 }
 
-export function sha256File(file: string): string {
-  return createHash("sha256").update(readFileSync(file)).digest("hex");
-}
+export { sha256File };
 
 export function expectedReleaseAssetNames(tag: string): string[] {
   return [

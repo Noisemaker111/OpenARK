@@ -1,6 +1,7 @@
 // Local testmap lease state (`%LOCALAPPDATA%\OpenARK-accept\testmaps\<name>.json`) and argument planning.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { writeJsonAtomic } from "../kit/fs.ts";
 import {
   currentBranch,
   defaultRigHome,
@@ -45,13 +46,6 @@ export function testmapLeaseDir(home: string = defaultRigHome()): string {
 export function testmapLeaseFile(name: string, home: string = defaultRigHome()): string {
   const safe = name.replace(/[^A-Za-z0-9._-]/g, "_");
   return join(testmapLeaseDir(home), `${safe}.json`);
-}
-
-function writeJsonAtomic(filePath: string, data: unknown): void {
-  mkdirSync(dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
-  renameSync(tmp, filePath);
 }
 
 export function readTestmapLease(name: string, home: string = defaultRigHome()): TestmapLeaseRecord | null {

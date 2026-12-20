@@ -21,6 +21,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { pidAlive } from "../land-lock.ts";
 import { SSH_HOST } from "../../ark-render/tools/lib/ssh.ts";
 import { buildServerLibs, type ServerBuild } from "../../ark-render/tools/vps/live.ts";
 import { arkfixBits, cases, findCase, hex, ROOT, STOCK_TICK, type Side } from "./cases.ts";
@@ -475,15 +476,6 @@ export function launchState(log: string, alive: boolean): { state: "building" | 
   if (failed) return { state: "failed", line: failed };
   if (alive) return { state: "building", line: lines.at(-1) ?? "starting" };
   return { state: "failed", line: `${LAUNCH_FAILED}: the launcher exited without launching (${lines.at(-1) ?? "no output"})` };
-}
-
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function localLaunch(id: string) {

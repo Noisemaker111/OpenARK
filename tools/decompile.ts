@@ -16,6 +16,7 @@
 // types. Linux field offsets differ (`openark map`): take layouts from the map's `linux` modules,
 // never from offsets in the pseudo-C.
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { sha256File } from "./kit/fs.ts";
 import { linkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -61,9 +62,7 @@ export function jobArgs(target: Target): string[] {
 export const GHIDRA = join(homedir(), ".openark", "ghidra", "ghidra_12.2_PUBLIC");
 
 /** sha256 of a file, hex. */
-export function sha256File(path: string): string {
-  return new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
-}
+export { sha256File };
 
 /** analyzeHeadless arguments that decompile `query` from the kept project into `out`, without analysis. */
 export function oneArgs(projectDir: string, exe: string, query: string, out: string): string[] {
