@@ -19,7 +19,7 @@ use crate::component::CharacterMovement;
 use crate::config::MovementConfig;
 use crate::math::{
     AVG_FLOOR_DIST, KINDA_SMALL_NUMBER, MAX_FLOOR_DIST, MIN_FLOOR_DIST, MIN_PERCH_RADIUS,
-    ONE_MINUS_KINDA_SMALL, SMALL_NUMBER, SWEEP_EDGE_REJECT_DISTANCE, Vec3,
+    ONE_MINUS_KINDA_SMALL, SMALL_NUMBER, SWEEP_EDGE_REJECT_DISTANCE, Vec3, stock_inv_sqrt,
 };
 use crate::slide::safe_move_updated_component;
 use crate::types::{
@@ -682,15 +682,23 @@ pub fn compute_ground_movement_delta(
     delta
 }
 
-/// Exact UE 4.5 `UCharacterMovementComponent::MaintainHorizontalGroundVelocity` (`0x024c8430`).
+/// `UCharacterMovementComponent::MaintainHorizontalGroundVelocity` (`0x1424c8430`).
 #[inline]
 pub fn maintain_horizontal_ground_velocity(velocity: &mut Vec3, config: &MovementConfig) {
     if velocity.z != 0.0 {
         if config.maintain_horizontal_ground_velocity {
             velocity.z = 0.0;
         } else {
-            let mag = velocity.size();
-            *velocity = velocity.safe_normal_2d(SMALL_NUMBER) * mag;
+            let squared_xy = velocity.x * velocity.x + velocity.y * velocity.y;
+            let magnitude = (squared_xy + velocity.z * velocity.z).sqrt();
+            let direction = if squared_xy == 1.0 || squared_xy.is_nan() {
+                velocity.xy()
+            } else if squared_xy < SMALL_NUMBER {
+                Vec3::ZERO
+            } else {
+                velocity.xy() * stock_inv_sqrt(squared_xy)
+            };
+            *velocity = direction * magnitude;
         }
     }
 }

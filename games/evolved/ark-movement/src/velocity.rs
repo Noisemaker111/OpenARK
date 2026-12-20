@@ -10,7 +10,7 @@
 use crate::config::MovementConfig;
 use crate::math::{
     BRAKE_TO_STOP_VELOCITY_SQ, BRAKING_FRICTION_FACTOR, BRAKING_SUBSTEP_TIME, KINDA_SMALL_NUMBER,
-    MIN_TICK_TIME, SMALL_NUMBER, Vec3,
+    MIN_TICK_TIME, SMALL_NUMBER, Vec3, stock_inv_sqrt,
 };
 use crate::types::MovementMode;
 
@@ -468,7 +468,7 @@ pub fn boost_air_control(
     }
 }
 
-/// Clamp lateral acceleration to `GetMaxAcceleration() * AirControl`.
+/// Clamp used by UCharacterMovementComponent::GetFallingLateralAcceleration (0x1424c5430).
 /// The movement component supplies air control after its predictive collision query.
 pub fn falling_lateral_acceleration(
     acceleration: Vec3,
@@ -488,7 +488,14 @@ pub fn falling_lateral_acceleration(
         });
         let _ = delta_time;
         let max_air_accel = config.effective_max_acceleration() * air_control;
-        fall_accel = fall_accel.clamped_to_max_size(max_air_accel);
+        if max_air_accel >= KINDA_SMALL_NUMBER {
+            let squared_length = fall_accel.size_squared();
+            if squared_length > max_air_accel * max_air_accel {
+                fall_accel = fall_accel * (stock_inv_sqrt(squared_length) * max_air_accel);
+            }
+        } else {
+            fall_accel = Vec3::ZERO;
+        }
     }
     fall_accel
 }

@@ -13,7 +13,7 @@ use crate::config::{BAD_FLOOR_PENETRATION_LIMIT, MovementConfig};
 use crate::floor::{is_walkable, is_within_edge_tolerance};
 use crate::math::{
     KINDA_SMALL_NUMBER, MIN_FLOOR_DIST, SMALL_NUMBER,
-    VERTICAL_SLOPE_NORMAL_Z, Vec3,
+    VERTICAL_SLOPE_NORMAL_Z, Vec3, stock_inv_sqrt,
 };
 use crate::types::{
     CapsuleShape, FindFloorResult, HitActorKind, HitResult, MovementEvent, MovementMode,
@@ -274,7 +274,14 @@ pub fn handle_slope_boosting(
             let scale = z_limit / result.z;
             let scaled = result * scale;
             let remainder = result - scaled;
-            let normal_2d = normal.safe_normal_2d(SMALL_NUMBER);
+            let squared_xy = normal.x * normal.x + normal.y * normal.y;
+            let normal_2d = if squared_xy == 1.0 || squared_xy.is_nan() {
+                normal.xy()
+            } else if squared_xy < SMALL_NUMBER {
+                Vec3::ZERO
+            } else {
+                normal.xy() * stock_inv_sqrt(squared_xy)
+            };
             let horiz_rem = Vec3::new(remainder.x, remainder.y, 0.0).plane_project(normal_2d);
             result = scaled + horiz_rem;
         }
@@ -392,7 +399,15 @@ fn movement_two_wall_adjust(delta: &mut Vec3, hit: &HitResult, old_hit_normal: V
             *delta = Vec3::ZERO;
         }
     } else {
-        let new_dir = hit_normal.cross(old_hit_normal).safe_normal(SMALL_NUMBER);
+        let cross = hit_normal.cross(old_hit_normal);
+        let squared_length = cross.y * cross.y + cross.x * cross.x + cross.z * cross.z;
+        let new_dir = if squared_length == 1.0 || squared_length.is_nan() {
+            cross
+        } else if squared_length < SMALL_NUMBER {
+            Vec3::ZERO
+        } else {
+            cross * stock_inv_sqrt(squared_length)
+        };
         *delta = new_dir * (in_delta.dot(new_dir) * remaining);
         if delta.dot(in_delta) < 0.0 {
             *delta = *delta * -1.0;

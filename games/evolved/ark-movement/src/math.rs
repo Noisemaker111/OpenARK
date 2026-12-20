@@ -43,6 +43,26 @@ pub const VERTICAL_SLOPE_NORMAL_Z: f32 = 0.08;
 /// UE4 `1.0 - KINDA_SMALL_NUMBER` (`0x3f7ff972` at `.rdata` `0x41bdad0`).
 pub const ONE_MINUS_KINDA_SMALL: f32 = 1.0 - KINDA_SMALL_NUMBER;
 
+/// FWindowsPlatformMath::InvSqrt, inlined in UMovementComponent::TwoWallAdjust (0x1425f1456).
+#[inline]
+pub(crate) fn stock_inv_sqrt(squared_length: f32) -> f32 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::{_mm_cvtss_f32, _mm_rsqrt_ss, _mm_set_ss};
+
+        // SAFETY: SSE is baseline on x86_64.
+        let estimate = unsafe { _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(squared_length))) };
+        let product = (squared_length * estimate) * estimate;
+        let refined = estimate * (3.0 - product);
+        0.5 * refined
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        // Stock's SSE estimate is CPU-specific. Use the exact reciprocal on other architectures.
+        1.0 / squared_length.sqrt()
+    }
+}
+
 /// 3D single-precision vector matching UE4 `FVector` layout and `f32` operation order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vec3 {
