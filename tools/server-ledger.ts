@@ -21,6 +21,7 @@ import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { demangleMsvcRpc, parseEffectiveRpcs, parseStockRepCmds, type EffectiveRpc, type RepCmd } from "./wire-pdb-lint.ts";
 import { classifyReplicatedField, type ReplicatedFieldClass } from "./replicated-field-classification.ts";
+import { stripCfgTestModules } from "./openark-hygiene.ts";
 
 const REPO = resolve(import.meta.dir, "..");
 const GEN_LAYOUTS = join(REPO, "games", "evolved", "ark-server-net", "src", "gen_layouts.rs");
@@ -689,13 +690,8 @@ export interface PropWrite {
 
 const LITERAL_PROP_RE = /PropValue::(Float|Int32|UInt32|Int64|UInt16|Int16|Bool|Byte)\s*\(\s*(-?\d+(?:\.\d+)?|true|false)\s*\)/;
 
-/** Strip a trailing `#[cfg(test)]` module (attach/write sites in tests are not live evidence). */
-export function stripTestModule(text: string): string {
-  // An external test module has no body here. Its declaration may precede
-  // the entire production implementation, including replicated properties.
-  const idx = text.search(/^#\[cfg\(test\)\](?!\s*mod\s+\w+\s*;)/m);
-  return idx === -1 ? text : text.slice(0, idx);
-}
+/** Strip `#[cfg(test)] mod ...` blocks (attach/write sites in tests are not live evidence). */
+export const stripTestModule = stripCfgTestModules;
 
 /** Split a call's argument list on top-level commas (string/paren aware). */
 export function splitTopLevelArgs(argsText: string): string[] {
@@ -1146,13 +1142,19 @@ export function buildLedgerFromInputs(inputs: LedgerInputs, startedAt = Date.now
 }
 
 function readRsDir(dir: string): SourceFile[] {
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".rs"))
-    .sort()
-    .map((f) => ({
-      file: relative(REPO, join(dir, f)).replace(/\\/g, "/"),
-      text: readFileSync(join(dir, f), "utf8"),
-    }));
+  const out: SourceFile[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const p = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...readRsDir(p));
+    } else if (entry.name.endsWith(".rs") && entry.name !== "tests.rs" && !entry.name.endsWith("_tests.rs")) {
+      out.push({
+        file: relative(REPO, p).replace(/\\/g, "/"),
+        text: readFileSync(p, "utf8"),
+      });
+    }
+  }
+  return out;
 }
 
 export function buildLedger(opts: { usePdb?: boolean } = {}): Ledger {
@@ -1165,27 +1167,21 @@ export function buildLedger(opts: { usePdb?: boolean } = {}): Ledger {
   const genFields = parseGenFields(genSrc, replicatedSrc);
   const serverFiles = readRsDir(SERVER_SRC);
   const netFiles = readRsDir(SERVER_NET_SRC);
-  const bridge = serverFiles.find(f => f.file.endsWith("net_bridge.rs"))?.text ?? "";
-  // Property writers can live in bridge modules without registering RPCs.
-  // Include the declared production modules only, never external test fixtures.
+  const bridge = serverFiles.find((f) => f.file.endsWith("/net_bridge.rs"))?.text ?? "";
+  // Include declared production submodules that register RPCs or re-export bridge tables,
+  // never external `#[cfg(test)]` modules.
   const declared = bridge.replace(/^#\[cfg\(test\)\]\s*mod\s+\w+\s*;/gm, "");
-  const modules:string[]=[];
-  for (const [,name] of declared.matchAll(/^mod (\w+);/gm)) {
-    const path = join(SERVER_SRC, "net_bridge", name + ".rs");
-    const text = readFileSync(path, "utf8");
-    serverFiles.push({file:relative(REPO,path).replace(/\\/g,"/"),text});
-    if (bridge.includes(name + "::register(")) modules.push(text);
-  }
+  const modules = [...declared.matchAll(/^mod (\w+);/gm)]
+    .map(([, name]) => serverFiles.find((f) => f.file === `games/evolved/ark-server/src/net_bridge/${name}.rs`)?.text)
+    .filter((t): t is string => t !== undefined);
   const netBridgeSrc = [bridge, ...modules].join("\n");
-  const runtime = serverFiles.find((f) => f.file.endsWith("runtime.rs"))?.text ?? "";
+  const runtime = serverFiles.find((f) => f.file.endsWith("/runtime.rs"))?.text ?? "";
   // A dispatch helper can both consume a pending RPC and write properties.
   // Give both scans the same declared modules, with their real source paths.
-  const helpers = [...runtime.matchAll(/^mod (\w+);/gm)].map(([, name]) => {
-    const path = join(SERVER_SRC, "runtime", name + ".rs");
-    return {file: relative(REPO, path).replace(/\\/g, "/"), text: readFileSync(path, "utf8")};
-  });
-  serverFiles.push(...helpers);
-  const runtimeSrc = [runtime, ...helpers.map(f => f.text)].join("\n");
+  const helpers = [...runtime.matchAll(/^mod (\w+);/gm)]
+    .map(([, name]) => serverFiles.find((f) => f.file === `games/evolved/ark-server/src/runtime/${name}.rs`)?.text)
+    .filter((t): t is string => t !== undefined);
+  const runtimeSrc = [runtime, ...helpers].join("\n");
 
   const pdb = opts.usePdb === false ? null : scanPdbDenominator();
   return buildLedgerFromInputs(

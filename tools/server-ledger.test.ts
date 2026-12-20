@@ -33,7 +33,12 @@ test("a boolean predicate followed by a conditional rejection is not an uncondit
   `;
   expect([...extractRuntimeSpecials(src).noop]).toEqual(["ServerBar","ServerBaz"]);
 });
-const NET_BRIDGE = readFileSync(join(REPO, "games", "evolved", "ark-server", "src", "net_bridge.rs"), "utf8");
+const NET_BRIDGE = [
+  readFileSync(join(REPO, "games", "evolved", "ark-server", "src", "net_bridge.rs"), "utf8"),
+  ...["rpc_types.rs", "dispatchers.rs", "movement.rs", "net_tables.rs"].map((f) =>
+    readFileSync(join(REPO, "games", "evolved", "ark-server", "src", "net_bridge", f), "utf8"),
+  ),
+].join("\n");
 
 // Synthetic net_bridge exercising every classification branch.
 const SYNTH_NET_BRIDGE = `

@@ -152,7 +152,7 @@ export function scanRailsCounts(root: string, opts: {
 
 /** Strip inline `#[cfg(test)] mod <name> { ... }` blocks and `#[cfg(test)] mod <name>;` declarations so
  *  test fixtures never trip the production heuristic ratchet. String/comment-aware brace matching. */
-function stripCfgTestModules(text: string): string {
+export function stripCfgTestModules(text: string): string {
   let out = "";
   let i = 0;
   while (i < text.length) {
