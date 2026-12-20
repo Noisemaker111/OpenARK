@@ -32,6 +32,17 @@ use std::time::UNIX_EPOCH;
 /// for immediate Detour pathfinding while keeping steady RSS tiny.
 pub const DEFAULT_MAX_NAVMESH_TILES: usize = 1024;
 
+/// Contiguous mapping from one cooked `InstancedMeshGroup`'s instance indices to
+/// `StaticScene` `user_id`s so saved/live `InstancesVisibility` bitmasks can toggle
+/// harvested foliage collision in-place without rebuilding the BVH.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoliageBodyGroup {
+    pub sublevel_lower: String,
+    pub component_lower: String,
+    /// Contiguous runs `(first_instance_index, first_user_id, count)`.
+    pub ranges: Vec<(u32, u32, u32)>,
+}
+
 /// Combined collision & navigation world queried by `ark-movement` and `ark-ai`.
 #[derive(Clone, Debug)]
 pub struct PhysicsWorld {
@@ -49,6 +60,8 @@ pub struct PhysicsWorld {
     pub instanced_meshes_loaded: usize,
     pub navmesh_tiles_loaded: usize,
     pub navmesh_tiles_indexed: usize,
+    /// Instance-index -> `StaticScene` `user_id` ranges for instanced foliage components.
+    pub foliage_body_groups: Vec<FoliageBodyGroup>,
 }
 
 impl Default for PhysicsWorld {
@@ -82,7 +95,59 @@ impl PhysicsWorld {
             instanced_meshes_loaded: 0,
             navmesh_tiles_loaded: 0,
             navmesh_tiles_indexed: 0,
+            foliage_body_groups: Vec::new(),
         }
+    }
+
+    /// Disables collision for harvested foliage instances whose `InstancesVisibility` bit is `0`.
+    /// Returns the number of static scene bodies deactivated.
+    pub fn apply_foliage_visibility(
+        &mut self,
+        resolved: &[crate::foliage_visibility::ResolvedFoliageVisibilityActor],
+    ) -> usize {
+        if self.foliage_body_groups.is_empty() || resolved.is_empty() {
+            return 0;
+        }
+        let mut vis_by_comp: HashMap<(String, String), &[u32]> = HashMap::new();
+        for actor in resolved {
+            let sub = actor.sublevel_name.to_ascii_lowercase();
+            for (comp, words) in &actor.components {
+                if !words.is_empty() {
+                    vis_by_comp.insert((sub.clone(), comp.to_ascii_lowercase()), words.as_slice());
+                }
+            }
+        }
+        if vis_by_comp.is_empty() {
+            return 0;
+        }
+        let mut hidden_uids: std::collections::HashSet<u32> = std::collections::HashSet::new();
+        for group in &self.foliage_body_groups {
+            let Some(words) = vis_by_comp.get(&(group.sublevel_lower.clone(), group.component_lower.clone())) else {
+                continue;
+            };
+            for &(first_inst, first_uid, count) in &group.ranges {
+                for off in 0..count {
+                    let inst = first_inst.wrapping_add(off) as usize;
+                    let w = inst / 32;
+                    if let Some(&word) = words.get(w)
+                        && ((word >> (inst % 32)) & 1) == 0
+                    {
+                        hidden_uids.insert(first_uid.wrapping_add(off));
+                    }
+                }
+            }
+        }
+        if hidden_uids.is_empty() {
+            return 0;
+        }
+        let mut disabled = 0usize;
+        for idx in 0..self.scene.bodies.len() {
+            if hidden_uids.contains(&self.scene.bodies[idx].user_id) {
+                self.scene.set_body_active(idx as u32, false);
+                disabled += 1;
+            }
+        }
+        disabled
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -109,7 +174,13 @@ impl PhysicsWorld {
             instanced_meshes_loaded,
             navmesh_tiles_loaded,
             navmesh_tiles_indexed: navmesh_tiles_loaded,
+            foliage_body_groups: Vec::new(),
         }
+    }
+
+    pub fn with_foliage_body_groups(mut self, groups: Vec<FoliageBodyGroup>) -> Self {
+        self.foliage_body_groups = groups;
+        self
     }
 
     pub fn with_navmesh_indexed(mut self, indexed: usize) -> Self {
@@ -477,7 +548,8 @@ impl CollisionQuery for PhysicsWorld {
 pub const PHYSNAV_CACHE_MAGIC: &[u8] = b"OPENARK_PHYSNAV_CACHE_V1";
 /// On-disk physnav cache format version.
 // Version 1 discarded all but one component per foliage type.
-pub const PHYSNAV_CACHE_VERSION: u32 = 2;
+// Version 2 lacked per-instance foliage body mappings for harvested collision toggling.
+pub const PHYSNAV_CACHE_VERSION: u32 = 3;
 /// Environment variable disabling the physnav disk cache when set to `1`.
 pub const NO_PHYSICS_CACHE_ENV: &str = "OPENARK_NO_PHYSICS_CACHE";
 /// Environment variable overriding the physnav cache directory.
@@ -567,10 +639,10 @@ pub fn physnav_cache_fingerprint(
     let mut h = Fnv1a::new();
     h.feed(PHYSNAV_CACHE_MAGIC);
     h.feed_u64(u64::from(PHYSNAV_CACHE_VERSION));
-    // New builds must re-extract the owning component's collision profile.
-    // The disk format is unchanged so archived pre-fix evidence can still
-    // be replayed explicitly against the exact pinned cache.
-    h.feed(b"brush-component-filter-v2");
+    // New builds must re-extract SeekFree inlined static-mesh BodySetups and
+    // owning-component collision profiles. Version 3 adds foliage body groups
+    // while `decode_physnav` stays backward-compatible with pinned v2 caches.
+    h.feed(b"seekfree-inline-static-mesh-v3");
     h.feed(map_name.to_ascii_lowercase().as_bytes());
     h.feed(&[0]);
     match max_submaps {
@@ -867,6 +939,17 @@ pub fn encode_physnav_cache(
             w.f32(*x);
         }
     }
+    w.u64(world.foliage_body_groups.len() as u64);
+    for g in &world.foliage_body_groups {
+        w.str(&g.sublevel_lower);
+        w.str(&g.component_lower);
+        w.u64(g.ranges.len() as u64);
+        for &(first_inst, first_uid, count) in &g.ranges {
+            w.u32(first_inst);
+            w.u32(first_uid);
+            w.u32(count);
+        }
+    }
     let mut hasher = Fnv1a::new();
     hasher.feed(&w.buf);
     w.u64(hasher.get());
@@ -895,7 +978,7 @@ fn decode_physnav(bytes: &[u8], retain_foliage: bool) -> Result<CachedPhysNav, S
         return Err("physnav cache: bad magic".into());
     }
     let version = r.u32()?;
-    if version != PHYSNAV_CACHE_VERSION {
+    if version != 2 && version != PHYSNAV_CACHE_VERSION {
         return Err("physnav cache: version mismatch".into());
     }
     let fallback_floor_z = r.opt_f32()?;
@@ -957,6 +1040,23 @@ fn decode_physnav(bytes: &[u8], retain_foliage: bool) -> Result<CachedPhysNav, S
     for _ in 0..nps {
         player_starts.push([r.f32()?, r.f32()?, r.f32()?]);
     }
+    let foliage_body_groups = if version >= 3 {
+        let ng = r.count()?;
+        let mut groups = Vec::with_capacity(ng);
+        for _ in 0..ng {
+            let sublevel_lower = r.str()?;
+            let component_lower = r.str()?;
+            let nr = r.count()?;
+            let mut ranges = Vec::with_capacity(nr);
+            for _ in 0..nr {
+                ranges.push((r.u32()?, r.u32()?, r.u32()?));
+            }
+            groups.push(FoliageBodyGroup { sublevel_lower, component_lower, ranges });
+        }
+        groups
+    } else {
+        Vec::new()
+    };
     r.finish()?;
     let world = PhysicsWorld {
         scene,
@@ -970,6 +1070,7 @@ fn decode_physnav(bytes: &[u8], retain_foliage: bool) -> Result<CachedPhysNav, S
         instanced_meshes_loaded,
         navmesh_tiles_loaded,
         navmesh_tiles_indexed,
+        foliage_body_groups,
     };
     Ok(CachedPhysNav { world, foliage_instances, umap_foliage_bindings, level_struct_counts, player_starts })
 }

@@ -894,6 +894,7 @@ impl BootedServer {
                     content, &launch.map_name, &world, &mut resolved_foliage,
                 );
             }
+            physics.apply_foliage_visibility(&resolved_foliage);
             network.set_foliage_visibility_actors(resolved_foliage);
         }
         network.update_game_state(
@@ -1324,6 +1325,8 @@ fn load_map_physics_and_navmesh(
 
     let mut builder = StaticSceneBuilder::new(GeometryStore::new());
     let mut mesh_shape_cache: HashMap<String, Option<ShapeId>> = HashMap::new();
+    let mut inline_mesh_shapes: HashMap<String, ShapeId> = HashMap::new();
+    let mut foliage_body_groups: Vec<crate::physics_bridge::FoliageBodyGroup> = Vec::new();
     let mut navmesh = NavMesh::new(7, DtNavMeshParams::default());
 
     let mut submaps_scanned = 0usize;
@@ -1336,7 +1339,7 @@ fn load_map_physics_and_navmesh(
     let mut next_user_id = 1u32;
 
     for vpath in &umap_paths {
-        let Ok(bytes) = vfs.read_bytes(vpath) else {
+        let Ok((bytes, used_seek_free_override)) = read_umap_bytes_for_physics(vfs, vpath) else {
             continue;
         };
         submaps_scanned += 1;
@@ -1353,6 +1356,28 @@ fn load_map_physics_and_navmesh(
                 heightfields_loaded += 1;
             }
             for bs in col.body_setups {
+                if bs.owner_class == "StaticMesh" {
+                    // Seek-free `.umap` packages inline `UStaticMesh` collision in mesh-local
+                    // space. Cache by short mesh name so Static/Instanced components resolve it
+                    // at their real world transforms instead of dumping it at world origin.
+                    let has_geom = !bs.agg_geom.spheres.is_empty()
+                        || !bs.agg_geom.boxes.is_empty()
+                        || !bs.agg_geom.capsules.is_empty()
+                        || bs.cooked_physx.as_ref().is_some_and(|c| {
+                            c.tri_mesh.is_some() || c.convex_meshes.iter().any(Option::is_some)
+                        });
+                    if has_geom && !bs.owner_name.is_empty() {
+                        let key = short_mesh_key(&bs.owner_name);
+                        if !inline_mesh_shapes.contains_key(&key) {
+                            let shape_id = builder.geometry_mut().add_body_setup(bs);
+                            inline_mesh_shapes.insert(key, shape_id);
+                        }
+                    }
+                    continue;
+                }
+                if bs.owner_class == "DestructibleMesh" {
+                    continue;
+                }
                 let filter = bs.default_filter;
                 let shape_id = builder.geometry_mut().add_body_setup(bs);
                 if builder.add_body(shape_id, PhysTransform::IDENTITY, filter, next_user_id) {
@@ -1374,7 +1399,13 @@ fn load_map_physics_and_navmesh(
                         ],
                     ));
                 }
-                let shape_opt = resolve_mesh_shape(vfs, &sm.mesh_path, &mut builder, &mut mesh_shape_cache);
+                let shape_opt = resolve_mesh_shape(
+                    vfs,
+                    &sm.mesh_path,
+                    &mut builder,
+                    &mut mesh_shape_cache,
+                    &inline_mesh_shapes,
+                );
                 if let Some(shape_id) = shape_opt
                     && builder.add_body(shape_id, sm.transform, sm.filter, next_user_id)
                 {
@@ -1382,6 +1413,14 @@ fn load_map_physics_and_navmesh(
                     static_meshes_loaded += 1;
                 }
             }
+            let sublevel_lower = {
+                let stem = vpath.rsplit('/').next().unwrap_or(vpath);
+                let stem = stem
+                    .strip_suffix(".umap")
+                    .or_else(|| stem.strip_suffix(".UMAP"))
+                    .unwrap_or(stem);
+                stem.to_ascii_lowercase()
+            };
             for ism in col.instanced_meshes {
                 // Stage 150-A: harvestable foliage/rock/tree/bush instances feed
                 // `FoliageHarvestIndex` regardless of collision profile (most
@@ -1397,10 +1436,17 @@ fn load_map_physics_and_navmesh(
                 let shape_opt = if no_collision {
                     None
                 } else {
-                    resolve_mesh_shape(vfs, &ism.mesh_path, &mut builder, &mut mesh_shape_cache)
+                    resolve_mesh_shape(
+                        vfs,
+                        &ism.mesh_path,
+                        &mut builder,
+                        &mut mesh_shape_cache,
+                        &inline_mesh_shapes,
+                    )
                 };
                 let filter = ism.filter;
-                for inst_xf in ism.instances {
+                let mut body_ranges: Vec<(u32, u32, u32)> = Vec::new();
+                for (inst_idx, inst_xf) in ism.instances.into_iter().enumerate() {
                     let world_xf = compose_transform(ism.component_transform, inst_xf);
                     submap_centroid_sum[0] += f64::from(world_xf.translation.x);
                     submap_centroid_sum[1] += f64::from(world_xf.translation.y);
@@ -1419,9 +1465,25 @@ fn load_map_physics_and_navmesh(
                     if let Some(shape_id) = shape_opt
                         && builder.add_body(shape_id, world_xf, filter, next_user_id)
                     {
+                        let idx_u32 = inst_idx as u32;
+                        if let Some(last) = body_ranges.last_mut()
+                            && last.0.wrapping_add(last.2) == idx_u32
+                            && last.1.wrapping_add(last.2) == next_user_id
+                        {
+                            last.2 += 1;
+                        } else {
+                            body_ranges.push((idx_u32, next_user_id, 1));
+                        }
                         next_user_id = next_user_id.wrapping_add(1);
                         instanced_meshes_loaded += 1;
                     }
+                }
+                if !body_ranges.is_empty() && !ism.export_name.is_empty() {
+                    foliage_body_groups.push(crate::physics_bridge::FoliageBodyGroup {
+                        sublevel_lower: sublevel_lower.clone(),
+                        component_lower: ism.export_name.to_ascii_lowercase(),
+                        ranges: body_ranges,
+                    });
                 }
             }
         }
@@ -1445,8 +1507,19 @@ fn load_map_physics_and_navmesh(
 
         // Count cooked level-placed `APrimalStructure` / `AMissionDispatcher` actors in this
         // submap (skipping >128 MiB navmesh-only persistent maps like 1.5 GB `Gen2.umap`).
-        if bytes.len() <= 128 * 1024 * 1024
-            && let Ok(pkg) = Package::read(&bytes)
+        // Seek-free submaps inline meshes past 128 MiB, so fall back to their compact
+        // `BaseContent` copy when present instead of dropping metadata/foliage bindings.
+        let meta_bytes_owned;
+        let meta_bytes: Option<&[u8]> = if bytes.len() <= 128 * 1024 * 1024 {
+            Some(&bytes)
+        } else if used_seek_free_override {
+            meta_bytes_owned = vfs.read_bytes(vpath).ok().filter(|b| b.len() <= 128 * 1024 * 1024);
+            meta_bytes_owned.as_deref()
+        } else {
+            None
+        };
+        if let Some(meta_bytes) = meta_bytes
+            && let Ok(pkg) = Package::read(meta_bytes)
         {
             collect_umap_level_structures(
                 vfs,
@@ -1455,7 +1528,7 @@ fn load_map_physics_and_navmesh(
                 class_cache,
                 level_struct_counts,
             );
-            collect_umap_player_starts(&pkg, &bytes, player_starts);
+            collect_umap_player_starts(&pkg, meta_bytes, player_starts);
             let centroid = (submap_centroid_count > 0).then(|| {
                 let n = submap_centroid_count as f64;
                 [
@@ -1467,7 +1540,7 @@ fn load_map_physics_and_navmesh(
             umap_foliage_bindings.extend(
                 crate::foliage_visibility::extract_umap_foliage_bindings(
                     &pkg,
-                    &bytes,
+                    meta_bytes,
                     vpath,
                     centroid,
                 ),
@@ -1486,7 +1559,8 @@ fn load_map_physics_and_navmesh(
         instanced_meshes_loaded,
         navmesh_tiles_loaded,
     )
-    .with_navmesh_indexed(navmesh_tiles_indexed);
+    .with_navmesh_indexed(navmesh_tiles_indexed)
+    .with_foliage_body_groups(foliage_body_groups);
     if let Some(path) = &cache_path {
         match crate::physics_bridge::save_physnav_cache(
             path,
@@ -1511,18 +1585,53 @@ fn load_map_physics_and_navmesh(
     (world, cache_label)
 }
 
+/// Reads a `.umap` package for physics/navmesh extraction, preferring self-contained
+/// `SeekFreeContent` over un-inlined `BaseContent` (while still letting mods win).
+/// Returns `(bytes, used_seek_free_override)`.
+fn read_umap_bytes_for_physics(vfs: &VirtualFs, virtual_path: &str) -> Result<(Vec<u8>, bool), String> {
+    let entry = vfs
+        .resolve(virtual_path)
+        .ok_or_else(|| format!("VFS path not found: {virtual_path}"))?;
+    if matches!(entry.layer, VfsLayer::BaseContent)
+        && let Some(seek_free) = vfs
+            .shadowed_entries(virtual_path)
+            .iter()
+            .find(|e| matches!(e.layer, VfsLayer::SeekFreeContent))
+    {
+        return seek_free.read_bytes().map(|b| (b, true));
+    }
+    entry.read_bytes().map(|b| (b, false))
+}
+
+fn short_mesh_key(mesh_path: &str) -> String {
+    mesh_path
+        .rsplit(['.', '/'])
+        .find(|s| !s.is_empty())
+        .unwrap_or(mesh_path)
+        .to_ascii_lowercase()
+}
+
 fn resolve_mesh_shape(
     vfs: &VirtualFs,
     mesh_path: &str,
     builder: &mut StaticSceneBuilder,
     cache: &mut HashMap<String, Option<ShapeId>>,
+    inline_mesh_shapes: &HashMap<String, ShapeId>,
 ) -> Option<ShapeId> {
     if mesh_path.is_empty() {
         return None;
     }
     let key = mesh_path.to_ascii_lowercase();
-    if let Some(&cached) = cache.get(&key) {
-        return cached;
+    if let Some(&Some(cached)) = cache.get(&key) {
+        return Some(cached);
+    }
+    let short_key = short_mesh_key(mesh_path);
+    if let Some(&shape_id) = inline_mesh_shapes.get(&short_key) {
+        cache.insert(key, Some(shape_id));
+        return Some(shape_id);
+    }
+    if cache.contains_key(&key) {
+        return None;
     }
     let loaded = vfs
         .read_bytes(mesh_path)

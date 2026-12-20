@@ -74,6 +74,9 @@ pub fn spawn(server: &mut BootedServer, fields: &[&str]) -> Result<(), String> {
         let path = std::path::Path::new(&path);
         if !path.is_dir() {
             server.physics.attach_replay_physics(path)?;
+            if let Some(net) = server.network.as_ref() {
+                server.physics.apply_foliage_visibility(&net.foliage_visibility_actors);
+            }
         }
         let bodies = server.physics.scene.body_count();
         if bodies == 0 {

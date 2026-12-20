@@ -73,6 +73,7 @@ pub struct AggregateGeom {
 pub struct ExtractedBodySetup {
     pub export_name: String,
     pub owner_name: String,
+    pub owner_class: String,
     pub guid: [u8; 16],
     pub trace_flag: CollisionTraceFlag,
     pub double_sided: bool,
@@ -210,6 +211,9 @@ fn decode_body_setup(
     let body = pkg.read_body(data, exp.class, exp.object_flags)?;
     let export_name = pkg.name(exp.object_name);
     let owner_name = object_ref_name(pkg, exp.outer);
+    let owner_class = export_by_index(pkg, exp.outer)
+        .map(|e| pkg.class_of(e))
+        .unwrap_or_default();
 
     let mut trace_flag = CollisionTraceFlag::UseDefault;
     let mut double_sided = false;
@@ -288,6 +292,7 @@ fn decode_body_setup(
     Ok(ExtractedBodySetup {
         export_name,
         owner_name,
+        owner_class,
         guid,
         trace_flag,
         double_sided,
@@ -954,6 +959,9 @@ where
     let body = pkg.read_body(export_bytes, exp.class, exp.object_flags)?;
     let export_name = pkg.name(exp.object_name);
     let owner_name = object_ref_name(pkg, exp.outer);
+    let owner_class = export_by_index(pkg, exp.outer)
+        .map(|e| pkg.class_of(e))
+        .unwrap_or_default();
 
     let mut trace_flag = CollisionTraceFlag::UseDefault;
     let mut double_sided = false;
@@ -1046,6 +1054,7 @@ where
     Ok(ExtractedBodySetup {
         export_name,
         owner_name,
+        owner_class,
         guid,
         trace_flag,
         double_sided,
