@@ -452,7 +452,6 @@ impl GameplayWorld {
             ..MovementConfig::default()
         };
         let mut capsule = CapsuleShape { radius: 45.0, half_height: 86.0 };
-        let mut running_speed_modifier = SURVIVOR_RUNNING_MODIFIER;
         let class = world.objects().class_of(pawn_id).map(|name| world.names().resolve(name));
         let vpath = match class.as_deref() {
             Some("PlayerPawnTest_Male_C") => Some("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male"),
@@ -460,11 +459,9 @@ impl GameplayWorld {
             Some("PlayerPawnTest_C") => Some("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest"),
             _ => None,
         };
-        if let Some(class) = class.as_deref() {
-            self.cdos.apply_pawn_movement(
-                class, vpath, &mut move_cfg, &mut capsule, &mut running_speed_modifier,
-            );
-        }
+        let running_speed_modifier = class.as_deref().and_then(|class| {
+            self.cdos.apply_pawn_movement(class, vpath, &mut move_cfg, &mut capsule)
+        }).unwrap_or(SURVIVOR_RUNNING_MODIFIER);
         let mut movement = CharacterMovement::new(
             MoveVec3::new(eff_pos[0], eff_pos[1], eff_pos[2]), capsule, move_cfg,
         );

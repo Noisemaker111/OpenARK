@@ -138,7 +138,7 @@ impl PawnMovementOverrides {
         self.backwards_max_speed_multiplier = float("BackwardsMaxSpeedMultiplier");
     }
 
-    pub(crate) fn apply(&self, config: &mut MovementConfig, capsule: &mut CapsuleShape, running: &mut f32) {
+    pub(crate) fn apply(&self, config: &mut MovementConfig, capsule: &mut CapsuleShape) {
         macro_rules! apply_config {
             ($($field:ident),+ $(,)?) => {
                 $(if let Some(value) = self.$field { config.$field = value; })+
@@ -155,9 +155,6 @@ impl PawnMovementOverrides {
         }
         if let Some(half_height) = self.capsule_half_height {
             capsule.half_height = half_height;
-        }
-        if let Some(modifier) = self.running_speed_modifier {
-            *running = modifier;
         }
     }
 }
@@ -1390,20 +1387,18 @@ mod tests {
         for (class, jump_off) in [("PlayerPawnTest_Male", 0.6), ("PlayerPawnTest_Female", 0.78)] {
             let mut config = MovementConfig::default();
             let mut capsule = CapsuleShape::default();
-            let mut sprint = 1.0;
-            cdos.apply_pawn_movement(
+            let sprint = cdos.apply_pawn_movement(
                 class,
                 Some(&format!("/Game/PrimalEarth/CoreBlueprints/{class}")),
                 &mut config,
                 &mut capsule,
-                &mut sprint,
             );
             assert_eq!(config.jump_off_jump_z_factor, jump_off);
             assert_eq!(config.walkable_floor_z, 0.64278764);
             assert_eq!(config.max_walk_speed, 492.8);
             assert_eq!(config.water_submerged_depth_threshold, 0.8);
             assert_eq!(capsule, CapsuleShape::new(45.0, 86.0));
-            assert_eq!(sprint, 1.81);
+            assert_eq!(sprint, Some(1.81));
         }
     }
 
