@@ -1,0 +1,1491 @@
+{
+ "roots": [
+  "UCharacterMovementComponent::ServerMove_Implementation",
+  "UCharacterMovementComponent::ServerMoveDual_Implementation",
+  "UCharacterMovementComponent::ServerMoveOld_Implementation",
+  "UCharacterMovementComponent::ServerMoveOnlyRotation_Implementation",
+  "UCharacterMovementComponent::SendClientAdjustment",
+  "AShooterCharacter::UpdateSwimmingState",
+  "APrimalCharacter::UpdateSwimmingState"
+ ],
+ "generated": "2026-12-20",
+ "unresolvedVirtualCalls": 3,
+ "rows": [
+  {
+   "name": "UCharacterMovementComponent::ServerMove_Implementation",
+   "address": "1424d9670",
+   "depth": 0,
+   "via": null,
+   "calls": [
+    "MovementBaseUtility::GetMovementBaseTransform",
+    "UCharacterMovementComponent::ConstrainInputAcceleration",
+    "UCharacterMovementComponent::GetPredictionData_Server_Character",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::MaintainHorizontalGroundVelocity",
+    "UCharacterMovementComponent::ModifySavedMoveAcceleration_PostRep",
+    "UCharacterMovementComponent::MoveAutonomous",
+    "UCharacterMovementComponent::ServerMoveHandleClientError",
+    "UCharacterMovementComponent::VerifyClientTimeStamp"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ServerMoveDual_Implementation",
+   "address": "1424d8e30",
+   "depth": 0,
+   "via": null,
+   "calls": [
+    "UCharacterMovementComponent::ServerMove_Implementation"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ServerMoveOld_Implementation",
+   "address": "1424d7410",
+   "depth": 0,
+   "via": null,
+   "calls": [
+    "UCharacterMovementComponent::GetPredictionData_Server_Character",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::MoveAutonomous",
+    "UCharacterMovementComponent::VerifyClientTimeStamp"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ServerMoveOnlyRotation_Implementation",
+   "address": "1424da580",
+   "depth": 0,
+   "via": null,
+   "calls": [
+    "UCharacterMovementComponent::GetPredictionData_Server_Character",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::MoveAutonomous",
+    "UCharacterMovementComponent::PackNetworkMovementMode",
+    "UCharacterMovementComponent::ServerMoveHandleClientError",
+    "UCharacterMovementComponent::VerifyClientTimeStamp"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::SendClientAdjustment",
+   "address": "1424dae00",
+   "depth": 0,
+   "via": null,
+   "calls": []
+  },
+  {
+   "name": "AShooterCharacter::UpdateSwimmingState",
+   "address": "140b859f0",
+   "depth": 0,
+   "via": null,
+   "calls": [
+    "AShooterCharacter::IsUsingClimbingPick"
+   ]
+  },
+  {
+   "name": "APrimalCharacter::UpdateSwimmingState",
+   "address": "1404ebb30",
+   "depth": 0,
+   "via": null,
+   "calls": [
+    "UCharacterMovementComponent::SimulateMovement",
+    "UShooterCharacterMovement::PhysCustom"
+   ]
+  },
+  {
+   "name": "MovementBaseUtility::GetMovementBaseTransform",
+   "address": "1424ad800",
+   "depth": 1,
+   "via": "UCharacterMovementComponent::ServerMove_Implementation",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::ConstrainInputAcceleration",
+   "address": "1424d4000",
+   "depth": 1,
+   "via": "UCharacterMovementComponent::ServerMove_Implementation",
+   "calls": [
+    "UCharacterMovementComponent::IsFalling",
+    "UCharacterMovementComponent::IsFlyingOrControlledFalling",
+    "UCharacterMovementComponent::IsMovingOnGround"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::GetPredictionData_Server_Character",
+   "address": "1424d55c0",
+   "depth": 1,
+   "via": "UCharacterMovementComponent::ServerMove_Implementation",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::HasValidData",
+   "address": "1424b3090",
+   "depth": 1,
+   "via": "UCharacterMovementComponent::ServerMove_Implementation",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::MaintainHorizontalGroundVelocity",
+   "address": "1424c8430",
+   "depth": 1,
+   "via": "UCharacterMovementComponent::ServerMove_Implementation",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::ModifySavedMoveAcceleration_PostRep",
+   "address": "1424dfc10",
+   "depth": 1,
+   "via": "UCharacterMovementComponent::ServerMove_Implementation",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::MoveAutonomous",
+   "address": "1424da920",
+   "depth": 1,
+   "via": "UCharacterMovementComponent::ServerMove_Implementation",
+   "calls": [
+    "UCharacterMovementComponent::ComputeAnalogInputModifier",
+    "UCharacterMovementComponent::ConstrainInputAcceleration",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::PerformMovement",
+    "UCharacterMovementComponent::TickCharacterPose",
+    "UCharacterMovementComponent::UpdateFromCompressedFlags"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ServerMoveHandleClientError",
+   "address": "1424d9e20",
+   "depth": 1,
+   "via": "UCharacterMovementComponent::ServerMove_Implementation",
+   "calls": [
+    "MovementBaseUtility::GetMovementBaseTransform",
+    "UCharacterMovementComponent::ApplyNetworkMovementMode",
+    "UCharacterMovementComponent::GetPredictionData_Server_Character",
+    "UCharacterMovementComponent::SaveBaseLocation",
+    "UCharacterMovementComponent::SetBase",
+    "UCharacterMovementComponent::UpdateFloorFromAdjustment"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::VerifyClientTimeStamp",
+   "address": "1424d8f80",
+   "depth": 1,
+   "via": "UCharacterMovementComponent::ServerMove_Implementation",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::PackNetworkMovementMode",
+   "address": "1424b46d0",
+   "depth": 1,
+   "via": "UCharacterMovementComponent::ServerMoveOnlyRotation_Implementation",
+   "calls": []
+  },
+  {
+   "name": "AShooterCharacter::IsUsingClimbingPick",
+   "address": "140b9fc10",
+   "depth": 1,
+   "via": "AShooterCharacter::UpdateSwimmingState",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::SimulateMovement",
+   "address": "1424b7120",
+   "depth": 1,
+   "via": "APrimalCharacter::UpdateSwimmingState",
+   "calls": [
+    "MovementBaseUtility::IsDynamicBase",
+    "UCharacterMovementComponent::AdjustFloorHeight",
+    "UCharacterMovementComponent::ApplyNetworkMovementMode",
+    "UCharacterMovementComponent::CallMovementUpdateDelegate",
+    "UCharacterMovementComponent::FindFloor",
+    "UCharacterMovementComponent::HandlePendingLaunch",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::ImmersionDepth",
+    "UCharacterMovementComponent::MaybeUpdateBasedMovement",
+    "UCharacterMovementComponent::MoveSmooth",
+    "UCharacterMovementComponent::NewFallVelocity",
+    "UCharacterMovementComponent::SaveBaseLocation",
+    "UCharacterMovementComponent::SetBase",
+    "UCharacterMovementComponent::SetMovementMode",
+    "UCharacterMovementComponent::UpdateFloorFromAdjustment",
+    "UMovementComponent::GetPhysicsVolume",
+    "UMovementComponent::UpdateComponentVelocity",
+    "UShooterCharacterMovement::GetGravityZ"
+   ]
+  },
+  {
+   "name": "UShooterCharacterMovement::PhysCustom",
+   "address": "140bb8fb0",
+   "depth": 1,
+   "via": "APrimalCharacter::UpdateSwimmingState",
+   "calls": [
+    "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+    "UCharacterMovementComponent::PhysCustom",
+    "UCharacterMovementComponent::PhysFlying"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::IsFalling",
+   "address": "1424be140",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::ConstrainInputAcceleration",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::IsFlyingOrControlledFalling",
+   "address": "1424dcbf0",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::ConstrainInputAcceleration",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::IsMovingOnGround",
+   "address": "1424be110",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::ConstrainInputAcceleration",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::ComputeAnalogInputModifier",
+   "address": "1424d4770",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::MoveAutonomous",
+   "calls": [
+    "UCharacterMovementComponent::GetMaxAcceleration"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::PerformMovement",
+   "address": "1424b9560",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::MoveAutonomous",
+   "calls": [
+    "UCharacterMovementComponent::CallMovementUpdateDelegate",
+    "UCharacterMovementComponent::Crouch",
+    "UCharacterMovementComponent::HandlePendingLaunch",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::IsCrouching",
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UCharacterMovementComponent::IsProne",
+    "UCharacterMovementComponent::MaybeUpdateBasedMovement",
+    "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+    "UCharacterMovementComponent::PhysicsRotation",
+    "UCharacterMovementComponent::Prone",
+    "UCharacterMovementComponent::RevertMove",
+    "UCharacterMovementComponent::SaveBaseLocation",
+    "UCharacterMovementComponent::StartNewPhysics",
+    "UCharacterMovementComponent::TickCharacterPose",
+    "UCharacterMovementComponent::UnCrouch",
+    "UCharacterMovementComponent::UnProne",
+    "UMovementComponent::GetPhysicsVolume",
+    "UMovementComponent::UpdateComponentVelocity",
+    "UShooterCharacterMovement::ApplyAccumulatedForces",
+    "UShooterCharacterMovement::CanProneInCurrentState"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::TickCharacterPose",
+   "address": "1424dcce0",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::MoveAutonomous",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::UpdateFromCompressedFlags",
+   "address": "1424de9a0",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::MoveAutonomous",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::ApplyNetworkMovementMode",
+   "address": "1424b4720",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::ServerMoveHandleClientError",
+   "calls": [
+    "UCharacterMovementComponent::SetMovementMode"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::SaveBaseLocation",
+   "address": "1424ba370",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::ServerMoveHandleClientError",
+   "calls": [
+    "MovementBaseUtility::GetMovementBaseTransform",
+    "UCharacterMovementComponent::HasValidData"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::SetBase",
+   "address": "1424b7e40",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::ServerMoveHandleClientError",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::UpdateFloorFromAdjustment",
+   "address": "1424dacd0",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::ServerMoveHandleClientError",
+   "calls": [
+    "UCharacterMovementComponent::FindFloor",
+    "UCharacterMovementComponent::HasValidData"
+   ]
+  },
+  {
+   "name": "MovementBaseUtility::IsDynamicBase",
+   "address": "1424ad210",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::AdjustFloorHeight",
+   "address": "1424ccc90",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": [
+    "UMovementComponent::SafeMoveUpdatedComponent",
+    "UShooterCharacterMovement::IsWalkable"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::CallMovementUpdateDelegate",
+   "address": "1424ba2e0",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": [
+    "UMovementComponent::UpdateComponentVelocity"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::FindFloor",
+   "address": "1424d1500",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": [
+    "MovementBaseUtility::IsDynamicBase",
+    "UCharacterMovementComponent::ComputeFloorDist",
+    "UCharacterMovementComponent::ComputePerchResult",
+    "UCharacterMovementComponent::GetValidPerchRadius",
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UCharacterMovementComponent::ShouldComputePerchResult"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::HandlePendingLaunch",
+   "address": "1424b3840",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": [
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::SetMovementMode"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ImmersionDepth",
+   "address": "1424bce20",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": [
+    "UMovementComponent::GetPhysicsVolume"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::MaybeUpdateBasedMovement",
+   "address": "1424b7e60",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": [
+    "UCharacterMovementComponent::UpdateBasedMovement"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::MoveSmooth",
+   "address": "1424cfc60",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": [
+    "UCharacterMovementComponent::CanStepUp",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::IsFlying",
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UCharacterMovementComponent::MoveAlongFloor",
+    "UCharacterMovementComponent::StepUp",
+    "UMovementComponent::GetPhysicsVolume",
+    "UMovementComponent::SafeMoveUpdatedComponent",
+    "UShooterCharacterMovement::PhysCustom",
+    "UShooterCharacterMovement::SlideAlongSurface"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::NewFallVelocity",
+   "address": "1424bca00",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": [
+    "UCharacterMovementComponent::CalcVelocity",
+    "UCharacterMovementComponent::ImmersionDepth",
+    "UMovementComponent::GetPhysicsVolume"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::SetMovementMode",
+   "address": "1424b3f10",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": [
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::OnMovementModeChanged"
+   ]
+  },
+  {
+   "name": "UMovementComponent::GetPhysicsVolume",
+   "address": "1425efdf0",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": []
+  },
+  {
+   "name": "UMovementComponent::UpdateComponentVelocity",
+   "address": "1425efee0",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": []
+  },
+  {
+   "name": "UShooterCharacterMovement::GetGravityZ",
+   "address": "140bc0190",
+   "depth": 2,
+   "via": "UCharacterMovementComponent::SimulateMovement",
+   "calls": [
+    "UCharacterMovementComponent::GetGravityZ"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+   "address": "1424b4530",
+   "depth": 2,
+   "via": "UShooterCharacterMovement::PhysCustom",
+   "calls": [
+    "UMovementComponent::ConstrainDirectionToPlane",
+    "UMovementComponent::MoveUpdatedComponentImpl"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::PhysCustom",
+   "address": "1424ccc70",
+   "depth": 2,
+   "via": "UShooterCharacterMovement::PhysCustom",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::PhysFlying",
+   "address": "1424c0d90",
+   "depth": 2,
+   "via": "UShooterCharacterMovement::PhysCustom",
+   "calls": [
+    "UCharacterMovementComponent::CalcVelocity",
+    "UCharacterMovementComponent::CanStepUp",
+    "UCharacterMovementComponent::FindGoodSpot",
+    "UCharacterMovementComponent::PhysFlyingAsync",
+    "UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame",
+    "UCharacterMovementComponent::StepUp",
+    "UMovementComponent::GetPhysicsVolume",
+    "UMovementComponent::SafeMoveUpdatedComponent",
+    "UNavMovementComponent::StopMovementImmediately",
+    "UShooterCharacterMovement::GetGravityZ",
+    "UShooterCharacterMovement::HandleImpact",
+    "UShooterCharacterMovement::SlideAlongSurface"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::GetMaxAcceleration",
+   "address": "1424bf850",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::ComputeAnalogInputModifier",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::Crouch",
+   "address": "1424ba990",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PerformMovement",
+   "calls": [
+    "UCharacterMovementComponent::AdjustProxyCapsuleSize",
+    "UCharacterMovementComponent::HasValidData",
+    "UMovementComponent::InitCollisionParams"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::IsCrouching",
+   "address": "1424be1a0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PerformMovement",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::IsProne",
+   "address": "1424be1c0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PerformMovement",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::PhysicsRotation",
+   "address": "1424cd950",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PerformMovement",
+   "calls": [
+    "UCharacterMovementComponent::ComputeOrientToMovementRotation",
+    "UCharacterMovementComponent::GetDeltaRotation",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::IsFalling",
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+    "UCharacterMovementComponent::RequestDirectMove",
+    "UShooterCharacterMovement::GetMaxSpeed"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::Prone",
+   "address": "1424dea20",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PerformMovement",
+   "calls": [
+    "UCharacterMovementComponent::AdjustProxyCapsuleSize",
+    "UCharacterMovementComponent::HasValidData",
+    "UMovementComponent::InitCollisionParams",
+    "UShooterCharacterMovement::CanProneInCurrentState"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::RevertMove",
+   "address": "1424c7990",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PerformMovement",
+   "calls": [
+    "UCharacterMovementComponent::SetBase"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::StartNewPhysics",
+   "address": "1424bbb10",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PerformMovement",
+   "calls": [
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::PhysFalling",
+    "UCharacterMovementComponent::PhysFlying",
+    "UCharacterMovementComponent::PhysSwimming",
+    "UCharacterMovementComponent::PhysWalking",
+    "UCharacterMovementComponent::SetMovementMode",
+    "UCharacterMovementComponent::SetUpdatedComponent",
+    "UShooterCharacterMovement::PhysCustom"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::UnCrouch",
+   "address": "1424baf40",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PerformMovement",
+   "calls": [
+    "UCharacterMovementComponent::AdjustProxyCapsuleSize",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UMovementComponent::InitCollisionParams"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::UnProne",
+   "address": "1424defd0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PerformMovement",
+   "calls": [
+    "UCharacterMovementComponent::AdjustProxyCapsuleSize",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UMovementComponent::InitCollisionParams"
+   ]
+  },
+  {
+   "name": "UShooterCharacterMovement::ApplyAccumulatedForces",
+   "address": "140bc01e0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PerformMovement",
+   "calls": [
+    "UCharacterMovementComponent::ApplyAccumulatedForces"
+   ]
+  },
+  {
+   "name": "UShooterCharacterMovement::CanProneInCurrentState",
+   "address": "140bb8e50",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PerformMovement",
+   "calls": [
+    "UCharacterMovementComponent::CanProneInCurrentState"
+   ]
+  },
+  {
+   "name": "UMovementComponent::SafeMoveUpdatedComponent",
+   "address": "1425f08e0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::AdjustFloorHeight",
+   "calls": [
+    "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+    "UMovementComponent::GetPenetrationAdjustment",
+    "UShooterCharacterMovement::ResolvePenetrationImpl"
+   ]
+  },
+  {
+   "name": "UShooterCharacterMovement::IsWalkable",
+   "address": "140bbe8a0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::AdjustFloorHeight",
+   "calls": [
+    "UCharacterMovementComponent::IsWalkable"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ComputeFloorDist",
+   "address": "1424d0670",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::FindFloor",
+   "calls": [
+    "UMovementComponent::InitCollisionParams",
+    "UShooterCharacterMovement::FloorSweepTest",
+    "UShooterCharacterMovement::IsWalkable"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ComputePerchResult",
+   "address": "1424d2370",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::FindFloor",
+   "calls": [
+    "UCharacterMovementComponent::ComputeFloorDist"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::GetValidPerchRadius",
+   "address": "1424d2270",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::FindFloor",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::ShouldComputePerchResult",
+   "address": "1424d2300",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::FindFloor",
+   "calls": [
+    "UCharacterMovementComponent::GetValidPerchRadius"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::UpdateBasedMovement",
+   "address": "1424b7f40",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::MaybeUpdateBasedMovement",
+   "calls": [
+    "MovementBaseUtility::GetMovementBaseTransform",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+    "UCharacterMovementComponent::SetBase",
+    "UCharacterMovementComponent::UpdateBasedRotation",
+    "UMovementComponent::ConstrainDirectionToPlane",
+    "UMovementComponent::ConstrainLocationToPlane"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::CanStepUp",
+   "address": "1424d24a0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::MoveSmooth",
+   "calls": [
+    "UCharacterMovementComponent::HasValidData"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::IsFlying",
+   "address": "1424be0e0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::MoveSmooth",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::MoveAlongFloor",
+   "address": "1424c7ed0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::MoveSmooth",
+   "calls": [
+    "UCharacterMovementComponent::CanStepUp",
+    "UCharacterMovementComponent::ComputeGroundMovementDelta",
+    "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+    "UCharacterMovementComponent::StepUp",
+    "UMovementComponent::GetPenetrationAdjustment",
+    "UMovementComponent::SafeMoveUpdatedComponent",
+    "UShooterCharacterMovement::HandleImpact",
+    "UShooterCharacterMovement::IsWalkable",
+    "UShooterCharacterMovement::ResolvePenetrationImpl",
+    "UShooterCharacterMovement::SlideAlongSurface"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::StepUp",
+   "address": "1424d2620",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::MoveSmooth",
+   "calls": [
+    "UCharacterMovementComponent::CanStepUp",
+    "UCharacterMovementComponent::FindFloor",
+    "UCharacterMovementComponent::IsFalling",
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UMovementComponent::SafeMoveUpdatedComponent",
+    "UShooterCharacterMovement::HandleImpact",
+    "UShooterCharacterMovement::IsWalkable",
+    "UShooterCharacterMovement::SlideAlongSurface"
+   ]
+  },
+  {
+   "name": "UShooterCharacterMovement::SlideAlongSurface",
+   "address": "140bc0aa0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::MoveSmooth",
+   "calls": [
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UCharacterMovementComponent::IsSwimming",
+    "UMovementComponent::SlideAlongSurface",
+    "UShooterCharacterMovement::IsWalkable"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::CalcVelocity",
+   "address": "1424be1e0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::NewFallVelocity",
+   "calls": [
+    "UCharacterMovementComponent::ApplyRequestedMove",
+    "UCharacterMovementComponent::ApplyVelocityBraking",
+    "UCharacterMovementComponent::GetMaxAcceleration",
+    "UCharacterMovementComponent::HasValidData",
+    "UMovementComponent::IsExceedingMaxSpeed",
+    "UShooterCharacterMovement::GetMaxSpeed"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::OnMovementModeChanged",
+   "address": "1424b4030",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::SetMovementMode",
+   "calls": [
+    "UCharacterMovementComponent::AdjustFloorHeight",
+    "UCharacterMovementComponent::FindFloor",
+    "UCharacterMovementComponent::GetImpartedMovementBaseVelocity",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::SetBase",
+    "UNavMovementComponent::StopMovementImmediately"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::GetGravityZ",
+   "address": "1424bbd90",
+   "depth": 3,
+   "via": "UShooterCharacterMovement::GetGravityZ",
+   "calls": [
+    "UMovementComponent::GetPhysicsVolume"
+   ]
+  },
+  {
+   "name": "UMovementComponent::ConstrainDirectionToPlane",
+   "address": "1425f0520",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+   "calls": []
+  },
+  {
+   "name": "UMovementComponent::MoveUpdatedComponentImpl",
+   "address": "1425f0830",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+   "calls": [
+    "UMovementComponent::ConstrainDirectionToPlane"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::FindGoodSpot",
+   "address": "1424c8790",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PhysFlying",
+   "calls": [
+    "UMovementComponent::InitCollisionParams"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::PhysFlyingAsync",
+   "address": "1424bfc40",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PhysFlying",
+   "calls": [
+    "UCharacterMovementComponent::CalcVelocity",
+    "UMovementComponent::ConstrainDirectionToPlane",
+    "UMovementComponent::GetPhysicsVolume",
+    "UNavMovementComponent::StopMovementImmediately",
+    "UShooterCharacterMovement::GetGravityZ"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame",
+   "address": "1424dfba0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PhysFlying",
+   "calls": []
+  },
+  {
+   "name": "UNavMovementComponent::StopMovementImmediately",
+   "address": "140bc30c0",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PhysFlying",
+   "calls": [
+    "UCharacterMovementComponent::StopActiveMovement",
+    "UMovementComponent::UpdateComponentVelocity"
+   ]
+  },
+  {
+   "name": "UShooterCharacterMovement::HandleImpact",
+   "address": "140bb8710",
+   "depth": 3,
+   "via": "UCharacterMovementComponent::PhysFlying",
+   "calls": [
+    "UCharacterMovementComponent::HandleImpact"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::AdjustProxyCapsuleSize",
+   "address": "1424b6ef0",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::Crouch",
+   "calls": []
+  },
+  {
+   "name": "UMovementComponent::InitCollisionParams",
+   "address": "1425eff10",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::Crouch",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::ComputeOrientToMovementRotation",
+   "address": "1424cd5e0",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::PhysicsRotation",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::GetDeltaRotation",
+   "address": "1424cd560",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::PhysicsRotation",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::RequestDirectMove",
+   "address": "1424bf630",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::PhysicsRotation",
+   "calls": [
+    "UCharacterMovementComponent::IsFalling",
+    "UCharacterMovementComponent::IsMovingOnGround"
+   ]
+  },
+  {
+   "name": "UShooterCharacterMovement::GetMaxSpeed",
+   "address": "140bb84e0",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::PhysicsRotation",
+   "calls": [
+    "UCharacterMovementComponent::GetMaxSpeed"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::PhysFalling",
+   "address": "1424c5760",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::StartNewPhysics",
+   "calls": [
+    "UCharacterMovementComponent::CalcVelocity",
+    "UCharacterMovementComponent::ComputeSlideVector",
+    "UCharacterMovementComponent::FindFloor",
+    "UCharacterMovementComponent::GetFallingLateralAcceleration",
+    "UCharacterMovementComponent::GetPerchRadiusThreshold",
+    "UCharacterMovementComponent::HandleSlopeBoosting",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::IsFalling",
+    "UCharacterMovementComponent::IsSwimming",
+    "UCharacterMovementComponent::IsValidLandingSpot",
+    "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+    "UCharacterMovementComponent::NewFallVelocity",
+    "UCharacterMovementComponent::NotifyJumpApex",
+    "UCharacterMovementComponent::ProcessLanded",
+    "UCharacterMovementComponent::ShouldCheckForValidLandingSpot",
+    "UCharacterMovementComponent::StartSwimming",
+    "UCharacterMovementComponent::TwoWallAdjust",
+    "UMovementComponent::GetPenetrationAdjustment",
+    "UMovementComponent::SafeMoveUpdatedComponent",
+    "UShooterCharacterMovement::GetGravityZ",
+    "UShooterCharacterMovement::GetMaxSpeed",
+    "UShooterCharacterMovement::HandleImpact",
+    "UShooterCharacterMovement::IsWalkable",
+    "UShooterCharacterMovement::ResolvePenetrationImpl"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::PhysSwimming",
+   "address": "1424c28a0",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::StartNewPhysics",
+   "calls": [
+    "UCharacterMovementComponent::CalcVelocity",
+    "UCharacterMovementComponent::CanStepUp",
+    "UCharacterMovementComponent::FindGoodSpot",
+    "UCharacterMovementComponent::ImmersionDepth",
+    "UCharacterMovementComponent::IsSwimming",
+    "UCharacterMovementComponent::SetMovementMode",
+    "UCharacterMovementComponent::StartNewPhysics",
+    "UCharacterMovementComponent::StepUp",
+    "UCharacterMovementComponent::Swim",
+    "UMovementComponent::GetPhysicsVolume",
+    "UShooterCharacterMovement::GetGravityZ",
+    "UShooterCharacterMovement::GetMaxSpeed",
+    "UShooterCharacterMovement::HandleImpact",
+    "UShooterCharacterMovement::SlideAlongSurface"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::PhysWalking",
+   "address": "1424cac60",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::StartNewPhysics",
+   "calls": [
+    "MovementBaseUtility::IsDynamicBase",
+    "UCharacterMovementComponent::AdjustFloorHeight",
+    "UCharacterMovementComponent::CalcVelocity",
+    "UCharacterMovementComponent::CanWalkOffLedges",
+    "UCharacterMovementComponent::CheckFall",
+    "UCharacterMovementComponent::FindFloor",
+    "UCharacterMovementComponent::FindGoodSpot",
+    "UCharacterMovementComponent::GetLedgeMove",
+    "UCharacterMovementComponent::GetMovementBase",
+    "UCharacterMovementComponent::HasValidData",
+    "UCharacterMovementComponent::IsFalling",
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UCharacterMovementComponent::IsSwimming",
+    "UCharacterMovementComponent::MaintainHorizontalGroundVelocity",
+    "UCharacterMovementComponent::MoveAlongFloor",
+    "UCharacterMovementComponent::PhysWalkingAsync",
+    "UCharacterMovementComponent::RevertMove",
+    "UCharacterMovementComponent::SetBase",
+    "UCharacterMovementComponent::SetMovementMode",
+    "UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame",
+    "UCharacterMovementComponent::StartFalling",
+    "UCharacterMovementComponent::StartNewPhysics",
+    "UCharacterMovementComponent::StartSwimming",
+    "UMovementComponent::GetPenetrationAdjustment",
+    "UShooterCharacterMovement::ResolvePenetrationImpl"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::SetUpdatedComponent",
+   "address": "1424b2e30",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::StartNewPhysics",
+   "calls": [
+    "UCharacterMovementComponent::StopActiveMovement",
+    "UPawnMovementComponent::SetUpdatedComponent"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ApplyAccumulatedForces",
+   "address": "1424dc5d0",
+   "depth": 4,
+   "via": "UShooterCharacterMovement::ApplyAccumulatedForces",
+   "calls": [
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UCharacterMovementComponent::SetMovementMode"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::CanProneInCurrentState",
+   "address": "1424ba980",
+   "depth": 4,
+   "via": "UShooterCharacterMovement::CanProneInCurrentState",
+   "calls": [
+    "UCharacterMovementComponent::IsMovingOnGround"
+   ]
+  },
+  {
+   "name": "UMovementComponent::GetPenetrationAdjustment",
+   "address": "1425f0a10",
+   "depth": 4,
+   "via": "UMovementComponent::SafeMoveUpdatedComponent",
+   "calls": [
+    "UMovementComponent::ConstrainDirectionToPlane"
+   ]
+  },
+  {
+   "name": "UShooterCharacterMovement::ResolvePenetrationImpl",
+   "address": "140bbc2b0",
+   "depth": 4,
+   "via": "UMovementComponent::SafeMoveUpdatedComponent",
+   "calls": [
+    "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+    "UMovementComponent::ConstrainDirectionToPlane"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::IsWalkable",
+   "address": "1424d0350",
+   "depth": 4,
+   "via": "UShooterCharacterMovement::IsWalkable",
+   "calls": [
+    "UMovementComponent::GetPhysicsVolume"
+   ]
+  },
+  {
+   "name": "UShooterCharacterMovement::FloorSweepTest",
+   "address": "140bc20e0",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::ComputeFloorDist",
+   "calls": [
+    "UCharacterMovementComponent::FloorSweepTest"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::UpdateBasedRotation",
+   "address": "1424b9410",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::UpdateBasedMovement",
+   "calls": []
+  },
+  {
+   "name": "UMovementComponent::ConstrainLocationToPlane",
+   "address": "1425f05d0",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::UpdateBasedMovement",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::ComputeGroundMovementDelta",
+   "address": "1424c7b10",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::MoveAlongFloor",
+   "calls": [
+    "UShooterCharacterMovement::IsWalkable"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::IsSwimming",
+   "address": "1424be170",
+   "depth": 4,
+   "via": "UShooterCharacterMovement::SlideAlongSurface",
+   "calls": []
+  },
+  {
+   "name": "UMovementComponent::SlideAlongSurface",
+   "address": "1425f1070",
+   "depth": 4,
+   "via": "UShooterCharacterMovement::SlideAlongSurface",
+   "calls": [
+    "UCharacterMovementComponent::ComputeSlideVector",
+    "UCharacterMovementComponent::TwoWallAdjust",
+    "UMovementComponent::SafeMoveUpdatedComponent",
+    "UShooterCharacterMovement::HandleImpact"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ApplyRequestedMove",
+   "address": "1424bee90",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::CalcVelocity",
+   "calls": [
+    "UCharacterMovementComponent::ConstrainInputAcceleration",
+    "UCharacterMovementComponent::IsFalling"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ApplyVelocityBraking",
+   "address": "1424bf880",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::CalcVelocity",
+   "calls": [
+    "UCharacterMovementComponent::HasValidData"
+   ]
+  },
+  {
+   "name": "UMovementComponent::IsExceedingMaxSpeed",
+   "address": "1425f01f0",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::CalcVelocity",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::GetImpartedMovementBaseVelocity",
+   "address": "1424b3670",
+   "depth": 4,
+   "via": "UCharacterMovementComponent::OnMovementModeChanged",
+   "calls": [
+    "MovementBaseUtility::GetMovementBaseTangentialVelocity",
+    "MovementBaseUtility::GetMovementBaseVelocity"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::StopActiveMovement",
+   "address": "1424cd050",
+   "depth": 4,
+   "via": "UNavMovementComponent::StopMovementImmediately",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::HandleImpact",
+   "address": "1424d2fb0",
+   "depth": 4,
+   "via": "UShooterCharacterMovement::HandleImpact",
+   "calls": [
+    "UCharacterMovementComponent::ApplyImpactPhysicsForces",
+    "UCharacterMovementComponent::IsFalling",
+    "UCharacterMovementComponent::NotifyBumpedPawn",
+    "UShooterCharacterMovement::GetGravityZ"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::GetMaxSpeed",
+   "address": "1424bbdc0",
+   "depth": 5,
+   "via": "UShooterCharacterMovement::GetMaxSpeed",
+   "calls": [
+    "UCharacterMovementComponent::IsCrouching",
+    "UCharacterMovementComponent::IsProne"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ComputeSlideVector",
+   "address": "1424bc490",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysFalling",
+   "calls": [
+    "UCharacterMovementComponent::AdjustUpperHemisphereImpact",
+    "UCharacterMovementComponent::HandleSlopeBoosting",
+    "UCharacterMovementComponent::IsFalling"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::GetFallingLateralAcceleration",
+   "address": "1424c5430",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysFalling",
+   "calls": [
+    "UCharacterMovementComponent::GetAirControl",
+    "UCharacterMovementComponent::GetMaxAcceleration"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::GetPerchRadiusThreshold",
+   "address": "1424d2250",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysFalling",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::HandleSlopeBoosting",
+   "address": "1424bc700",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysFalling",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::IsValidLandingSpot",
+   "address": "1424d1f20",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysFalling",
+   "calls": [
+    "UCharacterMovementComponent::FindFloor",
+    "UShooterCharacterMovement::IsWalkable"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::NotifyJumpApex",
+   "address": "1424c5410",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysFalling",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::ProcessLanded",
+   "address": "1424cd090",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysFalling",
+   "calls": [
+    "UCharacterMovementComponent::IsFalling",
+    "UCharacterMovementComponent::SetPostLandedPhysics",
+    "UCharacterMovementComponent::StartNewPhysics"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::ShouldCheckForValidLandingSpot",
+   "address": "1424d20c0",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysFalling",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::StartSwimming",
+   "address": "1424c3c50",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysFalling",
+   "calls": [
+    "UCharacterMovementComponent::FindWaterLine",
+    "UCharacterMovementComponent::MoveUpdatedComponentImpl",
+    "UCharacterMovementComponent::PhysSwimming",
+    "UMovementComponent::GetPhysicsVolume"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::TwoWallAdjust",
+   "address": "1424bc230",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysFalling",
+   "calls": [
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UMovementComponent::TwoWallAdjust",
+    "UShooterCharacterMovement::IsWalkable"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::Swim",
+   "address": "1424c4210",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysSwimming",
+   "calls": [
+    "UCharacterMovementComponent::FindWaterLine",
+    "UCharacterMovementComponent::RevertMove",
+    "UMovementComponent::GetPhysicsVolume",
+    "UMovementComponent::SafeMoveUpdatedComponent"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::CanWalkOffLedges",
+   "address": "1424c7750",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysWalking",
+   "calls": [
+    "UCharacterMovementComponent::IsCrouching"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::CheckFall",
+   "address": "1424c7790",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysWalking",
+   "calls": [
+    "UCharacterMovementComponent::CanWalkOffLedges",
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UCharacterMovementComponent::StartFalling"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::GetLedgeMove",
+   "address": "1424c7640",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysWalking",
+   "calls": [
+    "UCharacterMovementComponent::CheckLedgeDirection"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::GetMovementBase",
+   "address": "1424b7e20",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysWalking",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::PhysWalkingAsync",
+   "address": "1424c9710",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysWalking",
+   "calls": [
+    "UCharacterMovementComponent::CalcVelocity",
+    "UCharacterMovementComponent::ComputeGroundMovementDelta",
+    "UCharacterMovementComponent::MaintainHorizontalGroundVelocity",
+    "UCharacterMovementComponent::SetMovementMode",
+    "UMovementComponent::ConstrainDirectionToPlane",
+    "UShooterCharacterMovement::IsWalkable"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::StartFalling",
+   "address": "1424c7850",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::PhysWalking",
+   "calls": [
+    "UCharacterMovementComponent::IsMovingOnGround",
+    "UCharacterMovementComponent::SetMovementMode",
+    "UCharacterMovementComponent::StartNewPhysics"
+   ]
+  },
+  {
+   "name": "UPawnMovementComponent::SetUpdatedComponent",
+   "address": "142620170",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::SetUpdatedComponent",
+   "calls": [
+    "UMovementComponent::SetUpdatedComponent"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::FloorSweepTest",
+   "address": "1424d1d20",
+   "depth": 5,
+   "via": "UShooterCharacterMovement::FloorSweepTest",
+   "calls": []
+  },
+  {
+   "name": "MovementBaseUtility::GetMovementBaseTangentialVelocity",
+   "address": "1424ad660",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::GetImpartedMovementBaseVelocity",
+   "calls": []
+  },
+  {
+   "name": "MovementBaseUtility::GetMovementBaseVelocity",
+   "address": "1424ad4c0",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::GetImpartedMovementBaseVelocity",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::ApplyImpactPhysicsForces",
+   "address": "1424d30f0",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::HandleImpact",
+   "calls": [
+    "UShooterCharacterMovement::GetMaxSpeed"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::NotifyBumpedPawn",
+   "address": "1424bf770",
+   "depth": 5,
+   "via": "UCharacterMovementComponent::HandleImpact",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::AdjustUpperHemisphereImpact",
+   "address": "1424bc9a0",
+   "depth": 6,
+   "via": "UCharacterMovementComponent::ComputeSlideVector",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::GetAirControl",
+   "address": "1424c5620",
+   "depth": 6,
+   "via": "UCharacterMovementComponent::GetFallingLateralAcceleration",
+   "calls": [
+    "UCharacterMovementComponent::BoostAirControl",
+    "UCharacterMovementComponent::FindAirControlImpact",
+    "UCharacterMovementComponent::LimitAirControl"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::SetPostLandedPhysics",
+   "address": "1424cd160",
+   "depth": 6,
+   "via": "UCharacterMovementComponent::ProcessLanded",
+   "calls": [
+    "UCharacterMovementComponent::ApplyImpactPhysicsForces",
+    "UCharacterMovementComponent::IsFalling",
+    "UCharacterMovementComponent::SetMovementMode",
+    "UMovementComponent::GetPhysicsVolume",
+    "UShooterCharacterMovement::GetGravityZ"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::FindWaterLine",
+   "address": "1424c4e30",
+   "depth": 6,
+   "via": "UCharacterMovementComponent::StartSwimming",
+   "calls": [
+    "UMovementComponent::GetPhysicsVolume"
+   ]
+  },
+  {
+   "name": "UMovementComponent::TwoWallAdjust",
+   "address": "1425f12b0",
+   "depth": 6,
+   "via": "UCharacterMovementComponent::TwoWallAdjust",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::CheckLedgeDirection",
+   "address": "1424c7080",
+   "depth": 6,
+   "via": "UCharacterMovementComponent::GetLedgeMove",
+   "calls": [
+    "UMovementComponent::InitCollisionParams",
+    "UShooterCharacterMovement::IsWalkable"
+   ]
+  },
+  {
+   "name": "UMovementComponent::SetUpdatedComponent",
+   "address": "1425ef760",
+   "depth": 6,
+   "via": "UPawnMovementComponent::SetUpdatedComponent",
+   "calls": [
+    "UMovementComponent::SnapUpdatedComponentToPlane",
+    "UMovementComponent::UpdateTickRegistration"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::BoostAirControl",
+   "address": "1424c5700",
+   "depth": 7,
+   "via": "UCharacterMovementComponent::GetAirControl",
+   "calls": []
+  },
+  {
+   "name": "UCharacterMovementComponent::FindAirControlImpact",
+   "address": "1424c69f0",
+   "depth": 7,
+   "via": "UCharacterMovementComponent::GetAirControl",
+   "calls": [
+    "UCharacterMovementComponent::GetMaxAcceleration",
+    "UMovementComponent::InitCollisionParams",
+    "UShooterCharacterMovement::GetGravityZ"
+   ]
+  },
+  {
+   "name": "UCharacterMovementComponent::LimitAirControl",
+   "address": "1424c7030",
+   "depth": 7,
+   "via": "UCharacterMovementComponent::GetAirControl",
+   "calls": [
+    "UCharacterMovementComponent::IsValidLandingSpot"
+   ]
+  },
+  {
+   "name": "UMovementComponent::SnapUpdatedComponentToPlane",
+   "address": "1425f06d0",
+   "depth": 7,
+   "via": "UMovementComponent::SetUpdatedComponent",
+   "calls": [
+    "UMovementComponent::ConstrainLocationToPlane"
+   ]
+  },
+  {
+   "name": "UMovementComponent::UpdateTickRegistration",
+   "address": "1425efda0",
+   "depth": 7,
+   "via": "UMovementComponent::SetUpdatedComponent",
+   "calls": []
+  }
+ ]
+}

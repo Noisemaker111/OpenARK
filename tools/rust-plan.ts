@@ -3,6 +3,7 @@
 import {experiments} from "./survivor-checklist.ts";
 import {cases} from "./rust-score-run.ts";
 import {maps,proposedSavings,readScore,repeats,scoreSummary,type SavedScore} from "./rust-score.ts";
+import {portHeadline,portLines,portWork,readPortTree,type PortLine} from "./stock-drift.ts";
 
 const oa="bun.exe tools/openark.ts ";
 const rust=oa+"rust-loop ";
@@ -39,21 +40,16 @@ export function outcomes() {
   });
 }
 
-function firstBatch(score:SavedScore) {
+function firstBatch(score:SavedScore, port:PortLine[]|undefined) {
   if (score.issues.length) return ["Resolve missing, changed or stale receipts before choosing a gameplay change."];
   const work:string[]=[];
   const input=score.movement.find(row=>row.inputDifferences>0);
-  const lead=score.movement.toSorted((a,b)=>b.different-a.different)[0];
   if (input) work.push(`First reconcile ${input.inputDifferences} differing decoded movement requests in ${input.id}.`);
-  else if (lead?.different) {
-    const total=score.replies===null?"":" of "+score.replies;
-    work.push(`Saved movement evidence: ${lead.id} accounts for ${lead.different}${total} reply differences. Its decoded movement fields agree.`);
-    if (lead.first) {
-      const {timestamp,expected,actual}=lead.first;
-      work.push(`First reported divergence at client time ${timestamp.toFixed(6)} s. Stock sent ${expected.join(", ")||"no reply"}. Rust sent ${actual.join(", ")||"no reply"}.`);
-    }
-    work.push("Compare the restored pawn, terrain, water volumes and measured game-thread batches at the shoreline divergence. Use that state to test one-to-one translation of the native movement functions.");
-  }
+  else if (port) {
+    work.push("Movement: copy and check stock functions by subtree, biggest unfinished first. Replay differences do not pick the work.");
+    for (const w of portWork(port,4)) work.push(`  ${w.name}  ${w.open} of ${w.total} unfinished | ${oa}rust-loop port --subtree ${w.name.replace(" (own body)","")}`);
+    work.push("A replay that still differs under a fully checked subtree is a data gap (structures, cooked values, collision), never a reason to patch code.");
+  } else work.push(`Movement: no stock call tree yet. ${oa}rust-loop port --refresh`);
   const projectile=score.rows.find(row=>row.key.endsWith("/projectile") && row.verdict!=="matched");
   if (projectile) work.push(`Crossbow (${projectile.verdict}): ${projectile.detail??"full shot and reload evidence missing"}. Compare reserve from equivalent inventory inputs.`);
   if (score.rows.some(row=>row.key.endsWith("/world") && row.verdict==="unknown"))
@@ -63,10 +59,13 @@ function firstBatch(score:SavedScore) {
   return work.length?work:["Resolve any remaining baseline differences and evidence gaps before expanding player coverage."];
 }
 
-export function plan(score=readScore()) {
+export function plan(score=readScore(), tree=readPortTree()) {
   const rows=outcomes();
+  const port=tree&&portLines(tree);
   return [
     "RUST SERVER   /   The Island first, then all six isolated copies. Production stays on stock.",
+    ...(port?portHeadline(port):["Movement functions copied and verified: no stock call tree yet ("+rust+"port --refresh)"]),
+    "  "+rust+"port shows the tree and what to copy next. Replay movement differences are the final gate below, not the target.",
     "",
     "A. Match the original ASE server on The Island with default settings and no Workshop mods.",
     "Establish stock daylight, movement, opening world, and survivor continuity on equivalent starting inputs.",
@@ -75,7 +74,7 @@ export function plan(score=readScore()) {
     `Full player outcomes unverified by these receipts | goal ${rows.length}/${rows.length}`,
     "",
     "First offline batch",
-    ...firstBatch(score),
+    ...firstBatch(score,port),
     rust+"score --json",
     "",
     rust+"score",

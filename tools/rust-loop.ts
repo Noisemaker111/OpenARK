@@ -55,6 +55,11 @@ Local checks for the pure-Rust ark-server with per-step timings.
       Regrade the last Island baseline or refresh it from pinned inputs offline.
       Exit 0 when a score was produced (differences are in the numbers), 2 when stale or blocked.
       During movement edits use openark stock-compare moves (all 4 captures, movement only, ~30 s).
+  port [--refresh | --json | --tree | --subtree <Class::Function>]
+      The movement scoreboard: every stock function under the ServerMove RPCs, SendClientAdjustment
+      and UpdateSwimmingState, with its Rust port and whether it was checked line by line.
+  port verify <Class::Function> --by <who> [--note <text> | --not-needed <reason>]
+      Record a line-by-line check against the decompile. Editing the Rust port later marks it stale.
   drift [path...] [--json]
       Every float literal in server gameplay code checked against the decompiled stock
       function its comments cite: in-stock, not-in-stock, uncited. hygiene-check ratchets uncited.
@@ -767,6 +772,7 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     if (argv[0]==="drift") return await (await import("./stock-drift.ts")).drift(argv.slice(1));
+    if (argv[0]==="port") return await (await import("./stock-drift.ts")).port(argv.slice(1));
     if (argv[0]==="score") return await (await import("./rust-score.ts")).score(argv.slice(1));
     if (argv[0] === "quick") return quick(resolve(import.meta.dir, ".."), resolveCargoExe(), argv.slice(1));
     if (argv[0] === "focus") return await focus(resolve(import.meta.dir, ".."), resolveCargoExe(), argv.slice(1));

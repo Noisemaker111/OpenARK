@@ -2,7 +2,7 @@ import {expect,test} from "bun:test";
 import {mkdtempSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {addresses,citations,codeOnly,isDriftScoped,numbersIn,scanFile} from "./stock-drift.ts";
+import {addresses,calleesOf,citations,codeOnly,isDriftScoped,numbersIn,portHash,portLines,readPortTree,rustPorts,scanFile,type PortCheck} from "./stock-drift.ts";
 
 // A two-function decompile: PhysFalling stores 120.0 as raw float bits, as Ghidra prints it.
 function decompile() {
@@ -93,4 +93,45 @@ test("only production gameplay sources are in scope", () => {
   expect(isDriftScoped("games/evolved/ark-server/src/gameplay_world/tests/move.rs")).toBe(false);
   expect(isDriftScoped("games/evolved/ark-server/tests/e2e.rs")).toBe(false);
   expect(isDriftScoped("games/evolved/ark-net/src/lib.rs")).toBe(false);
+});
+
+test("movement call tree follows qualified, same-class and virtual calls on the component",()=>{
+  const slots=new Map([[194,"UCharacterMovementComponent::SetMovementMode"],[282,"UCharacterMovementComponent::ComputePerchResult"],[10,"AActor::GetWorld"]]);
+  const known=new Set(["UCharacterMovementComponent::CheckFall","UCharacterMovementComponent::PhysWalking"]);
+  const text=[
+    "void PhysWalking(UCharacterMovementComponent * this) {",
+    "  UMovementComponent::SafeMoveUpdatedComponent(this,&d);",
+    "  bVar11 = CheckFall(this,(FHitResult *)local_3f8);",
+    "  (**(code **)(this->_padding_ + 0x610))(this,1);",
+    "  lVar10 = this->_padding_;",
+    "  cVar5 = (**(code **)(lVar10 + 0x8d0))();",
+    "  (**(code **)(this->CharacterOwner->_padding_ + 0xe90))();",
+    "  (**(code **)(this->_padding_ + 0x50))(this);",
+    "  FVector::operator+(this,&x);",
+    "}",
+  ].join("\n");
+  expect(calleesOf("UCharacterMovementComponent::PhysWalking",text,n=>known.has(n),slots).calls).toEqual([
+    "UCharacterMovementComponent::CheckFall",
+    "UCharacterMovementComponent::ComputePerchResult",
+    "UCharacterMovementComponent::SetMovementMode",
+    "UMovementComponent::SafeMoveUpdatedComponent",
+  ]);
+});
+
+test("committed movement tree covers the stock server movement path and checks go stale when Rust changes",()=>{
+  const tree=readPortTree()!;
+  const names=new Set(tree.rows.map(r=>r.name));
+  for (const n of ["ServerMove_Implementation","ServerMoveHandleClientError","MoveAutonomous","PerformMovement","PhysWalking","PhysFalling","PhysSwimming","PhysFlying","FindFloor","StepUp","CheckFall"])
+    expect(names.has("UCharacterMovementComponent::"+n)).toBe(true);
+  for (const n of ["UShooterCharacterMovement::ResolvePenetrationImpl","UShooterCharacterMovement::SlideAlongSurface","UShooterCharacterMovement::PhysCustom","APrimalCharacter::UpdateSwimmingState"])
+    expect(names.has(n)).toBe(true);
+  expect(names.size).toBe(tree.rows.length);
+  const name="UCharacterMovementComponent::PhysWalking";
+  const rust=rustPorts(tree.rows).get(name)!;
+  expect(rust.length).toBeGreaterThan(0);
+  const status=(check?:PortCheck)=>portLines({...tree,rows:tree.rows.map(r=>r.name===name?{...r,check}:r)}).find(l=>l.name===name)!.status;
+  expect(status(undefined)).toBe("ported");
+  expect(status({by:"t",date:"d",kind:"port",hash:portHash(rust)})).toBe("verified");
+  expect(status({by:"t",date:"d",kind:"port",hash:"0000000000000000"})).toBe("stale");
+  expect(status({by:"t",date:"d",kind:"not-needed",hash:"",note:"client only"})).toBe("not-needed");
 });
