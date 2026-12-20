@@ -419,6 +419,7 @@ impl Structure {
     }
 
     /// Applies damage to the structure. Returns `true` if destroyed (`health <= 0`).
+    /// Stock `APrimalStructure::TakeDamage`
     pub fn take_damage(&mut self, amount: f32, world_time: f64) -> bool {
         if amount <= 0.0 {
             return self.health <= 0.0;

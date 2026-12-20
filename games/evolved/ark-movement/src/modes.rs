@@ -623,6 +623,7 @@ impl CharacterMovement {
         }
     }
 
+    /// Stock `UCharacterMovementComponent::RevertMove`
     fn revert_move(
         &mut self,
         old_location: Vec3,
@@ -654,6 +655,7 @@ impl CharacterMovement {
         }
     }
 
+    /// Stock `UCharacterMovementComponent::CheckFall`
     #[allow(clippy::too_many_arguments)]
     fn check_fall<Q: CollisionQuery>(
         &mut self,

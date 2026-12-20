@@ -94,6 +94,7 @@ pub struct WorldTileInfo {
 }
 
 impl WorldTileInfo {
+    /// Stock `FWorldTileInfo::Read`
     fn read(t: &mut Reader) -> Result<WorldTileInfo, String> {
         let position = (t.i32()?, t.i32()?);
         let mut bounds = [0u32; 6];

@@ -537,6 +537,7 @@ impl TimerManager {
     /// Advances `InternalTime` by `delta_seconds as f64` and executes all due timers (`InternalTime > ExpireTime`)
     /// in exact Wildcard ASE order, supporting re-entrant `clear_timer`/`pause_timer`/`set_timer` calls
     /// inside `on_fire`. Returns how many timer callbacks fired.
+    /// Stock `FTimerManager::Tick`
     pub fn tick<A, F>(
         &mut self,
         delta_seconds: f32,

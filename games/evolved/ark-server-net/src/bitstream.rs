@@ -209,6 +209,7 @@ impl BitWriter {
         self.buf
     }
 
+    /// Stock `FBitWriter::Reset`
     pub fn reset(&mut self) {
         self.buf.clear();
         self.num_bits = 0;
@@ -562,11 +563,13 @@ impl<'a> BitReader<'a> {
         self.num_bits.saturating_sub(self.pos)
     }
 
+    /// Stock `FBitReader::AtEnd`
     pub fn at_end(&self) -> bool {
         self.pos >= self.num_bits
     }
 
     /// Reads a single LSB-first bit.
+    /// Stock `FBitReader::ReadBit`
     #[inline]
     pub fn read_bit(&mut self) -> Result<bool, String> {
         if self.pos >= self.num_bits {

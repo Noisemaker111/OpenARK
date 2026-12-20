@@ -251,14 +251,17 @@ impl BehaviorTreeRunner {
         self.elapsed_time
     }
 
+    /// Stock `UBehaviorTreeComponent::PauseLogic`
     pub fn pause_logic(&mut self) {
         self.paused = true;
     }
 
+    /// Stock `UBehaviorTreeComponent::ResumeLogic`
     pub fn resume_logic(&mut self) {
         self.paused = false;
     }
 
+    /// Stock `UBehaviorTreeComponent::IsPaused`
     pub fn is_paused(&self) -> bool {
         self.paused
     }

@@ -244,6 +244,7 @@ impl FindFloorResult {
         self.blocking_hit && self.walkable_floor
     }
 
+    /// Stock `FFindFloorResult::SetFromSweep`
     #[inline]
     pub fn set_from_sweep(&mut self, hit: HitResult, sweep_dist: f32, is_walkable: bool) {
         self.blocking_hit = hit.is_valid_blocking_hit();

@@ -159,6 +159,7 @@ impl WorldClock {
         dilated.clamp(MIN_DELTA_SECONDS, MAX_DELTA_SECONDS)
     }
 
+    /// Stock `UWorld::IsPaused`
     pub fn is_paused(&self) -> bool {
         self.paused
     }

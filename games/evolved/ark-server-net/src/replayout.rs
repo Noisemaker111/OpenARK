@@ -1252,6 +1252,7 @@ impl RepLayout {
 
     /// Reads a `FRepLayout::SendProperties` delta block, applies updates into `target`, and returns
     /// the names of modified properties plus any `RepNotify` callbacks to fire.
+    /// Stock `FRepLayout::ReceiveProperties`
     pub fn receive_properties(
         &self,
         r: &mut BitReader<'_>,

@@ -675,6 +675,7 @@ impl NetConnection {
     /// ASE UNetConnection::IsNetReady(false) adds ceil(SendBuffer.Num / 8)
     /// to QueuedBytes. Rust defers framing, so account for completed packets
     /// with termination bits and only the last, still open packet without one.
+    /// Stock `UNetConnection::IsNetReady`
     pub fn is_net_ready(&self, saturate: bool) -> bool {
         if saturate {
             return true;
@@ -912,6 +913,7 @@ impl NetConnection {
 
     /// Flushes all queued bunches, retransmits any NAKed reliable bunches, and piggybacks pending ACKs
     /// into one or more wire-ready UDP datagrams.
+    /// Stock `UNetConnection::FlushNet`
     pub fn flush_net(&mut self, now_secs: f64) -> Vec<(i32, Vec<u8>)> {
         self.flush_net_capped(now_secs, usize::MAX)
     }

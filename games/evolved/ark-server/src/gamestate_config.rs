@@ -1,4 +1,4 @@
-//! Port of stock `AShooterGameMode::InitGameState` (`AShooterGameMode.c:15367` in the
+//! Stock `AShooterGameMode::InitGameState` (`AShooterGameMode.c:15367` in the
 //! server decompile) for the config-sourced `AShooterGameState` mirrors: every
 //! `GameState->Field = GameMode->Field` copy whose GameMode value our ini pipeline
 //! carries, with stock's own branch logic for the sourced subset:

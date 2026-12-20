@@ -573,6 +573,7 @@ impl ActorChannel {
     }
 
     /// Decodes an incoming actor channel bunch (leading exports + spawn header + property deltas + RPCs).
+    /// Stock `UActorChannel::ProcessBunch`
     pub fn process_bunch(
         bunch: &Bunch,
         actor_guid_hint: NetworkGuid,

@@ -1009,6 +1009,7 @@ impl CharacterStatus {
     }
 
     /// Adds XP (clamped to ramp max) and returns `(actual_added, newly_unlocked_levels)`.
+    /// Stock `UPrimalCharacterStatusComponent::AddExperience`
     pub fn add_experience(&mut self, amount: f32, ramp: &XpRamp) -> (f32, u16) {
         if amount <= 0.0 || !self.allow_level_ups {
             return (0.0, 0);
@@ -1233,6 +1234,7 @@ impl CharacterStatus {
 
     /// Advances all 12 status values, temperature insulation, encumbrance, unconsciousness,
     /// oxygen, starvation/dehydration, and regeneration for `dt` seconds.
+    /// Stock `UPrimalCharacterStatusComponent::TickStatus`
     pub fn tick_status(&mut self, dt: f32, input: &StatusTickInput) -> StatusTickResult {
         let mut res = StatusTickResult::default();
         if dt <= 0.0 {

@@ -164,6 +164,7 @@ impl World {
     /// Spawns a new actor in the world at `location` (`[x, y, z, pitch, yaw, roll]`).
     /// If `PackageRegistry` holds a cooked Class Default Object (CDO) for `class_name`, its
     /// default properties are applied automatically.
+    /// Stock `UWorld::SpawnActor`
     pub fn spawn_actor(&mut self, class_name: &str, location: [f32; 6]) -> ObjectId {
         self.spawn_counter += 1;
         let class_ref = self.names.intern(class_name);
@@ -279,6 +280,7 @@ impl World {
     }
 
     /// Advances the world by `delta_seconds` with a no-op handler.
+    /// Stock `UWorld::Tick`
     pub fn tick(&mut self, delta_seconds: f32) -> TickReport {
         let mut noop = NoopHandler;
         self.tick_with(delta_seconds, &mut noop)
@@ -333,6 +335,7 @@ impl World {
         }
     }
 
+    /// Stock `UWorld::RunTickGroup`
     fn run_tick_group<H: TickHandler>(&mut self, group: TickGroup, dt: f32, paused: bool, handler: &mut H) -> usize {
         let (order, epoch) = self.scheduler.take_group_order(group);
         let mut executed = 0usize;

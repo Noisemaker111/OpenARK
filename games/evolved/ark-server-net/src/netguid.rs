@@ -479,6 +479,7 @@ impl PackageMapClient {
 
     /// Serializes an object reference in exporting mode (`UPackageMapClient::InternalWriteObject`,
     /// `0x02615a30`): recursively exports the `outer` chain and `path_name` if `guid` is not yet ACKed.
+    /// Stock `UPackageMapClient::WriteObject`
     pub fn write_object(&mut self, w: &mut BitWriter, guid: NetworkGuid, cache: &NetGuidCache) {
         w.write_u32(guid.0);
         if !guid.is_valid() {

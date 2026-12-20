@@ -389,6 +389,7 @@ impl PrimalItem {
         self.quality_index.unwrap_or(self.quality().tier as u8)
     }
 
+    /// Stock `UPrimalItem::CanSpoil`
     #[inline]
     pub fn can_spoil(&self) -> bool {
         !self.is_blueprint && !self.is_engram && self.base_spoiling_time > 0.0 && self.quantity > 0
@@ -669,6 +670,7 @@ impl Inventory {
 
     /// Adds an item, merging into existing stacks when allowed and initializing/recalculating
     /// spoil timer via `RecalcSpoilingTime`. Returns leftover quantity that did not fit.
+    /// Stock `UPrimalInventoryComponent::AddItem`
     pub fn add_item(&mut self, item: PrimalItem, global_spoil_mult: f32) -> u32 {
         self.add_tracking_merges(item, global_spoil_mult, |_| {})
     }
