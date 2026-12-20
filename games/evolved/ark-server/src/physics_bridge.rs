@@ -549,8 +549,8 @@ impl CollisionQuery for PhysicsWorld {
         false
     }
 
-    fn water_volume_at(&self, location: MoveVec3, _capsule: CapsuleShape) -> Option<WaterVolumeInfo> {
-        self.water.at(to_phys(location))
+    fn water_volume_at(&self, location: MoveVec3, capsule: CapsuleShape) -> Option<WaterVolumeInfo> {
+        self.water.at_capsule(to_phys(location), capsule)
     }
 
     fn water_volume_contains(&self, volume_id: usize, point: MoveVec3) -> bool {
