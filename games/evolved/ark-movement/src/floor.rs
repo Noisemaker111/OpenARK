@@ -695,7 +695,8 @@ pub fn maintain_horizontal_ground_velocity(velocity: &mut Vec3, config: &Movemen
     }
 }
 
-/// Exact UE 4.5 `UCharacterMovementComponent::IsValidLandingSpot` (`0x1424d1f20`).
+/// `UCharacterMovementComponent::IsValidLandingSpot` (`0x1424d1f20`).
+/// The owner AllowMovementMode(Walking) veto is unported.
 pub fn is_valid_landing_spot<Q: CollisionQuery>(
     capsule_location: Vec3,
     hit: &HitResult,
@@ -703,7 +704,7 @@ pub fn is_valid_landing_spot<Q: CollisionQuery>(
     config: &MovementConfig,
     world: &Q,
 ) -> bool {
-    if !hit.blocking_hit || config.prevent_walking {
+    if !hit.blocking_hit {
         return false;
     }
     if !hit.start_penetrating {

@@ -397,6 +397,8 @@ impl CharacterMovement {
     }
 
     /// Exact UE 4.5 + ARK `UCharacterMovementComponent::PhysWalking` (`0x024cac60`).
+    /// `APrimalDinoCharacter::WalkingAllowCheckFall` (`0x1406db3d0`) is unported.
+    /// The dino path here only reaches the fall check through the independent invalid-floor branch.
     pub fn phys_walking<Q: CollisionQuery>(
         &mut self,
         delta_time: f32,
@@ -600,9 +602,11 @@ impl CharacterMovement {
                     && walkable_floor
                     && !world.floor_hit_has_component(&self.current_floor.hit_result)
                     && self.owner_net_role == 3;
+                // AShooterCharacter's owner slot +0xd10 returns true (0x1401b65f0).
+                // See the PhysWalking port note for the dino owner override.
                 if (!walkable_floor || invalid_floor)
                     && !self.current_floor.hit_result.start_penetrating
-                    && (world.owner_allows_walking_fall(self, delta) || invalid_floor)
+                    && (!self.config.is_dino || invalid_floor)
                 {
                     let must_jump = self.just_teleported || zero_delta || old_base.is_none_or(|base| {
                         !world.movement_base_collision_enabled(base) && world.is_dynamic_base(base)
@@ -1120,11 +1124,9 @@ impl CharacterMovement {
         self.avoidance_lock_timer = 0.0;
     }
 
-    /// UCharacterMovementComponent::ShouldCheckForValidLandingSpot (0x024d20c0).
+    /// UCharacterMovementComponent::ShouldCheckForValidLandingSpot (0x1424d20c0).
+    /// The owner AllowMovementMode(Walking) veto is unported.
     fn should_check_falling_edge_landing(&self, hit: &HitResult) -> bool {
-        if self.config.prevent_walking {
-            return false;
-        }
         let normal_difference = hit.normal - hit.impact_normal;
         hit.normal.z > KINDA_SMALL_NUMBER
             && (normal_difference.x.abs() >= KINDA_SMALL_NUMBER
@@ -1210,7 +1212,8 @@ impl CharacterMovement {
         );
     }
 
-    /// Exact UE 4.5 `UCharacterMovementComponent::ProcessLanded` (`0x1424cd090`).
+    /// `UCharacterMovementComponent::ProcessLanded` (`0x1424cd090`).
+    /// The owner AllowMovementMode(Walking) veto is unported.
     pub fn process_landed<Q: CollisionQuery>(
         &mut self,
         hit: &HitResult,
@@ -1218,9 +1221,6 @@ impl CharacterMovement {
         iterations: i32,
         world: &Q,
     ) {
-        if self.config.prevent_walking {
-            return;
-        }
         let impact_vel_z = self.velocity.z;
         self.events.push(MovementEvent::Landed {
             hit: *hit,

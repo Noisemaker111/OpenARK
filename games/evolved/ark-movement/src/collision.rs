@@ -112,11 +112,6 @@ pub trait CollisionQuery {
         hit.blocking_hit
     }
 
-    /// Owner callback at slot 0xd10 in PhysWalking (0x1424cc751).
-    fn owner_allows_walking_fall(&self, _movement: &CharacterMovement, _delta: Vec3) -> bool {
-        true
-    }
-
     /// Walking-floor callback at slot 0x660 in PhysWalking (0x1424cc520).
     fn should_fall_from_walkable_floor(
         &self,

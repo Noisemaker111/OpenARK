@@ -195,8 +195,6 @@ pub struct MovementConfig {
     pub allow_impact_deflection: bool,
     /// An attached UpdatedComponent is required by movement sweeps.
     pub has_updated_component: bool,
-    /// Owner's Blueprint or buff veto for Walking in `APrimalCharacter::AllowMovementMode`.
-    pub prevent_walking: bool,
     /// `UShooterCharacterMovement::bUseAdditionalLinePenetrationChecks`.
     pub use_additional_line_penetration_checks: bool,
     /// `bWaterBaseOnly` (`UShooterCharacterMovement::IsWalkable`, `0x140bbe8a0`, default `false`).
@@ -343,7 +341,6 @@ impl Default for MovementConfig {
             prevent_adding_impulse: false,
             allow_impact_deflection: false,
             has_updated_component: true,
-            prevent_walking: false,
             use_additional_line_penetration_checks: false,
             water_base_only: false,
             allow_water_walking: false,
