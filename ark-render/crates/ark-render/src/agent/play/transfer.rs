@@ -533,8 +533,8 @@ impl StackWait {
     pub(crate) fn observe(&self, pc: *mut c_void) -> Option<AgentResponse> {
         if !valid(pc.cast_const()) { return Some(no_pc()); }
         let Some(f) = fns() else { return Some(AgentResponse::err("missing game symbols")); };
-        let Some(pawn) = crate::ue::player_character(pc) else { return Some(no_pawn()); };
-        let inv: *mut c_void = read_or(pawn.ptr().cast_const(), AShooterCharacter_MyInventoryComponent);
+        let Some(survivor) = crate::ue::player_character(pc) else { return Some(no_pawn()); };
+        let inv: *mut c_void = read_or(survivor.ptr().cast_const(), AShooterCharacter_MyInventoryComponent);
         let Some((other, remote)) = remote_container_meta(f, pc) else {
             return Some(AgentResponse::err("container closed while waiting for the stack"));
         };
