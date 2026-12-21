@@ -9,7 +9,7 @@ import {
   type ExtractedTexture,
   parsePngHeader,
 } from "./gen-map-art.ts";
-import { resolveArkDir, TARGET_DIR } from "./lib/env.ts";
+import { contentArkCandidates, firstContentArkDir, resolveArkDir, TARGET_DIR } from "./lib/env.ts";
 
 export { decodeBgra8, decodeDxt1, decodeDxt5, parsePngHeader };
 export type { ExtractedTexture };
@@ -169,8 +169,9 @@ export function shouldHeaderScan(relPath: string): boolean {
   return /(?:Icon|Map|HUD|Font)/i.test(file);
 }
 
-export function resolveContentDir(arkDir = resolveArkDir()): string {
-  return join(arkDir, "ShooterGame", "Content");
+/** `arkDir`'s `ShooterGame/Content`, else the first ARK folder that has game content (see firstContentArkDir). */
+export function resolveContentDir(arkDir?: string): string {
+  return join(arkDir ?? firstContentArkDir(contentArkCandidates()) ?? resolveArkDir(), "ShooterGame", "Content");
 }
 
 // ============================================================================
@@ -600,8 +601,8 @@ export interface BuildIndexResult {
 /** Walks `ShooterGame/Content`, header-scans UI/Icon/Map/HUD/Font `.uasset`s, and caches compact JSON. */
 export async function buildAssetIndex(opts: BuildIndexOptions = {}): Promise<BuildIndexResult> {
   const t0 = performance.now();
-  const arkDir = opts.arkDir ?? resolveArkDir();
-  const contentDir = opts.contentDir ?? resolveContentDir(arkDir);
+  const contentDir = opts.contentDir ?? resolveContentDir(opts.arkDir);
+  const arkDir = opts.arkDir ?? resolve(contentDir, "..", "..");
   const indexPath = opts.indexPath ?? DEFAULT_INDEX_PATH;
   const concurrency = Math.max(4, opts.concurrency ?? 64);
 
@@ -1002,8 +1003,8 @@ export function exportUiKit(opts: {
   contentDir?: string;
   specs?: readonly UiKitRoleSpec[];
 }): UiKitManifest {
-  const arkDir = opts.arkDir ?? resolveArkDir();
-  const contentDir = opts.contentDir ?? resolveContentDir(arkDir);
+  const contentDir = opts.contentDir ?? resolveContentDir(opts.arkDir);
+  const arkDir = opts.arkDir ?? resolve(contentDir, "..", "..");
   const outDir = resolve(opts.outDir);
   const specs = opts.specs ?? UI_KIT_ROLES;
 
@@ -1100,8 +1101,8 @@ export function exportAssetsToPng(opts: {
   contentDir?: string;
 }): ExportBatchResult {
   const t0 = performance.now();
-  const arkDir = opts.arkDir ?? resolveArkDir();
-  const contentDir = opts.contentDir ?? resolveContentDir(arkDir);
+  const contentDir = opts.contentDir ?? resolveContentDir(opts.arkDir);
+  const arkDir = opts.arkDir ?? resolve(contentDir, "..", "..");
   const indexPath = opts.indexPath ?? DEFAULT_INDEX_PATH;
   const outAbs = resolve(opts.out);
   const outIsFile = outAbs.toLowerCase().endsWith(".png");

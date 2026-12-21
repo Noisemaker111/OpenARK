@@ -94,6 +94,6 @@ mod tests {
         assert!(may_resolve("/Game/A.A_C", t0 + Duration::from_millis(10)), "known species never waits");
         assert!(may_resolve("/Game/B.B_C", t0 + FIRST_LOOKUP_SPACING));
         // Offline there are no game symbols: no texture, never a crash.
-        assert_eq!(texture("/Game/A.A_C").native_ptr(), None);
+        assert_eq!(crate::hud::canvas::texture_ptr(texture("/Game/A.A_C")), None);
     }
 }

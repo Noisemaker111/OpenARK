@@ -1,12 +1,12 @@
 //! The ARK icon on every wheel slice, so no slice is text only. Pure.
 //!
-//! All icons are ARK's own cooked UI textures (`hud::ark_ui_tex`, loaded from the player's game
+//! All icons are ARK's own cooked UI textures (`crate::tex`, loaded from the player's game
 //! files). Wheel orders have a fixed icon; a tame's stock commands (`GetMultiUseEntries`) carry
 //! only a label, so their icon comes from the words in ARK's English label, with the tame icon
 //! for anything unknown.
 
-use super::game::Order;
-use crate::hud::ark_ui_tex::ArkUiTex;
+use super::order::Order;
+use crate::tex::ArkUiTex;
 
 pub fn order_icon(o: Order) -> ArkUiTex {
     match o {

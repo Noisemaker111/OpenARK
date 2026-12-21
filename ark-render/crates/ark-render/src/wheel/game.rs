@@ -19,7 +19,6 @@ use game_toolkit::call::GameFn;
 use game_toolkit::ptr::GamePtr;
 
 use super::ammo::{LoadedAmmo, StackFacts};
-use super::hold::Ring;
 use super::reequip::Seen;
 use super::tame::Command;
 use crate::game::field::{
@@ -76,69 +75,7 @@ const WEAPON_STATE_RELOADING: i32 = 2;
 /// Most stock commands read from one dino.
 const MAX_COMMANDS: i32 = 128;
 
-/// One middle-wheel choice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Order {
-    Ping,
-    Map,
-    WeaponLight,
-    NameTags,
-    FollowAll,
-    StayAll,
-    MoveTo,
-    Attack,
-    Aggressive,
-    Neutral,
-    Passive,
-}
-
-impl Order {
-    /// Right half, the dino side, top to bottom; then the left half, the player side, bottom to
-    /// top (Ping sits top left).
-    pub const WHEEL: [Order; 11] = [
-        Order::FollowAll,
-        Order::StayAll,
-        Order::MoveTo,
-        Order::Attack,
-        Order::Aggressive,
-        Order::Neutral,
-        Order::Passive,
-        Order::NameTags,
-        Order::WeaponLight,
-        Order::Map,
-        Order::Ping,
-    ];
-    pub const RING: Ring = Ring::Halves { right: 7, left: 4 };
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Order::Ping => "Ping",
-            Order::Map => "Map",
-            Order::WeaponLight => "Weapon Light",
-            Order::NameTags => "Name Tags",
-            Order::FollowAll => "Follow Me",
-            Order::StayAll => "Stop & Stay",
-            Order::MoveTo => "Move Here",
-            Order::Attack => "Attack Target",
-            Order::Aggressive => "Aggressive",
-            Order::Neutral => "Neutral",
-            Order::Passive => "Passive",
-        }
-    }
-
-    /// `TriggerPlayerAction` index, for the orders ARK's whistle radial already has.
-    pub fn player_action(self) -> Option<i32> {
-        match self {
-            Order::FollowAll => Some(1),
-            Order::StayAll => Some(3),
-            Order::Aggressive => Some(5),
-            Order::Neutral => Some(6),
-            Order::Passive => Some(7),
-            Order::Attack => Some(9),
-            _ => None,
-        }
-    }
-}
+pub use ::ark_ui::wheel::order::Order;
 
 struct Fns {
     trigger_action: TriggerActionFn,

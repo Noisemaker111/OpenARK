@@ -1,11 +1,12 @@
-//! Pure platform-independent `DrawCmd` intermediate representation and `DrawList` builder shared identically by UE4 `FCanvas` and the offline HTML5 preview renderer.
+//! Pure platform-independent `DrawCmd` intermediate representation and `DrawList` builder,
+//! lowered identically by the game's UE4 `FCanvas` and the offline PNG preview (`lower`).
 
-use crate::hud::ark_ui::{ArkUiTex, tex_ref};
-use crate::hud::canvas::{
-    Color, FCanvasUVTri, FontKind, MarkerShape, chevron_tris, circle_fan_tris, circle_ring_tris,
+use crate::color::Color;
+use crate::geom::{
+    FCanvasUVTri, FontKind, MarkerShape, chevron_tris, circle_fan_tris, circle_ring_tris,
     marker_shape_tris, ping_arrow_tris, polyline_tris, quad_tris,
 };
-use core::ffi::c_void;
+use crate::tex::{ArkUiTex, tex_ref};
 
 /// Explicit blend state matching UE4 `ESimpleElementBlendMode`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -68,7 +69,7 @@ impl TextStyle {
     }
 }
 
-/// Logical texture binding carried by `DrawCmd` so UE4 binds real `FTexture*` while HTML5 binds real decoded ARK PNGs.
+/// Logical texture binding carried by `DrawCmd` so UE4 binds real `FTexture*` while the preview binds decoded ARK PNGs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TextureRef {
     White,
@@ -81,17 +82,18 @@ pub enum TextureRef {
 }
 
 impl TextureRef {
+    /// The game's `FTexture*` handle as a plain number (0 for `White`, offline, or not loaded).
+    /// The payload validates it before drawing (`hud::canvas::texture_ptr`).
     #[inline]
-    pub fn native_ptr(self) -> Option<*const c_void> {
-        let p = match self {
+    pub const fn native_res(self) -> usize {
+        match self {
             Self::White => 0,
             Self::MapTile { native_res }
             | Self::InspectRenderTarget { native_res }
             | Self::ArkUi { native_res, .. }
             | Self::DeathSkull { native_res }
             | Self::ItemIcon { native_res, .. } => native_res,
-        };
-        (p >= 0x10000).then_some(p as *const c_void)
+        }
     }
 
     #[inline]
@@ -203,7 +205,7 @@ pub enum DrawCmd {
     },
 }
 
-/// Ordered command buffer lowered to UE4 `FCanvasTriangleItem` + `FCanvas::DrawItem` or HTML5 Canvas JSON.
+/// Ordered command buffer lowered (`crate::lower`) to UE4 `FCanvasTriangleItem` + `FCanvas::DrawItem` or a preview PNG.
 #[derive(Clone, Debug)]
 pub struct DrawList {
     pub clip_x: f32,
@@ -614,7 +616,7 @@ impl DrawList {
     }
 }
 
-/// Pure text dimension estimate used when laying out backgrounds in `DrawList` (UE4 & HTML5 identical).
+/// Pure text dimension estimate used when laying out backgrounds in `DrawList` (game and preview identical).
 pub fn estimate_text_size(text: &str, font: FontKind, scale: f32) -> (f32, f32) {
     if text.is_empty() {
         return (0.0, 0.0);
@@ -771,7 +773,7 @@ pub fn beam_to_fcanvas_tris(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hud::canvas::palette;
+    use crate::color::palette;
 
     #[test]
     fn blend_mode_matches_ue4_simple_element_enum() {

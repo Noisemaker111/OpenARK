@@ -1,8 +1,25 @@
 //! The catalog of ARK's own cooked UI textures (`/Game/PrimalEarth/UI/...`) the HUD draws:
 //! each variant's object path, 9-slice border and fallback colours. `hud::ark_ui` loads them
-//! (`resolve_ui_tex`), pins them while the payload is active and hands out `TextureRef::ArkUi`.
+//! (`resolve_ui_tex`) and pins them while the payload is active; `tex_ref` hands out `TextureRef::ArkUi`.
 
-use crate::hud::canvas::{Color, palette};
+use crate::color::{Color, palette};
+use crate::draw_cmd::TextureRef;
+use std::sync::OnceLock;
+
+/// The game's lookup from a catalog texture to its loaded `FTexture*` resource (0 until loaded).
+/// The payload installs it once per loaded DLL; tests and the preview leave it unset.
+static RESOLVER: OnceLock<fn(ArkUiTex) -> usize> = OnceLock::new();
+
+/// Installs the game's texture lookup (`hud::ark_ui::resolve_ui_tex`). Later calls are ignored.
+pub fn set_resolver(resolve: fn(ArkUiTex) -> usize) {
+    let _ = RESOLVER.set(resolve);
+}
+
+/// A `TextureRef::ArkUi` bound to its live `FTexture*` resource, or `0` offline / not yet loaded.
+#[inline]
+pub fn tex_ref(tex: ArkUiTex) -> TextureRef {
+    TextureRef::ArkUi { tex, native_res: RESOLVER.get().map_or(0, |resolve| resolve(tex)) }
+}
 
 /// Official cooked ARK `UTexture2D` assets under `/Game/PrimalEarth/...`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -77,6 +94,70 @@ pub enum ArkUiTex {
 }
 
 impl ArkUiTex {
+    /// Every catalog texture, in declaration order (the preview loads them all).
+    pub const ALL: [ArkUiTex; 60] = [
+        Self::BigBackground,
+        Self::BorderBg,
+        Self::PanelBorderHighlight,
+        Self::BaseBorderNormal,
+        Self::BaseBorderBold,
+        Self::BaseBorderHighlight,
+        Self::BaseBoxProgressbar,
+        Self::SplittingLine,
+        Self::PanelTabTextGlow,
+        Self::ToolTipBg,
+        Self::StatTabSeparator,
+        Self::StatsBtnNormal,
+        Self::StatsBtnHover,
+        Self::StatsBtnPressed,
+        Self::StatsBtnDangerNormal,
+        Self::StatsBtnDangerHover,
+        Self::StatsBtnDangerPressed,
+        Self::ItemNormalBox,
+        Self::ItemHighlightBox,
+        Self::ItemSelectedBox,
+        Self::ItemQualityOverlay,
+        Self::SlotEquippedOverlay,
+        Self::WeaponSelectionBox,
+        Self::StatHealth,
+        Self::StatStamina,
+        Self::StatOxygen,
+        Self::StatFood,
+        Self::StatWater,
+        Self::StatWeight,
+        Self::StatMelee,
+        Self::StatSpeed,
+        Self::StatFortitude,
+        Self::StatTorpor,
+        Self::StatCrafting,
+        Self::IconBedSelected,
+        Self::IconBedUnselected,
+        Self::IconBedUnavailable,
+        Self::IconPlayerCorpse,
+        Self::SkullIcon,
+        Self::IconMapMarker,
+        Self::PoiArrow,
+        Self::PoiLocation,
+        Self::CircleGlow,
+        Self::GenderMale,
+        Self::GenderFemale,
+        Self::ExitIcon,
+        Self::IconSettings,
+        Self::IconSearch,
+        Self::DinoPteroHead,
+        Self::DinoOtterHead,
+        Self::HubTame,
+        Self::HubTameGroup,
+        Self::HubInventory,
+        Self::PoiWait,
+        Self::PoiKill,
+        Self::IconCrosshair,
+        Self::IconExploration,
+        Self::IconRename,
+        Self::IconTribeRank,
+        Self::ArrowDown,
+    ];
+
     /// Exact UE4 cooked asset object path for `StaticFindObject` / `StaticLoadObject`.
     pub const fn unreal_path(self) -> &'static str {
         match self {
@@ -231,5 +312,21 @@ impl ArkUiTex {
             Self::ItemSelectedBox => (palette::ARK_SLOT_SEL_BG, palette::ARK_SLOT_SEL_RIM),
             _ => (Color::rgba(0.0, 0.0, 0.0, 0.0), Color::rgba(0.0, 0.0, 0.0, 0.0)),
         }
+    }
+}
+
+#[cfg(test)]
+mod all_tests {
+    use super::ArkUiTex;
+
+    #[test]
+    fn all_lists_every_variant_once() {
+        let src = include_str!("tex.rs");
+        let body = &src[src.find("pub enum ArkUiTex {").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let declared = body.lines().filter(|l| l.starts_with("    ") && l.trim_end().ends_with(',') && l.trim().chars().next().is_some_and(|c| c.is_ascii_uppercase())).count();
+        assert_eq!(ArkUiTex::ALL.len(), declared, "add the new ArkUiTex variant to ArkUiTex::ALL");
+        let mut seen = std::collections::HashSet::new();
+        assert!(ArkUiTex::ALL.iter().all(|t| seen.insert(*t)));
     }
 }

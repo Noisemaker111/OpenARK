@@ -2,10 +2,10 @@
 
 pub mod activity;
 pub mod ark_ui;
-pub mod ark_ui_tex;
+pub use ::ark_ui::tex as ark_ui_tex;
 pub mod beacons;
 pub mod canvas;
-pub mod draw_cmd;
+pub use ::ark_ui::draw_cmd;
 pub mod esp;
 pub mod inspect;
 pub mod modals;
@@ -74,6 +74,7 @@ pub fn custom_map_ui_enabled() -> bool {
 /// Hooks `AShooterHUD::DrawHUD` once through `LoaderHostV1` so toast, pings, and (when opted in)
 /// custom minimap/full map share a single hot-swap-safe Game Thread render pass.
 pub fn install() {
+    ::ark_ui::tex::set_resolver(ark_ui::resolve_ui_tex);
     let _ = canvas::init();
     let map_ui = custom_map_ui_enabled();
     if map_ui {

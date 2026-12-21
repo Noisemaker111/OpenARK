@@ -408,6 +408,7 @@ export const REGISTRY: Delegation[] = [
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
   { name: "rust-loop", group: "build", blurb: "Start with plan for the saved offline score and ordered Rust server goals. Use port for the movement scoreboard (stock functions copied and checked line by line), score [--refresh | --json] on its own, drift to check gameplay numbers against the decompiled stock function, quick [--api] for RPCs, focus <scenario> [--watch] for unit tests during edits, check for tests, audit for saves or serve/status/stop for isolated validation.", script: { ark: "../tools/rust-loop.ts" }, ownsFlags: true },
   // run & prove
+  { name: "mod", group: "run", blurb: "build an ARK mod without launching ARK, in seconds: `ui [scene]` renders the UI to PNG with ARK's own textures and the game's exact geometry, `check [filter]` runs the mod's client-UI and server-logic tests; no args prints where mod code goes and what still needs the game", script: { ark: "../tools/mod.ts" }, ownsFlags: true },
   { name: "dev", group: "run", blurb: "live sync, no release or restart: payload into the running Tiny ARK (--full: Steam install), --server <maps>: arkfix + livemods hot-swapped on maps; ends with a per-target table", script: { ark: "../tools/dev.ts" }, ownsFlags: true },
   { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { ark: "tools/grind.ts" } },
   { name: "parity", group: "run", blurb: "A/B perf changes against stock on testmaps from one save, started at one world time, concurrent lockless waves with disjoint CPU pinning + per-unit PSI: world diff + CPU/RAM/disk into tools/parity/records/ (list | run <case>... [--background] | status | wait <id> | down <id> | diff | gate)", script: { ark: "../tools/parity/run.ts" }, ownsFlags: true },
@@ -567,7 +568,9 @@ Working directory: ${cwd}`);
     const reason = entry.bin ? "binary not built" : "script missing";
     return commandError(`${entry.name}: ${reason}: ${target}`, json);
   }
-  const proc = Bun.spawn(argv, { cwd, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
+  // Scripts run from their repo root; OPENARK_CALLER_CWD lets them resolve path arguments as typed.
+  const env = { ...process.env, OPENARK_CALLER_CWD: process.env.OPENARK_CALLER_CWD ?? process.cwd() };
+  const proc = Bun.spawn(argv, { cwd, env, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
   return proc.exited;
 }
 

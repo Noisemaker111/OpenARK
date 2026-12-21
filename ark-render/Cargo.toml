@@ -1,8 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/ark-loader-abi", "crates/ark-loader", "crates/ark-render", "crates/ark-stream", "crates/arkrcon", "crates/arkswarm", "crates/dxbc", "crates/panel", "crates/arkfix", "crates/arkhook", "crates/offpc", "crates/livemods", "crates/modharness"]
+members = ["crates/ark-loader-abi", "crates/ark-loader", "crates/ark-render", "crates/ark-ui", "crates/ui-raster", "crates/ark-stream", "crates/arkrcon", "crates/arkswarm", "crates/dxbc", "crates/panel", "crates/arkfix", "crates/arkhook", "crates/offpc", "crates/livemods", "crates/modharness"]
 # Standalone crates (own `[workspace]` + `Cargo.lock`) that members may still depend on by path.
 exclude = ["crates/ark-net-fast"]
+
+# tools/check.ts: ark-ui's preview tests render real PNGs.
+[workspace.metadata.openark]
+test-features = ["ark-ui/preview"]
 
 [workspace.lints.rust]
 warnings = "deny"
@@ -15,6 +19,24 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = 0
+
+# `openark mod ui` builds ark-ui in this profile: ark-ui stays unoptimized (a UI edit rebuilds in
+# ~2 s) while its rasterizer and PNG/font crates, which UI edits never touch, are optimized (a
+# 1080p scene renders in ~0.2 s instead of ~1.6 s).
+[profile.dev.package.ui-raster]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.ab_glyph_rasterizer]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
 
 [profile.fast]
 inherits = "release"
