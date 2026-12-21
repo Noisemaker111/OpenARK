@@ -1,15 +1,20 @@
 //! Tap-or-hold timing for one trigger key, and slice picking from the wheel's virtual cursor.
 //! Pure (no game memory), so both rules are unit-tested.
 
-/// Holding a trigger this long opens its wheel; a shorter press is a tap (ping / reload).
+/// Holding R this long opens the ammo wheel; a shorter press is a tap (reload).
 pub const HOLD_OPEN_MS: u64 = 200;
+/// Holding the ping key (middle mouse) this long opens the command wheel; a shorter press is a
+/// click (quick waypoint). Jon's own clicks run up to ~250 ms (his log: the wheel opened 15-46 ms
+/// past a 200 ms threshold and closed untouched), so 350 ms leaves a full 100 ms of margin and
+/// still opens before a deliberate hold feels slow.
+pub const MIDDLE_HOLD_OPEN_MS: u64 = 350;
 
 /// What a trigger press turned into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HoldEvent {
-    /// Released before [`HOLD_OPEN_MS`]: do the key's normal job.
+    /// Released before the timer's threshold: do the key's normal job.
     Tap,
-    /// Held past [`HOLD_OPEN_MS`]: open the wheel now.
+    /// Held past the timer's threshold: open the wheel now.
     Open,
     /// Released while its wheel was open: confirm the hovered slice.
     Release,
@@ -17,13 +22,25 @@ pub enum HoldEvent {
 
 /// Press timing for one trigger. `poll` runs every frame with the live key state; `release`
 /// runs on the key-up message when one exists (the poll sees releases too).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HoldTimer {
     down_at_ms: Option<u64>,
     opened: bool,
+    open_ms: u64,
+}
+
+impl Default for HoldTimer {
+    fn default() -> Self {
+        Self::new(HOLD_OPEN_MS)
+    }
 }
 
 impl HoldTimer {
+    /// A timer that opens after `open_ms` of holding.
+    pub const fn new(open_ms: u64) -> Self {
+        Self { down_at_ms: None, opened: false, open_ms }
+    }
+
     pub fn is_down(&self) -> bool {
         self.down_at_ms.is_some()
     }
@@ -47,14 +64,16 @@ impl HoldTimer {
         Some(if was_open { HoldEvent::Release } else { HoldEvent::Tap })
     }
 
-    /// Every frame: opens once the hold passes [`HOLD_OPEN_MS`] (only while `may_open`; a long
-    /// press that could not open stays a tap), or reports the release when the key is up.
+    /// Every frame: opens once the hold passes the threshold (only while `may_open`; a long press
+    /// that could not open stays a tap), or reports the release when the key is up. A release
+    /// that lands between two frames reads as a tap even past the threshold: the wheel never
+    /// showed, so the player got a click.
     pub fn poll(&mut self, now_ms: u64, still_down: bool, may_open: bool) -> Option<HoldEvent> {
         let t0 = self.down_at_ms?;
         if !still_down {
             return self.release();
         }
-        if may_open && !self.opened && now_ms.saturating_sub(t0) >= HOLD_OPEN_MS {
+        if may_open && !self.opened && now_ms.saturating_sub(t0) >= self.open_ms {
             self.opened = true;
             return Some(HoldEvent::Open);
         }
@@ -63,7 +82,7 @@ impl HoldTimer {
 
     /// The wheel closed some other way (click, Esc, focus loss): stay quiet until the next press.
     pub fn cancel(&mut self) {
-        *self = Self::default();
+        *self = Self::new(self.open_ms);
     }
 
     /// The wheel closed but the key is still held: its release must not count as a tap.

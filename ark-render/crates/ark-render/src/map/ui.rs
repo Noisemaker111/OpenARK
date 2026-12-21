@@ -627,8 +627,8 @@ impl MapUiState {
             || (self.quick_wp_id.is_some() && self.text_focus == TextFocus::QuickWaypointName)
     }
 
-    /// Creates a draft shared waypoint at `world` and focuses the inline quick-name box (double
-    /// middle-click in world). Pressing Enter saves & broadcasts; Esc cancels and removes the draft.
+    /// Creates a draft shared waypoint at `world` and focuses the inline quick-name box (a
+    /// middle click in world). Pressing Enter saves & broadcasts; Esc cancels and removes the draft.
     pub fn open_quick_waypoint(
         &mut self,
         world: [f32; 3],

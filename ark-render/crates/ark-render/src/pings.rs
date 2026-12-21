@@ -1101,17 +1101,35 @@ struct State {
     /// CustomDepth on, so we cleanly restore `SetRenderCustomDepth(false)` on expiry/replace/hot-swap.
     outlined_meshes: Vec<[i32; 2]>,
     key_down: bool,
-    last_press_at: Option<Instant>,
     queued_map_pings: Vec<[f32; 3]>,
 }
 
-const DOUBLE_MIDDLE_CLICK_WP_MS: u128 = 360;
+/// What the ping key asked for this tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyAction {
+    /// A quick click: drop a quick shared waypoint at the crosshair (falls back to a ping).
+    Waypoint,
+    /// The wheel's Ping slice.
+    Ping,
+}
+
+/// One click is one waypoint (no double-click window); the wheel's Ping slice is the ping.
+fn key_action(click: bool, ping_order: bool, enabled: bool) -> Option<KeyAction> {
+    if !enabled {
+        None
+    } else if ping_order {
+        Some(KeyAction::Ping)
+    } else if click {
+        Some(KeyAction::Waypoint)
+    } else {
+        None
+    }
+}
 
 static STATE: Mutex<State> = Mutex::new(State {
     pings: Vec::new(),
     outlined_meshes: Vec::new(),
     key_down: false,
-    last_press_at: None,
     queued_map_pings: Vec::new(),
 });
 static BENCH_TRIGGER: AtomicBool = AtomicBool::new(false);
@@ -2523,28 +2541,14 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         send(&encode_send_cmd(pos, &cfg.color_hex, cfg.duration_s));
     }
 
-    // With the wheel on it owns the key: a tap pings on release, a hold opens the wheel, and its
-    // Ping slice asks for one ping that never counts toward a double click.
+    // With the wheel on it owns the key: a quick click comes on release, a hold opens the wheel,
+    // and its Ping slice asks for one ping. With it off, a click comes on the press.
     let down = !crate::wheel::owns_ping_key() && cfg.enabled && cfg.key_vk > 0 && is_key_down(cfg.key_vk);
-    let (wheel_tap, wheel_ping) = (crate::wheel::take_ping_tap(), crate::wheel::take_ping_order());
-    let (pressed, is_double_click) = {
+    let (wheel_click, wheel_ping) = (crate::wheel::take_middle_click(), crate::wheel::take_ping_order());
+    let action = {
         let mut st = STATE.lock().unwrap();
         let was = std::mem::replace(&mut st.key_down, down);
-        let p = (down && !was) || (wheel_tap && cfg.enabled);
-        let mut dbl = false;
-        if p {
-            let now = Instant::now();
-            if st
-                .last_press_at
-                .is_some_and(|prev| now.duration_since(prev).as_millis() <= DOUBLE_MIDDLE_CLICK_WP_MS)
-            {
-                dbl = true;
-                st.last_press_at = None;
-            } else {
-                st.last_press_at = Some(now);
-            }
-        }
-        (p || (wheel_ping && cfg.enabled), dbl)
+        key_action((down && !was) || wheel_click, wheel_ping, cfg.enabled)
     };
 
     if let Ok(mut sent) = BENCH_SENT_AT.try_lock() {
@@ -2567,7 +2571,7 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
     }
 
     let bench_req = BENCH_TRIGGER.swap(false, Relaxed);
-    if !pressed && !bench_req {
+    if action.is_none() && !bench_req {
         return;
     }
     if !bench_req && !ark_has_focus() {
@@ -2584,21 +2588,23 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
     }
 
     let (hit, creature) = unsafe { trace_crosshair(f, pc) };
-    if is_double_click && !bench_req {
+    if action == Some(KeyAction::Waypoint) && !bench_req {
         let fallback = player_location(pc);
         let wp_pos_and_name = if let Some(c) = &creature {
             Some((c.center, format!("{} Lv{}", c.display, c.level)))
         } else {
             resolve_ping_position(hit, fallback).map(|(pos, _)| (pos, String::new()))
         };
-        if let Some((pos, def_name)) = wp_pos_and_name {
+        if let Some((pos, def_name)) = wp_pos_and_name
+            && crate::map::open_quick_waypoint_at(pos, &def_name)
+        {
             crate::log(&format!(
-                "pings: double middle-click -> opening quick shared waypoint at {:.0} {:.0} {:.0}",
+                "pings: middle click -> quick shared waypoint at {:.0} {:.0} {:.0}",
                 pos[0], pos[1], pos[2]
             ));
-            crate::map::open_quick_waypoint_at(pos, &def_name);
             return;
         }
+        // No spot to pin or the custom map UI is off: the click still pings.
     }
     if let Some(c) = creature {
         crate::log(&format!(
@@ -2671,7 +2677,6 @@ pub fn forget() {
         st.pings.clear();
         st.queued_map_pings.clear();
         st.key_down = false;
-        st.last_press_at = None;
         std::mem::take(&mut st.outlined_meshes)
     } else {
         Vec::new()
