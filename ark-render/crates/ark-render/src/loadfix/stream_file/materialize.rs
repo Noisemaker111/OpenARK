@@ -167,7 +167,7 @@ fn worker(shared: Arc<(Mutex<Queue>, Condvar)>) {
             q.pending.pop_front()
         };
         let Some(norm) = next else { continue };
-        let Some(client) = super::client() else { continue };
+        let Some(client) = super::client_wait() else { continue };
         if free_bytes(root_lower()).is_some_and(|b| b < MIN_FREE_BYTES) {
             if !LOW_DISK_LOGGED.swap(true, Relaxed) {
                 crate::log(&format!(
