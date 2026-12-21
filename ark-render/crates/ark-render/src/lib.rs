@@ -51,6 +51,7 @@ mod mod_disable;
 mod mod_panel;
 mod modsync;
 pub mod opt_registry;
+mod phone;
 mod pings;
 mod quietwindow;
 pub(crate) use diag::report;
