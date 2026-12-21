@@ -382,8 +382,11 @@ async function provision(): Promise<number> {
     if (git(["cat-file", "-e", `origin/main:${SPEC_FILE}`]).code !== 0) continue; // the gate has not landed yet
     const main = git(["rev-parse", "origin/main"]).out.trim();
     const t1 = Date.now();
-    const warm = runInSeat(r, "client-warm.sh", warmSlotsScript(spec, main), 30 * 60_000);
-    console.log(`  door slots warmed at ${main.slice(0, 10)} in ${((Date.now() - t1) / 1000).toFixed(1)} s:\n${warm.out.trim().split("\n").filter((l) => l.startsWith("warm")).map((l) => `    ${l}`).join("\n")}`);
+    const warm = runInSeat(r, "client-warm.sh", warmSlotsScript(spec, main, httpsUrl(git(["remote", "get-url", "origin"]).out)), 30 * 60_000);
+    const lines = warm.out.trim().split("\n").filter((l) => l.startsWith("warm"));
+    console.log(`  door slots warmed at ${main.slice(0, 10)} in ${((Date.now() - t1) / 1000).toFixed(1)} s:\n${lines.map((l) => `    ${l}`).join("\n")}`);
+    // A slot left cold costs the next door that takes it a cold compile (~60 s), so a slot that was not warmed is a failure.
+    if (lines.some((l) => /could not|FAILED|no door clone/.test(l))) failed++;
     const t0 = Date.now();
     const c = compileOn(r, main);
     console.log(c.ok ? `  origin/main ${main.slice(0, 10)} compiled in ${((Date.now() - t0) / 1000).toFixed(1)} s` : `  compile of origin/main failed${c.env ? " (runner)" : ""}:\n${c.out.trim().split("\n").slice(-20).join("\n")}`);
@@ -405,15 +408,18 @@ export const DOOR_SLOTS = ["1", "2", "3", "4", "after"];
  * from before the history rewrite whose build.rs wanted the PDB at its Windows path, failed in 1 s, and the next door
  * to take it paid 40 s of cold compile, 62.4 s in all), and slots no door had made yet were never warmed at all.
  */
-export function warmSlotsScript(spec: Spec, sha: string): string {
+export function warmSlotsScript(spec: Spec, sha: string, url: string): string {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`warm needs a full commit sha, got ${sha}`);
+  if (!/^https:\/\/[\w./-]+$/.test(url)) throw new Error(`warm needs the repo's https URL, got ${url}`);
   // door.json's {cache}/target-win: ~/door/.cache/<repo>/<slot>/target-win on the runner.
   const cmds = checkCommands(spec, '$HOME/door/.cache/OpenARK/$n/target-win');
   const env = `ARK_PDB_SHA256=${spec.pdbSha256} COMPUTE_INPUTS="$HOME/.cache/compute-pool/inputs-v1"`;
   return [
     `clone="$HOME/door/OpenARK"; slots="$HOME/door/OpenARK.slots"; sha=${sha}`,
     `[ -d "$clone" ] || { echo "warm: no door clone of OpenARK on this runner (door seed it first)"; exit 0; }`,
-    `git -C "$clone" cat-file -e "$sha^{commit}" 2>/dev/null || git -C "$clone" fetch -q origin main`,
+    // Door's clone has no origin remote (door seed fetches the URL into refs/door/trunk), so fetch the URL the same way.
+    `git -C "$clone" cat-file -e "$sha^{commit}" 2>/dev/null || GIT_TERMINAL_PROMPT=0 git -C "$clone" fetch -q --no-tags '${url}' '+refs/heads/main:refs/door/trunk'`,
+    `git -C "$clone" cat-file -e "$sha^{commit}" 2>/dev/null || { echo "warm: could not fetch $sha into the door clone"; exit 0; }`,
     `mkdir -p "$slots"`,
     `for n in ${DOOR_SLOTS.join(" ")}; do`,
     `  d="$slots/$n"; lock="$slots/$n.lock"`,

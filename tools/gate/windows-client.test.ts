@@ -152,7 +152,7 @@ function bashExe(): string {
 }
 
 describe("provision warms every door slot at origin/main, under door's slot locks", () => {
-  test("a stale slot moves to main, missing slots are made, a held slot is skipped, a dead lock is taken", () => {
+  test("a stale slot moves to main, missing slots are made, a held slot is skipped, a dead lock is taken, main is fetched from the URL", () => {
     // Dec 21: slot 2 held a pre-rewrite commit; warming "whatever it held" failed in 1 s, the slot stayed cold and the
     // next door to take it paid a 40 s cold compile (62.4 s door). Slots 3 and 4 were never warmed at all.
     const home = mkdtempSync(path.join(tmpdir(), "wcc-warm-")).replace(/\\/g, "/");
@@ -163,6 +163,9 @@ describe("provision warms every door slot at origin/main, under door's slot lock
       'c="$HOME/door/OpenARK"; mkdir -p "$c/ark-render" && cd "$c" && git init -q -b main && git config user.email t@t && git config user.name t',
       'echo a > ark-render/Cargo.toml && git add -A && git commit -qm A && git rev-parse HEAD > "$HOME/A"',
       'echo b > ark-render/Cargo.toml && git commit -qam B && git rev-parse HEAD > "$HOME/B"',
+      // Door's clone: no origin remote and no B yet (door seed fetched an older trunk); the warm fetches B from the URL.
+      'mkdir -p "$HOME/src" && mv "$c/.git" "$HOME/src/.git" && git -C "$HOME/src" checkout -q -f main',
+      'git init -q "$c" && git -C "$c" fetch -q "$HOME/src" "$(cat "$HOME/A")" && git -C "$c" update-ref refs/door/trunk FETCH_HEAD && rm -rf "$c/ark-render"',
       'git worktree add -q --detach "$HOME/door/OpenARK.slots/2" "$(cat "$HOME/A")" && touch "$HOME/door/OpenARK.slots/2/junk"',
       'mkdir -p "$HOME/door/OpenARK.slots/after.lock" && echo 999999 > "$HOME/door/OpenARK.slots/after.lock/pid"',
     ].join("\n");
@@ -171,7 +174,8 @@ describe("provision warms every door slot at origin/main, under door's slot lock
     const s0 = run(setup);
     expect(s0.status, s0.stderr).toBe(0);
     const B = readFileSync(`${home}/B`, "utf8").trim();
-    writeFileSync(`${home}/warm.sh`, warmSlotsScript(spec, B));
+    // A plain path stands in for the https URL (the script only fetches it); the URL check is tested below.
+    writeFileSync(`${home}/warm.sh`, warmSlotsScript(spec, B, "https://github.com/o/r.git").replace("https://github.com/o/r.git", `${home}/src`));
     // Slot 3 is held by a live process, the way a running door holds it.
     const r = run(
       `export PATH="${stub}:$PATH"; mkdir "$HOME/door/OpenARK.slots/3.lock"; sleep 60 & echo $! > "$HOME/door/OpenARK.slots/3.lock/pid"; bash "$HOME/warm.sh"; s=$?; kill $!; exit $s`,
@@ -191,6 +195,7 @@ describe("provision warms every door slot at origin/main, under door's slot lock
     expect(log.some((l) => l.startsWith("3 "))).toBe(false);
     expect(existsSync(`${home}/door/OpenARK.slots/2/junk`)).toBe(false);
     for (const n of DOOR_SLOTS.filter((x) => x !== "3")) expect(existsSync(`${home}/door/OpenARK.slots/${n}.lock`)).toBe(false);
-    expect(() => warmSlotsScript(spec, "main")).toThrow();
+    expect(() => warmSlotsScript(spec, "main", "https://github.com/o/r.git")).toThrow();
+    expect(() => warmSlotsScript(spec, B, "git@github.com:o/r.git")).toThrow();
   });
 });
