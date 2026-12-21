@@ -210,8 +210,9 @@ fn chunk_metrics_json(m: &OriginClientMetrics) -> String {
     )
 }
 
-pub(super) fn log_milestone(tag: &str, map: &str) {
-    let Some(c) = client() else { return };
+/// Logs one milestone; false (nothing logged) while a hot-swap's background connect runs.
+pub(super) fn log_milestone(tag: &str, map: &str) -> bool {
+    let Some(c) = client() else { return false };
     let m = c.metrics();
     let fs_bytes = c.measure_disk_bytes_on_fs();
     crate::log(&format!(
@@ -264,6 +265,7 @@ pub(super) fn log_milestone(tag: &str, map: &str) {
     let mut extra = format_metrics_json(tag, map, &m, fs_bytes);
     append_workshop_json(&mut extra, &ws);
     crate::diag::event("stream_stats", &format!("stream milestone {tag}"), &extra);
+    true
 }
 
 fn log_workshop_line(tag: &str, map: &str, ws: &ark_stream::workshop_origin::WorkshopOverlayStats) {
@@ -362,13 +364,13 @@ pub fn on_game_context(map: &str, loading: bool, has_pawn: bool) {
         }
     }
     if !loading && map.eq_ignore_ascii_case("MainMenu") {
-        if !LOGGED_MENU.swap(true, Ordering::AcqRel) {
-            log_milestone("main_menu", map);
+        if !LOGGED_MENU.load(Ordering::Acquire) && log_milestone("main_menu", map) {
+            LOGGED_MENU.store(true, Ordering::Release);
         }
     }
     if !loading && has_pawn && !map.is_empty() && !map.eq_ignore_ascii_case("MainMenu") {
-        if !LOGGED_SPAWN.swap(true, Ordering::AcqRel) {
-            log_milestone("world_spawn", map);
+        if !LOGGED_SPAWN.load(Ordering::Acquire) && log_milestone("world_spawn", map) {
+            LOGGED_SPAWN.store(true, Ordering::Release);
         }
     }
 }
