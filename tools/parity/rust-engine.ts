@@ -14,6 +14,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { refuseLiveHost } from "../../ark-render/tools/lib/env.ts";
 import { offboxHost, shQuote, SSH_OPTS, withCargoPath } from "../../ark-render/tools/lib/ssh.ts";
 import {
   BOX_TRIPLE,
@@ -337,12 +338,13 @@ export function rustComputeArgs(script: string, outRel: string, need = RUST_COMP
   return ["--need", need, "--out", `${outRel}/**`, "bash", "-c", `echo ${b64} | base64 -d | bash`];
 }
 
-/** Runs SSH directly to `host` using repo-standard `SSH_OPTS` (never touches the game host unless `host === "ark"`). */
+/** Runs SSH directly to `host` using repo-standard `SSH_OPTS`; the live game host is refused. */
 export async function sshToHost(
   host: string,
   cmd: string,
   o: { input?: string | Buffer; onLine?: (l: string) => void } = {},
 ): Promise<string> {
+  refuseLiveHost(host, "parity work");
   let partial = "";
   const emit = o.onLine
     ? (chunk: Buffer) => {

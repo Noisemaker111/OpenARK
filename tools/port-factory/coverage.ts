@@ -15,7 +15,7 @@ import { flagValue } from "../openark-shared.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isLiveGameHost } from "../../ark-render/tools/lib/env.ts";
+import { isLiveGameHost, isLiveHost } from "../../ark-render/tools/lib/env.ts";
 import { offboxHost, SSH_OPTS, sshCommandArgs } from "../../ark-render/tools/lib/ssh.ts";
 import { parseCoverage, parseFuncList, type CoverageHeader } from "../../ark-render/tools/vps/coverage.ts";
 import { COMPUTE_NEED, computeCommand, offBoxBuildScript } from "../../ark-render/tools/vps/offbox.ts";
@@ -165,14 +165,14 @@ export function categorizeModule(id: string): "ark_game" | "engine_server" | "re
 }
 
 /** Reject the live game host (and local hosts) so coverage runs never spawn testmaps on it. */
-export function assertSafeCoverageHost(host: string): void {
+export function assertSafeCoverageHost(host: string, resolve?: (h: string) => string): void {
   const normalized = host.trim().toLowerCase();
   if (!normalized) {
     throw new Error("coverage run requires --host <offbox-ssh-host> (the live game host is forbidden)");
   }
   const hostPart = normalized.includes("@") ? normalized.split("@").pop()! : normalized;
   const bare = hostPart.split(":")[0]!;
-  if ((FORBIDDEN_COVERAGE_HOSTS as readonly string[]).includes(bare) || isLiveGameHost(bare)) {
+  if ((FORBIDDEN_COVERAGE_HOSTS as readonly string[]).includes(bare) || isLiveHost(bare, resolve) || (!resolve && isLiveGameHost(bare))) {
     throw new Error(`refused to spawn coverage testmap on forbidden host "${host}" (the live game host is off-limits; use an off-box host with /srv/ark/server)`);
   }
 }

@@ -143,7 +143,7 @@ describe("off-box spillover decisions", () => {
   // `openark parity run` (default off-box host or explicit --host) never builds on the game host.
   test("default and explicit parity hosts propagate into the build env (ARK_SSH_HOST)", () => {
     expect(defaultParityHost({})).toBe(DEFAULT_PARITY_OFFBOX_HOSTS);
-    expect(defaultParityHost({ ARK_PARITY_OVERFLOW_HOSTS: "" })).toBe(SSH_HOST);
+    expect(() => defaultParityHost({ ARK_PARITY_OVERFLOW_HOSTS: "" })).toThrow(/never used/); // never the game host (live-host.test.ts)
     expect(resolveParityHost(undefined, {})).toBe(DEFAULT_PARITY_OFFBOX_HOSTS);
     expect(resolveParityHost("  ", {})).toBe(DEFAULT_PARITY_OFFBOX_HOSTS);
     expect(resolveParityHost("other-box", {})).toBe("other-box");

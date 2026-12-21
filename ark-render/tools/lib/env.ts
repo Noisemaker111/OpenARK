@@ -82,6 +82,42 @@ export function sshHostname(host: string): string {
 /** Public names of the live game host. */
 export const GAME_HOST_NAMES: readonly string[] = [GAME_HOSTNAME, "gameservers.noisemakerjon.com"];
 
+/**
+ * The live game host's ssh aliases. Fixed names, never `ARK_SSH_HOST`: a parity run's build child sets that to its own
+ * test host, and the live host must stay the live host there too.
+ */
+export const LIVE_HOST_ALIASES: readonly string[] = ["ark", "vps"];
+
+const hostnameCache = new Map<string, string>();
+/** `sshHostname`, once per name per process: one live-host check asks for five names. */
+export function cachedSshHostname(host: string): string {
+  let hit = hostnameCache.get(host);
+  if (hit === undefined) hostnameCache.set(host, (hit = sshHostname(host)));
+  return hit;
+}
+
+/**
+ * True when `host` (`[user@]name[:port]`) is the live game host, which runs Jon's live maps: one of its aliases or public
+ * names, or any alias or address that resolves where one of them does. No test work or cleanup goes there: parity,
+ * coverage and in-game probes refuse it (`refuseLiveHost`). `resolve` is `ssh -G`'s hostname (injected by tests).
+ */
+export function isLiveHost(host: string, resolve: (h: string) => string = cachedSshHostname): boolean {
+  const bare = (host.includes("@") ? host.slice(host.lastIndexOf("@") + 1) : host).split(":")[0]!.trim().toLowerCase();
+  if (!bare) return false;
+  const names = [...LIVE_HOST_ALIASES, ...GAME_HOST_NAMES];
+  if (names.includes(bare)) return true;
+  const at = resolve(bare).toLowerCase();
+  return names.some((n) => resolve(n).toLowerCase() === at);
+}
+
+/** `host`, or a throw when it is the live game host: `what` names the work refused ("a parity run"). */
+export function refuseLiveHost(host: string, what: string, resolve: (h: string) => string = cachedSshHostname): string {
+  if (isLiveHost(host, resolve)) {
+    throw new Error(`refusing ${what} on ${host}: it is the live game host (${resolve(host)}), which runs the live maps; test work never goes there. Use the off-box test host (~/.openark/hosts.json offbox / ingame)`);
+  }
+  return host;
+}
+
 /** True when `host` (`[user@]name[:port]`) is the live game host: one of its public names, or any ssh alias or address that resolves to it. */
 export function isLiveGameHost(host: string): boolean {
   const bare = (host.includes("@") ? host.slice(host.lastIndexOf("@") + 1) : host).split(":")[0]!.trim().toLowerCase();

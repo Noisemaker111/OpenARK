@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { cachedSshHostname, isLiveHost } from "../../ark-render/tools/lib/env.ts";
 import { type Lane, LANES, lanePaths, under } from "../ship-inputs.ts";
 
 export const PROBES_FILE = "tools/ingame/probes.json";
@@ -295,11 +296,10 @@ export function testHost(env = process.env, file = join(homedir(), ".openark", "
   throw new Error(`no in-game test host: set "ingame" (or "offbox") in ${file}`);
 }
 
-/** The test host, refused when it is (or resolves to) the live game host. */
-export function safeTestHost(): string {
-  const host = testHost();
-  const live = liveHosts();
-  if (live.includes(host) || live.includes(resolveHost(host))) throw new Error(`refusing in-game test host ${host}: it is the live game host (${resolveHost(host)})`);
+/** The test host, refused when it is (or resolves to) the live game host: its aliases, public names or address. */
+export function safeTestHost(env = process.env, file = join(homedir(), ".openark", "hosts.json"), resolveH: (h: string) => string = cachedSshHostname): string {
+  const host = testHost(env, file);
+  if (isLiveHost(host, resolveH)) throw new Error(`refusing in-game test host ${host}: it is the live game host (${resolveH(host)})`);
   return host;
 }
 

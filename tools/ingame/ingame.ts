@@ -21,6 +21,8 @@
 import { spawn } from "node:child_process";
 import { cpSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { isLiveHost } from "../../ark-render/tools/lib/env.ts";
+import { offboxHost } from "../../ark-render/tools/lib/ssh.ts";
 import { ingameVerdict, waiting } from "../train.ts";
 import { LANES, lanePaths } from "../ship-inputs.ts";
 import {
@@ -124,17 +126,24 @@ function cmdShow(args: string[]): number {
   return found ? 0 : 1;
 }
 
+/** Every test target, in-game and parity/coverage (offbox), off the live game host: exit 1 when one is on it or unset. */
 function cmdHost(): number {
-  const host = testHost();
-  console.log(`test host: ${host} (${resolveHost(host)}); live game host refused: ${liveHosts().join(", ")}`);
+  let code = 0;
   try {
+    const host = testHost();
+    console.log(`test host: ${host} (${resolveHost(host)}); live game host refused: ${liveHosts().join(", ")}`);
     safeTestHost();
     console.log("ok: the probes run there");
-    return 0;
   } catch (e) {
     console.log(String((e as Error).message));
-    return 1;
+    code = 1;
   }
+  const offbox = offboxHost();
+  if (isLiveHost(offbox)) {
+    console.log(`refusing parity and coverage host ${offbox}: it is the live game host (${resolveHost(offbox)})`);
+    code = 1;
+  } else console.log(`parity and coverage host: ${offbox} (${resolveHost(offbox)}): not the live game host`);
+  return code;
 }
 
 // ---------- run ----------

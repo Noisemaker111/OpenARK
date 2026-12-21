@@ -23,6 +23,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pidAlive } from "../lock.ts";
+import { refuseLiveHost } from "../../ark-render/tools/lib/env.ts";
 import { SSH_HOST } from "../../ark-render/tools/lib/ssh.ts";
 import { buildServerLibs, type ServerBuild } from "../../ark-render/tools/vps/live.ts";
 import { arkfixBits, cases, findCase, hex, ROOT, STOCK_TICK, type Side } from "./cases.ts";
@@ -319,6 +320,8 @@ async function buildLibsOnHost(libs: string | undefined, host: string, say: (s: 
  *  `buildLibsChildSpec`) and the single-flight lock/cache are per-host so two hosts never share artifacts. */
 async function buildServerLibsSafe(libs: string | undefined, say: (s: string) => void, host?: string): Promise<ServerBuild> {
   const targetHost = host?.trim() || undefined;
+  // In the _build-libs child SSH_HOST is the parity host; in this process it would be the live game host.
+  refuseLiveHost(targetHost ?? SSH_HOST, "a parity build");
   if (targetHost && targetHost !== SSH_HOST) return buildLibsOnHost(libs, targetHost, say);
   if (libs) return buildServerLibs(libs);
   mkdirSync(OUT, { recursive: true });
@@ -395,7 +398,7 @@ interface LaunchOpts { libs?: string; host?: string; rustBin?: string; reportOut
 /** Builds this checkout's server artifacts, selects the parity host, and launches immediately. */
 async function buildAndLaunch(plan: ParityRunPlan, opts: LaunchOpts, say: (s: string) => void): Promise<string> {
   if (hasRustSide(plan)) {
-    const targetHost = opts.host || plan.rust!.host || DEFAULT_RUST_PARITY_HOST;
+    const targetHost = refuseLiveHost(opts.host || plan.rust!.host || DEFAULT_RUST_PARITY_HOST, "a Rust parity run");
     plan.rust!.host = targetHost;
     // 1. Build release `games/evolved/ark-server` strictly on Linux cloud compute (or use `--rust-bin`),
     //    and upload directly to `/srv/ark/parity/runs/<id>/ark-server` on `targetHost` (zero game-host load).

@@ -1,11 +1,12 @@
-// The PC side of a box parity run: bundle box.ts, pick the game host or an off-box overflow host when
-// the game host's RAM/cores are full, copy the driver + plan to the host and start it directly under
+// The PC side of a box parity run: bundle box.ts, pick the off-box test host (never the live game host, which runs
+// the live maps: refuseLiveHost), copy the driver + plan to the host and start it directly under
 // systemd-run (no global flock lease queue). The run lives on the host, so closing this process
 // never stops or orphans one.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { resolve } from "node:path";
+import { cachedSshHostname, isLiveHost, refuseLiveHost } from "../../ark-render/tools/lib/env.ts";
 import { offboxHost, shQuote, SSH_HOST, SSH_OPTS, sshRun, withCargoPath } from "../../ark-render/tools/lib/ssh.ts";
 import { ROOT } from "./cases.ts";
 import { type ParityRecord, writeRecord } from "./ledger.ts";
@@ -43,9 +44,15 @@ export function runHost(id: string): string | undefined {
   return readFileSync(f, "utf8").trim() || undefined;
 }
 
-/** Runs bash on `host` (default SSH_HOST via persistent mux; overflow hosts via direct ssh). */
+/** A run's host: the one it launched on, else the off-box parity host (a run with no record ran before records, or on the
+ *  live game host, where nothing is ever looked at or cleaned up now). */
+const hostOfRun = (id?: string) => (id ? runHost(id) : undefined) ?? defaultParityHost();
+
+/** Runs bash on `host` (SSH_HOST via persistent mux; other hosts via direct ssh). The live game host is refused: no
+ *  parity launch, status or cleanup ever reaches the live maps' host. */
 async function ssh(cmd: string, o: { host?: string; input?: string; onLine?: (l: string) => void } = {}): Promise<string> {
-  const target = o.host && o.host !== SSH_HOST ? o.host : undefined;
+  const host = refuseLiveHost(o.host || SSH_HOST, "parity work");
+  const target = host !== SSH_HOST ? host : undefined;
   let partial = "";
   const emit = o.onLine
     ? (chunk: Buffer) => {
@@ -90,23 +97,30 @@ export const owner = (): RunPlan["owner"] => ({ host: hostname(), root: ROOT });
 /** Default dedicated off-box parity/measurement host so live maps on the game host stay cool. */
 export const DEFAULT_PARITY_OFFBOX_HOSTS = offboxHost();
 
-/** Configured off-box SSH hosts (`ARK_PARITY_OVERFLOW_HOSTS=host1,host2`; defaults to `offboxHost()`, set empty to disable). */
-export function overflowHosts(env: Record<string, string | undefined> = process.env): string[] {
+/** Configured off-box SSH hosts (`ARK_PARITY_OVERFLOW_HOSTS=host1,host2`; defaults to `offboxHost()`), the live game
+ *  host and anything resolving to it dropped. */
+export function overflowHosts(env: Record<string, string | undefined> = process.env, resolve: (h: string) => string = cachedSshHostname): string[] {
   const raw = env.ARK_PARITY_OVERFLOW_HOSTS ?? DEFAULT_PARITY_OFFBOX_HOSTS;
   return raw
     .split(",")
     .map((s) => s.trim())
-    .filter((s) => Boolean(s) && s !== SSH_HOST);
+    .filter((s) => Boolean(s) && !isLiveHost(s, resolve));
 }
 
-/** First dedicated off-box parity host (`offboxHost()` by default), or `SSH_HOST` when off-box hosts are disabled. */
-export function defaultParityHost(env: Record<string, string | undefined> = process.env): string {
-  return overflowHosts(env)[0] ?? SSH_HOST;
+export const NO_PARITY_HOST = "no off-box parity host: set \"offbox\" in ~/.openark/hosts.json (or ARK_PARITY_OVERFLOW_HOSTS); the live game host is never used";
+
+/** First dedicated off-box parity host (`offboxHost()` by default). None configured: a throw, never the game host.
+ *  2026-12-21: this returned `SSH_HOST`, so with off-box hosts disabled a parity run landed on the live maps' host. */
+export function defaultParityHost(env: Record<string, string | undefined> = process.env, resolve: (h: string) => string = cachedSshHostname): string {
+  const h = overflowHosts(env, resolve)[0];
+  if (!h) throw new Error(NO_PARITY_HOST);
+  return h;
 }
 
-/** Resolved parity host: explicit `--host` wins, else `defaultParityHost()`; capacity probing/fallback stays in `selectParityHost`. */
-export function resolveParityHost(explicitHost?: string, env: Record<string, string | undefined> = process.env): string {
-  return explicitHost?.trim() || defaultParityHost(env);
+/** Resolved parity host: explicit `--host` (refused when it is the live game host), else `defaultParityHost()`. */
+export function resolveParityHost(explicitHost?: string, env: Record<string, string | undefined> = process.env, resolve: (h: string) => string = cachedSshHostname): string {
+  const h = explicitHost?.trim();
+  return h ? refuseLiveHost(h, "a parity run", resolve) : defaultParityHost(env, resolve);
 }
 
 /** Env for every build/stage subprocess of a parity run: forces `ARK_SSH_HOST` (read by ssh.ts at import) to the parity host,
@@ -147,35 +161,41 @@ export async function probeHostCapacity(host?: string): Promise<HostCapacity> {
   return { host: host ?? SSH_HOST, snap, busy, ramMaps, freeCpus };
 }
 
-/** Picks the best host immediately: dedicated off-box parity hosts (default `offboxHost()`) first
- *  so the live game host (`SSH_HOST`) stays cool; falls back to it only if off-box hosts
- *  are disabled, unreachable, or full. Never queues behind a single-slot lock. */
+/** Picks the off-box parity host: the first with room, else the first that answered, where the run waits for room
+ *  (kernel event wait), queued on the test host. None answered or none configured: a throw. Never the live game host,
+ *  which runs the live maps (2026-12-21: this fell back to it when the off-box hosts were full or unreachable). */
 export async function selectParityHost(
   neededMaps: number,
   explicitHost?: string,
   say?: (s: string) => void,
+  o: { env?: Record<string, string | undefined>; resolve?: (h: string) => string; probe?: (h: string) => Promise<HostCapacity> } = {},
 ): Promise<{ host: string; spilled: boolean; reasons: string[]; cap?: HostCapacity }> {
-  if (explicitHost) return { host: explicitHost, spilled: explicitHost !== SSH_HOST, reasons: [] };
+  const resolveH = o.resolve ?? cachedSshHostname;
+  const probe = o.probe ?? probeHostCapacity;
+  if (explicitHost?.trim()) return { host: refuseLiveHost(explicitHost.trim(), "a parity run", resolveH), spilled: true, reasons: [] };
 
-  const extras = overflowHosts();
+  const extras = overflowHosts(o.env ?? process.env, resolveH);
+  if (!extras.length) throw new Error(NO_PARITY_HOST);
+  let queued: { host: string; cap: HostCapacity; reasons: string[] } | undefined;
   for (const h of extras) {
     try {
-      const cap = await probeHostCapacity(h);
+      const cap = await probe(h);
       if (!needsSpillover(cap, neededMaps).spill) {
         say?.(`using dedicated off-box parity host ${h} (${cap.ramMaps} RAM slots, ${cap.freeCpus} CPUs free; keeping the live game host cool)`);
         return { host: h, spilled: true, reasons: ["prefer dedicated off-box parity host"], cap };
       }
-      say?.(`off-box host ${h} busy (${needsSpillover(cap, neededMaps).reasons.join("; ")})`);
+      const reasons = needsSpillover(cap, neededMaps).reasons;
+      say?.(`off-box host ${h} busy (${reasons.join("; ")})`);
+      queued ??= { host: h, cap, reasons };
     } catch (e) {
       say?.(`off-box host ${h} unreachable: ${e instanceof Error ? e.message.split("\n")[0] : e}`);
     }
   }
-
-  const primary = await probeHostCapacity();
-  const check = needsSpillover(primary, neededMaps);
-  if (!check.spill) return { host: SSH_HOST, spilled: false, reasons: [], cap: primary };
-  say?.(`off-box hosts (${extras.join(", ") || "none"}) unavailable and the game host tight (${check.reasons.join("; ")}); starting on ${SSH_HOST} with kernel event wait`);
-  return { host: SSH_HOST, spilled: false, reasons: check.reasons, cap: primary };
+  if (queued) {
+    say?.(`queueing on ${queued.host}: the run waits there for room (kernel event wait); the live game host is never used`);
+    return { host: queued.host, spilled: true, reasons: queued.reasons, cap: queued.cap };
+  }
+  throw new Error(`no off-box parity host answered (${extras.join(", ")}): refusing to fall back to the live game host; rerun when it is up`);
 }
 
 /** box.ts and what it imports as one file for the host's bun. */
@@ -248,7 +268,7 @@ echo "@@STATUS"; cat ${d}/status.json 2>/dev/null; echo; echo "@@END"`;
 }
 
 /** Prints the run's log as it grows until it ends, then collects it. */
-export async function follow(id: string, print: (l: string) => void = (l) => console.log(`  ${l}`), host = runHost(id)): Promise<CollectResult> {
+export async function follow(id: string, print: (l: string) => void = (l) => console.log(`  ${l}`), host = hostOfRun(id)): Promise<CollectResult> {
   let tail = true;
   await ssh(followScript(id), {
     host,
@@ -272,7 +292,7 @@ export function sections(out: string): Record<string, string> {
 
 /** Copies a finished run's records into tools/parity/records/ (their usual files) and its probe rows
  *  to target/parity/run-<id>-<wave><side>.jsonl. Safe to repeat: a record file that exists is kept. */
-export async function collect(id: string, host = runHost(id)): Promise<CollectResult> {
+export async function collect(id: string, host = hostOfRun(id)): Promise<CollectResult> {
   const d = runDir(id);
   const out = await ssh(
     `cd ${d} 2>/dev/null || { echo "no run ${id} on the host"; exit 3; }
@@ -361,12 +381,12 @@ export function parseStatus(out: string): { cpus: CpuClaim[]; runs: BoxRun[] } {
   return { cpus, runs };
 }
 
-export async function boxStatus(id?: string, host = id ? runHost(id) : undefined) {
+export async function boxStatus(id?: string, host = hostOfRun(id)) {
   return parseStatus(await ssh(statusScript(id), { host }));
 }
 
 /** Stops run `id` (the driver tears its testmaps down), removes any testmap left up, and releases its CPU claims. */
-export async function down(id: string, host = runHost(id)): Promise<string> {
+export async function down(id: string, host = hostOfRun(id)): Promise<string> {
   return ssh(
     `systemctl --user stop ${unitOf(id)} 2>/dev/null || true
 ${downScript(id)}
