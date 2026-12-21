@@ -21,6 +21,7 @@ type TapFn = unsafe extern "C" fn(u32, *const crate::abi::Regs);
 static CHAIN_TAP: AtomicUsize = AtomicUsize::new(0);
 
 /// Forwards one arkfix tap (damage, death, removal witness) to the chained `liblivemods.so`.
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // hook glue: arkfix passes the engine's registers straight through
 pub fn tap(kind: u32, regs: *const crate::abi::Regs) {
     let f = CHAIN_TAP.load(Ordering::Acquire);
     if f != 0 {
@@ -152,8 +153,8 @@ impl LivemodsChain {
                 return Err(format!("{} missing livemods_tick_v2 or livemods_command_v2", path.display()));
             }
             Ok(ChainFns {
-                tick: unsafe { std::mem::transmute(tick) },
-                command: unsafe { std::mem::transmute(cmd) },
+                tick: unsafe { std::mem::transmute::<*mut libc::c_void, unsafe extern "C" fn(*const i8, usize)>(tick) },
+                command: unsafe { std::mem::transmute::<*mut libc::c_void, unsafe extern "C" fn(usize, *const u8) -> bool>(cmd) },
                 deactivate: (!deact.is_null()).then(|| unsafe { std::mem::transmute(deact) }),
                 tap,
             })
@@ -177,6 +178,7 @@ impl LivemodsChain {
         }
     }
 
+    #[allow(clippy::not_unsafe_ptr_arg_deref)] // hook glue: forwards the engine's pointer to the chained library
     pub fn tick(&mut self, dir: *const c_char, game_mode: usize) {
         self.maybe_reload();
         if let Some(fns) = self.fns {
@@ -184,6 +186,7 @@ impl LivemodsChain {
         }
     }
 
+    #[allow(clippy::not_unsafe_ptr_arg_deref)] // hook glue: forwards the engine's pointer to the chained library
     pub fn command(&self, pc: usize, text: *const u8) -> bool {
         self.fns.is_some_and(|fns| unsafe { (fns.command)(pc, text) })
     }
