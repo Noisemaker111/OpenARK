@@ -199,7 +199,16 @@ async function runProbe(p: Probe, sha: string, key: string, host: string, wt: st
   const bench = join(wt, "target", "bench");
   const copied = newFiles(bench, t0);
   for (const f of copied) cpSync(join(bench, f), join(dir, "captures", f), { recursive: true });
-  const captures = ["run.log", ...copied.map((f) => join("captures", f))].map((c) => join(p.id, c).replace(/\\/g, "/"));
+  // A UI dump the payload wrote (`ui-dump <name>`: the frame's DrawLists as JSON) becomes a PNG with ARK's own textures.
+  const pngs: string[] = [];
+  for (const f of copied.filter((f) => /(^|[\\/])ui[\\/][^\\/]+\.json$/.test(f))) {
+    const json = join(dir, "captures", f);
+    const png = json.replace(/\.json$/, ".png");
+    const r = Bun.spawnSync([process.execPath, join(wt, "tools", "openark.ts"), "mod", "ui", "--dump", json, "--out", png], { cwd: wt, stdout: "pipe", stderr: "pipe" });
+    if (r.exitCode === 0 && existsSync(png)) pngs.push(relative(dir, png));
+    else say(`[${p.id}] could not render ${f}: ${r.stderr.toString().trim().split("\n").pop()}`);
+  }
+  const captures = ["run.log", ...copied.map((f) => join("captures", f)), ...pngs].map((c) => join(p.id, c).replace(/\\/g, "/"));
   const texts = [readFileSync(join(dir, "run.log"), "utf8"), ...copied.filter((f) => TEXT.test(f)).map((f) => readFileSync(join(dir, "captures", f), "utf8"))];
   const assertions = assertAll(p.expect, texts, code);
   const ok = assertions.every((a) => a.ok);

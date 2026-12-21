@@ -28,12 +28,20 @@
       ],
       "expect": [
         {
-          "what": "this tree's payload (signed v999.0.0) was staged into the client",
+          "what": "this tree's payload was built and signed as v999.0.0 for the client",
           "re": "payload: .*this checkout's build"
         },
         {
-          "what": "the client reached the world with a pawn",
-          "re": "in_world"
+          "what": "the client ran that payload, not the published one (the loader's own log)",
+          "re": "loader: payload v999000000 active \\(sha256 [0-9a-f]{12}"
+        },
+        {
+          "what": "the client joined the test server and stood in the world in a body",
+          "re": "\\[in_world\\] bench: the game shows TheIsland, joined to a server, in a body"
+        },
+        {
+          "what": "the payload greeted the server's livemods channel",
+          "re": "livemods: told the server 'hello v999000000"
         }
       ],
       "timeoutMin": 60,
@@ -68,7 +76,11 @@
       },
       "expect": [
         {
-          "what": "the client's HUD drew the relayed ping",
+          "what": "the client ran this tree's payload (v999.0.0)",
+          "re": "loader: payload v999000000 active \\(sha256 [0-9a-f]{12}"
+        },
+        {
+          "what": "the client's HUD drew the ping the server relayed",
           "re": "pings: drew '"
         }
       ],

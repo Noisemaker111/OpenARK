@@ -479,8 +479,11 @@ export async function cmdClient(args: string[]) {
   mkdirSync(local, { recursive: true });
   const tar = await sshRun(`cd "$(ls -d ${WINCLIENT}/runs/*/ | tail -1)" && tar -c .`, { capture: true, binary: true });
   if (tar.status === 0) {
-    spawnSync("tar", ["-x", "-C", local], { input: tar.stdout as Buffer });
-    console.log(`[client] results copied to ${relative(REPO, local)}`);
+    // Extract by working directory, never `-C C:\...`: GNU tar (Git's) reads `C:` as a remote host, so every run
+    // from Windows lost the client's logs while saying they were copied (Dec 21).
+    const x = spawnSync("tar", ["-x", "-f", "-"], { cwd: local, input: tar.stdout as Buffer, maxBuffer: 1 << 30 });
+    if (x.status === 0) console.log(`[client] results copied to ${relative(REPO, local)} (${readdirSync(local).join(", ") || "empty"})`);
+    else console.error(`[client] results NOT copied (tar exit ${x.status}): ${String(x.stderr).trim().slice(0, 300)}`);
   }
   process.exit(run.status ?? 1);
 }
