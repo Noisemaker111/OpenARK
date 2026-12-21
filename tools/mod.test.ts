@@ -17,7 +17,8 @@ describe("openark mod", () => {
 
   test("parses the scene filter apart from flag values", () => {
     expect(parseModArgs(["ui", "--out", "shots", "wheel", "--backdrop", "bg.png"])).toMatchObject({ sub: "ui", filter: "wheel", out: "shots", backdrop: "bg.png", crate: "ark-ui" });
-    expect(parseModArgs(["check", "summon", "--crate", "livemods"])).toMatchObject({ sub: "check", filter: "summon", crate: "livemods" });
+    expect(parseModArgs(["check", "summon", "--crate", "livemods"])).toMatchObject({ sub: "check", filter: "summon", crate: "livemods", api: false });
+    expect(parseModArgs(["check", "--api"])).toMatchObject({ sub: "check", filter: "", api: true });
     expect(parseModArgs([]).sub).toBe("help");
     expect(() => parseModArgs(["check", "--crate", "payload"])).toThrow();
   });
