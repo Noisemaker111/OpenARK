@@ -321,7 +321,7 @@ mod all_tests {
 
     #[test]
     fn all_lists_every_variant_once() {
-        let src = include_str!("tex.rs");
+        let src = include_str!("tex.rs").replace("\r\n", "\n"); // a Windows checkout may hold CRLF
         let body = &src[src.find("pub enum ArkUiTex {").unwrap()..];
         let body = &body[..body.find("\n}\n").unwrap()];
         let declared = body.lines().filter(|l| l.starts_with("    ") && l.trim_end().ends_with(',') && l.trim().chars().next().is_some_and(|c| c.is_ascii_uppercase())).count();
