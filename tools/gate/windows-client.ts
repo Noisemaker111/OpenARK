@@ -11,7 +11,10 @@
 //   openark client-compile ensure [<rev>]                 verify, else compile <rev> on a door runner now (it must be on
 //                                                          origin); exit 1 when it fails or no runner could run it
 //   openark client-compile provision                      the pinned ShooterGame.pdb and the Windows target on every runner,
-//                                                          then a compile of origin/main there (warms its cargo cache)
+//                                                          then warm every door slot at origin/main there: the Windows check
+//                                                          above plus the Linux door stages' own compiles (cargo check and
+//                                                          cargo test --no-run per workspace, sccache on, into the slot's
+//                                                          {shared} target), so no slot's first door pays a cold build
 //
 // One cargo target dir per checkout (door's per-slot {cache}, never its {shared}): cargo decides freshness by file mtimes
 // and keys path crates the same in every checkout of the repo, so with one target dir across slots a compile in one slot
@@ -382,7 +385,7 @@ async function provision(): Promise<number> {
     if (git(["cat-file", "-e", `origin/main:${SPEC_FILE}`]).code !== 0) continue; // the gate has not landed yet
     const main = git(["rev-parse", "origin/main"]).out.trim();
     const t1 = Date.now();
-    const warm = runInSeat(r, "client-warm.sh", warmSlotsScript(spec, main, httpsUrl(git(["remote", "get-url", "origin"]).out)), 30 * 60_000);
+    const warm = runInSeat(r, "client-warm.sh", warmSlotsScript(spec, main, httpsUrl(git(["remote", "get-url", "origin"]).out)), 120 * 60_000);
     const lines = warm.out.trim().split("\n").filter((l) => l.startsWith("warm"));
     console.log(`  door slots warmed at ${main.slice(0, 10)} in ${((Date.now() - t1) / 1000).toFixed(1)} s:\n${lines.map((l) => `    ${l}`).join("\n")}`);
     // A slot left cold costs the next door that takes it a cold compile (~60 s), so a slot that was not warmed is a failure.
@@ -401,19 +404,64 @@ async function provision(): Promise<number> {
 export const DOOR_SLOTS = ["1", "2", "3", "4", "after"];
 
 /**
+ * The Linux workspaces door.json's rust stages build (its lint `cargo check` and tests `cargo test --profile fast
+ * --lib`, sccache on): the root workspace, ark-render's, and each games crate's own workspace. `exclude` drops the
+ * crates those stages skip on a Linux runner (door.json `skipCrates`: the Windows-only ark-render/ark-loader/
+ * ark-patcher, and ark-panel from the tests). The installer workspace is Windows-only and stays out (the client
+ * check above covers it). A new workspace joins this list when it gets one.
+ */
+export const LINUX_WARM_WORKSPACES: { ws: string; excludeCheck: string[]; excludeTests: string[] }[] = [
+  { ws: "", excludeCheck: [], excludeTests: [] },
+  { ws: "ark-render", excludeCheck: ["ark-render", "ark-loader"], excludeTests: ["ark-render", "ark-loader", "ark-panel"] },
+  ...[
+    "games/evolved/ark-ai",
+    "games/evolved/ark-bp-thunks",
+    "games/evolved/ark-bpvm",
+    "games/evolved/ark-gameplay",
+    "games/evolved/ark-handover",
+    "games/evolved/ark-mods-runtime",
+    "games/evolved/ark-movement",
+    "games/evolved/ark-native-diag",
+    "games/evolved/ark-physics",
+    "games/evolved/ark-server",
+    "games/evolved/ark-server-net",
+    "games/evolved/ark-world",
+  ].map((ws) => ({ ws, excludeCheck: [], excludeTests: [] })),
+];
+
+/** door.json's per-workspace target dir suffix inside a slot's {shared}: `target` at the root, `target-<ws dashed>` elsewhere. */
+export const linuxWarmTargetSuffix = (ws: string): string => (ws ? `-${ws.replace(/\//g, "-")}` : "");
+
+/**
  * Bash that warms every door slot of this repo on a runner at `sha` (origin/main): cargo keys path crates by their path,
  * so a slot's first client change would otherwise pay a cold check of ark-render (and its build.rs reading the PDB)
  * inside the door's 60 s. Each slot is moved to `sha` first, the way door's takeSlot does it, under the slot's own lock
  * (a slot a live door holds is skipped): warming whatever a slot held left it cold (Dec 21: slot 2 still held a commit
  * from before the history rewrite whose build.rs wanted the PDB at its Windows path, failed in 1 s, and the next door
  * to take it paid 40 s of cold compile, 62.4 s in all), and slots no door had made yet were never warmed at all.
+ *
+ * Each slot is then warmed for the door's Linux stages too, with their own commands (door.json: sccache on, into
+ * the slot's {shared}/target<ws>), because {shared} is per slot: a slot that only ever compiled for Windows still
+ * paid a cold Linux check/test build on its first Rust door (Dec 21: 13 parallel cold `cargo check` entries at
+ * 28–45 s ate the whole 60 s budget before the tests stage started; the same sha warm took 0.3–1.1 s per entry).
  */
 export function warmSlotsScript(spec: Spec, sha: string, url: string): string {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`warm needs a full commit sha, got ${sha}`);
   if (!/^https:\/\/[\w./-]+$/.test(url)) throw new Error(`warm needs the repo's https URL, got ${url}`);
+  for (const w of LINUX_WARM_WORKSPACES) if (!/^[\w/-]*$/.test(w.ws) || w.ws.includes("..")) throw new Error(`warm: bad linux workspace ${w.ws}`);
   // door.json's {cache}/target-win: ~/door/.cache/<repo>/<slot>/target-win on the runner.
   const cmds = checkCommands(spec, '$HOME/door/.cache/OpenARK/$n/target-win');
   const env = `ARK_PDB_SHA256=${spec.pdbSha256} COMPUTE_INPUTS="$HOME/.cache/compute-pool/inputs-v1"`;
+  const excl = (xs: string[]) => xs.map((x) => ` --exclude ${x}`).join("");
+  const linuxCmds = LINUX_WARM_WORKSPACES.flatMap((w) => {
+    const dir = w.ws ? `"$d/${w.ws}"` : '"$d"';
+    const tgt = `"$HOME/door/.cache/OpenARK/$n/shared/target${linuxWarmTargetSuffix(w.ws)}"`;
+    const label = w.ws || ".";
+    return [
+      `  (cd ${dir} && RUSTC_WRAPPER=sccache CARGO_TARGET_DIR=${tgt} cargo check --all-targets${excl(w.excludeCheck)} -q >/dev/null 2>&1) || bad="$bad check:${label}"`,
+      `  (cd ${dir} && RUSTC_WRAPPER=sccache RUST_BACKTRACE=1 CARGO_TARGET_DIR=${tgt} cargo test --profile fast --lib --no-run${excl(w.excludeTests)} -q >/dev/null 2>&1) || bad="$bad test:${label}"`,
+    ];
+  });
   return [
     `clone="$HOME/door/OpenARK"; slots="$HOME/door/OpenARK.slots"; sha=${sha}`,
     `[ -d "$clone" ] || { echo "warm: no door clone of OpenARK on this runner (door seed it first)"; exit 0; }`,
@@ -435,6 +483,7 @@ export function warmSlotsScript(spec: Spec, sha: string, url: string): string {
     `  if [ $ok -ne 0 ]; then echo "warm $n: could not check out $sha"; rm -rf "$lock"; continue; fi`,
     `  cd "$d"; s=$(date +%s); bad=""`,
     ...cmds.map((c) => `  ${env} CARGO_TARGET_DIR="${c.targetDir}" ${c.argv.join(" ")} -q >/dev/null 2>&1 || bad="$bad ${c.ws}"`),
+    ...linuxCmds,
     `  cd /; rm -rf "$lock"`,
     `  if [ -n "$bad" ]; then echo "warm $n: check FAILED at \${sha:0:10} in$bad"; else echo "warm $n: $(( $(date +%s) - s )) s"; fi`,
     "done",

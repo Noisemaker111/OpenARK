@@ -74,11 +74,68 @@
       "run": "CARGO_TARGET_DIR={shared}/target$(git rev-parse --show-prefix | sed 's#/$##; s#/#-#g; s#^.#-&#') cargo test {crates} --profile fast --lib"
     },
     {
-      "name": "bun (root)",
-      "tests": "**/*.test.ts",
+      "name": "bun (root) a-h",
+      "tests": [
+        "tools/*.test.ts",
+        "tools/gate/**/*.test.ts",
+        "tools/kit/**/*.test.ts"
+      ],
       "skip": [
-        "ark-render/**",
-        "**/*.perf.test.ts"
+        "**/*.perf.test.ts",
+        "tools/{i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z}*.test.ts"
+      ],
+      "env": {
+        "TMPDIR": "{tmp}",
+        "TEMP": "{tmp}",
+        "TMP": "{tmp}",
+        "LOCALAPPDATA": "{tmp}/localappdata",
+        "APPDATA": "{tmp}/appdata",
+        "XDG_DATA_HOME": "{tmp}/xdg-data"
+      },
+      "run": "bun test --timeout 30000 {tests}"
+    },
+    {
+      "name": "bun (root) i-o",
+      "tests": "tools/*.test.ts",
+      "skip": [
+        "**/*.perf.test.ts",
+        "tools/{a,b,c,d,e,f,g,h,p,q,r,s,t,u,v,w,x,y,z}*.test.ts"
+      ],
+      "env": {
+        "TMPDIR": "{tmp}",
+        "TEMP": "{tmp}",
+        "TMP": "{tmp}",
+        "LOCALAPPDATA": "{tmp}/localappdata",
+        "APPDATA": "{tmp}/appdata",
+        "XDG_DATA_HOME": "{tmp}/xdg-data"
+      },
+      "run": "bun test --timeout 30000 {tests}"
+    },
+    {
+      "name": "bun (root) p-z",
+      "tests": "tools/*.test.ts",
+      "skip": [
+        "**/*.perf.test.ts",
+        "tools/{a,b,c,d,e,f,g,h,i,j,k,l,m,n,o}*.test.ts"
+      ],
+      "env": {
+        "TMPDIR": "{tmp}",
+        "TEMP": "{tmp}",
+        "TMP": "{tmp}",
+        "LOCALAPPDATA": "{tmp}/localappdata",
+        "APPDATA": "{tmp}/appdata",
+        "XDG_DATA_HOME": "{tmp}/xdg-data"
+      },
+      "run": "bun test --timeout 30000 {tests}"
+    },
+    {
+      "name": "bun (root) suites",
+      "tests": "tools/**/*.test.ts",
+      "skip": [
+        "**/*.perf.test.ts",
+        "tools/gate/**",
+        "tools/kit/**",
+        "tools/*.test.ts"
       ],
       "env": {
         "TMPDIR": "{tmp}",

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   DOOR_SLOTS,
+  LINUX_WARM_WORKSPACES,
   PROOF_LINE,
   type Proof,
   checkCommands,
@@ -159,8 +160,9 @@ describe("provision warms every door slot at origin/main, under door's slot lock
     const stub = `${home}/bin`;
     const setup = [
       "set -e",
-      `mkdir -p "${stub}" && printf '#!/bin/sh\\necho "$(basename "$PWD") $(git rev-parse HEAD) $CARGO_TARGET_DIR" >> "$HOME/cargo.log"\\n' > "${stub}/cargo" && chmod +x "${stub}/cargo"`,
+      `mkdir -p "${stub}" && printf '#!/bin/sh\\necho "$(basename "$PWD") $CARGO_TARGET_DIR $@" >> "$HOME/cargo.log"\\n' > "${stub}/cargo" && chmod +x "${stub}/cargo"`,
       'c="$HOME/door/OpenARK"; mkdir -p "$c/ark-render" && cd "$c" && git init -q -b main && git config user.email t@t && git config user.name t',
+      `for d in ${LINUX_WARM_WORKSPACES.map((w) => w.ws).filter(Boolean).join(" ")}; do mkdir -p "$c/$d" && echo x > "$c/$d/.warmkeep"; done`,
       'echo a > ark-render/Cargo.toml && git add -A && git commit -qm A && git rev-parse HEAD > "$HOME/A"',
       'echo b > ark-render/Cargo.toml && git commit -qam B && git rev-parse HEAD > "$HOME/B"',
       // Door's clone: no origin remote and no B yet (door seed fetched an older trunk); the warm fetches B from the URL.
@@ -187,10 +189,28 @@ describe("provision warms every door slot at origin/main, under door's slot lock
     const log = readFileSync(`${home}/cargo.log`, "utf8").trim().split("\n");
     const ws = new Set(checkCommands(spec, "x").map((c) => c.ws)).size;
     for (const n of ["1", "2", "4", "after"]) {
-      const mine = log.filter((l) => l.startsWith(`${n} `));
-      expect(mine.length).toBe(ws);
-      for (const l of mine) expect(l).toContain(` ${B} `);
-      expect(mine[0]).toMatch(new RegExp(`door/\\.cache/OpenARK/${n}/target-win$`));
+      // Every slot sits at B (the held slot 3 does not: it was never checked out).
+      const head = spawnSync("git", ["-C", `${home}/door/OpenARK.slots/${n}`, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+      expect(head).toBe(B);
+      const mine = log.filter((l) => l.includes(`door/.cache/OpenARK/${n}/`));
+      // The Windows client check, into the slot's {cache}/target-win, once per client workspace.
+      const win = mine.filter((l) => l.includes("--target"));
+      expect(win.length).toBe(ws);
+      expect(win[0]).toMatch(new RegExp(`door/\\.cache/OpenARK/${n}/target-win`));
+      // The Linux door stages' compiles, into the slot's {shared}/target<ws>, once per warm workspace:
+      // {shared} is per slot, so a slot warmed only for Windows still paid a cold Linux build (Dec 21: 13 cold
+      // checks at 28-45 s ate the 60 s budget; warm they are 0.3-1.1 s, sccache on).
+      const checks = mine.filter((l) => /\bcheck --all-targets\b/.test(l) && !l.includes("--target"));
+      const tests = mine.filter((l) => l.includes("test --profile fast --lib --no-run"));
+      expect(checks.length).toBe(LINUX_WARM_WORKSPACES.length);
+      expect(tests.length).toBe(LINUX_WARM_WORKSPACES.length);
+      for (const l of [...checks, ...tests]) expect(l).toContain(`door/.cache/OpenARK/${n}/shared/target`);
+      expect(checks.some((l) => new RegExp(`shared/target $`).test(l) || l.includes("shared/target check"))).toBe(true);
+      expect(checks.some((l) => l.includes("shared/target-games-evolved-ark-server"))).toBe(true);
+      // The Windows-only crates the Linux stages skip stay skipped in the warm (ark-panel from the tests only).
+      expect(checks.some((l) => l.includes("--exclude ark-loader"))).toBe(true);
+      expect(tests.some((l) => l.includes("--exclude ark-panel"))).toBe(true);
+      expect(checks.some((l) => l.includes("--exclude ark-panel"))).toBe(false);
     }
     expect(log.some((l) => l.startsWith("3 "))).toBe(false);
     expect(existsSync(`${home}/door/OpenARK.slots/2/junk`)).toBe(false);
