@@ -446,3 +446,12 @@ const hotfixes = sh(["git", "log", "--format=%H%x00%B%x01", `${gatedOn}..main`])
 }).filter((x): x is string => !!x);
 if (hotfixes.length) say(`HOTFIX landed: ${hotfixes.join("; ")}; ask Jon to ship it (openark train status, then openark train)`);
 else say("players get it at the next train (openark train status shows what waits; Jon says when)");
+
+// Jon's own game and the maps get what landed now, once: `openark reload` batches lands close together, reloads one
+// at a time, shows Jon what changed and records live / used / error per commit (`openark reload status <sha>`).
+// OPENARK_LAND_NO_RELOAD=1 is for tests that land into a scratch repo.
+if (!process.env.OPENARK_LAND_NO_RELOAD && !process.env.OPENARK_LAND_STATE_DIR) {
+  const log = join(logDir, `reload-${run}.log`);
+  const pid = spawnDetached([bun, join(root, "tools", "reload.ts")], root, log);
+  say(`in-game reload queued: openark reload (pid ${pid}, log ${log}); openark reload status <sha> shows live / used / errors`);
+}
