@@ -20,8 +20,11 @@ const DIM: u32 = 0x7F95A3;
 const GOOD: u32 = 0x6EE27A;
 const BAD: u32 = 0xFF7A6B;
 
+/// The canvas takes vertex colors as linear and the engine converts them to sRGB on output, so a hex
+/// color meant for the screen is decoded first (a plain `Color::hex` dark grey shows as light grey).
 fn c(hex: u32, a: f32) -> Color {
-    Color::hex(hex, a)
+    let lin = |v: u32| ((v & 0xFF) as f32 / 255.0).powf(2.2);
+    Color::rgba(lin(hex >> 16), lin(hex >> 8), lin(hex), a)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -114,17 +117,22 @@ pub fn draw_phone(l: &mut DrawList, p: &Phone, opened_ms: u64, now_ms: u64) {
             text(l, sx + 12.0, sy + 44.0, "CALL A TAME", 0.78, c(TEXT, 1.0), TextAlign::Left, TextStyle::HeaderGoBold);
             if let Some(why) = p.blocked(now_ms) {
                 for (i, line) in wrap(&why, 30).iter().enumerate() {
-                    text(l, sx + 12.0, sy + 70.0 + i as f32 * 18.0, line, 0.62, c(BAD, 1.0), TextAlign::Left, TextStyle::UiSemiBold);
+                    text(l, sx + 12.0, sy + 66.0 + i as f32 * 18.0, line, 0.62, c(BAD, 1.0), TextAlign::Left, TextStyle::UiSemiBold);
                 }
             }
-            let list_y = sy + 112.0;
-            let row_h = 38.0;
+            let reason_lines = p.blocked(now_ms).map_or(0, |w| wrap(&w, 30).len());
+            let list_y = sy + 64.0 + reason_lines as f32 * 18.0;
+            let row_h = 40.0;
             if p.contacts.is_empty() {
                 text(l, cx, list_y + 60.0, "No tames on this map", 0.7, c(DIM, 1.0), TextAlign::Center, TextStyle::UiSemiBold);
             }
             let blocked = p.blocked(now_ms).is_some();
             for (row, contact) in p.contacts.iter().enumerate().skip(p.scroll).take(VISIBLE_ROWS) {
                 let ry = list_y + (row - p.scroll) as f32 * row_h;
+                // Rows stop above the key hints (a reason line or two pushes the list down).
+                if ry + row_h > sy + sh - 44.0 {
+                    break;
+                }
                 let selected = row == p.selected;
                 if selected {
                     l.fill_rect(sx + 4.0, ry, sw - 8.0, row_h - 4.0, c(ACCENT, 0.22));
@@ -139,7 +147,7 @@ pub fn draw_phone(l: &mut DrawList, p: &Phone, opened_ms: u64, now_ms: u64) {
                 text(l, sx + 32.0, ry + 26.0, &sub, 0.55, c(DIM, 1.0), TextAlign::Left, TextStyle::UiSemiBold);
             }
             if p.contacts.len() > VISIBLE_ROWS {
-                text(l, cx, list_y + VISIBLE_ROWS as f32 * row_h + 2.0, &format!("{} / {}", p.selected + 1, p.contacts.len()), 0.55, c(DIM, 1.0), TextAlign::Center, TextStyle::UiSemiBold);
+                text(l, cx, sy + sh - 34.0, &format!("{} / {}", p.selected + 1, p.contacts.len()), 0.55, c(DIM, 1.0), TextAlign::Center, TextStyle::UiSemiBold);
             }
             text(l, cx, sy + sh - 16.0, "Up/Down choose   Enter call   Esc hang up", 0.52, c(DIM, 1.0), TextAlign::Center, TextStyle::UiSemiBold);
         }
