@@ -21,7 +21,7 @@
         "ark-patcher"
       ],
       "env": {
-        "CARGO_TARGET_DIR": "{cache}/target",
+        "CARGO_TARGET_DIR": "{shared}/target",
         "RUSTC_WRAPPER": "sccache"
       },
       "run": "cargo check {crates} --all-targets"
@@ -60,7 +60,7 @@
         "ark-patcher"
       ],
       "env": {
-        "CARGO_TARGET_DIR": "{cache}/target",
+        "CARGO_TARGET_DIR": "{shared}/target",
         "RUSTC_WRAPPER": "sccache",
         "RUST_BACKTRACE": "1"
       },
