@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cargoTestArgs, cargoWorkspaces, changedSinceMain, gateOs, linuxCrates, linuxCratesTouched, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
+import { cargoTestArgs, cargoWorkspaces, changedSinceMain, gateOs, linuxCrates, linuxCratesTouched, pcTsTestFiles, pcWorkspaces, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
 import { contentTree, recordPass } from "./gate/pass.ts";
 import { recordBuilds } from "./command-perf.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
@@ -64,8 +64,8 @@ export function repoCheckFindings(out: string): { code: string[]; hygiene: strin
 const TS_TEST_TIMEOUT_MS = 60_000;
 const SUITE_TIMEOUT_MS = 5 * 60_000;
 
-export function tsSuites(root: string, env: Record<string, string>, junitDir: string): Suite[] {
-  return tsTestFiles(root).map((file) => {
+export function tsSuites(root: string, env: Record<string, string>, junitDir: string, files: string[] = tsTestFiles(root)): Suite[] {
+  return files.map((file) => {
     const pkg = packageRoot(root, file);
     const junit = path.join(junitDir, `${file.replace(/[\\/]/g, "_")}.xml`);
     return {
@@ -253,21 +253,50 @@ export function suiteLine(r: SuiteResult): string {
   return clue ? line + "  " + clue[0].slice(0, 240) : line;
 }
 
+/** Lints only this PC can run (ShooterGame.pdb, PC-only tools): the PC part runs them, the Linux part skips them. */
+export const PC_LINTS = ["lint prologues", "lint symbols", "lint wire-pdb", "lint repo-check", "lint portmap (stock tags)"];
+
+/**
+ * On Jon's PC the gate runs through compute (gate/compute.ts), which queues PC work for a PC slot under its Job Object
+ * ceiling and sends the rest to the Linux boxes. Dec 21: six workers' gates started on the PC directly, outside compute,
+ * and each ran 30+ min at 99% CPU. True when this run must hand itself to compute instead of starting any suite here.
+ */
+export function mustRouteThroughCompute(platform: string, env: Record<string, string | undefined>, hasCompute: boolean, argv: string[]): boolean {
+  return platform === "win32" && hasCompute && !env.COMPUTE_JOB_ID && !argv.includes("--list");
+}
+
 if (import.meta.main) {
+  const env0 = process.env;
+  if (mustRouteThroughCompute(process.platform, env0, Boolean(env0.OPENARK_COMPUTE || Bun.which("compute")), process.argv)) {
+    // A direct `bun tools/check.ts` / `bun run check` / `openark check` on the PC: the same gate, routed.
+    console.log("check: on this PC the gate runs through compute (Linux part on a Linux box, PC part queued for a PC slot): bun tools/gate/compute.ts");
+    const code = await Bun.spawn([process.execPath, path.join(cwd, "tools", "gate", "compute.ts"), ...process.argv.slice(2).filter((a) => a === "--json")], { cwd, stdout: "inherit", stderr: "inherit", stdin: "ignore" }).exited;
+    process.exit(code);
+  }
+  const part = process.argv.includes("--part") ? process.argv[process.argv.indexOf("--part") + 1] : "all";
+  if (part !== "all" && part !== "pc") {
+    console.error(`check: --part ${part}: only "pc" (the Linux part is a plain run on a Linux box)`);
+    process.exit(2);
+  }
+  const pcPart = part === "pc";
+  if (pcPart && gateOs() !== "windows") {
+    console.error("check: --part pc runs on the Windows PC only");
+    process.exit(2);
+  }
   for (const dir of missingDeps(cwd)) {
     console.log(`check: ${dir}/node_modules missing (new worktree); bun install --frozen-lockfile`);
     const code = await Bun.spawn([process.execPath, "install", "--frozen-lockfile"], { cwd: path.join(cwd, dir), stdout: "inherit", stderr: "inherit" }).exited;
     if (code !== 0) process.exit(code);
   }
   const os = gateOs();
-  const workspaces = cargoWorkspaces(cwd, os);
+  const workspaces = pcPart ? pcWorkspaces(cwd) : cargoWorkspaces(cwd, os);
   const run = new Date().toISOString().replace(/[:.]/g, "-");
   const { env, dir: sandbox } = sandboxEnv(run);
   const junitDir = path.join(sandbox, "junit");
   mkdirSync(junitDir, { recursive: true });
-  const ts = tsSuites(cwd, env, junitDir);
-  const lints = staticSuites(cwd);
-  if (os === "windows") {
+  const ts = tsSuites(cwd, env, junitDir, pcPart ? pcTsTestFiles(cwd) : tsTestFiles(cwd));
+  const lints = staticSuites(cwd).filter((s) => !pcPart || PC_LINTS.includes(s.name));
+  if (os === "windows" && !pcPart) {
     const linux = linuxCratesTouched(linuxCrates(cwd), changedSinceMain(cwd), cwd).map((c) => c.name);
     if (linux.length) lints.push(linuxSuite(cwd, linux));
     else console.log("skip linux lane (no Linux-only crate, nor the code they share, changed since origin/main)");
@@ -279,7 +308,7 @@ if (import.meta.main) {
     }
     process.exit(0);
   }
-  console.log(`check: ${ts.length} TS test files, ${workspaces.length} Cargo workspaces, ${lints.length} lints on ${os}; test sandbox ${sandbox}`);
+  console.log(`check${pcPart ? " (PC part: what a Linux box cannot run)" : ""}: ${ts.length} TS test files, ${workspaces.filter((w) => !w.skip).length} Cargo workspaces, ${lints.length} lints on ${os}; test sandbox ${sandbox}`);
   const t0 = performance.now();
   // What this run tests; recorded on a pass only if nothing changed on disk meanwhile.
   const treeAtStart = contentTree(cwd);
@@ -310,7 +339,9 @@ if (import.meta.main) {
   if (!failed.length) {
     rmSync(sandbox, { recursive: true, force: true });
     const tree = contentTree(cwd);
-    if (tree && tree === treeAtStart) {
+    // The PC part alone is half a gate: gate/compute.ts records the pass once both parts passed on this tree.
+    if (pcPart) console.log(`[check] PC part passed on tree ${tree?.slice(0, 12) ?? "?"}`);
+    else if (tree && tree === treeAtStart) {
       const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd }).stdout.toString().trim();
       recordPass(cwd, { tree, os, head, at: new Date().toISOString(), wallS: Math.round(wall) });
       console.log(`next: openark ready (commit first; it reuses this pass while the tree stays ${tree.slice(0, 12)})`);

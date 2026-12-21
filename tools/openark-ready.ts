@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { contentTree, passFor } from "./gate/pass.ts";
 import { gateOs } from "./gate/plan.ts";
+import { runGate } from "./gate/compute.ts";
 import { commandError, wantsJson } from "./openark-shared";
 
 export const readyUsage = "openark ready [--no-fetch] [--skip-checks] [--dry-run] [--json]";
@@ -87,7 +88,7 @@ export function planReady(facts: ReadyFacts, args: ReadyArgs): ReadyPlan {
         : "already on top of origin/main (no rebase needed)",
   );
   if (!args.skipChecks) steps.push("openark parity run <case> for each perf default this branch changed with no current record (tools/parity/needs.ts); the record is committed");
-  steps.push(args.skipChecks ? "checks skipped (--skip-checks)" : "bun tools/check.ts (fast offline gate), unless it already passed on this exact tree");
+  steps.push(args.skipChecks ? "checks skipped (--skip-checks)" : "tools/check.ts through compute (gate/compute.ts: Linux part on a Linux box, PC part queued for a PC slot), unless it already passed on this exact tree");
   steps.push("print HEAD SHA");
   return { blockers, needsRebase, steps };
 }
@@ -200,7 +201,7 @@ export async function cmdReady(args: string[], cwd: string = process.cwd()): Pro
       console.log(JSON.stringify({
         ok: plan.blockers.length === 0, dryRun: true, branch: facts.branch, head: facts.head,
         base: facts.base, needsRebase: plan.needsRebase, blockers: plan.blockers, steps: plan.steps,
-        checkCommand: [process.execPath, "tools/check.ts"],
+        checkCommand: [process.execPath, "tools/gate/compute.ts"],
       }, null, 1));
     } else {
       console.log(`ready plan (${root}):`);
@@ -257,25 +258,13 @@ export async function cmdReady(args: string[], cwd: string = process.cwd()): Pro
     checks = "pass";
     if (!json) console.log(`checks: tools/check.ts passed on this exact tree at ${reused.at} (${reused.wallS} s); not run again`);
   } else if (!parsed.skipChecks) {
-    const checkArgv = [process.execPath, path.join(root, "tools", "check.ts")];
-    if (!json) console.log(`$ ${checkArgv.join(" ")}`);
-    // --json keeps stdout machine-only: capture the gate's output, surface its tail on failure.
-    const proc = Bun.spawn(checkArgv, {
-      cwd: root,
-      stdout: json ? "pipe" : "inherit",
-      stderr: json ? "pipe" : "inherit",
-      stdin: json ? "ignore" : "inherit",
-    });
-    const tail = json
-      ? await Promise.all([
-          new Response(proc.stdout).text(),
-          new Response(proc.stderr).text(),
-        ]).then(([so, se]) => `${so}\n${se}`.split(/\r?\n/).filter(Boolean).slice(-15).join("\n"))
-      : "";
-    const code = await proc.exited;
-    if (code !== 0) {
-      if (tail) console.error(tail);
-      return fail(`fast checks failed (tools/check.ts exited ${code}); fix them, then re-run ready`, code, { rebased });
+    // Through compute, never on the PC directly: the Linux part goes to a Linux box, the PC part queues for a PC slot
+    // (gate/compute.ts). --json keeps stdout machine-only: progress goes to stderr, the failing part's tail after.
+    const gate = await runGate(root, { say: json ? (s) => console.error(s) : console.log });
+    if (!gate.ok) {
+      const failed = gate.parts.filter((p) => p.code !== 0);
+      for (const p of failed) console.error(`---- ${p.name} part (exit ${p.code}, ${p.log}) ----\n${p.tail}`);
+      return fail(`the gate failed (${failed.map((p) => `${p.name} part exit ${p.code}`).join(", ")}); fix it, then re-run ready`, 1, { rebased, parts: gate.parts.map((p) => ({ name: p.name, code: p.code, ms: Math.round(p.ms), log: p.log })) });
     }
     checks = "pass";
   }

@@ -49,6 +49,8 @@ export interface CargoWorkspace {
   features: string[];
   /** Repo-relative dirs of the packages in it. */
   packages: string[];
+  /** Test only these packages (`-p` each) instead of the whole workspace: the PC part (pcWorkspaces). */
+  only?: string[];
 }
 
 interface Manifest {
@@ -121,11 +123,73 @@ function scanDocExamples(root: string, dir: string, out: string[]) {
 
 /** `cargo test` arguments shared by the build (`--no-run`) and the doctest run. */
 export function cargoTestArgs(ws: CargoWorkspace): string[] {
+  // With -p, a `pkg/feature` for an unselected package is an error: keep only the selected packages' features.
+  const features = ws.only ? ws.features.filter((f) => ws.only!.includes(f.split("/")[0]!)) : ws.features;
+  ws = { ...ws, features };
   return [
-    "test", "--manifest-path", ws.manifest, "--workspace", "--profile", "fast",
+    "test", "--manifest-path", ws.manifest,
+    ...(ws.only ? ws.only.flatMap((p) => ["-p", p]) : ["--workspace"]),
+    "--profile", "fast",
     ...(ws.features.length ? ["--features", ws.features.join(",")] : []),
-    ...ws.excluded.flatMap((e) => ["--exclude", e.name]),
+    ...(ws.only ? [] : ws.excluded.flatMap((e) => ["--exclude", e.name])),
   ];
+}
+
+// ---------- where each part of the gate runs (gate/compute.ts) ----------
+//
+// The gate runs through compute in two parts at once. The Linux part is tools/check.ts on a Linux box (compute sends
+// it to cloud-box/boat/GCP): every TS test, tsc, hygiene, clippy and every Rust workspace Linux builds, with the
+// Linux-only crates native. The PC part (`check.ts --part pc`, compute --here, queued for a PC slot) runs only what a
+// Linux box cannot: packages whose test-os leaves out Linux, packages with Windows-only code in their own sources
+// (`cfg(windows)` outside test files, or `[target.'cfg(windows)'.*dependencies]`), the TS tests that branch on
+// Windows, and the lints that need ShooterGame.pdb or PC-only tools.
+
+const WINDOWS_CFG = /cfg\(\s*(?:all\(|any\()?\s*(?:windows|target_os\s*=\s*"windows")/;
+
+/** Whether a package's own non-test sources (or its manifest) carry Windows-only code. */
+export function hasWindowsCode(root: string, pkgDir: string): boolean {
+  const manifest = path.join(root, pkgDir, "Cargo.toml");
+  if (existsSync(manifest) && /\[target\.'cfg\((?:windows|target_os\s*=\s*"windows")\)'\./.test(readFileSync(manifest, "utf8"))) return true;
+  let found = false;
+  const src = path.join(root, pkgDir, "src");
+  if (!existsSync(src)) return false;
+  walk(src, (rel, name) => {
+    if (found || !name.endsWith(".rs") || /(^|\/)tests(\/|\.rs$)|_tests\.rs$/.test(rel)) return;
+    if (WINDOWS_CFG.test(readFileSync(path.join(src, rel), "utf8"))) found = true;
+  });
+  return found;
+}
+
+function packageName(root: string, dir: string): string | null {
+  const file = path.join(root, dir, "Cargo.toml");
+  return existsSync(file) ? (readManifest(file).package?.name ?? null) : null;
+}
+
+/**
+ * The Windows gate's workspaces narrowed to the PC part: a workspace Linux skips whole stays whole; otherwise only
+ * its packages Linux excludes or that carry Windows-only code (`only`); a workspace with none is skipped by name.
+ */
+export function pcWorkspaces(root: string): CargoWorkspace[] {
+  const linux = new Map(cargoWorkspaces(root, "linux").map((w) => [w.dir, w]));
+  return cargoWorkspaces(root, "windows").map((ws) => {
+    if (ws.skip) return ws;
+    const lin = linux.get(ws.dir);
+    if (lin?.skip) return ws;
+    const winExcluded = new Set(ws.excluded.map((e) => e.name));
+    const only = new Set(lin?.excluded.map((e) => e.name) ?? []);
+    for (const dir of ws.packages) {
+      const name = packageName(root, dir);
+      if (name && !winExcluded.has(name) && hasWindowsCode(root, dir)) only.add(name);
+    }
+    if (!only.size) return { ...ws, skip: "no Windows-only package or code: the Linux part tests it" };
+    const names = [...only].sort();
+    return { ...ws, only: names, packages: ws.packages.filter((d) => names.includes(packageName(root, d) ?? "")) };
+  });
+}
+
+/** TS tests that branch on Windows or are marked for this PC: the PC part runs them too (the Linux part runs all). */
+export function pcTsTestFiles(root: string): string[] {
+  return tsTestFiles(root).filter((f) => /win32|this PC|windows-only/.test(readFileSync(path.join(root, f), "utf8")));
 }
 
 /**
