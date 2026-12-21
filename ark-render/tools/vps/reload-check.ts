@@ -40,6 +40,20 @@ export function reloadCheckCommand(ark: string, a: ReloadCheckArgs, libs?: { ark
   return `${[ark, "reload-check", a.testmap, ...lib, ...a.forward].map(shQuote).join(" ")} 2>&1`;
 }
 
+/** Runs `ark reload-check` on the host and keeps its output under target/proof/; the exit status. */
+export async function runReloadCheck(ark: string, a: ReloadCheckArgs, libs: { arkfix: string; livemods: string } | undefined, say: (s: string) => void): Promise<number> {
+  const cmd = reloadCheckCommand(ark, a, libs);
+  say(`[vps] ${cmd}`);
+  const r = await sshRun(cmd, { capture: true, onOutput: (c) => process.stdout.write(c) });
+  const dir = join(TARGET_DIR, "proof");
+  mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const file = join(dir, `reload-check-${a.testmap}-${stamp}.txt`);
+  writeFileSync(file, `$ ${cmd}\n${String(r.stdout)}\nexit ${r.status}\n`);
+  say(`[vps] output kept in ${file}`);
+  return r.status ?? 1;
+}
+
 export async function cmdReloadCheck(args: string[]): Promise<void> {
   const a = parseReloadCheckArgs(args);
   const say = (s: string) => console.log(s);
@@ -52,14 +66,5 @@ export async function cmdReloadCheck(args: string[]): Promise<void> {
     ark = b.ark;
     libs = { arkfix: b.arkfix, livemods: b.livemods };
   }
-  const cmd = reloadCheckCommand(ark, a, libs);
-  say(`[vps] ${cmd}`);
-  const r = await sshRun(cmd, { capture: true, onOutput: (c) => process.stdout.write(c) });
-  const dir = join(TARGET_DIR, "proof");
-  mkdirSync(dir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const file = join(dir, `reload-check-${a.testmap}-${stamp}.txt`);
-  writeFileSync(file, `$ ${cmd}\n${String(r.stdout)}\nexit ${r.status}\n`);
-  say(`[vps] output kept in ${file}`);
-  process.exit(r.status ?? 1);
+  process.exit(await runReloadCheck(ark, a, libs, say));
 }
