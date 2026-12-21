@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   CARD_LINES,
   WHAT_MAX,
   auditViolations,
   clientCompileGate,
   notice,
+  oldestQueued,
+  queueItems,
   batchWait,
   commitStatus,
   featureOf,
@@ -243,5 +247,30 @@ describe("openark reload: the Windows client compile gates the client leg", () =
   });
   test("a server-only reload needs no client compile", () => {
     expect(clientCompileGate(false, null).go).toBe(true);
+  });
+});
+
+describe("openark reload: a landing queues the reload, and a closed game never blocks a land (ask 21)", () => {
+  const spec = JSON.parse(readFileSync(join(import.meta.dir, "..", "door.json"), "utf8")) as Record<string, { run: string; on?: string }[]>;
+  test("door queues the reload after landing, on this PC, and no door stage looks at the game or reloads it", () => {
+    expect(spec.after!.filter((e) => e.on === "pc").map((e) => e.run)).toContain("bun tools/reload.ts queue");
+    const stages = [...spec.lint!, ...spec.typecheck!, ...spec.tests!].map((e) => e.run).join("\n");
+    expect(stages).not.toMatch(/reload|presence|ShooterGame|dev\.ts|hot-?swap|server players/i);
+  });
+  const server: Commit = { sha: "5e".repeat(20), subject: "shrink: gate", body: "", files: ["ark-render/crates/livemods/src/shrink_gate.rs"] };
+  const tools: Commit = { sha: "70".repeat(20), subject: "door: faster", body: "", files: ["tools/check.ts"] };
+  test("queues each game or map commit once per side, skips tooling, and never queues a side twice", () => {
+    expect(queueItems([teleport, server, tools], []).map((i) => `${i.sha.slice(0, 4)}:${i.side}`)).toEqual(["0bd7:client", "0bd7:server", "5e5e:server"]);
+    const queued: ReloadEvent[] = [{ event: "queued", run: "q", sha: teleport.sha, subject: teleport.subject, side: "client", at: "t" }];
+    expect(queueItems([teleport], queued).map((i) => i.side)).toEqual(["server"]);
+  });
+  test("before any reload, a side starts at its oldest queued commit not yet live", () => {
+    const ev: ReloadEvent[] = [
+      { event: "queued", run: "q1", sha: "aa", subject: "", side: "client", at: "t1" },
+      { event: "queued", run: "q2", sha: "bb", subject: "", side: "client", at: "t2" },
+    ];
+    expect(oldestQueued(ev, "client")).toBe("aa");
+    expect(oldestQueued(ev, "server")).toBeNull();
+    expect(oldestQueued([...ev, { event: "live", run: "r", sha: "aa", subject: "", side: "client", at: "t3" }], "client")).toBe("bb");
   });
 });

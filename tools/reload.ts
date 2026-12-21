@@ -2,6 +2,9 @@
 // openark reload: the one way a change reaches Jon's running game and his map, once it has landed.
 //
 //   openark reload [--since <sha>] [--quiet-s <s>] [--dry-run]   reload what landed on origin/main (run once after landings; door never starts it)
+//   openark reload queue [--since <sha>]                         after a landing (door.json `after`, on this PC): record what the next
+//                                                                 reload ships. Reads only git, never the game, so a closed game never
+//                                                                 blocks or fails a land; the reload itself stays Jon's call
 //   openark reload --plan [--since <sha>]                         offline: what would ship per side and the card text; reads only git
 //                                                                 (--dry-run also asks the live box who is online and for its promote plan)
 //   openark reload status [<sha>...] [--json]                    per commit: live at, first used in game at, errors seen
@@ -263,12 +266,26 @@ export type ReloadEvent =
   | { event: "live" | "failed"; run: string; sha: string; subject: string; side: Side; at: string; why?: string; signals?: UseSignal[] }
   | { event: "used"; run: string; sha: string; side: Side; at: string; line: string }
   | { event: "error"; run: string; side: Side; at: string; line: string; shas: string[] }
-  | { event: "deferred" | "refused"; run: string; sha: string; side: Side; at: string; why: string };
+  | { event: "deferred" | "refused"; run: string; sha: string; side: Side; at: string; why: string }
+  | { event: "queued"; run: string; sha: string; subject: string; side: Side; at: string };
+
+/** What a landing queues for the next reload: each commit that runs in the game or on a map, per side, unless that side already knows it. */
+export function queueItems(commits: Commit[], events: ReloadEvent[]): { sha: string; subject: string; side: Side }[] {
+  const known = new Set(events.flatMap((e) => ("sha" in e && e.event !== "used" ? [`${e.sha}:${e.side}`] : [])));
+  return commits.flatMap((c) => sidesOf(c.files).filter((side) => !known.has(`${c.sha}:${side}`)).map((side) => ({ sha: c.sha, subject: c.subject, side })));
+}
+
+/** Before any reload has run on a side: its oldest queued commit not yet live (the reload starts at its parent), else null. */
+export function oldestQueued(events: ReloadEvent[], side: Side): string | null {
+  const live = new Set(events.flatMap((e) => (e.event === "live" && e.side === side ? [e.sha] : [])));
+  const q = events.find((e) => e.event === "queued" && e.side === side && !live.has(e.sha));
+  return q && "sha" in q ? q.sha : null;
+}
 
 /** Per commit: its newest live/failed, first use, and errors from runs that put it live. */
 export function commitStatus(events: ReloadEvent[], sha: string) {
   const mine = events.filter((e) => ("sha" in e && sha.startsWith(e.sha.slice(0, Math.min(sha.length, e.sha.length)))) || (e.event === "error" && e.shas.some((s) => s.startsWith(sha) || sha.startsWith(s))));
-  const live = mine.filter((e) => e.event === "live" || e.event === "failed" || e.event === "deferred");
+  const live = mine.filter((e) => e.event === "live" || e.event === "failed" || e.event === "deferred" || e.event === "queued");
   return {
     reloads: live.map((e) => ({ side: e.side, event: e.event, at: e.at, ...("why" in e && e.why ? { why: e.why } : {}) })),
     used: mine.filter((e) => e.event === "used").map((e) => ({ side: e.side, at: e.at, line: (e as { line: string }).line })),
@@ -338,6 +355,7 @@ const files = {
   state: join(stateDir, "reload-state.json"),
   events: join(stateDir, "reload-events.jsonl"),
   watchLock: join(stateDir, "reload-watch.lock"),
+  queue: join(stateDir, "reload-queue.json"),
   logs: join(stateDir, "reload"),
   tree: join(root, "target", "reload-tree"),
 };
@@ -372,6 +390,18 @@ export function readEvents(file = files.events): ReloadEvent[] {
 function record(e: ReloadEvent) {
   mkdirSync(stateDir, { recursive: true });
   appendFileSync(files.events, `${JSON.stringify(e)}\n`);
+}
+
+/** Each side's reload start: --since, else the last reload's sha, else the parent of the oldest commit a landing queued. */
+function startPoints(since: string | undefined, st: ReloadState): Record<Side, string | undefined> {
+  const events = readEvents();
+  const pick = (side: Side) => {
+    const known = since ?? st[side]?.sha;
+    if (known) return known;
+    const q = oldestQueued(events, side);
+    return q ? git(["rev-parse", `${q}^`]) : undefined;
+  };
+  return { client: pick("client"), server: pick("server") };
 }
 
 function git(args: string[], cwd = root): string {
@@ -551,11 +581,12 @@ async function reloadOnce(opts: { since?: string; quietS: number; dryRun: boolea
   git(["fetch", "-q", "origin", "main"]);
   const target = git(["rev-parse", "origin/main"]);
   const st = readState();
-  const base = (side: Side) => opts.since ?? st[side]?.sha;
+  const from = startPoints(opts.since, st);
+  const base = (side: Side) => from[side];
   const fromClient = base("client");
   const fromServer = base("server");
   if (!fromClient && !fromServer) {
-    throw new Error("first run: pass --since <sha> (the last commit already in Jon's game and maps); later runs continue from target/reload-state.json");
+    throw new Error("first run: pass --since <sha> (the last commit already in Jon's game and maps), or queue from it (openark reload queue --since <sha>); later runs continue from target/reload-state.json");
   }
   const range = (side: Side) => {
     const f = base(side);
@@ -756,6 +787,7 @@ function status(shas: string[], json: boolean) {
   for (const c of out) {
     console.log(`${c.sha.slice(0, 10)} ${c.subject}`);
     if (!c.reloads.length) console.log("    not reloaded yet (lands -> openark reload puts it in Jon's game)");
+    else if (c.reloads.every((r) => r.event === "queued")) console.log("    queued by its landing; openark reload (Jon's call) puts it in the game");
     for (const r of c.reloads) console.log(`    ${r.side.padEnd(6)} ${r.event.padEnd(8)} ${r.at}${"why" in r ? `  ${r.why}` : ""}`);
     for (const u of c.used) console.log(`    ${u.side.padEnd(6)} USED     ${u.at}  ${u.line.slice(0, 140)}`);
     for (const e of c.errors) console.log(`    ${e.side.padEnd(6)} ERROR    ${e.at}  ${e.line.slice(0, 140)}`);
@@ -793,15 +825,44 @@ function audit(json: boolean): number {
   return v.length ? 1 : 0;
 }
 
+// ---------- queue ----------
+
+/**
+ * After a landing: record each landed commit that runs in the game or on a map as `queued`, so the next `openark reload`
+ * (run when Jon asks) ships it and `openark reload status` shows it waiting. Only git and the event log: it never looks at
+ * the game or the maps, never reloads anything, and exits 0 with nothing to queue.
+ */
+function queue(since?: string): void {
+  git(["fetch", "-q", "origin", "main"]);
+  const target = git(["rev-parse", "origin/main"]);
+  const st = readState();
+  let mark: string | undefined;
+  try {
+    mark = (JSON.parse(readFileSync(files.queue, "utf8")) as { sha?: string }).sha;
+  } catch {}
+  const from = since ?? mark ?? st.client?.sha ?? st.server?.sha ?? `${target}^`;
+  const items = git(["rev-parse", from]) === target ? [] : queueItems(commitsIn(from, target), readEvents());
+  const run = `queue-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  const at = new Date().toISOString();
+  for (const i of items) record({ event: "queued", run, ...i, at });
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(files.queue, `${JSON.stringify({ sha: target, at }, null, 2)}\n`);
+  const n = (side: Side) => items.filter((i) => i.side === side).length;
+  console.log(
+    items.length
+      ? `reload queued: ${n("client")} game and ${n("server")} map commit(s) in ${from.slice(0, 10)}..${target.slice(0, 10)}. Nothing reloads until Jon asks: openark reload --plan shows what it ships, openark reload ships it`
+      : `reload queue: nothing new that runs in the game or on a map in ${from.slice(0, 10)}..${target.slice(0, 10)}`,
+  );
+}
+
 // ---------- plan ----------
 
 /** Offline preview: git only (no lock, no tree, no game folder, no box). */
 function plan(since?: string) {
   git(["fetch", "-q", "origin", "main"]);
   const target = git(["rev-parse", "origin/main"]);
-  const st = readState();
-  const from = { client: since ?? st.client?.sha, server: since ?? st.server?.sha };
-  if (!from.client && !from.server) throw new Error("no reload has run yet: pass --since <sha> (the last commit already in Jon's game and maps)");
+  const from = startPoints(since, readState());
+  if (!from.client && !from.server) throw new Error("no reload has run or been queued yet: pass --since <sha> (the last commit already in Jon's game and maps)");
   const list = (side: Side) => (from[side] ? commitsIn(from[side]!, target).filter((c) => sidesOf(c.files).includes(side)) : []);
   const client = list("client");
   for (const l of planLines(from, target, client, list("server"))) console.log(l);
@@ -819,12 +880,13 @@ async function main() {
   const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
   const json = args.includes("--json");
   if (args.includes("-h") || args.includes("--help")) {
-    console.log("usage: openark reload [--since <sha>] [--quiet-s <s>] [--dry-run] | --plan [--since <sha>] | status [<sha>...] [--json] | watch | audit [--json]");
+    console.log("usage: openark reload [--since <sha>] [--quiet-s <s>] [--dry-run] | --plan [--since <sha>] | queue [--since <sha>] | status [<sha>...] [--json] | watch | audit [--json]");
     return;
   }
   if (args[0] === "status") return status(args.slice(1).filter((a) => !a.startsWith("--")), json);
   if (args[0] === "audit") process.exit(audit(json));
   if (args[0] === "watch") return watchUse();
+  if (args[0] === "queue") return queue(opt("--since"));
   if (args.includes("--plan")) return plan(opt("--since"));
 
   const dryRun = args.includes("--dry-run");
