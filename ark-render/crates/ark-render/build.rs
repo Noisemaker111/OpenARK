@@ -6,17 +6,8 @@ const DEFAULT_GAME: &str = r"C:\Program Files (x86)\Steam\steamapps\common\ARK";
 
 fn main() {
     println!("cargo:rerun-if-env-changed=ARK_DIR");
-    // Tiny-only PCs have no Steam install: fall back to the dev copy fetched from Steam's CDN
-    // (`cargo run -p steam-content --example fetch_files -- <manifest> ~/.openark/ase-dev/ARK ...pdb ...exe`).
-    let game = std::env::var("ARK_DIR").unwrap_or_else(|_| {
-        let dev = std::env::var("USERPROFILE").map(|h| PathBuf::from(h).join(".openark").join("ase-dev").join("ARK"));
-        let has_pdb = |g: &std::path::Path| g.join("ShooterGame/Binaries/Win64/ShooterGame.pdb").is_file();
-        match dev {
-            Ok(d) if !has_pdb(std::path::Path::new(DEFAULT_GAME)) && has_pdb(&d) => d.display().to_string(),
-            _ => DEFAULT_GAME.into(),
-        }
-    });
-    let pdb_path = PathBuf::from(&game).join("ShooterGame").join("Binaries").join("Win64").join("ShooterGame.pdb");
+    println!("cargo:rerun-if-env-changed=ARK_PDB_SHA256");
+    let pdb_path = pinned_pdb().unwrap_or_else(installed_pdb);
     println!("cargo:rerun-if-changed={}", pdb_path.display());
     let file = std::fs::File::open(&pdb_path)
         .unwrap_or_else(|e| panic!("{}: {e}. Set ARK_DIR to the game folder.", pdb_path.display()));
@@ -29,4 +20,29 @@ fn main() {
     std::fs::write(out.join("rhi.rs"), src).unwrap();
     let game = arkpdb::bindings::generate_game(&types).expect("generate game bindings");
     std::fs::write(out.join("game.rs"), game).unwrap();
+}
+
+/// Off-PC builds (`openark dev` through `compute --inputs`) have no game install: the PC pins its
+/// ShooterGame.pdb by SHA-256 and compute caches it under `$COMPUTE_INPUTS/<sha256>`.
+fn pinned_pdb() -> Option<PathBuf> {
+    let sha = std::env::var("ARK_PDB_SHA256").ok()?;
+    println!("cargo:rerun-if-env-changed=COMPUTE_INPUTS");
+    let dir = std::env::var("COMPUTE_INPUTS").ok()?;
+    let p = PathBuf::from(dir).join(sha.trim());
+    assert!(p.is_file(), "ARK_PDB_SHA256 is set but {} is missing (run through `compute --inputs`)", p.display());
+    Some(p)
+}
+
+fn installed_pdb() -> PathBuf {
+    // Tiny-only PCs have no Steam install: fall back to the dev copy fetched from Steam's CDN
+    // (`cargo run -p steam-content --example fetch_files -- <manifest> ~/.openark/ase-dev/ARK ...pdb ...exe`).
+    let game = std::env::var("ARK_DIR").unwrap_or_else(|_| {
+        let dev = std::env::var("USERPROFILE").map(|h| PathBuf::from(h).join(".openark").join("ase-dev").join("ARK"));
+        let has_pdb = |g: &std::path::Path| g.join("ShooterGame/Binaries/Win64/ShooterGame.pdb").is_file();
+        match dev {
+            Ok(d) if !has_pdb(std::path::Path::new(DEFAULT_GAME)) && has_pdb(&d) => d.display().to_string(),
+            _ => DEFAULT_GAME.into(),
+        }
+    });
+    PathBuf::from(&game).join("ShooterGame").join("Binaries").join("Win64").join("ShooterGame.pdb")
 }
