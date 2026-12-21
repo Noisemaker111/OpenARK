@@ -101,12 +101,15 @@ describe("mod work starts offline (openark mod), never by launching ARK", () => 
     expect(section).toMatch(/`bun tools\/openark\.ts mod ui/);
     expect(section).toMatch(/During work, verify offline only; never reload into Jon's game/);
     expect(section).toMatch(/Landing is what puts a change into Jon's game/);
+    expect(section).toMatch(/Workers never run `openark dev` themselves mid-work/);
+    expect(section).toMatch(/first `bun tools\/openark\.ts mod check[^`]*`[^.]*real game API/);
     expect(section).toMatch(/never launch ARK or the rig to see a menu/);
   });
   test("the mod-dev skill runs the loop first and hot reload after", () => {
     const skill = read(".agents/skills/mod-dev/SKILL.md");
     expect(skill).toMatch(/mod check/);
     expect(skill).toMatch(/mod ui/);
+    expect(skill).toMatch(/real game API/);
     expect(skill).toMatch(/never start ARK/);
     expect(skill).toMatch(/Never reload into Jon's game or The Island mid-work/);
     expect(skill).not.toMatch(/openark dev\b/);

@@ -5,7 +5,7 @@ description: How to build an ARK mod in OpenARK without launching ARK - where cl
 
 # Mod dev loop
 
-During work, verify offline only. The loop after every edit is `bun tools/openark.ts mod check [filter]` (tests) and `bun tools/openark.ts mod ui [scene]` (PNG screenshots of the UI). Both take seconds warm and never start ARK. Never reload into Jon's game or The Island mid-work: landing (`openark land`) queues the one in-game reload that puts the change into his game and records whether it worked in play.
+During work, verify offline only. The loop after every edit is `bun tools/openark.ts mod check [filter]` (the mod against the real game API, then its tests) and `bun tools/openark.ts mod ui [scene]` (PNG screenshots of the UI). Both take seconds warm and never start ARK. Never reload into Jon's game or The Island mid-work: landing (`openark land`) queues the one in-game reload that puts the change into his game and records whether it worked in play.
 
 ## Where the code goes
 
@@ -17,6 +17,7 @@ During work, verify offline only. The loop after every edit is `bun tools/openar
 ## What the loop proves, and what it does not
 
 - `mod ui`: layout, text placement, colours, ARK textures, 9-slices and blend modes, from the same lowering the game submits to `FCanvas`. Glyphs come from a system font (ARK's cooked bitmap fonts are not decoded), so text widths differ a little; item icons and map tiles are not drawn. If the command reports textures missing, Tiny has not streamed them to this PC yet.
-- `mod check`: the pure rules and the draw code's own assertions.
+- `mod check`, first its static pass against the real game API (the installed PDBs, no game): a UPROPERTY name the server reads (`reflect::get_bool(obj, "bIsOnSeatingStructure")`) must exist in ShooterGameServer and fit the Rust type, with did-you-mean on a typo; every engine symbol and `GAME_FIELDS` binding the client names must be in ShooterGame.pdb (minutes sooner than the payload build); an `arkmods <verb>` one side sends that the other never names is a warning. A Blueprint-only property is invisible to the PDB: mark its line `// bp-field`. `--api` runs this pass alone. A `SKIP` line means that PDB is not on this PC, not that the check passed.
+- `mod check`, then: the pure rules and the draw code's own assertions.
 - Needs a server: real actors (scale, capsule, collision) on an isolated test server with `openark sim run <scenario> --testmap <map>` during work.
 - Needs Jon's game: replication to other players and feel. That is the landing reload's job, not a mid-work step.
