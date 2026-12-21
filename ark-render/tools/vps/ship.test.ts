@@ -8,7 +8,7 @@ import { CLIENT_PATHS, planShip } from "./ship.ts";
 const HEAD = "768b2cb000000000000000000000000000000000";
 const LIVE = "f44126f000000000000000000000000000000000";
 
-/** Captured verbatim from `git diff --name-only f44126f..768b2cb` in this repo (touched ark-render + ark-stream). */
+/** Captured verbatim from `git diff --name-only 92c8c5d..b5ea495` in this repo (touched ark-render + ark-stream). */
 const REAL_DIFF_CLIENT_CHANGE = [
   "STATE.md",
   "ark-render/crates/ark-render/src/lib.rs",
@@ -20,7 +20,7 @@ const REAL_DIFF_CLIENT_CHANGE = [
   "tools/openark.test.ts",
 ];
 
-/** Captured verbatim from `git diff --name-only 49feb51~1..49feb51` (helpers/ark-contracts + games/evolved/arkpdb + server crates). */
+/** Captured verbatim from `git diff --name-only a813f7c~1..a813f7c` (helpers/ark-contracts + games/evolved/arkpdb + server crates). */
 const REAL_DIFF_SHARED_DEPS = [
   "README.md",
   "ark-render/crates/livemods/src/handover.rs",
@@ -30,7 +30,7 @@ const REAL_DIFF_SHARED_DEPS = [
   "helpers/ark-contracts/src/handover.rs",
 ];
 
-/** Captured verbatim from `git diff --name-only e05c916..34c2045` (tools-only change, zero client files). */
+/** Captured verbatim from `git diff --name-only 5c21e83..3e5c76b` (tools-only change, zero client files). */
 const REAL_DIFF_NON_CLIENT = [
   "tools/openark.ts",
   "tools/sim/sim.test.ts",
@@ -55,7 +55,7 @@ describe("vps/ship monorepo client path detection", () => {
     expect(CLIENT_PATHS).toContain("games/evolved/arkpdb/");
   });
 
-  test("planShip detects client files from real git diff --name-only f44126f..768b2cb output", () => {
+  test("planShip detects client files from real git diff --name-only 92c8c5d..b5ea495 output", () => {
     const plan = planShip({
       headSha: HEAD,
       liveSha: LIVE,

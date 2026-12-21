@@ -70,7 +70,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Eliminated all 1,832,260 query-only ISM PhysX bodies on Gen2 (917k deferred behind a hot-swap-persistent 2D grid + BVH spatial query bridge, plus 945k zero-shape dead body shells skipped) while keeping 100% of solid collision bodies native in PhysX (256/256 ray/overlap/sweep parity, 0 mismatches). Cut Gen2 uncompressed heap by another 1.73 GB to 3,614 MB alloc / 4,172 MB RSS and sped up cold boot 27–32% (Gen2 252 → 185 s, Island 116 → 79.5 s).",
     outcome: "hosting_economics",
-    commit: "854a144",
+    commit: "2269e1b",
   },
   {
     id: "server-ram-wave-7",
@@ -82,7 +82,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Deferred 6.68M Gen2 / 950k Island foliage harvesting entries and octree nodes into a hot-swap-persistent 2D spatial index (materializing on touch/save; 256/256 spatial parity, -1,316 MB Gen2 / -190 MB Island). Destroyed 68,018 dead server ParticleSystem & Audio components, deduped ANPCZoneManager floor lists & CDO dino arrays, and freed non-CDO SnapshotPoses & editor MenuCategories (-282 MB more on Gen2; 4,001 MB ArkCas @ 99.52% dedup).",
     outcome: "hosting_economics",
-    commit: "9120880",
+    commit: "107d28d",
   },
   {
     id: "server-cpu-waves-21-25",
@@ -94,7 +94,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Fixed 8 Gen2 hazard volumes burning 55–62% of active GT at 120 Hz via FTimerManager, added dynamic-aware PhysX stepping (zero active bodies → 2 Hz sim, 120 Hz hitreg intact), O(new) L1 AABB pre-index cutting underwater/ship PhysX scans 61–84%, 16 B FastMeta tick prefilter, and zero-hitch item_remap/dino_collision. Island hit 0.60 ms GT / 2.1 ms p99 / 2.9% idle; Gen2 dropped 12.93 → 0.74 ms GT / 66.1 → 3.24 ms p99 / 3.49% idle.",
     outcome: "player_capacity",
-    commit: "096135d",
+    commit: "40bfb3a",
   },
   {
     id: "server-ram-waves-5-6",
@@ -106,7 +106,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Offloaded all 242,933 baked Gen2 Detour NavMesh tiles (2,336 MB) into shared ArkCas (3,994 MB shared @ 99.51% dedup across maps), freed 107 MB dead ISM ResponseArrays, 56 MB Detour link chunks, and patched an unbounded 58 MB SpawnActor debug string leak. Added a swap-headroom guard so background reclaim never spills to disk swap or spins CPU when swap is full.",
     outcome: "hosting_economics",
-    commit: "e118bca",
+    commit: "f2c9b1f",
   },
   {
     id: "server-cpu-waves-16-20",
@@ -118,7 +118,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Removed hot game-thread TLS/RefCell lookups, normalized GameState/GameMode/WorldSettings/DayCycleManager to stock 30 Hz (fixing quadratic 16× actor scans), added adaptive wild AI/buffs, guarded 272-level movie-scene scans, made tick prefiltering L1d-clean, and replaced dino_collision's 2 s full scan with O(new) incremental tracking (-31% all-thread CPU / -40.6% GT vs Wave 15, 3.55× less tracked tick work, idle 3.3%).",
     outcome: "player_capacity",
-    commit: "41b3281",
+    commit: "4749c4a",
   },
   {
     id: "server-ram-wave-4",
@@ -130,7 +130,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Low-priority background worker protects the ~333 MB read-hot working set and re-reclaims only cold pages after SaveWorld (378 → 803 → 371 MiB instead of drifting +470 MiB–1 GB; 133,678 → 2,232 major faults). Offloaded PhysX TriangleMesh/RTree/ConvexMesh & ISM reorder tables into shared ArkCas, freed 31 MB editor buffers, and wired 2-arena jemalloc into prod configs (~515–580 MiB idle / ~640 MiB active floor).",
     outcome: "hosting_economics",
-    commit: "50e7a2a",
+    commit: "2d32729",
   },
   {
     id: "server-cpu-waves-10-15",
@@ -142,7 +142,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Inline PhysX tasks, 30 Hz decoupled rigid-body sim (keeping 120 Hz hitreg), stationary dino skip, stock-30Hz world loops, and allocation-free file watches cut instructions/tick 9.9× (8.58 M → 0.87 M) and background CPU 17× (20.3% → 1.2%). All 6 live maps now idle at ~18% of one core total.",
     outcome: "player_capacity",
-    commit: "c64df26",
+    commit: "2c08b81",
   },
   {
     id: "atomic-16s-rollout",
@@ -154,7 +154,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Runs a 3.3–3.6 s staging check, hot-swaps all 6 live maps in 52 ms with zero restarts or player drops, and signs/publishes client hot-reloads in one pass. Fixed hot-swap boot stalls and closed leaked inotify file handles.",
     outcome: "time_to_fun",
-    commit: "30bc19b",
+    commit: "191ac94",
   },
   {
     id: "dino-tail-zero-rubberband",
@@ -166,7 +166,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "1:1 client and server collision agreement removes tail/wing snags and lets you walk cleanly past tamed dinos in crowded bases (41 → 0 backward snaps, previously up to 509 cm). Wild dino bodies, weapon/projectile hitboxes, rafts, and platform saddles stay solid.",
     outcome: "combat_fairness",
-    commit: "67b1335",
+    commit: "b80c53c",
   },
   {
     id: "server-ram-waves-1-3",
@@ -178,7 +178,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Zero-header allocator, shared cross-server asset memory (98.5% dedup across maps), stasised wild-dino animation trimming, and 6.2× cold-page compression fit ~11.8 active maps into one stock server's 7.5 GB footprint.",
     outcome: "hosting_economics",
-    commit: "ec8b511",
+    commit: "a3440cf",
   },
   {
     id: "client-stutter-graphics-fps-cap",
@@ -190,7 +190,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Replaced full-stop GC pauses (25.3% → 0% GT), cutting RTX 3070 p95 141 → 18 ms, p99 158 → 30 ms, game thread 33.3 → 5.55 ms (6×), and texture loads 3.3×. Fixed native 1.00 Epic scale, 16× AF, 4.97 GB VRAM pool, ghost sky beams, dead 3D friend markers, plus a durable in-game Frame Rate Cap slider.",
     outcome: "client_smoothness",
-    commit: "b097ac2",
+    commit: "3be9af9",
   },
   {
     id: "client-megabase-visfix",
@@ -202,7 +202,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Merges nearby base structures into 32 m chunks on D3D11 and Vulkan, fixes the stock foliage occlusion hash bug with SSE2 culling, and adds a lock-free slab allocator + cached tame physics (-42% render-thread work with 300 tames).",
     outcome: "client_smoothness",
-    commit: "dc46770",
+    commit: "74c02d4",
   },
   {
     id: "combat-sync-and-fast-join",
@@ -214,7 +214,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Raised nearby creature sync and bandwidth cap (15 KB/s → 1 MB/s), turned on live animated server hitboxes and instant arrow settle (0% reload lock), sped up mod loading 10×, and cut server browser discovery to 0.6 s with instant 0 s crash rejoin.",
     outcome: "combat_fairness",
-    commit: "b731414",
+    commit: "ca755f1",
   },
   {
     id: "server-waves-1-9-autosave",
@@ -226,7 +226,7 @@ export const PERF_UPDATES: PerfUpdate[] = [
     detail:
       "Replaced UE4's full-map tick scans with O(1) incremental tick lists, moved world saves to a background fork (6.1× shorter pause), and dropped empty maps to low tick until someone joins.",
     outcome: "day30_longevity",
-    commit: "bb24de7",
+    commit: "6508e5c",
   },
 ];
 
@@ -436,7 +436,7 @@ export const CLIENT_WINS: WinRow[] = [
   },
 ];
 
-// Real measured RTX 3070 D3D11 runs from commit b097ac2 (shown in GPU matrix until live store GPU sweeps land).
+// Real measured RTX 3070 D3D11 runs from commit 3be9af9 (shown in GPU matrix until live store GPU sweeps land).
 export const CLIENT_GPU_BASELINE_ROWS: ClientGpuBaselineRow[] = [
   {
     id: "rtx3070-stock-jon-ini",

@@ -42,7 +42,7 @@ export function options(args: string[]) {
       slot: { type: "string", default: "any" },
       variants: { type: "string" },
       compare: { type: "boolean" },
-      "base-ref": { type: "string", default: "2028023d" },
+      "base-ref": { type: "string", default: "69df7a24" },
       "now-ref": { type: "string", default: "HEAD" },
       report: { type: "string" },
       symbols: { type: "string" },
@@ -668,7 +668,7 @@ async function main() {
   const opts = options(process.argv.slice(2));
   if (opts.help) {
     console.log(
-      "bun tools/bench-client.ts [--report file.json | --against file.json] [--compare | --variants now,base,opts-off] [--open-control] [--seconds 15] [--map TheIsland] [--slot any|rig-1|rig-2] [--base-ref 2028023d] [--now-ref HEAD]\nDefault: current commit only. --compare adds the previous build and Tiny with optional fixes off. One launch per leg.",
+      "bun tools/bench-client.ts [--report file.json | --against file.json] [--compare | --variants now,base,opts-off] [--open-control] [--seconds 15] [--map TheIsland] [--slot any|rig-1|rig-2] [--base-ref 69df7a24] [--now-ref HEAD]\nDefault: current commit only. --compare adds the previous build and Tiny with optional fixes off. One launch per leg.",
     );
     console.log("--frames counts actual frames during the walk. --profile-walk also samples game stacks. --no-load-sampler disables stack sampling for overhead checks. --report file.json --symbols output.json resolves all recorded leaves offline.");
     console.log("--sampler-pairs N alternates on/off order on the same save and signed payload with frame counts, 1 to 5 pairs.");

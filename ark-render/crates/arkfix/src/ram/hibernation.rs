@@ -1,7 +1,7 @@
 //! Wild dino hibernation is off: no dino is ever parked out of the world, and dinos parked by the
 //! old Wave 9 build are woken back into normal (stock-stasised) actors after boot.
 //!
-// DEAD-END: Wave 9 wild dino dehydration (AHibernationManager on dedicated, 0.5 s/2.5 m AwakenActorsForPlayers throttle) parked dinos (Jon 12/13); -1.94 GB Gen2 / -925 MB TheIsland RSS (b7618e1).
+// DEAD-END: Wave 9 wild dino dehydration (AHibernationManager on dedicated, 0.5 s/2.5 m AwakenActorsForPlayers throttle) parked dinos (Jon 12/13); -1.94 GB Gen2 / -925 MB TheIsland RSS (df5b7c3).
 //!
 //! Why the two `-dedihibernation` branch patches stay: every map that ran Wave 9 wrote its
 //! `AHibernationManager` block into the `.ark` save through `AShooterGameMode::SerializeForSaveFile`

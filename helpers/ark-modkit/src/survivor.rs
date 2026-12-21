@@ -48,7 +48,7 @@ pub const BLOCK: BlockDescriptor = BlockDescriptor {
         proven: Some(ProofRef {
             run: "ark-render/tools/pawn-fields.test.ts (Dec 13 Bronto shape)",
             date: "2026-12-13",
-            git_sha: "de1d977",
+            git_sha: "27c725c",
         }),
     },
 };

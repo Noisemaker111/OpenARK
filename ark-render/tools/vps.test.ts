@@ -147,7 +147,7 @@ describe("ship plan", () => {
   });
 
   test("the payload note carries the commit it was built from", () => {
-    expect(payloadGitSha("ship 4f69639 git=4f69639aaaaa")).toBe("4f69639aaaaa");
+    expect(payloadGitSha("ship adb73ee git=4f69639aaaaa")).toBe("4f69639aaaaa");
     expect(payloadGitSha("payload v12")).toBeNull();
     expect(payloadGitSha(undefined)).toBeNull();
   });
@@ -1025,11 +1025,11 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
       abi: 1,
       min_loader: 1,
       built_at: 1_796_670_000,
-      note: "ship 6608b05\nline2",
+      note: "ship a0d4858\nline2",
     });
     // Exact byte-for-byte match with ../helpers/ark-contracts/src/release.rs::SigningChallenge::new.
     expect(chV9.canonical).toBe(
-      `ark-render-payload-v1\nversion=9\nsha256=${v9Sha}\nsize=2172928\nabi=1\nmin_loader=1\nbuilt_at=1796670000\nnote=ship 6608b05 line2\n`,
+      `ark-render-payload-v1\nversion=9\nsha256=${v9Sha}\nsize=2172928\nabi=1\nmin_loader=1\nbuilt_at=1796670000\nnote=ship a0d4858 line2\n`,
     );
     expect(buildCanonicalChallenge(chV9)).toBe(chV9.canonical);
 
@@ -1040,7 +1040,7 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
       abi: 1,
       min_loader: 1,
       built_at: 1_796_670_000,
-      note: "rollback to v8 (from release 6608b05)",
+      note: "rollback to v8 (from release a0d4858)",
     });
 
     // Sign single JSON challenge string (~180 B) and verify signature.
@@ -1054,11 +1054,11 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
     // Sign both v9 + forward-rollback v10 from `ark release prepare --json` shape.
     const prepareJson = JSON.stringify({
       manifest: {
-        release_sha: "6608b05",
+        release_sha: "a0d4858",
         signing_challenge: chV9,
         rollback_signing_challenge: chRollbackV10,
       },
-      state: { release_sha: "6608b05", phase: "prepared" },
+      state: { release_sha: "a0d4858", phase: "prepared" },
     });
     const pair = signReleaseChallenges(prepareJson, keys);
     expect(pair.primary?.challenge.version).toBe(9);
@@ -1084,8 +1084,8 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
       "some ssh banner line",
       JSON.stringify({
         repoTip: HEAD,
-        liveRelease: { release_sha: "671146f", full_sha: LIVE, client_version: 8, client_sha256: "a".repeat(64) },
-        payloadLatest: { version: 8, sha256: "a".repeat(64), note: "ship 671146f git=671146fbbbb", size: 2_000_000 },
+        liveRelease: { release_sha: "4ef6a50", full_sha: LIVE, client_version: 8, client_sha256: "a".repeat(64) },
+        payloadLatest: { version: 8, sha256: "a".repeat(64), note: "ship 4ef6a50 git=671146fbbbb", size: 2_000_000 },
         supportsRelease: true,
         supportsStaging: true,
         supportsThinPush: true,
@@ -1094,7 +1094,7 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
     ].join("\n");
     const snap = parsePreflightSnapshot(rawPreflight)!;
     expect(snap.repoTip).toBe(HEAD);
-    expect(snap.liveRelease?.release_sha).toBe("671146f");
+    expect(snap.liveRelease?.release_sha).toBe("4ef6a50");
     expect(snap.payloadLatest?.version).toBe(8);
     expect(snap.supportsRelease).toBe(true);
     expect(snap.supportsStaging).toBe(true);
@@ -1120,15 +1120,15 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
       "    Finished `release` profile [optimized] target(s) in 4.12s",
       JSON.stringify(
         {
-          manifest: { release_sha: "6608b05", client_version: 9 },
-          state: { release_sha: "6608b05", phase: "prepared", phase_elapsed_ms: {} },
+          manifest: { release_sha: "a0d4858", client_version: 9 },
+          state: { release_sha: "a0d4858", phase: "prepared", phase_elapsed_ms: {} },
         },
         null,
         2,
       ),
     ].join("\n");
     const prep = parsePrepareJson(prepOut);
-    expect(prep?.manifest.release_sha).toBe("6608b05");
+    expect(prep?.manifest.release_sha).toBe("a0d4858");
     expect(prep?.state.phase).toBe("prepared");
     expect(parsePrepareJson("no json")).toBeNull();
 
@@ -1136,11 +1136,11 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
       JSON.stringify(
         {
           state: {
-            release_sha: "6608b05",
+            release_sha: "a0d4858",
             phase: "live",
             phase_elapsed_ms: { staging: 1500, promoting_canary: 3400, promoting_cluster: 1200, cutting_over: 550 },
           },
-          live: { release_sha: "6608b05" },
+          live: { release_sha: "a0d4858" },
         },
         null,
         2,
@@ -1169,8 +1169,8 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
     expect(warm).toContain("--with-client: would ensure warm ShooterGame.exe");
     expect(warm).toContain("--client-mode warm --skip-build");
 
-    const rb = await captureShip(["rollback", "--dry-run", "--offline", "--to", "6608b05"]);
-    expect(rb).toContain("release rollback --to 6608b05");
+    const rb = await captureShip(["rollback", "--dry-run", "--offline", "--to", "a0d4858"]);
+    expect(rb).toContain("release rollback --to a0d4858");
   });
 });
 

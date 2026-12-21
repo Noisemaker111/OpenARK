@@ -45,7 +45,7 @@ afterAll(() => {
 function makeClientRec(overrides: Partial<GrindRecord> = {}): GrindRecord {
   return {
     ts: "2026-12-08T21:00:00.000Z",
-    commit: "7be1083",
+    commit: "9df5a1e",
     side: "client",
     tier: "load",
     tag: "d3d11-vis-oracle",
@@ -70,7 +70,7 @@ function makeClientRec(overrides: Partial<GrindRecord> = {}): GrindRecord {
 function makeServerRec(overrides: Partial<GrindRecord> = {}): GrindRecord {
   return {
     ts: "2026-12-08T19:00:00.000Z",
-    commit: "91f35e8",
+    commit: "018806c",
     side: "server",
     tier: "idle",
     tag: "wave9-theisland-idle",

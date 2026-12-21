@@ -3,7 +3,7 @@
 //! prefetch (`loadfix::stream_file::prefetch`). It only orders downloads; it never changes what the
 //! game simulates or draws.
 //!
-// DEAD-END: unseen-actor skips skipped behavior (Jon 12/13); +26.5% RTX 3070 FPS (7be1083) but far/offscreen dinos froze until near: skeletal/skinned/cloth/IK anim, SimulatedProxy + idle Authority movement, particles, stencil, dino HUD, unseen tex mips, shadow-frustum capture.
+// DEAD-END: unseen-actor skips skipped behavior (Jon 12/13); +26.5% RTX 3070 FPS (9df5a1e) but far/offscreen dinos froze until near: skeletal/skinned/cloth/IK anim, SimulatedProxy + idle Authority movement, particles, stencil, dino HUD, unseen tex mips, shadow-frustum capture.
 //!
 //! Disable the snapshot with `-noarkvisoracle` / `-noarkcpufix` or `ARK_OPT_DISABLE=vis_oracle`.
 

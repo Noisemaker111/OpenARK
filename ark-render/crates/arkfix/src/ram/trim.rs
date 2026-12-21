@@ -1,7 +1,7 @@
 //! In-memory trimming that keeps every byte the game reads: `OverlappingInfos` slack shrink, dead
 //! editor/debug buffers, lossless hash-table shrink, CDO-identical array dedup, and GC.
 //!
-// DEAD-END: stasised wild dino UAnimInstance release (SetAnimInstanceClass(NULL) on Stasis) dropped anim state (Jon 12/13); -267.7 MB PSS / 27,225 AnimInstances on TheIsland (c8fbb1e).
+// DEAD-END: stasised wild dino UAnimInstance release (SetAnimInstanceClass(NULL) on Stasis) dropped anim state (Jon 12/13); -267.7 MB PSS / 27,225 AnimInstances on TheIsland (425357d).
 //!
 //! Verified Linux ShooterGameServer (v361.7) facts:
 //! - `UPrimitiveComponent::OverlappingInfos` (+0x4f8 data, +0x500 num, +0x504 max, stride 0x98) holds

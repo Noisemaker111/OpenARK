@@ -1,6 +1,6 @@
 //! On-demand per-actor-class tick census and observable-change profiler (`tick-census.req`).
 //! It only measures: every tick it wraps still runs exactly as stock.
-// DEAD-END: adaptive.rs distance/motion tick strides skipped behavior (Jon 12/13); -40% GT instructions/tick (0.78 vs 1.30 M, -0.54 ms, Island 30p, 19c1212) but wild AI/move/mesh/buffs ran at 5-15 Hz beyond 150 m.
+// DEAD-END: adaptive.rs distance/motion tick strides skipped behavior (Jon 12/13); -40% GT instructions/tick (0.78 vs 1.30 M, -0.54 ms, Island 30p, f65bf88) but wild AI/move/mesh/buffs ran at 5-15 Hz beyond 150 m.
 use crate::stasis::{active_viewer_positions, nearest_viewer_dist_cm};
 use ark_contracts::kv::{atomic_write_logged, json_escape};
 use ark_contracts::paths::{TICK_CENSUS_JSON, TICK_CENSUS_REQ, TICK_CENSUS_TXT, resolve_state_dir};

@@ -520,7 +520,7 @@ mod tests {
 
     #[test]
     fn valid_release_sha_rejects_traversal_and_flags() {
-        assert!(valid_release_sha("980f8d9"));
+        assert!(valid_release_sha("239058a"));
         assert!(valid_release_sha("27d2635abcdef1234"));
         assert!(!valid_release_sha("../evil"));
         assert!(!valid_release_sha("--flag"));

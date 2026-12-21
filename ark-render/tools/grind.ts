@@ -142,7 +142,7 @@ export function collectSeedRecords(): GrindRecord[] {
   seeded.push(
     {
       ts: "2026-12-08T20:30:00.000Z",
-      commit: "34f7026",
+      commit: "34d063f",
       side: "client",
       tier: "load",
       tag: "d3d11-stock-tames-behind",
@@ -163,7 +163,7 @@ export function collectSeedRecords(): GrindRecord[] {
     },
     {
       ts: "2026-12-08T21:20:00.000Z",
-      commit: "7be1083",
+      commit: "9df5a1e",
       side: "client",
       tier: "load",
       tag: "d3d11-vis-oracle-tames-behind",
@@ -185,7 +185,7 @@ export function collectSeedRecords(): GrindRecord[] {
     // 2) Client:heavy — Real D3D11 RTX 3070 `tames-facing` (300 tames in view) from docs/VISIBILITY_ARCHITECTURE.md
     {
       ts: "2026-12-08T20:35:00.000Z",
-      commit: "34f7026",
+      commit: "34d063f",
       side: "client",
       tier: "heavy",
       tag: "d3d11-stock-tames-facing-300",
@@ -206,7 +206,7 @@ export function collectSeedRecords(): GrindRecord[] {
     },
     {
       ts: "2026-12-08T21:24:00.000Z",
-      commit: "7be1083",
+      commit: "9df5a1e",
       side: "client",
       tier: "heavy",
       tag: "d3d11-vis-oracle-tames-facing-300",
@@ -255,7 +255,7 @@ export function collectSeedRecords(): GrindRecord[] {
     },
     {
       ts: "2026-12-08T14:00:00.000Z",
-      commit: "854a144",
+      commit: "2269e1b",
       side: "server",
       tier: "idle",
       tag: "wave8-theisland-idle",
@@ -276,7 +276,7 @@ export function collectSeedRecords(): GrindRecord[] {
     },
     {
       ts: "2026-12-08T18:30:00.000Z",
-      commit: "91f35e8",
+      commit: "018806c",
       side: "server",
       tier: "idle",
       tag: "wave9-theisland-idle",
@@ -322,7 +322,7 @@ export function collectSeedRecords(): GrindRecord[] {
     },
     {
       ts: "2026-12-08T19:00:00.000Z",
-      commit: "096135d",
+      commit: "40bfb3a",
       side: "server",
       tier: "load",
       tag: "wave25-ram9-theisland-30p-118hz",
@@ -365,7 +365,7 @@ export function collectSeedRecords(): GrindRecord[] {
     },
     {
       ts: "2026-12-08T14:30:00.000Z",
-      commit: "854a144",
+      commit: "2269e1b",
       side: "server",
       tier: "heavy",
       tag: "wave8-gen2-30p-117hz",
@@ -386,7 +386,7 @@ export function collectSeedRecords(): GrindRecord[] {
     },
     {
       ts: "2026-12-08T19:15:00.000Z",
-      commit: "91f35e8",
+      commit: "018806c",
       side: "server",
       tier: "heavy",
       tag: "wave25-ram9-gen2-30p-117hz",

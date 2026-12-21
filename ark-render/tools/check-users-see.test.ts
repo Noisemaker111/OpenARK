@@ -21,9 +21,9 @@ function gitRepoPaths(args: string[]): string[] {
   return r.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 }
 
-/** Real `git -C ark-render log --no-renames --name-only --format=%x1e%H%x1f%B%x1f` output captured from commit f44126f (modsync) + 27b08d2 (panel/web). */
+/** Real `git -C ark-render log --no-renames --name-only --format=%x1e%H%x1f%B%x1f` output captured from commit 92c8c5d (modsync) + e17f14c (panel/web). */
 const REAL_PANEL_WEB_LOG = rec(
-  "27b08d29e510c53aee81e2a1df6c57d94fd63eb0",
+  "e17f14c22bc2ea5ffaf781d39846ebf8288ddfee",
   "Bring GitHub main up to date with the installer/ lineage and fix app versioning (#4)",
   [
     "ark-render/crates/panel/web/src/views/PerformanceView.tsx",
@@ -32,7 +32,7 @@ const REAL_PANEL_WEB_LOG = rec(
 );
 
 const REAL_MODSYNC_LOG = rec(
-  "f44126fb1d2815448e1cea95cd6b3ff80e3ba682",
+  "92c8c5d0098c852174b757c960ccd234374c8481",
   "Stage 65: rig joins spawn in-world instead of sitting on character_creation; mod progress reports SteamCMD bytes (#89)",
   [
     "ark-render/crates/ark-render/src/modsync.rs",
@@ -58,9 +58,9 @@ describe("users-see batched check", () => {
 
     const refusals = checkCommits(parsed);
     expect(refusals).toHaveLength(2);
-    expect(refusals[0]).toContain("REFUSED: commit 27b08d29");
+    expect(refusals[0]).toContain("REFUSED: commit e17f14c2");
     expect(refusals[0]).toContain("ark-render/crates/panel/web/src/views/PerformanceView.tsx");
-    expect(refusals[1]).toContain("REFUSED: commit f44126fb");
+    expect(refusals[1]).toContain("REFUSED: commit 92c8c5d0");
     expect(refusals[1]).toContain("ark-render/crates/ark-render/src/modsync.rs");
   });
 

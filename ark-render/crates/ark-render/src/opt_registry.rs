@@ -145,7 +145,7 @@ pub static OPT_REGISTRY: [OptDescriptor; 18] = [
     OptDescriptor::new(ids::HOOKS_ROOT, OptTier::Tier0, ReloadScope::HotToggle, &["hooks"], &[], true),
     OptDescriptor::new(ids::VISFIX, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::VIS_ORACLE, OptTier::Tier0, ReloadScope::HotToggle, &["visibility", "streaming"], &[ids::HOOKS_ROOT, ids::VISFIX], true),
-    // DEAD-END: vis_oracle.{animations,position,computations,graphics,data} skipped behavior of unseen actors (Jon 12/13); +26.5% RTX 3070 FPS (7be1083) but far dinos looked frozen until near.
+    // DEAD-END: vis_oracle.{animations,position,computations,graphics,data} skipped behavior of unseen actors (Jon 12/13); +26.5% RTX 3070 FPS (9df5a1e) but far dinos looked frozen until near.
     OptDescriptor::new(ids::CPUFIX, OptTier::Tier0, ReloadScope::HotToggle, &["computations", "game_thread"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::CPUFIX_GC_INCREMENTAL_PURGE, OptTier::Tier1, ReloadScope::HotToggle, &["memory", "gc"], &[ids::CPUFIX], true),
     OptDescriptor::new(ids::BROWSERFIX, OptTier::Tier0, ReloadScope::HotToggle, &["ui", "browser"], &[ids::HOOKS_ROOT], true),

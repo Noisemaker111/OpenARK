@@ -208,7 +208,7 @@ function ClientGpuMatrix({ runs, source }: { runs: ClientMatrixRun[]; source?: s
         <span className="font-mono text-[11px] text-subtle">
           {liveGpuRuns.length > 0
             ? `${liveGpuRuns.length} live store GPU run${liveGpuRuns.length === 1 ? "" : "s"}`
-            : `${CLIENT_GPU_BASELINE_ROWS.length} verified runs · commit b097ac2`}
+            : `${CLIENT_GPU_BASELINE_ROWS.length} verified runs · commit 3be9af9`}
         </span>
       </div>
       {liveGpuRuns.length > 0 ? (

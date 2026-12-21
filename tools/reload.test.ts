@@ -103,7 +103,7 @@ describe("openark reload audit: reloads outside the pipeline", () => {
     const v = auditViolations({
       cutoverMs,
       manifests: [
-        { file: "payload-v1020.manifest.json", note: "dev b07fe441+dirty", mtimeMs: cutoverMs + 1000 },
+        { file: "payload-v1020.manifest.json", note: "dev ddde4138+dirty", mtimeMs: cutoverMs + 1000 },
         { file: "payload-v1021.manifest.json", note: "land 0bd79390aa", mtimeMs: cutoverMs + 2000 },
         { file: "payload-v1019.manifest.json", note: "dev 1234567", mtimeMs: cutoverMs - 1000 },
       ],
@@ -117,7 +117,7 @@ describe("openark reload audit: reloads outside the pipeline", () => {
       ),
     });
     expect(v.length).toBe(2);
-    expect(v[0]).toContain("dev b07fe441+dirty");
+    expect(v[0]).toContain("dev ddde4138+dirty");
     expect(v[1]).toContain("dev:95d7d613");
   });
 });
@@ -149,8 +149,8 @@ describe("openark reload: never held because players are online", () => {
 describe("openark reload --plan", () => {
   const chat: Commit = { sha: "5ca5ce86bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", subject: "openark chat: steer the server from in-game chat", body: "Users see: Type ai <request> in global chat.\n", files: ["ark-render/crates/livemods/src/chat.rs"] };
   test("lists each side's commits with their card text and the dev legs it would run", () => {
-    const lines = planLines({ client: "aaaaaaaaaaaa", server: "aaaaaaaaaaaa" }, "c2df87cc1a1b", [teleport], [teleport, chat]);
-    expect(lines).toContain("would run: openark dev --server all (in a clean tree at c2df87cc1a, as openark reload)");
+    const lines = planLines({ client: "aaaaaaaaaaaa", server: "aaaaaaaaaaaa" }, "2e6b1afde55b", [teleport], [teleport, chat]);
+    expect(lines).toContain("would run: openark dev --server all (in a clean tree at 2e6b1afde5, as openark reload)");
     expect(lines).toContain("client: 1 commit(s) since aaaaaaaaaa");
     expect(lines).toContain("server: 2 commit(s) since aaaaaaaaaa");
     expect(lines).toContain("  5ca5ce86bb livemods: Type ai <request> in global chat");

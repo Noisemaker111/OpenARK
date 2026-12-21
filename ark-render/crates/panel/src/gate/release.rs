@@ -1809,7 +1809,7 @@ mod tests {
             &client,
             &pk,
             &PrepareOptions {
-                sha: "980f8d9".into(),
+                sha: "239058a".into(),
                 full_sha: "980f8d90000000000000".into(),
                 subject: "atomic v9".into(),
                 artifacts_dir: Some(adir.clone()),
@@ -1822,7 +1822,7 @@ mod tests {
         assert_eq!(state.phase, ReleasePhase::Prepared);
         assert_eq!(manifest.client_version, Some(9));
         assert_eq!(manifest.rollback_client_version, Some(10));
-        assert!(release_dir(&releases, "980f8d9").join("ark_payload.dll.gz").is_file());
+        assert!(release_dir(&releases, "239058a").join("ark_payload.dll.gz").is_file());
         assert!(manifest.client_gzip_size.unwrap() < manifest.client_size.unwrap());
         let ch_v9 = manifest.signing_challenge.as_ref().unwrap();
         let ch_rb = manifest.rollback_signing_challenge.as_ref().unwrap();
@@ -1834,7 +1834,7 @@ mod tests {
         let bad_sk = SigningKey::from_bytes(&[99u8; 32]);
         let bad_sig = sign_challenge(&bad_sk, ch_v9);
         assert!(
-            apply_release_signatures(&releases, "980f8d9", &pk, Some(&bad_sig), None)
+            apply_release_signatures(&releases, "239058a", &pk, Some(&bad_sig), None)
                 .unwrap_err()
                 .contains("FAILED")
         );
@@ -1842,11 +1842,11 @@ mod tests {
         // 3. Accept valid PC signatures for both v9 and forward-rollback v10.
         let sig_v9 = sign_challenge(&sk, ch_v9);
         let sig_rb = sign_challenge(&sk, ch_rb);
-        let updated = apply_release_signatures(&releases, "980f8d9", &pk, Some(&sig_v9), Some(&sig_rb)).unwrap();
+        let updated = apply_release_signatures(&releases, "239058a", &pk, Some(&sig_v9), Some(&sig_rb)).unwrap();
         assert!(updated.client_manifest_json.is_some());
         assert!(updated.rollback_client_manifest_json.is_some());
-        assert!(release_dir(&releases, "980f8d9").join("payload-v9.json").is_file());
-        assert!(release_dir(&releases, "980f8d9").join("rollback-payload.json").is_file());
+        assert!(release_dir(&releases, "239058a").join("payload-v9.json").is_file());
+        assert!(release_dir(&releases, "239058a").join("rollback-payload.json").is_file());
 
         let _ = std::fs::remove_dir_all(&root);
     }
