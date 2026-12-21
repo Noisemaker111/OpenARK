@@ -170,22 +170,54 @@ export function testBinaries(root: string, jsonLines: string): { name: string; e
   return out;
 }
 
-// These two loopback probes lost A2S requests during concurrent Windows
-// builds. Move just the named tests out of the pool, keeping their original
-// deadlines and assertions. A stale selector must fail the gate.
-export function splitQueryProbe(suite:Suite): Suite | undefined {
-  const test = suite.name==="rust games/evolved/ark-server lib ark_server"
-    ? "tests::net_trace_jsonl_and_stock_post_join_smoke_pass"
-    : suite.name==="rust ark-render/crates/panel bin ark"
-      ? "handover::switch::tests::mock_bidirectional_cpp_to_rust_to_cpp_and_fail_closed_abort" : undefined;
-  if (!test) return;
-  const cmd=[...suite.cmd,"--exact",test];
-  suite.cmd.push("--exact","--skip",test);
-  return {...suite,name:suite.name+" (A2S)",cmd,parse:text=>{
-    const counts=parseLibtest(text);
-    if (counts.pass!==1 || counts.skip || !counts.times.some(t=>t.test===test)) counts.fail=Math.max(1,counts.fail);
-    return counts;
-  }};
+/**
+ * Tests that assert a wall-clock deadline run in the serial lane: after the parallel pool drains, one suite at a
+ * time with one test thread, on every OS, every run. In the pool ~12 suites share the cores and these missed their
+ * deadlines only because the gate starved them (Dec 20-21: run after run went red on a different few). A whole
+ * binary when all its tests are timed; otherwise just the named tests, which its pooled run then skips. No retry:
+ * a deadline that fails in the serial lane fails the gate. A name that matches no test fails it too.
+ */
+export const SERIAL_LANE: { suite: string; tests?: string[]; why: string }[] = [
+  { suite: "rust games/evolved/ark-server test full_parity_20_clients", why: "20-client stress < 5 s: 14.6 s pooled, 3.75 s alone (Dec 21)" },
+  { suite: "rust games/evolved/ark-server test live_world_sync_e2e", why: "world sync + UDP round trip: 14.8 s pooled, 1.3 s alone" },
+  { suite: "rust games/evolved/ark-native-diag test oracles_e2e", why: "two diff oracles < 10 ms each: 2.4 s pooled, 0.19 s alone" },
+  { suite: "rust games/evolved/ark-server-net test wire_proxy_diff", why: "loopback relay with receive deadlines" },
+  {
+    suite: "rust games/evolved/ark-server lib ark_server",
+    tests: ["tests::net_trace_jsonl_and_stock_post_join_smoke_pass", "tests::standby_gate_go_reloads_delta_and_abort_never_binds_ports"],
+    why: "loopback A2S probes with a 2 s receive timeout",
+  },
+  { suite: "rust ark-render/crates/panel bin ark", tests: ["handover::switch::tests::mock_bidirectional_cpp_to_rust_to_cpp_and_fail_closed_abort"], why: "loopback A2S probe" },
+];
+
+/** `--test-threads <n>` in a libtest command set to `n` (libtest refuses the flag twice). */
+function withThreads(cmd: string[], n: string): string[] {
+  const i = cmd.indexOf("--test-threads");
+  return i < 0 ? [...cmd, "--test-threads", n] : [...cmd.slice(0, i + 1), n, ...cmd.slice(i + 2)];
+}
+
+/**
+ * The serial-lane part of a Rust suite, or undefined when none of it is timed. For named tests the pooled `suite`
+ * is changed in place to skip them; `whole` means the entire suite moved to the lane (do not pool it).
+ */
+export function splitSerial(suite: Suite): { serial: Suite; whole: boolean } | undefined {
+  const entry = SERIAL_LANE.find((e) => e.suite === suite.name);
+  if (!entry) return;
+  if (!entry.tests) return { serial: { ...suite, name: `${suite.name} (serial)`, cmd: withThreads(suite.cmd, "1") }, whole: true };
+  const tests = entry.tests;
+  const serial: Suite = {
+    ...suite,
+    name: `${suite.name} (serial: ${tests.length === 1 ? tests[0] : `${tests.length} timed tests`})`,
+    cmd: [...withThreads(suite.cmd, "1"), "--exact", ...tests],
+    parse: (text) => {
+      const c = parseLibtest(text);
+      // Every named test ran and passed; a stale name (filtered to nothing) or an ignored one fails the gate.
+      if (c.pass !== tests.length || c.skip || !tests.every((t) => c.times.some((x) => x.test === t))) c.fail = Math.max(1, c.fail);
+      return c;
+    },
+  };
+  suite.cmd.push("--exact", ...tests.flatMap((t) => ["--skip", t]));
+  return { serial, whole: false };
 }
 
 /** Builds each workspace's tests (cargo serializes builds on the shared target dir), queueing its binaries as soon as it is built. */
@@ -221,10 +253,10 @@ async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool,
         timeoutMs: SUITE_TIMEOUT_MS,
         parse: parseLibtest,
       };
-      const probe = process.platform === "win32" ? splitQueryProbe(suite) : undefined;
-      if (probe) isolated.push(probe);
+      const lane = splitSerial(suite);
+      if (lane) isolated.push(lane.serial);
       if (benchmark) isolated.push(suite);
-      else pool.push(suite);
+      else if (!lane?.whole) pool.push(suite);
     }
   }
   // Doctests last: they need cargo (and its build lock) again, and every workspace's binaries are already running.
