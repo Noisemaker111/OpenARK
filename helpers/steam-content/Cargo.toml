@@ -23,3 +23,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # native-tls (SChannel on Windows) matches installer/ and avoids a C build of ring.
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
+
+# On Linux native-tls is OpenSSL. Build it from source so no machine needs OpenSSL headers installed: the gate's Linux
+# part runs on whichever compute box is free (Dec 21: cloud-box and the game host lack libssl-dev, so it failed there).
+[target.'cfg(target_os = "linux")'.dependencies]
+native-tls = { version = "0.2", features = ["vendored"] }
