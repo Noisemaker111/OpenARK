@@ -8,7 +8,7 @@ import { resolveArkDir, resolveVpsIp, stageTestmapName, WINCLIENT, WINCLIENT_TS 
 import { findRepoRoot, toPosixPath } from "../lib/repo-paths.ts";
 import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, SSH_OPTS, sshCommandArgs, sshRun, type SshResult, TARGET_DIR } from "../lib/ssh.ts";
 import { runUsersSeeCheck } from "../check-users-see.ts";
-import { runBuild } from "./build.ts";
+import { defaultWorkspace, runBuild } from "./build.ts";
 
 export { DETERMINISTIC_FAILURE_RE };
 
@@ -370,11 +370,11 @@ export async function cmdStage(args: string[]) {
 }
 
 export async function cmdClient(args: string[]) {
-  const valued = ["--testmap", "--map", "--extra", "--payload", "--tiny-mods", "--live-add", "--repeat"];
+  const valued = ["--testmap", "--map", "--extra", "--payload", "--tiny-mods", "--live-add", "--repeat", "--win64-file"];
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   const scriptArg = args.find((a, i) => !a.startsWith("--") && !valued.includes(args[i - 1]));
   if (!scriptArg) {
-    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>] [--tiny-mods <ids>] [--live-add <ids>] [--repeat <n>]");
+    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>] [--tiny-mods <ids>] [--live-add <ids>] [--repeat <n>] [--win64-file <file>]...");
     process.exit(1);
   }
   const scriptPath = existsSync(scriptArg) ? resolve(scriptArg) : join(REPO, "tools", "bench", `${scriptArg}.txt`);
@@ -390,9 +390,16 @@ export async function cmdClient(args: string[]) {
   // runs proved the published payload while reading as this checkout's (2026-12-21, a join fix
   // "tested" on the old code). A build is signed as v999.0.0 and staged unless --payload names one.
   let payloadDir = opt("--payload");
+  // The loader the slot runs: this build's d3d11.dll, never the host's main-workspace one (before Dec 21 the slot got
+  // /srv/ark/dev-build-dll's d3d11.dll whatever this checkout built, so a loader change was never what ran).
+  let loaderEnv = "";
   if (!args.includes("--no-build")) {
     const b = await runBuild(["dll"]);
     if (b) process.exit(b);
+    const loader = `${defaultWorkspace("dll")}/target/x86_64-pc-windows-msvc/release/d3d11.dll`;
+    loaderEnv = `WINCLIENT_DLL=${shQuote(loader)} `;
+    const h = await sshRun(`sha256sum ${shQuote(loader)}`, { capture: true });
+    console.log(`[client] loader: this checkout's d3d11.dll sha256 ${String(h.stdout).trim().slice(0, 16)} (${loader})`);
     if (!payloadDir) {
       payloadDir = join(TARGET_DIR, "vps-client-payload");
       rmSync(payloadDir, { recursive: true, force: true });
@@ -455,6 +462,21 @@ export async function cmdClient(args: string[]) {
   // The watchdog's phase budgets (WINCLIENT_BOOT_BUDGET_S, ..._MENU_, ..._JOIN_, ..._LOAD_, ..._SILENCE_, ..._RUN_)
   // follow this side's env: a cold Wine client on a busy host takes minutes to reach the menu, not the default 60 s.
   payloadEnv += budgetEnv(process.env);
+  payloadEnv += loaderEnv;
+  // --win64-file <file> (repeatable): copied next to ShooterGame.exe in this run's slot only (an ark-stream.json for
+  // Tiny's mode, an ark_opt_override.env), removed after the run.
+  const win64Files = args.flatMap((a, i) => (a === "--win64-file" && args[i + 1] ? [args[i + 1]!] : []));
+  if (win64Files.length) {
+    const remote = `${WINCLIENT}/win64-files/${name}`;
+    const up3 = await sshRun(`rm -rf ${shQuote(remote)} && mkdir -p ${shQuote(remote)}`);
+    if (up3.status) process.exit(up3.status ?? 1);
+    for (const f of win64Files) {
+      const put = await sshRun(`cat > ${shQuote(`${remote}/${f.replace(/\\/g, "/").split("/").pop()}`)}`, { input: readFileSync(f) });
+      if (put.status) process.exit(put.status ?? 1);
+    }
+    payloadEnv += `WINCLIENT_WIN64_FILES=${shQuote(remote)} `;
+    console.log(`[client] win64 files for this run: ${win64Files.map((f) => f.replace(/\\/g, "/").split("/").pop()).join(", ")}`);
+  }
   const runCmd = payloadEnv + ["bun", WINCLIENT_TS, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" ");
   // --repeat <n>: n runs back to back on the same held testmap, then one line per run (did it
   // pass, seconds to the join and into the world) so a flaky step shows as a count, not a hunch.

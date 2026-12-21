@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // The Windows ARK client on the VPS (Wine, headless): setup, millisecond preflight, phase-progress watchdog, warm-client lifecycle, and slot management.
-import { cleanWin64Artifacts, keepArtifacts, stagePayload } from "./winclient-payload.ts";
+import { createHash } from "node:crypto";
+import { cleanWin64Artifacts, keepArtifacts, stagePayload, stageWin64Files } from "./winclient-payload.ts";
 import {
   closeSync,
   copyFileSync,
@@ -62,6 +63,7 @@ interface RuntimeConfig {
   ramLimit: string;
   arkBin: string;
   payload: string; // WINCLIENT_PAYLOAD: a signed folder (publish-client-dll.ts --sign-local) `run` stages into its slot only
+  win64Files: string; // WINCLIENT_WIN64_FILES: a folder whose files `run` copies next to ShooterGame.exe for that run only
   tinyMods: string[]; // WINCLIENT_TINY_MODS: mods this slot lacks and must download itself (SteamCMD, own folder), as Tiny does
   liveAdd: string[]; // WINCLIENT_LIVE_ADD: mods `run` adds to the testmap's live-mods.txt once the script waits on livemods_mounted
 }
@@ -83,6 +85,7 @@ function loadConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
     ramLimit: env.WINCLIENT_RAM || DEFAULT_CLIENT_RAM,
     arkBin: env.ARK_BIN || "/srv/ark/bin/ark",
     payload: env.WINCLIENT_PAYLOAD || "",
+    win64Files: env.WINCLIENT_WIN64_FILES || "",
     tinyMods: parseModIds(env.WINCLIENT_TINY_MODS),
     liveAdd: parseModIds(env.WINCLIENT_LIVE_ADD),
   };
@@ -1459,7 +1462,13 @@ async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
 
     cleanWin64Artifacts(win64);
     copyFileSync(cfg.dll, join(win64, "d3d11.dll"));
-    unstage = stagePayload(win64, cfg.payload);
+    const unstagePayload = stagePayload(win64, cfg.payload);
+    const unstageFiles = stageWin64Files(win64, cfg.win64Files);
+    unstage = () => {
+      unstageFiles();
+      unstagePayload();
+    };
+    console.log(`[run] loader d3d11.dll sha256 ${createHash("sha256").update(readFileSync(join(win64, "d3d11.dll"))).digest("hex").slice(0, 16)} (${cfg.dll})`);
     const adminPw = String(st.admin_password ?? "");
     const scriptBody = readFileSync(scriptPath, "utf8").replaceAll("{admin-password}", adminPw);
     const fullBench = [

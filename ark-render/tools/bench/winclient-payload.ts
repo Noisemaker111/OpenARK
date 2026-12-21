@@ -21,6 +21,18 @@ export function stagePayload(win64: string, from: string): () => void {
 export const UI_DUMP_DIR = "ark-bench-ui";
 export const RUN_UI_DIR = "ui";
 
+/** WINCLIENT_WIN64_FILES: every file in `from` copied next to ShooterGame.exe for this run; the undo puts the slot back. */
+export function stageWin64Files(win64: string, from: string): () => void {
+  if (!from || !existsSync(from)) return () => {};
+  const names = readdirSync(from).filter((n) => statSync(join(from, n)).isFile());
+  const old = new Map(names.map((n) => [n, existsSync(join(win64, n)) ? readFileSync(join(win64, n)) : null]));
+  for (const n of names) copyFileSync(join(from, n), join(win64, n));
+  if (names.length) console.log(`[run] staged ${names.join(", ")} next to ShooterGame.exe for this run`);
+  return () => {
+    for (const [n, buf] of old) buf ? writeFileSync(join(win64, n), buf) : rmSync(join(win64, n), { force: true });
+  };
+}
+
 export function cleanWin64Artifacts(win64: string): void {
   if (!existsSync(win64)) return;
   for (const name of (existsSync(win64) ? readdirSync(win64) : [])) {

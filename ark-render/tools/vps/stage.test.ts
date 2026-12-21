@@ -96,3 +96,27 @@ describe("vps client phase budgets", () => {
     expect(budgetEnv({})).toBe("");
   });
 });
+
+describe("vps client --win64-file", () => {
+  test("a run's files go next to ShooterGame.exe and the slot is put back after, an existing file restored", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { stageWin64Files } = await import("../bench/winclient-payload.ts");
+    const root = mkdtempSync(join(tmpdir(), "win64-files-"));
+    const win64 = join(root, "Win64");
+    const from = join(root, "from");
+    mkdirSync(win64);
+    mkdirSync(from);
+    writeFileSync(join(win64, "ark_opt_override.env"), "ARK_OPT_DISABLE=visfix\n");
+    writeFileSync(join(from, "ark_opt_override.env"), "ARK_OPT_ENABLE=chat\n");
+    writeFileSync(join(from, "ark-stream.json"), "{}");
+    const undo = stageWin64Files(win64, from);
+    expect(readFileSync(join(win64, "ark_opt_override.env"), "utf8")).toBe("ARK_OPT_ENABLE=chat\n");
+    expect(existsSync(join(win64, "ark-stream.json"))).toBe(true);
+    undo();
+    expect(readFileSync(join(win64, "ark_opt_override.env"), "utf8")).toBe("ARK_OPT_DISABLE=visfix\n");
+    expect(existsSync(join(win64, "ark-stream.json"))).toBe(false);
+    expect(stageWin64Files(win64, "")).toBeInstanceOf(Function);
+  });
+});
