@@ -38,6 +38,7 @@ import { gateOs, linuxCrates, linuxCratesTouched } from "./gate/plan.ts";
 import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
 import { enqueue, gitIn, hotfixWhy, verdictFor, type Verdict, oldCommits, LAND_PUSH_MARKER, primaryCheckoutRoot, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
+import { readLoopRuns, runLine } from "./gate/budget.ts";
 import { clientKey, findProof, hotReloadAsk, proofFile, realUseRoute, type RealUseRoute } from "./gate/real-use.ts";
 
 const root = primaryCheckoutRoot(resolve(import.meta.dir, ".."));
@@ -194,6 +195,10 @@ function restoreMain() {
 process.on("exit", (code) => {
   if (code !== 0) restoreMain();
   result(code === 0, code === 0 ? undefined : `exit ${code}`);
+  // The add-a-mod budget for each slice this land took (gate/budget.ts; `bun tools/gate/budget.ts` for every run).
+  try {
+    for (const r of readLoopRuns(stateDir).filter((x) => x.run === run)) console.log(`budget: ${runLine(r)}`);
+  } catch {}
   releaseLock(lockFile);
   // Released first, queue read second (a queuer appends first and reads the lock second): nothing is stranded.
   const waiting = queued(queueFile).length;
