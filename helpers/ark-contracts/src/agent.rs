@@ -74,6 +74,9 @@ pub enum AgentRequest {
     State,
     /// Run a console command as the local player controller (e.g. `stat fps`, `r.ScreenPercentage 80`).
     Console { command: String },
+    /// Send one global chat line as the local player, through the same `ServerSendChatMessage` RPC typing uses
+    /// (`openark chat` proves its in-game path with this, no keyboard taken from the player).
+    Chat { text: String },
     /// Read game user settings (resolution, quality, FOV, sensitivity...) as key/value pairs.
     SettingsGet,
     /// Change settings by key (keys as returned by `SettingsGet`); applied and saved.
@@ -294,6 +297,7 @@ mod tests {
         let reqs = [
             AgentRequest::State,
             AgentRequest::Console { command: "stat fps".into() },
+            AgentRequest::Chat { text: "ai hello".into() },
             AgentRequest::Move(MoveInput { forward: 1.0, ms: 500, ..MoveInput::default() }),
             AgentRequest::LearnEngram { name: "Stone Pick".into() },
             AgentRequest::SettingsSet { values: vec![("FOV".into(), "90".into())] },

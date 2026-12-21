@@ -129,6 +129,7 @@ pub fn op_name(req: &AgentRequest) -> &'static str {
         AgentRequest::Hello => "hello",
         AgentRequest::State => "state",
         AgentRequest::Console { .. } => "console",
+        AgentRequest::Chat { .. } => "chat",
         AgentRequest::SettingsGet => "settings_get",
         AgentRequest::SettingsSet { .. } => "settings_set",
         AgentRequest::BrowserList { .. } => "browser_list",
@@ -168,7 +169,7 @@ pub enum Route {
 pub fn route(req: &AgentRequest) -> Route {
     match req {
         AgentRequest::Hello => Route::PipeHello,
-        AgentRequest::State | AgentRequest::Console { .. } | AgentRequest::SettingsGet | AgentRequest::SettingsSet { .. } | AgentRequest::Disconnect => Route::Immediate,
+        AgentRequest::State | AgentRequest::Console { .. } | AgentRequest::Chat { .. } | AgentRequest::SettingsGet | AgentRequest::SettingsSet { .. } | AgentRequest::Disconnect => Route::Immediate,
         AgentRequest::Ui | AgentRequest::UiClick { .. } | AgentRequest::UiFill { .. } | AgentRequest::UiClose => Route::Immediate,
         AgentRequest::Move(_) => Route::PendingMove,
         AgentRequest::Look { .. } | AgentRequest::LevelUp { .. } | AgentRequest::Engrams { .. } | AgentRequest::Action { .. } => Route::ToPlay,
@@ -295,6 +296,19 @@ fn execute_immediate(req: &AgentRequest, fps: f32) -> AgentResponse {
             crate::log(&format!("agent: console {} -> {} chars", crate::ue::redact_secrets(command), out.len()));
             let mut r = AgentResponse::ok();
             r.text = Some(out);
+            r
+        }
+        AgentRequest::Chat { text } => {
+            let pc = agent_hooks::agent_any_controller();
+            if pc == 0 {
+                return no_controller();
+            }
+            if !crate::chat::send_as(std::ptr::without_provenance_mut(pc), text) {
+                return AgentResponse::err("chat send function not found in this build");
+            }
+            crate::log(&format!("agent: chat line sent ({} chars)", text.chars().count()));
+            let mut r = AgentResponse::ok();
+            r.text = Some("chat line sent".into());
             r
         }
         AgentRequest::SettingsGet => settings::settings_get(),
@@ -793,6 +807,7 @@ mod tests {
             (Hello, Route::PipeHello),
             (State, Route::Immediate),
             (Console { command: "stat fps".into() }, Route::Immediate),
+            (Chat { text: "ai hi".into() }, Route::Immediate),
             (SettingsGet, Route::Immediate),
             (SettingsSet { values: vec![] }, Route::Immediate),
             (Disconnect, Route::Immediate),
