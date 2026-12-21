@@ -1,0 +1,17 @@
+# Wireless Power Generator (3416351002) added live reaches an in-world client and its generator
+# opens like a vanilla one (older wireless mods broke here after ARK updates: placed, no inventory).
+# `openark vps client live-mod-wireless --testmap <name> --tiny-mods 3416351002 --live-add 3416351002`:
+# the slot lacks the mod (as Tiny), the runner adds it once this script waits on `wait-event`.
+spawn
+cmd EnableCheats {admin-password}
+cmd cheat God
+cmd cheat SetTimeOfDay 12:00
+# Control: a vanilla Tek Generator spawned the same way (no owner) must open, or a failed open
+# below says nothing about the mod (generators may refuse players outside the owning tribe).
+cmd cheat SpawnActor "Blueprint'/Game/PrimalEarth/Structures/StorageBox_TekGenerator.StorageBox_TekGenerator'" 250 200 0
+open TekGenerator 45
+wait-event livemods_mounted livemods_failed
+# A live-mounted mod's classes load by folder id (/Game/Mods/<id>/...), see live-mod-splus.txt.
+cmd cheat SpawnActor "Blueprint'/Game/Mods/3416351002/WirelessGenerator/BP_WirelessPowerGenerator.BP_WirelessPowerGenerator'" 250 -200 0
+open WirelessPowerGenerator 60
+quit
