@@ -14,6 +14,7 @@ pub const TRACKER_RANGE_UU: f32 = 10_000.0;
 /// Rows the menu shows at once.
 pub const VISIBLE_ROWS: usize = 7;
 
+
 pub const VK_BACK: usize = 0x08;
 pub const VK_RETURN: usize = 0x0D;
 pub const VK_ESCAPE: usize = 0x1B;
