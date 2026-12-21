@@ -191,6 +191,14 @@
     {
       "run": "mkdir -p target && cp tools/gate/windows-lane.json target/windows-lane.json",
       "handoff": "target/windows-lane.json"
+    },
+    {
+      "run": "bun tools/reload.ts queue",
+      "on": "pc",
+      "okExit": [
+        0
+      ],
+      "maxMinutes": 2
     }
   ]
 }

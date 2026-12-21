@@ -1,10 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   CARD_LINES,
   WHAT_MAX,
   auditViolations,
   clientCompileGate,
   notice,
+  queueFrom,
+  queueItems,
+  startPoints,
+  unknownCommand,
   batchWait,
   commitStatus,
   featureOf,
@@ -287,5 +293,54 @@ describe("a client staged with ARK closed counts as landed", () => {
     expect(rowLands({ state: "restart-needed", reason: "running loader has no live swap watcher (close ARK, run 'openark dev --loader')" })).toBe(false);
     expect(rowLands({ state: "restart-needed", reason: "swapped; but startup-only hooks need a restart" })).toBe(false);
     expect(rowLands({ state: "failed", reason: "ARK not running here: v0.1.20 loads at next launch" })).toBe(false);
+  });
+});
+
+describe("openark reload: a landing queues the reload, and a closed game never blocks a land (ask 21)", () => {
+  const spec = JSON.parse(readFileSync(join(import.meta.dir, "..", "door.json"), "utf8")) as Record<string, { run: string; on?: string }[]>;
+  test("door queues the reload after landing, on this PC, and no door stage looks at the game or reloads it", () => {
+    expect(spec.after!.filter((e) => e.on === "pc").map((e) => e.run)).toContain("bun tools/reload.ts queue");
+    const stages = [...spec.lint!, ...spec.typecheck!, ...spec.tests!].map((e) => e.run).join("\n");
+    expect(stages).not.toMatch(/reload|presence|ShooterGame|dev\.ts|hot-?swap|server players/i);
+  });
+  const server: Commit = { sha: "5e".repeat(20), subject: "shrink: gate", body: "", files: ["ark-render/crates/livemods/src/shrink_gate.rs"] };
+  const tools: Commit = { sha: "70".repeat(20), subject: "door: faster", body: "", files: ["tools/check.ts"] };
+  test("queues each game or map commit once per side, skips tooling, and never queues a side twice", () => {
+    expect(queueItems([teleport, server, tools], []).map((i) => `${i.sha.slice(0, 4)}:${i.side}`)).toEqual(["0bd7:client", "0bd7:server", "5e5e:server"]);
+    const queued: ReloadEvent[] = [{ event: "queued", run: "q", sha: teleport.sha, subject: teleport.subject, side: "client", at: "t" }];
+    expect(queueItems([teleport], queued).map((i) => i.side)).toEqual(["server"]);
+  });
+  test("a queue run starts at its last mark, else the side's last reload, and never at a sha a rewrite dropped", () => {
+    const st = { client: { sha: "c1", at: "t" }, server: { sha: "s1", at: "t" } };
+    const all = () => true;
+    expect(queueFrom("client", "m1", st, all)).toBe("m1");
+    expect(queueFrom("server", undefined, st, all)).toBe("s1");
+    expect(queueFrom("client", "gone", st, (s) => s !== "gone")).toBe("c1");
+    expect(queueFrom("server", undefined, {}, all)).toBeNull();
+  });
+  test("--at <sha> ships exactly the last reload..pin: the queue never moves a reload's start, and what landed after the pin stays queued", () => {
+    const pin = "9a".repeat(20);
+    const after: Commit = { ...server, sha: "af".repeat(20), subject: "shrink: after the pin" };
+    // Queued by their landings before Jon's pinned reload ran.
+    const ev: ReloadEvent[] = [
+      { event: "queued", run: "q1", sha: server.sha, subject: server.subject, side: "server", at: "t1" },
+      { event: "queued", run: "q2", sha: after.sha, subject: after.subject, side: "server", at: "t2" },
+    ];
+    const st = { client: { sha: "c0", at: "t0" }, server: { sha: "s0", at: "t0" } };
+    // Start is the side's last reload (or --since), whatever the queue holds: the pinned range is s0..pin, nothing earlier.
+    expect(startPoints(undefined, st)).toEqual({ client: "c0", server: "s0" });
+    expect(startPoints("b4", st)).toEqual({ client: "b4", server: "b4" });
+    // The pinned reload put `server` live and moved the server side to the pin; `after` is past the pin and stays queued.
+    const ran: ReloadEvent[] = [...ev, { event: "live", run: "r", sha: server.sha, subject: server.subject, side: "server", at: "t3" }];
+    const moved = { ...st, server: { sha: pin, at: "t3" } };
+    expect(startPoints(undefined, moved).server).toBe(pin);
+    expect(commitStatus(ran, after.sha).reloads.map((r) => r.event)).toEqual(["queued"]);
+    expect(commitStatus(ran, server.sha).reloads.map((r) => r.event)).toEqual(["queued", "live"]);
+    // The next queue run neither re-queues the pinned commit nor queues `after` twice.
+    expect(queueItems([server, after], ran)).toEqual([]);
+  });
+  test("an unknown subcommand (a typo, or one an older copy predates) is refused, never run as a reload", () => {
+    expect(unknownCommand(["qeueu"])).toContain("unknown command qeueu");
+    for (const ok of [[], ["--at", "abc"], ["--since", "abc", "--dry-run"], ["--plan"]]) expect(unknownCommand(ok)).toBeNull();
   });
 });
