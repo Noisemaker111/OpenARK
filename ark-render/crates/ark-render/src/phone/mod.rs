@@ -1,0 +1,172 @@
+//! The tame phone (Jon, Dec 20: "in gta 5 you can pull up your phone with up arrow ... select
+//! whoever for your car and it arrived right infront of you"). Up arrow raises a phone that calls
+//! the tribe's tracker, then lists the tribe's tames; pick one and it lands beside you. The server
+//! decides (livemods `map_social::tames`): a placed, powered tracker is required (a running
+//! Generator reaches 100 m around itself, a powered Tek Transmitter reaches everywhere), and one
+//! call per two minutes, shared with the map's right-click "Teleport to me".
+//!
+//! Wiring, all on the game thread: `takes_window_message` runs in the map module's
+//! `ProcessMessage` detour before the wheels; `draw_on_hud` runs every `AShooterHUD::DrawHUD`;
+//! `on_server_reply` gets `phone_res`; `agent_action` serves `OpenARK.exe game action phone:<...>`
+//! so screenshots and proofs need no real keyboard.
+
+pub mod draw;
+pub mod model;
+#[cfg(test)]
+mod tests;
+
+use core::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
+
+use self::model::{Effect, Phone, parse_state};
+use crate::hud::canvas::CanvasCtx;
+use crate::hud::draw_cmd::DrawList;
+
+const WM_KEYDOWN: u32 = 0x0100;
+const WM_KEYUP: u32 = 0x0101;
+
+struct Live {
+    phone: Phone,
+    opened_ms: u64,
+}
+
+static STATE: Mutex<Live> = Mutex::new(Live { phone: Phone::new(), opened_ms: 0 });
+/// Set every frame: in the world on a server that speaks arkmods, and nothing else has the keyboard.
+static CAN_OPEN: AtomicBool = AtomicBool::new(false);
+
+fn now_ms() -> u64 {
+    static T0: OnceLock<Instant> = OnceLock::new();
+    T0.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+fn apply(effect: Effect) {
+    match effect {
+        Effect::None => {}
+        Effect::AskState => crate::map::send_wire("phonestate".into()),
+        Effect::Summon(id) => {
+            crate::log(&format!("phone: calling tame {id}"));
+            crate::map::send_wire(format!("phonesummon {id}"));
+        }
+    }
+}
+
+fn with<R>(f: impl FnOnce(&mut Live) -> R) -> Option<R> {
+    STATE.lock().ok().map(|mut l| f(&mut l))
+}
+
+/// Up arrow opens the phone; while it is open it takes the arrows, Enter, Space, 1-9, Esc and
+/// Backspace (each key's UP too). Everything else reaches ARK.
+pub fn takes_window_message(msg: u32, wparam: usize, lparam: isize) -> bool {
+    if msg != WM_KEYDOWN && msg != WM_KEYUP {
+        return false;
+    }
+    let down = msg == WM_KEYDOWN;
+    let repeat = down && (lparam >> 30) & 1 == 1;
+    let now = now_ms();
+    let can_open = CAN_OPEN.load(Ordering::Acquire) && crate::ue::ark_has_focus() && !repeat;
+    let Some((swallow, effect)) = with(|l| {
+        let was_open = l.phone.is_open();
+        let r = l.phone.on_key(down, wparam, can_open, now);
+        if !was_open && l.phone.is_open() {
+            l.opened_ms = now;
+            crate::log("phone: up arrow, calling the tracker");
+        }
+        r
+    }) else {
+        return false;
+    };
+    apply(effect);
+    swallow
+}
+
+/// `phone_res <arg>` from the server: the tracker state or a call's result.
+pub fn on_server_reply(arg: &str) {
+    let now = now_ms();
+    let tames = if arg.starts_with("state|") { crate::map::tames_snapshot() } else { Vec::new() };
+    with(|l| {
+        if !l.phone.is_open() {
+            return;
+        }
+        if let Some(sig) = parse_state(arg, now) {
+            l.phone.on_state(sig, &tames);
+        } else {
+            crate::log(&format!("phone: server says {arg}"));
+            l.phone.on_result(arg, now);
+        }
+    });
+}
+
+/// Every `AShooterHUD::DrawHUD`: notes whether the phone may open, runs its timers, draws it.
+pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
+    let in_world = (pc as usize) >= 0x10000 && crate::livemods::speaks() && crate::pings::wheel_blocked(pc).is_none();
+    CAN_OPEN.store(in_world, Ordering::Release);
+    let now = now_ms();
+    with(|l| {
+        // ARK took the screen (inventory, map, menu): put the phone away.
+        if l.phone.is_open() && (pc as usize) >= 0x10000 && unsafe { crate::map::is_ark_ui_consuming_input(pc) } {
+            l.phone.close();
+        }
+        l.phone.tick(now);
+        if l.phone.is_open() {
+            let mut list = DrawList::new(ctx.clip_x, ctx.clip_y);
+            draw::draw_phone(&mut list, &l.phone, l.opened_ms, now);
+            ctx.submit_draw_list(&list);
+        }
+    });
+}
+
+/// `game action phone:<what>`: `open`, `down`, `up`, `pick[:<n>]` (1-based row), `close`,
+/// `status`. Each answer describes what the phone shows.
+pub fn agent_action(arg: &str) -> Result<String, String> {
+    let now = now_ms();
+    let mut parts = arg.split(':');
+    let verb = parts.next().unwrap_or("");
+    let effect = with(|l| match verb {
+        "open" => {
+            if !CAN_OPEN.load(Ordering::Acquire) {
+                return Err("the phone can't open here (not in the world on an OpenARK server, or ARK UI is open)".to_string());
+            }
+            l.opened_ms = now;
+            Ok(l.phone.open(now))
+        }
+        "down" => Ok(l.phone.on_key(true, model::VK_DOWN, false, now).1),
+        "up" => Ok(l.phone.on_key(true, model::VK_UP, false, now).1),
+        "pick" => {
+            if let Some(n) = parts.next().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n >= 1) {
+                l.phone.select(n - 1);
+            }
+            Ok(l.phone.pick(now))
+        }
+        "close" => {
+            l.phone.close();
+            Ok(Effect::None)
+        }
+        "status" | "" => Ok(Effect::None),
+        other => Err(format!("unknown phone action '{other}' (open, down, up, pick[:n], close, status)")),
+    })
+    .ok_or("phone state unavailable")??;
+    // The agent presses no real key, so nothing waits for a key-up.
+    with(|l| l.phone.release_keys());
+    apply(effect);
+    Ok(with(|l| describe(&l.phone, now)).unwrap_or_default())
+}
+
+fn describe(p: &Phone, now: u64) -> String {
+    let stage = match &p.stage {
+        model::Stage::Closed => "closed".to_string(),
+        model::Stage::Calling { .. } => "calling".to_string(),
+        model::Stage::Menu => "menu".to_string(),
+        model::Stage::Sending { name, .. } => format!("calling {name}"),
+        model::Stage::Done { ok, text, .. } => format!("{} {text}", if *ok { "ok" } else { "failed" }),
+    };
+    let tier = p.signal.as_ref().map_or("?".to_string(), |s| format!("{:?}", s.tier).to_lowercase());
+    let rows: Vec<String> = p
+        .contacts
+        .iter()
+        .enumerate()
+        .map(|(i, c)| format!("{}{}={}{}", i + 1, if i == p.selected { "*" } else { "" }, c.name, if c.reachable { "" } else { " (out of range)" }))
+        .collect();
+    format!("phone {stage}; tracker {tier}; cooldown {}s; {}", p.cooldown_s(now), rows.join(", "))
+}

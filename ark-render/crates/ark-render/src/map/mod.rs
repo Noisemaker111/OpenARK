@@ -867,6 +867,10 @@ unsafe extern "system" fn process_message_hook(
     if msg == crate::focusfix::WM_MOUSEACTIVATE {
         crate::focusfix::on_mouse_activate(hwnd);
     }
+    // The tame phone takes the Up arrow, and its keys while it is open (phone/mod.rs).
+    if crate::hud::custom_map_ui_enabled() && crate::phone::takes_window_message(msg, wparam, lparam) {
+        return 0;
+    }
     // Hold-for-wheel takes the R key and, while a wheel is open, the mouse (wheel/input.rs).
     let replay = |w, l| HOOKS.get().and_then(|h| h.orig_process_msg).map(|o| unsafe { o(this, hwnd, WM_KEYDOWN, w, l) });
     if crate::wheel::takes_window_message(msg, wparam, lparam, replay) {
@@ -1152,6 +1156,18 @@ pub fn tick_local(live_pc: Option<*mut c_void>) {
     }
 }
 
+/// Queues one `livemods` wire message (sent as `arkmods <msg>` on the next server tick).
+pub fn send_wire(msg: String) {
+    if let Ok(mut rt) = runtime().lock() {
+        rt.outbox.push_back(msg);
+    }
+}
+
+/// The player's tribe tames as the server last streamed them.
+pub fn tames_snapshot() -> Vec<crate::map::tames::MapTame> {
+    runtime().lock().map(|rt| rt.tames.tames().to_vec()).unwrap_or_default()
+}
+
 /// Flushes queued `livemods` map wire messages when connected to a cluster server.
 pub fn tick_server(mut send: impl FnMut(&str)) {
     if !crate::hud::custom_map_ui_enabled() {
@@ -1191,18 +1207,10 @@ fn format_action_toast(verb: &str, arg: &str) -> (String, bool) {
     (msg, is_err)
 }
 
-/// Plain words for `tamesummon_res err|<code>` (codes from livemods `map_social::tames::SummonError`).
-fn summon_error_text(code: &str) -> &str {
-    match code {
-        "cooldown" => "wait a moment",
-        "sender_dead" => "you're dead",
-        "not_found" => "it's gone (dead, cryo'd or on another map)",
-        "not_yours" => "it isn't your tribe's",
-        "ridden" => "someone is riding it",
-        "carried" => "it's carrying or being carried",
-        "no_room" => "no open ground within 100 m of you",
-        other => other,
-    }
+/// Plain words for `tamesummon_res err|<code>` (codes from livemods `map_social::tames::SummonError`),
+/// the same the phone shows.
+fn summon_error_text(code: &str) -> String {
+    crate::phone::model::error_text(code)
 }
 
 fn log_friends_roster_if_changed(rt: &mut MapRuntime) {
@@ -1256,6 +1264,10 @@ pub fn reconcile_server_snapshot(
 pub fn on_message(verb: &str, arg: &str) {
     if verb == "server_activity" {
         crate::hud::activity::on_server_message(arg);
+        return;
+    }
+    if verb == "phone_res" {
+        crate::phone::on_server_reply(arg);
         return;
     }
     let mut rt = match runtime().lock() {

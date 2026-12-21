@@ -432,6 +432,7 @@ enum ParsedAction {
     Drink,
     Suicide,
     Wheel(String),
+    Phone(String),
     Inventory,
     Jump,
     Use,
@@ -478,6 +479,9 @@ fn parse_action(raw: &str) -> ParsedAction {
             }
             if let Some(w) = name.strip_prefix("wheel:") {
                 return ParsedAction::Wheel(w.into());
+            }
+            if let Some(w) = name.strip_prefix("phone:") {
+                return ParsedAction::Phone(w.into());
             }
             if let Some(n) = name.strip_prefix("emote:") {
                 return n.parse::<u8>().map_or(ParsedAction::Unknown, ParsedAction::Emote);
@@ -995,6 +999,10 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
         ParsedAction::Drink => use_consumable(f, pc, p, false),
         ParsedAction::Suicide => suicide(f, pc),
         ParsedAction::Wheel(arg) => match crate::wheel::agent_action(pc, &arg) {
+            Ok(text) => AgentResponse { text: Some(text), ..AgentResponse::ok() },
+            Err(e) => AgentResponse::err(e),
+        },
+        ParsedAction::Phone(arg) => match crate::phone::agent_action(&arg) {
             Ok(text) => AgentResponse { text: Some(text), ..AgentResponse::ok() },
             Err(e) => AgentResponse::err(e),
         },
