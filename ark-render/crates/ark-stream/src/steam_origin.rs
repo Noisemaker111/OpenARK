@@ -42,15 +42,30 @@ pub trait ChunkFetcher: Send + Sync {
 }
 
 /// Valve's public CDN with host failover; decrypt + SHA-1/Adler-32 verify in `steam_content`.
+/// The server directory GET (`Cdn::discover`, 0.1-3 s) runs on the first chunk miss, not in
+/// [`SteamOrigin::open`]: a payload hot-swap with a warm cache never touches the network, and
+/// racing first misses wait for the one discovery.
 pub struct CdnFetcher {
-    cdn: Cdn,
+    cdn: Mutex<Option<Arc<Cdn>>>,
     keys: HashMap<u32, DepotKey>,
+}
+
+impl CdnFetcher {
+    fn cdn(&self) -> Result<Arc<Cdn>, String> {
+        let mut g = self.cdn.lock().map_err(|_| "Steam CDN lock poisoned".to_string())?;
+        if let Some(c) = g.as_ref() {
+            return Ok(Arc::clone(c));
+        }
+        let c = Arc::new(Cdn::discover().map_err(|e| format!("Steam CDN: {e}"))?);
+        *g = Some(Arc::clone(&c));
+        Ok(c)
+    }
 }
 
 impl ChunkFetcher for CdnFetcher {
     fn fetch_plain(&self, depot: u32, chunk: &Chunk) -> Result<Vec<u8>, String> {
         let key = self.keys.get(&depot).ok_or_else(|| format!("no depot key for {depot}"))?;
-        self.cdn.fetch_plain_chunk(depot, key, chunk).map_err(|e| e.to_string())
+        self.cdn()?.fetch_plain_chunk(depot, key, chunk).map_err(|e| e.to_string())
     }
 }
 
@@ -155,14 +170,14 @@ impl SteamOrigin {
     }
 
     /// Opens the Tiny install at `tiny_root` for `origin`: manifests from
-    /// `<tiny_root>/OpenARK/steam`, keys from the local Steam client, chunks from Valve's CDN.
-    /// Every failure is a plain message starting with [`TINY_STEAM_KEY_MESSAGE`].
+    /// `<tiny_root>/OpenARK/steam`, keys from the local Steam client, chunks from Valve's CDN
+    /// (found on the first chunk miss). Every failure is a plain message starting with
+    /// [`TINY_STEAM_KEY_MESSAGE`].
     pub fn open(tiny_root: &Path, origin: SteamDepotOrigin) -> Result<Self, String> {
         let steam = SteamRoot::discover().map_err(|e| format!("{TINY_STEAM_KEY_MESSAGE} ({e})"))?;
         let dir = tiny_root.join(STEAM_MANIFEST_DIR);
         let (depots, keys) = load_depots(&dir, origin, &|d| steam.depot_key(d).map_err(|e| e.to_string()))?;
-        let cdn = Cdn::discover().map_err(|e| format!("{TINY_STEAM_KEY_MESSAGE} (Steam CDN: {e})"))?;
-        Ok(Self::from_depots(depots, Box::new(CdnFetcher { cdn, keys }), DEFAULT_MEMO_CHUNKS))
+        Ok(Self::from_depots(depots, Box::new(CdnFetcher { cdn: Mutex::new(None), keys }), DEFAULT_MEMO_CHUNKS))
     }
 
     /// `(depot, gid)` of every merged manifest, base depot first.
