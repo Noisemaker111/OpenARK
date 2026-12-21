@@ -15,7 +15,7 @@ fn window_summarizes_join_failures_hitches_and_stream() {
     w.feed(
         &lines(&[
             json!({"ts":101,"kind":"payload_loaded","version":1014}),
-            json!({"ts":102,"kind":"heartbeat","map":"/Game/Maps/TheIslandSubMaps/TheIsland?Name=you","frame_ms":16.0}),
+            json!({"ts":102,"kind":"heartbeat","map":"/Game/Maps/TheIslandSubMaps/TheIsland?Name=jdoe","frame_ms":16.0}),
             json!({"ts":103,"kind":"join_stage","stage":"loading_map","map":"TheIsland","msg":"loading_map TheIsland (prev loading_mods 2.0s, total 12.0s)","elapsed_ms":12000,"prev_ms":2000,"bytes_read":10485760,"stream_wire_bytes":4194304,"stream_rate_bps":524288}),
             json!({"ts":104,"kind":"modsync_start","msg":"111,222,333"}),
             json!({"ts":105,"kind":"modsync_progress","msg":"1/3 ready, 40 MB","ready":1,"mb":40}),
@@ -25,7 +25,7 @@ fn window_summarizes_join_failures_hitches_and_stream() {
             json!({"ts":109,"kind":"heartbeat","frame_ms":18.0}),
             json!({"ts":110,"kind":"stream_stats","milestone":"loading_map","wire_fetched_bytes":2097152,"raw_served_bytes":4194304,"files_opened":6,"hit_rate_pct":50.0,"tid":9}),
             json!({"ts":111,"kind":"stream_stats","milestone":"world_spawn","wire_fetched_bytes":5242880,"files_opened":12,"tid":9}),
-            json!({"ts":112,"kind":"net_failure","type":"ConnectionTimeout","reason":"connection to the host has been lost","msg":"lost 203.0.113.11:7777","stage":"loading_map","elapsed_ms":551000,"stage_ms":120000,"bytes_read":130547712,"stream_wire_bytes":5242880,"stream_rate_bps":262144,"mods_state":"3/3 ready","mods_ready":3,"mods_total":3,"mods_mb":40}),
+            json!({"ts":112,"kind":"net_failure","type":"ConnectionTimeout","reason":"connection to the host has been lost","msg":"lost 203.0.113.166:7777","stage":"loading_map","elapsed_ms":551000,"stage_ms":120000,"bytes_read":130547712,"stream_wire_bytes":5242880,"stream_rate_bps":262144,"mods_state":"3/3 ready","mods_ready":3,"mods_total":3,"mods_mb":40}),
             json!({"ts":113,"kind":"payload_rollback","msg":"v1015 crashed at boot"}),
             json!({"ts":114,"kind":"chat","msg":"hello from a player"}),
         ]),
@@ -126,12 +126,12 @@ fn opt_in_never_sends_history_and_reports_are_scrubbed() {
     let mut st = DiagState::default();
     turn_on(&mut st, &insts, now_unix());
     assert!(ark_contracts::diag_report::valid_install_id(&st.install_id));
-    let scrub = Scrubber::new(["you"]);
+    let scrub = Scrubber::new(["jdoe"]);
     assert!(collect_into(&mut st, &insts, &scrub, SystemTime::now(), true).is_empty());
 
     append(
         &w,
-        "{\"kind\":\"travel_failure\",\"type\":\"PendingConnectionFailure\",\"msg\":\"you at C:\\\\Users\\\\you\\\\x 10.0.0.2 ?Password=hunter2 76561198012345678\"}\n",
+        "{\"kind\":\"travel_failure\",\"type\":\"PendingConnectionFailure\",\"msg\":\"jdoe at C:\\\\Users\\\\jdoe\\\\x 10.0.0.2 ?Password=hunter2 76561198012345678\"}\n",
     );
     // Dry run leaves the cursor; the real pass consumes the line once.
     assert_eq!(collect_into(&mut st, &insts, &scrub, SystemTime::now(), false).len(), 1);
@@ -142,7 +142,7 @@ fn opt_in_never_sends_history_and_reports_are_scrubbed() {
     assert_eq!((r.source.as_str(), r.mode.as_str(), r.install_id.as_str()), ("client", "tiny", st.install_id.as_str()));
     assert_eq!(r.validate(), Ok(()));
     let text = serde_json::to_string(r).unwrap();
-    for leak in ["you", "10.0.0.2", "hunter2", "76561198012345678", "Users"] {
+    for leak in ["jdoe", "10.0.0.2", "hunter2", "76561198012345678", "Users"] {
         assert!(!text.contains(leak), "{leak} leaked: {text}");
     }
     assert!(text.contains("PendingConnectionFailure"));
@@ -153,7 +153,7 @@ fn opt_in_never_sends_history_and_reports_are_scrubbed() {
 fn crash_events_carry_frames_but_no_file_paths() {
     use crate::game_watch::crash::{Crash, Frame};
     let c = Crash {
-        crashstack: Some(PathBuf::from(r"C:\Users\you\ARK\Saved\Logs\12.13-14.55.03.crashstack")),
+        crashstack: Some(PathBuf::from(r"C:\Users\jdoe\ARK\Saved\Logs\12.13-14.55.03.crashstack")), // public-leak: ok
         dump: None,
         exception_code: Some(0xC000_0005),
         exception: Some("access violation (0xC0000005)".into()),
@@ -247,13 +247,13 @@ fn app_log_collects_steps_errors_freezes_and_scrubs() {
     std::fs::write(&log, "100 start v0.1.17\n").unwrap();
 
     let mut st = DiagState { enabled: true, install_id: "dr-0123456789abcdef".into(), ..Default::default() };
-    let scrub = Scrubber::new(["you"]);
+    let scrub = Scrubber::new(["jdoe"]);
     // First pass when app_log_cursor is None initializes cursor at EOF (no old history sent).
     assert!(collect_app_log(&mut st, &log, &scrub, 200, true).is_none());
 
     let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
     writeln!(f, "201 click TinyAction on Unlock").unwrap();
-    writeln!(f, "202 ERROR [ui] Failed for you at C:\\Users\\you\\x 10.0.0.2").unwrap();
+    writeln!(f, "202 ERROR [ui] Failed for jdoe at C:\\Users\\jdoe\\x 10.0.0.2").unwrap(); // public-leak: ok
     writeln!(f, "205 FREEZE blocked_ms=3200 ongoing=1 last=click Join").unwrap();
     writeln!(f, "209 CRASH panic boom").unwrap();
 
@@ -266,7 +266,7 @@ fn app_log_collects_steps_errors_freezes_and_scrubs() {
     assert_eq!(rep.events[2].detail.as_deref(), Some("click Join"));
     assert!(rep.is_urgent());
     let text = serde_json::to_string(&rep).unwrap();
-    for leak in ["you", "10.0.0.2", "Users"] {
+    for leak in ["jdoe", "10.0.0.2", "Users"] {
         assert!(!text.contains(leak), "{leak} leaked: {text}");
     }
     assert_eq!(rep.validate(), Ok(()));
@@ -373,7 +373,7 @@ fn typed_join_events_scrub_and_flush_immediately_on_stuck_failed_crashed() {
     let t0 = 1_700_000_000u64;
     turn_on(&mut st, &insts, t0);
     st.app_log_cursor = Some(std::fs::metadata(&app_log).unwrap().len());
-    let scrub = Scrubber::new(["you"]);
+    let scrub = Scrubber::new(["jdoe"]);
 
     // 1. Pre-launch SetupTiny in app.log + active LoadGameData join_stage & join_progress in diag.
     let mut prog = ProgressMetric {
@@ -393,8 +393,8 @@ fn typed_join_events_scrub_and_flush_immediately_on_stuck_failed_crashed() {
         source: JoinSource::AppButton,
         install_mode: InstallMode::Tiny,
         target_label: "The Island".into(),
-        target_address: Some("203.0.113.11:7777".into()),
-        map: Some("/Game/Maps/TheIsland.umap?Password=hunter2&Name=you".into()),
+        target_address: Some("203.0.113.166:7777".into()),
+        map: Some("/Game/Maps/TheIsland.umap?Password=hunter2&Name=jdoe".into()),
         stage: JoinStage::SetupTiny,
         substate: StageSubstate::TinyDownloadCore,
         progress: prog.clone(),
@@ -410,7 +410,7 @@ fn typed_join_events_scrub_and_flush_immediately_on_stuck_failed_crashed() {
     assert_eq!(app_rep.events[0].detail.as_deref(), Some("setup_tiny:tiny_download_core"));
     assert_eq!(app_rep.events[0].map.as_deref(), Some("TheIsland"));
     let app_json = serde_json::to_string(&app_rep).unwrap();
-    for leak in ["203.0.113.11", "hunter2", "you"] {
+    for leak in ["203.0.113.166", "hunter2", "jdoe"] {
         assert!(!app_json.contains(leak), "{leak} leaked in app report: {app_json}");
     }
 
@@ -462,7 +462,7 @@ fn typed_join_events_scrub_and_flush_immediately_on_stuck_failed_crashed() {
     stuck_snap.stuck = Some(StuckInfo {
         reason: StuckReason::LoadStalled,
         quiet_secs: 32,
-        summary: "Load stalled for you at C:\\Users\\you\\ARK 203.0.113.11:7777".into(),
+        summary: "Load stalled for jdoe at C:\\Users\\jdoe\\ARK 203.0.113.166:7777".into(), // public-leak: ok
         next_step: "Restart ARK".into(),
         top_frames: vec!["ShooterGame.exe+0x22a45f8".into()],
     });
@@ -477,13 +477,13 @@ fn typed_join_events_scrub_and_flush_immediately_on_stuck_failed_crashed() {
     // 3. `failed` event (InvalidPassword + sensitive fields) flushes immediately (3rd POST).
     let failed_snap = JoinSnapshot {
         stage: JoinStage::Failed,
-        target_address: Some("203.0.113.11:7777".into()),
+        target_address: Some("203.0.113.166:7777".into()),
         failure: Some(JoinFailure {
             kind: FailureKind::InvalidPassword,
             stage: JoinStage::ConnectServer,
             summary: "Invalid password ?Password=hunter2 for 76561198012345678".into(),
             next_step: "Retry".into(),
-            crash_files: vec![r"C:\Users\you\ARK\Saved\Logs\Dump-1.dmp".into()],
+            crash_files: vec![r"C:\Users\jdoe\ARK\Saved\Logs\Dump-1.dmp".into()], // public-leak: ok
             ..Default::default()
         }),
         ..load_snap.clone()
@@ -503,7 +503,7 @@ fn typed_join_events_scrub_and_flush_immediately_on_stuck_failed_crashed() {
             stage: JoinStage::LoadMap,
             summary: "access violation in ShooterGame.exe+0x22a45f8".into(),
             next_step: "Run game crash".into(),
-            crash_files: vec![r"C:\Users\you\ARK\Saved\Logs\Dump-2.dmp".into()],
+            crash_files: vec![r"C:\Users\jdoe\ARK\Saved\Logs\Dump-2.dmp".into()], // public-leak: ok
             frames: vec!["ShooterGame.exe+0x22a45f8".into()],
             ..Default::default()
         }),
@@ -520,7 +520,7 @@ fn typed_join_events_scrub_and_flush_immediately_on_stuck_failed_crashed() {
     let bodies = received.lock().unwrap();
     assert_eq!(bodies.len(), 4, "mock HTTP sink must receive 1 routine + 3 urgent flushes");
     for (idx, body) in bodies.iter().enumerate() {
-        for leak in ["203.0.113.11", "hunter2", "you", "76561198012345678", "Dump-1.dmp", "Dump-2.dmp", "Users"] {
+        for leak in ["203.0.113.166", "hunter2", "jdoe", "76561198012345678", "Dump-1.dmp", "Dump-2.dmp", "Users"] {
             assert!(!body.contains(leak), "POST #{idx} leaked {leak}: {body}");
         }
     }

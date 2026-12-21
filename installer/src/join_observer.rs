@@ -988,7 +988,7 @@ mod tests {
             pid: Some(4242),
             payload_version: Some(1018),
             target_label: "The Island".into(),
-            target_address: Some("203.0.113.11:7777".into()),
+            target_address: Some("203.0.113.166:7777".into()),
             map: Some("TheIsland".into()),
             stage: JoinStage::LoadGameData,
             substate: StageSubstate::None,
