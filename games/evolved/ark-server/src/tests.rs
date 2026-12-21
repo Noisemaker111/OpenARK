@@ -625,6 +625,26 @@ fn bp_receive_tick_skips_stasised_dino_but_ticks_awakened_and_non_dino() {
     assert!(!gp.bp_host.is_valid_object(dino_vm));
 }
 
+/// Three loopback ports free for TCP and UDP, below every OS's ephemeral range (Linux 32768-60999,
+/// Windows 49152-65535), so no socket bound to port 0 can be handed one before the test binds it.
+/// Each process starts at its own offset so parallel suites keep apart too.
+fn unclaimable_ports() -> [u16; 3] {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let base = 20_000 + (std::process::id() % 1_000) * 12;
+    let mut out = Vec::with_capacity(3);
+    while out.len() < 3 {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        assert!(n < 12_000, "no free loopback port below the ephemeral range");
+        let port = (20_000 + (base - 20_000 + n) % 12_000) as u16;
+        let free = TcpListener::bind(("127.0.0.1", port)).is_ok() && std::net::UdpSocket::bind(("127.0.0.1", port)).is_ok();
+        if free {
+            out.push(port);
+        }
+    }
+    [out[0], out[1], out[2]]
+}
+
 #[test]
 fn standby_gate_go_reloads_delta_and_abort_never_binds_ports() {
     let dir = temp_test_dir("standby");
@@ -655,11 +675,10 @@ fn standby_gate_go_reloads_delta_and_abort_never_binds_ports() {
     let tribe = ArkTribe::new_minimal(777, "HandoverTribe", 100099, "HandoverPlayer", "TheIsland");
     std::fs::write(delta_dir.join("777.arktribe"), tribe.write()).unwrap();
 
-    // Reserve free loopback ports, then release them so standby can bind after `go`.
-    let free_port = || TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let game_port = free_port();
-    let query_port = free_port();
-    let rcon_port = free_port();
+    // Ports the standby binds only after `go`, so they are picked now and left free. Picked from
+    // port 0 they raced: a parallel test's server bound port 0 and got the same one, and the A2S
+    // probe below read that server's steam id (issues #111, #116).
+    let [game_port, query_port, rcon_port] = unclaimable_ports();
     let want_steam_id = 90200012345000077u64;
 
     // 1. Test `go` path: boot standby -> ready -> verify port still free -> signal go -> live!
