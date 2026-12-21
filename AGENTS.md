@@ -9,16 +9,17 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 - `bun tools/openark.ts commands` — list all CLI commands and usage.
 - `bun tools/openark.ts rust-loop plan` — live Rust server score and next offline batch (replaces any status doc).
 - `bun tools/openark.ts hygiene-check` — root docs (`README.md`, `AGENTS.md`, `docs/`), drift, rails, FString and raw-offset gate.
-- `bun run check` — full test gate (CI runs the same file on Linux).
+- `door` — the one check to land on `main`: commit your slice, then run `door` from the worktree. It rebases on origin/main, checks the diff on the Linux runner (rustfmt, clippy and tests on affected crates, tsc, affected bun tests; 60 s), scans it and fast-forwards `main`. Exit 1 is your code; exit 3 or 4 is a door bug, not your code. `door --no-land` checks without landing.
+- `bun tools/check.ts` (`bun run check`) — the full suite. It runs after landing (door's `after`), with parity, sims and in-game checks, and a failure opens a GitHub issue; run it by hand when you want it.
 
 ## Trying a change in the game: hot reload
 
 Jon plays on his own Tiny ARK and his own cluster; try in-game changes there by hot reload. Never boot a second ARK or restart his game or a map for a change hot reload can carry.
 
-- Client payload (`ark-render/crates/ark-render`, `helpers/`, Tiny and full-install mods): `bun tools/openark.ts dev` builds on this PC, signs, and swaps the payload into Jon's running Tiny between frames (~2 min). A clean tree that goes live writes the hot-reload record `openark land` takes. `--full` also stages Jon's Steam install, only when he asks.
+- Client payload (`ark-render/crates/ark-render`, `helpers/`, Tiny and full-install mods): `bun tools/openark.ts dev` builds on this PC, signs, and swaps the payload into Jon's running Tiny between frames (~2 min). `--full` also stages Jon's Steam install, only when he asks.
 - C++ server mods (`arkfix`, `livemods`): `openark dev --server <map>` builds them, gates them on a staging copy of that map's save, then hot-swaps them on the running map with players on. Run `openark server players` first: if anyone besides Jon is on that map, stop and ask Jon.
 - Both at once: `openark dev --server <map>`. Its table says `live`, `pending`, `restart-needed` or `failed` per target.
-- Hot reload cannot carry the `d3d11.dll` loader, the `OpenARK.exe` installer or startup-only hooks (`openark dev` says `restart-needed`). Only those take a fresh process: ask Jon to restart his game, or the accept rig (`accept run`, a second ARK beside his) proves them. `openark land` runs the rig only for those files, and `app-release` runs it once before shipping to players, because players cold boot.
+- Hot reload cannot carry the `d3d11.dll` loader, the `OpenARK.exe` installer or startup-only hooks (`openark dev` says `restart-needed`). Only those take a fresh process: ask Jon to restart his game, or the accept rig (`accept run`, a second ARK beside his) proves them. `app-release` runs the rig once before shipping to players, because players cold boot.
 
 ## Rust server parity loop
 
@@ -42,4 +43,4 @@ Jon plays on his own Tiny ARK and his own cluster; try in-game changes there by 
 
 - Keep root markdown to `README.md` and `AGENTS.md` (no `STATE.md` diary logs at root). Put real research, design notes, and findings in `docs/`. Git log and `rust-loop score` hold history and scores.
 - One slice per commit. Don't leave unrelated dirty edits stacked on `main`, and don't add new `tools/*.ts` scripts when an existing command covers the job.
-- No PRs: `openark land --queue <sha>` moves `main` (fast-forward only). Jon decides when to ship (`openark train`).
+- No PRs: `door` moves `main` (fast-forward only). Jon decides when to ship (`openark train`).

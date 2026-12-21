@@ -26,7 +26,7 @@ Download: [openark.noisemakerjon.com](https://openark.noisemakerjon.com/). Use *
 | Both | Two-way crafting across open inventory/station | `openark sim run craft-two-way` | `ark-render/crates/livemods/src/crafting`, `ark-render/crates/ark-render/src/crafting`, `tools/sim/scenarios/craft-two-way.ts` |
 | Server | Stack identical work structures (`x2`..`x10`) | `openark sim run structure-stack` | `ark-render/crates/livemods/src/stacking`, `tools/sim/scenarios/structure-stack.ts` |
 | Client | App & live payload auto-updates | `OpenARK.exe update check`, `install`, `live`, `auto`; `bun tools/accept/live-update.ts`, `swap-soak.ts` | `installer/src/releases.rs`, `installer/src/api/update.rs`, `installer/src/payload_release.rs`, `ark-render/crates/ark-render/src/self_update/auto.rs`, `ark-render/crates/ark-render/src/self_update/release.rs`, `ark-render/crates/ark-loader/src/host_abi.rs`, `helpers/ark-contracts/src/client_options.rs` |
-| Both | Gate, land (`main` FF only), and release train | `openark land --queue <sha>`, `openark train status`, `openark train --rehearse`, `openark train` | `tools/land.ts`, `tools/land-queue.ts`, `tools/train.ts`, `tools/ship-inputs.ts`, `tools/app-release.ts`, `tools/accept/gate.ts`, `.github/workflows/release.yml` |
+| Both | Land (`main` FF only, one check) and release train | `door`, `openark train status`, `openark train --rehearse`, `openark train` | `door.json`, `tools/check.ts`, `tools/train.ts`, `tools/ship-inputs.ts`, `tools/app-release.ts`, `tools/accept/gate.ts`, `.github/workflows/release.yml` |
 | Client | Isolated rig (second ARK) for what hot reload cannot carry: loader, installer, and the cold boot before app-release; in-game changes use `openark dev` | `accept status`, `accept run`; `bun tools/accept/rig.ts` | `accept.json`, `tools/accept/rig.ts`, `tools/accept/scenarios.ts`, `installer/src/api/process.rs` |
 | Both | Live Workshop mod add/remove with automatic handover | `ark boot-mods`; `openark vps stage mod`, `promote mod`; `openark sim run live-mod-add` | `ark-render/crates/panel/src/routes/settings.rs`, `ark-render/crates/panel/src/modinstall.rs`, `ark-render/crates/panel/src/handover/boot_mods.rs`, `ark-render/crates/livemods/src/plan.rs`, `ark-render/crates/livemods/src/sync.rs`, `ark-render/crates/livemods/src/post_mount.rs`, `ark-render/crates/ark-render/src/livemods.rs`, `ark-render/crates/ark-render/src/mod_disable.rs`, `tools/sim/scenarios/live-mod-add.ts` |
 | Both | Visible hit registration | Automatic | `ark-render/crates/ark-render/src/hitreg.rs`, `ark-render/crates/livemods/src/hitreg` |
@@ -62,7 +62,7 @@ Download: [openark.noisemakerjon.com](https://openark.noisemakerjon.com/). Use *
 | `games/evolved/` | Ground truth (`arkpdb`, `ark-server-abi`) & pure-Rust `ark-server` crates |
 | `helpers/{ark-contracts,ark-metrics,game-toolkit}` | Shared contracts, metrics, typed memory rails |
 | `installer/` | Standalone Win32 app (`OpenARK.exe`, `ark-patcher`) |
-| `tools/` | Root CLI (`openark.ts`), `check.ts` test gate, release & hygiene |
+| `tools/` | Root CLI (`openark.ts`), `check.ts` after-land suite, release & hygiene |
 
 ## Commands
 
@@ -71,7 +71,8 @@ bun tools/openark.ts commands       # List all CLI commands
 bun tools/openark.ts rust-loop plan # Rust server parity score & next offline batch
 bun tools/openark.ts hygiene-check  # Docs, drift, rails, FString & raw-offset gate
 bun tools/openark.ts dev            # Live-swap payload into Tiny ARK
-bun run check                       # Full test gate (same on Linux CI)
+door                                # The one check: lands your committed slice on main
+bun run check                       # Full suite (runs after landing; by hand too)
 bun tools/command-perf.ts           # Slowest recorded commands, builds & gates
 bun tools/offsite-backup.ts install # 3-hourly world backup to GCS
 ```

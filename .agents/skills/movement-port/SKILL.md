@@ -9,7 +9,7 @@ The movement scoreboard is `bun tools/openark.ts rust-loop port`: stock function
 
 ## Porter brief (fill the brackets)
 
-- Every owner is assigned directly by the lead, branches from origin/main and lands its own small slices with `openark land --queue <sha>` about every 30 minutes. No nested delegation: an owner never spawns helpers or integrates another worker's commits. `openark land` drops a slice whose branch sits on a main that moved on over an hour ago or that carries commits written over an hour ago.
+- Every owner is assigned directly by the lead, branches from origin/main and lands its own small slices by committing and running `door` from its worktree about every 30 minutes. No nested delegation: an owner never spawns helpers or integrates another worker's commits.
 
 - Goal: make [function list] faithful line-by-line ports of the decompiled stock server. Exclusive edit paths: [files/functions]. Other workers own [areas]; report needs instead of editing them.
 - First remove these review findings that stock lacks: [file:line + stock address + what to remove].
@@ -17,9 +17,9 @@ The movement scoreboard is `bun tools/openark.ts rust-loop port`: stock function
 - Read stock with `bun tools/openark.ts pdb server src <Class::Function>`. Its header shows earlier portmap notes, linked Rust ports and checklist status; read them first. Use `pdb server disasm <addr>` when pseudo-C is ambiguous and `pdb server vtable UShooterCharacterMovement --slot 0xNNN` to name a virtual call.
 - Record any non-obvious stock finding with `portmap note <Class::Function> "<finding>"` (PC-only; not through `compute`).
 - Never add a condition, branch, clamp, tolerance, fallback or number the stock function lacks, even if a replay gets worse. Where stock needs data the server lacks, leave that branch documented as unported; don't substitute a default.
-- Every Rust fn that ports a stock function carries a `/// Stock `Class::Function`` tag and its address. `portmap lint --changed --base origin/main` (part of the land gate) fails on untagged ports.
+- Every Rust fn that ports a stock function carries a `/// Stock `Class::Function`` tag and its address. `portmap lint --changed --base origin/main` (in `bun tools/check.ts`, after landing) fails on untagged ports.
 - Don't run `rust-loop port verify`; an independent reviewer records checks.
-- Checks: `rust-loop check --crate ark-movement` and `--crate ark-server`, `cargo test --profile fast --manifest-path games/evolved/ark-server/Cargo.toml --no-run`, `bun test tools/server-ledger.test.ts`, then `stock-compare moves` (report numbers, never tune to them). `--profile fast`, no game/rig/server launches, no `git stash`, one slice per commit naming the stock function; land each slice yourself with `openark land --queue <sha>` after its checks pass.
+- Checks: `rust-loop check --crate ark-movement` and `--crate ark-server`, `cargo test --profile fast --manifest-path games/evolved/ark-server/Cargo.toml --no-run`, `bun test tools/server-ledger.test.ts`, then `stock-compare moves` (report numbers, never tune to them). `--profile fast`, no game/rig/server launches, no `git stash`, one slice per commit naming the stock function; land each slice yourself: commit, then `door` (exit 3 or 4 is a door bug, not your code).
 - Report: per commit what changed; what stays unported and why; functions ready for an independent check; final replay numbers.
 
 ## Reviewer brief
