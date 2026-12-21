@@ -400,6 +400,76 @@ fn write_livemods_receipt(dir: &Path, sha256: &str, generation: u32, ok: bool, l
     atomic_write_logged("arkfix", &dir.join(LIVEMODS_LOADED_JSON), &body);
 }
 
+/// What happened on the game thread since the last `EndFrame`, for the frame-gap line.
+const GAP_ARKFIX_SWAP: u8 = 1;
+const GAP_LIVEMODS_SWAP: u8 = 2;
+static GAP_CAUSE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Game-thread frame gaps (`EndFrame` to `EndFrame`), measured here in the host because each
+/// arkfix generation's tick_diag starts fresh after a swap and so never sees the swap's frame.
+/// Logs every gap that holds a hot swap, and any other gap far above the recent median.
+struct FrameGaps {
+    last: Option<Instant>,
+    ring_us: [u32; FrameGaps::RING],
+    n: usize,
+    last_stall_line: Option<Instant>,
+}
+
+impl FrameGaps {
+    const RING: usize = 64;
+    /// Below this a gap is never a stall (idle maps tick at ~3 Hz).
+    const STALL_MIN_US: u32 = 100_000;
+
+    const fn new() -> Self {
+        Self { last: None, ring_us: [0; Self::RING], n: 0, last_stall_line: None }
+    }
+
+    /// Median of the frame gaps before this one, once the ring is full.
+    fn median_us(&self) -> Option<u32> {
+        (self.n >= Self::RING).then(|| {
+            let mut v = self.ring_us;
+            *v.select_nth_unstable(Self::RING / 2).1
+        })
+    }
+
+    /// Records one frame end; returns the line to log, if any.
+    fn on_end_frame(&mut self, now: Instant, cause: u8) -> Option<String> {
+        let prev = self.last.replace(now)?;
+        let gap_us = now.duration_since(prev).as_micros().min(u32::MAX as u128) as u32;
+        let median = self.median_us();
+        let line = match (cause, median) {
+            (0, Some(m)) if gap_us >= Self::STALL_MIN_US && gap_us >= m.saturating_mul(3) => {
+                let quiet = self.last_stall_line.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(1));
+                quiet.then(|| {
+                    self.last_stall_line = Some(now);
+                    frame_gap_line(gap_us, m, "")
+                })
+            }
+            (0, _) => None,
+            (c, m) => Some(frame_gap_line(gap_us, m.unwrap_or(0), gap_cause_label(c))),
+        };
+        self.ring_us[self.n % Self::RING] = gap_us;
+        self.n += 1;
+        line
+    }
+}
+
+fn gap_cause_label(cause: u8) -> &'static str {
+    match cause & (GAP_ARKFIX_SWAP | GAP_LIVEMODS_SWAP) {
+        GAP_ARKFIX_SWAP => " [arkfix hot swap]",
+        GAP_LIVEMODS_SWAP => " [livemods hot swap]",
+        _ => " [arkfix + livemods hot swap]",
+    }
+}
+
+fn frame_gap_line(gap_us: u32, median_us: u32, cause: &str) -> String {
+    format!("arkfix: frame gap {:.1} ms (median {:.1} ms){cause}", gap_us as f64 / 1000.0, median_us as f64 / 1000.0)
+}
+
+thread_local! {
+    static FRAME_GAPS: std::cell::RefCell<FrameGaps> = const { std::cell::RefCell::new(FrameGaps::new()) };
+}
+
 extern "C" fn host_end_frame(mgr: usize) {
     let cur = ACTIVE_END_FRAME.load(Ordering::Acquire);
     if cur != 0 {
@@ -411,6 +481,10 @@ extern "C" fn host_end_frame(mgr: usize) {
             let f: extern "C" fn(usize) = unsafe { std::mem::transmute(orig) };
             f(mgr);
         }
+    }
+    let cause = GAP_CAUSE.swap(0, Ordering::Relaxed);
+    if let Some(line) = FRAME_GAPS.with(|g| g.borrow_mut().on_end_frame(Instant::now(), cause)) {
+        eprintln!("{line}");
     }
     let ticks = TICKS_TOTAL.fetch_add(1, Ordering::Relaxed) + 1;
     // Check host hot-swap / ping events every 4th tick (~30 Hz = <=33 ms response, 0 mutex on 3/4 ticks).
@@ -562,6 +636,7 @@ fn poll_host_events(ticks: u64) {
                     })();
 
                     let swap_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                    GAP_CAUSE.fetch_or(GAP_ARKFIX_SWAP, Ordering::Relaxed);
                     rt.arkfix_mtime = mtime;
                     match load_res {
                         Ok((hooks_ok, taps_ok, activate, deactivate)) => {
@@ -735,6 +810,7 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
                                 })
                             })();
                             let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                            GAP_CAUSE.fetch_or(GAP_LIVEMODS_SWAP, Ordering::Relaxed);
                             rt.livemods_mtime = mtime;
                             match loaded {
                                 Ok(fns) => {
@@ -795,6 +871,49 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_gaps_log_every_swap_frame_and_only_real_stalls_otherwise() {
+        let mut g = FrameGaps::new();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        // First frame only starts the clock; a swap before the ring fills still logs (median 0).
+        assert_eq!(g.on_end_frame(at(0), 0), None);
+        assert_eq!(g.on_end_frame(at(33), GAP_LIVEMODS_SWAP).as_deref(), Some("arkfix: frame gap 33.0 ms (median 0.0 ms) [livemods hot swap]"));
+        let mut t = 33;
+        for _ in 0..FrameGaps::RING {
+            t += 33;
+            assert_eq!(g.on_end_frame(at(t), 0), None);
+        }
+        // 90 ms is under the 100 ms floor; 120 ms is a stall (>= 3x the 33 ms median).
+        t += 90;
+        assert_eq!(g.on_end_frame(at(t), 0), None);
+        t += 120;
+        assert_eq!(g.on_end_frame(at(t), 0).as_deref(), Some("arkfix: frame gap 120.0 ms (median 33.0 ms)"));
+        // A second stall inside a second is not logged; a swap frame always is.
+        t += 500;
+        assert_eq!(g.on_end_frame(at(t), 0), None);
+        t += 40;
+        assert_eq!(
+            g.on_end_frame(at(t), GAP_ARKFIX_SWAP | GAP_LIVEMODS_SWAP).as_deref(),
+            Some("arkfix: frame gap 40.0 ms (median 33.0 ms) [arkfix + livemods hot swap]")
+        );
+    }
+
+    #[test]
+    fn idle_maps_do_not_log_their_slow_ticks() {
+        let mut g = FrameGaps::new();
+        let t0 = Instant::now();
+        let mut t = 0;
+        for _ in 0..=FrameGaps::RING {
+            t += 333;
+            assert_eq!(g.on_end_frame(t0 + Duration::from_millis(t), 0), None);
+        }
+        t += 900;
+        assert_eq!(g.on_end_frame(t0 + Duration::from_millis(t), 0), None);
+        t += 1100;
+        assert!(g.on_end_frame(t0 + Duration::from_millis(t), 0).is_some());
+    }
 
     #[test]
     fn same_build_refreshes_receipt_without_reading_the_file() {
