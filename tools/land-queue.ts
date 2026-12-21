@@ -1,6 +1,6 @@
 // The land queue: workers' ready SHAs wait in target/land-queue.jsonl and one land takes them all.
 //
-// Jon, Dec 14: the Lead landed each thread the moment it finished (28 lands in a day), and another
+// Jon, Dec 14: one thread landed each worker the moment it finished (28 lands in a day), and another
 // finished while one was landing. `openark land --queue <sha>` appends the SHA and returns at once;
 // a land run takes EVERYTHING queued in one atomic rename, stacks the SHAs in queue order on main
 // (fast-forward when it can, else cherry-pick the branch's own commits; one that conflicts is dropped

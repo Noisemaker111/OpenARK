@@ -27,7 +27,7 @@
 // background unless one runs. A land takes everything queued, stacks it on main in order (a SHA that conflicts
 // is dropped and named in its result line), gates the whole stack once, and when it ends starts the next land
 // if more was queued meanwhile. A failed gate puts main back as it was before the batch. Landing never touches
-// players: what landed waits for `openark train`, which the Lead runs on Jon's word (tools/train.ts); a commit
+// players: what landed waits for `openark train`, which runs on Jon's word (tools/train.ts); a commit
 // with a `Hotfix: <why>` trailer is named here and listed first in `openark train status`.
 import { appendFileSync, createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -375,11 +375,11 @@ for (let attempt = 1; ; attempt++) {
 }
 say(`landed ${sh(["git", "log", "-1", "--format=%h %s"])}`);
 
-// Landing never touches players: it waits for `openark train` (Jon says when). A hotfix is named so the Lead asks.
+// Landing never touches players: it waits for `openark train` (Jon says when). A hotfix is named so it reaches Jon as his call.
 const hotfixes = sh(["git", "log", "--format=%H%x00%B%x01", `${gatedOn}..main`]).split("\x01").map((c) => {
   const [sha, body] = c.trim().split("\x00");
   const why = body ? hotfixWhy(body) : null;
   return why && sha ? `${sha.slice(0, 10)} ${why}` : null;
 }).filter((x): x is string => !!x);
-if (hotfixes.length) say(`HOTFIX landed: ${hotfixes.join("; ")}; ask Jon to ship it (openark train status, then openark train)`);
+if (hotfixes.length) say(`HOTFIX landed: ${hotfixes.join("; ")}; shipping it is Jon's call, so report it to the thread that sent you (openark train status, then openark train)`);
 else say("players get it at the next train (openark train status shows what waits; Jon says when)");

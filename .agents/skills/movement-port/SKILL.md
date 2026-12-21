@@ -9,7 +9,7 @@ The movement scoreboard is `bun tools/openark.ts rust-loop port`: stock function
 
 ## Porter brief (fill the brackets)
 
-- Every owner is assigned directly by the lead, branches from origin/main and lands its own small slices with `openark land --queue <sha>` about every 30 minutes. No nested delegation: an owner never spawns helpers or integrates another worker's commits. `openark land` drops a slice whose branch sits on a main that moved on over an hour ago or that carries commits written over an hour ago.
+- Every owner is assigned directly by HQ, branches from origin/main and lands its own small slices with `openark land --queue <sha>` about every 30 minutes. No nested delegation: an owner never spawns helpers or integrates another worker's commits. `openark land` drops a slice whose branch sits on a main that moved on over an hour ago or that carries commits written over an hour ago.
 
 - Goal: make [function list] faithful line-by-line ports of the decompiled stock server. Exclusive edit paths: [files/functions]. Other workers own [areas]; report needs instead of editing them.
 - First remove these review findings that stock lacks: [file:line + stock address + what to remove].

@@ -4,7 +4,7 @@
 //   bun tools/openark.ts train status                      what waits to ship
 //   bun tools/openark.ts train --dry-run                   what `train` would ship, in which order, and why
 //   bun tools/openark.ts train --rehearse                  full ship rehearsal (prod-gate testmap + GitHub drafts, never players)
-//   bun tools/openark.ts train [--skip-client]             ship it (the Lead runs this on Jon's word; runs from any checkout)
+//   bun tools/openark.ts train [--skip-client]             ship it (on Jon's word; runs from any checkout)
 //
 // Jon, Dec 14: "i dont think we should be updating people and servers 100 a day" and "let me control that":
 //   - Server builds compile strictly off-box on Boat (`offbox.ts`, 0% game-box cargo) before hot-swap / handover.

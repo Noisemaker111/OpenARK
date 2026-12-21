@@ -179,7 +179,7 @@ export function parsePruneWorktreesArgs(args: string[]): PruneWorktreesArgs {
  * cannot distinguish it from a finished worktree. The ONE exception: when
  * `branchOnly` explicitly names a branch, that single (still merged+clean)
  * worktree bypasses the freshness guard, and every other branch is skipped
- * as `not targeted branch` — so a Lead can prune one just-merged worktree
+ * as `not targeted branch` — so a thread can prune one just-merged worktree
  * immediately without ever touching any other running worktree.
  */
 export function selectPrunableWorktrees(opts: {

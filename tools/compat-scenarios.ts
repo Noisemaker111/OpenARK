@@ -494,7 +494,7 @@ export function runBoundedTests(
 }
 
 // ---------------------------------------------------------------------------
-// CLI (also wired from tools/openark.ts by the main chat)
+// CLI (also wired from tools/openark.ts)
 // ---------------------------------------------------------------------------
 
 const USAGE =

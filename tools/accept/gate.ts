@@ -3,7 +3,7 @@
 // source ~/4thwall/tools/accept.ts; passes in ~/.accept/OpenARK/ledger.jsonl, shared by worktrees).
 // It only compares hashes (well under a second); `accept run` launches the rig (a second ARK) for what hot reload
 // cannot carry: the loader, the installer, and the cold boot app-release ships. In-game changes use `openark dev`.
-// No scenario logs in to a server, so none waits on Jon's game or Steam session (Stage 82).
+// No scenario logs in to a server, so none needs Jon's game or Steam session (Stage 82).
 import { resolve } from "node:path";
 import { gateText, parityGate } from "../parity/gate.ts";
 

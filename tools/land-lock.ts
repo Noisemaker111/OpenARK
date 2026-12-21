@@ -1,7 +1,7 @@
 // One `openark land` per checkout, and a land's state readable from its ledger alone.
 //
-// Dec 14: the Lead started two lands in the same checkout twice. Both wrote target/land/*.log and
-// target/land-runs.jsonl and both ran parity; one corrupted the other. The Lead also read a land that
+// Dec 14: one thread started two lands in the same checkout twice. Both wrote target/land/*.log and
+// target/land-runs.jsonl and both ran parity; one corrupted the other. It also read a land that
 // was still in parity as finished (its background shell had ended) and another as stuck, because the
 // ledger only got a line when a stage ended. Now land takes target/land.lock (created exclusively, so
 // two starts can't both win), refuses at once while its holder's pid is alive, and writes a `start`
