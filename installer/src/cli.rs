@@ -226,6 +226,13 @@ mod tests {
         let LaunchMode::Cli(call) = parse_args(&argv(&["logs", "--tail=5", "--tiny"])).unwrap() else { panic!() };
         assert_eq!(call.args, serde_json::json!({ "tail": 5, "tiny": true }));
 
+        // `--no-launch` on launch/join: preflight (patch install/repair) without starting anything.
+        let LaunchMode::Cli(call) = parse_args(&argv(&["launch", "--no-launch"])).unwrap() else { panic!() };
+        assert_eq!(call.command.name, "launch");
+        assert_eq!(call.args, serde_json::json!({ "no_launch": true }));
+        let LaunchMode::Cli(call) = parse_args(&argv(&["join", "TheIsland", "--no-launch"])).unwrap() else { panic!() };
+        assert_eq!(call.args, serde_json::json!({ "server": "TheIsland", "no_launch": true }));
+
         // Legacy spellings keep working (tools/prove-standalone.ts).
         let LaunchMode::Cli(call) = parse_args(&argv(&["--cli", "install", "--perf", "--simulate-steam-stopped", "--json"])).unwrap() else {
             panic!()

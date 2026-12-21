@@ -15,6 +15,8 @@ use std::path::Path;
 pub enum DetachVia {
     BreakawayFromJob,
     ExplorerParent,
+    /// `--no-launch`: the preflight ran (and repaired) but nothing was started.
+    NotLaunched,
 }
 
 #[derive(Debug, Clone, Copy)]

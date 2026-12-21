@@ -22,8 +22,13 @@ pub enum Install {
 
 #[derive(Serialize)]
 pub struct Started {
+    /// 0 when `no_launch` (nothing was started).
     pub pid: u32,
     pub via: DetachVia,
+    /// `--no-launch`: pick + preflight ran (installing/repairing the patch), but neither
+    /// Steam nor the game was started. Probes/rigs use it to prove the install choice
+    /// without a signed-in Steam or a screen.
+    pub no_launch: bool,
     pub install: Install,
     pub exe: PathBuf,
     /// Arguments passed to ShooterGame.exe (passwords never appear here).
@@ -127,7 +132,7 @@ fn tiny_not_ready(dir_valid: bool, missing: Option<&[String]>) -> String {
     format!("Tiny is not ready: {}. Run `OpenARK.exe tiny status` for the full report.", why.join("; "))
 }
 
-fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>, unattended: bool) -> Result<Started, String> {
+fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>, unattended: bool, no_launch: bool) -> Result<Started, String> {
     let st = inspect_status(&ctx.cfg, ctx.game);
     let (root, origin) = match install {
         Install::Full => {
@@ -184,6 +189,25 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
             "Patch files changed ({}). Run `OpenARK.exe verify`, then `OpenARK.exe repair`.",
             st.integrity_warnings.join("; ")
         ));
+    }
+    if no_launch {
+        // The preflight above already installed/repaired the patch on the picked install.
+        // Report exactly what a real launch would start, without touching Steam or the game.
+        let exe = ctx.game.exe_path(&root);
+        let mut prefs = paths::read_prefs();
+        prefs.skip_intro = ark_contracts::client_options::Options::load().0[ark_contracts::client_options::SPLASH];
+        let args = game_args(prefs, origin.as_deref(), map, None, offline, unattended);
+        return Ok(Started {
+            pid: 0,
+            via: DetachVia::NotLaunched,
+            no_launch: true,
+            install,
+            exe,
+            args,
+            server: server.map(servers::target_of),
+            join_id: None,
+            password_ticket: None,
+        });
     }
     if !st.steam_running {
         let steam = st.steam_root.as_ref().map(|r| r.join("steam.exe")).filter(|p| p.is_file());
@@ -248,6 +272,7 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
     Ok(Started {
         pid: spawned.pid,
         via: spawned.via,
+        no_launch: false,
         install,
         exe,
         args,
@@ -378,6 +403,7 @@ pub struct JoinArgs {
     pub tiny: bool,
     pub full: bool,
     pub desktop: Option<String>,
+    pub no_launch: bool,
 }
 
 pub struct Join;
@@ -392,13 +418,14 @@ impl Command for Join {
         Arg::flag("tiny", "Use the Tiny install"),
         Arg::flag("full", "Use the full Steam install"),
         Arg::text("desktop", "Start ARK on this hidden Windows desktop (never shows on screen; the accept rig uses it)"),
+        Arg::flag("no-launch", "Report what would start after the preflight installs/repairs the patch, without starting Steam or the game"),
     ];
     fn run(ctx: &Ctx, a: JoinArgs) -> Result<Started, String> {
         let server = servers::resolve(ctx, &a.server)?;
         let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
         let mut password = if a.password_stdin { read_password_line(ctx)? } else { saved_password(&server) };
         let st = inspect_status(&ctx.cfg, ctx.game);
-        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password, desktop, false);
+        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password, desktop, false, a.no_launch);
         crate::gui::passwords::wipe(&mut password);
         started
     }
@@ -431,6 +458,7 @@ pub struct LaunchArgs {
     pub mods: Option<String>,
     pub desktop: Option<String>,
     pub unattended: bool,
+    pub no_launch: bool,
 }
 
 pub struct Launch;
@@ -446,6 +474,7 @@ impl Command for Launch {
         Arg::text("mods", "With --map: load these installed mods (comma-separated Workshop ids, ?GameModIds=)"),
         Arg::text("desktop", "Start ARK on this hidden Windows desktop (never shows on screen; the accept rig uses it)"),
         Arg::flag("unattended", "Start with -unattended: engine message dialogs auto-answer and log instead of blocking the game thread (agent/rig launches)"),
+        Arg::flag("no-launch", "Report what would start after the preflight installs/repairs the patch, without starting Steam or the game"),
     ];
     fn run(ctx: &Ctx, a: LaunchArgs) -> Result<Started, String> {
         if a.mods.is_some() && a.map.is_none() {
@@ -454,7 +483,7 @@ impl Command for Launch {
         let local = a.map.as_deref().map(|m| local_game(m, a.mods.as_deref())).transpose()?;
         let st = inspect_status(&ctx.cfg, ctx.game);
         let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
-        start(ctx, pick_install(&st, a.tiny, a.full)?, local.as_deref(), None, "", desktop, a.unattended)
+        start(ctx, pick_install(&st, a.tiny, a.full)?, local.as_deref(), None, "", desktop, a.unattended, a.no_launch)
     }
 }
 
