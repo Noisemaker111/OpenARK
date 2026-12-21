@@ -531,11 +531,11 @@ async function modRun(id: string, quiet = false): Promise<number> {
     ["livemods tests", ["cargo", "test", "-p", "livemods", "--lib", "--profile", "fast", "--manifest-path", "ark-render/Cargo.toml"], 30 * 60_000],
     ["livemods linux check", ["cargo", "check", "-p", "livemods", "--lib", "--profile", "fast", "--target", "x86_64-unknown-linux-gnu", "--manifest-path", "ark-render/Cargo.toml"], 30 * 60_000],
     ["fast-check", ["bun", "tools/openark.ts", "fast-check"], 30 * 60_000],
-    ["hygiene-check", ["bun", "tools/openark.ts", "hygiene-check"], 10 * 60_000],
+    ["hygiene-check", ["bun", "tools/openark.ts", "hygiene-check"], 30 * 60_000],
   ] as Array<[string, string[], number]>) {
     const r = sh(argv, wt, ms);
     log(`${stage} exit ${r.code}: ${tail(r.out)}`);
-    if (r.code !== 0) return fail(stage, tail(r.out, 3));
+    if (r.code !== 0) return fail(stage, r.code === -1 && !r.out.trim() ? `timed out after ${ms / 60_000} min (not a check failure; retry: openark chat mod-run ${id})` : tail(r.out, 3));
   }
 
   const sha = sh(["git", "rev-parse", "HEAD"], wt, 30_000).out.trim();
