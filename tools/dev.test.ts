@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clearStaleProbe, parseSwapLog, recordInReceipt } from "./dev";
+import { clearStaleProbe, parseSwapLog, postSwapHookFailures, recordInReceipt } from "./dev";
 
 test("a payload dev overwrites at a shipped version code stays true in the Tiny receipt", () => {
   const root = mkdtempSync(join(tmpdir(), "dev-receipt-"));
@@ -35,4 +35,16 @@ test("staging with ARK closed clears a probe left by a launch closed mid-probe",
   const st = JSON.parse(readFileSync(join(pdir, "state.json"), "utf8"));
   expect(st).toMatchObject({ pending_probe: 0, active_version: 1015, prev_version: 1013, failed_versions: [1014] });
   expect(clearStaleProbe(pdir, 1015)).toBe(false);
+});
+
+test("rerunning dev on the bytes already swapped in counts as live, another version's skip does not", () => {
+  const same = parseSwapLog("loader: local swap skipped: v1020 with the same bytes is already active\n", 1020, "7054ab4d9c88");
+  expect(same.result).toMatchObject({ kind: "active", same: true });
+  const older = parseSwapLog("loader: local swap skipped: v1020 is older than active v1021\n", 1020, "7054ab4d9c88");
+  expect(older.result).toEqual({ kind: "skipped", why: "v1020 is older than active v1021" });
+});
+
+test("a hook that fails to attach after the swap fails the dev run (what the rig's hooks scenario caught)", () => {
+  expect(postSwapHookFailures("[+1ms] map: hooked ToggleMap\n[+2ms] chat: hook failed: prologue mismatch at 0x1234\n")).toHaveLength(1);
+  expect(postSwapHookFailures("[+1ms] map: hooked ToggleMap\n[+2ms] livemods: listening\n")).toEqual([]);
 });

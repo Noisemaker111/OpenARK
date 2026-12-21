@@ -897,7 +897,9 @@ describe("dev (live payload hot-swap)", async () => {
 
   test("swap log: refused, skipped and failed end the wait", () => {
     expect(parseSwapLog("loader: local swap REFUSED v1012: signature invalid", 1012, "a").result).toEqual({ kind: "refused", why: "signature invalid" });
-    expect(parseSwapLog("loader: local swap skipped: v1012 with the same bytes is already active", 1012, "a").result?.kind).toBe("skipped");
+    expect(parseSwapLog("loader: local swap skipped: v1012 is older than active v1013", 1012, "a").result?.kind).toBe("skipped");
+    // The same bytes already active are running now: live, not skipped (a rerun of dev on an unchanged payload).
+    expect(parseSwapLog("loader: local swap skipped: v1012 with the same bytes is already active", 1012, "a").result).toMatchObject({ kind: "active", same: true });
     expect(parseSwapLog("loader: hot-swap to v1012 FAILED (self-check 3); rolling back to v1011", 1012, "a").result).toEqual({ kind: "failed", why: "self-check 3" });
   });
 

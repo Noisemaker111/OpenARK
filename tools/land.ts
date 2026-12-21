@@ -8,7 +8,10 @@
 //   check     tools/check.ts on this PC (skipped when the same tree already passed here)
 //   linux     the Linux-only crates (test-os linux) the commits touch, tested + fast-built on the box (gate/linux.ts):
 //             inside check.ts on Windows, a land proof of its own elsewhere
-//   accept    `accept run`: rig scenarios not PROVEN on these files (rig slots run beside Jon's game)
+//   real use  a change that runs in the game is hot reloaded into Jon's running game first (`openark dev`, which
+//             records the live swap); land checks that record for this exact code and never boots a second ARK
+//             for it. Only what hot reload cannot carry (loader, installer, the rig itself: tools/gate/real-use.ts
+//             COLD_ONLY) runs `accept run` on the rig slots.
 //   parity    never run here (it took a median 592 s of every land, Dec 14): the record for the code being landed
 //             must already exist (tools/parity/records/; a worker's `openark ready` runs it when its change needs
 //             one), else land stops in its first second and names the command
@@ -34,6 +37,7 @@ import { gateOs, linuxCrates, linuxCratesTouched } from "./gate/plan.ts";
 import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
 import { enqueue, gitIn, hotfixWhy, oldCommits, LAND_PUSH_MARKER, primaryCheckoutRoot, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
+import { clientKey, findProof, hotReloadAsk, proofFile, realUseRoute, type RealUseRoute } from "./gate/real-use.ts";
 
 const root = primaryCheckoutRoot(resolve(import.meta.dir, ".."));
 const args = process.argv.slice(2);
@@ -260,7 +264,7 @@ if (nothing) {
 }
 
 /** The one gate on the tree checked out now, for the files `changed` against origin/main; fails the land on any red proof. */
-async function gate(changed: string[], label = "gate") {
+async function gate(changed: string[], label = "gate"): Promise<RealUseRoute["kind"]> {
   // Linux-only crates the commits touch (gate/plan.ts). On Windows check.ts runs them on the box itself
   // (its Linux lane), so a reused or fresh check covers them; elsewhere land runs the lane.
   const linux = linuxCratesTouched(linuxCrates(root), changed, root);
@@ -291,15 +295,23 @@ async function gate(changed: string[], label = "gate") {
   }
   // One lane for all of them: they share the box's workspace and its build lock.
   if (linux.length && process.platform !== "win32") proofs.push(proof("linux", [bun, "tools/gate/linux.ts", ...linux.map((c) => c.name)]));
-  if (acceptOpen) {
+  // Real use: hot-reloadable changes need `openark dev`'s live-swap record for this code; only what hot reload
+  // cannot carry (loader, installer, the rig itself) boots the rig's second ARK (tools/gate/real-use.ts).
+  const route = realUseRoute(changed, acceptOpen, findProof(proofFile(root), clientKey(root)));
+  if (route.kind === "hot-reload") fail(hotReloadAsk(route.files));
+  if (route.kind === "proven") say(`   real use: hot reloaded into ${route.proof.target} at ${route.proof.at} (${route.proof.version}, ${route.proof.reason})`);
+  if (route.kind === "none" && acceptOpen) say(`   real use: ${route.why}; the rig stays for app-release`);
+  if (route.kind === "rig") {
+    say(`   real use: hot reload cannot carry ${route.files.map((f) => `${f.file} (${f.why})`).slice(0, 3).join("; ")}: accept rig`);
     const accept = Bun.which("accept");
     if (!accept) fail("accept FAILED: `accept` is not on PATH (Bun.which(\"accept\") found nothing); add the accept CLI to PATH and retry");
     proofs.push(proof("accept", [accept, "run", "--repo", root]));
   }
   const failures = (await Promise.all(proofs)).filter((x): x is string => x !== null);
   if (failures.length) fail(`${label} FAILED; nothing pushed:\n\n${failures.join("\n\n")}`);
+  return route.kind;
 }
-await gate(changed);
+const routeKind = await gate(changed);
 
 // The parity record is tracked (tools/parity/records/): it lands with the code it proved, or a
 // later reset of main drops it and app-release finds the record missing (Dec 14, chain5).
@@ -310,11 +322,14 @@ if (sh(["git", "status", "--porcelain", "--untracked-files=all", "--", PARITY_RE
   say("   committed the parity record");
 }
 
-// Every receipt app-release reads must now be green.
-try {
-  acceptGate();
-} catch (e) {
-  fail(`gate FAILED after its proofs ran; nothing pushed:\n${(e as Error).message}`);
+// After a rig run, every receipt app-release reads must now be green. A hot-reload proof does not write accept
+// receipts: app-release (what reaches players) still proves a cold boot of the shipped build on the rig.
+if (routeKind === "rig") {
+  try {
+    acceptGate();
+  } catch (e) {
+    fail(`gate FAILED after its proofs ran; nothing pushed:\n${(e as Error).message}`);
+  }
 }
 
 // Push: fetch first. If origin/main moved while the gate ran (land 9, Dec 14: a session pushed straight to main

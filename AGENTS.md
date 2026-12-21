@@ -11,6 +11,15 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 - `bun tools/openark.ts hygiene-check` — root docs (`README.md`, `AGENTS.md`, `docs/`), drift, rails, FString and raw-offset gate.
 - `bun run check` — full test gate (CI runs the same file on Linux).
 
+## Trying a change in the game: hot reload
+
+Jon plays on his own Tiny ARK and his own cluster; try in-game changes there by hot reload. Never boot a second ARK or restart his game or a map for a change hot reload can carry.
+
+- Client payload (`ark-render/crates/ark-render`, `helpers/`, Tiny and full-install mods): `bun tools/openark.ts dev` builds on this PC, signs, and swaps the payload into Jon's running Tiny between frames (~2 min). A clean tree that goes live writes the hot-reload record `openark land` takes. `--full` also stages Jon's Steam install, only when he asks.
+- C++ server mods (`arkfix`, `livemods`): `openark dev --server <map>` builds them, gates them on a staging copy of that map's save, then hot-swaps them on the running map with players on. Run `openark server players` first: if anyone besides Jon is on that map, stop and ask Jon.
+- Both at once: `openark dev --server <map>`. Its table says `live`, `pending`, `restart-needed` or `failed` per target.
+- Hot reload cannot carry the `d3d11.dll` loader, the `OpenARK.exe` installer or startup-only hooks (`openark dev` says `restart-needed`). Only those take a fresh process: ask Jon to restart his game, or the accept rig (`accept run`, a second ARK beside his) proves them. `openark land` runs the rig only for those files, and `app-release` runs it once before shipping to players, because players cold boot.
+
 ## Rust server parity loop
 
 - Movement is scored by `openark rust-loop port`: stock functions under the ServerMove RPCs copied into Rust and checked line by line (X/Y). Take work by subtree from it, not by first replay divergence. After comparing a port line by line, record it with `rust-loop port verify` (one file per function in `tools/movement-checks/`). Every ark-movement source and test file names its owner in a `//! Stock subtree: <Class::Function>` line; a subtree owner edits only its own files and lands small slices itself. A replay that still differs under a fully checked subtree is a data gap (structures, cooked values, collision), never a reason to patch code.

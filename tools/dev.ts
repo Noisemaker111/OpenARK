@@ -33,10 +33,14 @@
 // loader predates the watcher. --loader copies the built d3d11.dll into Tiny (ARK closed only).
 // --full also stages into the full Steam install (Jon's playable copy: explicit opt-in).
 // Never launches or closes ShooterGame.exe.
+// This is how an agent tries a client change in the real game: a clean tree that goes live (no hook failures,
+// no crash or rollback while settling) writes a record to the primary checkout's target/hot-reload-proofs.jsonl,
+// and `openark land` takes it instead of booting the accept rig's second ARK (tools/gate/real-use.ts).
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, watch, writeFileSync, openSync, readSync, closeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { sha256Buffer, sha256File } from "./kit/fs.ts";
 import { versionCode, versionLabel } from "./release-version.ts";
+import { clientDirty, clientKey, proofFile, writeProof } from "./gate/real-use.ts";
 import {
   defaultRigHome,
   detectRigSlot,
@@ -66,7 +70,7 @@ export function releasedCode(tags: string[], manifests: { version: number; note:
 }
 
 export type SwapResult =
-  | { kind: "active"; ms: number; hooks: number; startupOnly: number; mode: string | null }
+  | { kind: "active"; ms: number; hooks: number; startupOnly: number; mode: string | null; same?: boolean }
   | { kind: "refused" | "skipped" | "failed"; why: string };
 
 export interface SwapProgress { staged: boolean; result: SwapResult | null }
@@ -81,6 +85,9 @@ export function parseSwapLog(text: string, version: number, sha12: string): Swap
     if (line.includes(`loader: local swap staged v${version} (sha256 ${sha12})`)) p.staged = true;
     if ((m = line.match(/loader: local swap REFUSED(?: v(\d+))?: (.*)$/)) && (m[1] === undefined || Number(m[1]) === version)) {
       p.result = { kind: "refused", why: m[2]! };
+    } else if ((m = line.match(/loader: local swap skipped: v(\d+) with the same bytes is already active/)) && Number(m[1]) === version) {
+      // An earlier swap already put these exact bytes live in this process: it is running now.
+      p.result = { kind: "active", ms: 0, hooks: 0, startupOnly: 0, mode, same: true };
     } else if ((m = line.match(/loader: local swap (?:skipped|ignored): (.*)$/))) {
       p.result = { kind: "skipped", why: m[1]! };
     } else if ((m = line.match(/loader: hot-swap to v(\d+) FAILED \((.*)\); rolling back/)) && Number(m[1]) === version) {
@@ -92,6 +99,11 @@ export function parseSwapLog(text: string, version: number, sha12: string): Swap
     }
   }
   return p;
+}
+
+/** Lines after a swap where a payload module says a hook or engine symbol did not attach (as tools/accept/scenarios.ts hookFailures). */
+export function postSwapHookFailures(text: string): string[] {
+  return text.split(/\r?\n/).filter((l) => /hook failed|symbols? missing|prologue (mismatch|differs)/i.test(l));
 }
 
 /** A rollback in new diag jsonl text (the loader's `payload_rollback` event), else null. */
@@ -590,7 +602,7 @@ async function clientLeg(f: Flags): Promise<Row[]> {
       rows.push(row(r.kind === "skipped" ? "skipped" : "failed", `${r.kind.toUpperCase()}: ${r.why}`));
       continue;
     }
-    say(`  LIVE: ${version} active in ${t.dir} (swap ${r.ms} ms, ${r.hooks} hooks)`);
+    say(`  LIVE: ${version} active in ${t.dir} (${r.same ? "same bytes already active" : `swap ${r.ms} ms, ${r.hooks} hooks`})`);
     const liveAt = elapsed();
     let settled = "";
     if (f.settleS > 0) {
@@ -605,12 +617,25 @@ async function clientLeg(f: Flags): Promise<Row[]> {
       }
       settled = `; no crash or rollback in ${f.settleS}s`;
     }
+    // A hook that failed to attach on the running exe is what the rig's hooks-match-shipping-exe scenario catches.
+    const hookFails = postSwapHookFailures(readFrom(l.log, offsets.get(t.dir) ?? 0));
+    if (hookFails.length) { rows.push(row("failed", `hooks failed after the swap: ${hookFails.slice(0, 3).join(" | ")}`)); continue; }
     const restart: string[] = [];
     if (r.startupOnly) restart.push(`${r.startupOnly} startup-only renderer/allocator change(s) apply on next launch`);
     if (r.mode && l.facts.mode && r.mode !== l.facts.mode) restart.push(`payload mode ${r.mode} != boot mode ${l.facts.mode} (ark-stream.json)`);
     if (loaderChanged) restart.push(`loader sources changed since ${plan.tinyTag}: close ARK, run 'openark dev --loader'`);
-    const swapped = `swapped in ${r.ms} ms (${r.hooks} hooks)${settled}`;
+    const swapped = r.same ? `already live (same bytes swapped in earlier)${settled}` : `swapped in ${r.ms} ms (${r.hooks} hooks)${settled}`;
     rows.push({ ...row(restart.length ? "restart-needed" : "live", restart.length ? `${swapped}; but ${restart.join("; ")}` : swapped), at: liveAt });
+    // The record `openark land` takes instead of booting the rig (tools/gate/real-use.ts). Only a clean tree that
+    // went fully live counts: a dirty build or one that still needs a restart proves nothing about this code.
+    if (!restart.length && f.settleS > 0) {
+      if (clientDirty(root)) say("  no hot-reload record for land: uncommitted client changes (commit, then run openark dev again)");
+      else {
+        const { primaryCheckoutRoot } = await import("./land-queue.ts");
+        writeProof(proofFile(primaryCheckoutRoot(root)), { key: clientKey(root), at: new Date().toISOString(), head: f.note.replace(/^dev /, ""), version, target: label(t), reason: swapped });
+        say(`  hot-reload record written for land (client key ${clientKey(root)})`);
+      }
+    }
   }
   return rows;
 }
