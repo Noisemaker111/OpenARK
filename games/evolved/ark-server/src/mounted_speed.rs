@@ -121,8 +121,9 @@ pub struct DinoSpeedState {
     pub wild_random_scale: f32,
     /// `MyCharacterStatusComponent`, `None` when the dino has none.
     pub status: Option<DinoStatusSpeed>,
-    /// `Controller->GetDesiredRotation()` (vtable `+0xab8`).
-    pub controller_desired_rotation: Rotator,
+    /// `Controller->GetDesiredRotation()` (vtable `+0xab8`); absent while the controller's
+    /// desired rotation is not modeled.
+    pub controller_desired_rotation: Option<Rotator>,
     /// Any `APrimalBuff::PreventRunning` among `Buffs`.
     pub buff_prevents_running: bool,
     /// `BP_GetCustomModifier_MaxSpeed()`, read when `bUseBP_CustomModifier_MaxSpeed` is set.
@@ -146,9 +147,22 @@ pub fn is_running(cdo: &DinoRiderDefaults, s: &DinoSpeedState, mode: MovementMod
     let mut running = eligible_to_run(cdo, s, mode, velocity, rotation);
     if running {
         if 0.0 < cdo.running_max_desired_rot_delta {
-            let delta = (s.controller_desired_rotation.yaw - rotation.yaw).abs();
-            if delta > cdo.running_max_desired_rot_delta {
-                running = false;
+            match s.controller_desired_rotation {
+                Some(desired) => {
+                    if (desired.yaw - rotation.yaw).abs() > cdo.running_max_desired_rot_delta {
+                        running = false;
+                    }
+                }
+                None => {
+                    static REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                    if !REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                        eprintln!(
+                            "ERROR gameplay: IsRunning (0x1404de580) reached its RunningMaxDesiredRotDelta \
+                             branch without Controller->GetDesiredRotation (vtable +0xab8), which is not \
+                             modeled; that comparison is unported"
+                        );
+                    }
+                }
             }
         }
         if running && s.buff_prevents_running {
@@ -391,7 +405,7 @@ mod tests {
                 injured: false,
                 additional_speed: 0.0,
             }),
-            controller_desired_rotation: Rotator::new(0.0, 0.0, 0.0),
+            controller_desired_rotation: None,
             buff_prevents_running: false,
             bp_custom_max_speed_modifier: 1.0,
             last_temp_dampen_frame: -1000,
@@ -456,7 +470,7 @@ mod tests {
         };
         let mut movement = CharacterMovement { max_speed_modifier: Some(speed.hook()), ..CharacterMovement::default() };
         movement.config.max_walk_speed = 400.0;
-        movement.set_movement_mode(MovementMode::Walking, 0);
+        movement.set_movement_mode(MovementMode::Walking, 0, &crate::physics_bridge::PhysicsWorld::empty_with_fallback_floor(0.0));
         assert_eq!(movement.get_max_speed(), 400.0);
         movement.velocity = forward();
         assert_eq!(movement.get_max_speed(), 600.0);

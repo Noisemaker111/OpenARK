@@ -174,14 +174,13 @@ impl GameplayWorld {
     /// `LastTempDampenMovementInputAccelerationFrame == -1000` (only
     /// `TempDampenInputAcceleration`, vtable `+0x1658`, writes it), which makes
     /// `GetMaxSpeedModifier` skip the controller and frame-counter reads. The controller's
-    /// desired rotation is read only when `RunningMaxDesiredRotDelta > 0`;
-    /// `init_mounted_state` reports that case.
+    /// desired rotation is not modeled, so it stays absent; `IsRunning` reports when its
+    /// `RunningMaxDesiredRotDelta` branch needs it.
     pub fn ridden_dino_speed_state(
         &self,
         world: &World,
         dino_id: ObjectId,
         cdo: &DinoRiderDefaults,
-        rotation: Rotator,
     ) -> DinoSpeedState {
         let objects = world.objects();
         let names = world.names();
@@ -214,7 +213,7 @@ impl GameplayWorld {
             has_attached_explosive: false,
             wild_random_scale: objects.get_f32(dino_id, names, "WildRandomScale").unwrap_or(cdo.wild_random_scale),
             status,
-            controller_desired_rotation: rotation,
+            controller_desired_rotation: None,
             buff_prevents_running: false,
             bp_custom_max_speed_modifier: 1.0,
             last_temp_dampen_frame: -1000,
@@ -230,7 +229,7 @@ impl GameplayWorld {
         let Some(player) = self.players.get(&connection_id) else { return };
         let (Some(dino_id), Some(state)) = (player.mounted_dino, player.mounted_state.as_ref()) else { return };
         let Some(speed) = state.speed else { return };
-        let live = self.ridden_dino_speed_state(world, dino_id, &speed.cdo, state.movement.rotation);
+        let live = self.ridden_dino_speed_state(world, dino_id, &speed.cdo);
         if let Some(state) = self.players.get_mut(&connection_id).and_then(|p| p.mounted_state.as_mut()) {
             state.set_speed(RiddenDinoSpeed { state: live, ..speed });
         }
@@ -278,8 +277,8 @@ impl GameplayWorld {
         if dino_rider.running_max_desired_rot_delta > 0.0 {
             eprintln!(
                 "ERROR gameplay: {class} sets RunningMaxDesiredRotDelta; IsRunning (0x1404de580) compares the \
-                 mount's rotation with its AI controller's desired rotation, which is not modeled (the mount's \
-                 own rotation stands in)"
+                 mount's rotation with Controller->GetDesiredRotation, which is not modeled, so that \
+                 comparison stays unported"
             );
         }
         if !self.statuses.contains_key(&dino_id) {
@@ -288,7 +287,7 @@ impl GameplayWorld {
                  GetMovementSpeedModifier and the encumbered/winded/injured checks"
             );
         }
-        let live = self.ridden_dino_speed_state(world, dino_id, &dino_rider, rot);
+        let live = self.ridden_dino_speed_state(world, dino_id, &dino_rider);
         state.set_speed(RiddenDinoSpeed { cdo: dino_rider, running_speed_modifier, state: live });
         let Some(p) = self.players.get_mut(&connection_id) else {
             return;
@@ -534,7 +533,7 @@ mod tests {
     fn set_rider_stops_a_walking_mount_and_resets_both_move_contexts() {
         let cdo = crate::pawn_movement::PawnMovementDefaults::native(NativePawnClass::PrimalDinoCharacter).config;
         let mut dino = CharacterMovement::new(MoveVec3::ZERO, CapsuleShape::default(), cdo);
-        dino.set_movement_mode(MovementMode::Walking, 0);
+        dino.set_movement_mode(MovementMode::Walking, 0, &PhysicsWorld::empty_with_fallback_floor(0.0));
         dino.velocity = MoveVec3::new(300.0, 0.0, 0.0);
         dino.acceleration = MoveVec3::new(10.0, 0.0, 0.0);
         dino.has_requested_velocity = true;
@@ -553,7 +552,7 @@ mod tests {
         // A flying mount keeps its velocity; only a Blueprint that clears
         // bFlyerPreventRiderAutoFly and sets bRiderJumpTogglesFlight reaches SetFlight.
         let mut flyer = CharacterMovement::new(MoveVec3::ZERO, CapsuleShape::default(), cdo);
-        flyer.set_movement_mode(MovementMode::Flying, 0);
+        flyer.set_movement_mode(MovementMode::Flying, 0, &PhysicsWorld::empty_with_fallback_floor(0.0));
         flyer.velocity = MoveVec3::new(0.0, 500.0, 0.0);
         let auto = DinoRiderDefaults {
             rider_jump_toggles_flight: true,
