@@ -199,6 +199,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("USceneComponent", "RelativeRotation"),
     ("USceneComponent", "RelativeScale3D"),
     ("USceneComponent", "ComponentToWorld"),
+    ("USceneComponent", "AttachParent"),
     ("ACharacter", "Mesh"),
     ("ACharacter", "CapsuleComponent"),
     ("ACharacter", "CharacterMovement"),
@@ -295,6 +296,8 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("AShooterCharacter", "TargetingTeam"),
     ("AShooterCharacter", "LinkedPlayerDataID"),
 
+    ("APrimalTargetableActor", "DescriptiveName"),
+
     // --- Primal Dino Character (requires LF_INDEX fieldlist support in arkpdb::types) ---
     ("APrimalDinoCharacter", "DinoNameTag"),
     ("APrimalDinoCharacter", "TamedName"),
@@ -342,6 +345,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("UPrimalItem", "ItemStatValues"),
     ("UPrimalItem", "CustomItemName"),
     ("UPrimalItem", "DescriptiveNameBase"),
+    ("UPrimalItem", "ItemDescription"),
     ("UPrimalItem", "MyEquipmentType"),
     ("UPrimalItem", "SlotIndex"),
     ("UPrimalItem", "ItemQuantity"),

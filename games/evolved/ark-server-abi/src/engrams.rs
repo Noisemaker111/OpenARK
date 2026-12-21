@@ -210,7 +210,67 @@ mod runtime {
         }
         Ok(rep)
     }
+
+    /// Makes `obj.OverrideEngramEntries` (the `AShooterGameMode`'s, which the server's
+    /// `UPrimalEngramEntry::GetRequiredLevel`/`GetRequiredEngramPoints` read, or the
+    /// `AShooterGameState`'s, which `IsEngramClassHidden` and clients read) hold one entry for
+    /// `engram` (`EngramEntry_*_C`) with exactly `hidden`, `points` and `level`, appending it when
+    /// missing. Both getters return an entry's cost and level unconditionally once one matches the
+    /// engram's index, so an entry that only hid the engram (cost 0, level 0) must get both set
+    /// before it is un-hidden. Returns whether anything changed.
+    ///
+    /// # Safety
+    /// Game thread only; `obj` must be the live game mode or game state.
+    pub unsafe fn set_engram_override(obj: usize, engram: &str, hidden: bool, points: i32, level: i32) -> Result<bool, String> {
+        if !unsafe { is_valid_uobj(obj) } {
+            return Err("no game mode/state".into());
+        }
+        if !unsafe { prologue_ok(FMEMORY_REALLOC, FMEMORY_REALLOC_PROLOGUE) } {
+            return Err("FMemory::Realloc prologue mismatch".into());
+        }
+        let pgd = active_primal_game_data();
+        let cdos = engram_entries(pgd).ok_or("PrimalGameData.EngramBlueprintEntries unreadable")?;
+        let want = engram.to_ascii_lowercase();
+        let idx = cdos
+            .iter()
+            .position(|&c| unsafe { is_valid_uobj(c) } && reflect::class_name(c).to_ascii_lowercase() == want)
+            .ok_or_else(|| format!("{engram} is not loaded on this map"))? as i32;
+        let (arr_off, elem, ustruct) =
+            reflect::struct_array_info(obj, "OverrideEngramEntries").ok_or("OverrideEngramEntries not reflected")?;
+        let idx_off = reflect::struct_field_offset(ustruct, "EngramIndex").ok_or("EngramIndex not reflected")?;
+        let (hid_off, hid_mask) = reflect::struct_bool_spec(ustruct, "EngramHidden").ok_or("EngramHidden not reflected")?;
+        let pts_off = reflect::struct_field_offset(ustruct, "EngramPointsCost").ok_or("EngramPointsCost not reflected")?;
+        let lvl_off = reflect::struct_field_offset(ustruct, "EngramLevelRequirement").ok_or("EngramLevelRequirement not reflected")?;
+        if [idx_off, pts_off, lvl_off].iter().any(|&o| o + 4 > elem) || hid_off >= elem {
+            return Err(format!("FEngramEntryOverride layout unexpected (size {elem:#x})"));
+        }
+        let arr = (obj + arr_off) as *mut TArray<u8>;
+        let num = unsafe { (*arr).num.max(0) as usize };
+        let found = (0..num).find(|&i| unsafe { *((*arr).data.add(i * elem + idx_off) as *const i32) } == idx);
+        let (slot, appended) = match found {
+            Some(i) => (i, false),
+            None => (unsafe { append_zeroed(arr, elem, 1) }.ok_or("could not grow OverrideEngramEntries")?, true),
+        };
+        let e = unsafe { (*arr).data.add(slot * elem) };
+        let mut changed = appended;
+        unsafe {
+            let i = e.add(idx_off) as *mut i32;
+            let p = e.add(pts_off) as *mut i32;
+            let l = e.add(lvl_off) as *mut i32;
+            let h = e.add(hid_off);
+            let h_new = if hidden { *h | hid_mask } else { *h & !hid_mask };
+            changed |= *i != idx || *p != points || *l != level || *h != h_new;
+            *i = idx;
+            *p = points;
+            *l = level;
+            *h = h_new;
+        }
+        Ok(changed)
+    }
 }
+
+#[cfg(target_os = "linux")]
+pub use runtime::set_engram_override;
 
 #[cfg(test)]
 mod tests {
