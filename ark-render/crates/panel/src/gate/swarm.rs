@@ -186,8 +186,18 @@ impl SwarmSession {
         self.stop_and_report()
     }
 
+    /// Disconnects the swarm and returns its whole report (per-bot gaps included), unjudged.
+    pub(super) fn finish_raw(mut self) -> Result<Value, String> {
+        self.stop_raw()
+    }
+
     /// Signals the swarm to disconnect (SIGTERM), waits for it, and validates its report.
     fn stop_and_report(&mut self) -> Result<SwarmCheckSummary, String> {
+        let report = self.stop_raw()?;
+        validate_arkswarm_report(&report, self.expected_bots)
+    }
+
+    fn stop_raw(&mut self) -> Result<Value, String> {
         let child = self.child.take().ok_or("arkswarm child already consumed")?;
         #[cfg(unix)]
         unsafe {
@@ -211,13 +221,12 @@ impl SwarmSession {
                 stderr.trim()
             ));
         }
-        let report = report.ok_or_else(|| {
+        report.ok_or_else(|| {
             format!(
                 "arkswarm exited cleanly but did not write report {}",
                 self.out_path.display()
             )
-        })?;
-        validate_arkswarm_report(&report, self.expected_bots)
+        })
     }
 }
 

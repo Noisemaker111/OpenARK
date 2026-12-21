@@ -83,6 +83,37 @@ pub struct BotResult {
     pub active_actor_channels: u32,
     pub rtt_samples_ms: Vec<f64>,
     pub active_duration_s: f64,
+    #[serde(default)]
+    pub gaps_in: GapLog,
+}
+
+/// How long the server went quiet for this client once it was in the world: every inbound gap of
+/// at least [`GapLog::LOG_MS`], with the wall-clock time it ended, so a check can line the gaps
+/// up against what the server did (e.g. `ark reload-check` around a hot swap).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GapLog {
+    pub in_world_at_unix_ms: Option<u64>,
+    pub ended_at_unix_ms: u64,
+    pub max_gap_ms: f64,
+    /// `(unix ms the gap ended, gap ms)`, oldest first, at most [`GapLog::CAP`].
+    pub gaps: Vec<(u64, f64)>,
+}
+
+impl GapLog {
+    pub const LOG_MS: f64 = 50.0;
+    const CAP: usize = 4096;
+
+    /// A gap of `gap_ms` that ended at `end_unix_ms`.
+    pub fn record(&mut self, end_unix_ms: u64, gap_ms: f64) {
+        self.max_gap_ms = self.max_gap_ms.max(gap_ms);
+        if gap_ms >= Self::LOG_MS && self.gaps.len() < Self::CAP {
+            self.gaps.push((end_unix_ms, gap_ms));
+        }
+    }
+}
+
+pub fn unix_ms_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// Live atomic-free snapshot published periodically to the runner for 1 Hz time-series sampling.
@@ -179,6 +210,7 @@ pub async fn run_bot(
     let mut open_actor_channels: HashSet<u32> = HashSet::new();
     let mut max_open_actor_channels: u32 = 0;
     let mut rtt_samples_ms: Vec<f64> = Vec::with_capacity(256);
+    let mut gaps_in = GapLog::default();
 
     let bind_addr: SocketAddr = if cfg.server_addr.is_ipv6() {
         "[::]:0".parse().expect("valid v6 bind addr")
@@ -209,6 +241,7 @@ pub async fn run_bot(
                 active_actor_channels: 0,
                 rtt_samples_ms,
                 active_duration_s: t_start.elapsed().as_secs_f64(),
+                gaps_in: GapLog::default(),
             };
         }
     };
@@ -234,6 +267,7 @@ pub async fn run_bot(
             active_actor_channels: 0,
             rtt_samples_ms,
             active_duration_s: t_start.elapsed().as_secs_f64(),
+            gaps_in: GapLog::default(),
         };
     }
 
@@ -279,6 +313,7 @@ pub async fn run_bot(
             active_actor_channels: 0,
             rtt_samples_ms,
             active_duration_s: t_start.elapsed().as_secs_f64(),
+            gaps_in: GapLog::default(),
         };
     }
 
@@ -340,6 +375,13 @@ pub async fn run_bot(
                         let now = Instant::now();
                         packets_in += 1;
                         bytes_in += n as u64;
+                        if reached_in_world {
+                            if gaps_in.in_world_at_unix_ms.is_none() {
+                                gaps_in.in_world_at_unix_ms = Some(unix_ms_now());
+                            } else {
+                                gaps_in.record(unix_ms_now(), now.duration_since(last_recv).as_secs_f64() * 1000.0);
+                            }
+                        }
                         last_recv = now;
 
                         match decode_packet(&recv_buf[..n], false, DEFAULT_MAX_PACKET) {
@@ -753,6 +795,11 @@ pub async fn run_bot(
         slot.open_actor_channels = open_actor_channels.len() as u32;
     }
 
+    // Silence that was still going when the run stopped counts too.
+    if gaps_in.in_world_at_unix_ms.is_some() {
+        gaps_in.record(unix_ms_now(), last_recv.elapsed().as_secs_f64() * 1000.0);
+    }
+    gaps_in.ended_at_unix_ms = unix_ms_now();
     BotResult {
         bot_id: cfg.bot_id,
         final_stage: stage,
@@ -774,6 +821,7 @@ pub async fn run_bot(
         active_actor_channels: open_actor_channels.len() as u32,
         rtt_samples_ms,
         active_duration_s: t_start.elapsed().as_secs_f64(),
+        gaps_in,
     }
 }
 
@@ -831,4 +879,20 @@ fn drain_acks(queue: &mut VecDeque<u32>, max_count: usize) -> Vec<PacketEntry> {
         });
     }
     out
+}
+
+#[cfg(test)]
+mod gap_tests {
+    use super::GapLog;
+
+    #[test]
+    fn gap_log_keeps_the_max_and_lists_only_long_gaps() {
+        let mut g = GapLog::default();
+        g.record(1_000, 33.0);
+        g.record(1_100, 120.5);
+        g.record(1_150, 49.9);
+        g.record(1_200, 50.0);
+        assert_eq!(g.max_gap_ms, 120.5);
+        assert_eq!(g.gaps, vec![(1_100, 120.5), (1_200, 50.0)]);
+    }
 }
