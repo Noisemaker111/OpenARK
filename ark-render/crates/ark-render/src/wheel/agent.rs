@@ -29,7 +29,7 @@ fn describe(st: &State) -> String {
     };
     let labels: Vec<String> = match w.kind {
         Kind::Orders => Order::WHEEL.iter().map(|o| o.label().to_string()).collect(),
-        Kind::Ammo => st.ammo.iter().map(|a| format!("{}{}", a.name, if a.loaded { " (loaded)" } else { "" })).collect(),
+        Kind::Ammo => st.ammo.iter().map(|a| format!("{}{}", a.name, if a.equipped { " (equipped)" } else { "" })).collect(),
         Kind::Tame => st.tame.as_ref().map(|t| t.shown.iter().map(|c| format!("{}#{}", c.label.trim(), c.use_index)).collect()).unwrap_or_default(),
     };
     let list: Vec<String> =
@@ -114,7 +114,7 @@ fn status(pc: *mut c_void) -> String {
     let seen = game::weapon_seen(pc, scan.weapon_item);
     let opts = build_options(&scan.stacks, &scan.loaded);
     let in_bag: i32 = scan.stacks.iter().filter(|s| s.class == scan.loaded.class).map(|s| s.quantity.max(0)).sum();
-    let types: Vec<String> = opts.iter().map(|o| format!("{} x{}{}", o.name, o.count, if o.loaded { " (loaded)" } else { "" })).collect();
+    let types: Vec<String> = opts.iter().map(|o| format!("{} x{}{}", o.name, o.count, if o.equipped { " (equipped)" } else { "" })).collect();
     // Every stack the scan matched, with why, so a missing type is visible from one command.
     let stacks: Vec<String> = scan
         .stacks

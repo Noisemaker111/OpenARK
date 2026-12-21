@@ -3,13 +3,17 @@
 //! ASE switches ammo by dragging an ammo item onto the weapon item: the ammo item lists the
 //! weapon item classes it drops onto (`UPrimalItem::SupportDragOntoItemClasses`) and the weapon
 //! it turns the gun into (`AmmoSupportDragOntoWeaponItemWeaponTemplate(s)`); the weapon item's
-//! `InitializeItem` then spawns that weapon (pdbscan, 2026-12-13). The loaded ammo is the equipped
-//! weapon's `AShooterWeapon::WeaponAmmoItemTemplate`.
+//! `InitializeItem` then spawns that weapon (pdbscan, 2026-12-13). The ammo in the gun is the
+//! equipped weapon's `AShooterWeapon::WeaponAmmoItemTemplate`.
 //!
-//! The loaded type always gets a slice, even with none of it left in the inventory: a crossbow
-//! on stone arrows with only tranq arrows in the bag (a taming loadout) is exactly when R cannot
-//! reload and the wheel is the way out (Jon's game, 2026-12-14: `loaded: (none in inventory)`,
-//! one tranq type, so the old list had one entry and R did nothing).
+//! The wheel is the player's options, each ammo type once, and the one in the gun says EQUIPPED
+//! on its own slot. There is never a separate slot for what is in the gun (Jon, 2026-12-20: "the
+//! options with one of them also saying equipped on it, not a separate one for equipped or
+//! loaded"). Two things used to add one: running out of the type in the gun (a `x0` slot), and a
+//! stacking mod (Ultra Stacks `Remap_Items`, `livemods::item_remap`) giving the bag's arrows
+//! another class than the gun's template, so the same arrow showed twice. Types are therefore one
+//! slot per class and per name. Out of the type in the gun with tranqs in the bag (Jon's taming
+//! loadout, 2026-12-14) the wheel still opens, on the tranqs alone.
 
 /// One inventory stack, as read from game memory.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,52 +52,43 @@ pub struct AmmoOption {
     pub name: String,
     pub count: i32,
     pub icon_res: usize,
-    /// Loaded right now.
-    pub loaded: bool,
+    /// The type in the gun right now (the slot says EQUIPPED; picking it does nothing).
+    pub equipped: bool,
 }
 
-/// Ammo types the weapon can switch to, in inventory order, with the loaded one marked.
-/// The loaded type is always listed (first when the inventory has none of it, count 0), so the
-/// wheel shows what is in the gun. Empty unless there is at least one other type to switch to.
+/// Ammo types in the bag the weapon can take, in inventory order, each once, with the one in the
+/// gun marked `equipped`. Empty unless there is at least one other type to switch to.
 pub fn build_options(stacks: &[StackFacts], loaded: &LoadedAmmo) -> Vec<AmmoOption> {
+    let loaded_name = display_name(&loaded.name);
+    let is_in_gun = |class: usize, name: &str| {
+        (loaded.class != 0 && class == loaded.class) || (!loaded.name.trim().is_empty() && same_name(name, &loaded_name))
+    };
     let mut out: Vec<AmmoOption> = Vec::new();
     for s in stacks {
         if s.class == 0 || s.item == 0 || s.quantity <= 0 {
             continue;
         }
-        let switchable = s.drops_onto_weapon && s.has_ammo_weapon;
-        let is_loaded = s.class == loaded.class;
-        if !switchable && !is_loaded {
+        let name = display_name(&s.name);
+        let in_gun = is_in_gun(s.class, &name);
+        if !(s.drops_onto_weapon && s.has_ammo_weapon) && !in_gun {
             continue;
         }
-        if let Some(o) = out.iter_mut().find(|o| o.class == s.class) {
+        let named = !s.name.trim().is_empty();
+        if let Some(o) = out.iter_mut().find(|o| o.class == s.class || (named && same_name(&o.name, &name))) {
             o.count = o.count.saturating_add(s.quantity);
+            o.equipped |= in_gun;
             if o.icon_res == 0 {
                 o.icon_res = s.icon_res;
             }
             continue;
         }
-        out.push(AmmoOption {
-            class: s.class,
-            item: s.item,
-            name: display_name(&s.name),
-            count: s.quantity,
-            icon_res: s.icon_res,
-            loaded: is_loaded,
-        });
+        out.push(AmmoOption { class: s.class, item: s.item, name, count: s.quantity, icon_res: s.icon_res, equipped: in_gun });
     }
-    if loaded.class != 0 && !out.iter().any(|o| o.loaded) {
-        let none_left = AmmoOption {
-            class: loaded.class,
-            item: 0,
-            name: display_name(&loaded.name),
-            count: 0,
-            icon_res: loaded.icon_res,
-            loaded: true,
-        };
-        out.insert(0, none_left);
-    }
-    if out.iter().any(|o| !o.loaded) && out.len() >= 2 { out } else { Vec::new() }
+    if out.iter().any(|o| !o.equipped) { out } else { Vec::new() }
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
 }
 
 fn display_name(name: &str) -> String {
@@ -134,6 +129,18 @@ mod tests {
         LoadedAmmo { class, name: name.into(), icon_res: 0 }
     }
 
+    /// Jon's rule (2026-12-20): every type once, exactly one says EQUIPPED when the gun's type is
+    /// in the bag, none when it is not. Fails on a second slot for the same type or a lost mark.
+    pub(crate) fn assert_each_type_once(o: &[AmmoOption], in_gun: Option<&str>) {
+        for (i, a) in o.iter().enumerate() {
+            let twin = o.iter().skip(i + 1).find(|b| b.class == a.class || b.name.eq_ignore_ascii_case(&a.name));
+            assert!(twin.is_none(), "{} appears twice: {o:?}", a.name);
+        }
+        let marked: Vec<&str> = o.iter().filter(|a| a.equipped).map(|a| a.name.as_str()).collect();
+        assert_eq!(marked, in_gun.into_iter().collect::<Vec<_>>(), "equipped mark: {o:?}");
+        assert!(o.iter().all(|a| a.item != 0 && a.count > 0), "every slot is a real stack in the bag: {o:?}");
+    }
+
     #[test]
     fn crossbow_lists_each_arrow_type_once_with_summed_counts() {
         let stacks = vec![
@@ -144,34 +151,49 @@ mod tests {
             stack(5, 30, "Flame Arrow", 0, true),
         ];
         let o = build_options(&stacks, &loaded(10, "Stone Arrow"));
+        assert_each_type_once(&o, Some("Stone Arrow"));
         assert_eq!(o.len(), 2);
-        assert_eq!((o[0].name.as_str(), o[0].count, o[0].item, o[0].loaded), ("Stone Arrow", 100, 1, true));
-        assert_eq!((o[1].name.as_str(), o[1].count, o[1].loaded), ("Tranquilizer Arrow", 12, false));
+        assert_eq!((o[0].name.as_str(), o[0].count, o[0].item, o[0].equipped), ("Stone Arrow", 100, 1, true));
+        assert_eq!((o[1].name.as_str(), o[1].count, o[1].equipped), ("Tranquilizer Arrow", 12, false));
+    }
+
+    /// Ultra Stacks remaps the bag's arrows to its own classes while the crossbow's template stays
+    /// the stock class: the stock-class "Stone Arrow" in the gun and the mod-class "Stone Arrow"
+    /// x100 in the bag are one option, marked EQUIPPED, not two slots.
+    #[test]
+    fn a_stacking_mod_class_of_the_arrow_in_the_gun_is_the_same_slot() {
+        let stacks = vec![
+            stack(1, 0x7A99, "Stone Arrow", 100, true),
+            stack(2, 0x7A10, "Tranquilizer Arrow", 40, true),
+            stack(3, 0x7A98, "Tranquilizer Arrow", 5, true),
+        ];
+        let o = build_options(&stacks, &loaded(0x7A00, "Stone Arrow"));
+        assert_each_type_once(&o, Some("Stone Arrow"));
+        let names: Vec<(&str, i32, bool)> = o.iter().map(|x| (x.name.as_str(), x.count, x.equipped)).collect();
+        assert_eq!(names, vec![("Stone Arrow", 100, true), ("Tranquilizer Arrow", 45, false)]);
     }
 
     #[test]
     fn a_single_ammo_type_gives_no_wheel() {
         let stacks = vec![stack(1, 10, "Simple Bullet", 50, false), stack(2, 99, "Stone", 3, false)];
-        assert!(build_options(&stacks, &loaded(10, "Simple Bullet")).is_empty(), "only the loaded type: R stays plain reload");
+        assert!(build_options(&stacks, &loaded(10, "Simple Bullet")).is_empty(), "only the type in the gun: R stays plain reload");
         assert!(build_options(&[], &loaded(10, "Simple Bullet")).is_empty(), "nothing at all to load");
-        let one_alt = vec![stack(1, 20, "Tranq", 5, true)];
-        assert!(build_options(&one_alt, &LoadedAmmo::default()).is_empty(), "unknown loaded type and one stack: no choice");
     }
 
     /// Jon's game, 2026-12-14 (`wheel:status`): `in hand: Crossbow | loaded: (none in inventory) |
-    /// clip 0 | ammo types: []`. The crossbow is on stone arrows, the bag holds only tranq arrows
-    /// (a taming loadout), so R has nothing to reload and the wheel must offer the tranqs.
+    /// clip 0`. The crossbow is on stone arrows, the bag holds only tranq arrows (a taming
+    /// loadout): the wheel opens on the tranqs, with no `Stone Arrow x0` slot beside them.
     #[test]
-    fn empty_crossbow_with_only_tranq_arrows_offers_the_tranqs() {
+    fn empty_crossbow_with_only_tranq_arrows_offers_the_tranqs_alone() {
         let stacks = vec![
             stack(1, 0x7A10, "Tranquilizer Arrow", 37, true),
             stack(2, 0x9900, "Raw Meat", 4, false),
             stack(3, 0x7A10, "Tranquilizer Arrow", 100, true),
         ];
         let o = build_options(&stacks, &loaded(0x7A00, "Stone Arrow"));
-        assert_eq!(o.len(), 2, "{o:?}");
-        assert_eq!((o[0].name.as_str(), o[0].count, o[0].loaded, o[0].item), ("Stone Arrow", 0, true, 0), "loaded type first, none left");
-        assert_eq!((o[1].name.as_str(), o[1].count, o[1].loaded, o[1].item), ("Tranquilizer Arrow", 137, false, 1));
+        assert_each_type_once(&o, None);
+        assert_eq!(o.len(), 1, "{o:?}");
+        assert_eq!((o[0].name.as_str(), o[0].count, o[0].equipped, o[0].item), ("Tranquilizer Arrow", 137, false, 1));
     }
 
     /// The longneck on simple rifle ammo with only tranq darts in the bag: the same case.
@@ -179,22 +201,22 @@ mod tests {
     fn empty_longneck_with_only_tranq_darts_offers_the_darts() {
         let stacks = vec![stack(7, 0x5D20, "Tranquilizer Dart", 25, true)];
         let o = build_options(&stacks, &loaded(0x5D10, "Simple Rifle Ammo"));
-        let names: Vec<(&str, i32, bool)> = o.iter().map(|x| (x.name.as_str(), x.count, x.loaded)).collect();
-        assert_eq!(names, vec![("Simple Rifle Ammo", 0, true), ("Tranquilizer Dart", 25, false)]);
+        let names: Vec<(&str, i32, bool)> = o.iter().map(|x| (x.name.as_str(), x.count, x.equipped)).collect();
+        assert_eq!(names, vec![("Tranquilizer Dart", 25, false)]);
     }
 
     #[test]
-    fn loaded_type_shows_even_when_it_cannot_be_dragged() {
+    fn the_type_in_the_gun_shows_even_when_it_cannot_be_dragged() {
         let stacks = vec![stack(1, 10, "Stone Arrow", 7, false), stack(2, 20, "Tranq Arrow", 3, true)];
         let o = build_options(&stacks, &loaded(10, "Stone Arrow"));
+        assert_each_type_once(&o, Some("Stone Arrow"));
         assert_eq!(o.len(), 2);
-        assert!(o[0].loaded && !o[1].loaded);
-        // Out of the loaded type with two other types: the loaded one still leads the wheel.
+        // Out of the type in the gun with two other types: just those two.
         let stacks = vec![stack(2, 20, "Tranq Arrow", 3, true), stack(3, 30, "Metal Arrow", 9, true)];
         let o = build_options(&stacks, &loaded(10, "Stone Arrow"));
+        assert_each_type_once(&o, None);
         let names: Vec<&str> = o.iter().map(|x| x.name.as_str()).collect();
-        assert_eq!(names, vec!["Stone Arrow", "Tranq Arrow", "Metal Arrow"]);
-        assert_eq!(o.iter().filter(|x| x.loaded).count(), 1);
+        assert_eq!(names, vec!["Tranq Arrow", "Metal Arrow"]);
     }
 
     #[test]
@@ -203,8 +225,10 @@ mod tests {
         let o = build_options(&stacks, &LoadedAmmo::default());
         assert_eq!(o.len(), 2);
         assert_eq!(o[0].name, "Ammo");
-        let o = build_options(&[stack(3, 20, "B", 1, true)], &loaded(10, " "));
-        assert_eq!(o[0].name, "Ammo", "blank class default name");
+        assert!(o.iter().all(|a| !a.equipped), "unknown type in the gun marks nothing");
+        let o = build_options(&[stack(3, 20, "Ammo", 1, true), stack(4, 30, " ", 1, true)], &loaded(10, " "));
+        assert_eq!(o.len(), 2, "a blank name never merges two classes: {o:?}");
+        assert!(o.iter().all(|a| !a.equipped), "a blank name in the gun marks nothing");
     }
 
     #[test]
