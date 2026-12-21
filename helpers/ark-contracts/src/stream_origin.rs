@@ -301,8 +301,8 @@ mod tests {
         assert_eq!(sanitize_origin_url("http://127.0.0.1:8792\nquit"), None);
         assert_eq!(sanitize_origin_url("https://host with spaces"), None);
         assert_eq!(
-            sanitize_origin_url("tcp://203.0.113.11:17780/"),
-            Some("tcp://203.0.113.11:17780".into())
+            sanitize_origin_url("tcp://203.0.113.166:17780/"),
+            Some("tcp://203.0.113.166:17780".into())
         );
     }
 
@@ -338,14 +338,14 @@ mod tests {
 
     #[test]
     fn parses_kv_and_emits_valid_json() {
-        let kv = "url=http://203.0.113.11:8792\nfingerprint=deadbeef01020304\ncodecs=texwire,zstd\nprepacked=true\n";
+        let kv = "url=http://203.0.113.166:8792\nfingerprint=deadbeef01020304\ncodecs=texwire,zstd\nprepacked=true\n";
         let adv = StreamOriginAdvertisement::from_kv(kv).unwrap();
-        assert_eq!(adv.url, "http://203.0.113.11:8792");
+        assert_eq!(adv.url, "http://203.0.113.166:8792");
         assert_eq!(adv.catalog_fingerprint, 0xdead_beef_0102_0304);
         assert_eq!(adv.codecs, vec!["texwire", "zstd"]);
         assert!(adv.prepacked);
         let j: serde_json::Value = serde_json::from_str(&adv.to_json()).unwrap();
-        assert_eq!(j["url"], "http://203.0.113.11:8792");
+        assert_eq!(j["url"], "http://203.0.113.166:8792");
         assert_eq!(j["catalog_fingerprint"], "deadbeef01020304");
         assert_eq!(j["prepacked"], true);
     }

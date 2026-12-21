@@ -76,7 +76,7 @@ fn replace_word_ci(text: &str, needle_lower: &str, with: &str) -> String {
     out
 }
 
-/// `C:\Users\Jon\AppData` -> `<user>\AppData`; also `/home/jon/...`, `/Users/jon/...`, `C:\\Users\\Jon`.
+/// `C:\Users\<name>\AppData` -> `<user>\AppData`; also `/home/<name>/...`, `/Users/<name>/...`, `C:\\Users\\<name>`.
 fn user_paths(text: &str) -> String {
     let lower = text.to_ascii_lowercase();
     let b = text.as_bytes();

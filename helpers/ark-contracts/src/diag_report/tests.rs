@@ -2,15 +2,15 @@ use super::scrub::Scrubber;
 use super::*;
 
 fn s(text: &str) -> String {
-    Scrubber::new(["JonPC", "you", "NoisemakerJon"]).scrub(text)
+    Scrubber::new(["JonPC", "jdoe", "NoisemakerJon"]).scrub(text)
 }
 
 #[test]
 fn user_paths_lose_the_user_name() {
-    assert_eq!(s(r"C:\Users\you\AppData\Local\OpenARK"), r"<user>\AppData\Local\OpenARK");
-    assert_eq!(s(r"open D:\Users\Jon Smith\ark.log failed"), r"open <user>\ark.log failed");
-    assert_eq!(s(r#"{"path":"C:\\Users\\Someone\\Saved\\Logs"}"#), r#"{"path":"<user>\\Saved\\Logs"}"#);
-    assert_eq!(s("/home/ark/ShooterGame/x.so"), "<user>/ShooterGame/x.so");
+    assert_eq!(s(r"C:\Users\jdoe\AppData\Local\OpenARK"), r"<user>\AppData\Local\OpenARK"); // public-leak: ok
+    assert_eq!(s(r"open D:\Users\Jon Smith\ark.log failed"), r"open <user>\ark.log failed"); // public-leak: ok
+    assert_eq!(s(r#"{"path":"C:\\Users\\Someone\\Saved\\Logs"}"#), r#"{"path":"<user>\\Saved\\Logs"}"#); // public-leak: ok
+    assert_eq!(s("/home/ark/ShooterGame/x.so"), "<user>/ShooterGame/x.so"); // public-leak: ok
     assert_eq!(s(r"E:\SteamLibrary\steamapps\common\ARK"), r"E:\SteamLibrary\steamapps\common\ARK");
 }
 
@@ -34,7 +34,7 @@ fn known_names_ids_ips_and_emails() {
     assert_eq!(s("Welcome NoisemakerJon on JONPC"), "Welcome <name> on <name>");
     assert_eq!(s("JonPCX is a different word"), "JonPCX is a different word");
     assert_eq!(s("kicked 76561198012345678 (id 7656119801234567)"), "kicked <steamid> (id 7656119801234567)");
-    assert_eq!(s("connect 203.0.113.11:7777 failed."), "connect <ip>:7777 failed.");
+    assert_eq!(s("connect 203.0.113.166:7777 failed."), "connect <ip>:7777 failed.");
     assert_eq!(s("v1.2.3 ok; 999.1.1.1 not an ip"), "v1.2.3 ok; 999.1.1.1 not an ip");
     assert_eq!(s("bound [fe80::1c2:3]:27015 and ::1"), "bound [<ip>]:27015 and <ip>");
     assert_eq!(s("UWorld::Tick+0x1c (ShooterGame.exe)"), "UWorld::Tick+0x1c (ShooterGame.exe)");
@@ -43,7 +43,7 @@ fn known_names_ids_ips_and_emails() {
 
 #[test]
 fn scrub_is_idempotent_and_handles_unicode() {
-    let once = s(r"C:\Users\you\x Name=Zoë 10.0.0.1 ünïcode 76561198012345678");
+    let once = s(r"C:\Users\jdoe\x Name=Zoë 10.0.0.1 ünïcode 76561198012345678"); // public-leak: ok
     assert_eq!(once, s(&once));
     assert_eq!(Scrubber::new(["Zoë"]).scrub("hi zoë!"), "hi <name>!");
 }
@@ -67,7 +67,7 @@ fn validate_accepts_known_shapes_only() {
     r.source = "toaster".into();
     assert!(r.validate().is_err());
     let mut r = report();
-    r.install_id = "MY-PC".into();
+    r.install_id = "PLAYER-PC".into();
     assert!(r.validate().is_err());
     let mut r = report();
     r.events.clear();
@@ -81,14 +81,14 @@ fn validate_accepts_known_shapes_only() {
 fn sanitize_caps_and_scrubs_every_text_field() {
     let mut r = report();
     r.payload_sha = Some("not-a-sha".into());
-    let mut e = DiagEvent::new("join_failure", 2, format!("Join failed for you at 10.1.2.3 {}", "x".repeat(2000)));
-    e.map = Some("TheIsland?Name=you".into());
-    e.frames = (0..40).map(|i| format!(r"C:\Users\you\f{i}")).collect();
+    let mut e = DiagEvent::new("join_failure", 2, format!("Join failed for jdoe at 10.1.2.3 {}", "x".repeat(2000)));
+    e.map = Some("TheIsland?Name=jdoe".into());
+    e.frames = (0..40).map(|i| format!(r"C:\Users\jdoe\f{i}")).collect(); // public-leak: ok
     e.stats = (0..50).map(|i| (format!("k{i:02}"), i as f64)).collect();
     e.stats.insert("bad key!".into(), 1.0);
     e.stats.insert("nan".into(), f64::NAN);
     r.events = vec![e; MAX_EVENTS + 40];
-    r.sanitize(&Scrubber::new(["you"]));
+    r.sanitize(&Scrubber::new(["jdoe"]));
     assert_eq!(r.payload_sha, None);
     assert_eq!(r.events.len(), MAX_EVENTS);
     let e = &r.events[0];

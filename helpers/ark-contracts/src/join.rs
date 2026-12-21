@@ -1755,7 +1755,7 @@ mod tests {
         let crash = JoinFailure {
             summary: "Access violation".into(),
             frames: vec!["ShooterGame.exe+0x22a45f8".into()],
-            crash_files: vec![r"C:\Users\you\Saved\Logs\Dump.dmp".into()],
+            crash_files: vec![r"C:\Users\jdoe\Saved\Logs\Dump.dmp".into()], // public-leak: ok
             ..Default::default()
         };
         let upgraded = reconcile_process(Some(closed), false, Some(-1073741819), Some(crash.clone()), 52_000);
@@ -1799,7 +1799,7 @@ mod tests {
         let req = JoinRequest {
             schema: JOIN_STATE_SCHEMA,
             join_id: "j-1".into(),
-            address: "203.0.113.11:7777".into(),
+            address: "203.0.113.166:7777".into(),
             query_port: 27015,
             password: Some("hunter2".into()),
             ..Default::default()
@@ -1821,7 +1821,7 @@ mod tests {
             join_id: "j-priv".into(),
             owner: JoinOwner::Payload,
             target_label: "NoisemakerJon".into(),
-            target_address: Some("203.0.113.11:7777".into()),
+            target_address: Some("203.0.113.166:7777".into()),
             map: Some("/Game/Maps/TheIslandSubMaps/TheIsland?Password=SuperSecretPw?Name=Jon".into()),
             stage: JoinStage::Crashed,
             substate: StageSubstate::ConnectTicketSigned,
@@ -1839,10 +1839,10 @@ mod tests {
             failure: Some(JoinFailure {
                 kind: FailureKind::GameCrashed,
                 stage: JoinStage::LoadGameData,
-                summary: r"Fault at 203.0.113.11 password=SuperSecretPw in C:\Users\you\dump.dmp".into(),
+                summary: r"Fault at 203.0.113.166 password=SuperSecretPw in C:\Users\jdoe\dump.dmp".into(), // public-leak: ok
                 next_step: "Check crash".into(),
-                crash_files: vec![r"C:\Users\you\Saved\Logs\Crash_12345.dmp".into()],
-                frames: vec![r"ShooterGame.exe+0x10 (C:\Users\you\src\main.cpp)".into()],
+                crash_files: vec![r"C:\Users\jdoe\Saved\Logs\Crash_12345.dmp".into()], // public-leak: ok
+                frames: vec![r"ShooterGame.exe+0x10 (C:\Users\jdoe\src\main.cpp)".into()], // public-leak: ok
                 ..Default::default()
             }),
             totals: StreamTotals { assets_opened: 12_345, ram_mb: 6_400, gt_quiet_ms: 42_000, ..Default::default() },
@@ -1852,17 +1852,17 @@ mod tests {
         for kind in [DIAG_KIND_JOIN_STAGE, DIAG_KIND_JOIN_PROGRESS] {
             let ev = to_diag_event(&snap, kind, 1_700_000_000);
             let rendered = format!("{ev:?}");
-            assert!(!rendered.contains("203.0.113.11"), "address leaked: {rendered}");
+            assert!(!rendered.contains("203.0.113.166"), "address leaked: {rendered}");
             assert!(!rendered.contains("SuperSecretPw"), "password leaked: {rendered}");
             assert!(!rendered.contains("Crash_12345.dmp"), "crash_files leaked: {rendered}");
-            assert!(!rendered.contains("you"), "user path leaked: {rendered}");
+            assert!(!rendered.contains("jdoe"), "user path leaked: {rendered}");
             #[cfg(feature = "serde")]
             {
                 let serialized = serde_json::to_string(&ev).unwrap();
-                assert!(!serialized.contains("203.0.113.11"), "address leaked in json: {serialized}");
+                assert!(!serialized.contains("203.0.113.166"), "address leaked in json: {serialized}");
                 assert!(!serialized.contains("SuperSecretPw"), "password leaked in json: {serialized}");
                 assert!(!serialized.contains("Crash_12345.dmp"), "crash_files leaked in json: {serialized}");
-                assert!(!serialized.contains("you"), "user path leaked in json: {serialized}");
+                assert!(!serialized.contains("jdoe"), "user path leaked in json: {serialized}");
             }
             assert_eq!(ev.map.as_deref(), Some("TheIsland"));
             assert_eq!(ev.detail.as_deref(), Some("load_game_data:game_crashed"));
