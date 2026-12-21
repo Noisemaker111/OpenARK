@@ -367,7 +367,7 @@ mod dir_tests {
     fn a_game_belongs_to_its_own_folder_only() {
         let exe = Path::new(r"C:\Program Files (x86)\Steam\steamapps\common\ARK (Stream)\ShooterGame\Binaries\Win64\ShooterGame.exe");
         let tiny = Path::new(r"c:\program files (x86)\steam\steamapps\common\ARK (Stream)\ShooterGame\Binaries\Win64\");
-        let rig = Path::new(r"C:\Users\x\AppData\Local\OpenARK-accept\ARK (Stream)\ShooterGame\Binaries\Win64");
+        let rig = Path::new(r"C:\Users\x\AppData\Local\OpenARK-accept\ARK (Stream)\ShooterGame\Binaries\Win64"); // public-leak: ok
         assert!(exe_in_dir(exe, tiny, "ShooterGame.exe"));
         assert!(!exe_in_dir(exe, rig, "ShooterGame.exe"));
         assert!(!exe_in_dir(exe, tiny, "OpenARK.exe"));

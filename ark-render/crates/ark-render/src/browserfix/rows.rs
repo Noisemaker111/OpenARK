@@ -1744,7 +1744,7 @@ mod tests {
             build_str: "361.8".to_string(),
             map_name: "TheIsland".to_string(),
             day_time: "10".to_string(),
-            unique_id: format!("203.0.113.13:{}", 7777 + idx * 2),
+            unique_id: format!("198.51.100.253:{}", 7777 + idx * 2),
             num_players: players,
             max_players: 70,
             ping: 25,

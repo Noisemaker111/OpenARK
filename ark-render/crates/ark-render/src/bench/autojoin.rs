@@ -447,7 +447,7 @@ fn block_join_on_payload_mismatch(wanted: u64, cur: u64) {
 }
 
 /// Checks if the server we are about to join wants a newer signed payload (either via
-/// A2S_RULES `ARKPAYLOAD_i` or because it is our cluster host `203.0.113.11`).
+/// A2S_RULES `ARKPAYLOAD_i` or because it is our own cluster host, `DEFAULT_CLUSTER_HOST`).
 ///
 /// Binding case (`wanted > cur`, Stage 131): requests the update via the host ABI (and the
 /// payload-side self-updater), waits while it is in flight (bounded at
@@ -888,7 +888,7 @@ mod tests {
             join_id: "j-pw-1".into(),
             source: JoinSource::AppButton,
             server_label: "The Island".into(),
-            address: "203.0.113.11:7777".into(),
+            address: "203.0.113.166:7777".into(),
             query_port: 27015,
             expected_map: Some("TheIsland".into()),
             password: Some("super-secret".into()),
@@ -906,7 +906,7 @@ mod tests {
             join_id: "j-open-2".into(),
             source: JoinSource::CliJoin,
             server_label: "Ragnarok".into(),
-            address: "203.0.113.11:7783".into(),
+            address: "203.0.113.166:7783".into(),
             query_port: 27018,
             expected_map: Some("Ragnarok".into()),
             password: None,
@@ -953,7 +953,7 @@ mod tests {
             join_id: "j-doc-1".into(),
             source: JoinSource::AppButton,
             server_label: "The Island".into(),
-            address: "203.0.113.11:7777".into(),
+            address: "203.0.113.166:7777".into(),
             query_port: 27015,
             expected_map: Some("TheIsland".into()),
             password: Some("never-linger".into()),

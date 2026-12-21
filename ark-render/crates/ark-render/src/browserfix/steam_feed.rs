@@ -1017,10 +1017,10 @@ mod tests {
 
     #[test]
     fn pinned_query_retries_cleanly_after_zero_server_response_during_restart() {
-        let (pin_filters, pin_filter_count) = build_pin_filters("203.0.113.11", &[]);
+        let (pin_filters, pin_filter_count) = build_pin_filters("203.0.113.166", &[]);
         assert_eq!(pin_filter_count, 1);
         assert_eq!(&pin_filters[..8], b"gameaddr");
-        assert_eq!(&pin_filters[MM_KV_LEN..MM_KV_LEN + 13], b"203.0.113.11");
+        assert_eq!(&pin_filters[MM_KV_LEN..MM_KV_LEN + 13], b"203.0.113.166");
 
         let mut feed = Feed {
             paused: true,
@@ -1138,9 +1138,9 @@ mod tests {
         assert!(feed.exhausted);
     }
 
-    /// 203.0.113.11 as the raw `m_unIP` word (byte order is irrelevant: both
+    /// 203.0.113.166 as the raw `m_unIP` word (byte order is irrelevant: both
     /// callbacks read the same words, so equality is what dedup keys on).
-    const CLUSTER_IP: u32 = (147 << 24) | (135 << 16) | (6 << 8) | 166;
+    const CLUSTER_IP: u32 = (203 << 24) | (113 << 8) | 166;
 
     #[test]
     fn claim_allows_first_arrival_and_rejects_duplicate_from_the_other_query() {

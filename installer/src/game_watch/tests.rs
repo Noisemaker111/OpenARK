@@ -219,7 +219,7 @@ fn legacy_watch_clears_prior_error_when_new_join_starts() {
     assert!(s1.error.is_some());
 
     // Starting a new join clears Stage::Error instead of latching it forever.
-    w.feed_lines(&[r#"{"kind":"arkjoin_ipc_received","msg":"203.0.113.11:7777"}"#], t0);
+    w.feed_lines(&[r#"{"kind":"arkjoin_ipc_received","msg":"203.0.113.166:7777"}"#], t0);
     let s2 = w.poll(Poll { running: true, exit_code: None }, t0);
     assert_eq!(s2.stage, Stage::Joining);
     assert!(s2.error.is_none());

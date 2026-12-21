@@ -83,7 +83,7 @@ fn demo_frames() -> Vec<(&'static str, StripFrame)> {
             "1-sync-mods",
             JoinSnapshot {
                 install_mode: InstallMode::Tiny,
-                target_label: "203.0.113.11:7777".into(),
+                target_label: "203.0.113.166:7777".into(),
                 stage: JoinStage::SyncMods,
                 elapsed_ms: 28_000,
                 stage_elapsed_ms: 25_000,
@@ -102,7 +102,7 @@ fn demo_frames() -> Vec<(&'static str, StripFrame)> {
             "2-load-game-data-cold",
             JoinSnapshot {
                 install_mode: InstallMode::Tiny,
-                target_label: "203.0.113.11:7777".into(),
+                target_label: "203.0.113.166:7777".into(),
                 stage: JoinStage::LoadGameData,
                 elapsed_ms: 95_000,
                 stage_elapsed_ms: 65_000,
@@ -121,7 +121,7 @@ fn demo_frames() -> Vec<(&'static str, StripFrame)> {
             "3-load-game-data-warm",
             JoinSnapshot {
                 install_mode: InstallMode::Tiny,
-                target_label: "203.0.113.11:7777".into(),
+                target_label: "203.0.113.166:7777".into(),
                 stage: JoinStage::LoadGameData,
                 elapsed_ms: 15_000,
                 stage_elapsed_ms: 12_000,
@@ -140,7 +140,7 @@ fn demo_frames() -> Vec<(&'static str, StripFrame)> {
             "4-load-map",
             JoinSnapshot {
                 install_mode: InstallMode::Tiny,
-                target_label: "203.0.113.11:7777".into(),
+                target_label: "203.0.113.166:7777".into(),
                 map: Some("TheIsland".into()),
                 stage: JoinStage::LoadMap,
                 elapsed_ms: 140_000,
@@ -154,7 +154,7 @@ fn demo_frames() -> Vec<(&'static str, StripFrame)> {
             "5-in-world-mini",
             JoinSnapshot {
                 install_mode: InstallMode::Tiny,
-                target_label: "203.0.113.11:7777".into(),
+                target_label: "203.0.113.166:7777".into(),
                 map: Some("TheIsland".into()),
                 stage: JoinStage::InWorld,
                 elapsed_ms: 162_000,
@@ -166,7 +166,7 @@ fn demo_frames() -> Vec<(&'static str, StripFrame)> {
             "6-stuck",
             JoinSnapshot {
                 install_mode: InstallMode::Tiny,
-                target_label: "203.0.113.11:7777".into(),
+                target_label: "203.0.113.166:7777".into(),
                 stage: JoinStage::ConnectServer,
                 substate: StageSubstate::ConnectTicketSigned,
                 elapsed_ms: 25_000,
@@ -186,7 +186,7 @@ fn demo_frames() -> Vec<(&'static str, StripFrame)> {
             "7-failed-wrong-password",
             JoinSnapshot {
                 install_mode: InstallMode::Tiny,
-                target_label: "203.0.113.11:7777".into(),
+                target_label: "203.0.113.166:7777".into(),
                 stage: JoinStage::Failed,
                 elapsed_ms: 4_000,
                 failure: Some(JoinFailure {

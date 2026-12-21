@@ -45,7 +45,7 @@ fn strip_frame_projects_cold_game_data_step_3_of_5_with_eta() {
     compute_progress(&mut progress, false);
     let snap = JoinSnapshot {
         install_mode: InstallMode::Tiny,
-        target_label: "203.0.113.11:7777".into(),
+        target_label: "203.0.113.166:7777".into(),
         stage: JoinStage::LoadGameData,
         elapsed_ms: 90_000,
         stage_elapsed_ms: 60_000,

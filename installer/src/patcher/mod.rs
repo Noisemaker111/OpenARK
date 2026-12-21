@@ -208,7 +208,7 @@ pub fn resolve_stream_dir(
 /// resolves `.`/`..`, and lowercases on Windows) so path-overlap checks never misfire.
 ///
 /// A path that does not exist yet is resolved through its nearest existing ancestor, so a Windows
-/// 8.3 short name (`C:\Users\RUNNER~1\...`) compares equal to its long form like an existing path does.
+/// 8.3 short name (`C:\Users\RUNNER~1\...`, public-leak: ok) compares equal to its long form like an existing path does.
 fn normalized_path_components(path: &Path) -> Vec<String> {
     let absolute = if path.is_absolute() {
         path.to_path_buf()
