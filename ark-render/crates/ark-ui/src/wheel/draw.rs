@@ -307,8 +307,9 @@ mod tests {
         // The dot is the last pair of circles before the slice contents; every label follows it.
         let dot = list.cmds.iter().rposition(|c| matches!(c, DrawCmd::Triangle { tris, .. } if tris.len() == 16)).expect("cursor dot");
         let labels: Vec<usize> = list.cmds.iter().enumerate().filter(|(_, c)| matches!(c, DrawCmd::Text { text, .. } if text.starts_with('S'))).map(|(i, _)| i).collect();
-        assert_eq!(labels.len(), 6);
-        assert!(labels.iter().all(|&i| i > dot), "a slice label is drawn under the cursor dot");
+        assert_eq!(labels.len(), 7, "6 slice labels + the hovered one repeated in the centre");
+        // The centre repeat of the hovered label sits under the dot; the six slice labels over it.
+        assert_eq!(labels.iter().filter(|&&i| i > dot).count(), 6, "a slice label is drawn under the cursor dot");
     }
 
     #[test]
