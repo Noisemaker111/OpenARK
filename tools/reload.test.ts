@@ -23,6 +23,7 @@ import {
   cardShown,
   cardWaiting,
   pinProblem,
+  rowLands,
 } from "./reload.ts";
 
 const teleport: Commit = {
@@ -275,5 +276,16 @@ describe("reload watch captures the card in the real game", () => {
     expect(cardWaiting(n, "r1\n")).toBeNull();
     expect(cardWaiting(null, null)).toBeNull();
     expect(cardWaiting("{not json", null)).toBeNull();
+  });
+});
+
+describe("a client staged with ARK closed counts as landed", () => {
+  test("staged for next launch lands; restart-needed in a running game and failures do not", () => {
+    expect(rowLands({ state: "live", reason: "swapped in 1864 ms" })).toBe(true);
+    // tools/dev.ts, no running game for the target:
+    expect(rowLands({ state: "restart-needed", reason: "ARK not running here: v0.1.20 loads at next launch" })).toBe(true);
+    expect(rowLands({ state: "restart-needed", reason: "running loader has no live swap watcher (close ARK, run 'openark dev --loader')" })).toBe(false);
+    expect(rowLands({ state: "restart-needed", reason: "swapped; but startup-only hooks need a restart" })).toBe(false);
+    expect(rowLands({ state: "failed", reason: "ARK not running here: v0.1.20 loads at next launch" })).toBe(false);
   });
 });

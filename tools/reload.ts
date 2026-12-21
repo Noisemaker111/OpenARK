@@ -229,6 +229,16 @@ export function pinProblem(at: string | undefined, resolved: string | null, land
   return null;
 }
 
+/**
+ * Whether a dev.ts row put the change where the player gets it. A client staged while ARK is closed (`restart-needed`,
+ * "ARK not running here: ... loads at next launch") is: the staged payload is what loads at launch and draws the card,
+ * so the card must say live, not failed (Dec 21: the first reload with ARK closed marked every client line failed).
+ * A restart-needed for a running game (startup-only hooks, an old loader) is not: that game keeps the old code.
+ */
+export function rowLands(r: { state: string; reason: string }): boolean {
+  return r.state === "live" || (r.state === "restart-needed" && /^ARK not running here: .*loads at next launch/.test(r.reason));
+}
+
 /** The notice id in the payload's `reload card: showing <id> (...)` log line, or null. */
 export function cardShown(line: string): string | null {
   return /reload card: showing (\S+)/.exec(line)?.[1] ?? null;
@@ -646,7 +656,7 @@ async function reloadOnce(opts: { since?: string; quietS: number; dryRun: boolea
     const rows = dev.rows.filter((r) => r.target.startsWith(side));
     if (!legs[side]) return undefined;
     if (!rows.length) return { ok: false, why: `no ${side} result (dev exit ${dev.code}, ${dev.log})` };
-    const bad = rows.filter((r) => r.state !== "live");
+    const bad = rows.filter((r) => !rowLands(r));
     return bad.length ? { ok: false, why: bad.map((r) => `${r.target} ${r.state}: ${r.reason}`).join("; ").slice(0, 400) } : { ok: true, why: rows.map((r) => `${r.target}: ${r.reason}`).join("; ").slice(0, 400) };
   };
   const client = sideState("client");
