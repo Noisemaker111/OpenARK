@@ -187,6 +187,17 @@ pub fn steam_id_with_gm(gm: usize, p: Player) -> u64 {
 }
 
 /// Resolves the player's ARK `LinkedPlayerID` / `PlayerDataID` (non-zero once character is created).
+/// Steam64 of the player behind controller `pc` (its `PlayerState` by reflection), 0 when unknown.
+pub fn steam_id_of_pc(gm: usize, pc: usize) -> u64 {
+    if !unsafe { ark_server_abi::ue::is_valid_uobj(pc) } {
+        return 0;
+    }
+    let Some(state) = ark_server_abi::reflect::get::<usize>(pc, "PlayerState").filter(|&p| ark_server_abi::ue::is_canonical_ptr(p)) else {
+        return 0;
+    };
+    steam_id_with_gm(gm, Player { state, pc })
+}
+
 pub fn player_data_id(p: Player) -> i64 {
     if let Some(id) = reflect::get::<i64>(p.pc, "LinkedPlayerID").filter(|&v| v > 0) {
         return id;

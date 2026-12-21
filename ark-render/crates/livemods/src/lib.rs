@@ -4,6 +4,7 @@
 pub mod atlas;
 pub mod build_rules;
 pub mod census;
+pub mod chat_requests;
 pub mod connect_timeout;
 pub mod crafting;
 pub mod dino_collision;
@@ -549,6 +550,7 @@ mod tick {
             broadcast_activity_to(&st.sync.capable, "settings", "done", 3_500, "Server settings updated");
         }
         timed!(first, prof, "skin_wardrobe", crate::skin_wardrobe::tick(&st.dir, gm));
+        timed!(first, prof, "chat_requests", crate::chat_requests::tick(&st.dir, gm));
         timed!(first, prof, "item_remap", crate::item_remap::tick(now));
         timed!(first, prof, "wild_levels", crate::wild_levels::tick(&st.dir, ch));
         timed!(first, prof, "build_rules", crate::build_rules::tick(gm, now));
