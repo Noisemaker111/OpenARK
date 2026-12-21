@@ -1,0 +1,6 @@
+[toolchain]
+# The PC and the door runner build with the same compiler (workspace lints deny warnings, so a newer
+# rustc or clippy adds new failures on purpose, not by accident).
+channel = "1.99.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
