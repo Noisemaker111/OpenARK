@@ -1,6 +1,6 @@
 // Staging gate, HEAD-only deploy, off-PC Wine client runs, and client-sync orchestration.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { DETERMINISTIC_FAILURE_RE } from "../bench/winclient.ts";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
@@ -386,10 +386,21 @@ export async function cmdClient(args: string[]) {
   const mapArg = opt("--map") ?? "TheIsland";
   const tm = opt("--testmap") ?? "offpc";
 
+  // The slot's loader runs the highest signed payload it has, so a build left unsigned never ran:
+  // runs proved the published payload while reading as this checkout's (2026-12-21, a join fix
+  // "tested" on the old code). A build is signed as v999.0.0 and staged unless --payload names one.
+  let payloadDir = opt("--payload");
   if (!args.includes("--no-build")) {
     const b = await runBuild(["dll"]);
     if (b) process.exit(b);
+    if (!payloadDir) {
+      payloadDir = join(TARGET_DIR, "vps-client-payload");
+      rmSync(payloadDir, { recursive: true, force: true });
+      const s = spawnSync(process.execPath, [join(REPO, "tools", "publish-client-dll.ts"), "--sign-local", payloadDir, "--dll", join(TARGET_DIR, "vps", "ark_payload.dll"), "--tag", "v999.0.0"], { cwd: REPO, stdio: "inherit" });
+      if (s.status) process.exit(s.status);
+    }
   }
+  console.log(payloadDir ? `[client] payload: ${payloadDir} (this checkout's build)` : "[client] payload: the published one (--no-build without --payload)");
   const sc = await syncWinclient();
   if (sc) process.exit(sc);
   const up = await sshRun(`mkdir -p ${WINCLIENT}/scripts && cat > ${WINCLIENT}/scripts/${shQuote(`${name}.txt`)}`, { input: readFileSync(scriptPath) });
@@ -417,7 +428,6 @@ export async function cmdClient(args: string[]) {
   // --payload <dir>: a locally signed payload folder (publish-client-dll.ts --sign-local), so
   // the off-PC client runs this checkout's client code; staged into the run's slot only.
   let payloadEnv = "";
-  const payloadDir = opt("--payload");
   if (payloadDir) {
     const files = readdirSync(payloadDir).filter((n) => /^payload-v\d+\.(dll|manifest\.json)$/.test(n) || n === "state.json");
     if (!files.some((n) => n.endsWith(".dll"))) {
