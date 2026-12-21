@@ -17,6 +17,10 @@ export function stagePayload(win64: string, from: string): () => void {
   return () => { for (const n of added) rmSync(join(dir, n), { force: true }); if (oldState) writeFileSync(statePath, oldState); else rmSync(statePath, { force: true }); };
 }
 
+/** Where the payload's bench `ui-dump <name>` writes `<name>.json` (beside the game), and where a run keeps them. */
+export const UI_DUMP_DIR = "ark-bench-ui";
+export const RUN_UI_DIR = "ui";
+
 export function cleanWin64Artifacts(win64: string): void {
   if (!existsSync(win64)) return;
   for (const name of (existsSync(win64) ? readdirSync(win64) : [])) {
@@ -26,7 +30,7 @@ export function cleanWin64Artifacts(win64: string): void {
       name.startsWith("ark-bench") ||
       name.startsWith("ark-session-report")
     ) {
-      rmSync(join(win64, name), { force: true });
+      rmSync(join(win64, name), { force: true, recursive: true });
     }
   }
 }
@@ -41,6 +45,16 @@ export function keepArtifacts(win64: string, outDir: string): void {
           copyFileSync(src, join(outDir, name));
         } catch {}
       }
+    }
+  }
+  const dumps = join(win64, UI_DUMP_DIR);
+  if (existsSync(dumps) && statSync(dumps).isDirectory()) {
+    const ui = join(outDir, RUN_UI_DIR);
+    mkdirSync(ui, { recursive: true });
+    for (const name of readdirSync(dumps).filter((n) => n.endsWith(".json"))) {
+      try {
+        copyFileSync(join(dumps, name), join(ui, name));
+      } catch {}
     }
   }
   rmSync(join(win64, "d3d11.dll"), { force: true });
