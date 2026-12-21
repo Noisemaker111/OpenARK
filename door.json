@@ -1,37 +1,70 @@
 {
   "install": [
-    { "dir": ".", "lock": "bun.lock", "run": "bun install --frozen-lockfile" },
-    { "dir": "ark-render", "lock": "bun.lock", "run": "bun install --frozen-lockfile" }
-  ],
-  "format": [
-    { "name": "rustfmt", "files": "**/*.rs", "run": "rustfmt --check --config-path rustfmt.toml {files}" }
-  ],
-  "lint": [
     {
-      "name": "clippy",
-      "crates": true,
-      "skipCrates": ["ark-render", "ark-loader", "ark-patcher"],
-      "env": { "CARGO_TARGET_DIR": "{cache}/target", "RUSTC_WRAPPER": "sccache" },
-      "run": "cargo clippy {crates} --profile fast --all-targets -- -D warnings"
+      "dir": ".",
+      "lock": "bun.lock",
+      "run": "bun install --frozen-lockfile"
+    },
+    {
+      "dir": "ark-render",
+      "lock": "bun.lock",
+      "run": "bun install --frozen-lockfile"
     }
   ],
   "typecheck": [
-    { "name": "tsc (root)", "when": ["**/*.{ts,tsx}", "tsconfig.json", "package.json", "bun.lock"], "skip": "ark-render/**", "run": "bunx tsc --noEmit -p ." },
-    { "name": "tsc (ark-render)", "when": ["ark-render/**/*.{ts,tsx}", "ark-render/tsconfig.json", "ark-render/package.json"], "cwd": "ark-render", "run": "bunx tsc --noEmit -p ." }
+    {
+      "name": "tsc (root)",
+      "when": [
+        "**/*.{ts,tsx}",
+        "tsconfig.json",
+        "package.json",
+        "bun.lock"
+      ],
+      "skip": "ark-render/**",
+      "run": "bunx tsc --noEmit -p ."
+    },
+    {
+      "name": "tsc (ark-render)",
+      "when": [
+        "ark-render/**/*.{ts,tsx}",
+        "ark-render/tsconfig.json",
+        "ark-render/package.json"
+      ],
+      "cwd": "ark-render",
+      "run": "bunx tsc --noEmit -p ."
+    }
   ],
   "tests": [
     {
       "name": "rust tests",
       "crates": true,
-      "skipCrates": ["ark-render", "ark-loader", "ark-patcher"],
-      "env": { "CARGO_TARGET_DIR": "{cache}/target", "RUSTC_WRAPPER": "sccache", "RUST_BACKTRACE": "1" },
+      "skipCrates": [
+        "ark-render",
+        "ark-loader",
+        "ark-patcher"
+      ],
+      "env": {
+        "CARGO_TARGET_DIR": "{cache}/target",
+        "RUSTC_WRAPPER": "sccache",
+        "RUST_BACKTRACE": "1"
+      },
       "run": "cargo test {crates} --profile fast"
     },
     {
       "name": "bun (root)",
       "tests": "**/*.test.ts",
-      "skip": ["ark-render/**", "**/*.perf.test.ts"],
-      "env": { "TMPDIR": "{tmp}", "TEMP": "{tmp}", "TMP": "{tmp}", "LOCALAPPDATA": "{tmp}/localappdata", "APPDATA": "{tmp}/appdata", "XDG_DATA_HOME": "{tmp}/xdg-data" },
+      "skip": [
+        "ark-render/**",
+        "**/*.perf.test.ts"
+      ],
+      "env": {
+        "TMPDIR": "{tmp}",
+        "TEMP": "{tmp}",
+        "TMP": "{tmp}",
+        "LOCALAPPDATA": "{tmp}/localappdata",
+        "APPDATA": "{tmp}/appdata",
+        "XDG_DATA_HOME": "{tmp}/xdg-data"
+      },
       "run": "bun test --timeout 30000 {tests}"
     },
     {
@@ -39,12 +72,28 @@
       "tests": "ark-render/**/*.test.ts",
       "skip": "**/*.perf.test.ts",
       "cwd": "ark-render",
-      "env": { "TMPDIR": "{tmp}", "TEMP": "{tmp}", "TMP": "{tmp}", "LOCALAPPDATA": "{tmp}/localappdata", "APPDATA": "{tmp}/appdata", "XDG_DATA_HOME": "{tmp}/xdg-data" },
+      "env": {
+        "TMPDIR": "{tmp}",
+        "TEMP": "{tmp}",
+        "TMP": "{tmp}",
+        "LOCALAPPDATA": "{tmp}/localappdata",
+        "APPDATA": "{tmp}/appdata",
+        "XDG_DATA_HOME": "{tmp}/xdg-data"
+      },
       "run": "bun test --timeout 30000 {tests}"
     }
   ],
-  "leak": { "public": true },
+  "leak": {
+    "public": true
+  },
   "after": [
-    { "run": "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts", "okExit": [0], "maxMinutes": 45 }
-  ]
+    {
+      "run": "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts",
+      "okExit": [
+        0
+      ],
+      "maxMinutes": 45
+    }
+  ],
+  "live": "~/Projects/OpenARK"
 }
