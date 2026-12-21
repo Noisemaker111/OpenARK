@@ -4,6 +4,9 @@
     {
       "id": "client-join",
       "what": "the real ARK client (Wine, null renderer) runs this tree's signed payload, joins a test server, spawns a survivor and stays in the world",
+      "lanes": [
+        "client"
+      ],
       "covers": [
         "ark-render/Cargo.toml",
         "ark-render/Cargo.lock",
@@ -42,6 +45,19 @@
         {
           "what": "the payload greeted the server's livemods channel",
           "re": "livemods: told the server 'hello v999000000"
+        },
+        {
+          "what": "the payload booted with its perf hooks on (accept's tiny-runs-with-fixes, the part a full install shows)",
+          "re": "\\] mode: \\w+ \\([^)]*perf_hooks=true"
+        },
+        {
+          "what": "the loader activated at least 90 hooks in the real ShooterGame.exe",
+          "re": "loader: payload v999000000 active \\(sha256 [0-9a-f]{12}, (9\\d|[1-9]\\d{2,}) hooks"
+        },
+        {
+          "what": "at least 4 loadfix CPU fixes are active",
+          "re": "loadfix: .*(active|installed|folds)",
+          "min": 4
         }
       ],
       "timeoutMin": 60,
@@ -51,11 +67,20 @@
         "WINCLIENT_JOIN_BUDGET_S": "300",
         "WINCLIENT_LOAD_BUDGET_S": "1200",
         "WINCLIENT_SILENCE_BUDGET_S": "600"
-      }
+      },
+      "reject": [
+        {
+          "what": "no payload hook or engine symbol failed to attach in the real exe (accept's hooks-match-shipping-exe)",
+          "re": "(?i)hook failed|symbols? missing|prologue (mismatch|differs)"
+        }
+      ]
     },
     {
       "id": "client-ping",
       "what": "middle-click ping: the real client sends a ping, the test server relays it and the client's HUD draws it",
+      "lanes": [
+        "client"
+      ],
       "covers": [
         "ark-render/crates/ark-render/src/pings.rs",
         "ark-render/crates/ark-render/src/pings"
@@ -89,6 +114,9 @@
     {
       "id": "server-livemods",
       "what": "this tree's liblivemods.so builds on the test host and `ark stage` loads it into an isolated TheIsland test server and soaks it",
+      "lanes": [
+        "server"
+      ],
       "covers": [
         "ark-render/crates/livemods",
         "ark-render/crates/arkhook",
@@ -96,7 +124,8 @@
         "games/evolved/ark-server-abi",
         "ark-render/Cargo.toml",
         "ark-render/Cargo.lock",
-        "rust-toolchain"
+        "rust-toolchain",
+        "helpers"
       ],
       "run": [
         "vps",
@@ -118,6 +147,9 @@
     {
       "id": "server-arkfix",
       "what": "this tree's libarkfix.so builds on the test host and `ark stage` loads it into an isolated TheIsland test server and soaks it",
+      "lanes": [
+        "server"
+      ],
       "covers": [
         "ark-render/crates/arkfix",
         "ark-render/crates/arkhook",
@@ -125,7 +157,8 @@
         "games/evolved/ark-server-abi",
         "ark-render/Cargo.toml",
         "ark-render/Cargo.lock",
-        "rust-toolchain"
+        "rust-toolchain",
+        "helpers"
       ],
       "run": [
         "vps",
@@ -147,6 +180,9 @@
     {
       "id": "phone-server",
       "what": "the tame phone's summon rules hold on the real server code (no tracker, unpowered, out of range, cooldown, not yours, Tek range)",
+      "lanes": [
+        "server"
+      ],
       "covers": [
         "ark-render/crates/livemods/src/map_social"
       ],
@@ -172,6 +208,9 @@
     {
       "id": "shrink-gate",
       "what": "a tame and a survivor through a Shrink Gate come out at 1/10 scale and stay shrunk",
+      "lanes": [
+        "server"
+      ],
       "covers": [
         "ark-render/crates/livemods/src/shrink_gate.rs"
       ],
@@ -197,6 +236,9 @@
     {
       "id": "crafting",
       "what": "crafting uses an open box's, dino's or station's resources, never more than the recipe",
+      "lanes": [
+        "server"
+      ],
       "covers": [
         "ark-render/crates/livemods/src/crafting"
       ],
@@ -222,12 +264,17 @@
     {
       "id": "panel",
       "what": "this tree's ark panel binary builds on the test host and, from a scratch config in a sandbox that cannot touch the host's units, serves its API and the embedded website",
+      "lanes": [
+        "panel"
+      ],
       "covers": [
         "ark-render/crates/panel",
         "ark-render/crates/arkswarm",
         "ark-render/Cargo.toml",
         "ark-render/Cargo.lock",
-        "rust-toolchain"
+        "rust-toolchain",
+        "ark-render/crates/arkrcon",
+        "helpers"
       ],
       "run": [
         "ingame",
@@ -248,6 +295,9 @@
     {
       "id": "installer-join",
       "what": "OpenARK.exe on a plain Steam ARK install (no OpenARK patch) installs the patch and joins with the full game, never the Tiny download",
+      "lanes": [
+        "client"
+      ],
       "covers": [
         "installer",
         "site",

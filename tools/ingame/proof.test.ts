@@ -11,10 +11,10 @@ const paths = lanePaths(root);
 const shipped = loadProbes(readFileSync(join(root, "tools/ingame/probes.json"), "utf8"));
 
 const probes: Probe[] = [
-  { id: "client-join", what: "joins", covers: ["ark-render/crates/ark-render", "helpers"], run: ["vps", "client", "x"], expect: [{ what: "in world", re: "in_world" }] },
-  { id: "phone", what: "phone", covers: ["ark-render/crates/ark-render/src/phone"], run: ["vps", "client", "phone"], expect: [{ what: "open", re: "phone" }] },
-  { id: "server-libs", what: "libs", covers: ["ark-render/crates/livemods", "helpers"], run: ["vps", "prove"], expect: [{ what: "ok", re: "ok" }] },
-  { id: "installer-join", what: "exe", covers: ["installer"], run: [], expect: [] },
+  { id: "client-join", what: "joins", lanes: ["client"], covers: ["ark-render/crates/ark-render", "helpers"], run: ["vps", "client", "x"], expect: [{ what: "in world", re: "in_world" }] },
+  { id: "phone", what: "phone", lanes: ["client"], covers: ["ark-render/crates/ark-render/src/phone"], run: ["vps", "client", "phone"], expect: [{ what: "open", re: "phone" }] },
+  { id: "server-libs", what: "libs", lanes: ["server"], covers: ["ark-render/crates/livemods", "helpers"], run: ["vps", "prove"], expect: [{ what: "ok", re: "ok" }] },
+  { id: "installer-join", what: "exe", lanes: ["client"], covers: ["installer"], run: [], expect: [] },
 ];
 const commit = (sha: string, files: string[]): ReleaseCommit => ({
   sha: sha.padEnd(40, "0"),
@@ -40,6 +40,7 @@ describe("which probes prove a file", () => {
     expect(probesFor("ark-render/crates/ark-render/src/phone/mod.rs", probes)).toEqual(["phone"]);
     expect(probesFor("ark-render/crates/ark-render/src/hooks.rs", probes)).toEqual(["client-join"]);
     expect(probesFor("helpers/ark-contracts/src/lib.rs", probes)).toEqual(["client-join", "server-libs"]);
+    expect(probesFor("helpers/ark-contracts/src/lib.rs", probes, "server")).toEqual(["server-libs"]);
     expect(probesFor("tools/train.ts", probes)).toEqual([]);
   });
 
@@ -52,6 +53,14 @@ describe("which probes prove a file", () => {
   test("--skip-client: client files are not proven when the client lane does not ship", () => {
     const n = need([commit("a", ["ark-render/crates/ark-render/src/phone/ui.rs", "ark-render/crates/livemods/src/lib.rs"])], paths, probes, ["server", "panel"]);
     expect([...n.probes.keys()]).toEqual(["server-libs"]);
+  });
+
+  test("a file shared by lanes is proven in each lane it ships by that lane's probes, never by another lane's", () => {
+    const shared = [commit("h", ["helpers/ark-contracts/src/lib.rs"])];
+    expect([...need(shared, paths, probes, ["server"]).probes.keys()]).toEqual(["server-libs"]);
+    expect([...need(shared, paths, probes, ["client", "server"]).probes.keys()].sort()).toEqual(["client-join", "server-libs"]);
+    const noPanel = need(shared, paths, probes, ["panel"]);
+    expect(noPanel.uncovered.map((u) => u.file)).toEqual(["helpers/ark-contracts/src/lib.rs (panel)"]);
   });
 });
 
@@ -87,7 +96,7 @@ describe("train refuses a sha without in-game proof", () => {
     const exe = need([commit("c", ["installer/src/api/launch.rs"])], paths, probes);
     expect(verdict(exe, probes, record(pass("installer-join")), "k", [], all).refusals[0]).toContain("NO RUNNER");
     const odd = need([commit("d", ["site/index.html"])], paths, probes);
-    expect(verdict(odd, probes, record(), "k", [], all).refusals[0]).toStartWith("no probe covers site/index.html");
+    expect(verdict(odd, probes, record(), "k", [], all).refusals[0]).toStartWith("no probe covers site/index.html (client)");
   });
 
   test("a probe or its client script changed since it ran: stale, refused; an unchanged one still proves", () => {
@@ -109,7 +118,7 @@ describe("train refuses a sha without in-game proof", () => {
 
 describe("the shipped probes", () => {
   test("every lane path is covered by a probe, so no player-facing file can be unproven by omission", () => {
-    const holes = LANES.flatMap((l) => paths[l].filter((p) => !probesFor(`${p}/x`, shipped).length && !probesFor(p, shipped).length).map((p) => `${l}: ${p}`));
+    const holes = LANES.flatMap((l) => paths[l].filter((p) => !probesFor(`${p}/x`, shipped, l).length && !probesFor(p, shipped, l).length).map((p) => `${l}: ${p}`));
     expect(holes).toEqual([]);
   });
 

@@ -29,14 +29,20 @@ export const PROBE_FILES = "tools/ingame/";
 export interface Expect {
   what: string;
   re: string;
+  /** At least this many lines must match (default 1). */
+  min?: number;
 }
 export interface Probe {
   id: string;
   what: string;
+  /** The lanes whose files this probe proves: a server lane file is proven only by a server probe, and so on. */
+  lanes: Lane[];
   covers: string[];
   /** openark argv run from a checkout at the proven sha with ARK_SSH_HOST=<test host>; empty: no runner yet. */
   run: string[];
   expect: Expect[];
+  /** Lines that must NOT appear (a hook that failed to attach, a symbol missing); the first one seen fails the probe. */
+  reject?: Expect[];
   timeoutMin?: number;
   /** Extra env for the run (e.g. the Wine client's phase budgets, WINCLIENT_BOOT_BUDGET_S). */
   env?: Record<string, string>;
@@ -75,6 +81,7 @@ export function loadProbes(text: string): Probe[] {
     if (ids.has(p.id)) throw new Error(`probes.json: duplicate probe id ${p.id}`);
     ids.add(p.id);
     if (!p.covers.length) throw new Error(`probes.json: ${p.id} covers nothing`);
+    if (!p.lanes?.length || p.lanes.some((l) => !LANES.includes(l))) throw new Error(`probes.json: ${p.id} needs lanes from ${LANES.join(", ")}`);
     if (p.run.length && !p.expect.length) throw new Error(`probes.json: ${p.id} runs with no assertion`);
   }
   return m.probes;
@@ -86,16 +93,17 @@ export function loadProbes(text: string): Probe[] {
  * what a past run proved.
  */
 export function probeDef(p: Probe, read: (path: string) => string): string {
-  const h = createHash("sha256").update(JSON.stringify({ run: p.run, env: p.env ?? {}, expect: p.expect }));
+  const h = createHash("sha256").update(JSON.stringify({ run: p.run, env: p.env ?? {}, expect: p.expect, ...(p.reject?.length ? { reject: p.reject } : {}) }));
   for (const a of p.run.filter((a) => a.startsWith(PROBE_FILES))) h.update(`\0${a}\0${read(a)}`);
   return h.digest("hex");
 }
 
-/** The probes that prove `file`: the ones whose covers path matching it is the longest. Empty: no probe covers it. */
-export function probesFor(file: string, probes: Probe[]): string[] {
+/** The probes of `lane` (any lane when omitted) that prove `file`: the ones whose covers path matching it is the longest. */
+export function probesFor(file: string, probes: Probe[], lane?: Lane): string[] {
   let best = -1;
   let ids: string[] = [];
   for (const p of probes) {
+    if (lane && !p.lanes.includes(lane)) continue;
     for (const c of p.covers) {
       if (!under(file, c)) continue;
       if (c.length > best) {
@@ -121,17 +129,18 @@ export interface Need {
   uncovered: { sha: string; subject: string; file: string }[];
 }
 
-/** What a release of `commits` needs proven: each shipped player-facing file maps to its most specific probes. */
+/** What a release of `commits` needs proven: each shipped file, per lane it ships in, maps to that lane's most specific probes. */
 export function need(commits: ReleaseCommit[], paths: Record<Lane, string[]>, probes: Probe[], lanes: Lane[] = LANES): Need {
   const out: Need = { probes: new Map(), uncovered: [] };
   for (const c of commits) {
     for (const file of c.files) {
-      if (!lanes.some((l) => c.lanes.includes(l) && paths[l].some((p) => under(file, p)))) continue;
-      const ids = probesFor(file, probes);
-      if (!ids.length) out.uncovered.push({ sha: c.sha, subject: c.subject, file });
-      for (const id of ids) {
-        if (!out.probes.has(id)) out.probes.set(id, []);
-        out.probes.get(id)!.push({ sha: c.sha, subject: c.subject, file });
+      for (const lane of lanes.filter((l) => c.lanes.includes(l) && paths[l].some((p) => under(file, p)))) {
+        const ids = probesFor(file, probes, lane);
+        if (!ids.length) out.uncovered.push({ sha: c.sha, subject: c.subject, file: `${file} (${lane})` });
+        for (const id of ids) {
+          if (!out.probes.has(id)) out.probes.set(id, []);
+          if (!out.probes.get(id)!.some((f) => f.sha === c.sha && f.file === file)) out.probes.get(id)!.push({ sha: c.sha, subject: c.subject, file });
+        }
       }
     }
   }

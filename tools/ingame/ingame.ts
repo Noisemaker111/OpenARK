@@ -158,15 +158,22 @@ function newFiles(dir: string, since: number): string[] {
 
 const TEXT = /\.(log|txt|json|jsonl|csv|out)$/i;
 
-/** Each expectation's first matching line over the run log and the text captures. */
-export function assertAll(expect: Probe["expect"], texts: string[], exitCode: number | null): Assertion[] {
+/** Each expectation's matching lines (at least `min`) and each rejection's absence, over the run log and text captures. */
+export function assertAll(expect: Probe["expect"], texts: string[], exitCode: number | null, reject: Probe["expect"] = []): Assertion[] {
   const lines = texts.flatMap((t) => t.split(/\r?\n/));
+  const reOf = (e: Probe["expect"][number]) => new RegExp(e.re.replace(/^\(\?i\)/, ""), e.re.startsWith("(?i)") ? "i" : "");
   return [
     { what: "the probe's command exited 0", ok: exitCode === 0, saw: `exit ${exitCode}` },
     ...expect.map((e) => {
-      const re = new RegExp(e.re.replace(/^\(\?i\)/, ""), e.re.startsWith("(?i)") ? "i" : "");
-      const saw = lines.find((l) => re.test(l));
-      return { what: e.what, ok: saw !== undefined, ...(saw ? { saw: saw.trim().slice(0, 300) } : {}) };
+      const re = reOf(e);
+      const hits = lines.filter((l) => re.test(l));
+      const min = e.min ?? 1;
+      return { what: e.what, ok: hits.length >= min, ...(hits.length ? { saw: `${min > 1 ? `${hits.length} lines, first: ` : ""}${hits[0]!.trim().slice(0, 300)}` } : {}) };
+    }),
+    ...reject.map((e) => {
+      const re = reOf(e);
+      const bad = lines.find((l) => re.test(l));
+      return { what: e.what, ok: bad === undefined, saw: bad ? `seen: ${bad.trim().slice(0, 300)}` : "none seen" };
     }),
   ];
 }
@@ -211,7 +218,7 @@ async function runProbe(p: Probe, sha: string, key: string, host: string, wt: st
   }
   const captures = ["run.log", ...copied.map((f) => join("captures", f)), ...pngs].map((c) => join(p.id, c).replace(/\\/g, "/"));
   const texts = [readFileSync(join(dir, "run.log"), "utf8"), ...copied.filter((f) => TEXT.test(f)).map((f) => readFileSync(join(dir, "captures", f), "utf8"))];
-  const assertions = assertAll(p.expect, texts, code);
+  const assertions = assertAll(p.expect, texts, code, p.reject);
   const ok = assertions.every((a) => a.ok);
   const why = ok ? undefined : assertions.filter((a) => !a.ok).map((a) => a.what).join("; ");
   const def = probeDef(p, (f) => readFileSync(join(wt, f), "utf8"));
