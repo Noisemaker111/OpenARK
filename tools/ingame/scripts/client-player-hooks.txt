@@ -1,0 +1,13 @@
+# The player-facing hooks in the real exe (with -arkplayerhooks and OpenARK chat on), and the agent's clicks:
+# at the main menu, `click servers` opens the server browser and `close` comes back, then the client joins.
+wait-menu
+click servers
+wait 8
+close
+wait 5
+{join}
+spawn
+wait-pawn
+where
+wait 10
+quit

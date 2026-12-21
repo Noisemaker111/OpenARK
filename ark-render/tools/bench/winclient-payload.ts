@@ -72,3 +72,18 @@ export function keepArtifacts(win64: string, outDir: string): void {
   rmSync(join(win64, "d3d11.dll"), { force: true });
   rmSync(join(win64, "ark-bench.txt"), { force: true });
 }
+
+/** The line in a client script that marks where the join goes (menu steps run before it); without it the join comes first. */
+export const JOIN_MARK = "{join}";
+
+/** The bench script a run writes: the join and EnableCheats at the script's `{join}` line, else before the whole script. */
+export function benchWithJoin(script: string, joinLine: string, adminPw: string): string {
+  const body = script.replace(/\r\n/g, "\n");
+  const join = [joinLine, `cmd EnableCheats ${adminPw}`].join("\n");
+  const lines = body.split("\n");
+  const at = lines.findIndex((l) => l.trim() === JOIN_MARK);
+  if (at < 0) return [join, body].join("\n");
+  if (lines.slice(at + 1).some((l) => l.trim() === JOIN_MARK)) throw new Error(`a client script may hold one ${JOIN_MARK} line`);
+  lines[at] = join;
+  return lines.join("\n");
+}

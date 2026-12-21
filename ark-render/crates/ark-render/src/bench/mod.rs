@@ -1014,6 +1014,22 @@ fn step(e: &Engine, r: &mut Run) {
                         return;
                     }
                 }
+                // The agent's click and close (agent::ui) on the game thread: a menu builds its buttons a
+                // few frames after it shows, so a miss retries for 30 s before it fails the script.
+                Step::Click(_) | Step::Close => {
+                    let done = if let Step::Click(name) = &s { crate::agent::ui::click(name) } else { crate::agent::ui::close() };
+                    match done {
+                        Ok(msg) => {
+                            say(&msg);
+                            true
+                        }
+                        Err(why) if elapsed > 30.0 => {
+                            fail(e, r, &format!("{}: {why}", s.short_label()));
+                            return;
+                        }
+                        Err(_) => false,
+                    }
+                }
                 Step::FindServer(needle) => {
                     const OFF_B_FIND_SESSIONS: usize = 0x71a;
                     const OFF_ENTRY_WIDGETS: usize = 0x928;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // The Windows ARK client on the VPS (Wine, headless): setup, millisecond preflight, phase-progress watchdog, warm-client lifecycle, and slot management.
 import { createHash } from "node:crypto";
-import { cleanWin64Artifacts, keepArtifacts, stagePayload, stageWin64Files } from "./winclient-payload.ts";
+import { benchWithJoin, cleanWin64Artifacts, keepArtifacts, stagePayload, stageWin64Files } from "./winclient-payload.ts";
 import {
   closeSync,
   copyFileSync,
@@ -1471,11 +1471,7 @@ async function cmdRun(cfg: RuntimeConfig, args: string[]): Promise<number> {
     console.log(`[run] loader d3d11.dll sha256 ${createHash("sha256").update(readFileSync(join(win64, "d3d11.dll"))).digest("hex").slice(0, 16)} (${cfg.dll})`);
     const adminPw = String(st.admin_password ?? "");
     const scriptBody = readFileSync(scriptPath, "utf8").replaceAll("{admin-password}", adminPw);
-    const fullBench = [
-      `join 127.0.0.1:${st.game_port}?Password=${st.server_password ?? ""}`,
-      `cmd EnableCheats ${adminPw}`,
-      scriptBody.replace(/\r\n/g, "\n"),
-    ].join("\n");
+    const fullBench = benchWithJoin(scriptBody, `join 127.0.0.1:${st.game_port}?Password=${st.server_password ?? ""}`, adminPw);
     writeFileSync(join(win64, "ark-bench.txt"), fullBench, "utf8");
 
     unit = `winclient-${lease.slot}-${Math.floor(Date.now() / 1000)}`;

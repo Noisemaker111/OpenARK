@@ -95,6 +95,11 @@ pub enum Step {
     WaitWorld,
     WaitMenu,
     OpenBrowser,
+    /// Clicks button `name` on the topmost open menu through the agent's own path (`agent::ui::click`, what
+    /// `openark game click <name>` runs), retrying until the menu has built it.
+    Click(String),
+    /// Closes the top dialog or menu through its cancel/close/ok/back button (`agent::ui::close`).
+    Close,
     FindServer(String),
     ScrollList(usize),
     WaitController,
@@ -136,7 +141,7 @@ impl Step {
     pub fn needs_local_player(&self) -> bool {
         matches!(
             self,
-            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::AttachAmmo { .. } | Step::DropAll | Step::Open { .. } | Step::Attack { .. } | Step::Reload | Step::WeaponState | Step::ShootReload { .. } | Step::Fight { .. }
+            Step::WaitMenu | Step::OpenBrowser | Step::Click(_) | Step::Close | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::AttachAmmo { .. } | Step::DropAll | Step::Open { .. } | Step::Attack { .. } | Step::Reload | Step::WeaponState | Step::ShootReload { .. } | Step::Fight { .. }
                 | Step::Phone | Step::PhoneClose | Step::WheelOpen(_) | Step::WheelClose | Step::UiDump(_)
         )
     }
@@ -168,6 +173,10 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
             "wait-world" => steps.push(Step::WaitWorld),
             "wait-menu" => steps.push(Step::WaitMenu),
             "open-browser" => steps.push(Step::OpenBrowser),
+            "click" if !rest.is_empty() && !rest.contains(char::is_whitespace) => steps.push(Step::Click(rest.to_string())),
+            "click" => return Err(err("click takes one button name (`openark game ui` lists them)")),
+            "close" if rest.is_empty() => steps.push(Step::Close),
+            "close" => return Err(err("close takes no arguments")),
             "find-server" if !rest.is_empty() => steps.push(Step::FindServer(rest.to_string())),
             "scroll-list" => steps.push(Step::ScrollList(rest.parse().map_err(|_| err("scroll-list takes a row count"))?)),
             "wait-controller" => steps.push(Step::WaitController),
@@ -324,6 +333,8 @@ impl Step {
             Step::WaitWorld => "wait-world",
             Step::WaitMenu => "wait-menu",
             Step::OpenBrowser => "open-browser",
+            Step::Click(_) => "click",
+            Step::Close => "close",
             Step::FindServer(_) => "find-server",
             Step::ScrollList(_) => "scroll-list",
             Step::WaitController => "wait-controller",
@@ -395,6 +406,17 @@ mod tests {
         assert_eq!(parse("open StorageBox").unwrap(), vec![Step::Open { name: "StorageBox".into(), secs: 30.0 }]);
         assert!(parse("open").is_err());
         assert!(parse(include_str!("../../../tools/bench/live-mod-open.txt")).is_ok());
+    }
+
+    #[test]
+    fn menu_clicks_parse_and_need_a_local_player() {
+        let steps = parse("wait-menu\nclick servers\nclose\n").unwrap();
+        assert_eq!(steps, vec![Step::WaitMenu, Step::Click("servers".into()), Step::Close]);
+        assert!(steps.iter().all(Step::needs_local_player), "a dedicated server has no menus");
+        assert_eq!(steps.iter().map(Step::short_label).collect::<Vec<_>>(), ["wait-menu", "click", "close"]);
+        for bad in ["click", "click two words", "close now"] {
+            assert!(parse(bad).is_err(), "{bad} should not parse");
+        }
     }
 
     #[test]

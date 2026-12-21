@@ -178,8 +178,77 @@
         "ark-render/crates/ark-render/src/modsync",
         "ark-render/crates/ark-render/src/modsync.rs"
       ],
-      "run": [],
-      "expect": []
+      "run": [
+        "vps",
+        "client",
+        "tools/ingame/scripts/client-player-hooks.txt",
+        "--map",
+        "TheIsland",
+        "--extra",
+        "-arkplayerhooks",
+        "--win64-file",
+        "tools/ingame/files/chat/ark_opt_override.env"
+      ],
+      "expect": [
+        {
+          "what": "the loader runs this tree's signed payload (v999.0.0)",
+          "re": "loader: payload v999000000 active"
+        },
+        {
+          "what": "the mod panel hook attached in the real exe",
+          "re": "join/native_hide: hooked GetModDownloadStatus"
+        },
+        {
+          "what": "OpenARK chat replaced ARK's chat box (every chat hook and engine call resolved)",
+          "re": "chat: OpenARK chat replaces ARK's chat box"
+        },
+        {
+          "what": "the join mod check hook attached",
+          "re": "modsync: ConvertIdToModInfo hooked"
+        },
+        {
+          "what": "the agent clicked the main menu's servers button",
+          "re": "agent: clicked servers on UUI_MainMenu"
+        },
+        {
+          "what": "the server browser opened",
+          "re": "\"kind\":\"ui_screen\",\"msg\":\"server_browser\""
+        },
+        {
+          "what": "close came back to the main menu",
+          "re": "\"kind\":\"ui_screen\",\"msg\":\"main_menu\",\"from\":\"server_browser\""
+        },
+        {
+          "what": "then it joined and stood in a body",
+          "re": "in a body"
+        }
+      ],
+      "env": {
+        "WINCLIENT_BOOT_BUDGET_S": "1200",
+        "WINCLIENT_MENU_BUDGET_S": "600",
+        "WINCLIENT_JOIN_BUDGET_S": "300",
+        "WINCLIENT_LOAD_BUDGET_S": "1200",
+        "WINCLIENT_SILENCE_S": "600"
+      },
+      "timeoutMin": 40,
+      "reject": [
+        {
+          "what": "no payload hook or engine symbol failed to attach in the real exe",
+          "re": "(?i)hook failed|hook address is null|symbols? missing|prologue (mismatch|differs)"
+        }
+      ],
+      "same": [
+        {
+          "what": "the slot ran the d3d11.dll loader this tree built (not the host's main-workspace one)",
+          "a": "\\[client\\] loader: this checkout's d3d11.dll sha256 ([0-9a-f]{16})",
+          "b": "\\[run\\] loader d3d11.dll sha256 ([0-9a-f]{16})"
+        },
+        {
+          "what": "the loader activated exactly the payload this tree built and signed",
+          "a": "signed local payload v999\\.0\\.0 .*\\(sha256 ([0-9a-f]{12})",
+          "b": "loader: payload v999000000 active \\(sha256 ([0-9a-f]{12})"
+        }
+      ]
     },
     {
       "id": "client-ping",

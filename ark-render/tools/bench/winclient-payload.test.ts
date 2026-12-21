@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanWin64Artifacts, keepArtifacts, RUN_UI_DIR, UI_DUMP_DIR } from "./winclient-payload.ts";
+import { benchWithJoin, cleanWin64Artifacts, keepArtifacts, RUN_UI_DIR, UI_DUMP_DIR } from "./winclient-payload.ts";
 
 let dir = "";
 afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));
@@ -25,5 +25,13 @@ describe("winclient run artifacts", () => {
     cleanWin64Artifacts(win64);
     expect(existsSync(join(win64, UI_DUMP_DIR))).toBe(false);
     expect(existsSync(join(win64, "ark-bench-results.txt"))).toBe(false);
+  });
+});
+
+describe("where a client script joins", () => {
+  test("the join comes first, or at the script's {join} line so menu clicks run before it", () => {
+    expect(benchWithJoin("spawn\r\nquit\r\n", "join 127.0.0.1:7777?Password=", "pw")).toBe("join 127.0.0.1:7777?Password=\ncmd EnableCheats pw\nspawn\nquit\n");
+    expect(benchWithJoin("wait-menu\nclick servers\nclose\n{join}\nspawn\n", "join x", "pw")).toBe("wait-menu\nclick servers\nclose\njoin x\ncmd EnableCheats pw\nspawn\n");
+    expect(() => benchWithJoin("{join}\n{join}\n", "join x", "pw")).toThrow("one {join} line");
   });
 });
