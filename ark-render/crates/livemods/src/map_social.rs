@@ -412,6 +412,10 @@ pub enum SocialCmd {
     AdminTpXY { x: f32, y: f32 },
     /// Teleport one of the sender's tribe tames (its map id) to them.
     TameSummon { id: u64 },
+    /// The phone opened: send its tracker tier, cooldown and Tracker spots.
+    PhoneState,
+    /// The phone called a tame: the same summon as `TameSummon`, answered on the phone.
+    PhoneSummon { id: u64 },
 }
 
 pub fn is_social_command(text: &str) -> bool {
@@ -426,6 +430,8 @@ pub fn is_social_command(text: &str) -> bool {
         || t.starts_with("arkmods mapbring ")
         || t.starts_with("arkmods adminbring ")
         || t.starts_with("arkmods tamesummon ")
+        || t == "arkmods phonestate"
+        || t.starts_with("arkmods phonesummon ")
 }
 
 pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
@@ -435,6 +441,9 @@ pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
     }
     if rest == "players_req" {
         return Some(SocialCmd::PlayersReq);
+    }
+    if rest == "phonestate" {
+        return Some(SocialCmd::PhoneState);
     }
     if rest == "death_wp_clear" {
         return Some(SocialCmd::DeathWpClear { id: None });
@@ -462,6 +471,7 @@ pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
         "maptp" | "admintp" => Some(SocialCmd::AdminTp { target_id }),
         "mapbring" | "adminbring" => Some(SocialCmd::AdminBring { target_id }),
         "tamesummon" => Some(SocialCmd::TameSummon { id: target_id }),
+        "phonesummon" => Some(SocialCmd::PhoneSummon { id: target_id }),
         _ => None,
     }
 }
@@ -1390,7 +1400,7 @@ mod live {
         }
     }
 
-    /// Handles `arkmods suicide`, `maptp`/`admintp`, `maptp_xy`, `mapbring`/`adminbring`, `players_req`, `death_wp_clear`, `tamesummon`.
+    /// Handles `arkmods suicide`, `maptp`/`admintp`, `maptp_xy`, `mapbring`/`adminbring`, `players_req`, `death_wp_clear`, `tamesummon`, `phonestate`, `phonesummon`.
     pub fn client_command(dir: &Path, gm: usize, p: Player, on: &[Player], text: &str) {
         let Some(cmd) = parse_social_command(text) else {
             eprintln!("livemods: map_social: ignored malformed command: {text}");
@@ -1421,7 +1431,25 @@ mod live {
             SocialCmd::TameSummon { id } => {
                 let res = match super::tames::summon(gm, p, id) {
                     Ok(name) => format!("tamesummon_res ok|{name}"),
-                    Err(e) => format!("tamesummon_res err|{}", e.as_str()),
+                    Err(e) => {
+                        eprintln!("livemods: map_social: {} map call for tame {id:#x} refused: {}", players::name(p), e.code());
+                        format!("tamesummon_res err|{}", e.code())
+                    }
+                };
+                players::send(p, &res);
+            }
+            SocialCmd::PhoneState => {
+                let state = super::tames::phone_state(p);
+                eprintln!("livemods: map_social: {} phone: {state}", players::name(p));
+                players::send(p, &state);
+            }
+            SocialCmd::PhoneSummon { id } => {
+                let res = match super::tames::summon(gm, p, id) {
+                    Ok(name) => format!("phone_res ok|{name}|{}", super::tames::SUMMON_COOLDOWN_MS / 1000),
+                    Err(e) => {
+                        eprintln!("livemods: map_social: {} phone call for tame {id:#x} refused: {}", players::name(p), e.code());
+                        format!("phone_res err|{}", e.code())
+                    }
                 };
                 players::send(p, &res);
             }
@@ -1734,6 +1762,11 @@ mod tests {
         assert_eq!(parse_social_command("arkmods tamesummon 4294967297"), Some(SocialCmd::TameSummon { id: 4_294_967_297 }));
         assert!(parse_social_command("arkmods tamesummon 0").is_none());
         assert!(parse_social_command("arkmods tamesummon 1 2").is_none());
+        assert!(is_social_command("arkmods phonestate"));
+        assert_eq!(parse_social_command("arkmods phonestate"), Some(SocialCmd::PhoneState));
+        assert!(is_social_command("arkmods phonesummon 4294967297"));
+        assert_eq!(parse_social_command("arkmods phonesummon 4294967297"), Some(SocialCmd::PhoneSummon { id: 4_294_967_297 }));
+        assert!(parse_social_command("arkmods phonesummon 0").is_none());
 
         // Fail-closed: non-admin rejected.
         assert_eq!(
