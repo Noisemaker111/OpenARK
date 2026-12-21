@@ -182,7 +182,7 @@ impl State {
         };
         let choice = w.hovered.and_then(|i| match w.kind {
             Kind::Orders => Order::WHEEL.get(i).map(|o| Pending::Order(*o)),
-            Kind::Ammo => self.ammo.get(i).filter(|a| !a.loaded).map(|a| Pending::Ammo { item: a.item, weapon_item: self.weapon_item }),
+            Kind::Ammo => self.ammo.get(i).filter(|a| !a.equipped).map(|a| Pending::Ammo { item: a.item, weapon_item: self.weapon_item }),
             Kind::Tame => self
                 .tame
                 .as_ref()
@@ -375,9 +375,10 @@ impl State {
         route
     }
 
-    /// Every frame: R held past the tap time opens the ammo wheel (when there is a choice).
+    /// Every frame: R held past the tap time opens the ammo wheel (when there is another type to
+    /// switch to; `build_options` is empty otherwise).
     fn poll_reload_hold(&mut self, now: u64) {
-        let may_open_ammo = self.can_open && self.open.is_none() && self.ammo.len() >= 2;
+        let may_open_ammo = self.can_open && self.open.is_none() && !self.ammo.is_empty();
         if self.reload.poll(now, self.router.holding_reload(), may_open_ammo) == Some(HoldEvent::Open) {
             self.open_wheel(Kind::Ammo);
         }
@@ -615,13 +616,13 @@ fn build_view(st: &State, w: OpenWheel) -> WheelView {
                 .iter()
                 .map(|a| SliceView {
                     label: a.name.clone(),
-                    sub: if a.loaded { format!("LOADED  {}", format_count(a.count)) } else { format_count(a.count) },
+                    sub: if a.equipped { format!("EQUIPPED  {}", format_count(a.count)) } else { format_count(a.count) },
                     icon: if a.icon_res != 0 {
                         TextureRef::ItemIcon { key: "wheel_ammo", native_res: a.icon_res }
                     } else {
                         icon(ArkUiTex::IconCrosshair)
                     },
-                    marked: a.loaded,
+                    marked: a.equipped,
                     disabled: false,
                 })
                 .collect(),
@@ -660,8 +661,8 @@ fn build_view(st: &State, w: OpenWheel) -> WheelView {
 mod tests {
     use super::*;
 
-    fn ammo(item: usize, loaded: bool) -> AmmoOption {
-        AmmoOption { class: item * 10, item, name: format!("A{item}"), count: 5, icon_res: 0, loaded }
+    fn ammo(item: usize, equipped: bool) -> AmmoOption {
+        AmmoOption { class: item * 10, item, name: format!("A{item}"), count: 5, icon_res: 0, equipped }
     }
 
     #[test]
@@ -701,14 +702,14 @@ mod tests {
     }
 
     #[test]
-    fn ammo_pick_targets_the_weapon_and_the_loaded_type_is_a_no_op() {
+    fn ammo_pick_targets_the_weapon_and_the_equipped_type_is_a_no_op() {
         let mut st = State::new();
         st.ammo = vec![ammo(1, true), ammo(2, false)];
         st.weapon_item = 77;
         st.open_wheel(Kind::Ammo);
         st.on_input(WheelInput::MouseMove { dx: 0, dy: -400 });
         st.confirm();
-        assert_eq!(st.pending, None, "already loaded");
+        assert_eq!(st.pending, None, "already in the gun");
         st.open_wheel(Kind::Ammo);
         st.on_input(WheelInput::MouseMove { dx: 0, dy: 400 });
         st.confirm();
@@ -745,7 +746,7 @@ mod tests {
         assert_eq!(st.route_message(WM_KEYUP, VK_R, 0x13, true, true, no_raw), Route::Swallow, "the confirming release");
         assert_eq!(st.pending, Some(Pending::Ammo { item: 0x51, weapon_item: 0x77 }));
 
-        // Out of everything but the loaded type: R goes straight to ARK.
+        // Nothing in the bag but the type in the gun: R goes straight to ARK.
         let mut st = State::new();
         st.can_open = true;
         st.ammo = build_options(&[], &LoadedAmmo { class: 0x5D10, name: "Simple Rifle Ammo".into(), icon_res: 0 });
@@ -763,14 +764,14 @@ mod tests {
     }
 
     #[test]
-    fn view_marks_loaded_ammo_and_fades_in() {
+    fn view_marks_the_equipped_ammo_on_its_own_slot_and_fades_in() {
         let mut st = State::new();
         st.ammo = vec![ammo(1, true), ammo(2, false)];
         st.open_wheel(Kind::Ammo);
         let w = st.open.unwrap();
         let v = build_view(&st, w);
         assert_eq!(v.title, "AMMO");
-        assert!(v.slices[0].marked && v.slices[0].sub.starts_with("LOADED"));
+        assert!(v.slices[0].marked && v.slices[0].sub == "EQUIPPED  x5");
         assert_eq!(v.slices[1].sub, "x5");
         assert!(v.alpha <= 1.0);
         let o = build_view(&st, OpenWheel { kind: Kind::Orders, cursor: [0.0, 0.0], hovered: None, opened_ms: 0, moves: 0, sticky: false, agent: false });
@@ -778,6 +779,41 @@ mod tests {
         assert_eq!(o.slices[2].label, "Move Here");
         assert_eq!(o.sides, Some(Sides { right: "DINOS", left: "YOU" }));
         assert!(o.slices.iter().all(|s| s.icon != TextureRef::White), "every order slice has an icon");
+    }
+
+    /// Jon (2026-12-20): the wheel is his options with the one in the gun saying EQUIPPED on its
+    /// own slot, never a separate equipped/loaded slot. A crossbow on stone arrows, the bag's
+    /// stone arrows in a stacking mod's class (Ultra Stacks remap), tranqs and flame arrows beside
+    /// them: three slots as drawn, each name once, exactly one EQUIPPED, and it is Stone Arrow.
+    #[test]
+    fn drawn_ammo_wheel_shows_each_type_once_with_one_equipped_slot() {
+        use self::ammo::{LoadedAmmo, StackFacts};
+        let stack = |item: usize, class: usize, name: &str, quantity: i32| StackFacts {
+            item,
+            class,
+            name: name.into(),
+            quantity,
+            icon_res: 0,
+            drops_onto_weapon: true,
+            has_ammo_weapon: true,
+        };
+        let bag = [
+            stack(0x11, 0x7A99, "Stone Arrow", 60),
+            stack(0x12, 0x7A10, "Tranquilizer Arrow", 37),
+            stack(0x13, 0x7A99, "Stone Arrow", 40),
+            stack(0x14, 0x7A30, "Flame Arrow", 12),
+        ];
+        let mut st = State::new();
+        st.ammo = build_options(&bag, &LoadedAmmo { class: 0x7A00, name: "Stone Arrow".into(), icon_res: 0 });
+        st.open_wheel(Kind::Ammo);
+        let v = build_view(&st, st.open.unwrap());
+        let labels: Vec<&str> = v.slices.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, ["Stone Arrow", "Tranquilizer Arrow", "Flame Arrow"], "each type once, no extra slot");
+        assert_eq!(v.ring.count(), v.slices.len());
+        let equipped: Vec<(&str, &str)> = v.slices.iter().filter(|s| s.marked).map(|s| (s.label.as_str(), s.sub.as_str())).collect();
+        assert_eq!(equipped, [("Stone Arrow", "EQUIPPED  x100")], "one slot says EQUIPPED, on the option itself");
+        assert!(v.slices.iter().all(|s| s.marked == s.sub.starts_with("EQUIPPED")), "the mark and the word go together");
+        assert!(v.slices.iter().all(|s| !s.sub.contains("LOADED")));
     }
 
     fn cmd(idx: i32, label: &str, client_only: bool, category: i32) -> Command {
