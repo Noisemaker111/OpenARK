@@ -23,8 +23,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { type Lane, LANES, lanePaths, under } from "../ship-inputs.ts";
 
 export const PROBES_FILE = "tools/ingame/probes.json";
-/** Inputs of the proof besides the lanes: changing a probe or a script needs a new run. */
-export const PROOF_INPUTS = ["tools/ingame/probes.json", "tools/ingame/scripts"];
+/** Files a probe's run names (its client script) live here; their content is part of the probe's definition. */
+export const PROBE_FILES = "tools/ingame/";
 
 export interface Expect {
   what: string;
@@ -57,6 +57,8 @@ export interface ProbeResult {
   /** Capture files relative to the record folder (target/ingame/<key>/). */
   captures: string[];
   why?: string;
+  /** probeDef() of the probe that ran: a probe or script changed since makes this result stale. */
+  def?: string;
 }
 export interface ProofRecord {
   version: 1;
@@ -76,6 +78,17 @@ export function loadProbes(text: string): Probe[] {
     if (p.run.length && !p.expect.length) throw new Error(`probes.json: ${p.id} runs with no assertion`);
   }
   return m.probes;
+}
+
+/**
+ * The hash of what a probe runs and asserts: its run, env and expect, and the content of every tools/ingame/ file its run
+ * names (`read` returns it at the proven sha). Covers and wording are not in it: they change what a release needs, not
+ * what a past run proved.
+ */
+export function probeDef(p: Probe, read: (path: string) => string): string {
+  const h = createHash("sha256").update(JSON.stringify({ run: p.run, env: p.env ?? {}, expect: p.expect }));
+  for (const a of p.run.filter((a) => a.startsWith(PROBE_FILES))) h.update(`\0${a}\0${read(a)}`);
+  return h.digest("hex");
 }
 
 /** The probes that prove `file`: the ones whose covers path matching it is the longest. Empty: no probe covers it. */
@@ -134,7 +147,7 @@ export interface Verdict {
 }
 
 /** Whether `record` proves the release `n` needs. `exists` checks a capture path relative to the record folder. */
-export function verdict(n: Need, probes: Probe[], record: ProofRecord | null, key: string, liveHosts: string[], exists: (rel: string) => boolean): Verdict {
+export function verdict(n: Need, probes: Probe[], record: ProofRecord | null, key: string, liveHosts: string[], exists: (rel: string) => boolean, defs: Map<string, string> = new Map()): Verdict {
   const refusals: string[] = [];
   const lines: string[] = [];
   for (const u of n.uncovered.slice(0, 20)) refusals.push(`no probe covers ${u.file} (${u.sha.slice(0, 10)} ${u.subject.slice(0, 70)})`);
@@ -149,6 +162,7 @@ export function verdict(n: Need, probes: Probe[], record: ProofRecord | null, ke
     if (!probe.run.length) state = "NO RUNNER (this probe cannot run yet)";
     else if (!r) state = "not run";
     else if (liveHosts.includes(r.host)) state = `REFUSED: ran on the live game host ${r.host}`;
+    else if (defs.has(id) && r.def !== defs.get(id)) state = "STALE: the probe or its script changed since it ran";
     else if (!r.ok) state = `FAILED${r.why ? `: ${r.why}` : ""}`;
     else if (!r.assertions.length || r.assertions.some((a) => !a.ok)) state = "FAILED: an assertion did not hold";
     else if (!r.captures.length || r.captures.some((c) => !exists(c))) state = "FAILED: a capture is missing";
@@ -184,10 +198,10 @@ export function mainRoot(cwd = callerRoot): string {
   return cwd;
 }
 
-/** The proof key of `sha`: sha256 over the tree entries of every lane path and the proof's own inputs. */
+/** The proof key of `sha`: sha256 over the tree entries of every lane path (what players get from that sha). */
 export function proofKey(sha: string, cwd = callerRoot): string {
   const paths = lanePaths(cwd);
-  const all = [...new Set([...LANES.flatMap((l) => paths[l]), ...PROOF_INPUTS])].sort();
+  const all = [...new Set(LANES.flatMap((l) => paths[l]))].sort();
   return createHash("sha256").update(gitIn(cwd, ["ls-tree", "-r", sha, "--", ...all])).digest("hex");
 }
 

@@ -209,7 +209,7 @@
     },
     {
       "id": "panel",
-      "what": "this tree's ark panel binary installs on the test host and answers its status API",
+      "what": "this tree's ark panel binary builds on the test host and, from a scratch config in a sandbox that cannot touch the host's units, serves its API and the embedded website",
       "covers": [
         "ark-render/crates/panel",
         "ark-render/crates/arkswarm",
@@ -217,8 +217,21 @@
         "ark-render/Cargo.lock",
         "rust-toolchain"
       ],
-      "run": [],
-      "expect": []
+      "run": [
+        "ingame",
+        "panel"
+      ],
+      "expect": [
+        {
+          "what": "the panel API answered /api/auth/info",
+          "re": "^PANEL_AUTH_INFO \\{"
+        },
+        {
+          "what": "the embedded website served its index and app.js",
+          "re": "^PANEL_APPJS http=200 bytes=[1-9]"
+        }
+      ],
+      "timeoutMin": 30
     },
     {
       "id": "installer-join",

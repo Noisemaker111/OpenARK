@@ -61,7 +61,7 @@ export async function simStep(args: string[]): Promise<number> {
     }
     // The chain re-checks liblivemods.real.so every second; the journal says which file it loaded.
     const unit = `ark-test-${tm}`;
-    const chained = (await sshRun(`for i in $(seq 1 60); do journalctl --user -u ${unit} --since ${shQuote(since)} --no-pager -o cat | grep -m1 -E 'chained livemods from .*/liblivemods[.]real[.]so' && exit 0; sleep 1; done; exit 1`, { capture: true })) as { status: number | null; stdout: string | Buffer };
+    const chained = (await sshRun(`timeout 90 journalctl --user -u ${unit} --since ${shQuote(since)} -f -o cat | grep -m1 -E 'chained livemods from .*/liblivemods[.]real[.]so'`, { capture: true })) as { status: number | null; stdout: string | Buffer };
     const chainLine = chained.stdout.toString().trim();
     say(chained.status === 0 ? `chain: ${chainLine}` : "chain: no journal line names liblivemods.real.so");
     say(`sim run ${scenario} --testmap ${tm}`);

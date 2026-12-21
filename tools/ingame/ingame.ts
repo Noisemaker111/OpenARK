@@ -8,6 +8,7 @@
 //   openark ingame run [<rev>] [--probe <id>[,<id>]]    run them (default: every needed probe not yet passed) and record
 //   openark ingame show [<rev>]                         the record: per probe, assertions with the line that proved them, captures
 //   openark ingame host                                 the test host (hosts.json `ingame`, else `offbox`) and the live host it refuses
+//   openark ingame panel                                a probe step: this tree's ark serves its API and website, sandboxed
 //   openark ingame sim <scenario> [--testmap <name>]    a probe step (ARK_SSH_HOST = the test host): this tree's livemods behind
 //                                                       modharness on an isolated testmap, then `openark sim run <scenario>`
 import { spawn } from "node:child_process";
@@ -23,6 +24,7 @@ import {
   mainRoot,
   need,
   type Probe,
+  probeDef,
   PROBES_FILE,
   proofKey,
   readRecord,
@@ -175,7 +177,7 @@ async function runProbe(p: Probe, sha: string, key: string, host: string, wt: st
   const testmap = `ig-${p.id}`.slice(0, 24);
   const argv = p.run.map((a) => (a === "{testmap}" ? testmap : a.startsWith("tools/ingame/") ? join(wt, a) : a));
   const t0 = Date.now();
-  say(`[${p.id}] on ${host}: openark ${argv.map((a) => relative(wt, a).startsWith("..") ? a : relative(wt, a)).join(" ")}`);
+  say(`[${p.id}] on ${host}: openark ${p.run.map((a) => (a === "{testmap}" ? testmap : a)).join(" ")}`);
   const log = createWriteStream(join(dir, "run.log"));
   const child = spawn(process.execPath, [join(wt, "tools", "openark.ts"), ...argv], { cwd: wt, env: { ...process.env, ...(p.env ?? {}), ARK_SSH_HOST: host }, stdio: ["ignore", "pipe", "pipe"] });
   let last = "";
@@ -202,7 +204,8 @@ async function runProbe(p: Probe, sha: string, key: string, host: string, wt: st
   const assertions = assertAll(p.expect, texts, code);
   const ok = assertions.every((a) => a.ok);
   const why = ok ? undefined : assertions.filter((a) => !a.ok).map((a) => a.what).join("; ");
-  writeResult(key, sha, { id: p.id, ok, at: new Date(t0).toISOString(), host, ms: Date.now() - t0, assertions, captures, ...(why ? { why } : {}) }, main);
+  const def = probeDef(p, (f) => readFileSync(join(wt, f), "utf8"));
+  writeResult(key, sha, { id: p.id, ok, at: new Date(t0).toISOString(), host, ms: Date.now() - t0, assertions, captures, def, ...(why ? { why } : {}) }, main);
   say(`[${p.id}] ${ok ? "passed" : `FAILED (${why})`} in ${Math.round((Date.now() - t0) / 1000)} s; ${captures.length} capture(s) in ${dir}`);
   return ok;
 }
@@ -221,7 +224,8 @@ async function cmdRun(args: string[]): Promise<number> {
     const { w, lanes } = release(sha);
     const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(here), probes, lanes);
     const done = readRecord(key, main);
-    ids = [...n.probes.keys()].filter((id) => !done?.probes.some((r) => r.id === id && r.ok));
+    const current = (id: string) => probeDef(probes.find((p) => p.id === id)!, (f) => git(["show", `${sha}:${f}`], here, true));
+    ids = [...n.probes.keys()].filter((id) => !done?.probes.some((r) => r.id === id && r.ok && r.def === current(id)));
   }
   const unknown = ids.filter((id) => !probes.some((p) => p.id === id));
   if (unknown.length) throw new Error(`unknown probe(s): ${unknown.join(", ")}`);
@@ -257,6 +261,8 @@ async function main_(args: string[]): Promise<number> {
       return cmdRun(rest);
     case "sim":
       return (await import("./sim-step.ts")).simStep(rest);
+    case "panel":
+      return (await import("./panel-step.ts")).panelStep(rest);
     default:
       console.log(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 11).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
       return sub && sub !== "help" && sub !== "--help" ? 2 : 0;

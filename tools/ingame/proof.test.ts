@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LANES, lanePaths, under } from "../ship-inputs.ts";
-import { loadProbes, need, type Probe, type ProofRecord, probesFor, type ReleaseCommit, testHost, verdict } from "./proof.ts";
+import { panelScript } from "./panel-step.ts";
+import { loadProbes, need, type Probe, probeDef, type ProofRecord, probesFor, type ReleaseCommit, testHost, verdict } from "./proof.ts";
 
 const root = resolve(import.meta.dir, "../..");
 const paths = lanePaths(root);
@@ -89,6 +90,18 @@ describe("train refuses a sha without in-game proof", () => {
     expect(verdict(odd, probes, record(), "k", [], all).refusals[0]).toStartWith("no probe covers site/index.html");
   });
 
+  test("a probe or its client script changed since it ran: stale, refused; an unchanged one still proves", () => {
+    const script = (body: string) => (f: string) => (f === "tools/ingame/scripts/phone.txt" ? body : "");
+    const phone = { ...probes[1]!, run: ["vps", "client", "tools/ingame/scripts/phone.txt"] };
+    const ps = [probes[0]!, phone];
+    const ran = probeDef(phone, script("spawn\nphone\n"));
+    const defs = (body: string) => new Map(ps.map((p) => [p.id, probeDef(p, script(body))]));
+    const rec = record(pass("client-join", { def: probeDef(probes[0]!, script("")) }), pass("phone", { def: ran }));
+    expect(verdict(n, ps, rec, "k", [], all, defs("spawn\nphone\n")).ok).toBe(true);
+    expect(verdict(n, ps, rec, "k", [], all, defs("spawn\nphone\nui-dump phone\n")).refusals).toEqual(["probe phone: STALE: the probe or its script changed since it ran (phone)"]);
+    expect(probeDef({ ...phone, what: "reworded", covers: ["x"] }, script("spawn\nphone\n"))).toBe(ran);
+  });
+
   test("nothing player-facing: nothing to prove", () => {
     expect(verdict(need([commit("e", ["tools/check.ts"])], paths, probes), probes, null, "k", [], all).ok).toBe(true);
   });
@@ -105,6 +118,15 @@ describe("the shipped probes", () => {
       expect(p.expect.length).toBeGreaterThan(0);
       for (const a of p.run.filter((a) => a.startsWith("tools/ingame/scripts/"))) expect(readFileSync(join(root, a), "utf8").length).toBeGreaterThan(0);
     }
+  });
+
+  test("the panel probe's serve cannot touch the host's units: no user bus, no maps, its own port and folder", () => {
+    const sh = panelScript("/ws/target/fast/ark");
+    expect(sh).toContain('DBUS_SESSION_BUS_ADDRESS="unix:path=$D/run/none"');
+    expect(sh).toContain('c["maps"] = []');
+    expect(sh).toContain("mktemp -d /tmp/ingame-panel.");
+    expect(sh).not.toMatch(/systemctl|sudo/);
+    expect(sh).toContain('init "$D/ark" ingame.invalid >/dev/null');
   });
 
   test("the test host comes from hosts.json (ingame, else offbox), so the harness moves boxes by config", () => {
