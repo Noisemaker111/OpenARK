@@ -6,19 +6,40 @@
 //! serializes a precache buffer that was never filled ("Bad name index", LinkerLoad.cpp:3921,
 //! Tiny Dec 13 2026). `drain_for_handoff()` instead keeps demand reads working for as long as any
 //! handle lives, and hands the shared disk cache to the next generation's client:
-//! - background prefetch stops (no worker thread, queue closed);
-//! - the L2 files (`ark-stream-l2.bin` / `.idx`) get one final index flush and are then never
+//! - background prefetch stops (queue closed; the worker exits after its current task);
+//! - the L2 files (`ark-stream-l2.bin` / `.idx`) get one final index write and are then never
 //!   written again by this client, so the new client is their only writer;
 //! - L2 reads stay on only when they cannot go stale: keep-downloads mode (the new client only
-//!   appends past the end) and the final flush succeeded (so the new client reloads that index
-//!   instead of truncating the file). Otherwise misses come from the origin;
+//!   appends past the end) and the final index is on disk (so the new client reloads it instead
+//!   of truncating the file). Otherwise misses come from the origin;
 //! - L1 RAM shrinks to [`HANDOFF_RAM_BYTES`] so each swap doesn't pin the full L1 budget.
+//!
+//! The drain runs on the game thread between frames, so it does no slow work there:
+//! - the prefetch worker is never joined (it can sit in a chunk GET for seconds);
+//! - an index nothing changed since it was restored or flushed is not rewritten;
+//! - a changed index (~20 MiB on Tiny, ~130 ms) is written by a background thread. The game
+//!   thread only creates [`L2_HANDOFF_FILE_NAME`]; the thread fills it and renames it over the
+//!   index. The successor's `BlockLruCache` open waits while that file exists
+//!   ([`wait_for_handoff_index`]), so it always loads the final index. If the write fails, this
+//!   client drops its L2 reads before removing the file: the successor may then start a new
+//!   ring, which must never be read as the old one.
 
-use super::{BlockLruCache, KEEP_DOWNLOADS_BYTES, OriginClient};
+use super::{BlockLruCache, KEEP_DOWNLOADS_BYTES, L2_INDEX_FILE_NAME, OriginClient};
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// L1 budget for a drained client (old handles still reading after a swap).
 pub const HANDOFF_RAM_BYTES: usize = 32 * 1024 * 1024;
+/// The final index of a drained client while a background thread writes it.
+pub const L2_HANDOFF_FILE_NAME: &str = "ark-stream-l2.idx.handoff";
+/// Longest a successor waits for the predecessor's final index.
+const HANDOFF_INDEX_WAIT: Duration = Duration::from_secs(5);
+/// A handoff file older than this is a leftover from a crash, not a write in progress.
+const HANDOFF_FILE_STALE: Duration = Duration::from_secs(60);
 
 impl OriginClient {
     /// Closes the prefetch queue and drops queued work; the worker exits after its current task.
@@ -42,19 +63,22 @@ impl OriginClient {
     }
 
     /// Hands this client's disk cache to a successor while live handles keep reading (see module
-    /// docs). Returns whether L2 reads stay on. Never sets the shutdown flag.
-    ///
-    /// Runs on the game thread between frames, so it never joins the prefetch worker (it can be
-    /// mid chunk GET): the worker exits on its own after its current task, and anything it
-    /// inserts after the freeze below stays in RAM (L2 writes are off from then on).
+    /// docs). Returns whether L2 reads stay on. Never sets the shutdown flag. Never blocks on the
+    /// network or a full index write.
     pub fn drain_for_handoff(&self) -> bool {
         self.signal_prefetch_stop();
         if let Ok(mut w) = self.prefetch_worker.lock() {
-            drop(w.take()); // detach
+            drop(w.take()); // detach: anything it fetches after the freeze stays in RAM
         }
         #[cfg(windows)]
         self.workshop.shrink_memos_for_handoff();
-        self.cache.lock().map(|mut c| c.freeze_for_handoff(HANDOFF_RAM_BYTES)).unwrap_or(false)
+        let Ok((keep_l2, job)) = self.cache.lock().map(|mut c| c.freeze_for_handoff(HANDOFF_RAM_BYTES)) else {
+            return false;
+        };
+        if let Some(job) = job {
+            job.spawn(Arc::clone(&self.cache));
+        }
+        keep_l2
     }
 
     /// Whether `shutdown()` ran (reads that miss the cache fail).
@@ -63,45 +87,106 @@ impl OriginClient {
     }
 }
 
+/// The final index write of a drained cache, run off the game thread.
+pub(super) struct HandoffIndexWrite {
+    dir: PathBuf,
+    file: File,
+    cap: usize,
+}
+
+impl HandoffIndexWrite {
+    pub(super) fn spawn(self, cache: Arc<Mutex<BlockLruCache>>) {
+        let job = Arc::new(Mutex::new(Some((self, cache))));
+        let job2 = Arc::clone(&job);
+        let spawned = std::thread::Builder::new().name("ark-stream-l2-handoff".into()).spawn(move || {
+            if let Some((w, c)) = job2.lock().ok().and_then(|mut g| g.take()) {
+                w.run(&c);
+            }
+        });
+        if spawned.is_err() {
+            if let Some((w, c)) = job.lock().ok().and_then(|mut g| g.take()) {
+                w.run(&c);
+            }
+        }
+    }
+
+    fn run(self, cache: &Mutex<BlockLruCache>) {
+        let Self { dir, mut file, cap } = self;
+        let handoff = dir.join(L2_HANDOFF_FILE_NAME);
+        let bytes = cache.lock().ok().and_then(|c| c.index_bytes(cap).ok().flatten());
+        let written = bytes.is_some_and(|b| file.write_all(&b).and_then(|()| file.flush()).is_ok());
+        drop(file); // Windows renames only closed files
+        if written && fs::rename(&handoff, dir.join(L2_INDEX_FILE_NAME)).is_ok() {
+            return;
+        }
+        if let Ok(mut c) = cache.lock() {
+            c.drop_l2_reads();
+        }
+        let _ = fs::remove_file(&handoff);
+    }
+}
+
+/// Waits (bounded) while a hot-swapped predecessor's final index is being written in `dir`.
+pub(super) fn wait_for_handoff_index(dir: &Path) {
+    let p = dir.join(L2_HANDOFF_FILE_NAME);
+    let t0 = Instant::now();
+    while t0.elapsed() < HANDOFF_INDEX_WAIT {
+        let in_progress = fs::metadata(&p)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age < HANDOFF_FILE_STALE);
+        if !in_progress {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 impl BlockLruCache {
-    /// Final index flush, then read-only L2 (or none) and a smaller L1. Returns whether L2 reads
-    /// stay on.
-    pub(super) fn freeze_for_handoff(&mut self, ram_cap: usize) -> bool {
-        let keep_l2 = self.max_disk_bytes == KEEP_DOWNLOADS_BYTES
-            && self.ring_file.is_some()
-            && self.flush_index_if_changed().is_ok();
+    /// Read-only L2 (or none) and a smaller L1, plus the final index write when one is needed
+    /// (see module docs). Returns whether L2 reads stay on.
+    pub(super) fn freeze_for_handoff(&mut self, ram_cap: usize) -> (bool, Option<HandoffIndexWrite>) {
+        let mut job = None;
+        let keep_l2 = self.max_disk_bytes == KEEP_DOWNLOADS_BYTES && self.ring_file.is_some() && {
+            let dir = self.disk_dir.clone();
+            let on_disk = dir.as_ref().is_some_and(|d| d.join(L2_INDEX_FILE_NAME).is_file());
+            if self.dirty_writes == 0 && on_disk {
+                true // the index on disk holds exactly these entries
+            } else if let Some((dir, file)) =
+                dir.and_then(|d| File::create(d.join(L2_HANDOFF_FILE_NAME)).ok().map(|f| (d, f)))
+            {
+                job = Some(HandoffIndexWrite { dir, file, cap: self.max_disk_bytes });
+                true
+            } else {
+                self.flush_index().is_ok()
+            }
+        };
         // `insert_disk` returns early on a zero cap; `flush_index` and `Drop` need `disk_dir`.
         self.max_disk_bytes = 0;
         self.disk_dir = None;
         self.dirty_writes = 0;
         if !keep_l2 {
-            self.disk.clear();
-            self.ring_order.clear();
-            self.disk_bytes = 0;
-            self.ring_file = None;
+            self.drop_l2_reads();
         }
         self.max_ram_bytes = ram_cap.max(4 * 1024 * 1024);
         while self.ram_bytes > self.max_ram_bytes && self.evict_ram_one() {}
-        keep_l2
+        (keep_l2, job)
     }
 
-    /// `flush_index` unless the index on disk already holds exactly this cache's entries: no
-    /// insert or eviction since it was restored or last flushed. Tiny's index is ~20 MiB (700k
-    /// blocks), 0.1-0.9 s to rewrite on the game thread, and a dev hot-swap usually downloaded
-    /// nothing since the last checkpoint.
-    pub(super) fn flush_index_if_changed(&mut self) -> std::io::Result<()> {
-        let on_disk = self.disk_dir.as_ref().is_some_and(|d| d.join(super::L2_INDEX_FILE_NAME).is_file());
-        if self.dirty_writes == 0 && on_disk {
-            return Ok(());
-        }
-        self.flush_index()
+    /// Stops reading the shared ring file (misses then come from the origin).
+    fn drop_l2_reads(&mut self) {
+        self.disk.clear();
+        self.ring_order.clear();
+        self.disk_bytes = 0;
+        self.ring_file = None;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use super::HANDOFF_RAM_BYTES;
+    use super::{wait_for_handoff_index, HANDOFF_RAM_BYTES, L2_HANDOFF_FILE_NAME};
 
     /// In-memory origin: one file of deterministic bytes; counts reads.
     struct MemSource {
@@ -198,6 +283,8 @@ mod tests {
         let mut h = old.open_read("ShooterGame/Content/Big.uasset").unwrap();
         assert!(read_at(&mut h, 0, 2 * blk).is_some());
         assert!(old.drain_for_handoff());
+        wait_for_handoff_index(&dir);
+        assert!(!dir.join(L2_HANDOFF_FILE_NAME).exists(), "final index written off the game thread");
 
         let bin = dir.join(L2_RING_FILE_NAME);
         let idx = dir.join(L2_INDEX_FILE_NAME);
@@ -335,8 +422,74 @@ mod tests {
         let idx = dir.join(L2_INDEX_FILE_NAME);
         let _ = fs::remove_file(&idx);
         assert!(c.drain_for_handoff());
+        wait_for_handoff_index(&dir);
         assert!(idx.is_file());
         drop(c);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The successor opens L2 while the predecessor's final index is still being written: it
+    /// waits for that index instead of loading the stale checkpoint (or truncating the ring).
+    #[test]
+    fn successor_waits_for_the_background_index_write() {
+        let (src, dir) = fixture("wait");
+        let blk = ORIGIN_BLOCK_SIZE;
+        let old = connect(&src, &dir);
+        let mut h = old.open_read("ShooterGame/Content/Big.uasset").unwrap();
+        assert!(read_at(&mut h, 0, 3 * blk).is_some());
+        old.flush_cache_index().unwrap();
+        assert!(read_at(&mut h, 4 * blk, blk).is_some()); // dirty: 4 blocks, index on disk has 3
+        drop(h);
+
+        assert!(old.drain_for_handoff());
+        wait_for_handoff_index(&dir);
+
+        // Replay the moment before the background write's rename: the final index still sits
+        // in the handoff file and no index file exists (a successor reading now would start a
+        // new ring and truncate the one the drained client reads).
+        let idx = dir.join(L2_INDEX_FILE_NAME);
+        let handoff = dir.join(L2_HANDOFF_FILE_NAME);
+        fs::rename(&idx, &handoff).unwrap();
+        let writer = {
+            let (handoff, idx) = (handoff.clone(), idx.clone());
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(150));
+                fs::rename(handoff, idx).unwrap();
+            })
+        };
+        let t = Instant::now();
+        let new = connect(&src, &dir);
+        let waited = t.elapsed();
+        writer.join().unwrap();
+        assert_eq!(new.metrics().l2_restored_blocks, 4, "loaded the final index, not a fresh ring");
+        assert!(waited >= Duration::from_millis(100) && waited < Duration::from_secs(5), "{waited:?}");
+        drop((old, new));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The background index write fails (here: the index path is a directory): the drained
+    /// client stops reading L2 before the successor can start a new ring over it.
+    #[test]
+    fn failed_background_index_write_drops_the_drained_clients_l2_reads() {
+        let (src, dir) = fixture("fail");
+        let blk = ORIGIN_BLOCK_SIZE;
+        let old = connect(&src, &dir);
+        let mut h = old.open_read("ShooterGame/Content/Big.uasset").unwrap();
+        assert!(read_at(&mut h, 0, 2 * blk).is_some());
+        let idx = dir.join(L2_INDEX_FILE_NAME);
+        let _ = fs::remove_file(&idx);
+        fs::create_dir_all(idx.join("blocker")).unwrap();
+        assert!(old.drain_for_handoff(), "L2 reads stay on while the write runs");
+        wait_for_handoff_index(&dir);
+        let t = Instant::now();
+        while !old.cache.lock().unwrap().disk.is_empty() {
+            assert!(t.elapsed() < Duration::from_secs(10), "L2 reads never dropped");
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert!(!dir.join(L2_HANDOFF_FILE_NAME).exists());
+        // Still serves every byte, from the origin.
+        assert_eq!(read_at(&mut h, 0, blk).as_deref(), Some(&src.data[..blk]));
+        drop((h, old));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -346,7 +499,7 @@ mod tests {
         for i in 0..1024u32 {
             c.insert_ram(block_key(1, i), Arc::new(vec![0u8; ORIGIN_BLOCK_SIZE]), false);
         }
-        assert!(!c.freeze_for_handoff(HANDOFF_RAM_BYTES), "no L2 file: nothing to keep");
+        assert!(!c.freeze_for_handoff(HANDOFF_RAM_BYTES).0, "no L2 file: nothing to keep");
         assert!(c.ram_bytes <= HANDOFF_RAM_BYTES);
         assert!(c.disk.is_empty() && c.disk_dir.is_none() && c.max_disk_bytes == 0);
     }

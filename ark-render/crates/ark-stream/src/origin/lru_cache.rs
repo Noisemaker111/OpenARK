@@ -75,6 +75,8 @@ impl BlockLruCache {
             if max_disk_bytes > 0 {
                 let bin_path = d.join(L2_RING_FILE_NAME);
                 let idx_path = d.join(L2_INDEX_FILE_NAME);
+                // A hot-swapped predecessor may still be writing its final index.
+                super::handoff::wait_for_handoff_index(d);
                 let idx_existed = idx_path.exists();
 
                 if idx_existed {
@@ -152,8 +154,29 @@ impl BlockLruCache {
     /// Atomically persists the live L2 ring index to `ark-stream-l2.idx` (temp file + rename)
     /// so subsequent launches hit >95–100% warm L2 cache with zero cold re-fetches.
     pub fn flush_index(&mut self) -> io::Result<()> {
-        let (Some(dir), Some(f)) = (&self.disk_dir, &self.ring_file) else {
+        let Some(dir) = self.disk_dir.clone() else {
             return Ok(());
+        };
+        let Some(bytes) = self.index_bytes(self.max_disk_bytes)? else {
+            return Ok(());
+        };
+        let tmp_path = dir.join("ark-stream-l2.idx.tmp");
+        {
+            let mut out = File::create(&tmp_path)?;
+            out.write_all(&bytes)?;
+            out.flush()?;
+        }
+        fs::rename(&tmp_path, dir.join(L2_INDEX_FILE_NAME))?;
+        self.dirty_writes = 0;
+        self.last_index_flush = Instant::now();
+        Ok(())
+    }
+
+    /// The `ark-stream-l2.idx` bytes for the live entries (header records `cap`). None without
+    /// a ring file.
+    pub(super) fn index_bytes(&self, cap: usize) -> io::Result<Option<Vec<u8>>> {
+        let Some(f) = &self.ring_file else {
+            return Ok(None);
         };
         // Ring writes are positional `pwrite`s (unbuffered): nothing to flush.
         let bin_len = f.metadata()?.len();
@@ -178,11 +201,11 @@ impl BlockLruCache {
             body.extend_from_slice(&[0u8; 2]);
         }
 
-        let mut header = Vec::with_capacity(L2_INDEX_HEADER_LEN);
+        let mut header = Vec::with_capacity(L2_INDEX_HEADER_LEN + body.len());
         header.extend_from_slice(&L2_INDEX_MAGIC);
         header.extend_from_slice(&L2_INDEX_VERSION.to_le_bytes());
         header.extend_from_slice(&(ORIGIN_BLOCK_SIZE as u32).to_le_bytes());
-        header.extend_from_slice(&(self.max_disk_bytes as u64).to_le_bytes());
+        header.extend_from_slice(&(cap as u64).to_le_bytes());
         header.extend_from_slice(&self.ring_write_pos.to_le_bytes());
         header.extend_from_slice(&bin_len.to_le_bytes());
         header.extend_from_slice(&self.catalog_fingerprint.to_le_bytes());
@@ -196,19 +219,8 @@ impl BlockLruCache {
         let sha: [u8; 32] = hasher.finalize().into();
         header.extend_from_slice(&sha);
         debug_assert_eq!(header.len(), L2_INDEX_HEADER_LEN);
-
-        let tmp_path = dir.join("ark-stream-l2.idx.tmp");
-        let idx_path = dir.join(L2_INDEX_FILE_NAME);
-        {
-            let mut out = File::create(&tmp_path)?;
-            out.write_all(&header)?;
-            out.write_all(&body)?;
-            out.flush()?;
-        }
-        fs::rename(&tmp_path, &idx_path)?;
-        self.dirty_writes = 0;
-        self.last_index_flush = Instant::now();
-        Ok(())
+        header.extend_from_slice(&body);
+        Ok(Some(header))
     }
 
     pub(super) fn alloc_gen(&mut self) -> u64 {
