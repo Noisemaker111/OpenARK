@@ -68,9 +68,12 @@ const mins=(sec:number)=>Math.round(sec/60);
 
 export function paceLine(rows:Landed[], hours=4) {
   if (!rows.length) return `Movement slices landed in the last ${hours} h: none`;
-  const rebase=rows.map(r=>r.committed-r.authored), lag=rows.flatMap(r=>r.landed===undefined?[]:[r.landed-r.authored]);
-  return `Movement slices landed in the last ${hours} h: ${rows.length} | rebase/merge median ${mins(median(rebase))} min (p90 ${mins(p90(rebase))})`
-    +(lag.length?` | written to landed median ${mins(median(lag))} min`:" | written to landed: no push reflog on this machine");
+  // "Committed" is the slice's first commit (author date); rebases and cherry-picks keep it, so the gap to
+  // the final commit is time spent re-merging and the gap from the final commit to main is the land itself.
+  const rebase=rows.map(r=>r.committed-r.authored), toMain=rows.flatMap(r=>r.landed===undefined?[]:[r.landed-r.authored]);
+  return `Movement slices landed in the last ${hours} h: ${rows.length}`
+    +(toMain.length?` | committed to on main median ${mins(median(toMain))} min (p90 ${mins(p90(toMain))})`:" | committed to on main: no push reflog on this machine")
+    +` | of which rebase/merge median ${mins(median(rebase))} min (p90 ${mins(p90(rebase))})`;
 }
 
 /** Commits on origin/main touching ark-movement or ark-server, committed in the last `hours`. */

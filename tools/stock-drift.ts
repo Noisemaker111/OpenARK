@@ -488,6 +488,7 @@ export async function port(args:string[]) {
       console.log(`${indent}${mark[l.status]} ${l.name}${l.rust.length?"  -> "+l.rust.join(", "):""}${l.check?.note?"  ("+l.check.note+")":""}`);
       for (const k of kids.get(n)??[]) show(k.name,indent+"  ");
     };
+    if (only && !lines.some(l=>l.name===only)) throw Error(`${only} is not in the stock movement tree (rust-loop port --refresh after the tree changes; calls into the owning character are not followed)`);
     for (const r of only?[only]:portRoots) show(r,"");
     console.log("[x] checked line by line  [-] not needed on the server  [~] ported, never checked  [!] changed since its check  [ ] not ported");
     return 0;

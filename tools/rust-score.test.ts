@@ -92,6 +92,6 @@ test("plan reports how long movement slices spend being rebased before they land
   const at=1_000_000;
   expect(paceLine([])).toBe("Movement slices landed in the last 4 h: none");
   expect(paceLine([{authored:at,committed:at+600,landed:at+1200},{authored:at,committed:at+1800,landed:at+3600},{authored:at,committed:at,landed:at+300}]))
-    .toBe("Movement slices landed in the last 4 h: 3 | rebase/merge median 10 min (p90 10) | written to landed median 20 min");
-  expect(paceLine([{authored:at,committed:at+600}])).toBe("Movement slices landed in the last 4 h: 1 | rebase/merge median 10 min (p90 10) | written to landed: no push reflog on this machine");
+    .toBe("Movement slices landed in the last 4 h: 3 | committed to on main median 20 min (p90 20) | of which rebase/merge median 10 min (p90 10)");
+  expect(paceLine([{authored:at,committed:at+600}])).toBe("Movement slices landed in the last 4 h: 1 | committed to on main: no push reflog on this machine | of which rebase/merge median 10 min (p90 10)");
 });
