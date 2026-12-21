@@ -10,7 +10,8 @@
 //   1. no tracker: refused `no_tracker` (the map's right-click `tamesummon` too: they share the rules);
 //   2. Generator placed but off: `unpowered`;
 //   3. Generator running: FAR refused `out_of_range`, NEAR lands next to the player;
-//   4. the same player again: `cooldown:<s>` near 120;
+//   4. the same player again: `cooldown:<s>` = 120 minus the seconds since the summon;
+//   (before 3: another tribe's player calling our tame, and our player calling theirs: `not_yours`, phone and map;)
 //   5. the second player, Generator destroyed and a powered Tek Transmitter placed: FAR (250 m) lands;
 //   6. Tek Transmitter without power: `unpowered`; destroyed: `no_tracker`.
 // Power is set on the structure's own flags (bContainerActivated / bIsPowered, what IsPowered reads)
@@ -28,6 +29,8 @@ const GENERATOR = "/Game/PrimalEarth/Structures/Electric/ElectricGenerator.Elect
 const TEK_TRANSMITTER = "/Game/PrimalEarth/Structures/StorageBox_TekTransmitter.StorageBox_TekTransmitter_C";
 const FOUNDATION = "/Game/PrimalEarth/Structures/Stone/Stone_Floor/Floor_Stone.Floor_Stone_C";
 const TEAM = 50_077;
+/** Another tribe: its member and its tame must never cross with ours. */
+const OTHER_TEAM = 50_078;
 /** Where the base (and its tracker) is; the player stands at its edge. */
 const BASE: Vec3 = [-12_000, 9_000, 22_000];
 
@@ -70,7 +73,7 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
     return floors.length;
   });
 
-  const player = async (name: string, at: Vec3) => {
+  const player = async (name: string, at: Vec3, team = TEAM) => {
     const pc = await c.spawn(PC_CLASS, { location: at });
     ctx.cleanup(async () => void (await c.destroy(pc.actor)));
     const pawn = await c.spawn(PAWN, { location: at });
@@ -79,7 +82,7 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
     const ps = (await c.getProp<Ref>(pc.actor, "PlayerState"))?.ptr;
     if (!ps) throw new Error(`${name}: no PlayerState`);
     await c.setProp(ps, "PlayerName", name);
-    for (const a of [pc.actor, pawn.actor, ps]) await c.setProp(a, "TargetingTeam", TEAM);
+    for (const a of [pc.actor, pawn.actor, ps]) await c.setProp(a, "TargetingTeam", team);
     await c.setProp(pawn.actor, "CharacterMovement.GravityScale", 0);
     await c.setProp(pawn.actor, "CharacterMovement.MovementMode", 5);
     await c.stepTicks({ ticks: 2 });
@@ -92,15 +95,15 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
     p2: await player("SimPhoneB", [BASE[0] + 600, BASE[1] + 400, BASE[2]]),
   }));
 
-  const tame = async (at: Vec3) => {
+  const tame = async (at: Vec3, owner: { pc: { actor: string } } = p1, team = TEAM) => {
     const d = await c.spawn(RAPTOR, { location: at });
     ctx.cleanup(async () => void (await c.destroy(d.actor)));
-    await c.callUFunc(d.actor, "TameDino", [p1.pc.actor, true, TEAM]);
+    await c.callUFunc(d.actor, "TameDino", [owner.pc.actor, true, team]);
     await c.setProp(d.actor, "CharacterMovement.GravityScale", 0);
     await c.setProp(d.actor, "CharacterMovement.MovementMode", 5);
     await c.stepTicks({ seconds: 0.5 }, 30_000);
-    const team = await c.getProp<number>(d.actor, "TargetingTeam");
-    if (team !== TEAM) throw new Error(`tame failed: TargetingTeam ${team}`);
+    const got = await c.getProp<number>(d.actor, "TargetingTeam");
+    if (got !== team) throw new Error(`tame failed: TargetingTeam ${got}`);
     const ids = await c.getProps<{ DinoID1?: number; DinoID2?: number }>(d.actor, ["DinoID1", "DinoID2"]);
     const id = (BigInt(ids.DinoID1 ?? 0) << 32n) | BigInt(ids.DinoID2 ?? 0);
     if (id === 0n) throw new Error("tame has no DinoID");
@@ -140,6 +143,22 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
     return { actor: g.actor, state: last("SimPhoneA", "phone: phone_res state"), phone: last("SimPhoneA", "phone call") };
   });
 
+  // Ops, Dec 21: tribe members only, and only their own tribe's tames (server-side). Refused before any
+  // tracker or cooldown check, and a refusal starts no cooldown.
+  const outsiders = await ctx.step("other_tribes_are_refused_both_ways", async () => {
+    const out = await player("SimOutsider", [BASE[0] + 600, BASE[1] - 400, BASE[2]], OTHER_TEAM);
+    const foreign = await tame([BASE[0] - 2_000, BASE[1], BASE[2]], out, OTHER_TEAM);
+    await pass();
+    await call(out, "phonesummon", near.id);
+    await call(out, "tamesummon", near.id);
+    await call(p1, "phonesummon", foreign.id);
+    return {
+      outsiderPhone: last("SimOutsider", "phone call"),
+      outsiderMap: last("SimOutsider", "map call"),
+      memberCallsForeign: last("SimPhoneA", "phone call"),
+    };
+  });
+
   const radar = await ctx.step("generator_running_reaches_100m_only", async () => {
     await c.setProp(gen.actor, "bContainerActivated", true);
     await pass();
@@ -147,14 +166,20 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
     await call(p1, "phonesummon", far.id);
     const farRefused = last("SimPhoneA", "phone call");
     const playerAt = await location(c, p1.pawn.actor);
+    const summonSentMs = Date.now();
     await call(p1, "phonesummon", near.id);
     const nearAt = await location(c, near.actor);
-    return { state: last("SimPhoneA", "phone: phone_res state"), farRefused, nearLanded: last("SimPhoneA", "summoned tame"), nearFromPlayerCm: dist2d(nearAt, playerAt), nearAt, playerAt };
+    return { state: last("SimPhoneA", "phone: phone_res state"), farRefused, nearLanded: last("SimPhoneA", "summoned tame"), nearFromPlayerCm: dist2d(nearAt, playerAt), nearAt, playerAt, summonSentMs };
   });
 
   const cooldown = await ctx.step("second_call_waits_out_the_cooldown", async () => {
     await call(p1, "phonesummon", near.id);
-    return last("SimPhoneA", "phone call");
+    // The server counts down from the summon; on a loaded box seconds pass between the two calls, so
+    // the refusal must name 120 s minus the measured gap (rounded either way), not a fixed 119/120.
+    const gapS = (Date.now() - radar.summonSentMs) / 1000;
+    const line = last("SimPhoneA", "phone call");
+    const left = Number(/refused: cooldown:(\d+)$/.exec(line ?? "")?.[1] ?? NaN);
+    return { line, left, gapS, inWindow: left <= 120 && left >= Math.floor(120 - gapS) - 1 };
   });
 
   const tek = await ctx.step("tek_transmitter_reaches_250m", async () => {
@@ -198,6 +223,9 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
   });
 
   const checks = {
+    outsiderPhoneNotYours: !!outsiders.outsiderPhone?.endsWith("refused: not_yours"),
+    outsiderMapNotYours: !!outsiders.outsiderMap?.endsWith("refused: not_yours"),
+    memberCannotCallAnotherTribesTame: !!outsiders.memberCallsForeign?.endsWith("refused: not_yours"),
     noTrackerPhone: !!noTracker.phone?.endsWith("refused: no_tracker"),
     noTrackerMap: !!noTracker.map?.endsWith("refused: no_tracker"),
     noTrackerState: !!noTracker.state?.includes("state|none|"),
@@ -206,18 +234,18 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
     radarState: !!radar.state?.includes("state|radar|0|"),
     radarFarOutOfRange: !!radar.farRefused?.endsWith("refused: out_of_range"),
     radarNearLanded: !!radar.nearLanded && (radar.nearFromPlayerCm ?? 1e9) <= 10_000,
-    cooldownAbout120s: /refused: cooldown:(119|120)$/.test(cooldown ?? ""),
+    cooldownCountsDownFrom120s: cooldown.inWindow,
     tekState: !!tek.state?.includes("state|tek|"),
     tekFar250mLanded: !!tek.farLanded && (tek.farTravelCm ?? 0) > 15_000 && (tek.farFromPlayerCm ?? 1e9) <= 10_000,
     tekUnpowered: !!tekOff.unpoweredState?.includes("state|unpowered|"),
     tekDestroyedNone: !!tekOff.destroyedState?.includes("state|none|"),
   };
-  const all = { fresh, ground, noTracker, gen: { state: gen.state, phone: gen.phone }, radar, cooldown, tek, tekOff };
+  const all = { fresh, ground, noTracker, outsiders, gen: { state: gen.state, phone: gen.phone }, radar, cooldown, tek, tekOff };
   console.error(`[tame-phone] ${JSON.stringify(all)}`);
   return {
     name: "tame-phone (tracker tiers, power, 100 m range and the 2-minute cooldown on the real server code)",
     pass: Object.values(checks).every(Boolean),
     metrics: { checks, ...all },
-    notes: [...journal("SimPhoneA"), ...journal("SimPhoneB")],
+    notes: [...journal("SimPhoneA"), ...journal("SimPhoneB"), ...journal("SimOutsider")],
   };
 }
