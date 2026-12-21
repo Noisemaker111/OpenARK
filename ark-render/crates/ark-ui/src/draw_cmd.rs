@@ -7,9 +7,10 @@ use crate::geom::{
     marker_shape_tris, ping_arrow_tris, polyline_tris, quad_tris,
 };
 use crate::tex::{ArkUiTex, tex_ref};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Explicit blend state matching UE4 `ESimpleElementBlendMode`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum BlendMode {
     /// `SE_BLEND_Opaque` (0)
     #[allow(dead_code)]
@@ -34,7 +35,7 @@ impl BlendMode {
 
 /// Semantic ARK typography role mapping to official cooked `UFont` assets
 /// (`GoBoldRegular30`, `OpenSansSemiBold30-em34`, `OpenSansRegular30-em34`) with clean fallback to `AShooterHUD`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TextStyle {
     /// Condensed uppercase panel & dialog headers (`GoBoldRegular30`).
     HeaderGoBold,
@@ -70,7 +71,8 @@ impl TextStyle {
 }
 
 /// Logical texture binding carried by `DrawCmd` so UE4 binds real `FTexture*` while the preview binds decoded ARK PNGs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// `native_res` is the game's handle (0 offline); a dump keeps it, so non-zero means the game had it loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TextureRef {
     White,
     MapTile { native_res: usize },
@@ -78,7 +80,20 @@ pub enum TextureRef {
     ArkUi { tex: ArkUiTex, native_res: usize },
     #[allow(dead_code)]
     DeathSkull { native_res: usize },
-    ItemIcon { key: &'static str, native_res: usize },
+    ItemIcon {
+        #[serde(deserialize_with = "leaked_str")]
+        key: StaticStr,
+        native_res: usize,
+    },
+}
+
+/// Spelled so serde's derive does not borrow it from the input (it would for a literal `&str`,
+/// tying every `DrawCmd` to `'de: 'static`); `leaked_str` gives it its own copy.
+type StaticStr = &'static str;
+
+/// An item icon's cache key read back from a dump (`openark mod ui --dump`, a short-lived process).
+fn leaked_str<'de, D: Deserializer<'de>>(d: D) -> Result<StaticStr, D::Error> {
+    Ok(Box::leak(String::deserialize(d)?.into_boxed_str()))
 }
 
 impl TextureRef {
@@ -106,14 +121,14 @@ impl TextureRef {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextAlign {
     Left,
     Center,
     Right,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TriVert {
     pub x: f32,
     pub y: f32,
@@ -130,7 +145,7 @@ impl TriVert {
 }
 
 /// Single render primitive emitted by every HUD, map, ping, ESP, modal, and inspect renderer.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum DrawCmd {
     Rect {
         x: f32,
@@ -206,7 +221,7 @@ pub enum DrawCmd {
 }
 
 /// Ordered command buffer lowered (`crate::lower`) to UE4 `FCanvasTriangleItem` + `FCanvas::DrawItem` or a preview PNG.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DrawList {
     pub clip_x: f32,
     pub clip_y: f32,
@@ -835,5 +850,31 @@ mod tests {
         let ns = nine_slice_tris(100.0, 50.0, 240.0, 80.0, 6.0, 0.333, Color::rgba(1.0, 1.0, 1.0, 0.95));
         assert_eq!(ns.len(), 18);
         assert!(ns.iter().all(|t| t.v0_pos[0].is_finite() && t.v2_uv[1].is_finite()));
+    }
+
+    /// A `ui-dump` is a DrawList through serde_json and back: every command and texture kind,
+    /// and floats the shortest-repr writer must not round (thirds, tiny alphas, game handles).
+    #[test]
+    fn draw_list_round_trips_through_json_exactly() {
+        let mut list = DrawList::new(1920.0, 1080.0);
+        let tint = Color::rgba(1.0 / 3.0, 0.1, 0.7, 0.0123);
+        list.fill_rect_blend(1.5, 2.25, 100.0 / 3.0, 40.0, palette::BG_SURFACE, BlendMode::Opaque);
+        list.draw_line(0.0, 0.0, 10.0, 7.0, 2.0, tint);
+        list.fill_circle(50.0, 60.0, 9.0, 12, tint);
+        list.draw_styled_text(5.0, 6.0, "EQUIPPED  x100 «ü»", TextStyle::HeaderGoBold, FontKind::Big, 1.25, tint, TextAlign::Right, true);
+        list.draw_text_centered(60.0, 40.0, "Hello", FontKind::Small, 1.0, palette::TEXT_PRIMARY, true, false);
+        list.draw_nine_slice(10.0, 10.0, 200.0, 80.0, 6.0, tint, TextureRef::ArkUi { tex: ArkUiTex::BorderBg, native_res: 0x7ff6_1234_5678 });
+        list.draw_textured_rect(1.0, 2.0, 3.0, 4.0, 0.5, 0.5, 0.25, 0.25, 0.3, tint, TextureRef::MapTile { native_res: 7 });
+        list.draw_textured_circle(9.0, 9.0, 4.0, 0.5, 0.5, 0.5, 0.0, tint, TextureRef::InspectRenderTarget { native_res: 0 });
+        list.draw_textured_rect(1.0, 2.0, 3.0, 4.0, 0.5, 0.5, 0.5, 0.5, 0.0, tint, TextureRef::DeathSkull { native_res: 1 });
+        list.draw_textured_rect(1.0, 2.0, 3.0, 4.0, 0.5, 0.5, 0.5, 0.5, 0.0, tint, TextureRef::ItemIcon { key: "wheel_ammo", native_res: 2 });
+        list.draw_ui_icon(0.0, 0.0, 16.0, 16.0, tint, ArkUiTex::IconCrosshair);
+        list.draw_beam(960.0, 720.0, 960.0, 320.0, 2.6, 0.55, tint, 0.38, 0.17);
+        let kinds: std::collections::HashSet<_> = list.cmds.iter().map(std::mem::discriminant).collect();
+        assert_eq!(kinds.len(), 7, "every DrawCmd variant is in the list");
+
+        let json = serde_json::to_string(&list).unwrap();
+        let back: DrawList = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, list);
     }
 }

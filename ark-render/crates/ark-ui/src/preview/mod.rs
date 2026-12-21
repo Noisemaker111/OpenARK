@@ -6,10 +6,13 @@
 //! they come from the same lowering. What does not: glyphs (ARK draws cooked bitmap fonts; this
 //! uses Bahnschrift/Segoe UI, so text width differs a little), item icons and map tiles (not
 //! decoded here), and the world behind the UI (a flat backdrop or `--backdrop <png>`).
+//!
+//! `render_dump` does the same for a frame a running game wrote (`ui-dump`, `crate::dump`).
 
 pub mod scenes;
 
 use crate::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle, TextureRef};
+use crate::dump::UiDump;
 use crate::lower::{Lowered, lower};
 use crate::tex::ArkUiTex;
 use std::collections::HashMap;
@@ -125,4 +128,79 @@ pub fn render(list: &DrawList, tex: &Textures, fonts: &Fonts, backdrop: Option<&
         }
     }
     c.finish()
+}
+
+/// A `ui-dump` as the game drew that frame: every panel's list in draw order at its viewport size.
+pub fn render_dump(dump: &UiDump, tex: &Textures, fonts: &Fonts, backdrop: Option<&Image>) -> Image {
+    render(&dump.composite(), tex, fonts, backdrop)
+}
+
+/// `openark mod ui --dump <json> --out <png>`.
+pub fn render_dump_file(json: &Path, png: &Path, tex: &Textures, fonts: &Fonts, backdrop: Option<&Image>) -> Result<UiDump, String> {
+    let text = std::fs::read_to_string(json).map_err(|e| format!("{}: {e}", json.display()))?;
+    let dump = UiDump::from_json(&text).map_err(|e| format!("{}: {e}", json.display()))?;
+    render_dump(&dump, tex, fonts, backdrop).write_png(png)?;
+    Ok(dump)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preview::scenes::SCENES;
+    use std::time::Instant;
+
+    fn env_path(key: &str) -> Option<PathBuf> {
+        std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from)
+    }
+
+    /// `openark mod ui --dump <json>` runs this with OPENARK_PREVIEW_DUMP (the dump),
+    /// OPENARK_PREVIEW_DUMP_PNG (where the PNG goes), OPENARK_UI_TEXTURES and OPENARK_PREVIEW_BACKDROP.
+    /// Without OPENARK_PREVIEW_DUMP there is nothing to render.
+    #[test]
+    fn render_dump_from_env() {
+        let (Some(json), Some(png)) = (env_path("OPENARK_PREVIEW_DUMP"), env_path("OPENARK_PREVIEW_DUMP_PNG")) else { return };
+        let t0 = Instant::now();
+        let textures = Textures::load(env_path("OPENARK_UI_TEXTURES").as_deref());
+        let fonts = Fonts::system();
+        let backdrop = env_path("OPENARK_PREVIEW_BACKDROP").map(|p| Image::read_png(&p).expect("backdrop png"));
+        let dump = render_dump_file(&json, &png, &textures, &fonts, backdrop.as_ref()).unwrap_or_else(|e| panic!("{e}"));
+        println!(
+            "PREVIEW {} {} ms={} textures={}/{} text={}",
+            dump.name,
+            std::path::absolute(&png).unwrap_or(png).display(),
+            t0.elapsed().as_millis(),
+            textures.count(),
+            ArkUiTex::ALL.len(),
+            if fonts.available() { "system-ttf" } else { "none" },
+        );
+    }
+
+    /// The `reload-card` scene through a dump file and `render_dump_file` (what `mod ui --dump`
+    /// runs) comes out pixel for pixel as the scene's own render.
+    #[test]
+    fn a_dump_of_the_reload_card_scene_renders_the_scenes_png() {
+        let scene = SCENES.iter().find(|s| s.name == "reload-card").expect("reload-card scene");
+        let mut list = DrawList::new(scene.w, scene.h);
+        (scene.build)(&mut list);
+        let textures = Textures::load(env_path("OPENARK_UI_TEXTURES").as_deref());
+        let fonts = Fonts::system();
+        let direct = render(&list, &textures, &fonts, None);
+
+        // With OPENARK_PREVIEW_OUT the dump stays there, to try `mod ui --dump` on by hand.
+        let keep = env_path("OPENARK_PREVIEW_OUT");
+        let dir = keep.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("ark-ui-dump-test-{}", std::process::id())));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (json, png) = (dir.join("reload-card.dump.json"), dir.join("reload-card.dump.png"));
+        let dump = UiDump::new("reload-card", 1, (scene.w, scene.h), vec![("reload-card".into(), list)], Default::default());
+        std::fs::write(&json, dump.to_json()).unwrap();
+        let read = render_dump_file(&json, &png, &textures, &fonts, None).unwrap();
+        assert_eq!(read.open, ["reload-card"]);
+        assert!(read.panels[0].text.iter().any(|t| t.contains("Up arrow opens a phone")), "{:?}", read.panels[0].text);
+        let from_dump = Image::read_png(&png).unwrap();
+        if keep.is_none() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        assert_eq!((from_dump.w, from_dump.h), (direct.w, direct.h));
+        assert!(from_dump.rgba == direct.rgba, "the dump's PNG differs from the scene's render");
+    }
 }

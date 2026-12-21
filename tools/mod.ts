@@ -4,6 +4,10 @@
 //       Render the ark-ui preview scenes to PNG: ARK's own cooked UI textures (decoded once from
 //       the local game files into a shared cache), the exact triangles the game submits
 //       (ark_ui::lower), a system TTF for text. Prints each PNG's absolute path and the timings.
+//   openark mod ui --dump <file.json> [--out <png>] [--backdrop <png>]
+//       Render a frame a running game wrote (a bench script's `ui-dump <name>`, ark_ui::dump) the
+//       same way: every panel the payload drew that frame, at its viewport size. PNG next to the
+//       dump unless --out names one.
 //   openark mod check [filter] [--crate ark-ui|livemods|all] [--api] [--json]
 //       1. The mod's source against the real game API (mod-api.ts): every UPROPERTY the server
 //          reads by name, every engine symbol and field binding the client uses, and the
@@ -30,6 +34,7 @@ const TEX_CATALOG = path.join(ARK_RENDER, "crates/ark-ui/src/tex.rs");
 export const modUsage = `openark mod — build an ARK mod without launching ARK
 
   openark mod ui [scene] [--backdrop <png>] [--out <dir>]   render UI scenes to PNG (ARK textures, game geometry)
+  openark mod ui --dump <file.json> [--out <png>]           render a frame the game dumped (bench script \`ui-dump\`) to PNG
   openark mod check [filter] [--crate ark-ui|livemods|all]   the mod vs the real game API (PDBs), then its pure Rust tests
   openark mod check --api                                     the game-API check alone
 
@@ -49,6 +54,8 @@ export interface ModArgs {
   crate: "ark-ui" | "livemods" | "all";
   backdrop?: string;
   out?: string;
+  /** `mod ui --dump <file.json>`: a frame the game wrote, instead of the scenes. */
+  dump?: string;
   api: boolean;
   json: boolean;
 }
@@ -56,11 +63,18 @@ export interface ModArgs {
 export function parseModArgs(args: string[]): ModArgs {
   const json = wantsJson(args);
   const sub = args[0] === "ui" || args[0] === "check" ? args[0] : "help";
-  const valueFlags = new Set(["--backdrop", "--out", "--crate"]);
+  const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump"]);
   const positional = args.slice(1).filter((a, i, all) => !a.startsWith("--") && !valueFlags.has(all[i - 1] ?? ""));
   const crate = flagValue(args, "--crate") ?? (sub === "ui" ? "ark-ui" : "all");
   if (crate !== "ark-ui" && crate !== "livemods" && crate !== "all") throw new Error(`mod: --crate must be ark-ui, livemods or all (got ${crate})`);
-  return { sub, filter: positional[0] ?? "", crate, backdrop: flagValue(args, "--backdrop"), out: flagValue(args, "--out"), api: args.includes("--api"), json };
+  const dump = flagValue(args, "--dump");
+  if (args.includes("--dump") && !dump) throw new Error("mod ui --dump takes a dump file (ui/<name>.json from a run)");
+  return { sub, filter: positional[0] ?? "", crate, backdrop: flagValue(args, "--backdrop"), out: flagValue(args, "--out"), dump, api: args.includes("--api"), json };
+}
+
+/** Where `mod ui --dump` writes: `--out` as given, else the dump's own path as .png. */
+export function dumpPngPath(dump: string, out?: string): string {
+  return out ?? (dump.toLowerCase().endsWith(".json") ? dump.slice(0, -5) : dump) + ".png";
 }
 
 /** A path argument as the caller typed it (openark runs this script from ark-render/). */
@@ -181,21 +195,29 @@ async function ui(a: ModArgs): Promise<number> {
     console.error(b.log || "cargo test --no-run failed for ark-ui");
     return commandError("mod ui: ark-ui did not build", a.json, 1);
   }
-  const out = a.out ? callerPath(a.out) : path.join(root, "target", "ui-preview");
-  const env: Record<string, string> = { OPENARK_PREVIEW_OUT: out, OPENARK_UI_TEXTURES: tex.dir, OPENARK_PREVIEW_SCENE: a.filter };
+  const env: Record<string, string> = { OPENARK_UI_TEXTURES: tex.dir };
   if (a.backdrop) env.OPENARK_PREVIEW_BACKDROP = callerPath(a.backdrop);
-  const r = run(exe, ["preview::scenes::tests::render_scenes", "--exact", "--nocapture", "--test-threads=1"], env);
+  let test = "preview::scenes::tests::render_scenes";
+  if (a.dump) {
+    const dump = callerPath(a.dump);
+    if (!existsSync(dump)) return commandError(`mod ui --dump: no file ${dump}`, a.json, 1);
+    Object.assign(env, { OPENARK_PREVIEW_DUMP: dump, OPENARK_PREVIEW_DUMP_PNG: dumpPngPath(dump, a.out ? callerPath(a.out) : undefined) });
+    test = "preview::tests::render_dump_from_env";
+  } else {
+    Object.assign(env, { OPENARK_PREVIEW_OUT: a.out ? callerPath(a.out) : path.join(root, "target", "ui-preview"), OPENARK_PREVIEW_SCENE: a.filter });
+  }
+  const r = run(exe, [test, "--exact", "--nocapture", "--test-threads=1"], env);
   const shots = parsePreviewLines(r.out);
   const totalMs = Math.round(performance.now() - t0);
   const report = { ok: r.ok, scenes: shots, timings: { textures_ms: tex.ms, build_ms: b.ms, render_ms: r.ms, total_ms: totalMs }, textures: { dir: tex.dir, from: tex.contentDir, loaded: tex.total - tex.missing.length, total: tex.total, missing: tex.missing } };
   if (a.json) console.log(JSON.stringify(report, null, 2));
   else {
-    if (!r.ok) console.error(r.out.split("\n").filter((l) => /panicked|assert|error|no scene/.test(l)).join("\n"));
+    if (!r.ok) console.error(r.out.split("\n").filter((l) => /panicked|assert|error|no scene|not a ui-dump|schema/.test(l)).join("\n"));
     for (const s of shots) console.log(`${s.scene.padEnd(18)} ${s.png}  (${s.ms} ms)`);
     console.log(`textures ${tex.total - tex.missing.length}/${tex.total} from ${tex.contentDir}${tex.decoded ? ` (${tex.decoded} decoded now)` : ""}; text ${shots[0]?.text ?? "?"} (ARK's cooked fonts are not decoded: glyph widths differ slightly)`);
     console.log(`time: textures ${tex.ms} ms, build ${b.ms} ms, render ${r.ms} ms, total ${totalMs} ms — ARK not launched`);
   }
-  return r.ok ? 0 : 1;
+  return r.ok && shots.length > 0 ? 0 : 1;
 }
 
 function printApi(r: ApiReport): void {

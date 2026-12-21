@@ -422,7 +422,7 @@ pub fn marker_shape_tris(
     out
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FontKind {
     Small,
     Normal,

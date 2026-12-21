@@ -1,6 +1,6 @@
 //! ARK UI colours: `Color` (straight RGBA, 0..1) and the `palette` decoded from ARK's cooked UI.
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Color {
     pub r: f32,
     pub g: f32,

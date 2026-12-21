@@ -3,6 +3,8 @@
 //! (`ark-render`) reads the game, calls these, and submits the lowered list to `FCanvas`.
 //!
 //! - `draw_cmd`: the `DrawList` every HUD, map, wheel and mod UI draws into.
+//! - `dump`: one HUD frame's submitted lists as JSON (a bench script's `ui-dump`), which
+//!   `openark mod ui --dump` renders to PNG.
 //! - `lower`: what the game submits (and the preview rasterizes) for a `DrawList`.
 //! - `color`, `geom`, `tex`, `widgets`: ARK colours, triangle builders, the cooked UI texture
 //!   catalog and the ARK-native panel/button/header helpers.
@@ -16,6 +18,7 @@
 
 pub mod color;
 pub mod draw_cmd;
+pub mod dump;
 pub mod geom;
 pub mod lower;
 #[cfg(feature = "preview")]

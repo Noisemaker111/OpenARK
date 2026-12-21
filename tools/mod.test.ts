@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { catalogTexturePaths, parseModArgs, parsePreviewLines, textureFiles } from "./mod.ts";
+import { catalogTexturePaths, dumpPngPath, parseModArgs, parsePreviewLines, textureFiles } from "./mod.ts";
 
 describe("openark mod", () => {
   test("reads every preview line, including the one libtest glues to its test name", () => {
@@ -21,6 +21,15 @@ describe("openark mod", () => {
     expect(parseModArgs(["check", "--api"])).toMatchObject({ sub: "check", filter: "", api: true });
     expect(parseModArgs([]).sub).toBe("help");
     expect(() => parseModArgs(["check", "--crate", "payload"])).toThrow();
+  });
+
+  test("ui --dump takes a dump file, its PNG lands beside it unless --out names one", () => {
+    expect(parseModArgs(["ui", "--dump", "runs/x/ui/wheel.json"])).toMatchObject({ sub: "ui", filter: "", dump: "runs/x/ui/wheel.json" });
+    expect(parseModArgs(["ui", "--dump", "w.json", "--out", "w.png"])).toMatchObject({ dump: "w.json", out: "w.png", filter: "" });
+    expect(() => parseModArgs(["ui", "--dump"])).toThrow();
+    expect(dumpPngPath("C:\\r\\ui\\wheel.json")).toBe("C:\\r\\ui\\wheel.png");
+    expect(dumpPngPath("/r/ui/phone.JSON")).toBe("/r/ui/phone.png");
+    expect(dumpPngPath("/r/ui/phone.json", "/tmp/p.png")).toBe("/tmp/p.png");
   });
 
   test("maps catalog texture paths to their uasset and preview PNG names", () => {

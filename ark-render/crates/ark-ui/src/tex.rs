@@ -22,7 +22,7 @@ pub fn tex_ref(tex: ArkUiTex) -> TextureRef {
 }
 
 /// Official cooked ARK `UTexture2D` assets under `/Game/PrimalEarth/...`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[allow(dead_code)]
 pub enum ArkUiTex {
     // Panels, glass fills & borders (9-slice / backdrop)
