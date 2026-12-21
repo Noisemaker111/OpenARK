@@ -269,6 +269,16 @@ pub fn send(hud: *mut c_void, msg: &Outgoing) {
     unsafe { (c.send)(pc.as_mut_ptr(), text.as_ptr(), msg.channel.send_mode()) };
 }
 
+/// Sends one global chat line as player controller `pc` (the agent pipe's `chat` verb).
+pub fn send_as(pc: *mut c_void, text: &str) -> bool {
+    let (Some(c), Some(pc)) = (calls(), GamePtr::<c_void>::from_ptr(pc)) else {
+        return false;
+    };
+    let text = OwnedFString::new(text);
+    unsafe { (c.send)(pc.as_mut_ptr(), text.as_ptr(), Channel::Global.send_mode()) };
+    true
+}
+
 /// Window messages: while the chat is open ARK sees none of the keys typed into it.
 unsafe extern "system" fn wndproc_hook(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize {
     if msg == super::input::WM_KEYDOWN && !SAW_KEYS.load(Ordering::Relaxed) && !SAW_KEYS.swap(true, Ordering::AcqRel) {

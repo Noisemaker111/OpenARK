@@ -38,6 +38,11 @@ pub fn enabled() -> bool {
     is_enabled(ids::CHAT)
 }
 
+/// Sends one global chat line as player controller `pc` (agent pipe `chat`); false when the RPC is not found.
+pub fn send_as(pc: *mut core::ffi::c_void, text: &str) -> bool {
+    hooks::send_as(pc, text)
+}
+
 pub fn install() {
     hooks::install();
 }
