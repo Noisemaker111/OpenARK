@@ -8,7 +8,7 @@ import {
   verifyCloudflareDeployment,
   verifyDownloadedGitHubReleaseDir,
 } from "./app-release.ts";
-import { laneChanges, lanePaths, pathDepClosure } from "./ship-inputs.ts";
+import { laneChanges, lanePaths, PAYLOAD_INPUTS, pathDepClosure, under } from "./ship-inputs.ts";
 import { parsePanelArgs, swarmFromBin } from "../ark-render/tools/vps/panel.ts";
 import {
   clientFeedStepArgs,
@@ -42,6 +42,13 @@ describe("lanes", () => {
     expect(c.panel).toEqual(["ark-render/crates/panel/src/server.rs", "helpers/ark-contracts/src/lib.rs"]);
     expect(c.client).toEqual(["installer/src/main.rs", "helpers/ark-contracts/src/lib.rs"]);
     expect(Object.values(laneChanges(["tools/train.ts", "README.md", "AGENTS.md"], paths)).flat()).toEqual([]);
+  });
+
+  test("every crate the payload and its loader build from ships the client lane (the wheel, KO card and what-changed card live in ark-ui)", () => {
+    const closure = pathDepClosure(root, ["ark-render/crates/ark-render", "ark-render/crates/ark-loader"]);
+    const missing = closure.filter((dir) => !PAYLOAD_INPUTS.some((p) => under(dir, p)));
+    expect(missing).toEqual([]);
+    expect(laneChanges(["ark-render/crates/ark-ui/src/reload_card.rs"], paths).client).toEqual(["ark-render/crates/ark-ui/src/reload_card.rs"]);
   });
 });
 

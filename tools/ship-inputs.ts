@@ -4,12 +4,20 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
-/** Paths the client payload (ark_payload.dll + d3d11.dll) compiles from. */
+/** Paths the client payload (ark_payload.dll + d3d11.dll) compiles from: the two crates and every path
+ *  dependency they reach (train.test.ts fails when a new one is missing; before Dec 21 the wheel, KO card
+ *  and what-changed card in ark-ui were not here, so a change to them alone shipped nothing). */
 export const PAYLOAD_INPUTS = [
   "ark-render/Cargo.toml",
   "ark-render/Cargo.lock",
   "ark-render/crates/ark-render",
   "ark-render/crates/ark-loader",
+  "ark-render/crates/ark-loader-abi",
+  "ark-render/crates/ark-stream",
+  "ark-render/crates/ark-ui",
+  "ark-render/crates/arkrcon",
+  "ark-render/crates/dxbc",
+  "ark-render/crates/ui-raster",
   "helpers",
   "games/evolved",
 ];
