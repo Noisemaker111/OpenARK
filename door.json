@@ -51,6 +51,14 @@
   ],
   "tests": [
     {
+      "name": "windows client compile",
+      "crates": true,
+      "env": {
+        "CARGO_TARGET_DIR": "{cache}/target-win"
+      },
+      "run": "bun \"$(git rev-parse --show-toplevel)/tools/gate/windows-client.ts\" run {crates}"
+    },
+    {
       "name": "rust tests",
       "crates": "owners",
       "skipCrates": [
@@ -103,6 +111,16 @@
   },
   "live": "~/Projects/OpenARK",
   "after": [
+    {
+      "run": "bun tools/gate/windows-client.ts run",
+      "okExit": [
+        0
+      ],
+      "maxMinutes": 15,
+      "env": {
+        "CARGO_TARGET_DIR": "{cache}/target-win"
+      }
+    },
     {
       "run": "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts",
       "okExit": [

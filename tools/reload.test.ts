@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CARD_LINES,
+  WHAT_MAX,
   auditViolations,
+  clientCompileGate,
+  notice,
   batchWait,
   commitStatus,
   featureOf,
@@ -37,7 +41,9 @@ describe("openark reload: what changed", () => {
   test("the notice says the commit's Users see line, else its subject without the prefix", () => {
     expect(whatsNew(teleport)).toBe("Right-click a tame's pin on the full map and pick Teleport to me");
     expect(whatsNew({ subject: "fix(wheel): draw slice labels over the virtual-cursor dot", body: "" })).toBe("Draw slice labels over the virtual-cursor dot");
-    expect(whatsNew({ subject: "x".repeat(200), body: "" }).length).toBeLessThanOrEqual(110);
+    expect(whatsNew({ subject: "x".repeat(200), body: "" }).length).toBeLessThanOrEqual(WHAT_MAX);
+    // A prefix naming two features ("pings, wheel:") goes too.
+    expect(whatsNew({ subject: "pings, wheel: one middle click drops the quick waypoint", body: "" })).toBe("One middle click drops the quick waypoint");
   });
 
   test("feature comes from the subject prefix, else the changed module", () => {
@@ -51,9 +57,9 @@ describe("openark reload: what changed", () => {
     expect(useSignals("In-game: client: wheel: chose (\n")).toEqual([]); // a bad regex is ignored, not thrown
   });
 
-  test("notice items: one per commit and side that changed, with its state", () => {
-    const items = noticeItems([teleport], { client: "live", server: "failed" });
-    expect(items.map((i) => `${i.side}:${i.feature}:${i.state}`)).toEqual(["client:map:live", "server:map:failed"]);
+  test("notice items: one per commit, game and maps merged, the worse state of the two", () => {
+    expect(noticeItems([teleport], { client: "live", server: "failed" }).map((i) => `${i.side}:${i.feature}:${i.state}`)).toEqual(["both:map:failed"]);
+    expect(noticeItems([teleport], { client: "live", server: "waiting" }).map((i) => i.state)).toEqual(["waiting"]);
     expect(noticeItems([teleport], { client: "live", server: undefined }).map((i) => i.side)).toEqual(["client"]);
   });
 });
@@ -154,17 +160,20 @@ describe("openark reload --plan", () => {
     expect(lines).toContain("client: 1 commit(s) since aaaaaaaaaa");
     expect(lines).toContain("server: 2 commit(s) since aaaaaaaaaa");
     expect(lines).toContain("  5ca5ce86bb livemods: Type ai <request> in global chat");
-    expect(lines.filter((l) => l.startsWith("  [")).length).toBe(3);
+    expect(lines.filter((l) => l.startsWith("  [")).length).toBe(2);
   });
   test("a server-only reload skips the client leg; nothing changed says so", () => {
     expect(planLines({ client: "a", server: "a" }, "b", [], [teleport])).toContain("would run: openark dev --no-client --server all (in a clean tree at b, as openark reload)");
     expect(planLines({ client: "a", server: "a" }, "b", [], [])[1]).toContain("nothing to reload");
   });
-  test("the card keeps the last max lines and says how many it dropped", () => {
-    const many = Array.from({ length: 8 }, (_, i) => ({ ...chat, sha: `${i}`.repeat(40), body: `Users see: change ${i}.\n` }));
+  test("the card shows six lines and says how many more changed", () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({ ...chat, subject: `feat${i}: x`, sha: `${i}`.repeat(40), body: `Users see: change ${i}.\n` }));
     const lines = planLines({ server: "a" }, "b", [], many);
-    expect(lines).toContain("card: 8 line(s); it shows 6");
-    expect(lines.at(-1)).toBe("  [server] livemods: Change 7");
+    expect(lines).toContain('card: 8 line(s); it shows the 6 that matter most to players, then "+2 more"');
+    expect(lines.at(-1)).toBe("  [server] Change 7");
+    const n = notice("r1", "t", many, { client: undefined, server: "live" });
+    expect(n.items).toHaveLength(CARD_LINES);
+    expect(n.more).toBe(2);
   });
 });
 
@@ -183,5 +192,56 @@ describe("openark reload: the card says what players see", () => {
     expect(items[0]!.what).toBe("Up arrow opens a phone");
     expect(items.some((i) => i.what.startsWith("Nothing"))).toBe(false);
     expect(items.at(-1)!.what).toBe("Log thing 6");
+  });
+});
+
+describe("openark reload: the card picks what matters most to players", () => {
+  // Dec 21's batch, as it landed: the phone and a fix to it, two player features known only by subject, four features
+  // written for players (one of them on both sides) and plumbing on both sides.
+  const C = (sha: string, subject: string, body: string, files: string[]): Commit => ({ sha: sha.padEnd(40, "0"), subject, body, files });
+  const ui = (f: string) => `ark-render/crates/ark-render/src/${f}`;
+  const lm = (f: string) => `ark-render/crates/livemods/src/${f}`;
+  const batch = [
+    C("86cc9571", "Keep machine details out of the client: the cluster host comes from the build", "", ["ark-render/crates/ark-loader-abi/build.rs", ui("agent.rs")]),
+    C("0469429d", "phone: up arrow opens a tame phone", "Users see: Up arrow opens a phone listing their tames; pick one and it lands beside them.\n", [ui("phone/mod.rs")]),
+    C("fa9afae0", "phone: dark screen, readable text", "Users see: The phone's screen is dark with readable text.\n", [ui("phone/mod.rs")]),
+    C("9585b803", "wheel: ammo wheel shows each type once and marks the one in the gun EQUIPPED", "", [ui("wheel/ammo.rs")]),
+    C("a3d4e94e", "pings, wheel: one middle click drops the quick waypoint; only a 350 ms hold opens the wheel", "", [ui("map/mod.rs"), ui("wheel/hold.rs")]),
+    C("e639de41", "ark-ui + openark mod: render OpenARK's UI to PNG", "", ["ark-render/crates/ark-render/Cargo.toml", ui("hud/ark_ui.rs"), ui("wheel/game.rs")]),
+    C("4973e999", "pings: KO card icons", "Users see: The card beside a pinged wild dino shows shots left.\n", [ui("pings.rs")]),
+    C("450aa934", "lib: shrink gate", "Users see: A Shrink Gate engram at level 75.\n", [ui("shrink_gate.rs"), lm("shrink_gate/mod.rs")]),
+    C("66bde8f6", "loadfix: connect the stream client off the game thread", "", [ui("loadfix/stream_file.rs")]),
+    C("2198a1f8", "livemods: tame calls need power", "Users see: Calling a tame needs a powered Generator or Tek Transmitter.\n", [lm("tame_call/mod.rs")]),
+    C("1d3136cb", "crafting: craft from a box", "Users see: craft X makes every craft they asked for.\n", [lm("crafting/mod.rs")]),
+    C("d5be8a32", "arkfix: log game-thread frame gaps around hot swaps", "", ["ark-render/crates/arkfix/src/swap.rs"]),
+    C("1187ff63", "arkfix: hot swap race", "Users see: nothing; a server hot swap no longer fails spuriously.\n", ["ark-render/crates/arkfix/src/swap.rs"]),
+  ];
+  const items = noticeItems(batch, { client: "live", server: "live" });
+  test("six lines: new features first, then a player feature known by subject; never plumbing or a fix to a new feature", () => {
+    expect(items.map((i) => i.sha)).toEqual(["0469429d", "a3d4e94e", "4973e999", "450aa934", "2198a1f8", "1d3136cb"]);
+  });
+  test("a commit on both sides is one line", () => {
+    expect(items.filter((i) => i.sha === "450aa934").map((i) => i.side)).toEqual(["both"]);
+  });
+  test("with room, the fix and the plumbing come back in landing order", () => {
+    const all = noticeItems(batch, { client: "live", server: "live" }, Infinity);
+    expect(all.map((i) => i.sha)).toEqual(batch.filter((c) => !c.sha.startsWith("1187ff63")).map((c) => c.sha.slice(0, 8)));
+  });
+});
+
+describe("openark reload: the Windows client compile gates the client leg", () => {
+  const proof = { key: "k", sha: "a".repeat(40), ok: true as const, at: "t", host: "runner", ms: 4000, target: "x86_64-pc-windows-msvc", crates: ["ark-render"] };
+  test("a client leg with a proof of its exact client tree goes", () => {
+    expect(clientCompileGate(true, { ok: true, proof, how: "proven at aaaaaaaaaa on runner" }).go).toBe(true);
+  });
+  test("a client leg whose tree never compiled, or failed, is refused", () => {
+    expect(clientCompileGate(true, { ok: false, why: "the client tree at bbbbbbbbbb has not passed the Windows client compile anywhere" })).toEqual({
+      go: false,
+      line: "reload REFUSED: the client tree at bbbbbbbbbb has not passed the Windows client compile anywhere",
+    });
+    expect(clientCompileGate(true, null).go).toBe(false);
+  });
+  test("a server-only reload needs no client compile", () => {
+    expect(clientCompileGate(false, null).go).toBe(true);
   });
 });

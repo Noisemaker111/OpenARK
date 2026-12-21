@@ -30,6 +30,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, type FSWatcher, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { HOT_CLIENT, primaryCheckoutRoot } from "./gate/real-use.ts";
+import { type Ensure, clientCompileKey, ensure as ensureClientCompile, readProof } from "./gate/windows-client.ts";
 import { pidAlive, readLock, releaseLock, takeLock } from "./lock.ts";
 
 // ---------- pure helpers (tools/reload.test.ts) ----------
@@ -76,13 +77,17 @@ export function usersSee(body: string): string | null {
 /** A `Users see:` that says players see nothing ("nothing; ...", "nothing unless ..."): not a line on the card. */
 export const seesNothing = (c: Pick<Commit, "body">) => /^nothing\b/i.test(usersSee(c.body) ?? "");
 
+/** The longest card line (two rows of the card at its width). */
+export const WHAT_MAX = 150;
+
 /** The commit's `Users see:` paragraph (first sentence), else its subject without the `feature:` prefix. */
 export function whatsNew(c: Pick<Commit, "subject" | "body">): string {
   const see = usersSee(c.body);
-  const raw = see ?? c.subject.replace(/^[\w./ -]+?(\([^)]*\))?:\s*/, "");
+  const raw = see ?? c.subject.replace(/^[\w./, -]+?(\([^)]*\))?:\s*/, "");
   const first = raw.split(/(?<=[.!?])\s+/)[0]!.replace(/\.$/, "");
   const s = first.charAt(0).toUpperCase() + first.slice(1);
-  return s.length > 110 ? `${s.slice(0, 107).trimEnd()}...` : s;
+  // The card wraps a line onto two rows (ark-ui reload_card); past this it would need a third.
+  return s.length > WHAT_MAX ? `${s.slice(0, WHAT_MAX - 3).trimEnd()}...` : s;
 }
 
 /** The feature a commit changes: its subject's `feature:` / `feature(scope):` prefix, else the first changed crate or module. */
@@ -110,39 +115,72 @@ export function useSignals(body: string): UseSignal[] {
   return out;
 }
 
-export interface NoticeItem { side: Side; feature: string; what: string; sha: string; state: "live" | "failed" | "waiting" }
-export interface Notice { id: string; at: string; items: NoticeItem[] }
+export type NoticeState = "live" | "failed" | "waiting";
+/** One card line. `side` "both": the commit changed the game and the maps (its state is the worse of the two). */
+export interface NoticeItem { side: Side | "both"; feature: string; what: string; sha: string; state: NoticeState }
+/** `<Win64>/ark-payload/reload-notice.json`; the payload draws it (ark-ui `reload_card`, payload `hud/reload_card.rs`). */
+export interface Notice { id: string; at: string; items: NoticeItem[]; more?: number }
+
+/** The card's line count: ark-ui's `reload_card::MAX_LINES` draws no more. */
+export const CARD_LINES = 6;
 
 /**
- * One notice line per commit and side that changed, newest last; at most `max` (the rest summarized by the payload).
- * A commit whose `Users see:` says "nothing" has no line. Over `max`, commits written for players (a `Users see:` line)
- * keep their place ahead of ones known only by subject, so plumbing never pushes a feature off the card.
+ * Features players meet in play (payload modules with in-game UI, gameplay features of the server mod). A commit known
+ * only by its subject ranks above plumbing when its feature is one of these.
  */
-export function noticeItems(commits: Commit[], state: Record<Side, NoticeItem["state"] | undefined>, max = 6): NoticeItem[] {
-  const items: (NoticeItem & { said: boolean })[] = [];
+export const PLAYER_FEATURES = new Set(["phone", "wheel", "map", "pings", "chat", "crafting", "hud", "shrink_gate", "weapons", "tame_call", "tamesummon", "map_social"]);
+
+/** The feature names a subject's prefix gives ("pings, wheel: ..." -> pings, wheel; "fix(map): ..." -> fix, map). */
+export const subjectFeatures = (subject: string): string[] => {
+  const m = /^([\w./, -]+?)(?:\(([^)]*)\))?:\s/.exec(subject);
+  return m ? [...m[1]!.split(/,\s*/), ...(m[2] ? m[2].split(/,\s*/) : [])].map((f) => f.trim().toLowerCase().replace(/-/g, "_")) : [];
+};
+
+const worse = (a: NoticeState, b: NoticeState): NoticeState => (a === "failed" || b === "failed" ? "failed" : a === "waiting" || b === "waiting" ? "waiting" : "live");
+
+/**
+ * The card: one line per commit (game and maps merged), the `max` that matter most to players, in landing order. A commit
+ * whose `Users see:` says "nothing" has no line. Over `max` they rank:
+ *   1. a feature new in this batch, written for players (a `Users see:` line)
+ *   2. a commit whose subject names a player feature (wheel, map, ...: PLAYER_FEATURES) but says nothing for players
+ *   3. a follow-up: written for players about a feature an earlier commit of the batch introduced (the phone's screen
+ *      fix when the phone itself is new)
+ *   4. the rest (plumbing)
+ * and within a rank the newest win. So plumbing never pushes a feature off, and a fix to a feature players have not
+ * seen yet never pushes off one they have.
+ */
+export function noticeItems(commits: Commit[], state: Record<Side, NoticeState | undefined>, max = CARD_LINES): NoticeItem[] {
+  const items: (NoticeItem & { rank: number; i: number })[] = [];
+  const seen = new Set<string>();
   for (const c of commits) {
     if (seesNothing(c)) continue;
-    for (const side of sidesOf(c.files)) {
-      const st = state[side];
-      if (st) items.push({ side, feature: featureOf(c), what: whatsNew(c), sha: c.sha.slice(0, 8), state: st, said: usersSee(c.body) !== null });
-    }
+    const sides = sidesOf(c.files).filter((s) => state[s]);
+    if (!sides.length) continue;
+    const feature = featureOf(c);
+    const said = usersSee(c.body) !== null;
+    // A follow-up: a later commit written for players about a feature an earlier one in this batch introduced.
+    const followUp = said && seen.has(feature);
+    if (said) seen.add(feature);
+    const rank = said ? (followUp ? 3 : 1) : subjectFeatures(c.subject).some((f) => PLAYER_FEATURES.has(f)) ? 2 : 4;
+    const st = sides.map((s) => state[s]!).reduce(worse);
+    items.push({ side: sides.length > 1 ? "both" : sides[0]!, feature, what: whatsNew(c), sha: c.sha.slice(0, 8), state: st, rank, i: items.length });
   }
-  let keep = items;
-  if (items.length > max) {
-    const said = items.filter((i) => i.said);
-    const room = Math.max(0, max - said.length);
-    const rest = room ? items.filter((i) => !i.said).slice(-room) : [];
-    const kept = new Set([...said.slice(-max), ...rest]);
-    keep = items.filter((i) => kept.has(i));
-  }
-  return keep.map(({ said: _, ...i }) => i);
+  const kept = new Set([...items].sort((a, b) => a.rank - b.rank || b.i - a.i).slice(0, max).map((x) => x.i));
+  return items.filter((x) => kept.has(x.i)).map(({ rank: _, i: __, ...x }) => x);
+}
+
+/** The notice the payload reads: the card's lines and how many more changed. */
+export function notice(id: string, at: string, commits: Commit[], state: Record<Side, NoticeState | undefined>): Notice {
+  const all = noticeItems(commits, state, Infinity).length;
+  const items = noticeItems(commits, state);
+  return { id, at, items, ...(all > items.length ? { more: all - items.length } : {}) };
 }
 
 /**
  * `openark reload --plan`: what a reload from `from` to `target` would ship, per side, with the card text of every
  * commit (the card itself shows the last `max`). Pure; reads nothing live.
  */
-export function planLines(from: { client?: string; server?: string }, target: string, client: Commit[], server: Commit[], max = 6): string[] {
+export function planLines(from: { client?: string; server?: string }, target: string, client: Commit[], server: Commit[], max = CARD_LINES): string[] {
   const out: string[] = [];
   const short = (s?: string) => s?.slice(0, 10) ?? "-";
   out.push(`origin/main ${short(target)}`);
@@ -156,10 +194,21 @@ export function planLines(from: { client?: string; server?: string }, target: st
   const state = { client: client.length ? "live" : undefined, server: server.length ? "live" : undefined } as const;
   const all = noticeItems(commits, state, Infinity);
   if (all.length) {
-    out.push(`card: ${all.length} line(s)${all.length > max ? `; it shows ${max}` : ""}`);
-    for (const i of noticeItems(commits, state, max)) out.push(`  [${i.side}] ${i.feature}: ${i.what}`);
+    out.push(`card: ${all.length} line(s)${all.length > max ? `; it shows the ${max} that matter most to players, then "+${all.length - max} more"` : ""}`);
+    for (const i of noticeItems(commits, state, max)) out.push(`  [${i.side}] ${i.what}`);
   }
   return out;
+}
+
+/**
+ * A client leg ships only a client tree that passed the Windows client compile on a door runner
+ * (tools/gate/windows-client.ts): the payload, its loader and ark-ui build only for Windows, and before Dec 21 a reload
+ * was their first compile, inside Jon's game. No proof and no runner that can make one: the reload does not run.
+ */
+export function clientCompileGate(clientLeg: boolean, res: Ensure | null): { go: boolean; line: string } {
+  if (!clientLeg) return { go: true, line: "client compile: no client leg" };
+  if (!res) return { go: false, line: "reload REFUSED: the client tree was never checked by the Windows client compile" };
+  return res.ok ? { go: true, line: `client compile: ${res.how}` } : { go: false, line: `reload REFUSED: ${res.why}` };
 }
 
 /** Wait reason before a batch may start, or null when it may: the last door landing on origin/main was under quietS ago. */
@@ -214,7 +263,7 @@ export type ReloadEvent =
   | { event: "live" | "failed"; run: string; sha: string; subject: string; side: Side; at: string; why?: string; signals?: UseSignal[] }
   | { event: "used"; run: string; sha: string; side: Side; at: string; line: string }
   | { event: "error"; run: string; side: Side; at: string; line: string; shas: string[] }
-  | { event: "deferred"; run: string; sha: string; side: Side; at: string; why: string };
+  | { event: "deferred" | "refused"; run: string; sha: string; side: Side; at: string; why: string };
 
 /** Per commit: its newest live/failed, first use, and errors from runs that put it live. */
 export function commitStatus(events: ReloadEvent[], sha: string) {
@@ -541,14 +590,23 @@ async function reloadOnce(opts: { since?: string; quietS: number; dryRun: boolea
   const legs = { client: plan.client, server: plan.server };
   if (!legs.client && !legs.server) return false;
 
+  // The Windows client compile of this exact client tree, before anything touches the game. A dry run only looks.
+  const gate = clientCompileGate(legs.client, legs.client ? ensureClientCompile(target, { compile: !opts.dryRun, say }) : null);
+  say(gate.line);
+  if (!gate.go) {
+    if (opts.dryRun) return false;
+    for (const c of clientCommits) record({ event: "refused", run, sha: c.sha, side: "client", at: now(), why: gate.line.slice(0, 400) });
+    throw new Error(gate.line);
+  }
+
   prepareTree(target);
   if (!opts.dryRun) {
     const pending = [...new Map([...clientCommits, ...(legs.server ? serverCommits : [])].map((c) => [c.sha, c])).values()];
-    writeNotice(win64, { id: run, at: now(), items: noticeItems(pending, { client: legs.client ? "waiting" : undefined, server: legs.server ? "waiting" : undefined }) });
+    writeNotice(win64, notice(run, now(), pending, { client: legs.client ? "waiting" : undefined, server: legs.server ? "waiting" : undefined }));
   }
   const changed = [...new Map([...clientCommits, ...(legs.server ? serverCommits : [])].map((c) => [c.sha, c])).values()];
   const dev = await runDev(target, run, legs, opts.dryRun, () => {
-    if (!opts.dryRun) writeNotice(win64, { id: run, at: now(), items: noticeItems(changed, { client: "live", server: legs.server ? "waiting" : undefined }) });
+    if (!opts.dryRun) writeNotice(win64, notice(run, now(), changed, { client: "live", server: legs.server ? "waiting" : undefined }));
   });
   const sideState = (side: Side): { ok: boolean; why: string } | undefined => {
     const rows = dev.rows.filter((r) => r.target.startsWith(side));
@@ -572,12 +630,12 @@ async function reloadOnce(opts: { since?: string; quietS: number; dryRun: boolea
     }
     say(`${side}: ${res.ok ? "LIVE" : "FAILED"} (${res.why})`);
   }
-  const shown = noticeItems(changed, {
+  const shown = notice(run, at, changed, {
     client: client ? (client.ok ? "live" : "failed") : undefined,
     server: server ? (server.ok ? "live" : "failed") : undefined,
   });
-  writeNotice(win64, { id: run, at, items: shown });
-  say(`notice on Jon's HUD: ${shown.map((i) => `[${i.side}] ${i.feature}: ${i.what} (${i.state})`).join(" | ")}`);
+  writeNotice(win64, shown);
+  say(`card on Jon's HUD: ${shown.items.map((i) => `[${i.side}] ${i.what} (${i.state})`).join(" | ")}${shown.more ? ` | +${shown.more} more` : ""}`);
   // A side moves on when it went live or had nothing to reload; a failed or deferred side is retried next run.
   const next: ReloadState = { ...readState(), cutover: st.cutover ?? at };
   if (client?.ok || !clientCommits.length) next.client = { sha: target, at };
@@ -745,7 +803,13 @@ function plan(since?: string) {
   const from = { client: since ?? st.client?.sha, server: since ?? st.server?.sha };
   if (!from.client && !from.server) throw new Error("no reload has run yet: pass --since <sha> (the last commit already in Jon's game and maps)");
   const list = (side: Side) => (from[side] ? commitsIn(from[side]!, target).filter((c) => sidesOf(c.files).includes(side)) : []);
-  for (const l of planLines(from, target, list("client"), list("server"))) console.log(l);
+  const client = list("client");
+  for (const l of planLines(from, target, client, list("server"))) console.log(l);
+  if (client.length) {
+    // This PC's proofs only (offline): `openark client-compile verify` also asks the runners.
+    const p = readProof(clientCompileKey(target));
+    console.log(p ? `client compile: proven at ${p.sha.slice(0, 10)} on ${p.host} (${p.at})` : "client compile: no proof on this PC yet; the reload compiles it on a door runner first and refuses to run if that fails");
+  }
 }
 
 // ---------- main ----------
