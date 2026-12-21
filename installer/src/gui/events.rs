@@ -146,7 +146,7 @@ fn observe_ui_state(st: &AppState) {
     });
 }
 
-unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+pub(super) unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     // A panic in any handler must never kill the message loop (or trap the
     // window open); WM_PAINT additionally guarantees EndPaint below.
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| wnd_proc_inner(hwnd, msg, wparam, lparam))) {
@@ -1023,11 +1023,22 @@ unsafe extern "system" fn wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, l
                 }
             });
             crate::app_crash::stop_ui_watchdog();
+            release_state();
             PostQuitMessage(0);
             0
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
+}
+
+/// Drop the app state on the UI thread now, while the threads it owns still run. Left in
+/// `STATE`, it is dropped by the Windows loader inside ExitProcess, after every other thread
+/// has been killed: a join watch's `DirWatcher` then joins a dead thread, std panics ("threads
+/// should not terminate unexpectedly") with the loader lock held, and the crash dialog stays on
+/// the player's desktop. Called on every way out of the window; taking it twice is a no-op.
+fn release_state() {
+    let state = STATE.with(|c| c.try_borrow_mut().ok().and_then(|mut b| b.take()));
+    drop(state);
 }
 
 /// Launch the compact native Win32 GUI window.
@@ -1073,6 +1084,7 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
             hIconSm: std::ptr::null_mut(),
         };
         if RegisterClassExW(&wc) == 0 {
+            release_state();
             GdiplusShutdown(gdiplus_token);
             return Err("RegisterClassExW failed".into());
         }
@@ -1113,6 +1125,7 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
             std::ptr::null(),
         );
         if hwnd.is_null() {
+            release_state();
             GdiplusShutdown(gdiplus_token);
             return Err("CreateWindowExW failed".into());
         }
@@ -1154,6 +1167,7 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
             DispatchMessageW(&msg);
         }
 
+        release_state(); // WM_DESTROY already did, unless STATE was borrowed then
         GdiplusShutdown(gdiplus_token);
         Ok(())
     }

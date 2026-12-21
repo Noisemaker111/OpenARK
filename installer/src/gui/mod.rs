@@ -865,6 +865,60 @@ fn tiny_payload_behind(bundled: &(u64, Option<String>), installed: &(u64, Option
 mod tests {
     use super::*;
 
+    /// The app closes like this: WM_CLOSE → DestroyWindow → WM_DESTROY, the message loop ends,
+    /// `main` returns, and Windows' ExitProcess kills every other thread before it runs this
+    /// thread's thread-local destructors. A join watch's DirWatcher threads must be stopped before
+    /// that: dropped later, they join a killed thread, std panics ("threads should not terminate
+    /// unexpectedly") with the loader lock held, and the crash dialog stays on the player's
+    /// desktop (app-crash.json, 2026-12-21 08:41Z). The panic only shows at process exit, so the
+    /// close runs in a child copy of this test binary.
+    #[cfg(windows)]
+    #[test]
+    fn closing_the_window_during_a_join_watch_exits_cleanly() {
+        const CHILD: &str = "OPENARK_TEST_CLOSE_DURING_JOIN_WATCH";
+        if std::env::var_os(CHILD).is_some() {
+            let mut state = test_state();
+            let win64 = state.game.win64_dir(state.stream_dir_override.as_ref().unwrap());
+            std::fs::create_dir_all(&win64).unwrap();
+            state.lib.hwnd = 1; // a live window: the observer starts its wake-up threads
+            state.ensure_join_observer(win64, "tiny", Some("The Island".into()), None);
+            assert!(state.join_observer.as_ref().is_some_and(|o| o.watching() > 0), "join watch must run threads");
+            STATE.with(|c| *c.borrow_mut() = Some(state));
+            unsafe { events::wnd_proc(std::ptr::null_mut(), WM_DESTROY, 0, 0) };
+            {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                let _ = writeln!(out, "{CHILD}: window destroyed, exiting");
+                let _ = out.flush();
+            }
+            std::process::exit(0);
+        }
+        // Never the player's real %LOCALAPPDATA%\OpenARK\app.log.
+        let scratch = std::env::temp_dir().join(format!("openark-close-test-{}", std::process::id()));
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "gui::tests::closing_the_window_during_a_join_watch_exits_cleanly", "--nocapture"])
+            .env(CHILD, "1")
+            .env("LOCALAPPDATA", &scratch)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let out = child.wait_with_output().unwrap();
+        let _ = std::fs::remove_dir_all(&scratch);
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("openark-gui-test-{pid}-1-absent")));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains(&format!("{CHILD}: window destroyed, exiting")),
+            "the child never reached the close (test filter no longer matches?):\n{stderr}"
+        );
+        assert!(
+            out.status.success() && !stderr.contains("panicked"),
+            "closing the window exited with {:?}:\n{stderr}",
+            out.status
+        );
+    }
+
     #[test]
     fn tiny_sync_moves_dev_build_n_to_release_n() {
         let s = |x: &str| Some(x.to_string());

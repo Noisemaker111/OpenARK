@@ -541,6 +541,12 @@ impl JoinObserver {
         }
     }
 
+    /// How many `ReadDirectoryChangesW` wake-up threads this observer runs.
+    #[cfg(all(test, windows))]
+    pub(crate) fn watching(&self) -> usize {
+        self.dir_watchers.len()
+    }
+
     pub fn win64(&self) -> &Path {
         &self.cfg.win64
     }
