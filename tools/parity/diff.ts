@@ -28,11 +28,11 @@ export const TOLERANCE: Record<
   dinos_end: { abs: 30, rel: 0, why: "wild dinos alive at the end (spawns, repopulation; stock-vs-stock noise measured 3)" },
   structures_end: { abs: 10, rel: 0.01, why: "structures at the end (decay, crates; stock-vs-stock empty-phase noise measured 7)" },
   // Stage 96: frame-counted stock rules (zone refill once per frame per zone, stuck-in-floor after 11
-  // frames) at a faster tick spawn and remove more per world minute. Rates are Poisson counts: the
-  // tolerances are ~2 standard errors at a few hundred per run, to be narrowed once stock-vs-stock
-  // runs record them.
-  wild_spawns_per_min: { abs: 3, rel: 0.25, why: "wild dinos spawned per world minute (zone managers' refill)" },
-  wild_gone_per_min: { abs: 3, rel: 0.25, why: "wild dinos gone per world minute (deaths, despawns, auto-kills)" },
+  // frames) at a faster tick spawn and remove more per world minute. A route counts ~50 spawns, so
+  // these are 3 sigma of measured noise (9 identical-code pairs, Dec 21), derived by noise.ts and held
+  // to it by noise.test.ts: re-derive with `bun tools/parity/noise.ts`, never edit by hand.
+  wild_spawns_per_min: { abs: 5.3, rel: 0, why: "wild dinos spawned per world minute (zone managers' refill; 3 sigma of measured noise)" },
+  wild_gone_per_min: { abs: 1.7, rel: 0, why: "wild dinos gone per world minute (deaths, despawns, auto-kills; 3 sigma of measured noise)" },
   crate_spawns_per_min: { abs: 1, rel: 0.5, why: "supply drops appearing per world minute" },
   stuck_per_min: { abs: 0.5, rel: 0.5, why: "wild dinos destroyed as stuck in their floor per world minute" },
 };
