@@ -100,12 +100,13 @@ pub fn on_server_reply(arg: &str) {
 
 /// Every `AShooterHUD::DrawHUD`: notes whether the phone may open, runs its timers, draws it.
 pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
-    let in_world = (pc as usize) >= 0x10000 && crate::livemods::speaks() && crate::pings::wheel_blocked(pc).is_none();
+    let has_pc = game_toolkit::ptr::GamePtr::<c_void>::from_ptr(pc).is_some();
+    let in_world = has_pc && crate::livemods::speaks() && crate::pings::wheel_blocked(pc).is_none();
     CAN_OPEN.store(in_world, Ordering::Release);
     let now = now_ms();
     with(|l| {
         // ARK took the screen (inventory, map, menu): put the phone away.
-        if l.phone.is_open() && (pc as usize) >= 0x10000 && unsafe { crate::map::is_ark_ui_consuming_input(pc) } {
+        if l.phone.is_open() && has_pc && unsafe { crate::map::is_ark_ui_consuming_input(pc) } {
             l.phone.close();
         }
         l.phone.tick(now);
