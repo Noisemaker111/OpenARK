@@ -1933,29 +1933,30 @@ pub fn forget() {
     }
 }
 
-/// Opens a quick inline shared waypoint naming box at `world` (triggered by double middle-click
-/// in the 3D world) without opening the full map. Pressing Enter saves & broadcasts the shared
-/// waypoint immediately across minimap, full map, and 3D world; Esc cancels cleanly.
-pub fn open_quick_waypoint_at(world: [f32; 3], default_name: &str) {
+/// Opens a quick inline shared waypoint naming box at `world` (triggered by a middle click in the
+/// 3D world) without opening the full map. Pressing Enter saves & broadcasts the shared
+/// waypoint immediately across minimap, full map, and 3D world; Esc cancels cleanly. False when
+/// the custom map UI is off (nothing opened).
+pub fn open_quick_waypoint_at(world: [f32; 3], default_name: &str) -> bool {
     if !crate::hud::custom_map_ui_enabled() {
-        return;
+        return false;
     }
-    if let Ok(mut rt) = runtime().lock() {
-        if let Some(prev_draft) = rt.ui.quick_wp_id.take() {
-            rt.waypoints.retain(|w| w.id != prev_draft);
-        }
-        let snap = rt.last_snap.clone();
-        let (lat, lon) = snap.gps.world_to_lat_lon(world[0], world[1]);
-        let fallback = if default_name.trim().is_empty() {
-            format!("Pin {lat:.0},{lon:.0}")
-        } else {
-            default_name.trim().to_string()
-        };
-        let mut wps = std::mem::take(&mut rt.waypoints);
-        rt.ui.open_quick_waypoint(world, &fallback, &snap, &mut wps);
-        rt.waypoints = wps;
-        sync_atomic_flags(&rt.ui);
+    let Ok(mut rt) = runtime().lock() else { return false };
+    if let Some(prev_draft) = rt.ui.quick_wp_id.take() {
+        rt.waypoints.retain(|w| w.id != prev_draft);
     }
+    let snap = rt.last_snap.clone();
+    let (lat, lon) = snap.gps.world_to_lat_lon(world[0], world[1]);
+    let fallback = if default_name.trim().is_empty() {
+        format!("Pin {lat:.0},{lon:.0}")
+    } else {
+        default_name.trim().to_string()
+    };
+    let mut wps = std::mem::take(&mut rt.waypoints);
+    rt.ui.open_quick_waypoint(world, &fallback, &snap, &mut wps);
+    rt.waypoints = wps;
+    sync_atomic_flags(&rt.ui);
+    true
 }
 
 /// Full hot-swap cleanup called in `ark_payload_deactivate_v1`.

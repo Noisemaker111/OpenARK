@@ -586,3 +586,11 @@
         assert!(!ring.contains(&0));
         assert!(ring.contains(&79));
     }
+
+    #[test]
+    fn one_middle_click_is_one_waypoint_and_the_wheel_ping_slice_pings() {
+        assert_eq!(key_action(true, false, true), Some(KeyAction::Waypoint), "no second click needed");
+        assert_eq!(key_action(false, true, true), Some(KeyAction::Ping));
+        assert_eq!(key_action(false, false, true), None);
+        assert_eq!(key_action(true, true, false), None, "pings off: the key does nothing");
+    }
