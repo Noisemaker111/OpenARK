@@ -376,6 +376,7 @@ impl GameplayWorld {
     }
 
     /// Runs ServerMoveOnlyRotation on the possessed pawn's movement component.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_rotation_only_move(
         &mut self,
         world: &mut World,

@@ -415,6 +415,7 @@ impl CharacterMovement {
 
     /// UE 4.5 + ARK `UCharacterMovementComponent::ServerMove_Implementation` (`0x1424d9670`),
     /// executing branch (`!GAllowServerCombineMoves || GInExecuteMove`).
+    /// Stock `UCharacterMovementComponent::ServerMove_Implementation`
     pub fn server_move<Q: CollisionQuery>(
         &mut self,
         input: ServerMoveInput,
@@ -506,6 +507,7 @@ impl CharacterMovement {
 
     /// `ServerMoveDual_Implementation` (`0x1424d8e30`): `ServerMove_Implementation` for the
     /// pending move with `ClientLoc = (1,2,3)`, then for the current move.
+    /// Stock `UCharacterMovementComponent::ServerMoveDual_Implementation`
     pub fn server_move_dual<Q: CollisionQuery>(
         &mut self,
         dual: ServerMoveDualInput,
@@ -520,6 +522,7 @@ impl CharacterMovement {
 
     /// `ServerMoveOld_Implementation` (`0x1424d7410`), executing branch: replays a dropped
     /// move through `MoveAutonomous` without a client error check.
+    /// Stock `UCharacterMovementComponent::ServerMoveOld_Implementation`
     pub fn server_move_old<Q: CollisionQuery>(
         &mut self,
         old: ServerMoveOldInput,
@@ -573,6 +576,7 @@ impl CharacterMovement {
     }
 
     /// `ServerMoveOnlyRotation_Implementation` (`0x1424da580`), executing branch.
+    /// Stock `UCharacterMovementComponent::ServerMoveOnlyRotation_Implementation`
     pub fn server_move_only_rotation<Q: CollisionQuery>(
         &mut self,
         timestamp: f32,

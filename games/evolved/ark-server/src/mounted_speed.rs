@@ -42,11 +42,11 @@ fn sin_cos_reduce(degrees: f32) -> (f32, f32) {
             sign = 1.0;
         } else {
             sign = -1.0;
-            y = -3.1415927 - y;
+            y = -std::f32::consts::PI - y;
         }
     } else {
         sign = -1.0;
-        y = 3.1415927 - y;
+        y = std::f32::consts::PI - y;
     }
     (y, sign)
 }

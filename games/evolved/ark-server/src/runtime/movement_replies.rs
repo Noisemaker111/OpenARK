@@ -85,6 +85,8 @@ impl BootedServer {
 /// The client RPC `SendClientAdjustment` (`0x1424dae00`) would call for the pending
 /// adjustment, given `ACharacter::ReplicateMovementToSimulatedClients()`: `None` while
 /// `TimeStamp <= 0`; the very-short form only when every `NewVel` component equals zero.
+// `!(0.0 < TimeStamp)` keeps stock's NaN behavior: a NaN timestamp sends nothing.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn client_adjustment_rpc(adjustment: &ClientAdjustment, replicate_movement: bool) -> Option<&'static str> {
     if !(0.0 < adjustment.time_stamp) {
         return None;
@@ -147,6 +149,8 @@ pub(crate) fn resolve_client_movement_base(
 }
 
 /// `UCharacterMovementComponent::SendClientAdjustment` (`0x1424dae00`).
+// `!(0.0 < TimeStamp)` keeps stock's NaN behavior: a NaN timestamp sends nothing.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 fn send_client_adjustment(
     net: &mut NetworkRuntime,
     foundations: &Foundations,
