@@ -158,6 +158,23 @@ export function planLegs(clientCommits: number, serverCommits: number, _players:
   return { client: clientCommits > 0, server: serverCommits > 0 };
 }
 
+export interface LegResult { event: "live" | "failed" | "deferred"; why: string; /** The side counts as reloaded (state moves on). */ done: boolean }
+
+/**
+ * One side's outcome from dev.ts's rows. Jon's game being closed is not a failure and never blocks anything: dev.ts
+ * stages the signed build into Tiny ("ARK not running here: ... loads at next launch"), so his next launch loads it.
+ * That is recorded as `deferred` and the side moves on; `reload watch` then sees it used in play.
+ */
+export function legResult(side: Side, rows: { target: string; state: string; reason: string }[], devCode: number, log: string): LegResult {
+  const mine = rows.filter((r) => r.target.startsWith(side));
+  if (!mine.length) return { event: "failed", why: `no ${side} result (dev exit ${devCode}, ${log})`, done: false };
+  const closed = (r: { state: string; reason: string }) => side === "client" && r.state === "restart-needed" && /ARK not running here/.test(r.reason);
+  const bad = mine.filter((r) => r.state !== "live" && !closed(r));
+  if (bad.length) return { event: "failed", why: bad.map((r) => `${r.target} ${r.state}: ${r.reason}`).join("; ").slice(0, 400), done: false };
+  if (mine.some(closed)) return { event: "deferred", why: `Jon's game is closed: staged in Tiny, it loads at his next launch (${mine.map((r) => r.reason).join("; ")})`.slice(0, 400), done: true };
+  return { event: "live", why: mine.map((r) => `${r.target}: ${r.reason}`).join("; ").slice(0, 400), done: true };
+}
+
 /** Client log lines after a reload that mean it is not healthy. */
 export const CLIENT_ERROR = /panic at |hook failed|symbols? missing|hot-swap to v\d+ FAILED|payload_rollback|rolling back|\[ERROR\]/i;
 /** Server log lines that mean a map is not healthy. */
@@ -498,13 +515,7 @@ async function reloadOnce(opts: { since?: string; quietS: number; dryRun: boolea
   const dev = await runDev(target, run, legs, opts.dryRun, () => {
     if (!opts.dryRun) writeNotice(win64, { id: run, at: now(), items: noticeItems(changed, { client: "live", server: legs.server ? "waiting" : undefined }) });
   });
-  const sideState = (side: Side): { ok: boolean; why: string } | undefined => {
-    const rows = dev.rows.filter((r) => r.target.startsWith(side));
-    if (!legs[side]) return undefined;
-    if (!rows.length) return { ok: false, why: `no ${side} result (dev exit ${dev.code}, ${dev.log})` };
-    const bad = rows.filter((r) => r.state !== "live");
-    return bad.length ? { ok: false, why: bad.map((r) => `${r.target} ${r.state}: ${r.reason}`).join("; ").slice(0, 400) } : { ok: true, why: rows.map((r) => `${r.target}: ${r.reason}`).join("; ").slice(0, 400) };
-  };
+  const sideState = (side: Side): LegResult | undefined => (legs[side] ? legResult(side, dev.rows, dev.code, dev.log) : undefined);
   const client = sideState("client");
   const server = sideState("server");
   if (opts.dryRun) {
@@ -516,20 +527,21 @@ async function reloadOnce(opts: { since?: string; quietS: number; dryRun: boolea
     if (!res) continue;
     for (const c of list) {
       const signals = useSignals(c.body).filter((s) => s.side === side);
-      record({ event: res.ok ? "live" : "failed", run, sha: c.sha, subject: c.subject.slice(0, 160), side, at, ...(res.ok ? {} : { why: res.why }), ...(signals.length ? { signals } : {}) });
+      if (res.event === "deferred") record({ event: "deferred", run, sha: c.sha, side, at, why: res.why });
+      else record({ event: res.event, run, sha: c.sha, subject: c.subject.slice(0, 160), side, at, ...(res.event === "live" ? {} : { why: res.why }), ...(signals.length ? { signals } : {}) });
     }
-    say(`${side}: ${res.ok ? "LIVE" : "FAILED"} (${res.why})`);
+    say(`${side}: ${res.event.toUpperCase()} (${res.why})`);
   }
   const shown = noticeItems(changed, {
-    client: client ? (client.ok ? "live" : "failed") : undefined,
-    server: server ? (server.ok ? "live" : "failed") : undefined,
+    client: client ? (client.event === "live" ? "live" : client.event === "deferred" ? "waiting" : "failed") : undefined,
+    server: server ? (server.event === "live" ? "live" : "failed") : undefined,
   });
   writeNotice(win64, { id: run, at, items: shown });
   say(`notice on Jon's HUD: ${shown.map((i) => `[${i.side}] ${i.feature}: ${i.what} (${i.state})`).join(" | ")}`);
   // A side moves on when it went live or had nothing to reload; a failed or deferred side is retried next run.
   const next: ReloadState = { ...readState(), cutover: st.cutover ?? at };
-  if (client?.ok || !clientCommits.length) next.client = { sha: target, at };
-  if (server?.ok || !serverCommits.length) next.server = { sha: target, at };
+  if (client?.done || !clientCommits.length) next.client = { sha: target, at };
+  if (server?.done || !serverCommits.length) next.server = { sha: target, at };
   writeState(next);
   say(ensureWatcher());
   return true;

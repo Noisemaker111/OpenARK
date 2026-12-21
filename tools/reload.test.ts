@@ -9,6 +9,7 @@ import {
   parseGateLog,
   parsePlayers,
   pendingUse,
+  legResult,
   planLegs,
   sidesOf,
   useSignals,
@@ -143,5 +144,23 @@ describe("openark reload: never held because players are online", () => {
       const src = readFileSync(join(root, f), "utf8");
       expect({ f, hit: /otherPlayers\([^)]*\)\s*;?\s*\n?\s*if|players besides Jon|anyone besides Jon|stop and ask Jon/i.test(src) }).toEqual({ f, hit: false });
     }
+  });
+});
+
+// Ops relaying Jon, Dec 21: Jon's game being closed never blocks anything; the reload is queued for his next launch
+// and the result is recorded (live, deferred, used).
+describe("openark reload with Jon's game closed", () => {
+  const closed = { target: "client tiny", state: "restart-needed", reason: "ARK not running here: v0.1.21 loads at next launch" };
+  test("the client leg is deferred, not failed: the build is staged for his next launch and the side moves on", () => {
+    const r = legResult("client", [closed], 0, "log");
+    expect(r.event).toBe("deferred");
+    expect(r.done).toBe(true);
+    expect(r.why).toContain("loads at his next launch");
+  });
+  test("live stays live; any other restart-needed or a missing row still fails and is retried", () => {
+    expect(legResult("client", [{ target: "client tiny", state: "live", reason: "swapped" }], 0, "log")).toMatchObject({ event: "live", done: true });
+    expect(legResult("client", [{ ...closed, reason: "running loader has no live swap watcher" }], 0, "log")).toMatchObject({ event: "failed", done: false });
+    expect(legResult("client", [], 1, "log")).toMatchObject({ event: "failed", done: false });
+    expect(legResult("server", [{ target: "server TheIsland", state: "restart-needed", reason: "ARK not running here" }], 0, "log").event).toBe("failed");
   });
 });

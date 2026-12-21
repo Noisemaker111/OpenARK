@@ -14,9 +14,11 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 
 ## Trying a change in the game: hot reload
 
-Jon plays on his own Tiny ARK and his own cluster; try in-game changes there by hot reload. Never boot a second ARK or restart his game or a map for a change hot reload can carry.
+Jon plays on his own Tiny ARK and his own cluster; in-game changes reach them by hot reload. Never boot a second ARK or restart his game or a map for a change hot reload can carry.
 
-- Client payload (`ark-render/crates/ark-render`, `helpers/`, Tiny and full-install mods): `bun tools/openark.ts dev` builds on this PC, signs, and swaps the payload into Jon's running Tiny between frames (~2 min). A clean tree that goes live writes the hot-reload record `openark land` takes. `--full` also stages Jon's Steam install, only when he asks.
+- Landing is the end-of-work event that puts a change into Jon's game: after the push, `openark land` starts `openark reload`, which builds the landed code, hot-swaps it into Jon's Tiny and the maps once, shows him what changed, and records live / deferred / used per commit (`openark reload status <sha>`). Jon's game being closed never blocks a land: the build is staged for his next launch (`deferred`).
+
+- Client payload (`ark-render/crates/ark-render`, `helpers/`, Tiny and full-install mods): `bun tools/openark.ts dev` builds on this PC, signs, and swaps the payload into Jon's running Tiny between frames (~2 min). `--full` also stages Jon's Steam install, only when he asks.
 - C++ server mods (`arkfix`, `livemods`): `openark dev --server <map>` builds them, gates them on a staging copy of that map's save, then hot-swaps them on the running map with players on. Run `openark server players` first: if anyone besides Jon is on that map, stop and ask Jon.
 - Both at once: `openark dev --server <map>`. Its table says `live`, `pending`, `restart-needed` or `failed` per target.
 - Hot reload cannot carry the `d3d11.dll` loader, the `OpenARK.exe` installer or startup-only hooks (`openark dev` says `restart-needed`). Only those take a fresh process: ask Jon to restart his game, or the accept rig (`accept run`, a second ARK beside his) proves them. `openark land` runs the rig only for those files, and `app-release` runs it once before shipping to players, because players cold boot.

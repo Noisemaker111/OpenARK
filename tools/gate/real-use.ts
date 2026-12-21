@@ -68,16 +68,6 @@ export function realUseRoute(changed: string[], acceptOpen: boolean, proof: HotR
   return proof ? { kind: "proven", proof } : { kind: "hot-reload", files: hot };
 }
 
-/** What land prints when it needs a hot reload first. */
-export function hotReloadAsk(files: string[]): string {
-  return (
-    `real use FAILED: ${files.length} file(s) that run in the game (${files.slice(0, 4).join(", ")}${files.length > 4 ? ", ..." : ""}) ` +
-    "have not been hot reloaded into a running game at this exact code.\n" +
-    "With Jon's Tiny ARK running, from this code: bun tools/openark.ts dev   (builds, signs and swaps the payload between frames, ~2 min;\n" +
-    "add --server <map> for arkfix/livemods). It records the live swap; then land again. Land never boots a second ARK for this."
-  );
-}
-
 /** A stable key for the client payload's inputs at `rev` (git blob ids, so a dirty tree never matches). */
 export function clientKey(root: string, rev = "HEAD"): string {
   const p = Bun.spawnSync(["git", "ls-tree", "-r", rev, "--", ...HOT_CLIENT.map((s) => s.replace(/\/$/, ""))], { cwd: root, stdout: "pipe", stderr: "pipe" });

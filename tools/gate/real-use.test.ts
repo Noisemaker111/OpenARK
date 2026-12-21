@@ -33,6 +33,26 @@ describe("land's real-use route", () => {
   });
 });
 
+// Ops relaying Jon, Dec 21: proof is offline during work; landing starts the in-game reload; Jon's game being closed
+// never blocks a land. These fail if land refuses a client commit for lack of a live swap again.
+describe("a client-payload commit lands with Jon's game closed, and a reload is queued", () => {
+  const land = read("tools/land.ts");
+  test("land does not fail on the hot-reload route: it says openark reload takes it after the push", () => {
+    const at = land.indexOf('route.kind === "hot-reload"');
+    expect(at).toBeGreaterThan(0);
+    const line = land.slice(at, land.indexOf("\n", at));
+    expect(line).not.toMatch(/fail\(/);
+    expect(line).toContain("openark reload");
+  });
+  test("after the push land starts openark reload (seeded from the pre-push origin/main on its first run)", () => {
+    const push = land.indexOf('"push", "-q", "origin", "main:main"');
+    const spawn = land.indexOf('join(root, "tools", "reload.ts")');
+    expect(push).toBeGreaterThan(0);
+    expect(spawn).toBeGreaterThan(push);
+    expect(land).toContain('["--since", originBefore]');
+  });
+});
+
 describe("land.ts", () => {
   const land = read("tools/land.ts");
   test("boots `accept run` only on the rig route", () => {

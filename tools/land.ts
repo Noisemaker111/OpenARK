@@ -39,7 +39,7 @@ import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./lan
 import { enqueue, gitIn, hotfixWhy, verdictFor, type Verdict, oldCommits, LAND_PUSH_MARKER, primaryCheckoutRoot, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
 import { readLoopRuns, runLine } from "./gate/budget.ts";
-import { clientKey, findProof, hotReloadAsk, proofFile, realUseRoute, type RealUseRoute } from "./gate/real-use.ts";
+import { clientKey, findProof, proofFile, realUseRoute, type RealUseRoute } from "./gate/real-use.ts";
 
 const root = primaryCheckoutRoot(resolve(import.meta.dir, ".."));
 const args = process.argv.slice(2);
@@ -358,10 +358,12 @@ async function gate(changed: string[], label = "gate"): Promise<RealUseRoute["ki
   }
   // One lane for all of them: they share the box's workspace and its build lock.
   if (linux.length && process.platform !== "win32") proofs.push(proof("linux", [bun, "tools/gate/linux.ts", ...linux.map((c) => c.name)]));
-  // Real use: hot-reloadable changes need `openark dev`'s live-swap record for this code; only what hot reload
-  // cannot carry (loader, installer, the rig itself) boots the rig's second ARK (tools/gate/real-use.ts).
+  // Real use: hot-reloadable changes go into Jon's game after the push, by `openark reload` (tools/reload.ts): workers
+  // prove offline, landing is the end-of-work event, and Jon's game being closed never blocks a land (the reload stages
+  // the build for his next launch and records live / deferred / used per commit). Only what hot reload cannot carry
+  // (loader, installer, the rig itself) boots the rig's second ARK before the push (tools/gate/real-use.ts).
   const route = realUseRoute(changed, acceptOpen, findProof(proofFile(root), clientKey(root)));
-  if (route.kind === "hot-reload") fail(hotReloadAsk(route.files));
+  if (route.kind === "hot-reload") say(`   real use: ${route.files.length} client file(s) (${route.files.slice(0, 3).join(", ")}${route.files.length > 3 ? ", ..." : ""}); openark reload puts them in Jon's game after the push`);
   if (route.kind === "proven") say(`   real use: hot reloaded into ${route.proof.target} at ${route.proof.at} (${route.proof.version}, ${route.proof.reason})`);
   if (route.kind === "none" && acceptOpen) say(`   real use: ${route.why}; the rig stays for app-release`);
   if (route.kind === "rig") {
@@ -452,6 +454,8 @@ else say("players get it at the next train (openark train status shows what wait
 // OPENARK_LAND_NO_RELOAD=1 is for tests that land into a scratch repo.
 if (!process.env.OPENARK_LAND_NO_RELOAD && !process.env.OPENARK_LAND_STATE_DIR) {
   const log = join(logDir, `reload-${run}.log`);
-  const pid = spawnDetached([bun, join(root, "tools", "reload.ts")], root, log);
+  // The first reload ever starts from what origin/main held before this push (later ones continue from its state file).
+  const first = existsSync(join(root, "target", "reload-state.json")) ? [] : ["--since", originBefore];
+  const pid = spawnDetached([bun, join(root, "tools", "reload.ts"), ...first], root, log);
   say(`in-game reload queued: openark reload (pid ${pid}, log ${log}); openark reload status <sha> shows live / used / errors`);
 }
