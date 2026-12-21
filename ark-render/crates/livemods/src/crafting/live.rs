@@ -1,6 +1,6 @@
 //! The game-thread half of crafting from both sides: wraps ARK's craft, open and close RPCs.
 use super::open::{OpenTable, source_for_own_craft};
-use super::{Direction, Move, Short, Stack, accepted, arrived, plan, shortfall, stack_matches};
+use super::{Direction, Move, Next, Queued, Short, Stack, accepted, arrived, plan, short_for_next, stack_matches};
 use crate::players;
 use crate::rpc::{self, RetryInstall, Wrapped};
 use ark_server_abi::inventory as inv;
@@ -152,21 +152,27 @@ struct Pending {
     stock: Vec<(usize, i32)>,
 }
 
-/// What crafts already queued in `target` will take of `class` (ARK's `GetCraftQueueResourceCost`).
-fn reserved(target: usize, class: usize) -> i32 {
-    let mut sum = 0i32;
-    for (id, qty, repair) in inv::craft_queue(target) {
-        let it = inv::find_item(target, id);
-        if repair || it == 0 || qty <= 0 {
-            continue;
-        }
-        for (i, (c, _)) in inv::recipe(it).into_iter().enumerate() {
-            if c == class {
-                sum = sum.saturating_add(inv::crafting_requirement(it, i).saturating_mul(qty));
-            }
-        }
-    }
-    sum
+/// `target`'s craft queue read for `class` (entries whose item is gone are skipped, as
+/// `GetCraftQueueResourceCost` skips them).
+fn queue_for(target: usize, class: usize) -> Vec<Queued> {
+    inv::craft_queue(target)
+        .into_iter()
+        .filter_map(|(id, quantity, repair)| {
+            let it = inv::find_item(target, id);
+            (it != 0).then(|| Queued {
+                id,
+                quantity,
+                repair,
+                item_crafts: inv::crafts_queued(it),
+                per_craft: inv::recipe(it)
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, (c, _))| *c == class)
+                    .map(|(i, _)| inv::crafting_requirement(it, i))
+                    .fold(0i32, i32::saturating_add),
+            })
+        })
+        .collect()
 }
 
 /// ARK's own transfer of `qty` of stack `id` for this craft direction (`back`: the reverse, for a refused craft).
@@ -193,14 +199,21 @@ fn prepare(pc: usize, target: usize, id: u64) -> Option<Pending> {
     if item == 0 {
         return None;
     }
+    let consume_on_start = reflect::get_bool(target, "bConsumeCraftingRepairingRequirementsOnStart").unwrap_or(false);
+    let auto_craft = reflect::get_bool(item, "bAutoCraftBlueprint").unwrap_or(false);
+    let crafts_queued = inv::crafts_queued(item);
     let shorts: Vec<Short> = inv::recipe(item)
         .into_iter()
         .enumerate()
         .filter(|(_, (c, _))| *c != 0)
         .map(|(i, (class, exact))| {
-            let need = inv::crafting_requirement(item, i);
-            let have = if need > 0 { inv::crafting_stock(target, class, exact) } else { 0 };
-            let count = if need > 0 { shortfall(need, have, reserved(target, class)) } else { 0 };
+            let per_craft = inv::crafting_requirement(item, i);
+            let count = if per_craft > 0 {
+                let next = Next { per_craft, crafts_queued, consume_on_start, auto_craft };
+                short_for_next(&next, inv::crafting_stock(target, class, exact), &queue_for(target, class))
+            } else {
+                0
+            };
             Short { class, exact, count }
         })
         .filter(|s| s.count > 0)

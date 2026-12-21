@@ -8,7 +8,8 @@
 //! The server half wraps `AShooterPlayerController::ServerCraftItem` (every craft request the
 //! client sends, "craft X" sends one per item). Before ARK's own checks run it works out what the
 //! crafting inventory is missing for one more craft (its stock minus what its queue already
-//! reserves) and moves exactly that from the other side with ARK's own transfers
+//! reserves, and at least what ARK's own check for every queued craft of that item lacks; see
+//! `short_for_next`) and moves exactly that from the other side with ARK's own transfers
 //! (`ServerTransferToRemoteInventory` into a station, `ServerTransferFromRemoteInventory` out of
 //! an open container), the same as dragging the resource over by hand. ARK then checks engrams,
 //! levels and resources and consumes them unchanged, for queued crafts too. A craft ARK still
@@ -80,13 +81,63 @@ pub struct Move {
     pub qty: i32,
 }
 
-/// What the station lacks for one more craft: `need` per craft, on top of what queued crafts
-/// already reserve, against the station's own stock. The station's resources always go first.
-pub fn shortfall(need: i32, station_have: i32, reserved: i32) -> i32 {
-    if need <= 0 {
+/// One entry of the crafting inventory's queue (`ItemCraftQueueEntries`), read for one resource
+/// class: the entry's `Quantity`, its item's `UPrimalItem::CraftQueue`, and how much of the class
+/// one craft of that item takes (its recipe lines of that class summed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Queued {
+    pub id: u64,
+    pub quantity: i32,
+    pub repair: bool,
+    pub item_crafts: i32,
+    pub per_craft: i32,
+}
+
+/// The craft being asked for, read for one resource class: the item's `CraftQueue`, the crafting
+/// inventory's `bConsumeCraftingRepairingRequirementsOnStart` and the item's `bAutoCraftBlueprint`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Next {
+    pub per_craft: i32,
+    pub crafts_queued: i32,
+    pub consume_on_start: bool,
+    pub auto_craft: bool,
+}
+
+/// What crafts already queued still take of one resource class, as
+/// `UPrimalInventoryComponent::GetCraftQueueResourceCost(class, nullptr)` counts it (the call the
+/// client's craft counts make): the head entry's item has one craft in progress, already paid, and
+/// its entry `Quantity` stays 1 while it heads the queue (`AddToCraftQueue` bumps only the item's
+/// `CraftQueue` then), so it reserves `CraftQueue - 1`; every later entry reserves its `Quantity`.
+/// Repairs are left out (stock prices them by durability).
+pub fn queue_cost(queue: &[Queued]) -> i32 {
+    queue
+        .iter()
+        .enumerate()
+        .filter(|(_, q)| !q.repair)
+        .map(|(i, q)| q.per_craft.saturating_mul(if i == 0 { q.item_crafts - 1 } else { q.quantity }).max(0))
+        .fold(0i32, i32::saturating_add)
+}
+
+/// How many crafts of `next` ARK's own check for one more pays for:
+/// `UPrimalInventoryComponent::ServerCraftItem` calls
+/// `UPrimalItem::MeetBlueprintCraftingRequirements(inv, 0, pc, false, false)`, which with no amount
+/// override asks for `CraftQueue + 1` crafts, or `max(CraftQueue, 1)` when the inventory consumes
+/// on start (the one in progress is paid) and the item is not an auto-craft blueprint.
+pub fn crafts_checked(next: &Next) -> i32 {
+    if next.consume_on_start && !next.auto_craft { next.crafts_queued.max(1) } else { next.crafts_queued.saturating_add(1) }
+}
+
+/// How much more of one resource class the crafting inventory (holding `have`) needs so ARK takes
+/// one more craft of `next`: enough for that craft on top of what `queue` still takes (at most one
+/// craft's worth), and never less than ARK's own check for it lacks.
+pub fn short_for_next(next: &Next, have: i32, queue: &[Queued]) -> i32 {
+    if next.per_craft <= 0 {
         return 0;
     }
-    need.saturating_add(reserved.max(0)).saturating_sub(station_have.max(0)).max(0).min(need)
+    let have = have.max(0);
+    let with_queue = queue_cost(queue).saturating_add(next.per_craft).saturating_sub(have).min(next.per_craft);
+    let ark_check = next.per_craft.saturating_mul(crafts_checked(next)).saturating_sub(have);
+    with_queue.max(ark_check).max(0)
 }
 
 /// A stack counts for a recipe resource when it is that class, or (unless the recipe asks for the
@@ -148,21 +199,47 @@ mod tests {
         Stack { id, chain: vec![class, RESOURCE], qty }
     }
 
+    fn first(per_craft: i32) -> Next {
+        Next { per_craft, crafts_queued: 0, consume_on_start: true, auto_craft: false }
+    }
+
+    /// `n` crafts of another item queued behind one in progress, `per_craft` each.
+    fn queued_behind(n: i32, per_craft: i32) -> Vec<Queued> {
+        vec![Queued { id: 2, quantity: 1, repair: false, item_crafts: n + 1, per_craft }]
+    }
+
+    fn shortfall(need: i32, have: i32, queue: &[Queued]) -> i32 {
+        short_for_next(&first(need), have, queue)
+    }
+
     #[test]
     fn station_stock_goes_first() {
-        assert_eq!(shortfall(10, 25, 0), 0);
-        assert_eq!(shortfall(10, 4, 0), 6);
-        assert_eq!(shortfall(10, 0, 0), 10);
+        assert_eq!(shortfall(10, 25, &[]), 0);
+        assert_eq!(shortfall(10, 4, &[]), 6);
+        assert_eq!(shortfall(10, 0, &[]), 10);
     }
 
     #[test]
     fn queued_crafts_keep_their_share_of_the_station() {
-        // 20 fiber in the station, 2 crafts of 10 already queued: the next craft needs all 10 from the player.
-        assert_eq!(shortfall(10, 20, 20), 10);
-        assert_eq!(shortfall(10, 25, 20), 5);
+        // 20 fiber in the station, 2 crafts of 10 waiting: the next craft needs all 10 from the player.
+        assert_eq!(shortfall(10, 20, &queued_behind(2, 10)), 10);
+        assert_eq!(shortfall(10, 25, &queued_behind(2, 10)), 5);
         // Never more than one craft's worth, whatever the queue.
-        assert_eq!(shortfall(10, 0, 500), 10);
-        assert_eq!(shortfall(0, 0, 10), 0);
+        assert_eq!(shortfall(10, 0, &queued_behind(50, 10)), 10);
+        assert_eq!(shortfall(0, 0, &queued_behind(1, 10)), 0);
+        // The craft in progress is paid; repairs are not counted.
+        assert_eq!(queue_cost(&queued_behind(0, 10)), 0);
+        assert_eq!(queue_cost(&[Queued { id: 3, quantity: 4, repair: true, item_crafts: 4, per_craft: 10 }]), 0);
+    }
+
+    #[test]
+    fn ark_checks_every_queued_craft_of_the_item() {
+        let next = |q, consume_on_start, auto_craft| Next { per_craft: 1, crafts_queued: q, consume_on_start, auto_craft };
+        assert_eq!(crafts_checked(&next(0, false, false)), 1);
+        assert_eq!(crafts_checked(&next(2, false, false)), 3);
+        assert_eq!(crafts_checked(&next(0, true, false)), 1);
+        assert_eq!(crafts_checked(&next(2, true, false)), 2, "the craft in progress is paid");
+        assert_eq!(crafts_checked(&next(2, true, true)), 3);
     }
 
     #[test]
@@ -225,14 +302,112 @@ mod tests {
     #[test]
     fn own_inventory_craft_takes_the_recipe_from_the_open_box() {
         // A two-line recipe (1 stone, 10 fiber). The player holds 0; the open box holds 100 stone + 50 fiber.
-        let shorts = [Short { class: STONE, exact: false, count: shortfall(1, 0, 0) }, Short { class: FIBER, exact: false, count: shortfall(10, 0, 0) }];
+        let shorts = [Short { class: STONE, exact: false, count: shortfall(1, 0, &[]) }, Short { class: FIBER, exact: false, count: shortfall(10, 0, &[]) }];
         let box_stacks = [stack(7, STONE, 100), stack(8, FIBER, 50)];
         let moves = plan(&shorts, &box_stacks).unwrap();
         assert_eq!(moves, vec![Move { id: 7, class: STONE, qty: 1 }, Move { id: 8, class: FIBER, qty: 10 }]);
         // Player already holds 4 fiber: only 6 come from the box.
-        assert_eq!(shortfall(10, 4, 0), 6);
+        assert_eq!(shortfall(10, 4, &[]), 6);
         // A box without enough moves nothing at all.
         assert_eq!(plan(&shorts, &[stack(7, STONE, 100), stack(8, FIBER, 9)]), None);
+    }
+
+    /// ARK's server side of one crafting inventory for one recipe line, as the stock code runs it:
+    /// `UPrimalInventoryComponent::ServerCraftItem` checks
+    /// `MeetBlueprintCraftingRequirements(inv, 0, pc, false, false)` (stock: have >= per_craft x
+    /// (CraftQueue + 1), or x max(CraftQueue, 1) when the inventory consumes on start), then
+    /// `AddToCraftQueue` bumps only the item's `CraftQueue` while it heads the queue (the head
+    /// entry's `Quantity` stays 1) and `Quantity` on any later entry; a new entry starts crafting
+    /// at once (`TickCraftQueue`), consuming one craft's resources when the inventory consumes on start.
+    struct Ark {
+        have: i32,
+        consume_on_start: bool,
+        queue: Vec<(u64, i32)>,
+        crafts: Vec<(u64, i32)>,
+        per_craft: Vec<(u64, i32)>,
+    }
+
+    impl Ark {
+        fn crafts(&self, id: u64) -> i32 {
+            self.crafts.iter().find(|c| c.0 == id).map_or(0, |c| c.1)
+        }
+        fn per_craft(&self, id: u64) -> i32 {
+            self.per_craft.iter().find(|c| c.0 == id).map_or(0, |c| c.1)
+        }
+        fn next(&self, id: u64) -> Next {
+            Next { per_craft: self.per_craft(id), crafts_queued: self.crafts(id), consume_on_start: self.consume_on_start, auto_craft: false }
+        }
+        fn queued(&self) -> Vec<Queued> {
+            self.queue
+                .iter()
+                .map(|&(id, quantity)| Queued { id, quantity, repair: false, item_crafts: self.crafts(id), per_craft: self.per_craft(id) })
+                .collect()
+        }
+        /// One `ServerCraftItem` for `id`: whether ARK took it.
+        fn craft(&mut self, id: u64) -> bool {
+            let q = self.crafts(id);
+            let crafts = if self.consume_on_start { q.max(1) } else { q + 1 };
+            if self.have < self.per_craft(id) * crafts {
+                return false;
+            }
+            match self.queue.iter().position(|e| e.0 == id) {
+                Some(0) => {}
+                Some(i) => self.queue[i].1 += 1,
+                None => {
+                    let starts = self.queue.is_empty();
+                    self.queue.push((id, 1));
+                    if starts && self.consume_on_start {
+                        self.have -= self.per_craft(id);
+                    }
+                }
+            }
+            match self.crafts.iter_mut().find(|c| c.0 == id) {
+                Some(c) => c.1 += 1,
+                None => self.crafts.push((id, 1)),
+            }
+            true
+        }
+    }
+
+    /// Jon, Dec 20: "craft X" with the resources in an open box only made two. Every craft request
+    /// moves what ARK's check for it lacks, so five in a row all queue.
+    #[test]
+    fn five_crafts_in_a_row_all_queue() {
+        const ARROW: u64 = 7;
+        for consume_on_start in [false, true] {
+            let mut ark = Ark { have: 0, consume_on_start, queue: vec![], crafts: vec![], per_craft: vec![(ARROW, 1)] };
+            let mut moved = 0;
+            for n in 1..=5 {
+                let short = short_for_next(&ark.next(ARROW), ark.have, &ark.queued());
+                ark.have += short;
+                moved += short;
+                assert!(ark.craft(ARROW), "craft {n} refused (consume_on_start {consume_on_start}, moved {short})");
+            }
+            assert_eq!(ark.crafts(ARROW), 5);
+            assert!(moved <= 5, "never more than the five crafts' worth (moved {moved})");
+        }
+    }
+
+    /// Crafts of another item already queued keep their share; the head entry's reservation is its
+    /// item's `CraftQueue` less the craft in progress (`GetCraftQueueResourceCost`).
+    #[test]
+    fn other_queued_items_keep_their_share() {
+        const CEILING: u64 = 1;
+        const WALL: u64 = 2;
+        let mut ark = Ark { have: 0, consume_on_start: true, queue: vec![], crafts: vec![], per_craft: vec![(CEILING, 60), (WALL, 35)] };
+        for _ in 0..3 {
+            let short = short_for_next(&ark.next(CEILING), ark.have, &ark.queued());
+            ark.have += short;
+            assert!(ark.craft(CEILING));
+        }
+        // Ceiling 1 is crafting (consumed); ceilings 2 and 3 still need their 120 stone.
+        assert_eq!(ark.have, 120);
+        for n in 1..=3 {
+            let short = short_for_next(&ark.next(WALL), ark.have, &ark.queued());
+            ark.have += short;
+            assert!(ark.craft(WALL), "wall {n}");
+            assert_eq!(ark.have, 120 + 35 * n, "wall {n} brings its own stone, the ceilings keep theirs");
+        }
     }
 
     #[test]

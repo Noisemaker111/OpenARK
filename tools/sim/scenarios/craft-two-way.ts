@@ -9,6 +9,8 @@
 //      loses exactly the recipe, the smithy makes the pick.
 //   5. own inventory + open tamed Argentavis: the Stone Pick recipe comes out of the dino.
 //   6. own inventory + open smithy: the Stone Pick recipe comes out of the smithy.
+//   7. "craft X": five Stone Pick requests back to back from a fresh open box -> five picks.
+//   8. the same at a fresh smithy, resources only in the player -> five Metal Picks.
 // Every call is ARK's own RPC on a spawned, possessed player controller (the client's path):
 // ServerRequestActorItems (open), ServerActorCloseRemoteInventory (close), ServerCraftItem (craft).
 import type { SimClient, SimScenarioContext, SimScenarioResult } from "../rpc.ts";
@@ -212,9 +214,47 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
   console.error(`[craft-two-way] own_craft_from_open_smithy: ${JSON.stringify(r6)}`);
   const ok6 = ownOk(r6);
 
+  // 7. "Craft X": five Stone Pick requests back to back (the client sends one ServerCraftItem per
+  // craft) with only the open box holding resources -> all five picks, the box pays five recipes.
+  // Before Dec 20 the third request moved nothing (the head queue entry's Quantity stays 1).
+  const r7 = await ctx.step("own_craft_five_in_a_row_from_open_box", async () => {
+    const fresh = await spawnStore(BOX, 300);
+    const per: Counts = Object.fromEntries(Object.entries(r1.box).map(([k, v]) => [k, -v]));
+    for (const [k, v] of Object.entries(per)) await c.giveItem(fresh.actor, `${RES}/${k.replace(/_C$/, "")}.${k}`, { quantity: v * 5 });
+    const bp = await c.giveItem(pawn.actor, STONE_PICK, { blueprint: true, quantity: 1 });
+    const picksBefore = (await counts(c, mine))[pick] ?? 0;
+    const boxBefore = await counts(c, fresh.inv);
+    const meBefore = await counts(c, mine);
+    await c.callUFunc(pc.actor, "ServerRequestActorItems", [fresh.inv, true, false]);
+    for (let i = 0; i < 5; i++) await craft(mine, bp.item_id);
+    const waitedS = await stepUntil(c, async () => ((await counts(c, mine))[pick] ?? 0) >= picksBefore + 5, 120);
+    await c.callUFunc(pc.actor, "ServerActorCloseRemoteInventory", [fresh.inv]);
+    const player = delta(meBefore, await counts(c, mine));
+    return { per, box: delta(boxBefore, await counts(c, fresh.inv)), player, picks: player[pick] ?? 0, waitedS };
+  });
+  console.error(`[craft-two-way] own_craft_five_in_a_row_from_open_box: ${JSON.stringify(r7)}`);
+  const ok7 = r7.picks === 5 && Object.entries(r7.per).every(([k, v]) => (r7.box[k] ?? 0) + (r7.player[k] ?? 0) === -5 * v);
+
+  // 8. The same at a station: five Metal Pick requests in a fresh smithy, resources only in the
+  // player -> five picks, the player pays five recipes.
+  const r8 = await ctx.step("smithy_five_in_a_row_from_player", async () => {
+    const smithy = await spawnStore(SMITHY, -700);
+    const per: Counts = Object.fromEntries(Object.entries(r4.player).map(([k, v]) => [k, -v]));
+    for (const [k, v] of Object.entries(per)) await c.giveItem(pawn.actor, `${RES}/${k.replace(/_C$/, "")}.${k}`, { quantity: v * 5 });
+    const bp = await c.giveItem(smithy.actor, METAL_PICK, { blueprint: true, quantity: 1 });
+    const meBefore = await counts(c, mine);
+    await c.callUFunc(pc.actor, "ServerRequestActorItems", [smithy.inv, true, false]);
+    for (let i = 0; i < 5; i++) await craft(smithy.inv, bp.item_id);
+    const waitedS = await stepUntil(c, async () => ((await counts(c, smithy.inv))[mpick] ?? 0) >= 5, 300);
+    await c.callUFunc(pc.actor, "ServerActorCloseRemoteInventory", [smithy.inv]);
+    return { per, player: delta(meBefore, await counts(c, mine)), picks: (await counts(c, smithy.inv))[mpick] ?? 0, waitedS };
+  });
+  console.error(`[craft-two-way] smithy_five_in_a_row_from_player: ${JSON.stringify(r8)}`);
+  const ok8 = r8.picks === 5 && Object.entries(r8.per).every(([k, v]) => (r8.player[k] ?? 0) === -5 * v);
+
   return {
-    name: "craft-two-way (own inventory <- open box / Argentavis / smithy; smithy <- player; refused and closed move nothing)",
-    pass: ok1 && ok2 && ok3 && ok4 && ok5 && ok6,
+    name: "craft-two-way (own inventory <- open box / Argentavis / smithy, five in a row; smithy <- player; refused and closed move nothing)",
+    pass: ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8,
     metrics: {
       ownCraftFromOpenBox: { pass: ok1, ...r1 },
       refusedOwnCraft: { pass: ok2, ...r2 },
@@ -222,6 +262,8 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
       smithyCraftFromPlayer: { pass: ok4, ...r4 },
       ownCraftFromOpenArgentavis: { pass: ok5, ...r5 },
       ownCraftFromOpenSmithy: { pass: ok6, ...r6 },
+      ownCraftFiveInARow: { pass: ok7, ...r7 },
+      smithyFiveInARow: { pass: ok8, ...r8 },
     },
     notes: [same(r1.box, {}) ? "box unchanged in case 1: pull did not run" : "box paid the recipe in case 1"],
   };
