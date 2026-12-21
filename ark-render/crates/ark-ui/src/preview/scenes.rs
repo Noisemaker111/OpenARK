@@ -26,7 +26,30 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "wheel-commands", about: "middle-mouse COMMANDS wheel (dino orders right, player left), Follow Me hovered", w: 1920.0, h: 1080.0, build: wheel_commands },
     Scene { name: "wheel-tame", about: "a tame's stock commands wheel (E on a Rex), Ride hovered", w: 1920.0, h: 1080.0, build: wheel_tame },
     Scene { name: "widgets", about: "ARK-native building blocks for mod menus: panel, header, buttons, stat rows, tooltip", w: 1280.0, h: 720.0, build: widgets },
+    Scene { name: "tame-card", about: "card beside a pinged wild dino: fresh, half knocked out and hurt, Ascendant crossbow on the hotbar (2x size)", w: 1100.0, h: 420.0, build: tame_card },
 ];
+
+/// As `pings::draw_creature_taming_card` (payload) builds it: a Tapejara with 3850 torpor to fill,
+/// mass 175 / drag weight 160 (net, both bear traps; too heavy for a bola).
+fn tame_card(list: &mut DrawList) {
+    use crate::tame_card::{Capture, Card, HotbarWeapon, Row, TranqWeapon, draw, size, tranq_shots};
+    let asc_xbow = HotbarWeapon { weapon: TranqWeapon::Crossbow, damage_mult: 2.985, quality: 5 };
+    let states: [(f32, f32, &[HotbarWeapon]); 3] = [(0.0, 1.0, &[]), (2100.0, 0.45, &[]), (2100.0, 0.45, &[asc_xbow])];
+    for (i, (torpor, health, hotbar)) in states.into_iter().enumerate() {
+        let card = Card {
+            title: "Tapejara  Lv 125".into(),
+            sex: Some(("F", Color::hex(0xFF8FC7, 0.98))),
+            chip: "PASSIVE",
+            accent: Color::hex(0xF2B84B, 1.0),
+            dist: "23 m".into(),
+            row: Some(Row::Tranq { shots: tranq_shots(torpor, 3850.0, hotbar), captures: vec![Capture::Net, Capture::BearTrap, Capture::LargeBearTrap] }),
+            health: Some(health),
+            torpor: Some(torpor / 3850.0),
+        };
+        let (w, h) = size(list, &card, 2.0);
+        draw(list, &card, 40.0, 30.0 + i as f32 * 130.0, w, h, 1.0, 2.0);
+    }
+}
 
 fn wheel_slice(label: &str, icon: ArkUiTex) -> SliceView {
     SliceView { label: label.into(), sub: String::new(), icon: tex_ref(icon), marked: false, disabled: false }

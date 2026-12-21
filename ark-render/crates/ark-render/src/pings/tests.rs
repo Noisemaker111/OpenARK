@@ -166,6 +166,9 @@
                 cur_torpor: 0.0,
                 max_torpor: 0.0,
                 tameable: true,
+                cur_health: 0.0,
+                max_health: 0.0,
+                capture: None,
             })
         );
 
@@ -452,13 +455,16 @@
                 cur_torpor: 315.0,
                 max_torpor: 14_560.0,
                 tameable: true,
+                cur_health: 0.0,
+                max_health: 0.0,
+                capture: None,
             }),
             bounds: CreatureBounds { radius_uu: 180.0, half_height_uu: 220.0 },
         };
         let mut list = DrawList::new(1920.0, 1080.0);
         let cfg = crate::map::settings::PingSettings::default();
         let bracket = project_creature_bracket(rp.active.ping.pos, rp.bounds, &vp, 1920.0, 1080.0).unwrap();
-        let drawn = draw_render_pings_to_list(&mut list, &[rp], &vp, Some([0.0, 0.0, 0.0]), &cfg);
+        let drawn = draw_render_pings_to_list(&mut list, &[rp], &vp, Some([0.0, 0.0, 0.0]), &cfg, &[]);
         assert_eq!(drawn.len(), 1);
         let line_count = list.cmds.iter().filter(|c| matches!(c, DrawCmd::Line { .. })).count();
         assert_eq!(line_count, 16, "4 corner brackets = 8 shadow lines + 8 crisp accent lines");
@@ -470,10 +476,14 @@
             list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "F")),
             "female sex badge must be drawn"
         );
-        assert!(
-            list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("Bow 159") && text.contains("Xbow 91") && text.contains("Dart 65"))),
-            "live remaining tranq shots must be drawn in taming card"
-        );
+        // Live remaining tranq shots (14245 torpor left): 159 bow, 91 crossbow, 65 longneck, each
+        // after its weapon's icon.
+        for n in ["159", "91", "65"] {
+            assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == n)), "shot count {n} drawn");
+        }
+        for icon in [ArkUiTex::ItemBow, ArkUiTex::ItemCrossbow, ArkUiTex::ItemLongneck] {
+            assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { tex, .. } if tex.ark_tex() == Some(icon))), "{icon:?} drawn");
+        }
         for cmd in &list.cmds {
             if let DrawCmd::Rect { x, y, w, h, .. } = cmd {
                 let outside_right = *x >= bracket.cx + bracket.half_w;
@@ -490,25 +500,7 @@
     }
 
     #[test]
-    fn tranq_shots_math_live_countdown_and_wire_gender_tameable_roundtrip() {
-        // Exact Dododex / 100% weapon torpor math: Bow=90, Xbow=157.5, Dart=221.
-        // Full 1800 torpor: 1800/90=20, 1800/157.5=11.428->12, 1800/221=8.144->9.
-        assert_eq!(compute_tranq_shots(0.0, 1800.0), TranqShots { bow: 20, xbow: 12, dart: 9 });
-
-        // Partially tranqed live countdown (1000 / 1800 -> 800 remaining):
-        // 800/90=8.88->9, 800/157.5=5.079->6, 800/221=3.619->4.
-        assert_eq!(compute_tranq_shots(1000.0, 1800.0), TranqShots { bow: 9, xbow: 6, dart: 4 });
-
-        // Tiny sliver remaining (0.5 torpor) -> always at least 1 shot.
-        assert_eq!(compute_tranq_shots(1799.5, 1800.0), TranqShots { bow: 1, xbow: 1, dart: 1 });
-
-        // Zero or negative remaining (already at max torpor or invalid inputs) -> 0 shots.
-        assert_eq!(compute_tranq_shots(1800.0, 1800.0), TranqShots { bow: 0, xbow: 0, dart: 0 });
-        assert_eq!(compute_tranq_shots(2200.0, 1800.0), TranqShots { bow: 0, xbow: 0, dart: 0 });
-        assert_eq!(compute_tranq_shots(0.0, 0.0), TranqShots { bow: 0, xbow: 0, dart: 0 });
-        assert_eq!(compute_tranq_shots(f32::NAN, 1800.0), TranqShots { bow: 20, xbow: 12, dart: 9 });
-        assert_eq!(compute_tranq_shots(0.0, f32::NAN), TranqShots { bow: 0, xbow: 0, dart: 0 });
-
+    fn wire_gender_tameable_roundtrip() {
         // Gender classification respects bUsesGender (genderless Wyvern/Reaper -> DinoSex::None).
         assert_eq!(classify_dino_sex(false, true), DinoSex::None);
         assert_eq!(classify_dino_sex(false, false), DinoSex::None);

@@ -103,6 +103,7 @@ pub const GAME_VIRTUALS: &[(&str, &str)] = &[
     ("ACharacter", "UnCrouch"),
     ("UPrimalItem", "LocalUseItemOntoItem"),
     ("UPrimalItem", "LocalUse"),
+    ("UPrimalItem", "GetItemStatModifier"),
     ("AShooterWeapon", "StartReload"),
     ("AActor", "GetMultiUseEntries"),
     ("APlayerController", "GetAimedUseActor"),
@@ -205,6 +206,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("UCapsuleComponent", "CapsuleRadius"),
     ("UCapsuleComponent", "CapsuleHalfHeight"),
     ("UCharacterMovementComponent", "MovementMode"),
+    ("UCharacterMovementComponent", "Mass"),
 
     // --- Controllers, PlayerState & Tribe ---
     ("AController", "Pawn"),
@@ -277,6 +279,10 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("APrimalCharacter", "LastRunningTime"),
     ("APrimalCharacter", "MountedDino"),
     ("APrimalCharacter", "CarryingDino"),
+    ("APrimalCharacter", "DragWeight"),
+    ("APrimalCharacter", "bPreventAllBuffs"),
+    ("APrimalCharacter", "bIgnoreAllImmobilizationTraps"),
+    ("APrimalCharacter", "bPreventImmobilization"),
     ("AShooterCharacter", "PlayerName"),
     ("AShooterCharacter", "bIsRiding"),
     ("AShooterCharacter", "bIsFemale"),
