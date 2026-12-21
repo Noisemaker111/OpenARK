@@ -339,14 +339,28 @@ pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
     } else {
         "ark-render-diag.jsonl"
     };
-    if let Ok(_g) = DIAG_LOCK.try_lock() {
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(crate::exe_dir().join(name))
-        {
-            let _ = f.write_all(line.as_bytes());
-        }
+    append_line(&crate::exe_dir().join(name), &line);
+}
+
+thread_local! {
+    static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Appends one whole line. Every line lands: a write on another thread is waited for (one small
+/// append), never skipped. A `try_lock` here dropped the join's `arkjoin_ipc`/`join` lines
+/// whenever the join-stage thread was mid-write (2 of 4 off-PC joins, 2026-12-21), and the
+/// client watchdog then sat in `menu` until its 60 s budget with the player already loading in.
+/// A write re-entered on the same thread (the vectored exception handler firing inside one)
+/// goes without the lock instead of deadlocking on it.
+fn append_line(path: &std::path::Path, line: &str) {
+    let reentry = WRITING.with(|w| w.replace(true));
+    let guard = (!reentry).then(|| DIAG_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = f.write_all(line.as_bytes());
+    }
+    drop(guard);
+    if !reentry {
+        WRITING.with(|w| w.set(false));
     }
 }
 
@@ -856,6 +870,30 @@ pub fn install() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_line_lands_when_threads_write_at_once() {
+        let path = std::env::temp_dir().join(format!("diag-append-{}.jsonl", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let writers: Vec<_> = (0..8)
+            .map(|t| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for i in 0..300 {
+                        append_line(&path, &format!("{{\"t\":{t},\"i\":{i},\"pad\":\"{}\"}}\n", "x".repeat(200)));
+                    }
+                })
+            })
+            .collect();
+        for w in writers {
+            w.join().unwrap();
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 8 * 300, "lines were dropped");
+        assert!(lines.iter().all(|l| l.starts_with("{\"t\":") && l.ends_with("\"}")), "lines were torn");
+    }
 
     #[test]
     fn bench_keeps_rare_leaves_only_on_request() {
