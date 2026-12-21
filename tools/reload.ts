@@ -32,11 +32,11 @@
 //   watch    a background `reload watch` follows ark-render.log and the server logs. A commit names what real use looks
 //            like with a trailer `In-game: client: <regex>` or `In-game: server: <regex>`; the first matching line is its
 //            `used` event. Errors (panics, failed hooks, rollbacks, crash files) after a reload are `error` events.
-import { spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, type FSWatcher, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { HOT_CLIENT, primaryCheckoutRoot } from "./gate/real-use.ts";
 import { type Ensure, clientCompileKey, ensure as ensureClientCompile, readProof } from "./gate/windows-client.ts";
+import { spawnPersistent } from "../ark-render/tools/lib/ssh.ts";
 import { pidAlive, readLock, releaseLock, takeLock } from "./lock.ts";
 
 // ---------- pure helpers (tools/reload.test.ts) ----------
@@ -453,17 +453,6 @@ function lastLandMs(): number | null {
 }
 
 /** Starts `cmd` in the background with its output in `log`; it outlives this process. */
-function spawnDetached(cmd: string[], cwd: string, log: string): number | undefined {
-  mkdirSync(dirname(log), { recursive: true });
-  const fd = openSync(log, "a");
-  try {
-    const p = spawn(cmd[0]!, cmd.slice(1), { cwd, detached: true, stdio: ["ignore", fd, fd], windowsHide: true });
-    p.unref();
-    return p.pid;
-  } finally {
-    closeSync(fd);
-  }
-}
 
 /**
  * Resolves on the first change to any of `paths` (fs.watch) or at `ms`, whichever comes first. The deadline is itself
@@ -585,8 +574,13 @@ function writeNotice(win64: string, n: Notice) {
 function ensureWatcher() {
   const held = readLock(files.watchLock);
   if (held && pidAlive(held.pid)) return `watcher already running (pid ${held.pid})`;
-  const pid = spawnDetached([bun, join(root, "tools", "reload.ts"), "watch"], root, join(files.logs, "watch.log"));
-  return `watcher started (pid ${pid}, log ${join(files.logs, "watch.log")})`;
+  // Outside the caller's job object: a plain detached child died with the agent shell that ran the reload (Dec 21: the
+  // watcher started after Jon's first reload was gone at once, with an empty log). It writes its own log (--log),
+  // since the persistent start cannot redirect output.
+  const log = join(files.logs, "watch.log");
+  mkdirSync(files.logs, { recursive: true });
+  spawnPersistent(bun, [join(root, "tools", "reload.ts"), "watch", "--log", log], root);
+  return `watcher started (log ${log})`;
 }
 
 async function reloadOnce(opts: { since?: string; quietS: number; dryRun: boolean; at?: string }): Promise<boolean> {
@@ -891,7 +885,15 @@ async function main() {
   }
   if (args[0] === "status") return status(args.slice(1).filter((a) => !a.startsWith("--")), json);
   if (args[0] === "audit") process.exit(audit(json));
-  if (args[0] === "watch") return watchUse();
+  if (args[0] === "watch") {
+    const log = opt("--log");
+    if (log) {
+      const to = (...a: unknown[]) => appendFileSync(log, `${a.map(String).join(" ")}\n`);
+      console.log = to;
+      console.error = to;
+    }
+    return watchUse();
+  }
   if (args.includes("--plan")) return plan(opt("--since"));
 
   const dryRun = args.includes("--dry-run");
