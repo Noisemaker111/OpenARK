@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SshResult } from "../lib/ssh.ts";
-import { clientRun, clientRunsTable, collectWinclientSyncFiles, syncWinclient } from "./stage.ts";
+import { budgetEnv, clientRun, clientRunsTable, collectWinclientSyncFiles, syncWinclient } from "./stage.ts";
 
 describe("vps/stage syncWinclient import-graph walking", () => {
   test("collectWinclientSyncFiles includes winclient.ts, goldberg.ts, and winclient-payload.ts with entry last", () => {
@@ -87,5 +87,12 @@ describe("client --repeat", () => {
     const r = clientRun("[    5s] [menu] join_stage: Loading\nFAILED: phase 'menu' timed out after 60 s (budget 60 s)\n", 1, 70);
     expect(r).toMatchObject({ ok: false, joinS: null, worldS: null, verdict: "phase 'menu' timed out after 60 s (budget 60 s)" });
     expect(clientRunsTable([r])).toContain("0/1 runs passed");
+  });
+});
+
+describe("vps client phase budgets", () => {
+  test("WINCLIENT_*_BUDGET_S from this side's env reach the remote run; anything else or a non-number does not", () => {
+    expect(budgetEnv({ WINCLIENT_BOOT_BUDGET_S: "900", WINCLIENT_MENU_BUDGET_S: "300", WINCLIENT_ROOT: "/x", WINCLIENT_JOIN_BUDGET_S: "1; rm -rf /", PATH: "p" })).toBe("WINCLIENT_BOOT_BUDGET_S=900 WINCLIENT_MENU_BUDGET_S=300 ");
+    expect(budgetEnv({})).toBe("");
   });
 });

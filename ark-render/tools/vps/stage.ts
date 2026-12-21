@@ -452,6 +452,9 @@ export async function cmdClient(args: string[]) {
   // waits on livemods_mounted (a mod added while a player is on).
   const liveAdd = opt("--live-add");
   if (liveAdd) payloadEnv += `WINCLIENT_LIVE_ADD=${shQuote(liveAdd)} `;
+  // The watchdog's phase budgets (WINCLIENT_BOOT_BUDGET_S, ..._MENU_, ..._JOIN_, ..._LOAD_, ..._SILENCE_, ..._RUN_)
+  // follow this side's env: a cold Wine client on a busy host takes minutes to reach the menu, not the default 60 s.
+  payloadEnv += budgetEnv(process.env);
   const runCmd = payloadEnv + ["bun", WINCLIENT_TS, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" ");
   // --repeat <n>: n runs back to back on the same held testmap, then one line per run (did it
   // pass, seconds to the join and into the world) so a flaky step shows as a count, not a hunch.
@@ -480,6 +483,15 @@ export async function cmdClient(args: string[]) {
     console.log(`[client] results copied to ${relative(REPO, local)}`);
   }
   process.exit(run.status ?? 1);
+}
+
+/** `WINCLIENT_<PHASE>_BUDGET_S=<n> ` for each budget set in `env` (whole seconds only), for the remote run's command line. */
+export function budgetEnv(env: Record<string, string | undefined>): string {
+  return Object.entries(env)
+    .filter(([k, v]) => /^WINCLIENT_(BOOT|MENU|JOIN|LOAD|SILENCE|RUN)_BUDGET_S$/.test(k) && /^\d+$/.test(v ?? ""))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}=${v} `)
+    .join("");
 }
 
 export interface ClientRun {
