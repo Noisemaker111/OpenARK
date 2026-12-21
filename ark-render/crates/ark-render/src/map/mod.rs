@@ -1182,11 +1182,27 @@ fn format_action_toast(verb: &str, arg: &str) -> (String, bool) {
         ("bedwake_res", true) => format!("Bed failed: {}", if detail.is_empty() { status } else { detail }),
         ("maptp_res", false) => "Teleported".into(),
         ("maptp_res", true) => format!("Teleport failed: {}", if detail.is_empty() { status } else { detail }),
+        ("tamesummon_res", false) => format!("{} teleported to you", if detail.is_empty() { "Tame" } else { detail }),
+        ("tamesummon_res", true) => format!("Can't bring that tame: {}", summon_error_text(if detail.is_empty() { status } else { detail })),
         ("suicide_res", false) => "Respawning...".into(),
         ("suicide_res", true) => format!("Suicide failed: {}", if detail.is_empty() { status } else { detail }),
         _ => trimmed.to_string(),
     };
     (msg, is_err)
+}
+
+/// Plain words for `tamesummon_res err|<code>` (codes from livemods `map_social::tames::SummonError`).
+fn summon_error_text(code: &str) -> &str {
+    match code {
+        "cooldown" => "wait a moment",
+        "sender_dead" => "you're dead",
+        "not_found" => "it's gone (dead, cryo'd or on another map)",
+        "not_yours" => "it isn't your tribe's",
+        "ridden" => "someone is riding it",
+        "carried" => "it's carrying or being carried",
+        "no_room" => "no open ground within 100 m of you",
+        other => other,
+    }
 }
 
 fn log_friends_roster_if_changed(rt: &mut MapRuntime) {
@@ -1363,7 +1379,7 @@ pub fn on_message(verb: &str, arg: &str) {
             let t = arg.trim();
             rt.legacy_admin = t == "1" || t.eq_ignore_ascii_case("true");
         }
-        "bedwake_res" | "suicide_res" | "maptp_res" => {
+        "bedwake_res" | "suicide_res" | "maptp_res" | "tamesummon_res" => {
             let (msg, is_err) = format_action_toast(verb, arg);
             rt.ui.show_toast(msg, is_err);
         }
@@ -2109,6 +2125,16 @@ mod tests {
         assert_eq!(mk.poll(3500, true), MapKeyAction::None); // stays open while held
         assert_eq!(mk.poll(3800, false), MapKeyAction::CloseGlance);
         assert_eq!(mk.poll(3850, false), MapKeyAction::None);
+    }
+
+    #[test]
+    fn tame_summon_replies_read_as_plain_toasts() {
+        assert_eq!(format_action_toast("tamesummon_res", "ok|Blue"), ("Blue teleported to you".to_string(), false));
+        assert_eq!(
+            format_action_toast("tamesummon_res", "err|no_room"),
+            ("Can't bring that tame: no open ground within 100 m of you".to_string(), true)
+        );
+        assert_eq!(format_action_toast("tamesummon_res", "err|ridden"), ("Can't bring that tame: someone is riding it".to_string(), true));
     }
 
     #[test]

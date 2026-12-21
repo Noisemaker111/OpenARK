@@ -808,6 +808,70 @@
     }
 
     #[test]
+    fn right_click_on_tame_pin_offers_teleport_to_me_and_sends_tamesummon() {
+        use crate::hud::draw_cmd::DrawCmd;
+        use crate::map::tames::MapTame;
+        use std::sync::Arc;
+        let mut ui = MapUiState::default();
+        ui.full_open = true;
+        ui.interactive = true;
+        let mut cfg = MapSettings::default();
+        let snap = WorldHudSnapshot { steam_id: 76561198000000001, tribe_id: 50001, ..Default::default() };
+        let atlas = builtin_fallback_atlas("TheIsland");
+        let extras = MapDrawExtras::default();
+        let mut wps = Vec::new();
+        let mut strokes = Vec::new();
+        let (wx, wy) = snap.gps.uv_to_world(0.5, 0.5);
+        let tames = vec![MapTame {
+            id: (7u64 << 32) | 9,
+            species_path: Arc::from(""),
+            species_name: Arc::from("Raptor"),
+            level: 150,
+            flags: 1,
+            world: [wx, wy, 0.0],
+            name: "Blue".into(),
+        }];
+
+        // Hover the pin so the frame records it, then right-click it.
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &tames, &extras, &|_| false);
+        let pin = uv_to_fullmap_screen(0.5, 0.5, ui.last_viewport);
+        ui.handle_event_with_settings(UiEvent::MouseMove { x: pin[0], y: pin[1] }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &tames, &extras, &|_| false);
+        ui.handle_event_with_settings(UiEvent::RightDown { x: pin[0] + 3.0, y: pin[1] - 2.0 }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        assert!(ui.tame_menu.open, "right-click on a tame pin opens the tame menu");
+        assert!(!ui.map_menu.open && wps.is_empty(), "and neither drops a waypoint nor opens the map menu");
+
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &tames, &extras, &|_| false);
+        assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Teleport to me")));
+        assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Blue - Lvl 150 Raptor")));
+        let row = ui.last_tame_menu_hit.as_ref().unwrap().rows[0].0;
+        let acts = ui.handle_event_with_settings(
+            UiEvent::LeftDown { x: row.x + 10.0, y: row.y + 8.0, shift: false },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!(!ui.tame_menu.open);
+        assert!(acts.contains(&UiAction::SendWire("tamesummon 30064771081".into())), "{acts:?}");
+        assert!(acts.contains(&UiAction::CloseFullMap));
+
+        // Right-clicking empty map far from the pin still drops a waypoint for a non-admin.
+        ui.full_open = true;
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &tames, &extras, &|_| false);
+        ui.handle_event_with_settings(UiEvent::RightDown { x: pin[0] + 120.0, y: pin[1] }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        assert!(!ui.tame_menu.open);
+        assert_eq!(wps.len(), 1);
+    }
+
+    #[test]
     fn multi_death_bags_render_and_dismiss_individually_and_creature_ping_labels_format() {
         use crate::hud::beacons::DeathWaypointState;
 

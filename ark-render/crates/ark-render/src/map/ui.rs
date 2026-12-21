@@ -17,8 +17,9 @@ use crate::hud::inspect::{InspectPanelHit, InspectPanelState, InspectViewMode, d
 use crate::hud::modals::{
     BedWakeModalHit, BedWakeModalState, MapBedPin, MapContextAction, MapContextMenu,
     MapContextMenuHit, PlayerContextMenu, PlayerContextMenuHit, PlayerMenuAction, SuicideModalHit,
-    SuicideModalState, SuicideOutcome, draw_bed_wake_modal_with_mode, draw_map_context_menu,
-    draw_player_context_menu, draw_suicide_modal,
+    SuicideModalState, SuicideOutcome, TameContextMenu, TameContextMenuHit, TameMenuEntry,
+    draw_bed_wake_modal_with_mode, draw_map_context_menu, draw_player_context_menu, draw_suicide_modal,
+    draw_tame_context_menu,
 };
 use crate::hud::widgets::{WorldHudSnapshot, draw_minimap_widgets};
 use crate::map::atlas::{LandmarkKind, MapAtlas};
@@ -43,6 +44,9 @@ use std::collections::HashSet;
 
 mod settings_drawer;
 mod tame_pins;
+
+/// How close (pixels) a right-click must land to the hovered tame pin's center to open its menu.
+const TAME_PICK_PX: f32 = 18.0;
 use settings_drawer::layout_settings_drawer;
 #[cfg(test)]
 use crate::map::settings::{FPS_CAP_PRESETS,fps_cap_to_slider_frac};
@@ -402,6 +406,7 @@ pub struct MapUiState {
     pub bed_modal: BedWakeModalState,
     pub player_menu: PlayerContextMenu,
     pub map_menu: MapContextMenu,
+    pub tame_menu: TameContextMenu,
     pub inspect: InspectPanelState,
     pub following_player_id: Option<u64>,
     pub tracked_player_key: Option<u64>,
@@ -414,6 +419,9 @@ pub struct MapUiState {
     last_bed_hit: Option<BedWakeModalHit>,
     last_menu_hit: Option<PlayerContextMenuHit>,
     last_map_menu_hit: Option<MapContextMenuHit>,
+    last_tame_menu_hit: Option<TameContextMenuHit>,
+    /// Tame pin under the cursor in the last full-map frame: its screen center and tames.
+    hovered_tames: Option<([f32; 2], Vec<TameMenuEntry>)>,
     last_inspect_hit: Option<InspectPanelHit>,
     last_spawns_rect: [f32; 4],
     last_server_policy: ServerPlayerVisibility,
@@ -483,6 +491,7 @@ impl Default for MapUiState {
             bed_modal: BedWakeModalState::default(),
             player_menu: PlayerContextMenu::default(),
             map_menu: MapContextMenu::default(),
+            tame_menu: TameContextMenu::default(),
             inspect: InspectPanelState::default(),
             following_player_id: None,
             tracked_player_key: None,
@@ -495,6 +504,8 @@ impl Default for MapUiState {
             last_bed_hit: None,
             last_menu_hit: None,
             last_map_menu_hit: None,
+            last_tame_menu_hit: None,
+            hovered_tames: None,
             last_inspect_hit: None,
             last_spawns_rect: [0.0; 4],
             last_server_policy: ServerPlayerVisibility::Tribe,
@@ -553,6 +564,7 @@ impl MapUiState {
             || self.bed_modal.is_open()
             || self.player_menu.open
             || self.map_menu.open
+            || self.tame_menu.open
             || self.inspect.open
     }
 
@@ -573,6 +585,7 @@ impl MapUiState {
         self.bed_modal.close();
         self.player_menu.close();
         self.map_menu.close();
+        self.tame_menu.close();
         self.inspect.close();
         self.text_focus = TextFocus::None;
         self.cancel_drags();
@@ -666,6 +679,10 @@ impl MapUiState {
         }
         if self.map_menu.open {
             self.map_menu.close();
+            return true;
+        }
+        if self.tame_menu.open {
+            self.tame_menu.close();
             return true;
         }
         if self.inspect.open {
@@ -948,6 +965,17 @@ impl MapUiState {
                     self.map_menu.close();
                     return actions;
                 }
+                // 3c. Tame right-click menu (Teleport to me).
+                if self.tame_menu.open {
+                    if let Some(hit) = self.last_tame_menu_hit.clone()
+                        && let Some((_, id)) = hit.rows.iter().find(|(r, _)| r.contains(x, y))
+                    {
+                        actions.push(UiAction::SendWire(format!("tamesummon {id}")));
+                        actions.push(UiAction::CloseFullMap);
+                    }
+                    self.tame_menu.close();
+                    return actions;
+                }
                 // 4. Inspect panel captures ALL clicks while open (clicking outside closes it cleanly).
                 if self.inspect.open {
                     if let Some(hit) = self.last_inspect_hit {
@@ -1151,6 +1179,7 @@ impl MapUiState {
                     if self.draw_mode {
                         self.player_menu.close();
                         self.map_menu.close();
+                        self.tame_menu.close();
                         self.right_dragging_pan = true;
                         self.right_drag_origin = [x, y];
                         self.right_drag_moved = false;
@@ -1161,6 +1190,7 @@ impl MapUiState {
                 } else {
                     self.player_menu.close();
                     self.map_menu.close();
+                    self.tame_menu.close();
                 }
             }
             UiEvent::RightUp { x, y } => {
@@ -1194,6 +1224,7 @@ impl MapUiState {
                     || self.bed_modal.is_open()
                     || self.player_menu.open
                     || self.map_menu.open
+                    || self.tame_menu.open
                 {
                     return actions;
                 }
@@ -1351,6 +1382,7 @@ impl MapUiState {
         live_players: &[LivePlayerEntry],
         actions: &mut Vec<UiAction>,
     ) {
+        self.tame_menu.close();
         // Right-clicking a live player opens the player context menu!
         if let Some(player) = self.pick_live_player(x, y, cfg, snap, live_players) {
             self.map_menu.close();
@@ -1358,6 +1390,14 @@ impl MapUiState {
             return;
         }
         self.player_menu.close();
+        // Right-clicking a tame pin offers to teleport it (or, on a merged pin, one of them) to you.
+        if let Some((at, tames)) = self.hovered_tames.clone()
+            && (at[0] - x).hypot(at[1] - y) <= TAME_PICK_PX
+        {
+            self.map_menu.close();
+            self.tame_menu.open_at(x, y, tames);
+            return;
+        }
         if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
             let (wx, wy) = snap.gps.uv_to_world(u, v);
             let (lat, lon) = snap.gps.world_to_lat_lon(wx, wy);
@@ -2165,6 +2205,8 @@ impl MapUiState {
         self.last_bed_hit = None;
         self.last_menu_hit = None;
         self.last_map_menu_hit = None;
+        self.last_tame_menu_hit = None;
+        self.hovered_tames = None;
         self.last_inspect_hit = None;
         self.last_spawns_rect = [0.0; 4];
         self.last_server_policy = extras.server_policy;
@@ -2216,6 +2258,9 @@ impl MapUiState {
                     following,
                     self.cursor,
                 );
+            }
+            if self.tame_menu.open {
+                self.last_tame_menu_hit = draw_tame_context_menu(list, &self.tame_menu, self.cursor);
             }
             if self.map_menu.open {
                 self.last_map_menu_hit = draw_map_context_menu(

@@ -410,6 +410,8 @@ pub enum SocialCmd {
     AdminTp { target_id: u64 },
     AdminBring { target_id: u64 },
     AdminTpXY { x: f32, y: f32 },
+    /// Teleport one of the sender's tribe tames (its map id) to them.
+    TameSummon { id: u64 },
 }
 
 pub fn is_social_command(text: &str) -> bool {
@@ -423,6 +425,7 @@ pub fn is_social_command(text: &str) -> bool {
         || t.starts_with("arkmods admintp ")
         || t.starts_with("arkmods mapbring ")
         || t.starts_with("arkmods adminbring ")
+        || t.starts_with("arkmods tamesummon ")
 }
 
 pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
@@ -458,6 +461,7 @@ pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
     match verb {
         "maptp" | "admintp" => Some(SocialCmd::AdminTp { target_id }),
         "mapbring" | "adminbring" => Some(SocialCmd::AdminBring { target_id }),
+        "tamesummon" => Some(SocialCmd::TameSummon { id: target_id }),
         _ => None,
     }
 }
@@ -776,7 +780,7 @@ mod live {
     /// Reads world-space location (`ComponentToWorld.Translation` at `+0xe0`) FIRST so mounted,
     /// carried, chair, or raft actors never report local `(0, 0, 0)`, falling back to
     /// `RelativeLocation` only when `ComponentToWorld` is unavailable or uninitialized.
-    fn world_location_yaw(actor: usize) -> Option<([f32; 3], f32)> {
+    pub(super) fn world_location_yaw(actor: usize) -> Option<([f32; 3], f32)> {
         let rel = actor_location_yaw(actor);
         let yaw = rel.map_or(0.0, |(_, y)| if y.is_finite() { y } else { 0.0 });
         if let Some(v) = actor_root_location(actor) {
@@ -1022,6 +1026,16 @@ mod live {
     }
 
     fn teleport_actor(actor: usize, loc: [f32; 3], yaw: f32) -> bool {
+        call_teleport_to(actor, loc, yaw, true)
+    }
+
+    /// `AActor::TeleportTo` with its blocking-geometry check on: refuses (or nudges out of)
+    /// spots where the actor's collision would overlap the world.
+    pub(super) fn teleport_actor_checked(actor: usize, loc: [f32; 3], yaw: f32) -> bool {
+        call_teleport_to(actor, loc, yaw, false)
+    }
+
+    fn call_teleport_to(actor: usize, loc: [f32; 3], yaw: f32, no_check: bool) -> bool {
         if !unsafe { is_valid_uobj(actor) } {
             return false;
         }
@@ -1029,12 +1043,18 @@ mod live {
             unsafe { std::mem::transmute(TELEPORT_TO) };
         let v = FVector { x: loc[0], y: loc[1], z: loc[2] };
         let r = FRotator { pitch: 0.0, yaw, roll: 0.0 };
-        f(actor, &v, &r, false, true)
+        f(actor, &v, &r, false, no_check)
     }
 
-    /// Traces straight down from high sky (`Z = +35,000` -> `-15,000`) via Linux
-    /// `UWorld::LineTraceSingle` (`0x2aad860`) to find safe ground Z for click-anywhere admin TP.
+    /// Traces straight down from high sky (`Z = +35,000` -> `-15,000`) to find safe ground Z for
+    /// click-anywhere admin TP.
     fn find_ground_z(world: usize, x: f32, y: f32) -> Option<f32> {
+        trace_ground_z(world, x, y, 35_000.0, -15_000.0)
+    }
+
+    /// First ground Z straight down from `top` to `bottom` at (x, y), via Linux
+    /// `UWorld::LineTraceSingle` (`0x2aad860`).
+    pub(super) fn trace_ground_z(world: usize, x: f32, y: f32, top: f32, bottom: f32) -> Option<f32> {
         if world < 0x10000
             || !unsafe { prologue_ok(LINUX_WORLD_LINE_TRACE_SINGLE, LINUX_WORLD_LINE_TRACE_PROLOGUE) }
             || !unsafe { prologue_ok(LINUX_QUERY_PARAMS_CTOR, LINUX_QUERY_PARAMS_CTOR_PROLOGUE) }
@@ -1066,8 +1086,8 @@ mod live {
         // Passing IgnoreActor = 0 keeps FCollisionQueryParams heap-free (no destructor needed).
         params_ctor(params.0.as_mut_ptr(), 0, false, 0);
 
-        let start = FVector { x, y, z: 35_000.0 };
-        let end = FVector { x, y, z: -15_000.0 };
+        let start = FVector { x, y, z: top };
+        let end = FVector { x, y, z: bottom };
         // Try ECC_WorldStatic (0) first for terrain/structures, falling back to ECC_Visibility (2).
         for channel in [0i32, 2i32] {
             let mut hit = HitBuf([0u8; 160]);
@@ -1370,7 +1390,7 @@ mod live {
         }
     }
 
-    /// Handles `arkmods suicide`, `maptp`/`admintp`, `maptp_xy`, `mapbring`/`adminbring`, `players_req`, `death_wp_clear`.
+    /// Handles `arkmods suicide`, `maptp`/`admintp`, `maptp_xy`, `mapbring`/`adminbring`, `players_req`, `death_wp_clear`, `tamesummon`.
     pub fn client_command(dir: &Path, gm: usize, p: Player, on: &[Player], text: &str) {
         let Some(cmd) = parse_social_command(text) else {
             eprintln!("livemods: map_social: ignored malformed command: {text}");
@@ -1398,6 +1418,13 @@ mod live {
             SocialCmd::AdminTp { target_id } => handle_admin_tp(p, on, target_id, false),
             SocialCmd::AdminBring { target_id } => handle_admin_tp(p, on, target_id, true),
             SocialCmd::AdminTpXY { x, y } => handle_admin_tp_xy(gm, p, x, y),
+            SocialCmd::TameSummon { id } => {
+                let res = match super::tames::summon(gm, p, id) {
+                    Ok(name) => format!("tamesummon_res ok|{name}"),
+                    Err(e) => format!("tamesummon_res err|{}", e.as_str()),
+                };
+                players::send(p, &res);
+            }
         }
     }
 
@@ -1703,6 +1730,10 @@ mod tests {
         assert!(parse_social_command("arkmods maptp_xy 12500").is_none());
         assert!(parse_social_command("arkmods maptp_xy 1 2 3").is_none());
         assert!(parse_social_command("arkmods maptp_xy NaN 0").is_none());
+        assert!(is_social_command("arkmods tamesummon 4294967297"));
+        assert_eq!(parse_social_command("arkmods tamesummon 4294967297"), Some(SocialCmd::TameSummon { id: 4_294_967_297 }));
+        assert!(parse_social_command("arkmods tamesummon 0").is_none());
+        assert!(parse_social_command("arkmods tamesummon 1 2").is_none());
 
         // Fail-closed: non-admin rejected.
         assert_eq!(

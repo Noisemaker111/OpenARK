@@ -857,9 +857,133 @@ pub fn draw_map_context_menu(
     Some(MapContextMenuHit { rows })
 }
 
+// ---------------------------------------------------------------------------
+// 5. Right-Click Tame Menu (Teleport to me)
+// ---------------------------------------------------------------------------
+
+/// Most tames a merged pin's menu lists.
+pub const TAME_MENU_MAX_ROWS: usize = 8;
+
+/// One tame under a right-clicked pin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TameMenuEntry {
+    pub id: u64,
+    pub name: String,
+    /// e.g. `Blue - Lvl 150 Raptor`.
+    pub title: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TameContextMenu {
+    pub open: bool,
+    pub anchor: [f32; 2],
+    pub tames: Vec<TameMenuEntry>,
+}
+
+impl TameContextMenu {
+    pub fn open_at(&mut self, x: f32, y: f32, tames: Vec<TameMenuEntry>) {
+        self.open = !tames.is_empty();
+        self.anchor = [x, y];
+        self.tames = tames;
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
+        self.tames.clear();
+    }
+
+    pub fn header(&self) -> String {
+        match self.tames.as_slice() {
+            [one] => one.title.clone(),
+            many => format!("{} tames here", many.len()),
+        }
+    }
+
+    /// One row per tame: `Teleport to me` for a single pin, `Teleport <name> to me` for a merged one.
+    pub fn items(&self) -> Vec<(u64, String)> {
+        match self.tames.as_slice() {
+            [one] => vec![(one.id, "Teleport to me".to_string())],
+            many => many.iter().take(TAME_MENU_MAX_ROWS).map(|t| (t.id, format!("Teleport {} to me", t.name))).collect(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct TameContextMenuHit {
+    pub rows: Vec<(ModalRect, u64)>,
+}
+
+pub fn draw_tame_context_menu(list: &mut DrawList, menu: &TameContextMenu, cursor: [f32; 2]) -> Option<TameContextMenuHit> {
+    if !menu.open {
+        return None;
+    }
+    let header = menu.header();
+    let items = menu.items();
+    let widest = items
+        .iter()
+        .map(|(_, l)| list.measure_text(l, FontKind::Small, 0.78).0)
+        .chain(std::iter::once(list.measure_text(&header, FontKind::Small, 0.76).0))
+        .fold(0.0_f32, f32::max);
+    let w = (widest + 32.0).clamp(196.0, 420.0);
+    let header_h = 26.0;
+    let row_h = 26.0;
+    let h = header_h + items.len() as f32 * row_h + 8.0;
+    let x = menu.anchor[0].clamp(8.0, (list.clip_x - w - 8.0).max(8.0));
+    let y = menu.anchor[1].clamp(8.0, (list.clip_y - h - 8.0).max(8.0));
+
+    draw_ark_tooltip_frame(list, x, y, w, h);
+    list.draw_styled_text(
+        x + 12.0,
+        y + header_h * 0.5,
+        &header,
+        TextStyle::HeaderGoBold,
+        FontKind::Small,
+        0.76,
+        palette::ARK_HEADER_TEXT,
+        TextAlign::Left,
+        true,
+    );
+    draw_ark_divider(list, x + 8.0, y + header_h, w - 16.0);
+
+    let mut rows = Vec::with_capacity(items.len());
+    for (i, (id, label)) in items.into_iter().enumerate() {
+        let ry = y + header_h + 4.0 + i as f32 * row_h;
+        let rect = ModalRect { x: x + 5.0, y: ry, w: w - 10.0, h: row_h - 2.0 };
+        let hovered = rect.contains(cursor[0], cursor[1]);
+        if hovered {
+            list.draw_nine_slice(rect.x, rect.y, rect.w, rect.h, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.95), tex_ref(ArkUiTex::StatsBtnHover));
+        }
+        let fg = if hovered { Color::hex(0xE6FBFF, 1.0) } else { palette::ARK_UI_TEXT };
+        list.draw_styled_text(rect.x + 10.0, rect.y + rect.h * 0.5, &label, TextStyle::UiSemiBold, FontKind::Small, 0.78, fg, TextAlign::Left, true);
+        rows.push((rect, id));
+    }
+    Some(TameContextMenuHit { rows })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tame_menu_offers_teleport_for_one_tame_or_each_tame_of_a_merged_pin() {
+        let t = |id: u64, name: &str| TameMenuEntry { id, name: name.into(), title: format!("{name} - Lvl 30 Raptor") };
+        let mut menu = TameContextMenu::default();
+        menu.open_at(10.0, 10.0, vec![]);
+        assert!(!menu.open, "nothing under the cursor opens nothing");
+        menu.open_at(10.0, 10.0, vec![t(7, "Blue")]);
+        assert_eq!(menu.header(), "Blue - Lvl 30 Raptor");
+        assert_eq!(menu.items(), vec![(7, "Teleport to me".to_string())]);
+        menu.open_at(10.0, 10.0, (0..11).map(|i| t(i, &format!("T{i}"))).collect());
+        assert_eq!(menu.header(), "11 tames here");
+        let items = menu.items();
+        assert_eq!(items.len(), TAME_MENU_MAX_ROWS);
+        assert_eq!(items[2], (2, "Teleport T2 to me".to_string()));
+        let mut list = DrawList::new(1920.0, 1080.0);
+        let hit = draw_tame_context_menu(&mut list, &menu, [0.0, 0.0]).expect("open menu draws");
+        assert_eq!(hit.rows.len(), TAME_MENU_MAX_ROWS);
+        menu.close();
+        assert!(draw_tame_context_menu(&mut list, &menu, [0.0, 0.0]).is_none());
+    }
 
     #[test]
     fn suicide_modal_requires_four_clicks_and_resets_on_cancel() {

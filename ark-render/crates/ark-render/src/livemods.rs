@@ -197,6 +197,7 @@ fn is_map_ui_verb(verb: &str) -> bool {
             | "bedwake_res"
             | "suicide_res"
             | "maptp_res"
+            | "tamesummon_res"
             | "mapplayers"
             | "plist"
             | "mapmeta"
@@ -552,6 +553,7 @@ mod tests {
             "bedwake_res",
             "suicide_res",
             "maptp_res",
+            "tamesummon_res",
             "death_wp",
             "death_wp_clear",
             "inspect_res",

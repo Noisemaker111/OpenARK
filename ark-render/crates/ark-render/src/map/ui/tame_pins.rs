@@ -68,14 +68,14 @@ fn dist2(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)
 }
 
-/// Draws every tame `project` places on screen. Returns the index of the hovered cluster's
-/// first tame, if any.
+/// Draws every tame `project` places on screen. Returns the hovered pin's screen center and the
+/// indexes of every tame merged into it, if any.
 pub(super) fn draw_tame_pins(
     ctx: &mut DrawList,
     tames: &[MapTame],
     project: impl Fn([f32; 3]) -> Option<[f32; 2]>,
     style: TamePinStyle,
-) -> Option<usize> {
+) -> Option<([f32; 2], Vec<usize>)> {
     let points: Vec<(usize, [f32; 2])> = tames.iter().enumerate().filter_map(|(i, t)| project(t.world).map(|p| (i, p))).collect();
     let clusters = cluster_points(&points, style.cluster_px);
     let pick_r = style.icon_px * 0.5 + 4.0;
@@ -92,7 +92,7 @@ pub(super) fn draw_tame_pins(
     let (_, c) = hovered?;
     ctx.stroke_circle(c.center[0], c.center[1], pick_r + 1.0, 1.5, 24, palette::ARK_HIGHLIGHT);
     draw_hover_card(ctx, c, tames, style.hover.unwrap_or(c.center));
-    Some(c.members[0])
+    Some((c.center, c.members.clone()))
 }
 
 fn draw_pin(ctx: &mut DrawList, [x, y]: [f32; 2], t: &MapTame, px: f32, count: usize) {
@@ -197,7 +197,7 @@ mod tests {
         let mut list = DrawList::new(1920.0, 1080.0);
         let project = |w: [f32; 3]| (w[0] < 2500.0).then_some([w[0] / 10.0, 50.0]);
         let style = TamePinStyle { icon_px: 20.0, cluster_px: 14.0, hover: Some([201.0, 52.0]) };
-        assert_eq!(draw_tame_pins(&mut list, &tames, project, style), Some(1));
+        assert_eq!(draw_tame_pins(&mut list, &tames, project, style), Some(([200.0, 50.0], vec![1])));
         assert!(!list.cmds.is_empty());
         let none = TamePinStyle { hover: Some([900.0, 900.0]), ..style };
         assert_eq!(draw_tame_pins(&mut DrawList::new(1920.0, 1080.0), &tames, project, none), None);

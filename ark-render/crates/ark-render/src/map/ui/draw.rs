@@ -1034,7 +1034,14 @@ impl MapUiState {
                 Some(uv_to_fullmap_screen(u, v, vp)).filter(|&[sx, sy]| point_in_rect(sx, sy, map_x + 10.0, map_y + 10.0, map_w - 20.0, map_h - 20.0))
             };
             let hover = self.interactive.then_some(self.cursor);
-            tame_pins::draw_tame_pins(ctx, tames, project, tame_pins::TamePinStyle { icon_px: 22.0, cluster_px: 18.0, hover });
+            let hovered = tame_pins::draw_tame_pins(ctx, tames, project, tame_pins::TamePinStyle { icon_px: 22.0, cluster_px: 18.0, hover });
+            self.hovered_tames = hovered.map(|(at, members)| {
+                let entries = members
+                    .iter()
+                    .map(|&i| TameMenuEntry { id: tames[i].id, name: tames[i].display_name().to_string(), title: tames[i].title() })
+                    .collect();
+                (at, entries)
+            });
         }
 
         // Live players on full map (right-clickable! per-player tribe/ally/friend coloring & filtering)
@@ -1138,9 +1145,9 @@ impl MapUiState {
                 DrawTool::Eraser => "Left-click/drag: erase  |  Right-drag: pan  |  Ctrl+Z/Y: undo/redo",
             }
         } else if self.is_admin_session || extras.is_admin || snap.is_admin {
-            "Click bed: teleport  |  Right-click map: teleport / pin  |  Right-click player: actions"
+            "Click bed: teleport  |  Right-click map: teleport / pin  |  Right-click player or tame: actions"
         } else {
-            "Click bed: wake up  |  Right-click player: actions  |  Right-click map: waypoint  |  WASD: walk"
+            "Click bed: wake up  |  Right-click player or tame: actions  |  Right-click map: waypoint  |  WASD: walk"
         };
         regions::draw_outlined_label(
             ctx,
