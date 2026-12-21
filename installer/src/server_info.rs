@@ -211,7 +211,7 @@ fn parse_rules_advertised(packet: &[u8]) -> Vec<steam_content::modcache::Adverti
 /// list per server, so a repeat join starts its mod check at once instead of
 /// waiting on A2S_RULES (the payload re-checks in-game either way).
 fn server_mods_cache_path() -> Option<std::path::PathBuf> {
-    Some(std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK/server-mods-cache.json"))
+    Some(crate::app_data_dir()?.join("server-mods-cache.json"))
 }
 
 fn read_server_mods_cache() -> std::collections::BTreeMap<String, Vec<steam_content::modcache::AdvertisedMod>> {

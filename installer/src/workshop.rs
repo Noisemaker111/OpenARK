@@ -734,8 +734,8 @@ fn parse_steam_date(s: &str) -> Option<u64> {
 // --- Thumbnail cache (bounded, real image bytes only) ---
 
 fn preview_cache_dir() -> PathBuf {
-    if let Some(base) = std::env::var_os("LOCALAPPDATA") {
-        return PathBuf::from(base).join("OpenARK").join("workshop-cache");
+    if let Some(base) = crate::app_data_dir() {
+        return base.join("workshop-cache");
     }
     std::env::temp_dir().join("openark-workshop-cache")
 }

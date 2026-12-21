@@ -244,7 +244,7 @@ pub fn update_state_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("OPENARK_UPDATE_STATE_FILE").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(p));
     }
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK").join("update-state.json"))
+    Some(crate::app_data_dir()?.join("update-state.json"))
 }
 
 /// Serializes every `update-state.json` read-modify-write in this process: preflight

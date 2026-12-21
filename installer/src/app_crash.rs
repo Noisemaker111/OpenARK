@@ -69,7 +69,7 @@ pub(crate) fn may_show_crash_dialog(is_ui: bool) -> bool {
 }
 
 fn dir() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK"))
+    crate::app_data_dir()
 }
 
 pub fn crash_path() -> Option<PathBuf> {
@@ -382,6 +382,27 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `cargo test` on Jon's PC wrote 800 `probe N` lines and fixture joins (pid 4242) into his
+    /// real `%LOCALAPPDATA%\OpenARK\app.log`, which Send diagnostics reports from. No per-user
+    /// file may resolve into the player's real folder in a test build.
+    #[test]
+    fn tests_never_touch_the_players_app_data() {
+        let Some(real) = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("OpenARK")) else {
+            return;
+        };
+        let paths = [
+            ("app.log", log_path()),
+            ("app-crash.json", crash_path()),
+            ("update-state.json", crate::releases::update_state_path()),
+            ("openark-join-state.json", crate::join_observer::app_state_file_path()),
+            ("launcher.json etc.", crate::app_data_dir()),
+        ];
+        for (name, path) in paths {
+            let path = path.unwrap_or_else(|| panic!("{name}: no path"));
+            assert!(!path.starts_with(&real), "{name} resolves into the player's real folder: {}", path.display());
+        }
+    }
 
     #[test]
     fn frames_keep_our_code_and_drop_std() {

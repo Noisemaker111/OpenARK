@@ -47,7 +47,7 @@ pub fn wake_background() {
 }
 
 fn state_path() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK").join("diagnostics.json"))
+    Some(crate::app_data_dir()?.join("diagnostics.json"))
 }
 
 pub fn load() -> DiagState {

@@ -184,7 +184,7 @@ pub fn state_file_path(win64: &Path) -> PathBuf {
 
 /// `%LOCALAPPDATA%\OpenARK\openark-join-state.json` (used before `<win64>` exists).
 pub fn app_state_file_path() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK").join(JOIN_STATE_FILE))
+    Some(crate::app_data_dir()?.join(JOIN_STATE_FILE))
 }
 
 pub fn now_unix_ms() -> u64 {

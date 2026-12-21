@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// `%LOCALAPPDATA%\OpenARK` (GUI: `gui/play.rs` `pref_path`).
 fn settings_dir() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK"))
+    crate::app_data_dir()
 }
 
 /// Tiny folder the GUI remembered after the last Tiny Install (`tiny-folder.json`).

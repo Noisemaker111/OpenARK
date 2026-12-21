@@ -23,7 +23,7 @@ pub(crate) fn store_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("OPENARK_PASSWORD_STORE").filter(|p| !p.is_empty()) {
         return Some(PathBuf::from(p));
     }
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK/server-passwords.dpapi"))
+    Some(crate::app_data_dir()?.join("server-passwords.dpapi"))
 }
 
 /// Zero a string's bytes before dropping its contents.

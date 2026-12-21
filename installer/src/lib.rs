@@ -24,3 +24,14 @@ pub mod payload_release;
 
 #[cfg(windows)]
 pub mod gui;
+
+/// `%LOCALAPPDATA%\OpenARK`, the one folder for every per-user file the app keeps (settings,
+/// `app.log`, the crash report, diagnostics consent, update state, saved passwords). A test build
+/// gets a scratch folder per process instead: `cargo test` must never write the player's real
+/// files, which Send diagnostics reports from.
+pub fn app_data_dir() -> Option<std::path::PathBuf> {
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join(format!("openark-test-appdata-{}", std::process::id())));
+    }
+    Some(std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK"))
+}

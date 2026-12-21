@@ -228,7 +228,7 @@ pub fn cache_root() -> Option<PathBuf> {
     if !cfg!(feature = "standalone") {
         return None;
     }
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK").join("payloads"))
+    Some(crate::app_data_dir()?.join("payloads"))
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {

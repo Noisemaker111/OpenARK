@@ -84,7 +84,7 @@ pub(super) fn artwork_path(steam: &Path) -> Option<PathBuf> {
 }
 
 fn pref_path() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK/launcher.json"))
+    Some(crate::app_data_dir()?.join("launcher.json"))
 }
 
 pub(super) fn saved_tiny_folder() -> Option<PathBuf> {
