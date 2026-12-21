@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { TINY_ARK_DIR } from "./lib/env.ts";
 import {
   buildAssetIndex,
   classifyAsset,
@@ -406,8 +407,10 @@ describe("index build, multi-word search, contact sheet, and ui-kit manifest", (
     }
   });
 
-  // Needs a real ARK install (none on CI or a Tiny-only PC): skipped, and counted as skipped, without one.
-  test.skipIf(!existsSync(resolveContentDir()))("verifies all UI_KIT_ROLES exist and decode cleanly against real Steam ARK install when present", () => {
+  // Needs a full ARK install (none on CI or a Tiny-only PC): skipped, and counted as skipped, without one.
+  // Tiny's own folder streams content on demand, so it holds only what has been played.
+  const fullContent = resolveContentDir();
+  test.skipIf(!existsSync(fullContent) || fullContent.startsWith(TINY_ARK_DIR))("verifies all UI_KIT_ROLES exist and decode cleanly against real Steam ARK install when present", () => {
     const contentDir = resolveContentDir();
 
     // Every single curated UI kit role must exist in the real ARK install
