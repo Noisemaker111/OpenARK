@@ -140,6 +140,8 @@ struct HostRuntime {
     boot_receipt_written: bool,
     pending_arkfix_fs: bool,
     pending_livemods_fs: bool,
+    /// A new `libarkfix.so` being made ready off the game thread.
+    arkfix_prep: Option<ArkfixPrepJob>,
 }
 
 static HOST_RT: OnceLock<Mutex<HostRuntime>> = OnceLock::new();
@@ -169,6 +171,7 @@ fn host_rt() -> &'static Mutex<HostRuntime> {
             boot_receipt_written: false,
             pending_arkfix_fs: false,
             pending_livemods_fs: false,
+            arkfix_prep: None,
         })
     })
 }
@@ -526,7 +529,7 @@ fn poll_host_events(ticks: u64) {
     let got_fs_event = std::mem::take(&mut rt.pending_arkfix_fs);
     let fallback_interval = if rt.watcher.needs_polling() { Duration::from_millis(500) } else { PERIODIC_STAT_FALLBACK };
     let periodic = now.duration_since(rt.last_arkfix_poll) >= fallback_interval;
-    if !got_fs_event && !periodic {
+    if !got_fs_event && !periodic && rt.arkfix_prep.is_none() {
         return;
     }
     rt.last_arkfix_poll = now;
@@ -538,137 +541,12 @@ fn poll_host_events(ticks: u64) {
         && let Some(mtime) = file_mtime(&lib_path)
         && mtime != rt.arkfix_mtime
     {
-        let t0 = Instant::now();
-        match gate::verify_arkfix_load(&lib_path, dir.as_deref()) {
-            Err(why) => {
-                eprintln!("arkfix: GATE REFUSED hot-swap {}: {why}", lib_path.display());
-                rt.arkfix_mtime = mtime;
-                if let Some(ref d) = dir {
-                    write_arkfix_receipt(
-                        d,
-                        &rt.arkfix_sha256,
-                        rt.arkfix_gen,
-                        rt.arkfix_hooks,
-                        rt.arkfix_taps,
-                        true,
-                        false,
-                        0.0,
-                        ticks,
-                        Some(&why),
-                    );
-                }
-            }
-            Ok(hash) => {
-                let plan = plan_arkfix_reload(&hash, &rt.arkfix_sha256, || {
-                    std::fs::read(&lib_path).is_ok_and(|b| bytes_have_hotswap_symbols(&b))
-                });
-                if plan == ArkfixReload::RefreshReceipt {
-                    rt.arkfix_mtime = mtime;
-                    if let Some(ref d) = dir {
-                        let (g, h, t) = (rt.arkfix_gen, rt.arkfix_hooks, rt.arkfix_taps);
-                        write_arkfix_receipt(d, &hash, g, h, t, true, false, 0.0, ticks, None);
-                    }
-                } else if plan == ArkfixReload::RefuseLegacy {
-                    // A pre-hotswap build would run `.init_array` on dlopen and re-hook the live server.
-                    rt.arkfix_mtime = mtime;
-                    let why = "libarkfix.so is a pre-hotswap build (no arkfix_activate_v1/arkfix_deactivate_v1); it loads only at a server restart";
-                    eprintln!("arkfix: refused hot-swap of {} ({}): {why}", lib_path.display(), &hash[..12]);
-                    if let Some(ref d) = dir {
-                        write_arkfix_receipt(d, &hash, rt.arkfix_gen, 0, 0, true, false, 0.0, ticks, Some(why));
-                    }
-                } else {
-                    let next_gen = rt.arkfix_gen + 1;
-                    let copy = std::env::temp_dir().join(format!("arkfix-hot-{}-{}-{}.so", std::process::id(), next_gen, mtime.0));
-                    let old_activate = rt.active_activate;
-                    let old_deactivate = rt.active_deactivate;
-                    let load_res: Result<(u32, u32, ActivateFn, unsafe extern "C" fn()), String> = (|| {
-                        std::fs::copy(&lib_path, &copy).map_err(|e| format!("copy: {e}"))?;
-                        let cpath = CString::new(copy.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
-                        let h = unsafe { libc::dlopen(cpath.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-                        let _ = std::fs::remove_file(&copy);
-                        if h.is_null() {
-                            let err = unsafe {
-                                let p = libc::dlerror();
-                                if p.is_null() { "dlopen failed".into() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
-                            };
-                            return Err(err);
-                        }
-                        let act_sym = unsafe { libc::dlsym(h, c"arkfix_activate_v1".as_ptr()) };
-                        let deact_sym = unsafe { libc::dlsym(h, c"arkfix_deactivate_v1".as_ptr()) };
-                        if act_sym.is_null() || deact_sym.is_null() {
-                            return Err("missing arkfix_activate_v1 / arkfix_deactivate_v1".into());
-                        }
-                        let activate: ActivateFn = unsafe { std::mem::transmute(act_sym) };
-                        let deactivate: unsafe extern "C" fn() = unsafe { std::mem::transmute(deact_sym) };
-
-                        if let Some(old_deact) = old_deactivate {
-                            unsafe { old_deact() };
-                        }
-                        ACTIVE_END_FRAME.store(0, Ordering::Release);
-                        let _ = hook::detach_all();
-                        let _ = unsafe {
-                            hook::hook_bytes_into(
-                                END_FRAME_ADDR,
-                                END_FRAME_PROLOGUE,
-                                host_end_frame as *const () as usize,
-                                &HOST_END_FRAME_ORIG,
-                            )
-                        };
-                        let host_ptr = HOST_SINGLETON.get().unwrap() as *const ArkfixHostV1;
-                        let real_sys = unsafe { (*host_ptr).real_syscall };
-                        if real_sys != 0 {
-                            unsafe { (*(SYSCALL_GOT as *const AtomicUsize)).store(real_sys, Ordering::Release) };
-                        }
-
-                        let mut hooks_ok = 0u32;
-                        let mut taps_ok = 0u32;
-                        let rc = unsafe { activate(host_ptr, &mut hooks_ok, &mut taps_ok) };
-                        if rc != 0 {
-                            // Restore previous generation instead of leaving all hooks detached.
-                            if let Some(prev_act) = old_activate {
-                                let mut rh = 0u32;
-                                let mut rtaps = 0u32;
-                                let _ = unsafe { prev_act(host_ptr, &mut rh, &mut rtaps) };
-                            }
-                            return Err(format!("arkfix_activate_v1 returned {rc}"));
-                        }
-                        Ok((hooks_ok, taps_ok, activate, deactivate))
-                    })();
-
-                    let swap_ms = t0.elapsed().as_secs_f64() * 1000.0;
-                    GAP_CAUSE.fetch_or(GAP_ARKFIX_SWAP, Ordering::Relaxed);
-                    rt.arkfix_mtime = mtime;
-                    match load_res {
-                        Ok((hooks_ok, taps_ok, activate, deactivate)) => {
-                            rt.arkfix_gen = next_gen;
-                            rt.arkfix_sha256 = hash.clone();
-                            rt.arkfix_hooks = hooks_ok;
-                            rt.arkfix_taps = taps_ok;
-                            rt.active_activate = Some(activate);
-                            rt.active_deactivate = Some(deactivate);
-                            eprintln!(
-                                "arkfix: hot-swapped {} -> gen {} (sha256 {}, {} hooks, {} taps) in {:.2} ms",
-                                lib_path.display(),
-                                next_gen,
-                                &hash[..12],
-                                hooks_ok,
-                                taps_ok,
-                                swap_ms
-                            );
-                            if let Some(ref d) = dir {
-                                write_arkfix_receipt(d, &hash, next_gen, hooks_ok, taps_ok, true, true, swap_ms, ticks, None);
-                            }
-                        }
-                        Err(err) => {
-                            eprintln!("arkfix: hot-swap FAILED for {} (sha256 {}): {err}", lib_path.display(), &hash[..12]);
-                            if let Some(ref d) = dir {
-                                write_arkfix_receipt(d, &hash, rt.arkfix_gen, 0, 0, true, false, swap_ms, ticks, Some(&err));
-                            }
-                        }
-                    }
-                }
-            }
+        if let Some(prepared) = take_or_start_arkfix_prepare(&mut rt, &lib_path, mtime, dir.clone()) {
+            apply_arkfix_prepared(&mut rt, &lib_path, mtime, prepared, ticks, dir.as_deref());
         }
+    } else {
+        // The library went back to the active one (or hot swap was turned off) mid-preparation.
+        rt.arkfix_prep = None;
     }
 
     // 2. Answer `<state_dir>/arkfix-ping.req` immediately on the game thread.
@@ -689,6 +567,225 @@ fn poll_host_events(ticks: u64) {
             atomic_write_logged("arkfix", &d.join(ARKFIX_PING_RES), &res);
         }
     }
+}
+
+/// A new `libarkfix.so`, made ready off the game thread so the frame that swaps it in does only
+/// the swap. The worker copies the library, runs the gate on that copy and opens that same copy,
+/// so the bytes that swap in are the bytes the gate passed; a library that changes on disk after
+/// the copy is prepared again (and gated again) before anything swaps.
+struct ArkfixPrepared {
+    /// The gate on the copy: `Ok(sha256)`, or why it was refused.
+    verdict: Result<String, String>,
+    /// What to do with it, judged against the build active when the work started.
+    plan: ArkfixReload,
+    /// The opened copy (only for `Swap`), or why it could not be opened.
+    opened: Result<Option<ArkfixOpened>, String>,
+    prep_ms: f64,
+}
+
+#[derive(Clone, Copy)]
+struct ArkfixOpened {
+    activate: ActivateFn,
+    deactivate: unsafe extern "C" fn(),
+}
+
+struct ArkfixPrepJob {
+    mtime: (u64, u32),
+    active_sha: String,
+    worker: std::thread::JoinHandle<ArkfixPrepared>,
+}
+
+/// What the gate, the plan and `dlopen` used to do on the game thread (TheIsland stage copy,
+/// Dec 21 2026: `arkfix gen 2 (161ms)` from file to receipt), on a worker thread.
+fn prepare_arkfix(lib: &Path, mtime: (u64, u32), next_gen: u32, active_sha: &str, state_dir: Option<&Path>) -> ArkfixPrepared {
+    let t0 = Instant::now();
+    let copy = std::env::temp_dir().join(format!("arkfix-hot-{}-{}-{}-{}.so", std::process::id(), next_gen, mtime.0, mtime.1));
+    let mut out = ArkfixPrepared { verdict: Err(String::new()), plan: ArkfixReload::Swap, opened: Ok(None), prep_ms: 0.0 };
+    match std::fs::copy(lib, &copy) {
+        Err(e) => {
+            out.verdict = gate::verify_arkfix_load(lib, state_dir);
+            out.opened = Err(format!("copy: {e}"));
+        }
+        Ok(_) => {
+            out.verdict = gate::verify_arkfix_load(&copy, state_dir);
+            if let Ok(hash) = &out.verdict {
+                out.plan = plan_arkfix_reload(hash, active_sha, || std::fs::read(&copy).is_ok_and(|b| bytes_have_hotswap_symbols(&b)));
+                if out.plan == ArkfixReload::Swap {
+                    out.opened = open_arkfix(&copy).map(Some);
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&copy);
+    out.prep_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    out
+}
+
+/// Opens a copy of a new generation. Gen 2+ `.init_array` sees the host and stays inert, so this
+/// is safe off the game thread; nothing of it runs until `arkfix_activate_v1`. An opened copy
+/// that never swaps in (a newer library replaced it first) stays loaded and inert, like every
+/// past generation.
+fn open_arkfix(copy: &Path) -> Result<ArkfixOpened, String> {
+    let cpath = CString::new(copy.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
+    let h = unsafe { libc::dlopen(cpath.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+    if h.is_null() {
+        let err = unsafe {
+            let p = libc::dlerror();
+            if p.is_null() { "dlopen failed".into() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
+        };
+        return Err(err);
+    }
+    let act_sym = unsafe { libc::dlsym(h, c"arkfix_activate_v1".as_ptr()) };
+    let deact_sym = unsafe { libc::dlsym(h, c"arkfix_deactivate_v1".as_ptr()) };
+    if act_sym.is_null() || deact_sym.is_null() {
+        return Err("missing arkfix_activate_v1 / arkfix_deactivate_v1".into());
+    }
+    Ok(ArkfixOpened { activate: unsafe { std::mem::transmute(act_sym) }, deactivate: unsafe { std::mem::transmute(deact_sym) } })
+}
+
+/// Whether a prepare job made for (`mtime`, `active_sha`) still serves the library on disk now.
+fn prep_job_current(job_mtime: (u64, u32), job_active: &str, mtime: (u64, u32), active: &str) -> bool {
+    job_mtime == mtime && job_active == active
+}
+
+/// The finished preparation of the library at `lib` (mtime `mtime`), or `None` while it runs off
+/// the game thread. Starts it on first ask, and starts it over when the library changed again.
+fn take_or_start_arkfix_prepare(rt: &mut HostRuntime, lib: &Path, mtime: (u64, u32), dir: Option<PathBuf>) -> Option<ArkfixPrepared> {
+    if let Some(job) = rt.arkfix_prep.take()
+        && prep_job_current(job.mtime, &job.active_sha, mtime, &rt.arkfix_sha256)
+    {
+        if !job.worker.is_finished() {
+            rt.arkfix_prep = Some(job);
+            return None;
+        }
+        return Some(job.worker.join().unwrap_or_else(|_| ArkfixPrepared {
+            verdict: Err("hot-swap preparation thread panicked".into()),
+            plan: ArkfixReload::Swap,
+            opened: Ok(None),
+            prep_ms: 0.0,
+        }));
+    }
+    let (next_gen, active_sha, lib_owned) = (rt.arkfix_gen + 1, rt.arkfix_sha256.clone(), lib.to_path_buf());
+    let active_for_worker = active_sha.clone();
+    let dir_for_worker = dir.clone();
+    match std::thread::Builder::new()
+        .name("arkfix-hotswap-prep".into())
+        .spawn(move || prepare_arkfix(&lib_owned, mtime, next_gen, &active_for_worker, dir_for_worker.as_deref()))
+    {
+        Ok(worker) => {
+            rt.arkfix_prep = Some(ArkfixPrepJob { mtime, active_sha, worker });
+            None
+        }
+        // No thread to spare: prepare here, as before.
+        Err(_) => Some(prepare_arkfix(lib, mtime, next_gen, &active_sha, dir.as_deref())),
+    }
+}
+
+/// Between frames: the swap itself (old generation off, hooks detached, new one on), or the
+/// refusal the gate or the plan made.
+fn apply_arkfix_prepared(rt: &mut HostRuntime, lib_path: &Path, mtime: (u64, u32), p: ArkfixPrepared, ticks: u64, dir: Option<&Path>) {
+    rt.arkfix_mtime = mtime;
+    let hash = match p.verdict {
+        Err(why) => {
+            eprintln!("arkfix: GATE REFUSED hot-swap {}: {why}", lib_path.display());
+            if let Some(d) = dir {
+                let (g, h, t) = (rt.arkfix_gen, rt.arkfix_hooks, rt.arkfix_taps);
+                write_arkfix_receipt(d, &rt.arkfix_sha256, g, h, t, true, false, 0.0, ticks, Some(&why));
+            }
+            return;
+        }
+        Ok(hash) => hash,
+    };
+    match p.plan {
+        ArkfixReload::RefreshReceipt => {
+            if let Some(d) = dir {
+                let (g, h, t) = (rt.arkfix_gen, rt.arkfix_hooks, rt.arkfix_taps);
+                write_arkfix_receipt(d, &hash, g, h, t, true, false, 0.0, ticks, None);
+            }
+            return;
+        }
+        ArkfixReload::RefuseLegacy => {
+            // A pre-hotswap build would run `.init_array` on dlopen and re-hook the live server.
+            let why = "libarkfix.so is a pre-hotswap build (no arkfix_activate_v1/arkfix_deactivate_v1); it loads only at a server restart";
+            eprintln!("arkfix: refused hot-swap of {} ({}): {why}", lib_path.display(), &hash[..12]);
+            if let Some(d) = dir {
+                write_arkfix_receipt(d, &hash, rt.arkfix_gen, 0, 0, true, false, 0.0, ticks, Some(why));
+            }
+            return;
+        }
+        ArkfixReload::Swap => {}
+    }
+    let t0 = Instant::now();
+    let next_gen = rt.arkfix_gen + 1;
+    let load_res = match p.opened {
+        Ok(Some(lib)) => swap_in_arkfix(rt.active_activate, rt.active_deactivate, lib),
+        Ok(None) => Err("library was not opened".to_string()),
+        Err(e) => Err(e),
+    };
+    let swap_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    GAP_CAUSE.fetch_or(GAP_ARKFIX_SWAP, Ordering::Relaxed);
+    match load_res {
+        Ok((hooks_ok, taps_ok, lib)) => {
+            rt.arkfix_gen = next_gen;
+            rt.arkfix_sha256 = hash.clone();
+            rt.arkfix_hooks = hooks_ok;
+            rt.arkfix_taps = taps_ok;
+            rt.active_activate = Some(lib.activate);
+            rt.active_deactivate = Some(lib.deactivate);
+            eprintln!(
+                "arkfix: hot-swapped {} -> gen {} (sha256 {}, {} hooks, {} taps) in {:.2} ms on the game thread (gated and opened in {:.2} ms off it)",
+                lib_path.display(),
+                next_gen,
+                &hash[..12],
+                hooks_ok,
+                taps_ok,
+                swap_ms,
+                p.prep_ms
+            );
+            if let Some(d) = dir {
+                write_arkfix_receipt(d, &hash, next_gen, hooks_ok, taps_ok, true, true, swap_ms, ticks, None);
+            }
+        }
+        Err(err) => {
+            eprintln!("arkfix: hot-swap FAILED for {} (sha256 {}): {err}", lib_path.display(), &hash[..12]);
+            if let Some(d) = dir {
+                write_arkfix_receipt(d, &hash, rt.arkfix_gen, 0, 0, true, false, swap_ms, ticks, Some(&err));
+            }
+        }
+    }
+}
+
+/// The game-thread part of a swap: the old generation deactivates, every hook detaches, the new
+/// generation activates (the old one comes back if it refuses).
+fn swap_in_arkfix(
+    old_activate: Option<ActivateFn>,
+    old_deactivate: Option<unsafe extern "C" fn()>,
+    lib: ArkfixOpened,
+) -> Result<(u32, u32, ArkfixOpened), String> {
+    if let Some(old_deact) = old_deactivate {
+        unsafe { old_deact() };
+    }
+    ACTIVE_END_FRAME.store(0, Ordering::Release);
+    let _ = hook::detach_all();
+    let _ = unsafe { hook::hook_bytes_into(END_FRAME_ADDR, END_FRAME_PROLOGUE, host_end_frame as *const () as usize, &HOST_END_FRAME_ORIG) };
+    let host_ptr = HOST_SINGLETON.get().unwrap() as *const ArkfixHostV1;
+    let real_sys = unsafe { (*host_ptr).real_syscall };
+    if real_sys != 0 {
+        unsafe { (*(SYSCALL_GOT as *const AtomicUsize)).store(real_sys, Ordering::Release) };
+    }
+    let mut hooks_ok = 0u32;
+    let mut taps_ok = 0u32;
+    let rc = unsafe { (lib.activate)(host_ptr, &mut hooks_ok, &mut taps_ok) };
+    if rc != 0 {
+        // Restore previous generation instead of leaving all hooks detached.
+        if let Some(prev_act) = old_activate {
+            let mut rh = 0u32;
+            let mut rtaps = 0u32;
+            let _ = unsafe { prev_act(host_ptr, &mut rh, &mut rtaps) };
+        }
+        return Err(format!("arkfix_activate_v1 returned {rc}"));
+    }
+    Ok((hooks_ok, taps_ok, lib))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -913,6 +1010,60 @@ mod tests {
         assert_eq!(g.on_end_frame(t0 + Duration::from_millis(t), 0), None);
         t += 1100;
         assert!(g.on_end_frame(t0 + Duration::from_millis(t), 0).is_some());
+    }
+
+    fn tmp_lib(tag: &str, bytes: &[u8]) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("arkfix-prep-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("libarkfix.so");
+        std::fs::write(&p, bytes).unwrap();
+        p
+    }
+
+    #[test]
+    fn prepare_gates_the_copy_it_opens_and_plans_against_the_active_build() {
+        // Unenforced gate (no map dir) still hashes: the verdict is the copy's sha256.
+        let image: &[u8] = b"\x7fELF\0arkfix_host_v1\0arkfix_activate_v1\0arkfix_deactivate_v1\0";
+        let lib = tmp_lib("swap", image);
+        let sha = sha256_file(&lib).unwrap();
+        let p = prepare_arkfix(&lib, (1, 2), 2, "old", None);
+        assert_eq!(p.verdict.as_deref(), Ok(sha.as_str()));
+        assert_eq!(p.plan, ArkfixReload::Swap);
+        // Not a real ELF: the open fails off the game thread and the swap reports it.
+        assert!(matches!(&p.opened, Err(e) if !e.is_empty()), "{}", p.opened.as_ref().err().map_or("opened", |e| e));
+
+        let same = prepare_arkfix(&lib, (1, 2), 2, &sha, None);
+        assert_eq!(same.plan, ArkfixReload::RefreshReceipt);
+        assert!(matches!(same.opened, Ok(None)));
+
+        let legacy = tmp_lib("legacy", b"\x7fELF....\0arkfix_enabled\0arkfix_mask\0");
+        let old = prepare_arkfix(&legacy, (1, 2), 2, "old", None);
+        assert_eq!(old.plan, ArkfixReload::RefuseLegacy);
+        assert!(matches!(old.opened, Ok(None)));
+
+        // The worker's copy never outlives the preparation.
+        let leftover = std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with(&format!("arkfix-hot-{}-2-1-2", std::process::id())));
+        assert!(!leftover);
+    }
+
+    #[test]
+    fn missing_library_is_refused_by_the_gate_not_swapped() {
+        let gone = std::env::temp_dir().join(format!("arkfix-prep-gone-{}/libarkfix.so", std::process::id()));
+        let p = prepare_arkfix(&gone, (1, 2), 2, "old", None);
+        assert!(p.verdict.is_err());
+        assert!(p.opened.is_err());
+    }
+
+    #[test]
+    fn a_preparation_serves_only_the_library_and_build_it_was_made_for() {
+        assert!(prep_job_current((10, 5), "aaa", (10, 5), "aaa"));
+        // The file changed again after the worker copied it: prepare (and gate) again.
+        assert!(!prep_job_current((10, 5), "aaa", (11, 0), "aaa"));
+        // Another build went active meanwhile (e.g. a rollback swap): the plan is stale.
+        assert!(!prep_job_current((10, 5), "aaa", (10, 5), "bbb"));
     }
 
     #[test]
