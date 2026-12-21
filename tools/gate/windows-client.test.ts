@@ -160,7 +160,7 @@ describe("provision warms every door slot at origin/main, under door's slot lock
     const stub = `${home}/bin`;
     const setup = [
       "set -e",
-      `mkdir -p "${stub}" && printf '#!/bin/sh\\necho "$(basename "$PWD") $CARGO_TARGET_DIR $@" >> "$HOME/cargo.log"\\n' > "${stub}/cargo" && chmod +x "${stub}/cargo"`,
+      `mkdir -p "${stub}" && printf '#!/bin/sh\\necho "$(basename "$PWD") $CARGO_TARGET_DIR W=$RUSTC_WRAPPER $@" >> "$HOME/cargo.log"\\n' > "${stub}/cargo" && printf '#!/bin/sh\\nexit 0\\n' > "${stub}/sccache" && chmod +x "${stub}/cargo" "${stub}/sccache"`,
       'c="$HOME/door/OpenARK"; mkdir -p "$c/ark-render" && cd "$c" && git init -q -b main && git config user.email t@t && git config user.name t',
       `for d in ${LINUX_WARM_WORKSPACES.map((w) => w.ws).filter(Boolean).join(" ")}; do mkdir -p "$c/$d" && echo x > "$c/$d/.warmkeep"; done`,
       'echo a > ark-render/Cargo.toml && git add -A && git commit -qm A && git rev-parse HEAD > "$HOME/A"',
@@ -205,13 +205,23 @@ describe("provision warms every door slot at origin/main, under door's slot lock
       expect(checks.length).toBe(LINUX_WARM_WORKSPACES.length);
       expect(tests.length).toBe(LINUX_WARM_WORKSPACES.length);
       for (const l of [...checks, ...tests]) expect(l).toContain(`door/.cache/OpenARK/${n}/shared/target`);
-      expect(checks.some((l) => new RegExp(`shared/target $`).test(l) || l.includes("shared/target check"))).toBe(true);
+      expect(checks.some((l) => l.includes("shared/target W="))).toBe(true);
       expect(checks.some((l) => l.includes("shared/target-games-evolved-ark-server"))).toBe(true);
-      // The Windows-only crates the Linux stages skip stay skipped in the warm (ark-panel from the tests only).
-      expect(checks.some((l) => l.includes("--exclude ark-loader"))).toBe(true);
-      expect(tests.some((l) => l.includes("--exclude ark-panel"))).toBe(true);
+      // The Windows-only crates the Linux stages skip stay skipped in the warm (ark-panel from the tests only),
+      // and the excludes ride with --workspace: cargo refuses --exclude without it, which failed ark-render's
+      // warm on every slot on Dec 21 while looking like a compile error.
+      expect(checks.some((l) => l.includes("--all-targets --workspace --exclude ark-render --exclude ark-loader"))).toBe(true);
+      expect(tests.some((l) => l.includes("--no-run --workspace --exclude ark-render --exclude ark-loader --exclude ark-panel"))).toBe(true);
       expect(checks.some((l) => l.includes("--exclude ark-panel"))).toBe(false);
+      // sccache is detected, not assumed: a runner without it (Boat) warms unwrapped instead of failing every
+      // Linux compile. With one on PATH the warm uses it (the stub above).
+      expect(checks.some((l) => /W=\S*sccache/.test(l))).toBe(true);
+      expect(tests.some((l) => /W=\S*sccache/.test(l))).toBe(true);
     }
+    const script = readFileSync(`${home}/warm.sh`, "utf8");
+    expect(script).toContain("SCC=$(command -v sccache || true)");
+    expect(script).toContain('RUSTC_WRAPPER="$SCC"');
+    expect(script).not.toContain("RUSTC_WRAPPER=sccache ");
     expect(log.some((l) => l.startsWith("3 "))).toBe(false);
     expect(existsSync(`${home}/door/OpenARK.slots/2/junk`)).toBe(false);
     for (const n of DOOR_SLOTS.filter((x) => x !== "3")) expect(existsSync(`${home}/door/OpenARK.slots/${n}.lock`)).toBe(false);

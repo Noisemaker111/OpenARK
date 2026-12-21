@@ -444,6 +444,9 @@ export const linuxWarmTargetSuffix = (ws: string): string => (ws ? `-${ws.replac
  * the slot's {shared}/target<ws>), because {shared} is per slot: a slot that only ever compiled for Windows still
  * paid a cold Linux check/test build on its first Rust door (Dec 21: 13 parallel cold `cargo check` entries at
  * 28–45 s ate the whole 60 s budget before the tests stage started; the same sha warm took 0.3–1.1 s per entry).
+ * Two Dec 21 provision bugs lived here: `--exclude` without `--workspace` is a cargo usage error (ark-render's
+ * warm failed on every slot while looking like a compile failure), and a runner with no sccache (Boat) failed
+ * every Linux warm. Excludes now ride with --workspace, and sccache is used only when the runner has it.
  */
 export function warmSlotsScript(spec: Spec, sha: string, url: string): string {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`warm needs a full commit sha, got ${sha}`);
@@ -452,14 +455,16 @@ export function warmSlotsScript(spec: Spec, sha: string, url: string): string {
   // door.json's {cache}/target-win: ~/door/.cache/<repo>/<slot>/target-win on the runner.
   const cmds = checkCommands(spec, '$HOME/door/.cache/OpenARK/$n/target-win');
   const env = `ARK_PDB_SHA256=${spec.pdbSha256} COMPUTE_INPUTS="$HOME/.cache/compute-pool/inputs-v1"`;
-  const excl = (xs: string[]) => xs.map((x) => ` --exclude ${x}`).join("");
+  // `--exclude` needs `--workspace` (cargo refuses it beside a bare `-p`-less invocation: the ark-render warm
+  // bug). sccache is detected, not assumed: a runner without it (Boat) warms unwrapped instead of failing all.
+  const excl = (xs: string[]) => (xs.length ? ` --workspace${xs.map((x) => ` --exclude ${x}`).join("")}` : "");
   const linuxCmds = LINUX_WARM_WORKSPACES.flatMap((w) => {
     const dir = w.ws ? `"$d/${w.ws}"` : '"$d"';
     const tgt = `"$HOME/door/.cache/OpenARK/$n/shared/target${linuxWarmTargetSuffix(w.ws)}"`;
     const label = w.ws || ".";
     return [
-      `  (cd ${dir} && RUSTC_WRAPPER=sccache CARGO_TARGET_DIR=${tgt} cargo check --all-targets${excl(w.excludeCheck)} -q >/dev/null 2>&1) || bad="$bad check:${label}"`,
-      `  (cd ${dir} && RUSTC_WRAPPER=sccache RUST_BACKTRACE=1 CARGO_TARGET_DIR=${tgt} cargo test --profile fast --lib --no-run${excl(w.excludeTests)} -q >/dev/null 2>&1) || bad="$bad test:${label}"`,
+      `  (cd ${dir} && RUSTC_WRAPPER="$SCC" CARGO_TARGET_DIR=${tgt} cargo check --all-targets${excl(w.excludeCheck)} -q >/dev/null 2>&1) || bad="$bad check:${label}"`,
+      `  (cd ${dir} && RUSTC_WRAPPER="$SCC" RUST_BACKTRACE=1 CARGO_TARGET_DIR=${tgt} cargo test --profile fast --lib --no-run${excl(w.excludeTests)} -q >/dev/null 2>&1) || bad="$bad test:${label}"`,
     ];
   });
   return [
@@ -469,6 +474,7 @@ export function warmSlotsScript(spec: Spec, sha: string, url: string): string {
     `git -C "$clone" cat-file -e "$sha^{commit}" 2>/dev/null || GIT_TERMINAL_PROMPT=0 git -C "$clone" fetch -q --no-tags '${url}' '+refs/heads/main:refs/door/trunk'`,
     `git -C "$clone" cat-file -e "$sha^{commit}" 2>/dev/null || { echo "warm: could not fetch $sha into the door clone"; exit 0; }`,
     `mkdir -p "$slots"`,
+    `SCC=$(command -v sccache || true)`,
     `for n in ${DOOR_SLOTS.join(" ")}; do`,
     `  d="$slots/$n"; lock="$slots/$n.lock"`,
     // door.mjs tryLock: a lock dir whose pid is gone (or never written and older than 10 s) is stale.
