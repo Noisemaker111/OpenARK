@@ -5,6 +5,8 @@
 use ark_patcher::cli::{parse_args, run_cli, usage, LaunchMode};
 use std::process::ExitCode;
 
+mod fleet_emit;
+
 #[cfg(windows)]
 fn std_handle_is_attached(std_id: windows_sys::Win32::System::Console::STD_HANDLE) -> bool {
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
@@ -43,6 +45,7 @@ fn main() -> ExitCode {
     };
     #[cfg(feature = "standalone")]
     std::env::set_var("ARK_PATCHER_PAYLOAD_DIR", bundle.path());
+    fleet_emit::emit("app.start", "launch");
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     match parse_args(&raw_args) {
         Ok(LaunchMode::Help) => {
@@ -58,6 +61,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(LaunchMode::Mcp(globals)) => {
+            fleet_emit::emit("mcp.start", "");
             #[cfg(windows)]
             attach_parent_console_if_needed();
             let ctx = globals.ctx(false);

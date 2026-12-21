@@ -39,6 +39,16 @@
 // no crash or rollback while settling) writes a record to the primary checkout's target/hot-reload-proofs.jsonl
 // (tools/gate/real-use.ts). Hot reload replaces booting the accept rig's second ARK for in-game changes.
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, watch, writeFileSync, openSync, readSync, closeSync } from "node:fs";
+import { homedir } from "node:os";
+
+// fleet-telemetry: append one event to the local fleet store; never throws into the deploy.
+function fleetEmit(event: string, note = ""): void {
+  try {
+    const store = process.env.FLEET_TELEMETRY_STORE || join(homedir(), ".local", "share", "fleet-telemetry", "events.jsonl");
+    mkdirSync(join(store, ".."), { recursive: true });
+    appendFileSync(store, JSON.stringify({ v: 1, ts: new Date().toISOString(), project: "OpenARK", event, note: note.slice(0, 200) }) + "\n");
+  } catch {}
+}
 import { join, resolve } from "node:path";
 import { sha256Buffer, sha256File } from "./kit/fs.ts";
 import { versionCode, versionLabel } from "./release-version.ts";
@@ -764,6 +774,7 @@ async function main() {
     const refused = outOfPipeline({ pipelineRun: f.pipelineRun, jonAsked: f.jonAsked, dryRun: f.dryRun, jonTargets: [`the live maps (${serverMaps})`] });
     if (refused) throw new Error(refused);
   }
+  fleetEmit("dev.start", `dryRun=${f.dryRun} client=${wantClient} server=${serverMaps ?? "-"}`);
   if (f.jonAsked) say(`  Jon asked for this build in his game: "${f.jonAsked}"`);
   const failedRow = (target: string) => (e: unknown): Row[] => [{ target, version: "-", state: "failed", reason: (e as Error).message, at: elapsed() }];
   const live = await import("../ark-render/tools/vps/live.ts");
@@ -785,6 +796,7 @@ async function main() {
     );
   }
   const rows = (await Promise.all(legs)).flat();
+  fleetEmit("dev.finish", `failed=${rows.filter((r) => r.state === "failed").length} elapsed=${elapsed().toFixed(1)}s`);
   say(`done in ${elapsed().toFixed(1)}s`);
   console.log(live.formatLiveTable(rows));
   if (process.env.OPENARK_DEV_ROWS) writeFileSync(process.env.OPENARK_DEV_ROWS, JSON.stringify(rows));
