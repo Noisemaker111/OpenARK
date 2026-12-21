@@ -2,7 +2,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { enqueue, gitIn, hotfixWhy, LAND_PUSH_MARKER, oldCommits, primaryCheckoutRoot, queued, rebaseOnMoved, stackOnto, takeQueue } from "./land-queue.ts";
+import { enqueue, gitIn, hotfixWhy, LAND_PUSH_MARKER, oldCommits, primaryCheckoutRoot, queued, rebaseOnMoved, stackOnto, takeQueue, verdictFor } from "./land-queue.ts";
 
 // Each scratch repo is ~20 git processes; on Windows that is several seconds.
 setDefaultTimeout(60_000);
@@ -208,5 +208,23 @@ describe(".githooks/pre-push", () => {
     expect(push({}, "v9.9.9").code).toBe(0);
     expect(push({ [LAND_PUSH_MARKER]: "run-1" }, "main:main").code).toBe(0);
     expect(s.run(s.origin, "log", "-1", "--format=%s", "main")).toBe("next");
+  });
+});
+
+describe("land --queue --wait reads each SHA's own verdict from the land result", () => {
+  const r = (at: string, batch: object, extra: object = {}) => JSON.stringify({ run: `r-${at}`, stage: "land", event: "result", at, ms: 1, ok: true, batch, ...extra });
+  test("landed, already on main, dropped with why, failed gate; results before the queue time are ignored", () => {
+    const lines = [
+      r("2026-12-21T01:00:00Z", { landed: ["aaa"], dropped: [] }),
+      "{half-written",
+      r("2026-12-21T02:00:00Z", { landed: [], dropped: [{ sha: "bbb", why: "conflicts with the stack in x.rs" }], failed: ["ccc"] }, { ok: false, why: "gate FAILED" }),
+      r("2026-12-21T03:00:00Z", { landed: ["aaa"], dropped: [], already: ["ddd"] }),
+    ];
+    const since = "2026-12-21T01:30:00Z";
+    expect(verdictFor(lines, "aaa", since)).toMatchObject({ kind: "landed", run: "r-2026-12-21T03:00:00Z" });
+    expect(verdictFor(lines, "bbb", since)?.text).toContain("conflicts with the stack in x.rs");
+    expect(verdictFor(lines, "ccc", since)).toMatchObject({ kind: "failed" });
+    expect(verdictFor(lines, "ddd", since)).toMatchObject({ kind: "already" });
+    expect(verdictFor(lines, "eee", since)).toBeNull();
   });
 });

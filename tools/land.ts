@@ -30,13 +30,13 @@
 // if more was queued meanwhile. A failed gate puts main back as it was before the batch. Landing never touches
 // players: what landed waits for `openark train`, which the Lead runs on Jon's word (tools/train.ts); a commit
 // with a `Hotfix: <why>` trailer is named here and listed first in `openark train status`.
-import { appendFileSync, createWriteStream, mkdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, watch } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { acceptGate } from "./accept/gate.ts";
 import { passFor, contentTree } from "./gate/pass.ts";
 import { gateOs, linuxCrates, linuxCratesTouched } from "./gate/plan.ts";
 import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
-import { enqueue, gitIn, hotfixWhy, oldCommits, LAND_PUSH_MARKER, primaryCheckoutRoot, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
+import { enqueue, gitIn, hotfixWhy, verdictFor, type Verdict, oldCommits, LAND_PUSH_MARKER, primaryCheckoutRoot, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
 import { clientKey, findProof, hotReloadAsk, proofFile, realUseRoute, type RealUseRoute } from "./gate/real-use.ts";
 
@@ -71,13 +71,15 @@ if (args.includes("--queue")) {
   const shas: string[] = [];
   let badArg: string | null = null;
   let afterQueue = false;
+  const wait = args.includes("--wait");
   for (const a of args) {
+    if (a === "--wait") continue;
     if (a === "--queue") { afterQueue = true; continue; }
     if (!afterQueue || a.startsWith("-")) { badArg = a; break; }
     shas.push(a);
   }
   if (badArg !== null || !shas.length) {
-    console.error(badArg !== null ? `openark land --queue: unexpected argument "${badArg}"\nusage: openark land --queue <sha> [<sha>...]` : "usage: openark land --queue <sha> [<sha>...]");
+    console.error(badArg !== null ? `openark land --queue: unexpected argument "${badArg}"\nusage: openark land --queue <sha> [<sha>...] [--wait]` : "usage: openark land --queue <sha> [<sha>...] [--wait]");
     process.exit(2);
   }
   const resolved: { full: string; subject: string }[] = [];
@@ -91,6 +93,7 @@ if (args.includes("--queue")) {
     const subject = Bun.spawnSync(["git", "log", "-1", "--format=%s", full], { cwd: root, stdout: "pipe" }).stdout.toString().trim();
     resolved.push({ full, subject });
   }
+  const since = new Date().toISOString();
   // Append first, look at the lock second: a land that is ending releases first and reads the queue second.
   for (const { full, subject } of resolved) enqueue(queueFile, { sha: full, at: new Date().toISOString(), by: subject.slice(0, 120) });
   const n = queued(queueFile).length;
@@ -98,8 +101,51 @@ if (args.includes("--queue")) {
   for (const { full, subject } of resolved) console.log(`queued ${full.slice(0, 10)} ${subject} (${n} waiting)`);
   if (held && pidAlive(held.pid)) console.log(`land run ${held.run} (pid ${held.pid}) is running; when it ends the next land takes everything queued`);
   else console.log(startBackgroundLand());
-  console.log(`Result: the land's {"event":"result"} line in target/land-runs.jsonl; batch.landed / batch.dropped name each SHA.`);
-  process.exit(0);
+  if (!wait) {
+    console.log(`Result: the land's {"event":"result"} line in target/land-runs.jsonl; batch.landed / batch.dropped name each SHA (or queue with --wait).`);
+    process.exit(0);
+  }
+  // --wait: the one command a worker runs. It returns when the land that took these SHAs wrote its result: landed,
+  // dropped (and why) or failed. No polling by the worker, no "is anyone else landing": the queue batches them.
+  const ledgerFile = join(stateDir, "land-runs.jsonl");
+  let code = 0;
+  for (const { full } of resolved) {
+    const v = await waitForVerdict(ledgerFile, queueFile, lockFile, full, since);
+    console.log(`${full.slice(0, 10)}: ${v.text}`);
+    if (v.kind !== "landed" && v.kind !== "already") code = 1;
+  }
+  process.exit(code);
+}
+
+/** Resolves when a land result after `since` names `sha`, or when no land runs and the SHA still waits in the queue. */
+async function waitForVerdict(ledgerFile: string, qFile: string, lFile: string, sha: string, since: string): Promise<Verdict> {
+  for (;;) {
+    const lines = existsSync(ledgerFile) ? readFileSync(ledgerFile, "utf8").split("\n").slice(-2000) : [];
+    const v = verdictFor(lines, sha, since);
+    if (v) return v;
+    const held = readLock(lFile);
+    if (!(held && pidAlive(held.pid)) && queued(qFile).some((e) => e.sha === sha)) {
+      // Nothing runs and it was never taken: the last land stopped before taking the queue (dirty main, stale base...).
+      const last = lines.map((l) => { try { return JSON.parse(l) as LandEvent; } catch { return null; } }).filter((e) => e?.event === "result").at(-1);
+      if (last && last.at >= since) return { kind: "failed", text: `not taken: the land stopped first (${(last as { why?: string }).why ?? "see target/land-runs.jsonl"}); it still waits in the queue` };
+    }
+    await ledgerChange(ledgerFile, 5_000);
+  }
+}
+
+function ledgerChange(file: string, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    let w: ReturnType<typeof watch> | null = null;
+    const done = () => {
+      clearTimeout(t);
+      w?.close();
+      resolve();
+    };
+    const t = setTimeout(done, ms); // a land killed mid-run writes nothing: re-read the lock on this beat
+    try {
+      w = watch(dirname(file), done);
+    } catch {}
+  });
 }
 
 const run = stamp();
@@ -127,6 +173,7 @@ function result(ok: boolean, why?: string) {
   const b = batch && {
     landed: ok ? batch.applied.map((a) => a.sha) : [],
     dropped: batch.dropped,
+    already: batch.already,
     ...(ok ? {} : { failed: batch.applied.map((a) => a.sha) }),
   };
   event({ run, stage: "land", event: "result", at: new Date().toISOString(), ms: Math.round(performance.now() - t0), ok, ...(why ? { why: why.slice(0, 300) } : {}), ...(b ? { batch: b } : {}) });
