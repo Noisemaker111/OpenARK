@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LANES, lanePaths, under } from "../ship-inputs.ts";
 import { panelScript } from "./panel-step.ts";
-import { loadProbes, need, type Probe, probeDef, type ProofRecord, probesFor, type ReleaseCommit, testHost, verdict } from "./proof.ts";
+import { laneKeyOf, loadProbes, need, type Probe, probeDef, type ProofRecord, probesFor, type ReleaseCommit, testHost, verdict } from "./proof.ts";
 
 const root = resolve(import.meta.dir, "../..");
 const paths = lanePaths(root);
@@ -34,6 +34,8 @@ const pass = (id: string, over: Partial<ProofRecord["probes"][number]> = {}) => 
 });
 const record = (...p: ProofRecord["probes"]): ProofRecord => ({ version: 1, key: "k", sha: "s", probes: p });
 const all = () => true;
+/** Every probe's record is `r` (one lane set in these tests). */
+const at = (r: ProofRecord | null, exists: (rel: string) => boolean = all) => () => ({ key: "k", record: r, exists });
 
 describe("which probes prove a file", () => {
   test("the most specific covers path wins; equal paths need every probe that names them", () => {
@@ -69,34 +71,34 @@ describe("train refuses a sha without in-game proof", () => {
   const n = need(release, paths, probes);
 
   test("no record: refused, naming the run that proves it", () => {
-    const v = verdict(n, probes, null, "k", ["ark"], all);
+    const v = verdict(n, probes, at(null), ["ark"]);
     expect(v.ok).toBe(false);
-    expect(v.refusals.join("\n")).toContain("no in-game proof for this tree");
-    expect(v.refusals.join("\n")).toContain("probe phone: not run");
+    expect(v.refusals.join("\n")).toContain("probe phone: not run at this client tree (key k)");
+    expect(v.refusals.join("\n")).toContain("openark ingame run");
   });
 
   test("every needed probe passed with an assertion and a capture: ok", () => {
-    expect(verdict(n, probes, record(pass("client-join"), pass("phone")), "k", ["ark"], all).ok).toBe(true);
+    expect(verdict(n, probes, at(record(pass("client-join"), pass("phone"))), ["ark"]).ok).toBe(true);
   });
 
   test("a failed probe, a false assertion, a missing capture or no capture at all: refused", () => {
-    expect(verdict(n, probes, record(pass("client-join"), pass("phone", { ok: false, why: "exit 1" })), "k", [], all).refusals).toEqual(["probe phone: FAILED: exit 1 (phone)"]);
-    expect(verdict(n, probes, record(pass("client-join"), pass("phone", { assertions: [{ what: "open", ok: false }] })), "k", [], all).ok).toBe(false);
-    expect(verdict(n, probes, record(pass("client-join"), pass("phone", { assertions: [] })), "k", [], all).ok).toBe(false);
-    expect(verdict(n, probes, record(pass("client-join"), pass("phone", { captures: [] })), "k", [], all).ok).toBe(false);
-    expect(verdict(n, probes, record(pass("client-join"), pass("phone")), "k", [], (rel) => !rel.startsWith("phone/")).ok).toBe(false);
+    expect(verdict(n, probes, at(record(pass("client-join"), pass("phone", { ok: false, why: "exit 1" }))), []).refusals).toEqual(["probe phone: FAILED: exit 1 (phone)"]);
+    expect(verdict(n, probes, at(record(pass("client-join"), pass("phone", { assertions: [{ what: "open", ok: false }] }))), []).ok).toBe(false);
+    expect(verdict(n, probes, at(record(pass("client-join"), pass("phone", { assertions: [] }))), []).ok).toBe(false);
+    expect(verdict(n, probes, at(record(pass("client-join"), pass("phone", { captures: [] }))), []).ok).toBe(false);
+    expect(verdict(n, probes, at(record(pass("client-join"), pass("phone")), (rel) => !rel.startsWith("phone/")), []).ok).toBe(false);
   });
 
   test("a probe that ran on the live game host proves nothing", () => {
-    const v = verdict(n, probes, record(pass("client-join"), pass("phone", { host: "ark" })), "k", ["ark", "203.0.113.7"], all);
+    const v = verdict(n, probes, at(record(pass("client-join"), pass("phone", { host: "ark" }))), ["ark", "203.0.113.7"]);
     expect(v.refusals).toEqual(["probe phone: REFUSED: ran on the live game host ark (phone)"]);
   });
 
   test("a probe with no runner yet cannot pass, and a file no probe covers is refused", () => {
     const exe = need([commit("c", ["installer/src/api/launch.rs"])], paths, probes);
-    expect(verdict(exe, probes, record(pass("installer-join")), "k", [], all).refusals[0]).toContain("NO RUNNER");
+    expect(verdict(exe, probes, at(record(pass("installer-join"))), []).refusals[0]).toContain("NO RUNNER");
     const odd = need([commit("d", ["site/index.html"])], paths, probes);
-    expect(verdict(odd, probes, record(), "k", [], all).refusals[0]).toStartWith("no probe covers site/index.html (client)");
+    expect(verdict(odd, probes, at(record()), []).refusals[0]).toStartWith("no probe covers site/index.html (client)");
   });
 
   test("a probe or its client script changed since it ran: stale, refused; an unchanged one still proves", () => {
@@ -106,13 +108,36 @@ describe("train refuses a sha without in-game proof", () => {
     const ran = probeDef(phone, script("spawn\nphone\n"));
     const defs = (body: string) => new Map(ps.map((p) => [p.id, probeDef(p, script(body))]));
     const rec = record(pass("client-join", { def: probeDef(probes[0]!, script("")) }), pass("phone", { def: ran }));
-    expect(verdict(n, ps, rec, "k", [], all, defs("spawn\nphone\n")).ok).toBe(true);
-    expect(verdict(n, ps, rec, "k", [], all, defs("spawn\nphone\nui-dump phone\n")).refusals).toEqual(["probe phone: STALE: the probe or its script changed since it ran (phone)"]);
+    expect(verdict(n, ps, at(rec), [], defs("spawn\nphone\n")).ok).toBe(true);
+    expect(verdict(n, ps, at(rec), [], defs("spawn\nphone\nui-dump phone\n")).refusals).toEqual(["probe phone: STALE: the probe or its script changed since it ran (phone)"]);
     expect(probeDef({ ...phone, what: "reworded", covers: ["x"] }, script("spawn\nphone\n"))).toBe(ran);
   });
 
   test("nothing player-facing: nothing to prove", () => {
-    expect(verdict(need([commit("e", ["tools/check.ts"])], paths, probes), probes, null, "k", [], all).ok).toBe(true);
+    expect(verdict(need([commit("e", ["tools/check.ts"])], paths, probes), probes, at(null), []).ok).toBe(true);
+  });
+
+  test("each probe is proven at its own lanes' tree: a payload landing keeps the server proof", () => {
+    // A fake tree: `ls-tree` of the asked paths, one line per file under them.
+    const tree = (files: Record<string, string>) => (ps: string[]) =>
+      Object.entries(files)
+        .filter(([f]) => ps.some((p) => under(f, p)))
+        .map(([f, blob]) => `100644 blob ${blob}\t${f}`)
+        .join("\n");
+    const before = { "ark-render/crates/ark-render/src/hooks.rs": "a1", "ark-render/crates/livemods/src/lib.rs": "b1", "helpers/ark-contracts/src/lib.rs": "c1" };
+    const payload = { ...before, "ark-render/crates/ark-render/src/hooks.rs": "a2" };
+    const shared = { ...before, "helpers/ark-contracts/src/lib.rs": "c2" };
+    const key = (lane: "client" | "server", files: Record<string, string>) => laneKeyOf([lane], paths, tree(files));
+    expect(key("client", payload)).not.toBe(key("client", before));
+    expect(key("server", payload)).toBe(key("server", before));
+    expect(key("server", shared)).not.toBe(key("server", before));
+    expect(key("client", shared)).not.toBe(key("client", before));
+    expect(key("client", before)).not.toBe(key("server", before));
+
+    const release = need([commit("p", ["ark-render/crates/ark-render/src/hooks.rs", "ark-render/crates/livemods/src/lib.rs"])], paths, probes);
+    const byLane = (p: Probe) => (p.lanes.includes("server") ? { key: "s", record: record(pass("server-libs")), exists: all } : { key: "c", record: null, exists: all });
+    const v = verdict(release, probes, byLane, []);
+    expect(v.refusals).toEqual(["probe client-join: not run at this client tree (key c): `openark ingame run` proves it on the test host (joins)"]);
   });
 });
 

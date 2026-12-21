@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // `openark ingame`: the in-game proof harness the train requires (tools/ingame/proof.ts says what a proof is). It runs
 // each probe's real ARK client or server on the test host from a checkout at the proven sha, records the assertions and
-// copies the captures (logs, state dumps, screenshots) into the canonical checkout's target/ingame/<key>/<probe>/.
+// copies the captures (logs, state dumps, screenshots) into the canonical checkout's target/ingame/<key>/<probe>/, where
+// <key> is the tree of the probe's own lanes (proof.ts laneKey).
 //
 //   openark ingame verify [<rev>]                       exit 0 when <rev> (default origin/main) carries its release's proof
 //   openark ingame plan [<rev>]                         the probes its release needs, with the commits each one proves
@@ -18,7 +19,7 @@ import { spawn } from "node:child_process";
 import { cpSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { ingameVerdict, waiting } from "../train.ts";
-import { lanePaths } from "../ship-inputs.ts";
+import { LANES, lanePaths } from "../ship-inputs.ts";
 import {
   type Assertion,
   formatVerdict,
@@ -27,10 +28,10 @@ import {
   mainRoot,
   need,
   type Probe,
+  laneKey,
   probeDef,
   PROBES_FILE,
-  proofKey,
-  readRecord,
+  proofsAt,
   recordDir,
   resolveHost,
   safeTestHost,
@@ -81,7 +82,8 @@ function cmdPlan(args: string[]): number {
   const probes = probesAt(sha);
   const { w, lanes } = release(sha);
   const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(here), probes, lanes);
-  console.log(`release at ${sha.slice(0, 10)}: ${w.playerFacing.length + w.hotfixes.length} player-facing commit(s), lanes ${lanes.join(", ") || "none"}; proof key ${proofKey(sha, here).slice(0, 12)}`);
+  const keys = LANES.map((l) => `${l} ${laneKey(sha, [l], here).slice(0, 12)}`).join(", ");
+  console.log(`release at ${sha.slice(0, 10)}: ${w.playerFacing.length + w.hotfixes.length} player-facing commit(s), lanes ${lanes.join(", ") || "none"}; proof keys ${keys}`);
   for (const [id, files] of n.probes) {
     const p = probes.find((x) => x.id === id)!;
     const commits = [...new Map(files.map((f) => [f.sha, f.subject])).entries()];
@@ -95,21 +97,28 @@ function cmdPlan(args: string[]): number {
 
 function cmdShow(args: string[]): number {
   const sha = revOf(args);
-  const key = proofKey(sha, here);
-  const r = readRecord(key, main);
-  if (!r) {
-    console.log(`no record for ${sha.slice(0, 10)} (key ${key.slice(0, 12)})`);
-    return 1;
+  const at = proofsAt(sha, here, main);
+  const probes = probesAt(sha);
+  let found = 0;
+  for (const key of [...new Set(probes.map((p) => at(p).key))]) {
+    const p0 = probes.find((p) => at(p).key === key)!;
+    const r = at(p0).record;
+    if (!r) {
+      console.log(`no ${p0.lanes.join("+")} record for ${sha.slice(0, 10)} (key ${key.slice(0, 12)})`);
+      continue;
+    }
+    found++;
+    const dir = recordDir(key, main);
+    console.log(`${p0.lanes.join("+")} record ${dir} (ran at ${r.sha.slice(0, 10)})`);
+    for (const p of r.probes) {
+      console.log(`\n${p.ok ? "ok  " : "FAIL"} ${p.id} on ${p.host} at ${p.at} in ${(p.ms / 1000).toFixed(0)} s${p.why ? ` (${p.why})` : ""}`);
+      for (const a of p.assertions) console.log(`  ${a.ok ? "held" : "FAILED"}: ${a.what}${a.saw ? `\n      saw: ${a.saw.slice(0, 200)}` : ""}`);
+      for (const c of p.captures.slice(0, 12)) console.log(`  capture: ${join(dir, c)}`);
+      if (p.captures.length > 12) console.log(`  ... ${p.captures.length - 12} more captures`);
+    }
+    console.log("");
   }
-  const dir = recordDir(key, main);
-  console.log(`record ${dir} (ran at ${r.sha.slice(0, 10)})`);
-  for (const p of r.probes) {
-    console.log(`\n${p.ok ? "ok  " : "FAIL"} ${p.id} on ${p.host} at ${p.at} in ${(p.ms / 1000).toFixed(0)} s${p.why ? ` (${p.why})` : ""}`);
-    for (const a of p.assertions) console.log(`  ${a.ok ? "held" : "FAILED"}: ${a.what}${a.saw ? `\n      saw: ${a.saw.slice(0, 200)}` : ""}`);
-    for (const c of p.captures.slice(0, 12)) console.log(`  capture: ${join(dir, c)}`);
-    if (p.captures.length > 12) console.log(`  ... ${p.captures.length - 12} more captures`);
-  }
-  return 0;
+  return found ? 0 : 1;
 }
 
 function cmdHost(): number {
@@ -127,10 +136,10 @@ function cmdHost(): number {
 
 // ---------- run ----------
 
-/** A checkout whose proof tree is `sha`'s: this one when clean and the same key, else target/ingame-worktree at sha. */
+/** A checkout that ships what `sha` ships: this one when clean with the same lane trees, else target/ingame-worktree at sha. */
 function checkoutFor(sha: string, say: (s: string) => void, own = false): string {
   const dirty = git(["status", "--porcelain", "--untracked-files=no"], here, true);
-  if (!own && !dirty && proofKey("HEAD", here) === proofKey(sha, here)) return here;
+  if (!own && !dirty && laneKey("HEAD", LANES, here) === laneKey(sha, LANES, here)) return here;
   const wt = join(main, "target", "ingame-worktree");
   if (existsSync(join(wt, ".git"))) {
     git(["reset", "--hard", "-q", sha], wt);
@@ -192,7 +201,8 @@ export function assertAll(expect: Probe["expect"], texts: string[], exitCode: nu
   ];
 }
 
-async function runProbe(p: Probe, sha: string, key: string, host: string, wt: string, say: (s: string) => void): Promise<boolean> {
+async function runProbe(p: Probe, sha: string, host: string, wt: string, say: (s: string) => void): Promise<boolean> {
+  const key = laneKey(sha, p.lanes, here);
   const dir = join(recordDir(key, main), p.id);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -253,16 +263,19 @@ async function cmdRun(args: string[]): Promise<number> {
   const sha = revOf(args);
   const host = safeTestHost();
   const probes = probesAt(sha);
-  const key = proofKey(sha, here);
+  const at = proofsAt(sha, here, main);
   const pi = args.indexOf("--probe");
   let ids: string[];
   if (pi >= 0) ids = (args[pi + 1] ?? "").split(",").filter(Boolean);
   else {
     const { w, lanes } = release(sha);
     const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(here), probes, lanes);
-    const done = readRecord(key, main);
-    const current = (id: string) => probeDef(probes.find((p) => p.id === id)!, (f) => git(["show", `${sha}:${f}`], here, true));
-    ids = [...n.probes.keys()].filter((id) => !done?.probes.some((r) => r.id === id && r.ok && r.def === current(id)));
+    const passed = (id: string) => {
+      const p = probes.find((x) => x.id === id)!;
+      const def = probeDef(p, (f) => git(["show", `${sha}:${f}`], here, true));
+      return at(p).record?.probes.some((r) => r.id === id && r.ok && r.def === def) ?? false;
+    };
+    ids = [...n.probes.keys()].filter((id) => !passed(id));
   }
   const unknown = ids.filter((id) => !probes.some((p) => p.id === id));
   if (unknown.length) throw new Error(`unknown probe(s): ${unknown.join(", ")}`);
@@ -273,10 +286,10 @@ async function cmdRun(args: string[]): Promise<number> {
     return cmdVerify([sha]);
   }
   const wt = checkoutFor(sha, say, args.includes("--worktree"));
-  say(`proving ${sha.slice(0, 10)} (key ${key.slice(0, 12)}) from ${wt} on ${host}: ${runnable.map((p) => p.id).join(", ")}`);
+  say(`proving ${sha.slice(0, 10)} from ${wt} on ${host}: ${runnable.map((p) => `${p.id} (${p.lanes.join("+")} ${at(p).key.slice(0, 12)})`).join(", ")}`);
   let ok = true;
   // One at a time: the client probes share the test host's Wine slots and testmap ports.
-  for (const p of runnable) ok = (await runProbe(p, sha, key, host, wt, say)) && ok;
+  for (const p of runnable) ok = (await runProbe(p, sha, host, wt, say)) && ok;
   const v = ingameVerdict(sha, release(sha).w, release(sha).lanes);
   console.log(formatVerdict(sha, v));
   return ok && v.ok ? 0 : 1;

@@ -18,7 +18,7 @@ import { pidAlive, readLock, releaseLock, takeLock } from "./lock.ts";
 import { httpClient } from "./server-mcp.ts";
 import { type Lane, LANES, lanePaths, under } from "./ship-inputs.ts";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
-import { fileExists, formatVerdict, liveHosts, loadProbes, need, probeDef, PROBES_FILE, proofKey, readRecord, recordDir, type Verdict, verdict } from "./ingame/proof.ts";
+import { formatVerdict, liveHosts, loadProbes, need, probeDef, PROBES_FILE, proofsAt, type Verdict, verdict } from "./ingame/proof.ts";
 
 // ---------- ledger and what waits (pure) ----------
 
@@ -515,17 +515,16 @@ echo "REHEARSE_TM_BOOTED $TM"`;
 
 /**
  * Whether `sha` carries the in-game proof its release of `lanes` needs: the probes are the release's own
- * (`<sha>:tools/ingame/probes.json`), the record is the canonical checkout's target/ingame/<key>/. A sha with no
+ * (`<sha>:tools/ingame/probes.json`), each probe's record is the canonical checkout's target/ingame/<key of its lanes' tree>/. A sha with no
  * probes file has no way to be proven, so it is refused too.
  */
 export function ingameVerdict(sha: string, w: Waiting, lanes: Lane[]): Verdict {
   const text = git(["show", `${sha}:${PROBES_FILE}`], true);
   if (!text) return { ok: false, refusals: [`${sha.slice(0, 10)} has no ${PROBES_FILE}: nothing can prove its release in game`], lines: [] };
   const probes = loadProbes(text);
-  const key = proofKey(sha, callerRoot);
   const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(callerRoot), probes, lanes);
   const defs = new Map(probes.map((p) => [p.id, probeDef(p, (f) => git(["show", `${sha}:${f}`], true))]));
-  return verdict(n, probes, readRecord(key, mainRoot), key, liveHosts(), fileExists(recordDir(key, mainRoot)), defs);
+  return verdict(n, probes, proofsAt(sha, callerRoot, mainRoot), liveHosts(), defs);
 }
 
 // ---------- subcommands ----------

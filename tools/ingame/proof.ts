@@ -11,9 +11,10 @@
 //   openark ingame show [<rev>]            the recorded probes for <rev>'s tree: assertions and capture paths
 //   openark ingame host                    the test host the probes run on, and why it is not the live game host
 //
-// A proof is keyed by the player-facing tree (every lane path plus this folder's probes and scripts), not the commit, so a
-// tools-only landing after a run keeps it. Records live in the canonical checkout's target/ingame/<key>/ (proof.json and
-// one folder of captures per probe). The test host comes from ~/.openark/hosts.json `ingame` (else `offbox`), so moving the
+// A probe's result is keyed by the tree of its own lanes' paths (laneKey), not the commit: a tools-only landing keeps every
+// proof, and a payload landing re-proves the client probes but keeps the server and panel ones. What the probe runs and
+// asserts (its script included) is its `def`; a changed def makes the result stale. Records live in the canonical
+// checkout's target/ingame/<key>/ (proof.json for the probes sharing those lanes, one folder of captures per probe). The test host comes from ~/.openark/hosts.json `ingame` (else `offbox`), so moving the
 // harness to the next box is a config change; the live game host is refused by name and by address.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -165,28 +166,35 @@ export interface Verdict {
   lines: string[];
 }
 
-/** Whether `record` proves the release `n` needs. `exists` checks a capture path relative to the record folder. */
-export function verdict(n: Need, probes: Probe[], record: ProofRecord | null, key: string, liveHosts: string[], exists: (rel: string) => boolean, defs: Map<string, string> = new Map()): Verdict {
+/** Where a probe's result lives: the key of its lanes' tree, the record at that key, and whether a capture exists there. */
+export interface ProofAt {
+  key: string;
+  record: ProofRecord | null;
+  exists: (rel: string) => boolean;
+}
+
+/** Whether the records `at(probe)` finds prove the release `n` needs. */
+export function verdict(n: Need, probes: Probe[], at: (p: Probe) => ProofAt, liveHosts: string[], defs: Map<string, string> = new Map()): Verdict {
   const refusals: string[] = [];
   const lines: string[] = [];
   for (const u of n.uncovered.slice(0, 20)) refusals.push(`no probe covers ${u.file} (${u.sha.slice(0, 10)} ${u.subject.slice(0, 70)})`);
   if (n.uncovered.length > 20) refusals.push(`... and ${n.uncovered.length - 20} more uncovered file(s)`);
   if (!n.probes.size && !n.uncovered.length) return { ok: true, refusals, lines: ["nothing player-facing to prove"] };
-  if (!record) refusals.push(`no in-game proof for this tree (key ${key.slice(0, 12)}): run \`openark ingame run\` on the test host`);
   for (const [id, files] of n.probes) {
     const probe = probes.find((p) => p.id === id)!;
     const commits = new Set(files.map((f) => f.sha)).size;
+    const { key, record, exists } = at(probe);
     const r = record?.probes.find((p) => p.id === id);
     let state: string;
     if (!probe.run.length) state = "NO RUNNER (this probe cannot run yet)";
-    else if (!r) state = "not run";
+    else if (!r) state = `not run at this ${probe.lanes.join("+")} tree (key ${key.slice(0, 12)}): \`openark ingame run\` proves it on the test host`;
     else if (liveHosts.includes(r.host)) state = `REFUSED: ran on the live game host ${r.host}`;
     else if (defs.has(id) && r.def !== defs.get(id)) state = "STALE: the probe or its script changed since it ran";
     else if (!r.ok) state = `FAILED${r.why ? `: ${r.why}` : ""}`;
     else if (!r.assertions.length || r.assertions.some((a) => !a.ok)) state = "FAILED: an assertion did not hold";
     else if (!r.captures.length || r.captures.some((c) => !exists(c))) state = "FAILED: a capture is missing";
     else state = "passed";
-    lines.push(`  ${state === "passed" ? "ok  " : "MISS"} ${id.padEnd(16)} ${state}; proves ${commits} commit(s), ${files.length} file(s)${r?.at ? `; ran ${r.at} on ${r.host}` : ""}`);
+    lines.push(`  ${state === "passed" ? "ok  " : "MISS"} ${id.padEnd(19)} ${state === "passed" ? "passed" : state.split(":")[0]}; proves ${commits} commit(s), ${files.length} file(s)${r?.at ? `; ran ${r.at} on ${r.host}` : ""}`);
     if (state !== "passed") refusals.push(`probe ${id}: ${state} (${probe.what})`);
   }
   return { ok: refusals.length === 0, refusals, lines };
@@ -217,11 +225,28 @@ export function mainRoot(cwd = callerRoot): string {
   return cwd;
 }
 
-/** The proof key of `sha`: sha256 over the tree entries of every lane path (what players get from that sha). */
-export function proofKey(sha: string, cwd = callerRoot): string {
-  const paths = lanePaths(cwd);
-  const all = [...new Set(LANES.flatMap((l) => paths[l]))].sort();
-  return createHash("sha256").update(gitIn(cwd, ["ls-tree", "-r", sha, "--", ...all])).digest("hex");
+/** The key of `lanes`' tree: sha256 over the lane names and `lsTree` of the union of their paths (what those lanes ship). */
+export function laneKeyOf(lanes: Lane[], paths: Record<Lane, string[]>, lsTree: (paths: string[]) => string): string {
+  const ls = [...new Set(lanes.flatMap((l) => paths[l]))].sort();
+  return createHash("sha256").update(`${[...lanes].sort().join("+")}\0${lsTree(ls)}`).digest("hex");
+}
+
+/** The key a probe of `lanes` records its result under at `sha`: the tree of those lanes' paths, nothing else. */
+export function laneKey(sha: string, lanes: Lane[], cwd = callerRoot): string {
+  return laneKeyOf(lanes, lanePaths(cwd), (ps) => gitIn(cwd, ["ls-tree", "-r", sha, "--", ...ps]));
+}
+
+/** The lookup `verdict` takes at `sha`: each probe's record by its lanes' key, read once per key. */
+export function proofsAt(sha: string, cwd = callerRoot, root = mainRoot(cwd)): (p: Probe) => ProofAt {
+  const seen = new Map<string, ProofAt>();
+  return (p) => {
+    const lanes = [...p.lanes].sort().join("+");
+    if (!seen.has(lanes)) {
+      const key = laneKey(sha, p.lanes, cwd);
+      seen.set(lanes, { key, record: readRecord(key, root), exists: fileExists(recordDir(key, root)) });
+    }
+    return seen.get(lanes)!;
+  };
 }
 
 export const recordDir = (key: string, root = mainRoot()) => join(root, "target", "ingame", key);
