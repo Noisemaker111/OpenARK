@@ -4,9 +4,12 @@
 //       Render the ark-ui preview scenes to PNG: ARK's own cooked UI textures (decoded once from
 //       the local game files into a shared cache), the exact triangles the game submits
 //       (ark_ui::lower), a system TTF for text. Prints each PNG's absolute path and the timings.
-//   openark mod check [filter] [--crate ark-ui|livemods|all] [--json]
-//       Build and run the pure Rust tests a mod's logic lives in: client UI (ark-ui) and
-//       server-side mod logic (livemods' pure halves). Incremental, unoptimized, no game.
+//   openark mod check [filter] [--crate ark-ui|livemods|all] [--api] [--json]
+//       1. The mod's source against the real game API (mod-api.ts): every UPROPERTY the server
+//          reads by name, every engine symbol and field binding the client uses, and the
+//          client/server `arkmods` verbs, checked against ShooterGame(Server).pdb.
+//       2. The pure Rust tests a mod's logic lives in: client UI (ark-ui) and server-side mod
+//          logic (livemods' pure halves). Incremental, unoptimized, no game. `--api`: step 1 only.
 //   openark mod
 //       Print the loop: what each step proves and what still needs the real game.
 //
@@ -17,6 +20,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { testBinaries } from "./check.ts";
+import { apiCheck, type ApiReport } from "./mod-api.ts";
 import { commandError, flagValue, wantsJson } from "./openark-shared.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -26,7 +30,8 @@ const TEX_CATALOG = path.join(ARK_RENDER, "crates/ark-ui/src/tex.rs");
 export const modUsage = `openark mod — build an ARK mod without launching ARK
 
   openark mod ui [scene] [--backdrop <png>] [--out <dir>]   render UI scenes to PNG (ARK textures, game geometry)
-  openark mod check [filter] [--crate ark-ui|livemods|all]   build + run the mod's pure Rust tests
+  openark mod check [filter] [--crate ark-ui|livemods|all]   the mod vs the real game API (PDBs), then its pure Rust tests
+  openark mod check --api                                     the game-API check alone
 
 Where mod code goes so this loop covers it:
   client UI (menu, popup, wheel, HUD)  ark-render/crates/ark-ui: a pure draw(&Model, &mut DrawList) + a Scene in preview/scenes.rs;
@@ -44,6 +49,7 @@ export interface ModArgs {
   crate: "ark-ui" | "livemods" | "all";
   backdrop?: string;
   out?: string;
+  api: boolean;
   json: boolean;
 }
 
@@ -54,7 +60,7 @@ export function parseModArgs(args: string[]): ModArgs {
   const positional = args.slice(1).filter((a, i, all) => !a.startsWith("--") && !valueFlags.has(all[i - 1] ?? ""));
   const crate = flagValue(args, "--crate") ?? (sub === "ui" ? "ark-ui" : "all");
   if (crate !== "ark-ui" && crate !== "livemods" && crate !== "all") throw new Error(`mod: --crate must be ark-ui, livemods or all (got ${crate})`);
-  return { sub, filter: positional[0] ?? "", crate, backdrop: flagValue(args, "--backdrop"), out: flagValue(args, "--out"), json };
+  return { sub, filter: positional[0] ?? "", crate, backdrop: flagValue(args, "--backdrop"), out: flagValue(args, "--out"), api: args.includes("--api"), json };
 }
 
 /** A path argument as the caller typed it (openark runs this script from ark-render/). */
@@ -133,15 +139,15 @@ interface Built {
 const PACKAGES = { "ark-ui": "ark-ui", livemods: "livemods" } as const;
 
 /** `cargo test --no-run` for the crates (dev profile: unoptimized, incremental), test binaries out. */
-function build(crates: string[], features: string[]): Built {
+async function build(crates: string[], features: string[]): Promise<Built> {
   const t0 = performance.now();
   const cargo = Bun.which("cargo.exe") ?? Bun.which("cargo") ?? "cargo";
   const args = ["test", "--manifest-path", path.join(ARK_RENDER, "Cargo.toml"), "--lib", "--no-run", "--message-format=json-render-diagnostics"];
   for (const c of crates) args.push("-p", c);
   if (features.length) args.push("--features", features.join(","));
-  const r = Bun.spawnSync([cargo, ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
-  const out = new TextDecoder().decode(r.stdout);
-  const err = new TextDecoder().decode(r.stderr);
+  const p = Bun.spawn([cargo, ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  const r = { exitCode: await p.exited };
   const exes = testBinaries(root, out).map((b) => ({ name: b.name.split(" ").pop() ?? b.name, exe: b.exe }));
   return { exes, ms: Math.round(performance.now() - t0), ok: r.exitCode === 0, log: err.split("\n").filter((l) => /^(error|warning)|-->|^\s+\|/.test(l)).slice(0, 60).join("\n") };
 }
@@ -169,7 +175,7 @@ export function parsePreviewLines(out: string): PreviewLine[] {
 async function ui(a: ModArgs): Promise<number> {
   const t0 = performance.now();
   const tex = await exportTextures();
-  const b = build(["ark-ui"], ["ark-ui/preview"]);
+  const b = await build(["ark-ui"], ["ark-ui/preview"]);
   const exe = b.exes.find((e) => e.name === "ark_ui")?.exe;
   if (!b.ok || !exe) {
     console.error(b.log || "cargo test --no-run failed for ark-ui");
@@ -192,28 +198,45 @@ async function ui(a: ModArgs): Promise<number> {
   return r.ok ? 0 : 1;
 }
 
+function printApi(r: ApiReport): void {
+  for (const f of r.findings) console.log(`${f.level === "error" ? "FAIL" : "warn"} ${f.check.padEnd(8)} ${f.at}  ${f.msg}`);
+  for (const s of r.steps) console.log(`${s.skipped ? "SKIP" : "api "} ${s.name.padEnd(8)} ${s.note}${s.skipped ? "" : ` (${s.ms} ms)`}`);
+}
+
 async function check(a: ModArgs): Promise<number> {
   const t0 = performance.now();
-  const crates = a.crate === "all" ? ["ark-ui", "livemods"] : [PACKAGES[a.crate]];
-  const b = build(crates, crates.includes("ark-ui") ? ["ark-ui/preview"] : []);
-  if (!b.ok) {
-    console.error(b.log || "cargo test --no-run failed");
-    return commandError(`mod check: ${crates.join(", ")} did not build`, a.json, 1);
+  // The game-API pass and the test build run side by side.
+  const api = apiCheck(root);
+  if (a.api) {
+    const r = await api;
+    if (a.json) console.log(JSON.stringify(r, null, 2));
+    else {
+      printApi(r);
+      console.log(`time: ${r.ms} ms — ARK not launched`);
+    }
+    return r.ok ? 0 : 1;
   }
-  const results = b.exes.map((e) => {
-    const r = run(e.exe, a.filter ? [a.filter] : []);
-    const m = r.out.match(/test result: \w+\. (\d+) passed; (\d+) failed/);
-    return { crate: e.name, ok: r.ok, passed: Number(m?.[1] ?? 0), failed: Number(m?.[2] ?? 0), ms: r.ms, failures: r.ok ? "" : r.out.split("\n").filter((l) => /FAILED|panicked|assert/.test(l)).slice(0, 20).join("\n") };
-  });
-  const ok = results.every((r) => r.ok);
+  const crates = a.crate === "all" ? ["ark-ui", "livemods"] : [PACKAGES[a.crate]];
+  const b = await build(crates, crates.includes("ark-ui") ? ["ark-ui/preview"] : []);
+  const results = b.ok
+    ? b.exes.map((e) => {
+        const r = run(e.exe, a.filter ? [a.filter] : []);
+        const m = r.out.match(/test result: \w+\. (\d+) passed; (\d+) failed/);
+        return { crate: e.name, ok: r.ok, passed: Number(m?.[1] ?? 0), failed: Number(m?.[2] ?? 0), ms: r.ms, failures: r.ok ? "" : r.out.split("\n").filter((l) => /FAILED|panicked|assert/.test(l)).slice(0, 20).join("\n") };
+      })
+    : [];
+  const apiReport = await api;
+  const ok = b.ok && results.every((r) => r.ok) && apiReport.ok;
   const totalMs = Math.round(performance.now() - t0);
-  if (a.json) console.log(JSON.stringify({ ok, build_ms: b.ms, total_ms: totalMs, results }, null, 2));
+  if (a.json) console.log(JSON.stringify({ ok, api: apiReport, build_ms: b.ms, total_ms: totalMs, results }, null, 2));
   else {
+    printApi(apiReport);
+    if (!b.ok) console.error(b.log || "cargo test --no-run failed");
     for (const r of results) {
       console.log(`${r.ok ? "ok  " : "FAIL"} ${r.crate.padEnd(10)} ${r.passed} passed, ${r.failed} failed (${r.ms} ms)`);
       if (r.failures) console.log(r.failures);
     }
-    console.log(`time: build ${b.ms} ms, total ${totalMs} ms${a.filter ? ` (filter "${a.filter}")` : ""} — ARK not launched`);
+    console.log(`time: api ${apiReport.ms} ms, tests build ${b.ms} ms, total ${totalMs} ms${a.filter ? ` (filter "${a.filter}")` : ""} — ARK not launched`);
   }
   return ok ? 0 : 1;
 }
