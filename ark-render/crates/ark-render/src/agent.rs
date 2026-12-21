@@ -892,7 +892,7 @@ mod tests {
             join_id: "j-agent-state-1".into(),
             source: ark_contracts::join::JoinSource::AgentPipe,
             server_label: "The Island".into(),
-            address: "203.0.113.11:7777".into(),
+            address: "203.0.113.166:7777".into(),
             query_port: 27015,
             expected_map: Some("TheIsland".into()),
             password: None,

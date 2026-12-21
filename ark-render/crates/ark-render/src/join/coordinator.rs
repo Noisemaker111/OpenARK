@@ -1368,11 +1368,11 @@ mod tests {
         assert!(c.overlay_state(8_000).is_none());
 
         // Start server join -> QueryServer -> SyncMods -> ConnectServer -> LoadGameData -> LoadMap -> Spawning -> InWorld.
-        c.on_querying_server("203.0.113.11:0", JoinSource::AppButton, None, 10_000, 1_700_000_010_000);
+        c.on_querying_server("203.0.113.166:0", JoinSource::AppButton, None, 10_000, 1_700_000_010_000);
         let jid = c.snapshot().join_id.clone();
         assert!(!jid.is_empty());
         assert_eq!(c.stage(), JoinStage::QueryServer);
-        assert_eq!(c.snapshot().target_label, "203.0.113.11");
+        assert_eq!(c.snapshot().target_label, "203.0.113.166");
 
         let summary = ModSyncSummary {
             ready: 2,
@@ -1395,7 +1395,7 @@ mod tests {
         assert_eq!(c.snapshot().mods.as_ref().unwrap().total, 8);
         assert_eq!(c.snapshot().mods.as_ref().unwrap().source, ModTransferSource::StreamOnDemand);
 
-        c.on_connecting("203.0.113.11:7777", JoinSource::AppButton, StageSubstate::ConnectOpenSent, 20_000, 1_700_000_020_000);
+        c.on_connecting("203.0.113.166:7777", JoinSource::AppButton, StageSubstate::ConnectOpenSent, 20_000, 1_700_000_020_000);
         assert_eq!(c.stage(), JoinStage::ConnectServer);
         assert_eq!(c.snapshot().substate, StageSubstate::ConnectOpenSent);
 
@@ -1480,9 +1480,9 @@ mod tests {
     #[test]
     fn wrong_password_fails_immediately_and_new_join_clears_failure() {
         let mut c = JoinCoordinator::new(InstallMode::Tiny, 7, 100, 0, 1_000, StageSizes::default());
-        c.on_querying_server("203.0.113.11:7777", JoinSource::AppButton, None, 1_000, 2_000);
+        c.on_querying_server("203.0.113.166:7777", JoinSource::AppButton, None, 1_000, 2_000);
         let j1 = c.snapshot().join_id.clone();
-        c.on_connecting("203.0.113.11:7777", JoinSource::AppButton, StageSubstate::ConnectOpenSent, 2_000, 3_000);
+        c.on_connecting("203.0.113.166:7777", JoinSource::AppButton, StageSubstate::ConnectOpenSent, 2_000, 3_000);
 
         let f = classify_engine_failure("net_failure", 5, "FailureReceived", "Invalid Server Password");
         assert_eq!(f.kind, FailureKind::InvalidPassword);
@@ -1493,7 +1493,7 @@ mod tests {
         assert_eq!(c.snapshot().failure.as_ref().unwrap().kind, FailureKind::InvalidPassword);
 
         // Starting a new join allocates a fresh join_id and immediately clears the old error.
-        c.on_querying_server("203.0.113.11:7777", JoinSource::AppButton, None, 4_000, 5_000);
+        c.on_querying_server("203.0.113.166:7777", JoinSource::AppButton, None, 4_000, 5_000);
         assert_ne!(c.snapshot().join_id, j1);
         assert_eq!(c.stage(), JoinStage::QueryServer);
         assert!(c.snapshot().failure.is_none());
@@ -1502,7 +1502,7 @@ mod tests {
     #[test]
     fn hotswap_adopts_active_join_without_resetting_id_or_timer() {
         let mut c1 = JoinCoordinator::new(InstallMode::Tiny, 555, 10, 0, 100_000, StageSizes::default());
-        c1.on_querying_server("203.0.113.11:7777", JoinSource::AppButton, Some("TheIsland"), 1_000, 101_000);
+        c1.on_querying_server("203.0.113.166:7777", JoinSource::AppButton, Some("TheIsland"), 1_000, 101_000);
         c1.on_load_game_data(8, &[1, 2, 3], 5_000, 105_000);
         let saved = c1.snapshot().clone();
 
@@ -1527,7 +1527,7 @@ mod tests {
             install_mode: InstallMode::Tiny,
             pid: Some(4242),
             target_label: "The Island".into(),
-            target_address: Some("203.0.113.11:7777".into()),
+            target_address: Some("203.0.113.166:7777".into()),
             map: Some("TheIsland".into()),
             stage: JoinStage::LaunchGame,
             started_unix_ms: 1_700_000_000_000,
@@ -1551,7 +1551,7 @@ mod tests {
             join_id: "j-app-99".into(),
             source: JoinSource::AppButton,
             server_label: "The Island".into(),
-            address: "203.0.113.11:7777".into(),
+            address: "203.0.113.166:7777".into(),
             query_port: 27015,
             expected_map: Some("TheIsland".into()),
             password: Some("pw".into()),
@@ -1588,7 +1588,7 @@ mod tests {
             join_id: "j-pipe-100".into(),
             source: JoinSource::AgentPipe,
             server_label: "Ragnarok".into(),
-            address: "203.0.113.11:7783".into(),
+            address: "203.0.113.166:7783".into(),
             query_port: 27018,
             expected_map: Some("Ragnarok".into()),
             password: None,

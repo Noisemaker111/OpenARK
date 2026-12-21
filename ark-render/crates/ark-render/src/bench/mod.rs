@@ -1472,13 +1472,13 @@ mod tests {
 
     #[test]
     fn parses_steam_plus_connect_and_password_args() {
-        let cmd = r#""C:\Program Files (x86)\Steam\steamapps\common\ARK\ShooterGame\Binaries\Win64\ShooterGame.exe" +connect 203.0.113.13:27015 +password joinpw12"#;
-        assert_eq!(ark_loader_abi::shared::parse_plus_switch_in(cmd, "+connect").as_deref(), Some("203.0.113.13:27015"));
+        let cmd = r#""C:\Program Files (x86)\Steam\steamapps\common\ARK\ShooterGame\Binaries\Win64\ShooterGame.exe" +connect 198.51.100.253:27015 +password joinpw12"#;
+        assert_eq!(ark_loader_abi::shared::parse_plus_switch_in(cmd, "+connect").as_deref(), Some("198.51.100.253:27015"));
         assert_eq!(ark_loader_abi::shared::parse_plus_switch_in(cmd, "+password").as_deref(), Some("joinpw12"));
-        assert_eq!(super::parse_host_qport("203.0.113.13:27015"), Some(("203.0.113.13".into(), 27015)));
+        assert_eq!(super::parse_host_qport("198.51.100.253:27015"), Some(("198.51.100.253".into(), 27015)));
         assert_eq!(super::parse_host_qport("play.ark.noisemakerjon.com"), Some(("play.ark.noisemakerjon.com".into(), 27015)));
-        let quoted = r#"ShooterGame.exe +connect "203.0.113.13:27018" +password "my pass""#;
-        assert_eq!(ark_loader_abi::shared::parse_plus_switch_in(quoted, "+connect").as_deref(), Some("203.0.113.13:27018"));
+        let quoted = r#"ShooterGame.exe +connect "198.51.100.253:27018" +password "my pass""#;
+        assert_eq!(ark_loader_abi::shared::parse_plus_switch_in(quoted, "+connect").as_deref(), Some("198.51.100.253:27018"));
         assert_eq!(ark_loader_abi::shared::parse_plus_switch_in(quoted, "+password").as_deref(), Some("my pass"));
     }
 }

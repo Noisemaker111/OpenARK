@@ -2,8 +2,9 @@
 
 use std::path::Path;
 
-pub const DEFAULT_CLUSTER_HOST: &str = "203.0.113.11";
-pub const DEFAULT_CLUSTER_OCTETS: [u8; 4] = [147, 135, 6, 166];
+// `DEFAULT_CLUSTER_HOST` / `DEFAULT_CLUSTER_OCTETS`: the cluster's public IPv4, baked in by build.rs
+// (`OPENARK_CLUSTER_HOST`, else the public game hostname resolved at build time; `none` offline).
+include!(concat!(env!("OUT_DIR"), "/cluster.rs"));
 pub const PANEL_HOST: &str = "gameservers.noisemakerjon.com";
 pub const PANEL_PORT: u16 = 443;
 
@@ -170,11 +171,11 @@ mod tests {
 
     #[test]
     fn cli_switches_and_telemetry_parse_cleanly() {
-        let cmd = r#"ShooterGame.exe -ARKOffline -arkpinhost="1.2.3.4" +connect 203.0.113.13:27015 +password "my pass""#;
+        let cmd = r#"ShooterGame.exe -ARKOffline -arkpinhost="1.2.3.4" +connect 198.51.100.253:27015 +password "my pass""#;
         assert!(has_switch_in(cmd, "-arkoffline"));
         assert!(!has_switch_in(cmd, "-arkbench"));
         assert_eq!(switch_value_in(cmd, "-arkpinhost=").as_deref(), Some("1.2.3.4"));
-        assert_eq!(parse_plus_switch_in(cmd, "+connect").as_deref(), Some("203.0.113.13:27015"));
+        assert_eq!(parse_plus_switch_in(cmd, "+connect").as_deref(), Some("198.51.100.253:27015"));
         assert_eq!(parse_plus_switch_in(cmd, "+password").as_deref(), Some("my pass"));
 
         let cfg = parse_telemetry_config("# comment\nurl = https://example.com/r\ntoken=abc123\nlabel = Jon's PC!\n");
@@ -184,14 +185,15 @@ mod tests {
     }
 
     #[test]
-    fn cluster_host_matches_octets_and_live_host() {
-        // The pinned server-browser query and the autojoin "our cluster" check key off
-        // these constants; a stale host (203.0.113.13 after the 2026-12 move to the
-        // bare-metal host) silently pins/logs nothing. The live host is the ssh `vps`
-        // hostname (203.0.113.11); keep this in sync with it and README/STATE.
-        let octets: Vec<String> = DEFAULT_CLUSTER_OCTETS.iter().map(u8::to_string).collect();
-        assert_eq!(octets.join("."), DEFAULT_CLUSTER_HOST);
-        assert_eq!(DEFAULT_CLUSTER_HOST, "203.0.113.11");
+    fn cluster_host_matches_octets() {
+        // The pinned server-browser query and the autojoin "our cluster" check key off these
+        // constants; build.rs derives both from one address, so they must always agree.
+        if DEFAULT_CLUSTER_HOST == "none" {
+            assert_eq!(DEFAULT_CLUSTER_OCTETS, [0; 4]);
+        } else {
+            let octets: Vec<String> = DEFAULT_CLUSTER_OCTETS.iter().map(u8::to_string).collect();
+            assert_eq!(octets.join("."), DEFAULT_CLUSTER_HOST);
+        }
     }
 
     #[test]
