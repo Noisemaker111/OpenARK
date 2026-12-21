@@ -218,6 +218,20 @@ impl DrawList {
         Self { clip_x, clip_y, cmds: Vec::with_capacity(256) }
     }
 
+    /// Multiplies the opacity of every command from index `start` on by `alpha` (a whole widget fading in or out).
+    pub fn fade_from(&mut self, start: usize, alpha: f32) {
+        let a = alpha.clamp(0.0, 1.0);
+        let fade = |c: &mut Color| c.a *= a;
+        for cmd in self.cmds.iter_mut().skip(start) {
+            match cmd {
+                DrawCmd::Rect { color, .. } | DrawCmd::Line { color, .. } | DrawCmd::Text { color, .. } => fade(color),
+                DrawCmd::NineSlice { tint, .. } | DrawCmd::TexturedQuad { tint, .. } => fade(tint),
+                DrawCmd::Triangle { tris, .. } => tris.iter_mut().flatten().for_each(|v| fade(&mut v.color)),
+                DrawCmd::Beam { color, .. } => fade(color),
+            }
+        }
+    }
+
     pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Color) {
         self.fill_rect_blend(x, y, w, h, color, BlendMode::Translucent);
     }

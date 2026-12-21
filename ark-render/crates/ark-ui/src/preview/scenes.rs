@@ -27,7 +27,29 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "wheel-tame", about: "a tame's stock commands wheel (E on a Rex), Ride hovered", w: 1920.0, h: 1080.0, build: wheel_tame },
     Scene { name: "widgets", about: "ARK-native building blocks for mod menus: panel, header, buttons, stat rows, tooltip", w: 1280.0, h: 720.0, build: widgets },
     Scene { name: "tame-card", about: "card beside a pinged wild dino: fresh, half knocked out and hurt, Ascendant crossbow on the hotbar (2x size)", w: 1100.0, h: 420.0, build: tame_card },
+    Scene { name: "reload-card", about: "the what-changed card after a reload, top-right on a 1920x1080 HUD: Dec 21's six lines (the maps still on their way), +16 more", w: 1920.0, h: 1080.0, build: reload_card },
 ];
+
+/// Dec 21's reload as `tools/reload.ts` picks it (`reload --plan --since ddde4138`), read into the card the way
+/// `hud/reload_card.rs` (payload) reads `reload-notice.json`: the game live, the maps still reloading.
+fn reload_card(list: &mut DrawList) {
+    use crate::reload_card::{Card, Line, LineState, draw, place, size};
+    let line = |what: &str, state| Line { what: what.into(), state };
+    let card = Card {
+        lines: vec![
+            line("Up arrow opens a phone listing their tames; pick one and it lands beside them", LineState::Live),
+            line("One middle click drops the quick waypoint; only a 350 ms hold opens the wheel", LineState::Live),
+            line("The card beside a pinged wild dino shows the bow, crossbow and longneck icons with shots left from its current torpor, icons for the bola / net / b...", LineState::Live),
+            line("A \"Shrink Gate\" engram at level 75 (35 points); placed on a dinosaur gateway, anyone who walks through it, survivor or tame, comes out 10x smaller,...", LineState::Waiting),
+            line("Calling a tame (phone or map) needs a powered Generator or Tek Transmitter at their base, a Generator only reaches tames within 100 m of it, and on...", LineState::Waiting),
+            line("\"craft X\" or \"craft all\" with the resources in an open box or in their own inventory at a station makes every craft they asked for, not just two", LineState::Waiting),
+        ],
+        more: 16,
+    };
+    let (w, _) = size(list, &card, 1.0);
+    let (x, y) = place(list, w, 1.0);
+    draw(list, &card, x, y, 1.0, 1.0);
+}
 
 /// As `pings::draw_creature_taming_card` (payload) builds it: a Tapejara with 3850 torpor to fill,
 /// mass 175 / drag weight 160 (net, both bear traps; too heavy for a bola).

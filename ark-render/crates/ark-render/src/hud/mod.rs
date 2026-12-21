@@ -1,4 +1,5 @@
-//! Unified `AShooterHUD::DrawHUD` owner rendering update toasts, 3D pings, compact minimap, HUD widgets, and transparent full map.
+//! Unified `AShooterHUD::DrawHUD` owner rendering update toasts, 3D pings, compact minimap, HUD widgets, transparent full
+//! map, and the what-changed card after a reload.
 
 pub mod activity;
 pub mod ark_ui;
@@ -9,6 +10,7 @@ pub use ::ark_ui::draw_cmd;
 pub mod esp;
 pub mod inspect;
 pub mod modals;
+pub mod reload_card;
 pub mod widgets;
 
 use crate::ue::sym;
@@ -129,6 +131,8 @@ unsafe extern "system" fn draw_hud_hook(hud: *mut c_void) {
         }
     }
     crate::chat::draw_on_hud(&ctx);
+    // Last, so it sits over everything else for the few seconds after a reload.
+    reload_card::draw_on_hud(&ctx);
 }
 
 #[cfg(test)]
