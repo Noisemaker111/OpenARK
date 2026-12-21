@@ -19,10 +19,11 @@ has_online_players() {
   return 1
 }
 
-# A handover is warming or swapping a standby server in the same cgroup (see gate/rollback.rs).
-# Reclaiming then compresses the standby's freshly loaded world: TheIsland, Dec 21 2026, the
-# 03:06:15 pass ran during the swap and the standby faulted 124,531 pages back while loading
-# delta.ark (19.6 s instead of 0.6 s), so the player was out 23 s instead of ~2 s.
+# A handover is warming or swapping a standby server (see gate/rollback.rs). Reclaim during one
+# pages out what the standby just loaded, its own anon pages in the map's cgroup or the shared
+# game files charged to another map's cgroup: TheIsland, Dec 21 2026, the 03:06:15 pass ran
+# during the swap and the standby faulted 124,531 pages back while loading delta.ark (19.6 s
+# instead of 0.6 s), so the player was out 23 s instead of ~2 s. No map is reclaimed then.
 handover_in_progress() {
   local hdir="$1/handover"
   [ -e "$hdir/standby.pid" ] || [ -e "$hdir/request" ]
@@ -37,6 +38,12 @@ if [ "${1:-}" = "--handover-in-progress" ]; then
   exit $?
 fi
 
+for map_dir in "$ARK_MAPS_DIR"/*/; do
+  if handover_in_progress "${map_dir%/}"; then
+    exit 0
+  fi
+done
+
 now=$(awk '{print int($1)}' /proc/uptime)
 for unit in $(systemctl list-units 'ark-map@*' --state=active --plain --no-legend | awk '{print $1}'); do
   started_us=$(systemctl show -p ActiveEnterTimestampMonotonic --value "$unit")
@@ -47,7 +54,7 @@ for unit in $(systemctl list-units 'ark-map@*' --state=active --plain --no-legen
   map="${map%.service}"
   map_dir="$ARK_MAPS_DIR/$map"
   # Never reclaim memory on a map while players are actively online.
-  if has_online_players "$map_dir" || handover_in_progress "$map_dir"; then
+  if has_online_players "$map_dir"; then
     continue
   fi
 
