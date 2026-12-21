@@ -223,12 +223,12 @@ export function hotfixWhy(message: string): string | null {
   return m ? m[1]!.trim() : null;
 }
 
-export type Verdict = { kind: "landed" | "already" | "dropped" | "failed"; text: string; run?: string };
+export type Verdict = { kind: "landed" | "already" | "dropped" | "failed" | "waiting"; text: string; run?: string };
 
 /** What the first land result written at or after `since` says about `sha` (ledger lines, newest last), or null. */
 export function verdictFor(lines: string[], sha: string, since: string): Verdict | null {
   for (const line of lines) {
-    let e: { run?: string; event?: string; at?: string; ok?: boolean; why?: string; batch?: { landed?: string[]; dropped?: { sha: string; why: string }[]; already?: string[]; failed?: string[] } };
+    let e: { run?: string; event?: string; at?: string; ok?: boolean; why?: string; batch?: { landed?: string[]; dropped?: { sha: string; why: string }[]; already?: string[]; failed?: string[]; waiting?: string[] } };
     try {
       e = JSON.parse(line);
     } catch {
@@ -240,6 +240,7 @@ export function verdictFor(lines: string[], sha: string, since: string): Verdict
     if (b.already?.includes(sha)) return { kind: "already", run: e.run, text: `already on main (land run ${e.run})` };
     const d = b.dropped?.find((x) => x.sha === sha);
     if (d) return { kind: "dropped", run: e.run, text: `dropped from the batch: ${d.why} (land run ${e.run})` };
+    if (b.waiting?.includes(sha)) return { kind: "waiting", run: e.run, text: `waits for a live game: it changes client code, and lands by itself after its live swap into Jon's game (bun tools/gate/live-wait.ts status; land run ${e.run})` };
     if (b.failed?.includes(sha)) return { kind: "failed", run: e.run, text: `the batch's gate failed: ${e.why ?? "see target/land/"}; main was put back (land run ${e.run})` };
   }
   return null;

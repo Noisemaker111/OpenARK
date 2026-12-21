@@ -39,6 +39,7 @@ import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./lan
 import { enqueue, gitIn, hotfixWhy, verdictFor, type Verdict, oldCommits, LAND_PUSH_MARKER, primaryCheckoutRoot, queued, rebaseOnMoved, spawnDetached, stackOnto, takeQueue, type StackResult } from "./land-queue.ts";
 import { parityGate } from "./parity/gate.ts";
 import { readLoopRuns, runLine } from "./gate/budget.ts";
+import { clientFilesOf, hold, splitForLive, waiterRunning } from "./gate/live-wait.ts";
 import { clientKey, findProof, hotReloadAsk, proofFile, realUseRoute, type RealUseRoute } from "./gate/real-use.ts";
 
 const root = primaryCheckoutRoot(resolve(import.meta.dir, ".."));
@@ -67,6 +68,15 @@ function startBackgroundLand(): string {
   process.env.OPENARK_LAND_STATE_DIR = stateDir; // the background successor inherits this state dir
   const pid = spawnDetached([bun, join(root, "tools", "land.ts")], root, log);
   return `started a land in the background (pid ${pid}, log ${log})`;
+}
+
+/** Starts the live-game waiter (gate/live-wait.ts) unless one runs; it blocks on presence, never polls a land. */
+function startLiveWaiter(): string {
+  if (waiterRunning(stateDir)) return "the waiter is already watching for it (bun tools/gate/live-wait.ts status)";
+  if (process.env.OPENARK_LAND_NO_START) return "would start the live-game waiter (OPENARK_LAND_NO_START is set: none started)";
+  const log = join(stateDir, "land", `live-wait-${stamp()}.log`);
+  const pid = spawnDetached([bun, join(root, "tools", "gate", "live-wait.ts")], root, log);
+  return `started the waiter (pid ${pid}, log ${log}); status: bun tools/gate/live-wait.ts status`;
 }
 
 if (args.includes("--queue")) {
@@ -116,7 +126,8 @@ if (args.includes("--queue")) {
   for (const { full } of resolved) {
     const v = await waitForVerdict(ledgerFile, queueFile, lockFile, full, since);
     console.log(`${full.slice(0, 10)}: ${v.text}`);
-    if (v.kind !== "landed" && v.kind !== "already") code = 1;
+    // "waiting" is done for the worker too: the live-game waiter lands it, nobody re-queues or polls.
+    if (v.kind !== "landed" && v.kind !== "already" && v.kind !== "waiting") code = 1;
   }
   process.exit(code);
 }
@@ -173,6 +184,8 @@ if (process.env.OPENARK_LAND_NO_START) {
 }
 /** The queued SHAs this land took and stacked, and main before them (put back if the gate fails). */
 let batch: StackResult | null = null;
+/** Queued SHAs this land handed to the live-game waiter (gate/live-wait.ts) instead of landing. */
+let waitingShas: string[] = [];
 let batchBase: string | null = null;
 let tookQueue = false;
 let recordCommit: string | null = null;
@@ -184,6 +197,7 @@ function result(ok: boolean, why?: string) {
     landed: ok ? batch.applied.map((a) => a.sha) : [],
     dropped: batch.dropped,
     already: batch.already,
+    ...(waitingShas.length ? { waiting: waitingShas } : {}),
     ...(ok ? {} : { failed: batch.applied.map((a) => a.sha) }),
   };
   event({ run, stage: "land", event: "result", at: new Date().toISOString(), ms: Math.round(performance.now() - t0), ok, ...(why ? { why: why.slice(0, 300) } : {}), ...(b ? { batch: b } : {}) });
@@ -306,6 +320,26 @@ try {
   if (taken.length) {
     batchBase = sh(["git", "rev-parse", "HEAD"]);
     batch = stackOnto(root, taken);
+    // Client commits whose client code never went live in a running game wait for Jon's game (gate/live-wait.ts):
+    // the rest of the batch lands now. A batch whose client part already has a live-swap record lands whole.
+    let acceptOpenNow = false;
+    try {
+      acceptGate();
+    } catch {
+      acceptOpenNow = true;
+    }
+    if (acceptOpenNow && batch.applied.length && !findProof(proofFile(root), clientKey(root))) {
+      const base = batchBase;
+      const split = splitForLive(taken, (sha) => clientFilesOf(gitIn(root), base, sha));
+      if (split.wait.length) {
+        sh(["git", "reset", "-q", "--hard", base]);
+        batch = stackOnto(root, split.now);
+        const list = hold(stateDir, split.wait);
+        waitingShas = split.wait.map((w) => w.entry.sha);
+        for (const w of split.wait) say(`   WAITS FOR A LIVE GAME ${w.entry.sha.slice(0, 10)}: changes client code (${w.files.slice(0, 3).join(", ")}${w.files.length > 3 ? ", ..." : ""}); lands by itself after its live swap`);
+        say(`   ${list.length} commit(s) wait for Jon's game: ${startLiveWaiter()}`);
+      }
+    }
     say(`queue: ${taken.length} SHA(s) taken (target/land/queue-${run}.jsonl)`);
     for (const a of batch.applied) say(`   stacked ${a.sha.slice(0, 10)} (${a.how}, ${a.commits} commit(s))`);
     for (const a of batch.already) say(`   already on main: ${a.slice(0, 10)}`);
