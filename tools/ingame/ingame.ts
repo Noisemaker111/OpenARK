@@ -5,7 +5,8 @@
 //
 //   openark ingame verify [<rev>]                       exit 0 when <rev> (default origin/main) carries its release's proof
 //   openark ingame plan [<rev>]                         the probes its release needs, with the commits each one proves
-//   openark ingame run [<rev>] [--probe <id>[,<id>]]    run them (default: every needed probe not yet passed) and record
+//   openark ingame run [<rev>] [--probe <id>[,<id>]] [--worktree]   run them (default: every needed probe not yet passed)
+//                                                       and record; --worktree runs from target/ingame-worktree, never here
 //   openark ingame show [<rev>]                         the record: per probe, assertions with the line that proved them, captures
 //   openark ingame host                                 the test host (hosts.json `ingame`, else `offbox`) and the live host it refuses
 //   openark ingame panel                                a probe step: this tree's ark serves its API and website, sandboxed
@@ -125,9 +126,9 @@ function cmdHost(): number {
 // ---------- run ----------
 
 /** A checkout whose proof tree is `sha`'s: this one when clean and the same key, else target/ingame-worktree at sha. */
-function checkoutFor(sha: string, say: (s: string) => void): string {
+function checkoutFor(sha: string, say: (s: string) => void, own = false): string {
   const dirty = git(["status", "--porcelain", "--untracked-files=no"], here, true);
-  if (!dirty && proofKey("HEAD", here) === proofKey(sha, here)) return here;
+  if (!own && !dirty && proofKey("HEAD", here) === proofKey(sha, here)) return here;
   const wt = join(main, "target", "ingame-worktree");
   if (existsSync(join(wt, ".git"))) {
     git(["reset", "--hard", "-q", sha], wt);
@@ -244,7 +245,7 @@ async function cmdRun(args: string[]): Promise<number> {
     say("nothing to run");
     return cmdVerify([sha]);
   }
-  const wt = checkoutFor(sha, say);
+  const wt = checkoutFor(sha, say, args.includes("--worktree"));
   say(`proving ${sha.slice(0, 10)} (key ${key.slice(0, 12)}) from ${wt} on ${host}: ${runnable.map((p) => p.id).join(", ")}`);
   let ok = true;
   // One at a time: the client probes share the test host's Wine slots and testmap ports.
