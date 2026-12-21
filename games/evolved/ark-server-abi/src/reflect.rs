@@ -139,8 +139,10 @@ pub fn own_functions(cls: usize) -> Vec<usize> {
     out
 }
 
-static OFFSET_CACHE: Mutex<Option<HashMap<(usize, &'static str), Option<usize>>>> = Mutex::new(None);
-static BOOL_CACHE: Mutex<Option<HashMap<(usize, &'static str), Option<(usize, u8)>>>> = Mutex::new(None);
+/// Per (class, field name) lookups, filled on first use.
+type FieldCache<T> = Mutex<Option<HashMap<(usize, &'static str), T>>>;
+static OFFSET_CACHE: FieldCache<Option<usize>> = Mutex::new(None);
+static BOOL_CACHE: FieldCache<Option<(usize, u8)>> = Mutex::new(None);
 static ISA_CACHE: Mutex<Option<HashMap<(usize, &'static str), bool>>> = Mutex::new(None);
 
 /// True when `obj` is an instance of `target_class` or any subclass (cached per `UClass*`).

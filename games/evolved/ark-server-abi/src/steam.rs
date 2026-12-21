@@ -170,6 +170,7 @@ pub fn token_shape(token: &str) -> String {
 
 /// Hook replacement: runs the check and logs a token ARK refused on the spot.
 #[cfg(target_os = "linux")]
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the hook ARK calls in place of its own: the pointers are ARK's out-params
 pub extern "C" fn inline_check_auth_token_hook(this: usize, token: usize, id: usize, finished: *mut bool, result: *mut bool) {
     let orig = ORIG_INLINE_CHECK_AUTH_TOKEN.load(std::sync::atomic::Ordering::Acquire);
     if orig == 0 {

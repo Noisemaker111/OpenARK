@@ -145,7 +145,7 @@ pub fn tap_callers(r: &crate::abi::Regs, depth: usize) -> Vec<usize> {
     let byte = |at: usize| unsafe { (at as *const u8).read() };
     let code = code_ranges();
     let is_ret = |a: usize| code.iter().any(|&(lo, hi)| a >= lo + 8 && a < hi) && follows_call(a, byte);
-    let link = |fp: usize| fp >= lo && fp + 16 <= hi && fp % 8 == 0 && is_ret(word(fp + 8));
+    let link = |fp: usize| fp >= lo && fp + 16 <= hi && fp.is_multiple_of(8) && is_ret(word(fp + 8));
     let frame = |fp: usize| link(fp) && { let up = word(fp); up > fp && link(up) };
     let scan_end = (entry + 32 * 1024).min(hi - 16);
     let Some(mut fp) = (entry + 8..scan_end).step_by(8).find(|&s| frame(s)) else { return out };
@@ -219,7 +219,7 @@ pub fn script_callers(r: &crate::abi::Regs, depth: usize) -> Vec<String> {
         }
         known => w == known,
     };
-    let in_stack = |f: usize| f >= entry && f + FFRAME_NATIVE + 8 <= hi && f % 8 == 0;
+    let in_stack = |f: usize| f >= entry && f + FFRAME_NATIVE + 8 <= hi && f.is_multiple_of(8);
     let function = |f: usize| {
         let node = word(f + FFRAME_NODE);
         matches!(peek_class_name(node).as_deref(), Some("Function" | "DelegateFunction")).then_some(node)
