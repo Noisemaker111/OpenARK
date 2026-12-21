@@ -21,10 +21,9 @@
         "ark-patcher"
       ],
       "env": {
-        "CARGO_TARGET_DIR": "{shared}/target",
         "RUSTC_WRAPPER": "sccache"
       },
-      "run": "cargo check {crates} --all-targets"
+      "run": "CARGO_TARGET_DIR={shared}/target$(git rev-parse --show-prefix | sed 's#/$##; s#/#-#g; s#^.#-&#') cargo check {crates} --all-targets"
     }
   ],
   "typecheck": [
@@ -60,11 +59,10 @@
         "ark-patcher"
       ],
       "env": {
-        "CARGO_TARGET_DIR": "{shared}/target",
         "RUSTC_WRAPPER": "sccache",
         "RUST_BACKTRACE": "1"
       },
-      "run": "cargo test {crates} --profile fast --lib"
+      "run": "CARGO_TARGET_DIR={shared}/target$(git rev-parse --show-prefix | sed 's#/$##; s#/#-#g; s#^.#-&#') cargo test {crates} --profile fast --lib"
     },
     {
       "name": "bun (root)",
