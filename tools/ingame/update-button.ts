@@ -82,22 +82,30 @@ export async function updateButtonStep(_args: string[]): Promise<number> {
     const built = await buildInstallerExe(say, OLD_TAG);
     if (!built) return 1;
     say(`ark-patcher.exe stamped ${OLD_TAG} sha256 ${built.sha256.slice(0, 16)} (${built.size} bytes)`);
-    const r = await sshRun(`bash -c ${shQuote(updateCheckScript(run))}`, { capture: true });
-    const text = `${r.stdout}${String(r.stderr ?? "")}`;
-    process.stdout.write(text);
-    const jsonText = await fetchRunFile(`${run}/out/update-check.json`);
-    if (jsonText) writeFileSync(join(out, "update-check.json"), jsonText);
-    const errText = await fetchRunFile(`${run}/out/update-check.err`);
-    if (errText) writeFileSync(join(out, "update-check.err.txt"), errText);
     interface UpdateCheckJson {
       current_version?: string;
       update_available?: boolean;
       latest?: { tag?: string; kind?: string } | null;
     }
+    // The feeds are live network: a truncated release-list download ("Incomplete release download") is
+    // transient (seen once under load, 2026-12-21), so retry with a fresh scratch up to 3 attempts. The
+    // assertions below are unchanged: every attempt must still report v0.1.0 and offer the newest tag.
+    let jsonText: string | null = null;
+    let errText: string | null = null;
     let outJson: UpdateCheckJson | null = null;
-    try {
-      outJson = jsonText ? (JSON.parse(jsonText) as UpdateCheckJson) : null;
-    } catch {}
+    for (let attempt = 1; attempt <= 3 && !outJson; attempt++) {
+      const r = await sshRun(`bash -c ${shQuote(updateCheckScript(run))}`, { capture: true });
+      const text = `${r.stdout}${String(r.stderr ?? "")}`;
+      process.stdout.write(text);
+      jsonText = await fetchRunFile(`${run}/out/update-check.json`);
+      errText = await fetchRunFile(`${run}/out/update-check.err`);
+      try {
+        outJson = jsonText ? (JSON.parse(jsonText) as UpdateCheckJson) : null;
+      } catch {}
+      if (!outJson && attempt < 3) say(`update check attempt ${attempt} produced no JSON; retrying`);
+    }
+    if (jsonText) writeFileSync(join(out, "update-check.json"), jsonText);
+    if (errText) writeFileSync(join(out, "update-check.err.txt"), errText);
     const problems: string[] = [];
     if (!outJson) problems.push(`update check produced no parseable JSON (exit line above; stderr: ${(errText ?? "").trim().slice(0, 300)})`);
     else {
