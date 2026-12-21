@@ -20,7 +20,9 @@ export const TOLERANCE: Record<
   near_moving_frac: { abs: 0.08, rel: 0, why: "dinos moving around the route" },
   near_speed: { abs: 20, rel: 0.15, why: "speed around the route" },
   tamed_food_rate: { abs: 0.5, rel: 0.25, why: "tamed food per second, a timer that stasis shortcuts stop" },
-  crates: { abs: 4, rel: 0, why: "supply drops present (stock-vs-stock empty-phase spawn noise measured 2.7)" },
+  // Supply drops: ~11 land in the 60 s empty window, so both crate numbers are 3 sigma of measured noise
+  // (noise.ts, the wider phase); a band this wide barely catches a change: a longer window is the fix.
+  crates: { abs: 6.5, rel: 0, why: "supply drops present (3 sigma of measured noise, empty phase)" },
   crates_moving_frac: { abs: 0.15, rel: 0, why: "supply drops falling; frozen supply drops" },
   crate_fall_rate: { abs: 20, rel: 0.25, why: "cm/s a falling supply drop comes down" },
   // Was rel 0.02 (~540 of 27,000 dinos), which hid RAM_OPT ending routes 101-124 dinos short;
@@ -33,7 +35,7 @@ export const TOLERANCE: Record<
   // to it by noise.test.ts: re-derive with `bun tools/parity/noise.ts`, never edit by hand.
   wild_spawns_per_min: { abs: 5.3, rel: 0, why: "wild dinos spawned per world minute (zone managers' refill; 3 sigma of measured noise)" },
   wild_gone_per_min: { abs: 1.7, rel: 0, why: "wild dinos gone per world minute (deaths, despawns, auto-kills; 3 sigma of measured noise)" },
-  crate_spawns_per_min: { abs: 1, rel: 0.5, why: "supply drops appearing per world minute" },
+  crate_spawns_per_min: { abs: 4.8, rel: 0, why: "supply drops appearing per world minute (3 sigma of measured noise, empty phase)" },
   stuck_per_min: { abs: 0.5, rel: 0.5, why: "wild dinos destroyed as stuck in their floor per world minute" },
 };
 
