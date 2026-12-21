@@ -1,4 +1,6 @@
-// The real-use gate: `openark app-release` calls this before anything else (it never gates landing). It is closed
+// Retired for releases Dec 21: `openark app-release` gates on the in-game proof (tools/ingame, `openark ingame verify`),
+// whose probes replace every accept.json scenario. What follows is the old rig gate, kept for `accept gate` by hand.
+// The old real-use gate: `openark app-release` called this before anything else (it never gated landing). It is closed
 // unless every accept.json scenario passed on this PC against the files as they are now (`accept`, on PATH,
 // source ~/4thwall/tools/accept.ts; passes in ~/.accept/OpenARK/ledger.jsonl, shared by worktrees).
 // It only compares hashes (well under a second); `accept run` launches the rig (a second ARK) for what hot reload

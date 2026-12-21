@@ -147,3 +147,51 @@ describe("the shipped probes", () => {
     expect(testHost({ ARK_INGAME_HOST: "box-c" }, f)).toBe("box-c");
   });
 });
+
+describe("assertions over a probe's output", () => {
+  test("expect (with min), reject and same each hold or fail on the lines a run printed", async () => {
+    const { assertAll } = await import("./ingame.ts");
+    const run = [
+      "signed local payload v999.0.0 (code 999000000) -> x (sha256 d2ef449cbfb0a146)",
+      "[client] loader: this checkout's d3d11.dll sha256 1685dca4c4a3342b (/ws/d3d11.dll)",
+      "[run] loader d3d11.dll sha256 1685dca4c4a3342b (/ws/d3d11.dll)",
+      "loader: payload v999000000 active (sha256 d2ef449cbfb0, 102 hooks, tag=standard)",
+      "loadfix: a active",
+      "loadfix: b active",
+    ].join("\n");
+    const same = [
+      { what: "loader", a: "\\[client\\] loader: this checkout's d3d11.dll sha256 ([0-9a-f]{16})", b: "\\[run\\] loader d3d11.dll sha256 ([0-9a-f]{16})" },
+      { what: "payload", a: "signed local payload v999\\.0\\.0 .*\\(sha256 ([0-9a-f]{12})", b: "loader: payload v999000000 active \\(sha256 ([0-9a-f]{12})" },
+    ];
+    const ok = assertAll([{ what: "two loadfix", re: "loadfix: .*active", min: 2 }], [run], 0, [{ what: "no failed hook", re: "(?i)hook failed" }], same);
+    expect(ok.map((a) => a.ok)).toEqual([true, true, true, true, true]);
+    const stale = run.replace("[run] loader d3d11.dll sha256 1685dca4c4a3342b", "[run] loader d3d11.dll sha256 aaaaaaaaaaaaaaaa");
+    expect(assertAll([], [stale], 0, [], same).map((a) => a.ok)).toEqual([true, false, true]);
+    expect(assertAll([{ what: "three", re: "loadfix", min: 3 }], [run], 0).map((a) => a.ok)).toEqual([true, false]);
+    expect(assertAll([], [`${run}\nchat: Hook failed (prologue)`], 1, [{ what: "no failed hook", re: "(?i)hook failed" }]).map((a) => a.ok)).toEqual([false, false]);
+  });
+});
+
+describe("the PC accept rig is retired: releases are proven in game", () => {
+  test("app-release never asks for the rig (accept gate / accept run); its real-use gate is the in-game proof", () => {
+    const src = readFileSync(join(root, "tools/app-release.ts"), "utf8");
+    expect(src).not.toMatch(/acceptGate|accept run|accept gate|accept\/rig|accept\/gate/);
+    expect(src).toMatch(/releaseGate\(/);
+    expect(src).toMatch(/ingameVerdict\(sha, waiting\(sha\), \["client"\]\)/);
+  });
+
+  test("every accept.json scenario is replaced by an in-game client probe that every client release needs", () => {
+    const accept = JSON.parse(readFileSync(join(root, "accept.json"), "utf8")) as { scenarios: { id: string }[] };
+    const missing = accept.scenarios
+      .map((s) => s.id)
+      .filter((id) => !shipped.some((p) => p.replaces?.includes(id) && p.always && p.lanes.includes("client")));
+    expect(missing).toEqual([]);
+  });
+
+  test("an always probe is needed by every release of its lane, and by no other lane's release", () => {
+    const ps: Probe[] = [...probes, { id: "cold-boot", what: "boots", lanes: ["client"], covers: ["installer/src/releases.rs"], run: ["vps", "client", "x"], expect: [{ what: "w", re: "w" }], always: true }];
+    expect([...need([commit("a", ["ark-render/crates/ark-render/src/hooks.rs"])], paths, ps).probes.keys()].sort()).toEqual(["client-join", "cold-boot"]);
+    expect([...need([commit("b", ["ark-render/crates/livemods/src/lib.rs"])], paths, ps).probes.keys()]).toEqual(["server-libs"]);
+    expect([...need([commit("c", ["ark-render/crates/ark-render/src/hooks.rs"])], paths, ps, ["server", "panel"]).probes.keys()]).toEqual([]);
+  });
+});

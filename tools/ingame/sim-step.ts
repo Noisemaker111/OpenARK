@@ -51,7 +51,7 @@ export async function simStep(args: string[]): Promise<number> {
   say(`liblivemods.so sha256 ${sha.slice(0, 12)}; booting testmap ${tm} (TheIsland save, modharness)`);
   await sshRun(`${ark("testmap", "down", tm, "--force")} >/dev/null 2>&1 || true`);
   const up = await sshRun(
-    `${ark("testmap", "up", tm, "--owner", "ingame", "--map", "TheIsland", "--supervised", "--livemods", so("modharness"), "--ttl", "3600", "--wait")} && cp ${shQuote(so("livemods"))} ${shQuote(`${dir}/liblivemods.real.so`)}`,
+    `${ark("testmap", "up", tm, "--owner", "ingame", "--map", "TheIsland", "--supervised", "--livemods", so("modharness"), "--force", "--wait")} && cp ${shQuote(so("livemods"))} ${shQuote(`${dir}/liblivemods.real.so`)}`,
   );
   let code = up.status ?? 1;
   try {

@@ -43,9 +43,15 @@ export interface Probe {
   expect: Expect[];
   /** Lines that must NOT appear (a hook that failed to attach, a symbol missing); the first one seen fails the probe. */
   reject?: Expect[];
+  /** Two lines whose first capture group must be equal (the hash a build printed and the hash the run loaded). */
+  same?: { what: string; a: string; b: string }[];
   timeoutMin?: number;
   /** Extra env for the run (e.g. the Wine client's phase budgets, WINCLIENT_BOOT_BUDGET_S). */
   env?: Record<string, string>;
+  /** Needed by every release that ships one of its lanes, whatever files changed (a cold boot players always do). */
+  always?: boolean;
+  /** The retired PC accept-rig scenarios (accept.json ids) this probe proves instead. */
+  replaces?: string[];
 }
 export interface Assertion {
   what: string;
@@ -93,7 +99,7 @@ export function loadProbes(text: string): Probe[] {
  * what a past run proved.
  */
 export function probeDef(p: Probe, read: (path: string) => string): string {
-  const h = createHash("sha256").update(JSON.stringify({ run: p.run, env: p.env ?? {}, expect: p.expect, ...(p.reject?.length ? { reject: p.reject } : {}) }));
+  const h = createHash("sha256").update(JSON.stringify({ run: p.run, env: p.env ?? {}, expect: p.expect, ...(p.reject?.length ? { reject: p.reject } : {}), ...(p.same?.length ? { same: p.same } : {}) }));
   for (const a of p.run.filter((a) => a.startsWith(PROBE_FILES))) h.update(`\0${a}\0${read(a)}`);
   return h.digest("hex");
 }
@@ -132,6 +138,10 @@ export interface Need {
 /** What a release of `commits` needs proven: each shipped file, per lane it ships in, maps to that lane's most specific probes. */
 export function need(commits: ReleaseCommit[], paths: Record<Lane, string[]>, probes: Probe[], lanes: Lane[] = LANES): Need {
   const out: Need = { probes: new Map(), uncovered: [] };
+  for (const p of probes.filter((p) => p.always)) {
+    const shipped = p.lanes.filter((l) => lanes.includes(l) && commits.some((c) => c.lanes.includes(l)));
+    if (shipped.length) out.probes.set(p.id, [{ sha: "(every release)", subject: `every ${shipped.join(", ")} release`, file: `(every ${shipped.join(", ")} release)` }]);
+  }
   for (const c of commits) {
     for (const file of c.files) {
       for (const lane of lanes.filter((l) => c.lanes.includes(l) && paths[l].some((p) => under(file, p)))) {

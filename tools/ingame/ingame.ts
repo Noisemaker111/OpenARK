@@ -10,6 +10,8 @@
 //   openark ingame show [<rev>]                         the record: per probe, assertions with the line that proved them, captures
 //   openark ingame host                                 the test host (hosts.json `ingame`, else `offbox`) and the live host it refuses
 //   openark ingame panel                                a probe step: this tree's ark serves its API and website, sandboxed
+//   openark ingame server [--testmap <n>] [--bots N]    a probe step: this tree's server libraries hot-swap on an isolated
+//                                                       prod-gate testmap while arkswarm bots play (vps reload-check)
 //   openark ingame sim <scenario> [--testmap <name>]    a probe step (ARK_SSH_HOST = the test host): this tree's livemods behind
 //                                                       modharness on an isolated testmap, then `openark sim run <scenario>`
 import { spawn } from "node:child_process";
@@ -159,7 +161,7 @@ function newFiles(dir: string, since: number): string[] {
 const TEXT = /\.(log|txt|json|jsonl|csv|out)$/i;
 
 /** Each expectation's matching lines (at least `min`) and each rejection's absence, over the run log and text captures. */
-export function assertAll(expect: Probe["expect"], texts: string[], exitCode: number | null, reject: Probe["expect"] = []): Assertion[] {
+export function assertAll(expect: Probe["expect"], texts: string[], exitCode: number | null, reject: Probe["expect"] = [], same: NonNullable<Probe["same"]> = []): Assertion[] {
   const lines = texts.flatMap((t) => t.split(/\r?\n/));
   const reOf = (e: Probe["expect"][number]) => new RegExp(e.re.replace(/^\(\?i\)/, ""), e.re.startsWith("(?i)") ? "i" : "");
   return [
@@ -174,6 +176,18 @@ export function assertAll(expect: Probe["expect"], texts: string[], exitCode: nu
       const re = reOf(e);
       const bad = lines.find((l) => re.test(l));
       return { what: e.what, ok: bad === undefined, saw: bad ? `seen: ${bad.trim().slice(0, 300)}` : "none seen" };
+    }),
+    ...same.map((e) => {
+      const first = (src: string) => {
+        const re = new RegExp(src);
+        for (const l of lines) {
+          const m = re.exec(l);
+          if (m?.[1]) return m[1];
+        }
+        return null;
+      };
+      const [a, b] = [first(e.a), first(e.b)];
+      return { what: e.what, ok: a !== null && a === b, saw: `${a ?? "(no line)"} = ${b ?? "(no line)"}` };
     }),
   ];
 }
@@ -203,10 +217,16 @@ async function runProbe(p: Probe, sha: string, key: string, host: string, wt: st
   clearInterval(beat);
   clearTimeout(timeout);
   await new Promise<void>((done) => log.end(done));
-  // The client's run folder (vps client copies it to target/bench/<stamp>-<script>/offpc) and any other bench output.
-  const bench = join(wt, "target", "bench");
-  const copied = newFiles(bench, t0);
-  for (const f of copied) cpSync(join(bench, f), join(dir, "captures", f), { recursive: true });
+  // The client's run folder (vps client copies it to target/bench/<stamp>-<script>/offpc), other bench output, and the
+  // proofs commands keep under target/proof (reload-check).
+  const copied: string[] = [];
+  for (const sub of ["bench", "proof"]) {
+    const from = join(wt, "target", sub);
+    for (const f of newFiles(from, t0)) {
+      cpSync(join(from, f), join(dir, "captures", sub, f), { recursive: true });
+      copied.push(join(sub, f));
+    }
+  }
   // A UI dump the payload wrote (`ui-dump <name>`: the frame's DrawLists as JSON) becomes a PNG with ARK's own textures.
   const pngs: string[] = [];
   for (const f of copied.filter((f) => /(^|[\\/])ui[\\/][^\\/]+\.json$/.test(f))) {
@@ -218,7 +238,7 @@ async function runProbe(p: Probe, sha: string, key: string, host: string, wt: st
   }
   const captures = ["run.log", ...copied.map((f) => join("captures", f)), ...pngs].map((c) => join(p.id, c).replace(/\\/g, "/"));
   const texts = [readFileSync(join(dir, "run.log"), "utf8"), ...copied.filter((f) => TEXT.test(f)).map((f) => readFileSync(join(dir, "captures", f), "utf8"))];
-  const assertions = assertAll(p.expect, texts, code, p.reject);
+  const assertions = assertAll(p.expect, texts, code, p.reject, p.same);
   const ok = assertions.every((a) => a.ok);
   const why = ok ? undefined : assertions.filter((a) => !a.ok).map((a) => a.what).join("; ");
   const def = probeDef(p, (f) => readFileSync(join(wt, f), "utf8"));
@@ -280,6 +300,8 @@ async function main_(args: string[]): Promise<number> {
       return (await import("./sim-step.ts")).simStep(rest);
     case "panel":
       return (await import("./panel-step.ts")).panelStep(rest);
+    case "server":
+      return (await import("./server-step.ts")).serverStep(rest);
     default:
       console.log(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 11).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
       return sub && sub !== "help" && sub !== "--help" ? 2 : 0;

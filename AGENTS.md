@@ -28,7 +28,11 @@ Jon plays on his own Tiny ARK and his own cluster; try in-game changes there by 
 - Client payload (`ark-render/crates/ark-render`, `helpers/`, Tiny and full-install mods): `bun tools/openark.ts dev` builds on this PC, signs, and swaps the payload into Jon's running Tiny between frames (~2 min). `--full` also stages Jon's Steam install, only when he asks.
 - C++ server mods (`arkfix`, `livemods`): `openark dev --server <map>` builds them, gates them on a staging copy of that map's save, then hot-swaps them on the running map with players on. Run `openark server players` first: if anyone besides Jon is on that map, stop and ask Jon.
 - Both at once: `openark dev --server <map>`. Its table says `live`, `pending`, `restart-needed` or `failed` per target.
-- Hot reload cannot carry the `d3d11.dll` loader, the `OpenARK.exe` installer or startup-only hooks (`openark dev` says `restart-needed`). Only those take a fresh process: ask Jon to restart his game, or the accept rig (`accept run`, a second ARK beside his) proves them. `app-release` runs the rig once before shipping to players, because players cold boot.
+- Hot reload cannot carry the `d3d11.dll` loader, the `OpenARK.exe` installer or startup-only hooks (`openark dev` says `restart-needed`). Only those take a fresh process: ask Jon to restart his game.
+
+## Releasing to players: the in-game proof
+
+A player release never waits on Jon trying it. `openark train` and `app-release` refuse a sha until `openark ingame verify` passes. The proof is real ARK client and server code on the test host (hosts.json `ingame`, else `offbox`), with no launcher, no live server and no human. The Wine client cold-boots this tree's loader and payload, joins and spawns; Tiny's boot, server hot swaps with bots on, sim scenarios and the panel each get a probe. Every player-facing file is proven by its lane's most specific probe in `tools/ingame/probes.json`, with an assertion and a capture. `openark ingame plan` lists what a release needs, `openark ingame run` proves it, `openark ingame show` prints the captures. A new feature adds a probe whose `covers` names its files. The PC accept rig (a second ARK on Jon's PC) is retired for releases.
 
 ## Rust server parity loop
 

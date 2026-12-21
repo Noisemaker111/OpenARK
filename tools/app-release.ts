@@ -10,7 +10,9 @@
 //     NEVER compiled locally on Jon's PC for release.
 //
 // Stages (each timed into target/app-release-runs.jsonl and printed as it runs):
-//   accept     `accept gate`: every accept.json scenario + parity record passed on these exact files
+//   ingame     the in-game proof (`openark ingame verify`): every probe the client release needs passed on the test
+//              host at this tree (the Wine client cold-boots this build, Tiny's boot, the Update check, ...), plus the
+//              perf parity record. It replaced the PC accept rig (a second ARK on Jon's PC), Dec 21.
 //   preflight  clean tree == origin/main (works on branch main OR train's detached worktree), next tag, mode
 //   payload    builds/signs (or re-signs unchanged previous release DLL at the new version code) and uploads
 //              `payload-vX.Y.Z` (draft in --rehearse). Payload-only ships as stable `latest`, not a
@@ -32,7 +34,9 @@ import { join, resolve } from "node:path";
 import { versionCode, versionLabel } from "./release-version.ts";
 import { arkWin64Dir } from "../ark-render/tools/lib/env.ts";
 import { exportSymbols } from "../ark-render/tools/symbols.ts";
-import { acceptGate } from "./accept/gate.ts";
+import { gateText, parityGate } from "./parity/gate.ts";
+import { formatVerdict } from "./ingame/proof.ts";
+import { ingameVerdict, waiting } from "./train.ts";
 import { computeNextReleaseTag, latestReleaseTag, type ReleaseBump } from "./openark-ops.ts";
 import { EXE_INPUTS, PAYLOAD_INPUTS } from "./ship-inputs.ts";
 
@@ -55,6 +59,19 @@ export const PAYLOAD_FEED_MANIFEST = "ark-payload.manifest.json";
  * The installer is unaffected: exe candidates require a `v*` tag, payload candidates are
  * matched by tag shape + `channel: payload-only` notes regardless of the prerelease flag.
  */
+/**
+ * The real-use gate before anything is built or published: the perf parity record, then the in-game proof of the client
+ * release at `sha` (`openark ingame verify`). Throws the verdict when either is missing.
+ */
+export function releaseGate(sha: string): string {
+  const parity = parityGate(true);
+  if (parity.errors.length) throw new Error(`${gateText(parity)}\nA speedup only ships with a passing world-parity run on this code (openark parity).`);
+  const v = ingameVerdict(sha, waiting(sha), ["client"]);
+  const text = formatVerdict(sha, v);
+  if (!v.ok) throw new Error(`${text}\nProve it first: openark ingame plan, then openark ingame run (the test host; never Jon's game, his PC or a live map).`);
+  return `${gateText(parity)}\n${text}`;
+}
+
 export function payloadOnlyReleaseIsStableLatest(mode: "payload-only" | "full", rehearse: boolean): boolean {
   return mode === "payload-only" && !rehearse;
 }
@@ -483,8 +500,8 @@ async function runCli(args: string[]): Promise<number> {
   };
 
   try {
-    await stage("accept", () => {
-      console.log(`   ${acceptGate()}`);
+    await stage("ingame", () => {
+      console.log(`   ${releaseGate(sh(["git", "rev-parse", "HEAD"]))}`);
     });
 
     const plan = await stage("preflight", async () => {

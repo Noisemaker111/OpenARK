@@ -73,7 +73,113 @@
           "what": "no payload hook or engine symbol failed to attach in the real exe (accept's hooks-match-shipping-exe)",
           "re": "(?i)hook failed|symbols? missing|prologue (mismatch|differs)"
         }
+      ],
+      "same": [
+        {
+          "what": "the slot ran the d3d11.dll loader this tree built (not the host's main-workspace one)",
+          "a": "\\[client\\] loader: this checkout's d3d11.dll sha256 ([0-9a-f]{16})",
+          "b": "\\[run\\] loader d3d11.dll sha256 ([0-9a-f]{16})"
+        },
+        {
+          "what": "the loader activated exactly the payload this tree built and signed",
+          "a": "signed local payload v999\\.0\\.0 .*\\(sha256 ([0-9a-f]{12})",
+          "b": "loader: payload v999000000 active \\(sha256 ([0-9a-f]{12})"
+        }
+      ],
+      "always": true,
+      "replaces": []
+    },
+    {
+      "id": "client-tiny",
+      "what": "a Tiny install's boot (accept's tiny-runs-with-fixes and tiny-not-stale): with the ark-stream.json the patcher writes for Tiny, the real client boots in mode both with the perf fixes on, runs exactly this tree's loader and payload, joins and spawns",
+      "lanes": [
+        "client"
+      ],
+      "covers": [
+        "ark-render/crates/ark-render/src/stream_config.rs",
+        "ark-render/crates/ark-render/src/tiny_overlay.rs",
+        "ark-render/crates/ark-render/src/tiny_overlay",
+        "ark-render/crates/ark-stream"
+      ],
+      "run": [
+        "vps",
+        "client",
+        "tools/ingame/scripts/client-tiny.txt",
+        "--map",
+        "TheIsland",
+        "--win64-file",
+        "tools/ingame/files/tiny/ark-stream.json"
+      ],
+      "env": {
+        "WINCLIENT_BOOT_BUDGET_S": "1200",
+        "WINCLIENT_MENU_BUDGET_S": "600",
+        "WINCLIENT_JOIN_BUDGET_S": "300",
+        "WINCLIENT_LOAD_BUDGET_S": "1200",
+        "WINCLIENT_SILENCE_BUDGET_S": "600"
+      },
+      "expect": [
+        {
+          "what": "the payload read the Tiny ark-stream.json and booted in mode both with perf hooks on",
+          "re": "\\] mode: both \\(src=ark-stream\\.json, perf_hooks=true, stream=on"
+        },
+        {
+          "what": "the loader activated at least 90 hooks",
+          "re": "loader: payload v999000000 active \\(sha256 [0-9a-f]{12}, (9\\d|[1-9]\\d{2,}) hooks"
+        },
+        {
+          "what": "at least 4 loadfix CPU fixes are active",
+          "re": "loadfix: .*(active|installed|folds)",
+          "min": 4
+        },
+        {
+          "what": "the client joined and stood in the world in a body",
+          "re": "\\[in_world\\] bench: the game shows TheIsland, joined to a server, in a body"
+        }
+      ],
+      "reject": [
+        {
+          "what": "no payload hook or engine symbol failed to attach in the real exe (accept's hooks-match-shipping-exe)",
+          "re": "(?i)hook failed|symbols? missing|prologue (mismatch|differs)"
+        }
+      ],
+      "same": [
+        {
+          "what": "the slot ran the d3d11.dll loader this tree built (not the host's main-workspace one)",
+          "a": "\\[client\\] loader: this checkout's d3d11.dll sha256 ([0-9a-f]{16})",
+          "b": "\\[run\\] loader d3d11.dll sha256 ([0-9a-f]{16})"
+        },
+        {
+          "what": "the loader activated exactly the payload this tree built and signed",
+          "a": "signed local payload v999\\.0\\.0 .*\\(sha256 ([0-9a-f]{12})",
+          "b": "loader: payload v999000000 active \\(sha256 ([0-9a-f]{12})"
+        }
+      ],
+      "timeoutMin": 60,
+      "always": true,
+      "replaces": [
+        "tiny-runs-with-fixes",
+        "tiny-not-stale"
       ]
+    },
+    {
+      "id": "client-player-hooks",
+      "what": "the real client, told to install every player-facing hook (-arkplayerhooks) with OpenARK chat on, hooks GetModDownloadStatus (the mod panel) and replaces ARK's chat box in the real exe, and the agent's clicks open the server browser and come back (accept's hooks-match-shipping-exe and chat-and-click-real-exe)",
+      "lanes": [
+        "client"
+      ],
+      "always": true,
+      "replaces": [
+        "hooks-match-shipping-exe",
+        "chat-and-click-real-exe"
+      ],
+      "covers": [
+        "ark-render/crates/ark-render/src/chat",
+        "ark-render/crates/ark-render/src/join",
+        "ark-render/crates/ark-render/src/modsync",
+        "ark-render/crates/ark-render/src/modsync.rs"
+      ],
+      "run": [],
+      "expect": []
     },
     {
       "id": "client-ping",
@@ -109,15 +215,28 @@
           "re": "pings: drew '"
         }
       ],
-      "timeoutMin": 60
+      "timeoutMin": 60,
+      "same": [
+        {
+          "what": "the slot ran the d3d11.dll loader this tree built (not the host's main-workspace one)",
+          "a": "\\[client\\] loader: this checkout's d3d11.dll sha256 ([0-9a-f]{16})",
+          "b": "\\[run\\] loader d3d11.dll sha256 ([0-9a-f]{16})"
+        },
+        {
+          "what": "the loader activated exactly the payload this tree built and signed",
+          "a": "signed local payload v999\\.0\\.0 .*\\(sha256 ([0-9a-f]{12})",
+          "b": "loader: payload v999000000 active \\(sha256 ([0-9a-f]{12})"
+        }
+      ]
     },
     {
-      "id": "server-livemods",
-      "what": "this tree's liblivemods.so builds on the test host and `ark stage` loads it into an isolated TheIsland test server and soaks it",
+      "id": "server-reload",
+      "what": "this tree's libarkfix.so and liblivemods.so hot-swap in place on an isolated TheIsland test server while arkswarm bots play (the live reload path, ark promote all --testmap); nobody disconnects and no bot waits past the budget",
       "lanes": [
         "server"
       ],
       "covers": [
+        "ark-render/crates/arkfix",
         "ark-render/crates/livemods",
         "ark-render/crates/arkhook",
         "ark-render/crates/ark-net-fast",
@@ -128,51 +247,25 @@
         "helpers"
       ],
       "run": [
-        "vps",
-        "prove",
-        "livemods",
-        "--map",
-        "TheIsland",
+        "ingame",
+        "server",
         "--testmap",
-        "{testmap}"
+        "{testmap}",
+        "--bots",
+        "4"
       ],
       "expect": [
         {
-          "what": "the test server staged and soaked this build's livemods",
-          "re": "\\[prove\\] remote timing: .*stage=\\d+ms"
-        }
-      ],
-      "timeoutMin": 45
-    },
-    {
-      "id": "server-arkfix",
-      "what": "this tree's libarkfix.so builds on the test host and `ark stage` loads it into an isolated TheIsland test server and soaks it",
-      "lanes": [
-        "server"
-      ],
-      "covers": [
-        "ark-render/crates/arkfix",
-        "ark-render/crates/arkhook",
-        "ark-render/crates/ark-net-fast",
-        "games/evolved/ark-server-abi",
-        "ark-render/Cargo.toml",
-        "ark-render/Cargo.lock",
-        "rust-toolchain",
-        "helpers"
-      ],
-      "run": [
-        "vps",
-        "prove",
-        "arkfix",
-        "--map",
-        "TheIsland",
-        "--testmap",
-        "{testmap}"
-      ],
-      "expect": [
+          "what": "arkswarm bots were in the world on the test server before the reload",
+          "re": "\\[reload-check\\] \\d+ arkswarm bots in the world on '"
+        },
         {
-          "what": "the test server staged and soaked this build's arkfix",
-          "re": "\\[prove\\] remote timing: .*stage=\\d+ms"
+          "what": "both libraries hot-swapped through ark promote all --testmap",
+          "re": "\\[reload-check\\] reload took \\d+ ms"
+        },
+        {
+          "what": "nobody disconnected and every server-packet gap stayed within the budget",
+          "re": "\\[reload-check\\] PASS: nobody disconnected, every gap within \\d+ ms"
         }
       ],
       "timeoutMin": 45
@@ -302,6 +395,24 @@
         "installer",
         "site",
         ".github/workflows/release.yml"
+      ],
+      "run": [],
+      "expect": []
+    },
+    {
+      "id": "update-button",
+      "what": "an OpenARK.exe stamped v0.1.0 finds the newest public release through the same check its Update button reads (accept's update-button-offers-latest)",
+      "lanes": [
+        "client"
+      ],
+      "always": true,
+      "replaces": [
+        "update-button-offers-latest"
+      ],
+      "covers": [
+        "installer/src/releases.rs",
+        "installer/src/api/update.rs",
+        "installer/src/payload_release.rs"
       ],
       "run": [],
       "expect": []
