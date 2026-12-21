@@ -60,6 +60,9 @@ const lockFile = join(stateDir, "land.lock");
 const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 /** Starts a land in the background; its output goes to target/land/bg-<time>.log. */
 function startBackgroundLand(): string {
+  // Tests queue through the real land.ts; with this set they can never start a real land (Dec 21: a
+  // land-lock test's queue started one, which fast-forwarded the primary checkout's local main).
+  if (process.env.OPENARK_LAND_NO_START) return "would start a land in the background (OPENARK_LAND_NO_START is set: none started)";
   const log = join(stateDir, "land", `bg-${stamp()}.log`);
   process.env.OPENARK_LAND_STATE_DIR = stateDir; // the background successor inherits this state dir
   const pid = spawnDetached([bun, join(root, "tools", "land.ts")], root, log);
@@ -161,6 +164,12 @@ const lock = takeLock(lockFile, { pid: process.pid, run, at: new Date().toISOStr
 if (!lock.ok) {
   console.error(`openark land: ${lock.why}\nWait for it: its last line in target/land-runs.jsonl is {"event":"result"} when it ends.`);
   process.exit(1);
+}
+if (process.env.OPENARK_LAND_NO_START) {
+  // A test reached a real land with the lock free: stop before touching git or the primary checkout.
+  releaseLock(lockFile);
+  console.error("openark land: OPENARK_LAND_NO_START is set (a test); not landing");
+  process.exit(3);
 }
 /** The queued SHAs this land took and stacked, and main before them (put back if the gate fails). */
 let batch: StackResult | null = null;

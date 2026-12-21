@@ -23,7 +23,8 @@ const isolatedLandState = () => {
     stateDir,
     lock: join(stateDir, "land.lock"),
     queue: join(stateDir, "land-queue.jsonl"),
-    env: { ...process.env, OPENARK_LAND_STATE_DIR: stateDir },
+    // NO_START: whatever the lock says, these queues never start a real land on the shared repository.
+    env: { ...process.env, OPENARK_LAND_STATE_DIR: stateDir, OPENARK_LAND_NO_START: "1" },
     cleanup: () => rmSync(base, { recursive: true, force: true }),
   };
 };
