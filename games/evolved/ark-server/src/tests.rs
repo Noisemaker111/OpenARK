@@ -704,8 +704,14 @@ fn standby_gate_go_reloads_delta_and_abort_never_binds_ports() {
             "--tick-hz",
             "60",
             "--no-physics-submaps",
+            // Like every other server test: never Valve's Steam master. Without it, a runner with
+            // `/srv/ark/server` (a door runner) loads the real libsteam_api, logs a game
+            // server on anonymously, and Valve's library answers A2S on the query port with its
+            // own id (0x0140000000000000) instead of this `--steam-id` (issues #1-#3, #8, #10).
+            "--no-steam-auth",
         ])
         .unwrap();
+        assert!(!crate::boot::steam_master_wanted(&launch), "a test must never register with Valve's Steam master");
         let booted = BootedServer::boot(launch).expect("standby boot + go takeover");
         assert_eq!(booted.hydration.dinos_hydrated, 3);
         assert_eq!(booted.hydration.structures_hydrated, 1);
