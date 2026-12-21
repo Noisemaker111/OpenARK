@@ -1014,7 +1014,7 @@ fn generate_unique_steam_id() -> u64 {
 /// (ops escape hatch), otherwise stock-auth mode (`!no_steam_auth`, the default;
 /// `--no-steam-auth` opts out) enables it. The library's presence is checked
 /// separately by `SteamMasterHandle::start` (missing library = clean A2S-responder fallback).
-fn steam_master_wanted(launch: &LaunchConfig) -> bool {
+pub(crate) fn steam_master_wanted(launch: &LaunchConfig) -> bool {
     fn env_truthy(name: &str) -> bool {
         std::env::var(name).is_ok_and(|v| {
             matches!(
