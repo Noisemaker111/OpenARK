@@ -9,7 +9,7 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 - `bun tools/openark.ts commands` — list all CLI commands and usage.
 - `bun tools/openark.ts rust-loop plan` — live Rust server score and next offline batch (replaces any status doc).
 - `bun tools/openark.ts hygiene-check` — root docs (`README.md`, `AGENTS.md`, `docs/`), drift, rails, FString and raw-offset gate.
-- `door` — the one check to land on `main`: commit your slice, then run `door` from the worktree. It rebases on origin/main, checks the diff on the Linux runner (unit tests of affected crates, tsc, affected bun tests; 60 s; integration tests, clippy and the full check run after landing), scans it and fast-forwards `main`. Exit 1 is your code; exit 3 or 4 is a door bug, not your code. `door --no-land` checks without landing.
+- `door` — the one check to land on `main`: commit your slice, then run `door` from the worktree. It rebases on origin/main, checks the diff on the Linux runner (cargo check of affected crates, unit tests of the crates the change touches, tsc, affected bun tests, and a patch-to-pass scan of port code; 60 s. Integration tests, dependents' tests, clippy and the full check run after landing; the Windows-only crates run on the PC lane while the PC is idle), scans it and fast-forwards `main`. Exit 1 is your code; exit 3 or 4 is a door bug, not your code. `door --no-land` checks without landing.
 - `bun tools/check.ts` (`bun run check`) — the full suite. It runs after landing (door's `after`), with parity, sims and in-game checks, and a failure opens a GitHub issue; run it by hand when you want it.
 
 ## Trying a change in the game: hot reload

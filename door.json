@@ -11,6 +11,22 @@
       "run": "bun install --frozen-lockfile"
     }
   ],
+  "lint": [
+    {
+      "name": "rust check",
+      "crates": true,
+      "skipCrates": [
+        "ark-render",
+        "ark-loader",
+        "ark-patcher"
+      ],
+      "env": {
+        "CARGO_TARGET_DIR": "{cache}/target",
+        "RUSTC_WRAPPER": "sccache"
+      },
+      "run": "cargo check {crates} --all-targets"
+    }
+  ],
   "typecheck": [
     {
       "name": "tsc (root)",
@@ -37,7 +53,7 @@
   "tests": [
     {
       "name": "rust tests",
-      "crates": true,
+      "crates": "owners",
       "skipCrates": [
         "ark-render",
         "ark-loader",
@@ -86,6 +102,7 @@
   "leak": {
     "public": true
   },
+  "live": "~/Projects/OpenARK",
   "after": [
     {
       "run": "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts",
@@ -93,7 +110,10 @@
         0
       ],
       "maxMinutes": 45
+    },
+    {
+      "run": "mkdir -p target && cp tools/gate/windows-lane.json target/windows-lane.json",
+      "handoff": "target/windows-lane.json"
     }
-  ],
-  "live": "~/Projects/OpenARK"
+  ]
 }
