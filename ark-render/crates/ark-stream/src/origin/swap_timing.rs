@@ -78,22 +78,48 @@ fn swap_step_costs_on_real_tiny() {
     };
     println!("L2 restore ({} blocks)      {:8.1} ms", loaded.disk.len(), restore_ms);
 
-    // flush_index into a temp dir (never the Tiny cache).
+    // Index writes go to a temp dir (never the Tiny cache).
     let tmp = std::env::temp_dir().join(format!("ark-swap-timing-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
-    let ring = File::create(tmp.join(L2_RING_FILE_NAME)).unwrap();
-    let mut cache = BlockLruCache::new(None, 64 << 20, KEEP_DOWNLOADS_BYTES).unwrap();
-    cache.disk = loaded.disk;
-    cache.ring_order = loaded.ring_order;
-    cache.disk_bytes = loaded.disk_bytes;
-    cache.disk_dir = Some(tmp.clone());
-    cache.ring_file = Some(Arc::new(ring));
+    let restored = |loaded: LoadedRingIndex| {
+        let ring = OpenOptions::new().create(true).append(true).open(tmp.join(L2_RING_FILE_NAME)).unwrap();
+        let mut cache = BlockLruCache::new(None, 64 << 20, KEEP_DOWNLOADS_BYTES).unwrap();
+        cache.disk = loaded.disk;
+        cache.ring_order = loaded.ring_order;
+        cache.disk_bytes = loaded.disk_bytes;
+        cache.disk_dir = Some(tmp.clone());
+        cache.ring_file = Some(Arc::new(ring));
+        cache
+    };
+    let mut cache = restored(loaded);
+    let t = Instant::now();
+    let bytes = cache.index_bytes(KEEP_DOWNLOADS_BYTES).unwrap().unwrap();
+    println!("  index_bytes ({:.1} MiB)        {:8.1} ms", bytes.len() as f64 / 1048576.0, ms(t));
     let t = Instant::now();
     cache.flush_index().unwrap();
-    println!("flush_index (temp dir)         {:8.1} ms", ms(t));
+    println!("flush_index (old drain cost)   {:8.1} ms", ms(t));
+
+    // Clean drain: the index on disk already matches.
+    let t = Instant::now();
+    let (keep, job) = cache.freeze_for_handoff(super::HANDOFF_RAM_BYTES);
+    println!("drain freeze, clean (game thr) {:8.1} ms (keep_l2={keep}, write job={})", ms(t), job.is_some());
     let t = Instant::now();
     drop(cache);
     println!("drop restored L2 maps          {:8.1} ms", ms(t));
+
+    // Dirty drain: the game thread only creates the handoff file; the write runs elsewhere.
+    let loaded = try_load_ring_index(&idx, &bin, KEEP_DOWNLOADS_BYTES, src.fingerprint()).unwrap();
+    let mut cache = restored(loaded);
+    cache.dirty_writes = 1;
+    let t = Instant::now();
+    let (keep, job) = cache.freeze_for_handoff(super::HANDOFF_RAM_BYTES);
+    println!("drain freeze, dirty (game thr) {:8.1} ms (keep_l2={keep}, write job={})", ms(t), job.is_some());
+    let cache = Arc::new(Mutex::new(cache));
+    let t = Instant::now();
+    job.unwrap().spawn(Arc::clone(&cache));
+    super::handoff::wait_for_handoff_index(&tmp);
+    println!("  background final index write {:8.1} ms", ms(t));
+    drop(cache);
     let _ = fs::remove_dir_all(&tmp);
 }
