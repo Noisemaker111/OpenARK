@@ -75,8 +75,10 @@ const gitOk = (cwd: string, args: string[]) => {
   return r.out.trim();
 };
 function localChildEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, LEFTHOOK: "0" };
+  // The gate goes through compute (gate/compute.ts); here a stub runs each part in place instead of placing it.
+  const env: NodeJS.ProcessEnv = { ...process.env, LEFTHOOK: "0", OPENARK_COMPUTE: `${process.execPath} ${fileURLToPath(new URL("./gate/compute-stub.ts", import.meta.url))}` };
   delete env.COMPUTE_JOB_ID;
+  delete env.COMPUTE_STUB_EXIT;
   return env;
 }
 function readyCli(cwd: string, ...args: string[]) {

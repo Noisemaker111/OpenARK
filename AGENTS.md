@@ -9,7 +9,8 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 - `bun tools/openark.ts commands` — list all CLI commands and usage.
 - `bun tools/openark.ts rust-loop plan` — live Rust server score and next offline batch (replaces any status doc).
 - `bun tools/openark.ts hygiene-check` — root docs (`README.md`, `AGENTS.md`, `docs/`), drift, rails, FString and raw-offset gate.
-- `bun run check` — full test gate (CI runs the same file on Linux).
+- `bun run check` — full test gate (CI runs the same file on Linux). On this PC it always runs through compute: the Linux part on a Linux box, the PC part (payload, installer, PDB lints) queued for a PC slot. `openark ready` and `openark land` do the same.
+- Never manage the PC's load yourself: no waits, polling, raised timeouts, reruns or "is anyone else running" checks around `ready`/`land`/`check`. Compute queues and places the gate's work; a gate that fails is a real failure to read, not load to retry.
 
 ## Trying a change in the game: hot reload
 

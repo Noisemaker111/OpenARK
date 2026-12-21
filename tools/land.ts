@@ -5,7 +5,8 @@
 //   bun tools/openark.ts land --queue <sha> [<sha>...]   queue worker `openark ready` SHAs and return at once
 //
 // The one gate runs every proof the change needs at the same time, then pushes main (fast-forward):
-//   check     tools/check.ts on this PC (skipped when the same tree already passed here)
+//   check     tools/check.ts through compute (gate/compute.ts: Linux part on a Linux box, PC part in a PC slot;
+//             skipped when the same tree already passed)
 //   linux     the Linux-only crates (test-os linux) the commits touch, tested + fast-built on the box (gate/linux.ts):
 //             inside check.ts on Windows, a land proof of its own elsewhere
 //   real use  a change that runs in the game is hot reloaded into Jon's running game first (`openark dev`, which
@@ -290,7 +291,8 @@ async function gate(changed: string[], label = "gate"): Promise<RealUseRoute["ki
     if (reused) say(`   check: this tree already passed at ${reused.at} (${reused.wallS}s); not run again`);
     else {
       say("   check: no pass recorded for this exact tree (a worker's `openark ready` records one; fast-forward main to its SHA to reuse it)");
-      proofs.push(proof("check", [bun, "tools/check.ts"], { OPENARK_VERIFYING_LAND: run }));
+      // Through compute (gate/compute.ts): its Linux part on a Linux box, its PC part queued for a PC slot.
+      proofs.push(proof("check", [bun, "tools/gate/compute.ts"], { OPENARK_VERIFYING_LAND: run }));
     }
   }
   // One lane for all of them: they share the box's workspace and its build lock.
