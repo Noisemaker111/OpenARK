@@ -2,6 +2,9 @@
 // openark reload: the one way a change reaches Jon's running game and his map, once it has landed.
 //
 //   openark reload [--since <sha>] [--quiet-s <s>] [--dry-run]   reload what landed on origin/main (run once after landings; door never starts it)
+//   openark reload --at <sha> [--since <sha>] [--dry-run]         reload exactly <sha> (landed on origin/main), one round: no waiting for
+//                                                                 landings and no second round for what lands meanwhile (a reload Jon
+//                                                                 approved for one proven build, while other workers keep landing)
 //   openark reload --plan [--since <sha>]                         offline: what would ship per side and the card text; reads only git
 //                                                                 (--dry-run also asks the live box who is online and for its promote plan)
 //   openark reload status [<sha>...] [--json]                    per commit: live at, first used in game at, errors seen
@@ -209,6 +212,18 @@ export function clientCompileGate(clientLeg: boolean, res: Ensure | null): { go:
   if (!clientLeg) return { go: true, line: "client compile: no client leg" };
   if (!res) return { go: false, line: "reload REFUSED: the client tree was never checked by the Windows client compile" };
   return res.ok ? { go: true, line: `client compile: ${res.how}` } : { go: false, line: `reload REFUSED: ${res.why}` };
+}
+
+/**
+ * Why `--at <sha>` cannot be the reload's target, or null. A pin is a commit already landed (an ancestor of origin/main), so
+ * the reload still ships only landed code; it just does not take what lands after it.
+ */
+export function pinProblem(at: string | undefined, resolved: string | null, landed: boolean): string | null {
+  if (at === undefined) return null;
+  if (!at || at.startsWith("--")) return "--at needs a commit";
+  if (!resolved) return `--at ${at}: no such commit here (git fetch origin main first)`;
+  if (!landed) return `--at ${at}: ${resolved.slice(0, 10)} is not on origin/main; reload ships only landed commits`;
+  return null;
 }
 
 /** Wait reason before a batch may start, or null when it may: the last door landing on origin/main was under quietS ago. */
@@ -545,11 +560,11 @@ function ensureWatcher() {
   return `watcher started (pid ${pid}, log ${join(files.logs, "watch.log")})`;
 }
 
-async function reloadOnce(opts: { since?: string; quietS: number; dryRun: boolean }): Promise<boolean> {
+async function reloadOnce(opts: { since?: string; quietS: number; dryRun: boolean; at?: string }): Promise<boolean> {
   const run = new Date().toISOString().replace(/[:.]/g, "-");
-  await waitForQuiet(opts.quietS, opts.dryRun);
+  if (!opts.at) await waitForQuiet(opts.quietS, opts.dryRun);
   git(["fetch", "-q", "origin", "main"]);
-  const target = git(["rev-parse", "origin/main"]);
+  const target = opts.at ?? git(["rev-parse", "origin/main"]);
   const st = readState();
   const base = (side: Side) => opts.since ?? st[side]?.sha;
   const fromClient = base("client");
@@ -568,7 +583,7 @@ async function reloadOnce(opts: { since?: string; quietS: number; dryRun: boolea
   };
   const clientCommits = range("client");
   const serverCommits = range("server");
-  say(`reload ${run}: origin/main ${target.slice(0, 10)}; client ${clientCommits.length} commit(s) since ${fromClient?.slice(0, 10) ?? "-"}, server ${serverCommits.length} since ${fromServer?.slice(0, 10) ?? "-"}`);
+  say(`reload ${run}: ${opts.at ? "pinned" : "origin/main"} ${target.slice(0, 10)}; client ${clientCommits.length} commit(s) since ${fromClient?.slice(0, 10) ?? "-"}, server ${serverCommits.length} since ${fromServer?.slice(0, 10) ?? "-"}`);
   const bySha = new Map([...clientCommits, ...serverCommits].map((c) => [c.sha, c]));
   for (const c of bySha.values()) say(`  ${c.sha.slice(0, 10)} [${sidesOf(c.files).join("+")}] ${c.subject}`);
   const now = () => new Date().toISOString();
@@ -819,7 +834,7 @@ async function main() {
   const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
   const json = args.includes("--json");
   if (args.includes("-h") || args.includes("--help")) {
-    console.log("usage: openark reload [--since <sha>] [--quiet-s <s>] [--dry-run] | --plan [--since <sha>] | status [<sha>...] [--json] | watch | audit [--json]");
+    console.log("usage: openark reload [--at <sha>] [--since <sha>] [--quiet-s <s>] [--dry-run] | --plan [--since <sha>] | status [<sha>...] [--json] | watch | audit [--json]");
     return;
   }
   if (args[0] === "status") return status(args.slice(1).filter((a) => !a.startsWith("--")), json);
@@ -838,6 +853,21 @@ async function main() {
   }
   process.on("exit", () => releaseLock(files.lock));
   let since = opt("--since");
+  let at: string | undefined;
+  if (args.includes("--at")) {
+    git(["fetch", "-q", "origin", "main"]);
+    const want = opt("--at") ?? "";
+    let resolved: string | null = null;
+    try {
+      resolved = want && !want.startsWith("--") ? git(["rev-parse", "--verify", `${want}^{commit}`]) : null;
+    } catch {}
+    const landed = !!resolved && Bun.spawnSync(["git", "merge-base", "--is-ancestor", resolved, "origin/main"], { cwd: root }).exitCode === 0;
+    const why = pinProblem(want, resolved, landed);
+    if (why) throw new Error(why);
+    at = resolved!;
+    await reloadOnce({ since, quietS, dryRun, at });
+    return;
+  }
   for (let round = 0; round < 5; round++) {
     rmSync(files.again, { force: true });
     git(["fetch", "-q", "origin", "main"]);

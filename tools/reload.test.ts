@@ -20,6 +20,7 @@ import {
   whatsNew,
   type Commit,
   type ReloadEvent,
+  pinProblem,
 } from "./reload.ts";
 
 const teleport: Commit = {
@@ -243,5 +244,18 @@ describe("openark reload: the Windows client compile gates the client leg", () =
   });
   test("a server-only reload needs no client compile", () => {
     expect(clientCompileGate(false, null).go).toBe(true);
+  });
+});
+
+describe("reload --at pins one landed commit", () => {
+  test("no pin is fine; a pin must name a landed commit", () => {
+    const sha = "c".repeat(40);
+    expect(pinProblem(undefined, null, false)).toBeNull();
+    expect(pinProblem("", null, false)).toContain("needs a commit");
+    expect(pinProblem("--dry-run", null, false)).toContain("needs a commit");
+    expect(pinProblem("abc1234", null, false)).toContain("no such commit");
+    // A worktree's own commit, not on origin/main: reload ships only landed code.
+    expect(pinProblem("abc1234", sha, false)).toContain("not on origin/main");
+    expect(pinProblem("abc1234", sha, true)).toBeNull();
   });
 });
