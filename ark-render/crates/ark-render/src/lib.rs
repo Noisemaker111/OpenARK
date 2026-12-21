@@ -311,6 +311,8 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
     }
     let hotswap = is_hotswap != 0;
     let res = std::panic::catch_unwind(|| {
+        let t_activate = std::time::Instant::now();
+        let mut loadfix_ms = 0.0f64;
         host::set_host(host_ptr, hotswap);
         let dir = exe_dir();
         let cmd = command_line();
@@ -421,7 +423,9 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             join::install();
         }
         if plan.install_loadfix_perf_hooks || plan.install_stream_vfs {
+            let t = std::time::Instant::now();
             loadfix::install(&plan, runtime_cfg.stream.as_ref());
+            loadfix_ms = t.elapsed().as_secs_f64() * 1000.0;
         }
         if plan.install_perf_hooks || plan.install_stream_vfs {
             join::start(runtime_cfg.stream.as_ref().map(|c| c.cache_dir.as_path()));
@@ -457,6 +461,13 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             runtime_cfg.mode.as_str(),
             host::hooks_installed()
         ));
+        if hotswap {
+            let deact = std::env::var(SWAP_DEACTIVATE_ENV).ok();
+            // SAFETY: as in `ark_payload_deactivate_v1`.
+            unsafe { std::env::remove_var(SWAP_DEACTIVATE_ENV) };
+            let activate_ms = t_activate.elapsed().as_secs_f64() * 1000.0;
+            log(&swap_cost_line(deact.as_deref(), activate_ms, loadfix_ms));
+        }
         0
     });
     res.unwrap_or(-3)
@@ -510,10 +521,13 @@ pub unsafe extern "C" fn ark_payload_self_check_v1(_host: *const LoaderHostV1) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ark_payload_deactivate_v1() {
     let _ = std::panic::catch_unwind(|| {
+        let t0 = std::time::Instant::now();
         host::mark_deactivated();
         join::on_deactivate();
         modsync::ready::on_deactivate();
+        let t_loadfix = std::time::Instant::now();
         loadfix::on_deactivate();
+        let loadfix_ms = t_loadfix.elapsed().as_secs_f64() * 1000.0;
         browserfix::on_deactivate();
         mod_disable::forget();
         timeline::on_deactivate();
@@ -528,6 +542,42 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
         diag::on_deactivate();
         bench::on_deactivate();
         agent::on_deactivate();
-        log(&format!("payload: v{} deactivated for hot-swap", host::payload_version()));
+        let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        // The next generation (another DLL, own statics) reports the whole swap's game-thread
+        // cost in one line; the process environment is the one place both can see.
+        // SAFETY: Windows-only payload; SetEnvironmentVariableW is process-wide and thread-safe.
+        unsafe { std::env::set_var(SWAP_DEACTIVATE_ENV, format!("{total_ms:.1},{loadfix_ms:.1}")) };
+        log(&format!(
+            "payload: v{} deactivated for hot-swap in {total_ms:.1} ms (loadfix/stream {loadfix_ms:.1} ms)",
+            host::payload_version()
+        ));
     });
+}
+
+/// `"<deactivate ms>,<loadfix ms>"` from the outgoing generation, read once by the next one.
+const SWAP_DEACTIVATE_ENV: &str = "OPENARK_SWAP_DEACTIVATE_MS";
+
+/// `payload: hot-swap game-thread cost: ...`: the payload's share of one swap (the loader's
+/// DLL copy + `LoadLibraryW` are the rest of its "hot-swapped ... in X ms").
+fn swap_cost_line(deactivate: Option<&str>, activate_ms: f64, loadfix_ms: f64) -> String {
+    let (deact, deact_lf) = deactivate
+        .and_then(|s| s.split_once(','))
+        .and_then(|(a, b)| Some((a.trim().parse::<f64>().ok()?, b.trim().parse::<f64>().ok()?)))
+        .map_or(("?".to_string(), "?".to_string()), |(a, b)| (format!("{a:.1}"), format!("{b:.1}")));
+    format!(
+        "payload: hot-swap game-thread cost: deactivate {deact} ms (loadfix/stream {deact_lf} ms), activate {activate_ms:.1} ms (loadfix/stream {loadfix_ms:.1} ms; stream connect runs in the background)"
+    )
+}
+
+#[cfg(test)]
+mod swap_cost_tests {
+    #[test]
+    fn swap_cost_line_reads_the_outgoing_generations_numbers() {
+        assert_eq!(
+            super::swap_cost_line(Some("12.34,3.0"), 20.06, 1.26),
+            "payload: hot-swap game-thread cost: deactivate 12.3 ms (loadfix/stream 3.0 ms), activate 20.1 ms (loadfix/stream 1.3 ms; stream connect runs in the background)"
+        );
+        assert!(super::swap_cost_line(None, 1.0, 0.0).contains("deactivate ? ms (loadfix/stream ? ms)"));
+        assert!(super::swap_cost_line(Some("junk"), 1.0, 0.0).contains("deactivate ? ms"));
+    }
 }
