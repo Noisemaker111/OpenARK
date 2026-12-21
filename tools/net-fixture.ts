@@ -3,7 +3,7 @@
 import {appendFileSync,mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {basename,join,resolve} from "node:path";
 import {sshRun,sshPullFile} from "../ark-render/tools/lib/ssh.ts";
-import {DEFAULT_VPS_IP} from "../ark-render/tools/lib/env.ts";
+import {resolveVpsIp} from "../ark-render/tools/lib/env.ts";
 import {testmapLineScript} from "../ark-render/tools/vps/testmap.ts";
 import {type RigLease,type RigSlotName,slotPaths} from "./accept/lease.ts";
 import {goldbergSteamId} from "./accept/identity.ts";
@@ -94,7 +94,7 @@ async function recordClone(name:string,id:string,observer:string,slot:RigSlotNam
     let layout=false;
     let routeError:unknown;
     try {
-      await session(lease,DEFAULT_VPS_IP+":"+ports.query,ports.password,secs,async()=>{
+      await session(lease,resolveVpsIp()+":"+ports.query,ports.password,secs,async()=>{
         await checked(placeScript(name,NET_LAYOUT_REQ,"layout"));
         await checked(testmapLineScript(name,NET_LAYOUT_DONE,120));
         layout=true;

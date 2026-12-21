@@ -2,7 +2,7 @@
 //! (Stage 88.41 Track 1).
 //!
 //! Stock semantics matched from the `ShooterGameServer` decompile
-//! (`C:/Users/you/Projects/openark-engine/decompile/server`):
+//! (`~/Projects/openark-engine/decompile/server`):
 //! - `AShooterPlayerController::ServerMultiUse_Implementation` (idx 283, params
 //!   `ForObject:ObjectProperty, UseIndex:IntProperty`) traces the target, builds its
 //!   `FMultiUseEntry` list, dispatches the selected entry, then notifies the caller

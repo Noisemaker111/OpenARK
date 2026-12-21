@@ -23,7 +23,7 @@ describe("testmap library provenance", () => {
     const req = { "libarkfix.so": "/tmp/theri79/libarkfix.so" };
     const v = testmapLibVerdict(`LIB libarkfix.so ${A} missing\nLIB liblivemods.so ${B} -\n`, req, false);
     expect(v.errors).toEqual(["libarkfix.so: requested /tmp/theri79/libarkfix.so does not exist on the host"]);
-    const mangled = { "libarkfix.so": "C:/Users/you/AppData/Local/Temp/theri79/libarkfix.so" };
+    const mangled = { "libarkfix.so": "C:/Users/jdoe/AppData/Local/Temp/theri79/libarkfix.so" }; // public-leak: ok
     expect(testmapLibVerdict(`LIB libarkfix.so ${A} missing\n`, mangled, false).errors[0]).toContain("Git Bash rewrote it");
   });
 

@@ -402,12 +402,12 @@ mod tests {
         assert!(store_client_report(&dir, br#"{"session_id":"abc"}"#).is_err());
         let ok = store_client_report(
             &dir,
-            br#"{"session_id":"67540001-deadbeef","machine":"MY-PC","gpu":"RTX 3070","exit_reason":"clean"}"#,
+            br#"{"session_id":"67540001-deadbeef","machine":"PLAYER-PC","gpu":"RTX 3070","exit_reason":"clean"}"#,
         );
         assert_eq!(ok.as_deref(), Ok("67540001-deadbeef"));
         let loaded = load_recent_client_reports(&dir, 5);
         assert_eq!(loaded.len(), 1);
-        assert_eq!(loaded[0]["machine"], "MY-PC");
+        assert_eq!(loaded[0]["machine"], "PLAYER-PC");
         assert!(loaded[0]["received_at"].as_str().is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }

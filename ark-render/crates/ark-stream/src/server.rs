@@ -24,7 +24,7 @@ impl NetProfile {
     pub const LAN: Self = Self { rtt_ms: 0, bw_mbps: None };
     /// Cloudflare R2 / US-East Edge (~15 ms RTT from Detroit, 500 Mbps broadband).
     pub const US_EDGE: Self = Self { rtt_ms: 15, bw_mbps: Some(500.0) };
-    /// Cloud-box EU VPS (measured 97-161 ms, avg 110 ms RTT from Detroit, 300 Mbps link).
+    /// EU VPS (measured 97-161 ms, avg 110 ms RTT from Detroit, 300 Mbps link).
     pub const EU_VPS: Self = Self { rtt_ms: 110, bw_mbps: Some(300.0) };
 
     fn simulate_delay(&self, wire_bytes: usize) {

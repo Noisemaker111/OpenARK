@@ -93,6 +93,9 @@ function extractTitle(firstUserText: string, fallback: string): string {
   return cleaned ? cleaned.slice(0, 56) : fallback;
 }
 
+/** The home dir as Claude names transcript folders after it (`C:\Users\me` -> `C--Users-me`). */
+const HOME_DIR_KEY = homedir().replace(/[^A-Za-z0-9]/g, "-");
+
 /** Transcript directories and payloads that belong to OpenARK or its two engine folders. */
 const OPENARK_PATH = /OpenARK|ark-render|asa-render/;
 
@@ -101,8 +104,8 @@ function parseClaude(file: string, since: number): ThreadSummary | null {
   const lines = raw.split("\n").filter(Boolean);
   const dirName = basename(join(file, ".."));
   const shortDir = dirName
-    .replace(/^C--Users-you--t3-worktrees-(?:OpenARK|ark-render|asa-render)-/, "wt:")
-    .replace(/^C--Users-you-Projects-/, "");
+    .replace(new RegExp(`^${HOME_DIR_KEY}--t3-worktrees-(?:OpenARK|ark-render|asa-render)-`), "wt:")
+    .replace(new RegExp(`^${HOME_DIR_KEY}-Projects-`), "");
   const pending = new Map<string, { t: number; cat: string; detail: string; cmd: string }>();
   const totals: Record<string, number> = {};
   const spans: Span[] = [];

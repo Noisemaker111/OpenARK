@@ -1,4 +1,4 @@
-// `bun tools/port-factory/coverage.ts`: Live play-coverage runner (off-box/Cloud-box only; never build-box)
+// `bun tools/port-factory/coverage.ts`: Live play-coverage runner (off-box only; never the live game host)
 // and offline boot + PDB coverage census analyzer for the Stage 88.7 100x Batched Porting Factory.
 //
 // Subcommands:
@@ -8,14 +8,15 @@
 //          [--empty 30] [--route 120] [--seed 1] [--scenarios idle,moving,combat,spawns,saves]
 //          [--out <coverage-census.json>] [--dry-run]
 //
-// Safety: `build-box` / `203.0.113.11` is explicitly forbidden for testmap spawning here so Jon's live
-// game host takes zero load until an off-box host (e.g., Cloud-box) has `/srv/ark/server`.
+// Safety: the live game host (any alias or address resolving to it) is forbidden for testmap spawning
+// here so it takes zero load; coverage runs only on an off-box host that has `/srv/ark/server`.
 import { spawnSync } from "node:child_process";
 import { flagValue } from "../openark-shared.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { SSH_OPTS, sshCommandArgs } from "../../ark-render/tools/lib/ssh.ts";
+import { isLiveGameHost } from "../../ark-render/tools/lib/env.ts";
+import { offboxHost, SSH_OPTS, sshCommandArgs } from "../../ark-render/tools/lib/ssh.ts";
 import { parseCoverage, parseFuncList, type CoverageHeader } from "../../ark-render/tools/vps/coverage.ts";
 import { COMPUTE_NEED, computeCommand, offBoxBuildScript } from "../../ark-render/tools/vps/offbox.ts";
 import { workspaceManifestScript } from "../../ark-render/tools/vps/manifest.ts";
@@ -26,13 +27,11 @@ import { cleanSymbolName, ensureServerIndices, loadLinuxMap, loadWinIndex } from
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 
-/** Default dedicated off-box host for live play coverage (keeps Jon's live build-box cool). */
-export const DEFAULT_COVERAGE_HOST = "game-server";
+/** Default dedicated off-box host for live play coverage (keeps the live game host cool). */
+export const DEFAULT_COVERAGE_HOST = offboxHost();
 
-/** Live production game hosts that port-factory must NEVER spawn testmaps on. */
+/** Hosts port-factory must NEVER spawn testmaps on (besides anything `isLiveGameHost` matches). */
 export const FORBIDDEN_COVERAGE_HOSTS = [
-  "203.0.113.11",
-  "build-box",
   "ark-vps",
   "vps",
   "localhost",
@@ -165,18 +164,16 @@ export function categorizeModule(id: string): "ark_game" | "engine_server" | "re
   return "engine_server";
 }
 
-/** Reject `build-box` / live VPS hosts so coverage runs never spawn testmaps on Jon's live host. */
+/** Reject the live game host (and local hosts) so coverage runs never spawn testmaps on it. */
 export function assertSafeCoverageHost(host: string): void {
   const normalized = host.trim().toLowerCase();
   if (!normalized) {
-    throw new Error("coverage run requires --host <offbox-ssh-host> (build-box / 203.0.113.11 is forbidden)");
+    throw new Error("coverage run requires --host <offbox-ssh-host> (the live game host is forbidden)");
   }
   const hostPart = normalized.includes("@") ? normalized.split("@").pop()! : normalized;
   const bare = hostPart.split(":")[0]!;
-  for (const forbidden of FORBIDDEN_COVERAGE_HOSTS) {
-    if (bare === forbidden || bare.includes("203.0.113.11") || bare === "build-box") {
-      throw new Error(`refused to spawn coverage testmap on forbidden host "${host}" (build-box is off-limits; use an off-box host like Cloud-box with /srv/ark/server)`);
-    }
+  if ((FORBIDDEN_COVERAGE_HOSTS as readonly string[]).includes(bare) || isLiveGameHost(bare)) {
+    throw new Error(`refused to spawn coverage testmap on forbidden host "${host}" (the live game host is off-limits; use an off-box host with /srv/ark/server)`);
   }
 }
 
@@ -531,7 +528,7 @@ export function buildCoverageCensus(opts: {
     linuxElf?.play_status === "measured"
       ? `Play coverage measured on ${opts.livePlayHost ?? "off-box host"}: ${linuxElf.play_hit_funcs?.toLocaleString()} total ELF funcs (+${linuxElf.play_delta_funcs?.toLocaleString()} after boot)` +
         (hasPlayHits ? `; ARK game executed=${measuredPlayArk.toLocaleString()} (boot=${measuredBootArk.toLocaleString()}, +${measuredPlayArk - measuredBootArk} play), portable server=${measuredPlayPortable.toLocaleString()}.` : ".")
-      : "Live play coverage (idle + moving dinos + combat/spawns/saves) is pending an off-box host (e.g. Cloud-box) with /srv/ark/server; build-box was NOT touched (0 testmaps spawned).",
+      : "Live play coverage (idle + moving dinos + combat/spawns/saves) is pending an off-box host with /srv/ark/server; the live game host was NOT touched (0 testmaps spawned).",
   ];
 
   return {
@@ -616,7 +613,7 @@ export interface RemoteCoveragePlan {
   runScript: string;
 }
 
-/** Build the safe off-box SSH plan for capturing live boot + play INT3 coverage on Cloud-box/remote host. */
+/** Build the safe off-box SSH plan for capturing live boot + play INT3 coverage on an off-box host. */
 export function buildRemoteCoveragePlan(opts: {
   host: string;
   sshKey?: string;
@@ -721,7 +718,7 @@ function defaultSshKey(): string | undefined {
   return k && existsSync(k) ? k : undefined;
 }
 
-/** Build `libarkfix.so` + `liblivemods.so` on Linux compute (Boat) without touching build-box. */
+/** Build `libarkfix.so` + `liblivemods.so` on Linux compute without touching the live game host. */
 function buildLibsOffboxForCoverage(): { arkfixLocal: string; livemodsLocal: string } {
   const cmd = computeCommand();
   if (!cmd) throw new Error("compute CLI not found on PATH");
@@ -825,7 +822,7 @@ function runRemoteCoverage(args: string[]): number {
 }
 
 function printCensusSummary(c: CoverageCensus): void {
-  console.log("Stage 88.7 Coverage Census (build-box testmaps spawned: 0)");
+  console.log("Stage 88.7 Coverage Census (live game host testmaps spawned: 0)");
   if (c.linux_elf) {
     const e = c.linux_elf;
     const playStr =

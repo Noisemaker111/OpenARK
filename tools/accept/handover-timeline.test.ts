@@ -5,8 +5,8 @@ import { parseClientTimeline, parseServerSummary, parseStandbyLines, roundOk } f
 const CLIENT = `[+ 669909ms] diag: HITCH #8 107ms (GT 94.0ms, RT 5.4ms, GPU 8.3ms)
 [+ 683983ms] livemods: server handover; reconnecting to play.ark.noisemakerjon.com:7821
 [+ 683983ms] arkjoin: received reconnect join -> play.ark.noisemakerjon.com:7821 (qport 27042, pw=10 chars)
-[+ 685692ms] modsync: 203.0.113.11:27042 answered info=true owner=true rules=true after 6 sends (1.6 s)
-[+ 685714ms] arkjoin: switching to 203.0.113.11:7821 (qport 27042)
+[+ 685692ms] modsync: 203.0.113.166:27042 answered info=true owner=true rules=true after 6 sends (1.6 s)
+[+ 685714ms] arkjoin: switching to 203.0.113.166:7821 (qport 27042)
 [+ 688414ms] autojoin: signed Steam auth ticket (206 bytes) for server 90299632099356679
 [+ 688470ms] modsync: ConvertIdToModInfo(1404697612) stock=false
 [+ 688478ms] modsync: ConvertIdToModInfo(1967741708) stock=false

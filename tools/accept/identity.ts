@@ -16,10 +16,12 @@ import {
   isGoldbergIdentityInstalled,
   rigSlotIdentity,
 } from "../../ark-render/tools/bench/goldberg.ts";
+import { resolveVpsIp } from "../../ark-render/tools/lib/env.ts";
 import { defaultRigHome, type RigSlotName, slotPaths } from "./lease.ts";
 
 const root = resolve(import.meta.dir, "../..");
-export const GAME_HOST = "203.0.113.11";
+/** The game host's address (`ARK_VPS_IP`, else the `ark` ssh alias's configured address). */
+export const GAME_HOST = resolveVpsIp();
 const VPS_GOLDBERG_DLL = "/srv/ark/winclient/goldberg/release/steam_api64.dll";
 const VPS_TESTMAP_REGISTRY = "/srv/ark/testmaps/registry.json";
 

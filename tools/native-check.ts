@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { delimiter, join } from "node:path";
+import { GAME_HOST_NAMES, isLiveGameHost } from "../ark-render/tools/lib/env.ts";
 import { SSH_OPTS, sshCommandArgs } from "../ark-render/tools/lib/ssh.ts";
 
 export const NATIVE_CHECK_NEED = "quiet,os=linux,tool=cargo";
@@ -95,8 +96,6 @@ export const BUILD_TARGETS: Record<string, BuildTargetDef> = {
 };
 export const BUILDABLE_TARGETS: readonly string[] = ["ark-server", "ark-panel", "livemods", "arkfix"];
 
-/** Hosts that must never receive an upload without an explicit `--allow-live-host`. */
-export const DEV_BOX_HOSTS: readonly string[] = ["build-box", "203.0.113.11", "play.ark.noisemakerjon.com"];
 
 export interface UploadTarget {
   host: string;
@@ -186,10 +185,9 @@ export function defaultCrateNames(available: readonly NativeCrate[]): string[] {
   return available.filter((c) => c.workspace === "games/evolved").map((c) => c.name);
 }
 
-/** True for the production build-box hosts an upload must refuse by default. */
+/** True for the live game host (by public name, ssh alias or address), which an upload must refuse by default. */
 export function isDevBoxHost(host: string): boolean {
-  const bare = host.includes("@") ? host.slice(host.lastIndexOf("@") + 1) : host;
-  return DEV_BOX_HOSTS.includes(bare.toLowerCase());
+  return isLiveGameHost(host);
 }
 
 /** Parses/validates `--upload <host>:<absolute_posix_remote_dir>` (format only; guard is separate). */
@@ -210,11 +208,11 @@ export function parseUploadTarget(raw: string): UploadTarget {
   return { host, remoteDir: remoteDir.replace(/\/+$/, "") };
 }
 
-/** Raises when `target` is a build-box host and `--allow-live-host` was not passed. */
+/** Raises when `target` is the live game host and `--allow-live-host` was not passed. */
 export function assertUploadAllowed(target: UploadTarget, allowDevBox: boolean): void {
   if (!allowDevBox && isDevBoxHost(target.host)) {
     throw new Error(
-      `--upload to build-box host "${target.host}" is refused by default; pass --allow-live-host only when you mean it (build-box, 203.0.113.11, play.ark.noisemakerjon.com are protected)`,
+      `--upload to the live game host "${target.host}" is refused by default; pass --allow-live-host only when you mean it (its ssh aliases, address and ${GAME_HOST_NAMES.join(", ")} are protected)`,
     );
   }
 }

@@ -143,7 +143,7 @@ describe("same-run panel reuse, zero-lag client feed, env & worktree links", () 
   });
 
   test("a Windows CARGO_TARGET_DIR never leaks into train children", () => {
-    expect(trainChildEnv("C:\\Users\\jon\\OpenARK").CARGO_TARGET_DIR).toBeUndefined();
+    expect(trainChildEnv("C:\\Users\\jon\\OpenARK").CARGO_TARGET_DIR).toBeUndefined(); // public-leak: ok
     expect(trainChildEnv("/srv/OpenARK").CARGO_TARGET_DIR).toBe("/srv/OpenARK/target");
     expect(trainChildEnv("/srv/OpenARK").ARK_LIVE_MAIN_WS).toBe("1");
   });

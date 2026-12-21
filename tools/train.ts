@@ -163,7 +163,7 @@ export async function withTimeout<T>(p: Promise<T>, ms: number, label: string): 
 }
 
 /**
- * Env for train children. A Windows `CARGO_TARGET_DIR` (`C:\Users\...`) must never leak into the
+ * Env for train children. A Windows `CARGO_TARGET_DIR` (`C:\Users\<name>\...`) must never leak into the
  * Linux compute spawn (offbox strips it too, belt and braces): omit it when it is a Windows path.
  */
 export function trainChildEnv(root: string): Record<string, string> {

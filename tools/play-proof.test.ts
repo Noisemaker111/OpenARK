@@ -54,8 +54,8 @@ describe("LOG_DISCONNECT matcher", () => {
 
 describe("CLI arg parsing", () => {
   test("--scenario scratch-survival parses cleanly with its defaults", () => {
-    const a = parseCliArgs(["203.0.113.11:27021", "--scenario", "scratch-survival"]);
-    expect(a.server).toBe("203.0.113.11:27021");
+    const a = parseCliArgs(["203.0.113.166:27021", "--scenario", "scratch-survival"]);
+    expect(a.server).toBe("203.0.113.166:27021");
     expect(a.scenario).toBe("scratch-survival");
     expect(a.doMove).toBe(true);
     expect(a.requireHarvest).toBe(true);
@@ -83,10 +83,10 @@ describe("CLI arg parsing", () => {
       "--out",
       "target/shots",
       "--no-require-harvest",
-      "203.0.113.11:27021",
+      "203.0.113.166:27021",
     ]);
     expect(a.rig).toBe("worker-151");
-    expect(a.server).toBe("203.0.113.11:27021");
+    expect(a.server).toBe("203.0.113.166:27021");
     expect(a.password).toBe("pw");
     expect(a.scenario).toBe("scratch-survival");
     expect(a.outDir).toBe("target/shots");

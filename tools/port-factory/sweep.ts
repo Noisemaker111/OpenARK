@@ -9,8 +9,8 @@
 //   verify --batch <batch.json> --recording <batch.sweep.bin> --crate-dir <dir>
 //          [--isolate direct|fork] [--out <report.json>]
 //
-// Rust builds/replays execute via `compute run --need quiet,os=linux,tool=cargo` (Boat/Cloud-box),
-// never on build-box.
+// Rust builds/replays execute via `compute run --need quiet,os=linux,tool=cargo` (Linux compute boxes),
+// never on the game host.
 import { spawnSync } from "node:child_process";
 import { flagValue } from "../openark-shared.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -977,7 +977,7 @@ fn main() {
 
 /**
  * Run a one-build / one-replay multi-function batch verification on a Linux compute box
- * via `compute run --need quiet,os=linux,tool=cargo` (never on build-box).
+ * via `compute run --need quiet,os=linux,tool=cargo` (never on the game host).
  */
 export function runRemoteBatchBench(
   batch: BatchPacket,
@@ -989,7 +989,7 @@ export function runRemoteBatchBench(
     injectFaults: opts.injectFaults ?? 0,
   });
 
-  // Stage workspace in a temporary non-gitignored directory so `compute` syncs it to Boat/Cloud-box;
+  // Stage workspace in a temporary non-gitignored directory so `compute` syncs it to the Linux compute box;
   // always removed in `finally`.
   const stageName = `.pf-stage-${process.pid}-${Date.now().toString(36)}`;
   const stageRel = `tools/port-factory/${stageName}`;

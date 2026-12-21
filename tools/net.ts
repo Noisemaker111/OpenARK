@@ -17,7 +17,7 @@ import { basename, join, resolve } from "node:path";
 import { defaultWorkspace } from "../ark-render/tools/vps/build.ts";
 import { buildServerLibs } from "../ark-render/tools/vps/live.ts";
 import { testmapLineScript } from "../ark-render/tools/vps/testmap.ts";
-import { DEFAULT_VPS_IP } from "../ark-render/tools/lib/env.ts";
+import { resolveVpsIp } from "../ark-render/tools/lib/env.ts";
 import { shQuote, sshPullFile, sshRun } from "../ark-render/tools/lib/ssh.ts";
 import { acquireOrWait, down, freeVramMiB, install, jonPids, openarkArgs, rigPid, up } from "./accept/rig.ts";
 import { assertJoinable, goldbergSteamId } from "./accept/identity.ts";
@@ -257,7 +257,7 @@ async function record(args: string[]): Promise<number> {
       if ((await remote(placeScript(name, NET_LAYOUT_REQ, "layout"))).status) throw new Error("the layout request was not placed");
       if ((await remote(testmapLineScript(name, NET_LAYOUT_DONE, 120))).status) throw new Error(`${name} never wrote its net layouts`);
     };
-    await withRecordingSlot(slot, "net-record", lease=>session(lease, `${DEFAULT_VPS_IP}:${ports.query}`, ports.password, secs, layout));
+    await withRecordingSlot(slot, "net-record", lease=>session(lease, `${resolveVpsIp()}:${ports.query}`, ports.password, secs, layout));
     say("stopping the recording");
     if ((await remote(placeScript(name, NET_RECORD_STOP, "stop"))).status) throw new Error("the stop request was not placed");
     const stopped=await remote(testmapLineScript(name, NET_RECORD_DONE, 120,2));

@@ -401,7 +401,7 @@ fn run_bench(ark_root: &Path, max_mib: usize, cache_mib: usize) {
     srv_lan.stop();
 
     // [4] Realistic WAN RTT Comparison: Cold Un-prefetched vs Predictive Spatial Prefetch
-    // Test on US-East/Cloudflare R2 Edge (15 ms RTT) and Cloud-box EU VPS (110 ms RTT)
+    // Test on US-East/Cloudflare R2 Edge (15 ms RTT) and EU VPS (110 ms RTT)
     // using the first 6 TheIsland sublevel files (~20-40 MiB).
     let wan_files: Vec<_> = real_files
         .iter()
@@ -412,7 +412,7 @@ fn run_bench(ark_root: &Path, max_mib: usize, cache_mib: usize) {
         println!("\n[4] WAN Latency Benchmark: Cold Un-prefetched vs Server-Driven Spatial Prefetch ({} TheIsland .umap files):", wan_files.len());
         for (label, profile) in [
             ("US-East / R2 Edge (15 ms RTT, 500 Mbps)", NetProfile::US_EDGE),
-            ("Cloud-box EU VPS (110 ms RTT, 300 Mbps)", NetProfile::EU_VPS),
+            ("EU VPS (110 ms RTT, 300 Mbps)", NetProfile::EU_VPS),
         ] {
             let mut srv = AssetServerHandle::start(Arc::clone(&cas), profile).unwrap();
 

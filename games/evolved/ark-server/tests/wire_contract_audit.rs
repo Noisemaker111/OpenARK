@@ -164,7 +164,7 @@ fn audit_real_save_wire_contracts() {
                 relative
             } else {
                 let main_repo =
-                    Path::new(r"C:\Users\you\Projects\OpenARK\ark-render\target\parity-1to1\TheIsland.ark");
+                    std::env::var_os("USERPROFILE").map(|h| Path::new(&h).join(r"Projects\OpenARK\ark-render\target\parity-1to1\TheIsland.ark")).unwrap_or_default();
                 if main_repo.is_file() {
                     main_repo.to_path_buf()
                 } else {

@@ -4,7 +4,7 @@
 // - Reflection-gen & client-ui filtering
 // - Disjoint 50-100 function batch partitioning with zero shared files
 // - Flat-snapshot (`this <= 64 KiB`, no global mutation) vs subsystem-replayable classification
-// - Coverage census parsing & build-box safety guard
+// - Coverage census parsing & live-host safety guard
 // - Multi-function sweep-spec generation, OADIFF01/OASWEEP1 binary codec, & replay aggregation
 import { describe, expect, test } from "bun:test";
 import {
@@ -38,6 +38,7 @@ import {
   type RecordingHeader,
 } from "./sweep.ts";
 import { cleanSymbolName, extractClassName } from "./winidx.ts";
+import { resolveVpsIp } from "../../ark-render/tools/lib/env.ts";
 
 function makeNode(
   id: number,
@@ -251,14 +252,15 @@ describe("disjoint 50-100 function batch partitioning", () => {
   });
 });
 
-describe("coverage analyzer & build-box safety guard", () => {
-  test("assertSafeCoverageHost blocks build-box and 203.0.113.11 and allows off-box Cloud-box", () => {
-    expect(() => assertSafeCoverageHost("build-box")).toThrow(/forbidden/);
-    expect(() => assertSafeCoverageHost("ark@203.0.113.11")).toThrow(/forbidden/);
-    expect(() => assertSafeCoverageHost("203.0.113.11")).toThrow(/forbidden/);
+describe("coverage analyzer & live-host safety guard", () => {
+  test("assertSafeCoverageHost blocks the live game host and allows an off-box host", () => {
+    expect(() => assertSafeCoverageHost("ark")).toThrow(/forbidden/);
+    expect(() => assertSafeCoverageHost(`ark@${resolveVpsIp()}`)).toThrow(/forbidden/);
+    expect(() => assertSafeCoverageHost(resolveVpsIp())).toThrow(/forbidden/);
+    expect(() => assertSafeCoverageHost("play.ark.noisemakerjon.com")).toThrow(/forbidden/);
     expect(() => assertSafeCoverageHost("")).toThrow(/requires --host/);
-    expect(() => assertSafeCoverageHost("ark@203.0.113.13")).not.toThrow();
-    const plan = buildRemoteCoveragePlan({ host: "ark@203.0.113.13", map: "TheIsland", emptySecs: 15, routeSecs: 45 });
+    expect(() => assertSafeCoverageHost("ark@198.51.100.253")).not.toThrow();
+    const plan = buildRemoteCoveragePlan({ host: "ark@198.51.100.253", map: "TheIsland", emptySecs: 15, routeSecs: 45 });
     expect(plan.runScript).toContain("--arkfix-mask 0");
     expect(plan.runScript).toContain("coverage.req");
     expect(plan.runScript).toContain("parity.req");

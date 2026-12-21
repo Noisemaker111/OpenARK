@@ -260,8 +260,8 @@ describe("run plumbing", () => {
   });
   // Stage 120: a parity build for a non-default host runs in a child forced to that host via ARK_SSH_HOST.
   test("build child spec propagates the resolved parity host into ARK_SSH_HOST (default and explicit)", () => {
-    for (const host of ["game-server", "other-box"]) {
-      const spec = buildLibsChildSpec(host, undefined, { KEEP: "1", ARK_SSH_HOST: "build-box" });
+    for (const host of ["offbox-a", "other-box"]) {
+      const spec = buildLibsChildSpec(host, undefined, { KEEP: "1", ARK_SSH_HOST: "game-host" });
       expect(spec.env.ARK_SSH_HOST).toBe(host);
       expect(spec.env.KEEP).toBe("1");
       expect(spec.args.slice(1)).toEqual(["_build-libs", "", host]);
@@ -465,9 +465,9 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
     expect(parseEngineB(["--engine-b", "CPP"])).toBe("cpp");
     expect(() => parseEngineB(["--engine-b", "wasm"])).toThrow(/must be 'cpp' or 'rust'/);
 
-    expect(caseArgs(["--engine-b", "rust", "--map", "TheIsland", "--empty", "60", "--route", "240", "--host", "game-server", "--rust-bin", "/tmp/ark-server", "--report-out", "/tmp/out.txt"])).toEqual([]);
+    expect(caseArgs(["--engine-b", "rust", "--map", "TheIsland", "--empty", "60", "--route", "240", "--host", "offbox-a", "--rust-bin", "/tmp/ark-server", "--report-out", "/tmp/out.txt"])).toEqual([]);
 
-    const plan = planRun([], ["--engine-b", "rust", "--map", "TheIsland", "--empty", "60", "--route", "240", "--host", "game-server"], true);
+    const plan = planRun([], ["--engine-b", "rust", "--map", "TheIsland", "--empty", "60", "--route", "240", "--host", "offbox-a"], true);
     expect(hasRustSide(plan)).toBe(true);
     expect(plan.cases).toHaveLength(1);
     expect(plan.cases[0]!.id).toBe("rust-vs-stock");
@@ -478,7 +478,7 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
       binary: `/srv/ark/parity/runs/${plan.id}/ark-server`,
       engine_b: "rust",
       tick_hz: 30,
-      host: "game-server",
+      host: "offbox-a",
     });
 
     const frozenPlan = planRun(["wild-frozen"], ["--engine-b", "rust"], true);
@@ -487,7 +487,7 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
 
     const moddedPlan = planRun(
       [],
-      ["--engine-b", "rust", "--map", "TheIsland", "--mods", "731604991,2016338122", "--host", "game-server"],
+      ["--engine-b", "rust", "--map", "TheIsland", "--mods", "731604991,2016338122", "--host", "offbox-a"],
       true,
     );
     expect(moddedPlan.rust?.mods).toBe("731604991,2016338122");
@@ -574,7 +574,7 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
     expect(rr.peakRssMb).toBe(350);
     expect(rr.totalCpuS).toBe(4.8);
 
-    const plan = planRun([], ["--engine-b", "rust", "--empty", "20", "--route", "40", "--host", "game-server"], true);
+    const plan = planRun([], ["--engine-b", "rust", "--empty", "20", "--route", "40", "--host", "offbox-a"], true);
     plan.rust!.sha256 = "f".repeat(64);
     plan.rust!.size_bytes = 4_800_000;
     plan.rust!.place = "boat:bx_test";
@@ -655,7 +655,7 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
 
     const frozen = rustServerArgs({ ...base, freezeWild: true });
     expect(frozen).toContain("--freeze-wild");
-    const frozenPlan = planRun(["wild-frozen"], ["--engine-b", "rust", "--map", "Gen2", "--host", "game-server"], true);
+    const frozenPlan = planRun(["wild-frozen"], ["--engine-b", "rust", "--map", "Gen2", "--host", "offbox-a"], true);
     expect(frozenPlan.cases[0]?.b.freeze_wild).toBe(true);
     expect(frozenPlan.map).toBe("Gen2");
   });

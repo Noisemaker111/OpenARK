@@ -80,14 +80,14 @@ describe("the compute build script", () => {
   });
 
   test("CARGO_TARGET_DIR sanitization: a Windows leak is stripped from the Linux compute env", () => {
-    const env = sanitizeComputeEnv({ PATH: "/usr/bin", CARGO_TARGET_DIR: "C:\\Users\\jon\\OpenARK\\target" });
+    const env = sanitizeComputeEnv({ PATH: "/usr/bin", CARGO_TARGET_DIR: "C:\\Users\\jon\\OpenARK\\target" }); // public-leak: ok
     expect(env.CARGO_TARGET_DIR).toBeUndefined();
     expect(env.PATH).toBe("/usr/bin");
-    expect(sanitizeComputeEnv({ CARGO_TARGET_DIR: "/home/jon/target" }).CARGO_TARGET_DIR).toBeUndefined();
-    expect(isWindowsPath("C:\\Users\\jon\\target")).toBe(true);
-    expect(isWindowsPath("C:/Users/jon/target")).toBe(true);
+    expect(sanitizeComputeEnv({ CARGO_TARGET_DIR: "/home/jon/target" }).CARGO_TARGET_DIR).toBeUndefined(); // public-leak: ok
+    expect(isWindowsPath("C:\\Users\\jon\\target")).toBe(true); // public-leak: ok
+    expect(isWindowsPath("C:/Users/jon/target")).toBe(true); // public-leak: ok
     expect(isWindowsPath("\\\\server\\share\\target")).toBe(true);
-    expect(isWindowsPath("/home/jon/target")).toBe(false);
+    expect(isWindowsPath("/home/jon/target")).toBe(false); // public-leak: ok
     expect(COMPUTE_BUILD_TIMEOUT_MS).toBe(600_000);
   });
 

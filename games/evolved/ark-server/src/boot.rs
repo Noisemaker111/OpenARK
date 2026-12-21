@@ -111,7 +111,7 @@ impl BootedServer {
 
         // Stage 139B: `libsteam_api.so` internally dlopens bare `steamclient.so`, which glibc
         // resolves from the startup-cached `LD_LIBRARY_PATH` (runtime `setenv` has no effect —
-        // measured on build-box) or a transitive `DT_RPATH` (stock `ShooterGameServer`'s
+        // measured on the game host) or a transitive `DT_RPATH` (stock `ShooterGameServer`'s
         // `${ORIGIN}` trick, which our binary lacks). Re-exec once, before anything is opened
         // (and long before the standby gate), with the library dir prepended. No-op unless
         // Steam master registration is wanted (see `steam_master_wanted`).

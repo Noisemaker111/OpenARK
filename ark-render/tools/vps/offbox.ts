@@ -30,7 +30,7 @@ export function isWindowsPath(p: string): boolean {
 
 /**
  * Env for the Linux compute child: a Windows caller's `CARGO_TARGET_DIR` (e.g. train exporting
- * `C:\Users\...\target`) leaked into Boat and keyed `$BASE` off a Windows path. Always stripped;
+ * `C:\Users\<name>\target`) leaked into Boat and keyed `$BASE` off a Windows path. Always stripped;
  * the job script sets its own Linux `CARGO_TARGET_DIR="$BASE/target"`.
  */
 export function sanitizeComputeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {

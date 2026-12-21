@@ -1,9 +1,9 @@
 // Native Rust `ark-server` parity engine (`--engine-b rust`):
 //   1. Builds release `games/evolved/ark-server` exclusively on Linux cloud compute (`compute run`,
-//      never Jon's local cargo.exe and never `build-box`) and uploads the binary to the parity host
+//      never the local cargo.exe and never the game host) and uploads the binary to the parity host
 //      (`/srv/ark/parity/runs/<id>/ark-server`) with SHA-256 verification.
 //   2. Builds or resolves Side A's `libarkfix.so` + `liblivemods.so` directly on the target parity
-//      host (e.g. `game-server`) or via cloud compute without ever touching `build-box`.
+//      host (default `offboxHost()`) or via cloud compute without ever touching the game host.
 //   3. On the parity host (called from `box.ts`), boots Side A (stock C++ `ShooterGameServer`,
 //      `ARKFIX_MASK=0`) and Side B (native Rust `ark-server --parity-out`) from the exact same
 //      byte-identical `.ark` save copy, config, mods, seed, and empty/route durations on disjoint
@@ -14,7 +14,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { shQuote, SSH_OPTS, withCargoPath } from "../../ark-render/tools/lib/ssh.ts";
+import { offboxHost, shQuote, SSH_OPTS, withCargoPath } from "../../ark-render/tools/lib/ssh.ts";
 import {
   BOX_TRIPLE,
   COMPUTE_NEED,
@@ -62,7 +62,7 @@ import { type Exec, type PlanResult, PSI_WARN_PCT, type WaveHooks } from "./wave
 
 export const RUST_ENGINE_BIN = "ark-server";
 export const RUST_COMPUTE_NEED = COMPUTE_NEED;
-export const DEFAULT_RUST_PARITY_HOST = "game-server";
+export const DEFAULT_RUST_PARITY_HOST = offboxHost();
 
 /** Standalone crates required to compile `games/evolved/ark-server` on Linux cloud compute. */
 export const RUST_SERVER_CRATES = [
@@ -337,7 +337,7 @@ export function rustComputeArgs(script: string, outRel: string, need = RUST_COMP
   return ["--need", need, "--out", `${outRel}/**`, "bash", "-c", `echo ${b64} | base64 -d | bash`];
 }
 
-/** Runs SSH directly to `host` using repo-standard `SSH_OPTS` (never touches `build-box` unless `host === "ark"`). */
+/** Runs SSH directly to `host` using repo-standard `SSH_OPTS` (never touches the game host unless `host === "ark"`). */
 export async function sshToHost(
   host: string,
   cmd: string,
@@ -376,7 +376,7 @@ export async function sshToHost(
   });
 }
 
-/** Reads glibc version directly from `host` (e.g. `game-server`), never touching `build-box`. */
+/** Reads glibc version directly from `host` (the off-box parity host), never touching the game host. */
 export async function hostGlibcVersion(host: string): Promise<string> {
   const out = await sshToHost(host, "getconf GNU_LIBC_VERSION");
   return out.match(/glibc (\S+)/)?.[1] ?? "";
@@ -384,7 +384,7 @@ export async function hostGlibcVersion(host: string): Promise<string> {
 
 /**
  * Builds release `games/evolved/ark-server` strictly on Linux cloud compute (`compute run`).
- * Never runs local `cargo.exe` and never builds on `build-box` or the parity host.
+ * Never runs local `cargo.exe` and never builds on the game host or the parity host.
  */
 export async function buildRustServerOffBox(
   targetHost: string,
@@ -392,7 +392,7 @@ export async function buildRustServerOffBox(
 ): Promise<RustEngineBuild> {
   const cmd = computeCommand();
   if (!cmd) {
-    throw new Error("compute CLI is not installed on PATH; --engine-b rust requires Linux cloud compute (never local cargo.exe or build-box)");
+    throw new Error("compute CLI is not installed on PATH; --engine-b rust requires Linux cloud compute (never local cargo.exe or the game host)");
   }
   const label = `${process.pid}-${Date.now().toString(36)}`;
   const outRel = `target/parity/rust-build/${label}`;
@@ -429,7 +429,7 @@ export async function buildRustServerOffBox(
   const place = log.match(/compute: ran on \S+ \(([^)]+)\)/)?.[1] ?? "compute";
   if (code === COMPUTE_NO_MACHINE || code === COMPUTE_PREFLIGHT_FAILED) {
     const why = log.match(/compute: degraded:[^\n]*/)?.[0] ?? `exit ${code}`;
-    throw new Error(`Linux cloud compute had no machine for ark-server build (${why}); refusing to fall back to local cargo or build-box`);
+    throw new Error(`Linux cloud compute had no machine for ark-server build (${why}); refusing to fall back to local cargo or the game host`);
   }
   const localPath = resolve(ROOT, outRel, RUST_ENGINE_BIN);
   if (code !== 0 || !existsSync(localPath)) {
@@ -474,8 +474,8 @@ export async function uploadRustBinary(
 }
 
 /**
- * Resolves `libarkfix.so` + `liblivemods.so` directly on `host` (e.g. `game-server`) without
- * ever touching `build-box`: uses explicit `--libs`, else the newest parity run's libs on `host`
+ * Resolves `libarkfix.so` + `liblivemods.so` directly on `host` (the off-box parity host) without
+ * ever touching the game host: uses explicit `--libs`, else the newest parity run's libs on `host`
  * (or builds them on Linux cloud compute and uploads directly to `host`).
  */
 export async function resolveHostServerLibs(
@@ -497,7 +497,7 @@ export async function resolveHostServerLibs(
   }
 
   // Check if `host` already has fresh Stage-105 parity libs from a recent run on `host` itself
-  // (avoids touching build-box while Side A runs with ARKFIX_MASK=0 stock + livemods parity probe).
+  // (avoids touching the game host while Side A runs with ARKFIX_MASK=0 stock + livemods parity probe).
   const probe = await sshToHost(
     host,
     `for d in $(ls -1dt /srv/ark/parity/runs/*/libs 2>/dev/null); do
@@ -511,7 +511,7 @@ echo "NONE"`,
   const found = probe.match(/^FOUND (\S+) ([0-9a-f]{64}) ([0-9a-f]{64})$/m);
   if (found) {
     const [, dir, h1, h2] = found;
-    say(`using Stage-105 Side A libs already on ${host}: ${dir} (arkfix ${h1!.slice(0, 12)}, livemods ${h2!.slice(0, 12)}; zero build-box load)`);
+    say(`using Stage-105 Side A libs already on ${host}: ${dir} (arkfix ${h1!.slice(0, 12)}, livemods ${h2!.slice(0, 12)}; zero game-host load)`);
     return { arkfix: `${dir}/libarkfix.so`, livemods: `${dir}/liblivemods.so`, hashes: { arkfix: h1!, livemods: h2! }, compiled: `host parity libs (${dir})` };
   }
 

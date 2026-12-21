@@ -23,7 +23,7 @@ pub struct Panel {
 
 impl Panel {
     pub fn connect(c: &Config) -> Result<Panel, String> {
-        let token = std::fs::read_to_string(c.ark_dir.join(".token")).map_err(|_| "no access token; run ark as the ark user (ssh game-server)".to_string())?;
+        let token = std::fs::read_to_string(c.ark_dir.join(".token")).map_err(|_| "no access token; run ark as the ark user".to_string())?;
         Ok(Panel { token: token.trim().to_string(), listen: c.listen.clone() })
     }
 

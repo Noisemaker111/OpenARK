@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { finalLine } from "./box.ts";
 import { SSH_HOST } from "../../ark-render/tools/lib/ssh.ts";
-import { bundleBox, computeSpilloverArgs, defaultParityHost, downScript, launchScript, needsSpillover, overflowHosts, parityBuildEnv, parseStatus, resolveParityHost, sections, statusScript } from "./remote.ts";
+import { bundleBox, computeSpilloverArgs, DEFAULT_PARITY_OFFBOX_HOSTS, defaultParityHost, downScript, launchScript, needsSpillover, overflowHosts, parityBuildEnv, parseStatus, resolveParityHost, sections, statusScript } from "./remote.ts";
 import { type ParityRunPlan, runRustParityPlan, rustMeasureScript, rustServerArgs, rustTeardownScript } from "./rust-engine.ts";
 import {
   claimCpusScript,
@@ -126,36 +126,36 @@ describe("disjoint CPU pinning and topology", () => {
 });
 
 describe("off-box spillover decisions", () => {
-  test("spills when build-box RAM, CPUs or busy flags are saturated; stays on build-box when room exists", () => {
+  test("spills when the game host's RAM, CPUs or busy flags are saturated; stays on it when room exists", () => {
     expect(needsSpillover({ busy: [], ramMaps: 6, freeCpus: 8 }, 4)).toEqual({ spill: false, reasons: [] });
     expect(needsSpillover({ busy: [], ramMaps: 1, freeCpus: 8 }, 2).spill).toBe(true);
     expect(needsSpillover({ busy: [], ramMaps: 6, freeCpus: 1 }, 2).spill).toBe(true);
     expect(needsSpillover({ busy: ["paging out 5000 KB/s"], ramMaps: 6, freeCpus: 8 }, 2).spill).toBe(true);
-    expect(overflowHosts({})).toEqual(["game-server"]);
+    expect(overflowHosts({})).toEqual([DEFAULT_PARITY_OFFBOX_HOSTS]);
     expect(overflowHosts({ ARK_PARITY_OVERFLOW_HOSTS: "" })).toEqual([]);
-    expect(overflowHosts({ ARK_PARITY_OVERFLOW_HOSTS: "cloud-box, gcp-ark, ark" })).toEqual(["cloud-box", "gcp-ark"]);
+    expect(overflowHosts({ ARK_PARITY_OVERFLOW_HOSTS: "offbox-a, gcp-ark, ark" })).toEqual(["offbox-a", "gcp-ark"]);
     expect(computeSpilloverArgs("/srv/ark/parity/runs/abc123", 4)).toEqual([
       "compute", "run", "--need", "quiet,os=linux,ram=24g,cores=8", "--", "bun", "/srv/ark/parity/runs/abc123/box.js", "/srv/ark/parity/runs/abc123",
     ]);
   });
 
   // Stage 120: the resolved parity host must reach every build/stage command as ARK_SSH_HOST so
-  // `openark parity run` (default game-server or explicit --host) never builds on build-box.
+  // `openark parity run` (default off-box host or explicit --host) never builds on the game host.
   test("default and explicit parity hosts propagate into the build env (ARK_SSH_HOST)", () => {
-    expect(defaultParityHost({})).toBe("game-server");
+    expect(defaultParityHost({})).toBe(DEFAULT_PARITY_OFFBOX_HOSTS);
     expect(defaultParityHost({ ARK_PARITY_OVERFLOW_HOSTS: "" })).toBe(SSH_HOST);
-    expect(resolveParityHost(undefined, {})).toBe("game-server");
-    expect(resolveParityHost("  ", {})).toBe("game-server");
+    expect(resolveParityHost(undefined, {})).toBe(DEFAULT_PARITY_OFFBOX_HOSTS);
+    expect(resolveParityHost("  ", {})).toBe(DEFAULT_PARITY_OFFBOX_HOSTS);
     expect(resolveParityHost("other-box", {})).toBe("other-box");
 
-    for (const host of ["game-server", "other-box"]) {
-      const base = { KEEP: "1", ARK_SSH_HOST: "build-box" };
+    for (const host of ["offbox-a", "other-box"]) {
+      const base = { KEEP: "1", ARK_SSH_HOST: "game-host" };
       const env = parityBuildEnv(host, base);
       expect(env.ARK_SSH_HOST).toBe(host);
       expect(env.KEEP).toBe("1");
-      expect(base.ARK_SSH_HOST).toBe("build-box"); // pure: base untouched
+      expect(base.ARK_SSH_HOST).toBe("game-host"); // pure: base untouched
     }
-    expect(parityBuildEnv(resolveParityHost(undefined, {})).ARK_SSH_HOST).toBe("game-server");
+    expect(parityBuildEnv(resolveParityHost(undefined, {})).ARK_SSH_HOST).toBe(DEFAULT_PARITY_OFFBOX_HOSTS);
     expect(parityBuildEnv(resolveParityHost("other-box", {})).ARK_SSH_HOST).toBe("other-box");
   });
 });
@@ -489,7 +489,7 @@ describe("Rust ark-server Side B on the box (launch, CPU pin, teardown, bundling
         build_ms: 12_300,
         engine_b: "rust",
         tick_hz: 30,
-        host: "game-server",
+        host: "offbox-a",
       },
     };
     const mockExec: Exec = async (cmd) => {

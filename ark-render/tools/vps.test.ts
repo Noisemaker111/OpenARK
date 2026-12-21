@@ -197,20 +197,20 @@ test("timing table names every phase, skipped ones too", () => {
 });
 
 describe("remote workspaces & shared crates", () => {
-  const MAIN = "C:/Users/you/Projects/ark-render";
+  const MAIN = "C:/Users/jdoe/Projects/ark-render"; // public-leak: ok
   test("the main checkout keeps the shared workspace, whatever the path spelling", () => {
     expect(devWorkspace(MAIN, MAIN)).toBe("/srv/ark/dev-build");
-    expect(devWorkspace("C:\\Users\\you\\Projects\\ark-render\\", MAIN)).toBe("/srv/ark/dev-build");
+    expect(devWorkspace("C:\\Users\\jdoe\\Projects\\ark-render\\", MAIN)).toBe("/srv/ark/dev-build"); // public-leak: ok
     expect(devWorkspace(MAIN, MAIN, "dll")).toBe("/srv/ark/dev-build-dll");
   });
 
   test("each worktree gets its own stable workspace", () => {
-    const a = devWorkspace("C:/Users/you/.t3/worktrees/ark-render/t3-aaa", MAIN);
-    const b = devWorkspace("C:/Users/you/.t3/worktrees/ark-render/t3-bbb", MAIN);
+    const a = devWorkspace("C:/Users/jdoe/.t3/worktrees/ark-render/t3-aaa", MAIN); // public-leak: ok
+    const b = devWorkspace("C:/Users/jdoe/.t3/worktrees/ark-render/t3-bbb", MAIN); // public-leak: ok
     expect(a).toMatch(/^\/srv\/ark\/dev-build-wt-[0-9a-f]{8}$/);
     expect(b).not.toBe(a);
-    expect(devWorkspace("C:/Users/you/.t3/worktrees/ark-render/t3-aaa", MAIN)).toBe(a);
-    expect(devWorkspace("C:/Users/you/.t3/worktrees/ark-render/t3-aaa", MAIN, "dll")).toBe(`${a}-dll`);
+    expect(devWorkspace("C:/Users/jdoe/.t3/worktrees/ark-render/t3-aaa", MAIN)).toBe(a); // public-leak: ok
+    expect(devWorkspace("C:/Users/jdoe/.t3/worktrees/ark-render/t3-aaa", MAIN, "dll")).toBe(`${a}-dll`); // public-leak: ok
   });
 
   test("syncPrelude writes the workspace manifest and excludes nested-workspace path deps", () => {

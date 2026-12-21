@@ -299,7 +299,7 @@ describe("isolated save copy", () => {
 });
 
 describe("content-dir auto-detection", () => {
-  const local = "C:\\Users\\x\\AppData\\Local";
+  const local = "C:\\Users\\x\\AppData\\Local"; // public-leak: ok
   const stream = join(local, "OpenARK", "stream", "ShooterGame", "Content");
   const tinyDir = join(local, "OpenARK", "tiny", "ShooterGame", "Content");
   const only = (...ok: string[]) => (p: string) => ok.includes(p);

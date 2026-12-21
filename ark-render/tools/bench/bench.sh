@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The server bench, on every map that is already running, all at once, in about 2.5 min.
 # Needs libarkbench.so in the maps (bash tools/bench/bench.sh setup, once; it restarts
-# the running maps). Run as a user with sudo:  ssh my-server 'bash bench/bench.sh'
+# the running maps). Run as a user with sudo on the server:  bash bench/bench.sh
 #
 # Per map, without restarting anything:
 #   empty, ours   idle mode on (the server's own -nitradotest2)

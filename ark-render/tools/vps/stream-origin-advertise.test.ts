@@ -54,7 +54,7 @@ describe("advertise URL validation (HTTPS root only)", () => {
 
   test("rejects http/tcp, paths, query, userinfo, injection chars and oversize URLs", () => {
     expect(() => validateAdvertiseUrl("http://127.0.0.1:8792")).toThrow(/must be https/);
-    expect(() => validateAdvertiseUrl("tcp://203.0.113.11:17780")).toThrow(/must be https/);
+    expect(() => validateAdvertiseUrl("tcp://203.0.113.166:17780")).toThrow(/must be https/);
     expect(() => validateAdvertiseUrl("https://host.example.com/minigame")).toThrow(/origin root/);
     expect(() => validateAdvertiseUrl("https://host.example.com/?x=1")).toThrow(/query or fragment/);
     expect(() => validateAdvertiseUrl("https://user:pass@host.example.com")).toThrow(/userinfo/);

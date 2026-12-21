@@ -2,7 +2,7 @@
 //! pure-Rust `ark-server`, so cluster maps appear natively in ARK's in-game Steam server browser
 //! exactly like stock `ShooterGameServer`.
 //!
-//! # ABI verification (no guessing — measured on build-box, 2026-12-16)
+//! # ABI verification (no guessing — measured on the game host, 2026-12-16)
 //!
 //! Every vtable slot below was verified three independent ways against the shipped binaries in
 //! `/srv/ark/server/ShooterGame/Binaries/Linux/` (`libsteam_api.so`, `steamclient.so`,
@@ -57,7 +57,7 @@
 //!
 //! `libsteam_api.so` internally does `dlopen("steamclient.so")` by bare name. glibc resolves
 //! that from the startup-cached `LD_LIBRARY_PATH` (runtime `setenv` has no effect — verified
-//! on build-box) or a transitive `DT_RPATH` on the main executable (how stock
+//! on the game host) or a transitive `DT_RPATH` on the main executable (how stock
 //! `ShooterGameServer` works via `${ORIGIN}`). Our binary has neither by default, so
 //! [`ensure_loader_path_reexec`] re-execs the process once with `LD_LIBRARY_PATH` prepended
 //! (guarded by `OPENARK_STEAM_REEXEC=1`). If `SteamGameServer_Init` still fails (offline rig,
@@ -872,7 +872,7 @@ fn pump_loop(
 
 /// Re-execs the current process once with `LD_LIBRARY_PATH` prepended by `lib`'s directory so
 /// `libsteam_api.so`'s internal bare-name `dlopen("steamclient.so")` succeeds (measured on
-/// build-box: runtime `setenv` alone does not affect glibc's startup-cached search path, and
+/// the game host: runtime `setenv` alone does not affect glibc's startup-cached search path, and
 /// `steamclient.so` has no SONAME for a full-path preload to match). Guarded by
 /// `OPENARK_STEAM_REEXEC=1`; a no-op when the directory is already on `LD_LIBRARY_PATH`.
 /// Returns `true` only if `execve` returned (failure) — on success the process image is
@@ -991,7 +991,7 @@ mod tests {
 
     #[test]
     fn fallback_when_query_port_zero() {
-        // Deterministic on every host (even build-box, where the lib exists): no query port,
+        // Deterministic on every host (even the game host, where the lib exists): no query port,
         // no registration — the A2S responder keeps working unchanged.
         let state = A2sState::default();
         assert!(SteamMasterHandle::start(&state, 0, None).is_none());
@@ -1000,7 +1000,7 @@ mod tests {
     #[test]
     fn fallback_when_lib_missing_via_env() {
         // `$STEAM_API_LIB` set-but-missing must fail closed (no fall-through to the default
-        // path that exists on build-box/game-box).
+        // path that exists on the game host).
         let prev = std::env::var_os("STEAM_API_LIB");
         let state = A2sState::default();
         unsafe {
@@ -1155,15 +1155,15 @@ mod tests {
         assert_eq!(got, "346110");
     }
 
-    /// LIVE PROOF (manual, build-box only): registers on scratch ports `7893/27093`, waits for
+    /// LIVE PROOF (manual, game host only): registers on scratch ports `7893/27093`, waits for
     /// `BLoggedOn()` + a real `GetSteamID()`, verifies direct UDP A2S_INFO/A2S_RULES on
     /// `127.0.0.1:27093`, polls Valve's `GetServersAtAddress` until listed, then shuts down
     /// cleanly and proves the query port is bindable again.
     ///
     /// Run with the loader path set at exec time (required — see module docs):
-    /// `LD_LIBRARY_PATH=/srv/ark/server/ShooterGame/Binaries/Linux cargo test -p ark-server-net live_steam_master_registers_on_scratch_port -- --ignored --nocapture`
+    /// `OPENARK_LIVE_PUBLIC_IP=<this-host-ipv4> LD_LIBRARY_PATH=/srv/ark/server/ShooterGame/Binaries/Linux cargo test -p ark-server-net live_steam_master_registers_on_scratch_port -- --ignored --nocapture`
     #[test]
-    #[ignore = "live Steam master registration on scratch ports; run manually on build-box"]
+    #[ignore = "live Steam master registration on scratch ports; run manually on the game host"]
     fn live_steam_master_registers_on_scratch_port() {
         use crate::a2s::{parse_a2s_rules, SINGLE_HEADER};
         use std::net::UdpSocket;
@@ -1220,7 +1220,8 @@ mod tests {
 
         // Valve master listing (poll: propagation can lag logon by tens of seconds). Uses
         // the host `curl` for TLS (this crate has no TLS dependency).
-        let addr = "203.0.113.11:27093";
+        let ip = std::env::var("OPENARK_LIVE_PUBLIC_IP").expect("set OPENARK_LIVE_PUBLIC_IP to this host's public IPv4");
+        let addr = format!("{ip}:27093");
         let url = format!("https://api.steampowered.com/ISteamApps/GetServersAtAddress/v1/?addr={addr}");
         let deadline = Instant::now() + Duration::from_secs(90);
         let mut listed = false;
@@ -1228,7 +1229,7 @@ mod tests {
             match std::process::Command::new("curl").args(["-sk", "-m", "10", &url]).output() {
                 Ok(out) => {
                     let body = String::from_utf8_lossy(&out.stdout).into_owned();
-                    if body.contains("\"addr\":\"203.0.113.11:27093\"") {
+                    if body.contains(&format!("\"addr\":\"{addr}\"")) {
                         listed = true;
                         println!("live: GetServersAtAddress listed=true body_snippet={}", &body[..body.len().min(300)]);
                         break;

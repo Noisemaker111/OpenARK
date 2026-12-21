@@ -356,7 +356,7 @@ describe("thin-core.ts", () => {
 
   test("normalizeServerHostCore defaults and validates via the engine error factory", () => {
     const makeError = (m: string, code: number) => Object.assign(new Error(m), { code });
-    const opts = { defaultPort: 7777, emptyHint: "expected <ip:7777>", invalidExample: "203.0.113.11:7777", makeError };
+    const opts = { defaultPort: 7777, emptyHint: "expected <ip:7777>", invalidExample: "203.0.113.166:7777", makeError };
     expect(normalizeServerHostCore("example.com", opts)).toBe("example.com:7777");
     expect(normalizeServerHostCore("example.com:7877", opts)).toBe("example.com:7877");
     expect(() => normalizeServerHostCore("  ", opts)).toThrow("--server cannot be empty (expected <ip:7777>)");

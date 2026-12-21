@@ -190,14 +190,14 @@ describe("buildArkServerOffBox (injected compute)", () => {
   const dir = mkdtempSync(join(tmpdir(), "ark-server-build-"));
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  test("fails closed when compute has no machine (no build-box fallback)", async () => {
+  test("fails closed when compute has no machine (no game-host fallback)", async () => {
     await expect(
       buildArkServerOffBox("release", {
         say: () => {},
         runCompute: async () => ({ code: 69, log: "compute: degraded: no machine" }),
         boxGlibc: async () => "2.39",
       }),
-    ).rejects.toThrow(/no machine.*refusing to build on build-box/s);
+    ).rejects.toThrow(/no machine.*refusing to build on the game host/s);
   });
 
   test("happy path returns the local binary hash via the injected runner", async () => {

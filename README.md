@@ -1,12 +1,12 @@
 # OpenARK
 
-OpenARK improves **ARK: Survival Evolved (ASE, UE 4.5)** with a reversible Windows app (`OpenARK.exe`, `installer/`), signed `d3d11.dll` proxy + hot-swappable `ark_payload.dll` (`ark-render/crates/ark-render`), **Tiny Streaming** (`ark-stream` + `ark-texwire`, separate folder, never edits Steam), low-RAM bare-metal servers on `203.0.113.11`, and an offline pure-Rust server prototype (`games/evolved/ark-server`).
+OpenARK improves **ARK: Survival Evolved (ASE, UE 4.5)** with a reversible Windows app (`OpenARK.exe`, `installer/`), signed `d3d11.dll` proxy + hot-swappable `ark_payload.dll` (`ark-render/crates/ark-render`), **Tiny Streaming** (`ark-stream` + `ark-texwire`, separate folder, never edits Steam), low-RAM bare-metal game servers, and an offline pure-Rust server prototype (`games/evolved/ark-server`).
 
 Download: [openark.noisemakerjon.com](https://openark.noisemakerjon.com/). Use **Home → Tiny Install** (324 MB starter) or **Home → Install OpenARK** (BattlEye off).
 
 ## What OpenARK does
 
-`openark` is `bun tools/openark.ts`; `openark vps` forwards to `ark-render/tools/vps.ts`; `ark` runs on `203.0.113.11` (`openark vps sh --cmd "ark ..."`). `OpenARK.exe` also exposes MCP (`OpenARK.exe mcp`). `openark hygiene-check` verifies every path and command below exists.
+`openark` is `bun tools/openark.ts`; `openark vps` forwards to `ark-render/tools/vps.ts`; `ark` runs on the game server (`openark vps sh --cmd "ark ..."`). `OpenARK.exe` also exposes MCP (`OpenARK.exe mcp`). `openark hygiene-check` verifies every path and command below exists.
 
 | Side | Task | How | Code |
 |---|---|---|---|

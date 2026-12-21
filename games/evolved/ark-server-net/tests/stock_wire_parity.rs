@@ -1,7 +1,7 @@
 //! Golden real-stock `ShooterGameServer` wire-parity regression tests (Stage 88.16).
 //!
 //! Every hex fixture below was captured live from stock Linux `ShooterGameServer` (v361.7,
-//! TheIsland + 8 mods, `-NoBattlEye`) on `game-server` and cross-checked against
+//! TheIsland + 8 mods, `-NoBattlEye`) on the off-box test server and cross-checked against
 //! `ShooterGameServer.pdb` disassembly.
 
 use ark_server_net::a2s::{A2sState, parse_a2s_info, parse_a2s_rules};
@@ -46,7 +46,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 }
 
 /// Real stock Linux `ShooterGameServer` `A2S_INFO` (249 bytes), `A2S_PLAYER` (6 bytes),
-/// and `A2S_RULES` (26 pairs, 676 bytes) captured live on `game-server`.
+/// and `A2S_RULES` (26 pairs, 676 bytes) captured live on the off-box test server.
 #[test]
 fn stock_a2s_info_player_and_rules_byte_exact() {
     const STOCK_A2S_INFO_HEX: &str =
@@ -120,7 +120,7 @@ fn stock_a2s_info_player_and_rules_byte_exact() {
 }
 
 /// Real stock Linux `ShooterGameServer` Source RCON wire frames (single AUTH_RESPONSE packet,
-/// exact `" \n "` command trailers) captured live on `game-server`.
+/// exact `" \n "` command trailers) captured live on the off-box test server.
 #[test]
 fn stock_rcon_auth_and_commands_byte_exact() {
     const STOCK_BAD_AUTH_HEX: &str = "0a000000ffffffff020000000000";
@@ -190,7 +190,7 @@ fn stock_rcon_auth_and_commands_byte_exact() {
 }
 
 /// Real stock Linux `ShooterGameServer` raw-UDP pre-connection packet + exact UE 4.5 control
-/// handshake & rejection packets captured live on `game-server` (bit-for-bit parity).
+/// handshake & rejection packets captured live on the off-box test server (bit-for-bit parity).
 #[test]
 fn stock_udp_preconnect_and_control_rejections_bit_exact() {
     // Exact stock packets captured live from `ShooterGameServer` (`?bIsLanMatch` raw sockets):

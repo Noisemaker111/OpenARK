@@ -58,30 +58,30 @@ function makeSyntheticRepo(name: string, opts: { withSymbols?: boolean } = {}): 
 
 describe("ASE config, URL & CLI argument validation", () => {
   test("normalizes server host with default port 7777 and rejects malformed hosts", () => {
-    expect(normalizeServerHost("203.0.113.11")).toBe("203.0.113.11:7777");
-    expect(normalizeServerHost("203.0.113.11:7795")).toBe("203.0.113.11:7795");
+    expect(normalizeServerHost("203.0.113.166")).toBe("203.0.113.166:7777");
+    expect(normalizeServerHost("203.0.113.166:7795")).toBe("203.0.113.166:7795");
     expect(() => normalizeServerHost("")).toThrow(InstallerError);
     expect(() => normalizeServerHost("bad host:7777")).toThrow(InstallerError);
-    expect(() => normalizeServerHost("203.0.113.11:99999")).toThrow(InstallerError);
+    expect(() => normalizeServerHost("203.0.113.166:99999")).toThrow(InstallerError);
   });
 
   test("validates https://, http://, tcp://, and bare host:port stream origins", () => {
     expect(validateOriginUrl("https://ase.r2.noisemakerjon.com/")).toBe(
       "https://ase.r2.noisemakerjon.com",
     );
-    expect(validateOriginUrl("http://203.0.113.11:17780/")).toBe("http://203.0.113.11:17780");
-    expect(validateOriginUrl("tcp://203.0.113.11:17780")).toBe("tcp://203.0.113.11:17780");
-    expect(validateOriginUrl("203.0.113.11:17780")).toBe("203.0.113.11:17780");
+    expect(validateOriginUrl("http://203.0.113.166:17780/")).toBe("http://203.0.113.166:17780");
+    expect(validateOriginUrl("tcp://203.0.113.166:17780")).toBe("tcp://203.0.113.166:17780");
+    expect(validateOriginUrl("203.0.113.166:17780")).toBe("203.0.113.166:17780");
 
-    expect(() => validateOriginUrl("ftp://203.0.113.11/ase")).toThrow(InstallerError);
-    expect(() => validateOriginUrl("203.0.113.11")).toThrow(InstallerError);
-    expect(() => validateOriginUrl("tcp://203.0.113.11")).toThrow(InstallerError);
+    expect(() => validateOriginUrl("ftp://203.0.113.166/ase")).toThrow(InstallerError);
+    expect(() => validateOriginUrl("203.0.113.166")).toThrow(InstallerError);
+    expect(() => validateOriginUrl("tcp://203.0.113.166")).toThrow(InstallerError);
     expect(() => validateOriginUrl("")).toThrow(InstallerError);
   });
 
   test("builds and validates ASE config with AppID 346110, 6 GiB min disk, and 3072 MiB L2 cache", () => {
     const cfg = buildAseInstallerConfig({
-      serverHost: "203.0.113.11:7777",
+      serverHost: "203.0.113.166:7777",
       originUrl: "https://ase.r2.noisemakerjon.com",
     });
     expect(cfg.game).toBe("ase");
@@ -93,7 +93,7 @@ describe("ASE config, URL & CLI argument validation", () => {
 
     expect(validateAseInstallerConfig(cfg)).toEqual(cfg);
     expect(() => validateAseInstallerConfig({ ...cfg, game: "asa" })).toThrow(InstallerError);
-    expect(() => validateAseInstallerConfig({ serverHost: "203.0.113.11:7777" })).toThrow(
+    expect(() => validateAseInstallerConfig({ serverHost: "203.0.113.166:7777" })).toThrow(
       InstallerError,
     );
   });
@@ -103,7 +103,7 @@ describe("ASE config, URL & CLI argument validation", () => {
       [
         "pack",
         "--server",
-        "203.0.113.11:7777",
+        "203.0.113.166:7777",
         "--origin",
         "https://ase.r2.noisemakerjon.com",
         "--out",
@@ -116,7 +116,7 @@ describe("ASE config, URL & CLI argument validation", () => {
     );
     expect(p.command).toBe("pack");
     if (p.command === "pack") {
-      expect(p.serverHost).toBe("203.0.113.11:7777");
+      expect(p.serverHost).toBe("203.0.113.166:7777");
       expect(p.originUrl).toBe("https://ase.r2.noisemakerjon.com");
       expect(p.outDir).toBe(path.join(tmpRoot, "dist", "ase-installer"));
       expect(p.cacheMb).toBe(3072);
@@ -141,7 +141,7 @@ describe("ASE config, URL & CLI argument validation", () => {
       expect(s.dryRun).toBe(true);
     }
 
-    expect(() => parseInstallAseThinArgs(["pack", "--server", "203.0.113.11:7777"])).toThrow();
+    expect(() => parseInstallAseThinArgs(["pack", "--server", "203.0.113.166:7777"])).toThrow();
     expect(() => parseInstallAseThinArgs(["setup", "--config", "a.json"])).toThrow();
     expect(() => parseInstallAseThinArgs(["unknown"])).toThrow();
   });
@@ -149,7 +149,7 @@ describe("ASE config, URL & CLI argument validation", () => {
 
 describe("Preflight checks, Steam pull plan & script generation", () => {
   const cfg = buildAseInstallerConfig({
-    serverHost: "203.0.113.11:7777",
+    serverHost: "203.0.113.166:7777",
     originUrl: "https://ase.r2.noisemakerjon.com",
   });
 
@@ -218,13 +218,13 @@ describe("Preflight checks, Steam pull plan & script generation", () => {
 
     const args = buildAseLaunchArgs(cfg, "C:\\Games\\ASE-Thin\\ark-stream-cache");
     expect(args).toContain("+connect");
-    expect(args).toContain("203.0.113.11:7777");
+    expect(args).toContain("203.0.113.166:7777");
     expect(args).toContain("-arkstream=https://ase.r2.noisemakerjon.com");
     expect(args).toContain("-arkstreamcachemb=3072");
     expect(args).toContain("-NoBattlEye");
 
     const instCmd = generateAseInstallerCmd(cfg);
-    expect(instCmd).toContain("203.0.113.11:7777");
+    expect(instCmd).toContain("203.0.113.166:7777");
     expect(instCmd).toContain("https://ase.r2.noisemakerjon.com");
     expect(instCmd).toContain("SHA256SUMS.txt");
 
@@ -243,7 +243,7 @@ describe("Zero-game-files legal compliance gate & SHA-256 tamper rejection", () 
     const outDir = path.join(tmpRoot, "bundle-clean");
     const res = packAseInstallerBundle({
       command: "pack",
-      serverHost: "203.0.113.11:7777",
+      serverHost: "203.0.113.166:7777",
       originUrl: "https://ase.r2.noisemakerjon.com",
       panelUrl: "https://play.ark.noisemakerjon.com",
       outDir,
@@ -276,7 +276,7 @@ describe("Zero-game-files legal compliance gate & SHA-256 tamper rejection", () 
     const outDir = path.join(tmpRoot, "bundle-gate");
     packAseInstallerBundle({
       command: "pack",
-      serverHost: "203.0.113.11:7777",
+      serverHost: "203.0.113.166:7777",
       originUrl: "https://ase.r2.noisemakerjon.com",
       panelUrl: "https://play.ark.noisemakerjon.com",
       outDir,
@@ -312,7 +312,7 @@ describe("Zero-game-files legal compliance gate & SHA-256 tamper rejection", () 
     const bundleDir = path.join(tmpRoot, "bundle-tamper");
     packAseInstallerBundle({
       command: "pack",
-      serverHost: "203.0.113.11:7777",
+      serverHost: "203.0.113.166:7777",
       originUrl: "https://ase.r2.noisemakerjon.com",
       panelUrl: "https://play.ark.noisemakerjon.com",
       outDir: bundleDir,
@@ -374,7 +374,7 @@ describe("End-to-end temp-dir pack -> setup -> verify & CLI subprocess proof", (
 
     packAseInstallerBundle({
       command: "pack",
-      serverHost: "203.0.113.11:7777",
+      serverHost: "203.0.113.166:7777",
       originUrl: "https://ase.r2.noisemakerjon.com",
       panelUrl: "https://play.ark.noisemakerjon.com",
       outDir: bundleDir,
@@ -414,7 +414,7 @@ describe("End-to-end temp-dir pack -> setup -> verify & CLI subprocess proof", (
     expect(existsSync(path.join(installDir, "ark-stream-cache"))).toBe(true);
 
     const playCmd = readFileSync(res.launcherPath, "utf8");
-    expect(playCmd).toContain("SERVER_HOST=203.0.113.11:7777");
+    expect(playCmd).toContain("SERVER_HOST=203.0.113.166:7777");
     expect(playCmd).toContain("ORIGIN_URL=https://ase.r2.noisemakerjon.com");
     expect(playCmd).toContain("CACHE_MB=3072");
     expect(playCmd).toContain("-arkstream=%ORIGIN_URL%");
@@ -436,7 +436,7 @@ describe("End-to-end temp-dir pack -> setup -> verify & CLI subprocess proof", (
         "tools/install-ase-thin.ts",
         "pack",
         "--server",
-        "203.0.113.11:7777",
+        "203.0.113.166:7777",
         "--origin",
         "https://ase.r2.noisemakerjon.com",
         "--out",
@@ -449,7 +449,7 @@ describe("End-to-end temp-dir pack -> setup -> verify & CLI subprocess proof", (
     const packJson = JSON.parse(packProc.stdout.toString());
     expect(packJson.compliance.ok).toBe(true);
     expect(packJson.config.steamAppId).toBe(346110);
-    expect(packJson.config.serverHost).toBe("203.0.113.11:7777");
+    expect(packJson.config.serverHost).toBe("203.0.113.166:7777");
 
     // If real release DLLs exist in target/release, run full CLI setup --skip-steam too!
     if (packJson.missingRequiredBinaries.length === 0) {

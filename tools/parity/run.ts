@@ -13,7 +13,7 @@
 //   openark parity gate [--release]          the check.ts / app-release gate
 // A run: this PC resolves the cases, hashes the code they cover and builds this checkout's arkfix +
 // livemods on the box; then the run itself (box.ts, bundled) starts immediately under systemd-run
-// with zero lease queue wait (spilling off-box to ARK_PARITY_OVERFLOW_HOSTS when build-box RAM/CPUs
+// with zero lease queue wait (spilling off-box to ARK_PARITY_OVERFLOW_HOSTS when the game host's RAM/CPUs
 // are full). On the box: cases sharing an identical stock baseline share one stock testmap, independent
 // waves execute concurrently on disjoint pinned CPU cores (`AllowedCPUs=`), measuring per-process
 // CPU-s + per-unit cgroup PSI + RSS + world parity; then testmaps tear down and CPU pins release.
@@ -266,7 +266,7 @@ export const BUILD_LIBS_MARKER = "PARITY_BUILD_JSON";
 
 /** How a parity build runs on a non-default parity host: a fresh `_build-libs` child whose env forces
  *  `ARK_SSH_HOST=<host>` (ssh.ts reads it at import, so setting it in this process would be too late),
- *  guaranteeing the `.so` build/stage/upload lands on the launch host and never leaks to build-box. */
+ *  guaranteeing the `.so` build/stage/upload lands on the launch host and never leaks to the game host. */
 export function buildLibsChildSpec(host: string, libs?: string, base: Record<string, string | undefined> = process.env): { command: string; args: string[]; env: Record<string, string | undefined> } {
   return { command: process.execPath, args: [import.meta.path, "_build-libs", libs ?? "", host], env: parityBuildEnv(host, base) };
 }
@@ -398,7 +398,7 @@ async function buildAndLaunch(plan: ParityRunPlan, opts: LaunchOpts, say: (s: st
     const targetHost = opts.host || plan.rust!.host || DEFAULT_RUST_PARITY_HOST;
     plan.rust!.host = targetHost;
     // 1. Build release `games/evolved/ark-server` strictly on Linux cloud compute (or use `--rust-bin`),
-    //    and upload directly to `/srv/ark/parity/runs/<id>/ark-server` on `targetHost` (zero build-box load).
+    //    and upload directly to `/srv/ark/parity/runs/<id>/ark-server` on `targetHost` (zero game-host load).
     let localRustPath: string;
     let builtPlace = "prebuilt";
     let buildMs = 0;
@@ -423,7 +423,7 @@ async function buildAndLaunch(plan: ParityRunPlan, opts: LaunchOpts, say: (s: st
     } finally {
       if (cleanupDir) rmSync(cleanupDir, { recursive: true, force: true });
     }
-    // 2. Resolve Side A's Stage-105 libarkfix.so + liblivemods.so directly on `targetHost` (zero build-box SSH).
+    // 2. Resolve Side A's Stage-105 libarkfix.so + liblivemods.so directly on `targetHost` (zero game-host SSH).
     const libs = await resolveHostServerLibs(targetHost, plan.id, opts.libs, say);
     plan.build = { arkfix: libs.arkfix, livemods: libs.livemods, hashes: libs.hashes };
     await launch(plan, targetHost);
@@ -432,8 +432,8 @@ async function buildAndLaunch(plan: ParityRunPlan, opts: LaunchOpts, say: (s: st
   }
 
   // Select the parity host BEFORE building (Stage 120): the resolved host (explicit `--host`, else the probed
-  // default `game-server`) is propagated into `ARK_SSH_HOST` for the build, so built `.so` artifacts land on the
-  // same host `launch` copies them on — never on build-box while the run launches on game-server.
+  // default `offboxHost()`) is propagated into `ARK_SSH_HOST` for the build, so built `.so` artifacts land on the
+  // same host `launch` copies them on — never on the game host while the run launches off-box.
   const neededMaps = groupByBaseline(plan.cases).reduce((s, g) => s + g.length + 1, 0);
   const target = await selectParityHost(neededMaps, opts.host, say);
   say(opts.libs ? `using prebuilt libs from ${opts.libs} on ${target.host}` : `building arkfix + livemods (release) on ${target.host}`);
@@ -457,7 +457,7 @@ function launchDetached(plan: ParityRunPlan, opts: LaunchOpts) {
   writeFileSync(resolve(LAUNCHES, `${plan.id}.json`), JSON.stringify({ plan, opts }, null, 2));
   const out = openSync(launchLog(plan.id), "a");
   // An explicit `--host` propagates into the detached launcher's env too; with no explicit host the launcher still
-  // probes/selects first (falling back to build-box when game-server is unreachable) and propagates via its build child.
+  // probes/selects first (falling back to the game host when the off-box host is unreachable) and propagates via its build child.
   const env = opts.host ? parityBuildEnv(opts.host) : process.env;
   const c = spawn(process.execPath, [import.meta.path, "_launch", plan.id], { cwd: ROOT, detached: true, stdio: ["ignore", out, out], windowsHide: true, env });
   c.unref();

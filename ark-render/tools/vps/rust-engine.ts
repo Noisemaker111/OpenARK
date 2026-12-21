@@ -214,7 +214,7 @@ export function handoverDryRunLines(plan: HandoverPlan, ark = "<ark>", rustRemot
       rustRemoteBin = plan.rustBin;
     } else {
       rustRemoteBin ??= "<live-workspace>/bin/ark-server";
-      lines.push(`ark-server: build games/evolved/ark-server (${plan.profile}) off-box on Linux cloud compute (compute ${COMPUTE_NEED}), never cargo on build-box`);
+      lines.push(`ark-server: build games/evolved/ark-server (${plan.profile}) off-box on Linux cloud compute (compute ${COMPUTE_NEED}), never cargo on the game host`);
       lines.push(`ark-server: upload to ${rustRemoteBin} on the host`);
     }
   }
@@ -321,7 +321,7 @@ export async function buildArkServerOffBox(profile: ArkServerProfile = "release"
   const place = log.match(/compute: ran on \S+ \(([^)]+)\)/)?.[1] ?? "compute";
   if (code === COMPUTE_NO_MACHINE || code === COMPUTE_PREFLIGHT_FAILED || (code === 127 && !/ran on /.test(log))) {
     const why = log.match(/compute: degraded:[^\n]*/)?.[0] ?? `exit ${code}`;
-    throw new Error(`Linux cloud compute had no machine for the ark-server build (${why}); refusing to build on build-box or this PC`);
+    throw new Error(`Linux cloud compute had no machine for the ark-server build (${why}); refusing to build on the game host or this PC`);
   }
   const localPath = resolve(ROOT, outRel, ARK_SERVER_BIN);
   if (code !== 0 || !existsSync(localPath)) {

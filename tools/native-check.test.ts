@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { REGISTRY } from "./openark.ts";
+import { resolveVpsIp } from "../ark-render/tools/lib/env.ts";
 import { createHash } from "node:crypto";
 import {
   buildNativeCheckScript,
@@ -146,19 +147,19 @@ describe("parseNativeCheckArgs", () => {
     expect(() => parse(["--build"])).toThrow(/needs a value/);
   });
 
-  test("--upload parses a safe target and refuses build-box hosts without --allow-live-host", () => {
-    expect(parse(["--build", "ark-server", "--upload", "game-server:/tmp/bin"]).upload).toEqual({ host: "game-server", remoteDir: "/tmp/bin" });
-    expect(parseUploadTarget("game-server:/tmp/bin/")).toEqual({ host: "game-server", remoteDir: "/tmp/bin" });
-    for (const host of ["build-box", "203.0.113.11", "play.ark.noisemakerjon.com"]) {
+  test("--upload parses a safe target and refuses the live game host without --allow-live-host", () => {
+    expect(parse(["--build", "ark-server", "--upload", "parity-host:/tmp/bin"]).upload).toEqual({ host: "parity-host", remoteDir: "/tmp/bin" });
+    expect(parseUploadTarget("parity-host:/tmp/bin/")).toEqual({ host: "parity-host", remoteDir: "/tmp/bin" });
+    for (const host of ["ark", resolveVpsIp(), "play.ark.noisemakerjon.com"]) {
       expect(isDevBoxHost(host)).toBe(true);
       expect(() => parse(["--build", "ark-server", "--upload", `${host}:/srv/ark/bin`])).toThrow(/--allow-live-host/);
       expect(parse(["--build", "ark-server", "--allow-live-host", "--upload", `${host}:/srv/ark/bin`]).upload).toEqual({ host, remoteDir: "/srv/ark/bin" });
     }
-    expect(isDevBoxHost("game-server")).toBe(false);
-    expect(() => parse(["--upload", "game-server:/tmp/bin"])).toThrow(/needs a staged artifact/);
-    expect(() => parse(["--build", "ark-server", "--upload", "game-server:relative/bin"])).toThrow(/absolute POSIX/);
-    expect(() => parse(["--build", "ark-server", "--upload", "game-server:/tmp/bin;rm -rf /"])).toThrow(/not safe/);
-    expect(() => parse(["--build", "ark-server", "--upload", "game-server:/tmp/a b"])).toThrow(/not safe/);
+    expect(isDevBoxHost("parity-host")).toBe(false);
+    expect(() => parse(["--upload", "parity-host:/tmp/bin"])).toThrow(/needs a staged artifact/);
+    expect(() => parse(["--build", "ark-server", "--upload", "parity-host:relative/bin"])).toThrow(/absolute POSIX/);
+    expect(() => parse(["--build", "ark-server", "--upload", "parity-host:/tmp/bin;rm -rf /"])).toThrow(/not safe/);
+    expect(() => parse(["--build", "ark-server", "--upload", "parity-host:/tmp/a b"])).toThrow(/not safe/);
     expect(() => parse(["--build", "ark-server", "--allow-live-host"])).toThrow(/only makes sense/);
   });
 });
@@ -327,8 +328,8 @@ describe("uploadArtifacts (mocked runner, offline)", () => {
     const { dir, files } = stagingFixture();
     try {
       const { calls, runner } = mockRunner();
-      await uploadArtifacts("game-server", "/tmp/bin", files, runner);
-      expect(calls[0]).toMatchObject({ host: "game-server", cmd: "mkdir -p '/tmp/bin'" });
+      await uploadArtifacts("parity-host", "/tmp/bin", files, runner);
+      expect(calls[0]).toMatchObject({ host: "parity-host", cmd: "mkdir -p '/tmp/bin'" });
       const uploads = calls.filter((c) => c.cmd.startsWith("cat >"));
       expect(uploads).toHaveLength(3);
       expect(uploads[0]!.cmd).toContain("'/tmp/bin/ark-server.tmp.'$$");
@@ -340,7 +341,7 @@ describe("uploadArtifacts (mocked runner, offline)", () => {
       expect(uploads[2]!.cmd).toContain("mv -f");
       const verifies = calls.filter((c) => c.cmd.startsWith("sha256sum"));
       expect(verifies.map((c) => c.cmd)).toEqual(["sha256sum '/tmp/bin/ark-server'", "sha256sum '/tmp/bin/ark'", "sha256sum '/tmp/bin/liblivemods.so'"]);
-      expect(uploadPlanLine({ host: "game-server", remoteDir: "/tmp/bin" }, ["ark-server", "ark-panel", "livemods"])).toContain("game-server:/tmp/bin");
+      expect(uploadPlanLine({ host: "parity-host", remoteDir: "/tmp/bin" }, ["ark-server", "ark-panel", "livemods"])).toContain("parity-host:/tmp/bin");
       // collectUploadFiles hashes the staged bytes the same way.
       const outputs = buildOutputs("target/stage-test", ["ark-server", "ark-panel", "livemods"]).outputs;
       const staged = outputs.map((o) => ({ ...o, dest: path.relative(root, path.join(dir, o.artifact)).split(path.sep).join("/") }));
@@ -354,7 +355,7 @@ describe("uploadArtifacts (mocked runner, offline)", () => {
     const { dir, files } = stagingFixture();
     try {
       const { runner } = mockRunner("ark");
-      await expect(uploadArtifacts("game-server", "/tmp/bin", files, runner)).rejects.toThrow(/SHA-256 mismatch for ark/);
+      await expect(uploadArtifacts("parity-host", "/tmp/bin", files, runner)).rejects.toThrow(/SHA-256 mismatch for ark/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -364,7 +365,7 @@ describe("uploadArtifacts (mocked runner, offline)", () => {
     const { dir, files } = stagingFixture();
     try {
       const runner = async () => ({ status: 255, stdout: "", stderr: "connection refused" });
-      await expect(uploadArtifacts("game-server", "/tmp/bin", files, runner)).rejects.toThrow(/mkdir -p \/tmp\/bin failed.*connection refused/);
+      await expect(uploadArtifacts("parity-host", "/tmp/bin", files, runner)).rejects.toThrow(/mkdir -p \/tmp\/bin failed.*connection refused/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -403,11 +404,11 @@ describe("openark registry + dry-run integration", () => {
   });
 
   test("brief command dry-run: one compute call, 3 builds, upload plan, zero remote calls", () => {
-    const res = spawnSync(process.execPath, [path.join(root, "tools", "openark.ts"), "native-check", "--crates", "ark-server,ark-panel,livemods", "--profile", "release", "--build", "ark-server,ark-panel,livemods", "--upload", "game-server:/tmp/bin", "--dry-run"], {
+    const res = spawnSync(process.execPath, [path.join(root, "tools", "openark.ts"), "native-check", "--crates", "ark-server,ark-panel,livemods", "--profile", "release", "--build", "ark-server,ark-panel,livemods", "--upload", "parity-host:/tmp/bin", "--dry-run"], {
       cwd: root, encoding: "utf8", timeout: 60_000,
     });
     expect(res.status).toBe(0);
-    expect(res.stdout).toContain("native-check upload plan: game-server:/tmp/bin");
+    expect(res.stdout).toContain("native-check upload plan: parity-host:/tmp/bin");
     expect(res.stdout).toContain("SHA-256 verified");
     expect(res.stdout).toContain("cargo build --manifest-path 'ark-render/crates/panel/Cargo.toml' --release -p ark-panel");
     expect(res.stdout).toContain("cargo build --manifest-path 'ark-render/crates/livemods/Cargo.toml' --release -p livemods");
@@ -418,8 +419,8 @@ describe("openark registry + dry-run integration", () => {
     expect(argv).toContain("target/native-check/**");
   });
 
-  test("dry-run upload to build-box is refused (exit 2) without --allow-live-host", () => {
-    const res = spawnSync(process.execPath, [path.join(root, "tools", "native-check.ts"), "--build", "ark-server", "--upload", "build-box:/srv/ark/bin", "--dry-run"], {
+  test("dry-run upload to the live game host is refused (exit 2) without --allow-live-host", () => {
+    const res = spawnSync(process.execPath, [path.join(root, "tools", "native-check.ts"), "--build", "ark-server", "--upload", "ark:/srv/ark/bin", "--dry-run"], {
       cwd: root, encoding: "utf8", timeout: 60_000,
     });
     expect(res.status).toBe(2);

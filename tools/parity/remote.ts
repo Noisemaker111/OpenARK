@@ -1,12 +1,12 @@
-// The PC side of a box parity run: bundle box.ts, pick build-box or an off-box overflow host when
-// build-box RAM/cores are full, copy the driver + plan to the host and start it directly under
+// The PC side of a box parity run: bundle box.ts, pick the game host or an off-box overflow host when
+// the game host's RAM/cores are full, copy the driver + plan to the host and start it directly under
 // systemd-run (no global flock lease queue). The run lives on the host, so closing this process
 // never stops or orphans one.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { resolve } from "node:path";
-import { shQuote, SSH_HOST, SSH_OPTS, sshRun, withCargoPath } from "../../ark-render/tools/lib/ssh.ts";
+import { offboxHost, shQuote, SSH_HOST, SSH_OPTS, sshRun, withCargoPath } from "../../ark-render/tools/lib/ssh.ts";
 import { ROOT } from "./cases.ts";
 import { type ParityRecord, writeRecord } from "./ledger.ts";
 import {
@@ -87,10 +87,10 @@ async function ssh(cmd: string, o: { host?: string; input?: string; onLine?: (l:
 
 export const owner = (): RunPlan["owner"] => ({ host: hostname(), root: ROOT });
 
-/** Default dedicated off-box parity/measurement host so live maps on build-box stay cool. */
-export const DEFAULT_PARITY_OFFBOX_HOSTS = "game-server";
+/** Default dedicated off-box parity/measurement host so live maps on the game host stay cool. */
+export const DEFAULT_PARITY_OFFBOX_HOSTS = offboxHost();
 
-/** Configured off-box SSH hosts (`ARK_PARITY_OVERFLOW_HOSTS=host1,host2`; defaults to `game-server`, set empty to disable). */
+/** Configured off-box SSH hosts (`ARK_PARITY_OVERFLOW_HOSTS=host1,host2`; defaults to `offboxHost()`, set empty to disable). */
 export function overflowHosts(env: Record<string, string | undefined> = process.env): string[] {
   const raw = env.ARK_PARITY_OVERFLOW_HOSTS ?? DEFAULT_PARITY_OFFBOX_HOSTS;
   return raw
@@ -99,7 +99,7 @@ export function overflowHosts(env: Record<string, string | undefined> = process.
     .filter((s) => Boolean(s) && s !== SSH_HOST);
 }
 
-/** First dedicated off-box parity host (`game-server` by default), or `SSH_HOST` when off-box hosts are disabled. */
+/** First dedicated off-box parity host (`offboxHost()` by default), or `SSH_HOST` when off-box hosts are disabled. */
 export function defaultParityHost(env: Record<string, string | undefined> = process.env): string {
   return overflowHosts(env)[0] ?? SSH_HOST;
 }
@@ -110,7 +110,7 @@ export function resolveParityHost(explicitHost?: string, env: Record<string, str
 }
 
 /** Env for every build/stage subprocess of a parity run: forces `ARK_SSH_HOST` (read by ssh.ts at import) to the parity host,
- *  so `vps build`/stage/upload never leak to build-box (`SSH_HOST`) unless the parity host IS build-box. Pure: never mutates `base`. */
+ *  so `vps build`/stage/upload never leak to the game host (`SSH_HOST`) unless the parity host IS the game host. Pure: never mutates `base`. */
 export function parityBuildEnv(host: string, base: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
   return { ...base, ARK_SSH_HOST: host };
 }
@@ -147,8 +147,8 @@ export async function probeHostCapacity(host?: string): Promise<HostCapacity> {
   return { host: host ?? SSH_HOST, snap, busy, ramMaps, freeCpus };
 }
 
-/** Picks the best host immediately: dedicated off-box parity hosts (default `game-server`) first
- *  so Jon's live game host (`build-box`) stays cool; falls back to `build-box` only if off-box hosts
+/** Picks the best host immediately: dedicated off-box parity hosts (default `offboxHost()`) first
+ *  so the live game host (`SSH_HOST`) stays cool; falls back to it only if off-box hosts
  *  are disabled, unreachable, or full. Never queues behind a single-slot lock. */
 export async function selectParityHost(
   neededMaps: number,
@@ -162,7 +162,7 @@ export async function selectParityHost(
     try {
       const cap = await probeHostCapacity(h);
       if (!needsSpillover(cap, neededMaps).spill) {
-        say?.(`using dedicated off-box parity host ${h} (${cap.ramMaps} RAM slots, ${cap.freeCpus} CPUs free; keeping live build-box cool)`);
+        say?.(`using dedicated off-box parity host ${h} (${cap.ramMaps} RAM slots, ${cap.freeCpus} CPUs free; keeping the live game host cool)`);
         return { host: h, spilled: true, reasons: ["prefer dedicated off-box parity host"], cap };
       }
       say?.(`off-box host ${h} busy (${needsSpillover(cap, neededMaps).reasons.join("; ")})`);
@@ -174,7 +174,7 @@ export async function selectParityHost(
   const primary = await probeHostCapacity();
   const check = needsSpillover(primary, neededMaps);
   if (!check.spill) return { host: SSH_HOST, spilled: false, reasons: [], cap: primary };
-  say?.(`off-box hosts (${extras.join(", ") || "none"}) unavailable and build-box tight (${check.reasons.join("; ")}); starting on ${SSH_HOST} with kernel event wait`);
+  say?.(`off-box hosts (${extras.join(", ") || "none"}) unavailable and the game host tight (${check.reasons.join("; ")}); starting on ${SSH_HOST} with kernel event wait`);
   return { host: SSH_HOST, spilled: false, reasons: check.reasons, cap: primary };
 }
 

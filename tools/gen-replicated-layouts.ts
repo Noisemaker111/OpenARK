@@ -4,6 +4,7 @@
 // GetLifetimeReplicatedProps). Never copies raw C++ into the public repo.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
 
 const REPO = resolve(import.meta.dir, "..");
 const GEN_LAYOUTS = join(REPO, "games", "evolved", "ark-server-net", "src", "gen_layouts.rs");
@@ -13,7 +14,7 @@ const OUT_FILE = join(REPO, "games", "evolved", "ark-server-net", "src", "gen_re
 function findEngine(): string {
   const candidates = [
     process.env.OPENARK_ENGINE,
-    String.raw`C:\Users\you\Projects\openark-engine`,
+    join(homedir(), "Projects", "openark-engine"),
     resolve(REPO, "..", "openark-engine"),
   ].filter((x): x is string => Boolean(x));
   for (const c of candidates) if (existsSync(join(c, "decompile", "server", "index.tsv"))) return c;

@@ -7,7 +7,7 @@
 //   4. Thin Streaming Config (-arkstream=<origin>, -arkstreamcachemb=3072 persistent L2 ring, -arkstreamrammb=256)
 //   5. 1-Click Launcher Generation (Play-Jon-ASE.cmd) & Ready-to-Play Invariant Verification
 // Usage:
-//   bun tools/install-ase-thin.ts pack --server 203.0.113.11:7777 --origin https://<origin> [--out dist/ase-installer] [--cache-mb 3072] [--ram-mb 256] [--panel-url https://play.ark.noisemakerjon.com] [--dry-run] [--json]
+//   bun tools/install-ase-thin.ts pack --server <server-ip>:7777 --origin https://<origin> [--out dist/ase-installer] [--cache-mb 3072] [--ram-mb 256] [--panel-url https://play.ark.noisemakerjon.com] [--dry-run] [--json]
 //   bun tools/install-ase-thin.ts setup --config <path> --install-dir <dir> [--bundle-dir <dir>] [--dry-run] [--skip-steam] [--skip-preflight-disk] [--steam-user <user>] [--depot-downloader <path>] [--json]
 
 import { createHash } from "node:crypto";
@@ -272,7 +272,7 @@ export interface SetupDeps {
 const USAGE = `install-ase-thin — Standalone zero-game-files 1-click ASE thin-client bundler & friend installer
 
 USAGE:
-  bun tools/install-ase-thin.ts pack --server 203.0.113.11:7777 --origin <https://...|http://...|tcp://...|host:port> [--out dist/ase-installer] [--cache-mb 3072] [--ram-mb 256] [--panel-url https://play.ark.noisemakerjon.com] [--dry-run] [--json]
+  bun tools/install-ase-thin.ts pack --server <server-ip>:7777 --origin <https://...|http://...|tcp://...|host:port> [--out dist/ase-installer] [--cache-mb 3072] [--ram-mb 256] [--panel-url https://play.ark.noisemakerjon.com] [--dry-run] [--json]
   bun tools/install-ase-thin.ts setup --config <path> --install-dir <dir> [--bundle-dir <dir>] [--dry-run] [--skip-steam] [--skip-preflight-disk] [--steam-user <user>] [--depot-downloader <path>] [--json]
 `;
 
@@ -284,7 +284,7 @@ export function normalizeServerHost(raw: string, defaultPort = 7777): string {
   return normalizeServerHostCore(raw, {
     defaultPort,
     emptyHint: "expected <ip:7777>",
-    invalidExample: "203.0.113.11:7777",
+    invalidExample: "203.0.113.10:7777",
     makeError: (message, code) => new InstallerError(message, code),
   });
 }
@@ -319,7 +319,7 @@ export function validateOriginUrl(raw: string, flagName = "--origin"): string {
     const hostPort = trimmed.slice("tcp://".length);
     if (!/:\d+$/.test(hostPort)) {
       throw new InstallerError(
-        `Invalid ${flagName} '${raw}' (tcp:// origin requires explicit :port, e.g. tcp://203.0.113.11:17780)`,
+        `Invalid ${flagName} '${raw}' (tcp:// origin requires explicit :port, e.g. tcp://203.0.113.10:17780)`,
         2,
       );
     }
@@ -333,7 +333,7 @@ export function validateOriginUrl(raw: string, flagName = "--origin"): string {
   }
   if (!/:\d+$/.test(trimmed)) {
     throw new InstallerError(
-      `Invalid ${flagName} '${raw}' (bare TCP origin requires explicit :port, e.g. 203.0.113.11:17780)`,
+      `Invalid ${flagName} '${raw}' (bare TCP origin requires explicit :port, e.g. 203.0.113.10:17780)`,
       2,
     );
   }

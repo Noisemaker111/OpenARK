@@ -508,7 +508,7 @@ fn real_save_path() -> Option<PathBuf> {
     if relative.is_file() {
         return Some(relative);
     }
-    let main_repo = Path::new(r"C:\Users\you\Projects\OpenARK\ark-render\target\parity-1to1\TheIsland.ark");
+    let main_repo = std::env::var_os("USERPROFILE").map(|h| Path::new(&h).join(r"Projects\OpenARK\ark-render\target\parity-1to1\TheIsland.ark")).unwrap_or_default();
     main_repo.is_file().then(|| main_repo.to_path_buf())
 }
 

@@ -7,7 +7,7 @@ const ROOT = resolve(import.meta.dir, "..");
 
 describe("openark map", () => {
   test("the engine repo sits next to the main checkout unless OPENARK_ENGINE says otherwise", () => {
-    expect(engineRepo({}, "C:/Users/x/Projects/OpenARK")).toBe(join("C:/Users/x/Projects", "openark-engine"));
+    expect(engineRepo({}, "C:/Users/x/Projects/OpenARK")).toBe(join("C:/Users/x/Projects", "openark-engine")); // public-leak: ok
     expect(engineRepo({ OPENARK_ENGINE: "D:/engine" }, "C:/x/OpenARK")).toBe("D:/engine");
   });
 

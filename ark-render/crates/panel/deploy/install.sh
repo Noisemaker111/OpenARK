@@ -2,10 +2,10 @@
 # Sets up the box for the ARK cluster, once, as a user with sudo. Safe to run again.
 #
 #   sudo bash install.sh <website name> <ssh public key file>
-#   e.g. sudo bash install.sh ark.77-216-152-253.sslip.io /tmp/ark.pub
+#   e.g. sudo bash install.sh ark.<ip-with-dashes>.sslip.io /tmp/ark.pub
 #
 # Result:
-#   ssh game-server                      logs in as the ark user, home /srv/ark
+#   ssh <server> as ark          logs in as the ark user, home /srv/ark
 #   git push ark                 deploys (the repo's post-receive hook builds and restarts)
 #   ark                          the cluster at a glance; ark help for the rest
 #   systemctl status ark-panel   the website;  ark-map@<map> is one map's server
@@ -13,7 +13,7 @@
 # /srv/ark holds everything: server/ (SteamCMD install), cluster/, backups/, maps/,
 # panel.json, audit.log, steamcmd/, src/ (checkout), repo.git, bin/ark.
 set -euo pipefail
-SITE="${1:?website name, e.g. ark.77-216-152-253.sslip.io}"
+SITE="${1:?website name, e.g. ark.<ip-with-dashes>.sslip.io}"
 PUBKEY="${2:?ssh public key file for logging in as ark}"
 A=/srv/ark
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -20,7 +20,7 @@ const st = (phase: string, pos: [number, number, number] | null, extra: Record<s
   JSON.stringify({
     ok: true,
     state: {
-      phase, map: "TheIsland", server: "203.0.113.13:27015", location: pos, fps: 60,
+      phase, map: "TheIsland", server: "198.51.100.253:27015", location: pos, fps: 60,
       player: { level: 5, xp: 0, unspent_points: 0, engram_points: 0, stats: [["health", 100], ["food", 80]] },
       ...extra,
     },
@@ -28,7 +28,7 @@ const st = (phase: string, pos: [number, number, number] | null, extra: Record<s
 
 describe("step parsing", () => {
   test("every step kind parses, with documented defaults", () => {
-    expect(parsePlayStep("join:203.0.113.13:27015")).toEqual({ kind: "join", target: "203.0.113.13:27015" });
+    expect(parsePlayStep("join:198.51.100.253:27015")).toEqual({ kind: "join", target: "198.51.100.253:27015" });
     expect(parsePlayStep("spawn")).toEqual({ kind: "spawn" });
     expect(parsePlayStep("walk:2")).toEqual({ kind: "walk", seconds: 2, direction: "forward" });
     expect(parsePlayStep("walk:2.5:left")).toEqual({ kind: "walk", seconds: 2.5, direction: "left" });
@@ -52,7 +52,7 @@ describe("step parsing", () => {
   });
 
   test("CLI flags: defaults, --flag=value, flags after steps, -- separator", () => {
-    const cli = parsePlayArgs(["join:203.0.113.13:27015", "walk:2", "shot:test.png"]);
+    const cli = parsePlayArgs(["join:198.51.100.253:27015", "walk:2", "shot:test.png"]);
     expect(cli.fps).toBe(DEFAULT_PLAY_FPS);
     expect(cli.dryRun).toBe(false);
     expect(cli.json).toBe(false);
@@ -124,18 +124,18 @@ describe("execution against a mock runner", () => {
       world,                                        // walk before
       afterWalk,                                    // walk after
       afterWalk,                                    // wait-reconnect before
-      st("in_world", [400, 500, 700], { server: "203.0.113.13:27016" }), // reconnected elsewhere
+      st("in_world", [400, 500, 700], { server: "198.51.100.253:27016" }), // reconnected elsewhere
     ];
     const clock = { t: 0 };
     const calls: string[][] = [];
     const report = await executePlaySteps(
-      parsePlaySteps(["join:203.0.113.13:27015", "walk:2", "say:hello world", "shot:test.png", "wait-reconnect:30", "shot:after.png"]),
+      parsePlaySteps(["join:198.51.100.253:27015", "walk:2", "say:hello world", "shot:test.png", "wait-reconnect:30", "shot:after.png"]),
       { runner: scriptedRunner(states, clock, calls), now: () => clock.t, password: "secretpw" },
     );
 
     const flat = calls.map((c) => c.join(" "));
     expect(flat).toContain("game wait menu --timeout 120");
-    expect(flat.some((c) => c.startsWith("game join 203.0.113.13:27015") && c.endsWith("--wait"))).toBe(true);
+    expect(flat.some((c) => c.startsWith("game join 198.51.100.253:27015") && c.endsWith("--wait"))).toBe(true);
     expect(flat).toContain("game spawn");
     expect(flat).toContain("game wait world --timeout 120");
     expect(flat).toContain("game console t.MaxFPS 60");
@@ -227,13 +227,13 @@ describe("execution against a mock runner", () => {
     let ran = 0;
     const runner: OpenArkRunner = () => { ran++; throw new Error("dry-run must not run anything"); };
     const report = await executePlaySteps(
-      parsePlaySteps(["join:203.0.113.13:27015", "walk:2", "shot:test.png", "wait-reconnect"]),
+      parsePlaySteps(["join:198.51.100.253:27015", "walk:2", "shot:test.png", "wait-reconnect"]),
       { runner, dryRun: true, password: "secretpw", now: () => 0 },
     );
     expect(ran).toBe(0);
     expect(report.dryRun).toBe(true);
     const flat = report.steps.flatMap((s) => s.commands.map((c) => c.join(" ")));
-    expect(flat).toContain("game join 203.0.113.13:27015 --password *** --wait");
+    expect(flat).toContain("game join 198.51.100.253:27015 --password *** --wait");
     expect(flat).toContain("game move --forward 1 --ms 2000");
     expect(flat).toContain("game screenshot test.png");
     expect(flat.some((c) => c.startsWith("game events --follow --until screen:in_world --timeout 90"))).toBe(true);

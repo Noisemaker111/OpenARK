@@ -121,7 +121,7 @@ pub async fn fetch_overview(cfg: &PelicanConfig) -> Result<(Option<HubNodeSummar
             let a = &n["attributes"];
             HubNodeSummary {
                 id: a["id"].as_u64().unwrap_or(cfg.node_id),
-                name: a["name"].as_str().unwrap_or("Cloud-box VPS").into(),
+                name: a["name"].as_str().unwrap_or("VPS").into(),
                 fqdn: a["fqdn"].as_str().unwrap_or(&cfg.public_host).into(),
                 sftp_port: a["daemon_sftp"].as_u64().unwrap_or(2022),
                 memory_mb: a["memory"].as_u64().unwrap_or(0),

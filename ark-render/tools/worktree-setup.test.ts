@@ -86,8 +86,8 @@ describe("worktree-setup bootstrapper", () => {
     try {
       const envHit = detectKache({
         homeDir: root,
-        env: { RUSTC_WRAPPER: "C:\\Users\\you\\.local\\bin\\kache.exe" },
-        whichFn: () => "C:\\Users\\you\\.local\\bin\\kache.exe",
+        env: { RUSTC_WRAPPER: "C:\\Users\\jdoe\\.local\\bin\\kache.exe" }, // public-leak: ok
+        whichFn: () => "C:\\Users\\jdoe\\.local\\bin\\kache.exe", // public-leak: ok
       });
       expect(envHit.installed).toBe(true);
       expect(envHit.configured).toBe(true);

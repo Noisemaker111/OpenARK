@@ -459,7 +459,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   artifacts: { blurb: "newest built dll/exe/rlib/pdb by stem (+sha256)", usage: "openark artifacts <stem> [--engine=ase] [--all] [--json]" },
   verify: { blurb: "remote cargo test (+xwin) for one crate, summary only", usage: "openark verify <crate|path> [--engine=ase] [--xwin] [--local] [--dry-run] [--json]" },
   search: { blurb: "capped regex search over repo files (one dialect for rg/grep/Select-String)", usage: "openark search <pattern> [path...] [--max=N] [--files] [--json]" },
-  env: { blurb: "local + compute + GPU (+ optional build-box) environment facts, one call", usage: "openark env [--remote] [--json]" },
+  env: { blurb: "local + compute + GPU (+ optional game host) environment facts, one call", usage: "openark env [--remote] [--json]" },
   "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--min-age-min <N>] [--branch <name>] [--json]" },
   "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
   release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },

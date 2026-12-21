@@ -289,14 +289,14 @@ mod tests {
 
         // 2. Env var fallback (`ARK_STREAM_ORIGIN_URL`)
         let env_adv = resolve_advertisement_from(&state_dir, &global_kv, |k| match k {
-            ENV_STREAM_ORIGIN_URL => Some("http://203.0.113.11:8792".into()),
+            ENV_STREAM_ORIGIN_URL => Some("http://203.0.113.166:8792".into()),
             ENV_STREAM_CATALOG_FP => Some("0011223344556677".into()),
             ENV_STREAM_CODECS => Some("texwire,zstd".into()),
             ENV_STREAM_PREPACKED => Some("1".into()),
             _ => None,
         })
         .unwrap();
-        assert_eq!(env_adv.url, "http://203.0.113.11:8792");
+        assert_eq!(env_adv.url, "http://203.0.113.166:8792");
         assert_eq!(env_adv.catalog_fingerprint, 0x0011_2233_4455_6677);
         assert!(env_adv.prepacked);
 
@@ -307,7 +307,7 @@ mod tests {
         )
         .unwrap();
         let g_adv = resolve_advertisement_from(&state_dir, &global_kv, |k| {
-            (k == ENV_STREAM_ORIGIN_URL).then(|| "http://203.0.113.11:8792".into())
+            (k == ENV_STREAM_ORIGIN_URL).then(|| "http://203.0.113.166:8792".into())
         })
         .unwrap();
         assert_eq!(g_adv.url, "https://global.example.com");
@@ -317,11 +317,11 @@ mod tests {
         // 4. Per-map KV overrides global KV
         std::fs::write(
             state_dir.join(STREAM_ORIGIN_KV),
-            "url=http://203.0.113.11:8792\nfingerprint=cafebabe00001111\ncodecs=texwire,zstd\nprepacked=1\n",
+            "url=http://203.0.113.166:8792\nfingerprint=cafebabe00001111\ncodecs=texwire,zstd\nprepacked=1\n",
         )
         .unwrap();
         let m_adv = resolve_advertisement_from(&state_dir, &global_kv, |_| None).unwrap();
-        assert_eq!(m_adv.url, "http://203.0.113.11:8792");
+        assert_eq!(m_adv.url, "http://203.0.113.166:8792");
         assert_eq!(m_adv.catalog_fingerprint, 0xcafe_babe_0000_1111);
         assert!(m_adv.prepacked);
 
@@ -330,7 +330,7 @@ mod tests {
         let status_raw = std::fs::read_to_string(state_dir.join(STREAM_ORIGIN_JSON)).unwrap();
         let j: serde_json::Value = serde_json::from_str(&status_raw).unwrap();
         assert_eq!(j["enabled"], true);
-        assert_eq!(j["origin"]["url"], "http://203.0.113.11:8792");
+        assert_eq!(j["origin"]["url"], "http://203.0.113.166:8792");
 
         for _ in 0..5 {
             *CURRENT.lock().unwrap() = Some(m_adv.clone());

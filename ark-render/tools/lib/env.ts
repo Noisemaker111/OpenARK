@@ -11,7 +11,8 @@ export const WINCLIENT = "/srv/ark/winclient";
 export const WINCLIENT_TS = `${WINCLIENT}/winclient.ts`;
 export const STAGING_ARKFIX_SO = "/srv/ark/gate/staging/libarkfix.so";
 export const DEFAULT_ARK_DIR = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK";
-export const DEFAULT_VPS_IP = "203.0.113.11";
+/** The live game host's public name: resolveVpsIp() falls back to it when neither ARK_VPS_IP nor the ssh alias names an address. */
+export const GAME_HOSTNAME = "play.ark.noisemakerjon.com";
 
 export const WINDOWS_ONLY_TESTS = [
   "ark-panel::pack::tests::generated_powershell_*",
@@ -49,10 +50,28 @@ export function resolveVpsIp(sshHost = SSH_HOST): string {
   if (hit) return hit;
   const res = spawnSync("ssh", ["-G", sshHost], { encoding: "utf8" });
   const line = (res.stdout || "").split(/\r?\n/).find((l) => l.startsWith("hostname "));
-  const ip = line ? line.slice("hostname ".length).trim() : DEFAULT_VPS_IP;
-  const finalIp = ip || DEFAULT_VPS_IP;
+  const ip = line ? line.slice("hostname ".length).trim() : GAME_HOSTNAME;
+  const finalIp = ip || GAME_HOSTNAME;
   vpsIpCache.set(sshHost, finalIp);
   return finalIp;
+}
+
+/** The address `ssh -G` connects to for `host` (the host itself when no alias names one). */
+export function sshHostname(host: string): string {
+  const res = spawnSync("ssh", ["-G", host], { encoding: "utf8" });
+  const line = (res.stdout || "").split(/\r?\n/).find((l) => l.startsWith("hostname "));
+  return (line ? line.slice("hostname ".length).trim() : "") || host;
+}
+
+/** Public names of the live game host. */
+export const GAME_HOST_NAMES: readonly string[] = [GAME_HOSTNAME, "gameservers.noisemakerjon.com"];
+
+/** True when `host` (`[user@]name[:port]`) is the live game host: one of its public names, or any ssh alias or address that resolves to it. */
+export function isLiveGameHost(host: string): boolean {
+  const bare = (host.includes("@") ? host.slice(host.lastIndexOf("@") + 1) : host).split(":")[0]!.trim().toLowerCase();
+  if (!bare) return false;
+  if (GAME_HOST_NAMES.includes(bare)) return true;
+  return sshHostname(bare).toLowerCase() === sshHostname(resolveVpsIp()).toLowerCase();
 }
 
 /** Canonical staging testmap name for a cluster map (`Valguero_P` -> `stage-valguerop`). */

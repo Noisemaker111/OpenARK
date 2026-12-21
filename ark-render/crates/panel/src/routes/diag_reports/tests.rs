@@ -24,7 +24,7 @@ fn temp_dir(tag: &str) -> PathBuf {
 
 #[test]
 fn accept_checks_size_schema_source_and_scrubs_again() {
-    let r = accept(&client_body("at 10.1.2.3 C:\\Users\\Bob\\x 76561198012345678 ?Password=pw word")).unwrap();
+    let r = accept(&client_body("at 10.1.2.3 C:\\Users\\Bob\\x 76561198012345678 ?Password=pw word")).unwrap(); // public-leak: ok
     // A URL-option password is redacted up to the next `?` (spaces included).
     let s = &r.events[0].summary;
     assert_eq!(s, "access violation at <ip> <user>\\x <steamid> ?Password=<redacted>");

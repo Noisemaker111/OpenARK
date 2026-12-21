@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-/// Default loopback endpoint for the local `vigild` daemon on `ssh game-server`.
+/// Default loopback endpoint for the local `vigild` daemon on the game server.
 pub const DEFAULT_ENDPOINT: &str = "127.0.0.1:7780";
 pub const DEFAULT_KEY_PATH: &str = "/srv/ark/vigil/server.key";
 pub const DEFAULT_ADMIN_TOKEN_PATH: &str = "/srv/ark/vigil/admin.token";

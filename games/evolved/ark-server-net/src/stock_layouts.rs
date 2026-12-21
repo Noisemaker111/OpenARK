@@ -4,7 +4,7 @@
 //!
 //! Extracted directly from live in-memory `FRepLayout::InitFromObjectClass` (`0x27d1440`),
 //! `FRepLayout::InitFromFunction` (`0x27d1950`), and `FClassNetCacheMgr::GetClassNetCache`
-//! (`0x1cd7630`) on `game-server` for all 10 core replicated classes plus
+//! (`0x1cd7630`) on the off-box test server for all 10 core replicated classes plus
 //! `UCharacterMovementComponent`:
 //! 1. `AWorldSettings` (`/Script/Engine.WorldSettings`, 21 handles, `MaxIndex = 34`)
 //! 2. `AShooterGameState` (`/Script/ShooterGame.ShooterGameState`, 194 handles, `MaxIndex = 210`)

@@ -18,22 +18,22 @@ describe("warm-exec script preparation", () => {
   });
 
   test("skips join when warm client is already on same host:port, prepends when switching", () => {
-    expect(hostPortOf("203.0.113.13:7829?Password=abc")).toBe("203.0.113.13:7829");
-    expect(sameHostPort("203.0.113.13:7829?Password=abc", "203.0.113.13:7829")).toBe(true);
+    expect(hostPortOf("198.51.100.253:7829?Password=abc")).toBe("198.51.100.253:7829");
+    expect(sameHostPort("198.51.100.253:7829?Password=abc", "198.51.100.253:7829")).toBe(true);
 
     const same = prepareWarmScript("spawn\nquit\n", {
-      connect: "203.0.113.13:7829?Password=abc",
-      currentTarget: "203.0.113.13:7829",
+      connect: "198.51.100.253:7829?Password=abc",
+      currentTarget: "198.51.100.253:7829",
     });
     expect(same.switchedTarget).toBe(false);
     expect(same.body).not.toContain("join ");
 
     const diff = prepareWarmScript("spawn\nquit\n", {
-      connect: "203.0.113.13:7823?Password=abc",
-      currentTarget: "203.0.113.13:7829",
+      connect: "198.51.100.253:7823?Password=abc",
+      currentTarget: "198.51.100.253:7829",
     });
     expect(diff.switchedTarget).toBe(true);
-    expect(diff.body.startsWith("join 203.0.113.13:7823?Password=abc\n")).toBe(true);
+    expect(diff.body.startsWith("join 198.51.100.253:7823?Password=abc\n")).toBe(true);
   });
 
   test("throws when script requires {admin-password} without --admin-password", () => {

@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 
@@ -26,6 +26,19 @@ function muxDaemonArg(name: string): string | undefined {
   return i > 0 ? a[i + 1] : undefined;
 }
 export const SSH_HOST = muxDaemonArg("--host") || process.env.ARK_SSH_HOST || "ark";
+/**
+ * The dedicated off-box test host's ssh alias (parity, coverage), so test load never lands on the live
+ * game host: `ARK_OFFBOX_HOST`, else `"offbox"` in the untracked `~/.openark/hosts.json`
+ * (shape: `ark-render/tools/lib/hosts.example.json`), else the alias `ark-offbox`.
+ */
+export function offboxHost(env: Record<string, string | undefined> = process.env, file = join(homedir(), ".openark", "hosts.json")): string {
+  if (env.ARK_OFFBOX_HOST?.trim()) return env.ARK_OFFBOX_HOST.trim();
+  try {
+    const host = JSON.parse(readFileSync(file, "utf8"))?.offbox;
+    if (typeof host === "string" && host.trim()) return host.trim();
+  } catch {}
+  return "ark-offbox";
+}
 export const ARK_BIN = process.env.ARK_BIN || "/srv/ark/bin/ark";
 
 /** POSIX single-quote escaping: immune to $, `, ", \, (, ), |, ;, spaces, newlines. */
