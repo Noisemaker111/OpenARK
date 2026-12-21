@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clearStaleProbe, parseSwapLog, postSwapHookFailures, recordInReceipt } from "./dev";
+import { clearStaleProbe, parseSwapLog, postSwapHookFailures, recordInReceipt, remoteBuildCommand, REMOTE_PDB_DIR } from "./dev";
 
 test("a payload dev overwrites at a shipped version code stays true in the Tiny receipt", () => {
   const root = mkdtempSync(join(tmpdir(), "dev-receipt-"));
@@ -59,4 +59,17 @@ test("only openark reload (or Jon asking) reloads into Jon's game and the live m
   expect(outOfPipeline({ dryRun: false, jonTargets: jon, jonAsked: "" })).toContain("refusing");
   expect(outOfPipeline({ dryRun: true, jonTargets: jon })).toBeNull();
   expect(outOfPipeline({ dryRun: false, jonTargets: [] })).toBeNull(); // the accept rig's own slots
+});
+
+test("remoteBuildCommand cross-builds with the PC's rustc and the pinned PDB, and returns the .pdb pair", () => {
+  const sha = "401f0f7de6d9ff580b0ba60287adbd0a1e83901f971698e600297c03b44447bb";
+  const cmd = remoteBuildCommand("1.99.1", sha);
+  // compute rewrites a plain `cargo build` for a Linux box only when the env prefix has no `$` (cargo-target.mjs readCargo).
+  expect(cmd.startsWith(`ARK_PDB_SHA256=${sha} cargo +1.99.1 build --release --manifest-path ark-render/Cargo.toml -p ark-render -p ark-loader`)).toBe(true);
+  expect(cmd.split("&&")[0]).not.toContain("$");
+  expect(cmd).not.toMatch(/[{}()`]/); // compute leaves grouping or substitution untouched (no cross-build)
+  expect(cmd).toContain(`"$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/ark_payload.pdb"`);
+  expect(cmd.endsWith(`${REMOTE_PDB_DIR}/`)).toBe(true);
+  expect(() => remoteBuildCommand("stable", sha)).toThrow();
+  expect(() => remoteBuildCommand("1.99.1", "abc")).toThrow();
 });
