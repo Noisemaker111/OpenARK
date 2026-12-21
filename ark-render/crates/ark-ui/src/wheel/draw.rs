@@ -137,7 +137,6 @@ pub fn draw_wheel(list: &mut DrawList, v: &WheelView, l: &WheelLayout) {
             TextureRef::White,
             BlendMode::Translucent,
         );
-        draw_slice_content(list, sl, l, mid, hovered, a);
     }
 
     if let Some(sides) = v.sides {
@@ -180,10 +179,14 @@ pub fn draw_wheel(list: &mut DrawList, v: &WheelView, l: &WheelLayout) {
         true,
     );
 
-    // Virtual cursor: a small lit dot that shows where the mouse points.
+    // Virtual cursor: a small lit dot that shows where the mouse points. Drawn under the slice
+    // icons and labels: a flick rests mid-slice, right where the label is.
     let [dx, dy] = v.cursor;
     list.fill_circle(l.cx + dx, l.cy + dy, 5.0 * s, 16, palette::ARK_HIGHLIGHT.with_alpha(0.95 * a));
     list.stroke_circle(l.cx + dx, l.cy + dy, 5.0 * s, 1.5 * s, 16, Color::hex(0x000D14, 0.8 * a));
+    for i in 0..n {
+        draw_slice_content(list, &v.slices[i], l, v.ring.slice(i).0, v.hovered == Some(i), a);
+    }
 }
 
 /// The vertical divider through the ring and a header over each half.
@@ -294,6 +297,18 @@ mod tests {
         let mut list = DrawList::new(1920.0, 1080.0);
         draw_wheel(&mut list, &view(0, None), &l);
         assert!(list.cmds.is_empty(), "no slices, nothing drawn");
+    }
+
+    #[test]
+    fn slice_labels_draw_over_the_cursor_dot() {
+        let l = WheelLayout::for_screen(1920.0, 1080.0);
+        let mut list = DrawList::new(1920.0, 1080.0);
+        draw_wheel(&mut list, &view(6, Some(0)), &l);
+        // The dot is the last pair of circles before the slice contents; every label follows it.
+        let dot = list.cmds.iter().rposition(|c| matches!(c, DrawCmd::Triangle { tris, .. } if tris.len() == 16)).expect("cursor dot");
+        let labels: Vec<usize> = list.cmds.iter().enumerate().filter(|(_, c)| matches!(c, DrawCmd::Text { text, .. } if text.starts_with('S'))).map(|(i, _)| i).collect();
+        assert_eq!(labels.len(), 6);
+        assert!(labels.iter().all(|&i| i > dot), "a slice label is drawn under the cursor dot");
     }
 
     #[test]
