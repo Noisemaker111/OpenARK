@@ -226,6 +226,9 @@ pub fn collect_valid_actors(world: usize) -> Vec<usize> {
 }
 
 /// Returns `(persistent_world_settings, world_settings_class)` from `PersistentLevel->Actors[0]`.
+///
+/// # Safety
+/// `world` is a live `UWorld*` (or below 0x10000, which returns `(0, 0)`); runs on the game thread.
 #[inline]
 pub unsafe fn persistent_world_settings(world: usize) -> (usize, usize) {
     if world < 0x10000 {
@@ -248,6 +251,9 @@ pub unsafe fn persistent_world_settings(world: usize) -> (usize, usize) {
 }
 
 /// Virtual `AActor::GetWorld()` (Linux vtable +0x110).
+///
+/// # Safety
+/// `actor` is a live `AActor*` or an address `is_valid_uobj` rejects; runs on the game thread.
 pub unsafe fn get_world_from_actor(actor: usize) -> usize {
     if !unsafe { is_valid_uobj(actor) } {
         return 0;

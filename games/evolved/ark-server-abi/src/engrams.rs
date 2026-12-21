@@ -167,11 +167,11 @@ mod runtime {
             }
         }
         for name in unhide {
-            if let Some(&i) = by_name.get(&name.to_ascii_lowercase()).and_then(|idx| slot_of.get(idx)) {
-                if is_hidden(i) {
-                    set_hidden(i, false);
-                    rep.unhidden += 1;
-                }
+            if let Some(&i) = by_name.get(&name.to_ascii_lowercase()).and_then(|idx| slot_of.get(idx))
+                && is_hidden(i)
+            {
+                set_hidden(i, false);
+                rep.unhidden += 1;
             }
         }
 

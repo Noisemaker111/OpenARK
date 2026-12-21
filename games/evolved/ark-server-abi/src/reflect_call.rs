@@ -404,17 +404,12 @@ mod runtime {
             }
             ReflectValue::Array(items) => {
                 let lower = sname.to_ascii_lowercase();
-                if lower.starts_with("vector") && items.len() == 3 {
-                    let x = as_f64(&items[0])? as f32;
-                    let y = as_f64(&items[1])? as f32;
-                    let z = as_f64(&items[2])? as f32;
-                    unsafe { *(base_addr as *mut [f32; 3]) = [x, y, z] };
-                    Ok(())
-                } else if lower == "rotator" && items.len() == 3 {
-                    let p = as_f64(&items[0])? as f32;
-                    let y = as_f64(&items[1])? as f32;
-                    let r = as_f64(&items[2])? as f32;
-                    unsafe { *(base_addr as *mut [f32; 3]) = [p, y, r] };
+                // Vector (x, y, z) and Rotator (pitch, yaw, roll): three floats in declaration order.
+                if (lower.starts_with("vector") || lower == "rotator") && items.len() == 3 {
+                    let a = as_f64(&items[0])? as f32;
+                    let b = as_f64(&items[1])? as f32;
+                    let c = as_f64(&items[2])? as f32;
+                    unsafe { *(base_addr as *mut [f32; 3]) = [a, b, c] };
                     Ok(())
                 } else if lower == "itemnetid" && items.len() == 2 {
                     let id1 = as_u64(&items[0])? as u32;
@@ -585,14 +580,14 @@ mod runtime {
         elem: usize,
         val: &ReflectValue,
     ) -> Result<(), String> {
-        if dim > 1 && elem > 0 {
-            if let ReflectValue::Array(items) = val {
-                let count = items.len().min(dim as usize);
-                for (i, item) in items.iter().take(count).enumerate() {
-                    write_single_prop(prop, pclass, addr + i * elem, item)?;
-                }
-                return Ok(());
+        if dim > 1 && elem > 0
+            && let ReflectValue::Array(items) = val
+        {
+            let count = items.len().min(dim as usize);
+            for (i, item) in items.iter().take(count).enumerate() {
+                write_single_prop(prop, pclass, addr + i * elem, item)?;
             }
+            return Ok(());
         }
         write_single_prop(prop, pclass, addr, val)
     }
@@ -807,10 +802,10 @@ mod runtime {
             let owner_class = reflect::obj_name(c);
             for func in reflect::own_functions(c) {
                 let name = reflect::obj_name(func);
-                if let Some(ref f) = flt {
-                    if !name.to_ascii_lowercase().contains(f) {
-                        continue;
-                    }
+                if let Some(ref f) = flt
+                    && !name.to_ascii_lowercase().contains(f)
+                {
+                    continue;
                 }
                 let parms_size = unsafe { *((func + UFUNCTION_PARMS_SIZE) as *const u16) };
                 let flags = unsafe { *((func + UFUNCTION_FLAGS) as *const u32) };

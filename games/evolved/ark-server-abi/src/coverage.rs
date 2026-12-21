@@ -237,6 +237,7 @@ mod imp {
 
     /// From arkfix's `sigaction` interposer: while armed, a later SIGTRAP handler (the engine's crash
     /// handler) is kept as the one to chain to and ours stays installed. True when it handled the call.
+    #[allow(clippy::not_unsafe_ptr_arg_deref)] // hook glue: C callers pass the engine's own pointers; it only forwards or reads them
     pub fn guard_sigaction(act: *const libc::sigaction, oldact: *mut libc::sigaction) -> bool {
         if !armed() {
             return false;
