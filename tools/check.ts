@@ -22,6 +22,7 @@ import { cargoTestArgs, cargoWorkspaces, changedSinceMain, gateOs, linuxCrates, 
 import { contentTree, recordPass } from "./gate/pass.ts";
 import { recordBuilds } from "./command-perf.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
+import { takeSlot } from "./gate/slot.ts";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 
@@ -251,6 +252,21 @@ export function suiteLine(r: SuiteResult): string {
   // at the end too, for ready --json and other consumers of the last lines.
   const clue = r.output.match(/^(?:test .+ \.\.\. FAILED|\(fail\)|(?:.*? )?error(?:\[E\d+\]| TS\d+)?: |thread .* panicked at).*$/m);
   return clue ? line + "  " + clue[0].slice(0, 240) : line;
+}
+
+if (import.meta.main && !process.argv.includes("--list")) {
+  // One gate on this PC at a time, for every worktree: `ready`, `land` and a direct run all wait in one line (gate/slot.ts).
+  const head = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd }).stdout.toString().trim();
+  const slot = await takeSlot(cwd, `check.ts in ${path.basename(path.resolve(cwd))} at ${head || "?"}`);
+  if (slot.waitedMs > 1000) console.log(`gate: took the PC's test gate after ${(slot.waitedMs / 1000).toFixed(0)} s in line`);
+  const probe = Number(process.env.OPENARK_GATE_PROBE_MS);
+  if (probe > 0) {
+    // tools/gate/slot.test.ts: hold the slot exactly as a real run does, without running any suite.
+    console.log(`gate-probe enter ${Date.now()}`);
+    await Bun.sleep(probe);
+    console.log(`gate-probe leave ${Date.now()}`);
+    process.exit(0);
+  }
 }
 
 if (import.meta.main) {
