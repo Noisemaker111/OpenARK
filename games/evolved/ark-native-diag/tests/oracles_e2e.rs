@@ -383,6 +383,13 @@ fn build_cooked_bp_uasset(pkg_name: &str, include_extra_math: bool) -> Vec<u8> {
     out
 }
 
+
+/// The diff speed budget: 10 ms where the cores are this run's own. The door's after-land lane
+/// (door.json sets OPENARK_SHARED_CORES) shares three low-weight cores with every landing's suite,
+/// and a 10,000-tick move-diff took 18 ms there from preemption alone (issue #110).
+fn diff_budget_ms() -> f64 {
+    if std::env::var_os("OPENARK_SHARED_CORES").is_some() { 50.0 } else { 10.0 }
+}
 #[test]
 fn thunk_census_ranks_native_calls_emits_reports_and_compiles_generated_stubs() {
     let dir = temp_dir("thunk-census");
@@ -587,9 +594,10 @@ fn net_diff_catches_1bit_bunch_flags_and_replayout_divergences_under_10ms() {
     let identical_rep = net_diff::diff_traces(&expected, &actual_padded, &NetDiffOptions::default());
     assert!(identical_rep.is_identical(), "unused trailing bits must be ignored");
     assert!(
-        identical_rep.elapsed_ms < 10.0,
-        "identical 1,500-packet net-diff took {:.3} ms (>= 10 ms)",
-        identical_rep.elapsed_ms
+        identical_rep.elapsed_ms < diff_budget_ms(),
+        "identical 1,500-packet net-diff took {:.3} ms (>= {} ms)",
+        identical_rep.elapsed_ms,
+        diff_budget_ms()
     );
 
     let sample_jsonl = net_diff::encode_jsonl(&PacketTrace { packets: expected.packets[..8].to_vec() });
@@ -602,9 +610,10 @@ fn net_diff_catches_1bit_bunch_flags_and_replayout_divergences_under_10ms() {
     let bit_rep = net_diff::diff_traces(&expected, &bit_flipped, &NetDiffOptions::default());
     assert!(!bit_rep.is_identical());
     assert!(
-        bit_rep.elapsed_ms < 10.0,
-        "1-bit net-diff across 1,500 packets took {:.3} ms (>= 10 ms)",
-        bit_rep.elapsed_ms
+        bit_rep.elapsed_ms < diff_budget_ms(),
+        "1-bit net-diff across 1,500 packets took {:.3} ms (>= {} ms)",
+        bit_rep.elapsed_ms,
+        diff_budget_ms()
     );
     let d = &bit_rep.divergences[0];
     assert_eq!(d.packet_index, 1247);
@@ -640,7 +649,7 @@ fn net_diff_catches_1bit_bunch_flags_and_replayout_divergences_under_10ms() {
     let mut flag_mut = expected.clone();
     flag_mut.packets[900].bunch_flags = BunchFlags(BunchFlags::RELIABLE | BunchFlags::DORMANT);
     let flag_rep = net_diff::diff_traces(&expected, &flag_mut, &NetDiffOptions::default());
-    assert!(flag_rep.elapsed_ms < 10.0);
+    assert!(flag_rep.elapsed_ms < diff_budget_ms());
     assert!(matches!(
         &flag_rep.divergences[0].kind,
         NetDivergenceKind::BunchFlags { delta, .. } if delta == "+DORMANT"
@@ -650,7 +659,7 @@ fn net_diff_catches_1bit_bunch_flags_and_replayout_divergences_under_10ms() {
     let mut rep_mut = expected.clone();
     rep_mut.packets[1100].rep_deltas[2].value_summary = "f32(419.0)".into();
     let rep_rep = net_diff::diff_traces(&expected, &rep_mut, &NetDiffOptions::default());
-    assert!(rep_rep.elapsed_ms < 10.0);
+    assert!(rep_rep.elapsed_ms < diff_budget_ms());
     assert!(matches!(
         &rep_rep.divergences[0].kind,
         NetDivergenceKind::RepProperty { property_name, .. } if property_name == "PrimalDinoCharacter.Stamina"
@@ -739,9 +748,10 @@ fn move_diff_catches_single_tick_drift_and_computes_rmse_over_10000_ticks_under_
     assert!(ok_rep.is_within_tolerance(), "wrap-around yaw within 0.02 deg must pass");
     assert_eq!(ok_rep.stats.ticks_compared, 10_000);
     assert!(
-        ok_rep.elapsed_ms < 10.0,
-        "10,000-tick clean move-diff took {:.3} ms (>= 10 ms)",
-        ok_rep.elapsed_ms
+        ok_rep.elapsed_ms < diff_budget_ms(),
+        "10,000-tick clean move-diff took {:.3} ms (>= {} ms)",
+        ok_rep.elapsed_ms,
+        diff_budget_ms()
     );
 
     let sample_jsonl = move_diff::encode_jsonl(&MoveTrace { samples: expected.samples[..5].to_vec() });
@@ -753,9 +763,10 @@ fn move_diff_catches_single_tick_drift_and_computes_rmse_over_10000_ticks_under_
     let drift_rep = move_diff::diff_moves(&expected, &drifted, &MoveTolerances::default());
     assert!(!drift_rep.is_within_tolerance());
     assert!(
-        drift_rep.elapsed_ms < 10.0,
-        "10,000-tick drift move-diff took {:.3} ms (>= 10 ms)",
-        drift_rep.elapsed_ms
+        drift_rep.elapsed_ms < diff_budget_ms(),
+        "10,000-tick drift move-diff took {:.3} ms (>= {} ms)",
+        drift_rep.elapsed_ms,
+        diff_budget_ms()
     );
     assert_eq!(drift_rep.divergences.len(), 1);
     let d = &drift_rep.divergences[0];
