@@ -839,11 +839,12 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             if needs_sync {
                 let (launch_r, sync_r) = layout.launch.take_right(132, 10);
                 // take_right returns (rest, right slice); Launch takes the rest.
-                ui.button(ControlId::Play, ButtonStyle::Primary, launch_r, launch_label, tiny || verified);
+                ui.button(ControlId::Play, ButtonStyle::Primary, launch_r, launch_label, tiny || verified || st.game_dir_valid);
                 let lbl = if sync == SyncState::NeedsRepair { "Repair" } else { "Sync files" };
                 ui.button(ControlId::SyncGameFiles, ButtonStyle::Secondary, sync_r, lbl, true);
             } else {
-                ui.button(ControlId::Play, ButtonStyle::Primary, layout.launch, launch_label, tiny || verified);
+                // A Steam game without the patch can launch: the launch preflight installs the patch onto it.
+                ui.button(ControlId::Play, ButtonStyle::Primary, layout.launch, launch_label, tiny || verified || st.game_dir_valid);
             }
             // 2. "Your PC & Sync Status" card.
             ui.text_line(section, INK, Rect::new(24, layout.card.y - 24, vw - 48, 22), "Your PC & Sync Status", false);

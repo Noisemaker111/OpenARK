@@ -65,6 +65,8 @@ fn pick_install(st: &GameStatus, tiny: bool, full: bool) -> Result<Install, Stri
         _ if paths::read_prefs().tiny_install && tiny_ready => Ok(Install::Tiny),
         _ if full_ready => Ok(Install::Full),
         _ if tiny_ready => Ok(Install::Tiny),
+        // The Steam game without the patch: the launch preflight installs it (the app's Join does the same).
+        _ if st.game_dir_valid => Ok(Install::Full),
         _ => Err("Nothing to start: install OpenARK (`OpenARK.exe install --perf`) or Tiny (`OpenARK.exe tiny install`).".into()),
     }
 }
@@ -129,8 +131,9 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
     let st = inspect_status(&ctx.cfg, ctx.game);
     let (root, origin) = match install {
         Install::Full => {
-            if !st.perf_installed || !st.game_dir_valid {
-                return Err("OpenARK is not installed in the full game. Run `OpenARK.exe install --perf` or use --tiny.".into());
+            // No patch yet is fine: the preflight below installs it onto the Steam game.
+            if !st.game_dir_valid {
+                return Err("ARK's Steam folder was not found. Pick it in the app (Folder…) or use --tiny.".into());
             }
             (st.game_dir.clone(), None)
         }

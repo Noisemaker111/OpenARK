@@ -1241,6 +1241,18 @@ mod tests {
     }
 
     #[test]
+    fn a_steam_game_without_the_patch_joins_on_the_steam_game_not_tiny() {
+        let mut state = test_state();
+        state.status.game_dir_valid = true;
+        state.status.perf_installed = false;
+        state.status.stream_installed = false;
+        state.status.integrity_warnings = vec!["Patch files changed".into()];
+        assert!(play::joins_on_full_game(&state.status), "the preflight patches the Steam game; Tiny is a multi-GB download");
+        state.status.game_dir_valid = false;
+        assert!(!play::joins_on_full_game(&state.status), "no ARK folder: Tiny is the only way in");
+    }
+
+    #[test]
     fn saved_password_joins_without_waiting_on_the_prompt() {
         let mut state = test_state();
         let store = state.password_store.clone().unwrap();

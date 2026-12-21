@@ -182,10 +182,7 @@ impl AppState {
         // failure (not installed, Steam closed, ...) leaves the typed password
         // untouched for an immediate retry. Decisions here use the current
         // in-memory status only; all heavy pre-work runs in the Launch job.
-        let full_ready = self.status.perf_installed
-            && self.status.game_dir_valid
-            && self.status.integrity_warnings.is_empty();
-        if self.prefs.tiny_install || (server.is_some() && !full_ready) {
+        if self.prefs.tiny_install || (server.is_some() && !joins_on_full_game(&self.status)) {
             if self.tiny_ready() {
                 self.start_tiny(server);
             } else {
@@ -516,6 +513,14 @@ pub(super) fn find_running_ark_bg(status: &GameStatus, game: Game, preferred_win
     None
 }
 
+/// A player who owns ARK in Steam joins on that game: the launch preflight installs the small OpenARK patch
+/// onto it when it is missing and repairs changed patch files (Plan::Repair). Only a player with no ARK folder
+/// goes to Tiny (a multi-GB download). Dec 21: a friend with the full game clicked Join and was walked into a
+/// 3-4 GB Tiny download, because this used to require the patch to be installed and intact already.
+pub(super) fn joins_on_full_game(status: &GameStatus) -> bool {
+    status.game_dir_valid
+}
+
 pub(super) fn launch_ctx_run(
     ctx: &LaunchCtx,
     server: Option<&Server>,
@@ -527,8 +532,9 @@ pub(super) fn launch_ctx_run(
     if ctx.status.perf_installed || ctx.status.stream_installed || ctx.status.steam_running {
         panic!("test reached a real launch: test state sees an installed game or running Steam");
     }
-    if !tiny && (!ctx.status.perf_installed || !ctx.status.game_dir_valid) {
-        return Err("Install OpenARK or turn on Tiny Install on Home first.".into());
+    // A full game without the patch is fine: the preflight below installs it (Plan::Repair).
+    if !tiny && !joins_on_full_game(&ctx.status) {
+        return Err("Select your ARK folder, or turn on Tiny Install on Home.".into());
     }
     if tiny && !ctx.tiny_ready {
         return Err("Tiny installation incomplete.".into());
