@@ -379,11 +379,11 @@ async function provision(): Promise<number> {
     } else console.log("  ShooterGame.pdb present");
     const tgt = onRunner(r, `rustup target add --toolchain ${channel} ${spec.target} 2>&1 | tail -1`, { timeoutMs: 10 * 60_000 });
     console.log(`  rustup ${channel} ${spec.target}: ${tgt.out.trim().split("\n").pop()}`);
-    const t1 = Date.now();
-    const warm = runInSeat(r, "client-warm.sh", warmSlotsScript(spec), 30 * 60_000);
-    console.log(`  door slots warmed in ${((Date.now() - t1) / 1000).toFixed(1)} s:\n${warm.out.trim().split("\n").filter((l) => l.startsWith("warm")).map((l) => `    ${l}`).join("\n")}`);
     if (git(["cat-file", "-e", `origin/main:${SPEC_FILE}`]).code !== 0) continue; // the gate has not landed yet
     const main = git(["rev-parse", "origin/main"]).out.trim();
+    const t1 = Date.now();
+    const warm = runInSeat(r, "client-warm.sh", warmSlotsScript(spec, main), 30 * 60_000);
+    console.log(`  door slots warmed at ${main.slice(0, 10)} in ${((Date.now() - t1) / 1000).toFixed(1)} s:\n${warm.out.trim().split("\n").filter((l) => l.startsWith("warm")).map((l) => `    ${l}`).join("\n")}`);
     const t0 = Date.now();
     const c = compileOn(r, main);
     console.log(c.ok ? `  origin/main ${main.slice(0, 10)} compiled in ${((Date.now() - t0) / 1000).toFixed(1)} s` : `  compile of origin/main failed${c.env ? " (runner)" : ""}:\n${c.out.trim().split("\n").slice(-20).join("\n")}`);
@@ -394,20 +394,43 @@ async function provision(): Promise<number> {
 }
 
 
+/** Door's slot names on a runner (door.mjs: SLOTS = 4, plus the after-land tree). */
+export const DOOR_SLOTS = ["1", "2", "3", "4", "after"];
+
 /**
- * Bash that runs the Windows client check once in every door slot of this repo on a runner (and its after-land tree),
- * whatever each holds: cargo keys path crates by their path, so a slot's first client change would otherwise pay a cold
- * check of ark-render (and its build.rs reading the PDB) inside the door's 60 s.
+ * Bash that warms every door slot of this repo on a runner at `sha` (origin/main): cargo keys path crates by their path,
+ * so a slot's first client change would otherwise pay a cold check of ark-render (and its build.rs reading the PDB)
+ * inside the door's 60 s. Each slot is moved to `sha` first, the way door's takeSlot does it, under the slot's own lock
+ * (a slot a live door holds is skipped): warming whatever a slot held left it cold (Dec 21: slot 2 still held a commit
+ * from before the history rewrite whose build.rs wanted the PDB at its Windows path, failed in 1 s, and the next door
+ * to take it paid 40 s of cold compile, 62.4 s in all), and slots no door had made yet were never warmed at all.
  */
-export function warmSlotsScript(spec: Spec): string {
+export function warmSlotsScript(spec: Spec, sha: string): string {
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`warm needs a full commit sha, got ${sha}`);
   // door.json's {cache}/target-win: ~/door/.cache/<repo>/<slot>/target-win on the runner.
-  const cmds = checkCommands(spec, '$HOME/door/.cache/OpenARK/$(basename "$d")/target-win');
+  const cmds = checkCommands(spec, '$HOME/door/.cache/OpenARK/$n/target-win');
   const env = `ARK_PDB_SHA256=${spec.pdbSha256} COMPUTE_INPUTS="$HOME/.cache/compute-pool/inputs-v1"`;
   return [
-    `for d in "$HOME"/door/OpenARK.slots/*/; do`,
-    `  [ -f "$d/ark-render/Cargo.toml" ] || continue; cd "$d"; s=$(date +%s)`,
-    ...cmds.map((c) => `  ${env} CARGO_TARGET_DIR="${c.targetDir}" ${c.argv.join(" ")} -q >/dev/null 2>&1 || echo "warm $d: ${c.ws} check failed (the slot's own code)"`),
-    `  echo "warm $d: $(( $(date +%s) - s )) s"`,
+    `clone="$HOME/door/OpenARK"; slots="$HOME/door/OpenARK.slots"; sha=${sha}`,
+    `[ -d "$clone" ] || { echo "warm: no door clone of OpenARK on this runner (door seed it first)"; exit 0; }`,
+    `git -C "$clone" cat-file -e "$sha^{commit}" 2>/dev/null || git -C "$clone" fetch -q origin main`,
+    `mkdir -p "$slots"`,
+    `for n in ${DOOR_SLOTS.join(" ")}; do`,
+    `  d="$slots/$n"; lock="$slots/$n.lock"`,
+    // door.mjs tryLock: a lock dir whose pid is gone (or never written and older than 10 s) is stale.
+    `  if ! mkdir "$lock" 2>/dev/null; then`,
+    `    p=$(cat "$lock/pid" 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "warm $n: held by a door (pid $p), skipped"; continue; fi`,
+    `    if [ -z "$p" ] && [ $(( $(date +%s) - $(stat -c %Y "$lock") )) -lt 10 ]; then echo "warm $n: being taken, skipped"; continue; fi`,
+    `    rm -rf "$lock"; mkdir "$lock" 2>/dev/null || { echo "warm $n: taken meanwhile, skipped"; continue; }`,
+    `  fi`,
+    `  echo $$ > "$lock/pid"`,
+    `  if [ -e "$d/.git" ]; then git -C "$d" checkout -q -f --detach "$sha" && git -C "$d" clean -fdq; ok=$?`,
+    `  else git -C "$clone" worktree prune; rm -rf "$d"; git -C "$clone" worktree add -q --detach "$d" "$sha"; ok=$?; fi`,
+    `  if [ $ok -ne 0 ]; then echo "warm $n: could not check out $sha"; rm -rf "$lock"; continue; fi`,
+    `  cd "$d"; s=$(date +%s); bad=""`,
+    ...cmds.map((c) => `  ${env} CARGO_TARGET_DIR="${c.targetDir}" ${c.argv.join(" ")} -q >/dev/null 2>&1 || bad="$bad ${c.ws}"`),
+    `  cd /; rm -rf "$lock"`,
+    `  if [ -n "$bad" ]; then echo "warm $n: check FAILED at \${sha:0:10} in$bad"; else echo "warm $n: $(( $(date +%s) - s )) s"; fi`,
     "done",
   ].join("\n");
 }

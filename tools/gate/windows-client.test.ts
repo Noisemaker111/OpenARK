@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  DOOR_SLOTS,
   PROOF_LINE,
   type Proof,
   checkCommands,
@@ -14,6 +16,7 @@ import {
   pathDeps,
   readProof,
   remoteScript,
+  warmSlotsScript,
   writeProof,
 } from "./windows-client.ts";
 
@@ -139,5 +142,55 @@ describe("run and proofs", () => {
     expect(s).toContain('exec bun "$g/windows-client.ts" run');
     expect(s).toContain('base64 -d > "$g/windows-client.json"');
     expect(httpsUrl("git@github.com:o/r.git")).toBe("https://github.com/o/r.git");
+  });
+});
+
+/** Git Bash on Windows (never System32's WSL bash), bash elsewhere. */
+function bashExe(): string {
+  if (process.platform === "win32") for (const p of ["C:/Program Files/Git/bin/bash.exe", "C:/Program Files/Git/usr/bin/bash.exe"]) if (existsSync(p)) return p;
+  return Bun.which("bash") ?? "bash";
+}
+
+describe("provision warms every door slot at origin/main, under door's slot locks", () => {
+  test("a stale slot moves to main, missing slots are made, a held slot is skipped, a dead lock is taken", () => {
+    // Dec 21: slot 2 held a pre-rewrite commit; warming "whatever it held" failed in 1 s, the slot stayed cold and the
+    // next door to take it paid a 40 s cold compile (62.4 s door). Slots 3 and 4 were never warmed at all.
+    const home = mkdtempSync(path.join(tmpdir(), "wcc-warm-")).replace(/\\/g, "/");
+    const stub = `${home}/bin`;
+    const setup = [
+      "set -e",
+      `mkdir -p "${stub}" && printf '#!/bin/sh\\necho "$(basename "$PWD") $(git rev-parse HEAD) $CARGO_TARGET_DIR" >> "$HOME/cargo.log"\\n' > "${stub}/cargo" && chmod +x "${stub}/cargo"`,
+      'c="$HOME/door/OpenARK"; mkdir -p "$c/ark-render" && cd "$c" && git init -q -b main && git config user.email t@t && git config user.name t',
+      'echo a > ark-render/Cargo.toml && git add -A && git commit -qm A && git rev-parse HEAD > "$HOME/A"',
+      'echo b > ark-render/Cargo.toml && git commit -qam B && git rev-parse HEAD > "$HOME/B"',
+      'git worktree add -q --detach "$HOME/door/OpenARK.slots/2" "$(cat "$HOME/A")" && touch "$HOME/door/OpenARK.slots/2/junk"',
+      'mkdir -p "$HOME/door/OpenARK.slots/after.lock" && echo 999999 > "$HOME/door/OpenARK.slots/after.lock/pid"',
+    ].join("\n");
+    const env = { ...process.env, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
+    const run = (script: string) => spawnSync(bashExe(), ["-c", script], { env, encoding: "utf8" });
+    const s0 = run(setup);
+    expect(s0.status, s0.stderr).toBe(0);
+    const B = readFileSync(`${home}/B`, "utf8").trim();
+    writeFileSync(`${home}/warm.sh`, warmSlotsScript(spec, B));
+    // Slot 3 is held by a live process, the way a running door holds it.
+    const r = run(
+      `export PATH="${stub}:$PATH"; mkdir "$HOME/door/OpenARK.slots/3.lock"; sleep 60 & echo $! > "$HOME/door/OpenARK.slots/3.lock/pid"; bash "$HOME/warm.sh"; s=$?; kill $!; exit $s`,
+    );
+    expect(r.status, r.stderr).toBe(0);
+    const lines = r.stdout.trim().split("\n");
+    expect(lines.find((l) => l.startsWith("warm 3:"))).toContain("held by a door");
+    for (const n of ["1", "2", "4", "after"]) expect(lines.find((l) => l.startsWith(`warm ${n}:`)) ?? "").toMatch(/^warm \S+: \d+ s$/);
+    const log = readFileSync(`${home}/cargo.log`, "utf8").trim().split("\n");
+    const ws = new Set(checkCommands(spec, "x").map((c) => c.ws)).size;
+    for (const n of ["1", "2", "4", "after"]) {
+      const mine = log.filter((l) => l.startsWith(`${n} `));
+      expect(mine.length).toBe(ws);
+      for (const l of mine) expect(l).toContain(` ${B} `);
+      expect(mine[0]).toMatch(new RegExp(`door/\\.cache/OpenARK/${n}/target-win$`));
+    }
+    expect(log.some((l) => l.startsWith("3 "))).toBe(false);
+    expect(existsSync(`${home}/door/OpenARK.slots/2/junk`)).toBe(false);
+    for (const n of DOOR_SLOTS.filter((x) => x !== "3")) expect(existsSync(`${home}/door/OpenARK.slots/${n}.lock`)).toBe(false);
+    expect(() => warmSlotsScript(spec, "main")).toThrow();
   });
 });
