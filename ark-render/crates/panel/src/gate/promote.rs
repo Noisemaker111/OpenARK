@@ -383,8 +383,8 @@ fn rollback_arkfix_live(
 
 fn restart_promote_target(c: &Config, t: &PromoteTarget) -> Result<(), String> {
     if let Some(ref tm) = t.tm {
-        let st = Command::new("systemctl")
-            .args(["--user", "restart", &tm.unit])
+        let st = crate::testmap::user_systemd_cmd("systemctl")
+            .args(["restart", &tm.unit])
             .stdin(Stdio::null())
             .status()
             .map_err(|e| e.to_string())?;

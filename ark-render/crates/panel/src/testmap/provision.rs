@@ -1,7 +1,7 @@
 //! Testmap provisioning (`up`/`down`), save-folder cloning, launch script generation, and off-PC timeout patching.
 use super::registry::{
     TestMapEntry, allocate_ports, is_unit_running_state, load_registry, lock_registry,
-    port_free_tcp, port_free_udp, root_dir, save_registry, user_unit_state, valid_name,
+    port_free_tcp, port_free_udp, root_dir, save_registry, user_systemd_cmd, user_unit_state, valid_name,
 };
 use crate::config::Config;
 use ark_contracts::paths::{FAST_SPAWNS_MODE, LIVE_MODS_TXT, LIVE_SETTINGS_KV};
@@ -345,8 +345,8 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
         }
 
         // Clear any prior failed systemd unit before starting.
-        let _ = Command::new("systemctl")
-            .args(["--user", "reset-failed", &unit])
+        let _ = user_systemd_cmd("systemctl")
+            .args(["reset-failed", &unit])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -382,9 +382,8 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
         // Write registry BEFORE launching systemd-run when supervised so `ark supervise --testmap`
         // finds its own entry on tick 0.
         let bind: Vec<String> = bind_to.map(|u| vec![format!("--property=BindsTo={u}"), format!("--property=After={u}")]).unwrap_or_default();
-        let out = Command::new("systemd-run")
+        let out = user_systemd_cmd("systemd-run")
             .args([
-                "--user",
                 &format!("--unit=ark-test-{name}"),
                 &format!("--description=ARK testmap {name} (owner: {})", entry.owner),
                 "--property=KillSignal=SIGINT",
@@ -456,15 +455,15 @@ pub(crate) fn down(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> 
     let state = user_unit_state(&entry.unit);
     if is_unit_running_state(&state) {
         println!("stopping testmap '{}' ({})...", entry.name, entry.unit);
-        let _ = Command::new("systemctl")
-            .args(["--user", "stop", &entry.unit])
+        let _ = user_systemd_cmd("systemctl")
+            .args(["stop", &entry.unit])
             .stdin(Stdio::null())
             .status();
         let target = crate::wait::target_from_testmap(c, &entry);
         crate::wait::wait_stopped(&target)?;
     }
-    let _ = Command::new("systemctl")
-        .args(["--user", "reset-failed", &entry.unit])
+    let _ = user_systemd_cmd("systemctl")
+        .args(["reset-failed", &entry.unit])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -603,8 +602,8 @@ fn try_reclaim_cold_pid(pid: Option<u32>) -> bool {
 }
 
 fn staging_unit_pid(unit: &str) -> Option<u32> {
-    let out = Command::new("systemctl")
-        .args(["--user", "show", "-p", "MainPID", "--value", unit])
+    let out = user_systemd_cmd("systemctl")
+        .args(["show", "-p", "MainPID", "--value", unit])
         .stdin(Stdio::null())
         .output()
         .ok()?;

@@ -167,7 +167,15 @@ pub fn user_systemd_env_overrides(
 /// Builds a `systemctl --user` command with `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`
 /// populated from `/run/user/<euid>` when running under a system service without user session env.
 pub fn systemctl_user_cmd() -> Command {
-    let mut cmd = Command::new("systemctl");
+    user_systemd_cmd("systemctl")
+}
+
+/// `<program> --user` (`systemctl`, `systemd-run`) with the user bus env [`systemctl_user_cmd`]
+/// sets. Without it, `ark-panel.service` (a system service, no login session) gets "Failed to
+/// connect to bus: No medium found" from `systemd-run --user`, and every Workshop mod add from
+/// the website was refused because its staging copy could not start (Dec 21 2026).
+pub fn user_systemd_cmd(program: &str) -> Command {
+    let mut cmd = Command::new(program);
     cmd.arg("--user");
     #[cfg(unix)]
     {
@@ -429,5 +437,35 @@ mod tests {
         drop(listener);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The panel runs as a system service with no user session env: a bare
+    /// `Command::new("systemd-run"|"systemctl")` with `--user` fails there ("No medium found"),
+    /// which refused every website mod add. Every user-unit call goes through `user_systemd_cmd`.
+    #[test]
+    fn every_user_systemd_call_carries_the_user_bus_env() {
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let mut bad = Vec::new();
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            for (i, _) in text.match_indices("Command::new(\"system") {
+                let window: String = text[i..].chars().take(160).collect();
+                if window.contains("\"--user\"") {
+                    bad.push(format!("{}: {}", f.display(), window.lines().next().unwrap_or("")));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "use user_systemd_cmd for --user units:\n{}", bad.join("\n"));
     }
 }

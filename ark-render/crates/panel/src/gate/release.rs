@@ -1539,9 +1539,8 @@ pub fn cmd_release(c: &Config, args: &[&str]) -> Result<(), String> {
             }
 
             let exe = std::env::current_exe().unwrap_or_else(|_| c.ark_dir.join("bin/ark"));
-            let mut cmd = Command::new("systemd-run");
+            let mut cmd = crate::testmap::user_systemd_cmd("systemd-run");
             cmd.args([
-                "--user",
                 "--collect",
                 &format!("--unit={unit}"),
                 &format!("--description=ARK atomic release {sha}"),
