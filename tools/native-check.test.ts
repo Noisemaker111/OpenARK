@@ -12,7 +12,7 @@ import {
   buildOutputs,
   collectUploadFiles,
   discoverNativeCrates,
-  isDevBoxHost,
+  isProtectedUploadHost,
   nativeComputeArgs,
   parseNativeCheckArgs,
   parseUploadTarget,
@@ -151,16 +151,22 @@ describe("parseNativeCheckArgs", () => {
     expect(parse(["--build", "ark-server", "--upload", "parity-host:/tmp/bin"]).upload).toEqual({ host: "parity-host", remoteDir: "/tmp/bin" });
     expect(parseUploadTarget("parity-host:/tmp/bin/")).toEqual({ host: "parity-host", remoteDir: "/tmp/bin" });
     for (const host of ["ark", resolveVpsIp(), "play.ark.noisemakerjon.com"]) {
-      expect(isDevBoxHost(host)).toBe(true);
+      expect(isProtectedUploadHost(host)).toBe(true);
       expect(() => parse(["--build", "ark-server", "--upload", `${host}:/srv/ark/bin`])).toThrow(/--allow-live-host/);
       expect(parse(["--build", "ark-server", "--allow-live-host", "--upload", `${host}:/srv/ark/bin`]).upload).toEqual({ host, remoteDir: "/srv/ark/bin" });
     }
-    expect(isDevBoxHost("parity-host")).toBe(false);
+    expect(isProtectedUploadHost("parity-host")).toBe(false);
     expect(() => parse(["--upload", "parity-host:/tmp/bin"])).toThrow(/needs a staged artifact/);
     expect(() => parse(["--build", "ark-server", "--upload", "parity-host:relative/bin"])).toThrow(/absolute POSIX/);
     expect(() => parse(["--build", "ark-server", "--upload", "parity-host:/tmp/bin;rm -rf /"])).toThrow(/not safe/);
     expect(() => parse(["--build", "ark-server", "--upload", "parity-host:/tmp/a b"])).toThrow(/not safe/);
     expect(() => parse(["--build", "ark-server", "--allow-live-host"])).toThrow(/only makes sense/);
+  });
+
+  test("the older --allow-<name>-box spelling still allows the live host, and nothing looser does", () => {
+    const host = "ark";
+    expect(parse(["--build", "ark-server", "--allow-old-name-box", "--upload", `${host}:/srv/ark/bin`]).upload).toEqual({ host, remoteDir: "/srv/ark/bin" });
+    expect(() => parse(["--build", "ark-server", "--allow-box", "--upload", `${host}:/srv/ark/bin`])).toThrow();
   });
 });
 

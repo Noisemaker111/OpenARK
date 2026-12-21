@@ -117,7 +117,7 @@ export interface NativeCheckOptions {
    */
   out: string;
   upload: UploadTarget | null;
-  allowDevBox: boolean;
+  allowLiveHost: boolean;
   dryRun: boolean;
   json: boolean;
   help: boolean;
@@ -186,7 +186,7 @@ export function defaultCrateNames(available: readonly NativeCrate[]): string[] {
 }
 
 /** True for the live game host (by public name, ssh alias or address), which an upload must refuse by default. */
-export function isDevBoxHost(host: string): boolean {
+export function isProtectedUploadHost(host: string): boolean {
   return isLiveGameHost(host);
 }
 
@@ -209,8 +209,8 @@ export function parseUploadTarget(raw: string): UploadTarget {
 }
 
 /** Raises when `target` is the live game host and `--allow-live-host` was not passed. */
-export function assertUploadAllowed(target: UploadTarget, allowDevBox: boolean): void {
-  if (!allowDevBox && isDevBoxHost(target.host)) {
+export function assertUploadAllowed(target: UploadTarget, allowLiveHost: boolean): void {
+  if (!allowLiveHost && isProtectedUploadHost(target.host)) {
     throw new Error(
       `--upload to the live game host "${target.host}" is refused by default; pass --allow-live-host only when you mean it (its ssh aliases, address and ${GAME_HOST_NAMES.join(", ")} are protected)`,
     );
@@ -273,7 +273,7 @@ export function parseNativeCheckArgs(args: string[], available: readonly NativeC
     build: [],
     out: DEFAULT_OUT_PATH,
     upload: null,
-    allowDevBox: false,
+    allowLiveHost: false,
     dryRun: false,
     json: false,
     help: false,
@@ -296,7 +296,8 @@ export function parseNativeCheckArgs(args: string[], available: readonly NativeC
     else if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--json") opts.json = true;
     else if (arg === "--clippy") opts.clippy = true;
-    else if (arg === "--allow-live-host") opts.allowDevBox = true;
+    // the flag's older machine-named spelling (any --allow-<name>-box) stays a hidden alias, so scripts written then still work
+    else if (arg === "--allow-live-host" || /^--allow-[a-z0-9-]+-box$/.test(arg)) opts.allowLiveHost = true;
     else if (arg === "--build-server") buildServerFlag = true;
     else if (arg === "--build" || arg.startsWith("--build=")) {
       const [v, ni] = takeValue("--build", i, arg);
@@ -364,11 +365,11 @@ export function parseNativeCheckArgs(args: string[], available: readonly NativeC
   opts.buildServer = buildTargets.includes("ark-server");
   if (uploadArg !== null) {
     opts.upload = parseUploadTarget(uploadArg);
-    assertUploadAllowed(opts.upload, opts.allowDevBox);
+    assertUploadAllowed(opts.upload, opts.allowLiveHost);
     if (!opts.build.length) {
       throw new Error("--upload needs a staged artifact: pass --build <targets> (or --build-server/--out) too");
     }
-  } else if (opts.allowDevBox) {
+  } else if (opts.allowLiveHost) {
     throw new Error("--allow-live-host only makes sense together with --upload");
   }
   return opts;
