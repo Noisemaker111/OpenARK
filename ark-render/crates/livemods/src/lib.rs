@@ -23,6 +23,7 @@ pub mod pings;
 pub mod plan;
 pub mod post_mount;
 pub mod sdk_dump;
+pub mod shrink_gate;
 pub mod skin_wardrobe;
 pub mod spawns;
 pub mod stacking;
@@ -416,6 +417,7 @@ mod tick {
             crate::map_sync::sync_player(&dir, gm, p);
             crate::map_social::sync_player(&dir, gm, p, &on);
             crate::map_beds::sync_player(gm, p);
+            crate::shrink_gate::sync_player(p);
             for cmd in disabled_cmds {
                 let _ = players::send(p, &cmd);
             }
@@ -531,6 +533,7 @@ mod tick {
         timed!(first, prof, "map_sync", crate::map_sync::tick(&st.dir, gm, &st.sync.capable));
         timed!(first, prof, "map_social", crate::map_social::tick(&st.dir, gm, &st.on, &st.sync.capable, ch));
         timed!(first, prof, "map_beds", crate::map_beds::tick(&st.dir, gm, &st.sync.capable, ch));
+        timed!(first, prof, "shrink_gate", crate::shrink_gate::tick(&st.dir, gm, &st.on, &st.sync.capable));
         timed!(first, prof, "atlas", crate::atlas::tick(&st.dir, ch));
         timed!(first, prof, "census", crate::census::tick(&st.dir, ch));
         timed!(first, prof, "probe", crate::probe::tick(&st.dir, ch));
