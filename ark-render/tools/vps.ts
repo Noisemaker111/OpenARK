@@ -71,6 +71,7 @@ import {
   parseProcStat,
   parseSmapsRollup,
 } from "./vps/bench-testmap.ts";
+import { cmdReloadCheck } from "./vps/reload-check.ts";
 import {
   buildSmokeRemoteCommand,
   buildStatusRemoteScript,
@@ -320,6 +321,9 @@ if (import.meta.main) {
       break;
     case "bench-testmap":
       await cmdBenchTestmap(rest);
+      break;
+    case "reload-check":
+      await cmdReloadCheck(rest);
       break;
     case "profile":
       await cmdProfile(rest);
