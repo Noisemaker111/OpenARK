@@ -1,27 +1,51 @@
 // The test gate's discovery (every test file, every Cargo workspace, OS skips) and result parsing.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expectedLandExit, packageRoot, repoCheckFindings, splitQueryProbe, suiteLine, testBinaries } from "../check.ts";
+import { expectedLandExit, packageRoot, repoCheckFindings, SERIAL_LANE, splitSerial, suiteLine, testBinaries } from "../check.ts";
 import { cargoTestArgs, cargoWorkspaces, runnableDocExamples, tsTestFiles } from "./plan.ts";
 import { bunSuiteCounts, parseBunJunit, parseLibtest, Pool, runSuite, sandboxEnv, slowest } from "./run.ts";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 
-test("each A2S probe runs exactly once and a stale name or ignored test fails",()=>{
-  for (const name of ["rust games/evolved/ark-server lib ark_server","rust ark-render/crates/panel bin ark"]) {
-    const suite={name,cmd:["exe","--report-time"],cwd:repo,timeoutMs:1000};
-    const isolated=splitQueryProbe(suite)!;
-    const testName=isolated.cmd.at(-1)!;
-    expect(suite.cmd.slice(-3)).toEqual(["--exact","--skip",testName]);
-    expect(isolated.cmd).toEqual(["exe","--report-time","--exact",testName]);
-    const summary="test result: ok. 1 passed; 0 failed; 0 ignored";
-    expect(isolated.parse!("test "+testName+" ... ok <0.025s>\n"+summary).fail).toBe(0);
-    expect(isolated.parse!("test other ... ok <0.025s>\n"+summary).fail).toBe(1);
-    expect(isolated.parse!("test result: ok. 0 passed; 0 failed; 1 ignored").fail).toBe(1);
-  }
+describe("serial lane for wall-clock tests", () => {
+  const cmd = ["exe", "--test-threads", "4", "-Z", "unstable-options", "--report-time"];
+  test("a fully timed binary leaves the pool and runs with one thread", () => {
+    const suite = { name: "rust games/evolved/ark-server test full_parity_20_clients", cmd: [...cmd], cwd: repo, timeoutMs: 1000 };
+    const lane = splitSerial(suite)!;
+    expect(lane.whole).toBe(true);
+    expect(lane.serial.cmd).toEqual(["exe", "--test-threads", "1", "-Z", "unstable-options", "--report-time"]);
+  });
+  test("named timed tests run once each: the pooled run skips them, the lane runs only them", () => {
+    const suite = { name: "rust games/evolved/ark-server lib ark_server", cmd: [...cmd], cwd: repo, timeoutMs: 1000 };
+    const lane = splitSerial(suite)!;
+    const named = SERIAL_LANE.find((e) => e.suite === suite.name)!.tests!;
+    expect(lane.whole).toBe(false);
+    expect(suite.cmd.slice(cmd.length)).toEqual(["--exact", ...named.flatMap((t) => ["--skip", t])]);
+    expect(lane.serial.cmd).toEqual(["exe", "--test-threads", "1", "-Z", "unstable-options", "--report-time", "--exact", ...named]);
+    const ok = named.map((t) => `test ${t} ... ok <0.5s>`).join("\n") + `\ntest result: ok. ${named.length} passed; 0 failed; 0 ignored`;
+    expect(lane.serial.parse!(ok).fail).toBe(0);
+    // A renamed test (filtered to nothing) or an ignored one fails the gate; no retry exists to hide it.
+    expect(lane.serial.parse!(`test ${named[0]} ... ok <0.5s>\ntest result: ok. 1 passed; 0 failed; 0 ignored`).fail).toBe(1);
+    expect(lane.serial.parse!(`test result: ok. 0 passed; 0 failed; ${named.length} ignored`).fail).toBe(1);
+  });
+  test("other suites stay in the pool", () => {
+    expect(splitSerial({ name: "rust helpers/game-toolkit lib game_toolkit", cmd: [...cmd], cwd: repo, timeoutMs: 1000 })).toBeUndefined();
+  });
+  test("every lane entry names a real test target and real test functions", () => {
+    for (const e of SERIAL_LANE) {
+      const [, dir, kind, name] = /^rust (\S+) (\S+) (\S+)$/.exec(e.suite)!;
+      const src = kind === "test" ? path.join(repo, dir!, "tests", `${name}.rs`) : kind === "lib" ? path.join(repo, dir!, "src") : path.join(repo, dir!, "src");
+      expect(existsSync(src)).toBe(true);
+      for (const t of e.tests ?? []) {
+        const fn = t.split("::").at(-1)!;
+        const hit = Bun.spawnSync(["git", "grep", "-q", `fn ${fn}(`, "--", dir!], { cwd: repo });
+        expect(`${fn}: ${hit.exitCode}`).toBe(`${fn}: 0`);
+      }
+    }
+  });
 });
 
 test("suite lines identify failures immediately and in the short ready tail", () => {
