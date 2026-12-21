@@ -151,7 +151,7 @@ pub fn install() {
     if ATTEMPTED.swap(true, Ordering::AcqRel) {
         return;
     }
-    if !crate::in_shootergame() || crate::headless::requested() || crate::bench::is_bench_mode() {
+    if !crate::in_shootergame() || crate::bench::skips_player_hooks() {
         return;
     }
     if calls().is_none() {

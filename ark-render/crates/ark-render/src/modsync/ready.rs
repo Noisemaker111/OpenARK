@@ -284,12 +284,11 @@ unsafe extern "system" fn load_game_media_hook(this: *mut c_void) {
 
 /// Hooks `FSteamWorkshop::UpdateItemInstall`, `FSteamWorkshop::GetStatus`, and
 /// `UShooterGameInstance::LoadGameMedia`. No-op outside the client, in bench or
-/// headless runs, and with `-nomodready`.
+/// headless runs without `-arkplayerhooks`, and with `-nomodready`.
 pub fn install() {
     if !crate::in_shootergame()
         || !hooks_enabled(crate::has_switch("-nomodready"))
-        || crate::headless::requested()
-        || crate::bench::is_bench_mode()
+        || crate::bench::skips_player_hooks()
     {
         return;
     }

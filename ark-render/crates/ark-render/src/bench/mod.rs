@@ -467,6 +467,23 @@ pub fn is_bench_mode() -> bool {
     crate::has_switch("-arkbench") || crate::has_switch("-arkbenchwatch")
 }
 
+/// A headless or bench client with this switch (the Wine client on the test host, which in-game
+/// probes drive: `vps client <script> --extra "-arkplayerhooks"`) installs every player-facing
+/// hook a player's client installs: chat, the mod panel's download text, the join mod check and
+/// mod-ready hooks, the wheel. Without it a perf bench keeps skipping them.
+pub const PLAYER_HOOKS_SWITCH: &str = "-arkplayerhooks";
+
+/// Pure gate: a run that measures the client (headless or bench) skips the player hooks unless
+/// it asked for them.
+pub fn skips_player_hooks_in(headless: bool, bench: bool, player_hooks: bool) -> bool {
+    (headless || bench) && !player_hooks
+}
+
+/// Whether this process skips the player-facing hooks (`PLAYER_HOOKS_SWITCH`).
+pub fn skips_player_hooks() -> bool {
+    skips_player_hooks_in(crate::headless::requested(), is_bench_mode(), crate::has_switch(PLAYER_HOOKS_SWITCH))
+}
+
 pub fn requested() -> bool {
     is_bench_mode() || has_startup_join_request()
 }
@@ -1473,6 +1490,36 @@ fn step(e: &Engine, r: &mut Run) {
 
 #[cfg(test)]
 mod tests {
+    /// Perf benches keep skipping the player hooks; `-arkplayerhooks` puts them back in a
+    /// headless or bench client, and a player's own client always has them.
+    #[test]
+    fn player_hooks_skip_only_in_a_measuring_run_without_the_switch() {
+        use super::skips_player_hooks_in as skips;
+        assert!(!skips(false, false, false), "a player's client installs them");
+        assert!(skips(true, false, false) && skips(false, true, false) && skips(true, true, false), "headless or bench skips by default");
+        assert!(!skips(true, true, true) && !skips(true, false, true) && !skips(false, true, true), "-arkplayerhooks installs them");
+        assert!(!skips(false, false, true));
+    }
+
+    /// The five player-facing hook sites go through the one gate, not their own headless/bench test.
+    #[test]
+    fn every_player_hook_site_uses_the_gate() {
+        let sites = [
+            ("chat/hooks.rs", include_str!("../chat/hooks.rs")),
+            ("join/native_hide.rs", include_str!("../join/native_hide.rs")),
+            ("modsync/modinfo.rs", include_str!("../modsync/modinfo.rs")),
+            ("modsync/ready.rs", include_str!("../modsync/ready.rs")),
+            ("wheel/mod.rs", include_str!("../wheel/mod.rs")),
+        ];
+        for (name, src) in sites {
+            let src = src.replace("\r\n", "\n"); // a Windows checkout may hold CRLF
+            let install = &src[src.find("pub fn install()").unwrap_or_else(|| panic!("{name}: no install()"))..];
+            let head = &install[..install.find("\n}\n").unwrap_or(install.len())];
+            assert!(head.contains("crate::bench::skips_player_hooks()"), "{name}: install() must skip through crate::bench::skips_player_hooks()");
+            assert!(!head.contains("is_bench_mode()") && !head.contains("headless::requested()"), "{name}: install() has its own headless/bench skip");
+        }
+    }
+
     #[test]
     fn split_join_password_extracts_pw_and_preserves_other_options() {
         assert_eq!(

@@ -335,7 +335,7 @@ pub fn take_ping_order() -> bool {
 /// Resolves the game calls (payload activation). The opt is read on every use, so turning it on
 /// later needs no swap.
 pub fn install() {
-    if !crate::in_shootergame() || crate::headless::requested() || crate::bench::is_bench_mode() {
+    if !crate::in_shootergame() || crate::bench::skips_player_hooks() {
         return;
     }
     let ok = game::resolve();

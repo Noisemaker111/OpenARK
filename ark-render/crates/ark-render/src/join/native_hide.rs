@@ -59,8 +59,7 @@ pub fn install() {
     if !crate::in_shootergame()
         || crate::has_switch("-nomodpanel")
         || crate::has_switch("-noarkjoinoverlay")
-        || crate::headless::requested()
-        || crate::bench::is_bench_mode()
+        || crate::bench::skips_player_hooks()
     {
         return;
     }
