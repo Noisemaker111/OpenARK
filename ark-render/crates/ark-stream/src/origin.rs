@@ -1722,3 +1722,5 @@ pub use client::OriginClient;
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, windows))]
+mod swap_timing;
