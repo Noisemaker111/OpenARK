@@ -1,0 +1,10 @@
+# In-game proof: middle-click ping. The real client (this tree's payload) spawns, waits until the
+# server's livemods channel speaks, pings, and the HUD must draw the relayed ping ("pings: drew").
+spawn
+wait-pawn
+wait-event livemods_mounted livemods_failed
+look -10 0
+ping
+wait 12
+where
+quit

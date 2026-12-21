@@ -1,0 +1,254 @@
+#!/usr/bin/env bun
+// The in-game proof `openark train` requires (Jon, Dec 21 19:35Z: "we should be able to find a way to be able to try
+// everything a hundred percent without anyone needing a launcher, even a server being up"). Every player-facing file in
+// a release is proven by the probes in probes.json whose `covers` path matches it most specifically; each probe runs the
+// real ARK client or server code on the test host (never Jon's game, never a live map) and records an assertion plus a
+// capture (a screenshot or a state dump). `train` refuses a sha until every probe its release needs passed at that tree.
+//
+//   openark ingame verify [<rev>]          exit 0 when <rev> (default origin/main) carries the proof its release needs
+//   openark ingame plan [<rev>]            which probes the release needs, and why (the commits and files per probe)
+//   openark ingame run [<rev>] [--probe <id>[,<id>]]   run the needed probes (or the named ones) on the test host and record them
+//   openark ingame show [<rev>]            the recorded probes for <rev>'s tree: assertions and capture paths
+//   openark ingame host                    the test host the probes run on, and why it is not the live game host
+//
+// A proof is keyed by the player-facing tree (every lane path plus this folder's probes and scripts), not the commit, so a
+// tools-only landing after a run keeps it. Records live in the canonical checkout's target/ingame/<key>/ (proof.json and
+// one folder of captures per probe). The test host comes from ~/.openark/hosts.json `ingame` (else `offbox`), so moving the
+// harness to the next box is a config change; the live game host is refused by name and by address.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { type Lane, LANES, lanePaths, under } from "../ship-inputs.ts";
+
+export const PROBES_FILE = "tools/ingame/probes.json";
+/** Inputs of the proof besides the lanes: changing a probe or a script needs a new run. */
+export const PROOF_INPUTS = ["tools/ingame/probes.json", "tools/ingame/scripts"];
+
+export interface Expect {
+  what: string;
+  re: string;
+}
+export interface Probe {
+  id: string;
+  what: string;
+  covers: string[];
+  /** openark argv run from a checkout at the proven sha with ARK_SSH_HOST=<test host>; empty: no runner yet. */
+  run: string[];
+  expect: Expect[];
+  timeoutMin?: number;
+  /** Extra env for the run (e.g. the Wine client's phase budgets, WINCLIENT_BOOT_BUDGET_S). */
+  env?: Record<string, string>;
+}
+export interface Assertion {
+  what: string;
+  ok: boolean;
+  /** The output line that matched, as evidence. */
+  saw?: string;
+}
+export interface ProbeResult {
+  id: string;
+  ok: boolean;
+  at: string;
+  host: string;
+  ms: number;
+  assertions: Assertion[];
+  /** Capture files relative to the record folder (target/ingame/<key>/). */
+  captures: string[];
+  why?: string;
+}
+export interface ProofRecord {
+  version: 1;
+  key: string;
+  /** The sha the probes ran at (any sha with the same key carries the proof). */
+  sha: string;
+  probes: ProbeResult[];
+}
+
+export function loadProbes(text: string): Probe[] {
+  const m = JSON.parse(text) as { probes: Probe[] };
+  const ids = new Set<string>();
+  for (const p of m.probes) {
+    if (ids.has(p.id)) throw new Error(`probes.json: duplicate probe id ${p.id}`);
+    ids.add(p.id);
+    if (!p.covers.length) throw new Error(`probes.json: ${p.id} covers nothing`);
+    if (p.run.length && !p.expect.length) throw new Error(`probes.json: ${p.id} runs with no assertion`);
+  }
+  return m.probes;
+}
+
+/** The probes that prove `file`: the ones whose covers path matching it is the longest. Empty: no probe covers it. */
+export function probesFor(file: string, probes: Probe[]): string[] {
+  let best = -1;
+  let ids: string[] = [];
+  for (const p of probes) {
+    for (const c of p.covers) {
+      if (!under(file, c)) continue;
+      if (c.length > best) {
+        best = c.length;
+        ids = [p.id];
+      } else if (c.length === best && !ids.includes(p.id)) ids.push(p.id);
+    }
+  }
+  return ids;
+}
+
+export interface ReleaseCommit {
+  sha: string;
+  subject: string;
+  files: string[];
+  lanes: Lane[];
+}
+
+export interface Need {
+  /** probe id -> the release commits and files it proves. */
+  probes: Map<string, { sha: string; subject: string; file: string }[]>;
+  /** Player-facing files no probe covers. */
+  uncovered: { sha: string; subject: string; file: string }[];
+}
+
+/** What a release of `commits` needs proven: each shipped player-facing file maps to its most specific probes. */
+export function need(commits: ReleaseCommit[], paths: Record<Lane, string[]>, probes: Probe[], lanes: Lane[] = LANES): Need {
+  const out: Need = { probes: new Map(), uncovered: [] };
+  for (const c of commits) {
+    for (const file of c.files) {
+      if (!lanes.some((l) => c.lanes.includes(l) && paths[l].some((p) => under(file, p)))) continue;
+      const ids = probesFor(file, probes);
+      if (!ids.length) out.uncovered.push({ sha: c.sha, subject: c.subject, file });
+      for (const id of ids) {
+        if (!out.probes.has(id)) out.probes.set(id, []);
+        out.probes.get(id)!.push({ sha: c.sha, subject: c.subject, file });
+      }
+    }
+  }
+  return out;
+}
+
+export interface Verdict {
+  ok: boolean;
+  /** One line per refusal reason (empty when ok). */
+  refusals: string[];
+  /** One line per needed probe: id, passed or not, what proves it. */
+  lines: string[];
+}
+
+/** Whether `record` proves the release `n` needs. `exists` checks a capture path relative to the record folder. */
+export function verdict(n: Need, probes: Probe[], record: ProofRecord | null, key: string, liveHosts: string[], exists: (rel: string) => boolean): Verdict {
+  const refusals: string[] = [];
+  const lines: string[] = [];
+  for (const u of n.uncovered.slice(0, 20)) refusals.push(`no probe covers ${u.file} (${u.sha.slice(0, 10)} ${u.subject.slice(0, 70)})`);
+  if (n.uncovered.length > 20) refusals.push(`... and ${n.uncovered.length - 20} more uncovered file(s)`);
+  if (!n.probes.size && !n.uncovered.length) return { ok: true, refusals, lines: ["nothing player-facing to prove"] };
+  if (!record) refusals.push(`no in-game proof for this tree (key ${key.slice(0, 12)}): run \`openark ingame run\` on the test host`);
+  for (const [id, files] of n.probes) {
+    const probe = probes.find((p) => p.id === id)!;
+    const commits = new Set(files.map((f) => f.sha)).size;
+    const r = record?.probes.find((p) => p.id === id);
+    let state: string;
+    if (!probe.run.length) state = "NO RUNNER (this probe cannot run yet)";
+    else if (!r) state = "not run";
+    else if (liveHosts.includes(r.host)) state = `REFUSED: ran on the live game host ${r.host}`;
+    else if (!r.ok) state = `FAILED${r.why ? `: ${r.why}` : ""}`;
+    else if (!r.assertions.length || r.assertions.some((a) => !a.ok)) state = "FAILED: an assertion did not hold";
+    else if (!r.captures.length || r.captures.some((c) => !exists(c))) state = "FAILED: a capture is missing";
+    else state = "passed";
+    lines.push(`  ${state === "passed" ? "ok  " : "MISS"} ${id.padEnd(16)} ${state}; proves ${commits} commit(s), ${files.length} file(s)${r?.at ? `; ran ${r.at} on ${r.host}` : ""}`);
+    if (state !== "passed") refusals.push(`probe ${id}: ${state} (${probe.what})`);
+  }
+  return { ok: refusals.length === 0, refusals, lines };
+}
+
+export function formatVerdict(sha: string, v: Verdict): string {
+  const head = v.ok ? `in-game proof: ok for ${sha.slice(0, 10)}` : `in-game proof: REFUSED for ${sha.slice(0, 10)}`;
+  return [head, ...v.lines, ...v.refusals.map((r) => `  refused: ${r}`)].join("\n");
+}
+
+// ---------- git, records, hosts ----------
+
+const callerRoot = resolve(import.meta.dir, "../..");
+
+function gitIn(cwd: string, args: string[], ok = false): string {
+  const p = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 1 << 28 });
+  if (p.status !== 0) {
+    if (ok) return "";
+    throw new Error(`git ${args.join(" ")} failed (${p.status}): ${String(p.stderr).trim()}`);
+  }
+  return String(p.stdout).trim();
+}
+
+/** The primary checkout (holds target/ingame and target/train.jsonl for every worktree). */
+export function mainRoot(cwd = callerRoot): string {
+  const common = gitIn(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"], true);
+  if (common && basename(common) === ".git") return dirname(common);
+  return cwd;
+}
+
+/** The proof key of `sha`: sha256 over the tree entries of every lane path and the proof's own inputs. */
+export function proofKey(sha: string, cwd = callerRoot): string {
+  const paths = lanePaths(cwd);
+  const all = [...new Set([...LANES.flatMap((l) => paths[l]), ...PROOF_INPUTS])].sort();
+  return createHash("sha256").update(gitIn(cwd, ["ls-tree", "-r", sha, "--", ...all])).digest("hex");
+}
+
+export const recordDir = (key: string, root = mainRoot()) => join(root, "target", "ingame", key);
+
+export function readRecord(key: string, root = mainRoot()): ProofRecord | null {
+  const f = join(recordDir(key, root), "proof.json");
+  if (!existsSync(f)) return null;
+  try {
+    const r = JSON.parse(readFileSync(f, "utf8")) as ProofRecord;
+    return r.version === 1 && r.key === key ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Merges `result` into the key's record (a probe run again replaces its older result). */
+export function writeResult(key: string, sha: string, result: ProbeResult, root = mainRoot()): ProofRecord {
+  const dir = recordDir(key, root);
+  mkdirSync(dir, { recursive: true });
+  const r = readRecord(key, root) ?? { version: 1 as const, key, sha, probes: [] };
+  r.sha = sha;
+  r.probes = [...r.probes.filter((p) => p.id !== result.id), result];
+  writeFileSync(join(dir, "proof.json"), JSON.stringify(r, null, 2) + "\n");
+  return r;
+}
+
+/** `ssh -G <alias>`'s resolved hostname, or the alias when ssh cannot say. */
+export function resolveHost(alias: string): string {
+  const p = spawnSync("ssh", ["-G", alias], { encoding: "utf8" });
+  return String(p.stdout).match(/^hostname (\S+)/m)?.[1] ?? alias;
+}
+
+/** The live game host: the alias every vps verb defaults to, by name and by address. */
+export function liveHosts(): string[] {
+  const names = ["ark", "vps"];
+  return [...new Set([...names, ...names.map(resolveHost)])];
+}
+
+/** The test host: `ingame` in ~/.openark/hosts.json, else `offbox` there, else ARK_INGAME_HOST. */
+export function testHost(env = process.env, file = join(homedir(), ".openark", "hosts.json")): string {
+  if (env.ARK_INGAME_HOST?.trim()) return env.ARK_INGAME_HOST.trim();
+  try {
+    const h = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    for (const k of ["ingame", "offbox"]) if (typeof h[k] === "string" && (h[k] as string).trim()) return (h[k] as string).trim();
+  } catch {}
+  throw new Error(`no in-game test host: set "ingame" (or "offbox") in ${file}`);
+}
+
+/** The test host, refused when it is (or resolves to) the live game host. */
+export function safeTestHost(): string {
+  const host = testHost();
+  const live = liveHosts();
+  if (live.includes(host) || live.includes(resolveHost(host))) throw new Error(`refusing in-game test host ${host}: it is the live game host (${resolveHost(host)})`);
+  return host;
+}
+
+export const fileExists = (dir: string) => (rel: string) => {
+  try {
+    return statSync(join(dir, rel)).size > 0;
+  } catch {
+    return false;
+  }
+};

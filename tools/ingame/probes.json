@@ -1,0 +1,235 @@
+{
+  "about": "In-game proof probes (tools/ingame/proof.ts). A player-facing file is proven by the probes whose `covers` path matches it most specifically; `openark train` refuses a sha until each of those passed on the test host at that tree, with an assertion and a capture. `run` is an openark command line run from a checkout at the proven sha with ARK_SSH_HOST set to the test host; `{testmap}` is this probe's isolated testmap. `expect` regexes must each match the run's output or its copied captures.",
+  "probes": [
+    {
+      "id": "client-join",
+      "what": "the real ARK client (Wine, null renderer) runs this tree's signed payload, joins a test server, spawns a survivor and stays in the world",
+      "covers": [
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "ark-render/crates/ark-render",
+        "ark-render/crates/ark-loader",
+        "ark-render/crates/ark-loader-abi",
+        "ark-render/crates/ark-stream",
+        "ark-render/crates/ark-ui",
+        "ark-render/crates/arkrcon",
+        "ark-render/crates/dxbc",
+        "ark-render/crates/ui-raster",
+        "helpers",
+        "games/evolved",
+        "rust-toolchain"
+      ],
+      "run": [
+        "vps",
+        "client",
+        "tools/ingame/scripts/client-join.txt",
+        "--map",
+        "TheIsland"
+      ],
+      "expect": [
+        {
+          "what": "this tree's payload (signed v999.0.0) was staged into the client",
+          "re": "payload: .*this checkout's build"
+        },
+        {
+          "what": "the client reached the world with a pawn",
+          "re": "in_world"
+        }
+      ],
+      "timeoutMin": 60,
+      "env": {
+        "WINCLIENT_BOOT_BUDGET_S": "1200",
+        "WINCLIENT_MENU_BUDGET_S": "600",
+        "WINCLIENT_JOIN_BUDGET_S": "300",
+        "WINCLIENT_LOAD_BUDGET_S": "1200",
+        "WINCLIENT_SILENCE_BUDGET_S": "600"
+      }
+    },
+    {
+      "id": "client-ping",
+      "what": "middle-click ping: the real client sends a ping, the test server relays it and the client's HUD draws it",
+      "covers": [
+        "ark-render/crates/ark-render/src/pings.rs",
+        "ark-render/crates/ark-render/src/pings"
+      ],
+      "run": [
+        "vps",
+        "client",
+        "tools/ingame/scripts/client-ping.txt",
+        "--map",
+        "TheIsland"
+      ],
+      "env": {
+        "WINCLIENT_BOOT_BUDGET_S": "1200",
+        "WINCLIENT_MENU_BUDGET_S": "600",
+        "WINCLIENT_JOIN_BUDGET_S": "300",
+        "WINCLIENT_LOAD_BUDGET_S": "1200",
+        "WINCLIENT_SILENCE_BUDGET_S": "600"
+      },
+      "expect": [
+        {
+          "what": "the client's HUD drew the relayed ping",
+          "re": "pings: drew '"
+        }
+      ],
+      "timeoutMin": 60
+    },
+    {
+      "id": "server-livemods",
+      "what": "this tree's liblivemods.so builds on the test host and `ark stage` loads it into an isolated TheIsland test server and soaks it",
+      "covers": [
+        "ark-render/crates/livemods",
+        "ark-render/crates/arkhook",
+        "ark-render/crates/ark-net-fast",
+        "games/evolved/ark-server-abi",
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "rust-toolchain"
+      ],
+      "run": [
+        "vps",
+        "prove",
+        "livemods",
+        "--map",
+        "TheIsland",
+        "--testmap",
+        "{testmap}"
+      ],
+      "expect": [
+        {
+          "what": "the test server staged and soaked this build's livemods",
+          "re": "\\[prove\\] remote timing: .*stage=\\d+ms"
+        }
+      ],
+      "timeoutMin": 45
+    },
+    {
+      "id": "server-arkfix",
+      "what": "this tree's libarkfix.so builds on the test host and `ark stage` loads it into an isolated TheIsland test server and soaks it",
+      "covers": [
+        "ark-render/crates/arkfix",
+        "ark-render/crates/arkhook",
+        "ark-render/crates/ark-net-fast",
+        "games/evolved/ark-server-abi",
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "rust-toolchain"
+      ],
+      "run": [
+        "vps",
+        "prove",
+        "arkfix",
+        "--map",
+        "TheIsland",
+        "--testmap",
+        "{testmap}"
+      ],
+      "expect": [
+        {
+          "what": "the test server staged and soaked this build's arkfix",
+          "re": "\\[prove\\] remote timing: .*stage=\\d+ms"
+        }
+      ],
+      "timeoutMin": 45
+    },
+    {
+      "id": "phone-server",
+      "what": "the tame phone's summon rules hold on the real server code (no tracker, unpowered, out of range, cooldown, not yours, Tek range)",
+      "covers": [
+        "ark-render/crates/livemods/src/map_social"
+      ],
+      "run": [
+        "ingame",
+        "sim",
+        "tame-phone",
+        "--testmap",
+        "{testmap}"
+      ],
+      "expect": [
+        {
+          "what": "the testmap chained this tree's liblivemods.so",
+          "re": "chain: modharness: chained livemods from .*liblivemods\\.real\\.so"
+        },
+        {
+          "what": "the tame phone's summon rules hold on the real server code (no tracker, unpowered, out of range, cooldown, not yours, Tek range)",
+          "re": "ingame sim tame-phone: passed"
+        }
+      ],
+      "timeoutMin": 45
+    },
+    {
+      "id": "shrink-gate",
+      "what": "a tame and a survivor through a Shrink Gate come out at 1/10 scale and stay shrunk",
+      "covers": [
+        "ark-render/crates/livemods/src/shrink_gate.rs"
+      ],
+      "run": [
+        "ingame",
+        "sim",
+        "shrink-gate",
+        "--testmap",
+        "{testmap}"
+      ],
+      "expect": [
+        {
+          "what": "the testmap chained this tree's liblivemods.so",
+          "re": "chain: modharness: chained livemods from .*liblivemods\\.real\\.so"
+        },
+        {
+          "what": "a tame and a survivor through a Shrink Gate come out at 1/10 scale and stay shrunk",
+          "re": "ingame sim shrink-gate: passed"
+        }
+      ],
+      "timeoutMin": 45
+    },
+    {
+      "id": "crafting",
+      "what": "crafting uses an open box's, dino's or station's resources, never more than the recipe",
+      "covers": [
+        "ark-render/crates/livemods/src/crafting"
+      ],
+      "run": [
+        "ingame",
+        "sim",
+        "craft-two-way",
+        "--testmap",
+        "{testmap}"
+      ],
+      "expect": [
+        {
+          "what": "the testmap chained this tree's liblivemods.so",
+          "re": "chain: modharness: chained livemods from .*liblivemods\\.real\\.so"
+        },
+        {
+          "what": "crafting uses an open box's, dino's or station's resources, never more than the recipe",
+          "re": "ingame sim craft-two-way: passed"
+        }
+      ],
+      "timeoutMin": 45
+    },
+    {
+      "id": "panel",
+      "what": "this tree's ark panel binary installs on the test host and answers its status API",
+      "covers": [
+        "ark-render/crates/panel",
+        "ark-render/crates/arkswarm",
+        "ark-render/Cargo.toml",
+        "ark-render/Cargo.lock",
+        "rust-toolchain"
+      ],
+      "run": [],
+      "expect": []
+    },
+    {
+      "id": "installer-join",
+      "what": "OpenARK.exe on a plain Steam ARK install (no OpenARK patch) installs the patch and joins with the full game, never the Tiny download",
+      "covers": [
+        "installer",
+        "site",
+        ".github/workflows/release.yml"
+      ],
+      "run": [],
+      "expect": []
+    }
+  ]
+}

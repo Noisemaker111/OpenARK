@@ -18,6 +18,7 @@ import { pidAlive, readLock, releaseLock, takeLock } from "./lock.ts";
 import { httpClient } from "./server-mcp.ts";
 import { type Lane, LANES, lanePaths, under } from "./ship-inputs.ts";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
+import { fileExists, formatVerdict, liveHosts, loadProbes, need, PROBES_FILE, proofKey, readRecord, recordDir, type Verdict, verdict } from "./ingame/proof.ts";
 
 // ---------- ledger and what waits (pure) ----------
 
@@ -31,7 +32,7 @@ export type Step = Lane | "health" | "client-feed";
 export type TrainLine =
   | { run: string; at: string; event: "step"; step: Step; sha: string; ok: boolean; ms: number; why?: string }
   | { run: string; at: string; event: "ship"; sha: string; lanes: Lane[]; ok: boolean; why: string; ms?: number }
-  | { run: string; at: string; event: "skip"; sha: string; kind: "nothing" | "busy" | "main"; why: string };
+  | { run: string; at: string; event: "skip"; sha: string; kind: "nothing" | "busy" | "main" | "unproven"; why: string };
 
 export function readLedger(file: string): TrainLine[] {
   if (!existsSync(file)) return [];
@@ -271,7 +272,7 @@ function ensureTrainWorktree(sha: string, say: (s: string) => void): string {
 }
 
 /** What waits to ship from `sha`, read from git and the ledger. */
-function waiting(sha: string, lines: TrainLine[]): Waiting {
+export function waiting(sha: string, lines: TrainLine[] = readLedger(ledgerFile)): Waiting {
   const tag = git(["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", sha], true);
   const fallback = tag || git(["rev-list", "--max-parents=0", sha]).split("\n")[0]!;
   const bases = {} as Record<Lane, string>;
@@ -510,6 +511,22 @@ echo "REHEARSE_TM_BOOTED $TM"`;
   if (hit) say(`rehearsal testmap ${hit[1] === "READY" ? "already ready" : "booted"}: ${hit[2]}`);
 }
 
+// ---------- the in-game proof (tools/ingame) ----------
+
+/**
+ * Whether `sha` carries the in-game proof its release of `lanes` needs: the probes are the release's own
+ * (`<sha>:tools/ingame/probes.json`), the record is the canonical checkout's target/ingame/<key>/. A sha with no
+ * probes file has no way to be proven, so it is refused too.
+ */
+export function ingameVerdict(sha: string, w: Waiting, lanes: Lane[]): Verdict {
+  const text = git(["show", `${sha}:${PROBES_FILE}`], true);
+  if (!text) return { ok: false, refusals: [`${sha.slice(0, 10)} has no ${PROBES_FILE}: nothing can prove its release in game`], lines: [] };
+  const probes = loadProbes(text);
+  const key = proofKey(sha, callerRoot);
+  const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(callerRoot), probes, lanes);
+  return verdict(n, probes, readRecord(key, mainRoot), key, liveHosts(), fileExists(recordDir(key, mainRoot)));
+}
+
 // ---------- subcommands ----------
 
 async function status(): Promise<number> {
@@ -521,6 +538,7 @@ async function status(): Promise<number> {
   console.log(formatWaiting(w));
   const last = [...lines].reverse().find((l) => l.event === "ship");
   console.log(`last train: ${last && last.event === "ship" ? `${last.at} ${last.ok ? "shipped" : "FAILED"} ${last.lanes.join(", ")} at ${last.sha.slice(0, 10)}${last.ok ? "" : ` (${last.why})`}` : "none yet"}`);
+  if (w.lanes.length) console.log(formatVerdict(sha, ingameVerdict(sha, w, w.lanes)));
   console.log(w.lanes.length ? `ship: Jon's word, then openark train (${plan(w.lanes).map((s) => s.split(":")[0]).join(" | ")})` : "nothing player-facing to ship");
   return 0;
 }
@@ -588,6 +606,19 @@ async function train(args: string[]): Promise<number> {
     ledger({ run, at: new Date().toISOString(), event: "skip", sha, kind: "nothing", why });
     say(`nothing shipped: ${why}`);
     return 0;
+  }
+  // The in-game proof replaces Jon trying the release in his game: no proof, no release (a rehearsal reaches no player).
+  if (!rehearse) {
+    const v = ingameVerdict(sha, w, lanes);
+    console.log(formatVerdict(sha, v));
+    log(formatVerdict(sha, v) + "\n");
+    if (!v.ok) {
+      const why = `no in-game proof: ${v.refusals.length} refusal(s), first: ${v.refusals[0]}`;
+      ledger({ run, at: new Date().toISOString(), event: "skip", sha, kind: "unproven", why: why.slice(0, 400) });
+      say(`${dryRun ? "would refuse" : "refused"}: ${sha.slice(0, 10)} ${why}`);
+      say("prove it first: openark ingame plan, then openark ingame run (the test host, never Jon's game or a live map)");
+      return 1;
+    }
   }
   const why = rehearse
     ? `rehearsal against testmap:${testmap} + draft GitHub releases`
