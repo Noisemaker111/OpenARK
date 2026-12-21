@@ -370,11 +370,11 @@ export async function cmdStage(args: string[]) {
 }
 
 export async function cmdClient(args: string[]) {
-  const valued = ["--testmap", "--map", "--extra", "--payload", "--tiny-mods", "--live-add"];
+  const valued = ["--testmap", "--map", "--extra", "--payload", "--tiny-mods", "--live-add", "--repeat"];
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   const scriptArg = args.find((a, i) => !a.startsWith("--") && !valued.includes(args[i - 1]));
   if (!scriptArg) {
-    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>] [--tiny-mods <ids>] [--live-add <ids>]");
+    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>] [--tiny-mods <ids>] [--live-add <ids>] [--repeat <n>]");
     process.exit(1);
   }
   const scriptPath = existsSync(scriptArg) ? resolve(scriptArg) : join(REPO, "tools", "bench", `${scriptArg}.txt`);
@@ -442,8 +442,24 @@ export async function cmdClient(args: string[]) {
   // waits on livemods_mounted (a mod added while a player is on).
   const liveAdd = opt("--live-add");
   if (liveAdd) payloadEnv += `WINCLIENT_LIVE_ADD=${shQuote(liveAdd)} `;
-  const run = await sshRun(payloadEnv + ["bun", WINCLIENT_TS, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
+  const runCmd = payloadEnv + ["bun", WINCLIENT_TS, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" ");
+  // --repeat <n>: n runs back to back on the same held testmap, then one line per run (did it
+  // pass, seconds to the join and into the world) so a flaky step shows as a count, not a hunch.
+  const repeat = Math.max(1, Number(opt("--repeat") ?? 1) || 1);
+  const runs: ClientRun[] = [];
+  let run = { status: 0 as number | null };
+  for (let i = 1; i <= repeat; i++) {
+    if (repeat > 1) console.log(`[client] run ${i}/${repeat}`);
+    let out = "";
+    const t0 = Date.now();
+    run = await sshRun(runCmd, { onOutput: (b) => (out += b.toString("utf8")) });
+    runs.push(clientRun(out, run.status ?? 1, (Date.now() - t0) / 1000));
+  }
   await held?.release();
+  if (repeat > 1) {
+    console.log(clientRunsTable(runs));
+    run = { status: runs.every((r) => r.ok) ? 0 : 1 };
+  }
 
   const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");
   const local = join(TARGET_DIR, "bench", `${stamp}-${name}`, "offpc");
@@ -454,6 +470,32 @@ export async function cmdClient(args: string[]) {
     console.log(`[client] results copied to ${relative(REPO, local)}`);
   }
   process.exit(run.status ?? 1);
+}
+
+export interface ClientRun {
+  ok: boolean;
+  wallS: number;
+  /** Seconds after launch the watchdog saw the join sent, and the player in the world. */
+  joinS: number | null;
+  worldS: number | null;
+  verdict: string;
+}
+
+/** One `winclient.ts run`'s outcome, read from its streamed watchdog lines. */
+export function clientRun(out: string, status: number, wallS: number): ClientRun {
+  const at = (phase: string) => {
+    const m = out.match(new RegExp(`\\[\\s*(\\d+)s\\] \\[${phase}\\]`));
+    return m ? Number(m[1]) : null;
+  };
+  const failed = out.match(/^FAILED: (.*)$/m)?.[1];
+  return { ok: status === 0, wallS: Math.round(wallS), joinS: at("join_sent"), worldS: at("in_world"), verdict: status === 0 ? "ok" : (failed ?? `exit ${status}`) };
+}
+
+export function clientRunsTable(runs: ClientRun[]): string {
+  const s = (v: number | null) => (v == null ? "-" : `${v}`);
+  const lines = runs.map((r, i) => `  ${String(i + 1).padStart(2)}  ${r.ok ? "ok  " : "FAIL"}  join sent ${s(r.joinS).padStart(3)} s  in world ${s(r.worldS).padStart(3)} s  wall ${String(r.wallS).padStart(3)} s  ${r.verdict}`);
+  const ok = runs.filter((r) => r.ok).length;
+  return [`[client] ${ok}/${runs.length} runs passed`, ...lines].join("\n");
 }
 
 export async function cmdClientSync() {
