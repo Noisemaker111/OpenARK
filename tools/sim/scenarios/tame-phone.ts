@@ -19,7 +19,7 @@
 // Setup: `ark testmap up <name> --livemods <libmodharness.so>` with this checkout's liblivemods.so as
 // /srv/ark/testmaps/<name>/liblivemods.real.so (tools/sim/scenarios/live-mod-add.ts).
 import { sshExec } from "../../../ark-render/tools/lib/ssh.ts";
-import type { ObjRef, SimClient, SimScenarioContext, SimScenarioResult, Vec3 } from "../rpc.ts";
+import type { SimClient, SimScenarioContext, SimScenarioResult, Vec3 } from "../rpc.ts";
 
 const PC_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.PlayerControllerBlueprint_C";
 const PAWN = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male.PlayerPawnTest_Male_C";
@@ -111,11 +111,11 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
   const { near, far } = await ctx.step("tame_near_40m_and_far_250m_raptors", async () => ({ near: await tame(NEAR_AT), far: await tame(FAR_AT) }));
   await pass();
 
-  const call = async (who: { pc: ObjRef }, verb: "phonesummon" | "tamesummon", id: string) => {
+  const call = async (who: { pc: { actor: string } }, verb: "phonesummon" | "tamesummon", id: string) => {
     await c.callUFunc(who.pc.actor, "ServerGlobalCommand", [`arkmods ${verb} ${id}`]);
     await c.stepTicks({ seconds: 0.5 }, 30_000);
   };
-  const state = async (who: { pc: ObjRef }) => {
+  const state = async (who: { pc: { actor: string } }) => {
     await c.callUFunc(who.pc.actor, "ServerGlobalCommand", ["arkmods phonestate"]);
     await c.stepTicks({ ticks: 2 });
   };
