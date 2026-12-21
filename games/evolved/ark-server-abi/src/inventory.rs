@@ -201,7 +201,7 @@ pub fn craft_queue(inv: usize) -> Vec<(u64, i32, bool)> {
         .map(|i| {
             let e = data + i * size;
             let is_repair = repair.is_some_and(|(o, m)| unsafe { *((e + o) as *const u8) } & m != 0);
-            unsafe { (*((e + id_off) as *const u64), *((e + qty_off) as *const i32), is_repair) }
+            unsafe { (std::ptr::read_unaligned((e + id_off) as *const u64), *((e + qty_off) as *const i32), is_repair) }
         })
         .collect()
 }

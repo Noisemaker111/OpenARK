@@ -231,8 +231,10 @@ pub fn find_prop_ci(obj: usize, field: &str) -> Option<(usize, String, usize, i3
     None
 }
 
+/// Reads a reflected field as `T`. Unaligned: a field's offset only has its own type's alignment
+/// (`UPrimalItem::ItemID`, an `FItemNetID` of two `u32`s at +0x254, is read as one `u64`).
 pub fn get<T: Copy>(obj: usize, field: &'static str) -> Option<T> {
-    offset(obj, field).map(|o| unsafe { *((obj + o) as *const T) })
+    offset(obj, field).map(|o| unsafe { std::ptr::read_unaligned((obj + o) as *const T) })
 }
 
 /// Copy a reflected TArray<uint32> on the game thread. Reject stale or
