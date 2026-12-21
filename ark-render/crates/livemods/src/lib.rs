@@ -30,6 +30,7 @@ pub mod stream_origin;
 pub mod sync;
 pub mod telemetry;
 pub mod vigil;
+pub mod welcome;
 pub mod wild_levels;
 #[cfg(target_os = "linux")]
 mod analytics;
@@ -199,6 +200,7 @@ mod tick {
         crate::wild_levels::deactivate();
         crate::telemetry::deactivate();
         crate::vigil::deactivate();
+        crate::welcome::deactivate();
         crate::payload_ver::deactivate();
         crate::stream_origin::deactivate();
         STATE.with(|s| {
@@ -556,6 +558,7 @@ mod tick {
         timed!(first, prof, "sdk_dump", crate::sdk_dump::tick(&st.dir, ch));
         timed!(first, prof, "spawns", crate::spawns::tick(&st.dir, ch));
         timed!(first, prof, "vigil", crate::vigil::tick(&st.dir, gm, &st.on, now));
+        timed!(first, prof, "welcome", crate::welcome::tick(&st.on));
         timed!(first, prof, "telemetry", crate::telemetry::tick(&st.dir, gm, st.on.len() as u32, st.sync.capable.len() as u32, now, ch));
         if let Some((t0, faults0)) = first_pass_started {
             prof.sort_by(|a, b| b.1.total_cmp(&a.1));
