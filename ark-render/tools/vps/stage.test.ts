@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SshResult } from "../lib/ssh.ts";
-import { collectWinclientSyncFiles, syncWinclient } from "./stage.ts";
+import { clientRun, clientRunsTable, collectWinclientSyncFiles, syncWinclient } from "./stage.ts";
 
 describe("vps/stage syncWinclient import-graph walking", () => {
   test("collectWinclientSyncFiles includes winclient.ts, goldberg.ts, and winclient-payload.ts with entry last", () => {
@@ -75,5 +75,17 @@ describe("vps/stage syncWinclient import-graph walking", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("client --repeat", () => {
+  test("reads join and in-world seconds from the watchdog lines", () => {
+    const out = "[    4s] [menu] bench: waiting on step 1\n[    5s] [join_sent] join: open 127.0.0.1:7827\n[   80s] [in_world] bench: the game shows TheIsland\n";
+    expect(clientRun(out, 0, 91.4)).toEqual({ ok: true, wallS: 91, joinS: 5, worldS: 80, verdict: "ok" });
+  });
+  test("a failed run keeps the watchdog's verdict", () => {
+    const r = clientRun("[    5s] [menu] join_stage: Loading\nFAILED: phase 'menu' timed out after 60 s (budget 60 s)\n", 1, 70);
+    expect(r).toMatchObject({ ok: false, joinS: null, worldS: null, verdict: "phase 'menu' timed out after 60 s (budget 60 s)" });
+    expect(clientRunsTable([r])).toContain("0/1 runs passed");
   });
 });
