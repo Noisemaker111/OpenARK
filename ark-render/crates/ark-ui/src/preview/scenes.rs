@@ -25,6 +25,7 @@ pub struct Scene {
 pub const SCENES: &[Scene] = &[
     Scene { name: "wheel-commands", about: "middle-mouse COMMANDS wheel (dino orders right, player left), Follow Me hovered", w: 1920.0, h: 1080.0, build: wheel_commands },
     Scene { name: "wheel-tame", about: "a tame's stock commands wheel (E on a Rex), Ride hovered", w: 1920.0, h: 1080.0, build: wheel_tame },
+    Scene { name: "reload-notice", about: "the card `openark reload` shows after landed changes go live: side, feature, Users see line, state (5 items, long titles)", w: 1920.0, h: 1080.0, build: reload_notice },
     Scene { name: "widgets", about: "ARK-native building blocks for mod menus: panel, header, buttons, stat rows, tooltip", w: 1280.0, h: 720.0, build: widgets },
 ];
 
@@ -82,6 +83,23 @@ fn wheel_tame(list: &mut DrawList) {
         alpha: 1.0,
     };
     draw_wheel(list, &view, &l);
+}
+
+/// As the payload builds it from `Win64/ark-payload/reload-notice.json` after a batched reload.
+fn reload_notice(list: &mut DrawList) {
+    use crate::reload_notice::{ItemState, NoticeItem, NoticeView, Side, draw};
+    let item = |side, feature: &str, what: &str, state| NoticeItem { side, feature: feature.into(), what: what.into(), state };
+    let view = NoticeView {
+        items: vec![
+            item(Side::Client, "map", "Right-click a tame's pin on the full map and pick Teleport to me", ItemState::Live),
+            item(Side::Server, "map", "Right-click a tame's pin on the full map and pick Teleport to me", ItemState::Live),
+            item(Side::Client, "wheel", "The weapon wheel marks the weapon in your hands instead of giving it its own slot", ItemState::Live),
+            item(Side::Server, "livemods", "Use from other inventory keeps pulling ingredients past the second stack when you craft from a nearby fridge", ItemState::Failed),
+            item(Side::Client, "pings", "Middle-click drops a waypoint at once; hold it for the menu", ItemState::Live),
+        ],
+        alpha: 1.0,
+    };
+    draw(&view, list);
 }
 
 fn widgets(list: &mut DrawList) {

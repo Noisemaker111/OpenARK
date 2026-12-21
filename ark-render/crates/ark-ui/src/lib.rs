@@ -20,5 +20,6 @@ pub mod lower;
 #[cfg(feature = "preview")]
 pub mod preview;
 pub mod tex;
+pub mod reload_notice;
 pub mod wheel;
 pub mod widgets;

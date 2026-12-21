@@ -44,6 +44,10 @@ pub(crate) unsafe fn draw(
     let Some(msg) = toast_text(poll, is_hotswap, ver, secs) else {
         return;
     };
+    // `openark reload`'s card says what changed; the bare "vN active" line would only repeat it.
+    if msg.ends_with(" active") && crate::reload_notice::showing() {
+        return;
+    }
 
     let canvas: *mut c_void = unsafe { read(hud, AHUD_Canvas) };
     let font: *mut c_void = unsafe { read(hud, AShooterHUD_NormalFont) };

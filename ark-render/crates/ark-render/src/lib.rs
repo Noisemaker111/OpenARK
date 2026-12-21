@@ -53,6 +53,7 @@ mod modsync;
 pub mod opt_registry;
 mod pings;
 mod quietwindow;
+mod reload_notice;
 pub(crate) use diag::report;
 #[allow(dead_code, non_snake_case, clippy::all)]
 mod rhi {
@@ -397,6 +398,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             }
             livemods::install();
             hud::install();
+            reload_notice::install();
             pings::install();
             crafting::install();
             wheel::install();
