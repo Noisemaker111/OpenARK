@@ -1,0 +1,143 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  PROOF_LINE,
+  type Proof,
+  checkCommands,
+  compileInputs,
+  cratesFromArgs,
+  httpsUrl,
+  loadSpec,
+  parseProofLine,
+  pathDeps,
+  readProof,
+  remoteScript,
+  writeProof,
+} from "./windows-client.ts";
+
+const root = path.resolve(import.meta.dir, "../..");
+const spec = loadSpec();
+
+describe("the door compiles every Windows client crate a change reaches", () => {
+  type Entry = { name: string; crates?: unknown; skipCrates?: string[]; run: string };
+  const door = JSON.parse(readFileSync(path.join(root, "door.json"), "utf8")) as { lint?: Entry[]; tests?: Entry[] };
+
+  test("door.json runs the Windows client compile for every crate the change reaches, beside the tests (not before them)", () => {
+    // In the tests stage it runs in parallel with the bun suites; in lint it ran before them and a client change went
+    // over the door's 60 s (27 s compile + 31 s tests, Dec 21).
+    const e = (door.tests ?? []).find((x) => x.run.includes("tools/gate/windows-client.ts"));
+    expect(e).toBeDefined();
+    // `true`, not "owners": a change to a path dependency (ark-ui, helpers/) must reach ark-render's compile too.
+    expect(e!.crates).toBe(true);
+    expect(e!.run).toContain("run {crates}");
+    // Its own target dir per slot: one shared across checkouts reuses another slot's artifacts (cargo's mtime check).
+    expect((e as { env?: Record<string, string> }).env?.CARGO_TARGET_DIR).toBe("{cache}/target-win");
+    for (const c of spec.crates) expect(e!.skipCrates ?? []).not.toContain(c.name);
+  });
+
+  test("every crate a Cargo.toml marks Windows-only is in the gate, and only those", () => {
+    const marked = new Set<string>();
+    for (const f of new Bun.Glob("**/Cargo.toml").scanSync({ cwd: root })) {
+      if (/(^|\/)(node_modules|target)\//.test(f.replace(/\\/g, "/"))) continue;
+      const toml = readFileSync(path.join(root, f), "utf8");
+      if (!/test-os\s*=\s*\[\s*"windows"\s*\]/.test(toml)) continue;
+      const m = Bun.TOML.parse(toml) as { package?: { name?: string } };
+      if (m.package?.name) marked.add(m.package.name);
+    }
+    expect([...marked].sort()).toEqual(spec.crates.map((c) => c.name).sort());
+  });
+
+  test("after landing, the runner compiles the landed tree too (a push around the door opens an issue)", () => {
+    const after = (JSON.parse(readFileSync(path.join(root, "door.json"), "utf8")) as { after?: { run: string }[] }).after ?? [];
+    expect(after.some((x) => x.run === "bun tools/gate/windows-client.ts run")).toBe(true);
+  });
+
+  test("the Linux check skips only crates this gate checks", () => {
+    const skipped = new Set((door.lint ?? []).flatMap((x) => x.skipCrates ?? []));
+    for (const name of skipped) expect(spec.crates.map((c) => c.name)).toContain(name);
+  });
+});
+
+describe("client tree key inputs", () => {
+  test("pathDeps reads every dependency table, target-specific ones too", () => {
+    const toml = `
+[dependencies]
+a = { path = "../a" }
+serde = "1"
+[dev-dependencies]
+b = { path = "../../helpers/b" }
+[build-dependencies]
+c = { path = "c" }
+[target.'cfg(windows)'.dependencies]
+d = { path = "../d" }
+`;
+    expect(pathDeps("ark-render/crates/x", toml).sort()).toEqual(["ark-render/crates/a", "ark-render/crates/d", "ark-render/crates/x/c", "ark-render/helpers/b"].sort());
+  });
+
+  test("compileInputs follows path dependencies transitively and adds each workspace's manifest and lockfile", () => {
+    const files: Record<string, string> = {
+      "w/crates/app/Cargo.toml": `[dependencies]\nlib = { path = "../lib" }`,
+      "w/crates/lib/Cargo.toml": `[dependencies]\nshared = { path = "../../../shared" }`,
+      "shared/Cargo.toml": `[package]\nname = "shared"`,
+    };
+    const got = compileInputs({ target: "t", pdbSha256: "x", crates: [{ name: "app", dir: "w/crates/app", workspace: "w" }] }, (f) => files[f] ?? null);
+    for (const want of ["w/crates/app", "w/crates/lib", "shared", "w/Cargo.toml", "w/Cargo.lock", "rust-toolchain.toml", "tools/gate/windows-client.json"]) expect(got).toContain(want);
+  });
+
+  test("today's client inputs include the payload, its loader, ark-ui and the helpers they use", () => {
+    const read = (f: string) => {
+      try {
+        return readFileSync(path.join(root, f), "utf8");
+      } catch {
+        return null;
+      }
+    };
+    const got = compileInputs(spec, read);
+    for (const want of ["ark-render/crates/ark-render", "ark-render/crates/ark-loader", "ark-render/crates/ark-ui", "helpers/ark-contracts", "games/evolved/arkpdb", "installer"]) expect(got).toContain(want);
+    // Server-only crates are not client inputs: a server landing keeps the client proof.
+    for (const not of ["ark-render/crates/arkfix", "ark-render/crates/livemods"]) expect(got).not.toContain(not);
+  });
+});
+
+describe("run and proofs", () => {
+  test("door's {crates} args parse to crate names", () => {
+    expect(cratesFromArgs(["-p", "ark-ui", "-p", "ark-render"])).toEqual(["ark-ui", "ark-render"]);
+    expect(cratesFromArgs(["-parkfix"])).toEqual(["arkfix"]);
+    expect(cratesFromArgs([])).toEqual([]);
+  });
+
+  test("one cargo check per workspace, each with its own target dir, for the Windows target with tests", () => {
+    const cmds = checkCommands(spec, "/c/t");
+    expect(cmds.map((c) => c.ws)).toEqual(["ark-render", "installer"]);
+    expect(new Set(cmds.map((c) => c.targetDir)).size).toBe(2);
+    for (const c of cmds) {
+      expect(c.argv.slice(0, 2)).toEqual(["cargo", "check"]);
+      expect(c.argv).toContain("x86_64-pc-windows-msvc");
+      expect(c.argv).toContain("--all-targets");
+    }
+    expect(cmds[0]!.argv.join(" ")).toContain("-p ark-render -p ark-loader");
+  });
+
+  test("the proof line round-trips and the proof store keys by tree", () => {
+    const p: Proof = { key: "k1", sha: "a".repeat(40), ok: true, at: "2026-12-21T00:00:00Z", host: "h", ms: 5, target: "t", crates: ["ark-render"] };
+    expect(parseProofLine(`noise\n${PROOF_LINE}${JSON.stringify(p)}\n`)).toEqual(p);
+    expect(parseProofLine("windows client compile FAILED")).toBeNull();
+    const dir = mkdtempSync(path.join(tmpdir(), "wcc-"));
+    expect(readProof("k1", dir)).toBeNull();
+    writeProof(p, dir);
+    expect(readProof("k1", dir)).toEqual(p);
+    expect(readProof("k2", dir)).toBeNull();
+  });
+
+  test("the runner script compiles only a full sha, from an https clone", () => {
+    expect(() => remoteScript("https://github.com/o/r.git", "abc123")).toThrow();
+    const s = remoteScript("https://github.com/o/r.git", "b".repeat(40));
+    expect(s).toContain("--detach 'bbbb");
+    // It runs the gate it ships, not the tree's copy (trunk before the gate, or an older tree, has none).
+    expect(s).toContain('exec bun "$g/windows-client.ts" run');
+    expect(s).toContain('base64 -d > "$g/windows-client.json"');
+    expect(httpsUrl("git@github.com:o/r.git")).toBe("https://github.com/o/r.git");
+  });
+});

@@ -1,0 +1,433 @@
+#!/usr/bin/env bun
+// gate/windows-client.ts — the Windows client compile: the payload (phone, wheel, map, pings, HUD), its d3d11 loader and
+// the installer build only for Windows, so the door's Linux runner skipped them and a reload was their first compile,
+// inside Jon's game (Dec 21). This checks them for x86_64-pc-windows-msvc on a Linux door runner (rustc's own Windows
+// target; `cargo check` links nothing, so no MSVC or Windows SDK is needed) before a change lands and before any reload.
+//
+//   bun tools/gate/windows-client.ts run [-p <crate>]...   on a runner (door.json tests stage): when the change reaches a Windows
+//                                                           client crate, check all of them and write this tree's proof
+//   openark client-compile key [<rev>]                    the client tree key of <rev> (default HEAD)
+//   openark client-compile verify [<rev>]                 exit 0 when that tree passed (this PC's proofs, then each runner's)
+//   openark client-compile ensure [<rev>]                 verify, else compile <rev> on a door runner now (it must be on
+//                                                          origin); exit 1 when it fails or no runner could run it
+//   openark client-compile provision                      the pinned ShooterGame.pdb and the Windows target on every runner,
+//                                                          then a compile of origin/main there (warms its cargo cache)
+//
+// One cargo target dir per checkout (door's per-slot {cache}, never its {shared}): cargo decides freshness by file mtimes
+// and keys path crates the same in every checkout of the repo, so with one target dir across slots a compile in one slot
+// made another slot's older files look fresh, and the check reused code that was not the change's (seen Dec 21: a slot
+// "failed" on artifacts from another slot's older ark-ui; the same mix can pass a change that does not compile).
+//
+// A proof is keyed by the client tree (clientCompileKey: every file the Windows crates build from), not by the commit, so
+// a server-only landing keeps the proof of the tree it did not touch. Every machine keeps its proofs in
+// ~/.cache/OpenARK/client-compile/<key>.json. Runners are the door's (~/.door/config.json `runners`), never this PC.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import path from "node:path";
+
+const root = path.resolve(import.meta.dir, "../..");
+
+export interface ClientCrate { name: string; dir: string; workspace: string }
+export interface Spec { target: string; pdbSha256: string; crates: ClientCrate[] }
+
+export const SPEC_FILE = "tools/gate/windows-client.json";
+/** The spec beside this script (a runner compiling an older tree gets this script and its spec shipped with it). */
+export const loadSpec = (text = readFileSync(path.join(import.meta.dir, "windows-client.json"), "utf8")): Spec => JSON.parse(text) as Spec;
+
+/** Files every Windows client build reads besides the crates' own sources. */
+export const FIXED_INPUTS = ["rust-toolchain.toml", ".cargo/config.toml", SPEC_FILE, "tools/gate/windows-client.ts"];
+
+// ---------- the client tree ----------
+
+const posix = (p: string) => path.posix.normalize(p.replace(/\\/g, "/")).replace(/\/$/, "");
+
+/** Path dependencies of one Cargo.toml (every dependency table, target-specific ones too), repo-relative. */
+export function pathDeps(dir: string, toml: string): string[] {
+  const m = Bun.TOML.parse(toml) as Record<string, unknown>;
+  const tables: unknown[] = [m.dependencies, m["dev-dependencies"], m["build-dependencies"]];
+  for (const t of Object.values((m.target ?? {}) as Record<string, Record<string, unknown>>)) {
+    tables.push(t.dependencies, t["dev-dependencies"], t["build-dependencies"]);
+  }
+  const out: string[] = [];
+  for (const t of tables) {
+    for (const d of Object.values((t ?? {}) as Record<string, unknown>)) {
+      const p = typeof d === "object" && d ? (d as { path?: unknown }).path : undefined;
+      if (typeof p === "string") out.push(posix(path.posix.join(dir, p)));
+    }
+  }
+  return out;
+}
+
+/**
+ * Every repo path the Windows client crates build from at a revision: each crate dir and the path dependencies it reaches
+ * (read from that revision's Cargo.toml files), each workspace's Cargo.toml and Cargo.lock, and FIXED_INPUTS. `read`
+ * returns a file's text at the revision, or null.
+ */
+export function compileInputs(spec: Spec, read: (file: string) => string | null): string[] {
+  const dirs = new Set<string>();
+  const queue = spec.crates.map((c) => posix(c.dir));
+  while (queue.length) {
+    const d = queue.shift()!;
+    if (dirs.has(d)) continue;
+    dirs.add(d);
+    const toml = read(`${d}/Cargo.toml`);
+    if (toml) queue.push(...pathDeps(d, toml));
+  }
+  const files = new Set<string>(FIXED_INPUTS);
+  for (const c of spec.crates) for (const f of ["Cargo.toml", "Cargo.lock"]) files.add(`${posix(c.workspace)}/${f}`);
+  return [...dirs, ...files].sort();
+}
+
+function git(args: string[], cwd = root): { code: number; out: string; err: string } {
+  const p = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 << 20 });
+  return { code: p.status ?? 1, out: p.stdout ?? "", err: p.stderr ?? "" };
+}
+
+/** The full sha of `rev`. */
+export function resolveRev(rev: string, cwd = root): string {
+  const r = git(["rev-parse", "--verify", `${rev}^{commit}`], cwd);
+  if (r.code !== 0) throw new Error(`no commit ${rev}: ${r.err.trim()}`);
+  return r.out.trim();
+}
+
+/** The client tree key of `rev`: sha-256 of `git ls-tree -r` over its compileInputs (first 20 hex). */
+export function clientCompileKey(rev: string, cwd = root, spec = loadSpec()): string {
+  const show = (f: string) => {
+    const r = git(["show", `${rev}:${f}`], cwd);
+    return r.code === 0 ? r.out : null;
+  };
+  const ls = git(["ls-tree", "-r", rev, "--", ...compileInputs(spec, show)], cwd);
+  if (ls.code !== 0) throw new Error(`git ls-tree ${rev}: ${ls.err.trim()}`);
+  return createHash("sha256").update(ls.out).digest("hex").slice(0, 20);
+}
+
+// ---------- proofs ----------
+
+export interface Proof { key: string; sha: string; ok: true; at: string; host: string; ms: number; target: string; crates: string[] }
+
+export const proofDir = (home = homedir()) => path.join(home, ".cache", "OpenARK", "client-compile");
+
+export function readProof(key: string, dir = proofDir()): Proof | null {
+  try {
+    const p = JSON.parse(readFileSync(path.join(dir, `${key}.json`), "utf8")) as Proof;
+    return p.key === key && p.ok === true ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeProof(p: Proof, dir = proofDir()) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, `${p.key}.json`), `${JSON.stringify(p)}\n`);
+}
+
+/** The line `run` ends with on success; the PC reads the proof from it. */
+export const PROOF_LINE = "CLIENT-COMPILE-PROOF ";
+export const parseProofLine = (out: string): Proof | null => {
+  const line = out.split(/\r?\n/).reverse().find((l) => l.startsWith(PROOF_LINE));
+  try {
+    return line ? (JSON.parse(line.slice(PROOF_LINE.length)) as Proof) : null;
+  } catch {
+    return null;
+  }
+};
+
+// ---------- run (on a runner) ----------
+
+/** The `-p` crate names door passes (`{crates}`: owners of the change plus their dependents). */
+export const cratesFromArgs = (args: string[]) => args.flatMap((a, i) => (args[i - 1] === "-p" ? [a] : a.startsWith("-p") && a.length > 2 ? [a.slice(2)] : []));
+
+/** The cargo commands that check every Windows client crate: one per workspace, each with its own target dir. */
+export function checkCommands(spec: Spec, targetBase: string): { ws: string; argv: string[]; targetDir: string }[] {
+  const byWs = new Map<string, string[]>();
+  for (const c of spec.crates) byWs.set(c.workspace, [...(byWs.get(c.workspace) ?? []), c.name]);
+  return [...byWs].map(([ws, names], i) => ({
+    ws,
+    targetDir: i === 0 ? targetBase : `${targetBase}-${ws.replace(/[^\w.-]/g, "-")}`,
+    argv: ["cargo", "check", "--manifest-path", `${ws}/Cargo.toml`, "--target", spec.target, ...names.flatMap((n) => ["-p", n]), "--all-targets", "--color", "never"],
+  }));
+}
+
+/** Runs on a Linux runner: checks every Windows client crate of the tree at HEAD, writes and prints the proof. */
+async function run(args: string[]): Promise<number> {
+  const spec = loadSpec();
+  const given = cratesFromArgs(args);
+  if (given.length && !given.some((n) => spec.crates.some((c) => c.name === n))) {
+    console.log(`windows client compile: the change reaches no Windows client crate (${given.join(", ")})`);
+    return 0;
+  }
+  const inputs = process.env.COMPUTE_INPUTS || path.join(homedir(), ".cache", "compute-pool", "inputs-v1");
+  const pdb = path.join(inputs, spec.pdbSha256);
+  if (!existsSync(pdb)) {
+    console.log(`windows client compile: this runner has no ShooterGame.pdb ${spec.pdbSha256.slice(0, 12)} at ${pdb}; run \`openark client-compile provision\` on the PC`);
+    return 1;
+  }
+  // The checkout being checked is the one run from (door: a workspace dir of the slot; ensure: the runner's clone).
+  const top = git(["rev-parse", "--show-toplevel"], process.cwd()).out.trim() || root;
+  const sha = resolveRev("HEAD", top);
+  const key = clientCompileKey("HEAD", top, spec);
+  const base = process.env.CARGO_TARGET_DIR || path.join(homedir(), ".cache", "OpenARK", "client", "target-win");
+  const t0 = Date.now();
+  const cmds = checkCommands(spec, base);
+  const results = await Promise.all(
+    cmds.map(async (c) => {
+      const p = Bun.spawn(c.argv, {
+        cwd: top,
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, ARK_PDB_SHA256: spec.pdbSha256, COMPUTE_INPUTS: inputs, CARGO_TARGET_DIR: c.targetDir },
+      });
+      const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+      return { c, code: await p.exited, text: out + err, ms: Date.now() - t0 };
+    }),
+  );
+  const ms = Date.now() - t0;
+  for (const r of results) {
+    const tail = r.text.trim().split("\n").filter((l) => !/^\s+(Compiling|Checking|Fresh)\b/.test(l));
+    console.log(`$ ${r.c.argv.join(" ")}  (${(r.ms / 1000).toFixed(1)} s, exit ${r.code})`);
+    if (r.code !== 0) console.log(tail.slice(-80).join("\n"));
+  }
+  const bad = results.filter((r) => r.code !== 0);
+  if (bad.length) {
+    console.log(`windows client compile FAILED at ${sha.slice(0, 10)} (${bad.map((r) => r.c.ws).join(", ")}) in ${(ms / 1000).toFixed(1)} s`);
+    return 1;
+  }
+  const proof: Proof = { key, sha, ok: true, at: new Date().toISOString(), host: hostname(), ms, target: spec.target, crates: spec.crates.map((c) => c.name) };
+  writeProof(proof);
+  console.log(`windows client compile: ${proof.crates.join(", ")} clean for ${spec.target} at ${sha.slice(0, 10)} in ${(ms / 1000).toFixed(1)} s`);
+  console.log(`${PROOF_LINE}${JSON.stringify(proof)}`);
+  return 0;
+}
+
+// ---------- the PC: runners ----------
+
+/** The door's runners (~/.door/config.json `runners`, or DOOR_RUNNER), in its order. */
+export function doorRunners(env = process.env, file = path.join(homedir(), ".door", "config.json")): string[] {
+  if (env.DOOR_RUNNER) return env.DOOR_RUNNER.split(",").map((s) => s.trim()).filter(Boolean);
+  try {
+    const c = JSON.parse(readFileSync(file, "utf8")) as { runners?: string[]; runner?: string };
+    return c.runners ?? (c.runner ? [c.runner] : []);
+  } catch {
+    return [];
+  }
+}
+
+const BOAT = () => process.env.DOOR_BOAT || [path.join(homedir(), ".ascii", "bin", process.platform === "win32" ? "boat.exe" : "boat")].find((p) => existsSync(p)) || "boat";
+const boatEnv = () => ({ ...process.env, BOAT_NO_UPDATE: "1" });
+
+/** [program, args] that run one shell line on a runner (an ssh alias, or `boat:<name>`, resumed when stopped). */
+function reach(spec: string): (cmd: string) => [string, string[]] {
+  if (!spec.startsWith("boat:")) return (cmd) => ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", spec, cmd]];
+  const name = spec.slice(5);
+  const ls = spawnSync(BOAT(), ["list", "--filter", "rsp", "--json"], { encoding: "utf8", env: boatEnv(), timeout: 30_000 });
+  if (ls.status !== 0) throw new Error(`boat list: ${(ls.stderr || ls.stdout || "").trim().slice(0, 200)}`);
+  const named = ((JSON.parse(ls.stdout) as { sandboxes?: { name: string; id: string; state: string }[] }).sandboxes ?? []).filter((s) => s.name === name);
+  const box = named.find((s) => /^(?:ready|idle|running)$/.test(s.state)) ?? named[0];
+  if (!box) throw new Error(`no Boat sandbox named ${name}`);
+  if (!/^(?:ready|idle|running)$/.test(box.state)) {
+    const r = spawnSync(BOAT(), ["resume", box.id, "--json"], { encoding: "utf8", env: boatEnv(), timeout: 60_000 });
+    if (r.status !== 0) throw new Error(`boat resume ${box.id}: ${(r.stderr || r.stdout || "").trim().slice(0, 200)}`);
+  }
+  return (cmd) => [BOAT(), ["ssh", box.id, cmd]];
+}
+
+function onRunner(spec: string, cmd: string, opts: { timeoutMs?: number; input?: Uint8Array } = {}): { code: number; out: string } {
+  const [prog, args] = reach(spec)(cmd);
+  const p = spawnSync(prog, args, { encoding: "utf8", env: boatEnv(), timeout: opts.timeoutMs ?? 60_000, maxBuffer: 64 << 20, input: opts.input });
+  return { code: p.status ?? 255, out: `${p.stdout ?? ""}${p.stderr ?? ""}${p.error ? String(p.error) : ""}` };
+}
+
+/** The https URL a runner clones from (it holds no GitHub key; the repo is public). */
+export const httpsUrl = (url: string) => url.trim().replace(/^(?:ssh:\/\/)?git@github\.com[:/]/, "https://github.com/");
+
+/** This script and its spec, as they ship to a runner. */
+export const shippedGate = () => ({ ts: readFileSync(path.join(import.meta.dir, "windows-client.ts"), "utf8"), json: readFileSync(path.join(import.meta.dir, "windows-client.json"), "utf8") });
+
+/** The bash a runner runs to compile `sha` from origin in its own reusable clone, inside a door seat. */
+export function remoteScript(url: string, sha: string, gate: { ts: string; json: string } = shippedGate()): string {
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`not a full sha: ${sha}`);
+  return [
+    "set -e",
+    'src="$HOME/door/OpenARK.client"',
+    `[ -d "$src/.git" ] || git clone -q --filter=blob:none --no-checkout '${url}' "$src"`,
+    'cd "$src"',
+    `git cat-file -e '${sha}^{commit}' 2>/dev/null || git fetch -q origin main`,
+    `git cat-file -e '${sha}^{commit}' 2>/dev/null || git fetch -q origin '${sha}'`,
+    `git checkout -q -f --detach '${sha}'`,
+    "git clean -fdq",
+    // This gate's own code, not the tree's: an older tree (or trunk before the gate landed) has none.
+    'g="$HOME/.cache/OpenARK/gate" && mkdir -p "$g"',
+    `echo ${Buffer.from(gate.ts).toString("base64")} | base64 -d > "$g/windows-client.ts"`,
+    `echo ${Buffer.from(gate.json).toString("base64")} | base64 -d > "$g/windows-client.json"`,
+    'exec bun "$g/windows-client.ts" run',
+  ].join("\n");
+}
+
+/**
+ * Runs `script` on a runner in a door seat: the script goes over stdin into ~/.cache/OpenARK/<name>, then the seat runs
+ * that file (the runner refuses untagged builds over ssh; a seat mangles a multi-line `bash -c`; and a script carrying
+ * this gate is past Windows' 32 KB command line, so it never rides in the command).
+ */
+function runInSeat(spec: string, name: string, script: string, timeoutMs: number): { code: number; out: string } {
+  if (!/^[\w.-]+$/.test(name)) throw new Error(`bad script name ${name}`);
+  const f = `"$HOME/.cache/OpenARK/${name}"`;
+  return onRunner(spec, `mkdir -p "$HOME/.cache/OpenARK" && cat > ${f} && node "$HOME/door/.bin/door.mjs" seat -- bash ${f}`, { timeoutMs, input: new TextEncoder().encode(script) });
+}
+
+/** The runner's own proof for `key` (a door landing writes one there), or null. */
+function runnerProof(spec: string, key: string): Proof | null {
+  const r = onRunner(spec, `cat "$HOME/.cache/OpenARK/client-compile/${key}.json" 2>/dev/null || true`, { timeoutMs: 40_000 });
+  try {
+    const p = JSON.parse(r.out.trim().split("\n").pop() ?? "") as Proof;
+    return p.key === key && p.ok === true ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+export type Ensure = { ok: true; proof: Proof; how: string } | { ok: false; why: string };
+
+/** Compiles `sha` on one runner, in a door seat. env: the runner could not run it (try the next one). */
+function compileOn(spec: string, sha: string): { ok: true; proof: Proof; out: string } | { ok: false; env: boolean; out: string } {
+  const script = remoteScript(httpsUrl(git(["remote", "get-url", "origin"]).out), sha);
+  let r: { code: number; out: string };
+  try {
+    r = runInSeat(spec, "client-compile.sh", script, 20 * 60_000);
+  } catch (e) {
+    return { ok: false, env: true, out: (e as Error).message };
+  }
+  const proof = parseProofLine(r.out);
+  if (r.code === 0 && proof) return { ok: true, proof, out: r.out };
+  // Our own run reached cargo and it failed: that is the code. Anything else (ssh, a full seat, a missing clone) is the runner.
+  const reachedCargo = /windows client compile FAILED/.test(r.out);
+  return { ok: false, env: !reachedCargo, out: r.out };
+}
+
+/** Proof that the client tree at `rev` compiled: this PC's, else a runner's; with `compile`, else compile it on a runner now. */
+export function ensure(rev: string, { compile = true, runners = doorRunners(), say = (s: string) => console.log(s) } = {}): Ensure {
+  const sha = resolveRev(rev);
+  const key = clientCompileKey(sha);
+  const local = readProof(key);
+  if (local) return { ok: true, proof: local, how: `proven at ${local.sha.slice(0, 10)} on ${local.host} (${local.at})` };
+  if (!runners.length) return { ok: false, why: "no door runner configured (~/.door/config.json runners)" };
+  const misses: string[] = [];
+  for (const r of runners) {
+    try {
+      const p = runnerProof(r, key);
+      if (p) {
+        writeProof(p);
+        return { ok: true, proof: p, how: `proven at ${p.sha.slice(0, 10)} on ${r} (${p.at})` };
+      }
+    } catch (e) {
+      misses.push(`${r}: ${(e as Error).message}`);
+    }
+  }
+  if (!compile) return { ok: false, why: `the client tree at ${sha.slice(0, 10)} (key ${key}) has not passed the Windows client compile anywhere${misses.length ? ` (${misses.join("; ")})` : ""}` };
+  for (const r of runners) {
+    say(`client compile: ${sha.slice(0, 10)} on ${r}...`);
+    const t0 = Date.now();
+    const res = compileOn(r, sha);
+    if (res.ok) {
+      writeProof(res.proof);
+      return { ok: true, proof: res.proof, how: `compiled at ${sha.slice(0, 10)} on ${r} in ${((Date.now() - t0) / 1000).toFixed(1)} s (cargo ${(res.proof.ms / 1000).toFixed(1)} s)` };
+    }
+    if (!res.env) return { ok: false, why: `the Windows client compile failed at ${sha.slice(0, 10)} on ${r}:\n${res.out.trim().split("\n").slice(-40).join("\n")}` };
+    misses.push(`${r}: ${res.out.trim().split("\n").slice(-3).join(" | ").slice(0, 300)}`);
+  }
+  return { ok: false, why: `no runner could compile ${sha.slice(0, 10)}: ${misses.join("; ")}` };
+}
+
+// ---------- provision ----------
+
+function pcPdb(): string | null {
+  const candidates = [path.join(homedir(), ".openark", "ase-dev", "ARK", "ShooterGame", "Binaries", "Win64", "ShooterGame.pdb"), "C:/Program Files (x86)/Steam/steamapps/common/ARK/ShooterGame/Binaries/Win64/ShooterGame.pdb"];
+  return candidates.find((p) => existsSync(p)) ?? null;
+}
+
+async function provision(): Promise<number> {
+  const spec = loadSpec();
+  const channel = /channel\s*=\s*"([^"]+)"/.exec(readFileSync(path.join(root, "rust-toolchain.toml"), "utf8"))?.[1] ?? "stable";
+  let failed = 0;
+  for (const r of doorRunners()) {
+    console.log(`${r}:`);
+    const has = onRunner(r, `f="$HOME/.cache/compute-pool/inputs-v1/${spec.pdbSha256}"; [ -f "$f" ] && echo "${spec.pdbSha256}  $f" | sha256sum -c --status - && echo HAVE || echo MISSING`, { timeoutMs: 120_000 });
+    if (!/HAVE/.test(has.out)) {
+      const pdb = pcPdb();
+      if (!pdb) {
+        console.log("  no ShooterGame.pdb on this PC to send");
+        failed++;
+        continue;
+      }
+      const sha = createHash("sha256").update(readFileSync(pdb)).digest("hex");
+      if (sha !== spec.pdbSha256) {
+        console.log(`  this PC's ShooterGame.pdb is ${sha}, not the pinned ${spec.pdbSha256}: update ${SPEC_FILE} first`);
+        failed++;
+        continue;
+      }
+      const dest = `$HOME/.cache/compute-pool/inputs-v1`;
+      const put = onRunner(r, `mkdir -p "${dest}" && cd "${dest}" && gunzip > ${sha}.part && echo "${sha}  ${sha}.part" | sha256sum -c --status - && mv ${sha}.part ${sha} && echo SENT`, {
+        timeoutMs: 20 * 60_000,
+        input: Bun.gzipSync(readFileSync(pdb), { level: 1 }),
+      });
+      console.log(/SENT/.test(put.out) ? "  ShooterGame.pdb sent and verified" : `  sending ShooterGame.pdb failed: ${put.out.trim().slice(-300)}`);
+      if (!/SENT/.test(put.out)) {
+        failed++;
+        continue;
+      }
+    } else console.log("  ShooterGame.pdb present");
+    const tgt = onRunner(r, `rustup target add --toolchain ${channel} ${spec.target} 2>&1 | tail -1`, { timeoutMs: 10 * 60_000 });
+    console.log(`  rustup ${channel} ${spec.target}: ${tgt.out.trim().split("\n").pop()}`);
+    const t1 = Date.now();
+    const warm = runInSeat(r, "client-warm.sh", warmSlotsScript(spec), 30 * 60_000);
+    console.log(`  door slots warmed in ${((Date.now() - t1) / 1000).toFixed(1)} s:\n${warm.out.trim().split("\n").filter((l) => l.startsWith("warm")).map((l) => `    ${l}`).join("\n")}`);
+    if (git(["cat-file", "-e", `origin/main:${SPEC_FILE}`]).code !== 0) continue; // the gate has not landed yet
+    const main = git(["rev-parse", "origin/main"]).out.trim();
+    const t0 = Date.now();
+    const c = compileOn(r, main);
+    console.log(c.ok ? `  origin/main ${main.slice(0, 10)} compiled in ${((Date.now() - t0) / 1000).toFixed(1)} s` : `  compile of origin/main failed${c.env ? " (runner)" : ""}:\n${c.out.trim().split("\n").slice(-20).join("\n")}`);
+    if (c.ok) writeProof(c.proof);
+    else failed++;
+  }
+  return failed ? 1 : 0;
+}
+
+
+/**
+ * Bash that runs the Windows client check once in every door slot of this repo on a runner (and its after-land tree),
+ * whatever each holds: cargo keys path crates by their path, so a slot's first client change would otherwise pay a cold
+ * check of ark-render (and its build.rs reading the PDB) inside the door's 60 s.
+ */
+export function warmSlotsScript(spec: Spec): string {
+  // door.json's {cache}/target-win: ~/door/.cache/<repo>/<slot>/target-win on the runner.
+  const cmds = checkCommands(spec, '$HOME/door/.cache/OpenARK/$(basename "$d")/target-win');
+  const env = `ARK_PDB_SHA256=${spec.pdbSha256} COMPUTE_INPUTS="$HOME/.cache/compute-pool/inputs-v1"`;
+  return [
+    `for d in "$HOME"/door/OpenARK.slots/*/; do`,
+    `  [ -f "$d/ark-render/Cargo.toml" ] || continue; cd "$d"; s=$(date +%s)`,
+    ...cmds.map((c) => `  ${env} CARGO_TARGET_DIR="${c.targetDir}" ${c.argv.join(" ")} -q >/dev/null 2>&1 || echo "warm $d: ${c.ws} check failed (the slot's own code)"`),
+    `  echo "warm $d: $(( $(date +%s) - s )) s"`,
+    "done",
+  ].join("\n");
+}
+
+// ---------- CLI ----------
+
+if (import.meta.main) {
+  const [cmd = "", ...rest] = process.argv.slice(2);
+  const rev = rest.find((a) => !a.startsWith("-")) ?? "HEAD";
+  if (cmd === "run") process.exit(await run(rest));
+  if (cmd === "key") {
+    console.log(clientCompileKey(resolveRev(rev)));
+    process.exit(0);
+  }
+  if (cmd === "verify" || cmd === "ensure") {
+    const res = ensure(rev, { compile: cmd === "ensure" });
+    console.log(res.ok ? `client compile: ${res.how}` : `client compile: NOT PROVEN: ${res.why}`);
+    process.exit(res.ok ? 0 : 1);
+  }
+  if (cmd === "provision") process.exit(await provision());
+  console.log("usage: openark client-compile key|verify|ensure [<rev>] | provision\n       bun tools/gate/windows-client.ts run [-p <crate>]...   (door, on a runner)");
+  process.exit(2);
+}

@@ -1,0 +1,10 @@
+{
+  "about": "The Windows client compile (tools/gate/windows-client.ts): the crates only Windows builds, the target the Linux door runners check them for, and the ShooterGame.pdb ark-render's build.rs reads, pinned by SHA-256 (each runner holds it under ~/.cache/compute-pool/inputs-v1/<sha256>; `openark client-compile provision` puts it there).",
+  "target": "x86_64-pc-windows-msvc",
+  "pdbSha256": "401f0f7de6d9ff580b0ba60287adbd0a1e83901f971698e600297c03b44447bb",
+  "crates": [
+    { "name": "ark-render", "dir": "ark-render/crates/ark-render", "workspace": "ark-render" },
+    { "name": "ark-loader", "dir": "ark-render/crates/ark-loader", "workspace": "ark-render" },
+    { "name": "ark-patcher", "dir": "installer", "workspace": "installer" }
+  ]
+}
