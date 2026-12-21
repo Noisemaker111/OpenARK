@@ -61,3 +61,44 @@ describe("instructions say hot reload", () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe("mod work starts offline (openark mod), never by launching ARK", () => {
+  test("AGENTS.md puts the offline mod loop before hot reload and names both commands", () => {
+    const agents = read("AGENTS.md");
+    const offline = agents.indexOf("## Building a mod: offline first");
+    expect(offline).toBeGreaterThan(-1);
+    // Offline comes first: before any line that mentions reloading into the game.
+    expect(offline).toBeLessThan(agents.indexOf("openark dev"));
+    const next = agents.indexOf("\n## ", offline + 1);
+    const section = agents.slice(offline, next < 0 ? undefined : next);
+    expect(section).toMatch(/`bun tools\/openark\.ts mod check/);
+    expect(section).toMatch(/`bun tools\/openark\.ts mod ui/);
+    expect(section).toMatch(/During work, verify offline only; never reload into Jon's game/);
+    expect(section).toMatch(/Landing is what puts a change into Jon's game/);
+    expect(section).toMatch(/never launch ARK or the rig to see a menu/);
+  });
+  test("the mod-dev skill runs the loop first and hot reload after", () => {
+    const skill = read(".agents/skills/mod-dev/SKILL.md");
+    expect(skill).toMatch(/mod check/);
+    expect(skill).toMatch(/mod ui/);
+    expect(skill).toMatch(/never start ARK/);
+    expect(skill).toMatch(/Never reload into Jon's game or The Island mid-work/);
+    expect(skill).not.toMatch(/openark dev\b/);
+  });
+  test("no instruction line sends an agent to launch the game or rig to look at UI", () => {
+    const bad: string[] = [];
+    const launch = /\b(launch|boot|start|open|run)\w*\b[^.;]{0,60}\b(ARK|the game|ShooterGame|a rig|the rig|agent-e2e|second ARK)\b/i;
+    const look = /\b(UI|menus?|popups?|wheels?|panels?|screens?|screenshots?|eyeball|layout|HUD|look|see)\b/i;
+    for (const f of instructionFiles()) {
+      const lines = read(f).split(/\r?\n/);
+      lines.forEach((line, i) => {
+        // Prose only: README's capability table lists commands, it does not instruct.
+        if (line.trimStart().startsWith("|") || !launch.test(line) || !look.test(line)) return;
+        const near = lines.slice(Math.max(0, i - 2), i + 1).join(" ");
+        if (/\bnever\b|don't|do not|\bnot\b|instead|mod ui|only when|cannot carry/i.test(near)) return;
+        bad.push(`${f}:${i + 1}: ${line.trim()}`);
+      });
+    }
+    expect(bad).toEqual([]);
+  });
+});

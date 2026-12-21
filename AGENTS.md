@@ -12,6 +12,15 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 - `door` — the one check to land on `main`: commit your slice, then run `door` from the worktree. It rebases on origin/main, checks the diff on the Linux runner (cargo check of affected crates, unit tests of the crates the change touches, tsc, affected bun tests, and a patch-to-pass scan of port code; 60 s. Integration tests, dependents' tests, clippy and the full check run after landing; the Windows-only crates run on the PC lane while the PC is idle), scans it and fast-forwards `main`. Exit 1 is your code; exit 3 or 4 is a door bug, not your code. `door --no-land` checks without landing.
 - `bun tools/check.ts` (`bun run check`) — the full suite. It runs after landing (door's `after`), with parity, sims and in-game checks, and a failure opens a GitHub issue; run it by hand when you want it.
 
+## Building a mod: offline first
+
+During work, verify offline only; never reload into Jon's game or The Island mid-work. After every edit: `bun tools/openark.ts mod check [filter]` runs the mod's client-UI and server-logic tests, and `bun tools/openark.ts mod ui [scene]` renders its UI to PNG with ARK's own cooked textures and the exact triangles the game draws (~5 s warm). ARK is never launched for either; never launch ARK or the rig to see a menu, wheel or popup, render it. Scripted server behaviour goes to an isolated test server (`openark sim run <scenario> --testmap <map>`).
+
+- Client UI (menu, popup, wheel, HUD): a pure `draw(&Model, &mut DrawList)` in `ark-render/crates/ark-ui` plus a `Scene` in its `preview/scenes.rs`; the payload only reads the game into the model and calls it.
+- Server logic (summon, shrink, placement rules): the pure half of a `livemods` feature (`<feature>/mod.rs`) with tests; game calls stay in its `live.rs`.
+- Cooked data (engram, item, data-only structure subclass): `ark-render/tools/mod/uasset.ts`, checked by `bun test ark-render/tools/mod`.
+- Landing is what puts a change into Jon's game: once `door` lands it, the one end-of-work in-game reload carries it. Workers never run `openark dev` themselves mid-work.
+
 ## Trying a change in the game: hot reload
 
 Jon plays on his own Tiny ARK and his own cluster; try in-game changes there by hot reload. Never boot a second ARK or restart his game or a map for a change hot reload can carry.
