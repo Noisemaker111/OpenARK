@@ -26,6 +26,9 @@
 //   announce <Win64>/ark-payload/reload-notice.json: which side, which feature, the commit's `Users see:` line (else its
 //            subject), live or failed. The payload shows it on Jon's HUD (hud/reload_notice.rs)
 //   record   target/reload-events.jsonl, one line per commit and event: live / failed / used / error
+//   card     the first time the payload logs `reload card: showing <id>`, `reload watch` grabs the game window
+//            (OpenARK's `game screenshot`, no input) into target/reload/card-<id>-<n>.png: the card drawn in the real
+//            game, not a render. It keeps watching while a staged card has not been shown (ARK closed at reload), 24 h.
 //   watch    a background `reload watch` follows ark-render.log and the server logs. A commit names what real use looks
 //            like with a trailer `In-game: client: <regex>` or `In-game: server: <regex>`; the first matching line is its
 //            `used` event. Errors (panics, failed hooks, rollbacks, crash files) after a reload are `error` events.
@@ -224,6 +227,22 @@ export function pinProblem(at: string | undefined, resolved: string | null, land
   if (!resolved) return `--at ${at}: no such commit here (git fetch origin main first)`;
   if (!landed) return `--at ${at}: ${resolved.slice(0, 10)} is not on origin/main; reload ships only landed commits`;
   return null;
+}
+
+/** The notice id in the payload's `reload card: showing <id> (...)` log line, or null. */
+export function cardShown(line: string): string | null {
+  return /reload card: showing (\S+)/.exec(line)?.[1] ?? null;
+}
+
+/** A staged card not yet shown to the end keeps the watcher up (ARK was closed at reload): id of the notice, else null. */
+export function cardWaiting(noticeText: string | null, seenText: string | null): string | null {
+  if (!noticeText) return null;
+  try {
+    const id = (JSON.parse(noticeText) as { id?: unknown }).id;
+    return typeof id === "string" && id && id !== seenText?.trim() ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Wait reason before a batch may start, or null when it may: the last door landing on origin/main was under quietS ago. */
@@ -692,12 +711,17 @@ async function watchUse() {
   const errorsSaid = new Set<string>();
   let lastServerPoll = 0;
   let idleSince = Date.now();
+  const started = Date.now();
+  const shot = new Set<string>();
+  const payloadDir = join(win64, "ark-payload");
+  const readOr = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : null);
   say(`reload watch: following ${clientLog} and the server logs for real use and errors`);
   for (;;) {
     const events = readEvents();
     const pending = pendingUse(events, Date.now(), 24 * 3600_000);
     const recentLive = events.filter((e) => (e.event === "live") && Date.now() - Date.parse(e.at) < 3600_000) as Extract<ReloadEvent, { subject: string }>[];
-    if (!pending.length && !recentLive.length) {
+    const staged = Date.now() - started < 24 * 3600_000 ? cardWaiting(readOr(join(payloadDir, "reload-notice.json")), readOr(join(payloadDir, "reload-notice.seen"))) : null;
+    if (!pending.length && !recentLive.length && !staged) {
       if (Date.now() - idleSince > 30 * 60_000) return say("reload watch: nothing pending for 30 min; exiting");
     } else idleSince = Date.now();
     const run = recentLive.at(-1)?.run ?? "watch";
@@ -705,6 +729,11 @@ async function watchUse() {
     const { text, end } = readFrom(clientLog, off);
     off = end;
     const clientLines = text.split(/\r?\n/).filter(Boolean);
+    for (const id of clientLines.map(cardShown).filter((x): x is string => !!x)) {
+      if (shot.has(id)) continue;
+      shot.add(id);
+      void captureCard(id);
+    }
     for (const p of pending.filter((x) => x.side === "client")) {
       const hit = clientLines.find((l) => p.re.test(l));
       if (hit) {
@@ -747,6 +776,19 @@ async function watchUse() {
     }
     // New game log lines or a new reload event wake this at once; otherwise the next map-log read is the deadline.
     await changeOrDeadline([clientLog, files.events], Math.max(1000, 30_000 - (Date.now() - lastServerPoll)));
+  }
+}
+
+/** The card on screen in the real game: two grabs of the game window by OpenARK itself (no input), while it is up. */
+async function captureCard(id: string) {
+  const exe = ["target/fast/ark-patcher.exe", "target/release/ark-patcher.exe"].map((r) => join(root, r)).find((p) => existsSync(p));
+  if (!exe) return say(`card ${id} is showing in game, but no ark-patcher.exe under target/ to capture it`);
+  const safe = id.replace(/[^\w.-]/g, "-");
+  for (const [n, waitMs] of [[1, 2_000], [2, 4_000]] as const) {
+    await Bun.sleep(waitMs);
+    const out = join(files.logs, `card-${safe}-${n}.png`);
+    const p = Bun.spawnSync([exe, "game", "screenshot", out, "--timeout", "20"], { cwd: root, stdout: "pipe", stderr: "pipe", timeout: 40_000 });
+    say(existsSync(out) ? `CARD in game: ${out}` : `card ${id}: screenshot ${n} failed: ${(p.stdout.toString() + p.stderr.toString()).trim().slice(0, 200)}`);
   }
 }
 

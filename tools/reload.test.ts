@@ -20,6 +20,8 @@ import {
   whatsNew,
   type Commit,
   type ReloadEvent,
+  cardShown,
+  cardWaiting,
   pinProblem,
 } from "./reload.ts";
 
@@ -257,5 +259,21 @@ describe("reload --at pins one landed commit", () => {
     // A worktree's own commit, not on origin/main: reload ships only landed code.
     expect(pinProblem("abc1234", sha, false)).toContain("not on origin/main");
     expect(pinProblem("abc1234", sha, true)).toBeNull();
+  });
+});
+
+describe("reload watch captures the card in the real game", () => {
+  test("the payload's show line names the notice id", () => {
+    // hud/reload_card.rs: crate::log(&format!("reload card: showing {id} ({} line(s), +{} more)", ...))
+    expect(cardShown("[12:00:01] reload card: showing 2026-12-21T18-45-25-851Z (6 line(s), +16 more)")).toBe("2026-12-21T18-45-25-851Z");
+    expect(cardShown("reload card: nothing")).toBeNull();
+  });
+  test("a staged card not yet seen keeps the watcher up; a seen one does not", () => {
+    const n = JSON.stringify({ id: "r1", items: [{ what: "x", state: "live" }] });
+    expect(cardWaiting(n, null)).toBe("r1");
+    expect(cardWaiting(n, "r0\n")).toBe("r1");
+    expect(cardWaiting(n, "r1\n")).toBeNull();
+    expect(cardWaiting(null, null)).toBeNull();
+    expect(cardWaiting("{not json", null)).toBeNull();
   });
 });
