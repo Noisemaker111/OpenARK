@@ -77,37 +77,127 @@ fn tame_changed(prev: &WireTame, cur: &WireTame) -> bool {
 
 /// A summoned tame always lands within this distance of the player (100 m).
 pub const SUMMON_MAX_UU: f32 = 10_000.0;
-/// One summon per player per this many milliseconds.
-pub const SUMMON_COOLDOWN_MS: u64 = 2_000;
+/// One summon per player per two minutes (Jon, Dec 20: "has a 2 min cool down"). The phone and
+/// the map's right-click share it: they are two ways to make the same call.
+pub const SUMMON_COOLDOWN_MS: u64 = 120_000;
+/// A Tracker (the radar tier) calls tames within this distance of itself (100 m). A Tek Tracker
+/// has no limit.
+pub const TRACKER_RANGE_UU: f32 = 10_000.0;
 /// Landing rings around the player (uu), nearest first; every one stays inside `SUMMON_MAX_UU`.
 const SUMMON_RINGS_UU: [f32; 9] = [500.0, 800.0, 1_200.0, 1_800.0, 2_700.0, 4_000.0, 6_000.0, 8_000.0, 9_500.0];
 /// Directions tried on each ring, in degrees from where the player faces (in front first).
 const SUMMON_ANGLES_DEG: [f32; 8] = [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0];
 
-/// Why a `tamesummon` request was refused (wire codes for `tamesummon_res err|<code>`).
+/// Why a summon was refused (wire codes for `tamesummon_res err|<code>` and `phone_res err|<code>`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SummonError {
-    Cooldown,
+    /// Seconds until the player may summon again.
+    Cooldown(u64),
     SenderDead,
     NotFound,
     NotYours,
     Ridden,
     Carried,
     NoRoom,
+    /// The tribe has no Tracker or Tek Tracker placed (never built, or destroyed).
+    NoTracker,
+    /// The tribe's trackers are all without power.
+    Unpowered,
+    /// Only Trackers have power, and the tame is more than 100 m from every one of them.
+    OutOfRange,
 }
 
 impl SummonError {
-    pub fn as_str(self) -> &'static str {
+    /// The wire code; a cooldown carries its seconds (`cooldown:87`).
+    pub fn code(self) -> String {
         match self {
-            Self::Cooldown => "cooldown",
-            Self::SenderDead => "sender_dead",
-            Self::NotFound => "not_found",
-            Self::NotYours => "not_yours",
-            Self::Ridden => "ridden",
-            Self::Carried => "carried",
-            Self::NoRoom => "no_room",
+            Self::Cooldown(s) => format!("cooldown:{s}"),
+            Self::SenderDead => "sender_dead".into(),
+            Self::NotFound => "not_found".into(),
+            Self::NotYours => "not_yours".into(),
+            Self::Ridden => "ridden".into(),
+            Self::Carried => "carried".into(),
+            Self::NoRoom => "no_room".into(),
+            Self::NoTracker => "no_tracker".into(),
+            Self::Unpowered => "unpowered".into(),
+            Self::OutOfRange => "out_of_range".into(),
         }
     }
+}
+
+/// The two tracker tiers. ASE has no tracker structure and new items need a Workshop mod every
+/// player downloads, so vanilla powered structures stand in, each with its own engram: a running
+/// Electrical Generator is the Tracker (radar, 100 m), a powered Tek Transmitter the Tek Tracker
+/// (no limit). Structures Plus versions count too (the cluster runs S+).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TrackerTier {
+    Radar,
+    Tek,
+}
+
+impl TrackerTier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Radar => "radar",
+            Self::Tek => "tek",
+        }
+    }
+}
+
+/// The tier a placed structure's class gives, if it is a tracker.
+pub fn tracker_tier(class_name: &str) -> Option<TrackerTier> {
+    match class_name {
+        "ElectricGenerator_C" | "BP_Generator_C" => Some(TrackerTier::Radar),
+        "StorageBox_TekTransmitter_C" | "BP_TransmitterPlus_C" => Some(TrackerTier::Tek),
+        _ => None,
+    }
+}
+
+/// One of a tribe's trackers as the server reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrackerState {
+    pub tier: TrackerTier,
+    pub pos: [f32; 3],
+    pub powered: bool,
+}
+
+/// Whether the tribe's trackers can call a tame standing at `dino`: any powered Tek Tracker can,
+/// a powered Tracker only within `TRACKER_RANGE_UU` of itself.
+pub fn tracker_reach(trackers: &[TrackerState], dino: [f32; 3]) -> Result<(), SummonError> {
+    if trackers.is_empty() {
+        return Err(SummonError::NoTracker);
+    }
+    let powered: Vec<&TrackerState> = trackers.iter().filter(|t| t.powered).collect();
+    if powered.is_empty() {
+        return Err(SummonError::Unpowered);
+    }
+    let in_range = |t: &&TrackerState| {
+        let d2: f32 = t.pos.iter().zip(dino.iter()).map(|(a, b)| (a - b) * (a - b)).sum();
+        d2 <= TRACKER_RANGE_UU * TRACKER_RANGE_UU
+    };
+    if powered.iter().any(|t| t.tier == TrackerTier::Tek) || powered.iter().any(in_range) {
+        Ok(())
+    } else {
+        Err(SummonError::OutOfRange)
+    }
+}
+
+/// `phone_res state|<tier>|<cooldown s>|<x,y,z;...>`: the best powered tier (`tek`, `radar`,
+/// `unpowered` when trackers exist but none has power, `none`), the seconds until the next call,
+/// and every powered Tracker's position so the phone can grey out tames beyond 100 m of all of them.
+pub fn encode_phone_state(trackers: &[TrackerState], cooldown_s: u64) -> String {
+    let best = trackers.iter().filter(|t| t.powered).map(|t| t.tier).max();
+    let tier = match best {
+        Some(t) => t.as_str(),
+        None if trackers.is_empty() => "none",
+        None => "unpowered",
+    };
+    let radars: Vec<String> = trackers
+        .iter()
+        .filter(|t| t.powered && t.tier == TrackerTier::Radar)
+        .map(|t| format!("{:.0},{:.0},{:.0}", t.pos[0], t.pos[1], t.pos[2]))
+        .collect();
+    format!("phone_res state|{tier}|{cooldown_s}|{}", radars.join(";"))
 }
 
 /// What the server read off the dino a player asked to summon.
@@ -173,7 +263,7 @@ pub fn short_species_name(class_name: &str) -> String {
 }
 
 #[cfg(target_os = "linux")]
-pub use live::{summon, sync_player, tick};
+pub use live::{phone_state, summon, sync_player, tick};
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -205,6 +295,11 @@ mod live {
         last_pass: HashMap<i32, Vec<TameSnap>>,
         /// `UClass*` -> (blueprint class path, species name); cleared every pass so unloaded mod classes never linger.
         classes: HashMap<usize, (String, String)>,
+        /// `UClass*` -> tracker tier (None: not a tracker); cleared every pass like `classes`.
+        tracker_classes: HashMap<usize, Option<TrackerTier>>,
+        /// Per tribe: each tracker actor, its tier and where it stands (power is read when asked).
+        trackers_building: HashMap<i32, Vec<(usize, TrackerTier, [f32; 3])>>,
+        trackers: HashMap<i32, Vec<(usize, TrackerTier, [f32; 3])>>,
     }
 
     thread_local! {
@@ -279,6 +374,48 @@ mod live {
         static SUMMON_LAST: RefCell<HashMap<Player, Instant>> = RefCell::new(HashMap::new());
     }
 
+    /// A placed tracker of a wanted tribe: (team, actor, tier, position).
+    fn tracker_of(a: usize, teams: &HashSet<i32>, classes: &mut HashMap<usize, Option<TrackerTier>>) -> Option<(i32, usize, TrackerTier, [f32; 3])> {
+        if !unsafe { is_valid_uobj(a) } {
+            return None;
+        }
+        let tier = (*classes.entry(reflect::obj_class(a)).or_insert_with(|| tracker_tier(&reflect::class_name(a))))?;
+        let team = reflect::get::<i32>(a, "TargetingTeam")?;
+        if !teams.contains(&team) || reflect::get_bool(a, "bPendingKillPending") == Some(true) {
+            return None;
+        }
+        let pos = actor_root_location(a).map(|v| [v.x, v.y, v.z]).or_else(|| actor_location_arr(a))?;
+        Some((team, a, tier, pos))
+    }
+
+    /// A generator runs (`bContainerActivated`); a Tek Transmitter has power (`bIsPowered`,
+    /// what APrimalStructureItemContainer::IsPowered returns).
+    fn powered(a: usize) -> bool {
+        reflect::get_bool(a, "bIsPowered") == Some(true) || reflect::get_bool(a, "bContainerActivated") == Some(true)
+    }
+
+    /// The tribe's trackers from the last finished pass, still standing, with power read now.
+    fn trackers_now(team: i32) -> Vec<TrackerState> {
+        LIVE.with(|cell| {
+            cell.borrow().trackers.get(&team).map_or_else(Vec::new, |v| {
+                v.iter()
+                    .filter(|(a, ..)| unsafe { is_valid_uobj(*a) } && reflect::get_bool(*a, "bPendingKillPending") != Some(true))
+                    .map(|&(a, tier, pos)| TrackerState { tier, pos, powered: powered(a) })
+                    .collect()
+            })
+        })
+    }
+
+    fn cooldown_left_s(p: Player, now: Instant) -> u64 {
+        let cool = Duration::from_millis(SUMMON_COOLDOWN_MS);
+        SUMMON_LAST.with(|m| m.borrow().get(&p).map_or(0, |&t| cool.saturating_sub(now.duration_since(t)).as_secs_f32().ceil() as u64))
+    }
+
+    /// `arkmods phonestate`: what the phone shows before its menu (tier, cooldown, Tracker spots).
+    pub fn phone_state(p: Player) -> String {
+        encode_phone_state(&trackers_now(players::tribe_id(p)), cooldown_left_s(p, Instant::now()))
+    }
+
     /// Finds the live dino the map knows as `id`.
     fn find_dino(world: usize, id: u64) -> Option<usize> {
         let mut found = None;
@@ -316,9 +453,9 @@ mod live {
     /// `SUMMON_MAX_UU` of them. Returns the tame's display name.
     pub fn summon(gm: usize, p: Player, id: u64) -> Result<String, SummonError> {
         let now = Instant::now();
-        let cool = Duration::from_millis(SUMMON_COOLDOWN_MS);
-        if SUMMON_LAST.with(|m| m.borrow().get(&p).is_some_and(|&t| now.duration_since(t) < cool)) {
-            return Err(SummonError::Cooldown);
+        let left = cooldown_left_s(p, now);
+        if left > 0 {
+            return Err(SummonError::Cooldown(left));
         }
         let (surv, mount) = p.resolve();
         let surv = surv.map_or(0, ark_modkit::Survivor::ptr);
@@ -329,7 +466,8 @@ mod live {
         let dino = find_dino(world, id);
         authorize_summon(alive && player_at.is_some(), players::tribe_id(p), dino.map(summon_target))?;
         let (Some(dino), Some((at, yaw))) = (dino, player_at) else { return Err(SummonError::NotFound) };
-        SUMMON_LAST.with(|m| m.borrow_mut().insert(p, now));
+        let dino_at = actor_root_location(dino).map(|v| [v.x, v.y, v.z]).or_else(|| actor_location_arr(dino)).ok_or(SummonError::NotFound)?;
+        tracker_reach(&trackers_now(players::tribe_id(p)), dino_at)?;
         let name = reflect::get_fstring(dino, "TamedName")
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
@@ -346,6 +484,7 @@ mod live {
             // tame's capsule would sit inside rock or a wall.
             let face = (at[1] - dest[1]).atan2(at[0] - dest[0]).to_degrees();
             if super::super::live::teleport_actor_checked(dino, dest, face) {
+                SUMMON_LAST.with(|m| m.borrow_mut().insert(p, now));
                 eprintln!(
                     "livemods: map_social: {} summoned tame {id:#x} ({name}) to ({:.0}, {:.0}, {:.0})",
                     players::name(p),
@@ -395,14 +534,18 @@ mod live {
                     l.teams = capable.iter().map(|&p| players::tribe_id(p)).filter(|&t| t >= WILD_TEAM_MAX).collect();
                     l.building.clear();
                     l.classes.clear();
+                    l.tracker_classes.clear();
+                    l.trackers_building.clear();
                     (0, 0)
                 }
             };
             let world = if unsafe { is_valid_uobj(gm) } { unsafe { ark_server_abi::world::get_world_from_actor(gm) } } else { game_world() };
-            let Live { teams, building, classes, .. } = &mut *l;
+            let Live { teams, building, classes, tracker_classes, trackers_building, .. } = &mut *l;
             let next = for_each_actor_slice(world, cursor, ACTORS_PER_TICK, |a| {
                 if let Some((team, snap)) = snapshot(a, teams, classes) {
                     building.entry(team).or_default().push(snap);
+                } else if let Some((team, actor, tier, pos)) = tracker_of(a, teams, tracker_classes) {
+                    trackers_building.entry(team).or_default().push((actor, tier, pos));
                 }
             });
             l.cursor = next;
@@ -410,6 +553,7 @@ mod live {
                 return;
             }
             l.last_pass = std::mem::take(&mut l.building);
+            l.trackers = std::mem::take(&mut l.trackers_building);
             for &p in capable {
                 let team = players::tribe_id(p);
                 let Live { viewers, last_pass, .. } = &mut *l;
@@ -525,5 +669,51 @@ mod tests {
         assert_eq!(summon_dest(at, [1_500.0, -2_000.0], 250.0, 120.0), Some([1_500.0, -2_000.0, 420.0]));
         assert_eq!(summon_dest(at, [11_500.0, -2_000.0], 250.0, 120.0), None);
         assert_eq!(summon_dest(at, [1_500.0, -2_000.0], -10_000.0, 120.0), None);
+    }
+
+    fn tracker(tier: TrackerTier, x: f32, powered: bool) -> TrackerState {
+        TrackerState { tier, pos: [x, 0.0, 0.0], powered }
+    }
+
+    #[test]
+    fn a_tracker_calls_within_100_m_of_itself_and_a_tek_tracker_from_anywhere() {
+        let radar = tracker(TrackerTier::Radar, 0.0, true);
+        assert_eq!(tracker_reach(&[radar], [9_999.0, 0.0, 0.0]), Ok(()));
+        assert_eq!(tracker_reach(&[radar], [10_001.0, 0.0, 0.0]), Err(SummonError::OutOfRange));
+        // Two Trackers: in range of either one is enough.
+        assert_eq!(tracker_reach(&[radar, tracker(TrackerTier::Radar, 50_000.0, true)], [45_000.0, 0.0, 0.0]), Ok(()));
+        let tek = tracker(TrackerTier::Tek, 0.0, true);
+        assert_eq!(tracker_reach(&[tek], [5_000_000.0, 0.0, 0.0]), Ok(()));
+    }
+
+    #[test]
+    fn no_tracker_or_no_power_refuses_with_its_own_reason() {
+        assert_eq!(tracker_reach(&[], [0.0; 3]), Err(SummonError::NoTracker));
+        let off = [tracker(TrackerTier::Radar, 0.0, false), tracker(TrackerTier::Tek, 0.0, false)];
+        assert_eq!(tracker_reach(&off, [0.0; 3]), Err(SummonError::Unpowered));
+        // An unpowered Tek Tracker does not lift the powered Tracker's range.
+        let mixed = [tracker(TrackerTier::Radar, 0.0, true), tracker(TrackerTier::Tek, 0.0, false)];
+        assert_eq!(tracker_reach(&mixed, [20_000.0, 0.0, 0.0]), Err(SummonError::OutOfRange));
+    }
+
+    #[test]
+    fn tracker_classes_and_wire_codes() {
+        assert_eq!(tracker_tier("ElectricGenerator_C"), Some(TrackerTier::Radar));
+        assert_eq!(tracker_tier("BP_Generator_C"), Some(TrackerTier::Radar));
+        assert_eq!(tracker_tier("StorageBox_TekTransmitter_C"), Some(TrackerTier::Tek));
+        assert_eq!(tracker_tier("BP_TransmitterPlus_C"), Some(TrackerTier::Tek));
+        assert_eq!(tracker_tier("StorageBox_TekGenerator_C"), None);
+        assert_eq!(SummonError::Cooldown(87).code(), "cooldown:87");
+        assert_eq!(SummonError::OutOfRange.code(), "out_of_range");
+        assert_eq!(SUMMON_COOLDOWN_MS, 120_000);
+    }
+
+    #[test]
+    fn phone_state_names_the_best_powered_tier_and_the_tracker_spots() {
+        assert_eq!(encode_phone_state(&[], 0), "phone_res state|none|0|");
+        assert_eq!(encode_phone_state(&[tracker(TrackerTier::Radar, 0.0, false)], 0), "phone_res state|unpowered|0|");
+        assert_eq!(encode_phone_state(&[tracker(TrackerTier::Radar, 1500.0, true)], 42), "phone_res state|radar|42|1500,0,0");
+        let both = [tracker(TrackerTier::Radar, 1.0, true), tracker(TrackerTier::Tek, 2.0, true)];
+        assert_eq!(encode_phone_state(&both, 0), "phone_res state|tek|0|1,0,0");
     }
 }
