@@ -25,15 +25,14 @@
 //! below is the gate). Event waits use [`STEP_TIMEOUT`] deadlines.
 
 use ark_contracts::handover::{
-    compare_snapshots, format_reconnect, inventory_fingerprint, parse_reconnect, parse_snapshot,
-    players_file,
+    compare_snapshots, format_reconnect, inventory_fingerprint, parse_reconnect, parse_snapshot, players_file,
 };
 use ark_contracts::kv::atomic_write;
 use ark_contracts::paths::LIVE_RECONNECT_DONE;
 use ark_handover::gate::StandbyGate;
-use ark_server_net::a2s::{SINGLE_HEADER, parse_a2s_info};
 use ark_mods_runtime::profiles::ArkProfile;
 use ark_server::LaunchConfig;
+use ark_server_net::a2s::{SINGLE_HEADER, parse_a2s_info};
 use ark_server_net::actor_channel::{ActorChannel, ActorSpawnHeader, ContentBlockHeader};
 use ark_server_net::bitstream::{BitReader, Guid, UniqueNetIdRepl};
 use ark_server_net::control::{ControlMessage, HandshakeConfig};
@@ -213,11 +212,9 @@ fn build_fixture(save_dir: &Path) -> PathBuf {
 
     // Fixture self-check: the exported bytes must re-load and restore the
     // stock pawn (LinkedPlayerDataID) with exactly the non-engram hatchet.
-    let (reloaded, _) = World::load_save_bytes(&std::fs::read(&save_path).unwrap())
-        .expect("fixture .ark must re-parse");
-    let mut gp = ark_server::gameplay_world::GameplayWorld::new(
-        ark_gameplay::ServerRules::default(),
-    );
+    let (reloaded, _) =
+        World::load_save_bytes(&std::fs::read(&save_path).unwrap()).expect("fixture .ark must re-parse");
+    let mut gp = ark_server::gameplay_world::GameplayWorld::new(ark_gameplay::ServerRules::default());
     let (profs, _) = gp.load_profiles_and_tribes(save_dir);
     assert_eq!(profs, 1, "fixture profile must load");
     let restored = gp
@@ -225,7 +222,11 @@ fn build_fixture(save_dir: &Path) -> PathBuf {
         .expect("stock pawn must restore by LinkedPlayerDataID after export/load");
     assert_eq!(restored.player_data_id, Some(PLAYER_DATA_ID));
     assert_eq!(restored.location, FIXTURE_AT);
-    assert_eq!(restored.items.len(), 1, "only the non-engram hatchet survives export/load");
+    assert_eq!(
+        restored.items.len(),
+        1,
+        "only the non-engram hatchet survives export/load"
+    );
     assert_eq!(restored.items[0].0.class_name, HATCHET);
 
     save_path
@@ -236,7 +237,9 @@ fn linked_player_data_id(world: &World) -> Option<u64> {
         if !world.objects().is_active(id) {
             continue;
         }
-        let Some(cls_ref) = world.objects().class_of(id) else { continue };
+        let Some(cls_ref) = world.objects().class_of(id) else {
+            continue;
+        };
         let cls = world.names().resolve(cls_ref);
         if cls.contains("PlayerPawnTest_Male_C") {
             return prop_u64_value(world, id, "LinkedPlayerDataID");
@@ -314,7 +317,8 @@ impl HeadlessClient {
     fn connect(addr: SocketAddr, steam_id: u64, player_name: &str) -> Self {
         let sock = UdpSocket::bind("127.0.0.1:0").expect("bind client UDP");
         sock.connect(addr).expect("connect client UDP");
-        sock.set_read_timeout(Some(Duration::from_millis(10))).expect("set timeout");
+        sock.set_read_timeout(Some(Duration::from_millis(10)))
+            .expect("set timeout");
         let now = Instant::now();
         Self {
             sock,
@@ -397,19 +401,13 @@ impl HeadlessClient {
         let _ = self.flush();
     }
 
-    fn handle_bunch(
-        &mut self,
-        bunch: ark_server_net::packet::Bunch,
-    ) -> Result<(), String> {
+    fn handle_bunch(&mut self, bunch: ark_server_net::packet::Bunch) -> Result<(), String> {
         if bunch.ch_index == CONTROL_CHANNEL_INDEX && bunch.ch_type == ChannelType::Control {
             for msg in ControlMessage::decode_bunch(&bunch)? {
                 match msg {
                     ControlMessage::Challenge { .. } if !self.got_challenge => {
                         self.got_challenge = true;
-                        let url = format!(
-                            "/TheIsland?Name={}?Password={}",
-                            self.player_name, JOIN_PASSWORD
-                        );
+                        let url = format!("/TheIsland?Name={}?Password={}", self.player_name, JOIN_PASSWORD);
                         self.conn.send_bunch(
                             ControlMessage::Login {
                                 client_response: "OK".into(),
@@ -424,12 +422,10 @@ impl HeadlessClient {
                     ControlMessage::Welcome { level_name, .. } if !self.sent_join => {
                         self.welcome_map = level_name;
                         self.sent_join = true;
-                        self.conn.send_bunch(
-                            ControlMessage::Netspeed { net_speed: 65_536 }.to_bunch(false),
-                        )?;
-                        self.conn.send_bunch(
-                            ControlMessage::Join { join_token: 42 }.to_bunch(false),
-                        )?;
+                        self.conn
+                            .send_bunch(ControlMessage::Netspeed { net_speed: 65_536 }.to_bunch(false))?;
+                        self.conn
+                            .send_bunch(ControlMessage::Join { join_token: 42 }.to_bunch(false))?;
                         self.flush()?;
                     }
                     ControlMessage::Failure { error_msg } => {
@@ -447,7 +443,9 @@ impl HeadlessClient {
         if bunch.has_guids {
             let _ = self.pm.read_export_block(&mut r, &mut self.guid_cache);
         }
-        if bunch.has_must_be_mapped_guids && let Ok(cnt) = r.read_u16() {
+        if bunch.has_must_be_mapped_guids
+            && let Ok(cnt) = r.read_u16()
+        {
             for _ in 0..cnt {
                 let _ = r.read_u32();
             }
@@ -466,14 +464,17 @@ impl HeadlessClient {
         // Capture RPC blocks arriving on our player-controller channel.
         if self.pc_channel == Some(bunch.ch_index) {
             while r.bits_left() >= 2 {
-                let Ok(hdr) = ContentBlockHeader::read_from(&mut r, cur_actor, &mut self.pm, &mut self.guid_cache) else {
+                let Ok(hdr) = ContentBlockHeader::read_from(&mut r, cur_actor, &mut self.pm, &mut self.guid_cache)
+                else {
                     break;
                 };
                 if hdr.is_deleted_subobject() {
                     continue;
                 }
                 let Ok(payload_bits) = r.read_int_packed() else { break };
-                let Ok(payload_bytes) = r.read_bits(payload_bits as usize) else { break };
+                let Ok(payload_bytes) = r.read_bits(payload_bits as usize) else {
+                    break;
+                };
                 if !hdr.has_rep_layout
                     && hdr.is_actor
                     && let Ok(mut pr) = BitReader::new(&payload_bytes, payload_bits as usize)
@@ -498,7 +499,10 @@ impl HeadlessClient {
                 return;
             }
         }
-        panic!("timed out waiting for {what} (welcome='{}' joined={})", self.welcome_map, self.sent_join);
+        panic!(
+            "timed out waiting for {what} (welcome='{}' joined={})",
+            self.welcome_map, self.sent_join
+        );
     }
 
     /// Marks this client OpenARK-capable via the inbound `arkmods hello`
@@ -529,10 +533,9 @@ impl HeadlessClient {
     }
 
     fn rpc_with_str_prefix(&self, name: &str, prefix: &str) -> Option<&CapturedRpc> {
-        self.rpcs.iter().find(|r| {
-            r.name == name
-                && matches!(r.args.first(), Some(PropValue::Str(s)) if s.starts_with(prefix))
-        })
+        self.rpcs
+            .iter()
+            .find(|r| r.name == name && matches!(r.args.first(), Some(PropValue::Str(s)) if s.starts_with(prefix)))
     }
 }
 
@@ -540,7 +543,8 @@ impl HeadlessClient {
 /// polling), so the single `NMT_Hello` cannot be lost or duplicated.
 fn wait_server_up(query_addr: SocketAddr) {
     let sock = UdpSocket::bind("127.0.0.1:0").expect("bind A2S liveness probe");
-    sock.set_read_timeout(Some(Duration::from_millis(80))).expect("probe timeout");
+    sock.set_read_timeout(Some(Duration::from_millis(80)))
+        .expect("probe timeout");
     let req = b"\xff\xff\xff\xffTSource Engine Query\0";
     let mut buf = [0u8; 2048];
     let deadline = Instant::now() + STEP_TIMEOUT;
@@ -653,7 +657,11 @@ fn headless_wire_handover_zero_loss() {
 
     let before_all = parse_snapshot(&std::fs::read_to_string(&before_path).unwrap());
     let before: Vec<_> = before_all.into_iter().filter(|s| s.id == STEAM_ID).collect();
-    assert_eq!(before.len(), 1, "capable survivor must be in before snapshot: {before:?}");
+    assert_eq!(
+        before.len(),
+        1,
+        "capable survivor must be in before snapshot: {before:?}"
+    );
     let b = &before[0];
     assert!(b.alive, "restored survivor must be alive: {b:?}");
     assert_eq!(b.id, STEAM_ID);
@@ -680,16 +688,23 @@ fn headless_wire_handover_zero_loss() {
     loop {
         capable.pump_step();
         vanilla.pump_step();
-        if capable.rpc_with_str_prefix("ClientRunLocalConsoleCommand", "arkmods reconnect ").is_some()
+        if capable
+            .rpc_with_str_prefix("ClientRunLocalConsoleCommand", "arkmods reconnect ")
+            .is_some()
             && vanilla.rpc("ClientTravelInternal").is_some()
         {
             break;
         }
-        assert!(Instant::now() < rpc_deadline, "timed out waiting for reconnect wire RPCs");
+        assert!(
+            Instant::now() < rpc_deadline,
+            "timed out waiting for reconnect wire RPCs"
+        );
     }
 
     assert!(
-        capable.rpc_with_str_prefix("ClientRunLocalConsoleCommand", "arkmods ping").is_some(),
+        capable
+            .rpc_with_str_prefix("ClientRunLocalConsoleCommand", "arkmods ping")
+            .is_some(),
         "join greeting must send ClientRunLocalConsoleCommand(\"arkmods ping\")"
     );
     let console_rpc = capable
@@ -711,8 +726,14 @@ fn headless_wire_handover_zero_loss() {
         Some(PropValue::Str(s)) => s.clone(),
         other => panic!("travel RPC arg0 must be Str, got {other:?}"),
     };
-    assert!(travel_url.contains(&format!("127.0.0.1:{game_b}")), "travel url: {travel_url}");
-    assert!(travel_url.contains(JOIN_PASSWORD), "travel url carries password: {travel_url}");
+    assert!(
+        travel_url.contains(&format!("127.0.0.1:{game_b}")),
+        "travel url: {travel_url}"
+    );
+    assert!(
+        travel_url.contains(JOIN_PASSWORD),
+        "travel url carries password: {travel_url}"
+    );
 
     let done_path = state_a.join(LIVE_RECONNECT_DONE);
     wait_until("live-reconnect.done", STEP_TIMEOUT, || done_path.is_file());
@@ -741,7 +762,10 @@ fn headless_wire_handover_zero_loss() {
             capable.pump_step();
             vanilla.pump_step();
         }
-        assert!(paused_ok, "A2S pause must drop query packets silently; last probe: {last}");
+        assert!(
+            paused_ok,
+            "A2S pause must drop query packets silently; last probe: {last}"
+        );
     }
 
     // Thaw resumes A cleanly (both clients and original SERVER_STEAM_ID visible in A2S again).
@@ -765,8 +789,8 @@ fn headless_wire_handover_zero_loss() {
 
     // --- SaveWorld on A: LinkedPlayerDataID preserved ------------------------
     let rcon_addr_a: SocketAddr = format!("127.0.0.1:{rcon_a}").parse().unwrap();
-    let save_reply = rcon_client_command(rcon_addr_a, ADMIN_PASSWORD, "SaveWorld", STEP_TIMEOUT)
-        .expect("RCON SaveWorld");
+    let save_reply =
+        rcon_client_command(rcon_addr_a, ADMIN_PASSWORD, "SaveWorld", STEP_TIMEOUT).expect("RCON SaveWorld");
     assert!(save_reply.contains("World Saved"), "SaveWorld reply: {save_reply}");
     wait_until("A saved .ark with LinkedPlayerDataID", STEP_TIMEOUT, || {
         std::fs::read(&saved_b_path)
@@ -775,7 +799,10 @@ fn headless_wire_handover_zero_loss() {
             .map(|(w, _)| linked_player_data_id(&w) == Some(PLAYER_DATA_ID))
             .unwrap_or(false)
     });
-    assert!(save_b.join(format!("{STEAM_ID}.arkprofile")).is_file(), "profile written beside save");
+    assert!(
+        save_b.join(format!("{STEAM_ID}.arkprofile")).is_file(),
+        "profile written beside save"
+    );
 
     // --- Standby B cutover + reconnect via the exact RPC host:port ----------
     let standby_b_arg = standby_b.to_string_lossy().into_owned();
@@ -803,9 +830,10 @@ fn headless_wire_handover_zero_loss() {
     assert_eq!(live.owning_id, SERVER_STEAM_ID);
 
     // Parse the reconnect target from A's own console RPC (exact host:port).
-    let rpc_line = console_cmd.strip_prefix("arkmods reconnect ").expect("arkmods reconnect prefix");
-    let (b_addr, b_game_port, b_qport, _b_pw) =
-        parse_reconnect(rpc_line).expect("parse reconnect line from RPC");
+    let rpc_line = console_cmd
+        .strip_prefix("arkmods reconnect ")
+        .expect("arkmods reconnect prefix");
+    let (b_addr, b_game_port, b_qport, _b_pw) = parse_reconnect(rpc_line).expect("parse reconnect line from RPC");
     assert_eq!(b_game_port, game_b);
     assert_eq!(b_qport, query_b);
     let game_addr_b: SocketAddr = b_addr.parse().expect("B game addr from RPC");

@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
-use ark_world::store::ObjectId;
 use ark_world::World;
+use ark_world::store::ObjectId;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use ue_archive::tagged::{Property, Tag};
@@ -16,15 +16,7 @@ pub fn temp_dir(prefix: &str, tag: &str) -> PathBuf {
     dir
 }
 
-pub fn set_prop(
-    world: &mut World,
-    id: ObjectId,
-    name: &str,
-    type_name: &str,
-    index: i32,
-    tag: Tag,
-    value: Vec<u8>,
-) {
+pub fn set_prop(world: &mut World, id: ObjectId, name: &str, type_name: &str, index: i32, tag: Tag, value: Vec<u8>) {
     let prop_name = world.names_mut().intern(name);
     let ty = world.names_mut().intern(type_name);
     let size = i32::try_from(value.len()).expect("property value fits i32");
@@ -43,19 +35,51 @@ pub fn set_prop(
 }
 
 pub fn set_i32(world: &mut World, id: ObjectId, name: &str, value: i32) {
-    set_prop(world, id, name, "IntProperty", 0, Tag::None, value.to_le_bytes().to_vec());
+    set_prop(
+        world,
+        id,
+        name,
+        "IntProperty",
+        0,
+        Tag::None,
+        value.to_le_bytes().to_vec(),
+    );
 }
 
 pub fn set_u32(world: &mut World, id: ObjectId, name: &str, value: u32) {
-    set_prop(world, id, name, "UInt32Property", 0, Tag::None, value.to_le_bytes().to_vec());
+    set_prop(
+        world,
+        id,
+        name,
+        "UInt32Property",
+        0,
+        Tag::None,
+        value.to_le_bytes().to_vec(),
+    );
 }
 
 pub fn set_u64(world: &mut World, id: ObjectId, name: &str, value: u64) {
-    set_prop(world, id, name, "UInt64Property", 0, Tag::None, value.to_le_bytes().to_vec());
+    set_prop(
+        world,
+        id,
+        name,
+        "UInt64Property",
+        0,
+        Tag::None,
+        value.to_le_bytes().to_vec(),
+    );
 }
 
 pub fn set_f32(world: &mut World, id: ObjectId, name: &str, value: f32) {
-    set_prop(world, id, name, "FloatProperty", 0, Tag::None, value.to_le_bytes().to_vec());
+    set_prop(
+        world,
+        id,
+        name,
+        "FloatProperty",
+        0,
+        Tag::None,
+        value.to_le_bytes().to_vec(),
+    );
 }
 
 pub fn set_byte(world: &mut World, id: ObjectId, name: &str, value: u8) {
@@ -63,7 +87,15 @@ pub fn set_byte(world: &mut World, id: ObjectId, name: &str, value: u8) {
 }
 
 pub fn set_bool(world: &mut World, id: ObjectId, name: &str, value: bool) {
-    set_prop(world, id, name, "BoolProperty", 0, Tag::Bool(u8::from(value)), Vec::new());
+    set_prop(
+        world,
+        id,
+        name,
+        "BoolProperty",
+        0,
+        Tag::Bool(u8::from(value)),
+        Vec::new(),
+    );
 }
 
 pub fn set_str(world: &mut World, id: ObjectId, name: &str, value: &str) {
@@ -81,7 +113,10 @@ pub fn survivor_content_fixture() -> Vec<(&'static str, ark_server::cdo_compiler
     use ark_server::world_cdo::{PawnMovementOverrides, WorldPackageFacts};
     let package = |parent: &str, pawn_movement: PawnMovementOverrides| CompiledPackageFacts {
         parent_stem: Some(parent.to_string()),
-        world: WorldPackageFacts { pawn_movement, ..WorldPackageFacts::default() },
+        world: WorldPackageFacts {
+            pawn_movement,
+            ..WorldPackageFacts::default()
+        },
         ..CompiledPackageFacts::default()
     };
     let base = PawnMovementOverrides {
@@ -104,7 +139,10 @@ pub fn survivor_content_fixture() -> Vec<(&'static str, ark_server::cdo_compiler
         max_drag_movement_speed: Some(400.0),
         ..PawnMovementOverrides::default()
     };
-    let male = PawnMovementOverrides { walkable_floor_z: Some(0.64278764), ..PawnMovementOverrides::default() };
+    let male = PawnMovementOverrides {
+        walkable_floor_z: Some(0.64278764),
+        ..PawnMovementOverrides::default()
+    };
     let female = PawnMovementOverrides {
         walkable_floor_z: Some(0.64278764),
         jump_off_jump_z_factor: Some(0.78),
@@ -112,7 +150,10 @@ pub fn survivor_content_fixture() -> Vec<(&'static str, ark_server::cdo_compiler
     };
     vec![
         ("playerpawntest", package("shootercharacter", base)),
-        ("playerpawntest_child", package("playerpawntest", PawnMovementOverrides::default())),
+        (
+            "playerpawntest_child",
+            package("playerpawntest", PawnMovementOverrides::default()),
+        ),
         ("playerpawntest_male", package("playerpawntest_child", male)),
         ("playerpawntest_female", package("playerpawntest_child", female)),
     ]
