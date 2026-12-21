@@ -35,14 +35,12 @@
 // One agent at a time per game: staging writes ark-payload/dev-owner.json, and a run from another checkout
 // within DEV_OWNER_HOLD_MIN refuses (names whose build it is) unless --take.
 // Never launches or closes ShooterGame.exe.
-// This is how an agent tries a client change in the real game: a clean tree that goes live (no hook failures,
-// no crash or rollback while settling) writes a record to the primary checkout's target/hot-reload-proofs.jsonl,
-// and `openark land` takes it instead of booting the accept rig's second ARK (tools/gate/real-use.ts).
+// Jon, Dec 21: never mid-work. A change reaches his game once, from a landed commit, after offline checks
+// (AGENTS.md "Trying a change in the game"). A swap fails on hook failures, a crash or a rollback while settling.
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, watch, writeFileSync, openSync, readSync, closeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { sha256Buffer, sha256File } from "./kit/fs.ts";
 import { versionCode, versionLabel } from "./release-version.ts";
-import { clientDirty, clientKey, proofFile, writeProof } from "./gate/real-use.ts";
 import {
   defaultRigHome,
   detectRigSlot,
@@ -669,16 +667,6 @@ async function clientLeg(f: Flags): Promise<Row[]> {
     if (loaderChanged) restart.push(`loader sources changed since ${plan.tinyTag}: close ARK, run 'openark dev --loader'`);
     const swapped = r.same ? `already live (same bytes swapped in earlier)${settled}` : `swapped in ${r.ms} ms (${r.hooks} hooks)${settled}`;
     rows.push({ ...row(restart.length ? "restart-needed" : "live", restart.length ? `${swapped}; but ${restart.join("; ")}` : swapped), at: liveAt });
-    // The record `openark land` takes instead of booting the rig (tools/gate/real-use.ts). Only a clean tree that
-    // went fully live counts: a dirty build or one that still needs a restart proves nothing about this code.
-    if (!restart.length && f.settleS > 0) {
-      if (clientDirty(root)) say("  no hot-reload record for land: uncommitted client changes (commit, then run openark dev again)");
-      else {
-        const { primaryCheckoutRoot } = await import("./land-queue.ts");
-        writeProof(proofFile(primaryCheckoutRoot(root)), { key: clientKey(root), at: new Date().toISOString(), head: f.note.replace(/^dev /, ""), version, target: label(t), reason: swapped });
-        say(`  hot-reload record written for land (client key ${clientKey(root)})`);
-      }
-    }
   }
   return rows;
 }

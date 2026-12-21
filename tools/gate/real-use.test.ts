@@ -1,47 +1,44 @@
-// Jon, Dec 20: in-game changes are tried by hot reload into the game and servers he runs, never by booting a
-// second ARK. These fail if land, its gate messages or the repo's instructions route a hot-reloadable change to
-// the accept rig again, or stop naming the hot-reload steps.
+// Jon, Dec 20: never boot a second ARK for a change hot reload can carry; Dec 21: never reload into his game
+// mid-work, verify offline and reload once after landing. These fail if land, its gate messages or the repo's
+// instructions route a hot-reloadable change to the rig, ask for a reload before landing, or drop those steps.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { coldFiles, hotClientFiles, realUseRoute, type HotReloadProof } from "./real-use.ts";
+import { coldFiles, hotClientFiles, realUseRoute } from "./real-use.ts";
 
 const root = resolve(import.meta.dir, "../..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
-const proof: HotReloadProof = { key: "k", at: "2026-12-20T00:00:00Z", head: "abc", version: "v0.1.20 x", target: "client tiny", reason: "swapped" };
 
 describe("land's real-use route", () => {
-  test("a client payload change never boots the rig: it asks for openark dev, then takes its record", () => {
+  test("a client payload change never boots the rig and never asks for a reload before landing", () => {
     const changed = ["ark-render/crates/ark-render/src/map/ui.rs", "helpers/ark-ue/src/lib.rs", "tools/dev.ts"];
-    expect(realUseRoute(changed, true, null).kind).toBe("hot-reload");
-    expect(realUseRoute(changed, true, proof)).toEqual({ kind: "proven", proof });
+    for (const open of [true, false]) expect(realUseRoute(changed, open)).toEqual({ kind: "after-land", files: changed });
   });
-  test("server mods and tooling need no rig (server hot reload is openark dev --server)", () => {
-    expect(realUseRoute(["ark-render/crates/livemods/src/map_social.rs", "tools/land.ts", "tools/accept/gate.ts"], true, null).kind).toBe("none");
+  test("server mods and tooling need no rig (they are verified on testmaps)", () => {
+    expect(realUseRoute(["ark-render/crates/livemods/src/map_social.rs", "tools/land.ts", "tools/accept/gate.ts"], true).kind).toBe("none");
   });
   test("only what hot reload cannot carry goes to the rig, each with its reason", () => {
     for (const f of ["ark-render/crates/ark-loader/src/local_swap.rs", "ark-render/crates/ark-loader-abi/src/lib.rs", "installer/src/main.rs", "helpers/ark-contracts/src/release.rs", "tools/accept/rig.ts", "accept.json"]) {
-      const r = realUseRoute(["ark-render/crates/ark-render/src/lib.rs", f], true, proof);
+      const r = realUseRoute(["ark-render/crates/ark-render/src/lib.rs", f], true);
       expect(r.kind).toBe("rig");
       if (r.kind === "rig") expect(r.files[0]!.why.length).toBeGreaterThan(10);
     }
     expect(hotClientFiles(["helpers/ark-contracts/src/x.rs"])).toEqual([]);
     expect(coldFiles(["ark-render/crates/ark-render/src/lib.rs"])).toEqual([]);
-  });
-  test("nothing to prove when accept is already green", () => {
-    expect(realUseRoute(["installer/src/main.rs"], false, null).kind).toBe("none");
+    expect(realUseRoute(["installer/src/main.rs"], false).kind).toBe("none");
   });
 });
 
 describe("land.ts", () => {
   const land = read("tools/land.ts");
-  test("boots `accept run` only on the rig route", () => {
+  test("boots `accept run` only on the rig route and never asks for a reload before landing", () => {
     expect(land).not.toMatch(/if \(acceptOpen\) \{/);
     const rigAt = land.indexOf('route.kind === "rig"');
     const runAt = land.indexOf('[accept, "run"');
     expect(rigAt).toBeGreaterThan(0);
     expect(runAt).toBeGreaterThan(rigAt);
     expect(land).toContain("realUseRoute(");
+    expect(land).not.toMatch(/hotReloadAsk|findProof|hot-reload-proofs/);
   });
 });
 
@@ -63,13 +60,15 @@ function instructionFiles(): string[] {
 }
 
 describe("instructions say hot reload", () => {
-  test("AGENTS.md names the hot-reload step per kind of change and keeps the rig for what it cannot carry", () => {
+  test("AGENTS.md says: verify offline, land, then one in-game reload; the rig only for what hot reload cannot carry", () => {
     const agents = read("AGENTS.md");
-    const section = agents.slice(agents.indexOf("## Trying a change in the game"));
     expect(agents).toContain("## Trying a change in the game");
-    expect(section).toMatch(/`bun tools\/openark\.ts dev`/);
+    const section = agents.slice(agents.indexOf("## Trying a change in the game"), agents.indexOf("## Rust server parity loop"));
+    expect(section).toMatch(/Never reload into his game or The Island while you work/);
+    expect(section).toMatch(/never boot a second ARK/);
+    expect(section).toMatch(/openark sim run <scenario> --testmap <name>/);
+    expect(section).toMatch(/After you land on `main`/);
     expect(section).toMatch(/openark dev --server <map>/);
-    expect(section).toMatch(/Never boot a second ARK/);
     expect(section).toMatch(/cannot carry/);
   });
   test("every line that sends an agent to the rig says it is for what hot reload cannot carry", () => {

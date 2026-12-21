@@ -11,15 +11,14 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 - `bun tools/openark.ts hygiene-check` — root docs (`README.md`, `AGENTS.md`, `docs/`), drift, rails, FString and raw-offset gate.
 - `bun run check` — full test gate (CI runs the same file on Linux).
 
-## Trying a change in the game: hot reload
+## Trying a change in the game
 
-Jon plays on his own Tiny ARK and his own cluster; try in-game changes there by hot reload. Never boot a second ARK or restart his game or a map for a change hot reload can carry.
+Jon plays on his own Tiny ARK and his own cluster. Never reload into his game or The Island while you work, never reload an uncommitted build, and never boot a second ARK or restart his game or a map to test.
 
-- Client payload (`ark-render/crates/ark-render`, `helpers/`, Tiny and full-install mods): `bun tools/openark.ts dev` builds on this PC, signs, and swaps the payload into Jon's running Tiny between frames (~2 min). A clean tree that goes live writes the hot-reload record `openark land` takes. `--full` also stages Jon's Steam install, only when he asks.
-- C++ server mods (`arkfix`, `livemods`): `openark dev --server <map>` builds them, gates them on a staging copy of that map's save, then hot-swaps them on the running map with players on. Run `openark server players` first: if anyone besides Jon is on that map, stop and ask Jon.
-- Both at once: `openark dev --server <map>`. Its table says `live`, `pending`, `restart-needed` or `failed` per target.
+- While you work, verify offline: unit tests (`cargo test --lib --profile fast`; `openark verify livemods` builds and tests the Linux server mods) and server behaviour with `openark sim run <scenario> --testmap <name>` on an isolated testmap running this checkout's server mods (setup in `tools/sim/scenarios/tame-phone.ts`).
+- After you land on `main`, the change reaches Jon's game once: land queues the in-game reload. Until that pipeline exists, report "ready for in-game reload"; only if you are the only worker landing at that moment, do one final `bun tools/openark.ts dev` (client payload) or `openark dev --server <map>` (`arkfix`/`livemods`; run `openark server players` first and stop if anyone besides Jon is on that map).
 - One agent at a time per game: `openark dev` refuses to replace another checkout's dev build staged in the last 30 min and names whose it is. Land both on `main` and stage that, wait, or pass `--take` and say in your report that you replaced it.
-- Hot reload cannot carry the `d3d11.dll` loader, the `OpenARK.exe` installer or startup-only hooks (`openark dev` says `restart-needed`). Only those take a fresh process: ask Jon to restart his game, or the accept rig (`accept run`, a second ARK beside his) proves them. `openark land` runs the rig only for those files, and `app-release` runs it once before shipping to players, because players cold boot.
+- Hot reload cannot carry the `d3d11.dll` loader, the `OpenARK.exe` installer or startup-only hooks (`openark dev` says `restart-needed`). Those need a fresh process: ask Jon to restart his game, or the accept rig (`accept run`, a second ARK beside his) proves them. `openark land` runs the rig only for those files, and `app-release` runs it once before shipping to players, because players cold boot.
 
 ## Rust server parity loop
 
