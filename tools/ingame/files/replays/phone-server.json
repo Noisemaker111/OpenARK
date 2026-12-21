@@ -1,0 +1,171 @@
+{
+  "probe": "phone-server",
+  "captured_at": "2026-12-21T21:18:00Z",
+  "captured_from_sha": "77e3513f7a",
+  "source_file": "bench/2026-12-21T21-09-00-ingame-sim-tame-phone/result.json",
+  "result": {
+    "script": "tame-phone.ts",
+    "testmap": "ig-phone-server",
+    "pass": true,
+    "totalMs": 164802.8,
+    "name": "tame-phone (tracker tiers, power, 100 m range and the 2-minute cooldown on the real server code)",
+    "metrics": {
+      "checks": {
+        "outsiderPhoneNotYours": true,
+        "outsiderMapNotYours": true,
+        "memberCannotCallAnotherTribesTame": true,
+        "noTrackerPhone": true,
+        "noTrackerMap": true,
+        "noTrackerState": true,
+        "unpoweredRefused": true,
+        "unpoweredState": true,
+        "radarState": true,
+        "radarFarOutOfRange": true,
+        "radarNearLanded": true,
+        "cooldownCountsDownFrom120s": true,
+        "tekState": true,
+        "tekFar250mLanded": true,
+        "tekUnpowered": true,
+        "tekDestroyedNone": true
+      },
+      "fresh": {
+        "generator": {
+          "bActiveRequiresPower": false,
+          "bAutoActivateIfPowered": true,
+          "bContainerActivated": false,
+          "bIsPowered": false
+        },
+        "tekTransmitter": {
+          "bActiveRequiresPower": false,
+          "bAutoActivateIfPowered": true,
+          "bContainerActivated": false,
+          "bIsPowered": false
+        }
+      },
+      "ground": 49,
+      "noTracker": {
+        "state": "livemods: map_social: SimPhoneA phone: phone_res state|none|0|",
+        "phone": "livemods: map_social: SimPhoneA phone call for tame 0x1339114f0df702b5 refused: no_tracker",
+        "map": "livemods: map_social: SimPhoneA map call for tame 0x1339114f0df702b5 refused: no_tracker"
+      },
+      "outsiders": {
+        "outsiderPhone": "livemods: map_social: SimOutsider phone call for tame 0x1339114f0df702b5 refused: not_yours",
+        "outsiderMap": "livemods: map_social: SimOutsider map call for tame 0x1339114f0df702b5 refused: not_yours",
+        "memberCallsForeign": "livemods: map_social: SimPhoneA phone call for tame 0x92d1bf50dc6916a refused: not_yours"
+      },
+      "gen": {
+        "state": "livemods: map_social: SimPhoneA phone: phone_res state|unpowered|0|",
+        "phone": "livemods: map_social: SimPhoneA phone call for tame 0x1339114f0df702b5 refused: unpowered"
+      },
+      "radar": {
+        "state": "livemods: map_social: SimPhoneA phone: phone_res state|radar|0|-12000,9000,21900",
+        "farRefused": "livemods: map_social: SimPhoneA phone call for tame 0x662ba671cce0fdd refused: out_of_range",
+        "nearLanded": "livemods: map_social: SimPhoneA summoned tame 0x1339114f0df702b5 (Raptor) to (-11506, 9474, 22004)",
+        "nearFromPlayerCm": 500,
+        "nearAt": [
+          -11505.951171875,
+          9474.17578125,
+          22004.26171875
+        ],
+        "playerAt": [
+          -11384.962890625,
+          8989.03515625,
+          21942.263671875
+        ],
+        "summonSentMs": 1797887534935
+      },
+      "cooldown": {
+        "line": "livemods: map_social: SimPhoneA phone call for tame 0x1339114f0df702b5 refused: cooldown:114",
+        "left": 114,
+        "gapS": 7.381,
+        "inWindow": true
+      },
+      "tek": {
+        "actor": "0x7b40f73b4000",
+        "state": "livemods: map_social: SimPhoneB phone: phone_res state|tek|0|",
+        "farLanded": "livemods: map_social: SimPhoneB summoned tame 0x662ba671cce0fdd (Raptor) to (-11506, 9874, 22004)",
+        "farTravelCm": 25509,
+        "farFromPlayerCm": 500
+      },
+      "tekOff": {
+        "unpoweredState": "livemods: map_social: SimPhoneB phone: phone_res state|unpowered|111|",
+        "destroyedState": "livemods: map_social: SimPhoneB phone: phone_res state|none|104|"
+      }
+    },
+    "notes": [
+      "livemods: map_social: SimPhoneA phone: phone_res state|none|0|",
+      "livemods: map_social: SimPhoneA phone call for tame 0x1339114f0df702b5 refused: no_tracker",
+      "livemods: map_social: SimPhoneA map call for tame 0x1339114f0df702b5 refused: no_tracker",
+      "livemods: map_social: SimPhoneA phone: phone_res state|unpowered|0|",
+      "livemods: map_social: SimPhoneA phone call for tame 0x1339114f0df702b5 refused: unpowered",
+      "livemods: map_social: SimPhoneA phone call for tame 0x92d1bf50dc6916a refused: not_yours",
+      "livemods: map_social: SimPhoneA phone: phone_res state|radar|0|-12000,9000,21900",
+      "livemods: map_social: SimPhoneA phone call for tame 0x662ba671cce0fdd refused: out_of_range",
+      "livemods: map_social: SimPhoneA summoned tame 0x1339114f0df702b5 (Raptor) to (-11506, 9474, 22004)",
+      "livemods: map_social: SimPhoneA phone call for tame 0x1339114f0df702b5 refused: cooldown:114",
+      "livemods: map_social: SimPhoneB phone: phone_res state|tek|0|",
+      "livemods: map_social: SimPhoneB summoned tame 0x662ba671cce0fdd (Raptor) to (-11506, 9874, 22004)",
+      "livemods: map_social: SimPhoneB phone: phone_res state|unpowered|111|",
+      "livemods: map_social: SimPhoneB phone: phone_res state|none|104|",
+      "livemods: map_social: SimOutsider phone call for tame 0x1339114f0df702b5 refused: not_yours",
+      "livemods: map_social: SimOutsider map call for tame 0x1339114f0df702b5 refused: not_yours"
+    ],
+    "steps": [
+      {
+        "step": "floor_under_the_base",
+        "ok": true,
+        "ms": 19979.3
+      },
+      {
+        "step": "two_players_of_one_tribe",
+        "ok": true,
+        "ms": 10261.5
+      },
+      {
+        "step": "tame_near_40m_and_far_250m_raptors",
+        "ok": true,
+        "ms": 6207.8
+      },
+      {
+        "step": "no_tracker_refuses_phone_and_map",
+        "ok": true,
+        "ms": 12553.6
+      },
+      {
+        "step": "generator_placed_but_off",
+        "ok": true,
+        "ms": 12454
+      },
+      {
+        "step": "other_tribes_are_refused_both_ways",
+        "ok": true,
+        "ms": 21118.3
+      },
+      {
+        "step": "generator_running_reaches_100m_only",
+        "ok": true,
+        "ms": 15581.9
+      },
+      {
+        "step": "second_call_waits_out_the_cooldown",
+        "ok": true,
+        "ms": 3659.7
+      },
+      {
+        "step": "tek_transmitter_reaches_250m",
+        "ok": true,
+        "ms": 12692.5
+      },
+      {
+        "step": "tek_transmitter_unpowered_then_destroyed",
+        "ok": true,
+        "ms": 14639.9
+      },
+      {
+        "step": "fresh_structures_power_flags",
+        "ok": true,
+        "ms": 4562.5
+      }
+    ]
+  }
+}

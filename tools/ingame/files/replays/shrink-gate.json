@@ -1,0 +1,120 @@
+{
+  "probe": "shrink-gate",
+  "captured_at": "2026-12-21T21:18:00Z",
+  "captured_from_sha": "77e3513f7a",
+  "source_file": "bench/2026-12-21T21-13-26-ingame-sim-shrink-gate/result.json",
+  "result": {
+    "script": "shrink-gate.ts",
+    "testmap": "ig-shrink-gate",
+    "pass": true,
+    "totalMs": 182952.7,
+    "name": "Shrink Gate: engram, survivor and tame through the gate",
+    "metrics": {
+      "item_name": "Shrink Gate",
+      "gamemode_overrides": 2,
+      "gamestate_overrides": 2,
+      "raptor_ids": {
+        "DinoID1": 410074170,
+        "DinoID2": 487202860
+      },
+      "raptor": {
+        "before": 1,
+        "through": 0.10000000149011612,
+        "back": 1,
+        "around": 1,
+        "again": 0.10000000149011612,
+        "kept": 0.10000000149011612
+      },
+      "survivor": {
+        "before": 1,
+        "through": 0.10000000149011612,
+        "back": 1,
+        "around": 1,
+        "again": 0.10000000149011612,
+        "kept": 0.10000000149011612
+      }
+    },
+    "notes": [
+      "PASS server names the item \"Shrink Gate\"",
+      "PASS gamemode shows one engram at level 75 / 35 points ([{\"i\":1,\"points\":35}])",
+      "PASS gamestate shows one engram at level 75 / 35 points ([{\"i\":1,\"points\":35}])",
+      "PASS raptor walked through: 1.0000 -> 0.1000",
+      "PASS raptor walked back: 0.1000 -> 1.0000",
+      "PASS raptor passing beside the gate stays 1.0000",
+      "PASS raptor through again: 0.1000",
+      "PASS raptor put back to 1/10 after its scale was reset (0.1000)",
+      "PASS survivor walked through: 1.0000 -> 0.1000",
+      "PASS survivor walked back: 0.1000 -> 1.0000",
+      "PASS survivor passing beside the gate stays 1.0000",
+      "PASS survivor through again: 0.1000",
+      "PASS survivor put back to 1/10 after its scale was reset (0.1000)"
+    ],
+    "steps": [
+      {
+        "step": "engram_and_names",
+        "ok": true,
+        "ms": 2559.2
+      },
+      {
+        "step": "place_gate",
+        "ok": true,
+        "ms": 2372.2
+      },
+      {
+        "step": "spawn_pawns",
+        "ok": true,
+        "ms": 4022
+      },
+      {
+        "step": "raptor_through",
+        "ok": true,
+        "ms": 14219.8
+      },
+      {
+        "step": "raptor_back",
+        "ok": true,
+        "ms": 14570.3
+      },
+      {
+        "step": "raptor_around_the_frame",
+        "ok": true,
+        "ms": 14069.1
+      },
+      {
+        "step": "raptor_through_again",
+        "ok": true,
+        "ms": 15078.5
+      },
+      {
+        "step": "raptor_scale_reset_is_undone",
+        "ok": true,
+        "ms": 3657.1
+      },
+      {
+        "step": "survivor_through",
+        "ok": true,
+        "ms": 13591.6
+      },
+      {
+        "step": "survivor_back",
+        "ok": true,
+        "ms": 12315.8
+      },
+      {
+        "step": "survivor_around_the_frame",
+        "ok": true,
+        "ms": 13027.8
+      },
+      {
+        "step": "survivor_through_again",
+        "ok": true,
+        "ms": 13690.3
+      },
+      {
+        "step": "survivor_scale_reset_is_undone",
+        "ok": true,
+        "ms": 2715.5
+      }
+    ]
+  }
+}

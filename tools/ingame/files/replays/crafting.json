@@ -1,0 +1,152 @@
+{
+  "probe": "crafting",
+  "captured_at": "2026-12-21T21:18:00Z",
+  "captured_from_sha": "77e3513f7a",
+  "source_file": "bench/2026-12-21T21-18-01-ingame-sim-craft-two-way/result.json",
+  "result": {
+    "script": "craft-two-way.ts",
+    "testmap": "ig-crafting",
+    "pass": false,
+    "totalMs": 415545.5,
+    "name": "craft-two-way (own inventory <- open box / Argentavis / smithy, five in a row; smithy <- player; refused and closed move nothing)",
+    "metrics": {
+      "ownCraftFromOpenBox": {
+        "pass": false,
+        "boxBefore": {
+          "PrimalItemResource_Stone_C": 100,
+          "PrimalItemResource_Thatch_C": 50,
+          "PrimalItemResource_Wood_C": 50,
+          "PrimalItemResource_Fibers_C": 50
+        },
+        "box": {},
+        "player": {},
+        "waitedS": 40.6
+      },
+      "refusedOwnCraft": {
+        "pass": true,
+        "box": {},
+        "player": {}
+      },
+      "ownCraftAfterClose": {
+        "pass": true,
+        "box": {},
+        "player": {}
+      },
+      "smithyCraftFromPlayer": {
+        "pass": true,
+        "player": {
+          "PrimalItemResource_MetalIngot_C": -1,
+          "PrimalItemResource_Hide_C": -10,
+          "PrimalItemResource_Wood_C": -1
+        },
+        "smithy": {
+          "PrimalItem_WeaponMetalPick_C": 1
+        },
+        "queued": 1,
+        "waitedS": 2
+      },
+      "ownCraftFromOpenArgentavis": {
+        "pass": false,
+        "container": {
+          "PrimalItemResource_Stone_C": -1,
+          "PrimalItemResource_Thatch_C": -10
+        },
+        "player": {
+          "PrimalItemResource_Wood_C": -1,
+          "PrimalItem_WeaponStonePick_C": 1
+        },
+        "waitedS": 4.2
+      },
+      "ownCraftFromOpenSmithy": {
+        "pass": false,
+        "container": {
+          "PrimalItemResource_Stone_C": -1,
+          "PrimalItemResource_Thatch_C": -10
+        },
+        "player": {
+          "PrimalItemResource_Wood_C": -1,
+          "PrimalItem_WeaponStonePick_C": 1
+        },
+        "waitedS": 4.2
+      },
+      "ownCraftFiveInARow": {
+        "pass": false,
+        "per": {},
+        "box": {},
+        "player": {},
+        "picks": 0,
+        "waitedS": 120.1
+      },
+      "smithyFiveInARow": {
+        "pass": true,
+        "per": {
+          "PrimalItemResource_MetalIngot_C": 1,
+          "PrimalItemResource_Hide_C": 10,
+          "PrimalItemResource_Wood_C": 1
+        },
+        "player": {
+          "PrimalItemResource_MetalIngot_C": -5,
+          "PrimalItemResource_Hide_C": -50,
+          "PrimalItemResource_Wood_C": -5
+        },
+        "picks": 5,
+        "waitedS": 10.2
+      }
+    },
+    "notes": [
+      "box unchanged in case 1: pull did not run"
+    ],
+    "steps": [
+      {
+        "step": "spawn_possessed_player",
+        "ok": true,
+        "ms": 5390
+      },
+      {
+        "step": "spawn_box_with_resources",
+        "ok": true,
+        "ms": 7181.5
+      },
+      {
+        "step": "own_craft_with_box_open",
+        "ok": true,
+        "ms": 71553
+      },
+      {
+        "step": "own_craft_refused_leaves_both_unchanged",
+        "ok": true,
+        "ms": 10579.7
+      },
+      {
+        "step": "own_craft_after_close_pulls_nothing",
+        "ok": true,
+        "ms": 8692.1
+      },
+      {
+        "step": "smithy_craft_pulls_from_player",
+        "ok": true,
+        "ms": 23358.4
+      },
+      {
+        "step": "own_craft_from_open_argentavis",
+        "ok": true,
+        "ms": 22213.7
+      },
+      {
+        "step": "own_craft_from_open_smithy",
+        "ok": true,
+        "ms": 25242.6
+      },
+      {
+        "step": "own_craft_five_in_a_row_from_open_box",
+        "ok": true,
+        "ms": 201553.8
+      },
+      {
+        "step": "smithy_five_in_a_row_from_player",
+        "ok": true,
+        "ms": 37131.2
+      }
+    ]
+  }
+}

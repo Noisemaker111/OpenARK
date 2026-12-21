@@ -175,6 +175,77 @@ pub struct LiveChangeEntry {
     pub detail: String,
 }
 
+/// One structured record for every real or test library swap (ask 75):
+/// when, from/to shas, duration, players before/after, drops, worst lag spike,
+/// errors, fallback, rollback. Written append-only to `gate/swap-log.jsonl`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SwapRecord {
+    pub ts: String,
+    pub ts_unix: u64,
+    pub actor: String,
+    pub map: String,
+    /// `"live"` (real release on cluster), `"testmap"` (staging/testmap promote), or `"reload-check"`.
+    pub source: String,
+    /// `"hotswap"`, `"handover"`, or `"restart"`.
+    pub mode: String,
+    pub from_arkfix: Option<String>,
+    pub to_arkfix: Option<String>,
+    pub from_livemods: Option<String>,
+    pub to_livemods: Option<String>,
+    pub duration_ms: u64,
+    pub players_before: Option<u32>,
+    pub players_after: Option<u32>,
+    pub drops: Option<u32>,
+    pub worst_gap_ms: Option<f64>,
+    pub errors: Vec<String>,
+    pub fell_back: bool,
+    pub rolled_back: bool,
+    pub ok: bool,
+    pub detail: String,
+}
+
+pub fn swap_log_file(gate_dir: &Path) -> PathBuf {
+    gate_dir.join("swap-log.jsonl")
+}
+
+/// Extracts the largest `arkfix: frame gap X.Y ms ...` reported in `log_slice` (preferring lines tagged `hot swap`).
+pub fn parse_worst_frame_gap_ms(log_slice: &str) -> Option<f64> {
+    let mut swap_max: Option<f64> = None;
+    let mut any_max: Option<f64> = None;
+    for line in log_slice.lines() {
+        let Some(rest) = line.split("arkfix: frame gap ").nth(1) else { continue };
+        let Some(num) = rest.split(" ms").next() else { continue };
+        let Ok(ms) = num.trim().parse::<f64>() else { continue };
+        if !ms.is_finite() {
+            continue;
+        }
+        any_max = Some(any_max.map_or(ms, |p| p.max(ms)));
+        if line.contains("hot swap") {
+            swap_max = Some(swap_max.map_or(ms, |p| p.max(ms)));
+        }
+    }
+    swap_max.or(any_max)
+}
+
+pub fn append_swap_record(gate_dir: &Path, rec: &SwapRecord) {
+    let _ = std::fs::create_dir_all(gate_dir);
+    if let Ok(line) = serde_json::to_string(rec) {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(swap_log_file(gate_dir)) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn read_swap_records(gate_dir: &Path, limit: usize) -> Vec<SwapRecord> {
+    let raw = std::fs::read_to_string(swap_log_file(gate_dir)).unwrap_or_default();
+    let mut rows: Vec<SwapRecord> = raw.lines().filter_map(|l| serde_json::from_str::<SwapRecord>(l).ok()).collect();
+    if rows.len() > limit {
+        rows.drain(..rows.len() - limit);
+    }
+    rows
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct KnownGoodManifest {
     pub map: String,
@@ -946,6 +1017,42 @@ mod tests {
         // In-place write to m1 must NOT corrupt the immutable good snapshot.
         std::fs::write(m1.join("libarkfix.so"), b"mutated-in-place").unwrap();
         assert_eq!(std::fs::read(&g1).unwrap(), bytes);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn swap_record_persists_and_parses_arkfix_frame_gap_lines() {
+        let root = tmp_dir("swaplog");
+        let log = "arkfix: frame gap 140.0 ms (median 33.0 ms)\narkfix: frame gap 42.5 ms (median 33.0 ms) [arkfix + livemods hot swap]\n";
+        assert_eq!(parse_worst_frame_gap_ms(log), Some(42.5));
+        assert_eq!(parse_worst_frame_gap_ms("arkfix: frame gap 88.2 ms (median 33.0 ms)"), Some(88.2));
+        assert_eq!(parse_worst_frame_gap_ms("unrelated line"), None);
+
+        let rec = SwapRecord {
+            ts: "20261221-230000".into(),
+            ts_unix: 1000,
+            actor: "test".into(),
+            map: "TheIsland".into(),
+            source: "reload-check".into(),
+            mode: "hotswap".into(),
+            from_arkfix: Some("aaaa".into()),
+            to_arkfix: Some("bbbb".into()),
+            from_livemods: Some("cccc".into()),
+            to_livemods: Some("dddd".into()),
+            duration_ms: 420,
+            players_before: Some(4),
+            players_after: Some(4),
+            drops: Some(0),
+            worst_gap_ms: Some(42.5),
+            errors: vec![],
+            fell_back: false,
+            rolled_back: false,
+            ok: true,
+            detail: "smooth".into(),
+        };
+        append_swap_record(&root, &rec);
+        let read = read_swap_records(&root, 10);
+        assert_eq!(read, vec![rec]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

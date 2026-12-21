@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
-// `openark ingame`: the in-game proof harness the train requires (tools/ingame/proof.ts says what a proof is). It runs
-// each probe's real ARK client or server on the test host from a checkout at the proven sha, records the assertions and
-// copies the captures (logs, state dumps, screenshots) into the canonical checkout's target/ingame/<key>/<probe>/, where
-// <key> is the tree of the probe's own lanes (proof.ts laneKey).
+// `openark ingame`: the release proof harness the train requires (tools/ingame/proof.ts; ask 75: no separate ARK test
+// host). Non-smoke probes run purely in code, simulation or recorded server replay (`code <id>`); only the two
+// real-program smoke probes (`client-join`, `server-reload`) run once per candidate sha on Jon's own PC when idle
+// (`pc-smoke <id>`, aborting if Jon returns). Records live in the canonical checkout's target/ingame/<key>/<probe>/.
 //
 //   openark ingame verify [<rev>]                       exit 0 when <rev> (default origin/main) carries its release's proof
 //   openark ingame plan [<rev>]                         the probes its release needs, with the commits each one proves
@@ -44,8 +44,8 @@ import {
   proofsAt,
   recordDir,
   resolveHost,
-  safeTestHost,
-  testHost,
+  testHostViolations,
+  usesRemoteTestHost,
   writeResult,
 } from "./proof.ts";
 
@@ -144,14 +144,13 @@ function cmdScore(args: string[]): number {
 
 function cmdHost(): number {
   let code = 0;
-  try {
-    const host = testHost();
-    console.log(`test host: ${host} (${resolveHost(host)}); live game host refused: ${liveHosts().join(", ")}`);
-    safeTestHost();
-    console.log("ok: the probes run there");
-  } catch (e) {
-    console.log(String((e as Error).message));
+  const probes = probesAt(revOf([]));
+  const bad = testHostViolations(probes);
+  if (bad.length) {
+    for (const b of bad) console.log(`FAIL: ${b}`);
     code = 1;
+  } else {
+    console.log("ok: no separate ARK test host in the release gate (smoke runs on local-pc when idle; non-smoke probes are code)");
   }
   const offbox = offboxHost();
   if (isLiveHost(offbox)) {
@@ -238,7 +237,7 @@ async function runProbe(p: Probe, sha: string, host: string, wt: string, say: (s
   const t0 = Date.now();
   say(`[${p.id}] on ${host}: openark ${p.run.map((a) => (a === "{testmap}" ? testmap : a)).join(" ")}`);
   const log = createWriteStream(join(dir, "run.log"));
-  const child = spawn(process.execPath, [join(wt, "tools", "openark.ts"), ...argv], { cwd: wt, env: { ...process.env, ...(p.env ?? {}), ARK_SSH_HOST: host }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [join(wt, "tools", "openark.ts"), ...argv], { cwd: wt, env: { ...process.env, ...(p.env ?? {}) }, stdio: ["ignore", "pipe", "pipe"] });
   let last = "";
   const tee = (s: NodeJS.ReadableStream | null) =>
     s?.on("data", (d: Buffer) => {
@@ -288,7 +287,6 @@ async function cmdRun(args: string[]): Promise<number> {
   const t0 = performance.now();
   const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(0).padStart(5)}s] ${s}`);
   const sha = revOf(args);
-  const host = safeTestHost();
   const probes = probesAt(sha);
   const at = proofsAt(sha, here, main);
   const pi = args.indexOf("--probe");
@@ -312,11 +310,17 @@ async function cmdRun(args: string[]): Promise<number> {
     say("nothing to run");
     return cmdVerify([sha]);
   }
+  const remote = runnable.filter(usesRemoteTestHost);
+  if (remote.length) {
+    throw new Error(`refusing remote ARK test host probe(s): ${remote.map((p) => p.id).join(", ")} (ask 75: no separate ARK test host in the gate)`);
+  }
   const wt = checkoutFor(sha, say, args.includes("--worktree"));
-  say(`proving ${sha.slice(0, 10)} from ${wt} on ${host}: ${runnable.map((p) => `${p.id} (${p.lanes.join("+")} ${at(p).key.slice(0, 12)})`).join(", ")}`);
+  say(`proving ${sha.slice(0, 10)} from ${wt}: ${runnable.map((p) => `${p.id} (${p.lanes.join("+")} ${at(p).key.slice(0, 12)})`).join(", ")}`);
   let ok = true;
-  // One at a time: the client probes share the test host's Wine slots and testmap ports.
-  for (const p of runnable) ok = (await runProbe(p, sha, host, wt, say)) && ok;
+  for (const p of runnable) {
+    const host = needsOf(p) === "code" ? "code" : "local-pc";
+    ok = (await runProbe(p, sha, host, wt, say)) && ok;
+  }
   const v = ingameVerdict(sha, release(sha).w, release(sha).lanes);
   console.log(formatVerdict(sha, v));
   return ok && v.ok ? 0 : 1;
@@ -338,6 +342,10 @@ async function main_(args: string[]): Promise<number> {
       return cmdScore(rest);
     case "run":
       return cmdRun(rest);
+    case "code":
+      return (await import("./code-step.ts")).codeStep(rest);
+    case "pc-smoke":
+      return (await import("./pc-smoke.ts")).pcSmokeStep(rest);
     case "sim":
       return (await import("./sim-step.ts")).simStep(rest);
     case "panel":

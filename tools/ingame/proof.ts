@@ -168,12 +168,14 @@ export function need(commits: ReleaseCommit[], paths: Record<Lane, string[]>, pr
  */
 export type Needs = "game" | "host" | "code";
 
-/** Runs that start ShooterGame.exe (under Wine) or ShooterGameServer. */
-const GAME_RUNS = [["vps", "client"], ["ingame", "sim"], ["ingame", "server"], ["ingame", "installer-join"]];
+/** Runs that start ShooterGame.exe (under Wine or on Jon's PC when idle) or ShooterGameServer. */
+const GAME_RUNS = [["vps", "client"], ["ingame", "sim"], ["ingame", "server"], ["ingame", "installer-join"], ["ingame", "pc-smoke"]];
 /** Runs on the test host that start no ARK program. */
 const HOST_RUNS = [["ingame", "panel"], ["ingame", "update-button"]];
-/** Runs that are code only: the offline mod checks and renders, and the Rust test runner. */
-const CODE_RUNS = [["mod", "check"], ["mod", "ui"], ["rust-loop", "check"]];
+/** Runs that are code only: offline mod checks/renders, Rust tests, recorded replays, and local panel checks. */
+const CODE_RUNS = [["mod", "check"], ["mod", "ui"], ["rust-loop", "check"], ["ingame", "code"]];
+/** Runs that point at a separate remote ARK test host (disallowed by ask 75). */
+const REMOTE_TEST_HOST_RUNS = [["vps", "client"], ["ingame", "sim"], ["ingame", "server"], ["ingame", "installer-join"], ["ingame", "panel"], ["ingame", "update-button"]];
 
 /** A run no list names counts as `game`, so a new runner is never scored as code by omission. */
 export function needsOf(p: Probe): Needs {
@@ -183,9 +185,33 @@ export function needsOf(p: Probe): Needs {
   return "game";
 }
 
+/** True when a probe's argv targets a separate ARK test host instead of code or Jon's PC smoke. */
+export function usesRemoteTestHost(p: Probe): boolean {
+  return REMOTE_TEST_HOST_RUNS.some((r) => r.every((w, i) => p.run[i] === w));
+}
+
 /**
- * The real-binary smoke that stays (why-a-test-machine): the client loads this tree's payload, its hooks attach and it
- * joins; the server libraries load and swap with players on. Every other probe is to become code.
+ * Checks Jon's ask 75 rule: no release probe, `openark ingame` target, or hosts.json `ingame` role may point at a
+ * separate ARK test host.
+ */
+export function testHostViolations(probes: Probe[], hostsFile = join(homedir(), ".openark", "hosts.json")): string[] {
+  const bad: string[] = [];
+  for (const p of probes) {
+    if (usesRemoteTestHost(p)) bad.push(`probe ${p.id} still targets a separate ARK test host (${p.run.join(" ")})`);
+  }
+  try {
+    const h = JSON.parse(readFileSync(hostsFile, "utf8")) as Record<string, unknown>;
+    if (typeof h.ingame === "string" && h.ingame.trim()) {
+      bad.push(`${hostsFile} still sets "ingame": "${h.ingame.trim()}" (remove the ARK test host role)`);
+    }
+  } catch {}
+  return bad;
+}
+
+/**
+ * The real-binary smoke that stays (why-a-test-machine, ask 75): the client loads this tree's payload, its hooks attach
+ * and it joins; the server libraries load and swap with players on. Both run once per release candidate on Jon's PC
+ * when idle, and abort if Jon returns. Every other probe is code.
  */
 export const SMOKE_PROBES = ["client-join", "server-reload"];
 
@@ -196,20 +222,25 @@ export interface NeedsScore {
   code: string[];
   /** Probes outside the smoke that still need ARK's real programs or the test host. */
   toMove: string[];
+  /** Ask 75 violations: probes or hosts.json `ingame` still pointing at a separate ARK test host. */
+  testHostIssues: string[];
   ok: boolean;
 }
 
-export function needsScore(probes: Probe[]): NeedsScore {
+export function needsScore(probes: Probe[], hostsFile = join(homedir(), ".openark", "hosts.json")): NeedsScore {
   const by = (n: Needs) => probes.filter((p) => needsOf(p) === n).map((p) => p.id);
   const toMove = probes.filter((p) => needsOf(p) !== "code" && !SMOKE_PROBES.includes(p.id)).map((p) => p.id);
-  return { total: probes.length, game: by("game"), host: by("host"), code: by("code"), toMove, ok: toMove.length === 0 };
+  const testHostIssues = testHostViolations(probes, hostsFile);
+  return { total: probes.length, game: by("game"), host: by("host"), code: by("code"), toMove, testHostIssues, ok: toMove.length === 0 && testHostIssues.length === 0 };
 }
 
 export function formatNeedsScore(s: NeedsScore): string {
+  const remoteCount = s.game.filter((id) => !SMOKE_PROBES.includes(id)).length + s.host.length;
   return [
     `real ARK programs: ${s.game.length}/${s.total} release-gate probes need the real game or server (target: only the ${SMOKE_PROBES.length} smoke probes, ${SMOKE_PROBES.join(", ")})`,
-    `test host: ${s.game.length + s.host.length}/${s.total} need the test host; code only: ${s.code.length}/${s.total}`,
+    `test host: ${remoteCount}/${s.total} outside the PC smoke; code only: ${s.code.length}/${s.total}`,
     ...(s.toMove.length ? [`to move to code or simulation (${s.toMove.length}): ${s.toMove.join(", ")}`] : ["every non-smoke probe is code: ok"]),
+    ...(s.testHostIssues.length ? s.testHostIssues.map((x) => `TEST HOST VIOLATION: ${x}`) : ["no separate ARK test host in the gate: ok"]),
   ].join("\n");
 }
 

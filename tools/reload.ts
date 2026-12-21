@@ -956,10 +956,14 @@ async function main() {
   const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
   const json = args.includes("--json");
   if (args.includes("-h") || args.includes("--help")) {
-    console.log("usage: openark reload [--at <sha>] [--since <sha>] [--quiet-s <s>] [--dry-run] | --plan [--since <sha>] | queue | status [<sha>...] [--json] | watch | audit [--json]");
+    console.log("usage: openark reload [--at <sha>] [--since <sha>] [--quiet-s <s>] [--dry-run] | --plan [--since <sha>] | queue | status [<sha>...] [--json] | swaps [--json] [--html <out.html>] | watch | audit [--json]");
     return;
   }
   if (args[0] === "status") return status(args.slice(1).filter((a) => !a.startsWith("--")), json);
+  if (args[0] === "swaps") {
+    const { swapsCli } = await import("./swap-readout.ts");
+    process.exit(await swapsCli(args.slice(1)));
+  }
   if (args[0] === "audit") process.exit(audit(json));
   if (args[0] === "watch") {
     const log = opt("--log");

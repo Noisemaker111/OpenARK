@@ -6,7 +6,7 @@
 //! was disconnected or went without server packets for longer than the budget while it ran.
 //! The libraries swapped in are the given ones (default: what the testmap runs now) plus a unique
 //! trailer, so every run swaps both even when the code is unchanged.
-use super::store::{PassRecord, read_pass, record_pass};
+use super::store::{PassRecord, SwapRecord, append_swap_record, read_pass, record_pass};
 use super::swarm::{SwarmSession, find_arkswarm_bin};
 use crate::config::Config;
 use crate::testmap;
@@ -245,6 +245,8 @@ pub fn cmd_reload_check(c: &Config, args: &[&str]) -> Result<(), String> {
     std::fs::create_dir_all(&run_dir).map_err(|e| format!("create {}: {e}", run_dir.display()))?;
     let gate = tm.dir.join("gate");
     let mut libs: Vec<(String, PathBuf)> = Vec::new();
+    let mut from_hashes: Vec<(String, String)> = Vec::new();
+    let mut to_hashes: Vec<(String, String)> = Vec::new();
     for (kind, given, running) in [("livemods", &o.livemods, &tm.livemods_so), ("arkfix", &o.arkfix, &tm.arkfix_so)] {
         let src = given.clone().unwrap_or_else(|| running.clone());
         let base = sha256_file(&src)?;
@@ -252,6 +254,8 @@ pub fn cmd_reload_check(c: &Config, args: &[&str]) -> Result<(), String> {
             .ok_or_else(|| format!("{kind} {} neither runs on {} nor passed staging; stage it first", short_hash(&base), tm.name))?;
         let dst = run_dir.join(format!("lib{kind}.so"));
         let hash = write_variant(&src, &dst, &tag)?;
+        from_hashes.push((kind.to_string(), short_hash(&base).to_string()));
+        to_hashes.push((kind.to_string(), short_hash(&hash).to_string()));
         record_pass(
             &gate,
             &PassRecord {
@@ -299,6 +303,34 @@ pub fn cmd_reload_check(c: &Config, args: &[&str]) -> Result<(), String> {
     let report = swarm.finish_raw()?;
     let bots = bots_from_report(&report);
     let verdict = judge(&bots, o.bots, (t0, t1), o.after_s * 1000, o.budget_ms, &reload_result);
+    let connected_after = verdict.bots.iter().filter(|b| b.disconnected.is_none()).count() as u32;
+    let drops = o.bots.saturating_sub(connected_after);
+    let worst_gap_ms = verdict.bots.iter().map(|b| b.reload_max_ms).fold(0.0_f64, f64::max);
+    let hash_of = |v: &[(String, String)], k: &str| v.iter().find(|(x, _)| x == k).map(|(_, h)| h.clone());
+    let swap_rec = SwapRecord {
+        ts: crate::util::stamp(),
+        ts_unix: now_unix(),
+        actor: "reload-check".into(),
+        map: tm.name.clone(),
+        source: "reload-check".into(),
+        mode: "hotswap".into(),
+        from_arkfix: hash_of(&from_hashes, "arkfix"),
+        to_arkfix: hash_of(&to_hashes, "arkfix"),
+        from_livemods: hash_of(&from_hashes, "livemods"),
+        to_livemods: hash_of(&to_hashes, "livemods"),
+        duration_ms: t1 - t0,
+        players_before: Some(o.bots),
+        players_after: Some(connected_after),
+        drops: Some(drops),
+        worst_gap_ms: Some(worst_gap_ms),
+        errors: verdict.reasons.clone(),
+        fell_back: false,
+        rolled_back: false,
+        ok: verdict.pass,
+        detail: format!("budget {:.0} ms; {} bots", o.budget_ms, o.bots),
+    };
+    append_swap_record(&run_dir, &swap_rec);
+    append_swap_record(&c.gate_dir(), &swap_rec);
     let summary = json!({
         "testmap": tm.name,
         "bots": o.bots,

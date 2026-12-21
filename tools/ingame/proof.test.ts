@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LANES, lanePaths, under } from "../ship-inputs.ts";
 import { panelScript } from "./panel-step.ts";
-import { laneKeyOf, loadProbes, need, needsOf, needsScore, SMOKE_PROBES, type Probe, probeDef, type ProofRecord, probesFor, type ReleaseCommit, testHost, verdict } from "./proof.ts";
+import { laneKeyOf, loadProbes, need, needsOf, needsScore, SMOKE_PROBES, type Probe, probeDef, type ProofRecord, probesFor, type ReleaseCommit, testHost, testHostViolations, verdict } from "./proof.ts";
 
 const root = resolve(import.meta.dir, "../..");
 const paths = lanePaths(root);
@@ -163,7 +163,18 @@ describe("the shipped probes", () => {
     expect(sh).toContain('init "$D/ark" ingame.invalid >/dev/null');
   });
 
-  test("the test host comes from hosts.json (ingame, else offbox), so the harness moves boxes by config", () => {
+  test("ask 75: no shipped probe or hosts.json ingame role points at a separate ARK test host", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "ingame-no-host-")), "hosts.json");
+    writeFileSync(f, JSON.stringify({ offbox: "box-a" }));
+    expect(testHostViolations(shipped, f)).toEqual([]);
+    expect(needsScore(shipped, f).ok).toBe(true);
+    expect(needsScore(shipped, f).game.sort()).toEqual([...SMOKE_PROBES].sort());
+    writeFileSync(f, JSON.stringify({ offbox: "box-a", ingame: "box-b" }));
+    expect(testHostViolations(shipped, f)[0]).toContain('"ingame": "box-b"');
+    expect(needsScore(shipped, f).ok).toBe(false);
+  });
+
+  test("the legacy testHost helper reads hosts.json (ingame, else offbox), kept for live-host refusal tests", () => {
     const f = join(mkdtempSync(join(tmpdir(), "ingame-hosts-")), "hosts.json");
     writeFileSync(f, JSON.stringify({ offbox: "box-a" }));
     expect(testHost({}, f)).toBe("box-a");
@@ -223,20 +234,28 @@ describe("the PC accept rig is retired: releases are proven in game", () => {
 
 describe("what a probe needs (only the smoke may need ARK's real programs)", () => {
   const p = (id: string, run: string[]): Probe => ({ id, what: id, lanes: ["client"], covers: ["x"], run, expect: [{ what: "w", re: "w" }] });
-  test("a Wine client or testmap run needs the game, panel and update-button only the host, mod checks are code, an unknown runner counts as game", () => {
+  test("a Wine client, testmap, or PC smoke run needs the game; panel/update-button legacy runs need the host; mod/code checks are code; unknown counts as game", () => {
     expect(needsOf(p("a", ["vps", "client", "s.txt"]))).toBe("game");
     expect(needsOf(p("b", ["ingame", "sim", "crafting"]))).toBe("game");
+    expect(needsOf(p("f", ["ingame", "pc-smoke", "client-join"]))).toBe("game");
     expect(needsOf(p("c", ["ingame", "panel"]))).toBe("host");
     expect(needsOf(p("d", ["mod", "check", "phone"]))).toBe("code");
+    expect(needsOf(p("g", ["ingame", "code", "panel"]))).toBe("code");
     expect(needsOf(p("e", ["something", "new"]))).toBe("game");
   });
 
-  test("the score passes only when every probe outside the smoke is code", () => {
-    const smoke = SMOKE_PROBES.map((id) => p(id, ["vps", "client", "s.txt"]));
-    expect(needsScore([...smoke, p("ui", ["mod", "ui", "wheel"])]).ok).toBe(true);
-    const s = needsScore([...smoke, p("tiny", ["vps", "client", "t.txt"]), p("panel", ["ingame", "panel"])]);
+  test("the score passes only when every probe outside the smoke is code and no probe targets a remote test host", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "ingame-score-")), "hosts.json");
+    writeFileSync(f, JSON.stringify({}));
+    const smoke = SMOKE_PROBES.map((id) => p(id, ["ingame", "pc-smoke", id]));
+    expect(needsScore([...smoke, p("ui", ["mod", "ui", "wheel"])], f).ok).toBe(true);
+    const s = needsScore([...smoke, p("tiny", ["vps", "client", "t.txt"]), p("panel", ["ingame", "panel"])], f);
     expect(s.ok).toBe(false);
     expect(s.toMove).toEqual(["tiny", "panel"]);
+    expect(s.testHostIssues.length).toBe(2);
+    const remoteSmoke = needsScore([p("client-join", ["vps", "client", "s.txt"]), p("server-reload", ["ingame", "server"])], f);
+    expect(remoteSmoke.ok).toBe(false);
+    expect(remoteSmoke.testHostIssues.length).toBe(2);
   });
 
   test("the smoke probes exist in the shipped probes", () => {

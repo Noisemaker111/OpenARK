@@ -6,11 +6,12 @@ use super::plan::{
 };
 use super::rollback::{arkfix_so_supports_hotswap, rolled_back_since};
 use super::store::{
-    ChangePart, PendingChange, SaveOutcome, atomic_copy, block_artifact, canary_window_secs,
-    check_blocked, check_pass, clear_pending_change, crash_window_secs, default_actor,
-    find_fatal_log_lines, ping_arkfix, read_log_from, read_pass, read_pending_change,
-    read_tail_crash_reason, restore_known_good, seed_map_libraries, snapshot_known_good,
-    target_supports_hotswap, write_pending_change,
+    ChangePart, PendingChange, SaveOutcome, SwapRecord, append_swap_record, atomic_copy,
+    block_artifact, canary_window_secs, check_blocked, check_pass, clear_pending_change,
+    crash_window_secs, default_actor, find_fatal_log_lines, parse_worst_frame_gap_ms,
+    ping_arkfix, read_log_from, read_pass, read_pending_change, read_tail_crash_reason,
+    restore_known_good, seed_map_libraries, snapshot_known_good, target_supports_hotswap,
+    write_pending_change,
 };
 use super::target::{PromoteTarget, promote_targets, witness_targets};
 use crate::config::{self, Config};
@@ -556,16 +557,22 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
             seed_map_libraries(c, &t.key)?;
         }
         let map_dir = &t.map_dir;
+        let swap_t0 = Instant::now();
         let pid_before = t.pid(c);
         let mut active_log = wait::resolve_active_log_path(&t.log_path, pid_before);
         let mut log_off = std::fs::metadata(&active_log).map(|m| m.len()).unwrap_or(0);
         let arkfix_before = read_json_file(&map_dir.join(ARKFIX_LOADED_JSON));
         let livemods_before = read_json_file(&map_dir.join(LIVEMODS_LOADED_JSON));
+        let from_arkfix = arkfix_before.as_ref().and_then(|v| v["sha256"].as_str()).map(|s| short_hash(s).to_string());
+        let from_livemods = livemods_before.as_ref().and_then(|v| v["sha256"].as_str()).map(|s| short_hash(s).to_string());
+        let to_arkfix = needed.iter().find(|ch| ch.kind == "arkfix").map(|ch| short_hash(&ch.hash).to_string());
+        let to_livemods = needed.iter().find(|ch| ch.kind == "livemods").map(|ch| short_hash(&ch.hash).to_string());
         let host_hotswap = target_supports_hotswap(map_dir, pid_before);
         let has_arkfix = needed.iter().any(|ch| ch.kind == "arkfix");
         let library = needed.iter().any(|ch| ch.is_library());
         let what = needed.iter().map(|ch| ch.what.as_str()).collect::<Vec<_>>().join(" + ");
         let primary = needed.iter().find(|ch| ch.kind == "arkfix").or(needed.first()).copied().ok_or("nothing to apply")?;
+        let mut fell_back = false;
 
         snapshot_known_good(&t.gate_dir, map_dir, &t.key, &c.mods.clone(), false)?;
         write_pending_change(
@@ -589,6 +596,9 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
 
         let mut failure: Option<Failure> = None;
         let restarted = st.mode == ApplyMode::Handover;
+        if restarted && has_arkfix && !host_hotswap {
+            fell_back = true;
+        }
         if restarted {
             for ch in &needed {
                 apply_change_files(c, t, ch)?;
@@ -753,6 +763,7 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
                             );
                         }
                         LiveRollbackOutcome::NeedsRestart { restored_hotswap, reason } => {
+                            fell_back = true;
                             println!("[promote] {}: {reason}; restarting cleanly", t.label);
                             let _ = restart_promote_target(c, t);
                             if !restored_hotswap {
@@ -767,6 +778,37 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
             } else {
                 ("rolled_back", "rolled back, not blocked (retry once the map is healthy)")
             };
+            let log_tail = read_log_from(&active_log, log_off);
+            let players_after = t.players(c).ok().map(|n| n as u32);
+            let players_before = Some(st.players as u32);
+            let drops = players_after.map(|a| (st.players as u32).saturating_sub(a));
+            if library {
+                append_swap_record(
+                    &t.gate_dir,
+                    &SwapRecord {
+                        ts: crate::util::stamp(),
+                        ts_unix: now_unix(),
+                        actor: o.by.clone(),
+                        map: t.label.clone(),
+                        source: if t.tm.is_some() { "testmap" } else { "live" }.into(),
+                        mode: if restarted { "handover" } else if fell_back { "restart" } else { "hotswap" }.into(),
+                        from_arkfix: from_arkfix.clone(),
+                        to_arkfix: to_arkfix.clone(),
+                        from_livemods: from_livemods.clone(),
+                        to_livemods: to_livemods.clone(),
+                        duration_ms: swap_t0.elapsed().as_millis() as u64,
+                        players_before,
+                        players_after,
+                        drops,
+                        worst_gap_ms: parse_worst_frame_gap_ms(&log_tail),
+                        errors: vec![why.clone()],
+                        fell_back,
+                        rolled_back: true,
+                        ok: false,
+                        detail: save_note.clone(),
+                    },
+                );
+            }
             for ch in &needed {
                 t.record(c, &o.by, &ch.kind, &ch.what, &ch.hash, tag, &why);
             }
@@ -779,6 +821,37 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
         }
 
         let res_tag = if is_canary { "canary_ok" } else if has_players { "saved_and_applied" } else { "applied" };
+        if library {
+            let log_tail = read_log_from(&active_log, log_off);
+            let players_after = t.players(c).ok().map(|n| n as u32);
+            let players_before = Some(st.players as u32);
+            let drops = players_after.map(|a| (st.players as u32).saturating_sub(a));
+            append_swap_record(
+                &t.gate_dir,
+                &SwapRecord {
+                    ts: crate::util::stamp(),
+                    ts_unix: now_unix(),
+                    actor: o.by.clone(),
+                    map: t.label.clone(),
+                    source: if t.tm.is_some() { "testmap" } else { "live" }.into(),
+                    mode: if restarted { "handover" } else { "hotswap" }.into(),
+                    from_arkfix,
+                    to_arkfix,
+                    from_livemods,
+                    to_livemods,
+                    duration_ms: swap_t0.elapsed().as_millis() as u64,
+                    players_before,
+                    players_after,
+                    drops,
+                    worst_gap_ms: parse_worst_frame_gap_ms(&log_tail),
+                    errors: vec![],
+                    fell_back,
+                    rolled_back: false,
+                    ok: true,
+                    detail: save_note.clone(),
+                },
+            );
+        }
         for ch in &needed {
             t.record(c, &o.by, &ch.kind, &ch.what, &ch.hash, res_tag, &save_note);
         }

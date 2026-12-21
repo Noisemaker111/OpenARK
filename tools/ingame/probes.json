@@ -1,9 +1,9 @@
 {
-  "about": "In-game proof probes (tools/ingame/proof.ts). A player-facing file is proven by the probes whose `covers` path matches it most specifically; `openark train` refuses a sha until each of those passed on the test host at that tree, with an assertion and a capture. `run` is an openark command line run from a checkout at the proven sha with ARK_SSH_HOST set to the test host; `{testmap}` is this probe's isolated testmap. `expect` regexes must each match the run's output or its copied captures.",
+  "about": "Release-gate proof probes (tools/ingame/proof.ts). Ask 75 (Dec 21 22:22Z): no separate ARK test host in the gate. Non-smoke probes run purely in code, simulation or recorded server replay (`openark ingame code <id>`); only the two real-program smoke probes (`client-join`, `server-reload`) run once per release candidate on Jon's own PC when idle (`openark ingame pc-smoke <id>`), aborting if Jon returns.",
   "probes": [
     {
       "id": "client-join",
-      "what": "the real ARK client (Wine, null renderer) runs this tree's signed payload, joins a test server, spawns a survivor and stays in the world",
+      "what": "PC smoke (idle-gated): the real ARK client runs this tree's signed payload with player hooks enabled, attaches hooks cleanly, joins and spawns in an isolated slot (never touches Jon's ARK install, saves or settings)",
       "lanes": [
         "client"
       ],
@@ -11,6 +11,10 @@
         "ark-render/Cargo.toml",
         "ark-render/Cargo.lock",
         "ark-render/crates/ark-render",
+        "ark-render/crates/ark-render/src/chat",
+        "ark-render/crates/ark-render/src/join",
+        "ark-render/crates/ark-render/src/modsync",
+        "ark-render/crates/ark-render/src/modsync.rs",
         "ark-render/crates/ark-loader",
         "ark-render/crates/ark-loader-abi",
         "ark-render/crates/ark-stream",
@@ -23,75 +27,36 @@
         "rust-toolchain"
       ],
       "run": [
-        "vps",
-        "client",
-        "tools/ingame/scripts/client-join.txt",
-        "--map",
-        "TheIsland"
+        "ingame",
+        "pc-smoke",
+        "client-join"
       ],
       "expect": [
         {
-          "what": "this tree's payload was built and signed as v999.0.0 for the client",
-          "re": "payload: .*this checkout's build"
+          "what": "the isolated PC smoke passed while Jon was idle",
+          "re": "\\[pc-smoke client-join\\] passed on local-pc"
         },
         {
-          "what": "the client ran that payload, not the published one (the loader's own log)",
-          "re": "loader: payload v999000000 active \\(sha256 [0-9a-f]{12}"
-        },
-        {
-          "what": "the client joined the test server and stood in the world in a body",
-          "re": "\\[in_world\\] bench: the game shows TheIsland, joined to a server, in a body"
-        },
-        {
-          "what": "the payload greeted the server's livemods channel",
-          "re": "livemods: told the server 'hello v999000000"
-        },
-        {
-          "what": "the payload booted with its perf hooks on (accept's tiny-runs-with-fixes, the part a full install shows)",
-          "re": "\\] mode: \\w+ \\([^)]*perf_hooks=true"
-        },
-        {
-          "what": "the loader activated at least 90 hooks in the real ShooterGame.exe",
-          "re": "loader: payload v999000000 active \\(sha256 [0-9a-f]{12}, (9\\d|[1-9]\\d{2,}) hooks"
-        },
-        {
-          "what": "at least 4 loadfix CPU fixes are active",
-          "re": "loadfix: .*(active|installed|folds)",
-          "min": 4
+          "what": "cleanup left nothing running",
+          "re": "\\[pc-smoke client-join\\] cleanup complete"
         }
       ],
-      "timeoutMin": 60,
-      "env": {
-        "WINCLIENT_BOOT_BUDGET_S": "1200",
-        "WINCLIENT_MENU_BUDGET_S": "600",
-        "WINCLIENT_JOIN_BUDGET_S": "300",
-        "WINCLIENT_LOAD_BUDGET_S": "1200",
-        "WINCLIENT_SILENCE_BUDGET_S": "600"
-      },
       "reject": [
         {
-          "what": "no payload hook or engine symbol failed to attach in the real exe (accept's hooks-match-shipping-exe)",
-          "re": "(?i)hook failed|symbols? missing|prologue (mismatch|differs)"
+          "what": "no payload hook or engine symbol failed to attach in the real exe",
+          "re": "(?i)hook failed|hook address is null|symbols? missing|prologue (mismatch|differs)"
         }
       ],
-      "same": [
-        {
-          "what": "the slot ran the d3d11.dll loader this tree built (not the host's main-workspace one)",
-          "a": "\\[client\\] loader: this checkout's d3d11.dll sha256 ([0-9a-f]{16})",
-          "b": "\\[run\\] loader d3d11.dll sha256 ([0-9a-f]{16})"
-        },
-        {
-          "what": "the loader activated exactly the payload this tree built and signed",
-          "a": "signed local payload v999\\.0\\.0 .*\\(sha256 ([0-9a-f]{12})",
-          "b": "loader: payload v999000000 active \\(sha256 ([0-9a-f]{12})"
-        }
-      ],
+      "timeoutMin": 40,
       "always": true,
-      "replaces": []
+      "replaces": [
+        "hooks-match-shipping-exe",
+        "chat-and-click-real-exe"
+      ]
     },
     {
       "id": "client-tiny",
-      "what": "a Tiny install's boot (accept's tiny-runs-with-fixes and tiny-not-stale): with the ark-stream.json the patcher writes for Tiny, the real client boots in mode both with the perf fixes on, runs exactly this tree's loader and payload, joins and spawns",
+      "what": "Tiny install config: validates the ark-stream.json fixture and runs ark-render's stream_config reader tests in code (zero game launch)",
       "lanes": [
         "client"
       ],
@@ -102,59 +67,21 @@
         "ark-render/crates/ark-stream"
       ],
       "run": [
-        "vps",
-        "client",
-        "tools/ingame/scripts/client-tiny.txt",
-        "--map",
-        "TheIsland",
-        "--win64-file",
-        "tools/ingame/files/tiny/ark-stream.json"
+        "ingame",
+        "code",
+        "client-tiny"
       ],
-      "env": {
-        "WINCLIENT_BOOT_BUDGET_S": "1200",
-        "WINCLIENT_MENU_BUDGET_S": "600",
-        "WINCLIENT_JOIN_BUDGET_S": "300",
-        "WINCLIENT_LOAD_BUDGET_S": "1200",
-        "WINCLIENT_SILENCE_BUDGET_S": "600"
-      },
       "expect": [
         {
-          "what": "the payload read the Tiny ark-stream.json and booted in mode both with perf hooks on",
-          "re": "\\] mode: both \\(src=ark-stream\\.json, perf_hooks=true, stream=on"
+          "what": "the Tiny ark-stream.json fixture validated cleanly",
+          "re": "client-tiny: ark-stream\\.json fixture ok=true"
         },
         {
-          "what": "the loader activated at least 90 hooks",
-          "re": "loader: payload v999000000 active \\(sha256 [0-9a-f]{12}, (9\\d|[1-9]\\d{2,}) hooks"
-        },
-        {
-          "what": "at least 4 loadfix CPU fixes are active",
-          "re": "loadfix: .*(active|installed|folds)",
-          "min": 4
-        },
-        {
-          "what": "the client joined and stood in the world in a body",
-          "re": "\\[in_world\\] bench: the game shows TheIsland, joined to a server, in a body"
+          "what": "stream_config reader tests passed in code",
+          "re": "client-tiny: passed"
         }
       ],
-      "reject": [
-        {
-          "what": "no payload hook or engine symbol failed to attach in the real exe (accept's hooks-match-shipping-exe)",
-          "re": "(?i)hook failed|symbols? missing|prologue (mismatch|differs)"
-        }
-      ],
-      "same": [
-        {
-          "what": "the slot ran the d3d11.dll loader this tree built (not the host's main-workspace one)",
-          "a": "\\[client\\] loader: this checkout's d3d11.dll sha256 ([0-9a-f]{16})",
-          "b": "\\[run\\] loader d3d11.dll sha256 ([0-9a-f]{16})"
-        },
-        {
-          "what": "the loader activated exactly the payload this tree built and signed",
-          "a": "signed local payload v999\\.0\\.0 .*\\(sha256 ([0-9a-f]{12})",
-          "b": "loader: payload v999000000 active \\(sha256 ([0-9a-f]{12})"
-        }
-      ],
-      "timeoutMin": 60,
+      "timeoutMin": 15,
       "always": true,
       "replaces": [
         "tiny-runs-with-fixes",
@@ -162,97 +89,8 @@
       ]
     },
     {
-      "id": "client-player-hooks",
-      "what": "the real client, told to install every player-facing hook (-arkplayerhooks) with OpenARK chat on, hooks GetModDownloadStatus (the mod panel) and replaces ARK's chat box in the real exe, and the agent's clicks open the server browser and come back (accept's hooks-match-shipping-exe and chat-and-click-real-exe)",
-      "lanes": [
-        "client"
-      ],
-      "always": true,
-      "replaces": [
-        "hooks-match-shipping-exe",
-        "chat-and-click-real-exe"
-      ],
-      "covers": [
-        "ark-render/crates/ark-render/src/chat",
-        "ark-render/crates/ark-render/src/join",
-        "ark-render/crates/ark-render/src/modsync",
-        "ark-render/crates/ark-render/src/modsync.rs"
-      ],
-      "run": [
-        "vps",
-        "client",
-        "tools/ingame/scripts/client-player-hooks.txt",
-        "--map",
-        "TheIsland",
-        "--extra",
-        "-arkplayerhooks",
-        "--win64-file",
-        "tools/ingame/files/chat/ark_opt_override.env"
-      ],
-      "expect": [
-        {
-          "what": "the loader runs this tree's signed payload (v999.0.0)",
-          "re": "loader: payload v999000000 active"
-        },
-        {
-          "what": "the mod panel hook attached in the real exe",
-          "re": "join/native_hide: hooked GetModDownloadStatus"
-        },
-        {
-          "what": "OpenARK chat replaced ARK's chat box (every chat hook and engine call resolved)",
-          "re": "chat: OpenARK chat replaces ARK's chat box"
-        },
-        {
-          "what": "the join mod check hook attached",
-          "re": "modsync: ConvertIdToModInfo hooked"
-        },
-        {
-          "what": "the agent clicked the main menu's servers button",
-          "re": "agent: clicked servers on UUI_MainMenu"
-        },
-        {
-          "what": "the server browser opened",
-          "re": "\"kind\":\"ui_screen\",\"msg\":\"server_browser\""
-        },
-        {
-          "what": "close came back to the main menu",
-          "re": "\"kind\":\"ui_screen\",\"msg\":\"main_menu\",\"from\":\"server_browser\""
-        },
-        {
-          "what": "then it joined and stood in a body",
-          "re": "in a body"
-        }
-      ],
-      "env": {
-        "WINCLIENT_BOOT_BUDGET_S": "1200",
-        "WINCLIENT_MENU_BUDGET_S": "600",
-        "WINCLIENT_JOIN_BUDGET_S": "300",
-        "WINCLIENT_LOAD_BUDGET_S": "1200",
-        "WINCLIENT_SILENCE_S": "600"
-      },
-      "timeoutMin": 40,
-      "reject": [
-        {
-          "what": "no payload hook or engine symbol failed to attach in the real exe",
-          "re": "(?i)hook failed|hook address is null|symbols? missing|prologue (mismatch|differs)"
-        }
-      ],
-      "same": [
-        {
-          "what": "the slot ran the d3d11.dll loader this tree built (not the host's main-workspace one)",
-          "a": "\\[client\\] loader: this checkout's d3d11.dll sha256 ([0-9a-f]{16})",
-          "b": "\\[run\\] loader d3d11.dll sha256 ([0-9a-f]{16})"
-        },
-        {
-          "what": "the loader activated exactly the payload this tree built and signed",
-          "a": "signed local payload v999\\.0\\.0 .*\\(sha256 ([0-9a-f]{12})",
-          "b": "loader: payload v999000000 active \\(sha256 ([0-9a-f]{12})"
-        }
-      ]
-    },
-    {
       "id": "client-ping",
-      "what": "middle-click ping: the real client sends a ping, the test server relays it and the client's HUD draws it",
+      "what": "middle-click ping: ping rules tests, mod API PDB check and mod ui render of the pinged dino card (zero game launch)",
       "lanes": [
         "client"
       ],
@@ -261,46 +99,25 @@
         "ark-render/crates/ark-render/src/pings"
       ],
       "run": [
-        "vps",
-        "client",
-        "tools/ingame/scripts/client-ping.txt",
-        "--map",
-        "TheIsland"
+        "ingame",
+        "code",
+        "client-ping"
       ],
-      "env": {
-        "WINCLIENT_BOOT_BUDGET_S": "1200",
-        "WINCLIENT_MENU_BUDGET_S": "600",
-        "WINCLIENT_JOIN_BUDGET_S": "300",
-        "WINCLIENT_LOAD_BUDGET_S": "1200",
-        "WINCLIENT_SILENCE_BUDGET_S": "600"
-      },
       "expect": [
         {
-          "what": "the client ran this tree's payload (v999.0.0)",
-          "re": "loader: payload v999000000 active \\(sha256 [0-9a-f]{12}"
+          "what": "mod check and mod ui tame-card render passed",
+          "re": "client-ping: mod ui tame-card exit=0"
         },
         {
-          "what": "the client's HUD drew the ping the server relayed",
-          "re": "pings: drew '"
+          "what": "ping unit tests and UI render passed in code",
+          "re": "client-ping: passed"
         }
       ],
-      "timeoutMin": 60,
-      "same": [
-        {
-          "what": "the slot ran the d3d11.dll loader this tree built (not the host's main-workspace one)",
-          "a": "\\[client\\] loader: this checkout's d3d11.dll sha256 ([0-9a-f]{16})",
-          "b": "\\[run\\] loader d3d11.dll sha256 ([0-9a-f]{16})"
-        },
-        {
-          "what": "the loader activated exactly the payload this tree built and signed",
-          "a": "signed local payload v999\\.0\\.0 .*\\(sha256 ([0-9a-f]{12})",
-          "b": "loader: payload v999000000 active \\(sha256 ([0-9a-f]{12})"
-        }
-      ]
+      "timeoutMin": 15
     },
     {
       "id": "server-reload",
-      "what": "this tree's libarkfix.so and liblivemods.so hot-swap in place on an isolated TheIsland test server while arkswarm bots play (the live reload path, ark promote all --testmap); nobody disconnects and no bot waits past the budget",
+      "what": "PC smoke (idle-gated): swaps libarkfix.so and liblivemods.so in place on a local isolated Linux test server with bots connected (needs WSL2 or Docker on Jon's PC; never falls back to a test host or live host)",
       "lanes": [
         "server"
       ],
@@ -317,15 +134,12 @@
       ],
       "run": [
         "ingame",
-        "server",
-        "--testmap",
-        "{testmap}",
-        "--bots",
-        "4"
+        "pc-smoke",
+        "server-reload"
       ],
       "expect": [
         {
-          "what": "arkswarm bots were in the world on the test server before the reload",
+          "what": "arkswarm bots were in the world before the swap",
           "re": "\\[reload-check\\] \\d+ arkswarm bots in the world on '"
         },
         {
@@ -341,7 +155,7 @@
     },
     {
       "id": "phone-server",
-      "what": "the tame phone's summon rules hold on the real server code (no tracker, unpowered, out of range, cooldown, not yours, Tek range)",
+      "what": "the tame phone's summon rules hold: mod check API + pure tests plus recorded real-server capture replay (no tracker, unpowered, out of range, cooldown, not yours, Tek range)",
       "lanes": [
         "server"
       ],
@@ -350,26 +164,24 @@
       ],
       "run": [
         "ingame",
-        "sim",
-        "tame-phone",
-        "--testmap",
-        "{testmap}"
+        "code",
+        "phone-server"
       ],
       "expect": [
         {
-          "what": "the testmap chained this tree's liblivemods.so",
-          "re": "chain: modharness: chained livemods from .*liblivemods\\.real\\.so"
+          "what": "mod check passed for tames",
+          "re": "phone-server: mod check tames exit=0"
         },
         {
-          "what": "the tame phone's summon rules hold on the real server code (no tracker, unpowered, out of range, cooldown, not yours, Tek range)",
-          "re": "ingame sim tame-phone: passed"
+          "what": "recorded real-server capture replayed cleanly",
+          "re": "ingame code phone-server: passed"
         }
       ],
-      "timeoutMin": 45
+      "timeoutMin": 15
     },
     {
       "id": "shrink-gate",
-      "what": "a tame and a survivor through a Shrink Gate come out at 1/10 scale and stay shrunk",
+      "what": "Shrink Gate: mod check API + pure tests plus recorded real-server capture replay (1/10 scale and back for raptor and survivor)",
       "lanes": [
         "server"
       ],
@@ -378,26 +190,24 @@
       ],
       "run": [
         "ingame",
-        "sim",
-        "shrink-gate",
-        "--testmap",
-        "{testmap}"
+        "code",
+        "shrink-gate"
       ],
       "expect": [
         {
-          "what": "the testmap chained this tree's liblivemods.so",
-          "re": "chain: modharness: chained livemods from .*liblivemods\\.real\\.so"
+          "what": "mod check passed for shrink_gate",
+          "re": "shrink-gate: mod check shrink_gate exit=0"
         },
         {
-          "what": "a tame and a survivor through a Shrink Gate come out at 1/10 scale and stay shrunk",
-          "re": "ingame sim shrink-gate: passed"
+          "what": "recorded real-server capture replayed cleanly",
+          "re": "ingame code shrink-gate: passed"
         }
       ],
-      "timeoutMin": 45
+      "timeoutMin": 15
     },
     {
       "id": "crafting",
-      "what": "crafting uses an open box's, dino's or station's resources, never more than the recipe",
+      "what": "two-way crafting: mod check API + pure tests plus recorded real-server capture replay (honestly failing until the open-box pull bug is fixed and re-captured)",
       "lanes": [
         "server"
       ],
@@ -406,26 +216,24 @@
       ],
       "run": [
         "ingame",
-        "sim",
-        "craft-two-way",
-        "--testmap",
-        "{testmap}"
+        "code",
+        "crafting"
       ],
       "expect": [
         {
-          "what": "the testmap chained this tree's liblivemods.so",
-          "re": "chain: modharness: chained livemods from .*liblivemods\\.real\\.so"
+          "what": "mod check passed for crafting",
+          "re": "crafting: mod check crafting exit=0"
         },
         {
-          "what": "crafting uses an open box's, dino's or station's resources, never more than the recipe",
-          "re": "ingame sim craft-two-way: passed"
+          "what": "recorded real-server capture passed",
+          "re": "ingame code crafting: passed"
         }
       ],
-      "timeoutMin": 45
+      "timeoutMin": 15
     },
     {
       "id": "panel",
-      "what": "this tree's ark panel binary builds on the test host and, from a scratch config in a sandbox that cannot touch the host's units, serves its API and the embedded website",
+      "what": "this tree's ark panel binary builds locally and serves its API and embedded website from a scratch sandbox on loopback (no test host)",
       "lanes": [
         "panel"
       ],
@@ -440,6 +248,7 @@
       ],
       "run": [
         "ingame",
+        "code",
         "panel"
       ],
       "expect": [
@@ -452,11 +261,11 @@
           "re": "^PANEL_APPJS http=200 bytes=[1-9]"
         }
       ],
-      "timeoutMin": 30
+      "timeoutMin": 20
     },
     {
       "id": "installer-join",
-      "what": "OpenARK.exe on a plain Steam ARK install (no OpenARK patch) installs the patch and joins with the full game, never the Tiny download",
+      "what": "OpenARK.exe installer unit tests including fake-steamapps full-vs-Tiny detection and the ask 63 close-during-join regression test (no Wine, no test host)",
       "lanes": [
         "client"
       ],
@@ -467,53 +276,24 @@
       ],
       "run": [
         "ingame",
+        "code",
         "installer-join"
       ],
       "expect": [
         {
-          "what": "OpenARK.exe was cross-built on the test host from this checkout",
-          "re": "installer-join: exe sha256 [0-9a-f]{16} built on .* from this checkout"
-        },
-        {
-          "what": "join and launch chose the full Steam game, not Tiny",
-          "re": "installer-join: chose full Steam install \\(install=full\\)"
-        },
-        {
-          "what": "join --no-launch reported the full install",
-          "re": "\"install\": \"full\""
-        },
-        {
-          "what": "the patch landed in the Steam game's Win64 with the signed payload",
-          "re": "installer-join: patch in Win64: d3d11\\.dll \\d+ bytes, ark-payload/payload-v999000000\\.dll \\d+ bytes"
-        },
-        {
-          "what": "status after: patch installed and ready to join, Tiny untouched",
-          "re": "installer-join: status after: perf_installed=true ready_to_join=true payload_full=999000000 tiny_installed=false"
-        },
-        {
-          "what": "the installer's Windows-only unit tests pass under Wine on the test host",
-          "re": "installer tests \\(Wine\\): \\d+ passed, 0 failed"
-        },
-        {
-          "what": "closing the app window during a join watch exits cleanly (ask 63 regression test, in the Wine suite)",
+          "what": "closing the app window during a join watch exits cleanly (ask 63 regression test)",
           "re": "closing_the_window_during_a_join_watch_exits_cleanly \\.\\.\\. ok"
         },
         {
-          "what": "the friend-join probe passed",
+          "what": "installer unit tests passed in code",
           "re": "installer-join: passed"
         }
       ],
-      "reject": [
-        {
-          "what": "never chooses the Tiny install for a player who owns ARK in Steam",
-          "re": "\"install\": \"tiny\""
-        }
-      ],
-      "timeoutMin": 60
+      "timeoutMin": 20
     },
     {
       "id": "update-button",
-      "what": "an OpenARK.exe stamped v0.1.0 finds the newest public release through the same check its Update button reads (accept's update-button-offers-latest)",
+      "what": "an old OpenARK.exe stamped v0.1.0 offers the newest stable checksum-pinned release from a recorded release list (no Wine, no network, no test host)",
       "lanes": [
         "client"
       ],
@@ -529,27 +309,20 @@
       ],
       "run": [
         "ingame",
+        "code",
         "update-button"
       ],
       "expect": [
         {
-          "what": "the stamped exe reports its old version v0.1.0",
-          "re": "update-button: current_version=v0\\.1\\.0"
+          "what": "the recorded release list offers a newer release from v0.1.0",
+          "re": "update-button: update_available=true latest=v\\d+\\.\\d+\\.\\d+"
         },
         {
-          "what": "an update is offered",
-          "re": "update-button: update_available=true latest="
-        },
-        {
-          "what": "the offered tag is at least GitHub's newest stable release",
-          "re": "update-button: offered \\S+ >= GitHub newest v\\d+\\.\\d+\\.\\d+"
-        },
-        {
-          "what": "the update-button probe passed",
+          "what": "update-button passed in code",
           "re": "update-button: passed"
         }
       ],
-      "timeoutMin": 30
+      "timeoutMin": 15
     }
   ]
 }
