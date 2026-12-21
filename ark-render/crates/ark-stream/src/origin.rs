@@ -204,6 +204,45 @@ pub struct OriginFileMeta {
     pub world_xy: Option<(i32, i32)>,
 }
 
+// One u32 per bucket. Store the catalog row, never a second owned copy
+// of its path. Exact comparisons resolve collisions and preserve the last
+// matching file on duplicate names, even with an unsorted network catalog.
+struct CatalogIndex {
+    rows: Box<[u32]>,
+    hash: std::collections::hash_map::RandomState,
+}
+
+impl CatalogIndex {
+    fn slot(&self, files: &[OriginFileMeta], path: &str) -> usize {
+        use std::hash::BuildHasher;
+        let mask = self.rows.len() - 1;
+        let mut i = self.hash.hash_one(path) as usize & mask;
+        while self.rows[i] != u32::MAX && files[self.rows[i] as usize].lower_path != path {
+            i = (i + 1) & mask;
+        }
+        i
+    }
+
+    fn new(files: &[OriginFileMeta]) -> io::Result<Self> {
+        if files.len() > u32::MAX as usize {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "too many catalog files"));
+        }
+        // Immutable, no deletions. At most half full, so every probe terminates.
+        let buckets = (files.len() * 2).next_power_of_two();
+        let mut index = Self { rows: vec![u32::MAX; buckets].into_boxed_slice(), hash: Default::default() };
+        for (row, file) in files.iter().enumerate() {
+            let slot = index.slot(files, &file.lower_path);
+            index.rows[slot] = row as u32;
+        }
+        Ok(index)
+    }
+
+    fn get(&self, files: &[OriginFileMeta], path: &str) -> Option<u32> {
+        let row = self.rows[self.slot(files, path)];
+        files.get(row as usize).map(|f| f.file_id)
+    }
+}
+
 /// Directory child returned by `OriginClient::list_dir` for UE4 `IterateDirectory`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DirChild {
@@ -1002,19 +1041,37 @@ struct BlockRamEntry {
     counted_prefetch_hit: bool,
 }
 
+// This struct lives once per downloaded block (millions on a warm install).
+// Keep the existing persistent index format. Valid decoded sizes are 1..=65536.
 struct BlockDiskEntry {
     offset: u64,
-    wire_len: usize,
-    raw_len: usize,
+    wire_len: u32,
+    raw_minus_one: u16,
     codec: WireCodec,
-    from_prefetch: bool,
-    counted_prefetch_hit: bool,
+    flags: u8,
 }
+
+impl BlockDiskEntry {
+    const PREFETCH: u8 = 1;
+    const COUNTED: u8 = 2;
+
+    fn raw_len(&self) -> usize {
+        usize::from(self.raw_minus_one) + 1
+    }
+
+    fn take_prefetch_hit(&mut self) -> bool {
+        let first = self.flags == Self::PREFETCH;
+        self.flags |= Self::COUNTED;
+        first
+    }
+}
+
+const _: () = assert!(ORIGIN_BLOCK_SIZE == 65536 && size_of::<BlockDiskEntry>() == 16);
 
 struct LoadedRingIndex {
     ring_write_pos: u64,
     disk: HashMap<u64, BlockDiskEntry>,
-    ring_order: VecDeque<(u64, u64, usize)>,
+    ring_order: VecDeque<(u64, u64)>,
     disk_bytes: usize,
 }
 
@@ -1067,7 +1124,8 @@ fn try_load_ring_index(
     }
 
     let mut disk = HashMap::with_capacity(entry_count.max(64));
-    let mut ring_order = VecDeque::with_capacity(entry_count.max(64));
+    // Leave space for new downloads without doubling a large restored queue on the first miss.
+    let mut ring_order = VecDeque::with_capacity(entry_count.saturating_add(4096));
     let mut intervals: Vec<(u64, u64)> = Vec::with_capacity(entry_count);
     let mut disk_bytes: usize = 0;
 
@@ -1099,14 +1157,13 @@ fn try_load_ring_index(
             key,
             BlockDiskEntry {
                 offset,
-                wire_len,
-                raw_len,
+                wire_len: wire_len as u32,
+                raw_minus_one: (raw_len - 1) as u16,
                 codec,
-                from_prefetch: (flags & 1) != 0,
-                counted_prefetch_hit: true, // persisted blocks are already warm disk hits
+                flags: (flags & BlockDiskEntry::PREFETCH) | BlockDiskEntry::COUNTED,
             },
         );
-        ring_order.push_back((key, offset, wire_len));
+        ring_order.push_back((key, offset));
     }
 
     // Verify no two live ring entries overlap in `ark-stream-l2.bin`.
@@ -1154,7 +1211,7 @@ pub struct BlockLruCache {
     ram_bytes: usize,
 
     disk: HashMap<u64, BlockDiskEntry>,
-    ring_order: VecDeque<(u64, u64, usize)>,
+    ring_order: VecDeque<(u64, u64)>,
     disk_bytes: usize,
 
     next_gen: u64,
@@ -1289,17 +1346,17 @@ impl BlockLruCache {
         let mut seen = (self.ring_order.len() != self.disk.len())
             .then(|| HashSet::with_capacity(self.disk.len()));
         let mut body = Vec::with_capacity(self.disk.len() * L2_INDEX_ENTRY_LEN);
-        for &(k, off, _) in &self.ring_order {
+        for &(k, off) in &self.ring_order {
             let Some(e) = self.disk.get(&k) else { continue };
             if e.offset != off || seen.as_mut().is_some_and(|keys| !keys.insert(k)) {
                 continue;
             }
             body.extend_from_slice(&k.to_le_bytes());
             body.extend_from_slice(&e.offset.to_le_bytes());
-            body.extend_from_slice(&(e.wire_len as u32).to_le_bytes());
-            body.extend_from_slice(&(e.raw_len as u32).to_le_bytes());
+            body.extend_from_slice(&e.wire_len.to_le_bytes());
+            body.extend_from_slice(&(e.raw_len() as u32).to_le_bytes());
             body.push(e.codec as u8);
-            body.push(u8::from(e.from_prefetch));
+            body.push(e.flags & BlockDiskEntry::PREFETCH);
             body.extend_from_slice(&[0u8; 2]);
         }
 
@@ -1371,15 +1428,12 @@ impl BlockLruCache {
             return Some(BlockSnapshot::Ram(hit));
         }
         let d = self.disk.get_mut(&key)?;
-        let was_prefetch = d.from_prefetch && !d.counted_prefetch_hit;
-        if was_prefetch {
-            d.counted_prefetch_hit = true;
-        }
+        let was_prefetch = d.take_prefetch_hit();
         Some(BlockSnapshot::Disk {
             file: Arc::clone(self.ring_file.as_ref()?),
             offset: d.offset,
-            wire_len: d.wire_len,
-            raw_len: d.raw_len,
+            wire_len: d.wire_len as usize,
+            raw_len: d.raw_len(),
             codec: d.codec,
             was_prefetch,
         })
@@ -1419,7 +1473,7 @@ impl BlockLruCache {
     /// Drops a disk entry whose bytes failed to load/decode so the caller re-fetches it.
     pub fn evict_disk_block(&mut self, key: u64) {
         if let Some(removed) = self.disk.remove(&key) {
-            self.disk_bytes = self.disk_bytes.saturating_sub(removed.wire_len);
+            self.disk_bytes = self.disk_bytes.saturating_sub(removed.wire_len as usize);
             self.dirty_writes += 1;
         }
     }
@@ -1503,10 +1557,10 @@ impl BlockLruCache {
     }
 
     fn evict_ring_front(&mut self) {
-        if let Some((old_k, old_off, _old_len)) = self.ring_order.pop_front() {
+        if let Some((old_k, old_off)) = self.ring_order.pop_front() {
             if self.disk.get(&old_k).is_some_and(|e| e.offset == old_off) {
                 if let Some(removed) = self.disk.remove(&old_k) {
-                    self.disk_bytes = self.disk_bytes.saturating_sub(removed.wire_len);
+                    self.disk_bytes = self.disk_bytes.saturating_sub(removed.wire_len as usize);
                     self.l2_evictions += 1;
                 }
             }
@@ -1524,6 +1578,9 @@ impl BlockLruCache {
         let wlen = wire_bytes.len();
         if self.ring_file.is_none() || self.max_disk_bytes == 0 || wlen > self.max_disk_bytes {
             return Ok(());
+        }
+        if !(1..=ORIGIN_BLOCK_SIZE).contains(&raw_len) || wlen == 0 || wlen > u32::MAX as usize {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid disk block size"));
         }
         if self.max_disk_bytes == KEEP_DOWNLOADS_BYTES {
             if self.disk.contains_key(&key) {
@@ -1544,14 +1601,14 @@ impl BlockLruCache {
             self.remaining_write_budget -= wlen as u64;
         }
         if let Some(prev) = self.disk.remove(&key) {
-            self.disk_bytes = self.disk_bytes.saturating_sub(prev.wire_len);
+            self.disk_bytes = self.disk_bytes.saturating_sub(prev.wire_len as usize);
         }
 
         let cap = self.max_disk_bytes as u64;
         // If this block doesn't fit before end-of-ring, evict remaining tail entries and wrap to 0.
         if self.ring_write_pos + (wlen as u64) > cap {
             let prev_pos = self.ring_write_pos;
-            while let Some(&(old_k, old_off, _)) = self.ring_order.front() {
+            while let Some(&(old_k, old_off)) = self.ring_order.front() {
                 let stale = !self.disk.get(&old_k).is_some_and(|e| e.offset == old_off);
                 if stale || old_off >= prev_pos {
                     self.evict_ring_front();
@@ -1565,11 +1622,11 @@ impl BlockLruCache {
         let start = self.ring_write_pos;
         let end = start + wlen as u64;
         // Evict any front entries overlapped by [start, end) or exceeding cap.
-        while let Some(&(old_k, old_off, old_len)) = self.ring_order.front() {
-            let stale = !self.disk.get(&old_k).is_some_and(|e| e.offset == old_off);
-            let old_end = old_off + old_len as u64;
-            let overlaps = old_off < end && old_end > start;
-            if stale || overlaps || self.disk_bytes.saturating_add(wlen) > self.max_disk_bytes {
+        while let Some(&(old_k, old_off)) = self.ring_order.front() {
+            let stale_or_overlapping = self.disk.get(&old_k).is_none_or(|e| {
+                e.offset != old_off || (old_off < end && old_off + u64::from(e.wire_len) > start)
+            });
+            if stale_or_overlapping || self.disk_bytes.saturating_add(wlen) > self.max_disk_bytes {
                 self.evict_ring_front();
             } else {
                 break;
@@ -1588,14 +1645,13 @@ impl BlockLruCache {
             key,
             BlockDiskEntry {
                 offset: start,
-                wire_len: wlen,
-                raw_len,
+                wire_len: wlen as u32,
+                raw_minus_one: (raw_len - 1) as u16,
                 codec,
-                from_prefetch,
-                counted_prefetch_hit: false,
+                flags: u8::from(from_prefetch),
             },
         );
-        self.ring_order.push_back((key, start, wlen));
+        self.ring_order.push_back((key, start));
         self.dirty_writes += 1;
         // Periodically checkpoint index so unexpected process termination retains warm L2 cache.
         if self.dirty_writes >= (self.disk.len() as u64 / 32).clamp(256, 8192)
@@ -1891,6 +1947,10 @@ pub struct OriginClientConfig {
 pub trait OriginSource: Send + Sync {
     /// Catalog with `file_id == index`, sorted by `lower_path`.
     fn files(&self) -> Vec<OriginFileMeta>;
+    /// Sources that already keep the parsed catalog can share its allocation.
+    fn shared_files(&self) -> Arc<Vec<OriginFileMeta>> {
+        Arc::new(self.files())
+    }
     /// Persistent-cache fingerprint; must change whenever any served byte can change.
     fn fingerprint(&self) -> u64;
     /// Exactly `[offset, offset + len)` of `file_id` (callers clamp to the file size).
@@ -2237,7 +2297,7 @@ mod flight_tests;
 pub struct OriginClient {
     base_dir: Option<String>,
     files: Arc<Vec<OriginFileMeta>>,
-    by_lower: HashMap<String, u32>,
+    by_lower: CatalogIndex,
     dirs: HashSet<String>,
     dir_children: HashMap<String, Vec<DirChild>>,
     map_sublevels: HashMap<String, Vec<u32>>,
@@ -2289,11 +2349,11 @@ impl OriginClient {
 
         let (transport, files_vec, catalog_wire_bytes, bg_kind): (
             OriginTransport,
-            Vec<OriginFileMeta>,
+            Arc<Vec<OriginFileMeta>>,
             usize,
             Option<SocketAddr>,
         ) = if let Some(src) = cfg.source.clone() {
-            (OriginTransport::Source(Arc::clone(&src)), src.files(), 0, None)
+            (OriginTransport::Source(Arc::clone(&src)), src.shared_files(), 0, None)
         } else if let Some(http_url) = HttpOriginUrl::parse(&cfg.server_addr) {
             let http_t: Arc<dyn HttpRangeTransport> = cfg.http_transport.clone().unwrap_or_else(|| {
                 Arc::new(Http1KeepAliveTransport::new(
@@ -2319,7 +2379,7 @@ impl OriginClient {
                     transport: http_t,
                     blocks,
                 },
-                files_vec,
+                Arc::new(files_vec),
                 wire_len,
                 None,
             )
@@ -2337,7 +2397,7 @@ impl OriginClient {
             let (files_vec, catalog_wire_bytes) = fg_rpc.fetch_file_table()?;
             (
                 OriginTransport::Tcp(Mutex::new(fg_rpc)),
-                files_vec,
+                Arc::new(files_vec),
                 catalog_wire_bytes,
                 Some(addr),
             )
@@ -2347,14 +2407,13 @@ impl OriginClient {
             Some(src) => src.fingerprint(),
             None => catalog_fingerprint(&files_vec),
         };
-        let mut by_lower = HashMap::with_capacity(files_vec.len());
+        let by_lower = CatalogIndex::new(&files_vec)?;
         let mut dirs: HashSet<String> = HashSet::with_capacity(16_384);
         let mut dir_sets: HashMap<String, HashMap<String, DirChild>> = HashMap::with_capacity(16_384);
         let mut map_sublevels: HashMap<String, Vec<u32>> = HashMap::new();
         let mut dir_tiny_files: HashMap<String, Vec<u32>> = HashMap::with_capacity(8192);
 
-        for f in &files_vec {
-            by_lower.insert(f.lower_path.clone(), f.file_id);
+        for f in files_vec.iter() {
             if let Some(group) = map_group_from_path(&f.lower_path) {
                 map_sublevels.entry(group).or_default().push(f.file_id);
             }
@@ -2405,7 +2464,7 @@ impl OriginClient {
             })
             .collect();
 
-        let files = Arc::new(files_vec);
+        let files = files_vec;
         let cache = Arc::new(Mutex::new(BlockLruCache::open_with_fingerprint(
             cfg.disk_cache_dir,
             cfg.max_ram_bytes,
@@ -2523,7 +2582,7 @@ impl OriginClient {
 
     fn resolve_meta(&self, raw_path: &str) -> Option<&OriginFileMeta> {
         let norm = normalize_virtual_path(raw_path, self.base_dir.as_deref())?;
-        let &fid = self.by_lower.get(&norm)?;
+        let fid = self.by_lower.get(&self.files, &norm)?;
         self.files.get(fid as usize)
     }
 
@@ -2771,7 +2830,7 @@ impl OriginClient {
                 format!("shootergame/content/mods/{id}/mod.info"),
                 format!("shootergame/content/mods/{id}/modmeta.info"),
             ] {
-                if let Some(&fid) = self.by_lower.get(&rel) {
+                if let Some(fid) = self.by_lower.get(&self.files, &rel) {
                     blocks.push((fid, 0));
                 }
             }

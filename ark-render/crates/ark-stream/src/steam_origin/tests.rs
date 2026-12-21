@@ -89,6 +89,8 @@ fn want(seed: u32, a: u64, b: u64) -> Vec<u8> {
 #[test]
 fn catalog_keeps_scan_subtrees_sorted_and_fingerprints_the_gid() {
     let (o, _) = origin(0, 8);
+    assert!(Arc::ptr_eq(&o.catalog, &o.shared_files()));
+    assert!(o.entries.iter().all(|(_, f)| f.name.capacity() == 0));
     let paths: Vec<&str> = o.catalog.iter().map(|m| m.rel_path.as_str()).collect();
     assert_eq!(paths, ["ShooterGame/Content/Maps/TheIslandSubMaps/TheIsland.umap", "ShooterGame/Content/Small.uasset"]);
     assert!(o.catalog.iter().enumerate().all(|(i, m)| m.file_id == i as u32));
@@ -373,7 +375,7 @@ fn live_theisland_umap_matches_steam() {
     let size = file.size;
     let edge = file.chunks.get(1).map_or(size / 2, |c| c.offset);
     let ranges = [(0, 65_536), (edge.saturating_sub(1_000), 2_000), (size.saturating_sub(777), 777)];
-    let local = std::env::var("OPENARK_ASE_ROOT").ok().map(|r| PathBuf::from(r).join(&file.name));
+    let local = std::env::var("OPENARK_ASE_ROOT").ok().map(|r| PathBuf::from(r).join(&o.catalog[id as usize].rel_path));
     for (off, len) in ranges {
         let t = Instant::now();
         let got = o.read(id, off, len).unwrap();

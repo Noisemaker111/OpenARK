@@ -191,14 +191,18 @@ async function run() {
       owner: { type: "string" },
       ticks: { type: "string", default: "1200" },
       staged: { type: "boolean" },
+      "heap-ab": { type: "boolean" },
+      "menu-only": { type: "boolean" },
+      ref: { type: "string" },
       repeat: { type: "string", default: "2" },
     },
   });
   const ticks = Number(o.ticks),
     repeat = Number(o.repeat);
   if (
-    !o.testmap ||
-    !/^[a-z0-9-]+$/.test(o.testmap) ||
+    (!o["menu-only"] && !/^[a-z0-9-]+$/.test(o.testmap ?? "")) ||
+    (o["menu-only"] && o.testmap) ||
+    (o.ref && (o.staged || !/^[a-f0-9]{40}$/.test(o.ref))) ||
     !o.owner ||
     !(o.slot === "rig-1" || o.slot === "rig-2") ||
     !Number.isSafeInteger(ticks) ||
@@ -209,7 +213,7 @@ async function run() {
     repeat > 10
   )
     throw Error("client-work.ts --testmap <isolated-name> --slot rig-1|rig-2 --owner <owner> [--ticks 1200] [--repeat 2]");
-  const { target, password } = testmapJoin(o.testmap);
+  const server = o["menu-only"] ? null : testmapJoin(o.testmap!);
   const preset: Preset = playerPreset(readFileSync(settingsFile(rig.jonTiny()), "utf8"));
   const lease = rig.acquire(o.owner, 3600, { slot: o.slot, only: true });
   let restore: (() => void) | undefined;
@@ -219,14 +223,14 @@ async function run() {
   let launchedPid: number | undefined;
   try {
     if (rig.rigPid(lease.slot) || !goldbergSteamId(lease.paths.dir)) throw Error("Need a stopped isolated rig");
-    assertJoinable(lease.paths.dir, ["game", "join", target]);
+    if (server) assertJoinable(lease.paths.dir, ["game", "join", server.target]);
     const dir = join(rig.root, "target", "client-work", new Date().toISOString().replaceAll(":", "-"));
     mkdirSync(dir, { recursive: true });
     console.log("Private evidence", dir);
     const save = (name: string, data: unknown) => writeFileSync(join(dir, name + ".json"), JSON.stringify(data, null, 2));
     launchAllowed();
     staged = true;
-    if (!o.staged) rig.install(lease);
+    if (!o.staged) rig.install(lease, o.ref ? { ref: o.ref } : {});
     const stamp = readLease(lease.slot, rig.rigHome)?.build;
     if (!stamp || !existsSync(loader)) throw Error("No signed installed session build");
     restore = stagePreset(settingsFile(lease.paths.dir), preset);
@@ -246,6 +250,59 @@ async function run() {
     const game = (...args: string[]) => invoke(args);
     if (!JSON.parse(game("events", "--until", "screen:main_menu", "--timeout", "20")).matched) throw Error("Unverified menu");
     game("console", "t.MaxFPS 60");
+    if (!server) {
+      // Snapshot a stable menu at independent 600-frame RHI boundaries.
+      // No server join is sent. The signed reference can be
+      // any earlier build which emits render_work and stream_connected.
+      const meter = processMeter(pid);
+      try {
+        const changes = new Map([[2400, "on"], [4200, "off"], [6000, "on"], [7800, "off"]]);
+        let path = "native";
+        for (let end = 1200; end <= (o["heap-ab"] ? 9600 : 2400); end += 600) {
+          const row = await new Promise<any>((resolve, reject) => {
+            const watcher = watch(diag, check);
+            const timer = setTimeout(() => finish(Error("No menu RHI boundary")), 90000);
+            function finish(e?: Error, value?: unknown) {
+              clearTimeout(timer);
+              watcher.close();
+              if (e) reject(e);
+              else resolve(value);
+            }
+            function check() {
+              try {
+                const events = diagnostics(diag, before);
+                const render = events.find((e) => e.kind === "render_work" && e.frame_end === end);
+                if (!render) return;
+                const sample = meter.read();
+                const stream = events.find((e) => e.kind === "stream_connected");
+                if (!render.render_work_available || render.interval_frames !== 600 || !render.draws ||
+                    !stream?.catalog_files || stream.l2_corrupt_recoveries !== 0 ||
+                    events.filter((e) => e.kind === "ui_screen").at(-1)?.screen !== "main_menu" ||
+                    events.some((e) => e.kind === "payload_swapped" || e.kind === "world_connected") ||
+                    events.find((e) => e.kind === "payload_loaded")?.sha256 !== stamp!.payloadSha12)
+                  throw Error("Menu capture failed identity, render or cache checks");
+                finish(undefined, { render, stream, sample });
+              } catch (e) { finish(e as Error); }
+            }
+            watcher.on("error", finish);
+            check();
+          });
+          if (o["heap-ab"] && row.render.small_heap !== path) throw Error("Unverified allocation path");
+          const resident = residentSet(pid);
+          save("menu" + end, { ...row, pid, stamp, preset, resident, freeVramMiB: requireHeadroom() });
+          console.log("Menu", end, "frames", row.render.draws, "draws", row.stream.catalog_files, "files",
+            row.stream.l2_restored_blocks, "blocks", Math.round(row.sample.ws / 2 ** 20), "MiB resident",
+            Math.round(row.sample.privateBytes / 2 ** 20), "MiB private");
+          const change = changes.get(end);
+          if (o["heap-ab"] && change) {
+            game("console", "arkprofile small-heap " + change);
+            path = change === "on" ? "pool" : "drain";
+          }
+        }
+      } finally { meter.close(); }
+      return;
+    }
+    const { target, password } = server;
     console.log("Joining isolated server", o.testmap);
     invoke(["join", target, "--password-stdin", "--wait", "--timeout", "900"], password + "\n");
     game("spawn", "--timeout", "300");
@@ -323,9 +380,37 @@ async function run() {
       if (name.startsWith("sample") && !profile?.gt_samples) throw Error("Missing game-thread samples");
       if (!data.row.quality_stable || qualityFailures.length)
         throw Error("Unverified graphics settings: " + qualityFailures.join(", "));
+      return data.row;
     };
     await window("warm", Math.min(600, ticks));
     await window("settle", Math.min(600, ticks));
+    if (o["heap-ab"]) {
+      let installed = false;
+      const series = async (scene: "world" | "inventory" | "sweep") => {
+        let i = 0;
+        for (const on of [false, true, true, false, true, false, false, true]) {
+          const label = scene + ++i;
+          game("console", "arkprofile small-heap " + (on ? "on" : "off"));
+          installed ||= on;
+          const expected = on ? "pool" : installed ? "drain" : "native";
+          const warm = await window("transition" + label, 90);
+          if (warm.small_heap !== expected) throw Error("Expected " + expected + ", got " + warm.small_heap);
+          if (scene === "sweep") game("look", "--yaw", "0", "--pitch", "0");
+          const row = await window(label);
+          if (row.small_heap !== expected) throw Error("Allocation path changed");
+          if (i <= 2 || i === 8) game("screenshot", join(dir, label + ".png"));
+        }
+      };
+      game("action", "inventory");
+      await window("inventoryWarm", 180);
+      await series("inventory");
+      game("close");
+      await window("return", 240);
+      await series("world");
+      await window("sweepWarm", 360);
+      await series("sweep");
+      return;
+    }
     for (let i = 1; i <= repeat; i++) {
       await window("world" + i);
       game("screenshot", join(dir, "world" + i + ".png"));

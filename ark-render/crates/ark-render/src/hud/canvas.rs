@@ -424,6 +424,10 @@ impl CanvasCtx {
     /// Executes an entire pure-Rust `DrawList`, batching contiguous triangle primitives sharing
     /// the same `(TextureRef, BlendMode)` into minimal `FCanvas::DrawItem` calls.
     pub fn submit_draw_list(&self, list: &DrawList) {
+        // Projection can leave a nonempty ping set with no canvas commands.
+        if list.cmds.is_empty() {
+            return;
+        }
         let mut batch: Vec<FCanvasUVTri> = Vec::with_capacity(64);
         let mut batch_key: Option<(TextureRef, BlendMode)> = None;
 

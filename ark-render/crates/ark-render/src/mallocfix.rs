@@ -20,6 +20,7 @@
 //!   16-byte aligned header (`raw_ptr`, `usable_size`) right before the returned pointer.
 //!
 //! Disable with `-noarkmalloc` or `-noarkcpufix`.
+pub(crate) mod small;
 use core::ffi::c_void;
 use std::cell::UnsafeCell;
 use std::sync::Mutex;

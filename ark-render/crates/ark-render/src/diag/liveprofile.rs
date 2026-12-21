@@ -103,6 +103,17 @@ pub fn parse(command: &str) -> Option<LiveCmd> {
 
 /// Runs an `arkprofile` console line on the game thread; `None` when the line is not ours.
 pub fn console(command: &str) -> Option<String> {
+    if let Some(mode @ ("on" | "off")) = command.trim().strip_prefix("arkprofile small-heap ") {
+        if crate::diag::render_work::enabled() {
+            return Some(match crate::mallocfix::small::set(mode == "on") {
+                Ok(()) => format!("arkprofile: small-heap {}", crate::mallocfix::small::state()),
+                Err(e) => {
+                    crate::log(&format!("small-heap: {e}"));
+                    format!("arkprofile: refused {e}")
+                }
+            });
+        }
+    }
     let cmd = parse(command)?;
     let sample = !matches!(cmd, LiveCmd::Frames(..));
     let Ok(mut g) = LIVE.lock() else { return Some("arkprofile: busy".into()) };
@@ -258,6 +269,7 @@ fn finish(mut l: Live) -> String {
     if let Some(w) = &w {
         let mut fields = frames_json(&l.label, w);
         if let (Some(work), Some(render_end)) = (l.work, render_end) {
+            fields.push_str(&format!(",\"small_heap\":\"{}\"", crate::mallocfix::small::state()));
             let (world, tick) = super::world_frame_state();
             let ticks = tick.saturating_sub(work.start_tick);
             if let Some(views) = work.sweep_views {
