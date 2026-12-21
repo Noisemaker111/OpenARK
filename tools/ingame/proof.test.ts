@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LANES, lanePaths, under } from "../ship-inputs.ts";
 import { panelScript } from "./panel-step.ts";
-import { laneKeyOf, loadProbes, need, type Probe, probeDef, type ProofRecord, probesFor, type ReleaseCommit, testHost, verdict } from "./proof.ts";
+import { laneKeyOf, loadProbes, need, needsOf, needsScore, SMOKE_PROBES, type Probe, probeDef, type ProofRecord, probesFor, type ReleaseCommit, testHost, verdict } from "./proof.ts";
 
 const root = resolve(import.meta.dir, "../..");
 const paths = lanePaths(root);
@@ -218,5 +218,28 @@ describe("the PC accept rig is retired: releases are proven in game", () => {
     expect([...need([commit("a", ["ark-render/crates/ark-render/src/hooks.rs"])], paths, ps).probes.keys()].sort()).toEqual(["client-join", "cold-boot"]);
     expect([...need([commit("b", ["ark-render/crates/livemods/src/lib.rs"])], paths, ps).probes.keys()]).toEqual(["server-libs"]);
     expect([...need([commit("c", ["ark-render/crates/ark-render/src/hooks.rs"])], paths, ps, ["server", "panel"]).probes.keys()]).toEqual([]);
+  });
+});
+
+describe("what a probe needs (only the smoke may need ARK's real programs)", () => {
+  const p = (id: string, run: string[]): Probe => ({ id, what: id, lanes: ["client"], covers: ["x"], run, expect: [{ what: "w", re: "w" }] });
+  test("a Wine client or testmap run needs the game, panel and update-button only the host, mod checks are code, an unknown runner counts as game", () => {
+    expect(needsOf(p("a", ["vps", "client", "s.txt"]))).toBe("game");
+    expect(needsOf(p("b", ["ingame", "sim", "crafting"]))).toBe("game");
+    expect(needsOf(p("c", ["ingame", "panel"]))).toBe("host");
+    expect(needsOf(p("d", ["mod", "check", "phone"]))).toBe("code");
+    expect(needsOf(p("e", ["something", "new"]))).toBe("game");
+  });
+
+  test("the score passes only when every probe outside the smoke is code", () => {
+    const smoke = SMOKE_PROBES.map((id) => p(id, ["vps", "client", "s.txt"]));
+    expect(needsScore([...smoke, p("ui", ["mod", "ui", "wheel"])]).ok).toBe(true);
+    const s = needsScore([...smoke, p("tiny", ["vps", "client", "t.txt"]), p("panel", ["ingame", "panel"])]);
+    expect(s.ok).toBe(false);
+    expect(s.toMove).toEqual(["tiny", "panel"]);
+  });
+
+  test("the smoke probes exist in the shipped probes", () => {
+    for (const id of SMOKE_PROBES) expect(shipped.some((q) => q.id === id)).toBe(true);
   });
 });

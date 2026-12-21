@@ -159,6 +159,60 @@ export function need(commits: ReleaseCommit[], paths: Record<Lane, string[]>, pr
   return out;
 }
 
+// ---------- what a probe needs (Jon, Dec 21 22:08Z: "Every single thing that we test in ARK should be able to be done
+// through some type of code, physics, or simulations") ----------
+
+/**
+ * What a probe needs to run: ARK's real game or server program (`game`: the Wine client, a testmap server), the test
+ * host without ARK (`host`: Wine or the host's tools only), or nothing but code (`code`: any door runner, seconds).
+ */
+export type Needs = "game" | "host" | "code";
+
+/** Runs that start ShooterGame.exe (under Wine) or ShooterGameServer. */
+const GAME_RUNS = [["vps", "client"], ["ingame", "sim"], ["ingame", "server"], ["ingame", "installer-join"]];
+/** Runs on the test host that start no ARK program. */
+const HOST_RUNS = [["ingame", "panel"], ["ingame", "update-button"]];
+/** Runs that are code only: the offline mod checks and renders, and the Rust test runner. */
+const CODE_RUNS = [["mod", "check"], ["mod", "ui"], ["rust-loop", "check"]];
+
+/** A run no list names counts as `game`, so a new runner is never scored as code by omission. */
+export function needsOf(p: Probe): Needs {
+  const starts = (runs: string[][]) => runs.some((r) => r.every((w, i) => p.run[i] === w));
+  if (starts(CODE_RUNS)) return "code";
+  if (starts(HOST_RUNS)) return "host";
+  return "game";
+}
+
+/**
+ * The real-binary smoke that stays (why-a-test-machine): the client loads this tree's payload, its hooks attach and it
+ * joins; the server libraries load and swap with players on. Every other probe is to become code.
+ */
+export const SMOKE_PROBES = ["client-join", "server-reload"];
+
+export interface NeedsScore {
+  total: number;
+  game: string[];
+  host: string[];
+  code: string[];
+  /** Probes outside the smoke that still need ARK's real programs or the test host. */
+  toMove: string[];
+  ok: boolean;
+}
+
+export function needsScore(probes: Probe[]): NeedsScore {
+  const by = (n: Needs) => probes.filter((p) => needsOf(p) === n).map((p) => p.id);
+  const toMove = probes.filter((p) => needsOf(p) !== "code" && !SMOKE_PROBES.includes(p.id)).map((p) => p.id);
+  return { total: probes.length, game: by("game"), host: by("host"), code: by("code"), toMove, ok: toMove.length === 0 };
+}
+
+export function formatNeedsScore(s: NeedsScore): string {
+  return [
+    `real ARK programs: ${s.game.length}/${s.total} release-gate probes need the real game or server (target: only the ${SMOKE_PROBES.length} smoke probes, ${SMOKE_PROBES.join(", ")})`,
+    `test host: ${s.game.length + s.host.length}/${s.total} need the test host; code only: ${s.code.length}/${s.total}`,
+    ...(s.toMove.length ? [`to move to code or simulation (${s.toMove.length}): ${s.toMove.join(", ")}`] : ["every non-smoke probe is code: ok"]),
+  ].join("\n");
+}
+
 export interface Verdict {
   ok: boolean;
   /** One line per refusal reason (empty when ok). */

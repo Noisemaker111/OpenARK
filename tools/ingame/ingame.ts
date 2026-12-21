@@ -10,6 +10,8 @@
 //                                                       and record; --worktree runs from target/ingame-worktree, never here
 //   openark ingame show [<rev>]                         the record: per probe, assertions with the line that proved them, captures
 //   openark ingame host                                 the test host (hosts.json `ingame`, else `offbox`) and the live host it refuses
+//   openark ingame score [<rev>]                        how many release-gate probes need ARK's real programs; exit 1 until only
+//                                                       the smoke probes do (everything else becomes code or simulation)
 //   openark ingame panel                                a probe step: this tree's ark serves its API and website, sandboxed
 //   openark ingame server [--testmap <n>] [--bots N]    a probe step: this tree's server libraries hot-swap on an isolated
 //                                                       prod-gate testmap while arkswarm bots play (vps reload-check)
@@ -27,11 +29,14 @@ import { ingameVerdict, waiting } from "../train.ts";
 import { LANES, lanePaths } from "../ship-inputs.ts";
 import {
   type Assertion,
+  formatNeedsScore,
   formatVerdict,
   liveHosts,
   loadProbes,
   mainRoot,
   need,
+  needsOf,
+  needsScore,
   type Probe,
   laneKey,
   probeDef,
@@ -127,6 +132,16 @@ function cmdShow(args: string[]): number {
 }
 
 /** Every test target, in-game and parity/coverage (offbox), off the live game host: exit 1 when one is on it or unset. */
+function cmdScore(args: string[]): number {
+  const sha = revOf(args);
+  const probes = probesAt(sha);
+  const s = needsScore(probes);
+  console.log(`in-game probe needs at ${sha.slice(0, 10)}:`);
+  for (const p of probes) console.log(`  ${needsOf(p).padEnd(4)} ${p.id}`);
+  console.log(formatNeedsScore(s));
+  return s.ok ? 0 : 1;
+}
+
 function cmdHost(): number {
   let code = 0;
   try {
@@ -319,6 +334,8 @@ async function main_(args: string[]): Promise<number> {
       return cmdShow(rest);
     case "host":
       return cmdHost();
+    case "score":
+      return cmdScore(rest);
     case "run":
       return cmdRun(rest);
     case "sim":
