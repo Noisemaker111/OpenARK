@@ -21,14 +21,19 @@ use std::sync::atomic::Ordering;
 pub const HANDOFF_RAM_BYTES: usize = 32 * 1024 * 1024;
 
 impl OriginClient {
-    /// Stops the background prefetch worker and drops queued work (idempotent).
-    pub(super) fn stop_prefetch(&self) {
+    /// Closes the prefetch queue and drops queued work; the worker exits after its current task.
+    fn signal_prefetch_stop(&self) {
         let (lock, cvar) = &*self.prefetch_q;
         if let Ok(mut g) = lock.lock() {
             g.1 = true;
             g.0.clear();
         }
         cvar.notify_all();
+    }
+
+    /// Stops the background prefetch worker and waits for it to exit (idempotent).
+    pub(super) fn stop_prefetch(&self) {
+        self.signal_prefetch_stop();
         if let Ok(mut w) = self.prefetch_worker.lock() {
             if let Some(h) = w.take() {
                 let _ = h.join();
@@ -38,8 +43,15 @@ impl OriginClient {
 
     /// Hands this client's disk cache to a successor while live handles keep reading (see module
     /// docs). Returns whether L2 reads stay on. Never sets the shutdown flag.
+    ///
+    /// Runs on the game thread between frames, so it never joins the prefetch worker (it can be
+    /// mid chunk GET): the worker exits on its own after its current task, and anything it
+    /// inserts after the freeze below stays in RAM (L2 writes are off from then on).
     pub fn drain_for_handoff(&self) -> bool {
-        self.stop_prefetch();
+        self.signal_prefetch_stop();
+        if let Ok(mut w) = self.prefetch_worker.lock() {
+            drop(w.take()); // detach
+        }
         #[cfg(windows)]
         self.workshop.shrink_memos_for_handoff();
         self.cache.lock().map(|mut c| c.freeze_for_handoff(HANDOFF_RAM_BYTES)).unwrap_or(false)
@@ -57,7 +69,7 @@ impl BlockLruCache {
     pub(super) fn freeze_for_handoff(&mut self, ram_cap: usize) -> bool {
         let keep_l2 = self.max_disk_bytes == KEEP_DOWNLOADS_BYTES
             && self.ring_file.is_some()
-            && self.flush_index().is_ok();
+            && self.flush_index_if_changed().is_ok();
         // `insert_disk` returns early on a zero cap; `flush_index` and `Drop` need `disk_dir`.
         self.max_disk_bytes = 0;
         self.disk_dir = None;
@@ -71,6 +83,18 @@ impl BlockLruCache {
         self.max_ram_bytes = ram_cap.max(4 * 1024 * 1024);
         while self.ram_bytes > self.max_ram_bytes && self.evict_ram_one() {}
         keep_l2
+    }
+
+    /// `flush_index` unless the index on disk already holds exactly this cache's entries: no
+    /// insert or eviction since it was restored or last flushed. Tiny's index is ~20 MiB (700k
+    /// blocks), 0.1-0.9 s to rewrite on the game thread, and a dev hot-swap usually downloaded
+    /// nothing since the last checkpoint.
+    pub(super) fn flush_index_if_changed(&mut self) -> std::io::Result<()> {
+        let on_disk = self.disk_dir.as_ref().is_some_and(|d| d.join(super::L2_INDEX_FILE_NAME).is_file());
+        if self.dirty_writes == 0 && on_disk {
+            return Ok(());
+        }
+        self.flush_index()
     }
 }
 
@@ -196,6 +220,123 @@ mod tests {
         assert_eq!(fs::metadata(&bin).unwrap().len(), new_len);
         assert_eq!(fs::read(&idx).unwrap(), idx_bytes, "only the successor may rewrite the index");
         drop((h2, new));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Origin whose reads block until released: a prefetch worker stuck mid fetch.
+    struct GatedSource {
+        inner: MemSource,
+        gate: Mutex<bool>,
+        cv: Condvar,
+        entered: AtomicU64,
+    }
+
+    impl OriginSource for GatedSource {
+        fn files(&self) -> Vec<OriginFileMeta> {
+            self.inner.files()
+        }
+        fn fingerprint(&self) -> u64 {
+            self.inner.fingerprint()
+        }
+        fn read(&self, file_id: u32, offset: u64, len: u64) -> io::Result<Vec<u8>> {
+            self.entered.fetch_add(1, Ordering::SeqCst);
+            let mut open = self.gate.lock().unwrap();
+            while !*open {
+                open = self.cv.wait(open).unwrap();
+            }
+            drop(open);
+            self.inner.read(file_id, offset, len)
+        }
+    }
+
+    /// The game thread hands off between frames: a prefetch worker stuck in a network fetch
+    /// must not hold it, and what the worker fetches after the freeze never reaches L2.
+    #[test]
+    fn drain_never_waits_for_a_busy_prefetch_worker_and_it_never_writes_l2_after() {
+        let (mem, dir) = fixture("busy");
+        let mem = Arc::try_unwrap(mem).ok().unwrap();
+        let src = Arc::new(GatedSource { inner: mem, gate: Mutex::new(false), cv: Condvar::new(), entered: AtomicU64::new(0) });
+        let old = OriginClient::connect(OriginClientConfig {
+            disk_cache_dir: Some(dir.clone()),
+            max_ram_bytes: 64 * 1024 * 1024,
+            read_ahead_blocks: 0,
+            enable_bg_prefetch: true,
+            source: Some(Arc::clone(&src) as Arc<dyn OriginSource>),
+            ..Default::default()
+        })
+        .unwrap();
+        old.enqueue_prefetch_blocks(vec![(0, 3)]);
+        let t = Instant::now();
+        while src.entered.load(Ordering::SeqCst) == 0 {
+            assert!(t.elapsed() < Duration::from_secs(10), "worker never started its fetch");
+            thread::sleep(Duration::from_millis(2));
+        }
+        let bin = dir.join(L2_RING_FILE_NAME);
+        let bin_len = fs::metadata(&bin).unwrap().len();
+
+        let t = Instant::now();
+        assert!(old.drain_for_handoff());
+        assert!(t.elapsed() < Duration::from_millis(500), "drain waited on the worker: {:?}", t.elapsed());
+
+        *src.gate.lock().unwrap() = true;
+        src.cv.notify_all();
+        let t = Instant::now();
+        while !old.cache.lock().unwrap().contains_any(block_key(0, 3)) {
+            assert!(t.elapsed() < Duration::from_secs(10), "worker's fetch never landed");
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(fs::metadata(&bin).unwrap().len(), bin_len, "post-freeze fetch stayed in RAM");
+        drop(old);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Nothing downloaded since the index was restored: the drain keeps the index file as is
+    /// (no 20 MiB rewrite on the game thread), and the successor still restores every block.
+    #[test]
+    fn clean_drain_skips_the_index_rewrite_and_successor_restores_it() {
+        let (src, dir) = fixture("clean");
+        let blk = ORIGIN_BLOCK_SIZE;
+        let first = connect(&src, &dir);
+        let mut h = first.open_read("ShooterGame/Content/Big.uasset").unwrap();
+        assert!(read_at(&mut h, 0, 3 * blk).is_some());
+        drop(h);
+        first.flush_cache_index().unwrap();
+        assert!(first.drain_for_handoff());
+        drop(first);
+
+        let idx = dir.join(L2_INDEX_FILE_NAME);
+        let clean = connect(&src, &dir);
+        assert_eq!(clean.metrics().l2_restored_blocks, 3);
+        let before = (fs::read(&idx).unwrap(), fs::metadata(&idx).unwrap().modified().unwrap());
+        thread::sleep(Duration::from_millis(20));
+        assert!(clean.drain_for_handoff(), "clean cache keeps L2 reads");
+        let after = (fs::read(&idx).unwrap(), fs::metadata(&idx).unwrap().modified().unwrap());
+        assert_eq!(before, after, "index file untouched");
+
+        let next = connect(&src, &dir);
+        assert_eq!(next.metrics().l2_restored_blocks, 3);
+
+        // A dirty cache still flushes: the successor sees the new block.
+        let mut h = next.open_read("ShooterGame/Content/Big.uasset").unwrap();
+        assert!(read_at(&mut h, 5 * blk, blk).is_some());
+        drop(h);
+        assert!(next.drain_for_handoff());
+        assert_eq!(connect(&src, &dir).metrics().l2_restored_blocks, 4);
+        drop((clean, next));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// No index file on disk (e.g. the restore failed and removed it): flush even when clean,
+    /// or the successor would truncate the ring file the drained client still reads.
+    #[test]
+    fn clean_drain_without_an_index_file_still_writes_one() {
+        let (src, dir) = fixture("noidx");
+        let c = connect(&src, &dir);
+        let idx = dir.join(L2_INDEX_FILE_NAME);
+        let _ = fs::remove_file(&idx);
+        assert!(c.drain_for_handoff());
+        assert!(idx.is_file());
+        drop(c);
         let _ = fs::remove_dir_all(&dir);
     }
 
