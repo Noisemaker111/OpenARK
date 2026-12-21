@@ -579,12 +579,20 @@ pub fn list_players_sync(c: &Config, map: &str) -> Result<Vec<(String, String)>,
     Ok(arkrcon::parse_players(&reply))
 }
 
-/// If players are online on `map`, runs `SaveWorld` over RCON and waits for disk confirmation.
+/// If players are online on `map`, saves it (arkfix's forked save, else `SaveWorld` over RCON)
+/// and waits for disk confirmation.
 /// Returns `Err` if players are online and `SaveWorld` fails (callers MUST abort the live change).
 pub fn save_world_and_wait_sync(c: &Config, map: &str) -> Result<SaveOutcome, String> {
     let players = list_players_sync(c, map)?;
     if players.is_empty() {
         return Ok(SaveOutcome::Empty);
+    }
+    let t0 = Instant::now();
+    let target = wait::target_from_cluster_map(c, map)?;
+    match wait::fork_save_sync(&target.state_dir, &target.save_paths) {
+        Some(Ok(how)) => return Ok(SaveOutcome::Saved { players: players.len(), ms: t0.elapsed().as_millis() as u64, reply: how }),
+        Some(Err(e)) => eprintln!("[save] {map}: {e}; saving over RCON"),
+        None => {}
     }
     let before = c.map_save_file(map).map(|p| wait::snapshot_save_files(&[p])).unwrap_or_default();
     let info = c.map_info(map).ok_or_else(|| format!("unknown cluster map '{map}'"))?;

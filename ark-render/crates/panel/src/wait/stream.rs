@@ -144,6 +144,54 @@ pub fn wait_save_file_advanced(before: &[(PathBuf, Option<(u64, u32)>)], timeout
     wait_until_in_dir(dir, &[], timeout, || save_file_advanced(before).then_some(())).is_some()
 }
 
+pub const SAVE_REQ: &str = "handover-save.req";
+pub const SAVE_DONE: &str = "handover-save.done";
+
+/// The safety save before (and the proof save after) a live change, made the way the autosave
+/// makes it: arkfix forks the server and the child writes the file, so the game thread pays
+/// only for the fork. RCON `SaveWorld` saves on the game thread (TheIsland, Dec 21 2026: every
+/// promote, live-settings and mod-mount save froze everyone 0.8-1.4 s; the autosaves, forked,
+/// 58-95 ms). Asks through `handover-save.req` with a `fork-` id and returns once the save file
+/// on disk is newer. An arkfix older than the forked request saves on the game thread instead
+/// (`mode=sync`), as safe as RCON. `None` when no arkfix took the request (save over RCON).
+pub fn fork_save_sync(state_dir: &Path, save_paths: &[PathBuf]) -> Option<Result<String, String>> {
+    use ark_contracts::kv::{atomic_write, kv_get};
+    if !state_dir.join(ark_contracts::paths::ARKFIX_LOADED_JSON).exists() {
+        return None;
+    }
+    let before = snapshot_save_files(save_paths);
+    let nanos = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let id = format!("fork-{}-{nanos}", std::process::id());
+    let (req, done) = (state_dir.join(SAVE_REQ), state_dir.join(SAVE_DONE));
+    let _ = std::fs::remove_file(&done);
+    atomic_write(&req, &format!("{id}\n")).ok()?;
+    let t0 = Instant::now();
+    let taken = wait_until_in_dir(state_dir, &[SAVE_REQ, SAVE_DONE], Duration::from_millis(1500), || (!req.exists() || done.exists()).then_some(()));
+    if taken.is_none() {
+        let _ = std::fs::remove_file(&req);
+        return None;
+    }
+    let Some(raw) = wait_until_in_dir(state_dir, &[SAVE_DONE], Duration::from_secs(60), || {
+        let raw = std::fs::read_to_string(&done).ok()?;
+        (kv_get(&raw, "id") == Some(id.as_str())).then_some(raw)
+    }) else {
+        return Some(Err("arkfix took the save request but did not answer within 60 s".into()));
+    };
+    let _ = std::fs::remove_file(&done);
+    if kv_get(&raw, "ok") != Some("true") {
+        return Some(Err(format!("the save failed: {}", kv_get(&raw, "reason").unwrap_or("?"))));
+    }
+    let mode = kv_get(&raw, "mode").unwrap_or("fork").to_string();
+    if !before.is_empty() && !wait_save_file_advanced(&before, Duration::from_secs(5)) {
+        return Some(Err(format!("{mode} save answered but the save file on disk did not change")));
+    }
+    Some(Ok(format!(
+        "{mode} save, {} ms on the game thread, on disk {} ms after the request",
+        kv_get(&raw, "fork_ms").unwrap_or("?"),
+        t0.elapsed().as_millis()
+    )))
+}
+
 /// Follows a server that just switched libraries until it has run `window` and written a save.
 /// When `trigger_save` is true, actively issues RCON `SaveWorld` right after attaching streams.
 pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration, trigger_save: bool) -> Result<(), String> {
@@ -164,7 +212,16 @@ pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration, trig
         let port = t.rcon_port;
         let pw = t.admin_password.clone();
         let tx_save = tx.clone();
+        let (state_dir, save_paths) = (t.state_dir.clone(), t.save_paths.clone());
         std::thread::spawn(move || {
+            match fork_save_sync(&state_dir, &save_paths) {
+                Some(Ok(how)) => {
+                    let _ = tx_save.send(Ev::Log(format!("World Save Complete ({how})")));
+                    return;
+                }
+                Some(Err(e)) => eprintln!("[canary] forked save failed ({e}); saving over RCON"),
+                None => {}
+            }
             if let Ok(reply) = arkrcon::command_at("127.0.0.1", port, &pw, "SaveWorld", Duration::from_secs(45)) {
                 if rcon_save_succeeded(&reply) && wait_save_file_advanced(&save_before, Duration::from_secs(5)) {
                     let _ = tx_save.send(Ev::Log("World Save Complete (RCON + disk)".into()));

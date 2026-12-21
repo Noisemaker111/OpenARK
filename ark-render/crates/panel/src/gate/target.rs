@@ -87,6 +87,14 @@ impl PromoteTarget {
             return Ok(SaveOutcome::Empty);
         }
         let t0 = Instant::now();
+        if let Some(tm) = &self.tm {
+            let wt = crate::wait::target_from_testmap(c, tm);
+            match crate::wait::fork_save_sync(&wt.state_dir, &wt.save_paths) {
+                Some(Ok(how)) => return Ok(SaveOutcome::Saved { players, ms: t0.elapsed().as_millis() as u64, reply: how }),
+                Some(Err(e)) => eprintln!("[save] {}: {e}; saving over RCON", self.label),
+                None => {}
+            }
+        }
         let reply = self
             .rcon(c, "SaveWorld", Duration::from_secs(45))
             .map_err(|e| format!("SaveWorld failed on {} with {players} player(s) online: {e}", self.label))?;

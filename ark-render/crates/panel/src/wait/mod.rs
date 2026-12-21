@@ -7,7 +7,7 @@ pub mod target;
 pub use inotify::{DirWatch, spawn_pid_watch, wait_until_in_dir};
 pub use rcon::run_with_output;
 pub use stream::{
-    snapshot_save_files, wait_players, wait_ready, wait_save_file_advanced, wait_stopped,
+    fork_save_sync, snapshot_save_files, wait_players, wait_ready, wait_save_file_advanced, wait_stopped,
     watch_canary,
 };
 pub use target::{

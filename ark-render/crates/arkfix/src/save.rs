@@ -15,6 +15,13 @@ use std::time::{Duration, Instant};
 
 pub const HANDOVER_SAVE_REQ: &str = "handover-save.req";
 pub const HANDOVER_SAVE_DONE: &str = "handover-save.done";
+/// A `handover-save.req` id with this prefix asks for the forked save the autosave makes (the
+/// game thread pays only for the fork; the child writes the file) instead of the handover's
+/// game-thread save. The safety save before a live change uses it with players on: TheIsland,
+/// Dec 21 2026, RCON SaveWorld (UShooterCheatManager, saved on the game thread) froze everyone
+/// 0.8-1.4 s, the forked autosave 58-95 ms. `handover-save.done` answers once the file is on
+/// disk (`mode=fork`), or after the game-thread save it fell back to (`mode=sync*`).
+pub const FORK_SAVE_ID_PREFIX: &str = "fork-";
 
 const SAVE_WORLD: usize = 0xe64830;
 const CHEAT_SAVE_WORLD: usize = 0xd91710;
@@ -93,6 +100,8 @@ struct Child {
 static CHILD: Mutex<Option<Child>> = Mutex::new(None);
 static REDO: AtomicUsize = AtomicUsize::new(0);
 static PENDING_HANDOVER_REQ: Mutex<Option<String>> = Mutex::new(None);
+/// A forked save asked for while an earlier background save was still being written.
+static QUEUED_FORK_REQ: Mutex<Option<String>> = Mutex::new(None);
 
 struct HandoverSaveWatcher {
     dir: PathBuf,
@@ -412,7 +421,31 @@ pub fn tick(gm: usize) {
             write_handover_save_done(&req_id, true, "sync_fallback", ms, ms, 0, "ok");
         }
     }
+    start_queued_fork_save(gm);
     poll_handover_save_req(gm);
+}
+
+/// Starts a requested forked save once no background save is still being written (that one
+/// began before the request, so it cannot stand for it). Runs `AShooterGameMode::SaveWorld` as
+/// the autosave does, so `save_to_file` forks and the child's `finish_child` answers the request.
+fn start_queued_fork_save(gm: usize) {
+    if gm == 0 || CHILD.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return;
+    }
+    let Some(id) = QUEUED_FORK_REQ.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+    *PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()) = Some(id);
+    let t0 = Instant::now();
+    unsafe {
+        let vt = *(gm as *const usize);
+        let f: extern "C" fn(usize, u8) = std::mem::transmute(*((vt + SAVE_WORLD_VSLOT) as *const usize));
+        f(gm, 0);
+    }
+    // Still pending: nothing forked (fork saves off, exit pending, fork failed), so the save ran
+    // on the game thread; the caller checks the file on disk.
+    if let Some(id) = PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let ms = t0.elapsed().as_secs_f64() * 1e3;
+        write_handover_save_done(&id, true, "sync", ms, ms, 0, "ok");
+    }
 }
 
 fn poll_handover_save_req(gm: usize) {
@@ -447,6 +480,11 @@ fn poll_handover_save_req(gm: usize) {
     });
     let Some(req_id) = req_id else { return };
 
+    if req_id.starts_with(FORK_SAVE_ID_PREFIX) {
+        *QUEUED_FORK_REQ.lock().unwrap_or_else(|e| e.into_inner()) = Some(req_id);
+        start_queued_fork_save(gm);
+        return;
+    }
     finish_child(true);
     *PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()) = Some(req_id);
     let t0 = Instant::now();
