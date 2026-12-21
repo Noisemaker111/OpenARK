@@ -15,6 +15,8 @@
 //                                                       prod-gate testmap while arkswarm bots play (vps reload-check)
 //   openark ingame sim <scenario> [--testmap <name>]    a probe step (ARK_SSH_HOST = the test host): this tree's livemods behind
 //                                                       modharness on an isolated testmap, then `openark sim run <scenario>`
+//   openark ingame installer-join                       a probe step: this tree's OpenARK.exe on a plain Steam ARK in Wine
+//                                                       installs the patch on the full game (never Tiny), installer tests under Wine
 import { spawn } from "node:child_process";
 import { cpSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -315,6 +317,8 @@ async function main_(args: string[]): Promise<number> {
       return (await import("./panel-step.ts")).panelStep(rest);
     case "server":
       return (await import("./server-step.ts")).serverStep(rest);
+    case "installer-join":
+      return (await import("./installer-join.ts")).installerJoinStep(rest);
     default:
       console.log(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 11).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
       return sub && sub !== "help" && sub !== "--help" ? 2 : 0;

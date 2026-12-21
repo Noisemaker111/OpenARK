@@ -465,8 +465,47 @@
         "site",
         ".github/workflows/release.yml"
       ],
-      "run": [],
-      "expect": []
+      "run": [
+        "ingame",
+        "installer-join"
+      ],
+      "expect": [
+        {
+          "what": "OpenARK.exe was cross-built on the test host from this checkout",
+          "re": "installer-join: exe sha256 [0-9a-f]{16} built on .* from this checkout"
+        },
+        {
+          "what": "join and launch chose the full Steam game, not Tiny",
+          "re": "installer-join: chose full Steam install \\(install=full\\)"
+        },
+        {
+          "what": "join --no-launch reported the full install",
+          "re": "\"install\": \"full\""
+        },
+        {
+          "what": "the patch landed in the Steam game's Win64 with the signed payload",
+          "re": "installer-join: patch in Win64: d3d11\\.dll \\d+ bytes, ark-payload/payload-v999000000\\.dll \\d+ bytes"
+        },
+        {
+          "what": "status after: patch installed and ready to join, Tiny untouched",
+          "re": "installer-join: status after: perf_installed=true ready_to_join=true payload_full=999000000 tiny_installed=false"
+        },
+        {
+          "what": "the installer's Windows-only unit tests pass under Wine on the test host",
+          "re": "installer tests \\(Wine\\): \\d+ passed, 0 failed"
+        },
+        {
+          "what": "the friend-join probe passed",
+          "re": "installer-join: passed"
+        }
+      ],
+      "reject": [
+        {
+          "what": "never chooses the Tiny install for a player who owns ARK in Steam",
+          "re": "\"install\": \"tiny\""
+        }
+      ],
+      "timeoutMin": 60
     },
     {
       "id": "update-button",
