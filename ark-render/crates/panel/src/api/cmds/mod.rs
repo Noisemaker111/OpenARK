@@ -80,6 +80,12 @@ pub static COMMANDS: &[Entry] = &[
     sh("staging", "the resident staging map: up, status or refresh", &[Arg::positional("action", "up, status or refresh"), REST], shell::staging),
     sh("stage", "verify a change on a staging copy of a map's save with a client connected", &[Arg::positional("kind", "livemods, arkfix, mod, spawns or all"), REST], shell::stage),
     sh("promote", "roll a staging-passed change out (empty-map canary first, then every other map)", &[Arg::positional("kind", "livemods, arkfix, mod, spawns or all"), REST], shell::promote),
+    sh(
+        "reload-check",
+        "reload both server libraries on a prod-gate testmap with arkswarm bots on; fails on a disconnect or a server-packet gap past the budget",
+        &[Arg::positional("testmap", "a --prod-gate --supervised testmap"), REST],
+        shell::reload_check,
+    ),
     sh("release", "atomic release of panel + every map + client payload (prepare, start, execute, status, watch, rollback)", &[Arg::positional("action", "prepare, start, execute, status, watch or rollback"), REST], shell::release),
     sh("rollback", "roll the website back, or a map to its last known-good state", &[Arg::positional("target", "web or a map name"), REST], shell::rollback),
     entry::<settings::GateState>(),

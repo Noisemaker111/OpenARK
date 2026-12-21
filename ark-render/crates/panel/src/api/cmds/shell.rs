@@ -46,6 +46,9 @@ pub fn stage(c: &Config, a: &[&str]) -> Result<(), String> {
 pub fn promote(c: &Config, a: &[&str]) -> Result<(), String> {
     crate::gate::cmd_promote(c, a)
 }
+pub fn reload_check(c: &Config, a: &[&str]) -> Result<(), String> {
+    crate::gate::cmd_reload_check(c, a)
+}
 pub fn release(c: &Config, a: &[&str]) -> Result<(), String> {
     crate::gate::cmd_release(c, a)
 }

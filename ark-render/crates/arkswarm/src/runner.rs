@@ -1,5 +1,5 @@
 //! Multi-bot swarm runner (`run` & `ladder`) emitting `ark_metrics::BenchmarkRun` and `ScalingPoint` JSON.
-use crate::bot::{BotConfig, BotLiveMetrics, BotResult, BotStage, run_bot};
+use crate::bot::{BotConfig, BotLiveMetrics, BotResult, BotStage, GapLog, run_bot};
 use ark_metrics::{
     BenchmarkRun, BenchmarkSample, DistributionStats, MetricId, Renderer, ScalingPoint, Variant,
     compute_distribution,
@@ -112,6 +112,18 @@ pub struct SwarmReport {
     pub stats: SwarmStats,
     pub scaling_point: ScalingPoint,
     pub benchmark_run: BenchmarkRun,
+    /// Each bot's end state and inbound gaps.
+    #[serde(default)]
+    pub bots: Vec<BotGaps>,
+}
+
+/// One bot's end state and how long the server went quiet for it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BotGaps {
+    pub bot_id: u32,
+    pub final_stage: BotStage,
+    pub failure_reason: Option<String>,
+    pub gaps_in: GapLog,
 }
 
 /// Full structured output written by `arkswarm ladder --out <file>`.
@@ -553,5 +565,9 @@ pub fn build_report(
         stats,
         scaling_point,
         benchmark_run,
+        bots: results
+            .iter()
+            .map(|r| BotGaps { bot_id: r.bot_id, final_stage: r.final_stage, failure_reason: r.failure_reason.clone(), gaps_in: r.gaps_in.clone() })
+            .collect(),
     }
 }

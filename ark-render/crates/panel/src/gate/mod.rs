@@ -2,6 +2,7 @@
 pub mod plan;
 pub mod promote;
 pub mod release;
+pub mod reload_check;
 pub mod rollback;
 pub mod stage;
 mod staging_pick;
@@ -16,6 +17,7 @@ pub use crate::util::now_unix;
 pub use plan::plan_canary_order;
 pub use promote::cmd_promote;
 pub use release::cmd_release;
+pub use reload_check::cmd_reload_check;
 pub use rollback::cmd_rollback;
 pub use stage::{cmd_stage, stage_mod_live};
 pub use status::{cmd_gate, gate_status_json};
