@@ -8,12 +8,12 @@ const covers: Record<string, string[]> = {
 const of = (id: string) => covers[id] ?? (() => { throw new Error(`no case ${id}`); })();
 
 test("a branch runs only the cases whose covered files it changed; the rest main owes", () => {
-  const n = parityNeeds(["arkfix-defaults", "low-tick-when-empty", "arkfix-defaults"], ["ark-render/crates/arkfix/src/lib.rs", "tools/land.ts"], of);
+  const n = parityNeeds(["arkfix-defaults", "low-tick-when-empty", "arkfix-defaults"], ["ark-render/crates/arkfix/src/lib.rs", "tools/check.ts"], of);
   expect(n).toEqual({ run: ["arkfix-defaults"], mainOwes: ["low-tick-when-empty"] });
 });
 
 test("a branch that touched no covered file runs nothing (no 10-minute box run for a tools change)", () => {
-  expect(parityNeeds(["arkfix-defaults"], ["tools/land.ts"], of)).toEqual({ run: [], mainOwes: ["arkfix-defaults"] });
+  expect(parityNeeds(["arkfix-defaults"], ["tools/check.ts"], of)).toEqual({ run: [], mainOwes: ["arkfix-defaults"] });
 });
 
 test("a directory cover matches files under it, not a sibling with the same prefix", () => {

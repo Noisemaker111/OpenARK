@@ -47,16 +47,15 @@ test("keep replay inputs and compiler output private, separate map sources and n
         expectedReplies: [], geometry, status:"different", timesMs:{replay: 12 + i},
       }));
     }
-    writeFileSync(join(target, "land-runs.jsonl"),
-      '{"stage":"land","event":"result","ok":true,"ms":100,"at":"2026-12-18T12:00:00Z"}\n{"stage":');
+    writeFileSync(join(target, "build-times.jsonl"), '{"stage":', {flag: "a"});
     const inventory = join(target,"offline-effects","run-inventory");
     mkdirSync(inventory);
     writeFileSync(join(inventory,"report.json"),JSON.stringify({
       save:"private", totalMs:140, timesMs:{replay:100}, bootMs:{hydrate_gameplay:80},
     }));
     const rows = summarize(samples(root));
-    expect(slowestCommands(rows).map(r => r.stage)).toEqual(["inventory","land"]);
-    expect(rows.map(r => r.stage)).toEqual(["inventory", "land", "inventory / replay",
+    expect(slowestCommands(rows).map(r => r.stage)).toEqual(["inventory"]);
+    expect(rows.map(r => r.stage)).toEqual(["inventory", "inventory / replay",
       "inventory / boot / hydrate_gameplay", "windows / build installer",
       "movement content / replay", "movement cached / replay", "movement flat / replay"]);
     expect(rows.every(r => r.n === 1 && r.delta === null)).toBe(true);

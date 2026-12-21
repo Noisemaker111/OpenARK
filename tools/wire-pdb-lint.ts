@@ -11,8 +11,8 @@
 //    - Verifies every `send_stock_client_rpc(...)` call site in `ark-server/src/`
 //      targets a real RPC on that class (walking `super_class`) with matching param
 //      count and compatible top-level `PropValue` variants.
-// 2. PDB-backed (runs wherever `ShooterGame.pdb` exists — Jon's PC / `openark ready`
-//    / `openark land`; skips cleanly on Linux CI where there is no Windows PDB):
+// 2. PDB-backed (runs wherever `ShooterGame.pdb` exists — Jon's PC, `bun tools/check.ts`
+//    by hand; skips cleanly on the Linux runner where there is no Windows PDB):
 //    - Queries `openark pdb client search _Implementation` once, demangles every
 //      MSVC x64 `*_Implementation` signature, and asserts 0 param-count mismatches,
 //      0 param-type mismatches, 0 struct-name mismatches, and 0 array-element

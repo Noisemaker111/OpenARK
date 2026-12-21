@@ -167,7 +167,7 @@ export function plan(score=readScore(), tree=readPortTree(), landed=landedSlices
     "bun.exe tools/accept/rig.ts down --owner rust-final",rust+"stop",
     "Always clean up. Reconnect to the newly saved copy, never the original seed. Verify two real player views and continuity separately.",
     "Require all listed outcomes, 6/6 maps, 0 unexplained differences or missing proofs, measured gains and clean acceptance.",
-    "After authorization for integration, run bun.exe tools/check.ts and accept gate --repo . again, then openark ready and openark land --queue <verified-sha>.",
+    "After authorization for integration, run bun.exe tools/check.ts and accept gate --repo . again, then commit the slice and run door to land it on main.",
     "No deployment or production engine switch.",
   ].join("\n");
 }

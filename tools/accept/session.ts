@@ -12,10 +12,9 @@
 // pending_probe left by a close inside the loader's 5-frame probe, or this build in failed_versions, made
 // the loader roll the rig back to the previous payload (Dec 14 17:41Z: v1015 ran while v1016 was built).
 // The stage just wrote this build, so the state is reset to it and the reset is logged.
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { contentTree } from "../gate/pass.ts";
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { clearStaleProbe } from "../dev.ts";
 import type { Built, RigLease, RigSlotName } from "./rig.ts";
 
@@ -94,6 +93,26 @@ export function treeNow(root: string): string | null {
     return `${files.length}:${h.digest("hex").slice(0, 20)}`;
   } catch {
     return contentTree(root);
+  }
+}
+
+/** The tree id of everything on disk (tracked and untracked, minus .gitignore), via a scratch index. Null outside git. */
+function contentTree(root: string): string | null {
+  const git = (args: string[], env?: Record<string, string>) => {
+    const r = spawnSync("git", args, { cwd: root, encoding: "utf8", env: env ? { ...process.env, ...env } : undefined });
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
+  const index = git(["rev-parse", "--git-path", "index"]);
+  const scratch = git(["rev-parse", "--git-path", `openark-accept-index-${process.pid}`]);
+  if (!index || !scratch) return null;
+  const tmp = resolve(root, scratch);
+  try {
+    if (existsSync(resolve(root, index))) copyFileSync(resolve(root, index), tmp);
+    const env = { GIT_INDEX_FILE: tmp };
+    if (git(["add", "-A", "."], env) === null) return null;
+    return git(["write-tree"], env);
+  } finally {
+    rmSync(tmp, { force: true });
   }
 }
 

@@ -12,7 +12,7 @@
 //
 // Cross-platform: on win32 the tools are cargo.exe/bun.exe/ark-server.exe, elsewhere cargo/bun/ark-server.
 import { focus, focusUsage } from "./rust-focus.ts";
-import { pidAlive } from "./land-lock.ts";
+import { pidAlive } from "./lock.ts";
 export { pidAlive };
 import { quick, quickUsage } from "./rust-quick.ts";
 import { spawn } from "node:child_process";

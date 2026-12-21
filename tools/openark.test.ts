@@ -352,7 +352,7 @@ describe("prune-worktrees", () => {
     expect(isPatchEquivalent("  \n")).toBe(false);
   });
 
-  test("CLI prunes a cherry-picked land-queue worker branch that is patch-equivalent on main", () => {
+  test("CLI prunes a cherry-picked worker branch that is patch-equivalent on main", () => {
     const temp = mkdtempSync(path.join(os.tmpdir(), "openark-prune-cherry-"));
     const repo = path.join(temp, "repo");
     const wt = path.join(temp, "worker-wt");

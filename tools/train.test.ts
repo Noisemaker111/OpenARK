@@ -15,6 +15,7 @@ import {
   classify,
   formatTimingTable,
   formatWaiting,
+  hotfixWhy,
   lastShipped,
   linkTrainNodeModules,
   panelStepArgs,
@@ -36,7 +37,7 @@ describe("lanes", () => {
     expect(pathDepClosure(root, ["ark-render/crates/arkfix"])).toContain("games/evolved/ark-server-abi");
     expect(paths.server).toContain("ark-render/crates/arkhook");
     expect(paths.panel).toContain("ark-render/crates/arkrcon");
-    const c = laneChanges(["tools/land.ts", "AGENTS.md", "tools/train.test.ts", "ark-render/crates/livemods/src/lib.rs", "ark-render/crates/panel/src/server.rs", "installer/src/main.rs", "helpers/ark-contracts/src/lib.rs"], paths);
+    const c = laneChanges(["tools/check.ts", "AGENTS.md", "tools/train.test.ts", "ark-render/crates/livemods/src/lib.rs", "ark-render/crates/panel/src/server.rs", "installer/src/main.rs", "helpers/ark-contracts/src/lib.rs"], paths);
     expect(c.server).toEqual(["ark-render/crates/livemods/src/lib.rs", "helpers/ark-contracts/src/lib.rs"]);
     expect(c.panel).toEqual(["ark-render/crates/panel/src/server.rs", "helpers/ark-contracts/src/lib.rs"]);
     expect(c.client).toEqual(["installer/src/main.rs", "helpers/ark-contracts/src/lib.rs"]);
@@ -169,11 +170,15 @@ describe("same-run panel reuse, zero-lag client feed, env & worktree links", () 
   });
 });
 
-describe("zero game-box load on land & zero local installer builds", () => {
-  test("tools/land.ts never runs vps build, staging gate, or background prebuilds", () => {
-    const landSrc = readFileSync(join(root, "tools", "land.ts"), "utf8");
-    expect(landSrc).not.toMatch(/["']vps["']|vps\.ts|stageGate|--stage\b|train["',\s]+prepare|--from-land/);
+describe("hotfix trailer", () => {
+  test("a Hotfix: trailer names why; anything else waits for the train", () => {
+    expect(hotfixWhy("arkfix: fix crash on handover\n\nHotfix: maps crash on save since v0.1.15\nCo-Authored-By: x")).toBe("maps crash on save since v0.1.15");
+    expect(hotfixWhy("arkfix: faster ticks\n\nnot a hotfix: just faster")).toBeNull();
+    expect(hotfixWhy("Hotfix:   \n")).toBeNull();
   });
+});
+
+describe("zero local installer builds", () => {
 
   test("tools/app-release.ts never compiles OpenARK.exe locally on Jon's PC", () => {
     const appRelCode = readFileSync(join(root, "tools", "app-release.ts"), "utf8")

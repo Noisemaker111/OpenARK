@@ -1,53 +1,27 @@
 // Jon, Dec 20: in-game changes are tried by hot reload into the game and servers he runs, never by booting a
-// second ARK. These fail if land, its gate messages or the repo's instructions route a hot-reloadable change to
-// the accept rig again, or stop naming the hot-reload steps.
+// second ARK. These fail if the repo's instructions route a hot-reloadable change to the accept rig again, or
+// stop naming the hot-reload steps.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { coldFiles, hotClientFiles, realUseRoute, type HotReloadProof } from "./real-use.ts";
+import { clientKey, primaryCheckoutRoot } from "./real-use.ts";
 
 const root = resolve(import.meta.dir, "../..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
-const proof: HotReloadProof = { key: "k", at: "2026-12-20T00:00:00Z", head: "abc", version: "v0.1.20 x", target: "client tiny", reason: "swapped" };
 
-describe("land's real-use route", () => {
-  test("a client payload change never boots the rig: it asks for openark dev, then takes its record", () => {
-    const changed = ["ark-render/crates/ark-render/src/map/ui.rs", "helpers/ark-ue/src/lib.rs", "tools/dev.ts"];
-    expect(realUseRoute(changed, true, null).kind).toBe("hot-reload");
-    expect(realUseRoute(changed, true, proof)).toEqual({ kind: "proven", proof });
+describe("hot-reload record", () => {
+  test("any checkout resolves to the primary checkout, the one holding the .git dir", () => {
+    expect(existsSync(join(primaryCheckoutRoot(root), ".git"))).toBe(true);
   });
-  test("server mods and tooling need no rig (server hot reload is openark dev --server)", () => {
-    expect(realUseRoute(["ark-render/crates/livemods/src/map_social.rs", "tools/land.ts", "tools/accept/gate.ts"], true, null).kind).toBe("none");
-  });
-  test("only what hot reload cannot carry goes to the rig, each with its reason", () => {
-    for (const f of ["ark-render/crates/ark-loader/src/local_swap.rs", "ark-render/crates/ark-loader-abi/src/lib.rs", "installer/src/main.rs", "helpers/ark-contracts/src/release.rs", "tools/accept/rig.ts", "accept.json"]) {
-      const r = realUseRoute(["ark-render/crates/ark-render/src/lib.rs", f], true, proof);
-      expect(r.kind).toBe("rig");
-      if (r.kind === "rig") expect(r.files[0]!.why.length).toBeGreaterThan(10);
-    }
-    expect(hotClientFiles(["helpers/ark-contracts/src/x.rs"])).toEqual([]);
-    expect(coldFiles(["ark-render/crates/ark-render/src/lib.rs"])).toEqual([]);
-  });
-  test("nothing to prove when accept is already green", () => {
-    expect(realUseRoute(["installer/src/main.rs"], false, null).kind).toBe("none");
+  test("the client key is stable for one commit and names a 16-hex digest", () => {
+    expect(clientKey(root)).toMatch(/^[0-9a-f]{16}$/);
+    expect(clientKey(root)).toBe(clientKey(root));
   });
 });
 
-describe("land.ts", () => {
-  const land = read("tools/land.ts");
-  test("boots `accept run` only on the rig route", () => {
-    expect(land).not.toMatch(/if \(acceptOpen\) \{/);
-    const rigAt = land.indexOf('route.kind === "rig"');
-    const runAt = land.indexOf('[accept, "run"');
-    expect(rigAt).toBeGreaterThan(0);
-    expect(runAt).toBeGreaterThan(rigAt);
-    expect(land).toContain("realUseRoute(");
-  });
-});
-
-/** Instruction text agents follow: root docs, docs/, repo skills, and the gate/land messages and headers. */
+/** Instruction text agents follow: root docs, docs/, repo skills, and the accept gate and dev headers. */
 function instructionFiles(): string[] {
-  const out = ["AGENTS.md", "README.md", "tools/land.ts", "tools/accept/gate.ts", "tools/dev.ts"];
+  const out = ["AGENTS.md", "README.md", "tools/accept/gate.ts", "tools/dev.ts"];
   const walk = (dir: string) => {
     const abs = join(root, dir);
     if (!existsSync(abs)) return;

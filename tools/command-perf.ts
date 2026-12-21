@@ -1,9 +1,8 @@
 // bun tools/command-perf.ts [checkout] — read local timings without running a
-// build, a game, or a land. Nested stages overlap and must not be added to wall time.
+// build or a game. Nested stages overlap and must not be added to wall time.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { readPasses } from "./gate/pass.ts";
 
 type Sample = { stage: string; ms: number; at: number };
 
@@ -35,24 +34,15 @@ export function summarize(samples: Sample[]) {
 }
 
 export function samples(root: string): Sample[] {
-  const out = readPasses(root).map(p => ({
-    stage: "check " + p.os, ms: p.wallS * 1000, at: Date.parse(p.at),
-  }));
-  for (const source of ["build-times", "land-runs"]) {
-    const file = join(root, "target", source + ".jsonl");
-    if (!existsSync(file)) continue;
+  const out: Sample[] = [];
+  const file = join(root, "target", "build-times.jsonl");
+  if (existsSync(file)) {
     for (const line of readFileSync(file, "utf8").split("\n")) {
       if (!line.trim()) continue;
       let row;
       try { row = JSON.parse(line); } catch { continue; } // append in progress
       if (typeof row?.stage !== "string") continue;
-      if (source === "build-times") {
-        out.push({stage: row.stage, ms: row.ms, at: row.at});
-        continue;
-      }
-      if (!row.ok || !["end", "result"].includes(row.event)) continue;
-      out.push({stage: row.stage === "land" ? "land" : "land / " + row.stage,
-        ms: row.ms, at: Date.parse(row.at)});
+      out.push({stage: row.stage, ms: row.ms, at: row.at});
     }
   }
   const glob = new Bun.Glob("target/offline-effects/run-*/report.json");

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // openark.ts — OpenARK's root CLI, engine selection, and command registry.
 // 4thwall check: this PC — every verb drives this PC's worktree, rig, PDB or the box over ssh, so compute's
-// hook never moves `bun tools/openark.ts ...` to a Linux box (Dec 14: `ready` moved there and rebased a copy).
+// hook never moves `bun tools/openark.ts ...` to a Linux box.
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -403,7 +403,6 @@ export const REGISTRY: Delegation[] = [
   // build & check
   { name: "check", group: "build", blurb: "the one test gate: every TS + Rust test in parallel, tsc, lints, 10 slowest tests", script: { ark: "../tools/check.ts" } },
   { name: "native-check", group: "build", blurb: "batched cloud Linux cargo test (+clippy, +ark-server build) for games/evolved crates in ONE compute run: `--crates <a,b|all> --profile <fast|debug|release> [--clippy] [--build-server [--out <path>]] [--dry-run]`", script: { ark: "../tools/native-check.ts" }, ownsFlags: true },
-  { name: "land", group: "build", blurb: "the one gate (check reused from ready, Linux crates, accept; parity records must exist), then push local main as plain commits; `--queue <sha>` queues a ready SHA and returns, one land takes everything queued (target/land-queue.jsonl, target/land.lock)", script: { ark: "../tools/land.ts" }, ownsFlags: true },
   { name: "train", group: "package", blurb: "ship what landed to players when Jon says: `status` lists what waits (hotfixes first, player-facing vs not), `--dry-run` the plan; ships server (vps live) -> panel -> maps healthy -> client (app-release); ledger target/train.jsonl", script: { ark: "../tools/train.ts" }, ownsFlags: true },
   { name: "app-release", group: "package", blurb: "release to players: payload-only (no exe, no site) when app sources are unchanged, else payload + CI exe + verify + site", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
@@ -465,7 +464,6 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },
   "hygiene-check": { blurb: "fail-closed root docs + docs/, doc-drift, rails ratchet, FString and new raw-offset-arithmetic gate (no line-count limits)", usage: "openark hygiene-check [--json] [--tighten] | --rules <path> (rails counts and banned patterns for one file)" },
   pdb: { blurb: "pdbscan for client|server|payload: sym, disasm, fields, search (finds pdbscan, ARK_DIR and the payload dll itself)", usage: "openark pdb <client|server|payload> <sym|disasm|fields|search> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
-  ready: { blurb: "make a worker branch landable: fetch, rebase on origin/main, run the fast checks, print the SHA for the handoff report Commit:", usage: "openark ready [--no-fetch] [--skip-checks] [--dry-run] [--json]" },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {
@@ -780,7 +778,6 @@ const internalFlags: Record<string, string[]> = {
   search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run", "--branch", "--min-age-min"], "fast-check": ["--remote", "--dry-run"],
   release: ["--bump", "--rehearsal", "--dry-run"],
   "hygiene-check": ["--tighten", "--rules"],
-  ready: ["--no-fetch", "--skip-checks", "--dry-run"],
 };
 
 export async function main(argv: string[]): Promise<number> {
@@ -826,7 +823,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   const root = repo ? roots[repo] : undefined;
   if (repo && !root) return commandError(`engine ${engineName(repo)} not found`, json);
-  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "release", "ready"].includes(cmd)) {
+  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "release"].includes(cmd)) {
     return commandError(`${cmd} does not take --dry-run`, json);
   }
   if (cmd !== "handoff" && cmd !== "pdb") {
@@ -880,9 +877,6 @@ export async function main(argv: string[]): Promise<number> {
       return cmdHygieneCheck(rest);
     case "pdb":
       return (await import("./openark-pdb")).cmdPdb(rest);
-    case "ready":
-      // Dynamic import, like pdb: openark.test.ts copies a file subset to run handoff.
-      return (await import("./openark-ready")).cmdReady(rest);
   }
   return commandError(`missing command handler for ${cmd}`, json);
 }

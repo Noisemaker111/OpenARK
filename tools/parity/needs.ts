@@ -1,5 +1,5 @@
-// Which parity cases a branch must run before it can land, and which ones main owes (Dec 14: parity left
-// `openark land`; the worker whose change needs a record runs it in `openark ready`).
+// Which parity cases a change should run, and which ones main owes. Parity never blocks landing: the
+// parity lint in `bun tools/check.ts` runs after a slice lands (door's `after`) and opens an issue.
 //
 //   bun tools/parity/needs.ts <changed file>...   prints {"run": [...], "mainOwes": [...]} as JSON
 //

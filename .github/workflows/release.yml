@@ -99,9 +99,9 @@ jobs:
       - name: Install tool dependencies
         shell: bash
         run: bun install --frozen-lockfile
-      # No test step: main only moves through `openark land`, which ran the one gate (check on the
-      # PC with the game PDB, Linux crates, accept, parity) on this exact commit. A second gate here
-      # built ark-render without the PDB and failed v0.1.14 (Dec 14).
+      # No test step: main only moves through `door` (door.json), the one check, and `openark train`
+      # runs app-release's accept and parity gate before this workflow. A second gate here built
+      # ark-render without the PDB and failed v0.1.14 (Dec 14).
       - name: Verify the pre-signed ASE bundle from the build PC
         shell: pwsh
         env:

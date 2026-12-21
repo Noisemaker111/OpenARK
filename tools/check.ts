@@ -1,6 +1,7 @@
 // 4thwall check: this PC
-// check.ts - the one offline test gate: every test in the repo, run by `openark ready`, `openark land`
-// and GitHub CI (.github/workflows/check.yml runs this same file on Linux).
+// check.ts - the after-land suite: every test in the repo. It never blocks landing: `door` (door.json) is the
+// one check a slice passes to land on main, and door's `after` runs this file on the Linux runner once the slice
+// has landed (a failure opens a GitHub issue). Run it by hand too.
 //
 //   bun tools/check.ts [--list]
 //
@@ -8,8 +9,8 @@
 //   - every `*.test.ts` in the repo (gate/plan.ts finds them; no hand list), one `bun test` each;
 //   - every Rust test binary of every Cargo workspace (built once per workspace with
 //     `cargo test --no-run --profile fast` + its `test-features`), plus each workspace's doctests;
-//     crates marked `test-os` in their Cargo.toml run only on that OS (Linux-only server crates in
-//     CI, Windows-only payload/installer on this PC), and the skip is printed by name;
+//     crates marked `test-os` in their Cargo.toml run only on that OS (Linux-only server crates on
+//     the Linux runner, Windows-only payload/installer on this PC), and the skip is printed by name;
 //   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check;
 //   - on Windows, the Linux lane: Linux-only crates changed since origin/main (or the code they share)
 //     are tested and fast-built on the box (gate/linux.ts), so a Linux-only bug never waits for CI.
@@ -19,7 +20,6 @@ import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cargoTestArgs, cargoWorkspaces, changedSinceMain, gateOs, linuxCrates, linuxCratesTouched, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
-import { contentTree, recordPass } from "./gate/pass.ts";
 import { recordBuilds } from "./command-perf.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
 
@@ -79,18 +79,6 @@ export function tsSuites(root: string, env: Record<string, string>, junitDir: st
   });
 }
 
-// Land tests the proposed main before it pushes. Outside that window an unpushed trunk is a real error.
-export function expectedLandExit(code: number, stdout: string, run: string | undefined): boolean {
-  if (!run || code !== 1) return false;
-  try {
-    const { errors } = JSON.parse(stdout);
-    return Array.isArray(errors) && errors.length === 1 && typeof errors[0] === "string" &&
-      /^unpushed trunk: local main is [1-9]\d* commits? ahead of origin\/main\b/.test(errors[0]);
-  } catch {
-    return false;
-  }
-}
-
 export function staticSuites(root: string): Suite[] {
   const bun = process.execPath;
   const cargo = Bun.which("cargo.exe") ?? Bun.which("cargo") ?? "cargo";
@@ -117,7 +105,6 @@ export function staticSuites(root: string): Suite[] {
     suites.push({
       name: "lint repo-check",
       cmd: [repoCheck, "--json", "--no-lost-work", "."],
-      expectedExit: (code, out) => expectedLandExit(code, out, process.env.OPENARK_VERIFYING_LAND),
       cwd: root,
       timeoutMs: SUITE_TIMEOUT_MS,
       parse: (out) => {
@@ -281,8 +268,6 @@ if (import.meta.main) {
   }
   console.log(`check: ${ts.length} TS test files, ${workspaces.length} Cargo workspaces, ${lints.length} lints on ${os}; test sandbox ${sandbox}`);
   const t0 = performance.now();
-  // What this run tests; recorded on a pass only if nothing changed on disk meanwhile.
-  const treeAtStart = contentTree(cwd);
   const print = (r: SuiteResult) => console.log(suiteLine(r));
   // Keep total concurrent threads near hardware cores (each Rust binary runs up to `testThreads`
   // worker threads, so spawning `availableParallelism()` binaries at once oversubscribes by ~10-20x
@@ -307,14 +292,6 @@ if (import.meta.main) {
   console.log(`\ntests passed: ${t.pass} TS in ${t.suites} files, ${rs.pass} Rust in ${rs.suites} binaries/doctest runs (${t.skip + rs.skip} skipped/ignored)`);
   for (const f of failed) console.log(suiteLine(f));
   console.log(`[check] ${failed.length ? `FAILED ${failed.length}/${results.length}` : `all ${results.length} suites ok`} in ${wall.toFixed(1)} s wall on ${os}`);
-  if (!failed.length) {
-    rmSync(sandbox, { recursive: true, force: true });
-    const tree = contentTree(cwd);
-    if (tree && tree === treeAtStart) {
-      const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd }).stdout.toString().trim();
-      recordPass(cwd, { tree, os, head, at: new Date().toISOString(), wallS: Math.round(wall) });
-      console.log(`next: openark ready (commit first; it reuses this pass while the tree stays ${tree.slice(0, 12)})`);
-    } else if (treeAtStart) console.log("next: files changed during this run, so `openark ready` runs the gate again");
-  }
+  if (!failed.length) rmSync(sandbox, { recursive: true, force: true });
   process.exit(failed.length ? 1 : 0);
 }

@@ -19,7 +19,7 @@
 //!    parsed from A's `arkmods reconnect` RPC, `handover-players.req`
 //!    (`after`), and `compare_snapshots(before, after)` empty (0 lost).
 //!
-//! Wall-clock is reported, not asserted: under `openark ready` the gate
+//! Wall-clock is reported, not asserted: under `bun tools/check.ts` the gate
 //! runs many test binaries in parallel, so a total-time budget measures
 //! shared-host load, not handover correctness (the zero-loss snapshot diff
 //! below is the gate). Event waits use [`STEP_TIMEOUT`] deadlines.
@@ -63,7 +63,7 @@ const HATCHET: &str = "PrimalItem_WeaponStoneHatchet_C";
 /// parallel test process can claim the port in the window between
 /// allocation and the server thread binding it. The old bind-drop-rebind
 /// pattern left server B's ports unowned for seconds (the whole server-A
-/// phase) — under `openark ready` parallel load another binary could take
+/// phase) — under the gate's parallel load another binary could take
 /// one, and server B then bound a different port (or failed), timing the
 /// test out. Drop the holder immediately before spawning its server.
 fn held_udp_port() -> (u16, UdpSocket) {

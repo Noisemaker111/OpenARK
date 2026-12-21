@@ -14,13 +14,18 @@
 //     moving local `main` — and runs Server (vps live -> vps panel -> health) || Client (app-release) in parallel.
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, watch } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
-import { hotfixWhy, queued, spawnDetached } from "./land-queue.ts";
+import { pidAlive, readLock, releaseLock, takeLock } from "./lock.ts";
 import { httpClient } from "./server-mcp.ts";
 import { type Lane, LANES, lanePaths, under } from "./ship-inputs.ts";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
 
 // ---------- ledger and what waits (pure) ----------
+
+/** The `Hotfix: <why>` trailer of a commit message (a crash or data-loss fix; `train status` lists it first, Jon says when it ships). */
+export function hotfixWhy(message: string): string | null {
+  const m = /^Hotfix:[ \t]*(\S.*)$/im.exec(message);
+  return m ? m[1]!.trim() : null;
+}
 
 export type Step = Lane | "health" | "client-feed";
 export type TrainLine =
@@ -225,7 +230,7 @@ function gitIn(cwd: string, args: string[], ok = false): string {
   return p.stdout.toString().trim();
 }
 
-/** The primary repo root shared by main and every linked worktree (holds canonical target/train.jsonl and target/land.lock). */
+/** The primary repo root shared by main and every linked worktree (holds canonical target/train.jsonl and target/train.lock). */
 function canonicalRepoRoot(): string {
   const common = gitIn(callerRoot, ["rev-parse", "--path-format=absolute", "--git-common-dir"], true);
   if (common && basename(common) === ".git") return dirname(common);
@@ -235,8 +240,7 @@ function canonicalRepoRoot(): string {
 const mainRoot = canonicalRepoRoot();
 const target = join(mainRoot, "target");
 const ledgerFile = join(target, "train.jsonl");
-const landLock = join(target, "land.lock");
-const landQueue = join(target, "land-queue.jsonl");
+const trainLock = join(target, "train.lock");
 const trainWorktreeDir = join(target, "train-worktree");
 
 const git = (args: string[], ok = false) => gitIn(callerRoot, args, ok);
@@ -315,15 +319,15 @@ async function waitForLockFree(lockPath: string, timeoutMs: number, label: strin
   }
 }
 
-/** Resolves once target/land.lock is free and taken by this train, or rejects after `timeoutMs`. */
-async function holdLandLock(run: string, timeoutMs: number, say: (s: string) => void): Promise<void> {
+/** Resolves once target/train.lock is free and taken by this train (one train ships at a time), or rejects after `timeoutMs`. */
+async function holdTrainLock(run: string, timeoutMs: number, say: (s: string) => void): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   mkdirSync(target, { recursive: true });
   for (;;) {
-    const r = takeLock(landLock, { pid: process.pid, run: `train-${run}`, at: new Date().toISOString() });
+    const r = takeLock(trainLock, { pid: process.pid, run: `train-${run}`, at: new Date().toISOString() });
     if (r.ok) return;
-    if (Date.now() > deadline) throw new Error(`a land held target/land.lock for ${Math.round(timeoutMs / 60000)} min: ${r.why}`);
-    await waitForLockFree(landLock, Math.max(1000, deadline - Date.now()), "running land", say);
+    if (Date.now() > deadline) throw new Error(`another train held target/train.lock for ${Math.round(timeoutMs / 60000)} min: ${r.why}`);
+    await waitForLockFree(trainLock, Math.max(1000, deadline - Date.now()), "running train", say);
   }
 }
 
@@ -517,8 +521,6 @@ async function status(): Promise<number> {
   console.log(formatWaiting(w));
   const last = [...lines].reverse().find((l) => l.event === "ship");
   console.log(`last train: ${last && last.event === "ship" ? `${last.at} ${last.ok ? "shipped" : "FAILED"} ${last.lanes.join(", ")} at ${last.sha.slice(0, 10)}${last.ok ? "" : ` (${last.why})`}` : "none yet"}`);
-  const q = queued(landQueue);
-  console.log(`land queue: ${q.length ? `${q.length} waiting to land (${q.map((e) => e.sha.slice(0, 10)).join(", ")})` : "empty"}`);
   console.log(w.lanes.length ? `ship: Jon's word, then openark train (${plan(w.lanes).map((s) => s.split(":")[0]).join(" | ")})` : "nothing player-facing to ship");
   return 0;
 }
@@ -558,20 +560,14 @@ async function train(args: string[]): Promise<number> {
   const timings: StageTiming[] = [];
   if (!dryRun && !rehearse) {
     try {
-      await holdLandLock(run, 45 * 60_000, say);
+      await holdTrainLock(run, 45 * 60_000, say);
     } catch (e) {
       ledger({ run, at: new Date().toISOString(), event: "skip", sha: "", kind: "busy", why: (e as Error).message });
       say(`not shipped: ${(e as Error).message}`);
       return 1;
     }
     process.on("exit", () => {
-      if (readLock(landLock)?.pid === process.pid) releaseLock(landLock);
-      const n = queued(landQueue).length;
-      if (n) {
-        const lg = join(target, "land", `bg-${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
-        spawnDetached([process.execPath, join(mainRoot, "tools", "land.ts")], mainRoot, lg);
-        console.log(`started the land for ${n} SHA(s) queued during the train (${lg})`);
-      }
+      if (readLock(trainLock)?.pid === process.pid) releaseLock(trainLock);
     });
     for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => process.exit(130));
   }

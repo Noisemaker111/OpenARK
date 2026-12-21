@@ -352,13 +352,12 @@ test("world_rate fails only when the change runs slower, not when stock stalls",
   expect(within(1.0, 0.99, TOLERANCE.world_rate)).toBe(true);
 });
 
-test("cases openark land is running right now only warn in the check beside them", () => {
+test("a default with no passing record fails the parity lint", () => {
   const { parityGate } = require("./gate");
   const empty = { records: [], client_opts_unproven: { opts: [] } };
-  const without = parityGate(false, empty);
-  expect(without.errors.some((e: string) => e.startsWith("arkfix-defaults:"))).toBe(true);
-  const pending = parityGate(false, empty, new Set(["arkfix-defaults", "stock-vs-stock"]));
-  expect(pending.errors.some((e: string) => e.startsWith("arkfix-defaults:") || e.startsWith("stock-vs-stock:"))).toBe(false);
+  const g = parityGate(false, empty);
+  expect(g.errors.some((e: string) => e.startsWith("arkfix-defaults:"))).toBe(true);
+  expect(g.errors.some((e: string) => e.startsWith("stock-vs-stock:"))).toBe(true);
 });
 
 describe("boot settles before the empty window", () => {

@@ -1,26 +1,19 @@
 // The parity gate: no performance change is on by default unless a recorded A/B run showed the world
-// behaving like stock. `bun tools/check.ts` runs it (a default with no passing record fails; a record
-// whose code changed since is a warning), `openark app-release` runs it with --release (stale fails too).
+// behaving like stock. It never blocks landing: `bun tools/check.ts` runs it after a slice lands (door's
+// `after`; a default with no passing record fails and opens an issue, a record whose code changed since is
+// a warning), and `openark app-release` runs it with --release before shipping (stale fails too).
 import { type Case, clientOpts, defaultArkfixBits, findCase, lowTickDefault, panelTickRate, STOCK_TICK, sameTickBits } from "./cases.ts";
 import { recordExercised } from "./floor.ts";
 import { codeHash, type Ledger, latest, readLedger } from "./ledger.ts";
 
-/** `rerun`: cases `openark land` runs because their record is missing, failed or stale. */
-/** Set by `openark land` for the check it runs beside its parity proof. */
-export const PARITY_PENDING_ENV = "OPENARK_PARITY_PENDING";
+/** `rerun`: cases whose record is missing, failed or stale (run them: openark parity run <case>). */
 export interface GateResult { errors: string[]; warnings: string[]; ok: string[]; rerun: string[] }
 
 const same = (a: string[] = [], b: string[] = []) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
 
-/** `pending`: cases `openark land` is running right now (its check runs beside them and land
- *  re-checks the gate once their records are written), so check.ts only warns about them. */
-export function parityGate(release: boolean, l: Ledger = readLedger(), pending: ReadonlySet<string> = new Set()): GateResult {
+export function parityGate(release: boolean, l: Ledger = readLedger()): GateResult {
   const r: GateResult = { errors: [], warnings: [], ok: [], rerun: [] };
   const need = (c: Case, why: string, match: (bits?: string[]) => boolean = () => true) => {
-    if (pending.has(c.id)) {
-      r.warnings.push(`${c.id}: ${why}; openark land is running it now`);
-      return;
-    }
     const rec = latest(l, c.id, (x) => x.pass && match(x.bits) && x.a.tick === c.a.tick && x.b.tick === c.b.tick);
     if (!rec) {
       r.rerun.push(c.id);
@@ -41,7 +34,7 @@ export function parityGate(release: boolean, l: Ledger = readLedger(), pending: 
   const calib = latest(l, "stock-vs-stock", (x) => !x.problems.length);
   if (!calib) r.rerun.push("stock-vs-stock");
   if (!calib) {
-    if (!pending.has("stock-vs-stock")) r.errors.push("stock-vs-stock: the tolerances were never checked against two stock runs. Run: openark parity run stock-vs-stock");
+    r.errors.push("stock-vs-stock: the tolerances were never checked against two stock runs. Run: openark parity run stock-vs-stock");
   } else if (!calib.pass) r.errors.push(`stock-vs-stock failed ${calib.at}: the tolerances are tighter than stock's own noise (tools/parity/diff.ts TOLERANCE)`);
   const blind = latest(l, "behavior-shortcuts");
   if (blind?.pass) r.errors.push(`behavior-shortcuts passed ${blind.at}: the harness can't see frozen dinos or supply drops, so no record can be trusted`);
@@ -73,7 +66,7 @@ export function gateText(g: GateResult): string {
 }
 
 if (import.meta.main) {
-  const g = parityGate(process.argv.includes("--release"), readLedger(), new Set((process.env[PARITY_PENDING_ENV] ?? "").split(",").filter(Boolean)));
+  const g = parityGate(process.argv.includes("--release"), readLedger());
   console.log(gateText(g));
   process.exit(g.errors.length ? 1 : 0);
 }

@@ -232,7 +232,7 @@ export function cases(b = arkfixBits()): Case[] {
     {
       // Stage 88.18: real side-by-side Stock C++ ShooterGameServer (Side A) vs Native Rust
       // ark-server (Side B) at stock 30 Hz on the exact same save copy; `expect: "measure"`
-      // keeps it outside the blocking arkfix `parity gate` / `openark land` gate.
+      // keeps it outside the arkfix `parity gate` lint.
       id: "rust-vs-stock",
       says: `native Rust ark-server (Side B) against stock C++ ShooterGameServer (Side A) at ${STOCK_TICK} Hz on one save`,
       a: { mask: 0n, idle: 0, tick: STOCK_TICK, engine: "cpp" },

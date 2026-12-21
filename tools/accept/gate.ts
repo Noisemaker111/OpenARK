@@ -1,4 +1,4 @@
-// The real-use gate: `openark app-release` and `openark land` call this before anything else. It is closed
+// The real-use gate: `openark app-release` calls this before anything else (it never gates landing). It is closed
 // unless every accept.json scenario passed on this PC against the files as they are now (`accept`, on PATH,
 // source ~/4thwall/tools/accept.ts; passes in ~/.accept/OpenARK/ledger.jsonl, shared by worktrees).
 // It only compares hashes (well under a second); `accept run` launches the rig (a second ARK) for what hot reload
@@ -18,7 +18,7 @@ export function acceptGate(): string {
   try {
     p = run();
   } catch (e) {
-    throw new Error(`\`accept\` is not on PATH (${e}); it gates every release and land on real use (tools/accept/gate.ts)`);
+    throw new Error(`\`accept\` is not on PATH (${e}); it gates every release on real use (tools/accept/gate.ts)`);
   }
   const out = (p.stdout.toString() + p.stderr.toString()).trim();
   if (p.exitCode !== 0) {
@@ -31,9 +31,8 @@ export function acceptGate(): string {
 }
 
 /**
- * The gate's verdict as a warning, never a throw. `land` does not use this: it takes a hot-reload record from
- * `openark dev` for in-game changes and runs the rig only for what hot reload cannot carry (tools/gate/real-use.ts).
- * `app-release` (what reaches players) stays hard-gated by acceptGate().
+ * The gate's verdict as a warning, never a throw. In-game changes are tried by hot reload (`openark dev`); the rig
+ * runs only for what hot reload cannot carry. `app-release` (what reaches players) stays hard-gated by acceptGate().
  */
 export function acceptWarn(): string {
   try {

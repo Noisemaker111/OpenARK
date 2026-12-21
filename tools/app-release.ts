@@ -502,7 +502,7 @@ async function runCli(args: string[]): Promise<number> {
       if (!relaxRef) {
         const originSha = sh(["git", "rev-parse", "origin/main"]);
         if (headSha !== originSha) {
-          throw new Error(`HEAD (${headSha.slice(0, 10)}) != origin/main (${originSha.slice(0, 10)}); land it first (openark land)`);
+          throw new Error(`HEAD (${headSha.slice(0, 10)}) != origin/main (${originSha.slice(0, 10)}); land it first (commit, then run door)`);
         }
       } else if (branch !== "main") {
         say(`   ${rehearse ? "rehearse" : "dry run"} on ${branch || "detached HEAD"} (${headSha.slice(0, 10)})`);
