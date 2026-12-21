@@ -303,7 +303,7 @@ pub fn tick(dir: &Path, gm: usize, on: &[Player], _now: Instant) {
                 && (reflect::get_bool(survivor, "bIsCarried").unwrap_or(false)
                     || reflect::get::<WeakPtr>(survivor, "CarryingDino").is_some_and(|w| weak_get(&w) != 0));
             let seated = survivor != 0
-                && reflect::get::<WeakPtr>(survivor, "SeatedStructure").is_some_and(|w| weak_get(&w) != 0);
+                && reflect::get::<WeakPtr>(survivor, "SeatingStructure").is_some_and(|w| weak_get(&w) != 0);
             let mounted = dino != 0 || carried || seated;
             let ghost = is_admin
                 && survivor != 0
