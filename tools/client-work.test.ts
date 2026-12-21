@@ -102,7 +102,7 @@ test("working set blocks distinguish potentially shared pages from actual sharin
   });
   expect(() => workingSetPages(bytes.subarray(0, 3))).toThrow();
 });
-import { gaps, type Observation } from "./client-work-review.ts";
+import { gaps, heapPair, type Observation } from "./client-work-review.ts";
 test("comparison needs actual renderer counts, equal quality, pose and completed camera input", () => {
   const pose = { phase: "in_world", map: "TheIsland", pos: [1, 2, 3], rotation: [0, 0, 0] };
   const a: Observation = {
@@ -134,6 +134,14 @@ test("comparison needs actual renderer counts, equal quality, pose and completed
     peakSampledWsMiB: 150,
   };
   const b = { ...a, label: "sweep2-55" };
+  const control: Observation = { ...a, row: { ...a.row, small_heap: "native" } };
+  const pool: Observation = { ...b, row: { ...b.row, small_heap: "pool",
+    submitted: { ...b.row.submitted!, start: 690, end: 1290 } } };
+  expect(heapPair(control, pool).reasons).toEqual([]);
+  expect(heapPair(control, b).reasons).toContain("missing control or pool");
+  expect(heapPair(pool, control).reasons).toContain("different process or overlapping intervals");
+  expect(heapPair(control, { ...pool, row: { ...pool.row, submitted: { ...pool.row.submitted!, draws: 1500 } } })
+    .reasons).toContain("draw totals differ by over 2%");
   expect(gaps(a, b)).toEqual([]);
   expect(gaps(a, { ...b, row: { ...b.row, submitted: null } })).toContain("missing or mismatched submitted work");
   expect(gaps(a, a)).toContain("different scene or reused interval");

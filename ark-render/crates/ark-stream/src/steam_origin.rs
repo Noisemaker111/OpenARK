@@ -86,7 +86,7 @@ struct Stats {
 
 /// The Steam-CDN [`OriginSource`].
 pub struct SteamOrigin {
-    catalog: Vec<OriginFileMeta>,
+    catalog: Arc<Vec<OriginFileMeta>>,
     /// `(depot, manifest entry)` per `file_id`.
     entries: Vec<(u32, ManifestFile)>,
     fingerprint: u64,
@@ -123,15 +123,16 @@ impl SteamOrigin {
         rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let mut catalog = Vec::with_capacity(rows.len());
         let mut entries = Vec::with_capacity(rows.len());
-        for (i, (lower, depot, f)) in rows.into_iter().enumerate() {
+        for (i, (lower, depot, mut f)) in rows.into_iter().enumerate() {
             catalog.push(OriginFileMeta {
                 file_id: i as u32,
-                rel_path: f.name.clone(),
+                rel_path: std::mem::take(&mut f.name),
                 world_xy: infer_world_xy(&lower),
                 lower_path: lower,
                 size: f.size,
                 mtime_ticks: DEFAULT_MTIME_TICKS,
             });
+            // The catalog owns the path. Keep all digests for verification.
             entries.push((depot, f));
         }
         // Same paths and sizes can carry new bytes in a new manifest: the gids are part of the key.
@@ -142,7 +143,7 @@ impl SteamOrigin {
             }
         }
         Self {
-            catalog,
+            catalog: Arc::new(catalog),
             entries,
             fingerprint: fp.max(1),
             depots: depot_ids,
@@ -241,7 +242,11 @@ impl SteamOrigin {
 
 impl OriginSource for SteamOrigin {
     fn files(&self) -> Vec<OriginFileMeta> {
-        self.catalog.clone()
+        self.catalog.as_ref().clone()
+    }
+
+    fn shared_files(&self) -> Arc<Vec<OriginFileMeta>> {
+        Arc::clone(&self.catalog)
     }
 
     fn fingerprint(&self) -> u64 {
@@ -296,7 +301,7 @@ impl OriginSource for SteamOrigin {
         if out.len() as u64 != end - offset {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("{}: chunks cover {} of [{offset}, {end})", file.name, out.len()),
+                format!("{}: chunks cover {} of [{offset}, {end})", self.catalog[file_id as usize].rel_path, out.len()),
             ));
         }
         Ok(out)

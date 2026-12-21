@@ -21,6 +21,7 @@ export type Observation = {
   frames: number | null;
   row: {
     game_ticks: number;
+    small_heap?: "pool" | "native" | "drain";
     frames: number;
     frame_source: string;
     quality_stable: boolean;
@@ -100,20 +101,37 @@ export function gaps(a: Observation, b: Observation) {
   return Array.from(reasons);
 }
 
+export function heapPair(a: Observation, b: Observation) {
+  const pool = a.row.small_heap === "pool" ? a : b;
+  const control = pool === a ? b : a;
+  const reasons = gaps(a, b);
+  if (pool.row.small_heap !== "pool" || !["native", "drain"].includes(control.row.small_heap ?? ""))
+    reasons.push("missing control or pool");
+  if (a.label.split("-").at(-1) !== b.label.split("-").at(-1) ||
+      (a.row.submitted && b.row.submitted && a.row.submitted.end > b.row.submitted.start))
+    reasons.push("different process or overlapping intervals");
+  if (a.row.submitted && b.row.submitted &&
+      Math.abs(a.row.submitted.draws - b.row.submitted.draws) > Math.min(a.row.submitted.draws, b.row.submitted.draws) * 0.02)
+    reasons.push("draw totals differ by over 2%");
+  return { pool, control, reasons };
+}
+
 if (import.meta.main) {
   const dir = process.argv[2];
   if (!dir) throw Error("Pass one private client-work capture directory");
   const read = (name: string): Observation => JSON.parse(readFileSync(join(dir, name + ".json"), "utf8"));
   const rows = [];
-  for (const name of ["world", "inventory", "sweep"]) {
-    const a = read(name + "1"),
-      b = read(name + "2");
-    const reasons = gaps(a, b);
+  const heap = process.argv.includes("--heap-ab");
+  for (const name of ["world", "inventory", "sweep"]) for (let i = 1; i < (heap ? 8 : 2); i += 2) {
+    const a = read(name + i),
+      b = read(name + (i + 1));
+    const reasons = heap ? heapPair(a, b).reasons : gaps(a, b);
     if (reasons.length) process.exitCode = 2;
-    console.log(name, reasons.length ? reasons.join(", ") : "matching recorded inputs, visual and world parity unverified");
+    console.log(name + i, reasons.length ? reasons.join(", ") : "matching recorded inputs, visual and world parity unverified");
     for (const x of [a, b])
       rows.push({
         window: x.label,
+        heap: x.row.small_heap,
         ticks: x.gameTicks,
         rhiFrames: x.frames,
         "draws/frame": x.frames && x.row.submitted ? +(x.row.submitted.draws / x.frames).toFixed(2) : null,

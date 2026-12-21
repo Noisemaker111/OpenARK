@@ -256,9 +256,10 @@ const REPEAT_DEF: &str = "same RHIDraw slot and same nonzero first buffer argume
 pub fn event_fields(outcome: &IntervalOutcome, ctx: &EventCtx<'_>) -> String {
     use crate::diag::json_escape;
     let common = format!(
-        ",\"map\":\"{}\",\"mode\":\"{}\",\"loading\":{},\"in_body\":{},\"renderer\":\"{}\",\
+        ",\"small_heap\":\"{}\",\"map\":\"{}\",\"mode\":\"{}\",\"loading\":{},\"in_body\":{},\"renderer\":\"{}\",\
          \"rhi_hooks_installed\":{},\"gpu_timestamp_available\":false,\"gpu_timestamp_reason\":\"{}\",\
          \"gpu_ms_engine_wait_inclusive\":{:.2},\"gpu_ms_source\":\"{}\",\"repeat_candidate_definition\":\"{}\"",
+        crate::mallocfix::small::state(),
         json_escape(ctx.map),
         json_escape(ctx.mode),
         ctx.loading,

@@ -959,3 +959,78 @@ fn background_reads_stay_out_of_the_games_live_counters() {
     srv.stop();
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn catalog_index_matches_last_path_even_for_unsorted_rows_and_collisions() {
+    let mut rows = Vec::new();
+    let mut reference = HashMap::new();
+    for i in 0..5000 {
+        let path = format!("maps/subdir/{}.umap", (i * 37) % 4033);
+        reference.insert(path.clone(), i);
+        rows.push(OriginFileMeta {
+            file_id: i, rel_path: path.clone(), lower_path: path, size: 0, mtime_ticks: 0, world_xy: None,
+        });
+    }
+    let index = CatalogIndex::new(&rows).unwrap();
+    for (path, id) in reference {
+        assert_eq!(index.get(&rows, &path), Some(id));
+    }
+    assert_eq!(index.get(&rows, "unknown"), None);
+    assert_eq!(CatalogIndex::new(&[]).unwrap().get(&[], "absent"), None);
+}
+
+#[test]
+fn disk_entry_round_trips_size_extremes_prefetch_and_stale_ring_rows() {
+    let root = std::env::temp_dir().join(format!("ark-small-index-{}", std::process::id()));
+    let open = || BlockLruCache::new(Some(root.clone()), 0, ORIGIN_BLOCK_SIZE + 4).unwrap();
+    let bytes = vec![31u8; ORIGIN_BLOCK_SIZE];
+    let mut cache = open();
+    assert!(cache.insert_disk(1, &[1], 0, WireCodec::Raw, false).is_err());
+    assert!(cache.insert_disk(1, &[1], ORIGIN_BLOCK_SIZE+1, WireCodec::Raw, false).is_err());
+    cache.insert_disk(1, &[4], 1, WireCodec::Raw, false).unwrap();
+    cache.insert_disk(1, &[9], 1, WireCodec::Raw, false).unwrap();
+    cache.insert_disk(2, &bytes, bytes.len(), WireCodec::Raw, true).unwrap();
+    for expected in [true, false] {
+        let Some(BlockSnapshot::Disk { raw_len, was_prefetch, .. }) = cache.snapshot_block(2) else { panic!() };
+        assert_eq!((raw_len, was_prefetch), (ORIGIN_BLOCK_SIZE, expected));
+    }
+    cache.flush_index().unwrap();
+    drop(cache);
+    let mut cache = open();
+    assert_eq!(cache.l2_restored_blocks, 2);
+    for (key, want) in [(1, &[9][..]), (2, &bytes[..])] {
+        let Some(BlockSnapshot::Disk { file, offset, wire_len, raw_len, codec, was_prefetch }) = cache.snapshot_block(key) else { panic!() };
+        assert!(!was_prefetch);
+        assert_eq!(BlockLruCache::load_disk_snapshot(&file, offset, wire_len, raw_len, codec).unwrap(), want);
+    }
+    cache.insert_disk(3, &[1,2,3], 3, WireCodec::Raw, false).unwrap();
+    assert!(!cache.contains_any(1) && !cache.contains_any(2) && cache.contains_any(3));
+    drop(cache);
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Reopen a real rig cache without BlockLruCache::open, which is allowed to
+/// recover a bad cache by replacing it. This probe must remain read-only.
+#[test]
+#[ignore = "requires an explicit isolated OPENARK_VERIFY_CACHE directory"]
+fn validate_installed_cache_index() {
+    let root = PathBuf::from(std::env::var_os("OPENARK_VERIFY_CACHE").unwrap());
+    let path = root.join(L2_INDEX_FILE_NAME);
+    let loaded = try_load_ring_index(&path, &root.join(L2_RING_FILE_NAME), KEEP_DOWNLOADS_BYTES, 0).unwrap();
+    let source = fs::read(path).unwrap();
+    let entries = source[L2_INDEX_HEADER_LEN..].chunks_exact(L2_INDEX_ENTRY_LEN);
+    assert!(!loaded.disk.is_empty());
+    assert_eq!(entries.len(), loaded.disk.len());
+    assert_eq!(entries.len(), loaded.ring_order.len());
+    for (raw, &(key, offset)) in entries.zip(loaded.ring_order.iter()) {
+        let d = &loaded.disk[&key];
+        assert_eq!(raw[..8], key.to_le_bytes());
+        assert_eq!(raw[8..16], offset.to_le_bytes());
+        assert_eq!(d.offset, offset);
+        assert_eq!(raw[16..20], d.wire_len.to_le_bytes());
+        assert_eq!(raw[20..24], (d.raw_len() as u32).to_le_bytes());
+        assert_eq!(raw[24], d.codec as u8);
+        assert_eq!(raw[25], d.flags & BlockDiskEntry::PREFETCH);
+    }
+    eprintln!("verified {} ordered records covering {} encoded bytes", loaded.disk.len(), loaded.disk_bytes);
+}
