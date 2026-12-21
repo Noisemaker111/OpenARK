@@ -182,6 +182,17 @@ export function cases(b = arkfixBits()): Case[] {
       bits: sameTick,
     },
     {
+      // The noise floor of the arkfix side itself: two arkfix maps from one save in one wave. With
+      // `stock-vs-stock-30` it measures the band `arkfix-defaults` is judged by (tools/parity/noise.ts).
+      id: "arkfix-vs-arkfix-30",
+      says: "noise floor of the arkfix side: the same default bits as arkfix-defaults on both sides at stock's 30 Hz",
+      a: { ...native, mask: maskOf(sameTick, b) },
+      b: { ...native, mask: maskOf(sameTick, b) },
+      expect: "measure",
+      covers: [...PROBE_FILES, ...ARKFIX_FILES],
+      bits: sameTick,
+    },
+    {
       id: "arkfix-defaults-fast",
       says: "both at the testmap cap without tick companions, exposing differences in achieved frame rate",
       a: stock,
