@@ -144,6 +144,22 @@ export function bootFacts(text: string): { mode: string | null; watcher: boolean
   return { mode, watcher };
 }
 
+/**
+ * Why this run may not reload into Jon's game or the live maps, or null when it may. Jon, Dec 20: about eight workers
+ * hot-reloaded into his game and The Island mid-task (one lag spike each, one overwrote another's build, nobody learned
+ * whether it worked). Only `openark reload` (tools/reload.ts) does that now, after a change lands; it sets
+ * OPENARK_RELOAD_RUN. `--jon-asked "<his words>"` is for when Jon himself asks for a build in his game; the rig's own
+ * slots and dry runs are always fine.
+ */
+export function outOfPipeline(o: { pipelineRun?: string; jonAsked?: string; dryRun: boolean; jonTargets: string[] }): string | null {
+  if (o.dryRun || o.pipelineRun || (o.jonAsked && o.jonAsked.trim().length >= 3) || !o.jonTargets.length) return null;
+  return (
+    `refusing to reload into ${o.jonTargets.join(" and ")} from a worker: changes reach Jon's game and the maps only after they land ` +
+    "(openark land -> openark reload, one batched, announced reload). During work verify offline: openark mod, tests, a testmap " +
+    "(openark server testmap up, openark sim run). If Jon asked for this build in his game, pass --jon-asked \"<his words>\"."
+  );
+}
+
 // ---------- side effects ----------
 
 const t0 = performance.now();
@@ -395,6 +411,9 @@ interface Flags {
   has: (f: string) => boolean;
   opt: (f: string) => string | undefined;
   dryRun: boolean;
+  /** OPENARK_RELOAD_RUN: set by `openark reload`, the only thing that reloads into Jon's game and the maps. */
+  pipelineRun?: string;
+  jonAsked?: string;
   timeoutS: number;
   settleS: number;
   note: string;
@@ -444,6 +463,8 @@ async function clientLeg(f: Flags): Promise<Row[]> {
       const slot = assertRigStageAllowed(t.dir, has("--loader"), { builtLoader: "later" });
       if (slot) rigSlots.set(t.dir, slot);
     }
+    const refused = outOfPipeline({ pipelineRun: f.pipelineRun, jonAsked: f.jonAsked, dryRun: f.dryRun, jonTargets: targets.filter((t) => !rigSlots.has(t.dir)).map((t) => `Jon's ${t.name} game folder`) });
+    if (refused) throw new Error(refused);
     let tinyTag: string | null = null;
     try {
       tinyTag = (JSON.parse(readFileSync(join(win64, "ark-stream.json"), "utf8")) as { version?: string }).version ?? null;
@@ -646,7 +667,9 @@ async function main() {
   const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
   if (has("-h") || has("--help")) {
     console.log("usage: openark dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]\n" +
-      "                   [--server [<m1,m2>|all]] [--stage-map <Map>] [--no-client]");
+      "                   [--server [<m1,m2>|all]] [--stage-map <Map>] [--no-client] [--jon-asked \"<his words>\"]\n" +
+      "Jon's game and the live maps take only landed changes, through `openark reload` (land starts it); a worker run\n" +
+      "refuses them unless Jon asked (--jon-asked). Dry runs and the accept rig's slots are always fine.");
     return;
   }
   const serverMaps = has("--server") ? (opt("--server") && !opt("--server")!.startsWith("--") ? opt("--server")! : "all") : null;
@@ -660,8 +683,16 @@ async function main() {
     dryRun: has("--dry-run"),
     timeoutS: Number(opt("--timeout") ?? 30),
     settleS: Number(opt("--settle") ?? 15),
-    note: `dev ${head}${dirty}`,
+    // `openark reload` names the landed commit (`land <sha>`), so `reload audit` can tell its builds from a worker's.
+    note: process.env.OPENARK_RELOAD_NOTE || `dev ${head}${dirty}`,
+    pipelineRun: process.env.OPENARK_RELOAD_RUN || undefined,
+    jonAsked: opt("--jon-asked"),
   };
+  if (serverMaps) {
+    const refused = outOfPipeline({ pipelineRun: f.pipelineRun, jonAsked: f.jonAsked, dryRun: f.dryRun, jonTargets: [`the live maps (${serverMaps})`] });
+    if (refused) throw new Error(refused);
+  }
+  if (f.jonAsked) say(`  Jon asked for this build in his game: "${f.jonAsked}"`);
   const failedRow = (target: string) => (e: unknown): Row[] => [{ target, version: "-", state: "failed", reason: (e as Error).message, at: elapsed() }];
   const live = await import("../ark-render/tools/vps/live.ts");
   const legs: Promise<Row[]>[] = [];
@@ -684,6 +715,7 @@ async function main() {
   const rows = (await Promise.all(legs)).flat();
   say(`done in ${elapsed().toFixed(1)}s`);
   console.log(live.formatLiveTable(rows));
+  if (process.env.OPENARK_DEV_ROWS) writeFileSync(process.env.OPENARK_DEV_ROWS, JSON.stringify(rows));
   if (rows.some((r) => r.state === "failed")) process.exit(1);
 }
 

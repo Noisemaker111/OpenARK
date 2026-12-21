@@ -48,3 +48,15 @@ test("a hook that fails to attach after the swap fails the dev run (what the rig
   expect(postSwapHookFailures("[+1ms] map: hooked ToggleMap\n[+2ms] chat: hook failed: prologue mismatch at 0x1234\n")).toHaveLength(1);
   expect(postSwapHookFailures("[+1ms] map: hooked ToggleMap\n[+2ms] livemods: listening\n")).toEqual([]);
 });
+
+test("only openark reload (or Jon asking) reloads into Jon's game and the live maps", async () => {
+  const { outOfPipeline } = await import("./dev");
+  const jon = ["Jon's tiny game folder"];
+  expect(outOfPipeline({ dryRun: false, jonTargets: jon })).toContain("refusing to reload");
+  expect(outOfPipeline({ dryRun: false, jonTargets: ["the live maps (TheIsland)"] })).toContain("openark land -> openark reload");
+  expect(outOfPipeline({ dryRun: false, jonTargets: jon, pipelineRun: "2026-12-21T04-00-00-000Z" })).toBeNull();
+  expect(outOfPipeline({ dryRun: false, jonTargets: jon, jonAsked: "put the teleport fix in my game now" })).toBeNull();
+  expect(outOfPipeline({ dryRun: false, jonTargets: jon, jonAsked: "" })).toContain("refusing");
+  expect(outOfPipeline({ dryRun: true, jonTargets: jon })).toBeNull();
+  expect(outOfPipeline({ dryRun: false, jonTargets: [] })).toBeNull(); // the accept rig's own slots
+});
