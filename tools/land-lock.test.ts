@@ -135,9 +135,11 @@ describe("land --queue", () => {
     expect(takeLock(lock, me(process.pid, "test-holder")).ok).toBe(true);
     try {
       const gitSha = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: root, stdout: "pipe" }).stdout.toString().trim();
-      const [head, prev] = [gitSha("rev-parse", "HEAD"), gitSha("rev-parse", "HEAD~1")];
+      // A second real commit object without relying on history: compute boxes check out shallow (no HEAD~1).
+      const head = gitSha("rev-parse", "HEAD");
+      const prev = gitSha("-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "land-lock test: second queued SHA");
       const p = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", head, prev], { cwd: root, env: iso.env, stdout: "pipe", stderr: "pipe" });
-      expect(p.exitCode).toBe(0);
+      expect(`exit ${p.exitCode}: ${p.stderr.toString()}`).toBe("exit 0: ");
       expect(p.stdout.toString()).toContain(`queued ${head.slice(0, 10)}`);
       expect(p.stdout.toString()).toContain(`queued ${prev.slice(0, 10)}`);
       expect(p.stdout.toString()).toContain("(2 waiting)");
@@ -146,7 +148,7 @@ describe("land --queue", () => {
       expect(lines().join("\n")).toContain(`"sha":"${head}"`);
       expect(lines().join("\n")).toContain(`"sha":"${prev}"`);
 
-      const bad = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", "HEAD~2", "not-a-commit"], { cwd: root, env: iso.env, stdout: "pipe", stderr: "pipe" });
+      const bad = Bun.spawnSync([process.execPath, join(root, "tools", "land.ts"), "--queue", head, "not-a-commit"], { cwd: root, env: iso.env, stdout: "pipe", stderr: "pipe" });
       expect(bad.exitCode).toBe(1);
       expect(bad.stderr.toString()).toContain("not-a-commit is not a commit");
       expect(lines()).toHaveLength(2); // nothing enqueued when any SHA is invalid
