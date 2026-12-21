@@ -599,7 +599,11 @@ struct ArkfixPrepJob {
 /// Dec 21 2026: `arkfix gen 2 (161ms)` from file to receipt), on a worker thread.
 fn prepare_arkfix(lib: &Path, mtime: (u64, u32), next_gen: u32, active_sha: &str, state_dir: Option<&Path>) -> ArkfixPrepared {
     let t0 = Instant::now();
-    let copy = std::env::temp_dir().join(format!("arkfix-hot-{}-{}-{}-{}.so", std::process::id(), next_gen, mtime.0, mtime.1));
+    // Each preparation owns its copy: a stale job and its replacement can share generation and
+    // mtime, and one's cleanup must not delete the copy the other is gating or opening.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let copy = std::env::temp_dir().join(format!("arkfix-hot-{}-{}-{}-{}-{seq}.so", std::process::id(), next_gen, mtime.0, mtime.1));
     let mut out = ArkfixPrepared { verdict: Err(String::new()), plan: ArkfixReload::Swap, opened: Ok(None), prep_ms: 0.0 };
     match std::fs::copy(lib, &copy) {
         Err(e) => {
