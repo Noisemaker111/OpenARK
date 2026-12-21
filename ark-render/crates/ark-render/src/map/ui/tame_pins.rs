@@ -101,7 +101,7 @@ fn draw_pin(ctx: &mut DrawList, [x, y]: [f32; 2], t: &MapTame, px: f32, count: u
     ctx.fill_circle(x, y, r, 20, DISC);
     ctx.stroke_circle(x, y, r, 1.0, 20, rim);
     let tex = species_icon::texture(&t.species_path);
-    if tex.native_ptr().is_some() {
+    if crate::hud::canvas::texture_ptr(tex).is_some() {
         ctx.draw_textured_rect(x - px * 0.5, y - px * 0.5, px, px, 0.5, 0.5, 0.5, 0.5, 0.0, ICON_TINT, tex);
     } else {
         let initial: String = t.species_name.chars().take(1).collect();

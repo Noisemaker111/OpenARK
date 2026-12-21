@@ -1,0 +1,166 @@
+//! The UI scenes `openark mod ui [name]` renders to PNG. Each scene builds its `DrawList` with the
+//! same draw functions and view types the game uses, from plain sample data. A new mod UI adds
+//! one `Scene` here, next to its pure `draw` function in this crate, and gets a screenshot on
+//! every edit without launching ARK.
+
+use crate::color::{Color, palette};
+use crate::draw_cmd::DrawList;
+use crate::tex::{ArkUiTex, tex_ref};
+use crate::wheel::draw::{SliceView, Sides, WheelLayout, WheelView, draw_wheel};
+use crate::wheel::hold::Ring;
+use crate::wheel::icons::{command_icon, order_icon};
+use crate::wheel::order::Order;
+use crate::wheel::tame;
+use crate::widgets::{ArkBtnState, draw_ark_button, draw_ark_divider, draw_ark_header_centered, draw_ark_panel, draw_ark_stat_row, draw_ark_tooltip_frame};
+
+pub struct Scene {
+    pub name: &'static str,
+    /// What it shows, for the command's listing.
+    pub about: &'static str,
+    pub w: f32,
+    pub h: f32,
+    pub build: fn(&mut DrawList),
+}
+
+pub const SCENES: &[Scene] = &[
+    Scene { name: "wheel-commands", about: "middle-mouse COMMANDS wheel (dino orders right, player left), Follow Me hovered", w: 1920.0, h: 1080.0, build: wheel_commands },
+    Scene { name: "wheel-tame", about: "a tame's stock commands wheel (E on a Rex), Ride hovered", w: 1920.0, h: 1080.0, build: wheel_tame },
+    Scene { name: "widgets", about: "ARK-native building blocks for mod menus: panel, header, buttons, stat rows, tooltip", w: 1280.0, h: 720.0, build: widgets },
+];
+
+fn wheel_slice(label: &str, icon: ArkUiTex) -> SliceView {
+    SliceView { label: label.into(), sub: String::new(), icon: tex_ref(icon), marked: false, disabled: false }
+}
+
+/// As `wheel::build_view` (payload) builds `Kind::Orders`.
+fn wheel_commands(list: &mut DrawList) {
+    let l = WheelLayout::for_screen(list.clip_x, list.clip_y);
+    let (angle, _) = Order::RING.slice(0);
+    let view = WheelView {
+        title: "COMMANDS".into(),
+        ring: Order::RING,
+        sides: Some(Sides { right: "DINOS", left: "YOU" }),
+        centre_icon: crate::draw_cmd::TextureRef::White,
+        slices: Order::WHEEL.iter().map(|o| wheel_slice(o.label(), order_icon(*o))).collect(),
+        hovered: Some(0),
+        cursor: [angle.sin() * l.r_outer * 0.6, -angle.cos() * l.r_outer * 0.6],
+        alpha: 1.0,
+    };
+    draw_wheel(list, &view, &l);
+}
+
+/// As `wheel::build_view` (payload) builds `Kind::Tame` from `AActor::GetMultiUseEntries`.
+fn wheel_tame(list: &mut DrawList) {
+    let labels = ["Ride", "Access Inventory", "Follow Me", "Set Aggressive", "Passive", "Enable Wandering", "Attack My Target", "Rename", "Pet", "Behaviours"];
+    let cmds: Vec<tame::Command> = labels
+        .iter()
+        .enumerate()
+        .map(|(i, label)| tame::Command {
+            use_index: i as i32,
+            label: (*label).into(),
+            priority: 100 - i as i32,
+            category: 0,
+            hidden: false,
+            disabled: false,
+            client_only: false,
+            hold_to_confirm: false,
+            component: 0,
+        })
+        .collect();
+    let shown = tame::visible(&cmds, 0);
+    let l = WheelLayout::for_screen(list.clip_x, list.clip_y);
+    let ring = Ring::Full(shown.len());
+    let (angle, _) = ring.slice(0);
+    let view = WheelView {
+        title: tame::title("", "Rex"),
+        ring,
+        sides: None,
+        centre_icon: crate::draw_cmd::TextureRef::White,
+        slices: shown.iter().map(|c| wheel_slice(c.label.trim(), command_icon(&c.label))).collect(),
+        hovered: Some(0),
+        cursor: [angle.sin() * l.r_outer * 0.6, -angle.cos() * l.r_outer * 0.6],
+        alpha: 1.0,
+    };
+    draw_wheel(list, &view, &l);
+}
+
+fn widgets(list: &mut DrawList) {
+    let (x, y, w, h) = (390.0, 110.0, 500.0, 500.0);
+    draw_ark_panel(list, x, y, w, h, 0.95, true);
+    draw_ark_header_centered(list, x + w * 0.5, y + 34.0, "MOD MENU", 1.0);
+    draw_ark_divider(list, x + 24.0, y + 62.0, w - 48.0);
+    let stats = [(ArkUiTex::StatHealth, "Health", "1,840 / 1,840", 1.0), (ArkUiTex::StatStamina, "Stamina", "412 / 600", 0.69), (ArkUiTex::StatWeight, "Weight", "88 / 320", 0.27)];
+    for (i, (icon, label, value, frac)) in stats.iter().enumerate() {
+        draw_ark_stat_row(list, x + 24.0, y + 84.0 + i as f32 * 40.0, w - 48.0, 32.0, *icon, label, value, *frac, None);
+    }
+    let by = y + 230.0;
+    draw_ark_button(list, x + 24.0, by, 140.0, 40.0, "NORMAL", ArkBtnState::Normal, false, 0.9);
+    draw_ark_button(list, x + 180.0, by, 140.0, 40.0, "HOVER", ArkBtnState::Hover, false, 0.9);
+    draw_ark_button(list, x + 336.0, by, 140.0, 40.0, "DANGER", ArkBtnState::Normal, true, 0.9);
+    draw_ark_button(list, x + 24.0, by + 54.0, 452.0, 40.0, "DISABLED", ArkBtnState::Disabled, false, 0.9);
+    let (tx, ty) = (x + 24.0, by + 120.0);
+    draw_ark_tooltip_frame(list, tx, ty, 452.0, 110.0);
+    list.draw_styled_text(tx + 14.0, ty + 22.0, "Tooltip / popup frame", crate::draw_cmd::TextStyle::UiSemiBold, crate::geom::FontKind::Small, 0.9, palette::ARK_HEADER_TEXT, crate::draw_cmd::TextAlign::Left, true);
+    list.draw_styled_text(tx + 14.0, ty + 52.0, "Body text uses the HUD style with a drop shadow.", crate::draw_cmd::TextStyle::HudShadowed, crate::geom::FontKind::Small, 0.9, palette::ARK_UI_TEXT, crate::draw_cmd::TextAlign::Left, true);
+    list.draw_styled_text(tx + 14.0, ty + 80.0, "Muted hint text", crate::draw_cmd::TextStyle::HudShadowed, crate::geom::FontKind::Small, 0.8, palette::ARK_MUTED_TEXT, crate::draw_cmd::TextAlign::Left, true);
+    list.draw_ui_icon(x + w - 60.0, ty + 30.0, 36.0, 36.0, Color::rgba(1.0, 1.0, 1.0, 1.0), ArkUiTex::IconBedSelected);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lower::{Lowered, lower};
+    use crate::preview::{Fonts, Image, Textures, render};
+    use std::path::PathBuf;
+    use std::time::Instant;
+
+    fn env_path(key: &str) -> Option<PathBuf> {
+        std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from)
+    }
+
+    /// `openark mod ui` runs this with OPENARK_PREVIEW_OUT (where the PNGs go), OPENARK_UI_TEXTURES
+    /// (ARK's decoded textures), OPENARK_PREVIEW_SCENE (name filter) and OPENARK_PREVIEW_BACKDROP.
+    /// Without them it still renders every scene, so a scene that panics or draws nothing fails the gate.
+    #[test]
+    fn render_scenes() {
+        let filter = std::env::var("OPENARK_PREVIEW_SCENE").unwrap_or_default();
+        let out = env_path("OPENARK_PREVIEW_OUT");
+        let textures = Textures::load(env_path("OPENARK_UI_TEXTURES").as_deref());
+        let fonts = Fonts::system();
+        let backdrop = env_path("OPENARK_PREVIEW_BACKDROP").map(|p| Image::read_png(&p).expect("backdrop png"));
+        let mut rendered = 0;
+        for scene in SCENES.iter().filter(|s| s.name.contains(filter.as_str())) {
+            let t0 = Instant::now();
+            let mut list = DrawList::new(scene.w, scene.h);
+            (scene.build)(&mut list);
+            let tris: usize = lower(&list, |_| true).iter().map(|l| if let Lowered::Tris { tris, .. } = l { tris.len() } else { 0 }).sum();
+            assert!(tris > 0, "scene {} draws nothing", scene.name);
+            let img = render(&list, &textures, &fonts, backdrop.as_ref());
+            assert_eq!((img.w, img.h), (scene.w as u32, scene.h as u32));
+            if let Some(dir) = &out {
+                let path = dir.join(format!("{}.png", scene.name));
+                img.write_png(&path).expect("write preview png");
+                println!(
+                    "PREVIEW {} {} ms={} textures={}/{} text={}",
+                    scene.name,
+                    std::path::absolute(&path).unwrap_or(path).display(),
+                    t0.elapsed().as_millis(),
+                    textures.count(),
+                    ArkUiTex::ALL.len(),
+                    if fonts.available() { "system-ttf" } else { "none" },
+                );
+            }
+            rendered += 1;
+        }
+        assert!(rendered > 0, "no scene matches OPENARK_PREVIEW_SCENE={filter:?}; scenes: {}", SCENES.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
+    }
+
+    #[test]
+    fn scene_names_are_unique_and_file_safe() {
+        let mut seen = std::collections::HashSet::new();
+        for s in SCENES {
+            assert!(seen.insert(s.name), "duplicate scene {}", s.name);
+            assert!(s.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "{}", s.name);
+        }
+    }
+}

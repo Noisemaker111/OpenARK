@@ -4,9 +4,10 @@
 //! side, and tints the dino side. Sizes follow the screen height (1080p reference), so it looks
 //! the same at any resolution.
 
-use crate::hud::ark_ui::draw_ark_header_centered;
-use crate::hud::canvas::{Color, FCanvasUVTri, FontKind, palette, solid_tri};
-use crate::hud::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle, TextureRef};
+use crate::color::{Color, palette};
+use crate::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle, TextureRef};
+use crate::geom::{FCanvasUVTri, FontKind, solid_tri};
+use crate::widgets::draw_ark_header_centered;
 
 use super::hold::Ring;
 
@@ -225,7 +226,7 @@ fn draw_slice_content(list: &mut DrawList, sl: &SliceView, l: &WheelLayout, mid:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hud::draw_cmd::DrawCmd;
+    use crate::draw_cmd::DrawCmd;
 
     fn view(n: usize, hovered: Option<usize>) -> WheelView {
         WheelView {
@@ -257,7 +258,7 @@ mod tests {
         // Ultrawide keeps the 1080p size; a narrow 4:3 window shrinks so the ring fits.
         assert_eq!(WheelLayout::for_screen(2560.0, 1080.0).scale, 1.0);
         let narrow = WheelLayout::for_screen(1024.0, 768.0);
-        assert!(narrow.r_outer * 2.0 < 768.0 && narrow.r_outer * 2.0 < 1024.0);
+        assert!(narrow.r_outer * 2.0 < 768.0, "the ring fits the 768 px height (and so the 1024 px width)");
         assert!(hd.dead_zone() > 0.0 && hd.dead_zone() < hd.r_inner);
     }
 
@@ -314,7 +315,7 @@ mod tests {
 
     #[test]
     fn two_sided_wheel_draws_both_headers_a_divider_and_every_icon() {
-        use crate::hud::ark_ui_tex::ArkUiTex;
+        use crate::tex::ArkUiTex;
         let l = WheelLayout::for_screen(1920.0, 1080.0);
         let mut v = view(6, Some(4));
         v.ring = Ring::Halves { right: 4, left: 2 };

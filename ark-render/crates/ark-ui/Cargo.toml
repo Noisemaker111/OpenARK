@@ -1,0 +1,18 @@
+[package]
+name = "ark-ui"
+version = "0.1.0"
+edition = "2024"
+
+# OpenARK's HUD and mod UI as pure Rust: `DrawList`, ARK colours/textures/widgets, the wheels, and
+# the lowering the game submits to `FCanvas`. No game memory, so it builds and tests in seconds;
+# the payload (`ark-render`) re-exports it. Feature `preview` rasterizes a `DrawList` to a PNG
+# (`openark mod ui`), so a UI change is seen without launching ARK.
+
+[dependencies]
+ui-raster = { path = "../ui-raster", optional = true }
+
+[features]
+preview = ["dep:ui-raster"]
+
+[lints]
+workspace = true

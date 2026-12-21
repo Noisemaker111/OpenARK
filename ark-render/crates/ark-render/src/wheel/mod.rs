@@ -14,13 +14,10 @@
 
 mod agent;
 pub mod ammo;
-pub mod draw;
+pub use ::ark_ui::wheel::{draw, hold, icons, tame};
 pub mod game;
-pub mod hold;
-pub mod icons;
 pub mod input;
 pub mod reequip;
-pub mod tame;
 
 use core::ffi::c_void;
 use std::sync::Mutex;

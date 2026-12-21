@@ -20,6 +20,22 @@ export const WINDOWS_ONLY_TESTS = [
   "dxbc",
 ] as const;
 
+/** Tiny Install's own ARK folder (streams Steam content; never the Steam install). */
+export const TINY_ARK_DIR = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK (Stream)";
+
+/**
+ * The first ARK folder that holds cooked game content (`ShooterGame/Content/PrimalEarth`).
+ * resolveArkDir prefers the folder with the PDB, which on a Tiny-only PC is the PDB-only dev copy
+ * under ~/.openark with no Content: asset tools that took it exported nothing (Dec 20).
+ */
+export function firstContentArkDir(candidates: (string | undefined)[], has: (p: string) => boolean = existsSync): string | null {
+  return candidates.find((c) => c && has(join(c, "ShooterGame", "Content", "PrimalEarth"))) ?? null;
+}
+
+export function contentArkCandidates(): (string | undefined)[] {
+  return [process.env.ARK_DIR, DEFAULT_ARK_DIR, "D:\\SteamLibrary\\steamapps\\common\\ARK", TINY_ARK_DIR, `${process.env.USERPROFILE ?? ""}\\.openark\\ase-dev\\ARK`];
+}
+
 export function resolveArkDir(): string {
   const candidates = [
     process.env.ARK_DIR,
