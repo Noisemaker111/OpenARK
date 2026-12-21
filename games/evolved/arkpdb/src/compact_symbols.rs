@@ -317,44 +317,116 @@ pub fn collect_referenced_symbols(src_dirs: &[&Path]) -> io::Result<(BTreeSet<St
     Ok((exact, prefix_set.into_iter().collect()))
 }
 
+/// Every string literal in `src` that names an engine symbol. A real Rust lexer, not a quote
+/// matcher: it skips comments, char and byte literals (`'"'`, `b'"'`) and lifetimes, and reads
+/// raw strings (`r"..."`, `r#"..."#`) without escapes. A quote matcher loses sync at the first
+/// `'"'` or raw string ending in `\`, and every symbol after it silently misses ark_symbols.bin
+/// (Dec 2026: the inspect preview's `UPreviewImage` and 13 `FWindowsPlatformFile` hooks).
 fn scan_rust_source(src: &str, exact: &mut BTreeSet<String>, prefixes: &mut BTreeSet<String>) {
-    let bytes = src.as_bytes();
+    for lit in rust_string_literals(src) {
+        if lit.len() >= 4
+            && (lit.starts_with('?') || lit.starts_with("__imp_"))
+            && lit.is_ascii()
+            && !lit.bytes().any(|b| b.is_ascii_whitespace() || b == b'\\')
+        {
+            if lit.starts_with("??_7") && lit.ends_with("@@") {
+                prefixes.insert(lit.to_string());
+            } else {
+                exact.insert(lit.to_string());
+            }
+        }
+    }
+}
+
+/// The raw text between the quotes of every string literal (escapes left as written; callers
+/// reject any literal holding a backslash, which no mangled symbol has).
+fn rust_string_literals(src: &str) -> Vec<&str> {
+    let b = src.as_bytes();
+    let n = b.len();
+    let ident = |i: usize| i < n && (b[i].is_ascii_alphanumeric() || b[i] == b'_');
+    let mut out = Vec::new();
     let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == b'"' {
-            let start = i + 1;
-            i = start;
-            let mut valid = true;
-            while i < bytes.len() {
-                let b = bytes[i];
-                if b == b'\\' {
-                    i += 2;
-                    valid = false; // mangled symbols never contain escape sequences
+    while i < n {
+        match b[i] {
+            b'/' if b.get(i + 1) == Some(&b'/') => {
+                while i < n && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                let mut depth = 1;
+                i += 2;
+                while i < n && depth > 0 {
+                    if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
+                        depth += 1;
+                        i += 2;
+                    } else if b[i] == b'*' && b.get(i + 1) == Some(&b'/') {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            // Raw strings: r"..", r#".."#, br"..", cr".." (not the tail of an identifier).
+            b'r' | b'b' | b'c' if i == 0 || !ident(i - 1) => {
+                let mut j = i + 1;
+                if b[i] != b'r' && b.get(j) == Some(&b'r') {
+                    j += 1;
+                } else if b[i] != b'r' {
+                    // b"..", c"..": an ordinary string with a prefix; b'x': a byte literal.
+                    i = j;
                     continue;
                 }
-                if b == b'"' {
-                    break;
-                }
-                if b == b'\n' || b == b'\r' || b == b' ' || b == b'\t' {
-                    valid = false;
-                }
-                i += 1;
-            }
-            if valid && i < bytes.len()
-                && let Ok(lit) = std::str::from_utf8(&bytes[start..i])
-                    && lit.len() >= 4
-                        && (lit.starts_with('?') || lit.starts_with("__imp_"))
-                        && lit.is_ascii()
-                    {
-                        if lit.starts_with("??_7") && lit.ends_with("@@") {
-                            prefixes.insert(lit.to_string());
-                        } else {
-                            exact.insert(lit.to_string());
-                        }
+                let hashes = b[j..].iter().take_while(|&&c| c == b'#').count();
+                j += hashes;
+                if b.get(j) != Some(&b'"') {
+                    i += 1;
+                    while ident(i) {
+                        i += 1;
                     }
+                    continue;
+                }
+                let start = j + 1;
+                let mut k = start;
+                let end = loop {
+                    if k >= n {
+                        break n;
+                    }
+                    if b[k] == b'"' && b[k + 1..].iter().take(hashes).filter(|&&c| c == b'#').count() == hashes {
+                        break k;
+                    }
+                    k += 1;
+                };
+                out.push(&src[start..end]);
+                i = (end + 1 + hashes).min(n);
+            }
+            b'\'' => {
+                // Char literal ('x', '\'', '\u{..}', '"') or a lifetime ('a, 'static).
+                if b.get(i + 1) == Some(&b'\\') {
+                    let mut j = i + 3; // past the escaped char, so '\'' ends at its own quote
+                    while j < n && b[j] != b'\'' {
+                        j += 1;
+                    }
+                    i = j + 1;
+                } else {
+                    let ch_len = src[i + 1..].chars().next().map_or(1, char::len_utf8);
+                    i += if b.get(i + 1 + ch_len) == Some(&b'\'') { 2 + ch_len } else { 1 };
+                }
+            }
+            b'"' => {
+                let start = i + 1;
+                let mut j = start;
+                while j < n && b[j] != b'"' {
+                    j += if b[j] == b'\\' { 2 } else { 1 };
+                }
+                out.push(&src[start..j.min(n)]);
+                i = j + 1;
+            }
+            _ => i += 1,
         }
-        i += 1;
     }
+    out
 }
 
 /// Extracts every matching public symbol RVA from `pdb_path`, bound to `exe_path`'s `PeIdentity`.
@@ -489,6 +561,27 @@ mod tests {
         assert!(exact.contains("__imp_towupper"));
         assert!(!exact.contains("?hello world"));
         assert!(prefixes.contains("??_7UGameViewportClient@@"));
+    }
+
+    #[test]
+    fn source_scanner_stays_in_sync_past_char_and_raw_string_literals() {
+        // Each of these lost a quote-matching scanner its sync, and every symbol after it
+        // silently missed ark_symbols.bin (the inspect preview, the file_index hooks).
+        let sample = r##"
+            let q = '"'; let b = b'"'; let e = '\''; let u = '\u{22}';
+            fn f<'a>(x: &'a str) -> &'a str { x }
+            let p = r"C:\Program Files\"; let h = r#"say "hi""#;
+            // "?InAComment@@" /* "?InABlock@@" */
+            const S: &str = "?StaticClass@UPreviewImage@@SAPEAVUClass@@XZ";
+            const T: &str = "?FileExists@FWindowsPlatformFile@@UEAA_NPEB_W@Z";
+        "##;
+        let mut exact = BTreeSet::new();
+        let mut prefixes = BTreeSet::new();
+        scan_rust_source(sample, &mut exact, &mut prefixes);
+        assert_eq!(
+            exact.into_iter().collect::<Vec<_>>(),
+            ["?FileExists@FWindowsPlatformFile@@UEAA_NPEB_W@Z", "?StaticClass@UPreviewImage@@SAPEAVUClass@@XZ"]
+        );
     }
 
     #[test]
