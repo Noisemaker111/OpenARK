@@ -70,6 +70,9 @@ describe("instructions say hot reload", () => {
     expect(section).toMatch(/After you land on `main`/);
     expect(section).toMatch(/openark dev --server <map>/);
     expect(section).toMatch(/cannot carry/);
+    // Jon (via Ops): seamless for all players is the core feature, so a reload never waits for him to be alone.
+    expect(section).toMatch(/seamless for all of them/);
+    expect(agents).not.toMatch(/besides Jon|stop and ask Jon|Jon (is|to be) alone/);
   });
   test("every line that sends an agent to the rig says it is for what hot reload cannot carry", () => {
     const bad: string[] = [];
