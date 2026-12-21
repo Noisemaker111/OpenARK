@@ -10,6 +10,7 @@ import {
   parsePlayers,
   pendingUse,
   planLegs,
+  planLines,
   sidesOf,
   useSignals,
   whatsNew,
@@ -142,5 +143,45 @@ describe("openark reload: never held because players are online", () => {
       const src = readFileSync(join(root, f), "utf8");
       expect({ f, hit: /otherPlayers\([^)]*\)\s*;?\s*\n?\s*if|players besides Jon|anyone besides Jon|stop and ask Jon/i.test(src) }).toEqual({ f, hit: false });
     }
+  });
+});
+
+describe("openark reload --plan", () => {
+  const chat: Commit = { sha: "5ca5ce86bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", subject: "openark chat: steer the server from in-game chat", body: "Users see: Type ai <request> in global chat.\n", files: ["ark-render/crates/livemods/src/chat.rs"] };
+  test("lists each side's commits with their card text and the dev legs it would run", () => {
+    const lines = planLines({ client: "aaaaaaaaaaaa", server: "aaaaaaaaaaaa" }, "c2df87cc1a1b", [teleport], [teleport, chat]);
+    expect(lines).toContain("would run: openark dev --server all (in a clean tree at c2df87cc1a, as openark reload)");
+    expect(lines).toContain("client: 1 commit(s) since aaaaaaaaaa");
+    expect(lines).toContain("server: 2 commit(s) since aaaaaaaaaa");
+    expect(lines).toContain("  5ca5ce86bb livemods: Type ai <request> in global chat");
+    expect(lines.filter((l) => l.startsWith("  [")).length).toBe(3);
+  });
+  test("a server-only reload skips the client leg; nothing changed says so", () => {
+    expect(planLines({ client: "a", server: "a" }, "b", [], [teleport])).toContain("would run: openark dev --no-client --server all (in a clean tree at b, as openark reload)");
+    expect(planLines({ client: "a", server: "a" }, "b", [], [])[1]).toContain("nothing to reload");
+  });
+  test("the card keeps the last max lines and says how many it dropped", () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({ ...chat, sha: `${i}`.repeat(40), body: `Users see: change ${i}.\n` }));
+    const lines = planLines({ server: "a" }, "b", [], many);
+    expect(lines).toContain("card: 8 line(s); it shows 6");
+    expect(lines.at(-1)).toBe("  [server] livemods: Change 7");
+  });
+});
+
+describe("openark reload: the card says what players see", () => {
+  const c = (sha: string, body: string, subject = "livemods: x"): Commit => ({ sha: sha.repeat(40).slice(0, 40), subject, body, files: ["ark-render/crates/livemods/src/a.rs"] });
+  test("a Users see line that wraps is read whole", () => {
+    expect(whatsNew(c("1", "Users see: the card shows the bow icons with\nshots left from its torpor. More.\n\nCo-Authored-By: x"))).toBe("The card shows the bow icons with shots left from its torpor");
+    expect(whatsNew(c("1", "Users see: one line.\nIn-game: server: x\n"))).toBe("One line");
+  });
+  test("a commit players see nothing of has no line, and plumbing never pushes a feature off", () => {
+    const feature = c("a", "Users see: Up arrow opens a phone.\n");
+    const nothing = c("b", "Users see: nothing; a hot swap no longer fails.\n");
+    const plumbing = Array.from({ length: 7 }, (_, i) => c(`${i}`, "", `arkfix: log thing ${i}`));
+    const items = noticeItems([feature, nothing, ...plumbing], { client: undefined, server: "live" });
+    expect(items).toHaveLength(6);
+    expect(items[0]!.what).toBe("Up arrow opens a phone");
+    expect(items.some((i) => i.what.startsWith("Nothing"))).toBe(false);
+    expect(items.at(-1)!.what).toBe("Log thing 6");
   });
 });

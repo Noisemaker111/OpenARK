@@ -2,6 +2,8 @@
 // openark reload: the one way a change reaches Jon's running game and his map, once it has landed.
 //
 //   openark reload [--since <sha>] [--quiet-s <s>] [--dry-run]   reload what landed on origin/main (run once after landings; door never starts it)
+//   openark reload --plan [--since <sha>]                         offline: what would ship per side and the card text; reads only git
+//                                                                 (--dry-run also asks the live box who is online and for its promote plan)
 //   openark reload status [<sha>...] [--json]                    per commit: live at, first used in game at, errors seen
 //   openark reload watch                                         (background) follow the game and server logs for real use
 //   openark reload audit [--json]                                exit 1 when Jon's game or a map took a build outside this pipeline
@@ -65,10 +67,19 @@ export function sidesOf(files: string[]): Side[] {
   return s;
 }
 
-/** The commit's `Users see:` line (first sentence), else its subject without the `feature:` prefix. */
+/** The commit's `Users see:` paragraph (it may wrap onto following lines, up to a blank line or a trailer), else null. */
+export function usersSee(body: string): string | null {
+  const m = /^Users see:[ \t]*(\S.*(?:\r?\n(?![ \t]*\r?\n)(?!\S[\w-]*: ).*)*)/im.exec(body);
+  return m ? m[1]!.replace(/\s*\r?\n\s*/g, " ").trim() : null;
+}
+
+/** A `Users see:` that says players see nothing ("nothing; ...", "nothing unless ..."): not a line on the card. */
+export const seesNothing = (c: Pick<Commit, "body">) => /^nothing\b/i.test(usersSee(c.body) ?? "");
+
+/** The commit's `Users see:` paragraph (first sentence), else its subject without the `feature:` prefix. */
 export function whatsNew(c: Pick<Commit, "subject" | "body">): string {
-  const m = /^Users see:[ \t]*(\S.*)$/im.exec(c.body);
-  const raw = m ? m[1]!.trim() : c.subject.replace(/^[\w./ -]+?(\([^)]*\))?:\s*/, "");
+  const see = usersSee(c.body);
+  const raw = see ?? c.subject.replace(/^[\w./ -]+?(\([^)]*\))?:\s*/, "");
   const first = raw.split(/(?<=[.!?])\s+/)[0]!.replace(/\.$/, "");
   const s = first.charAt(0).toUpperCase() + first.slice(1);
   return s.length > 110 ? `${s.slice(0, 107).trimEnd()}...` : s;
@@ -102,16 +113,53 @@ export function useSignals(body: string): UseSignal[] {
 export interface NoticeItem { side: Side; feature: string; what: string; sha: string; state: "live" | "failed" | "waiting" }
 export interface Notice { id: string; at: string; items: NoticeItem[] }
 
-/** One notice line per commit and side that changed, newest last; at most `max` (the rest summarized by the payload). */
+/**
+ * One notice line per commit and side that changed, newest last; at most `max` (the rest summarized by the payload).
+ * A commit whose `Users see:` says "nothing" has no line. Over `max`, commits written for players (a `Users see:` line)
+ * keep their place ahead of ones known only by subject, so plumbing never pushes a feature off the card.
+ */
 export function noticeItems(commits: Commit[], state: Record<Side, NoticeItem["state"] | undefined>, max = 6): NoticeItem[] {
-  const items: NoticeItem[] = [];
+  const items: (NoticeItem & { said: boolean })[] = [];
   for (const c of commits) {
+    if (seesNothing(c)) continue;
     for (const side of sidesOf(c.files)) {
       const st = state[side];
-      if (st) items.push({ side, feature: featureOf(c), what: whatsNew(c), sha: c.sha.slice(0, 8), state: st });
+      if (st) items.push({ side, feature: featureOf(c), what: whatsNew(c), sha: c.sha.slice(0, 8), state: st, said: usersSee(c.body) !== null });
     }
   }
-  return items.slice(-max);
+  let keep = items;
+  if (items.length > max) {
+    const said = items.filter((i) => i.said);
+    const room = Math.max(0, max - said.length);
+    const rest = room ? items.filter((i) => !i.said).slice(-room) : [];
+    const kept = new Set([...said.slice(-max), ...rest]);
+    keep = items.filter((i) => kept.has(i));
+  }
+  return keep.map(({ said: _, ...i }) => i);
+}
+
+/**
+ * `openark reload --plan`: what a reload from `from` to `target` would ship, per side, with the card text of every
+ * commit (the card itself shows the last `max`). Pure; reads nothing live.
+ */
+export function planLines(from: { client?: string; server?: string }, target: string, client: Commit[], server: Commit[], max = 6): string[] {
+  const out: string[] = [];
+  const short = (s?: string) => s?.slice(0, 10) ?? "-";
+  out.push(`origin/main ${short(target)}`);
+  const devArgs = ["openark dev", ...(client.length ? [] : ["--no-client"]), ...(server.length ? ["--server", "all"] : [])].join(" ");
+  out.push(client.length || server.length ? `would run: ${devArgs} (in a clean tree at ${short(target)}, as openark reload)` : "nothing that runs in the game or on a map changed: nothing to reload");
+  for (const [side, list, f] of [["client", client, from.client], ["server", server, from.server]] as const) {
+    out.push(`${side}: ${list.length} commit(s) since ${short(f)}${list.length ? "" : " (leg skipped)"}`);
+    for (const c of list) out.push(`  ${c.sha.slice(0, 10)} ${featureOf(c)}: ${whatsNew(c)}`);
+  }
+  const commits = [...new Map([...client, ...server].map((c) => [c.sha, c])).values()];
+  const state = { client: client.length ? "live" : undefined, server: server.length ? "live" : undefined } as const;
+  const all = noticeItems(commits, state, Infinity);
+  if (all.length) {
+    out.push(`card: ${all.length} line(s)${all.length > max ? `; it shows ${max}` : ""}`);
+    for (const i of noticeItems(commits, state, max)) out.push(`  [${i.side}] ${i.feature}: ${i.what}`);
+  }
+  return out;
 }
 
 /** Wait reason before a batch may start, or null when it may: the last door landing on origin/main was under quietS ago. */
@@ -687,6 +735,19 @@ function audit(json: boolean): number {
   return v.length ? 1 : 0;
 }
 
+// ---------- plan ----------
+
+/** Offline preview: git only (no lock, no tree, no game folder, no box). */
+function plan(since?: string) {
+  git(["fetch", "-q", "origin", "main"]);
+  const target = git(["rev-parse", "origin/main"]);
+  const st = readState();
+  const from = { client: since ?? st.client?.sha, server: since ?? st.server?.sha };
+  if (!from.client && !from.server) throw new Error("no reload has run yet: pass --since <sha> (the last commit already in Jon's game and maps)");
+  const list = (side: Side) => (from[side] ? commitsIn(from[side]!, target).filter((c) => sidesOf(c.files).includes(side)) : []);
+  for (const l of planLines(from, target, list("client"), list("server"))) console.log(l);
+}
+
 // ---------- main ----------
 
 async function main() {
@@ -694,12 +755,13 @@ async function main() {
   const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
   const json = args.includes("--json");
   if (args.includes("-h") || args.includes("--help")) {
-    console.log("usage: openark reload [--since <sha>] [--quiet-s <s>] [--dry-run] | status [<sha>...] [--json] | watch | audit [--json]");
+    console.log("usage: openark reload [--since <sha>] [--quiet-s <s>] [--dry-run] | --plan [--since <sha>] | status [<sha>...] [--json] | watch | audit [--json]");
     return;
   }
   if (args[0] === "status") return status(args.slice(1).filter((a) => !a.startsWith("--")), json);
   if (args[0] === "audit") process.exit(audit(json));
   if (args[0] === "watch") return watchUse();
+  if (args.includes("--plan")) return plan(opt("--since"));
 
   const dryRun = args.includes("--dry-run");
   const quietS = Number(opt("--quiet-s") ?? 60);
