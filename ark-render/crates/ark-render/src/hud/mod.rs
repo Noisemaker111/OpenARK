@@ -6,6 +6,7 @@ pub mod ark_ui;
 pub use ::ark_ui::tex as ark_ui_tex;
 pub mod beacons;
 pub mod canvas;
+pub mod capture;
 pub use ::ark_ui::draw_cmd;
 pub mod esp;
 pub mod inspect;
@@ -121,18 +122,27 @@ unsafe extern "system" fn draw_hud_hook(hud: *mut c_void) {
     let Some(ctx) = (unsafe { canvas::CanvasCtx::from_hud(hud) }) else {
         return;
     };
+    // Each source is named before it draws, for a bench script's `ui-dump` (`capture`).
+    capture::begin_frame(ctx.clip_x, ctx.clip_y);
     unsafe {
+        capture::source("pings");
         crate::pings::draw_on_hud(&ctx);
+        capture::source("wheel");
         crate::wheel::draw_on_hud(&ctx);
         let pc: *mut c_void = crate::ue::read(hud, crate::game::field::AHUD_PlayerOwner);
         if custom_map_ui_enabled() {
+            capture::source("map");
             crate::map::draw_on_hud(&ctx, pc);
+            capture::source("phone");
             crate::phone::draw_on_hud(&ctx, pc);
         }
     }
+    capture::source("chat");
     crate::chat::draw_on_hud(&ctx);
     // Last, so it sits over everything else for the few seconds after a reload.
+    capture::source("reload-card");
     reload_card::draw_on_hud(&ctx);
+    capture::end_frame();
 }
 
 #[cfg(test)]

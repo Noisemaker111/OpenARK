@@ -154,6 +154,59 @@ pub fn agent_action(arg: &str) -> Result<String, String> {
     Ok(with(|l| describe(&l.phone, now)).unwrap_or_default())
 }
 
+/// What a bench script's `phone` step waits on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BenchStage {
+    Closed,
+    Calling,
+    Menu,
+    Sending,
+    Done(String),
+}
+
+/// The bench script's `phone` / `phone-close`: one press of `vk` (down, then up) as the keyboard
+/// gives it to `takes_window_message`, minus the window-focus check (a headless client has none).
+/// False: the phone may not open here (not in the world on an OpenARK server, or ARK UI is up).
+pub fn bench_press(vk: usize) -> bool {
+    let now = now_ms();
+    let can_open = CAN_OPEN.load(Ordering::Acquire);
+    let effect = with(|l| {
+        let was_open = l.phone.is_open();
+        let (_, effect) = l.phone.on_key(true, vk, can_open, now);
+        if !was_open && l.phone.is_open() {
+            l.opened_ms = now;
+            crate::log("phone: up arrow (bench script), calling the tracker");
+        }
+        l.phone.on_key(false, vk, can_open, now);
+        effect
+    });
+    let Some(effect) = effect else { return false };
+    apply(effect);
+    can_open || vk != model::VK_UP
+}
+
+/// The phone may open this frame (in the world on an OpenARK server, no ARK UI or wheel up).
+pub fn bench_can_open() -> bool {
+    CAN_OPEN.load(Ordering::Acquire)
+}
+
+pub fn bench_stage() -> BenchStage {
+    with(|l| match &l.phone.stage {
+        model::Stage::Closed => BenchStage::Closed,
+        model::Stage::Calling { .. } => BenchStage::Calling,
+        model::Stage::Menu => BenchStage::Menu,
+        model::Stage::Sending { .. } => BenchStage::Sending,
+        model::Stage::Done { text, .. } => BenchStage::Done(text.clone()),
+    })
+    .unwrap_or(BenchStage::Closed)
+}
+
+/// What the phone shows, as `game action phone:status` says it.
+pub fn bench_describe() -> String {
+    let now = now_ms();
+    with(|l| describe(&l.phone, now)).unwrap_or_default()
+}
+
 fn describe(p: &Phone, now: u64) -> String {
     let stage = match &p.stage {
         model::Stage::Closed => "closed".to_string(),

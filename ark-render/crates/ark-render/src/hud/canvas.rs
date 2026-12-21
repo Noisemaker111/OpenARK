@@ -265,6 +265,7 @@ impl CanvasCtx {
     /// Executes an entire pure-Rust `DrawList`: `ark_ui::lower` batches contiguous triangles
     /// sharing a `(TextureRef, BlendMode)` into one `FCanvas::DrawItem` each, text goes to `UCanvas`.
     pub fn submit_draw_list(&self, list: &DrawList) {
+        super::capture::record(list);
         for item in lower(list, |tex| texture_ptr(tex).is_some()) {
             match item {
                 Lowered::Tris { tex, blend, mut tris } => self.draw_tris_blend(&mut tris, texture_ptr(tex), blend),

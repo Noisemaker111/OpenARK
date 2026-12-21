@@ -14,6 +14,7 @@
 
 mod agent;
 pub mod ammo;
+pub mod bench;
 pub use ::ark_ui::wheel::{draw, hold, icons, tame};
 pub mod game;
 pub mod input;
@@ -64,8 +65,8 @@ struct OpenWheel {
     /// Stays open without the key held (a tame sub-menu): click picks, Esc / right-click / the
     /// ping key closes.
     sticky: bool,
-    /// Opened through the agent pipe (`agent.rs`): ARK's window focus does not close it (the rig
-    /// runs on a hidden desktop), the game UI still does.
+    /// Opened through the agent pipe (`agent.rs`) or a bench script's held key (`bench.rs`): ARK's
+    /// window focus does not close it (the rig runs on a hidden desktop), the game UI still does.
     agent: bool,
 }
 
@@ -153,7 +154,7 @@ impl State {
 
     fn open_wheel(&mut self, kind: Kind) {
         let now = self.now_ms();
-        self.open = Some(OpenWheel { kind, cursor: [0.0, 0.0], hovered: None, opened_ms: now, moves: 0, sticky: false, agent: self.agent_driving });
+        self.open = Some(OpenWheel { kind, cursor: [0.0, 0.0], hovered: None, opened_ms: now, moves: 0, sticky: false, agent: self.agent_driving || bench::held() != 0 });
         crate::log(&format!("wheel: {} wheel open", kind_name(kind)));
     }
 
@@ -171,7 +172,7 @@ impl State {
         ));
         self.tame = Some(menu);
         let now = self.now_ms();
-        self.open = Some(OpenWheel { kind: Kind::Tame, cursor: [0.0, 0.0], hovered: None, opened_ms: now, moves: 0, sticky, agent: self.agent_driving });
+        self.open = Some(OpenWheel { kind: Kind::Tame, cursor: [0.0, 0.0], hovered: None, opened_ms: now, moves: 0, sticky, agent: self.agent_driving || bench::held() != 0 });
     }
 
     /// The tame wheel is gone for good: ARK's radial category goes back to what it was.
@@ -443,9 +444,11 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
         return;
     }
     let blocked = crate::pings::wheel_blocked(pc);
-    let can_open = blocked.is_none() && crate::ue::ark_has_focus();
+    // A bench script's held key is the input, so it has the window's focus too (`bench.rs`).
+    let bench = bench::held();
+    let can_open = blocked.is_none() && (bench != 0 || crate::ue::ark_has_focus());
     let ping_cfg = crate::map::settings::snapshot().ping;
-    let middle_down = ping_cfg.enabled && ping_cfg.key_vk > 0 && crate::ue::is_key_down(ping_cfg.key_vk);
+    let middle_down = ping_cfg.enabled && ((ping_cfg.key_vk > 0 && crate::ue::is_key_down(ping_cfg.key_vk)) || bench & bench::MIDDLE != 0);
 
     // Ammo list refresh (cheap reads, 4 times a second, plus right before the wheel opens).
     let rescan = with_state(|st| {

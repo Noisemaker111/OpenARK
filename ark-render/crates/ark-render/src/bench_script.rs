@@ -55,6 +55,20 @@
 //!                        at least 2000 cm with `from=`, stepping back when it comes closer);
 //!                        each arrow the client saw strike it is logged with the body part and
 //!                        distance and whether the server applied it (client)
+//! phone                  press the up arrow as a player does: the GTA phone opens, calls the
+//!                        tribe's tracker, and the step ends when its tame list shows; fails when
+//!                        it cannot open or the server never answers (client)
+//! phone-close            press Esc on the open phone, until it is gone (client)
+//! wheel-open [ammo]      hold the ping key (middle mouse) past the hold time, as a player does,
+//!                        until the COMMANDS wheel (the aimed tame's own wheel when the crosshair is
+//!                        on your tame) is fully open; `ammo` holds R instead: the ammo wheel of the
+//!                        weapon in hand, its loaded type marked EQUIPPED (needs a second ammo type
+//!                        in the inventory). The key stays held until `wheel-close` (client)
+//! wheel-close            let go of the held key, until no wheel is open (client)
+//! ui-dump wheel          write what OpenARK's UI drew on the next whole HUD frame (every panel's
+//!                        DrawList, text lines, viewport, phone/wheel summary; ark_ui::dump) to
+//!                        `ark-bench-ui/wheel.json` beside the game, `ui/wheel.json` in a
+//!                        `vps client` run; `openark mod ui --dump <file>` renders it (client)
 //! viewers 20             keep the world awake around 20 fake players, spread over the
 //!                        places wild creatures are, every tick (0 stops them)
 //! measure base-500 60    record 60 s under this name; same as `begin`, `wait`, `end`
@@ -66,6 +80,15 @@
 //! ```
 //!
 //! Kept free of the rest of the crate so offline checks can parse the shipped scripts.
+
+/// Which wheel `wheel-open` holds a key for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WheelKey {
+    /// The ping key (middle mouse): the COMMANDS wheel, or the aimed tame's.
+    Commands,
+    /// R: the ammo wheel.
+    Ammo,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
@@ -95,6 +118,12 @@ pub enum Step {
     WeaponState,
     ShootReload { count: u32, range_cm: f32, hold_s: f32, reload_delay_s: f32, target: String, kite: bool },
     Fight { secs: f64, reach_cm: f32, hold_s: f32, target: String, head: bool, from_cm: f32 },
+    Phone,
+    PhoneClose,
+    WheelOpen(WheelKey),
+    WheelClose,
+    /// `ui/<name>.json`; the name is letters, digits, `-` and `_`.
+    UiDump(String),
     Viewers(u32),
     Begin(String),
     End,
@@ -108,6 +137,7 @@ impl Step {
         matches!(
             self,
             Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::AttachAmmo { .. } | Step::DropAll | Step::Open { .. } | Step::Attack { .. } | Step::Reload | Step::WeaponState | Step::ShootReload { .. } | Step::Fight { .. }
+                | Step::Phone | Step::PhoneClose | Step::WheelOpen(_) | Step::WheelClose | Step::UiDump(_)
         )
     }
 }
@@ -231,6 +261,17 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 }
                 steps.push(Step::Fight { secs: num(secs)?, reach_cm: num(reach)? as f32, hold_s, target, head, from_cm });
             }
+            "phone" | "phone-close" | "wheel-close" if !rest.is_empty() => return Err(err(&format!("{word} takes no arguments"))),
+            "phone" => steps.push(Step::Phone),
+            "phone-close" => steps.push(Step::PhoneClose),
+            "wheel-open" => steps.push(Step::WheelOpen(match rest {
+                "" | "commands" => WheelKey::Commands,
+                "ammo" => WheelKey::Ammo,
+                _ => return Err(err("wheel-open takes nothing (hold the ping key: the COMMANDS wheel) or `ammo` (hold R: the ammo wheel)")),
+            })),
+            "wheel-close" => steps.push(Step::WheelClose),
+            "ui-dump" if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => steps.push(Step::UiDump(rest.to_string())),
+            "ui-dump" => return Err(err("ui-dump takes a name of letters, digits, `-` and `_` (it writes ui/<name>.json)")),
             "viewers" => steps.push(Step::Viewers(rest.parse().map_err(|_| err("viewers takes a count"))?)),
             "measure" => {
                 let (name, secs) = rest.rsplit_once(char::is_whitespace).ok_or_else(|| err("measure takes a name and seconds"))?;
@@ -268,6 +309,9 @@ impl Step {
             Step::Wait(s) => s.max(0.0),
             Step::Fight { secs, .. } => secs.max(0.0),
             Step::Attack { count, hold_s, .. } => count as f64 * (hold_s.max(0.0) as f64 + 0.65),
+            // The phone's "calling" moment (phone::model::CALL_MS); the wheel's hold time and fade.
+            Step::Phone => 1.6,
+            Step::WheelOpen(_) => 0.45,
             Step::ShootReload { count, hold_s, reload_delay_s, .. } => {
                 count as f64 * (hold_s.max(0.0) as f64 + reload_delay_s.max(0.0) as f64 + 0.55)
             }
@@ -302,6 +346,11 @@ impl Step {
             Step::WeaponState => "weapon-state",
             Step::ShootReload { .. } => "shoot-reload",
             Step::Fight { .. } => "fight",
+            Step::Phone => "phone",
+            Step::PhoneClose => "phone-close",
+            Step::WheelOpen(_) => "wheel-open",
+            Step::WheelClose => "wheel-close",
+            Step::UiDump(_) => "ui-dump",
             Step::Viewers(_) => "viewers",
             Step::Begin(_) => "begin",
             Step::End => "end",
@@ -346,5 +395,30 @@ mod tests {
         assert_eq!(parse("open StorageBox").unwrap(), vec![Step::Open { name: "StorageBox".into(), secs: 30.0 }]);
         assert!(parse("open").is_err());
         assert!(parse(include_str!("../../../tools/bench/live-mod-open.txt")).is_ok());
+    }
+
+    #[test]
+    fn ui_proof_verbs_parse_and_need_a_local_player() {
+        let steps = parse("phone\nui-dump phone\nphone-close\nwheel-open\nwheel-open commands\nwheel-open ammo\nui-dump wheel_ammo-2\nwheel-close\n").unwrap();
+        assert_eq!(
+            steps,
+            vec![
+                Step::Phone,
+                Step::UiDump("phone".into()),
+                Step::PhoneClose,
+                Step::WheelOpen(WheelKey::Commands),
+                Step::WheelOpen(WheelKey::Commands),
+                Step::WheelOpen(WheelKey::Ammo),
+                Step::UiDump("wheel_ammo-2".into()),
+                Step::WheelClose,
+            ]
+        );
+        assert!(steps.iter().all(Step::needs_local_player), "a dedicated server has no HUD, phone or wheel");
+        let labels: Vec<&str> = steps.iter().map(Step::short_label).collect();
+        assert_eq!(labels, ["phone", "ui-dump", "phone-close", "wheel-open", "wheel-open", "wheel-open", "ui-dump", "wheel-close"]);
+        for bad in ["ui-dump", "ui-dump ../wheel", "ui-dump a b", "ui-dump w.json", "wheel-open tame", "phone now", "wheel-close 3"] {
+            assert!(parse(bad).is_err(), "{bad} should not parse");
+        }
+        assert!(parse(include_str!("../../../tools/bench/ui-proof.txt")).is_ok());
     }
 }

@@ -5,6 +5,7 @@ pub(crate) mod agent_hooks;
 mod combat;
 pub(crate) mod probe;
 mod record;
+mod ui;
 
 pub(crate) use autojoin::{has_pending_ipc_join, on_deactivate, queue_reconnect};
 pub use combat::note_impact;
@@ -416,6 +417,8 @@ struct Run {
     serve_req: Option<(String, Instant, u64)>,
     /// The `fight` step in progress.
     fight: Option<Fight>,
+    /// The UI proof step in progress (`phone`, `wheel-open`, `ui-dump`, ...).
+    ui: ui::UiStep,
 }
 
 /// One `fight` step: a fight as a player has it, measured from both ends.
@@ -764,6 +767,7 @@ pub fn install(install_steam_join_hooks: bool) {
             serve_announced: false,
             serve_req: None,
             fight: None,
+            ui: Default::default(),
         });
     }
 }
@@ -1326,6 +1330,20 @@ fn step(e: &Engine, r: &mut Run) {
                     Some(pc) if pawn(pc) => fight_tick(e, r, pc, *secs, *reach_cm, *hold_s, target, *head, *from_cm),
                     _ => false,
                 },
+                Step::Phone | Step::PhoneClose | Step::WheelOpen(_) | Step::WheelClose | Step::UiDump(_) => match pc {
+                    Some(pc) if pawn(pc) => match ui::tick(&mut r.ui, &s, pc, elapsed) {
+                        ui::Tick::Wait => false,
+                        ui::Tick::Done(msg) => {
+                            say(&msg);
+                            true
+                        }
+                        ui::Tick::Fail(why) => {
+                            fail(e, r, &why);
+                            return;
+                        }
+                    },
+                    _ => false,
+                },
                 Step::Viewers(n) => {
                     if e.tick_stasis.is_none() {
                         say("viewers: TickStasisForCharacter not in this exe's PDB");
@@ -1449,6 +1467,7 @@ fn step(e: &Engine, r: &mut Run) {
         r.since = Instant::now();
         r.waiting_logged = false;
         r.pending = None;
+        r.ui = ui::UiStep::default();
     }
 }
 

@@ -23,7 +23,7 @@ fn kind_of(word: &str) -> Option<Kind> {
 }
 
 /// The open wheel's slices, `n=label` (the hovered one starred).
-fn describe(st: &State) -> String {
+pub(super) fn describe(st: &State) -> String {
     let Some(w) = st.open else {
         return "no wheel open".into();
     };
