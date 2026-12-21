@@ -19,6 +19,7 @@ pub mod geom;
 pub mod lower;
 #[cfg(feature = "preview")]
 pub mod preview;
+pub mod tame_card;
 pub mod tex;
 pub mod wheel;
 pub mod widgets;

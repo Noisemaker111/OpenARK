@@ -118,6 +118,19 @@ pub mod palette {
     pub const QUALITY_JOURNEYMAN: Color = Color::hex(0xFF00FF, 1.00);
     pub const QUALITY_MASTERCRAFT: Color = Color::hex(0xFFFF00, 1.00);
     pub const QUALITY_ASCENDANT: Color = Color::hex(0x00FFFF, 1.00);
+
+    /// `ItemQualityDefinitions[quality].QualityColor` (`UPrimalItem::ItemQualityIndex`); past the
+    /// last tier, the last tier's colour.
+    pub const fn quality(quality: u8) -> Color {
+        match quality {
+            0 => QUALITY_PRIMITIVE,
+            1 => QUALITY_RAMSHACKLE,
+            2 => QUALITY_APPRENTICE,
+            3 => QUALITY_JOURNEYMAN,
+            4 => QUALITY_MASTERCRAFT,
+            _ => QUALITY_ASCENDANT,
+        }
+    }
 }
 
 /// Parses `"#RRGGBB"` or `"RRGGBB"` into a `Color` with the given alpha.

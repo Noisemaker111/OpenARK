@@ -140,13 +140,13 @@ pub fn resolve() -> bool {
     ok
 }
 
-fn obj(addr: usize) -> Option<GamePtr<u8>> {
+pub(crate) fn obj(addr: usize) -> Option<GamePtr<u8>> {
     GamePtr::<u8>::new(addr)
 }
 
 /// The survivor (Block 1 handle via `ue::player_character`, never the dino
 /// pawn) as a typed pointer for this module's field reads.
-fn player_character(pc: *mut c_void) -> Option<GamePtr<u8>> {
+pub(crate) fn player_character(pc: *mut c_void) -> Option<GamePtr<u8>> {
     let survivor = crate::ue::player_character(pc)?;
     obj(survivor.ptr() as usize)
 }
@@ -180,13 +180,13 @@ pub fn run_order(pc: *mut c_void, order: Order) -> bool {
 const MAX_ITEMS: i32 = 2048;
 const MAX_DRAG_CLASSES: i32 = 64;
 
-fn read_tarray(base: GamePtr<u8>, off: usize, max: i32) -> Option<(usize, i32)> {
+pub(crate) fn read_tarray(base: GamePtr<u8>, off: usize, max: i32) -> Option<(usize, i32)> {
     let data: usize = base.read_at(off)?;
     let num: i32 = base.read_at(off + 8)?;
     (num > 0 && num <= max && obj(data).is_some()).then_some((data, num))
 }
 
-fn class_of(o: GamePtr<u8>) -> usize {
+pub(crate) fn class_of(o: GamePtr<u8>) -> usize {
     o.read_at::<usize>(UObjectBase_Class).unwrap_or(0)
 }
 

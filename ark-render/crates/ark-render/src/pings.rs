@@ -14,7 +14,10 @@ use crate::ue::{
     FString, TArray, actor_location, ark_has_focus, is_key_down, pawn_of, player_location, read,
     read_fstring, sym,
 };
+use ark_ui::tame_card::{self, Card, CaptureFacts, HotbarWeapon, Row, TranqWeapon};
 use core::ffi::c_void;
+use game_toolkit::call::GameFn;
+use game_toolkit::ptr::GamePtr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -96,10 +99,6 @@ const DINO_B_PREVENT_SLEEPING_TAME_MASK: u32 = 1 << 9;
 /// `APrimalDinoCharacter::bForceDisablingTaming` (`+0x1500` bit 30, verified in `FDetermineBitMask_APrimalDinoCharacter_bForceDisablingTaming` & `CanTame`).
 const DINO_B_FORCE_DISABLE_TAMING_OFF: usize = 0x1500;
 const DINO_B_FORCE_DISABLE_TAMING_MASK: u32 = 1 << 30;
-/// Standard 100% ARK weapon torpor values (matching Dododex & `crates/panel/src/bob.rs`).
-pub const TORPOR_BOW_ARROW: f32 = 90.0;
-pub const TORPOR_XBOW_ARROW: f32 = 157.5;
-pub const TORPOR_TRANQ_DART: f32 = 221.0;
 /// `APrimalDinoCharacter::Target` (`TWeakObjectPtr<AActor>`, verified in `Z_Construct_UClass_APrimalDinoCharacter` & `UpdateStencilValues`).
 const DINO_TARGET_WEAK_OFF: usize = 0x1658;
 /// `APrimalDinoCharacter::TamingTeamID` (`i32`, verified in `Z_Construct_UClass_APrimalDinoCharacter`).
@@ -276,33 +275,6 @@ pub fn is_dino_knockout_tameable(
         && kind != CreatureKind::Alpha
 }
 
-/// Exact tranq shots remaining for 100% primitive Bow, Crossbow, and Longneck Tranq Dart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TranqShots {
-    pub bow: u32,
-    pub xbow: u32,
-    pub dart: u32,
-}
-
-/// Computes live tranq shots remaining from current & max torpor using standard 100% ARK values:
-/// Bow (Tranq Arrow) = 90.0, Crossbow (Tranq Arrow) = 157.5, Longneck (Tranq Dart) = 221.0.
-pub fn compute_tranq_shots(cur_torpor: f32, max_torpor: f32) -> TranqShots {
-    if !max_torpor.is_finite() || max_torpor <= 0.0 {
-        return TranqShots { bow: 0, xbow: 0, dart: 0 };
-    }
-    let cur = if cur_torpor.is_finite() { cur_torpor.max(0.0) } else { 0.0 };
-    let remaining = (max_torpor - cur).max(0.0);
-    if remaining <= 0.0 {
-        return TranqShots { bow: 0, xbow: 0, dart: 0 };
-    }
-    let shots = |per: f32| ((remaining / per).ceil() as u32).max(1);
-    TranqShots {
-        bow: shots(TORPOR_BOW_ARROW),
-        xbow: shots(TORPOR_XBOW_ARROW),
-        dart: shots(TORPOR_TRANQ_DART),
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct CreatureTag {
     pub dino_id1: u32,
@@ -313,6 +285,11 @@ pub struct CreatureTag {
     pub cur_torpor: f32,
     pub max_torpor: f32,
     pub tameable: bool,
+    /// Live `ReplicatedCurrentHealth` / `ReplicatedMaxHealth` (0 until the dino is in range).
+    pub cur_health: f32,
+    pub max_health: f32,
+    /// What decides bola, net and trap holds, read live (None until the dino is in range).
+    pub capture: Option<CaptureFacts>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -432,6 +409,9 @@ pub fn decode_full(arg: &str) -> Option<DecodedPing> {
                 cur_torpor: 0.0,
                 max_torpor,
                 tameable,
+                cur_health: 0.0,
+                max_health: 0.0,
+                capture: None,
             })
         });
 
@@ -1324,7 +1304,37 @@ pub fn layout_taming_card(
     }
 }
 
-/// Draws the compact, restraint-first ARK glass taming card right beside a pinged dino's brackets.
+/// Builds the card beside a pinged dino (`ark_ui::tame_card`) from what the ping and the live
+/// actor read say, and draws it to the right of the dino's brackets.
+fn creature_card(creature: &CreatureTag, dist_text: &str, accent: Color, hotbar: &[HotbarWeapon]) -> Card {
+    let wild = matches!(creature.kind, CreatureKind::Hostile | CreatureKind::Passive);
+    let holds = || creature.capture.as_ref().map(tame_card::captures).unwrap_or_default();
+    let row = if creature.kind == CreatureKind::Unconscious {
+        Some(Row::Unconscious(if creature.max_torpor > 0.5 {
+            format!("UNCONSCIOUS  Torpor {:.0} / {:.0}", creature.cur_torpor.max(0.0), creature.max_torpor)
+        } else {
+            "UNCONSCIOUS".to_string()
+        }))
+    } else if wild && creature.tameable && creature.max_torpor > 0.5 {
+        Some(Row::Tranq { shots: tame_card::tranq_shots(creature.cur_torpor, creature.max_torpor, hotbar), captures: holds() })
+    } else if creature.kind == CreatureKind::Alpha || (wild && !creature.tameable) {
+        Some(Row::Untameable { captures: holds() })
+    } else {
+        None
+    };
+    let ratio = |cur: f32, max: f32| (max.is_finite() && max > 0.5 && cur.is_finite()).then(|| (cur / max).clamp(0.0, 1.0));
+    Card {
+        title: format_card_title(&creature.label),
+        sex: creature.sex.badge_label().map(|l| (l, creature.sex.badge_color(1.0))),
+        chip: creature.kind.card_chip_label(),
+        accent,
+        dist: dist_text.to_string(),
+        row,
+        health: ratio(creature.cur_health, creature.max_health),
+        torpor: ratio(creature.cur_torpor, creature.max_torpor),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_creature_taming_card(
     list: &mut DrawList,
@@ -1334,170 +1344,12 @@ fn draw_creature_taming_card(
     accent: Color,
     fade: f32,
     scale: f32,
+    hotbar: &[HotbarWeapon],
 ) {
-    let title = format_card_title(&creature.label);
-    let sex_lbl = creature.sex.badge_label();
-    let chip = creature.kind.card_chip_label();
-    let text_scale = 0.78 * scale;
-    let sub_scale = 0.74 * scale;
-
-    enum Row2Kind {
-        Tranq(String),
-        Unconscious(String),
-        Untameable,
-    }
-
-    let (row2, torpor_ratio): (Option<Row2Kind>, Option<f32>) = if creature.kind == CreatureKind::Unconscious {
-        let text = if creature.max_torpor > 0.5 {
-            format!(
-                "UNCONSCIOUS  Torpor {:.0} / {:.0}",
-                creature.cur_torpor.max(0.0),
-                creature.max_torpor
-            )
-        } else {
-            "UNCONSCIOUS".to_string()
-        };
-        let ratio = (creature.max_torpor > 0.5).then(|| (creature.cur_torpor / creature.max_torpor).clamp(0.0, 1.0));
-        (Some(Row2Kind::Unconscious(text)), ratio)
-    } else if matches!(creature.kind, CreatureKind::Hostile | CreatureKind::Passive)
-        && creature.tameable
-        && creature.max_torpor > 0.5
-    {
-        let shots = compute_tranq_shots(creature.cur_torpor, creature.max_torpor);
-        let text = format!("Bow {}  |  Xbow {}  |  Dart {}", shots.bow, shots.xbow, shots.dart);
-        let ratio = (creature.cur_torpor > 1.0).then(|| (creature.cur_torpor / creature.max_torpor).clamp(0.0, 1.0));
-        (Some(Row2Kind::Tranq(text)), ratio)
-    } else if creature.kind == CreatureKind::Alpha
-        || (matches!(creature.kind, CreatureKind::Hostile | CreatureKind::Passive) && !creature.tameable)
-    {
-        (Some(Row2Kind::Untameable), None)
-    } else {
-        (None, None)
-    };
-
-    let (title_w, _) = list.measure_text(&title, FontKind::Small, text_scale);
-    let sex_slot_w = if sex_lbl.is_some() { 20.0 * scale } else { 0.0 };
-    let (chip_w, _) = list.measure_text(chip, FontKind::Small, 0.70 * scale);
-    let (dist_w, _) = list.measure_text(dist_text, FontKind::Small, 0.70 * scale);
-    let row1_w = title_w + sex_slot_w + chip_w + dist_w + 26.0 * scale;
-
-    let row2_str = match &row2 {
-        Some(Row2Kind::Tranq(s)) | Some(Row2Kind::Unconscious(s)) => Some(s.as_str()),
-        Some(Row2Kind::Untameable) => Some("Untameable"),
-        None => None,
-    };
-    let row2_w = row2_str.map_or(0.0, |s| list.measure_text(s, FontKind::Small, sub_scale).0 + 8.0 * scale);
-
-    let pad_x = 10.0 * scale;
-    let card_w = (row1_w.max(row2_w) + pad_x * 2.0).clamp(138.0 * scale, (list.clip_x * 0.42).max(160.0));
-    let has_bar = torpor_ratio.is_some();
-    let card_h = if row2.is_some() {
-        (if has_bar { 44.0 } else { 40.0 }) * scale
-    } else {
-        24.0 * scale
-    };
-
-    let (cx, cy) = layout_taming_card(bracket, card_w, card_h, list.clip_x, list.clip_y);
-
-    // Compact dark translucent ARK glass panel + crisp rim + 2 px status-colored left accent bar.
-    list.fill_rect(cx, cy, card_w, card_h, Color::hex(0x031822, 0.84 * fade));
-    list.stroke_rect(cx, cy, card_w, card_h, 1.0, palette::ARK_RIM.with_alpha(0.62 * fade));
-    list.fill_rect(cx, cy, 2.5 * scale, card_h, accent.with_alpha(0.96 * fade));
-
-    // Row 1: Title + optional crisp M/F badge + status chip + distance.
-    let row1_y = cy + 12.0 * scale;
-    let mut cur_x = cx + pad_x;
-    list.draw_styled_text(
-        cur_x,
-        row1_y,
-        &title,
-        TextStyle::UiSemiBold,
-        FontKind::Small,
-        text_scale,
-        palette::ARK_UI_TEXT.with_alpha(0.98 * fade),
-        TextAlign::Left,
-        true,
-    );
-    cur_x += title_w + 6.0 * scale;
-
-    if let Some(sex_txt) = sex_lbl {
-        let sex_col = creature.sex.badge_color(0.98 * fade);
-        let bw = 15.0 * scale;
-        let bh = 14.0 * scale;
-        list.fill_rect(cur_x, row1_y - bh * 0.5, bw, bh, sex_col.with_alpha(0.18 * fade));
-        list.stroke_rect(cur_x, row1_y - bh * 0.5, bw, bh, 1.0, sex_col.with_alpha(0.75 * fade));
-        list.draw_styled_text(
-            cur_x + bw * 0.5,
-            row1_y,
-            sex_txt,
-            TextStyle::UiSemiBold,
-            FontKind::Small,
-            0.72 * scale,
-            sex_col,
-            TextAlign::Center,
-            true,
-        );
-        cur_x += bw + 6.0 * scale;
-    }
-
-    list.draw_styled_text(
-        cur_x,
-        row1_y,
-        chip,
-        TextStyle::UiSemiBold,
-        FontKind::Small,
-        0.70 * scale,
-        accent.with_alpha(0.96 * fade),
-        TextAlign::Left,
-        true,
-    );
-    cur_x += chip_w + 7.0 * scale;
-
-    list.draw_styled_text(
-        cur_x,
-        row1_y,
-        dist_text,
-        TextStyle::HudShadowed,
-        FontKind::Small,
-        0.70 * scale,
-        palette::TEXT_MUTED.with_alpha(0.90 * fade),
-        TextAlign::Left,
-        true,
-    );
-
-    // Row 2: Live tranq shot counts / Unconscious torpor / Untameable.
-    if let Some(r2) = row2 {
-        let row2_y = cy + 29.0 * scale;
-        let (txt, col) = match &r2 {
-            Row2Kind::Tranq(s) => (s.as_str(), Color::hex(0xFFE0A3, 0.96 * fade)),
-            Row2Kind::Unconscious(s) => (s.as_str(), Color::hex(0xD8A8FF, 0.96 * fade)),
-            Row2Kind::Untameable => ("Untameable", palette::TEXT_MUTED.with_alpha(0.86 * fade)),
-        };
-        list.draw_styled_text(
-            cx + pad_x,
-            row2_y,
-            txt,
-            TextStyle::StatValue,
-            FontKind::Small,
-            sub_scale,
-            col,
-            TextAlign::Left,
-            true,
-        );
-    }
-
-    // Subtle thin purple torpor progress bar along the bottom edge once torpor is active.
-    if let Some(ratio) = torpor_ratio {
-        let bar_h = 3.0 * scale;
-        let bar_x = cx + 2.5 * scale;
-        let bar_w = (card_w - 2.5 * scale).max(1.0);
-        let bar_y = cy + card_h - bar_h;
-        list.fill_rect(bar_x, bar_y, bar_w, bar_h, Color::hex(0x1E1033, 0.78 * fade));
-        let fill_w = (bar_w * ratio).clamp(0.0, bar_w);
-        if fill_w > 0.5 {
-            list.fill_rect(bar_x, bar_y, fill_w, bar_h, Color::hex(0xB56BFF, 0.92 * fade));
-        }
-    }
+    let card = creature_card(creature, dist_text, accent, hotbar);
+    let (w, h) = tame_card::size(list, &card, scale);
+    let (x, y) = layout_taming_card(bracket, w, h, list.clip_x, list.clip_y);
+    tame_card::draw(list, &card, x, y, w, h, fade, scale);
 }
 
 /// Pure platform-independent ping renderer emitting `DrawCmd` primitives into `DrawList`
@@ -1511,6 +1363,7 @@ pub fn draw_render_pings_to_list(
     vp: &[[f32; 4]; 4],
     player_pos: Option<[f32; 3]>,
     cfg: &PingSettings,
+    hotbar: &[HotbarWeapon],
 ) -> Vec<(Ping, f32, f32, String)> {
     let mut drawn = Vec::new();
     let scale = cfg.scale.clamp(0.6, 2.0);
@@ -1558,7 +1411,7 @@ pub fn draw_render_pings_to_list(
                     let bob = (age * 3.8).sin().abs() * 2.5 * scale;
                     let top_y = bracket.cy - bracket.half_h;
                     list.draw_ping_arrow(bracket.cx, top_y - 3.0 - bob, 0.78 * scale, fill, outline);
-                    draw_creature_taming_card(list, bracket, creature, &dist_text, fill, fade, scale);
+                    draw_creature_taming_card(list, bracket, creature, &dist_text, fill, fade, scale, hotbar);
                     if !p.by.is_empty() {
                         list.draw_styled_text(
                             bracket.cx,
@@ -1657,7 +1510,7 @@ pub fn draw_pings_to_list(
             bounds: CreatureBounds::default(),
         })
         .collect();
-    draw_render_pings_to_list(list, &wrapped, vp, player_pos, cfg)
+    draw_render_pings_to_list(list, &wrapped, vp, player_pos, cfg, &[])
 }
 
 unsafe fn read_actor_bounds(actor: *const c_void) -> CreatureBounds {
@@ -1715,6 +1568,63 @@ unsafe fn apply_custom_depth_outline(f: &TraceFns, mesh: *mut c_void, enable: bo
 /// updates EVERY active creature ping straight from the matching live replicated
 /// `APrimalDinoCharacter` in `UWorld` (zero work when no creature ping or outline is active,
 /// zero cached raw actor pointers across frames).
+/// What decides a bola, net or trap hold on `actor` (see `ark_ui::tame_card::captures`).
+fn read_capture_facts(actor: *mut c_void, is_boss: bool) -> CaptureFacts {
+    use crate::wheel::game::obj;
+    let Some(a) = obj(actor as usize) else { return CaptureFacts::default() };
+    let bit = |off: usize, mask: u32| a.read_at::<u8>(off).is_some_and(|b| u32::from(b) & mask != 0);
+    let finite = |v: Option<f32>| v.filter(|v| v.is_finite()).unwrap_or(0.0);
+    let movement = a.read_at::<usize>(ACharacter_CharacterMovement).and_then(obj);
+    CaptureFacts {
+        drag_weight: finite(a.read_at(APrimalCharacter_DragWeight)),
+        movement_mass: finite(movement.and_then(|m| m.read_at(UCharacterMovementComponent_Mass))),
+        is_boss,
+        prevents_all_buffs: bit(APrimalCharacter_bPreventAllBuffs, APrimalCharacter_bPreventAllBuffs_MASK),
+        ignores_traps: bit(APrimalCharacter_bIgnoreAllImmobilizationTraps, APrimalCharacter_bIgnoreAllImmobilizationTraps_MASK)
+            || bit(APrimalCharacter_bPreventImmobilization, APrimalCharacter_bPreventImmobilization_MASK),
+    }
+}
+
+/// `EPrimalItemStat::WeaponDamagePercent`, the stat `AShooterWeapon::GetWeaponDamageMultiplier`
+/// asks `UPrimalItem::GetItemStatModifier` for.
+const ITEM_STAT_WEAPON_DAMAGE: i32 = 3;
+/// Hotbar slots (`UPrimalInventoryComponent::ItemSlots`, keys 1..0).
+const HOTBAR_SLOTS: i32 = 10;
+type ItemStatModifierFn = unsafe extern "system" fn(*mut c_void, i32) -> f32;
+
+/// The bows, crossbows and longnecks on the local player's hotbar, with their damage multiplier
+/// and quality (game thread).
+unsafe fn hotbar_tranq_weapons(f: &TraceFns, pc: *mut c_void) -> Vec<HotbarWeapon> {
+    use crate::wheel::game::{class_of, obj, player_character, read_tarray};
+    let Some(inv) = player_character(pc).and_then(|ch| ch.read_at::<usize>(AShooterCharacter_MyInventoryComponent)).and_then(obj) else {
+        return Vec::new();
+    };
+    let Some((data, num)) = read_tarray(inv, UPrimalInventoryComponent_ItemSlots, HOTBAR_SLOTS) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for i in 0..num as usize {
+        let Some(item) = obj(data + i * 8).and_then(|p| p.read_at::<usize>(0)).and_then(obj) else {
+            continue;
+        };
+        let Some(class) = obj(class_of(item)) else { continue };
+        let Some(fname) = GamePtr::<u8>::new(class.addr() + UObjectBase_Name) else { continue };
+        let name = unsafe { read_fname(f, fname.as_ptr()) };
+        let Some(weapon) = TranqWeapon::from_item_class(&name) else { continue };
+        let Some(stat) = item
+            .vcall::<usize>(crate::game::slot::UPrimalItem_GetItemStatModifier * 8)
+            .and_then(GameFn::<ItemStatModifierFn>::from_addr)
+            .map(GameFn::as_fn)
+        else {
+            continue;
+        };
+        let damage_mult = unsafe { stat(item.as_mut_ptr().cast(), ITEM_STAT_WEAPON_DAMAGE) };
+        let quality = item.read_at::<u8>(UPrimalItem_ItemQualityIndex).unwrap_or(0);
+        out.push(HotbarWeapon { weapon, damage_mult, quality });
+    }
+    out
+}
+
 unsafe fn sync_live_creatures(pc: *mut c_void) {
     let (has_creatures, prev_outlined) = {
         let Ok(st) = STATE.try_lock() else {
@@ -1800,6 +1710,9 @@ unsafe fn sync_live_creatures(pc: *mut c_void) {
         force_disable_taming: bool,
         prevent_sleeping_tame: bool,
         level: u32,
+        cur_health: f32,
+        max_health: f32,
+        capture: CaptureFacts,
     }
 
     let mut dinos = Vec::with_capacity(arr.num as usize);
@@ -1841,6 +1754,9 @@ unsafe fn sync_live_creatures(pc: *mut c_void) {
         };
         let bounds = unsafe { read_actor_bounds(actor) };
         let mesh: *mut c_void = unsafe { read(actor, ACharacter_Mesh) };
+        let cur_health: f32 = unsafe { read(actor, APrimalCharacter_ReplicatedCurrentHealth) };
+        let max_health: f32 = unsafe { read(actor, APrimalCharacter_ReplicatedMaxHealth) };
+        let capture = read_capture_facts(actor, is_boss);
         dinos.push(LiveDino {
             id1,
             id2,
@@ -1859,6 +1775,9 @@ unsafe fn sync_live_creatures(pc: *mut c_void) {
             force_disable_taming,
             prevent_sleeping_tame,
             level,
+            cur_health,
+            max_health,
+            capture,
         });
     }
     unsafe { free_fn(arr.data.cast()) };
@@ -1908,6 +1827,11 @@ unsafe fn sync_live_creatures(pc: *mut c_void) {
                     tag.max_torpor = d.max_torpor;
                 }
                 tag.sex = d.sex;
+                if d.cur_health.is_finite() && d.max_health.is_finite() && d.max_health > 0.0 {
+                    tag.cur_health = d.cur_health.max(0.0);
+                    tag.max_health = d.max_health;
+                }
+                tag.capture = Some(d.capture);
                 update_label_level(&mut tag.label, d.level);
                 let torpor_ratio = if d.cur_torpor.is_finite() && d.max_torpor.is_finite() && d.max_torpor > 1.0 {
                     (d.cur_torpor / d.max_torpor).clamp(0.0, 1.0)
@@ -1993,8 +1917,12 @@ pub unsafe fn draw_on_hud(ctx: &CanvasCtx) {
         return;
     };
     let me = player_location(pc);
+    let hotbar = match FNS.get() {
+        Some(f) if pings.iter().any(|p| p.creature.is_some()) => unsafe { hotbar_tranq_weapons(f, pc) },
+        _ => Vec::new(),
+    };
     let mut list = DrawList::new(ctx.clip_x, ctx.clip_y);
-    let drawn = draw_render_pings_to_list(&mut list, &pings, &vp, me, &cfg);
+    let drawn = draw_render_pings_to_list(&mut list, &pings, &vp, me, &cfg, &hotbar);
     ctx.submit_draw_list(&list);
 
     if !drawn.is_empty() {
