@@ -197,9 +197,9 @@ async function cargoLane(root: string, workspaces: CargoWorkspace[], pool: Pool,
     onDone(build);
     if (code !== 0) continue;
     for (const b of testBinaries(root, out)) {
-      // The WinHTTP benchmark compares sequential timings. Other tests and
-      // concurrent Cargo builds can starve just one half of the measurement.
-      const benchmark = process.platform === "win32" && b.name.endsWith(" ark_payload");
+      // The WinHTTP benchmark compares sequential timings, and full_parity_20_clients budgets
+      // tick latency. Other tests and concurrent Cargo builds starve them, so each runs alone.
+      const benchmark = (process.platform === "win32" && b.name.endsWith(" ark_payload")) || b.name.endsWith(" full_parity_20_clients");
       const suite: Suite = {
         name: `rust ${b.name}`,
         cmd: [b.exe, "--test-threads", benchmark ? "1" : testThreads, "-Z", "unstable-options", "--report-time"],
