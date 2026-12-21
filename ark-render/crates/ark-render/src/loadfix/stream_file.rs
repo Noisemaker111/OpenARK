@@ -14,6 +14,7 @@
 mod handle;
 mod materialize;
 mod prefetch;
+mod ready;
 mod transport;
 
 #[cfg(test)]
@@ -40,7 +41,7 @@ pub(crate) use transport::WinHttpRangeTransport;
 // ---------------------------------------------------------------------------
 
 static STREAM_ACTIVE: AtomicBool = AtomicBool::new(false);
-static STREAM_CLIENT: OnceLock<Arc<OriginClient>> = OnceLock::new();
+static STREAM_CLIENT: ready::ReadyCell<Arc<OriginClient>> = ready::ReadyCell::new();
 static LAST_MILESTONE_MAP: OnceLock<Mutex<String>> = OnceLock::new();
 static LOGGED_MENU: AtomicBool = AtomicBool::new(false);
 static LOGGED_SPAWN: AtomicBool = AtomicBool::new(false);
@@ -70,6 +71,10 @@ fn resolve_stream_url_from(cmd_switch: Option<String>, env_val: Option<String>) 
 
 /// Connects to the opt-in `ark-stream` origin server using resolved settings from
 /// `crate::stream_config` (`ark-stream.json` / env / CLI). Returns immediately when disabled.
+///
+/// At launch the connect runs here (before `WinMain`, no thread may be waited on). On a hot-swap
+/// it runs on a background thread ([`ready`]): the VFS hooks this generation installs right
+/// after are live at once and wait for the client only when a call needs the stream.
 pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStreamSettings) {
     if !opt_enabled() {
         return;
@@ -78,7 +83,26 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
         STREAM_ACTIVE.store(true, Ordering::Release);
         return;
     }
+    let settings = settings.clone();
+    let background = crate::host::is_hotswap();
+    let t0 = std::time::Instant::now();
+    STREAM_CLIENT.start(&STREAM_ACTIVE, background, move || {
+        let client = connect_client(&settings);
+        if background {
+            crate::log(&format!(
+                "ark-stream: background connect {} in {:.0} ms (game thread never waited on it)",
+                if client.is_some() { "ready" } else { "failed" },
+                ready::ms_since(t0)
+            ));
+        }
+        client
+    });
+}
 
+/// How long a VFS call waits for a hot-swap's background connect (it takes ~1.5 s on Tiny).
+const CONNECT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn connect_client(settings: &crate::stream_config::ResolvedStreamSettings) -> Option<Arc<OriginClient>> {
     let server_url = settings.origin_url.clone();
     let cache_dir = settings.cache_dir.clone();
     let max_ram_mb = settings.max_ram_mb;
@@ -95,7 +119,7 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
         Err(msg) => {
             crate::log(&format!("ark-stream: {msg}"));
             crate::diag::event("stream_failed", &msg, "\"origin\":\"steam\"");
-            return;
+            return None;
         }
     };
 
@@ -117,8 +141,6 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
             remount_cached_workshop_mods(&client, &exe_dir);
             let m = client.metrics();
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
-            let _ = STREAM_CLIENT.set(client);
-            STREAM_ACTIVE.store(true, Ordering::Release);
             crate::log(&format!(
                 "ark-stream: connected to {server_url} in {ms:.1} ms ({} virtual files, catalog {:.1} KiB wire, L1={} MiB RAM, keep downloads [restored={} blks, recover={}] @ {})",
                 m.catalog_files,
@@ -136,11 +158,13 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
                     m.catalog_files, m.catalog_wire_bytes, ms, max_ram_mb, m.l2_restored_blocks, m.l2_corrupt_recoveries
                 ),
             );
+            Some(client)
         }
         Err(e) => {
             crate::log(&format!(
                 "ark-stream: failed to connect to {server_url}: {e} (falling back to local disk)"
             ));
+            None
         }
     }
 }
@@ -172,6 +196,7 @@ fn steam_source(
     Ok(Some(Arc::new(src)))
 }
 
+/// The client if it is connected. Never blocks: for telemetry, prefetch hints and UI.
 #[inline]
 fn client() -> Option<&'static Arc<OriginClient>> {
     if !is_active() {
@@ -180,45 +205,56 @@ fn client() -> Option<&'static Arc<OriginClient>> {
     STREAM_CLIENT.get()
 }
 
+/// The client, waiting for a hot-swap's background connect if it is still running. For calls
+/// whose answer must be right (VFS hooks, materialize, Workshop mounts): during a swap stock
+/// code reading Tiny's missing files crashed UE4 ("Bad name index", Dec 13 2026).
+#[inline]
+fn client_wait() -> Option<&'static Arc<OriginClient>> {
+    if !is_active() {
+        return None;
+    }
+    STREAM_CLIENT.get().or_else(|| STREAM_CLIENT.wait(CONNECT_WAIT))
+}
+
 pub(crate) fn file_exists(norm_path: &str) -> bool {
-    client().is_some_and(|c| c.file_exists(norm_path))
+    client_wait().is_some_and(|c| c.file_exists(norm_path))
 }
 
 pub(crate) fn dir_exists(norm_path: &str) -> bool {
-    client().is_some_and(|c| c.dir_exists(norm_path))
+    client_wait().is_some_and(|c| c.dir_exists(norm_path))
 }
 
 pub(crate) fn file_size(norm_path: &str) -> Option<i64> {
-    let c = client()?;
+    let c = client_wait()?;
     let sz = c.file_size(norm_path);
     (sz >= 0).then_some(sz)
 }
 
 pub(crate) fn get_timestamp(norm_path: &str) -> Option<i64> {
-    client()?.get_timestamp(norm_path)
+    client_wait()?.get_timestamp(norm_path)
 }
 
 pub(crate) fn list_dir(norm_dir: &str) -> Option<Vec<DirChild>> {
-    client()?.list_dir_merged(norm_dir)
+    client_wait()?.list_dir_merged(norm_dir)
 }
 
 /// Mounts a streamed Workshop mod overlay into the active Tiny [`OriginClient`].
 pub(crate) fn mount_workshop_mod(m: Arc<ark_stream::workshop_origin::WorkshopMod>) -> bool {
-    let Some(c) = client() else { return false };
+    let Some(c) = client_wait() else { return false };
     c.mount_workshop_mod(m);
     true
 }
 
 #[allow(dead_code)]
 pub(crate) fn unmount_workshop_mod(mod_id: u64) {
-    if let Some(c) = client() {
+    if let Some(c) = client_wait() {
         c.unmount_workshop_mod(mod_id);
     }
 }
 
 #[allow(dead_code)]
 pub(crate) fn workshop_mod_mounted(mod_id: u64) -> bool {
-    client().is_some_and(|c| c.workshop_mod_mounted(mod_id))
+    client_wait().is_some_and(|c| c.workshop_mod_mounted(mod_id))
 }
 
 #[allow(dead_code)]
@@ -274,7 +310,7 @@ pub(crate) fn prefetch_mod_ids(mod_ids: &[u64]) {
 }
 
 pub(crate) fn open_read(norm_path: &str) -> *mut c_void {
-    let Some(c) = client() else {
+    let Some(c) = client_wait() else {
         return std::ptr::null_mut();
     };
     match c.open_read(norm_path) {
@@ -344,6 +380,17 @@ pub(super) fn on_deactivate() {
         }
     }
     EVICTION_GEN.store(0, Ordering::Relaxed);
+    // A swap that lands while the previous swap's background connect still runs: that client
+    // must exist and freeze its L2 before the next generation opens L2 (one writer).
+    if STREAM_CLIENT.is_pending() {
+        let t0 = std::time::Instant::now();
+        let ok = STREAM_CLIENT.wait(CONNECT_WAIT).is_some();
+        crate::log(&format!(
+            "ark-stream: swap during this generation's background connect; waited {:.0} ms for it ({})",
+            ready::ms_since(t0),
+            if ok { "connected" } else if STREAM_CLIENT.is_pending() { "STILL CONNECTING: two L2 writers possible" } else { "failed" },
+        ));
+    }
     // STREAM_ACTIVE stays set: this generation's VFS hooks may still run until the loader
     // retargets them, and they must keep answering from the stream, not the bare Tiny disk.
     if let Some(c) = STREAM_CLIENT.get() {
