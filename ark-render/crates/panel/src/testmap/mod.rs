@@ -9,11 +9,12 @@ mod registry;
 
 pub use provision::cmd_staging;
 pub use registry::{
-    TestMapEntry, find, is_unit_running_state, load_registry, user_unit_state, valid_name,
+    TestMapEntry, find, is_unit_running_state, load_registry, user_systemd_cmd, user_unit_state,
+    valid_name,
 };
 
 use crate::config::Config;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 pub fn cmd(c: &Config, args: &[&str]) -> Result<(), String> {
     match args {
@@ -41,8 +42,8 @@ fn hold(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
     let scope = format!("ark-hold-{name}.scope");
     if !opts.contains(&"--in-scope") {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let status = Command::new("systemd-run")
-            .args(["--user", "--scope", "--quiet", "--collect", &format!("--unit={scope}")])
+        let status = user_systemd_cmd("systemd-run")
+            .args(["--scope", "--quiet", "--collect", &format!("--unit={scope}")])
             .arg(exe)
             .args(["testmap", "hold", name, "--in-scope"])
             .args(opts)
@@ -109,8 +110,8 @@ fn list(c: &Config) -> Result<(), String> {
     }
 
     // Also surface any unmanaged legacy `ark-*` user units so no thread blindly collides with them.
-    if let Ok(out) = Command::new("systemctl")
-        .args(["--user", "list-units", "--all", "ark-*", "--no-legend", "--plain"])
+    if let Ok(out) = user_systemd_cmd("systemctl")
+        .args(["list-units", "--all", "ark-*", "--no-legend", "--plain"])
         .stdin(Stdio::null())
         .output()
     {

@@ -71,10 +71,7 @@ pub fn resolve_target(c: &Config, name: &str) -> Result<Target, String> {
 }
 
 pub(crate) fn systemctl_output(user_unit: bool, args: &[&str]) -> String {
-    let mut cmd = Command::new("systemctl");
-    if user_unit {
-        cmd.arg("--user");
-    }
+    let mut cmd = if user_unit { testmap::user_systemd_cmd("systemctl") } else { Command::new("systemctl") };
     cmd.args(args).stdin(Stdio::null());
     cmd.output()
         .ok()
