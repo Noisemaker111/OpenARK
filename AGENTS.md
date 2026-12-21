@@ -18,6 +18,7 @@ Jon plays on his own Tiny ARK and his own cluster; try in-game changes there by 
 - Client payload (`ark-render/crates/ark-render`, `helpers/`, Tiny and full-install mods): `bun tools/openark.ts dev` builds on this PC, signs, and swaps the payload into Jon's running Tiny between frames (~2 min). A clean tree that goes live writes the hot-reload record `openark land` takes. `--full` also stages Jon's Steam install, only when he asks.
 - C++ server mods (`arkfix`, `livemods`): `openark dev --server <map>` builds them, gates them on a staging copy of that map's save, then hot-swaps them on the running map with players on. Run `openark server players` first: if anyone besides Jon is on that map, stop and ask Jon.
 - Both at once: `openark dev --server <map>`. Its table says `live`, `pending`, `restart-needed` or `failed` per target.
+- One agent at a time per game: `openark dev` refuses to replace another checkout's dev build staged in the last 30 min and names whose it is. Land both on `main` and stage that, wait, or pass `--take` and say in your report that you replaced it.
 - Hot reload cannot carry the `d3d11.dll` loader, the `OpenARK.exe` installer or startup-only hooks (`openark dev` says `restart-needed`). Only those take a fresh process: ask Jon to restart his game, or the accept rig (`accept run`, a second ARK beside his) proves them. `openark land` runs the rig only for those files, and `app-release` runs it once before shipping to players, because players cold boot.
 
 ## Rust server parity loop

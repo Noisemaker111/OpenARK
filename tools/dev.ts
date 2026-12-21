@@ -32,6 +32,8 @@
 // payload mode differs from boot (ark-stream.json), loader sources changed, or the running
 // loader predates the watcher. --loader copies the built d3d11.dll into Tiny (ARK closed only).
 // --full also stages into the full Steam install (Jon's playable copy: explicit opt-in).
+// One agent at a time per game: staging writes ark-payload/dev-owner.json, and a run from another checkout
+// within DEV_OWNER_HOLD_MIN refuses (names whose build it is) unless --take.
 // Never launches or closes ShooterGame.exe.
 // This is how an agent tries a client change in the real game: a clean tree that goes live (no hook failures,
 // no crash or rollback while settling) writes a record to the primary checkout's target/hot-reload-proofs.jsonl,
@@ -99,6 +101,41 @@ export function parseSwapLog(text: string, version: number, sha12: string): Swap
     }
   }
   return p;
+}
+
+/** Who staged the dev build a game folder runs (`ark-payload/dev-owner.json`), so two agents never overwrite each other. */
+export interface DevOwner {
+  checkout: string;
+  branch: string;
+  note: string;
+  at: string;
+}
+
+/** Another checkout's dev build staged this recently is someone else's test in progress. */
+export const DEV_OWNER_HOLD_MIN = 30;
+
+/**
+ * Why staging into a folder would overwrite another agent's live test, or null. Jon, Dec 20: hot reload
+ * into his game is the way to test, so two agents doing it at once must see each other (one replaced the
+ * other's phone build 10 s after it went live, and neither knew).
+ */
+export function devOwnerConflict(owner: DevOwner | null, checkout: string, nowMs: number, take: boolean): string | null {
+  if (!owner || take || resolve(owner.checkout).toLowerCase() === resolve(checkout).toLowerCase()) return null;
+  const ageMin = (nowMs - Date.parse(owner.at)) / 60_000;
+  if (!(ageMin >= 0 && ageMin < DEV_OWNER_HOLD_MIN)) return null;
+  return (
+    `this game runs another agent's dev build: ${owner.note} from ${owner.checkout} (${owner.branch}), staged ${Math.round(ageMin)} min ago. ` +
+    `Staging now would silently drop their change from the game. Wait (it frees after ${DEV_OWNER_HOLD_MIN} min), land both on main and stage that, ` +
+    "or pass --take and say in your report that you replaced it."
+  );
+}
+
+function readDevOwner(win64: string): DevOwner | null {
+  try {
+    return JSON.parse(readFileSync(join(win64, "ark-payload", "dev-owner.json"), "utf8")) as DevOwner;
+  } catch {
+    return null;
+  }
 }
 
 /** Lines after a swap where a payload module says a hook or engine symbol did not attach (as tools/accept/scenarios.ts hookFailures). */
@@ -439,6 +476,10 @@ async function clientLeg(f: Flags): Promise<Row[]> {
     const tinyOk = existsSync(join(win64, "ShooterGame.exe"));
     if (!tinyOk && !has("--full")) throw new Error(`no Tiny ShooterGame.exe in ${win64} (pass --tiny <dir>)`);
     const targets = [...(tinyOk ? [{ name: "tiny", dir: win64 }] : []), ...(has("--full") ? [{ name: "full", dir: fullWin64() }] : [])];
+    for (const t of targets) {
+      const why = devOwnerConflict(readDevOwner(t.dir), root, Date.now(), has("--take"));
+      if (why) throw new Error(`${t.name}: ${why}`);
+    }
     const rigSlots = new Map<string, RigSlotName>();
     for (const t of targets) {
       const slot = assertRigStageAllowed(t.dir, has("--loader"), { builtLoader: "later" });
@@ -549,6 +590,8 @@ async function clientLeg(f: Flags): Promise<Row[]> {
       } else if (rigSlot) {
         loaderSha12 = sha256(join(t, "d3d11.dll")).slice(0, 12); // checked equal to this build's loader above
       }
+      const owner: DevOwner = { checkout: root, branch: sh(["git", "branch", "--show-current"]).out || "(detached)", note: f.note, at: new Date().toISOString() };
+      writeAtomic(join(pdir, "dev-owner.json"), `${JSON.stringify(owner)}\n`);
       writeAtomic(join(pdir, TRIGGER), `${plan.code}\n`);
       if (!plan.live.includes(t)) clearStaleProbe(pdir, plan.code);
       if (rigSlot && loaderSha12) {
@@ -645,7 +688,7 @@ async function main() {
   const has = (f: string) => args.includes(f);
   const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
   if (has("-h") || has("--help")) {
-    console.log("usage: openark dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]\n" +
+    console.log("usage: openark dev [--dry-run] [--no-build] [--full] [--loader] [--take] [--tiny <dir>] [--timeout <s>] [--settle <s>]\n" +
       "                   [--server [<m1,m2>|all]] [--stage-map <Map>] [--no-client]");
     return;
   }

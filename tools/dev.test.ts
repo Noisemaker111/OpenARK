@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clearStaleProbe, parseSwapLog, postSwapHookFailures, recordInReceipt } from "./dev";
+import { clearStaleProbe, devOwnerConflict, parseSwapLog, postSwapHookFailures, recordInReceipt } from "./dev";
 
 test("a payload dev overwrites at a shipped version code stays true in the Tiny receipt", () => {
   const root = mkdtempSync(join(tmpdir(), "dev-receipt-"));
@@ -47,4 +47,15 @@ test("rerunning dev on the bytes already swapped in counts as live, another vers
 test("a hook that fails to attach after the swap fails the dev run (what the rig's hooks scenario caught)", () => {
   expect(postSwapHookFailures("[+1ms] map: hooked ToggleMap\n[+2ms] chat: hook failed: prologue mismatch at 0x1234\n")).toHaveLength(1);
   expect(postSwapHookFailures("[+1ms] map: hooked ToggleMap\n[+2ms] livemods: listening\n")).toEqual([]);
+});
+
+test("a dev run never silently replaces another checkout's recent build in the same game", () => {
+  const now = Date.parse("2026-12-21T03:00:00Z");
+  const theirs = { checkout: "C:/Users/you/Projects/OpenARK", branch: "main", note: "dev b07fe441+dirty", at: "2026-12-21T02:50:00Z" };
+  const why = devOwnerConflict(theirs, "C:/Users/you/Projects/OpenARK-tame-summon", now, false);
+  expect(why).toContain("dev b07fe441+dirty from C:/Users/you/Projects/OpenARK (main), staged 10 min ago");
+  expect(devOwnerConflict(theirs, "C:/Users/you/Projects/OpenARK-tame-summon", now, true)).toBeNull();
+  expect(devOwnerConflict(theirs, "c:/users/you/projects/openark", now, false)).toBeNull();
+  expect(devOwnerConflict({ ...theirs, at: "2026-12-21T02:00:00Z" }, "C:/x", now, false)).toBeNull();
+  expect(devOwnerConflict(null, "C:/x", now, false)).toBeNull();
 });
