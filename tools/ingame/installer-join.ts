@@ -108,17 +108,30 @@ if [ -f "$LOG" ]; then tail -60 "$LOG" > "$OUT/bonus-shooterlog.txt"; fi
 if [ "$found" = 1 ]; then echo "BONUS_MENU reached: the patched client reached the main menu (diag bench_at_menu, ~\${waited}s)"; else echo "BONUS_MENU not-reached after ~\${waited}s"; tail -5 "$OUT/bonus-diag.txt" 2>/dev/null || true; fi`;
 }
 
-/** The installer's Windows-only tests under Wine on the host (Xvfb: one test creates a window). */
+/** The installer's Windows-only tests under Wine on the host. Xvfb gives one test a display to create its
+ *  window on, and an explorer.exe in the test prefix's wineserver session backs the detach-fallback test
+ *  (it parents through explorer.exe, which always exists on a real Windows desktop but a fresh Wine
+ *  session may not have started yet — that flaked once, 2026-12-21). */
 export function installerTestsScript(log: string): string {
   const env = cargoEnv({ triple: "x86_64-pc-windows-msvc", framePointers: false }, "fast", INSTALLER_WS);
   return `set -u
 cd ${shQuote(INSTALLER_WS)}
 export CARGO_TARGET_DIR=${shQuote(`${INSTALLER_WS}/target`)}
 ${buildWineTestRunnerSnippet()}
-if command -v xvfb-run >/dev/null 2>&1; then XVFB="xvfb-run -a env"; else XVFB="env"; fi
-$XVFB ${env} nice -n 5 cargo test --profile fast --target x86_64-pc-windows-msvc --manifest-path installer/Cargo.toml -p ark-patcher --no-fail-fast > ${shQuote(log)} 2>&1
+XVFB_PID=""
+if command -v Xvfb >/dev/null 2>&1; then
+  DISP=$(python3 -c 'import os; print(next(n for n in range(90, 200) if not os.path.exists(f"/tmp/.X11-unix/X{n}")))')
+  Xvfb :$DISP -screen 0 1280x1024x24 >/dev/null 2>&1 &
+  XVFB_PID=$!
+  export DISPLAY=:$DISP
+  sleep 2
+  WINEPREFIX=$WINE_TEST_PREFIX WINEDEBUG=-all WINEDLLOVERRIDES=mscoree,mshtml= $WINE_BIN explorer.exe >/dev/null 2>&1 &
+  sleep 3
+fi
+${env} nice -n 5 cargo test --profile fast --target x86_64-pc-windows-msvc --manifest-path installer/Cargo.toml -p ark-patcher --no-fail-fast > ${shQuote(log)} 2>&1
 echo "TESTS_EXIT=$?"
-grep -E "^test result" ${shQuote(log)} || true`;
+grep -E "^test result" ${shQuote(log)} || true
+if [ -n "$XVFB_PID" ]; then kill $XVFB_PID 2>/dev/null || true; fi`;
 }
 
 /** Sums cargo's `test result:` lines. */

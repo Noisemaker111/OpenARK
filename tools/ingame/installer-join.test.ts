@@ -48,7 +48,8 @@ describe("installer-join evidence", () => {
     expect(bonusMenuScript("/srv/ark/ingame-installer-join/t")).toContain("wait-menu");
     expect(bonusMenuScript("/srv/ark/ingame-installer-join/t")).toContain("${waited}s");
     expect(installerTestsScript("/tmp/x.log")).toContain("cargo test");
-    expect(installerTestsScript("/tmp/x.log")).toContain("xvfb-run");
+    expect(installerTestsScript("/tmp/x.log")).toContain("Xvfb");
+    expect(installerTestsScript("/tmp/x.log")).toContain("explorer.exe");
   });
 
   test("cargo test result lines sum", () => {
