@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { assembleScript, bonusMenuScript, evaluateJoin, installerTestsScript, parseTestResults, wineRunScript } from "./installer-join.ts";
 import { installerSyncOperands } from "./installer-ws.ts";
+import { offeredAtLeast, tagVersion, updateCheckScript } from "./update-button.ts";
 
 describe("installer-join evidence", () => {
   const patch = { "d3d11.dll": 346112, "ark-payload/payload-v999000000.dll": 8518656 };
@@ -72,5 +73,22 @@ describe("installer workspace sync", () => {
     expect(ops).toContain("ark-render/crates/ark-loader/src/local_swap.rs");
     expect(ops).toContain("ark-render/crates/ark-loader/signing-pubkey.txt");
     expect(ops).toContain("ark-render/crates/ark-loader-abi/src/lib.rs");
+  });
+});
+
+describe("update-button", () => {
+  test("tags compare by version, prefixes aside", () => {
+    expect(tagVersion("payload-v0.1.19")).toBe("v0.1.19");
+    expect(offeredAtLeast("v0.1.19", "v0.1.19")).toBe(true);
+    expect(offeredAtLeast("payload-v0.2.0", "v0.1.19")).toBe(true);
+    expect(offeredAtLeast("v0.1.18", "v0.1.19")).toBe(false);
+    expect(offeredAtLeast("nightly", "v0.1.19")).toBe(false);
+  });
+
+  test("the Wine run checks updates against a scratch LOCALAPPDATA", () => {
+    const s = updateCheckScript("/srv/ark/ingame-installer-join/t-update");
+    expect(s).toContain("update check --json");
+    expect(s).toContain("LOCALAPPDATA=");
+    expect(s).toContain("ark-patcher.exe");
   });
 });

@@ -17,6 +17,7 @@
 //                                                       modharness on an isolated testmap, then `openark sim run <scenario>`
 //   openark ingame installer-join                       a probe step: this tree's OpenARK.exe on a plain Steam ARK in Wine
 //                                                       installs the patch on the full game (never Tiny), installer tests under Wine
+//   openark ingame update-button                        a probe step: an ark-patcher stamped v0.1.0 offers the newest release
 import { spawn } from "node:child_process";
 import { cpSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -319,6 +320,8 @@ async function main_(args: string[]): Promise<number> {
       return (await import("./server-step.ts")).serverStep(rest);
     case "installer-join":
       return (await import("./installer-join.ts")).installerJoinStep(rest);
+    case "update-button":
+      return (await import("./update-button.ts")).updateButtonStep(rest);
     default:
       console.log(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 11).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
       return sub && sub !== "help" && sub !== "--help" ? 2 : 0;

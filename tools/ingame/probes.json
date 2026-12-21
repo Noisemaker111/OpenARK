@@ -520,10 +520,32 @@
       "covers": [
         "installer/src/releases.rs",
         "installer/src/api/update.rs",
-        "installer/src/payload_release.rs"
+        "installer/src/payload_release.rs",
+        "installer/build.rs"
       ],
-      "run": [],
-      "expect": []
+      "run": [
+        "ingame",
+        "update-button"
+      ],
+      "expect": [
+        {
+          "what": "the stamped exe reports its old version v0.1.0",
+          "re": "update-button: current_version=v0\\.1\\.0"
+        },
+        {
+          "what": "an update is offered",
+          "re": "update-button: update_available=true latest="
+        },
+        {
+          "what": "the offered tag is at least GitHub's newest stable release",
+          "re": "update-button: offered \\S+ >= GitHub newest v\\d+\\.\\d+\\.\\d+"
+        },
+        {
+          "what": "the update-button probe passed",
+          "re": "update-button: passed"
+        }
+      ],
+      "timeoutMin": 30
     }
   ]
 }
