@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // openark dev: put the current source live everywhere it runs, with no release and no restart.
 //
-//   bun tools/openark.ts dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]
+//   bun tools/openark.ts dev [--dry-run] [--no-build] [--local-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]
 //                            [--server [<m1,m2>|all]] [--stage-map <Map>] [--no-client]
 //
 // Targets: tiny (default), full (only with --full: Jon's playable Steam install), server maps (--server).
@@ -15,7 +15,9 @@
 // Client steps, each timed (also appended to target/dev-runs.jsonl):
 //   plan   Tiny Win64 folder, version code = highest released code + 1 (local vX.Y.Z tags,
 //          Tiny's ark-stream.json version, non-dev manifests in ark-payload/), running ARK
-//   build  cargo.exe build --release -p ark-render -p ark-loader (local PC, fine while ARK runs)
+//   build  cargo build --release -p ark-render -p ark-loader OFF the PC: compute cross-builds it on a Linux box with the
+//          PC's rustc (cargo xwin), ShooterGame.pdb pinned by SHA-256, the .dll/.pdb pair brought back to target/release.
+//          --local-build (or no remote place free) builds here with cargo.exe
 //   sign   Ed25519 manifest with the PC-only key (~/.ark-render/signing-key.pem), note "dev <sha>"
 //   symbols fresh Win64/ark_symbols.bin per target (pdbscan export-symbols, keyed to its exe)
 //   stage  ark_symbols.bin, payload-v<N>.dll + manifest via tmp+rename, then swap-now.txt LAST (the trigger)
@@ -180,6 +182,69 @@ function sh(cmd: string[], cwd = root): { code: number; out: string } {
 }
 
 const sha256 = sha256File;
+
+// ---------- client build: off the PC by default ----------
+
+/** Where the remote build leaves the two .pdb files it brings back (compute returns only .exe/.dll by itself). */
+export const REMOTE_PDB_DIR = "target/remote-pdb";
+const WIN_RELEASE = "x86_64-pc-windows-msvc/release";
+
+/**
+ * The client build as one compute command line, run from the repo root. Compute cross-builds a Windows caller's
+ * `cargo build` on a Linux box (`cargo xwin build --target x86_64-pc-windows-msvc`) and brings the .dll files back to
+ * target/release; `+<rustc>` keeps the PC's compiler; ARK_PDB_SHA256 points ark-render's build.rs at the PDB pinned by
+ * `compute --inputs`. The .pdb pair is copied into the workspace so `--out` returns it (crash frames need it).
+ */
+export function remoteBuildCommand(rustc: string, pdbSha: string): string {
+  if (!/^\d+\.\d+\.\d+$/.test(rustc)) throw new Error(`rustc release "${rustc}" is not x.y.z`);
+  if (!/^[0-9a-f]{64}$/.test(pdbSha)) throw new Error(`ShooterGame.pdb sha256 "${pdbSha}" is not 64 hex chars`);
+  return (
+    `ARK_PDB_SHA256=${pdbSha} cargo +${rustc} build --release --manifest-path ark-render/Cargo.toml -p ark-render -p ark-loader --color never` +
+    ` && mkdir -p ${REMOTE_PDB_DIR} && cp "$CARGO_TARGET_DIR/${WIN_RELEASE}/ark_payload.pdb" "$CARGO_TARGET_DIR/${WIN_RELEASE}/d3d11.pdb" ${REMOTE_PDB_DIR}/`
+  );
+}
+
+/** compute exit 69: no place could take the job (it prints why on a `compute: degraded:` line). */
+export const COMPUTE_NO_PLACE = 69;
+
+/** ShooterGame.pdb's SHA-256, cached by path + size + mtime in target/ (hashing 336 MB on every dev run costs the PC a second). */
+function pdbSha256(pdb: string): string {
+  const st = statSync(pdb);
+  const cache = join(root, "target", "pdb-sha256.json");
+  try {
+    const c = JSON.parse(readFileSync(cache, "utf8")) as { path: string; size: number; mtimeMs: number; sha256: string };
+    if (c.path === pdb && c.size === st.size && c.mtimeMs === st.mtimeMs) return c.sha256;
+  } catch {}
+  const sha = sha256File(pdb);
+  mkdirSync(join(root, "target"), { recursive: true });
+  writeFileSync(cache, JSON.stringify({ path: pdb, size: st.size, mtimeMs: st.mtimeMs, sha256: sha }));
+  return sha;
+}
+
+/** Remote client build through compute. `fallback`: no remote place could take it, so building here is the only way. */
+async function remoteClientBuild(): Promise<{ ok: true; where: string } | { ok: false; fallback: boolean; why: string }> {
+  const compute = Bun.which("compute");
+  if (!compute) return { ok: false, fallback: true, why: "`compute` is not on PATH" };
+  const rustc = /^release:\s*(\S+)/m.exec(sh(["rustc", "-vV"], join(root, "ark-render")).out)?.[1] ?? "";
+  const { arkWin64Dir } = await import("../ark-render/tools/lib/env.ts");
+  const pdb = join(arkWin64Dir(), "ShooterGame.pdb");
+  if (!existsSync(pdb)) return { ok: false, fallback: true, why: `no ShooterGame.pdb at ${pdb} to pin` };
+  const sha = pdbSha256(pdb);
+  const inputs = join(root, "target", "compute-inputs", "shootergame-pdb.json");
+  mkdirSync(join(root, "target", "compute-inputs"), { recursive: true });
+  writeFileSync(inputs, JSON.stringify([{ path: pdb, sha256: sha }]));
+  const p = Bun.spawn([compute, "--inputs", inputs, "--out", `${REMOTE_PDB_DIR}/*.pdb`, remoteBuildCommand(rustc, sha)], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  const code = await p.exited;
+  const text = out + err;
+  if (code === COMPUTE_NO_PLACE) return { ok: false, fallback: true, why: /compute: degraded: (.*)/.exec(text)?.[1] ?? "no remote place could take it" };
+  if (code !== 0) return { ok: false, fallback: false, why: `remote build failed (exit ${code}):\n${text.trim().split("\n").slice(-25).join("\n")}` };
+  for (const name of ["ark_payload.pdb", "d3d11.pdb"]) {
+    const from = join(root, REMOTE_PDB_DIR, name);
+    if (existsSync(from)) copyFileSync(from, join(root, "target", "release", name));
+  }
+  return { ok: true, where: /compute: ran on Linux \(([^)]+)\)/.exec(text)?.[1] ?? "a remote box" };
+}
 
 function tinyWin64(explicit?: string): string {
   let dir = explicit;
@@ -482,6 +547,14 @@ async function clientLeg(f: Flags): Promise<Row[]> {
   const relDir = join(root, "target", "release");
   if (!has("--no-build")) {
     await step(leg, "build", async () => {
+      // Off the PC first (Jon: "every chat is running slow"): compute cross-builds on a Linux box; this PC builds
+      // only with --local-build or when no remote place can take it.
+      if (!has("--local-build")) {
+        const r = await remoteClientBuild();
+        if (r.ok) return say(`  built off this PC on ${r.where}`);
+        if (!r.fallback) throw new Error(r.why);
+        say(`  no remote build place (${r.why}); building on this PC`);
+      }
       const p = Bun.spawn(["cargo.exe", "build", "--release", "-p", "ark-render", "-p", "ark-loader", "--color", "never"], { cwd: join(root, "ark-render"), stdout: "pipe", stderr: "pipe" });
       const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
       if ((await p.exited) !== 0) throw new Error(`cargo build failed:\n${(out + err).trim().split("\n").slice(-25).join("\n")}`);
@@ -644,7 +717,7 @@ async function main() {
   const has = (f: string) => args.includes(f);
   const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
   if (has("-h") || has("--help")) {
-    console.log("usage: openark dev [--dry-run] [--no-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]\n" +
+    console.log("usage: openark dev [--dry-run] [--no-build] [--local-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]\n" +
       "                   [--server [<m1,m2>|all]] [--stage-map <Map>] [--no-client]");
     return;
   }
