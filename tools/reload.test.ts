@@ -58,11 +58,10 @@ describe("openark reload: what changed", () => {
 });
 
 describe("openark reload: one at a time, batched", () => {
-  test("waits while a land runs and until the last land has been quiet", () => {
-    expect(batchWait(true, null, 0, 60)).toContain("land is running");
-    expect(batchWait(false, 100_000, 130_000, 60)).toContain("waiting 60 s");
-    expect(batchWait(false, 100_000, 161_000, 60)).toBeNull();
-    expect(batchWait(false, null, 0, 60)).toBeNull();
+  test("waits until the last landing on origin/main has been quiet", () => {
+    expect(batchWait(100_000, 130_000, 60)).toContain("waiting 60 s");
+    expect(batchWait(100_000, 161_000, 60)).toBeNull();
+    expect(batchWait(null, 0, 60)).toBeNull();
   });
 
   test("players besides Jon (by game folder) hold the server leg back", () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // openark reload: the one way a change reaches Jon's running game and his map, once it has landed.
 //
-//   openark reload [--since <sha>] [--quiet-s <s>] [--dry-run]   reload what landed on origin/main (land starts this after a push)
+//   openark reload [--since <sha>] [--quiet-s <s>] [--dry-run]   reload what landed on origin/main (run once after landings; door never starts it)
 //   openark reload status [<sha>...] [--json]                    per commit: live at, first used in game at, errors seen
 //   openark reload watch                                         (background) follow the game and server logs for real use
 //   openark reload audit [--json]                                exit 1 when Jon's game or a map took a build outside this pipeline
@@ -24,11 +24,11 @@
 //   watch    a background `reload watch` follows ark-render.log and the server logs. A commit names what real use looks
 //            like with a trailer `In-game: client: <regex>` or `In-game: server: <regex>`; the first matching line is its
 //            `used` event. Errors (panics, failed hooks, rollbacks, crash files) after a reload are `error` events.
+import { spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, type FSWatcher, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { HOT_CLIENT } from "./gate/real-use.ts";
-import { type LandEvent, pidAlive, readLock, releaseLock, takeLock } from "./land-lock.ts";
-import { primaryCheckoutRoot, spawnDetached } from "./land-queue.ts";
+import { dirname, join, resolve } from "node:path";
+import { HOT_CLIENT, primaryCheckoutRoot } from "./gate/real-use.ts";
+import { pidAlive, readLock, releaseLock, takeLock } from "./lock.ts";
 
 // ---------- pure helpers (tools/reload.test.ts) ----------
 
@@ -114,11 +114,10 @@ export function noticeItems(commits: Commit[], state: Record<Side, NoticeItem["s
   return items.slice(-max);
 }
 
-/** Wait reason before a batch may start, or null when it may: a land is running, or the last land ended under quietS ago. */
-export function batchWait(lockHeld: boolean, lastLandEndMs: number | null, nowMs: number, quietS: number): string | null {
-  if (lockHeld) return "a land is running; its commits join this reload";
-  if (lastLandEndMs !== null && nowMs - lastLandEndMs < quietS * 1000) {
-    return `last land ended ${Math.round((nowMs - lastLandEndMs) / 1000)} s ago; waiting ${quietS} s of quiet so close landings go in together`;
+/** Wait reason before a batch may start, or null when it may: the last door landing on origin/main was under quietS ago. */
+export function batchWait(lastLandMs: number | null, nowMs: number, quietS: number): string | null {
+  if (lastLandMs !== null && nowMs - lastLandMs < quietS * 1000) {
+    return `last landing was ${Math.round((nowMs - lastLandMs) / 1000)} s ago; waiting ${quietS} s of quiet so close landings go in together`;
   }
   return null;
 }
@@ -243,8 +242,6 @@ const files = {
   events: join(stateDir, "reload-events.jsonl"),
   watchLock: join(stateDir, "reload-watch.lock"),
   logs: join(stateDir, "reload"),
-  landLock: join(stateDir, "land.lock"),
-  landRuns: join(stateDir, "land-runs.jsonl"),
   tree: join(root, "target", "reload-tree"),
 };
 const bun = process.execPath;
@@ -304,16 +301,27 @@ function tinyWin64(): string {
   return join(dir, "ShooterGame", "Binaries", "Win64");
 }
 
-function lastLandEndMs(): number | null {
-  if (!existsSync(files.landRuns)) return null;
-  const lines = readFileSync(files.landRuns, "utf8").trim().split(/\r?\n/).slice(-200);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    try {
-      const e = JSON.parse(lines[i]!) as LandEvent;
-      if (e.event === "result") return Date.parse(e.at);
-    } catch {}
+/** When origin/main last moved: door lands by rebasing onto trunk and fast-forwarding, so the tip's committer time is its landing. */
+function lastLandMs(): number | null {
+  try {
+    git(["fetch", "-q", "origin", "main"]);
+    return Number(git(["log", "-1", "--format=%ct", "origin/main"])) * 1000 || null;
+  } catch {
+    return null;
   }
-  return null;
+}
+
+/** Starts `cmd` in the background with its output in `log`; it outlives this process. */
+function spawnDetached(cmd: string[], cwd: string, log: string): number | undefined {
+  mkdirSync(dirname(log), { recursive: true });
+  const fd = openSync(log, "a");
+  try {
+    const p = spawn(cmd[0]!, cmd.slice(1), { cwd, detached: true, stdio: ["ignore", fd, fd], windowsHide: true });
+    p.unref();
+    return p.pid;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
@@ -341,10 +349,8 @@ async function waitForQuiet(quietS: number, dryRun: boolean) {
   const start = Date.now();
   let said = "";
   for (;;) {
-    const held = readLock(files.landLock);
-    const running = !!held && pidAlive(held.pid);
-    const lastEnd = lastLandEndMs();
-    const why = batchWait(running, lastEnd, Date.now(), quietS);
+    const lastEnd = lastLandMs();
+    const why = batchWait(lastEnd, Date.now(), quietS);
     if (!why || dryRun) return;
     if (Date.now() - start > 30 * 60_000) {
       say(`batch: still waiting after 30 min (${why}); reloading what is on origin/main now`);
@@ -352,10 +358,8 @@ async function waitForQuiet(quietS: number, dryRun: boolean) {
     }
     if (why !== said) say(`batch: ${why}`);
     said = why;
-    // A running land ends with its result line and lock removal (state dir changes); a quiet window ends at its deadline.
-    // The 60 s cap covers a land process that dies without either.
-    const untilQuiet = running || lastEnd === null ? 60_000 : lastEnd + quietS * 1000 - Date.now() + 50;
-    await changeOrDeadline([stateDir], untilQuiet);
+    // A quiet window ends at its deadline; a newer landing moves it (read again then).
+    await changeOrDeadline([stateDir], Math.min(60_000, lastEnd === null ? 60_000 : lastEnd + quietS * 1000 - Date.now() + 50));
   }
 }
 
@@ -642,7 +646,7 @@ function status(shas: string[], json: boolean) {
     return { sha: full, subject, ...commitStatus(events, full) };
   });
   if (json) return console.log(JSON.stringify(out, null, 2));
-  if (!out.length) console.log(`no reloads recorded yet (${files.events}); land starts openark reload after each push`);
+  if (!out.length) console.log(`no reloads recorded yet (${files.events}); run openark reload after landing to put what landed into the game`);
   for (const c of out) {
     console.log(`${c.sha.slice(0, 10)} ${c.subject}`);
     if (!c.reloads.length) console.log("    not reloaded yet (lands -> openark reload puts it in Jon's game)");
