@@ -31,14 +31,16 @@ export const OUT = resolve(ROOT, "target/parity");
 const COLLECTED = resolve(OUT, "collected");
 const HOSTS = resolve(OUT, "hosts");
 
-export function saveRunHost(id: string, host: string) {
-  if (!host || host === SSH_HOST) return;
-  mkdirSync(HOSTS, { recursive: true });
-  writeFileSync(resolve(HOSTS, id), `${host}\n`);
+/** Records which host run `id` is on, always: a `--background --host H` launcher runs with
+ *  `ARK_SSH_HOST=H`, so skipping "the default host" there left `wait`/`status` looking on build-box. */
+export function saveRunHost(id: string, host: string, dir = HOSTS) {
+  if (!host) return;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(resolve(dir, id), `${host}\n`);
 }
 
-export function runHost(id: string): string | undefined {
-  const f = resolve(HOSTS, id);
+export function runHost(id: string, dir = HOSTS): string | undefined {
+  const f = resolve(dir, id);
   if (!existsSync(f)) return undefined;
   return readFileSync(f, "utf8").trim() || undefined;
 }

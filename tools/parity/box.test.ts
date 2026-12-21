@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { finalLine } from "./box.ts";
 import { SSH_HOST } from "../../ark-render/tools/lib/ssh.ts";
-import { bundleBox, computeSpilloverArgs, defaultParityHost, downScript, launchScript, needsSpillover, overflowHosts, parityBuildEnv, parseStatus, resolveParityHost, sections, statusScript } from "./remote.ts";
+import { bundleBox, computeSpilloverArgs, defaultParityHost, downScript, launchScript, needsSpillover, overflowHosts, parityBuildEnv, parseStatus, resolveParityHost, runHost, saveRunHost, sections, statusScript } from "./remote.ts";
 import { type ParityRunPlan, runRustParityPlan, rustMeasureScript, rustServerArgs, rustTeardownScript } from "./rust-engine.ts";
 import {
   claimCpusScript,
@@ -569,4 +570,17 @@ describe("Rust ark-server Side B on the box (launch, CPU pin, teardown, bundling
     expect(code.length).toBeGreaterThan(1000);
     expect(code).toContain("runRustParityPlan");
   });
+});
+
+test("a run's host is recorded even when it is this process's SSH_HOST (a --background --host launcher)", () => {
+  const dir = mkdtempSync(resolve(tmpdir(), "parity-hosts-"));
+  try {
+    saveRunHost("r1", SSH_HOST, dir);
+    expect(runHost("r1", dir)).toBe(SSH_HOST);
+    saveRunHost("r2", "game-server", dir);
+    expect(runHost("r2", dir)).toBe("game-server");
+    expect(runHost("r3", dir)).toBeUndefined();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
