@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { freezeBeat, parseFrames, saved, SCENES, SWITCH_SCENES, SWITCHES } from "./perf-loop.ts";
+import { freezeBeat, freezeCauses, parseFrames, saved, SCENES, SWITCH_SCENES, SWITCHES } from "./perf-loop.ts";
 
 const at = (fps: number, gpu: number) => ({ fps, gpu, gt: 5, rt: 5 });
 
@@ -29,4 +29,13 @@ test("freezes on a fixed frame count are called out, scattered ones are not", ()
   expect(freezeBeat(sweep)?.every).toBe(60);
   expect(freezeBeat([10, 77, 130, 291, 340, 463, 502, 611, 780, 853])).toBeNull();
   expect(freezeBeat([60, 120, 180])).toBeNull();
+});
+
+test("adds up what the freezes were spent on, worst first", () => {
+  const causes = freezeCauses([
+    { frame_ms: 200, gt_chains: ["A > B (50%)"], rt_chains: ["W (90%)"] },
+    { frame_ms: 400, gt_chains: ["A > B (75%)", "odd line"] },
+    { frame_ms: 300 },
+  ]);
+  expect(causes).toEqual([{ what: "game: A > B", ms: 400, freezes: 2 }, { what: "draw: W", ms: 180, freezes: 1 }]);
 });

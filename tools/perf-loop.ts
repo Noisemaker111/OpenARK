@@ -402,7 +402,27 @@ export interface PlayEvent {
   gt_ms: number;
   rt_ms: number;
   gpu_ms: number;
+  /** `Caller > Callee > Leaf (48%)`: what each thread did during a freeze, by share of its samples. */
+  gt_chains?: string[];
+  rt_chains?: string[];
 }
+
+/** What the freezes were spent on, worst first: the time each call chain held a thread, over all of them. */
+export function freezeCauses(freezes: Pick<PlayEvent, "frame_ms" | "gt_chains" | "rt_chains">[]): { what: string; ms: number; freezes: number }[] {
+  const by = new Map<string, { what: string; ms: number; freezes: number }>();
+  for (const f of freezes)
+    for (const [thread, chains] of [["game", f.gt_chains], ["draw", f.rt_chains]] as const)
+      for (const c of chains ?? []) {
+        const m = /^(.*) \((\d+)%\)$/.exec(c);
+        if (!m) continue;
+        const what = `${thread}: ${m[1]}`, row = by.get(what) ?? { what, ms: 0, freezes: 0 };
+        row.ms += (f.frame_ms * Number(m[2])) / 100;
+        row.freezes++;
+        by.set(what, row);
+      }
+  return [...by.values()].sort((a, b) => b.ms - a.ms);
+}
+
 /**
  * The whole number of frames most freezes are apart, when at least half of them share one: a freeze on a fixed frame
  * count is some code's own timer (Dec 21: 275 of 289 fell on multiples of 60, a sweep in our own client), never the scene.
@@ -443,6 +463,10 @@ function play(argv: string[]): void {
     const beat = freezeBeat(freezes.map((f) => f.frames));
     console.log(`${new Date(slot * 300_000).toTimeString().slice(0, 5)}  ${mid(fps).toFixed(1).padStart(5)} ${ms("gt_ms")} ${ms("rt_ms")} ${ms("gpu_ms")}  ${freezes.length}${freezes.length ? ` (${Math.max(...freezes.map((f) => f.frame_ms))} ms)` : ""}${beat ? `  <- ${Math.round(beat.share * 100)}% are a multiple of ${beat.every} frames apart: some code's own timer` : ""}`);
   }
+  const causes = freezeCauses(events.filter((e) => e.kind === "hitch")).slice(0, 15);
+  const names = symNames([...new Set(causes.flatMap((c) => c.what.match(/0x[0-9a-f]+/g) ?? []))]);
+  if (causes.length) console.log("\ntotal ms  freezes  what the freezes were spent on");
+  for (const c of causes) console.log(`${c.ms.toFixed(0).padStart(8)} ${String(c.freezes).padStart(8)}  ${c.what.replace(/0x[0-9a-f]+/g, (a) => names.get(a) ?? a)}`);
 }
 
 /** What every switch saved, per scene, biggest first. */
@@ -497,6 +521,14 @@ function gpu(argv: string[]): void {
 
 interface Stack { thread: string; ms: number; frames: string[] }
 
+/** The game function at each `0x` address. */
+function symNames(rvas: string[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (let i = 0; i < rvas.length; i += 600)
+    for (const [rva, name] of parseSymLines(sh(["bun", "tools/openark.ts", "pdb", "client", "sym", ...rvas.slice(i, i + 600)]))) names.set(rva, name.replace(/\+0x[0-9a-f]+$/, ""));
+  return names;
+}
+
 /** `cpu-record stacks` output with the game's functions named; other programs' frames stay `<module>`. */
 function readStacks(file: string): { secs: number; stacks: Stack[] } {
   const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
@@ -504,10 +536,7 @@ function readStacks(file: string): { secs: number; stacks: Stack[] } {
   const mhz = cpus()[0]!.speed;
   const rows = lines.slice(1).map((l) => l.split(" "));
   const rvas = [...new Set(rows.flatMap((r) => r[3]!.match(/ShooterGame\.exe\+[0-9a-f]+/g) ?? []))].map((f) => `0x${f.split("+")[1]}`);
-  const names = new Map<string, string>();
-  for (let i = 0; i < rvas.length; i += 600) {
-    for (const [rva, name] of parseSymLines(sh(["bun", "tools/openark.ts", "pdb", "client", "sym", ...rvas.slice(i, i + 600)]))) names.set(rva, name.replace(/\+0x[0-9a-f]+$/, ""));
-  }
+  const names = symNames(rvas);
   const nameOf = (f: string) => {
     const [mod, rva] = f.split("+") as [string, string | undefined];
     return mod === "ShooterGame.exe" ? (names.get(`0x${rva}`) ?? f) : `<${mod}>`;
