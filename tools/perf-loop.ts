@@ -6,6 +6,7 @@
 //                                                                        where every thread's time went, per frame
 //   bun tools/perf-loop.ts gpu <session> [--scenes a,b] [--try <changes>]   recorded frames replayed: cost by pass and
 //                                                                        shader, or what each change saves
+//   bun tools/perf-loop.ts switches <session>                             what each setting flipped during `record` saved
 //   bun tools/perf-loop.ts scenes                                        the scenes, and which are set aside
 //
 // `record` is the only step that needs the real game, and only once per game build. It runs a copy of the cluster's
@@ -121,6 +122,73 @@ export const SCENES: Scene[] = [
   { name: "combat", what: "explosions among those creatures", at: [-113927, 226000, -13800], land: "fall", look: [0, -10], before: Array(4).fill(`cheat SpawnActorSpread ${GRENADE} 1500 0 200 10 1500`) },
 ];
 
+/**
+ * One engine setting changed and put back in the running rig, so a guess about cost is settled in seconds.
+ * `same`: the picture should not change, so this could ship if it is faster. `cost`: something is turned off only to see
+ * what it costs; never a change to make.
+ */
+interface Switch {
+  name: string;
+  kind: "same" | "cost";
+  cvar: string;
+  on: number;
+  /** The pinned profile's value (BaseScalability @3, or the engine's own default). */
+  off: number;
+}
+const flip = (kind: Switch["kind"], name: string, cvar: string, on: number, off: number): Switch => ({ name, kind, cvar, on, off });
+export const SWITCHES: Switch[] = [
+  flip("same", "hidden-object test on the graphics card", "r.HZBOcclusion", 1, 0),
+  flip("same", "translucent draws prepared in parallel", "r.ParallelTranslucency", 1, 0),
+  flip("same", "early depth for smaller objects", "r.MinScreenRadiusForDepthPrepass", 0.01, 0.03),
+  flip("same", "early depth for large objects only", "r.MinScreenRadiusForDepthPrepass", 0.1, 0.03),
+  flip("same", "early depth for plants further out", "r.MinRadiusInstancedMeshPrepass", 12000, 4000),
+  flip("same", "early depth for near plants only", "r.MinRadiusInstancedMeshPrepass", 1000, 4000),
+  // A quarter of the pixels, the same geometry: what is left is geometry and fixed cost.
+  flip("cost", "three quarters of the pixels", "r.ScreenPercentage", 50, 100),
+  flip("cost", "all dynamic shadows", "r.ShadowQuality", 0, 5),
+  flip("cost", "sun shadow cascades 2 to 5", "r.Shadow.CSM.MaxCascades", 1, 5),
+  flip("cost", "distance-field shadows", "r.DistanceFieldShadowing", 0, 1),
+  flip("cost", "screen-space reflections", "r.SSR.Quality", 0, 3),
+  flip("cost", "ambient occlusion", "r.AmbientOcclusionLevels", 0, 1),
+  flip("cost", "motion blur", "r.MotionBlurQuality", 0, 4),
+  flip("cost", "bloom", "r.BloomQuality", 0, 5),
+  flip("cost", "lens flares", "r.LensFlareQuality", 0, 2),
+  flip("cost", "light shafts", "r.LightShaftQuality", 0, 1),
+  flip("cost", "temporal anti-aliasing", "r.PostProcessAAQuality", 0, 4),
+  flip("cost", "skin light scattering", "r.SSS.Scale", 0, 1),
+  flip("cost", "16x texture filtering", "r.MaxAnisotropy", 1, 16),
+  flip("cost", "view distance beyond 1x", "r.ViewDistanceScale", 1, 2.48),
+];
+/** Where the switches are tried; none is a set-aside scene. */
+export const SWITCH_SCENES = ["home", "jungle", "creatures"];
+
+export interface Timing {
+  fps: number;
+  gt: number;
+  rt: number;
+  gpu: number;
+}
+/** The numbers in one of the client's `LIVE_FRAMES` log lines. */
+export function parseFrames(line: string | null | undefined): Timing | null {
+  const n = (k: string) => Number(new RegExp(`\\b${k}=([\\d.]+)`).exec(line ?? "")?.[1] ?? NaN);
+  const t = { fps: n("fps"), gt: n("gt"), rt: n("rt"), gpu: n("gpu") };
+  return Object.values(t).every(Number.isFinite) && t.fps > 0 ? t : null;
+}
+
+export interface SwitchRow {
+  scene: string;
+  name: string;
+  kind: Switch["kind"];
+  before: Timing;
+  on: Timing;
+  after: Timing;
+}
+/** What a switch saved per frame (positive = faster) against the runs on both sides of it, and how far those two disagree. */
+export function saved(r: SwitchRow): { frame: number; gpu: number; noise: number } {
+  const ms = (t: Timing) => 1000 / t.fps;
+  return { frame: (ms(r.before) + ms(r.after)) / 2 - ms(r.on), gpu: (r.before.gpu + r.after.gpu) / 2 - r.on.gpu, noise: Math.abs(ms(r.before) - ms(r.after)) };
+}
+
 const wait = (s: number) => Bun.sleep(s * 1000);
 
 /** The player's current payload, loader and app next to the rig's own; only ever read from the player's side. */
@@ -180,6 +248,31 @@ async function session(lease: RigLease, kind: "clean" | "frames", scenes: Scene[
   writeFileSync(join(out, `settings-${kind}.json`), game("settings", "--json"));
   const log = rigLog(lease.slot);
   const framesLine = (label: string) => readFileSync(log, "utf8").split("\n").findLast((l) => l.includes(`LIVE_FRAMES`) && l.includes(label));
+  const trySwitches = async (scene: string) => {
+    const time = async (what: string) => {
+      const l = `switch-${scene}-${what}-${Date.now()}`;
+      await wait(1.5);
+      cmd(`arkprofile frames ${l} 5`);
+      await wait(5.6);
+      const got = parseFrames(framesLine(l));
+      if (!got) throw new Error(`no frame times for ${l}`);
+      return got;
+    };
+    let before = await time("base");
+    for (const [i, w] of SWITCHES.entries()) {
+      let on: Timing;
+      try {
+        cmd(`${w.cvar} ${w.on}`);
+        on = await time(String(i));
+        if (w.kind === "same") game("screenshot", join(out, `${scene}-switch-${i}.png`));
+      } finally {
+        cmd(`${w.cvar} ${w.off}`);
+      }
+      const after = await time("base");
+      appendFileSync(join(out, "switches.jsonl"), `${JSON.stringify({ scene, name: w.name, kind: w.kind, before, on, after } satisfies SwitchRow)}\n`);
+      before = after;
+    }
+  };
 
   for (const s of scenes) {
     const t = Date.now();
@@ -227,6 +320,7 @@ async function session(lease: RigLease, kind: "clean" | "frames", scenes: Scene[
         if (s.name === "home") row.snapshot = tool("cpu-record", "snapshot", String(pid), join(out, `${s.name}.dmp`));
       }
       game("screenshot", join(out, `${s.name}-${kind}.png`));
+      if (!frames && SWITCH_SCENES.includes(s.name)) await trySwitches(s.name);
       if (s.inventory) game("close");
       appendFileSync(join(out, "scenes.jsonl"), `${JSON.stringify(row)}\n`);
       say(`${kind} ${s.name}: ${row.frames ?? "no frame times"}${row.mb ? `, recorded ${row.mb} MB` : ""} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
@@ -283,6 +377,18 @@ async function record(argv: string[]): Promise<void> {
     lease.release();
   }
   say(`done: ${out}`);
+}
+
+/** What every switch saved, per scene, biggest first. */
+function switches(argv: string[]): void {
+  const rows = readFileSync(join(HOME, "sessions", argv[0] ?? "", "switches.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as SwitchRow);
+  for (const scene of new Set(rows.map((r) => r.scene))) {
+    console.log(`\n#### ${scene}\n frame ms   gpu ms    noise  (saved per frame; a saving smaller than its noise is not one)`);
+    for (const r of rows.filter((x) => x.scene === scene).sort((a, b) => saved(b).frame - saved(a).frame)) {
+      const v = saved(r);
+      console.log(`${[v.frame, v.gpu, v.noise].map((x) => x.toFixed(2).padStart(9)).join("")}  ${r.kind === "same" ? "same picture?" : "cost of      "}  ${r.name}`);
+    }
+  }
 }
 
 /** The engine's own shaders by the hash of their code (FNV-1a, as `frame-replay` prints it), from the game's shader cache. */
@@ -384,9 +490,10 @@ if (import.meta.main) {
   else if (verb === "shader-names") shaderNames();
   else if (verb === "gpu" && rest[0]) gpu(rest);
   else if (verb === "cpu" && rest[0]) cpu(rest);
+  else if (verb === "switches" && rest[0]) switches(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b] [--into <name>] | gpu <session> [--scenes a,b] [--try <changes>]... [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | shader-names | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b] [--into <name>] | gpu <session> [--scenes a,b] [--try <changes>]... [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | shader-names | scenes");
     process.exit(2);
   }
 }

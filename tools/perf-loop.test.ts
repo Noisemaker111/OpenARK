@@ -1,0 +1,25 @@
+import { expect, test } from "bun:test";
+import { parseFrames, saved, SCENES, SWITCH_SCENES, SWITCHES } from "./perf-loop.ts";
+
+const at = (fps: number, gpu: number) => ({ fps, gpu, gt: 5, rt: 5 });
+
+test("reads the client's frame line, and refuses one without numbers", () => {
+  expect(parseFrames("diag: LIVE_FRAMES live:x 5.0s frames=290 fps=58.0 p50=17ms p95=20ms p99=24ms max=31ms gt=11.3ms rt=9.8ms gpu=17.0ms over100ms=0")).toEqual({ fps: 58, gt: 11.3, rt: 9.8, gpu: 17 });
+  expect(parseFrames("diag: LIVE_FRAMES live:x no frames")).toBeNull();
+  expect(parseFrames(undefined)).toBeNull();
+});
+
+test("a saving is measured against both neighbours, so slow drift does not count as one", () => {
+  const row = { scene: "home", name: "n", kind: "cost" as const };
+  const real = saved({ ...row, before: at(50, 20), on: at(100, 10), after: at(50, 20) });
+  expect(real).toEqual({ frame: 10, gpu: 10, noise: 0 });
+  // 20 ms, 16 ms, 12 ms: the game got faster by itself; nothing was saved and the noise says so.
+  const drift = saved({ ...row, before: at(1000 / 20, 20), on: at(1000 / 16, 16), after: at(1000 / 12, 12) });
+  expect(drift.frame).toBeCloseTo(0, 6);
+  expect(drift.noise).toBeCloseTo(8, 6);
+});
+
+test("switches run only on scenes that may be tuned on, and each one really changes something", () => {
+  for (const n of SWITCH_SCENES) expect(SCENES.find((s) => s.name === n && !s.aside), n).toBeDefined();
+  for (const w of SWITCHES) expect(w.on, w.name).not.toBe(w.off);
+});
