@@ -7,6 +7,7 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 ## Commands
 
 - `bun tools/openark.ts live --brief` — live cluster truth read directly from running maps, panel, and clients vs `cluster/wanted.json` (mods incl. Workshop replacements, builds, settings, features, drift). Always trust this over prose ledgers or handoffs.
+- `bun tools/openark.ts sweep [plan|sim|status|rollback]` — one 30 s in-place sweep from tested artifacts across all maps, settings, and connected clients (zero restarts/handovers on populated maps; `sweep sim` checks player feel in <100 ms; `--audience all` requires `--approved-by-jon`).
 - `bun tools/openark.ts dev-check` — **first check after any edit**: auto-detects changed files and checks game API (PDB), hygiene, Windows client (`x86_64-pc-windows-msvc` off-PC via `compute`), Linux server (`live.rs`/`arkfix` + unit tests off-PC), and TypeScript IN PARALLEL, reporting every error from every platform at once so nothing is discovered at `door`.
 - `bun tools/openark.ts lookup <Class|Class::Method|field|symbol> [--match <re>] [--src]` — **first engine lookup (<350 ms)**: returns Windows client + Windows server offsets, vtable slots, `linux.rs` addresses, decompile signatures (`--src` for pseudo-C), and existing OpenARK bindings in one call.
 - `bun tools/openark.ts commands` — list all CLI commands and usage.

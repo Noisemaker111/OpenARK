@@ -427,6 +427,7 @@ export const REGISTRY: Delegation[] = [
   { name: "sim", group: "run", blurb: "Tier-0 cooked-asset & formula simulator: inspect uassets, taming, sweeps, supply crates, live calibration (no game launch)", script: { ark: "../tools/sim/sim.ts" }, ownsFlags: true },
   // server & live
   { name: "live", group: "server", blurb: "one truth read live from running maps, panel & clients vs cluster/wanted.json (`--brief`, `diff`, `check`, `watch`, `gaps`, `--json`)", script: { ark: "../tools/live-truth.ts" }, ownsFlags: true },
+  { name: "sweep", group: "server", blurb: "30 s in-place sweep across all servers, settings & connected clients (`plan`, `sim`, `rollback`, `status`, `--dry-run`, `--audience jon|all`)", script: { ark: "../tools/sweep.ts" }, ownsFlags: true },
   { name: "server", group: "server", blurb: "every server owner action over HTTPS, no SSH: `openark server <cmd>` (help lists them), `openark server mcp` (MCP stdio)", script: { ark: "../tools/server-mcp.ts" }, ownsFlags: true },
   { name: "vps", group: "server", blurb: "ASE cluster/host operations; no args lists every verb with an example (never raw ssh to the game host)", script: { ark: "tools/vps.ts" }, ownsFlags: true },
   { name: "ship", group: "server", blurb: "ship ASE payloads live (vps.ts ship)", script: { ark: "tools/vps.ts" }, prefix: [] },

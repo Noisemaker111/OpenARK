@@ -104,6 +104,7 @@ struct PromoteOpts {
     by: String,
     dry_run: bool,
     json: bool,
+    allow_handover: bool,
     arkfix: Option<String>,
     livemods: Option<String>,
 }
@@ -122,11 +123,13 @@ fn parse_promote_opts(c: &Config, args: &[&str], allow_libs: bool) -> Result<Pro
             ("--canary", Some(v)) => o.canary = Some(c.resolve_map(&v)?.map),
             ("--soak", Some(v)) => o.soak_secs = v.parse().map_err(|_| "invalid --soak seconds")?,
             ("--window", Some(v)) => o.window = Some(v.parse().map_err(|_| "invalid --window seconds")?),
-            (flag @ ("--dry-run" | "--json"), _) => {
+            (flag @ ("--dry-run" | "--json" | "--allow-handover"), _) => {
                 if flag == "--dry-run" {
                     o.dry_run = true;
-                } else {
+                } else if flag == "--json" {
                     o.json = true;
+                } else {
+                    o.allow_handover = true;
                 }
                 i += 1;
                 continue;
@@ -600,6 +603,12 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
             fell_back = true;
         }
         if restarted {
+            if has_players && !o.allow_handover {
+                return Err(format!(
+                    "PROMOTE REFUSED on {}: {} player(s) online and host cannot hot-swap in place (handover disabled during live shipping; pass --allow-handover only for explicit maintenance)",
+                    t.label, st.players
+                ));
+            }
             for ch in &needed {
                 apply_change_files(c, t, ch)?;
             }
