@@ -83,6 +83,8 @@ pub fn is_join_event_urgent(e: &DiagEvent) -> bool {
         StuckReason::LoadStalled.as_str(),
         StuckReason::SpawnStalled.as_str(),
         FailureKind::InvalidPassword.as_str(),
+        FailureKind::RemovedFromFriends.as_str(),
+        FailureKind::ServerFull.as_str(),
         FailureKind::ModMismatch.as_str(),
         FailureKind::ModSyncFailed.as_str(),
         FailureKind::ServerUnreachable.as_str(),

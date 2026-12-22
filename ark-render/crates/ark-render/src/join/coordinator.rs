@@ -1199,6 +1199,18 @@ pub fn classify_engine_failure(event_kind: &str, code: i32, kname: &str, reason:
             "Invalid server password".to_string(),
             "Check the server password and try joining again".to_string(),
         )
+    } else if lower.contains("removed from") || lower.contains("friends list") || lower.contains("exclusive server") {
+        (
+            FailureKind::RemovedFromFriends,
+            "Removed from this server's friends list".to_string(),
+            "Ask the server owner to allow you again".to_string(),
+        )
+    } else if kname == "ServerAtCapacity" || lower.contains("server full") || lower.contains("server is full") {
+        (
+            FailureKind::ServerFull,
+            "Server is full".to_string(),
+            "Wait for a slot to open or try another map".to_string(),
+        )
     } else if matches!(kname, "ModMisMatch" | "ModDLCNotInstalled" | "TotalConversionIDMismatch")
         || (lower.contains("mod") && (lower.contains("mismatch") || lower.contains("not installed")))
     {
@@ -1277,6 +1289,8 @@ pub const fn is_terminal_failure(kind: FailureKind) -> bool {
     matches!(
         kind,
         FailureKind::InvalidPassword
+            | FailureKind::RemovedFromFriends
+            | FailureKind::ServerFull
             | FailureKind::ModMismatch
             | FailureKind::ModSyncFailed
             | FailureKind::OutdatedClient
@@ -1487,6 +1501,19 @@ mod tests {
         let f = classify_engine_failure("net_failure", 5, "FailureReceived", "Invalid Server Password");
         assert_eq!(f.kind, FailureKind::InvalidPassword);
         assert!(is_terminal_failure(f.kind));
+
+        let removed = classify_engine_failure(
+            "net_failure",
+            5,
+            "FailureReceived",
+            ark_contracts::friends::MSG_REMOVED,
+        );
+        assert_eq!(removed.kind, FailureKind::RemovedFromFriends);
+        assert!(is_terminal_failure(removed.kind));
+
+        let full = classify_engine_failure("net_failure", 5, "FailureReceived", ark_contracts::friends::MSG_SERVER_FULL);
+        assert_eq!(full.kind, FailureKind::ServerFull);
+        assert!(is_terminal_failure(full.kind));
 
         c.on_failure(f, 3_000, 4_000);
         assert_eq!(c.stage(), JoinStage::Failed);

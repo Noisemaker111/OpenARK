@@ -671,6 +671,7 @@ mod tests {
             locked: false,
             origin: None,
             mods: Vec::new(),
+            friends_list: None,
         };
         lib.info.insert(rows[0].key(), info(83, 8));
         lib.info.insert(rows[1].key(), info(34, 3));

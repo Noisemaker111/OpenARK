@@ -378,6 +378,7 @@ impl AppState {
                             locked: true,
                             origin: origin.clone(),
                             mods: mods.clone(),
+                            friends_list: None,
                         },
                     );
                 }

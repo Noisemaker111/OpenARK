@@ -258,6 +258,80 @@ pub fn discover_localconfig_vdfs(steam_root: &Path) -> Vec<SteamUserConfig> {
 /// Return true if `steam.exe` is currently running on Windows (zero subprocesses via ToolHelp32).
 pub fn is_steam_running() -> bool { process_running("steam.exe") }
 
+/// Reads the most-recently signed-in local Steam account's SteamID64 from
+/// `<steam_root>/config/loginusers.vdf`. Never sends the SteamID anywhere by itself —
+/// callers hash it with the server's blinding salt via `ark_contracts::friends::friend_check_token`.
+pub fn active_steam_id64(steam_root: &Path) -> Option<u64> {
+    let raw = fs::read_to_string(steam_root.join("config").join("loginusers.vdf")).ok()?;
+    parse_active_steam_id64(&raw)
+}
+
+pub fn parse_active_steam_id64(vdf_raw: &str) -> Option<u64> {
+    let doc = VdfDoc::parse(vdf_raw).ok()?;
+    let VdfValue::Map(users) = doc.get_path(&["users"])? else {
+        return None;
+    };
+    let mut best: Option<(bool, u64, u64)> = None;
+    for (k, v) in users {
+        let Ok(id) = k.trim().parse::<u64>() else {
+            continue;
+        };
+        if !ark_contracts::friends::is_valid_steam64(id) {
+            continue;
+        }
+        let mut most_recent = false;
+        let mut ts: u64 = 0;
+        if let VdfValue::Map(fields) = v {
+            for (fk, fv) in fields {
+                if let VdfValue::Str(s) = fv {
+                    if fk.eq_ignore_ascii_case("MostRecent") {
+                        most_recent = s.trim() == "1";
+                    } else if fk.eq_ignore_ascii_case("Timestamp") {
+                        ts = s.trim().parse().unwrap_or(0);
+                    }
+                }
+            }
+        }
+        let cand = (most_recent, ts, id);
+        if best.is_none_or(|b| (cand.0, cand.1) > (b.0, b.1)) {
+            best = Some(cand);
+        }
+    }
+    best.map(|(_, _, id)| id)
+}
+
+#[cfg(test)]
+mod loginusers_tests {
+    use super::*;
+
+    #[test]
+    fn picks_most_recent_valid_steam64_from_loginusers_vdf() {
+        let vdf = r#"
+"users"
+{
+    "76561198000000101"
+    {
+        "AccountName" "old"
+        "MostRecent" "0"
+        "Timestamp" "1700000000"
+    }
+    "76561198000000202"
+    {
+        "AccountName" "active"
+        "MostRecent" "1"
+        "Timestamp" "1690000000"
+    }
+    "12345"
+    {
+        "MostRecent" "1"
+        "Timestamp" "9999999999"
+    }
+}
+"#;
+        assert_eq!(parse_active_steam_id64(vdf), Some(76561198000000202));
+    }
+}
+
 pub fn process_running(_exe: &str) -> bool {
     #[cfg(windows)]
     {

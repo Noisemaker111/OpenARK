@@ -1,6 +1,7 @@
 //! Steam A2S_INFO from a server selected from ARK history or the configured cluster,
 //! plus the optional stream origin a server advertises in A2S_RULES (`ARKSTREAM_s`).
 use crate::launcher::Server;
+use ark_contracts::friends::{ARKWL_A2S_KEY, FriendsAdvertise};
 use ark_contracts::stream_origin::{STEAM_A2S_STREAM_ORIGIN_KEY, StreamOriginAdvertisement};
 use std::{
     net::UdpSocket,
@@ -25,6 +26,8 @@ pub struct Info {
     /// Workshop mods advertised via A2S_RULES `MOD<n>_s` in the same reply
     /// (seeded from the on-disk cache so repeat views paint at once).
     pub mods: Vec<steam_content::modcache::AdvertisedMod>,
+    /// Cluster friends-list salt advertised via A2S_RULES `ARKWL_s` (`v1|<salt>`), when active.
+    pub friends_list: Option<FriendsAdvertise>,
 }
 
 fn take_string<'a>(data: &mut &'a [u8]) -> Option<&'a str> {
@@ -60,6 +63,7 @@ fn parse(packet: &[u8], ping: u128) -> Option<Info> {
         ping,
         origin: None,
         mods: Vec::new(),
+        friends_list: None,
     })
 }
 /// Extracts the validated `ARKSTREAM_s` advertisement from a single A2S_RULES reply:
@@ -69,18 +73,27 @@ fn parse(packet: &[u8], ping: u128) -> Option<Info> {
 /// (`ARKSTREAM_s`) and the advertised workshop mods (`MOD<n>_s`), so the
 /// Servers tab never throws away the mod list it already downloaded.
 /// Truncation yields whatever was fully parsed before it.
-pub(crate) fn parse_rules(
+pub(crate) fn parse_rules_all(
     packet: &[u8],
-) -> (Option<StreamOriginAdvertisement>, Vec<steam_content::modcache::AdvertisedMod>) {
+) -> (
+    Option<StreamOriginAdvertisement>,
+    Vec<steam_content::modcache::AdvertisedMod>,
+    Option<FriendsAdvertise>,
+) {
     use steam_content::modcache::AdvertisedMod;
     let Some(mut data) = packet.strip_prefix(b"\xff\xff\xff\xffE").and_then(|d| d.get(2..)) else {
-        return (None, Vec::new());
+        return (None, Vec::new(), None);
     };
     let mut origin = None;
     let mut mods: Vec<AdvertisedMod> = Vec::new();
+    let mut friends_list = None;
     while let (Some(key), Some(value)) = (take_string(&mut data), take_string(&mut data)) {
         if origin.is_none() && key.eq_ignore_ascii_case(STEAM_A2S_STREAM_ORIGIN_KEY) {
             origin = StreamOriginAdvertisement::decode_payload(value);
+            continue;
+        }
+        if friends_list.is_none() && key.eq_ignore_ascii_case(ARKWL_A2S_KEY) {
+            friends_list = FriendsAdvertise::decode_a2s(value);
             continue;
         }
         let k = key.to_ascii_uppercase();
@@ -93,7 +106,18 @@ pub(crate) fn parse_rules(
             }
         }
     }
+    (origin, mods, friends_list)
+}
+
+pub(crate) fn parse_rules(
+    packet: &[u8],
+) -> (Option<StreamOriginAdvertisement>, Vec<steam_content::modcache::AdvertisedMod>) {
+    let (origin, mods, _) = parse_rules_all(packet);
     (origin, mods)
+}
+
+pub fn parse_rules_friends_list(packet: &[u8]) -> Option<FriendsAdvertise> {
+    parse_rules_all(packet).2
 }
 
 fn parse_rules_origin(packet: &[u8]) -> Option<StreamOriginAdvertisement> {
@@ -167,19 +191,37 @@ fn query_origin(sock: &UdpSocket, timeout: Duration) -> Option<StreamOriginAdver
     parse_rules_origin(&query_rules(sock, timeout)?)
 }
 
-/// One A2S_RULES round trip returning both origin and mods; the mods half is
-/// `None` when no reply arrived at all (so callers keep any cached seed).
+/// One A2S_RULES round trip returning origin, mods, and optional friends-list advertisement;
+/// the mods half is `None` when no reply arrived at all (so callers keep any cached seed).
+fn query_rules_details(
+    sock: &UdpSocket,
+    timeout: Duration,
+) -> (
+    Option<StreamOriginAdvertisement>,
+    Option<Vec<steam_content::modcache::AdvertisedMod>>,
+    Option<FriendsAdvertise>,
+) {
+    match query_rules(sock, timeout) {
+        Some(packet) => {
+            let (origin, mods, friends) = parse_rules_all(&packet);
+            (origin, Some(mods), friends)
+        }
+        None => (None, None, None),
+    }
+}
+
 fn query_rules_both(
     sock: &UdpSocket,
     timeout: Duration,
 ) -> (Option<StreamOriginAdvertisement>, Option<Vec<steam_content::modcache::AdvertisedMod>>) {
-    match query_rules(sock, timeout) {
-        Some(packet) => {
-            let (origin, mods) = parse_rules(&packet);
-            (origin, Some(mods))
-        }
-        None => (None, None),
-    }
+    let (origin, mods, _) = query_rules_details(sock, timeout);
+    (origin, mods)
+}
+
+/// Queries A2S_RULES on its own socket and returns the advertised cluster friends-list salt, if any.
+pub fn query_friends_list(server: &Server) -> Option<FriendsAdvertise> {
+    let sock = connect(server)?;
+    query_rules_details(&sock, RULES_TIMEOUT).2
 }
 
 /// Workshop mod ids an ASE server requires, from its `MOD<n>_s` rules (`"<id>:<hash>"`).
@@ -392,10 +434,11 @@ pub fn query(server: &Server) -> Option<Info> {
     let sock = connect(server)?;
     let mut info = info_on(&sock)?;
     seed_cached_mods(server, &mut info);
-    // Best-effort origin+mods discovery from a single A2S_RULES reply: a
+    // Best-effort origin+mods+friends discovery from a single A2S_RULES reply: a
     // rules timeout leaves the successful info (and its cached seed) intact.
-    let (origin, mods) = query_rules_both(&sock, RULES_TIMEOUT);
+    let (origin, mods, friends_list) = query_rules_details(&sock, RULES_TIMEOUT);
     info.origin = origin;
+    info.friends_list = friends_list;
     if let Some(mods) = mods {
         info.mods = mods;
     }
@@ -639,6 +682,7 @@ mod tests {
             ("HASACTIVEMODS_i".to_string(), "1".to_string()),
             ("MOD0_s".to_string(), "1404697612:AAAA1111".to_string()),
             (STEAM_A2S_STREAM_ORIGIN_KEY.to_string(), origin.encode_payload()),
+            (ARKWL_A2S_KEY.to_string(), "v1|0123456789abcdef".to_string()),
             ("MOD1_s".to_string(), "1967741708:BBBB2222".to_string()),
             ("MOD2_s".to_string(), "1404697612:DUP".to_string()),
         ];
@@ -650,8 +694,10 @@ mod tests {
             packet.extend_from_slice(v.as_bytes());
             packet.push(0);
         }
-        let (found_origin, mods) = parse_rules(&packet);
+        let (found_origin, mods, friends) = parse_rules_all(&packet);
         assert_eq!(found_origin, Some(origin));
+        assert_eq!(friends, Some(FriendsAdvertise { salt: "0123456789abcdef".into() }));
+        assert_eq!(parse_rules_friends_list(&packet), friends);
         assert_eq!(
             mods,
             vec![

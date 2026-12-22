@@ -388,6 +388,7 @@ mod tests {
                 .unwrap()
             }),
             mods: Vec::new(),
+            friends_list: None,
         }
     }
 
