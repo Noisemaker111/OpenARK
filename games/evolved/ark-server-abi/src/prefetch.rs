@@ -79,7 +79,7 @@ pub unsafe fn tick_target(tf: usize) {
 /// `chunks` is the chunk table holding `num` items.
 #[inline(always)]
 pub unsafe fn object_item(chunks: usize, num: i32, index: i32) -> usize {
-    if index < 0 || index >= num || !canonical(chunks) {
+    if !(0..num).contains(&index) || !canonical(chunks) {
         return 0;
     }
     let i = index as usize;

@@ -14,7 +14,7 @@ use game_toolkit::ptr::GamePtr;
 
 const SYM_TICK: &str = "?Tick@FMediaFoundationMovieStreamer@@UEAA_NM@Z";
 const SYM_CLOSE: &str = "?CloseMovie@FMediaFoundationMovieStreamer@@AEAAXXZ";
-const TICK_START: &[u8] = &[0x48, 0x89, 0x5c, 0x24, 0x10, 0x57, 0x48, 0x83, 0xec, 0x40, 0x48, 0x8b, 0x59, 0x38];
+const PROLOGUE_TICK: &[u8] = &[0x48, 0x89, 0x5c, 0x24, 0x10, 0x57, 0x48, 0x83, 0xec, 0x40, 0x48, 0x8b, 0x59, 0x38];
 
 /// `FMediaFoundationMovieStreamer`
 const VIDEO_PLAYER: usize = 0x58;
@@ -48,7 +48,7 @@ unsafe extern "system" fn tick(this: *mut c_void, seconds: f32) -> bool {
 pub fn install() {
     let done = crate::ue::sym(SYM_CLOSE).zip(crate::ue::sym(SYM_TICK)).ok_or("not found").and_then(|(close, at)| {
         CLOSE.store(close, std::sync::atomic::Ordering::Release);
-        unsafe { crate::host::hook_detour(at, TICK_START, fn_addr(tick as TickFn), &TICK) }
+        unsafe { crate::host::hook_detour(at, PROLOGUE_TICK, fn_addr(tick as TickFn), &TICK) }
     });
     if let Err(why) = done {
         crate::log(&format!("loadfix: missing start-up movie: off, {why}"));

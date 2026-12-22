@@ -18,7 +18,7 @@ use crate::opt_registry::{self, ids};
 const SYM_UPDATE_STREAMING_TEXTURES: &str =
     "?UpdateStreamingTextures@FStreamingManagerTexture@@IEAAXAEAUFStreamingContext@@HH@Z";
 /// push rbx; push rbp; push r12; push r13; sub rsp,38h; mov r12,rdx; mov r13,rcx
-const PROLOGUE: &[u8] = &[
+const PROLOGUE_UPDATE_STREAMING_TEXTURES: &[u8] = &[
     0x40, 0x53, 0x55, 0x41, 0x54, 0x41, 0x55, 0x48, 0x83, 0xec, 0x38, 0x4c, 0x8b, 0xe2, 0x4c, 0x8b, 0xe9,
 ];
 
@@ -65,7 +65,7 @@ pub(super) fn install(at: &dyn Fn(&str) -> Option<usize>) {
         crate::log("cpufix: texture-streaming fetch-ahead skipped (symbol missing)");
         return;
     };
-    match unsafe { crate::host::hook_detour(addr, PROLOGUE, fn_addr(update_streaming_textures as UpdateFn), &ORIG) } {
+    match unsafe { crate::host::hook_detour(addr, PROLOGUE_UPDATE_STREAMING_TEXTURES, fn_addr(update_streaming_textures as UpdateFn), &ORIG) } {
         Ok(_) => crate::log("cpufix: texture-streaming fetch-ahead installed"),
         Err(e) => crate::log(&format!("cpufix: texture-streaming fetch-ahead skipped ({e})")),
     }

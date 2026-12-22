@@ -136,7 +136,7 @@ pub unsafe fn read_conn_steam_id(conn: usize) -> u64 {
         return 0;
     }
     let to_string_fn = unsafe { *((vt + UNIQUE_NET_ID_TO_STRING_VTABLE_OFF) as *const usize) };
-    if to_string_fn < 0x0040_0000 || to_string_fn >= 0x0000_8000_0000_0000 {
+    if !(0x0040_0000..0x0000_8000_0000_0000).contains(&to_string_fn) {
         return 0;
     }
     let to_string: extern "C" fn(*mut FString, usize) = unsafe { std::mem::transmute(to_string_fn) };

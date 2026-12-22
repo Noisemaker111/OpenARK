@@ -18,7 +18,7 @@ use crate::opt_registry::{self, ids};
 
 const SYM_ITERATOR: &str = "??0TIterator@FUObjectArray@@QEAA@AEBV1@_N@Z";
 /// push rbx; sub rsp,30h; mov rbx,rcx; mov dword ptr [rcx+8],0FFFFFFFFh
-const PROLOGUE: &[u8] = &[0x40, 0x53, 0x48, 0x83, 0xec, 0x30, 0x48, 0x8b, 0xd9, 0xc7, 0x41, 0x08, 0xff, 0xff, 0xff, 0xff];
+const PROLOGUE_ITERATOR: &[u8] = &[0x40, 0x53, 0x48, 0x83, 0xec, 0x30, 0x48, 0x8b, 0xd9, 0xc7, 0x41, 0x08, 0xff, 0xff, 0xff, 0xff];
 const SYM_REACHABILITY: &str = "?PerformReachabilityAnalysis@FArchiveRealtimeGC@@QEAAXW4EObjectFlags@@_N@Z";
 const SYM_COLLECT: &str = "?CollectGarbage@@YAXW4EObjectFlags@@_N@Z";
 const SYM_ASSEMBLE: &str = "?AssembleReferenceTokenStream@UClass@@QEAAXXZ";
@@ -141,7 +141,7 @@ pub(super) fn install(at: &dyn Fn(&str) -> Option<usize>) {
     AT_SWEEP.store(sweep_at, Relaxed);
     ASSEMBLE.store(assemble, Relaxed);
     COUNT.store(count, Relaxed);
-    match unsafe { crate::host::hook_detour(addr, PROLOGUE, fn_addr(new_iterator as unsafe extern "system" fn()), &ORIG) } {
+    match unsafe { crate::host::hook_detour(addr, PROLOGUE_ITERATOR, fn_addr(new_iterator as unsafe extern "system" fn()), &ORIG) } {
         Ok(_) => crate::log("cpufix/gc: the two passes over every object are shared over several cores"),
         Err(e) => crate::log(&format!("cpufix/gc: shared passes skipped ({e})")),
     }
