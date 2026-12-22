@@ -399,6 +399,8 @@ export interface AuthInfo {
   cluster: string;
   google: boolean;
   password: boolean;
+  signups?: boolean;
+  test_signup?: boolean;
 }
 
 export interface HubNodeSummary {

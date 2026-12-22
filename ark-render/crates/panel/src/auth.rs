@@ -96,12 +96,15 @@ pub async fn me(State(app): State<Shared>, h: HeaderMap) -> Response {
     }
 }
 
-pub async fn auth_info(State(app): State<Shared>) -> Response {
+pub async fn auth_info(State(app): State<Shared>, h: HeaderMap) -> Response {
+    let test_signup = crate::rent::test_signup_allowed(&app, &h);
     let c = app.cfg();
     Json(json!({
         "google": app.google.is_some(),
         "password": password_login_allowed(&app, &c),
         "dev_test_user": app.dev_test_user,
+        "signups": c.signups_on,
+        "test_signup": test_signup,
         "cluster": c.game.session_name,
     }))
     .into_response()
@@ -250,6 +253,13 @@ pub async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): 
     let invite = cookie_val(&h, "ark_invite");
     let person = match sign_in_person(&app, &invite, &email) {
         Ok(p) => p,
+        // Someone new can make an account to ask for a server. It is not a session.
+        Err(_) if invite.is_empty() && app.cfg().signups_on => {
+            return match crate::rent::sign_up(&app, &email, &display_name) {
+                Ok(cookie) => ([(header::SET_COOKIE, cookie)], Redirect::temporary("/")).into_response(),
+                Err(why) => auth_error_page("Sign-up failed", &html_escape(&why)),
+            };
+        }
         Err(why) => return auth_error_page("Not on the access list", &format!("Signed in as <b>{}</b>. {why}", html_escape(&email))),
     };
     let name = if person.name.is_empty() { display_name } else { person.name.clone() };
@@ -260,7 +270,7 @@ pub async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): 
     });
     let mut headers = HeaderMap::new();
     headers.append(header::SET_COOKIE, session_cookie(&token).parse().unwrap());
-    for gone in ["ark_oauth_state", "ark_invite"] {
+    for gone in ["ark_oauth_state", "ark_invite", "ark_visitor"] {
         headers.append(header::SET_COOKIE, format!("{gone}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0").parse().unwrap());
     }
     (headers, Redirect::temporary("/")).into_response()
@@ -383,7 +393,9 @@ pub async fn logout(State(app): State<Shared>, h: HeaderMap) -> Response {
             m.remove(&session_token(&h));
         });
     }
-    ([(header::SET_COOKIE, "ark_session=; Path=/; Max-Age=0")], Json(json!({ "ok": true }))).into_response()
+    crate::rent::sign_out(&app, &h);
+    let gone = axum::response::AppendHeaders([(header::SET_COOKIE, "ark_session=; Path=/; Max-Age=0"), (header::SET_COOKIE, "ark_visitor=; Path=/; Max-Age=0")]);
+    (gone, Json(json!({ "ok": true }))).into_response()
 }
 
 /// Sets the owner or friend sign-in password (`password` command). Everyone who signed in

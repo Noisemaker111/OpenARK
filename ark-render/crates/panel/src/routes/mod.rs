@@ -12,6 +12,7 @@ pub mod table;
 
 use crate::api;
 use crate::auth;
+use crate::rent;
 use crate::state::{Shared, events_stream};
 use axum::extract::{Path as UrlPath, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -27,6 +28,7 @@ pub fn router(app: Shared) -> Router {
     Router::new()
         .route("/", get(page))
         .route("/access", get(page))
+        .route("/games", get(page))
         .route("/ark", get(page))
         .route("/server/{id}", get(page))
         .route("/assets/app.js", get(app_js))
@@ -40,6 +42,10 @@ pub fn router(app: Shared) -> Router {
         .route("/internal/dynamic-config", get(settings::internal_dynamic_config))
         .route("/api/auth/info", get(auth::auth_info))
         .route("/api/me", get(auth::me))
+        .route("/api/rent", get(rent::overview))
+        .route("/api/rent/request", post(rent::request))
+        .route("/api/rent/close", post(rent::close))
+        .route("/api/rent/test-signup", post(rent::test_signup))
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
         .route("/api/v1", get(api::http::list))
@@ -119,6 +125,7 @@ pub fn router(app: Shared) -> Router {
 pub const NOT_COMMANDS: &[(&str, &str)] = &[
     ("/", "page"),
     ("/access", "page"),
+    ("/games", "page"),
     ("/ark", "page"),
     ("/server/{id}", "page"),
     ("/assets/app.js", "static asset"),
@@ -132,6 +139,8 @@ pub const NOT_COMMANDS: &[(&str, &str)] = &[
     ("/internal/dynamic-config", "loopback config ARK itself reads"),
     ("/api/auth/info", "sign-in"),
     ("/api/me", "sign-in: who the caller is and what they were given"),
+    ("/api/rent", "new people asking for a server; no command reads or writes it"),
+    ("/api/rent/", "new people asking for a server; no command reads or writes it"),
     ("/api/login", "sign-in"),
     ("/api/logout", "sign-in"),
     ("/api/events", "page refresh stream"),
@@ -239,7 +248,8 @@ async fn art(axum::extract::Path(name): axum::extract::Path<String>) -> Response
             }
         };
     }
-    match art!("TheIsland", "Ragnarok", "Aberration_P", "Extinction", "Genesis", "Gen2") {
+    match art!("TheIsland", "Ragnarok", "Aberration_P", "Extinction", "Genesis", "Gen2",
+        "ARK", "Minecraft", "Terraria", "Factorio", "Valheim", "Palworld", "Satisfactory", "Zomboid", "VRising", "Enshrouded", "CoreKeeper") {
         Some(bytes) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "public, max-age=604800")], bytes.to_vec()).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }

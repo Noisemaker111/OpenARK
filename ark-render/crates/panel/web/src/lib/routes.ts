@@ -17,7 +17,7 @@ import {
 import type { GameServerTab } from "../views/GameServerView";
 
 export type ArkTabId = "cluster" | "live" | "analytics" | "dinos" | "guide" | "performance" | "rates" | "mods" | "players" | "backups" | "system";
-export type Scope = { kind: "hub" } | { kind: "access" } | { kind: "ark" } | { kind: "server"; id: string };
+export type Scope = { kind: "hub" } | { kind: "access" } | { kind: "games" } | { kind: "ark" } | { kind: "server"; id: string };
 
 export const ARK_TABS: Array<{ id: ArkTabId; label: string; short: string; Icon: typeof Server; mobile?: boolean }> = [
   { id: "cluster", label: "Server tools", short: "Tools", Icon: Server, mobile: true },
@@ -59,6 +59,10 @@ export function parseLocation(
 
   if (path.startsWith("/access")) {
     return { scope: { kind: "access" }, arkTab: "cluster", serverTab: "console" };
+  }
+
+  if (path.startsWith("/games")) {
+    return { scope: { kind: "games" }, arkTab: "cluster", serverTab: "console" };
   }
 
   const srvMatch = path.match(/^\/server\/([A-Za-z0-9_-]+)/);

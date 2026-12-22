@@ -115,6 +115,10 @@ pub struct Config {
     /// console and the join password, which a Manager does not get.
     #[serde(default)]
     pub roles_on: bool,
+    /// Lets new people make an account with Google and ask for a game server. Off until
+    /// Jon opens sign-ups.
+    #[serde(default)]
+    pub signups_on: bool,
     #[serde(default)]
     pub allow_password_login: Option<bool>,
     pub friends_can_use_console: bool,
@@ -968,6 +972,7 @@ pub mod tests {
             owner_emails: vec![],
             friend_emails: vec![],
             roles_on: false,
+            signups_on: false,
             people: vec![],
             allow_password_login: Some(false),
             friends_can_use_console: true,

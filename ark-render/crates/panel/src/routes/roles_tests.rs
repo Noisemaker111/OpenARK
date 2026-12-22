@@ -249,7 +249,7 @@ async fn every_role_against_another_games_server() {
 
 /// Addresses that need no sign-in, each for a stated reason.
 const OPEN: &[&str] = &[
-    "/", "/access", "/ark", "/server/{id}", "/assets/app.js", "/assets/app.css", "/art/{name}", "/icons/{file}", "/maps-art/{file}",
+    "/", "/access", "/games", "/ark", "/server/{id}", "/assets/app.js", "/assets/app.css", "/art/{name}", "/icons/{file}", "/maps-art/{file}",
     "/auth/google", "/auth/google/callback", "/invite/{token}", "/internal/dynamic-config", "/api/auth/info", "/api/login",
     "/api/logout",
     // The game client downloads map art and updates without a website sign-in.
@@ -271,7 +271,7 @@ fn no_address_is_left_out_of_the_matrix() {
             u.len() == parts.len() && parts.iter().zip(&u).all(|(p, x)| p.starts_with('{') || p == x)
         })
     };
-    let elsewhere = ["/api/v1", "/api/events", "/api/workshop", "/api/workshop/search", "/api/me", "/api/hub/overview", "/api/hub/eggs", "/api/hub/egg-index", "/api/hub/eggs/import", "/api/hub/servers", "/api/hub/servers/{id}", "/api/hub/whitelist"];
+    let elsewhere = ["/api/v1", "/api/events", "/api/workshop", "/api/workshop/search", "/api/me", "/api/rent", "/api/rent/request", "/api/rent/close", "/api/rent/test-signup", "/api/hub/overview", "/api/hub/eggs", "/api/hub/egg-index", "/api/hub/eggs/import", "/api/hub/servers", "/api/hub/servers/{id}", "/api/hub/whitelist"];
     let missing: Vec<&str> = include_str!("mod.rs")
         .lines()
         .filter_map(|l| l.trim().strip_prefix(".route("))
@@ -415,4 +415,72 @@ fn until_roles_are_on_an_old_list_friend_keeps_what_they_had() {
     assert!(!run.allowed(&who("stranger@dev.test"), &c));
     c.roles_on = true;
     assert!(!run.allowed(&who("pal@dev.test"), &c));
+}
+
+/// Someone who signed up to ask for a server can do that and nothing else.
+#[tokio::test]
+async fn a_new_person_can_ask_for_a_server_and_nothing_else() {
+    let app = site("rent");
+    let want = r#"{"game":"terraria","server_name":"Our world","players":"5–10"}"#;
+    let call = |who: &'static str, cookie: String, method: &'static str, uri: &'static str, body: &'static str| {
+        let app = app.clone();
+        async move {
+            let mut r = Request::builder().method(method).uri(uri).header("x-ark-panel", "1").header("content-type", "application/json");
+            if !who.is_empty() {
+                r = r.header("cookie", format!("ark_session={who}"));
+            } else if !cookie.is_empty() {
+                r = r.header("cookie", cookie);
+            }
+            let res = tower::ServiceExt::oneshot(router(app), r.body(Body::from(body)).unwrap()).await.unwrap();
+            let status = res.status().as_u16();
+            (status, String::from_utf8_lossy(&axum::body::to_bytes(res.into_body(), 4 << 20).await.unwrap()).into_owned())
+        }
+    };
+    let cookie = crate::rent::sign_up(&app, "new@example.com", "New Person").unwrap().split(';').next().unwrap().to_string();
+
+    // Shut until sign-ups are opened.
+    assert_eq!(call("", cookie.clone(), "GET", "/api/rent", "").await.0, 404);
+    assert_eq!(call("", cookie.clone(), "POST", "/api/rent/request", want).await.0, 404);
+    app.cfg.write().unwrap().signups_on = true;
+    assert_eq!(call("", String::new(), "GET", "/api/rent", "").await.0, 401);
+    assert_eq!(call("", "ark_visitor=guess".into(), "GET", "/api/rent", "").await.0, 401);
+
+    // Nothing else opens to a visitor, under either cookie name.
+    let token = cookie.split_once('=').unwrap().1;
+    for c in [cookie.clone(), format!("ark_session={token}")] {
+        for (method, uri, body, _) in ark_routes().into_iter().chain(hub_routes("abcd1234")) {
+            let mut r = Request::builder().method(method).uri(&uri).header("x-ark-panel", "1").header("content-type", "application/json").header("cookie", &c);
+            r = r.header("x-forwarded-for", "203.0.113.9");
+            let res = tower::ServiceExt::oneshot(router(app.clone()), r.body(Body::from(body)).unwrap()).await.unwrap();
+            assert!(!let_in(res.status().as_u16()), "visitor {method} {uri}: {}", res.status());
+        }
+        for uri in ["/api/me", "/api/v1", "/api/events", "/api/hub/overview"] {
+            assert_eq!(call("", c.clone(), "GET", uri, "").await.0, 401, "{uri}");
+        }
+    }
+
+    let (status, answer) = call("", cookie.clone(), "POST", "/api/rent/request", want).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(call("", cookie.clone(), "POST", "/api/rent/request", want).await.0, 400, "asked twice");
+    assert_eq!(call("", cookie.clone(), "POST", "/api/rent/request", r#"{"game":"doom","server_name":"x","players":"1–4"}"#).await.0, 400);
+    let (_, seen) = call("", cookie.clone(), "GET", "/api/rent", "").await;
+    assert!(seen.contains("Our world") && seen.contains(r#""all":null"#), "{seen}");
+    let id = serde_json::from_str::<serde_json::Value>(&seen).unwrap()["mine"][0]["id"].as_str().unwrap().to_string();
+
+    // Only an Owner of everything sees other people's requests or clears them.
+    for who in [MANAGER, HELPER, ELSEWHERE] {
+        let (_, seen) = call(who, String::new(), "GET", "/api/rent", "").await;
+        assert!(!seen.contains("new@example.com"), "{who}: {seen}");
+        let close: &'static str = Box::leak(format!(r#"{{"id":"{id}"}}"#).into_boxed_str());
+        assert_eq!(call(who, String::new(), "POST", "/api/rent/close", close).await.0, 404, "{who}");
+    }
+    let (_, seen) = call(OWNER, String::new(), "GET", "/api/rent", "").await;
+    assert!(seen.contains("new@example.com"), "{seen}");
+
+    // No dev sign-up on a site with a real address.
+    assert_eq!(call("", String::new(), "POST", "/api/rent/test-signup", r#"{"name":"a","email":"a@b.test"}"#).await.0, 404);
+
+    let res = tower::ServiceExt::oneshot(router(app.clone()), Request::builder().method("POST").uri("/api/logout").header("x-ark-panel", "1").header("cookie", &cookie).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res.status().as_u16(), 200);
+    assert_eq!(call("", cookie, "GET", "/api/rent", "").await.0, 401, "signed out");
 }

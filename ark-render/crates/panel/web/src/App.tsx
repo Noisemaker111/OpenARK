@@ -31,6 +31,9 @@ import { AnalyticsView } from "./views/AnalyticsView";
 import { LiveTruthView } from "./views/LiveTruthView";
 import { PlayView } from "./views/PlayView";
 import { HubAccessView } from "./views/HubAccessView";
+import { GamesView } from "./views/GamesView";
+import { ServerRequests } from "./components/ServerRequests";
+import { GAMES, type Rent } from "./lib/rent";
 import { GameServerView, type GameServerTab } from "./views/GameServerView";
 
 export function App() {
@@ -41,6 +44,8 @@ export function App() {
 
   const [auth, setAuth] = useState<AuthInfo | null>(null);
   const [signedOut, setSignedOut] = useState(false);
+  // Present only while sign-ups are open. A visitor is someone with an account and no server.
+  const [rent, setRent] = useState<Rent | null>(null);
   const [status, setStatus] = useState<StatusResp | null>(null);
   const [hub, setHub] = useState<HubOverviewResp | null>(null);
   const [cfg, setCfg] = useState<SettingsResp | null>(null);
@@ -77,7 +82,13 @@ export function App() {
 
   const goAccess = () => {
     setScope({ kind: "access" });
+    void refreshRent();
     window.history.pushState(null, "", "/access");
+  };
+
+  const goGames = () => {
+    setScope({ kind: "games" });
+    window.history.pushState(null, "", "/games");
   };
 
   const goArk = (nextTab: ArkTabId = "cluster") => {
@@ -126,6 +137,17 @@ export function App() {
     }
     runningJobs.current = now;
   }, [status]);
+
+  const refreshRent = useCallback(async () => {
+    setRent(await api<Rent>("/api/rent").catch(() => null));
+  }, []);
+
+  const signOut = async () => {
+    await post("/api/logout").catch(() => {});
+    setRent(null);
+    setSignedOut(true);
+    setAuth(await api<AuthInfo>("/api/auth/info").catch(() => null));
+  };
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -192,12 +214,13 @@ export function App() {
   // Initial load
   useEffect(() => {
     void refreshStatus();
+    void refreshRent();
     void refreshHub();
     void refreshSettings();
     void refreshClientInfo();
     void refreshBackups();
     void refreshLogs();
-  }, [refreshStatus, refreshHub, refreshSettings, refreshClientInfo, refreshBackups, refreshLogs]);
+  }, [refreshStatus, refreshRent, refreshHub, refreshSettings, refreshClientInfo, refreshBackups, refreshLogs]);
 
   // Real-time Server-Sent Events (/api/events) with automatic reconnect & visibility pause.
   const tabRef = useRef<ArkTabId>(tab);
@@ -205,8 +228,9 @@ export function App() {
   const scopeRef = useRef<Scope>(scope);
   scopeRef.current = scope;
 
+  const visitor = rent?.visitor === true;
   useEffect(() => {
-    if (signedOut) return;
+    if (signedOut || visitor) return;
     let es: EventSource | null = null;
     let closed = false;
     const connect = () => {
@@ -261,7 +285,7 @@ export function App() {
       document.removeEventListener("visibilitychange", onVis);
       es?.close();
     };
-  }, [signedOut, refreshStatus, refreshHub, refreshSettings, refreshClientInfo, refreshLogs, refreshBackups]);
+  }, [signedOut, visitor, refreshStatus, refreshHub, refreshSettings, refreshClientInfo, refreshLogs, refreshBackups]);
 
   // Ctrl+K / Cmd+K shortcut
   useEffect(() => {
@@ -275,6 +299,24 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  if (rent?.visitor) {
+    return (
+      <div className="min-h-screen bg-bg text-fg">
+        <Toaster theme="dark" position="bottom-right" richColors closeButton toastOptions={{ style: { fontSize: "14px" } }} />
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-4 bg-bg px-4 md:px-10">
+          <span className="text-lg font-extrabold">{SITE_NAME}</span>
+          <span className="ml-auto hidden text-sm text-muted sm:inline">{rent.name}</span>
+          <button type="button" onClick={() => void signOut()} className="ml-auto text-sm text-muted hover:text-fg sm:ml-0">
+            Sign out
+          </button>
+        </header>
+        <main>
+          <GamesView rent={rent} onRefresh={refreshRent} />
+        </main>
+      </div>
+    );
+  }
+
   if (signedOut) {
     return (
       <div className="min-h-screen bg-bg bg-cover bg-center flex items-center justify-center p-4" style={{ backgroundImage: "url(/art/TheIsland.jpg)" }}>
@@ -283,7 +325,7 @@ export function App() {
           <div className="flex items-center gap-3">
             <div>
               <h1 className="text-2xl font-extrabold text-fg">{SITE_NAME}</h1>
-              <p className="text-xs text-muted">Approved Google accounts only</p>
+              <p className="text-xs text-muted">{auth?.signups ? "Your own game server. Sign in or make an account." : "Approved Google accounts only"}</p>
             </div>
           </div>
 
@@ -297,6 +339,36 @@ export function App() {
               </svg>
               Continue with Google
             </a>
+          )}
+
+          {auth?.signups && (
+            <div className="grid grid-cols-4 gap-1">
+              {GAMES.slice(0, 8).map((g) => (
+                <img key={g.id} src={`/art/${g.art}-s.jpg`} alt={g.name} title={g.name} className="aspect-[460/215] w-full object-cover" />
+              ))}
+            </div>
+          )}
+
+          {auth?.test_signup && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await post("/api/rent/test-signup", { name: loginName, email: loginPw });
+                  await refreshRent();
+                } catch (err) {
+                  notify.err(err);
+                }
+              }}
+              className="space-y-3 border-t border-line pt-3"
+            >
+              <p className="text-xs text-muted">Test sign-up (this copy only)</p>
+              <Input value={loginName} onChange={(e) => setLoginName(e.target.value)} placeholder="Test name" aria-label="Test name" required />
+              <Input type="email" value={loginPw} onChange={(e) => setLoginPw(e.target.value)} placeholder="Test email" aria-label="Test email" required />
+              <button type="submit" className={buttonClass("secondary", "md", "w-full")}>
+                Sign up
+              </button>
+            </form>
           )}
 
           {auth?.password && (
@@ -340,7 +412,8 @@ export function App() {
           go: () => goArk(id),
         }))
       : []),
-    { label: "People", on: scope.kind === "access", go: goAccess },
+    ...(rent ? [{ label: "Games", on: scope.kind === "games", go: goGames }] : []),
+    { label: rent?.all?.length ? `People (${rent.all.length})` : "People", on: scope.kind === "access", go: goAccess },
   ];
   const more = hasArk ? ARK_TABS.filter((t) => !["players", "rates", "mods", "backups"].includes(t.id)) : [];
 
@@ -389,10 +462,7 @@ export function App() {
             </span>
             <button
               type="button"
-              onClick={async () => {
-                await post("/api/logout").catch(() => {});
-                setSignedOut(true);
-              }}
+              onClick={() => void signOut()}
               className="hover:text-fg"
             >
               Sign out
@@ -416,7 +486,7 @@ export function App() {
         )}
       </header>
 
-      <main className={scope.kind === "hub" ? "" : `mx-auto w-full px-4 pb-24 md:px-10 ${scope.kind === "ark" && tab === "rates" ? "max-w-[84rem] pt-0" : "max-w-6xl pt-5 md:pt-8"}`}>
+      <main className={scope.kind === "hub" || scope.kind === "games" ? "" : `mx-auto w-full px-4 pb-24 md:px-10 ${scope.kind === "ark" && tab === "rates" ? "max-w-[84rem] pt-0" : "max-w-6xl pt-5 md:pt-8"}`}>
         {!status ? (
           <div className="text-xs text-muted py-12 text-center">Connecting to your servers…</div>
         ) : scope.kind === "hub" || (scope.kind === "ark" && !hasArk) ? (
@@ -436,7 +506,11 @@ export function App() {
             }}
             onOpenPeople={goAccess}
           />
+        ) : scope.kind === "games" ? (
+          rent ? <GamesView rent={rent} onRefresh={refreshRent} /> : <p className="py-12 text-center text-muted">Sign-ups aren't open.</p>
         ) : scope.kind === "access" ? (
+          <>
+          {rent?.all && <ServerRequests asks={rent.all} onRefresh={refreshRent} />}
           <HubAccessView
             hub={hub}
             ark={status.me.ark !== false}
@@ -444,6 +518,7 @@ export function App() {
             onOpenServerWhitelist={(id) => goServer(id, "whitelist")}
             onRefreshSettings={refreshSettings}
           />
+          </>
         ) : scope.kind === "server" ? (
           <GameServerView
             key={scope.id}

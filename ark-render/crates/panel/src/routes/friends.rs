@@ -100,6 +100,7 @@ mod tests {
             friend_emails: vec![],
             people: vec![],
             roles_on: false,
+            signups_on: false,
             allow_password_login: Some(true),
             friends_can_use_console: false,
             game: Game::new("SecretJoinPW".into(), "SecretAdminPW".into()),

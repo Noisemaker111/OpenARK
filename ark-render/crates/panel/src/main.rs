@@ -23,6 +23,7 @@ mod mods;
 mod pack;
 mod pelican;
 mod people;
+mod rent;
 mod routes;
 mod server;
 mod settings_history;
@@ -80,6 +81,7 @@ async fn main() {
                 friend_emails: vec![],
                 people: vec![],
                 roles_on: false,
+                signups_on: false,
                 allow_password_login: None,
                 friends_can_use_console: true,
                 game: config::Game::new(util::random_password().replace('-', "")[..8].to_string(), util::random_token(12)),

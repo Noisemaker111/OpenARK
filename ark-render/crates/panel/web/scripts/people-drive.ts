@@ -26,7 +26,7 @@ for (const name of ["systemctl", "sudo", "journalctl", "watch-run"]) {
 const env = { ...process.env, ARK_CONFIG: cfgPath, PATH: `${stubs}:${process.env.PATH}` };
 if (!from) Bun.spawnSync([bin, "init", join(dir, "ark"), "localhost"], { env });
 const cfg = JSON.parse(readFileSync(from ?? cfgPath, "utf8"));
-Object.assign(cfg, { listen: `127.0.0.1:${PORT}`, public_host: "localhost", ark_dir: join(dir, "ark"), steamcmd: join(dir, "steamcmd.sh"), allow_password_login: false, roles_on: true });
+Object.assign(cfg, { listen: `127.0.0.1:${PORT}`, public_host: "localhost", ark_dir: join(dir, "ark"), steamcmd: join(dir, "steamcmd.sh"), allow_password_login: false, roles_on: true, signups_on: true });
 if (!from) Object.assign(cfg, { owner_emails: ["owner@dev.test"], friend_emails: ["friend@dev.test"] });
 Object.assign(cfg.game, { server_password: SECRETS[0], admin_password: SECRETS[1] });
 mkdirSync(join(dir, "ark"), { recursive: true });
@@ -83,7 +83,7 @@ const send = (method: string, params: object = {}, sessionId?: string) =>
   });
 
 /** One person: their own cookies, their own window. */
-async function person(width: number, height: number) {
+async function person(width: number, height: number, asSite = false) {
   const size = (w: number, h: number) => ((width = w), (height = h), s("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: w < 600 ? 2 : 1, mobile: w < 600 }));
   const { browserContextId } = await send("Target.createBrowserContext");
   const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
@@ -96,6 +96,13 @@ async function person(width: number, height: number) {
       source: `{ const real = window.fetch; window.fetch = async (url, opts) => { const r = await real(url, opts);
         if (url !== '/api/status' || !r.ok || window.__raw) return r;
         return new Response(JSON.stringify({ ...await r.json(), ...${shown} }), { status: 200 }); }; }`,
+    });
+  }
+  // The sign-in page as the real site would show it: Google, and no test form.
+  if (asSite) {
+    await s("Page.addScriptToEvaluateOnNewDocument", {
+      source: `{ const real = window.fetch; window.fetch = async (url, opts) => { const r = await real(url, opts);
+        return url === '/api/auth/info' ? new Response(JSON.stringify({ ...await r.json(), google: true, test_signup: false })) : r; }; }`,
     });
   }
   await size(width, height);
@@ -134,11 +141,13 @@ async function person(width: number, height: number) {
   const call = (method: string, path: string, body?: object) =>
     js(`fetch(${JSON.stringify(path)}, { method: ${JSON.stringify(method)}, headers: { 'X-Ark-Panel': '1', 'content-type': 'application/json' }${body ? `, body: ${JSON.stringify(JSON.stringify(body))}` : ""} })
       .then(async r => ({ status: r.status, body: await r.text() }))`) as Promise<{ status: number; body: string }>;
-  const shot = async (name: string) => {
-    await js(`document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))`);
+  const shot = async (name: string, screenOnly = false) => {
+    await js(`Promise.all([...[...document.images].map(i => (i.loading = 'eager', i.decode().catch(() => {}))),
+      ...[...document.querySelectorAll('[data-art]')].map(e => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = e.dataset.art }))])
+      .then(() => document.fonts.ready).then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))`);
     const page = await js(`({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight })`);
     if (page.w > width) check(`${name}: nothing scrolls sideways`, false, `${page.w}px`);
-    const png = await s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.max(height, page.h), scale: 1 } });
+    const png = await s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: screenOnly ? height : Math.max(height, page.h), scale: 1 } });
     await Bun.write(join(out, `${name}.png`), Buffer.from(png.data, "base64"));
   };
   const buttons = () => js(`[...document.querySelectorAll('button,a')].filter(b => b.offsetParent && !b.matches(':disabled')).map(b => b.textContent.trim()).filter(Boolean)`) as Promise<string[]>;
@@ -250,6 +259,51 @@ await sam.text("Approved");
 await sam.shot("10-removed");
 await sam.go(new URL(samLink).pathname);
 check("a used link is dead", !(await sam.buttons()).includes("Accept and sign in"));
+
+for (const [width, height, at] of [[1440, 900, "desktop"], [390, 844, "phone"]] as const) {
+  step = `a new person, ${at}`;
+  const look = await person(width, height, true);
+  await look.go("/");
+  await look.text("Continue with Google");
+  await look.shot(`new-1-sign-in-${at}`);
+  const nina = await person(width, height);
+  await nina.go("/");
+  await nina.fill("Test name", at === "desktop" ? "Nina" : "Omar");
+  await nina.fill("Test email", `${at}@dev.test`);
+  await nina.click("Sign up");
+  await nina.text("Running today");
+  await nina.shot(`new-2-games-${at}`);
+  await nina.click("Terraria");
+  await nina.until(`document.querySelector('h1').textContent === 'Terraria'`);
+  await nina.js(`window.scrollTo(0, 0)`);
+  await nina.shot(`new-3-picked-${at}`, true);
+  await nina.click("Request a server");
+  await nina.fill("Server name", at === "desktop" ? "Nina's caves" : "Friday crew");
+  await nina.click("5–10");
+  await nina.shot(`new-4-ask-${at}`, true);
+  await nina.click("Send request");
+  await nina.text("Request sent");
+  await nina.shot(`new-5-sent-${at}`, true);
+  await nina.click("Done");
+  await nina.text("Your requests");
+  await nina.shot(`new-6-waiting-${at}`);
+  for (const path of ["/api/status", "/api/me", "/api/settings", "/api/hub/overview"]) {
+    const r = await nina.call("GET", path);
+    check(`a new person gets nothing from ${path}`, r.status === 401, r.status);
+  }
+  check("a new person cannot start a map", (await nina.call("POST", "/api/map/TheIsland/start", {})).status === 401);
+}
+step = "owner reads the requests";
+await owner.go("/access");
+await owner.text("Server requests");
+await owner.until(`!!document.querySelector('[aria-label="Change Kit"]')`);
+await owner.shot("new-7-owner-requests-desktop", true);
+await owner.size(390, 844);
+await owner.shot("new-7-owner-requests-phone", true);
+await owner.size(1440, 900);
+await owner.go("/games");
+await owner.text("Running today");
+await owner.shot("new-8-owner-games-desktop");
 
 check("no page crashed", errors.length === 0, errors.join(" | "));
 console.log(failed ? `${failed} failed` : "all passed");
