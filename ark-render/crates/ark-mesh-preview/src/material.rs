@@ -15,6 +15,8 @@ pub struct Material {
     pub normal: Option<Arc<Texture>>,
     /// `_l`: specular in red, roughness in blue.
     pub surface: Option<Arc<Texture>>,
+    /// `_r`: standalone linear roughness map (human skin, armor, environment rocks/sand).
+    pub roughness: Option<Arc<Texture>>,
     /// `Color0..5`, linear.
     pub colors: [Option<V3>; 6],
 }
@@ -25,9 +27,10 @@ enum Slot {
     Mask,
     Normal,
     Surface,
+    Roughness,
 }
 
-/// From the parameter's name, else from the texture's own `_d`/`_m`/`_n`/`_l` suffix.
+/// From the parameter's name, else from the texture's own `_d`/`_m`/`_n`/`_l`/`_r` suffix.
 fn classify(param: &str, texture: &str) -> Option<Slot> {
     let p = param.to_ascii_lowercase();
     if p.contains("detail") || p.contains("dirt") || p.contains("blood") || p.contains("wound") || p.contains("emissive") {
@@ -42,6 +45,9 @@ fn classify(param: &str, texture: &str) -> Option<Slot> {
     if p.contains("albedo") || p.contains("diffuse") || p.contains("basecolor") || p.contains("base color") {
         return Some(Slot::Diffuse);
     }
+    if p.contains("roughness") {
+        return Some(Slot::Roughness);
+    }
     if p.contains("material map") || p.contains("specular") {
         return Some(Slot::Surface);
     }
@@ -55,6 +61,8 @@ fn classify(param: &str, texture: &str) -> Option<Slot> {
         Some(Slot::Normal)
     } else if ends(&["_l"]) {
         Some(Slot::Surface)
+    } else if ends(&["_r"]) {
+        Some(Slot::Roughness)
     } else {
         None
     }
@@ -118,11 +126,17 @@ impl Material {
                 }
             }
         };
-        let (diffuse, mask, normal, surface) = (texture(Slot::Diffuse), texture(Slot::Mask), texture(Slot::Normal), texture(Slot::Surface));
+        let (diffuse, mask, normal, surface, roughness) = (
+            texture(Slot::Diffuse),
+            texture(Slot::Mask),
+            texture(Slot::Normal),
+            texture(Slot::Surface),
+            texture(Slot::Roughness),
+        );
         if diffuse.is_none() {
             notes.push(format!("{path}: no diffuse texture"));
         }
-        Ok(Self { diffuse, mask, normal, surface, colors: chain.colors })
+        Ok(Self { diffuse, mask, normal, surface, roughness, colors: chain.colors })
     }
 }
 

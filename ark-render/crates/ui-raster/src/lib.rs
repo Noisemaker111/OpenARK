@@ -92,7 +92,8 @@ pub struct Tri {
     pub col: [[f32; 4]; 3],
 }
 
-/// An opaque RGB float canvas of `w` x `h` output pixels, drawn at `ss`x and box-filtered down.
+/// An RGB (or RGBA when created via `new_transparent`) float canvas of `w` x `h` output pixels,
+/// drawn at `ss`x and box-filtered down.
 pub struct Canvas {
     out_w: u32,
     out_h: u32,
@@ -100,6 +101,7 @@ pub struct Canvas {
     h: u32,
     ss: u32,
     px: Vec<[f32; 3]>,
+    alpha: Vec<f32>,
 }
 
 impl Canvas {
@@ -121,18 +123,58 @@ impl Canvas {
                 });
             }
         }
-        Self { out_w: out_w.max(1), out_h: out_h.max(1), w, h, ss, px }
+        Self { out_w: out_w.max(1), out_h: out_h.max(1), w, h, ss, px, alpha: Vec::new() }
+    }
+
+    /// Empty transparent canvas (`rgba = [0, 0, 0, 0]`) for compositing runes or UI over 3D scenes.
+    pub fn new_transparent(out_w: u32, out_h: u32, ss: u32) -> Self {
+        let ss = ss.max(1);
+        let (w, h) = (out_w.max(1) * ss, out_h.max(1) * ss);
+        let n = (w * h) as usize;
+        Self { out_w: out_w.max(1), out_h: out_h.max(1), w, h, ss, px: vec![[0.0; 3]; n], alpha: vec![0.0; n] }
     }
 
     fn blend(&mut self, x: u32, y: u32, src: [f32; 4], blend: Blend) {
-        let d = &mut self.px[(y * self.w + x) as usize];
+        let idx = (y * self.w + x) as usize;
         let a = src[3].clamp(0.0, 1.0);
-        for k in 0..3 {
-            d[k] = match blend {
-                Blend::Opaque => src[k],
-                Blend::Translucent => src[k] * a + d[k] * (1.0 - a),
-                Blend::Additive => (d[k] + src[k] * a).min(1.0),
-            };
+        if self.alpha.is_empty() {
+            let d = &mut self.px[idx];
+            for k in 0..3 {
+                d[k] = match blend {
+                    Blend::Opaque => src[k],
+                    Blend::Translucent => src[k] * a + d[k] * (1.0 - a),
+                    Blend::Additive => (d[k] + src[k] * a).min(1.0),
+                };
+            }
+            return;
+        }
+        let d = &mut self.px[idx];
+        let da = self.alpha[idx];
+        match blend {
+            Blend::Opaque => {
+                for k in 0..3 { d[k] = src[k]; }
+                self.alpha[idx] = a;
+            }
+            Blend::Translucent => {
+                let out_a = a + da * (1.0 - a);
+                if out_a > 1e-6 {
+                    for k in 0..3 {
+                        d[k] = (src[k] * a + d[k] * da * (1.0 - a)) / out_a;
+                    }
+                }
+                self.alpha[idx] = out_a;
+            }
+            Blend::Additive => {
+                // Keep additive contribution in straight alpha so `finish()` averages cleanly.
+                let add_a = (a * src[0].max(src[1]).max(src[2])).clamp(0.0, 1.0);
+                let out_a = (da + add_a).clamp(0.0, 1.0);
+                if out_a > 1e-6 {
+                    for k in 0..3 {
+                        d[k] = ((d[k] * da + src[k] * a) / out_a).clamp(0.0, 1.0);
+                    }
+                }
+                self.alpha[idx] = out_a;
+            }
         }
     }
 
@@ -238,20 +280,46 @@ impl Canvas {
     pub fn finish(self) -> Image {
         let ss = self.ss;
         let n = (ss * ss) as f32;
+        let transparent = !self.alpha.is_empty();
         let mut rgba = Vec::with_capacity((self.out_w * self.out_h * 4) as usize);
         for y in 0..self.out_h {
             for x in 0..self.out_w {
-                let mut acc = [0.0f32; 3];
-                for sy in 0..ss {
-                    for sx in 0..ss {
-                        let p = self.px[((y * ss + sy) * self.w + x * ss + sx) as usize];
-                        for k in 0..3 {
-                            acc[k] += p[k];
+                if !transparent {
+                    let mut acc = [0.0f32; 3];
+                    for sy in 0..ss {
+                        for sx in 0..ss {
+                            let p = self.px[((y * ss + sy) * self.w + x * ss + sx) as usize];
+                            for k in 0..3 {
+                                acc[k] += p[k];
+                            }
                         }
                     }
+                    rgba.extend(acc.iter().map(|v| ((v / n).clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
+                    rgba.push(255);
+                } else {
+                    let mut acc = [0.0f32; 3];
+                    let mut acc_a = 0.0f32;
+                    for sy in 0..ss {
+                        for sx in 0..ss {
+                            let idx = ((y * ss + sy) * self.w + x * ss + sx) as usize;
+                            let a = self.alpha[idx];
+                            let p = self.px[idx];
+                            for k in 0..3 {
+                                acc[k] += p[k] * a;
+                            }
+                            acc_a += a;
+                        }
+                    }
+                    let out_a = (acc_a / n).clamp(0.0, 1.0);
+                    if acc_a > 1e-6 {
+                        for k in 0..3 {
+                            rgba.push(((acc[k] / acc_a).clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
+                        }
+                    } else {
+                        rgba.extend_from_slice(&[0, 0, 0]);
+                    }
+                    rgba.push((out_a * 255.0 + 0.5) as u8);
                 }
-                rgba.extend(acc.iter().map(|v| ((v / n).clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
-                rgba.push(255);
             }
         }
         Image { w: self.out_w, h: self.out_h, rgba }
@@ -323,6 +391,16 @@ mod tests {
         assert_eq!(px(0, 0), &[0, 0, 0, 255]);
         assert_eq!(px(3, 3), &[200, 100, 50, 255]);
         assert_eq!(px(7, 7), &[0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn transparent_canvas_preserves_alpha_and_blends() {
+        let mut c = Canvas::new_transparent(4, 4, 1);
+        c.tri(&Tri { pos: [[0.0, 0.0], [2.0, 0.0], [0.0, 2.0]], uv: [[0.0; 2]; 3], col: [[1.0, 0.5, 0.0, 0.5]; 3] }, None, Blend::Translucent);
+        let img = c.finish();
+        assert_eq!(img.rgba[3], 128); // top-left pixel covered at 0.5 alpha
+        assert_eq!(img.rgba[0], 255); // straight-alpha red stays full brightness
+        assert_eq!(img.rgba[(3 * 4 + 3) * 4 + 3], 0); // uncovered corner stays fully transparent
     }
 
     #[test]

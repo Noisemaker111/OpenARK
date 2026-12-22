@@ -1,0 +1,43 @@
+[package]
+name = "ark-studio"
+version = "0.1.0"
+edition = "2024"
+description = "Offline GPU mod studio reading real local ARK .uasset models, animations, textures, runes, particles, and sounds"
+
+# Standalone PC/dev tool (excluded from shipped ark-render payload and server libraries).
+[workspace]
+
+[dependencies]
+ark-contracts = { path = "../../helpers/ark-contracts" }
+ark-mesh-preview = { path = "../../ark-render/crates/ark-mesh-preview" }
+ark-ui = { path = "../../ark-render/crates/ark-ui", features = ["preview"] }
+dino-motion = { path = "../../ark-render/crates/dino-motion" }
+ui-raster = { path = "../../ark-render/crates/ui-raster" }
+bytemuck = { version = "1.25", features = ["derive"] }
+glam = "0.30"
+png = "0.18"
+pollster = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wgpu = "30.0"
+winit = "0.30"
+
+[profile.release]
+debug = "line-tables-only"
+opt-level = 2
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
+
+[profile.dev.package.ark-mesh-preview]
+opt-level = 3
+
+[profile.dev.package.ui-raster]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3

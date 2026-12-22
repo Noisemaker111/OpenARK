@@ -16,9 +16,9 @@ pub struct Anim {
     tracks: Vec<Track>,
 }
 
-/// Component-space bone transforms for a mesh, at `time` seconds (looping).
-pub fn pose(bones: &[Bone], anim: Option<&Anim>, time: f32) -> Vec<Transform> {
-    let mut out: Vec<Transform> = Vec::with_capacity(bones.len());
+/// Local-space bone transforms for a mesh at `time` seconds (looping).
+pub fn pose_local(bones: &[Bone], anim: Option<&Anim>, time: f32) -> Vec<Transform> {
+    let mut out = Vec::with_capacity(bones.len());
     for b in bones {
         let mut local = b.local;
         if let Some((a, t)) = anim.and_then(|a| Some((a, a.tracks.iter().find(|t| t.bone == b.name)?))) {
@@ -31,6 +31,16 @@ pub fn pose(bones: &[Bone], anim: Option<&Anim>, time: f32) -> Vec<Transform> {
                 local.pos = p;
             }
         }
+        out.push(local);
+    }
+    out
+}
+
+/// Forward kinematics from local-space bone transforms into component space.
+pub fn fk(bones: &[Bone], locals: &[Transform]) -> Vec<Transform> {
+    let mut out: Vec<Transform> = Vec::with_capacity(bones.len());
+    for (i, b) in bones.iter().enumerate() {
+        let local = locals.get(i).copied().unwrap_or(b.local);
         let world = match b.parent {
             Some(p) => Transform::compose(&out[p], &local),
             None => local,
@@ -38,6 +48,11 @@ pub fn pose(bones: &[Bone], anim: Option<&Anim>, time: f32) -> Vec<Transform> {
         out.push(world);
     }
     out
+}
+
+/// Component-space bone transforms for a mesh, at `time` seconds (looping).
+pub fn pose(bones: &[Bone], anim: Option<&Anim>, time: f32) -> Vec<Transform> {
+    fk(bones, &pose_local(bones, anim, time))
 }
 
 fn sample<T: Copy>(keys: &[(f32, T)], at: f32, lerp: impl Fn(T, T, f32) -> T) -> Option<T> {

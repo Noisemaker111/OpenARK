@@ -29,20 +29,20 @@ impl DinoSpec {
     }
 }
 
-struct Part {
-    mesh: Mesh,
-    materials: Vec<Material>,
+pub struct Part {
+    pub mesh: Mesh,
+    pub materials: Vec<Material>,
 }
 
 pub struct Dino {
     pub name: String,
     /// The body first, then anything worn (posed by the body's bones).
-    parts: Vec<Part>,
-    anim: Option<Anim>,
+    pub parts: Vec<Part>,
+    pub anim: Option<Anim>,
     pub anim_path: Option<String>,
     /// Mesh component: facing and scale.
-    component: Transform,
-    colors: [u8; 6],
+    pub component: Transform,
+    pub colors: [u8; 6],
     pub notes: Vec<String>,
 }
 
@@ -53,7 +53,7 @@ fn rotator(r: V3) -> [f32; 4] {
 }
 
 /// Loads a mesh and the materials of its slots, `overrides` replacing by slot.
-fn part(content: &Content, mesh_path: &str, overrides: &[Value], size: usize, notes: &mut Vec<String>) -> Result<Part, String> {
+pub fn load_part(content: &Content, mesh_path: &str, overrides: &[Value], size: usize, notes: &mut Vec<String>) -> Result<Part, String> {
     let mesh = Mesh::read(&*content.package(mesh_path)?).map_err(|e| format!("{mesh_path}: {e}"))?;
     let materials = mesh
         .materials
@@ -142,7 +142,7 @@ impl Dino {
             .ok_or_else(|| format!("{}: no skeletal mesh", spec.species))?
             .to_owned();
         let mut notes = Vec::new();
-        let body = part(content, &mesh_path, component.array("OverrideMaterials"), spec.texture_size, &mut notes)?;
+        let body = load_part(content, &mesh_path, component.array("OverrideMaterials"), spec.texture_size, &mut notes)?;
 
         let anim_bp = component.obj("AnimBlueprintGeneratedClass").and_then(|a| content.target(a));
         let mut anim = None;
@@ -165,7 +165,7 @@ impl Dino {
         if let Some(saddle) = &spec.saddle {
             let item = content.blueprint(saddle)?;
             let (mesh, overrides) = saddle_mesh(content, &item).ok_or_else(|| format!("{saddle}: attaches no skeletal mesh"))?;
-            parts.push(part(content, &mesh, &overrides, spec.texture_size, &mut notes)?);
+            parts.push(load_part(content, &mesh, &overrides, spec.texture_size, &mut notes)?);
         }
 
         let baby = bp.defaults.float("BabyScale").unwrap_or(0.1);

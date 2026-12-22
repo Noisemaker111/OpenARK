@@ -84,7 +84,7 @@ pub fn draw_rune_built<P: GlyphProjector>(list: &mut DrawList, rune: Rune<'_>, p
 }
 
 /// Overall size of each stage.
-fn stage_scale(stage: u8) -> f32 {
+pub fn stage_scale(stage: u8) -> f32 {
     [0.74, 0.86, 0.96, 1.02, 1.08][usize::from(stage.clamp(1, 5) - 1)]
 }
 

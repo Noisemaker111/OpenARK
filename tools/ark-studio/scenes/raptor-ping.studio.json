@@ -1,0 +1,89 @@
+{
+  "name": "raptor-ping",
+  "mod_id": "pings",
+  "description": "Wild Dino Ping mod preview: real ARK Raptor in Jungle Clearing with 3D tactical beacon ring, floating vertical marker, real ark_ui::tame_card HUD (tranq shots + captures), and real Raptor chortle audio",
+  "spot": "jungle",
+  "duration_s": 4.5,
+  "orbit_sweep_deg": 28.0,
+  "camera": {
+    "target": [
+      48.0,
+      0.0,
+      88.0
+    ],
+    "yaw_deg": -112.0,
+    "pitch_deg": 13.5,
+    "dist": 445.0,
+    "fov_deg": 40.0
+  },
+  "actor": {
+    "bp": "/Game/PrimalEarth/Dinos/Raptor/MegaRaptor_Character_BP.MegaRaptor_Character_BP_C",
+    "class_name": "MegaRaptor_Character_BP_C",
+    "colors": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "pos": [
+      -16.0,
+      0.0
+    ],
+    "yaw_deg": -135.0,
+    "scale": 1.0,
+    "reaction_anim": null
+  },
+  "survivor": {
+    "enabled": false,
+    "gear": "hide",
+    "pos": [
+      -240.0,
+      0.0
+    ],
+    "yaw_deg": 0.0,
+    "held_book": false
+  },
+  "fx": {
+    "kind": "world_ping",
+    "accent_rgb": [
+      0.95,
+      0.72,
+      0.28
+    ],
+    "radius_uu": 118.0,
+    "pulse_hz": 1.35
+  },
+  "ui": {
+    "kind": "tame_card",
+    "title": "Raptor  Lv 145",
+    "sex": "F",
+    "chip": "AGGRESSIVE",
+    "dist": "18 m",
+    "health": 0.76,
+    "torpor_cur": 420.0,
+    "torpor_max": 1120.0,
+    "xbow_mult": 2.15
+  },
+  "audio_beats": [
+    {
+      "asset_path": "/Game/PrimalEarth/Sound/SFX/Dinos/Raptor/pw_raptor_chortle",
+      "at_01": 0.18,
+      "volume": 0.9
+    },
+    {
+      "asset_path": "/Game/PrimalEarth/Sound/SFX/Dinos/Raptor/pw_raptor_attack_01",
+      "at_01": 0.65,
+      "volume": 0.85
+    }
+  ],
+  "include_magic_bed": false,
+  "budgets": {
+    "max_gpu_ms": 16.6,
+    "max_cpu_ms": 8.0,
+    "max_draws": 64,
+    "max_tris": 250000,
+    "max_vram_mb": 320.0
+  }
+}

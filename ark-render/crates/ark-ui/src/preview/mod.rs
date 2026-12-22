@@ -133,13 +133,7 @@ fn preview_ss() -> u32 {
     std::env::var("OPENARK_PREVIEW_SS").ok().and_then(|v| v.parse::<u32>().ok()).filter(|&n| n == 1 || n == 2).unwrap_or(2)
 }
 
-/// Renders `list` at its clip size over `backdrop` (scaled to fit) or a dark ARK-teal gradient,
-/// compositing any external RGBA `layers` (such as offline 3D dino renders) underneath the HUD.
-pub fn render_with_layers(list: &DrawList, tex: &Textures, fonts: &Fonts, backdrop: Option<&Image>, layers: &[ImageLayer]) -> Image {
-    let mut c = Canvas::new(list.clip_x as u32, list.clip_y as u32, preview_ss(), backdrop, [0.02, 0.07, 0.09], [0.05, 0.12, 0.14]);
-    for layer in layers {
-        c.blit_image(&layer.image, layer.x, layer.y, layer.w, layer.h);
-    }
+fn paint_list(c: &mut Canvas, list: &DrawList, tex: &Textures, fonts: &Fonts) {
     let portraits = ark::portraits();
     let image = |t: TextureRef| match t {
         TextureRef::InspectRenderTarget { native_res } => portraits.get(&native_res).map(|i| &**i),
@@ -161,7 +155,7 @@ pub fn render_with_layers(list: &DrawList, tex: &Textures, fonts: &Fonts, backdr
                         TextAlign::Center => 0.5,
                         TextAlign::Right => 1.0,
                     };
-                    cooked.draw(&mut c, style, text, scale * style.ue4_font_scalar(), x, y, color.to_linear(), align_x, center_y, shadow);
+                    cooked.draw(c, style, text, scale * style.ue4_font_scalar(), x, y, color.to_linear(), align_x, center_y, shadow);
                     continue;
                 }
                 let Some(f) = fonts.for_style(style) else { continue };
@@ -175,6 +169,28 @@ pub fn render_with_layers(list: &DrawList, tex: &Textures, fonts: &Fonts, backdr
             }
         }
     }
+}
+
+/// Renders `list` at its clip size over `backdrop` (scaled to fit) or a dark ARK-teal gradient,
+/// compositing any external RGBA `layers` (such as offline 3D dino renders) underneath the HUD.
+pub fn render_with_layers(list: &DrawList, tex: &Textures, fonts: &Fonts, backdrop: Option<&Image>, layers: &[ImageLayer]) -> Image {
+    let mut c = Canvas::new(list.clip_x as u32, list.clip_y as u32, preview_ss(), backdrop, [0.02, 0.07, 0.09], [0.05, 0.12, 0.14]);
+    for layer in layers {
+        c.blit_image(&layer.image, layer.x, layer.y, layer.w, layer.h);
+    }
+    paint_list(&mut c, list, tex, fonts);
+    c.finish()
+}
+
+/// Renders `list` onto a transparent RGBA canvas for compositing runes or UI over 3D GPU scenes.
+pub fn render_transparent(list: &DrawList, tex: &Textures, fonts: &Fonts) -> Image {
+    render_transparent_ss(list, tex, fonts, preview_ss())
+}
+
+/// Same as `render_transparent`, with explicit supersampling (`1` for fast real-time overlays).
+pub fn render_transparent_ss(list: &DrawList, tex: &Textures, fonts: &Fonts, ss: u32) -> Image {
+    let mut c = Canvas::new_transparent(list.clip_x as u32, list.clip_y as u32, ss);
+    paint_list(&mut c, list, tex, fonts);
     c.finish()
 }
 
