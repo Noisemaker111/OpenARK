@@ -8,11 +8,13 @@ import {
   dumpPngPath,
   evaluateAddClockMs,
   evaluateAddReceipt,
+  evaluateAddSuite,
   evaluateClockCommit,
   formatDuration,
   insertPubMod,
   insertScene,
   MOD_ADD_BUDGET_MS,
+  MOD_ADD_FREEZE_BUDGET_MS,
   MOD_BUDGET_MS,
   modNames,
   parseModArgs,
@@ -182,29 +184,72 @@ describe("openark mod", () => {
     expect(unlanded).toMatchObject({ ok: true, landed: "unlanded" });
   });
 
-  test("mod add-clock enforces the 5-second budget for durations and live-mods receipts", () => {
+  test("mod add-clock enforces the 5-second total and 100 ms freeze budgets for durations and live-mods receipts", () => {
     expect(MOD_ADD_BUDGET_MS).toBe(5_000);
-    expect(parseModArgs(["add-clock", "--ms", "420", "--label", "562231559"])).toMatchObject({ sub: "add-clock", ms: 420, label: "562231559" });
+    expect(MOD_ADD_FREEZE_BUDGET_MS).toBe(100);
+    expect(parseModArgs(["add-clock", "--ms", "420", "--freeze-ms", "47", "--label", "562231559"])).toMatchObject({ sub: "add-clock", ms: 420, freezeMs: 47, label: "562231559" });
     expect(parseModArgs(["add-clock", "--started", "2026-12-21T20:00:00Z", "--done", "now"])).toMatchObject({ sub: "add-clock", done: "now" });
     expect(parseModArgs(["add-clock", "--receipt", "live-mods.json"])).toMatchObject({ sub: "add-clock", receipt: "live-mods.json" });
     expect(() => parseModArgs(["add-clock"])).toThrow();
     expect(() => parseModArgs(["add-clock", "--ms", "nope"])).toThrow();
+    expect(() => parseModArgs(["add-clock", "--freeze-ms", "nope"])).toThrow();
 
     expect(evaluateAddClockMs(420, "562231559").ok).toBe(true);
-    expect(evaluateAddClockMs(5_000, "exact").ok).toBe(true);
+    expect(evaluateAddClockMs(420, "562231559", "ms", 47).ok).toBe(true);
+    expect(evaluateAddClockMs(5_000, "exact", "ms", 100).ok).toBe(true);
     const slow = evaluateAddClockMs(6_200, "big-mod");
     expect(slow.ok).toBe(false);
     expect(slow.reason).toContain("over 5.00 s budget by 1.20 s");
+    const frozen = evaluateAddClockMs(2_323, "splus", "ms", 2_256);
+    expect(frozen.ok).toBe(false);
+    expect(frozen.reason).toContain("freeze 2256 ms over 100 ms budget");
+    const oldSplus = evaluateAddClockMs(20_620, "splus-old", "ms", 15_450);
+    expect(oldSplus.ok).toBe(false);
+    expect(oldSplus.reason).toContain("over 5.00 s budget");
+    expect(oldSplus.reason).toContain("freeze 15450 ms over 100 ms budget");
 
-    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], freeze_ms: 812.5 }).ok).toBe(true);
+    // Passing receipt: fast total and imperceptible freeze.
+    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], freeze_ms: 47.2, max_freeze_ms: 47.2, add_total_ms: 121.5 }).ok).toBe(true);
+    // Legacy receipt without max_freeze_ms falls back to freeze_ms for the freeze check.
+    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], freeze_ms: 812.5 }).ok).toBe(false);
+    expect(evaluateAddReceipt({ phase: "done", mods: ["731604991"], wanted: ["731604991"], freeze_ms: 15_450 }).ok).toBe(false);
     expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], freeze_ms: 5_400 }).ok).toBe(false);
     expect(evaluateAddReceipt({ phase: "players downloading", mods: [], wanted: ["562231559"], freeze_ms: null }).ok).toBe(false);
     expect(evaluateAddReceipt({ phase: "done", mods: [], wanted: ["562231559"], freeze_ms: 200 }).ok).toBe(false);
     const t0 = "2026-12-22T00:00:00.000Z";
     const mtime_s = Math.floor((Date.parse(t0) + 1_250) / 1000);
     const mtime_ns = ((Date.parse(t0) + 1_250) % 1000) * 1e6;
-    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], mtime_s, mtime_ns }, { started: t0 })).toMatchObject({ ok: true, elapsedMs: 1_250 });
-    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], mtime_s: mtime_s + 5, mtime_ns }, { started: t0 }).ok).toBe(false);
+    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], max_freeze_ms: 47, mtime_s, mtime_ns }, { started: t0 })).toMatchObject({ ok: true, elapsedMs: 1_250, freezeMs: 47 });
+    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], max_freeze_ms: 47, mtime_s: mtime_s + 5, mtime_ns }, { started: t0 }).ok).toBe(false);
+    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], max_freeze_ms: 250, mtime_s, mtime_ns }, { started: t0 }).ok).toBe(false);
+
+    // Suite gate: fails on the WORST mod (never average), and requires usability.
+    expect(evaluateAddSuite([]).ok).toBe(false);
+    const allGood = evaluateAddSuite([
+      { id: "1", label: "a", role: "dev", axis: "size", elapsedMs: 1200, freezeMs: 40, usable: true },
+      { id: "2", label: "b", role: "holdout", axis: "creatures", elapsedMs: 4900, freezeMs: 95, usable: true },
+    ]);
+    expect(allGood.ok).toBe(true);
+    expect(allGood.worstElapsed?.elapsedMs).toBe(4900);
+    expect(allGood.worstFreeze?.freezeMs).toBe(95);
+    const avgGoodOneBad = evaluateAddSuite([
+      { id: "1", label: "fast", elapsedMs: 200, freezeMs: 20, usable: true },
+      { id: "2", label: "fast2", elapsedMs: 200, freezeMs: 20, usable: true },
+      { id: "3", label: "slow", elapsedMs: 6500, freezeMs: 40, usable: true },
+    ]);
+    expect(avgGoodOneBad.ok).toBe(false);
+    expect(avgGoodOneBad.reason).toContain("worst time slow (3) 6.50 s > 5.00 s");
+    const oneFrozen = evaluateAddSuite([
+      { id: "1", label: "fast", elapsedMs: 200, freezeMs: 20, usable: true },
+      { id: "2", label: "frozen", elapsedMs: 2100, freezeMs: 1500, usable: true },
+    ]);
+    expect(oneFrozen.ok).toBe(false);
+    expect(oneFrozen.reason).toContain("worst freeze frozen (2) 1500 ms > 100 ms");
+    const oneUnusable = evaluateAddSuite([
+      { id: "1", label: "broken", elapsedMs: 200, freezeMs: 20, usable: false, usableDetail: "no PGD" },
+    ]);
+    expect(oneUnusable.ok).toBe(false);
+    expect(oneUnusable.reason).toContain("unusable: broken (1)");
   });
 
   test("tools/mod.ts does not embed lib.rs or scenes.rs suffixes that pull unrelated tests in door", () => {

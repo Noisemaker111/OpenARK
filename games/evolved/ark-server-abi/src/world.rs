@@ -4,15 +4,16 @@
 use crate::offsets::{
     ACTIVE_MODS, ACTOR_ROOT_COMPONENT, CALL_BY_NAME, CALL_BY_NAME_PROLOGUE, CLASS_CDO, DESTROY_ACTOR, EXE_END,
     FCLASS_REMAPPING_SIZE, FIELD_NEXT, FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, FMODINFO_SIZE, FNAME_INIT_ANSI,
-    FNAME_INIT_ANSI_PROLOGUE, GENGINE, GET_GAME_WORLD, GET_GAME_WORLD_PROLOGUE, GWARN, LEVEL_ACTORS, LOAD_GAME_MODS,
+    FNAME_INIT_ANSI_PROLOGUE, FORCE_GC_ADDR, FORCE_GC_PROLOGUE, GENGINE, GET_GAME_WORLD, GET_GAME_WORLD_PROLOGUE,
+    GWARN, LEVEL_ACTORS, LOAD_GAME_MODS,
     LOAD_GAME_MODS_PROLOGUE, LOAD_INSTALLED_MODS, LOAD_INSTALLED_MODS_PROLOGUE, OBJ_CLASS, OBJ_NAME, OBJ_OUTER,
     PGD_REMAP_ITEMS, PRIMAL_INV_REMOVE_ITEM, PRIMAL_INV_REMOVE_ITEM_PROLOGUE, PRIMAL_ITEM_ADD_NEW_ITEM,
     PRIMAL_ITEM_ADD_NEW_ITEM_PROLOGUE, PRIMAL_ITEM_ID, PROP_OFFSET, SCENE_COMP_CUSTOM_LOC_BYTE, SCENE_COMP_LOC,
     SET_MODS, SET_MODS_PROLOGUE, SLOT_CONVERT_IDS, SLOT_LOAD_GAME_MODS, SLOT_POST_LOADED_MODS,
     SLOT_PRIMAL_BUFF_DEACTIVATE, SLOT_PROCESS_EVENT, SPAWN_ACTOR, STATIC_FIND_OBJECT, STATIC_LOAD_CLASS,
     STEAM_CONVERT_IDS, STRUCT_CHILDREN, STRUCT_SUPER, SUBSYSTEM_GET, SUBSYSTEM_GET_PROLOGUE, SUBSYSTEM_WORKSHOP,
-    TELEPORT_TO, UPDATE_PUBLISHED_SESSION, UPDATE_PUBLISHED_SESSION_PROLOGUE, WORLD_LEVELS, WORLD_PERSISTENT_LEVEL,
-    WORLD_TIME_SECONDS, prologue_ok,
+    TELEPORT_TO, UPDATE_PUBLISHED_SESSION, UPDATE_PUBLISHED_SESSION_PROLOGUE, WORLD_GC_FULL_PURGE_OFF,
+    WORLD_GC_TIMER_OFF, WORLD_LEVELS, WORLD_PERSISTENT_LEVEL, WORLD_TIME_SECONDS, prologue_ok,
 };
 use crate::reflect;
 use crate::ue::{
@@ -550,7 +551,8 @@ pub fn mount_mods(wanted: &[u64], always_rescan: bool) -> Result<f64, String> {
     let convert: extern "C" fn(usize, *const TArray<u64>, *mut TArray<u8>) =
         unsafe { std::mem::transmute(*((*(sub.obj as *const usize)) as *const usize).byte_add(SLOT_CONVERT_IDS)) };
 
-    let rescan_workshop = || {
+    let mut rescan_ms = 0.0f64;
+    let rescan_workshop = |rescan_ms: &mut f64| {
         if convert as usize != STEAM_CONVERT_IDS {
             return false;
         }
@@ -558,19 +560,25 @@ pub fn mount_mods(wanted: &[u64], always_rescan: bool) -> Result<f64, String> {
         if workshop == 0 {
             return false;
         }
+        let t = Instant::now();
         let rescan: extern "C" fn(usize) = unsafe { std::mem::transmute(LOAD_INSTALLED_MODS) };
         rescan(workshop);
+        *rescan_ms += t.elapsed().as_secs_f64() * 1000.0;
         true
     };
 
     if always_rescan {
-        rescan_workshop();
+        rescan_workshop(&mut rescan_ms);
     }
+    let t_convert = Instant::now();
     convert(sub.obj, &ids, &mut mods);
+    let mut convert_ms = t_convert.elapsed().as_secs_f64() * 1000.0;
     if mods.num as usize != wanted.len() {
-        if rescan_workshop() {
+        if rescan_workshop(&mut rescan_ms) {
             free_mod_infos(&mut mods, free);
+            let t_c2 = Instant::now();
             convert(sub.obj, &ids, &mut mods);
+            convert_ms += t_c2.elapsed().as_secs_f64() * 1000.0;
         } else {
             eprintln!(
                 "ark-server-abi: ConvertIdsToModInfos is {:#x} (expected Steam {STEAM_CONVERT_IDS:#x}); cannot rescan workshop",
@@ -591,17 +599,51 @@ pub fn mount_mods(wanted: &[u64], always_rescan: bool) -> Result<f64, String> {
         let missing: Vec<String> = wanted.iter().filter(|id| !loaded.contains(id)).map(u64::to_string).collect();
         Err(format!("not installed on the server: {}", missing.join(",")))
     } else {
+        let t_set = Instant::now();
         set_mods(&mods);
+        let set_ms = t_set.elapsed().as_secs_f64() * 1000.0;
         let load: extern "C" fn(usize, *const TArray<u8>, bool) -> bool = unsafe { std::mem::transmute(LOAD_GAME_MODS) };
         let post: extern "C" fn(usize) = unsafe { std::mem::transmute(*((evt + SLOT_POST_LOADED_MODS) as *const usize)) };
+        // Live mod adds do not unload packages; skip the stop-the-world ForceGarbageCollection(true)
+        // trigger that UShooterEngine::LoadGameMods schedules for the next UWorld::Tick (~216 ms).
+        let gc_saved = if unsafe { prologue_ok(FORCE_GC_ADDR, FORCE_GC_PROLOGUE) } {
+            let world = game_world();
+            if is_canonical_ptr(world) {
+                unsafe {
+                    let timer = *((world + WORLD_GC_TIMER_OFF) as *const f32);
+                    let full = *((world + WORLD_GC_FULL_PURGE_OFF) as *const u8);
+                    Some((world, timer, full))
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let t_load = Instant::now();
         let ok = load(engine, &mods, false);
+        let load_ms = t_load.elapsed().as_secs_f64() * 1000.0;
+        if let Some((world, timer, full)) = gc_saved {
+            unsafe {
+                *((world + WORLD_GC_TIMER_OFF) as *mut f32) = timer;
+                *((world + WORLD_GC_FULL_PURGE_OFF) as *mut u8) = full;
+            }
+        }
+        let t_post = Instant::now();
         post(engine);
+        let post_ms = t_post.elapsed().as_secs_f64() * 1000.0;
+        let total_ms = started.elapsed().as_secs_f64() * 1000.0;
+        eprintln!(
+            "ark-server-abi: mount_mods breakdown [{}]: rescan={rescan_ms:.1}ms convert={convert_ms:.1}ms set_mods={set_ms:.1}ms load={load_ms:.1}ms post={post_ms:.1}ms gc_skipped={} total={total_ms:.1}ms",
+            wanted.iter().map(u64::to_string).collect::<Vec<_>>().join(","),
+            gc_saved.is_some()
+        );
         if ok {
             let remap_count = active_item_remaps().len();
             if remap_count > 0 {
                 eprintln!("ark-server-abi: LoadGameMods active PrimalGameData has {remap_count} Remap_Items entries");
             }
-            Ok(started.elapsed().as_secs_f64() * 1000.0)
+            Ok(total_ms)
         } else {
             Err("LoadGameMods found no PrimalGameData for a mod".into())
         }

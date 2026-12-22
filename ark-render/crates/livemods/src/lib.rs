@@ -96,7 +96,7 @@ mod tick {
     use ark_contracts::kv::{atomic_write_logged, file_mtime, json_clean};
     use ark_contracts::paths::{
         DEFAULT_MODS_REL_DIR, LIVE_APPLIED_JSON, LIVE_MOD_RELOAD_REQ, LIVE_MOD_RELOAD_RES, LIVE_MODS_JSON,
-        LIVE_MODS_TXT, LIVE_SETTINGS_KV, is_testmap_env,
+        LIVE_MODS_TXT, LIVE_SETTINGS_KV, is_prod_map, is_testmap_env,
     };
     use ark_server_abi::watch::{Changed, DirWatch};
     use ark_server_abi::world::{active_mod_ids, mount_mods, update_published_session};
@@ -136,6 +136,37 @@ mod tick {
         broadcast_activity_to(&targets, kind, state, ttl_ms, label);
     }
 
+    struct AsyncMount {
+        wanted: Vec<u64>,
+        ids_label: String,
+    }
+
+    type AsyncStartFn = unsafe extern "C" fn(*const u64, usize, u8) -> i32;
+    type AsyncPollFn = unsafe extern "C" fn(f64, *mut f64, *mut f64) -> i32;
+
+    fn resolve_async_mount_fns() -> Option<(AsyncStartFn, AsyncPollFn)> {
+        unsafe {
+            let s = libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_mount_mods_async_start".as_ptr());
+            let p = libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_mount_mods_async_poll".as_ptr());
+            if s.is_null() || p.is_null() {
+                return None;
+            }
+            Some((
+                game_toolkit::call::transmute_addr(s as usize),
+                game_toolkit::call::transmute_addr(p as usize),
+            ))
+        }
+    }
+
+    fn async_slice_budget_ms() -> f64 {
+        std::env::var("ARKFIX_ASYNC_BUDGET_MS")
+            .ok()
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(1.0, 40.0))
+            .unwrap_or(20.0)
+    }
+
     struct State {
         dir: PathBuf,
         gm: usize,
@@ -146,6 +177,14 @@ mod tick {
         on: Vec<Player>,
         last: String,
         freeze_ms: Option<f64>,
+        max_freeze_ms: Option<f64>,
+        add_total_ms: Option<f64>,
+        add_started: Option<Instant>,
+        last_tick_at: Option<Instant>,
+        add_max_tick_ms: f64,
+        async_mount: Option<AsyncMount>,
+        verify_job: Option<(Vec<u64>, std::sync::mpsc::Receiver<Result<(), String>>)>,
+        verify_done: Option<(Vec<u64>, Result<(), String>)>,
         gate_refusal: Option<String>,
         disabled_mods: Vec<(u64, String)>,
         disable_error: Option<String>,
@@ -178,6 +217,14 @@ mod tick {
                     on: vec![],
                     last: String::new(),
                     freeze_ms: None,
+                    max_freeze_ms: None,
+                    add_total_ms: None,
+                    add_started: None,
+                    last_tick_at: None,
+                    add_max_tick_ms: 0.0,
+                    async_mount: None,
+                    verify_job: None,
+                    verify_done: None,
                     gate_refusal: None,
                     disabled_mods: vec![],
                     disable_error: None,
@@ -462,7 +509,20 @@ mod tick {
         crate::probe::step(&st.dir);
         crate::spawns::kill_test_step(&st.dir);
         let now = Instant::now();
+        if let Some(prev) = st.last_tick_at.replace(now)
+            && st.add_started.is_some()
+        {
+            let dt_ms = now.duration_since(prev).as_secs_f64() * 1000.0;
+            if dt_ms > st.add_max_tick_ms {
+                st.add_max_tick_ms = dt_ms;
+            }
+        }
         crate::telemetry::on_tick(now);
+        if st.async_mount.is_some() {
+            step_async_mount(st, now);
+            receipt(st);
+            return;
+        }
         if st.sync.pending.is_some() {
             step_install(st, now);
         }
@@ -620,9 +680,150 @@ mod tick {
         }
     }
 
+    fn start_verify_job(st: &mut State, ids: &[u64]) {
+        if ids.is_empty() || !is_prod_map(Some(&st.dir)) {
+            st.verify_job = None;
+            st.verify_done = Some((ids.to_vec(), Ok(())));
+            return;
+        }
+        if st.verify_done.as_ref().is_some_and(|(done_ids, _)| done_ids == ids)
+            || st.verify_job.as_ref().is_some_and(|(job_ids, _)| job_ids == ids)
+        {
+            return;
+        }
+        let dir = st.dir.clone();
+        let wanted = ids.to_vec();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut res = Ok(());
+            for id in wanted {
+                if !installed(id) {
+                    continue;
+                }
+                if let Err(why) = gate::verify_mod_mount(&dir, id) {
+                    res = Err(why);
+                    break;
+                }
+            }
+            let _ = tx.send(res);
+        });
+        st.verify_done = None;
+        st.verify_job = Some((ids.to_vec(), rx));
+    }
+
+    fn poll_verify_job(st: &mut State, ids: &[u64]) -> Option<Result<(), String>> {
+        if ids.is_empty() || !is_prod_map(Some(&st.dir)) {
+            return Some(Ok(()));
+        }
+        if let Some((ref done_ids, ref res)) = st.verify_done
+            && done_ids == ids
+        {
+            return Some(res.clone());
+        }
+        if let Some((ref job_ids, ref rx)) = st.verify_job
+            && job_ids == ids
+        {
+            return match rx.try_recv() {
+                Ok(res) => {
+                    st.verify_job = None;
+                    st.verify_done = Some((ids.to_vec(), res.clone()));
+                    Some(res)
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    let res = Err("mod verification worker disconnected".into());
+                    st.verify_job = None;
+                    st.verify_done = Some((ids.to_vec(), res.clone()));
+                    Some(res)
+                }
+            };
+        }
+        start_verify_job(st, ids);
+        None
+    }
+
+    fn finalize_mount(st: &mut State, wanted: Vec<u64>, ids_label: &str, now: Instant, mount_ms: f64, max_slice_ms: f64) {
+        let total_ms = st.add_started.take().map_or(mount_ms, |t| t.elapsed().as_secs_f64() * 1000.0);
+        let max_freeze_ms = st.add_max_tick_ms.max(max_slice_ms);
+        eprintln!(
+            "livemods: mounted [{}] in {:.0} ms (add_total={total_ms:.0} ms, max_freeze={max_freeze_ms:.0} ms)",
+            sync::ids(&wanted),
+            mount_ms
+        );
+        st.freeze_ms = Some(max_slice_ms);
+        st.max_freeze_ms = Some(max_freeze_ms);
+        st.add_total_ms = Some(total_ms);
+        if let Err(why) = update_published_session(st.gm) {
+            eprintln!("livemods: post-mount UpdatePublishedSession skipped ({why})");
+        }
+        let _ = crate::payload_ver::force_refresh();
+        let _ = crate::stream_origin::force_refresh();
+        crate::mod_rules::force_refresh();
+        broadcast_activity_to(
+            &st.sync.capable,
+            "mod",
+            "done",
+            4_500,
+            &format!("Mod {ids_label} live"),
+        );
+        if st.sync.capable.is_empty() {
+            run_post_mount_remap(st);
+        } else {
+            st.pending_remap = Some((now, wanted, false));
+            step_pending_remap(st, now);
+        }
+        st.last.clear();
+    }
+
+    fn step_async_mount(st: &mut State, now: Instant) {
+        let Some((_, poll_fn)) = resolve_async_mount_fns() else {
+            st.async_mount = None;
+            st.add_started = None;
+            return;
+        };
+        let mut total_ms = 0.0f64;
+        let mut max_slice_ms = 0.0f64;
+        let rc = unsafe { poll_fn(async_slice_budget_ms(), &mut total_ms, &mut max_slice_ms) };
+        if max_slice_ms > st.add_max_tick_ms {
+            st.add_max_tick_ms = max_slice_ms;
+        }
+        if rc == 0 {
+            return;
+        }
+        let Some(job) = st.async_mount.take() else { return };
+        if rc == 1 {
+            finalize_mount(st, job.wanted, &job.ids_label, now, total_ms, max_slice_ms);
+        } else {
+            st.add_started = None;
+            eprintln!("livemods: async mount failed (rc={rc}) after {total_ms:.0} ms");
+            broadcast_activity_to(
+                &st.sync.capable,
+                "mod",
+                "warn",
+                6_000,
+                &format!("Mod {} update failed", job.ids_label),
+            );
+            st.last.clear();
+        }
+    }
+
     fn step_install(st: &mut State, now: Instant) {
         let ready = st.sync.pending.as_ref().is_some_and(|p| p.new.iter().all(|&id| installed(id)));
-        for o in st.sync.step(ready, now) {
+        let verify_ready = if ready {
+            let added: Vec<u64> = st
+                .sync
+                .pending
+                .as_ref()
+                .map(|p| {
+                    let active = active_mod_ids();
+                    p.wanted.iter().copied().filter(|id| !active.contains(id)).collect()
+                })
+                .unwrap_or_default();
+            poll_verify_job(st, &added).is_some()
+        } else {
+            true
+        };
+        for o in st.sync.step(ready && verify_ready, now) {
             match o {
                 Out::Send(..) | Out::Notice(..) => send(&[o]),
                 Out::Abort { wanted, new, failed } => {
@@ -647,6 +848,9 @@ mod tick {
                         st.mtime = mt;
                     }
                     st.pending_remap = None;
+                    st.add_started = None;
+                    st.verify_job = None;
+                    st.verify_done = None;
                     st.gate_refusal = Some(format!("aborted: client download failed ({summary})"));
                     broadcast_activity_to(
                         &st.sync.capable,
@@ -660,16 +864,31 @@ mod tick {
                 Out::Mount(wanted) => {
                     let active = active_mod_ids();
                     let added: Vec<u64> = wanted.iter().copied().filter(|id| !active.contains(id)).collect();
-                    let mut refused: Option<String> = None;
-                    for id in &added {
-                        if let Err(why) = gate::verify_mod_mount(&st.dir, *id) {
-                            eprintln!("livemods: GATE REFUSED mount of mod {id}: {why}");
-                            refused = Some(why);
-                            break;
+                    let refused = match poll_verify_job(st, &added) {
+                        Some(Ok(())) => None,
+                        Some(Err(why)) => {
+                            eprintln!("livemods: GATE REFUSED mount of [{}]: {why}", sync::ids(&added));
+                            Some(why)
                         }
-                    }
+                        None => {
+                            let mut err = None;
+                            for id in &added {
+                                if is_prod_map(Some(&st.dir))
+                                    && let Err(why) = gate::verify_mod_mount(&st.dir, *id)
+                                {
+                                    eprintln!("livemods: GATE REFUSED mount of mod {id}: {why}");
+                                    err = Some(why);
+                                    break;
+                                }
+                            }
+                            err
+                        }
+                    };
+                    st.verify_job = None;
+                    st.verify_done = None;
                     if let Some(why) = refused {
                         st.gate_refusal = Some(why);
+                        st.add_started = None;
                         let label = if added.is_empty() {
                             "Mod update refused".to_string()
                         } else {
@@ -690,31 +909,20 @@ mod tick {
                             30_000,
                             &format!("Installing mod {ids_label}..."),
                         );
+                        if let Some((start_fn, _poll_fn)) = resolve_async_mount_fns()
+                            && unsafe { start_fn(wanted.as_ptr(), wanted.len(), 0) } == 0
+                        {
+                            st.async_mount = Some(AsyncMount { wanted, ids_label });
+                            step_async_mount(st, now);
+                            receipt(st);
+                            return;
+                        }
                         match mount_mods(&wanted, false) {
                             Ok(ms) => {
-                                eprintln!("livemods: mounted [{}] in {:.0} ms", sync::ids(&wanted), ms);
-                                st.freeze_ms = Some(ms);
-                                if let Err(why) = update_published_session(st.gm) {
-                                    eprintln!("livemods: post-mount UpdatePublishedSession skipped ({why})");
-                                }
-                                let _ = crate::payload_ver::force_refresh();
-                                let _ = crate::stream_origin::force_refresh();
-                                crate::mod_rules::force_refresh();
-                                broadcast_activity_to(
-                                    &st.sync.capable,
-                                    "mod",
-                                    "done",
-                                    4_500,
-                                    &format!("Mod {ids_label} live"),
-                                );
-                                if st.sync.capable.is_empty() {
-                                    run_post_mount_remap(st);
-                                } else {
-                                    st.pending_remap = Some((now, wanted, false));
-                                    step_pending_remap(st, now);
-                                }
+                                finalize_mount(st, wanted, &ids_label, now, ms, ms);
                             }
                             Err(e) => {
+                                st.add_started = None;
                                 eprintln!("livemods: mount failed: {e}");
                                 broadcast_activity_to(
                                     &st.sync.capable,
@@ -858,22 +1066,19 @@ mod tick {
                     return;
                 }
                 for &id in &new {
-                    if installed(id)
-                        && let Err(why) = gate::verify_mod_mount(&st.dir, id)
-                    {
-                        eprintln!("livemods: GATE REFUSED mod {id}: {why}");
-                        st.gate_refusal = Some(why);
-                        st.last.clear();
-                        receipt(st);
-                        return;
-                    }
-                }
-                for &id in &new {
                     st.disabled_mods.retain(|(d, _)| *d != id);
                 }
                 st.disable_error = None;
                 st.gate_refusal = None;
                 st.pending_remap = None;
+                st.freeze_ms = None;
+                st.max_freeze_ms = None;
+                st.add_total_ms = None;
+                st.add_started = Some(now);
+                st.add_max_tick_ms = 0.0;
+                st.verify_job = None;
+                st.verify_done = None;
+                start_verify_job(st, &new);
                 eprintln!("livemods: adding [{}]; {} players with the DLL start downloading", sync::ids(&new), st.sync.capable.len());
                 broadcast_activity_to(
                     &st.sync.capable,
@@ -882,9 +1087,10 @@ mod tick {
                     30_000,
                     &format!("Installing mod {}...", sync::ids(&new)),
                 );
-                st.freeze_ms = None;
                 let out = st.sync.want(wanted, new, now);
                 send(&out);
+                step_install(st, now);
+                return;
             }
             plan::Plan::Disable(_) => {}
             plan::Plan::NeedsRestart(why) => eprintln!("livemods: needs a restart: {why}"),
@@ -900,7 +1106,9 @@ mod tick {
         let wanted = std::fs::read_to_string(st.dir.join(LIVE_MODS_TXT))
             .map(|t| plan::parse(&t))
             .unwrap_or_default();
-        let (phase, restart): (&str, Option<String>) = if let Some(ref why) = st.gate_refusal {
+        let (phase, restart): (&str, Option<String>) = if st.async_mount.is_some() {
+            ("mounting", None)
+        } else if let Some(ref why) = st.gate_refusal {
             ("gate_refused", Some(json_clean(why)))
         } else {
             match (&st.sync.pending, plan::plan(&active, &wanted)) {
@@ -936,13 +1144,15 @@ mod tick {
             )
         };
         let body = format!(
-            "{{\"mtime_s\":{},\"mtime_ns\":{},\"phase\":\"{phase}\",{}\"mods\":[{}],\"wanted\":[{}],\"freeze_ms\":{},\"stream_origin\":{},\"players\":[{}]}}\n",
+            "{{\"mtime_s\":{},\"mtime_ns\":{},\"phase\":\"{phase}\",{}\"mods\":[{}],\"wanted\":[{}],\"freeze_ms\":{},\"max_freeze_ms\":{},\"add_total_ms\":{},\"stream_origin\":{},\"players\":[{}]}}\n",
             st.mtime.0,
             st.mtime.1,
             restart.map(|w| format!("\"why\":\"{w}\",")).unwrap_or_default(),
             q(&active),
             q(&wanted),
             st.freeze_ms.map(|m| format!("{m:.1}")).unwrap_or("null".into()),
+            st.max_freeze_ms.map(|m| format!("{m:.1}")).unwrap_or("null".into()),
+            st.add_total_ms.map(|m| format!("{m:.1}")).unwrap_or("null".into()),
             crate::stream_origin::status_json_value(),
             st.on.iter().map(player).collect::<Vec<_>>().join(",")
         );

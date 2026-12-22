@@ -433,6 +433,12 @@ pub const SUBSYSTEM_WORKSHOP: usize = 0x108;
 pub const SLOT_LOAD_GAME_MODS: usize = 0x238;
 pub const SLOT_POST_LOADED_MODS: usize = 0x240;
 pub const SLOT_CONVERT_IDS: usize = 0x18;
+/// `UWorld::ForceGarbageCollection(UWorld*, bool bFullPurge)` (`0x2701420`) writes
+/// `world->TimeUntilResetGC (+0xa90)` and ORs `bFullPurge` into `world->bFullPurgeNextGC (+0xa94)`.
+pub const FORCE_GC_ADDR: usize = 0x2701420;
+pub const FORCE_GC_PROLOGUE: &[u8] = &[0x48, 0x8b, 0x05, 0xd1, 0x44, 0x29, 0x03, 0xf3, 0x0f, 0x10, 0x80, 0xd4, 0x05, 0x00, 0x00];
+pub const WORLD_GC_TIMER_OFF: usize = 0xa90;
+pub const WORLD_GC_FULL_PURGE_OFF: usize = 0xa94;
 
 // Zero-restart live mod removal (`APrimalBuff::Deactivate`, Steam session refresh).
 pub const PRIMAL_BUFF_DEACTIVATE: usize = 0x9b0cf0;

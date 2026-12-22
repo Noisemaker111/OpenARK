@@ -442,6 +442,11 @@ impl<P: Copy + Eq + Hash> Sync<P> {
         if !server_ready {
             return vec![];
         }
+        if capable.is_empty() {
+            let wanted = std::mem::take(&mut pd.wanted);
+            self.pending = None;
+            return vec![Out::Mount(wanted)];
+        }
         pd.mount_sent = Some(now);
         self.mounted.clear();
         self.mount_failed.clear();
@@ -541,7 +546,6 @@ mod tests {
         s.reply(1, hello_with(1014, &[10, 20]));
         s.want(vec![10, 20, 30], vec![30], t);
         s.players_with_payload(&[2], None);
-        assert_eq!(s.step(true, t), vec![]);
         assert_eq!(s.step(true, t), vec![Out::Mount(vec![10, 20, 30])]);
         s.reply(2, hello_with(1014, &[10, 20]));
         assert_eq!(s.catch_up(&[10, 20, 30]), vec![Out::Send(2, "get 30".into())]);

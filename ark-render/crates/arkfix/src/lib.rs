@@ -19,7 +19,9 @@ mod fname;
 mod gt_cell;
 mod handover;
 use arkhook as hook;
+use game_toolkit::call::fn_addr;
 mod hotswap;
+mod load_fiber;
 mod loadfix;
 mod netfast;
 mod difftest;
@@ -398,6 +400,34 @@ fn fixes() -> Vec<Fix> {
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
             replacement: platform::number_of_cores as *const () as usize,
             original: &platform::CORES_ORIGINAL,
+        },
+        Fix {
+            name: "FCString::Stristr uses inline ASCII case folding",
+            addr: 0x1b35940,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: fn_addr(loadfix::fast_stristr as extern "C" fn(*const u32, *const u32) -> *const u32),
+            original: &loadfix::STRISTR_ORIG,
+        },
+        Fix {
+            name: "ULinkerLoad::CreateImport yields cooperatively during async mod mount",
+            addr: 0x1cc1d10,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: fn_addr(load_fiber::hook_create_import as extern "C" fn(usize, i32) -> usize),
+            original: &load_fiber::CREATE_IMPORT_ORIG,
+        },
+        Fix {
+            name: "ULinkerLoad::CreateExport yields cooperatively during async mod mount",
+            addr: 0x1cc20d0,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: fn_addr(load_fiber::hook_create_export as extern "C" fn(usize, i32) -> usize),
+            original: &load_fiber::CREATE_EXPORT_ORIG,
+        },
+        Fix {
+            name: "ProcessAsyncLoading pauses during cooperative mod-mount yield",
+            addr: 0x1cc46c0,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: fn_addr(load_fiber::hook_process_async_loading as extern "C" fn(u8, u8, f32, i32, u64) -> i32),
+            original: &load_fiber::PROCESS_ASYNC_LOADING_ORIG,
         },
         Fix {
             name: "FName ANSI lookup uses 1M-slot open-addressing index",

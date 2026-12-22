@@ -11,6 +11,7 @@
 //!    for giant world volumes (`OverlappingInfos.Num >= 64`) — eliminates O(N^2) linear scans
 //!    (~29% of `LoadWorld` + ~26% of `post_load` on populated saves).
 use crate::{BIT_LOADFIX, active};
+use game_toolkit::call::{fn_addr, transmute_addr};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, c_char, c_int, c_void};
@@ -105,6 +106,12 @@ const GOT_TOWUPPER: GotSpec = GotSpec {
     plt: 0x648350,
     plt_bytes: [0xff, 0x25, 0xda, 0xcc, 0x1d, 0x05],
     got: 0x5825030,
+};
+const GOT_TOWLOWER: GotSpec = GotSpec {
+    name: "towlower",
+    plt: 0x647f90,
+    plt_bytes: [0xff, 0x25, 0xba, 0xce, 0x1d, 0x05],
+    got: 0x5824e50,
 };
 const GOT_XSTAT: GotSpec = GotSpec {
     name: "__xstat",
@@ -377,6 +384,7 @@ unsafe fn patch_code_bytes(addr: usize, expected: &[u8], replacement: &[u8]) -> 
 static ORIG_TOUPPER: AtomicUsize = AtomicUsize::new(0);
 static ORIG_TOLOWER: AtomicUsize = AtomicUsize::new(0);
 static ORIG_TOWUPPER: AtomicUsize = AtomicUsize::new(0);
+static ORIG_TOWLOWER: AtomicUsize = AtomicUsize::new(0);
 
 #[inline]
 pub(crate) fn ascii_toupper(c: i32) -> Option<i32> {
@@ -418,6 +426,162 @@ extern "C" fn fast_towupper(c: u32) -> u32 {
     }
     let orig: extern "C" fn(u32) -> u32 = unsafe { std::mem::transmute(ORIG_TOWUPPER.load(Ordering::Relaxed)) };
     orig(c)
+}
+
+extern "C" fn fast_towlower(c: u32) -> u32 {
+    if c < 128 {
+        return if (b'A' as u32..=b'Z' as u32).contains(&c) { c + 32 } else { c };
+    }
+    let orig: extern "C" fn(u32) -> u32 = unsafe { transmute_addr(ORIG_TOWLOWER.load(Ordering::Relaxed)) };
+    orig(c)
+}
+
+// ---------------------------------------------------------------------------
+// 3b. Inline ASCII `FCString::Stristr` (0x1b35940, Linux UTF-32 `wchar_t*`)
+// ---------------------------------------------------------------------------
+pub(crate) static STRISTR_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+#[inline]
+fn fold_upper_u32(c: u32) -> u32 {
+    if c < 128 {
+        if (b'a' as u32..=b'z' as u32).contains(&c) { c - 32 } else { c }
+    } else {
+        let orig = ORIG_TOWUPPER.load(Ordering::Relaxed);
+        if orig != 0 {
+            let f: extern "C" fn(u32) -> u32 = unsafe { transmute_addr(orig) };
+            f(c)
+        } else {
+            c
+        }
+    }
+}
+
+/// Pure, unit-testable `FCString::Stristr` matching `0x1b35940` semantics exactly.
+pub(crate) unsafe fn stristr_u32(s: *const u32, find: *const u32) -> *const u32 {
+    if s.is_null() || find.is_null() {
+        return std::ptr::null();
+    }
+    let first_s = unsafe { *s };
+    if first_s == 0 {
+        return std::ptr::null();
+    }
+    let first_f = unsafe { *find };
+    if first_f == 0 {
+        return s;
+    }
+    let f0 = fold_upper_u32(first_f);
+    let mut hay = s;
+    loop {
+        let ch = unsafe { *hay };
+        if ch == 0 {
+            return std::ptr::null();
+        }
+        if fold_upper_u32(ch) == f0 {
+            let mut i = 1usize;
+            loop {
+                let fc = unsafe { *find.add(i) };
+                if fc == 0 {
+                    return hay;
+                }
+                let hc = unsafe { *hay.add(i) };
+                if hc == 0 {
+                    return std::ptr::null();
+                }
+                if hc != fc && fold_upper_u32(hc) != fold_upper_u32(fc) {
+                    break;
+                }
+                i += 1;
+            }
+        }
+        hay = unsafe { hay.add(1) };
+    }
+}
+
+pub(crate) extern "C" fn fast_stristr(s: *const u32, find: *const u32) -> *const u32 {
+    if !active(BIT_LOADFIX) {
+        let orig = STRISTR_ORIG.load(Ordering::Relaxed);
+        if orig != 0 {
+            let f: extern "C" fn(*const u32, *const u32) -> *const u32 = unsafe { transmute_addr(orig) };
+            return f(s, find);
+        }
+    }
+    unsafe { stristr_u32(s, find) }
+}
+
+// ---------------------------------------------------------------------------
+// 3c. `UShooterEngine::LoadGameMods` O(pkg) Blueprint lookup (0xe023cb)
+// ---------------------------------------------------------------------------
+// Stock `LoadGameMods` runs `TObjectIterator<UBlueprint>` (`0xbe1670`) over all
+// 1.6M+ UObjects for EVERY mod in the list, just to find the one Blueprint inside
+// `FoundModPackage` (`%r15`). On an 8-mod server that wastes ~1.35 s per add.
+// Replacing the 22-byte call site with `GetObjectsWithOuter(pkg, out, true, 0x10)`
+// (`0x1d53ae0`) filtered by `IsA(UBlueprint::StaticClass())` (`0x1d4b2c0`) finds
+// the exact same objects in O(objects inside that one package).
+const LOAD_MODS_BP_SCAN_ADDR: usize = 0xe023cb;
+const LOAD_MODS_BP_SCAN_ORIG: [u8; 22] = [
+    0xbe, 0x10, 0x00, 0x00, 0x00, // mov $0x10, %esi
+    0xba, 0x01, 0x00, 0x00, 0x00, // mov $0x1, %edx
+    0x48, 0x8d, 0xbd, 0x00, 0xfe, 0xff, 0xff, // lea -0x200(%rbp), %rdi
+    0xe8, 0x8f, 0xf2, 0xdd, 0xff, // call 0xbe1670
+];
+const GET_OBJECTS_WITH_OUTER_ADDR: usize = 0x1d53ae0;
+const UOBJECT_ISA_ADDR: usize = 0x1d4b2c0;
+const GET_BLUEPRINT_CLASS_ADDR: usize = 0x2d6fd30;
+const BLUEPRINT_CLASS_ID: u32 = 0x3f6302c;
+static LOAD_MODS_BP_SCAN_PATCHED: AtomicBool = AtomicBool::new(false);
+
+#[repr(C)]
+pub(crate) struct ModBpIter {
+    data: *mut usize,
+    num: i32,
+    max: i32,
+    index: i32,
+}
+
+pub(crate) fn build_mod_blueprints_patch(target: usize) -> [u8; 22] {
+    let mut b = [0u8; 22];
+    b[0..7].copy_from_slice(&[0x48, 0x8d, 0xbd, 0x00, 0xfe, 0xff, 0xff]); // lea -0x200(%rbp), %rdi
+    b[7..10].copy_from_slice(&[0x4c, 0x89, 0xfe]); // mov %r15, %rsi
+    b[10..12].copy_from_slice(&[0x48, 0xb8]); // movabs $target, %rax
+    b[12..20].copy_from_slice(&target.to_le_bytes());
+    b[20..22].copy_from_slice(&[0xff, 0xd0]); // call *%rax
+    b
+}
+
+pub(crate) extern "C" fn fast_mod_blueprints(out_iter: *mut ModBpIter, pkg: usize) {
+    if out_iter.is_null() {
+        return;
+    }
+    unsafe {
+        (*out_iter).data = std::ptr::null_mut();
+        (*out_iter).num = 0;
+        (*out_iter).max = 0;
+        (*out_iter).index = -1;
+    }
+    if pkg == 0 {
+        return;
+    }
+    let get_with_outer: extern "C" fn(usize, *mut ModBpIter, u8, u32) = unsafe { transmute_addr(GET_OBJECTS_WITH_OUTER_ADDR) };
+    let get_bp_class: extern "C" fn(u32) -> usize = unsafe { transmute_addr(GET_BLUEPRINT_CLASS_ADDR) };
+    let is_a: extern "C" fn(usize, usize) -> u8 = unsafe { transmute_addr(UOBJECT_ISA_ADDR) };
+    get_with_outer(pkg, out_iter, 1, 0x10);
+    let bp_class = get_bp_class(BLUEPRINT_CLASS_ID);
+    unsafe {
+        let data = (*out_iter).data;
+        let num = (*out_iter).num;
+        if !data.is_null() && num > 0 && bp_class != 0 {
+            let mut write = 0i32;
+            for read in 0..num {
+                let obj = *data.add(read as usize);
+                if obj != 0 && is_a(obj, bp_class) != 0 {
+                    *data.add(write as usize) = obj;
+                    write += 1;
+                }
+            }
+            (*out_iter).num = write;
+            (*out_iter).index = if write > 0 { 0 } else { -1 };
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1020,6 +1184,16 @@ pub(crate) fn install() -> u32 {
         Err(e) => eprintln!("arkfix: skipped FinishObjects patch: {e}"),
     }
 
+    let bp_patch = build_mod_blueprints_patch(fn_addr(fast_mod_blueprints as extern "C" fn(*mut ModBpIter, usize)));
+    match unsafe { patch_code_bytes(LOAD_MODS_BP_SCAN_ADDR, &LOAD_MODS_BP_SCAN_ORIG, &bp_patch) } {
+        Ok(()) => {
+            LOAD_MODS_BP_SCAN_PATCHED.store(true, Ordering::Release);
+            installed += 1;
+            eprintln!("arkfix: UShooterEngine::LoadGameMods resolves package Blueprints via GetObjectsWithOuter");
+        }
+        Err(e) => eprintln!("arkfix: skipped LoadGameMods Blueprint scan patch: {e}"),
+    }
+
     let begin_ov_patch = build_begin_overlap_patch(fast_overlap_contains as *const () as usize);
     let end_ov_patch = build_end_overlap_patch(fast_overlap_find_remove as *const () as usize);
     let begin_ok = unsafe {
@@ -1046,6 +1220,7 @@ pub(crate) fn install() -> u32 {
         (&GOT_TOUPPER, fast_toupper as *const () as usize, &ORIG_TOUPPER, c"toupper"),
         (&GOT_TOLOWER, fast_tolower as *const () as usize, &ORIG_TOLOWER, c"tolower"),
         (&GOT_TOWUPPER, fast_towupper as *const () as usize, &ORIG_TOWUPPER, c"towupper"),
+        (&GOT_TOWLOWER, fn_addr(fast_towlower as extern "C" fn(u32) -> u32), &ORIG_TOWLOWER, c"towlower"),
         (&GOT_XSTAT, fast_xstat as *const () as usize, &ORIG_XSTAT, c"__xstat"),
         (&GOT_OPEN, fast_open as *const () as usize, &ORIG_OPEN, c"open"),
         (&GOT_FOPEN64, fast_fopen64 as *const () as usize, &ORIG_FOPEN64, c"fopen64"),
@@ -1077,6 +1252,10 @@ pub(crate) fn deactivate() {
         let cur_patch = build_finish_objects_patch(fast_finish_clear_async_flags as *const () as usize);
         let _ = unsafe { patch_code_bytes(FINISH_OBJECTS_LOOP_ADDR, &cur_patch, &FINISH_OBJECTS_ORIG_PREFIX) };
     }
+    if LOAD_MODS_BP_SCAN_PATCHED.swap(false, Ordering::AcqRel) {
+        let cur_patch = build_mod_blueprints_patch(fn_addr(fast_mod_blueprints as extern "C" fn(*mut ModBpIter, usize)));
+        let _ = unsafe { patch_code_bytes(LOAD_MODS_BP_SCAN_ADDR, &cur_patch, &LOAD_MODS_BP_SCAN_ORIG) };
+    }
     unsafe {
         restore_saved_patch(BEGIN_OVERLAP_SCAN_ADDR, &BEGIN_OVERLAP_SAVED);
         restore_saved_patch(END_OVERLAP_SCAN_ADDR, &END_OVERLAP_SAVED);
@@ -1090,6 +1269,7 @@ pub(crate) fn deactivate() {
         restore_got_hook(&GOT_TOUPPER, &ORIG_TOUPPER);
         restore_got_hook(&GOT_TOLOWER, &ORIG_TOLOWER);
         restore_got_hook(&GOT_TOWUPPER, &ORIG_TOWUPPER);
+        restore_got_hook(&GOT_TOWLOWER, &ORIG_TOWLOWER);
         restore_got_hook(&GOT_XSTAT, &ORIG_XSTAT);
         restore_got_hook(&GOT_OPEN, &ORIG_OPEN);
         restore_got_hook(&GOT_FOPEN64, &ORIG_FOPEN64);
@@ -1123,6 +1303,38 @@ mod tests {
         assert!(!is_indexable_asset_path("/srv/ark/server/ShooterGame/Config/LinuxServer/Game.ini"));
         assert!(!is_indexable_asset_path("/srv/ark/maps/TheIsland/live-settings.kv"));
         assert!(!is_indexable_asset_path("/tmp/foo"));
+    }
+
+    #[test]
+    fn mod_blueprints_patch_is_exact_22_bytes() {
+        let p = build_mod_blueprints_patch(0x1122_3344_5566_7788);
+        assert_eq!(&p[0..7], &[0x48, 0x8d, 0xbd, 0x00, 0xfe, 0xff, 0xff]);
+        assert_eq!(&p[7..10], &[0x4c, 0x89, 0xfe]);
+        assert_eq!(&p[10..12], &[0x48, 0xb8]);
+        assert_eq!(&p[12..20], &0x1122_3344_5566_7788u64.to_le_bytes());
+        assert_eq!(&p[20..22], &[0xff, 0xd0]);
+    }
+
+    #[test]
+    fn stristr_u32_matches_stock_semantics() {
+        let w = |s: &str| -> Vec<u32> { s.chars().map(|c| c as u32).chain(std::iter::once(0)).collect() };
+        let hay = w("/Game/Mods/StructuresPlusMod/PrimalGameData");
+        let needle_hit = w("structuresplusmod");
+        let needle_miss = w("notfound");
+        let empty = w("");
+        unsafe {
+            assert!(stristr_u32(std::ptr::null(), needle_hit.as_ptr()).is_null());
+            assert!(stristr_u32(hay.as_ptr(), std::ptr::null()).is_null());
+            assert!(stristr_u32(empty.as_ptr(), needle_hit.as_ptr()).is_null());
+            assert_eq!(stristr_u32(hay.as_ptr(), empty.as_ptr()), hay.as_ptr());
+            let hit = stristr_u32(hay.as_ptr(), needle_hit.as_ptr());
+            assert_eq!(hit, hay.as_ptr().add(11));
+            assert!(stristr_u32(hay.as_ptr(), needle_miss.as_ptr()).is_null());
+            let tail = w("primalgamedata");
+            assert_eq!(stristr_u32(hay.as_ptr(), tail.as_ptr()), hay.as_ptr().add(29));
+            let too_long = w("PrimalGameData_Extra");
+            assert!(stristr_u32(hay.as_ptr(), too_long.as_ptr()).is_null());
+        }
     }
 
     #[test]

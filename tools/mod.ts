@@ -7,9 +7,13 @@
 //   openark mod clock [<range>] [--landed <iso|now>] [--json]
 //       Check every commit in <range> (or the latest push in refs/remotes/origin/main's reflog)
 //       carrying a `Mod-started: <iso>` trailer against the 2-minute budget. Exits 1 past 2 min.
+//   openark mod add-clock --suite <results.json> [--json]
+//       Check a whole suite of diverse mods (dev, holdout, stacked, back-to-back, synthetic).
+//       Fails on the WORST mod (never an average or a single mod): total > 5 s, freeze > 100 ms,
+//       or usable=false.
 //   openark mod add-clock --started <iso> [--done <iso|now>] | --ms <n> | --receipt <live-mods.json>
-//       Check turning on an existing mod in a running dev game/server against the 5-second budget.
-//       Exits 1 past 5 s (or if a receipt is not done / missing wanted mods).
+//       Check turning on an existing mod in a running dev game/server against the 5-second budget
+//       and 100 ms freeze budget. Exits 1 past 5 s, past 100 ms freeze, or if not done / unusable.
 //   openark mod ui [scene] [--backdrop <png>] [--out <dir>] [--json]
 //       Render the ark-ui preview scenes to PNG: ARK's own cooked UI textures (decoded once from
 //       the local game files into a shared cache), the exact triangles the game submits
@@ -44,15 +48,18 @@ const TEX_CATALOG = path.join(ARK_RENDER, "crates/ark-ui/src/tex.rs");
 export const MOD_BUDGET_MIN = 2;
 export const MOD_BUDGET_MS = MOD_BUDGET_MIN * 60_000;
 export const MOD_ADD_BUDGET_MS = 5_000;
+/** Longest single game-thread pause allowed while adding a mod (players never feel a freeze). */
+export const MOD_ADD_FREEZE_BUDGET_MS = 100;
 const FUTURE_SKEW_MS = 60_000;
 
-export const modUsage = `openark mod — make a mod in <= ${MOD_BUDGET_MIN} min, add an existing mod in <= ${MOD_ADD_BUDGET_MS / 1000} s (no ARK launch)
+export const modUsage = `openark mod — make a mod in <= ${MOD_BUDGET_MIN} min, add an existing mod in <= ${MOD_ADD_BUDGET_MS / 1000} s (freeze <= ${MOD_ADD_FREEZE_BUDGET_MS} ms, no ARK launch)
 
   openark mod new <name> --kind ui|server [--at <iso>]        scaffold a mod + stamp \`Mod-started: <iso>\` trailer
   openark mod clock [<range>] [--landed <iso|now>]            fail (exit 1) if any Mod-started commit took > ${MOD_BUDGET_MIN} min
+  openark mod add-clock --suite <results.json>                fail (exit 1) if ANY mod in the suite > ${MOD_ADD_BUDGET_MS / 1000} s, freeze > ${MOD_ADD_FREEZE_BUDGET_MS} ms, or unusable (reports worst, never average)
   openark mod add-clock --started <iso> [--done <iso|now>]    fail (exit 1) if adding an existing mod took > ${MOD_ADD_BUDGET_MS / 1000} s
-  openark mod add-clock --receipt <live-mods.json> [--started <iso>]   check a server's live-mods.json receipt against ${MOD_ADD_BUDGET_MS / 1000} s
-  openark mod add-clock --ms <ms> [--label <name>]            check a measured add-mod duration against ${MOD_ADD_BUDGET_MS / 1000} s
+  openark mod add-clock --receipt <live-mods.json> [--started <iso>]   check a server's live-mods.json receipt against ${MOD_ADD_BUDGET_MS / 1000} s and ${MOD_ADD_FREEZE_BUDGET_MS} ms freeze
+  openark mod add-clock --ms <ms> [--freeze-ms <ms>] [--label <name>]  check a measured add-mod duration (and longest freeze) against budgets
   openark mod ui [scene] [--backdrop <png>] [--out <dir>]     render UI scenes to PNG (ARK textures, game geometry)
   openark mod ui --dump <file.json> [--out <png>]             render a frame the game dumped (bench script \`ui-dump\`) to PNG
   openark mod check [filter] [--crate ark-ui|livemods|all]    the mod vs the real game API (PDBs), then its pure Rust tests
@@ -77,7 +84,9 @@ export interface ModArgs {
   started?: string;
   done?: string;
   ms?: number;
+  freezeMs?: number;
   receipt?: string;
+  suite?: string;
   label?: string;
   landed?: string;
   backdrop?: string;
@@ -92,7 +101,7 @@ export function parseModArgs(args: string[]): ModArgs {
   const json = wantsJson(args);
   const head = args[0];
   const sub = head === "ui" || head === "check" || head === "new" || head === "clock" || head === "add-clock" ? head : "help";
-  const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump", "--kind", "--landed", "--at", "--started", "--done", "--ms", "--receipt", "--label"]);
+  const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump", "--kind", "--landed", "--at", "--started", "--done", "--ms", "--freeze-ms", "--receipt", "--suite", "--label"]);
   const positional = args.slice(1).filter((a, i, all) => !a.startsWith("--") && !valueFlags.has(all[i - 1] ?? ""));
   const crate = flagValue(args, "--crate") ?? (sub === "ui" ? "ark-ui" : "all");
   if (crate !== "ark-ui" && crate !== "livemods" && crate !== "all") throw new Error(`mod: --crate must be ark-ui, livemods or all (got ${crate})`);
@@ -123,10 +132,20 @@ export function parseModArgs(args: string[]): ModArgs {
     ms = Number(rawMs);
     if (!rawMs || !Number.isFinite(ms)) throw new Error(`mod add-clock --ms takes a finite number of milliseconds (got ${rawMs ?? "none"})`);
   }
+  const rawFreezeMs = flagValue(args, "--freeze-ms");
+  let freezeMs: number | undefined;
+  if (args.includes("--freeze-ms")) {
+    freezeMs = Number(rawFreezeMs);
+    if (!rawFreezeMs || !Number.isFinite(freezeMs)) {
+      throw new Error(`mod add-clock --freeze-ms takes a finite number of milliseconds (got ${rawFreezeMs ?? "none"})`);
+    }
+  }
   const receipt = flagValue(args, "--receipt");
   if (args.includes("--receipt") && !receipt) throw new Error("mod add-clock --receipt takes a live-mods.json path");
-  if (sub === "add-clock" && !started && ms === undefined && !receipt) {
-    throw new Error("mod add-clock: pass --started <iso>, --ms <n>, or --receipt <live-mods.json>");
+  const suite = flagValue(args, "--suite");
+  if (args.includes("--suite") && !suite) throw new Error("mod add-clock --suite takes a results JSON path");
+  if (sub === "add-clock" && !started && ms === undefined && freezeMs === undefined && !receipt && !suite) {
+    throw new Error("mod add-clock: pass --suite <results.json>, --started <iso>, --ms <n>, --freeze-ms <n>, or --receipt <live-mods.json>");
   }
   return {
     sub,
@@ -137,7 +156,9 @@ export function parseModArgs(args: string[]): ModArgs {
     started,
     done,
     ms,
+    freezeMs,
     receipt,
+    suite,
     label: flagValue(args, "--label"),
     landed,
     backdrop: flagValue(args, "--backdrop"),
@@ -611,6 +632,8 @@ export interface LiveModsReceipt {
   mods?: string[];
   wanted?: string[];
   freeze_ms?: number | null;
+  max_freeze_ms?: number | null;
+  add_total_ms?: number | null;
   mtime_s?: number;
   mtime_ns?: number;
 }
@@ -619,37 +642,67 @@ export interface AddClockResult {
   label: string;
   elapsedMs: number;
   budgetMs: number;
+  freezeMs?: number;
+  freezeBudgetMs: number;
   ok: boolean;
   source: "ms" | "timestamps" | "receipt";
   reason?: string;
 }
 
-export function evaluateAddClockMs(elapsedMs: number, label = "mod", source: AddClockResult["source"] = "ms"): AddClockResult {
+export function evaluateAddClockMs(
+  elapsedMs: number,
+  label = "mod",
+  source: AddClockResult["source"] = "ms",
+  freezeMs?: number,
+): AddClockResult {
   if (!Number.isFinite(elapsedMs) || elapsedMs < 0) {
-    return { label, elapsedMs, budgetMs: MOD_ADD_BUDGET_MS, ok: false, source, reason: `invalid duration ${elapsedMs} ms` };
+    return { label, elapsedMs, budgetMs: MOD_ADD_BUDGET_MS, freezeMs, freezeBudgetMs: MOD_ADD_FREEZE_BUDGET_MS, ok: false, source, reason: `invalid duration ${elapsedMs} ms` };
   }
+  const reasons: string[] = [];
   if (elapsedMs > MOD_ADD_BUDGET_MS) {
+    reasons.push(`over ${(MOD_ADD_BUDGET_MS / 1000).toFixed(2)} s budget by ${((elapsedMs - MOD_ADD_BUDGET_MS) / 1000).toFixed(2)} s`);
+  }
+  if (freezeMs !== undefined) {
+    if (!Number.isFinite(freezeMs) || freezeMs < 0) {
+      reasons.push(`invalid freeze ${freezeMs} ms`);
+    } else if (freezeMs > MOD_ADD_FREEZE_BUDGET_MS) {
+      reasons.push(`freeze ${freezeMs.toFixed(0)} ms over ${MOD_ADD_FREEZE_BUDGET_MS} ms budget by ${(freezeMs - MOD_ADD_FREEZE_BUDGET_MS).toFixed(0)} ms`);
+    }
+  }
+  if (reasons.length) {
     return {
       label,
       elapsedMs,
       budgetMs: MOD_ADD_BUDGET_MS,
+      freezeMs,
+      freezeBudgetMs: MOD_ADD_FREEZE_BUDGET_MS,
       ok: false,
       source,
-      reason: `over ${(MOD_ADD_BUDGET_MS / 1000).toFixed(2)} s budget by ${((elapsedMs - MOD_ADD_BUDGET_MS) / 1000).toFixed(2)} s`,
+      reason: reasons.join("; "),
     };
   }
-  return { label, elapsedMs, budgetMs: MOD_ADD_BUDGET_MS, ok: true, source };
+  return { label, elapsedMs, budgetMs: MOD_ADD_BUDGET_MS, freezeMs, freezeBudgetMs: MOD_ADD_FREEZE_BUDGET_MS, ok: true, source };
 }
 
-export function evaluateAddReceipt(receipt: LiveModsReceipt, opts: { started?: string; done?: string; label?: string } = {}): AddClockResult {
+export function evaluateAddReceipt(receipt: LiveModsReceipt, opts: { started?: string; done?: string; label?: string; freezeMs?: number } = {}): AddClockResult {
   const mods = receipt.mods ?? [];
   const wanted = receipt.wanted ?? [];
   const label = opts.label ?? (wanted.length ? wanted.join(",") : mods.length ? mods.join(",") : "live-mods");
+  const measuredFreeze =
+    typeof opts.freezeMs === "number" && Number.isFinite(opts.freezeMs)
+      ? opts.freezeMs
+      : typeof receipt.max_freeze_ms === "number" && Number.isFinite(receipt.max_freeze_ms)
+        ? receipt.max_freeze_ms
+        : typeof receipt.freeze_ms === "number" && Number.isFinite(receipt.freeze_ms)
+          ? receipt.freeze_ms
+          : undefined;
   if (receipt.phase !== "done") {
     return {
       label,
-      elapsedMs: typeof receipt.freeze_ms === "number" ? receipt.freeze_ms : 0,
+      elapsedMs: typeof receipt.add_total_ms === "number" ? receipt.add_total_ms : typeof receipt.freeze_ms === "number" ? receipt.freeze_ms : 0,
       budgetMs: MOD_ADD_BUDGET_MS,
+      freezeMs: measuredFreeze,
+      freezeBudgetMs: MOD_ADD_FREEZE_BUDGET_MS,
       ok: false,
       source: "receipt",
       reason: `receipt phase is "${receipt.phase ?? "unknown"}"${receipt.why ? `: ${receipt.why}` : ""}`,
@@ -659,8 +712,10 @@ export function evaluateAddReceipt(receipt: LiveModsReceipt, opts: { started?: s
   if (missing.length) {
     return {
       label,
-      elapsedMs: typeof receipt.freeze_ms === "number" ? receipt.freeze_ms : 0,
+      elapsedMs: typeof receipt.add_total_ms === "number" ? receipt.add_total_ms : typeof receipt.freeze_ms === "number" ? receipt.freeze_ms : 0,
       budgetMs: MOD_ADD_BUDGET_MS,
+      freezeMs: measuredFreeze,
+      freezeBudgetMs: MOD_ADD_FREEZE_BUDGET_MS,
       ok: false,
       source: "receipt",
       reason: `wanted mod(s) not mounted: ${missing.join(",")}`,
@@ -676,40 +731,172 @@ export function evaluateAddReceipt(receipt: LiveModsReceipt, opts: { started?: s
         ? receipt.mtime_s * 1000 + Math.round((receipt.mtime_ns ?? 0) / 1e6)
         : NaN;
     if (!Number.isFinite(startMs) || !Number.isFinite(doneMs)) {
-      return { label, elapsedMs: 0, budgetMs: MOD_ADD_BUDGET_MS, ok: false, source: "receipt", reason: "invalid started/receipt timestamp" };
+      return { label, elapsedMs: 0, budgetMs: MOD_ADD_BUDGET_MS, freezeMs: measuredFreeze, freezeBudgetMs: MOD_ADD_FREEZE_BUDGET_MS, ok: false, source: "receipt", reason: "invalid started/receipt timestamp" };
     }
     if (doneMs < startMs) {
-      return { label, elapsedMs: doneMs - startMs, budgetMs: MOD_ADD_BUDGET_MS, ok: false, source: "receipt", reason: "started is after done timestamp" };
+      return { label, elapsedMs: doneMs - startMs, budgetMs: MOD_ADD_BUDGET_MS, freezeMs: measuredFreeze, freezeBudgetMs: MOD_ADD_FREEZE_BUDGET_MS, ok: false, source: "receipt", reason: "started is after done timestamp" };
     }
-    return evaluateAddClockMs(doneMs - startMs, label, "receipt");
+    return evaluateAddClockMs(doneMs - startMs, label, "receipt", measuredFreeze);
   }
-  if (typeof receipt.freeze_ms !== "number" || !Number.isFinite(receipt.freeze_ms)) {
-    return { label, elapsedMs: 0, budgetMs: MOD_ADD_BUDGET_MS, ok: false, source: "receipt", reason: "receipt has no freeze_ms and no --started was given" };
+  const totalMs =
+    typeof receipt.add_total_ms === "number" && Number.isFinite(receipt.add_total_ms)
+      ? receipt.add_total_ms
+      : typeof receipt.freeze_ms === "number" && Number.isFinite(receipt.freeze_ms)
+        ? receipt.freeze_ms
+        : NaN;
+  if (!Number.isFinite(totalMs)) {
+    return { label, elapsedMs: 0, budgetMs: MOD_ADD_BUDGET_MS, freezeMs: measuredFreeze, freezeBudgetMs: MOD_ADD_FREEZE_BUDGET_MS, ok: false, source: "receipt", reason: "receipt has no add_total_ms/freeze_ms and no --started was given" };
   }
-  return evaluateAddClockMs(receipt.freeze_ms, label, "receipt");
+  return evaluateAddClockMs(totalMs, label, "receipt", measuredFreeze);
+}
+
+export interface AddSuiteEntry {
+  id: string;
+  label?: string;
+  role?: string;
+  axis?: string;
+  elapsedMs: number;
+  freezeMs: number;
+  usable: boolean;
+  usableDetail?: string;
+}
+
+export interface AddSuiteResult {
+  ok: boolean;
+  budgetMs: number;
+  freezeBudgetMs: number;
+  count: number;
+  entries: (AddClockResult & { role?: string; axis?: string; usable: boolean; usableDetail?: string })[];
+  worstElapsed: { label: string; elapsedMs: number } | null;
+  worstFreeze: { label: string; freezeMs: number } | null;
+  unusable: string[];
+  reason?: string;
+}
+
+/**
+ * Evaluates a whole suite of mod-add measurements. Fails on the WORST mod
+ * (never an average, never a single mod): any mod exceeding `MOD_ADD_BUDGET_MS`,
+ * exceeding `MOD_ADD_FREEZE_BUDGET_MS`, or reporting `usable !== true` fails the suite.
+ */
+export function evaluateAddSuite(rawEntries: AddSuiteEntry[]): AddSuiteResult {
+  if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
+    return {
+      ok: false,
+      budgetMs: MOD_ADD_BUDGET_MS,
+      freezeBudgetMs: MOD_ADD_FREEZE_BUDGET_MS,
+      count: 0,
+      entries: [],
+      worstElapsed: null,
+      worstFreeze: null,
+      unusable: [],
+      reason: "suite has no mod entries",
+    };
+  }
+  const entries = rawEntries.map((e) => {
+    const lbl = e.label ? `${e.label} (${e.id})` : e.id;
+    const base = evaluateAddClockMs(e.elapsedMs, lbl, "ms", e.freezeMs);
+    const usable = e.usable === true;
+    const reasons: string[] = [];
+    if (base.reason) reasons.push(base.reason);
+    if (!usable) reasons.push(`content unusable${e.usableDetail ? `: ${e.usableDetail}` : ""}`);
+    return {
+      ...base,
+      ok: base.ok && usable,
+      role: e.role,
+      axis: e.axis,
+      usable,
+      usableDetail: e.usableDetail,
+      reason: reasons.length ? reasons.join("; ") : undefined,
+    };
+  });
+  let worstElapsed = { label: entries[0]!.label, elapsedMs: entries[0]!.elapsedMs };
+  let worstFreeze = { label: entries[0]!.label, freezeMs: entries[0]!.freezeMs ?? 0 };
+  const unusable: string[] = [];
+  for (const e of entries) {
+    if (Number.isFinite(e.elapsedMs) && e.elapsedMs > worstElapsed.elapsedMs) {
+      worstElapsed = { label: e.label, elapsedMs: e.elapsedMs };
+    }
+    const fm = e.freezeMs ?? 0;
+    if (Number.isFinite(fm) && fm > worstFreeze.freezeMs) {
+      worstFreeze = { label: e.label, freezeMs: fm };
+    }
+    if (!e.usable) unusable.push(e.label);
+  }
+  const failing = entries.filter((e) => !e.ok);
+  const ok = failing.length === 0;
+  const parts: string[] = [];
+  if (worstElapsed.elapsedMs > MOD_ADD_BUDGET_MS) {
+    parts.push(`worst time ${worstElapsed.label} ${(worstElapsed.elapsedMs / 1000).toFixed(2)} s > ${(MOD_ADD_BUDGET_MS / 1000).toFixed(2)} s`);
+  }
+  if (worstFreeze.freezeMs > MOD_ADD_FREEZE_BUDGET_MS) {
+    parts.push(`worst freeze ${worstFreeze.label} ${worstFreeze.freezeMs.toFixed(0)} ms > ${MOD_ADD_FREEZE_BUDGET_MS} ms`);
+  }
+  if (unusable.length) {
+    parts.push(`unusable: ${unusable.join(", ")}`);
+  }
+  if (!ok && parts.length === 0) {
+    parts.push(`${failing.length} mod(s) failed`);
+  }
+  return {
+    ok,
+    budgetMs: MOD_ADD_BUDGET_MS,
+    freezeBudgetMs: MOD_ADD_FREEZE_BUDGET_MS,
+    count: entries.length,
+    entries,
+    worstElapsed,
+    worstFreeze,
+    unusable,
+    reason: ok ? undefined : parts.join("; "),
+  };
 }
 
 function addClock(a: ModArgs): number {
+  if (a.suite) {
+    const file = callerPath(a.suite);
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as AddSuiteEntry[] | { entries?: AddSuiteEntry[]; mods?: AddSuiteEntry[] };
+    const list = Array.isArray(parsed) ? parsed : (parsed.entries ?? parsed.mods ?? []);
+    const sr = evaluateAddSuite(list);
+    if (a.json) {
+      console.log(JSON.stringify(sr, null, 2));
+    } else {
+      for (const e of sr.entries) {
+        const tag = e.ok ? "ok  " : "FAIL";
+        const meta = [e.role, e.axis].filter(Boolean).join("/");
+        const usableTxt = e.usable ? "usable=yes" : "usable=NO";
+        console.log(`${tag} ${e.label}${meta ? ` [${meta}]` : ""}  ${(e.elapsedMs / 1000).toFixed(2)} s / ${(e.budgetMs / 1000).toFixed(2)} s, freeze ${(e.freezeMs ?? 0).toFixed(0)} ms / ${e.freezeBudgetMs} ms, ${usableTxt}${e.reason ? ` (${e.reason})` : ""}`);
+      }
+      if (sr.worstElapsed && sr.worstFreeze) {
+        console.log(`worst: time=${sr.worstElapsed.label} ${(sr.worstElapsed.elapsedMs / 1000).toFixed(2)} s, freeze=${sr.worstFreeze.label} ${sr.worstFreeze.freezeMs.toFixed(0)} ms, unusable=${sr.unusable.length}/${sr.count}`);
+      }
+      if (!sr.ok) {
+        console.log(`mod add-clock: FAIL — ${sr.reason}`);
+      }
+    }
+    return sr.ok ? 0 : 1;
+  }
   let res: AddClockResult;
   if (a.receipt) {
     const file = callerPath(a.receipt);
     const receipt = JSON.parse(readFileSync(file, "utf8")) as LiveModsReceipt;
-    res = evaluateAddReceipt(receipt, { started: a.started, done: a.done, label: a.label });
+    res = evaluateAddReceipt(receipt, { started: a.started, done: a.done, label: a.label, freezeMs: a.freezeMs });
   } else if (a.ms !== undefined) {
-    res = evaluateAddClockMs(a.ms, a.label ?? "mod", "ms");
-  } else {
-    const startMs = Date.parse(a.started!);
+    res = evaluateAddClockMs(a.ms, a.label ?? "mod", "ms", a.freezeMs);
+  } else if (a.started) {
+    const startMs = Date.parse(a.started);
     const doneMs = a.done && a.done !== "now" ? Date.parse(a.done) : Date.now();
     res = doneMs < startMs
-      ? { label: a.label ?? "mod", elapsedMs: doneMs - startMs, budgetMs: MOD_ADD_BUDGET_MS, ok: false, source: "timestamps", reason: "started is after done timestamp" }
-      : evaluateAddClockMs(doneMs - startMs, a.label ?? "mod", "timestamps");
+      ? { label: a.label ?? "mod", elapsedMs: doneMs - startMs, budgetMs: MOD_ADD_BUDGET_MS, freezeMs: a.freezeMs, freezeBudgetMs: MOD_ADD_FREEZE_BUDGET_MS, ok: false, source: "timestamps", reason: "started is after done timestamp" }
+      : evaluateAddClockMs(doneMs - startMs, a.label ?? "mod", "timestamps", a.freezeMs);
+  } else {
+    res = evaluateAddClockMs(a.freezeMs ?? 0, a.label ?? "mod", "ms", a.freezeMs);
   }
   if (a.json) {
     console.log(JSON.stringify(res, null, 2));
   } else {
     const tag = res.ok ? "ok  " : "FAIL";
-    console.log(`${tag} add ${res.label}  ${(res.elapsedMs / 1000).toFixed(2)} s / ${(res.budgetMs / 1000).toFixed(2)} s${res.reason ? ` (${res.reason})` : ""}`);
-    if (!res.ok) console.log(`mod add-clock: FAIL — adding an existing mod exceeded the ${(MOD_ADD_BUDGET_MS / 1000).toFixed(0)}-second budget`);
+    const freezePart = res.freezeMs !== undefined ? `, freeze ${res.freezeMs.toFixed(0)} ms / ${res.freezeBudgetMs} ms` : "";
+    console.log(`${tag} add ${res.label}  ${(res.elapsedMs / 1000).toFixed(2)} s / ${(res.budgetMs / 1000).toFixed(2)} s${freezePart}${res.reason ? ` (${res.reason})` : ""}`);
+    if (!res.ok) console.log(`mod add-clock: FAIL — adding an existing mod exceeded the ${(MOD_ADD_BUDGET_MS / 1000).toFixed(0)}-second / ${MOD_ADD_FREEZE_BUDGET_MS} ms freeze budget`);
   }
   return res.ok ? 0 : 1;
 }
