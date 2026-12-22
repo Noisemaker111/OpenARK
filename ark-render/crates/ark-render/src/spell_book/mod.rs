@@ -13,11 +13,12 @@ use ::ark_ui::draw_cmd::DrawList;
 use ::ark_ui::spell_book::pages::draw_book;
 use ::ark_ui::spell_book::{BookModel, BookTab, DinoStats, GlyphDirection, PageLayout, SpellEntry, Swatch};
 use ark_contracts::spell_book::{
-    SETTINGS_FILE, SpellBookMsg, SpellBookSettings, VisualDirection, WireSpellSummary, decode_server_msg,
+    FLAG_BABY, FLAG_FAVORITE, FLAG_FEMALE, FLAG_IN_BOOK, SETTINGS_FILE, SpellBookMsg, SpellBookSettings, VisualDirection, WireSpellSummary, decode_server_msg,
     encode_client_cast,
 };
 use crate::hud::canvas::CanvasCtx;
-use crate::ue::{player_location, player_rotation};
+use crate::game::field::AController_ControlRotation;
+use crate::ue::{player_location, read};
 use core::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,17 +61,18 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
         custom_name: w.custom_name.clone(),
         level: w.level,
         base_level: w.base_level,
-        is_female: (w.flags & 1) != 0,
-        is_baby: (w.flags & 2) != 0,
-        baby_age: if (w.flags & 2) != 0 { 0.5 } else { 1.0 },
+        is_female: w.flags & FLAG_FEMALE != 0,
+        is_baby: w.flags & FLAG_BABY != 0,
+        baby_age: if w.flags & FLAG_BABY != 0 { 0.5 } else { 1.0 },
         imprint_pct: w.imprint_pct,
-        favorite: (w.flags & 4) != 0,
+        favorite: w.flags & FLAG_FAVORITE != 0,
         mating_ready_secs: w.mating_ready_secs,
         health_cur: w.stats.current[0] as f32,
         health_max: w.stats.max[0] as f32,
         stamina_max: w.stats.max[1] as f32,
         weight_max: w.stats.max[5] as f32,
         melee_pct: w.melee_pct as f32,
+        in_book: w.flags & FLAG_IN_BOOK != 0,
         stat_points: [(0, 0); 6],
         color_regions: w.color_ids.map(|id| (id != 0).then_some(Swatch { id, color: None })),
         saddle_label: None,
@@ -93,7 +95,6 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
 struct State {
     enabled: bool,
     open: bool,
-    book_id: u64,
     cfg: SpellBookSettings,
     local_override: Option<SpellBookSettings>,
     local_mtime: Option<SystemTime>,
@@ -109,7 +110,6 @@ impl Default for State {
         Self {
             enabled: false,
             open: false,
-            book_id: 1,
             cfg: SpellBookSettings::default(),
             local_override: None,
             local_mtime: None,
@@ -123,7 +123,7 @@ impl Default for State {
                 selected: 0,
                 scroll_offset: 0,
                 total_stored: 0,
-                max_capacity: 500,
+                max_capacity: 3,
                 cooldown_secs: 0,
                 status_hint: String::new(),
                 anim_time_s: 0.0,
@@ -193,7 +193,7 @@ pub fn on_message(arg: &str) {
             st.cfg.engram_level = engram_level;
             st.cfg.engram_points = engram_points;
             st.cfg.rules.cast_cooldown_secs = cooldown_secs;
-            st.cfg.rules.max_stored_per_book = max_stored;
+            st.cfg.rules.book_slots[0] = max_stored;
             if st.local_override.is_none() {
                 st.model.book_name = book_name;
                 st.model.direction = to_ui_dir(direction);
@@ -203,8 +203,8 @@ pub fn on_message(arg: &str) {
                 st.open = false;
             }
         }
-        SpellBookMsg::ListReset { book_id } => {
-            st.book_id = book_id;
+        SpellBookMsg::ListReset { slots } => {
+            st.model.max_capacity = slots;
             st.model.entries.clear();
             st.model.total_stored = 0;
             st.model.selected = 0;
@@ -213,14 +213,23 @@ pub fn on_message(arg: &str) {
             for w in &v {
                 st.model.entries.push(wire_to_entry(w));
             }
-            st.model.total_stored = st.model.entries.len();
+            st.model.total_stored = st.model.entries.iter().filter(|e| e.in_book).count();
         }
+        // Deployed: still remembered, no longer carried.
         SpellBookMsg::ListDel(sid) => {
-            st.model.entries.retain(|e| e.spell_id != sid);
-            st.model.total_stored = st.model.entries.len();
-            if st.model.selected >= st.model.entries.len() {
-                st.model.selected = st.model.entries.len().saturating_sub(1);
+            for e in st.model.entries.iter_mut().filter(|e| e.spell_id == sid) {
+                e.in_book = false;
             }
+            st.model.total_stored = st.model.entries.iter().filter(|e| e.in_book).count();
+        }
+        SpellBookMsg::Discover { progress, paused, .. } => {
+            st.model.status_hint = if paused {
+                "Discovery paused".into()
+            } else if progress >= 1.0 {
+                String::new()
+            } else {
+                format!("Discovering {:.0}%", progress * 100.0)
+            };
         }
         SpellBookMsg::Fx(fx) => {
             let cue = st.local_override.as_ref().unwrap_or(&st.cfg).sounds.cast_sound.clone();
@@ -267,8 +276,7 @@ pub fn takes_window_message(msg: u32, wparam: usize, lparam: isize) -> bool {
         if msg == WM_KEYDOWN && wparam == VK_F7 && ((lparam >> 30) & 1 == 0) && (can_open || st.open) {
             st.open = !st.open;
             if st.open {
-                let bid = st.book_id;
-                st.pending_wire.push(format!("spellbook list {bid}"));
+                st.pending_wire.push("spellbook list".into());
             }
             return true;
         }
@@ -323,9 +331,11 @@ pub fn takes_window_message(msg: u32, wparam: usize, lparam: isize) -> bool {
                 let filtered = st.model.filtered_indices();
                 if let Some(&idx) = filtered.get(st.model.selected) {
                     if let Some(entry) = st.model.entries.get(idx) {
-                        let cmd = encode_client_cast(st.book_id, entry.spell_id, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.0);
-                        st.pending_wire.push(cmd);
-                        st.open = false;
+                        if entry.in_book {
+                            let cmd = encode_client_cast(entry.spell_id, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.0);
+                            st.pending_wire.push(cmd);
+                            st.open = false;
+                        }
                     }
                 }
                 true
@@ -369,7 +379,9 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         // A queued cast gets the ground 5 m in front of the player, the dino facing them.
         if has_pc {
             if let Some(ppos) = player_location(pc) {
-                let yaw = player_rotation(pc).map_or(0.0, |r| r[1]);
+                // Safety: `pc` is the live player controller the HUD is drawing for.
+                let rotation: [f32; 3] = unsafe { read(pc, AController_ControlRotation) };
+                let yaw = if rotation[1].is_finite() { rotation[1] } else { 0.0 };
                 let (sy, cy) = yaw.to_radians().sin_cos();
                 // The survivor's location is its middle, this far above its feet.
                 const SURVIVOR_HALF_HEIGHT: f32 = 90.0;
@@ -385,8 +397,9 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         }
 
         let mut list = DrawList::new(ctx.clip_x, ctx.clip_y);
-        if !st.active_casts.is_empty() {
-            let vp = ctx.view_projection_matrix();
+        if !st.active_casts.is_empty()
+            && let Some(vp) = ctx.view_projection_matrix()
+        {
             let eff = st.local_override.as_ref().unwrap_or(&st.cfg);
             draw_active_casts(
                 &mut list,
@@ -420,20 +433,20 @@ mod tests {
     #[test]
     fn server_messages_populate_book_and_queue_rising_world_fx() {
         forget();
-        on_message("cfg 1|Spell Book|runic_grimoire|15|8|1.50|500");
-        on_message("lreset 77");
-        on_message("ladd 1|Rex_Character_BP_C|Tyrannosaurus Rex|Cinderjaw|284|224|5|100|0|842|1,2,0,4,5,6|14|30000,1500,0,750,4200,310,38420,1920,2800,750,6000,500,108");
+        on_message("cfg 1|Dino Book|runic_grimoire|15|8|1.50|3");
+        on_message("lreset 5");
+        on_message("ladd 1|Rex_Character_BP_C|Tyrannosaurus Rex|Cinderjaw|284|224|13|100|0|842|1,2,0,4,5,6|14|30000,1500,0,750,4200,310,38420,1920,2800,750,6000,500,108");
         on_message("fx 9|Rex_Character_BP_C|100.0,200.0,300.0|0.0,0.0,1.0|45.0|400.0|2500|runic_grimoire");
         with(|st| {
             assert!(st.enabled);
-            assert_eq!(st.book_id, 77);
+            assert_eq!((st.model.max_capacity, st.model.total_stored), (5, 1));
             assert_eq!(st.model.entries.len(), 1);
             assert_eq!(st.model.entries[0].custom_name, "Cinderjaw");
             assert_eq!(st.active_casts.len(), 1);
             assert_eq!(st.pending_sounds.len(), 1);
         });
         on_message("ldel 1");
-        with(|st| assert!(st.model.entries.is_empty()));
+        with(|st| assert_eq!((st.model.entries.len(), st.model.total_stored), (1, 0), "deployed dinos stay discovered"));
         forget();
     }
 }

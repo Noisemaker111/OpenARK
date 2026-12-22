@@ -67,6 +67,8 @@ impl Disk for MemDisk {
     }
 }
 
+const SLOTS: usize = 3;
+
 /// A live world maps each dino ID to the bytes the engine would save for it.
 type World = BTreeMap<u64, Vec<u8>>;
 
@@ -125,7 +127,7 @@ impl Map {
         let dino: DinoSnapshot = serde_json::from_slice(&bytes).unwrap();
         let live = &mut self.live;
         let vault = Vault { disk, map: self.name, boot: &boot };
-        vault.store(owner, dino, &bytes, now, || {
+        vault.store(owner, dino, &bytes, now, SLOTS, || {
             disk.fuse.burn();
             live.remove(&id).is_some()
         })?;
@@ -256,6 +258,40 @@ fn every_creature_comes_back_byte_for_byte() {
 }
 
 #[test]
+fn slots_are_what_you_carry_and_a_discovery_is_remembered_wherever_the_dino_is() {
+    let disk = MemDisk::default();
+    let mut map = Map::new("island");
+    let ids: Vec<u64> = creatures()
+        .iter()
+        .take(5)
+        .map(|d| {
+            map.live.insert(d.dino_key(), serde_json::to_vec(d).unwrap());
+            d.dino_key()
+        })
+        .collect();
+    for &id in &ids[..SLOTS] {
+        map.capture(&disk, 1, id, 100).unwrap();
+    }
+    assert_eq!(map.capture(&disk, 1, ids[3], 100), Err(Refusal::Full));
+    assert!(map.live.contains_key(&ids[3]), "a refused dino stays in the world");
+    // Deploying two frees two slots at once, for any other two.
+    map.cast(&disk, 1, ids[0], 200, false).unwrap();
+    map.cast(&disk, 1, ids[1], 200, false).unwrap();
+    map.capture(&disk, 1, ids[3], 201).unwrap();
+    map.capture(&disk, 1, ids[4], 201).unwrap();
+    let vault = map.vault(&disk, "island-0");
+    assert_eq!((vault.book(1).len(), vault.known_all(1).len()), (SLOTS, 5));
+    vault.toggle_favorite(1, ids[0]).unwrap();
+    drop(vault);
+    // Taken again after being out, it keeps its star; a tribemate's memory is their own.
+    map.cast(&disk, 1, ids[2], 202, false).unwrap();
+    map.capture(&disk, 1, ids[0], 203).unwrap();
+    let vault = map.vault(&disk, "island-0");
+    assert!(vault.known(1, ids[0]).unwrap().favorite);
+    assert!(vault.known(2, ids[0]).is_none());
+}
+
+#[test]
 fn a_failed_world_change_leaves_the_book_as_it_was() {
     let disk = MemDisk::default();
     let mut map = Map::new("island");
@@ -264,7 +300,7 @@ fn a_failed_world_change_leaves_the_book_as_it_was() {
     map.live.insert(id, serde_json::to_vec(&dino).unwrap());
 
     let vault = Vault { disk: &disk, map: "island", boot: "island-0" };
-    assert!(vault.store(1, dino.clone(), b"bytes", 100, || false).is_err());
+    assert!(vault.store(1, dino.clone(), b"bytes", 100, SLOTS, || false).is_err());
     assert!(vault.book(1).is_empty());
 
     map.capture(&disk, 1, id, 200).unwrap();
@@ -304,6 +340,7 @@ struct Seen {
     captures: usize,
     refused_settling: usize,
     deaths: usize,
+    refused_full: usize,
 }
 
 /// Where every dino is: live in a world, or listed in somebody's book.
@@ -319,6 +356,7 @@ fn assert_one_place(disk: &MemDisk, maps: &[Map; 3], originals: &BTreeMap<u64, V
         let ok = if died.contains(&id) { places <= 1 } else { places == 1 };
         assert!(ok, "{when}: dino {id} is live {} times and booked {books} times", live.len());
         for spell in listed.iter().filter(|s| s.spell_id == id) {
+            assert!(reader.known(spell.owner, id).is_some(), "{when}: dino {id} is carried but not remembered");
             assert_eq!(disk.read(&format!("d/{}", spell.data_file)).as_ref(), Some(bytes), "{when}: saved bytes of {id}");
         }
     }
@@ -348,9 +386,10 @@ fn crashes_anywhere_never_lose_or_duplicate_a_dino() {
                     let ids: Vec<u64> = maps[m].live.keys().copied().collect();
                     ids.get(rng.pick(ids.len())).map(|&id| {
                         disk.fuse.0.set(arm);
-                        catch_unwind(AssertUnwindSafe(|| {
-                            maps[m].capture(&disk, owner, id, now).unwrap();
-                            seen.captures += 1;
+                        catch_unwind(AssertUnwindSafe(|| match maps[m].capture(&disk, owner, id, now) {
+                            Ok(()) => seen.captures += 1,
+                            Err(Refusal::Full) => seen.refused_full += 1,
+                            Err(e) => panic!("capture refused: {e:?}"),
                         }))
                     })
                 }
@@ -434,7 +473,7 @@ fn crashes_anywhere_never_lose_or_duplicate_a_dino() {
         }
     }
     assert!(
-        seen.mid_operation_crashes > 1_000 && seen.crashes_while_recovering > 10 && seen.casts > 1_000 && seen.captures > 1_000 && seen.refused_settling > 100 && seen.deaths > 100,
+        seen.mid_operation_crashes > 1_000 && seen.crashes_while_recovering > 10 && seen.casts > 1_000 && seen.captures > 1_000 && seen.refused_settling > 100 && seen.deaths > 100 && seen.refused_full > 100,
         "the run did not exercise the hard cases: {seen:?}"
     );
 }
@@ -447,7 +486,7 @@ fn the_real_folder_keeps_a_book_across_processes() {
     let id = dino.dino_key();
     let disk = Folder(root.clone());
     let first = Vault { disk: &disk, map: "island", boot: "a" };
-    first.store(7, dino, b"engine bytes", 100, || true).unwrap();
+    first.store(7, dino, b"engine bytes", 100, SLOTS, || true).unwrap();
     let next = Vault { disk: &disk, map: "island", boot: "b" };
     assert!(next.recover(|_| false).is_empty());
     let spell = next.get(7, id).unwrap();

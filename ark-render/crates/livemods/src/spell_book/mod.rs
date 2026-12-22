@@ -1,6 +1,5 @@
-//! Spell Book server logic: pure capture/release authorization rules, lossless snapshot
-//! round-trip checker, live-reloading `spell-book.json` configuration, and anti-loss/anti-dupe
-//! the stored-dino files (`vault.rs`). Game-thread calls stay in `live.rs` (Linux only).
+//! Dino Book server logic: who may put which dino in a book, how long a first discovery takes, and
+//! the files that keep a carried dino (`vault.rs`). Game-thread calls stay in `live.rs` (Linux only).
 
 #[cfg(target_os = "linux")]
 mod live;
@@ -12,7 +11,8 @@ mod vault;
 mod sim;
 
 use ark_contracts::spell_book::{
-    DinoSnapshot, RulesSettings, SpellBookSettings, StoredItem, StoredSpell, WireSpellSummary, WireStats,
+    DinoSnapshot, FLAG_BABY, FLAG_FAVORITE, FLAG_FEMALE, FLAG_IN_BOOK, RulesSettings, SpellBookSettings, StoredItem,
+    WireSpellSummary, WireStats,
 };
 
 /// Context read off a candidate dino before capturing it into a Spell Book.
@@ -27,6 +27,8 @@ pub struct CaptureCandidate {
     pub cryo_sick: bool,
     pub has_platform_structures: bool,
     pub dist_uu: f32,
+    /// Tamed or claimed by the sender themself, not only by their tribe.
+    pub own: bool,
 }
 
 /// Context read at the target release point before summoning a dino out of a Spell Book.
@@ -71,11 +73,11 @@ pub enum RuleError {
 impl RuleError {
     pub fn message(&self) -> String {
         match self {
-            Self::Disabled => "Spell Book is turned off on this server".into(),
+            Self::Disabled => "Dino Books are turned off on this server".into(),
             Self::SenderDead => "Cannot cast while dead".into(),
-            Self::Cooldown(s) => format!("Spell Book cooling down ({s}s)"),
-            Self::OutOfRange => "Target is out of Spell Book range".into(),
-            Self::NotYours => "You can only store your tribe's or unclaimed tames".into(),
+            Self::Cooldown(s) => format!("Your dino book is cooling down ({s}s)"),
+            Self::OutOfRange => "Too far away".into(),
+            Self::NotYours => "Only a tamed dino of your tribe can go in your dino book".into(),
             Self::DinoDead => "Cannot store a dead dino".into(),
             Self::Ridden => "Dismount the dino before storing it".into(),
             Self::BabyNotAllowed => "Storing babies is disabled in server rules".into(),
@@ -123,7 +125,8 @@ pub fn authorize_capture(
     let wild_max = ark_server_abi::offsets::WILD_TEAM_MAX;
     let is_unclaimed = cand.team == 2000000000 || (cand.team > 0 && cand.team < wild_max && cand.team == 2);
     let same_tribe = sender_team >= wild_max && cand.team == sender_team;
-    if !same_tribe && !(cfg.rules.allow_capture_unclaimed && is_unclaimed) {
+    let mine = if cfg.rules.own_dinos_only { cand.own } else { same_tribe || cand.own };
+    if !mine && !(cfg.rules.allow_capture_unclaimed && is_unclaimed) {
         return Err(RuleError::NotYours);
     }
     if cand.ridden && !cfg.rules.allow_capture_ridden {
@@ -192,22 +195,15 @@ pub fn authorize_release(cfg: &SpellBookSettings, sender_alive: bool, chk: &Rele
 /// ARK status values shown as bars: health, stamina, torpor, oxygen, food, weight.
 const BARS: [usize; 6] = [0, 1, 2, 3, 4, 7];
 
-/// Projects a `StoredSpell` into the compact wire summary shown in the client's Spell Book UI.
-pub fn to_wire_summary(s: &StoredSpell, now_unix_s: u64) -> WireSpellSummary {
-    let d = &s.dino;
-    let mut flags = 0u8;
-    if d.is_female {
-        flags |= 1 << 0;
-    }
-    if d.is_baby {
-        flags |= 1 << 1;
-    }
-    if s.favorite {
-        flags |= 1 << 2;
-    }
+/// A dino as the book's pages show it, carried or only discovered.
+pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, now_unix_s: u64) -> WireSpellSummary {
+    let flags = [(d.is_female, FLAG_FEMALE), (d.is_baby, FLAG_BABY), (favorite, FLAG_FAVORITE), (in_book, FLAG_IN_BOOK)]
+        .into_iter()
+        .filter(|&(on, _)| on)
+        .fold(0, |all, (_, flag)| all | flag);
     let mating_ready_secs = d.mating_ready_unix_s.saturating_sub(now_unix_s).min(u32::MAX as u64) as u32;
     WireSpellSummary {
-        spell_id: s.spell_id,
+        spell_id: d.dino_key(),
         species_class: d.species_class.clone(),
         species_name: d.species_name.clone(),
         custom_name: d.tamed_name.clone(),
@@ -224,6 +220,56 @@ pub fn to_wire_summary(s: &StoredSpell, now_unix_s: u64) -> WireSpellSummary {
             max: BARS.map(|i| d.max_stats[i].max(0.0).round() as u32),
             speed_pct: (d.max_stats[9].max(0.0) * 100.0).round().min(u16::MAX as f32) as u16,
         },
+    }
+}
+
+/// Seconds the first discovery of one dino takes: longer for a higher level and a bigger body,
+/// with a little of its own, inside the settings' two ends.
+pub fn discover_secs(dino_key: u64, level: u16, body_radius_uu: f32, rules: &RulesSettings) -> f32 {
+    let min = rules.discover_min_secs.max(0.0);
+    let max = rules.discover_max_secs.max(min);
+    let level = (f32::from(level) / 300.0).clamp(0.0, 1.0);
+    let size = ((body_radius_uu - 30.0) / 270.0).clamp(0.0, 1.0);
+    let own = (dino_key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as f32 / 255.0;
+    min + (max - min) * (0.55 * level + 0.35 * size + 0.10 * own).clamp(0.0, 1.0)
+}
+
+/// One survivor discovering one dino.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Discovery {
+    pub dino: u64,
+    need_s: f32,
+    done_s: f32,
+    held_s: f32,
+    health: f32,
+}
+
+impl Discovery {
+    pub fn new(dino: u64, need_s: f32, health: f32) -> Self {
+        Self { dino, need_s, done_s: 0.0, held_s: 0.0, health }
+    }
+
+    /// Moves on `dt` seconds and says whether it is paused: walking away holds it for as long as
+    /// that lasts, a hit for `hit_pause_s`. Nothing done is lost.
+    pub fn step(&mut self, dt: f32, near: bool, health: f32, hit_pause_s: f32) -> bool {
+        if health < self.health - 0.5 {
+            self.held_s = hit_pause_s.max(0.0);
+        }
+        self.health = health;
+        let paused = !near || self.held_s > 0.0;
+        self.held_s = (self.held_s - dt).max(0.0);
+        if !paused {
+            self.done_s = (self.done_s + dt.max(0.0)).min(self.need_s);
+        }
+        paused
+    }
+
+    pub fn progress(&self) -> f32 {
+        if self.need_s > 0.0 { self.done_s / self.need_s } else { 1.0 }
+    }
+
+    pub fn finished(&self) -> bool {
+        self.done_s >= self.need_s
     }
 }
 
@@ -322,6 +368,7 @@ mod tests {
             cryo_sick: false,
             has_platform_structures: false,
             dist_uu: 450.0,
+            own: false,
         }
     }
 
@@ -359,6 +406,35 @@ mod tests {
         assert_eq!(authorize_capture(&cfg, true, 50_000_001, &CaptureCandidate { dist_uu: 9_999.0, ..cand.clone() }), Err(RuleError::OutOfRange));
         cfg.rules.excluded_classes.push("Rex".into());
         assert!(matches!(authorize_capture(&cfg, true, 50_000_001, &cand), Err(RuleError::ClassExcluded(_))));
+    }
+
+    #[test]
+    fn only_the_tribes_tames_go_in_and_own_only_narrows_it() {
+        let mut cfg = enabled_cfg();
+        let unclaimed = CaptureCandidate { team: 2_000_000_000, ..base_cand() };
+        assert_eq!(authorize_capture(&cfg, true, 50_000_001, &unclaimed), Err(RuleError::NotYours));
+        cfg.rules.own_dinos_only = true;
+        assert_eq!(authorize_capture(&cfg, true, 50_000_001, &base_cand()), Err(RuleError::NotYours));
+        assert_eq!(authorize_capture(&cfg, true, 50_000_001, &CaptureCandidate { own: true, ..base_cand() }), Ok(()));
+    }
+
+    #[test]
+    fn a_discovery_takes_ten_to_sixty_seconds_and_waits_out_walking_away_and_hits() {
+        let rules = RulesSettings::default();
+        let dodo = discover_secs(7, 1, 30.0, &rules);
+        let giga = discover_secs(8, 450, 400.0, &rules);
+        assert!((10.0..16.1).contains(&dodo) && (54.0..=60.0).contains(&giga), "{dodo} {giga}");
+        assert_ne!(discover_secs(1, 100, 80.0, &rules), discover_secs(2, 100, 80.0, &rules), "every dino its own");
+
+        let mut d = Discovery::new(1, 10.0, 100.0);
+        assert!(!d.step(4.0, true, 100.0, 3.0));
+        assert!(d.step(60.0, false, 100.0, 3.0), "walked away");
+        assert!(d.step(1.0, true, 80.0, 3.0), "hit");
+        assert!(d.step(2.0, true, 80.0, 3.0));
+        assert!(!d.step(2.0, true, 90.0, 3.0), "healing is not a hit");
+        assert!((d.progress() - 0.6).abs() < 1e-4 && !d.finished());
+        d.step(5.0, true, 90.0, 3.0);
+        assert!(d.finished() && d.progress() == 1.0);
     }
 
     #[test]

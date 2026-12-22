@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 
 pub const VERB: &str = "spellbook";
 
-/// Single-line working name in-game ("spell (dino) book", working name "Spell Book").
-pub const DEFAULT_BOOK_NAME: &str = "Spell Book";
+/// Single-line display name in-game.
+pub const DEFAULT_BOOK_NAME: &str = "Dino Book";
 
 /// Ordinary ARK engram and item classes (from `ark-render/tools/mod/spell-book`, picked up
 /// automatically by Ask 94's auto-engrams; configurable in `spell-book.json`).
@@ -21,6 +21,8 @@ pub const DEFAULT_ENGRAM_CLASS: &str = "EngramEntry_SpellBook_C";
 pub const DEFAULT_ITEM_CLASS: &str = "PrimalItem_SpellBook_C";
 pub const DEFAULT_ENGRAM_LEVEL: i32 = 15;
 pub const DEFAULT_ENGRAM_POINTS: i32 = 8;
+/// The three books, lowest first: metal, fabricator/electronic, Tek.
+pub const BOOK_ITEM_CLASSES: [&str; 3] = ["PrimalItem_DinoBook_Metal_C", "PrimalItem_DinoBook_Fab_C", "PrimalItem_DinoBook_Tek_C"];
 
 /// Live-reloadable settings file next to the map's other livemods files (and client local overrides).
 pub const SETTINGS_FILE: &str = "spell-book.json";
@@ -132,7 +134,15 @@ pub struct RulesSettings {
     pub capture_delay_secs: f32,
     pub capture_range_uu: f32,
     pub release_range_uu: f32,
-    pub max_stored_per_book: usize,
+    /// How many dinos each book carries at once, metal to Tek.
+    pub book_slots: [usize; 3],
+    /// The first discovery of a dino takes between these, longer for a higher level and a bigger body.
+    pub discover_min_secs: f32,
+    pub discover_max_secs: f32,
+    /// How long a hit holds a discovery up.
+    pub discover_hit_pause_secs: f32,
+    /// Only the survivor's own tames, not the whole tribe's.
+    pub own_dinos_only: bool,
     pub allow_capture_ridden: bool,
     pub allow_capture_babies: bool,
     pub allow_capture_unclaimed: bool,
@@ -162,10 +172,14 @@ impl Default for RulesSettings {
             capture_delay_secs: 0.25,
             capture_range_uu: 2_400.0,
             release_range_uu: 2_800.0,
-            max_stored_per_book: 500,
+            book_slots: [3, 5, 7],
+            discover_min_secs: 10.0,
+            discover_max_secs: 60.0,
+            discover_hit_pause_secs: 3.0,
+            own_dinos_only: false,
             allow_capture_ridden: false,
             allow_capture_babies: true,
-            allow_capture_unclaimed: true,
+            allow_capture_unclaimed: false,
             allow_release_boss_arena: false,
             allow_release_caves: true,
             enemy_structure_range_foundations: 10.0,
@@ -367,14 +381,13 @@ pub enum SpellState {
     Summoned { map: String, boot: String, at_unix_s: u64 },
 }
 
-/// One stored spell. `spell_id` is the dino's own ID, so one dino has one record per owner.
+/// One dino being carried in a book. `spell_id` is the dino's own ID, so it is in one book at most.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct StoredSpell {
     pub spell_id: u64,
     /// The owner's player data ID, the same on every map of a cluster.
     pub owner: u64,
-    pub favorite: bool,
     pub state: SpellState,
     /// File name of the engine's save bytes, beside this record.
     pub data_file: String,
@@ -419,7 +432,7 @@ pub struct WireSpellSummary {
     pub custom_name: String,
     pub level: u16,
     pub base_level: u16,
-    pub flags: u8, // bit0=female, bit1=baby, bit2=favorite
+    pub flags: u8, // FLAG_*
     pub imprint_pct: u8,
     pub mating_ready_secs: u32,
     pub melee_pct: u16,
@@ -427,6 +440,12 @@ pub struct WireSpellSummary {
     pub items_count: u16,
     pub stats: WireStats,
 }
+
+pub const FLAG_FEMALE: u8 = 1;
+pub const FLAG_BABY: u8 = 2;
+pub const FLAG_FAVORITE: u8 = 4;
+/// Carried in the book right now; without it the dino is only remembered as discovered.
+pub const FLAG_IN_BOOK: u8 = 8;
 
 /// ARK's bars for a stored dino, each `[health, stamina, torpor, oxygen, food, weight]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -458,10 +477,18 @@ pub enum SpellBookMsg {
         engram_level: i32,
         engram_points: i32,
         cooldown_secs: f32,
+        /// Slots of the lowest book; `ListReset` carries the holder's own.
         max_stored: usize,
     },
+    /// The list follows; the holder's book carries `slots` dinos.
     ListReset {
-        book_id: u64,
+        slots: usize,
+    },
+    /// The discovery of `dino` is `progress` of the way (`0..=1`); `1` means done.
+    Discover {
+        dino: u64,
+        progress: f32,
+        paused: bool,
     },
     ListAdd(Vec<WireSpellSummary>),
     ListDel(u64),
@@ -485,12 +512,16 @@ pub fn encode_config(s: &SpellBookSettings) -> String {
         s.engram_level,
         s.engram_points,
         s.rules.cast_cooldown_secs,
-        s.rules.max_stored_per_book,
+        s.rules.book_slots[0],
     )
 }
 
-pub fn encode_list_reset(book_id: u64) -> String {
-    format!("{VERB} lreset {book_id}")
+pub fn encode_list_reset(slots: usize) -> String {
+    format!("{VERB} lreset {slots}")
+}
+
+pub fn encode_discover(dino: u64, progress: f32, paused: bool) -> String {
+    format!("{VERB} disc {dino}|{progress:.3}|{}", u8::from(paused))
 }
 
 pub fn encode_list_del(spell_id: u64) -> String {
@@ -558,13 +589,14 @@ pub fn encode_result(ok: bool, text: &str) -> String {
     format!("{VERB} res {}|{}", if ok { "ok" } else { "err" }, sanitize(text))
 }
 
-pub fn encode_client_capture(book_id: u64, dino_key: u64) -> String {
-    format!("{VERB} capture {book_id}|{dino_key}")
+/// Left click on a dino: discover it the first time, take it into the book after that.
+pub fn encode_client_take(dino_key: u64) -> String {
+    format!("{VERB} take {dino_key}")
 }
 
-pub fn encode_client_cast(book_id: u64, spell_id: u64, pos: [f32; 3], normal: [f32; 3], yaw_deg: f32) -> String {
+pub fn encode_client_cast(spell_id: u64, pos: [f32; 3], normal: [f32; 3], yaw_deg: f32) -> String {
     format!(
-        "{VERB} cast {book_id}|{spell_id}|{:.1},{:.1},{:.1}|{:.3},{:.3},{:.3}|{:.1}",
+        "{VERB} cast {spell_id}|{:.1},{:.1},{:.1}|{:.3},{:.3},{:.3}|{:.1}",
         pos[0], pos[1], pos[2], normal[0], normal[1], normal[2], yaw_deg
     )
 }
@@ -596,7 +628,14 @@ pub fn decode_server_msg(arg: &str) -> Option<SpellBookMsg> {
                 max_stored: p[6].trim().parse().ok()?,
             })
         }
-        "lreset" => Some(SpellBookMsg::ListReset { book_id: rest.trim().parse().ok()? }),
+        "lreset" => Some(SpellBookMsg::ListReset { slots: rest.trim().parse().ok()? }),
+        "disc" => {
+            let mut p = rest.split('|');
+            let dino = p.next()?.trim().parse().ok()?;
+            let progress: f32 = p.next()?.trim().parse().ok()?;
+            let paused = p.next()?.trim() == "1";
+            progress.is_finite().then_some(SpellBookMsg::Discover { dino, progress: progress.clamp(0.0, 1.0), paused })
+        }
         "ldel" => Some(SpellBookMsg::ListDel(rest.trim().parse().ok()?)),
         "ladd" => {
             let mut out = Vec::new();
@@ -716,7 +755,8 @@ mod tests {
     fn settings_are_off_by_default_and_round_trip_json() {
         let def = SpellBookSettings::default();
         assert!(!def.enabled, "Spell Book must default to OFF on trunk");
-        assert_eq!(def.book_name, "Spell Book");
+        assert_eq!(def.book_name, "Dino Book");
+        assert_eq!(def.rules.book_slots, [3, 5, 7]);
         assert_eq!(def.glyph.direction, VisualDirection::RunicGrimoire);
         #[cfg(feature = "serde")]
         {
@@ -745,7 +785,7 @@ mod tests {
         assert!(enc.len() <= MAX_WIRE_LEN);
         assert!(matches!(
             decode_server_msg(enc.strip_prefix("spellbook ").unwrap()),
-            Some(SpellBookMsg::Config { enabled: true, ref book_name, .. }) if book_name == "Spell Book"
+            Some(SpellBookMsg::Config { enabled: true, ref book_name, .. }) if book_name == "Dino Book"
         ));
 
         let fx = WireCastFx {
@@ -758,6 +798,8 @@ mod tests {
             duration_ms: 2500,
             direction: VisualDirection::RunicGrimoire,
         };
+        let disc = encode_discover(u64::MAX, 0.5, true);
+        assert_eq!(decode_server_msg(disc.strip_prefix("spellbook ").unwrap()), Some(SpellBookMsg::Discover { dino: u64::MAX, progress: 0.5, paused: true }));
         let fx_enc = encode_fx(&fx);
         assert_eq!(decode_server_msg(fx_enc.strip_prefix("spellbook ").unwrap()), Some(SpellBookMsg::Fx(fx)));
 

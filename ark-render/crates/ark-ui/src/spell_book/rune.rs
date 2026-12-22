@@ -151,15 +151,15 @@ fn staged<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, spec: &DinoGlyphSpec, stag
             c.arc_3d(1.55 * k, 0.0, a0, a0 + FRAC_PI_2 - 0.32, 20, 0.040, pri, glow, scorch);
             c.arc_3d(1.66 * k, 0.0, a0 + 0.12, a0 + FRAC_PI_2 - 0.44, 16, 0.014, sec, glow, scorch);
             // A standing blade in each gap of the broken ring, taller at the back.
-            blade(c, -turn * 0.8 + i as f32 * FRAC_PI_2, 1.55 * k, 0.11 * k, 0.78, &ink, fade);
+            blade(c, -turn * 0.8 + i as f32 * FRAC_PI_2, 1.55 * k, 0.17 * k, 1.20, &ink, fade);
         }
         let z = 0.62 + 0.05 * (time_s * 1.4).sin();
-        c.arc_3d(0.92 * k, z, 0.0, TAU, 56, 0.012, sec.with_alpha(0.85 * fade), glow.with_alpha(0.7 * fade), CLEAR);
+        c.arc_3d(0.92 * k, z, 0.0, TAU, 48, 0.028, sec.with_alpha(0.85 * fade), glow.with_alpha(0.7 * fade), CLEAR);
         for i in 0..8 {
             let a = -turn * 2.2 + i as f32 / 8.0 * TAU;
-            c.stroke_3d(&[at(0.92 * k, a, z), at(1.06 * k, a, z + 0.10)], 0.016, glow, glow, CLEAR);
+            c.stroke_3d(&[at(0.92 * k, a, z), at(1.10 * k, a, z + 0.20)], 0.028, glow, glow, CLEAR);
         }
-        c.vertical_pillar(0.0, 0.0, 0.0, 1.55 * breathe, 0.30, glow.with_alpha(0.30 * fade));
+        c.vertical_pillar(0.0, 0.0, 0.0, 1.85 * breathe, 0.38, glow.with_alpha(0.50 * fade));
     }
 
     if spec.variant != VariantKind::Standard {

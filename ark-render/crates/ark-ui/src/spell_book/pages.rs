@@ -506,7 +506,7 @@ fn index(p: &mut Page, m: &BookModel, e: &SpellEntry, at: usize, count: usize) {
     p.icon([222.0, 142.0, 32.0, 32.0], STAT_CYAN, ArkUiTex::IconSearch);
     let (query, tint) = if m.search.is_empty() { ("Type a name or species...", palette::ARK_MUTED_TEXT) } else { (m.search.as_str(), STAT_CYAN) };
     p.text(266.0, 158.0, query, TextStyle::UiSemiBold, 23.0, tint, TextAlign::Left, false);
-    p.text(910.0, 158.0, &format!("{count} of {}", m.total_stored), TextStyle::StatValue, 20.0, palette::ARK_MUTED_TEXT, TextAlign::Right, false);
+    p.text(910.0, 158.0, &format!("{}/{} slots", m.total_stored, m.max_capacity), TextStyle::StatValue, 20.0, palette::ARK_MUTED_TEXT, TextAlign::Right, false);
 
     let filtered = m.filtered_indices();
     let first = at.saturating_sub(INDEX_ROWS / 2).min(count.saturating_sub(INDEX_ROWS));
