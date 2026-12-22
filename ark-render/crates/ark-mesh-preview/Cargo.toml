@@ -1,0 +1,14 @@
+[package]
+name = "ark-mesh-preview"
+version = "0.1.0"
+edition = "2024"
+
+# Draws the game's real creatures without ARK: reads cooked skeletal meshes, idle animations,
+# materials and textures from the local install and rasterizes them on the CPU with the game's own
+# colourisation math. Previews only; in game the engine renders the dino itself.
+
+[dependencies]
+ui-raster = { path = "../ui-raster" }
+
+[lints]
+workspace = true
