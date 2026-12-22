@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { acquire, down, jonPids, jonTiny, openark, rigLog, root, say, setIni, sh, slotExe, up, type RigLease } from "./accept/rig.ts";
 
 export const HOME = join(homedir(), ".openark", "perf-loop");
-const BIN = join(root, "ark-render", "crates", "frame-replay", "bin");
+const BIN = join(root, "tools", "frame-replay", "bin");
 const RECORDER = join(HOME, "quiet", "renderdoc.dll");
 const WORLD = join(HOME, "world", "SavedArks", "TheIsland.ark");
 

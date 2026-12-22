@@ -46,13 +46,12 @@ impl Image {
 /// The unwind table of a file mapped at `here`.
 unsafe fn functions(here: u64) -> &'static [IMAGE_RUNTIME_FUNCTION_ENTRY] {
     unsafe {
-        let nt = here + *((here + 0x3c) as *const u32) as u64;
-        let dir = nt + 24 + 112 + 3 * 8;
-        let (rva, size) = (*(dir as *const u32), *((dir + 4) as *const u32));
-        if rva == 0 {
+        let mut size = 0;
+        let table = ImageDirectoryEntryToDataEx(here as _, true, IMAGE_DIRECTORY_ENTRY_EXCEPTION, &mut size, None);
+        if table.is_null() {
             return &[];
         }
-        std::slice::from_raw_parts((here + rva as u64) as _, size as usize / size_of::<IMAGE_RUNTIME_FUNCTION_ENTRY>())
+        std::slice::from_raw_parts(table.cast(), size as usize / size_of::<IMAGE_RUNTIME_FUNCTION_ENTRY>())
     }
 }
 
