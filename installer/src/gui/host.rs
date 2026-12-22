@@ -3,7 +3,6 @@
 //! runs what the screens ask for. `CpuFirst::Only`: no GPU while ARK runs.
 
 use std::collections::BTreeSet;
-use std::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -144,7 +143,7 @@ fn pick_folder(title: &str) -> Option<PathBuf> {
                 let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
                 picked = Some(PathBuf::from(String::from_utf16_lossy(&buffer[..len])));
             }
-            CoTaskMemFree(list as *const c_void);
+            CoTaskMemFree(list.cast());
         }
         CoUninitialize();
         picked

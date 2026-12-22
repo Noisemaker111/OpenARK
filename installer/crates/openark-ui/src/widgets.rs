@@ -111,7 +111,7 @@ pub fn join_buttons(server: &Server, h: f32) -> El {
         .gap(10.0)
         .center_y()
         .child(primary("join", "Join", Some(&PLAY), h, Action::Join(Some(key.clone()))))
-        .child(button("invite", "Invite a friend", None, h * 0.82, Action::Invite(key.clone())))
+        .child(button("invite", "Copy invite", None, h * 0.82, Action::Invite(key.clone())))
         .child(favorite_button(server, h * 0.82))
 }
 

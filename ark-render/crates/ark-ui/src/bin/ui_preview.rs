@@ -4,6 +4,7 @@
 use ark_ui::draw_cmd::DrawList;
 use ark_ui::lower::{Lowered, lower};
 use ark_ui::preview::scenes::SCENES;
+use ark_ui::preview::showcase::CARDS;
 use ark_ui::preview::{CLIP_FPS, Fonts, Image, Textures, export_clip, render, render_dump_file};
 use ark_ui::tex::ArkUiTex;
 use std::path::PathBuf;
@@ -56,7 +57,7 @@ fn main() {
     let filter = std::env::var("OPENARK_PREVIEW_SCENE").unwrap_or_default();
     let out = env_path("OPENARK_PREVIEW_OUT").unwrap_or_else(|| PathBuf::from("target/ui-preview"));
     let mut rendered = 0usize;
-    for scene in SCENES.iter().filter(|s| s.name.contains(filter.as_str())) {
+    for scene in SCENES.iter().chain(CARDS).filter(|s| s.name.contains(filter.as_str())) {
         let t0 = Instant::now();
         let mut list = DrawList::new(scene.w, scene.h);
         (scene.build)(&mut list);
@@ -85,7 +86,7 @@ fn main() {
     if rendered == 0 {
         eprintln!(
             "error: no scene matches OPENARK_PREVIEW_SCENE={filter:?}; scenes: {}",
-            SCENES.iter().map(|s| s.name).collect::<Vec<_>>().join(", ")
+            SCENES.iter().chain(CARDS).map(|s| s.name).collect::<Vec<_>>().join(", ")
         );
         std::process::exit(1);
     }

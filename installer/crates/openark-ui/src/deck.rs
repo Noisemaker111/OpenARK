@@ -481,7 +481,7 @@ fn server_detail(s: &UiModel, server: &Server) -> El {
             fact("In-game day", server.day.map_or_else(|| "–".into(), |d| format_count(d.into())), ink()),
             fact("Mode", if server.mode_label().is_empty() { "–" } else { server.mode_label() }, ink()),
         ))
-        .child(row().gap(10.0).center_y().child(primary("join", "Join", Some(&PLAY), 44.0, Action::Join(Some(server.key.clone())))).child(button("invite", "Invite", None, 36.0, Action::Invite(server.key.clone()))).child(favorite_button(server, 36.0)));
+        .child(row().gap(10.0).center_y().child(primary("join", "Join", Some(&PLAY), 44.0, Action::Join(Some(server.key.clone())))).child(button("invite", "Copy invite", None, 36.0, Action::Invite(server.key.clone()))).child(favorite_button(server, 36.0)));
     if let Some(note) = join_note(server) {
         info = info.child(para(note, 12.5, warn()));
     } else if server.password == Some(true) {
@@ -770,7 +770,7 @@ pub(crate) fn hosting_offer(s: &UiModel, w: f32) -> El {
     if s.hosting.url.is_empty() {
         slot = slot
             .child(head("NOT OPEN YET", 24.0, amber()))
-            .child(para("Plans, prices and ordering haven't been published. ARK will be the first game on a wider server service that is still being built.", 13.0, ink2()));
+            .child(para("No plans, prices or ordering yet. We're still building it, starting with ARK.", 13.0, ink2()));
     } else {
         for (plan, price) in &s.hosting.plans {
             slot = slot.child(row().w_full().child(tm(plan.clone(), 15.0, ink())).child(spacer()).child(tm(price.clone(), 15.0, ink())));
@@ -781,7 +781,7 @@ pub(crate) fn hosting_offer(s: &UiModel, w: f32) -> El {
         .w(w)
         .gap(16.0)
         .child(head("YOUR OWN ARK SERVER", 46.0, ink()))
-        .child(para("From the people who make OpenARK. A server running OpenARK can do things a stock server can't:", 15.0, ink2()))
+        .child(para("From the people who make OpenARK. A server running OpenARK can do things a normal ARK server can't:", 15.0, ink2()))
         .child(perks)
         .child(slot)
 }

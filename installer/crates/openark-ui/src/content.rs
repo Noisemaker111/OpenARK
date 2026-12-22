@@ -107,6 +107,6 @@ pub const SERVER_PERKS: &[(&str, &str)] = &[
     ("Change rates while people play", "Gather, taming and baby timers update without a restart."),
     ("Add mods to a running map", "The map switches over to the new mod by itself."),
     ("Craft from the box you have open", "Your inventory and the storage count together."),
-    ("Call your tames", "Tribe tames on the map, and a phone that brings the one you pick."),
-    ("Hits you see are counted", "Arrows that land on your screen land on the server."),
+    ("Call your tames", "See your tribe's tames on the map, and call one to your side from the phone."),
+    ("Your shots count", "An arrow that hits on your screen hits on the server too."),
 ];
