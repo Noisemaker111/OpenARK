@@ -1,6 +1,9 @@
-//! `frame-replay <recording.zip.xml> [--runs N] [--passes] [--png <file>] [--texture <id>] [--software]`
-//! Replays one recorded frame without the game and reports what it costs. `--software` uses Windows' CPU renderer,
+//! `frame-replay <recording.zip.xml> [--runs N] [--passes] [--shaders] [--memory] [--png <file>] [--texture <id>]
+//! [--try <changes>]... [--software]`
+//! Replays one recorded frame without the game and reports what it costs. `--try` times a changed frame
+//! against the original, run by run in turn, and says how far the picture moved (see `changes`). `--software` uses Windows' CPU renderer,
 //! so the graphics card stays free. This program opens no window and no network connection.
+use frame_replay::changes;
 use frame_replay::measure::{self, Runner, median};
 use frame_replay::recording::{Error, Recording};
 use frame_replay::scene::Scene;
@@ -13,11 +16,15 @@ use windows::Win32::Graphics::Direct3D11::*;
 fn main() -> Result<(), Error> {
     let mut args = std::env::args().skip(1);
     let (mut file, mut runs, mut by_pass, mut png, mut texture, mut software) = (None, 30, false, None, None, false);
+    let (mut tries, mut by_shader, mut memory) = (vec![], false, false);
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{a} needs a value"));
         match a.as_str() {
             "--runs" => runs = value()?.parse()?,
             "--passes" => by_pass = true,
+            "--shaders" => by_shader = true,
+            "--memory" => memory = true,
+            "--try" => tries.push(value()?),
             "--png" => png = Some(PathBuf::from(value()?)),
             "--texture" => texture = Some(value()?.parse()?),
             "--software" => software = true,
@@ -25,7 +32,9 @@ fn main() -> Result<(), Error> {
             _ => file = Some(PathBuf::from(a)),
         }
     }
-    let file = file.ok_or("usage: frame-replay <recording.zip.xml> [--runs N] [--passes] [--png <file>] [--texture <id>] [--software]")?;
+    let file = file.ok_or_else(|| {
+        format!("usage: frame-replay <recording.zip.xml> [--runs N] [--passes] [--shaders] [--memory] [--png <file>] [--texture <id>] [--try <changes>]... [--software]\n{}", changes::HELP)
+    })?;
     let t = Instant::now();
     let rec = Recording::load(&file)?;
     let read = t.elapsed();
@@ -46,21 +55,61 @@ fn main() -> Result<(), Error> {
     if !scene.skipped.is_empty() {
         println!("not replayed: {:?}", scene.skipped);
     }
-    let passes = measure::passes(&scene.calls);
+    if memory {
+        let mut kinds = std::collections::BTreeMap::<_, (usize, u64)>::new();
+        for t in scene.objects.textures.values() {
+            let (kind, bytes) = measure::size_of_texture(t);
+            let e = kinds.entry(kind).or_default();
+            *e = (e.0 + 1, e.1 + bytes);
+        }
+        for (kind, (n, bytes)) in &kinds {
+            println!("{:>8.1} MB  {n:>6} {kind}", *bytes as f64 / 1048576.0);
+        }
+    }
+    let base = changes::inline(&scene.start, &scene.calls);
+    let passes = measure::passes(&base);
     let mut r = Runner::new(&scene, &rec.blobs, passes.len().max(1))?;
-    let time = r.time(&scene.calls, runs)?;
+    let time = r.time(&base, runs)?;
     println!("GPU {:.3} ms, CPU issuing {:.3} ms (median of {runs})", median(&time.gpu), median(&time.cpu));
     if by_pass {
-        let ms = r.time_passes(&scene.calls, &passes, runs)?;
-        let work = r.count(&scene.calls, &passes)?;
-        println!("{:>8} {:>6} {:>10} {:>10} {:>11}  pass", "ms", "draws", "vertices", "triangles", "pixels");
-        for ((p, ms), w) in passes.iter().zip(&ms).zip(&work) {
-            println!("{ms:>8.3} {:>6} {:>10} {:>10} {:>11}  {} [{}..{}]", p.draws, w.vertices, w.triangles, w.pixels, p.name, p.from, p.to);
+        let ms = r.time_passes(&base, &passes, runs)?;
+        let work = r.count(&base, &passes)?;
+        println!("{:>4} {:>8} {:>6} {:>10} {:>10} {:>11}  pass", "#", "ms", "draws", "vertices", "triangles", "pixels");
+        for (i, ((p, ms), w)) in passes.iter().zip(&ms).zip(&work).enumerate() {
+            println!("{i:>4} {ms:>8.3} {:>6} {:>10} {:>10} {:>11}  {} [{}..{}]", p.draws, w.vertices, w.triangles, w.pixels, p.name, p.from, p.to);
         }
         println!("{:>8.3} total of passes", ms.iter().sum::<f64>());
     }
+    if by_shader {
+        println!("{:>8} {:>6}  shader (1: clears and copies)", "ms", "calls");
+        for (hash, ms, n) in r.time_shaders(&base, runs.min(10))?.into_iter().take(40) {
+            println!("{ms:>8.3} {n:>6}  {hash:016x}");
+        }
+    }
+    let screen = texture.or(scene.screen);
+    for spec in &tries {
+        let new = changes::apply(&scene, &base, spec)?;
+        let mut pictures = vec![];
+        for calls in [&base, &base, &new] {
+            r.run(calls, &[calls.len()])?;
+            pictures.push(r.read(screen.ok_or("the recording has no screen; name a --texture")?)?);
+        }
+        let moved = |a: &[u8], b: &[u8]| {
+            let (n, most) = a.iter().zip(b).fold((0usize, 0u8), |(n, m), (a, b)| (n + (a != b) as usize, m.max(a.abs_diff(*b))));
+            format!("{:.3}% of bytes differ, by at most {most}", n as f64 * 100.0 / a.len().max(1) as f64)
+        };
+        let [a, b] = r.time_both(&base, &new, runs)?;
+        let line = |what: &str, a: &[f64], b: &[f64]| {
+            let (a, b) = (median(a), median(b));
+            println!("  {what}: {a:.3} -> {b:.3} ms ({:+.3} ms, {:+.1}%)", b - a, (b - a) * 100.0 / a.max(1e-9));
+        };
+        println!("{spec}: {} -> {} calls", base.len(), new.len());
+        line("GPU", &a.gpu, &b.gpu);
+        line("CPU issuing", &a.cpu, &b.cpu);
+        println!("  picture: {} (the unchanged frame against itself: {})", moved(&pictures[0].1, &pictures[2].1), moved(&pictures[0].1, &pictures[1].1));
+    }
     if let Some(png) = png {
-        let id = texture.or(scene.screen).ok_or("the recording has no screen; name a --texture")?;
+        let id = screen.ok_or("the recording has no screen; name a --texture")?;
         let (d, px) = r.read(id)?;
         measure::write_png(&png, d.Width, d.Height, &measure::rgb(&d, &px)?)?;
         println!("picture of {id} ({}x{}) -> {}", d.Width, d.Height, png.display());

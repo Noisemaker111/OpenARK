@@ -1,4 +1,6 @@
 #[cfg(feature = "windows-tools")]
+pub mod changes;
+#[cfg(feature = "windows-tools")]
 pub mod measure;
 #[cfg(feature = "windows-tools")]
 pub mod no_ports;

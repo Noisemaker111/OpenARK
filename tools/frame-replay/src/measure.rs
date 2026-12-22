@@ -1,6 +1,6 @@
 //! Runs a rebuilt frame and measures it: GPU time as a whole and per rendering pass, the CPU time spent issuing it,
 //! how much the GPU shaded, and the picture it ends with.
-use crate::ops::Op;
+use crate::ops::{Op, Shader, Stage};
 use crate::recording::Error;
 use crate::scene::{Call, Scene, Texture};
 use std::time::Instant;
@@ -238,6 +238,64 @@ impl<'a> Runner<'a> {
         Ok(t)
     }
 
+    /// Times two versions of the frame in turn, so a change in the machine's speed hits both alike.
+    pub fn time_both(&mut self, a: &[Call], b: &[Call], runs: usize) -> Result<[Timing; 2], Error> {
+        let mut t = [Timing { gpu: vec![], cpu: vec![] }, Timing { gpu: vec![], cpu: vec![] }];
+        for i in 0..runs + 3 {
+            for (calls, t) in [a, b].into_iter().zip(&mut t) {
+                let (cpu, gpu) = self.run(calls, &[calls.len()])?;
+                if i >= 3 {
+                    t.cpu.push(cpu);
+                    t.gpu.push(gpu[0]);
+                }
+            }
+        }
+        Ok(t)
+    }
+
+    /// GPU milliseconds, draws and pixels by pixel or compute shader (its code's hash), dearest first. Stamping every
+    /// draw stops the GPU overlapping them, so the sum is above the whole frame's time: use it to rank.
+    pub fn time_shaders(&mut self, calls: &[Call], runs: usize) -> Result<Vec<(u64, f64, usize)>, Error> {
+        let mut on = [None::<Shader>, None];
+        let (mut marks, mut owner) = (vec![], vec![]);
+        let hash_of = |s: &Option<Shader>| {
+            let id = self.scene.objects.shaders.iter().find(|(_, x)| Some(*x) == s.as_ref()).map(|(id, _)| *id);
+            id.and_then(|id| self.scene.objects.shader_hash.get(&id)).copied().unwrap_or(0)
+        };
+        for (i, c) in calls.iter().enumerate() {
+            match &c.op {
+                Op::Shader(Stage::Ps, s) => on[0] = s.clone(),
+                Op::Shader(Stage::Cs, s) => on[1] = s.clone(),
+                Op::ClearState => on = [None, None],
+                o if o.is_work() => {
+                    let compute = matches!(o, Op::Dispatch(..) | Op::DispatchIndirect(..));
+                    owner.push(if compute { hash_of(&on[1]) } else if o.is_draw() { hash_of(&on[0]) } else { 1 });
+                    marks.push(i + 1);
+                }
+                _ => {}
+            }
+        }
+        while self.clock.stamps.len() < marks.len() + 1 {
+            self.clock.stamps.push(query(&self.scene.device, D3D11_QUERY_TIMESTAMP)?);
+        }
+        let mut each = vec![vec![]; marks.len()];
+        for i in 0..runs + 2 {
+            let (_, gpu) = self.run(calls, &marks)?;
+            if i >= 2 {
+                each.iter_mut().zip(gpu).for_each(|(v, g)| v.push(g));
+            }
+        }
+        let mut sums: std::collections::HashMap<u64, (f64, usize)> = Default::default();
+        for (h, v) in owner.iter().zip(&each) {
+            let e = sums.entry(*h).or_default();
+            e.0 += median(v);
+            e.1 += 1;
+        }
+        let mut v: Vec<_> = sums.into_iter().map(|(h, (ms, n))| (h, ms, n)).collect();
+        v.sort_by(|a, b| b.1.total_cmp(&a.1));
+        Ok(v)
+    }
+
     /// Median GPU milliseconds of each pass.
     pub fn time_passes(&mut self, calls: &[Call], passes: &[Pass], runs: usize) -> Result<Vec<f64>, Error> {
         let marks: Vec<usize> = passes.iter().map(|p| p.to).collect();
@@ -296,6 +354,65 @@ impl<'a> Runner<'a> {
             }
             c.Unmap(&s, 0);
             Ok((whole, out))
+        }
+    }
+}
+
+/// What a resource is for and how many bytes of graphics memory its contents take.
+pub fn size_of_texture(t: &Texture) -> (&'static str, u64) {
+    let kind = |bind: u32, compressed: bool| {
+        if bind & (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_DEPTH_STENCIL.0) as u32 != 0 {
+            "render targets"
+        } else if compressed {
+            "compressed textures"
+        } else {
+            "plain textures"
+        }
+    };
+    let levels = |w: u32, h: u32, d: u32, mips: u32, f: DXGI_FORMAT| -> (u64, bool) {
+        let block = match f.0 {
+            70..=72 | 79..=81 => Some(8),
+            73..=78 | 82..=84 | 94..=99 => Some(16),
+            _ => None,
+        };
+        let sum = (0..mips.max(1)).map(|m| {
+            let (w, h, d) = ((w >> m).max(1) as u64, (h >> m).max(1) as u64, (d >> m).max(1) as u64);
+            block.map_or(w * h * d * bytes_per_pixel(f).unwrap_or(4) as u64, |b| w.div_ceil(4) * h.div_ceil(4) * d * b)
+        });
+        (sum.sum(), block.is_some())
+    };
+    unsafe {
+        match t {
+            Texture::Buffer(b) => {
+                let mut d = D3D11_BUFFER_DESC::default();
+                b.GetDesc(&mut d);
+                let on = |f: D3D11_BIND_FLAG| d.BindFlags & f.0 as u32 != 0;
+                let kind = if on(D3D11_BIND_CONSTANT_BUFFER) {
+                    "constant buffers"
+                } else if on(D3D11_BIND_VERTEX_BUFFER) || on(D3D11_BIND_INDEX_BUFFER) {
+                    "geometry"
+                } else {
+                    "other buffers"
+                };
+                (kind, d.ByteWidth as u64)
+            }
+            Texture::D1(t) => {
+                let mut d = D3D11_TEXTURE1D_DESC::default();
+                t.GetDesc(&mut d);
+                (kind(d.BindFlags, false), levels(d.Width, 1, 1, d.MipLevels, d.Format).0 * d.ArraySize as u64)
+            }
+            Texture::D2(t) => {
+                let mut d = D3D11_TEXTURE2D_DESC::default();
+                t.GetDesc(&mut d);
+                let (n, c) = levels(d.Width, d.Height, 1, d.MipLevels, d.Format);
+                (kind(d.BindFlags, c), n * (d.ArraySize * d.SampleDesc.Count) as u64)
+            }
+            Texture::D3(t) => {
+                let mut d = D3D11_TEXTURE3D_DESC::default();
+                t.GetDesc(&mut d);
+                let (n, c) = levels(d.Width, d.Height, d.Depth, d.MipLevels, d.Format);
+                (kind(d.BindFlags, c), n)
+            }
         }
     }
 }

@@ -15,7 +15,7 @@ pub enum Stage {
 pub const STAGES: [(Stage, &str); 6] =
     [(Stage::Vs, "VS"), (Stage::Hs, "HS"), (Stage::Ds, "DS"), (Stage::Gs, "GS"), (Stage::Ps, "PS"), (Stage::Cs, "CS")];
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Shader {
     Vs(ID3D11VertexShader),
     Hs(ID3D11HullShader),
@@ -25,7 +25,7 @@ pub enum Shader {
     Cs(ID3D11ComputeShader),
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Op {
     Shader(Stage, Option<Shader>),
     ConstantBuffers(Stage, u32, Vec<Option<ID3D11Buffer>>),
