@@ -102,12 +102,17 @@ export function PeopleCard({ hub, arkName }: { hub: HubOverviewResp | null; arkN
                 <Input value={who} onChange={(e) => setWho(e.target.value)} placeholder="Name or Google email" aria-label="Name or Google email" required />
                 <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Their Google email (needed for Owner)" aria-label="Their Google email" />
               </div>
+              <fieldset className="divide-y divide-line rounded-lg border border-line">
+                <legend className="sr-only">What they may do</legend>
+                {ROLES.map((r) => (
+                  <label key={r.id} className="flex cursor-pointer items-start gap-2.5 px-3 py-2 text-xs">
+                    <input type="radio" name="role" value={r.id} checked={role === r.id} onChange={() => setRole(r.id)} className="mt-0.5 accent-accent" />
+                    <span className="w-16 shrink-0 font-medium text-fg">{r.id}</span>
+                    <span className="text-muted">{r.can}</span>
+                  </label>
+                ))}
+              </fieldset>
               <div className="flex flex-wrap items-center gap-2">
-                <Select value={role} onChange={(e) => setRole(e.target.value as RoleName)} className="w-32" aria-label="What they may do">
-                  {ROLES.map((r) => (
-                    <option key={r.id}>{r.id}</option>
-                  ))}
-                </Select>
                 <Select value={server} onChange={(e) => setServer(e.target.value)} className="w-48" aria-label="Which servers">
                   {servers.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -120,7 +125,6 @@ export function PeopleCard({ hub, arkName }: { hub: HubOverviewResp | null; arkN
                   Add and get link
                 </Button>
               </div>
-              <p className="text-[11px] text-subtle">{ROLES.find((r) => r.id === role)?.can}</p>
             </form>
           )}
 

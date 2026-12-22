@@ -1,12 +1,14 @@
 // The People page, for real: starts a dev panel, then in a hidden Chrome the owner adds people, each
 // opens their link and tries things, and the owner removes one. Pictures and a pass/fail list come out.
-//   bun scripts/people-drive.ts <ark binary> <output folder> [panel.json to copy, secrets already removed]
+//   bun scripts/people-drive.ts <ark binary> <output folder> [panel.json to copy, secrets already removed] [status.json]
+// A status.json ({maps, installed, join} from a real panel) is shown in place of the dev panel's stopped maps.
 // Safe on a machine that hosts real maps: its own folder and port, and it cannot reach systemd.
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const [bin, out = "shots", from] = process.argv.slice(2);
+const [bin, out = "shots", from, statusFrom] = process.argv.slice(2);
+const shown = statusFrom ? readFileSync(statusFrom, "utf8") : "";
 mkdirSync(out, { recursive: true });
 
 const dir = mkdtempSync(join(tmpdir(), "people-"));
@@ -89,6 +91,13 @@ async function person(width: number, height: number) {
   const s = (method: string, params: object = {}) => send(method, params, sessionId);
   await s("Page.enable");
   await s("Runtime.enable");
+  if (shown) {
+    await s("Page.addScriptToEvaluateOnNewDocument", {
+      source: `{ const real = window.fetch; window.fetch = async (url, opts) => { const r = await real(url, opts);
+        if (url !== '/api/status' || !r.ok || window.__raw) return r;
+        return new Response(JSON.stringify({ ...await r.json(), ...${shown} }), { status: 200 }); }; }`,
+    });
+  }
   await size(width, height);
   const js = async (expression: string) => {
     const r = await s("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
@@ -148,15 +157,20 @@ const owner = await person(1440, 900);
 await owner.go((await asCommand("/api/v1/people/link", { id: me.id })).invite);
 await owner.shot("1-invite");
 await owner.click("Accept and sign in");
-await owner.text("Game Servers");
+await owner.text("Servers");
 await owner.shot("2-owner-home");
+const ownerHome = await owner.buttons();
+if (shown) check("owner can join, restart and stop from the list", ["Join", "Restart", "Stop"].every((w) => ownerHome.includes(w)), ownerHome.join(", "));
+await owner.size(390, 844);
+await owner.shot("2b-owner-home-phone");
+await owner.size(1440, 900);
 
 const add = async (name: string, role: string) => {
   step = `owner adds ${name}`;
   await owner.go("/access");
   await owner.text("Who can manage your servers");
   await owner.fill("Name or Google email", name);
-  await owner.fill("What they may do", role);
+  await owner.js(`document.querySelector('input[name=role][value=${role}]').click()`);
   await owner.click("Add and get link");
   await owner.text(`Send this to ${name}`);
   return (await owner.js(`document.querySelector('code.font-mono').textContent`)) as string;
@@ -179,7 +193,7 @@ await sam.text("Who can manage your servers");
 await sam.shot("5-manager-people");
 check("Manager gets no add-a-person form", !(await sam.buttons()).some((b) => b.startsWith("Add and get link")));
 await sam.go("/");
-await sam.click("Open");
+await sam.click("Manage");
 await sam.text("Start");
 await sam.shot("6-manager-cluster");
 const saved = await sam.call("PUT", "/api/settings", { game: { max_players: 12 } });
@@ -196,14 +210,14 @@ step = "Kit signs in on a phone";
 const kit = await person(390, 844);
 await kit.go(new URL(kitLink).pathname);
 await kit.click("Accept and sign in");
-await kit.text("Game Servers");
+await kit.text("Servers");
 await kit.shot("7-helper-phone-home");
-await kit.click("Open");
+await kit.click("Manage");
 await kit.text("maps");
 await kit.shot("8-helper-phone-cluster");
 const pressed = (await kit.buttons()).filter((b) => /^(Start|Stop|Restart|Save|Back up|Update|Wipe|Ban)/.test(b));
 check("Helper is offered no server controls", pressed.length === 0, pressed.join(", "));
-for (const [tab, heading] of [["Rates", "Rates"], ["Mods", "Mods"], ["Players", "Players"], ["System", "People"]]) {
+for (const [tab, heading] of [["Settings", "Settings"], ["Mods", "Mods"], ["Players", "Players"], ["System", "People"]]) {
   step = `Helper opens ${tab}`;
   await kit.click(tab);
   await kit.text(heading);

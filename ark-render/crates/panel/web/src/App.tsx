@@ -4,7 +4,6 @@ import {
   Activity,
   ArrowLeft,
   BookOpen,
-  Diamond,
   LayoutGrid,
   LogOut,
   PawPrint,
@@ -26,6 +25,7 @@ import type {
 import { AuthRequiredError, api, post, putSettings } from "./lib/api";
 import { pickPrimaryMap } from "./lib/format";
 import { notify, track } from "./lib/notify";
+import { SITE_NAME } from "./lib/brand";
 import { canManage, isOwner } from "./lib/roles";
 import { ARK_TABS, SERVER_TABS, parseLocation, type ArkTabId, type Scope } from "./lib/routes";
 import { Input, buttonClass } from "./components/ui";
@@ -160,7 +160,7 @@ export function App() {
         setSignedOut(true);
         const info = await fetch("/api/auth/info")
           .then((r) => r.json())
-          .catch(() => ({ cluster: "Game Servers", google: true, password: false }));
+          .catch(() => ({ cluster: SITE_NAME, google: true, password: false }));
         setAuth(info);
       }
     }
@@ -293,9 +293,8 @@ export function App() {
         <Toaster theme="dark" position="bottom-right" richColors closeButton />
         <div className="w-full max-w-sm bg-surface border border-line rounded-xl p-6 space-y-5">
           <div className="flex items-center gap-3">
-            <Diamond className="w-6 h-6 text-accent" />
             <div>
-              <h1 className="text-base font-semibold text-fg">Game Servers</h1>
+              <h1 className="text-base font-semibold text-fg">{SITE_NAME}</h1>
               <p className="text-xs text-muted">Approved Google accounts only</p>
             </div>
           </div>
@@ -353,7 +352,7 @@ export function App() {
         ? "People"
         : scope.kind === "server"
           ? activePelicanServer?.name || "Game Server"
-          : "Game Servers";
+          : SITE_NAME;
 
   return (
     <div className="min-h-screen bg-bg text-fg flex flex-col md:flex-row">
@@ -373,9 +372,8 @@ export function App() {
           onClick={goHub}
           className="flex items-center gap-2.5 px-2 py-1.5 mb-3 text-left rounded-md hover:bg-hover/60 transition-colors"
         >
-          <Diamond className="w-4 h-4 text-accent shrink-0" />
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-fg truncate">Game Servers</div>
+            <div className="text-sm font-semibold text-fg truncate">{SITE_NAME}</div>
             {status && (
               <div className="text-xs text-subtle truncate">
                 {status.me.name} · {status.me.role}
@@ -424,7 +422,6 @@ export function App() {
                   <LayoutGrid className={`w-4 h-4 ${scope.kind === "hub" ? "text-accent" : ""}`} />
                   All servers
                 </span>
-                <span className="text-xs text-subtle">{1 + (hub?.servers.length || 0)}</span>
               </button>
 
               <button
@@ -441,7 +438,7 @@ export function App() {
                 </span>
               </button>
 
-              <div className="pt-3 pb-1 px-2.5 text-[11px] font-medium text-subtle">Quick jump</div>
+              <div className="pt-3 pb-1 px-2.5 text-[11px] font-medium text-subtle">Manage</div>
               {status?.me.ark !== false && (
                 <button
                   type="button"
@@ -545,7 +542,7 @@ export function App() {
       </aside>
 
       {/* Mobile header */}
-      <header className="md:hidden sticky top-0 z-30 bg-surface-2/95 backdrop-blur border-b border-line px-4 py-2.5 flex items-center justify-between gap-2">
+      <header className="md:hidden sticky top-0 z-30 bg-surface-2 border-b border-line px-4 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {scope.kind !== "hub" ? (
             <button
@@ -556,9 +553,7 @@ export function App() {
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-          ) : (
-            <Diamond className="w-4 h-4 text-accent shrink-0" />
-          )}
+          ) : null}
           <span className="font-semibold text-sm text-fg truncate">{brandTitle}</span>
         </div>
         <div className="flex items-center gap-1">
@@ -627,7 +622,12 @@ export function App() {
             status={status}
             hub={hub}
             onRefreshHub={refreshHub}
-            onOpenArk={() => goArk("cluster")}
+            maxPlayers={cfg?.game.max_players}
+            onRefresh={refreshStatus}
+            onOpenMap={(m) => {
+              setExpandedMap(m);
+              goArk("cluster");
+            }}
             onOpenServer={(id) => goServer(id, "console")}
           />
         ) : scope.kind === "access" ? (
