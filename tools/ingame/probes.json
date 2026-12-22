@@ -1,5 +1,18 @@
 {
-  "about": "Release-gate proof probes (tools/ingame/proof.ts). Ask 75 (Dec 21 22:22Z): no separate ARK test host in the gate. Non-smoke probes run purely in code, simulation or recorded server replay (`openark ingame code <id>`); only the two real-program smoke probes (`client-join`, `server-reload`) run once per release candidate on Jon's own PC when idle (`openark ingame pc-smoke <id>`), aborting if Jon returns.",
+  "about": "Release-gate proof probes (tools/ingame/proof.ts). Ask 75 + Jon's Dec 21 lighter gate: no separate ARK test host and no server-reload check requiring Linux on Jon's PC (the release's own canary hot-swap covers it: one empty map first, logged, auto-rollback if wrong, then the rest). Non-smoke probes run purely in code, simulation or recorded server replay (`openark ingame code <id>`); only `client-join` runs once per release candidate on Jon's own PC when idle (`openark ingame pc-smoke client-join`), aborting if Jon returns.",
+  "rolloutCovered": {
+    "server": [
+      "ark-render/crates/arkfix",
+      "ark-render/crates/livemods",
+      "ark-render/crates/arkhook",
+      "ark-render/crates/ark-net-fast",
+      "games/evolved/ark-server-abi",
+      "ark-render/Cargo.toml",
+      "ark-render/Cargo.lock",
+      "rust-toolchain",
+      "helpers"
+    ]
+  },
   "probes": [
     {
       "id": "client-join",
@@ -116,44 +129,6 @@
       "timeoutMin": 15
     },
     {
-      "id": "server-reload",
-      "what": "PC smoke (idle-gated): swaps libarkfix.so and liblivemods.so in place on a local isolated Linux test server with bots connected (needs WSL2 or Docker on Jon's PC; never falls back to a test host or live host)",
-      "lanes": [
-        "server"
-      ],
-      "covers": [
-        "ark-render/crates/arkfix",
-        "ark-render/crates/livemods",
-        "ark-render/crates/arkhook",
-        "ark-render/crates/ark-net-fast",
-        "games/evolved/ark-server-abi",
-        "ark-render/Cargo.toml",
-        "ark-render/Cargo.lock",
-        "rust-toolchain",
-        "helpers"
-      ],
-      "run": [
-        "ingame",
-        "pc-smoke",
-        "server-reload"
-      ],
-      "expect": [
-        {
-          "what": "arkswarm bots were in the world before the swap",
-          "re": "\\[reload-check\\] \\d+ arkswarm bots in the world on '"
-        },
-        {
-          "what": "both libraries hot-swapped through ark promote all --testmap",
-          "re": "\\[reload-check\\] reload took \\d+ ms"
-        },
-        {
-          "what": "nobody disconnected and every server-packet gap stayed within the budget",
-          "re": "\\[reload-check\\] PASS: nobody disconnected, every gap within \\d+ ms"
-        }
-      ],
-      "timeoutMin": 45
-    },
-    {
       "id": "phone-server",
       "what": "the tame phone's summon rules hold: mod check API + pure tests plus recorded real-server capture replay (no tracker, unpowered, out of range, cooldown, not yours, Tek range)",
       "lanes": [
@@ -207,7 +182,7 @@
     },
     {
       "id": "crafting",
-      "what": "two-way crafting: mod check API + pure tests plus recorded real-server capture replay (honestly failing until the open-box pull bug is fixed and re-captured)",
+      "what": "two-way crafting: mod check API + pure tests plus recorded real-server capture replay (all 11 cases: open box/Argentavis/smithy, five in a row, refused, closed, short box, closed/out-of-reach mid-batch)",
       "lanes": [
         "server"
       ],

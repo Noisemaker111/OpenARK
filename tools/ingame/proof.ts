@@ -137,8 +137,19 @@ export interface Need {
   uncovered: { sha: string; subject: string; file: string }[];
 }
 
+export function loadRolloutCovered(text: string): Partial<Record<Lane, string[]>> {
+  const m = JSON.parse(text) as { rolloutCovered?: Partial<Record<Lane, string[]>> };
+  return m.rolloutCovered ?? {};
+}
+
 /** What a release of `commits` needs proven: each shipped file, per lane it ships in, maps to that lane's most specific probes. */
-export function need(commits: ReleaseCommit[], paths: Record<Lane, string[]>, probes: Probe[], lanes: Lane[] = LANES): Need {
+export function need(
+  commits: ReleaseCommit[],
+  paths: Record<Lane, string[]>,
+  probes: Probe[],
+  lanes: Lane[] = LANES,
+  rolloutCovered: Partial<Record<Lane, string[]>> = {},
+): Need {
   const out: Need = { probes: new Map(), uncovered: [] };
   for (const p of probes.filter((p) => p.always)) {
     const shipped = p.lanes.filter((l) => lanes.includes(l) && commits.some((c) => c.lanes.includes(l)));
@@ -148,7 +159,8 @@ export function need(commits: ReleaseCommit[], paths: Record<Lane, string[]>, pr
     for (const file of c.files) {
       for (const lane of lanes.filter((l) => c.lanes.includes(l) && paths[l].some((p) => under(file, p)))) {
         const ids = probesFor(file, probes, lane);
-        if (!ids.length) out.uncovered.push({ sha: c.sha, subject: c.subject, file: `${file} (${lane})` });
+        const byRollout = rolloutCovered[lane]?.some((p) => under(file, p)) ?? false;
+        if (!ids.length && !byRollout) out.uncovered.push({ sha: c.sha, subject: c.subject, file: `${file} (${lane})` });
         for (const id of ids) {
           if (!out.probes.has(id)) out.probes.set(id, []);
           if (!out.probes.get(id)!.some((f) => f.sha === c.sha && f.file === file)) out.probes.get(id)!.push({ sha: c.sha, subject: c.subject, file });
@@ -209,11 +221,11 @@ export function testHostViolations(probes: Probe[], hostsFile = join(homedir(), 
 }
 
 /**
- * The real-binary smoke that stays (why-a-test-machine, ask 75): the client loads this tree's payload, its hooks attach
- * and it joins; the server libraries load and swap with players on. Both run once per release candidate on Jon's PC
- * when idle, and abort if Jon returns. Every other probe is code.
+ * The real-binary smoke that stays (ask 75 + Jon's Dec 21 lighter gate): only `client-join` runs once per release
+ * candidate on Jon's PC when idle, and aborts if Jon returns. `server-reload` is dropped because the release's own
+ * canary hot-swap covers it (one empty map first, logged, auto-rollback if wrong, then the rest). Every other probe is code.
  */
-export const SMOKE_PROBES = ["client-join", "server-reload"];
+export const SMOKE_PROBES = ["client-join"];
 
 export interface NeedsScore {
   total: number;
@@ -237,7 +249,7 @@ export function needsScore(probes: Probe[], hostsFile = join(homedir(), ".openar
 export function formatNeedsScore(s: NeedsScore): string {
   const remoteCount = s.game.filter((id) => !SMOKE_PROBES.includes(id)).length + s.host.length;
   return [
-    `real ARK programs: ${s.game.length}/${s.total} release-gate probes need the real game or server (target: only the ${SMOKE_PROBES.length} smoke probes, ${SMOKE_PROBES.join(", ")})`,
+    `real ARK programs: ${s.game.length}/${s.total} release-gate probes need the real game or server (target: only the ${SMOKE_PROBES.length} smoke probe${SMOKE_PROBES.length === 1 ? "" : "s"}, ${SMOKE_PROBES.join(", ")})`,
     `test host: ${remoteCount}/${s.total} outside the PC smoke; code only: ${s.code.length}/${s.total}`,
     ...(s.toMove.length ? [`to move to code or simulation (${s.toMove.length}): ${s.toMove.join(", ")}`] : ["every non-smoke probe is code: ok"]),
     ...(s.testHostIssues.length ? s.testHostIssues.map((x) => `TEST HOST VIOLATION: ${x}`) : ["no separate ARK test host in the gate: ok"]),

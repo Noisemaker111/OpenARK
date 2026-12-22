@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // `openark ingame`: the release proof harness the train requires (tools/ingame/proof.ts; ask 75: no separate ARK test
-// host). Non-smoke probes run purely in code, simulation or recorded server replay (`code <id>`); only the two
-// real-program smoke probes (`client-join`, `server-reload`) run once per candidate sha on Jon's own PC when idle
-// (`pc-smoke <id>`, aborting if Jon returns). Records live in the canonical checkout's target/ingame/<key>/<probe>/.
+// host). Non-smoke probes run purely in code, simulation or recorded server replay (`code <id>`); only
+// `client-join` runs once per candidate sha on Jon's own PC when idle (`pc-smoke client-join`, aborting if Jon returns).
+// Records live in the canonical checkout's target/ingame/<key>/<probe>/.
 //
 //   openark ingame verify [<rev>]                       exit 0 when <rev> (default origin/main) carries its release's proof
 //   openark ingame plan [<rev>]                         the probes its release needs, with the commits each one proves
@@ -33,6 +33,7 @@ import {
   formatVerdict,
   liveHosts,
   loadProbes,
+  loadRolloutCovered,
   mainRoot,
   need,
   needsOf,
@@ -73,6 +74,11 @@ function probesAt(sha: string): Probe[] {
   return loadProbes(text);
 }
 
+function rolloutCoveredAt(sha: string) {
+  const text = git(["show", `${sha}:${PROBES_FILE}`], here, true);
+  return text ? loadRolloutCovered(text) : {};
+}
+
 /** The release `sha` ships: what waits on the train, every lane. */
 function release(sha: string) {
   const w = waiting(sha);
@@ -91,7 +97,7 @@ function cmdPlan(args: string[]): number {
   const sha = revOf(args);
   const probes = probesAt(sha);
   const { w, lanes } = release(sha);
-  const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(here), probes, lanes);
+  const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(here), probes, lanes, rolloutCoveredAt(sha));
   const keys = LANES.map((l) => `${l} ${laneKey(sha, [l], here).slice(0, 12)}`).join(", ");
   console.log(`release at ${sha.slice(0, 10)}: ${w.playerFacing.length + w.hotfixes.length} player-facing commit(s), lanes ${lanes.join(", ") || "none"}; proof keys ${keys}`);
   for (const [id, files] of n.probes) {
@@ -294,7 +300,7 @@ async function cmdRun(args: string[]): Promise<number> {
   if (pi >= 0) ids = (args[pi + 1] ?? "").split(",").filter(Boolean);
   else {
     const { w, lanes } = release(sha);
-    const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(here), probes, lanes);
+    const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(here), probes, lanes, rolloutCoveredAt(sha));
     const passed = (id: string) => {
       const p = probes.find((x) => x.id === id)!;
       const def = probeDef(p, (f) => git(["show", `${sha}:${f}`], here, true));

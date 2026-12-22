@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
-// The PC smoke runner (Jon, Dec 21 22:22Z, ask 75): the 2 real-game checks (`client-join`, `server-reload`)
-// run once per release candidate on Jon's own PC, ONLY when Jon is idle and not playing, and abort immediately
-// if Jon comes back. Nothing steals mouse or keyboard, nothing changes Jon's ARK install, saves or settings,
-// and nothing is left running. Never falls back to a separate ARK test host or the live game host.
+// The PC smoke runner (Jon, Dec 21, ask 75 + lighter gate): only `client-join` runs once per release candidate
+// on Jon's own PC, ONLY when Jon is idle and not playing, and aborts immediately if Jon comes back. Nothing steals
+// mouse or keyboard, nothing changes Jon's ARK install, saves or settings, and nothing is left running. Never falls
+// back to a separate ARK test host or the live game host. (`server-reload` was dropped: the release's own canary
+// hot-swap covers it — one empty map first, logged, auto-rollback if wrong, then the rest.)
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -58,24 +59,6 @@ export function shouldAbortPcSmoke(p: PresenceState | null, prevIdleS: number): 
   return { abort: false };
 }
 
-export type LocalLinuxRuntime = { kind: "wsl"; detail: string } | { kind: "docker"; detail: string } | null;
-
-/** Probes whether this Windows PC can run Linux `ShooterGameServer` + `.so` hot-swaps locally (WSL2 or Docker). */
-export function detectLocalLinuxRuntime(): LocalLinuxRuntime {
-  if (process.platform === "linux") return { kind: "wsl", detail: "native Linux host" };
-  const wsl = spawnSync("wsl", ["--list", "--quiet"], { encoding: "buffer", timeout: 5_000 });
-  if (wsl.status === 0) {
-    // wsl.exe outputs UTF-16LE on Windows.
-    const txt = Buffer.from(wsl.stdout ?? []).toString("utf16le").replace(/\0/g, "").trim();
-    if (txt) return { kind: "wsl", detail: txt.split(/\r?\n/)[0]!.trim() };
-  }
-  const dk = spawnSync("docker", ["info", "--format", "{{.OSType}}"], { encoding: "utf8", timeout: 5_000 });
-  if (dk.status === 0 && /linux/i.test(String(dk.stdout))) {
-    return { kind: "docker", detail: "docker linux engine" };
-  }
-  return null;
-}
-
 export function readLocalPresence(): PresenceState | null {
   const r =
     process.platform === "win32"
@@ -92,11 +75,11 @@ function captureDir(probeId: string): string {
   return dir;
 }
 
-/** Runs one real-game smoke probe on Jon's PC with idle gating, abort-on-return, and full cleanup. */
+/** Runs the `client-join` smoke probe on Jon's PC with idle gating, abort-on-return, and full cleanup. */
 export async function pcSmokeStep(args: string[]): Promise<number> {
   const probeId = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--min-idle-s") ?? "";
-  if (probeId !== "client-join" && probeId !== "server-reload") {
-    console.error("usage: openark ingame pc-smoke <client-join|server-reload> [--min-idle-s N] [--dry-run]");
+  if (probeId !== "client-join") {
+    console.error("usage: openark ingame pc-smoke client-join [--min-idle-s N] [--dry-run]");
     return 2;
   }
   const dryRun = args.includes("--dry-run");
@@ -117,39 +100,6 @@ export async function pcSmokeStep(args: string[]): Promise<number> {
     log(`[pc-smoke ${probeId}] REFUSED: ${start.why}`);
     writeLog();
     return 3;
-  }
-
-  if (probeId === "server-reload") {
-    const rt = detectLocalLinuxRuntime();
-    if (!rt) {
-      log(`[pc-smoke server-reload] UNAVAILABLE: libarkfix.so and liblivemods.so require Linux ShooterGameServer, and this PC has neither WSL2 nor Docker installed.`);
-      log(`[pc-smoke server-reload] Install WSL2 (with a local /srv/ark server copy) to run server-reload on this PC; refusing to fall back to a test host or the live game host.`);
-      writeLog();
-      return 1;
-    }
-    log(`[pc-smoke server-reload] local Linux runtime detected: ${rt.kind} (${rt.detail})`);
-    if (dryRun) {
-      log(`[pc-smoke server-reload] --dry-run: presence ok, runtime ok; nothing started`);
-      writeLog();
-      return 0;
-    }
-    // Note: once WSL2 + local Linux ShooterGameServer is provisioned at /srv/ark, run `ark reload-check` inside it and record into target/swap-log.jsonl.
-    const check = spawnSync("wsl", ["-e", "test", "-x", "/srv/ark/server/ShooterGame/Binaries/Linux/ShooterGameServer"], { timeout: 10_000 });
-    if (rt.kind !== "wsl" || check.status !== 0) {
-      log(`[pc-smoke server-reload] UNAVAILABLE: local Linux runtime (${rt.kind}) has no /srv/ark/server/ShooterGame/Binaries/Linux/ShooterGameServer yet.`);
-      writeLog();
-      return 1;
-    }
-    log(`[pc-smoke server-reload] running ark reload-check on isolated WSL2 testmap ig-pc-smoke`);
-    const rc = await runGuardedChild(
-      "wsl",
-      ["-e", "bash", "-lc", "/srv/ark/bin/ark reload-check ig-pc-smoke --bots 2 --json"],
-      p0!.inputIdleS,
-      () => {},
-      log,
-    );
-    writeLog();
-    return rc;
   }
 
   // client-join: isolated rig slot on hidden desktop `openark-accept` (never touches Jon's ARK (Stream), saves, or settings).

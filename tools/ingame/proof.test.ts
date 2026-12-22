@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LANES, lanePaths, under } from "../ship-inputs.ts";
 import { panelScript } from "./panel-step.ts";
-import { laneKeyOf, loadProbes, need, needsOf, needsScore, SMOKE_PROBES, type Probe, probeDef, type ProofRecord, probesFor, type ReleaseCommit, testHost, testHostViolations, verdict } from "./proof.ts";
+import { laneKeyOf, loadProbes, loadRolloutCovered, need, needsOf, needsScore, SMOKE_PROBES, type Probe, probeDef, type ProofRecord, probesFor, type ReleaseCommit, testHost, testHostViolations, verdict } from "./proof.ts";
 
 const root = resolve(import.meta.dir, "../..");
 const paths = lanePaths(root);
-const shipped = loadProbes(readFileSync(join(root, "tools/ingame/probes.json"), "utf8"));
+const shippedText = readFileSync(join(root, "tools/ingame/probes.json"), "utf8");
+const shipped = loadProbes(shippedText);
+const shippedRollout = loadRolloutCovered(shippedText);
 
 const probes: Probe[] = [
   { id: "client-join", what: "joins", lanes: ["client"], covers: ["ark-render/crates/ark-render", "helpers"], run: ["vps", "client", "x"], expect: [{ what: "in world", re: "in_world" }] },
@@ -142,8 +144,12 @@ describe("train refuses a sha without in-game proof", () => {
 });
 
 describe("the shipped probes", () => {
-  test("every lane path is covered by a probe, so no player-facing file can be unproven by omission", () => {
-    const holes = LANES.flatMap((l) => paths[l].filter((p) => !probesFor(`${p}/x`, shipped, l).length && !probesFor(p, shipped, l).length).map((p) => `${l}: ${p}`));
+  test("every lane path is covered by a probe or rolloutCovered, so no player-facing file can be unproven by omission", () => {
+    const covered = (p: string, l: (typeof LANES)[number]) =>
+      probesFor(`${p}/x`, shipped, l).length > 0 ||
+      probesFor(p, shipped, l).length > 0 ||
+      (shippedRollout[l]?.some((r) => under(p, r)) ?? false);
+    const holes = LANES.flatMap((l) => paths[l].filter((p) => !covered(p, l)).map((p) => `${l}: ${p}`));
     expect(holes).toEqual([]);
   });
 
@@ -253,9 +259,9 @@ describe("what a probe needs (only the smoke may need ARK's real programs)", () 
     expect(s.ok).toBe(false);
     expect(s.toMove).toEqual(["tiny", "panel"]);
     expect(s.testHostIssues.length).toBe(2);
-    const remoteSmoke = needsScore([p("client-join", ["vps", "client", "s.txt"]), p("server-reload", ["ingame", "server"])], f);
+    const remoteSmoke = needsScore([p("client-join", ["vps", "client", "s.txt"])], f);
     expect(remoteSmoke.ok).toBe(false);
-    expect(remoteSmoke.testHostIssues.length).toBe(2);
+    expect(remoteSmoke.testHostIssues.length).toBe(1);
   });
 
   test("the smoke probes exist in the shipped probes", () => {

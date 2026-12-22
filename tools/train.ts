@@ -18,7 +18,7 @@ import { pidAlive, readLock, releaseLock, takeLock } from "./lock.ts";
 import { httpClient } from "./server-mcp.ts";
 import { type Lane, LANES, lanePaths, under } from "./ship-inputs.ts";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
-import { formatVerdict, liveHosts, loadProbes, need, probeDef, PROBES_FILE, proofsAt, type Verdict, verdict } from "./ingame/proof.ts";
+import { formatVerdict, liveHosts, loadProbes, loadRolloutCovered, need, probeDef, PROBES_FILE, proofsAt, type Verdict, verdict } from "./ingame/proof.ts";
 
 // ---------- ledger and what waits (pure) ----------
 
@@ -522,7 +522,7 @@ export function ingameVerdict(sha: string, w: Waiting, lanes: Lane[]): Verdict {
   const text = git(["show", `${sha}:${PROBES_FILE}`], true);
   if (!text) return { ok: false, refusals: [`${sha.slice(0, 10)} has no ${PROBES_FILE}: nothing can prove its release in game`], lines: [] };
   const probes = loadProbes(text);
-  const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(callerRoot), probes, lanes);
+  const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(callerRoot), probes, lanes, loadRolloutCovered(text));
   const defs = new Map(probes.map((p) => [p.id, probeDef(p, (f) => git(["show", `${sha}:${f}`], true))]));
   return verdict(n, probes, proofsAt(sha, callerRoot, mainRoot), liveHosts(), defs);
 }
