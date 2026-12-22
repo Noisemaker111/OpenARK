@@ -16,6 +16,20 @@ fn menu_with(state: &str, tames: &[MapTame], now: u64) -> Phone {
     p
 }
 
+/// The picture on the app's "tame phone" card: with `OPENARK_PHONE_DUMP=<file>` set, writes the
+/// phone over a full tribe as a ui-dump, which `openark mod ui --dump` renders.
+#[test]
+fn picture_dump() {
+    let Ok(out) = std::env::var("OPENARK_PHONE_DUMP") else { return };
+    let named = |id, name: &str, species: &str, level| MapTame { id, species_path: Arc::from(species), species_name: Arc::from(species), level, flags: 0, world: [0.0; 3], name: name.into() };
+    let tames = [named(1, "Blue", "Raptor", 224), named(2, "Big Bertha", "Rex", 301), named(3, "", "Argentavis", 188), named(4, "Pickle", "Parasaur", 96), named(5, "", "Ankylosaurus", 173), named(6, "Dumpling", "Doedicurus", 152)];
+    let phone = menu_with("state|tek|0|", &tames, 0);
+    let mut list = crate::hud::draw_cmd::DrawList::new(960.0, 600.0);
+    super::draw::draw_phone(&mut list, &phone, 0, 10_000);
+    let dump = ::ark_ui::dump::UiDump::new("phone", 1, (960.0, 600.0), vec![("phone".into(), list)], Default::default());
+    std::fs::write(out, dump.to_json()).expect("write phone dump");
+}
+
 #[test]
 fn up_arrow_rings_the_tracker_then_shows_the_menu_after_the_call_moment() {
     let mut p = Phone::default();

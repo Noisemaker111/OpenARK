@@ -269,7 +269,7 @@ mod tests {
         let fonts = Fonts::system();
         let backdrop = env_path("OPENARK_PREVIEW_BACKDROP").map(|p| Image::read_png(&p).expect("backdrop png"));
         let mut rendered = 0;
-        for scene in SCENES.iter().filter(|s| s.name.contains(filter.as_str())) {
+        for scene in SCENES.iter().chain(crate::preview::showcase::CARDS).filter(|s| s.name.contains(filter.as_str())) {
             let t0 = Instant::now();
             let mut list = DrawList::new(scene.w, scene.h);
             (scene.build)(&mut list);
@@ -292,13 +292,13 @@ mod tests {
             }
             rendered += 1;
         }
-        assert!(rendered > 0, "no scene matches OPENARK_PREVIEW_SCENE={filter:?}; scenes: {}", SCENES.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
+        assert!(rendered > 0, "no scene matches OPENARK_PREVIEW_SCENE={filter:?}; scenes: {}", SCENES.iter().chain(crate::preview::showcase::CARDS).map(|s| s.name).collect::<Vec<_>>().join(", "));
     }
 
     #[test]
     fn scene_names_are_unique_and_file_safe() {
         let mut seen = std::collections::HashSet::new();
-        for s in SCENES {
+        for s in SCENES.iter().chain(crate::preview::showcase::CARDS) {
             assert!(seen.insert(s.name), "duplicate scene {}", s.name);
             assert!(s.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "{}", s.name);
         }

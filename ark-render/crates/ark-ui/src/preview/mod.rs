@@ -13,6 +13,7 @@ mod ark;
 mod book;
 pub use book::{CLIP_FPS, export_clip};
 pub mod scenes;
+pub mod showcase;
 
 use crate::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle, TextureRef};
 use crate::dump::UiDump;
@@ -28,6 +29,8 @@ use ui_raster::{Blend, Canvas, FontVec, Tri, load_font, text_width};
 #[derive(Default)]
 pub struct Textures {
     loaded: HashMap<ArkUiTex, Image>,
+    /// The item icons the app cards draw, by their `ItemIcon` key.
+    items: HashMap<&'static str, Image>,
 }
 
 impl Textures {
@@ -47,7 +50,16 @@ impl Textures {
                 }
             }
         }
-        Self { loaded }
+        let mut items = HashMap::new();
+        if let Some(dir) = dir {
+            for (key, path) in showcase::ITEM_ICONS {
+                let name = path.rsplit('.').next().unwrap_or(path);
+                if let Ok(img) = Image::read_png(&dir.join(format!("{name}.png"))) {
+                    items.insert(*key, img);
+                }
+            }
+        }
+        Self { loaded, items }
     }
 
     pub fn count(&self) -> usize {
@@ -55,7 +67,10 @@ impl Textures {
     }
 
     fn get(&self, tex: TextureRef) -> Option<&Image> {
-        self.loaded.get(&tex.ark_tex()?)
+        match tex {
+            TextureRef::ItemIcon { key, .. } => self.items.get(key),
+            _ => self.loaded.get(&tex.ark_tex()?),
+        }
     }
 }
 

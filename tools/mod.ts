@@ -47,6 +47,8 @@ import { commandError, flagValue, wantsJson } from "./openark-shared.ts";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const ARK_RENDER = path.join(root, "ark-render");
 const TEX_CATALOG = path.join(ARK_RENDER, "crates/ark-ui/src/tex.rs");
+/** Item icons the app's feature cards draw, listed beside the scenes that draw them. */
+const CARD_ICONS = path.join(ARK_RENDER, "crates/ark-ui/src/preview/showcase.rs");
 
 export const MOD_BUDGET_MIN = 2;
 export const MOD_BUDGET_MS = MOD_BUDGET_MIN * 60_000;
@@ -995,7 +997,7 @@ async function exportTextures(): Promise<TextureExport> {
   const { encodePngRgba } = await import("../ark-render/tools/ark-assets-render.ts");
   const contentDir = resolveContentDir();
   mkdirSync(dir, { recursive: true });
-  const paths = catalogTexturePaths(readFileSync(TEX_CATALOG, "utf8"));
+  const paths = catalogTexturePaths(readFileSync(TEX_CATALOG, "utf8") + readFileSync(CARD_ICONS, "utf8"));
   let cached = 0;
   let decoded = 0;
   const missing: string[] = [];
