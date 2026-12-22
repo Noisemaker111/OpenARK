@@ -7,6 +7,17 @@ const DEFAULT_GAME: &str = r"C:\Program Files (x86)\Steam\steamapps\common\ARK";
 fn main() {
     println!("cargo:rerun-if-env-changed=ARK_DIR");
     println!("cargo:rerun-if-env-changed=ARK_PDB_SHA256");
+    println!("cargo:rerun-if-env-changed=ARK_PREGEN_BINDINGS_DIR");
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    if let Some(dir) = pregen_bindings_dir() {
+        let rhi = dir.join("rhi.rs");
+        let game = dir.join("game.rs");
+        println!("cargo:rerun-if-changed={}", rhi.display());
+        println!("cargo:rerun-if-changed={}", game.display());
+        std::fs::copy(&rhi, out.join("rhi.rs")).expect("copy pregen rhi.rs");
+        std::fs::copy(&game, out.join("game.rs")).expect("copy pregen game.rs");
+        return;
+    }
     let pdb_path = pinned_pdb().unwrap_or_else(installed_pdb);
     println!("cargo:rerun-if-changed={}", pdb_path.display());
     let file = std::fs::File::open(&pdb_path)
@@ -16,10 +27,20 @@ fn main() {
     let info = pdb.type_information().expect("type stream");
     let types = arkpdb::types::Types::new(&info, raw_tpi).expect("types");
     let src = arkpdb::bindings::generate(&types).expect("generate bindings");
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::write(out.join("rhi.rs"), src).unwrap();
     let game = arkpdb::bindings::generate_game(&types).expect("generate game bindings");
     std::fs::write(out.join("game.rs"), game).unwrap();
+}
+
+/// Fast off-PC check path (`openark dev-check`): reuses the tiny generated `rhi.rs` + `game.rs`
+/// produced from the exact local ShooterGame.pdb + `arkpdb/src/bindings.rs`, avoiding 336 MB PDB transfers.
+fn pregen_bindings_dir() -> Option<PathBuf> {
+    let dir = PathBuf::from(std::env::var("ARK_PREGEN_BINDINGS_DIR").ok()?);
+    if dir.join("rhi.rs").is_file() && dir.join("game.rs").is_file() {
+        Some(dir)
+    } else {
+        None
+    }
 }
 
 /// Off-PC builds (`openark dev` through `compute --inputs`) have no game install: the PC pins its

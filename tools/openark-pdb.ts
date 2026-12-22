@@ -16,6 +16,7 @@
 // tell whether `pdb server` had read the server or the client PDB (rows D7, D109, F63).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
@@ -68,6 +69,8 @@ const VPS_PDBSCAN = "/srv/ark/bin/pdbscan";
 const LINUX_ELF = "/srv/ark/server/ShooterGame/Binaries/Linux/ShooterGameServer";
 /** Where `bun ark-render/tools/ark-sdk.ts dump-linux` publishes the Linux reflection dump on the host. */
 export const HOST_REFLECT_SDK = "/srv/ark/sdk/linux-reflect-sdk.json";
+/** Shared per-PC cache so every fresh worktree reads the Linux reflection dump with zero SSH round-trips. */
+export const SHARED_REFLECT_SDK = path.join(homedir(), ".cache", "openark", "linux-reflect-sdk.json");
 /** Local copy (pdbscan `--annotate` and ark-sdk.ts read the same path). */
 export const LOCAL_REFLECT_SDK = path.join(REPO, "target", "ark-sdk", "linux-reflect-sdk.json");
 
@@ -225,20 +228,29 @@ export function linuxFields(dump: ReflectDump, cls: string, match?: string): { h
 }
 
 async function loadReflectDump(): Promise<ReflectDump | string> {
+  const localPath = existsSync(SHARED_REFLECT_SDK) ? SHARED_REFLECT_SDK : LOCAL_REFLECT_SDK;
+  const local = existsSync(localPath) ? statSync(localPath).mtimeMs / 1000 : 0;
+  // Fast path: reuse shared cache when refreshed within the last 6 hours (avoids SSH latency on every lookup).
+  if (local > 0 && Date.now() / 1000 - local < 6 * 3600) {
+    return JSON.parse(readFileSync(localPath, "utf8")) as ReflectDump;
+  }
   let hostMtime = 0;
   const stat = await sshRun(`stat -c %Y ${shQuote(HOST_REFLECT_SDK)} 2>/dev/null || echo 0`, { capture: true });
   hostMtime = Number(String(stat.stdout).trim()) || 0;
-  const local = existsSync(LOCAL_REFLECT_SDK) ? statSync(LOCAL_REFLECT_SDK).mtimeMs / 1000 : 0;
   if (!hostMtime && !local) {
     return `no Linux reflection dump yet (${HOST_REFLECT_SDK} is missing on the host). Make one from a testmap you own: bun ark-render/tools/ark-sdk.ts dump-linux --testmap <name>`;
   }
   if (hostMtime > local) {
     const r = await sshRun(`gzip -c ${shQuote(HOST_REFLECT_SDK)}`, { capture: true, binary: true });
     if (r.status !== 0) return `could not read ${HOST_REFLECT_SDK} on the host`;
+    const buf = gunzipSync(r.stdout as unknown as Buffer);
+    mkdirSync(path.dirname(SHARED_REFLECT_SDK), { recursive: true });
+    writeFileSync(SHARED_REFLECT_SDK, buf);
     mkdirSync(path.dirname(LOCAL_REFLECT_SDK), { recursive: true });
-    writeFileSync(LOCAL_REFLECT_SDK, gunzipSync(r.stdout as unknown as Buffer));
+    writeFileSync(LOCAL_REFLECT_SDK, buf);
+    return JSON.parse(buf.toString("utf8")) as ReflectDump;
   }
-  return JSON.parse(readFileSync(LOCAL_REFLECT_SDK, "utf8")) as ReflectDump;
+  return JSON.parse(readFileSync(localPath, "utf8")) as ReflectDump;
 }
 
 /** Linux address of `arg` (`0x...` as is, else the box pdbscan's top `Linux 0x...` line). */
@@ -259,7 +271,9 @@ export function rustBytes(name: string, od: string): string {
 }
 
 async function runLinux(args: string[], json: boolean): Promise<number> {
-  const [verb, arg, ...more] = args;
+  const [rawVerb, arg, ...more] = args;
+  // Common aliases agents reach for (`find`/`search` -> `sym`, `class` -> `fields`) instead of failing with a 30-line usage wall.
+  const verb = rawVerb === "find" || rawVerb === "search" ? "sym" : rawVerb === "class" ? "fields" : rawVerb;
   if (!verb || !LINUX_VERBS[verb]) return commandError(`pdb server-linux: verb is one of ${Object.keys(LINUX_VERBS).join(", ")}\n${PDB_USAGE}`, json);
   console.log(pdbHeader("server-linux", verb === "fields" || verb === "classes" ? HOST_REFLECT_SDK : `${VPS_PDBSCAN} server linux -> ${LINUX_ELF}`));
   if (verb === "fields" || verb === "classes") {

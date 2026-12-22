@@ -401,6 +401,8 @@ export interface Delegation {
 
 export const REGISTRY: Delegation[] = [
   // build & check
+  { name: "dev-check", group: "build", blurb: "fast first check after ANY edit: auto-detects changed files and checks game API, hygiene, Windows client, Linux server + tests, and TS in parallel (all errors at once)", script: { ark: "../tools/dev-check.ts" }, ownsFlags: true },
+  { name: "ship-artifacts", group: "build", blurb: "content-addressed build-once-ship-unchanged artifact cache (`key|verify|show <win-client|linux-server|panel> [<rev>]`)", script: { ark: "../tools/ship-artifacts.ts" }, ownsFlags: true },
   { name: "check", group: "build", blurb: "the one test gate: every TS + Rust test in parallel, tsc, lints, 10 slowest tests", script: { ark: "../tools/check.ts" } },
   { name: "native-check", group: "build", blurb: "batched cloud Linux cargo test (+clippy, +ark-server build) for games/evolved crates in ONE compute run: `--crates <a,b|all> --profile <fast|debug|release> [--clippy] [--build-server [--out <path>]] [--dry-run]`", script: { ark: "../tools/native-check.ts" }, ownsFlags: true },
   { name: "train", group: "package", blurb: "ship what landed to players when Jon says: `status` lists what waits (hotfixes first, player-facing vs not), `--dry-run` the plan; ships server (vps live) -> panel -> maps healthy -> client (app-release); ledger target/train.jsonl", script: { ark: "../tools/train.ts" }, ownsFlags: true },
@@ -439,6 +441,7 @@ export const REGISTRY: Delegation[] = [
   { name: "publish-dll", group: "package", blurb: "sign + publish ASE client loader/payload DLLs", script: { ark: "tools/publish-client-dll.ts" } },
   { name: "seed", group: "package", blurb: "ASE thin seed (minimal Steam depot fetch)", script: { ark: "tools/ase-thin-seed.ts" } },
   // data & binaries
+  { name: "lookup", group: "data", blurb: "instant (<150 ms) unified ARK engine lookup: client + server offsets, symbols, vtables, linux.rs, decompile signature (--src for pseudo-C), and existing OpenARK bindings", script: { ark: "../tools/lookup.ts" }, ownsFlags: true },
   { name: "assets", group: "data", blurb: "cooked asset catalog/search/export", script: { ark: "tools/ark-assets.ts" } },
   { name: "sdk", group: "data", blurb: "ARK SDK/binary index CLI (client+server+linux)", script: { ark: "tools/ark-sdk.ts" } },
   { name: "pkg", group: "data", blurb: "ASE cooked packages through arkpkg on the game host's Content, byte for byte (roundtrip | props | fields | show <file>) and class defaults against a stock testmap (defaults)", script: { ark: "../tools/pkg.ts" }, ownsFlags: true },

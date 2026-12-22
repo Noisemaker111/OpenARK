@@ -15,7 +15,7 @@
 // A name that is real but invisible to the PDB (a Blueprint-only property) says so on its line:
 // `// bp-field`.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -480,8 +480,48 @@ async function buildExamples(root: string, names: string[]): Promise<{ exes: Rec
     } catch { /* not a cargo message */ }
   }
   const ok = r.code === 0 && names.every((n) => Boolean(exes[n]));
-  if (ok) writeCachedJson(cacheFile, key, exes);
+  if (ok) {
+    // Persist binaries in the shared user cache so future worktrees never rebuild arkpdb examples after old worktrees are pruned.
+    const binDir = path.join(apiCacheDir(), "bin", key);
+    mkdirSync(binDir, { recursive: true });
+    const persisted: Record<string, string> = {};
+    for (const n of names) {
+      const src = exes[n]!;
+      const dst = path.join(binDir, path.basename(src));
+      try {
+        copyFileSync(src, dst);
+        persisted[n] = dst;
+      } catch {
+        persisted[n] = src;
+      }
+    }
+    writeCachedJson(cacheFile, key, persisted);
+    return { exes: persisted, ms: r.ms, ok: true, log: "", cached: false, key };
+  }
   return { exes, ms: r.ms, ok: r.code === 0, log: r.out.split("\n").filter((l) => /^(error|warning: unused)|-->/.test(l)).slice(0, 30).join("\n"), cached: false, key };
+}
+
+/**
+ * Ensures pre-generated `rhi.rs` + `game.rs` exist in the shared cache for the current `arkpdb` +
+ * local `ShooterGame.pdb`, so `openark dev-check` can cross-check `ark-render` on any Linux Boat
+ * sandbox without transferring the 336 MB PDB.
+ */
+export async function ensurePregenBindings(root: string): Promise<{ dir: string; key: string; cached: boolean } | null> {
+  const { arkDir } = await import("../ark-render/tools/prologues.ts");
+  const game = arkDir();
+  const clientPdb = game ? path.join(game, "ShooterGame", "Binaries", "Win64", "ShooterGame.pdb") : undefined;
+  if (!clientPdb || !existsSync(clientPdb)) return null;
+  const arkpdbKey = filesContentKey(arkpdbInputs(root), ["arkpdb-ex", "payload_symbols", "game_bindings"], root);
+  const key = `${pdbKey(clientPdb)}-${arkpdbKey}`;
+  const dir = path.join(apiCacheDir(), "bindings", key);
+  if (existsSync(path.join(dir, "rhi.rs")) && existsSync(path.join(dir, "game.rs"))) {
+    return { dir, key, cached: true };
+  }
+  const b = await buildExamples(root, ["payload_symbols", "game_bindings"]);
+  if (!b.ok || !b.exes.game_bindings) return null;
+  const r = await exec([b.exes.game_bindings, clientPdb, "--emit", dir], root);
+  if (r.code !== 0 || !existsSync(path.join(dir, "rhi.rs")) || !existsSync(path.join(dir, "game.rs"))) return null;
+  return { dir, key, cached: false };
 }
 
 /** Whether `arkpdb` examples need a Cargo build right now (lets `mod check` avoid fighting Cargo's lock). */

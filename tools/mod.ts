@@ -38,6 +38,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { testBinaries } from "./check.ts";
+import { detectChangedFiles, planDevChecks, runDevCheck } from "./dev-check.ts";
 import { apiCheck, arkpdbExamplesCached, type ApiReport } from "./mod-api.ts";
 import { commandError, flagValue, wantsJson } from "./openark-shared.ts";
 
@@ -94,6 +95,7 @@ export interface ModArgs {
   /** `mod ui --dump <file.json>`: a frame the game wrote, instead of the scenes. */
   dump?: string;
   api: boolean;
+  localOnly: boolean;
   json: boolean;
 }
 
@@ -165,6 +167,7 @@ export function parseModArgs(args: string[]): ModArgs {
     out: flagValue(args, "--out"),
     dump,
     api: args.includes("--api"),
+    localOnly: args.includes("--local-only"),
     json,
   };
 }
@@ -1086,9 +1089,20 @@ async function check(a: ModArgs): Promise<number> {
       })
     : [];
   const apiReport = await api;
-  const ok = b.ok && results.every((r) => r.ok) && apiReport.ok;
+  // Auto-run cross-platform remote check whenever Windows-only client files or Linux-only server files are dirty,
+  // so agents never discover Windows warnings or Linux live.rs errors for the first time at `door`.
+  const dirtyCross = a.localOnly
+    ? []
+    : detectChangedFiles(true).filter((f) =>
+        /^ark-render\/crates\/(ark-render|ark-loader|arkfix)\//.test(f) ||
+        /^ark-render\/crates\/livemods\/src\/.*live\.rs$/.test(f),
+      );
+  const crossResult = dirtyCross.length
+    ? await runDevCheck({ ...planDevChecks(dirtyCross, { filter: a.filter }), runApi: false, runHygiene: false })
+    : null;
+  const ok = b.ok && results.every((r) => r.ok) && apiReport.ok && (crossResult?.ok ?? true);
   const totalMs = Math.round(performance.now() - t0);
-  if (a.json) console.log(JSON.stringify({ ok, api: apiReport, build_ms: b.ms, total_ms: totalMs, results }, null, 2));
+  if (a.json) console.log(JSON.stringify({ ok, api: apiReport, build_ms: b.ms, total_ms: totalMs, results, ...(crossResult ? { cross: crossResult } : {}) }, null, 2));
   else {
     printApi(apiReport);
     if (!b.ok) console.error(b.log || "cargo test --no-run failed");
@@ -1096,7 +1110,14 @@ async function check(a: ModArgs): Promise<number> {
       console.log(`${r.ok ? "ok  " : "FAIL"} ${r.crate.padEnd(10)} ${r.passed} passed, ${r.failed} failed (${r.ms} ms)`);
       if (r.failures) console.log(r.failures);
     }
-    console.log(`time: api ${apiReport.ms} ms, tests build ${b.ms} ms, total ${totalMs} ms${a.filter ? ` (filter "${a.filter}")` : ""} — ARK not launched`);
+    if (crossResult) {
+      for (const s of crossResult.steps) {
+        const tag = s.ok ? "ok  " : "FAIL";
+        console.log(`${tag} ${s.name.padEnd(28)} ${(s.ms / 1000).toFixed(1)} s  ${s.summary}`);
+        if (s.details) console.log(s.details);
+      }
+    }
+    console.log(`time: api ${apiReport.ms} ms, tests build ${b.ms} ms${crossResult ? `, cross ${crossResult.totalMs} ms` : ""}, total ${totalMs} ms${a.filter ? ` (filter "${a.filter}")` : ""} — ARK not launched`);
   }
   return ok ? 0 : 1;
 }
