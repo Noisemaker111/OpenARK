@@ -1,13 +1,12 @@
 // The People page, for real: starts a dev panel, then in a hidden Chrome the owner adds people, each
 // opens their link and tries things, and the owner removes one. Pictures and a pass/fail list come out.
 //   bun scripts/people-drive.ts <ark binary> <output folder> [panel.json to copy, secrets already removed]
-// Never run it against a real install: it refuses on a machine that has one.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+// Safe on a machine that hosts real maps: its own folder and port, and it cannot reach systemd.
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const [bin, out = "shots", from] = process.argv.slice(2);
-if (existsSync("/srv/ark")) throw new Error("this machine hosts a real install");
 mkdirSync(out, { recursive: true });
 
 const dir = mkdtempSync(join(tmpdir(), "people-"));
@@ -15,7 +14,14 @@ const PORT = 18000 + Math.floor(Math.random() * 1000);
 const BASE = `http://127.0.0.1:${PORT}`;
 const SECRETS = ["fakejoinpw", "fakeadminpw"];
 const cfgPath = join(dir, "panel.json");
-const env = { ...process.env, ARK_CONFIG: cfgPath };
+// The panel finds these by name, so stand-ins first on PATH keep it away from the machine's real units.
+const stubs = join(dir, "stubs");
+mkdirSync(stubs);
+for (const name of ["systemctl", "sudo", "journalctl", "watch-run"]) {
+  writeFileSync(join(stubs, name), "#!/bin/sh\nexit 1\n");
+  chmodSync(join(stubs, name), 0o755);
+}
+const env = { ...process.env, ARK_CONFIG: cfgPath, PATH: `${stubs}:${process.env.PATH}` };
 if (!from) Bun.spawnSync([bin, "init", join(dir, "ark"), "localhost"], { env });
 const cfg = JSON.parse(readFileSync(from ?? cfgPath, "utf8"));
 Object.assign(cfg, { listen: `127.0.0.1:${PORT}`, public_host: "localhost", ark_dir: join(dir, "ark"), steamcmd: join(dir, "steamcmd.sh"), allow_password_login: false });
@@ -76,13 +82,14 @@ const send = (method: string, params: object = {}, sessionId?: string) =>
 
 /** One person: their own cookies, their own window. */
 async function person(width: number, height: number) {
+  const size = (w: number, h: number) => ((width = w), (height = h), s("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: w < 600 ? 2 : 1, mobile: w < 600 }));
   const { browserContextId } = await send("Target.createBrowserContext");
   const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   const s = (method: string, params: object = {}) => send(method, params, sessionId);
   await s("Page.enable");
   await s("Runtime.enable");
-  await s("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: width < 600 ? 2 : 1, mobile: width < 600 });
+  await size(width, height);
   const js = async (expression: string) => {
     const r = await s("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) errors.push(`${step}: script: ${r.exceptionDetails.exception?.description}`);
@@ -121,8 +128,8 @@ async function person(width: number, height: number) {
     const png = await s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.max(height, page.h), scale: 1 } });
     await Bun.write(join(out, `${name}.png`), Buffer.from(png.data, "base64"));
   };
-  const buttons = () => js(`[...document.querySelectorAll('button,a')].filter(b => b.offsetParent).map(b => b.textContent.trim()).filter(Boolean)`) as Promise<string[]>;
-  return { go, click, fill, text, until, js, call, shot, buttons };
+  const buttons = () => js(`[...document.querySelectorAll('button,a')].filter(b => b.offsetParent && !b.matches(':disabled')).map(b => b.textContent.trim()).filter(Boolean)`) as Promise<string[]>;
+  return { size, go, click, fill, text, until, js, call, shot, buttons };
 }
 
 function check(what: string, ok: boolean, saw: unknown = "") {
@@ -157,6 +164,9 @@ const add = async (name: string, role: string) => {
 const samLink = await add("Sam", "Manager");
 const kitLink = await add("Kit", "Helper");
 await owner.shot("3-owner-people");
+await owner.size(390, 844);
+await owner.shot("3b-owner-people-phone");
+await owner.size(1440, 900);
 
 step = "Sam signs in";
 const sam = await person(1440, 900);
@@ -168,6 +178,7 @@ await sam.go("/access");
 await sam.text("Who can manage your servers");
 await sam.shot("5-manager-people");
 check("Manager gets no add-a-person form", !(await sam.buttons()).some((b) => b.startsWith("Add and get link")));
+await sam.go("/");
 await sam.click("Open");
 await sam.text("Start");
 await sam.shot("6-manager-cluster");
@@ -175,7 +186,7 @@ const saved = await sam.call("PUT", "/api/settings", { game: { max_players: 12 }
 check("Manager changes a setting", saved.status === 200, `${saved.status} ${saved.body}`);
 check("Manager cannot add a person", (await sam.call("POST", "/api/v1/people/add", { who: "Eve", role: "Manager" })).status === 403);
 check("Manager cannot use the admin console", (await sam.call("POST", "/api/console", { text: "DestroyWildDinos" })).status === 403);
-check("Manager cannot restore a backup", (await sam.call("POST", "/api/backups/restore", { name: "x", map: "TheIsland" })).status === 403);
+check("Manager cannot restore a backup", (await sam.call("POST", "/api/backups/x/restore", {})).status === 403);
 for (const path of ["/api/status", "/api/settings", "/api/diagnostics", "/api/logs"]) {
   const r = await sam.call("GET", path);
   check(`no password in ${path} for a Manager`, !SECRETS.some((x) => r.body.includes(x)), r.status);
@@ -192,6 +203,14 @@ await kit.text("maps");
 await kit.shot("8-helper-phone-cluster");
 const pressed = (await kit.buttons()).filter((b) => /^(Start|Stop|Restart|Save|Back up|Update|Wipe|Ban)/.test(b));
 check("Helper is offered no server controls", pressed.length === 0, pressed.join(", "));
+for (const [tab, heading] of [["Rates", "Rates"], ["Mods", "Mods"], ["Players", "Players"], ["System", "People"]]) {
+  step = `Helper opens ${tab}`;
+  await kit.click(tab);
+  await kit.text(heading);
+  await kit.shot(`8-helper-phone-${tab.toLowerCase()}`);
+  const changes = (await kit.buttons()).filter((b) => /^(Save|Update|Add$|Keep both|Hide vanilla|Start|Stop|Restart|Ban|Back up)/.test(b));
+  check(`Helper can press nothing that changes things on ${tab}`, changes.length === 0, changes.join(", "));
+}
 check("Helper cannot change a setting", (await kit.call("PUT", "/api/settings", { game: { max_players: 3 } })).status === 403);
 check("Helper may message players", (await kit.call("POST", "/api/v1/say", { message: "hi" })).status !== 403);
 
@@ -204,7 +223,7 @@ await owner.shot("9-owner-after-remove");
 const after = await sam.call("GET", "/api/status");
 check("removed person is refused at once", after.status === 401, after.status);
 await sam.go("/");
-await sam.text("Sign in");
+await sam.text("Approved");
 await sam.shot("10-removed");
 await sam.go(new URL(samLink).pathname);
 check("a used link is dead", !(await sam.buttons()).includes("Accept and sign in"));

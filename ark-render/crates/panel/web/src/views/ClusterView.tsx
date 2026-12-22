@@ -307,7 +307,7 @@ export function ClusterView({
           title="Maps"
           description="Start a map when someone wants to play there; everything travels between running maps."
           actions={
-            <>
+            status.me.manage && <>
               {running.length < status.maps.length && (
                 <Button size="sm" disabled={busyAll || !status.installed} onClick={() => void runClusterAction("start-all", "Starting every map")}>
                   Start all

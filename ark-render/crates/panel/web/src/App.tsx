@@ -692,7 +692,9 @@ export function App() {
                 <div className="text-xs text-muted py-8">Loading server settings…</div>
               )
             ) : tab === "mods" && cfg ? (
-              <ModsView cfg={cfg} status={status} owner={status.me.manage} onRefreshSettings={refreshSettings} />
+              <fieldset disabled={!status.me.manage} className="min-w-0">
+                <ModsView cfg={cfg} status={status} owner={status.me.manage} onRefreshSettings={refreshSettings} />
+              </fieldset>
             ) : tab === "players" ? (
               <PlayersBackupsView
                 status={status}

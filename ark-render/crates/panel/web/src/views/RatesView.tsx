@@ -987,7 +987,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
     <>
       <div className="@container space-y-3">
         {/* Which maps, how multipliers read, presets */}
-        <div className="flex items-center gap-2">
+        <div className="flex-wrap flex items-center gap-2">
           <Select
             aria-label="Which maps these settings are for"
             value={scope}

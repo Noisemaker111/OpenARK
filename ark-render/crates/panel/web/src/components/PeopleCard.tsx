@@ -145,10 +145,11 @@ export function PeopleCard({ hub, arkName }: { hub: HubOverviewResp | null; arkN
                     {p.name}
                     {p.you ? " (you)" : ""}
                   </div>
-                  <div className="text-[11px] text-subtle truncate">
-                    {[p.email, p.invite_pending ? "invite not used yet" : "", p.added_by ? `added by ${p.added_by}` : ""].filter(Boolean).join(" · ") ||
-                      (data.can_change ? "no email yet" : serverName(serverOf(p)))}
-                  </div>
+                  {data.can_change && (
+                    <div className="text-[11px] text-subtle truncate">
+                      {[p.email ?? "no email yet", p.invite_pending ? "invite not used yet" : "", p.added_by ? `added by ${p.added_by}` : ""].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
                 </div>
                 {data.can_change && !p.you ? (
                   <div className="flex flex-wrap items-center gap-1.5">

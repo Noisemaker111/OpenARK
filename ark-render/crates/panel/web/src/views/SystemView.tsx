@@ -795,81 +795,85 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
         </div>
       </Card>
 
-      <Card className="overflow-hidden">
-        <form onSubmit={saveBasics}>
+      <fieldset disabled={!status.me.manage} className="min-w-0">
+        <Card className="overflow-hidden">
+          <form onSubmit={saveBasics}>
+            <CardHeader
+              title="Server"
+              description="Maps pick these up when they restart."
+              actions={
+                <Button type="submit" variant="primary" size="sm">
+                  Save
+                </Button>
+              }
+            />
+            <div className="grid grid-cols-1 gap-4 px-4 py-4 sm:grid-cols-2">
+              <Field label="Cluster name">
+                <Input value={sessionName} onChange={(e) => setSessionName(e.target.value)} />
+              </Field>
+              {status.me.owner && (
+                <Field label="Join password">
+                  <Input value={serverPw} onChange={(e) => setServerPw(e.target.value)} className="font-mono" />
+                </Field>
+              )}
+              <Field label="Max players per map">
+                <Input type="number" inputMode="numeric" value={maxPlayers} onChange={(e) => setMaxPlayers(e.target.value)} className="font-mono" />
+              </Field>
+              <Field label="Tick rate (Hz; stock is 30)">
+                <Input type="number" inputMode="numeric" value={tickRate} onChange={(e) => setTickRate(e.target.value)} className="font-mono" />
+              </Field>
+            </div>
+            <div className="space-y-3 border-t border-line px-4 py-3">
+              <SwitchRow label="Save CPU on empty maps" note="Drops to 3 Hz while nobody is on." checked={lowTick} onChange={setLowTick} />
+            </div>
+          </form>
+        </Card>
+      </fieldset>
+
+      <fieldset disabled={!status.me.manage} className="min-w-0">
+        <Card className="overflow-hidden">
           <CardHeader
-            title="Server"
-            description="Maps pick these up when they restart."
+            title="Maps in the cluster"
+            description={`${cfg.official_maps.filter((m) => m.on).length} of ${cfg.official_maps.length} official maps`}
             actions={
-              <Button type="submit" variant="primary" size="sm">
-                Save
+              <Button
+                size="sm"
+                variant={confirmUpdate ? "warn-solid" : "secondary"}
+                disabled={busyAll}
+                onClick={() => {
+                  if (!confirmUpdate) return setConfirmUpdate(true);
+                  setConfirmUpdate(false);
+                  void track(
+                    "Starting server update…",
+                    async () => {
+                      await post("/api/cluster/update");
+                      await onRefresh();
+                    },
+                    { title: "Server update started", description: "Running maps stop, update and start again." },
+                  );
+                }}
+              >
+                <DownloadCloud className="h-3.5 w-3.5" />
+                {confirmUpdate ? "Stops running maps. Update?" : "Update ARK server"}
               </Button>
             }
           />
-          <div className="grid grid-cols-1 gap-4 px-4 py-4 sm:grid-cols-2">
-            <Field label="Cluster name">
-              <Input value={sessionName} onChange={(e) => setSessionName(e.target.value)} />
-            </Field>
-            {status.me.owner && (
-              <Field label="Join password">
-                <Input value={serverPw} onChange={(e) => setServerPw(e.target.value)} className="font-mono" />
-              </Field>
-            )}
-            <Field label="Max players per map">
-              <Input type="number" inputMode="numeric" value={maxPlayers} onChange={(e) => setMaxPlayers(e.target.value)} className="font-mono" />
-            </Field>
-            <Field label="Tick rate (Hz; stock is 30)">
-              <Input type="number" inputMode="numeric" value={tickRate} onChange={(e) => setTickRate(e.target.value)} className="font-mono" />
-            </Field>
-          </div>
-          <div className="space-y-3 border-t border-line px-4 py-3">
-            <SwitchRow label="Save CPU on empty maps" note="Drops to 3 Hz while nobody is on." checked={lowTick} onChange={setLowTick} />
-          </div>
-        </form>
-      </Card>
-
-      <Card className="overflow-hidden">
-        <CardHeader
-          title="Maps in the cluster"
-          description={`${cfg.official_maps.filter((m) => m.on).length} of ${cfg.official_maps.length} official maps`}
-          actions={
-            <Button
-              size="sm"
-              variant={confirmUpdate ? "warn-solid" : "secondary"}
-              disabled={busyAll}
-              onClick={() => {
-                if (!confirmUpdate) return setConfirmUpdate(true);
-                setConfirmUpdate(false);
-                void track(
-                  "Starting server update…",
-                  async () => {
-                    await post("/api/cluster/update");
-                    await onRefresh();
-                  },
-                  { title: "Server update started", description: "Running maps stop, update and start again." },
-                );
-              }}
-            >
-              <DownloadCloud className="h-3.5 w-3.5" />
-              {confirmUpdate ? "Stops running maps. Update?" : "Update ARK server"}
-            </Button>
-          }
-        />
-        <div className="divide-y divide-line">
-          {cfg.official_maps.map((m) => (
-            <div key={m.map} className="flex items-center justify-between gap-3 px-4 py-2.5">
-              <div className="flex min-w-0 items-center gap-3">
-                <MapThumb map={m.map} title={m.title} dim={!m.on} />
-                <div className="min-w-0">
-                  <div className={`truncate text-sm ${m.on ? "text-fg" : "text-muted"}`}>{m.title}</div>
-                  <div className="text-xs text-subtle">{m.on ? "In the cluster" : "Not in the cluster"}</div>
+          <div className="divide-y divide-line">
+            {cfg.official_maps.map((m) => (
+              <div key={m.map} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <div className="flex min-w-0 items-center gap-3">
+                  <MapThumb map={m.map} title={m.title} dim={!m.on} />
+                  <div className="min-w-0">
+                    <div className={`truncate text-sm ${m.on ? "text-fg" : "text-muted"}`}>{m.title}</div>
+                    <div className="text-xs text-subtle">{m.on ? "In the cluster" : "Not in the cluster"}</div>
+                  </div>
                 </div>
+                <Switch checked={m.on} label={m.title} onChange={(v) => void toggleMap(m.map, m.title, v)} />
               </div>
-              <Switch checked={m.on} label={m.title} onChange={(v) => void toggleMap(m.map, m.title, v)} />
-            </div>
-          ))}
-        </div>
-      </Card>
+            ))}
+          </div>
+        </Card>
+      </fieldset>
 
       <Card className="overflow-hidden">
         <CardHeader title="Activity" description="Everything people did in the panel, newest first." />
