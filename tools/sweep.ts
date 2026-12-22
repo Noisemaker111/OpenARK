@@ -352,21 +352,25 @@ async function resolvePrebuiltClientDll(
 
 async function resolvePrebuiltServerLibsOnVps(
   sha: string,
+  opts: { explicitDir?: string; fromLive?: boolean } = {},
 ): Promise<{ dir: string; arkfixSha: string; livemodsSha: string; source: string } | null> {
   let key = "";
   try {
     key = shipKey("linux-server", sha, ROOT);
   } catch {}
   const artDir = key ? vpsArtifactDir("linux-server", key) : "";
+  // Never silently pull stale binaries from /srv/ark/gate/staging/: only exact content-addressed
+  // ship-artifacts for this git tree, an explicit --libs dir, or --from-live (live cluster sync).
+  const candidates = [
+    opts.explicitDir ? { dir: opts.explicitDir, source: `explicit:${opts.explicitDir}` } : null,
+    artDir ? { dir: artDir, source: `vps-artifacts/${key}` } : null,
+    opts.fromLive ? { dir: "/srv/ark/maps/TheIsland", source: "live/TheIsland" } : null,
+  ].filter(Boolean);
   const probe = `node -e '
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const h = p => crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
-const candidates = [
-  ${artDir ? JSON.stringify({ dir: artDir, source: `vps-artifacts/${key}` }) : "null"},
-  { dir: "/srv/ark/gate/staging", source: "/srv/ark/gate/staging" },
-  { dir: "/srv/ark/maps/TheIsland", source: "live/TheIsland" },
-].filter(Boolean);
+const candidates = ${JSON.stringify(candidates)};
 for (const c of candidates) {
   const af = c.dir + "/libarkfix.so";
   const lm = c.dir + "/liblivemods.so";
@@ -395,13 +399,21 @@ async function createInstantSaveSnapshot(sweepId: string): Promise<{ ms: number;
   const t0 = performance.now();
   const cmd = `set -euo pipefail
 SNAP=/srv/ark/backups/snap-${sweepId}
+SAVED=/srv/ark/server/ShooterGame/Saved
 mkdir -p "$SNAP"
 n=0
 for m in /srv/ark/maps/*/; do
   name=$(basename "$m")
-  ark="$m/save/$name.ark"
-  if [ -f "$ark" ]; then
-    cp -al "$ark" "$SNAP/$name.ark" 2>/dev/null || cp "$ark" "$SNAP/$name.ark"
+  a="$SAVED/SavedArks/$name.ark"
+  b="$SAVED/$name/$name.ark"
+  src=""
+  if [ -f "$a" ] && [ -f "$b" ]; then
+    if [ "$a" -nt "$b" ]; then src="$a"; else src="$b"; fi
+  elif [ -f "$a" ]; then src="$a"
+  elif [ -f "$b" ]; then src="$b"
+  fi
+  if [ -n "$src" ]; then
+    cp -al "$src" "$SNAP/$name.ark" 2>/dev/null || cp "$src" "$SNAP/$name.ark"
     n=$((n+1))
   fi
 done
@@ -592,7 +604,7 @@ function observeCanary(map, pid, watchMs) {
   });
 }
 
-async function swapOne(map) {
+async function swapOne(map, touched) {
   const dir = "/srv/ark/maps/" + map;
   const pid = Number(fs.readFileSync(dir + "/child.pid", "utf8").trim());
   if (!pid || !fs.existsSync("/proc/" + pid)) throw new Error(map + ": process not running");
@@ -608,6 +620,8 @@ async function swapOne(map) {
   if (!needAf && !needLm) return { map, skipped: true, ms: 0 };
 
   const t0 = Date.now();
+  // Record map in touched BEFORE mutating disk so any timeout/failure always rolls it back!
+  if (!touched.includes(map)) touched.push(map);
   if (needLm) atomicCopy(srcLm, dir + "/liblivemods.so");
   if (needAf) atomicCopy(srcAf, dir + "/libarkfix.so");
   await waitReceipts(dir, pid, needAf, needLm, 18000);
@@ -646,16 +660,14 @@ function rollbackMaps(maps) {
   const touched = [];
   const tCanary0 = Date.now();
   try {
-    const cRes = await swapOne(cfg.canary);
-    touched.push(cfg.canary);
+    const cRes = await swapOne(cfg.canary, touched);
     const cPid = Number(fs.readFileSync("/srv/ark/maps/" + cfg.canary + "/child.pid", "utf8").trim());
     const watchMs = cRes.skipped ? 250 : Math.max(1000, cfg.canaryWatchS * 1000);
     await observeCanary(cfg.canary, cPid, watchMs);
     const canaryMs = Date.now() - tCanary0;
 
     const tWave0 = Date.now();
-    const waveResults = await Promise.all(cfg.others.map(m => swapOne(m)));
-    for (const w of waveResults) touched.push(w.map);
+    await Promise.all(cfg.others.map(m => swapOne(m, touched)));
     const waveMs = Date.now() - tWave0;
 
     const tBin0 = Date.now();
@@ -936,6 +948,8 @@ console.log(JSON.stringify({ ok: true, rolled }));
   const syncFeed = args.includes("--sync-feed");
   const allowRollback = args.includes("--allow-rollback");
   const canaryMap = getArg("--canary");
+  const explicitLibsDir = getArg("--libs");
+  const fromLive = args.includes("--from-live");
   const canaryWatchS = Number(getArg("--canary-s") ?? 4);
   const targetsArg = getArg("--targets") ?? "auto";
 
@@ -1037,7 +1051,9 @@ console.log(JSON.stringify({ ok: true, rolled }));
     });
 
     const artT0 = performance.now();
-    const serverLibs = targets.includes("server") ? await resolvePrebuiltServerLibsOnVps(gitSha) : null;
+    const serverLibs = targets.includes("server")
+      ? await resolvePrebuiltServerLibsOnVps(gitSha, { explicitDir: explicitLibsDir, fromLive })
+      : null;
     const clientDll = targets.includes("client") ? await resolvePrebuiltClientDll(gitSha) : null;
     if (targets.includes("server") && !serverLibs) {
       throw new Error("no pre-built libarkfix.so + liblivemods.so found on VPS (build/test before starting sweep)");

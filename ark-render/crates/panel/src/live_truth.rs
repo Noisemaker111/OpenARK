@@ -16,8 +16,9 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
-use std::time::{Duration, Instant};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 const DEFAULT_WANTED_JSON: &str = include_str!("../../../../cluster/wanted.json");
 const DRIFT_POLL_EVERY: Duration = Duration::from_secs(5);
@@ -158,7 +159,27 @@ fn short_sha(s: Option<&str>) -> String {
 }
 
 fn sha_opt(path: &Path) -> Option<String> {
-    sha256_file(path).ok()
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (u64, u128, String)>>> = OnceLock::new();
+    let meta = std::fs::metadata(path).ok()?;
+    let len = meta.len();
+    let mtime_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some((c_len, c_mt, hash)) = guard.get(path)
+        && *c_len == len
+        && *c_mt == mtime_ns
+    {
+        return Some(hash.clone());
+    }
+    let hash = sha256_file(path).ok()?;
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(path.to_path_buf(), (len, mtime_ns, hash.clone()));
+    }
+    Some(hash)
 }
 
 fn read_cmdline_mods(pid: u32) -> Option<Vec<String>> {
