@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseFrames, saved, SCENES, SWITCH_SCENES, SWITCHES } from "./perf-loop.ts";
+import { freezeBeat, parseFrames, saved, SCENES, SWITCH_SCENES, SWITCHES } from "./perf-loop.ts";
 
 const at = (fps: number, gpu: number) => ({ fps, gpu, gt: 5, rt: 5 });
 
@@ -22,4 +22,11 @@ test("a saving is measured against both neighbours, so slow drift does not count
 test("switches run only on scenes that may be tuned on, and each one really changes something", () => {
   for (const n of SWITCH_SCENES) expect(SCENES.find((s) => s.name === n && !s.aside), n).toBeDefined();
   for (const w of SWITCHES) expect(w.on, w.name).not.toBe(w.off);
+});
+
+test("freezes on a fixed frame count are called out, scattered ones are not", () => {
+  const sweep = [1000, 1060, 1120, 1240, 1300, 1377, 1437, 1497, 1677, 1737];
+  expect(freezeBeat(sweep)?.every).toBe(60);
+  expect(freezeBeat([10, 77, 130, 291, 340, 463, 502, 611, 780, 853])).toBeNull();
+  expect(freezeBeat([60, 120, 180])).toBeNull();
 });

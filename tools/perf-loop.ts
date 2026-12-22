@@ -6,6 +6,8 @@
 //                                                                        where every thread's time went, per frame
 //   bun tools/perf-loop.ts gpu <session> [--scenes a,b] [--try <changes>]   recorded frames replayed: cost by pass and
 //                                                                        shader, or what each change saves
+//   bun tools/perf-loop.ts play [minutes]                                 how the player's own last hour ran: FPS and
+//                                                                        freezes per five minutes, from their log
 //   bun tools/perf-loop.ts switches <session>                             what each setting flipped during `record` saved
 //   bun tools/perf-loop.ts scenes                                        the scenes, and which are set aside
 //
@@ -386,6 +388,58 @@ async function record(argv: string[]): Promise<void> {
   say(`done: ${out}`);
 }
 
+export interface PlayEvent {
+  kind: string;
+  t_ms: number;
+  ts: number;
+  frames: number;
+  frame_ms: number;
+  gt_ms: number;
+  rt_ms: number;
+  gpu_ms: number;
+}
+/**
+ * The whole number of frames most freezes are apart, when at least half of them share one: a freeze on a fixed frame
+ * count is some code's own timer (Dec 21: 275 of 289 fell on multiples of 60, a sweep in our own client), never the scene.
+ */
+export function freezeBeat(frames: number[]): { every: number; share: number } | null {
+  const gaps = frames.slice(1).map((f, i) => f - frames[i]!).filter((g) => g > 1);
+  if (gaps.length < 8) return null;
+  let best = { every: 0, share: 0 };
+  // The longest beat wins a tie: every multiple of 60 is also one of 30.
+  for (let every = 600; every >= 10; every--) {
+    const share = gaps.filter((g) => g % every === 0).length / gaps.length;
+    if (share > best.share) best = { every, share };
+  }
+  return best.share >= 0.5 ? best : null;
+}
+
+/** How the player's own last minutes ran, from their client's log (only read): FPS and freezes per five minutes. */
+function play(argv: string[]): void {
+  const minutes = Number(argv[0] ?? 60);
+  const file = join(jonTiny(), "ShooterGame", "Binaries", "Win64", "ark-render-diag.jsonl");
+  const all = readFileSync(file, "utf8").split("\n").flatMap((l) => {
+    if (!l.includes('"kind":"heartbeat"') && !l.includes('"kind":"hitch"')) return [];
+    try {
+      const e = JSON.parse(l) as PlayEvent & { mode?: string; loading?: boolean };
+      return e.mode === "joined" && !e.loading && e.ts ? [e] : [];
+    } catch {
+      return [];
+    }
+  });
+  const last = all.at(-1)?.ts ?? 0, events = all.filter((e) => e.ts > last - minutes * 60);
+  const mid = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1] ?? Number.NaN;
+  console.log("from   fps    game ms  draw ms  gpu ms  freezes over 100 ms (longest)");
+  for (const slot of new Set(events.map((e) => Math.floor(e.ts / 300)))) {
+    const here = events.filter((e) => Math.floor(e.ts / 300) === slot);
+    const beats = here.filter((e) => e.kind === "heartbeat"), freezes = here.filter((e) => e.kind === "hitch");
+    const fps = beats.slice(1).map((b, i) => ((b.frames - beats[i]!.frames) * 1000) / (b.t_ms - beats[i]!.t_ms)).filter((f) => f > 0);
+    const ms = (k: "gt_ms" | "rt_ms" | "gpu_ms") => mid(beats.map((b) => b[k])).toFixed(1).padStart(8);
+    const beat = freezeBeat(freezes.map((f) => f.frames));
+    console.log(`${new Date(slot * 300_000).toTimeString().slice(0, 5)}  ${mid(fps).toFixed(1).padStart(5)} ${ms("gt_ms")} ${ms("rt_ms")} ${ms("gpu_ms")}  ${freezes.length}${freezes.length ? ` (${Math.max(...freezes.map((f) => f.frame_ms))} ms)` : ""}${beat ? `  <- ${Math.round(beat.share * 100)}% are a multiple of ${beat.every} frames apart: some code's own timer` : ""}`);
+  }
+}
+
 /** What every switch saved, per scene, biggest first. */
 function switches(argv: string[]): void {
   const rows = readFileSync(join(HOME, "sessions", argv[0] ?? "", "switches.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as SwitchRow);
@@ -497,10 +551,11 @@ if (import.meta.main) {
   else if (verb === "shader-names") shaderNames();
   else if (verb === "gpu" && rest[0]) gpu(rest);
   else if (verb === "cpu" && rest[0]) cpu(rest);
+  else if (verb === "play") play(rest);
   else if (verb === "switches" && rest[0]) switches(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b] [--into <name>] | gpu <session> [--scenes a,b] [--try <changes>]... [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | shader-names | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b] [--into <name>] | gpu <session> [--scenes a,b] [--try <changes>]... [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | shader-names | scenes");
     process.exit(2);
   }
 }
