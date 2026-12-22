@@ -11,7 +11,7 @@ use crate::hud::canvas::{CanvasCtx, Color, FontKind, palette, parse_hex_color};
 use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::map::settings::{self, PingSettings};
 use crate::ue::{
-    FString, TArray, actor_location, ark_has_focus, pawn_of, player_location, read,
+    FString, TArray, actor_location, ark_has_focus, is_key_down, pawn_of, player_location, read,
     read_fstring, sym,
 };
 use ark_ui::tame_card::{self, Card, CaptureFacts, HotbarWeapon, Row, TranqWeapon};
@@ -898,8 +898,8 @@ pub fn resolve_ping_position(
 }
 
 pub use ark_ui::wheel::gate::{
-    ActionBinding, PingGateState, is_ammo_wheel_blocked, is_ping_blocked, key_claimed_by_game_binding,
-    resolve_reload_vk,
+    ActionBinding, MiddleAction, PingGateState, is_ammo_wheel_blocked, is_ping_blocked,
+    key_claimed_by_game_binding, resolve_middle_action, resolve_reload_vk,
 };
 
 /// Result of projecting a 3D world point through `FSceneView::ViewProjectionMatrix`.
@@ -1044,34 +1044,14 @@ struct State {
     /// Weak pointers (`[ObjectIndex, ObjectSerialNumber]`) to `USkeletalMeshComponent`s we enabled
     /// CustomDepth on, so we cleanly restore `SetRenderCustomDepth(false)` on expiry/replace/hot-swap.
     outlined_meshes: Vec<[i32; 2]>,
+    key_down: bool,
     queued_map_pings: Vec<[f32; 3]>,
-}
-
-/// What the command wheel asked for this tick.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum KeyAction {
-    /// The wheel's Waypoint slice: drop a shared waypoint where the player was looking on press.
-    Waypoint,
-    /// The wheel's Ping slice: drop a 3D ping where the player was looking on press.
-    Ping,
-}
-
-/// Plain middle click NEVER triggers our waypoint or ping; both live inside the hold wheel.
-fn key_action(waypoint_order: bool, ping_order: bool, enabled: bool) -> Option<KeyAction> {
-    if !enabled {
-        None
-    } else if ping_order {
-        Some(KeyAction::Ping)
-    } else if waypoint_order {
-        Some(KeyAction::Waypoint)
-    } else {
-        None
-    }
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     pings: Vec::new(),
     outlined_meshes: Vec::new(),
+    key_down: false,
     queued_map_pings: Vec::new(),
 });
 static BENCH_TRIGGER: AtomicBool = AtomicBool::new(false);
@@ -2587,15 +2567,32 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         send(&encode_send_cmd(pos, &cfg.color_hex, cfg.duration_s));
     }
 
-    // Plain middle click NEVER triggers anything of ours; it goes straight to ARK and mods.
-    // Both Waypoint and Ping fire strictly from the hold command wheel (using the aim captured
-    // when the player pressed middle mouse before flicking).
+    // Quick middle click ALWAYS pings what you're looking at (dino with knockout panel or ground;
+    // never drops a waypoint) whether the hold wheel opt is on or off. Hold middle mouse opens the
+    // command wheel with Waypoint and Ping side by side.
+    let wheel_owns = crate::wheel::owns_ping_key();
+    let modifiers_held = is_key_down(0x10) || is_key_down(0x11) || is_key_down(0x12);
+    let down = !wheel_owns && cfg.enabled && cfg.key_vk > 0 && !modifiers_held && is_key_down(cfg.key_vk);
+    let direct_click = {
+        let mut st = STATE.lock().unwrap();
+        let was = std::mem::replace(&mut st.key_down, down);
+        down && !was
+    };
+    let wheel_quick_ping = crate::wheel::take_quick_ping();
     let wheel_waypoint = crate::wheel::take_waypoint_order();
     let wheel_ping = crate::wheel::take_ping_order();
-    let (action, captured) = match (key_action(wheel_waypoint.is_some(), wheel_ping.is_some(), cfg.enabled), wheel_ping, wheel_waypoint) {
-        (Some(KeyAction::Ping), Some(cap), _) => (Some(KeyAction::Ping), cap),
-        (Some(KeyAction::Waypoint), _, Some(cap)) => (Some(KeyAction::Waypoint), cap),
-        _ => (None, None),
+    let action = resolve_middle_action(
+        cfg.enabled,
+        wheel_owns,
+        direct_click,
+        wheel_quick_ping.is_some(),
+        wheel_ping.is_some(),
+        wheel_waypoint.is_some(),
+    );
+    let captured = match action {
+        Some(MiddleAction::Ping) => wheel_ping.or(wheel_quick_ping).flatten(),
+        Some(MiddleAction::Waypoint) => wheel_waypoint.flatten(),
+        None => None,
     };
 
     if let Ok(mut sent) = BENCH_SENT_AT.try_lock() {
@@ -2640,7 +2637,7 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         let (h, c) = unsafe { trace_crosshair(f, pc) };
         (h, c, player_location(pc))
     };
-    if action == Some(KeyAction::Waypoint) && !bench_req {
+    if action == Some(MiddleAction::Waypoint) && !bench_req {
         let wp_pos_and_name = if let Some(c) = &creature {
             Some((c.center, format!("{} Lv{}", c.display, c.level)))
         } else {
@@ -2726,6 +2723,7 @@ pub fn forget() {
     let outlined = if let Ok(mut st) = STATE.lock() {
         st.pings.clear();
         st.queued_map_pings.clear();
+        st.key_down = false;
         std::mem::take(&mut st.outlined_meshes)
     } else {
         Vec::new()

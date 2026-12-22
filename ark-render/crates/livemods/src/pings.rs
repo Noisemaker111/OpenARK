@@ -728,4 +728,48 @@ mod tests {
             "pinged 2|10|20|30|Jon|ff7a26|20|76561198000000001|creature|dino=777:888|Lv 120 Alpha Rex|alpha|-|0|0"
         );
     }
+
+    #[test]
+    fn quick_click_dino_and_ground_pings_broadcast_full_taming_metadata_to_tribe() {
+        let mut b = Board::default();
+        // Quick-click wild dino ping from Jon -> full wire broadcast delivered to every connected tribe member.
+        let dino_cmd = "arkmods ping 8000 200 100 e84d4d 25 dino=10:20:hostile:145:Rex:F:14560:1";
+        let cp = parse_client_full(dino_cmd).expect("parse quick-click dino ping");
+        let (id1, replaced1) = b.add_with_creature(
+            cp.pos,
+            "Jon",
+            76561198000000001,
+            cp.color,
+            cp.style,
+            cp.dur_s,
+            cp.creature,
+            0,
+            1_000,
+        );
+        assert!(replaced1.is_empty());
+        assert_eq!(
+            encode(b.pings.iter().find(|p| p.id == id1).unwrap()),
+            "pinged 1|8000|200|100|Jon|e84d4d|25|76561198000000001|creature|dino=10:20|Lv 145 Rex|hostile|F|14560|1"
+        );
+
+        // Follow-up quick-click ground ping from Jon replaces only Jon's prior ping and broadcasts plain ground ping.
+        let ground_cmd = "arkmods ping 1200 -3400 50 ffb020 20";
+        let gp = parse_client_full(ground_cmd).expect("parse quick-click ground ping");
+        let (id2, replaced2) = b.add_with_creature(
+            gp.pos,
+            "Jon",
+            76561198000000001,
+            gp.color,
+            gp.style,
+            gp.dur_s,
+            gp.creature,
+            0,
+            2_000,
+        );
+        assert_eq!(replaced2, vec![id1]);
+        assert_eq!(
+            encode(b.pings.iter().find(|p| p.id == id2).unwrap()),
+            "pinged 2|1200|-3400|50|Jon|ffb020|20|76561198000000001|default"
+        );
+    }
 }

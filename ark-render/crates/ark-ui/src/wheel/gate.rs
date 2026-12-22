@@ -256,6 +256,49 @@ pub fn key_claimed_by_game_binding(
     None
 }
 
+/// What a middle-mouse interaction resolves to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MiddleAction {
+    /// Quick middle click (or hold wheel Ping slice): ping what you're looking at (dino with
+    /// knockout panel or plain ground). Never creates a waypoint.
+    Ping,
+    /// Hold wheel Waypoint slice: open the shared waypoint naming box at the captured crosshair spot.
+    Waypoint,
+}
+
+/// Resolves what the ping key asks for on this tick, whether the `wheel` opt is on or off.
+///
+/// - `wheel_on == true`: quick middle click (`wheel_quick_ping`) and the hold wheel's `Ping` slice
+///   both emit `MiddleAction::Ping` (never `Waypoint`); the hold wheel's `Waypoint` slice emits
+///   `MiddleAction::Waypoint`.
+/// - `wheel_on == false`: a direct middle-click press (`direct_click`) emits `MiddleAction::Ping`
+///   (never `Waypoint`); waypoints remain reachable via the full map (`M` -> right-click).
+pub fn resolve_middle_action(
+    enabled: bool,
+    wheel_on: bool,
+    direct_click: bool,
+    wheel_quick_ping: bool,
+    wheel_ping_slice: bool,
+    wheel_waypoint_slice: bool,
+) -> Option<MiddleAction> {
+    if !enabled {
+        return None;
+    }
+    if wheel_on {
+        if wheel_ping_slice || wheel_quick_ping {
+            Some(MiddleAction::Ping)
+        } else if wheel_waypoint_slice {
+            Some(MiddleAction::Waypoint)
+        } else {
+            None
+        }
+    } else if direct_click {
+        Some(MiddleAction::Ping)
+    } else {
+        None
+    }
+}
+
 /// Resolves which keyboard VK should open the hold-for-ammo wheel from `ActionMappings`.
 /// Follows custom `Reload` bindings and steps off `R` if the player rebound `Reload` elsewhere.
 pub fn resolve_reload_vk(bindings: &[ActionBinding]) -> usize {

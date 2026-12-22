@@ -593,11 +593,100 @@
     }
 
     #[test]
-    fn waypoint_and_ping_fire_only_from_hold_wheel_slices() {
-        assert_eq!(key_action(true, false, true), Some(KeyAction::Waypoint), "hold wheel Waypoint slice");
-        assert_eq!(key_action(false, true, true), Some(KeyAction::Ping), "hold wheel Ping slice");
-        assert_eq!(key_action(false, false, true), None, "plain middle click triggers nothing");
-        assert_eq!(key_action(true, true, false), None, "pings off: wheel slices do nothing");
+    fn quick_middle_click_pings_with_wheel_on_or_off_and_hold_wheel_offers_waypoint_and_ping() {
+        // Wheel ON: quick middle click pings (never Waypoint); hold wheel offers both Waypoint and Ping.
+        assert_eq!(resolve_middle_action(true, true, false, true, false, false), Some(MiddleAction::Ping));
+        assert_eq!(resolve_middle_action(true, true, false, false, true, false), Some(MiddleAction::Ping));
+        assert_eq!(resolve_middle_action(true, true, false, false, false, true), Some(MiddleAction::Waypoint));
+        assert_eq!(resolve_middle_action(true, true, false, false, false, false), None);
+
+        // Wheel OFF: direct middle click still pings (never Waypoint).
+        assert_eq!(resolve_middle_action(true, false, true, false, false, false), Some(MiddleAction::Ping));
+        assert_eq!(resolve_middle_action(true, false, false, false, false, false), None);
+
+        // Pings disabled in settings: nothing fires in either mode.
+        assert_eq!(resolve_middle_action(false, true, false, true, true, true), None);
+        assert_eq!(resolve_middle_action(false, false, true, false, false, false), None);
+    }
+
+    #[test]
+    fn quick_middle_click_dino_ping_shows_knockout_panel_and_reaches_tribe_members() {
+        use crate::hud::ark_ui::ArkUiTex;
+        use crate::hud::draw_cmd::{DrawCmd, DrawList};
+
+        // 1. Quick click resolves to Ping (both wheel ON and wheel OFF), never Waypoint.
+        for wheel_on in [true, false] {
+            assert_eq!(
+                resolve_middle_action(true, wheel_on, !wheel_on, wheel_on, false, false),
+                Some(MiddleAction::Ping)
+            );
+        }
+
+        // 2. Sender encodes creature ping with full knockout metadata (wild Lv 145 female Rex).
+        let send_cmd = encode_creature_send_cmd_with_taming(
+            [8000.0, 200.0, 100.0],
+            CreatureKind::Hostile.accent_hex(),
+            25,
+            10,
+            20,
+            CreatureKind::Hostile,
+            145,
+            "Rex",
+            DinoSex::Female,
+            14_560.0,
+            true,
+        );
+        assert_eq!(send_cmd, "ping 8000 200 100 e84d4d 25 dino=10:20:hostile:145:Rex:F:14560:1");
+
+        // 3. Server relays `pinged ...` to every tribe member; receiver decodes full creature metadata.
+        let tribe_wire = "901|8000|200|100|Jon|e84d4d|25|76561198000000001|creature|dino=10:20|Lv 145 Rex|hostile|F|14560|1";
+        let decoded = decode_full(tribe_wire).expect("tribe member decodes creature ping");
+        let tag = decoded.creature.clone().expect("creature tag preserved for tribe");
+        assert_eq!(tag.label, "Lv 145 Rex");
+        assert_eq!(tag.sex, DinoSex::Female);
+        assert_eq!(tag.max_torpor, 14_560.0);
+        assert!(tag.tameable);
+
+        // 4. Receiver renders the ping: brackets + knockout panel (bow 162, crossbow 93, longneck 66 at 0 torpor).
+        let vp = [
+            [0.0, 0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 16.0 / 9.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let rp = RenderPing {
+            active: ActivePing { ping: decoded.ping, age_s: 0.5 },
+            creature: Some(tag),
+            bounds: CreatureBounds { radius_uu: 180.0, half_height_uu: 220.0 },
+        };
+        let mut list = DrawList::new(1920.0, 1080.0);
+        let drawn = draw_render_pings_to_list(
+            &mut list,
+            &[rp],
+            &vp,
+            Some([0.0, 0.0, 0.0]),
+            &crate::map::settings::PingSettings::default(),
+            &[],
+        );
+        assert_eq!(drawn.len(), 1);
+        for text in ["Rex  Lv 145", "F", "HOSTILE", "162", "93", "66"] {
+            assert!(
+                list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text: t, .. } if t == text)),
+                "tribe member knockout panel must display '{text}'"
+            );
+        }
+        for icon in [ArkUiTex::ItemBow, ArkUiTex::ItemCrossbow, ArkUiTex::ItemLongneck] {
+            assert!(
+                list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { tex, .. } if tex.ark_tex() == Some(icon))),
+                "tribe member knockout panel must draw {icon:?}"
+            );
+        }
+
+        // 5. Plain ground quick-click ping encodes & decodes cleanly without creature metadata.
+        let ground_cmd = encode_send_cmd([1200.0, -3400.0, 50.0], "FFB020", 20);
+        assert_eq!(ground_cmd, "ping 1200 -3400 50 ffb020 20");
+        let ground = decode_full("902|1200|-3400|50|Jon|ffb020|20|76561198000000001|default").unwrap();
+        assert!(ground.creature.is_none());
     }
 
     #[test]
