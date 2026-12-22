@@ -2,6 +2,8 @@
 // `openark perf-loop`: see and test client performance work without launching ARK.
 //
 //   bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b]   one hidden rig session per kind (see below)
+//   bun tools/perf-loop.ts cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>]
+//                                                                        where every thread's time went, per frame
 //   bun tools/perf-loop.ts scenes                                        the scenes, and which are set aside
 //
 // `record` is the only step that needs the real game, and only once per game build. It runs a copy of the cluster's
@@ -10,9 +12,10 @@
 //   frames  with the recorder: one whole D3D11 frame per scene, for `frame-replay`
 // Everything it writes holds game content and stays in ~/.openark/perf-loop, never in the repo.
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { cpus, homedir } from "node:os";
 import { join } from "node:path";
 import { acquire, down, jonPids, jonTiny, openark, rigLog, root, say, setIni, sh, slotExe, up, type RigLease } from "./accept/rig.ts";
+import { parseSymLines } from "./load-profile.ts";
 
 export const HOME = join(homedir(), ".openark", "perf-loop");
 const BIN = join(root, "tools", "frame-replay", "bin");
@@ -265,12 +268,68 @@ async function record(argv: string[]): Promise<void> {
   say(`done: ${out}`);
 }
 
+interface Stack { thread: string; ms: number; frames: string[] }
+
+/** `cpu-record stacks` output with the game's functions named; other programs' frames stay `<module>`. */
+function readStacks(file: string): { secs: number; stacks: Stack[] } {
+  const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+  const secs = Number(/^# ([\d.]+) s/.exec(lines[0]!)![1]);
+  const mhz = cpus()[0]!.speed;
+  const rows = lines.slice(1).map((l) => l.split(" "));
+  const rvas = [...new Set(rows.flatMap((r) => r[3]!.match(/ShooterGame\.exe\+[0-9a-f]+/g) ?? []))].map((f) => `0x${f.split("+")[1]}`);
+  const names = new Map<string, string>();
+  for (let i = 0; i < rvas.length; i += 600) {
+    for (const [rva, name] of parseSymLines(sh(["bun", "tools/openark.ts", "pdb", "client", "sym", ...rvas.slice(i, i + 600)]))) names.set(rva, name.replace(/\+0x[0-9a-f]+$/, ""));
+  }
+  const nameOf = (f: string) => {
+    const [mod, rva] = f.split("+") as [string, string | undefined];
+    return mod === "ShooterGame.exe" ? (names.get(`0x${rva}`) ?? f) : `<${mod}>`;
+  };
+  // Neighbouring frames of one other program are one step: only the game's own functions matter here.
+  const stacks = rows.map(([thread, , cycles, path]) => ({ thread: thread!, ms: Number(cycles) / mhz / 1000, frames: path!.split(";").map(nameOf).filter((f, i, a) => !(f.startsWith("<") && f === a[i - 1])) }));
+  return { secs, stacks };
+}
+
+function cpu(argv: string[]): void {
+  const opt = (f: string) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
+  const { secs, stacks } = readStacks(argv[0]!);
+  const frames = secs * Number(opt("--fps") ?? 1); // without --fps: milliseconds per second
+  const unit = opt("--fps") ? "ms/frame" : "ms/s";
+  const min = Number(opt("--min") ?? (opt("--fps") ? 0.1 : 5)), under = opt("--under");
+  const by = <K>(items: Iterable<[K, number]>) => {
+    const m = new Map<K, number>();
+    for (const [k, v] of items) m.set(k, (m.get(k) ?? 0) + v / frames);
+    return [...m].sort((a, b) => b[1] - a[1]);
+  };
+  const threads = by(stacks.map((s) => [s.thread, s.ms]));
+  console.log(`${threads.reduce((a, t) => a + t[1], 0).toFixed(2)} ${unit} over ${threads.length} threads`);
+  for (const [i, [thread, ms]] of threads.entries()) {
+    if (ms < min || (opt("--thread") && Number(opt("--thread")) !== i)) continue;
+    const mine = stacks.filter((s) => s.thread === thread && (!under || s.frames.some((f) => f.includes(under))));
+    console.log(`\n== thread ${i}: ${ms.toFixed(2)} ${unit}, mostly under ${by(mine.map((s) => [s.frames.find((f) => /::(Run|Tick|Main|DoWork|Exec)/i.test(f)) ?? s.frames.find((f) => !f.startsWith("<")) ?? s.frames[0]!, s.ms]))[0]?.[0]}`);
+    console.log("  own time (time in other programs is charged to the game function that called them):");
+    const own = (s: Stack) => { const last = s.frames.at(-1)!; return last.startsWith("<") ? `${s.frames.findLast((f) => !f.startsWith("<")) ?? "?"} -> ${last}` : last; };
+    for (const [f, v] of by(mine.map((s) => [own(s), s.ms])).filter((x) => x[1] >= min / 2).slice(0, 25)) console.log(`  ${v.toFixed(2).padStart(7)}  ${f}`);
+    console.log("  with everything they call:");
+    const print = (list: Stack[], depth: number, indent: string) => {
+      for (const [f, v] of by(list.filter((s) => s.frames[depth]).map((s) => [s.frames[depth]!, s.ms]))) {
+        if (v < min) continue;
+        console.log(`  ${v.toFixed(2).padStart(7)}  ${indent}${f}`);
+        print(list.filter((s) => s.frames[depth] === f), depth + 1, `${indent} `);
+      }
+    };
+    const root = under ? mine.map((s) => ({ ...s, frames: s.frames.slice(s.frames.findIndex((f) => f.includes(under))) })) : mine;
+    print(root, 0, "");
+  }
+}
+
 if (import.meta.main) {
   const [verb, ...rest] = process.argv.slice(2);
   if (verb === "record") await record(rest);
+  else if (verb === "cpu" && rest[0]) cpu(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b] [--into <name>] | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b] [--into <name>] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | scenes");
     process.exit(2);
   }
 }

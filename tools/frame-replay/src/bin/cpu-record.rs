@@ -119,7 +119,8 @@ fn walk(images: &[Image], ctx: &mut CONTEXT, stack: &[u8], len: usize, out: &mut
         let rva = (ctx.Rip - m.base) as u32;
         // After the first frame Rip is a return address: the call is just before it.
         let of = m.function(rva - !out.is_empty() as u32);
-        out.push((i as u16, rva));
+        // The function's own start, so every place inside it is one frame.
+        out.push((i as u16, of.map_or(rva, |f| f.BeginAddress)));
         macro_rules! onto_copy {
             ($($r:ident)*) => { $(if (from..from + len).contains(&ctx.$r) { ctx.$r = ctx.$r - from + to; })* };
         }
