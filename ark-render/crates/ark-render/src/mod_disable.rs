@@ -1,10 +1,13 @@
 //! Client-side `<1 ms` zero-restart Workshop mod teardown (`arkmods mod_disable <id> [<folder>]`):
-//! walks `GUObjectArray` on the game thread with a per-`UClass*` cache, collapses and detaches any
+//! asks the engine for its live widgets and buffs (its own per-class lists, never the whole object
+//! array: that is a ~100 ms freeze, and the sweep repeats all session), collapses and detaches any
 //! `UUserWidget` / `UPrimalUI` from `/Game/Mods/<mod_id>/` or `/Game/Mods/<mod_folder>/` via
 //! `UWidget::SetVisibility(Collapsed)` + virtual `RemoveFromViewport()` + `UWidget::RemoveFromParent()`
 //! (never manually freeing or marking pending kill — UE4 GC collects safely), deactivates any
 //! lingering client `APrimalBuff`, prunes client `FPackageName::ActiveMods` & `PrimalGameDataOverride`,
 //! and keeps the disabled mod list active for the session to suppress Blueprint timer re-spawns.
+
+use game_toolkit::ptr::{DefaultUserAddr, GamePtr};
 
 use crate::ue::{FString, TArray, gframe_counter, pe_image_size, read_fstring, sym};
 use core::ffi::c_void;
@@ -19,11 +22,12 @@ use std::time::Instant;
 // ---------------------------------------------------------------------------
 
 const SYM_GUOBJECT_ARRAY: &str = "?GUObjectArray@@3VFUObjectArray@@A";
+const SYM_GET_OBJECTS_OF_CLASS: &str =
+    "?GetObjectsOfClass@@YAXPEAVUClass@@AEAV?$TArray@PEAVUObject@@V?$TSizedDefaultAllocator@$0CA@@@@@_NW4EObjectFlags@@@Z";
 const SYM_FNAME_GETNAMES: &str =
     "?GetNames@FName@@CAAEAV?$TStaticIndirectArrayThreadSafeRead@UFNameEntry@@$0EAAAAA@$0EAAA@@@XZ";
 const SYM_NAME_TO_STRING: &str = "?ToString@FName@@QEBAXAEAVFString@@@Z";
 const SYM_FMEMORY_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
-const SYM_USTR_IS_CHILD_OF: &str = "?IsChildOf@UStruct@@QEBA_NPEBV1@@Z";
 const SYM_USER_WIDGET_STATIC_CLASS: &str = "?StaticClass@UUserWidget@@SAPEAVUClass@@XZ";
 const SYM_PRIMAL_BUFF_STATIC_CLASS: &str = "?StaticClass@APrimalBuff@@SAPEAVUClass@@XZ";
 const SYM_USER_WIDGET_VT: &str = "??_7UUserWidget@@6B@";
@@ -58,6 +62,7 @@ const INVALID_OBJ_FLAGS: u32 = 0x1c130;
 
 /// Verified Windows `UObjectBase` / `UStruct` / `APrimalBuff` / `UPrimalGameData` offsets.
 const OBJ_FLAGS_OFF: usize = 0x08;
+const OBJ_INDEX_OFF: usize = 0x0c;
 const OBJ_CLASS_OFF: usize = 0x10;
 const OBJ_NAME_OFF: usize = 0x18;
 const OBJ_OUTER_OFF: usize = 0x20;
@@ -102,7 +107,6 @@ struct NameEntryArray {
 type GetNamesFn = unsafe extern "system" fn() -> *const NameEntryArray;
 type NameToStringFn = unsafe extern "system" fn(*const u8, *mut FString);
 type FreeFn = unsafe extern "system" fn(*mut c_void);
-type IsChildOfFn = unsafe extern "system" fn(*const c_void, *const c_void) -> bool;
 type StaticClassFn = unsafe extern "system" fn() -> *const c_void;
 /// MSVC Win64 ABI passes non-trivial `TEnumAsByte<ESlateVisibility::Type>` by pointer in `rdx`
 /// (verified at `ShooterGame.exe!UWidget::SetVisibility+0x0a`: `movzx eax, byte ptr [rdx]`).
@@ -112,16 +116,17 @@ type IsVisibleFn = unsafe extern "system" fn(*mut c_void) -> bool;
 type SetActorTickFn = unsafe extern "system" fn(*mut c_void, bool);
 type AssignModsFn = unsafe extern "system" fn(*mut TArray, *const TArray) -> *mut TArray;
 type FreeModsFn = unsafe extern "system" fn(*mut TArray);
+type GetObjectsOfClassFn = unsafe extern "system" fn(*const c_void, *mut TArray, bool, u32);
 type ConvertIdsFn = unsafe extern "system" fn(*mut c_void, *const TArray, *mut TArray);
 
 struct Fns {
     exe_start: usize,
     exe_end: usize,
     guobject_array: usize,
+    get_objects_of_class: GetObjectsOfClassFn,
+    free: FreeFn,
     get_names: Option<GetNamesFn>,
     name_to_string: Option<NameToStringFn>,
-    free: Option<FreeFn>,
-    is_child_of: IsChildOfFn,
     user_widget_class: StaticClassFn,
     primal_buff_class: Option<StaticClassFn>,
     set_visibility: Option<SetVisibilityFn>,
@@ -512,7 +517,13 @@ pub fn tick_pending_disables() {
             }
         }
     } else if should_suppress {
+        let t0 = Instant::now();
         let (widgets_detached, buffs_deactivated) = sweep_and_detach(fns, &active_snapshot, false);
+        // It repeats all session on the game thread, so a slow one is a stutter players feel.
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        if ms > 4.0 {
+            crate::log(&format!("mod_disable: SLOW repeat sweep, {ms:.1} ms"));
+        }
         if widgets_detached > 0 || buffs_deactivated > 0 {
             crate::log(&format!(
                 "mod_disable: suppressed {} re-spawned widget(s) and {} buff(s)",
@@ -565,7 +576,9 @@ fn find_vtable_slot(vt_addr: usize, target_fn: usize, max_slots: usize) -> Optio
 fn resolve_fns() -> Option<&'static Fns> {
     FNS.get_or_init(|| {
         let guobject_array = sym(SYM_GUOBJECT_ARRAY)?;
-        let is_child_of = unsafe { std::mem::transmute::<usize, IsChildOfFn>(sym(SYM_USTR_IS_CHILD_OF)?) };
+        let get_objects_of_class =
+            unsafe { std::mem::transmute::<usize, GetObjectsOfClassFn>(sym(SYM_GET_OBJECTS_OF_CLASS)?) };
+        let free = unsafe { std::mem::transmute::<usize, FreeFn>(sym(SYM_FMEMORY_FREE)?) };
         let user_widget_class =
             unsafe { std::mem::transmute::<usize, StaticClassFn>(sym(SYM_USER_WIDGET_STATIC_CLASS)?) };
 
@@ -588,10 +601,10 @@ fn resolve_fns() -> Option<&'static Fns> {
             exe_start,
             exe_end,
             guobject_array,
+            get_objects_of_class,
+            free,
             get_names: sym(SYM_FNAME_GETNAMES).map(|a| unsafe { std::mem::transmute::<usize, GetNamesFn>(a) }),
             name_to_string: sym(SYM_NAME_TO_STRING).map(|a| unsafe { std::mem::transmute::<usize, NameToStringFn>(a) }),
-            free: sym(SYM_FMEMORY_FREE).map(|a| unsafe { std::mem::transmute::<usize, FreeFn>(a) }),
-            is_child_of,
             user_widget_class,
             primal_buff_class: sym(SYM_PRIMAL_BUFF_STATIC_CLASS)
                 .map(|a| unsafe { std::mem::transmute::<usize, StaticClassFn>(a) }),
@@ -651,13 +664,13 @@ fn read_fname_text(fns: &Fns, name_idx: i32) -> Option<String> {
             }
         }
     }
-    if let (Some(to_str), Some(free)) = (fns.name_to_string, fns.free) {
+    if let Some(to_str) = fns.name_to_string {
         let raw = [name_idx, 0i32];
         let mut out = FString::empty();
         unsafe { to_str(raw.as_ptr() as *const u8, &mut out) };
         let text = read_fstring(&out);
         if !out.data.is_null() {
-            unsafe { free(out.data as *mut c_void) };
+            unsafe { (fns.free)(out.data as *mut c_void) };
         }
         return Some(text);
     }
@@ -683,13 +696,6 @@ fn outermost_package_name(fns: &Fns, obj: usize) -> Option<String> {
     None
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ClassKind {
-    Other,
-    ModWidget,
-    ModBuff,
-}
-
 fn class_matches_any(fns: &Fns, cls: usize, matchers: &[ModPrefixMatcher]) -> bool {
     let mut cur = cls;
     for _ in 0..32 {
@@ -709,8 +715,33 @@ fn class_matches_any(fns: &Fns, cls: usize, matchers: &[ModPrefixMatcher]) -> bo
     false
 }
 
-/// Linear scan of `GUObjectArray` with per-`UClass*` cache. Collects matching widgets & buffs
-/// first, then collapses + detaches widgets cleanly without manual destruction (UE4 GC collects).
+/// Live instances of `cls` and everything derived from it, from the engine's own per-class lists, as
+/// `(object, index, serial number)`.
+fn live_instances(fns: &Fns, cls: *const c_void) -> Vec<(usize, usize, i32)> {
+    // `FUObjectArray::ObjObjects`: 64Ki-item chunks.
+    let Some(chunks) = GamePtr::<u8, DefaultUserAddr>::new(fns.guobject_array).and_then(|a| a.read_at::<*const *const FUObjectItem16>(0x10)) else {
+        return Vec::new();
+    };
+    let mut found = TArray::empty();
+    unsafe { (fns.get_objects_of_class)(cls, &mut found, true, INVALID_OBJ_FLAGS) };
+    if found.data.is_null() {
+        return Vec::new();
+    }
+    let objects = unsafe { std::slice::from_raw_parts(found.data as *const usize, found.num.max(0) as usize) };
+    let live = objects
+        .iter()
+        .filter(|&&obj| is_canonical_ptr(obj))
+        .map(|&obj| {
+            let idx = unsafe { *((obj + OBJ_INDEX_OFF) as *const i32) } as usize;
+            (obj, idx, unsafe { (*(*chunks.add(idx >> 16)).add(idx & 0xffff)).serial_number })
+        })
+        .collect();
+    unsafe { (fns.free)(found.data as *mut c_void) };
+    live
+}
+
+/// Collects the mods' live widgets & buffs first, then collapses + detaches widgets cleanly without
+/// manual destruction (UE4 GC collects).
 fn sweep_and_detach(
     fns: &Fns,
     matchers: &[ModPrefixMatcher],
@@ -725,61 +756,15 @@ fn sweep_and_detach(
     }
     let buff_cls = fns.primal_buff_class.map(|f| unsafe { f() }).filter(|&p| is_canonical_ptr(p as usize));
 
-    let num_elements = unsafe { *((fns.guobject_array + 0x24) as *const i32) };
-    let num_chunks = unsafe { *((fns.guobject_array + 0x2C) as *const i32) };
-    let objects = unsafe { *((fns.guobject_array + 0x10) as *const *const *const FUObjectItem16) };
-    if !is_canonical_ptr(objects as usize) || num_elements <= 0 || num_chunks <= 0 || num_chunks > 1024 {
-        return (0, 0);
-    }
-
-    let total = (num_elements as usize).min((num_chunks as usize) * 65_536);
-    let mut class_cache: HashMap<usize, ClassKind> = HashMap::with_capacity(512);
-    let mut widgets: Vec<(usize, usize, i32)> = Vec::new();
-    let mut buffs: Vec<usize> = Vec::new();
-
-    for ci in 0..(num_chunks as usize) {
-        let chunk = unsafe { *objects.add(ci) };
-        if !is_canonical_ptr(chunk as usize) {
-            continue;
-        }
-        let chunk_start = ci * 65_536;
-        if chunk_start >= total {
-            break;
-        }
-        let chunk_len = (total - chunk_start).min(65_536);
-        for ei in 0..chunk_len {
-            let item = unsafe { &*chunk.add(ei) };
-            let obj = item.object as usize;
-            if !is_canonical_ptr(obj) {
-                continue;
-            }
-            let flags = unsafe { *((obj + OBJ_FLAGS_OFF) as *const u32) };
-            if (flags & INVALID_OBJ_FLAGS) != 0 {
-                continue;
-            }
-            let cls = unsafe { *((obj + OBJ_CLASS_OFF) as *const usize) };
-            if !is_canonical_ptr(cls) {
-                continue;
-            }
-            let kind = *class_cache.entry(cls).or_insert_with(|| {
-                if !class_matches_any(fns, cls, matchers) {
-                    return ClassKind::Other;
-                }
-                if unsafe { (fns.is_child_of)(cls as *const c_void, uw_cls) } {
-                    ClassKind::ModWidget
-                } else if buff_cls.is_some_and(|bc| unsafe { (fns.is_child_of)(cls as *const c_void, bc) }) {
-                    ClassKind::ModBuff
-                } else {
-                    ClassKind::Other
-                }
-            });
-            match kind {
-                ClassKind::ModWidget => widgets.push((obj, chunk_start + ei, item.serial_number)),
-                ClassKind::ModBuff => buffs.push(obj),
-                ClassKind::Other => {}
-            }
-        }
-    }
+    let mut class_cache: HashMap<usize, bool> = HashMap::with_capacity(512);
+    let mut from_mod = |obj: usize| {
+        let cls = unsafe { *((obj + OBJ_CLASS_OFF) as *const usize) };
+        is_canonical_ptr(cls) && *class_cache.entry(cls).or_insert_with(|| class_matches_any(fns, cls, matchers))
+    };
+    let mut widgets = live_instances(fns, uw_cls);
+    widgets.retain(|w| from_mod(w.0));
+    let mut buffs = buff_cls.map(|c| live_instances(fns, c)).unwrap_or_default();
+    buffs.retain(|b| from_mod(b.0));
 
     let mut widgets_detached = 0u32;
     let mut newly_detached: Vec<(usize, usize, i32)> = Vec::new();
@@ -840,7 +825,7 @@ fn sweep_and_detach(
     }
 
     let mut buffs_deactivated = 0u32;
-    for obj in buffs {
+    for (obj, ..) in buffs {
         let flags = unsafe { *((obj + OBJ_FLAGS_OFF) as *const u32) };
         if (flags & INVALID_OBJ_FLAGS) != 0 {
             continue;
