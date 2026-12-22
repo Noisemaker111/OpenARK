@@ -20,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandError, wantsJson } from "./openark-shared";
 import { addedLinesVsMain, findOffsetArithmetic, OFFSET_FIX, type AddedLine } from "./offset-lint";
+import { checkPanelDistFreshness, PANEL_REBUILD_CMD } from "../ark-render/tools/lib/panel-dist.ts";
 import { driftRoots, isDriftScoped, scanFile } from "./stock-drift";
 
 export const HYGIENE_DOC_FILES = [
@@ -487,6 +488,16 @@ export function checkHygiene(root: string, opts: {
     );
   }
 
+  // 8. Panel embedded static/dist/ must stay fresh relative to panel/web/ inputs.
+  const panelEngineDir = path.join(root, "ark-render");
+  if (
+    exists(path.join(panelEngineDir, "crates/panel/web/src")) ||
+    exists(path.join(panelEngineDir, "crates/panel/static/dist"))
+  ) {
+    const dist = checkPanelDistFreshness(panelEngineDir);
+    add("panel-dist", dist.ok, dist.ok ? `panel static/dist fresh (${dist.mode})` : dist.message);
+  }
+
   const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
   return { ok: violations.length === 0, checks, violations };
 }
@@ -940,6 +951,13 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
       actions.push({
         fix: `[${check.id}] ${check.detail}`,
         how: `Run openark hygiene-check --tighten to drop stale rails baseline entries from ${HYGIENE_RAILS_BASELINE_FILE}`,
+      });
+      continue;
+    }
+    if (check.id === "panel-dist") {
+      actions.push({
+        fix: `[panel-dist] ${check.detail}`,
+        how: `Run ${PANEL_REBUILD_CMD} and commit ark-render/crates/panel/static/dist/`,
       });
       continue;
     }

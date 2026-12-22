@@ -10,6 +10,7 @@
 //            `systemctl restart ark-panel`, wait for /api/auth/info; on failure put ark.prev back and restart again
 // The release pointer (releases/live.json) is not touched: `ark release` still owns full releases and
 // their rollback. Same steps as the legacy post-receive install, minus the libraries.
+import { checkPanelDistFreshness } from "../lib/panel-dist.ts";
 import { REPO, shQuote, sshRun } from "../lib/ssh.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
 import { buildGateTools } from "./live.ts";
@@ -102,6 +103,11 @@ export async function cmdPanel(args: string[]) {
     process.exit(2);
   }
   const { dryRun, bin } = parsed;
+  const dist = checkPanelDistFreshness(REPO);
+  if (!dist.ok) {
+    console.error(`[panel] REFUSED: ${dist.message}`);
+    process.exit(1);
+  }
   const rb = parseRollbackFlags(args);
   const t0 = performance.now();
   const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1).padStart(5)}s] ${s}`);

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { stageTestmapName } from "../lib/env.ts";
+import { checkPanelDistFreshness } from "../lib/panel-dist.ts";
 import { repoRelativePath, toPosixPath } from "../lib/repo-paths.ts";
 import { ARK_BIN, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
@@ -396,6 +397,11 @@ export async function cmdShip(args: string[]) {
   if (!usersSeeCheck()) {
     if (!dryRun) fail("REFUSED: user-visible change check failed");
     console.log("[ship] (dry run) would refuse: user-visible change check failed");
+  }
+  const dist = checkPanelDistFreshness(REPO);
+  if (!dist.ok) {
+    if (!dryRun) fail(`REFUSED: ${dist.message}`);
+    console.log(`[ship] (dry run) would refuse: ${dist.message}`);
   }
 
   let preflight: VpsPreflightSnapshot | null = null;

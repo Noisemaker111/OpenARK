@@ -25,6 +25,9 @@ test("handoff lists and reads ephemeral handoff docs with --list, <slug>, and --
     for (const file of ["openark.ts", "openark-handoff.ts", "openark-ops.ts", "openark-shared.ts", "openark-hygiene.ts", "offset-lint.ts", "stock-drift.ts"]) {
       copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(cliTools, file));
     }
+    const panelDistDst = path.join(temp, "cli", "ark-render", "tools", "lib", "panel-dist.ts");
+    mkdirSync(path.dirname(panelDistDst), { recursive: true });
+    copyFileSync(fileURLToPath(new URL("../ark-render/tools/lib/panel-dist.ts", import.meta.url)), panelDistDst);
     mkdirSync(docs, { recursive: true });
     writeFileSync(path.join(docs, "nightly-parity.md"), "# Nightly parity\nOWNED FILES: tools/parity/**\n");
 
@@ -691,6 +694,34 @@ describe("hygiene-check", () => {
       const plan = formatHygieneActionPlan(checkHygiene(root));
       expect(plan).toContain("ALL GATES PASS");
       expect(plan).not.toContain("Fix these:");
+    });
+  });
+
+  test("stale panel static/dist fails hygiene-check; fresh mtime fixture passes", () => {
+    withHygieneFixture((root) => {
+      const old = new Date(Date.now() - 60_000);
+      const fresh = new Date(Date.now());
+      writeRel(root, "ark-render/crates/panel/web/src/App.tsx", "export const App = () => null;\n");
+      writeRel(root, "ark-render/crates/panel/static/dist/index.html", "<html></html>\n");
+      writeRel(root, "ark-render/crates/panel/static/dist/assets/app.js", "console.log(1);\n");
+      writeRel(root, "ark-render/crates/panel/static/dist/assets/app.css", "body{}\n");
+      utimesSync(path.join(root, "ark-render/crates/panel/web/src/App.tsx"), fresh, fresh);
+      for (const rel of ["index.html", "assets/app.js", "assets/app.css"]) {
+        utimesSync(path.join(root, "ark-render/crates/panel/static/dist", rel), old, old);
+      }
+    }, (root) => {
+      const stale = checkHygiene(root);
+      expect(stale.ok).toBe(false);
+      expect(stale.checks.find((c) => c.id === "panel-dist")?.ok).toBe(false);
+      expect(stale.violations.join("\n")).toContain("openark vps web build");
+
+      const newer = new Date(Date.now() + 5_000);
+      for (const rel of ["index.html", "assets/app.js", "assets/app.css"]) {
+        utimesSync(path.join(root, "ark-render/crates/panel/static/dist", rel), newer, newer);
+      }
+      const ok = checkHygiene(root);
+      expect(ok.ok).toBe(true);
+      expect(ok.checks.find((c) => c.id === "panel-dist")?.ok).toBe(true);
     });
   });
 

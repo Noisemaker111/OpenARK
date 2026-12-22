@@ -6,6 +6,7 @@ import { DETERMINISTIC_FAILURE_RE } from "../bench/winclient.ts";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { resolveArkDir, resolveVpsIp, stageTestmapName, WINCLIENT, WINCLIENT_TS } from "../lib/env.ts";
 import { findRepoRoot, toPosixPath } from "../lib/repo-paths.ts";
+import { checkPanelDistFreshness } from "../lib/panel-dist.ts";
 import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, SSH_OPTS, sshCommandArgs, sshRun, type SshResult, TARGET_DIR } from "../lib/ssh.ts";
 import { runUsersSeeCheck } from "../check-users-see.ts";
 import { defaultWorkspace, runBuild } from "./build.ts";
@@ -174,6 +175,12 @@ export function cmdDeploy(args: string[]) {
 
   if (!usersSeeCheck()) {
     console.error("[deploy] REFUSED: user-visible change check failed.");
+    process.exit(1);
+  }
+
+  const dist = checkPanelDistFreshness(REPO);
+  if (!dist.ok) {
+    console.error(`[deploy] REFUSED: ${dist.message}`);
     process.exit(1);
   }
 
