@@ -137,11 +137,12 @@ pub mod ids {
     pub const CHAT: &str = "chat";
     pub const WHEEL: &str = "wheel";
     pub const KEEP_WORLD: &str = "keep_world";
+    pub const CPUFIX_STREAM_FETCH_AHEAD: &str = "cpufix.stream_fetch_ahead";
 }
 
 /// Process-wide hierarchical registry of every ASE client optimization. Index order is the
 /// `ARK_OPT_BISECT_MASK` bit order, so append new entries at the end (max 64).
-pub static OPT_REGISTRY: [OptDescriptor; 18] = [
+pub static OPT_REGISTRY: [OptDescriptor; 19] = [
     OptDescriptor::new(ids::HOOKS_ROOT, OptTier::Tier0, ReloadScope::HotToggle, &["hooks"], &[], true),
     OptDescriptor::new(ids::VISFIX, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::VIS_ORACLE, OptTier::Tier0, ReloadScope::HotToggle, &["visibility", "streaming"], &[ids::HOOKS_ROOT, ids::VISFIX], true),
@@ -162,6 +163,8 @@ pub static OPT_REGISTRY: [OptDescriptor; 18] = [
     OptDescriptor::feature(ids::WHEEL, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "input"], &[ids::HOOKS_ROOT], true),
     // A handover reconnect without LoadMap (loadfix/keep_world.rs): off until proven on testmaps.
     OptDescriptor::feature(ids::KEEP_WORLD, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["net", "load"], &[ids::HOOKS_ROOT], false),
+    // Off until timed in the real client (`ARK_OPT_ENABLE=cpufix.stream_fetch_ahead`); the loop alone is about 3x faster offline.
+    OptDescriptor::new(ids::CPUFIX_STREAM_FETCH_AHEAD, OptTier::Tier0, ReloadScope::HotToggle, &["computations", "streaming"], &[ids::CPUFIX], false),
 ];
 
 /// Parsed override spec (`ARK_ALL_OPTS`, `ARK_OPT_DISABLE`, `ARK_OPT_ENABLE`, `ARK_OPT_BISECT_*`).

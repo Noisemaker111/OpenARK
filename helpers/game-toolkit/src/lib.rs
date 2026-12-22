@@ -2,7 +2,7 @@
 //! validity-checked typed pointers ([`ptr`]), Unreal array/object layouts
 //! ([`ue`]), typed function pointers and vtable calls ([`call`]), RAII
 //! page-protection patching ([`patch`]), hook installation ([`hook`]), and
-//! fix-module scaffolding ([`fix`]).
+//! fix-module scaffolding ([`fix`]), and fetch-ahead for pointer-chasing loops ([`warm`]).
 //!
 //! Game-specific facts (offsets, name-table layout, hook backends) stay in
 //! the consumer crates behind the small traits here; consumer code written
@@ -16,6 +16,7 @@ pub mod hook;
 pub mod patch;
 pub mod ptr;
 pub mod ue;
+pub mod warm;
 
 pub use glam::{Affine3A, Mat4, Quat, Vec2, Vec3, Vec4};
 /// Re-exported so `counters!` expansions can paste `inc_<field>` method

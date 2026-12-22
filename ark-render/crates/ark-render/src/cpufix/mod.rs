@@ -4,6 +4,7 @@ mod fname;
 mod fog;
 mod gc;
 mod slate_patches;
+mod stream;
 mod weakptr;
 
 use fname::*;
@@ -307,6 +308,7 @@ pub fn install() {
     }
 
     engrams::install(&at);
+    stream::install(&at);
 
     if is_gc_incremental_purge_enabled() {
         gc::install(&at);
