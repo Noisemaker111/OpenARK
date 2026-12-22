@@ -1,16 +1,20 @@
 //! The server's weapon RPCs, wrapped: each step tried at once, held and retried every frame when
 //! the server's rules refuse it (`hold.rs`), and only then refused for good with the player told.
+use super::ammo_switch::{PostAction, PostSwitch, PreSwitch, decide_post_switch, item_is_usable, should_guard_equip};
 use super::hold::{Fate, Lines, MAX_HOLD_MS, Try};
 use super::{Kind, Snap, dropped, refusal};
 use crate::players::{self, Player};
 use crate::rpc::{self, RetryInstall, Wrapped};
 use ark_contracts::kv::atomic_write_logged;
 use ark_contracts::paths::{WEAPON_SYNC_JSON, WEAPON_SYNC_JSONL, WEAPON_SYNC_SELFTEST, WEAPON_SYNC_SELFTEST_RES};
+use ark_server_abi::inventory as inv;
 use ark_server_abi::offsets::{DESTROY_ACTOR, SPAWN_ACTOR};
 use ark_server_abi::reflect;
+use ark_server_abi::reflect_call::{self, ReflectValue};
 use ark_server_abi::ue::{FActorSpawnParameters, WeakPtr, weak_get, weak_of};
 use ark_server_abi::watch::Changed;
-use ark_server_abi::world::{CapturedCall, capture_call, game_world, load_class, replay};
+use ark_server_abi::world::{CapturedCall, capture_call, find_function, find_shooter_class, game_world, load_class, replay};
+use game_toolkit::ptr::GamePtr;
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::io::Write;
@@ -35,6 +39,10 @@ static ORIG_FIRE_PROJ_EX: AtomicUsize = AtomicUsize::new(0);
 static ORIG_NOTIFY_SHOT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_NOTIFY_SHOT_ORIGIN: AtomicUsize = AtomicUsize::new(0);
 static ORIG_START_RELOAD: AtomicUsize = AtomicUsize::new(0);
+static ORIG_USE_WITH_ITEM: AtomicUsize = AtomicUsize::new(0);
+/// `(UFunction*, inventoryComp off, itemID1 off, itemID2 off)` for `ServerRequestInventoryUseItemWithItem`.
+static USE_WITH_ITEM_LAYOUT: Mutex<Option<(usize, usize, usize, usize)>> = Mutex::new(None);
+static INSTALL_AMMO_SWITCH: Mutex<RetryInstall> = Mutex::new(RetryInstall::new());
 
 extern "C" fn w_fire_proj(o: usize, s: usize, r: usize) {
     wrapped(Kind::Fire, &ORIG_FIRE_PROJ, o, s, r)
@@ -368,6 +376,7 @@ pub fn tick(dir: &Path, ch: &Changed, capable: &HashSet<Player>) {
     if !ready {
         return;
     }
+    install_ammo_switch();
     *CAPABLE.lock().unwrap_or_else(|e| e.into_inner()) = capable.iter().copied().collect();
     let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
     let told = told.get_or_insert_with(HashSet::new);
@@ -460,5 +469,220 @@ fn self_test_finish() {
         let _ = writeln!(f, "after hold: {}", counts_line());
         let _ = writeln!(f, "destroyed={destroyed}");
         let _ = writeln!(f, "done");
+    }
+}
+
+/// Wraps `AShooterPlayerController::ServerRequestInventoryUseItemWithItem` so switching ammo on an
+/// equipped weapon swaps directly to the new weapon template without unequipping to Fists.
+fn install_ammo_switch() {
+    let mut inst = INSTALL_AMMO_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
+    inst.try_step(|| {
+        let cls = find_shooter_class("ShooterPlayerController");
+        if cls == 0 {
+            return false;
+        }
+        let f = find_function(cls, "ServerRequestInventoryUseItemWithItem");
+        if f == 0 {
+            return false;
+        }
+        let params = inv::ufunction_params(f);
+        let at = |name: &str| params.iter().find(|p| p.0.eq_ignore_ascii_case(name)).map(|p| p.1);
+        let (Some(inv_off), Some(id1_off), Some(id2_off)) = (at("inventoryComp"), at("itemID1"), at("itemID2")) else {
+            eprintln!("livemods: ammo switch: unexpected params {params:?}; off");
+            return true;
+        };
+        *USE_WITH_ITEM_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = Some((f, inv_off, id1_off, id2_off));
+        match rpc::wrap(
+            "ShooterPlayerController",
+            "ServerRequestInventoryUseItemWithItem",
+            "AMMO_SWITCH_ServerRequestInventoryUseItemWithItem",
+            w_use_item_with_item,
+            &ORIG_USE_WITH_ITEM,
+        ) {
+            Wrapped::Ok => {
+                eprintln!("livemods: ammo switch: seamless in-hand swap enabled");
+                true
+            }
+            Wrapped::NoClass => false,
+            Wrapped::Failed(why) => {
+                eprintln!("livemods: ammo switch: {why}; off");
+                true
+            }
+        }
+    });
+}
+
+fn source_names_ammo_weapon(item: usize) -> bool {
+    if reflect::get::<usize>(item, "AmmoSupportDragOntoWeaponItemWeaponTemplate").is_some_and(|c| c != 0) {
+        return true;
+    }
+    let Some(off) = reflect::offset(item, "AmmoSupportDragOntoWeaponItemWeaponTemplates") else {
+        return false;
+    };
+    let num = GamePtr::<u8>::new(item).and_then(|p| p.read_at::<i32>(off + 8)).unwrap_or(0);
+    num > 0 && num <= 64
+}
+
+/// Locates `UPrimalItem::AssociatedWeapon` and verifies that its live 8-byte `WeakPtr` matches
+/// `expected`. Checks reflected `AssociatedWeapon` first, then the verified neighbor slot directly
+/// preceding `MyItemSkin` (never writes without an exact `(object_index, serial_number)` match).
+fn find_verified_assoc_weapon_offset(weapon_item: usize, expected: WeakPtr) -> Option<usize> {
+    if expected.object_index <= 0 {
+        return None;
+    }
+    let item_ptr = GamePtr::<u8>::new(weapon_item)?;
+    let matches_at = |off: usize| -> bool {
+        item_ptr
+            .read_at::<WeakPtr>(off)
+            .is_some_and(|cur| cur.object_index == expected.object_index && cur.serial_number == expected.serial_number)
+    };
+    if let Some(off) = reflect::offset(weapon_item, "AssociatedWeapon")
+        && matches_at(off)
+    {
+        return Some(off);
+    }
+    // `AssociatedWeapon` sits immediately before `MyItemSkin` (on Windows +0x744 vs +0x750).
+    if let Some(skin_off) = reflect::offset(weapon_item, "MyItemSkin") {
+        for delta in [8usize, 12, 16, 20, 24] {
+            if let Some(off) = skin_off.checked_sub(delta)
+                && matches_at(off)
+            {
+                return Some(off);
+            }
+        }
+    }
+    None
+}
+
+struct GuardedAmmoSwap {
+    survivor: usize,
+    my_inv: usize,
+    weapon_item: usize,
+    weapon_id: u64,
+    old_weapon: usize,
+    old_template: usize,
+    assoc_off: usize,
+    saved_assoc: WeakPtr,
+}
+
+fn prepare_ammo_swap(pc: usize, stack: usize) -> Option<GuardedAmmoSwap> {
+    let (f, inv_off, id1_off, id2_off) = (*USE_WITH_ITEM_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()))?;
+    let locals = inv::rpc_locals(stack, f)?;
+    let target_inv = inv::param::<usize>(locals, inv_off);
+    let ammo_id = inv::param::<u64>(locals, id1_off);
+    let weapon_id = inv::param::<u64>(locals, id2_off);
+    if !inv::valid(target_inv) || ammo_id == 0 || weapon_id == 0 || ammo_id == weapon_id {
+        return None;
+    }
+    let survivor = ark_server_abi::survivor::survivor(pc).map_or(0, ark_modkit::Survivor::ptr);
+    if !inv::valid(survivor) {
+        return None;
+    }
+    let my_inv = reflect::get::<usize>(survivor, "MyInventoryComponent").filter(|&i| inv::valid(i)).unwrap_or(0);
+    let ammo_item = inv::find_item(target_inv, ammo_id);
+    let weapon_item = inv::find_item(target_inv, weapon_id);
+    if ammo_item == 0 || weapon_item == 0 {
+        return None;
+    }
+    let old_weapon = reflect::get::<usize>(survivor, "CurrentWeapon").filter(|&w| inv::valid(w)).unwrap_or(0);
+    let old_weapon_item = if old_weapon != 0 {
+        reflect::get::<usize>(old_weapon, "AssociatedPrimalItem").unwrap_or(0)
+    } else {
+        0
+    };
+    let old_template = reflect::get::<usize>(weapon_item, "WeaponTemplate").unwrap_or(0);
+    let saved_assoc = if old_weapon != 0 { weak_of(old_weapon) } else { WeakPtr::default() };
+    let assoc_off = if old_weapon != 0 {
+        find_verified_assoc_weapon_offset(weapon_item, saved_assoc)
+    } else {
+        None
+    };
+    let pre = PreSwitch {
+        own_inventory: target_inv == my_inv && my_inv != 0,
+        weapon_is_equipped: old_weapon != 0 && old_weapon_item == weapon_item,
+        source_is_ammo: source_names_ammo_weapon(ammo_item),
+        old_template,
+        assoc_slot_verified: assoc_off.is_some(),
+    };
+    if !should_guard_equip(pre) {
+        return None;
+    }
+    let assoc_off = assoc_off?;
+    // Temporarily clear `AssociatedWeapon` so stock `RemoveClipAmmo` / `InitializeItem` still
+    // refunds the clip and updates `WeaponTemplate`, without spawning or replicating `WeapFists_C`.
+    GamePtr::<u8>::new(weapon_item)?.write_at(assoc_off, WeakPtr::default());
+    Some(GuardedAmmoSwap { survivor, my_inv, weapon_item, weapon_id, old_weapon, old_template, assoc_off, saved_assoc })
+}
+
+fn finish_ammo_swap(g: GuardedAmmoSwap) {
+    if !inv::valid(g.survivor) || !inv::valid(g.weapon_item) {
+        return;
+    }
+    let Some(item_ptr) = GamePtr::<u8>::new(g.weapon_item) else {
+        return;
+    };
+    let cur_weapon = reflect::get::<usize>(g.survivor, "CurrentWeapon").unwrap_or(0);
+    let new_template = reflect::get::<usize>(g.weapon_item, "WeaponTemplate").unwrap_or(0);
+    let in_inv = inv::valid(g.my_inv) && inv::find_item(g.my_inv, g.weapon_id) == g.weapon_item;
+    let uses_durability = reflect::get_bool(g.weapon_item, "bUseItemDurability").unwrap_or(false);
+    let durability = reflect::get::<f32>(g.weapon_item, "ItemDurability").unwrap_or(1.0);
+    let post = PostSwitch {
+        old_template: g.old_template,
+        new_template,
+        current_weapon_unchanged: cur_weapon == g.old_weapon && inv::valid(g.old_weapon),
+        weapon_still_in_inventory: in_inv,
+        weapon_usable: item_is_usable(uses_durability, durability),
+    };
+    match decide_post_switch(post) {
+        PostAction::SwapDirect => {
+            // Detach old weapon's `AssociatedPrimalItem` so `GivePrimalItemWeapon` does not
+            // early-return and `old_weapon::Destroyed` cannot clear `weapon_item->AssociatedWeapon`.
+            let assoc_item_off = reflect::offset(g.old_weapon, "AssociatedPrimalItem");
+            if let (Some(off), Some(old_ptr)) = (assoc_item_off, GamePtr::<u8>::new(g.old_weapon)) {
+                old_ptr.write_at(off, 0usize);
+            }
+            let swap_res = reflect_call::call_ufunc(
+                g.survivor,
+                "GivePrimalItemWeapon",
+                &[],
+                &[ReflectValue::UInt(g.weapon_item as u64)],
+            );
+            let after_weapon = reflect::get::<usize>(g.survivor, "CurrentWeapon").unwrap_or(0);
+            if swap_res.is_ok() && after_weapon != 0 && after_weapon != g.old_weapon {
+                eprintln!("livemods: ammo switch: swapped directly without Fists");
+                if reflect::get_bool(g.survivor, "bIsRiding") == Some(true)
+                    && let Some(wp) = reflect::get::<WeakPtr>(g.survivor, "RidingDino")
+                {
+                    let dino = weak_get(&wp);
+                    if inv::valid(dino) {
+                        let _ = reflect_call::call_ufunc(
+                            dino,
+                            "BP_OnRiderChangeWeapons",
+                            &[],
+                            &[ReflectValue::UInt(g.survivor as u64), ReflectValue::UInt(g.weapon_item as u64)],
+                        );
+                    }
+                }
+            } else {
+                // `GivePrimalItemWeapon` refused (e.g. `BPCanEquip` returned false): restore and
+                // let stock unequip so the old weapon class never disagrees with `WeaponTemplate`.
+                if let (Some(off), Some(old_ptr)) = (assoc_item_off, GamePtr::<u8>::new(g.old_weapon)) {
+                    old_ptr.write_at(off, g.weapon_item);
+                }
+                item_ptr.write_at(g.assoc_off, g.saved_assoc);
+                let _ = reflect_call::call_ufunc(g.weapon_item, "UnequipWeapon", &[], &[ReflectValue::Bool(false)]);
+            }
+        }
+        PostAction::RestoreAssoc => {
+            item_ptr.write_at(g.assoc_off, g.saved_assoc);
+        }
+    }
+}
+
+extern "C" fn w_use_item_with_item(this: usize, stack: usize, result: usize) {
+    let guarded = prepare_ammo_swap(this, stack);
+    rpc::call_orig(&ORIG_USE_WITH_ITEM, this, stack, result);
+    if let Some(g) = guarded {
+        finish_ammo_swap(g);
     }
 }

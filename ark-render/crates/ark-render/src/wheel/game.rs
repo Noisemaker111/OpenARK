@@ -23,16 +23,19 @@ use super::reequip::Seen;
 use super::tame::Command;
 use crate::game::field::{
     AActor_TargetingTeam, APrimalCharacter_DescriptiveName, APrimalDinoCharacter_TamedName, AShooterCharacter_CurrentWeapon,
-    AShooterCharacter_MyInventoryComponent, AShooterPlayerController_ViewingWheelCategory, AShooterWeapon_AssociatedPrimalItem,
-    AShooterWeapon_CurrentAmmoInClip, AShooterWeapon_CurrentState, AShooterWeapon_WeaponAmmoItemTemplate,
-    AShooterWeapon_bPendingReload, AShooterWeapon_bPendingReload_MASK, FMultiUseEntry_DefaultEntryActivationTimer,
-    FMultiUseEntry_ForComponent, FMultiUseEntry_Priority, FMultiUseEntry_UseIndex, FMultiUseEntry_UseString,
-    FMultiUseEntry_WheelCategory, FMultiUseEntry_bClientSideOnly, FMultiUseEntry_bClientSideOnly_MASK, FMultiUseEntry_bDisableUse,
-    FMultiUseEntry_bDisableUse_MASK, FMultiUseEntry_bHideFromUI, FMultiUseEntry_bHideFromUI_MASK, UClass_ClassDefaultObject, UObjectBase_Class,
+    AShooterCharacter_LocalLastViewingInventoryTime, AShooterCharacter_MyInventoryComponent,
+    AShooterPlayerController_ViewingWheelCategory, AShooterWeapon_AssociatedPrimalItem, AShooterWeapon_CurrentAmmoInClip,
+    AShooterWeapon_CurrentState, AShooterWeapon_LocalInventoryViewingSkippedEquipAnimTime,
+    AShooterWeapon_WeaponAmmoItemTemplate, AShooterWeapon_bPendingReload, AShooterWeapon_bPendingReload_MASK,
+    FMultiUseEntry_DefaultEntryActivationTimer, FMultiUseEntry_ForComponent, FMultiUseEntry_Priority, FMultiUseEntry_UseIndex,
+    FMultiUseEntry_UseString, FMultiUseEntry_WheelCategory, FMultiUseEntry_bClientSideOnly,
+    FMultiUseEntry_bClientSideOnly_MASK, FMultiUseEntry_bDisableUse, FMultiUseEntry_bDisableUse_MASK,
+    FMultiUseEntry_bHideFromUI, FMultiUseEntry_bHideFromUI_MASK, UClass_ClassDefaultObject, UObjectBase_Class,
     UPrimalInventoryComponent_InventoryItems, UPrimalItem_AmmoSupportDragOntoWeaponItemWeaponTemplate,
-    UPrimalItem_AmmoSupportDragOntoWeaponItemWeaponTemplates, UPrimalItem_DescriptiveNameBase, UPrimalItem_ItemIcon,
-    UPrimalItem_ItemQuantity, UPrimalItem_SupportDragOntoItemClasses, UPrimalItem_bIsEngram, UPrimalItem_bIsEngram_MASK,
-    UTexture_Resource,
+    UPrimalItem_AmmoSupportDragOntoWeaponItemWeaponTemplates, UPrimalItem_DescriptiveNameBase, UPrimalItem_ItemID,
+    UPrimalItem_ItemIcon, UPrimalItem_ItemQuantity, UPrimalItem_SupportDragOntoItemClass,
+    UPrimalItem_SupportDragOntoItemClasses, UPrimalItem_bIsEngram, UPrimalItem_bIsEngram_MASK,
+    UPrimalItem_bSupportDragOntoOtherItem, UPrimalItem_bSupportDragOntoOtherItem_MASK, UTexture_Resource, UWorld_TimeSeconds,
 };
 use crate::game::size::FMultiUseEntry as MULTI_USE_ENTRY_SIZE;
 use crate::game::slot::{
@@ -53,11 +56,16 @@ const SYM_DINO_STATIC_CLASS: &str = "?StaticClass@APrimalDinoCharacter@@SAPEAVUC
 const SYM_IS_A: &str = "?IsA@UObjectBaseUtility@@QEBA_NPEBVUClass@@@Z";
 const SYM_DINO_ENTRY_ICON: &str = "?GetDinoEntryIcon@APrimalDinoCharacter@@QEAAPEAVUTexture@@XZ";
 const SYM_FMEMORY_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
+const SYM_GET_WORLD: &str = "?GetWorld@AActor@@UEBAPEAVUWorld@@XZ";
+const SYM_SERVER_USE_ITEM: &str =
+    "?ServerRequestInventoryUseItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z";
 
 type TriggerActionFn = unsafe extern "system" fn(*mut c_void, i32);
 type ObjFn = unsafe extern "system" fn(*mut c_void);
 type UseOntoFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void);
 type LocalUseFn = unsafe extern "system" fn(*mut c_void, *mut c_void);
+type ServerUseItemFn = unsafe extern "system" fn(*mut c_void, *mut c_void, u64);
+type GetWorldFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
 type StartReloadFn = unsafe extern "system" fn(*mut c_void, bool);
 type MultiUseFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32);
 type StaticClassFn = unsafe extern "system" fn() -> *mut c_void;
@@ -89,6 +97,8 @@ struct Fns {
     is_a: IsAFn,
     free: FreeFn,
     dino_entry_icon: Option<DinoEntryIconFn>,
+    get_world: Option<GetWorldFn>,
+    server_use_item: Option<ServerUseItemFn>,
 }
 
 fn f<F: Copy>(name: &str) -> Option<F> {
@@ -110,6 +120,8 @@ fn fns() -> Option<&'static Fns> {
             is_a: f(SYM_IS_A)?,
             free: f(SYM_FMEMORY_FREE)?,
             dino_entry_icon: f(SYM_DINO_ENTRY_ICON),
+            get_world: f(SYM_GET_WORLD),
+            server_use_item: f(SYM_SERVER_USE_ITEM),
         })
     })
     .as_ref()
@@ -198,11 +210,43 @@ fn icon_resource(item: GamePtr<u8>) -> usize {
         .unwrap_or(0)
 }
 
-fn drops_onto(item: GamePtr<u8>, weapon_item_class: usize) -> bool {
+fn class_matches(weapon_item: GamePtr<u8>, weapon_item_class: usize, target_class: usize) -> bool {
+    if target_class == 0 {
+        return false;
+    }
+    if target_class == weapon_item_class {
+        return true;
+    }
+    let Some(target) = obj(target_class) else {
+        return false;
+    };
+    fns().is_some_and(|f| unsafe { (f.is_a)(weapon_item.as_ptr().cast(), target.as_ptr().cast()) })
+}
+
+/// Mirrors stock `UPrimalItem::CanUseWithItemSource`: requires `bSupportDragOntoOtherItem`, then
+/// checks both the singular `SupportDragOntoItemClass` (used by some modded ammo) and the array
+/// `SupportDragOntoItemClasses` via `IsA` so subclasses and remapped items match cleanly.
+fn drops_onto(item: GamePtr<u8>, weapon_item: GamePtr<u8>, weapon_item_class: usize) -> bool {
+    if item
+        .read_at::<u32>(UPrimalItem_bSupportDragOntoOtherItem)
+        .is_some_and(|b| b & UPrimalItem_bSupportDragOntoOtherItem_MASK == 0)
+    {
+        return false;
+    }
+    if item
+        .read_at::<usize>(UPrimalItem_SupportDragOntoItemClass)
+        .is_some_and(|c| class_matches(weapon_item, weapon_item_class, c))
+    {
+        return true;
+    }
     let Some((data, num)) = read_tarray(item, UPrimalItem_SupportDragOntoItemClasses, MAX_DRAG_CLASSES) else {
         return false;
     };
-    (0..num as usize).any(|i| obj(data + i * 8).and_then(|p| p.read_at::<usize>(0)) == Some(weapon_item_class))
+    (0..num as usize).any(|i| {
+        obj(data + i * 8)
+            .and_then(|p| p.read_at::<usize>(0))
+            .is_some_and(|c| class_matches(weapon_item, weapon_item_class, c))
+    })
 }
 
 fn names_ammo_weapon(item: GamePtr<u8>) -> bool {
@@ -212,6 +256,7 @@ fn names_ammo_weapon(item: GamePtr<u8>) -> bool {
 
 /// The equipped weapon and what the ammo wheel needs about it.
 pub struct WeaponAmmo {
+    pub weapon_ptr: usize,
     pub weapon_item: usize,
     pub loaded: LoadedAmmo,
     pub stacks: Vec<StackFacts>,
@@ -247,7 +292,7 @@ pub fn scan_ammo(pc: *mut c_void) -> Option<WeaponAmmo> {
             continue;
         }
         let class = class_of(item);
-        let drops = drops_onto(item, weapon_item_class);
+        let drops = drops_onto(item, weapon_item, weapon_item_class);
         if class != loaded_class && !drops {
             continue;
         }
@@ -263,30 +308,62 @@ pub fn scan_ammo(pc: *mut c_void) -> Option<WeaponAmmo> {
             has_ammo_weapon: names_ammo_weapon(item),
         });
     }
-    Some(WeaponAmmo { weapon_item: weapon_item.addr(), loaded: loaded_ammo(loaded_class), stacks })
+    Some(WeaponAmmo { weapon_ptr: weapon.addr(), weapon_item: weapon_item.addr(), loaded: loaded_ammo(loaded_class), stacks })
+}
+
+/// Keeps `AShooterCharacter::LocalLastViewingInventoryTime` at `UWorld::TimeSeconds` while an
+/// ammo switch is in flight so stock `AShooterWeapon::OnEquip` takes the same fast, no-draw-anim
+/// path (`TimeSince(LocalLastViewingInventoryTime) <= 1.0`, `EquipTime = 0.33s` -> `StartReload`)
+/// that closing the vanilla inventory menu uses.
+pub fn refresh_seamless_equip_window(pc: *mut c_void) -> bool {
+    let (Some(f), Some(ch)) = (fns(), player_character(pc)) else {
+        return false;
+    };
+    let Some(get_world) = f.get_world else {
+        return false;
+    };
+    let Some(world) = obj(unsafe { get_world(pc) } as usize) else {
+        return false;
+    };
+    let Some(now) = world.read_at::<f64>(UWorld_TimeSeconds) else {
+        return false;
+    };
+    ch.write_at(AShooterCharacter_LocalLastViewingInventoryTime, now);
+    true
+}
+
+/// Clears `AShooterWeapon::LocalInventoryViewingSkippedEquipAnimTime` on the newly equipped weapon
+/// so first-person viewmodel offset does not dip after the seamless ammo swap.
+pub fn clear_equip_dip(pc: *mut c_void) {
+    if let Some(weapon) = player_character(pc)
+        .and_then(|ch| ch.read_at::<usize>(AShooterCharacter_CurrentWeapon))
+        .and_then(obj)
+    {
+        weapon.write_at(AShooterWeapon_LocalInventoryViewingSkippedEquipAnimTime, -1000.0_f64);
+    }
 }
 
 /// Loads `ammo_item` into `weapon_item` the way dropping it on the weapon in the inventory does.
 /// Both pointers come from this frame's scan; they are re-checked to still be in the inventory.
-pub fn switch_ammo(pc: *mut c_void, ammo_item: usize, weapon_item: usize) -> bool {
-    let Some(now) = scan_ammo(pc) else {
-        return false;
-    };
+/// Returns `(weapon_ptr, loaded_ammo_class)` of the weapon before the swap when sent.
+pub fn switch_ammo(pc: *mut c_void, ammo_item: usize, weapon_item: usize) -> Option<(usize, usize)> {
+    let now = scan_ammo(pc)?;
     if now.weapon_item != weapon_item || !now.stacks.iter().any(|s| s.item == ammo_item) {
-        return false;
+        return None;
     }
     let (Some(pcp), Some(ammo), Some(weapon)) = (GamePtr::<c_void>::from_ptr(pc), obj(ammo_item), obj(weapon_item)) else {
-        return false;
+        return None;
     };
     let Some(use_onto) = ammo
         .vcall::<usize>(UPrimalItem_LocalUseItemOntoItem * 8)
         .and_then(GameFn::<UseOntoFn>::from_addr)
         .map(GameFn::as_fn)
     else {
-        return false;
+        return None;
     };
+    refresh_seamless_equip_window(pc);
     unsafe { use_onto(ammo.as_mut_ptr().cast(), pcp.as_mut_ptr(), weapon.as_mut_ptr().cast()) };
-    true
+    Some((now.weapon_ptr, now.loaded.class))
 }
 
 /// What the re-equip watcher needs this frame about `weapon_item`.
@@ -295,6 +372,8 @@ pub fn weapon_seen(pc: *mut c_void, weapon_item: usize) -> Seen {
         return Seen::default();
     };
     let weapon = ch.read_at::<usize>(AShooterCharacter_CurrentWeapon).and_then(obj);
+    let weapon_ptr = weapon.map_or(0, |w| w.addr());
+    let ammo_class = weapon.and_then(|w| w.read_at::<usize>(AShooterWeapon_WeaponAmmoItemTemplate)).unwrap_or(0);
     let equipped_item = weapon.and_then(|w| w.read_at::<usize>(AShooterWeapon_AssociatedPrimalItem)).unwrap_or(0);
     let clip = weapon.and_then(|w| w.read_at::<i32>(AShooterWeapon_CurrentAmmoInClip)).unwrap_or(0);
     let reloading = weapon.is_some_and(|w| {
@@ -302,7 +381,7 @@ pub fn weapon_seen(pc: *mut c_void, weapon_item: usize) -> Seen {
             || w.read_at::<u32>(AShooterWeapon_bPendingReload).is_some_and(|b| b & AShooterWeapon_bPendingReload_MASK != 0)
     });
     let in_inventory = inventory_items(ch).is_some_and(|items| items.contains(&weapon_item));
-    Seen { equipped_item, in_inventory, clip, reloading }
+    Seen { weapon_ptr, ammo_class, equipped_item, in_inventory, clip, reloading }
 }
 
 fn inventory_items(ch: GamePtr<u8>) -> Option<Vec<usize>> {
@@ -325,11 +404,22 @@ pub fn item_name(item: usize) -> String {
     GamePtr::<FString>::new(item + UPrimalItem_DescriptiveNameBase).map(|p| read_fstring(p.as_ptr())).unwrap_or_default()
 }
 
-/// Equips `item` the way its hotbar key does (`UPrimalItem::LocalUse` -> `ServerRequestInventoryUseItem`).
+/// Equips `item` the way vanilla `AShooterCharacter::ClosedInventoryUI` does: sends
+/// `ServerRequestInventoryUseItem(inv, item_id)` directly without calling `UPrimalItem::LocalUse`
+/// (which resets `LocalLastViewingInventoryTime` to `-1000.0` and forces a full equip animation).
+/// Falls back to `LocalUse` only if the RPC or inventory pointer is unavailable.
 pub fn equip_item(pc: *mut c_void, item: usize) -> bool {
     let (Some(pcp), Some(it)) = (GamePtr::<c_void>::from_ptr(pc), obj(item)) else {
         return false;
     };
+    refresh_seamless_equip_window(pc);
+    if let (Some(f), Some(ch), Some(item_id)) = (fns(), player_character(pc), it.read_at::<u64>(UPrimalItem_ItemID))
+        && let (Some(server_use), Some(inv)) =
+            (f.server_use_item, ch.read_at::<usize>(AShooterCharacter_MyInventoryComponent).and_then(obj))
+    {
+        unsafe { server_use(pcp.as_mut_ptr(), inv.as_mut_ptr().cast(), item_id) };
+        return true;
+    }
     let Some(local_use) = it.vcall::<usize>(UPrimalItem_LocalUse * 8).and_then(GameFn::<LocalUseFn>::from_addr).map(GameFn::as_fn)
     else {
         return false;
@@ -470,7 +560,8 @@ mod tests {
         let indices: Vec<Option<i32>> = Order::WHEEL[..7].iter().map(|o| o.player_action()).collect();
         assert_eq!(indices, vec![Some(1), Some(3), None, Some(9), Some(5), Some(6), Some(7)], "dino side runs ARK's whistles");
         assert!(Order::WHEEL[7..].iter().all(|o| o.player_action().is_none()), "player side sends no whistle");
-        assert_eq!(Order::WHEEL[10], Order::Ping, "ping sits top left");
+        assert_eq!(Order::WHEEL[10], Order::Waypoint, "waypoint sits beside ping");
+        assert_eq!(Order::WHEEL[11], Order::Ping, "ping sits top left");
         for o in Order::WHEEL {
             assert!(!o.label().is_empty());
         }

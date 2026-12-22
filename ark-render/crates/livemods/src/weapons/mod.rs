@@ -11,6 +11,7 @@
 //! (`ClientSetClipAmmo`) and, for a reload, `reload_refused` so the player's game stops it.
 //! Players running our client are told `weapons v1`: with shots held, their game can fill its clip
 //! the moment its own reload ends instead of a round trip later.
+pub mod ammo_switch;
 pub mod hold;
 #[cfg(target_os = "linux")]
 mod live;

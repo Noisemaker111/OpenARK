@@ -24,8 +24,13 @@ use self::model::{Effect, Phone, parse_state};
 use crate::hud::canvas::CanvasCtx;
 use crate::hud::draw_cmd::DrawList;
 
+const WM_ACTIVATE: u32 = 0x0006;
+const WM_KILLFOCUS: u32 = 0x0008;
 const WM_KEYDOWN: u32 = 0x0100;
 const WM_KEYUP: u32 = 0x0101;
+const VK_SHIFT: i32 = 0x10;
+const VK_CONTROL: i32 = 0x11;
+const VK_MENU: i32 = 0x12;
 
 struct Live {
     phone: Phone,
@@ -35,6 +40,12 @@ struct Live {
 static STATE: Mutex<Live> = Mutex::new(Live { phone: Phone::new(), opened_ms: 0 });
 /// Set every frame: in the world on a server that speaks arkmods, and nothing else has the keyboard.
 static CAN_OPEN: AtomicBool = AtomicBool::new(false);
+static OPEN_FLAG: AtomicBool = AtomicBool::new(false);
+
+/// True while the tame phone overlay is open on screen.
+pub fn is_open() -> bool {
+    OPEN_FLAG.load(Ordering::Acquire)
+}
 
 fn now_ms() -> u64 {
     static T0: OnceLock<Instant> = OnceLock::new();
@@ -57,18 +68,30 @@ fn with<R>(f: impl FnOnce(&mut Live) -> R) -> Option<R> {
 }
 
 /// Up arrow opens the phone; while it is open it takes the arrows, Enter, Space, 1-9, Esc and
-/// Backspace (each key's UP too). Everything else reaches ARK.
+/// Backspace (each key's UP too). Everything else reaches ARK. Focus loss closes cleanly and
+/// drops held-key state so ARK never sees stuck keys.
 pub fn takes_window_message(msg: u32, wparam: usize, lparam: isize) -> bool {
+    if msg == WM_KILLFOCUS || (msg == WM_ACTIVATE && (wparam & 0xFFFF) == 0) {
+        with(|l| {
+            l.phone.close();
+            l.phone.release_keys();
+            OPEN_FLAG.store(false, Ordering::Release);
+        });
+        return false;
+    }
     if msg != WM_KEYDOWN && msg != WM_KEYUP {
         return false;
     }
     let down = msg == WM_KEYDOWN;
     let repeat = down && (lparam >> 30) & 1 == 1;
+    let modifiers =
+        crate::ue::is_key_down(VK_CONTROL) || crate::ue::is_key_down(VK_MENU) || crate::ue::is_key_down(VK_SHIFT);
     let now = now_ms();
-    let can_open = CAN_OPEN.load(Ordering::Acquire) && crate::ue::ark_has_focus() && !repeat;
+    let can_open = CAN_OPEN.load(Ordering::Acquire) && crate::ue::ark_has_focus() && !repeat && !modifiers;
     let Some((swallow, effect)) = with(|l| {
         let was_open = l.phone.is_open();
         let r = l.phone.on_key(down, wparam, can_open, now);
+        OPEN_FLAG.store(l.phone.is_open(), Ordering::Release);
         if !was_open && l.phone.is_open() {
             l.opened_ms = now;
             crate::log("phone: up arrow, calling the tracker");
@@ -101,15 +124,23 @@ pub fn on_server_reply(arg: &str) {
 /// Every `AShooterHUD::DrawHUD`: notes whether the phone may open, runs its timers, draws it.
 pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
     let has_pc = game_toolkit::ptr::GamePtr::<c_void>::from_ptr(pc).is_some();
-    let in_world = has_pc && crate::livemods::speaks() && crate::pings::wheel_blocked(pc).is_none();
+    let other_open = crate::chat::is_input_open() || crate::map::is_interactive_open() || crate::wheel::is_open();
+    let in_world = has_pc
+        && !other_open
+        && crate::livemods::speaks()
+        && crate::pings::ammo_wheel_blocked(pc).is_none()
+        && !crate::pings::is_key_claimed_by_game(pc, model::VK_UP as i32);
     CAN_OPEN.store(in_world, Ordering::Release);
     let now = now_ms();
     with(|l| {
-        // ARK took the screen (inventory, map, menu): put the phone away.
-        if l.phone.is_open() && has_pc && unsafe { crate::map::is_ark_ui_consuming_input(pc) } {
+        // ARK or another OpenARK overlay took the screen (inventory, map, chat, wheel): put the phone away.
+        if l.phone.is_open()
+            && (other_open || (has_pc && unsafe { crate::map::is_ark_ui_consuming_input(pc) }))
+        {
             l.phone.close();
         }
         l.phone.tick(now);
+        OPEN_FLAG.store(l.phone.is_open(), Ordering::Release);
         if l.phone.is_open() {
             let mut list = DrawList::new(ctx.clip_x, ctx.clip_y);
             draw::draw_phone(&mut list, &l.phone, l.opened_ms, now);
@@ -149,7 +180,10 @@ pub fn agent_action(arg: &str) -> Result<String, String> {
     })
     .ok_or("phone state unavailable")??;
     // The agent presses no real key, so nothing waits for a key-up.
-    with(|l| l.phone.release_keys());
+    with(|l| {
+        l.phone.release_keys();
+        OPEN_FLAG.store(l.phone.is_open(), Ordering::Release);
+    });
     apply(effect);
     Ok(with(|l| describe(&l.phone, now)).unwrap_or_default())
 }

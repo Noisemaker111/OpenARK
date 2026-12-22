@@ -1,24 +1,24 @@
 //! Hold-for-wheel (opt `wheel`, live toggle, off by default until the parity gate takes UI opts). Hold the ping key (middle mouse)
-//! past 350 ms for the command wheel: the left half is the player side (ping, map, weapon light, name tags),
+//! past 350 ms for the command wheel: the left half is the player side (ping, waypoint, map, weapon light, name tags),
 //! the right half the dino side (ARK's whistles: follow, stop, move here, attack, stances). Hold it
 //! while aiming at one of your own tames and that tame's stock commands open instead (`tame.rs`).
-//! Hold R with a weapon that has more than one ammo type in the inventory for an ammo wheel; a
-//! pick swaps the ammo and puts the weapon straight back in hand to reload (`reequip.rs`). A quick
-//! middle click places a quick waypoint (pinging is the wheel's Ping slice); a short R reloads. Move the mouse to pick, then release the key or click; Esc or
-//! right-click cancels. The camera holds still while a wheel is open. Every slice has ARK's icon.
+//! Plain middle clicks are never intercepted — they go straight to ARK and mods untouched.
+//! Hold R (or the player's bound Reload key) with a weapon that has more than one ammo type in the
+//! inventory for an ammo wheel; a pick swaps the ammo seamlessly without putting the gun away
+//! (`reequip.rs`). A short reload tap reloads as usual. Move the mouse to pick, then release the
+//! key or click; Esc or right-click cancels. The camera holds still while a wheel is open. Every
+//! slice has ARK's icon.
 //!
-//! Wiring: `on_window_message` runs first in the map module's `ProcessMessage` detour (R key,
+//! Wiring: `on_window_message` runs first in the map module's `ProcessMessage` detour (reload key,
 //! mouse while open), `draw_on_hud` runs every `AShooterHUD::DrawHUD` (hold timing, game calls,
-//! drawing), and `pings::tick` takes the clicks through `take_middle_click` / `take_ping_order`.
+//! drawing), and `pings::tick` takes picks through `take_waypoint_order` / `take_ping_order`.
 //! All of it is on the game thread.
 
 mod agent;
 pub mod ammo;
 pub mod bench;
-pub use ::ark_ui::wheel::{draw, hold, icons, tame};
+pub use ::ark_ui::wheel::{draw, hold, icons, input, reequip, tame};
 pub mod game;
-pub mod input;
-pub mod reequip;
 
 use core::ffi::c_void;
 use std::sync::Mutex;
@@ -40,6 +40,11 @@ use crate::hud::ark_ui_tex::ArkUiTex;
 use crate::hud::canvas::CanvasCtx;
 use crate::hud::draw_cmd::{DrawList, TextureRef};
 use crate::opt_registry::{ids, is_enabled};
+use crate::pings::CapturedAim;
+
+const VK_SHIFT: i32 = 0x10;
+const VK_CONTROL: i32 = 0x11;
+const VK_MENU: i32 = 0x12;
 
 /// Raw mouse counts to wheel pixels at 1080p.
 const MOUSE_TO_PX: f32 = 0.6;
@@ -90,15 +95,6 @@ struct TameMenu {
     saved_category: i32,
 }
 
-/// What one frame of the middle button turned into.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Middle {
-    /// A quick click: pings::tick places a quick waypoint.
-    Click,
-    /// Held past [`MIDDLE_HOLD_OPEN_MS`]: open the command (or tame) wheel.
-    OpenWheel,
-}
-
 struct State {
     started: Instant,
     middle: HoldTimer,
@@ -108,7 +104,11 @@ struct State {
     ammo: Vec<AmmoOption>,
     weapon_item: usize,
     ammo_scanned_ms: Option<u64>,
-    can_open: bool,
+    can_open_middle: bool,
+    can_open_ammo: bool,
+    reload_vk: usize,
+    /// Crosshair aim captured the moment middle mouse went down (used by Waypoint / Ping slices).
+    press_aim: Option<CapturedAim>,
     layout: WheelLayout,
     pending: Option<Pending>,
     tame: Option<TameMenu>,
@@ -130,7 +130,10 @@ impl State {
             ammo: Vec::new(),
             weapon_item: 0,
             ammo_scanned_ms: None,
-            can_open: false,
+            can_open_middle: false,
+            can_open_ammo: false,
+            reload_vk: input::VK_R,
+            press_aim: None,
             layout: WheelLayout::for_screen(1920.0, 1080.0),
             pending: None,
             tame: None,
@@ -155,6 +158,7 @@ impl State {
     fn open_wheel(&mut self, kind: Kind) {
         let now = self.now_ms();
         self.open = Some(OpenWheel { kind, cursor: [0.0, 0.0], hovered: None, opened_ms: now, moves: 0, sticky: false, agent: self.agent_driving || bench::held() != 0 });
+        OPEN_FLAG.store(true, Ordering::Release);
         crate::log(&format!("wheel: {} wheel open", kind_name(kind)));
     }
 
@@ -173,6 +177,7 @@ impl State {
         self.tame = Some(menu);
         let now = self.now_ms();
         self.open = Some(OpenWheel { kind: Kind::Tame, cursor: [0.0, 0.0], hovered: None, opened_ms: now, moves: 0, sticky, agent: self.agent_driving || bench::held() != 0 });
+        OPEN_FLAG.store(true, Ordering::Release);
     }
 
     /// The tame wheel is gone for good: ARK's radial category goes back to what it was.
@@ -187,6 +192,7 @@ impl State {
         let Some(w) = self.open.take() else {
             return;
         };
+        OPEN_FLAG.store(false, Ordering::Release);
         let choice = w.hovered.and_then(|i| match w.kind {
             Kind::Orders => Order::WHEEL.get(i).map(|o| Pending::Order(*o)),
             Kind::Ammo => self.ammo.get(i).filter(|a| !a.equipped).map(|a| Pending::Ammo { item: a.item, weapon_item: self.weapon_item }),
@@ -201,19 +207,24 @@ impl State {
         }
         match choice {
             Some(p) => self.pending = Some(p),
-            None => crate::log(&format!(
-                "wheel: {} wheel closed without a choice ({} mouse moves, cursor {:.0},{:.0}, open {} ms)",
-                kind_name(w.kind),
-                w.moves,
-                w.cursor[0],
-                w.cursor[1],
-                self.now_ms().saturating_sub(w.opened_ms)
-            )),
+            None => {
+                self.press_aim = None;
+                crate::log(&format!(
+                    "wheel: {} wheel closed without a choice ({} mouse moves, cursor {:.0},{:.0}, open {} ms)",
+                    kind_name(w.kind),
+                    w.moves,
+                    w.cursor[0],
+                    w.cursor[1],
+                    self.now_ms().saturating_sub(w.opened_ms)
+                ));
+            }
         }
     }
 
     fn cancel(&mut self, why: &str) {
         if let Some(w) = self.open.take() {
+            OPEN_FLAG.store(false, Ordering::Release);
+            self.press_aim = None;
             crate::log(&format!("wheel: {} wheel cancelled ({why})", kind_name(w.kind)));
             if w.kind == Kind::Tame {
                 self.close_tame();
@@ -254,29 +265,42 @@ impl State {
     }
 
     /// Middle (ping key), once a frame: polled, ARK keeps its own binding of the button. A
-    /// release before [`MIDDLE_HOLD_OPEN_MS`] is a click (quick waypoint); holding past it opens
-    /// the command wheel, and letting go then confirms the hovered slice.
-    fn poll_middle(&mut self, now: u64, down: bool, can_open: bool) -> Option<Middle> {
+    /// release before [`MIDDLE_HOLD_OPEN_MS`] is a plain click — we do NOTHING so it passes
+    /// straight to the game and mods untouched. Holding past [`MIDDLE_HOLD_OPEN_MS`] opens the
+    /// command (or tame) wheel, and releasing confirms the hovered slice.
+    ///
+    /// Returns `(just_pressed_to_capture_aim, open_wheel)`.
+    fn poll_middle(&mut self, now: u64, down: bool, can_open: bool) -> (bool, bool) {
+        let mut just_pressed = false;
         if down && !self.middle.is_down() {
             if self.open.is_some_and(|w| w.sticky) {
                 self.cancel("ping key");
                 self.middle.press(now);
                 self.middle.swallow_release();
-            } else if self.open.is_none_or(|w| w.kind != Kind::Ammo) {
+            } else if can_open && self.open.is_none() {
                 self.middle.press(now);
+                just_pressed = true;
             }
         }
         let may_open = can_open && self.open.is_none();
-        match self.middle.poll(now, down, may_open)? {
-            HoldEvent::Tap => Some(Middle::Click),
-            HoldEvent::Open => Some(Middle::OpenWheel),
-            HoldEvent::Release => {
+        let open_wheel = match self.middle.poll(now, down, may_open) {
+            Some(HoldEvent::Tap) => {
+                // Plain middle click: discard captured aim and do nothing of ours.
+                self.press_aim = None;
+                false
+            }
+            Some(HoldEvent::Open) => true,
+            Some(HoldEvent::Release) => {
                 if self.open.is_some_and(|w| matches!(w.kind, Kind::Orders | Kind::Tame) && !w.sticky) {
                     self.confirm();
+                } else {
+                    self.press_aim = None;
                 }
-                None
+                false
             }
-        }
+            None => false,
+        };
+        (just_pressed, open_wheel)
     }
 
     fn update_hover(&mut self) {
@@ -291,6 +315,7 @@ impl State {
         let started = self.started;
         *self = Self::new();
         self.started = started;
+        OPEN_FLAG.store(false, Ordering::Release);
     }
 }
 
@@ -304,8 +329,9 @@ fn kind_name(k: Kind) -> &'static str {
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static RESOLVED: AtomicBool = AtomicBool::new(false);
-static MIDDLE_CLICK: AtomicBool = AtomicBool::new(false);
-static PING_ORDER: AtomicBool = AtomicBool::new(false);
+static OPEN_FLAG: AtomicBool = AtomicBool::new(false);
+static PENDING_WAYPOINT: Mutex<Option<Option<CapturedAim>>> = Mutex::new(None);
+static PENDING_PING: Mutex<Option<Option<CapturedAim>>> = Mutex::new(None);
 
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     let mut g = STATE.lock().ok()?;
@@ -317,19 +343,19 @@ pub fn enabled() -> bool {
     RESOLVED.load(Ordering::Acquire) && is_enabled(ids::WHEEL) && !crate::host::is_deactivated()
 }
 
-/// True while the wheel owns the ping key (a click fires on release, not on press).
-pub fn owns_ping_key() -> bool {
-    enabled()
+/// True while any OpenARK wheel (command, ammo, or tame) is currently open on screen.
+pub fn is_open() -> bool {
+    OPEN_FLAG.load(Ordering::Acquire)
 }
 
-/// A quick click of the ping key happened (pings::tick places a quick waypoint).
-pub fn take_middle_click() -> bool {
-    MIDDLE_CLICK.swap(false, Ordering::AcqRel)
+/// The wheel's Waypoint slice was picked (carries the aim captured on middle-mouse press).
+pub fn take_waypoint_order() -> Option<Option<CapturedAim>> {
+    PENDING_WAYPOINT.lock().ok()?.take()
 }
 
-/// The wheel's Ping slice was picked.
-pub fn take_ping_order() -> bool {
-    PING_ORDER.swap(false, Ordering::AcqRel)
+/// The wheel's Ping slice was picked (carries the aim captured on middle-mouse press).
+pub fn take_ping_order() -> Option<Option<CapturedAim>> {
+    PENDING_PING.lock().ok()?.take()
 }
 
 /// Resolves the game calls (payload activation). The opt is read on every use, so turning it on
@@ -342,7 +368,7 @@ pub fn install() {
     RESOLVED.store(ok, Ordering::Release);
     if ok {
         crate::log(&format!(
-            "wheel: ready (hold ping key: commands, or a tame's own commands while aiming at it; hold R: ammo; opt {})",
+            "wheel: ready (hold ping key: commands/waypoint/ping, or a tame's own commands while aiming at it; hold reload: ammo; opt {})",
             if is_enabled(ids::WHEEL) { "on" } else { "off" }
         ));
     }
@@ -350,15 +376,20 @@ pub fn install() {
 
 pub fn on_deactivate() {
     RESOLVED.store(false, Ordering::Release);
-    MIDDLE_CLICK.store(false, Ordering::Release);
-    PING_ORDER.store(false, Ordering::Release);
+    OPEN_FLAG.store(false, Ordering::Release);
+    if let Ok(mut g) = PENDING_WAYPOINT.lock() {
+        *g = None;
+    }
+    if let Ok(mut g) = PENDING_PING.lock() {
+        *g = None;
+    }
     with_state(State::reset);
 }
 
 
 /// First look at every window message (map module's `ProcessMessage` detour, game thread).
-/// True: ARK must not see it. `replay_key_down(wparam, lparam)` hands ARK a held-back R press
-/// (a tap) right before this R key-up goes on to ARK.
+/// True: ARK must not see it. `replay_key_down(wparam, lparam)` hands ARK a held-back reload press
+/// (a tap) right before this key-up goes on to ARK.
 pub fn takes_window_message<R>(msg: u32, wparam: usize, lparam: isize, replay_key_down: impl FnOnce(usize, isize) -> R) -> bool {
     match route_window_message(msg, wparam, lparam) {
         Route::Pass => false,
@@ -373,12 +404,18 @@ pub fn takes_window_message<R>(msg: u32, wparam: usize, lparam: isize, replay_ke
 fn route_window_message(msg: u32, wparam: usize, lparam: isize) -> Route {
     let on = enabled();
     let has_focus = crate::ue::ark_has_focus();
-    with_state(|st| st.route_message(msg, wparam, lparam, on, has_focus, crate::ue::raw_mouse_delta)).unwrap_or(Route::Pass)
+    let modifiers_held =
+        crate::ue::is_key_down(VK_CONTROL) || crate::ue::is_key_down(VK_MENU) || crate::ue::is_key_down(VK_SHIFT);
+    with_state(|st| {
+        st.route_message(msg, wparam, lparam, on, has_focus, modifiers_held, crate::ue::raw_mouse_delta)
+    })
+    .unwrap_or(Route::Pass)
 }
 
 impl State {
     /// One window message through the router into the wheel state. `raw_mouse` decodes a
     /// `WM_INPUT` (asked only while a wheel is open).
+    #[allow(clippy::too_many_arguments)]
     fn route_message(
         &mut self,
         msg: u32,
@@ -386,12 +423,19 @@ impl State {
         lparam: isize,
         on: bool,
         has_focus: bool,
+        modifiers_held: bool,
         raw_mouse: impl FnOnce(isize) -> Option<(i32, i32)>,
     ) -> Route {
         if !on && self.open.is_some() {
             self.cancel("opt turned off");
         }
-        let ctx = RouteCtx { has_focus, wheel_open: self.open.is_some(), ammo_ready: on && self.can_open && !self.ammo.is_empty() };
+        let ctx = RouteCtx {
+            has_focus,
+            wheel_open: self.open.is_some(),
+            ammo_ready: on && self.can_open_ammo && !self.ammo.is_empty(),
+            reload_vk: self.reload_vk,
+            modifiers_held,
+        };
         let raw = (msg == WM_INPUT && ctx.wheel_open).then(|| raw_mouse(lparam)).flatten();
         let mut reload_up: Option<HoldEvent> = None;
         let State { router, reload, .. } = self;
@@ -408,10 +452,10 @@ impl State {
         route
     }
 
-    /// Every frame: R held past the tap time opens the ammo wheel (when there is another type to
-    /// switch to; `build_options` is empty otherwise).
+    /// Every frame: reload key held past the tap time opens the ammo wheel (when there is another
+    /// type to switch to; `build_options` is empty otherwise).
     fn poll_reload_hold(&mut self, now: u64) {
-        let may_open_ammo = self.can_open && self.open.is_none() && !self.ammo.is_empty();
+        let may_open_ammo = self.can_open_ammo && self.open.is_none() && !self.ammo.is_empty();
         if self.reload.poll(now, self.router.holding_reload(), may_open_ammo) == Some(HoldEvent::Open) {
             self.open_wheel(Kind::Ammo);
         }
@@ -443,12 +487,20 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
         });
         return;
     }
-    let blocked = crate::pings::wheel_blocked(pc);
+    let blocked_middle = crate::pings::wheel_blocked(pc);
+    let blocked_ammo = crate::pings::ammo_wheel_blocked(pc);
     // A bench script's held key is the input, so it has the window's focus too (`bench.rs`).
     let bench = bench::held();
-    let can_open = blocked.is_none() && (bench != 0 || crate::ue::ark_has_focus());
+    let has_focus = bench != 0 || crate::ue::ark_has_focus();
+    let can_open_middle = blocked_middle.is_none() && has_focus;
+    let can_open_ammo = blocked_ammo.is_none() && has_focus;
+    let reload_vk = crate::pings::reload_key_vk(pc);
     let ping_cfg = crate::map::settings::snapshot().ping;
-    let middle_down = ping_cfg.enabled && ((ping_cfg.key_vk > 0 && crate::ue::is_key_down(ping_cfg.key_vk)) || bench & bench::MIDDLE != 0);
+    let modifiers_held =
+        crate::ue::is_key_down(VK_CONTROL) || crate::ue::is_key_down(VK_MENU) || crate::ue::is_key_down(VK_SHIFT);
+    let middle_down = ping_cfg.enabled
+        && ((!modifiers_held && ping_cfg.key_vk > 0 && crate::ue::is_key_down(ping_cfg.key_vk))
+            || bench & bench::MIDDLE != 0);
 
     // Ammo list refresh (cheap reads, 4 times a second, plus right before the wheel opens).
     let rescan = with_state(|st| {
@@ -460,9 +512,11 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
     .unwrap_or(false);
     let scanned = rescan.then(|| game::scan_ammo(pc));
 
-    let (pending, open_middle) = with_state(|st| {
+    let (pending, just_pressed_middle, open_middle) = with_state(|st| {
         let now = st.now_ms();
-        st.can_open = can_open;
+        st.can_open_middle = can_open_middle;
+        st.can_open_ammo = can_open_ammo;
+        st.reload_vk = reload_vk;
         st.layout = WheelLayout::for_screen(ctx.clip_x, ctx.clip_y);
         if let Some(scan) = scanned {
             st.ammo_scanned_ms = Some(now);
@@ -477,26 +531,30 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
                 }
             }
         }
-        let open_middle = match st.poll_middle(now, middle_down, can_open) {
-            Some(Middle::Click) => {
-                MIDDLE_CLICK.store(true, Ordering::Release);
-                false
-            }
-            Some(Middle::OpenWheel) => true,
-            None => false,
-        };
-        // R: pressed and released by window messages; only the opening is timed here.
+        let (just_pressed, open_middle) = st.poll_middle(now, middle_down, can_open_middle);
+        // Reload key: pressed and released by window messages; only the opening is timed here.
         st.poll_reload_hold(now);
-        let lost = st.open.is_some_and(|w| if w.agent { blocked.is_some() } else { !can_open });
-        if lost {
-            st.cancel(blocked.unwrap_or("ARK lost focus"));
+        let lost_reason = st.open.and_then(|w| {
+            let (blocked, can) = match w.kind {
+                Kind::Ammo => (blocked_ammo, can_open_ammo),
+                Kind::Orders | Kind::Tame => (blocked_middle, can_open_middle),
+            };
+            let lost = if w.agent { blocked.is_some() } else { !can };
+            lost.then(|| blocked.unwrap_or("ARK lost focus"))
+        });
+        if let Some(why) = lost_reason {
+            st.cancel(why);
             st.middle.swallow_release();
             st.reload.swallow_release();
         }
-        (st.pending.take(), open_middle)
+        (st.pending.take(), just_pressed, open_middle)
     })
-    .unwrap_or((None, false));
+    .unwrap_or((None, false, false));
 
+    if just_pressed_middle {
+        let aim = crate::pings::capture_crosshair(pc);
+        with_state(|st| st.press_aim = aim);
+    }
     if open_middle {
         open_middle_wheel(pc);
     }
@@ -532,9 +590,18 @@ fn open_middle_wheel(pc: *mut c_void) {
 }
 
 fn run_pending(pc: *mut c_void, p: Pending) {
+    let captured_aim = with_state(|st| st.press_aim.take()).flatten();
     match p {
+        Pending::Order(Order::Waypoint) => {
+            if let Ok(mut g) = PENDING_WAYPOINT.lock() {
+                *g = Some(captured_aim);
+            }
+            crate::log("wheel: Waypoint");
+        }
         Pending::Order(Order::Ping) => {
-            PING_ORDER.store(true, Ordering::Release);
+            if let Ok(mut g) = PENDING_PING.lock() {
+                *g = Some(captured_aim);
+            }
             crate::log("wheel: Ping");
         }
         Pending::Order(o) => {
@@ -545,12 +612,12 @@ fn run_pending(pc: *mut c_void, p: Pending) {
             let name = with_state(|st| st.ammo.iter().find(|a| a.item == item).map(|a| a.name.clone()))
                 .flatten()
                 .unwrap_or_default();
-            let ok = game::switch_ammo(pc, item, weapon_item);
-            crate::log(&format!("wheel: load {name} ({})", if ok { "sent" } else { "weapon or ammo changed" }));
+            let swapped = game::switch_ammo(pc, item, weapon_item);
+            crate::log(&format!("wheel: load {name} ({})", if swapped.is_some() { "sent" } else { "weapon or ammo changed" }));
             with_state(|st| {
                 st.ammo_scanned_ms = None;
-                if ok {
-                    st.reequip = Some(ReEquip::new(weapon_item, st.now_ms()));
+                if let Some((old_weapon_ptr, old_ammo_class)) = swapped {
+                    st.reequip = Some(ReEquip::new(weapon_item, old_weapon_ptr, old_ammo_class, st.now_ms()));
                 }
             });
         }
@@ -581,7 +648,8 @@ fn run_pending(pc: *mut c_void, p: Pending) {
     }
 }
 
-/// After an ammo pick: watch the server swap the ammo, put the weapon back in hand, reload.
+/// After an ammo pick: keep the seamless no-equip-anim window fresh while the server swaps the
+/// ammo directly, clear the viewmodel dip when the new weapon arrives, and ensure it reloads.
 fn tick_reequip(pc: *mut c_void) {
     let Some(weapon_item) = with_state(|st| st.reequip.map(|r| r.weapon_item)).flatten() else {
         return;
@@ -595,15 +663,27 @@ fn tick_reequip(pc: *mut c_void) {
         return;
     };
     let finished = match step {
-        Step::Wait => false,
+        Step::Wait => {
+            // Keep LocalLastViewingInventoryTime fresh under lag so AShooterWeapon::OnEquip still
+            // skips EquipAnim when the replicated weapon arrives.
+            game::refresh_seamless_equip_window(pc);
+            false
+        }
+        Step::SettleDirect => {
+            game::clear_equip_dip(pc);
+            false
+        }
         Step::Equip => {
             let ok = game::equip_item(pc, weapon_item);
-            crate::log(&format!("wheel: ammo swapped by the server; re-equipping the weapon ({})", if ok { "sent" } else { "failed" }));
+            crate::log(&format!(
+                "wheel: stock server unequipped on ammo swap; re-equipping seamlessly ({})",
+                if ok { "sent" } else { "failed" }
+            ));
             !ok
         }
         Step::Reload => {
             let ok = game::press_reload(pc);
-            crate::log(&format!("wheel: weapon back in hand with an empty clip; reload ({})", if ok { "pressed" } else { "failed" }));
+            crate::log(&format!("wheel: weapon ready with an empty clip; reload ({})", if ok { "pressed" } else { "failed" }));
             true
         }
         Step::Done(what) => {
@@ -611,7 +691,7 @@ fn tick_reequip(pc: *mut c_void) {
             true
         }
         Step::GiveUp(why) => {
-            crate::log(&format!("wheel: ammo switch re-equip stopped: {why}"));
+            crate::log(&format!("wheel: ammo switch watcher stopped: {why}"));
             true
         }
     };
@@ -691,14 +771,21 @@ mod tests {
     }
 
     #[test]
-    fn moving_up_left_then_releasing_picks_ping_and_click_never_double_fires() {
+    fn moving_up_left_then_releasing_picks_ping_and_waypoint_and_click_never_double_fires() {
         let mut st = State::new();
         st.open_wheel(Kind::Orders);
-        st.on_input(WheelInput::MouseMove { dx: -100, dy: -400 });
-        assert_eq!(st.open.unwrap().hovered, Some(10));
+        st.on_input(WheelInput::MouseMove { dx: -80, dy: -400 });
+        assert_eq!(st.open.unwrap().hovered, Some(11));
         st.confirm();
         assert_eq!(st.pending.take(), Some(Pending::Order(Order::Ping)));
         assert!(st.open.is_none());
+
+        st.open_wheel(Kind::Orders);
+        st.on_input(WheelInput::MouseMove { dx: -300, dy: -220 });
+        assert_eq!(st.open.unwrap().hovered, Some(10));
+        st.confirm();
+        assert_eq!(st.pending.take(), Some(Pending::Order(Order::Waypoint)), "Waypoint sits beside Ping on the top-left");
+
         st.open_wheel(Kind::Orders);
         st.on_input(WheelInput::MouseMove { dx: 30, dy: -400 });
         st.confirm();
@@ -713,89 +800,100 @@ mod tests {
         assert_eq!(st.middle.poll(400, false, true), Some(HoldEvent::Release), "the release after a click is no tap");
     }
 
-    /// Middle button frame by frame at 60 fps (Jon: "make the waypoint not 2 middle clicks" and
-    /// "wait till I can tell that's actually a hold"). One quick click is one waypoint; only a
-    /// press held past 350 ms opens the wheel, and a release after it opened never also clicks.
+    /// Jon's middle-mouse rule ("Waypoint on click: Move to hold menu"):
+    /// - A plain middle click does NOTHING of ours in any situation — untouched for the game and mods.
+    /// - Only a real hold (>= 350 ms) while looking at the world opens the wheel.
+    /// - Waypoint and Ping sit side by side for quick hold-flick-release.
     #[test]
-    fn middle_click_is_one_waypoint_and_only_a_real_hold_opens_the_wheel() {
+    fn plain_middle_click_does_nothing_and_only_a_real_hold_opens_the_wheel() {
         const FRAME: u64 = 16;
-        // Drives the button down over [down_at, up_at) and returns what each frame produced.
-        fn press(st: &mut State, down_at: u64, up_at: u64, mut during: impl FnMut(&mut State, u64)) -> Vec<(u64, Middle)> {
-            let mut out = Vec::new();
+        // Drives the button down over [down_at, up_at) and returns frames where the wheel opened.
+        fn press(st: &mut State, down_at: u64, up_at: u64, mut during: impl FnMut(&mut State, u64)) -> Vec<u64> {
+            let mut opened = Vec::new();
             let mut t = down_at;
             while t <= up_at + 2 * FRAME {
-                let ev = st.poll_middle(t, t < up_at, true);
-                if ev == Some(Middle::OpenWheel) {
+                let (_, open) = st.poll_middle(t, t < up_at, true);
+                if open {
                     st.open_wheel(Kind::Orders);
+                    opened.push(t);
                 }
-                out.extend(ev.map(|e| (t, e)));
                 during(st, t);
                 t += FRAME;
             }
-            out
+            opened
         }
         let mut st = State::new();
 
-        // Quick click (~110 ms): one Click on the release frame, no wheel.
-        assert_eq!(press(&mut st, 1000, 1110, |_, _| {}), vec![(1112, Middle::Click)]);
-        assert!(st.open.is_none());
+        // Quick click (~110 ms): does NOTHING of ours (no wheel, no pending waypoint or ping).
+        assert!(press(&mut st, 1000, 1110, |_, _| {}).is_empty());
+        assert!(st.open.is_none() && st.pending.is_none());
 
-        // Jon's slowest real clicks (log: the old 200 ms wheel opened 15-46 ms early, so ~250 ms
-        // presses): still a click.
-        let ev = press(&mut st, 2000, 2250, |_, _| {});
-        assert_eq!(ev, vec![(2256, Middle::Click)], "a 250 ms click must not flash the wheel");
+        // Slow click (~250 ms): still does NOTHING of ours.
+        assert!(press(&mut st, 2000, 2250, |_, _| {}).is_empty());
+        assert!(st.open.is_none() && st.pending.is_none());
 
-        // Two clicks 600 ms apart (Jon's pace in the log): two waypoints, nothing in between.
-        let mut ev = press(&mut st, 3000, 3100, |_, _| {});
-        ev.extend(press(&mut st, 3600, 3700, |_, _| {}));
-        assert_eq!(ev.iter().map(|e| e.1).collect::<Vec<_>>(), vec![Middle::Click, Middle::Click]);
+        // Two clicks 600 ms apart: neither triggers anything of ours.
+        assert!(press(&mut st, 3000, 3100, |_, _| {}).is_empty());
+        assert!(press(&mut st, 3600, 3700, |_, _| {}).is_empty());
+        assert!(st.open.is_none() && st.pending.is_none());
 
-        // Hold: nothing before 350 ms, the wheel opens on the first frame at or past it, and the
-        // release confirms the hovered slice instead of clicking.
-        let ev = press(&mut st, 4000, 4900, |st, t| {
+        // Hold + flick up-left to Waypoint + release: opens at 350 ms and picks Waypoint on release.
+        let opened = press(&mut st, 4000, 4900, |st, t| {
             assert_eq!(st.open.is_some(), (4350..4900).contains(&t), "wheel state at {t}");
             if t == 4496 {
-                st.on_input(WheelInput::MouseMove { dx: -100, dy: -400 });
+                st.on_input(WheelInput::MouseMove { dx: -300, dy: -220 });
             }
         });
-        assert_eq!(ev, vec![(4352, Middle::OpenWheel)]);
+        assert_eq!(opened, vec![4352]);
         assert!(st.open.is_none());
-        assert_eq!(st.pending.take(), Some(Pending::Order(Order::Ping)), "Ping slice is the ping");
+        assert_eq!(st.pending.take(), Some(Pending::Order(Order::Waypoint)), "hold-flick-release picks Waypoint");
+
+        // Hold + flick up-left to Ping + release: picks Ping.
+        let opened = press(&mut st, 5000, 5800, |st, t| {
+            if t == 5496 {
+                st.on_input(WheelInput::MouseMove { dx: -80, dy: -400 });
+            }
+        });
+        assert_eq!(opened, vec![5352]);
+        assert_eq!(st.pending.take(), Some(Pending::Order(Order::Ping)), "hold-flick-release picks Ping");
 
         // Left click during the hold (through the real message router): before the wheel opens
         // it goes to ARK and the hold still opens on time; once open the wheel takes it as the
         // pick, and the middle release afterwards does nothing.
         use self::input::{WM_LBUTTONDOWN, WM_LBUTTONUP};
-        let ev = press(&mut st, 5000, 5800, |st, t| {
+        let opened = press(&mut st, 6000, 6800, |st, t| {
             let click = |st: &mut State| {
-                let down = st.route_message(WM_LBUTTONDOWN, 1, 0, true, true, |_| None);
-                (down, st.route_message(WM_LBUTTONUP, 0, 0, true, true, |_| None))
+                let down = st.route_message(WM_LBUTTONDOWN, 1, 0, true, true, false, |_| None);
+                (down, st.route_message(WM_LBUTTONUP, 0, 0, true, true, false, |_| None))
             };
-            if t == 5160 {
+            if t == 6160 {
                 assert_eq!(click(st), (Route::Pass, Route::Pass), "wheel not open yet: ARK's click");
                 assert!(st.pending.is_none() && st.open.is_none());
             }
-            if t == 5480 {
+            if t == 6480 {
                 st.on_input(WheelInput::MouseMove { dx: 400, dy: 0 });
                 assert_eq!(click(st), (Route::Swallow, Route::Swallow), "the wheel's click");
                 assert_eq!(st.pending.take(), Some(Pending::Order(Order::Attack)));
             }
         });
-        assert_eq!(ev, vec![(5352, Middle::OpenWheel)], "the release after the pick is no click");
+        assert_eq!(opened, vec![6352], "the release after the pick does nothing");
         assert!(st.open.is_none());
 
-        // Released just past the threshold, after the opening frame: the wheel showed, so the
-        // release closes it (no choice, no waypoint).
-        let ev = press(&mut st, 6000, 6000 + MIDDLE_HOLD_OPEN_MS + 5, |_, _| {});
-        assert_eq!(ev, vec![(6352, Middle::OpenWheel)]);
+        // Released just past the threshold without choosing a slice: closes with no action.
+        let opened = press(&mut st, 7000, 7000 + MIDDLE_HOLD_OPEN_MS + 5, |_, _| {});
+        assert_eq!(opened, vec![7352]);
         assert!(st.open.is_none() && st.pending.is_none());
 
-        // Released just past the threshold but before any frame saw it (a 40 fps hitch): the wheel
-        // never showed, so the player got a click.
-        st.middle.press(7000);
-        assert_eq!(st.poll_middle(7340, true, true), None);
-        assert_eq!(st.poll_middle(7365, false, true), Some(Middle::Click));
-        assert!(st.open.is_none());
+        // Released just past the threshold during a frame hitch before opening: still does nothing.
+        assert_eq!(st.poll_middle(8000, true, true), (true, false));
+        assert_eq!(st.poll_middle(8340, true, true), (false, false));
+        assert_eq!(st.poll_middle(8365, false, true), (false, false));
+        assert!(st.open.is_none() && st.pending.is_none());
+
+        // Blocked state (can_open = false): pressing middle mouse does not even start a hold timer.
+        assert_eq!(st.poll_middle(9000, true, false), (false, false));
+        assert_eq!(st.poll_middle(9500, true, false), (false, false));
+        assert!(st.open.is_none() && st.pending.is_none());
 
         // The ammo wheel's R timing is unchanged.
         assert_eq!(st.reload, HoldTimer::new(hold::HOLD_OPEN_MS));
@@ -848,22 +946,22 @@ mod tests {
         let mut st = State::new();
         st.ammo = build_options(&[darts], &LoadedAmmo { class: 0x5D10, name: "Simple Rifle Ammo".into(), icon_res: 0 });
         st.weapon_item = 0x77;
-        st.can_open = true;
+        st.can_open_ammo = true;
         let no_raw = |_| None;
-        assert_eq!(st.route_message(WM_KEYDOWN, VK_R, 0x13, true, true, no_raw), Route::Swallow, "R is held back");
+        assert_eq!(st.route_message(WM_KEYDOWN, VK_R, 0x13, true, true, false, no_raw), Route::Swallow, "R is held back");
         st.poll_reload_hold(100);
         assert!(st.open.is_none(), "still a possible tap");
         st.poll_reload_hold(250);
         assert_eq!(st.open.map(|w| w.kind), Some(Kind::Ammo));
         st.on_input(WheelInput::MouseMove { dx: 0, dy: 400 });
-        assert_eq!(st.route_message(WM_KEYUP, VK_R, 0x13, true, true, no_raw), Route::Swallow, "the confirming release");
+        assert_eq!(st.route_message(WM_KEYUP, VK_R, 0x13, true, true, false, no_raw), Route::Swallow, "the confirming release");
         assert_eq!(st.pending, Some(Pending::Ammo { item: 0x51, weapon_item: 0x77 }));
 
         // Nothing in the bag but the type in the gun: R goes straight to ARK.
         let mut st = State::new();
-        st.can_open = true;
+        st.can_open_ammo = true;
         st.ammo = build_options(&[], &LoadedAmmo { class: 0x5D10, name: "Simple Rifle Ammo".into(), icon_res: 0 });
-        assert_eq!(st.route_message(WM_KEYDOWN, VK_R, 0x13, true, true, no_raw), Route::Pass);
+        assert_eq!(st.route_message(WM_KEYDOWN, VK_R, 0x13, true, true, false, no_raw), Route::Pass);
     }
 
     #[test]
@@ -888,8 +986,10 @@ mod tests {
         assert_eq!(v.slices[1].sub, "x5");
         assert!(v.alpha <= 1.0);
         let o = build_view(&st, OpenWheel { kind: Kind::Orders, cursor: [0.0, 0.0], hovered: None, opened_ms: 0, moves: 0, sticky: false, agent: false });
-        assert_eq!(o.slices.len(), 11);
+        assert_eq!(o.slices.len(), 12);
         assert_eq!(o.slices[2].label, "Move Here");
+        assert_eq!(o.slices[10].label, "Waypoint");
+        assert_eq!(o.slices[11].label, "Ping");
         assert_eq!(o.sides, Some(Sides { right: "DINOS", left: "YOU" }));
         assert!(o.slices.iter().all(|s| s.icon != TextureRef::White), "every order slice has an icon");
     }

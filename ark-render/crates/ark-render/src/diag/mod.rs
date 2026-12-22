@@ -385,9 +385,15 @@ pub fn on_game_tick(engine: *mut c_void) {
     loadprofile::maybe_start_from_tick();
     liveprofile::tick();
 
-    // F1 (VK_F1 = 0x70) opens UConsole::StartTyping directly even when Slate menus swallow Tab.
+    // F1 (VK_F1 = 0x70) opens UConsole::StartTyping directly even when Slate menus swallow Tab,
+    // except while typing in OpenARK chat/map inputs, with another overlay open, or with modifiers held.
     if crate::in_shootergame() && !engine.is_null() {
-        let down = is_key_down(0x70) && ark_has_focus();
+        let modifiers = is_key_down(0x10) || is_key_down(0x11) || is_key_down(0x12);
+        let overlay_busy = crate::chat::is_input_open()
+            || crate::map::is_text_focused()
+            || crate::phone::is_open()
+            || crate::wheel::is_open();
+        let down = is_key_down(0x70) && ark_has_focus() && !modifiers && !overlay_busy;
         let was_down = F1_WAS_DOWN.swap(down, Relaxed);
         if down && !was_down {
             open_console(engine);

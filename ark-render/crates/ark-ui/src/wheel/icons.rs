@@ -11,12 +11,13 @@ use crate::tex::ArkUiTex;
 pub fn order_icon(o: Order) -> ArkUiTex {
     match o {
         Order::Ping => ArkUiTex::IconMapMarker,
+        Order::Waypoint => ArkUiTex::PoiLocation,
         Order::Map => ArkUiTex::IconExploration,
         Order::WeaponLight => ArkUiTex::IconCrosshair,
         Order::NameTags => ArkUiTex::IconRename,
         Order::FollowAll => ArkUiTex::HubTameGroup,
         Order::StayAll => ArkUiTex::PoiWait,
-        Order::MoveTo => ArkUiTex::PoiLocation,
+        Order::MoveTo => ArkUiTex::StatSpeed,
         Order::Attack => ArkUiTex::PoiKill,
         Order::Aggressive => ArkUiTex::StatMelee,
         Order::Neutral => ArkUiTex::StatFortitude,

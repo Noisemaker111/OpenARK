@@ -60,7 +60,7 @@ pub fn press(key: Key) {
             HELD.fetch_or(RELOAD, AcqRel);
             // R's press arrives as a window message; the router holds it back while the ammo wheel can open.
             let on = enabled();
-            with_state(|st| st.route_message(WM_KEYDOWN, VK_R, 0, on, true, |_| None));
+            with_state(|st| st.route_message(WM_KEYDOWN, VK_R, 0, on, true, false, |_| None));
         }
     }
 }
@@ -78,7 +78,7 @@ pub fn release(cancel: bool) {
             st.router = InputRouter::default();
         } else if was & RELOAD != 0 {
             // A tap would hand ARK the R press here; the script pressed no real key, so there is none to give.
-            let _ = st.route_message(WM_KEYUP, VK_R, 0, on, true, |_| None);
+            let _ = st.route_message(WM_KEYUP, VK_R, 0, on, true, false, |_| None);
         }
     });
 }

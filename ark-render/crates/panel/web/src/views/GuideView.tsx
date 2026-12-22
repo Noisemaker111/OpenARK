@@ -39,8 +39,8 @@ const IN_GAME_PERKS: Array<[string, string]> = [
     "Creatures within 150 m sync at 1000 Hz with live animated server hitboxes, crossbow/longneck reloads never stick empty, and client-assisted arrow hits count cleanly.",
   ],
   [
-    "Middle-mouse waypoints, pings & @bob chat helper",
-    "Middle-click anywhere to drop a shared waypoint, or hold middle mouse for the command wheel (its Ping slice drops a 3D ping for teammates). Type @bob <question> in chat for instant taming, rate, and spawn answers using this server's live settings.",
+    "Command wheel (waypoints & pings) & @bob chat helper",
+    "Hold middle mouse while looking at the world to open the command wheel (Waypoint and Ping sit side by side for quick hold-flick-release — plain middle-click is untouched for the game and mods; middle-click on the full map still pins there). Type @bob <question> in chat for instant taming, rate, and spawn answers using this server's live settings.",
   ],
 ];
 

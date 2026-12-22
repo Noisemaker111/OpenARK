@@ -11,7 +11,7 @@ use crate::hud::canvas::{CanvasCtx, Color, FontKind, palette, parse_hex_color};
 use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::map::settings::{self, PingSettings};
 use crate::ue::{
-    FString, TArray, actor_location, ark_has_focus, is_key_down, pawn_of, player_location, read,
+    FString, TArray, actor_location, ark_has_focus, pawn_of, player_location, read,
     read_fstring, sym,
 };
 use ark_ui::tame_card::{self, Card, CaptureFacts, HotbarWeapon, Row, TranqWeapon};
@@ -897,46 +897,10 @@ pub fn resolve_ping_position(
     player_pos.filter(|p| p.iter().all(|v| v.is_finite())).map(|p| (p, false))
 }
 
-/// Pure UI/input gate for pinging. Deliberately allows riding flyers and dinos!
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PingGateState {
-    pub enabled: bool,
-    pub pawn_present: bool,
-    pub show_mouse_cursor: bool,
-    pub opened_inventory: bool,
-    pub opened_hub_ui: bool,
-    pub radial_selector: bool,
-    pub ui_consuming_input: bool,
-    pub map_interactive_open: bool,
-}
-
-pub fn is_ping_blocked(g: PingGateState) -> Option<&'static str> {
-    if !g.enabled {
-        return Some("pings disabled in settings");
-    }
-    if !g.pawn_present {
-        return Some("no active pawn");
-    }
-    if g.map_interactive_open {
-        return Some("interactive map cursor open");
-    }
-    if g.ui_consuming_input {
-        return Some("ARK UI is consuming input");
-    }
-    if g.show_mouse_cursor {
-        return Some("mouse cursor is showing");
-    }
-    if g.opened_inventory {
-        return Some("inventory is open");
-    }
-    if g.opened_hub_ui {
-        return Some("hub UI is open");
-    }
-    if g.radial_selector {
-        return Some("radial menu is open");
-    }
-    None
-}
+pub use ark_ui::wheel::gate::{
+    ActionBinding, PingGateState, is_ammo_wheel_blocked, is_ping_blocked, key_claimed_by_game_binding,
+    resolve_reload_vk,
+};
 
 /// Result of projecting a 3D world point through `FSceneView::ViewProjectionMatrix`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1080,26 +1044,25 @@ struct State {
     /// Weak pointers (`[ObjectIndex, ObjectSerialNumber]`) to `USkeletalMeshComponent`s we enabled
     /// CustomDepth on, so we cleanly restore `SetRenderCustomDepth(false)` on expiry/replace/hot-swap.
     outlined_meshes: Vec<[i32; 2]>,
-    key_down: bool,
     queued_map_pings: Vec<[f32; 3]>,
 }
 
-/// What the ping key asked for this tick.
+/// What the command wheel asked for this tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum KeyAction {
-    /// A quick click: drop a quick shared waypoint at the crosshair (falls back to a ping).
+    /// The wheel's Waypoint slice: drop a shared waypoint where the player was looking on press.
     Waypoint,
-    /// The wheel's Ping slice.
+    /// The wheel's Ping slice: drop a 3D ping where the player was looking on press.
     Ping,
 }
 
-/// One click is one waypoint (no double-click window); the wheel's Ping slice is the ping.
-fn key_action(click: bool, ping_order: bool, enabled: bool) -> Option<KeyAction> {
+/// Plain middle click NEVER triggers our waypoint or ping; both live inside the hold wheel.
+fn key_action(waypoint_order: bool, ping_order: bool, enabled: bool) -> Option<KeyAction> {
     if !enabled {
         None
     } else if ping_order {
         Some(KeyAction::Ping)
-    } else if click {
+    } else if waypoint_order {
         Some(KeyAction::Waypoint)
     } else {
         None
@@ -1109,7 +1072,6 @@ fn key_action(click: bool, ping_order: bool, enabled: bool) -> Option<KeyAction>
 static STATE: Mutex<State> = Mutex::new(State {
     pings: Vec::new(),
     outlined_meshes: Vec::new(),
-    key_down: false,
     queued_map_pings: Vec::new(),
 });
 static BENCH_TRIGGER: AtomicBool = AtomicBool::new(false);
@@ -2022,39 +1984,195 @@ pub fn on_message(verb: &str, arg: &str) {
     }
 }
 
-/// Why a wheel may not open now (the same UI rules as pinging), None when it may. Game thread.
+/// Why the middle-mouse hold wheel may not open now, None when it may. Game thread.
 pub fn wheel_blocked(pc: *mut c_void) -> Option<&'static str> {
     let Some(f) = FNS.get().filter(|_| game_toolkit::ptr::GamePtr::<c_void>::from_ptr(pc).is_some()) else {
         return Some("no crosshair trace or player controller");
     };
-    is_ping_blocked(unsafe { read_gate_state(f, pc, true) })
+    let key_vk = settings::snapshot().ping.key_vk;
+    is_ping_blocked(unsafe { read_gate_state(f, pc, true, key_vk) })
 }
 
-unsafe fn read_gate_state(f: &TraceFns, pc: *mut c_void, enabled: bool) -> PingGateState {
-    let pawn = pawn_of(pc);
-    let cursor: u32 = unsafe { read(pc, APlayerController_bShowMouseCursor) };
+/// Why the hold-R ammo wheel may not open now (allows aiming, riding, and mid-reload). Game thread.
+pub fn ammo_wheel_blocked(pc: *mut c_void) -> Option<&'static str> {
+    let Some(f) = FNS.get().filter(|_| game_toolkit::ptr::GamePtr::<c_void>::from_ptr(pc).is_some()) else {
+        return Some("no crosshair trace or player controller");
+    };
+    is_ammo_wheel_blocked(unsafe { read_gate_state(f, pc, true, 0) })
+}
+
+/// True when `key_vk` is currently claimed by a game or mod action in `UPlayerInput::ActionMappings`.
+pub fn is_key_claimed_by_game(pc: *mut c_void, key_vk: i32) -> bool {
+    let Some(f) = FNS.get().filter(|_| game_toolkit::ptr::GamePtr::<c_void>::from_ptr(pc).is_some()) else {
+        return false;
+    };
+    let riding = unsafe { is_riding_mount(f, pc) };
+    let spectating = unsafe { is_spectating(pc) };
+    let bindings = unsafe { read_action_mappings(f, pc) };
+    key_claimed_by_game_binding(key_vk, riding, spectating, &bindings).is_some()
+}
+
+/// Resolves the player's current keyboard `Reload` key from `UPlayerInput::ActionMappings`.
+pub fn reload_key_vk(pc: *mut c_void) -> usize {
+    let Some(f) = FNS.get().filter(|_| game_toolkit::ptr::GamePtr::<c_void>::from_ptr(pc).is_some()) else {
+        return crate::wheel::input::VK_R;
+    };
+    resolve_reload_vk(&unsafe { read_action_mappings(f, pc) })
+}
+
+/// Aim target captured at the instant the player pressed middle mouse, before they flicked the
+/// mouse to pick Waypoint or Ping in the hold wheel.
+#[derive(Clone, Debug)]
+pub struct CapturedAim {
+    hit: Option<[f32; 3]>,
+    creature: Option<TracedCreature>,
+    fallback: Option<[f32; 3]>,
+}
+
+/// Captures the crosshair target right now (game thread, called once on middle-mouse press).
+pub fn capture_crosshair(pc: *mut c_void) -> Option<CapturedAim> {
+    let f = FNS.get()?;
+    let pcp = GamePtr::<c_void>::from_ptr(pc)?;
+    let (hit, creature) = unsafe { trace_crosshair(f, pcp.as_mut_ptr()) };
+    let fallback = player_location(pcp.as_mut_ptr());
+    Some(CapturedAim { hit, creature, fallback })
+}
+
+unsafe fn is_spectating(pc: *mut c_void) -> bool {
+    GamePtr::<u8>::from_ptr(pc.cast())
+        .and_then(|p| p.read_at::<usize>(APlayerController_SpectatorPawn))
+        .and_then(GamePtr::<u8>::new)
+        .is_some()
+}
+
+unsafe fn is_riding_mount(f: &TraceFns, pc: *mut c_void) -> bool {
+    let Some(wg) = f.weak_get else {
+        return false;
+    };
+    let Some(survivor) = crate::ue::player_character(pc).and_then(|s| GamePtr::<u8>::from_ptr(s.ptr().cast())) else {
+        return false;
+    };
+    let weak_ptr = survivor.addr() + AShooterCharacter_RidingDino;
+    GamePtr::<u8>::new(weak_ptr)
+        .and_then(|wp| GamePtr::<u8>::from_ptr(unsafe { wg(wp.as_ptr().cast()) }.cast()))
+        .is_some()
+}
+
+unsafe fn is_placing_structure(f: &TraceFns, weapon: Option<GamePtr<u8>>) -> bool {
+    let Some(weapon) = weapon else {
+        return false;
+    };
+    let mut cls = weapon.read_at::<usize>(UObjectBase_Class).and_then(GamePtr::<u8>::new);
+    let mut steps = 0;
+    while let Some(c) = cls
+        && steps < 16
+    {
+        let name = unsafe { read_fname(f, c.as_ptr().add(0x18)) };
+        if name == "ShooterWeapon_Placer" {
+            return true;
+        }
+        cls = c.read_at::<usize>(UStruct_SuperStruct).and_then(GamePtr::<u8>::new);
+        steps += 1;
+    }
+    false
+}
+
+unsafe fn is_aiming_or_scoped(f: &TraceFns, ch: Option<GamePtr<u8>>, weapon: Option<GamePtr<u8>>) -> bool {
+    if let Some(c) = ch
+        && c.read_at::<u32>(AShooterCharacter_bIsTargeting)
+            .is_some_and(|b| (b & AShooterCharacter_bIsTargeting_MASK) != 0)
+    {
+        return true;
+    }
+    if let (Some(w), Some(wg)) = (weapon, f.weak_get)
+        && let Some(wp) = GamePtr::<u8>::new(w.addr() + AShooterWeapon_MyScopedBuff)
+        && GamePtr::<u8>::from_ptr(unsafe { wg(wp.as_ptr().cast()) }.cast()).is_some()
+    {
+        return true;
+    }
+    false
+}
+
+unsafe fn read_action_mappings(f: &TraceFns, pc: *mut c_void) -> Vec<ActionBinding> {
+    let Some(pi) = GamePtr::<u8>::from_ptr(pc.cast())
+        .and_then(|p| p.read_at::<usize>(APlayerController_PlayerInput))
+        .and_then(GamePtr::<u8>::new)
+    else {
+        return Vec::new();
+    };
+    let Some(data) = pi.read_at::<usize>(UPlayerInput_ActionMappings).and_then(GamePtr::<u8>::new) else {
+        return Vec::new();
+    };
+    let Some(num) = pi.read_at::<i32>(UPlayerInput_ActionMappings + 8) else {
+        return Vec::new();
+    };
+    if num <= 0 || num > 1024 {
+        return Vec::new();
+    }
+    let elem_size = crate::game::size::FInputActionKeyMapping;
+    let mut out = Vec::with_capacity(num as usize);
+    for i in 0..num as usize {
+        let Some(base) = GamePtr::<u8>::new(data.addr() + i * elem_size) else {
+            continue;
+        };
+        let action_name = unsafe { read_fname(f, base.as_ptr().add(FInputActionKeyMapping_ActionName)) };
+        let key_name = unsafe { read_fname(f, base.as_ptr().add(FInputActionKeyMapping_Key + FKey_KeyName)) };
+        let flag = |off: usize, mask: u32| base.read_at::<u32>(off).is_some_and(|b| (b & mask) != 0);
+        let shift = flag(FInputActionKeyMapping_bShift, FInputActionKeyMapping_bShift_MASK);
+        let ctrl = flag(FInputActionKeyMapping_bCtrl, FInputActionKeyMapping_bCtrl_MASK);
+        let alt = flag(FInputActionKeyMapping_bAlt, FInputActionKeyMapping_bAlt_MASK);
+        let cmd = flag(FInputActionKeyMapping_bCmd, FInputActionKeyMapping_bCmd_MASK);
+        if !action_name.is_empty() && !key_name.is_empty() {
+            out.push(ActionBinding { action_name, key_name, shift, ctrl, alt, cmd });
+        }
+    }
+    out
+}
+
+unsafe fn read_gate_state(f: &TraceFns, pc: *mut c_void, enabled: bool, key_vk: i32) -> PingGateState {
+    let pawn = GamePtr::<c_void>::from_ptr(pawn_of(pc));
+    let cursor = GamePtr::<u8>::from_ptr(pc.cast())
+        .and_then(|p| p.read_at::<u32>(APlayerController_bShowMouseCursor))
+        .unwrap_or(0);
+    let spectating = unsafe { is_spectating(pc) };
+    let riding = unsafe { is_riding_mount(f, pc) };
+    let ch = crate::ue::player_character(pc).and_then(|s| GamePtr::<u8>::from_ptr(s.ptr().cast()));
+    let weapon = ch
+        .and_then(|c| c.read_at::<usize>(AShooterCharacter_CurrentWeapon))
+        .and_then(GamePtr::<u8>::new);
+    let placing_structure = unsafe { is_placing_structure(f, weapon) };
+    let aiming_or_scoped = unsafe { is_aiming_or_scoped(f, ch, weapon) };
+    let key_claimed_by_game = if key_vk > 0 {
+        let bindings = unsafe { read_action_mappings(f, pc) };
+        key_claimed_by_game_binding(key_vk, riding, spectating, &bindings).is_some()
+    } else {
+        false
+    };
     let mut state = PingGateState {
         enabled,
-        pawn_present: (pawn as usize) >= 0x10000,
+        pawn_present: pawn.is_some(),
         show_mouse_cursor: (cursor & APlayerController_bShowMouseCursor_MASK) != 0,
         ui_consuming_input: unsafe { crate::map::is_ark_ui_consuming_input(pc) },
         map_interactive_open: crate::map::is_interactive_open(),
+        chat_open: crate::chat::is_input_open(),
+        phone_open: crate::phone::is_open(),
+        placing_structure,
+        aiming_or_scoped,
+        spectating,
+        key_claimed_by_game,
         ..Default::default()
     };
-    if let Some(get_hud) = f.get_shooter_hud {
-        let hud = unsafe { get_hud(pc) };
-        if (hud as usize) >= 0x10000 {
-            let inv: usize = unsafe { read(hud, AShooterHUD_CurrentOpenedInventory) };
-            let hub: usize = unsafe { read(hud, AShooterHUD_CurrentlyOpenedHubUI) };
-            let radial: usize = unsafe { read(hud, AShooterHUD_CurrentRadialSelector) };
-            state.opened_inventory = inv >= 0x10000;
-            state.opened_hub_ui = hub >= 0x10000;
-            state.radial_selector = radial >= 0x10000;
-        }
+    if let Some(get_hud) = f.get_shooter_hud
+        && let Some(hud) = GamePtr::<u8>::from_ptr(unsafe { get_hud(pc) }.cast())
+    {
+        state.opened_inventory = hud.read_at::<usize>(AShooterHUD_CurrentOpenedInventory).and_then(GamePtr::<u8>::new).is_some();
+        state.opened_hub_ui = hud.read_at::<usize>(AShooterHUD_CurrentlyOpenedHubUI).and_then(GamePtr::<u8>::new).is_some();
+        state.radial_selector = hud.read_at::<usize>(AShooterHUD_CurrentRadialSelector).and_then(GamePtr::<u8>::new).is_some();
     }
     state
 }
 
+#[derive(Clone, Debug)]
 struct TracedCreature {
     dino_id1: u32,
     dino_id2: u32,
@@ -2469,14 +2587,15 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         send(&encode_send_cmd(pos, &cfg.color_hex, cfg.duration_s));
     }
 
-    // With the wheel on it owns the key: a quick click comes on release, a hold opens the wheel,
-    // and its Ping slice asks for one ping. With it off, a click comes on the press.
-    let down = !crate::wheel::owns_ping_key() && cfg.enabled && cfg.key_vk > 0 && is_key_down(cfg.key_vk);
-    let (wheel_click, wheel_ping) = (crate::wheel::take_middle_click(), crate::wheel::take_ping_order());
-    let action = {
-        let mut st = STATE.lock().unwrap();
-        let was = std::mem::replace(&mut st.key_down, down);
-        key_action((down && !was) || wheel_click, wheel_ping, cfg.enabled)
+    // Plain middle click NEVER triggers anything of ours; it goes straight to ARK and mods.
+    // Both Waypoint and Ping fire strictly from the hold command wheel (using the aim captured
+    // when the player pressed middle mouse before flicking).
+    let wheel_waypoint = crate::wheel::take_waypoint_order();
+    let wheel_ping = crate::wheel::take_ping_order();
+    let (action, captured) = match (key_action(wheel_waypoint.is_some(), wheel_ping.is_some(), cfg.enabled), wheel_ping, wheel_waypoint) {
+        (Some(KeyAction::Ping), Some(cap), _) => (Some(KeyAction::Ping), cap),
+        (Some(KeyAction::Waypoint), _, Some(cap)) => (Some(KeyAction::Waypoint), cap),
+        _ => (None, None),
     };
 
     if let Ok(mut sent) = BENCH_SENT_AT.try_lock() {
@@ -2506,7 +2625,7 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         return;
     }
 
-    let gate = unsafe { read_gate_state(f, pc, cfg.enabled || bench_req) };
+    let gate = unsafe { read_gate_state(f, pc, cfg.enabled || bench_req, if bench_req { 0 } else { cfg.key_vk }) };
     if let Some(why) = is_ping_blocked(gate) {
         crate::log(&format!("pings: ping ignored: {why}"));
         if bench_req {
@@ -2515,9 +2634,13 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         return;
     }
 
-    let (hit, creature) = unsafe { trace_crosshair(f, pc) };
+    let (hit, creature, fallback) = if let Some(cap) = captured {
+        (cap.hit, cap.creature, cap.fallback)
+    } else {
+        let (h, c) = unsafe { trace_crosshair(f, pc) };
+        (h, c, player_location(pc))
+    };
     if action == Some(KeyAction::Waypoint) && !bench_req {
-        let fallback = player_location(pc);
         let wp_pos_and_name = if let Some(c) = &creature {
             Some((c.center, format!("{} Lv{}", c.display, c.level)))
         } else {
@@ -2527,12 +2650,12 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
             && crate::map::open_quick_waypoint_at(pos, &def_name)
         {
             crate::log(&format!(
-                "pings: middle click -> quick shared waypoint at {:.0} {:.0} {:.0}",
+                "pings: command wheel Waypoint -> shared waypoint at {:.0} {:.0} {:.0}",
                 pos[0], pos[1], pos[2]
             ));
             return;
         }
-        // No spot to pin or the custom map UI is off: the click still pings.
+        // No spot to pin or the custom map UI is off: fall back to a ping.
     }
     if let Some(c) = creature {
         crate::log(&format!(
@@ -2569,7 +2692,6 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         return;
     }
 
-    let fallback = player_location(pc);
     if let Some((pos, from_trace)) = resolve_ping_position(hit, fallback) {
         crate::log(&format!(
             "pings: ping at {:.0} {:.0} {:.0} ({})",
@@ -2604,7 +2726,6 @@ pub fn forget() {
     let outlined = if let Ok(mut st) = STATE.lock() {
         st.pings.clear();
         st.queued_map_pings.clear();
-        st.key_down = false;
         std::mem::take(&mut st.outlined_meshes)
     } else {
         Vec::new()

@@ -1,10 +1,8 @@
-// Scenario: an ammo wheel pick ends with the weapon back in hand on the new ammo, on the real server.
-// The wheel (ark-render/src/wheel/reequip.rs) sends exactly two stock RPCs:
-//   1. drop the picked ammo onto the weapon: `ServerRequestInventoryUseItemWithItem(inv, ammo, weapon, 0)`
-//      (`LocalUseItemOntoItem`); stock ARK swaps the weapon template and unequips the weapon;
-//   2. equip the weapon item again: `ServerRequestInventoryUseItem(inv, weapon)` (`UPrimalItem::LocalUse`,
-//      the hotbar path), once the unequip has reached the client.
-// Both run on a spawned, possessed player: Crossbow on Stone -> Tranq -> Stone.
+// Scenario: an ammo wheel pick swaps directly to the new ammo weapon WITHOUT ever putting the
+// gun away to WeapFists_C, and conserves every arrow/dart (zero lost or duplicated).
+// On a server with `livemods` active, `ServerRequestInventoryUseItemWithItem` swaps the weapon
+// directly in one tick (`livemods/src/weapons/live.rs`); `afterDrop` must ALREADY be the new
+// weapon class, never `WeapFists_C`.
 import type { ObjRef, SimClient, SimScenarioContext, SimScenarioResult } from "../rpc.ts";
 
 const PC_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.PlayerControllerBlueprint_C";
@@ -17,13 +15,20 @@ const TRANQ = `${W}/PrimalItemAmmo_ArrowTranq.PrimalItemAmmo_ArrowTranq_C`;
 interface InHand {
   weapon: string | null;
   ammo: string | null;
+  clip: number;
 }
 
 async function inHand(c: SimClient, pawn: string): Promise<InHand> {
   const w = await c.getProp<ObjRef | null>(pawn, "CurrentWeapon");
-  if (!w?.ptr) return { weapon: null, ammo: null };
+  if (!w?.ptr) return { weapon: null, ammo: null, clip: 0 };
   const ammo = await c.getProp<ObjRef | null>(w.ptr, "WeaponAmmoItemTemplate").catch(() => null);
-  return { weapon: w.class, ammo: ammo?.name ?? null };
+  const clip = await c.getProp<number>(w.ptr, "CurrentAmmoInClip").catch(() => 0);
+  return { weapon: w.class, ammo: ammo?.name ?? null, clip: typeof clip === "number" ? clip : 0 };
+}
+
+async function itemQty(c: SimClient, itemPtr: string): Promise<number> {
+  const q = await c.getProp<number>(itemPtr, "ItemQuantity").catch(() => 0);
+  return typeof q === "number" ? q : 0;
 }
 
 export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
@@ -51,31 +56,55 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
     await c.stepTicks({ seconds: 1 }, 30_000);
     return inHand(c, pawn.actor);
   };
-  const pick = async (ammo: { item_id: unknown }) => {
+  const pickSeamless = async (ammo: { item_id: unknown }) => {
     await c.callUFunc(pc.actor, "ServerRequestInventoryUseItemWithItem", [items.bow.inventory, ammo.item_id, items.bow.item_id, 0]);
+    await c.stepTicks({ ticks: 3 }, 30_000);
+    const immediate = await inHand(c, pawn.actor);
     await c.stepTicks({ seconds: 0.5 }, 30_000);
-    const dropped = await inHand(c, pawn.actor);
-    return { afterDrop: dropped, afterReequip: await equip() };
+    const settled = await inHand(c, pawn.actor);
+    return { immediate, settled };
   };
 
   const start = await ctx.step("equip_crossbow_with_the_hotbar_rpc", equip);
-  const toTranq = await ctx.step("wheel_pick_tranq", () => pick(items.tranq));
-  const toStone = await ctx.step("wheel_pick_stone", () => pick(items.stone));
-  console.error(`[wheel-ammo] ${JSON.stringify({ start, toTranq, toStone })}`);
+  const stoneBefore = (await itemQty(c, items.stone.item)) + start.clip;
+  const tranqBefore = await itemQty(c, items.tranq.item);
+
+  const toTranq = await ctx.step("wheel_pick_tranq_seamless", () => pickSeamless(items.tranq));
+  const stoneAfterTranq = await itemQty(c, items.stone.item);
+  const tranqAfterTranq = (await itemQty(c, items.tranq.item)) + toTranq.settled.clip;
+
+  const toStone = await ctx.step("wheel_pick_stone_seamless", () => pickSeamless(items.stone));
+  const stoneAfterStone = (await itemQty(c, items.stone.item)) + toStone.settled.clip;
+  const tranqAfterStone = await itemQty(c, items.tranq.item);
+
+  console.error(
+    `[wheel-ammo] ${JSON.stringify({
+      start,
+      toTranq,
+      toStone,
+      counts: { stoneBefore, stoneAfterTranq, stoneAfterStone, tranqBefore, tranqAfterTranq, tranqAfterStone },
+    })}`,
+  );
 
   const checks = {
     startsOnStone: start.weapon === "WeapCrossbow_C" && start.ammo === "PrimalItemAmmo_ArrowStone_C",
-    tranqPickBackInHand: toTranq.afterReequip.weapon === "WeapCrossbow_Tranq_C" && toTranq.afterReequip.ammo === "PrimalItemAmmo_ArrowTranq_C",
-    stonePickBackInHand: toStone.afterReequip.weapon === "WeapCrossbow_C" && toStone.afterReequip.ammo === "PrimalItemAmmo_ArrowStone_C",
+    tranqNeverEquippedFists:
+      toTranq.immediate.weapon === "WeapCrossbow_Tranq_C" &&
+      toTranq.immediate.ammo === "PrimalItemAmmo_ArrowTranq_C",
+    stoneNeverEquippedFists:
+      toStone.immediate.weapon === "WeapCrossbow_C" &&
+      toStone.immediate.ammo === "PrimalItemAmmo_ArrowStone_C",
+    stoneAmmoConserved: stoneAfterTranq === stoneBefore && stoneAfterStone === stoneBefore,
+    tranqAmmoConserved: tranqAfterTranq === tranqBefore && tranqAfterStone === tranqBefore,
   };
   return {
-    name: "wheel-ammo (ammo pick = stock drop-onto-weapon + hotbar re-equip; weapon back in hand on the new ammo)",
+    name: "wheel-ammo (seamless single-RPC ammo swap: zero Fists transition, exact ammo conservation)",
     pass: Object.values(checks).every(Boolean),
     metrics: { checks, start, toTranq, toStone },
     notes: [
-      toTranq.afterDrop.weapon && !/Fists/i.test(toTranq.afterDrop.weapon)
-        ? "the drop alone kept the weapon in hand"
-        : "the stock drop unequips the weapon (why the wheel re-equips)",
+      checks.tranqNeverEquippedFists && checks.stoneNeverEquippedFists
+        ? "single-RPC swap kept the crossbow in hand directly (zero WeapFists_C)"
+        : "REGRESSION: weapon was put away to Fists during ammo switch",
     ],
   };
 }

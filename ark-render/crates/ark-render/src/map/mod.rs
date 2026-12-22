@@ -697,6 +697,11 @@ pub fn is_interactive_open() -> bool {
     crate::hud::custom_map_ui_enabled() && INTERACTIVE_FLAG.load(Ordering::Acquire)
 }
 
+/// True while a text input field inside the custom map UI (search, waypoint name) has focus.
+pub fn is_text_focused() -> bool {
+    crate::hud::custom_map_ui_enabled() && TEXT_FOCUS_FLAG.load(Ordering::Acquire)
+}
+
 /// Pure policy deciding whether `AShooterPlayerController::ToggleMap` should open our custom
 /// full map instead of letting vanilla ARK's `M` map run untouched.
 pub fn should_intercept_toggle_map(map_ui_enabled: bool, fullmap_enabled: bool) -> bool {
@@ -833,8 +838,12 @@ unsafe extern "system" fn toggle_map_hook(pc: *mut c_void) {
         }
         return;
     }
-    // Never fire our map when native ARK UI (chat, inventory, Esc menu) is consuming input.
-    if unsafe { is_ark_ui_consuming_input(pc) } {
+    // Never fire our map when native ARK UI or another OpenARK overlay (chat, phone, wheel) has input.
+    if unsafe { is_ark_ui_consuming_input(pc) }
+        || crate::chat::is_input_open()
+        || crate::phone::is_open()
+        || crate::wheel::is_open()
+    {
         return;
     }
     // Let `Alt+M` cleanly toggle minimap unlock without opening/closing the full map.
@@ -1056,7 +1065,13 @@ pub fn tick_local(live_pc: Option<*mut c_void>) {
         rt.ignore_look_pc = if want_ignore_look { pc as usize } else { 0 };
     }
 
-    if rt.ui.wants_text_input() || !crate::ue::ark_has_focus() || ark_ui_open {
+    if rt.ui.wants_text_input()
+        || !crate::ue::ark_has_focus()
+        || ark_ui_open
+        || crate::chat::is_input_open()
+        || crate::phone::is_open()
+        || crate::wheel::is_open()
+    {
         rt.m_key.reset();
         return;
     }

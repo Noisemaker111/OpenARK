@@ -6,6 +6,7 @@ use super::hold::Ring;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order {
     Ping,
+    Waypoint,
     Map,
     WeaponLight,
     NameTags,
@@ -20,8 +21,8 @@ pub enum Order {
 
 impl Order {
     /// Right half, the dino side, top to bottom; then the left half, the player side, bottom to
-    /// top (Ping sits top left).
-    pub const WHEEL: [Order; 11] = [
+    /// top (Waypoint sits right beside Ping at the top-left for quick hold-flick-release).
+    pub const WHEEL: [Order; 12] = [
         Order::FollowAll,
         Order::StayAll,
         Order::MoveTo,
@@ -32,13 +33,15 @@ impl Order {
         Order::NameTags,
         Order::WeaponLight,
         Order::Map,
+        Order::Waypoint,
         Order::Ping,
     ];
-    pub const RING: Ring = Ring::Halves { right: 7, left: 4 };
+    pub const RING: Ring = Ring::Halves { right: 7, left: 5 };
 
     pub fn label(self) -> &'static str {
         match self {
             Order::Ping => "Ping",
+            Order::Waypoint => "Waypoint",
             Order::Map => "Map",
             Order::WeaponLight => "Weapon Light",
             Order::NameTags => "Name Tags",

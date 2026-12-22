@@ -4,8 +4,8 @@
 //! While a wheel is open it takes the mouse: raw mouse movement (UE 4.5 turns the camera from
 //! `WM_INPUT`), cursor moves, clicks and the scroll wheel, plus Esc. Every button or key whose
 //! DOWN it took, it also takes the UP of, even after the wheel closed, so ARK never sees half a
-//! click. R is taken only while the equipped weapon has more than one ammo type: a short press is
-//! handed back to ARK as a normal R press (reload) when the key comes up.
+//! click. The reload key is taken only while the equipped weapon has more than one ammo type and
+//! no modifier is held: a short press is handed back to ARK as a normal reload press on key-up.
 
 pub const WM_ACTIVATE: u32 = 0x0006;
 pub const WM_KILLFOCUS: u32 = 0x0008;
@@ -34,7 +34,7 @@ const BTN_RIGHT: u8 = 2;
 pub enum Route {
     Pass,
     Swallow,
-    /// Hand ARK the R press we held back (`WM_KEYDOWN`, this lparam), then this key-up.
+    /// Hand ARK the reload press we held back (`WM_KEYDOWN`, this lparam), then this key-up.
     ReplayKeyDownThenPass { wparam: usize, lparam: isize },
 }
 
@@ -57,12 +57,16 @@ pub struct RouteCtx {
     pub wheel_open: bool,
     /// The equipped weapon has several ammo types and nothing blocks the ammo wheel.
     pub ammo_ready: bool,
+    /// Virtual-key code bound to ARK's `Reload` action (default `VK_R`, `0` disables capture).
+    pub reload_vk: usize,
+    /// True when Ctrl, Alt, or Shift is held (modified presses pass through untouched).
+    pub modifiers_held: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InputRouter {
-    /// The R press ARK has not seen yet (its lparam), while R is held.
-    held_reload: Option<isize>,
+    /// The reload key press ARK has not seen yet (`(vk, lparam)`), while held.
+    held_reload: Option<(usize, isize)>,
     captured_buttons: u8,
     captured_escape: bool,
 }
@@ -73,7 +77,7 @@ impl InputRouter {
     }
 
     /// Routes one message. `raw_mouse` is the movement of a raw mouse `WM_INPUT` (None for any
-    /// other message). `reload_up_is_tap` is asked only on the R key-up we hold the press of.
+    /// other message). `reload_up_is_tap` is asked only on the reload key-up we hold the press of.
     pub fn route(
         &mut self,
         msg: u32,
@@ -87,28 +91,29 @@ impl InputRouter {
             *self = Self::default();
             return (Route::Pass, Some(WheelInput::FocusLost));
         }
+        let reload_vk = ctx.reload_vk;
         match msg {
-            WM_KEYDOWN if wparam == VK_R => {
-                if self.held_reload.is_some() {
+            WM_KEYDOWN if reload_vk != 0 && wparam == reload_vk => {
+                if self.held_reload.is_some_and(|(vk, _)| vk == wparam) {
                     return (Route::Swallow, None); // key repeat
                 }
-                if ctx.has_focus && ctx.ammo_ready && !ctx.wheel_open {
-                    self.held_reload = Some(lparam);
+                if ctx.has_focus && ctx.ammo_ready && !ctx.wheel_open && !ctx.modifiers_held {
+                    self.held_reload = Some((wparam, lparam));
                     return (Route::Swallow, Some(WheelInput::ReloadDown));
                 }
                 (Route::Pass, None)
             }
-            WM_KEYUP if wparam == VK_R => match self.held_reload.take() {
-                Some(down_lparam) => {
-                    let route = if reload_up_is_tap() {
-                        Route::ReplayKeyDownThenPass { wparam: VK_R, lparam: down_lparam }
-                    } else {
-                        Route::Swallow
-                    };
-                    (route, Some(WheelInput::ReloadUp))
-                }
-                None => (Route::Pass, None),
-            },
+            WM_KEYUP if self.held_reload.is_some_and(|(vk, _)| vk == wparam) => {
+                let Some((held_vk, down_lparam)) = self.held_reload.take() else {
+                    return (Route::Pass, None);
+                };
+                let route = if reload_up_is_tap() {
+                    Route::ReplayKeyDownThenPass { wparam: held_vk, lparam: down_lparam }
+                } else {
+                    Route::Swallow
+                };
+                (route, Some(WheelInput::ReloadUp))
+            }
             WM_KEYDOWN if wparam == VK_ESCAPE && ctx.wheel_open => {
                 self.captured_escape = true;
                 (Route::Swallow, Some(WheelInput::Cancel))
@@ -150,9 +155,9 @@ impl InputRouter {
 mod tests {
     use super::*;
 
-    const OPEN: RouteCtx = RouteCtx { has_focus: true, wheel_open: true, ammo_ready: true };
-    const CLOSED: RouteCtx = RouteCtx { has_focus: true, wheel_open: false, ammo_ready: true };
-    const PLAIN_GUN: RouteCtx = RouteCtx { has_focus: true, wheel_open: false, ammo_ready: false };
+    const OPEN: RouteCtx = RouteCtx { has_focus: true, wheel_open: true, ammo_ready: true, reload_vk: VK_R, modifiers_held: false };
+    const CLOSED: RouteCtx = RouteCtx { has_focus: true, wheel_open: false, ammo_ready: true, reload_vk: VK_R, modifiers_held: false };
+    const PLAIN_GUN: RouteCtx = RouteCtx { has_focus: true, wheel_open: false, ammo_ready: false, reload_vk: VK_R, modifiers_held: false };
 
     fn route(r: &mut InputRouter, msg: u32, w: usize, ctx: RouteCtx) -> (Route, Option<WheelInput>) {
         r.route(msg, w, 0x13, None, ctx, || panic!("not an R key-up"))
@@ -172,12 +177,14 @@ mod tests {
     }
 
     #[test]
-    fn r_with_one_ammo_type_is_never_touched() {
+    fn r_with_one_ammo_type_or_modifiers_is_never_touched() {
         let mut r = InputRouter::default();
         assert_eq!(route(&mut r, WM_KEYDOWN, VK_R, PLAIN_GUN), (Route::Pass, None));
         assert_eq!(route(&mut r, WM_KEYUP, VK_R, PLAIN_GUN), (Route::Pass, None));
         let unfocused = RouteCtx { has_focus: false, ..CLOSED };
         assert_eq!(route(&mut r, WM_KEYDOWN, VK_R, unfocused), (Route::Pass, None));
+        let modified = RouteCtx { modifiers_held: true, ..CLOSED };
+        assert_eq!(route(&mut r, WM_KEYDOWN, VK_R, modified), (Route::Pass, None));
     }
 
     #[test]

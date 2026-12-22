@@ -51,19 +51,32 @@
     }
 
     #[test]
-    fn gate_allows_riding_and_blocks_open_ui_only() {
-        let riding_ok = PingGateState {
+    fn gate_blocks_ui_overlays_placing_aiming_spectating_and_game_bindings() {
+        let world_ok = PingGateState {
             enabled: true,
             pawn_present: true,
             ..Default::default()
         };
-        assert_eq!(is_ping_blocked(riding_ok), None);
-        assert!(is_ping_blocked(PingGateState { opened_inventory: true, ..riding_ok }).is_some());
+        assert_eq!(is_ping_blocked(world_ok), None);
+        assert!(is_ping_blocked(PingGateState { opened_inventory: true, ..world_ok }).is_some());
         // DEAD-END: AShooterHUD::bChatVisible is true whenever the chat box shows history, not only while typing;
-        // gating on it dropped every middle-mouse ping live (Dec 13). Typing is caught by ui_consuming_input.
-        assert!(is_ping_blocked(PingGateState { map_interactive_open: true, ..riding_ok }).is_some());
-        assert!(is_ping_blocked(PingGateState { radial_selector: true, ..riding_ok }).is_some());
-        assert!(is_ping_blocked(PingGateState { ui_consuming_input: true, ..riding_ok }).is_some());
+        // gating on it dropped every middle-mouse ping live (Dec 13). Typing is caught by ui_consuming_input / chat_open.
+        assert!(is_ping_blocked(PingGateState { map_interactive_open: true, ..world_ok }).is_some());
+        assert!(is_ping_blocked(PingGateState { radial_selector: true, ..world_ok }).is_some());
+        assert!(is_ping_blocked(PingGateState { ui_consuming_input: true, ..world_ok }).is_some());
+        assert!(is_ping_blocked(PingGateState { chat_open: true, ..world_ok }).is_some());
+        assert!(is_ping_blocked(PingGateState { phone_open: true, ..world_ok }).is_some());
+        assert!(is_ping_blocked(PingGateState { placing_structure: true, ..world_ok }).is_some());
+        assert!(is_ping_blocked(PingGateState { aiming_or_scoped: true, ..world_ok }).is_some());
+        assert!(is_ping_blocked(PingGateState { spectating: true, ..world_ok }).is_some());
+        assert!(is_ping_blocked(PingGateState { key_claimed_by_game: true, ..world_ok }).is_some());
+
+        // Hold-R ammo wheel still works while aiming/scoped or riding, while blocking UI/placing/spectating.
+        assert_eq!(is_ammo_wheel_blocked(PingGateState { aiming_or_scoped: true, ..world_ok }), None);
+        assert_eq!(is_ammo_wheel_blocked(PingGateState { key_claimed_by_game: true, ..world_ok }), None);
+        assert!(is_ammo_wheel_blocked(PingGateState { placing_structure: true, ..world_ok }).is_some());
+        assert!(is_ammo_wheel_blocked(PingGateState { chat_open: true, ..world_ok }).is_some());
+        assert!(is_ammo_wheel_blocked(PingGateState { opened_inventory: true, ..world_ok }).is_some());
     }
 
     #[test]
@@ -580,9 +593,54 @@
     }
 
     #[test]
-    fn one_middle_click_is_one_waypoint_and_the_wheel_ping_slice_pings() {
-        assert_eq!(key_action(true, false, true), Some(KeyAction::Waypoint), "no second click needed");
-        assert_eq!(key_action(false, true, true), Some(KeyAction::Ping));
-        assert_eq!(key_action(false, false, true), None);
-        assert_eq!(key_action(true, true, false), None, "pings off: the key does nothing");
+    fn waypoint_and_ping_fire_only_from_hold_wheel_slices() {
+        assert_eq!(key_action(true, false, true), Some(KeyAction::Waypoint), "hold wheel Waypoint slice");
+        assert_eq!(key_action(false, true, true), Some(KeyAction::Ping), "hold wheel Ping slice");
+        assert_eq!(key_action(false, false, true), None, "plain middle click triggers nothing");
+        assert_eq!(key_action(true, true, false), None, "pings off: wheel slices do nothing");
+    }
+
+    #[test]
+    fn stock_and_custom_action_mappings_always_beat_openark_bindings() {
+        let bind = |action: &str, key: &str| ActionBinding {
+            action_name: action.into(),
+            key_name: key.into(),
+            shift: false,
+            ctrl: false,
+            alt: false,
+            cmd: false,
+        };
+        // Stock ARK Input.ini ships these three MiddleMouseButton bindings.
+        let stock = vec![
+            bind("FireAbilityC", "MiddleMouseButton"),
+            bind("ToggleRtsMode", "MiddleMouseButton"),
+            bind("SpectatorResetBaseSpeed", "MiddleMouseButton"),
+            bind("Reload", "R"),
+        ];
+        // On foot: none of the three context-scoped stock MMB bindings are active.
+        assert_eq!(key_claimed_by_game_binding(0x04, false, false, &stock), None);
+        // Riding a mount/vehicle: FireAbilityC claims MiddleMouseButton!
+        assert_eq!(key_claimed_by_game_binding(0x04, true, false, &stock).as_deref(), Some("FireAbilityC"));
+        // Spectating: SpectatorResetBaseSpeed claims MiddleMouseButton!
+        assert_eq!(
+            key_claimed_by_game_binding(0x04, false, true, &stock).as_deref(),
+            Some("SpectatorResetBaseSpeed")
+        );
+        // Rebinding our ping key to ThumbMouseButton (Mouse4) is uncontested even while riding.
+        assert_eq!(key_claimed_by_game_binding(0x05, true, false, &stock), None);
+
+        // Any custom player rebind or mod action on MiddleMouseButton wins even on foot.
+        let mut modded = stock.clone();
+        modded.push(bind("ModQuickTransfer", "MiddleMouseButton"));
+        assert_eq!(
+            key_claimed_by_game_binding(0x04, false, false, &modded).as_deref(),
+            Some("ModQuickTransfer")
+        );
+
+        // Reload key follows player rebinds and never hijacks R when Reload moved elsewhere.
+        assert_eq!(resolve_reload_vk(&stock), 0x52);
+        let rebound_reload = vec![bind("Reload", "T"), bind("Inventory", "R")];
+        assert_eq!(resolve_reload_vk(&rebound_reload), b'T' as usize);
+        let mouse_reload = vec![bind("Reload", "ThumbMouseButton")];
+        assert_eq!(resolve_reload_vk(&mouse_reload), 0, "mouse-bound Reload does not hijack keyboard R");
     }

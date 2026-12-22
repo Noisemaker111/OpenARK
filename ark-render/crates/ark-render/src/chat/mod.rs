@@ -21,6 +21,7 @@ pub mod state;
 pub mod wrap;
 
 use core::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -33,9 +34,15 @@ use model::{Channel, ChatLine};
 use state::ChatState;
 
 static STATE: Mutex<Option<ChatState>> = Mutex::new(None);
+static INPUT_OPEN: AtomicBool = AtomicBool::new(false);
 
 pub fn enabled() -> bool {
     is_enabled(ids::CHAT)
+}
+
+/// True while OpenARK's replacement chat input bar is open for typing.
+pub fn is_input_open() -> bool {
+    INPUT_OPEN.load(Ordering::Acquire)
 }
 
 /// Sends one global chat line as player controller `pc` (agent pipe `chat`); false when the RPC is not found.
@@ -48,6 +55,7 @@ pub fn install() {
 }
 
 pub fn on_deactivate() {
+    INPUT_OPEN.store(false, Ordering::Release);
     hooks::on_deactivate();
 }
 
@@ -72,6 +80,7 @@ fn open_input(channel: Channel) {
     let opened = with_state(|st| {
         let was = st.open;
         st.open(channel, t);
+        INPUT_OPEN.store(st.open, Ordering::Release);
         !was
     });
     if opened == Some(true) {
@@ -107,6 +116,7 @@ pub fn on_window_message(msg: u32, wparam: usize) -> bool {
         };
         let sent = st.outbox.len();
         st.apply(r.action, t, paste.as_deref());
+        INPUT_OPEN.store(st.open, Ordering::Release);
         let closed = (was_open && !st.open).then(|| close_reason(on, r.action, st.outbox.len() > sent));
         (r.consume, closed)
     })
