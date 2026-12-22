@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/ark-loader-abi", "crates/ark-loader", "crates/ark-render", "crates/ark-ui", "crates/ui-raster", "crates/ark-stream", "crates/arkrcon", "crates/arkswarm", "crates/dxbc", "crates/panel", "crates/arkfix", "crates/arkhook", "crates/offpc", "crates/livemods", "crates/modharness"]
+members = ["crates/ark-loader-abi", "crates/ark-loader", "crates/ark-render", "crates/ark-ui", "crates/ui-raster", "crates/ark-mesh-preview", "crates/ark-stream", "crates/arkrcon", "crates/arkswarm", "crates/dxbc", "crates/panel", "crates/arkfix", "crates/arkhook", "crates/offpc", "crates/livemods", "crates/modharness"]
 # Standalone crates (own `[workspace]` + `Cargo.lock`) that members may still depend on by path.
 exclude = ["crates/ark-net-fast"]
 
@@ -24,6 +24,9 @@ debug = 0
 # ~2 s) while its rasterizer and PNG/font crates, which UI edits never touch, are optimized (a
 # 1080p scene renders in ~0.2 s instead of ~1.6 s).
 [profile.dev.package.ui-raster]
+opt-level = 3
+
+[profile.dev.package.ark-mesh-preview]
 opt-level = 3
 
 [profile.dev.package.png]
