@@ -33,7 +33,7 @@
 //
 // The game is never started or touched. During work this is the whole check; landing
 // (`door`) queues the one reload into Jon's game.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -96,6 +96,7 @@ export interface ModArgs {
   dump?: string;
   api: boolean;
   localOnly: boolean;
+  fast: boolean;
   json: boolean;
 }
 
@@ -168,6 +169,7 @@ export function parseModArgs(args: string[]): ModArgs {
     dump,
     api: args.includes("--api"),
     localOnly: args.includes("--local-only"),
+    fast: args.includes("--fast"),
     json,
   };
 }
@@ -940,12 +942,48 @@ interface TextureExport {
   ms: number;
 }
 
+/** Shared default real-ARK HUD backdrop across worktrees (`--backdrop none` restores flat teal gradient). */
+export function defaultBackdropPath(): string | undefined {
+  const cached = path.join(homedir(), ".cache", "openark", "ui-backdrop", "default.png");
+  if (existsSync(cached)) return cached;
+  const fallbacks = [
+    path.join(root, "target", "agent-e2e", "sp", "3-emote.png"),
+    path.join(homedir(), "Projects", "OpenARK", "target", "agent-e2e", "sp", "3-emote.png"),
+  ];
+  const src = fallbacks.find((p) => existsSync(p));
+  if (!src) return undefined;
+  try {
+    mkdirSync(path.dirname(cached), { recursive: true });
+    copyFileSync(src, cached);
+    return cached;
+  } catch {
+    return src;
+  }
+}
+
 async function exportTextures(): Promise<TextureExport> {
   const t0 = performance.now();
+  const dir = textureCacheDir();
+  const stampFile = path.join(dir, ".tex-stamp.json");
+  try {
+    const texStat = statSync(TEX_CATALOG);
+    if (existsSync(stampFile)) {
+      const s = JSON.parse(readFileSync(stampFile, "utf8")) as {
+        mtimeMs: number;
+        size: number;
+        contentDir: string;
+        total: number;
+        cached: number;
+        missing: string[];
+      };
+      if (s.mtimeMs === texStat.mtimeMs && s.size === texStat.size) {
+        return { dir, contentDir: s.contentDir, total: s.total, cached: s.cached, decoded: 0, missing: s.missing, ms: Math.round(performance.now() - t0) };
+      }
+    }
+  } catch {}
   const { extractTextureFromUasset, resolveContentDir } = await import("../ark-render/tools/ark-assets.ts");
   const { encodePngRgba } = await import("../ark-render/tools/ark-assets-render.ts");
   const contentDir = resolveContentDir();
-  const dir = textureCacheDir();
   mkdirSync(dir, { recursive: true });
   const paths = catalogTexturePaths(readFileSync(TEX_CATALOG, "utf8"));
   let cached = 0;
@@ -972,7 +1010,72 @@ async function exportTextures(): Promise<TextureExport> {
       missing.push(p);
     }
   }
+  try {
+    const texStat = statSync(TEX_CATALOG);
+    writeFileSync(stampFile, JSON.stringify({ mtimeMs: texStat.mtimeMs, size: texStat.size, contentDir, total: paths.length, cached: paths.length - missing.length, missing }));
+  } catch {}
   return { dir, contentDir, total: paths.length, cached, decoded, missing, ms: Math.round(performance.now() - t0) };
+}
+
+function newestMtimeMs(dirs: string[]): number {
+  let newest = 0;
+  const stack = [...dirs];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    let st;
+    try { st = statSync(cur); } catch { continue; }
+    if (!st.isDirectory()) {
+      if (st.mtimeMs > newest) newest = st.mtimeMs;
+      continue;
+    }
+    let entries;
+    try { entries = readdirSync(cur, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (e.name === "target" || e.name === "node_modules") continue;
+      stack.push(path.join(cur, e.name));
+    }
+  }
+  return newest;
+}
+
+/** Builds lightweight `ui-preview` binary (no #[cfg(test)] compilation), skipping Cargo completely when fresh. */
+async function buildPreviewBin(): Promise<{ exe: string | null; ms: number; ok: boolean; cached: boolean; log: string }> {
+  const t0 = performance.now();
+  const exeName = process.platform === "win32" ? "ui-preview.exe" : "ui-preview";
+  const binPath = path.join(root, "target", "debug", exeName);
+  const inputs = [
+    path.join(ARK_RENDER, "Cargo.toml"),
+    path.join(ARK_RENDER, "Cargo.lock"),
+    path.join(ARK_RENDER, "crates", "ark-ui"),
+    path.join(ARK_RENDER, "crates", "ui-raster"),
+  ];
+  if (existsSync(binPath)) {
+    try {
+      if (statSync(binPath).mtimeMs >= newestMtimeMs(inputs)) {
+        return { exe: binPath, ms: Math.round(performance.now() - t0), ok: true, cached: true, log: "" };
+      }
+    } catch {}
+  }
+  const cargo = Bun.which("cargo.exe") ?? Bun.which("cargo") ?? "cargo";
+  const args = ["build", "--manifest-path", path.join(ARK_RENDER, "Cargo.toml"), "-p", "ark-ui", "--features", "preview", "--bin", "ui-preview", "--message-format=json-render-diagnostics"];
+  const p = Bun.spawn([cargo, ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  const exitCode = await p.exited;
+  let exe: string | null = existsSync(binPath) ? binPath : null;
+  for (const line of out.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    try {
+      const a = JSON.parse(line) as { reason?: string; executable?: string; target?: { name?: string } };
+      if (a.reason === "compiler-artifact" && a.executable && a.target?.name === "ui-preview") exe = a.executable;
+    } catch {}
+  }
+  return {
+    exe,
+    ms: Math.round(performance.now() - t0),
+    ok: exitCode === 0 && Boolean(exe),
+    cached: false,
+    log: err.split("\n").filter((l) => /^(error|warning)|-->|^\s+\|/.test(l)).slice(0, 60).join("\n"),
+  };
 }
 
 interface Built {
@@ -1020,34 +1123,32 @@ export function parsePreviewLines(out: string): PreviewLine[] {
 
 async function ui(a: ModArgs): Promise<number> {
   const t0 = performance.now();
-  const tex = await exportTextures();
-  const b = await build(["ark-ui"], ["ark-ui/preview"]);
-  const exe = b.exes.find((e) => e.name === "ark_ui")?.exe;
-  if (!b.ok || !exe) {
-    console.error(b.log || "cargo test --no-run failed for ark-ui");
-    return commandError("mod ui: ark-ui did not build", a.json, 1);
+  const [tex, b] = await Promise.all([exportTextures(), buildPreviewBin()]);
+  if (!b.ok || !b.exe) {
+    console.error(b.log || "cargo build --bin ui-preview failed for ark-ui");
+    return commandError("mod ui: ark-ui preview binary did not build", a.json, 1);
   }
   const env: Record<string, string> = { OPENARK_UI_TEXTURES: tex.dir };
-  if (a.backdrop) env.OPENARK_PREVIEW_BACKDROP = callerPath(a.backdrop);
-  let test = "preview::scenes::tests::render_scenes";
+  if (a.fast) env.OPENARK_PREVIEW_SS = "1";
+  const backdrop = a.backdrop === "none" ? undefined : a.backdrop ? callerPath(a.backdrop) : defaultBackdropPath();
+  if (backdrop) env.OPENARK_PREVIEW_BACKDROP = backdrop;
   if (a.dump) {
     const dump = callerPath(a.dump);
     if (!existsSync(dump)) return commandError(`mod ui --dump: no file ${dump}`, a.json, 1);
     Object.assign(env, { OPENARK_PREVIEW_DUMP: dump, OPENARK_PREVIEW_DUMP_PNG: dumpPngPath(dump, a.out ? callerPath(a.out) : undefined) });
-    test = "preview::tests::render_dump_from_env";
   } else {
     Object.assign(env, { OPENARK_PREVIEW_OUT: a.out ? callerPath(a.out) : path.join(root, "target", "ui-preview"), OPENARK_PREVIEW_SCENE: a.filter });
   }
-  const r = run(exe, [test, "--exact", "--nocapture", "--test-threads=1"], env);
+  const r = run(b.exe, [], env);
   const shots = parsePreviewLines(r.out);
   const totalMs = Math.round(performance.now() - t0);
-  const report = { ok: r.ok, scenes: shots, timings: { textures_ms: tex.ms, build_ms: b.ms, render_ms: r.ms, total_ms: totalMs }, textures: { dir: tex.dir, from: tex.contentDir, loaded: tex.total - tex.missing.length, total: tex.total, missing: tex.missing } };
+  const report = { ok: r.ok, scenes: shots, backdrop: backdrop ?? "gradient", timings: { textures_ms: tex.ms, build_ms: b.ms, build_cached: b.cached, render_ms: r.ms, total_ms: totalMs }, textures: { dir: tex.dir, from: tex.contentDir, loaded: tex.total - tex.missing.length, total: tex.total, missing: tex.missing } };
   if (a.json) console.log(JSON.stringify(report, null, 2));
   else {
     if (!r.ok) console.error(r.out.split("\n").filter((l) => /panicked|assert|error|no scene|not a ui-dump|schema/.test(l)).join("\n"));
     for (const s of shots) console.log(`${s.scene.padEnd(18)} ${s.png}  (${s.ms} ms)`);
-    console.log(`textures ${tex.total - tex.missing.length}/${tex.total} from ${tex.contentDir}${tex.decoded ? ` (${tex.decoded} decoded now)` : ""}; text ${shots[0]?.text ?? "?"} (ARK's cooked fonts are not decoded: glyph widths differ slightly)`);
-    console.log(`time: textures ${tex.ms} ms, build ${b.ms} ms, render ${r.ms} ms, total ${totalMs} ms — ARK not launched`);
+    console.log(`textures ${tex.total - tex.missing.length}/${tex.total} from ${tex.contentDir}${tex.decoded ? ` (${tex.decoded} decoded now)` : ""}; backdrop ${backdrop ? path.basename(backdrop) : "gradient"}; text ${shots[0]?.text ?? "?"}`);
+    console.log(`time: textures ${tex.ms} ms, build ${b.ms} ms${b.cached ? " (cached)" : ""}, render ${r.ms} ms, total ${totalMs} ms — ARK not launched`);
   }
   return r.ok && shots.length > 0 ? 0 : 1;
 }

@@ -136,6 +136,33 @@ impl Canvas {
         }
     }
 
+    /// Composites an RGBA `img` onto the canvas at logical rectangle `(x, y, w, h)` using translucent alpha blending.
+    /// Used by `ark-ui::preview` to composite offline 3D dino/model renders (`ark-mesh-preview`) directly into HUD scenes.
+    pub fn blit_image(&mut self, img: &Image, x: f32, y: f32, w: f32, h: f32) {
+        if img.w == 0 || img.h == 0 || w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        let s = self.ss as f32;
+        let x0 = (x * s).floor().max(0.0) as u32;
+        let y0 = (y * s).floor().max(0.0) as u32;
+        let x1 = ((x + w) * s).ceil().min(self.w as f32).max(0.0) as u32;
+        let y1 = ((y + h) * s).ceil().min(self.h as f32).max(0.0) as u32;
+        let inv_w = 1.0 / (w * s);
+        let inv_h = 1.0 / (h * s);
+        let ox = x * s;
+        let oy = y * s;
+        for py in y0..y1 {
+            let v = ((py as f32 + 0.5) - oy) * inv_h;
+            for px in x0..x1 {
+                let u = ((px as f32 + 0.5) - ox) * inv_w;
+                let sample = img.sample(u, v);
+                if sample[3] > 0.0 {
+                    self.blend(px, py, sample, Blend::Translucent);
+                }
+            }
+        }
+    }
+
     /// Fills `t` (either winding), modulating vertex colour by `tex` when given.
     pub fn tri(&mut self, t: &Tri, tex: Option<&Image>, blend: Blend) {
         let s = self.ss as f32;
@@ -280,6 +307,21 @@ mod tests {
         assert_eq!(px(Blend::Additive, None), 115); // 0.2 + 0.5 * 0.5 = 0.45
         let black = Image { w: 1, h: 1, rgba: vec![0, 0, 0, 255] };
         assert_eq!(px(Blend::Translucent, Some(&black)), 26); // black at 0.5 alpha over 0.2
+    }
+
+    #[test]
+    fn blit_image_composites_alpha_layer_at_logical_rect() {
+        let mut c = Canvas::new(8, 8, 1, None, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]);
+        let sprite = Image { w: 1, h: 1, rgba: vec![200, 100, 50, 255] };
+        c.blit_image(&sprite, 2.0, 2.0, 4.0, 4.0);
+        let out = c.finish();
+        let px = |x: u32, y: u32| {
+            let i = ((y * 8 + x) * 4) as usize;
+            &out.rgba[i..i + 4]
+        };
+        assert_eq!(px(0, 0), &[0, 0, 0, 255]);
+        assert_eq!(px(3, 3), &[200, 100, 50, 255]);
+        assert_eq!(px(7, 7), &[0, 0, 0, 255]);
     }
 
     #[test]

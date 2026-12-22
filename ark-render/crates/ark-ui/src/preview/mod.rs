@@ -102,10 +102,28 @@ fn blend(b: BlendMode) -> Blend {
     }
 }
 
-/// Renders `list` at its clip size, 2x supersampled, over `backdrop` (scaled to fit) or a dark
-/// ARK-teal gradient.
-pub fn render(list: &DrawList, tex: &Textures, fonts: &Fonts, backdrop: Option<&Image>) -> Image {
-    let mut c = Canvas::new(list.clip_x as u32, list.clip_y as u32, 2, backdrop, [0.02, 0.07, 0.09], [0.05, 0.12, 0.14]);
+/// An RGBA image composited onto the backdrop before `DrawList` elements (e.g. a 3D dino render
+/// from `ark-mesh-preview` drawn inside an ARK HUD panel).
+#[derive(Clone, Debug)]
+pub struct ImageLayer {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub image: Image,
+}
+
+fn preview_ss() -> u32 {
+    std::env::var("OPENARK_PREVIEW_SS").ok().and_then(|v| v.parse::<u32>().ok()).filter(|&n| n == 1 || n == 2).unwrap_or(2)
+}
+
+/// Renders `list` at its clip size over `backdrop` (scaled to fit) or a dark ARK-teal gradient,
+/// compositing any external RGBA `layers` (such as offline 3D dino renders) underneath the HUD.
+pub fn render_with_layers(list: &DrawList, tex: &Textures, fonts: &Fonts, backdrop: Option<&Image>, layers: &[ImageLayer]) -> Image {
+    let mut c = Canvas::new(list.clip_x as u32, list.clip_y as u32, preview_ss(), backdrop, [0.02, 0.07, 0.09], [0.05, 0.12, 0.14]);
+    for layer in layers {
+        c.blit_image(&layer.image, layer.x, layer.y, layer.w, layer.h);
+    }
     for item in lower(list, |t| matches!(t, TextureRef::White) || tex.get(t).is_some()) {
         match item {
             Lowered::Tris { tex: t, blend: b, tris } => {
@@ -128,6 +146,12 @@ pub fn render(list: &DrawList, tex: &Textures, fonts: &Fonts, backdrop: Option<&
         }
     }
     c.finish()
+}
+
+/// Renders `list` at its clip size, 2x supersampled (or 1x with `OPENARK_PREVIEW_SS=1`), over `backdrop`
+/// (scaled to fit) or a dark ARK-teal gradient.
+pub fn render(list: &DrawList, tex: &Textures, fonts: &Fonts, backdrop: Option<&Image>) -> Image {
+    render_with_layers(list, tex, fonts, backdrop, &[])
 }
 
 /// A `ui-dump` as the game drew that frame: every panel's list in draw order at its viewport size.

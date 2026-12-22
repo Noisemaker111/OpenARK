@@ -17,5 +17,10 @@ ui-raster = { path = "../ui-raster", optional = true }
 [features]
 preview = ["dep:ui-raster"]
 
+[[bin]]
+name = "ui-preview"
+path = "src/bin/ui_preview.rs"
+required-features = ["preview"]
+
 [lints]
 workspace = true
