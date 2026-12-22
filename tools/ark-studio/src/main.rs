@@ -5,17 +5,12 @@
 //!   ark-studio --write-default-scenes <dir>
 //!   ark-studio --window [--scene <manifest.studio.json>]
 
-mod app;
-mod assets;
-mod audio;
-mod manifest;
-mod renderer;
-mod scene;
-
-use assets::StudioAssets;
-use manifest::{FxSpec, StudioSceneManifest, print_library};
-use renderer::{OrbitCam, StudioRenderer};
-use scene::{SpotPreset, StudioConfig, SurvivorGear, eval_dodo_discover};
+use ark_studio::app;
+use ark_studio::assets::StudioAssets;
+use ark_studio::audio;
+use ark_studio::manifest::{FxSpec, StudioSceneManifest, print_library};
+use ark_studio::renderer::{OrbitCam, StudioRenderer};
+use ark_studio::scene::{SpotPreset, StudioConfig, SurvivorGear, eval_dodo_discover};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
