@@ -4,6 +4,7 @@ mod failures;
 pub mod liveprofile;
 pub mod loadprofile;
 pub mod report;
+pub mod spin;
 pub mod telemetry;
 
 pub use loadprofile::LoadProfileScope;
@@ -789,6 +790,7 @@ pub fn on_deactivate() {
 pub fn install() {
     BOOT.get_or_init(Instant::now);
     crash::install();
+    spin::install();
     let redacted_cmd = redact_secrets(&crate::command_line());
     let ver = crate::host::payload_version();
     let hotswap = crate::host::is_hotswap();

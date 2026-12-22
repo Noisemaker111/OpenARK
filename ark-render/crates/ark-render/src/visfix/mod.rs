@@ -2,6 +2,7 @@
 mod cvar_leaf;
 mod fetch_vis;
 mod near_box;
+mod shadow_gather;
 mod frustum;
 
 
@@ -243,6 +244,7 @@ pub fn install() {
         return;
     }
     let Some(syms) = crate::symbols() else { return };
+    shadow_gather::install();
     let base = crate::exe_base();
     let at = |name: &str| syms.rva(name).map(|r| base + r as usize);
 

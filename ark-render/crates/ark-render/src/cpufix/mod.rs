@@ -5,7 +5,6 @@ mod fog;
 mod gc;
 mod gc_walk;
 mod hud_view;
-pub(crate) mod search_lists;
 mod slate_patches;
 mod stream;
 mod weakptr;
@@ -313,7 +312,6 @@ pub fn install() {
     engrams::install(&at);
     stream::install(&at);
     gc_walk::install(&at);
-    search_lists::install(&at);
     hud_view::install(&at);
 
     if is_gc_incremental_purge_enabled() {

@@ -810,6 +810,7 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     if perf_on {
         crate::focusfix::record_game_thread();
     }
+    crate::diag::spin::here(crate::diag::spin::Thread::Main);
     crate::diag::on_game_tick(this);
     crate::agent::on_game_tick(dt);
     // Tiny: mods load from Content/Mods, not Steam subscriptions (joins and live adds mount).
@@ -821,7 +822,6 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     if perf_on {
         if e.exe == Exe::Client {
             crate::browserfix::on_game_tick();
-            crate::cpufix::search_lists::on_game_tick();
             let pc = controller(e);
             crate::livemods::tick(pc);
             crate::map::tick_local(pc);

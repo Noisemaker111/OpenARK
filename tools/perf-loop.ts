@@ -5,6 +5,7 @@
 //   bun tools/perf-loop.ts record [--only clean|frames|stock] [--scenes a,b]   one hidden rig session per kind (see below)
 //   bun tools/perf-loop.ts record --ab <opt id> [--build] [--scenes a,b]       one of our own changes off and on, over and over, in the same
 //     stopped view: frame times and pictures of both. --build installs this checkout's client in the rig first; --own-client keeps the one there
+//     --ab limit: no change of ours; each of ARK's threads held back in turn, which gives the shortest frame each of them allows
 //     --crowd N: the game and N busy programs of our own share eight processor threads, the way builds crowd the game. Eight,
 //     because compute holds everything one agent session starts to about eleven: past that the whole game is paused, not crowded
 //   bun tools/perf-loop.ts cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>]
@@ -121,6 +122,8 @@ const bp = (p: string) => `"Blueprint'${p}.${p.split("/").pop()}'"`;
 const FLOOR = bp("/Game/PrimalEarth/Structures/Metal/Floor_Metal"), WALL = bp("/Game/PrimalEarth/Structures/Metal/Wall_Metal");
 const REX = bp("/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP"), DODO = bp("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP");
 const GRENADE = bp("/Game/PrimalEarth/CoreBlueprints/Weapons/ProjGrenade");
+/** The spawn command puts everything at one height off the player's own line of sight, so each storey is its own command and the player must be looking level. */
+const storeys = (n: number, each: number) => Array.from({ length: n }, (_, i) => [FLOOR, WALL].map((piece) => `cheat SpawnActorSpread ${piece} 4500 0 ${i * 300} ${each} 2250`)).flat();
 const lat = (v: number) => (v - 50) * 8000, lon = lat;
 
 /** Order matters: the scenes that spawn things come last, so nothing they leave behind is in another scene. */
@@ -136,8 +139,8 @@ export const SCENES: Scene[] = [
   { name: "redwood", what: "redwood forest", aside: true, at: [lon(47), lat(50), 14000], land: "fall", look: [140, 5], settle: 40 },
   { name: "swamp", what: "swamp", aside: true, at: [lon(33), lat(63), 12000], land: "fall", look: [200, 0], settle: 40 },
   { name: "snow", what: "snow biome at sunset", aside: true, at: [lon(35), lat(22), 14000], land: "fall", look: [30, -3], hour: "20:00", settle: 40 },
-  { name: "big-base", what: "about 6,000 spawned metal pieces", at: [-113927, 234913, -14342], land: "fall", look: [0, -10], settle: 40, setup: [`cheat SpawnActorSpread ${FLOOR} 3000 0 0 1500 4500`, `cheat SpawnActorSpread ${WALL} 3000 0 0 1500 4500`] },
-  { name: "big-base-back", what: "the same base from above and behind", aside: true, at: [-106000, 234913, -12500], land: "fly", look: [180, -25] },
+  { name: "big-base", what: "six storeys of 3,000 metal floors and walls, filling the view", at: [-113927, 234913, -14342], land: "fall", look: [0, 0], settle: 40, setup: storeys(6, 250) },
+  { name: "big-base-back", what: "the same base from above and behind", aside: true, at: [-102000, 234913, -12000], land: "fly", look: [180, -12] },
   { name: "tames", what: "about 200 tamed creatures on the beach", at: [-113927, 226000, -13800], land: "fall", look: [0, -10], setup: ["cheat DestroyStructures", `cheat SpawnActorSpreadTamed ${DODO} 2500 0 0 150 4000`, `cheat SpawnActorSpreadTamed ${REX} 2500 0 0 50 5500`] },
   { name: "combat", what: "explosions among those creatures", at: [-113927, 226000, -13800], land: "fall", look: [0, -10], before: Array(4).fill(`cheat SpawnActorSpread ${GRENADE} 1500 0 200 10 1500`) },
 ];
@@ -284,6 +287,13 @@ function stage(lease: RigLease, own = false): () => void {
   return restore;
 }
 
+/** An on/off run with a client that doesn't have the change would compare it with itself. */
+function clientKnows(lease: RigLease, name: string): boolean {
+  const dir = join(lease.paths.win64, "ark-payload");
+  const { active_version } = JSON.parse(readFileSync(join(dir, "state.json"), "utf8")) as { active_version: number };
+  return readdirSync(dir).some((f) => f.startsWith(`payload-v${active_version}.`) && readFileSync(join(dir, f)).includes(name));
+}
+
 type Kind = "clean" | "frames" | "stock" | "ab";
 /** What OpenARK itself costs or saves shows on a few scenes; the rest of the time goes to the other two launches. */
 const STOCK_SCENES = ["home", "jungle", "creatures", "redwood"];
@@ -383,6 +393,31 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
     say(`${env.AB} ${scene}: ${JSON.stringify(table)}`);
     return { ...table, runs: sides };
   };
+  // Each thread held back by 6 ms in turn, enough to make it the one the frame waits for: the frame time less those 6 ms is
+  // the shortest frame that thread allows, waits it can't avoid included. The longest is the limit, the rest is what a fix can win.
+  const limits = async (scene: string) => {
+    const HELD = ["none", "main", "draw", "submit"] as const, MORE = 6;
+    const file = join(lease.paths.win64, "ark_opt_override.env");
+    cmd("cheat slomo 0.0001");
+    const runs: Record<string, Timing[]> = Object.fromEntries(HELD.map((h) => [h, []]));
+    try {
+      for (let i = 0; i < 3; i++)
+        for (const held of HELD) {
+          writeFileSync(file, held === "none" ? "" : `ARK_SPIN=${held}:${MORE}\n`);
+          await wait(1);
+          runs[held]!.push(await time(`${scene}-${held}`));
+        }
+    } finally {
+      rmSync(file, { force: true });
+      cmd("cheat slomo 1");
+    }
+    const mid = (h: string, of: (t: Timing) => number) => Number(runs[h]!.map(of).sort((x, y) => x - y)[1]!.toFixed(2));
+    const ms = (t: Timing) => 1000 / t.fps;
+    const least = Object.fromEntries(HELD.slice(1).map((h) => [h, Number((mid(h, ms) - MORE).toFixed(2))]));
+    const row = { frame: mid("none", ms), least, card: mid("none", (t) => t.gpu) };
+    say(`limit ${scene}: ${JSON.stringify(row)}`);
+    return { ...row, runs };
+  };
   const trySwitches = async (scene: string) => {
     const set = (w: Switch, v: number) => (w.cvar === AFFINITY ? sh(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid}).ProcessorAffinity = ${v}`]) : cmd(`${w.cvar} ${v}`));
     let before = await time(`${scene}-base`);
@@ -434,7 +469,7 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
         if (s.moving) void Bun.spawn(openarkCmd(lease, ["game", "move", "--forward", "1", "--ms", String(secs * 1000), "--pid", String(pid)]).cmd, { env: { ...process.env, LOCALAPPDATA: lease.paths.appData }, stdout: "ignore", stderr: "ignore", windowsHide: true });
       };
       if (kind === "ab") {
-        appendFileSync(join(out, "scenes.jsonl"), `${JSON.stringify({ kind, scene: s.name, id: env.AB, at: new Date(t).toISOString(), state, ...(await compare(s.name)) })}\n`);
+        appendFileSync(join(out, "scenes.jsonl"), `${JSON.stringify({ kind, scene: s.name, id: env.AB, at: new Date(t).toISOString(), state, ...(await (env.AB === "limit" ? limits : compare)(s.name)) })}\n`);
         if (s.inventory) game("close");
         continue;
       }
@@ -518,6 +553,7 @@ async function record(argv: string[]): Promise<void> {
   let stops = 0, build = argv.includes("--build");
   const ab = opt("--ab");
   if (ab) env.AB = ab;
+  if (ab === "limit") env.ARK_SPIN = "1";
   const others = opt("--crowd");
   if (others) env.CROWD = others;
   for (const kind of ab ? (["ab"] as const) : (["frames", "clean", "stock"] as const)) {
@@ -533,6 +569,7 @@ async function record(argv: string[]): Promise<void> {
         if (build) install(lease);
         build = false;
         restore = stage(lease, argv.includes("--own-client") || argv.includes("--build"));
+        if (ab && !clientKnows(lease, ab === "limit" ? "ARK_SPIN" : ab)) throw new Error(`the client in the rig has no ${ab}: add --build, or --own-client to use the rig's last build`);
         await session(lease, kind, left(kind), out, env, opt("--console")?.split(";"), opt("--launch"));
         fresh = false; // a scene that failed in a whole launch is reported, not tried again
       } catch (e) {
@@ -908,7 +945,7 @@ if (import.meta.main) {
   else if (verb === "switches" && rest[0]) switches(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id> [--build | --own-client]] [--scenes a,b] [--crowd <busy programs>] [--into <name>] [--env NAME=value,...] [--console '<command>;<command>'] [--launch '<game switches>'] | starts <n> [--secs N] [--kinds off,moviefix] [--build] | gpu <session> [--scenes a,b] [--try <changes>]... [--swap <shader hash>=<rewrite.hlsl>]... [--waste] [--drop] [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id>|limit [--build | --own-client]] [--scenes a,b] [--crowd <busy programs>] [--into <name>] [--env NAME=value,...] [--console '<command>;<command>'] [--launch '<game switches>'] | starts <n> [--secs N] [--kinds off,moviefix] [--build] | gpu <session> [--scenes a,b] [--try <changes>]... [--swap <shader hash>=<rewrite.hlsl>]... [--waste] [--drop] [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
     process.exit(2);
   }
 }

@@ -176,7 +176,7 @@ pub unsafe fn send_net_failure_and_close(conn: usize, reason: &str) {
     let vt = unsafe { *(conn as *const usize) };
     if is_canonical_ptr(vt) {
         let flush_fn = unsafe { *((vt + CONN_FLUSH_NET_VTABLE_OFF) as *const usize) };
-        if flush_fn >= 0x0040_0000 && flush_fn < 0x0000_8000_0000_0000 {
+        if (0x0040_0000..0x0000_8000_0000_0000).contains(&flush_fn) {
             let flush: extern "C" fn(usize, u8) = unsafe { std::mem::transmute(flush_fn) };
             flush(conn, 1);
         }
