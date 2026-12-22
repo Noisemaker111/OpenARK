@@ -101,7 +101,7 @@ fn pick(pc: *mut c_void) -> Result<String, String> {
     .ok_or("wheel state busy")?;
     let p = pending.ok_or_else(|| format!("nothing picked ({before})"))?;
     let what = format!("{p:?}");
-    run_pending(pc, p);
+    run_pending(pc, p, &crate::map::settings::snapshot().ping, crate::livemods::speaks());
     Ok(format!("picked {what} from {before}"))
 }
 

@@ -495,8 +495,9 @@ impl State {
 
 pub use self::agent::agent_action;
 
-/// Every HUD frame: hold timing, queued game calls, and the open wheel.
-pub fn draw_on_hud(ctx: &CanvasCtx) {
+/// Every HUD frame: hold timing, immediate local ping preview/commit, and queued game calls.
+/// Runs BEFORE `pings::draw_on_hud` so a click shows up on the very same frame (0-frame lag).
+pub fn poll_on_hud(ctx: &CanvasCtx) {
     let on = enabled();
     let Some(pc) = GamePtr::<u8>::from_ptr(ctx.hud.cast())
         .and_then(|h| h.read_at::<usize>(AHUD_PlayerOwner))
@@ -516,6 +517,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
                 st.middle.cancel();
             }
         });
+        crate::pings::cancel_local_preview();
         return;
     }
     let blocked_middle = crate::pings::wheel_blocked(pc);
@@ -542,8 +544,9 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
     .unwrap_or(false);
     let scanned = rescan.then(|| game::scan_ammo(pc));
 
-    let (pending, just_pressed_middle, middle_outcome) = with_state(|st| {
+    let (pending, just_pressed_middle, middle_outcome, wheel_was_cancelled) = with_state(|st| {
         let now = st.now_ms();
+        let was_open_middle = st.open.is_some_and(|w| matches!(w.kind, Kind::Orders | Kind::Tame));
         st.can_open_middle = can_open_middle;
         st.can_open_ammo = can_open_ammo;
         st.reload_vk = reload_vk;
@@ -577,26 +580,53 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
             st.middle.swallow_release();
             st.reload.swallow_release();
         }
-        (st.pending.take(), just_pressed, middle_outcome)
+        let pending = st.pending.take();
+        let now_open_middle = st.open.is_some_and(|w| matches!(w.kind, Kind::Orders | Kind::Tame));
+        let closed_without_pending = was_open_middle && !now_open_middle && pending.is_none();
+        (pending, just_pressed, middle_outcome, closed_without_pending)
     })
-    .unwrap_or((None, false, None));
+    .unwrap_or((None, false, None, false));
 
+    let speaks = crate::livemods::speaks();
     if just_pressed_middle {
-        let aim = crate::pings::capture_crosshair(pc);
+        let press_at = Instant::now();
+        let aim = if speaks {
+            crate::pings::begin_local_preview(pc, press_at, &ping_cfg)
+        } else {
+            crate::pings::capture_crosshair(pc)
+        };
         with_state(|st| st.press_aim = aim);
     }
     match middle_outcome {
         Some(MiddleOutcome::QuickPing) => {
             let captured_aim = with_state(|st| st.press_aim.take()).flatten();
-            if let Ok(mut g) = PENDING_QUICK_PING.lock() {
+            if speaks {
+                // Commit and transmit RIGHT NOW on this frame (zero 1-tick wait for livemods::tick).
+                crate::pings::commit_local_preview(pc, captured_aim, &ping_cfg, |cmd| {
+                    crate::livemods::send_cmd_timed(pc as usize, cmd)
+                });
+            } else if let Ok(mut g) = PENDING_QUICK_PING.lock() {
                 *g = Some(captured_aim);
             }
         }
-        Some(MiddleOutcome::OpenWheel) => open_middle_wheel(pc),
+        Some(MiddleOutcome::OpenWheel) => {
+            crate::pings::suppress_local_preview(true);
+            open_middle_wheel(pc);
+        }
         None => {}
     }
+    if wheel_was_cancelled {
+        crate::pings::cancel_local_preview();
+    }
     if let Some(p) = pending {
-        run_pending(pc, p);
+        run_pending(pc, p, &ping_cfg, speaks);
+    }
+}
+
+/// Draws the open wheel overlay (runs AFTER `pings::draw_on_hud` so the wheel stays on top).
+pub fn draw_overlay(ctx: &CanvasCtx) {
+    if !enabled() {
+        return;
     }
     let view = with_state(|st| st.open.map(|w| (build_view(st, w), st.layout))).flatten();
     if let Some((view, layout)) = view {
@@ -604,6 +634,13 @@ pub fn draw_on_hud(ctx: &CanvasCtx) {
         draw_wheel(&mut list, &view, &layout);
         ctx.submit_draw_list(&list);
     }
+}
+
+/// Combined poll + draw entry point.
+#[allow(dead_code)]
+pub fn draw_on_hud(ctx: &CanvasCtx) {
+    poll_on_hud(ctx);
+    draw_overlay(ctx);
 }
 
 /// Held past the tap time: the aimed tame's own commands, or the command wheel.
@@ -626,22 +663,29 @@ fn open_middle_wheel(pc: *mut c_void) {
     });
 }
 
-fn run_pending(pc: *mut c_void, p: Pending) {
+fn run_pending(pc: *mut c_void, p: Pending, ping_cfg: &crate::map::settings::PingSettings, speaks: bool) {
     let captured_aim = with_state(|st| st.press_aim.take()).flatten();
     match p {
         Pending::Order(Order::Waypoint) => {
+            crate::pings::cancel_local_preview();
             if let Ok(mut g) = PENDING_WAYPOINT.lock() {
                 *g = Some(captured_aim);
             }
             crate::log("wheel: Waypoint");
         }
         Pending::Order(Order::Ping) => {
-            if let Ok(mut g) = PENDING_PING.lock() {
+            if speaks {
+                crate::pings::suppress_local_preview(false);
+                crate::pings::commit_local_preview(pc, captured_aim, ping_cfg, |cmd| {
+                    crate::livemods::send_cmd_timed(pc as usize, cmd)
+                });
+            } else if let Ok(mut g) = PENDING_PING.lock() {
                 *g = Some(captured_aim);
             }
             crate::log("wheel: Ping");
         }
         Pending::Order(o) => {
+            crate::pings::cancel_local_preview();
             let ok = game::run_order(pc, o);
             crate::log(&format!("wheel: {} ({})", o.label(), if ok { "sent" } else { "no player character" }));
         }
@@ -659,6 +703,7 @@ fn run_pending(pc: *mut c_void, p: Pending) {
             });
         }
         Pending::Tame { actor, cmd } => {
+            crate::pings::cancel_local_preview();
             let before = game::wheel_category(pc);
             let ok = game::run_command(pc, actor, &cmd);
             let after = game::wheel_category(pc);

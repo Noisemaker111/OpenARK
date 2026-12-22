@@ -737,3 +737,116 @@
         let mouse_reload = vec![bind("Reload", "ThumbMouseButton")];
         assert_eq!(resolve_reload_vk(&mouse_reload), 0, "mouse-bound Reload does not hijack keyboard R");
     }
+
+    #[test]
+    fn optimistic_ping_reconciles_fifo_and_ignores_stale_echoes() {
+        let base = Instant::now();
+        let mut q = VecDeque::new();
+        q.push_back(LocalPingCommit {
+            local_id: LOCAL_PING_ID_BIT | 1,
+            sent_at: base,
+            pos: [100.0, 200.0, 300.0],
+            dino_ids: None,
+        });
+        assert_eq!(
+            reconcile_echo_in_flight(&mut q, [105.0, 200.0, 300.0], None, base),
+            EchoAction::Promote { local_id: LOCAL_PING_ID_BIT | 1, rtt_ms: 0 }
+        );
+        assert!(q.is_empty());
+
+        // Rapid double-click: click A then click B before A's echo arrives -> A is ignored, B promotes.
+        q.push_back(LocalPingCommit {
+            local_id: LOCAL_PING_ID_BIT | 2,
+            sent_at: base,
+            pos: [0.0, 0.0, 0.0],
+            dino_ids: None,
+        });
+        q.push_back(LocalPingCommit {
+            local_id: LOCAL_PING_ID_BIT | 3,
+            sent_at: base,
+            pos: [9000.0, 0.0, 0.0],
+            dino_ids: Some((10, 20)),
+        });
+        assert_eq!(reconcile_echo_in_flight(&mut q, [0.0, 0.0, 0.0], None, base), EchoAction::IgnoreStale);
+        assert_eq!(
+            reconcile_echo_in_flight(&mut q, [9010.0, 0.0, 0.0], Some((10, 20)), base),
+            EchoAction::Promote { local_id: LOCAL_PING_ID_BIT | 3, rtt_ms: 0 }
+        );
+        assert!(q.is_empty());
+
+        // Own echo detection prefers Steam64 and falls back to case-insensitive name.
+        assert!(is_own_ping_echo(76561198000000001, "Jon", 76561198000000001, "Different"));
+        assert!(!is_own_ping_echo(76561198000000001, "Jon", 76561198000000002, "Jon"));
+        assert!(is_own_ping_echo(0, "Jon", 0, "jon"));
+        assert_eq!(
+            extract_steam64("12|10|20|30|Jon|ffb020|20|76561198000000042|default"),
+            76561198000000042
+        );
+        assert_eq!(extract_steam64("12|10|20|30|Jon"), 0);
+        assert_eq!(next_resolve_backoff_ms(0), 500);
+        assert_eq!(next_resolve_backoff_ms(1), 1000);
+        assert_eq!(next_resolve_backoff_ms(2), 2000);
+        assert_eq!(next_resolve_backoff_ms(10), 4000);
+    }
+
+    #[test]
+    fn rough_ray_sphere_prefilter_keeps_cone_hits_and_rejects_far_off_axis_dinos() {
+        let origin = [0.0, 0.0, 100.0];
+        let dir = [1.0, 0.0, 0.0];
+        assert!(rough_ray_sphere_hit(origin, dir, 10_000.0, [2500.0, 55.0, 95.0], 650.0, CROSSHAIR_CONE_DEG));
+        assert!(rough_ray_sphere_hit(origin, dir, 2940.0, [3000.0, 0.0, 100.0], 650.0, CROSSHAIR_CONE_DEG));
+        assert!(!rough_ray_sphere_hit(origin, dir, 10_000.0, [-1500.0, 0.0, 100.0], 650.0, CROSSHAIR_CONE_DEG));
+        assert!(!rough_ray_sphere_hit(origin, dir, 10_000.0, [3000.0, 4000.0, 100.0], 650.0, CROSSHAIR_CONE_DEG));
+        assert!(!rough_ray_sphere_hit(origin, dir, 1500.0, [5000.0, 0.0, 100.0], 650.0, CROSSHAIR_CONE_DEG));
+    }
+
+    #[test]
+    fn crowded_pings_batch_into_one_geometry_draw_and_cap_cards() {
+        use ark_ui::lower::{Lowered, lower};
+        use crate::hud::draw_cmd::DrawList;
+
+        let vp = [
+            [0.0, 0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 16.0 / 9.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let mut pings: Vec<RenderPing> = (0..40)
+            .map(|i| RenderPing {
+                active: ActivePing {
+                    ping: Ping {
+                        id: if i == 39 { LOCAL_PING_ID_BIT | 1 } else { i + 1 },
+                        pos: [2000.0 + i as f32 * 50.0, (i as f32 - 20.0) * 30.0, 0.0],
+                        by: format!("P{i}"),
+                        color_hex: "FFB020".into(),
+                        duration_s: 20.0,
+                    },
+                    age_s: i as f32 * 0.1,
+                },
+                creature: None,
+                bounds: CreatureBounds::default(),
+            })
+            .collect();
+        select_visible_pings(&mut pings, MAX_VISIBLE_PINGS);
+        assert_eq!(pings.len(), MAX_VISIBLE_PINGS);
+        assert!(pings.iter().any(|p| is_local_ping_id(p.active.ping.id)), "local ping must survive cap");
+
+        let mut list = DrawList::new(1920.0, 1080.0);
+        let drawn = draw_render_pings_to_list(
+            &mut list,
+            &pings,
+            &vp,
+            Some([0.0, 0.0, 0.0]),
+            &crate::map::settings::PingSettings::default(),
+            &[],
+        );
+        assert_eq!(drawn.len(), MAX_VISIBLE_PINGS);
+        let lowered = lower(&list, |_| true);
+        let tris_batches = lowered.iter().filter(|l| matches!(l, Lowered::Tris { .. })).count();
+        assert_eq!(tris_batches, 1, "all 32 ground pings must batch into 1 single FCanvas Tris draw call (got {tris_batches})");
+
+        assert!(should_show_full_card(0, 3, 500.0));
+        assert!(should_show_full_card(2, 10, 500.0));
+        assert!(should_show_full_card(9, 10, 80.0));
+        assert!(!should_show_full_card(5, 10, 250.0));
+    }

@@ -125,11 +125,15 @@ unsafe extern "system" fn draw_hud_hook(hud: *mut c_void) {
     };
     // Each source is named before it draws, for a bench script's `ui-dump` (`capture`).
     capture::begin_frame(ctx.clip_x, ctx.clip_y);
+    // Poll wheel input first so a middle-mouse press creates the local optimistic ping and renders
+    // it on THIS exact frame (zero 1-frame delay); draw the wheel overlay after pings so it stays on top.
+    capture::source("wheel");
+    crate::wheel::poll_on_hud(&ctx);
     unsafe {
         capture::source("pings");
         crate::pings::draw_on_hud(&ctx);
         capture::source("wheel");
-        crate::wheel::draw_on_hud(&ctx);
+        crate::wheel::draw_overlay(&ctx);
         let pc: *mut c_void = crate::ue::read(hud, crate::game::field::AHUD_PlayerOwner);
         if custom_map_ui_enabled() {
             capture::source("map");

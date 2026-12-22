@@ -11,13 +11,14 @@ use crate::hud::canvas::{CanvasCtx, Color, FontKind, palette, parse_hex_color};
 use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::map::settings::{self, PingSettings};
 use crate::ue::{
-    FString, TArray, actor_location, ark_has_focus, is_key_down, pawn_of, player_location, read,
-    read_fstring, sym,
+    FString, TArray, actor_location, ark_has_focus, gframe_counter, is_key_down, pawn_of,
+    player_location, read, read_fstring, sym,
 };
 use ark_ui::tame_card::{self, Card, CaptureFacts, HotbarWeapon, Row, TranqWeapon};
 use core::ffi::c_void;
 use game_toolkit::call::GameFn;
 use game_toolkit::ptr::GamePtr;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -115,6 +116,163 @@ const WILD_TEAM_MAX: i32 = 50_000;
 /// Min/max screen-space target corner bracket side length in pixels.
 pub const BRACKET_MIN_PX: f32 = 22.0;
 pub const BRACKET_MAX_PX: f32 = 140.0;
+/// High bit marking optimistic client-local ping IDs before the server echoes its authoritative ID.
+pub const LOCAL_PING_ID_BIT: u32 = 0x8000_0000;
+/// Maximum simultaneous pings rendered in one HUD frame (keeps crowded bases cheap).
+pub const MAX_VISIBLE_PINGS: usize = 32;
+/// Maximum simultaneous creature pings with UE4 CustomDepth 3D outlines (caps extra GPU skinning passes).
+pub const MAX_CUSTOM_DEPTH_OUTLINES: usize = 8;
+/// When more than this many creature pings are on screen, only the closest few / nearby draw full knockout cards.
+pub const CROWDED_CREATURE_THRESHOLD: usize = 4;
+pub const MAX_FULL_CARDS_WHEN_CROWDED: usize = 3;
+pub const FULL_CARD_CROWDED_DIST_M: f32 = 120.0;
+/// Cache TTLs that keep idle frames free of `FName::ToString` / `FMemory::Free` churn.
+pub const ACTION_MAPPINGS_TTL_MS: u64 = 2_000;
+pub const HOTBAR_CACHE_TTL_MS: u64 = 250;
+/// Backoff for resolving an out-of-replication-range creature ping's `FWeakObjectPtr`.
+pub const RESOLVE_BACKOFF_BASE_MS: u64 = 500;
+pub const RESOLVE_BACKOFF_MAX_MS: u64 = 4_000;
+const MAX_IN_FLIGHT_PINGS: usize = 16;
+
+#[inline]
+pub fn is_local_ping_id(id: u32) -> bool {
+    (id & LOCAL_PING_ID_BIT) != 0
+}
+
+/// Extracts the Steam64 field (index 7) from a server `pinged` payload without allocating.
+pub fn extract_steam64(arg: &str) -> u64 {
+    arg.split('|')
+        .nth(7)
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+/// Extracts `(dino_id1, dino_id2)` from a decoded optional creature tag.
+fn creature_ids(c: Option<&CreatureTag>) -> Option<(u32, u32)> {
+    c.map(|t| (t.dino_id1, t.dino_id2))
+}
+
+/// True when an incoming server `pinged` echo originated from the local player.
+pub fn is_own_ping_echo(local_steam64: u64, local_name: &str, msg_steam64: u64, msg_by: &str) -> bool {
+    if local_steam64 != 0 && msg_steam64 != 0 {
+        return local_steam64 == msg_steam64;
+    }
+    !local_name.is_empty() && msg_by.eq_ignore_ascii_case(local_name)
+}
+
+/// In-flight optimistic ping awaiting the server's FIFO-ordered `pinged` confirmation.
+#[derive(Clone, Debug)]
+pub struct LocalPingCommit {
+    pub local_id: u32,
+    pub sent_at: Instant,
+    pub pos: [f32; 3],
+    pub dino_ids: Option<(u32, u32)>,
+}
+
+/// Outcome of reconciling an incoming echo of our own ping against `in_flight`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EchoAction {
+    /// An echo for an earlier click arrived while a newer optimistic click is still in flight; drop it so we never snap back.
+    IgnoreStale,
+    /// Promote this optimistic local ping in-place to `server_id` (zero pop, zero duplicate draw log).
+    Promote { local_id: u32, rtt_ms: u64 },
+    /// No matching in-flight local click (e.g. from another client or before a hot-swap); insert/update normally.
+    UpsertExternal,
+}
+
+/// Reconciles one FIFO-ordered echo of our own ping against our queued local commits.
+pub fn reconcile_echo_in_flight(
+    in_flight: &mut VecDeque<LocalPingCommit>,
+    pos: [f32; 3],
+    dino_ids: Option<(u32, u32)>,
+    now: Instant,
+) -> EchoAction {
+    if in_flight.is_empty() {
+        return EchoAction::UpsertExternal;
+    }
+    let matched_idx = in_flight.iter().position(|c| match (c.dino_ids, dino_ids) {
+        (Some(a), Some(b)) if (a.0 != 0 || a.1 != 0) && a == b => true,
+        (None, None) => {
+            let d2 = (c.pos[0] - pos[0]).powi(2) + (c.pos[1] - pos[1]).powi(2) + (c.pos[2] - pos[2]).powi(2);
+            d2 <= 250.0 * 250.0
+        }
+        _ => false,
+    }).unwrap_or(0);
+    let is_latest = matched_idx + 1 == in_flight.len();
+    let mut popped = None;
+    for _ in 0..=matched_idx {
+        popped = in_flight.pop_front();
+    }
+    if !is_latest {
+        return EchoAction::IgnoreStale;
+    }
+    match popped {
+        Some(c) => EchoAction::Promote {
+            local_id: c.local_id,
+            rtt_ms: now.saturating_duration_since(c.sent_at).as_millis() as u64,
+        },
+        None => EchoAction::UpsertExternal,
+    }
+}
+
+/// Exponential backoff (500 ms -> 1 s -> 2 s -> 4 s cap) for retrying out-of-range creature lookup.
+pub fn next_resolve_backoff_ms(attempts: u8) -> u64 {
+    let shift = attempts.min(3);
+    (RESOLVE_BACKOFF_BASE_MS << shift).min(RESOLVE_BACKOFF_MAX_MS)
+}
+
+/// Fast ray-vs-bounding-sphere pre-filter run on every dino's location BEFORE chasing
+/// `bIsDead`, `CapsuleComponent`, or `RelativeScale3D`.
+pub fn rough_ray_sphere_hit(
+    ray_origin: [f32; 3],
+    ray_dir: [f32; 3],
+    max_dist_cm: f32,
+    center: [f32; 3],
+    max_radius_cm: f32,
+    max_cone_deg: f32,
+) -> bool {
+    if !center.iter().all(|v| v.is_finite()) {
+        return false;
+    }
+    let dx = center[0] - ray_origin[0];
+    let dy = center[1] - ray_origin[1];
+    let dz = center[2] - ray_origin[2];
+    let t = dx * ray_dir[0] + dy * ray_dir[1] + dz * ray_dir[2];
+    if !t.is_finite() || t <= 10.0 - max_radius_cm || t > max_dist_cm + max_radius_cm {
+        return false;
+    }
+    let t_clamped = t.max(0.0);
+    let rx = dx - ray_dir[0] * t_clamped;
+    let ry = dy - ray_dir[1] * t_clamped;
+    let rz = dz - ray_dir[2] * t_clamped;
+    let perp_sq = rx * rx + ry * ry + rz * rz;
+    let cone_rad = max_cone_deg.clamp(0.1, 15.0).to_radians();
+    let slack = max_radius_cm + t_clamped * cone_rad.tan();
+    perp_sq <= slack * slack
+}
+
+/// Crowded-base LOD: always show full knockout cards when `<= 4` creature pings exist,
+/// otherwise keep full cards for the closest 3 or any creature within 120 m.
+pub fn should_show_full_card(rank_by_dist: usize, total_creatures: usize, dist_m: f32) -> bool {
+    total_creatures <= CROWDED_CREATURE_THRESHOLD
+        || rank_by_dist < MAX_FULL_CARDS_WHEN_CROWDED
+        || dist_m <= FULL_CARD_CROWDED_DIST_M
+}
+
+/// Keeps at most `max_count` visible pings, always preserving local optimistic pings and newest entries.
+pub fn select_visible_pings(pings: &mut Vec<RenderPing>, max_count: usize) {
+    if pings.len() <= max_count {
+        return;
+    }
+    pings.sort_by(|a, b| {
+        let a_loc = is_local_ping_id(a.active.ping.id);
+        let b_loc = is_local_ping_id(b.active.ping.id);
+        b_loc
+            .cmp(&a_loc)
+            .then_with(|| a.active.age_s.total_cmp(&b.active.age_s))
+    });
+    pings.truncate(max_count);
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CreatureKind {
@@ -1038,7 +1196,22 @@ struct LivePingEntry {
     ping: Ping,
     creature: Option<CreatureTag>,
     bounds: CreatureBounds,
+    bounds_loaded: bool,
     born: Instant,
+    /// True while this entry is an uncommitted press-down preview (hidden when the wheel opens,
+    /// dropped silently if the player picks a whistle or cancels).
+    is_preview: bool,
+    preview_suppressed: bool,
+    /// Exact `FWeakObjectPtr` (`[ObjectIndex, ObjectSerialNumber]`) to the live replicated dino,
+    /// enabling O(1) 60–144 Hz following with zero `GetAllActorsOfClass` scans per frame.
+    weak_actor: Option<[i32; 2]>,
+    next_resolve_at: Option<Instant>,
+    resolve_attempts: u8,
+    /// Local click-to-screen timing metadata (used once on first draw).
+    press_at: Option<Instant>,
+    trace_us: u64,
+    trace_source: &'static str,
+    local_drawn_logged: bool,
 }
 
 struct State {
@@ -1046,6 +1219,16 @@ struct State {
     /// Weak pointers (`[ObjectIndex, ObjectSerialNumber]`) to `USkeletalMeshComponent`s we enabled
     /// CustomDepth on, so we cleanly restore `SetRenderCustomDepth(false)` on expiry/replace/hot-swap.
     outlined_meshes: Vec<[i32; 2]>,
+    /// Monotonic local ID counter (`LOCAL_PING_ID_BIT | seq`).
+    local_seq: u32,
+    /// FIFO queue of sent optimistic local pings awaiting the server's `pinged` echo.
+    in_flight: VecDeque<LocalPingCommit>,
+    /// Active server ID bound to our own latest ping (if echoed).
+    own_server_id: Option<u32>,
+    /// Cached local player identity for matching server echoes with zero wire change.
+    local_ps_ptr: usize,
+    local_steam64: u64,
+    local_name: String,
     key_down: bool,
     queued_map_pings: Vec<[f32; 3]>,
 }
@@ -1053,9 +1236,42 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State {
     pings: Vec::new(),
     outlined_meshes: Vec::new(),
+    local_seq: 0,
+    in_flight: VecDeque::new(),
+    own_server_id: None,
+    local_ps_ptr: 0,
+    local_steam64: 0,
+    local_name: String::new(),
     key_down: false,
     queued_map_pings: Vec::new(),
 });
+
+struct ActionMappingsCache {
+    pi_ptr: usize,
+    data_ptr: usize,
+    num: i32,
+    fetched_at: Instant,
+    bindings: Vec<ActionBinding>,
+}
+
+struct FrameGateCache {
+    frame: u32,
+    pc: usize,
+    key_vk: i32,
+    gate: PingGateState,
+}
+
+struct HotbarCache {
+    pc: usize,
+    inv_ptr: usize,
+    slot_ptrs: [usize; 10],
+    fetched_at: Instant,
+    weapons: Vec<HotbarWeapon>,
+}
+
+static ACTION_MAPPINGS_CACHE: Mutex<Option<ActionMappingsCache>> = Mutex::new(None);
+static FRAME_GATE_CACHE: Mutex<Option<FrameGateCache>> = Mutex::new(None);
+static HOTBAR_CACHE: Mutex<Option<HotbarCache>> = Mutex::new(None);
 static BENCH_TRIGGER: AtomicBool = AtomicBool::new(false);
 static LAST_DRAWN_ID: AtomicU32 = AtomicU32::new(0);
 static LOGGED_DRAWN_IDS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
@@ -1110,6 +1326,9 @@ pub fn active_pings() -> Vec<ActivePing> {
     st.pings
         .iter()
         .filter_map(|e| {
+            if e.preview_suppressed {
+                return None;
+            }
             let age = e.born.elapsed().as_secs_f32();
             (age <= e.ping.duration_s).then(|| ActivePing { ping: e.ping.clone(), age_s: age })
         })
@@ -1121,7 +1340,7 @@ pub fn creature_summary(ping_id: u32) -> Option<(String, CreatureKind)> {
     let st = STATE.try_lock().ok()?;
     st.pings
         .iter()
-        .find(|e| e.ping.id == ping_id)
+        .find(|e| e.ping.id == ping_id && !e.preview_suppressed)
         .and_then(|e| e.creature.as_ref().map(|c| (c.label.clone(), c.kind)))
 }
 
@@ -1129,9 +1348,13 @@ fn active_render_pings() -> Vec<RenderPing> {
     let Ok(st) = STATE.try_lock() else {
         return Vec::new();
     };
-    st.pings
+    let mut out: Vec<RenderPing> = st
+        .pings
         .iter()
         .filter_map(|e| {
+            if e.preview_suppressed {
+                return None;
+            }
             let age = e.born.elapsed().as_secs_f32();
             (age <= e.ping.duration_s).then(|| RenderPing {
                 active: ActivePing { ping: e.ping.clone(), age_s: age },
@@ -1139,7 +1362,9 @@ fn active_render_pings() -> Vec<RenderPing> {
                 bounds: e.bounds,
             })
         })
-        .collect()
+        .collect();
+    select_visible_pings(&mut out, MAX_VISIBLE_PINGS);
+    out
 }
 
 /// Resolves the PDB symbols needed for crosshair world & creature raytracing.
@@ -1298,9 +1523,11 @@ fn draw_creature_taming_card(
 
 /// Pure platform-independent ping renderer emitting `DrawCmd` primitives into `DrawList`
 /// (shared identically between live UE4 `AShooterHUD::DrawHUD` and offline tests).
-/// Ground pings render a crisp downward chevron; creature pings render restrained ARK-native
-/// target corner brackets + compact downward chevron + side taming card (ZERO `CircleGlow`,
-/// card positioned strictly outside the brackets).
+///
+/// Batched in two passes so 32 simultaneous ground pings collapse into **1** `FCanvas` geometry
+/// batch instead of 32 separate draw calls:
+///   - Pass 1: all ground chevrons + creature corner brackets + creature chevrons (all `White` translucent tris).
+///   - Pass 2: all text labels, crowded-base-LOD taming cards, and off-screen edge indicators.
 pub fn draw_render_pings_to_list(
     list: &mut DrawList,
     pings: &[RenderPing],
@@ -1309,8 +1536,25 @@ pub fn draw_render_pings_to_list(
     cfg: &PingSettings,
     hotbar: &[HotbarWeapon],
 ) -> Vec<(Ping, f32, f32, String)> {
-    let mut drawn = Vec::new();
+    if pings.is_empty() {
+        return Vec::new();
+    }
+    struct Prepared<'a> {
+        rp: &'a RenderPing,
+        proj: ProjectedPing,
+        bracket: Option<CreatureBracket>,
+        metres: f32,
+        dist_text: String,
+        fade: f32,
+        fill: Color,
+        outline: Color,
+        text_col: Color,
+        dist_col: Color,
+    }
     let scale = cfg.scale.clamp(0.6, 2.0);
+    let mut prepared: Vec<Prepared<'_>> = Vec::with_capacity(pings.len());
+    let mut creature_dists: Vec<(usize, f32)> = Vec::new();
+
     for rp in pings {
         let p = &rp.active.ping;
         let age = rp.active.age_s;
@@ -1340,22 +1584,104 @@ pub fn draw_render_pings_to_list(
         let outline = palette::OUTLINE_DARK.with_alpha(0.85 * fade);
         let text_col = palette::TEXT_PRIMARY.with_alpha(0.96 * fade);
         let dist_col = palette::TEXT_MUTED.with_alpha(0.92 * fade);
+        let bracket = match proj {
+            ProjectedPing::OnScreen { x, y } if rp.creature.is_some() => Some(
+                project_creature_bracket(p.pos, rp.bounds, vp, list.clip_x, list.clip_y)
+                    .unwrap_or(CreatureBracket { cx: x, cy: y, half_w: 18.0, half_h: 18.0 }),
+            ),
+            _ => None,
+        };
+        if matches!(proj, ProjectedPing::OnScreen { .. }) && rp.creature.is_some() {
+            creature_dists.push((prepared.len(), metres));
+        }
+        prepared.push(Prepared {
+            rp,
+            proj,
+            bracket,
+            metres,
+            dist_text,
+            fade,
+            fill,
+            outline,
+            text_col,
+            dist_col,
+        });
+    }
+    if prepared.is_empty() {
+        return Vec::new();
+    }
 
-        match proj {
+    // Rank on-screen creature pings by distance so crowded bases only render the closest few full cards.
+    creature_dists.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let total_creatures = creature_dists.len();
+    let mut dist_rank = vec![usize::MAX; prepared.len()];
+    for (rank, (idx, _)) in creature_dists.iter().enumerate() {
+        dist_rank[*idx] = rank;
+    }
+
+    list.cmds.reserve(prepared.len() * 6);
+    let mut drawn = Vec::with_capacity(prepared.len());
+
+    // Pass 1: all world geometry (corner brackets + chevrons + off-screen edge chevrons) -> ONE Tris batch.
+    for pr in &prepared {
+        let age = pr.rp.active.age_s;
+        match pr.proj {
             ProjectedPing::OnScreen { x, y } => {
-                if let Some(creature) = &rp.creature {
-                    let bracket = project_creature_bracket(p.pos, rp.bounds, vp, list.clip_x, list.clip_y)
-                        .unwrap_or(CreatureBracket { cx: x, cy: y, half_w: 18.0, half_h: 18.0 });
+                if let Some(bracket) = pr.bracket {
                     draw_corner_brackets(
                         list,
                         bracket,
-                        fill.with_alpha(0.88 * fade),
-                        Color::hex(0x00080D, 0.62 * fade),
+                        pr.fill.with_alpha(0.88 * pr.fade),
+                        Color::hex(0x00080D, 0.62 * pr.fade),
                     );
                     let bob = (age * 3.8).sin().abs() * 2.5 * scale;
                     let top_y = bracket.cy - bracket.half_h;
-                    list.draw_ping_arrow(bracket.cx, top_y - 3.0 - bob, 0.78 * scale, fill, outline);
-                    draw_creature_taming_card(list, bracket, creature, &dist_text, fill, fade, scale, hotbar);
+                    list.draw_ping_arrow(bracket.cx, top_y - 3.0 - bob, 0.78 * scale, pr.fill, pr.outline);
+                } else {
+                    let bob = (age * 4.5).sin().abs() * 3.5 * scale;
+                    list.draw_ping_arrow(x, y - bob, scale, pr.fill, pr.outline);
+                }
+            }
+            ProjectedPing::OffScreenEdge { x, y, angle_rad } => {
+                if cfg.show_offscreen_edge {
+                    list.draw_chevron(x, y, angle_rad, 9.0 * scale, pr.fill, pr.outline);
+                }
+            }
+        }
+    }
+
+    // Pass 2: text labels, knockout cards (LOD-gated when crowded), and off-screen edge captions.
+    for (i, pr) in prepared.iter().enumerate() {
+        let p = &pr.rp.active.ping;
+        let age = pr.rp.active.age_s;
+        match pr.proj {
+            ProjectedPing::OnScreen { x, y } => {
+                if let (Some(creature), Some(bracket)) = (&pr.rp.creature, pr.bracket) {
+                    if should_show_full_card(dist_rank[i], total_creatures, pr.metres) {
+                        draw_creature_taming_card(
+                            list,
+                            bracket,
+                            creature,
+                            &pr.dist_text,
+                            pr.fill,
+                            pr.fade,
+                            scale,
+                            hotbar,
+                        );
+                    } else {
+                        let compact = format!("{}  {}", creature.label, pr.dist_text);
+                        list.draw_styled_text(
+                            bracket.cx,
+                            bracket.cy - bracket.half_h - 20.0 * scale,
+                            &compact,
+                            TextStyle::UiSemiBold,
+                            FontKind::Small,
+                            0.74 * scale,
+                            pr.text_col,
+                            TextAlign::Center,
+                            true,
+                        );
+                    }
                     if !p.by.is_empty() {
                         list.draw_styled_text(
                             bracket.cx,
@@ -1364,17 +1690,14 @@ pub fn draw_render_pings_to_list(
                             TextStyle::HudShadowed,
                             FontKind::Small,
                             0.68 * scale,
-                            dist_col,
+                            pr.dist_col,
                             TextAlign::Center,
                             true,
                         );
                     }
-                    drawn.push((p.clone(), bracket.cx, bracket.cy, dist_text));
+                    drawn.push((p.clone(), bracket.cx, bracket.cy, pr.dist_text.clone()));
                 } else {
                     let bob = (age * 4.5).sin().abs() * 3.5 * scale;
-                    // Crisp vector ping downward chevron + shadowed text ONLY (ZERO CircleGlow green box!).
-                    list.draw_ping_arrow(x, y - bob, scale, fill, outline);
-
                     let arrow_top_y = y - bob - 24.0 * scale;
                     if !p.by.is_empty() {
                         list.draw_styled_text(
@@ -1384,39 +1707,37 @@ pub fn draw_render_pings_to_list(
                             TextStyle::UiSemiBold,
                             FontKind::Normal,
                             0.84 * scale,
-                            text_col,
+                            pr.text_col,
                             TextAlign::Center,
                             true,
                         );
                     }
-
                     list.draw_styled_text(
                         x,
                         y + 13.0 * scale,
-                        &dist_text,
+                        &pr.dist_text,
                         TextStyle::HudShadowed,
                         FontKind::Small,
                         0.80 * scale,
-                        dist_col,
+                        pr.dist_col,
                         TextAlign::Center,
                         true,
                     );
-                    drawn.push((p.clone(), x, y, dist_text));
+                    drawn.push((p.clone(), x, y, pr.dist_text.clone()));
                 }
             }
-            ProjectedPing::OffScreenEdge { x, y, angle_rad } => {
+            ProjectedPing::OffScreenEdge { x, y, .. } => {
                 if cfg.show_offscreen_edge {
-                    list.draw_chevron(x, y, angle_rad, 9.0 * scale, fill, outline);
                     let nudge_x = (list.clip_x * 0.5 - x).signum() * 34.0;
                     let nudge_y = (list.clip_y * 0.5 - y).signum() * 14.0;
                     let lx = (x + nudge_x).clamp(48.0, list.clip_x - 48.0);
                     let ly = (y + nudge_y).clamp(24.0, list.clip_y - 24.0);
-                    let edge_lbl = if let Some(creature) = &rp.creature {
-                        format!("{}  {}", creature.label, dist_text)
+                    let edge_lbl = if let Some(creature) = &pr.rp.creature {
+                        format!("{}  {}", creature.label, pr.dist_text)
                     } else if p.by.is_empty() {
-                        dist_text.clone()
+                        pr.dist_text.clone()
                     } else {
-                        format!("{}  {}", p.by, dist_text)
+                        format!("{}  {}", p.by, pr.dist_text)
                     };
                     list.draw_styled_text(
                         lx,
@@ -1425,12 +1746,12 @@ pub fn draw_render_pings_to_list(
                         TextStyle::UiSemiBold,
                         FontKind::Small,
                         0.78 * scale,
-                        text_col,
+                        pr.text_col,
                         TextAlign::Center,
                         true,
                     );
                 }
-                drawn.push((p.clone(), x, y, dist_text));
+                drawn.push((p.clone(), x, y, pr.dist_text.clone()));
             }
         }
     }
@@ -1537,18 +1858,36 @@ const HOTBAR_SLOTS: i32 = 10;
 type ItemStatModifierFn = unsafe extern "system" fn(*mut c_void, i32) -> f32;
 
 /// The bows, crossbows and longnecks on the local player's hotbar, with their damage multiplier
-/// and quality (game thread).
+/// and quality (game thread). Cached for `HOTBAR_CACHE_TTL_MS` or until any hotbar slot pointer changes
+/// so creature pings never call `FName::ToString` + `FMemory::Free` 10× per frame.
 unsafe fn hotbar_tranq_weapons(f: &TraceFns, pc: *mut c_void) -> Vec<HotbarWeapon> {
     use crate::wheel::game::{class_of, obj, player_character, read_tarray};
-    let Some(inv) = player_character(pc).and_then(|ch| ch.read_at::<usize>(AShooterCharacter_MyInventoryComponent)).and_then(obj) else {
+    let Some(inv) = player_character(pc)
+        .and_then(|ch| ch.read_at::<usize>(AShooterCharacter_MyInventoryComponent))
+        .and_then(obj)
+    else {
         return Vec::new();
     };
     let Some((data, num)) = read_tarray(inv, UPrimalInventoryComponent_ItemSlots, HOTBAR_SLOTS) else {
         return Vec::new();
     };
+    let mut slot_ptrs = [0usize; 10];
+    for (i, slot) in slot_ptrs.iter_mut().take((num as usize).min(10)).enumerate() {
+        *slot = obj(data + i * 8).and_then(|p| p.read_at::<usize>(0)).unwrap_or(0);
+    }
+    let now = Instant::now();
+    if let Ok(cache) = HOTBAR_CACHE.try_lock()
+        && let Some(c) = cache.as_ref()
+        && c.pc == (pc as usize)
+        && c.inv_ptr == inv.addr()
+        && c.slot_ptrs == slot_ptrs
+        && now.saturating_duration_since(c.fetched_at).as_millis() as u64 <= HOTBAR_CACHE_TTL_MS
+    {
+        return c.weapons.clone();
+    }
     let mut out = Vec::new();
-    for i in 0..num as usize {
-        let Some(item) = obj(data + i * 8).and_then(|p| p.read_at::<usize>(0)).and_then(obj) else {
+    for &item_addr in slot_ptrs.iter().take((num as usize).min(10)) {
+        let Some(item) = obj(item_addr) else {
             continue;
         };
         let Some(class) = obj(class_of(item)) else { continue };
@@ -1566,11 +1905,169 @@ unsafe fn hotbar_tranq_weapons(f: &TraceFns, pc: *mut c_void) -> Vec<HotbarWeapo
         let quality = item.read_at::<u8>(UPrimalItem_ItemQualityIndex).unwrap_or(0);
         out.push(HotbarWeapon { weapon, damage_mult, quality });
     }
+    if let Ok(mut cache) = HOTBAR_CACHE.try_lock() {
+        *cache = Some(HotbarCache {
+            pc: pc as usize,
+            inv_ptr: inv.addr(),
+            slot_ptrs,
+            fetched_at: now,
+            weapons: out.clone(),
+        });
+    }
     out
 }
 
+/// One-shot lookup returning the `FWeakObjectPtr` (`[ObjectIndex, ObjectSerialNumber]`) of a
+/// live dino matching `(dino_id1, dino_id2)` (or closest alive within 6.5 m if IDs are 0).
+/// Only called once when a *remote* creature ping arrives (or on exponential backoff when out of
+/// replication range) — NEVER on every frame!
+unsafe fn resolve_dino_weak_ptr(
+    f: &TraceFns,
+    world: *mut c_void,
+    dino_id1: u32,
+    dino_id2: u32,
+    hint_pos: [f32; 3],
+) -> Option<[i32; 2]> {
+    let (Some(dino_cls_fn), Some(get_all), Some(free_fn), Some(wa)) =
+        (f.dino_class, f.get_all_actors, f.free, f.weak_assign)
+    else {
+        return None;
+    };
+    let cls = unsafe { dino_cls_fn() };
+    if (cls as usize) < 0x10000 {
+        return None;
+    }
+    let mut arr = TArray::<*mut c_void>::empty();
+    unsafe { get_all(world, cls, &mut arr) };
+    let mut picked: Option<(f32, *mut c_void)> = None;
+    if (arr.data as usize) >= 0x10000 && arr.num > 0 && arr.num <= 4096 {
+        let want_ids = dino_id1 != 0 || dino_id2 != 0;
+        for i in 0..arr.num as usize {
+            let actor = unsafe { *arr.data.add(i) };
+            if (actor as usize) < 0x10000 {
+                continue;
+            }
+            if want_ids {
+                let id1 = unsafe { read::<i32>(actor, APrimalDinoCharacter_DinoID1) } as u32;
+                let id2 = unsafe { read::<i32>(actor, APrimalDinoCharacter_DinoID2) } as u32;
+                if id1 == dino_id1 && id2 == dino_id2 {
+                    picked = Some((0.0, actor));
+                    break;
+                }
+            } else {
+                let dead = (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_DEAD_OFF) } & APRIMAL_CHAR_B_IS_DEAD_MASK) != 0;
+                if dead {
+                    continue;
+                }
+                if let Some(pos) = actor_location(actor).filter(|p| p.iter().all(|v| v.is_finite())) {
+                    let d2 = (pos[0] - hint_pos[0]).powi(2)
+                        + (pos[1] - hint_pos[1]).powi(2)
+                        + (pos[2] - hint_pos[2]).powi(2);
+                    if d2 <= 650.0 * 650.0 && picked.is_none_or(|(bd, _)| d2 < bd) {
+                        picked = Some((d2, actor));
+                    }
+                }
+            }
+        }
+    }
+    if (arr.data as usize) >= 0x10000 {
+        unsafe { free_fn(arr.data.cast()) };
+    }
+    let (_, actor) = picked?;
+    let mut weak = [-1i32, 0i32];
+    unsafe { wa(&mut weak, actor) };
+    (weak[0] >= 0).then_some(weak)
+}
+
+/// Reads the live fields of ONE tracked `APrimalDinoCharacter` actor in O(1) (~200 ns).
+unsafe fn refresh_single_creature_entry(
+    entry: &mut LivePingEntry,
+    actor: *mut c_void,
+) -> Option<(*mut c_void, i32)> {
+    let dead = (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_DEAD_OFF) } & APRIMAL_CHAR_B_IS_DEAD_MASK) != 0;
+    if dead {
+        return None;
+    }
+    let tag = entry.creature.as_mut()?;
+    let pos = actor_location(actor).filter(|p| p.iter().all(|v| v.is_finite()));
+    apply_live_creature_position(&mut entry.ping, pos);
+    if !entry.bounds_loaded {
+        entry.bounds = unsafe { read_actor_bounds(actor) };
+        entry.bounds_loaded = true;
+    }
+    let team: i32 = unsafe { read(actor, AActor_TargetingTeam) };
+    let is_sleeping =
+        (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_SLEEPING_OFF) } & APRIMAL_CHAR_B_IS_SLEEPING_MASK) != 0;
+    let cur_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_TORPOR_OFF) };
+    let max_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_MAX_TORPOR_OFF) };
+    let flags_14e4: u32 = unsafe { read(actor, DINO_B_IS_FEMALE_OFF) };
+    let flags_14f0: u32 = unsafe { read(actor, DINO_B_USES_GENDER_OFF) };
+    let flags_14f8: u32 = unsafe { read(actor, DINO_B_PREVENT_SLEEPING_TAME_OFF) };
+    let flags_1500: u32 = unsafe { read(actor, DINO_B_FORCE_DISABLE_TAMING_OFF) };
+    let is_boss = (unsafe { read::<u32>(actor, DINO_B_IS_BOSS_OFF) } & DINO_B_IS_BOSS_MASK) != 0;
+    let is_carnivore = (flags_14f0 & DINO_B_IS_CARNIVORE_MASK) != 0;
+    let uses_gender = (flags_14f0 & DINO_B_USES_GENDER_MASK) != 0;
+    let is_female = (flags_14e4 & DINO_B_IS_FEMALE_MASK) != 0;
+    let can_be_tamed = (flags_14e4 & DINO_B_CAN_BE_TAMED_MASK) != 0;
+    let prevent_sleeping_tame = (flags_14f8 & DINO_B_PREVENT_SLEEPING_TAME_MASK) != 0;
+    let force_disable_taming = (flags_1500 & DINO_B_FORCE_DISABLE_TAMING_MASK) != 0;
+    let status: *const c_void = unsafe { read(actor, APrimalDinoCharacter_MyCharacterStatusComponent) };
+    let level = if (status as usize) >= 0x10000 {
+        let base = unsafe { read::<i32>(status, UPrimalCharacterStatusComponent_BaseCharacterLevel) }.max(0) as u32;
+        let extra = unsafe { read::<u16>(status, UPrimalCharacterStatusComponent_ExtraCharacterLevel) } as u32;
+        base.saturating_add(extra)
+    } else {
+        0
+    };
+    let cur_health: f32 = unsafe { read(actor, APrimalCharacter_ReplicatedCurrentHealth) };
+    let max_health: f32 = unsafe { read(actor, APrimalCharacter_ReplicatedMaxHealth) };
+    if cur_torpor.is_finite() && cur_torpor >= 0.0 {
+        tag.cur_torpor = cur_torpor;
+    }
+    if max_torpor.is_finite() && max_torpor > 0.0 {
+        tag.max_torpor = max_torpor;
+    }
+    tag.sex = classify_dino_sex(uses_gender, is_female);
+    if cur_health.is_finite() && max_health.is_finite() && max_health > 0.0 {
+        tag.cur_health = cur_health.max(0.0);
+        tag.max_health = max_health;
+    }
+    tag.capture = Some(read_capture_facts(actor, is_boss));
+    update_label_level(&mut tag.label, level);
+    let torpor_ratio = if cur_torpor.is_finite() && max_torpor.is_finite() && max_torpor > 1.0 {
+        (cur_torpor / max_torpor).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if is_sleeping && (team < WILD_TEAM_MAX || torpor_ratio >= 0.05) {
+        tag.kind = CreatureKind::Unconscious;
+    } else if team >= WILD_TEAM_MAX {
+        if matches!(tag.kind, CreatureKind::Unconscious | CreatureKind::Hostile | CreatureKind::Passive) {
+            tag.kind = CreatureKind::Tamed;
+        }
+    } else if tag.kind == CreatureKind::Unconscious && !is_sleeping {
+        tag.kind = if is_boss {
+            CreatureKind::Alpha
+        } else if is_carnivore {
+            CreatureKind::Hostile
+        } else {
+            CreatureKind::Passive
+        };
+    }
+    tag.tameable = is_dino_knockout_tameable(
+        can_be_tamed,
+        force_disable_taming,
+        prevent_sleeping_tame,
+        is_boss,
+        tag.kind,
+    );
+    let mesh: *mut c_void = unsafe { read(actor, ACharacter_Mesh) };
+    ((mesh as usize) >= 0x10000).then_some((mesh, tag.kind.stencil_value()))
+}
+
 unsafe fn sync_live_creatures(pc: *mut c_void) {
-    let (has_creatures, prev_outlined) = {
+    let now = Instant::now();
+    let (has_creatures, need_resolve, prev_outlined) = {
         let Ok(st) = STATE.try_lock() else {
             return;
         };
@@ -1578,14 +2075,28 @@ unsafe fn sync_live_creatures(pc: *mut c_void) {
         if !has_c && st.outlined_meshes.is_empty() {
             return;
         }
-        (has_c, st.outlined_meshes.clone())
+        let resolves: Vec<(u32, u32, u32, [f32; 3])> = st
+            .pings
+            .iter()
+            .filter_map(|e| {
+                let tag = e.creature.as_ref()?;
+                if e.weak_actor.is_some() {
+                    return None;
+                }
+                if e.next_resolve_at.is_some_and(|t| now < t) {
+                    return None;
+                }
+                Some((e.ping.id, tag.dino_id1, tag.dino_id2, e.ping.pos))
+            })
+            .collect();
+        (has_c, resolves, st.outlined_meshes.clone())
     };
     if (pc as usize) < 0x10000 {
         return;
     }
     let Some(f) = FNS.get() else { return };
 
-    // If all creature pings expired or were unpinged, cleanly turn off any previously outlined meshes.
+    // Cleanly restore any previously outlined meshes if no creature pings remain.
     if !has_creatures {
         if let Some(wg) = f.weak_get {
             for weak in &prev_outlined {
@@ -1601,230 +2112,88 @@ unsafe fn sync_live_creatures(pc: *mut c_void) {
         return;
     }
 
-    let (Some(dino_cls_fn), Some(get_all), Some(free_fn)) = (f.dino_class, f.get_all_actors, f.free) else {
-        return;
-    };
-    let world = unsafe { (f.get_world)(pc) };
-    if (world as usize) < 0x10000 {
-        return;
-    }
-    let cls = unsafe { dino_cls_fn() };
-    if (cls as usize) < 0x10000 {
-        return;
+    // One-shot lazy `FWeakObjectPtr` resolution only for remote creature pings not yet bound (with backoff).
+    let mut resolved_now: Vec<(u32, Option<[i32; 2]>)> = Vec::new();
+    if !need_resolve.is_empty() {
+        let world = unsafe { (f.get_world)(pc) };
+        if (world as usize) >= 0x10000 {
+            for (ping_id, id1, id2, pos) in need_resolve {
+                let wk = unsafe { resolve_dino_weak_ptr(f, world, id1, id2, pos) };
+                resolved_now.push((ping_id, wk));
+            }
+        }
     }
 
-    let mut arr = TArray::<*mut c_void>::empty();
-    unsafe { get_all(world, cls, &mut arr) };
-    if (arr.data as usize) < 0x10000 || arr.num <= 0 || arr.num > 4096 {
-        if (arr.data as usize) >= 0x10000 {
-            unsafe { free_fn(arr.data.cast()) };
-        }
-        // Still clear any previously outlined meshes if all dinos left replication range.
-        if !prev_outlined.is_empty() {
-            if let Some(wg) = f.weak_get {
-                for weak in &prev_outlined {
-                    let mesh = unsafe { wg(weak.as_ptr().cast()) };
-                    if (mesh as usize) >= 0x10000 {
-                        unsafe { apply_custom_depth_outline(f, mesh, false, 0) };
-                    }
+    let me = player_location(pc);
+    let mut wanted_meshes: Vec<(f32, bool, *mut c_void, i32)> = Vec::new();
+    if let Ok(mut st) = STATE.lock() {
+        for (ping_id, wk) in resolved_now {
+            if let Some(e) = st.pings.iter_mut().find(|p| p.ping.id == ping_id) {
+                if let Some(w) = wk {
+                    e.weak_actor = Some(w);
+                    e.next_resolve_at = None;
+                    e.resolve_attempts = 0;
+                } else {
+                    let wait_ms = next_resolve_backoff_ms(e.resolve_attempts);
+                    e.resolve_attempts = e.resolve_attempts.saturating_add(1);
+                    e.next_resolve_at = Some(now + std::time::Duration::from_millis(wait_ms));
                 }
             }
-            if let Ok(mut st) = STATE.lock() {
-                st.outlined_meshes.clear();
-            }
         }
-        return;
-    }
-
-    struct LiveDino {
-        id1: u32,
-        id2: u32,
-        pos: [f32; 3],
-        bounds: CreatureBounds,
-        mesh: *mut c_void,
-        dead: bool,
-        team: i32,
-        is_sleeping: bool,
-        is_boss: bool,
-        is_carnivore: bool,
-        cur_torpor: f32,
-        max_torpor: f32,
-        sex: DinoSex,
-        can_be_tamed: bool,
-        force_disable_taming: bool,
-        prevent_sleeping_tame: bool,
-        level: u32,
-        cur_health: f32,
-        max_health: f32,
-        capture: CaptureFacts,
-    }
-
-    let mut dinos = Vec::with_capacity(arr.num as usize);
-    for i in 0..arr.num as usize {
-        let actor = unsafe { *arr.data.add(i) };
-        if (actor as usize) < 0x10000 {
-            continue;
-        }
-        let Some(pos) = actor_location(actor).filter(|p| p.iter().all(|v| v.is_finite())) else {
-            continue;
-        };
-        let id1 = unsafe { read::<i32>(actor, APrimalDinoCharacter_DinoID1) } as u32;
-        let id2 = unsafe { read::<i32>(actor, APrimalDinoCharacter_DinoID2) } as u32;
-        let dead = (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_DEAD_OFF) } & APRIMAL_CHAR_B_IS_DEAD_MASK) != 0;
-        let team: i32 = unsafe { read(actor, AActor_TargetingTeam) };
-        let is_sleeping =
-            (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_SLEEPING_OFF) } & APRIMAL_CHAR_B_IS_SLEEPING_MASK) != 0;
-        let cur_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_TORPOR_OFF) };
-        let max_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_MAX_TORPOR_OFF) };
-        let flags_14e4: u32 = unsafe { read(actor, DINO_B_IS_FEMALE_OFF) };
-        let flags_14f0: u32 = unsafe { read(actor, DINO_B_USES_GENDER_OFF) };
-        let flags_14f8: u32 = unsafe { read(actor, DINO_B_PREVENT_SLEEPING_TAME_OFF) };
-        let flags_1500: u32 = unsafe { read(actor, DINO_B_FORCE_DISABLE_TAMING_OFF) };
-        let is_boss = (unsafe { read::<u32>(actor, DINO_B_IS_BOSS_OFF) } & DINO_B_IS_BOSS_MASK) != 0;
-        let is_carnivore = (flags_14f0 & DINO_B_IS_CARNIVORE_MASK) != 0;
-        let uses_gender = (flags_14f0 & DINO_B_USES_GENDER_MASK) != 0;
-        let is_female = (flags_14e4 & DINO_B_IS_FEMALE_MASK) != 0;
-        let can_be_tamed = (flags_14e4 & DINO_B_CAN_BE_TAMED_MASK) != 0;
-        let prevent_sleeping_tame = (flags_14f8 & DINO_B_PREVENT_SLEEPING_TAME_MASK) != 0;
-        let force_disable_taming = (flags_1500 & DINO_B_FORCE_DISABLE_TAMING_MASK) != 0;
-        let sex = classify_dino_sex(uses_gender, is_female);
-        let status: *const c_void = unsafe { read(actor, APrimalDinoCharacter_MyCharacterStatusComponent) };
-        let level = if (status as usize) >= 0x10000 {
-            let base = unsafe { read::<i32>(status, UPrimalCharacterStatusComponent_BaseCharacterLevel) }.max(0) as u32;
-            let extra = unsafe { read::<u16>(status, UPrimalCharacterStatusComponent_ExtraCharacterLevel) } as u32;
-            base.saturating_add(extra)
-        } else {
-            0
-        };
-        let bounds = unsafe { read_actor_bounds(actor) };
-        let mesh: *mut c_void = unsafe { read(actor, ACharacter_Mesh) };
-        let cur_health: f32 = unsafe { read(actor, APrimalCharacter_ReplicatedCurrentHealth) };
-        let max_health: f32 = unsafe { read(actor, APrimalCharacter_ReplicatedMaxHealth) };
-        let capture = read_capture_facts(actor, is_boss);
-        dinos.push(LiveDino {
-            id1,
-            id2,
-            pos,
-            bounds,
-            mesh,
-            dead,
-            team,
-            is_sleeping,
-            is_boss,
-            is_carnivore,
-            cur_torpor,
-            max_torpor,
-            sex,
-            can_be_tamed,
-            force_disable_taming,
-            prevent_sleeping_tame,
-            level,
-            cur_health,
-            max_health,
-            capture,
-        });
-    }
-    unsafe { free_fn(arr.data.cast()) };
-
-    let mut wanted_meshes: Vec<(*mut c_void, i32)> = Vec::new();
-    if let Ok(mut st) = STATE.lock() {
+        let wg = f.weak_get;
         st.pings.retain_mut(|entry| {
-            let expired = entry.born.elapsed().as_secs_f32() > entry.ping.duration_s;
-            let Some(tag) = entry.creature.as_mut() else {
-                return !expired;
-            };
-            if expired {
+            if entry.born.elapsed().as_secs_f32() > entry.ping.duration_s {
                 return false;
             }
-            let matched = if tag.dino_id1 != 0 || tag.dino_id2 != 0 {
-                dinos.iter().find(|d| d.id1 == tag.dino_id1 && d.id2 == tag.dino_id2)
-            } else {
-                dinos
-                    .iter()
-                    .filter(|d| !d.dead)
-                    .min_by(|a, b| {
-                        let da = (a.pos[0] - entry.ping.pos[0]).powi(2)
-                            + (a.pos[1] - entry.ping.pos[1]).powi(2)
-                            + (a.pos[2] - entry.ping.pos[2]).powi(2);
-                        let db = (b.pos[0] - entry.ping.pos[0]).powi(2)
-                            + (b.pos[1] - entry.ping.pos[1]).powi(2)
-                            + (b.pos[2] - entry.ping.pos[2]).powi(2);
-                        da.total_cmp(&db)
-                    })
-                    .filter(|d| {
-                        let d2 = (d.pos[0] - entry.ping.pos[0]).powi(2)
-                            + (d.pos[1] - entry.ping.pos[1]).powi(2)
-                            + (d.pos[2] - entry.ping.pos[2]).powi(2);
-                        d2 <= 650.0 * 650.0
-                    })
+            if entry.creature.is_none() || entry.preview_suppressed {
+                return true;
+            }
+            let Some(wk) = entry.weak_actor else {
+                return true;
             };
-            if let Some(d) = matched {
-                if d.dead {
-                    return false;
-                }
-                apply_live_creature_position(&mut entry.ping, Some(d.pos));
-                entry.bounds = d.bounds;
-                if d.cur_torpor.is_finite() && d.cur_torpor >= 0.0 {
-                    tag.cur_torpor = d.cur_torpor;
-                }
-                if d.max_torpor.is_finite() && d.max_torpor > 0.0 {
-                    tag.max_torpor = d.max_torpor;
-                }
-                tag.sex = d.sex;
-                if d.cur_health.is_finite() && d.max_health.is_finite() && d.max_health > 0.0 {
-                    tag.cur_health = d.cur_health.max(0.0);
-                    tag.max_health = d.max_health;
-                }
-                tag.capture = Some(d.capture);
-                update_label_level(&mut tag.label, d.level);
-                let torpor_ratio = if d.cur_torpor.is_finite() && d.max_torpor.is_finite() && d.max_torpor > 1.0 {
-                    (d.cur_torpor / d.max_torpor).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                if d.is_sleeping && (d.team < WILD_TEAM_MAX || torpor_ratio >= 0.05) {
-                    tag.kind = CreatureKind::Unconscious;
-                } else if d.team >= WILD_TEAM_MAX {
-                    if matches!(tag.kind, CreatureKind::Unconscious | CreatureKind::Hostile | CreatureKind::Passive) {
-                        tag.kind = CreatureKind::Tamed;
-                    }
-                } else if tag.kind == CreatureKind::Unconscious && !d.is_sleeping {
-                    tag.kind = if d.is_boss {
-                        CreatureKind::Alpha
-                    } else if d.is_carnivore {
-                        CreatureKind::Hostile
-                    } else {
-                        CreatureKind::Passive
-                    };
-                }
-                tag.tameable = is_dino_knockout_tameable(
-                    d.can_be_tamed,
-                    d.force_disable_taming,
-                    d.prevent_sleeping_tame,
-                    d.is_boss,
-                    tag.kind,
-                );
-                if (d.mesh as usize) >= 0x10000 {
-                    wanted_meshes.push((d.mesh, tag.kind.stencil_value()));
-                }
+            let actor = wg
+                .map(|g| unsafe { g(wk.as_ptr().cast()) })
+                .unwrap_or(std::ptr::null_mut());
+            if (actor as usize) < 0x10000 {
+                // Out of replication range / stasis: drop weak ref and retry on backoff.
+                entry.weak_actor = None;
+                entry.next_resolve_at = Some(now + std::time::Duration::from_millis(RESOLVE_BACKOFF_BASE_MS));
+                return true;
+            }
+            let dead = (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_DEAD_OFF) } & APRIMAL_CHAR_B_IS_DEAD_MASK) != 0;
+            if dead {
+                return false;
+            }
+            if let Some((mesh, stencil)) = unsafe { refresh_single_creature_entry(entry, actor) } {
+                let d2 = me.map_or(0.0, |m| {
+                    (m[0] - entry.ping.pos[0]).powi(2)
+                        + (m[1] - entry.ping.pos[1]).powi(2)
+                        + (m[2] - entry.ping.pos[2]).powi(2)
+                });
+                wanted_meshes.push((d2, is_local_ping_id(entry.ping.id), mesh, stencil));
             }
             true
         });
     }
 
-    // Clear CustomDepth on any mesh that is no longer actively pinged.
+    // Cap CustomDepth outlines in crowded bases (always prioritize local player's ping, then closest).
+    if wanted_meshes.len() > MAX_CUSTOM_DEPTH_OUTLINES {
+        wanted_meshes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.total_cmp(&b.0)));
+        wanted_meshes.truncate(MAX_CUSTOM_DEPTH_OUTLINES);
+    }
+
+    // Clear CustomDepth on any mesh no longer in the capped outline set.
     if let Some(wg) = f.weak_get {
         for weak in &prev_outlined {
             let mesh = unsafe { wg(weak.as_ptr().cast()) };
-            if (mesh as usize) >= 0x10000 && !wanted_meshes.iter().any(|&(m, _)| m == mesh) {
+            if (mesh as usize) >= 0x10000 && !wanted_meshes.iter().any(|&(_, _, m, _)| m == mesh) {
                 unsafe { apply_custom_depth_outline(f, mesh, false, 0) };
             }
         }
     }
 
-    // Enable CustomDepth + status-colored stencil on all currently pinged dino meshes.
     let mut next_outlined: Vec<[i32; 2]> = Vec::with_capacity(wanted_meshes.len());
-    for (mesh, stencil) in wanted_meshes {
+    for (_, _, mesh, stencil) in wanted_meshes {
         unsafe { apply_custom_depth_outline(f, mesh, true, stencil) };
         if let Some(wa) = f.weak_assign {
             let mut weak = [-1i32, 0i32];
@@ -1836,6 +2205,37 @@ unsafe fn sync_live_creatures(pc: *mut c_void) {
     }
     if let Ok(mut st) = STATE.lock() {
         st.outlined_meshes = next_outlined;
+    }
+}
+
+/// Caches the local player's Steam64 ID and display name once per `APlayerState` pointer.
+unsafe fn ensure_local_identity(pc: *mut c_void) {
+    let ps_ptr = GamePtr::<u8>::from_ptr(pc.cast())
+        .and_then(|p| p.read_at::<usize>(AController_PlayerState))
+        .unwrap_or(0);
+    if ps_ptr < 0x10000 {
+        return;
+    }
+    if let Ok(st) = STATE.try_lock()
+        && st.local_ps_ptr == ps_ptr
+        && st.local_steam64 != 0
+    {
+        return;
+    }
+    let steam64 = GamePtr::<u8>::new(ps_ptr)
+        .and_then(|ps| ps.read_at::<usize>(APlayerState_UniqueId))
+        .and_then(GamePtr::<u8>::new)
+        .and_then(|uid| uid.read_at::<u64>(FUniqueNetIdSteamOrEOS_UniqueIdAsUint64))
+        .unwrap_or(0);
+    let name = GamePtr::<u8>::new(ps_ptr)
+        .map(|ps| unsafe { read_safe_fstring(ps.as_ptr().cast(), APlayerState_PlayerName) })
+        .unwrap_or_default();
+    if let Ok(mut st) = STATE.lock() {
+        st.local_ps_ptr = ps_ptr;
+        st.local_steam64 = steam64;
+        if !name.is_empty() {
+            st.local_name = name;
+        }
     }
 }
 
@@ -1852,6 +2252,7 @@ pub unsafe fn draw_on_hud(ctx: &CanvasCtx) {
     if (pc as usize) < 0x10000 {
         return;
     }
+    unsafe { ensure_local_identity(pc) };
     unsafe { sync_live_creatures(pc) };
     let pings = active_render_pings();
     if pings.is_empty() {
@@ -1887,6 +2288,32 @@ pub unsafe fn draw_on_hud(ctx: &CanvasCtx) {
 }
 
 fn record_drawn_if_new(p: &Ping, x: f32, y: f32, dist: &str) {
+    if is_local_ping_id(p.id) {
+        let local_info = STATE.try_lock().ok().and_then(|mut st| {
+            let e = st.pings.iter_mut().find(|q| q.ping.id == p.id)?;
+            if e.local_drawn_logged {
+                return None;
+            }
+            e.local_drawn_logged = true;
+            let press_to_draw_us = e.press_at.map_or(0, |t| t.elapsed().as_micros() as u64);
+            let kind = if e.creature.is_some() { "creature" } else { "ground" };
+            Some((press_to_draw_us, e.trace_us, e.trace_source, kind))
+        });
+        if let Some((press_to_draw_us, trace_us, via, kind)) = local_info {
+            LAST_DRAWN_ID.store(p.id, Relaxed);
+            HUD_FRAMES_UNPROJECTED.store(0, Relaxed);
+            crate::log(&format!(
+                "pings: local_drawn id={} kind={kind} via={via} ({dist}) at ({x:.0}, {y:.0}) press_to_draw_us={press_to_draw_us} trace_us={trace_us}",
+                p.id
+            ));
+            crate::diag::event(
+                "ping_drawn",
+                &format!("{} {dist}", p.by),
+                &format!("\"id\":{},\"local\":true,\"press_to_draw_us\":{press_to_draw_us},\"trace_us\":{trace_us},\"x\":{x:.0},\"y\":{y:.0}", p.id),
+            );
+        }
+        return;
+    }
     LAST_DRAWN_ID.store(p.id, Relaxed);
     let is_new = LOGGED_DRAWN_IDS
         .try_lock()
@@ -1905,7 +2332,8 @@ fn record_drawn_if_new(p: &Ping, x: f32, y: f32, dist: &str) {
     }
 }
 
-/// Handles server `pinged` / `unping` messages on the game thread.
+/// Handles server `pinged` / `unping` messages on the game thread with FIFO-ordered optimistic
+/// reconciliation (100% compatible with old servers and old clients).
 pub fn on_message(verb: &str, arg: &str) {
     let mut st = STATE.lock().unwrap();
     match verb {
@@ -1914,10 +2342,16 @@ pub fn on_message(verb: &str, arg: &str) {
                 crate::log(&format!("pings: unreadable ping '{arg}'"));
                 return;
             };
-            // In-place update for server creature position refreshes (keeps original expiry timer
-            // and preserves live client-refreshed torpor/status for the same dino!).
+            let msg_steam64 = extract_steam64(arg);
+            let is_own = is_own_ping_echo(st.local_steam64, &st.local_name, msg_steam64, &dp.ping.by);
+
+            // In-place update for server position refreshes on an already-known ping ID.
             if let Some(existing) = st.pings.iter_mut().find(|e| e.ping.id == dp.ping.id) {
-                existing.ping.pos = dp.ping.pos;
+                // While we track a live replicated dino via FWeakObjectPtr, never let a stale 2 Hz
+                // server position overwrite our smooth 60-144 Hz local position.
+                if existing.weak_actor.is_none() {
+                    existing.ping.pos = dp.ping.pos;
+                }
                 existing.ping.color_hex = dp.ping.color_hex;
                 existing.ping.duration_s = dp.ping.duration_s;
                 if let Some(mut incoming) = dp.creature {
@@ -1934,6 +2368,13 @@ pub fn on_message(verb: &str, arg: &str) {
                         if incoming.sex == DinoSex::None && prev.sex != DinoSex::None {
                             incoming.sex = prev.sex;
                         }
+                        if incoming.cur_health <= 0.0 && prev.cur_health > 0.0 {
+                            incoming.cur_health = prev.cur_health;
+                            incoming.max_health = prev.max_health;
+                        }
+                        if incoming.capture.is_none() {
+                            incoming.capture = prev.capture;
+                        }
                         if prev.kind == CreatureKind::Unconscious {
                             incoming.kind = prev.kind;
                         }
@@ -1942,6 +2383,50 @@ pub fn on_message(verb: &str, arg: &str) {
                 }
                 return;
             }
+
+            if is_own {
+                let now = Instant::now();
+                let incoming_ids = creature_ids(dp.creature.as_ref());
+                match reconcile_echo_in_flight(&mut st.in_flight, dp.ping.pos, incoming_ids, now) {
+                    EchoAction::IgnoreStale => {
+                        if let Ok(mut s) = BENCH_SENT_AT.lock() {
+                            *s = None;
+                        }
+                        return;
+                    }
+                    EchoAction::Promote { local_id, rtt_ms } => {
+                        let server_id = dp.ping.id;
+                        if let Some(existing) = st.pings.iter_mut().find(|e| e.ping.id == local_id) {
+                            let local_to_ack_ms = existing.born.elapsed().as_millis() as u64;
+                            existing.ping.id = server_id;
+                            existing.is_preview = false;
+                            if existing.weak_actor.is_none() {
+                                existing.ping.pos = dp.ping.pos;
+                            }
+                            existing.ping.color_hex = dp.ping.color_hex;
+                            existing.ping.duration_s = dp.ping.duration_s;
+                            let was_drawn = existing.local_drawn_logged;
+                            st.own_server_id = Some(server_id);
+                            if was_drawn {
+                                LAST_DRAWN_ID.store(server_id, Relaxed);
+                                if let Ok(mut seen) = LOGGED_DRAWN_IDS.try_lock() {
+                                    let _ = mark_ping_logged_once(&mut seen, u64::from(server_id));
+                                }
+                            }
+                            if let Ok(mut s) = BENCH_SENT_AT.lock() {
+                                *s = None;
+                            }
+                            crate::log(&format!(
+                                "pings: ack id={server_id} rtt={rtt_ms}ms local_to_ack={local_to_ack_ms}ms"
+                            ));
+                            return;
+                        }
+                    }
+                    EchoAction::UpsertExternal => {}
+                }
+                st.own_server_id = Some(dp.ping.id);
+            }
+
             crate::diag::event("ping", &dp.ping.by, "");
             if let Ok(mut s) = BENCH_SENT_AT.lock() {
                 *s = None;
@@ -1954,11 +2439,24 @@ pub fn on_message(verb: &str, arg: &str) {
                 ping: dp.ping,
                 creature: dp.creature,
                 bounds: CreatureBounds::default(),
+                bounds_loaded: false,
                 born: Instant::now(),
+                is_preview: false,
+                preview_suppressed: false,
+                weak_actor: None,
+                next_resolve_at: None,
+                resolve_attempts: 0,
+                press_at: None,
+                trace_us: 0,
+                trace_source: "remote",
+                local_drawn_logged: false,
             });
         }
         "unping" => {
             if let Ok(id) = arg.trim().parse::<u32>() {
+                if st.own_server_id == Some(id) {
+                    st.own_server_id = None;
+                }
                 st.pings.retain(|e| e.ping.id != id);
             }
         }
@@ -2009,15 +2507,216 @@ pub struct CapturedAim {
     hit: Option<[f32; 3]>,
     creature: Option<TracedCreature>,
     fallback: Option<[f32; 3]>,
+    press_at: Instant,
+    trace_us: u64,
+    local_id: Option<u32>,
 }
 
 /// Captures the crosshair target right now (game thread, called once on middle-mouse press).
 pub fn capture_crosshair(pc: *mut c_void) -> Option<CapturedAim> {
     let f = FNS.get()?;
     let pcp = GamePtr::<c_void>::from_ptr(pc)?;
+    let t0 = Instant::now();
     let (hit, creature) = unsafe { trace_crosshair(f, pcp.as_mut_ptr()) };
+    let trace_us = t0.elapsed().as_micros() as u64;
     let fallback = player_location(pcp.as_mut_ptr());
-    Some(CapturedAim { hit, creature, fallback })
+    Some(CapturedAim { hit, creature, fallback, press_at: t0, trace_us, local_id: None })
+}
+
+/// Builds an optimistic `LivePingEntry` straight from a `CapturedAim` (zero network wait!).
+fn build_optimistic_entry(
+    local_id: u32,
+    by: String,
+    aim: &CapturedAim,
+    cfg: &PingSettings,
+    is_preview: bool,
+) -> Option<LivePingEntry> {
+    let (pos, creature, weak_actor, bounds, bounds_loaded, trace_source) = if let Some(c) = &aim.creature {
+        let tag = CreatureTag {
+            dino_id1: c.dino_id1,
+            dino_id2: c.dino_id2,
+            label: if c.level > 0 && !c.display.starts_with("Lv ") {
+                format!("Lv {} {}", c.level, c.display)
+            } else {
+                c.display.clone()
+            },
+            kind: c.kind,
+            sex: c.sex,
+            cur_torpor: c.cur_torpor,
+            max_torpor: c.max_torpor,
+            tameable: c.tameable,
+            cur_health: c.cur_health,
+            max_health: c.max_health,
+            capture: Some(c.capture),
+        };
+        (c.center, Some(tag), c.weak_actor, c.bounds, true, c.source)
+    } else {
+        let (pos, from_trace) = resolve_ping_position(aim.hit, aim.fallback)?;
+        (
+            pos,
+            None,
+            None,
+            CreatureBounds::default(),
+            false,
+            if from_trace { "crosshair trace" } else { "sky fallback" },
+        )
+    };
+    let color_hex = creature
+        .as_ref()
+        .map_or_else(|| cfg.color_hex.trim().trim_start_matches('#').to_ascii_uppercase(), |t| t.kind.accent_hex().to_string());
+    Some(LivePingEntry {
+        ping: Ping {
+            id: local_id,
+            pos,
+            by,
+            color_hex,
+            duration_s: cfg.duration_s as f32,
+        },
+        creature,
+        bounds,
+        bounds_loaded,
+        born: Instant::now(),
+        is_preview,
+        preview_suppressed: false,
+        weak_actor,
+        next_resolve_at: None,
+        resolve_attempts: 0,
+        press_at: Some(aim.press_at),
+        trace_us: aim.trace_us,
+        trace_source,
+        local_drawn_logged: false,
+    })
+}
+
+fn encode_aim_send_cmd(aim: &CapturedAim, cfg: &PingSettings) -> Option<(String, Option<(u32, u32)>, [f32; 3], &'static str)> {
+    if let Some(c) = &aim.creature {
+        Some((
+            encode_creature_send_cmd_with_taming(
+                c.center,
+                c.kind.accent_hex(),
+                cfg.duration_s,
+                c.dino_id1,
+                c.dino_id2,
+                c.kind,
+                c.level,
+                &c.display,
+                c.sex,
+                c.max_torpor,
+                c.tameable,
+            ),
+            Some((c.dino_id1, c.dino_id2)),
+            c.center,
+            c.source,
+        ))
+    } else {
+        let (pos, from_trace) = resolve_ping_position(aim.hit, aim.fallback)?;
+        Some((
+            encode_send_cmd(pos, &cfg.color_hex, cfg.duration_s),
+            None,
+            pos,
+            if from_trace { "crosshair trace" } else { "sky fallback" },
+        ))
+    }
+}
+
+/// Immediately shows an optimistic local ping on middle-mouse press-down (frame 0, 0 RTT wait)
+/// without transmitting yet, so quick clicks appear instantly and holds into the wheel cancel silently.
+pub fn begin_local_preview(pc: *mut c_void, press_at: Instant, cfg: &PingSettings) -> Option<CapturedAim> {
+    if !cfg.enabled {
+        return None;
+    }
+    unsafe { ensure_local_identity(pc) };
+    let mut aim = capture_crosshair(pc)?;
+    aim.press_at = press_at;
+    let mut st = STATE.lock().ok()?;
+    // Remove any prior preview or our own prior ping so rapid clicks never stack duplicates.
+    let old_own = st.own_server_id.take();
+    st.pings.retain(|e| {
+        if e.is_preview || is_local_ping_id(e.ping.id) {
+            return false;
+        }
+        old_own.is_none_or(|oid| e.ping.id != oid)
+    });
+    st.local_seq = st.local_seq.wrapping_add(1).max(1);
+    let local_id = LOCAL_PING_ID_BIT | (st.local_seq & !LOCAL_PING_ID_BIT);
+    let entry = build_optimistic_entry(local_id, st.local_name.clone(), &aim, cfg, true)?;
+    st.pings.push(entry);
+    aim.local_id = Some(local_id);
+    Some(aim)
+}
+
+/// Hides or reveals the active press-down preview (suppressed while command/tame wheel is open).
+pub fn suppress_local_preview(suppress: bool) {
+    if let Ok(mut st) = STATE.lock() {
+        for e in &mut st.pings {
+            if e.is_preview {
+                e.preview_suppressed = suppress;
+            }
+        }
+    }
+}
+
+/// Drops an uncommitted press-down preview silently (zero network packet sent).
+pub fn cancel_local_preview() {
+    if let Ok(mut st) = STATE.lock() {
+        st.pings.retain(|e| !e.is_preview);
+    }
+}
+
+/// Promotes the already-drawn local preview (or creates a committed local ping when none exists)
+/// and transmits `arkmods ping ...` immediately on the same frame.
+pub fn commit_local_preview(
+    pc: *mut c_void,
+    aim: Option<CapturedAim>,
+    cfg: &PingSettings,
+    send: impl Fn(&str) -> Option<(&'static str, u64, u64)>,
+) {
+    let aim = match aim.or_else(|| capture_crosshair(pc)) {
+        Some(a) => a,
+        None => return,
+    };
+    let Some((cmd, dino_ids, pos, source)) = encode_aim_send_cmd(&aim, cfg) else {
+        cancel_local_preview();
+        return;
+    };
+    let local_id = {
+        let Ok(mut st) = STATE.lock() else { return };
+        if let Some(lid) = aim.local_id
+            && let Some(e) = st.pings.iter_mut().find(|q| q.ping.id == lid)
+        {
+            e.is_preview = false;
+            e.preview_suppressed = false;
+            lid
+        } else {
+            let old_own = st.own_server_id.take();
+            st.pings.retain(|e| {
+                if e.is_preview || is_local_ping_id(e.ping.id) {
+                    return false;
+                }
+                old_own.is_none_or(|oid| e.ping.id != oid)
+            });
+            st.local_seq = st.local_seq.wrapping_add(1).max(1);
+            let lid = LOCAL_PING_ID_BIT | (st.local_seq & !LOCAL_PING_ID_BIT);
+            if let Some(entry) = build_optimistic_entry(lid, st.local_name.clone(), &aim, cfg, false) {
+                st.pings.push(entry);
+            }
+            lid
+        }
+    };
+    let sent_at = Instant::now();
+    let rpc_stats = send(&cmd);
+    if let Ok(mut st) = STATE.lock() {
+        while st.in_flight.len() >= MAX_IN_FLIGHT_PINGS {
+            st.in_flight.pop_front();
+        }
+        st.in_flight.push_back(LocalPingCommit { local_id, sent_at, pos, dino_ids });
+    }
+    if let Some((rpc_name, rpc_us, log_us)) = rpc_stats {
+        crate::log(&format!(
+            "pings: sent id={local_id} via={source} trace_us={} rpc_us={rpc_us} log_us={log_us} via_rpc={rpc_name}",
+            aim.trace_us
+        ));
+    }
 }
 
 unsafe fn is_spectating(pc: *mut c_void) -> bool {
@@ -2091,6 +2790,16 @@ unsafe fn read_action_mappings(f: &TraceFns, pc: *mut c_void) -> Vec<ActionBindi
     if num <= 0 || num > 1024 {
         return Vec::new();
     }
+    let now = Instant::now();
+    if let Ok(cache) = ACTION_MAPPINGS_CACHE.try_lock()
+        && let Some(c) = cache.as_ref()
+        && c.pi_ptr == pi.addr()
+        && c.data_ptr == data.addr()
+        && c.num == num
+        && now.saturating_duration_since(c.fetched_at).as_millis() as u64 <= ACTION_MAPPINGS_TTL_MS
+    {
+        return c.bindings.clone();
+    }
     let elem_size = crate::game::size::FInputActionKeyMapping;
     let mut out = Vec::with_capacity(num as usize);
     for i in 0..num as usize {
@@ -2108,10 +2817,28 @@ unsafe fn read_action_mappings(f: &TraceFns, pc: *mut c_void) -> Vec<ActionBindi
             out.push(ActionBinding { action_name, key_name, shift, ctrl, alt, cmd });
         }
     }
+    if let Ok(mut cache) = ACTION_MAPPINGS_CACHE.try_lock() {
+        *cache = Some(ActionMappingsCache {
+            pi_ptr: pi.addr(),
+            data_ptr: data.addr(),
+            num,
+            fetched_at: now,
+            bindings: out.clone(),
+        });
+    }
     out
 }
 
 unsafe fn read_gate_state(f: &TraceFns, pc: *mut c_void, enabled: bool, key_vk: i32) -> PingGateState {
+    let frame = gframe_counter();
+    if let Ok(cache) = FRAME_GATE_CACHE.try_lock()
+        && let Some(c) = cache.as_ref()
+        && c.frame == frame
+        && c.pc == (pc as usize)
+        && c.key_vk == key_vk
+    {
+        return PingGateState { enabled, ..c.gate };
+    }
     let pawn = GamePtr::<c_void>::from_ptr(pawn_of(pc));
     let cursor = GamePtr::<u8>::from_ptr(pc.cast())
         .and_then(|p| p.read_at::<u32>(APlayerController_bShowMouseCursor))
@@ -2151,6 +2878,9 @@ unsafe fn read_gate_state(f: &TraceFns, pc: *mut c_void, enabled: bool, key_vk: 
         state.opened_hub_ui = hud.read_at::<usize>(AShooterHUD_CurrentlyOpenedHubUI).and_then(GamePtr::<u8>::new).is_some();
         state.radial_selector = hud.read_at::<usize>(AShooterHUD_CurrentRadialSelector).and_then(GamePtr::<u8>::new).is_some();
     }
+    if let Ok(mut cache) = FRAME_GATE_CACHE.try_lock() {
+        *cache = Some(FrameGateCache { frame, pc: pc as usize, key_vk, gate: state });
+    }
     state
 }
 
@@ -2162,7 +2892,13 @@ struct TracedCreature {
     level: u32,
     display: String,
     sex: DinoSex,
+    cur_torpor: f32,
     max_torpor: f32,
+    cur_health: f32,
+    max_health: f32,
+    capture: CaptureFacts,
+    bounds: CreatureBounds,
+    weak_actor: Option<[i32; 2]>,
     tameable: bool,
     center: [f32; 3],
     source: &'static str,
@@ -2371,6 +3107,21 @@ unsafe fn inspect_dino_actor(
         kind,
     );
     let clean_max_torpor = if max_torpor.is_finite() && max_torpor > 0.0 { max_torpor } else { 0.0 };
+    let clean_cur_torpor = if cur_torpor.is_finite() && cur_torpor >= 0.0 { cur_torpor } else { 0.0 };
+    let cur_health: f32 = unsafe { read(actor, APrimalCharacter_ReplicatedCurrentHealth) };
+    let max_health: f32 = unsafe { read(actor, APrimalCharacter_ReplicatedMaxHealth) };
+    let (clean_cur_hp, clean_max_hp) = if cur_health.is_finite() && max_health.is_finite() && max_health > 0.0 {
+        (cur_health.max(0.0), max_health)
+    } else {
+        (0.0, 0.0)
+    };
+    let bounds = unsafe { read_actor_bounds(actor) };
+    let capture = read_capture_facts(actor.cast_mut(), is_boss);
+    let weak_actor = f.weak_assign.and_then(|wa| {
+        let mut wk = [-1i32, 0i32];
+        unsafe { wa(&mut wk, actor) };
+        (wk[0] >= 0).then_some(wk)
+    });
 
     Some(TracedCreature {
         dino_id1,
@@ -2379,7 +3130,13 @@ unsafe fn inspect_dino_actor(
         level,
         display,
         sex,
+        cur_torpor: clean_cur_torpor,
         max_torpor: clean_max_torpor,
+        cur_health: clean_cur_hp,
+        max_health: clean_max_hp,
+        capture,
+        bounds,
+        weak_actor,
         tameable,
         center,
         source,
@@ -2455,20 +3212,24 @@ unsafe fn find_dino_by_capsule_cone(
         return None;
     }
 
-    let mut actors: Vec<*mut c_void> = Vec::with_capacity(arr.num as usize);
-    let mut cands: Vec<DinoRayCandidate> = Vec::with_capacity(arr.num as usize);
+    let mut actors: Vec<*mut c_void> = Vec::with_capacity(64);
+    let mut cands: Vec<DinoRayCandidate> = Vec::with_capacity(64);
     for i in 0..arr.num as usize {
         let actor = unsafe { *arr.data.add(i) };
         let addr = actor as usize;
         if addr < 0x10000 || ignores.contains(&addr) {
             continue;
         }
-        if (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_DEAD_OFF) } & APRIMAL_CHAR_B_IS_DEAD_MASK) != 0 {
-            continue;
-        }
         let Some(center) = actor_location(actor).filter(|p| p.iter().all(|v| v.is_finite())) else {
             continue;
         };
+        // Fast bounding-sphere pre-filter skips >99% of dinos before chasing bIsDead or CapsuleComponent.
+        if !rough_ray_sphere_hit(ray_origin, ray_dir, max_dist_cm, center, 650.0, CROSSHAIR_CONE_DEG) {
+            continue;
+        }
+        if (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_DEAD_OFF) } & APRIMAL_CHAR_B_IS_DEAD_MASK) != 0 {
+            continue;
+        }
         let bounds = unsafe { read_actor_bounds(actor) };
         let idx = actors.len();
         actors.push(actor);
@@ -2563,8 +3324,9 @@ unsafe fn trace_crosshair(f: &TraceFns, pc: *mut c_void) -> (Option<[f32; 3]>, O
     });
     let world_dist = world_pt.map(dist_from_view).unwrap_or(TRACE_DIST_CM);
 
-    // 2. Direct dino mesh channel (`ECC_PawnMeshTrace = 20`, same channel `TryCallFollowOne` uses).
-    if let Some((hit, pt)) = unsafe { run_single_trace(f, world, &view_loc, &end, ECC_PAWN_MESH_TRACE, &ignores) } {
+    // 2. Direct dino mesh channel (`ECC_PawnMeshTrace = 20`, clipped to `world_dist + 150 cm`).
+    let pawn_end = trace_end(view_loc, view_rot[0], view_rot[1], (world_dist + 150.0).min(TRACE_DIST_CM));
+    if let Some((hit, pt)) = unsafe { run_single_trace(f, world, &view_loc, &pawn_end, ECC_PAWN_MESH_TRACE, &ignores) } {
         if dist_from_view(pt) <= world_dist + 150.0 {
             let actor = unsafe { extract_hit_actor(f, hit.0.as_ptr()) };
             if let Some(c) = unsafe { inspect_dino_actor(f, pc, actor, pt, "pawn-mesh trace") } {
@@ -2663,17 +3425,24 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         return;
     }
 
-    let (hit, creature, fallback) = if let Some(cap) = captured {
-        (cap.hit, cap.creature, cap.fallback)
+    let aim = if let Some(cap) = captured {
+        cap
     } else {
-        let (h, c) = unsafe { trace_crosshair(f, pc) };
-        (h, c, player_location(pc))
+        let (hit, creature) = unsafe { trace_crosshair(f, pc) };
+        CapturedAim {
+            hit,
+            creature,
+            fallback: player_location(pc),
+            press_at: Instant::now(),
+            trace_us: 0,
+            local_id: None,
+        }
     };
     if action == Some(MiddleAction::Waypoint) && !bench_req {
-        let wp_pos_and_name = if let Some(c) = &creature {
+        let wp_pos_and_name = if let Some(c) = &aim.creature {
             Some((c.center, format!("{} Lv{}", c.display, c.level)))
         } else {
-            resolve_ping_position(hit, fallback).map(|(pos, _)| (pos, String::new()))
+            resolve_ping_position(aim.hit, aim.fallback).map(|(pos, _)| (pos, String::new()))
         };
         if let Some((pos, def_name)) = wp_pos_and_name
             && crate::map::open_quick_waypoint_at(pos, &def_name)
@@ -2686,56 +3455,15 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         }
         // No spot to pin or the custom map UI is off: fall back to a ping.
     }
-    if let Some(c) = creature {
-        crate::log(&format!(
-            "pings: creature ping Lv {} {} (status={}, color=#{}, via {}) dino={}:{} at {:.0} {:.0} {:.0}",
-            c.level,
-            c.display,
-            c.kind.wire(),
-            c.kind.accent_hex(),
-            c.source,
-            c.dino_id1,
-            c.dino_id2,
-            c.center[0],
-            c.center[1],
-            c.center[2],
-        ));
-        if bench_req {
-            if let Ok(mut sent) = BENCH_SENT_AT.lock() {
-                *sent = Some(Instant::now());
-            }
+    if bench_req {
+        if let Ok(mut sent) = BENCH_SENT_AT.lock() {
+            *sent = Some(Instant::now());
         }
-        send(&encode_creature_send_cmd_with_taming(
-            c.center,
-            c.kind.accent_hex(),
-            cfg.duration_s,
-            c.dino_id1,
-            c.dino_id2,
-            c.kind,
-            c.level,
-            &c.display,
-            c.sex,
-            c.max_torpor,
-            c.tameable,
-        ));
-        return;
     }
-
-    if let Some((pos, from_trace)) = resolve_ping_position(hit, fallback) {
-        crate::log(&format!(
-            "pings: ping at {:.0} {:.0} {:.0} ({})",
-            pos[0],
-            pos[1],
-            pos[2],
-            if from_trace { "crosshair trace" } else { "sky fallback" }
-        ));
-        if bench_req {
-            if let Ok(mut sent) = BENCH_SENT_AT.lock() {
-                *sent = Some(Instant::now());
-            }
-        }
-        send(&encode_send_cmd(pos, &cfg.color_hex, cfg.duration_s));
-    }
+    commit_local_preview(pc, Some(aim), &cfg, |cmd| {
+        send(cmd);
+        None
+    });
 }
 
 /// Clears session pings and restores any active CustomDepth 3D dino outlines when
@@ -2752,9 +3480,21 @@ pub fn forget() {
     if let Ok(mut rx) = PING_RECEIVED_AT.lock() {
         *rx = None;
     }
+    if let Ok(mut c) = ACTION_MAPPINGS_CACHE.lock() {
+        *c = None;
+    }
+    if let Ok(mut c) = FRAME_GATE_CACHE.lock() {
+        *c = None;
+    }
+    if let Ok(mut c) = HOTBAR_CACHE.lock() {
+        *c = None;
+    }
     let outlined = if let Ok(mut st) = STATE.lock() {
         st.pings.clear();
         st.queued_map_pings.clear();
+        st.in_flight.clear();
+        st.own_server_id = None;
+        st.local_ps_ptr = 0;
         st.key_down = false;
         std::mem::take(&mut st.outlined_meshes)
     } else {

@@ -114,10 +114,10 @@ unsafe extern "system" fn run_local_hook(pc: *mut c_void, cmd: *const FString, w
 }
 
 /// Answers the server with `arkmods <text>` through the player controller's own RPC
-/// stub (`ServerGlobalCommand`, with `ServerCheat` fallback), which sends it the way
-/// the game sends any server call. The server's arkfix takes both before the game does.
-fn answer(pc: usize, text: &str) {
-    let Some(f) = FNS.get() else { return };
+/// stub (`ServerGlobalCommand`, with `ServerCheat` fallback), returning `(rpc_name, rpc_us, log_us)`
+/// so latency-sensitive callers (pings) can separate RPC time from log I/O time.
+pub(crate) fn send_cmd_timed(pc: usize, text: &str) -> Option<(&'static str, u64, u64)> {
+    let f = FNS.get()?;
     if let Some(why) = text.strip_prefix("failed") {
         crate::diag::event("livemods_failed", why.trim(), "");
     }
@@ -131,11 +131,20 @@ fn answer(pc: usize, text: &str) {
         (None, Some(s)) => ("ServerCheat", s),
         (None, None) => {
             crate::log(&format!("livemods: not sent '{text}': this controller has no ServerGlobalCommand"));
-            return;
+            return None;
         }
     };
+    let t_rpc = Instant::now();
     unsafe { stub(pc as *mut c_void, &arg) };
-    crate::log(&format!("livemods: told the server '{text}' via {name}"));
+    let rpc_us = t_rpc.elapsed().as_micros() as u64;
+    let t_log = Instant::now();
+    crate::log(&format!("livemods: told the server '{text}' via {name} (rpc={rpc_us}us)"));
+    let log_us = t_log.elapsed().as_micros() as u64;
+    Some((name, rpc_us, log_us))
+}
+
+fn answer(pc: usize, text: &str) {
+    let _ = send_cmd_timed(pc, text);
 }
 
 fn ids(s: &str) -> Vec<u64> {

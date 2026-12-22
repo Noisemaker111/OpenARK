@@ -9,10 +9,11 @@ pub const MIN_PING_SECS: u32 = 5;
 pub const MAX_PING_SECS: u32 = 60;
 pub const DEFAULT_PING_COLOR: &str = "ffb020";
 pub const DEFAULT_PING_STYLE: &str = "default";
-/// Server creature position refresh cadence (5 Hz) while a creature ping is active & moving.
-pub const CREATURE_UPDATE_INTERVAL_MS: u64 = 200;
-/// Minimum creature movement (40 uu = 0.4 m) required to emit a live position refresh.
-pub const CREATURE_MOVE_EPSILON_UU: f32 = 40.0;
+/// Server creature position refresh cadence (2 Hz) for out-of-range clients / minimap markers.
+/// Clients inside replication range follow the dino locally at 60–144 Hz via `FWeakObjectPtr`.
+pub const CREATURE_UPDATE_INTERVAL_MS: u64 = 500;
+/// Minimum creature movement (150 uu = 1.5 m) required to emit a live position refresh.
+pub const CREATURE_MOVE_EPSILON_UU: f32 = 150.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreatureMeta {
@@ -619,20 +620,20 @@ mod tests {
             "pinged 1|12000|-4000|350|Jon|f2b84b|25|76561198000000001|creature|dino=111222:333444|Lv 145 Dire Bear|passive"
         );
 
-        // Small jitter (< 40 uu) or too soon (< 200 ms) emits NO wire spam.
-        assert_eq!(b.step_creature(id, true, Some([12010.0, -4000.0, 350.0]), 10_300), CreatureStep::Unchanged);
-        assert_eq!(b.step_creature(id, true, Some([12500.0, -4000.0, 350.0]), 10_100), CreatureStep::Unchanged);
+        // Small jitter (< 150 uu) or too soon (< 500 ms) emits NO wire spam.
+        assert_eq!(b.step_creature(id, true, Some([12080.0, -4000.0, 350.0]), 10_600), CreatureStep::Unchanged);
+        assert_eq!(b.step_creature(id, true, Some([12500.0, -4000.0, 350.0]), 10_300), CreatureStep::Unchanged);
 
-        // Real movement (> 40 uu) after >= 200 ms broadcasts updated position with same ID & creature tag!
+        // Real movement (> 150 uu) after >= 500 ms broadcasts updated position with same ID & creature tag!
         assert_eq!(
-            b.step_creature(id, true, Some([12600.0, -3900.0, 360.0]), 10_250),
+            b.step_creature(id, true, Some([12600.0, -3900.0, 360.0]), 10_550),
             CreatureStep::BroadcastUpdate(
                 "pinged 1|12600|-3900|360|Jon|f2b84b|25|76561198000000001|creature|dino=111222:333444|Lv 145 Dire Bear|passive".into()
             )
         );
 
         // Creature dies -> immediately removed from Board and emits Unping(id)!
-        assert_eq!(b.step_creature(id, false, None, 10_500), CreatureStep::Unping(id));
+        assert_eq!(b.step_creature(id, false, None, 10_700), CreatureStep::Unping(id));
         assert!(b.pings.is_empty());
     }
 
