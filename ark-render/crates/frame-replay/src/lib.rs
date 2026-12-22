@@ -8,3 +8,5 @@ pub mod quiet;
 pub mod recording;
 #[cfg(feature = "windows-tools")]
 pub mod scene;
+#[cfg(feature = "windows-tools")]
+pub mod target;

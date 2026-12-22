@@ -1,0 +1,276 @@
+#!/usr/bin/env bun
+// `openark perf-loop`: see and test client performance work without launching ARK.
+//
+//   bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b]   one hidden rig session per kind (see below)
+//   bun tools/perf-loop.ts scenes                                        the scenes, and which are set aside
+//
+// `record` is the only step that needs the real game, and only once per game build. It runs a copy of the cluster's
+// Island in the rig at the pinned settings (never joins a server, never runs next to the player's own ARK), twice:
+//   clean   no recorder: true frame times, a screenshot, every thread's call stacks, one whole-memory snapshot
+//   frames  with the recorder: one whole D3D11 frame per scene, for `frame-replay`
+// Everything it writes holds game content and stays in ~/.openark/perf-loop, never in the repo.
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { acquire, down, jonPids, jonTiny, openark, rigLog, root, say, setIni, sh, slotExe, up, type RigLease } from "./accept/rig.ts";
+
+export const HOME = join(homedir(), ".openark", "perf-loop");
+const BIN = join(root, "ark-render", "crates", "frame-replay", "bin");
+const RECORDER = join(HOME, "quiet", "renderdoc.dll");
+const WORLD = join(HOME, "world", "SavedArks", "TheIsland.ark");
+
+/** Jon's settings (ask 96 screenshot): the one benchmark profile. Audio is off because the rig must stay silent. */
+export const PROFILE: Record<string, string> = {
+  ResolutionSizeX: "1920",
+  ResolutionSizeY: "1080",
+  LastUserConfirmedResolutionSizeX: "1920",
+  LastUserConfirmedResolutionSizeY: "1080",
+  FullscreenMode: "1",
+  LastConfirmedFullscreenMode: "1",
+  bUseDesktopResolutionForFullscreen: "False",
+  bUseVSync: "False",
+  FrameRateLimit: "0.000000",
+  TrueSkyQuality: "1.000000",
+  FOVMultiplier: "1.250000",
+  GroundClutterDensity: "1.000000",
+  LODScalar: "1.000000",
+  GraphicsQuality: "4",
+  ActiveLingeringWorldTiles: "7",
+  ClientNetQuality: "3",
+  bFilmGrain: "False",
+  bMotionBlur: "True",
+  bUseDistanceFieldAmbientOcclusion: "False",
+  bUseSSAO: "True",
+  bForceDisableSuperDetailMode: "True",
+  bDistanceFieldShadowing: "True",
+  HighQualityMaterials: "True",
+  HighQualitySurfaces: "True",
+  bLowQualityVFX: "False",
+  bUseSimpleDistanceMovement: "False",
+  bHighQualityAnisotropicFiltering: "True",
+  bUseLowQualityLevelStreaming: "False",
+  bHighQualityLODs: "True",
+  bExtraLevelStreamingDistance: "True",
+  bEnableColorGrading: "True",
+  bDisableBloom: "False",
+  bDisableLightShafts: "False",
+  bLowQualityAnimations: "False",
+  bAllowAnimationStaggering: "False",
+  "sg.ResolutionQuality": "100",
+  "sg.ViewDistanceQuality": "3",
+  "sg.AntiAliasingQuality": "3",
+  "sg.ShadowQuality": "3",
+  "sg.PostProcessQuality": "3",
+  "sg.TextureQuality": "3",
+  "sg.EffectsQuality": "3",
+  "sg.TrueSkyQuality": "3",
+  "sg.GroundClutterQuality": "3",
+  "sg.IBLQuality": "1",
+  "sg.HeightFieldShadowQuality": "3",
+  "sg.GroundClutterRadius": "20000",
+  MasterAudioVolume: "0.000000",
+};
+
+interface Scene {
+  name: string;
+  what: string;
+  /** Never tuned on; only used to check a win holds elsewhere. */
+  aside?: true;
+  at: [x: number, y: number, z: number];
+  /** `fall`: dropped from `z` onto the ground; `fly`: stays there. */
+  land: "fall" | "fly";
+  look: [yaw: number, pitch: number];
+  hour?: string;
+  /** Console lines once there. */
+  setup?: string[];
+  /** Right before each measurement or recording. */
+  before?: string[];
+  /** Forward input held while it is measured. */
+  moving?: true;
+  /** Rig verbs undone afterwards. */
+  inventory?: true;
+  settle?: number;
+}
+
+const bp = (p: string) => `"Blueprint'${p}.${p.split("/").pop()}'"`;
+const FLOOR = bp("/Game/PrimalEarth/Structures/Metal/Floor_Metal"), WALL = bp("/Game/PrimalEarth/Structures/Metal/Wall_Metal");
+const REX = bp("/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP"), DODO = bp("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP");
+const GRENADE = bp("/Game/PrimalEarth/CoreBlueprints/Weapons/ProjGrenade");
+const lat = (v: number) => (v - 50) * 8000, lon = lat;
+
+/** Order matters: the scenes that spawn things come last, so nothing they leave behind is in another scene. */
+export const SCENES: Scene[] = [
+  { name: "home", what: "the player's own base and beach (the settings screenshot's spot)", at: [65500, 249200, -13500], land: "fall", look: [50, -8], settle: 45 },
+  { name: "home-inventory", what: "the same spot with the inventory open", at: [65500, 249200, -13500], land: "fall", look: [50, -8], inventory: true },
+  { name: "home-night", what: "the same base at night with its torches", at: [65500, 249200, -13500], land: "fall", look: [50, -8], hour: "23:30" },
+  { name: "underwater", what: "under the sea off the beach", at: [60000, 285000, -17500], land: "fly", look: [90, -10] },
+  { name: "jungle", what: "dense jungle", at: [lon(42), lat(66), 12000], land: "fall", look: [20, 0], settle: 40 },
+  { name: "fast-flight", what: "flying over the jungle", at: [lon(45), lat(60), 6000], land: "fly", look: [-90, -15], moving: true },
+  { name: "creatures", what: "the most crowded wild spot in the save (about 100 creatures)", at: [-78000, 100000, 12000], land: "fall", look: [60, -5], settle: 40 },
+  { name: "redwood", what: "redwood forest", aside: true, at: [lon(47), lat(50), 14000], land: "fall", look: [140, 5], settle: 40 },
+  { name: "swamp", what: "swamp", aside: true, at: [lon(33), lat(63), 12000], land: "fall", look: [200, 0], settle: 40 },
+  { name: "snow", what: "snow biome at sunset", aside: true, at: [lon(35), lat(22), 14000], land: "fall", look: [30, -3], hour: "20:00", settle: 40 },
+  { name: "big-base", what: "about 6,000 spawned metal pieces", at: [-113927, 234913, -14342], land: "fall", look: [0, -10], settle: 40, setup: [`cheat SpawnActorSpread ${FLOOR} 3000 0 0 1500 4500`, `cheat SpawnActorSpread ${WALL} 3000 0 0 1500 4500`] },
+  { name: "big-base-back", what: "the same base from above and behind", aside: true, at: [-106000, 234913, -12500], land: "fly", look: [180, -25] },
+  { name: "tames", what: "about 200 tamed creatures on the beach", at: [-113927, 226000, -13800], land: "fall", look: [0, -10], setup: ["cheat DestroyStructures", `cheat SpawnActorSpreadTamed ${DODO} 2500 0 0 150 4000`, `cheat SpawnActorSpreadTamed ${REX} 2500 0 0 50 5500`] },
+  { name: "combat", what: "explosions among those creatures", at: [-113927, 226000, -13800], land: "fall", look: [0, -10], before: Array(4).fill(`cheat SpawnActorSpread ${GRENADE} 1500 0 200 10 1500`) },
+];
+
+const wait = (s: number) => Bun.sleep(s * 1000);
+
+/** The player's current payload, loader and app next to the rig's own; only ever read from the player's side. */
+function stage(lease: RigLease): () => void {
+  const from = join(jonTiny(), "ShooterGame", "Binaries", "Win64");
+  const to = lease.paths.win64;
+  copyFileSync(join(from, "d3d11.dll"), join(to, "d3d11.dll"));
+  const state = JSON.parse(readFileSync(join(from, "ark-payload", "state.json"), "utf8")) as { active_version: number };
+  for (const f of readdirSync(join(from, "ark-payload"))) {
+    if (f.startsWith(`payload-v${state.active_version}.`) || f.startsWith("ark_symbols-")) copyFileSync(join(from, "ark-payload", f), join(to, "ark-payload", f));
+  }
+  writeFileSync(join(to, "ark-payload", "state.json"), JSON.stringify({ highest_version: state.active_version, active_version: state.active_version, prev_version: 0, pending_probe: 0, failed_versions: [], probe_crash: 0, probe_strikes: 0 }));
+
+  // The rig's own settings and world are put back afterwards.
+  const saved = join(lease.paths.dir, "ShooterGame", "Saved");
+  const ini = join(saved, "Config", "WindowsNoEditor", "GameUserSettings.ini");
+  const arks = join(saved, "SavedArksLocal");
+  const [iniKeep, arksKeep] = [`${ini}.before-perf-loop`, `${arks}.before-perf-loop`];
+  const restore = () => {
+    if (existsSync(iniKeep)) {
+      rmSync(ini, { force: true });
+      renameSync(iniKeep, ini);
+    }
+    if (existsSync(arksKeep)) {
+      rmSync(arks, { recursive: true, force: true });
+      renameSync(arksKeep, arks);
+    }
+  };
+  restore(); // a run that died left these behind
+  copyFileSync(ini, iniKeep);
+  writeFileSync(ini, setIni(readFileSync(ini, "utf8"), PROFILE));
+  renameSync(arks, arksKeep);
+  mkdirSync(arks, { recursive: true });
+  copyFileSync(WORLD, join(arks, "TheIsland.ark"));
+  for (const f of readdirSync(arksKeep)) if (/\.(arkprofile|arktribe)$/i.test(f)) copyFileSync(join(arksKeep, f), join(arks, f));
+  say(`rig has payload v${state.active_version}, the pinned settings and the cluster's Island`);
+  return restore;
+}
+
+async function session(lease: RigLease, kind: "clean" | "frames", scenes: Scene[], out: string): Promise<void> {
+  const frames = kind === "frames";
+  const pid = up(lease, 60, ["--map", "TheIsland"], lease.paths.desktop, false);
+  lease.bindPid(pid);
+  const tool = (exe: string, ...args: string[]) => sh([join(BIN, `${exe}.exe`), ...args], { timeoutS: 200 }).trim();
+  if (frames) say(tool("recorder", "attach", String(pid), RECORDER, join(out, "frame")));
+  const game = (...args: string[]) => openark(["game", ...args, "--pid", String(pid)], [0], undefined, lease);
+  const cmd = (line: string) => game("console", line);
+  game("wait", "world", "--timeout", "340");
+  game("spawn", "--timeout", "120");
+  for (const c of ["cheat God", "cheat InfiniteStats", "cheat gcm", "t.MaxFPS 0"]) cmd(c);
+  writeFileSync(join(out, `settings-${kind}.json`), game("settings", "--json"));
+  const log = rigLog(lease.slot);
+  const framesLine = (label: string) => readFileSync(log, "utf8").split("\n").findLast((l) => l.includes(`LIVE_FRAMES`) && l.includes(label));
+
+  for (const s of scenes) {
+    const t = Date.now();
+    try {
+      cmd("cheat Fly");
+      cmd(`cheat SetTimeOfDay ${s.hour ?? "12:00"}`);
+      cmd(`cheat SetPlayerPos ${s.at.join(" ")}`);
+      game("look", "--yaw", String(s.look[0]), "--pitch", String(s.look[1]));
+      await wait(4);
+      if (s.land === "fall") cmd("cheat Walk");
+      for (const c of s.setup ?? []) cmd(c);
+      await wait(s.settle ?? 20);
+      cmd(`cheat SetTimeOfDay ${s.hour ?? "12:00"}`);
+      game("look", "--yaw", String(s.look[0]), "--pitch", String(s.look[1]));
+      if (s.inventory) game("action", "inventory");
+      await wait(3);
+      const state = JSON.parse(game("state", "--json"));
+      const during = async (secs: number) => {
+        for (const c of s.before ?? []) {
+          cmd(c);
+          await wait(0.6);
+        }
+        if (s.moving) void Bun.spawn(openarkCmd(lease, ["game", "move", "--forward", "1", "--ms", String(secs * 1000), "--pid", String(pid)]).cmd, { env: { ...process.env, LOCALAPPDATA: lease.paths.appData }, stdout: "ignore", stderr: "ignore", windowsHide: true });
+      };
+      const label = `${kind}-${s.name}-${t}`;
+      await during(11);
+      cmd(`arkprofile frames ${label} 10`);
+      await wait(11);
+      const row: Record<string, unknown> = { kind, scene: s.name, aside: !!s.aside, at: new Date(t).toISOString(), state, frames: framesLine(label)?.replace(/^.*LIVE_FRAMES \S+ /, "") ?? null };
+      if (frames) {
+        const count = () => Number(tool("recorder", "count", String(pid), RECORDER));
+        const had = count();
+        await during(3);
+        if (s.before) await wait(1.5);
+        tool("recorder", "trigger", String(pid), RECORDER);
+        for (let i = 0; i < 120 && count() === had; i++) await wait(1);
+        if (count() === had) throw new Error("the frame was not recorded in 120 s");
+        const newest = readdirSync(out).filter((f) => f.endsWith(".rdc")).map((f) => ({ f, t: statSync(join(out, f)).mtimeMs })).sort((a, b) => b.t - a.t)[0]!;
+        renameSync(join(out, newest.f), join(out, `${s.name}.rdc`));
+        row.mb = Math.round(statSync(join(out, `${s.name}.rdc`)).size / 2 ** 20);
+      } else {
+        row.gpu = sh(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,clocks.gr,power.draw", "--format=csv,noheader"]).trim();
+        await during(11);
+        row.stacks = tool("cpu-record", "stacks", String(pid), "10", join(out, `${s.name}.stacks`));
+        if (s.name === "home") row.snapshot = tool("cpu-record", "snapshot", String(pid), join(out, `${s.name}.dmp`));
+      }
+      game("screenshot", join(out, `${s.name}-${kind}.png`));
+      if (s.inventory) game("close");
+      appendFileSync(join(out, "scenes.jsonl"), `${JSON.stringify(row)}\n`);
+      say(`${kind} ${s.name}: ${row.frames ?? "no frame times"}${row.mb ? `, recorded ${row.mb} MB` : ""} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
+    } catch (e) {
+      // One bad scene must not cost another game launch; a dead game ends the session.
+      say(`${kind} ${s.name} FAILED: ${(e as Error).message.split("\n").slice(0, 3).join(" ")}`);
+      appendFileSync(join(out, "scenes.jsonl"), `${JSON.stringify({ kind, scene: s.name, error: (e as Error).message.slice(0, 600) })}\n`);
+      if (!sh(["powershell", "-NoProfile", "-Command", `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).Id`], { ok: [0, 1] }).trim()) throw new Error("the rig's ARK is gone; the rest of this session is lost");
+    }
+    if (jonPids().length) throw new Error("the player's own ARK started: stopping so it gets the whole machine");
+  }
+}
+
+function openarkCmd(lease: RigLease, args: string[]) {
+  return { cmd: [slotExe(lease.slot), "--stream-dir", lease.paths.dir, ...args] };
+}
+
+async function record(argv: string[]): Promise<void> {
+  const opt = (f: string) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
+  const only = opt("--only"), names = opt("--scenes")?.split(",");
+  const scenes = SCENES.filter((s) => !names || names.includes(s.name));
+  const jon = jonPids();
+  if (jon.length) throw new Error(`the player's own ARK is open (pid ${jon.join(", ")}): not starting a second one`);
+  const busy = Math.min(...Array.from({ length: 5 }, () => (Bun.sleepSync(600), Number(sh(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"])))));
+  if (busy > 35) throw new Error(`something else keeps the graphics card ${busy}% busy (another game?): not starting`);
+  for (const f of [RECORDER, WORLD, join(BIN, "recorder.exe"), join(BIN, "cpu-record.exe"), slotExe("rig-1")]) if (!existsSync(f)) throw new Error(`missing ${f}`);
+  const out = join(HOME, "sessions", opt("--into") ?? new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
+  mkdirSync(out, { recursive: true });
+  const lease = acquire("perf-loop", 7200, { slot: "rig-1", only: true });
+  let restore = () => {};
+  try {
+    down(lease);
+    restore = stage(lease);
+    for (const kind of ["clean", "frames"] as const) {
+      if (only && only !== kind) continue;
+      try {
+        await session(lease, kind, scenes, out);
+      } finally {
+        down(lease);
+        lease.bindPid(process.pid);
+      }
+    }
+  } finally {
+    restore();
+    lease.release();
+  }
+  say(`done: ${out}`);
+}
+
+if (import.meta.main) {
+  const [verb, ...rest] = process.argv.slice(2);
+  if (verb === "record") await record(rest);
+  else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
+  else {
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b] [--into <name>] | scenes");
+    process.exit(2);
+  }
+}

@@ -5,45 +5,30 @@
 //! `recorder trigger <pid> <quiet renderdoc.dll> [frames]`  record the next frame (or that many in a row)
 //! `recorder count <pid> <quiet renderdoc.dll>`          how many recordings that program has finished
 use frame_replay::recording::Error;
+use frame_replay::target::Target;
 use frame_replay::{no_ports, quiet};
 use std::ffi::c_void;
 use std::path::Path;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE};
+use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Diagnostics::Debug::WriteProcessMemory;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAllocEx};
-use windows::Win32::System::ProcessStatus::{EnumProcessModulesEx, GetModuleFileNameExW, LIST_MODULES_64BIT};
 use windows::Win32::System::Threading::*;
-use windows::core::{HSTRING, PWSTR, s, w};
+use windows::core::{HSTRING, s, w};
 
 const SET_PATH_TEMPLATE: usize = 11;
 const COUNT: usize = 13;
 const TRIGGER: usize = 15;
 const TRIGGER_MANY: usize = 22;
 
-struct Target(HANDLE);
+struct Host(Target);
 
-impl Target {
-    fn open(pid: u32) -> Result<Self, Error> {
-        unsafe {
-            // Asks only for the name first: a program that is not ours is never opened for more than that.
-            let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)?;
-            let (mut buf, mut n) = (vec![0u16; 1024], 1024u32);
-            QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n)?;
-            let exe = String::from_utf16_lossy(&buf[..n as usize]);
-            if !quiet::may_record(&exe) {
-                return Err(format!("refusing to touch {exe}: it is not an agent's own copy").into());
-            }
-            CloseHandle(p)?;
-            Ok(Self(OpenProcess(PROCESS_ALL_ACCESS, false, pid)?))
-        }
-    }
-
+impl Host {
     /// Runs `f(arg)` inside the target and returns its low 32 bits.
     fn call(&self, f: usize, arg: usize) -> Result<u32, Error> {
         unsafe {
             let start = std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void) -> u32>(f);
-            let t = CreateRemoteThread(self.0, None, 0, Some(start), Some(arg as _), 0, None)?;
+            let t = CreateRemoteThread(self.0.0, None, 0, Some(start), Some(arg as _), 0, None)?;
             if WaitForSingleObject(t, 30_000).0 != 0 {
                 return Err("the call inside the target did not return in 30 s".into());
             }
@@ -56,24 +41,18 @@ impl Target {
 
     fn place(&self, bytes: &[u8]) -> Result<usize, Error> {
         unsafe {
-            let at = VirtualAllocEx(self.0, None, bytes.len(), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+            let at = VirtualAllocEx(self.0.0, None, bytes.len(), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
             if at.is_null() {
                 return Err("no memory in the target".into());
             }
-            WriteProcessMemory(self.0, at, bytes.as_ptr() as _, bytes.len(), None)?;
+            WriteProcessMemory(self.0.0, at, bytes.as_ptr() as _, bytes.len(), None)?;
             Ok(at as usize)
         }
     }
 
     fn module(&self, path: &str) -> Result<Option<usize>, Error> {
-        let (mut mods, mut need) = (vec![HMODULE::default(); 1024], 0);
-        unsafe { EnumProcessModulesEx(self.0, mods.as_mut_ptr(), 8192, &mut need, LIST_MODULES_64BIT)? };
         let want = path.to_lowercase().replace('/', "\\");
-        Ok(mods.iter().take(need as usize / 8).find_map(|m| {
-            let mut b = vec![0u16; 1024];
-            let n = unsafe { GetModuleFileNameExW(Some(self.0), Some(*m), &mut b) } as usize;
-            (String::from_utf16_lossy(&b[..n]).to_lowercase() == want).then_some(m.0 as usize)
-        }))
+        Ok(self.0.modules()?.into_iter().find_map(|m| (m.path.to_lowercase() == want).then_some(m.base as usize)))
     }
 }
 
@@ -98,7 +77,7 @@ fn main() -> Result<(), Error> {
     let [verb, pid, dll, rest @ ..] = &a[..] else { return Err("usage: recorder attach|trigger|count <pid> <quiet renderdoc.dll> [...]".into()) };
     let dll = Path::new(dll).canonicalize()?.to_string_lossy().trim_start_matches(r"\\?\").to_string();
     quiet::check(&std::fs::read(&dll)?)?;
-    let t = Target::open(pid.parse()?)?;
+    let t = Host(Target::open(pid.parse()?)?);
     if verb == "attach" && t.module(&dll)?.is_none() {
         let wide: Vec<u8> = dll.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
         // kernel32 sits at the same address in every process of one boot.
