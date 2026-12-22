@@ -4,6 +4,8 @@
 //   bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b]   one hidden rig session per kind (see below)
 //   bun tools/perf-loop.ts cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>]
 //                                                                        where every thread's time went, per frame
+//   bun tools/perf-loop.ts gpu <session> [--scenes a,b] [--try <changes>]   recorded frames replayed: cost by pass and
+//                                                                        shader, or what each change saves
 //   bun tools/perf-loop.ts scenes                                        the scenes, and which are set aside
 //
 // `record` is the only step that needs the real game, and only once per game build. It runs a copy of the cluster's
@@ -268,6 +270,44 @@ async function record(argv: string[]): Promise<void> {
   say(`done: ${out}`);
 }
 
+/** The engine's own shaders by the hash of their code (FNV-1a, as `frame-replay` prints it), from the game's shader cache. */
+function shaderNames(): string {
+  const b = readFileSync(join(jonTiny(), "Engine", "GlobalShaderCache-PCD3D_SM5.bin"));
+  const names = new Map<string, Set<string>>();
+  for (let at = b.indexOf("DXBC"); at >= 0; at = b.indexOf("DXBC", at + 4)) {
+    const code = b.subarray(at, at + b.readUInt32LE(at + 24));
+    let h = 0xcbf29ce484222325n;
+    for (const x of code) h = ((h ^ BigInt(x)) * 0x100000001b3n) & 0xffffffffffffffffn;
+    // The type's name is the last string written before the code.
+    const name = b.subarray(Math.max(0, at - 300), at).toString("latin1").match(/[A-Za-z_][A-Za-z0-9_<>,: ]{4,}(?=\0)/g)?.findLast((n) => !/(Parameters|Struct|SampleData2)$/.test(n)) ?? "?";
+    const k = h.toString(16).padStart(16, "0");
+    names.set(k, (names.get(k) ?? new Set()).add(name));
+  }
+  const out = join(HOME, "shader-names.tsv");
+  writeFileSync(out, [...names].map(([h, n]) => `${h}\t${[...n].join("|")}\n`).join(""));
+  console.log(`${names.size} shaders named in ${out}`);
+  return out;
+}
+
+/** Every recorded frame of a session replayed without the game: passes, shaders, memory and each idea in `tries`. */
+function gpu(argv: string[]): void {
+  const dir = join(HOME, "sessions", argv[0]!);
+  const all = (f: string) => argv.flatMap((a, i) => (a === f ? [argv[i + 1]!] : []));
+  const names = all("--scenes")[0]?.split(",");
+  if (!argv.includes("--software") && jonPids().length) throw new Error("the player's own ARK is open: not taking its graphics card (--software replays on the processor)");
+  const cmd = join(HOME, "renderdoc", "RenderDoc_1.47_64", "renderdoccmd.exe");
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".rdc"))) {
+    const scene = f.slice(0, -4);
+    if (names && !names.includes(scene)) continue;
+    const xml = join(dir, `${scene}.zip.xml`);
+    if (!existsSync(xml)) sh([cmd, "convert", "-f", join(dir, f), "-o", xml, "-c", "zip.xml"], { timeoutS: 600 });
+    const tries = all("--try").flatMap((t) => ["--try", t]);
+    const report = sh([join(BIN, "frame-replay.exe"), xml, "--names", join(HOME, "shader-names.tsv"), ...(tries.length ? tries : ["--passes", "--shaders", "--memory", "--png", join(dir, `${scene}-replay.png`)]), "--runs", all("--runs")[0] ?? "20", ...(argv.includes("--software") ? ["--software"] : [])], { timeoutS: 900 });
+    console.log(`\n#### ${scene}${SCENES.find((s) => s.name === scene)?.aside ? " (set aside)" : ""}\n${report}`);
+    appendFileSync(join(dir, tries.length ? "tries.txt" : "gpu.txt"), `\n#### ${scene}\n${report}`);
+  }
+}
+
 interface Stack { thread: string; ms: number; frames: string[] }
 
 /** `cpu-record stacks` output with the game's functions named; other programs' frames stay `<module>`. */
@@ -326,10 +366,12 @@ function cpu(argv: string[]): void {
 if (import.meta.main) {
   const [verb, ...rest] = process.argv.slice(2);
   if (verb === "record") await record(rest);
+  else if (verb === "shader-names") shaderNames();
+  else if (verb === "gpu" && rest[0]) gpu(rest);
   else if (verb === "cpu" && rest[0]) cpu(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b] [--into <name>] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b] [--into <name>] | gpu <session> [--scenes a,b] [--try <changes>]... [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | shader-names | scenes");
     process.exit(2);
   }
 }

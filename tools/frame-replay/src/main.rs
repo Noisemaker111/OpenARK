@@ -1,5 +1,5 @@
 //! `frame-replay <recording.zip.xml> [--runs N] [--passes] [--shaders] [--memory] [--png <file>] [--texture <id>]
-//! [--try <changes>]... [--software]`
+//! [--names <shader-names.tsv>] [--try <changes>]... [--software]`
 //! Replays one recorded frame without the game and reports what it costs. `--try` times a changed frame
 //! against the original, run by run in turn, and says how far the picture moved (see `changes`). `--software` uses Windows' CPU renderer,
 //! so the graphics card stays free. This program opens no window and no network connection.
@@ -17,6 +17,7 @@ fn main() -> Result<(), Error> {
     let mut args = std::env::args().skip(1);
     let (mut file, mut runs, mut by_pass, mut png, mut texture, mut software) = (None, 30, false, None, None, false);
     let (mut tries, mut by_shader, mut memory) = (vec![], false, false);
+    let mut names = std::collections::HashMap::new();
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{a} needs a value"));
         match a.as_str() {
@@ -24,6 +25,13 @@ fn main() -> Result<(), Error> {
             "--passes" => by_pass = true,
             "--shaders" => by_shader = true,
             "--memory" => memory = true,
+            "--names" => {
+                for line in std::fs::read_to_string(value()?)?.lines() {
+                    if let Some((hash, name)) = line.split_once('\t') {
+                        names.insert(u64::from_str_radix(hash, 16)?, name.to_string());
+                    }
+                }
+            }
             "--try" => tries.push(value()?),
             "--png" => png = Some(PathBuf::from(value()?)),
             "--texture" => texture = Some(value()?.parse()?),
@@ -33,7 +41,7 @@ fn main() -> Result<(), Error> {
         }
     }
     let file = file.ok_or_else(|| {
-        format!("usage: frame-replay <recording.zip.xml> [--runs N] [--passes] [--shaders] [--memory] [--png <file>] [--texture <id>] [--try <changes>]... [--software]\n{}", changes::HELP)
+        format!("usage: frame-replay <recording.zip.xml> [--runs N] [--passes] [--shaders] [--memory] [--png <file>] [--texture <id>] [--names <shader-names.tsv>] [--try <changes>]... [--software]\n{}", changes::HELP)
     })?;
     let t = Instant::now();
     let rec = Recording::load(&file)?;
@@ -68,22 +76,24 @@ fn main() -> Result<(), Error> {
     }
     let base = changes::inline(&scene.start, &scene.calls);
     let passes = measure::passes(&base);
+    let name = |h: u64| if h == 0 { String::new() } else { names.get(&h).cloned().unwrap_or_else(|| format!("{h:016x}")) };
     let mut r = Runner::new(&scene, &rec.blobs, passes.len().max(1))?;
     let time = r.time(&base, runs)?;
     println!("GPU {:.3} ms, CPU issuing {:.3} ms (median of {runs})", median(&time.gpu), median(&time.cpu));
     if by_pass {
         let ms = r.time_passes(&base, &passes, runs)?;
         let work = r.count(&base, &passes)?;
+        let main = r.main_shaders(&base, &passes);
         println!("{:>4} {:>8} {:>6} {:>10} {:>10} {:>11}  pass", "#", "ms", "draws", "vertices", "triangles", "pixels");
         for (i, ((p, ms), w)) in passes.iter().zip(&ms).zip(&work).enumerate() {
-            println!("{i:>4} {ms:>8.3} {:>6} {:>10} {:>10} {:>11}  {} [{}..{}]", p.draws, w.vertices, w.triangles, w.pixels, p.name, p.from, p.to);
+            println!("{i:>4} {ms:>8.3} {:>6} {:>10} {:>10} {:>11}  {} | {} [{}..{}]", p.draws, w.vertices, w.triangles, w.pixels, p.name, name(main[i]), p.from, p.to);
         }
         println!("{:>8.3} total of passes", ms.iter().sum::<f64>());
     }
     if by_shader {
         println!("{:>8} {:>6}  shader (1: clears and copies)", "ms", "calls");
         for (hash, ms, n) in r.time_shaders(&base, runs.min(10))?.into_iter().take(40) {
-            println!("{ms:>8.3} {n:>6}  {hash:016x}");
+            println!("{ms:>8.3} {n:>6}  {hash:016x} {}", names.get(&hash).map_or("", |n| n));
         }
     }
     let screen = texture.or(scene.screen);

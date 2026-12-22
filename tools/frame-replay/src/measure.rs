@@ -253,15 +253,43 @@ impl<'a> Runner<'a> {
         Ok(t)
     }
 
+    /// The hash of a shader's code.
+    fn hash(&self, s: &Shader) -> u64 {
+        let id = self.scene.objects.shaders.iter().find(|(_, x)| *x == s).map(|(id, _)| *id);
+        id.and_then(|id| self.scene.objects.shader_hash.get(&id)).copied().unwrap_or(0)
+    }
+
+    /// The pixel or compute shader behind most of each pass's draws or dispatches.
+    pub fn main_shaders(&self, calls: &[Call], passes: &[Pass]) -> Vec<u64> {
+        let mut on = [None::<&Shader>, None];
+        let one = |p: &Pass| {
+            let mut n: Vec<(Option<&Shader>, usize)> = vec![];
+            for c in &calls[p.from..p.to] {
+                match &c.op {
+                    Op::Shader(Stage::Ps, s) => on[0] = s.as_ref(),
+                    Op::Shader(Stage::Cs, s) => on[1] = s.as_ref(),
+                    Op::ClearState => on = [None, None],
+                    o if o.is_draw() || matches!(o, Op::Dispatch(..) | Op::DispatchIndirect(..)) => {
+                        let s = on[!o.is_draw() as usize];
+                        match n.iter_mut().find(|(x, _)| *x == s) {
+                            Some(e) => e.1 += 1,
+                            None => n.push((s, 1)),
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            n.iter().max_by_key(|x| x.1).and_then(|x| x.0).map_or(0, |s| self.hash(s))
+        };
+        passes.iter().map(one).collect()
+    }
+
     /// GPU milliseconds, draws and pixels by pixel or compute shader (its code's hash), dearest first. Stamping every
     /// draw stops the GPU overlapping them, so the sum is above the whole frame's time: use it to rank.
     pub fn time_shaders(&mut self, calls: &[Call], runs: usize) -> Result<Vec<(u64, f64, usize)>, Error> {
         let mut on = [None::<Shader>, None];
         let (mut marks, mut owner) = (vec![], vec![]);
-        let hash_of = |s: &Option<Shader>| {
-            let id = self.scene.objects.shaders.iter().find(|(_, x)| Some(*x) == s.as_ref()).map(|(id, _)| *id);
-            id.and_then(|id| self.scene.objects.shader_hash.get(&id)).copied().unwrap_or(0)
-        };
+        let hash_of = |s: &Option<Shader>| s.as_ref().map_or(0, |s| self.hash(s));
         for (i, c) in calls.iter().enumerate() {
             match &c.op {
                 Op::Shader(Stage::Ps, s) => on[0] = s.clone(),
