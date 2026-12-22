@@ -170,7 +170,11 @@ impl Entry {
     pub fn input_schema(&self) -> Value {
         args::input_schema(self.args)
     }
-    pub fn allowed(&self, who: &Session) -> bool {
+    pub fn allowed(&self, who: &Session, c: &Config) -> bool {
+        // The two things above a Manager that an old-list friend already had.
+        if crate::people::kept_friend(c, who) && ((self.name == "run" && c.friends_can_use_console) || self.name == "template delete") {
+            return true;
+        }
         who.role.allows(self.access)
     }
     /// The lowest role that may run it.

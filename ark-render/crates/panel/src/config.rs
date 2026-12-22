@@ -111,6 +111,10 @@ pub struct Config {
     /// above are kept in step for an older panel.
     #[serde(default)]
     pub people: Vec<Person>,
+    /// Off until the new site goes live: a friend who was on the old list keeps the admin
+    /// console and the join password, which a Manager does not get.
+    #[serde(default)]
+    pub roles_on: bool,
     #[serde(default)]
     pub allow_password_login: Option<bool>,
     pub friends_can_use_console: bool,
@@ -963,6 +967,7 @@ pub mod tests {
             friend_password: String::new(),
             owner_emails: vec![],
             friend_emails: vec![],
+            roles_on: false,
             people: vec![],
             allow_password_login: Some(false),
             friends_can_use_console: true,

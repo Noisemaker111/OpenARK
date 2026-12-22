@@ -52,15 +52,21 @@ pub async fn run_checked(app: &Shared, h: &HeaderMap, e: &'static Entry, args: V
 }
 
 pub async fn run(app: &Shared, who: Session, token: String, e: &'static Entry, args: Value) -> CmdResult {
-    if !e.allowed(&who) {
+    if !e.allowed(&who, &app.cfg()) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, format!("you need to be {} to do that (`{}`)", e.least_role().name(), e.name)));
     }
     match e.exec {
         Exec::Panel(f) => {
             let owner = who.role == Role::Owner;
+            let kept = crate::people::kept_friend(&app.cfg(), &who);
             let mut out = f(Ctx { app: app.clone(), who, token }, args).await?;
             if !owner {
-                crate::people::hide_passwords(&mut out, &app.cfg());
+                let c = app.cfg();
+                if kept {
+                    crate::people::hide_admin_password(&mut out, &c);
+                } else {
+                    crate::people::hide_passwords(&mut out, &c);
+                }
             }
             Ok(out)
         }

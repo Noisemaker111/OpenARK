@@ -145,7 +145,16 @@ pub fn sync_email_lists(c: &mut Config) {
 /// The admin password can destroy a world and the join password decides who gets in, and
 /// server logs print both. Anyone who isn't an Owner gets them blanked wherever they appear.
 pub fn hide_passwords(v: &mut Value, c: &Config) {
-    for secret in [&c.game.admin_password, &c.game.server_password] {
+    hide(v, [&c.game.admin_password, &c.game.server_password]);
+}
+
+/// The admin password alone, for someone who may see the join password.
+pub fn hide_admin_password(v: &mut Value, c: &Config) {
+    hide(v, [&c.game.admin_password]);
+}
+
+fn hide<const N: usize>(v: &mut Value, secrets: [&String; N]) {
+    for secret in secrets {
         if secret.len() >= 4 {
             blank(v, secret);
         }
@@ -159,6 +168,12 @@ fn blank(v: &mut Value, secret: &str) {
         Value::Object(o) => o.values_mut().for_each(|x| blank(x, secret)),
         _ => {}
     }
+}
+
+/// While `roles_on` is off: is this someone from the old friend list, who keeps what that gave?
+pub fn kept_friend(c: &Config, s: &crate::auth::Session) -> bool {
+    !c.roles_on
+        && s.email.as_deref().and_then(|e| Person::by_email(c, e)).is_some_and(|p| p.added_at == 0 && p.added_by.is_empty() && p.role() == Role::Manager)
 }
 
 fn clean_name(raw: &str) -> String {

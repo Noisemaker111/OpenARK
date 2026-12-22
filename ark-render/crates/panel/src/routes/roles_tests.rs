@@ -43,6 +43,7 @@ fn site(tag: &str) -> Shared {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut cfg: Config = crate::config::tests::sample_config();
+    cfg.roles_on = true;
     cfg.ark_dir = dir.clone();
     cfg.allow_password_login = Some(false);
     cfg.game.admin_password = "sekretadmin".into();
@@ -392,4 +393,26 @@ fn a_late_save_does_not_restore_a_removed_person() {
     .unwrap();
     app.save(stale).unwrap();
     assert!(app.cfg().people.iter().all(|p| p.id != HELPER));
+}
+
+#[test]
+fn until_roles_are_on_an_old_list_friend_keeps_what_they_had() {
+    let mut c = crate::config::tests::sample_config();
+    c.people = crate::people::from_email_lists(&["boss@dev.test".into()], &["pal@dev.test".into()]);
+    let who = |email: &str| crate::auth::Session {
+        name: "x".into(),
+        email: Some(email.into()),
+        picture: None,
+        role: crate::people::Role::Manager,
+        since: 0,
+        person: None,
+        grants: vec![],
+    };
+    let run = crate::api::find("run").unwrap();
+    c.friends_can_use_console = true;
+    c.roles_on = false;
+    assert!(run.allowed(&who("pal@dev.test"), &c));
+    assert!(!run.allowed(&who("stranger@dev.test"), &c));
+    c.roles_on = true;
+    assert!(!run.allowed(&who("pal@dev.test"), &c));
 }

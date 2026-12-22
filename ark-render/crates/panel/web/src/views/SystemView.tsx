@@ -811,7 +811,7 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
               <Field label="Cluster name">
                 <Input value={sessionName} onChange={(e) => setSessionName(e.target.value)} />
               </Field>
-              {status.me.owner && (
+              {cfg.game.server_password !== null && (
                 <Field label="Join password">
                   <Input value={serverPw} onChange={(e) => setServerPw(e.target.value)} className="font-mono" />
                 </Field>

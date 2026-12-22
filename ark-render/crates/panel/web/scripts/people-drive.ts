@@ -24,7 +24,7 @@ for (const name of ["systemctl", "sudo", "journalctl", "watch-run"]) {
 const env = { ...process.env, ARK_CONFIG: cfgPath, PATH: `${stubs}:${process.env.PATH}` };
 if (!from) Bun.spawnSync([bin, "init", join(dir, "ark"), "localhost"], { env });
 const cfg = JSON.parse(readFileSync(from ?? cfgPath, "utf8"));
-Object.assign(cfg, { listen: `127.0.0.1:${PORT}`, public_host: "localhost", ark_dir: join(dir, "ark"), steamcmd: join(dir, "steamcmd.sh"), allow_password_login: false });
+Object.assign(cfg, { listen: `127.0.0.1:${PORT}`, public_host: "localhost", ark_dir: join(dir, "ark"), steamcmd: join(dir, "steamcmd.sh"), allow_password_login: false, roles_on: true });
 if (!from) Object.assign(cfg, { owner_emails: ["owner@dev.test"], friend_emails: ["friend@dev.test"] });
 Object.assign(cfg.game, { server_password: SECRETS[0], admin_password: SECRETS[1] });
 mkdirSync(join(dir, "ark"), { recursive: true });

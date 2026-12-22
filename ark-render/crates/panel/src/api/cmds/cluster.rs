@@ -28,7 +28,7 @@ impl Command for Status {
         let s = &ctx.who;
         let owner = s.role == Role::Owner;
         Ok(json!({
-            "me": { "name": s.name, "email": s.email, "picture": s.picture, "owner": owner, "console": owner, "role": s.role.name(), "manage": s.role.allows(crate::people::Perm::Manage), "own": crate::people::owns_everything(&s.grants), "grants": s.grants, "ark": true },
+            "me": { "name": s.name, "email": s.email, "picture": s.picture, "owner": owner, "console": owner || (c.friends_can_use_console && crate::people::kept_friend(&c, s)), "role": s.role.name(), "manage": s.role.allows(crate::people::Perm::Manage), "own": crate::people::owns_everything(&s.grants), "grants": s.grants, "ark": true },
             "installed": c.server_exe().exists(),
             "maps": maps,
             "join": {
