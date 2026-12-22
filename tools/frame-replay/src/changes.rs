@@ -13,6 +13,7 @@ pub const HELP: &str = "changes for --try (join several with +):
   no-copies        leave out copies and resolves: the most that removing them could save
   skip:<a>[-<b>]   leave out passes a to b of the --passes table: what they cost with everything overlapping
   only:<a>[-<b>]   leave out every other pass
+  unseen:<a>[-<b>] leave out the draws of passes a to b with no pixel left at the end (on its own, not joined)
   no-shader:<hash> leave out the draws and dispatches that use this pixel or compute shader";
 
 /// Moves work recorded on deferred contexts to where it is executed, so every call is on the immediate context in the
@@ -147,7 +148,7 @@ fn without_repeats(calls: Vec<Call>) -> Vec<Call> {
         .collect()
 }
 
-fn range(s: &str) -> Result<std::ops::RangeInclusive<usize>, Error> {
+pub fn range(s: &str) -> Result<std::ops::RangeInclusive<usize>, Error> {
     let (a, b) = s.split_once('-').unwrap_or((s, s));
     Ok(a.parse()?..=b.parse()?)
 }

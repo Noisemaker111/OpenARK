@@ -38,7 +38,7 @@
 // This is how an agent tries a client change in the real game: a clean tree that goes live (no hook failures,
 // no crash or rollback while settling) writes a record to the primary checkout's target/hot-reload-proofs.jsonl
 // (tools/gate/real-use.ts). Hot reload replaces booting the accept rig's second ARK for in-game changes.
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, watch, writeFileSync, openSync, readSync, closeSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, openSync, readSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
 
 // fleet-telemetry: append one event to the local fleet store; never throws into the deploy.
@@ -211,22 +211,23 @@ const sha256 = sha256File;
 
 // ---------- client build: off the PC by default ----------
 
-/** Where the remote build leaves the two .pdb files it brings back (compute returns only .exe/.dll by itself). */
-export const REMOTE_PDB_DIR = "target/remote-pdb";
-const WIN_RELEASE = "x86_64-pc-windows-msvc/release";
+/** Where the remote build leaves what it brings back. */
+export const REMOTE_CLIENT_DIR = "target/remote-client";
+export const REMOTE_CLIENT_FILES = ["ark_payload.dll", "d3d11.dll", "ark_payload.pdb", "d3d11.pdb"];
+const WIN_TARGET = "x86_64-pc-windows-msvc";
 
 /**
- * The client build as one compute command line, run from the repo root. Compute cross-builds a Windows caller's
- * `cargo build` on a Linux box (`cargo xwin build --target x86_64-pc-windows-msvc`) and brings the .dll files back to
- * target/release; `+<rustc>` keeps the PC's compiler; ARK_PDB_SHA256 points ark-render's build.rs at the PDB pinned by
- * `compute --inputs`. The .pdb pair is copied into the workspace so `--out` returns it (crash frames need it).
+ * The client build as one compute command line, run from the repo root. It names the Windows target itself: compute
+ * turns a plain `cargo build` into a Windows one only for jobs that may run anywhere, and `--inputs` pins a job to
+ * Linux. `+<rustc>` keeps the PC's compiler; ARK_PDB_SHA256 points ark-render's build.rs at the PDB pinned by
+ * `compute --inputs`. The .dll and .pdb files are copied into the workspace so `--out` returns them.
  */
 export function remoteBuildCommand(rustc: string, pdbSha: string): string {
   if (!/^\d+\.\d+\.\d+$/.test(rustc)) throw new Error(`rustc release "${rustc}" is not x.y.z`);
   if (!/^[0-9a-f]{64}$/.test(pdbSha)) throw new Error(`ShooterGame.pdb sha256 "${pdbSha}" is not 64 hex chars`);
   return (
-    `ARK_PDB_SHA256=${pdbSha} cargo +${rustc} build --release --manifest-path ark-render/Cargo.toml -p ark-render -p ark-loader --color never` +
-    ` && mkdir -p ${REMOTE_PDB_DIR} && cp "$CARGO_TARGET_DIR/${WIN_RELEASE}/ark_payload.pdb" "$CARGO_TARGET_DIR/${WIN_RELEASE}/d3d11.pdb" ${REMOTE_PDB_DIR}/`
+    `ARK_PDB_SHA256=${pdbSha} cargo +${rustc} xwin build --target ${WIN_TARGET} --release --manifest-path ark-render/Cargo.toml -p ark-render -p ark-loader --color never` +
+    ` && mkdir -p ${REMOTE_CLIENT_DIR} && cp ${REMOTE_CLIENT_FILES.map((f) => `"$CARGO_TARGET_DIR/${WIN_TARGET}/release/${f}"`).join(" ")} ${REMOTE_CLIENT_DIR}/`
   );
 }
 
@@ -259,15 +260,21 @@ async function remoteClientBuild(): Promise<{ ok: true; where: string } | { ok: 
   const inputs = join(root, "target", "compute-inputs", "shootergame-pdb.json");
   mkdirSync(join(root, "target", "compute-inputs"), { recursive: true });
   writeFileSync(inputs, JSON.stringify([{ path: pdb, sha256: sha }]));
-  const p = Bun.spawn([compute, "--inputs", inputs, "--out", `${REMOTE_PDB_DIR}/*.pdb`, remoteBuildCommand(rustc, sha)], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  // Gone first, so a file that did not come back can never be taken for this build.
+  rmSync(join(root, REMOTE_CLIENT_DIR), { recursive: true, force: true });
+  const p = Bun.spawn([compute, "--inputs", inputs, "--out", `${REMOTE_CLIENT_DIR}/*`, remoteBuildCommand(rustc, sha)], { cwd: root, stdout: "pipe", stderr: "pipe" });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   const code = await p.exited;
   const text = out + err;
   if (code === COMPUTE_NO_PLACE) return { ok: false, fallback: true, why: /compute: degraded: (.*)/.exec(text)?.[1] ?? "no remote place could take it" };
   if (code !== 0) return { ok: false, fallback: false, why: `remote build failed (exit ${code}):\n${text.trim().split("\n").slice(-25).join("\n")}` };
-  for (const name of ["ark_payload.pdb", "d3d11.pdb"]) {
-    const from = join(root, REMOTE_PDB_DIR, name);
-    if (existsSync(from)) copyFileSync(from, join(root, "target", "release", name));
+  const missing = REMOTE_CLIENT_FILES.filter((name) => !existsSync(join(root, REMOTE_CLIENT_DIR, name)));
+  if (missing.length) return { ok: false, fallback: false, why: `the remote build finished but did not bring back ${missing.join(", ")}` };
+  mkdirSync(join(root, "target", "release"), { recursive: true });
+  for (const name of REMOTE_CLIENT_FILES) {
+    const to = join(root, "target", "release", name);
+    rmSync(to, { force: true }); // cargo hard-links this to its own copy; writing through would change that too
+    copyFileSync(join(root, REMOTE_CLIENT_DIR, name), to);
   }
   return { ok: true, where: /compute: ran on Linux \(([^)]+)\)/.exec(text)?.[1] ?? "a remote box" };
 }

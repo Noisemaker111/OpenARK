@@ -454,7 +454,7 @@ async function record(argv: string[]): Promise<void> {
   const rows = join(out, "scenes.jsonl");
   const left = (kind: Kind) => missing(existsSync(rows) ? readFileSync(rows, "utf8") : "", kind, SCENES.filter((s) => (!names || names.includes(s.name)) && (kind !== "stock" || STOCK_SCENES.includes(s.name))));
   // Switches for the client, such as ARK_OPT_ENABLE=<id>: record into another session with one on to compare the two.
-  const env = Object.fromEntries((opt("--env")?.split(",") ?? []).map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
+  const env = Object.fromEntries((opt("--env")?.split(/,(?=[A-Z_]+=)/) ?? []).map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
   let stops = 0, build = argv.includes("--build");
   const ab = opt("--ab");
   if (ab) env.AB = ab;

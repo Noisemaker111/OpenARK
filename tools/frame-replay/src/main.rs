@@ -160,7 +160,16 @@ fn main() -> Result<(), Error> {
         }
     }
     for spec in &tries {
-        let new = changes::apply(&scene, &base, spec)?;
+        let new = match spec.strip_prefix("unseen:") {
+            Some(which) => {
+                let which = changes::range(which)?;
+                let inside = |at: usize| passes.iter().enumerate().any(|(n, p)| which.contains(&n) && (p.from..p.to).contains(&at));
+                let gone: Vec<usize> = waste::reach(&mut r, &base)?.iter().filter(|d| d.seen == 0 && inside(d.at)).map(|d| d.at).collect();
+                println!("{} hidden draws left out", gone.len());
+                base.iter().enumerate().filter(|(i, _)| gone.binary_search(i).is_err()).map(|(_, c)| c.clone()).collect()
+            }
+            None => changes::apply(&scene, &base, spec)?,
+        };
         let mut pictures = vec![];
         for calls in [&base, &base, &new] {
             r.run(calls, &[calls.len()])?;
