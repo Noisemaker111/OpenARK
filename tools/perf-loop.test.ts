@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { checkSize, freezeBeat, freezeCauses, missing, parseFrames, saved, SCENES, SWITCH_SCENES, SWITCHES } from "./perf-loop.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkSize, formatPlay, freezeBeat, freezeCauses, missing, parseFrames, readPlayEvents, saved, SCENES, SWITCH_SCENES, SWITCHES } from "./perf-loop.ts";
 
 const at = (fps: number, gpu: number) => ({ fps, gpu, gt: 5, rt: 5, p99: 0 });
 
@@ -55,4 +58,32 @@ test("a run at the wrong size is refused", () => {
   };
   expect(() => checkSize(png(1920, 1080))).not.toThrow();
   expect(() => checkSize(png(1024, 768))).toThrow("1024x768");
+});
+
+test("play reports no data when the diagnostic log is missing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "perf-loop-missing-"));
+  try {
+    const events = readPlayEvents(join(dir, "ark-render-diag.jsonl"));
+    expect(events).toEqual([]);
+    expect(formatPlay(events)).toEqual(["no data to show"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("play prints dashes instead of NaN for slots with fewer than two heartbeats", () => {
+  const lines = formatPlay([
+    { kind: "heartbeat", ts: 1_700_000_000, t_ms: 1000, frames: 100, frame_ms: 16, gt_ms: 10, rt_ms: 8, gpu_ms: 14 },
+    { kind: "hitch", ts: 1_700_000_300, t_ms: 301_000, frames: 500, frame_ms: 250, gt_ms: 0, rt_ms: 0, gpu_ms: 0 },
+  ]);
+  expect(lines.join("\n")).not.toContain("NaN");
+  expect(lines[1]).toMatch(/^\d\d:\d\d\s+-\s+10\.0\s+8\.0\s+14\.0\s+0$/);
+  expect(lines[2]).toMatch(/^\d\d:\d\d\s+-\s+-\s+-\s+-\s+1 \(250 ms\)$/);
+  // Two heartbeats with identical timestamps produce non-finite fps -> still "-" instead of Infinity/NaN.
+  const sameTs = formatPlay([
+    { kind: "heartbeat", ts: 1_700_000_000, t_ms: 1000, frames: 100, frame_ms: 16, gt_ms: 10, rt_ms: 8, gpu_ms: 14 },
+    { kind: "heartbeat", ts: 1_700_000_010, t_ms: 1000, frames: 200, frame_ms: 16, gt_ms: 10, rt_ms: 8, gpu_ms: 14 },
+  ]);
+  expect(sameTs.join("\n")).not.toMatch(/NaN|Infinity/);
+  expect(sameTs[1]).toMatch(/^\d\d:\d\d\s+-\s+10\.0\s+8\.0\s+14\.0\s+0$/);
 });

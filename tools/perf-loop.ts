@@ -588,10 +588,16 @@ export function freezeBeat(frames: number[]): { every: number; share: number } |
   return best.share >= 0.5 ? best : null;
 }
 
-/** The player's own frame times and freezes while in a world, from their client's log (only read). */
-function playEvents(): PlayEvent[] {
-  const file = join(jonTiny(), "ShooterGame", "Binaries", "Win64", "ark-render-diag.jsonl");
-  return readFileSync(file, "utf8").split("\n").flatMap((l) => {
+/** Reads joined play events from a diagnostic JSONL file; returns `[]` when the log does not exist yet. */
+export function readPlayEvents(file: string): PlayEvent[] {
+  let raw: string;
+  try {
+    raw = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return [];
+    throw e;
+  }
+  return raw.split("\n").flatMap((l) => {
     if (!l.includes('"kind":"heartbeat"') && !l.includes('"kind":"hitch"')) return [];
     try {
       const e = JSON.parse(l) as PlayEvent & { mode?: string; loading?: boolean };
@@ -600,6 +606,11 @@ function playEvents(): PlayEvent[] {
       return [];
     }
   });
+}
+
+/** The player's own frame times and freezes while in a world, from their client's log (only read). */
+function playEvents(): PlayEvent[] {
+  return readPlayEvents(join(jonTiny(), "ShooterGame", "Binaries", "Win64", "ark-render-diag.jsonl"));
 }
 
 /** Frames per second between two of the client's heartbeats. */
@@ -644,25 +655,34 @@ async function playerStacks(argv: string[]): Promise<void> {
   say(sh([join(BIN, "cpu-record.exe"), "player", String(pid), out, FRAME_COUNTER], { timeoutS: 60 }).trim());
 }
 
-/** How the player's own last minutes ran: FPS and freezes per five minutes. */
-function play(argv: string[]): void {
-  const minutes = Number(argv[0] ?? 60);
-  const all = playEvents();
+/** Formats five-minute play slots and freeze causes, printing `-` whenever a slot lacks enough samples. */
+export function formatPlay(all: PlayEvent[], minutes = 60, resolveNames: (rvas: string[]) => Map<string, string> = () => new Map()): string[] {
   const last = all.at(-1)?.ts ?? 0, events = all.filter((e) => e.ts > last - minutes * 60);
-  const mid = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1] ?? Number.NaN;
-  console.log("from   fps    game ms  draw ms  wait ms  freezes over 100 ms (longest)");
+  if (!events.length) return ["no data to show"];
+  const fmt = (v: number[], w: number) => {
+    const nums = v.filter(Number.isFinite).sort((a, b) => a - b);
+    const n = nums[nums.length >> 1];
+    return (n !== undefined ? n.toFixed(1) : "-").padStart(w);
+  };
+  const lines = ["from   fps    game ms  draw ms  wait ms  freezes over 100 ms (longest)"];
   for (const slot of new Set(events.map((e) => Math.floor(e.ts / 300)))) {
     const here = events.filter((e) => Math.floor(e.ts / 300) === slot);
     const beats = here.filter((e) => e.kind === "heartbeat"), freezes = here.filter((e) => e.kind === "hitch");
-    const fps = beats.slice(1).map((b, i) => fpsBetween(beats[i]!, b)).filter((f) => f > 0);
-    const ms = (k: "gt_ms" | "rt_ms" | "gpu_ms") => mid(beats.map((b) => b[k])).toFixed(1).padStart(8);
+    const fps = beats.slice(1).map((b, i) => fpsBetween(beats[i]!, b)).filter((f) => Number.isFinite(f) && f > 0);
     const beat = freezeBeat(freezes.map((f) => f.frames));
-    console.log(`${new Date(slot * 300_000).toTimeString().slice(0, 5)}  ${mid(fps).toFixed(1).padStart(5)} ${ms("gt_ms")} ${ms("rt_ms")} ${ms("gpu_ms")}  ${freezes.length}${freezes.length ? ` (${Math.max(...freezes.map((f) => f.frame_ms))} ms)` : ""}${beat ? `  <- ${Math.round(beat.share * 100)}% are a multiple of ${beat.every} frames apart: some code's own timer` : ""}`);
+    lines.push(`${new Date(slot * 300_000).toTimeString().slice(0, 5)}  ${fmt(fps, 5)} ${fmt(beats.map((b) => b.gt_ms), 8)} ${fmt(beats.map((b) => b.rt_ms), 8)} ${fmt(beats.map((b) => b.gpu_ms), 8)}  ${freezes.length}${freezes.length ? ` (${Math.max(...freezes.map((f) => f.frame_ms))} ms)` : ""}${beat ? `  <- ${Math.round(beat.share * 100)}% are a multiple of ${beat.every} frames apart: some code's own timer` : ""}`);
   }
   const causes = freezeCauses(events.filter((e) => e.kind === "hitch")).slice(0, 15);
-  const names = symNames([...new Set(causes.flatMap((c) => c.what.match(/0x[0-9a-f]+/g) ?? []))]);
-  if (causes.length) console.log("\ntotal ms  freezes  what the freezes were spent on");
-  for (const c of causes) console.log(`${c.ms.toFixed(0).padStart(8)} ${String(c.freezes).padStart(8)}  ${c.what.replace(/0x[0-9a-f]+/g, (a) => names.get(a) ?? a)}`);
+  const rvas = [...new Set(causes.flatMap((c) => c.what.match(/0x[0-9a-f]+/g) ?? []))];
+  const names = rvas.length ? resolveNames(rvas) : new Map<string, string>();
+  if (causes.length) lines.push("\ntotal ms  freezes  what the freezes were spent on");
+  for (const c of causes) lines.push(`${c.ms.toFixed(0).padStart(8)} ${String(c.freezes).padStart(8)}  ${c.what.replace(/0x[0-9a-f]+/g, (a) => names.get(a) ?? a)}`);
+  return lines;
+}
+
+/** How the player's own last minutes ran: FPS and freezes per five minutes. */
+function play(argv: string[]): void {
+  for (const line of formatPlay(playEvents(), Number(argv[0] ?? 60), symNames)) console.log(line);
 }
 
 /** What every switch saved, per scene, biggest first. */
