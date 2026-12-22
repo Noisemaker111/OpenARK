@@ -11,7 +11,7 @@ Jon's calls here are money, losing real data, swapping the live cluster, shippin
 - `bun tools/openark.ts dev-check`: the first check after an edit. It sees what changed and checks the game API (PDB), hygiene, the Windows client (off-PC through `compute`), the Linux server (`live.rs`/`arkfix` and tests) and TypeScript in parallel, so every platform's errors show at once instead of at `door`.
 - `bun tools/openark.ts sweep [plan|sim|status|rollback]`: one 30 s in-place update from tested artifacts across all maps, settings and connected clients, with no restarts or handovers on populated maps. `sweep sim` shows what a player would feel in under 100 ms. `--audience all` needs `--approved-by-jon`.
 - `bun tools/openark.ts commands` lists everything; `rust-loop plan` shows the Rust server score and next offline batch; `hygiene-check` checks root docs, drift, rails, FString and raw offsets; `loop-budget` fails if `lookup`, `mod ui`, `mod check --api` or platform coverage get slower or thinner.
-- `door` lands your commit: it rebases on `origin/main`, checks what you changed on a Linux runner (cargo check and unit tests of affected crates, tsc, bun tests, a patch-to-pass scan of port code) and fast-forwards `main`. Exit 1 is your code; 3 or 4 is a door problem. `--no-land` only checks. Integration and dependents' tests, clippy and the full check run afterwards, Windows-only crates on the PC when it's idle; `door status --wait` blocks until they finish, so no sleeping or ssh-ing the runner. Door slots stay warmed, so `openark client-compile provision` isn't part of feature work (`--pdb-only` only when a runner really lacks the pinned PDB).
+- `door` lands your commit: it rebases on `origin/main`, checks what you changed on a Linux runner (cargo check and unit tests of affected crates, tsc, bun tests, a patch-to-pass scan of port code) and fast-forwards `main`. Exit 1 is your code; 3 or 4 is a door problem. `--no-land` only checks. Integration and dependents' tests, clippy, Windows-only crate cross-checks and the full check run afterwards; `door status` checks their state without blocking, so no sleeping or ssh-ing the runner. Door slots stay warmed, so `openark client-compile provision` isn't part of feature work (`--pdb-only` only when a runner really lacks the pinned PDB).
 - `bun tools/check.ts` (`bun run check`) is the full suite; door runs it after landing and files an issue if it fails.
 
 ## Building a mod: offline first
@@ -28,7 +28,7 @@ A mod is built and seen offline, so Jon's game and The Island stay undisturbed u
 Jon plays on his own Tiny ARK and cluster, and a change can go straight into the running game, so there's no need to boot a second ARK or restart his.
 
 - Client (`ark-render/crates/ark-render`, `helpers/`, Tiny and full-install mods): `bun tools/openark.ts dev` builds, signs and swaps the payload into Jon's running Tiny between frames (~2 min). `--full` also stages his Steam install, when he asks.
-- C++ server mods (`arkfix`, `livemods`): `openark dev --server <map>` builds, tries them on a staging copy of that map's save, then hot-swaps with players on. Run `openark server players` first; if anyone besides Jon is on that map, ask Jon.
+- C++ server mods (`arkfix`, `livemods`): `openark dev --server <map>` builds, tries them on a staging copy of that map's save, then hot-swaps with players on. Run `openark server players` first; hot-swaps land seamlessly while people play, and ask Jon before any restart while others are on that map.
 - `openark dev --server <map>` does both and reports `live`, `pending`, `restart-needed` or `failed` per target.
 - The `d3d11.dll` loader, the `OpenARK.exe` installer and startup-only hooks need a fresh process (`restart-needed`), so ask Jon to restart his game.
 
@@ -54,7 +54,7 @@ The Rust server is done when it does what stock does, so take work from stock's 
 
 - The live 6-map cluster stays on stock C++ `ShooterGameServer` until `ark-server` is verified across vanilla defaults and real mods and settings. Run `ark-server` only on `--from-save` clones on separate ports.
 - Parity work is offline, from saved evidence and `openark pdb`. Launch the game or a rig only when Jon asks to watch or for final validation.
-- Jon's Steam install is his: no unsigned `Win64/ark_payload.dll`, no edits to what he plays, and `ShooterGame.exe` is closed or launched only when `presence ark --exclude-path openark-accept` says `idle-open` with `may-close=true`.
+- Jon's Steam install is his: no unsigned `Win64/ark_payload.dll`, no edits to what he plays, and agent checks run on the isolated hidden desktop `openark-accept` instead of closing or launching Jon's `ShooterGame.exe`.
 - Heavy builds and cross-platform checks go through `compute` (`dev-check` covers Windows client and Linux server off-PC with cached bindings). Build on this PC only for small `ui-preview` renders, or release DLLs when asked.
 - UE4 frees by-value `FString`s, so use `ue::OwnedFString`. Raw pointer and offset work lives in `helpers/` or `games/evolved/`, not feature crates.
 - On the GPU, stop under 512 MiB free VRAM, never pass zeroed scratch buffers, read `crash-breadcrumb.txt` before retrying a crash, and remove test `d3d11.dll`s.

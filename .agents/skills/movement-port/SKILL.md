@@ -9,7 +9,7 @@ The movement scoreboard is `bun tools/openark.ts rust-loop port`: stock function
 
 ## Porter brief (fill the brackets)
 
-- Every owner is assigned directly by the lead, branches from origin/main and lands its own small slices by committing and running `door` from its worktree about every 30 minutes. No nested delegation: an owner never spawns helpers or integrates another worker's commits.
+- Every owner is assigned directly by the lead, branches from origin/main and lands its own small slices by committing and running `door` from its worktree. Standalone slices (research, independent review) may go to helpers while the owner keeps building; the owner opens what they hand back before using it.
 
 - Goal: make [function list] faithful line-by-line ports of the decompiled stock server. Exclusive edit paths: [files/functions]. Other workers own [areas]; report needs instead of editing them.
 - First remove these review findings that stock lacks: [file:line + stock address + what to remove].
