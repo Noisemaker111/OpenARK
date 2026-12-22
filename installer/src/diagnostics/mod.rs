@@ -327,16 +327,9 @@ pub fn ingest_url() -> String {
 pub fn post_to(r: &DiagReport, url: &str) -> Result<(), String> {
     let body = serde_json::to_vec(r).map_err(|e| e.to_string())?;
     let local_http = url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:");
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build(),
-        )
+    let agent: ureq::Agent = crate::https::config(Duration::from_secs(SEND_TIMEOUT_SECS))
         .https_only(!local_http)
         .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(SEND_TIMEOUT_SECS)))
         .build()
         .into();
     let resp = agent

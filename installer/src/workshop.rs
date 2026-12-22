@@ -782,17 +782,7 @@ fn thumbnail_url_allowed(url: &str) -> bool {
 
 #[cfg(windows)]
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .https_only(true)
-        .timeout_global(Some(std::time::Duration::from_secs(12)))
-        .build()
-        .into()
+    crate::https::agent(std::time::Duration::from_secs(12))
 }
 
 #[cfg(windows)]

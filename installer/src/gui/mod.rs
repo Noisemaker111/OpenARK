@@ -1,4 +1,5 @@
-// Native OpenARK launcher. The server picker replaces only the recent rows.
+//! The app's state: what is installed, what is running, the join being
+//! followed and the background jobs. `host` shows it in the window.
 
 #![cfg(windows)]
 
@@ -6,76 +7,52 @@ use crate::cli::GuiLaunchArgs;
 use crate::game::{Game, PatchModule};
 use crate::launcher::{self, Preferences, Server};
 use crate::patcher::{inspect_status, install_modules, uninstall_modules, GameStatus, PatcherConfig};
-use std::cell::RefCell;
-use std::ffi::c_void;
-use std::fs::File;
-use std::io::BufWriter;
 use std::path::{Path, PathBuf};
-use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
-use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW, EndPaint,
-    InvalidateRect, SelectObject, SetBkMode, SetTextColor, UpdateWindow, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    CLEARTYPE_QUALITY, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK,
-    FW_NORMAL, FW_SEMIBOLD, HBITMAP, HDC, HFONT, HGDIOBJ, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
-};
-use windows_sys::Win32::Graphics::GdiPlus::{
-    GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill,
-    GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen, GdipDrawPath, GdipFillPath, GdipFillRectangle,
-    GdipSetPixelOffsetMode, GdipSetSmoothingMode, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, GpBrush,
-    GpGraphics, GpPath, GpPen, PixelOffsetModeHighQuality, SmoothingModeHighQuality, UnitPixel,
-};
-use windows_sys::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::HiDpi::{
-    AdjustWindowRectExForDpi, GetDpiForWindow, SetProcessDpiAwarenessContext,
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
-use windows_sys::Win32::UI::Shell::{
-    SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW, LoadCursorW,
-    PostQuitMessage, RegisterClassExW, SetCursor, SetWindowPos, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW,
-    IDC_HAND, IDC_IBEAM, MSG, SW_SHOW, SW_SHOWNOACTIVATE, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_CAPTION, WS_MAXIMIZEBOX,
-    WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
-};
 
+mod directory;
+mod disk;
+mod host;
 mod library;
+pub(crate) mod passwords;
+mod play;
+mod tiny_walkthrough;
 use library::Library;
-mod events;
-mod paint;
-pub(crate) mod ui;
-pub use ui::{BadgeTone, ButtonStyle, Rect, UiCtx, UiFonts, UiTheme};
 
-/// Data-driven main tabs (Stage 137 adds panels without touching paint).
-#[derive(Clone, Copy, Debug)]
-pub struct TabSpec {
-    pub id: u8,
-    pub label: &'static str,
+pub use host::run_gui;
+
+/// The one line that says what is happening, and whether it is a warning.
+pub fn status_footer_line(
+    busy_message: Option<&str>,
+    error_message: Option<&str>,
+    game_status: Option<&crate::join_observer::ObservedStatus>,
+    notice: Option<&str>,
+    footer_hint: &str,
+    needs_steam_restart: bool,
+) -> (String, bool) {
+    let watch_msg = game_status
+        .filter(|s| s.snapshot.stage != ark_contracts::join::JoinStage::Idle)
+        .map(|s| s.line.as_str());
+    let watch_is_error = game_status.is_some_and(crate::join_observer::ObservedStatus::is_warning_or_error);
+    let msg = busy_message
+        .or(error_message)
+        .or(watch_msg)
+        .or(notice)
+        .unwrap_or(if !footer_hint.is_empty() {
+            footer_hint
+        } else if needs_steam_restart {
+            "Restart Steam once before launching."
+        } else {
+            ""
+        });
+    let is_warning = error_message.is_some() || watch_is_error || !footer_hint.is_empty();
+    (msg.to_string(), is_warning)
 }
-pub const TABS: &[TabSpec] = &[
-    TabSpec { id: 0, label: "Home" },
-    TabSpec { id: 1, label: "Servers" },
-    TabSpec { id: 2, label: "Mods" },
-];
 
 /// Destructive action awaiting the in-app bottom-left Confirm card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ConfirmAction {
     UninstallPerf,
     UninstallTiny,
-}
-
-impl ConfirmAction {
-    pub(super) fn title(self) -> &'static str {
-        match self {
-            ConfirmAction::UninstallTiny => "Remove Tiny Install?",
-            ConfirmAction::UninstallPerf => "Remove OpenARK patch?",
-        }
-    }
 }
 
 /// PC game-file sync classification for the Home "Your PC & Sync Status" card.
@@ -102,128 +79,15 @@ pub(super) fn classify_sync(installed_any: bool, installed: Option<u64>, bundled
         SyncState::Synced
     }
 }
-pub(crate) mod passwords;
-mod scroll;
-mod tiny_walkthrough;
-
-pub use events::run_gui;
-pub use paint::status_footer_line;
-
-const WM_MOUSELEAVE: u32 = 0x02A3;
-
-pub const BASE_W: i32 = 560;
-pub const BASE_H: i32 = 630;
-const BANNER: i32 = 108;
-
-/// One long scrolling list (no paging): rows are ROW_H logical px tall and
-/// the viewport between the header bar and the footer is VIEW_H px tall.
-/// `scroll_px` on Library is a pixel offset into that list; painting is
-/// virtualized to the visible rows (plus one above/below).
-pub(super) const ROW_H: i32 = 62;
-pub(super) const LIST_TOP: i32 = 234;
-pub(super) const LIST_BOTTOM: i32 = 544;
-pub(super) const VIEW_H: i32 = LIST_BOTTOM - LIST_TOP;
-pub(super) const SCROLLBAR_X: i32 = 546;
-pub(super) const SCROLLBAR_W: i32 = 8;
-/// Resizable window style used at creation and on DPI change.
-pub(super) const WINDOW_STYLE: u32 =
-    WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_THICKFRAME | WS_MAXIMIZEBOX;
-/// Logical px below the list where the footer starts (630 - 544 = 86).
-pub(super) const FOOTER_RESERVE: i32 = 86;
-/// Logical list bottom for a window `view_h` tall.
-pub(super) fn list_bottom(view_h: i32) -> i32 {
-    (view_h - FOOTER_RESERVE).max(LIST_TOP + ROW_H)
-}
-/// Logical list viewport height for a window `view_h` tall.
-pub(super) fn list_view_height(view_h: i32) -> i32 {
-    (list_bottom(view_h) - LIST_TOP).max(ROW_H)
-}
-/// Scrollbar track x (logical) for a window `view_w` wide.
-pub(super) fn scrollbar_x(view_w: i32) -> i32 {
-    (view_w - 14).max(SCROLLBAR_X - 200)
-}
-/// WM_CLOSE is ALWAYS honoured (Alt+F4 / X / Taskbar Close), even while
-/// busy or installing: cancel flags are tripped instead of trapping the user.
-pub(super) fn should_honor_close(_busy: bool, _installing: bool) -> bool {
-    true
-}
-/// Posted by job threads as soon as they finish, so results paint at once
-/// instead of waiting for the next 250 ms WM_TIMER poll (kept as a backstop).
-pub(super) const WM_JOB_DONE: u32 = 0x0400 + 42;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // Stage 137 ids (ServerFilter/ModFilter/ModSort) unused in 136.
-pub enum ControlId {
-    Tab(u8),
-    Option(usize),
-    Refresh,
-    Scrollbar,
-    Workshop(u64),
-    Details(usize),
-    Back,
-    Tiny,
-    TinyAction,
-    Search,
-    Submit,
-    Filter,
-    Sort,
-    Play,
-
-    Recent(usize),
-    SelectServer(usize),
-    Join,
-    Cancel,
-    PasswordInput,
-    TogglePassword,
-    RememberPassword,
-    ForgetPassword,
-
-    BrowseFolder,
-    PerfAction,
-    StreamAction,
-    AppUpdate,
-    UpdateInstall,
-    UpdateDismiss,
-    ConfirmOk,
-    ConfirmCancel,
-    SyncGameFiles,
-    ServerFilter(u8),
-    ModFilter(u8),
-    ModSort,
-    /// Home: "Send diagnostics" switch (`crate::diagnostics`, default off).
-    Diagnostics,
-
-    /// Tiny walkthrough: the current step's main button, "Keep both", Cancel/Close.
-    TinyWalkGo,
-    TinyWalkAlt,
-    TinyWalkCancel,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct HitRect {
-    pub id: ControlId,
-    pub x: i32,
-    pub y: i32,
-    pub w: i32,
-    pub h: i32,
-    pub enabled: bool,
-}
-
-impl HitRect {
-    fn contains(self, px: i32, py: i32) -> bool {
-        px >= self.x && px < self.x + self.w && py >= self.y && py < self.y + self.h
-    }
-}
-
 struct AppState {
     prefs: Preferences,
     recent: Vec<Server>,
     lib: Library,
+    /// Other keys the server list merged into each listed server (see `saved_password`).
+    aliases: std::collections::HashMap<String, Vec<String>>,
     prompt: Option<Server>,
     password: String,
-    password_focused: bool,
     password_visible: bool,
-    password_selected: bool,
     /// Prompt: save the password once a join with it starts (on by default).
     password_remember: bool,
     /// Prompt: the prompted server already has a saved password (shows Forget).
@@ -231,7 +95,6 @@ struct AppState {
     /// Sealed password store (`passwords::store_path`); `None` disables remembering.
     password_store: Option<PathBuf>,
     notice: Option<String>,
-    artwork: Option<PathBuf>,
     game: Game,
     steam_root_override: Option<PathBuf>,
     game_dir_override: Option<PathBuf>,
@@ -243,41 +106,32 @@ struct AppState {
     needs_steam_restart: bool,
     busy_message: Option<String>,
     error_message: Option<String>,
-    hovered: Option<ControlId>,
-    pressed: Option<ControlId>,
-    tracking_mouse_leave: bool,
-    hit_rects: Vec<HitRect>,
     screenshot_path: Option<PathBuf>,
-    screenshot_saved: bool,
     available_update: Option<crate::releases::ReleaseCandidate>,
-    prompted_update_tag: Option<String>,
-    /// Tag the player dismissed on the bottom-left update card ("Later"/×).
-    /// A newer tag reopens the card automatically.
-    pub(super) dismissed_update_tag: Option<String>,
-    /// Destructive action awaiting the in-app Confirm card (replaces OS message dialog).
-    pub(super) pending_confirm: Option<ConfirmAction>,
+    /// Update the player put off; a newer one is offered again.
+    dismissed_update_tag: Option<String>,
+    /// Removal waiting for a yes on the settings page.
+    pending_confirm: Option<ConfirmAction>,
     /// Tag just installed; the relaunched copy is told via `OPENARK_UPDATED_TO`.
     pending_relaunch: Option<String>,
     /// A tag whose install did not change the running version; never auto-installed again this session.
     blocked_update_tag: Option<String>,
     relaunch_exe: Option<PathBuf>,
     last_update_check: std::time::Instant,
-    /// Tiny Install walkthrough in progress (replaces the page while open).
+    /// Tiny Install walkthrough in progress (replaces the Play block while open).
     tiny_walk: Option<tiny_walkthrough::Walkthrough>,
+    low_disk_space: Option<disk::LowDiskSpace>,
     /// Live launch/join observer (`openark-join-state.json` + legacy fallback).
     join_observer: Option<crate::join_observer::JoinObserver>,
     /// Exit code of the launched game, filled by its waiter thread.
     game_exit: Option<std::sync::Arc<std::sync::Mutex<Option<i64>>>>,
-    /// Latest observer snapshot, shown in the message line while it is active.
+    /// Latest observer snapshot.
     game_status: Option<crate::join_observer::ObservedStatus>,
     /// Carried from `SetupTiny` into `LaunchGame` so both stages share one `join_id`.
     pending_join_handoff: Option<play::PendingJoinHandoff>,
-    /// Current logical (96-DPI) client size; updated on WM_SIZE.
-    view_w: i32,
-    view_h: i32,
-    /// Set on WM_CLOSE: the window is going away no matter what is running.
+    /// Set on close: the window is going away no matter what is running.
     closing: bool,
-    /// Tripped on WM_CLOSE so cooperative background work can stop.
+    /// Tripped on close so cooperative background work can stop.
     update_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -287,16 +141,14 @@ impl AppState {
             prefs: Default::default(),
             recent: Vec::new(),
             lib: Library::default(),
+            aliases: Default::default(),
             prompt: None,
             password: String::new(),
-            password_focused: false,
             password_visible: false,
-            password_selected: false,
             password_remember: true,
             password_saved: false,
             password_store: passwords::store_path(),
             notice: None,
-            artwork: None,
             game: args.initial_game,
             steam_root_override: args.steam_root,
             game_dir_override: args.game_dir,
@@ -308,14 +160,8 @@ impl AppState {
             needs_steam_restart: false,
             busy_message: None,
             error_message: None,
-            hovered: None,
-            pressed: None,
-            tracking_mouse_leave: false,
-            hit_rects: Vec::new(),
-            screenshot_path: args.screenshot_path,
-            screenshot_saved: false,
+            screenshot_path: args.screenshot_path.clone(),
             available_update: None,
-            prompted_update_tag: None,
             dismissed_update_tag: None,
             pending_confirm: None,
             pending_relaunch: None,
@@ -323,12 +169,11 @@ impl AppState {
             relaunch_exe: std::env::current_exe().ok(),
             last_update_check: std::time::Instant::now(),
             tiny_walk: None,
+            low_disk_space: None,
             join_observer: None,
             game_exit: None,
             game_status: None,
             pending_join_handoff: None,
-            view_w: BASE_W,
-            view_h: BASE_H,
             closing: false,
             update_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
@@ -348,188 +193,17 @@ impl AppState {
         }
         state.lib.options = ark_contracts::client_options::Options::load();
         state.lib.diagnostics = crate::diagnostics::enabled();
-        if state.screenshot_path.is_some() && args.screenshot_tab != 0 {
-            // Never call select_tab/load_browser here: those spawn A2S/Steam
-            // network jobs before WM_CREATE sets lib.hwnd, and the screenshot
-            // capture in paint waits for jobs to drain -> servers/mods hung
-            // forever while home exited in 1s. Seed deterministic state instead.
-            state.lib.tab = if args.screenshot_tab == 4 { 1 } else { args.screenshot_tab.min(2) };
-            if state.lib.tab == 1 {
-                // Realistic online cluster rows: Tiny origin, 8 advertised
-                // mods, one locked — the rich ServerCard at a glance.
-                let origin = ark_contracts::stream_origin::StreamOriginAdvertisement::new(
-                    "https://play.ark.noisemakerjon.com",
-                    0x0123_4567_89ab_cdef,
-                    &["texwire", "zstd"],
-                    true,
-                );
-                let mods: Vec<steam_content::modcache::AdvertisedMod> = (0..8u64)
-                    .map(|i| steam_content::modcache::AdvertisedMod::new(1404697612 + i * 7919, "ABCD1234"))
-                    .collect();
-                for server in launcher::cluster() {
-                    state.lib.queried.insert(server.key());
-                    state.lib.info.insert(
-                        server.key(),
-                        crate::server_info::Info {
-                            map: server.map.clone(),
-                            players: 0,
-                            max: 10,
-                            ping: 24,
-                            locked: true,
-                            origin: origin.clone(),
-                            mods: mods.clone(),
-                            friends_list: None,
-                        },
-                    );
-                }
-                state.lib.selected_server = Some(launcher::cluster()[0].key());
-                state.lib.pending = 0;
-            }
-            if args.screenshot_tab == 2 || args.screenshot_tab == 3 {
-                if state.lib.mods.is_empty() {
-                    let mut seeded = vec![
-                        crate::workshop::Mod {
-                            id: 731_604_497,
-                            name: "Structures Plus".into(),
-                            bytes: 142_000_000,
-                            download_bytes: 142_000_000,
-                            installed: true,
-                            downloaded: true,
-                            updated: 1_709_251_200,
-                            published: 1_577_836_800,
-                            subscribers: 1_240_000,
-                            favorites: 45_000,
-                            categories: "Building · Structures".into(),
-                            summary: "Fences, foundations and ceilings that snap and stack the way they should.".into(),
-                            ..Default::default()
-                        },
-                        crate::workshop::Mod {
-                            id: 1_761_673_897,
-                            name: "Dino Storage v2".into(),
-                            bytes: 68_000_000,
-                            download_bytes: 68_000_000,
-                            installed: true,
-                            downloaded: true,
-                            outdated: true,
-                            updated: 1_609_459_200,
-                            published: 1_536_355_200,
-                            subscribers: 892_000,
-                            favorites: 31_000,
-                            categories: "Storage · QoL".into(),
-                            summary: "Store, search and retrieve your dinos from a single terminal.".into(),
-                            ..Default::default()
-                        },
-                        crate::workshop::Mod {
-                            id: 1_320_930_664,
-                            name: "Awesome SpyGlass".into(),
-                            bytes: 0,
-                            download_bytes: 12_000_000,
-                            downloaded: true,
-                            updated: 1_704_067_200,
-                            published: 1_503_494_400,
-                            subscribers: 2_100_000,
-                            favorites: 88_000,
-                            categories: "UI · QoL".into(),
-                            summary: "See a creature's stats, harvest yields and aggression at a glance.".into(),
-                            ..Default::default()
-                        },
-                    ];
-                    let extra: [(&str, u64, u64, u64, bool, bool); 9] = [
-                        ("Classic Flyers", 33_000_000, 33_000_000, 980_000, true, true),
-                        ("Stackable Items", 8_500_000, 8_500_000, 1_540_000, true, true),
-                        ("Pugnacia Dinos", 210_000_000, 210_000_000, 640_000, false, false),
-                        ("Super SpyGlass", 21_000_000, 21_000_000, 720_000, true, false),
-                        ("Utilities Plus", 45_000_000, 45_000_000, 310_000, false, false),
-                        ("No Tame Level Cap", 1_200_000, 1_200_000, 260_000, true, true),
-                        ("Arkoteque", 96_000_000, 96_000_000, 180_000, false, false),
-                        ("Editableini", 3_400_000, 3_400_000, 95_000, true, false),
-                        ("Mega Structures", 305_000_000, 305_000_000, 54_000, false, false),
-                    ];
-                    for (i, (name, bytes, download, subs, installed, downloaded)) in extra.iter().enumerate() {
-                        seeded.push(crate::workshop::Mod {
-                            id: 2_000_000_000 + i as u64 * 104_729,
-                            name: (*name).into(),
-                            bytes: if *downloaded { *bytes } else { 0 },
-                            download_bytes: *download,
-                            installed: *installed,
-                            downloaded: *downloaded,
-                            updated: 1_704_067_200 - i as u64 * 2_592_000,
-                            published: 1_503_494_400 + i as u64 * 5_184_000,
-                            subscribers: *subs,
-                            categories: "QoL".into(),
-                            ..Default::default()
-                        });
-                    }
-                    state.lib.mods = seeded;
-                    state.lib.mod_total = Some(12);
-                }
-            }
-            if args.screenshot_tab == 3 {
-                state.lib.detail = Some(0);
-            }
-            if args.screenshot_tab == 4 {
-                if let Some(server) = launcher::cluster().into_iter().next() {
-                    state.open_prompt(server);
-                }
-            }
-            // Proof screenshots can start scrolled down the long list.
-            if let Ok(px) = std::env::var("OPENARK_GUI_SCROLL_PX").ok().unwrap_or_default().parse::<i32>() {
-                state.lib.scroll_px = px;
-            }
-        }
-        // Proof hooks: OPENARK_GUI_SIZE=WxH and OPENARK_GUI_UPDATE=available|payload|installing.
-        if state.screenshot_path.is_some() {
-            if let Some(sz) = std::env::var("OPENARK_GUI_SIZE").ok().filter(|s| !s.is_empty()) {
-                if let Some((w, h)) = sz.split_once('x') {
-                    if let (Ok(w), Ok(h)) = (w.parse::<i32>(), h.parse::<i32>()) {
-                        if w >= 320 && h >= 360 {
-                            state.view_w = w;
-                            state.view_h = h;
-                        }
-                    }
-                }
-            }
-            match std::env::var("OPENARK_GUI_UPDATE").ok().as_deref() {
-                Some("available") | Some("payload") | Some("installing") => {
-                    let payload_only = std::env::var("OPENARK_GUI_UPDATE").as_deref() == Ok("payload");
-                    let asset = |name: &str| crate::payload_release::PayloadAsset {
-                        name: name.into(),
-                        url: String::new(),
-                        size: 0,
-                        sha256: String::new(),
-                    };
-                    let cand = crate::releases::ReleaseCandidate {
-                        tag: "v0.1.19".into(),
-                        url: String::new(),
-                        size: 42 * 1024 * 1024,
-                        sha256: String::new(),
-                        payload: payload_only.then(|| crate::payload_release::PayloadRelease {
-                            code: 1019,
-                            min_app: "v0.1.18".into(),
-                            dll: asset("ark_payload.dll"),
-                            manifest: asset("payload.manifest.json"),
-                            symbols: asset("ark_payload.pdb"),
-                        }),
-                    };
-                    state.lib.updating = std::env::var("OPENARK_GUI_UPDATE").as_deref() == Ok("installing");
-                    state.available_update = Some(cand);
-                }
-                _ => {}
-            }
-        }
-        // Proof screenshots of one Tiny walkthrough step (pair with --steam-root <fake>).
-        if state.screenshot_path.is_some() {
-            if let Some(step) = std::env::var("OPENARK_GUI_TINY_STEP").ok().filter(|s| !s.is_empty()) {
-                state.screenshot_tiny_step(&step);
-            }
-            // Proof screenshots of one live game-status state (starting|mods|in-game|closed).
-            if let Some(which) = std::env::var("OPENARK_GUI_GAME_STATUS").ok().filter(|s| !s.is_empty()) {
-                state.screenshot_game_status(&which);
-            }
-        }
-        // Startup payload sync + update check run in a background job from
-        // WM_CREATE (events.rs) so the window paints immediately.
         state
+    }
+
+    /// Stop background work before the window goes, so no thread outlives it.
+    fn shutdown(&mut self) {
+        self.closing = true;
+        self.update_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(w) = self.tiny_walk.as_mut() {
+            w.progress.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.join_observer = None;
     }
 
     pub(super) fn tiny_ready(&self) -> bool {
@@ -582,11 +256,9 @@ impl AppState {
     }
 
     fn refresh(&mut self) {
-        self.lib.header.clear();
         let cfg = self.current_config();
         self.status = inspect_status(&cfg, self.game);
         self.recent = launcher::recent(self.status.game_dir.as_deref(), self.status.steam_root.as_deref());
-        self.artwork = self.status.steam_root.as_deref().and_then(artwork_path);
     }
 
     /// Open the password prompt for `server` with a focused, hidden, unselected field,
@@ -599,9 +271,7 @@ impl AppState {
         self.password_saved = !self.password.is_empty();
         self.password_remember = true;
         self.prompt = Some(server);
-        self.password_focused = true;
         self.password_visible = false;
-        self.password_selected = false;
     }
 
     /// Close the prompt and drop every trace of the typed password.
@@ -610,8 +280,6 @@ impl AppState {
         passwords::wipe(&mut self.password);
         self.password_saved = false;
         self.password_visible = false;
-        self.password_focused = false;
-        self.password_selected = false;
     }
 
     /// True when joining `server` needs its password prompt instead of launching directly.
@@ -620,67 +288,18 @@ impl AppState {
         self.lib.info.get(&server.key()).map_or(true, |v| v.locked)
     }
 
-    /// Handle one keypress in the password field (WM_CHAR codes 1/8/13/22/27/127 and text).
-    /// Paste text and the current password are clamped to 80 characters.
-    pub(super) fn password_key(&mut self, code: u32, paste: Option<&str>) -> bool {
-        // `true` = the caller should launch the prompted server (Enter).
-        self.password_focused = true;
-        match code {
-            1 => {
-                // Ctrl+A
-                self.password_selected = !self.password.is_empty();
-            }
-            8 => {
-                // Backspace
-                if self.password_selected {
-                    self.password.clear();
-                    self.password_selected = false;
-                } else {
-                    self.password.pop();
-                }
-            }
-            127 => {
-                // Ctrl+Backspace
-                self.password.clear();
-                self.password_selected = false;
-            }
-            22 => {
-                // Ctrl+V
-                if let Some(clip) = paste {
-                    if self.password_selected {
-                        self.password.clear();
-                        self.password_selected = false;
-                    }
-                    for ch in clip.chars() {
-                        if self.password.chars().count() >= 80 {
-                            break;
-                        }
-                        self.password.push(ch);
-                    }
-                }
-            }
-            13 => return true, // Enter joins, empty or not
-            27 => self.close_prompt(), // Esc
-            _ => {
-                if let Some(ch) = char::from_u32(code).filter(|c| !c.is_control()) {
-                    if self.password_selected {
-                        self.password.clear();
-                        self.password_selected = false;
-                    }
-                    if self.password.chars().count() < 80 {
-                        self.password.push(ch);
-                    }
-                }
-            }
-        }
-        false
-    }
-
     /// Server-row Join (and double-click): select, then launch / open the password
     /// prompt depending on live server info. Without a working install, `start` walks
     /// the player through Tiny Install and then joins.
     pub(super) fn join_server(&mut self, server: Server) {
         self.lib.selected_server = Some(server.key());
+        if !self.check_friends(&server) {
+            self.join_with_password(server);
+        }
+    }
+
+    /// Join the usual way: with the saved password, or by asking for it.
+    pub(super) fn join_with_password(&mut self, server: Server) {
         if self.needs_password(&server) {
             let saved = self.saved_password(&server).is_some();
             self.open_prompt(server);
@@ -724,20 +343,19 @@ impl AppState {
 
 /// Startup payload sync on a background thread: live-drop when ARK runs,
 /// otherwise bring Tiny/Perf payloads up to the bundled one, then refresh.
-/// Returns (status, recent, artwork, notice, error).
+/// Returns (status, recent, notice, error).
 pub(super) fn startup_sync_background(
     cfg: PatcherConfig,
     game: Game,
     status: GameStatus,
     payload_dir_override: Option<PathBuf>,
-) -> (GameStatus, Vec<Server>, Option<PathBuf>, Option<String>, Option<String>) {
+) -> (GameStatus, Vec<Server>, Option<String>, Option<String>) {
     let mut notice: Option<String> = None;
     let mut error: Option<String> = None;
     let fresh = |cfg: &PatcherConfig| {
         let st = inspect_status(cfg, game);
         let recent = launcher::recent(st.game_dir.as_deref(), st.steam_root.as_deref());
-        let artwork = st.steam_root.as_deref().and_then(play::artwork_path);
-        (st, recent, artwork)
+        (st, recent)
     };
     if crate::steam::process_running("ShooterGame.exe") {
         if let Ok((src, code, sha)) = crate::payload_release::bundled_for_live(payload_dir_override.as_deref()) {
@@ -748,8 +366,8 @@ pub(super) fn startup_sync_background(
                 notice = Some(format!("Game fixes {label} sent to the running ARK; they apply within seconds."));
             }
         }
-        let (st, recent, artwork) = fresh(&cfg);
-        return (st, recent, artwork, notice, error);
+        let (st, recent) = fresh(&cfg);
+        return (st, recent, notice, error);
     }
     // Tiny payload sync (same-version dev bytes must still be replaced).
     if status.stream_installed {
@@ -808,13 +426,16 @@ pub(super) fn startup_sync_background(
             }
         }
     }
-    let (st, recent, artwork) = fresh(&cfg);
-    (st, recent, artwork, notice, error)
+    let (st, recent) = fresh(&cfg);
+    (st, recent, notice, error)
 }
 
 
-mod play;
-use play::artwork_path;
+/// `(version, manifest sha256)` of the bundled vs installed Tiny payload: behind when the
+/// bundle is newer, or the same version with different signed bytes (a dev build).
+fn tiny_payload_behind(bundled: &(u64, Option<String>), installed: &(u64, Option<String>)) -> bool {
+    bundled.0 > installed.0 || (bundled.0 == installed.0 && bundled.1.is_some() && bundled.1 != installed.1)
+}
 
 fn humanize_error(raw: &str) -> String {
     if raw.contains("separate folder")
@@ -835,90 +456,13 @@ fn humanize_error(raw: &str) -> String {
     }
 }
 
-thread_local! {
-    static STATE: RefCell<Option<AppState>> = const { RefCell::new(None) };
-}
-
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-#[inline]
-fn argb_to_colorref(argb: u32) -> COLORREF {
-    let r = (argb >> 16) & 0xFF;
-    let g = (argb >> 8) & 0xFF;
-    let b = argb & 0xFF;
-    r | (g << 8) | (b << 16)
-}
-
-#[inline]
-fn sc(px: i32, dpi: u32) -> i32 {
-    ((px as i64 * dpi as i64) + 48) as i32 / 96
-}
-
-/// `(version, manifest sha256)` of the bundled vs installed Tiny payload: behind when the
-/// bundle is newer, or the same version with different signed bytes (a dev build).
-fn tiny_payload_behind(bundled: &(u64, Option<String>), installed: &(u64, Option<String>)) -> bool {
-    bundled.0 > installed.0 || (bundled.0 == installed.0 && bundled.1.is_some() && bundled.1 != installed.1)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The app closes like this: WM_CLOSE → DestroyWindow → WM_DESTROY, the message loop ends,
-    /// `main` returns, and Windows' ExitProcess kills every other thread before it runs this
-    /// thread's thread-local destructors. A join watch's DirWatcher threads must be stopped before
-    /// that: dropped later, they join a killed thread, std panics ("threads should not terminate
-    /// unexpectedly") with the loader lock held, and the crash dialog stays on the player's
-    /// desktop (app-crash.json, 2026-12-21 08:41Z). The panic only shows at process exit, so the
-    /// close runs in a child copy of this test binary.
-    #[cfg(windows)]
-    #[test]
-    fn closing_the_window_during_a_join_watch_exits_cleanly() {
-        const CHILD: &str = "OPENARK_TEST_CLOSE_DURING_JOIN_WATCH";
-        if std::env::var_os(CHILD).is_some() {
-            let mut state = test_state();
-            let win64 = state.game.win64_dir(state.stream_dir_override.as_ref().unwrap());
-            std::fs::create_dir_all(&win64).unwrap();
-            state.lib.hwnd = 1; // a live window: the observer starts its wake-up threads
-            state.ensure_join_observer(win64, "tiny", Some("The Island".into()), None);
-            assert!(state.join_observer.as_ref().is_some_and(|o| o.watching() > 0), "join watch must run threads");
-            STATE.with(|c| *c.borrow_mut() = Some(state));
-            unsafe { events::wnd_proc(std::ptr::null_mut(), WM_DESTROY, 0, 0) };
-            {
-                use std::io::Write;
-                let mut out = std::io::stdout().lock();
-                let _ = writeln!(out, "{CHILD}: window destroyed, exiting");
-                let _ = out.flush();
-            }
-            std::process::exit(0);
-        }
-        // Never the player's real %LOCALAPPDATA%\OpenARK\app.log.
-        let scratch = std::env::temp_dir().join(format!("openark-close-test-{}", std::process::id()));
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "gui::tests::closing_the_window_during_a_join_watch_exits_cleanly", "--nocapture"])
-            .env(CHILD, "1")
-            .env("LOCALAPPDATA", &scratch)
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        let pid = child.id();
-        let out = child.wait_with_output().unwrap();
-        let _ = std::fs::remove_dir_all(&scratch);
-        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("openark-gui-test-{pid}-1-absent")));
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            String::from_utf8_lossy(&out.stdout).contains(&format!("{CHILD}: window destroyed, exiting")),
-            "the child never reached the close (test filter no longer matches?):\n{stderr}"
-        );
-        assert!(
-            out.status.success() && !stderr.contains("panicked"),
-            "closing the window exited with {:?}:\n{stderr}",
-            out.status
-        );
-    }
 
     #[test]
     fn tiny_sync_moves_dev_build_n_to_release_n() {
@@ -929,48 +473,6 @@ mod tests {
         assert!(!tiny_payload_behind(&(1012, s("rel")), &(1012, s("rel"))));
         assert!(!tiny_payload_behind(&(1012, None), &(1012, s("dev"))), "unreadable bundle never forces a reinstall");
         assert!(!tiny_payload_behind(&(1011, s("rel")), &(1012, s("dev"))), "dev N+1 is never downgraded");
-    }
-
-    #[test]
-    fn gui_dimensions_and_copy_have_zero_dev_jargon() {
-        assert!(BASE_W <= 600 && BASE_H <= 640);
-        let forbidden = [
-            "d3d11.dll",
-            "ark_payload.dll",
-            "ark-stream.json",
-            "-NoBattlEye",
-            "-NOSPLASH",
-            "-arkstream",
-            "-d3d12",
-            "Install Both",
-        ];
-
-        for g in Game::ALL {
-            for m in PatchModule::ALL {
-                let title = g.module_title(m);
-                let desc = match m {
-                    PatchModule::Perf => g.perf_summary(),
-                    PatchModule::Stream => g.stream_disk_summary(),
-                };
-                for bad in forbidden {
-                    assert!(!title.contains(bad), "title leaked jargon '{bad}': {title}");
-                    assert!(!desc.contains(bad), "desc leaked jargon '{bad}': {desc}");
-                }
-            }
-        }
-        let stream_footer = "Public streaming is unavailable.";
-        for bad in forbidden {
-            assert!(!stream_footer.contains(bad), "footer leaked jargon '{bad}'");
-        }
-    }
-
-    #[test]
-    fn dpi_scaling_preserves_compact_proportions() {
-        for dpi in [96u32, 120, 144] {
-            let w = sc(BASE_W, dpi);
-            let h = sc(BASE_H, dpi);
-            assert!(w > 0 && h > sc(BANNER + 360, dpi));
-        }
     }
 
     /// Never the real Steam/ARK install: every path points into a folder that
@@ -987,17 +489,15 @@ mod tests {
             prefs: Default::default(),
             recent: Vec::new(),
             lib: Library::default(),
+            aliases: Default::default(),
             prompt: None,
             password: String::new(),
-            password_focused: false,
             password_visible: false,
-            password_selected: false,
             password_remember: true,
             password_saved: false,
             // Never the player's real store: a per-test scratch file under a missing folder.
             password_store: Some(fake.join(format!("pw-{:?}", std::thread::current().id())).join("server-passwords.dpapi")),
             notice: None,
-            artwork: None,
             game: Game::Ase,
             steam_root_override: Some(fake.join("Steam")),
             game_dir_override: Some(fake.join("ARK")),
@@ -1018,14 +518,8 @@ mod tests {
             needs_steam_restart: false,
             busy_message: None,
             error_message: None,
-            hovered: None,
-            pressed: None,
-            tracking_mouse_leave: false,
-            hit_rects: Vec::new(),
             screenshot_path: None,
-            screenshot_saved: false,
             available_update: None,
-            prompted_update_tag: None,
             dismissed_update_tag: None,
             pending_confirm: None,
             pending_relaunch: None,
@@ -1033,68 +527,17 @@ mod tests {
             relaunch_exe: None,
             last_update_check: std::time::Instant::now(),
             tiny_walk: None,
+            low_disk_space: None,
             join_observer: None,
             game_exit: None,
             game_status: None,
             pending_join_handoff: None,
-            view_w: BASE_W,
-            view_h: BASE_H,
             closing: false,
             update_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         state.refresh();
         assert!(!state.status.game_dir_valid && !state.status.perf_installed, "test state must not see a real install");
         state
-    }
-
-    #[test]
-    fn password_open_focuses_and_hides() {
-        let mut state = test_state();
-        state.open_prompt(launcher::cluster()[0].clone());
-        assert!(state.password_focused);
-        assert!(!state.password_visible);
-        assert!(!state.password_selected);
-        assert!(state.prompt.is_some());
-    }
-
-    #[test]
-    fn password_key_handles_editing_selection_and_paste() {
-        let mut state = test_state();
-        state.open_prompt(launcher::cluster()[0].clone());
-        assert!(!state.password_key(97, None));
-        state.password.push_str("bc");
-        assert_eq!(state.password, "abc");
-        // Ctrl+A selects, then typing replaces the whole selection.
-        assert!(!state.password_key(1, None));
-        assert!(state.password_selected);
-        assert!(!state.password_key(120, None));
-        assert_eq!(state.password, "x");
-        // Backspace with a selection clears everything.
-        assert!(!state.password_key(1, None));
-        assert!(!state.password_key(8, None));
-        assert!(state.password.is_empty());
-        assert!(!state.password_selected);
-        // Paste appends (clamped to 80 chars) and replaces a selection.
-        assert!(!state.password_key(22, Some("paste-me")));
-        assert_eq!(state.password, "paste-me");
-        assert!(!state.password_key(1, None));
-        assert!(!state.password_key(22, Some("new")));
-        assert_eq!(state.password, "new");
-        // Ctrl+Backspace clears.
-        assert!(!state.password_key(127, None));
-        assert!(state.password.is_empty());
-        // Enter signals a launch even with an empty password.
-        assert!(state.password_key(13, None));
-        // Esc closes and clears every field.
-        state.password.push_str("secret");
-        state.password_visible = true;
-        state.password_selected = true;
-        assert!(!state.password_key(27, None));
-        assert!(state.prompt.is_none());
-        assert!(state.password.is_empty());
-        assert!(!state.password_visible);
-        assert!(!state.password_focused);
-        assert!(!state.password_selected);
     }
 
     #[test]
@@ -1109,122 +552,6 @@ mod tests {
             state.error_message.as_deref(),
             Some("Can't create a separate Tiny folder. Check your Steam library.")
         );
-    }
-
-    #[test]
-    fn long_list_scroll_clamps_and_search_resets_to_top() {
-        let mut state = test_state();
-        state.lib.tab = 2;
-        state.lib.local_only = true;
-        state.lib.mods = (0..100u64)
-            .map(|id| crate::workshop::Mod {
-                id,
-                name: format!("Mod alpha {id}"),
-                ..Default::default()
-            })
-            .collect();
-        state.lib.mods.push(crate::workshop::Mod {
-            id: 9999,
-            name: "Beta only".into(),
-            ..Default::default()
-        });
-        assert!(state.scroll_to(999_999));
-        assert_eq!(state.lib.scroll_px, state.lib.max_scroll(state.list_total(), list_view_height(state.view_h)));
-        assert!(state.scroll_by(-ROW_H));
-        let before = state.lib.scroll_px;
-        // Instant My-mods filter as you type, scroll back to the top.
-        state.lib.search = "beta".into();
-        state.note_search_typed();
-        assert_eq!(state.lib.scroll_px, 0);
-        assert!(before > 0);
-        assert_eq!(state.lib.filtered_mods(), vec![100]);
-        // Local search never starts a Steam request.
-        assert!(state.lib.search_due.is_none());
-        assert!(!state.check_search_debounce());
-    }
-
-    #[test]
-    fn workshop_search_debounce_waits_for_in_flight_request() {
-        let mut state = test_state();
-        state.lib.tab = 2;
-        state.lib.local_only = false;
-        state.lib.scroll_px = 500;
-        state.note_search_typed();
-        assert_eq!(state.lib.scroll_px, 0);
-        assert!(state.lib.search_due.is_some());
-        // Not due yet: nothing fires.
-        assert!(!state.check_search_debounce());
-        // Due, but a request is in flight: queue behind it, no overlap.
-        state.lib.search_due = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
-        state.lib.loading = true;
-        assert!(!state.check_search_debounce());
-        assert!(state.lib.workshop_pending);
-        assert!(state.lib.jobs.is_empty());
-    }
-
-    #[test]
-    fn load_more_guards_never_spawn_out_of_turn() {
-        let mut state = test_state();
-        state.lib.tab = 2;
-        state.lib.mods = (0..30u64)
-            .map(|id| crate::workshop::Mod { id, ..Default::default() })
-            .collect();
-        state.lib.mod_steam_page = 1;
-        state.lib.more = true;
-        // Local-only mode loads everything at once: never fetches Steam.
-        state.lib.local_only = true;
-        assert!(!state.maybe_load_more());
-        state.lib.local_only = false;
-        // Already fetching: no second request.
-        state.lib.loading_more = true;
-        assert!(!state.maybe_load_more());
-        // Steam said there is no more: stop at total_count.
-        state.lib.loading_more = false;
-        state.lib.more = false;
-        assert!(!state.maybe_load_more());
-        assert!(state.lib.jobs.is_empty());
-    }
-
-    /// Frame paint time for the virtualized long list at 10,000 rows.
-    /// Run: cargo test --lib long_list_paint_time_with_10k_rows -- --ignored --nocapture
-    #[test]
-    #[ignore = "10k-row paint timing needs GDI+; run with -- --ignored --nocapture"]
-    fn long_list_paint_time_with_10k_rows() {
-        unsafe {
-            let mut token: usize = 0;
-            let startup = GdiplusStartupInput {
-                GdiplusVersion: 1,
-                DebugEventCallback: 0,
-                SuppressBackgroundThread: 0,
-                SuppressExternalCodecs: 0,
-            };
-            assert_eq!(GdiplusStartup(&mut token, &startup, std::ptr::null_mut()), 0);
-            let hdc = CreateCompatibleDC(std::ptr::null_mut());
-            assert!(!hdc.is_null());
-            let mut state = test_state();
-            state.lib.tab = 2;
-            state.lib.mods = (0..10_000u64)
-                .map(|id| crate::workshop::Mod {
-                    id,
-                    name: format!("Workshop mod number {id} for painting"),
-                    subscribers: id,
-                    ..Default::default()
-                })
-                .collect();
-            state.lib.scroll_px = ROW_H * 5000 + 17;
-            // First frame builds the cached header; then time steady frames.
-            assert!(paint::render_window_into_dib(hdc, BASE_W, BASE_H, 96, &mut state).is_none());
-            let frames = 30;
-            let t0 = std::time::Instant::now();
-            for _ in 0..frames {
-                assert!(paint::render_window_into_dib(hdc, BASE_W, BASE_H, 96, &mut state).is_none());
-            }
-            let per_frame_ms = t0.elapsed().as_secs_f64() * 1000.0 / frames as f64;
-            println!("10k-row long-list paint: {per_frame_ms:.2} ms/frame over {frames} frames");
-            assert!(per_frame_ms < 16.0, "paint must stay under a 60 Hz frame: {per_frame_ms:.2} ms");
-            DeleteDC(hdc);
-            GdiplusShutdown(token);
-        }
     }
 
     #[test]
@@ -1322,6 +649,52 @@ mod tests {
     }
 
     #[test]
+    fn a_cluster_password_is_typed_once_for_every_map_and_never_leaves_the_cluster() {
+        let mut state = test_state();
+        let store = state.password_store.clone().unwrap();
+        let maps = launcher::cluster();
+        let (island, ragnarok) = (maps[0].clone(), maps[1].clone());
+        state.open_prompt(island.clone());
+        state.password = "typed-test".into();
+        state.launched(Some(&island), play::JOINING.into());
+        assert_eq!(state.saved_password(&ragnarok).as_deref(), Some("typed-test"));
+        let mut stranger = island.clone();
+        stranger.address = "203.0.113.9:7777".into();
+        assert_eq!(state.saved_password(&stranger), None, "never offered to someone else's server");
+        // A newer one typed on any map replaces the old one on all of them.
+        state.open_prompt(ragnarok.clone());
+        state.password = "newer-test".into();
+        state.launched(Some(&ragnarok), play::JOINING.into());
+        assert_eq!(state.saved_password(&island).as_deref(), Some("newer-test"));
+        state.open_prompt(island.clone());
+        state.forget_password();
+        assert_eq!(state.saved_password(&ragnarok), None);
+        let _ = std::fs::remove_dir_all(store.parent().unwrap());
+    }
+
+    #[test]
+    fn the_friends_list_answer_decides_whether_a_password_is_asked_for() {
+        use ark_contracts::friends::FriendCheckStatus as Friend;
+        let mut state = test_state();
+        let store = state.password_store.clone().unwrap();
+        let server = launcher::cluster()[0].clone();
+        // Listed: straight to the join, no password box, even with one saved.
+        assert!(passwords::set(&store, &server.key(), "saved-test"));
+        state.friend_checked(server.clone(), Friend::Allowed);
+        assert!(state.prompt.is_none() && state.password.is_empty());
+        assert!(state.tiny_walk.is_some() || state.error_message.is_some(), "a join was attempted");
+        state.cancel_tiny_walkthrough();
+        // Removed: said plainly, nothing retried with the saved password.
+        state.friend_checked(server.clone(), Friend::Removed);
+        assert!(state.prompt.is_none() && state.tiny_walk.is_none() && state.password.is_empty());
+        assert_eq!(state.error_message.as_deref(), Some(play::REMOVED_FROM_FRIENDS));
+        // Not listed yet: the saved password, or the box.
+        state.friend_checked(server.clone(), Friend::PasswordRequired);
+        assert_eq!(state.password, "saved-test");
+        let _ = std::fs::remove_dir_all(store.parent().unwrap());
+    }
+
+    #[test]
     fn path_a_keep_both_skips_the_uninstall() {
         let mut state = test_state();
         state.screenshot_tiny_step("a2");
@@ -1364,7 +737,7 @@ mod tests {
         assert_eq!(status.snapshot.substate, StageSubstate::TinyUnlockSteam);
         let setup_join_id = status.snapshot.join_id.clone();
         assert!(!setup_join_id.is_empty());
-        let (footer, is_warn) = paint::status_footer_line(
+        let (footer, is_warn) = status_footer_line(
             state.busy_message.as_deref(),
             state.error_message.as_deref(),
             state.game_status.as_ref(),
@@ -1505,35 +878,11 @@ mod tests {
     }
 
     #[test]
-    fn responsive_layout_math_at_arbitrary_sizes() {
-        // Default size reproduces the original fixed layout exactly.
-        assert_eq!(list_bottom(BASE_H), LIST_BOTTOM);
-        assert_eq!(list_view_height(BASE_H), VIEW_H);
-        assert_eq!(scrollbar_x(BASE_W), SCROLLBAR_X);
-        // Taller/wider window: list and scrollbar grow with it.
-        assert_eq!(list_bottom(900), 814);
-        assert_eq!(list_view_height(900), 580);
-        assert_eq!(scrollbar_x(800), 786);
-        // Tiny window clamps to a usable minimum, never negative.
-        assert!(list_view_height(200) >= ROW_H);
-        assert!(scrollbar_x(120) > 0);
-        // max_scroll uses the supplied viewport height.
-        let lib = Library::default();
-        assert_eq!(lib.max_scroll(10, 310), 620 - 310);
-        assert_eq!(lib.max_scroll(10, 580), 40);
-        assert_eq!(lib.max_scroll(2, 580), 0);
-    }
-
-    #[test]
     fn job_kind_cleanup_clears_owned_flags() {
         let mut state = test_state();
         state.lib.checking = true;
         state.cleanup_panicked(library::JobKind::UpdateCheck);
         assert!(!state.lib.checking);
-        state.lib.loading = true;
-        state.lib.loading_more = true;
-        state.cleanup_panicked(library::JobKind::ModSearch);
-        assert!(!state.lib.loading && !state.lib.loading_more);
         state.busy_message = Some("Installing…".into());
         state.cleanup_panicked(library::JobKind::ModuleToggle);
         assert!(state.busy_message.is_none());
@@ -1549,8 +898,7 @@ mod tests {
     #[test]
     fn panicking_job_becomes_job_panicked_event() {
         let mut state = test_state();
-        state.lib.hwnd = 0;
-        state.push_job(library::JobKind::ModSearch, || panic!("boom"));
+        state.push_job(library::JobKind::ModInstall, || panic!("boom"));
         // Poll until the worker lands (bounded spin; test-only).
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut saw_error = false;
@@ -1564,7 +912,6 @@ mod tests {
         }
         assert!(saw_error, "panic must surface as an error, never wedge");
         assert!(state.lib.jobs.is_empty());
-        assert!(!state.lib.loading);
     }
 
     fn fake_candidate(tag: &str) -> crate::releases::ReleaseCandidate {
@@ -1578,21 +925,17 @@ mod tests {
     }
 
     #[test]
-    fn banner_visibility_dismiss_reopen_blocked_confirm_wins() {
+    fn an_update_put_aside_stays_aside_until_a_newer_one() {
         let mut state = test_state();
-        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::None);
-        state.available_update = Some(fake_candidate("v0.1.19"));
-        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::Update);
-        state.dismissed_update_tag = Some("v0.1.19".into());
-        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::None, "dismissed same tag hides");
-        state.available_update = Some(fake_candidate("v0.1.20"));
-        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::Update, "newer tag reopens");
-        state.blocked_update_tag = Some("v0.1.20".into());
-        assert!(state.update_blocked("v0.1.20"));
-        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::None, "blocked tag hides");
-        state.pending_confirm = Some(ConfirmAction::UninstallTiny);
-        assert_eq!(paint::banner::banner_kind(&state), paint::banner::BannerKind::Confirm, "confirm wins");
-        assert_eq!(paint::banner::banner_reserve(&state), paint::banner::CARD_H + paint::banner::CARD_GAP);
+        assert!(host::update_offer(&state).is_none());
+        state.available_update = Some(fake_candidate("v0.1.21"));
+        assert!(host::update_offer(&state).is_some());
+        state.dismissed_update_tag = Some("v0.1.21".into());
+        assert!(host::update_offer(&state).is_none(), "dismissed same tag hides");
+        state.available_update = Some(fake_candidate("v0.1.22"));
+        assert!(host::update_offer(&state).is_some(), "newer tag reopens");
+        state.blocked_update_tag = Some("v0.1.22".into());
+        assert!(host::update_offer(&state).is_none(), "blocked tag hides");
     }
 
     #[test]
@@ -1606,13 +949,19 @@ mod tests {
         assert_eq!(classify_sync(true, Some(1018), None, false), SyncState::Synced);
     }
 
+    /// The join watch runs threads; they must be stopped while the window
+    /// closes, not by thread-local destructors after Windows killed them
+    /// (app-crash.json, 2026-12-21 08:41Z).
     #[test]
-    fn close_is_never_swallowed_while_busy() {
-        // Decision extracted from the WM_CLOSE arm: always honoured.
-        assert!(should_honor_close(true, true));
-        assert!(should_honor_close(true, false));
-        assert!(should_honor_close(false, true));
-        assert!(should_honor_close(false, false));
+    fn shutting_down_stops_a_join_watch() {
+        let mut state = test_state();
+        let win64 = state.game.win64_dir(state.stream_dir_override.as_ref().unwrap());
+        std::fs::create_dir_all(&win64).unwrap();
+        state.lib.wake_active = true;
+        state.ensure_join_observer(win64, "tiny", Some("The Island".into()), None);
+        assert!(state.join_observer.as_ref().is_some_and(|o| o.watching() > 0), "join watch must run threads");
+        state.shutdown();
+        assert!(state.join_observer.is_none() && state.closing);
+        let _ = std::fs::remove_dir_all(state.stream_dir_override.as_ref().unwrap().parent().unwrap());
     }
-
 }

@@ -57,11 +57,10 @@ pub fn check_cluster_friend_status(
     {
         use std::time::Duration;
         let url = format!("{origin}/api/friends/check");
-        let cfg = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_millis(1500)))
+        let agent: ureq::Agent = crate::https::config(Duration::from_millis(1500))
             .http_status_as_error(false)
-            .build();
-        let agent: ureq::Agent = cfg.into();
+            .build()
+            .into();
         let Ok(mut resp) = agent
             .post(&url)
             .header("Content-Type", "application/json")

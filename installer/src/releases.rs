@@ -360,17 +360,7 @@ pub fn version_matches_tag(output: &str, tag: &str) -> bool {
 
 #[cfg(windows)]
 fn update_agent(timeout_secs: u64) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .https_only(true)
-        .timeout_global(Some(std::time::Duration::from_secs(timeout_secs)))
-        .build()
-        .into()
+    crate::https::agent(std::time::Duration::from_secs(timeout_secs))
 }
 
 #[cfg(windows)]

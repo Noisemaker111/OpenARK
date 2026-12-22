@@ -109,6 +109,42 @@ fn records(items: &[(String, VdfValue)], out: &mut Vec<(u64, Server)>, require_l
     }
 }
 
+/// Steam's server browser history and favourites for the last signed-in account.
+fn browser_history(steam: &Path) -> Option<VdfDoc> {
+    let newest = fs::read_dir(steam.join("userdata"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|d| d.path().join("7/remote/serverbrowser_hist.vdf"))
+        .filter(|p| p.is_file())
+        .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok())?;
+    fs::read_to_string(newest).ok().and_then(|s| VdfDoc::parse(&s).ok())
+}
+
+/// Entries of one section (`history` or `favorites`).
+fn section(doc: VdfDoc, name: &str, out: &mut Vec<(u64, Server)>, require_last_played: bool) {
+    for (_, v) in doc.entries {
+        if let VdfValue::Map(sections) = v {
+            for (k, v) in sections {
+                if let VdfValue::Map(items) = v {
+                    if k.eq_ignore_ascii_case(name) {
+                        records(&items, out, require_last_played);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Keys of the ARK servers the player starred in Steam.
+pub fn steam_favorites(steam: Option<&Path>) -> Vec<String> {
+    let mut entries = Vec::new();
+    if let Some(doc) = steam.and_then(browser_history) {
+        section(doc, "favorites", &mut entries, false);
+    }
+    entries.into_iter().map(|(_, s)| s.key()).collect()
+}
+
 pub fn recent(game: Option<&Path>, steam: Option<&Path>) -> Vec<Server> {
     let mut result = Vec::new();
     // ARK stores names only. Only resolve exact matches against our known endpoints.
@@ -129,30 +165,11 @@ pub fn recent(game: Option<&Path>, steam: Option<&Path>) -> Vec<Server> {
     }
     let mut entries = Vec::new();
     if let Some(root) = steam {
-        let newest = fs::read_dir(root.join("userdata"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|d| d.path().join("7/remote/serverbrowser_hist.vdf"))
-            .filter(|p| p.is_file())
-            .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok());
-        if let Some(doc) = newest
-            .and_then(|p| fs::read_to_string(p).ok())
-            .and_then(|s| VdfDoc::parse(&s).ok())
-        {
-            for (_, v) in doc.entries {
-                if let VdfValue::Map(sections) = v {
-                    for (k, v) in sections {
-                        if let VdfValue::Map(items) = v {
-                            if k.eq_ignore_ascii_case("history") {
-                                records(&items, &mut entries, true);
-                            } else if k.eq_ignore_ascii_case("favorites") {
-                                records(&items, &mut entries, false);
-                            }
-                        }
-                    }
-                }
-            }
+        if let Some(doc) = browser_history(root) {
+            section(doc, "history", &mut entries, true);
+        }
+        if let Some(doc) = browser_history(root) {
+            section(doc, "favorites", &mut entries, false);
         }
     }
     entries.sort_by_key(|(time, _)| std::cmp::Reverse(*time));

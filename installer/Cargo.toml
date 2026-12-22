@@ -1,6 +1,8 @@
 # ark-patcher — Standalone single-binary Windows companion patcher for ASE (client-perf + live-stream).
 
 [workspace]
+# Its own workspace, so the screens are built and tested on Linux too.
+exclude = ["crates/openark-ui"]
 
 # OpenARK.exe is Windows-only (it does not build on Linux): its tests run in tools/check.ts on the PC.
 [workspace.metadata.openark]
@@ -35,16 +37,21 @@ sha2 = "0.10"
 # Payload-only updates verify the owner signature exactly like ark-loader (payload_release.rs).
 ed25519-dalek = { version = "2", default-features = false }
 miniz_oxide = "0.8"
+# Native Rune UI (CpuFirst::Only software renderer: zero D3D12 init / zero GPU hold while gaming;
+# Inter embedded; `tooling` keeps headless --snap/--tree/--script in the exe).
+rune = { git = "https://github.com/anomalyco/rune", rev = "9899d08d02c92ea5905420889921e5b7fc7499d9", default-features = false, features = ["accessibility", "cpu-boot", "embedded-fonts", "jpeg", "png", "svg", "tooling"] }
+openark-ui = { path = "crates/openark-ui" }
 
 [target.'cfg(windows)'.dependencies]
+# Upstream rune@9899d08d with default-features = false references PROPVARIANT in platform::win32::jump_list.
+windows = { version = "0.62", default-features = false, features = ["Win32_System_Variant"] }
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 self-replace = "1"
+# The game agent's screenshots.
 png = "0.17"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
-    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
-    "Win32_Graphics_GdiPlus",
     "Win32_Security",
     "Win32_Security_Cryptography",
     "Win32_System_Com",
@@ -62,19 +69,19 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Registry",
     "Win32_System_StationsAndDesktops",
     "Win32_System_Threading",
-    "Win32_UI_HiDpi",
-    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
+    "Win32_UI_Input_XboxController",
     "Win32_UI_WindowsAndMessaging",
 ] }
 
 [profile.release]
-opt-level = "z"
-lto = true
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
 strip = true
-panic = "abort"
+# Rune catches panics in image decoding and menus (panic = "abort" breaks that).
+panic = "unwind"
 
 # Same `--profile fast` as ark-render/ (AGENTS.md default): quick optimized iteration, unwinding so tests run.
 [profile.fast]
@@ -85,6 +92,9 @@ codegen-units = 16
 incremental = true
 strip = false
 panic = "unwind"
+
+[profile.fast.package.rune]
+opt-level = 0
 
 [lints.rust]
 warnings = "deny"

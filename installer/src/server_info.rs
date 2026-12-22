@@ -16,6 +16,8 @@ const MAX_SPLIT_PARTS: usize = 16;
 const MAX_RULES_REPLY_LEN: usize = 64 * 1024;
 #[derive(Debug, Clone)]
 pub struct Info {
+    /// The server's own name.
+    pub name: String,
     pub map: String,
     pub players: u8,
     pub max: u8,
@@ -38,12 +40,13 @@ fn take_string<'a>(data: &mut &'a [u8]) -> Option<&'a str> {
 }
 fn parse(packet: &[u8], ping: u128) -> Option<Info> {
     let mut data = packet.strip_prefix(b"\xff\xff\xff\xffI")?.get(1..)?;
-    take_string(&mut data)?;
+    let name: String = take_string(&mut data)?.chars().filter(|c| !c.is_control()).take(120).collect();
     let map = take_string(&mut data)?;
     take_string(&mut data)?;
     take_string(&mut data)?;
     let fixed = data.get(..8)?;
     Some(Info {
+        name,
         map: match map {
             "TheIsland" => "The Island",
             "Aberration_P" => "Aberration",
@@ -118,6 +121,51 @@ pub(crate) fn parse_rules(
 
 pub fn parse_rules_friends_list(packet: &[u8]) -> Option<FriendsAdvertise> {
     parse_rules_all(packet).2
+}
+
+/// What an ASE server says about its world in A2S_RULES.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Facts {
+    pub pve: Option<bool>,
+    /// In-game day.
+    pub day: Option<u32>,
+    pub battleye: Option<bool>,
+    pub official: bool,
+    /// The server runs OpenARK (`ARKPAYLOAD_i`).
+    pub openark: bool,
+}
+
+pub fn parse_facts(packet: &[u8]) -> Facts {
+    let mut facts = Facts::default();
+    let Some(mut data) = packet.strip_prefix(b"\xff\xff\xff\xffE").and_then(|d| d.get(2..)) else {
+        return facts;
+    };
+    let flag = |v: &str| v == "1" || v.eq_ignore_ascii_case("true");
+    while let (Some(key), Some(value)) = (take_string(&mut data), take_string(&mut data)) {
+        match key {
+            "SESSIONISPVE_i" => facts.pve = Some(flag(value)),
+            "DayTime_s" => facts.day = value.parse().ok(),
+            "SERVERUSESBATTLEYE_b" => facts.battleye = Some(flag(value)),
+            "OFFICIALSERVER_i" => facts.official = flag(value),
+            "ARKPAYLOAD_i" => facts.openark = true,
+            _ => {}
+        }
+    }
+    facts
+}
+
+/// One A2S_RULES reply: stream origin, required mods, friends list and world facts.
+pub struct World {
+    pub origin: Option<StreamOriginAdvertisement>,
+    pub mods: Vec<steam_content::modcache::AdvertisedMod>,
+    pub friends_list: Option<FriendsAdvertise>,
+    pub facts: Facts,
+}
+
+pub fn query_world(server: &Server) -> Option<World> {
+    let packet = query_rules(&connect(server)?, RULES_TIMEOUT)?;
+    let (origin, mods, friends_list) = parse_rules_all(&packet);
+    Some(World { origin, mods, friends_list, facts: parse_facts(&packet) })
 }
 
 fn parse_rules_origin(packet: &[u8]) -> Option<StreamOriginAdvertisement> {
@@ -463,6 +511,20 @@ pub fn age(when: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn world_facts_come_from_rules() {
+        let mut packet = b"\xff\xff\xff\xffE\x05\x00".to_vec();
+        for (k, v) in [("SESSIONISPVE_i", "1"), ("DayTime_s", "305"), ("SERVERUSESBATTLEYE_b", "true"), ("ARKPAYLOAD_i", "1020"), ("OFFICIALSERVER_i", "0")] {
+            packet.extend_from_slice(k.as_bytes());
+            packet.push(0);
+            packet.extend_from_slice(v.as_bytes());
+            packet.push(0);
+        }
+        let facts = parse_facts(&packet);
+        assert_eq!(facts, Facts { pve: Some(true), day: Some(305), battleye: Some(true), official: false, openark: true });
+        assert_eq!(parse_facts(b"junk"), Facts::default());
+    }
     use std::thread;
     #[test]
     fn extracts_map_counts_and_password() {

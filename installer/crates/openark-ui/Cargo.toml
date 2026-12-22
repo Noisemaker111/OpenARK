@@ -1,0 +1,47 @@
+[workspace]
+
+[package]
+name = "openark-ui"
+version = "0.1.0"
+edition = "2021"
+description = "Pure-Rust, zero-unsafe Anomaly Rune UI for OpenARK"
+
+[dependencies]
+# Native Rune UI (CpuFirst::Only software renderer: zero D3D12 init / zero GPU hold while gaming;
+# Inter embedded; `tooling` keeps headless --snap/--tree/--script in the exe).
+rune = { git = "https://github.com/anomalyco/rune", rev = "9899d08d02c92ea5905420889921e5b7fc7499d9", default-features = false, features = ["accessibility", "cpu-boot", "embedded-fonts", "jpeg", "png", "svg", "tooling"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Upstream rune@9899d08d with default-features = false references PROPVARIANT in platform::win32::jump_list.
+windows = { version = "0.62", default-features = false, features = ["Win32_System_Variant"] }
+
+[dev-dependencies]
+png = "0.18"
+serde_json = "1"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+panic = "unwind"
+
+# Rune's own workspace keeps rune itself at opt-level 0 + debug 0 during fast iteration to avoid multi-minute builds.
+[profile.fast.package.rune]
+opt-level = 0
+debug = 0
+[profile.fast.package.rune-preview]
+opt-level = 0
+debug = 0
+[profile.fast.package.rune-render]
+opt-level = 1
+debug = 0
+[profile.fast.package.rune-text]
+opt-level = 1
+debug = 0
+
+[lints.rust]
+warnings = "deny"
+unsafe_code = "forbid"

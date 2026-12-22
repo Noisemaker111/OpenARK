@@ -214,17 +214,7 @@ pub fn fetch_sizes(ids: &[u64]) -> BTreeMap<u64, (String, u64)> {
     for (i, id) in ids.iter().enumerate() {
         body.push_str(&format!("&publishedfileids[{i}]={id}"));
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .https_only(true)
-        .timeout_global(Some(std::time::Duration::from_secs(15)))
-        .build()
-        .into();
+    let agent = crate::https::agent(std::time::Duration::from_secs(15));
     let Ok(mut resp) = agent
         .post(PUBLISHED_DETAILS_URL)
         .header("Content-Type", "application/x-www-form-urlencoded")

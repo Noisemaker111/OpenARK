@@ -136,6 +136,11 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             "--screenshot" => screenshot_path = Some(PathBuf::from(value(a)?)),
             "--simulate-steam-running" => g.steam_running_override = Some(true),
             "--simulate-steam-stopped" => g.steam_running_override = Some(false),
+            // Native Rune tooling flags pass straight through to the GUI entrypoint.
+            "--snap" | "--scene" | "--size" | "--scale" | "--script" | "--tree" | "--html" => {
+                let _ = value(a)?;
+            }
+            "--scenes" | "--a11y" | "--headless" => {}
             _ => rest.push(a.to_string()),
         }
         i += 1;

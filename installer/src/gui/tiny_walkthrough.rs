@@ -413,8 +413,8 @@ impl Walkthrough {
         snap
     }
 
-    pub(super) fn installing(&self) -> bool {
-        matches!(self.step, Step::Install { .. })
+    pub(super) fn read_bps(&self) -> u64 {
+        self.read_bps
     }
 
     pub(super) fn steam_opened(&self) -> bool {
@@ -657,6 +657,14 @@ fn install_job(
     let _staging = if from_local {
         None
     } else {
+        if let Err(low) = super::disk::check_free_space(&tiny, super::disk::SMALL_ARK_REQUIRED_BYTES) {
+            return Err(format!(
+                "Not enough space on {} — Small ARK needs {}, only {} free.",
+                low.drive,
+                openark_ui::model::format_bytes(low.needed_bytes),
+                openark_ui::model::format_bytes(low.free_bytes),
+            ));
+        }
         let (guard, root) = download_core(&steam, &tiny, gid, &progress)?;
         cfg.game_dir_override = Some(root);
         Some(guard)
@@ -699,7 +707,7 @@ fn open_steam(url: &str) {
             wide(url).as_ptr(),
             std::ptr::null(),
             std::ptr::null(),
-            SW_SHOW,
+            windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW,
         );
     }
 }
@@ -729,6 +737,11 @@ impl AppState {
             self.error_message = Some("Steam isn't installed. Install Steam and sign in first.".into());
             return;
         };
+        if let Err(low) = super::disk::check_free_space(&tiny, super::disk::SMALL_ARK_REQUIRED_BYTES) {
+            self.low_disk_space = Some(low);
+            return;
+        }
+        self.low_disk_space = None;
         let mut walk = Walkthrough::new(SteamRoot::at(steam), tiny, join);
         let snap = walk.observe();
         walk.gid = snap.manifest_gid;
@@ -926,7 +939,7 @@ impl AppState {
     /// Step 3 finished (job result).
     pub(super) fn tiny_install_finished(&mut self, result: Result<String, String>) {
         self.busy_message = None;
-        self.refresh_status_job(false);
+        self.refresh_status_job();
         if self.tiny_walk.is_none() {
             // Cancelled while the job was running.
             if result.is_ok() {

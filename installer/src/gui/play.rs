@@ -17,6 +17,8 @@ pub(super) struct PendingJoinHandoff {
 
 /// `launch` note for a join that actually started ARK (or queued over the running game's pipe).
 pub(super) const JOINING: &str = "Joining…";
+/// What a player reads when the server's owner took them off the friends list.
+pub(super) const REMOVED_FROM_FRIENDS: &str = "The server owner took you off their friends list. Ask them to add you again.";
 /// `launch` note for a menu launch that actually started ARK.
 pub(super) const LAUNCHING: &str = "Launching ARK…";
 
@@ -73,16 +75,6 @@ where
     })
 }
 
-pub(super) fn artwork_path(steam: &Path) -> Option<PathBuf> {
-    let root = steam.join("appcache/librarycache");
-    [
-        root.join("346110/library_hero.jpg"),
-        root.join("346110_library_hero.jpg"),
-    ]
-    .into_iter()
-    .find(|p| p.is_file())
-}
-
 fn pref_path() -> Option<PathBuf> {
     Some(crate::app_data_dir()?.join("launcher.json"))
 }
@@ -117,16 +109,6 @@ impl AppState {
                 self.error_message = Some("Settings apply only to this session.".into())
             }
         }
-    }
-
-    pub(super) fn choices(&self) -> Vec<Server> {
-        let mut rows = self.recent.clone();
-        for server in launcher::cluster() {
-            if !rows.iter().any(|s| s.key() == server.key()) {
-                rows.push(server)
-            }
-        }
-        rows
     }
 
     /// Resolve Tiny's recorded stream origin URL synchronously (local receipt read only —
@@ -193,33 +175,100 @@ impl AppState {
         self.dispatch_launch(server, false, None, false);
     }
 
+    /// For OpenARK's own maps: ask the friends list before asking for a password.
+    /// False when there is nothing to ask (no list on the server, or no Steam
+    /// account on this PC), and the join carries on with the password.
+    pub(super) fn check_friends(&mut self, server: &Server) -> bool {
+        if !server.is_cluster() {
+            return false;
+        }
+        let advertised = self.lib.info.get(&server.key()).map(|i| i.friends_list.clone());
+        if advertised == Some(None) {
+            return false;
+        }
+        let Some(steam_id) = self.status.steam_root.as_deref().and_then(crate::steam::active_steam_id64) else {
+            return false;
+        };
+        if self.busy_message.is_some() {
+            return true;
+        }
+        self.busy_message = Some("Checking the friends list…".into());
+        self.error_message = None;
+        let server = server.clone();
+        self.push_job(super::library::JobKind::FriendCheck, move || {
+            let list = advertised.flatten().or_else(|| crate::server_info::query_friends_list(&server));
+            let status = list.map_or(ark_contracts::friends::FriendCheckStatus::Unavailable, |list| {
+                crate::friends_check::check_cluster_friend_status(
+                    crate::friends_check::DEFAULT_FRIENDS_PANEL_ORIGIN,
+                    &list.salt,
+                    steam_id,
+                )
+            });
+            Event::FriendChecked(server, status)
+        });
+        true
+    }
+
+    pub(super) fn friend_checked(&mut self, server: Server, status: ark_contracts::friends::FriendCheckStatus) {
+        use ark_contracts::friends::FriendCheckStatus as Friend;
+        match status {
+            // On the list, or no password at all: straight in.
+            Friend::Allowed | Friend::Open => {
+                self.close_prompt();
+                self.start(Some(server));
+            }
+            Friend::Removed => {
+                self.close_prompt();
+                self.error_message = Some(REMOVED_FROM_FRIENDS.into());
+            }
+            Friend::PasswordRequired | Friend::Unavailable => self.join_with_password(server),
+        }
+    }
+
+    /// Every key a password for `server` may be saved under: its own, the
+    /// addresses the server list merged into it, and for OpenARK's own maps the
+    /// other maps of the cluster, which share one password.
+    fn password_keys(&self, server: &Server) -> Vec<String> {
+        let key = server.key();
+        let mut keys = vec![key.clone()];
+        keys.extend(self.aliases.get(&key).into_iter().flatten().cloned());
+        if server.is_cluster() {
+            keys.extend(launcher::cluster().iter().map(Server::key).filter(|k| *k != key));
+        }
+        keys
+    }
+
     /// The saved password for `server`, if remembering is available and one is saved.
     pub(super) fn saved_password(&self, server: &Server) -> Option<String> {
-        super::passwords::get(self.password_store.as_deref()?, &server.key())
+        let store = self.password_store.as_deref()?;
+        self.password_keys(server).iter().find_map(|k| super::passwords::get(store, k))
     }
 
     /// Prompt "Forget": drop the saved password for the prompted server and clear the field.
     pub(super) fn forget_password(&mut self) {
         if let (Some(path), Some(server)) = (self.password_store.as_deref(), self.prompt.as_ref()) {
-            if !super::passwords::forget(path, &server.key()) {
+            let forgot = self.password_keys(server).iter().fold(true, |ok, k| super::passwords::forget(path, k) && ok);
+            if !forgot {
                 self.error_message = Some("Could not forget the saved password.".into());
                 return;
             }
         }
         self.password_saved = false;
         super::passwords::wipe(&mut self.password);
-        self.password_selected = false;
-        self.password_focused = true;
     }
 
     /// Saves/forgets the prompted password when a join starts, closes the prompt, and sets `notice`.
     fn record_launched(&mut self, server: Option<&Server>, note: String) -> bool {
         if let (Some(path), Some(server)) = (self.password_store.as_deref(), server) {
             if note == JOINING && self.prompt.as_ref() == Some(server) {
+                // One copy per password: stale ones under the server's other keys go.
+                let keys = self.password_keys(server);
+                let others = keys.iter().skip(1);
                 let ok = if self.password_remember && !self.password.is_empty() {
-                    super::passwords::set(path, &server.key(), &self.password)
+                    super::passwords::set(path, &keys[0], &self.password)
+                        && others.fold(true, |ok, k| super::passwords::forget(path, k) && ok)
                 } else {
-                    super::passwords::forget(path, &server.key())
+                    keys.iter().fold(true, |ok, k| super::passwords::forget(path, k) && ok)
                 };
                 if !ok {
                     self.error_message = Some("Joined, but could not remember the password.".into());
@@ -299,20 +348,12 @@ impl AppState {
                 app_state_file,
             };
             let mut obs = crate::join_observer::JoinObserver::new(cfg, pid, Some(install_label), target);
-            // Wake-up thread: a join state or diag change posts WM_JOB_DONE so the new status
-            // paints at once; the 250 ms timer stays as the backstop.
-            let hwnd = self.lib.hwnd;
-            if hwnd != 0 {
-                obs.start_watching(move || {
-                    unsafe {
-                        windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
-                            hwnd as HWND,
-                            super::WM_JOB_DONE,
-                            0,
-                            0,
-                        );
-                    }
-                });
+            // Wake-up thread: a join state or diag change wakes Rune immediately so the new status
+            // renders at once.
+            if let Some(waker) = self.lib.waker.clone() {
+                obs.start_watching(move || waker());
+            } else if self.lib.wake_active {
+                obs.start_watching(|| {});
             }
             self.join_observer = Some(obs);
         } else if let Some(pid) = pid {
