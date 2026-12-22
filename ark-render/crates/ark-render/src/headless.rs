@@ -135,6 +135,10 @@ pub fn install() {
             "?InitRHI@FPositionVertexBuffer@@UEAAXXZ",
             "?InitRHI@FColorVertexBuffer@@UEAAXXZ",
             "?InitRHI@FRawStaticIndexBuffer@@UEAAXXZ",
+            // The monitor list (`FDisplayMetrics`), which a safe-zone widget asks for several times a frame. Wine walks
+            // its registry each time: 90% of the game thread, 300 ms a frame (2026-12-21). The widget only reads the
+            // padding, which this function never sets. The real client on Windows showed no samples in it.
+            "?GetMonitorInfoW@@YAXAEAV?$TArray@UFMonitorInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z",
         ] {
             match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
                 Some(f) if unsafe { crate::ue::patch_bytes(f, &[0xc3]) } => {}
