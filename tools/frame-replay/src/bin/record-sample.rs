@@ -108,7 +108,7 @@ fn present_loop(seconds: u64, card: bool, ark: bool) -> Result<()> {
             ctx.ClearRenderTargetView(v.as_ref().unwrap(), &[(n % 100) as f32 / 100.0, 0.5, 0.2, 1.0]);
             chain.Present(0, DXGI_PRESENT(0)).ok()?;
             n += 1;
-            std::thread::sleep(std::time::Duration::from_millis(33));
+            std::thread::sleep(std::time::Duration::from_millis(33)); // watch-run: ok (the pace of the test pictures)
         }
         println!("presented {n} frames");
     }
@@ -120,7 +120,7 @@ fn main() -> Result<()> {
     if args[1] == "--loop" {
         let has = |what: &str| args[3..].iter().any(|a| a == what);
         // Leaves time to load the recorder before the graphics device exists, as a game does.
-        std::thread::sleep(std::time::Duration::from_secs(3));
+        std::thread::sleep(std::time::Duration::from_secs(3)); // watch-run: ok (stands in for a game's own start-up)
         return present_loop(args[2].parse().expect("seconds"), has("card"), has("ark"));
     }
     unsafe {

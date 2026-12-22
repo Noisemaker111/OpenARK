@@ -395,26 +395,29 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
   };
   // Each thread held back by 6 ms in turn, enough to make it the one the frame waits for: the frame time less those 6 ms is
   // the shortest frame that thread allows, waits it can't avoid included. The longest is the limit, the rest is what a fix can win.
+  // For the card the other way round: with a quarter of the pixels to draw, what is left of the frame is what the processor needs.
   const limits = async (scene: string) => {
-    const HELD = ["none", "main", "draw", "submit"] as const, MORE = 6;
+    const HELD = ["none", "main", "draw", "submit", "easy-card"] as const, MORE = 6;
     const file = join(lease.paths.win64, "ark_opt_override.env");
     cmd("cheat slomo 0.0001");
     const runs: Record<string, Timing[]> = Object.fromEntries(HELD.map((h) => [h, []]));
     try {
       for (let i = 0; i < 3; i++)
         for (const held of HELD) {
-          writeFileSync(file, held === "none" ? "" : `ARK_SPIN=${held}:${MORE}\n`);
+          writeFileSync(file, held === "none" || held === "easy-card" ? "" : `ARK_SPIN=${held}:${MORE}\n`);
+          cmd(`r.ScreenPercentage ${held === "easy-card" ? 50 : 100}`);
           await wait(1);
           runs[held]!.push(await time(`${scene}-${held}`));
         }
     } finally {
       rmSync(file, { force: true });
+      cmd("r.ScreenPercentage 100");
       cmd("cheat slomo 1");
     }
     const mid = (h: string, of: (t: Timing) => number) => Number(runs[h]!.map(of).sort((x, y) => x - y)[1]!.toFixed(2));
     const ms = (t: Timing) => 1000 / t.fps;
-    const least = Object.fromEntries(HELD.slice(1).map((h) => [h, Number((mid(h, ms) - MORE).toFixed(2))]));
-    const row = { frame: mid("none", ms), least, card: mid("none", (t) => t.gpu) };
+    const least = Object.fromEntries(HELD.slice(1, 4).map((h) => [h, Number((mid(h, ms) - MORE).toFixed(2))]));
+    const row = { frame: mid("none", ms), least, easyCard: mid("easy-card", ms), card: mid("none", (t) => t.gpu), cardThen: mid("easy-card", (t) => t.gpu) };
     say(`limit ${scene}: ${JSON.stringify(row)}`);
     return { ...row, runs };
   };
@@ -529,7 +532,7 @@ function openarkCmd(lease: RigLease, args: string[]) {
 function machineIsFree(): void {
   const jon = jonPids();
   if (jon.length) throw new StoodDown(`the player's own ARK is open (pid ${jon.join(", ")}): not starting a second one`);
-  const busy = Math.min(...Array.from({ length: 5 }, () => (Bun.sleepSync(600), Number(sh(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"])))));
+  const busy = Math.min(...Array.from({ length: 5 }, () => (Bun.sleepSync(600), Number(sh(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"]))))); // watch-run: ok (five readings of how busy the card is)
   if (busy > 35) throw new StoodDown(`something else keeps the graphics card ${busy}% busy (another game?): not starting`);
 }
 

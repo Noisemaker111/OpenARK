@@ -192,7 +192,7 @@ fn stacks(target: Target, pid: u32, secs: f64, out: &str, counter: Option<u64>) 
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL)? };
         while !pace.ready() {
             pace.see(frame(at)?, ms(clock), false)?;
-            std::thread::sleep(Duration::from_millis(1));
+            std::thread::sleep(Duration::from_millis(1)); // watch-run: ok (another program's memory; it announces nothing)
         }
         for t in &mut ts {
             let _ = unsafe { QueryThreadCycleTime(t.h, &mut t.cycles) };

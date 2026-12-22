@@ -92,7 +92,7 @@ Players run ARK's own D3D11 renderer with our patches in it. No replacement rend
 
 | What | Where | State |
 |---|---|---|
-| Replacement Vulkan renderer: own materials, landscape, skinned creatures | tags `archive/ark-render/rust-renderer` (ARK side, `docs/ASE_REAL_SHADER_BRIDGE.md`) and `archive/asa-render/main` (renderer) | 4.1-4.3 ms on an RTX 3070, but it guessed materials by name and never matched ARK's picture (similarity 0.43 of 1 in its last recorded score, on ARK Ascended). **Dead end for "same picture"**; the shader translator lives on in `ark-render/crates/dxbc` |
+| Replacement Vulkan renderer: own materials, landscape, skinned creatures | tags `archive/ark-render/rust-renderer` (ARK side, its note `ASE_REAL_SHADER_BRIDGE.md`) and `archive/asa-render/main` (renderer) | 4.1-4.3 ms on an RTX 3070, but it guessed materials by name and never matched ARK's picture (similarity 0.43 of 1 in its last recorded score, on ARK Ascended). **Dead end for "same picture"**; the shader translator lives on in `ark-render/crates/dxbc` |
 | Real-shader bridge: ARK's own shaders on our Vulkan runner | same tags | Designed, frame hand-off tested, never drew ARK's scene. Restarting it means finishing a renderer |
 | `t3/client-resources-first-principles` | unmerged branch, see `docs/unlanded-work.md` | Scene measuring is replaced by `openark perf-loop`. Worth porting: the second allocator and the smaller streaming index. The shared-shader and terrain-lookup pieces are offline prototypes with no in-game gain shown |
 

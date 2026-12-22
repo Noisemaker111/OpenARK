@@ -29,7 +29,7 @@ fn main() -> Result<(), Error> {
             quiet::check(&std::fs::read(dll)?)?;
             no_ports::lock()?;
             unsafe { LoadLibraryW(&HSTRING::from(dll))? };
-            std::thread::sleep(std::time::Duration::from_secs(2));
+            std::thread::sleep(std::time::Duration::from_secs(2)); // watch-run: ok (time for the library to try its port)
             println!("loaded; attempts to open a port: {}; ports open: {:?}", no_ports::tries(), listeners());
         }
         _ => return Err("usage: quiet-recorder make <renderdoc.dll> <copy> | probe <dll>".into()),
