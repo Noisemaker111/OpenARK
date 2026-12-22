@@ -14,6 +14,7 @@ pub const HELP: &str = "changes for --try (join several with +):
   skip:<a>[-<b>]   leave out passes a to b of the --passes table: what they cost with everything overlapping
   only:<a>[-<b>]   leave out every other pass
   unseen:<a>[-<b>] leave out the draws of passes a to b with no pixel left at the end (on its own, not joined)
+  reorder[:<n>]    the same triangles in an order that reuses the last n corners (32)
   no-shader:<hash> leave out the draws and dispatches that use this pixel or compute shader";
 
 /// Moves work recorded on deferred contexts to where it is executed, so every call is on the immediate context in the
@@ -172,6 +173,7 @@ pub fn apply(scene: &Scene, calls: &[Call], spec: &str) -> Result<Vec<Call>, Err
                 };
                 calls.iter().map(|c| Call { op: shrink(&c.op), ..c.clone() }).collect()
             }
+            "reorder" => crate::reorder::apply(scene, calls, if arg.is_empty() { 32 } else { arg.parse()? })?,
             "no-copies" => without_work(calls, |_, c| matches!(c.op, Op::Copy(..) | Op::CopyRegion(..) | Op::Resolve(..))),
             "skip" | "only" => {
                 let (r, ps) = (range(arg)?, passes(&calls));
