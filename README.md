@@ -101,6 +101,7 @@ Players run ARK's own D3D11 renderer with our patches in it. No replacement rend
 | `vis_oracle` skipping unseen creatures' animation, position and updates | +26.5% FPS, but distant dinos looked frozen until you got close |
 | Skipping or slowing game work: stasis timer parking, `FindFloor` cache, point-of-interest, tribe-structure and HUD overlap gates | Changes what the game does; ruled out with the row above. The code still sits behind `-arkriskyfixes` and should go |
 | Menu (Slate) shortcuts, `-arkslatefix` | Clicks and Esc became sluggish in real menus |
+| Running ARK one step above normal priority | Dec 22 2026, game and eight busy programs on eight processor threads: 68.6 and 69.5 FPS at a base, 57.9 and 58.2 in the jungle. Crowding does cost FPS (115 and 86 without it), but by sharing cores and memory, not by waiting in line |
 | Smaller plant clumps (`foliage.MinInstancesPerOcclusionQuery`, `foliage.OcclusionMaxDepth`) | Dec 22 2026: hidden plants drawn stayed the same (720 and 716 of about 870 in the jungle) |
 
 ## Architecture

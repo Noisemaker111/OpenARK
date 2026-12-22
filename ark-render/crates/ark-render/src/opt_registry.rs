@@ -141,7 +141,6 @@ pub mod ids {
     pub const CPUFIX_GC_WALK: &str = "cpufix.gc_walk";
     pub const CPUFIX_SEARCH_LISTS: &str = "cpufix.search_lists";
     pub const CPUFIX_HUD_VIEW: &str = "cpufix.hud_view";
-    pub const CPUFIX_GAME_FIRST: &str = "cpufix.game_first";
     pub const CULLFIX_HIDDEN_DRAWS: &str = "cullfix.hidden_draws";
     pub const VISFIX_NEAR_BOX: &str = "visfix.near_box";
     pub const SHADERFIX_TERRAIN_SHADOW: &str = "shaderfix.terrain_shadow";
@@ -149,7 +148,7 @@ pub mod ids {
 
 /// Process-wide hierarchical registry of every ASE client optimization. Index order is the
 /// `ARK_OPT_BISECT_MASK` bit order, so append new entries at the end (max 64).
-pub static OPT_REGISTRY: [OptDescriptor; 26] = [
+pub static OPT_REGISTRY: [OptDescriptor; 25] = [
     OptDescriptor::new(ids::HOOKS_ROOT, OptTier::Tier0, ReloadScope::HotToggle, &["hooks"], &[], true),
     OptDescriptor::new(ids::VISFIX, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::VIS_ORACLE, OptTier::Tier0, ReloadScope::HotToggle, &["visibility", "streaming"], &[ids::HOOKS_ROOT, ids::VISFIX], true),
@@ -182,8 +181,6 @@ pub static OPT_REGISTRY: [OptDescriptor; 26] = [
     // Off until its check has run in the real client (`ARK_SEARCH_CHECK=1`: the same hits, and both times).
     OptDescriptor::new(ids::CPUFIX_SEARCH_LISTS, OptTier::Tier0, ReloadScope::HotToggle, &["computations", "physics"], &[ids::CPUFIX], false),
     OptDescriptor::new(ids::CPUFIX_HUD_VIEW, OptTier::Tier0, ReloadScope::HotToggle, &["computations", "ui"], &[ids::CPUFIX], true),
-    // Off until timed with the processor full (`perf-loop record --ab cpufix.game_first --crowd`).
-    OptDescriptor::new(ids::CPUFIX_GAME_FIRST, OptTier::Tier0, ReloadScope::HotToggle, &["scheduling"], &[ids::CPUFIX], false),
     // Off until its check has run in the real client (`ARK_CULL_CHECK=1`: no pixel of a dropped draw showed, and both times).
     OptDescriptor::new(ids::CULLFIX_HIDDEN_DRAWS, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::HOOKS_ROOT], false),
 ];
@@ -386,8 +383,8 @@ pub fn init(override_path: Option<&Path>, streaming: bool) -> usize {
 /// changes on the next payload swap or launch. Add an id here only when its module both checks
 /// [`is_enabled`] at run time and can install late (chat hooks on its first HUD frame; keep_world
 /// rides the LoadMap hook every build installs).
-pub const LIVE_APPLY: [&str; 10] =
-    [ids::CHAT, ids::VIS_ORACLE, ids::WHEEL, ids::KEEP_WORLD, ids::VISFIX_NEAR_BOX, ids::SHADERFIX_TERRAIN_SHADOW, ids::CPUFIX_SEARCH_LISTS, ids::CPUFIX_HUD_VIEW, ids::CPUFIX_GAME_FIRST, ids::CULLFIX_HIDDEN_DRAWS];
+pub const LIVE_APPLY: [&str; 9] =
+    [ids::CHAT, ids::VIS_ORACLE, ids::WHEEL, ids::KEEP_WORLD, ids::VISFIX_NEAR_BOX, ids::SHADERFIX_TERRAIN_SHADOW, ids::CPUFIX_SEARCH_LISTS, ids::CPUFIX_HUD_VIEW, ids::CULLFIX_HIDDEN_DRAWS];
 
 /// What one sidecar re-read changed.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -571,8 +568,8 @@ mod tests {
     }
 
     /// Opts that ship off until proven in the real game; everything else defaults on.
-    const OFF_BY_DEFAULT: [&str; 11] =
-        [ids::BOOT_MALLOCFIX, ids::BOOT_TICKFIX, ids::BOOT_CHUNKMERGE, ids::CHAT, ids::KEEP_WORLD, ids::CPUFIX_STREAM_FETCH_AHEAD, ids::CPUFIX_GC_WALK, ids::VISFIX_NEAR_BOX, ids::CPUFIX_SEARCH_LISTS, ids::CPUFIX_GAME_FIRST, ids::CULLFIX_HIDDEN_DRAWS];
+    const OFF_BY_DEFAULT: [&str; 10] =
+        [ids::BOOT_MALLOCFIX, ids::BOOT_TICKFIX, ids::BOOT_CHUNKMERGE, ids::CHAT, ids::KEEP_WORLD, ids::CPUFIX_STREAM_FETCH_AHEAD, ids::CPUFIX_GC_WALK, ids::VISFIX_NEAR_BOX, ids::CPUFIX_SEARCH_LISTS, ids::CULLFIX_HIDDEN_DRAWS];
 
     #[test]
     fn defaults_keep_everything_on_and_all_opts_zero_is_stock() {

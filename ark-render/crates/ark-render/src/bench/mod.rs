@@ -822,7 +822,6 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
         if e.exe == Exe::Client {
             crate::browserfix::on_game_tick();
             crate::cpufix::search_lists::on_game_tick();
-            crate::cpufix::game_first::on_game_tick();
             let pc = controller(e);
             crate::livemods::tick(pc);
             crate::map::tick_local(pc);

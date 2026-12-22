@@ -4,7 +4,6 @@ mod fname;
 mod fog;
 mod gc;
 mod gc_walk;
-pub(crate) mod game_first;
 mod hud_view;
 pub(crate) mod search_lists;
 mod slate_patches;
