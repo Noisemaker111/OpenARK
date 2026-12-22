@@ -14,10 +14,12 @@ use super::{
     to_wire_summary,
 };
 use crate::players::{self, Player};
+use ark_contracts::dino_motion::{CastAction, CastShowEvent, DEPLOY_APPEAR_MS, RECLAIM_VANISH_MS};
 use ark_contracts::spell_book::{
-    BOOK_ITEM_CLASSES, DinoBehavior, DinoSnapshot, FLAG_FAVORITE, FLAG_IN_BOOK, ItemSlotKind, SETTINGS_FILE,
-    SpellBookSettings, StoredItem, VAULT_DIR, VERB, WireCastFx, encode_config, encode_discover, encode_fx,
-    encode_list_chunks, encode_list_del, encode_list_reset, encode_result,
+    BOOK_DISPLAY_NAMES, BOOK_ENGRAM_CLASSES, BOOK_ITEM_CLASSES, DinoBehavior, DinoSnapshot, FLAG_FAVORITE,
+    FLAG_IN_BOOK, ItemSlotKind, SETTINGS_FILE, SpellBookSettings, StoredItem, VAULT_DIR, VERB, WireAimRune,
+    encode_aim, encode_config, encode_discover_show, encode_list_chunks, encode_list_del, encode_list_reset_tier,
+    encode_result, encode_show, is_shiny_markers, stage_for_level, variant_code_for_class,
 };
 use ark_server_abi::dino_data::{self, DinoData, SpawnError};
 use ark_server_abi::engrams::set_engram_override;
@@ -39,6 +41,9 @@ const FX_BROADCAST_RADIUS_UU: f32 = 25_000.0;
 
 const DISCOVER_STEP: Duration = Duration::from_millis(200);
 const DISCOVER_SEND: Duration = Duration::from_millis(500);
+const AIM_RELAY_INTERVAL: Duration = Duration::from_millis(120);
+const BOOK_ENGRAM_LEVELS: [i32; 3] = [25, 55, 85];
+const BOOK_ENGRAM_POINTS: [i32; 3] = [12, 24, 40];
 
 const SETTLE_INTERVAL: Duration = Duration::from_secs(10);
 /// A world file this much newer than a change holds it: a save already being written when the
@@ -62,7 +67,7 @@ impl Books {
         Vault { disk: &self.disk, map: &self.map, boot: &self.boot }
     }
 
-    fn open(dir: &Path, cfg: &SpellBookSettings, world: usize) -> Books {
+    fn open(dir: &Path, cfg: &SpellBookSettings, world: usize, boot_done: bool) -> Books {
         let shared = cfg.rules.share_across_cluster.then(|| command_line_value("ClusterDirOverride")).flatten();
         let root = shared.map_or_else(|| dir.join(VAULT_DIR), |cluster| Path::new(&cluster).join(VAULT_DIR));
         let saved = std::env::current_exe().ok().and_then(|exe| exe.ancestors().nth(3).map(|g| g.join("Saved")));
@@ -73,8 +78,10 @@ impl Books {
         }
         let map = ark_contracts::paths::map_name(Some(dir));
         let mut books = Books { disk: Folder(root), map, boot: boot_id(), save_file, waiting: Vec::new(), settled_at: Instant::now() };
-        let alive = collect_live_dino_keys(world);
-        books.waiting = books.vault().recover(|key| alive.contains(&key));
+        let alive = collect_live_dino_keys(world, boot_done);
+        if !boot_done {
+            books.waiting = books.vault().recover(|key| alive.contains(&key));
+        }
         books
     }
 
@@ -107,24 +114,57 @@ fn boot_id() -> String {
     format!("{}-{started}", std::process::id())
 }
 
-/// A discovery in progress: the clock, and the dino it is watching.
+/// A discovery in progress: the clock, the dino it is watching, and its motion show id.
 struct Finding {
     clock: Discovery,
     dino: usize,
     paused: bool,
     stepped_at: Instant,
     sent_at: Instant,
+    show_id: u64,
+    seed: u64,
+    species_class: String,
+    level: u16,
+    is_shiny: bool,
+    radius_uu: f32,
+    tier: u8,
+    at: [f32; 3],
+}
+
+enum PendingKind {
+    Reclaim {
+        dino: usize,
+        dk: u64,
+        slots: usize,
+        tier: u8,
+    },
+    Deploy {
+        spell_id: u64,
+        pos: [f32; 3],
+        yaw: f32,
+    },
+}
+
+struct PendingCast {
+    due: Instant,
+    show_id: u64,
+    base_show: CastShowEvent,
+    kind: PendingKind,
 }
 
 #[derive(Default)]
 struct Live {
     loaded: bool,
+    boot_done: bool,
     cfg: SpellBookSettings,
     books: Option<Books>,
     next_cast_id: u64,
     last_cast: HashMap<Player, Instant>,
+    last_aim: HashMap<Player, Instant>,
     engram_at: Option<Instant>,
     discovering: HashMap<Player, Finding>,
+    pending_casts: HashMap<Player, PendingCast>,
+    reserved_deploy: HashSet<u64>,
 }
 
 thread_local! {
@@ -167,21 +207,23 @@ fn find_dino_by_key(world: usize, key: u64) -> Option<usize> {
     found
 }
 
-fn collect_live_dino_keys(world: usize) -> BTreeSet<u64> {
+fn collect_live_dino_keys(world: usize, boot_done: bool) -> BTreeSet<u64> {
     let mut keys = BTreeSet::new();
-    for_each_actor_while(world, |a| {
-        if unsafe { is_valid_uobj(a) }
-            && reflect::is_a(a, "PrimalDinoCharacter")
-            && reflect::get_bool(a, "bIsDead") != Some(true)
-            && reflect::get_bool(a, "bPendingKillPending") != Some(true)
-        {
-            let k = dino_key(a);
-            if k != 0 {
-                keys.insert(k);
+    if !boot_done {
+        for_each_actor_while(world, |a| {
+            if unsafe { is_valid_uobj(a) }
+                && reflect::is_a(a, "PrimalDinoCharacter")
+                && reflect::get_bool(a, "bIsDead") != Some(true)
+                && reflect::get_bool(a, "bPendingKillPending") != Some(true)
+            {
+                let k = dino_key(a);
+                if k != 0 {
+                    keys.insert(k);
+                }
             }
-        }
-        true
-    });
+            true
+        });
+    }
     keys
 }
 
@@ -189,20 +231,31 @@ fn apply_engram_and_name(gm: usize, cfg: &SpellBookSettings) {
     if !cfg.enabled {
         return;
     }
-    if let Some(gs) = reflect::get::<usize>(gm, "GameState").filter(|&g| unsafe { is_valid_uobj(g) }) {
-        let _ = unsafe { set_engram_override(gm, &cfg.engram_class, false, cfg.engram_points, cfg.engram_level) };
-        let _ = unsafe { set_engram_override(gs, &cfg.engram_class, false, cfg.engram_points, cfg.engram_level) };
-    }
-    let item_path = format!("/Game/Mods/OpenARKSpellBook/PrimalItem_SpellBook.{}", cfg.item_class);
-    if let Ok(item_cls) = load_class(&item_path) {
-        let cdo = class_cdo(item_cls);
-        if is_canonical_ptr(cdo) {
-            if let Some(off) = reflect::offset(cdo, "DescriptiveNameBase") {
-                if reflect::get_fstring(cdo, "DescriptiveNameBase").as_deref() != Some(cfg.book_name.as_str()) {
-                    let _ = unsafe { write_ue_fstring(cdo + off, &cfg.book_name) };
+    let gs = reflect::get::<usize>(gm, "GameState").filter(|&g| unsafe { is_valid_uobj(g) });
+    for i in 0..3 {
+        let eng = BOOK_ENGRAM_CLASSES[i];
+        let lvl = BOOK_ENGRAM_LEVELS[i];
+        let pts = BOOK_ENGRAM_POINTS[i];
+        let _ = unsafe { set_engram_override(gm, eng, false, pts, lvl) };
+        if let Some(gs) = gs {
+            let _ = unsafe { set_engram_override(gs, eng, false, pts, lvl) };
+        }
+        let stem = BOOK_ITEM_CLASSES[i].trim_end_matches("_C");
+        let item_path = format!("/Game/Mods/OpenARKSpellBook/{stem}.{}", BOOK_ITEM_CLASSES[i]);
+        if let Ok(item_cls) = load_class(&item_path) {
+            let cdo = class_cdo(item_cls);
+            if is_canonical_ptr(cdo) {
+                if let Some(off) = reflect::offset(cdo, "DescriptiveNameBase") {
+                    if reflect::get_fstring(cdo, "DescriptiveNameBase").as_deref() != Some(BOOK_DISPLAY_NAMES[i]) {
+                        let _ = unsafe { write_ue_fstring(cdo + off, BOOK_DISPLAY_NAMES[i]) };
+                    }
                 }
             }
         }
+    }
+    if let Some(gs) = gs {
+        let _ = unsafe { set_engram_override(gm, &cfg.engram_class, false, cfg.engram_points, cfg.engram_level) };
+        let _ = unsafe { set_engram_override(gs, &cfg.engram_class, false, cfg.engram_points, cfg.engram_level) };
     }
 }
 
@@ -282,6 +335,15 @@ fn game_state_network_time(gm: usize) -> f64 {
         .unwrap_or(0.0)
 }
 
+fn is_shiny_dino(dino: usize) -> bool {
+    let class_name = reflect::class_name(dino);
+    let buff_classes: Vec<String> = read_tarray_ptrs(dino, "Buffs").into_iter().map(reflect::class_name).collect();
+    let buff_refs: Vec<&str> = buff_classes.iter().map(String::as_str).collect();
+    let desc = reflect::get_fstring(dino, "DescriptiveName").unwrap_or_default();
+    let tags = [desc.as_str()];
+    is_shiny_markers(&buff_refs, &tags, &class_name)
+}
+
 fn snapshot_dino(dino: usize, gs_net_time: f64, cfg: &SpellBookSettings) -> DinoSnapshot {
     let cls = reflect::obj_class(dino);
     let species_class = reflect::class_name(dino);
@@ -290,6 +352,7 @@ fn snapshot_dino(dino: usize, gs_net_time: f64, cfg: &SpellBookSettings) -> Dino
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| crate::map_social::tames::short_species_name(&species_class));
     let tamed_name = reflect::get_fstring(dino, "TamedName").unwrap_or_default();
+    let is_shiny = is_shiny_dino(dino);
     let sc = reflect::get::<usize>(dino, "MyCharacterStatusComponent").filter(|&s| unsafe { is_valid_uobj(s) });
     let base_level = sc.and_then(|s| reflect::get::<i32>(s, "BaseCharacterLevel")).unwrap_or(1).max(1) as u16;
     let extra_level = sc.and_then(|s| reflect::get::<u16>(s, "ExtraCharacterLevel")).unwrap_or(0);
@@ -326,6 +389,7 @@ fn snapshot_dino(dino: usize, gs_net_time: f64, cfg: &SpellBookSettings) -> Dino
         is_female: reflect::get_bool(dino, "bIsFemale") == Some(true),
         is_neutered: reflect::get_bool(dino, "bNeutered") == Some(true),
         is_baby: reflect::get_bool(dino, "bIsBaby") == Some(true),
+        is_shiny,
         baby_age: reflect::get::<f32>(dino, "BabyAge").unwrap_or(1.0),
         next_cuddle_secs,
         cuddle_food_class,
@@ -409,21 +473,15 @@ fn refers(obj: usize, field: &str) -> bool {
     }
 }
 
-fn has_saddle_buildings(world: usize, dino: usize) -> bool {
-    let id1 = reflect::get::<u32>(dino, "DinoID1").unwrap_or(0);
-    let mut found = false;
-    for_each_actor_while(world, |a| {
-        if unsafe { is_valid_uobj(a) } && reflect::is_a(a, "PrimalStructure") {
-            found = (id1 != 0 && reflect::get::<u32>(a, "AttachedToDinoID1") == Some(id1))
-                || reflect::get::<WeakPtr>(a, "SaddleDino").is_some_and(|w| weak_get(&w) == dino);
-        }
-        !found
-    });
-    found
+fn has_saddle_buildings(_world: usize, dino: usize) -> bool {
+    if reflect::get_bool(dino, "bSupportsSaddleStructures") != Some(true) {
+        return false;
+    }
+    !read_tarray_ptrs(dino, "SaddleStructures").is_empty() || !read_tarray_ptrs(dino, "SaddledStructures").is_empty()
 }
 
-/// The slots of the best dino book the survivor has on them.
-fn book_slots(body: usize, cfg: &SpellBookSettings) -> Option<usize> {
+/// The tier (1=Metal, 2=Fab, 3=Tek) and slots of the best dino book the survivor has on them.
+fn book_tier_and_slots(body: usize, cfg: &SpellBookSettings) -> Option<(u8, usize)> {
     let inventory = reflect::get::<usize>(body, "MyInventoryComponent").filter(|&i| unsafe { is_valid_uobj(i) })?;
     let tier = read_tarray_ptrs(inventory, "EquippedItems")
         .into_iter()
@@ -434,11 +492,11 @@ fn book_slots(body: usize, cfg: &SpellBookSettings) -> Option<usize> {
             BOOK_ITEM_CLASSES.iter().position(|&c| c == class).or_else(|| (class == cfg.item_class).then_some(0))
         })
         .max()?;
-    Some(cfg.rules.book_slots[tier])
+    Some(((tier + 1) as u8, cfg.rules.book_slots[tier]))
 }
 
 /// Every page: what is carried, then every other dino discovered.
-fn send_book_list(p: Player, books: &Books, owner: u64, slots: usize) {
+fn send_book_list(p: Player, books: &Books, owner: u64, slots: usize, tier: u8) {
     let now = now_unix_s();
     let vault = books.vault();
     let carried = vault.book(owner);
@@ -450,18 +508,39 @@ fn send_book_list(p: Player, books: &Books, owner: u64, slots: usize) {
         .chain(known.iter().filter(|k| !held(k.dino.dino_key())).map(|k| to_wire_summary(&k.dino, k.favorite, false, now)))
         .collect();
     pages.sort_by_key(|w| (w.flags & FLAG_IN_BOOK == 0, w.flags & FLAG_FAVORITE == 0, u16::MAX - w.level));
-    players::send(p, &encode_list_reset(slots));
+    players::send(p, &encode_list_reset_tier(slots, tier));
     for m in encode_list_chunks(&pages) {
         players::send(p, &m);
     }
 }
 
-fn send_fx(capable: &HashSet<Player>, fx: &WireCastFx) {
-    let msg = encode_fx(fx);
+fn send_show(capable: &HashSet<Player>, caster: Player, ev: &CastShowEvent) {
     for &viewer in capable {
         let (body, _) = ark_server_abi::survivor::resolve_survivor(viewer.pc);
         let near = actor_location_yaw(body).is_none_or(|(at, _)| {
-            (0..3).map(|i| (at[i] - fx.pos[i]).powi(2)).sum::<f32>() <= FX_BROADCAST_RADIUS_UU * FX_BROADCAST_RADIUS_UU
+            (0..3).map(|i| (at[i] - ev.target_pos[i]).powi(2)).sum::<f32>() <= FX_BROADCAST_RADIUS_UU * FX_BROADCAST_RADIUS_UU
+        });
+        if near {
+            let mut msg_ev = ev.clone();
+            msg_ev.is_local_player = viewer == caster;
+            players::send(viewer, &encode_show(&msg_ev));
+        }
+    }
+}
+
+fn cast_seed(show_id: u64, dk: u64) -> u64 {
+    show_id.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ dk.wrapping_mul(0xBF58_476D_1CE4_E5B9) ^ now_unix_s()
+}
+
+fn relay_aim(capable: &HashSet<Player>, caster: Player, aim: &WireAimRune) {
+    let msg = encode_aim(aim);
+    for &viewer in capable {
+        if viewer == caster {
+            continue;
+        }
+        let (body, _) = ark_server_abi::survivor::resolve_survivor(viewer.pc);
+        let near = actor_location_yaw(body).is_none_or(|(at, _)| {
+            (0..3).map(|i| (at[i] - aim.pos[i]).powi(2)).sum::<f32>() <= FX_BROADCAST_RADIUS_UU * FX_BROADCAST_RADIUS_UU
         });
         if near {
             players::send(viewer, &msg);
@@ -500,6 +579,7 @@ pub fn tick(dir: &Path, gm: usize, capable: &HashSet<Player>, ch: &Changed) {
             if next != l.cfg {
                 if next.rules.share_across_cluster != l.cfg.rules.share_across_cluster {
                     l.books = None;
+                    l.boot_done = false;
                 }
                 l.cfg = next;
                 eprintln!("spellbook: live-reloaded {SETTINGS_FILE} (enabled={}, dir={:?}, name='{}')", l.cfg.enabled, l.cfg.glyph.direction, l.cfg.book_name);
@@ -508,18 +588,28 @@ pub fn tick(dir: &Path, gm: usize, capable: &HashSet<Player>, ch: &Changed) {
                 }
             }
         }
+        if !l.cfg.enabled {
+            l.discovering.clear();
+            l.pending_casts.clear();
+            l.reserved_deploy.clear();
+            return;
+        }
         let world = world_of(gm);
         if world != 0 {
-            let Live { books, cfg, .. } = &mut *l;
+            let Live { books, cfg, boot_done, .. } = &mut *l;
             match books {
                 Some(books) => books.settle(),
-                None => *books = Some(Books::open(dir, cfg, world)),
+                None => {
+                    *books = Some(Books::open(dir, cfg, world, *boot_done));
+                    *boot_done = true;
+                }
             }
         }
         if l.books.is_some() {
             step_discoveries(&mut l, gm, capable);
+            step_pending_casts(&mut l, gm, capable);
         }
-        if l.cfg.enabled && l.engram_at.is_none_or(|t| now.duration_since(t) >= ENGRAM_INTERVAL) {
+        if l.engram_at.is_none_or(|t| now.duration_since(t) >= ENGRAM_INTERVAL) {
             l.engram_at = Some(now);
             apply_engram_and_name(gm, &l.cfg);
         }
@@ -612,30 +702,118 @@ fn title(dino: &DinoSnapshot) -> String {
     if dino.tamed_name.trim().is_empty() { dino.species_name.clone() } else { dino.tamed_name.clone() }
 }
 
-/// Left click on a dino with a book: the first time starts discovering it, after that it goes into
-/// a free slot.
-fn take(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, rest: &str) -> Result<String, String> {
+/// Left click on a dino with a book: the first time starts discovering it, after that it plays
+/// the reclaim cast and pulls it into a free slot at `RECLAIM_VANISH_MS`.
+fn cmd_take(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, rest: &str) -> Result<String, String> {
     let dk = rest.trim().parse::<u64>().map_err(|_| "usage: take <dino>")?;
-    let slots = book_slots(who.body, &l.cfg).ok_or("You need a dino book")?;
+    if l.pending_casts.contains_key(&who.p) {
+        return Ok(String::new());
+    }
+    let (tier, slots) = book_tier_and_slots(who.body, &l.cfg).ok_or("You need a dino book")?;
     let dino = find_dino_by_key(who.world, dk).ok_or("dino not found")?;
-    may_take(&l.cfg, who, dino, dk)?;
+    let at = may_take(&l.cfg, who, dino, dk)?;
     let books = l.books.as_ref().ok_or("Your dino book is still waking up")?;
+    let species_class = reflect::class_name(dino);
+    let level = level_of(dino);
+    let is_shiny = is_shiny_dino(dino);
+    let dino_radius = capsule(reflect::obj_class(dino), "CapsuleRadius").max(45.0);
+    let rune_radius = (dino_radius * 1.45).clamp(110.0, 520.0) * l.cfg.glyph.scale.clamp(0.4, 3.0);
+    let caster_yaw = actor_location_yaw(who.body).map_or(0.0, |(_, y)| y);
     if books.vault().known(who.owner, dk).is_some() {
-        return put_in_book(l, gm, who, capable, dino, dk, slots);
+        if books.vault().book(who.owner).len() >= slots {
+            return Err(Refusal::Full.message());
+        }
+        l.next_cast_id += 1;
+        let show_id = l.next_cast_id;
+        let seed = cast_seed(show_id, dk);
+        let ev = CastShowEvent {
+            show_id,
+            seed,
+            action: CastAction::Reclaim,
+            caster_id: who.owner,
+            caster_pos: who.pos,
+            caster_yaw_deg: caster_yaw,
+            is_local_player: false,
+            dino_class: species_class,
+            dino_id: dk,
+            dino_radius_uu: dino_radius,
+            variant: variant_code_for_class(&reflect::class_name(dino)),
+            level,
+            rune_stage: stage_for_level(level),
+            is_shiny,
+            book_tier: tier,
+            target_pos: at,
+            target_normal: [0.0, 0.0, 1.0],
+            radius_uu: rune_radius,
+            duration_ms: 1_500,
+            appear_ms: RECLAIM_VANISH_MS,
+        };
+        send_show(capable, who.p, &ev);
+        l.pending_casts.insert(
+            who.p,
+            PendingCast {
+                due: Instant::now() + Duration::from_millis(u64::from(RECLAIM_VANISH_MS)),
+                show_id,
+                base_show: ev,
+                kind: PendingKind::Reclaim { dino, dk, slots, tier },
+            },
+        );
+        let _ = gm;
+        return Ok(String::new());
     }
     if l.discovering.get(&who.p).is_some_and(|f| f.clock.dino == dk) {
         return Ok(String::new());
     }
-    let need = discover_secs(dk, level_of(dino), capsule(reflect::obj_class(dino), "CapsuleRadius"), &l.cfg.rules);
+    let need = discover_secs(dk, level, dino_radius, &l.cfg.rules);
+    l.next_cast_id += 1;
+    let show_id = l.next_cast_id;
+    let seed = cast_seed(show_id, dk);
     let now = Instant::now();
-    let finding = Finding { clock: Discovery::new(dk, need, health(who.body)), dino, paused: false, stepped_at: now, sent_at: now };
+    let ev = CastShowEvent {
+        show_id,
+        seed,
+        action: CastAction::DiscoverStart,
+        caster_id: who.owner,
+        caster_pos: who.pos,
+        caster_yaw_deg: caster_yaw,
+        is_local_player: false,
+        dino_class: species_class.clone(),
+        dino_id: dk,
+        dino_radius_uu: dino_radius,
+        variant: variant_code_for_class(&species_class),
+        level,
+        rune_stage: stage_for_level(level),
+        is_shiny,
+        book_tier: tier,
+        target_pos: at,
+        target_normal: [0.0, 0.0, 1.0],
+        radius_uu: rune_radius,
+        duration_ms: (need * 1000.0).round() as u32,
+        appear_ms: 0,
+    };
+    send_show(capable, who.p, &ev);
+    let finding = Finding {
+        clock: Discovery::new(dk, need, health(who.body)),
+        dino,
+        paused: false,
+        stepped_at: now,
+        sent_at: now,
+        show_id,
+        seed,
+        species_class,
+        level,
+        is_shiny,
+        radius_uu: rune_radius,
+        tier,
+        at,
+    };
     l.discovering.insert(who.p, finding);
-    players::send(who.p, &encode_discover(dk, 0.0, false));
+    players::send(who.p, &encode_discover_show(dk, 0.0, false, show_id));
     Ok(String::new())
 }
 
-fn put_in_book(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, dino: usize, dk: u64, slots: usize) -> Result<String, String> {
-    let at = may_take(&l.cfg, who, dino, dk)?;
+fn put_in_book(l: &mut Live, gm: usize, who: &Sender, dino: usize, dk: u64, slots: usize, tier: u8) -> Result<String, String> {
+    let _ = may_take(&l.cfg, who, dino, dk)?;
     let books = l.books.as_mut().ok_or("Your dino book is still waking up")?;
     if books.vault().book(who.owner).len() >= slots {
         return Err(Refusal::Full.message());
@@ -645,40 +823,51 @@ fn put_in_book(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>,
     let data = unsafe { dino_data::capture(dino) }.map_err(|e| format!("could not read the dino: {e}"))?;
     snap.dino_name.clone_from(&data.name);
     snap.name_in_map.clone_from(&data.name_in_map);
-    let (name, species_class) = (title(&snap), snap.species_class.clone());
+    let name = title(&snap);
     let id = books
         .vault()
         .store(who.owner, snap, &data.bytes, now_unix_s(), slots, || call_ufunc(dino, "K2_DestroyActor", &[], &[]).is_ok())
         .map_err(|e| e.message())?;
     books.waiting.push(id);
-    send_book_list(who.p, books, who.owner, slots);
-    l.next_cast_id += 1;
-    let fx = WireCastFx {
-        cast_id: l.next_cast_id,
-        species_class,
-        pos: at,
-        normal: [0.0, 0.0, 1.0],
-        yaw_deg: 0.0,
-        radius_uu: 340.0 * l.cfg.glyph.scale.clamp(0.4, 3.0),
-        duration_ms: (l.cfg.glyph.rise_secs * 900.0).round().max(600.0) as u32,
-        direction: l.cfg.glyph.direction,
-    };
-    send_fx(capable, &fx);
+    send_book_list(who.p, books, who.owner, slots, tier);
     Ok(format!("{name} is in your dino book"))
 }
 
-/// The clock ran out: remember the dino, and take it if a slot is free.
-fn finish_discovery(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, dino: usize, dk: u64) -> Result<String, String> {
-    may_take(&l.cfg, who, dino, dk)?;
-    let slots = book_slots(who.body, &l.cfg).ok_or("You need a dino book")?;
-    let snap = snapshot_dino(dino, game_state_network_time(gm), &l.cfg);
+/// The clock ran out: remember the dino, complete the discover show, and take it if a slot is free.
+fn finish_discovery(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, f: &Finding) -> Result<String, String> {
+    may_take(&l.cfg, who, f.dino, f.clock.dino)?;
+    let (tier, slots) = book_tier_and_slots(who.body, &l.cfg).ok_or("You need a dino book")?;
+    let snap = snapshot_dino(f.dino, game_state_network_time(gm), &l.cfg);
     let books = l.books.as_ref().ok_or("Your dino book is still waking up")?;
     books.vault().discover(who.owner, &snap, now_unix_s()).map_err(|e| e.message())?;
-    let outcome = put_in_book(l, gm, who, capable, dino, dk, slots);
+    let done_ev = CastShowEvent {
+        show_id: f.show_id,
+        seed: f.seed,
+        action: CastAction::DiscoverComplete,
+        caster_id: who.owner,
+        caster_pos: who.pos,
+        caster_yaw_deg: actor_location_yaw(who.body).map_or(0.0, |(_, y)| y),
+        is_local_player: false,
+        dino_class: f.species_class.clone(),
+        dino_id: f.clock.dino,
+        dino_radius_uu: capsule(reflect::obj_class(f.dino), "CapsuleRadius").max(45.0),
+        variant: variant_code_for_class(&f.species_class),
+        level: f.level,
+        rune_stage: stage_for_level(f.level),
+        is_shiny: f.is_shiny,
+        book_tier: f.tier,
+        target_pos: f.at,
+        target_normal: [0.0, 0.0, 1.0],
+        radius_uu: f.radius_uu,
+        duration_ms: 1_200,
+        appear_ms: 0,
+    };
+    send_show(capable, who.p, &done_ev);
+    let outcome = put_in_book(l, gm, who, f.dino, f.clock.dino, slots, tier);
     if outcome.is_err()
         && let Some(books) = &l.books
     {
-        send_book_list(who.p, books, who.owner, slots);
+        send_book_list(who.p, books, who.owner, slots, tier);
     }
     outcome
 }
@@ -692,7 +881,8 @@ fn step_discoveries(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
     }
     let now = Instant::now();
     let (range, hit_pause) = (l.cfg.rules.capture_range_uu, l.cfg.rules.discover_hit_pause_secs);
-    let mut done = Vec::new();
+    let mut done: Vec<(Player, Finding)> = Vec::new();
+    let mut cancelled: Vec<(Player, u64)> = Vec::new();
     l.discovering.retain(|&p, f| {
         let step = now.duration_since(f.stepped_at);
         if step < DISCOVER_STEP {
@@ -705,6 +895,7 @@ fn step_discoveries(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
         let dk = f.clock.dino;
         let there = unsafe { is_valid_uobj(f.dino) } && dino_key(f.dino) == dk && reflect::get_bool(f.dino, "bIsDead") != Some(true);
         if !who.alive || !there {
+            cancelled.push((p, f.show_id));
             players::send(p, &encode_result(false, "Discovery lost"));
             return false;
         }
@@ -712,24 +903,141 @@ fn step_discoveries(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
         let paused = f.clock.step(step.as_secs_f32(), near, health(who.body), hit_pause);
         let finished = f.clock.finished();
         if finished || paused != f.paused || now.duration_since(f.sent_at) >= DISCOVER_SEND {
-            players::send(p, &encode_discover(dk, f.clock.progress(), paused));
+            players::send(p, &encode_discover_show(dk, f.clock.progress(), paused, f.show_id));
             (f.paused, f.sent_at) = (paused, now);
         }
         if finished {
-            done.push((p, f.dino, dk));
+            done.push((
+                p,
+                Finding {
+                    clock: f.clock.clone(),
+                    dino: f.dino,
+                    paused: f.paused,
+                    stepped_at: f.stepped_at,
+                    sent_at: f.sent_at,
+                    show_id: f.show_id,
+                    seed: f.seed,
+                    species_class: f.species_class.clone(),
+                    level: f.level,
+                    is_shiny: f.is_shiny,
+                    radius_uu: f.radius_uu,
+                    tier: f.tier,
+                    at: f.at,
+                },
+            ));
         }
         !finished
     });
-    for (p, dino, dk) in done {
+    for (p, show_id) in cancelled {
+        let cancel_ev = CastShowEvent {
+            show_id,
+            seed: 0,
+            action: CastAction::Cancel,
+            caster_id: 0,
+            caster_pos: [0.0; 3],
+            caster_yaw_deg: 0.0,
+            is_local_player: false,
+            dino_class: String::new(),
+            dino_id: 0,
+            dino_radius_uu: 0.0,
+            variant: 0,
+            level: 1,
+            rune_stage: 1,
+            is_shiny: false,
+            book_tier: 1,
+            target_pos: [0.0; 3],
+            target_normal: [0.0, 0.0, 1.0],
+            radius_uu: 0.0,
+            duration_ms: 0,
+            appear_ms: 0,
+        };
+        send_show(capable, p, &cancel_ev);
+    }
+    for (p, f) in done {
         let Some(who) = sender(gm, p) else { continue };
-        match finish_discovery(l, gm, &who, capable, dino, dk) {
+        match finish_discovery(l, gm, &who, capable, &f) {
             Ok(text) => players::send(p, &encode_result(true, &text)),
             Err(text) => players::send(p, &encode_result(false, &text)),
         };
     }
 }
 
-fn cast(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, rest: &str) -> Result<String, String> {
+fn step_pending_casts(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
+    if l.pending_casts.is_empty() {
+        return;
+    }
+    let now = Instant::now();
+    let due_players: Vec<Player> = l.pending_casts.iter().filter(|(_, c)| now >= c.due).map(|(&p, _)| p).collect();
+    for p in due_players {
+        let Some(pending) = l.pending_casts.remove(&p) else { continue };
+        if !capable.contains(&p) {
+            if let PendingKind::Deploy { spell_id, .. } = pending.kind {
+                l.reserved_deploy.remove(&spell_id);
+            }
+            continue;
+        }
+        let Some(who) = sender(gm, p) else {
+            if let PendingKind::Deploy { spell_id, .. } = pending.kind {
+                l.reserved_deploy.remove(&spell_id);
+            }
+            continue;
+        };
+        let outcome = match pending.kind {
+            PendingKind::Reclaim { dino, dk, slots, tier } => {
+                if unsafe { is_valid_uobj(dino) } && dino_key(dino) == dk {
+                    put_in_book(l, gm, &who, dino, dk, slots, tier)
+                } else {
+                    Err("dino not found".into())
+                }
+            }
+            PendingKind::Deploy { spell_id, pos, yaw, .. } => {
+                l.reserved_deploy.remove(&spell_id);
+                if book_tier_and_slots(who.body, &l.cfg).is_none() {
+                    Err("You need a dino book".into())
+                } else if !who.alive {
+                    Err("Cannot cast while dead".into())
+                } else if let Some(books) = l.books.as_mut() {
+                    let (now_u, gs_net_time, cfg) = (now_unix_s(), game_state_network_time(gm), &l.cfg);
+                    match books.vault().summon(who.owner, spell_id, now_u, |spell, bytes| {
+                        let class = load_class(&spell.dino.species_path).map_err(|_| "that dino's mod is not loaded on this map")?;
+                        let data = DinoData { bytes: bytes.to_vec(), name_in_map: spell.dino.name_in_map.clone(), name: spell.dino.dino_name.clone() };
+                        let spot = spawn_spot(class, pos, who.pos);
+                        let actor = unsafe { dino_data::spawn(&data, class, who.world, spot, yaw, who.team, who.p.pc) }.map_err(|e| match e {
+                            SpawnError::Duplicate => "that dino is already out in this world".to_string(),
+                            SpawnError::Failed(why) => why,
+                        })?;
+                        apply_after_spawn(actor, &spell.dino, now_u, gs_net_time, cfg);
+                        Ok(())
+                    }) {
+                        Ok(spell) => {
+                            books.waiting.push(spell_id);
+                            l.last_cast.insert(who.p, now);
+                            players::send(who.p, &encode_list_del(spell_id));
+                            Ok(format!("Deployed {}", title(&spell.dino)))
+                        }
+                        Err(e) => Err(e.message()),
+                    }
+                } else {
+                    Err("Your dino book is still waking up".into())
+                }
+            }
+        };
+        match outcome {
+            Ok(text) => {
+                players::send(p, &encode_result(true, &text));
+            }
+            Err(text) => {
+                let mut cancel_ev = pending.base_show;
+                cancel_ev.action = CastAction::Cancel;
+                cancel_ev.show_id = pending.show_id;
+                send_show(capable, p, &cancel_ev);
+                players::send(p, &encode_result(false, &text));
+            }
+        }
+    }
+}
+
+fn cast(l: &mut Live, _gm: usize, who: &Sender, capable: &HashSet<Player>, rest: &str) -> Result<String, String> {
     let parts: Vec<&str> = rest.split('|').collect();
     let (Some(spell_id), Some(pos), Some(normal), Some(yaw)) = (
         parts.first().and_then(|s| s.trim().parse::<u64>().ok()),
@@ -739,18 +1047,19 @@ fn cast(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, rest: 
     ) else {
         return Err("usage: cast <dino>|<x,y,z>|<nx,ny,nz>|<yaw>".into());
     };
+    if l.pending_casts.contains_key(&who.p) || l.reserved_deploy.contains(&spell_id) {
+        return Ok(String::new());
+    }
     let started = Instant::now();
     let cooldown_left_s = l.last_cast.get(&who.p).map_or(0, |&t| {
         let cooldown = Duration::from_secs_f32(l.cfg.rules.cast_cooldown_secs.max(0.0));
         cooldown.saturating_sub(started.duration_since(t)).as_secs_f32().ceil() as u32
     });
-    if book_slots(who.body, &l.cfg).is_none() {
-        return Err("You need a dino book".into());
-    }
-    let books = l.books.as_mut().ok_or("Your dino book is still waking up")?;
-    let species_class = books.vault().get(who.owner, spell_id).ok_or("That dino is not in your book")?.dino.species_class;
+    let (tier, _) = book_tier_and_slots(who.body, &l.cfg).ok_or("You need a dino book")?;
+    let books = l.books.as_ref().ok_or("Your dino book is still waking up")?;
+    let stored = books.vault().get(who.owner, spell_id).ok_or("That dino is not in your book")?;
     let check = ReleaseCheck {
-        species_class,
+        species_class: stored.dino.species_class.clone(),
         requires_water: false,
         target_in_water: true,
         in_boss_arena: false,
@@ -763,38 +1072,45 @@ fn cast(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, rest: 
         missing_cost_item: None,
     };
     authorize_release(&l.cfg, who.alive, &check).map_err(|e| e.message())?;
-    let (now_u, gs_net_time, cfg) = (now_unix_s(), game_state_network_time(gm), &l.cfg);
-    let spell = books
-        .vault()
-        .summon(who.owner, spell_id, now_u, |spell, bytes| {
-            let class = load_class(&spell.dino.species_path).map_err(|_| "that dino's mod is not loaded on this map")?;
-            let data = DinoData { bytes: bytes.to_vec(), name_in_map: spell.dino.name_in_map.clone(), name: spell.dino.dino_name.clone() };
-            // Safety: the class, world and controller were just resolved on the game thread.
-            let spot = spawn_spot(class, pos, who.pos);
-            let actor = unsafe { dino_data::spawn(&data, class, who.world, spot, yaw, who.team, who.p.pc) }.map_err(|e| match e {
-                SpawnError::Duplicate => "that dino is already out in this world".to_string(),
-                SpawnError::Failed(why) => why,
-            })?;
-            apply_after_spawn(actor, &spell.dino, now_u, gs_net_time, cfg);
-            Ok(())
-        })
-        .map_err(|e| e.message())?;
-    books.waiting.push(spell_id);
-    l.last_cast.insert(who.p, started);
-    players::send(who.p, &encode_list_del(spell_id));
+    let level = stored.dino.total_level();
+    let radius_uu = 380.0 * l.cfg.glyph.scale.clamp(0.4, 3.0);
     l.next_cast_id += 1;
-    let fx = WireCastFx {
-        cast_id: l.next_cast_id,
-        species_class: spell.dino.species_class.clone(),
-        pos,
-        normal,
-        yaw_deg: yaw,
-        radius_uu: 380.0 * l.cfg.glyph.scale.clamp(0.4, 3.0),
-        duration_ms: ((l.cfg.glyph.rise_secs + l.cfg.glyph.linger_secs) * 1000.0).round() as u32,
-        direction: l.cfg.glyph.direction,
+    let show_id = l.next_cast_id;
+    let seed = cast_seed(show_id, spell_id);
+    let ev = CastShowEvent {
+        show_id,
+        seed,
+        action: CastAction::Deploy,
+        caster_id: who.owner,
+        caster_pos: who.pos,
+        caster_yaw_deg: actor_location_yaw(who.body).map_or(yaw, |(_, y)| y),
+        is_local_player: false,
+        dino_class: stored.dino.species_class.clone(),
+        dino_id: spell_id,
+        dino_radius_uu: 0.0,
+        variant: variant_code_for_class(&stored.dino.species_class),
+        level,
+        rune_stage: stage_for_level(level),
+        is_shiny: stored.dino.is_shiny,
+        book_tier: tier,
+        target_pos: pos,
+        target_normal: normal,
+        radius_uu,
+        duration_ms: ((l.cfg.glyph.rise_secs + l.cfg.glyph.linger_secs) * 1000.0).round().max(1_400.0) as u32,
+        appear_ms: DEPLOY_APPEAR_MS,
     };
-    send_fx(capable, &fx);
-    Ok(format!("Deployed {}", title(&spell.dino)))
+    l.reserved_deploy.insert(spell_id);
+    send_show(capable, who.p, &ev);
+    l.pending_casts.insert(
+        who.p,
+        PendingCast {
+            due: started + Duration::from_millis(u64::from(DEPLOY_APPEAR_MS)),
+            show_id,
+            base_show: ev,
+            kind: PendingKind::Deploy { spell_id, pos, yaw },
+        },
+    );
+    Ok(String::new())
 }
 
 pub fn client_command(_dir: &Path, gm: usize, p: Player, capable: &HashSet<Player>, text: &str) {
@@ -803,20 +1119,37 @@ pub fn client_command(_dir: &Path, gm: usize, p: Player, capable: &HashSet<Playe
     let Some(who) = sender(gm, p) else { return };
     LIVE.with(|cell| {
         let mut l = cell.borrow_mut();
-        let slots = book_slots(who.body, &l.cfg).unwrap_or(0);
+        let (tier, slots) = book_tier_and_slots(who.body, &l.cfg).unwrap_or((1, 0));
         let outcome = match sub {
             "list" => {
                 if let Some(books) = &l.books {
-                    send_book_list(p, books, who.owner, slots);
+                    send_book_list(p, books, who.owner, slots, tier);
                 }
                 return;
             }
-            "take" => take(&mut l, gm, &who, capable, rest),
+            "take" => cmd_take(&mut l, gm, &who, capable, rest),
             "cast" => cast(&mut l, gm, &who, capable, rest),
+            "aim" => {
+                if !l.cfg.enabled {
+                    return;
+                }
+                let now = Instant::now();
+                if l.last_aim.get(&p).is_some_and(|t| now.duration_since(*t) < AIM_RELAY_INTERVAL) {
+                    return;
+                }
+                l.last_aim.insert(p, now);
+                if let Some(ark_contracts::spell_book::SpellBookMsg::Aim(mut aim)) =
+                    ark_contracts::spell_book::decode_server_msg(arg)
+                {
+                    aim.caster_id = who.owner;
+                    relay_aim(capable, p, &aim);
+                }
+                return;
+            }
             "fav" => {
                 if let (Some(books), Ok(id)) = (&l.books, rest.trim().parse::<u64>()) {
                     match books.vault().toggle_favorite(who.owner, id) {
-                        Ok(()) => send_book_list(p, books, who.owner, slots),
+                        Ok(()) => send_book_list(p, books, who.owner, slots, tier),
                         Err(e) => {
                             players::send(p, &encode_result(false, &e.message()));
                         }
@@ -827,7 +1160,7 @@ pub fn client_command(_dir: &Path, gm: usize, p: Player, capable: &HashSet<Playe
             _ => Err(format!("unknown spellbook verb '{sub}'")),
         };
         let (ok, text) = match outcome {
-            // A discovery that just started says so itself.
+            // A discovery or timed cast announces its own show and completion.
             Ok(text) if text.is_empty() => return,
             Ok(text) => (true, text),
             Err(text) => (false, text),

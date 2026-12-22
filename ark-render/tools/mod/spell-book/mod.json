@@ -1,57 +1,169 @@
 {
   "id": "999000095",
-  "name": "OpenARK Spell Book",
-  "description": "Carry a Spell Book that stores tamed dinos as elemental glyphs and summons them out of the ground.",
+  "name": "OpenARK Dino Books",
+  "description": "Three tiers of held Dino Books (Metal 3 slots, Fabricator 5 slots, Tek 7 slots) that discover and store tamed dinos onto ground runes.",
   "folder": "OpenARKSpellBook",
   "engrams": [
-    "EngramEntry_SpellBook"
+    "EngramEntry_DinoBook_Metal",
+    "EngramEntry_DinoBook_Fab",
+    "EngramEntry_DinoBook_Tek"
   ],
   "assets": [
     {
-      "name": "PrimalItem_SpellBook",
-      "parent": "/Game/PrimalEarth/CoreBlueprints/Items/Notes/PrimalItem_Note.PrimalItem_Note_C",
+      "name": "PrimalItem_DinoBook_Metal",
+      "parent": "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTransGPS.PrimalItem_WeaponTransGPS_C",
       "properties": {
-        "DescriptiveNameBase": {
-          "type": "str",
-          "value": "Spell Book"
+        "DescriptiveNameBase": { "type": "str", "value": "Dino Book (Metal)" },
+        "ItemDescription": { "type": "str", "value": "A metal-bound Dino Book that holds up to 3 tamed dinos. Left click discovers or reclaims a tame, right click deploys onto the rune, hold right click to choose a slot, F7 opens the pages." },
+        "BaseItemWeight": { "type": "float", "value": 0.5 },
+        "MaxItemQuantity": { "type": "int", "value": 1 },
+        "bAllowRemovalFromInventory": { "type": "bool", "value": true },
+        "bUseItemDurability": { "type": "bool", "value": false },
+        "WeaponTemplate": {
+          "type": "object",
+          "ref": {
+            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapMap",
+            "objectName": "WeapMap_C"
+          }
         },
-        "ItemDescription": {
-          "type": "str",
-          "value": "An arcane grimoire that binds tamed creatures as elemental glyphs. Open to browse your spells or cast to summon a creature out of the earth."
+        "CraftingRequiresInventoryComponent": {
+          "type": "object_array",
+          "refs": [
+            {
+              "packagePath": "/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_AnvilBench",
+              "objectName": "PrimalInventoryBP_AnvilBench_C"
+            }
+          ]
         },
-        "BaseItemWeight": {
-          "type": "float",
-          "value": 0.5
-        },
-        "MaxItemQuantity": {
-          "type": "int",
-          "value": 1
-        },
-        "bAllowRemovalFromInventory": {
-          "type": "bool",
-          "value": true
+        "BaseCraftingResourceRequirements": {
+          "type": "resource_array",
+          "entries": [
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_MetalIngot", "objectName": "PrimalItemResource_MetalIngot_C" }, "quantity": 25 },
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Hide", "objectName": "PrimalItemResource_Hide_C" }, "quantity": 40 },
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Crystal", "objectName": "PrimalItemResource_Crystal_C" }, "quantity": 10 },
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Fibers", "objectName": "PrimalItemResource_Fibers_C" }, "quantity": 30 }
+          ]
         }
       }
     },
     {
-      "name": "EngramEntry_SpellBook",
+      "name": "EngramEntry_DinoBook_Metal",
       "parent": "/Script/ShooterGame.PrimalEngramEntry",
       "properties": {
         "BluePrintEntry": {
           "type": "object",
           "ref": {
-            "packagePath": "/Game/Mods/OpenARKSpellBook/PrimalItem_SpellBook",
-            "objectName": "PrimalItem_SpellBook_C"
+            "packagePath": "/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal",
+            "objectName": "PrimalItem_DinoBook_Metal_C"
           }
         },
-        "RequiredCharacterLevel": {
-          "type": "int",
-          "value": 15
+        "RequiredCharacterLevel": { "type": "int", "value": 25 },
+        "RequiredEngramPoints": { "type": "int", "value": 12 }
+      }
+    },
+    {
+      "name": "PrimalItem_DinoBook_Fab",
+      "parent": "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTransGPS.PrimalItem_WeaponTransGPS_C",
+      "properties": {
+        "DescriptiveNameBase": { "type": "str", "value": "Dino Book (Fabricator)" },
+        "ItemDescription": { "type": "str", "value": "An electronic Dino Book that holds up to 5 tamed dinos. Left click discovers or reclaims a tame, right click deploys onto the rune, hold right click to choose a slot, F7 opens the pages." },
+        "BaseItemWeight": { "type": "float", "value": 0.5 },
+        "MaxItemQuantity": { "type": "int", "value": 1 },
+        "bAllowRemovalFromInventory": { "type": "bool", "value": true },
+        "bUseItemDurability": { "type": "bool", "value": false },
+        "WeaponTemplate": {
+          "type": "object",
+          "ref": {
+            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapMap",
+            "objectName": "WeapMap_C"
+          }
         },
-        "RequiredEngramPoints": {
-          "type": "int",
-          "value": 8
+        "CraftingRequiresInventoryComponent": {
+          "type": "object_array",
+          "refs": [
+            {
+              "packagePath": "/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_Fabricator",
+              "objectName": "PrimalInventoryBP_Fabricator_C"
+            }
+          ]
+        },
+        "BaseCraftingResourceRequirements": {
+          "type": "resource_array",
+          "entries": [
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Polymer", "objectName": "PrimalItemResource_Polymer_C" }, "quantity": 40 },
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Electronics", "objectName": "PrimalItemResource_Electronics_C" }, "quantity": 50 },
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Crystal", "objectName": "PrimalItemResource_Crystal_C" }, "quantity": 25 },
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_MetalIngot", "objectName": "PrimalItemResource_MetalIngot_C" }, "quantity": 45 }
+          ]
         }
+      }
+    },
+    {
+      "name": "EngramEntry_DinoBook_Fab",
+      "parent": "/Script/ShooterGame.PrimalEngramEntry",
+      "properties": {
+        "BluePrintEntry": {
+          "type": "object",
+          "ref": {
+            "packagePath": "/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Fab",
+            "objectName": "PrimalItem_DinoBook_Fab_C"
+          }
+        },
+        "RequiredCharacterLevel": { "type": "int", "value": 55 },
+        "RequiredEngramPoints": { "type": "int", "value": 24 }
+      }
+    },
+    {
+      "name": "PrimalItem_DinoBook_Tek",
+      "parent": "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTransGPS.PrimalItem_WeaponTransGPS_C",
+      "properties": {
+        "DescriptiveNameBase": { "type": "str", "value": "Dino Book (Tek)" },
+        "ItemDescription": { "type": "str", "value": "A Tek Dino Book that holds up to 7 tamed dinos. Left click discovers or reclaims a tame, right click deploys onto the rune, hold right click to choose a slot, F7 opens the pages." },
+        "BaseItemWeight": { "type": "float", "value": 0.5 },
+        "MaxItemQuantity": { "type": "int", "value": 1 },
+        "bAllowRemovalFromInventory": { "type": "bool", "value": true },
+        "bUseItemDurability": { "type": "bool", "value": false },
+        "WeaponTemplate": {
+          "type": "object",
+          "ref": {
+            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapMap",
+            "objectName": "WeapMap_C"
+          }
+        },
+        "CraftingRequiresInventoryComponent": {
+          "type": "object_array",
+          "refs": [
+            {
+              "packagePath": "/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_TekReplicator",
+              "objectName": "PrimalInventoryBP_TekReplicator_C"
+            }
+          ]
+        },
+        "BaseCraftingResourceRequirements": {
+          "type": "resource_array",
+          "entries": [
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element", "objectName": "PrimalItemResource_Element_C" }, "quantity": 10 },
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_BlackPearl", "objectName": "PrimalItemResource_BlackPearl_C" }, "quantity": 25 },
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Polymer", "objectName": "PrimalItemResource_Polymer_C" }, "quantity": 60 },
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_MetalIngot", "objectName": "PrimalItemResource_MetalIngot_C" }, "quantity": 80 },
+            { "resource": { "packagePath": "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Crystal", "objectName": "PrimalItemResource_Crystal_C" }, "quantity": 40 }
+          ]
+        }
+      }
+    },
+    {
+      "name": "EngramEntry_DinoBook_Tek",
+      "parent": "/Script/ShooterGame.PrimalEngramEntry",
+      "properties": {
+        "BluePrintEntry": {
+          "type": "object",
+          "ref": {
+            "packagePath": "/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Tek",
+            "objectName": "PrimalItem_DinoBook_Tek_C"
+          }
+        },
+        "RequiredCharacterLevel": { "type": "int", "value": 85 },
+        "RequiredEngramPoints": { "type": "int", "value": 40 }
       }
     }
   ]

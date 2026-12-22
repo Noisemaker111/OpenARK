@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod glyph_draw;
 pub mod pages;
 pub mod rune;
+pub mod wheel;
 
 use crate::color::Color;
 use crate::draw_cmd::TextureRef;
@@ -299,6 +300,8 @@ pub struct SpellEntry {
     pub favorite: bool,
     /// Carried in one of the book's slots; otherwise only remembered as discovered.
     pub in_book: bool,
+    /// Shiny creature (e.g. Shiny! Dinos mod 2016338122).
+    pub is_shiny: bool,
     pub mating_ready_secs: u32,
     pub health_cur: f32,
     pub health_max: f32,
@@ -351,7 +354,8 @@ impl SpellEntry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum BookTab {
     #[default]
-    All,
+    Slots,
+    Discovered,
     Land,
     Sky,
     Sea,
@@ -360,22 +364,24 @@ pub enum BookTab {
 }
 
 impl BookTab {
-    pub const ALL: [Self; 6] = [Self::All, Self::Land, Self::Sky, Self::Sea, Self::Favorites, Self::Babies];
+    pub const ALL: [Self; 7] = [Self::Slots, Self::Discovered, Self::Land, Self::Sky, Self::Sea, Self::Favorites, Self::Babies];
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::All => "All dinos",
+            Self::Slots => "Slots",
+            Self::Discovered => "Discovered",
             Self::Land => "Land",
             Self::Sky => "Sky",
             Self::Sea => "Sea",
-            Self::Favorites => "Favorites",
+            Self::Favorites => "Favs",
             Self::Babies => "Babies",
         }
     }
 
     pub fn matches(self, entry: &SpellEntry, spec: &DinoGlyphSpec) -> bool {
         match self {
-            Self::All => true,
+            Self::Slots => entry.in_book,
+            Self::Discovered => true,
             Self::Land => matches!(spec.locomotion, Locomotion::Land | Locomotion::Climber | Locomotion::Burrower),
             Self::Sky => spec.locomotion == Locomotion::Flyer,
             Self::Sea => matches!(spec.locomotion, Locomotion::Swimmer | Locomotion::Amphibious),
@@ -389,6 +395,7 @@ impl BookTab {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BookModel {
     pub book_name: String,
+    pub book_tier: u8,
     pub direction: GlyphDirection,
     pub search: String,
     pub tab: BookTab,
@@ -795,6 +802,7 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             melee_pct: 642.5,
             stat_points: [(0, 0); 6],
             in_book: true,
+            is_shiny: false,
             color_regions: [swatch(22), swatch(33), None, swatch(20), None, swatch(32)],
             saddle_label: Some("Ascendant Rex Saddle (124.0 Armor)".into()),
             inventory_count: 14,
@@ -822,6 +830,7 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             melee_pct: 185.0,
             stat_points: [(0, 0); 6],
             in_book: true,
+            is_shiny: false,
             color_regions: [swatch(8), swatch(13), None, swatch(8), None, swatch(21)],
             saddle_label: None,
             inventory_count: 2,
@@ -849,6 +858,7 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             melee_pct: 388.0,
             stat_points: [(0, 0); 6],
             in_book: true,
+            is_shiny: false,
             color_regions: [swatch(26), swatch(24), None, swatch(27), swatch(23), swatch(32)],
             saddle_label: None,
             inventory_count: 211,
@@ -876,6 +886,7 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             melee_pct: 511.2,
             stat_points: [(0, 0); 6],
             in_book: false,
+            is_shiny: true,
             color_regions: [swatch(15), swatch(32), None, swatch(9), None, swatch(34)],
             saddle_label: Some("Mastercraft Argentavis Saddle (58.0 Armor)".into()),
             inventory_count: 37,
@@ -903,6 +914,7 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             melee_pct: 466.0,
             stat_points: [(0, 0); 6],
             in_book: false,
+            is_shiny: false,
             color_regions: [swatch(29), swatch(35), None, swatch(13), None, swatch(8)],
             saddle_label: None,
             inventory_count: 0,
@@ -930,6 +942,7 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             melee_pct: 214.0,
             stat_points: [(0, 0); 6],
             in_book: false,
+            is_shiny: false,
             color_regions: [swatch(37), swatch(20), None, swatch(18), None, swatch(5)],
             saddle_label: None,
             inventory_count: 1,
@@ -957,6 +970,7 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             melee_pct: 402.0,
             stat_points: [(0, 0); 6],
             in_book: false,
+            is_shiny: false,
             color_regions: [swatch(12), None, None, None, None, swatch(30)],
             saddle_label: None,
             inventory_count: 96,
@@ -984,6 +998,7 @@ pub fn sample_entries() -> Vec<SpellEntry> {
             melee_pct: 331.0,
             stat_points: [(0, 0); 6],
             in_book: false,
+            is_shiny: false,
             color_regions: [swatch(34), swatch(33), None, swatch(9), None, swatch(22)],
             saddle_label: Some("Journeyman Ankylo Saddle (41.0 Armor)".into()),
             inventory_count: 143,
@@ -994,14 +1009,15 @@ pub fn sample_entries() -> Vec<SpellEntry> {
     ]
 }
 
-/// An open book over `sample_entries`, on the first one.
+/// An open book over `sample_entries`, on the first one (Jon's picked Layout B: searchable list).
 pub fn sample_book() -> BookModel {
     let entries = sample_entries();
     BookModel {
-        book_name: "Spell Book".into(),
+        book_name: "Dino Book".into(),
+        book_tier: 2,
         direction: GlyphDirection::RunicGrimoire,
         search: String::new(),
-        tab: BookTab::All,
+        tab: BookTab::Discovered,
         total_stored: entries.iter().filter(|e| e.in_book).count(),
         entries,
         selected: 0,
@@ -1011,7 +1027,7 @@ pub fn sample_book() -> BookModel {
         status_hint: String::new(),
         anim_time_s: 1.4,
         page_turn_t: 0.0,
-        layout: PageLayout::Spread,
+        layout: PageLayout::Index,
         portrait: None,
         turn_portrait: None,
     }

@@ -11,7 +11,7 @@ mod vault;
 mod sim;
 
 use ark_contracts::spell_book::{
-    DinoSnapshot, FLAG_BABY, FLAG_FAVORITE, FLAG_FEMALE, FLAG_IN_BOOK, RulesSettings, SpellBookSettings, StoredItem,
+    DinoSnapshot, FLAG_BABY, FLAG_FAVORITE, FLAG_FEMALE, FLAG_IN_BOOK, FLAG_SHINY, RulesSettings, SpellBookSettings, StoredItem,
     WireSpellSummary, WireStats,
 };
 
@@ -197,10 +197,16 @@ const BARS: [usize; 6] = [0, 1, 2, 3, 4, 7];
 
 /// A dino as the book's pages show it, carried or only discovered.
 pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, now_unix_s: u64) -> WireSpellSummary {
-    let flags = [(d.is_female, FLAG_FEMALE), (d.is_baby, FLAG_BABY), (favorite, FLAG_FAVORITE), (in_book, FLAG_IN_BOOK)]
-        .into_iter()
-        .filter(|&(on, _)| on)
-        .fold(0, |all, (_, flag)| all | flag);
+    let flags = [
+        (d.is_female, FLAG_FEMALE),
+        (d.is_baby, FLAG_BABY),
+        (favorite, FLAG_FAVORITE),
+        (in_book, FLAG_IN_BOOK),
+        (d.is_shiny, FLAG_SHINY),
+    ]
+    .into_iter()
+    .filter(|&(on, _)| on)
+    .fold(0, |all, (_, flag)| all | flag);
     let mating_ready_secs = d.mating_ready_unix_s.saturating_sub(now_unix_s).min(u32::MAX as u64) as u32;
     WireSpellSummary {
         spell_id: d.dino_key(),
@@ -467,6 +473,7 @@ mod tests {
             is_female: true,
             is_neutered: false,
             is_baby: false,
+            is_shiny: false,
             baby_age: 1.0,
             next_cuddle_secs: 0.0,
             cuddle_food_class: String::new(),
@@ -502,6 +509,12 @@ mod tests {
             captured_unix_s: 1_700_000_000,
         };
         assert!(diff_snapshots(&a, &a).is_empty());
+        let wire = to_wire_summary(&a, true, true, 1_700_000_000);
+        assert_eq!(wire.flags & FLAG_IN_BOOK, FLAG_IN_BOOK);
+        assert_eq!(wire.flags & FLAG_SHINY, 0);
+        let mut shiny = a.clone();
+        shiny.is_shiny = true;
+        assert_eq!(to_wire_summary(&shiny, false, false, 1_700_000_000).flags & FLAG_SHINY, FLAG_SHINY);
         let mut bad = a.clone();
         bad.color_ids[0] = 99;
         bad.items.clear();

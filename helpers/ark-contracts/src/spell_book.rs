@@ -23,6 +23,47 @@ pub const DEFAULT_ENGRAM_LEVEL: i32 = 15;
 pub const DEFAULT_ENGRAM_POINTS: i32 = 8;
 /// The three books, lowest first: metal, fabricator/electronic, Tek.
 pub const BOOK_ITEM_CLASSES: [&str; 3] = ["PrimalItem_DinoBook_Metal_C", "PrimalItem_DinoBook_Fab_C", "PrimalItem_DinoBook_Tek_C"];
+pub const BOOK_ENGRAM_CLASSES: [&str; 3] = ["EngramEntry_DinoBook_Metal_C", "EngramEntry_DinoBook_Fab_C", "EngramEntry_DinoBook_Tek_C"];
+pub const BOOK_DISPLAY_NAMES: [&str; 3] = ["Dino Book (Metal)", "Dino Book (Fabricator)", "Dino Book (Tek)"];
+/// Highest level of rune stages 1 to 4; anything above is stage 5.
+pub const STAGE_LEVEL_BOUNDS: [u16; 4] = [50, 100, 200, 300];
+
+/// Maps a dino's total level to rune stage `1..=5` using the Dino Book cut-offs (50/100/200/300).
+pub fn stage_for_level(level: u16) -> u8 {
+    1 + STAGE_LEVEL_BOUNDS.iter().filter(|&&b| level > b).count() as u8
+}
+
+/// Detects Shiny! Dinos (Workshop 2016338122) and similar shiny buffs/tags on a dino actor.
+/// Kept pure so server (`livemods`) and client (`ark-render`) agree identically.
+pub fn is_shiny_markers(buff_classes: &[&str], tags: &[&str], class_name: &str) -> bool {
+    let has_shiny = |s: &str| {
+        let low = s.to_ascii_lowercase();
+        low.contains("shiny") && !low.contains("nonshiny") && !low.contains("antishiny")
+    };
+    has_shiny(class_name) || buff_classes.iter().any(|b| has_shiny(b)) || tags.iter().any(|t| has_shiny(t))
+}
+
+/// Detects the agreed variant byte (`0..=7`, matching `ark_contracts::dino_motion::DinoVariant`).
+pub fn variant_code_for_class(class_name: &str) -> u8 {
+    let low = class_name.to_ascii_lowercase();
+    if low.contains("bionic") || low.contains("_tek_") || low.starts_with("tek") || low.contains("tek_") {
+        1
+    } else if low.contains("_ab_") || low.contains("aberrant") || low.ends_with("_ab_c") || low.contains("_bp_ab") {
+        2
+    } else if low.contains("corrupt") {
+        6
+    } else if low.contains("mega_") || low.contains("alpha_") || low.starts_with("alpha") || low.contains("megarex") || low.contains("megaraptor") || low.contains("megacarno") {
+        5
+    } else if low.contains("_bone") || low.contains("skeletal") {
+        7
+    } else if low.contains("volcano_") || low.contains("bog_") || low.contains("ocean_") || low.contains("snow_") || low.contains("lunar_") || low.contains("_x_") {
+        3
+    } else if low.contains("eden_") || low.contains("rockwell_") || low.contains("_r_") || low.contains("summoner_") {
+        4
+    } else {
+        0
+    }
+}
 
 /// Live-reloadable settings file next to the map's other livemods files (and client local overrides).
 pub const SETTINGS_FILE: &str = "spell-book.json";
@@ -328,6 +369,8 @@ pub struct DinoSnapshot {
     pub is_female: bool,
     pub is_neutered: bool,
     pub is_baby: bool,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub is_shiny: bool,
     pub baby_age: f32,
     pub next_cuddle_secs: f32,
     pub cuddle_food_class: String,
@@ -446,6 +489,8 @@ pub const FLAG_BABY: u8 = 2;
 pub const FLAG_FAVORITE: u8 = 4;
 /// Carried in the book right now; without it the dino is only remembered as discovered.
 pub const FLAG_IN_BOOK: u8 = 8;
+/// Marked shiny (e.g. Shiny! Dinos mod 2016338122).
+pub const FLAG_SHINY: u8 = 16;
 
 /// ARK's bars for a stored dino, each `[health, stamina, torpor, oxygen, food, weight]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -468,6 +513,21 @@ pub struct WireCastFx {
     pub direction: VisualDirection,
 }
 
+/// Broadcast ground rune preview while a survivor holds a Dino Book out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WireAimRune {
+    pub caster_id: u64,
+    pub unknown: bool,
+    pub progress: f32,
+    pub species_class: String,
+    pub stage: u8,
+    pub shiny: bool,
+    pub pos: [f32; 3],
+    pub normal: [f32; 3],
+    pub yaw_deg: f32,
+    pub radius_uu: f32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum SpellBookMsg {
     Config {
@@ -480,19 +540,23 @@ pub enum SpellBookMsg {
         /// Slots of the lowest book; `ListReset` carries the holder's own.
         max_stored: usize,
     },
-    /// The list follows; the holder's book carries `slots` dinos.
+    /// The list follows; the holder's book carries `slots` dinos (`tier`: 1=metal, 2=fab, 3=tek).
     ListReset {
         slots: usize,
+        tier: u8,
     },
     /// The discovery of `dino` is `progress` of the way (`0..=1`); `1` means done.
     Discover {
         dino: u64,
         progress: f32,
         paused: bool,
+        show_id: u64,
     },
     ListAdd(Vec<WireSpellSummary>),
     ListDel(u64),
     Fx(WireCastFx),
+    Show(crate::dino_motion::CastShowEvent),
+    Aim(WireAimRune),
     Result {
         ok: bool,
         text: String,
@@ -520,8 +584,87 @@ pub fn encode_list_reset(slots: usize) -> String {
     format!("{VERB} lreset {slots}")
 }
 
+pub fn encode_list_reset_tier(slots: usize, tier: u8) -> String {
+    format!("{VERB} lreset {slots}|{}", tier.clamp(1, 3))
+}
+
 pub fn encode_discover(dino: u64, progress: f32, paused: bool) -> String {
     format!("{VERB} disc {dino}|{progress:.3}|{}", u8::from(paused))
+}
+
+pub fn encode_discover_show(dino: u64, progress: f32, paused: bool, show_id: u64) -> String {
+    format!("{VERB} disc {dino}|{progress:.3}|{}|{show_id}", u8::from(paused))
+}
+
+fn action_to_code(a: crate::dino_motion::CastAction) -> u8 {
+    match a {
+        crate::dino_motion::CastAction::Deploy => 0,
+        crate::dino_motion::CastAction::Reclaim => 1,
+        crate::dino_motion::CastAction::DiscoverStart => 2,
+        crate::dino_motion::CastAction::DiscoverComplete => 3,
+        crate::dino_motion::CastAction::Cancel => 4,
+    }
+}
+
+fn action_from_code(c: u8) -> Option<crate::dino_motion::CastAction> {
+    Some(match c {
+        0 => crate::dino_motion::CastAction::Deploy,
+        1 => crate::dino_motion::CastAction::Reclaim,
+        2 => crate::dino_motion::CastAction::DiscoverStart,
+        3 => crate::dino_motion::CastAction::DiscoverComplete,
+        4 => crate::dino_motion::CastAction::Cancel,
+        _ => return None,
+    })
+}
+
+pub fn encode_show(ev: &crate::dino_motion::CastShowEvent) -> String {
+    format!(
+        "{VERB} show {}|{}|{}|{}|{:.1},{:.1},{:.1}|{:.1}|{}|{}|{}|{:.1}|{}|{}|{}|{}|{}|{:.1},{:.1},{:.1}|{:.2},{:.2},{:.2}|{:.1}|{}|{}",
+        ev.show_id,
+        ev.seed,
+        action_to_code(ev.action),
+        ev.caster_id,
+        ev.caster_pos[0], ev.caster_pos[1], ev.caster_pos[2],
+        ev.caster_yaw_deg,
+        u8::from(ev.is_local_player),
+        sanitize(&ev.dino_class),
+        ev.dino_id,
+        ev.dino_radius_uu,
+        ev.variant,
+        ev.level,
+        ev.rune_stage,
+        u8::from(ev.is_shiny),
+        ev.book_tier,
+        ev.target_pos[0], ev.target_pos[1], ev.target_pos[2],
+        ev.target_normal[0], ev.target_normal[1], ev.target_normal[2],
+        ev.radius_uu,
+        ev.duration_ms,
+        ev.appear_ms,
+    )
+}
+
+pub fn encode_aim(a: &WireAimRune) -> String {
+    format!(
+        "{VERB} aim {}|{}|{:.2}|{}|{}|{}|{:.1},{:.1},{:.1}|{:.2},{:.2},{:.2}|{:.1}|{:.1}",
+        a.caster_id,
+        u8::from(a.unknown),
+        a.progress.clamp(0.0, 1.0),
+        sanitize(&a.species_class),
+        a.stage.clamp(1, 5),
+        u8::from(a.shiny),
+        a.pos[0], a.pos[1], a.pos[2],
+        a.normal[0], a.normal[1], a.normal[2],
+        a.yaw_deg,
+        a.radius_uu,
+    )
+}
+
+pub fn encode_client_aim(a: &WireAimRune) -> String {
+    encode_aim(a)
+}
+
+pub fn encode_client_aim_clear() -> String {
+    format!("{VERB} aim off")
 }
 
 pub fn encode_list_del(spell_id: u64) -> String {
@@ -628,13 +771,19 @@ pub fn decode_server_msg(arg: &str) -> Option<SpellBookMsg> {
                 max_stored: p[6].trim().parse().ok()?,
             })
         }
-        "lreset" => Some(SpellBookMsg::ListReset { slots: rest.trim().parse().ok()? }),
+        "lreset" => {
+            let mut p = rest.split('|');
+            let slots = p.next()?.trim().parse().ok()?;
+            let tier = p.next().and_then(|t| t.trim().parse().ok()).unwrap_or(1u8).clamp(1, 3);
+            Some(SpellBookMsg::ListReset { slots, tier })
+        }
         "disc" => {
             let mut p = rest.split('|');
             let dino = p.next()?.trim().parse().ok()?;
             let progress: f32 = p.next()?.trim().parse().ok()?;
             let paused = p.next()?.trim() == "1";
-            progress.is_finite().then_some(SpellBookMsg::Discover { dino, progress: progress.clamp(0.0, 1.0), paused })
+            let show_id = p.next().and_then(|s| s.trim().parse().ok()).unwrap_or(dino);
+            progress.is_finite().then_some(SpellBookMsg::Discover { dino, progress: progress.clamp(0.0, 1.0), paused, show_id })
         }
         "ldel" => Some(SpellBookMsg::ListDel(rest.trim().parse().ok()?)),
         "ladd" => {
@@ -687,6 +836,67 @@ pub fn decode_server_msg(arg: &str) -> Option<SpellBookMsg> {
                 direction: VisualDirection::parse(p[7]).unwrap_or_default(),
             }))
         }
+        "show" => {
+            let p: Vec<&str> = rest.split('|').collect();
+            if p.len() < 20 {
+                return None;
+            }
+            Some(SpellBookMsg::Show(crate::dino_motion::CastShowEvent {
+                show_id: p[0].trim().parse().ok()?,
+                seed: p[1].trim().parse().ok()?,
+                action: action_from_code(p[2].trim().parse().ok()?)?,
+                caster_id: p[3].trim().parse().ok()?,
+                caster_pos: parse_vec3(p[4])?,
+                caster_yaw_deg: p[5].trim().parse().ok()?,
+                is_local_player: p[6].trim() == "1",
+                dino_class: p[7].trim().to_string(),
+                dino_id: p[8].trim().parse().ok()?,
+                dino_radius_uu: p[9].trim().parse().ok()?,
+                variant: p[10].trim().parse().ok()?,
+                level: p[11].trim().parse().ok()?,
+                rune_stage: p[12].trim().parse().ok()?,
+                is_shiny: p[13].trim() == "1",
+                book_tier: p[14].trim().parse().ok()?,
+                target_pos: parse_vec3(p[15])?,
+                target_normal: parse_vec3(p[16])?,
+                radius_uu: p[17].trim().parse().ok()?,
+                duration_ms: p[18].trim().parse().ok()?,
+                appear_ms: p[19].trim().parse().ok()?,
+            }))
+        }
+        "aim" => {
+            if rest.trim() == "off" {
+                return Some(SpellBookMsg::Aim(WireAimRune {
+                    caster_id: 0,
+                    unknown: false,
+                    progress: 0.0,
+                    species_class: String::new(),
+                    stage: 1,
+                    shiny: false,
+                    pos: [0.0; 3],
+                    normal: [0.0, 0.0, 1.0],
+                    yaw_deg: 0.0,
+                    radius_uu: 0.0,
+                }));
+            }
+            let p: Vec<&str> = rest.split('|').collect();
+            if p.len() < 10 {
+                return None;
+            }
+            let progress: f32 = p[2].trim().parse().ok()?;
+            Some(SpellBookMsg::Aim(WireAimRune {
+                caster_id: p[0].trim().parse().ok()?,
+                unknown: p[1].trim() == "1",
+                progress: if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 },
+                species_class: p[3].trim().to_string(),
+                stage: p[4].trim().parse::<u8>().ok()?.clamp(1, 5),
+                shiny: p[5].trim() == "1",
+                pos: parse_vec3(p[6])?,
+                normal: parse_vec3(p[7])?,
+                yaw_deg: p[8].trim().parse().ok()?,
+                radius_uu: p[9].trim().parse().ok()?,
+            }))
+        }
         "res" => {
             let (tag, text) = rest.split_once('|')?;
             Some(SpellBookMsg::Result { ok: tag.trim() == "ok", text: text.trim().to_string() })
@@ -715,6 +925,7 @@ mod tests {
             is_female: false,
             is_neutered: false,
             is_baby: false,
+            is_shiny: false,
             baby_age: 1.0,
             next_cuddle_secs: 0.0,
             cuddle_food_class: String::new(),
@@ -799,7 +1010,50 @@ mod tests {
             direction: VisualDirection::RunicGrimoire,
         };
         let disc = encode_discover(u64::MAX, 0.5, true);
-        assert_eq!(decode_server_msg(disc.strip_prefix("spellbook ").unwrap()), Some(SpellBookMsg::Discover { dino: u64::MAX, progress: 0.5, paused: true }));
+        assert_eq!(decode_server_msg(disc.strip_prefix("spellbook ").unwrap()), Some(SpellBookMsg::Discover { dino: u64::MAX, progress: 0.5, paused: true, show_id: u64::MAX }));
+        let show = crate::dino_motion::CastShowEvent {
+            show_id: 77,
+            seed: 123456,
+            action: crate::dino_motion::CastAction::Deploy,
+            caster_id: 99,
+            caster_pos: [1.0, 2.0, 3.0],
+            caster_yaw_deg: 90.0,
+            is_local_player: true,
+            dino_class: "Rex_Character_BP_C".into(),
+            dino_id: 55,
+            dino_radius_uu: 180.0,
+            variant: 1,
+            level: 280,
+            rune_stage: 4,
+            is_shiny: true,
+            book_tier: 3,
+            target_pos: [400.0, 200.0, 10.0],
+            target_normal: [0.0, 0.0, 1.0],
+            radius_uu: 430.0,
+            duration_ms: 1900,
+            appear_ms: crate::dino_motion::DEPLOY_APPEAR_MS,
+        };
+        let show_enc = encode_show(&show);
+        assert!(show_enc.len() <= MAX_WIRE_LEN, "show wire {} > {MAX_WIRE_LEN}", show_enc.len());
+        assert_eq!(decode_server_msg(show_enc.strip_prefix("spellbook ").unwrap()), Some(SpellBookMsg::Show(show)));
+        let aim = WireAimRune {
+            caster_id: 99,
+            unknown: true,
+            progress: 0.42,
+            species_class: "Dodo_Character_BP_C".into(),
+            stage: 2,
+            shiny: true,
+            pos: [10.0, 20.0, 30.0],
+            normal: [0.0, 0.0, 1.0],
+            yaw_deg: 15.0,
+            radius_uu: 180.0,
+        };
+        let aim_enc = encode_aim(&aim);
+        assert!(aim_enc.len() <= MAX_WIRE_LEN);
+        assert_eq!(decode_server_msg(aim_enc.strip_prefix("spellbook ").unwrap()), Some(SpellBookMsg::Aim(aim)));
+        assert!(is_shiny_markers(&["Buff_ShinyDinos_C"], &[], "Rex_Character_BP_C"));
+        assert!(!is_shiny_markers(&["Buff_TekGlow_C"], &[], "Rex_Character_BP_C"));
+        assert_eq!([1, 50, 51, 100, 101, 200, 201, 300, 301].map(stage_for_level), [1, 1, 2, 2, 3, 3, 4, 4, 5]);
         let fx_enc = encode_fx(&fx);
         assert_eq!(decode_server_msg(fx_enc.strip_prefix("spellbook ").unwrap()), Some(SpellBookMsg::Fx(fx)));
 

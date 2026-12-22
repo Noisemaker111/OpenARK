@@ -21,6 +21,8 @@ const SYM_PLAY_SOUND_AT_LOC: &str =
     "?PlaySoundAtLocation@UGameplayStatics@@SAXPEAVUObject@@PEAVUSoundBase@@VFVector@@MMMPEAVUSoundAttenuation@@_N@Z";
 const SYM_STATIC_FIND_OBJECT: &str =
     "?StaticFindObject@@YAPEAVUObject@@PEAVUClass@@PEAV1@PEB_W_N@Z";
+const SYM_STATIC_LOAD_OBJECT: &str =
+    "?StaticLoadObject@@YAPEAVUObject@@PEAVUClass@@PEAV1@PEB_W2IPEAVUPackageMap@@_N@Z";
 const SYM_SOUND_BASE_CLASS: &str = "?StaticClass@USoundBase@@SAPEAVUClass@@XZ";
 const ANY_PACKAGE: usize = usize::MAX;
 
@@ -148,30 +150,46 @@ pub fn flush_world_cues(world_ctx: *mut c_void) {
     if pending.is_empty() {
         return;
     }
+    // On Win64 MSVC ABI, 12-byte FVector is passed by pointer (`*const [f32; 3]`), never by value.
     type PlayAtLocFn =
-        unsafe extern "system" fn(*mut c_void, *mut c_void, [f32; 3], f32, f32, f32, *mut c_void, bool);
+        unsafe extern "system" fn(*mut c_void, *mut c_void, *const [f32; 3], f32, f32, f32, *mut c_void, bool);
     type FindObjFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *const u16, bool) -> *mut c_void;
+    type LoadObjFn = unsafe extern "system" fn(
+        *mut c_void,
+        *mut c_void,
+        *const u16,
+        *const u16,
+        u32,
+        *mut c_void,
+        bool,
+    ) -> *mut c_void;
     type StaticClassFn = unsafe extern "system" fn() -> *mut c_void;
 
-    let (Some(play_fn), Some(find_fn), Some(cls_fn)) = (
+    let (Some(play_fn), Some(cls_fn)) = (
         sym(SYM_PLAY_SOUND_AT_LOC).and_then(GameFn::<PlayAtLocFn>::from_addr),
-        sym(SYM_STATIC_FIND_OBJECT).and_then(GameFn::<FindObjFn>::from_addr),
         sym(SYM_SOUND_BASE_CLASS).and_then(GameFn::<StaticClassFn>::from_addr),
     ) else {
         return;
     };
+    let find_fn = sym(SYM_STATIC_FIND_OBJECT).and_then(GameFn::<FindObjFn>::from_addr);
+    let load_fn = sym(SYM_STATIC_LOAD_OBJECT).and_then(GameFn::<LoadObjFn>::from_addr);
     let sound_cls = unsafe { (cls_fn.as_fn())() };
     if !DefaultUserAddr::is_valid(sound_cls as usize) {
         return;
     }
     for (pos, cue_path, vol) in pending {
         let wp = wide(&cue_path);
-        let cue = unsafe {
-            (find_fn.as_fn())(sound_cls, core::ptr::without_provenance_mut(ANY_PACKAGE), wp.as_ptr(), false)
-        };
+        let mut cue = find_fn
+            .map(|f| unsafe { (f.as_fn())(sound_cls, core::ptr::without_provenance_mut(ANY_PACKAGE), wp.as_ptr(), false) })
+            .unwrap_or(core::ptr::null_mut());
+        if !DefaultUserAddr::is_valid(cue as usize)
+            && let Some(lf) = load_fn
+        {
+            cue = unsafe { (lf.as_fn())(sound_cls, core::ptr::null_mut(), wp.as_ptr(), core::ptr::null(), 0, core::ptr::null_mut(), true) };
+        }
         if DefaultUserAddr::is_valid(cue as usize) {
             unsafe {
-                (play_fn.as_fn())(world_ctx, cue, pos, vol, 1.0, 0.0, core::ptr::null_mut(), false);
+                (play_fn.as_fn())(world_ctx, cue, &pos, vol, 1.0, 0.0, core::ptr::null_mut(), false);
             }
         }
     }

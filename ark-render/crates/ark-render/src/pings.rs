@@ -3346,6 +3346,91 @@ unsafe fn trace_crosshair(f: &TraceFns, pc: *mut c_void) -> (Option<[f32; 3]>, O
     (world_pt, None)
 }
 
+/// What a player holding a Dino Book is aiming at right now.
+#[derive(Clone, Debug)]
+pub(crate) enum BookAimHit {
+    Dino {
+        dino_key: u64,
+        pos: [f32; 3],
+        species_class: String,
+        level: u16,
+        is_shiny: bool,
+        is_tribe_or_own: bool,
+    },
+    Ground {
+        pos: [f32; 3],
+        normal: [f32; 3],
+        yaw_deg: f32,
+    },
+}
+
+/// Reuses the crosshair trace so Dino Books share exact UE4 ray/capsule hit detection with pings.
+pub(crate) fn trace_book_aim(pc: *mut c_void, max_dist_cm: f32) -> Option<BookAimHit> {
+    let f = FNS.get()?;
+    let (pt_opt, creature_opt) = unsafe { trace_crosshair(f, pc) };
+    let mut view_loc = [0f32; 3];
+    let mut view_rot = [0f32; 3];
+    unsafe { (f.get_view_point)(pc, &mut view_loc, &mut view_rot) };
+    if let Some(c) = creature_opt {
+        let dist = (0..3).map(|i| (c.center[i] - view_loc[i]).powi(2)).sum::<f32>().sqrt();
+        if dist <= max_dist_cm && (c.dino_id1 != 0 || c.dino_id2 != 0) {
+            let mut actor = 0usize;
+            if let (Some(wa), Some(wg)) = (c.weak_actor, f.weak_get) {
+                actor = unsafe { wg(wa.as_ptr().cast()) } as usize;
+            }
+            let species_class = if actor >= 0x10000 { crate::agent::ui::class_name(actor) } else { c.display.clone() };
+            let mut buff_classes = Vec::new();
+            if actor >= 0x10000
+                && let Some(actor_ptr) = GamePtr::<u8>::new(actor)
+                && let Some(data_addr) = actor_ptr.read_at::<usize>(crate::game::field::APrimalCharacter_Buffs)
+                && let Some(num) = actor_ptr.read_at::<i32>(crate::game::field::APrimalCharacter_Buffs + 8)
+                && num > 0
+                && num <= 128
+                && let Some(data) = GamePtr::<usize>::new(data_addr)
+            {
+                for i in 0..num as usize {
+                    if let Some(buff) = data.read_at::<usize>(i * 8).filter(|&b| GamePtr::<c_void>::new(b).is_some()) {
+                        buff_classes.push(crate::agent::ui::class_name(buff));
+                    }
+                }
+            }
+            let buff_refs: Vec<&str> = buff_classes.iter().map(String::as_str).collect();
+            let is_shiny = ark_contracts::spell_book::is_shiny_markers(&buff_refs, &[c.display.as_str()], &species_class);
+            let dino_key = (u64::from(c.dino_id1) << 32) | u64::from(c.dino_id2);
+            let ground_pos = if c.bounds.half_height_uu > 0.0 {
+                [c.center[0], c.center[1], c.center[2] - c.bounds.half_height_uu]
+            } else {
+                pt_opt.unwrap_or(c.center)
+            };
+            return Some(BookAimHit::Dino {
+                dino_key,
+                pos: ground_pos,
+                species_class,
+                level: c.level.min(u32::from(u16::MAX)) as u16,
+                is_shiny,
+                is_tribe_or_own: matches!(c.kind, CreatureKind::Tamed),
+            });
+        }
+    }
+    let pos = pt_opt?;
+    let dist = (0..3).map(|i| (pos[i] - view_loc[i]).powi(2)).sum::<f32>().sqrt();
+    if !dist.is_finite() || dist > max_dist_cm {
+        return None;
+    }
+    let world = unsafe { (f.get_world)(pc) };
+    let end = trace_end(view_loc, view_rot[0], view_rot[1], (dist + 60.0).min(max_dist_cm));
+    let pawn = pawn_of(pc) as usize;
+    let ignores = collect_trace_ignore_list(&[pawn]);
+    let normal = unsafe { run_single_trace(f, world, &view_loc, &end, ECC_WEAPON, &ignores) }
+        .and_then(|(hit, _)| {
+            let n: [f32; 3] = unsafe { *(hit.0.as_ptr().add(crate::game::field::FHitResult_ImpactNormal) as *const [f32; 3]) };
+            (n.iter().all(|v| v.is_finite()) && (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) > 0.25).then_some(n)
+        })
+        .unwrap_or([0.0, 0.0, 1.0]);
+    let facing = (view_rot[1] + 360.0) % 360.0 - 180.0;
+    Some(BookAimHit::Ground { pos, normal, yaw_deg: facing })
+}
+
 /// Game thread, every tick while joined to a server speaking our `arkmods` channel.
 pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
     let Some(f) = FNS.get() else { return };

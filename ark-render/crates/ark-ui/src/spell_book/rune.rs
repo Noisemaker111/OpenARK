@@ -25,18 +25,60 @@ pub enum Rune<'a> {
 
 const CLEAR: Color = Color::rgba(0.0, 0.0, 0.0, 0.0);
 
+/// Progressive piece-by-piece reveal weights (`0..=1`), matching `dino_motion::RuneBuildState`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RuneBuild {
+    pub fade: f32,
+    pub scorch_alpha: f32,
+    pub outer_ring_draw: f32,
+    pub glyph_ring_draw: f32,
+    pub star_sigils_draw: f32,
+    pub crown_blades_draw: f32,
+    pub pillar_alpha: f32,
+    pub cracks_draw: f32,
+    pub shiny_shards_alpha: f32,
+    pub emblem_reveal: f32,
+    pub spin_rad: f32,
+    pub pulse: f32,
+}
+
+impl Default for RuneBuild {
+    fn default() -> Self {
+        Self {
+            fade: 1.0,
+            scorch_alpha: 1.0,
+            outer_ring_draw: 1.0,
+            glyph_ring_draw: 1.0,
+            star_sigils_draw: 1.0,
+            crown_blades_draw: 1.0,
+            pillar_alpha: 1.0,
+            cracks_draw: 1.0,
+            shiny_shards_alpha: 1.0,
+            emblem_reveal: 1.0,
+            spin_rad: 0.0,
+            pulse: 1.0,
+        }
+    }
+}
+
 /// Draws `rune` flat on the projector's ground plane. `base_scale` is the rune's radius on screen
 /// in pixels, which sets the stroke widths.
 pub fn draw_rune<P: GlyphProjector>(list: &mut DrawList, rune: Rune<'_>, proj: &P, base_scale: f32, time_s: f32, fade: f32) {
-    let fade = fade.clamp(0.0, 1.0);
+    draw_rune_built(list, rune, proj, base_scale, time_s, RuneBuild { fade, ..RuneBuild::default() });
+}
+
+/// Draws `rune` progressively with `build` factors so the ground rune grows piece by piece in sync
+/// with `dino_motion::fx_timeline` and Ask 121's studio.
+pub fn draw_rune_built<P: GlyphProjector>(list: &mut DrawList, rune: Rune<'_>, proj: &P, base_scale: f32, time_s: f32, build: RuneBuild) {
+    let fade = build.fade.clamp(0.0, 1.0);
     if fade <= 0.01 {
         return;
     }
     let mut c = Canvas3D::new(proj, base_scale);
     match rune {
         Rune::Unknown { progress } => unknown(&mut c, progress, time_s, fade),
-        Rune::Dino { spec, stage, shiny: false } => staged(&mut c, spec, stage.clamp(1, 5), time_s, fade),
-        Rune::Dino { spec, stage, shiny: true } => shiny(&mut c, spec, stage.clamp(1, 5), time_s, fade),
+        Rune::Dino { spec, stage, shiny: false } => staged(&mut c, spec, stage.clamp(1, 5), time_s, fade, build),
+        Rune::Dino { spec, stage, shiny: true } => shiny(&mut c, spec, stage.clamp(1, 5), time_s, fade, build),
     }
     c.flush(list);
 }
@@ -72,107 +114,133 @@ impl Ink {
     }
 }
 
-fn staged<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, spec: &DinoGlyphSpec, stage: u8, time_s: f32, fade: f32) {
+fn staged<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, spec: &DinoGlyphSpec, stage: u8, time_s: f32, fade: f32, b: RuneBuild) {
     let ink = Ink::of(spec, fade);
     let Ink { pri, sec, glow, scorch } = ink;
     let k = stage_scale(stage);
-    let turn = time_s * 0.18 * if spec.rune_seed & 1 == 0 { 1.0 } else { -1.0 };
-    let breathe = 1.0 + 0.05 * (time_s * 2.0).sin();
+    let turn = b.spin_rad + time_s * 0.18 * if spec.rune_seed & 1 == 0 { 1.0 } else { -1.0 };
+    let breathe = (1.0 + 0.05 * (time_s * 2.0).sin()) * b.pulse.clamp(0.7, 1.45);
+    let scorch_k = b.scorch_alpha.clamp(0.0, 1.0);
+    let ring_k = b.outer_ring_draw.clamp(0.0, 1.0);
+    let glyph_k = b.glyph_ring_draw.clamp(0.0, 1.0);
+    let star_k = b.star_sigils_draw.clamp(0.0, 1.0);
+    let crown_k = b.crown_blades_draw.clamp(0.0, 1.0);
+    let crack_k = b.cracks_draw.clamp(0.0, 1.0);
+    let pillar_k = b.pillar_alpha.clamp(0.0, 1.0);
+    let emblem_k = b.emblem_reveal.clamp(0.0, 1.0);
 
     // Scorched ground under the strokes, and the light they throw.
     let reach = [0.98, 1.14, 1.20, 1.40, 1.75][usize::from(stage - 1)] * k;
-    c.radial_disc(reach * 1.12, 0.0, 40, scorch.with_alpha(0.90 * fade), false);
-    c.radial_disc(reach * 1.25, 0.0, 40, pri.with_alpha((0.08 + 0.035 * f32::from(stage)) * fade * breathe), true);
+    if scorch_k > 0.01 {
+        c.radial_disc(reach * 1.12, 0.0, 40, scorch.with_alpha(0.90 * fade * scorch_k), false);
+        c.radial_disc(reach * 1.25, 0.0, 40, pri.with_alpha((0.08 + 0.035 * f32::from(stage)) * fade * scorch_k * breathe), true);
+    }
 
     // 1: one ring, four compass ticks, the dino's emblem.
-    c.arc_3d(0.82 * k, 0.0, 0.0, TAU, 56, 0.026, pri, glow, scorch);
-    for i in 0..4 {
-        let a = turn + i as f32 * FRAC_PI_2;
-        c.stroke_3d(&[at(0.82 * k, a, 0.0), at(0.97 * k, a, 0.0)], 0.030, pri, glow, scorch);
+    if ring_k > 0.01 {
+        c.arc_3d(0.82 * k, 0.0, 0.0, TAU * ring_k, 56, 0.026, pri, glow, scorch);
+        let ticks = (4.0 * ring_k).ceil() as usize;
+        for i in 0..ticks {
+            let a = turn + i as f32 * FRAC_PI_2;
+            c.stroke_3d(&[at(0.82 * k, a, 0.0), at(0.97 * k, a, 0.0)], 0.030, pri, glow, scorch);
+        }
     }
 
     // 2: a second ring and a band of letters between them.
-    if stage >= 2 {
-        c.arc_3d(1.04 * k, 0.0, 0.0, TAU, 64, 0.022, pri, glow, scorch);
-        for i in 0..18 {
+    if stage >= 2 && glyph_k > 0.01 {
+        c.arc_3d(1.04 * k, 0.0, 0.0, TAU * glyph_k, 64, 0.022, pri, glow, scorch);
+        let runes = (18.0 * glyph_k).ceil() as u64;
+        for i in 0..runes {
             let a = -turn * 1.3 + (i as f32 + 0.5) / 18.0 * TAU;
             draw_mini_rune(c, a, 0.93 * k, 0.062 * k, 0.0, spec.rune_seed.wrapping_add(i * 17), sec, glow.with_alpha(0.6 * fade), scorch);
         }
     }
 
     // 3: a six-pointed seal across the middle and four sigil discs on the ring.
-    if stage >= 3 {
+    if stage >= 3 && star_k > 0.01 {
         for tri in 0..2 {
             let start = -turn + tri as f32 * PI;
-            let pts: Vec<[f32; 3]> = (0..=3).map(|i| at(0.80 * k, start - FRAC_PI_2 + i as f32 * TAU / 3.0, 0.0)).collect();
-            c.stroke_3d(&pts, 0.016, sec.with_alpha(0.92 * fade), glow.with_alpha(0.55 * fade), scorch);
+            let pts: Vec<[f32; 3]> = (0..=3).map(|i| at(0.80 * k * star_k, start - FRAC_PI_2 + i as f32 * TAU / 3.0, 0.0)).collect();
+            c.stroke_3d(&pts, 0.016, sec.with_alpha(0.92 * fade * star_k), glow.with_alpha(0.55 * fade * star_k), scorch);
         }
-        for i in 0..4 {
+        let discs = (4.0 * star_k).ceil() as usize;
+        for i in 0..discs {
             let a = turn + (i as f32 + 0.5) * FRAC_PI_2;
-            disc_sigil(c, at(1.04 * k, a, 0.0), 0.15 * k, spec.rune_seed.wrapping_add(i as u64 * 31), &ink);
+            disc_sigil(c, at(1.04 * k, a, 0.0), 0.15 * k * star_k, spec.rune_seed.wrapping_add(i as u64 * 31), &ink);
         }
     }
 
     // 4: a crown of flame points and six standing lights.
-    if stage >= 4 {
-        c.arc_3d(1.14 * k, 0.0, 0.0, TAU, 72, 0.014, sec, glow, scorch);
+    if stage >= 4 && crown_k > 0.01 {
+        c.arc_3d(1.14 * k, 0.0, 0.0, TAU * crown_k, 72, 0.014, sec, glow, scorch);
         let points = 24;
-        for i in 0..points {
+        for i in 0..(points as f32 * crown_k).ceil() as usize {
             let a = turn * 0.7 + i as f32 / points as f32 * TAU;
-            let tip = if i % 2 == 0 { 1.42 } else { 1.28 } * k;
+            let tip = (if i % 2 == 0 { 1.42 } else { 1.28 }) * k * (0.6 + 0.4 * crown_k);
             let half = PI / points as f32 * 0.72;
             let (l, t, r) = (at(1.15 * k, a - half, 0.0), at(tip, a + half * 0.35, 0.0), at(1.15 * k, a + half, 0.0));
-            c.fill_poly_3d(&[l, t, r], pri.with_alpha(0.42 * fade), false);
-            c.stroke_3d(&[l, t, r], 0.014, pri, glow, scorch);
+            c.fill_poly_3d(&[l, t, r], pri.with_alpha(0.42 * fade * crown_k), false);
+            c.stroke_3d(&[l, t, r], 0.014, pri.with_alpha(fade * crown_k), glow.with_alpha(fade * crown_k), scorch);
         }
-        for i in 0..6 {
-            let p = at(1.04 * k, -turn * 1.6 + i as f32 / 6.0 * TAU, 0.0);
-            c.vertical_pillar(p[0], p[1], 0.0, 0.55 * breathe, 0.055, glow.with_alpha(0.55 * fade));
-            c.star_node(p[0], p[1], 0.55 * breathe, 0.028, glow, true);
+        if pillar_k > 0.01 {
+            for i in 0..6 {
+                let p = at(1.04 * k, -turn * 1.6 + i as f32 / 6.0 * TAU, 0.0);
+                c.vertical_pillar(p[0], p[1], 0.0, 0.55 * breathe * pillar_k, 0.055, glow.with_alpha(0.55 * fade * pillar_k));
+                c.star_node(p[0], p[1], 0.55 * breathe * pillar_k, 0.028, glow.with_alpha(fade * pillar_k), true);
+            }
         }
     }
 
     // 5: split earth, four stone blades, a second ring hanging in the air and a column of light.
     if stage >= 5 {
-        for i in 0..10u64 {
-            let h = spec.rune_seed.wrapping_mul(2862933555777941757).wrapping_add(i.wrapping_mul(3037000493));
-            let base = i as f32 / 10.0 * TAU + 0.21;
-            let mut crack = Vec::with_capacity(5);
-            for s in 0..5 {
-                let t = s as f32 / 4.0;
-                let jag = (((h >> (s * 5 + 8)) & 0xF) as f32 / 15.0 - 0.5) * 0.26 * t;
-                crack.push(at((1.44 + 0.46 * t) * k, base + jag, 0.0));
+        if crack_k > 0.01 {
+            for i in 0..10u64 {
+                let h = spec.rune_seed.wrapping_mul(2862933555777941757).wrapping_add(i.wrapping_mul(3037000493));
+                let base = i as f32 / 10.0 * TAU + 0.21;
+                let mut crack = Vec::with_capacity(5);
+                for s in 0..5 {
+                    let t = s as f32 / 4.0 * crack_k;
+                    let jag = (((h >> (s * 5 + 8)) & 0xF) as f32 / 15.0 - 0.5) * 0.26 * t;
+                    crack.push(at((1.44 + 0.46 * t) * k, base + jag, 0.0));
+                }
+                c.stroke_3d(&crack, 0.030, Color::hex(0x0A0604, 0.92 * fade * crack_k), CLEAR, CLEAR);
+                c.stroke_3d(&crack[..4], 0.010, glow.with_alpha(fade * crack_k), pri.with_alpha(fade * crack_k), CLEAR);
             }
-            c.stroke_3d(&crack, 0.030, Color::hex(0x0A0604, 0.92 * fade), CLEAR, CLEAR);
-            c.stroke_3d(&crack[..4], 0.010, glow, pri, CLEAR);
         }
-        for i in 0..4 {
-            let a0 = -turn * 0.8 + i as f32 * FRAC_PI_2 + 0.16;
-            c.arc_3d(1.55 * k, 0.0, a0, a0 + FRAC_PI_2 - 0.32, 20, 0.040, pri, glow, scorch);
-            c.arc_3d(1.66 * k, 0.0, a0 + 0.12, a0 + FRAC_PI_2 - 0.44, 16, 0.014, sec, glow, scorch);
-            // A standing blade in each gap of the broken ring, taller at the back.
-            blade(c, -turn * 0.8 + i as f32 * FRAC_PI_2, 1.55 * k, 0.17 * k, 1.20, &ink, fade);
+        if crown_k > 0.01 {
+            for i in 0..4 {
+                let a0 = -turn * 0.8 + i as f32 * FRAC_PI_2 + 0.16;
+                c.arc_3d(1.55 * k, 0.0, a0, a0 + (FRAC_PI_2 - 0.32) * crown_k, 20, 0.040, pri, glow, scorch);
+                c.arc_3d(1.66 * k, 0.0, a0 + 0.12, a0 + (FRAC_PI_2 - 0.44) * crown_k, 16, 0.014, sec, glow, scorch);
+                blade(c, -turn * 0.8 + i as f32 * FRAC_PI_2, 1.55 * k, 0.17 * k, 1.20 * crown_k, &ink, fade);
+            }
         }
-        let z = 0.62 + 0.05 * (time_s * 1.4).sin();
-        c.arc_3d(0.92 * k, z, 0.0, TAU, 48, 0.028, sec.with_alpha(0.85 * fade), glow.with_alpha(0.7 * fade), CLEAR);
-        for i in 0..8 {
-            let a = -turn * 2.2 + i as f32 / 8.0 * TAU;
-            c.stroke_3d(&[at(0.92 * k, a, z), at(1.10 * k, a, z + 0.20)], 0.028, glow, glow, CLEAR);
+        if pillar_k > 0.01 {
+            let z = (0.62 + 0.05 * (time_s * 1.4).sin()) * pillar_k;
+            c.arc_3d(0.92 * k, z, 0.0, TAU, 48, 0.028, sec.with_alpha(0.85 * fade * pillar_k), glow.with_alpha(0.7 * fade * pillar_k), CLEAR);
+            for i in 0..8 {
+                let a = -turn * 2.2 + i as f32 / 8.0 * TAU;
+                c.stroke_3d(&[at(0.92 * k, a, z), at(1.10 * k, a, z + 0.20 * pillar_k)], 0.028, glow.with_alpha(fade * pillar_k), glow.with_alpha(fade * pillar_k), CLEAR);
+            }
+            c.vertical_pillar(0.0, 0.0, 0.0, 1.85 * breathe * pillar_k, 0.38, glow.with_alpha(0.50 * fade * pillar_k));
         }
-        c.vertical_pillar(0.0, 0.0, 0.0, 1.85 * breathe, 0.38, glow.with_alpha(0.50 * fade));
     }
 
-    if spec.variant != VariantKind::Standard {
+    if spec.variant != VariantKind::Standard && ring_k > 0.2 {
         draw_variant_overlay(c, spec.variant, turn, 0.0, sec, glow, scorch);
     }
-    draw_runic_emblem(c, spec, 0.54 * k, 0.03, pri, sec, glow, scorch);
+    if emblem_k > 0.02 {
+        draw_runic_emblem(c, spec, 0.54 * k * (0.7 + 0.3 * emblem_k), 0.03, pri.with_alpha(fade * emblem_k), sec.with_alpha(fade * emblem_k), glow.with_alpha(fade * emblem_k), scorch.with_alpha(0.86 * fade * emblem_k));
+    }
 
     // Motes rising off the ground: more of them the higher the stage.
-    for i in 0..u32::from(stage - 1) * 5 {
-        let phase = (time_s * 0.35 + i as f32 * 0.137) % 1.0;
-        let a = i as f32 * 2.39996 + turn;
-        let r = (0.25 + ((i * 37) % 11) as f32 / 11.0 * 0.9) * k;
-        c.star_node(a.cos() * r, a.sin() * r, phase * (0.25 + 0.2 * f32::from(stage)), 0.016, glow.with_alpha((1.0 - phase) * fade), i % 4 == 0);
+    if pillar_k > 0.05 {
+        for i in 0..u32::from(stage - 1) * 5 {
+            let phase = (time_s * 0.35 + i as f32 * 0.137) % 1.0;
+            let a = i as f32 * 2.39996 + turn;
+            let r = (0.25 + ((i * 37) % 11) as f32 / 11.0 * 0.9) * k;
+            c.star_node(a.cos() * r, a.sin() * r, phase * (0.25 + 0.2 * f32::from(stage)), 0.016, glow.with_alpha((1.0 - phase) * fade * pillar_k), i % 4 == 0);
+        }
     }
 }
 
@@ -213,58 +281,72 @@ fn blade<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, a: f32, r: f32, half: f32, 
 
 /// A shiny's rune shares nothing with the stages: a cut crystal of light in shifting colours,
 /// with floating gems and glints. Level still sets its size.
-fn shiny<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, spec: &DinoGlyphSpec, stage: u8, time_s: f32, fade: f32) {
+fn shiny<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, spec: &DinoGlyphSpec, stage: u8, time_s: f32, fade: f32, b: RuneBuild) {
     let k = stage_scale(stage) * 1.04;
-    let turn = time_s * 0.14;
+    let turn = b.spin_rad + time_s * 0.14;
+    let shard_k = b.shiny_shards_alpha.clamp(0.0, 1.0);
+    let ring_k = b.outer_ring_draw.clamp(0.0, 1.0);
+    let emblem_k = b.emblem_reveal.clamp(0.0, 1.0);
+    let pillar_k = b.pillar_alpha.clamp(0.0, 1.0);
     let prism = |t: f32, alpha: f32| {
         let h = (t + time_s * 0.12) * TAU;
         let ch = |shift: f32| 0.68 + 0.32 * (h + shift).cos();
         Color::rgba(ch(0.0), ch(-TAU / 3.0), ch(TAU / 3.0), alpha * fade)
     };
     let white = Color::rgba(1.0, 0.98, 0.92, fade);
-    let night = Color::hex(0x0C0A1E, 0.88 * fade);
+    let night = Color::hex(0x0C0A1E, 0.88 * fade * b.scorch_alpha.clamp(0.0, 1.0));
     c.radial_disc(1.75 * k, 0.0, 40, night, false);
-    c.radial_disc(1.90 * k, 0.0, 40, prism(0.0, 0.22), true);
+    c.radial_disc(1.90 * k, 0.0, 40, prism(0.0, 0.22 * b.scorch_alpha.clamp(0.0, 1.0)), true);
 
     // Twelve long and short crystal rays, each cut into a light and a dark face.
-    for i in 0..12 {
-        let a = turn + i as f32 / 12.0 * TAU;
-        let long = i % 2 == 0;
-        let (tip, half, base) = if long { (1.72, 0.14, 0.92) } else { (1.28, 0.17, 0.88) };
-        let col = prism(i as f32 / 12.0, 1.0);
-        let (t, l, r, root) = (at(tip * k, a, 0.0), at(base * 1.12 * k, a - half, 0.0), at(base * 1.12 * k, a + half, 0.0), at(base * 0.82 * k, a, 0.0));
-        c.fill_tri_3d(root, l, t, col.with_alpha(0.62 * fade), CLEAR, false);
-        c.fill_tri_3d(root, t, r, mix(col, night, 0.62).with_alpha(0.85 * fade), CLEAR, false);
-        c.stroke_3d(&[root, l, t, r, root], 0.012, white.with_alpha(0.9 * fade), col, CLEAR);
-        c.stroke_3d(&[root, t], 0.008, white, col, CLEAR);
+    if shard_k > 0.01 {
+        for i in 0..12 {
+            let a = turn + i as f32 / 12.0 * TAU;
+            let long = i % 2 == 0;
+            let (tip, half, base) = if long { (1.72, 0.14, 0.92) } else { (1.28, 0.17, 0.88) };
+            let col = prism(i as f32 / 12.0, shard_k);
+            let (t, l, r, root) = (at(tip * k * (0.65 + 0.35 * shard_k), a, 0.0), at(base * 1.12 * k, a - half, 0.0), at(base * 1.12 * k, a + half, 0.0), at(base * 0.82 * k, a, 0.0));
+            c.fill_tri_3d(root, l, t, col.with_alpha(0.62 * fade * shard_k), CLEAR, false);
+            c.fill_tri_3d(root, t, r, mix(col, night, 0.62).with_alpha(0.85 * fade * shard_k), CLEAR, false);
+            c.stroke_3d(&[root, l, t, r, root], 0.012, white.with_alpha(0.9 * fade * shard_k), col, CLEAR);
+            c.stroke_3d(&[root, t], 0.008, white.with_alpha(fade * shard_k), col, CLEAR);
+        }
     }
     // Two squares turned against each other, and a thin eight-pointed web.
-    for (n, r) in [(0, 0.90), (1, 0.90)] {
-        let pts: Vec<[f32; 3]> = (0..=4).map(|i| at(r * k, -turn + n as f32 * PI / 4.0 + i as f32 * FRAC_PI_2, 0.0)).collect();
-        c.stroke_3d(&pts, 0.022, white, prism(0.25 + n as f32 * 0.5, 1.0), night);
+    if ring_k > 0.01 {
+        for (n, r) in [(0, 0.90), (1, 0.90)] {
+            let pts: Vec<[f32; 3]> = (0..=4).map(|i| at(r * k * ring_k, -turn + n as f32 * PI / 4.0 + i as f32 * FRAC_PI_2, 0.0)).collect();
+            c.stroke_3d(&pts, 0.022, white.with_alpha(fade * ring_k), prism(0.25 + n as f32 * 0.5, ring_k), night);
+        }
+        let web: Vec<[f32; 3]> = (0..=8).map(|i| at(0.84 * k * ring_k, turn * 2.0 + (i * 3 % 8) as f32 * PI / 4.0, 0.0)).collect();
+        c.stroke_3d(&web, 0.007, prism(0.6, 0.75 * ring_k), prism(0.6, 0.5 * ring_k), CLEAR);
     }
-    let web: Vec<[f32; 3]> = (0..=8).map(|i| at(0.84 * k, turn * 2.0 + (i * 3 % 8) as f32 * PI / 4.0, 0.0)).collect();
-    c.stroke_3d(&web, 0.007, prism(0.6, 0.75), prism(0.6, 0.5), CLEAR);
 
-    let pri = mix(white, prism(0.1, 1.0), 0.45);
-    let sec = prism(0.55, 1.0);
-    draw_runic_emblem(c, spec, 0.52 * k, 0.04, pri, sec, white, night);
+    if emblem_k > 0.02 {
+        let pri = mix(white, prism(0.1, 1.0), 0.45).with_alpha(fade * emblem_k);
+        let sec = prism(0.55, emblem_k);
+        draw_runic_emblem(c, spec, 0.52 * k * (0.7 + 0.3 * emblem_k), 0.04, pri, sec, white.with_alpha(fade * emblem_k), night);
+    }
 
     // Gems turning in the air above the rays.
-    for i in 0..6 {
-        let a = -turn * 2.0 + i as f32 / 6.0 * TAU;
-        let z = 0.52 + 0.10 * (time_s * 1.6 + i as f32).sin();
-        gem(c, at(1.20 * k, a, z), 0.085 * k, prism(i as f32 / 6.0, 1.0), white, fade);
-        c.vertical_pillar(a.cos() * 1.20 * k, a.sin() * 1.20 * k, 0.0, z - 0.14, 0.020, prism(i as f32 / 6.0, 0.35));
+    if shard_k > 0.05 {
+        for i in 0..6 {
+            let a = -turn * 2.0 + i as f32 / 6.0 * TAU;
+            let z = (0.52 + 0.10 * (time_s * 1.6 + i as f32).sin()) * shard_k;
+            gem(c, at(1.20 * k, a, z), 0.085 * k * shard_k, prism(i as f32 / 6.0, shard_k), white.with_alpha(fade * shard_k), fade);
+            c.vertical_pillar(a.cos() * 1.20 * k, a.sin() * 1.20 * k, 0.0, (z - 0.14).max(0.0), 0.020, prism(i as f32 / 6.0, 0.35 * shard_k));
+        }
     }
-    c.vertical_pillar(0.0, 0.0, 0.0, 1.25, 0.24, white.with_alpha(0.20 * fade));
+    if pillar_k > 0.01 {
+        c.vertical_pillar(0.0, 0.0, 0.0, 1.25 * pillar_k, 0.24, white.with_alpha(0.20 * fade * pillar_k));
+    }
     // Four-pointed glints.
     for i in 0..26u32 {
         let beat = (time_s * 0.9 + i as f32 * 0.271) % 1.0;
         let a = i as f32 * 2.39996;
         let r = (0.30 + ((i * 53) % 17) as f32 / 17.0 * 1.45) * k;
         let z = ((i * 29) % 9) as f32 / 9.0 * 0.85;
-        let twinkle = (beat * PI).sin();
+        let twinkle = (beat * PI).sin() * shard_k.max(0.15);
         c.star_node(a.cos() * r, a.sin() * r, z, 0.012 + 0.020 * twinkle, prism(i as f32 / 26.0, twinkle), true);
     }
 }

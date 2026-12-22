@@ -10,19 +10,34 @@ A survivor carries tamed dinos in a book and deploys them onto a rune on the gro
 - Only a tamed dino of the survivor's tribe, or their own, goes in (`own_dinos_only` narrows it).
 - The first left click on a dino starts its discovery: 10 to 60 seconds, longer for a higher level
   and a bigger body. Walking away pauses it; a hit holds it for 3 seconds. Then it is remembered as
-  discovered, and moves into a free slot, or the book says "Clear a slot in your dino book".
-- A discovered dino is reclaimed with one click. Deploying it frees the slot at once.
+  discovered, and moves into a free slot, or shows plain text with no background:
+  "Clear a slot in your dino book".
+- A discovered dino is reclaimed with one click (760 ms cast sync with `dino_motion`). Deploying it
+  (820 ms cast sync) frees the slot at once.
+- Book in hand: left click discovers or reclaims the aimed tribe/own tame, right click deploys the
+  active slot onto the aimed ground rune, hold right click (250 ms) opens the radial slot picker.
+  F7 opens Layout B (searchable list) with separate `Slots` and `Discovered` tabs.
 - The rune on the ground has five stages by level (cut-offs 50/100/200/300), a design of its own
-  for shiny dinos, a small twist per variant, and a black "?" while a dino is being discovered.
+  for shiny dinos (detected via `Buffs`, tags, or class name including Shiny! Dinos `2016338122`),
+  a small twist per variant, and a black "?" while a dino is being discovered. Nearby players see
+  both active casts and the holder's throttled aim rune.
+- When `spell-book.json` enables Dino Books, Ask 114's `dino_motion` (procedural hands, safe
+  camera, stereo magic audio, real ARK species `USoundCue`s, and `fx_timeline` ground emitters)
+  turns on automatically; while off, both modules exit on a single atomic load.
 
 ## Nothing lost, nothing duplicated
 
 A carried dino is one record per dino ID beside the engine's own save bytes (the cryopod's
 `FARKDinoData`), in `spell-book-vault/` in the cluster directory. A record stays marked with the map
 and process that changed the world until that map's world file is saved; a later process settles it
-against the world it loaded. `livemods/src/spell_book/sim.rs` crashes the real file code between
-every write and world change and checks each dino is in exactly one place. It does not prove the
-engine's bytes carry a whole dino: that needs one in-game store and deploy.
+against the world it loaded.
+
+- Offline crash rules: `livemods/src/spell_book/sim.rs`.
+- Real server capture & deploy proof: `tools/sim/scenarios/dino-books.ts` ran on isolated
+  `testmap:dinobooks` (`TheIsland`, `-NoDinos`), discovering and storing a tamed Rex (`BIN=3331`
+  bytes of `FARKDinoData`, `REC=OK`, `KNOWN=OK`), deploying it back after `DEPLOY_APPEAR_MS` with
+  `TamedName`, `TargetingTeam`, and `ColorSetIndices` intact, reclaiming in 1094 ms without
+  re-discovery, and redeploying again.
 
 ## Where it is
 
@@ -30,20 +45,22 @@ engine's bytes carry a whole dino: that needs one in-game store and deploy.
 |---|---|
 | Rules, discovery clock | `ark-render/crates/livemods/src/spell_book/mod.rs` |
 | Files and crash rules | `.../spell_book/vault.rs`, `sim.rs` |
-| Game calls | `.../spell_book/live.rs`, `games/evolved/ark-server-abi/src/dino_data.rs` |
-| Settings and wire | `helpers/ark-contracts/src/spell_book.rs` (every setting, with its default) |
-| Runes, pages, offline pictures | `ark-render/crates/ark-ui/src/spell_book/`, `preview/book.rs` |
+| Game calls, timed shows, aim relay | `.../spell_book/live.rs`, `games/evolved/ark-server-abi/src/dino_data.rs` |
+| Settings, wire, Shiny/variant helpers | `helpers/ark-contracts/src/spell_book.rs` |
+| Runes, Layout B (`Slots`/`Discovered`), slot wheel | `ark-render/crates/ark-ui/src/spell_book/` (`rune.rs`, `pages.rs`, `wheel.rs`) |
 | Real creatures drawn offline | `ark-render/crates/ark-mesh-preview` |
-| Client | `ark-render/crates/ark-render/src/spell_book/` |
+| Three held book items + engrams + recipes | `ark-render/tools/mod/spell-book/mod.json` (id `999000095`, `WeapMap_C`) |
+| Client clicks, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `world_fx.rs`) |
+| Real-server proof scenario | `tools/sim/scenarios/dino-books.ts` |
 
-`mod ui spellbook-index` draws the book, `mod ui dinobook-runes` the rune stages.
+`mod ui spellbook-index` (Discovered), `mod ui dinobook-slots` (Slots), `mod ui dinobook-slot-wheel`
+(hold-RMB wheel), and `mod ui dinobook-runes` (stages 1-5 + Shiny) render offline previews.
 
-## Not built yet
+## Not verified in a live client yet
 
-- The three held books and their recipes. Today one `PrimalItem_SpellBook` note item counts as the
-  metal book, and F7 opens the pages.
-- Left and right click with the book in hand, and the held right click that picks a slot.
-- The rune in the world: under the holder's aim, for everyone nearby, with its stage and shiny.
-- Slots and the Discovered tab as their own parts of the page.
-- Hand animations, discover scenes and sound (`dino_motion`, a separate piece of work).
-- A first store and deploy in the real game.
+- Mounting `999000095.mod` on a testmap/server so `PrimalItem_DinoBook_{Metal,Fab,Tek}_C` craft and
+  equip visually in 1P/3P (the sim proof used `PrimalItem_WeaponTransGPS_C` as the stand-in item).
+- Live Windows client playtest: book-in-hand LMB/RMB/hold-RMB wheel, `dino_motion` hand bones &
+  camera, `SpawnEmitterAtLocation` ground particles, and `PlaySoundAtLocation` species cues
+  (ABI fixed to pass `FVector`/`FRotator` by pointer per Win64 MSVC).
+- Going live in Jon's game or releasing to other players (still off by default on trunk).

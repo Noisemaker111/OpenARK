@@ -9,8 +9,9 @@
 //! Everything is laid out on a 1920x1080 screen and scaled to fit. The portrait is whatever
 //! `BookModel::portrait` binds: the game's preview render target, or the offline renderer's image.
 
-use super::glyph_draw::{GroundPreviewProjector, draw_glyph_2d, draw_glyph_projected};
-use super::{BookModel, BookTab, CastAnimation, CastSurface, SpellEntry};
+use super::glyph_draw::draw_glyph_2d;
+use super::rune::{DEFAULT_STAGE_LEVELS, Rune, draw_rune, stage_for_level};
+use super::{BookModel, BookTab, SpellEntry};
 use crate::color::{Color, palette};
 use crate::draw_cmd::{BlendMode, DrawCmd, DrawList, TextAlign, TextStyle, TextureRef, TriVert};
 use crate::geom::{FontKind, quad_tris};
@@ -19,11 +20,11 @@ use crate::tex::{ArkUiTex, tex_ref};
 pub const SCREEN_W: f32 = 1920.0;
 pub const SCREEN_H: f32 = 1080.0;
 
-/// Which of the three page structures the book uses.
+/// Which of the three page structures the book uses (Jon picked `Index`: Layout B).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PageLayout {
-    #[default]
     Spread,
+    #[default]
     Index,
     Big,
 }
@@ -142,12 +143,13 @@ impl Page<'_> {
         draw_glyph_2d(self.list, &e.glyph_spec(), m.direction, x, y, radius * self.fit.k, m.anim_time_s, false);
     }
 
-    /// The glyph broken into the ground the dino stands on.
+    /// The ground rune the dino stands on, matched to its level stage and shiny mark.
     fn ground_glyph(&mut self, e: &SpellEntry, m: &BookModel, cx: f32, cy: f32, radius: f32) {
         let [x, y, ..] = self.fit.rect([cx, cy, 0.0, 0.0]);
-        let proj = GroundPreviewProjector { cx: x, cy: y, radius: radius * self.fit.k, cam_pitch_deg: 17.0, slope_pitch_deg: 0.0, slope_roll_deg: 0.0 };
-        let anim = CastAnimation { progress: 0.62, time_s: m.anim_time_s, slope_pitch_deg: 0.0, slope_roll_deg: 0.0, surface: CastSurface::Ground };
-        draw_glyph_projected(self.list, &e.glyph_spec(), m.direction, &proj, radius * self.fit.k, anim, false);
+        let proj = super::glyph_draw::GroundPreviewProjector { cx: x, cy: y, radius: radius * self.fit.k, cam_pitch_deg: 17.0, slope_pitch_deg: 0.0, slope_roll_deg: 0.0 };
+        let stage = stage_for_level(e.level, DEFAULT_STAGE_LEVELS);
+        let spec = e.glyph_spec();
+        draw_rune(self.list, Rune::Dino { spec: &spec, stage, shiny: e.is_shiny }, &proj, radius * self.fit.k, m.anim_time_s, 1.0);
     }
 
     fn portrait(&mut self, r: [f32; 4], m: &BookModel) {
@@ -227,15 +229,15 @@ impl Page<'_> {
         self.fade_x([960.0, 94.0, 70.0, 908.0], shade, clear);
     }
 
-    /// Ribbon tabs standing out of the top edge.
+    /// Ribbon tabs standing out of the top edge (Slots, Discovered, filters).
     fn tabs(&mut self, m: &BookModel) {
         for (i, tab) in BookTab::ALL.iter().enumerate() {
             let on = *tab == m.tab;
-            let x = 1010.0 + i as f32 * 122.0;
+            let x = 980.0 + i as f32 * 107.0;
             let y = if on { 40.0 } else { 52.0 };
             let tint = if on { Color::hex(0xE9D7B0, 1.0) } else { Color::hex(0x9C8564, 1.0) };
-            self.atlas([x, y, 114.0, 58.0], atlas::STRIP, tint);
-            self.text(x + 57.0, y + 22.0, tab.label(), TextStyle::UiSemiBold, 18.0, INK, TextAlign::Center, true);
+            self.atlas([x, y, 102.0, 58.0], atlas::STRIP, tint);
+            self.text(x + 51.0, y + 22.0, tab.label(), TextStyle::UiSemiBold, 16.0, INK, TextAlign::Center, true);
         }
     }
 
@@ -363,9 +365,18 @@ pub fn draw_book(list: &mut DrawList, m: &BookModel) {
     let (entry, at, count) = shown(m);
     p.text(214.0, 40.0, &m.book_name.to_uppercase(), TextStyle::HeaderGoBold, 34.0, palette::ARK_HEADER_TEXT, TextAlign::Left, false);
     let Some(e) = entry else {
-        let empty = if m.search.is_empty() { "No dinos stored yet" } else { "No dino matches that search" };
+        let empty = if !m.search.is_empty() {
+            "No dino matches that search"
+        } else if m.tab == BookTab::Slots {
+            "No dinos in your slots yet"
+        } else {
+            "No dinos discovered yet"
+        };
         p.text(565.0, 500.0, empty, TextStyle::UiSemiBold, 30.0, INK_SOFT, TextAlign::Center, true);
-        p.hints(&[("Esc", "Close")]);
+        if m.tab == BookTab::Slots && m.max_capacity > 0 {
+            p.text(565.0, 548.0, &format!("0 / {} slots carried  -  Left click a tame to discover", m.max_capacity), TextStyle::UiSemiBold, 20.0, INK_SOFT, TextAlign::Center, true);
+        }
+        p.hints(&[("Tab", "Tabs"), ("Esc", "Close")]);
         return;
     };
     match m.layout {
@@ -498,18 +509,27 @@ pub fn transform(list: &mut DrawList, map: impl Fn(f32, f32) -> (f32, f32)) {
 /// Rows the index page holds.
 pub const INDEX_ROWS: usize = 7;
 
+fn tier_label(tier: u8) -> &'static str {
+    match tier {
+        2 => "Fabricator",
+        3 => "Tek",
+        _ => "Metal",
+    }
+}
+
 fn index(p: &mut Page, m: &BookModel, e: &SpellEntry, at: usize, count: usize) {
-    // Search box.
+    // Search box + live carried-slot counter.
     let glass = Color::rgba(1.0, 1.0, 1.0, 0.96);
     p.slice([206.0, 130.0, 720.0, 56.0], 6.0, glass, ArkUiTex::ToolTipBg);
     p.slice([206.0, 130.0, 720.0, 56.0], 4.0, glass, ArkUiTex::BaseBorderNormal);
     p.icon([222.0, 142.0, 32.0, 32.0], STAT_CYAN, ArkUiTex::IconSearch);
     let (query, tint) = if m.search.is_empty() { ("Type a name or species...", palette::ARK_MUTED_TEXT) } else { (m.search.as_str(), STAT_CYAN) };
-    p.text(266.0, 158.0, query, TextStyle::UiSemiBold, 23.0, tint, TextAlign::Left, false);
-    p.text(910.0, 158.0, &format!("{}/{} slots", m.total_stored, m.max_capacity), TextStyle::StatValue, 20.0, palette::ARK_MUTED_TEXT, TextAlign::Right, false);
+    p.text(266.0, 158.0, query, TextStyle::UiSemiBold, 22.0, tint, TextAlign::Left, false);
+    p.text(910.0, 158.0, &format!("{}/{} slots · {}", m.total_stored, m.max_capacity, tier_label(m.book_tier)), TextStyle::StatValue, 19.0, STAT_CYAN, TextAlign::Right, false);
 
     let filtered = m.filtered_indices();
     let first = at.saturating_sub(INDEX_ROWS / 2).min(count.saturating_sub(INDEX_ROWS));
+    let mut drawn_rows = 0usize;
     for (row, (n, &i)) in filtered.iter().enumerate().skip(first).take(INDEX_ROWS).enumerate() {
         let other = &m.entries[i];
         let y = 200.0 + row as f32 * 108.0;
@@ -519,17 +539,47 @@ fn index(p: &mut Page, m: &BookModel, e: &SpellEntry, at: usize, count: usize) {
         p.slice(r, 5.0, glass, if on { ArkUiTex::ItemSelectedBox } else { ArkUiTex::BaseBorderNormal });
         p.glyph(other, m, 262.0, y + 50.0, 40.0);
         p.text(322.0, y + 30.0, other.display_title(), TextStyle::HeaderGoBold, 29.0, if on { Color::hex(0xFFFFFF, 1.0) } else { palette::ARK_HEADER_TEXT }, TextAlign::Left, false);
-        p.text(322.0, y + 68.0, &other.species_name, TextStyle::UiSemiBold, 20.0, palette::ARK_UI_TEXT, TextAlign::Left, false);
+        let state_label = if other.is_shiny && other.in_book {
+            "Shiny · In book"
+        } else if other.is_shiny {
+            "Shiny · Discovered"
+        } else if other.in_book {
+            "In book"
+        } else {
+            "Discovered"
+        };
+        let state_col = if other.is_shiny {
+            Color::hex(0xE8D2FF, 1.0)
+        } else if other.in_book {
+            STAT_CYAN
+        } else {
+            palette::ARK_MUTED_TEXT
+        };
+        p.text(322.0, y + 68.0, &format!("{}  ·  {state_label}", other.species_name), TextStyle::UiSemiBold, 19.0, state_col, TextAlign::Left, false);
         p.text(908.0, y + 30.0, &format!("Lvl {}", other.level), TextStyle::StatValue, 24.0, STAT_CYAN, TextAlign::Right, false);
         p.bar([688.0, y + 58.0, 220.0, 24.0], "", other.health_cur, other.health_max, HEALTH_RED);
         if other.favorite {
             p.icon([642.0, y + 14.0, 30.0, 30.0], Color::hex(0xFFD36B, 1.0), ArkUiTex::IconMapMarker);
         }
+        drawn_rows += 1;
+    }
+    // On the Slots tab, show open slots clearly so players see what their book holds right now.
+    if m.tab == BookTab::Slots {
+        let open_slots = m.max_capacity.saturating_sub(m.total_stored);
+        for extra in 0..open_slots {
+            if drawn_rows + extra >= INDEX_ROWS {
+                break;
+            }
+            let y = 200.0 + (drawn_rows + extra) as f32 * 108.0;
+            let r = [206.0, y, 720.0, 100.0];
+            p.slice(r, 4.0, Color::rgba(0.65, 0.56, 0.44, 0.48), ArkUiTex::BaseBorderNormal);
+            p.text(566.0, y + 50.0, &format!("Empty slot {}", m.total_stored + extra + 1), TextStyle::UiSemiBold, 21.0, INK_SOFT, TextAlign::Center, true);
+        }
     }
     // Right page: the chosen dino.
     let art = portrait_design_rect(PageLayout::Index);
     heading(p, e, 1355.0, 144.0, 44.0);
-    p.ground_glyph(e, m, art[0] + art[2] * 0.5, art[1] + art[3] * 0.85, 250.0);
+    p.ground_glyph(e, m, art[0] + art[2] * 0.5, art[1] + art[3] * 0.85, 220.0);
     p.portrait(art, m);
     let panel = [1004.0, 704.0, 702.0, 272.0];
     p.slice(panel, 10.0, Color::rgba(1.0, 1.0, 1.0, 0.97), ArkUiTex::ToolTipBg);
@@ -543,7 +593,13 @@ fn index(p: &mut Page, m: &BookModel, e: &SpellEntry, at: usize, count: usize) {
     p.stat(1372.0, 812.0, ArkUiTex::StatMelee, "Melee", &or_unknown(e.melee_pct, |v| format!("{v:.1} %")));
     p.stat(1026.0, 850.0, ArkUiTex::StatSpeed, "Speed", &or_unknown(s.speed_pct, |v| format!("{v:.1} %")));
     p.stat(1372.0, 850.0, ArkUiTex::HubTame, "Imprint", &format!("{} %", e.imprint_pct));
-    p.button([1020.0, 898.0, 670.0, 64.0], "Summon", "Enter", true);
+    if e.in_book {
+        p.button([1020.0, 898.0, 670.0, 64.0], "Summon", "Enter", true);
+    } else if m.total_stored >= m.max_capacity {
+        p.text(1355.0, 930.0, "Clear a slot in your dino book", TextStyle::UiSemiBold, 22.0, Color::hex(0xFFE08A, 1.0), TextAlign::Center, false);
+    } else {
+        p.button([1020.0, 898.0, 670.0, 64.0], "Discovered - left click in world to reclaim", "LMB", false);
+    }
     p.hints(&[("Up/Down", "Choose"), ("Enter", "Summon"), ("Tab", "Tabs"), ("Type", "Search"), ("Esc", "Close")]);
 }
 
@@ -627,6 +683,21 @@ mod tests {
         let said = words(&list);
         assert!(said.lines().any(|l| l == "?"), "{said}");
         assert!(!said.contains("0 / 0"), "{said}");
+    }
+
+    #[test]
+    fn slots_and_discovered_tabs_separate_carried_dinos_from_memory() {
+        let mut m = sample_book();
+        m.tab = BookTab::Slots;
+        assert_eq!(m.filtered_indices().len(), 3);
+        m.tab = BookTab::Discovered;
+        assert_eq!(m.filtered_indices().len(), 8);
+        let mut list = DrawList::new(1920.0, 1080.0);
+        m.tab = BookTab::Slots;
+        draw_book(&mut list, &m);
+        let said = words(&list);
+        assert!(said.contains("Empty slot 4"), "{said}");
+        assert!(said.contains("3/5 slots"), "{said}");
     }
 
     #[test]

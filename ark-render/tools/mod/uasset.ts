@@ -34,7 +34,8 @@ export type PropValue =
   | { type: "name"; value: string }
   | { type: "object"; ref: AssetRef }
   | { type: "object_array"; refs: AssetRef[] }
-  | { type: "remap_array"; entries: Array<{ from: AssetRef; to: AssetRef }> };
+  | { type: "remap_array"; entries: Array<{ from: AssetRef; to: AssetRef }> }
+  | { type: "resource_array"; entries: Array<{ resource: AssetRef; quantity: number; exact?: boolean }> };
 
 export interface BlueprintAssetSpec {
   /** Full long package name, e.g. `/Game/Mods/MyMod/PrimalGameData_BP_MyMod`. */
@@ -262,6 +263,10 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
         cdoDepImports.add(ensureObjectImport(e.from));
         cdoDepImports.add(ensureObjectImport(e.to));
       }
+    } else if (prop.type === "resource_array") {
+      for (const e of prop.entries) {
+        cdoDepImports.add(ensureObjectImport(e.resource));
+      }
     }
   }
 
@@ -324,6 +329,16 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
         nameSet.add("FromClass");
         nameSet.add("ToClass");
         nameSet.add("ObjectProperty");
+        break;
+      case "resource_array":
+        nameSet.add("ArrayProperty");
+        nameSet.add("StructProperty");
+        nameSet.add("BaseResourceRequirement");
+        nameSet.add("ResourceItemType");
+        nameSet.add("bCraftingRequireExactResourceType");
+        nameSet.add("FloatProperty");
+        nameSet.add("ObjectProperty");
+        nameSet.add("BoolProperty");
         break;
     }
   }
@@ -451,6 +466,24 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
             inner.i32(ensureObjectImport(e.from));
             writeTag(inner, "ToClass", "ObjectProperty", 4);
             inner.i32(ensureObjectImport(e.to));
+            inner.fname(NONE);
+          }
+          const ib = inner.finish();
+          writeTag(w, k, "ArrayProperty", ib.length);
+          w.fname(nameIdx("StructProperty"));
+          w.bytes(ib);
+          break;
+        }
+        case "resource_array": {
+          const inner = new Writer();
+          inner.i32(v.entries.length);
+          for (const e of v.entries) {
+            writeTag(inner, "BaseResourceRequirement", "FloatProperty", 4);
+            inner.f32(e.quantity);
+            writeTag(inner, "ResourceItemType", "ObjectProperty", 4);
+            inner.i32(ensureObjectImport(e.resource));
+            writeTag(inner, "bCraftingRequireExactResourceType", "BoolProperty", 0);
+            inner.u8(e.exact ? 1 : 0);
             inner.fname(NONE);
           }
           const ib = inner.finish();

@@ -65,27 +65,47 @@ describe("ARK cooked uasset & .mod packager", () => {
     expect(info.includes(Buffer.from("DemoMod"))).toBe(true);
   });
 
-  test("Spell Book mod manifest cooks a valid ordinary engram + item uasset for auto-engrams", () => {
+  test("Dino Books mod manifest cooks three handheld books + engrams with recipes for auto-engrams", () => {
     const manifest = JSON.parse(readFileSync(resolve(import.meta.dir, "spell-book/mod.json"), "utf8"));
     expect(manifest.folder).toBe("OpenARKSpellBook");
-    expect(manifest.engrams).toContain("EngramEntry_SpellBook");
-    const engram = manifest.assets.find((a: { name: string }) => a.name === "EngramEntry_SpellBook");
-    const item = manifest.assets.find((a: { name: string }) => a.name === "PrimalItem_SpellBook");
-    expect(engram).toBeDefined();
-    expect(item).toBeDefined();
-    expect(engram.properties.RequiredCharacterLevel.value).toBeGreaterThanOrEqual(1);
-    expect(item.properties.DescriptiveNameBase.value).toBe("Spell Book");
+    for (const [engramName, itemName, label] of [
+      ["EngramEntry_DinoBook_Metal", "PrimalItem_DinoBook_Metal", "Dino Book (Metal)"],
+      ["EngramEntry_DinoBook_Fab", "PrimalItem_DinoBook_Fab", "Dino Book (Fabricator)"],
+      ["EngramEntry_DinoBook_Tek", "PrimalItem_DinoBook_Tek", "Dino Book (Tek)"],
+    ] as const) {
+      expect(manifest.engrams).toContain(engramName);
+      const engram = manifest.assets.find((a: { name: string }) => a.name === engramName);
+      const item = manifest.assets.find((a: { name: string }) => a.name === itemName);
+      expect(engram).toBeDefined();
+      expect(item).toBeDefined();
+      expect(engram.properties.RequiredCharacterLevel.value).toBeGreaterThanOrEqual(1);
+      expect(item.properties.DescriptiveNameBase.value).toBe(label);
+      expect(item.properties.WeaponTemplate.ref.objectName).toBe("WeapMap_C");
+      expect(item.properties.BaseCraftingResourceRequirements.entries.length).toBeGreaterThanOrEqual(3);
 
-    // Round-trip the cooked engram uasset to guarantee UE4 404/10 validity.
-    const engramBuf = buildBlueprintUasset({
-      packagePath: `/Game/Mods/${manifest.folder}/${engram.name}`,
-      assetName: engram.name,
-      parent: parseAssetRef(engram.parent),
-      properties: engram.properties,
-    });
-    const parsed = parseUasset(engramBuf);
-    expect(parsed.ue4Version).toBe(404);
-    expect(parsed.licenseeVersion).toBe(10);
-    expect(parsed.exports[2].objectName).toBe("EngramEntry_SpellBook_C");
+      const engramBuf = buildBlueprintUasset({
+        packagePath: `/Game/Mods/${manifest.folder}/${engram.name}`,
+        assetName: engram.name,
+        parent: parseAssetRef(engram.parent),
+        properties: engram.properties,
+      });
+      const parsedEngram = parseUasset(engramBuf);
+      expect(parsedEngram.ue4Version).toBe(404);
+      expect(parsedEngram.licenseeVersion).toBe(10);
+      expect(parsedEngram.exports[2].objectName).toBe(`${engramName}_C`);
+
+      const itemBuf = buildBlueprintUasset({
+        packagePath: `/Game/Mods/${manifest.folder}/${item.name}`,
+        assetName: item.name,
+        parent: parseAssetRef(item.parent),
+        properties: item.properties,
+      });
+      const parsedItem = parseUasset(itemBuf);
+      expect(parsedItem.ue4Version).toBe(404);
+      expect(parsedItem.licenseeVersion).toBe(10);
+      expect(parsedItem.exports[2].objectName).toBe(`${itemName}_C`);
+      expect(parsedItem.names).toContain("BaseCraftingResourceRequirements");
+      expect(parsedItem.names).toContain("WeaponTemplate");
+    }
   });
 });

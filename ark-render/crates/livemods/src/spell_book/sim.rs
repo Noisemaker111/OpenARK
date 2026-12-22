@@ -197,6 +197,7 @@ fn creatures() -> Vec<DinoSnapshot> {
                 is_female: id % 2 == 0,
                 is_neutered: id % 7 == 0,
                 is_baby: baby,
+                is_shiny: false,
                 baby_age: if baby { 0.42 } else { 1.0 },
                 next_cuddle_secs: if baby { 1_420.0 } else { 0.0 },
                 cuddle_food_class: String::new(),

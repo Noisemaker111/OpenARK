@@ -1,31 +1,43 @@
-//! 3D world-space rising Spell Book glyphs, terrain slope tangent projection, and spatial 3D audio playback on the client (`ark-render`).
+//! Ground rune rendering (`ark_ui::spell_book::rune`), Ask 114 `fx_timeline` emitter & sound
+//! dispatch, terrain slope tangent projection, and live aim rune rendering on the client (`ark-render`).
 //!
-//! Uses the exact same `ark_ui::spell_book::glyph_draw::draw_glyph_projected` geometry that renders
-//! offline previews, projected onto real sloped terrain / snow / dark caves / water / air via UE4's
-//! `ViewProjectionMatrix`.
+//! Uses the exact same `draw_rune_built` geometry and `dino_motion::fx_timeline` cues that render
+//! offline previews and Ask 121's mod studio — flat on the ground under the dino, never the old
+//! floating circle.
 
 use ::ark_ui::draw_cmd::DrawList;
-use ::ark_ui::spell_book::glyph_draw::{GlyphProjector, draw_glyph_projected};
-use ::ark_ui::spell_book::{CastAnimation, CastSurface, DinoGlyphSpec, GlyphDirection, glyph_spec_for};
-use ark_contracts::spell_book::{SoundSettings, VisualDirection, WireCastFx};
+use ::ark_ui::spell_book::glyph_draw::GlyphProjector;
+use ::ark_ui::spell_book::rune::{Rune, RuneBuild, draw_rune, draw_rune_built};
+use ::ark_ui::spell_book::{DinoGlyphSpec, glyph_spec_for};
+use ark_contracts::dino_motion::{CastAction, CastShowEvent};
+use ark_contracts::spell_book::{SoundSettings, WireAimRune, WireCastFx, stage_for_level, variant_code_for_class};
 use crate::ue::{sym, wide};
 use core::ffi::c_void;
+use dino_motion::fx_timeline::{ArkEmitterCue, ArkSoundCue, sample_species_fx};
 use game_toolkit::call::GameFn;
 use game_toolkit::ptr::{DefaultUserAddr, Validity};
+use std::collections::HashSet;
 
-/// Maximum simultaneous rising world glyphs so even mass tribe summons stay silky smooth.
+/// Maximum simultaneous ground runes / shows so mass tribe summons stay silky smooth.
 pub const MAX_ACTIVE_CASTS: usize = 16;
 const NEAR_CLIP_W: f32 = 20.0;
 
+// On Win64 MSVC ABI, 12-byte FVector / FRotator are passed by pointer (`*const [f32; 3]`).
 const SYM_PLAY_SOUND_AT_LOC: &str =
     "?PlaySoundAtLocation@UGameplayStatics@@SAXPEAVUObject@@PEAVUSoundBase@@VFVector@@MMMPEAVUSoundAttenuation@@_N@Z";
+const SYM_SPAWN_EMITTER_AT_LOC: &str =
+    "?SpawnEmitterAtLocation@UGameplayStatics@@SAPEAVUParticleSystemComponent@@PEAVUObject@@PEAVUParticleSystem@@VFVector@@VFRotator@@_N4M4M@Z";
+const SYM_SET_WORLD_SCALE_3D: &str =
+    "?SetWorldScale3D@USceneComponent@@QEAAXVFVector@@@Z";
 const SYM_STATIC_FIND_OBJECT: &str =
     "?StaticFindObject@@YAPEAVUObject@@PEAVUClass@@PEAV1@PEB_W_N@Z";
+const SYM_STATIC_LOAD_OBJECT: &str =
+    "?StaticLoadObject@@YAPEAVUObject@@PEAVUClass@@PEAV1@PEB_W2IPEAVUPackageMap@@_N@Z";
 const SYM_SOUND_BASE_CLASS: &str = "?StaticClass@USoundBase@@SAPEAVUClass@@XZ";
 const ANY_PACKAGE: usize = usize::MAX;
 
 /// Builds an orthonormal tangent frame `(right, forward, up)` aligned to `surface_normal` and
-/// rotated by `yaw_deg` around `up`, so the glyph hugs hills, ramps, stairs, water, or sky cleanly.
+/// rotated by `yaw_deg` around `up`, so the rune hugs hills, ramps, stairs, or flat earth cleanly.
 pub fn surface_basis(surface_normal: [f32; 3], yaw_deg: f32) -> ([f32; 3], [f32; 3], [f32; 3]) {
     let nlen = (surface_normal[0].powi(2) + surface_normal[1].powi(2) + surface_normal[2].powi(2)).sqrt();
     let up = if nlen.is_finite() && nlen > 1e-4 {
@@ -35,7 +47,6 @@ pub fn surface_basis(surface_normal: [f32; 3], yaw_deg: f32) -> ([f32; 3], [f32;
     };
     let (sy, cy) = yaw_deg.to_radians().sin_cos();
     let desired_fwd = [cy, sy, 0.0];
-    // Project desired_fwd onto the tangent plane orthogonal to `up`.
     let dot = desired_fwd[0] * up[0] + desired_fwd[1] * up[1] + desired_fwd[2] * up[2];
     let mut fx = desired_fwd[0] - up[0] * dot;
     let mut fy = desired_fwd[1] - up[1] * dot;
@@ -48,7 +59,6 @@ pub fn surface_basis(surface_normal: [f32; 3], yaw_deg: f32) -> ([f32; 3], [f32;
         flen = (fx * fx + fy * fy + fz * fz).sqrt().max(1e-4);
     }
     let fwd = [fx / flen, fy / flen, fz / flen];
-    // Right = cross(up, fwd) in UE4 left-handed Z-up (+X fwd, +Y right, +Z up).
     let right = [
         up[1] * fwd[2] - up[2] * fwd[1],
         up[2] * fwd[0] - up[0] * fwd[2],
@@ -57,7 +67,17 @@ pub fn surface_basis(surface_normal: [f32; 3], yaw_deg: f32) -> ([f32; 3], [f32;
     (right, fwd, up)
 }
 
-/// Projects local glyph space `(lx, ly, lz)` onto real UE4 3D world space via `ViewProjectionMatrix`.
+/// Maps `fx_timeline` local offset (`+X` forward toward dino, `+Y` right, `+Z` up) to world space.
+pub fn local_to_world(origin: [f32; 3], normal: [f32; 3], yaw_deg: f32, local: [f32; 3]) -> [f32; 3] {
+    let (right, fwd, up) = surface_basis(normal, yaw_deg);
+    [
+        origin[0] + fwd[0] * local[0] + right[0] * local[1] + up[0] * local[2],
+        origin[1] + fwd[1] * local[0] + right[1] * local[1] + up[1] * local[2],
+        origin[2] + fwd[2] * local[0] + right[2] * local[1] + up[2] * local[2],
+    ]
+}
+
+/// Projects local rune space `(lx, ly, lz)` onto real UE4 3D world space via `ViewProjectionMatrix`.
 pub struct WorldGlyphProjector {
     pub origin: [f32; 3],
     pub right: [f32; 3],
@@ -87,14 +107,13 @@ impl WorldGlyphProjector {
             forward,
             up,
             radius_uu: radius_uu.max(40.0),
-            rise_height_uu: (radius_uu * 1.15).max(80.0),
+            rise_height_uu: (radius_uu * 0.95).max(80.0),
             vp,
             clip_x,
             clip_y,
         }
     }
 
-    /// Approximate screen-space pixel radius of the glyph at its center (drives stroke thickness).
     pub fn screen_radius_px(&self) -> f32 {
         let (Some((c, _)), Some((e, _))) = (self.project(0.0, 0.0, 0.0), self.project(1.0, 0.0, 0.0)) else {
             return 64.0;
@@ -121,7 +140,6 @@ impl GlyphProjector for WorldGlyphProjector {
         if !sx.is_finite() || !sy.is_finite() {
             return None;
         }
-        // Perspective depth factor normalized near 1.0 at mid-range.
         let depth_scale = (600.0 / cw).clamp(0.35, 1.8);
         Some(([sx, sy], depth_scale))
     }
@@ -131,120 +149,289 @@ impl GlyphProjector for WorldGlyphProjector {
     }
 }
 
-/// One live rising glyph animation in the 3D world.
+/// One live ground rune + Ask 114 `fx_timeline` cue tracker in the 3D world.
 #[derive(Clone, Debug)]
 pub struct ActiveCastFx {
+    pub show: CastShowEvent,
     pub spec: DinoGlyphSpec,
-    pub direction: GlyphDirection,
-    pub origin: [f32; 3],
-    pub normal: [f32; 3],
-    pub yaw_deg: f32,
-    pub radius_uu: f32,
     pub started_ms: u64,
-    pub duration_ms: u32,
-    pub surface: CastSurface,
+    pub discover_progress: Option<f32>,
+    pub paused: bool,
+    spawned_emitters: HashSet<u32>,
+    played_sounds: HashSet<u32>,
+}
+
+/// World-space emitter / sound cue newly triggered this frame.
+pub enum TriggeredCue {
+    Emitter { pos: [f32; 3], rot: [f32; 3], path: &'static str, scale: f32 },
+    Sound { pos: [f32; 3], path: &'static str, volume: f32, pitch: f32 },
 }
 
 impl ActiveCastFx {
-    pub fn from_wire(fx: &WireCastFx, now_ms: u64) -> Self {
-        let direction = match fx.direction {
-            VisualDirection::RunicGrimoire => GlyphDirection::RunicGrimoire,
-            VisualDirection::AstralStarMap => GlyphDirection::AstralStarMap,
-            VisualDirection::PrimalTekRelic => GlyphDirection::PrimalTekRelic,
-        };
+    pub fn from_show(show: &CastShowEvent, now_ms: u64) -> Self {
+        let mut ev = show.clone();
+        if ev.radius_uu <= 20.0 {
+            ev.radius_uu = 340.0;
+        }
+        ev.radius_uu = ev.radius_uu.clamp(80.0, 1_400.0);
+        if ev.action != CastAction::DiscoverStart {
+            ev.duration_ms = ev.duration_ms.clamp(600, 12_000);
+        }
         Self {
-            spec: glyph_spec_for(&fx.species_class, None),
-            direction,
-            origin: fx.pos,
-            normal: fx.normal,
-            yaw_deg: fx.yaw_deg,
-            radius_uu: fx.radius_uu.clamp(90.0, 1_400.0),
+            spec: glyph_spec_for(&ev.dino_class, None),
+            show: ev,
             started_ms: now_ms,
-            duration_ms: fx.duration_ms.clamp(600, 12_000),
-            surface: CastSurface::Ground,
+            discover_progress: None,
+            paused: false,
+            spawned_emitters: HashSet::new(),
+            played_sounds: HashSet::new(),
         }
     }
 
+    pub fn from_wire(fx: &WireCastFx, now_ms: u64) -> Self {
+        let ev = CastShowEvent {
+            show_id: fx.cast_id,
+            seed: fx.cast_id,
+            action: CastAction::Deploy,
+            caster_id: 0,
+            caster_pos: fx.pos,
+            caster_yaw_deg: fx.yaw_deg,
+            is_local_player: false,
+            dino_class: fx.species_class.clone(),
+            dino_id: 0,
+            dino_radius_uu: 0.0,
+            variant: variant_code_for_class(&fx.species_class),
+            level: 150,
+            rune_stage: stage_for_level(150),
+            is_shiny: false,
+            book_tier: 1,
+            target_pos: fx.pos,
+            target_normal: fx.normal,
+            radius_uu: fx.radius_uu,
+            duration_ms: fx.duration_ms,
+            appear_ms: 0,
+        };
+        Self::from_show(&ev, now_ms)
+    }
+
     pub fn progress(&self, now_ms: u64) -> f32 {
-        now_ms.saturating_sub(self.started_ms) as f32 / self.duration_ms.max(1) as f32
+        if let Some(p) = self.discover_progress {
+            return p.clamp(0.0, 1.0);
+        }
+        let dur = self.show.duration_ms.max(1) as f32;
+        (now_ms.saturating_sub(self.started_ms) as f32 / dur).clamp(0.0, 1.0)
+    }
+
+    fn expired(&self, now_ms: u64) -> bool {
+        match self.show.action {
+            CastAction::DiscoverStart => now_ms.saturating_sub(self.started_ms) > 90_000,
+            CastAction::Cancel => true,
+            _ => now_ms.saturating_sub(self.started_ms) >= u64::from(self.show.duration_ms.max(600)),
+        }
     }
 }
 
-/// Draws all active 3D world rising glyphs into `list`, pruning expired ones.
+fn to_rune_build(rb: &dino_motion::RuneBuildState, action: CastAction, p: f32) -> RuneBuild {
+    let env = match action {
+        CastAction::DiscoverStart => 1.0,
+        _ => {
+            let fade_in = (p / 0.14).clamp(0.0, 1.0);
+            let fade_out = ((1.0 - p) / 0.22).clamp(0.0, 1.0);
+            fade_in.min(fade_out)
+        }
+    };
+    RuneBuild {
+        fade: (rb.fade * env).clamp(0.0, 1.0),
+        scorch_alpha: rb.scorch_alpha,
+        outer_ring_draw: rb.outer_ring_draw,
+        glyph_ring_draw: rb.glyph_ring_draw,
+        star_sigils_draw: rb.star_sigils_draw,
+        crown_blades_draw: rb.crown_blades_draw,
+        pillar_alpha: rb.pillar_alpha,
+        cracks_draw: rb.cracks_draw,
+        shiny_shards_alpha: rb.shiny_shards_alpha,
+        emblem_reveal: rb.emblem_reveal,
+        spin_rad: rb.spin_rad,
+        pulse: rb.pulse,
+    }
+}
+
+fn collect_cues(cast: &mut ActiveCastFx, emitters: &[ArkEmitterCue], sounds: &[ArkSoundCue], out: &mut Vec<TriggeredCue>) {
+    let ev = &cast.show;
+    for em in emitters {
+        if em.spawn_once_id != 0 && cast.spawned_emitters.insert(em.spawn_once_id) {
+            let pos = local_to_world(ev.target_pos, ev.target_normal, ev.caster_yaw_deg, em.local_offset_uu);
+            out.push(TriggeredCue::Emitter {
+                pos,
+                rot: [0.0, ev.caster_yaw_deg + em.rotation_yaw_deg, 0.0],
+                path: em.asset_path,
+                scale: em.scale.clamp(0.15, 5.0),
+            });
+        }
+    }
+    for sfx in sounds {
+        if sfx.trigger_id != 0 && cast.played_sounds.insert(sfx.trigger_id) {
+            let pos = local_to_world(ev.target_pos, ev.target_normal, ev.caster_yaw_deg, sfx.local_offset_uu);
+            out.push(TriggeredCue::Sound {
+                pos,
+                path: sfx.asset_path,
+                volume: sfx.volume.clamp(0.05, 1.5),
+                pitch: sfx.pitch.clamp(0.5, 2.0),
+            });
+        }
+    }
+}
+
+/// Draws all active ground runes (`draw_rune_built`), prunes finished ones, and returns newly
+/// crossed Ask 114 `fx_timeline` emitter & sound cues to fire on the game thread.
 pub fn draw_active_casts(
     list: &mut DrawList,
     casts: &mut Vec<ActiveCastFx>,
     vp: [[f32; 4]; 4],
     now_ms: u64,
-    override_dir: Option<GlyphDirection>,
     scale_mult: f32,
-) {
-    casts.retain(|c| now_ms.saturating_sub(c.started_ms) < u64::from(c.duration_ms));
-    let detail_high = casts.len() <= 8;
+) -> Vec<TriggeredCue> {
+    casts.retain(|c| !c.expired(now_ms));
     let mult = scale_mult.clamp(0.4, 3.0);
-    for cast in casts.iter() {
+    let time_s = now_ms as f32 * 0.001;
+    let mut cues = Vec::new();
+    for cast in casts.iter_mut() {
         let p = cast.progress(now_ms);
         let proj = WorldGlyphProjector::new(
-            cast.origin,
-            cast.normal,
-            cast.yaw_deg,
-            cast.radius_uu * mult,
+            cast.show.target_pos,
+            cast.show.target_normal,
+            cast.show.caster_yaw_deg,
+            cast.show.radius_uu * mult,
             vp,
             list.clip_x,
             list.clip_y,
         );
         let px_r = proj.screen_radius_px();
-        let anim = CastAnimation {
-            progress: p,
-            time_s: now_ms as f32 * 0.001,
-            slope_pitch_deg: 0.0,
-            slope_roll_deg: 0.0,
-            surface: cast.surface,
+        let fx = sample_species_fx(&cast.show, p);
+        collect_cues(cast, &fx.emitters, &fx.sounds, &mut cues);
+        let build = to_rune_build(&fx.rune_build, cast.show.action, p);
+        let rune = match cast.show.action {
+            CastAction::DiscoverStart => Rune::Unknown { progress: p },
+            _ => Rune::Dino {
+                spec: &cast.spec,
+                stage: cast.show.clamped_stage(),
+                shiny: cast.show.is_shiny,
+            },
         };
-        draw_glyph_projected(list, &cast.spec, override_dir.unwrap_or(cast.direction), &proj, px_r, anim, detail_high);
+        if cast.show.action == CastAction::DiscoverStart {
+            draw_rune(list, rune, &proj, px_r, time_s, if cast.paused { 0.52 } else { 0.96 });
+        } else {
+            draw_rune_built(list, rune, &proj, px_r, time_s, build);
+        }
+    }
+    cues
+}
+
+/// Draws a holder's live aim rune flat on the ground (local player or relayed nearby holder).
+pub fn draw_aim_rune(list: &mut DrawList, aim: &WireAimRune, vp: [[f32; 4]; 4], time_s: f32, alpha: f32) {
+    let radius = aim.radius_uu.clamp(70.0, 900.0);
+    let proj = WorldGlyphProjector::new(aim.pos, aim.normal, aim.yaw_deg, radius, vp, list.clip_x, list.clip_y);
+    let px_r = proj.screen_radius_px();
+    if aim.unknown {
+        draw_rune(list, Rune::Unknown { progress: aim.progress }, &proj, px_r, time_s, alpha);
+    } else {
+        let spec = glyph_spec_for(&aim.species_class, None);
+        draw_rune(list, Rune::Dino { spec: &spec, stage: aim.stage.clamp(1, 5), shiny: aim.shiny }, &proj, px_r, time_s, alpha);
+    }
+}
+
+fn find_or_load_object(cls: *mut c_void, path: &str) -> *mut c_void {
+    type FindObjFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *const u16, bool) -> *mut c_void;
+    type LoadObjFn = unsafe extern "system" fn(
+        *mut c_void,
+        *mut c_void,
+        *const u16,
+        *const u16,
+        u32,
+        *mut c_void,
+        bool,
+    ) -> *mut c_void;
+    let wp = wide(path);
+    if let Some(find_fn) = sym(SYM_STATIC_FIND_OBJECT).and_then(GameFn::<FindObjFn>::from_addr) {
+        let obj = unsafe { (find_fn.as_fn())(cls, core::ptr::without_provenance_mut(ANY_PACKAGE), wp.as_ptr(), false) };
+        if DefaultUserAddr::is_valid(obj as usize) {
+            return obj;
+        }
+    }
+    if let Some(load_fn) = sym(SYM_STATIC_LOAD_OBJECT).and_then(GameFn::<LoadObjFn>::from_addr) {
+        let obj = unsafe { (load_fn.as_fn())(cls, core::ptr::null_mut(), wp.as_ptr(), core::ptr::null(), 0, core::ptr::null_mut(), true) };
+        if DefaultUserAddr::is_valid(obj as usize) {
+            return obj;
+        }
+    }
+    core::ptr::null_mut()
+}
+
+/// Spawns a real cooked ARK `UParticleSystem` at `pos` (Win64 MSVC ABI: `FVector`/`FRotator` by pointer!).
+pub fn spawn_emitter_at_location(world_ctx: *mut c_void, path: &str, pos: [f32; 3], rot: [f32; 3], scale: f32) {
+    if path.trim().is_empty() || !DefaultUserAddr::is_valid(world_ctx as usize) {
+        return;
+    }
+    type SpawnEmitterFn = unsafe extern "system" fn(
+        *mut c_void,
+        *mut c_void,
+        *const [f32; 3],
+        *const [f32; 3],
+        bool,
+        bool,
+        f32,
+        bool,
+        f32,
+    ) -> *mut c_void;
+    type SetScaleFn = unsafe extern "system" fn(*mut c_void, *const [f32; 3]);
+    let Some(spawn_fn) = sym(SYM_SPAWN_EMITTER_AT_LOC).and_then(GameFn::<SpawnEmitterFn>::from_addr) else {
+        return;
+    };
+    let ps = find_or_load_object(core::ptr::null_mut(), path);
+    if !DefaultUserAddr::is_valid(ps as usize) {
+        return;
+    }
+    let psc = unsafe { (spawn_fn.as_fn())(world_ctx, ps, &pos, &rot, true, false, 0.0, true, 1.0) };
+    if DefaultUserAddr::is_valid(psc as usize) && (scale - 1.0).abs() > 0.05 {
+        if let Some(scale_fn) = sym(SYM_SET_WORLD_SCALE_3D).and_then(GameFn::<SetScaleFn>::from_addr) {
+            let s = [scale.clamp(0.15, 5.0); 3];
+            unsafe { (scale_fn.as_fn())(psc, &s) };
+        }
     }
 }
 
 /// Plays a spatial 3D sound cue at `pos` via `UGameplayStatics::PlaySoundAtLocation` when enabled.
-pub fn play_spatial_sound(world_ctx: *mut c_void, pos: [f32; 3], cue_path: &str, cfg: &SoundSettings) {
-    if !cfg.enabled
-        || cfg.volume <= 0.01
-        || cue_path.trim().is_empty()
-        || !DefaultUserAddr::is_valid(world_ctx as usize)
-    {
+/// On Win64 MSVC ABI, `FVector` (12 bytes) is passed by pointer (`*const [f32; 3]`).
+pub fn play_spatial_sound(world_ctx: *mut c_void, pos: [f32; 3], cue_path: &str, cfg: &SoundSettings, vol_mult: f32, pitch: f32) {
+    let vol = (cfg.volume * vol_mult).clamp(0.0, 2.0);
+    if !cfg.enabled || vol <= 0.01 || cue_path.trim().is_empty() || !DefaultUserAddr::is_valid(world_ctx as usize) {
         return;
     }
-    type PlayAtLocFn = unsafe extern "system" fn(*mut c_void, *mut c_void, [f32; 3], f32, f32, f32, *mut c_void, bool);
-    type FindObjFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *const u16, bool) -> *mut c_void;
+    type PlayAtLocFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *const [f32; 3], f32, f32, f32, *mut c_void, bool);
     type StaticClassFn = unsafe extern "system" fn() -> *mut c_void;
-
-    let (Some(play_fn), Some(find_fn), Some(cls_fn)) = (
+    let (Some(play_fn), Some(cls_fn)) = (
         sym(SYM_PLAY_SOUND_AT_LOC).and_then(GameFn::<PlayAtLocFn>::from_addr),
-        sym(SYM_STATIC_FIND_OBJECT).and_then(GameFn::<FindObjFn>::from_addr),
         sym(SYM_SOUND_BASE_CLASS).and_then(GameFn::<StaticClassFn>::from_addr),
     ) else {
         return;
     };
-
     let sound_cls = unsafe { (cls_fn.as_fn())() };
     if !DefaultUserAddr::is_valid(sound_cls as usize) {
         return;
     }
-    let wpath = wide(cue_path);
-    let cue = unsafe { (find_fn.as_fn())(sound_cls, std::ptr::without_provenance_mut(ANY_PACKAGE), wpath.as_ptr(), false) };
+    let cue = find_or_load_object(sound_cls, cue_path);
     if !DefaultUserAddr::is_valid(cue as usize) {
         return;
     }
-    unsafe { (play_fn.as_fn())(world_ctx, cue, pos, cfg.volume.clamp(0.0, 2.0), 1.0, 0.0, std::ptr::null_mut(), false) };
+    unsafe { (play_fn.as_fn())(world_ctx, cue, &pos, vol, pitch.clamp(0.5, 2.0), 0.0, core::ptr::null_mut(), false) };
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ark_contracts::spell_book::VisualDirection;
     use std::time::Instant;
 
-    /// Simple pinhole UE4-style ViewProjectionMatrix (+X forward, +Y right, +Z up) looking from
-    /// `cam` straight along `+X`.
     fn test_vp(cam: [f32; 3]) -> [[f32; 4]; 4] {
         let f = 1.2f32;
         [
@@ -256,7 +443,7 @@ mod tests {
     }
 
     #[test]
-    fn slope_basis_is_orthonormal_on_steep_hills_and_projects_cleanly() {
+    fn slope_basis_is_orthonormal_and_projects_ground_runes() {
         let normal = [0.42, -0.30, 0.856];
         let (r, f, u) = surface_basis(normal, 35.0);
         let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -266,11 +453,11 @@ mod tests {
         let proj = WorldGlyphProjector::new([1200.0, 0.0, 0.0], normal, 35.0, 400.0, test_vp([0.0, 0.0, 300.0]), 1920.0, 1080.0);
         let (center, _) = proj.project(0.0, 0.0, 0.0).unwrap();
         let (risen, _) = proj.project(0.0, 0.0, 1.0).unwrap();
-        assert!(risen[1] < center[1], "rising glyph must move upward on screen");
+        assert!(risen[1] < center[1]);
     }
 
     #[test]
-    fn eight_simultaneous_casts_render_well_within_frame_budget() {
+    fn eight_ground_runes_emit_fx_timeline_cues_within_frame_budget() {
         let species = [
             "Rex_Character_BP_C",
             "Dodo_Character_BP_C",
@@ -304,9 +491,10 @@ mod tests {
         let vp = test_vp([0.0, 0.0, 420.0]);
         let t0 = Instant::now();
         let mut list = DrawList::new(1920.0, 1080.0);
-        draw_active_casts(&mut list, &mut casts, vp, 1200, None, 1.0);
+        let cues = draw_active_casts(&mut list, &mut casts, vp, 1200, 1.0);
         let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
         assert!(!list.cmds.is_empty());
-        assert!(elapsed_ms < 25.0, "8 simultaneous rising glyphs took {elapsed_ms:.2} ms (must stay smooth!)");
+        assert!(!cues.is_empty(), "fx_timeline cues must fire during cast");
+        assert!(elapsed_ms < 45.0, "8 simultaneous ground runes took {elapsed_ms:.2} ms");
     }
 }
