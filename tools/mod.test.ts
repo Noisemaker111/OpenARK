@@ -6,10 +6,13 @@ import {
   catalogTexturePaths,
   defaultClockRange,
   dumpPngPath,
+  evaluateAddClockMs,
+  evaluateAddReceipt,
   evaluateClockCommit,
   formatDuration,
   insertPubMod,
   insertScene,
+  MOD_ADD_BUDGET_MS,
   MOD_BUDGET_MS,
   modNames,
   parseModArgs,
@@ -156,26 +159,59 @@ describe("openark mod", () => {
     expect(defaultClockRange([], () => true)).toBeNull();
   });
 
-  test("mod clock enforces the 10-minute budget and skips commits without a trailer", () => {
+  test("mod clock enforces the 2-minute budget and skips commits without a trailer", () => {
+    expect(MOD_BUDGET_MS).toBe(2 * 60_000);
     const base = Date.parse("2026-12-21T20:00:00Z");
     const iso = (offsetMs: number) => new Date(base + offsetMs).toISOString();
     expect(evaluateClockCommit({ sha: "11111111", subject: "docs", body: "plain" }, iso(0))).toBeNull();
-    const fast = evaluateClockCommit({ sha: "22222222", subject: "fast mod", body: `Mod-started: ${iso(0)}` }, iso(6 * 60_000));
-    expect(fast).toMatchObject({ ok: true, elapsedMs: 6 * 60_000 });
+    const fast = evaluateClockCommit({ sha: "22222222", subject: "fast mod", body: `Mod-started: ${iso(0)}` }, iso(96_000));
+    expect(fast).toMatchObject({ ok: true, elapsedMs: 96_000 });
     const exact = evaluateClockCommit({ sha: "33333333", subject: "exact", body: `Mod-started: ${iso(0)}` }, iso(MOD_BUDGET_MS));
     expect(exact?.ok).toBe(true);
     const over = evaluateClockCommit({ sha: "44444444", subject: "slow", body: `Mod-started: ${iso(0)}` }, iso(MOD_BUDGET_MS + 1000));
     expect(over?.ok).toBe(false);
-    expect(over?.reason).toContain("over 10m budget by 0:01");
-    const twelve = evaluateClockCommit({ sha: "55555555", subject: "twelve", body: `Mod-started: ${iso(0)}` }, iso(12 * 60_000));
-    expect(twelve?.ok).toBe(false);
-    expect(formatDuration(twelve!.elapsedMs)).toBe("12:00");
+    expect(over?.reason).toContain("over 2m budget by 0:01");
+    const three = evaluateClockCommit({ sha: "55555555", subject: "three", body: `Mod-started: ${iso(0)}` }, iso(3 * 60_000));
+    expect(three?.ok).toBe(false);
+    expect(formatDuration(three!.elapsedMs)).toBe("3:00");
     const bad = evaluateClockCommit({ sha: "66666666", subject: "bad", body: "Mod-started: bogus" }, iso(0));
     expect(bad?.ok).toBe(false);
     const future = evaluateClockCommit({ sha: "77777777", subject: "future", body: `Mod-started: ${iso(5 * 60_000)}` }, iso(0));
     expect(future?.ok).toBe(false);
     const unlanded = evaluateClockCommit({ sha: "88888888", subject: "wip", body: `Mod-started: ${iso(0)}` }, null);
     expect(unlanded).toMatchObject({ ok: true, landed: "unlanded" });
+  });
+
+  test("mod add-clock enforces the 5-second budget for durations and live-mods receipts", () => {
+    expect(MOD_ADD_BUDGET_MS).toBe(5_000);
+    expect(parseModArgs(["add-clock", "--ms", "420", "--label", "562231559"])).toMatchObject({ sub: "add-clock", ms: 420, label: "562231559" });
+    expect(parseModArgs(["add-clock", "--started", "2026-12-21T20:00:00Z", "--done", "now"])).toMatchObject({ sub: "add-clock", done: "now" });
+    expect(parseModArgs(["add-clock", "--receipt", "live-mods.json"])).toMatchObject({ sub: "add-clock", receipt: "live-mods.json" });
+    expect(() => parseModArgs(["add-clock"])).toThrow();
+    expect(() => parseModArgs(["add-clock", "--ms", "nope"])).toThrow();
+
+    expect(evaluateAddClockMs(420, "562231559").ok).toBe(true);
+    expect(evaluateAddClockMs(5_000, "exact").ok).toBe(true);
+    const slow = evaluateAddClockMs(6_200, "big-mod");
+    expect(slow.ok).toBe(false);
+    expect(slow.reason).toContain("over 5.00 s budget by 1.20 s");
+
+    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], freeze_ms: 812.5 }).ok).toBe(true);
+    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], freeze_ms: 5_400 }).ok).toBe(false);
+    expect(evaluateAddReceipt({ phase: "players downloading", mods: [], wanted: ["562231559"], freeze_ms: null }).ok).toBe(false);
+    expect(evaluateAddReceipt({ phase: "done", mods: [], wanted: ["562231559"], freeze_ms: 200 }).ok).toBe(false);
+    const t0 = "2026-12-22T00:00:00.000Z";
+    const mtime_s = Math.floor((Date.parse(t0) + 1_250) / 1000);
+    const mtime_ns = ((Date.parse(t0) + 1_250) % 1000) * 1e6;
+    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], mtime_s, mtime_ns }, { started: t0 })).toMatchObject({ ok: true, elapsedMs: 1_250 });
+    expect(evaluateAddReceipt({ phase: "done", mods: ["562231559"], wanted: ["562231559"], mtime_s: mtime_s + 5, mtime_ns }, { started: t0 }).ok).toBe(false);
+  });
+
+  test("tools/mod.ts does not embed lib.rs or scenes.rs suffixes that pull unrelated tests in door", () => {
+    const src = readFileSync(path.join(import.meta.dir, "mod.ts"), "utf8");
+    expect(src).not.toContain("preview/scenes.rs");
+    expect(src).not.toContain("livemods/src/lib.rs");
+    expect(src).not.toContain("ark-ui/src/lib.rs");
   });
 
   test("door.json runs mod clock after landing on pc and never as a blocking gate", () => {

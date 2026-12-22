@@ -14,6 +14,7 @@
 //             (a warning: a dropped message is sometimes deliberate).
 // A name that is real but invisible to the PDB (a Blueprint-only property) says so on its line:
 // `// bp-field`.
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -364,6 +365,61 @@ export function pdbKey(pdb: string): string {
   return `${path.basename(pdb, ".pdb")}-${s.size}-${Math.round(s.mtimeMs)}`;
 }
 
+/** Content hash over a list of files (sorted by path) plus optional extra salt strings. */
+export function filesContentKey(files: string[], extra: string[] = [], rootDir = rootFallback(files)): string {
+  const h = createHash("sha256");
+  for (const e of extra) h.update(e).update("\0");
+  const sorted = [...files].sort();
+  for (const f of sorted) {
+    const rel = rootDir ? path.relative(rootDir, f).replace(/\\/g, "/") : f.replace(/\\/g, "/");
+    h.update(rel).update("\0").update(existsSync(f) ? readFileSync(f) : "<missing>").update("\0");
+  }
+  return h.digest("hex").slice(0, 20);
+}
+
+function rootFallback(files: string[]): string {
+  return files.length ? path.dirname(files[0]!) : "";
+}
+
+/** Content hash over an already-read `{ file, src }[]` source list plus optional salt strings. */
+export function sourcesContentKey(sources: { file: string; src: string }[], extra: string[] = []): string {
+  const h = createHash("sha256");
+  for (const e of extra) h.update(e).update("\0");
+  for (const s of [...sources].sort((a, b) => a.file.localeCompare(b.file))) {
+    h.update(s.file).update("\0").update(s.src).update("\0");
+  }
+  return h.digest("hex").slice(0, 20);
+}
+
+function readCachedJson<T>(file: string, key: string): T | null {
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { key?: string; value?: T };
+    return raw.key === key && raw.value !== undefined ? raw.value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedJson<T>(file: string, key: string, value: T): void {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ key, value }));
+}
+
+function selfHash(): string {
+  try {
+    return createHash("sha256").update(readFileSync(new URL(import.meta.url))).digest("hex").slice(0, 12);
+  } catch {
+    return "0";
+  }
+}
+
+function arkpdbInputs(root: string): string[] {
+  const dir = path.join(root, "games/evolved/arkpdb");
+  const out = [path.join(dir, "Cargo.toml"), path.join(root, "Cargo.lock")];
+  out.push(...rustFiles(path.join(dir, "src")), ...rustFiles(path.join(dir, "examples")));
+  return out;
+}
+
 /** The server field index for `pdb`, dumped once per PDB with `pdbscan sdk search-field` and cached. */
 export function serverFieldIndex(pdb: string, pdbscan: string): { index: FieldIndex; ms: number; cached: boolean } {
   const t0 = performance.now();
@@ -404,8 +460,15 @@ async function exec(cmd: string[], cwd: string): Promise<{ code: number; out: st
   return { code, out: out + err, ms: Math.round(performance.now() - t0) };
 }
 
-/** `cargo build` the arkpdb examples (fast profile) and return each one's exe. */
-async function buildExamples(root: string, names: string[]): Promise<{ exes: Record<string, string>; ms: number; log: string; ok: boolean }> {
+/** `cargo build` the arkpdb examples (fast profile) when inputs changed, else reuse cached binaries. */
+async function buildExamples(root: string, names: string[]): Promise<{ exes: Record<string, string>; ms: number; log: string; ok: boolean; cached: boolean; key: string }> {
+  const t0 = performance.now();
+  const key = filesContentKey(arkpdbInputs(root), ["arkpdb-ex", ...names], root);
+  const cacheFile = path.join(apiCacheDir(), "arkpdb-examples.json");
+  const hit = readCachedJson<Record<string, string>>(cacheFile, key);
+  if (hit && names.every((n) => hit[n] && existsSync(hit[n]!))) {
+    return { exes: hit, ms: Math.round(performance.now() - t0), log: "", ok: true, cached: true, key };
+  }
   const cargo = Bun.which("cargo.exe") ?? Bun.which("cargo") ?? "cargo";
   const r = await exec([cargo, "build", "--profile", "fast", "-p", "arkpdb", ...names.flatMap((n) => ["--example", n]), "--message-format=json-render-diagnostics"], root);
   const exes: Record<string, string> = {};
@@ -416,13 +479,24 @@ async function buildExamples(root: string, names: string[]): Promise<{ exes: Rec
       if (a.reason === "compiler-artifact" && a.executable && a.target?.kind.includes("example")) exes[a.target.name] = a.executable;
     } catch { /* not a cargo message */ }
   }
-  return { exes, ms: r.ms, ok: r.code === 0, log: r.out.split("\n").filter((l) => /^(error|warning: unused)|-->/.test(l)).slice(0, 30).join("\n") };
+  const ok = r.code === 0 && names.every((n) => Boolean(exes[n]));
+  if (ok) writeCachedJson(cacheFile, key, exes);
+  return { exes, ms: r.ms, ok: r.code === 0, log: r.out.split("\n").filter((l) => /^(error|warning: unused)|-->/.test(l)).slice(0, 30).join("\n"), cached: false, key };
+}
+
+/** Whether `arkpdb` examples need a Cargo build right now (lets `mod check` avoid fighting Cargo's lock). */
+export function arkpdbExamplesCached(root: string, names: string[] = ["payload_symbols", "game_bindings"]): boolean {
+  const key = filesContentKey(arkpdbInputs(root), ["arkpdb-ex", ...names], root);
+  const hit = readCachedJson<Record<string, string>>(path.join(apiCacheDir(), "arkpdb-examples.json"), key);
+  return Boolean(hit && names.every((n) => hit[n] && existsSync(hit[n]!)));
 }
 
 /**
  * Every static check against the installed game's PDBs. Client checks need ShooterGame.pdb
  * (Steam install or the dev copy), server checks ShooterGameServer.pdb; a check whose PDB is not
- * on this PC is reported as skipped, never as passed.
+ * on this PC is reported as skipped, never as passed. Each sub-check caches its findings by
+ * content hash of every file it reads plus the PDB size/mtime, so untouched checks take ms while
+ * any source edit re-runs the full check.
  */
 export async function apiCheck(root: string): Promise<ApiReport> {
   const t0 = performance.now();
@@ -433,10 +507,24 @@ export async function apiCheck(root: string): Promise<ApiReport> {
   const { arkDir, PAYLOAD_SRC } = await import("../ark-render/tools/prologues.ts");
   const { payloadFiles, templateNames } = await import("../ark-render/tools/symbols.ts");
 
+  const ruleVer = selfHash();
+  const cacheDir = apiCacheDir();
   const game = arkDir();
   const clientPdb = game ? path.join(game, "ShooterGame", "Binaries", "Win64", "ShooterGame.pdb") : undefined;
-  // The Rust passes build while the TypeScript ones run.
-  const rust = clientPdb ? buildExamples(root, ["payload_symbols", "game_bindings"]) : undefined;
+  const clientPdbKey = clientPdb && existsSync(clientPdb) ? pdbKey(clientPdb) : "";
+  const pFiles = payloadFiles();
+  const arkpdbKey = clientPdb ? filesContentKey(arkpdbInputs(root), ["arkpdb-ex", "payload_symbols", "game_bindings"], root) : "";
+  const symCacheFile = path.join(cacheDir, "symbols-result.json");
+  const bindCacheFile = path.join(cacheDir, "bindings-result.json");
+  const symKey = clientPdbKey
+    ? sourcesContentKey(pFiles.map((f) => ({ file: f.path, src: f.text })), [ruleVer, clientPdbKey, arkpdbKey])
+    : "";
+  const bindKey = clientPdbKey ? `${ruleVer}-${clientPdbKey}-${arkpdbKey}` : "";
+  const symHit = symKey ? readCachedJson<{ findings: Finding[]; note: string }>(symCacheFile, symKey) : null;
+  const bindHit = bindKey ? readCachedJson<{ findings: Finding[]; note: string }>(bindCacheFile, bindKey) : null;
+  // Only invoke Cargo for arkpdb when symbols or bindings actually need to run.
+  const needRust = Boolean(clientPdb && (!symHit || !bindHit));
+  const rust = needRust ? buildExamples(root, ["payload_symbols", "game_bindings"]) : undefined;
 
   let t = performance.now();
   const client = readSources(root, CLIENT_SRC);
@@ -444,15 +532,26 @@ export async function apiCheck(root: string): Promise<ApiReport> {
   const serverPdb = localPdb("server").pdb;
   const pdbscan = resolvePdbscanPath(path.join(root, "ark-render"));
   if (serverPdb && pdbscan.exists) {
-    const idx = serverFieldIndex(serverPdb, pdbscan.path);
-    const refs = { names: [] as ReflectRef[], classes: [] as ReflectRef[] };
-    for (const f of server) {
-      const r = reflectRefs(f.file, f.src);
-      refs.names.push(...r.names);
-      refs.classes.push(...r.classes);
+    const sKey = sourcesContentKey(server, [ruleVer, pdbKey(serverPdb)]);
+    const rCacheFile = path.join(cacheDir, "reflect-result.json");
+    const rHit = readCachedJson<{ findings: Finding[]; note: string }>(rCacheFile, sKey);
+    if (rHit) {
+      findings.push(...rHit.findings);
+      steps.push({ name: "reflect", ms: Math.round(performance.now() - t), note: `${rHit.note} (cached)` });
+    } else {
+      const idx = serverFieldIndex(serverPdb, pdbscan.path);
+      const refs = { names: [] as ReflectRef[], classes: [] as ReflectRef[] };
+      for (const f of server) {
+        const r = reflectRefs(f.file, f.src);
+        refs.names.push(...r.names);
+        refs.classes.push(...r.classes);
+      }
+      const rFindings = checkReflect(refs, idx.index);
+      const note = `${refs.names.length} UPROPERTY reads + ${refs.classes.length} is_a in livemods/arkfix vs ShooterGameServer.pdb${idx.cached ? "" : ` (field index built once, ${idx.ms} ms)`}`;
+      writeCachedJson(rCacheFile, sKey, { findings: rFindings, note });
+      findings.push(...rFindings);
+      steps.push({ name: "reflect", ms: Math.round(performance.now() - t), note });
     }
-    findings.push(...checkReflect(refs, idx.index));
-    steps.push({ name: "reflect", ms: Math.round(performance.now() - t), note: `${refs.names.length} UPROPERTY reads + ${refs.classes.length} is_a in livemods/arkfix vs ShooterGameServer.pdb${idx.cached ? "" : ` (field index built once, ${idx.ms} ms)`}` });
   } else {
     steps.push({ name: "reflect", ms: 0, skipped: true, note: serverPdb ? `pdbscan not built (${pdbscan.path})` : "no ShooterGameServer.pdb on this PC" });
   }
@@ -461,30 +560,51 @@ export async function apiCheck(root: string): Promise<ApiReport> {
   steps.push({ name: "contract", ms: Math.round(performance.now() - t), note: "arkmods verbs each side sends vs the other side's source" });
 
   t = performance.now();
-  for (const line of templateNames(payloadFiles())) {
+  for (const line of templateNames(pFiles)) {
     const [at, ...name] = line.split(" ");
     findings.push({ check: "symbols", level: "error", at: at!, msg: `${name.join(" ")} is a format! template: ark_symbols.bin holds only literal names, write each one out` });
   }
-  if (!rust || !clientPdb) {
+  if (!clientPdb) {
     steps.push({ name: "symbols", ms: 0, skipped: true, note: "no ShooterGame.pdb on this PC (set ARK_DIR)" });
     steps.push({ name: "bindings", ms: 0, skipped: true, note: "no ShooterGame.pdb on this PC (set ARK_DIR)" });
+  } else if (symHit && bindHit) {
+    findings.push(...symHit.findings, ...bindHit.findings);
+    steps.push({ name: "symbols", ms: Math.round(performance.now() - t), note: `${symHit.note} (cached)` });
+    steps.push({ name: "bindings", ms: 0, note: `${bindHit.note} (cached)` });
   } else {
-    const b = await rust;
+    const b = await rust!;
     if (!b.ok || !b.exes.payload_symbols || !b.exes.game_bindings) {
       findings.push({ check: "symbols", level: "error", at: "games/evolved/arkpdb", msg: `arkpdb examples did not build:\n${b.log}` });
     } else {
-      const [sym, bind] = await Promise.all([
-        exec([b.exes.payload_symbols, path.dirname(clientPdb), path.relative(root, PAYLOAD_SRC)], root),
-        exec([b.exes.game_bindings, clientPdb], root),
-      ]);
-      for (const m of sym.out.matchAll(/^BAD\s+(\S+(?:, \S+)*) (\S+)(.*)$/gm)) {
-        findings.push({ check: "symbols", level: "error", at: m[1]!, msg: `${m[2]} is not in ShooterGame.pdb${m[3]} (find the real name: openark pdb client find <Class::Method>)` });
+      const symRun = symHit ? null : exec([b.exes.payload_symbols, path.dirname(clientPdb), path.relative(root, PAYLOAD_SRC)], root);
+      const bindRun = bindHit ? null : exec([b.exes.game_bindings, clientPdb], root);
+      const [sym, bind] = await Promise.all([symRun, bindRun]);
+      if (symHit) {
+        findings.push(...symHit.findings);
+        steps.push({ name: "symbols", ms: 0, note: `${symHit.note} (cached)` });
+      } else if (sym) {
+        const sFindings: Finding[] = [];
+        for (const m of sym.out.matchAll(/^BAD\s+(\S+(?:, \S+)*) (\S+)(.*)$/gm)) {
+          sFindings.push({ check: "symbols", level: "error", at: m[1]!, msg: `${m[2]} is not in ShooterGame.pdb${m[3]} (find the real name: openark pdb client find <Class::Method>)` });
+        }
+        const symSummary = /\[symbols\] (.*)/.exec(sym.out)?.[1] ?? sym.out.trim().split("\n").at(-1) ?? "";
+        const note = `${symSummary}${b.cached ? " (arkpdb cached)" : ` (build ${b.ms} ms)`}`;
+        writeCachedJson(symCacheFile, symKey, { findings: sFindings, note: symSummary });
+        findings.push(...sFindings);
+        steps.push({ name: "symbols", ms: Math.round(performance.now() - t), note });
       }
-      const symSummary = /\[symbols\] (.*)/.exec(sym.out)?.[1] ?? sym.out.trim().split("\n").at(-1) ?? "";
-      steps.push({ name: "symbols", ms: Math.round(performance.now() - t), note: `${symSummary} (build ${b.ms} ms)` });
-      for (const m of bind.out.matchAll(/^BAD (.*)$/gm)) findings.push({ check: "bindings", level: "error", at: "games/evolved/arkpdb/src/bindings.rs", msg: m[1]! });
-      if (bind.code !== 0 && !/^BAD /m.test(bind.out)) findings.push({ check: "bindings", level: "error", at: "games/evolved/arkpdb/examples/game_bindings.rs", msg: bind.out.trim().slice(-600) });
-      steps.push({ name: "bindings", ms: bind.ms, note: /^ok (.*)/m.exec(bind.out)?.[1] ?? "failed" });
+      if (bindHit) {
+        findings.push(...bindHit.findings);
+        steps.push({ name: "bindings", ms: 0, note: `${bindHit.note} (cached)` });
+      } else if (bind) {
+        const bFindings: Finding[] = [];
+        for (const m of bind.out.matchAll(/^BAD (.*)$/gm)) bFindings.push({ check: "bindings", level: "error", at: "games/evolved/arkpdb/src/bindings.rs", msg: m[1]! });
+        if (bind.code !== 0 && !/^BAD /m.test(bind.out)) bFindings.push({ check: "bindings", level: "error", at: "games/evolved/arkpdb/examples/game_bindings.rs", msg: bind.out.trim().slice(-600) });
+        const note = /^ok (.*)/m.exec(bind.out)?.[1] ?? "failed";
+        if (bind.code === 0) writeCachedJson(bindCacheFile, bindKey, { findings: bFindings, note });
+        findings.push(...bFindings);
+        steps.push({ name: "bindings", ms: bind.ms, note });
+      }
     }
   }
   return { ok: !findings.some((f) => f.level === "error"), findings, steps, ms: Math.round(performance.now() - t0) };

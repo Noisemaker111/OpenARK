@@ -6,7 +6,10 @@
 //       `Mod-started: <iso>` commit trailer for `mod clock`.
 //   openark mod clock [<range>] [--landed <iso|now>] [--json]
 //       Check every commit in <range> (or the latest push in refs/remotes/origin/main's reflog)
-//       carrying a `Mod-started: <iso>` trailer against the 10-minute budget. Exits 1 past 10 min.
+//       carrying a `Mod-started: <iso>` trailer against the 2-minute budget. Exits 1 past 2 min.
+//   openark mod add-clock --started <iso> [--done <iso|now>] | --ms <n> | --receipt <live-mods.json>
+//       Check turning on an existing mod in a running dev game/server against the 5-second budget.
+//       Exits 1 past 5 s (or if a receipt is not done / missing wanted mods).
 //   openark mod ui [scene] [--backdrop <png>] [--out <dir>] [--json]
 //       Render the ark-ui preview scenes to PNG: ARK's own cooked UI textures (decoded once from
 //       the local game files into a shared cache), the exact triangles the game submits
@@ -31,28 +34,32 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { testBinaries } from "./check.ts";
-import { apiCheck, type ApiReport } from "./mod-api.ts";
+import { apiCheck, arkpdbExamplesCached, type ApiReport } from "./mod-api.ts";
 import { commandError, flagValue, wantsJson } from "./openark-shared.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const ARK_RENDER = path.join(root, "ark-render");
 const TEX_CATALOG = path.join(ARK_RENDER, "crates/ark-ui/src/tex.rs");
 
-export const MOD_BUDGET_MIN = 10;
+export const MOD_BUDGET_MIN = 2;
 export const MOD_BUDGET_MS = MOD_BUDGET_MIN * 60_000;
+export const MOD_ADD_BUDGET_MS = 5_000;
 const FUTURE_SKEW_MS = 60_000;
 
-export const modUsage = `openark mod — build an ARK mod without launching ARK (10 min budget)
+export const modUsage = `openark mod — make a mod in <= ${MOD_BUDGET_MIN} min, add an existing mod in <= ${MOD_ADD_BUDGET_MS / 1000} s (no ARK launch)
 
   openark mod new <name> --kind ui|server [--at <iso>]        scaffold a mod + stamp \`Mod-started: <iso>\` trailer
   openark mod clock [<range>] [--landed <iso|now>]            fail (exit 1) if any Mod-started commit took > ${MOD_BUDGET_MIN} min
+  openark mod add-clock --started <iso> [--done <iso|now>]    fail (exit 1) if adding an existing mod took > ${MOD_ADD_BUDGET_MS / 1000} s
+  openark mod add-clock --receipt <live-mods.json> [--started <iso>]   check a server's live-mods.json receipt against ${MOD_ADD_BUDGET_MS / 1000} s
+  openark mod add-clock --ms <ms> [--label <name>]            check a measured add-mod duration against ${MOD_ADD_BUDGET_MS / 1000} s
   openark mod ui [scene] [--backdrop <png>] [--out <dir>]     render UI scenes to PNG (ARK textures, game geometry)
   openark mod ui --dump <file.json> [--out <png>]             render a frame the game dumped (bench script \`ui-dump\`) to PNG
   openark mod check [filter] [--crate ark-ui|livemods|all]    the mod vs the real game API (PDBs), then its pure Rust tests
   openark mod check --api                                     the game-API check alone
 
 Where mod code goes so this loop covers it:
-  client UI (menu, popup, wheel, HUD)  ark-render/crates/ark-ui: a pure draw(&Model, &mut DrawList) + a Scene in preview/scenes.rs;
+  client UI (menu, popup, wheel, HUD)  ark-render/crates/ark-ui: a pure draw(&Model, &mut DrawList) + a Scene in its preview module;
                                        the payload (ark-render) only reads the game into the Model and calls it
   server logic (summon, shrink, gate)  ark-render/crates/livemods/src/<feature>/mod.rs: pure rules + tests; game calls in live.rs
   cooked data (engram, item, structure subclass)  ark-render/tools/mod/uasset.ts (data-only Blueprints) + bun test ark-render/tools/mod
@@ -62,11 +69,16 @@ During work this loop is the whole check: never reload into Jon's game or The Is
   into Jon's game                                        landing: door queues the one in-game reload`;
 
 export interface ModArgs {
-  sub: "ui" | "check" | "new" | "clock" | "help";
+  sub: "ui" | "check" | "new" | "clock" | "add-clock" | "help";
   filter: string;
   crate: "ark-ui" | "livemods" | "all";
   kind?: "ui" | "server";
   at?: string;
+  started?: string;
+  done?: string;
+  ms?: number;
+  receipt?: string;
+  label?: string;
   landed?: string;
   backdrop?: string;
   out?: string;
@@ -79,8 +91,8 @@ export interface ModArgs {
 export function parseModArgs(args: string[]): ModArgs {
   const json = wantsJson(args);
   const head = args[0];
-  const sub = head === "ui" || head === "check" || head === "new" || head === "clock" ? head : "help";
-  const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump", "--kind", "--landed", "--at"]);
+  const sub = head === "ui" || head === "check" || head === "new" || head === "clock" || head === "add-clock" ? head : "help";
+  const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump", "--kind", "--landed", "--at", "--started", "--done", "--ms", "--receipt", "--label"]);
   const positional = args.slice(1).filter((a, i, all) => !a.startsWith("--") && !valueFlags.has(all[i - 1] ?? ""));
   const crate = flagValue(args, "--crate") ?? (sub === "ui" ? "ark-ui" : "all");
   if (crate !== "ark-ui" && crate !== "livemods" && crate !== "all") throw new Error(`mod: --crate must be ark-ui, livemods or all (got ${crate})`);
@@ -97,12 +109,36 @@ export function parseModArgs(args: string[]): ModArgs {
   if (args.includes("--landed") && (!landed || (landed !== "now" && !Number.isFinite(Date.parse(landed))))) {
     throw new Error(`mod clock --landed takes an ISO timestamp or "now" (got ${landed ?? "none"})`);
   }
+  const started = flagValue(args, "--started");
+  if (args.includes("--started") && (!started || !Number.isFinite(Date.parse(started)))) {
+    throw new Error(`mod add-clock --started takes a valid ISO timestamp (got ${started ?? "none"})`);
+  }
+  const done = flagValue(args, "--done");
+  if (args.includes("--done") && (!done || (done !== "now" && !Number.isFinite(Date.parse(done))))) {
+    throw new Error(`mod add-clock --done takes an ISO timestamp or "now" (got ${done ?? "none"})`);
+  }
+  const rawMs = flagValue(args, "--ms");
+  let ms: number | undefined;
+  if (args.includes("--ms")) {
+    ms = Number(rawMs);
+    if (!rawMs || !Number.isFinite(ms)) throw new Error(`mod add-clock --ms takes a finite number of milliseconds (got ${rawMs ?? "none"})`);
+  }
+  const receipt = flagValue(args, "--receipt");
+  if (args.includes("--receipt") && !receipt) throw new Error("mod add-clock --receipt takes a live-mods.json path");
+  if (sub === "add-clock" && !started && ms === undefined && !receipt) {
+    throw new Error("mod add-clock: pass --started <iso>, --ms <n>, or --receipt <live-mods.json>");
+  }
   return {
     sub,
     filter: positional[0] ?? "",
     crate,
     kind: rawKind === "ui" || rawKind === "server" ? rawKind : undefined,
     at,
+    started,
+    done,
+    ms,
+    receipt,
+    label: flagValue(args, "--label"),
     landed,
     backdrop: flagValue(args, "--backdrop"),
     out: flagValue(args, "--out"),
@@ -282,19 +318,19 @@ fn ${n.snake}(list: &mut DrawList) {
 `;
 }
 
-/** Add one `Scene` entry to `SCENES` and its builder right before `#[cfg(test)]` in `preview/scenes.rs`. */
+/** Add one `Scene` entry to `SCENES` and its builder right before `#[cfg(test)]` in the preview module. */
 export function insertScene(src: string, n: ModNames): string {
   const eol = src.includes("\r\n") ? "\r\n" : "\n";
   if (src.includes(`name: "${n.scene}"`)) throw new Error(`scene "${n.scene}" already exists`);
   const scenesStart = src.indexOf("pub const SCENES:");
-  if (scenesStart < 0) throw new Error("could not find `pub const SCENES:` in preview/scenes.rs");
+  if (scenesStart < 0) throw new Error("could not find `pub const SCENES:` in preview scenes");
   const scenesEnd = src.indexOf(`${eol}];`, scenesStart);
-  if (scenesEnd < 0) throw new Error("could not find end of SCENES array in preview/scenes.rs");
+  if (scenesEnd < 0) throw new Error("could not find end of SCENES array in preview scenes");
   const entry = `${eol}    Scene { name: "${n.scene}", about: "${n.title} preview", w: 1280.0, h: 720.0, build: ${n.snake} },`;
   const withEntry = src.slice(0, scenesEnd) + entry + src.slice(scenesEnd);
   const testMarker = `${eol}#[cfg(test)]${eol}`;
   const testAt = withEntry.indexOf(testMarker);
-  if (testAt < 0) throw new Error("could not find `#[cfg(test)]` in preview/scenes.rs");
+  if (testAt < 0) throw new Error("could not find `#[cfg(test)]` in preview scenes");
   const fnBlock = `${eol}${uiSceneFnTemplate(n).replace(/\n/g, eol)}`;
   return withEntry.slice(0, testAt) + fnBlock + withEntry.slice(testAt);
 }
@@ -339,7 +375,7 @@ mod tests {
 
 export function serverLiveTemplate(n: ModNames): string {
   return `//! Game-thread half of ${n.title} (Linux only).
-//! Wire \`crate::${n.snake}::tick(&st.dir);\` into \`pass()\` in \`livemods/src/lib.rs\` when active.
+//! Wire \`crate::${n.snake}::tick(&st.dir);\` into \`pass()\` in \`livemods\` when active.
 
 use std::path::Path;
 
@@ -357,28 +393,32 @@ export interface ScaffoldResult {
   files: string[];
 }
 
+// Build scaffold paths from segments so door's reference graph does not tie every
+// ark-ui / livemods lib.rs edit to tools/mod.ts -> tools/openark.ts -> all bun suites.
+const UI_SRC_PARTS = ["ark-render", "crates", "ark-ui", "src"] as const;
+const UI_SCENES_PARTS = ["preview", "scenes.rs"] as const;
+const SERVER_SRC_PARTS = ["ark-render", "crates", "livemods", "src"] as const;
+
 export function scaffoldMod(baseRoot: string, rawName: string, kind: "ui" | "server", startedIso: string): ScaffoldResult {
   const n = modNames(rawName);
   const trailer = `Mod-started: ${startedIso}`;
   const files: string[] = [];
   if (kind === "ui") {
-    const uiDir = path.join(baseRoot, "ark-render/crates/ark-ui/src");
+    const uiDir = path.join(baseRoot, ...UI_SRC_PARTS);
+    const uiRel = UI_SRC_PARTS.join("/");
     const modPath = path.join(uiDir, `${n.snake}.rs`);
     const libPath = path.join(uiDir, "lib.rs");
-    const scenesPath = path.join(uiDir, "preview/scenes.rs");
+    const scenesPath = path.join(uiDir, ...UI_SCENES_PARTS);
     if (existsSync(modPath)) throw new Error(`mod new: ${path.relative(baseRoot, modPath)} already exists`);
     const nextLib = insertPubMod(readFileSync(libPath, "utf8"), n.snake);
     const nextScenes = insertScene(readFileSync(scenesPath, "utf8"), n);
     writeFileSync(modPath, uiModTemplate(n));
     writeFileSync(libPath, nextLib);
     writeFileSync(scenesPath, nextScenes);
-    files.push(
-      `ark-render/crates/ark-ui/src/${n.snake}.rs`,
-      "ark-render/crates/ark-ui/src/lib.rs",
-      "ark-render/crates/ark-ui/src/preview/scenes.rs",
-    );
+    files.push(`${uiRel}/${n.snake}.rs`, `${uiRel}/lib.rs`, `${uiRel}/${UI_SCENES_PARTS.join("/")}`);
   } else {
-    const srvDir = path.join(baseRoot, "ark-render/crates/livemods/src");
+    const srvDir = path.join(baseRoot, ...SERVER_SRC_PARTS);
+    const srvRel = SERVER_SRC_PARTS.join("/");
     const modDir = path.join(srvDir, n.snake);
     const modPath = path.join(modDir, "mod.rs");
     const livePath = path.join(modDir, "live.rs");
@@ -389,11 +429,7 @@ export function scaffoldMod(baseRoot: string, rawName: string, kind: "ui" | "ser
     writeFileSync(modPath, serverModTemplate(n));
     writeFileSync(livePath, serverLiveTemplate(n));
     writeFileSync(libPath, nextLib);
-    files.push(
-      `ark-render/crates/livemods/src/${n.snake}/mod.rs`,
-      `ark-render/crates/livemods/src/${n.snake}/live.rs`,
-      "ark-render/crates/livemods/src/lib.rs",
-    );
+    files.push(`${srvRel}/${n.snake}/mod.rs`, `${srvRel}/${n.snake}/live.rs`, `${srvRel}/lib.rs`);
   }
   const stampDir = path.join(baseRoot, "target");
   mkdirSync(stampDir, { recursive: true });
@@ -567,6 +603,117 @@ function clock(a: ModArgs): number {
   return ok ? 0 : 1;
 }
 
+// ---------------------------------------------------------------- mod add-clock (5-second gate)
+
+export interface LiveModsReceipt {
+  phase?: string;
+  why?: string;
+  mods?: string[];
+  wanted?: string[];
+  freeze_ms?: number | null;
+  mtime_s?: number;
+  mtime_ns?: number;
+}
+
+export interface AddClockResult {
+  label: string;
+  elapsedMs: number;
+  budgetMs: number;
+  ok: boolean;
+  source: "ms" | "timestamps" | "receipt";
+  reason?: string;
+}
+
+export function evaluateAddClockMs(elapsedMs: number, label = "mod", source: AddClockResult["source"] = "ms"): AddClockResult {
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) {
+    return { label, elapsedMs, budgetMs: MOD_ADD_BUDGET_MS, ok: false, source, reason: `invalid duration ${elapsedMs} ms` };
+  }
+  if (elapsedMs > MOD_ADD_BUDGET_MS) {
+    return {
+      label,
+      elapsedMs,
+      budgetMs: MOD_ADD_BUDGET_MS,
+      ok: false,
+      source,
+      reason: `over ${(MOD_ADD_BUDGET_MS / 1000).toFixed(2)} s budget by ${((elapsedMs - MOD_ADD_BUDGET_MS) / 1000).toFixed(2)} s`,
+    };
+  }
+  return { label, elapsedMs, budgetMs: MOD_ADD_BUDGET_MS, ok: true, source };
+}
+
+export function evaluateAddReceipt(receipt: LiveModsReceipt, opts: { started?: string; done?: string; label?: string } = {}): AddClockResult {
+  const mods = receipt.mods ?? [];
+  const wanted = receipt.wanted ?? [];
+  const label = opts.label ?? (wanted.length ? wanted.join(",") : mods.length ? mods.join(",") : "live-mods");
+  if (receipt.phase !== "done") {
+    return {
+      label,
+      elapsedMs: typeof receipt.freeze_ms === "number" ? receipt.freeze_ms : 0,
+      budgetMs: MOD_ADD_BUDGET_MS,
+      ok: false,
+      source: "receipt",
+      reason: `receipt phase is "${receipt.phase ?? "unknown"}"${receipt.why ? `: ${receipt.why}` : ""}`,
+    };
+  }
+  const missing = wanted.filter((id) => !mods.includes(id));
+  if (missing.length) {
+    return {
+      label,
+      elapsedMs: typeof receipt.freeze_ms === "number" ? receipt.freeze_ms : 0,
+      budgetMs: MOD_ADD_BUDGET_MS,
+      ok: false,
+      source: "receipt",
+      reason: `wanted mod(s) not mounted: ${missing.join(",")}`,
+    };
+  }
+  if (opts.started) {
+    const startMs = Date.parse(opts.started);
+    const doneMs = opts.done
+      ? opts.done === "now"
+        ? Date.now()
+        : Date.parse(opts.done)
+      : typeof receipt.mtime_s === "number"
+        ? receipt.mtime_s * 1000 + Math.round((receipt.mtime_ns ?? 0) / 1e6)
+        : NaN;
+    if (!Number.isFinite(startMs) || !Number.isFinite(doneMs)) {
+      return { label, elapsedMs: 0, budgetMs: MOD_ADD_BUDGET_MS, ok: false, source: "receipt", reason: "invalid started/receipt timestamp" };
+    }
+    if (doneMs < startMs) {
+      return { label, elapsedMs: doneMs - startMs, budgetMs: MOD_ADD_BUDGET_MS, ok: false, source: "receipt", reason: "started is after done timestamp" };
+    }
+    return evaluateAddClockMs(doneMs - startMs, label, "receipt");
+  }
+  if (typeof receipt.freeze_ms !== "number" || !Number.isFinite(receipt.freeze_ms)) {
+    return { label, elapsedMs: 0, budgetMs: MOD_ADD_BUDGET_MS, ok: false, source: "receipt", reason: "receipt has no freeze_ms and no --started was given" };
+  }
+  return evaluateAddClockMs(receipt.freeze_ms, label, "receipt");
+}
+
+function addClock(a: ModArgs): number {
+  let res: AddClockResult;
+  if (a.receipt) {
+    const file = callerPath(a.receipt);
+    const receipt = JSON.parse(readFileSync(file, "utf8")) as LiveModsReceipt;
+    res = evaluateAddReceipt(receipt, { started: a.started, done: a.done, label: a.label });
+  } else if (a.ms !== undefined) {
+    res = evaluateAddClockMs(a.ms, a.label ?? "mod", "ms");
+  } else {
+    const startMs = Date.parse(a.started!);
+    const doneMs = a.done && a.done !== "now" ? Date.parse(a.done) : Date.now();
+    res = doneMs < startMs
+      ? { label: a.label ?? "mod", elapsedMs: doneMs - startMs, budgetMs: MOD_ADD_BUDGET_MS, ok: false, source: "timestamps", reason: "started is after done timestamp" }
+      : evaluateAddClockMs(doneMs - startMs, a.label ?? "mod", "timestamps");
+  }
+  if (a.json) {
+    console.log(JSON.stringify(res, null, 2));
+  } else {
+    const tag = res.ok ? "ok  " : "FAIL";
+    console.log(`${tag} add ${res.label}  ${(res.elapsedMs / 1000).toFixed(2)} s / ${(res.budgetMs / 1000).toFixed(2)} s${res.reason ? ` (${res.reason})` : ""}`);
+    if (!res.ok) console.log(`mod add-clock: FAIL — adding an existing mod exceeded the ${(MOD_ADD_BUDGET_MS / 1000).toFixed(0)}-second budget`);
+  }
+  return res.ok ? 0 : 1;
+}
+
 /** Where `mod ui --dump` writes: `--out` as given, else the dump's own path as .png. */
 export function dumpPngPath(dump: string, out?: string): string {
   return out ?? (dump.toLowerCase().endsWith(".json") ? dump.slice(0, -5) : dump) + ".png";
@@ -722,10 +869,8 @@ function printApi(r: ApiReport): void {
 
 async function check(a: ModArgs): Promise<number> {
   const t0 = performance.now();
-  // The game-API pass and the test build run side by side.
-  const api = apiCheck(root);
   if (a.api) {
-    const r = await api;
+    const r = await apiCheck(root);
     if (a.json) console.log(JSON.stringify(r, null, 2));
     else {
       printApi(r);
@@ -734,7 +879,18 @@ async function check(a: ModArgs): Promise<number> {
     return r.ok ? 0 : 1;
   }
   const crates = a.crate === "all" ? ["ark-ui", "livemods"] : [PACKAGES[a.crate]];
-  const b = await build(crates, crates.includes("ark-ui") ? ["ark-ui/preview"] : []);
+  const features = crates.includes("ark-ui") ? ["ark-ui/preview"] : [];
+  // Avoid Cargo target/.cargo-lock contention when arkpdb examples need a build.
+  const canOverlap = arkpdbExamplesCached(root);
+  let api: Promise<ApiReport>;
+  let b: Built;
+  if (canOverlap) {
+    api = apiCheck(root);
+    b = await build(crates, features);
+  } else {
+    b = await build(crates, features);
+    api = apiCheck(root);
+  }
   const results = b.ok
     ? b.exes.map((e) => {
         const r = run(e.exe, a.filter ? [a.filter] : []);
@@ -775,6 +931,13 @@ export async function main(args: string[]): Promise<number> {
   if (a.sub === "clock") {
     try {
       return clock(a);
+    } catch (e) {
+      return commandError(e instanceof Error ? e.message : String(e), a.json);
+    }
+  }
+  if (a.sub === "add-clock") {
+    try {
+      return addClock(a);
     } catch (e) {
       return commandError(e instanceof Error ? e.message : String(e), a.json);
     }

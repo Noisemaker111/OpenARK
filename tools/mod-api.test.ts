@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { buildFieldIndex, checkContract, checkReflect, didYouMean, reflectRefs, rustStrings } from "./mod-api.ts";
+import { buildFieldIndex, checkContract, checkReflect, didYouMean, filesContentKey, reflectRefs, rustStrings, sourcesContentKey } from "./mod-api.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 describe("rustStrings", () => {
   test("stays in sync past char literals, byte literals, raw strings, lifetimes and comments", () => {
@@ -81,4 +84,26 @@ describe("checkContract", () => {
 test("didYouMean prefers a case-only match, then the nearest spelling", () => {
   expect(didYouMean("bisCrouched", ["bIsCrouched", "bIsProne"])).toEqual(["bIsCrouched"]);
   expect(didYouMean("SeatedStructure", ["SeatingStructure", "Unrelated"])).toEqual(["SeatingStructure"]);
+});
+
+test("content cache keys change whenever any input file or salt changes", () => {
+  const k1 = sourcesContentKey([{ file: "a.rs", src: "fn a() {}" }, { file: "b.rs", src: "fn b() {}" }], ["pdb1"]);
+  const k2 = sourcesContentKey([{ file: "b.rs", src: "fn b() {}" }, { file: "a.rs", src: "fn a() {}" }], ["pdb1"]);
+  const k3 = sourcesContentKey([{ file: "a.rs", src: "fn a() { 1 }" }, { file: "b.rs", src: "fn b() {}" }], ["pdb1"]);
+  const k4 = sourcesContentKey([{ file: "a.rs", src: "fn a() {}" }, { file: "b.rs", src: "fn b() {}" }], ["pdb2"]);
+  expect(k1).toBe(k2);
+  expect(k1).not.toBe(k3);
+  expect(k1).not.toBe(k4);
+
+  const tmp = mkdtempSync(path.join(tmpdir(), "openark-modapi-"));
+  try {
+    const f = path.join(tmp, "x.rs");
+    writeFileSync(f, "v1");
+    const f1 = filesContentKey([f], ["s"], tmp);
+    writeFileSync(f, "v2");
+    const f2 = filesContentKey([f], ["s"], tmp);
+    expect(f1).not.toBe(f2);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
