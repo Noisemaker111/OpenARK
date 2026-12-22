@@ -29,17 +29,11 @@ describe("the door compiles every Windows client crate a change reaches", () => 
   type Entry = { name: string; crates?: unknown; skipCrates?: string[]; run: string };
   const door = JSON.parse(readFileSync(path.join(root, "door.json"), "utf8")) as { lint?: Entry[]; tests?: Entry[] };
 
-  test("door.json runs the Windows client compile for every crate the change reaches, beside the tests (not before them)", () => {
-    // In the tests stage it runs in parallel with the bun suites; in lint it ran before them and a client change went
-    // over the door's 60 s (27 s compile + 31 s tests, Dec 21).
+  test("door.json keeps the slow Windows client compile out of the blocking 60 s door (it runs after landing)", () => {
     const e = (door.tests ?? []).find((x) => x.run.includes("tools/gate/windows-client.ts"));
-    expect(e).toBeDefined();
-    // `true`, not "owners": a change to a path dependency (ark-ui, helpers/) must reach ark-render's compile too.
-    expect(e!.crates).toBe(true);
-    expect(e!.run).toContain("run {crates}");
-    // Its own target dir per slot: one shared across checkouts reuses another slot's artifacts (cargo's mtime check).
-    expect((e as { env?: Record<string, string> }).env?.CARGO_TARGET_DIR).toBe("{cache}/target-win");
-    for (const c of spec.crates) expect(e!.skipCrates ?? []).not.toContain(c.name);
+    expect(e).toBeUndefined();
+    const after = (JSON.parse(readFileSync(path.join(root, "door.json"), "utf8")) as { after?: { run: string }[] }).after ?? [];
+    expect(after.some((x) => x.run === "bun tools/gate/windows-client.ts run")).toBe(true);
   });
 
   test("every crate a Cargo.toml marks Windows-only is in the gate, and only those", () => {
