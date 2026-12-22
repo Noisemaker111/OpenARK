@@ -402,6 +402,7 @@ export interface Delegation {
 export const REGISTRY: Delegation[] = [
   // build & check
   { name: "dev-check", group: "build", blurb: "fast first check after ANY edit: auto-detects changed files and checks game API, hygiene, Windows client, Linux server + tests, and TS in parallel (all errors at once)", script: { ark: "../tools/dev-check.ts" }, ownsFlags: true },
+  { name: "loop-budget", group: "build", blurb: "regression gate for fast ARK dev-loop latencies (lookup, mod ui, mod api) and multi-platform coverage (fails closed on slip)", script: { ark: "../tools/loop-budget.ts" }, ownsFlags: true },
   { name: "ship-artifacts", group: "build", blurb: "content-addressed build-once-ship-unchanged artifact cache (`key|verify|show <win-client|linux-server|panel> [<rev>]`)", script: { ark: "../tools/ship-artifacts.ts" }, ownsFlags: true },
   { name: "check", group: "build", blurb: "the one test gate: every TS + Rust test in parallel, tsc, lints, 10 slowest tests", script: { ark: "../tools/check.ts" } },
   { name: "native-check", group: "build", blurb: "batched cloud Linux cargo test (+clippy, +ark-server build) for games/evolved crates in ONE compute run: `--crates <a,b|all> --profile <fast|debug|release> [--clippy] [--build-server [--out <path>]] [--dry-run]`", script: { ark: "../tools/native-check.ts" }, ownsFlags: true },

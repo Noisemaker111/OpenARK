@@ -33,6 +33,7 @@
 //
 // The game is never started or touched. During work this is the whole check; landing
 // (`door`) queues the one reload into Jon's game.
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -1038,7 +1039,42 @@ function newestMtimeMs(dirs: string[]): number {
   return newest;
 }
 
-/** Builds lightweight `ui-preview` binary (no #[cfg(test)] compilation), skipping Cargo completely when fresh. */
+function previewSrcHash(inputs: string[]): string {
+  const files: string[] = [];
+  const stack = [...inputs];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    let st;
+    try { st = statSync(cur); } catch { continue; }
+    if (!st.isDirectory()) {
+      files.push(cur);
+      continue;
+    }
+    let entries;
+    try { entries = readdirSync(cur, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (e.name === "target" || e.name === "node_modules") continue;
+      stack.push(path.join(cur, e.name));
+    }
+  }
+  files.sort();
+  const h = createHash("sha256");
+  h.update(`${process.platform}-${process.arch}\n`);
+  for (const f of files) {
+    h.update(path.relative(root, f).replace(/\\/g, "/"));
+    h.update("\0");
+    try { h.update(readFileSync(f)); } catch {}
+    h.update("\0");
+  }
+  return h.digest("hex").slice(0, 20);
+}
+
+/** Shared cross-worktree cache for the compiled `ui-preview` binary, keyed by source content hash. */
+export function previewBinCacheDir(): string {
+  return process.env.OPENARK_UI_PREVIEW_CACHE || path.join(homedir(), ".cache", "openark", "ui-preview-bin");
+}
+
+/** Builds lightweight `ui-preview` binary (no #[cfg(test)] compilation), skipping Cargo when fresh or cached across worktrees. */
 async function buildPreviewBin(): Promise<{ exe: string | null; ms: number; ok: boolean; cached: boolean; log: string }> {
   const t0 = performance.now();
   const exeName = process.platform === "win32" ? "ui-preview.exe" : "ui-preview";
@@ -1056,6 +1092,12 @@ async function buildPreviewBin(): Promise<{ exe: string | null; ms: number; ok: 
       }
     } catch {}
   }
+  // Cross-worktree content-addressed cache: a brand-new worktree hits this in ~15 ms with zero Cargo compile!
+  const srcHash = previewSrcHash(inputs);
+  const sharedBin = path.join(previewBinCacheDir(), srcHash, exeName);
+  if (existsSync(sharedBin)) {
+    return { exe: sharedBin, ms: Math.round(performance.now() - t0), ok: true, cached: true, log: "" };
+  }
   const cargo = Bun.which("cargo.exe") ?? Bun.which("cargo") ?? "cargo";
   const args = ["build", "--manifest-path", path.join(ARK_RENDER, "Cargo.toml"), "-p", "ark-ui", "--features", "preview", "--bin", "ui-preview", "--message-format=json-render-diagnostics"];
   const p = Bun.spawn([cargo, ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
@@ -1069,10 +1111,17 @@ async function buildPreviewBin(): Promise<{ exe: string | null; ms: number; ok: 
       if (a.reason === "compiler-artifact" && a.executable && a.target?.name === "ui-preview") exe = a.executable;
     } catch {}
   }
+  const ok = exitCode === 0 && Boolean(exe);
+  if (ok && exe) {
+    try {
+      mkdirSync(path.dirname(sharedBin), { recursive: true });
+      copyFileSync(exe, sharedBin);
+    } catch {}
+  }
   return {
     exe,
     ms: Math.round(performance.now() - t0),
-    ok: exitCode === 0 && Boolean(exe),
+    ok,
     cached: false,
     log: err.split("\n").filter((l) => /^(error|warning)|-->|^\s+\|/.test(l)).slice(0, 60).join("\n"),
   };

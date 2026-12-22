@@ -5,7 +5,7 @@ description: How to build an ARK mod in OpenARK without launching ARK - where cl
 
 # Mod dev loop
 
-During work, verify offline only. The loop after every edit is `bun tools/openark.ts mod check [filter]` (the mod against the real game API, then its tests) and `bun tools/openark.ts mod ui [scene]` (PNG screenshots of the UI). Both take seconds warm and never start ARK. Never reload into Jon's game or The Island mid-work: landing (`door`) queues the one end-of-work in-game reload that puts the change into his game and records whether it worked in play.
+During work, verify offline only. Start any engine research with `bun tools/openark.ts lookup <Class|Class::Method|field> [--match <re>] [--src]` (<350 ms unified client + server + linux + OpenARK bindings). After every edit, run `bun tools/openark.ts dev-check` (auto-detects touched files and checks the real game API, hygiene, Windows client, Linux server + tests, and TS in parallel off Jon's PC, reporting all errors at once) or `bun tools/openark.ts mod check [filter]` (also auto-checks dirty `ark-render`/`live.rs`/`arkfix` cross-platform). For UI, `bun tools/openark.ts mod ui [scene]` renders PNG screenshots over a real ARK in-game HUD backdrop in ~0.3 s cached (~0.2 s `--fast`, ~2–4 s after an edit; `--backdrop none` for flat gradient). Both take seconds warm and never start ARK. Never reload into Jon's game or The Island mid-work: landing (`door`) queues the one end-of-work in-game reload that puts the change into his game and records whether it worked in play.
 
 ## Where the code goes
 

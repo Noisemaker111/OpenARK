@@ -141,7 +141,7 @@ export function linkSharedDir(
   return { action: "junction", path: wtIdx, target: mainIdx };
 }
 
-/** Verifies `kache` binary and `rustc-wrapper` configuration across env, repo, and user `~/.cargo/config.toml`. */
+/** Verifies `mbx` Cargo shim or `kache` Rust compile cache across env, repo, and user `~/.cargo/config.toml`. */
 export function detectKache(opts?: {
   repoDir?: string;
   homeDir?: string;
@@ -151,6 +151,13 @@ export function detectKache(opts?: {
   const env = opts?.env ?? process.env;
   const home = opts?.homeDir ?? homedir();
   const whichFn = opts?.whichFn ?? ((b: string) => Bun.which(b));
+  const mbxBin = join(home, ".local", "bin", process.platform === "win32" ? "mbx.exe" : "mbx");
+  const mbxShim = process.platform === "win32"
+    ? join(home, "AppData", "Local", "mbx", "bin", "cargo.exe")
+    : join(home, ".local", "share", "mbx", "bin", "cargo");
+  if ((whichFn("mbx") || existsSync(mbxBin)) && existsSync(mbxShim)) {
+    return { installed: true, binary: whichFn("mbx") ?? mbxBin, configured: true, source: mbxShim };
+  }
   const localBin = join(home, ".local", "bin", process.platform === "win32" ? "kache.exe" : "kache");
   const binary = whichFn("kache") || (existsSync(localBin) ? localBin : null);
   const installed = Boolean(binary);

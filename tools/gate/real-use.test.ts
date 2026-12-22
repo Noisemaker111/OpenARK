@@ -67,8 +67,8 @@ describe("mod work starts offline (openark mod), never by launching ARK", () => 
     const agents = read("AGENTS.md");
     const offline = agents.indexOf("## Building a mod: offline first");
     expect(offline).toBeGreaterThan(-1);
-    // Offline comes first: before any line that mentions reloading into the game.
-    expect(offline).toBeLessThan(agents.indexOf("openark dev"));
+    // Offline comes first: before any line that mentions reloading into the game (`openark dev`, not `openark dev-check`).
+    expect(offline).toBeLessThan(agents.search(/\bopenark dev\b(?!-)/));
     const next = agents.indexOf("\n## ", offline + 1);
     const section = agents.slice(offline, next < 0 ? undefined : next);
     expect(section).toMatch(/`bun tools\/openark\.ts mod check/);

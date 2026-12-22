@@ -109,6 +109,10 @@ export function planDevChecks(
         winArkRender.add("ark-render"); // ark-render depends on ark-ui
         linuxArkCheck.add("ark-ui");
         linuxArkTest.add("ark-ui");
+        if (arkCrate === "ui-raster") {
+          linuxArkCheck.add("ui-raster");
+          linuxArkTest.add("ui-raster");
+        }
       } else if (arkCrate === "livemods") {
         linuxArkCheck.add("livemods");
         linuxArkTest.add("livemods");
