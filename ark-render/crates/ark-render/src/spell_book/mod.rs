@@ -415,7 +415,8 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
                 st.open = false;
             } else {
                 let time_s = now as f32 * 0.001;
-                advance_page_turn(&mut st.model, time_s - st.model.anim_time_s);
+                let dt = time_s - st.model.anim_time_s;
+                advance_page_turn(&mut st.model, dt);
                 st.model.anim_time_s = time_s;
                 draw_book(&mut list, &st.model);
             }
