@@ -17,7 +17,7 @@
 //   openark dev-check [file|crate...] [--filter <test>] [--working-only] [--all] [--dry-run] [--json]
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatCargoErrors, loadSpec } from "./gate/windows-client.ts";
@@ -452,7 +452,7 @@ export async function runDevCheck(plan: DevCheckPlan): Promise<{ ok: boolean; to
           }
         }
         const script = buildBatchedRemoteScript(plan.remoteTasks, pregen);
-        const scriptFile = path.join(root, "target", "dev-check-remote.sh");
+        const scriptFile = path.join(root, "target", `dev-check-remote-${process.pid}-${Date.now()}.sh`);
         mkdirSync(path.dirname(scriptFile), { recursive: true });
         writeFileSync(scriptFile, script);
         const argv = [compute, "--need", "os=linux"];
@@ -461,7 +461,12 @@ export async function runDevCheck(plan: DevCheckPlan): Promise<{ ok: boolean; to
           if (inputs) argv.push("--inputs", inputs);
         }
         argv.push("--file", scriptFile);
-        const r = await runSpawn(argv, root);
+        let r: { code: number; out: string; ms: number };
+        try {
+          r = await runSpawn(argv, root);
+        } finally {
+          try { rmSync(scriptFile, { force: true }); } catch {}
+        }
         const sections = parseBatchedRemoteOutput(r.out);
         if (sections.length === 0) {
           return [{
