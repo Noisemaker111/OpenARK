@@ -13,11 +13,19 @@ describe("PC smoke room guard (no idle waiting)", () => {
     // Dec 12 rule: refuse if Jon's own ARK is open, even when RAM/VRAM/CPU have room.
     expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: 5500, cpuPct: 20, jonArkPids: [1234], raw: "" }).ok).toBe(false);
     expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: 5500, cpuPct: 20, jonArkPids: [], raw: "" })).toEqual({ ok: true });
+    // Unmeasurable VRAM or CPU must fail closed (refuse to start).
+    expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: null, cpuPct: 20, raw: "" }).ok).toBe(false);
+    expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: Number.NaN, cpuPct: 20, raw: "" }).ok).toBe(false);
+    expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: 5500, cpuPct: null, raw: "" }).ok).toBe(false);
+    expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: 5500, cpuPct: Number.NaN, raw: "" }).ok).toBe(false);
   });
 
-  test("aborts only when memory or VRAM drops below the safety floor (never on input/focus)", () => {
+  test("aborts when memory or VRAM drops below the safety floor or measurement fails (never on input/focus)", () => {
     expect(shouldAbortPcSmoke({ freeRamGiB: 16, freeVramMiB: 3000, cpuPct: 95, raw: "" })).toEqual({ abort: false });
-    expect(shouldAbortPcSmoke(null)).toEqual({ abort: false });
+    expect(shouldAbortPcSmoke(null).abort).toBe(true);
+    expect(shouldAbortPcSmoke({ freeRamGiB: Number.NaN, freeVramMiB: 3000, cpuPct: 50, raw: "" }).abort).toBe(true);
+    expect(shouldAbortPcSmoke({ freeRamGiB: 16, freeVramMiB: null, cpuPct: 50, raw: "" }).abort).toBe(true);
+    expect(shouldAbortPcSmoke({ freeRamGiB: 16, freeVramMiB: Number.NaN, cpuPct: 50, raw: "" }).abort).toBe(true);
     expect(shouldAbortPcSmoke({ freeRamGiB: ABORT_RAM_GIB - 0.1, freeVramMiB: 3000, cpuPct: 50, raw: "" }).abort).toBe(true);
     expect(shouldAbortPcSmoke({ freeRamGiB: 16, freeVramMiB: ABORT_VRAM_MIB - 1, cpuPct: 50, raw: "" }).abort).toBe(true);
   });

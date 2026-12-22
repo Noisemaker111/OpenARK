@@ -44,10 +44,16 @@ export function canStartPcSmoke(r: RoomState | null): { ok: true } | { ok: false
   if (r.freeRamGiB < MIN_RAM_GIB) {
     return { ok: false, why: `only ${r.freeRamGiB.toFixed(1)} GiB RAM free (need >= ${MIN_RAM_GIB} GiB); run off-PC instead` };
   }
-  if (r.freeVramMiB !== null && r.freeVramMiB < MIN_VRAM_MIB) {
+  if (r.freeVramMiB === null || !Number.isFinite(r.freeVramMiB) || r.freeVramMiB < 0) {
+    return { ok: false, why: "could not measure free VRAM; refusing to start locally (run off-PC instead)" };
+  }
+  if (r.freeVramMiB < MIN_VRAM_MIB) {
     return { ok: false, why: `only ${r.freeVramMiB} MiB VRAM free (need >= ${MIN_VRAM_MIB} MiB); run off-PC instead` };
   }
-  if (r.cpuPct !== null && r.cpuPct > MAX_START_CPU_PCT) {
+  if (r.cpuPct === null || !Number.isFinite(r.cpuPct) || r.cpuPct < 0) {
+    return { ok: false, why: "could not measure CPU load; refusing to start locally (run off-PC instead)" };
+  }
+  if (r.cpuPct > MAX_START_CPU_PCT) {
     return { ok: false, why: `CPU at ${r.cpuPct.toFixed(0)}% (limit ${MAX_START_CPU_PCT}%); run off-PC instead` };
   }
   return { ok: true };
@@ -55,13 +61,16 @@ export function canStartPcSmoke(r: RoomState | null): { ok: true } | { ok: false
 
 /** Whether an already-running local smoke must stop to keep Jon's game smooth. Never aborts on mouse/keyboard/focus activity. */
 export function shouldAbortPcSmoke(r: RoomState | null): { abort: false } | { abort: true; why: string } {
-  if (!r || !Number.isFinite(r.freeRamGiB)) {
-    return { abort: false };
+  if (!r || !Number.isFinite(r.freeRamGiB) || r.freeRamGiB < 0) {
+    return { abort: true, why: "lost room measurement (free RAM/GPU unavailable); stopping smoke to protect Jon's game" };
   }
   if (r.freeRamGiB < ABORT_RAM_GIB) {
     return { abort: true, why: `free RAM dropped to ${r.freeRamGiB.toFixed(1)} GiB (< ${ABORT_RAM_GIB} GiB); stopping smoke to protect Jon's game` };
   }
-  if (r.freeVramMiB !== null && r.freeVramMiB < ABORT_VRAM_MIB) {
+  if (r.freeVramMiB === null || !Number.isFinite(r.freeVramMiB) || r.freeVramMiB < 0) {
+    return { abort: true, why: "lost VRAM measurement; stopping smoke to protect Jon's game" };
+  }
+  if (r.freeVramMiB < ABORT_VRAM_MIB) {
     return { abort: true, why: `free VRAM dropped to ${r.freeVramMiB} MiB (< ${ABORT_VRAM_MIB} MiB); stopping smoke to protect Jon's game` };
   }
   return { abort: false };
