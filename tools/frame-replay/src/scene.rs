@@ -133,6 +133,7 @@ impl Builder<'_> {
         };
         unsafe {
             match call {
+                "CreateClassLinkage" => return Ok(false),
                 "CreateBuffer" => {
                     let desc: D3D11_BUFFER_DESC = plain(&n.get("pDesc")?.words());
                     let bytes = self.rec.blob(n.get("InitialData")?);
@@ -458,7 +459,7 @@ fn frame_op(o: &mut Objects, call: &str, n: &Node, writes: &mut HashSet<u64>) ->
         "IASetIndexBuffer" => Op::IndexBuffer(o.buffer(n.id("pIndexBuffer")?)?, DXGI_FORMAT(n.num("Format")? as i32), n.num("Offset")?),
         "IASetPrimitiveTopology" => Op::Topology(D3D_PRIMITIVE_TOPOLOGY(n.num("Topology")? as i32)),
         "RSSetViewports" => Op::Viewports(n.get("pViewports")?.children.iter().map(|v| unsafe { plain(&v.words()) }).collect()),
-        "RSSetScissorRects" => Op::Scissors(n.get("pRects")?.children.iter().map(|v| unsafe { plain::<RECT>(&v.words()) }).collect()),
+        "RSSetScissorRects" | "RSSetScissors" => Op::Scissors(n.get("pRects")?.children.iter().map(|v| unsafe { plain::<RECT>(&v.words()) }).collect()),
         "RSSetState" => Op::Raster(one(&o.rasters, last_id(n)?, "raster state")?),
         "OMSetBlendState" => {
             let f = four(n, "BlendFactor").unwrap_or([1f32.to_bits(); 4]).map(f32::from_bits);
@@ -573,7 +574,9 @@ fn frame_op(o: &mut Objects, call: &str, n: &Node, writes: &mut HashSet<u64>) ->
             Op::Finish(i, n.num("RestoreDeferredContextState")? != 0)
         }
         // Reads back to the CPU cost the GPU nothing; debug names and priorities change nothing.
-        "Map" | "DiscardResource" | "DiscardView" | "SetResourceMinLOD" | "PushMarker" | "SetMarker" | "PopMarker" => return Ok(None),
+        "Map" | "DiscardResource" | "DiscardView" | "SetResourceMinLOD" | "PushMarker" | "SetMarker" | "PopMarker" | "BeginEvent" | "EndEvent" => {
+            return Ok(None);
+        },
         other => return Err(format!("the replayer does not know ID3D11DeviceContext::{other}").into()),
     }))
 }
@@ -632,6 +635,14 @@ impl Scene {
                     break;
                 }
                 "IDXGISwapChain::GetBuffer" => unsafe { b.back_buffer(&c.root) }.map_err(|e| named(e.to_string()))?,
+                // Loaded once before the frame and never changed since: these are that resource's contents.
+                "ID3D11DeviceContext::UpdateSubresource" | "ID3D11DeviceContext::UpdateSubresource1" | "ID3D11DeviceContext::Unmap" => {
+                    let call = c.name.rsplit("::").next().unwrap_or_default();
+                    let op = frame_op(&mut b.o, call, &c.root, &mut HashSet::new()).map_err(|e| named(e.to_string()))?;
+                    if let Some(op) = op {
+                        unsafe { op.issue(&imm, &rec.blobs, &mut []) };
+                    }
+                }
                 name => {
                     if !unsafe { b.create(c) }.map_err(|e| named(e.to_string()))? {
                         *skipped.entry(name.to_string()).or_default() += 1;

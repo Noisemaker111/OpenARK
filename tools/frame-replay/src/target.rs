@@ -1,9 +1,11 @@
-//! Another process, opened only when it is an agent's own copy (never the player's game).
+//! Another process, opened only when it is an agent's own copy. The one exception is [`Target::player`].
 use crate::quiet;
 use crate::recording::Error;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE};
 use windows::Win32::System::ProcessStatus::{EnumProcessModulesEx, GetModuleFileNameExW, GetModuleInformation, LIST_MODULES_64BIT, MODULEINFO};
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_ALL_ACCESS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_ALL_ACCESS, PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ, QueryFullProcessImageNameW,
+};
 use windows::core::PWSTR;
 
 pub struct Target(pub HANDLE);
@@ -28,6 +30,12 @@ impl Target {
             CloseHandle(p)?;
             Ok(Self(OpenProcess(PROCESS_ALL_ACCESS, false, pid)?))
         }
+    }
+
+    /// The player's own running game, for `cpu-record player` only, and only after they (or HQ for them) said yes to that
+    /// one run. The handle can read; it can't write, allocate, start threads or end the game.
+    pub fn player(pid: u32) -> Result<Self, Error> {
+        Ok(Self(unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid)? }))
     }
 
     pub fn modules(&self) -> Result<Vec<Module>, Error> {

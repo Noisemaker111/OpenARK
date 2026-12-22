@@ -108,6 +108,15 @@ impl Op {
         )
     }
 
+    /// Vertices or indices per instance, and instances, of a draw whose size the recording gives.
+    pub fn amount(&self) -> (u32, u32) {
+        match self {
+            Op::Draw(n, _) | Op::DrawIndexed(n, ..) => (*n, 1),
+            Op::DrawInstanced(n, i, ..) | Op::DrawIndexedInstanced(n, i, ..) => (*n, *i),
+            _ => (0, 0),
+        }
+    }
+
     /// Issues the call. `lists` holds the command lists finished so far in this frame.
     ///
     /// # Safety

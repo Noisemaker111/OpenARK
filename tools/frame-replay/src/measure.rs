@@ -29,13 +29,13 @@ struct Clock {
     stamps: Vec<ID3D11Query>,
 }
 
-fn query(d: &ID3D11Device, kind: D3D11_QUERY) -> Result<ID3D11Query, Error> {
+pub(crate) fn query(d: &ID3D11Device, kind: D3D11_QUERY) -> Result<ID3D11Query, Error> {
     let mut q = None;
     unsafe { d.CreateQuery(&D3D11_QUERY_DESC { Query: kind, MiscFlags: 0 }, Some(&mut q))? };
     q.ok_or_else(|| "no query".into())
 }
 
-unsafe fn wait<T: Default>(c: &ID3D11DeviceContext, q: &ID3D11Query) -> Result<T, Error> {
+pub(crate) unsafe fn wait<T: Default>(c: &ID3D11DeviceContext, q: &ID3D11Query) -> Result<T, Error> {
     let mut t = T::default();
     let started = Instant::now();
     loop {
@@ -155,20 +155,22 @@ pub fn median(v: &[f64]) -> f64 {
 }
 
 pub struct Runner<'a> {
-    scene: &'a Scene,
-    blobs: &'a [Vec<u8>],
+    pub(crate) scene: &'a Scene,
+    pub(crate) blobs: &'a [Vec<u8>],
     clock: Clock,
-    lists: Vec<Option<ID3D11CommandList>>,
+    pub(crate) lists: Vec<Option<ID3D11CommandList>>,
+    /// Calls [`Runner::run`] leaves out, by index.
+    pub skip: Vec<bool>,
 }
 
 impl<'a> Runner<'a> {
     pub fn new(scene: &'a Scene, blobs: &'a [Vec<u8>], marks: usize) -> Result<Self, Error> {
         let stamps = (0..marks + 1).map(|_| query(&scene.device, D3D11_QUERY_TIMESTAMP)).collect::<Result<_, _>>()?;
         let clock = Clock { disjoint: query(&scene.device, D3D11_QUERY_TIMESTAMP_DISJOINT)?, stamps };
-        Ok(Self { scene, blobs, clock, lists: vec![None; scene.list_count] })
+        Ok(Self { scene, blobs, clock, lists: vec![None; scene.list_count], skip: vec![] })
     }
 
-    fn imm(&self) -> &'a ID3D11DeviceContext {
+    pub(crate) fn imm(&self) -> &'a ID3D11DeviceContext {
         &self.scene.contexts[0]
     }
 
@@ -206,7 +208,9 @@ impl<'a> Runner<'a> {
                     c.End(&self.clock.stamps[next + 1]);
                     next += 1;
                 }
-                call.op.issue(&self.scene.contexts[call.context], self.blobs, &mut self.lists);
+                if self.skip.get(i) != Some(&true) {
+                    call.op.issue(&self.scene.contexts[call.context], self.blobs, &mut self.lists);
+                }
             }
             while next < marks.len() {
                 c.End(&self.clock.stamps[next + 1]);
@@ -254,7 +258,7 @@ impl<'a> Runner<'a> {
     }
 
     /// The hash of a shader's code.
-    fn hash(&self, s: &Shader) -> u64 {
+    pub(crate) fn hash(&self, s: &Shader) -> u64 {
         let id = self.scene.objects.shaders.iter().find(|(_, x)| *x == s).map(|(id, _)| *id);
         id.and_then(|id| self.scene.objects.shader_hash.get(&id)).copied().unwrap_or(0)
     }

@@ -1,9 +1,11 @@
 //! A small off-screen D3D11 program that records itself with RenderDoc, so the recorder, the exporter and the
 //! replayer can be tested on the software renderer without ARK and without using the graphics card.
 //! `record-sample <quiet renderdoc.dll> <capture path without extension>` records itself once;
-//! `record-sample --loop <seconds>` presents frames in a window that is never shown, for `recorder` to record from outside.
+//! `record-sample --loop <seconds> [card] [ark]` presents frames in a window that is never shown, for `recorder` to record from
+//! outside; `card` uses the graphics card instead of the software renderer, `ark` a full-size window and buffer like
+//! ARK's. That window is only opened on a desktop nobody sees.
 use std::ffi::{c_char, c_void};
-use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Foundation::{HANDLE, HMODULE};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
@@ -60,26 +62,40 @@ impl Recorder {
     }
 }
 
+/// Whether this thread's desktop is the one on the screen.
+fn on_seen_desktop() -> bool {
+    use windows::Win32::System::StationsAndDesktops::*;
+    let mut name = [0u16; 64];
+    let desktop = unsafe { GetThreadDesktop(windows::Win32::System::Threading::GetCurrentThreadId()) };
+    let known = desktop.and_then(|d| unsafe { GetUserObjectInformationW(HANDLE(d.0), UOI_NAME, Some(name.as_mut_ptr().cast()), 128, None) });
+    known.is_err() || String::from_utf16_lossy(&name).trim_end_matches('\0').eq_ignore_ascii_case("default")
+}
+
 /// Presents changing frames like a game does. The window is created hidden and never shown.
-fn present_loop(seconds: u64) -> Result<()> {
+fn present_loop(seconds: u64, card: bool, ark: bool) -> Result<()> {
     use windows::Win32::Graphics::Dxgi::*;
     use windows::Win32::UI::WindowsAndMessaging::*;
     unsafe {
         let none = Default::default();
-        let w = CreateWindowExW(none, windows::core::w!("STATIC"), windows::core::w!("sample"), WS_POPUP, 0, 0, 320, 200, None, None, None, None)?;
+        let (width, height) = if ark { (1920, 1080) } else { (320, 200) };
+        let w = CreateWindowExW(none, windows::core::w!("STATIC"), windows::core::w!("sample"), WS_POPUP, 0, 0, width as i32, height as i32, None, None, None, None)?;
         let desc = DXGI_SWAP_CHAIN_DESC {
-            BufferDesc: DXGI_MODE_DESC { Width: 320, Height: 200, Format: DXGI_FORMAT_R8G8B8A8_UNORM, ..Default::default() },
+            BufferDesc: DXGI_MODE_DESC { Width: width, Height: height, Format: if ark { DXGI_FORMAT_R10G10B10A2_UNORM } else { DXGI_FORMAT_R8G8B8A8_UNORM }, ..Default::default() },
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-            BufferCount: 2,
+            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT | if ark { DXGI_USAGE_SHADER_INPUT } else { DXGI_USAGE(0) },
+            BufferCount: if ark { 1 } else { 2 },
+            Flags: if ark { DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH.0 as u32 } else { 0 },
             OutputWindow: w,
             Windowed: true.into(),
             ..Default::default()
         };
+        if ark && !on_seen_desktop() {
+            let _ = ShowWindow(w, SW_SHOWNOACTIVATE);
+        }
         let (mut chain, mut dev, mut ctx) = (None, None, None);
         let level = [D3D_FEATURE_LEVEL_11_0];
         D3D11CreateDeviceAndSwapChain(
-            None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_FLAG(0), Some(&level), D3D11_SDK_VERSION,
+            None, if card { D3D_DRIVER_TYPE_HARDWARE } else { D3D_DRIVER_TYPE_WARP }, HMODULE::default(), D3D11_CREATE_DEVICE_FLAG(0), Some(&level), D3D11_SDK_VERSION,
             Some(&desc), Some(&mut chain), Some(&mut dev), None, Some(&mut ctx),
         )?;
         let (chain, dev, ctx) = (chain.unwrap(), dev.unwrap(), ctx.unwrap());
@@ -102,9 +118,10 @@ fn present_loop(seconds: u64) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args[1] == "--loop" {
+        let has = |what: &str| args[3..].iter().any(|a| a == what);
         // Leaves time to load the recorder before the graphics device exists, as a game does.
         std::thread::sleep(std::time::Duration::from_secs(3));
-        return present_loop(args[2].parse().expect("seconds"));
+        return present_loop(args[2].parse().expect("seconds"), has("card"), has("ark"));
     }
     unsafe {
         frame_replay::quiet::check(&std::fs::read(&args[1]).expect("renderdoc.dll")).expect("recorder must not open a port");

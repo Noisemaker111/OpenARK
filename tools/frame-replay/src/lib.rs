@@ -6,9 +6,12 @@ pub mod measure;
 pub mod no_ports;
 #[cfg(feature = "windows-tools")]
 pub mod ops;
+pub mod pace;
 pub mod quiet;
 pub mod recording;
 #[cfg(feature = "windows-tools")]
 pub mod scene;
 #[cfg(feature = "windows-tools")]
 pub mod target;
+#[cfg(feature = "windows-tools")]
+pub mod waste;
