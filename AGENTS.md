@@ -1,6 +1,6 @@
 # OpenARK
 
-OpenARK makes Jon's ARK better for the people playing on it: mods that replace the Workshop ones, a faster client, a panel, and a server being rebuilt in Rust until it behaves exactly like stock. When it works, an update lands while people play and nobody notices. [README.md](README.md) maps what it covers.
+Everything here makes Jon's ARK better for the people playing on it: mods that replace the Workshop ones, a faster client, a panel, and a server being rebuilt in Rust until it behaves exactly like stock. When it works, an update lands while people play and nobody notices. [README.md](README.md) maps what it covers.
 
 Jon's calls here are money, losing real data, swapping the live cluster, shipping to players (`openark train`) and real product trade-offs.
 
