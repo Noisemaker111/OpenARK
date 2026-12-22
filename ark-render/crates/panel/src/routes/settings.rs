@@ -21,6 +21,18 @@ pub fn known_setting_keys() -> std::collections::HashSet<String> {
     config::catalog().iter().filter(|x| x.topic != "Panel").map(|x| config::setting_key(&x.file, &x.section, &x.name)).collect()
 }
 
+/// Settings that point the server at a web address it obeys: one of them lists the in-game
+/// admins, so changing them is an Owner's job.
+fn owner_only_settings(c: &Config) -> Vec<(String, String)> {
+    let guarded = |k: &str| {
+        let name = k.rsplit('|').next().unwrap_or(k).to_ascii_lowercase();
+        name.ends_with("url") || name == "updateallowedcheatersinterval"
+    };
+    let cluster = c.settings.iter().map(|(k, v)| (k.clone(), v.clone()));
+    let per_map = c.map_settings.iter().flat_map(|(m, s)| s.iter().map(move |(k, v)| (format!("{m}|{k}"), v.clone())));
+    cluster.chain(per_map).filter(|(k, _)| guarded(k)).collect()
+}
+
 /// Saves (or replaces, by name) a custom settings template.
 pub fn save_template(ctx: &Ctx, name: &str, note: &str, settings: BTreeMap<String, String>) -> CmdResult {
     let name: String = name.trim().chars().filter(|c| !c.is_control()).take(48).collect();
@@ -160,6 +172,9 @@ pub async fn apply_settings(ctx: &Ctx, v: &Value, dry_run: bool) -> CmdResult {
         c.hide_vanilla_reusable_engrams = b;
     }
     if let Some(admins) = list("admins") {
+        if !owner && admins != c.admins {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "only an Owner can change who is an in-game admin"));
+        }
         c.admins = admins;
     }
     if let Some(cm) = v.get("custom_maps") {
@@ -188,6 +203,9 @@ pub async fn apply_settings(ctx: &Ctx, v: &Value, dry_run: bool) -> CmdResult {
         if let Some(b) = v.get("friends_can_use_console").and_then(|b| b.as_bool()) {
             c.friends_can_use_console = b;
         }
+    }
+    if !owner && owner_only_settings(&c) != owner_only_settings(&app.cfg()) {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "only an Owner can change the server's download addresses"));
     }
     if let Err(e) = config::check(&c) {
         return bad(e);

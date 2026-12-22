@@ -24,8 +24,8 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "net", "time", "signal", "io-util"] }
 
 [dev-dependencies]
-ed25519-dalek = { version = "2", features = ["rand_core"] }
 tower = { version = "0.5", features = ["util"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -35,6 +35,7 @@ pub fn router(app: Shared) -> Router {
         .route("/maps-art/{file}", get(serve_map_art))
         .route("/auth/google", get(auth::google_start))
         .route("/auth/google/callback", get(auth::google_callback))
+        .route("/invite/{token}", get(auth::invite_page).post(auth::invite_accept))
         .route("/internal/dynamic-config", get(settings::internal_dynamic_config))
         .route("/api/auth/info", get(auth::auth_info))
         .route("/api/login", post(auth::login))
@@ -124,6 +125,7 @@ pub const NOT_COMMANDS: &[(&str, &str)] = &[
     ("/maps-art/{file}", "static asset"),
     ("/auth/google", "sign-in"),
     ("/auth/google/callback", "sign-in"),
+    ("/invite/{token}", "sign-in by invite link"),
     ("/internal/dynamic-config", "loopback config ARK itself reads"),
     ("/api/auth/info", "sign-in"),
     ("/api/login", "sign-in"),
@@ -274,6 +276,9 @@ fn serve_asset_file(dir: &Path, file: &str) -> Response {
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
+
+#[cfg(test)]
+mod roles_tests;
 
 #[cfg(test)]
 mod tests {

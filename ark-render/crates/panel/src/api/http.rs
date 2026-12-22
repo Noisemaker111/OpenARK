@@ -7,7 +7,7 @@
 //! on the PC) acts as the owner; `X-Ark-Actor` names the caller in the activity log. A website
 //! session works too (with `X-Ark-Panel`), limited to the commands its role may run.
 use super::{ApiError, CmdResult, Ctx, Entry, Exec, find, render_argv, table_json};
-use crate::auth::{Session, session_token};
+use crate::auth::{Role, Session, session_token};
 use crate::state::{Shared, err};
 use axum::Json;
 use axum::extract::{Path as UrlPath, State};
@@ -21,7 +21,7 @@ use std::time::Duration;
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 pub async fn list(State(app): State<Shared>, h: HeaderMap) -> Response {
-    match app.session(&h, false) {
+    match app.signed_in(&h, false) {
         Ok(_) => Json(table_json()).into_response(),
         Err(r) => r,
     }
@@ -52,11 +52,18 @@ pub async fn run_checked(app: &Shared, h: &HeaderMap, e: &'static Entry, args: V
 }
 
 pub async fn run(app: &Shared, who: Session, token: String, e: &'static Entry, args: Value) -> CmdResult {
-    if !e.allowed(&who, &app.cfg()) {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, format!("only the owner can run `{}`", e.name)));
+    if !e.allowed(&who) {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, format!("you need to be {} to do that (`{}`)", e.least_role().name(), e.name)));
     }
     match e.exec {
-        Exec::Panel(f) => f(Ctx { app: app.clone(), who, token }, args).await,
+        Exec::Panel(f) => {
+            let owner = who.role == Role::Owner;
+            let mut out = f(Ctx { app: app.clone(), who, token }, args).await?;
+            if !owner {
+                crate::people::hide_admin_password(&mut out, &app.cfg().game.admin_password);
+            }
+            Ok(out)
+        }
         Exec::Shell { remote: false, .. } => Err(ApiError::bad(format!("`ark {}` needs a terminal; run it on the box", e.name))),
         Exec::Shell { .. } => {
             let argv = render_argv(e.args, &args)?;

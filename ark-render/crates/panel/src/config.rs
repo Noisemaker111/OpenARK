@@ -3,6 +3,7 @@
 //! only place settings live. Before a map starts, the panel writes the server's ini files
 //! and the map's start script from it, so what ARK itself rewrites on shutdown never
 //! wins over what was set in the panel.
+use crate::people::Person;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -106,6 +107,10 @@ pub struct Config {
     pub owner_emails: Vec<String>,
     #[serde(default)]
     pub friend_emails: Vec<String>,
+    /// Who may manage the servers and what each may do (`people.rs`). The two email lists
+    /// above are kept in step for an older panel.
+    #[serde(default)]
+    pub people: Vec<Person>,
     #[serde(default)]
     pub allow_password_login: Option<bool>,
     pub friends_can_use_console: bool,
@@ -335,7 +340,12 @@ impl Config {
                 obj.insert("mods".into(), serde_json::Value::Array(mods));
             }
         }
-        serde_json::from_value(v).map_err(|e| e.to_string())
+        let mut c: Config = serde_json::from_value(v).map_err(|e| e.to_string())?;
+        // A list from before people had roles: two lists of Google addresses.
+        if c.people.is_empty() {
+            c.people = crate::people::from_email_lists(&c.owner_emails, &c.friend_emails);
+        }
+        Ok(c)
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -953,6 +963,7 @@ pub mod tests {
             friend_password: String::new(),
             owner_emails: vec![],
             friend_emails: vec![],
+            people: vec![],
             allow_password_login: Some(false),
             friends_can_use_console: true,
             game: Game::new("pw".into(), "admin".into()),

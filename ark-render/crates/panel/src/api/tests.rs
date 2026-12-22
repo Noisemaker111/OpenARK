@@ -163,7 +163,7 @@ fn table_rows_are_unique_and_generate_every_surface() {
         let keys: HashSet<String> = e.args.iter().map(|a| a.key()).collect();
         assert_eq!(keys.len(), e.args.len(), "{} has duplicate args", e.name);
         if let Exec::Shell { .. } = e.exec {
-            assert_eq!(e.access, Access::Owner, "{} runs a process; owner only", e.name);
+            assert_eq!(e.access, Access::Own, "{} runs a process; owner only", e.name);
         }
     }
     let t = table_json();

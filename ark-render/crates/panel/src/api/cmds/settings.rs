@@ -58,8 +58,8 @@ impl Command for SettingsGet {
     type Output = Value;
     const NAME: &'static str = "settings get";
     const SUMMARY: &'static str = "every setting (the Settings page), or one setting's cluster value, per-map overrides and default";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[Arg::optional("name", "setting name (TamingSpeedMultiplier) or full file|section|name key")];
-    const ACCESS: Access = Access::Owner;
     async fn run(ctx: Ctx, a: GetArgs) -> Result<Value, ApiError> {
         let Some(name) = a.name else { return Ok(settings_view(&ctx).await) };
         let (key, entry) = resolve_setting(&name)?;
@@ -93,13 +93,13 @@ impl Command for SettingsSet {
     type Output = Value;
     const NAME: &'static str = "settings set";
     const SUMMARY: &'static str = "set one setting for the cluster or one map (--map), live on running maps; `default` clears it";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = &[
         Arg::positional("name", "setting name (TamingSpeedMultiplier) or full file|section|name key"),
         Arg::positional("value", "new value, or `default` to clear"),
         Arg::text("map", "set it for this map only (a per-map override)"),
         Arg::flag("dry-run", "show what would change and whether it applies live; change nothing"),
     ];
-    const ACCESS: Access = Access::Owner;
     async fn run(ctx: Ctx, a: SetArgs) -> Result<Value, ApiError> {
         let (key, entry) = resolve_setting(&a.name)?;
         let value = setting_value(&entry, &a.value)?;
@@ -153,11 +153,11 @@ impl Command for SettingsPut {
     type Output = Value;
     const NAME: &'static str = "settings put";
     const SUMMARY: &'static str = "apply a Settings patch as the website's Save does (game, settings, map_settings, maps, mods, admins, extra_ini...)";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = &[
         Arg::json("patch", "JSON object with the fields to change, as `settings get` shows them"),
         Arg::flag("dry-run", "show what would change; change nothing"),
     ];
-    const ACCESS: Access = Access::Owner;
     async fn run(ctx: Ctx, a: PutArgs) -> Result<Value, ApiError> {
         if !a.patch.is_object() {
             return Err(ApiError::bad("--patch must be a JSON object"));
@@ -182,8 +182,8 @@ impl Command for SettingsHistory {
     type Output = Value;
     const NAME: &'static str = "settings history";
     const SUMMARY: &'static str = "recent server settings changes with who changed what and undo state";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[Arg::number("limit", "max entries to return (default 30)")];
-    const ACCESS: Access = Access::Owner;
     async fn run(ctx: Ctx, a: HistoryArgs) -> Result<Value, ApiError> {
         let entries = crate::settings_history::list(&ctx.cfg().ark_dir, a.limit.unwrap_or(30).min(200));
         Ok(json!({ "ok": true, "entries": entries }))
@@ -205,11 +205,11 @@ impl Command for SettingsUndo {
     type Output = Value;
     const NAME: &'static str = "settings undo";
     const SUMMARY: &'static str = "revert a previous settings change live (defaults to the most recent non-undone change)";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = &[
         Arg::text("id", "history entry id to undo (defaults to latest)"),
         Arg::flag("dry-run", "preview the undo patch without applying"),
     ];
-    const ACCESS: Access = Access::Owner;
     async fn run(ctx: Ctx, a: UndoArgs) -> Result<Value, ApiError> {
         let ark_dir = ctx.cfg().ark_dir.clone();
         let (target, patch) = crate::settings_history::undo_plan(&ark_dir, a.id.as_deref())
@@ -240,11 +240,11 @@ impl Command for SettingsPropose {
     type Output = Value;
     const NAME: &'static str = "settings propose";
     const SUMMARY: &'static str = "translate a plain-words server setting request into a catalog-validated preview (never auto-applies)";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = &[
         Arg::positional("request", "what you want to change in plain words"),
         Arg::text("map", "optional map scope for reading current values"),
     ];
-    const ACCESS: Access = Access::Owner;
     async fn run(ctx: Ctx, a: ProposeArgs) -> Result<Value, ApiError> {
         crate::settings_propose::propose_settings(&ctx, &a.request, a.map.as_deref()).await
     }
@@ -256,8 +256,8 @@ impl Command for ModsStatus {
     type Output = Value;
     const NAME: &'static str = "mods status";
     const SUMMARY: &'static str = "the cluster mod list and what each running map has mounted";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[];
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, _: NoArgs) -> Result<Value, ApiError> {
         Ok(crate::mods::status(&ctx.cfg()).await)
     }
@@ -294,8 +294,8 @@ impl Command for ModsAdd {
     type Output = Value;
     const NAME: &'static str = "mods add";
     const SUMMARY: &'static str = "add a Workshop mod to the cluster: download, stage, mount live on running maps";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = MOD_ARGS;
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, a: ModArgs) -> Result<Value, ApiError> {
         edit_mods(ctx, a, true).await
     }
@@ -310,8 +310,8 @@ impl Command for ModsRemove {
     type Output = Value;
     const NAME: &'static str = "mods remove";
     const SUMMARY: &'static str = "remove a Workshop mod from the cluster (live where the mod allows it)";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = MOD_ARGS;
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, a: ModArgs) -> Result<Value, ApiError> {
         edit_mods(ctx, a, false).await
     }
@@ -332,8 +332,8 @@ impl Command for WorkshopSearch {
     type Output = Value;
     const NAME: &'static str = "workshop search";
     const SUMMARY: &'static str = "search the ARK Steam Workshop by name";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[Arg::words("query", "search words")];
-    const ACCESS: Access = Access::Friend;
     async fn run(_: Ctx, a: SearchArgs) -> Result<Value, ApiError> {
         let items = crate::steam::workshop_search(&a.query).await.map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e))?;
         Ok(json!({ "items": items }))
@@ -352,8 +352,8 @@ impl Command for WorkshopInfo {
     type Output = Value;
     const NAME: &'static str = "workshop info";
     const SUMMARY: &'static str = "Steam Workshop details for mod ids";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[Arg::rest("ids", "Workshop mod ids")];
-    const ACCESS: Access = Access::Friend;
     async fn run(_: Ctx, a: InfoArgs) -> Result<Value, ApiError> {
         let items = crate::steam::workshop_details(a.ids).await.map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e))?;
         Ok(json!({ "items": items }))
@@ -375,12 +375,12 @@ impl Command for TemplateSave {
     type Output = Value;
     const NAME: &'static str = "template save";
     const SUMMARY: &'static str = "save a custom settings template (replaces one with the same name)";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = &[
         Arg::positional("name", "template name"),
         Arg::text("note", "one-line note"),
         Arg::json("settings", "JSON object of file|section|name keys to values"),
     ];
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, a: TemplateArgs) -> Result<Value, ApiError> {
         save_template(&ctx, &a.name, &a.note, a.settings)
     }
@@ -399,7 +399,6 @@ impl Command for TemplateDelete {
     const NAME: &'static str = "template delete";
     const SUMMARY: &'static str = "delete a custom settings template";
     const ARGS: &'static [Arg] = &[Arg::positional("id", "template id (tpl-...)")];
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, a: IdArgs) -> Result<Value, ApiError> {
         delete_template(&ctx, &a.id)
     }
@@ -457,9 +456,100 @@ impl Command for GateState {
     type Output = Value;
     const NAME: &'static str = "gate state";
     const SUMMARY: &'static str = "staging passes, blocked hashes, known-good builds and circuit breakers as JSON (`ark gate` prints it as text)";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[];
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, _: NoArgs) -> Result<Value, ApiError> {
         Ok(crate::gate::gate_status_json(&ctx.cfg()))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonArgs {
+    who: String,
+    role: String,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    servers: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonRoleArgs {
+    id: String,
+    role: String,
+    #[serde(default)]
+    servers: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersonId {
+    id: String,
+}
+
+const SERVERS_ARG: Arg = Arg::json("servers", "JSON list of server ids (\"ark\" is the ARK cluster); leave out for all of them");
+const ROLE_ARG: Arg = Arg::positional("role", "Helper, Manager or Owner");
+const ID_ARG: &[Arg] = &[Arg::positional("id", "the person's id (see `ark people`)")];
+
+pub struct People;
+impl Command for People {
+    type Args = NoArgs;
+    type Output = Value;
+    const NAME: &'static str = "people";
+    const SUMMARY: &'static str = "who may manage the servers, and as what";
+    const ARGS: &'static [Arg] = &[];
+    const ACCESS: Access = Access::View;
+    async fn run(ctx: Ctx, _: NoArgs) -> Result<Value, ApiError> {
+        Ok(crate::people::list(&ctx))
+    }
+}
+
+pub struct PeopleAdd;
+impl Command for PeopleAdd {
+    type Args = PersonArgs;
+    type Output = Value;
+    const NAME: &'static str = "people add";
+    const SUMMARY: &'static str = "add a person by name or email and get their one-use invite link";
+    const ARGS: &'static [Arg] = &[Arg::positional("who", "name or email"), ROLE_ARG, Arg::optional("email", "their Google email"), SERVERS_ARG];
+    async fn run(ctx: Ctx, a: PersonArgs) -> Result<Value, ApiError> {
+        crate::people::add(&ctx, &a.who, a.email.as_deref(), &a.role, a.servers.as_deref())
+    }
+}
+
+pub struct PeopleSet;
+impl Command for PeopleSet {
+    type Args = PersonRoleArgs;
+    type Output = Value;
+    const NAME: &'static str = "people set";
+    const SUMMARY: &'static str = "change what a person may do";
+    const ARGS: &'static [Arg] = &[Arg::positional("id", "the person's id (see `ark people`)"), ROLE_ARG, SERVERS_ARG];
+    async fn run(ctx: Ctx, a: PersonRoleArgs) -> Result<Value, ApiError> {
+        crate::people::set(&ctx, &a.id, &a.role, a.servers.as_deref())
+    }
+}
+
+pub struct PeopleRemove;
+impl Command for PeopleRemove {
+    type Args = PersonId;
+    type Output = Value;
+    const NAME: &'static str = "people remove";
+    const SUMMARY: &'static str = "take a person off the list; they are signed out at once";
+    const ARGS: &'static [Arg] = ID_ARG;
+    async fn run(ctx: Ctx, a: PersonId) -> Result<Value, ApiError> {
+        crate::people::remove(&ctx, &a.id)
+    }
+}
+
+pub struct PeopleLink;
+impl Command for PeopleLink {
+    type Args = PersonId;
+    type Output = Value;
+    const NAME: &'static str = "people link";
+    const SUMMARY: &'static str = "make a new invite link for a person (the old one stops working)";
+    const ARGS: &'static [Arg] = ID_ARG;
+    async fn run(ctx: Ctx, a: PersonId) -> Result<Value, ApiError> {
+        crate::people::relink(&ctx, &a.id)
     }
 }

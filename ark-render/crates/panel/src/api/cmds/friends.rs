@@ -58,7 +58,7 @@ impl Command for FriendsList {
     const NAME: &'static str = "friends list";
     const SUMMARY: &'static str = "list cluster friends (owner only)";
     const ARGS: &'static [Arg] = &[];
-    const ACCESS: Access = Access::Owner;
+    const ACCESS: Access = Access::Own;
     async fn run(ctx: Ctx, _: NoArgs) -> Result<Value, ApiError> {
         let c = ctx.cfg();
         let path = c.friends_file();
@@ -138,7 +138,7 @@ impl Command for FriendsAdd {
         Arg::positional("player", "SteamID64, Steam profile URL, or Steam vanity name"),
         Arg::text("name", "optional display name override"),
     ];
-    const ACCESS: Access = Access::Owner;
+    const ACCESS: Access = Access::Own;
     async fn run(ctx: Ctx, a: FriendsAddArgs) -> Result<Value, ApiError> {
         let explicit_name = a.name.as_deref().map(sanitize_name).unwrap_or_default();
         let (steam_id, resolved_name) = if let Some(id_str) = steam::extract_steam64(a.player.trim()) {
@@ -197,7 +197,7 @@ impl Command for FriendsRemove {
     const NAME: &'static str = "friends remove";
     const SUMMARY: &'static str = "remove a friend so they stay blocked even with a saved password until allowed again (owner only)";
     const ARGS: &'static [Arg] = &[Arg::positional("steam-id", "the friend's 17-digit SteamID64")];
-    const ACCESS: Access = Access::Owner;
+    const ACCESS: Access = Access::Own;
     async fn run(ctx: Ctx, a: FriendIdArgs) -> Result<Value, ApiError> {
         let steam_id = parse_steam_id_arg(&a.steam_id)?;
         let path = ctx.cfg().friends_file();
@@ -228,7 +228,7 @@ impl Command for FriendsAllow {
     const NAME: &'static str = "friends allow";
     const SUMMARY: &'static str = "allow a previously removed friend back onto the cluster (owner only)";
     const ARGS: &'static [Arg] = &[Arg::positional("steam-id", "the friend's 17-digit SteamID64")];
-    const ACCESS: Access = Access::Owner;
+    const ACCESS: Access = Access::Own;
     async fn run(ctx: Ctx, a: FriendIdArgs) -> Result<Value, ApiError> {
         let steam_id = parse_steam_id_arg(&a.steam_id)?;
         let path = ctx.cfg().friends_file();

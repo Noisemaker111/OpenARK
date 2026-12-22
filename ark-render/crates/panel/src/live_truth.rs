@@ -4,7 +4,6 @@
 //! `/srv/ark/bin/*.so`, `panel.json`, `/srv/ark/client/payload-latest.json`, `/srv/ark/client-status/`,
 //! and `/srv/ark/gate/swap-log.jsonl`, compares against the declared `wanted.json`, and broadcasts
 //! `"live_truth"` over SSE whenever drift appears or clears.
-use crate::auth::owner_only;
 use crate::config::Config;
 use crate::state::Shared;
 use crate::util::{now_unix, read_json_file, read_live_pid, utc_ymd};
@@ -739,31 +738,26 @@ pub fn spawn_drift_watcher(app: Shared) {
     });
 }
 
-/// `GET /api/live-truth` — STRICTLY owner-only (401 signed-out, 403 friend, 200 owner).
+/// `GET /api/live-truth`: the health check, for anyone given this server.
 pub async fn route_live_truth(State(app): State<Shared>, h: HeaderMap) -> Response {
     let s = match app.session(&h, false) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    if let Err(r) = owner_only(&s) {
-        return r;
-    }
     let c = app.cfg();
-    let snap = tokio::task::spawn_blocking(move || collect_snapshot(&c))
+    let c2 = c.clone();
+    let mut snap = tokio::task::spawn_blocking(move || collect_snapshot(&c2))
         .await
         .unwrap_or_else(|_| json!({ "error": "snapshot task panicked" }));
+    if s.role != crate::auth::Role::Owner {
+        crate::people::hide_admin_password(&mut snap, &c.game.admin_password);
+    }
     crate::routes::gzip_json(&h, "no-store", &snap)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::{Role, Session};
-    use crate::config;
-    use crate::state::App;
-    use axum::http::{HeaderValue, StatusCode, header};
-    use std::path::PathBuf;
-    use std::sync::{Arc, Mutex, RwLock};
 
     fn sample_wanted() -> WantedState {
         serde_json::from_value(json!({
@@ -804,64 +798,6 @@ mod tests {
         })
     }
 
-    fn test_app() -> Shared {
-        let dir = std::env::temp_dir().join(format!("ark-live-truth-test-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let cfg = Config {
-            listen: "127.0.0.1:0".into(),
-            public_host: "localhost".into(),
-            ark_dir: dir.clone(),
-            steamcmd: PathBuf::from("/bin/true"),
-            cluster_id: "test".into(),
-            owner_password: String::new(),
-            friend_password: String::new(),
-            owner_emails: vec![],
-            friend_emails: vec![],
-            allow_password_login: Some(false),
-            friends_can_use_console: false,
-            game: config::Game::new("pw".into(), "admin".into()),
-            maps: vec!["TheIsland".into()],
-            custom_maps: vec![],
-            mods: vec![],
-            hide_vanilla_reusable_engrams: true,
-            hide_vanilla_splus_engrams: true,
-            auto_engrams: None,
-            auto_engrams_include_tek: None,
-            admins: vec![],
-            ark_whitelist_enabled: false,
-            ark_whitelist: vec![],
-            settings: Default::default(),
-            map_settings: Default::default(),
-            templates: vec![],
-            extra_ini: Default::default(),
-        };
-        let mut sessions = HashMap::new();
-        sessions.insert(
-            "friend-tok".into(),
-            Session { name: "Friend".into(), email: None, picture: None, role: Role::Friend, since: now_unix() },
-        );
-        sessions.insert(
-            "owner-tok".into(),
-            Session { name: "Owner".into(), email: None, picture: None, role: Role::Owner, since: now_unix() },
-        );
-        Arc::new(App {
-            path: dir.join("panel.json"),
-            token: "bearer-owner-tok".into(),
-            google: None,
-            dev_test_user: false,
-            pelican: None,
-            cfg: RwLock::new(cfg),
-            sessions: Mutex::new(sessions),
-            oauth_states: Mutex::default(),
-            failures: Mutex::default(),
-            friends_check_limits: Mutex::default(),
-            events: tokio::sync::broadcast::channel(8).0,
-            live_maps: RwLock::new(Vec::new()),
-            poll_nudge: tokio::sync::Notify::new(),
-            shutdown: tokio::sync::watch::channel(false).0,
-        })
-    }
-
     #[test]
     fn clean_snapshot_has_zero_false_alarms() {
         let w = sample_wanted();
@@ -891,30 +827,4 @@ mod tests {
         assert_eq!(w.maps.len(), 6);
     }
 
-    #[tokio::test]
-    async fn route_live_truth_is_strictly_owner_only() {
-        let app = test_app();
-
-        // Signed out -> 401
-        let r_unauth = route_live_truth(State(app.clone()), HeaderMap::new()).await;
-        assert_eq!(r_unauth.status(), StatusCode::UNAUTHORIZED);
-
-        // Friend session -> 403
-        let mut h_friend = HeaderMap::new();
-        h_friend.insert(header::COOKIE, HeaderValue::from_static("ark_session=friend-tok"));
-        let r_friend = route_live_truth(State(app.clone()), h_friend).await;
-        assert_eq!(r_friend.status(), StatusCode::FORBIDDEN);
-
-        // Owner session -> 200
-        let mut h_owner = HeaderMap::new();
-        h_owner.insert(header::COOKIE, HeaderValue::from_static("ark_session=owner-tok"));
-        let r_owner = route_live_truth(State(app.clone()), h_owner).await;
-        assert_eq!(r_owner.status(), StatusCode::OK);
-
-        // Owner CLI bearer token -> 200
-        let mut h_bearer = HeaderMap::new();
-        h_bearer.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer bearer-owner-tok"));
-        let r_bearer = route_live_truth(State(app), h_bearer).await;
-        assert_eq!(r_bearer.status(), StatusCode::OK);
-    }
 }

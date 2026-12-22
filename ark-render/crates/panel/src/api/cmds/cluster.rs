@@ -19,8 +19,8 @@ impl Command for Status {
     type Output = Value;
     const NAME: &'static str = "status";
     const SUMMARY: &'static str = "the cluster at a glance: maps, players, RAM/CPU, join password, running jobs";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[];
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, _: NoArgs) -> Result<Value, ApiError> {
         let c = ctx.cfg();
         let maps = live_maps(&ctx, &c).await;
@@ -28,7 +28,7 @@ impl Command for Status {
         let s = &ctx.who;
         let owner = s.role == Role::Owner;
         Ok(json!({
-            "me": { "name": s.name, "email": s.email, "picture": s.picture, "owner": owner, "console": owner || c.friends_can_use_console },
+            "me": { "name": s.name, "email": s.email, "picture": s.picture, "owner": owner, "console": owner, "role": s.role.name(), "grants": s.grants },
             "installed": c.server_exe().exists(),
             "maps": maps,
             "join": {
@@ -113,8 +113,8 @@ impl Command for Start {
     type Output = Value;
     const NAME: &'static str = "start";
     const SUMMARY: &'static str = "start a map, or every cluster map with `all`";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = MAP_OR_ALL;
-    const ACCESS: Access = Access::Friend;
     const JOB: bool = true;
     async fn run(ctx: Ctx, a: MapArg) -> Result<Value, ApiError> {
         if a.map == "all" {
@@ -137,8 +137,8 @@ impl Command for Stop {
     type Output = Value;
     const NAME: &'static str = "stop";
     const SUMMARY: &'static str = "save and stop a map (then back it up), or every running map with `all`";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = MAP_OR_ALL;
-    const ACCESS: Access = Access::Friend;
     const JOB: bool = true;
     async fn run(ctx: Ctx, a: MapArg) -> Result<Value, ApiError> {
         if a.map == "all" {
@@ -164,8 +164,8 @@ impl Command for Restart {
     type Output = Value;
     const NAME: &'static str = "restart";
     const SUMMARY: &'static str = "hand a map over to a fresh server process (players stay), or every running map with `running`/`all`";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = &[Arg::words("map", "map name, or `running` / `all`")];
-    const ACCESS: Access = Access::Friend;
     const JOB: bool = true;
     async fn run(ctx: Ctx, a: MapArg) -> Result<Value, ApiError> {
         if a.map == "running" || a.map == "all" {
@@ -188,8 +188,8 @@ impl Command for Save {
     type Output = Value;
     const NAME: &'static str = "save";
     const SUMMARY: &'static str = "save a map's world now";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = &[Arg::words("map", "map name")];
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, a: MapArg) -> Result<Value, ApiError> {
         let m = map_of(&ctx.cfg(), &a.map)?;
         ctx.audit(&format!("save {}", m.title));
@@ -207,8 +207,8 @@ impl Command for Update {
     type Output = Value;
     const NAME: &'static str = "update";
     const SUMMARY: &'static str = "update the server files (saves, backs up, then hands running maps over)";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = &[];
-    const ACCESS: Access = Access::Friend;
     const JOB: bool = true;
     async fn run(ctx: Ctx, _: NoArgs) -> Result<Value, ApiError> {
         start_job(&ctx.app, &ctx.who, "update", None, |c| async move {
@@ -232,8 +232,8 @@ impl Command for Players {
     type Output = Value;
     const NAME: &'static str = "players";
     const SUMMARY: &'static str = "who is on, per map, with each player's OpenARK client version (owners also see its game folder)";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[];
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, _: NoArgs) -> Result<Value, ApiError> {
         let c = ctx.cfg();
         let owner = ctx.who.role == Role::Owner;
@@ -383,8 +383,8 @@ impl Command for Say {
     type Output = Value;
     const NAME: &'static str = "say";
     const SUMMARY: &'static str = "message everyone on every running map";
+    const ACCESS: Access = Access::Moderate;
     const ARGS: &'static [Arg] = &[Arg::words("message", "the message")];
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, a: SayArgs) -> Result<Value, ApiError> {
         let msg = a.message.trim().replace(['\r', '\n'], " ");
         ctx.audit(&format!("broadcast: {msg}"));
@@ -410,7 +410,6 @@ impl Command for Run {
     const NAME: &'static str = "run";
     const SUMMARY: &'static str = "admin command (RCON) with its real output on a map, testmap or `all` running maps";
     const ARGS: &'static [Arg] = &[Arg::positional("map", "map, testmap name or `all`"), Arg::words("command", "the admin command")];
-    const ACCESS: Access = Access::Console;
     async fn run(ctx: Ctx, a: RunArgs) -> Result<Value, ApiError> {
         let c = ctx.cfg();
         let cmd = a.command.trim().replace(['\r', '\n'], " ");
@@ -454,8 +453,8 @@ impl Command for Kick {
     type Output = Value;
     const NAME: &'static str = "player kick";
     const SUMMARY: &'static str = "kick a player by Steam id";
+    const ACCESS: Access = Access::Moderate;
     const ARGS: &'static [Arg] = PLAYER_ARGS;
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, a: PlayerArgs) -> Result<Value, ApiError> {
         player_action(ctx, a, "kick", "KickPlayer").await
     }
@@ -470,8 +469,8 @@ impl Command for Ban {
     type Output = Value;
     const NAME: &'static str = "player ban";
     const SUMMARY: &'static str = "ban a player by Steam id on every running map";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = PLAYER_ARGS;
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, a: PlayerArgs) -> Result<Value, ApiError> {
         player_action(ctx, a, "ban", "BanPlayer").await
     }
@@ -486,8 +485,8 @@ impl Command for Unban {
     type Output = Value;
     const NAME: &'static str = "player unban";
     const SUMMARY: &'static str = "unban a player by Steam id on every running map";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = PLAYER_ARGS;
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, a: PlayerArgs) -> Result<Value, ApiError> {
         player_action(ctx, a, "unban", "UnbanPlayer").await
     }
@@ -502,8 +501,8 @@ impl Command for Backups {
     type Output = Value;
     const NAME: &'static str = "backups";
     const SUMMARY: &'static str = "list world backups";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[];
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, _: NoArgs) -> Result<Value, ApiError> {
         Ok(json!({ "backups": server::list_backups(&ctx.cfg()) }))
     }
@@ -531,8 +530,8 @@ impl Command for Backup {
     type Output = Value;
     const NAME: &'static str = "backup";
     const SUMMARY: &'static str = "save every running map and back up every world now";
+    const ACCESS: Access = Access::Manage;
     const ARGS: &'static [Arg] = &[Arg::optional("reason", "backup reason in the file name (default manual, e.g. offsite)")];
-    const ACCESS: Access = Access::Friend;
     const JOB: bool = true;
     async fn run(ctx: Ctx, a: BackupArgs) -> Result<Value, ApiError> {
         let reason = a.reason.unwrap_or_else(|| "manual".into());
@@ -605,8 +604,8 @@ impl Command for Logs {
     type Output = Value;
     const NAME: &'static str = "logs";
     const SUMMARY: &'static str = "recent server log lines (one map/testmap, or every running map + activity + live changes)";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[Arg::optional("map", "map or testmap name"), Arg::number("lines", "lines per log (default 60)")];
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, a: LogsArgs) -> Result<Value, ApiError> {
         let c = ctx.cfg();
         let n = a.lines.unwrap_or(60).clamp(1, 5000) as usize;
@@ -660,12 +659,12 @@ impl Command for JobWait {
     type Output = Value;
     const NAME: &'static str = "job wait";
     const SUMMARY: &'static str = "wait (up to --timeout-s, default 50 s) for a job to end; returns its log from line --since";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[
         Arg::positional("id", "job id a job command returned"),
         Arg::number("since", "first log line to return (lines already shown)"),
         Arg::number("timeout-s", "longest wait in seconds (default 50, max 300)"),
     ];
-    const ACCESS: Access = Access::Friend;
     async fn run(_: Ctx, a: JobArgs) -> Result<Value, ApiError> {
         let id: u64 = a.id.parse().map_err(|_| ApiError::bad(format!("bad job id {}", a.id)))?;
         let since = a.since.unwrap_or(0) as usize;

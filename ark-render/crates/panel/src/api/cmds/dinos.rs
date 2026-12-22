@@ -19,12 +19,12 @@ impl Command for Dinos {
     type Output = Value;
     const NAME: &'static str = "dinos";
     const SUMMARY: &'static str = "wild dino census of a map (species, levels, aggression, spawn zones)";
+    const ACCESS: Access = Access::View;
     const ARGS: &'static [Arg] = &[
         Arg::words("map", "map name"),
         Arg::flag("cached", "use the last census instead of a fresh scan"),
         Arg::flag("all", "list every species and active zone in the text output"),
     ];
-    const ACCESS: Access = Access::Friend;
     async fn run(ctx: Ctx, a: DinosArgs) -> Result<Value, ApiError> {
         let c = ctx.cfg();
         let m = super::map_of(&c, &a.map)?;

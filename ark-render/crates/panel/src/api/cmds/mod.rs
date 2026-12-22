@@ -102,4 +102,9 @@ pub static COMMANDS: &[Entry] = &[
     entry::<friends::FriendsAdd>(),
     entry::<friends::FriendsRemove>(),
     entry::<friends::FriendsAllow>(),
+    entry::<settings::People>(),
+    entry::<settings::PeopleAdd>(),
+    entry::<settings::PeopleSet>(),
+    entry::<settings::PeopleRemove>(),
+    entry::<settings::PeopleLink>(),
 ];

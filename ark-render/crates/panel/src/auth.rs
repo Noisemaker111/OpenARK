@@ -1,11 +1,12 @@
 //! Google OAuth2/PKCE, password login, signed session cookies, and owner/friend role checks.
 use crate::api::{ApiError, CmdResult, Ctx};
 use crate::config::Config;
+use crate::people::{self, Grant, Person};
 use crate::http;
 use crate::state::{App, Shared, err};
 use crate::util;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use axum::extract::{Query, State};
+use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::Json;
@@ -14,21 +15,7 @@ use serde_json::{Value, json};
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Role {
-    Owner,
-    Friend,
-}
-
-pub fn role_for_email(c: &Config, email: &str) -> Option<Role> {
-    if c.owner_emails.iter().any(|e| e.eq_ignore_ascii_case(email)) {
-        Some(Role::Owner)
-    } else if c.friend_emails.iter().any(|e| e.eq_ignore_ascii_case(email)) {
-        Some(Role::Friend)
-    } else {
-        None
-    }
-}
+pub use crate::people::Role;
 
 /// A signed-in browser. Kept in sessions.json so a website restart (every deploy)
 /// signs nobody out.
@@ -39,9 +26,17 @@ pub struct Session {
     pub email: Option<String>,
     #[serde(default)]
     pub picture: Option<String>,
+    /// On the ARK cluster (or the server a hub request is about), set for each request.
+    /// Stored only to know which shared password a password session used.
     pub role: Role,
     /// Unix seconds; a session lasts 30 days from sign-in, like its cookie.
     pub since: u64,
+    /// The entry in `people` this browser signed in as; none for password and token sign-ins.
+    #[serde(default)]
+    pub person: Option<String>,
+    /// What that person may do, read from the live list on every request.
+    #[serde(skip)]
+    pub grants: Vec<Grant>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -81,14 +76,6 @@ pub fn password_login_allowed(app: &App, c: &Config) -> bool {
     match c.allow_password_login {
         Some(v) => v,
         None => app.google.is_none(),
-    }
-}
-
-pub fn owner_only(s: &Session) -> Result<(), Response> {
-    if s.role == Role::Owner {
-        Ok(())
-    } else {
-        Err(err(StatusCode::FORBIDDEN, "only the owner can do that"))
     }
 }
 
@@ -172,14 +159,17 @@ pub struct OAuthCallback {
 }
 
 fn auth_error_page(title: &str, msg: &str) -> Response {
-    let html = format!(
+    (StatusCode::FORBIDDEN, auth_page(title, msg)).into_response()
+}
+
+fn auth_page(title: &str, msg: &str) -> Html<String> {
+    Html(format!(
         "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{title}</title>\
          <style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0e12;color:#e6edf3;font:14px/1.5 system-ui,sans-serif;padding:20px}}\
          main{{max-width:440px;background:#12171e;border:1px solid #232d39;border-radius:10px;padding:24px}}\
          h1{{font:600 1.25rem system-ui,sans-serif;margin:0 0 8px}}p{{color:#8b98a8;margin:0 0 18px}}a{{display:inline-block;padding:8px 14px;border-radius:6px;background:#22d3ee;color:#0b0e12;font-weight:600;text-decoration:none}}</style></head>\
          <body><main><h1>{title}</h1><p>{msg}</p><a href='/'>Back to sign in</a></main></body></html>"
-    );
-    (StatusCode::FORBIDDEN, Html(html)).into_response()
+    ))
 }
 
 pub async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): Query<OAuthCallback>) -> Response {
@@ -249,26 +239,100 @@ pub async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): 
         .collect::<String>();
     let picture = uv["picture"].as_str().map(String::from);
 
-    let c = app.cfg();
-    let Some(role) = role_for_email(&c, &email) else {
-        return auth_error_page(
-            "Not on the access list",
-            &format!("Signed in as <b>{email}</b>, which isn't approved for this server yet. Ask the server owner to add your Gmail under Access &amp; Whitelist."),
-        );
+    let invite = cookie_val(&h, "ark_invite");
+    let person = match sign_in_person(&app, &invite, &email) {
+        Ok(p) => p,
+        Err(why) => return auth_error_page("Not on the access list", &format!("Signed in as <b>{}</b>. {why}", html_escape(&email))),
     };
-
-    let token = util::random_token(32);
-    let s = Session { name: display_name, email: Some(email.clone()), picture, role, since: util::now_unix() };
+    let name = if person.name.is_empty() { display_name } else { person.name.clone() };
+    let (token, s) = new_session(name, Some(email.clone()), picture, person.role(), Some(person.id.clone()));
     app.audit(&s, &format!("signed in with Google ({email})"));
     app.edit_sessions(|m| {
         m.insert(token.clone(), s);
     });
-    let session_cookie = format!("ark_session={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={SESSION_SECS}");
-    let clear_state = "ark_oauth_state=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0".to_string();
     let mut headers = HeaderMap::new();
-    headers.append(header::SET_COOKIE, session_cookie.parse().unwrap());
-    headers.append(header::SET_COOKIE, clear_state.parse().unwrap());
+    headers.append(header::SET_COOKIE, session_cookie(&token).parse().unwrap());
+    for gone in ["ark_oauth_state", "ark_invite"] {
+        headers.append(header::SET_COOKIE, format!("{gone}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0").parse().unwrap());
+    }
     (headers, Redirect::temporary("/")).into_response()
+}
+
+/// The person a verified Google account signs in as: the one an invite link was made for
+/// (which the account is bound to from then on), or the one already listed with that address.
+fn sign_in_person(app: &App, invite: &str, email: &str) -> Result<Person, &'static str> {
+    let mut c = app.cfg();
+    if !invite.is_empty() && people::invited(&c, invite).is_some() {
+        match people::accept(&mut c, invite, Some(email)) {
+            Ok(p) => {
+                app.save(c).map_err(|_| "The invite could not be saved. Please try again.")?;
+                return Ok(p);
+            }
+            // Someone already on the list can still sign in as themselves.
+            Err(why) => return Person::by_email(&c, email).cloned().ok_or(why),
+        }
+    }
+    Person::by_email(&c, email).cloned().ok_or("This account isn't on the list. Ask the server's owner to add it or send you an invite link.")
+}
+
+fn new_session(name: String, email: Option<String>, picture: Option<String>, role: Role, person: Option<String>) -> (String, Session) {
+    (util::random_token(32), Session { name, email, picture, role, since: util::now_unix(), person, grants: Vec::new() })
+}
+
+fn session_cookie(token: &str) -> String {
+    format!("ark_session={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={SESSION_SECS}")
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+}
+
+fn invite_token_ok(t: &str) -> bool {
+    t.len() <= 64 && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+const DEAD_LINK: (&str, &str) = ("This link doesn't work any more", "It was already used, or it ran out. Ask for a new one.");
+
+/// `GET /invite/{token}`: who this link is for and one button to take it up.
+pub async fn invite_page(State(app): State<Shared>, UrlPath(token): UrlPath<String>) -> Response {
+    let c = app.cfg();
+    let Some(p) = invite_token_ok(&token).then(|| people::invited(&c, &token)).flatten() else {
+        return auth_error_page(DEAD_LINK.0, DEAD_LINK.1);
+    };
+    let button = if app.google.is_some() { "Continue with Google" } else { "Accept and sign in" };
+    let body = format!(
+        "Hi <b>{}</b>. You've been made a {} on <b>{}</b>.</p><form method='post' action='/invite/{token}'><button style='padding:10px 18px;border:0;border-radius:6px;background:#22d3ee;color:#0b0e12;font-weight:700;cursor:pointer'>{button}</button></form><p>",
+        html_escape(&p.name),
+        p.role().name(),
+        html_escape(&c.game.session_name),
+    );
+    ([(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer")], auth_page("You're invited", &body)).into_response()
+}
+
+/// `POST /invite/{token}`: with Google sign-in set up, carries the invite through it;
+/// without, the link itself signs the person in, once.
+pub async fn invite_accept(State(app): State<Shared>, UrlPath(token): UrlPath<String>) -> Response {
+    if !invite_token_ok(&token) || people::invited(&app.cfg(), &token).is_none() {
+        return auth_error_page(DEAD_LINK.0, DEAD_LINK.1);
+    }
+    if app.google.is_some() {
+        let cookie = format!("ark_invite={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600");
+        return ([(header::SET_COOKIE, cookie)], Redirect::to("/auth/google")).into_response();
+    }
+    let mut c = app.cfg();
+    let person = match people::accept(&mut c, &token, None) {
+        Ok(p) => p,
+        Err(why) => return auth_error_page(DEAD_LINK.0, why),
+    };
+    if let Err(e) = app.save(c) {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+    let (session, s) = new_session(person.name.clone(), person.email.clone(), None, person.role(), Some(person.id.clone()));
+    app.audit(&s, "accepted their invite");
+    app.edit_sessions(|m| {
+        m.insert(session.clone(), s);
+    });
+    ([(header::SET_COOKIE, session_cookie(&session))], Redirect::to("/")).into_response()
 }
 
 #[derive(Deserialize)]
@@ -297,23 +361,21 @@ pub async fn login(State(app): State<Shared>, h: HeaderMap, Json(l): Json<Login>
     let role = if verify_password(&l.password, &c.owner_password) {
         Role::Owner
     } else if verify_password(&l.password, &c.friend_password) {
-        Role::Friend
+        Role::Manager
     } else {
         app.failures.lock().unwrap().entry(ip).or_insert((0, Instant::now())).0 += 1;
         return err(StatusCode::UNAUTHORIZED, "wrong password");
     };
-    let token = util::random_token(32);
-    let s = Session { name, email: None, picture: None, role, since: util::now_unix() };
+    let (token, s) = new_session(name, None, None, role, None);
     app.audit(&s, "signed in");
     app.edit_sessions(|m| {
         m.insert(token.clone(), s);
     });
-    let cookie = format!("ark_session={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={SESSION_SECS}");
-    ([(header::SET_COOKIE, cookie)], Json(json!({ "ok": true }))).into_response()
+    ([(header::SET_COOKIE, session_cookie(&token))], Json(json!({ "ok": true }))).into_response()
 }
 
 pub async fn logout(State(app): State<Shared>, h: HeaderMap) -> Response {
-    if let Ok(s) = app.session(&h, true) {
+    if let Ok(s) = app.signed_in(&h, true) {
         app.audit(&s, "signed out");
         app.edit_sessions(|m| {
             m.remove(&session_token(&h));
@@ -327,7 +389,7 @@ pub async fn logout(State(app): State<Shared>, h: HeaderMap) -> Response {
 pub fn change_password(ctx: &Ctx, which: &str, pw: &str) -> CmdResult {
     let role = match which {
         "owner" => Role::Owner,
-        "friend" => Role::Friend,
+        "friend" => Role::Manager,
         _ => return Err(ApiError::bad("say owner or friend")),
     };
     if pw.len() < 8 {
@@ -346,38 +408,38 @@ pub fn change_password(ctx: &Ctx, which: &str, pw: &str) -> CmdResult {
     Ok(json!({ "ok": true }))
 }
 
-fn clean_emails(list: Vec<String>) -> Vec<String> {
-    let mut out = Vec::new();
-    for raw in list {
-        let e = raw.trim().to_ascii_lowercase();
-        if e.contains('@') && e.contains('.') && e.len() <= 120 && !out.contains(&e) {
-            out.push(e);
-        }
-    }
-    out
-}
-
-/// Google sign-in access lists and the password-login switch (`access set`).
+/// The older two-list form of access (`access set`): replaces who is an all-server Owner
+/// and which other listed addresses are all-server Managers. Helpers and people on single
+/// servers are left alone.
 pub fn update_access(ctx: &Ctx, owner_emails: Option<Vec<String>>, friend_emails: Option<Vec<String>>, allow_password_login: Option<bool>) -> CmdResult {
     let (app, s) = (&ctx.app, &ctx.who);
     let mut c = app.cfg();
-    if let Some(owners) = owner_emails {
-        let mut cleaned = clean_emails(owners);
-        if let Some(my_email) = &s.email {
-            if !cleaned.iter().any(|e| e.eq_ignore_ascii_case(my_email)) {
-                cleaned.insert(0, my_email.clone());
-            }
+    let mut owners = owner_emails.unwrap_or_else(|| c.owner_emails.clone());
+    if let Some(mine) = &s.email {
+        if !owners.iter().any(|e| e.eq_ignore_ascii_case(mine)) {
+            owners.insert(0, mine.clone());
         }
-        c.owner_emails = cleaned;
     }
-    if let Some(friends) = friend_emails {
-        c.friend_emails = clean_emails(friends);
+    let friends = friend_emails.unwrap_or_else(|| c.friend_emails.clone());
+    let mut wanted = people::from_email_lists(&owners, &friends);
+    let listed: Vec<String> = c.owner_emails.iter().chain(&c.friend_emails).map(|e| e.to_ascii_lowercase()).collect();
+    let mut kept = Vec::new();
+    for mut p in std::mem::take(&mut c.people) {
+        let email = p.email.clone().unwrap_or_default().to_ascii_lowercase();
+        if let Some(i) = wanted.iter().position(|w| w.email.as_deref() == Some(email.as_str())) {
+            p.grants = wanted.remove(i).grants;
+            kept.push(p);
+        } else if !listed.contains(&email) {
+            kept.push(p);
+        }
     }
+    kept.extend(wanted);
+    c.people = kept;
+    people::sync_email_lists(&mut c);
     if let Some(allow_pw) = allow_password_login {
         c.allow_password_login = Some(allow_pw);
     }
-    let owners_n = c.owner_emails.len();
-    let friends_n = c.friend_emails.len();
+    let (owners_n, friends_n) = (c.owner_emails.len(), c.friend_emails.len());
     app.save(c).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     app.audit(s, &format!("updated access list ({owners_n} owners, {friends_n} friends)"));
     Ok(json!({ "ok": true }))
@@ -386,20 +448,6 @@ pub fn update_access(ctx: &Ctx, owner_emails: Option<Vec<String>>, friend_emails
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn role_for_email_reflects_live_access_list_changes() {
-        let mut cfg = crate::config::tests::sample_config();
-        cfg.owner_emails = vec!["owner@example.com".into()];
-        cfg.friend_emails = vec!["friend@example.com".into()];
-        assert_eq!(role_for_email(&cfg, "OWNER@example.com"), Some(Role::Owner));
-        assert_eq!(role_for_email(&cfg, "friend@example.com"), Some(Role::Friend));
-        cfg.owner_emails.clear();
-        cfg.friend_emails.push("owner@example.com".into());
-        assert_eq!(role_for_email(&cfg, "owner@example.com"), Some(Role::Friend));
-        cfg.friend_emails.retain(|e| e != "friend@example.com");
-        assert_eq!(role_for_email(&cfg, "friend@example.com"), None);
-    }
 
     #[test]
     fn dev_test_user_refuses_live_or_oauth_configs() {

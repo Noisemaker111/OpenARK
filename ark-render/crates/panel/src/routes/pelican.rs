@@ -1,5 +1,6 @@
-//! Thin Pelican + multi-game hub HTTP routes using shared require_pelican and owner_only guards.
-use crate::auth::{Role, owner_only, password_login_allowed};
+//! Thin Pelican + multi-game hub HTTP routes behind the per-server role checks `on_server` and `over_everything`.
+use crate::auth::{Role, Session, password_login_allowed};
+use crate::people::{self, Perm};
 use crate::config;
 use crate::pelican;
 use crate::server;
@@ -18,21 +19,49 @@ fn require_pelican(app: &App) -> Result<&pelican::PelicanConfig, Response> {
         .ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured"))
 }
 
-pub async fn hub_overview(State(app): State<Shared>, h: HeaderMap) -> Response {
-    if let Err(r) = app.session(&h, false) {
-        return r;
+/// The caller, with their role on server `id`, if that role covers `need`. A server they
+/// weren't given answers like one that refuses them, so guessing ids tells nothing.
+fn on_server(app: &App, h: &HeaderMap, id: &str, need: Perm, changing: bool) -> Result<Session, Response> {
+    let mut s = app.signed_in(h, changing)?;
+    match people::role_on(&s.grants, id) {
+        Some(role) if role.allows(need) => {
+            s.role = role;
+            Ok(s)
+        }
+        _ => Err(err(StatusCode::FORBIDDEN, "you can't do that on this server")),
     }
+}
+
+/// Creating, importing and deleting servers belongs to an Owner of every server.
+fn over_everything(app: &App, h: &HeaderMap, changing: bool) -> Result<Session, Response> {
+    let mut s = app.signed_in(h, changing)?;
+    if !people::owns_everything(&s.grants) {
+        return Err(err(StatusCode::FORBIDDEN, "only an Owner of every server can do that"));
+    }
+    s.role = Role::Owner;
+    Ok(s)
+}
+
+pub async fn hub_overview(State(app): State<Shared>, h: HeaderMap) -> Response {
+    let s = match app.signed_in(&h, false) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
     let Some(pcfg) = app.pelican.as_ref() else {
         return Json(json!({ "enabled": false, "node": Value::Null, "servers": [] })).into_response();
     };
     match pelican::fetch_overview(pcfg).await {
-        Ok((node, servers)) => Json(json!({ "enabled": true, "node": node, "servers": servers })).into_response(),
+        Ok((node, mut servers)) => {
+            servers.retain(|x| people::role_on(&s.grants, &x.identifier).is_some());
+            let node = (!servers.is_empty() || people::owns_everything(&s.grants)).then_some(node).flatten();
+            Json(json!({ "enabled": true, "node": node, "servers": servers })).into_response()
+        }
         Err(e) => Json(json!({ "enabled": true, "error": e, "node": Value::Null, "servers": [] })).into_response(),
     }
 }
 
 pub async fn hub_eggs(State(app): State<Shared>, h: HeaderMap) -> Response {
-    if let Err(r) = app.session(&h, false) {
+    if let Err(r) = over_everything(&app, &h, false) {
         return r;
     }
     let pcfg = match require_pelican(&app) {
@@ -46,7 +75,7 @@ pub async fn hub_eggs(State(app): State<Shared>, h: HeaderMap) -> Response {
 }
 
 pub async fn hub_egg_index(State(app): State<Shared>, h: HeaderMap) -> Response {
-    if let Err(r) = app.session(&h, false) {
+    if let Err(r) = over_everything(&app, &h, false) {
         return r;
     }
     let pcfg = match require_pelican(&app) {
@@ -65,13 +94,10 @@ pub struct ImportEggReq {
 }
 
 pub async fn hub_import_egg(State(app): State<Shared>, h: HeaderMap, Json(body): Json<ImportEggReq>) -> Response {
-    let s = match app.session(&h, true) {
+    let s = match over_everything(&app, &h, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    if let Err(r) = owner_only(&s) {
-        return r;
-    }
     let pcfg = match require_pelican(&app) {
         Ok(p) => p,
         Err(r) => return r,
@@ -90,13 +116,10 @@ pub async fn hub_create_server(
     h: HeaderMap,
     Json(body): Json<pelican::CreateServerReq>,
 ) -> Response {
-    let s = match app.session(&h, true) {
+    let s = match over_everything(&app, &h, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    if let Err(r) = owner_only(&s) {
-        return r;
-    }
     let pcfg = match require_pelican(&app) {
         Ok(p) => p,
         Err(r) => return r,
@@ -113,13 +136,10 @@ pub async fn hub_create_server(
 }
 
 pub async fn hub_delete_server(State(app): State<Shared>, h: HeaderMap, UrlPath(id): UrlPath<u64>) -> Response {
-    let s = match app.session(&h, true) {
+    let s = match over_everything(&app, &h, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    if let Err(r) = owner_only(&s) {
-        return r;
-    }
     let pcfg = match require_pelican(&app) {
         Ok(p) => p,
         Err(r) => return r,
@@ -135,16 +155,33 @@ pub async fn hub_delete_server(State(app): State<Shared>, h: HeaderMap, UrlPath(
 }
 
 pub async fn hub_server_detail(State(app): State<Shared>, h: HeaderMap, UrlPath(id): UrlPath<String>) -> Response {
-    if let Err(r) = app.session(&h, false) {
-        return r;
-    }
+    let s = match on_server(&app, &h, &id, Perm::View, false) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
     let pcfg = match require_pelican(&app) {
         Ok(p) => p,
         Err(r) => return r,
     };
     match pelican::server_detail(pcfg, &id).await {
-        Ok(v) => Json(v).into_response(),
+        Ok(mut v) => {
+            if s.role != Role::Owner {
+                hide_secret_variables(&mut v);
+            }
+            Json(v).into_response()
+        }
         Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+/// Start-up variables such as a remote console password are an Owner's to see.
+fn hide_secret_variables(v: &mut Value) {
+    for var in v["variables"].as_array_mut().into_iter().flatten() {
+        let key = var["env_variable"].as_str().unwrap_or("").to_ascii_uppercase();
+        if ["PASS", "TOKEN", "SECRET", "KEY"].iter().any(|w| key.contains(w)) {
+            var["server_value"] = json!("(hidden)");
+            var["default_value"] = json!("(hidden)");
+        }
     }
 }
 
@@ -159,7 +196,7 @@ pub async fn hub_server_power(
     UrlPath(id): UrlPath<String>,
     Json(body): Json<PowerReq>,
 ) -> Response {
-    let s = match app.session(&h, true) {
+    let s = match on_server(&app, &h, &id, Perm::Manage, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
@@ -188,13 +225,10 @@ pub async fn hub_server_command(
     UrlPath(id): UrlPath<String>,
     Json(body): Json<HubCmdReq>,
 ) -> Response {
-    let s = match app.session(&h, true) {
+    let s = match on_server(&app, &h, &id, Perm::Own, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    if s.role != Role::Owner && !app.cfg().friends_can_use_console {
-        return err(StatusCode::FORBIDDEN, "Console access is owner-only");
-    }
     let pcfg = match require_pelican(&app) {
         Ok(p) => p,
         Err(r) => return r,
@@ -209,7 +243,7 @@ pub async fn hub_server_command(
 }
 
 pub async fn hub_server_ws(State(app): State<Shared>, h: HeaderMap, UrlPath(id): UrlPath<String>) -> Response {
-    if let Err(r) = app.session(&h, false) {
+    if let Err(r) = on_server(&app, &h, &id, Perm::Own, false) {
         return r;
     }
     let pcfg = match require_pelican(&app) {
@@ -234,13 +268,10 @@ pub async fn hub_server_variable(
     UrlPath(id): UrlPath<String>,
     Json(body): Json<VarReq>,
 ) -> Response {
-    let s = match app.session(&h, true) {
+    let s = match on_server(&app, &h, &id, Perm::Own, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    if let Err(r) = owner_only(&s) {
-        return r;
-    }
     let pcfg = match require_pelican(&app) {
         Ok(p) => p,
         Err(r) => return r,
@@ -266,7 +297,7 @@ pub async fn hub_server_files(
     UrlPath(id): UrlPath<String>,
     Query(q): Query<DirQuery>,
 ) -> Response {
-    if let Err(r) = app.session(&h, false) {
+    if let Err(r) = on_server(&app, &h, &id, Perm::Manage, false) {
         return r;
     }
     let pcfg = match require_pelican(&app) {
@@ -290,7 +321,7 @@ pub async fn hub_server_file_read(
     UrlPath(id): UrlPath<String>,
     Query(q): Query<FileQuery>,
 ) -> Response {
-    if let Err(r) = app.session(&h, false) {
+    if let Err(r) = on_server(&app, &h, &id, Perm::Own, false) {
         return r;
     }
     let pcfg = match require_pelican(&app) {
@@ -315,13 +346,10 @@ pub async fn hub_server_file_write(
     UrlPath(id): UrlPath<String>,
     Json(body): Json<FileWriteReq>,
 ) -> Response {
-    let s = match app.session(&h, true) {
+    let s = match on_server(&app, &h, &id, Perm::Own, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    if let Err(r) = owner_only(&s) {
-        return r;
-    }
     let pcfg = match require_pelican(&app) {
         Ok(p) => p,
         Err(r) => return r,
@@ -347,7 +375,7 @@ pub async fn hub_server_backup_create(
     UrlPath(id): UrlPath<String>,
     Json(body): Json<BackupCreateReq>,
 ) -> Response {
-    let s = match app.session(&h, true) {
+    let s = match on_server(&app, &h, &id, Perm::Manage, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
@@ -369,13 +397,10 @@ pub async fn hub_server_backup_delete(
     h: HeaderMap,
     UrlPath((id, backup_uuid)): UrlPath<(String, String)>,
 ) -> Response {
-    let s = match app.session(&h, true) {
+    let s = match on_server(&app, &h, &id, Perm::Own, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    if let Err(r) = owner_only(&s) {
-        return r;
-    }
     let pcfg = match require_pelican(&app) {
         Ok(p) => p,
         Err(r) => return r,
@@ -395,7 +420,7 @@ pub async fn hub_whitelist_get(State(app): State<Shared>, h: HeaderMap) -> Respo
         Err(r) => return r,
     };
     let c = app.cfg();
-    let owner = s.role == Role::Owner;
+    let owner = people::owns_everything(&s.grants);
     let live_maps = app.live_maps.read().unwrap().clone();
     let mut online_players: Vec<Value> = Vec::new();
     for m in &live_maps {
@@ -437,12 +462,10 @@ pub async fn hub_whitelist_ark_update(
     Json(body): Json<ArkWhitelistReq>,
 ) -> Response {
     let s = match app.session(&h, true) {
-        Ok(s) => s,
+        Ok(s) if s.role.allows(Perm::Own) => s,
+        Ok(_) => return err(StatusCode::FORBIDDEN, "only an Owner can change who may join"),
         Err(r) => return r,
     };
-    if let Err(r) = owner_only(&s) {
-        return r;
-    }
     let mut c = app.cfg();
     let mut rcon_cmds: Vec<String> = Vec::new();
     let mut restart_needed = false;
@@ -530,7 +553,7 @@ pub async fn hub_server_whitelist_get(
     h: HeaderMap,
     UrlPath(id): UrlPath<String>,
 ) -> Response {
-    if let Err(r) = app.session(&h, false) {
+    if let Err(r) = on_server(&app, &h, &id, Perm::View, false) {
         return r;
     }
     let pcfg = match require_pelican(&app) {
@@ -549,13 +572,10 @@ pub async fn hub_server_whitelist_post(
     UrlPath(id): UrlPath<String>,
     Json(body): Json<pelican::GameWhitelistAction>,
 ) -> Response {
-    let s = match app.session(&h, true) {
+    let s = match on_server(&app, &h, &id, Perm::Manage, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    if let Err(r) = owner_only(&s) {
-        return r;
-    }
     let pcfg = match require_pelican(&app) {
         Ok(p) => p,
         Err(r) => return r,

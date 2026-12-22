@@ -54,15 +54,8 @@ impl From<&str> for ApiError {
     }
 }
 
-/// Who may run a command (the owner always may).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Access {
-    Owner,
-    /// Friends too (status, start/stop/restart, say, settings...: what the website lets them do).
-    Friend,
-    /// Friends when `friends_can_use_console` is on.
-    Console,
-}
+/// What a command needs; each role has some of these (`people::Role::allows`).
+pub use crate::people::Perm as Access;
 
 /// What a panel command runs with: the website process and the person asking.
 #[derive(Clone)]
@@ -97,7 +90,7 @@ pub trait Command: 'static {
     const NAME: &'static str;
     const SUMMARY: &'static str;
     const ARGS: &'static [Arg];
-    const ACCESS: Access = Access::Owner;
+    const ACCESS: Access = Access::Own;
     /// The output is `{ ok, job }`: the CLI/PC client follows the job (`job wait`) to its end.
     const JOB: bool = false;
     fn run(ctx: Ctx, args: Self::Args) -> impl Future<Output = Result<Self::Output, ApiError>> + Send;
@@ -144,12 +137,12 @@ pub const fn entry<C: Command>() -> Entry {
 
 /// An owner command that runs as an `ark` process (see `Exec::Shell`).
 pub const fn shell(name: &'static str, summary: &'static str, args: &'static [Arg], run: fn(&Config, &[&str]) -> Result<(), String>) -> Entry {
-    Entry { name, summary, args, access: Access::Owner, job: false, exec: Exec::Shell { run, remote: true }, text: shell_text }
+    Entry { name, summary, args, access: Access::Own, job: false, exec: Exec::Shell { run, remote: true }, text: shell_text }
 }
 
 /// A shell command that only makes sense in a terminal (follows a log, holds a testmap open).
 pub const fn terminal(name: &'static str, summary: &'static str, args: &'static [Arg], run: fn(&Config, &[&str]) -> Result<(), String>) -> Entry {
-    Entry { name, summary, args, access: Access::Owner, job: false, exec: Exec::Shell { run, remote: false }, text: shell_text }
+    Entry { name, summary, args, access: Access::Own, job: false, exec: Exec::Shell { run, remote: false }, text: shell_text }
 }
 
 fn shell_text(out: &Value) -> String {
@@ -177,13 +170,12 @@ impl Entry {
     pub fn input_schema(&self) -> Value {
         args::input_schema(self.args)
     }
-    pub fn allowed(&self, who: &Session, c: &Config) -> bool {
-        who.role == Role::Owner
-            || match self.access {
-                Access::Owner => false,
-                Access::Friend => true,
-                Access::Console => c.friends_can_use_console,
-            }
+    pub fn allowed(&self, who: &Session) -> bool {
+        who.role.allows(self.access)
+    }
+    /// The lowest role that may run it.
+    pub fn least_role(&self) -> Role {
+        [Role::Helper, Role::Manager].into_iter().find(|r| r.allows(self.access)).unwrap_or(Role::Owner)
     }
     /// The row as `GET /api/v1` lists it (the PC client parses CLI args from `args`).
     pub fn describe(&self) -> Value {
@@ -193,7 +185,7 @@ impl Entry {
             "mcp": self.mcp_name(),
             "summary": self.summary,
             "usage": self.usage_line(),
-            "access": format!("{:?}", self.access).to_lowercase(),
+            "access": self.least_role().name().to_lowercase(),
             "job": self.job,
             "runs": match self.exec { Exec::Panel(_) => "panel", Exec::Shell { .. } => "process" },
             "remote": self.remote(),

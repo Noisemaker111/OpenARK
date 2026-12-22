@@ -1,5 +1,6 @@
 //! Shared panel runtime state, cluster status poller, SSE event stream, job spawning, and @bob watcher.
-use crate::auth::{GoogleOAuth, Role, SESSION_SECS, Session, role_for_email, session_token};
+use crate::auth::{GoogleOAuth, Role, SESSION_SECS, Session, password_login_allowed, session_token};
+use crate::people::{self, Grant, Person};
 use crate::bob;
 use crate::config::{self, Config};
 use crate::pelican;
@@ -16,6 +17,8 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
+
+const DEV_TEST_EMAIL: &str = "agent@local.test";
 
 pub struct App {
     pub path: PathBuf,
@@ -64,20 +67,31 @@ impl App {
 
     pub fn audit(&self, s: &Session, action: &str) {
         use std::io::Write;
-        let who = if s.role == Role::Owner { "owner" } else { "friend" };
+        let who = s.role.name().to_ascii_lowercase();
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.cfg().audit_log()) {
             let _ = writeln!(f, "{}\t{}\t{who}\t{action}", util::stamp(), s.name);
         }
     }
 
-    /// The signed-in person for this request. Changing requests must also carry `X-Ark-Panel`.
+    /// The signed-in person for this ARK cluster request, with their role on it. Someone
+    /// who was only given other servers is refused. Changing requests must also carry
+    /// `X-Ark-Panel`.
     pub fn session(&self, h: &HeaderMap, changing: bool) -> Result<Session, Response> {
+        let mut s = self.signed_in(h, changing)?;
+        s.role = people::role_on(&s.grants, people::ARK).ok_or_else(|| err(StatusCode::FORBIDDEN, "you have no access to this server"))?;
+        Ok(s)
+    }
+
+    /// Anyone signed in and still on the list, whichever servers they were given. What they
+    /// may do comes from the live list, so a removal or role change counts on this request.
+    pub fn signed_in(&self, h: &HeaderMap, changing: bool) -> Result<Session, Response> {
         let bearer = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
         if bearer.is_some_and(|t| !self.token.is_empty() && t == self.token) {
             // `X-Ark-Actor` names the tool in the activity log (`openark server` on the PC).
             let actor: String = h.get("x-ark-actor").and_then(|v| v.to_str().ok()).unwrap_or("").chars().filter(|c| !c.is_control()).take(48).collect();
             let name = if actor.trim().is_empty() { "ark command".to_string() } else { actor.trim().to_string() };
-            return Ok(Session { name, email: None, picture: None, role: Role::Owner, since: util::now_unix() });
+            let grants = vec![Grant { server: None, role: Role::Owner }];
+            return Ok(Session { name, email: None, picture: None, role: Role::Owner, since: util::now_unix(), person: None, grants });
         }
         if changing && h.get("x-ark-panel").is_none() {
             return Err(err(StatusCode::FORBIDDEN, "missing X-Ark-Panel header"));
@@ -87,22 +101,39 @@ impl App {
             Some(s) if util::now_unix() < s.since + SESSION_SECS => s.clone(),
             _ if self.dev_test_user => Session {
                 name: "Test Agent".to_string(),
-                email: Some("agent@local.test".to_string()),
+                email: Some(DEV_TEST_EMAIL.to_string()),
                 picture: None,
-                role: Role::Friend,
+                role: Role::Manager,
                 since: util::now_unix(),
+                person: None,
+                grants: Vec::new(),
             },
             _ => return Err(err(StatusCode::UNAUTHORIZED, "sign in first")),
         };
-        if let Some(ref email) = s.email {
-            if self.dev_test_user && email == "agent@local.test" {
-                return Ok(s);
-            }
-            let Some(live_role) = role_for_email(&self.cfg(), email) else {
-                return Err(err(StatusCode::UNAUTHORIZED, "account access has been revoked"));
-            };
-            s.role = live_role;
+        // The dev copy's stand-in for a signed-in non-owner (`ARK_DEV_TEST_USER`).
+        if self.dev_test_user && s.email.as_deref() == Some(DEV_TEST_EMAIL) {
+            s.grants = vec![Grant { server: None, role: s.role }];
+            return Ok(s);
         }
+        let revoked = || err(StatusCode::UNAUTHORIZED, "account access has been revoked");
+        let c = self.cfg();
+        if s.person.is_some() || s.email.is_some() {
+            let person = match (&s.person, &s.email) {
+                (Some(id), _) => c.people.iter().find(|p| &p.id == id),
+                (None, Some(email)) => Person::by_email(&c, email),
+                (None, None) => None,
+            }
+            .ok_or_else(revoked)?;
+            s.person = Some(person.id.clone());
+            s.grants = person.grants.clone();
+        } else {
+            // A shared-password session lasts only while passwords are accepted.
+            if !password_login_allowed(self, &c) {
+                return Err(revoked());
+            }
+            s.grants = vec![Grant { server: None, role: s.role }];
+        }
+        s.role = s.grants.iter().map(|g| g.role).max().ok_or_else(revoked)?;
         Ok(s)
     }
 
@@ -265,9 +296,10 @@ pub fn spawn_bob_chat_watcher(app: Shared) {
 }
 
 pub async fn events_stream(State(app): State<Shared>, h: HeaderMap) -> Response {
-    if let Err(r) = app.session(&h, false) {
+    if let Err(r) = app.signed_in(&h, false) {
         return r;
     }
+    let still = app.clone();
     let mut rx = app.events.subscribe();
     let mut shutdown_rx = app.shutdown.subscribe();
     let (tx, mpsc_rx) = tokio::sync::mpsc::channel::<Event>(16);
@@ -289,6 +321,10 @@ pub async fn events_stream(State(app): State<Shared>, h: HeaderMap) -> Response 
                 },
                 _ = tick.tick() => "tick",
             };
+            // Someone removed while their page is open stops hearing from the server.
+            if still.signed_in(&h, false).is_err() {
+                break;
+            }
             if tx.send(Event::default().event(kind).data("1")).await.is_err() {
                 break;
             }

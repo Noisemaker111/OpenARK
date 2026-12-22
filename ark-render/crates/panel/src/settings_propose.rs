@@ -583,25 +583,4 @@ mod tests {
         assert_eq!(check_and_consume_quota(&dir, 2), Err((0, 2)));
         let _ = std::fs::remove_dir_all(&dir);
     }
-
-    #[test]
-    fn all_settings_commands_require_owner_access() {
-        use crate::api::find;
-        use crate::auth::{Role, Session};
-        let cfg = crate::config::tests::sample_config();
-        let friend = Session { name: "Friend".into(), email: None, picture: None, role: Role::Friend, since: 0 };
-        let owner = Session { name: "Owner".into(), email: None, picture: None, role: Role::Owner, since: 0 };
-        for cmd in [
-            "settings get",
-            "settings set",
-            "settings put",
-            "settings history",
-            "settings undo",
-            "settings propose",
-        ] {
-            let e = find(cmd).unwrap_or_else(|| panic!("missing command `{cmd}`"));
-            assert!(!e.allowed(&friend, &cfg), "`{cmd}` must reject non-owner friends");
-            assert!(e.allowed(&owner, &cfg), "`{cmd}` must allow server owners");
-        }
-    }
 }

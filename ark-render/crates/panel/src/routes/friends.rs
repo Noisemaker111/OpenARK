@@ -98,6 +98,7 @@ mod tests {
             friend_password: "y".into(),
             owner_emails: vec![],
             friend_emails: vec![],
+            people: vec![],
             allow_password_login: Some(false),
             friends_can_use_console: false,
             game: Game::new("SecretJoinPW".into(), "SecretAdminPW".into()),
@@ -129,6 +130,8 @@ mod tests {
                 picture: None,
                 role: Role::Owner,
                 since: util::now_unix(),
+                person: None,
+                grants: vec![],
             },
         );
         sessions.insert(
@@ -137,8 +140,10 @@ mod tests {
                 name: "Friend".into(),
                 email: None,
                 picture: None,
-                role: Role::Friend,
+                role: Role::Manager,
                 since: util::now_unix(),
+                person: None,
+                grants: vec![],
             },
         );
         let app = Arc::new(App {
