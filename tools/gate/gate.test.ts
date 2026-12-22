@@ -90,7 +90,7 @@ describe("discovery", () => {
 
   test("the real repo: every workspace is found; Linux-only server crates and the Windows payload/installer are marked", () => {
     const win = cargoWorkspaces(repo, "windows");
-    const core = [".", "ark-render", "ark-render/crates/ark-net-fast", "ark-render/crates/ark-texwire", "installer"];
+    const core = [".", "ark-render", "ark-render/crates/ark-net-fast", "ark-render/crates/ark-texwire", "ark-render/crates/frame-replay", "installer"];
     const dirs = win.map((w) => w.dir);
     for (const c of core) expect(dirs).toContain(c);
     expect(dirs.filter((d) => !core.includes(d)).every((d) => d.startsWith("games/evolved/"))).toBe(true);
