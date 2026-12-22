@@ -8,6 +8,8 @@
 //                                                                        shader, or what each change saves
 //   bun tools/perf-loop.ts play [minutes]                                 how the player's own last hour ran: FPS and
 //                                                                        freezes per five minutes, from their log
+//   bun tools/perf-loop.ts load [minutes]                                 while the player plays: FPS and the graphics card's
+//                                                                        real work per frame, beside what else the PC runs
 //   bun tools/perf-loop.ts switches <session>                             what each setting flipped during `record` saved
 //   bun tools/perf-loop.ts scenes                                        the scenes, and which are set aside
 //
@@ -18,6 +20,7 @@
 //   stock   no recorder and every OpenARK speed-up off, on a few scenes: what our own client costs or saves
 // Everything it writes holds game content and stays in ~/.openark/perf-loop, never in the repo.
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dlopen, ptr } from "bun:ffi";
 import { cpus, homedir } from "node:os";
 import { join } from "node:path";
 import { acquire, down, jonPids, jonTiny, openark, rigLog, root, say, setIni, sh, slotExe, up, type RigLease } from "./accept/rig.ts";
@@ -199,6 +202,19 @@ export function saved(r: SwitchRow): { frame: number; gpu: number; noise: number
 
 const wait = (s: number) => Bun.sleep(s * 1000);
 
+/**
+ * Windows' own counters over a few seconds: how busy one program kept the graphics card (percent), and how many processor
+ * threads the whole PC had busy. The card's share divided by the FPS is its real work per frame; the client's `gpu=`
+ * mostly repeats the whole frame time, waiting included.
+ */
+async function counters(pid: number, secs: number): Promise<{ card: number; busy: number }> {
+  const ps = `$c = (Get-Counter '\\GPU Engine(pid_${pid}_*engtype_3D)\\Utilization Percentage','\\Processor(_Total)\\% Processor Time' -SampleInterval ${secs} -MaxSamples 1).CounterSamples; $g = 0; $p = 0; foreach ($s in $c) { if ($s.InstanceName -eq '_total') { $p = $s.CookedValue } else { $g += $s.CookedValue } }; [string]::Format([cultureinfo]::InvariantCulture, '{0} {1}', $g, $p)`;
+  const p = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], { stdout: "pipe", stderr: "pipe", windowsHide: true });
+  const [card, busy] = (await new Response(p.stdout).text()).trim().split(" ").map(Number);
+  if (!Number.isFinite(card) || !Number.isFinite(busy)) throw new Error(`no counters for pid ${pid}: ${(await new Response(p.stderr).text()).trim().slice(0, 200)}`);
+  return { card: card!, busy: (busy! / 100) * cpus().length };
+}
+
 /** The player's current payload, loader and app next to the rig's own; only ever read from the player's side. */
 function stage(lease: RigLease): () => void {
   const from = join(jonTiny(), "ShooterGame", "Binaries", "Win64");
@@ -265,10 +281,10 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
       const l = `switch-${scene}-${what}-${Date.now()}`;
       await wait(1.5);
       cmd(`arkprofile frames ${l} 5`);
-      await wait(5.6);
+      const [{ card }] = await Promise.all([counters(pid, 5), wait(5.6)]);
       const got = parseFrames(framesLine(l));
       if (!got) throw new Error(`no frame times for ${l}`);
-      return got;
+      return { ...got, gpu: (card * 10) / got.fps };
     };
     const set = (w: Switch, v: number) => (w.cvar === AFFINITY ? sh(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid}).ProcessorAffinity = ${v}`]) : cmd(`${w.cvar} ${v}`));
     let before = await time("base");
@@ -314,8 +330,10 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
       const label = `${kind}-${s.name}-${t}`;
       await during(11);
       cmd(`arkprofile frames ${label} 10`);
-      await wait(11);
+      const [{ card, busy }] = await Promise.all([counters(pid, 10), wait(11)]);
       const row: Record<string, unknown> = { kind, scene: s.name, aside: !!s.aside, at: new Date(t).toISOString(), state, frames: framesLine(label)?.replace(/^.*LIVE_FRAMES \S+ /, "") ?? null };
+      row.card_ms = Number(((card * 10) / (parseFrames(framesLine(label))?.fps ?? Number.NaN)).toFixed(1));
+      row.pc_threads_busy = Number(busy.toFixed(1));
       if (frames) {
         const count = () => Number(tool("recorder", "count", String(pid), RECORDER));
         const had = count();
@@ -439,11 +457,10 @@ export function freezeBeat(frames: number[]): { every: number; share: number } |
   return best.share >= 0.5 ? best : null;
 }
 
-/** How the player's own last minutes ran, from their client's log (only read): FPS and freezes per five minutes. */
-function play(argv: string[]): void {
-  const minutes = Number(argv[0] ?? 60);
+/** The player's own frame times and freezes while in a world, from their client's log (only read). */
+function playEvents(): PlayEvent[] {
   const file = join(jonTiny(), "ShooterGame", "Binaries", "Win64", "ark-render-diag.jsonl");
-  const all = readFileSync(file, "utf8").split("\n").flatMap((l) => {
+  return readFileSync(file, "utf8").split("\n").flatMap((l) => {
     if (!l.includes('"kind":"heartbeat"') && !l.includes('"kind":"hitch"')) return [];
     try {
       const e = JSON.parse(l) as PlayEvent & { mode?: string; loading?: boolean };
@@ -452,13 +469,43 @@ function play(argv: string[]): void {
       return [];
     }
   });
+}
+
+/** Frames per second between two of the client's heartbeats. */
+const fpsBetween = (a: PlayEvent, b: PlayEvent) => ((b.frames - a.frames) * 1000) / (b.t_ms - a.t_ms);
+
+/** How the player's game runs beside everything else on the PC, every 15 s. Reads Windows' counters and the client's log only. */
+async function load(argv: string[]): Promise<void> {
+  const [pid] = jonPids();
+  if (!pid) throw new Error("the player's ARK is not running");
+  const user32 = dlopen("user32.dll", { GetForegroundWindow: { returns: "ptr" }, GetWindowThreadProcessId: { args: ["ptr", "ptr"], returns: "u32" } }).symbols;
+  const inFront = () => {
+    const id = new Uint32Array(1);
+    user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ptr(id));
+    return id[0] === pid;
+  };
+  // A game behind another window runs slower whatever the PC does, so those rows are marked and not compared.
+  console.log("time      fps   game ms  draw ms  card ms  PC threads busy  ARK in front");
+  for (let i = 0; i < Number(argv[0] ?? 5) * 4; i++) {
+    const front = inFront(), { card, busy } = await counters(pid, 13), still = inFront();
+    const beats = playEvents().filter((e) => e.kind === "heartbeat").slice(-3), [a, b] = [beats[0], beats.at(-1)];
+    if (!a || !b || b.frames <= a.frames || Date.now() / 1000 - b.ts > 30) { console.log("not in a world"); continue; }
+    const fps = fpsBetween(a, b);
+    console.log(`${new Date().toTimeString().slice(0, 8)} ${fps.toFixed(1).padStart(5)} ${b.gt_ms.toFixed(1).padStart(8)} ${b.rt_ms.toFixed(1).padStart(8)} ${((card * 10) / fps).toFixed(1).padStart(8)} ${`${busy.toFixed(1)} of ${cpus().length}`.padStart(16)}  ${front && still ? "yes" : front || still ? "part" : "no"}`);
+  }
+}
+
+/** How the player's own last minutes ran: FPS and freezes per five minutes. */
+function play(argv: string[]): void {
+  const minutes = Number(argv[0] ?? 60);
+  const all = playEvents();
   const last = all.at(-1)?.ts ?? 0, events = all.filter((e) => e.ts > last - minutes * 60);
   const mid = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1] ?? Number.NaN;
-  console.log("from   fps    game ms  draw ms  gpu ms  freezes over 100 ms (longest)");
+  console.log("from   fps    game ms  draw ms  wait ms  freezes over 100 ms (longest)");
   for (const slot of new Set(events.map((e) => Math.floor(e.ts / 300)))) {
     const here = events.filter((e) => Math.floor(e.ts / 300) === slot);
     const beats = here.filter((e) => e.kind === "heartbeat"), freezes = here.filter((e) => e.kind === "hitch");
-    const fps = beats.slice(1).map((b, i) => ((b.frames - beats[i]!.frames) * 1000) / (b.t_ms - beats[i]!.t_ms)).filter((f) => f > 0);
+    const fps = beats.slice(1).map((b, i) => fpsBetween(beats[i]!, b)).filter((f) => f > 0);
     const ms = (k: "gt_ms" | "rt_ms" | "gpu_ms") => mid(beats.map((b) => b[k])).toFixed(1).padStart(8);
     const beat = freezeBeat(freezes.map((f) => f.frames));
     console.log(`${new Date(slot * 300_000).toTimeString().slice(0, 5)}  ${mid(fps).toFixed(1).padStart(5)} ${ms("gt_ms")} ${ms("rt_ms")} ${ms("gpu_ms")}  ${freezes.length}${freezes.length ? ` (${Math.max(...freezes.map((f) => f.frame_ms))} ms)` : ""}${beat ? `  <- ${Math.round(beat.share * 100)}% are a multiple of ${beat.every} frames apart: some code's own timer` : ""}`);
@@ -586,10 +633,11 @@ if (import.meta.main) {
   else if (verb === "gpu" && rest[0]) gpu(rest);
   else if (verb === "cpu" && rest[0]) cpu(rest);
   else if (verb === "play") play(rest);
+  else if (verb === "load") await load(rest);
   else if (verb === "switches" && rest[0]) switches(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock] [--scenes a,b] [--into <name>] | gpu <session> [--scenes a,b] [--try <changes>]... [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | shader-names | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock] [--scenes a,b] [--into <name>] | gpu <session> [--scenes a,b] [--try <changes>]... [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | shader-names | scenes");
     process.exit(2);
   }
 }
