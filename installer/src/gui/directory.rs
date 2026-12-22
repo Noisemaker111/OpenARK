@@ -50,7 +50,7 @@ struct Saved {
     played: BTreeMap<String, u64>,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Default)]
 struct CachedMod {
     name: String,
     bytes: u64,
@@ -331,6 +331,7 @@ impl Directory {
         }
         self.refreshing = true;
         self.silent.clear();
+        self.ask_again();
         let servers = self.servers.clone();
         let (tx, waker) = (self.tx.clone(), self.waker.clone());
         std::thread::spawn(move || {
@@ -386,6 +387,16 @@ impl Directory {
             installed: local.is_some(),
             needs_update: local.is_some_and(|l| l.2),
         })
+    }
+
+    /// Forget what was asked for and never arrived (offline, a slow connection,
+    /// Steam being down), so a refresh tries it again.
+    fn ask_again(&mut self) {
+        self.mods_asked.retain(|id| self.mods.contains_key(id));
+        self.pictures_asked.clear();
+        if self.popular.is_empty() {
+            self.popular_query = None;
+        }
     }
 
     /// Fetch names, sizes and pictures for mods not looked up yet.
@@ -622,6 +633,17 @@ fn parse_details(body: &[u8]) -> Vec<(u64, CachedMod)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refresh_asks_again_for_what_never_arrived() {
+        let mut dir = Directory::new(false, None);
+        dir.mods_asked.extend([1, 2]);
+        dir.mods.insert(1, CachedMod::default());
+        dir.popular_query = Some(String::new());
+        dir.ask_again();
+        assert_eq!(dir.mods_asked.iter().copied().collect::<Vec<_>>(), [1]);
+        assert!(dir.popular_query.is_none());
+    }
 
 
     #[test]

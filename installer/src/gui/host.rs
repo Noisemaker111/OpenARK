@@ -693,6 +693,7 @@ fn dispatch(ui: &mut UiModel, host: &mut Host, action: Action, t: f64, tx: &mut 
             host.app.refresh_status_job();
             host.app.check_updates(false);
             host.dir.refresh();
+            host.dir.want_popular(ui.mod_search.text.trim());
         }
         Action::SubmitPassword => {
             host.app.password.clone_from(&ui.password.edit.text);

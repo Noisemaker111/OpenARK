@@ -485,7 +485,12 @@ fn server_detail(s: &UiModel, server: &Server) -> El {
     if let Some(note) = join_note(server) {
         info = info.child(para(note, 12.5, warn()));
     } else if server.password == Some(true) {
-        info = info.child(para("Needs a password from the owner.", 12.5, ink3()));
+        let note = if server.featured {
+            "The password is asked once. After that you just press Join."
+        } else {
+            "Needs a password from the owner."
+        };
+        info = info.child(para(note, 12.5, ink3()));
     }
     if !server.mods.is_empty() {
         let (words, color) = mods_words(s, server);
@@ -678,6 +683,9 @@ pub(crate) fn mods_summary(s: &UiModel, rows: &[&ModItem]) -> String {
 pub(crate) fn mods_empty(s: &UiModel) -> &'static str {
     match s.mod_list {
         _ if !s.mod_search.text.trim().is_empty() => "No mod matches your search.",
+        ModList::Ours if s.servers.iter().any(|x| x.featured && !x.mods.is_empty()) => {
+            "Steam hasn't answered about these mods yet. Refresh on the Servers page tries again."
+        }
         ModList::Ours => "Couldn't reach the servers to read their mods. Check your connection.",
         ModList::Server => "This server runs stock ARK. No mods needed.",
         ModList::Popular => "Couldn't load Steam Workshop. Check your connection.",
