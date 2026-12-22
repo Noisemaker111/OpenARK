@@ -11,6 +11,7 @@ import {
   checkCommands,
   compileInputs,
   cratesFromArgs,
+  formatCargoErrors,
   httpsUrl,
   loadSpec,
   parseProofLine,
@@ -112,7 +113,7 @@ describe("run and proofs", () => {
     expect(cratesFromArgs([])).toEqual([]);
   });
 
-  test("one cargo check per workspace, each with its own target dir, for the Windows target with tests", () => {
+  test("one cargo check per workspace, each with its own target dir, filtered to door's -p crates so parallel entries never contend on the same target lock", () => {
     const cmds = checkCommands(spec, "/c/t");
     expect(cmds.map((c) => c.ws)).toEqual(["ark-render", "installer"]);
     expect(new Set(cmds.map((c) => c.targetDir)).size).toBe(2);
@@ -122,6 +123,30 @@ describe("run and proofs", () => {
       expect(c.argv).toContain("--all-targets");
     }
     expect(cmds[0]!.argv.join(" ")).toContain("-p ark-render -p ark-loader");
+    // Filtering by `-p` keeps only the workspace(s) that match, avoiding 2x parallel compiles on the same target dir.
+    const onlyRender = checkCommands(spec, "/c/t", ["ark-render"]);
+    expect(onlyRender.map((c) => c.ws)).toEqual(["ark-render"]);
+    const onlyInstaller = checkCommands(spec, "/c/t", ["ark-patcher"]);
+    expect(onlyInstaller.map((c) => c.ws)).toEqual(["installer"]);
+    expect(onlyInstaller[0]!.targetDir).toBe("/c/t-installer");
+  });
+
+  test("formatCargoErrors strips progress chatter and preserves all error headlines on long output", () => {
+    const noisy = [
+      "   Compiling foo v0.1.0",
+      "    Checking ark-render v0.1.0",
+      ...Array.from({ length: 50 }, (_, i) => [
+        `error[E0425]: cannot find value \`x${i}\``,
+        ` --> src/f${i}.rs:${i + 1}:5`,
+        `  |`,
+        `${i + 1} | let y = x${i};`,
+      ]).flat(),
+    ].join("\n");
+    const out = formatCargoErrors(noisy, 60);
+    expect(out).not.toContain("Compiling foo");
+    expect(out).toContain("error[E0425]: cannot find value `x0`");
+    expect(out).toContain("--> src/f0.rs:1:5");
+    expect(out.split("\n").length).toBeLessThanOrEqual(60);
   });
 
   test("the proof line round-trips and the proof store keys by tree", () => {

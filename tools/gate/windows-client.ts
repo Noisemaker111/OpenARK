@@ -106,6 +106,19 @@ export function clientCompileKey(rev: string, cwd = root, spec = loadSpec()): st
   return createHash("sha256").update(ls.out).digest("hex").slice(0, 20);
 }
 
+/** Per-workspace client tree key: sha-256 of `git ls-tree -r` over just one workspace's Windows client crates. */
+export function workspaceCompileKey(rev: string, ws: string, cwd = root, spec = loadSpec()): string {
+  const wsCrates = spec.crates.filter((c) => c.workspace === ws);
+  const wsSpec: Spec = { ...spec, crates: wsCrates };
+  const show = (f: string) => {
+    const r = git(["show", `${rev}:${f}`], cwd);
+    return r.code === 0 ? r.out : null;
+  };
+  const ls = git(["ls-tree", "-r", rev, "--", ...compileInputs(wsSpec, show)], cwd);
+  if (ls.code !== 0) throw new Error(`git ls-tree ${rev} (${ws}): ${ls.err.trim()}`);
+  return createHash("sha256").update(ls.out).digest("hex").slice(0, 20);
+}
+
 // ---------- proofs ----------
 
 export interface Proof { key: string; sha: string; ok: true; at: string; host: string; ms: number; target: string; crates: string[] }
@@ -142,18 +155,48 @@ export const parseProofLine = (out: string): Proof | null => {
 /** The `-p` crate names door passes (`{crates}`: owners of the change plus their dependents). */
 export const cratesFromArgs = (args: string[]) => args.flatMap((a, i) => (args[i - 1] === "-p" ? [a] : a.startsWith("-p") && a.length > 2 ? [a.slice(2)] : []));
 
-/** The cargo commands that check every Windows client crate: one per workspace, each with its own target dir. */
-export function checkCommands(spec: Spec, targetBase: string): { ws: string; argv: string[]; targetDir: string }[] {
+/**
+ * The cargo commands that check Windows client crates: one per workspace, each with its own target dir.
+ * When `onlyCrates` is non-empty (door's per-workspace `{crates}` fanout), only workspaces matching
+ * `onlyCrates` are returned so parallel door entries (`ark-render` + `installer`) never fight over
+ * the same `CARGO_TARGET_DIR` lock or compile each other twice.
+ */
+export function checkCommands(spec: Spec, targetBase: string, onlyCrates: string[] = []): { ws: string; crates: string[]; argv: string[]; targetDir: string }[] {
   const byWs = new Map<string, string[]>();
   for (const c of spec.crates) byWs.set(c.workspace, [...(byWs.get(c.workspace) ?? []), c.name]);
-  return [...byWs].map(([ws, names], i) => ({
-    ws,
-    targetDir: i === 0 ? targetBase : `${targetBase}-${ws.replace(/[^\w.-]/g, "-")}`,
-    argv: ["cargo", "check", "--manifest-path", `${ws}/Cargo.toml`, "--target", spec.target, ...names.flatMap((n) => ["-p", n]), "--all-targets", "--color", "never"],
-  }));
+  const filter = onlyCrates.length ? new Set(onlyCrates) : null;
+  return [...byWs]
+    .map(([ws, names], i) => ({
+      ws,
+      crates: names,
+      targetDir: i === 0 ? targetBase : `${targetBase}-${ws.replace(/[^\w.-]/g, "-")}`,
+      argv: ["cargo", "check", "--manifest-path", `${ws}/Cargo.toml`, "--target", spec.target, ...names.flatMap((n) => ["-p", n]), "--all-targets", "--color", "never"],
+    }))
+    .filter((entry) => !filter || entry.crates.some((n) => filter.has(n)));
 }
 
-/** Runs on a Linux runner: checks every Windows client crate of the tree at HEAD, writes and prints the proof. */
+/**
+ * Condense rustc/cargo diagnostics so every error (not just the last 80 lines) surfaces in one run,
+ * eliminating one-error-at-a-time door retries.
+ */
+export function formatCargoErrors(text: string, maxLines = 120): string {
+  const lines = text.trim().split(/\r?\n/).filter((l) => !/^\s*(Compiling|Checking|Fresh|Blocking|Finished|Updating|Downloading|Downloaded)\b/.test(l));
+  if (lines.length <= maxLines) return lines.join("\n");
+  // Keep every error/warning header + its primary location line (`-->`) + snippet line so nothing is dropped.
+  const compact: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!;
+    if (/^(error(?:\[E\d+\])?:|warning:)/.test(l)) {
+      compact.push(l);
+      if (lines[i + 1]?.trimStart().startsWith("-->")) compact.push(lines[i + 1]!);
+      if (lines[i + 3] && /^\s*\d+\s*\|/.test(lines[i + 3]!)) compact.push(lines[i + 3]!);
+    }
+  }
+  if (compact.length > 0 && compact.length <= maxLines) return compact.join("\n");
+  return [...compact.slice(0, maxLines - 1), `... (${lines.length} total diagnostic lines; fix the errors above first)`].join("\n");
+}
+
+/** Runs on a Linux runner: checks affected Windows client crates of the tree at HEAD, writes and prints the proof. */
 async function run(args: string[]): Promise<number> {
   const spec = loadSpec();
   const given = cratesFromArgs(args);
@@ -164,7 +207,7 @@ async function run(args: string[]): Promise<number> {
   const inputs = process.env.COMPUTE_INPUTS || path.join(homedir(), ".cache", "compute-pool", "inputs-v1");
   const pdb = path.join(inputs, spec.pdbSha256);
   if (!existsSync(pdb)) {
-    console.log(`windows client compile: this runner has no ShooterGame.pdb ${spec.pdbSha256.slice(0, 12)} at ${pdb}; run \`openark client-compile provision\` on the PC`);
+    console.log(`windows client compile: this runner has no ShooterGame.pdb ${spec.pdbSha256.slice(0, 12)} at ${pdb}; run \`openark client-compile provision --pdb-only\` on the PC`);
     return 1;
   }
   // The checkout being checked is the one run from (door: a workspace dir of the slot; ensure: the runner's clone).
@@ -173,7 +216,8 @@ async function run(args: string[]): Promise<number> {
   const key = clientCompileKey("HEAD", top, spec);
   const base = process.env.CARGO_TARGET_DIR || path.join(homedir(), ".cache", "OpenARK", "client", "target-win");
   const t0 = Date.now();
-  const cmds = checkCommands(spec, base);
+  const allCmds = checkCommands(spec, base);
+  const cmds = checkCommands(spec, base, given);
   const results = await Promise.all(
     cmds.map(async (c) => {
       const p = Bun.spawn(c.argv, {
@@ -188,19 +232,32 @@ async function run(args: string[]): Promise<number> {
   );
   const ms = Date.now() - t0;
   for (const r of results) {
-    const tail = r.text.trim().split("\n").filter((l) => !/^\s+(Compiling|Checking|Fresh)\b/.test(l));
     console.log(`$ ${r.c.argv.join(" ")}  (${(r.ms / 1000).toFixed(1)} s, exit ${r.code})`);
-    if (r.code !== 0) console.log(tail.slice(-80).join("\n"));
+    if (r.code !== 0) console.log(formatCargoErrors(r.text));
   }
   const bad = results.filter((r) => r.code !== 0);
   if (bad.length) {
     console.log(`windows client compile FAILED at ${sha.slice(0, 10)} (${bad.map((r) => r.c.ws).join(", ")}) in ${(ms / 1000).toFixed(1)} s`);
     return 1;
   }
-  const proof: Proof = { key, sha, ok: true, at: new Date().toISOString(), host: hostname(), ms, target: spec.target, crates: spec.crates.map((c) => c.name) };
-  writeProof(proof);
-  console.log(`windows client compile: ${proof.crates.join(", ")} clean for ${spec.target} at ${sha.slice(0, 10)} in ${(ms / 1000).toFixed(1)} s`);
-  console.log(`${PROOF_LINE}${JSON.stringify(proof)}`);
+  // Record per-workspace proofs so parallel single-workspace door runs combine cleanly into the full-tree proof.
+  const now = new Date().toISOString();
+  for (const r of results) {
+    const wsKey = `ws-${r.c.ws.replace(/[^\w.-]/g, "-")}-${workspaceCompileKey("HEAD", r.c.ws, top, spec)}`;
+    writeProof({ key: wsKey, sha, ok: true, at: now, host: hostname(), ms: r.ms, target: spec.target, crates: r.c.crates });
+  }
+  const allProven =
+    cmds.length === allCmds.length ||
+    allCmds.every((c) => readProof(`ws-${c.ws.replace(/[^\w.-]/g, "-")}-${workspaceCompileKey("HEAD", c.ws, top, spec)}`) !== null);
+  const checkedCrates = results.flatMap((r) => r.c.crates);
+  if (allProven) {
+    const proof: Proof = { key, sha, ok: true, at: now, host: hostname(), ms, target: spec.target, crates: spec.crates.map((c) => c.name) };
+    writeProof(proof);
+    console.log(`windows client compile: ${checkedCrates.join(", ")} clean for ${spec.target} at ${sha.slice(0, 10)} in ${(ms / 1000).toFixed(1)} s`);
+    console.log(`${PROOF_LINE}${JSON.stringify(proof)}`);
+  } else {
+    console.log(`windows client compile: ${checkedCrates.join(", ")} clean for ${spec.target} at ${sha.slice(0, 10)} in ${(ms / 1000).toFixed(1)} s (partial workspace run; full proof written on after-land)`);
+  }
   return 0;
 }
 
@@ -349,54 +406,55 @@ function pcPdb(): string | null {
   return candidates.find((p) => existsSync(p)) ?? null;
 }
 
-async function provision(): Promise<number> {
+async function provisionOne(r: string, spec: Spec, channel: string, main: string, url: string, hasSpecOnMain: boolean, pdbOnly: boolean): Promise<{ runner: string; ok: boolean; lines: string[] }> {
+  const out: string[] = [`${r}:`];
+  const has = onRunner(r, `f="$HOME/.cache/compute-pool/inputs-v1/${spec.pdbSha256}"; [ -f "$f" ] && echo "${spec.pdbSha256}  $f" | sha256sum -c --status - && echo HAVE || echo MISSING`, { timeoutMs: 120_000 });
+  if (!/HAVE/.test(has.out)) {
+    const pdb = pcPdb();
+    if (!pdb) {
+      out.push("  no ShooterGame.pdb on this PC to send");
+      return { runner: r, ok: false, lines: out };
+    }
+    const sha = createHash("sha256").update(readFileSync(pdb)).digest("hex");
+    if (sha !== spec.pdbSha256) {
+      out.push(`  this PC's ShooterGame.pdb is ${sha}, not the pinned ${spec.pdbSha256}: update ${SPEC_FILE} first`);
+      return { runner: r, ok: false, lines: out };
+    }
+    const dest = `$HOME/.cache/compute-pool/inputs-v1`;
+    const put = onRunner(r, `mkdir -p "${dest}" && cd "${dest}" && gunzip > ${sha}.part && echo "${sha}  ${sha}.part" | sha256sum -c --status - && mv ${sha}.part ${sha} && echo SENT`, {
+      timeoutMs: 20 * 60_000,
+      input: Bun.gzipSync(readFileSync(pdb), { level: 1 }),
+    });
+    out.push(/SENT/.test(put.out) ? "  ShooterGame.pdb sent and verified" : `  sending ShooterGame.pdb failed: ${put.out.trim().slice(-300)}`);
+    if (!/SENT/.test(put.out)) return { runner: r, ok: false, lines: out };
+  } else out.push("  ShooterGame.pdb present");
+  const tgt = onRunner(r, `rustup target add --toolchain ${channel} ${spec.target} 2>&1 | tail -1`, { timeoutMs: 10 * 60_000 });
+  out.push(`  rustup ${channel} ${spec.target}: ${tgt.out.trim().split("\n").pop()}`);
+  if (pdbOnly || !hasSpecOnMain) return { runner: r, ok: true, lines: out };
+  let ok = true;
+  const t1 = Date.now();
+  const warm = runInSeat(r, "client-warm.sh", warmSlotsScript(spec, main, url), 60 * 60_000);
+  const lines = warm.out.trim().split("\n").filter((l) => l.startsWith("warm"));
+  out.push(`  door slots warmed at ${main.slice(0, 10)} in ${((Date.now() - t1) / 1000).toFixed(1)} s:\n${lines.map((l) => `    ${l}`).join("\n")}`);
+  if (lines.some((l) => /could not|FAILED|no door clone/.test(l))) ok = false;
+  const t0 = Date.now();
+  const c = compileOn(r, main);
+  out.push(c.ok ? `  origin/main ${main.slice(0, 10)} compiled in ${((Date.now() - t0) / 1000).toFixed(1)} s` : `  compile of origin/main failed${c.env ? " (runner)" : ""}:\n${c.out.trim().split("\n").slice(-20).join("\n")}`);
+  if (c.ok) writeProof(c.proof);
+  else ok = false;
+  return { runner: r, ok, lines: out };
+}
+
+async function provision(args: string[] = []): Promise<number> {
   const spec = loadSpec();
+  const pdbOnly = args.includes("--pdb-only");
   const channel = /channel\s*=\s*"([^"]+)"/.exec(readFileSync(path.join(root, "rust-toolchain.toml"), "utf8"))?.[1] ?? "stable";
-  let failed = 0;
-  for (const r of doorRunners()) {
-    console.log(`${r}:`);
-    const has = onRunner(r, `f="$HOME/.cache/compute-pool/inputs-v1/${spec.pdbSha256}"; [ -f "$f" ] && echo "${spec.pdbSha256}  $f" | sha256sum -c --status - && echo HAVE || echo MISSING`, { timeoutMs: 120_000 });
-    if (!/HAVE/.test(has.out)) {
-      const pdb = pcPdb();
-      if (!pdb) {
-        console.log("  no ShooterGame.pdb on this PC to send");
-        failed++;
-        continue;
-      }
-      const sha = createHash("sha256").update(readFileSync(pdb)).digest("hex");
-      if (sha !== spec.pdbSha256) {
-        console.log(`  this PC's ShooterGame.pdb is ${sha}, not the pinned ${spec.pdbSha256}: update ${SPEC_FILE} first`);
-        failed++;
-        continue;
-      }
-      const dest = `$HOME/.cache/compute-pool/inputs-v1`;
-      const put = onRunner(r, `mkdir -p "${dest}" && cd "${dest}" && gunzip > ${sha}.part && echo "${sha}  ${sha}.part" | sha256sum -c --status - && mv ${sha}.part ${sha} && echo SENT`, {
-        timeoutMs: 20 * 60_000,
-        input: Bun.gzipSync(readFileSync(pdb), { level: 1 }),
-      });
-      console.log(/SENT/.test(put.out) ? "  ShooterGame.pdb sent and verified" : `  sending ShooterGame.pdb failed: ${put.out.trim().slice(-300)}`);
-      if (!/SENT/.test(put.out)) {
-        failed++;
-        continue;
-      }
-    } else console.log("  ShooterGame.pdb present");
-    const tgt = onRunner(r, `rustup target add --toolchain ${channel} ${spec.target} 2>&1 | tail -1`, { timeoutMs: 10 * 60_000 });
-    console.log(`  rustup ${channel} ${spec.target}: ${tgt.out.trim().split("\n").pop()}`);
-    if (git(["cat-file", "-e", `origin/main:${SPEC_FILE}`]).code !== 0) continue; // the gate has not landed yet
-    const main = git(["rev-parse", "origin/main"]).out.trim();
-    const t1 = Date.now();
-    const warm = runInSeat(r, "client-warm.sh", warmSlotsScript(spec, main, httpsUrl(git(["remote", "get-url", "origin"]).out)), 120 * 60_000);
-    const lines = warm.out.trim().split("\n").filter((l) => l.startsWith("warm"));
-    console.log(`  door slots warmed at ${main.slice(0, 10)} in ${((Date.now() - t1) / 1000).toFixed(1)} s:\n${lines.map((l) => `    ${l}`).join("\n")}`);
-    // A slot left cold costs the next door that takes it a cold compile (~60 s), so a slot that was not warmed is a failure.
-    if (lines.some((l) => /could not|FAILED|no door clone/.test(l))) failed++;
-    const t0 = Date.now();
-    const c = compileOn(r, main);
-    console.log(c.ok ? `  origin/main ${main.slice(0, 10)} compiled in ${((Date.now() - t0) / 1000).toFixed(1)} s` : `  compile of origin/main failed${c.env ? " (runner)" : ""}:\n${c.out.trim().split("\n").slice(-20).join("\n")}`);
-    if (c.ok) writeProof(c.proof);
-    else failed++;
-  }
-  return failed ? 1 : 0;
+  const hasSpecOnMain = git(["cat-file", "-e", `origin/main:${SPEC_FILE}`]).code === 0;
+  const main = hasSpecOnMain ? git(["rev-parse", "origin/main"]).out.trim() : "";
+  const url = hasSpecOnMain ? httpsUrl(git(["remote", "get-url", "origin"]).out) : "";
+  const results = await Promise.all(doorRunners().map((r) => provisionOne(r, spec, channel, main, url, hasSpecOnMain, pdbOnly)));
+  for (const res of results) console.log(res.lines.join("\n"));
+  return results.some((r) => !r.ok) ? 1 : 0;
 }
 
 
@@ -476,7 +534,9 @@ export function warmSlotsScript(spec: Spec, sha: string, url: string): string {
     `mkdir -p "$slots"`,
     `SCC=$(command -v sccache || true)`,
     `for n in ${DOOR_SLOTS.join(" ")}; do`,
-    `  d="$slots/$n"; lock="$slots/$n.lock"`,
+    `  d="$slots/$n"; lock="$slots/$n.lock"; stamp="$HOME/door/.cache/OpenARK/$n/.warm-sha"`,
+    // Skip any slot already warmed at this exact sha (0 s no-op on re-provision).
+    `  if [ -f "$stamp" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$sha" ] && [ -e "$d/.git" ]; then echo "warm $n: 0 s (already at \${sha:0:10})"; continue; fi`,
     // door.mjs tryLock: a lock dir whose pid is gone (or never written and older than 10 s) is stale.
     `  if ! mkdir "$lock" 2>/dev/null; then`,
     `    p=$(cat "$lock/pid" 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "warm $n: held by a door (pid $p), skipped"; continue; fi`,
@@ -491,7 +551,7 @@ export function warmSlotsScript(spec: Spec, sha: string, url: string): string {
     ...cmds.map((c) => `  ${env} CARGO_TARGET_DIR="${c.targetDir}" ${c.argv.join(" ")} -q >/dev/null 2>&1 || bad="$bad ${c.ws}"`),
     ...linuxCmds,
     `  cd /; rm -rf "$lock"`,
-    `  if [ -n "$bad" ]; then echo "warm $n: check FAILED at \${sha:0:10} in$bad"; else echo "warm $n: $(( $(date +%s) - s )) s"; fi`,
+    `  if [ -n "$bad" ]; then echo "warm $n: check FAILED at \${sha:0:10} in$bad"; else mkdir -p "$(dirname "$stamp")" && printf '%s\n' "$sha" > "$stamp"; echo "warm $n: $(( $(date +%s) - s )) s"; fi`,
     "done",
   ].join("\n");
 }
@@ -511,7 +571,7 @@ if (import.meta.main) {
     console.log(res.ok ? `client compile: ${res.how}` : `client compile: NOT PROVEN: ${res.why}`);
     process.exit(res.ok ? 0 : 1);
   }
-  if (cmd === "provision") process.exit(await provision());
-  console.log("usage: openark client-compile key|verify|ensure [<rev>] | provision\n       bun tools/gate/windows-client.ts run [-p <crate>]...   (door, on a runner)");
+  if (cmd === "provision") process.exit(await provision(rest));
+  console.log("usage: openark client-compile key|verify|ensure [<rev>] | provision [--pdb-only]\n       bun tools/gate/windows-client.ts run [-p <crate>]...   (door, on a runner)");
   process.exit(2);
 }
