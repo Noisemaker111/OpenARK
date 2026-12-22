@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { freezeBeat, freezeCauses, parseFrames, saved, SCENES, SWITCH_SCENES, SWITCHES } from "./perf-loop.ts";
+import { freezeBeat, freezeCauses, missing, parseFrames, saved, SCENES, SWITCH_SCENES, SWITCHES } from "./perf-loop.ts";
 
 const at = (fps: number, gpu: number) => ({ fps, gpu, gt: 5, rt: 5 });
 
@@ -38,4 +38,10 @@ test("adds up what the freezes were spent on, worst first", () => {
     { frame_ms: 300 },
   ]);
   expect(causes).toEqual([{ what: "game: A > B", ms: 400, freezes: 2 }, { what: "draw: W", ms: 180, freezes: 1 }]);
+});
+
+test("a recording carries on with the scenes it has no good row for", () => {
+  const rows = SCENES.slice(0, 3).map((s, i) => JSON.stringify({ kind: "clean", scene: s.name, ...(i === 1 ? { error: "x" } : {}) })).join("\n");
+  expect(missing(rows, "clean", SCENES.slice(0, 4)).map((s) => s.name)).toEqual([SCENES[1]!.name, SCENES[3]!.name]);
+  expect(missing("", "frames", SCENES)).toEqual(SCENES);
 });

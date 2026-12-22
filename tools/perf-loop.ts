@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+// compute: here (it records and samples ARK on this PC; `machineIsFree` stops it the moment Jon needs the PC)
 // `openark perf-loop`: see and test client performance work without launching ARK.
 //
 //   bun tools/perf-loop.ts record [--only clean|frames|stock] [--scenes a,b]   one hidden rig session per kind (see below)
@@ -24,6 +25,7 @@ import { dlopen, ptr } from "bun:ffi";
 import { cpus, homedir } from "node:os";
 import { join } from "node:path";
 import { acquire, down, jonPids, jonTiny, openark, rigLog, root, say, setIni, sh, slotExe, up, type RigLease } from "./accept/rig.ts";
+import { updateReceiptFile } from "./accept/stage.ts";
 import { parseSymLines } from "./load-profile.ts";
 
 export const HOME = join(homedir(), ".openark", "perf-loop");
@@ -219,7 +221,10 @@ async function counters(pid: number, secs: number): Promise<{ card: number; busy
 function stage(lease: RigLease): () => void {
   const from = join(jonTiny(), "ShooterGame", "Binaries", "Win64");
   const to = lease.paths.win64;
-  copyFileSync(join(from, "d3d11.dll"), join(to, "d3d11.dll"));
+  for (const f of ["d3d11.dll", "ark_symbols.bin"]) {
+    copyFileSync(join(from, f), join(to, f));
+    updateReceiptFile(to, f, readFileSync(join(to, f)));
+  }
   const state = JSON.parse(readFileSync(join(from, "ark-payload", "state.json"), "utf8")) as { active_version: number };
   for (const f of readdirSync(join(from, "ark-payload"))) {
     if (f.startsWith(`payload-v${state.active_version}.`) || f.startsWith("ark_symbols-")) copyFileSync(join(from, "ark-payload", f), join(to, "ark-payload", f));
@@ -270,7 +275,13 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
   if (frames) say(tool("recorder", "attach", String(pid), RECORDER, join(out, "frame")));
   const game = (...args: string[]) => openark(["game", ...args, "--pid", String(pid)], [0], undefined, lease);
   const cmd = (line: string) => game("console", line);
-  game("wait", "world", "--timeout", "340");
+  try {
+    game("wait", "world", "--timeout", "340");
+  } catch (e) {
+    await wait(1);
+    const why = await stoodDown();
+    throw why ? new StoodDown(why) : e;
+  }
   game("spawn", "--timeout", "120");
   for (const c of ["cheat God", "cheat InfiniteStats", "cheat gcm", "t.MaxFPS 0"]) cmd(c);
   writeFileSync(join(out, `settings-${kind}.json`), game("settings", "--json"));
@@ -376,37 +387,50 @@ function openarkCmd(lease: RigLease, args: string[]) {
 /** Refuses to start while the player is using the machine for something heavy. */
 function machineIsFree(): void {
   const jon = jonPids();
-  if (jon.length) throw new Error(`the player's own ARK is open (pid ${jon.join(", ")}): not starting a second one`);
+  if (jon.length) throw new StoodDown(`the player's own ARK is open (pid ${jon.join(", ")}): not starting a second one`);
   const busy = Math.min(...Array.from({ length: 5 }, () => (Bun.sleepSync(600), Number(sh(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"])))));
-  if (busy > 35) throw new Error(`something else keeps the graphics card ${busy}% busy (another game?): not starting`);
+  if (busy > 35) throw new StoodDown(`something else keeps the graphics card ${busy}% busy (another game?): not starting`);
 }
 
+/** Scenes of one kind that this session doesn't have yet, from its `scenes.jsonl`. */
+export function missing(rows: string, kind: string, scenes: Scene[]): Scene[] {
+  const have = new Set(rows.split("\n").filter(Boolean).map((l) => JSON.parse(l) as { kind: string; scene: string; error?: string }).filter((r) => r.kind === kind && !r.error).map((r) => r.scene));
+  return scenes.filter((s) => !have.has(s.name));
+}
+
+/** Records what the session is still missing. When the player takes the machine back it waits for them and carries on. */
 async function record(argv: string[]): Promise<void> {
   const opt = (f: string) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
   const only = opt("--only"), names = opt("--scenes")?.split(",");
-  const scenes = SCENES.filter((s) => !names || names.includes(s.name));
-  machineIsFree();
   for (const f of [RECORDER, WORLD, join(BIN, "recorder.exe"), join(BIN, "cpu-record.exe"), join(BIN, "stand-down.exe"), slotExe("rig-1")]) if (!existsSync(f)) throw new Error(`missing ${f}`);
   const out = join(HOME, "sessions", opt("--into") ?? new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
   mkdirSync(out, { recursive: true });
-  const lease = acquire("perf-loop", 7200, { slot: "rig-1", only: true });
-  let restore = () => {};
-  try {
-    down(lease);
-    restore = stage(lease);
-    for (const kind of ["clean", "frames", "stock"] as const) {
-      if (only && only !== kind) continue;
-      machineIsFree();
+  const rows = join(out, "scenes.jsonl");
+  const left = (kind: Kind) => missing(existsSync(rows) ? readFileSync(rows, "utf8") : "", kind, SCENES.filter((s) => (!names || names.includes(s.name)) && (kind !== "stock" || STOCK_SCENES.includes(s.name))));
+  let stops = 0;
+  for (const kind of ["clean", "frames", "stock"] as const) {
+    if (only && only !== kind) continue;
+    for (let fresh = true; left(kind).length && fresh; ) {
+      // Any other ARK, the player's or another agent's, goes first.
+      await Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Wait-Process -Name ShooterGame -ErrorAction SilentlyContinue"], { windowsHide: true, stdout: "ignore", stderr: "ignore" }).exited;
+      const lease = acquire("perf-loop", 7200, { slot: "rig-1", only: true });
+      let restore = () => {};
       try {
-        await session(lease, kind, kind === "stock" ? scenes.filter((s) => STOCK_SCENES.includes(s.name)) : scenes, out);
+        machineIsFree();
+        down(lease);
+        restore = stage(lease);
+        await session(lease, kind, left(kind), out);
+        fresh = false; // a scene that failed in a whole launch is reported, not tried again
+      } catch (e) {
+        if (!(e instanceof StoodDown) || ++stops > 12) throw e;
+        say(`${kind}: ${e.message}; ${left(kind).length} scenes to go when the machine is free again`);
+        await wait(60);
       } finally {
         down(lease);
-        lease.bindPid(process.pid);
+        restore();
+        lease.release();
       }
     }
-  } finally {
-    restore();
-    lease.release();
   }
   say(`done: ${out}`);
 }

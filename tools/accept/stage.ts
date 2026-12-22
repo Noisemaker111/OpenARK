@@ -44,7 +44,8 @@ function writeFileAtomic(dst: string, data: Buffer | string): void {
   renameSync(tmp, dst);
 }
 
-function updateReceiptFile(win64: string, fileName: string, bytes: Buffer): void {
+/** Records a replaced file in the rig's install receipt: the launcher refuses a file that differs from it. */
+export function updateReceiptFile(win64: string, fileName: string, bytes: Buffer): void {
   const dirRoot = resolve(win64, "..", "..", "..");
   const hash = sha256Buf(bytes);
   for (const name of [".ark-patcher-stream.json", ".ark-patcher-state.json"]) {

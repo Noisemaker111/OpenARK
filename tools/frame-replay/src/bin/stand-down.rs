@@ -1,8 +1,8 @@
 //! `stand-down <pid> [heavy-only]`: ends that program (an agent's own copy only) the moment the player wants the
 //! machine. `heavy-only` leaves out the check for another ARK, to try the other check while one runs.
 //!
-//! Checks four times a second for another ARK, and once a second for any other program that keeps the graphics card or
-//! the processor busy. If it can't check any more it ends the program too. Prints why and exits 3 when it ended the program; exits 0 when the program ended by itself.
+//! Checks four times a second for another ARK, and once a second for any other program that keeps the graphics card busy,
+//! or the processor while its window is in front (agents' own builds load the processor all day and are not the player). If it can't check any more it ends the program too. Prints why and exits 3 when it ended the program; exits 0 when the program ended by itself.
 use frame_replay::recording::Error;
 use frame_replay::target::Target;
 use std::collections::HashMap;
@@ -10,6 +10,7 @@ use windows::Win32::Foundation::{CloseHandle, FILETIME, WAIT_OBJECT_0};
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Performance::*;
 use windows::Win32::System::Threading::*;
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::w;
 
 /// Share of the graphics card's 3D engine another program must hold, for `HOLD` checks in a row.
@@ -82,6 +83,13 @@ fn cpu_seconds(pid: u32) -> Option<f64> {
     }
 }
 
+/// The program whose window the player is using.
+fn in_front() -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    pid
+}
+
 fn main() -> Result<(), Error> {
     let mine: u32 = std::env::args().nth(1).ok_or("usage: stand-down <pid>")?.parse()?;
     let target = Target::open(mine)?;
@@ -117,13 +125,13 @@ fn watch(mine: u32, target: &Target, for_ark: bool) -> Result<Option<String>, Er
         if tick % 4 != 0 {
             continue;
         }
-        let on_gpu = gpu.read();
+        let (on_gpu, front) = (gpu.read(), in_front());
         for (pid, name) in programs.iter().filter(|(pid, n)| *pid != mine && *pid != std::process::id() && !quiet(n)) {
             let now = cpu_seconds(*pid).unwrap_or(0.0);
             let cores = cpu.insert(*pid, now).map_or(0.0, |was| now - was);
             let g = on_gpu.get(pid).copied().unwrap_or(0.0);
             let n = held.entry(*pid).or_default();
-            *n = if g > GPU_PCT || cores > CORES { *n + 1 } else { 0 };
+            *n = if g > GPU_PCT || (cores > CORES && *pid == front) { *n + 1 } else { 0 };
             if *n >= HOLD {
                 return Ok(Some(format!("{name} is using {g:.0}% of the graphics card and {cores:.1} cores")));
             }
