@@ -13,6 +13,7 @@ export const PAYLOAD_INPUTS = [
   "ark-render/crates/ark-render",
   "ark-render/crates/ark-loader",
   "ark-render/crates/ark-loader-abi",
+  "ark-render/crates/ark-mesh-preview",
   "ark-render/crates/ark-stream",
   "ark-render/crates/ark-ui",
   "ark-render/crates/arkrcon",
