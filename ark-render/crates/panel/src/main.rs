@@ -209,6 +209,14 @@ async fn main() {
             if google.is_some() {
                 println!("Google Sign-In enabled");
             }
+            let dev_test_user = std::env::var("ARK_DEV_TEST_USER").is_ok_and(|v| v == "1");
+            if dev_test_user {
+                if let Err(reason) = auth::dev_test_user_allowed(&listen, &c.public_host, google.is_some()) {
+                    eprintln!("refusing to start: {reason}");
+                    std::process::exit(2);
+                }
+                println!("DEV TEST USER enabled (loopback only, non-owner test session)");
+            }
             let pelican = pelican::PelicanConfig::load(&c.ark_dir);
             if pelican.is_some() {
                 println!("Pelican + Wings multi-game engine enabled");
@@ -221,6 +229,7 @@ async fn main() {
                 path,
                 token,
                 google,
+                dev_test_user,
                 pelican,
                 cfg: RwLock::new(c),
                 sessions: Mutex::new(sessions),

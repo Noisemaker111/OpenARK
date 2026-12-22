@@ -106,9 +106,38 @@ pub async fn auth_info(State(app): State<Shared>) -> Response {
     Json(json!({
         "google": app.google.is_some(),
         "password": password_login_allowed(&app, &c),
+        "dev_test_user": app.dev_test_user,
         "cluster": c.game.session_name,
     }))
     .into_response()
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    let h = host.trim().trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    h == "localhost" || h == "127.0.0.1" || h == "::1"
+}
+
+/// Dev-only test-user mode is strictly forbidden whenever Google OAuth is configured,
+/// the listener is non-loopback, or `public_host` is not a local/test host.
+pub fn dev_test_user_allowed(listen: &str, public_host: &str, has_google_oauth: bool) -> Result<(), &'static str> {
+    if has_google_oauth {
+        return Err("ARK_DEV_TEST_USER cannot be enabled when google-oauth.json is present");
+    }
+    let listen_host = if let Some(rest) = listen.trim().strip_prefix('[') {
+        rest.split_once(']').map(|(h, _)| h).unwrap_or("")
+    } else {
+        listen.trim().rsplit_once(':').map(|(h, _)| h).unwrap_or(listen.trim())
+    };
+    if !is_loopback_host(listen_host) {
+        return Err("ARK_DEV_TEST_USER requires a loopback listen address (127.0.0.1, localhost, or [::1])");
+    }
+    let pub_host = public_host.trim().to_ascii_lowercase();
+    if pub_host.contains("noisemakerjon.com")
+        || !(is_loopback_host(&pub_host) || pub_host.ends_with(".local") || pub_host.ends_with(".test"))
+    {
+        return Err("ARK_DEV_TEST_USER requires a loopback or .local/.test public_host (never a live site)");
+    }
+    Ok(())
 }
 
 pub async fn google_start(State(app): State<Shared>) -> Response {
@@ -370,5 +399,16 @@ mod tests {
         assert_eq!(role_for_email(&cfg, "owner@example.com"), Some(Role::Friend));
         cfg.friend_emails.retain(|e| e != "friend@example.com");
         assert_eq!(role_for_email(&cfg, "friend@example.com"), None);
+    }
+
+    #[test]
+    fn dev_test_user_refuses_live_or_oauth_configs() {
+        assert!(dev_test_user_allowed("127.0.0.1:8080", "127.0.0.1", false).is_ok());
+        assert!(dev_test_user_allowed("localhost:8080", "panel.local", false).is_ok());
+        assert!(dev_test_user_allowed("[::1]:8080", "dev.test", false).is_ok());
+        assert!(dev_test_user_allowed("127.0.0.1:8080", "127.0.0.1", true).is_err());
+        assert!(dev_test_user_allowed("0.0.0.0:8080", "127.0.0.1", false).is_err());
+        assert!(dev_test_user_allowed("127.0.0.1:8080", "gameservers.noisemakerjon.com", false).is_err());
+        assert!(dev_test_user_allowed("127.0.0.1:8080", "example.com", false).is_err());
     }
 }

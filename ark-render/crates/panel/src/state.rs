@@ -22,6 +22,7 @@ pub struct App {
     /// Lets the `ark` command on the box act as the owner (`/srv/ark/.token`, mode 0600).
     pub token: String,
     pub google: Option<GoogleOAuth>,
+    pub dev_test_user: bool,
     pub pelican: Option<pelican::PelicanConfig>,
     pub cfg: RwLock<Config>,
     pub sessions: Mutex<HashMap<String, Session>>,
@@ -82,9 +83,19 @@ impl App {
         let token = session_token(h);
         let mut s = match self.sessions.lock().unwrap().get(&token) {
             Some(s) if util::now_unix() < s.since + SESSION_SECS => s.clone(),
+            _ if self.dev_test_user => Session {
+                name: "Test Agent".to_string(),
+                email: Some("agent@local.test".to_string()),
+                picture: None,
+                role: Role::Friend,
+                since: util::now_unix(),
+            },
             _ => return Err(err(StatusCode::UNAUTHORIZED, "sign in first")),
         };
         if let Some(ref email) = s.email {
+            if self.dev_test_user && email == "agent@local.test" {
+                return Ok(s);
+            }
             let Some(live_role) = role_for_email(&self.cfg(), email) else {
                 return Err(err(StatusCode::UNAUTHORIZED, "account access has been revoked"));
             };

@@ -848,6 +848,7 @@ mod tests {
             path: dir.join("panel.json"),
             token: "bearer-owner-tok".into(),
             google: None,
+            dev_test_user: false,
             pelican: None,
             cfg: RwLock::new(cfg),
             sessions: Mutex::new(sessions),
