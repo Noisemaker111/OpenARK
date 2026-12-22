@@ -28,6 +28,7 @@ pub mod chunkmerge;
 mod cpufix;
 mod diag;
 mod dino_collision;
+pub mod dino_motion;
 mod focusfix;
 #[allow(dead_code, non_snake_case)]
 mod game {

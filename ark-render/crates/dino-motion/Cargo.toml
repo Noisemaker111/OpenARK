@@ -1,0 +1,23 @@
+[package]
+name = "dino-motion"
+version = "0.1.0"
+edition = "2024"
+
+# Pure Rust procedural hand casting, survivor IK, species-adaptive discover scene director,
+# safe-in-world camera offsets, layered procedural audio synth, and offline proof renderer.
+# Zero unsafe UE4 memory access: compiles and tests identically on Windows and Linux.
+[dependencies]
+ark-contracts = { path = "../../../helpers/ark-contracts" }
+serde_json = { version = "1", optional = true }
+
+[features]
+default = []
+proof = ["dep:serde_json"]
+
+[[bin]]
+name = "render_proof"
+path = "src/bin/render_proof.rs"
+required-features = ["proof"]
+
+[lints]
+workspace = true

@@ -17,6 +17,7 @@ export const PAYLOAD_INPUTS = [
   "ark-render/crates/ark-stream",
   "ark-render/crates/ark-ui",
   "ark-render/crates/arkrcon",
+  "ark-render/crates/dino-motion",
   "ark-render/crates/dxbc",
   "ark-render/crates/ui-raster",
   "helpers",
