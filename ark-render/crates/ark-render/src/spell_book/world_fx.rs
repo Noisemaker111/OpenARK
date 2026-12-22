@@ -1,5 +1,4 @@
-//! 3D world-space rising Spell Book glyphs, terrain slope tangent projection, dynamic point
-//! light envelope, and spatial 3D audio playback on the client (`ark-render`).
+//! 3D world-space rising Spell Book glyphs, terrain slope tangent projection, and spatial 3D audio playback on the client (`ark-render`).
 //!
 //! Uses the exact same `ark_ui::spell_book::glyph_draw::draw_glyph_projected` geometry that renders
 //! offline previews, projected onto real sloped terrain / snow / dark caves / water / air via UE4's
@@ -135,7 +134,6 @@ impl GlyphProjector for WorldGlyphProjector {
 /// One live rising glyph animation in the 3D world.
 #[derive(Clone, Debug)]
 pub struct ActiveCastFx {
-    pub cast_id: u64,
     pub spec: DinoGlyphSpec,
     pub direction: GlyphDirection,
     pub origin: [f32; 3],
@@ -155,7 +153,6 @@ impl ActiveCastFx {
             VisualDirection::PrimalTekRelic => GlyphDirection::PrimalTekRelic,
         };
         Self {
-            cast_id: fx.cast_id,
             spec: glyph_spec_for(&fx.species_class, None),
             direction,
             origin: fx.pos,
@@ -170,20 +167,6 @@ impl ActiveCastFx {
 
     pub fn progress(&self, now_ms: u64) -> f32 {
         now_ms.saturating_sub(self.started_ms) as f32 / self.duration_ms.max(1) as f32
-    }
-
-    /// Computes dynamic `UPointLightComponent` intensity envelope (0..peak) so the glyph lights
-    /// dark caves, snow, water, and nearby players cleanly as it rises and fades.
-    pub fn light_intensity(&self, now_ms: u64, peak: f32) -> f32 {
-        let p = self.progress(now_ms).clamp(0.0, 1.0);
-        let env = if p < 0.25 {
-            p / 0.25
-        } else if p > 0.78 {
-            (1.0 - p) / 0.22
-        } else {
-            1.0
-        };
-        (peak * env.clamp(0.0, 1.0)).max(0.0)
     }
 }
 

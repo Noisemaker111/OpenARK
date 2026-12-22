@@ -5,7 +5,6 @@
 //!   (`world_fx`) on every `AShooterHUD::DrawHUD`.
 //! - Routes `arkmods spellbook <cfg|lreset|ladd|ldel|fx|res>` messages from `livemods`.
 
-pub mod preview_3d;
 pub mod world_fx;
 
 use self::world_fx::{ActiveCastFx, MAX_ACTIVE_CASTS, draw_active_casts, play_spatial_sound};
