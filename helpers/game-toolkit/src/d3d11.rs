@@ -15,7 +15,7 @@ pub enum Swapped {
 }
 
 #[cfg(windows)]
-pub use windows::ComputeSwap;
+pub use windows::{ComputeSwap, com};
 
 #[cfg(windows)]
 mod windows {
@@ -48,7 +48,11 @@ mod windows {
         made: AtomicUsize,
     }
 
-    unsafe fn com<F: Copy>(object: usize, slot: usize) -> Option<F> {
+    /// Method `slot` of a COM object, as the function type `F` (whose first argument is the object).
+    ///
+    /// # Safety
+    /// `object` is a live COM object whose interface has that method with that signature.
+    pub unsafe fn com<F: Copy>(object: usize, slot: usize) -> Option<F> {
         let table = GamePtr::<()>::new(object)?.read_at::<usize>(0)?;
         let f = GamePtr::<()>::new(table)?.read_at::<usize>(slot * size_of::<usize>())?;
         // SAFETY: the caller names the interface's own slot and its signature.

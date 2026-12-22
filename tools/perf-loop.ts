@@ -5,6 +5,8 @@
 //   bun tools/perf-loop.ts record [--only clean|frames|stock] [--scenes a,b]   one hidden rig session per kind (see below)
 //   bun tools/perf-loop.ts record --ab <opt id> [--build] [--scenes a,b]       one of our own changes off and on, over and over, in the same
 //     stopped view: frame times and pictures of both. --build installs this checkout's client in the rig first; --own-client keeps the one there
+//     --crowd N: the game and N busy programs of our own share eight processor threads, the way builds crowd the game. Eight,
+//     because compute holds everything one agent session starts to about eleven: past that the whole game is paused, not crowded
 //   bun tools/perf-loop.ts cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>]
 //                                                                        where every thread's time went, per frame
 //   bun tools/perf-loop.ts gpu <session> [--scenes a,b] [--try <changes>]   recorded frames replayed: cost by pass and
@@ -182,11 +184,13 @@ export interface Timing {
   gt: number;
   rt: number;
   gpu: number;
+  /** The slowest 1% of frames take at least this many ms. */
+  p99: number;
 }
 /** The numbers in one of the client's `LIVE_FRAMES` log lines. */
 export function parseFrames(line: string | null | undefined): Timing | null {
   const n = (k: string) => Number(new RegExp(`\\b${k}=([\\d.]+)`).exec(line ?? "")?.[1] ?? NaN);
-  const t = { fps: n("fps"), gt: n("gt"), rt: n("rt"), gpu: n("gpu") };
+  const t = { fps: n("fps"), gt: n("gt"), rt: n("rt"), gpu: n("gpu"), p99: n("p99") };
   return Object.values(t).every(Number.isFinite) && t.fps > 0 ? t : null;
 }
 
@@ -205,6 +209,14 @@ export function saved(r: SwitchRow): { frame: number; gpu: number; noise: number
 }
 
 const wait = (s: number) => Bun.sleep(s * 1000);
+
+/** Ends a run whose picture isn't the profile's size: with the monitor asleep the game once drew at 1024x768 for hours. */
+export function checkSize(png: Uint8Array): void {
+  const at = (i: number) => new DataView(png.buffer, png.byteOffset).getUint32(i);
+  const got = `${at(16)}x${at(20)}`;
+  const want = `${PROFILE.ResolutionSizeX}x${PROFILE.ResolutionSizeY}`;
+  if (got !== want) throw new Error(`the game draws at ${got}, not the profile's ${want}: these numbers would not count`);
+}
 
 /**
  * Windows' own counters over a few seconds: how busy one program kept the graphics card (percent), and how many processor
@@ -237,6 +249,8 @@ function stagePlayersClient(lease: RigLease): void {
 /** The rig's own settings and world, swapped for the pinned ones; `own` keeps the client build already in the rig instead of the player's. */
 function stage(lease: RigLease, own = false): () => void {
   if (!own) stagePlayersClient(lease);
+  // Left by the last on/off run, and stronger than this run's own switches.
+  rmSync(join(lease.paths.win64, "ark_opt_override.env"), { force: true });
   // The rig's own settings and world are put back afterwards.
   const saved = join(lease.paths.dir, "ShooterGame", "Saved");
   const ini = join(saved, "Config", "WindowsNoEditor", "GameUserSettings.ini");
@@ -270,12 +284,16 @@ const STOCK_SCENES = ["home", "jungle", "creatures", "redwood"];
 /** The machine is the player's again: no retry, no second launch. */
 class StoodDown extends Error {}
 
+/** What a build does to the processor: calculates, walks memory, never waits. Each ends by itself if this script dies. */
+const BUSY = "const end = Date.now() + 900000, m = new Uint32Array(4e6); let i = 1; while (Date.now() < end) for (let n = 0; n < 1e6; n++) { i = (Math.imul(i, 1664525) + 1013904223) >>> 0; m[i % 4e6] += n; }";
+const crowd = (n: number) => Array.from({ length: n }, () => Bun.spawn([process.execPath, "-e", BUSY], { stdout: "ignore", stderr: "ignore", windowsHide: true }));
+
 async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string, env: Record<string, string> = {}, first: string[] = [], launch = ""): Promise<void> {
   const frames = kind === "frames";
   const log = rigLog(lease.slot);
   const started = () => (existsSync(log) ? readFileSync(log, "utf8").split("ark_symbols.bin loaded").length : 0);
   const before = started();
-  const pid = up(lease, 60, ["--map", "TheIsland", ...(launch ? ["--switches", launch] : [])], lease.paths.desktop, false, { env: { ...env, ...(kind === "stock" ? { ARK_ALL_OPTS: "0" } : {}) } });
+  const pid = up(lease, 60, ["--map", "TheIsland", ...(launch ? ["--switches", launch] : [])], lease.paths.desktop, false, { env: { ARK_1080P_SCREEN: "1", ...env, ...(kind === "stock" ? { ARK_ALL_OPTS: "0" } : {}) } });
   lease.bindPid(pid);
   // Ends the rig's ARK within a second of the player opening theirs or anything else heavy, whatever this script is doing.
   const guard = Bun.spawn([join(BIN, "stand-down.exe"), String(pid)], { stdout: "pipe", stderr: "pipe", windowsHide: true });
@@ -296,26 +314,47 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
   game("spawn", "--timeout", "120");
   for (const c of ["cheat God", "cheat InfiniteStats", "cheat gcm", "t.MaxFPS 0", ...first]) cmd(c);
   writeFileSync(join(out, `settings-${kind}.json`), game("settings", "--json"));
+  await wait(3);
+  game("screenshot", join(out, "size.png"));
+  checkSize(readFileSync(join(out, "size.png")));
+  const answers = async () => {
+    for (let i = 0; ; i++)
+      try {
+        return void game("state", "--json");
+      } catch (e) {
+        if (i >= 20) throw e;
+        await wait(1);
+      }
+  };
   const framesLine = (label: string) => readFileSync(log, "utf8").split("\n").findLast((l) => l.includes(`LIVE_FRAMES`) && l.includes(label));
-  const time = async (what: string) => {
+  const time = async (what: string): Promise<Timing> => {
+    // The client records slow stretches by itself for ten seconds, and drops our request meanwhile.
+    for (let tries = 0; tries < 3; tries++) {
+      const got = await timeOnce(what);
+      if (got) return got;
+    }
+    throw new Error(`no frame times for ${what}`);
+  };
+  const timeOnce = async (what: string) => {
     const l = `switch-${what}-${Date.now()}`;
     await wait(1.5);
     cmd(`arkprofile frames ${l} 5`);
     const [{ card }] = await Promise.all([counters(pid, 5), wait(5.6)]);
     // A stall in the game holds its log line back too.
     let got = parseFrames(framesLine(l));
-    for (let i = 0; !got && i < 40; i++) {
+    for (let i = 0; !got && i < 16; i++) {
       await wait(0.5);
       got = parseFrames(framesLine(l));
     }
-    if (!got) throw new Error(`no frame times for ${l}`);
-    return { ...got, gpu: (card * 10) / got.fps };
+    return got && { ...got, gpu: (card * 10) / got.fps };
   };
   // One of our own changes off, on, off, on… in a stopped world: the same view, so the pictures can be compared too.
   const compare = async (scene: string) => {
     const set = (on: boolean) => writeFileSync(join(lease.paths.win64, "ark_opt_override.env"), `${on ? "ARK_OPT_ENABLE" : "ARK_OPT_DISABLE"}=${env.AB}\n`);
     cmd("cheat slomo 0.0001");
     const sides: Record<"off" | "on", Timing[]> = { off: [], on: [] };
+    const others = crowd(Number(env.CROWD ?? 0));
+    if (env.CROWD) sh(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `Get-Process -Id ${[pid, ...others.map((p) => p.pid)].join(",")} | ForEach-Object { $_.ProcessorAffinity = 0xff }`]);
     try {
       for (let i = 0; i < 4; i++)
         for (const side of ["off", "on"] as const) {
@@ -325,6 +364,7 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
           game("screenshot", join(out, `${scene}-${side}-${i}.png`));
         }
     } finally {
+      for (const p of others) p.kill();
       set(false);
       cmd("cheat slomo 1");
     }
@@ -332,7 +372,7 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
       const v = sides[side].map((t) => (k === "ms" ? 1000 / t.fps : t[k])).sort((a, b) => a - b);
       return Number(((v[1]! + v[2]!) / 2).toFixed(2));
     };
-    const table = Object.fromEntries((["off", "on"] as const).map((side) => [side, { ms: mid(side, "ms"), fps: mid(side, "fps"), game: mid(side, "gt"), draw: mid(side, "rt"), card: mid(side, "gpu") }]));
+    const table = Object.fromEntries((["off", "on"] as const).map((side) => [side, { ms: mid(side, "ms"), fps: mid(side, "fps"), game: mid(side, "gt"), draw: mid(side, "rt"), card: mid(side, "gpu"), slowest: mid(side, "p99") }]));
     say(`${env.AB} ${scene}: ${JSON.stringify(table)}`);
     return { ...table, runs: sides };
   };
@@ -364,7 +404,15 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
       game("look", "--yaw", String(s.look[0]), "--pitch", String(s.look[1]));
       await wait(4);
       if (s.land === "fall") cmd("cheat Walk");
-      for (const c of s.setup ?? []) cmd(c);
+      for (const c of s.setup ?? []) {
+        // Thousands of spawned things hold the game longer than one command may take.
+        try {
+          cmd(c);
+        } catch (e) {
+          say(`${s.name}: ${(e as Error).message.split("\n").at(-1)!.slice(0, 90)}; waiting for the game`);
+        }
+        await answers();
+      }
       await wait(s.settle ?? 20);
       cmd(`cheat SetTimeOfDay ${s.hour ?? "12:00"}`);
       game("look", "--yaw", String(s.look[0]), "--pitch", String(s.look[1]));
@@ -417,6 +465,11 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
       // One bad scene must not cost another game launch; a dead game ends the session.
       say(`${kind} ${s.name} FAILED: ${(e as Error).message.split("\n").slice(0, 3).join(" ")}`);
       appendFileSync(join(out, "scenes.jsonl"), `${JSON.stringify({ kind, scene: s.name, error: (e as Error).message.slice(0, 600) })}\n`);
+      // A frozen game: what every thread is stuck in is the only way to learn why, and the next scenes can't run.
+      if ((e as Error).message.includes("waiting for the game thread")) {
+        say(`frozen; stacks: ${tool("cpu-record", "stacks", String(pid), "3", join(out, "frozen.stacks"))}`);
+        break;
+      }
       await wait(0.5);
       const why = await stoodDown();
       if (why) throw new StoodDown(why);
@@ -458,6 +511,8 @@ async function record(argv: string[]): Promise<void> {
   let stops = 0, build = argv.includes("--build");
   const ab = opt("--ab");
   if (ab) env.AB = ab;
+  const others = opt("--crowd");
+  if (others) env.CROWD = others;
   for (const kind of ab ? (["ab"] as const) : (["frames", "clean", "stock"] as const)) {
     if (only && only !== kind) continue;
     for (let fresh = true; left(kind).length && fresh; ) {
@@ -666,7 +721,7 @@ function gpu(argv: string[]): void {
 interface Stack { thread: string; ms: number; frames: string[] }
 
 /** The game function at each `0x` address. */
-function symNames(rvas: string[]): Map<string, string> {
+export function symNames(rvas: string[]): Map<string, string> {
   const names = new Map<string, string>();
   for (let i = 0; i < rvas.length; i += 600)
     for (const [rva, name] of parseSymLines(sh(["bun", "tools/openark.ts", "pdb", "client", "sym", ...rvas.slice(i, i + 600)]))) names.set(rva, name.replace(/\+0x[0-9a-f]+$/, ""));
@@ -735,7 +790,7 @@ if (import.meta.main) {
   else if (verb === "switches" && rest[0]) switches(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id> [--build | --own-client]] [--scenes a,b] [--into <name>] [--env NAME=value,...] [--console '<command>;<command>'] [--launch '<game switches>'] | gpu <session> [--scenes a,b] [--try <changes>]... [--swap <shader hash>=<rewrite.hlsl>]... [--waste] [--drop] [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id> [--build | --own-client]] [--scenes a,b] [--crowd <busy programs>] [--into <name>] [--env NAME=value,...] [--console '<command>;<command>'] [--launch '<game switches>'] | gpu <session> [--scenes a,b] [--try <changes>]... [--swap <shader hash>=<rewrite.hlsl>]... [--waste] [--drop] [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
     process.exit(2);
   }
 }

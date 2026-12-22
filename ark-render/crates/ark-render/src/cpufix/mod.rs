@@ -4,6 +4,8 @@ mod fname;
 mod fog;
 mod gc;
 mod gc_walk;
+pub(crate) mod game_first;
+mod hud_view;
 pub(crate) mod search_lists;
 mod slate_patches;
 mod stream;
@@ -313,6 +315,7 @@ pub fn install() {
     stream::install(&at);
     gc_walk::install(&at);
     search_lists::install(&at);
+    hud_view::install(&at);
 
     if is_gc_incremental_purge_enabled() {
         gc::install(&at);

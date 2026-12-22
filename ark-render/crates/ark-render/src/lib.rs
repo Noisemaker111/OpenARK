@@ -74,6 +74,7 @@ mod tiny_overlay;
 pub(crate) mod ue;
 pub mod vis_oracle;
 mod shaderfix;
+mod cullfix;
 pub mod visfix;
 mod vulkan;
 mod weapons;
@@ -363,6 +364,9 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
                     VULKAN.set(()).ok();
                     vulkan::install();
                 }
+                if in_shootergame() {
+                    quietwindow::install_screen();
+                }
                 if in_shootergame() && quietwindow::requested() {
                     quietwindow::install();
                 }
@@ -394,6 +398,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
                 visfix::install();
             }
             shaderfix::install();
+            cullfix::install();
             if opt_on(ids::VIS_ORACLE) {
                 vis_oracle::install();
             }
