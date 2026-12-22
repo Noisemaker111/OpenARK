@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   LogOut,
   PawPrint,
+  Radar,
   Search,
   Server,
   ShieldCheck,
@@ -37,6 +38,7 @@ import { SystemView } from "./views/SystemView";
 import { GuideView } from "./views/GuideView";
 import { PerformanceView } from "./views/PerformanceView";
 import { AnalyticsView } from "./views/AnalyticsView";
+import { LiveTruthView } from "./views/LiveTruthView";
 import { HubHomeView } from "./views/HubHomeView";
 import { HubAccessView } from "./views/HubAccessView";
 import { GameServerView, type GameServerTab } from "./views/GameServerView";
@@ -60,6 +62,7 @@ export function App() {
   const [ratesScope, setRatesScope] = useState("cluster");
   const [ratesSearch, setRatesSearch] = useState("");
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [liveTruthTick, setLiveTruthTick] = useState(0);
 
   // Legacy password login fallback (hidden when disabled)
   const [loginName, setLoginName] = useState("");
@@ -223,6 +226,10 @@ export function App() {
       es.addEventListener("settings", () => {
         void refreshSettings();
         void refreshStatus();
+        setLiveTruthTick((n) => n + 1);
+      });
+      es.addEventListener("live_truth", () => {
+        setLiveTruthTick((n) => n + 1);
       });
       es.addEventListener("tick", () => {
         if (document.hidden) return;
@@ -452,7 +459,7 @@ export function App() {
               <div className="pb-1 px-2.5 text-[11px] font-medium text-subtle truncate">
                 {status?.join.name || "ARK Cluster"}
               </div>
-              {ARK_TABS.filter((t) => t.id !== "rates" || status?.me.owner).map(({ id, label, Icon }) => {
+              {ARK_TABS.filter((t) => !t.ownerOnly || status?.me.owner).map(({ id, label, Icon }) => {
                 const active = tab === id;
                 const badge =
                   id === "cluster" && runningCount
@@ -552,6 +559,16 @@ export function App() {
           )}
           {scope.kind === "ark" && (
             <>
+              {status?.me.owner && (
+                <button
+                  type="button"
+                  onClick={() => switchArkTab("live")}
+                  className={buttonClass(tab === "live" ? "secondary" : "ghost", "sm")}
+                >
+                  <Radar className="w-3.5 h-3.5" />
+                  Live
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => switchArkTab("analytics")}
@@ -635,6 +652,14 @@ export function App() {
                   switchArkTab("rates");
                 }}
               />
+            ) : tab === "live" ? (
+              !status.me.owner ? (
+                <div className="rounded-lg border border-line bg-surface p-6 text-sm text-muted">
+                  Only people allowed to run the servers can view live server truth.
+                </div>
+              ) : (
+                <LiveTruthView refreshTick={liveTruthTick} />
+              )
             ) : tab === "analytics" ? (
               <AnalyticsView />
             ) : tab === "dinos" ? (
@@ -687,7 +712,7 @@ export function App() {
       {/* Mobile bottom tab bar */}
       {scope.kind === "ark" && (
         <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line flex pb-[env(safe-area-inset-bottom)]">
-          {ARK_TABS.filter((t) => t.mobile && (t.id !== "rates" || status?.me.owner)).map(({ id, short, Icon }) => {
+          {ARK_TABS.filter((t) => t.mobile && (!t.ownerOnly || status?.me.owner)).map(({ id, short, Icon }) => {
             const active = tab === id;
             return (
               <button

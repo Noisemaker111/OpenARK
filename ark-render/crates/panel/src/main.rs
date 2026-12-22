@@ -17,6 +17,7 @@ mod env;
 mod gate;
 mod handover;
 mod http;
+mod live_truth;
 mod modinstall;
 mod mods;
 mod pack;
@@ -242,6 +243,7 @@ async fn main() {
             client_feed::spawn(app.cfg());
             spawn_status_poller(app.clone());
             spawn_bob_chat_watcher(app.clone());
+            live_truth::spawn_drift_watcher(app.clone());
             handover::boot_mods::spawn_watcher(app.clone());
             let shutdown_tx = app.shutdown.clone();
             let app_router = routes::router(app);

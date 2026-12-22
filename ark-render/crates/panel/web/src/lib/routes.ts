@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Gauge,
   PawPrint,
+  Radar,
   Server,
   Settings,
   ShieldCheck,
@@ -15,16 +16,17 @@ import {
 } from "lucide-react";
 import type { GameServerTab } from "../views/GameServerView";
 
-export type ArkTabId = "cluster" | "analytics" | "dinos" | "guide" | "performance" | "rates" | "mods" | "players" | "system";
+export type ArkTabId = "cluster" | "live" | "analytics" | "dinos" | "guide" | "performance" | "rates" | "mods" | "players" | "system";
 export type Scope = { kind: "hub" } | { kind: "access" } | { kind: "ark" } | { kind: "server"; id: string };
 
-export const ARK_TABS: Array<{ id: ArkTabId; label: string; short: string; Icon: typeof Server; mobile?: boolean }> = [
+export const ARK_TABS: Array<{ id: ArkTabId; label: string; short: string; Icon: typeof Server; mobile?: boolean; ownerOnly?: boolean }> = [
   { id: "cluster", label: "Cluster", short: "Maps", Icon: Server, mobile: true },
+  { id: "live", label: "Live Truth", short: "Live", Icon: Radar, mobile: false, ownerOnly: true },
   { id: "analytics", label: "Analytics", short: "Stats", Icon: Activity, mobile: false },
   { id: "dinos", label: "Wild Dinos", short: "Dinos", Icon: PawPrint, mobile: false },
   { id: "guide", label: "How to join", short: "Join", Icon: BookOpen, mobile: false },
   { id: "performance", label: "Performance", short: "Speed", Icon: Gauge, mobile: false },
-  { id: "rates", label: "Rates & Rules", short: "Rates", Icon: SlidersHorizontal, mobile: true },
+  { id: "rates", label: "Rates & Rules", short: "Rates", Icon: SlidersHorizontal, mobile: true, ownerOnly: true },
   { id: "mods", label: "Mods", short: "Mods", Icon: Boxes, mobile: true },
   { id: "players", label: "Players & Backups", short: "Players", Icon: Users, mobile: true },
   { id: "system", label: "Access & System", short: "System", Icon: Settings, mobile: true },
@@ -45,6 +47,8 @@ const ARK_HASH_ALIASES = new Map<string, ArkTabId>([
   ["backups", "players"],
   ["activity", "system"],
   ["census", "dinos"],
+  ["truth", "live"],
+  ["drift", "live"],
 ]);
 
 export function parseLocation(

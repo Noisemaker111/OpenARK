@@ -41,9 +41,9 @@ const PANEL_RESTART = `restart_panel() {
 }`;
 
 /** The host-side install: backup, atomic swap, restart, health wait (new MainPID runs the new binary), rollback on failure. */
-export function panelInstallScript(ark: string, swarm: string, dryRun: boolean): string {
+export function panelInstallScript(ark: string, swarm: string, dryRun: boolean, gitSha = ""): string {
   return `set -uo pipefail
-A=/srv/ark; new=${shQuote(ark)}; sw=${shQuote(swarm)}
+A=/srv/ark; new=${shQuote(ark)}; sw=${shQuote(swarm)}; git_sha=${shQuote(gitSha)}
 [ -x "$new" ] && [ -x "$sw" ] || { echo "built panel missing: $new $sw"; exit 1; }
 newh=$(sha256sum "$new" | cut -c1-64)
 oldh=$( [ -f "$A/bin/ark" ] && sha256sum "$A/bin/ark" | cut -c1-64 || echo -)
@@ -58,6 +58,7 @@ ${PANEL_RESTART}
 t0=$(date +%s%3N)
 if restart_panel && watch-run wait --http http://127.0.0.1:8080/api/auth/info --stall 15 --quiet && systemctl is-active --quiet ark-panel \\
   && [ "$(sha256sum /proc/$(systemctl show -p MainPID --value ark-panel)/exe 2>/dev/null | cut -c1-64)" = "$newh" ]; then
+  printf '{"sha":"%s","sha256":"%s","installed_at":"%s","source":"vps-panel"}\\n' "\${git_sha:-unknown}" "$newh" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$A/releases/current.json.tmp" && mv "$A/releases/current.json.tmp" "$A/releases/current.json"
   echo "PANEL_OK $oldh $newh $(( $(date +%s%3N) - t0 ))"; exit 0
 fi
 journalctl -u ark-panel -n 20 --no-pager 2>&1 || true
@@ -114,7 +115,8 @@ export async function cmdPanel(args: string[]) {
       b = await buildGateTools();
       say(`panel build: ${b.compiled}; ${b.ark}`);
     }
-    const r = await sshRun(`bash -c ${shQuote(panelInstallScript(b.ark, b.swarm, dryRun))} 2>&1`, { capture: true });
+    const headSha = Bun.spawnSync(["git", "rev-parse", "--short=12", "HEAD"]).stdout.toString().trim();
+    const r = await sshRun(`bash -c ${shQuote(panelInstallScript(b.ark, b.swarm, dryRun, headSha))} 2>&1`, { capture: true });
     const res = parsePanelInstall(String(r.stdout));
     const short = (h: string) => h.slice(0, 12);
     if (res.state === "installed") say(`panel installed: ark ${short(res.oldHash)} -> ${short(res.newHash)}, ark-panel healthy ${res.restartMs} ms after restart (previous kept as /srv/ark/releases/ark.prev)`);
