@@ -1,16 +1,18 @@
 //! Spell Book server logic: pure capture/release authorization rules, lossless snapshot
 //! round-trip checker, live-reloading `spell-book.json` configuration, and anti-loss/anti-dupe
-//! vault orchestration. Game-thread calls stay in `live.rs` (Linux only).
+//! the stored-dino files (`vault.rs`). Game-thread calls stay in `live.rs` (Linux only).
 
 #[cfg(target_os = "linux")]
 mod live;
 #[cfg(target_os = "linux")]
 pub use live::{client_command, is_spellbook_command, sync_player, tick};
+#[cfg(any(target_os = "linux", test))]
+mod vault;
 #[cfg(test)]
 mod sim;
 
 use ark_contracts::spell_book::{
-    DinoSnapshot, RulesSettings, SpellBookSettings, SpellVault, StoredItem, StoredSpell, WireSpellSummary,
+    DinoSnapshot, RulesSettings, SpellBookSettings, StoredItem, StoredSpell, WireSpellSummary, WireStats,
 };
 
 /// Context read off a candidate dino before capturing it into a Spell Book.
@@ -133,7 +135,8 @@ pub fn authorize_capture(
     if cand.cryo_sick {
         return Err(RuleError::CryoSick);
     }
-    if cand.has_platform_structures && !cfg.rules.allow_capture_platform_structures {
+    // Buildings on the saddle are their own actors: storing the dino would destroy them.
+    if cand.has_platform_structures {
         return Err(RuleError::PlatformHasStructures);
     }
     if !cand.dist_uu.is_finite() || cand.dist_uu > cfg.rules.capture_range_uu {
@@ -186,6 +189,9 @@ pub fn authorize_release(cfg: &SpellBookSettings, sender_alive: bool, chk: &Rele
     Ok(())
 }
 
+/// ARK status values shown as bars: health, stamina, torpor, oxygen, food, weight.
+const BARS: [usize; 6] = [0, 1, 2, 3, 4, 7];
+
 /// Projects a `StoredSpell` into the compact wire summary shown in the client's Spell Book UI.
 pub fn to_wire_summary(s: &StoredSpell, now_unix_s: u64) -> WireSpellSummary {
     let d = &s.dino;
@@ -210,10 +216,14 @@ pub fn to_wire_summary(s: &StoredSpell, now_unix_s: u64) -> WireSpellSummary {
         flags,
         imprint_pct: (d.imprint_quality.clamp(0.0, 1.0) * 100.0).round() as u8,
         mating_ready_secs,
-        hp_max: d.max_stats[0].max(0.0).round() as u32,
         melee_pct: (d.max_stats[8].max(0.0) * 100.0).round().min(u16::MAX as f32) as u16,
         color_ids: d.color_ids,
         items_count: u16::try_from(d.items.len()).unwrap_or(u16::MAX),
+        stats: WireStats {
+            current: BARS.map(|i| d.current_stats[i].max(0.0).round() as u32),
+            max: BARS.map(|i| d.max_stats[i].max(0.0).round() as u32),
+            speed_pct: (d.max_stats[9].max(0.0) * 100.0).round().min(u16::MAX as f32) as u16,
+        },
     }
 }
 
@@ -283,7 +293,7 @@ fn items_match(a: &StoredItem, b: &StoredItem) -> bool {
 /// Applies passive progress to a snapshot and updates its mating timer against wall-clock `now`.
 pub fn prepare_for_summon(dino: &mut DinoSnapshot, now_unix_s: u64, rules: &RulesSettings) {
     let elapsed = now_unix_s.saturating_sub(dino.captured_unix_s) as f32;
-    SpellVault::apply_passive_progress(dino, elapsed, rules);
+    rules.apply_passive_progress(dino, elapsed);
     if !rules.mating_cooldown_ticks_in_book && dino.mating_ready_unix_s > dino.captured_unix_s {
         let remaining = dino.mating_ready_unix_s - dino.captured_unix_s;
         dino.mating_ready_unix_s = now_unix_s.saturating_add(remaining);
@@ -411,7 +421,8 @@ mod tests {
                 color_ids: [1, 0, 0, 0, 0, 0],
                 raw_b64: String::new(),
             }],
-            native_dino_data_b64: String::new(),
+            dino_name: "Zephyr".into(),
+            name_in_map: "Argent_Character_BP_C_1".into(),
             captured_unix_s: 1_700_000_000,
         };
         assert!(diff_snapshots(&a, &a).is_empty());

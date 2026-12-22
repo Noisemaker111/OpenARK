@@ -4,7 +4,7 @@
 use ark_ui::draw_cmd::DrawList;
 use ark_ui::lower::{Lowered, lower};
 use ark_ui::preview::scenes::SCENES;
-use ark_ui::preview::{Fonts, Image, Textures, render, render_dump_file};
+use ark_ui::preview::{CLIP_FPS, Fonts, Image, Textures, export_clip, render, render_dump_file};
 use ark_ui::tex::ArkUiTex;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -39,6 +39,17 @@ fn main() {
             ArkUiTex::ALL.len(),
             text_kind,
         );
+        return;
+    }
+
+    // The Spell Book's flow (open, turn a page, cast) as frames, for ffmpeg.
+    if let Some(dir) = env_path("OPENARK_SPELL_CLIP") {
+        let t0 = Instant::now();
+        let frames = export_clip(&dir, &textures, &fonts, backdrop.as_ref()).unwrap_or_else(|e| {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        });
+        println!("PREVIEW spell-clip-{frames}f-{CLIP_FPS}fps {} ms={} textures={}/{} text={text_kind}", dir.display(), t0.elapsed().as_millis(), textures.count(), ArkUiTex::ALL.len());
         return;
     }
 

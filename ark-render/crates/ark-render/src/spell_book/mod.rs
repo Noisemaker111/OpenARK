@@ -66,11 +66,10 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
         imprint_pct: w.imprint_pct,
         favorite: (w.flags & 4) != 0,
         mating_ready_secs: w.mating_ready_secs,
-        health_cur: w.hp_max as f32,
-        health_max: w.hp_max as f32,
-        // Not on the wire yet: the page shows `?` for zero.
-        stamina_max: 0.0,
-        weight_max: 0.0,
+        health_cur: w.stats.current[0] as f32,
+        health_max: w.stats.max[0] as f32,
+        stamina_max: w.stats.max[1] as f32,
+        weight_max: w.stats.max[5] as f32,
         melee_pct: w.melee_pct as f32,
         stat_points: [(0, 0); 6],
         color_regions: w.color_ids.map(|id| (id != 0).then_some(Swatch { id, color: None })),
@@ -78,7 +77,16 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
         inventory_count: w.items_count,
         buffs_count: 0,
         hotbar_slot: None,
-        stats: DinoStats::default(),
+        stats: DinoStats {
+            stamina_cur: w.stats.current[1] as f32,
+            torpor_cur: w.stats.current[2] as f32,
+            torpor_max: w.stats.max[2] as f32,
+            oxygen_max: w.stats.max[3] as f32,
+            food_cur: w.stats.current[4] as f32,
+            food_max: w.stats.max[4] as f32,
+            weight_cur: w.stats.current[5] as f32,
+            speed_pct: f32::from(w.stats.speed_pct),
+        },
     }
 }
 
@@ -122,6 +130,7 @@ impl Default for State {
                 page_turn_t: 0.0,
                 layout: PageLayout::Spread,
                 portrait: None,
+                turn_portrait: None,
             },
             active_casts: Vec::new(),
             pending_sounds: Vec::new(),
@@ -357,15 +366,19 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
                 play_spatial_sound(pc, pos, &cue, &sound_cfg);
             }
         }
-        // Resolve placeholder cast coordinates (`[0,0,0]`) to a spot 5 m in front of the player.
+        // A queued cast gets the ground 5 m in front of the player, the dino facing them.
         if has_pc {
             if let Some(ppos) = player_location(pc) {
                 let yaw = player_rotation(pc).map_or(0.0, |r| r[1]);
                 let (sy, cy) = yaw.to_radians().sin_cos();
-                let target = [ppos[0] + cy * 500.0, ppos[1] + sy * 500.0, ppos[2]];
+                // The survivor's location is its middle, this far above its feet.
+                const SURVIVOR_HALF_HEIGHT: f32 = 90.0;
+                let target = [ppos[0] + cy * 500.0, ppos[1] + sy * 500.0, ppos[2] - SURVIVOR_HALF_HEIGHT];
+                let facing = (yaw + 360.0) % 360.0 - 180.0;
                 for m in &mut st.pending_wire {
                     if m.contains("|0.0,0.0,0.0|") {
-                        *m = m.replace("|0.0,0.0,0.0|", &format!("|{:.1},{:.1},{:.1}|", target[0], target[1], target[2]));
+                        let aimed = m.replace("|0.0,0.0,0.0|", &format!("|{:.1},{:.1},{:.1}|", target[0], target[1], target[2]));
+                        *m = aimed.rsplit_once('|').map_or(aimed.clone(), |(head, _)| format!("{head}|{facing:.1}"));
                     }
                 }
             }
@@ -409,7 +422,7 @@ mod tests {
         forget();
         on_message("cfg 1|Spell Book|runic_grimoire|15|8|1.50|500");
         on_message("lreset 77");
-        on_message("ladd 1|Rex_Character_BP_C|Tyrannosaurus Rex|Cinderjaw|284|224|5|100|0|38420|842|1,2,0,4,5,6|14");
+        on_message("ladd 1|Rex_Character_BP_C|Tyrannosaurus Rex|Cinderjaw|284|224|5|100|0|842|1,2,0,4,5,6|14|30000,1500,0,750,4200,310,38420,1920,2800,750,6000,500,108");
         on_message("fx 9|Rex_Character_BP_C|100.0,200.0,300.0|0.0,0.0,1.0|45.0|400.0|2500|runic_grimoire");
         with(|st| {
             assert!(st.enabled);

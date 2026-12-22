@@ -71,7 +71,8 @@ impl GlyphProjector for GroundPreviewProjector {
 
         let (sc, cc) = self.cam_pitch_deg.to_radians().sin_cos();
         let cam_y = y2 * sc - z2 * cc;
-        let cam_depth = 3.6 + y2 * cc + z2 * sc;
+        // +y runs down the screen toward the viewer, so it and height both bring a point nearer.
+        let cam_depth = 3.6 - y2 * cc - z2 * sc;
         if cam_depth <= 0.4 {
             return None;
         }
@@ -118,7 +119,7 @@ pub fn draw_glyph_ground_preview(
 // Core 3D-projected triangle collector
 // ---------------------------------------------------------------------------
 
-struct Canvas3D<'a, P: GlyphProjector> {
+pub(super) struct Canvas3D<'a, P: GlyphProjector> {
     proj: &'a P,
     base_scale: f32,
     dark_tris: Vec<FCanvasUVTri>,
@@ -127,7 +128,7 @@ struct Canvas3D<'a, P: GlyphProjector> {
 }
 
 impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
-    fn new(proj: &'a P, base_scale: f32) -> Self {
+    pub(super) fn new(proj: &'a P, base_scale: f32) -> Self {
         Self {
             proj,
             base_scale,
@@ -137,7 +138,7 @@ impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
         }
     }
 
-    fn flush(self, list: &mut DrawList) {
+    pub(super) fn flush(self, list: &mut DrawList) {
         if !self.dark_tris.is_empty() {
             list.draw_fcanvas_tris(self.dark_tris, TextureRef::White, BlendMode::Translucent);
         }
@@ -160,7 +161,7 @@ impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
         dst.extend_from_slice(&segment_tris(a, b, width.max(0.75), col));
     }
 
-    fn stroke_3d(&mut self, pts: &[[f32; 3]], width_rel: f32, core: Color, glow: Color, scorch: Color) {
+    pub(super) fn stroke_3d(&mut self, pts: &[[f32; 3]], width_rel: f32, core: Color, glow: Color, scorch: Color) {
         if pts.len() < 2 {
             return;
         }
@@ -188,7 +189,7 @@ impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
         }
     }
 
-    fn fill_poly_3d(&mut self, pts: &[[f32; 3]], col: Color, additive: bool) {
+    pub(super) fn fill_poly_3d(&mut self, pts: &[[f32; 3]], col: Color, additive: bool) {
         if pts.len() < 3 || col.a <= 0.002 {
             return;
         }
@@ -208,7 +209,7 @@ impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
     }
 
     /// Filled faceted triangle (used by Direction C's angular Tek-Relic origami shards).
-    fn fill_tri_3d(&mut self, a: [f32; 3], b: [f32; 3], c: [f32; 3], col: Color, edge_col: Color, additive: bool) {
+    pub(super) fn fill_tri_3d(&mut self, a: [f32; 3], b: [f32; 3], c: [f32; 3], col: Color, edge_col: Color, additive: bool) {
         let (Some((pa, _)), Some((pb, _)), Some((pc, _))) = (self.pt(a[0], a[1], a[2]), self.pt(b[0], b[1], b[2]), self.pt(c[0], c[1], c[2])) else {
             return;
         };
@@ -221,7 +222,7 @@ impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
         }
     }
 
-    fn radial_disc(&mut self, r: f32, lz: f32, segs: usize, center_col: Color, additive: bool) {
+    pub(super) fn radial_disc(&mut self, r: f32, lz: f32, segs: usize, center_col: Color, additive: bool) {
         if center_col.a <= 0.002 || r <= 0.001 {
             return;
         }
@@ -250,7 +251,7 @@ impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn arc_3d(&mut self, r: f32, lz: f32, a_start: f32, a_end: f32, segs: usize, width_rel: f32, core: Color, glow: Color, scorch: Color) {
+    pub(super) fn arc_3d(&mut self, r: f32, lz: f32, a_start: f32, a_end: f32, segs: usize, width_rel: f32, core: Color, glow: Color, scorch: Color) {
         let mut pts = Vec::with_capacity(segs + 1);
         for i in 0..=segs {
             let t = i as f32 / segs as f32;
@@ -260,7 +261,7 @@ impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
         self.stroke_3d(&pts, width_rel, core, glow, scorch);
     }
 
-    fn star_node(&mut self, lx: f32, ly: f32, lz: f32, size_rel: f32, col: Color, spikes: bool) {
+    pub(super) fn star_node(&mut self, lx: f32, ly: f32, lz: f32, size_rel: f32, col: Color, spikes: bool) {
         let Some((p, s)) = self.pt(lx, ly, lz) else { return };
         let r = (size_rel * self.base_scale * s).max(1.4);
         self.glow_tris.extend(circle_fan_tris(p[0], p[1], r * 2.5, 10, col.with_alpha(col.a * 0.30)));
@@ -274,7 +275,7 @@ impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
         }
     }
 
-    fn vertical_pillar(&mut self, lx: f32, ly: f32, z0: f32, z1: f32, width_rel: f32, col: Color) {
+    pub(super) fn vertical_pillar(&mut self, lx: f32, ly: f32, z0: f32, z1: f32, width_rel: f32, col: Color) {
         if !self.proj.is_3d() || z1 <= z0 || col.a <= 0.005 {
             return;
         }
@@ -762,7 +763,7 @@ fn draw_runic_frame<P: GlyphProjector>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_mini_rune<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, angle: f32, r: f32, sz: f32, lz: f32, seed: u64, col: Color, glow: Color, scorch: Color) {
+pub(super) fn draw_mini_rune<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, angle: f32, r: f32, sz: f32, lz: f32, seed: u64, col: Color, glow: Color, scorch: Color) {
     let (s, co) = angle.sin_cos();
     let (cx, cy) = (co * r, s * r);
     let map = |u: f32, v: f32| -> [f32; 3] { [cx + co * (v * sz) - s * (u * sz), cy + s * (v * sz) + co * (u * sz), lz] };
@@ -777,7 +778,7 @@ fn draw_mini_rune<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, angle: f32, r: f32
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_runic_emblem<P: GlyphProjector>(
+pub(super) fn draw_runic_emblem<P: GlyphProjector>(
     c: &mut Canvas3D<'_, P>,
     spec: &DinoGlyphSpec,
     s: f32,
@@ -1400,7 +1401,7 @@ fn draw_tek_faceted_emblem<P: GlyphProjector>(
 // Shared Variant Overlays & Procedural Emblem Fallback
 // ---------------------------------------------------------------------------
 
-fn draw_variant_overlay<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, variant: VariantKind, rot: f32, lz: f32, sec: Color, glow: Color, scorch: Color) {
+pub(super) fn draw_variant_overlay<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, variant: VariantKind, rot: f32, lz: f32, sec: Color, glow: Color, scorch: Color) {
     match variant {
         VariantKind::Tek => {
             for i in 0..6 {

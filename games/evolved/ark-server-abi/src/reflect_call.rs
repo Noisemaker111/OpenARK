@@ -857,6 +857,48 @@ mod runtime {
         }
     }
 
+    /// One `ProcessEvent` with a caller-owned parameter block, for parameters [`call_ufunc`] cannot
+    /// carry (large structs, long arrays). `sizes` is each parameter's element size in declaration
+    /// order, return value last: any mismatch refuses before the call. `fill` writes the inputs into
+    /// the zeroed block at the offsets it is given and `read` takes the results out; whatever either
+    /// side allocates in the block is the caller's to free.
+    pub fn call_raw<R>(
+        target: usize,
+        func_name: &str,
+        sizes: &[usize],
+        fill: impl FnOnce(&[usize], *mut u8) -> Result<(), String>,
+        read: impl FnOnce(&[usize], *mut u8) -> R,
+    ) -> Result<R, String> {
+        if !is_live_uobj_or_cdo(target) {
+            return Err(format!("{func_name}: invalid target UObject {target:#x}"));
+        }
+        let func = find_function_in_hierarchy(reflect::obj_class(target), func_name);
+        if !is_canonical_ptr(func) {
+            return Err(format!("{func_name}: function not found"));
+        }
+        let params = collect_func_params(func);
+        let found: Vec<usize> = params.iter().map(|p| p.5).collect();
+        if found != sizes {
+            return Err(format!("{func_name}: parameter sizes are {found:?}, expected {sizes:?}"));
+        }
+        let offsets: Vec<usize> = params.iter().map(|p| p.3).collect();
+        let parms_size = unsafe { *((func + UFUNCTION_PARMS_SIZE) as *const u16) } as usize;
+        let end = offsets.iter().zip(sizes).map(|(o, s)| o + s).max().unwrap_or(0);
+        let mut block = vec![0u128; parms_size.max(end).max(16).div_ceil(16)];
+        let base = block.as_mut_ptr().cast::<u8>();
+        let vt = unsafe { *(target as *const *const usize) };
+        if !is_canonical_ptr(vt as usize) {
+            return Err(format!("{func_name}: target has invalid vtable"));
+        }
+        let process: extern "C" fn(usize, usize, *mut u8) = unsafe { std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT)) };
+        if let Err(e) = fill(&offsets, base) {
+            read(&offsets, base);
+            return Err(e);
+        }
+        process(target, func, base);
+        Ok(read(&offsets, base))
+    }
+
     /// Calls any reflected `UFunction` on `target` via `UObject::ProcessEvent` (game thread).
     pub fn call_ufunc(
         target: usize,
@@ -949,7 +991,7 @@ mod runtime {
 }
 
 #[cfg(target_os = "linux")]
-pub use runtime::{call_ufunc, get_prop_by_path, list_funcs, list_props, set_prop_by_path};
+pub use runtime::{call_raw, call_ufunc, get_prop_by_path, list_funcs, list_props, set_prop_by_path};
 
 #[cfg(test)]
 mod tests {

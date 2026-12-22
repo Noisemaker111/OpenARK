@@ -34,6 +34,7 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "settings-regrow-world", about: "In-world base no-regrow ground boundary (50 m -> 12.5 m) + resource regrowth proposal panel", w: 1920.0, h: 1080.0, build: settings_regrow_world },
     Scene { name: "spellbook-spread", about: "Spell Book, spread: the dino on the left page, its ARK card on the right", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Spread) },
     Scene { name: "spellbook-index", about: "Spell Book, index: a searchable list and the chosen dino", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Index) },
+    Scene { name: "dinobook-runes", about: "Dino Book: one rune at all five stages and shiny, on the ground", w: 2400.0, h: 1600.0, build: crate::preview::book::rune_sheet },
     Scene { name: "spellbook-big", about: "Spell Book, big page: one dino across both pages", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Big) },
     Scene { name: "spellbook-all-dinos", about: "All 160+ ARK dinos & variants with their Spell Book glyphs on one contact sheet", w: 1960.0, h: 1760.0, build: spellbook_all_dinos },
 ];

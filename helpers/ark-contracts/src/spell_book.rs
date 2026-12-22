@@ -1,5 +1,5 @@
-//! Spell Book wire contract, live-reloadable settings (`spell-book.json`), anti-loss/anti-dupe
-//! vault state machine, and ordinary engram identity.
+//! Spell Book wire contract, live-reloadable settings (`spell-book.json`), the stored-dino record,
+//! and ordinary engram identity. The files and their crash rules live in `livemods`.
 //!
 //! Off by default (`SpellBookSettings::default().enabled == false`): shipping to players or live
 //! servers is Jon's call. Changing the in-game name is a one-line edit (`DEFAULT_BOOK_NAME` or
@@ -8,7 +8,7 @@
 use crate::map_social::MAX_WIRE_LEN;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 pub const VERB: &str = "spellbook";
 
@@ -24,10 +24,8 @@ pub const DEFAULT_ENGRAM_POINTS: i32 = 8;
 
 /// Live-reloadable settings file next to the map's other livemods files (and client local overrides).
 pub const SETTINGS_FILE: &str = "spell-book.json";
-/// Durable atomic spell vault file on the server.
-pub const VAULT_FILE: &str = "spell-book-vault.json";
-/// Admin backup recovery ledger (latest snapshot per unique dino ID).
-pub const RECOVERY_FILE: &str = "spell-book-recovery.json";
+/// Folder of stored dinos, in the cluster's shared directory so a book follows its owner between maps.
+pub const VAULT_DIR: &str = "spell-book-vault";
 
 /// Visual direction selectable live in `spell-book.json`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -138,7 +136,6 @@ pub struct RulesSettings {
     pub allow_capture_ridden: bool,
     pub allow_capture_babies: bool,
     pub allow_capture_unclaimed: bool,
-    pub allow_capture_platform_structures: bool,
     pub allow_release_boss_arena: bool,
     pub allow_release_caves: bool,
     pub enemy_structure_range_foundations: f32,
@@ -151,9 +148,8 @@ pub struct RulesSettings {
     pub passive_stam_mult: f32,
     pub passive_torpor_mult: f32,
     pub mating_cooldown_ticks_in_book: bool,
-    pub prevent_dupe_id: bool,
-    pub allow_cross_server_transfer: bool,
-    pub recovery_limit: usize,
+    /// One book across every map of the cluster; `false` keeps a separate book per map.
+    pub share_across_cluster: bool,
     pub cast_cost_items: Vec<CastCostItem>,
     pub excluded_classes: Vec<String>,
     pub included_classes: Vec<String>,
@@ -170,7 +166,6 @@ impl Default for RulesSettings {
             allow_capture_ridden: false,
             allow_capture_babies: true,
             allow_capture_unclaimed: true,
-            allow_capture_platform_structures: false,
             allow_release_boss_arena: false,
             allow_release_caves: true,
             enemy_structure_range_foundations: 10.0,
@@ -183,9 +178,7 @@ impl Default for RulesSettings {
             passive_stam_mult: 1.05,
             passive_torpor_mult: 1.05,
             mating_cooldown_ticks_in_book: true,
-            prevent_dupe_id: true,
-            allow_cross_server_transfer: true,
-            recovery_limit: 1_800,
+            share_across_cluster: true,
             cast_cost_items: Vec::new(),
             excluded_classes: Vec::new(),
             included_classes: Vec::new(),
@@ -251,7 +244,7 @@ impl SpellBookSettings {
 }
 
 // ---------------------------------------------------------------------------
-// Complete Dino State Snapshot & Anti-Loss / Anti-Dupe Vault State Machine
+// The stored dino
 // ---------------------------------------------------------------------------
 
 /// One serialized inventory or equipped item carried by a stored dino.
@@ -302,7 +295,8 @@ pub struct DinoBehavior {
     pub tribe_rank_group: u8,
 }
 
-/// Complete, lossless snapshot of a captured dino.
+/// What the book shows about a stored dino. The dino itself travels as the engine's own save bytes,
+/// kept beside this record.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct DinoSnapshot {
@@ -342,8 +336,9 @@ pub struct DinoSnapshot {
     pub behavior: DinoBehavior,
     pub buffs: Vec<String>,
     pub items: Vec<StoredItem>,
-    /// Native UE4 `FARKDinoData::DinoData` base64 blob from `APrimalDinoCharacter::GetDinoData`.
-    pub native_dino_data_b64: String,
+    /// `FARKDinoData::DinoName` and `DinoNameInMap`, which restoring the bytes needs.
+    pub dino_name: String,
+    pub name_in_map: String,
     pub captured_unix_s: u64,
 }
 
@@ -357,292 +352,58 @@ impl DinoSnapshot {
     }
 }
 
-/// Atomic lifecycle state of a spell entry — guarantees zero loss and zero duplication across
-/// crashes, restarts, disconnects, drops, trades, and map transfers!
+/// Where a stored dino stands against its map's world save. A crash rolls the world back to the last
+/// save but not this record, so until a save lands the record has to say what that save may hold.
+/// `boot` names the server process: only a new process has reloaded the world.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "state", rename_all = "snake_case"))]
-pub enum SpellPhase {
-    /// Captured onto disk, waiting for the live actor to be destroyed.
-    PendingCapture,
-    /// Safely stored inside `book_id` (canonical resting state).
+pub enum SpellState {
+    /// In the book, and no world save holds it.
     Stored,
-    /// Summon in flight (locked so double-click/race cannot dupe).
-    Casting { tx_id: u64, started_unix_s: u64 },
-    /// Packed into a cross-server transfer token (`transfer_token` is single-use).
-    InTransfer { transfer_token: String, started_unix_s: u64 },
+    /// Taken out of `map`'s world; its last save may still hold the live dino.
+    Captured { map: String, boot: String, at_unix_s: u64 },
+    /// Put back into `map`'s world; until a save lands this record is the only durable copy.
+    Summoned { map: String, boot: String, at_unix_s: u64 },
 }
 
-/// One stored spell in a Spell Book.
+/// One stored spell. `spell_id` is the dino's own ID, so one dino has one record per owner.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct StoredSpell {
     pub spell_id: u64,
-    pub book_id: u64,
+    /// The owner's player data ID, the same on every map of a cluster.
+    pub owner: u64,
     pub favorite: bool,
-    pub hotbar_slot: Option<u8>,
-    pub phase: SpellPhase,
+    pub state: SpellState,
+    /// File name of the engine's save bytes, beside this record.
+    pub data_file: String,
     pub dino: DinoSnapshot,
 }
 
-/// Errors returned by vault operations.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum VaultError {
-    BookFull(usize),
-    DuplicateDinoId(u64),
-    SpellNotFound(u64),
-    NotInBook { spell_id: u64, expected_book: u64, actual_book: u64 },
-    SpellBusy(u64),
-    InvalidTransferToken,
-    TransferAlreadyClaimed,
-}
-
-/// Pure, crash-safe, anti-dupe Spell Book vault state machine.
-/// Every transition is designed to be atomically written to `spell-book-vault.json` before acting on
-/// live world actors.
-#[derive(Clone, Debug, Default, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub struct SpellVault {
-    pub next_spell_id: u64,
-    pub next_tx_id: u64,
-    pub spells: BTreeMap<u64, StoredSpell>,
-    /// Single-use transfer tokens already redeemed on this map (prevents replay dupes).
-    pub claimed_transfers: BTreeSet<String>,
-    /// Admin recovery backup keyed by `dino_key` (never deletes automatically on release/destroy).
-    pub recovery: BTreeMap<u64, DinoSnapshot>,
-}
-
-impl SpellVault {
-    pub fn new() -> Self {
-        Self { next_spell_id: 1, next_tx_id: 1, ..Self::default() }
-    }
-
-    pub fn spells_in_book(&self, book_id: u64) -> Vec<&StoredSpell> {
-        self.spells
-            .values()
-            .filter(|s| s.book_id == book_id && matches!(s.phase, SpellPhase::Stored | SpellPhase::Casting { .. }))
-            .collect()
-    }
-
-    /// Step 1 of Capture: writes `PendingCapture` BEFORE destroying the live dino.
-    pub fn begin_capture(
-        &mut self,
-        book_id: u64,
-        dino: DinoSnapshot,
-        max_per_book: usize,
-        prevent_dupe_id: bool,
-    ) -> Result<u64, VaultError> {
-        let count = self.spells_in_book(book_id).len();
-        if count >= max_per_book {
-            return Err(VaultError::BookFull(max_per_book));
-        }
-        let dk = dino.dino_key();
-        if prevent_dupe_id && dk != 0 && self.spells.values().any(|s| s.dino.dino_key() == dk) {
-            return Err(VaultError::DuplicateDinoId(dk));
-        }
-        let spell_id = self.next_spell_id.max(1);
-        self.next_spell_id = spell_id + 1;
-        if dk != 0 {
-            self.recovery.insert(dk, dino.clone());
-        }
-        self.spells.insert(
-            spell_id,
-            StoredSpell {
-                spell_id,
-                book_id,
-                favorite: false,
-                hotbar_slot: None,
-                phase: SpellPhase::PendingCapture,
-                dino,
-            },
-        );
-        Ok(spell_id)
-    }
-
-    /// Step 2 of Capture: live actor was destroyed cleanly -> promote to `Stored`.
-    pub fn commit_capture(&mut self, spell_id: u64) -> Result<(), VaultError> {
-        let s = self.spells.get_mut(&spell_id).ok_or(VaultError::SpellNotFound(spell_id))?;
-        s.phase = SpellPhase::Stored;
-        Ok(())
-    }
-
-    /// Rollback Capture if destroying the live actor failed -> remove `PendingCapture`.
-    pub fn abort_capture(&mut self, spell_id: u64) {
-        if self.spells.get(&spell_id).is_some_and(|s| s.phase == SpellPhase::PendingCapture) {
-            self.spells.remove(&spell_id);
-        }
-    }
-
-    /// Step 1 of Summon: atomically lock `Stored -> Casting` BEFORE spawning actor (blocks double-cast dupes!).
-    pub fn begin_cast(&mut self, book_id: u64, spell_id: u64, now_unix_s: u64) -> Result<(u64, DinoSnapshot), VaultError> {
-        let s = self.spells.get_mut(&spell_id).ok_or(VaultError::SpellNotFound(spell_id))?;
-        if s.book_id != book_id {
-            return Err(VaultError::NotInBook { spell_id, expected_book: book_id, actual_book: s.book_id });
-        }
-        if s.phase != SpellPhase::Stored {
-            return Err(VaultError::SpellBusy(spell_id));
-        }
-        let tx_id = self.next_tx_id.max(1);
-        self.next_tx_id = tx_id + 1;
-        s.phase = SpellPhase::Casting { tx_id, started_unix_s: now_unix_s };
-        Ok((tx_id, s.dino.clone()))
-    }
-
-    /// Step 2 of Summon: live actor spawned & verified -> remove from active spells (recovery retains backup).
-    pub fn commit_cast(&mut self, spell_id: u64, tx_id: u64) -> Result<(), VaultError> {
-        let matches = self
-            .spells
-            .get(&spell_id)
-            .is_some_and(|s| matches!(s.phase, SpellPhase::Casting { tx_id: t, .. } if t == tx_id));
-        if !matches {
-            return Err(VaultError::SpellBusy(spell_id));
-        }
-        self.spells.remove(&spell_id);
-        Ok(())
-    }
-
-    /// Rollback Summon if spawn failed or player died/disconnected before spawn -> back to `Stored`!
-    pub fn abort_cast(&mut self, spell_id: u64, tx_id: u64) -> bool {
-        if let Some(s) = self.spells.get_mut(&spell_id) {
-            if matches!(s.phase, SpellPhase::Casting { tx_id: t, .. } if t == tx_id) {
-                s.phase = SpellPhase::Stored;
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Crash/restart reconciliation run on server boot against the set of live `dino_key`s present
-    /// in the loaded `.ark` world save. Guarantees ZERO lost dinos and ZERO duplicates!
-    pub fn reconcile_after_restart(&mut self, live_dino_keys: &BTreeSet<u64>) -> ReconcileReport {
-        let mut rep = ReconcileReport::default();
-        let ids: Vec<u64> = self.spells.keys().copied().collect();
-        for id in ids {
-            let Some(s) = self.spells.get(&id).cloned() else { continue };
-            let exists_in_world = s.dino.dino_key() != 0 && live_dino_keys.contains(&s.dino.dino_key());
-            match s.phase {
-                SpellPhase::PendingCapture => {
-                    if exists_in_world {
-                        // Crash happened before actor destroy -> drop pending entry so we never dupe!
-                        self.spells.remove(&id);
-                        rep.aborted_captures += 1;
-                    } else {
-                        // Actor already gone -> promote to Stored so dino is never lost!
-                        if let Some(e) = self.spells.get_mut(&id) {
-                            e.phase = SpellPhase::Stored;
-                        }
-                        rep.promoted_captures += 1;
-                    }
-                }
-                SpellPhase::Casting { .. } => {
-                    if exists_in_world {
-                        // Spawn succeeded and made it into world save -> finalize removal so we never dupe!
-                        self.spells.remove(&id);
-                        rep.finalized_casts += 1;
-                    } else {
-                        // Crash happened before world save -> restore spell to book so dino is never lost!
-                        if let Some(e) = self.spells.get_mut(&id) {
-                            e.phase = SpellPhase::Stored;
-                        }
-                        rep.rolled_back_casts += 1;
-                    }
-                }
-                SpellPhase::Stored | SpellPhase::InTransfer { .. } => {}
-            }
-        }
-        rep
-    }
-
-    /// Moves a single spell from one physical Spell Book to another (e.g. sharing/trading one spell).
-    pub fn move_spell_to_book(&mut self, spell_id: u64, to_book_id: u64, max_per_book: usize) -> Result<(), VaultError> {
-        if self.spells_in_book(to_book_id).len() >= max_per_book {
-            return Err(VaultError::BookFull(max_per_book));
-        }
-        let s = self.spells.get_mut(&spell_id).ok_or(VaultError::SpellNotFound(spell_id))?;
-        if s.phase != SpellPhase::Stored {
-            return Err(VaultError::SpellBusy(spell_id));
-        }
-        s.book_id = to_book_id;
-        Ok(())
-    }
-
-    /// Exports an entire Spell Book for cross-server cluster transfer with single-use token.
-    pub fn export_book_for_transfer(&mut self, book_id: u64, token: String, now_unix_s: u64) -> Vec<StoredSpell> {
-        let mut out = Vec::new();
-        for s in self.spells.values_mut() {
-            if s.book_id == book_id && s.phase == SpellPhase::Stored {
-                s.phase = SpellPhase::InTransfer { transfer_token: token.clone(), started_unix_s: now_unix_s };
-                out.push(s.clone());
-            }
-        }
-        out
-    }
-
-    /// Finalizes export on origin server once destination confirms receipt.
-    pub fn finalize_transfer_export(&mut self, token: &str) -> usize {
-        let before = self.spells.len();
-        self.spells.retain(|_, s| !matches!(&s.phase, SpellPhase::InTransfer { transfer_token, .. } if transfer_token == token));
-        before - self.spells.len()
-    }
-
-    /// Redeems a cross-server transfer package on the destination map; rejects replayed tokens (anti-dupe!).
-    pub fn import_book_from_transfer(&mut self, token: &str, spells: Vec<StoredSpell>) -> Result<usize, VaultError> {
-        if token.trim().is_empty() {
-            return Err(VaultError::InvalidTransferToken);
-        }
-        if !self.claimed_transfers.insert(token.to_string()) {
-            return Err(VaultError::TransferAlreadyClaimed);
-        }
-        let mut added = 0;
-        for mut s in spells {
-            let new_id = self.next_spell_id.max(1);
-            self.next_spell_id = new_id + 1;
-            s.spell_id = new_id;
-            s.phase = SpellPhase::Stored;
-            let dk = s.dino.dino_key();
-            if dk != 0 {
-                self.recovery.insert(dk, s.dino.clone());
-            }
-            self.spells.insert(new_id, s);
-            added += 1;
-        }
-        Ok(added)
-    }
-
-    /// Applies dynamic passive regen & mating countdown while stored in the book (`elapsed_secs`).
-    pub fn apply_passive_progress(dino: &mut DinoSnapshot, elapsed_secs: f32, rules: &RulesSettings) {
+impl RulesSettings {
+    /// What `elapsed_secs` in the book does for a dino: slow regeneration and XP. Food, age and
+    /// cuddle timers stay frozen.
+    pub fn apply_passive_progress(&self, dino: &mut DinoSnapshot, elapsed_secs: f32) {
         if !elapsed_secs.is_finite() || elapsed_secs <= 0.0 {
             return;
         }
-        // Passive XP gain (~1 XP/min baseline * mult, like vanilla cryo/Dino Storage)
-        if rules.passive_xp_mult > 0.0 {
-            dino.xp += (elapsed_secs / 60.0) * 1.0 * rules.passive_xp_mult;
+        let minutes = elapsed_secs / 60.0;
+        if self.passive_xp_mult > 0.0 {
+            dino.xp += minutes * self.passive_xp_mult;
         }
-        // Passive health regen (0.5% max HP per minute * mult)
-        if rules.passive_hp_mult > 0.0 && dino.max_stats[0] > 0.0 && dino.current_stats[0] < dino.max_stats[0] {
-            let gain = dino.max_stats[0] * 0.005 * (elapsed_secs / 60.0) * rules.passive_hp_mult;
-            dino.current_stats[0] = (dino.current_stats[0] + gain).min(dino.max_stats[0]);
+        // Health 0.5%, stamina 2% and torpor 1% of the maximum per minute.
+        for (stat, rate, mult) in [(0, 0.005, self.passive_hp_mult), (1, 0.02, self.passive_stam_mult)] {
+            let max = dino.max_stats[stat];
+            if mult > 0.0 && max > 0.0 && dino.current_stats[stat] < max {
+                dino.current_stats[stat] = (dino.current_stats[stat] + max * rate * minutes * mult).min(max);
+            }
         }
-        // Passive stamina regen (2% max stam per minute * mult)
-        if rules.passive_stam_mult > 0.0 && dino.max_stats[1] > 0.0 && dino.current_stats[1] < dino.max_stats[1] {
-            let gain = dino.max_stats[1] * 0.02 * (elapsed_secs / 60.0) * rules.passive_stam_mult;
-            dino.current_stats[1] = (dino.current_stats[1] + gain).min(dino.max_stats[1]);
-        }
-        // Passive torpor recovery (1% max torpor per minute * mult)
-        if rules.passive_torpor_mult > 0.0 && dino.max_stats[2] > 0.0 && dino.current_stats[2] > 0.0 {
-            let drop = dino.max_stats[2] * 0.01 * (elapsed_secs / 60.0) * rules.passive_torpor_mult;
+        if self.passive_torpor_mult > 0.0 && dino.max_stats[2] > 0.0 && dino.current_stats[2] > 0.0 {
+            let drop = dino.max_stats[2] * 0.01 * minutes * self.passive_torpor_mult;
             dino.current_stats[2] = (dino.current_stats[2] - drop).max(0.0);
         }
-        // Food is retained statically (never starves!), baby age & cuddle timer stay frozen!
     }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ReconcileReport {
-    pub aborted_captures: usize,
-    pub promoted_captures: usize,
-    pub finalized_casts: usize,
-    pub rolled_back_casts: usize,
 }
 
 // ---------------------------------------------------------------------------
@@ -661,10 +422,18 @@ pub struct WireSpellSummary {
     pub flags: u8, // bit0=female, bit1=baby, bit2=favorite
     pub imprint_pct: u8,
     pub mating_ready_secs: u32,
-    pub hp_max: u32,
     pub melee_pct: u16,
     pub color_ids: [u8; 6],
     pub items_count: u16,
+    pub stats: WireStats,
+}
+
+/// ARK's bars for a stored dino, each `[health, stamina, torpor, oxygen, food, weight]`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WireStats {
+    pub current: [u32; 6],
+    pub max: [u32; 6],
+    pub speed_pct: u16,
 }
 
 /// Broadcast visual cast FX so every nearby player sees the glyph rise out of the ground!
@@ -734,6 +503,8 @@ pub fn encode_list_chunks(entries: &[WireSpellSummary]) -> Vec<String> {
     let mut cur = String::new();
     for e in entries {
         let cols = e.color_ids.map(|c| c.to_string()).join(",");
+        let stats = e.stats.current.iter().chain(&e.stats.max).map(u32::to_string).chain([e.stats.speed_pct.to_string()]);
+        let stats = stats.collect::<Vec<_>>().join(",");
         let item = format!(
             "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             e.spell_id,
@@ -745,10 +516,10 @@ pub fn encode_list_chunks(entries: &[WireSpellSummary]) -> Vec<String> {
             e.flags,
             e.imprint_pct,
             e.mating_ready_secs,
-            e.hp_max,
             e.melee_pct,
             cols,
             e.items_count,
+            stats,
         );
         if !cur.is_empty() && head.len() + cur.len() + 1 + item.len() > MAX_WIRE_LEN {
             out.push(format!("{head}{cur}"));
@@ -834,8 +605,9 @@ pub fn decode_server_msg(arg: &str) -> Option<SpellBookMsg> {
                 if p.len() < 13 {
                     return None;
                 }
-                let cols: Vec<u8> = p[11].split(',').filter_map(|x| x.trim().parse().ok()).collect();
-                if cols.len() != 6 {
+                let cols: Vec<u8> = p[10].split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                let stats: Vec<u32> = p[12].split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if cols.len() != 6 || stats.len() != 13 {
                     return None;
                 }
                 out.push(WireSpellSummary {
@@ -848,10 +620,14 @@ pub fn decode_server_msg(arg: &str) -> Option<SpellBookMsg> {
                     flags: p[6].trim().parse().ok()?,
                     imprint_pct: p[7].trim().parse().ok()?,
                     mating_ready_secs: p[8].trim().parse().ok()?,
-                    hp_max: p[9].trim().parse().ok()?,
-                    melee_pct: p[10].trim().parse().ok()?,
+                    melee_pct: p[9].trim().parse().ok()?,
                     color_ids: [cols[0], cols[1], cols[2], cols[3], cols[4], cols[5]],
-                    items_count: p[12].trim().parse().ok()?,
+                    items_count: p[11].trim().parse().ok()?,
+                    stats: WireStats {
+                        current: std::array::from_fn(|i| stats[i]),
+                        max: std::array::from_fn(|i| stats[6 + i]),
+                        speed_pct: u16::try_from(stats[12]).unwrap_or(u16::MAX),
+                    },
                 });
             }
             Some(SpellBookMsg::ListAdd(out))
@@ -930,7 +706,8 @@ mod tests {
                 color_ids: [0; 6],
                 raw_b64: String::new(),
             }],
-            native_dino_data_b64: "AQIDBA==".into(),
+            dino_name: "Cinderjaw".into(),
+            name_in_map: "Rex_Character_BP_C_1".into(),
             captured_unix_s: 1_700_000_000,
         }
     }
@@ -950,65 +727,14 @@ mod tests {
     }
 
     #[test]
-    fn vault_prevents_dupes_and_recovers_cleanly_from_mid_cast_or_mid_capture_crash() {
-        let mut v = SpellVault::new();
-        let rex = sample_dino(11, 22, "Rex_Character_BP_C");
-        let dk = rex.dino_key();
-        let sid = v.begin_capture(77, rex.clone(), 500, true).unwrap();
-        // Duplicate dino ID refused while already captured.
-        assert_eq!(v.begin_capture(77, rex.clone(), 500, true), Err(VaultError::DuplicateDinoId(dk)));
-
-        // Crash mid-capture BEFORE actor destroyed -> live world still has dk -> pending capture aborted (no dupe).
-        let mut live = BTreeSet::new();
-        live.insert(dk);
-        let rep = v.reconcile_after_restart(&live);
-        assert_eq!(rep.aborted_captures, 1);
-        assert!(v.spells.is_empty());
-
-        // Capture again, crash AFTER actor destroyed -> live world lacks dk -> promoted to Stored (no loss).
-        let sid2 = v.begin_capture(77, rex.clone(), 500, true).unwrap();
-        let rep2 = v.reconcile_after_restart(&BTreeSet::new());
-        assert_eq!(rep2.promoted_captures, 1);
-        assert_eq!(v.spells[&sid2].phase, SpellPhase::Stored);
-
-        // Begin cast -> double-cast locked out (anti-dupe!).
-        let (tx, _) = v.begin_cast(77, sid2, 100).unwrap();
-        assert_eq!(v.begin_cast(77, sid2, 101), Err(VaultError::SpellBusy(sid2)));
-
-        // Crash mid-cast BEFORE actor saved in world -> rolls back to Stored (no loss!).
-        let rep3 = v.reconcile_after_restart(&BTreeSet::new());
-        assert_eq!(rep3.rolled_back_casts, 1);
-        assert_eq!(v.spells[&sid2].phase, SpellPhase::Stored);
-
-        // Cast again, crash AFTER actor saved in world -> finalized removal (no dupe!).
-        let _ = v.begin_cast(77, sid2, 102).unwrap();
-        let rep4 = v.reconcile_after_restart(&live);
-        assert_eq!(rep4.finalized_casts, 1);
-        assert!(v.spells.is_empty());
-        // Admin recovery still holds the dino backup!
-        assert!(v.recovery.contains_key(&dk));
-        let _ = (sid, tx);
-    }
-
-    #[test]
-    fn cross_server_transfer_rejects_replay_and_book_trades_move_spells() {
-        let mut origin = SpellVault::new();
-        let mut dest = SpellVault::new();
-        let sid = origin.begin_capture(10, sample_dino(3, 4, "Dodo_Character_BP_C"), 500, true).unwrap();
-        origin.commit_capture(sid).unwrap();
-        // Trade spell to another book
-        origin.move_spell_to_book(sid, 20, 500).unwrap();
-        assert_eq!(origin.spells_in_book(10).len(), 0);
-        assert_eq!(origin.spells_in_book(20).len(), 1);
-
-        // Cross-server transfer with single-use token
-        let exported = origin.export_book_for_transfer(20, "xfer-abc-123".into(), 500);
-        assert_eq!(exported.len(), 1);
-        assert_eq!(dest.import_book_from_transfer("xfer-abc-123", exported.clone()), Ok(1));
-        assert_eq!(dest.import_book_from_transfer("xfer-abc-123", exported), Err(VaultError::TransferAlreadyClaimed));
-        assert_eq!(origin.finalize_transfer_export("xfer-abc-123"), 1);
-        assert!(origin.spells.is_empty());
-        assert_eq!(dest.spells_in_book(20).len(), 1);
+    fn passive_progress_heals_and_never_touches_food() {
+        let rules = RulesSettings::default();
+        let mut dino = sample_dino(1, 2, "Rex_Character_BP_C");
+        let food = dino.current_stats[4];
+        rules.apply_passive_progress(&mut dino, 3_600.0);
+        assert_eq!(dino.current_stats[0], dino.max_stats[0]);
+        assert_eq!(dino.current_stats[2], 0.0);
+        assert_eq!(dino.current_stats[4], food);
     }
 
     #[test]
@@ -1046,10 +772,10 @@ mod tests {
                 flags: 1,
                 imprint_pct: 100,
                 mating_ready_secs: 0,
-                hp_max: 35000,
                 melee_pct: 820,
                 color_ids: [1, 2, 3, 4, 5, 6],
                 items_count: 10,
+                stats: WireStats { current: [35000, 1500, 0, 750, 4200, 310], max: [38000, 1920, 2800, 750, 6000, 500], speed_pct: 108 },
             })
             .collect();
         let chunks = encode_list_chunks(&entries);

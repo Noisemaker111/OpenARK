@@ -11,6 +11,7 @@
 
 mod ark;
 mod book;
+pub use book::{CLIP_FPS, export_clip};
 pub mod scenes;
 
 use crate::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle, TextureRef};

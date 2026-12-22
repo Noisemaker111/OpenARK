@@ -59,6 +59,10 @@ pub fn lower<'a>(list: &'a DrawList, bound: impl Fn(TextureRef) -> bool) -> Vec<
                 push(&mut out, TextureRef::White, *blend, &s);
             }
             DrawCmd::Triangle { tex, blend, tris } => {
+                // A missing icon must vanish here too, not fill its shape with solid tint.
+                if tex.ark_tex().is_some() && !bound(*tex) {
+                    continue;
+                }
                 let tmp: Vec<FCanvasUVTri> = tris
                     .iter()
                     .map(|t| FCanvasUVTri {
@@ -171,6 +175,12 @@ mod tests {
         let mut list = DrawList::new(1920.0, 1080.0);
         list.draw_nine_slice(0.0, 0.0, 100.0, 50.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 1.0), crate::tex::tex_ref(ArkUiTex::BorderBg));
         list.draw_ui_icon(0.0, 0.0, 16.0, 16.0, palette::ACCENT, ArkUiTex::StatHealth);
+        let v = |x, y| crate::draw_cmd::TriVert::new(x, y, 0.0, 0.0, palette::ACCENT);
+        list.cmds.push(DrawCmd::Triangle {
+            tex: crate::tex::tex_ref(ArkUiTex::StatHealth),
+            blend: BlendMode::Translucent,
+            tris: vec![[v(0.0, 0.0), v(8.0, 0.0), v(0.0, 8.0)]],
+        });
         let unbound = lower(&list, |_| false);
         assert!(matches!(&unbound[..], [Lowered::Tris { tex: TextureRef::White, tris, .. }] if tris.len() == 10));
         let bound = lower(&list, |_| true);

@@ -1,22 +1,24 @@
 //! Game-thread Linux server half of Spell Book (`ark-render/crates/livemods/src/spell_book`).
 //!
 //! - Watches `spell-book.json` live via `DirWatch` (defaults to `enabled: false` on trunk).
-//! - Reconciles `spell-book-vault.json` on first pass against live world dinos so a crash or
-//!   restart mid-capture or mid-cast can never lose or duplicate a dino.
-//! - Handles `arkmods spellbook <capture|cast|list|fav|move|recover>` from capable clients.
+//! - Stores a dino as the engine's own cryopod bytes (`ark_server_abi::dino_data`) in the cluster's
+//!   shared folder, and settles those files against the loaded world after a restart (`vault.rs`).
+//! - Handles `arkmods spellbook <capture|cast|list|fav>` from capable clients. The book is always the
+//!   sender's own: a book id from the client is ignored.
 //! - Broadcasts `spellbook fx ...` to every nearby capable player when a spell is cast so
 //!   everyone sees the dino's glyph rise out of the ground and light the surroundings.
 
+use super::vault::{Folder, Vault};
 use super::{CaptureCandidate, ReleaseCheck, authorize_capture, authorize_release, prepare_for_summon, to_wire_summary};
 use crate::players::{self, Player};
-use ark_contracts::kv::atomic_write_logged;
 use ark_contracts::spell_book::{
-    DinoBehavior, DinoSnapshot, ItemSlotKind, SETTINGS_FILE, SpellBookSettings, SpellVault, StoredItem, VAULT_FILE,
-    VERB, WireCastFx, encode_config, encode_fx, encode_list_chunks, encode_list_del, encode_list_reset, encode_result,
+    DinoBehavior, DinoSnapshot, ItemSlotKind, SETTINGS_FILE, SpellBookSettings, StoredItem, VAULT_DIR, VERB, WireCastFx,
+    encode_config, encode_fx, encode_list_chunks, encode_list_del, encode_list_reset, encode_result,
 };
+use ark_server_abi::dino_data::{self, DinoData, SpawnError};
 use ark_server_abi::engrams::set_engram_override;
 use ark_server_abi::reflect;
-use ark_server_abi::reflect_call::{ReflectValue, call_ufunc};
+use ark_server_abi::reflect_call::{ReflectValue, call_ufunc, get_prop_by_path};
 use ark_server_abi::ue::{WeakPtr, is_canonical_ptr, is_valid_uobj, weak_get, write_ue_fstring};
 use ark_server_abi::watch::Changed;
 use ark_server_abi::world::{
@@ -25,18 +27,84 @@ use ark_server_abi::world::{
 };
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const ENGRAM_INTERVAL: Duration = Duration::from_secs(5);
 const FX_BROADCAST_RADIUS_UU: f32 = 25_000.0;
 
+const SETTLE_INTERVAL: Duration = Duration::from_secs(10);
+/// A world file this much newer than a change holds it: a save already being written when the
+/// change happened finishes within seconds.
+const SAVE_MARGIN: Duration = Duration::from_secs(30);
+
+/// The books of this map, open once the world is loaded.
+struct Books {
+    disk: Folder,
+    map: String,
+    boot: String,
+    /// The map's `.ark`, whose timestamp says when the world was last saved.
+    save_file: PathBuf,
+    /// Records waiting for that save.
+    waiting: Vec<u64>,
+    settled_at: Instant,
+}
+
+impl Books {
+    fn vault(&self) -> Vault<'_, Folder> {
+        Vault { disk: &self.disk, map: &self.map, boot: &self.boot }
+    }
+
+    fn open(dir: &Path, cfg: &SpellBookSettings, world: usize) -> Books {
+        let shared = cfg.rules.share_across_cluster.then(|| command_line_value("ClusterDirOverride")).flatten();
+        let root = shared.map_or_else(|| dir.join(VAULT_DIR), |cluster| Path::new(&cluster).join(VAULT_DIR));
+        let saved = std::env::current_exe().ok().and_then(|exe| exe.ancestors().nth(3).map(|g| g.join("Saved")));
+        let folder = command_line_value("AltSaveDirectoryName").unwrap_or_else(|| "SavedArks".into());
+        let save_file = saved.unwrap_or_default().join(folder).join(format!("{}.ark", reflect::obj_name(world)));
+        if !save_file.is_file() {
+            eprintln!("spellbook: no world file at {} yet; books settle after a restart", save_file.display());
+        }
+        let map = ark_contracts::paths::map_name(Some(dir));
+        let mut books = Books { disk: Folder(root), map, boot: boot_id(), save_file, waiting: Vec::new(), settled_at: Instant::now() };
+        let alive = collect_live_dino_keys(world);
+        books.waiting = books.vault().recover(|key| alive.contains(&key));
+        books
+    }
+
+    fn settle(&mut self) {
+        if self.waiting.is_empty() || self.settled_at.elapsed() < SETTLE_INTERVAL {
+            return;
+        }
+        self.settled_at = Instant::now();
+        let written = std::fs::metadata(&self.save_file).and_then(|m| m.modified()).ok();
+        let saved_after = |at: u64| written.is_some_and(|w| w > UNIX_EPOCH + Duration::from_secs(at) + SAVE_MARGIN);
+        let vault = Vault { disk: &self.disk, map: &self.map, boot: &self.boot };
+        self.waiting.retain(|&id| vault.settle(id, saved_after));
+    }
+}
+
+/// `Name=value` from the server's command line, as its own argument or a `?` option.
+fn command_line_value(name: &str) -> Option<String> {
+    let raw = std::fs::read("/proc/self/cmdline").ok()?;
+    let text = String::from_utf8_lossy(&raw);
+    text.split(['\0', '?']).find_map(|part| {
+        let (key, value) = part.trim_start_matches('-').split_once('=')?;
+        (key.eq_ignore_ascii_case(name) && !value.trim().is_empty()).then(|| value.trim().trim_matches('"').to_string())
+    })
+}
+
+/// This process, as distinct from an earlier or later run of the same map.
+fn boot_id() -> String {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let started = stat.rsplit(')').next().and_then(|rest| rest.split_whitespace().nth(19)).unwrap_or("0");
+    format!("{}-{started}", std::process::id())
+}
+
 #[derive(Default)]
 struct Live {
     loaded: bool,
-    reconciled: bool,
     cfg: SpellBookSettings,
-    vault: SpellVault,
+    books: Option<Books>,
     next_cast_id: u64,
     last_cast: HashMap<Player, Instant>,
     engram_at: Option<Instant>,
@@ -57,22 +125,6 @@ fn load_settings(dir: &Path) -> SpellBookSettings {
             SpellBookSettings::default()
         }),
         Err(_) => SpellBookSettings::default(),
-    }
-}
-
-fn load_vault(dir: &Path) -> SpellVault {
-    match std::fs::read_to_string(dir.join(VAULT_FILE)) {
-        Ok(s) => serde_json::from_str(&s).unwrap_or_else(|e| {
-            eprintln!("spellbook: {VAULT_FILE} unreadable ({e}); starting empty vault");
-            SpellVault::new()
-        }),
-        Err(_) => SpellVault::new(),
-    }
-}
-
-fn save_vault(dir: &Path, vault: &SpellVault) {
-    if let Ok(json) = serde_json::to_string_pretty(vault) {
-        atomic_write_logged("spellbook", &dir.join(VAULT_FILE), &json);
     }
 }
 
@@ -213,15 +265,6 @@ fn game_state_network_time(gm: usize) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn write_fstring_prop(obj: usize, field: &'static str, val: &str) {
-    if val.is_empty() {
-        return;
-    }
-    if let Some(off) = reflect::offset(obj, field) {
-        let _ = unsafe { write_ue_fstring(obj + off, val) };
-    }
-}
-
 fn snapshot_dino(dino: usize, gs_net_time: f64, cfg: &SpellBookSettings) -> DinoSnapshot {
     let cls = reflect::obj_class(dino);
     let species_class = reflect::class_name(dino);
@@ -297,83 +340,97 @@ fn snapshot_dino(dino: usize, gs_net_time: f64, cfg: &SpellBookSettings) -> Dino
         },
         buffs: Vec::new(),
         items: read_dino_items(dino, cfg.rules.keep_saddle, cfg.rules.keep_inventory),
-        native_dino_data_b64: String::new(),
+        dino_name: String::new(),
+        name_in_map: String::new(),
         captured_unix_s: now_u,
     }
 }
 
-/// Restores all captured identity, stats, levels, colors, breeding/cuddle timers, and behavioral
-/// toggles onto a freshly summoned `APrimalDinoCharacter` actor.
-fn apply_dino_snapshot(
-    actor: usize,
-    snap: &DinoSnapshot,
-    gs_net_time: f64,
-    now_u: u64,
-    team: i32,
-    cfg: &SpellBookSettings,
-) {
-    let _ = reflect::set(actor, "TargetingTeam", team);
-    if snap.dino_id1 != 0 || snap.dino_id2 != 0 {
-        let _ = reflect::set(actor, "DinoID1", snap.dino_id1);
-        let _ = reflect::set(actor, "DinoID2", snap.dino_id2);
+/// The rules' extras on a freshly summoned dino, which arrives exactly as it was stored.
+fn apply_after_spawn(actor: usize, stored: &DinoSnapshot, now_u: u64, gs_net_time: f64, cfg: &SpellBookSettings) {
+    let mut rested = stored.clone();
+    prepare_for_summon(&mut rested, now_u, &cfg.rules);
+    if stored.is_baby && stored.next_cuddle_secs > 0.0 {
+        let _ = reflect::set(actor, "BabyNextCuddleTime", gs_net_time + f64::from(stored.next_cuddle_secs));
     }
-    write_fstring_prop(actor, "TamedName", &snap.tamed_name);
-    write_fstring_prop(actor, "OwningPlayerName", &snap.owner_name);
-    write_fstring_prop(actor, "TribeName", &snap.tribe_name);
-    write_fstring_prop(actor, "ImprinterName", &snap.imprinter_name);
-    let _ = reflect::set(actor, "ImprinterPlayerDataID", snap.imprinter_id);
-    let _ = reflect::set_bool(actor, "bIsFemale", snap.is_female);
-    let _ = reflect::set_bool(actor, "bNeutered", snap.is_neutered);
-    let _ = reflect::set_bool(actor, "bIsBaby", snap.is_baby);
-    let _ = reflect::set(actor, "BabyAge", snap.baby_age);
-    let _ = reflect::set(actor, "ColorSetIndices", snap.color_ids);
-
-    if snap.mating_ready_unix_s > now_u {
-        let rem = (snap.mating_ready_unix_s - now_u) as f64;
-        let _ = reflect::set(actor, "NextAllowedMatingTime", gs_net_time + rem);
-    } else {
-        let _ = reflect::set(actor, "NextAllowedMatingTime", 0.0f64);
+    if rested.mating_ready_unix_s != stored.mating_ready_unix_s {
+        let left = rested.mating_ready_unix_s.saturating_sub(now_u) as f64;
+        let _ = reflect::set(actor, "NextAllowedMatingTime", gs_net_time + left);
     }
-    if snap.is_baby && snap.next_cuddle_secs > 0.0 {
-        let _ = reflect::set(actor, "BabyNextCuddleTime", gs_net_time + f64::from(snap.next_cuddle_secs));
+    let Some(sc) = reflect::get::<usize>(actor, "MyCharacterStatusComponent").filter(|&s| unsafe { is_valid_uobj(s) }) else {
+        return;
+    };
+    if rested.xp != stored.xp {
+        let _ = reflect::set(sc, "ExperiencePoints", rested.xp);
     }
-
-    if let Some(sc) = reflect::get::<usize>(actor, "MyCharacterStatusComponent").filter(|&s| unsafe { is_valid_uobj(s) }) {
-        let _ = reflect::set(sc, "BaseCharacterLevel", i32::from(snap.base_level));
-        let _ = reflect::set(sc, "ExtraCharacterLevel", snap.extra_level);
-        let _ = reflect::set(sc, "ExperiencePoints", snap.xp);
-        let _ = reflect::set(sc, "DinoImprintingQuality", snap.imprint_quality);
-        let wild_u8 = snap.wild_points.map(|v| v.min(255) as u8);
-        let tamed_u8 = snap.tamed_points.map(|v| v.min(255) as u8);
-        let _ = reflect::set(sc, "NumberOfLevelUpPointsApplied", wild_u8);
-        let _ = reflect::set(sc, "NumberOfLevelUpPointsAppliedTamed", tamed_u8);
-        let _ = reflect::set(sc, "MaxStatusValues", snap.max_stats);
-        let _ = reflect::set(sc, "CurrentStatusValues", snap.current_stats);
-    }
-
-    if cfg.rules.keep_behavior_toggles {
-        let b = &snap.behavior;
-        let _ = reflect::set(actor, "TamedAggressionLevel", b.aggression_level);
-        let _ = reflect::set(actor, "FollowStoppingDistance", b.follow_distance.clamp(0, 255) as u8);
-        let _ = reflect::set(actor, "TamedAITargetingRange", b.target_range.clamp(0, 255) as u8);
-        let _ = reflect::set_bool(actor, "bCollectVictimItems", b.victim_item_collection);
-        let _ = reflect::set_bool(actor, "bTamedWanderHarvest", b.harvest_resources);
-        let _ = reflect::set_bool(actor, "bEnableTamedMating", b.enable_mating);
-        let _ = reflect::set_bool(actor, "bEnableTamedWandering", b.enable_wandering);
-        let _ = reflect::set_bool(actor, "bIsInTurretMode", b.turret_mode);
-        let _ = reflect::set_bool(actor, "bIgnoreAllWhistles", b.ignore_whistles);
-        let _ = reflect::set_bool(actor, "bIgnoreAllyLook", !b.ally_looking);
-        let _ = reflect::set_bool(actor, "bTamedAIAllowSpecialAttacks", b.ai_special_attacks);
-        let _ = reflect::set(actor, "TribeGroupInventoryRank", b.tribe_rank_group);
+    if let Some(mut values) = reflect::get::<[f32; 12]>(sc, "CurrentStatusValues") {
+        // Health, stamina, torpor.
+        for stat in 0..3 {
+            values[stat] += rested.current_stats[stat] - stored.current_stats[stat];
+        }
+        let _ = reflect::set(sc, "CurrentStatusValues", values);
     }
 }
 
-fn send_book_list(p: Player, vault: &SpellVault, book_id: u64) {
+/// Where the dino's centre goes for a ground point the player picked: lifted by its own height, and
+/// pushed out far enough that a big one does not appear on top of them.
+fn spawn_spot(class: usize, ground: [f32; 3], sender: [f32; 3]) -> [f32; 3] {
+    let cdo = class_cdo(class);
+    let size = |field: &str| match get_prop_by_path(cdo, field) {
+        Ok(ReflectValue::Float(v)) if v.is_finite() && v > 0.0 => v as f32,
+        _ => 0.0,
+    };
+    let half_height = size("CapsuleComponent.CapsuleHalfHeight");
+    let clear = size("CapsuleComponent.CapsuleRadius") + 150.0;
+    let (dx, dy) = (ground[0] - sender[0], ground[1] - sender[1]);
+    let away = dx.hypot(dy);
+    let out = if away > 1.0 && away < clear { clear / away } else { 1.0 };
+    [sender[0] + dx * out, sender[1] + dy * out, ground[2] + half_height + 20.0]
+}
+
+/// Whether the object property `field` of `obj` (or any entry of an object array) is set.
+fn refers(obj: usize, field: &str) -> bool {
+    match get_prop_by_path(obj, field) {
+        Ok(ReflectValue::Object { .. }) => true,
+        Ok(ReflectValue::Array(items)) => items.iter().any(|i| matches!(i, ReflectValue::Object { .. })),
+        _ => false,
+    }
+}
+
+fn has_saddle_buildings(world: usize, dino: usize) -> bool {
+    let id1 = reflect::get::<u32>(dino, "DinoID1").unwrap_or(0);
+    let mut found = false;
+    for_each_actor_while(world, |a| {
+        if unsafe { is_valid_uobj(a) } && reflect::is_a(a, "PrimalStructure") {
+            found = (id1 != 0 && reflect::get::<u32>(a, "AttachedToDinoID1") == Some(id1))
+                || reflect::get::<WeakPtr>(a, "SaddleDino").is_some_and(|w| weak_get(&w) == dino);
+        }
+        !found
+    });
+    found
+}
+
+fn send_book_list(p: Player, books: &Books, owner: u64) {
     let now = now_unix_s();
-    let summaries: Vec<_> = vault.spells_in_book(book_id).into_iter().map(|s| to_wire_summary(s, now)).collect();
-    players::send(p, &encode_list_reset(book_id));
+    let mut spells = books.vault().book(owner);
+    spells.sort_by_key(|s| (!s.favorite, s.dino.captured_unix_s));
+    let summaries: Vec<_> = spells.iter().map(|s| to_wire_summary(s, now)).collect();
+    players::send(p, &encode_list_reset(owner));
     for m in encode_list_chunks(&summaries) {
         players::send(p, &m);
+    }
+}
+
+fn send_fx(capable: &HashSet<Player>, fx: &WireCastFx) {
+    let msg = encode_fx(fx);
+    for &viewer in capable {
+        let (body, _) = ark_server_abi::survivor::resolve_survivor(viewer.pc);
+        let near = actor_location_yaw(body).is_none_or(|(at, _)| {
+            (0..3).map(|i| (at[i] - fx.pos[i]).powi(2)).sum::<f32>() <= FX_BROADCAST_RADIUS_UU * FX_BROADCAST_RADIUS_UU
+        });
+        if near {
+            players::send(viewer, &msg);
+        }
     }
 }
 
@@ -397,9 +454,8 @@ pub fn tick(dir: &Path, gm: usize, capable: &HashSet<Player>, ch: &Changed) {
         let now = Instant::now();
         if !l.loaded {
             l.cfg = load_settings(dir);
-            l.vault = load_vault(dir);
             l.loaded = true;
-            eprintln!("spellbook: loaded (enabled={}, book_name='{}', {} stored spells)", l.cfg.enabled, l.cfg.book_name, l.vault.spells.len());
+            eprintln!("spellbook: loaded (enabled={}, book_name='{}')", l.cfg.enabled, l.cfg.book_name);
             for &p in capable {
                 players::send(p, &encode_config(&l.cfg));
             }
@@ -407,6 +463,9 @@ pub fn tick(dir: &Path, gm: usize, capable: &HashSet<Player>, ch: &Changed) {
         if ch.has(SETTINGS_FILE) {
             let next = load_settings(dir);
             if next != l.cfg {
+                if next.rules.share_across_cluster != l.cfg.rules.share_across_cluster {
+                    l.books = None;
+                }
                 l.cfg = next;
                 eprintln!("spellbook: live-reloaded {SETTINGS_FILE} (enabled={}, dir={:?}, name='{}')", l.cfg.enabled, l.cfg.glyph.direction, l.cfg.book_name);
                 for &p in capable {
@@ -414,16 +473,12 @@ pub fn tick(dir: &Path, gm: usize, capable: &HashSet<Player>, ch: &Changed) {
                 }
             }
         }
-        if !l.reconciled {
-            let world = if unsafe { is_valid_uobj(gm) } { unsafe { get_world_from_actor(gm) } } else { game_world() };
-            if world != 0 {
-                let live_keys = collect_live_dino_keys(world);
-                let rep = l.vault.reconcile_after_restart(&live_keys);
-                if rep.aborted_captures + rep.promoted_captures + rep.finalized_casts + rep.rolled_back_casts > 0 {
-                    eprintln!("spellbook: post-restart reconcile: {rep:?}");
-                    save_vault(dir, &l.vault);
-                }
-                l.reconciled = true;
+        let world = world_of(gm);
+        if world != 0 {
+            let Live { books, cfg, .. } = &mut *l;
+            match books {
+                Some(books) => books.settle(),
+                None => *books = Some(Books::open(dir, cfg, world)),
             }
         }
         if l.cfg.enabled && l.engram_at.is_none_or(|t| now.duration_since(t) >= ENGRAM_INTERVAL) {
@@ -431,6 +486,10 @@ pub fn tick(dir: &Path, gm: usize, capable: &HashSet<Player>, ch: &Changed) {
             apply_engram_and_name(gm, &l.cfg);
         }
     });
+}
+
+fn world_of(gm: usize) -> usize {
+    if unsafe { is_valid_uobj(gm) } { unsafe { get_world_from_actor(gm) } } else { game_world() }
 }
 
 fn parse_vec3(s: &str) -> Option<[f32; 3]> {
@@ -441,209 +500,177 @@ fn parse_vec3(s: &str) -> Option<[f32; 3]> {
     (x.is_finite() && y.is_finite() && z.is_finite()).then_some([x, y, z])
 }
 
-pub fn client_command(dir: &Path, gm: usize, p: Player, capable: &HashSet<Player>, text: &str) {
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt()
+}
+
+/// The sender as the rules see them.
+struct Sender {
+    p: Player,
+    world: usize,
+    owner: u64,
+    alive: bool,
+    pos: [f32; 3],
+    team: i32,
+}
+
+fn capture(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, rest: &str) -> Result<String, String> {
+    let dk = rest.rsplit('|').next().unwrap_or("").trim().parse::<u64>().map_err(|_| "usage: capture <book>|<dino>")?;
+    let dino = find_dino_by_key(who.world, dk).ok_or("dino not found")?;
+    let at = actor_location_arr(dino).unwrap_or([0.0; 3]);
+    let cand = CaptureCandidate {
+        dino_key: dk,
+        species_class: reflect::class_name(dino),
+        team: reflect::get::<i32>(dino, "TargetingTeam").unwrap_or(0),
+        dead: reflect::get_bool(dino, "bIsDead") == Some(true),
+        ridden: weak_valid(dino, "Rider") || refers(dino, "CarriedCharacter") || refers(dino, "PassengerPerSeat"),
+        is_baby: reflect::get_bool(dino, "bIsBaby") == Some(true),
+        cryo_sick: false,
+        has_platform_structures: has_saddle_buildings(who.world, dino),
+        dist_uu: distance(at, who.pos),
+    };
+    authorize_capture(&l.cfg, who.alive, who.team, &cand).map_err(|e| e.message())?;
+    let books = l.books.as_mut().ok_or("Spell Book is still waking up")?;
+    if books.vault().book(who.owner).len() >= l.cfg.rules.max_stored_per_book {
+        return Err("Your book is full".into());
+    }
+    let mut snap = snapshot_dino(dino, game_state_network_time(gm), &l.cfg);
+    // Safety: a live dino found this tick, on the game thread.
+    let data = unsafe { dino_data::capture(dino) }.map_err(|e| format!("could not read the dino: {e}"))?;
+    snap.dino_name.clone_from(&data.name);
+    snap.name_in_map.clone_from(&data.name_in_map);
+    let title = if snap.tamed_name.trim().is_empty() { snap.species_name.clone() } else { snap.tamed_name.clone() };
+    let species_class = snap.species_class.clone();
+    let id = books
+        .vault()
+        .store(who.owner, snap, &data.bytes, now_unix_s(), || call_ufunc(dino, "K2_DestroyActor", &[], &[]).is_ok())
+        .map_err(|e| e.message())?;
+    books.waiting.push(id);
+    send_book_list(who.p, books, who.owner);
+    l.next_cast_id += 1;
+    let fx = WireCastFx {
+        cast_id: l.next_cast_id,
+        species_class,
+        pos: at,
+        normal: [0.0, 0.0, 1.0],
+        yaw_deg: 0.0,
+        radius_uu: 340.0 * l.cfg.glyph.scale.clamp(0.4, 3.0),
+        duration_ms: (l.cfg.glyph.rise_secs * 900.0).round().max(600.0) as u32,
+        direction: l.cfg.glyph.direction,
+    };
+    send_fx(capable, &fx);
+    Ok(format!("Bound {title} into {}", l.cfg.book_name))
+}
+
+fn cast(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, rest: &str) -> Result<String, String> {
+    let parts: Vec<&str> = rest.split('|').collect();
+    let (Some(spell_id), Some(pos), Some(normal), Some(yaw)) = (
+        parts.get(1).and_then(|s| s.trim().parse::<u64>().ok()),
+        parts.get(2).and_then(|s| parse_vec3(s)),
+        parts.get(3).and_then(|s| parse_vec3(s)),
+        parts.get(4).and_then(|s| s.trim().parse::<f32>().ok()).filter(|y| y.is_finite()),
+    ) else {
+        return Err("usage: cast <book>|<spell>|<x,y,z>|<nx,ny,nz>|<yaw>".into());
+    };
+    let started = Instant::now();
+    let cooldown_left_s = l.last_cast.get(&who.p).map_or(0, |&t| {
+        let cooldown = Duration::from_secs_f32(l.cfg.rules.cast_cooldown_secs.max(0.0));
+        cooldown.saturating_sub(started.duration_since(t)).as_secs_f32().ceil() as u32
+    });
+    let books = l.books.as_mut().ok_or("Spell Book is still waking up")?;
+    let species_class = books.vault().get(who.owner, spell_id).ok_or("That spell is not in your book")?.dino.species_class;
+    let check = ReleaseCheck {
+        species_class,
+        requires_water: false,
+        target_in_water: true,
+        in_boss_arena: false,
+        in_cave: false,
+        near_enemy_base: false,
+        has_room: true,
+        dist_uu: distance(pos, who.pos),
+        over_tame_limit: false,
+        cooldown_left_s,
+        missing_cost_item: None,
+    };
+    authorize_release(&l.cfg, who.alive, &check).map_err(|e| e.message())?;
+    let (now_u, gs_net_time, cfg) = (now_unix_s(), game_state_network_time(gm), &l.cfg);
+    let spell = books
+        .vault()
+        .summon(who.owner, spell_id, now_u, |spell, bytes| {
+            let class = load_class(&spell.dino.species_path).map_err(|_| "that dino's mod is not loaded on this map")?;
+            let data = DinoData { bytes: bytes.to_vec(), name_in_map: spell.dino.name_in_map.clone(), name: spell.dino.dino_name.clone() };
+            // Safety: the class, world and controller were just resolved on the game thread.
+            let spot = spawn_spot(class, pos, who.pos);
+            let actor = unsafe { dino_data::spawn(&data, class, who.world, spot, yaw, who.team, who.p.pc) }.map_err(|e| match e {
+                SpawnError::Duplicate => "that dino is already out in this world".to_string(),
+                SpawnError::Failed(why) => why,
+            })?;
+            apply_after_spawn(actor, &spell.dino, now_u, gs_net_time, cfg);
+            Ok(())
+        })
+        .map_err(|e| e.message())?;
+    books.waiting.push(spell_id);
+    l.last_cast.insert(who.p, started);
+    players::send(who.p, &encode_list_del(spell_id));
+    l.next_cast_id += 1;
+    let fx = WireCastFx {
+        cast_id: l.next_cast_id,
+        species_class: spell.dino.species_class.clone(),
+        pos,
+        normal,
+        yaw_deg: yaw,
+        radius_uu: 380.0 * l.cfg.glyph.scale.clamp(0.4, 3.0),
+        duration_ms: ((l.cfg.glyph.rise_secs + l.cfg.glyph.linger_secs) * 1000.0).round() as u32,
+        direction: l.cfg.glyph.direction,
+    };
+    send_fx(capable, &fx);
+    let title = if spell.dino.tamed_name.is_empty() { spell.dino.species_name } else { spell.dino.tamed_name };
+    Ok(format!("Summoned {title}"))
+}
+
+pub fn client_command(_dir: &Path, gm: usize, p: Player, capable: &HashSet<Player>, text: &str) {
     let arg = text.strip_prefix(&format!("arkmods {VERB} ")).unwrap_or("").trim();
     let (sub, rest) = arg.split_once(' ').unwrap_or((arg, ""));
-    let world = if unsafe { is_valid_uobj(gm) } { unsafe { get_world_from_actor(gm) } } else { game_world() };
-    let (surv, _) = ark_server_abi::survivor::resolve_survivor(p.pc);
-    let alive = surv != 0 && reflect::get_bool(surv, "bIsDead") != Some(true);
-    let sender_pos = if surv != 0 { actor_location_arr(surv) } else { None }.unwrap_or([0.0; 3]);
-    let team = players::tribe_id(p);
-
+    let (body, _) = ark_server_abi::survivor::resolve_survivor(p.pc);
+    let who = Sender {
+        p,
+        world: world_of(gm),
+        owner: u64::try_from(players::player_data_id(p)).unwrap_or(0),
+        alive: body != 0 && reflect::get_bool(body, "bIsDead") != Some(true),
+        pos: if body != 0 { actor_location_arr(body) } else { None }.unwrap_or([0.0; 3]),
+        team: players::tribe_id(p),
+    };
+    if who.owner == 0 || who.world == 0 {
+        return;
+    }
     LIVE.with(|cell| {
         let mut l = cell.borrow_mut();
-        match sub {
+        let outcome = match sub {
             "list" => {
-                let book_id = rest.trim().parse::<u64>().unwrap_or(players::player_data_id(p) as u64);
-                send_book_list(p, &l.vault, book_id);
+                if let Some(books) = &l.books {
+                    send_book_list(p, books, who.owner);
+                }
+                return;
             }
-            "capture" => {
-                let Some((b_s, d_s)) = rest.split_once('|') else {
-                    players::send(p, &encode_result(false, "usage: capture <book_id>|<dino_key>"));
-                    return;
-                };
-                let (Ok(book_id), Ok(dk)) = (b_s.trim().parse::<u64>(), d_s.trim().parse::<u64>()) else {
-                    players::send(p, &encode_result(false, "bad capture ids"));
-                    return;
-                };
-                let Some(dino) = find_dino_by_key(world, dk) else {
-                    players::send(p, &encode_result(false, "dino not found"));
-                    return;
-                };
-                let dpos = actor_location_arr(dino).unwrap_or([0.0; 3]);
-                let dist = ((dpos[0] - sender_pos[0]).powi(2) + (dpos[1] - sender_pos[1]).powi(2) + (dpos[2] - sender_pos[2]).powi(2)).sqrt();
-                let cand = CaptureCandidate {
-                    dino_key: dk,
-                    species_class: reflect::class_name(dino),
-                    team: reflect::get::<i32>(dino, "TargetingTeam").unwrap_or(0),
-                    dead: reflect::get_bool(dino, "bIsDead") == Some(true),
-                    ridden: weak_valid(dino, "Rider"),
-                    is_baby: reflect::get_bool(dino, "bIsBaby") == Some(true),
-                    cryo_sick: false,
-                    has_platform_structures: false,
-                    dist_uu: dist,
-                };
-                if let Err(e) = authorize_capture(&l.cfg, alive, team, &cand) {
-                    players::send(p, &encode_result(false, &e.message()));
-                    return;
-                }
-                let gs_net_time = game_state_network_time(gm);
-                let snap = snapshot_dino(dino, gs_net_time, &l.cfg);
-                let title = if snap.tamed_name.trim().is_empty() { snap.species_name.clone() } else { snap.tamed_name.clone() };
-                let species_for_fx = snap.species_class.clone();
-                let max_per = l.cfg.rules.max_stored_per_book;
-                let prevent_dupe = l.cfg.rules.prevent_dupe_id;
-                let spell_id = match l.vault.begin_capture(book_id, snap, max_per, prevent_dupe) {
-                    Ok(id) => id,
-                    Err(e) => {
-                        let msg = encode_result(false, &format!("vault error: {e:?}"));
-                        players::send(p, &msg);
-                        return;
-                    }
-                };
-                // Atomic write-ahead BEFORE destroying live actor!
-                save_vault(dir, &l.vault);
-                if call_ufunc(dino, "K2_DestroyActor", &[], &[]).is_err() {
-                    l.vault.abort_capture(spell_id);
-                    save_vault(dir, &l.vault);
-                    let msg = encode_result(false, "could not bind dino actor");
-                    players::send(p, &msg);
-                    return;
-                }
-                let _ = l.vault.commit_capture(spell_id);
-                save_vault(dir, &l.vault);
-                // Broadcast glyph FX at the dino's spot so nearby players see it drawn into the book.
-                l.next_cast_id += 1;
-                let fx = WireCastFx {
-                    cast_id: l.next_cast_id,
-                    species_class: species_for_fx,
-                    pos: dpos,
-                    normal: [0.0, 0.0, 1.0],
-                    yaw_deg: 0.0,
-                    radius_uu: 340.0 * l.cfg.glyph.scale.clamp(0.4, 3.0),
-                    duration_ms: (l.cfg.glyph.rise_secs * 900.0).round().max(600.0) as u32,
-                    direction: l.cfg.glyph.direction,
-                };
-                let fx_msg = encode_fx(&fx);
-                for &viewer in capable {
-                    let (vsurv, _) = ark_server_abi::survivor::resolve_survivor(viewer.pc);
-                    let near = actor_location_yaw(vsurv).is_none_or(|(vp, _)| {
-                        let d2 = (vp[0] - dpos[0]).powi(2) + (vp[1] - dpos[1]).powi(2) + (vp[2] - dpos[2]).powi(2);
-                        d2 <= FX_BROADCAST_RADIUS_UU * FX_BROADCAST_RADIUS_UU
-                    });
-                    if near {
-                        players::send(viewer, &fx_msg);
-                    }
-                }
-                send_book_list(p, &l.vault, book_id);
-                let msg = encode_result(true, &format!("Bound {title} into {}", l.cfg.book_name));
-                players::send(p, &msg);
-            }
-            "cast" => {
-                let parts: Vec<&str> = rest.split('|').collect();
-                if parts.len() < 5 {
-                    players::send(p, &encode_result(false, "usage: cast <book_id>|<spell_id>|<x,y,z>|<nx,ny,nz>|<yaw>"));
-                    return;
-                }
-                let (Ok(book_id), Ok(spell_id), Some(pos), Some(normal), Ok(yaw)) = (
-                    parts[0].trim().parse::<u64>(),
-                    parts[1].trim().parse::<u64>(),
-                    parse_vec3(parts[2]),
-                    parse_vec3(parts[3]),
-                    parts[4].trim().parse::<f32>(),
-                ) else {
-                    players::send(p, &encode_result(false, "bad cast parameters"));
-                    return;
-                };
-                let now_inst = Instant::now();
-                let cool_left = l.last_cast.get(&p).map_or(0, |&t| {
-                    let cd = Duration::from_secs_f32(l.cfg.rules.cast_cooldown_secs.max(0.0));
-                    cd.saturating_sub(now_inst.duration_since(t)).as_secs_f32().ceil() as u32
-                });
-                let dist = ((pos[0] - sender_pos[0]).powi(2) + (pos[1] - sender_pos[1]).powi(2) + (pos[2] - sender_pos[2]).powi(2)).sqrt();
-                let species_class = l.vault.spells.get(&spell_id).map(|s| s.dino.species_class.clone()).unwrap_or_default();
-                let chk = ReleaseCheck {
-                    species_class: species_class.clone(),
-                    requires_water: false,
-                    target_in_water: true,
-                    in_boss_arena: false,
-                    in_cave: false,
-                    near_enemy_base: false,
-                    has_room: true,
-                    dist_uu: dist,
-                    over_tame_limit: false,
-                    cooldown_left_s: cool_left,
-                    missing_cost_item: None,
-                };
-                if let Err(e) = authorize_release(&l.cfg, alive, &chk) {
-                    players::send(p, &encode_result(false, &e.message()));
-                    return;
-                }
-                let now_u = now_unix_s();
-                let (tx_id, mut dino_snap) = match l.vault.begin_cast(book_id, spell_id, now_u) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let msg = encode_result(false, &format!("cast refused: {e:?}"));
-                        players::send(p, &msg);
-                        return;
-                    }
-                };
-                save_vault(dir, &l.vault);
-                prepare_for_summon(&mut dino_snap, now_u, &l.cfg.rules);
-
-                // Broadcast visual rising glyph FX to every nearby capable player!
-                l.next_cast_id += 1;
-                let fx = WireCastFx {
-                    cast_id: l.next_cast_id,
-                    species_class: dino_snap.species_class.clone(),
-                    pos,
-                    normal,
-                    yaw_deg: yaw,
-                    radius_uu: 380.0 * l.cfg.glyph.scale.clamp(0.4, 3.0),
-                    duration_ms: ((l.cfg.glyph.rise_secs + l.cfg.glyph.linger_secs) * 1000.0).round() as u32,
-                    direction: l.cfg.glyph.direction,
-                };
-                let fx_msg = encode_fx(&fx);
-                for &viewer in capable {
-                    let (vsurv, _) = ark_server_abi::survivor::resolve_survivor(viewer.pc);
-                    let near = actor_location_yaw(vsurv).is_none_or(|(vp, _)| {
-                        let d2 = (vp[0] - pos[0]).powi(2) + (vp[1] - pos[1]).powi(2) + (vp[2] - pos[2]).powi(2);
-                        d2 <= FX_BROADCAST_RADIUS_UU * FX_BROADCAST_RADIUS_UU
-                    });
-                    if near {
-                        players::send(viewer, &fx_msg);
-                    }
-                }
-
-                // Spawn actor via loaded class and restore identity/team/name; on failure, roll back cleanly!
-                let spawned = load_class(&dino_snap.species_path)
-                    .ok()
-                    .and_then(|cls| crate::probe::spawn_actor_at(world, cls, pos, [0.0, yaw, 0.0]));
-                let Some(actor) = spawned else {
-                    l.vault.abort_cast(spell_id, tx_id);
-                    save_vault(dir, &l.vault);
-                    let msg = encode_result(false, "could not summon dino here; spell returned to book");
-                    players::send(p, &msg);
-                    return;
-                };
-                let gs_net_time = game_state_network_time(gm);
-                apply_dino_snapshot(actor, &dino_snap, gs_net_time, now_u, team, &l.cfg);
-                let _ = l.vault.commit_cast(spell_id, tx_id);
-                save_vault(dir, &l.vault);
-                l.last_cast.insert(p, now_inst);
-                players::send(p, &encode_list_del(spell_id));
-                let title = if dino_snap.tamed_name.is_empty() { dino_snap.species_name } else { dino_snap.tamed_name };
-                players::send(p, &encode_result(true, &format!("Summoned {title}")));
-            }
+            "capture" => capture(&mut l, gm, &who, capable, rest),
+            "cast" => cast(&mut l, gm, &who, capable, rest),
             "fav" => {
-                if let Ok(sid) = rest.trim().parse::<u64>() {
-                    if let Some(s) = l.vault.spells.get_mut(&sid) {
-                        s.favorite = !s.favorite;
-                        save_vault(dir, &l.vault);
+                if let (Some(books), Ok(id)) = (&l.books, rest.trim().parse::<u64>()) {
+                    match books.vault().toggle_favorite(who.owner, id) {
+                        Ok(()) => send_book_list(p, books, who.owner),
+                        Err(e) => {
+                            players::send(p, &encode_result(false, &e.message()));
+                        }
                     }
                 }
+                return;
             }
-            _ => players::send(p, &encode_result(false, &format!("unknown spellbook verb '{sub}'"))),
-        }
+            _ => Err(format!("unknown spellbook verb '{sub}'")),
+        };
+        let (ok, text) = match outcome {
+            Ok(text) => (true, text),
+            Err(text) => (false, text),
+        };
+        players::send(p, &encode_result(ok, &text));
     });
 }

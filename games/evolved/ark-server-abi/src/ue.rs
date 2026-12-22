@@ -285,6 +285,31 @@ pub unsafe fn write_ue_fstring(addr: usize, s: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Fills an empty engine `TArray<uint8>` at `addr` with `bytes` in engine-owned memory, which
+/// [`free_ue_fstring`] (any engine array header) or the engine itself releases.
+///
+/// # Safety
+/// `addr` must point to a writable, empty or engine-allocated UE4 byte array.
+#[cfg(target_os = "linux")]
+pub unsafe fn write_ue_bytes(addr: usize, bytes: &[u8]) -> Result<(), String> {
+    let count = i32::try_from(bytes.len()).map_err(|_| "array too large")?;
+    if !unsafe { prologue_ok(FMEMORY_REALLOC, FMEMORY_REALLOC_PROLOGUE) } {
+        return Err("FMemory::Realloc prologue mismatch".into());
+    }
+    let realloc_fn: extern "C" fn(usize, usize, u32) -> usize = unsafe { std::mem::transmute(FMEMORY_REALLOC) };
+    let buf = realloc_fn(unsafe { *(addr as *const usize) }, bytes.len().max(1), 8);
+    if buf == 0 {
+        return Err("FMemory::Realloc returned null".into());
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf as *mut u8, bytes.len());
+        *(addr as *mut usize) = buf;
+        *((addr + 8) as *mut i32) = count;
+        *((addr + 12) as *mut i32) = count;
+    }
+    Ok(())
+}
+
 /// Frees UE4-owned `FString` storage at `addr` via `FMemory::Free` and zeros the header.
 ///
 /// # Safety

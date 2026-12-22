@@ -8,6 +8,7 @@
 pub mod catalog;
 pub mod glyph_draw;
 pub mod pages;
+pub mod rune;
 
 use crate::color::Color;
 use crate::draw_cmd::TextureRef;
@@ -403,6 +404,8 @@ pub struct BookModel {
     pub layout: PageLayout,
     /// The shown dino's live picture, sized to `pages::portrait_rect`.
     pub portrait: Option<TextureRef>,
+    /// The picture on the page a turning leaf is leaving.
+    pub turn_portrait: Option<TextureRef>,
 }
 
 impl BookModel {
@@ -1000,5 +1003,6 @@ pub fn sample_book() -> BookModel {
         page_turn_t: 0.0,
         layout: PageLayout::Spread,
         portrait: None,
+        turn_portrait: None,
     }
 }

@@ -1,0 +1,292 @@
+//! The stored dinos on disk: one record per dino, `d/<dino id>.json`, with the engine's save bytes
+//! beside it, and an empty `p<owner>/<dino id>` naming whose book to look in. One record per dino,
+//! not per owner: a tribemate storing the same dino replaces the record instead of adding a second.
+//!
+//! A crash rolls a map's world back to its last save, but not these files. So a record stays marked
+//! with the map and process that changed the world until a world save lands, and the next process
+//! settles every marked record against the world it loaded. Each write replaces one whole file, in
+//! an order where stopping between any two leaves every dino in exactly one place after that.
+
+use ark_contracts::spell_book::{DinoSnapshot, SpellState, StoredSpell};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+pub trait Disk {
+    fn read(&self, path: &str) -> Option<Vec<u8>>;
+    /// Replaces `path` whole, and durably before returning.
+    fn write(&self, path: &str, body: &[u8]) -> Result<(), String>;
+    fn remove(&self, path: &str);
+    /// Names directly inside `dir` (`""` = the root), sorted.
+    fn list(&self, dir: &str) -> Vec<String>;
+}
+
+pub struct Folder(pub PathBuf);
+
+impl Disk for Folder {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.0.join(path)).ok()
+    }
+
+    fn write(&self, path: &str, body: &[u8]) -> Result<(), String> {
+        let to = self.0.join(path);
+        let dir = to.parent().ok_or("no parent folder")?;
+        let tmp = to.with_extension(format!("tmp{}", std::process::id()));
+        let replace = || -> std::io::Result<()> {
+            std::fs::create_dir_all(dir)?;
+            let mut file = std::fs::File::create(&tmp)?;
+            file.write_all(body)?;
+            file.sync_all()?;
+            std::fs::rename(&tmp, &to)?;
+            std::fs::File::open(dir)?.sync_all()
+        };
+        replace().map_err(|e| format!("write {}: {e}", to.display()))
+    }
+
+    fn remove(&self, path: &str) {
+        let _ = std::fs::remove_file(self.0.join(path));
+    }
+
+    fn list(&self, dir: &str) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(self.0.join(dir)) else { return Vec::new() };
+        let mut names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+        names.sort();
+        names
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    NoSuchSpell,
+    AlreadyOut,
+    /// Stored on this other map, which has not saved its world since.
+    Settling(String),
+    /// The world refused its half; the record is as it was.
+    World(String),
+    Disk(String),
+}
+
+impl Refusal {
+    pub fn message(&self) -> String {
+        match self {
+            Self::NoSuchSpell => "That spell is not in your book".into(),
+            Self::AlreadyOut => "That dino is already out".into(),
+            Self::Settling(map) => format!("Still settling on {map}: it unlocks after that map's next save"),
+            Self::World(why) => format!("Spell Book: {why}"),
+            Self::Disk(why) => format!("Spell Book could not save: {why}"),
+        }
+    }
+}
+
+/// One server process's view of the books.
+pub struct Vault<'a, D: Disk> {
+    pub disk: &'a D,
+    pub map: &'a str,
+    /// Names this server process: a different one has reloaded the world from its last save.
+    pub boot: &'a str,
+}
+
+fn record_path(id: u64) -> String {
+    format!("d/{id}.json")
+}
+
+fn marker_path(owner: u64, id: u64) -> String {
+    format!("p{owner}/{id}")
+}
+
+impl<D: Disk> Vault<'_, D> {
+    fn record(&self, id: u64) -> Option<StoredSpell> {
+        let path = record_path(id);
+        let body = self.disk.read(&path)?;
+        match serde_json::from_slice(&body) {
+            Ok(spell) => Some(spell),
+            Err(e) => {
+                // Left in place for an admin: an unreadable record is never deleted.
+                eprintln!("spellbook: {path} unreadable: {e}");
+                None
+            }
+        }
+    }
+
+    pub fn get(&self, owner: u64, id: u64) -> Option<StoredSpell> {
+        self.record(id).filter(|s| s.owner == owner)
+    }
+
+    /// What the owner's book shows: every record of theirs whose dino is not out in a world.
+    pub fn book(&self, owner: u64) -> Vec<StoredSpell> {
+        self.disk
+            .list(&format!("p{owner}"))
+            .iter()
+            .filter_map(|name| self.get(owner, name.parse().ok()?))
+            .filter(|s| !matches!(s.state, SpellState::Summoned { .. }))
+            .collect()
+    }
+
+    fn put(&self, spell: &StoredSpell) -> Result<(), Refusal> {
+        let body = serde_json::to_vec(spell).map_err(|e| Refusal::Disk(e.to_string()))?;
+        self.disk.write(&record_path(spell.spell_id), &body).map_err(Refusal::Disk)
+    }
+
+    fn mine(&self, at_unix_s: u64, captured: bool) -> SpellState {
+        let (map, boot) = (self.map.to_string(), self.boot.to_string());
+        if captured {
+            SpellState::Captured { map, boot, at_unix_s }
+        } else {
+            SpellState::Summoned { map, boot, at_unix_s }
+        }
+    }
+
+    /// Takes a live dino into `owner`'s book. The record is on disk before `destroy` removes the
+    /// actor; a `destroy` that fails puts the book back as it was.
+    pub fn store(
+        &self,
+        owner: u64,
+        dino: DinoSnapshot,
+        data: &[u8],
+        now: u64,
+        destroy: impl FnOnce() -> bool,
+    ) -> Result<u64, Refusal> {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let id = dino.dino_key();
+        if id == 0 || data.is_empty() {
+            return Err(Refusal::World("this dino cannot be stored".into()));
+        }
+        let before = self.disk.read(&record_path(id));
+        let favorite = self.get(owner, id).is_some_and(|s| s.favorite);
+        let data_file = format!("{id}-{now}-{}-{}.bin", self.map, SEQ.fetch_add(1, Ordering::Relaxed));
+        let data_path = format!("d/{data_file}");
+        self.disk.write(&data_path, data).map_err(Refusal::Disk)?;
+        self.disk.write(&marker_path(owner, id), &[]).map_err(Refusal::Disk)?;
+        self.put(&StoredSpell { spell_id: id, owner, favorite, state: self.mine(now, true), data_file, dino })?;
+        if !destroy() {
+            self.restore(id, before);
+            self.disk.remove(&data_path);
+            return Err(Refusal::World("could not take the dino out of the world".into()));
+        }
+        Ok(id)
+    }
+
+    /// Puts a stored dino back into the world. The record says so before `spawn` runs; a `spawn`
+    /// that fails puts the book back as it was.
+    pub fn summon(
+        &self,
+        owner: u64,
+        id: u64,
+        now: u64,
+        spawn: impl FnOnce(&StoredSpell, &[u8]) -> Result<(), String>,
+    ) -> Result<StoredSpell, Refusal> {
+        let before = self.disk.read(&record_path(id));
+        let spell = self.get(owner, id).ok_or(Refusal::NoSuchSpell)?;
+        match &spell.state {
+            SpellState::Summoned { .. } => return Err(Refusal::AlreadyOut),
+            SpellState::Captured { map, .. } if map != self.map => return Err(Refusal::Settling(map.clone())),
+            _ => {}
+        }
+        let data = self.disk.read(&format!("d/{}", spell.data_file)).ok_or_else(|| Refusal::Disk("saved dino is missing".into()))?;
+        self.put(&StoredSpell { state: self.mine(now, false), ..spell.clone() })?;
+        if let Err(why) = spawn(&spell, &data) {
+            self.restore(id, before);
+            return Err(Refusal::World(why));
+        }
+        Ok(spell)
+    }
+
+    fn restore(&self, id: u64, before: Option<Vec<u8>>) {
+        let path = record_path(id);
+        match before {
+            Some(body) => {
+                if let Err(e) = self.disk.write(&path, &body) {
+                    eprintln!("spellbook: {e}");
+                }
+            }
+            None => self.disk.remove(&path),
+        }
+    }
+
+    pub fn toggle_favorite(&self, owner: u64, id: u64) -> Result<(), Refusal> {
+        let mut spell = self.get(owner, id).ok_or(Refusal::NoSuchSpell)?;
+        match &spell.state {
+            SpellState::Summoned { .. } => return Err(Refusal::AlreadyOut),
+            // That map is about to rewrite the record.
+            SpellState::Captured { map, .. } if map != self.map => return Err(Refusal::Settling(map.clone())),
+            _ => {}
+        }
+        spell.favorite = !spell.favorite;
+        self.put(&spell)
+    }
+
+    /// The world durably holds the dino: the record leaves the book, kept as the admin's copy.
+    fn retire(&self, spell: &StoredSpell) {
+        let id = spell.spell_id;
+        if let Some(data) = self.disk.read(&format!("d/{}", spell.data_file))
+            && let Ok(record) = serde_json::to_vec(spell)
+        {
+            let copy = self
+                .disk
+                .write(&format!("released/{id}.bin"), &data)
+                .and_then(|()| self.disk.write(&format!("released/{id}.json"), &record));
+            if let Err(e) = copy {
+                eprintln!("spellbook: {e}");
+                return;
+            }
+        }
+        self.disk.remove(&record_path(id));
+        self.disk.remove(&marker_path(spell.owner, id));
+        for name in self.disk.list("d") {
+            if name.ends_with(".bin") && name.starts_with(&format!("{id}-")) {
+                self.disk.remove(&format!("d/{name}"));
+            }
+        }
+    }
+
+    /// Settles one record of this process once `saved_after(at)` says the world has been saved
+    /// since the change. `true` while it still waits.
+    pub fn settle(&self, id: u64, saved_after: impl Fn(u64) -> bool) -> bool {
+        let Some(mut spell) = self.record(id) else { return false };
+        match &spell.state {
+            SpellState::Captured { map, boot, at_unix_s } if map == self.map && boot == self.boot => {
+                if !saved_after(*at_unix_s) {
+                    return true;
+                }
+                spell.state = SpellState::Stored;
+                self.put(&spell).is_err()
+            }
+            SpellState::Summoned { map, boot, at_unix_s } if map == self.map && boot == self.boot => {
+                if !saved_after(*at_unix_s) {
+                    return true;
+                }
+                self.retire(&spell);
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Run once the world is loaded. Records an earlier process of this map left marked are settled
+    /// against that world: a dino in it wins over its record, a dino missing from it stays in the
+    /// book. Returns this process's own marked records (a live code reload keeps the world).
+    pub fn recover(&self, world_has: impl Fn(u64) -> bool) -> Vec<u64> {
+        let mut waiting = Vec::new();
+        for name in self.disk.list("d") {
+            let Some(mut spell) = name.strip_suffix(".json").and_then(|id| self.record(id.parse().ok()?)) else { continue };
+            let (SpellState::Captured { map, boot, .. } | SpellState::Summoned { map, boot, .. }) = &spell.state else {
+                continue;
+            };
+            if map != self.map {
+                continue;
+            }
+            if boot == self.boot {
+                waiting.push(spell.spell_id);
+            } else if world_has(spell.spell_id) {
+                eprintln!("spellbook: {} is in the loaded world; taken out of p{}'s book", spell.spell_id, spell.owner);
+                self.retire(&spell);
+            } else {
+                spell.state = SpellState::Stored;
+                if let Err(e) = self.put(&spell) {
+                    eprintln!("spellbook: {}", e.message());
+                }
+            }
+        }
+        waiting
+    }
+}

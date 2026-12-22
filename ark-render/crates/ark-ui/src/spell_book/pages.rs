@@ -12,7 +12,7 @@
 use super::glyph_draw::{GroundPreviewProjector, draw_glyph_2d, draw_glyph_projected};
 use super::{BookModel, BookTab, CastAnimation, CastSurface, SpellEntry};
 use crate::color::{Color, palette};
-use crate::draw_cmd::{BlendMode, DrawCmd, DrawList, TextAlign, TextStyle, TextureRef};
+use crate::draw_cmd::{BlendMode, DrawCmd, DrawList, TextAlign, TextStyle, TextureRef, TriVert};
 use crate::geom::{FontKind, quad_tris};
 use crate::tex::{ArkUiTex, tex_ref};
 
@@ -339,6 +339,20 @@ fn portrait_design_rect(layout: PageLayout) -> [f32; 4] {
 
 /// Draws the open book for `m` over the whole clip rect of `list`.
 pub fn draw_book(list: &mut DrawList, m: &BookModel) {
+    if m.layout == PageLayout::Spread && m.page_turn_t != 0.0 {
+        // `page_turn_t` > 0 sweeps forward from the previous page, < 0 back from the next one.
+        let forward = m.page_turn_t > 0.0;
+        let other = if forward { m.selected.checked_sub(1) } else { Some(m.selected + 1).filter(|&n| n < m.filtered_indices().len()) };
+        if let Some(other) = other {
+            let mut left = m.clone();
+            (left.selected, left.page_turn_t, left.portrait) = (other, 0.0, m.turn_portrait);
+            let mut arrive = m.clone();
+            arrive.page_turn_t = 0.0;
+            let t = if forward { m.page_turn_t } else { 1.0 + m.page_turn_t };
+            draw_turn(list, &left, &arrive, t, forward);
+            return;
+        }
+    }
     let fit = Fit::new(list.clip_x, list.clip_y);
     let (clip_x, clip_y) = (list.clip_x, list.clip_y);
     list.fill_rect(0.0, 0.0, clip_x, clip_y, Color::rgba(0.0, 0.0, 0.0, 0.42));
@@ -362,12 +376,20 @@ pub fn draw_book(list: &mut DrawList, m: &BookModel) {
 }
 
 fn spread(p: &mut Page, m: &BookModel, e: &SpellEntry, at: usize, count: usize) {
+    spread_left(p, m, e, at, count);
+    spread_right(p, m, e);
+    p.hints(&[("Left/Right", "Turn page"), ("Enter", "Summon"), ("Tab", "Tabs"), ("Type", "Search"), ("Esc", "Close")]);
+}
+
+fn spread_left(p: &mut Page, m: &BookModel, e: &SpellEntry, at: usize, count: usize) {
     let art = portrait_design_rect(PageLayout::Spread);
     heading(p, e, 565.0, 154.0, 50.0);
     p.ground_glyph(e, m, art[0] + art[2] * 0.5, art[1] + art[3] * 0.87, 252.0);
     p.portrait(art, m);
     p.text(565.0, 966.0, &format!("{} / {count}", at + 1), TextStyle::UiSemiBold, 20.0, INK_SOFT, TextAlign::Center, true);
+}
 
+fn spread_right(p: &mut Page, m: &BookModel, e: &SpellEntry) {
     // Right page: the stored dino's card, on ARK's glass.
     let card = [1010.0, 130.0, 690.0, 790.0];
     p.slice(card, 12.0, Color::rgba(1.0, 1.0, 1.0, 0.97), ArkUiTex::ToolTipBg);
@@ -387,7 +409,90 @@ fn spread(p: &mut Page, m: &BookModel, e: &SpellEntry, at: usize, count: usize) 
         p.text(x + 321.0, 736.0, saddle, TextStyle::UiSemiBold, 20.0, Color::hex(0xBCF4FF, 1.0), TextAlign::Center, false);
     }
     p.button([x, 800.0, 642.0, 84.0], "Summon", "Enter", true);
+}
+
+/// One leaf half way over: `t` runs 0..1 from `from`'s spread to `to`'s, the leaf sweeping right
+/// to left (`forward`) or back. Under it lie the two pages it leaves and uncovers.
+pub fn draw_turn(list: &mut DrawList, from: &BookModel, to: &BookModel, t: f32, forward: bool) {
+    let (t, from, to) = if forward { (t, from, to) } else { (1.0 - t, to, from) };
+    let fit = Fit::new(list.clip_x, list.clip_y);
+    let (clip_x, clip_y) = (list.clip_x, list.clip_y);
+    list.fill_rect(0.0, 0.0, clip_x, clip_y, Color::rgba(0.0, 0.0, 0.0, 0.42));
+    let mut p = Page { list: &mut *list, fit };
+    p.book(0.55);
+    p.tabs(to);
+    p.text(214.0, 40.0, &to.book_name.to_uppercase(), TextStyle::HeaderGoBold, 34.0, palette::ARK_HEADER_TEXT, TextAlign::Left, false);
+    let ((Some(a), at, count), (Some(b), bt, _)) = (shown(from), shown(to)) else { return };
+    spread_left(&mut p, from, a, at, count);
+    spread_right(&mut p, to, b);
     p.hints(&[("Left/Right", "Turn page"), ("Enter", "Summon"), ("Tab", "Tabs"), ("Type", "Search"), ("Esc", "Close")]);
+
+    // The leaf: its front is the old right page, its back the new left one.
+    let angle = t.clamp(0.0, 1.0) * std::f32::consts::PI;
+    let mut leaf = DrawList::new(clip_x, clip_y);
+    let mut q = Page { list: &mut leaf, fit };
+    let paper = Color::hex(0xEBDDBF, 1.0);
+    if angle < std::f32::consts::FRAC_PI_2 {
+        q.atlas([960.0, 92.0, 790.0, 912.0], atlas::PAGE_RIGHT, paper);
+        spread_right(&mut q, from, a);
+    } else {
+        q.atlas([170.0, 92.0, 790.0, 912.0], atlas::PAGE_LEFT, paper);
+        spread_left(&mut q, to, b, bt, count);
+    }
+    let width = angle.cos().abs();
+    let spine = fit.ox + 960.0 * fit.k;
+    let middle = fit.oy + 548.0 * fit.k;
+    let lift = angle.sin() * 0.07;
+    let outer = 790.0 * fit.k;
+    // Squash toward the spine and let the free edge rise: affine, so straight art stays exact.
+    transform(&mut leaf, |x, y| {
+        let d = (x - spine) * width;
+        let rise = (d.abs() / outer) * lift;
+        (spine + d, middle + (y - middle) * (1.0 + rise))
+    });
+    list.cmds.extend(leaf.cmds);
+    // The shade the leaf carries and throws.
+    let side = if angle < std::f32::consts::FRAC_PI_2 { 1.0 } else { -1.0 };
+    let edge = spine + side * outer * width;
+    let mut p = Page { list, fit };
+    let dark = Color::rgba(0.05, 0.03, 0.02, 0.45 * angle.sin());
+    let clear = Color::rgba(0.05, 0.03, 0.02, 0.0);
+    let ex = (edge - fit.ox) / fit.k;
+    let x0 = ex.min(960.0);
+    let w = (ex - 960.0).abs();
+    let (near, far) = if side > 0.0 { (clear, dark) } else { (dark, clear) };
+    p.fade_x([x0, 92.0, w, 912.0], near, far);
+    let (fall_near, fall_far) = if side > 0.0 { (dark, clear) } else { (clear, dark) };
+    p.fade_x([if side > 0.0 { ex } else { ex - 60.0 }, 92.0, 60.0, 912.0], fall_near, fall_far);
+}
+
+/// Moves every vertex of `list` through `map`. Lettering cannot be squashed, so a line of text is
+/// kept only where the map leaves its page at (nearly) full width.
+pub fn transform(list: &mut DrawList, map: impl Fn(f32, f32) -> (f32, f32)) {
+    for cmd in std::mem::take(&mut list.cmds) {
+        match cmd {
+            DrawCmd::Text { x, y, text, font, style, scale, color, align, center_y, shadow } => {
+                let (ax, ay) = map(x, y);
+                let stretch = (map(x + 10.0, y).0 - ax) / 10.0;
+                if stretch > 0.86 {
+                    list.cmds.push(DrawCmd::Text { x: ax, y: ay, text, font, style, scale: scale * stretch.min(1.15), color, align, center_y, shadow });
+                }
+            }
+            other => {
+                let mut flat = DrawList::new(list.clip_x, list.clip_y);
+                flat.cmds.push(other);
+                for item in crate::lower::lower(&flat, |_| true) {
+                    let crate::lower::Lowered::Tris { tex, blend, tris } = item else { continue };
+                    let moved = |pos: [f32; 2], uv: [f32; 2], c: [f32; 4]| {
+                        let (x, y) = map(pos[0], pos[1]);
+                        TriVert::new(x, y, uv[0], uv[1], Color::rgba(c[0], c[1], c[2], c[3]))
+                    };
+                    let tris = tris.iter().map(|t| [moved(t.v0_pos, t.v0_uv, t.v0_color), moved(t.v1_pos, t.v1_uv, t.v1_color), moved(t.v2_pos, t.v2_uv, t.v2_color)]).collect();
+                    list.cmds.push(DrawCmd::Triangle { tex, blend, tris });
+                }
+            }
+        }
+    }
 }
 
 /// Rows the index page holds.

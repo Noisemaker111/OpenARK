@@ -5,6 +5,8 @@ pub mod cadence;
 pub mod coverage;
 pub mod defaults;
 #[cfg(target_os = "linux")]
+pub mod dino_data;
+#[cfg(target_os = "linux")]
 pub mod dso_chain;
 pub mod engrams;
 #[cfg(target_os = "linux")]
