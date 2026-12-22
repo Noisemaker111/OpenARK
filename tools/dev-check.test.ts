@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildBatchedRemoteScript, parseBatchedRemoteOutput, planDevChecks } from "./dev-check.ts";
+import { buildBatchedRemoteScript, parseBatchedRemoteOutput, parsePorcelainStatus, planDevChecks } from "./dev-check.ts";
 
 describe("dev-check multi-platform planner", () => {
   test("a control edit touching ark-render + livemods plans api, hygiene, Windows client AND Linux server in one batch", () => {
@@ -45,6 +45,21 @@ describe("dev-check multi-platform planner", () => {
     const plan = planDevChecks(["ark-render/crates/panel/web/src/App.tsx"]);
     expect(plan.tsRoots).toEqual(["panel-web"]);
     expect(plan.remoteTasks).toHaveLength(0);
+  });
+
+  test("parsePorcelainStatus preserves leading status space so unstaged ` M ark-render/...` is never truncated", () => {
+    const status = [
+      " M ark-render/crates/ark-render/src/pings.rs",
+      "MM ark-render/crates/livemods/src/lib.rs",
+      "?? ark-render/crates/livemods/src/ping_cooldown.rs",
+      "R  tools/old.ts -> tools/new.ts",
+    ].join("\n");
+    expect(parsePorcelainStatus(status)).toEqual([
+      "ark-render/crates/ark-render/src/pings.rs",
+      "ark-render/crates/livemods/src/lib.rs",
+      "ark-render/crates/livemods/src/ping_cooldown.rs",
+      "tools/new.ts",
+    ]);
   });
 
   test("batched remote script runs tasks in parallel and parses delimited sections cleanly", () => {

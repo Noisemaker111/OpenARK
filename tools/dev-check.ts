@@ -296,17 +296,32 @@ export function parseBatchedRemoteOutput(raw: string): ParsedRemoteSection[] {
   return out;
 }
 
-function gitLines(args: string[]): string[] {
+function gitLines(args: string[], preserveLeading = false): string[] {
   const r = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 32 << 20 });
   if (r.status !== 0) return [];
-  return (r.stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return (r.stdout ?? "")
+    .split(/\r?\n/)
+    .map((l) => (preserveLeading ? l.trimEnd() : l.trim()))
+    .filter((l) => l.trim().length > 0);
+}
+
+/** Parses `git status --porcelain` lines without stripping the leading index status space (`" M path"`). */
+export function parsePorcelainStatus(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    if (line.length < 4) continue;
+    const f = line.slice(3).replace(/^.* -> /, "").replace(/^"|"$/g, "");
+    if (f) out.push(norm(f));
+  }
+  return out;
 }
 
 export function detectChangedFiles(workingOnly = false): string[] {
   const out = new Set<string>();
-  for (const line of gitLines(["status", "--porcelain", "-uall"])) {
-    const f = line.slice(3).replace(/^.* -> /, "").replace(/^"|"$/g, "");
-    if (f) out.add(norm(f));
+  const r = spawnSync("git", ["status", "--porcelain", "-uall"], { cwd: root, encoding: "utf8", maxBuffer: 32 << 20 });
+  if (r.status === 0) {
+    for (const f of parsePorcelainStatus(r.stdout ?? "")) out.add(f);
   }
   if (!workingOnly) {
     for (const f of gitLines(["diff", "--name-only", "origin/main...HEAD"])) {

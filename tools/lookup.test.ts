@@ -58,4 +58,26 @@ describe("openark lookup instant engine fact index", () => {
     expect(meth.sourceSnippet).toEqual(["void OnEquip(void * this) {", "  return;", "}"]);
     expect(formatLookup(meth)).toContain("void OnEquip(void * this)");
   });
+
+  test("resolves Class::Field across inheritance chains in one call", () => {
+    const engine = mkdtempSync(path.join(tmpdir(), "oak-lookup-inh-"));
+    mkdirSync(path.join(engine, "map", "client", "index"), { recursive: true });
+    mkdirSync(path.join(engine, "map", "server", "index"), { recursive: true });
+    const types = [
+      "S\tAShooterPlayerController\t0x1000\tABasePlayerController@0x0",
+      "S\tABasePlayerController\t0x900\tAPlayerController@0x0",
+      "S\tAPlayerController\t0x700\tAController@0x0",
+      "F\tAPlayerController\tPlayerInput\t0x560\t-",
+    ].join("\n") + "\n";
+    writeFileSync(path.join(engine, "map", "client", "index", "types.tsv"), types);
+    writeFileSync(path.join(engine, "map", "server", "index", "types.tsv"), types);
+
+    const direct = lookupEngine("AShooterPlayerController::PlayerInput", { engine });
+    expect(direct.fields).toHaveLength(1);
+    expect(direct.fields[0]).toMatchObject({ className: "APlayerController", field: "PlayerInput", winClient: "0x560", winServer: "0x560" });
+
+    const viaMatch = lookupEngine("AShooterPlayerController", { match: "PlayerInput", engine });
+    expect(viaMatch.fields).toHaveLength(1);
+    expect(viaMatch.fields[0]).toMatchObject({ className: "APlayerController", field: "PlayerInput", winClient: "0x560" });
+  });
 });

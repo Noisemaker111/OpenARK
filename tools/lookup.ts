@@ -201,6 +201,67 @@ function findOpenarkUsages(term: string, limit: number): string[] {
     .map((l) => l.replace(root + path.sep, "").replace(/\\/g, "/"));
 }
 
+function walkInheritanceChain(startClass: string, typesFile: string, maxHops = 16): string[] {
+  if (!existsSync(typesFile)) return [startClass];
+  const chain: string[] = [];
+  const seen = new Set<string>();
+  let cur: string | undefined = startClass;
+  while (cur && !seen.has(cur) && chain.length < maxHops) {
+    seen.add(cur);
+    chain.push(cur);
+    const lines = rgLines(`^S\\t${escapeRe(cur)}\\t`, [typesFile], { maxPerFile: 2 });
+    const parsed = parseTypesLines(lines).structMeta.get(cur);
+    if (!parsed || !parsed.base || parsed.base === "-") break;
+    // Base column format: `ABasePlayerController@0x0` (or comma-separated bases)
+    const primaryBase = parsed.base.split(",")[0]?.split("@")[0]?.trim();
+    if (!primaryBase || primaryBase === "-") break;
+    cur = primaryBase;
+  }
+  return chain;
+}
+
+function lookupFieldsInChain(
+  startClass: string,
+  clientTypes: string,
+  serverTypes: string,
+  opts: { exactField?: string; matchRe?: RegExp | null; linuxClass?: string },
+): FieldHit[] {
+  const srvChain = walkInheritanceChain(startClass, serverTypes);
+  const cliChain = walkInheritanceChain(startClass, clientTypes);
+  const classes = [...new Set([...srvChain, ...cliChain])];
+  const map = new Map<string, FieldHit>();
+  for (const cls of classes) {
+    const pat = opts.exactField
+      ? `^F\\t${escapeRe(cls)}\\t${escapeRe(opts.exactField)}\\t`
+      : `^F\\t${escapeRe(cls)}\\t`;
+    const cliF = parseTypesLines(rgLines(pat, [clientTypes], { maxPerFile: 500 })).fields;
+    const srvF = parseTypesLines(rgLines(pat, [serverTypes], { maxPerFile: 500 })).fields;
+    const linuxReflect = loadLinuxReflectFields(cls, opts.exactField);
+    for (const f of cliF) {
+      if (opts.matchRe && !opts.matchRe.test(f.field)) continue;
+      const key = `${cls}.${f.field}`;
+      map.set(key, {
+        className: cls,
+        field: f.field,
+        winClient: f.offset,
+        bit: f.bit !== "-" ? `bit ${f.bit}` : undefined,
+        linuxReflect: linuxReflect.get(f.field),
+      });
+    }
+    for (const f of srvF) {
+      if (opts.matchRe && !opts.matchRe.test(f.field)) continue;
+      const key = `${cls}.${f.field}`;
+      const prev = map.get(key) ?? { className: cls, field: f.field, linuxReflect: linuxReflect.get(f.field) };
+      prev.winServer = f.offset;
+      if (f.bit !== "-") prev.bit = `bit ${f.bit}`;
+      map.set(key, prev);
+    }
+    // If looking up an exact field and we found it on this class/ancestor, stop walking further.
+    if (opts.exactField && map.size > 0) break;
+  }
+  return [...map.values()];
+}
+
 export function lookupEngine(
   query: string,
   opts: { match?: string; limit?: number; includeSrc?: boolean; engine?: string } = {},
@@ -267,6 +328,12 @@ export function lookupEngine(
       if (f.bit !== "-") prev.bit = `bit ${f.bit}`;
       fieldsMap.set(f.field, prev);
     }
+    // If --match matched no direct fields on this class, walk its inheritance chain automatically (e.g. AShooterPlayerController -> APlayerController::PlayerInput).
+    if (matchRe && fieldsMap.size === 0) {
+      for (const hit of lookupFieldsInChain(query, clientTypes, serverTypes, { matchRe })) {
+        fieldsMap.set(`${hit.className}.${hit.field}`, hit);
+      }
+    }
 
     const symPat = `^R\\t${escapeRe(query)}::`;
     const cliSymLines = parseSymbolLines(rgLines(symPat, [clientSyms], { maxPerFile: 2000 }));
@@ -304,6 +371,12 @@ export function lookupEngine(
     const vtables = cls && meth ? parseVtableLines(rgLines(`^V\\t${escapeRe(cls)}\\t${escapeRe(meth)}\\t`, [serverVtables], { maxPerFile: 10 })) : new Map<string, string>();
     const srvDec = parseDecompileIndexLines(rgLines(`^${escapeRe(query)}\\t`, [serverDecIdx], { maxPerFile: 10 }));
     const cliDec = parseDecompileIndexLines(rgLines(`^${escapeRe(query)}\\t`, [clientDecIdx], { maxPerFile: 10 }));
+    // Also check if `Class::Member` is a direct or inherited field (e.g. `AShooterPlayerController::PlayerInput`).
+    if (cls && meth) {
+      for (const hit of lookupFieldsInChain(cls, clientTypes, serverTypes, { exactField: meth })) {
+        fieldsMap.set(`${hit.className}.${hit.field}`, hit);
+      }
+    }
 
     for (const s of srvSyms) {
       const dec = srvDec.get(s.name);
@@ -407,7 +480,7 @@ export function formatLookup(res: LookupResult): string {
   if (res.fields.length) {
     lines.push(`fields (${res.fields.length}):`);
     for (const f of res.fields) {
-      const label = res.kind === "class" ? f.field : `${f.className}.${f.field}`;
+      const label = res.kind === "class" && f.className === res.classInfo?.name ? f.field : `${f.className}.${f.field}`;
       const cols = [
         f.winClient ? `cli=${f.winClient}` : "",
         f.winServer ? `srv=${f.winServer}` : "",
