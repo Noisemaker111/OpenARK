@@ -206,7 +206,7 @@ export function SettingsAiBar({
 
       {!owner && (
         <div className="text-xs text-muted">
-          You&apos;re signed in as a friend: you can inspect settings and sliders, while only server owners can ask AI or apply changes.
+          You&apos;re a Helper: you can look at every setting. Managers and Owners change them.
         </div>
       )}
 

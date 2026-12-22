@@ -404,7 +404,6 @@ function formatRolloutStatus(result: string): { label: string; cls: string } {
 }
 
 export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefreshSettings, onOpenAccess }: Props) {
-  const owner = status.me.owner;
   const activity = (logs?.activity ?? [])
     .slice(-40)
     .reverse()
@@ -413,11 +412,10 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
       return { time: activityTime(time), who, action };
     });
   const [sessionName, setSessionName] = useState(cfg.game.session_name);
-  const [serverPw, setServerPw] = useState(cfg.game.server_password);
+  const [serverPw, setServerPw] = useState(cfg.game.server_password ?? "");
   const [maxPlayers, setMaxPlayers] = useState(String(cfg.game.max_players));
   const [tickRate, setTickRate] = useState(String(cfg.game.tick_rate));
   const [lowTick, setLowTick] = useState(cfg.game.low_tick_when_empty);
-  const [friendsConsole, setFriendsConsole] = useState(cfg.friends_can_use_console);
   const [confirmUpdate, setConfirmUpdate] = useState(false);
   const [diag, setDiag] = useState<DiagResp | null>(null);
   const [gate, setGate] = useState<GateStatusResp | null>(null);
@@ -486,7 +484,6 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
             tick_rate: Number(tickRate) || 120,
             low_tick_when_empty: lowTick,
           },
-          ...(owner ? { friends_can_use_console: friendsConsole } : {}),
         });
         await onRefreshSettings();
         await onRefresh();
@@ -496,7 +493,6 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
     );
   };
 
-  const approvedAccounts = (cfg.owner_emails?.length || 0) + (cfg.friend_emails?.length || 0);
   const runtimeMaps = diag?.maps ?? [];
   const runningMaps = runtimeMaps.filter((m) => m.running);
   const hotSwapReadyCount = runningMaps.filter((m) => m.runtime?.arkfix?.hot_swap && m.runtime?.arkfix?.ok).length;
@@ -507,12 +503,12 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
     <div className="space-y-4">
       <Card>
         <CardHeader
-          title="Website access & Steam whitelist"
-          description={`${approvedAccounts} approved Google ${approvedAccounts === 1 ? "account" : "accounts"} · managed in one place across all servers.`}
+          title="People"
+          description="Who can run your servers, and who can join the game."
           actions={
             <Button variant="secondary" size="sm" onClick={onOpenAccess}>
               <ShieldCheck className="h-3.5 w-3.5" />
-              Manage access
+              Open People
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           }
@@ -814,9 +810,11 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
             <Field label="Cluster name">
               <Input value={sessionName} onChange={(e) => setSessionName(e.target.value)} />
             </Field>
-            <Field label="Join password">
-              <Input value={serverPw} onChange={(e) => setServerPw(e.target.value)} className="font-mono" />
-            </Field>
+            {status.me.owner && (
+              <Field label="Join password">
+                <Input value={serverPw} onChange={(e) => setServerPw(e.target.value)} className="font-mono" />
+              </Field>
+            )}
             <Field label="Max players per map">
               <Input type="number" inputMode="numeric" value={maxPlayers} onChange={(e) => setMaxPlayers(e.target.value)} className="font-mono" />
             </Field>
@@ -826,7 +824,6 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
           </div>
           <div className="space-y-3 border-t border-line px-4 py-3">
             <SwitchRow label="Save CPU on empty maps" note="Drops to 3 Hz while nobody is on." checked={lowTick} onChange={setLowTick} />
-            {owner && <SwitchRow label="Friends can use the admin console" checked={friendsConsole} onChange={setFriendsConsole} />}
           </div>
         </form>
       </Card>

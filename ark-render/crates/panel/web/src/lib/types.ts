@@ -1,6 +1,14 @@
 import type { FoodEffectivenessEntry } from "../../../../../../tools/sim/taming-core";
 
 export interface Me {
+  role: RoleName;
+  /** Settings, restarts, mods, bans and backups on the ARK cluster. */
+  manage: boolean;
+  /** Owner of every server. */
+  own: boolean;
+  grants?: Array<{ server?: string; role: RoleName }>;
+  /** False for someone given only other servers. */
+  ark?: boolean;
   name: string;
   email?: string | null;
   picture?: string | null;
@@ -916,4 +924,29 @@ export interface MetricsCompareResp {
   by_outcome: Record<HumanOutcomeId, CompareMetricRow[]>;
   client_matrix: ClientMatrixRun[];
   runs_count: number;
+}
+
+export type RoleName = "Owner" | "Manager" | "Helper";
+
+export interface Person {
+  id: string;
+  name: string;
+  grants: Array<{ server?: string; role: RoleName }>;
+  you: boolean;
+  email?: string | null;
+  invite_pending?: boolean;
+  added_by?: string;
+}
+
+export interface PeopleResp {
+  people: Person[];
+  can_change: boolean;
+}
+
+export interface MeResp {
+  name: string;
+  role: RoleName;
+  grants: Person["grants"];
+  own: boolean;
+  ark: boolean;
 }

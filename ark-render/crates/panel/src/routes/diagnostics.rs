@@ -957,9 +957,10 @@ pub fn read_map_runtime_status(map_dir: &Path, gate_dir: &Path, map: &str) -> Va
 }
 
 pub async fn diagnostics(State(app): State<Shared>, h: HeaderMap) -> Response {
-    if let Err(r) = app.session(&h, false) {
-        return r;
-    }
+    let who = match app.session(&h, false) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
     let c = app.cfg();
     let loadavg = std::fs::read_to_string("/proc/loadavg")
         .ok()
@@ -1030,7 +1031,7 @@ pub async fn diagnostics(State(app): State<Shared>, h: HeaderMap) -> Response {
         }
     }
     let client_reports = load_recent_client_reports(&client_reports_dir(&c), 20);
-    Json(json!({
+    let mut body = json!({
         "host": {
             "loadavg": loadavg,
             "mem_total_mb": mem_total,
@@ -1040,7 +1041,12 @@ pub async fn diagnostics(State(app): State<Shared>, h: HeaderMap) -> Response {
         },
         "maps": maps,
         "client_reports": client_reports,
-    }))
+    });
+    // Server journals print the start command, admin password and all.
+    if who.role != crate::auth::Role::Owner {
+        crate::people::hide_passwords(&mut body, &c);
+    }
+    Json(body)
     .into_response()
 }
 

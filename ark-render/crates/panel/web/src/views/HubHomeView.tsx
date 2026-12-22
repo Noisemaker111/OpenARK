@@ -1,3 +1,4 @@
+import { canManage } from "../lib/roles";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -123,11 +124,11 @@ export function HubHomeView({
         <div>
           <h1 className="text-lg font-semibold text-fg">Game Servers</h1>
           <p className="text-xs text-muted mt-0.5">
-            {totalOnline} of {1 + otherServers.length} active on {hub?.node?.name || "this server"}
+            {totalOnline} of {(status.me.ark === false ? 0 : 1) + otherServers.length} active on {hub?.node?.name || "this server"}
             {hub?.node ? ` · ${hub.node.free_ports.length} free game ports ready` : ""}
           </p>
         </div>
-        {status.me.owner && hub?.enabled && (
+        {status.me.own && hub?.enabled && (
           <Button variant="primary" onClick={() => setCreateOpen(true)}>
             <Plus className="w-3.5 h-3.5" />
             New server
@@ -139,44 +140,46 @@ export function HubHomeView({
       <Card>
         <div className="divide-y divide-line">
           {/* ARK: Survival Evolved Cluster */}
-          <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-hover/40 transition-colors">
-            <button
-              type="button"
-              onClick={onOpenArk}
-              className="flex-1 min-w-0 text-left flex items-start gap-3 group"
-            >
-              <div className="mt-0.5 h-9 w-9 shrink-0 rounded-lg border border-line-strong bg-surface-2 flex items-center justify-center text-accent">
-                <Server className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <span className="text-sm font-semibold text-fg group-hover:text-accent transition-colors">
-                    {status.join.name || "ARK Cluster"}
-                  </span>
-                  <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface-2 border border-line text-muted">
-                    ARK: Survival Evolved
-                  </span>
-                  <span className={`text-xs font-medium ${arkState.cls}`}>{arkState.text}</span>
+          {status.me.ark !== false && (
+            <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-hover/40 transition-colors">
+              <button
+                type="button"
+                onClick={onOpenArk}
+                className="flex-1 min-w-0 text-left flex items-start gap-3 group"
+              >
+                <div className="mt-0.5 h-9 w-9 shrink-0 rounded-lg border border-line-strong bg-surface-2 flex items-center justify-center text-accent">
+                  <Server className="w-4 h-4" />
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                  <span>{arkPlayers} online</span>
-                  {arkRamMb > 0 && <span>{formatGb(arkRamMb)} RAM</span>}
-                  <span className="font-mono text-[11px] text-subtle">{arkAddress}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-sm font-semibold text-fg group-hover:text-accent transition-colors">
+                      {status.join.name || "ARK Cluster"}
+                    </span>
+                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface-2 border border-line text-muted">
+                      ARK: Survival Evolved
+                    </span>
+                    <span className={`text-xs font-medium ${arkState.cls}`}>{arkState.text}</span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                    <span>{arkPlayers} online</span>
+                    {arkRamMb > 0 && <span>{formatGb(arkRamMb)} RAM</span>}
+                    <span className="font-mono text-[11px] text-subtle">{arkAddress}</span>
+                  </div>
                 </div>
+              </button>
+  
+              <div className="flex items-center gap-1.5 sm:shrink-0 pl-12 sm:pl-0">
+                <Button size="sm" variant="ghost" onClick={() => copyAddr(arkAddress)}>
+                  {copiedAddr === arkAddress ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  Copy IP
+                </Button>
+                <Button size="sm" variant="secondary" onClick={onOpenArk}>
+                  Open
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Button>
               </div>
-            </button>
-
-            <div className="flex items-center gap-1.5 sm:shrink-0 pl-12 sm:pl-0">
-              <Button size="sm" variant="ghost" onClick={() => copyAddr(arkAddress)}>
-                {copiedAddr === arkAddress ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                Copy IP
-              </Button>
-              <Button size="sm" variant="secondary" onClick={onOpenArk}>
-                Open
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
             </div>
-          </div>
+          )}
 
           {/* Pelican + Wings Servers */}
           {otherServers.map((srv) => {
@@ -225,7 +228,7 @@ export function HubHomeView({
                     {copiedAddr === srv.address ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     Copy IP
                   </Button>
-                  {isUp ? (
+                  {!canManage(status.me, srv.identifier) ? null : isUp ? (
                     <>
                       <Button size="sm" variant="ghost" onClick={() => quickPower(srv, "restart")} aria-label={`Restart ${srv.name}`}>
                         <RotateCw className="w-3.5 h-3.5" />
@@ -254,7 +257,7 @@ export function HubHomeView({
             <p className="text-xs text-muted">
               Ready to add Minecraft, Palworld, Valheim, Terraria, Factorio, Satisfactory, or any of 400+ Pelican community game servers.
             </p>
-            {status.me.owner && (
+            {status.me.own && (
               <Button size="sm" variant="secondary" onClick={() => setCreateOpen(true)}>
                 <Plus className="w-3.5 h-3.5" />
                 Add a game server

@@ -961,7 +961,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
           })}
         </div>
       )}
-      {page === "all" && !narrowed && owner && (
+      {page === "all" && !narrowed && cfg.extra_ini !== null && (
         <RawIniBox
           extra={cfg.extra_ini || {}}
           onSave={(extra) =>
@@ -1186,10 +1186,10 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
               <Button
                 variant="primary"
                 disabled={saving || !owner}
-                title={owner ? undefined : "Only server owners can apply changes"}
+                title={owner ? undefined : "Only a Manager or Owner can apply changes"}
                 onClick={() => void commitPatch(pending, `${pendingKeys.length} change${pendingKeys.length > 1 ? "s" : ""}`)}
               >
-                {owner ? "Save" : "Owner only"}
+                {owner ? "Save" : "Managers only"}
               </Button>
             </div>
           </div>

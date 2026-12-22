@@ -73,13 +73,15 @@ export function PlayersBackupsView({ status, backups, onRefresh, onRefreshBackup
                   <Button size="sm" onClick={() => void playerAction("kick", p.id, p.name, p.map)}>
                     Kick
                   </Button>
-                  <Button
-                    size="sm"
-                    variant={confirmKey === `ban:${p.id}` ? "danger-solid" : "danger"}
-                    onClick={() => void playerAction("ban", p.id, p.name, p.map)}
-                  >
-                    {confirmKey === `ban:${p.id}` ? "Confirm ban" : "Ban"}
-                  </Button>
+                  {status.me.manage && (
+                    <Button
+                      size="sm"
+                      variant={confirmKey === `ban:${p.id}` ? "danger-solid" : "danger"}
+                      onClick={() => void playerAction("ban", p.id, p.name, p.map)}
+                    >
+                      {confirmKey === `ban:${p.id}` ? "Confirm ban" : "Ban"}
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}
@@ -103,7 +105,7 @@ export function PlayersBackupsView({ status, backups, onRefresh, onRefreshBackup
               Send
             </Button>
           </form>
-          <form
+          {status.me.manage && <form
             onSubmit={async (e) => {
               e.preventDefault();
               const id = extractWorkshopId(unbanId);
@@ -115,7 +117,7 @@ export function PlayersBackupsView({ status, backups, onRefresh, onRefreshBackup
           >
             <Input value={unbanId} onChange={(e) => setUnbanId(e.target.value)} placeholder="Steam ID to unban (7656119…)" className="font-mono" />
             <Button type="submit">Unban</Button>
-          </form>
+          </form>}
         </div>
       </Card>
 
@@ -124,7 +126,7 @@ export function PlayersBackupsView({ status, backups, onRefresh, onRefreshBackup
           title="World backups"
           description="The oldest automatic backup goes once there are ten."
           actions={
-            <Button
+            status.me.manage && <Button
               variant="primary"
               size="sm"
               disabled={busyAll}

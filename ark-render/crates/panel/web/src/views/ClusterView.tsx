@@ -63,8 +63,6 @@ export function ClusterView({
 }: Props) {
   const [showPack, setShowPack] = useState(false);
   const [hasPack, setHasPack] = useState(() => readHasSpeedupPack());
-  const [showInvite, setShowInvite] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [consoleInputs, setConsoleInputs] = useState<Record<string, string>>({});
   const [consoleLogs, setConsoleLogs] = useState<Record<string, string[]>>({});
@@ -142,26 +140,6 @@ export function ClusterView({
     }
   };
 
-  const approveFriend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const em = inviteEmail.trim().toLowerCase();
-    if (!em.includes("@")) return notify.err("Enter a Gmail address");
-    const list = [...new Set([...(cfg?.friend_emails || []), em])];
-    const ok = await track(
-      `Approving ${em}…`,
-      async () => {
-        await post("/api/access", { friend_emails: list });
-        await onRefreshSettings();
-        return true;
-      },
-      `Approved ${em}`,
-    );
-    if (ok) {
-      setInviteEmail("");
-      setShowInvite(false);
-    }
-  };
-
   const activeJobs = status.jobs.filter((j) => j.running || !j.ok);
 
   return (
@@ -232,11 +210,11 @@ export function ClusterView({
                 JonsPatch
               </Button>
             )}
-            {status.me.owner && (
-              <Button aria-expanded={showInvite} onClick={() => setShowInvite((v) => !v)}>
+            {status.me.own && (
+              <LinkButton href="/access">
                 <UserPlus className="h-3.5 w-3.5" />
-                Invite
-              </Button>
+                Add a person
+              </LinkButton>
             )}
           </div>
         </div>
@@ -305,32 +283,6 @@ export function ClusterView({
           </div>
         )}
 
-        {showInvite && status.me.owner && (
-          <form onSubmit={approveFriend} className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3">
-            <Input
-              type="email"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="friend@gmail.com"
-              className="min-w-[200px] flex-1"
-            />
-            <Button type="submit" variant="primary">
-              Approve
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() =>
-                copyText(
-                  "invite",
-                  `Join our ARK server: ${window.location.origin} (sign in with Google; server password: ${pw || "none"})`,
-                  "invite message",
-                )
-              }
-            >
-              Copy invite message
-            </Button>
-          </form>
-        )}
       </Card>
 
       {activeJobs.length > 0 && (
@@ -439,7 +391,7 @@ export function ClusterView({
                         Join
                       </LinkButton>
                     )}
-                    {m.state === "stopped" ? (
+                    {!status.me.manage ? null : m.state === "stopped" ? (
                       <Button size="sm" variant="primary" disabled={busy || !status.installed} onClick={() => void runMapAction(m, "start")}>
                         <Play className="h-3 w-3 fill-current" />
                         Start
@@ -466,21 +418,23 @@ export function ClusterView({
                           <LinkButton size="sm" href={steamLink(m)} title="Connect through Steam">
                             Steam
                           </LinkButton>
-                          <Button size="sm" onClick={() => void runMapAction(m, "save")}>
-                            <Save className="h-3 w-3" />
-                            Save world
-                          </Button>
-                          <Button
+                          {status.me.manage && (
+                            <Button size="sm" onClick={() => void runMapAction(m, "save")}>
+                              <Save className="h-3 w-3" />
+                              Save world
+                            </Button>
+                          )}
+                          {status.me.console && <Button
                             size="sm"
                             onClick={() =>
                               void track(`Wiping wild dinos on ${m.title}…`, () => post("/api/console", { text: "DestroyWildDinos", map: m.map }), `Wiped wild dinos on ${m.title}`)
                             }
                           >
                             Wipe wild dinos
-                          </Button>
+                          </Button>}
                         </>
                       )}
-                      {m.state !== "stopped" && (
+                      {m.state !== "stopped" && status.me.manage && (
                         <Button
                           size="sm"
                           variant={needConfirmRestart ? "warn-solid" : "secondary"}

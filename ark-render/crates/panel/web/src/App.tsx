@@ -19,12 +19,14 @@ import type {
   ClientInfo,
   HubOverviewResp,
   LogsResp,
+  MeResp,
   SettingsResp,
   StatusResp,
 } from "./lib/types";
 import { AuthRequiredError, api, post, putSettings } from "./lib/api";
 import { pickPrimaryMap } from "./lib/format";
 import { notify, track } from "./lib/notify";
+import { canManage, isOwner } from "./lib/roles";
 import { ARK_TABS, SERVER_TABS, parseLocation, type ArkTabId, type Scope } from "./lib/routes";
 import { Input, buttonClass } from "./components/ui";
 import { PRESETS } from "./lib/arkData";
@@ -143,7 +145,18 @@ export function App() {
       setStatus(s);
       setSignedOut(false);
     } catch (e) {
-      if (e instanceof AuthRequiredError) {
+      if (!(e instanceof AuthRequiredError)) {
+        const me = await api<MeResp>("/api/me").catch(() => null);
+        if (me && !me.ark) {
+          setStatus({
+            me: { name: me.name, owner: false, console: false, role: me.role, grants: me.grants, manage: false, own: me.own, ark: false },
+            installed: false,
+            join: { name: "", password: "", host: "", query_port: 0 },
+            maps: [],
+            jobs: [],
+          } as unknown as StatusResp);
+        }
+      } else {
         setSignedOut(true);
         const info = await fetch("/api/auth/info")
           .then((r) => r.json())
@@ -337,7 +350,7 @@ export function App() {
     scope.kind === "ark"
       ? status?.join.name || "ARK Cluster"
       : scope.kind === "access"
-        ? "Access & Whitelist"
+        ? "People"
         : scope.kind === "server"
           ? activePelicanServer?.name || "Game Server"
           : "Game Servers";
@@ -365,7 +378,7 @@ export function App() {
             <div className="text-sm font-semibold text-fg truncate">Game Servers</div>
             {status && (
               <div className="text-xs text-subtle truncate">
-                {status.me.name} · {status.me.owner ? "owner" : "friend"}
+                {status.me.name} · {status.me.role}
               </div>
             )}
           </div>
@@ -424,22 +437,24 @@ export function App() {
               >
                 <span className="inline-flex items-center gap-2">
                   <ShieldCheck className={`w-4 h-4 ${scope.kind === "access" ? "text-accent" : ""}`} />
-                  Access & Whitelist
+                  People
                 </span>
               </button>
 
               <div className="pt-3 pb-1 px-2.5 text-[11px] font-medium text-subtle">Quick jump</div>
-              <button
-                type="button"
-                onClick={() => goArk("cluster")}
-                className="w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] text-muted hover:text-fg hover:bg-hover/60 transition-colors"
-              >
-                <span className="inline-flex items-center gap-2 truncate">
-                  <Server className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{status?.join.name || "ARK Cluster"}</span>
-                </span>
-                {runningCount > 0 && <span className="text-xs text-subtle">{runningCount}</span>}
-              </button>
+              {status?.me.ark !== false && (
+                <button
+                  type="button"
+                  onClick={() => goArk("cluster")}
+                  className="w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] text-muted hover:text-fg hover:bg-hover/60 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 truncate">
+                    <Server className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{status?.join.name || "ARK Cluster"}</span>
+                  </span>
+                  {runningCount > 0 && <span className="text-xs text-subtle">{runningCount}</span>}
+                </button>
+              )}
               {(hub?.servers || []).map((srv) => (
                 <button
                   key={srv.uuid}
@@ -459,7 +474,7 @@ export function App() {
               <div className="pb-1 px-2.5 text-[11px] font-medium text-subtle truncate">
                 {status?.join.name || "ARK Cluster"}
               </div>
-              {ARK_TABS.filter((t) => !t.ownerOnly || status?.me.owner).map(({ id, label, Icon }) => {
+              {ARK_TABS.map(({ id, label, Icon }) => {
                 const active = tab === id;
                 const badge =
                   id === "cluster" && runningCount
@@ -554,21 +569,19 @@ export function App() {
               className={buttonClass(scope.kind === "access" ? "secondary" : "ghost", "sm")}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              Whitelist
+              People
             </button>
           )}
           {scope.kind === "ark" && (
             <>
-              {status?.me.owner && (
-                <button
-                  type="button"
-                  onClick={() => switchArkTab("live")}
-                  className={buttonClass(tab === "live" ? "secondary" : "ghost", "sm")}
-                >
-                  <Radar className="w-3.5 h-3.5" />
-                  Live
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => switchArkTab("live")}
+                className={buttonClass(tab === "live" ? "secondary" : "ghost", "sm")}
+              >
+                <Radar className="w-3.5 h-3.5" />
+                Live
+              </button>
               <button
                 type="button"
                 onClick={() => switchArkTab("analytics")}
@@ -609,7 +622,7 @@ export function App() {
       <main className="flex-1 min-w-0 px-4 py-4 md:px-8 md:py-6 pb-28 md:pb-20 max-w-5xl w-full mx-auto">
         {!status ? (
           <div className="text-xs text-muted py-12 text-center">Connecting to your servers…</div>
-        ) : scope.kind === "hub" ? (
+        ) : scope.kind === "hub" || (scope.kind === "ark" && status.me.ark === false) ? (
           <HubHomeView
             status={status}
             hub={hub}
@@ -620,6 +633,8 @@ export function App() {
         ) : scope.kind === "access" ? (
           <HubAccessView
             hub={hub}
+            ark={status.me.ark !== false}
+            arkName={status.join.name || "ARK cluster"}
             onOpenServerWhitelist={(id) => goServer(id, "whitelist")}
             onRefreshSettings={refreshSettings}
           />
@@ -628,7 +643,8 @@ export function App() {
             key={scope.id}
             identifier={scope.id}
             tab={serverTab}
-            owner={status.me.owner}
+            owner={isOwner(status.me, scope.id)}
+            manage={canManage(status.me, scope.id)}
             onDeleted={goHub}
             onRefreshHub={refreshHub}
           />
@@ -653,13 +669,7 @@ export function App() {
                 }}
               />
             ) : tab === "live" ? (
-              !status.me.owner ? (
-                <div className="rounded-lg border border-line bg-surface p-6 text-sm text-muted">
-                  Only people allowed to run the servers can view live server truth.
-                </div>
-              ) : (
-                <LiveTruthView refreshTick={liveTruthTick} />
-              )
+              <LiveTruthView refreshTick={liveTruthTick} />
             ) : tab === "analytics" ? (
               <AnalyticsView />
             ) : tab === "dinos" ? (
@@ -669,15 +679,11 @@ export function App() {
             ) : tab === "performance" ? (
               <PerformanceView status={status} />
             ) : tab === "rates" ? (
-              !status.me.owner ? (
-                <div className="rounded-lg border border-line bg-surface p-6 text-sm text-muted">
-                  Only people allowed to run the servers can view or change server settings.
-                </div>
-              ) : cfg ? (
+              cfg ? (
                 <RatesView
                   key={`${ratesScope}:${ratesSearch}`}
                   cfg={cfg}
-                  owner={status.me.owner}
+                  owner={status.me.manage}
                   initialScope={ratesScope}
                   initialSearch={ratesSearch}
                   onRefreshSettings={refreshSettings}
@@ -686,7 +692,7 @@ export function App() {
                 <div className="text-xs text-muted py-8">Loading server settings…</div>
               )
             ) : tab === "mods" && cfg ? (
-              <ModsView cfg={cfg} status={status} owner={status.me.owner} onRefreshSettings={refreshSettings} />
+              <ModsView cfg={cfg} status={status} owner={status.me.manage} onRefreshSettings={refreshSettings} />
             ) : tab === "players" ? (
               <PlayersBackupsView
                 status={status}
@@ -712,7 +718,7 @@ export function App() {
       {/* Mobile bottom tab bar */}
       {scope.kind === "ark" && (
         <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line flex pb-[env(safe-area-inset-bottom)]">
-          {ARK_TABS.filter((t) => t.mobile && (!t.ownerOnly || status?.me.owner)).map(({ id, short, Icon }) => {
+          {ARK_TABS.filter((t) => t.mobile).map(({ id, short, Icon }) => {
             const active = tab === id;
             return (
               <button

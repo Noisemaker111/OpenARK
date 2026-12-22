@@ -46,6 +46,7 @@ fn site(tag: &str) -> Shared {
     cfg.ark_dir = dir.clone();
     cfg.allow_password_login = Some(false);
     cfg.game.admin_password = "sekretadmin".into();
+    cfg.game.server_password = "sekretjoin".into();
     cfg.people = vec![
         person(OWNER, None, Role::Owner),
         person(MANAGER, Some("ark"), Role::Manager),
@@ -139,6 +140,9 @@ fn ark_routes() -> Vec<(&'static str, String, &'static str, Need)> {
     for what in ["start", "stop", "restart", "save"] {
         v.push(("POST", format!("/api/map/nosuchmap/{what}"), "{}", Manager));
     }
+    for what in ["start-all", "stop-all", "restart-running", "update", "backup"] {
+        v.push(("POST", format!("/api/cluster/{what}"), "{}", Manager));
+    }
     v.push(("POST", "/api/broadcast".into(), r#"{"text":""}"#, Helper));
     v.push(("POST", "/api/console".into(), r#"{"text":"","map":"nosuchmap"}"#, Owner));
     v.push(("POST", "/api/player/kick".into(), r#"{"text":"not-an-id"}"#, Helper));
@@ -200,7 +204,7 @@ async fn every_role_against_every_ark_action() {
             if let_in(status) != may(who, need) {
                 wrong.push(format!("{who} {method} {uri}: {status} {answer}"));
             }
-            assert!(who == OWNER || !answer.contains("sekretadmin"), "{who} {method} {uri} leaks the admin password");
+            assert!(who == OWNER || !(answer.contains("sekretadmin") || answer.contains("sekretjoin")), "{who} {method} {uri} leaks a password: {answer}");
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -246,7 +250,9 @@ async fn every_role_against_another_games_server() {
 const OPEN: &[&str] = &[
     "/", "/access", "/ark", "/server/{id}", "/assets/app.js", "/assets/app.css", "/icons/{file}", "/maps-art/{file}",
     "/auth/google", "/auth/google/callback", "/invite/{token}", "/internal/dynamic-config", "/api/auth/info", "/api/login",
-    "/api/logout", "/api/client/payload/latest", "/api/client/payload/v/{ver}/manifest", "/api/client/payload/v/{ver}/dll",
+    "/api/logout",
+    // The game client downloads map art and updates without a website sign-in.
+    "/api/map/{map}/atlas.json", "/api/client/payload/latest", "/api/client/payload/v/{ver}/manifest", "/api/client/payload/v/{ver}/dll",
     "/api/friends/check", "/api/client/status", "/api/client-report", "/api/client-timeline", "ark_contracts::diag_report::INGEST_PATH",
 ];
 
@@ -264,7 +270,7 @@ fn no_address_is_left_out_of_the_matrix() {
             u.len() == parts.len() && parts.iter().zip(&u).all(|(p, x)| p.starts_with('{') || p == x)
         })
     };
-    let elsewhere = ["/api/v1", "/api/events", "/api/workshop", "/api/workshop/search", "/api/map/{map}/atlas.json", "/api/hub/overview", "/api/hub/eggs", "/api/hub/egg-index", "/api/hub/eggs/import", "/api/hub/servers", "/api/hub/servers/{id}", "/api/hub/whitelist"];
+    let elsewhere = ["/api/v1", "/api/events", "/api/workshop", "/api/workshop/search", "/api/me", "/api/hub/overview", "/api/hub/eggs", "/api/hub/egg-index", "/api/hub/eggs/import", "/api/hub/servers", "/api/hub/servers/{id}", "/api/hub/whitelist"];
     let missing: Vec<&str> = include_str!("mod.rs")
         .lines()
         .filter_map(|l| l.trim().strip_prefix(".route("))
@@ -282,19 +288,15 @@ fn no_address_is_left_out_of_the_matrix() {
 async fn the_rest_of_the_signed_in_addresses() {
     let app = site("rest");
     for (who, signed_in) in [(STRANGER, false), (REMOVED, false), (ELSEWHERE, true), (HELPER, true)] {
-        for uri in ["/api/v1", "/api/events", "/api/hub/overview"] {
+        for uri in ["/api/v1", "/api/events", "/api/hub/overview", "/api/me"] {
             let (status, _) = ask(&app, who, "GET", uri, "").await;
             assert_eq!(let_in(status), signed_in, "{who} {uri}: {status}");
         }
     }
     for who in [STRANGER, REMOVED, ELSEWHERE] {
-        for (method, uri, body) in [("POST", "/api/workshop", "[]"), ("GET", "/api/workshop/search?q=a", ""), ("GET", "/api/map/TheIsland/atlas.json", ""), ("GET", "/api/hub/whitelist", "")] {
+        for (method, uri, body) in [("POST", "/api/workshop", "[]"), ("GET", "/api/workshop/search?q=a", ""), ("GET", "/api/hub/whitelist", "")] {
             let (status, answer) = ask(&app, who, method, uri, body).await;
-            if uri.ends_with("atlas.json") || uri == "/api/hub/whitelist" {
-                assert!(who == ELSEWHERE || !let_in(status), "{who} {uri}: {status} {answer}");
-            } else {
-                assert!(!let_in(status), "{who} {uri}: {status} {answer}");
-            }
+            assert!(!let_in(status), "{who} {uri}: {status} {answer}");
         }
     }
 }
@@ -376,4 +378,18 @@ fn an_old_two_list_config_becomes_people_without_widening_anyone() {
     crate::people::sync_email_lists(&mut with_helper);
     assert_eq!(with_helper.owner_emails, ["jon@example.com"]);
     assert!(with_helper.friend_emails.is_empty(), "an older panel must not give a Helper a friend's powers");
+}
+
+/// A settings save that started before someone was removed must not bring them back.
+#[test]
+fn a_late_save_does_not_restore_a_removed_person() {
+    let app = site("late");
+    let stale = app.cfg();
+    app.edit_access(|c| -> Result<(), String> {
+        c.people.retain(|p| p.id != HELPER);
+        Ok(())
+    })
+    .unwrap();
+    app.save(stale).unwrap();
+    assert!(app.cfg().people.iter().all(|p| p.id != HELPER));
 }

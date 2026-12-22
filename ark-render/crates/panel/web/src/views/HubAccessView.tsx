@@ -18,7 +18,8 @@ import {
 import type { FriendEntry, FriendsResp, HubOverviewResp, HubWhitelistResp } from "../lib/types";
 import { api, post, put } from "../lib/api";
 import { notify, track } from "../lib/notify";
-import { Button, Card, CardHeader, Empty, Input, Select, Switch } from "../components/ui";
+import { Button, Card, CardHeader, Empty, Input, Switch } from "../components/ui";
+import { PeopleCard } from "../components/PeopleCard";
 
 function formatShortDate(unixSec?: number | null): string {
   if (!unixSec) return "Never";
@@ -33,10 +34,14 @@ function formatShortDate(unixSec?: number | null): string {
 
 export function HubAccessView({
   hub,
+  ark,
+  arkName,
   onOpenServerWhitelist,
   onRefreshSettings,
 }: {
   hub: HubOverviewResp | null;
+  ark: boolean;
+  arkName: string;
   onOpenServerWhitelist: (identifier: string) => void;
   onRefreshSettings: () => Promise<void>;
 }) {
@@ -54,16 +59,13 @@ export function HubAccessView({
   const [editingPw, setEditingPw] = useState(false);
   const [newPassword, setNewPassword] = useState("");
 
-  // Gmail whitelist form
-  const [emailInput, setEmailInput] = useState("");
-  const [emailRole, setEmailRole] = useState<"friend" | "owner">("friend");
-
   // Legacy ARK exclusivejoin whitelist form
   const [steamInput, setSteamInput] = useState("");
   const [steamLabel, setSteamLabel] = useState("");
   const [addingSteam, setAddingSteam] = useState(false);
 
   const load = useCallback(async () => {
+    if (!ark) return setLoading(false);
     try {
       const r = await api<HubWhitelistResp>("/api/hub/whitelist");
       setData(r);
@@ -82,7 +84,7 @@ export function HubAccessView({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [ark]);
 
   useEffect(() => {
     void load();
@@ -99,12 +101,18 @@ export function HubAccessView({
     };
   }, [friends, friendSearch]);
 
+  if (!ark) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-lg font-semibold text-fg">People</h1>
+        <PeopleCard hub={hub} arkName={arkName} />
+      </div>
+    );
+  }
+
   if (loading || !data) {
     return <Empty>Loading access and whitelists…</Empty>;
   }
-
-  const ownerEmails = data.owner_emails || [];
-  const friendEmails = data.friend_emails || [];
 
   const handleAddFriend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -196,39 +204,6 @@ export function HubAccessView({
     );
   };
 
-  const saveEmails = async (nextOwners: string[], nextFriends: string[], nextAllowPw = data.allow_password_login) => {
-    await post("/api/access", {
-      owner_emails: nextOwners,
-      friend_emails: nextFriends,
-      allow_password_login: nextAllowPw,
-    });
-    await load();
-    await onRefreshSettings();
-  };
-
-  const handleAddEmail = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const em = emailInput.trim().toLowerCase();
-    if (!em || !em.includes("@")) {
-      notify.err("Enter a valid Google / Gmail address.");
-      return;
-    }
-    const nextOwners = emailRole === "owner" ? Array.from(new Set([...ownerEmails, em])) : ownerEmails.filter((x) => x !== em);
-    const nextFriends = emailRole === "friend" ? Array.from(new Set([...friendEmails, em])) : friendEmails.filter((x) => x !== em);
-    setEmailInput("");
-    void track(
-      `Adding ${em}…`,
-      () => saveEmails(nextOwners, nextFriends),
-      `Whitelisted ${em} as ${emailRole}`,
-    );
-  };
-
-  const handleRemoveEmail = (em: string, role: "owner" | "friend") => {
-    const nextOwners = role === "owner" ? ownerEmails.filter((x) => x !== em) : ownerEmails;
-    const nextFriends = role === "friend" ? friendEmails.filter((x) => x !== em) : friendEmails;
-    void track(`Removing ${em}…`, () => saveEmails(nextOwners, nextFriends), `Removed ${em}`);
-  };
-
   const handleToggleArkWhitelist = (next: boolean) => {
     void track(
       next ? "Enabling ARK exclusivejoin…" : "Disabling ARK exclusivejoin…",
@@ -280,11 +255,11 @@ export function HubAccessView({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-lg font-semibold text-fg">Access & Friends</h1>
-        <p className="text-xs text-muted mt-0.5">
-          Manage who can join your ARK cluster without a password, control website sign-in, and manage other game servers.
-        </p>
+        <h1 className="text-lg font-semibold text-fg">People</h1>
+        <p className="text-xs text-muted mt-0.5">Who can run your servers, and who can join the game.</p>
       </div>
+
+      <PeopleCard hub={hub} arkName={arkName} />
 
       {/* 1. ARK Cluster Friends List (Primary — Owner Only) */}
       <Card>
@@ -511,87 +486,6 @@ export function HubAccessView({
                 </div>
               </div>
             )}
-          </div>
-        )}
-      </Card>
-
-      {/* 2. Google Sign-In Whitelist */}
-      <Card>
-        <CardHeader
-          title="Google account whitelist (Website)"
-          description="Only approved Gmail / Google accounts can sign into gameservers.noisemakerjon.com."
-          actions={
-            data.owner && (
-              <div className="flex items-center gap-2 text-xs text-muted">
-                <span>Password login</span>
-                <Switch
-                  checked={data.allow_password_login}
-                  label="Allow legacy password sign-in"
-                  onChange={(next) =>
-                    void track(
-                      "Updating sign-in policy…",
-                      () => saveEmails(ownerEmails, friendEmails, next),
-                      next ? "Password fallback enabled" : "Google Sign-In only",
-                    )
-                  }
-                />
-              </div>
-            )
-          }
-        />
-
-        {!data.owner ? (
-          <Empty>Only the owner can edit the website Google account whitelist.</Empty>
-        ) : (
-          <div className="p-4 space-y-4">
-            <form onSubmit={handleAddEmail} className="flex flex-wrap items-center gap-2">
-              <Input
-                type="email"
-                value={emailInput}
-                onChange={(e) => setEmailInput(e.target.value)}
-                placeholder="friend@gmail.com"
-                className="flex-1 min-w-[200px]"
-                required
-              />
-              <Select value={emailRole} onChange={(e) => setEmailRole(e.target.value as "friend" | "owner")} className="w-32">
-                <option value="friend">Friend</option>
-                <option value="owner">Owner</option>
-              </Select>
-              <Button type="submit" variant="primary">
-                <UserPlus className="w-3.5 h-3.5" />
-                Add Gmail
-              </Button>
-            </form>
-
-            <div className="divide-y divide-line rounded-lg border border-line overflow-hidden">
-              {ownerEmails.map((em) => (
-                <div key={`o:${em}`} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs bg-surface-2/40">
-                  <div className="min-w-0 flex items-center gap-2">
-                    <span className="font-medium text-fg truncate">{em}</span>
-                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface border border-line text-accent">Owner</span>
-                  </div>
-                  {ownerEmails.length > 1 && (
-                    <Button size="sm" variant="ghost" onClick={() => handleRemoveEmail(em, "owner")} aria-label={`Remove ${em}`}>
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  )}
-                </div>
-              ))}
-              {friendEmails.map((em) => (
-                <div key={`f:${em}`} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
-                  <div className="min-w-0 flex items-center gap-2">
-                    <span className="text-fg truncate">{em}</span>
-                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface-2 border border-line text-muted">Friend</span>
-                  </div>
-                  <Button size="sm" variant="ghost" onClick={() => handleRemoveEmail(em, "friend")} aria-label={`Remove ${em}`}>
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
-                </div>
-              ))}
-              {friendEmails.length === 0 && (
-                <div className="px-3.5 py-3 text-xs text-subtle">No friends added yet. Add a Gmail above to invite someone.</div>
-              )}
-            </div>
           </div>
         )}
       </Card>

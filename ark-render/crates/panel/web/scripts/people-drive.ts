@@ -1,0 +1,214 @@
+// The People page, for real: starts a dev panel, then in a hidden Chrome the owner adds people, each
+// opens their link and tries things, and the owner removes one. Pictures and a pass/fail list come out.
+//   bun scripts/people-drive.ts <ark binary> <output folder> [panel.json to copy, secrets already removed]
+// Never run it against a real install: it refuses on a machine that has one.
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const [bin, out = "shots", from] = process.argv.slice(2);
+if (existsSync("/srv/ark")) throw new Error("this machine hosts a real install");
+mkdirSync(out, { recursive: true });
+
+const dir = mkdtempSync(join(tmpdir(), "people-"));
+const PORT = 18000 + Math.floor(Math.random() * 1000);
+const BASE = `http://127.0.0.1:${PORT}`;
+const SECRETS = ["fakejoinpw", "fakeadminpw"];
+const cfgPath = join(dir, "panel.json");
+const env = { ...process.env, ARK_CONFIG: cfgPath };
+if (!from) Bun.spawnSync([bin, "init", join(dir, "ark"), "localhost"], { env });
+const cfg = JSON.parse(readFileSync(from ?? cfgPath, "utf8"));
+Object.assign(cfg, { listen: `127.0.0.1:${PORT}`, public_host: "localhost", ark_dir: join(dir, "ark"), steamcmd: join(dir, "steamcmd.sh"), allow_password_login: false });
+if (!from) Object.assign(cfg, { owner_emails: ["owner@dev.test"], friend_emails: ["friend@dev.test"] });
+Object.assign(cfg.game, { server_password: SECRETS[0], admin_password: SECRETS[1] });
+mkdirSync(join(dir, "ark"), { recursive: true });
+writeFileSync(cfgPath, JSON.stringify(cfg));
+
+const panel = Bun.spawn([bin, "serve"], { env, stdout: "pipe", stderr: "inherit" });
+// Keep reading after it is up: a closed pipe would panic the panel on its next line.
+await new Promise<void>((up) => void (async () => {
+  for await (const chunk of panel.stdout) if (new TextDecoder().decode(chunk).includes("ark panel on")) up();
+})());
+
+const chrome = process.env.CHROME ?? "google-chrome";
+const browser = Bun.spawn([chrome, "--headless=new", "--no-sandbox", "--hide-scrollbars", "--mute-audio", "--remote-debugging-port=0", `--user-data-dir=${mkdtempSync(join(tmpdir(), "chrome-"))}`, "about:blank"], { stdout: "ignore", stderr: "pipe" });
+let step = "starting";
+let failed = 0;
+const finish = (code: number) => {
+  browser.kill();
+  panel.kill();
+  process.exit(code);
+};
+let onScreen = async () => "";
+setTimeout(async () => {
+  console.error(`gave up after 90 s at: ${step}\n${errors.join("\n")}\non screen:\n${(await onScreen()).slice(0, 1500)}`);
+  finish(2);
+}, 90_000);
+
+const wsUrl = await new Promise<string>((done, fail) => {
+  let said = "";
+  void (async () => {
+    for await (const chunk of browser.stderr) {
+      if (said.length < 20_000) said += new TextDecoder().decode(chunk);
+      const hit = /DevTools listening on (ws:\S+)/.exec(said);
+      if (hit) done(hit[1]);
+    }
+    fail(new Error(`Chrome did not start: ${said}`));
+  })();
+});
+const ws = new WebSocket(wsUrl);
+await new Promise((r) => (ws.onopen = r));
+let seq = 0;
+const waiting = new Map<number, (v: any) => void>();
+const loads = new Map<string, () => void>();
+const errors: string[] = [];
+ws.onmessage = (e) => {
+  const m = JSON.parse(String(e.data));
+  if (m.id) waiting.get(m.id)?.(m.result ?? m.error);
+  else if (m.method === "Page.loadEventFired") loads.get(m.sessionId)?.();
+  else if (m.method === "Runtime.exceptionThrown") errors.push(`${step}: ${m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text}`);
+};
+const send = (method: string, params: object = {}, sessionId?: string) =>
+  new Promise<any>((r) => {
+    waiting.set(++seq, r);
+    ws.send(JSON.stringify({ id: seq, method, params, sessionId }));
+  });
+
+/** One person: their own cookies, their own window. */
+async function person(width: number, height: number) {
+  const { browserContextId } = await send("Target.createBrowserContext");
+  const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
+  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+  const s = (method: string, params: object = {}) => send(method, params, sessionId);
+  await s("Page.enable");
+  await s("Runtime.enable");
+  await s("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: width < 600 ? 2 : 1, mobile: width < 600 });
+  const js = async (expression: string) => {
+    const r = await s("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) errors.push(`${step}: script: ${r.exceptionDetails.exception?.description}`);
+    return r.result?.value;
+  };
+  /** Waits for the page itself to say so; no timers. */
+  const until = (test: string) =>
+    (onScreen = async () => `waiting for ${test}\n${await js("'TOAST ' + (document.querySelector('[data-sonner-toaster]')?.innerText) + '\\nFORM ' + [...document.querySelectorAll('form input, form select')].map(e => e.value + ' valid=' + e.checkValidity()).join(', ') + '\\n' + document.body.innerText")}`) &&
+    js(`new Promise(done => { const ok = () => { try { return ${test} } catch { return false } };
+      if (ok()) return done(true);
+      new MutationObserver((_, o) => { if (ok()) { o.disconnect(); done(true) } }).observe(document, { childList: true, subtree: true, characterData: true, attributes: true }) })`);
+  const text = (t: string) => until(`document.body.innerText.includes(${JSON.stringify(t)})`);
+  const go = async (path: string) => {
+    const loaded = new Promise<void>((r) => loads.set(sessionId, r));
+    await s("Page.navigate", { url: path.startsWith("http") ? path : BASE + path });
+    await loaded;
+  };
+  const click = async (label: string) => {
+    const find = `[...document.querySelectorAll('button,a')].find(b => b.offsetParent && b.textContent.trim().startsWith(${JSON.stringify(label)}))`;
+    await until(`!!${find}`);
+    await js(`${find}.click()`);
+  };
+  const fill = async (label: string, value: string) => {
+    await until(`!!document.querySelector('[aria-label=${JSON.stringify(label)}]')`);
+    await js(`(() => { const e = document.querySelector('[aria-label=${JSON.stringify(label)}]');
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, ${JSON.stringify(value)});
+      e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })) })()`);
+  };
+  const call = (method: string, path: string, body?: object) =>
+    js(`fetch(${JSON.stringify(path)}, { method: ${JSON.stringify(method)}, headers: { 'X-Ark-Panel': '1', 'content-type': 'application/json' }${body ? `, body: ${JSON.stringify(JSON.stringify(body))}` : ""} })
+      .then(async r => ({ status: r.status, body: await r.text() }))`) as Promise<{ status: number; body: string }>;
+  const shot = async (name: string) => {
+    await js(`document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))`);
+    const page = await js(`({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight })`);
+    if (page.w > width) check(`${name}: nothing scrolls sideways`, false, `${page.w}px`);
+    const png = await s("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.max(height, page.h), scale: 1 } });
+    await Bun.write(join(out, `${name}.png`), Buffer.from(png.data, "base64"));
+  };
+  const buttons = () => js(`[...document.querySelectorAll('button,a')].filter(b => b.offsetParent).map(b => b.textContent.trim()).filter(Boolean)`) as Promise<string[]>;
+  return { go, click, fill, text, until, js, call, shot, buttons };
+}
+
+function check(what: string, ok: boolean, saw: unknown = "") {
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok ? "" : ` (${String(saw).slice(0, 200)})`}`);
+}
+
+const token = readFileSync(join(dir, "ark", ".token"), "utf8").trim();
+const asCommand = async (path: string, body: object = {}) =>
+  (await fetch(BASE + path, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) })).json() as Promise<any>;
+
+step = "owner signs in";
+const people = await asCommand("/api/v1/people");
+const me = people.people.find((p: any) => p.grants.some((g: any) => g.role === "Owner"));
+const owner = await person(1440, 900);
+await owner.go((await asCommand("/api/v1/people/link", { id: me.id })).invite);
+await owner.shot("1-invite");
+await owner.click("Accept and sign in");
+await owner.text("Game Servers");
+await owner.shot("2-owner-home");
+
+const add = async (name: string, role: string) => {
+  step = `owner adds ${name}`;
+  await owner.go("/access");
+  await owner.text("Who can manage your servers");
+  await owner.fill("Name or Google email", name);
+  await owner.fill("What they may do", role);
+  await owner.click("Add and get link");
+  await owner.text(`Send this to ${name}`);
+  return (await owner.js(`document.querySelector('code.font-mono').textContent`)) as string;
+};
+const samLink = await add("Sam", "Manager");
+const kitLink = await add("Kit", "Helper");
+await owner.shot("3-owner-people");
+
+step = "Sam signs in";
+const sam = await person(1440, 900);
+await sam.go(new URL(samLink).pathname);
+await sam.click("Accept and sign in");
+await sam.text("Sam");
+await sam.shot("4-manager-home");
+await sam.go("/access");
+await sam.text("Who can manage your servers");
+await sam.shot("5-manager-people");
+check("Manager gets no add-a-person form", !(await sam.buttons()).some((b) => b.startsWith("Add and get link")));
+await sam.click("Open");
+await sam.text("Start");
+await sam.shot("6-manager-cluster");
+const saved = await sam.call("PUT", "/api/settings", { game: { max_players: 12 } });
+check("Manager changes a setting", saved.status === 200, `${saved.status} ${saved.body}`);
+check("Manager cannot add a person", (await sam.call("POST", "/api/v1/people/add", { who: "Eve", role: "Manager" })).status === 403);
+check("Manager cannot use the admin console", (await sam.call("POST", "/api/console", { text: "DestroyWildDinos" })).status === 403);
+check("Manager cannot restore a backup", (await sam.call("POST", "/api/backups/restore", { name: "x", map: "TheIsland" })).status === 403);
+for (const path of ["/api/status", "/api/settings", "/api/diagnostics", "/api/logs"]) {
+  const r = await sam.call("GET", path);
+  check(`no password in ${path} for a Manager`, !SECRETS.some((x) => r.body.includes(x)), r.status);
+}
+
+step = "Kit signs in on a phone";
+const kit = await person(390, 844);
+await kit.go(new URL(kitLink).pathname);
+await kit.click("Accept and sign in");
+await kit.text("Game Servers");
+await kit.shot("7-helper-phone-home");
+await kit.click("Open");
+await kit.text("maps");
+await kit.shot("8-helper-phone-cluster");
+const pressed = (await kit.buttons()).filter((b) => /^(Start|Stop|Restart|Save|Back up|Update|Wipe|Ban)/.test(b));
+check("Helper is offered no server controls", pressed.length === 0, pressed.join(", "));
+check("Helper cannot change a setting", (await kit.call("PUT", "/api/settings", { game: { max_players: 3 } })).status === 403);
+check("Helper may message players", (await kit.call("POST", "/api/v1/say", { message: "hi" })).status !== 403);
+
+step = "owner removes Sam";
+await owner.go("/access");
+await owner.text("Sam");
+for (const label of ["Remove Sam", "Remove Sam"]) await owner.js(`document.querySelector('[aria-label=${JSON.stringify(label)}]').click()`);
+await owner.until(`!document.querySelector('[aria-label="Remove Sam"]')`);
+await owner.shot("9-owner-after-remove");
+const after = await sam.call("GET", "/api/status");
+check("removed person is refused at once", after.status === 401, after.status);
+await sam.go("/");
+await sam.text("Sign in");
+await sam.shot("10-removed");
+await sam.go(new URL(samLink).pathname);
+check("a used link is dead", !(await sam.buttons()).includes("Accept and sign in"));
+
+check("no page crashed", errors.length === 0, errors.join(" | "));
+console.log(failed ? `${failed} failed` : "all passed");
+finish(failed ? 1 : 0);

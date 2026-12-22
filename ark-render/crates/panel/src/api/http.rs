@@ -60,7 +60,7 @@ pub async fn run(app: &Shared, who: Session, token: String, e: &'static Entry, a
             let owner = who.role == Role::Owner;
             let mut out = f(Ctx { app: app.clone(), who, token }, args).await?;
             if !owner {
-                crate::people::hide_admin_password(&mut out, &app.cfg().game.admin_password);
+                crate::people::hide_passwords(&mut out, &app.cfg());
             }
             Ok(out)
         }

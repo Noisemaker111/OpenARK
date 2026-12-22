@@ -31,12 +31,14 @@ export function GameServerView({
   identifier,
   tab,
   owner,
+  manage,
   onDeleted,
   onRefreshHub,
 }: {
   identifier: string;
   tab: GameServerTab;
   owner: boolean;
+  manage: boolean;
   onDeleted: () => void;
   onRefreshHub: () => Promise<void>;
 }) {
@@ -97,6 +99,7 @@ export function GameServerView({
 
   // Direct live Wings WebSocket console & resource telemetry
   useEffect(() => {
+    if (!owner) return;
     let closed = false;
     let ws: WebSocket | null = null;
     const connect = async () => {
@@ -327,59 +330,67 @@ export function GameServerView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="sm" variant="primary" disabled={state === "running" || state === "starting"} onClick={() => sendPower("start")}>
-              <Play className="w-3.5 h-3.5" />
-              Start
-            </Button>
-            <Button size="sm" variant="secondary" disabled={!isUp} onClick={() => sendPower("restart")}>
-              <RotateCw className="w-3.5 h-3.5" />
-              Restart
-            </Button>
-            <Button size="sm" variant="secondary" disabled={!isUp} onClick={() => sendPower("stop")}>
-              <Square className="w-3.5 h-3.5" />
-              Stop
-            </Button>
-            {isUp && (
-              <Button size="sm" variant="danger" onClick={() => sendPower("kill")}>
-                <Skull className="w-3.5 h-3.5" />
-                Kill
+          {manage && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button size="sm" variant="primary" disabled={state === "running" || state === "starting"} onClick={() => sendPower("start")}>
+                <Play className="w-3.5 h-3.5" />
+                Start
               </Button>
-            )}
-          </div>
+              <Button size="sm" variant="secondary" disabled={!isUp} onClick={() => sendPower("restart")}>
+                <RotateCw className="w-3.5 h-3.5" />
+                Restart
+              </Button>
+              <Button size="sm" variant="secondary" disabled={!isUp} onClick={() => sendPower("stop")}>
+                <Square className="w-3.5 h-3.5" />
+                Stop
+              </Button>
+              {isUp && (
+                <Button size="sm" variant="danger" onClick={() => sendPower("kill")}>
+                  <Skull className="w-3.5 h-3.5" />
+                  Kill
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </Card>
 
       {tab === "console" && (
         <>
-          <Card>
-            <CardHeader
-              title="Live console"
-              description={wsState === "open" ? "Connected to Pelican Wings stream" : wsState === "connecting" ? "Connecting to stream…" : "Stream disconnected"}
-            />
-            <div
-              ref={logBoxRef}
-              className="h-[420px] overflow-y-auto bg-bg p-3 font-mono text-[11px] leading-relaxed text-fg-2 whitespace-pre-wrap break-words"
-            >
-              {lines.length === 0 ? (
-                <span className="text-subtle">Waiting for server console output…</span>
-              ) : (
-                lines.join("\n")
-              )}
-            </div>
-            <form onSubmit={sendCmd} className="p-2.5 border-t border-line flex items-center gap-2">
-              <Input
-                value={cmdText}
-                onChange={(e) => setCmdText(e.target.value)}
-                placeholder="Type a server console command…"
-                className="font-mono"
+          {owner ? (
+            <Card>
+              <CardHeader
+                title="Live console"
+                description={wsState === "open" ? "Connected to Pelican Wings stream" : wsState === "connecting" ? "Connecting to stream…" : "Stream disconnected"}
               />
-              <Button type="submit" variant="secondary">
-                <Send className="w-3.5 h-3.5" />
-                Send
-              </Button>
-            </form>
-          </Card>
+              <div
+                ref={logBoxRef}
+                className="h-[420px] overflow-y-auto bg-bg p-3 font-mono text-[11px] leading-relaxed text-fg-2 whitespace-pre-wrap break-words"
+              >
+                {lines.length === 0 ? (
+                  <span className="text-subtle">Waiting for server console output…</span>
+                ) : (
+                  lines.join("\n")
+                )}
+              </div>
+              <form onSubmit={sendCmd} className="p-2.5 border-t border-line flex items-center gap-2">
+                <Input
+                  value={cmdText}
+                  onChange={(e) => setCmdText(e.target.value)}
+                  placeholder="Type a server console command…"
+                  className="font-mono"
+                />
+                <Button type="submit" variant="secondary">
+                  <Send className="w-3.5 h-3.5" />
+                  Send
+                </Button>
+              </form>
+            </Card>
+          ) : (
+            <Card>
+              <Empty>The live console is for Owners.</Empty>
+            </Card>
+          )}
 
           <Card>
             <CardHeader title="SFTP access" description="Upload worlds, plugins, or mods directly with FileZilla or WinSCP." />
@@ -444,7 +455,7 @@ export function GameServerView({
             title="Player whitelist"
             description={wl?.note || "Control who can join this game server."}
             actions={
-              owner &&
+              manage &&
               wl &&
               wl.kind === "minecraft" && (
                 <div className="flex items-center gap-2 text-xs text-muted">
@@ -476,7 +487,7 @@ export function GameServerView({
             <Empty>{wl.note}</Empty>
           ) : (
             <div className="p-4 space-y-4">
-              {owner && (
+              {manage && (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -521,7 +532,7 @@ export function GameServerView({
                         <span className="font-medium text-fg">{entry.name}</span>
                         {entry.meta && <span className="ml-2 font-mono text-[11px] text-subtle">{entry.meta}</span>}
                       </div>
-                      {owner && (
+                      {manage && (
                         <Button
                           size="sm"
                           variant="ghost"
@@ -683,33 +694,35 @@ export function GameServerView({
             title="Backups"
             description="Snapshots managed by Pelican Wings."
             actions={
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const label = backupName.trim();
-                  setBackupName("");
-                  void track(
-                    "Creating backup…",
-                    async () => {
-                      await post(`/api/hub/servers/${identifier}/backups`, { name: label || undefined });
-                      await refreshDetail();
-                    },
-                    "Backup started",
-                  );
-                }}
-                className="flex items-center gap-1.5"
-              >
-                <Input
-                  value={backupName}
-                  onChange={(e) => setBackupName(e.target.value)}
-                  placeholder="Optional label"
-                  className="w-36"
-                />
-                <Button type="submit" size="sm" variant="primary">
-                  <Archive className="w-3.5 h-3.5" />
-                  Create backup
-                </Button>
-              </form>
+              manage && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const label = backupName.trim();
+                    setBackupName("");
+                    void track(
+                      "Creating backup…",
+                      async () => {
+                        await post(`/api/hub/servers/${identifier}/backups`, { name: label || undefined });
+                        await refreshDetail();
+                      },
+                      "Backup started",
+                    );
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <Input
+                    value={backupName}
+                    onChange={(e) => setBackupName(e.target.value)}
+                    placeholder="Optional label"
+                    className="w-36"
+                  />
+                  <Button type="submit" size="sm" variant="primary">
+                    <Archive className="w-3.5 h-3.5" />
+                    Create backup
+                  </Button>
+                </form>
+              )
             }
           />
           {detail.backups.length === 0 ? (

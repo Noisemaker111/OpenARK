@@ -99,7 +99,7 @@ mod tests {
             owner_emails: vec![],
             friend_emails: vec![],
             people: vec![],
-            allow_password_login: Some(false),
+            allow_password_login: Some(true),
             friends_can_use_console: false,
             game: Game::new("SecretJoinPW".into(), "SecretAdminPW".into()),
             maps: vec!["TheIsland".into()],
@@ -233,8 +233,9 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::FORBIDDEN);
-        let (st, _) = req_json(&app, "GET", "/api/settings", Some(&friend_tok), None, None).await;
-        assert_eq!(st, StatusCode::FORBIDDEN);
+        let (st, view) = req_json(&app, "GET", "/api/settings", Some(&friend_tok), None, None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(!view.to_string().contains("SecretJoinPW") && !view.to_string().contains("SecretAdminPW"), "{view}");
 
         let (st, status_json) = req_json(&app, "GET", "/api/status", Some(&friend_tok), None, None).await;
         assert_eq!(st, StatusCode::OK);

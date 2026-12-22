@@ -750,7 +750,7 @@ pub async fn route_live_truth(State(app): State<Shared>, h: HeaderMap) -> Respon
         .await
         .unwrap_or_else(|_| json!({ "error": "snapshot task panicked" }));
     if s.role != crate::auth::Role::Owner {
-        crate::people::hide_admin_password(&mut snap, &c.game.admin_password);
+        crate::people::hide_passwords(&mut snap, &c);
     }
     crate::routes::gzip_json(&h, "no-store", &snap)
 }

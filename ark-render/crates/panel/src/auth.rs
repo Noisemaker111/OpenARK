@@ -88,6 +88,14 @@ pub fn client_ip(h: &HeaderMap) -> IpAddr {
         .unwrap_or(IpAddr::from([127, 0, 0, 1]))
 }
 
+/// `GET /api/me`: the signed-in person and what they were given, whichever servers that is.
+pub async fn me(State(app): State<Shared>, h: HeaderMap) -> Response {
+    match app.signed_in(&h, false) {
+        Ok(s) => Json(json!({ "name": s.name, "role": s.role.name(), "grants": s.grants, "own": people::owns_everything(&s.grants), "ark": people::role_on(&s.grants, people::ARK).is_some() })).into_response(),
+        Err(r) => r,
+    }
+}
+
 pub async fn auth_info(State(app): State<Shared>) -> Response {
     let c = app.cfg();
     Json(json!({
@@ -260,19 +268,17 @@ pub async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): 
 
 /// The person a verified Google account signs in as: the one an invite link was made for
 /// (which the account is bound to from then on), or the one already listed with that address.
-fn sign_in_person(app: &App, invite: &str, email: &str) -> Result<Person, &'static str> {
-    let mut c = app.cfg();
+fn sign_in_person(app: &App, invite: &str, email: &str) -> Result<Person, String> {
+    let c = app.cfg();
     if !invite.is_empty() && people::invited(&c, invite).is_some() {
-        match people::accept(&mut c, invite, Some(email)) {
-            Ok(p) => {
-                app.save(c).map_err(|_| "The invite could not be saved. Please try again.")?;
-                return Ok(p);
-            }
-            // Someone already on the list can still sign in as themselves.
-            Err(why) => return Person::by_email(&c, email).cloned().ok_or(why),
-        }
+        // Someone already on the list can still sign in as themselves.
+        return use_invite(app, invite, Some(email)).or_else(|why| Person::by_email(&c, email).cloned().ok_or(why));
     }
-    Person::by_email(&c, email).cloned().ok_or("This account isn't on the list. Ask the server's owner to add it or send you an invite link.")
+    Person::by_email(&c, email).cloned().ok_or_else(|| "This account isn't on the list. Ask the server's owner to add it or send you an invite link.".into())
+}
+
+fn use_invite(app: &App, invite: &str, email: Option<&str>) -> Result<Person, String> {
+    app.edit_access(|c| people::accept(c, invite, email).map_err(String::from))
 }
 
 fn new_session(name: String, email: Option<String>, picture: Option<String>, role: Role, person: Option<String>) -> (String, Session) {
@@ -319,14 +325,10 @@ pub async fn invite_accept(State(app): State<Shared>, UrlPath(token): UrlPath<St
         let cookie = format!("ark_invite={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600");
         return ([(header::SET_COOKIE, cookie)], Redirect::to("/auth/google")).into_response();
     }
-    let mut c = app.cfg();
-    let person = match people::accept(&mut c, &token, None) {
+    let person = match use_invite(&app, &token, None) {
         Ok(p) => p,
-        Err(why) => return auth_error_page(DEAD_LINK.0, why),
+        Err(why) => return auth_error_page(DEAD_LINK.0, &why),
     };
-    if let Err(e) = app.save(c) {
-        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
-    }
     let (session, s) = new_session(person.name.clone(), person.email.clone(), None, person.role(), Some(person.id.clone()));
     app.audit(&s, "accepted their invite");
     app.edit_sessions(|m| {
@@ -412,51 +414,34 @@ pub fn change_password(ctx: &Ctx, which: &str, pw: &str) -> CmdResult {
 /// and which other listed addresses are all-server Managers. Helpers and people on single
 /// servers are left alone.
 pub fn update_access(ctx: &Ctx, owner_emails: Option<Vec<String>>, friend_emails: Option<Vec<String>>, allow_password_login: Option<bool>) -> CmdResult {
-    let (app, s) = (&ctx.app, &ctx.who);
-    let mut c = app.cfg();
-    let mut owners = owner_emails.unwrap_or_else(|| c.owner_emails.clone());
-    if let Some(mine) = &s.email {
-        if !owners.iter().any(|e| e.eq_ignore_ascii_case(mine)) {
-            owners.insert(0, mine.clone());
+    let (owners_n, friends_n) = ctx.app.edit_access(|c| -> Result<_, String> {
+        let mut owners = owner_emails.unwrap_or_else(|| c.owner_emails.clone());
+        if let Some(mine) = &ctx.who.email {
+            if !owners.iter().any(|e| e.eq_ignore_ascii_case(mine)) {
+                owners.insert(0, mine.clone());
+            }
         }
-    }
-    let friends = friend_emails.unwrap_or_else(|| c.friend_emails.clone());
-    let mut wanted = people::from_email_lists(&owners, &friends);
-    let listed: Vec<String> = c.owner_emails.iter().chain(&c.friend_emails).map(|e| e.to_ascii_lowercase()).collect();
-    let mut kept = Vec::new();
-    for mut p in std::mem::take(&mut c.people) {
-        let email = p.email.clone().unwrap_or_default().to_ascii_lowercase();
-        if let Some(i) = wanted.iter().position(|w| w.email.as_deref() == Some(email.as_str())) {
-            p.grants = wanted.remove(i).grants;
-            kept.push(p);
-        } else if !listed.contains(&email) {
-            kept.push(p);
+        let friends = friend_emails.unwrap_or_else(|| c.friend_emails.clone());
+        let mut wanted = people::from_email_lists(&owners, &friends);
+        let listed: Vec<String> = c.owner_emails.iter().chain(&c.friend_emails).map(|e| e.to_ascii_lowercase()).collect();
+        let mut kept = Vec::new();
+        for mut p in std::mem::take(&mut c.people) {
+            let email = p.email.clone().unwrap_or_default().to_ascii_lowercase();
+            if let Some(i) = wanted.iter().position(|w| w.email.as_deref() == Some(email.as_str())) {
+                p.grants = wanted.remove(i).grants;
+                kept.push(p);
+            } else if !listed.contains(&email) {
+                kept.push(p);
+            }
         }
-    }
-    kept.extend(wanted);
-    c.people = kept;
-    people::sync_email_lists(&mut c);
-    if let Some(allow_pw) = allow_password_login {
-        c.allow_password_login = Some(allow_pw);
-    }
-    let (owners_n, friends_n) = (c.owner_emails.len(), c.friend_emails.len());
-    app.save(c).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    app.audit(s, &format!("updated access list ({owners_n} owners, {friends_n} friends)"));
+        kept.extend(wanted);
+        c.people = kept;
+        people::sync_email_lists(c);
+        if let Some(allow_pw) = allow_password_login {
+            c.allow_password_login = Some(allow_pw);
+        }
+        Ok((c.owner_emails.len(), c.friend_emails.len()))
+    })?;
+    ctx.audit(&format!("updated access list ({owners_n} owners, {friends_n} friends)"));
     Ok(json!({ "ok": true }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dev_test_user_refuses_live_or_oauth_configs() {
-        assert!(dev_test_user_allowed("127.0.0.1:8080", "127.0.0.1", false).is_ok());
-        assert!(dev_test_user_allowed("localhost:8080", "panel.local", false).is_ok());
-        assert!(dev_test_user_allowed("[::1]:8080", "dev.test", false).is_ok());
-        assert!(dev_test_user_allowed("127.0.0.1:8080", "127.0.0.1", true).is_err());
-        assert!(dev_test_user_allowed("0.0.0.0:8080", "127.0.0.1", false).is_err());
-        assert!(dev_test_user_allowed("127.0.0.1:8080", "gameservers.noisemakerjon.com", false).is_err());
-        assert!(dev_test_user_allowed("127.0.0.1:8080", "example.com", false).is_err());
-    }
 }

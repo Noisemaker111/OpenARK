@@ -420,7 +420,7 @@ pub async fn hub_whitelist_get(State(app): State<Shared>, h: HeaderMap) -> Respo
         Err(r) => return r,
     };
     let c = app.cfg();
-    let owner = people::owns_everything(&s.grants);
+    let owner = s.role == Role::Owner;
     let live_maps = app.live_maps.read().unwrap().clone();
     let mut online_players: Vec<Value> = Vec::new();
     for m in &live_maps {

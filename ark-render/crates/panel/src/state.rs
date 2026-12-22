@@ -52,12 +52,37 @@ impl App {
         self.cfg.read().unwrap().clone()
     }
 
-    pub fn save(&self, c: Config) -> Result<(), String> {
+    /// Saves a changed config, except who has access: a copy taken before a long job (a mod
+    /// download) must not bring back someone removed meanwhile. That list has `edit_access`.
+    pub fn save(&self, mut c: Config) -> Result<(), String> {
+        let mut live = self.cfg.write().unwrap();
+        c.people = live.people.clone();
+        c.owner_emails = live.owner_emails.clone();
+        c.friend_emails = live.friend_emails.clone();
         c.save(&self.path)?;
-        *self.cfg.write().unwrap() = c;
+        *live = c;
+        drop(live);
+        self.changed();
+        Ok(())
+    }
+
+    /// The one way to change `people`: `f` sees the live config, and nothing else writes
+    /// between its read and the save. An error from `f` changes nothing.
+    pub fn edit_access<T, E: From<String>>(&self, f: impl FnOnce(&mut Config) -> Result<T, E>) -> Result<T, E> {
+        let mut live = self.cfg.write().unwrap();
+        let mut c = live.clone();
+        let out = f(&mut c)?;
+        crate::people::sync_email_lists(&mut c);
+        c.save(&self.path)?;
+        *live = c;
+        drop(live);
+        self.changed();
+        Ok(out)
+    }
+
+    fn changed(&self) {
         self.poll_nudge.notify_one();
         let _ = self.events.send("settings");
-        Ok(())
     }
 
     pub fn notify(&self, kind: &'static str) {

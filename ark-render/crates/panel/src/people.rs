@@ -142,16 +142,21 @@ pub fn sync_email_lists(c: &mut Config) {
     c.friend_emails = friends;
 }
 
-/// The in-game admin password can destroy a world, and server logs print it. Anyone who
-/// isn't an Owner gets it blanked wherever it appears.
-pub fn hide_admin_password(v: &mut Value, password: &str) {
-    if password.len() < 4 {
-        return;
+/// The admin password can destroy a world and the join password decides who gets in, and
+/// server logs print both. Anyone who isn't an Owner gets them blanked wherever they appear.
+pub fn hide_passwords(v: &mut Value, c: &Config) {
+    for secret in [&c.game.admin_password, &c.game.server_password] {
+        if secret.len() >= 4 {
+            blank(v, secret);
+        }
     }
+}
+
+fn blank(v: &mut Value, secret: &str) {
     match v {
-        Value::String(s) if s.contains(password) => *s = s.replace(password, "(hidden)"),
-        Value::Array(a) => a.iter_mut().for_each(|x| hide_admin_password(x, password)),
-        Value::Object(o) => o.values_mut().for_each(|x| hide_admin_password(x, password)),
+        Value::String(s) if s.contains(secret) => *s = s.replace(secret, "(hidden)"),
+        Value::Array(a) => a.iter_mut().for_each(|x| blank(x, secret)),
+        Value::Object(o) => o.values_mut().for_each(|x| blank(x, secret)),
         _ => {}
     }
 }
@@ -213,9 +218,7 @@ pub fn accept(c: &mut Config, token: &str, email: Option<&str>) -> Result<Person
         p.email = Some(email.to_ascii_lowercase());
     }
     p.invite = None;
-    let person = p.clone();
-    sync_email_lists(c);
-    Ok(person)
+    Ok(p.clone())
 }
 
 /// Refuses a change that would leave nobody able to manage access.
@@ -227,9 +230,12 @@ fn keeps_an_owner(people: &[Person]) -> Result<(), ApiError> {
     }
 }
 
-fn save(ctx: &Ctx, mut c: Config) -> Result<(), ApiError> {
-    sync_email_lists(&mut c);
-    ctx.app.save(c).map_err(|e| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))
+/// Runs a change to the list, then writes who did what to the activity log.
+fn change(ctx: &Ctx, f: impl FnOnce(&mut Config) -> Result<(Value, String), ApiError>) -> CmdResult {
+    may_change(ctx)?;
+    let (out, did) = ctx.app.edit_access(f)?;
+    ctx.audit(&did);
+    Ok(out)
 }
 
 /// The list as the People page shows it. Only someone who may change it sees addresses.
@@ -262,8 +268,6 @@ fn may_change(ctx: &Ctx) -> Result<(), ApiError> {
 
 /// Adds a person by name, email or both, and returns their one-use invite path.
 pub fn add(ctx: &Ctx, who: &str, email: Option<&str>, role: &str, servers: Option<&[String]>) -> CmdResult {
-    may_change(ctx)?;
-    let mut c = ctx.cfg();
     let grants = grants_from(role, servers)?;
     let typed = clean_name(who);
     let email = match email.map(str::trim).filter(|e| !e.is_empty()) {
@@ -274,20 +278,21 @@ pub fn add(ctx: &Ctx, who: &str, email: Option<&str>, role: &str, servers: Optio
     if name.is_empty() {
         return Err(ApiError::bad("type a name or an email"));
     }
-    if email.as_deref().is_some_and(|e| Person::by_email(&c, e).is_some()) || c.people.iter().any(|p| p.name.eq_ignore_ascii_case(&name)) {
-        return Err(ApiError::bad(format!("{name} is already on the list; change their role instead")));
-    }
     // A forwarded link must not be able to make a stranger an Owner.
     if email.is_none() && grants.iter().any(|g| g.role == Role::Owner) {
         return Err(ApiError::bad("an Owner needs an email address, so only that person can use the link"));
     }
-    let (token, invite) = new_invite();
-    let person = Person { id: util::random_token(12), name, email, grants, invite: Some(invite), added_by: ctx.who.name.clone(), added_at: util::now_unix() };
-    let out = json!({ "ok": true, "id": person.id, "name": person.name, "invite": format!("/invite/{token}") });
-    ctx.audit(&format!("added {} as {}", person.name, describe(&person.grants)));
-    c.people.push(person);
-    save(ctx, c)?;
-    Ok(out)
+    change(ctx, |c| {
+        if email.as_deref().is_some_and(|e| Person::by_email(c, e).is_some()) || c.people.iter().any(|p| p.name.eq_ignore_ascii_case(&name)) {
+            return Err(ApiError::bad(format!("{name} is already on the list; change their role instead")));
+        }
+        let (token, invite) = new_invite();
+        let person = Person { id: util::random_token(12), name, email, grants, invite: Some(invite), added_by: ctx.who.name.clone(), added_at: util::now_unix() };
+        let out = json!({ "ok": true, "id": person.id, "name": person.name, "invite": format!("/invite/{token}") });
+        let did = format!("added {} as {}", person.name, describe(&person.grants));
+        c.people.push(person);
+        Ok((out, did))
+    })
 }
 
 fn describe(grants: &[Grant]) -> String {
@@ -300,43 +305,43 @@ fn find(c: &Config, id: &str) -> Result<usize, ApiError> {
 
 /// Changes what a person may do.
 pub fn set(ctx: &Ctx, id: &str, role: &str, servers: Option<&[String]>) -> CmdResult {
-    may_change(ctx)?;
-    let mut c = ctx.cfg();
-    let i = find(&c, id)?;
     let grants = grants_from(role, servers)?;
-    if c.people[i].email.is_none() && grants.iter().any(|g| g.role == Role::Owner) {
-        return Err(ApiError::bad("an Owner needs an email address"));
-    }
-    c.people[i].grants = grants;
-    keeps_an_owner(&c.people)?;
-    ctx.audit(&format!("made {} {}", c.people[i].name, describe(&c.people[i].grants)));
-    save(ctx, c)?;
-    Ok(json!({ "ok": true }))
+    change(ctx, |c| {
+        let i = find(c, id)?;
+        if c.people[i].email.is_none() && grants.iter().any(|g| g.role == Role::Owner) {
+            return Err(ApiError::bad("an Owner needs an email address"));
+        }
+        c.people[i].grants = grants;
+        keeps_an_owner(&c.people)?;
+        Ok((json!({ "ok": true }), format!("made {} {}", c.people[i].name, describe(&c.people[i].grants))))
+    })
 }
 
 /// Takes a person off the list and ends their sessions now.
 pub fn remove(ctx: &Ctx, id: &str) -> CmdResult {
-    may_change(ctx)?;
-    let mut c = ctx.cfg();
-    let i = find(&c, id)?;
-    let gone = c.people.remove(i);
-    keeps_an_owner(&c.people)?;
-    save(ctx, c)?;
-    ctx.app.edit_sessions(|m| {
-        m.retain(|_, s| s.person.as_deref() != Some(gone.id.as_str()) && !(s.email.is_some() && s.email == gone.email));
-    });
-    ctx.audit(&format!("removed {}", gone.name));
-    Ok(json!({ "ok": true }))
+    let mut gone = None;
+    let out = change(ctx, |c| {
+        let i = find(c, id)?;
+        let p = c.people.remove(i);
+        keeps_an_owner(&c.people)?;
+        let did = format!("removed {}", p.name);
+        gone = Some(p);
+        Ok((json!({ "ok": true }), did))
+    })?;
+    if let Some(gone) = gone {
+        ctx.app.edit_sessions(|m| {
+            m.retain(|_, s| s.person.as_deref() != Some(gone.id.as_str()) && !(s.email.is_some() && s.email == gone.email));
+        });
+    }
+    Ok(out)
 }
 
 /// A fresh invite link (the old one stops working).
 pub fn relink(ctx: &Ctx, id: &str) -> CmdResult {
-    may_change(ctx)?;
-    let mut c = ctx.cfg();
-    let i = find(&c, id)?;
-    let (token, invite) = new_invite();
-    c.people[i].invite = Some(invite);
-    ctx.audit(&format!("made a new invite link for {}", c.people[i].name));
-    save(ctx, c)?;
-    Ok(json!({ "ok": true, "invite": format!("/invite/{token}") }))
+    change(ctx, |c| {
+        let i = find(c, id)?;
+        let (token, invite) = new_invite();
+        c.people[i].invite = Some(invite);
+        Ok((json!({ "ok": true, "invite": format!("/invite/{token}") }), format!("made a new invite link for {}", c.people[i].name)))
+    })
 }
