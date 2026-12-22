@@ -10,6 +10,9 @@ describe("PC smoke room guard (no idle waiting)", () => {
     expect(canStartPcSmoke({ freeRamGiB: MIN_RAM_GIB - 0.1, freeVramMiB: 5500, cpuPct: 20, raw: "" }).ok).toBe(false);
     expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: MIN_VRAM_MIB - 1, cpuPct: 20, raw: "" }).ok).toBe(false);
     expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: 5500, cpuPct: MAX_START_CPU_PCT + 1, raw: "" }).ok).toBe(false);
+    // Dec 12 rule: refuse if Jon's own ARK is open, even when RAM/VRAM/CPU have room.
+    expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: 5500, cpuPct: 20, jonArkPids: [1234], raw: "" }).ok).toBe(false);
+    expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: 5500, cpuPct: 20, jonArkPids: [], raw: "" })).toEqual({ ok: true });
   });
 
   test("aborts only when memory or VRAM drops below the safety floor (never on input/focus)", () => {

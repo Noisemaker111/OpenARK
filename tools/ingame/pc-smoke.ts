@@ -9,6 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { defaultRigHome, readLease, RIG_MIN_RAM_GIB, RIG_MIN_VRAM_MIB, slotPaths } from "../accept/lease.ts";
+import { jonPids } from "../accept/rig.ts";
 import { bootFacts, hookFailures, lastBoot } from "../accept/scenarios.ts";
 
 const root = resolve(import.meta.dir, "../..");
@@ -27,6 +28,8 @@ export interface RoomState {
   freeRamGiB: number;
   freeVramMiB: number | null;
   cpuPct: number | null;
+  /** PIDs of Jon's own open ShooterGame.exe (Dec 12 rule: never launch a second copy on this PC if Jon's ARK is open). */
+  jonArkPids?: number[];
   raw: string;
 }
 
@@ -34,6 +37,9 @@ export interface RoomState {
 export function canStartPcSmoke(r: RoomState | null): { ok: true } | { ok: false; why: string } {
   if (!r || !Number.isFinite(r.freeRamGiB) || r.freeRamGiB < 0) {
     return { ok: false, why: "could not measure free RAM/GPU room; refusing to start locally (run off-PC instead)" };
+  }
+  if (r.jonArkPids && r.jonArkPids.length > 0) {
+    return { ok: false, why: `Jon's own ARK is open (pid ${r.jonArkPids.join(", ")}); refusing to launch another copy on this PC (Dec 12 rule)` };
   }
   if (r.freeRamGiB < MIN_RAM_GIB) {
     return { ok: false, why: `only ${r.freeRamGiB.toFixed(1)} GiB RAM free (need >= ${MIN_RAM_GIB} GiB); run off-PC instead` };
@@ -84,8 +90,9 @@ export function readLocalRoom(): RoomState | null {
     const n = Number(`${g.stdout ?? ""}`.trim().split(/\r?\n/)[0]);
     if (Number.isFinite(n) && n >= 0) freeVramMiB = n;
   }
-  const raw = `ram_free=${freeRamGiB.toFixed(1)}GiB vram_free=${freeVramMiB ?? "?"}MiB cpu=${cpuPct !== null ? `${cpuPct.toFixed(0)}%` : "?"}`;
-  return { freeRamGiB, freeVramMiB, cpuPct, raw };
+  const jonArkPids = jonPids();
+  const raw = `ram_free=${freeRamGiB.toFixed(1)}GiB vram_free=${freeVramMiB ?? "?"}MiB cpu=${cpuPct !== null ? `${cpuPct.toFixed(0)}%` : "?"} jon_ark=[${jonArkPids.join(",")}]`;
+  return { freeRamGiB, freeVramMiB, cpuPct, jonArkPids, raw };
 }
 
 function captureDir(probeId: string): string {
