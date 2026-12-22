@@ -112,6 +112,10 @@ async function person(width: number, height: number) {
       new MutationObserver((_, o) => { if (ok()) { o.disconnect(); done(true) } }).observe(document, { childList: true, subtree: true, characterData: true, attributes: true }) })`);
   const text = (t: string) => until(`document.body.innerText.includes(${JSON.stringify(t)})`);
   const go = async (path: string) => {
+    // A change of only the #part loads nothing, so start from a blank page.
+    const blank = new Promise<void>((r) => loads.set(sessionId, r));
+    await s("Page.navigate", { url: "about:blank" });
+    await blank;
     const loaded = new Promise<void>((r) => loads.set(sessionId, r));
     await s("Page.navigate", { url: path.startsWith("http") ? path : BASE + path });
     await loaded;

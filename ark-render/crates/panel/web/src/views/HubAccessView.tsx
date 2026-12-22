@@ -13,7 +13,6 @@ import {
   ShieldCheck,
   Trash2,
   UserPlus,
-  Users,
 } from "lucide-react";
 import type { FriendEntry, FriendsResp, HubOverviewResp, HubWhitelistResp } from "../lib/types";
 import { api, post, put } from "../lib/api";
@@ -52,7 +51,6 @@ export function HubAccessView({
   // Cluster friends list state
   const [friendSearch, setFriendSearch] = useState("");
   const [friendPlayerInput, setFriendPlayerInput] = useState("");
-  const [friendNameInput, setFriendNameInput] = useState("");
   const [addingFriend, setAddingFriend] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [copiedPw, setCopiedPw] = useState(false);
@@ -122,10 +120,8 @@ export function HubAccessView({
     try {
       await post("/api/friends/add", {
         player,
-        name: friendNameInput.trim() || undefined,
       });
       setFriendPlayerInput("");
-      setFriendNameInput("");
       await load();
       notify.ok("Friend added", "They can now join all 6 ARK maps without typing the password.");
     } catch (err) {
@@ -255,7 +251,7 @@ export function HubAccessView({
   const pad = "space-y-6";
   return (
     <div className={pad}>
-      <div className="grid gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
+      <div className="grid grid-cols-1 gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
         <section>
           <h1 className="text-3xl font-extrabold text-fg">Add someone</h1>
           <p className="mb-4 mt-1 text-muted">They get a link, and only what you pick.</p>
@@ -263,27 +259,17 @@ export function HubAccessView({
         </section>
 
       {/* 1. ARK Cluster Friends List (Primary — Owner Only) */}
-      <Card>
-        <CardHeader
-          title="Friends who can join"
-          description="They type the password once, and every map lets them in after that."
-          actions={
-            data.owner && friends && (
-              <div className="flex items-center gap-2 text-xs text-muted">
-                <Users className="w-3.5 h-3.5 text-accent" />
-                <span>
-                  {friends.allowed_count} allowed
-                  {friends.removed_count > 0 ? ` · ${friends.removed_count} removed` : ""}
-                </span>
-              </div>
-            )
-          }
-        />
+      <section>
+        <h1 className="text-3xl font-extrabold text-fg">Friends who can join</h1>
+        <p className="mb-4 mt-1 text-muted">
+          They type the password once, and every map lets them in after that.
+          {friends && friends.allowed_count > 0 ? ` ${friends.allowed_count} on the list.` : ""}
+        </p>
 
         {!data.owner ? (
           <Empty>Only server owners can view or manage the ARK friends list and join password.</Empty>
         ) : (
-          <div className="p-4 space-y-4">
+          <div className="space-y-4">
             {friends?.damaged && (
               <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
@@ -298,7 +284,7 @@ export function HubAccessView({
             )}
 
             {/* One-time Join Password Strip */}
-            <div className="rounded-lg border border-line bg-surface-2/40 px-3.5 py-3 space-y-2.5">
+            <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-xs font-medium text-fg">
@@ -360,19 +346,14 @@ export function HubAccessView({
             </div>
 
             {/* Add friend ahead of time */}
-            <form onSubmit={handleAddFriend} className="grid sm:grid-cols-[1fr_180px_auto] gap-2">
+            <form onSubmit={handleAddFriend} className="grid gap-2 sm:grid-cols-[1fr_auto]">
               <Input
                 value={friendPlayerInput}
                 onChange={(e) => setFriendPlayerInput(e.target.value)}
-                placeholder="Add ahead of time: Steam profile URL, vanity name, or SteamID64"
+                placeholder="Their Steam profile link or ID"
                 required
               />
-              <Input
-                value={friendNameInput}
-                onChange={(e) => setFriendNameInput(e.target.value)}
-                placeholder="Display name (optional)"
-              />
-              <Button type="submit" variant="primary" disabled={addingFriend}>
+              <Button type="submit" disabled={addingFriend}>
                 <UserPlus className="w-3.5 h-3.5" />
                 {addingFriend ? "Looking up…" : "Add friend"}
               </Button>
@@ -401,7 +382,7 @@ export function HubAccessView({
             )}
 
             {/* Search by name or SteamID */}
-            <div className="relative">
+            {(friends?.entries.length ?? 0) > 8 && <div className="relative">
               <Search className="w-3.5 h-3.5 text-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <Input
                 value={friendSearch}
@@ -409,11 +390,11 @@ export function HubAccessView({
                 placeholder="Search friends by name or SteamID…"
                 className="pl-8"
               />
-            </div>
+            </div>}
 
             {/* Allowed Friends Table */}
             {filteredFriends.allowed.length === 0 ? (
-              <div className="rounded-lg border border-line px-4 py-5 text-center text-xs text-muted">
+              <div className="text-sm text-muted">
                 {friendSearch.trim()
                   ? "No allowed friends match your search."
                   : "No friends on the list yet. Anyone who joins with the password is added here automatically, or add someone ahead of time above."}
@@ -489,7 +470,7 @@ export function HubAccessView({
             )}
           </div>
         )}
-      </Card>
+      </section>
 
       </div>
 

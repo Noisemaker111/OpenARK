@@ -353,14 +353,14 @@ export function App() {
           <button type="button" onClick={goHub} className="flex h-12 items-center text-lg font-extrabold text-fg md:h-14">
             {SITE_NAME}
           </button>
-          <nav aria-label="Pages" className="no-scrollbar order-3 -mx-4 flex w-[calc(100%+2rem)] overflow-x-auto px-2 md:order-none md:mx-0 md:w-auto md:px-0">
+          <nav aria-label="Pages" className="order-3 -mx-4 flex w-[calc(100%+2rem)] flex-wrap px-2 md:order-none md:mx-0 md:w-auto md:flex-nowrap md:px-0">
             {MAIN.map((n) => (
               <button
                 key={n.label}
                 type="button"
                 aria-current={n.on ? "page" : undefined}
                 onClick={n.go}
-                className={`h-11 shrink-0 border-b-[3px] px-3 text-[15px] font-semibold md:h-14 ${n.on ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`}
+                className={`h-10 shrink-0 border-b-[3px] px-2.5 text-[15px] font-semibold md:h-14 md:px-3 ${n.on ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`}
               >
                 {n.label}
               </button>
@@ -416,7 +416,7 @@ export function App() {
         )}
       </header>
 
-      <main className={scope.kind === "hub" ? "" : "mx-auto w-full max-w-6xl px-4 py-5 pb-24 md:px-10 md:py-8"}>
+      <main className={scope.kind === "hub" ? "" : `mx-auto w-full px-4 pb-24 md:px-10 ${scope.kind === "ark" && tab === "rates" ? "max-w-[84rem] pt-0" : "max-w-6xl pt-5 md:pt-8"}`}>
         {!status ? (
           <div className="text-xs text-muted py-12 text-center">Connecting to your servers…</div>
         ) : scope.kind === "hub" || (scope.kind === "ark" && !hasArk) ? (

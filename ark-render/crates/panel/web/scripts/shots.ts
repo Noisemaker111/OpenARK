@@ -25,8 +25,9 @@ const server = Bun.serve({
 const chrome = process.env.CHROME ?? "google-chrome";
 const proc = Bun.spawn([chrome, "--headless=new", "--no-sandbox", "--hide-scrollbars", "--mute-audio", "--remote-debugging-port=0", `--user-data-dir=${mkdtempSync(join(tmpdir(), "shots-"))}`, "about:blank"], { stdout: "ignore", stderr: "pipe" });
 let step = "starting Chrome";
-setTimeout(() => {
-  console.error(`gave up after 90 s at: ${step}\n${errors.join("\n")}`);
+let screen = async () => "";
+setTimeout(async () => {
+  console.error(`gave up after 90 s at: ${step}\nSAW ${errors.join(" | ").slice(0, 600)}\nSAW ${(await screen()).replace(/\s+/g, " ").slice(0, 600)}`);
   proc.kill();
   process.exit(2);
 }, 90_000);
@@ -62,8 +63,9 @@ const send = (method: string, params: object = {}) =>
 const js = async (expression: string) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.value;
 // Resolves once the app has finished loading its data and every picture and font is painted.
 const drawn = `new Promise(done => {
-  const ready = () => document.querySelector('#root')?.childElementCount && !/Loading|Connecting/.test(document.body.innerText);
+  const ready = () => document.querySelector('#root')?.childElementCount && !/Loading[a-z ]{0,30}…|Connecting to your/.test(document.body.innerText);
   const finish = async () => {
+    document.images && [...document.images].forEach(x => x.loading = 'eager');
     await Promise.all([...document.images].map(x => x.decode().catch(() => {})));
     await Promise.all([...document.querySelectorAll('[data-art]')].map(e => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = e.dataset.art })));
     await document.fonts.ready;
@@ -72,6 +74,7 @@ const drawn = `new Promise(done => {
   if (ready()) return finish();
   new MutationObserver((_, o) => { if (ready()) { o.disconnect(); finish() } }).observe(document, { childList: true, subtree: true, characterData: true });
 })`;
+screen = async () => String(await js("document.body.innerText"));
 await send("Page.enable");
 await send("Runtime.enable");
 mkdirSync(out, { recursive: true });

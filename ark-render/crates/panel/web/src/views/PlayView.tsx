@@ -96,11 +96,11 @@ export function PlayView({
   const art = map ? mapArt(map.map) : undefined;
 
   return (
-    <div>
+    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem]">
       {map && (
         <section
           data-art={art}
-          className="relative flex flex-col bg-surface bg-cover bg-center lg:h-[calc(100dvh-3.5rem-8.5rem)] lg:min-h-[30rem] lg:flex-row"
+          className="relative flex flex-col bg-surface bg-cover bg-center lg:col-start-1 lg:row-start-1 lg:h-[calc(100dvh-3.5rem-8.5rem)] lg:min-h-[30rem]"
           style={art ? { backgroundImage: `url(${art})` } : undefined}
         >
           <div className="flex min-w-0 flex-1 flex-col justify-end bg-gradient-to-t from-black/90 via-black/35 to-transparent px-4 pb-5 pt-40 md:px-10 md:pb-8 lg:pt-10">
@@ -171,48 +171,10 @@ export function PlayView({
             </div>
           </div>
 
-          <aside className="shrink-0 overflow-y-auto bg-bg px-5 py-5 lg:w-72">
-            <h2 className="text-base font-bold text-fg">Playing now</h2>
-            {online.length === 0 ? (
-              <p className="mt-1 text-sm text-muted">Nobody, on any map.</p>
-            ) : (
-              <ul className="mt-2 space-y-2">
-                {online.map((p) => (
-                  <li key={p.id} className="flex items-center gap-2.5 text-sm">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
-                    <span className="min-w-0 flex-1 truncate font-semibold text-fg">{p.name}</span>
-                    <span className="shrink-0 text-xs text-muted">{p.mapTitle}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {status.me.owner && (
-              <>
-                <div className="mt-6 flex items-baseline justify-between">
-                  <h2 className="text-base font-bold text-fg">Friends</h2>
-                  <button type="button" onClick={onOpenPeople} className="text-sm font-semibold text-accent hover:underline">
-                    Add someone
-                  </button>
-                </div>
-                {away.length === 0 ? (
-                  <p className="mt-1 text-sm text-muted">Friends show up here once they've joined.</p>
-                ) : (
-                  <ul className="mt-2 space-y-2">
-                    {away.map((f) => (
-                      <li key={f.steam_id} className="flex items-center gap-2.5 text-sm text-muted">
-                        <span className="h-2 w-2 shrink-0 rounded-full bg-fg/20" />
-                        <span className="truncate">{f.name}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </aside>
         </section>
       )}
 
-      <nav aria-label="Maps" className="no-scrollbar flex gap-1 overflow-x-auto bg-bg p-1">
+      <nav aria-label="Maps" className="no-scrollbar flex gap-1 overflow-x-auto bg-bg p-1 lg:col-span-2 lg:row-start-2">
         {maps.map((m) => {
           const current = m.map === map?.map;
           const thumb = mapThumbArt(m.map);
@@ -248,10 +210,50 @@ export function PlayView({
           </button>
         )}
       </nav>
-      {maps.length === 0 && others.length === 0 && <p className="px-6 py-12 text-center text-muted">You have not been given any servers yet.</p>}
+      {map && (
+        <aside className="overflow-y-auto bg-bg px-5 py-5 lg:col-start-2 lg:row-start-1 lg:h-0 lg:min-h-full">
+          <h2 className="text-base font-bold text-fg">Playing now</h2>
+          {online.length === 0 ? (
+            <p className="mt-1 text-sm text-muted">Nobody, on any map.</p>
+          ) : (
+            <ul className="mt-2 space-y-2">
+              {online.map((p) => (
+                <li key={p.id} className="flex items-center gap-2.5 text-sm">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                  <span className="min-w-0 flex-1 truncate font-semibold text-fg">{p.name}</span>
+                  <span className="shrink-0 text-xs text-muted">{p.mapTitle}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {status.me.owner && (
+            <>
+              <div className="mt-6 flex items-baseline justify-between">
+                <h2 className="text-base font-bold text-fg">Friends</h2>
+                <button type="button" onClick={onOpenPeople} className="text-sm font-semibold text-accent hover:underline">
+                  Add someone
+                </button>
+              </div>
+              {away.length === 0 ? (
+                <p className="mt-1 text-sm text-muted">Friends show up here once they've joined.</p>
+              ) : (
+                <ul className="mt-2 space-y-2">
+                  {away.map((f) => (
+                    <li key={f.steam_id} className="flex items-center gap-2.5 text-sm text-muted">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-fg/20" />
+                      <span className="truncate">{f.name}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </aside>
+      )}
+      {maps.length === 0 && others.length === 0 && <p className="lg:col-span-2 px-6 py-12 text-center text-muted">You have not been given any servers yet.</p>}
 
       {consoleOpen && map && (
-        <section className="border-t border-line px-4 py-4 md:px-10">
+        <section className="lg:col-span-2 border-t border-line px-4 py-4 md:px-10">
           <h2 className="mb-2 text-base font-bold text-fg">
             {map.title} {status.me.console ? "console" : "log"}
           </h2>

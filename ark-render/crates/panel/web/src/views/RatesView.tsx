@@ -1,4 +1,4 @@
-import { mapArt, mapColour } from "../lib/maps";
+import { mapArt, mapColour, mapThumbArt } from "../lib/maps";
 // Rates & Rules: every server setting by page (rates, breeding, stats, creatures, building, world), by search or by filter, with what the numbers mean in game.
 import { useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, Bookmark, ChevronRight, History, Search, Undo2, X } from "lucide-react";
@@ -526,10 +526,14 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
           <GroupHead title={g.title} note={g.note} action={extra.action} />
         )}
         {open && (
-          <div className={`divide-y divide-line ${g.folded ? "border-t border-line" : ""}`}>
-            {extra.lead}
-            {items.map((it) => row(it))}
-            {extra.tail}
+          <div className={`grid lg:grid-cols-2 lg:gap-x-10 ${g.folded ? "border-t border-line" : ""}`}>
+            {extra.lead && <div className="@container lg:col-span-2">{extra.lead}</div>}
+            {items.map((it) => (
+              <div key={settingKey(it)} className="@container border-b border-line">
+                {row(it)}
+              </div>
+            ))}
+            {extra.tail && <div className="@container lg:col-span-2">{extra.tail}</div>}
           </div>
         )}
       </Card>
@@ -990,30 +994,40 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
         {/* Which maps these are for */}
         <header
           data-art={mapArt(scope === "cluster" ? "TheIsland" : scope)}
-          className="flex h-44 flex-col justify-end bg-surface bg-cover bg-center"
+          className="flex min-h-64 flex-col justify-end bg-surface bg-cover bg-center"
           style={{ backgroundImage: `url(${mapArt(scope === "cluster" ? "TheIsland" : scope)})` }}
         >
-          <div className="bg-gradient-to-t from-black/90 to-transparent px-4 pb-3 pt-10">
-            <h1 className="text-3xl font-extrabold text-white">{scope === "cluster" ? "Settings for every map" : `Settings for ${overrideTitle}`}</h1>
+          <div className="bg-gradient-to-t from-black/95 via-black/60 to-transparent px-4 pb-3 pt-16">
+            <h1 className="text-4xl font-extrabold text-white">{scope === "cluster" ? "Settings for every map" : `Settings for ${overrideTitle}`}</h1>
+            <div role="group" aria-label="Which maps these settings are for" className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
+              {[{ map: "cluster", title: "Every map", on: true }, ...cfg.official_maps.filter((m) => m.on)].map((m) => (
+                <button
+                  key={m.map}
+                  type="button"
+                  aria-pressed={scope === m.map}
+                  onClick={() => {
+                    setScope(m.map);
+                    setPending({});
+                  }}
+                  className={`w-32 shrink-0 text-left text-sm font-semibold ${scope === m.map ? "text-white" : "text-white/60 hover:text-white"}`}
+                >
+                  <span
+                    className={`mb-1 flex h-12 items-center justify-center bg-surface-2 bg-cover bg-center ${scope === m.map ? "" : "opacity-60"}`}
+                    style={{
+                      // "Every map" shows three of them side by side.
+                      backgroundImage: mapThumbArt(m.map)
+                        ? `url(${mapThumbArt(m.map)})`
+                        : ["TheIsland", "Ragnarok", "Aberration_P"].map((x) => `url(${mapThumbArt(x)})`).join(", "),
+                      ...(m.map === "cluster" ? { backgroundSize: "34% 100%", backgroundPosition: "left, center, right", backgroundRepeat: "no-repeat" } : {}),
+                      boxShadow: scope === m.map ? `inset 0 -4px 0 ${mapColour(m.map)}` : undefined,
+                    }}
+                  />
+                  {m.title}
+                </button>
+              ))}
+            </div>
           </div>
         </header>
-        <div role="group" aria-label="Which maps these settings are for" className="no-scrollbar flex gap-1 overflow-x-auto">
-          {[{ map: "cluster", title: "Every map", on: true }, ...cfg.official_maps.filter((m) => m.on)].map((m) => (
-            <button
-              key={m.map}
-              type="button"
-              aria-pressed={scope === m.map}
-              onClick={() => {
-                setScope(m.map);
-                setPending({});
-              }}
-              className={`h-10 shrink-0 rounded-sm px-4 text-sm font-semibold ${scope === m.map ? "text-black" : "bg-surface text-muted hover:text-fg"}`}
-              style={scope === m.map ? { background: mapColour(m.map) } : undefined}
-            >
-              {m.title}
-            </button>
-          ))}
-        </div>
 
         {/* How multipliers read, presets */}
         <div className="flex-wrap flex items-center gap-2">
@@ -1062,36 +1076,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
           </p>
         )}
 
-        <div className="xl:grid xl:grid-cols-[11.5rem_minmax(0,1fr)] xl:items-start xl:gap-6">
-          <nav aria-label="Settings pages" className="sticky top-4 hidden space-y-0.5 xl:block">
-            {NAV.map((n) => {
-              const active = !narrowed && page === n.id;
-              const changed = n.id === "all" ? 0 : itemsOf(PAGE_NAMES[n.id]).filter(isChanged).length;
-              return (
-                <button
-                  key={n.id}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => setPage(n.id)}
-                  className={`flex h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 text-left text-[13px] transition-colors ${
-                    active ? "bg-hover font-medium text-fg" : "text-muted hover:bg-hover/60 hover:text-fg"
-                  }`}
-                >
-                  <span className="truncate">{n.label}</span>
-                  {n.id === "all" ? (
-                    <span className="text-xs text-subtle">{cfg.catalog.length}</span>
-                  ) : warnPages.has(n.id) ? (
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-label="Has a warning" />
-                  ) : changed > 0 ? (
-                    <span className="text-xs text-subtle" title={`${changed} changed from default`}>
-                      {changed}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-            <p className="px-2.5 pt-2 text-[11px] leading-snug text-subtle">Numbers count settings changed from default.</p>
-          </nav>
+        <div>
 
           <div className="@container min-w-0 space-y-3">
             {/* Stays in reach while scrolling; 52px clears the phone header. */}
@@ -1124,7 +1109,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
                   {pendingKeys.length > 0 && <option value="pending">Unsaved ({pendingKeys.length})</option>}
                 </Select>
               </div>
-              <div role="tablist" aria-label="Settings pages" className="no-scrollbar flex overflow-x-auto overflow-y-hidden border-b border-line xl:hidden">
+              <div role="tablist" aria-label="Settings pages" className="no-scrollbar flex gap-1 overflow-x-auto overflow-y-hidden border-b-2 border-line-strong">
                 {NAV.map((n) => {
                   const active = !narrowed && page === n.id;
                   return (
@@ -1134,7 +1119,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
                       type="button"
                       aria-selected={active}
                       onClick={() => setPage(n.id)}
-                      className={`-mb-px min-w-fit flex-1 whitespace-nowrap border-b-2 px-1.5 py-2 text-xs font-medium transition-colors ${
+                      className={`-mb-px whitespace-nowrap border-b-[3px] px-3 py-2.5 text-[15px] font-bold transition-colors ${
                         active ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
                       }`}
                     >

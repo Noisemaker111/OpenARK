@@ -169,13 +169,10 @@ export function SettingsAiBar({
   };
 
   return (
-    <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
+    <div className="space-y-2 pt-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-fg">Ask in plain words</h2>
-          <p className="text-xs text-muted">
-            Say what you want to change — preview real distances, times, and damage before anything touches a running map.
-          </p>
+          <h2 className="text-lg font-bold text-fg">Say what you want changed</h2>
         </div>
         {proposal && proposal.daily_limit > 0 && (
           <span className="font-mono text-[11px] text-subtle">
