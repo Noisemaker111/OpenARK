@@ -184,7 +184,7 @@ fn read_blobs(path: &Path) -> Result<Vec<Vec<u8>>, Error> {
                 .step_by(workers)
                 // The recording's thumbnail sits in the same file under a name that is not a number.
                 .filter_map(|i| {
-                    let index = z.name_for_index(i)?.parse::<usize>().ok()?;
+                    let index = z.name_for_index(i)?.ok()?.parse::<usize>().ok()?;
                     Some((i, index))
                 })
                 .collect::<Vec<_>>()
