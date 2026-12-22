@@ -12,6 +12,14 @@ describe("PC smoke idle guard (ask 75)", () => {
     });
     expect(parsePresence("steam idle-open")).toBeNull();
     expect(parsePresence("")).toBeNull();
+    expect(parsePresence("ark closed pids=- fg=nothing input-idle=2m not-fg-for=unknown may-close=no")?.inputIdleS).toBe(120);
+    expect(parsePresence("ark closed pids=- fg=nothing input-idle=1h5m not-fg-for=unknown may-close=no")?.inputIdleS).toBe(3900);
+    expect(parsePresence('{"state":"closed","isForeground":false,"foreground":{"exe":null},"inputIdleS":305.4}')).toEqual({
+      arkState: "closed",
+      fg: "nothing",
+      inputIdleS: 305.4,
+      raw: "ark closed fg=nothing input-idle=305s",
+    });
   });
 
   test("refuses to start while Jon is active, playing ARK, or presence is unavailable", () => {

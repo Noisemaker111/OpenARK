@@ -22,15 +22,30 @@ export interface PresenceState {
   raw: string;
 }
 
-/** Parses `presence.cmd ark --exclude-path openark-accept` stdout into a typed state (null = unreadable -> fail-closed). */
+/** Parses `presence.cmd ark --exclude-path openark-accept [--json]` stdout into a typed state (null = unreadable -> fail-closed). */
 export function parsePresence(out: string): PresenceState | null {
+  const trimmed = out.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const j = JSON.parse(trimmed) as { state?: unknown; isForeground?: unknown; foreground?: { exe?: unknown }; inputIdleS?: unknown };
+      if (typeof j.state !== "string" || !j.state || typeof j.inputIdleS !== "number" || !Number.isFinite(j.inputIdleS) || j.inputIdleS < 0) {
+        return null;
+      }
+      const fg = j.isForeground === true ? "ark" : typeof j.foreground?.exe === "string" && j.foreground.exe ? j.foreground.exe : "nothing";
+      return { arkState: j.state, fg, inputIdleS: j.inputIdleS, raw: `ark ${j.state} fg=${fg} input-idle=${Math.floor(j.inputIdleS)}s` };
+    } catch {
+      return null;
+    }
+  }
   const line = out.split(/\r?\n/).find((l) => /^ark\s+\S+/.test(l.trim()));
   if (!line) return null;
   const arkState = /^ark\s+(\S+)/.exec(line.trim())?.[1] ?? "";
   const fg = /\bfg=(\S+)/.exec(line)?.[1] ?? "unknown";
-  const idleRaw = /\binput-idle=(\d+)s\b/.exec(line)?.[1];
-  if (!arkState || idleRaw === undefined) return null;
-  const inputIdleS = Number(idleRaw);
+  const idleMatch = /\binput-idle=(\d+(?:\.\d+)?)(d|h|m|s)(?:(\d+)(m|s))?\b/.exec(line);
+  if (!arkState || !idleMatch) return null;
+  const unit = (u: string) => (u === "d" ? 86400 : u === "h" ? 3600 : u === "m" ? 60 : 1);
+  let inputIdleS = Number(idleMatch[1]) * unit(idleMatch[2]!);
+  if (idleMatch[3] && idleMatch[4]) inputIdleS += Number(idleMatch[3]) * unit(idleMatch[4]);
   if (!Number.isFinite(inputIdleS) || inputIdleS < 0) return null;
   return { arkState, fg, inputIdleS, raw: line.trim() };
 }
@@ -62,8 +77,8 @@ export function shouldAbortPcSmoke(p: PresenceState | null, prevIdleS: number): 
 export function readLocalPresence(): PresenceState | null {
   const r =
     process.platform === "win32"
-      ? spawnSync("cmd", ["/c", "presence.cmd", "ark", "--exclude-path", "openark-accept"], { encoding: "utf8", timeout: 10_000 })
-      : spawnSync("presence", ["ark", "--exclude-path", "openark-accept"], { encoding: "utf8", timeout: 10_000 });
+      ? spawnSync("cmd", ["/c", "presence.cmd", "ark", "--exclude-path", "openark-accept", "--json"], { encoding: "utf8", timeout: 10_000 })
+      : spawnSync("presence", ["ark", "--exclude-path", "openark-accept", "--json"], { encoding: "utf8", timeout: 10_000 });
   if (r.status !== 0) return null;
   return parsePresence(`${r.stdout ?? ""}\n${r.stderr ?? ""}`);
 }
