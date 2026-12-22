@@ -28,6 +28,7 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "widgets", about: "ARK-native building blocks for mod menus: panel, header, buttons, stat rows, tooltip", w: 1280.0, h: 720.0, build: widgets },
     Scene { name: "tame-card", about: "card beside a pinged wild dino: fresh, half knocked out and hurt, Ascendant crossbow on the hotbar (2x size)", w: 1100.0, h: 420.0, build: tame_card },
     Scene { name: "reload-card", about: "the what-changed card after a reload, top-right on a 1920x1080 HUD: Dec 21's six lines (the maps still on their way), +16 more", w: 1920.0, h: 1080.0, build: reload_card },
+    Scene { name: "coords-card", about: "Coords Card preview", w: 1280.0, h: 720.0, build: coords_card },
 ];
 
 /// Dec 21's reload as `tools/reload.ts` picks it (`reload --plan --since ddde4138`), read into the card the way
@@ -149,6 +150,34 @@ fn widgets(list: &mut DrawList) {
     list.draw_styled_text(tx + 14.0, ty + 52.0, "Body text uses the HUD style with a drop shadow.", crate::draw_cmd::TextStyle::HudShadowed, crate::geom::FontKind::Small, 0.9, palette::ARK_UI_TEXT, crate::draw_cmd::TextAlign::Left, true);
     list.draw_styled_text(tx + 14.0, ty + 80.0, "Muted hint text", crate::draw_cmd::TextStyle::HudShadowed, crate::geom::FontKind::Small, 0.8, palette::ARK_MUTED_TEXT, crate::draw_cmd::TextAlign::Left, true);
     list.draw_ui_icon(x + w - 60.0, ty + 30.0, 36.0, 36.0, Color::rgba(1.0, 1.0, 1.0, 1.0), ArkUiTex::IconBedSelected);
+}
+
+/// Sample data for `coords-card`: mild daytime Redwood Forests and freezing night snow peak.
+fn coords_card(list: &mut DrawList) {
+    use crate::coords_card::{Model, draw, place, size};
+    let cards = [
+        Model {
+            lat: 42.5,
+            lon: 68.2,
+            heading_deg: Some(47.0),
+            biome: "Redwood Forests".into(),
+            temp_c: Some(21.0),
+            day_label: "Day 14  13:40".into(),
+        },
+        Model {
+            lat: 18.9,
+            lon: 29.4,
+            heading_deg: Some(312.0),
+            biome: "Whitesky Peak".into(),
+            temp_c: Some(-11.0),
+            day_label: "Day 14  02:15".into(),
+        },
+    ];
+    for (i, m) in cards.iter().enumerate() {
+        let (w, h) = size(list, m, 1.5);
+        let (x, y) = place(list, w, 1.5);
+        draw(list, m, x, y + i as f32 * (h + 18.0), 1.0, 1.5);
+    }
 }
 
 #[cfg(test)]

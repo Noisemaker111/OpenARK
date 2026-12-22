@@ -17,6 +17,7 @@
 #![allow(clippy::too_many_arguments)]
 
 pub mod color;
+pub mod coords_card;
 pub mod draw_cmd;
 pub mod dump;
 pub mod geom;
