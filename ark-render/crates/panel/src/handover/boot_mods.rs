@@ -23,7 +23,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-/// How long a finished live change holds before the handover starts (clients finish mounting,
+/// Automatic background handovers are permanently disabled (Dec 22 incident: removing a mod
+/// live triggered an unsolicited handover that froze Jon's client, forced a 14 s rejoin, and
+/// dismounted them mid-flight). The live mod list is already canonical; the saved list becomes
+/// the boot list on the next natural server start.
+pub const AUTO_HANDOVER_ENABLED: bool = false;
+
+/// How long a finished live change holds before an explicit handover starts (clients finish mounting,
 /// the post-mount item conversion runs).
 pub const SETTLE: Duration = Duration::from_secs(20);
 pub const RETRY_GAP: Duration = Duration::from_secs(600);
@@ -252,14 +258,15 @@ fn say(line: String) {
     eprintln!("[boot-mods] {line}");
 }
 
-/// Looks at every target once; with `hand_over`, hands over the ones that are due (one at a time).
+/// Looks at every target once. Automatic handovers are disabled (`AUTO_HANDOVER_ENABLED == false`),
+/// so this is strictly read-only inspection even if `hand_over` is requested by a watcher.
 pub async fn pass(c: &Config, tracker: &mut Tracker, only: &[String], hand_over: bool) -> Vec<Report> {
     let mut out = Vec::new();
     for t in targets(c, only) {
         let Some((pid, booted, receipt)) = observe(&t.state_dir) else { continue };
         let plan = plan(&booted, receipt.as_ref(), &t.next);
         let mut report = Report { label: t.label.clone(), plan: plan.clone(), handover: None };
-        if hand_over {
+        if hand_over && AUTO_HANDOVER_ENABLED {
             match tracker.step(&t.label, &plan, pid, Instant::now()) {
                 Step::Go => report.handover = Some(run(c, tracker, &t, pid).await),
                 Step::GaveUp(why) => say(format!("{}: no more automatic handovers for these mods: {why}", t.label)),
@@ -305,19 +312,10 @@ async fn run(c: &Config, tracker: &mut Tracker, t: &Target, pid: u32) -> Result<
     res
 }
 
-/// `ark serve`'s background check.
-pub fn spawn_watcher(app: crate::state::Shared) {
-    tokio::spawn(async move {
-        let mut tracker = Tracker::default();
-        loop {
-            let c = app.cfg();
-            let ran = pass(&c, &mut tracker, &[], true).await.iter().any(|r| r.handover.is_some());
-            if ran {
-                app.notify("status");
-            }
-            tokio::time::sleep(CHECK_EVERY).await;
-        }
-    });
+/// `ark serve` hook: automatic background boot-mods handovers are disabled so no map is ever
+/// handed over or reconnected without an explicit request.
+pub fn spawn_watcher(_app: crate::state::Shared) {
+    say("automatic background handovers disabled (live mod list is canonical; saved list becomes boot list on next start)".into());
 }
 
 /// `ark boot-mods [<map|testmap>...] [--watch [--until-handover]]` (`api::cmds`): each supervised
@@ -443,6 +441,14 @@ mod tests {
         // The last one failed: the next pass stops, and says so once.
         assert!(matches!(tr.step("Ragnarok", &hand, 7, now + SETTLE), Step::GaveUp(_)));
         assert_eq!(tr.step("Ragnarok", &hand, 7, now + RETRY_GAP * 2), Step::Idle);
+    }
+
+    #[test]
+    fn automatic_background_handovers_are_disabled() {
+        assert!(
+            !AUTO_HANDOVER_ENABLED,
+            "boot_mods::spawn_watcher must never trigger unsolicited handovers on any map, with or without players"
+        );
     }
 
     #[test]
