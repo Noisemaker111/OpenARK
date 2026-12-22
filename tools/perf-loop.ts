@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // `openark perf-loop`: see and test client performance work without launching ARK.
 //
-//   bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b]   one hidden rig session per kind (see below)
+//   bun tools/perf-loop.ts record [--only clean|frames|stock] [--scenes a,b]   one hidden rig session per kind (see below)
 //   bun tools/perf-loop.ts cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>]
 //                                                                        where every thread's time went, per frame
 //   bun tools/perf-loop.ts gpu <session> [--scenes a,b] [--try <changes>]   recorded frames replayed: cost by pass and
@@ -12,9 +12,10 @@
 //   bun tools/perf-loop.ts scenes                                        the scenes, and which are set aside
 //
 // `record` is the only step that needs the real game, and only once per game build. It runs a copy of the cluster's
-// Island in the rig at the pinned settings (never joins a server, never runs next to the player's own ARK), twice:
+// Island in the rig at the pinned settings (never joins a server, never runs next to the player's own ARK), three times:
 //   clean   no recorder: true frame times, a screenshot, every thread's call stacks, one whole-memory snapshot
 //   frames  with the recorder: one whole D3D11 frame per scene, for `frame-replay`
+//   stock   no recorder and every OpenARK speed-up off, on a few scenes: what our own client costs or saves
 // Everything it writes holds game content and stays in ~/.openark/perf-loop, never in the repo.
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
@@ -235,12 +236,16 @@ function stage(lease: RigLease): () => void {
   return restore;
 }
 
+type Kind = "clean" | "frames" | "stock";
+/** What OpenARK itself costs or saves shows on a few scenes; the rest of the time goes to the other two launches. */
+const STOCK_SCENES = ["home", "jungle", "creatures", "redwood"];
+
 /** The machine is the player's again: no retry, no second launch. */
 class StoodDown extends Error {}
 
-async function session(lease: RigLease, kind: "clean" | "frames", scenes: Scene[], out: string): Promise<void> {
+async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string): Promise<void> {
   const frames = kind === "frames";
-  const pid = up(lease, 60, ["--map", "TheIsland"], lease.paths.desktop, false);
+  const pid = up(lease, 60, ["--map", "TheIsland"], lease.paths.desktop, false, kind === "stock" ? { env: { ARK_ALL_OPTS: "0" } } : {});
   lease.bindPid(pid);
   // Ends the rig's ARK within a second of the player opening theirs or anything else heavy, whatever this script is doing.
   const guard = Bun.spawn([join(BIN, "stand-down.exe"), String(pid)], { stdout: "pipe", stderr: "pipe", windowsHide: true });
@@ -325,11 +330,11 @@ async function session(lease: RigLease, kind: "clean" | "frames", scenes: Scene[
       } else {
         row.gpu = sh(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,clocks.gr,power.draw", "--format=csv,noheader"]).trim();
         await during(11);
-        row.stacks = tool("cpu-record", "stacks", String(pid), "10", join(out, `${s.name}.stacks`));
-        if (s.name === "home") row.snapshot = tool("cpu-record", "snapshot", String(pid), join(out, `${s.name}.dmp`));
+        row.stacks = tool("cpu-record", "stacks", String(pid), "10", join(out, `${s.name}${kind === "stock" ? "-stock" : ""}.stacks`));
+        if (kind === "clean" && s.name === "home") row.snapshot = tool("cpu-record", "snapshot", String(pid), join(out, `${s.name}.dmp`));
       }
       game("screenshot", join(out, `${s.name}-${kind}.png`));
-      if (!frames && SWITCH_SCENES.includes(s.name)) await trySwitches(s.name);
+      if (kind === "clean" && SWITCH_SCENES.includes(s.name)) await trySwitches(s.name);
       if (s.inventory) game("close");
       appendFileSync(join(out, "scenes.jsonl"), `${JSON.stringify(row)}\n`);
       say(`${kind} ${s.name}: ${row.frames ?? "no frame times"}${row.mb ? `, recorded ${row.mb} MB` : ""} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
@@ -371,11 +376,11 @@ async function record(argv: string[]): Promise<void> {
   try {
     down(lease);
     restore = stage(lease);
-    for (const kind of ["clean", "frames"] as const) {
+    for (const kind of ["clean", "frames", "stock"] as const) {
       if (only && only !== kind) continue;
       machineIsFree();
       try {
-        await session(lease, kind, scenes, out);
+        await session(lease, kind, kind === "stock" ? scenes.filter((s) => STOCK_SCENES.includes(s.name)) : scenes, out);
       } finally {
         down(lease);
         lease.bindPid(process.pid);
@@ -555,7 +560,7 @@ if (import.meta.main) {
   else if (verb === "switches" && rest[0]) switches(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames] [--scenes a,b] [--into <name>] | gpu <session> [--scenes a,b] [--try <changes>]... [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | shader-names | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock] [--scenes a,b] [--into <name>] | gpu <session> [--scenes a,b] [--try <changes>]... [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | shader-names | scenes");
     process.exit(2);
   }
 }
