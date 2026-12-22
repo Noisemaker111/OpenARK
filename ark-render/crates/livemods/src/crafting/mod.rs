@@ -78,6 +78,7 @@ pub struct Stack {
 pub struct Move {
     pub id: u64,
     pub class: usize,
+    pub exact: bool,
     pub qty: i32,
 }
 
@@ -164,8 +165,11 @@ pub fn plan(shorts: &[Short], stacks: &[Stack]) -> Option<Vec<Move>> {
             left[i] -= take;
             want -= take;
             match moves.iter_mut().find(|m| m.id == st.id) {
-                Some(m) => m.qty += take,
-                None => moves.push(Move { id: st.id, class: s.class, qty: take }),
+                Some(m) => {
+                    m.qty += take;
+                    m.exact |= s.exact;
+                }
+                None => moves.push(Move { id: st.id, class: s.class, exact: s.exact, qty: take }),
             }
         }
         if want > 0 {
@@ -247,7 +251,7 @@ mod tests {
         let shorts = [Short { class: FIBER, exact: false, count: 12 }];
         let stacks = [stack(1, STONE, 50), stack(2, FIBER, 5), stack(3, FIBER, 300)];
         let moves = plan(&shorts, &stacks).unwrap();
-        assert_eq!(moves, vec![Move { id: 2, class: FIBER, qty: 5 }, Move { id: 3, class: FIBER, qty: 7 }]);
+        assert_eq!(moves, vec![Move { id: 2, class: FIBER, exact: false, qty: 5 }, Move { id: 3, class: FIBER, exact: false, qty: 7 }]);
     }
 
     #[test]
@@ -263,7 +267,7 @@ mod tests {
         let shorts = [Short { class: FIBER, exact: false, count: 8 }, Short { class: FIBER, exact: false, count: 8 }];
         assert_eq!(plan(&shorts, &[stack(1, FIBER, 10)]), None);
         let moves = plan(&shorts, &[stack(1, FIBER, 10), stack(2, FIBER, 10)]).unwrap();
-        assert_eq!(moves, vec![Move { id: 1, class: FIBER, qty: 10 }, Move { id: 2, class: FIBER, qty: 6 }]);
+        assert_eq!(moves, vec![Move { id: 1, class: FIBER, exact: false, qty: 10 }, Move { id: 2, class: FIBER, exact: false, qty: 6 }]);
     }
 
     #[test]
@@ -305,7 +309,7 @@ mod tests {
         let shorts = [Short { class: STONE, exact: false, count: shortfall(1, 0, &[]) }, Short { class: FIBER, exact: false, count: shortfall(10, 0, &[]) }];
         let box_stacks = [stack(7, STONE, 100), stack(8, FIBER, 50)];
         let moves = plan(&shorts, &box_stacks).unwrap();
-        assert_eq!(moves, vec![Move { id: 7, class: STONE, qty: 1 }, Move { id: 8, class: FIBER, qty: 10 }]);
+        assert_eq!(moves, vec![Move { id: 7, class: STONE, exact: false, qty: 1 }, Move { id: 8, class: FIBER, exact: false, qty: 10 }]);
         // Player already holds 4 fiber: only 6 come from the box.
         assert_eq!(shortfall(10, 4, &[]), 6);
         // A box without enough moves nothing at all.
@@ -417,5 +421,35 @@ mod tests {
         assert_eq!(arrived(4, 4, 10), 0, "nothing moved: give nothing back, never the crafter's own");
         assert_eq!(arrived(0, 50, 10), 10, "never more than planned");
         assert_eq!(arrived(10, 3, 10), 0);
+    }
+
+    #[test]
+    fn box_without_enough_moves_nothing_and_batch_stops_cleanly() {
+        const ARROW: u64 = 7;
+        // Two-resource recipe where player holds part of one resource, box is short on that one: nothing moves.
+        let shorts = [Short { class: STONE, exact: false, count: shortfall(1, 0, &[]) }, Short { class: FIBER, exact: false, count: shortfall(10, 6, &[]) }];
+        assert_eq!(plan(&shorts, &[stack(1, STONE, 100), stack(2, FIBER, 3)]), None);
+
+        // Box holds enough for 2 crafts out of 5 requested: crafts 1-2 queue, 3-5 move nothing and leave counts exact.
+        let mut ark = Ark { have: 0, consume_on_start: true, queue: vec![], crafts: vec![], per_craft: vec![(ARROW, 10)] };
+        let mut box_stock = 25;
+        let mut moved = 0;
+        let mut queued = 0;
+        for _ in 0..5 {
+            let need = short_for_next(&ark.next(ARROW), ark.have, &ark.queued());
+            let shorts = [Short { class: FIBER, exact: false, count: need }];
+            if let Some(moves) = plan(&shorts, &[stack(1, FIBER, box_stock)]) {
+                let take: i32 = moves.iter().map(|m| m.qty).sum();
+                box_stock -= take;
+                ark.have += take;
+                moved += take;
+                assert!(ark.craft(ARROW));
+                queued += 1;
+            }
+        }
+        assert_eq!(queued, 2);
+        assert_eq!(ark.crafts(ARROW), 2);
+        assert_eq!(moved, 20);
+        assert_eq!(box_stock, 5, "leftover stays untouched in the box");
     }
 }

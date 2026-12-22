@@ -13,12 +13,30 @@ describe("code-only release probes (ask 74)", () => {
     }
   });
 
-  test("crafting real server replay honestly fails on the unfixed open-box pull bug", () => {
+  test("crafting real server replay passes all 11 cases, while the old broken capture still fails", () => {
     const f = JSON.parse(readFileSync(join(root, "tools/ingame/files/replays/crafting.json"), "utf8")) as ReplayFixture;
-    const v = evaluateReplay(f);
+    expect(evaluateReplay(f).ok).toBe(true);
+    const broken: ReplayFixture = {
+      probe: "crafting",
+      captured_at: "2026-12-21T21:18:00Z",
+      captured_from_sha: "77e3513f7a",
+      source_file: "old",
+      result: {
+        pass: false,
+        notes: ["box unchanged in case 1: pull did not run"],
+        metrics: {
+          ownCraftFromOpenBox: { pass: false },
+          ownCraftFromOpenArgentavis: { pass: false },
+          ownCraftFromOpenSmithy: { pass: false },
+          ownCraftFiveInARow: { pass: false, picks: 0 },
+        },
+      },
+    };
+    const v = evaluateReplay(broken);
     expect(v.ok).toBe(false);
     expect(v.problems.join("\n")).toContain("box unchanged in case 1: pull did not run");
     expect(v.problems.join("\n")).toContain("ownCraftFiveInARow: pass=false (picks=0)");
+    expect(v.problems.join("\n")).toContain("ownCraftNotEnoughInBox missing or failed");
   });
 
   test("Tiny ark-stream.json fixture validates cleanly and rejects malformed config", () => {

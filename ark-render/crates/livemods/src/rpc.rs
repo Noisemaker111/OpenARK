@@ -46,12 +46,34 @@ fn rpc_key(class: &str, func: &str) -> String {
 }
 
 /// Where a new wrapper's calls go on: another wrapper this build put on the same RPC, else the
-/// engine's native thunk (by this feature's key, then by the RPC's shared key).
+/// engine's native thunk (by this feature's key, then by the RPC's shared key, then any legacy key
+/// an older build used before the shared key existed).
 pub fn resolve_orig(ours: &[(usize, usize)], func: usize, current: usize, native: impl Fn() -> Option<usize>) -> Option<usize> {
     if ours.iter().any(|&(f, w)| f == func && w == current) { Some(current) } else { native() }
 }
 
+/// Resolves the original thunk by checking `ours`, then `key`, then `shared`, then `legacy_keys`.
+pub fn resolve_orig_by_keys(
+    ours: &[(usize, usize)],
+    func: usize,
+    current: usize,
+    key: &str,
+    shared: &str,
+    legacy_keys: &[&str],
+    lookup: impl Fn(&str, usize) -> Option<usize>,
+) -> Option<usize> {
+    resolve_orig(ours, func, current, || {
+        lookup(key, current)
+            .or_else(|| lookup(shared, current))
+            .or_else(|| legacy_keys.iter().find_map(|k| lookup(k, current)))
+    })
+}
+
 pub fn wrap(class: &str, func: &str, key: &str, wrapper: Thunk, orig: &AtomicUsize) -> Wrapped {
+    wrap_with_legacy(class, func, key, &[], wrapper, orig)
+}
+
+pub fn wrap_with_legacy(class: &str, func: &str, key: &str, legacy_keys: &[&str], wrapper: Thunk, orig: &AtomicUsize) -> Wrapped {
     let c = find_shooter_class(class);
     if c == 0 {
         return Wrapped::NoClass;
@@ -68,7 +90,7 @@ pub fn wrap(class: &str, func: &str, key: &str, wrapper: Thunk, orig: &AtomicUsi
     }
     let shared = rpc_key(class, func);
     let mut ours = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
-    let resolved = resolve_orig(&ours, f, current, || native_orig(key, current).or_else(|| native_orig(&shared, current)));
+    let resolved = resolve_orig_by_keys(&ours, f, current, key, &shared, legacy_keys, native_orig);
     let Some(o) = resolved.filter(|_| adj == 0) else {
         return Wrapped::Failed(format!("{class}::{func} exec {current:#x}/{adj:#x} unexpected"));
     };
@@ -116,7 +138,7 @@ impl RetryInstall {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_orig;
+    use super::{resolve_orig, resolve_orig_by_keys};
 
     #[test]
     fn a_second_wrapper_chains_onto_this_builds_first_one() {
@@ -127,5 +149,30 @@ mod tests {
         // An older build's wrapper (after a hot reload) is not ours: go to the native thunk.
         assert_eq!(resolve_orig(&[], func, 0x7e00_0000_2000, || Some(native)), Some(native));
         assert_eq!(resolve_orig(&[], func, 0x7e00_0000_2000, || None), None);
+    }
+
+    #[test]
+    fn crafting_upgrades_from_pre_shared_key_wardrobe_on_pass_one() {
+        let (func, old_wardrobe, native) = (0x1000, 0x7390_f275_1920usize, 0x40_0000usize);
+        let shared = "RPC_ShooterPlayerController_ServerRequestActorItems";
+        let old_registry = |k: &str, _cur: usize| (k == "WARDROBE_ServerRequestActorItems").then_some(native);
+        // Without the legacy key, upgrading from the pre-Dec-14 build fails on pass 1 and sleeps.
+        assert_eq!(
+            resolve_orig_by_keys(&[], func, old_wardrobe, "CRAFTING_ServerRequestActorItems", shared, &[], old_registry),
+            None
+        );
+        // With the legacy key, crafting resolves the native thunk immediately on pass 1.
+        assert_eq!(
+            resolve_orig_by_keys(
+                &[],
+                func,
+                old_wardrobe,
+                "CRAFTING_ServerRequestActorItems",
+                shared,
+                &["WARDROBE_ServerRequestActorItems"],
+                old_registry,
+            ),
+            Some(native)
+        );
     }
 }

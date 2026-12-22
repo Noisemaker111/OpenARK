@@ -82,11 +82,19 @@ fn install_tracking() -> bool {
     };
     *lock(&CLOSE) = Some(close);
     // Close first: an open container must never be tracked without seeing it close.
-    for (func, key, w, orig) in [
-        ("ServerActorCloseRemoteInventory", "CRAFTING_ServerActorCloseRemoteInventory", w_close as rpc::Thunk, &ORIG_CLOSE),
-        ("ServerRequestActorItems", "CRAFTING_ServerRequestActorItems", w_open as rpc::Thunk, &ORIG_OPEN),
+    // Carry skin_wardrobe's pre-shared-key registry name so upgrading from an older livemods build
+    // wraps ServerRequestActorItems on pass 1 instead of stalling behind RetryInstall.
+    for (func, key, legacy, w, orig) in [
+        ("ServerActorCloseRemoteInventory", "CRAFTING_ServerActorCloseRemoteInventory", &[][..], w_close as rpc::Thunk, &ORIG_CLOSE),
+        (
+            "ServerRequestActorItems",
+            "CRAFTING_ServerRequestActorItems",
+            &["WARDROBE_ServerRequestActorItems"][..],
+            w_open as rpc::Thunk,
+            &ORIG_OPEN,
+        ),
     ] {
-        match rpc::wrap("ShooterPlayerController", func, key, w, orig) {
+        match rpc::wrap_with_legacy("ShooterPlayerController", func, key, legacy, w, orig) {
             Wrapped::Ok => {}
             Wrapped::NoClass => return false,
             Wrapped::Failed(why) => {
@@ -145,11 +153,11 @@ struct Pending {
     target: usize,
     source: usize,
     item: usize,
-    /// What arrived in `target` per moved resource class.
-    arrived: Vec<(usize, i32)>,
+    /// What arrived in `target` per moved resource class: `(class, exact, qty)`.
+    arrived: Vec<(usize, bool, i32)>,
     queue: i32,
     crafts: i32,
-    stock: Vec<(usize, i32)>,
+    stock: Vec<(usize, bool, i32)>,
 }
 
 /// `target`'s craft queue read for `class` (entries whose item is gone are skipped, as
@@ -233,17 +241,18 @@ fn prepare(pc: usize, target: usize, id: u64) -> Option<Pending> {
     let mut classes: Vec<usize> = moves.iter().map(|m| m.class).collect();
     classes.sort_unstable();
     classes.dedup();
-    let before: Vec<(usize, i32)> = classes.iter().map(|&c| (c, inv::crafting_stock(target, c, false))).collect();
+    let class_flags: Vec<(usize, bool)> = classes.into_iter().map(|c| (c, moves.iter().any(|m| m.class == c && m.exact))).collect();
+    let before: Vec<(usize, bool, i32)> = class_flags.iter().map(|&(c, exact)| (c, exact, inv::crafting_stock(target, c, exact))).collect();
     for m in &moves {
         transfer(pc, dir, container, m.id, m.qty, false);
     }
-    let stock: Vec<(usize, i32)> = classes.iter().map(|&c| (c, inv::crafting_stock(target, c, false))).collect();
-    let arrived: Vec<(usize, i32)> = before
+    let stock: Vec<(usize, bool, i32)> = class_flags.iter().map(|&(c, exact)| (c, exact, inv::crafting_stock(target, c, exact))).collect();
+    let arrived: Vec<(usize, bool, i32)> = before
         .iter()
         .zip(&stock)
-        .map(|(&(c, b), &(_, a))| (c, arrived(b, a, moves.iter().filter(|m| m.class == c).map(|m| m.qty).sum())))
+        .map(|(&(c, exact, b), &(_, _, a))| (c, exact, arrived(b, a, moves.iter().filter(|m| m.class == c).map(|m| m.qty).sum())))
         .collect();
-    let moved: u64 = arrived.iter().map(|a| a.1.max(0) as u64).sum();
+    let moved: u64 = arrived.iter().map(|a| a.2.max(0) as u64).sum();
     let n = ASSISTED.fetch_add(1, Ordering::Relaxed) + 1;
     let total = MOVED_ITEMS.fetch_add(moved, Ordering::Relaxed) + moved;
     eprintln!(
@@ -262,31 +271,46 @@ fn finish(pc: usize, p: Pending) {
     if !inv::valid(p.target) || !inv::valid(p.source) {
         return;
     }
-    let consumed = p.stock.iter().any(|&(c, before)| inv::crafting_stock(p.target, c, false) < before);
+    let consumed = p.stock.iter().any(|&(c, exact, before)| inv::crafting_stock(p.target, c, exact) < before);
     let crafts = if inv::valid(p.item) { inv::crafts_queued(p.item) } else { p.crafts };
     if accepted(p.queue, inv::craft_queue(p.target).len() as i32, p.crafts, crafts, consumed) {
         return;
     }
-    // ARK refused the craft: give back exactly what arrived for it.
+    // ARK refused the craft: give back exactly what arrived for it, counting only what actually left.
     let container = match p.dir {
         Direction::PlayerToStation => p.target,
         Direction::ContainerToPlayer => p.source,
     };
-    for &(class, qty) in &p.arrived {
+    let mut unreturned = 0i32;
+    for &(class, exact, qty) in &p.arrived {
         let mut left = qty;
         for it in inv::items(p.target) {
             if left <= 0 {
                 break;
             }
-            if !inv::is_resource(it) || !stack_matches(&inv::class_chain(it), class, false) {
+            if !inv::is_resource(it) || !stack_matches(&inv::class_chain(it), class, exact) {
                 continue;
             }
-            let take = left.min(inv::quantity(it));
-            if take > 0 && transfer(pc, p.dir, container, inv::item_id(it), take, true) {
-                left -= take;
+            let id = inv::item_id(it);
+            let before_qty = inv::quantity(it);
+            let take = left.min(before_qty);
+            if take > 0 && transfer(pc, p.dir, container, id, take, true) {
+                let after_qty = match inv::find_item(p.target, id) {
+                    0 => 0,
+                    cur => inv::quantity(cur),
+                };
+                left -= (before_qty - after_qty).max(0);
             }
         }
+        unreturned = unreturned.saturating_add(left.max(0));
     }
     let n = ROLLED_BACK.fetch_add(1, Ordering::Relaxed) + 1;
-    eprintln!("livemods: crafting: craft of {} refused; moved resources returned ({n} so far)", reflect::class_name(p.item));
+    if unreturned == 0 {
+        eprintln!("livemods: crafting: craft of {} refused; moved resources returned ({n} so far)", reflect::class_name(p.item));
+    } else {
+        eprintln!(
+            "livemods: crafting: craft of {} refused; {unreturned} moved item(s) stayed in target ({n} so far)",
+            reflect::class_name(p.item)
+        );
+    }
 }

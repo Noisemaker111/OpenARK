@@ -539,7 +539,6 @@ mod tick {
         timed!(first, prof, "census", crate::census::tick(&st.dir, ch));
         timed!(first, prof, "probe", crate::probe::tick(&st.dir, ch));
         timed!(first, prof, "weapons", crate::weapons::tick(&st.dir, ch, &st.sync.capable));
-        timed!(first, prof, "crafting", crate::crafting::tick());
         timed!(first, prof, "stacking", crate::stacking::tick(&st.dir));
         timed!(first, prof, "hitreg", crate::hitreg::tick(&st.dir));
         timed!(first, prof, "connect_timeout", crate::connect_timeout::tick(&st.dir));
@@ -553,6 +552,7 @@ mod tick {
             broadcast_activity_to(&st.sync.capable, "settings", "done", 3_500, "Server settings updated");
         }
         timed!(first, prof, "skin_wardrobe", crate::skin_wardrobe::tick(&st.dir, gm));
+        timed!(first, prof, "crafting", crate::crafting::tick());
         timed!(first, prof, "chat_requests", crate::chat_requests::tick(&st.dir, gm));
         timed!(first, prof, "item_remap", crate::item_remap::tick(now));
         timed!(first, prof, "wild_levels", crate::wild_levels::tick(&st.dir, ch));

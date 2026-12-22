@@ -1,39 +1,125 @@
 {
   "probe": "crafting",
-  "captured_at": "2026-12-21T21:18:00Z",
-  "captured_from_sha": "77e3513f7a",
-  "source_file": "bench/2026-12-21T21-18-01-ingame-sim-craft-two-way/result.json",
+  "captured_at": "2026-12-22T00:15:16Z",
+  "captured_from_sha": "5c65b1a7b9+crafting-fix (liblivemods.so sha256 b27ae742adc5)",
+  "source_file": "bench/2026-12-22T00-15-16-ingame-sim-craft-two-way/result.json",
+  "how_recorded": "openark ingame sim craft-two-way --testmap ig-crafting on an isolated TheIsland testmap (booted with pre-186dc0d3 /srv/ark/bin/liblivemods.so from Dec 9 first, then hot-reloaded this build liblivemods.so sha256 b27ae742adc5)",
   "result": {
     "script": "craft-two-way.ts",
     "testmap": "ig-crafting",
-    "pass": false,
-    "totalMs": 415545.5,
-    "name": "craft-two-way (own inventory <- open box / Argentavis / smithy, five in a row; smithy <- player; refused and closed move nothing)",
+    "pass": true,
+    "totalMs": 242826.9,
+    "name": "craft-two-way (own inventory <- open box / Argentavis / smithy, five in a row, short box, closed/out-of-reach mid-batch; smithy <- player; refused and closed move nothing)",
     "metrics": {
       "ownCraftFromOpenBox": {
-        "pass": false,
+        "pass": true,
         "boxBefore": {
           "PrimalItemResource_Stone_C": 100,
           "PrimalItemResource_Thatch_C": 50,
           "PrimalItemResource_Wood_C": 50,
           "PrimalItemResource_Fibers_C": 50
         },
-        "box": {},
-        "player": {},
-        "waitedS": 40.6
+        "boxAfter": {
+          "PrimalItemResource_Stone_C": 99,
+          "PrimalItemResource_Thatch_C": 40,
+          "PrimalItemResource_Wood_C": 49,
+          "PrimalItemResource_Fibers_C": 50
+        },
+        "playerBefore": {
+          "PrimalItem_StartingNote_C": 1
+        },
+        "playerAfter": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 1
+        },
+        "box": {
+          "PrimalItemResource_Stone_C": -1,
+          "PrimalItemResource_Thatch_C": -10,
+          "PrimalItemResource_Wood_C": -1
+        },
+        "player": {
+          "PrimalItem_WeaponStonePick_C": 1
+        },
+        "waitedS": 4.2
       },
       "refusedOwnCraft": {
         "pass": true,
+        "boxBefore": {
+          "PrimalItemResource_Stone_C": 99,
+          "PrimalItemResource_Thatch_C": 40,
+          "PrimalItemResource_Wood_C": 49,
+          "PrimalItemResource_Fibers_C": 50,
+          "PrimalItemResource_MetalIngot_C": 20,
+          "PrimalItemResource_Hide_C": 40
+        },
+        "boxAfter": {
+          "PrimalItemResource_Stone_C": 99,
+          "PrimalItemResource_Thatch_C": 40,
+          "PrimalItemResource_Wood_C": 49,
+          "PrimalItemResource_Fibers_C": 50,
+          "PrimalItemResource_MetalIngot_C": 20,
+          "PrimalItemResource_Hide_C": 40
+        },
+        "playerBefore": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 1
+        },
+        "playerAfter": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 1
+        },
         "box": {},
         "player": {}
       },
       "ownCraftAfterClose": {
         "pass": true,
+        "boxBefore": {
+          "PrimalItemResource_Stone_C": 99,
+          "PrimalItemResource_Thatch_C": 40,
+          "PrimalItemResource_Wood_C": 49,
+          "PrimalItemResource_Fibers_C": 50,
+          "PrimalItemResource_MetalIngot_C": 20,
+          "PrimalItemResource_Hide_C": 40
+        },
+        "boxAfter": {
+          "PrimalItemResource_Stone_C": 99,
+          "PrimalItemResource_Thatch_C": 40,
+          "PrimalItemResource_Wood_C": 49,
+          "PrimalItemResource_Fibers_C": 50,
+          "PrimalItemResource_MetalIngot_C": 20,
+          "PrimalItemResource_Hide_C": 40
+        },
+        "playerBefore": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 1
+        },
+        "playerAfter": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 1
+        },
         "box": {},
         "player": {}
       },
       "smithyCraftFromPlayer": {
         "pass": true,
+        "playerBefore": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 1,
+          "PrimalItemResource_MetalIngot_C": 20,
+          "PrimalItemResource_Hide_C": 40,
+          "PrimalItemResource_Wood_C": 20
+        },
+        "playerAfter": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 1,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 19
+        },
+        "smithyBefore": {},
+        "smithyAfter": {
+          "PrimalItem_WeaponMetalPick_C": 1
+        },
         "player": {
           "PrimalItemResource_MetalIngot_C": -1,
           "PrimalItemResource_Hide_C": -10,
@@ -46,36 +132,116 @@
         "waitedS": 2
       },
       "ownCraftFromOpenArgentavis": {
-        "pass": false,
+        "pass": true,
+        "containerBefore": {
+          "PrimalItemResource_Stone_C": 20,
+          "PrimalItemResource_Thatch_C": 30,
+          "PrimalItemResource_Wood_C": 20
+        },
+        "containerAfter": {
+          "PrimalItemResource_Stone_C": 19,
+          "PrimalItemResource_Thatch_C": 20,
+          "PrimalItemResource_Wood_C": 20
+        },
+        "playerBefore": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 1,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 19
+        },
+        "playerAfter": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 2,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 18
+        },
         "container": {
           "PrimalItemResource_Stone_C": -1,
           "PrimalItemResource_Thatch_C": -10
         },
         "player": {
-          "PrimalItemResource_Wood_C": -1,
-          "PrimalItem_WeaponStonePick_C": 1
+          "PrimalItem_WeaponStonePick_C": 1,
+          "PrimalItemResource_Wood_C": -1
         },
-        "waitedS": 4.2
+        "waitedS": 4.1
       },
       "ownCraftFromOpenSmithy": {
-        "pass": false,
+        "pass": true,
+        "containerBefore": {
+          "PrimalItemResource_Stone_C": 20,
+          "PrimalItemResource_Thatch_C": 30,
+          "PrimalItemResource_Wood_C": 20
+        },
+        "containerAfter": {
+          "PrimalItemResource_Stone_C": 19,
+          "PrimalItemResource_Thatch_C": 20,
+          "PrimalItemResource_Wood_C": 20
+        },
+        "playerBefore": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 2,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 18
+        },
+        "playerAfter": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 3,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 17
+        },
         "container": {
           "PrimalItemResource_Stone_C": -1,
           "PrimalItemResource_Thatch_C": -10
         },
         "player": {
-          "PrimalItemResource_Wood_C": -1,
-          "PrimalItem_WeaponStonePick_C": 1
+          "PrimalItem_WeaponStonePick_C": 1,
+          "PrimalItemResource_Wood_C": -1
         },
-        "waitedS": 4.2
+        "waitedS": 4.1
       },
       "ownCraftFiveInARow": {
-        "pass": false,
-        "per": {},
-        "box": {},
-        "player": {},
-        "picks": 0,
-        "waitedS": 120.1
+        "pass": true,
+        "per": {
+          "PrimalItemResource_Stone_C": 1,
+          "PrimalItemResource_Thatch_C": 10,
+          "PrimalItemResource_Wood_C": 1
+        },
+        "boxBefore": {
+          "PrimalItemResource_Stone_C": 5,
+          "PrimalItemResource_Thatch_C": 50,
+          "PrimalItemResource_Wood_C": 5
+        },
+        "boxAfter": {
+          "PrimalItemResource_Wood_C": 5
+        },
+        "playerBefore": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 3,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 17
+        },
+        "playerAfter": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 8,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 12
+        },
+        "box": {
+          "PrimalItemResource_Stone_C": -5,
+          "PrimalItemResource_Thatch_C": -50
+        },
+        "player": {
+          "PrimalItem_WeaponStonePick_C": 5,
+          "PrimalItemResource_Wood_C": -5
+        },
+        "picks": 5,
+        "waitedS": 16.1
       },
       "smithyFiveInARow": {
         "pass": true,
@@ -84,68 +250,208 @@
           "PrimalItemResource_Hide_C": 10,
           "PrimalItemResource_Wood_C": 1
         },
+        "playerBefore": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 8,
+          "PrimalItemResource_MetalIngot_C": 24,
+          "PrimalItemResource_Hide_C": 80,
+          "PrimalItemResource_Wood_C": 17
+        },
+        "playerAfter": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 8,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 12
+        },
+        "smithyBefore": {},
+        "smithyAfter": {
+          "PrimalItem_WeaponMetalPick_C": 5
+        },
         "player": {
           "PrimalItemResource_MetalIngot_C": -5,
           "PrimalItemResource_Hide_C": -50,
           "PrimalItemResource_Wood_C": -5
         },
+        "smithy": {
+          "PrimalItem_WeaponMetalPick_C": 5
+        },
         "picks": 5,
-        "waitedS": 10.2
+        "waitedS": 10.3
+      },
+      "ownCraftNotEnoughInBox": {
+        "pass": true,
+        "boxBefore": {
+          "PrimalItemResource_Stone_C": 100,
+          "PrimalItemResource_Thatch_C": 5,
+          "PrimalItemResource_Wood_C": 50
+        },
+        "boxAfter": {
+          "PrimalItemResource_Stone_C": 100,
+          "PrimalItemResource_Thatch_C": 5,
+          "PrimalItemResource_Wood_C": 50
+        },
+        "playerBefore": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 8,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 12
+        },
+        "playerAfter": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 8,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 12
+        },
+        "box": {},
+        "player": {},
+        "picks": 0
+      },
+      "ownCraftBoxClosedMidBatch": {
+        "pass": true,
+        "boxBefore": {
+          "PrimalItemResource_Stone_C": 5,
+          "PrimalItemResource_Thatch_C": 50,
+          "PrimalItemResource_Wood_C": 5
+        },
+        "boxAfter": {
+          "PrimalItemResource_Stone_C": 3,
+          "PrimalItemResource_Thatch_C": 30,
+          "PrimalItemResource_Wood_C": 5
+        },
+        "playerBefore": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 8,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 12
+        },
+        "playerAfter": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 10,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 10
+        },
+        "box": {
+          "PrimalItemResource_Stone_C": -2,
+          "PrimalItemResource_Thatch_C": -20
+        },
+        "player": {
+          "PrimalItem_WeaponStonePick_C": 2,
+          "PrimalItemResource_Wood_C": -2
+        },
+        "picks": 2,
+        "waitedS": 6.2
+      },
+      "ownCraftBoxOutOfReachMidBatch": {
+        "pass": true,
+        "boxBefore": {
+          "PrimalItemResource_Stone_C": 5,
+          "PrimalItemResource_Thatch_C": 50,
+          "PrimalItemResource_Wood_C": 5
+        },
+        "boxAfter": {
+          "PrimalItemResource_Stone_C": 3,
+          "PrimalItemResource_Thatch_C": 30,
+          "PrimalItemResource_Wood_C": 5
+        },
+        "playerBefore": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 10,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 10
+        },
+        "playerAfter": {
+          "PrimalItem_StartingNote_C": 1,
+          "PrimalItem_WeaponStonePick_C": 12,
+          "PrimalItemResource_MetalIngot_C": 19,
+          "PrimalItemResource_Hide_C": 30,
+          "PrimalItemResource_Wood_C": 8
+        },
+        "box": {
+          "PrimalItemResource_Stone_C": -2,
+          "PrimalItemResource_Thatch_C": -20
+        },
+        "player": {
+          "PrimalItem_WeaponStonePick_C": 2,
+          "PrimalItemResource_Wood_C": -2
+        },
+        "picks": 2,
+        "waitedS": 6.1
       }
     },
     "notes": [
-      "box unchanged in case 1: pull did not run"
+      "box paid the recipe in case 1"
     ],
     "steps": [
       {
         "step": "spawn_possessed_player",
         "ok": true,
-        "ms": 5390
+        "ms": 3796.7
       },
       {
         "step": "spawn_box_with_resources",
         "ok": true,
-        "ms": 7181.5
+        "ms": 3958.6
       },
       {
         "step": "own_craft_with_box_open",
         "ok": true,
-        "ms": 71553
+        "ms": 13153.3
       },
       {
         "step": "own_craft_refused_leaves_both_unchanged",
         "ok": true,
-        "ms": 10579.7
+        "ms": 10111.9
       },
       {
         "step": "own_craft_after_close_pulls_nothing",
         "ok": true,
-        "ms": 8692.1
+        "ms": 9359.2
       },
       {
         "step": "smithy_craft_pulls_from_player",
         "ok": true,
-        "ms": 23358.4
+        "ms": 18889.5
       },
       {
         "step": "own_craft_from_open_argentavis",
         "ok": true,
-        "ms": 22213.7
+        "ms": 17880.6
       },
       {
         "step": "own_craft_from_open_smithy",
         "ok": true,
-        "ms": 25242.6
+        "ms": 22641
       },
       {
         "step": "own_craft_five_in_a_row_from_open_box",
         "ok": true,
-        "ms": 201553.8
+        "ms": 34844.8
       },
       {
         "step": "smithy_five_in_a_row_from_player",
         "ok": true,
-        "ms": 37131.2
+        "ms": 40028.8
+      },
+      {
+        "step": "own_craft_not_enough_in_box",
+        "ok": true,
+        "ms": 12048
+      },
+      {
+        "step": "own_craft_box_closed_mid_batch",
+        "ok": true,
+        "ms": 25047.2
+      },
+      {
+        "step": "own_craft_box_out_of_reach_mid_batch",
+        "ok": true,
+        "ms": 27067.6
       }
     ]
   }

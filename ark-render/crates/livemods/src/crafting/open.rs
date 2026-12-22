@@ -115,4 +115,18 @@ mod tests {
         assert_eq!(source_for_own_craft(Some(BOX), MINE, no, yes), None, "box destroyed");
         assert_eq!(source_for_own_craft(Some(BOX), MINE, yes, no), None, "other tribe, locked or out of range");
     }
+
+    #[test]
+    fn closing_or_leaving_reach_mid_batch_stops_pulling() {
+        let mut t = OpenTable::new();
+        t.opened(PC, BOX, MINE, true);
+        let yes = |_| true;
+        let no = |_| false;
+        assert_eq!(source_for_own_craft(t.get(PC), MINE, yes, yes), Some(BOX));
+        // Still tracked open, but player moved out of reach: RemoteInventoryAllowViewing denies.
+        assert_eq!(source_for_own_craft(t.get(PC), MINE, yes, no), None);
+        // Explicitly closed: dropped from table even if back in reach.
+        t.closed(PC, BOX);
+        assert_eq!(source_for_own_craft(t.get(PC), MINE, yes, yes), None);
+    }
 }

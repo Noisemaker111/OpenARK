@@ -62,6 +62,34 @@ export function evaluateReplay(fixture: ReplayFixture): ReplayVerdict {
     if (!Object.keys(checks).length) problems.push("phone-server replay has no rule checks");
     if (failed.length) problems.push(`phone-server rules failed: ${failed.join(", ")}`);
   }
+  if (fixture.probe === "crafting") {
+    const required = [
+      "ownCraftFromOpenBox",
+      "refusedOwnCraft",
+      "ownCraftAfterClose",
+      "smithyCraftFromPlayer",
+      "ownCraftFromOpenArgentavis",
+      "ownCraftFromOpenSmithy",
+      "ownCraftFiveInARow",
+      "smithyFiveInARow",
+      "ownCraftNotEnoughInBox",
+      "ownCraftBoxClosedMidBatch",
+      "ownCraftBoxOutOfReachMidBatch",
+    ];
+    const m = (r.metrics ?? {}) as Record<string, Record<string, unknown>>;
+    for (const k of required) {
+      if (!m[k] || m[k]!.pass !== true) problems.push(`crafting case ${k} missing or failed`);
+    }
+    const five = m.ownCraftFiveInARow;
+    if (five && five.picks !== 5) problems.push(`ownCraftFiveInARow picks=${String(five.picks)} (want 5)`);
+    const sfive = m.smithyFiveInARow;
+    if (sfive && sfive.picks !== 5) problems.push(`smithyFiveInARow picks=${String(sfive.picks)} (want 5)`);
+    const shortBox = m.ownCraftNotEnoughInBox;
+    if (shortBox && shortBox.picks !== 0) problems.push(`ownCraftNotEnoughInBox picks=${String(shortBox.picks)} (want 0)`);
+    for (const k of ["ownCraftBoxClosedMidBatch", "ownCraftBoxOutOfReachMidBatch"]) {
+      if (m[k] && m[k]!.picks !== 2) problems.push(`${k} picks=${String(m[k]!.picks)} (want 2)`);
+    }
+  }
   if (fixture.probe === "shrink-gate") {
     for (const who of ["raptor", "survivor"]) {
       const s = (r.metrics?.[who] ?? {}) as Record<string, number>;
