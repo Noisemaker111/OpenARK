@@ -160,10 +160,16 @@ function stage(lease: RigLease): () => void {
   return restore;
 }
 
+/** The machine is the player's again: no retry, no second launch. */
+class StoodDown extends Error {}
+
 async function session(lease: RigLease, kind: "clean" | "frames", scenes: Scene[], out: string): Promise<void> {
   const frames = kind === "frames";
   const pid = up(lease, 60, ["--map", "TheIsland"], lease.paths.desktop, false);
   lease.bindPid(pid);
+  // Ends the rig's ARK within a second of the player opening theirs or anything else heavy, whatever this script is doing.
+  const guard = Bun.spawn([join(BIN, "stand-down.exe"), String(pid)], { stdout: "pipe", stderr: "pipe", windowsHide: true });
+  const stoodDown = async () => (guard.exitCode === null ? null : guard.exitCode === 0 ? "the rig's ARK ended by itself" : (await new Response(guard.stdout).text()).trim() || `the watchdog failed: ${(await new Response(guard.stderr).text()).trim()}`);
   const tool = (exe: string, ...args: string[]) => sh([join(BIN, `${exe}.exe`), ...args], { timeoutS: 200 }).trim();
   if (frames) say(tool("recorder", "attach", String(pid), RECORDER, join(out, "frame")));
   const game = (...args: string[]) => openark(["game", ...args, "--pid", String(pid)], [0], undefined, lease);
@@ -228,9 +234,12 @@ async function session(lease: RigLease, kind: "clean" | "frames", scenes: Scene[
       // One bad scene must not cost another game launch; a dead game ends the session.
       say(`${kind} ${s.name} FAILED: ${(e as Error).message.split("\n").slice(0, 3).join(" ")}`);
       appendFileSync(join(out, "scenes.jsonl"), `${JSON.stringify({ kind, scene: s.name, error: (e as Error).message.slice(0, 600) })}\n`);
-      if (!sh(["powershell", "-NoProfile", "-Command", `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).Id`], { ok: [0, 1] }).trim()) throw new Error("the rig's ARK is gone; the rest of this session is lost");
+      await wait(0.5);
+      const why = await stoodDown();
+      if (why) throw new StoodDown(why);
     }
-    if (jonPids().length) throw new Error("the player's own ARK started: stopping so it gets the whole machine");
+    const why = await stoodDown();
+    if (why) throw new StoodDown(why);
   }
 }
 
@@ -238,15 +247,20 @@ function openarkCmd(lease: RigLease, args: string[]) {
   return { cmd: [slotExe(lease.slot), "--stream-dir", lease.paths.dir, ...args] };
 }
 
-async function record(argv: string[]): Promise<void> {
-  const opt = (f: string) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
-  const only = opt("--only"), names = opt("--scenes")?.split(",");
-  const scenes = SCENES.filter((s) => !names || names.includes(s.name));
+/** Refuses to start while the player is using the machine for something heavy. */
+function machineIsFree(): void {
   const jon = jonPids();
   if (jon.length) throw new Error(`the player's own ARK is open (pid ${jon.join(", ")}): not starting a second one`);
   const busy = Math.min(...Array.from({ length: 5 }, () => (Bun.sleepSync(600), Number(sh(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"])))));
   if (busy > 35) throw new Error(`something else keeps the graphics card ${busy}% busy (another game?): not starting`);
-  for (const f of [RECORDER, WORLD, join(BIN, "recorder.exe"), join(BIN, "cpu-record.exe"), slotExe("rig-1")]) if (!existsSync(f)) throw new Error(`missing ${f}`);
+}
+
+async function record(argv: string[]): Promise<void> {
+  const opt = (f: string) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
+  const only = opt("--only"), names = opt("--scenes")?.split(",");
+  const scenes = SCENES.filter((s) => !names || names.includes(s.name));
+  machineIsFree();
+  for (const f of [RECORDER, WORLD, join(BIN, "recorder.exe"), join(BIN, "cpu-record.exe"), join(BIN, "stand-down.exe"), slotExe("rig-1")]) if (!existsSync(f)) throw new Error(`missing ${f}`);
   const out = join(HOME, "sessions", opt("--into") ?? new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
   mkdirSync(out, { recursive: true });
   const lease = acquire("perf-loop", 7200, { slot: "rig-1", only: true });
@@ -256,6 +270,7 @@ async function record(argv: string[]): Promise<void> {
     restore = stage(lease);
     for (const kind of ["clean", "frames"] as const) {
       if (only && only !== kind) continue;
+      machineIsFree();
       try {
         await session(lease, kind, scenes, out);
       } finally {
