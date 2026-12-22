@@ -3,9 +3,10 @@
 //! past 350 ms for the command wheel: the left half is the player side (ping, waypoint, map, weapon
 //! light, name tags), the right half the dino side (ARK's whistles: follow, stop, move here,
 //! attack, stances). Hold it while aiming at one of your own tames and that tame's stock commands
-//! open instead (`tame.rs`). The game and mods still win middle mouse whenever they use it right
-//! now (riding a mount with a C-ability, placing, aiming/scoped, spectating, menus, chat, or any
-//! custom/mod binding).
+//! open instead (`tame.rs`). Pinging works on foot, riding any dino (driver or passenger,
+//! ground/flying/swimming — if the dino has its own middle-mouse move, both happen), and while
+//! aiming/scoped; typing, menus, placing structures, spectating, and custom/mod bindings stay
+//! blocked.
 //! Hold R (or the player's bound Reload key) with a weapon that has more than one ammo type in the
 //! inventory for an ammo wheel; a pick swaps the ammo seamlessly without putting the gun away
 //! (`reequip.rs`). A short reload tap reloads as usual. Move the mouse to pick, then release the

@@ -30,9 +30,12 @@
 
     #[test]
     fn raytrace_ignores_rider_and_mount_and_only_falls_back_on_sky_miss() {
-        let ignores = collect_trace_ignore_actors(0x20000, 0x30000, 0x20000);
+        let ignores = collect_trace_ignore_list(&[0x20000, 0x30000, 0x20000]);
         assert_eq!(ignores, vec![0x20000, 0x30000]);
-        assert!(collect_trace_ignore_actors(0, 0x10, 0).is_empty());
+        assert!(collect_trace_ignore_list(&[0, 0x10, 0]).is_empty());
+        // Passenger riding a multi-seat / platform-saddle dino + shoulder pet: all ignored and deduped.
+        let passenger_ignores = collect_trace_ignore_list(&[0x30000, 0x30000, 0, 0x40000, 0x50000, 0x60000]);
+        assert_eq!(passenger_ignores, vec![0x30000, 0x40000, 0x50000, 0x60000]);
 
         let fwd = forward_from_rotator(0.0, 90.0);
         assert!(fwd[0].abs() < 1e-5 && (fwd[1] - 1.0).abs() < 1e-5 && fwd[2].abs() < 1e-5);
@@ -67,7 +70,8 @@
         assert!(is_ping_blocked(PingGateState { chat_open: true, ..world_ok }).is_some());
         assert!(is_ping_blocked(PingGateState { phone_open: true, ..world_ok }).is_some());
         assert!(is_ping_blocked(PingGateState { placing_structure: true, ..world_ok }).is_some());
-        assert!(is_ping_blocked(PingGateState { aiming_or_scoped: true, ..world_ok }).is_some());
+        // Aiming/scoped (spyglass, scope, drawn bow/crossbow) allows pings just like on foot!
+        assert_eq!(is_ping_blocked(PingGateState { aiming_or_scoped: true, ..world_ok }), None);
         assert!(is_ping_blocked(PingGateState { spectating: true, ..world_ok }).is_some());
         assert!(is_ping_blocked(PingGateState { key_claimed_by_game: true, ..world_ok }).is_some());
 
@@ -706,10 +710,10 @@
             bind("SpectatorResetBaseSpeed", "MiddleMouseButton"),
             bind("Reload", "R"),
         ];
-        // On foot: none of the three context-scoped stock MMB bindings are active.
+        // On foot AND riding a mount/vehicle: stock FireAbilityC / ToggleRtsMode never block pings
+        // (we poll without swallowing, so the dino's move still happens and the ping does too).
         assert_eq!(key_claimed_by_game_binding(0x04, false, false, &stock), None);
-        // Riding a mount/vehicle: FireAbilityC claims MiddleMouseButton!
-        assert_eq!(key_claimed_by_game_binding(0x04, true, false, &stock).as_deref(), Some("FireAbilityC"));
+        assert_eq!(key_claimed_by_game_binding(0x04, true, false, &stock), None);
         // Spectating: SpectatorResetBaseSpeed claims MiddleMouseButton!
         assert_eq!(
             key_claimed_by_game_binding(0x04, false, true, &stock).as_deref(),

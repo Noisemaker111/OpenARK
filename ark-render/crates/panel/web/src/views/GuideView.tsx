@@ -40,7 +40,7 @@ const IN_GAME_PERKS: Array<[string, string]> = [
   ],
   [
     "Middle-mouse pings, command wheel (waypoints) & @bob chat helper",
-    "Quick middle-click while looking at the world pings what you're aiming at (dinos with a knockout panel, or plain ground — never drops a waypoint). Hold middle mouse for the command wheel with Waypoint and Ping side by side (right-clicking the full map also drops a waypoint, and middle-clicking the full map pings there). The game and mods keep middle mouse when riding, placing, scoped, spectating, or in menus. Type @bob <question> in chat for instant taming, rate, and spawn answers using this server's live settings.",
+    "Quick middle-click pings what you're aiming at — on foot, riding any dino (driver or passenger, ground/air/water), or aiming/scoped (dinos with a knockout panel, or plain ground; never drops a waypoint). Hold middle mouse for the command wheel with Waypoint and Ping side by side (right-clicking the full map also drops a waypoint, and middle-clicking the full map pings there). Typing, menus, and structure placement stay blocked. Type @bob <question> in chat for instant taming, rate, and spawn answers using this server's live settings.",
   ],
 ];
 

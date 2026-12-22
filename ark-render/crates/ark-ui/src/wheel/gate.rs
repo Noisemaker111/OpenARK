@@ -24,8 +24,9 @@ pub struct PingGateState {
     pub key_claimed_by_game: bool,
 }
 
-/// Gate for middle-mouse command wheel / world ping / waypoint: only allowed when looking at the
-/// world and neither ARK, a mod, nor another screen claims the button.
+/// Gate for middle-mouse command wheel / world ping / waypoint: allowed whenever playing in the
+/// world (on foot, riding any dino as driver or passenger on ground/air/water, and aiming/scoped),
+/// while blocking typing, menus/overlays, structure placement, spectating, and custom/mod bindings.
 pub fn is_ping_blocked(g: PingGateState) -> Option<&'static str> {
     if !g.enabled {
         return Some("pings disabled in settings");
@@ -62,9 +63,6 @@ pub fn is_ping_blocked(g: PingGateState) -> Option<&'static str> {
     }
     if g.placing_structure {
         return Some("placing a structure");
-    }
-    if g.aiming_or_scoped {
-        return Some("aiming or scoped");
     }
     if g.key_claimed_by_game {
         return Some("button is bound to an active game or mod action");
@@ -217,15 +215,16 @@ pub fn ue_keyboard_key_name_to_vk(name: &str) -> Option<usize> {
 /// Pure check: does an unmodified game or mod binding in `UPlayerInput::ActionMappings` claim
 /// `key_vk` right now?
 ///
-/// Stock ARK's `Input.ini` always binds `MiddleMouseButton` to three context-scoped actions:
-/// - `FireAbilityC` (active while riding a dino/vehicle)
-/// - `ToggleRtsMode` (active while riding/commanding RTS mounts)
-/// - `SpectatorResetBaseSpeed` (active while spectating)
-/// Any OTHER unmodified binding on `key_vk` (player custom rebinds or mod bindings) always claims
-/// the button so the game and mods always win.
+/// Stock ARK's `Input.ini` binds `MiddleMouseButton` to three built-in actions:
+/// - `FireAbilityC` / `ToggleRtsMode`: never block pings or the wheel — we poll without swallowing
+///   middle mouse, so riding any dino (driver or passenger, ground/flying/swimming) pings cleanly
+///   and if the mount has a middle-mouse move, that move still happens too.
+/// - `SpectatorResetBaseSpeed`: active only while spectating.
+/// Any OTHER unmodified binding on `key_vk` (player custom rebinds or mod bindings) still claims
+/// the button.
 pub fn key_claimed_by_game_binding(
     key_vk: i32,
-    riding: bool,
+    _riding: bool,
     spectating: bool,
     bindings: &[ActionBinding],
 ) -> Option<String> {
@@ -240,9 +239,6 @@ pub fn key_claimed_by_game_binding(
         if b.action_name.eq_ignore_ascii_case("FireAbilityC")
             || b.action_name.eq_ignore_ascii_case("ToggleRtsMode")
         {
-            if riding {
-                return Some(b.action_name.clone());
-            }
             continue;
         }
         if b.action_name.eq_ignore_ascii_case("SpectatorResetBaseSpeed") {

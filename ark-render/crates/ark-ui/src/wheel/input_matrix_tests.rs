@@ -73,8 +73,9 @@ fn all_situations() -> Vec<Situation> {
         Situation { name: "custom_full_map_interactive", gate: PingGateState { map_interactive_open: true, ..w }, has_focus: true, modifiers_held: false, riding: false, spectating: false, bindings: stock.clone(), may_open_middle_wheel: false, may_open_ammo_wheel: false, may_open_phone: false, may_open_f1_console: true },
         Situation { name: "tame_phone_open", gate: PingGateState { phone_open: true, ..w }, has_focus: true, modifiers_held: false, riding: false, spectating: false, bindings: stock.clone(), may_open_middle_wheel: false, may_open_ammo_wheel: false, may_open_phone: false, may_open_f1_console: false },
         Situation { name: "building_placing_structure", gate: PingGateState { placing_structure: true, ..w }, has_focus: true, modifiers_held: false, riding: false, spectating: false, bindings: stock.clone(), may_open_middle_wheel: false, may_open_ammo_wheel: false, may_open_phone: false, may_open_f1_console: true },
-        Situation { name: "aiming_or_scoped", gate: PingGateState { aiming_or_scoped: true, ..w }, has_focus: true, modifiers_held: false, riding: false, spectating: false, bindings: stock.clone(), may_open_middle_wheel: false, may_open_ammo_wheel: true, may_open_phone: true, may_open_f1_console: true },
-        Situation { name: "riding_mount_stock_fire_ability_c", gate: PingGateState { key_claimed_by_game: true, ..w }, has_focus: true, modifiers_held: false, riding: true, spectating: false, bindings: stock.clone(), may_open_middle_wheel: false, may_open_ammo_wheel: true, may_open_phone: true, may_open_f1_console: true },
+        Situation { name: "aiming_or_scoped", gate: PingGateState { aiming_or_scoped: true, ..w }, has_focus: true, modifiers_held: false, riding: false, spectating: false, bindings: stock.clone(), may_open_middle_wheel: true, may_open_ammo_wheel: true, may_open_phone: true, may_open_f1_console: true },
+        Situation { name: "riding_mount_driver_stock_fire_ability_c", gate: w, has_focus: true, modifiers_held: false, riding: true, spectating: false, bindings: stock.clone(), may_open_middle_wheel: true, may_open_ammo_wheel: true, may_open_phone: true, may_open_f1_console: true },
+        Situation { name: "riding_mount_passenger_or_flying_or_swimming", gate: PingGateState { aiming_or_scoped: true, ..w }, has_focus: true, modifiers_held: false, riding: true, spectating: false, bindings: stock.clone(), may_open_middle_wheel: true, may_open_ammo_wheel: true, may_open_phone: true, may_open_f1_console: true },
         Situation { name: "spectating_stock_reset_speed", gate: PingGateState { spectating: true, key_claimed_by_game: true, ..w }, has_focus: true, modifiers_held: false, riding: false, spectating: true, bindings: stock.clone(), may_open_middle_wheel: false, may_open_ammo_wheel: false, may_open_phone: false, may_open_f1_console: true },
         Situation { name: "player_custom_rebind_on_mmb", gate: PingGateState { key_claimed_by_game: true, ..w }, has_focus: true, modifiers_held: false, riding: false, spectating: false, bindings: custom_mmb, may_open_middle_wheel: false, may_open_ammo_wheel: true, may_open_phone: true, may_open_f1_console: true },
         Situation { name: "mod_action_bound_to_mmb", gate: PingGateState { key_claimed_by_game: true, ..w }, has_focus: true, modifiers_held: false, riding: false, spectating: false, bindings: mod_mmb, may_open_middle_wheel: false, may_open_ammo_wheel: true, may_open_phone: true, may_open_f1_console: true },
@@ -179,7 +180,14 @@ fn every_player_feature_remains_reachable_across_option_toggles() {
         key_claimed_by_game: key_claimed_by_game_binding(0x04, false, false, &stock).is_some(),
         ..base_world()
     };
+    let riding = PingGateState {
+        key_claimed_by_game: key_claimed_by_game_binding(0x04, true, false, &stock).is_some(),
+        ..base_world()
+    };
+    let scoped_on_dino = PingGateState { aiming_or_scoped: true, ..riding };
     assert_eq!(is_ping_blocked(on_foot), None, "stock default ARK MMB bindings must not block on foot");
+    assert_eq!(is_ping_blocked(riding), None, "riding any dino (ground/flying/swimming, driver/passenger) must allow pings");
+    assert_eq!(is_ping_blocked(scoped_on_dino), None, "aiming or scoped (on foot or mounted) must allow pings");
 
     for wheel_on in [true, false] {
         // 1. Quick middle click (< 350 ms) pings what you're looking at (never makes a waypoint).
@@ -310,8 +318,6 @@ fn pre_fix_middle_click_and_incomplete_gate_fail_input_matrix() {
     assert!(
         missed.contains(&"openark_chat_typing")
             && missed.contains(&"building_placing_structure")
-            && missed.contains(&"aiming_or_scoped")
-            && missed.contains(&"riding_mount_stock_fire_ability_c")
             && missed.contains(&"player_custom_rebind_on_mmb")
             && missed.contains(&"mod_action_bound_to_mmb"),
         "expected pre-fix gate to miss these cases, got: {missed:?}"

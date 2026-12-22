@@ -875,9 +875,11 @@ pub fn trace_end(start: [f32; 3], pitch_deg: f32, yaw_deg: f32, max_dist: f32) -
 
 /// Deduplicates non-null actors to ignore during the crosshair ping trace so neither the
 /// survivor nor a ridden mount/flyer intercepts the player's own ping ray.
-pub fn collect_trace_ignore_actors(pawn: usize, survivor: usize, riding_dino: usize) -> Vec<usize> {
-    let mut out = Vec::with_capacity(3);
-    for a in [pawn, survivor, riding_dino] {
+/// Deduplicates non-null actor addresses ignored by the crosshair raytrace (possessed pawn,
+/// survivor, driven mount, shoulder pet, and passenger attach-parent mount/seat).
+pub fn collect_trace_ignore_list(actors: &[usize]) -> Vec<usize> {
+    let mut out = Vec::with_capacity(actors.len());
+    for &a in actors {
         if a >= 0x10000 && !out.contains(&a) {
             out.push(a);
         }
@@ -2500,14 +2502,44 @@ unsafe fn trace_crosshair(f: &TraceFns, pc: *mut c_void) -> (Option<[f32; 3]>, O
 
     let pawn = pawn_of(pc) as usize;
     let survivor = crate::ue::player_character(pc).map_or(0, |s| s.ptr() as usize);
-    let riding_dino = if survivor >= 0x10000 {
-        f.weak_get
-            .map(|wg| unsafe { wg((survivor + AShooterCharacter_RidingDino) as *const c_void) } as usize)
+    let weak_dino = |off: usize| -> usize {
+        GamePtr::<u8>::new(survivor)
+            .and_then(|s| GamePtr::<u8>::new(s.addr() + off))
+            .zip(f.weak_get)
+            .map(|(wp, wg)| unsafe { wg(wp.as_ptr().cast()) } as usize)
             .unwrap_or(0)
-    } else {
-        0
     };
-    let ignores = collect_trace_ignore_actors(pawn, survivor, riding_dino);
+    let riding_dino = weak_dino(AShooterCharacter_RidingDino);
+    let mounted_dino = weak_dino(APrimalCharacter_MountedDino);
+    // Walk RootComponent->AttachParent->GetOwner() up to 2 hops so passengers seated on a
+    // multi-seat dino or platform-saddle seat never accidentally ping their own mount.
+    let mut attach_ancestors = [0usize; 2];
+    if let (Some(mut cur), Some(get_owner)) = (GamePtr::<u8>::new(survivor), f.comp_get_owner) {
+        for slot in &mut attach_ancestors {
+            let Some(root) = cur.read_at::<usize>(AActor_RootComponent).and_then(GamePtr::<u8>::new) else {
+                break;
+            };
+            let Some(parent_comp) = root.read_at::<usize>(USceneComponent_AttachParent).and_then(GamePtr::<u8>::new) else {
+                break;
+            };
+            let Some(owner) = GamePtr::<u8>::from_ptr(unsafe { get_owner(parent_comp.as_ptr().cast()) }.cast()) else {
+                break;
+            };
+            if owner.addr() == cur.addr() {
+                break;
+            }
+            *slot = owner.addr();
+            cur = owner;
+        }
+    }
+    let ignores = collect_trace_ignore_list(&[
+        pawn,
+        survivor,
+        riding_dino,
+        mounted_dino,
+        attach_ancestors[0],
+        attach_ancestors[1],
+    ]);
 
     let dist_from_view = |p: [f32; 3]| -> f32 {
         let dx = p[0] - view_loc[0];
