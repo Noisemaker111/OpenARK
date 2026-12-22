@@ -2,7 +2,8 @@
 //! validity-checked typed pointers ([`ptr`]), Unreal array/object layouts
 //! ([`ue`]), typed function pointers and vtable calls ([`call`]), RAII
 //! page-protection patching ([`patch`]), hook installation ([`hook`]), and
-//! fix-module scaffolding ([`fix`]), and fetch-ahead for pointer-chasing loops ([`warm`]).
+//! fix-module scaffolding ([`fix`]), fetch-ahead for pointer-chasing loops ([`warm`]), 
+//! the garbage collector's walks over every object ([`objects`]), and in-place shader swaps ([`d3d11`]).
 //!
 //! Game-specific facts (offsets, name-table layout, hook backends) stay in
 //! the consumer crates behind the small traits here; consumer code written
@@ -11,8 +12,10 @@
 //! (`x86_64-unknown-linux-gnu`).
 
 pub mod call;
+pub mod d3d11;
 pub mod fix;
 pub mod hook;
+pub mod objects;
 pub mod patch;
 pub mod ptr;
 pub mod ue;

@@ -298,7 +298,12 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
     await wait(1.5);
     cmd(`arkprofile frames ${l} 5`);
     const [{ card }] = await Promise.all([counters(pid, 5), wait(5.6)]);
-    const got = parseFrames(framesLine(l));
+    // A stall in the game holds its log line back too.
+    let got = parseFrames(framesLine(l));
+    for (let i = 0; !got && i < 40; i++) {
+      await wait(0.5);
+      got = parseFrames(framesLine(l));
+    }
     if (!got) throw new Error(`no frame times for ${l}`);
     return { ...got, gpu: (card * 10) / got.fps };
   };
@@ -644,7 +649,7 @@ function gpu(argv: string[]): void {
     if (names && !names.includes(scene)) continue;
     const xml = join(dir, `${scene}.zip.xml`);
     if (!existsSync(xml)) sh([cmd, "convert", "-f", join(dir, f), "-o", xml, "-c", "zip.xml"], { timeoutS: 600 });
-    const tries = all("--try").flatMap((t) => ["--try", t]);
+    const tries = [...all("--try").flatMap((t) => ["--try", t]), ...all("--swap").flatMap((t) => ["--swap", t])];
     const waste = argv.includes("--waste");
     const report = sh([join(BIN, "frame-replay.exe"), xml, "--names", join(HOME, "shader-names.tsv"), ...(waste ? ["--waste", join(dir, `${scene}-waste.tsv`)] : tries.length ? tries : ["--passes", "--shaders", "--memory", "--png", join(dir, `${scene}-replay.png`)]), "--runs", all("--runs")[0] ?? "20", ...(argv.includes("--software") ? ["--software"] : [])], { timeoutS: 900 });
     console.log(`\n#### ${scene}${SCENES.find((s) => s.name === scene)?.aside ? " (set aside)" : ""}\n${report}`);
@@ -726,7 +731,7 @@ if (import.meta.main) {
   else if (verb === "switches" && rest[0]) switches(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id> [--build | --own-client]] [--scenes a,b] [--into <name>] [--env NAME=value,...] | gpu <session> [--scenes a,b] [--try <changes>]... [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id> [--build | --own-client]] [--scenes a,b] [--into <name>] [--env NAME=value,...] | gpu <session> [--scenes a,b] [--try <changes>]... [--swap <shader hash>=<rewrite.hlsl>]... [--waste] [--drop] [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
     process.exit(2);
   }
 }

@@ -1,6 +1,7 @@
 //! Render-thread visibility pass installer, stats summary, and PrimitiveOcclusionHistorySet rol-4 hash patch.
 mod cvar_leaf;
 mod fetch_vis;
+mod near_box;
 mod frustum;
 
 
@@ -146,6 +147,10 @@ const REPL_MIN_DRAW_DIST_OFF: usize = 0x01E0; // UPrimitiveComponent::MinDrawDis
 const SCALABILITY_VIEW_DIST_SCALE_OFF: usize = 0x0014;
 const SCALABILITY_PROXY_DIST_SCALE_OFF: usize = 0x0018;
 
+// FViewInfo::ViewMatrices.ProjMatrix.M[3][3]: 1 for an orthographic view.
+const VIEW_PROJ_33_OFF: usize = 0x00AC;
+// UEngine::PrimitiveProbablyVisibleTime
+const ENGINE_PROBABLY_VISIBLE_OFF: usize = 0x0680;
 const FETCH_PARAMS_VIEW_OFF: usize = 0x0008;
 const FETCH_PARAMS_START_OFF: usize = 0x0018;
 const FETCH_PARAMS_NUM_OFF: usize = 0x001C;
@@ -188,6 +193,9 @@ static DEFAULT_IS_VIEW_DEP: AtomicUsize = AtomicUsize::new(0);
 static ORIG_GROUND_CLUTTER_CTOR: AtomicUsize = AtomicUsize::new(0);
 static ORIG_GROUND_CLUTTER_DTOR: AtomicUsize = AtomicUsize::new(0);
 static ORIG_FETCH_VIS_SERIAL: AtomicUsize = AtomicUsize::new(0);
+/// Address of the near-plane branch, 0 when its bytes are not the known ones.
+static NEAR_BRANCH: AtomicUsize = AtomicUsize::new(0);
+static G_ENGINE: AtomicUsize = AtomicUsize::new(0);
 
 static GROUND_CLUTTER_PROXIES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
@@ -273,6 +281,17 @@ pub fn install() {
     let mut fetch_ok = false;
     if let Some(op_new) = at(SYM_OPERATOR_NEW_FVIEWINFO) {
         let target = op_new + OFF_FETCH_VIS_SERIAL_FROM_OP_NEW;
+        let near = target + near_box::BRANCH_OFF;
+        let cur = game_toolkit::ptr::GamePtr::<()>::new(near).and_then(|p| p.read_at::<near_box::Branch>(0));
+        // A payload swapped in while the last one had the rule changed finds it changed: start from stock.
+        if cur == Some(near_box::STOCK)
+            || cur == Some(near_box::INSIDE) && unsafe { game_toolkit::patch::patch_bytes(near, &near_box::STOCK) }.is_ok()
+        {
+            G_ENGINE.store(at(crate::browserfix::SYM_GENGINE).unwrap_or(0), Ordering::Relaxed);
+            NEAR_BRANCH.store(near, Ordering::Relaxed);
+        } else {
+            crate::log("visfix: skipped near_box (signature mismatch)");
+        }
         if unsafe {
             crate::host::hook_detour(
                 target,

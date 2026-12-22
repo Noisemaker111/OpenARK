@@ -12,6 +12,8 @@ pub mod recording;
 #[cfg(feature = "windows-tools")]
 pub mod scene;
 #[cfg(feature = "windows-tools")]
+pub mod swap;
+#[cfg(feature = "windows-tools")]
 pub mod target;
 #[cfg(feature = "windows-tools")]
 pub mod waste;

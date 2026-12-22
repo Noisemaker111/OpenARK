@@ -1,5 +1,6 @@
 //! `frame-replay <recording.zip.xml> [--runs N] [--passes] [--shaders] [--memory] [--png <file>] [--texture <id>]
-//! [--waste <out.tsv>] [--names <shader-names.tsv>] [--try <changes>]... [--software]`
+//! [--waste <out.tsv>] [--explain <hash>] [--swap <hash>=<file.hlsl>]... [--names <shader-names.tsv>] [--try <changes>]... [--software]`
+//! `frame-replay --compile <file.hlsl> <file.dxbc>` only compiles. `--swap` (either kind of file) compares a compute shader with a rewrite of it, by the bytes each one writes; `--explain` prints what it is given.
 //! Replays one recorded frame without the game and reports what it costs. `--try` times a changed frame
 //! against the original, run by run in turn, and says how far the picture moved (see `changes`). `--software` uses Windows' CPU renderer,
 //! so the graphics card stays free. `--waste` lists the work that never reaches the picture and times the frame without it. This program opens no window and no network connection.
@@ -7,7 +8,7 @@ use frame_replay::changes;
 use frame_replay::measure::{self, Runner, median};
 use frame_replay::recording::{Error, Recording};
 use frame_replay::scene::Scene;
-use frame_replay::waste;
+use frame_replay::{swap, waste};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -17,9 +18,15 @@ use windows::Win32::Graphics::Direct3D11::*;
 
 fn main() -> Result<(), Error> {
     let mut args = std::env::args().skip(1);
+    if let [flag, hlsl, out] = &std::env::args().skip(1).collect::<Vec<_>>()[..]
+        && flag == "--compile"
+    {
+        std::fs::write(out, swap::compile(hlsl)?)?;
+        return Ok(());
+    }
     let (mut file, mut runs, mut by_pass, mut png, mut texture, mut software) = (None, 30, false, None, None, false);
     let (mut tries, mut by_shader, mut memory) = (vec![], false, false);
-    let mut wasted = None;
+    let (mut wasted, mut swaps, mut explain) = (None, vec![], None);
     let mut names = std::collections::HashMap::new();
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{a} needs a value"));
@@ -36,6 +43,8 @@ fn main() -> Result<(), Error> {
                 }
             }
             "--try" => tries.push(value()?),
+            "--swap" => swaps.push(value()?),
+            "--explain" => explain = Some(u64::from_str_radix(&value()?, 16)?),
             "--waste" => wasted = Some(PathBuf::from(value()?)),
             "--png" => png = Some(PathBuf::from(value()?)),
             "--texture" => texture = Some(value()?.parse()?),
@@ -45,7 +54,7 @@ fn main() -> Result<(), Error> {
         }
     }
     let file = file.ok_or_else(|| {
-        format!("usage: frame-replay <recording.zip.xml> [--runs N] [--passes] [--shaders] [--memory] [--png <file>] [--texture <id>] [--waste <out.tsv>] [--names <shader-names.tsv>] [--try <changes>]... [--software]\n{}", changes::HELP)
+        format!("usage: frame-replay <recording.zip.xml> [--runs N] [--passes] [--shaders] [--memory] [--png <file>] [--texture <id>] [--waste <out.tsv>] [--explain <hash>] [--swap <hash>=<file.hlsl>]... [--names <shader-names.tsv>] [--try <changes>]... [--software]\n{}", changes::HELP)
     })?;
     let t = Instant::now();
     let rec = Recording::load(&file)?;
@@ -107,7 +116,12 @@ fn main() -> Result<(), Error> {
         writeln!(out, "call\tpass\tseen\ttriangles\tneedless\tvertex shader\tpixel shader\tindices\tinstances\tvertex buffer")?;
         let all = waste::reach(&mut r, &base)?;
         let gone = waste::needless(&mut r, &base, &passes, id)?;
-        println!("{:>4} {:>6} {:>7} {:>8} {:>10} {:>10}  pass (hidden: no pixel left at the end; needless: same picture without)", "#", "draws", "hidden", "needless", "triangles", "of hidden");
+        let ms = r.time_passes(&base, &passes, runs)?;
+        r.skip = (0..base.len()).map(|i| gone.binary_search(&i).is_ok()).collect();
+        let left = r.time_passes(&base, &passes, runs);
+        r.skip.clear();
+        let left = left?;
+        println!("{:>4} {:>7} {:>7} {:>6} {:>7} {:>8} {:>10} {:>10}  pass (hidden: no pixel left at the end; needless: same picture without)", "#", "ms", "without", "draws", "hidden", "needless", "triangles", "of hidden");
         for (i, p) in passes.iter().enumerate() {
             let here: Vec<_> = all.iter().filter(|d| (p.from..p.to).contains(&d.at)).collect();
             let hidden: Vec<_> = here.iter().filter(|d| d.seen == 0).collect();
@@ -118,7 +132,7 @@ fn main() -> Result<(), Error> {
             }
             if !here.is_empty() || needless > 0 {
                 let (t, h) = (here.iter().map(|d| d.triangles).sum::<u64>(), hidden.iter().map(|d| d.triangles).sum::<u64>());
-                println!("{i:>4} {:>6} {:>7} {needless:>8} {t:>10} {h:>10}  {}", p.draws, hidden.len(), p.name);
+                println!("{i:>4} {:>7.3} {:>7.3} {:>6} {:>7} {needless:>8} {t:>10} {h:>10}  {}", ms[i], left[i], p.draws, hidden.len(), p.name);
             }
         }
         let hidden: Vec<usize> = all.iter().filter(|d| d.seen == 0).map(|d| d.at).collect();
@@ -129,6 +143,20 @@ fn main() -> Result<(), Error> {
                 "without {} {what}: GPU {:.3} -> {:.3} ms, CPU issuing {:.3} -> {:.3} ms",
                 some.len(), median(&a.gpu), median(&b.gpu), median(&a.cpu), median(&b.cpu)
             );
+        }
+    }
+    let shader = |hash: u64| {
+        let ids = scene.objects.shader_hash.iter().find(|(_, h)| **h == hash);
+        ids.and_then(|(id, _)| scene.objects.shaders.get(id)).ok_or_else(|| format!("no shader {hash:016x} in this frame"))
+    };
+    if let Some(hash) = explain {
+        swap::explain(&mut r, &base, shader(hash)?)?;
+    }
+    for one in &swaps {
+        let (hash, file) = one.split_once('=').ok_or("--swap needs <hash>=<file.hlsl>")?;
+        match shader(u64::from_str_radix(hash, 16)?) {
+            Ok(old) => swap::compare(&mut r, &base, old, file, runs)?,
+            Err(no) => println!("{file}: {no}"),
         }
     }
     for spec in &tries {

@@ -366,6 +366,10 @@ impl<'a> Runner<'a> {
     /// A texture's first image as tightly packed rows, with its description.
     pub fn read(&self, id: u64) -> Result<(D3D11_TEXTURE2D_DESC, Vec<u8>), Error> {
         let Some(Texture::D2(t)) = self.scene.objects.textures.get(&id) else { return Err(format!("no 2D texture {id}").into()) };
+        self.read_texture(t)
+    }
+
+    pub(crate) fn read_texture(&self, t: &ID3D11Texture2D) -> Result<(D3D11_TEXTURE2D_DESC, Vec<u8>), Error> {
         let c = self.imm();
         unsafe {
             let mut d = D3D11_TEXTURE2D_DESC::default();

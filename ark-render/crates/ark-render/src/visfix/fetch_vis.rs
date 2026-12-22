@@ -1,6 +1,7 @@
 //! Zero-word-skipping FetchVisibilityForPrimitives_Range bit-run coalescer.
 use super::frustum::tbitarray_data_mut;
 use super::*;
+use game_toolkit::{patch::patch_bytes, ptr::GamePtr};
 
 fn collect_active_bit_runs(
     words: &[u32],
@@ -61,7 +62,51 @@ fn collect_active_bit_runs(
     }
 }
 
+/// `true` while [`near_box::INSIDE`] is in the game's code instead of [`near_box::STOCK`].
+static INSIDE_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Puts the wanted "too close to test" rule in the game's code. Only the render thread runs that
+/// code, and only through the hook below, so nothing executes the bytes while they change.
+unsafe fn use_inside_test(want: bool) -> bool {
+    let at = NEAR_BRANCH.load(Ordering::Relaxed);
+    if at == 0 || INSIDE_ACTIVE.load(Ordering::Relaxed) == want {
+        return at != 0 && want;
+    }
+    let bytes = if want { &near_box::INSIDE } else { &near_box::STOCK };
+    let done = unsafe { patch_bytes(at, bytes) }.is_ok();
+    if done {
+        INSIDE_ACTIVE.store(want, Ordering::Relaxed);
+        crate::log(if want { "visfix: near_box on" } else { "visfix: near_box off" });
+    }
+    want == done
+}
+
+/// Runs `fetch` with "seen lately" meaning "ever seen". Stock hides an object with no answer yet if it
+/// was last seen over 8 seconds ago, so it can be missing for a frame when the player turns to it;
+/// now that more objects are tested, one without an answer is drawn.
+unsafe fn drawing_the_unanswered(fetch: impl FnOnce()) {
+    let engine = GamePtr::<()>::new(G_ENGINE.load(Ordering::Relaxed)).and_then(|g| GamePtr::<()>::new(g.read_at::<usize>(0)?));
+    let Some((engine, stock)) = engine.and_then(|e| Some((e, e.read_at::<f32>(ENGINE_PROBABLY_VISIBLE_OFF)?))) else {
+        return fetch();
+    };
+    engine.write_at(ENGINE_PROBABLY_VISIBLE_OFF, f32::MAX);
+    fetch();
+    engine.write_at(ENGINE_PROBABLY_VISIBLE_OFF, stock);
+}
+
 pub(super) unsafe extern "C" fn hook_fetch_vis_serial(params: *mut u8) {
+    let view = GamePtr::<()>::new(params.addr()).and_then(|p| GamePtr::<()>::new(p.read_at::<usize>(FETCH_PARAMS_VIEW_OFF)?));
+    // An orthographic view has no single eye to be inside a box: it keeps the stock rule.
+    let want = crate::opt_registry::is_enabled(crate::opt_registry::ids::VISFIX_NEAR_BOX)
+        && view.and_then(|v| v.read_at::<f32>(VIEW_PROJ_33_OFF)).is_some_and(|w| w < 1.0);
+    if unsafe { use_inside_test(want) } {
+        unsafe { drawing_the_unanswered(|| fetch_active_runs(params)) };
+    } else {
+        unsafe { fetch_active_runs(params) };
+    }
+}
+
+unsafe fn fetch_active_runs(params: *mut u8) {
     let orig: FetchVisSerialFn =
         unsafe { std::mem::transmute(ORIG_FETCH_VIS_SERIAL.load(Ordering::Relaxed)) };
     if params.is_null() {

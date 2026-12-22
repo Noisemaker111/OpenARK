@@ -3,6 +3,7 @@ mod engrams;
 mod fname;
 mod fog;
 mod gc;
+mod gc_walk;
 mod slate_patches;
 mod stream;
 mod weakptr;
@@ -309,6 +310,7 @@ pub fn install() {
 
     engrams::install(&at);
     stream::install(&at);
+    gc_walk::install(&at);
 
     if is_gc_incremental_purge_enabled() {
         gc::install(&at);
