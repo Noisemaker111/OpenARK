@@ -36,16 +36,16 @@ pub struct Counts {
 }
 
 impl Counts {
-    /// What was added between `earlier` and `self`.
+    /// What was added between `earlier` and `self` (nothing, when `earlier` came from a sampler since replaced).
     pub fn since(&self, earlier: &Counts) -> Counts {
         fn diff<K: Copy + Eq + std::hash::Hash>(now: &HashMap<K, u64>, then: &HashMap<K, u64>) -> HashMap<K, u64> {
             now.iter()
-                .map(|(k, v)| (*k, v - then.get(k).copied().unwrap_or(0)))
+                .map(|(k, v)| (*k, v.saturating_sub(then.get(k).copied().unwrap_or(0))))
                 .filter(|(_, v)| *v > 0)
                 .collect()
         }
         Counts {
-            samples: self.samples - earlier.samples,
+            samples: self.samples.saturating_sub(earlier.samples),
             inclusive: diff(&self.inclusive, &earlier.inclusive),
             exclusive: diff(&self.exclusive, &earlier.exclusive),
             calls: diff(&self.calls, &earlier.calls),

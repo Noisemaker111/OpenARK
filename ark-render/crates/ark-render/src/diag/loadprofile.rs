@@ -17,15 +17,16 @@
 //!
 //! Opt out with `-arknoloadprofile` / `-arknosample`; bench mode keeps its own sampler.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::sampler::{Counts, SampleGate, Sampler};
 
-/// Any game-thread hitch at or over this duration opens the sampler gate automatically.
-pub const HITCH_GATE_MS: u64 = 1_000;
-const HITCH_WATCH_POLL_MS: u64 = 100;
+/// Any game-thread hitch at or over this duration opens the sampler gate automatically, so every freeze a
+/// player feels (100 ms and up) says what it was doing. A smooth frame never reaches it and costs nothing.
+pub const HITCH_GATE_MS: u64 = 70;
+const HITCH_WATCH_POLL_MS: u64 = 15;
 const HITCH_REPORT_FIRST_MS: u64 = 5_000;
 const HITCH_REPORT_EVERY_MS: u64 = 15_000;
 
@@ -46,7 +47,7 @@ struct HitchWatch {
 static HITCH_WATCH: Mutex<Option<HitchWatch>> = Mutex::new(None);
 
 /// Pure gate decision for the live sampler: open while inside a `LoadProfileScope`,
-/// or whenever the game thread has not ticked for at least [`HITCH_GATE_MS`] (1 s).
+/// or whenever the game thread has not ticked for at least [`HITCH_GATE_MS`].
 pub fn should_sample(in_load_scope: bool, last_tick_ms: u64, now_ms: u64) -> bool {
     in_load_scope || (last_tick_ms > 0 && now_ms.saturating_sub(last_tick_ms) >= HITCH_GATE_MS)
 }
@@ -158,24 +159,31 @@ fn profile_period_ms() -> Option<u32> {
     *P.get_or_init(|| crate::has_switch("-arkprofile").then_some(20))
 }
 
-/// Starts the live sampler once, from the game thread (`gt` = its thread id, counts[0]).
-/// `-arkprofile`: game + render threads, ungated. Otherwise: game thread only, gated on
-/// `load_gate()` at 2 ms (500 Hz during a load, parked while idle).
+/// The render thread the running sampler watches; ARK makes a new one with every map load.
+static SAMPLED_RT: AtomicU32 = AtomicU32::new(0);
+
+fn render_thread_id() -> u32 {
+    static AT: OnceLock<usize> = OnceLock::new();
+    let at = *AT.get_or_init(|| crate::ue::sym("?GRenderThreadId@@3IA").unwrap_or(0));
+    game_toolkit::ptr::GamePtr::<u32>::new(at).and_then(|p| p.read_at(0)).unwrap_or(0)
+}
+
+/// Starts the live sampler, from the game thread (`gt` = its thread id, counts[0]; the render
+/// thread is counts[1]). `-arkprofile`: ungated. Otherwise gated on `load_gate()` at 2 ms
+/// (500 Hz during a load or a freeze, parked while idle).
 pub fn start_live_sampler(gt: u32) {
-    let Some(s) = crate::symbols() else { return };
+    if crate::symbols().is_none() {
+        return;
+    }
     let base = crate::exe_base();
     let size = unsafe { crate::ue::pe_image_size(base) } as u64;
     let mut ids = vec![gt];
     let ungated = profile_period_ms();
-    if ungated.is_some() {
-        if let Some(r) = s.rva("?GRenderThreadId@@3IA") {
-            // Plain u32 global read through the toolkit (new files carry no ptr casts).
-            let rt = game_toolkit::ptr::GamePtr::<u32>::new(base + r as usize).and_then(|p| p.read_at(0)).unwrap_or(0);
-            if rt != 0 && rt != gt {
-                ids.push(rt);
-            }
-        }
+    let rt = render_thread_id();
+    if rt != 0 && rt != gt {
+        ids.push(rt);
     }
+    SAMPLED_RT.store(rt, Relaxed);
     let (period, gate) = match ungated {
         Some(p) => (p, None),
         None => (2, Some(load_gate().clone())),
@@ -192,14 +200,14 @@ pub fn start_live_sampler(gt: u32) {
             "diag: live {}Hz PDB profiler active ({} thread(s), {})",
             1000 / period,
             ids.len(),
-            if ungated.is_some() { "ungated -arkprofile" } else { "gated to map loads + >1s hitches" }
+            if ungated.is_some() { "ungated -arkprofile" } else { "gated to map loads and freezes" }
         ));
     }
 }
 
-/// Tick entry: records the game-thread heartbeat for the >1 s hitch gate and starts
-/// the sampler once when profiling is wanted. Bench mode keeps its own sampler unless
-/// `-arktimeline` asks for this one too.
+/// Tick entry: records the game-thread heartbeat for the freeze gate and starts the
+/// sampler when profiling is wanted, again whenever ARK has a new render thread. Bench mode
+/// keeps its own sampler unless `-arktimeline` asks for this one too.
 pub fn maybe_start_from_tick() {
     LAST_GT_TICK_MS.store(super::elapsed_ms().max(1), Relaxed);
     if HITCH_GATE_OPEN.swap(false, Relaxed) {
@@ -212,7 +220,11 @@ pub fn maybe_start_from_tick() {
         return;
     }
     if LIVE_SAMPLER_INIT.swap(true, Relaxed) {
-        return;
+        let rt = render_thread_id();
+        // Not inside a load or a recording: their baselines belong to the sampler that is running.
+        if rt == 0 || rt == SAMPLED_RT.load(Relaxed) || IN_LOAD_SCOPE.load(Relaxed) {
+            return;
+        }
     }
     let gt = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
     start_live_sampler(gt);
@@ -432,10 +444,10 @@ mod tests {
     }
 
     #[test]
-    fn hitch_gate_opens_on_load_or_one_second_stall() {
+    fn hitch_gate_opens_on_load_or_freeze() {
         assert!(!super::should_sample(false, 0, 5_000), "no tick recorded yet");
-        assert!(!super::should_sample(false, 5_000, 5_999), "under 1 s stays gated off");
-        assert!(super::should_sample(false, 5_000, 6_000), "1 s stall opens the gate");
+        assert!(!super::should_sample(false, 5_000, 5_050), "a slow frame (20 fps) stays gated off");
+        assert!(super::should_sample(false, 5_000, 5_080), "a freeze opens the gate");
         assert!(super::should_sample(true, 5_000, 5_010), "load scope always opens");
     }
 }
