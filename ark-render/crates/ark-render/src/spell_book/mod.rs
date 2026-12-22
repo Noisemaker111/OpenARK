@@ -9,10 +9,9 @@ pub mod preview_3d;
 pub mod world_fx;
 
 use self::world_fx::{ActiveCastFx, MAX_ACTIVE_CASTS, draw_active_casts, play_spatial_sound};
-use ::ark_ui::color::Color;
 use ::ark_ui::draw_cmd::DrawList;
-use ::ark_ui::spell_book::book_draw::{BookRect, draw_book};
-use ::ark_ui::spell_book::{BookModel, BookTab, GlyphDirection, SpellEntry};
+use ::ark_ui::spell_book::pages::draw_book;
+use ::ark_ui::spell_book::{BookModel, BookTab, DinoStats, GlyphDirection, PageLayout, SpellEntry, Swatch};
 use ark_contracts::spell_book::{
     SETTINGS_FILE, SpellBookMsg, SpellBookSettings, VisualDirection, WireSpellSummary, decode_server_msg,
     encode_client_cast,
@@ -53,18 +52,6 @@ fn to_ui_dir(d: VisualDirection) -> GlyphDirection {
     }
 }
 
-/// Converts an ARK dye/region color ID (1..=100) into an sRGB preview swatch.
-fn ark_color_swatch(id: u8) -> Option<Color> {
-    if id == 0 {
-        return None;
-    }
-    const PALETTE: [u32; 16] = [
-        0xC83228, 0x3A68D8, 0x3CC852, 0xE8D838, 0x38D8E0, 0xC842D8, 0xE88A30, 0xF0ECE4,
-        0x26282E, 0x7A4B2A, 0x8EA0B8, 0x62B878, 0xD87298, 0x7E48D8, 0xD8B468, 0x1A4C5E,
-    ];
-    Some(Color::hex(PALETTE[(id as usize - 1) % PALETTE.len()], 1.0))
-}
-
 fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
     SpellEntry {
         spell_id: w.spell_id,
@@ -81,16 +68,17 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
         mating_ready_secs: w.mating_ready_secs,
         health_cur: w.hp_max as f32,
         health_max: w.hp_max as f32,
-        stamina_max: 1_000.0,
-        weight_max: 800.0,
+        // Not on the wire yet: the page shows `?` for zero.
+        stamina_max: 0.0,
+        weight_max: 0.0,
         melee_pct: w.melee_pct as f32,
         stat_points: [(0, 0); 6],
-        color_regions: w.color_ids.map(ark_color_swatch),
+        color_regions: w.color_ids.map(|id| (id != 0).then_some(Swatch { id, color: None })),
         saddle_label: None,
         inventory_count: w.items_count,
         buffs_count: 0,
         hotbar_slot: None,
-        page: Default::default(),
+        stats: DinoStats::default(),
     }
 }
 
@@ -132,6 +120,8 @@ impl Default for State {
                 status_hint: String::new(),
                 anim_time_s: 0.0,
                 page_turn_t: 0.0,
+                layout: PageLayout::Spread,
+                portrait: None,
             },
             active_casts: Vec::new(),
             pending_sounds: Vec::new(),
@@ -401,7 +391,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
                 let time_s = now as f32 * 0.001;
                 advance_page_turn(&mut st.model, time_s - st.model.anim_time_s);
                 st.model.anim_time_s = time_s;
-                draw_book(&mut list, &st.model, BookRect::centered(ctx.clip_x, ctx.clip_y));
+                draw_book(&mut list, &st.model);
             }
         }
         if !list.cmds.is_empty() {

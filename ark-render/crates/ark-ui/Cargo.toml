@@ -13,9 +13,11 @@ edition = "2024"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ui-raster = { path = "../ui-raster", optional = true }
+# Previews only: ARK's cooked fonts and real dino portraits from the local install.
+ark-mesh-preview = { path = "../ark-mesh-preview", optional = true }
 
 [features]
-preview = ["dep:ui-raster"]
+preview = ["dep:ui-raster", "dep:ark-mesh-preview"]
 
 [[bin]]
 name = "ui-preview"

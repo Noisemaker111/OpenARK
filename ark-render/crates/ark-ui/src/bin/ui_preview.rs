@@ -22,7 +22,7 @@ fn main() {
             std::process::exit(1);
         })
     });
-    let text_kind = if fonts.available() { "system-ttf" } else { "none" };
+    let text_kind = fonts.kind();
 
     if let (Some(json), Some(png)) = (env_path("OPENARK_PREVIEW_DUMP"), env_path("OPENARK_PREVIEW_DUMP_PNG")) {
         let t0 = Instant::now();

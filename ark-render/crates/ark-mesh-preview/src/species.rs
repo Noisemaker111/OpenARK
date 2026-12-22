@@ -222,7 +222,9 @@ impl Dino {
             for section in &mesh.sections {
                 let Some(material) = p.materials.get(section.material) else { continue };
                 let surface = geo.surfaces.len();
-                let colors = std::array::from_fn(|i| match self.colors[i] {
+                // The game paints the creature's own mesh; a worn saddle keeps its material's colours.
+                let worn = index > 0;
+                let colors = std::array::from_fn(|i| match if worn { 0 } else { self.colors[i] } {
                     0 => material.colors[i].unwrap_or([1.0; 3]),
                     id => COLORS.get(usize::from(id)).copied().unwrap_or([1.0; 3]),
                 });

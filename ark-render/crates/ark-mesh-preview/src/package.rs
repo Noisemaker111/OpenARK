@@ -306,6 +306,8 @@ impl Package {
                         }
                     }
                     "ByteProperty" => items.extend(r.bytes(n)?.iter().map(|&b| Value::Int(i64::from(b)))),
+                    // Structs with a native layout stay bytes for their owner to read.
+                    "StructProperty" => return Ok(Value::Raw(n, buf[r.pos..].to_vec())),
                     _ => {}
                 }
                 Value::Array(items)
@@ -333,6 +335,8 @@ pub enum Value {
     Color([f32; 4]),
     Array(Vec<Value>),
     Struct(Props),
+    /// An array of natively serialized structs: how many, and their bytes.
+    Raw(usize, Vec<u8>),
     Other,
 }
 

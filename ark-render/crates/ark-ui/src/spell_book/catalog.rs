@@ -320,6 +320,9 @@ pub fn rasterize_monochrome_silhouette(spec: &DinoGlyphSpec, size: usize) -> Vec
                 continue; // Compare structural solid strokes/emblems, not soft glow wash!
             }
             for t in tris {
+                if t.iter().all(|v| v.color.a <= 0.05 || v.color.r.max(v.color.g).max(v.color.b) <= 0.05) {
+                    continue; // The scorched disc under every glyph (black here) is not its shape.
+                }
                 let a = [t[0].x, t[0].y];
                 let b = [t[1].x, t[1].y];
                 let c = [t[2].x, t[2].y];

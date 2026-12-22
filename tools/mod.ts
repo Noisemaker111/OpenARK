@@ -1093,6 +1093,7 @@ async function buildPreviewBin(): Promise<{ exe: string | null; ms: number; ok: 
     path.join(ARK_RENDER, "Cargo.lock"),
     path.join(ARK_RENDER, "crates", "ark-ui"),
     path.join(ARK_RENDER, "crates", "ui-raster"),
+    path.join(ARK_RENDER, "crates", "ark-mesh-preview"),
   ];
   if (existsSync(binPath)) {
     try {

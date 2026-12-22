@@ -32,14 +32,10 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "day-badge", about: "Day Badge preview", w: 1280.0, h: 720.0, build: day_badge },
     Scene { name: "settings-fall-hud", about: "In-world cliff ledge fall-damage HUD + MaxFallSpeedMultiplier preview panel (1.4x vs 0.5x)", w: 1920.0, h: 1080.0, build: settings_fall_hud },
     Scene { name: "settings-regrow-world", about: "In-world base no-regrow ground boundary (50 m -> 12.5 m) + resource regrowth proposal panel", w: 1920.0, h: 1080.0, build: settings_regrow_world },
-    Scene { name: "spellbook-dir-a", about: "Spell Book Direction A (Runic Grimoire — our pick): 5 dinos + open grimoire", w: 1600.0, h: 1120.0, build: spellbook_dir_a },
-    Scene { name: "spellbook-dir-b", about: "Spell Book Direction B (Astral Star-Map): 5 dinos + celestial codex", w: 1600.0, h: 1120.0, build: spellbook_dir_b },
-    Scene { name: "spellbook-dir-c", about: "Spell Book Direction C (Primal Tek-Relic): 5 dinos + ARK glass command slate", w: 1600.0, h: 1120.0, build: spellbook_dir_c },
+    Scene { name: "spellbook-spread", about: "Spell Book, spread: the dino on the left page, its ARK card on the right", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Spread) },
+    Scene { name: "spellbook-index", about: "Spell Book, index: a searchable list and the chosen dino", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Index) },
+    Scene { name: "spellbook-big", about: "Spell Book, big page: one dino across both pages", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Big) },
     Scene { name: "spellbook-all-dinos", about: "All 160+ ARK dinos & variants with their Spell Book glyphs on one contact sheet", w: 1960.0, h: 1760.0, build: spellbook_all_dinos },
-    Scene { name: "spellbook-ui-1", about: "Spell Book page design 1: the living creature on its glyph", w: 1600.0, h: 1000.0, build: |l| crate::spell_book::page_designs::draw_design(l, 1) },
-    Scene { name: "spellbook-ui-2", about: "Spell Book page design 2: naturalist's ink and watercolour plate", w: 1600.0, h: 1000.0, build: |l| crate::spell_book::page_designs::draw_design(l, 2) },
-    Scene { name: "spellbook-ui-3", about: "Spell Book page design 3: the carved glyph that wakes on touch", w: 1600.0, h: 1000.0, build: |l| crate::spell_book::page_designs::draw_design(l, 3) },
-    Scene { name: "spellbook-ui-4", about: "Spell Book page design 4: pop-up folio, two dinos side by side", w: 1600.0, h: 1000.0, build: |l| crate::spell_book::page_designs::draw_design(l, 4) },
 ];
 
 /// Dec 21's reload as `tools/reload.ts` picks it (`reload --plan --since ddde4138`), read into the card the way
@@ -245,18 +241,6 @@ fn settings_regrow_world(list: &mut DrawList) {
     draw_day_dial_card(list, 36.0, 36.0, 0.7, 2.0, 0.5, 3.0);
 }
 
-fn spellbook_dir_a(list: &mut DrawList) {
-    crate::spell_book::book_draw::draw_direction_showcase(list, crate::spell_book::GlyphDirection::RunicGrimoire, 0.58, 1.4);
-}
-
-fn spellbook_dir_b(list: &mut DrawList) {
-    crate::spell_book::book_draw::draw_direction_showcase(list, crate::spell_book::GlyphDirection::AstralStarMap, 0.58, 1.4);
-}
-
-fn spellbook_dir_c(list: &mut DrawList) {
-    crate::spell_book::book_draw::draw_direction_showcase(list, crate::spell_book::GlyphDirection::PrimalTekRelic, 0.58, 1.4);
-}
-
 fn spellbook_all_dinos(list: &mut DrawList) {
     crate::spell_book::catalog::draw_all_dinos_sheet(list, crate::spell_book::GlyphDirection::RunicGrimoire);
 }
@@ -302,7 +286,7 @@ mod tests {
                     t0.elapsed().as_millis(),
                     textures.count(),
                     ArkUiTex::ALL.len(),
-                    if fonts.available() { "system-ttf" } else { "none" },
+                    fonts.kind(),
                 );
             }
             rendered += 1;
@@ -316,18 +300,6 @@ mod tests {
         for s in SCENES {
             assert!(seen.insert(s.name), "duplicate scene {}", s.name);
             assert!(s.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "{}", s.name);
-        }
-    }
-
-    /// Enforces Jon's rule (Dec 21): each Spell Book visual direction must have its own separate
-    /// full-size scene (same dimensions, same dinos, same angle), never a stacked combined sheet.
-    #[test]
-    fn spellbook_directions_are_separate_full_size_scenes_never_combined() {
-        assert!(!SCENES.iter().any(|s| s.name.contains("compare") || s.name.contains("combined")), "never stack multiple directions onto one combined sheet");
-        let dirs: Vec<&Scene> = SCENES.iter().filter(|s| s.name.starts_with("spellbook-dir-")).collect();
-        assert_eq!(dirs.len(), 3, "must have 3 separate full-size direction scenes");
-        for d in &dirs {
-            assert_eq!((d.w, d.h), (dirs[0].w, dirs[0].h), "all 3 directions must match canvas size");
         }
     }
 
@@ -375,48 +347,5 @@ mod tests {
         let fonts = Fonts::system();
         let img = render(&list, &textures, &fonts, None);
         img.write_png(&out_path).expect("write single dino preview png");
-    }
-
-    /// When `OPENARK_SPELLBOOK_FLOW_DIR` is set, writes the frames of the best page design's flow
-    /// (open, turn, quick cast) at 24 per second, for `ffmpeg`.
-    #[test]
-    fn page_designs_export_flow_frames() {
-        use crate::spell_book::page_designs::{FLOW_SECS, PAGE_H, PAGE_W, draw_flow_frame};
-        let Some(dir) = env_path("OPENARK_SPELLBOOK_FLOW_DIR") else { return };
-        std::fs::create_dir_all(&dir).expect("create flow frame dir");
-        let textures = Textures::load(env_path("OPENARK_UI_TEXTURES").as_deref());
-        let fonts = Fonts::system();
-        for f in 0..(FLOW_SECS * 24.0) as usize {
-            let mut list = DrawList::new(PAGE_W, PAGE_H);
-            draw_flow_frame(&mut list, f as f32 / 24.0);
-            render(&list, &textures, &fonts, None).write_png(&dir.join(format!("frame_{f:04}.png"))).expect("write flow frame");
-        }
-    }
-
-    /// When `OPENARK_SPELLBOOK_CLIP_DIR` is set, exports 3 SEPARATE animated 40-frame sequences
-    /// (`dir-a/`, `dir-b/`, `dir-c/`), one per direction, so each direction gets its own MP4 clip.
-    #[test]
-    fn export_spellbook_clip_frames() {
-        let Some(root) = env_path("OPENARK_SPELLBOOK_CLIP_DIR") else { return };
-        let textures = Textures::load(env_path("OPENARK_UI_TEXTURES").as_deref());
-        let fonts = Fonts::system();
-        let total = 40usize;
-        let dirs = [
-            ("dir-a", crate::spell_book::GlyphDirection::RunicGrimoire),
-            ("dir-b", crate::spell_book::GlyphDirection::AstralStarMap),
-            ("dir-c", crate::spell_book::GlyphDirection::PrimalTekRelic),
-        ];
-        for (tag, dir) in dirs {
-            let sub = root.join(tag);
-            std::fs::create_dir_all(&sub).expect("create clip frame dir");
-            for f in 0..total {
-                let p = f as f32 / (total - 1) as f32;
-                let time_s = f as f32 / 16.0;
-                let mut list = DrawList::new(1280.0, 440.0);
-                crate::spell_book::book_draw::draw_direction_clip_frame(&mut list, dir, p, time_s);
-                let img = render(&list, &textures, &fonts, None);
-                img.write_png(&sub.join(format!("frame_{f:03}.png"))).expect("write clip frame");
-            }
-        }
     }
 }

@@ -11,6 +11,7 @@ pub mod package;
 pub mod render;
 pub mod species;
 pub mod texture;
+pub mod ui;
 
 pub use content::Content;
 pub use render::View;

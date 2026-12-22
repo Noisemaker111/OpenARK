@@ -99,11 +99,13 @@ pub enum ArkUiTex {
     ItemNet,
     ItemBearTrap,
     ItemLargeBearTrap,
+    // Leather and paper of the explorer notes (the Spell Book's covers and pages)
+    ExplorerNote,
 }
 
 impl ArkUiTex {
     /// Every catalog texture, in declaration order (the preview loads them all).
-    pub const ALL: [ArkUiTex; 67] = [
+    pub const ALL: [ArkUiTex; 68] = [
         Self::BigBackground,
         Self::BorderBg,
         Self::PanelBorderHighlight,
@@ -171,6 +173,7 @@ impl ArkUiTex {
         Self::ItemNet,
         Self::ItemBearTrap,
         Self::ItemLargeBearTrap,
+        Self::ExplorerNote,
     ];
 
     /// Exact UE4 cooked asset object path for `StaticFindObject` / `StaticLoadObject`.
@@ -243,6 +246,7 @@ impl ArkUiTex {
             Self::ItemNet => "/Game/Genesis2/Icons/Items/HUD_Gen2_NetAmmo_Icon.HUD_Gen2_NetAmmo_Icon",
             Self::ItemBearTrap => "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/SmallBearTrap_Icon.SmallBearTrap_Icon",
             Self::ItemLargeBearTrap => "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/LargeBearTrap_Icon.LargeBearTrap_Icon",
+            Self::ExplorerNote => "/Game/PrimalEarth/ExplorerNotes/Elimisha/T_ElimishaNote_D.T_ElimishaNote_D",
         }
     }
 
