@@ -9,6 +9,7 @@ pub(crate) mod open_cost;
 pub mod keep_assets;
 pub mod keep_world;
 mod gobj_index;
+pub mod missing_movie;
 pub mod mem_file;
 pub mod mod_cache;
 pub mod stream_file;

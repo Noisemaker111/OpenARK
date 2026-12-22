@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkSize, formatPlay, freezeBeat, freezeCauses, missing, parseFrames, readPlayEvents, saved, SCENES, SWITCH_SCENES, SWITCHES } from "./perf-loop.ts";
+import { checkSize, formatPlay, freezeBeat, freezeCauses, missing, parseFrames, readPlayEvents, saved, SCENES, SWITCH_SCENES, SWITCHES, countStarts } from "./perf-loop.ts";
 
 const at = (fps: number, gpu: number) => ({ fps, gpu, gt: 5, rt: 5, p99: 0 });
 
@@ -86,4 +86,9 @@ test("play prints dashes instead of NaN for slots with fewer than two heartbeats
   ]);
   expect(sameTs.join("\n")).not.toMatch(/NaN|Infinity/);
   expect(sameTs[1]).toMatch(/^\d\d:\d\d\s+-\s+10\.0\s+8\.0\s+14\.0\s+0$/);
+});
+
+test("start-up crashes are counted per kind", () => {
+  const at = "2026-12-22T00:00:00Z";
+  expect(countStarts([{ kind: "ours", at, secs: 7, crash: "a.dmp" }, { kind: "ours", at, secs: 25 }, { kind: "off", at, secs: 25 }])).toEqual({ ours: { starts: 2, crashes: 1 }, off: { starts: 1, crashes: 0 } });
 });

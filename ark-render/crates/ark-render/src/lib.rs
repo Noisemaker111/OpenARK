@@ -378,6 +378,9 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             log("payload: hot-swap skipped process-start-only renderer/allocator init (applies on next launch)");
         }
 
+        if in_shootergame() && !hotswap && opt_on(ids::LOADFIX_MISSING_MOVIE) {
+            loadfix::missing_movie::install();
+        }
         if plan.install_diag {
             diag::install();
         }

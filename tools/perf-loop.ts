@@ -16,6 +16,11 @@
 //   bun tools/perf-loop.ts load [minutes]                                 while the player plays: FPS and the graphics card's
 //                                                                        real work per frame, beside what else the PC runs
 //   bun tools/perf-loop.ts switches <session>                             what each setting flipped during `record` saved
+//   bun tools/perf-loop.ts starts <n> [--secs 25] [--kinds off,moviefix] [--build] [--into <name>]
+//                                                                        starts the hidden game n times per kind and counts start-up
+//                                                                        crashes: our client on (ours), every switchable part off (off), the
+//                                                                        same from the main menu (menu) or with only the movie fix on
+//                                                                        (moviefix), or not loaded at all (bare)
 //   bun tools/perf-loop.ts scenes                                        the scenes, and which are set aside
 //
 // `record` is the only step that needs the real game, and only once per game build. It runs a copy of the cluster's
@@ -28,8 +33,10 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, read
 import { dlopen, ptr } from "bun:ffi";
 import { cpus, homedir } from "node:os";
 import { join } from "node:path";
-import { acquire, down, install, jonPids, jonTiny, openark, rigLog, root, say, setIni, sh, slotExe, up, type RigLease } from "./accept/rig.ts";
+import { acquire, down, install, jonPids, jonTiny, openark, rigLog, root, say, setIni, sh, slotCrashFiles, slotExe, up, type RigLease } from "./accept/rig.ts";
 import { updateReceiptFile } from "./accept/stage.ts";
+import type { HiddenProcess } from "./kit/hidden-launch-core.ts";
+import { spawnHidden } from "./kit/hidden-launch-win32.ts";
 import { parseSymLines } from "./load-profile.ts";
 
 export const HOME = join(homedir(), ".openark", "perf-loop");
@@ -542,6 +549,96 @@ async function record(argv: string[]): Promise<void> {
   say(`done: ${out}`);
 }
 
+const START_KINDS: Record<string, Record<string, string>> = { ours: {}, off: { ARK_ALL_OPTS: "0" }, menu: { ARK_ALL_OPTS: "0" }, moviefix: { ARK_ALL_OPTS: "0", ARK_OPT_ENABLE: "loadfix.missing_movie" }, bare: {} };
+
+/** ARK as it ships, without our loader or launcher (which refuses to start it that way), on the rig's hidden desktop. */
+function startBare(lease: RigLease): HiddenProcess {
+  const p = spawnHidden([join(lease.paths.win64, "ShooterGame.exe"), "TheIsland?listen", "-unattended", "-NoBattlEye", "-nosplash"], { cwd: lease.paths.win64, desktopName: lease.paths.desktop });
+  if (p.mode === "hidden-desktop") return p;
+  process.kill(p.pid);
+  throw new Error("no hidden desktop: not running where the player could see it");
+}
+
+export interface Start {
+  kind: string;
+  at: string;
+  secs: number;
+  /** The dump, or how it ended, when it did not live through its time. */
+  crash?: string;
+}
+
+/** Starts and crashes per kind. */
+export function countStarts(rows: Start[]): Record<string, { starts: number; crashes: number }> {
+  const by: Record<string, { starts: number; crashes: number }> = {};
+  for (const r of rows) {
+    const k = (by[r.kind] ??= { starts: 0, crashes: 0 });
+    k.starts++;
+    if (r.crash) k.crashes++;
+  }
+  return by;
+}
+
+/** The kinds take turns, so whatever else the PC does falls on all of them. Stands down for the player like `record`. */
+async function starts(argv: string[]): Promise<void> {
+  const opt = (f: string) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
+  const each = Number(argv[0]), secs = Number(opt("--secs") ?? 25), kinds = (opt("--kinds") ?? "off,moviefix").split(",");
+  if (!(each > 0) || !(secs > 0) || kinds.some((k) => !START_KINDS[k])) throw new Error(`starts <n> [--secs N] [--kinds ${Object.keys(START_KINDS).join(",")}]`);
+  const out = join(HOME, "sessions", opt("--into") ?? `starts-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}`);
+  mkdirSync(out, { recursive: true });
+  const file = join(out, "starts.jsonl");
+  const rows = () => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Start) : []);
+  const left = () => kinds.map((k) => ({ k, n: rows().filter((r) => r.kind === k).length })).filter((x) => x.n < each).sort((a, b) => a.n - b.n)[0]?.k;
+  let build = argv.includes("--build"), broken = 0;
+  while (left()) {
+    await Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Wait-Process -Name ShooterGame -ErrorAction SilentlyContinue"], { windowsHide: true, stdout: "ignore", stderr: "ignore" }).exited;
+    const lease = acquire("perf-loop", 7200, { slot: "rig-1", only: true });
+    let restore = () => {};
+    try {
+      machineIsFree();
+      down(lease);
+      if (build) install(lease);
+      build = false;
+      restore = stage(lease, true);
+      const left0 = join(lease.paths.win64, "d3d11.dll.aside"); // a run that died in a bare start
+      if (existsSync(left0)) renameSync(left0, join(lease.paths.win64, "d3d11.dll"));
+      for (let kind = left(); kind && lease.remainingS() > 300; kind = left()) {
+        // The last crash's dump can be finished as this start begins.
+        const t = Date.now(), old = new Set(slotCrashFiles(lease.slot, 0));
+        const [loader, aside] = [join(lease.paths.win64, "d3d11.dll"), join(lease.paths.win64, "d3d11.dll.aside")];
+        if (kind === "bare") renameSync(loader, aside);
+        const bare = kind === "bare" ? startBare(lease) : null;
+        const pid = bare?.pid ?? up(lease, 60, kind === "menu" ? [] : ["--map", "TheIsland"], lease.paths.desktop, false, { env: { ARK_1080P_SCREEN: "1", ...START_KINDS[kind] } });
+        lease.bindPid(pid);
+        const guard = Bun.spawn([join(BIN, "stand-down.exe"), String(pid)], { stdout: "pipe", stderr: "pipe", windowsHide: true });
+        const dumps = () => slotCrashFiles(lease.slot, t).filter((f) => !old.has(f) && f.endsWith(".dmp") && statSync(f).size > 0);
+        while (Date.now() - t < secs * 1000 && guard.exitCode === null && !dumps().length) await wait(0.25);
+        const lived = (Date.now() - t) / 1000;
+        const crash = dumps()[0] ?? (guard.exitCode === 0 ? "ended by itself" : undefined);
+        if (guard.exitCode !== null && !crash) throw new StoodDown((await new Response(guard.stdout).text()).trim() || "the watchdog stopped");
+        if (crash) await wait(2);
+        // Nothing to save, and a polite close takes half a minute.
+        else process.kill(pid);
+        down(lease);
+        bare?.dispose();
+        if (existsSync(aside)) renameSync(aside, loader);
+        const row: Start = { kind, at: new Date(t).toISOString(), secs: Number(lived.toFixed(1)), ...(crash ? { crash } : {}) };
+        appendFileSync(file, `${JSON.stringify(row)}\n`);
+        say(`starts ${JSON.stringify(countStarts(rows()))}${crash ? ` CRASH ${kind} at ${row.secs} s: ${crash}` : ""}`);
+      }
+    } catch (e) {
+      if (!(e instanceof StoodDown) && ++broken > 3) throw e;
+      say(`starts: ${(e as Error).message.split("\n")[0]}; carrying on when the machine is free`);
+      await wait(60);
+    } finally {
+      down(lease);
+      if (existsSync(join(lease.paths.win64, "d3d11.dll.aside"))) renameSync(join(lease.paths.win64, "d3d11.dll.aside"), join(lease.paths.win64, "d3d11.dll"));
+      restore();
+      lease.release();
+    }
+  }
+  say(`done: ${out}`);
+}
+
 export interface PlayEvent {
   kind: string;
   t_ms: number;
@@ -801,6 +898,7 @@ function cpu(argv: string[]): void {
 if (import.meta.main) {
   const [verb, ...rest] = process.argv.slice(2);
   if (verb === "record") await record(rest);
+  else if (verb === "starts" && rest[0]) await starts(rest);
   else if (verb === "shader-names") shaderNames();
   else if (verb === "gpu" && rest[0]) gpu(rest);
   else if (verb === "cpu" && rest[0]) cpu(rest);
@@ -810,7 +908,7 @@ if (import.meta.main) {
   else if (verb === "switches" && rest[0]) switches(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id> [--build | --own-client]] [--scenes a,b] [--crowd <busy programs>] [--into <name>] [--env NAME=value,...] [--console '<command>;<command>'] [--launch '<game switches>'] | gpu <session> [--scenes a,b] [--try <changes>]... [--swap <shader hash>=<rewrite.hlsl>]... [--waste] [--drop] [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id> [--build | --own-client]] [--scenes a,b] [--crowd <busy programs>] [--into <name>] [--env NAME=value,...] [--console '<command>;<command>'] [--launch '<game switches>'] | starts <n> [--secs N] [--kinds off,moviefix] [--build] | gpu <session> [--scenes a,b] [--try <changes>]... [--swap <shader hash>=<rewrite.hlsl>]... [--waste] [--drop] [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
     process.exit(2);
   }
 }

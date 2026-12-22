@@ -143,12 +143,13 @@ pub mod ids {
     pub const CPUFIX_HUD_VIEW: &str = "cpufix.hud_view";
     pub const CULLFIX_HIDDEN_DRAWS: &str = "cullfix.hidden_draws";
     pub const VISFIX_NEAR_BOX: &str = "visfix.near_box";
+    pub const LOADFIX_MISSING_MOVIE: &str = "loadfix.missing_movie";
     pub const SHADERFIX_TERRAIN_SHADOW: &str = "shaderfix.terrain_shadow";
 }
 
 /// Process-wide hierarchical registry of every ASE client optimization. Index order is the
 /// `ARK_OPT_BISECT_MASK` bit order, so append new entries at the end (max 64).
-pub static OPT_REGISTRY: [OptDescriptor; 25] = [
+pub static OPT_REGISTRY: [OptDescriptor; 26] = [
     OptDescriptor::new(ids::HOOKS_ROOT, OptTier::Tier0, ReloadScope::HotToggle, &["hooks"], &[], true),
     OptDescriptor::new(ids::VISFIX, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::VIS_ORACLE, OptTier::Tier0, ReloadScope::HotToggle, &["visibility", "streaming"], &[ids::HOOKS_ROOT, ids::VISFIX], true),
@@ -183,6 +184,8 @@ pub static OPT_REGISTRY: [OptDescriptor; 25] = [
     OptDescriptor::new(ids::CPUFIX_HUD_VIEW, OptTier::Tier0, ReloadScope::HotToggle, &["computations", "ui"], &[ids::CPUFIX], true),
     // Off until its check has run in the real client (`ARK_CULL_CHECK=1`: no pixel of a dropped draw showed, and both times).
     OptDescriptor::new(ids::CULLFIX_HIDDEN_DRAWS, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::HOOKS_ROOT], false),
+    // A crash fix, not a speed-up: `starts --kinds off,moviefix` is its proof.
+    OptDescriptor::feature(ids::LOADFIX_MISSING_MOVIE, OptTier::Tier2OptIn, ReloadScope::BootOnly, &["load", "boot"], &[], true),
 ];
 
 /// Parsed override spec (`ARK_ALL_OPTS`, `ARK_OPT_DISABLE`, `ARK_OPT_ENABLE`, `ARK_OPT_BISECT_*`).

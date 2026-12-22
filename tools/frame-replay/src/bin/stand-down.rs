@@ -11,7 +11,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Performance::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-use windows::core::w;
+use windows::core::{PWSTR, w};
 
 /// Share of the graphics card's 3D engine another program must hold, for `HOLD` checks in a row.
 const GPU_PCT: f64 = 30.0;
@@ -83,6 +83,16 @@ fn cpu_seconds(pid: u32) -> Option<f64> {
     }
 }
 
+fn exe_path(pid: u32) -> Option<String> {
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let (mut buf, mut n) = ([0u16; 1024], 1024);
+        let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n).is_ok();
+        let _ = CloseHandle(p);
+        ok.then(|| String::from_utf16_lossy(&buf[..n as usize]).to_lowercase())
+    }
+}
+
 /// The program whose window the player is using.
 fn in_front() -> u32 {
     let mut pid = 0;
@@ -111,6 +121,9 @@ fn main() -> Result<(), Error> {
 /// Why the program must end, or none when it ended by itself.
 fn watch(mine: u32, target: &Target, for_ark: bool) -> Result<Option<String>, Error> {
     let gpu = Gpu::new()?;
+    // Windows copies a crashed program to look at it. The copy comes from our folder, or names none and never runs.
+    let own = exe_path(mine);
+    let players = |pid: u32| exe_path(pid).map_or_else(|| cpu_seconds(pid).is_some_and(|s| s > 0.5), |p| Some(p) != own);
     let (mut cpu, mut held) = (HashMap::<u32, f64>::new(), HashMap::<u32, u32>::new());
     // Windows' own work, much of it caused by the game being watched.
     let quiet = |name: &str| matches!(name.to_lowercase().as_str(), "" | "system" | "dwm.exe" | "[system process]" | "memory compression" | "msmpeng.exe");
@@ -119,7 +132,7 @@ fn watch(mine: u32, target: &Target, for_ark: bool) -> Result<Option<String>, Er
             return Ok(None);
         }
         let programs = programs()?;
-        if let Some((pid, _)) = programs.iter().find(|(pid, n)| for_ark && *pid != mine && n.eq_ignore_ascii_case("ShooterGame.exe")) {
+        if let Some((pid, _)) = programs.iter().find(|(pid, n)| for_ark && *pid != mine && n.eq_ignore_ascii_case("ShooterGame.exe") && players(*pid)) {
             return Ok(Some(format!("another ARK started (pid {pid})")));
         }
         if tick % 4 != 0 {
