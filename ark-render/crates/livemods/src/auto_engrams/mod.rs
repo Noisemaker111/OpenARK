@@ -24,6 +24,11 @@ pub use live::{force_resync, tick};
 /// Steam Workshop ID for `Auto Engrams!` by Chris (coexistence detection).
 pub const AUTO_ENGRAMS_WORKSHOP_MOD_ID: u64 = 1428596566;
 
+/// Returns enforced Workshop mods replaced by OpenARK that are still active ("always ours").
+pub fn always_ours_violations(active_mods: &[u64]) -> Vec<&'static ark_contracts::paths::ReplacedWorkshopMod> {
+    ark_contracts::paths::check_always_ours(active_mods)
+}
+
 /// Configured auto-engram mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {

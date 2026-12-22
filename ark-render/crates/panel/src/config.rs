@@ -128,6 +128,12 @@ pub struct Config {
     /// replaces and ASE's integrated S+ duplicates, so players only see the S+ mod's pieces.
     #[serde(default = "default_true")]
     pub hide_vanilla_splus_engrams: bool,
+    /// OpenARK runtime auto-engram mode (`off` | `level` | `all`), emitted to `live-settings.kv`.
+    #[serde(default)]
+    pub auto_engrams: Option<String>,
+    /// Whether `level` mode also unlocks Tek/boss engrams (`OpenARKAutoEngramsIncludeTek`).
+    #[serde(default)]
+    pub auto_engrams_include_tek: Option<bool>,
     /// Steam ids with in-game admin rights (AllowedCheaterSteamIDs.txt).
     #[serde(default)]
     pub admins: Vec<String>,
@@ -732,6 +738,18 @@ pub fn live_settings_kv(c: &Config, map: &str) -> String {
         }
     }
     out.push_str(&hidden_engrams_kv_line(c));
+    if let Some(mode) = c.auto_engrams.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        out.push_str(ark_contracts::paths::LIVE_AUTO_ENGRAMS_KEY);
+        out.push('=');
+        out.push_str(mode);
+        out.push('\n');
+    }
+    if let Some(include_tek) = c.auto_engrams_include_tek {
+        out.push_str(ark_contracts::paths::LIVE_AUTO_ENGRAMS_TEK_KEY);
+        out.push('=');
+        out.push_str(if include_tek { "true" } else { "false" });
+        out.push('\n');
+    }
     out
 }
 
@@ -939,6 +957,8 @@ pub mod tests {
             mods: vec![],
             hide_vanilla_reusable_engrams: true,
             hide_vanilla_splus_engrams: true,
+            auto_engrams: None,
+            auto_engrams_include_tek: None,
             admins: vec![],
             ark_whitelist_enabled: false,
             ark_whitelist: vec![],

@@ -75,33 +75,33 @@ fn read_kv_file(path: &Path) -> BTreeMap<String, String> {
     raw
 }
 
-fn player_pawn(ps: usize) -> Option<usize> {
+fn player_character(ps: usize) -> Option<usize> {
     let pc = reflect::get::<usize>(ps, "Owner")?;
     if !unsafe { is_valid_uobj(pc) } {
         return None;
     }
-    let pawn = reflect::get::<usize>(pc, "Pawn")
-        .filter(|&p| unsafe { is_valid_uobj(p) })
-        .or_else(|| reflect::get::<usize>(pc, "Character").filter(|&p| unsafe { is_valid_uobj(p) }))?;
-    Some(pawn)
+    // Always resolve the survivor AShooterCharacter (never a possessed mount/dino).
+    let (ch, _) = ark_server_abi::survivor::resolve_survivor(pc);
+    (ch != 0 && unsafe { is_valid_uobj(ch) }).then_some(ch)
 }
 
 fn player_level(ps: usize) -> Option<i32> {
-    let pawn = player_pawn(ps)?;
-    let sc = reflect::get::<usize>(pawn, "MyCharacterStatusComponent")?;
+    let ch = player_character(ps)?;
+    let sc = reflect::get::<usize>(ch, "MyCharacterStatusComponent")?;
     if !unsafe { is_valid_uobj(sc) } {
         return None;
     }
-    // Stock `UPrimalCharacterStatusComponent::GetCharacterLevel` = `ExtraCharacterLevel + 1`.
+    // Stock `UPrimalCharacterStatusComponent::GetCharacterLevel` = `BaseCharacterLevel + ExtraCharacterLevel`.
+    let base = reflect::get::<i32>(sc, "BaseCharacterLevel").unwrap_or(1);
     let extra = reflect::get::<u16>(sc, "ExtraCharacterLevel")
         .map(i32::from)
         .or_else(|| reflect::get::<i32>(sc, "ExtraCharacterLevel"))
         .unwrap_or(0);
-    Some(extra + 1)
+    Some(base + extra)
 }
 
 fn player_inv(ps: usize) -> usize {
-    player_pawn(ps)
+    player_character(ps)
         .and_then(|p| reflect::get::<usize>(p, "MyInventoryComponent"))
         .unwrap_or(0)
 }
@@ -161,6 +161,14 @@ pub fn tick(dir: &Path, gm: usize, now: Instant) {
                     new_cfg.from_legacy_setting,
                     new_cfg.workshop_mod_active,
                 );
+            }
+            if mods_changed {
+                for v in super::always_ours_violations(&mods) {
+                    eprintln!(
+                        "auto_engrams: ALWAYS_OURS VIOLATION: Workshop mod {} ({}) is active but replaced by {}",
+                        v.mod_id, v.workshop_name, v.openark_feature,
+                    );
+                }
             }
             st.cfg = new_cfg;
             st.cfg_logged = true;
@@ -291,8 +299,13 @@ pub fn tick(dir: &Path, gm: usize, now: Instant) {
                 .map(u64::to_string)
                 .collect::<Vec<_>>()
                 .join(",");
+            let violations_json = super::always_ours_violations(&st.last_mods)
+                .iter()
+                .map(|v| v.mod_id.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
             let receipt = format!(
-                "{{\"mode\":\"{}\",\"include_tek\":{},\"from_legacy\":{},\"workshop_mod_active\":{},\"exclude\":[{excl_json}],\"active_mods\":[{mods_json}],\"catalog_gen\":{},\"total_entries\":{},\"hidden\":{},\"remapped\":{},\"tek\":{},\"valid_groups_mask\":{},\"unlocked_last_pass\":{unlocked_last_pass},\"players\":[{}]}}\n",
+                "{{\"mode\":\"{}\",\"include_tek\":{},\"from_legacy\":{},\"workshop_mod_active\":{},\"always_ours_violations\":[{violations_json}],\"exclude\":[{excl_json}],\"active_mods\":[{mods_json}],\"catalog_gen\":{},\"total_entries\":{},\"hidden\":{},\"remapped\":{},\"tek\":{},\"valid_groups_mask\":{},\"unlocked_last_pass\":{unlocked_last_pass},\"players\":[{}]}}\n",
                 st.cfg.mode.as_str(),
                 st.cfg.mode.include_tek(),
                 st.cfg.from_legacy_setting,

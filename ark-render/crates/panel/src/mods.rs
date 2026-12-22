@@ -319,7 +319,21 @@ pub async fn status(c: &Config) -> Value {
             })
         })
         .collect();
-    json!({ "mods": mods, "maps": maps })
+    let always_ours_violations: Vec<Value> = match check_always_ours_ids(&c.mods) {
+        Ok(()) => Vec::new(),
+        Err(vs) => vs
+            .into_iter()
+            .map(|r| json!({ "mod_id": r.mod_id.to_string(), "workshop_name": r.workshop_name, "replaced_by": r.openark_feature }))
+            .collect(),
+    };
+    json!({ "mods": mods, "maps": maps, "always_ours_violations": always_ours_violations })
+}
+
+/// Checks `mods` against `REPLACED_WORKSHOP_MODS` ("always choose ours over theirs").
+pub fn check_always_ours_ids(mods: &[String]) -> Result<(), Vec<&'static ark_contracts::paths::ReplacedWorkshopMod>> {
+    let ids: Vec<u64> = mods.iter().filter_map(|s| s.parse::<u64>().ok()).collect();
+    let v = ark_contracts::paths::check_always_ours(&ids);
+    if v.is_empty() { Ok(()) } else { Err(v) }
 }
 
 #[cfg(test)]
@@ -408,5 +422,14 @@ mod tests {
         assert_eq!(plan.live_mod_maps, vec!["TheIsland", "Ragnarok"]);
         assert_eq!(plan.live_disable_maps, vec!["TheIsland", "Ragnarok"]);
         assert_eq!(plan.maps_needing_live_write(), vec!["TheIsland", "Ragnarok"]);
+    }
+
+    #[test]
+    fn always_ours_flags_replaced_workshop_mods() {
+        let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let err = super::check_always_ours_ids(&v(&["1404697612", "1428596566", "731604991"])).unwrap_err();
+        assert_eq!(err.len(), 1);
+        assert_eq!(err[0].mod_id, 1428596566);
+        assert!(super::check_always_ours_ids(&v(&["1404697612", "1967741708", "731604991", "3416351002"])).is_ok());
     }
 }

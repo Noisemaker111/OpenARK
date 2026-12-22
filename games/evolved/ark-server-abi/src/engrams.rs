@@ -533,7 +533,12 @@ mod runtime {
                 }
             }
             let force_tek = reflect::get_bool(cdo, "bForceIsTekEngram").unwrap_or(false);
+            let can_manual = reflect::get_bool(cdo, "bCanBeManuallyUnlocked").unwrap_or(true);
             let give_blueprint = reflect::get_bool(cdo, "bGiveBlueprintToPlayerInventory").unwrap_or(false);
+            // Boss/Tek engrams (including Aberration's TekSniper and TekRockDrakeSaddle, which
+            // omit RequiredCharacterLevel and EngramGroup=ARK_TEK) set bCanBeManuallyUnlocked=false
+            // and/or base RequiredCharacterLevel=0.
+            let is_tek = force_tek || group == super::runtime::ENGRAM_GROUP_TEK || !can_manual || base_lvl <= 0;
             let engram_class = reflect::class_name(cdo);
             let item_class = reflect::obj_name(item_class_ptr);
             out.push(EngramSnapshot {
@@ -545,7 +550,7 @@ mod runtime {
                 required_points,
                 hidden,
                 remapped_away: remapped.contains(&item_class_ptr),
-                is_tek: force_tek || group == super::runtime::ENGRAM_GROUP_TEK,
+                is_tek,
                 engram_group_flag: super::engram_group_bitflag(group, &add_groups),
                 give_blueprint,
             });

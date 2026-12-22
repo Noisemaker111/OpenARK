@@ -82,6 +82,8 @@ async fn main() {
                 mods: vec![],
                 hide_vanilla_reusable_engrams: true,
                 hide_vanilla_splus_engrams: true,
+                auto_engrams: None,
+                auto_engrams_include_tek: None,
                 admins: vec![],
                 ark_whitelist_enabled: false,
                 ark_whitelist: vec![],

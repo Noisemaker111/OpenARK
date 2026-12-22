@@ -52,6 +52,44 @@ pub const LIVE_AUTO_ENGRAMS_EXCLUDE_KEY: &str = "OpenARKAutoEngramsExclude";
 /// `live-settings.kv` key: `true` | `false` (include Tek/boss engrams in `level` mode).
 pub const LIVE_AUTO_ENGRAMS_TEK_KEY: &str = "OpenARKAutoEngramsIncludeTek";
 pub const LIVE_AUTO_ENGRAMS_JSON: &str = "auto-engrams.json";
+
+/// A Workshop mod replaced by a built-in OpenARK feature ("always choose ours over theirs").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplacedWorkshopMod {
+    pub mod_id: u64,
+    pub workshop_name: &'static str,
+    pub openark_feature: &'static str,
+    /// When true, `check_always_ours` flags any map still running this Workshop mod.
+    pub enforced: bool,
+}
+
+pub const REPLACED_WORKSHOP_MODS: &[ReplacedWorkshopMod] = &[
+    ReplacedWorkshopMod {
+        mod_id: 1428596566,
+        workshop_name: "Auto Engrams!",
+        openark_feature: "OpenARK auto_engrams (OpenARKAutoEngrams=level)",
+        enforced: true,
+    },
+    ReplacedWorkshopMod {
+        mod_id: 2863707757,
+        workshop_name: "Better Map / ReworkedMinimap",
+        openark_feature: "OpenARK built-in minimap/atlas (not yet switched)",
+        enforced: false,
+    },
+];
+
+/// Returns the replacement entry for `mod_id`, if OpenARK ships a replacement for it.
+pub fn replaced_workshop_mod(mod_id: u64) -> Option<&'static ReplacedWorkshopMod> {
+    REPLACED_WORKSHOP_MODS.iter().find(|r| r.mod_id == mod_id)
+}
+
+/// Returns every enforced replaced Workshop mod present in `active_mods`.
+pub fn check_always_ours(active_mods: &[u64]) -> Vec<&'static ReplacedWorkshopMod> {
+    REPLACED_WORKSHOP_MODS
+        .iter()
+        .filter(|r| r.enforced && active_mods.contains(&r.mod_id))
+        .collect()
+}
 pub const LIVE_APPLIED_JSON: &str = "live-applied.json";
 pub const LIVE_RETRO_JSON: &str = "live-retro.json";
 pub const LIVE_DIAG_REQ: &str = "live-diag.req";
