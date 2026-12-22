@@ -20,10 +20,7 @@
         "ark-loader",
         "ark-patcher"
       ],
-      "env": {
-        "RUSTC_WRAPPER": "sccache"
-      },
-      "run": "CARGO_TARGET_DIR={shared}/target$(git rev-parse --show-prefix | sed 's#/$##; s#/#-#g; s#^.#-&#') cargo check {crates} --all-targets"
+      "run": "SCC=$(command -v sccache || true); if [ -n \"$SCC\" ]; then export RUSTC_WRAPPER=\"$SCC\"; else unset RUSTC_WRAPPER; fi; CARGO_TARGET_DIR={shared}/target$(git rev-parse --show-prefix | sed 's#/$##; s#/#-#g; s#^.#-&#') cargo check {crates} --all-targets"
     }
   ],
   "typecheck": [
@@ -68,10 +65,9 @@
         "ark-panel"
       ],
       "env": {
-        "RUSTC_WRAPPER": "sccache",
         "RUST_BACKTRACE": "1"
       },
-      "run": "CARGO_TARGET_DIR={shared}/target$(git rev-parse --show-prefix | sed 's#/$##; s#/#-#g; s#^.#-&#') cargo test {crates} --profile fast --lib"
+      "run": "SCC=$(command -v sccache || true); if [ -n \"$SCC\" ]; then export RUSTC_WRAPPER=\"$SCC\"; else unset RUSTC_WRAPPER; fi; CARGO_TARGET_DIR={shared}/target$(git rev-parse --show-prefix | sed 's#/$##; s#/#-#g; s#^.#-&#') cargo test {crates} --profile fast --lib"
     },
     {
       "name": "bun (root) a-h",
