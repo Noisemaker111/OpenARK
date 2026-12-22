@@ -182,11 +182,18 @@ fn read_blobs(path: &Path) -> Result<Vec<Vec<u8>>, Error> {
             let mut z = zip::ZipArchive::new(std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(path)?))?;
             (w..count)
                 .step_by(workers)
-                .map(|i| {
+                // The recording's thumbnail sits in the same file under a name that is not a number.
+                .filter_map(|i| {
+                    let index = z.name_for_index(i)?.parse::<usize>().ok()?;
+                    Some((i, index))
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|(i, index)| {
                     let mut f = z.by_index(i)?;
                     let mut v = Vec::with_capacity(f.size() as usize);
                     std::io::Read::read_to_end(&mut f, &mut v)?;
-                    Ok((f.name()?.parse::<usize>()?, v))
+                    Ok((index, v))
                 })
                 .collect()
         })
