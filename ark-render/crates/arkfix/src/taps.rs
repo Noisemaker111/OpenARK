@@ -120,6 +120,7 @@ const TAP_NET_CLOSE: u32 = 0x5703;
 /// elapsed time since last packet, client login/connection state, and live net stats.
 extern "C" fn net_close_tap(regs: *const Regs, _kind: u32) {
     let r = unsafe { &*regs };
+    crate::friends_gate::on_conn_close(r.rdi);
     let Some(snap) = ark_server_abi::net_drop::snapshot_connection(r.rdi, r) else {
         return;
     };
@@ -139,9 +140,12 @@ extern "C" fn net_close_tap(regs: *const Regs, _kind: u32) {
 /// "Invalid authentication token", while Steam names the reason here.
 extern "C" fn steam_auth_tap(regs: *const Regs, kind: u32) {
     let msg = unsafe { (*regs).rsi };
+    let steam_id = ark_server_abi::steam::read_client_auth_steam_id(msg);
     if kind == TAP_STEAM_DENY {
+        crate::friends_gate::on_steam_deny(steam_id);
         eprintln!("arkfix: Steam refused a joining player's ticket: {}", ark_server_abi::steam::describe_client_deny(msg));
     } else {
+        crate::friends_gate::on_steam_approve(steam_id);
         eprintln!("arkfix: Steam accepted a joining player's ticket: {}", ark_server_abi::steam::describe_client_approve(msg));
     }
 }

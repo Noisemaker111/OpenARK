@@ -9,6 +9,7 @@ pub mod chat_requests;
 pub mod connect_timeout;
 pub mod crafting;
 pub mod dino_collision;
+pub mod friends_sync;
 pub mod hitreg;
 pub mod item_remap;
 pub mod live_settings;
@@ -251,6 +252,7 @@ mod tick {
         crate::vigil::deactivate();
         crate::payload_ver::deactivate();
         crate::stream_origin::deactivate();
+        crate::friends_sync::deactivate();
         STATE.with(|s| {
             *s.borrow_mut() = None;
         });
@@ -463,6 +465,7 @@ mod tick {
         });
         if let Some((dir, gm, p, on, disabled_cmds, show_hotswap_live)) = hello_sync {
             let _ = crate::stream_origin::sync_player(p);
+            let _ = crate::friends_sync::sync_player(&dir, p);
             crate::map_sync::sync_player(&dir, gm, p);
             crate::map_social::sync_player(&dir, gm, p, &on);
             crate::map_beds::sync_player(gm, p);
@@ -546,6 +549,7 @@ mod tick {
         let first_pass_started = first.then(|| (Instant::now(), ark_server_abi::faults::thread_faults()));
         let payload_changed = timed!(first, prof, "payload_ver", crate::payload_ver::tick(&st.dir, ch));
         let stream_origin_changed = timed!(first, prof, "stream_origin", crate::stream_origin::tick(&st.dir, ch, &st.on, &st.sync.capable));
+        timed!(first, prof, "friends_sync", crate::friends_sync::tick(&st.dir));
         timed!(first, prof, "mod_rules", crate::mod_rules::tick(gm, now));
         let wanted_payload = crate::payload_ver::current_wanted();
         let on = players::connected(gm);
@@ -760,6 +764,7 @@ mod tick {
         }
         let _ = crate::payload_ver::force_refresh();
         let _ = crate::stream_origin::force_refresh();
+        let _ = crate::friends_sync::force_refresh();
         crate::mod_rules::force_refresh();
         broadcast_activity_to(
             &st.sync.capable,

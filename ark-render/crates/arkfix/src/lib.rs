@@ -16,6 +16,7 @@ mod cpu_wave23;
 mod crashlog;
 mod find_func;
 mod fname;
+mod friends_gate;
 mod gt_cell;
 mod handover;
 use arkhook as hook;
@@ -843,6 +844,7 @@ pub(crate) fn activate_with_host(host_ptr: *const ArkfixHostV1) -> (u32, u32) {
     hooks_ok += physx_bitmaps::install();
     hooks_ok += timer_index::install();
     hooks_ok += buff_name::install();
+    hooks_ok += friends_gate::install();
     match unsafe { platform::install_ansi_threadsafe() } {
         Ok(()) => eprintln!("arkfix: FMallocAnsi marked thread-safe (skips global FMallocThreadSafeProxy mutex)"),
         Err(e) => eprintln!("arkfix: skipped FMallocAnsi thread-safe patch: {e}"),
@@ -877,6 +879,7 @@ pub unsafe extern "C" fn arkfix_deactivate_v1() {
     save::deactivate();
     loadfix::deactivate();
     ram::deactivate();
+    friends_gate::deactivate();
 }
 
 extern "C" fn install() {
