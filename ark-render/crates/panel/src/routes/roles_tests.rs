@@ -416,3 +416,43 @@ fn until_roles_are_on_an_old_list_friend_keeps_what_they_had() {
     c.roles_on = true;
     assert!(!run.allowed(&who("pal@dev.test"), &c));
 }
+
+#[tokio::test]
+async fn kept_friend_can_view_but_cannot_change_join_password() {
+    let app = site("kept-pw");
+    {
+        let mut c = app.cfg.write().unwrap();
+        c.roles_on = false;
+        c.people = crate::people::from_email_lists(&["owner@example.com".into()], &["pal@example.com".into()]);
+    }
+    let pal = Session {
+        name: "pal".into(),
+        email: Some("pal@example.com".into()),
+        picture: None,
+        role: Role::Manager,
+        since: crate::util::now_unix(),
+        person: None,
+        grants: vec![],
+    };
+    app.sessions.lock().unwrap().insert("pal".into(), pal);
+
+    // Viewing the join password remains allowed for an old-list friend while roles_on is false.
+    let (view_status, view_body) = ask(&app, "pal", "GET", "/api/settings", "").await;
+    assert_eq!(view_status, 200, "{view_body}");
+    assert!(view_body.contains("sekretjoin"), "{view_body}");
+
+    // Changing it to a new non-empty value must be rejected and leave config unchanged.
+    let (status, answer) = ask(&app, "pal", "POST", "/api/v1/settings/put", r#"{"patch":{"game":{"server_password":"rotatedpw"}}}"#).await;
+    assert_eq!(status, 403, "{answer}");
+    assert_eq!(app.cfg().game.server_password, "sekretjoin");
+
+    // Submitting unchanged or blank leaves it intact without rejecting unrelated saves.
+    for body in [
+        r#"{"patch":{"game":{"server_password":"sekretjoin"}}}"#,
+        r#"{"patch":{"game":{"server_password":""}}}"#,
+    ] {
+        let (ok_status, ok_body) = ask(&app, "pal", "POST", "/api/v1/settings/put", body).await;
+        assert_eq!(ok_status, 200, "{body}: {ok_body}");
+        assert_eq!(app.cfg().game.server_password, "sekretjoin");
+    }
+}

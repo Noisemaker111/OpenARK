@@ -109,8 +109,8 @@ pub async fn apply_settings(ctx: &Ctx, v: &Value, dry_run: bool) -> CmdResult {
     if let Some(new) = v.get("game").and_then(|g| g.as_object()) {
         let mut g = serde_json::to_value(&c.game).unwrap();
         for (k, val) in new {
-            if !owner && k == "server_password" && !crate::people::kept_friend(&c, &ctx.who) {
-                // Their page never received it, so a blank one means "leave it".
+            if !owner && k == "server_password" {
+                // Non-Owners cannot change the join password; blank or unchanged leaves it as is.
                 if val.as_str().is_some_and(|v| !v.is_empty() && v != c.game.server_password) {
                     return Err(ApiError::new(StatusCode::FORBIDDEN, "only an Owner can change the join password"));
                 }
