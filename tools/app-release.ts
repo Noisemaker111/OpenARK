@@ -68,7 +68,7 @@ export function releaseGate(sha: string): string {
   if (parity.errors.length) throw new Error(`${gateText(parity)}\nA speedup only ships with a passing world-parity run on this code (openark parity).`);
   const v = ingameVerdict(sha, waiting(sha), ["client"]);
   const text = formatVerdict(sha, v);
-  if (!v.ok) throw new Error(`${text}\nProve it first: openark ingame plan, then openark ingame run (code probes + idle-gated PC smoke; never a separate test host or live map).`);
+  if (!v.ok) throw new Error(`${text}\nProve it first: openark ingame plan, then openark ingame run (code probes + room-gated PC smoke; never a separate test host or live map).`);
   return `${gateText(parity)}\n${text}`;
 }
 

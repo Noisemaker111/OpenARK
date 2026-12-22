@@ -1,41 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { canStartPcSmoke, MIN_IDLE_S, parsePresence, shouldAbortPcSmoke, verifySmokeBoot } from "./pc-smoke.ts";
+import { ABORT_RAM_GIB, ABORT_VRAM_MIB, canStartPcSmoke, MAX_START_CPU_PCT, MIN_RAM_GIB, MIN_VRAM_MIB, shouldAbortPcSmoke, verifySmokeBoot } from "./pc-smoke.ts";
 
-describe("PC smoke idle guard (ask 75)", () => {
-  test("parses presence.cmd output cleanly and fails closed on garbage", () => {
-    const p = parsePresence("ark closed pids=- fg=nothing input-idle=0s not-fg-for=unknown may-close=no\nforeground closed");
-    expect(p).toEqual({
-      arkState: "closed",
-      fg: "nothing",
-      inputIdleS: 0,
-      raw: "ark closed pids=- fg=nothing input-idle=0s not-fg-for=unknown may-close=no",
-    });
-    expect(parsePresence("steam idle-open")).toBeNull();
-    expect(parsePresence("")).toBeNull();
-    expect(parsePresence("ark closed pids=- fg=nothing input-idle=2m not-fg-for=unknown may-close=no")?.inputIdleS).toBe(120);
-    expect(parsePresence("ark closed pids=- fg=nothing input-idle=1h5m not-fg-for=unknown may-close=no")?.inputIdleS).toBe(3900);
-    expect(parsePresence('{"state":"closed","isForeground":false,"foreground":{"exe":null},"inputIdleS":305.4}')).toEqual({
-      arkState: "closed",
-      fg: "nothing",
-      inputIdleS: 305.4,
-      raw: "ark closed fg=nothing input-idle=305s",
-    });
-  });
-
-  test("refuses to start while Jon is active, playing ARK, or presence is unavailable", () => {
+describe("PC smoke room guard (no idle waiting)", () => {
+  test("starts alongside Jon whenever measured CPU, RAM, and VRAM room hold", () => {
     expect(canStartPcSmoke(null).ok).toBe(false);
-    expect(canStartPcSmoke({ arkState: "closed", fg: "nothing", inputIdleS: 0, raw: "" }).ok).toBe(false);
-    expect(canStartPcSmoke({ arkState: "closed", fg: "nothing", inputIdleS: MIN_IDLE_S - 1, raw: "" }).ok).toBe(false);
-    expect(canStartPcSmoke({ arkState: "playing", fg: "ark", inputIdleS: 900, raw: "" }).ok).toBe(false);
-    expect(canStartPcSmoke({ arkState: "in-world", fg: "nothing", inputIdleS: 900, raw: "" }).ok).toBe(false);
-    expect(canStartPcSmoke({ arkState: "closed", fg: "nothing", inputIdleS: MIN_IDLE_S, raw: "" })).toEqual({ ok: true });
+    expect(canStartPcSmoke({ freeRamGiB: MIN_RAM_GIB, freeVramMiB: MIN_VRAM_MIB, cpuPct: 45, raw: "" })).toEqual({ ok: true });
+    // Even under higher CPU load, allowed up to MAX_START_CPU_PCT regardless of PC idle time.
+    expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: 5500, cpuPct: MAX_START_CPU_PCT, raw: "" })).toEqual({ ok: true });
+    expect(canStartPcSmoke({ freeRamGiB: MIN_RAM_GIB - 0.1, freeVramMiB: 5500, cpuPct: 20, raw: "" }).ok).toBe(false);
+    expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: MIN_VRAM_MIB - 1, cpuPct: 20, raw: "" }).ok).toBe(false);
+    expect(canStartPcSmoke({ freeRamGiB: 32, freeVramMiB: 5500, cpuPct: MAX_START_CPU_PCT + 1, raw: "" }).ok).toBe(false);
   });
 
-  test("aborts mid-run when Jon moves input, focuses ARK, or presence fails", () => {
-    expect(shouldAbortPcSmoke({ arkState: "closed", fg: "nothing", inputIdleS: 305, raw: "" }, 300)).toEqual({ abort: false });
-    expect(shouldAbortPcSmoke({ arkState: "closed", fg: "nothing", inputIdleS: 2, raw: "" }, 305).abort).toBe(true);
-    expect(shouldAbortPcSmoke({ arkState: "closed", fg: "ark", inputIdleS: 310, raw: "" }, 305).abort).toBe(true);
-    expect(shouldAbortPcSmoke(null, 305).abort).toBe(true);
+  test("aborts only when memory or VRAM drops below the safety floor (never on input/focus)", () => {
+    expect(shouldAbortPcSmoke({ freeRamGiB: 16, freeVramMiB: 3000, cpuPct: 95, raw: "" })).toEqual({ abort: false });
+    expect(shouldAbortPcSmoke(null)).toEqual({ abort: false });
+    expect(shouldAbortPcSmoke({ freeRamGiB: ABORT_RAM_GIB - 0.1, freeVramMiB: 3000, cpuPct: 50, raw: "" }).abort).toBe(true);
+    expect(shouldAbortPcSmoke({ freeRamGiB: 16, freeVramMiB: ABORT_VRAM_MIB - 1, cpuPct: 50, raw: "" }).abort).toBe(true);
   });
 
   test("verifies the real boot ran the staged payload SHA with hooks and zero failures", () => {

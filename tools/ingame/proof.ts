@@ -180,7 +180,7 @@ export function need(
  */
 export type Needs = "game" | "host" | "code";
 
-/** Runs that start ShooterGame.exe (under Wine or on Jon's PC when idle) or ShooterGameServer. */
+/** Runs that start ShooterGame.exe (under Wine or in an isolated room-gated PC slot) or ShooterGameServer. */
 const GAME_RUNS = [["vps", "client"], ["ingame", "sim"], ["ingame", "server"], ["ingame", "installer-join"], ["ingame", "pc-smoke"]];
 /** Runs on the test host that start no ARK program. */
 const HOST_RUNS = [["ingame", "panel"], ["ingame", "update-button"]];
@@ -221,9 +221,11 @@ export function testHostViolations(probes: Probe[], hostsFile = join(homedir(), 
 }
 
 /**
- * The real-binary smoke that stays (ask 75 + Jon's Dec 21 lighter gate): only `client-join` runs once per release
- * candidate on Jon's PC when idle, and aborts if Jon returns. `server-reload` is dropped because the release's own
- * canary hot-swap covers it (one empty map first, logged, auto-rollback if wrong, then the rest). Every other probe is code.
+ * The real-binary smoke that stays (ask 75 + Jon's Dec 21 lighter gate + 00:57Z room-based rule): only `client-join`
+ * runs once per release candidate in an isolated slot on Jon's PC whenever measured CPU/RAM/GPU room holds (no idle
+ * waiting; hidden desktop, muted, Goldberg identity, aborting only if RAM/VRAM drops below the safety floor).
+ * `server-reload` is dropped because the release's own canary hot-swap covers it (one empty map first, logged,
+ * auto-rollback if wrong, then the rest). Every other probe is code.
  */
 export const SMOKE_PROBES = ["client-join"];
 

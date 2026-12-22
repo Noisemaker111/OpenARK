@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // `openark ingame`: the release proof harness the train requires (tools/ingame/proof.ts; ask 75: no separate ARK test
 // host). Non-smoke probes run purely in code, simulation or recorded server replay (`code <id>`); only
-// `client-join` runs once per candidate sha on Jon's own PC when idle (`pc-smoke client-join`, aborting if Jon returns).
+// `client-join` runs once per candidate sha in an isolated slot on Jon's own PC whenever measured CPU/RAM/GPU room holds (`pc-smoke client-join`, no idle wait).
 // Records live in the canonical checkout's target/ingame/<key>/<probe>/.
 //
 //   openark ingame verify [<rev>]                       exit 0 when <rev> (default origin/main) carries its release's proof
@@ -156,7 +156,7 @@ function cmdHost(): number {
     for (const b of bad) console.log(`FAIL: ${b}`);
     code = 1;
   } else {
-    console.log("ok: no separate ARK test host in the release gate (smoke runs on local-pc when idle; non-smoke probes are code)");
+    console.log("ok: no separate ARK test host in the release gate (smoke runs on local-pc when room holds, no idle wait; non-smoke probes are code)");
   }
   const offbox = offboxHost();
   if (isLiveHost(offbox)) {

@@ -1,88 +1,91 @@
 #!/usr/bin/env bun
-// The PC smoke runner (Jon, Dec 21, ask 75 + lighter gate): only `client-join` runs once per release candidate
-// on Jon's own PC, ONLY when Jon is idle and not playing, and aborts immediately if Jon comes back. Nothing steals
-// mouse or keyboard, nothing changes Jon's ARK install, saves or settings, and nothing is left running. Never falls
-// back to a separate ARK test host or the live game host. (`server-reload` was dropped: the release's own canary
-// hot-swap covers it — one empty map first, logged, auto-rollback if wrong, then the rest.)
+// The smoke runner for `client-join` (Jon, Dec 21, ask 75 + 00:57Z correction): NEVER waits on PC idle time.
+// Local work runs alongside whatever Jon is doing whenever measured CPU, RAM, and GPU room hold — on hidden
+// desktop `openark-accept`, with isolated Goldberg Steam identity, never stealing focus, mouse, keyboard, or
+// sound, never covering Jon's screen, and never closing or disturbing Jon's game or Steam session. If room or
+// isolation cannot be guaranteed on this PC, it refuses and points at the off-PC Wine runner instead.
+// (`server-reload` was dropped: the release's own canary hot-swap covers it.)
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { defaultRigHome, readLease, slotPaths } from "../accept/lease.ts";
+import { defaultRigHome, readLease, RIG_MIN_RAM_GIB, RIG_MIN_VRAM_MIB, slotPaths } from "../accept/lease.ts";
 import { bootFacts, hookFailures, lastBoot } from "../accept/scenarios.ts";
 
 const root = resolve(import.meta.dir, "../..");
 
-/** Minimum idle seconds before the PC smoke may start (5 min). */
-export const MIN_IDLE_S = 300;
-/** How often the running smoke re-checks presence to stop if Jon returns. */
-export const PRESENCE_POLL_MS = 5_000;
+/** Room floors for launching isolated rig-1 alongside Jon's work/game (matches rig.ts RAM/VRAM floors + CPU headroom). */
+export const MIN_RAM_GIB = RIG_MIN_RAM_GIB;
+export const MIN_VRAM_MIB = RIG_MIN_VRAM_MIB;
+export const MAX_START_CPU_PCT = 90;
+/** Hard abort floors while running so Jon's game is never starved of memory or VRAM. */
+export const ABORT_RAM_GIB = 4;
+export const ABORT_VRAM_MIB = 1024;
+/** How often the running smoke re-checks measured room. */
+export const ROOM_POLL_MS = 5_000;
 
-export interface PresenceState {
-  arkState: string;
-  fg: string;
-  inputIdleS: number;
+export interface RoomState {
+  freeRamGiB: number;
+  freeVramMiB: number | null;
+  cpuPct: number | null;
   raw: string;
 }
 
-/** Parses `presence.cmd ark --exclude-path openark-accept [--json]` stdout into a typed state (null = unreadable -> fail-closed). */
-export function parsePresence(out: string): PresenceState | null {
-  const trimmed = out.trim();
-  if (trimmed.startsWith("{")) {
-    try {
-      const j = JSON.parse(trimmed) as { state?: unknown; isForeground?: unknown; foreground?: { exe?: unknown }; inputIdleS?: unknown };
-      if (typeof j.state !== "string" || !j.state || typeof j.inputIdleS !== "number" || !Number.isFinite(j.inputIdleS) || j.inputIdleS < 0) {
-        return null;
-      }
-      const fg = j.isForeground === true ? "ark" : typeof j.foreground?.exe === "string" && j.foreground.exe ? j.foreground.exe : "nothing";
-      return { arkState: j.state, fg, inputIdleS: j.inputIdleS, raw: `ark ${j.state} fg=${fg} input-idle=${Math.floor(j.inputIdleS)}s` };
-    } catch {
-      return null;
-    }
+/** Whether measured CPU, memory, and GPU room allow starting `client-join` alongside Jon's session. Never checks idle time. */
+export function canStartPcSmoke(r: RoomState | null): { ok: true } | { ok: false; why: string } {
+  if (!r || !Number.isFinite(r.freeRamGiB) || r.freeRamGiB < 0) {
+    return { ok: false, why: "could not measure free RAM/GPU room; refusing to start locally (run off-PC instead)" };
   }
-  const line = out.split(/\r?\n/).find((l) => /^ark\s+\S+/.test(l.trim()));
-  if (!line) return null;
-  const arkState = /^ark\s+(\S+)/.exec(line.trim())?.[1] ?? "";
-  const fg = /\bfg=(\S+)/.exec(line)?.[1] ?? "unknown";
-  const idleMatch = /\binput-idle=(\d+(?:\.\d+)?)(d|h|m|s)(?:(\d+)(m|s))?\b/.exec(line);
-  if (!arkState || !idleMatch) return null;
-  const unit = (u: string) => (u === "d" ? 86400 : u === "h" ? 3600 : u === "m" ? 60 : 1);
-  let inputIdleS = Number(idleMatch[1]) * unit(idleMatch[2]!);
-  if (idleMatch[3] && idleMatch[4]) inputIdleS += Number(idleMatch[3]) * unit(idleMatch[4]);
-  if (!Number.isFinite(inputIdleS) || inputIdleS < 0) return null;
-  return { arkState, fg, inputIdleS, raw: line.trim() };
-}
-
-/** Whether Jon's PC is idle enough to start the smoke. Fails closed if presence is unknown. */
-export function canStartPcSmoke(p: PresenceState | null, minIdleS = MIN_IDLE_S): { ok: true } | { ok: false; why: string } {
-  if (!p) return { ok: false, why: "presence could not be read; refusing to run on Jon's PC (fail-closed)" };
-  if (p.fg.toLowerCase() === "ark" || ["active", "playing", "in-world", "busy"].includes(p.arkState.toLowerCase())) {
-    return { ok: false, why: `Jon is playing ARK (ark=${p.arkState}, fg=${p.fg}); refusing to run PC smoke` };
+  if (r.freeRamGiB < MIN_RAM_GIB) {
+    return { ok: false, why: `only ${r.freeRamGiB.toFixed(1)} GiB RAM free (need >= ${MIN_RAM_GIB} GiB); run off-PC instead` };
   }
-  if (p.inputIdleS < minIdleS) {
-    return { ok: false, why: `Jon is active on this PC (input-idle=${p.inputIdleS}s < ${minIdleS}s); refusing to run PC smoke` };
+  if (r.freeVramMiB !== null && r.freeVramMiB < MIN_VRAM_MIB) {
+    return { ok: false, why: `only ${r.freeVramMiB} MiB VRAM free (need >= ${MIN_VRAM_MIB} MiB); run off-PC instead` };
+  }
+  if (r.cpuPct !== null && r.cpuPct > MAX_START_CPU_PCT) {
+    return { ok: false, why: `CPU at ${r.cpuPct.toFixed(0)}% (limit ${MAX_START_CPU_PCT}%); run off-PC instead` };
   }
   return { ok: true };
 }
 
-/** Whether an already-running PC smoke must abort immediately because Jon came back. */
-export function shouldAbortPcSmoke(p: PresenceState | null, prevIdleS: number): { abort: false } | { abort: true; why: string } {
-  if (!p) return { abort: true, why: "presence check failed mid-run; stopping PC smoke to stay out of Jon's way" };
-  if (p.fg.toLowerCase() === "ark" || ["active", "playing", "in-world", "busy"].includes(p.arkState.toLowerCase())) {
-    return { abort: true, why: `Jon opened/focused ARK (ark=${p.arkState}, fg=${p.fg}); aborting PC smoke` };
+/** Whether an already-running local smoke must stop to keep Jon's game smooth. Never aborts on mouse/keyboard/focus activity. */
+export function shouldAbortPcSmoke(r: RoomState | null): { abort: false } | { abort: true; why: string } {
+  if (!r || !Number.isFinite(r.freeRamGiB)) {
+    return { abort: false };
   }
-  if (p.inputIdleS < prevIdleS) {
-    return { abort: true, why: `Jon returned to the PC (input-idle dropped ${prevIdleS}s -> ${p.inputIdleS}s); aborting PC smoke` };
+  if (r.freeRamGiB < ABORT_RAM_GIB) {
+    return { abort: true, why: `free RAM dropped to ${r.freeRamGiB.toFixed(1)} GiB (< ${ABORT_RAM_GIB} GiB); stopping smoke to protect Jon's game` };
+  }
+  if (r.freeVramMiB !== null && r.freeVramMiB < ABORT_VRAM_MIB) {
+    return { abort: true, why: `free VRAM dropped to ${r.freeVramMiB} MiB (< ${ABORT_VRAM_MIB} MiB); stopping smoke to protect Jon's game` };
   }
   return { abort: false };
 }
 
-export function readLocalPresence(): PresenceState | null {
-  const r =
-    process.platform === "win32"
-      ? spawnSync("cmd", ["/c", "presence.cmd", "ark", "--exclude-path", "openark-accept", "--json"], { encoding: "utf8", timeout: 10_000 })
-      : spawnSync("presence", ["ark", "--exclude-path", "openark-accept", "--json"], { encoding: "utf8", timeout: 10_000 });
+/** Measures current free RAM, free GPU VRAM, and average CPU load on this PC. */
+export function readLocalRoom(): RoomState | null {
+  if (process.platform !== "win32") return null;
+  const r = spawnSync(
+    "powershell",
+    [
+      "-NoProfile",
+      "-Command",
+      "$os=Get-CimInstance Win32_OperatingSystem;$cpu=(Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average;Write-Output (\"{0}|{1}\" -f ($os.FreePhysicalMemory/1MB),$cpu)",
+    ],
+    { encoding: "utf8", timeout: 10_000 },
+  );
   if (r.status !== 0) return null;
-  return parsePresence(`${r.stdout ?? ""}\n${r.stderr ?? ""}`);
+  const [ramStr, cpuStr] = `${r.stdout ?? ""}`.trim().split("|");
+  const freeRamGiB = Number(ramStr);
+  const cpuPct = cpuStr !== undefined && cpuStr !== "" && Number.isFinite(Number(cpuStr)) ? Number(cpuStr) : null;
+  if (!Number.isFinite(freeRamGiB) || freeRamGiB < 0) return null;
+  let freeVramMiB: number | null = null;
+  const g = spawnSync("nvidia-smi", ["--query-gpu=memory.free", "--format=csv,noheader,nounits"], { encoding: "utf8", timeout: 5_000 });
+  if (g.status === 0) {
+    const n = Number(`${g.stdout ?? ""}`.trim().split(/\r?\n/)[0]);
+    if (Number.isFinite(n) && n >= 0) freeVramMiB = n;
+  }
+  const raw = `ram_free=${freeRamGiB.toFixed(1)}GiB vram_free=${freeVramMiB ?? "?"}MiB cpu=${cpuPct !== null ? `${cpuPct.toFixed(0)}%` : "?"}`;
+  return { freeRamGiB, freeVramMiB, cpuPct, raw };
 }
 
 function captureDir(probeId: string): string {
@@ -105,16 +108,14 @@ export function verifySmokeBoot(boot: string, expectedSha12: string | null): { o
   return { ok: true, facts };
 }
 
-/** Runs the `client-join` smoke probe on Jon's PC with idle gating, abort-on-return, and full cleanup. */
+/** Runs the `client-join` smoke probe on Jon's PC when measured CPU/RAM/GPU room holds (no idle waiting). */
 export async function pcSmokeStep(args: string[]): Promise<number> {
-  const probeId = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--min-idle-s") ?? "";
+  const probeId = args.find((a) => !a.startsWith("--")) ?? "";
   if (probeId !== "client-join") {
-    console.error("usage: openark ingame pc-smoke client-join [--min-idle-s N] [--dry-run]");
+    console.error("usage: openark ingame pc-smoke client-join [--dry-run]");
     return 2;
   }
   const dryRun = args.includes("--dry-run");
-  const mi = args.indexOf("--min-idle-s");
-  const minIdleS = mi >= 0 ? Math.max(1, Number(args[mi + 1]) || MIN_IDLE_S) : MIN_IDLE_S;
   const out = captureDir(probeId);
   const logLines: string[] = [];
   const log = (s: string) => {
@@ -123,9 +124,9 @@ export async function pcSmokeStep(args: string[]): Promise<number> {
   };
   const writeLog = () => writeFileSync(join(out, "pc-smoke.txt"), `${logLines.join("\n")}\n`);
 
-  const p0 = readLocalPresence();
-  const start = canStartPcSmoke(p0, minIdleS);
-  log(`[pc-smoke ${probeId}] host=local-pc presence=${p0?.raw ?? "unavailable"}`);
+  const room = readLocalRoom();
+  const start = canStartPcSmoke(room);
+  log(`[pc-smoke ${probeId}] host=local-pc room=${room?.raw ?? "unavailable"}`);
   if (!start.ok) {
     log(`[pc-smoke ${probeId}] REFUSED: ${start.why}`);
     writeLog();
@@ -140,11 +141,11 @@ export async function pcSmokeStep(args: string[]): Promise<number> {
     return 1;
   }
   if (dryRun) {
-    log(`[pc-smoke client-join] --dry-run: presence ok (idle ${p0!.inputIdleS}s >= ${minIdleS}s); would run isolated rig-1 on hidden desktop openark-accept`);
+    log(`[pc-smoke client-join] --dry-run: room ok (${room!.raw}); would run isolated rig-1 on hidden desktop openark-accept`);
     writeLog();
     return 0;
   }
-  log(`[pc-smoke client-join] installing this tree's matched payload+loader and booting isolated rig-1 into TheIsland on hidden desktop openark-accept (no mouse/keyboard, Jon's ARK untouched)`);
+  log(`[pc-smoke client-join] installing this tree's matched payload+loader and booting isolated rig-1 into TheIsland on hidden desktop openark-accept (no focus/mouse/keyboard, Jon's ARK untouched)`);
   const cleanup = () => {
     spawnSync(process.execPath, [rigScript, "down", "--slot", "rig-1", "--owner", "pc-smoke"], { cwd: root, timeout: 60_000 });
   };
@@ -154,7 +155,6 @@ export async function pcSmokeStep(args: string[]): Promise<number> {
     const installCode = await runGuardedChild(
       process.execPath,
       [rigScript, "install", "--slot", "rig-1", "--owner", "pc-smoke", "--ttl", "1800", "--wait"],
-      p0!.inputIdleS,
       cleanup,
       (s) => {
         installLog.push(s);
@@ -177,7 +177,6 @@ export async function pcSmokeStep(args: string[]): Promise<number> {
     code = await runGuardedChild(
       process.execPath,
       [rigScript, "up", "--slot", "rig-1", "--owner", "pc-smoke", "--ttl", "1800", "--map", "TheIsland", "--wait"],
-      readLocalPresence()?.inputIdleS ?? p0!.inputIdleS,
       cleanup,
       log,
     );
@@ -207,12 +206,10 @@ export async function pcSmokeStep(args: string[]): Promise<number> {
 async function runGuardedChild(
   exe: string,
   argv: string[],
-  startIdleS: number,
   onAbort: () => void,
   log: (s: string) => void,
 ): Promise<number> {
   const child = spawn(exe, argv, { cwd: root, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-  let prevIdle = startIdleS;
   let aborted = false;
   const onData = (buf: Buffer) => {
     for (const line of buf.toString("utf8").split(/\r?\n/)) if (line.trim()) log(line);
@@ -220,8 +217,7 @@ async function runGuardedChild(
   child.stdout?.on("data", onData);
   child.stderr?.on("data", onData);
   const poll = setInterval(() => {
-    const p = readLocalPresence();
-    const verdict = shouldAbortPcSmoke(p, prevIdle);
+    const verdict = shouldAbortPcSmoke(readLocalRoom());
     if (verdict.abort) {
       aborted = true;
       log(`[pc-smoke] ABORT: ${verdict.why}`);
@@ -229,10 +225,8 @@ async function runGuardedChild(
         child.kill();
       } catch {}
       onAbort();
-    } else if (p) {
-      prevIdle = p.inputIdleS;
     }
-  }, PRESENCE_POLL_MS);
+  }, ROOM_POLL_MS);
   const exitCode = await new Promise<number>((done) => child.on("exit", (c) => done(c ?? 1)));
   clearInterval(poll);
   return aborted ? 130 : exitCode;

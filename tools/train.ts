@@ -616,7 +616,7 @@ async function train(args: string[]): Promise<number> {
       const why = `no in-game proof: ${v.refusals.length} refusal(s), first: ${v.refusals[0]}`;
       ledger({ run, at: new Date().toISOString(), event: "skip", sha, kind: "unproven", why: why.slice(0, 400) });
       say(`${dryRun ? "would refuse" : "refused"}: ${sha.slice(0, 10)} ${why}`);
-      say("prove it first: openark ingame plan, then openark ingame run (code probes + idle-gated PC smoke; never a separate test host or live map)");
+      say("prove it first: openark ingame plan, then openark ingame run (code probes + room-gated PC smoke; never a separate test host or live map)");
       return 1;
     }
   }
