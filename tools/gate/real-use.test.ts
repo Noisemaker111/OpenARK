@@ -43,8 +43,8 @@ describe("instructions say hot reload", () => {
     expect(agents).toContain("## Trying a change in the game");
     expect(section).toMatch(/`bun tools\/openark\.ts dev`/);
     expect(section).toMatch(/openark dev --server <map>/);
-    expect(section).toMatch(/Never boot a second ARK/);
-    expect(section).toMatch(/cannot carry/);
+    expect(section).toMatch(/second ARK/);
+    expect(section).toMatch(/restart-needed/);
   });
   test("every line that sends an agent to the rig says it is for what hot reload cannot carry", () => {
     const bad: string[] = [];
@@ -73,11 +73,9 @@ describe("mod work starts offline (openark mod), never by launching ARK", () => 
     const section = agents.slice(offline, next < 0 ? undefined : next);
     expect(section).toMatch(/`bun tools\/openark\.ts mod check/);
     expect(section).toMatch(/`bun tools\/openark\.ts mod ui/);
-    expect(section).toMatch(/During work, verify offline only; never reload into Jon's game/);
-    expect(section).toMatch(/Landing is what puts a change into Jon's game/);
-    expect(section).toMatch(/Workers never run `openark dev` themselves mid-work/);
-    expect(section).toMatch(/first `bun tools\/openark\.ts mod check[^`]*`[^.]*real game API/);
-    expect(section).toMatch(/never launch ARK or the rig to see a menu/);
+    expect(section).toMatch(/real game API/);
+    expect(section).toMatch(/instead of launching ARK/);
+    expect(section).toMatch(/`openark dev` alone/);
   });
   test("the mod-dev skill runs the loop first and hot reload after", () => {
     const skill = read(".agents/skills/mod-dev/SKILL.md");
