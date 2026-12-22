@@ -150,6 +150,15 @@ pub fn describe_client_approve(msg: usize) -> String {
     format!("steam id {id} (owner {owner})")
 }
 
+/// Reads `m_SteamID` from a Steamworks `GSClientApprove_t*` or `GSClientDeny_t*` callback payload.
+#[cfg(target_os = "linux")]
+pub fn read_client_auth_steam_id(msg: usize) -> u64 {
+    if !crate::ue::is_canonical_ptr(msg) {
+        return 0;
+    }
+    unsafe { *(msg as *const u64) }
+}
+
 /// `FOnlineSessionSteam::InlineCheckAuthToken(this, const FString& Token, const FUniqueNetId& Id,
 /// bool& bFinished, bool& bResult)` (Linux; `pdbscan linux` match, size 0x950). ARK's first look
 /// at a joining player's `<id>|<hex ticket>` token: it fails at once, before Steam sees the

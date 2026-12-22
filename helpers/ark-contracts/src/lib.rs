@@ -6,6 +6,7 @@ pub mod client_options;
 pub mod diag_report;
 pub mod difftest;
 pub mod flags;
+pub mod friends;
 pub mod gate;
 pub mod handover;
 pub mod join;

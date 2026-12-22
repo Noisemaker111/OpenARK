@@ -292,6 +292,8 @@ impl StuckReason {
 #[cfg_attr(any(feature = "serde", test), serde(rename_all = "snake_case"))]
 pub enum FailureKind {
     InvalidPassword,
+    RemovedFromFriends,
+    ServerFull,
     ModMismatch,
     ModSyncFailed,
     ServerUnreachable,
@@ -312,6 +314,8 @@ impl FailureKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::InvalidPassword => "invalid_password",
+            Self::RemovedFromFriends => "removed_from_friends",
+            Self::ServerFull => "server_full",
             Self::ModMismatch => "mod_mismatch",
             Self::ModSyncFailed => "mod_sync_failed",
             Self::ServerUnreachable => "server_unreachable",
