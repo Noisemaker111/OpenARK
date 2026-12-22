@@ -229,10 +229,17 @@ async function runPanelProbe(out: string, log: (s: string) => void): Promise<num
     writeFileSync(join(out, "auth.json"), `${authText.trim()}\n`);
     return idx.status === 200 && js.status === 200 && jsBytes > 0 ? 0 : 1;
   } finally {
+    if (child) {
+      try {
+        child.kill();
+      } catch {}
+      try {
+        await child.exited;
+      } catch {}
+    }
     try {
-      child?.kill();
+      rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     } catch {}
-    rmSync(scratch, { recursive: true, force: true });
   }
 }
 
