@@ -154,7 +154,7 @@ function rec(c: string, pass: boolean, extra: Partial<ParityRecord> = {}): Parit
 
 describe("gate", () => {
   const opts = clientOpts().filter((o) => o.on).map((o) => o.id);
-  const good: Ledger = { client_opts_unproven: { why: "", opts }, records: [rec("stock-vs-stock", true), rec("behavior-shortcuts", false), rec("arkfix-defaults", true), rec("low-tick-when-empty", true), rec("tick-vs-stock-30", true)] };
+  const good: Ledger = { client_opts_unproven: { why: "", opts }, client_opts_proven: [], records: [rec("stock-vs-stock", true), rec("behavior-shortcuts", false), rec("arkfix-defaults", true), rec("low-tick-when-empty", true), rec("tick-vs-stock-30", true)] };
   test("an unpinned high-cap run cannot certify the stock-rate control",()=>{
     const records=good.records.map(r=>r.case==="arkfix-defaults"?{...r,b:{...r.b,tick:undefined}}:r);
     expect(parityGate(false,{...good,records}).rerun).toContain("arkfix-defaults");
@@ -197,6 +197,12 @@ describe("gate", () => {
   test("a new default-on client opt closes it", { timeout: 30_000 }, () => {
     const l = { ...good, client_opts_unproven: { why: "", opts: opts.slice(1) } };
     expect(parityGate(false, l).errors.join()).toMatch(new RegExp(opts[0]!.replace(".", "\\.")));
+  });
+  test("a client opt's own proof opens it, for exactly the code it was made on", { timeout: 30_000 }, () => {
+    const covers = ["tools/parity/gate.ts"];
+    const with_ = (code_hash: string): Ledger => ({ ...good, client_opts_unproven: { why: "", opts: opts.slice(1) }, client_opts_proven: [{ id: opts[0]!, at: "2026-12-22", how: "same bits", covers, code_hash }] });
+    expect(parityGate(true, with_(codeHash(covers))).errors).toEqual([]);
+    expect(parityGate(false, with_("0")).errors.join()).toMatch(/changed since it was proven/);
   });
 });
 
@@ -354,7 +360,7 @@ test("world_rate fails only when the change runs slower, not when stock stalls",
 
 test("a default with no passing record fails the parity lint", () => {
   const { parityGate } = require("./gate");
-  const empty = { records: [], client_opts_unproven: { opts: [] } };
+  const empty = { records: [], client_opts_unproven: { opts: [] }, client_opts_proven: [] };
   const g = parityGate(false, empty);
   expect(g.errors.some((e: string) => e.startsWith("arkfix-defaults:"))).toBe(true);
   expect(g.errors.some((e: string) => e.startsWith("stock-vs-stock:"))).toBe(true);
@@ -451,6 +457,7 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
     const opts = clientOpts().filter((o) => o.on).map((o) => o.id);
     const l: Ledger = {
       client_opts_unproven: { why: "", opts },
+      client_opts_proven: [],
       records: [rec("stock-vs-stock", true), rec("behavior-shortcuts", false), rec("arkfix-defaults", true), rec("low-tick-when-empty", true), rec("tick-vs-stock-30", true)],
     };
     const g = parityGate(true, l);

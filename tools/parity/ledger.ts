@@ -3,7 +3,7 @@
 // Each record is its own file, tools/parity/records/<at>-<case>.json, so two branches that each add a
 // record never touch the same file: a cherry-pick or rebase of a "Parity record" commit can't conflict
 // (one shared ledger.json conflicted on every cherry-pick, Dec 14). ledger.json keeps only the
-// hand-edited client_opts_unproven list.
+// hand-edited client_opts_unproven and client_opts_proven lists.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -72,9 +72,14 @@ export interface ParityRecord {
   metrics: MetricDiff[];
 }
 
+/** A client opt shown equal to stock some other way than a server A/B, such as a shader that writes the same bits in
+ *  recorded frames. It holds only for the code it was shown on: `code_hash` is `codeHash(covers)`. */
+export interface ClientProof { id: string; at: string; how: string; covers: string[]; code_hash: string }
+
 export interface Ledger {
   /** Client opts on by default before the client view check existed; a new one needs a record. */
   client_opts_unproven: { why: string; opts: string[] };
+  client_opts_proven: ClientProof[];
   records: ParityRecord[];
 }
 
@@ -84,7 +89,7 @@ export function readLedger(path = LEDGER, dir = RECORDS): Ledger {
   const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")) : [];
   const records = [...(head.records ?? []), ...files.map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as ParityRecord)];
   records.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-  return { client_opts_unproven: head.client_opts_unproven ?? { why: "", opts: [] }, records };
+  return { client_opts_unproven: head.client_opts_unproven ?? { why: "", opts: [] }, client_opts_proven: head.client_opts_proven ?? [], records };
 }
 
 /** The file one record lives in: unique per run and case, sorted by time. */
@@ -134,7 +139,7 @@ export function sideOf(s: Case["a"]) {
 
 /**
  * Moves any records still inside ledger.json (a branch made before the split, or a rebase that kept
- * its ledger.json) into their own files and leaves ledger.json with client_opts_unproven only.
+ * its ledger.json) into their own files and leaves ledger.json with the two client lists only.
  * Idempotent: `bun tools/parity/ledger.ts migrate` after resolving a ledger.json conflict with either side.
  */
 export function migrateLedger(path = LEDGER, dir = RECORDS): number {
@@ -144,7 +149,7 @@ export function migrateLedger(path = LEDGER, dir = RECORDS): number {
     if (!existsSync(recordFile(r, dir))) moved++;
     writeRecord(r, dir);
   }
-  writeFileSync(path, `${JSON.stringify({ client_opts_unproven: head.client_opts_unproven ?? { why: "", opts: [] } }, null, 2)}\n`);
+  writeFileSync(path, `${JSON.stringify({ client_opts_unproven: head.client_opts_unproven ?? { why: "", opts: [] }, client_opts_proven: head.client_opts_proven ?? [] }, null, 2)}\n`);
   return moved;
 }
 

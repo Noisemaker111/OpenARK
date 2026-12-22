@@ -55,7 +55,13 @@ export function parityGate(release: boolean, l: Ledger = readLedger()): GateResu
   // them equal, so only perf opts (the same game, faster) need a record (OptKind in the registry).
   const perf = clientOpts().filter((o) => o.kind === "perf");
   const fresh = perf.filter((o) => o.on && !unproven.has(o.id));
-  for (const o of fresh) r.errors.push(`client opt '${o.id}' is on by default with no parity record (the client view check comes first; ark-render/crates/ark-render/src/opt_registry.rs)`);
+  for (const o of fresh) {
+    const p = l.client_opts_proven.find((x) => x.id === o.id);
+    if (!p) r.errors.push(`client opt '${o.id}' is on by default with no parity record (the client view check comes first; ark-render/crates/ark-render/src/opt_registry.rs)`);
+    // Unlike a server A/B this proof is about exact code, so any change to it means proving it again.
+    else if (p.code_hash !== codeHash(p.covers)) r.errors.push(`client opt '${o.id}': its code changed since it was proven ${p.at} (now ${codeHash(p.covers)}). Prove it again (${p.how}), then update client_opts_proven in tools/parity/ledger.json`);
+    else r.ok.push(`client opt '${o.id}': proven ${p.at} (${p.code_hash})`);
+  }
   const stillUnproven = perf.filter((o) => o.on && unproven.has(o.id)).map((o) => o.id);
   if (stillUnproven.length) r.warnings.push(`${stillUnproven.length} client opts on by default from before the gate, not yet A/B'd on a client: ${stillUnproven.join(", ")}`);
   return r;

@@ -139,13 +139,14 @@ pub mod ids {
     pub const KEEP_WORLD: &str = "keep_world";
     pub const CPUFIX_STREAM_FETCH_AHEAD: &str = "cpufix.stream_fetch_ahead";
     pub const CPUFIX_GC_WALK: &str = "cpufix.gc_walk";
+    pub const CPUFIX_SEARCH_LISTS: &str = "cpufix.search_lists";
     pub const VISFIX_NEAR_BOX: &str = "visfix.near_box";
     pub const SHADERFIX_TERRAIN_SHADOW: &str = "shaderfix.terrain_shadow";
 }
 
 /// Process-wide hierarchical registry of every ASE client optimization. Index order is the
 /// `ARK_OPT_BISECT_MASK` bit order, so append new entries at the end (max 64).
-pub static OPT_REGISTRY: [OptDescriptor; 22] = [
+pub static OPT_REGISTRY: [OptDescriptor; 23] = [
     OptDescriptor::new(ids::HOOKS_ROOT, OptTier::Tier0, ReloadScope::HotToggle, &["hooks"], &[], true),
     OptDescriptor::new(ids::VISFIX, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::VIS_ORACLE, OptTier::Tier0, ReloadScope::HotToggle, &["visibility", "streaming"], &[ids::HOOKS_ROOT, ids::VISFIX], true),
@@ -173,8 +174,10 @@ pub static OPT_REGISTRY: [OptDescriptor; 22] = [
     OptDescriptor::new(ids::CPUFIX_GC_WALK, OptTier::Tier0, ReloadScope::HotToggle, &["memory", "gc"], &[ids::CPUFIX], false),
     // Off until the on/off frames are compared (`ARK_OPT_ENABLE=visfix.near_box`).
     OptDescriptor::new(ids::VISFIX_NEAR_BOX, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::VISFIX], false),
-    // Off until it has run in the real client (`ARK_OPT_ENABLE=shaderfix.terrain_shadow`); the same bits in every recorded scene.
-    OptDescriptor::new(ids::SHADERFIX_TERRAIN_SHADOW, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "shaders"], &[ids::HOOKS_ROOT], false),
+    // The same bits as stock in every recorded scene, one of them in fast flight; the proof is in `tools/parity/ledger.json`.
+    OptDescriptor::new(ids::SHADERFIX_TERRAIN_SHADOW, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "shaders"], &[ids::HOOKS_ROOT], true),
+    // Off until its check has run in the real client (`ARK_SEARCH_CHECK=1`: the same hits, and both times).
+    OptDescriptor::new(ids::CPUFIX_SEARCH_LISTS, OptTier::Tier0, ReloadScope::HotToggle, &["computations", "physics"], &[ids::CPUFIX], false),
 ];
 
 /// Parsed override spec (`ARK_ALL_OPTS`, `ARK_OPT_DISABLE`, `ARK_OPT_ENABLE`, `ARK_OPT_BISECT_*`).
@@ -375,8 +378,8 @@ pub fn init(override_path: Option<&Path>, streaming: bool) -> usize {
 /// changes on the next payload swap or launch. Add an id here only when its module both checks
 /// [`is_enabled`] at run time and can install late (chat hooks on its first HUD frame; keep_world
 /// rides the LoadMap hook every build installs).
-pub const LIVE_APPLY: [&str; 6] =
-    [ids::CHAT, ids::VIS_ORACLE, ids::WHEEL, ids::KEEP_WORLD, ids::VISFIX_NEAR_BOX, ids::SHADERFIX_TERRAIN_SHADOW];
+pub const LIVE_APPLY: [&str; 7] =
+    [ids::CHAT, ids::VIS_ORACLE, ids::WHEEL, ids::KEEP_WORLD, ids::VISFIX_NEAR_BOX, ids::SHADERFIX_TERRAIN_SHADOW, ids::CPUFIX_SEARCH_LISTS];
 
 /// What one sidecar re-read changed.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -561,7 +564,7 @@ mod tests {
 
     /// Opts that ship off until proven in the real game; everything else defaults on.
     const OFF_BY_DEFAULT: [&str; 9] =
-        [ids::BOOT_MALLOCFIX, ids::BOOT_TICKFIX, ids::BOOT_CHUNKMERGE, ids::CHAT, ids::KEEP_WORLD, ids::CPUFIX_STREAM_FETCH_AHEAD, ids::CPUFIX_GC_WALK, ids::VISFIX_NEAR_BOX, ids::SHADERFIX_TERRAIN_SHADOW];
+        [ids::BOOT_MALLOCFIX, ids::BOOT_TICKFIX, ids::BOOT_CHUNKMERGE, ids::CHAT, ids::KEEP_WORLD, ids::CPUFIX_STREAM_FETCH_AHEAD, ids::CPUFIX_GC_WALK, ids::VISFIX_NEAR_BOX, ids::CPUFIX_SEARCH_LISTS];
 
     #[test]
     fn defaults_keep_everything_on_and_all_opts_zero_is_stock() {

@@ -11,5 +11,17 @@
       "loadfix",
       "loadfix.stream_file"
     ]
-  }
+  },
+  "client_opts_proven": [
+    {
+      "id": "shaderfix.terrain_shadow",
+      "at": "2026-12-22",
+      "how": "perf-loop gpu <session> --swap over nine recorded scenes, one in fast flight: 0 of 518,400 values written differ in any, the game against itself also 0; then on and off in the running game, stopped views compared by eye",
+      "covers": [
+        "ark-render/crates/ark-render/src/shaderfix/terrain_shadow.hlsl",
+        "ark-render/crates/ark-render/src/shaderfix/terrain_shadow.dxbc"
+      ],
+      "code_hash": "757f71504c29c00e"
+    }
+  ]
 }

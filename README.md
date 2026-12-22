@@ -65,19 +65,20 @@ Players run ARK's own D3D11 renderer with our patches in it. No replacement rend
 | `visfix`, `vis_oracle` | Faster "is it in view" test, repaired hidden-object lookup; the camera snapshot now only orders texture downloads | `ark-render/crates/ark-render/src/visfix`, `ark-render/crates/ark-render/src/vis_oracle` |
 | `cpufix`, `cpufix.gc_incremental_purge` | Name, engram, fog-map and weak-pointer lookups; object clean-up spread over frames | `ark-render/crates/ark-render/src/cpufix` |
 | `loadfix`, `loadfix.stream_file` | Faster loading, Tiny Streaming | `ark-render/crates/ark-render/src/loadfix` |
+| `shaderfix.terrain_shadow` | ARK's mountain-shadow shader, rewritten: card time 1.5-1.8 to 0.3-0.6 ms a frame, the same bits in nine recorded scenes | `ark-render/crates/ark-render/src/shaderfix` |
 | `browserfix`, `graphics`, `hitreg`, `dino_collision`, `buildfix`, `wheel` | Server list, settings fixes, hits, collision, building, radial wheels | `ark-render/crates/ark-render/src` |
 
 **Built but OFF**
 
 | What | Measured | Why it is off, and what is left |
 |---|---|---|
-| `boot.tickfix`: rewrite of the game's tick list | The whole `-arkriskyfixes` bundle (these four rows plus the gates under Dropped), Dec 22 2026, median of three launches each way: main thread 8.4 to 7.1 ms at a base, 9.3 to 7.3 in the jungle, 10.5 to 8.5 near creatures; FPS 100 to 110, 85 to 91, 84 to 83 (the card was the limit). Alone: not measured. The list itself costs ARK 2.1 of 10.3 ms a frame at the base | **Finish first.** The Dec 7 2026 safety audit found freed tick entries read again (crash) and ticks run twice or late. Left: refresh the level list every frame, check that prerequisites are alive, skip ticks the engine already queued |
+| `boot.tickfix`: rewrite of the game's tick list | The whole `-arkriskyfixes` bundle (these four rows plus the gates under Dropped), Dec 22 2026, median of three launches each way: main thread 8.4 to 7.1 ms at a base, 9.3 to 7.3 in the jungle, 10.5 to 8.5 near creatures; FPS 100 to 110, 85 to 91, 84 to 83 (the card was the limit). Alone: not measured. Keeping the list costs ARK about 0.9 of 10.3 ms a frame at the base (call stacks, Dec 22 2026); the rest of its `StartFrame` is real ticks | **Redesign, don't repair.** Every bug below comes from keeping its own copy of the list. Keep none: walk ARK's list each frame and hand the scheduler a few jobs that each run many ticks in ARK's order. The Dec 7 2026 safety audit found freed tick entries read again (crash) and ticks run twice or late. Left: refresh the level list every frame, check that prerequisites are alive, skip ticks the engine already queued |
 | `boot.mallocfix`: lock-free memory allocator | Only as part of the bundle | Two races can corrupt memory. A second design without them (`mallocfix/small.rs`) sits unmerged in `t3/client-resources-first-principles`; finish that one |
 | `boot.chunkmerge`: joins base walls into 32 m pieces | 3,000-piece base, no graphics card: 2,201 to 1,414 draws | One certain crash, destroyed walls stay visible, stutter while a base loads. Left: rebuild how pieces are tracked, then compare pictures |
 | Terrain-light copy, dino bounds, interface and function lookups in `cpufix` | Only as part of the bundle | Behind `-arkriskyfixes`. Each needs a small guard (is the cached thing still alive?), then its own switch and timing |
-| `shaderfix.terrain_shadow`: ARK's mountain-shadow shader | Card time 1.5-1.8 to 0.3-0.6 ms, the same bits in nine recorded scenes; runs in the real client | **Ready next.** Left: a check in motion |
 | `cpufix.gc_walk` | Two clean-up passes 33 to 7.6 ms and 26 to 4.4 ms, offline model | Not timed in the real client |
 | `cpufix.stream_fetch_ahead` | Loop 2.4-3.8x faster, offline model; about 4% of the main thread | Not timed in the real client |
+| `cpufix.search_lists`: a physics search for creatures no longer walks the ground and buildings | These searches take about 0.13 of 7.4 ms on the main thread at a base (hidden rig, Dec 22 2026), so that is the most it can save | New. Left: its own check in the real client (`ARK_SEARCH_CHECK=1`), then on |
 | `visfix.near_box` | No clear gain in the rig | Pictures not compared; low value |
 | `keep_world`: keep the world through a server handover | Back in 3.0 s on a test map, no map load | Needs repeated handovers on test maps |
 | `chat`: our chat box | - | Enter opened no input on Dec 13 2026; the fix landed, nobody has confirmed it in play |

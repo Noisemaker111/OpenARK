@@ -23,8 +23,8 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::System::WindowsProgramming::QueryThreadCycleTime;
 use windows::core::HSTRING;
 
-/// Stack bytes copied per sample; frames above that are not seen.
-const STACK: usize = 64 << 10;
+/// Stack bytes copied per sample; frames above that are not seen. One multi-hit sweep or overlap in ARK uses 66 KB.
+const STACK: usize = 256 << 10;
 /// Zeroed room after the copy, so an unwind of a huge frame reads zeros instead of running off the buffer.
 const ROOM: usize = 1 << 20;
 const FRAMES: usize = 160;
