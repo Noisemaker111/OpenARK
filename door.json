@@ -1,4 +1,5 @@
 {
+  "parallelStages": true,
   "install": [
     {
       "dir": ".",
@@ -50,6 +51,11 @@
     {
       "name": "windows client compile",
       "crates": true,
+      "onlyCrates": [
+        "ark-render",
+        "ark-loader",
+        "ark-patcher"
+      ],
       "env": {
         "CARGO_TARGET_DIR": "{cache}/target-win"
       },
