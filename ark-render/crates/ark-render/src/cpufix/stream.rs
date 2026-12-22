@@ -7,9 +7,9 @@
 //! only right before using it. This asks for the whole slice first, then runs the game's own loop
 //! unchanged: same textures, same order, same results.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 
-use game_toolkit::call::transmute_addr;
+use game_toolkit::call::{fn_addr, transmute_addr};
 use game_toolkit::ptr::{DefaultUserAddr, GamePtr};
 use game_toolkit::warm::{Reads, fetch_rows};
 
@@ -34,6 +34,7 @@ mod manager {
 /// +0x48 and `PlatformData` (+0xF8) at +0x18.
 const READS: Reads = Reads { stride: 0xa8, object: &[0x40, 0x80, 0xc0, 0x140], behind: &[(0x58, 0x48), (0xf8, 0x18)] };
 
+type UpdateFn = unsafe extern "system" fn(usize, usize, i32, i32);
 static ORIG: AtomicUsize = AtomicUsize::new(0);
 
 /// The rows the game is about to walk: its own arithmetic (`02a47221..02a47247`), with 32-bit wrap.
@@ -55,7 +56,7 @@ unsafe extern "system" fn update_streaming_textures(this: usize, context: usize,
             }
         }
     }
-    let original: unsafe extern "system" fn(usize, usize, i32, i32) = unsafe { transmute_addr(ORIG.load(Ordering::Relaxed)) };
+    let original: UpdateFn = unsafe { transmute_addr(ORIG.load(std::sync::atomic::Ordering::Relaxed)) };
     unsafe { original(this, context, stage, stages) }
 }
 
@@ -64,7 +65,7 @@ pub(super) fn install(at: &dyn Fn(&str) -> Option<usize>) {
         crate::log("cpufix: texture-streaming fetch-ahead skipped (symbol missing)");
         return;
     };
-    match unsafe { crate::host::hook_detour(addr, PROLOGUE, update_streaming_textures as *const () as usize, &ORIG) } {
+    match unsafe { crate::host::hook_detour(addr, PROLOGUE, fn_addr(update_streaming_textures as UpdateFn), &ORIG) } {
         Ok(_) => crate::log("cpufix: texture-streaming fetch-ahead installed"),
         Err(e) => crate::log(&format!("cpufix: texture-streaming fetch-ahead skipped ({e})")),
     }
