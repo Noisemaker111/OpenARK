@@ -18,6 +18,7 @@
 
 pub mod color;
 pub mod coords_card;
+pub mod day_badge;
 pub mod draw_cmd;
 pub mod dump;
 pub mod geom;

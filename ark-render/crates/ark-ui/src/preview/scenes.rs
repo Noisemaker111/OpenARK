@@ -29,6 +29,7 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "tame-card", about: "card beside a pinged wild dino: fresh, half knocked out and hurt, Ascendant crossbow on the hotbar (2x size)", w: 1100.0, h: 420.0, build: tame_card },
     Scene { name: "reload-card", about: "the what-changed card after a reload, top-right on a 1920x1080 HUD: Dec 21's six lines (the maps still on their way), +16 more", w: 1920.0, h: 1080.0, build: reload_card },
     Scene { name: "coords-card", about: "Coords Card preview", w: 1280.0, h: 720.0, build: coords_card },
+    Scene { name: "day-badge", about: "Day Badge preview", w: 1280.0, h: 720.0, build: day_badge },
 ];
 
 /// Dec 21's reload as `tools/reload.ts` picks it (`reload --plan --since ddde4138`), read into the card the way
@@ -177,6 +178,21 @@ fn coords_card(list: &mut DrawList) {
         let (w, h) = size(list, m, 1.5);
         let (x, y) = place(list, w, 1.5);
         draw(list, m, x, y + i as f32 * (h + 18.0), 1.0, 1.5);
+    }
+}
+
+/// Sample data for `day-badge`: clear day, raining afternoon, and cold night.
+fn day_badge(list: &mut DrawList) {
+    use crate::day_badge::{Model, draw, place, size};
+    let samples = [
+        Model { day_number: 14, time_hours: 9.25, day_start: 5.5, day_end: 21.0, is_raining: false },
+        Model { day_number: 14, time_hours: 16.5, day_start: 5.5, day_end: 21.0, is_raining: true },
+        Model { day_number: 15, time_hours: 2.25, day_start: 5.5, day_end: 21.0, is_raining: false },
+    ];
+    for (i, m) in samples.iter().enumerate() {
+        let (w, h) = size(list, m, 1.5);
+        let (x, y) = place(list, w, 1.5);
+        draw(list, m, x, y + i as f32 * (h + 14.0), 1.0, 1.5);
     }
 }
 
