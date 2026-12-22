@@ -237,5 +237,27 @@ if (import.meta.main) {
 
   const report = setupWorktree(repoDir, { check });
   console.log(asJson ? JSON.stringify(report, null, 2) : formatWorktreeSetupReport(report));
+  // Surface current live cluster truth (cached <=30 s or fast live brief) so new ARK agents never plan blind.
+  if (!asJson && !check) {
+    const briefFile = join(resolve(repoDir), "..", "target", "live-brief.txt");
+    const altBrief = join(resolve(repoDir), "target", "live-brief.txt");
+    const targetBrief = existsSync(altBrief) ? altBrief : existsSync(briefFile) ? briefFile : null;
+    if (targetBrief) {
+      try {
+        const text = readFileSync(targetBrief, "utf8").trim();
+        if (text) console.log(`\n${text}`);
+      } catch {}
+    } else {
+      const liveScript = join(resolve(repoDir), "tools", "live-truth.ts");
+      if (existsSync(liveScript)) {
+        const res = spawnSync(process.execPath, [liveScript, "--brief", "--cached"], {
+          cwd: resolve(repoDir),
+          encoding: "utf8",
+          timeout: 5000,
+        });
+        if (res.status === 0 && res.stdout?.trim()) console.log(`\n${res.stdout.trim()}`);
+      }
+    }
+  }
   process.exit(report.ok ? 0 : 1);
 }

@@ -862,7 +862,7 @@ describe("REGISTRY", () => {
 
   test("no ASA delegations or removed internal commands remain registered", () => {
     const names = REGISTRY.map((e) => e.name);
-    for (const gone of ["manifest", "perf", "prove", "play", "pulse", "recon", "rcon", "save", "setup-server", "issues", "live", "tool"] as const) {
+    for (const gone of ["manifest", "perf", "prove", "play", "pulse", "recon", "rcon", "save", "setup-server", "issues", "tool"] as const) {
       expect(names).not.toContain(gone);
     }
     expect(names).toContain("usage");

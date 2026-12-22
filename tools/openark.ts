@@ -423,6 +423,7 @@ export const REGISTRY: Delegation[] = [
   { name: "agent-e2e", group: "run", blurb: "end-to-end in-game agent driver: launch -> settings/console/browser/join/play steps with timed JSON report (--dry-run uses a fake pipe)", script: { ark: "../tools/agent-e2e.ts" }, ownsFlags: true },
   { name: "sim", group: "run", blurb: "Tier-0 cooked-asset & formula simulator: inspect uassets, taming, sweeps, supply crates, live calibration (no game launch)", script: { ark: "../tools/sim/sim.ts" }, ownsFlags: true },
   // server & live
+  { name: "live", group: "server", blurb: "one truth read live from running maps, panel & clients vs cluster/wanted.json (`--brief`, `diff`, `check`, `watch`, `gaps`, `--json`)", script: { ark: "../tools/live-truth.ts" }, ownsFlags: true },
   { name: "server", group: "server", blurb: "every server owner action over HTTPS, no SSH: `openark server <cmd>` (help lists them), `openark server mcp` (MCP stdio)", script: { ark: "../tools/server-mcp.ts" }, ownsFlags: true },
   { name: "vps", group: "server", blurb: "ASE cluster/host operations; no args lists every verb with an example (never raw ssh to the game host)", script: { ark: "tools/vps.ts" }, ownsFlags: true },
   { name: "ship", group: "server", blurb: "ship ASE payloads live (vps.ts ship)", script: { ark: "tools/vps.ts" }, prefix: [] },
@@ -761,6 +762,14 @@ async function cmdPack(args: string[], root?: string): Promise<number> {
   console.log(`## artifacts (${hits.length})`);
   for (const h of hits) console.log(`${path.basename(h.file)}  ${humanSize(h.size)}  sha256:${h.sha256}  ${h.file}`);
   if (!hits.length) console.log(`(none built yet — openark verify ${pkg})`);
+  const briefPath = path.join(fileURLToPath(new URL("../", import.meta.url)), "target", "live-brief.txt");
+  if (existsSync(briefPath)) {
+    try {
+      const ageMs = Date.now() - statSync(briefPath).mtimeMs;
+      const text = (await Bun.file(briefPath).text()).trim();
+      if (text) console.log(`\n## live truth (${Math.round(ageMs / 1000)}s old — refresh: openark live --brief)\n${text}`);
+    } catch {}
+  }
   return 0;
 }
 

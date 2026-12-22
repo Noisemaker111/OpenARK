@@ -6,6 +6,7 @@ Jon sets the product direction (non-technical partner). Agents own implementatio
 
 ## Commands
 
+- `bun tools/openark.ts live --brief` — live cluster truth read directly from running maps, panel, and clients vs `cluster/wanted.json` (mods incl. Workshop replacements, builds, settings, features, drift). Always trust this over prose ledgers or handoffs.
 - `bun tools/openark.ts commands` — list all CLI commands and usage.
 - `bun tools/openark.ts rust-loop plan` — live Rust server score and next offline batch (replaces any status doc).
 - `bun tools/openark.ts hygiene-check` — root docs (`README.md`, `AGENTS.md`, `docs/`), drift, rails, FString and raw-offset gate.
