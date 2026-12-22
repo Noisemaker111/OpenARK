@@ -354,7 +354,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
                 host::register_on_device(Some(on_device));
             }
             if plan.install_boot_perf_hooks {
-                if in_shootergame() && risky && opt_on(ids::BOOT_MALLOCFIX) {
+                if in_shootergame() && opt_on(ids::BOOT_MALLOCFIX) {
                     mallocfix::install();
                 }
                 if headless::requested() {
@@ -382,7 +382,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             if opt_on(ids::CPUFIX) {
                 cpufix::install();
             }
-            if !hotswap && risky {
+            if !hotswap {
                 if opt_on(ids::BOOT_TICKFIX) {
                     tickfix::install();
                 }

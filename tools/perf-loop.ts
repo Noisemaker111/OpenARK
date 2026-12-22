@@ -270,14 +270,19 @@ const STOCK_SCENES = ["home", "jungle", "creatures", "redwood"];
 /** The machine is the player's again: no retry, no second launch. */
 class StoodDown extends Error {}
 
-async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string, env: Record<string, string> = {}): Promise<void> {
+async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string, env: Record<string, string> = {}, first: string[] = [], launch = ""): Promise<void> {
   const frames = kind === "frames";
-  const pid = up(lease, 60, ["--map", "TheIsland"], lease.paths.desktop, false, { env: { ...env, ...(kind === "stock" ? { ARK_ALL_OPTS: "0" } : {}) } });
+  const log = rigLog(lease.slot);
+  const started = () => (existsSync(log) ? readFileSync(log, "utf8").split("ark_symbols.bin loaded").length : 0);
+  const before = started();
+  const pid = up(lease, 60, ["--map", "TheIsland", ...(launch ? ["--switches", launch] : [])], lease.paths.desktop, false, { env: { ...env, ...(kind === "stock" ? { ARK_ALL_OPTS: "0" } : {}) } });
   lease.bindPid(pid);
   // Ends the rig's ARK within a second of the player opening theirs or anything else heavy, whatever this script is doing.
   const guard = Bun.spawn([join(BIN, "stand-down.exe"), String(pid)], { stdout: "pipe", stderr: "pipe", windowsHide: true });
   const stoodDown = async () => (guard.exitCode === null ? null : guard.exitCode === 0 ? "the rig's ARK ended by itself" : (await new Response(guard.stdout).text()).trim() || `the watchdog failed: ${(await new Response(guard.stderr).text()).trim()}`);
   const tool = (exe: string, ...args: string[]) => sh([join(BIN, `${exe}.exe`), ...args], { timeoutS: 200 }).trim();
+  // The recorder changes the program's name in memory, and our client installs nothing in a program it doesn't know as ARK.
+  for (let i = 0; frames && started() === before && i < 600; i++) await wait(0.05);
   if (frames) say(tool("recorder", "attach", String(pid), RECORDER, join(out, "frame")));
   const game = (...args: string[]) => openark(["game", ...args, "--pid", String(pid)], [0], undefined, lease);
   const cmd = (line: string) => game("console", line);
@@ -289,9 +294,8 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
     throw why ? new StoodDown(why) : e;
   }
   game("spawn", "--timeout", "120");
-  for (const c of ["cheat God", "cheat InfiniteStats", "cheat gcm", "t.MaxFPS 0"]) cmd(c);
+  for (const c of ["cheat God", "cheat InfiniteStats", "cheat gcm", "t.MaxFPS 0", ...first]) cmd(c);
   writeFileSync(join(out, `settings-${kind}.json`), game("settings", "--json"));
-  const log = rigLog(lease.slot);
   const framesLine = (label: string) => readFileSync(log, "utf8").split("\n").findLast((l) => l.includes(`LIVE_FRAMES`) && l.includes(label));
   const time = async (what: string) => {
     const l = `switch-${what}-${Date.now()}`;
@@ -401,14 +405,14 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
         row.gpu = sh(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,clocks.gr,power.draw", "--format=csv,noheader"]).trim();
         await during(11);
         row.stacks = tool("cpu-record", "stacks", String(pid), "10", join(out, `${s.name}${kind === "stock" ? "-stock" : ""}.stacks`));
-        if (kind === "clean" && s.name === "home") row.snapshot = tool("cpu-record", "snapshot", String(pid), join(out, `${s.name}.dmp`));
+        if (kind === "clean" && s.name === "home" && !launch) row.snapshot = tool("cpu-record", "snapshot", String(pid), join(out, `${s.name}.dmp`));
       }
       game("screenshot", join(out, `${s.name}-${kind}.png`));
       if (s.inventory) game("close");
       appendFileSync(join(out, "scenes.jsonl"), `${JSON.stringify(row)}\n`);
       say(`${kind} ${s.name}: ${row.frames ?? "no frame times"}${row.mb ? `, recorded ${row.mb} MB` : ""} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
       // Last: a setting that ends the game must not cost the scene its row.
-      if (kind === "clean" && SWITCH_SCENES.includes(s.name)) await trySwitches(s.name);
+      if (kind === "clean" && !launch && SWITCH_SCENES.includes(s.name)) await trySwitches(s.name);
     } catch (e) {
       // One bad scene must not cost another game launch; a dead game ends the session.
       say(`${kind} ${s.name} FAILED: ${(e as Error).message.split("\n").slice(0, 3).join(" ")}`);
@@ -467,7 +471,7 @@ async function record(argv: string[]): Promise<void> {
         if (build) install(lease);
         build = false;
         restore = stage(lease, argv.includes("--own-client") || argv.includes("--build"));
-        await session(lease, kind, left(kind), out, env);
+        await session(lease, kind, left(kind), out, env, opt("--console")?.split(";"), opt("--launch"));
         fresh = false; // a scene that failed in a whole launch is reported, not tried again
       } catch (e) {
         if (!(e instanceof StoodDown) || ++stops > 12) throw e;
@@ -731,7 +735,7 @@ if (import.meta.main) {
   else if (verb === "switches" && rest[0]) switches(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id> [--build | --own-client]] [--scenes a,b] [--into <name>] [--env NAME=value,...] | gpu <session> [--scenes a,b] [--try <changes>]... [--swap <shader hash>=<rewrite.hlsl>]... [--waste] [--drop] [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id> [--build | --own-client]] [--scenes a,b] [--into <name>] [--env NAME=value,...] [--console '<command>;<command>'] [--launch '<game switches>'] | gpu <session> [--scenes a,b] [--try <changes>]... [--swap <shader hash>=<rewrite.hlsl>]... [--waste] [--drop] [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
     process.exit(2);
   }
 }

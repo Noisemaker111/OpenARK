@@ -385,7 +385,8 @@ export function runningArk(): Map<number, string> {
   const out = sh(["powershell", "-NoProfile", "-Command", "Get-Process ShooterGame -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id)|$($_.Path)\" }"], { ok: [0, 1] });
   return new Map(out.split(/\r?\n/).filter(Boolean).map((l) => {
     const [pid, path] = l.split("|");
-    return [Number(pid), (path ?? "").toLowerCase()];
+    // The frame recorder gives the rig's exe a second name (tools/frame-replay's recorder.rs); Windows reports either.
+    return [Number(pid), (path ?? "").toLowerCase().replace(/shootergam_\.exe$/, "shootergame.exe")];
   }));
 }
 

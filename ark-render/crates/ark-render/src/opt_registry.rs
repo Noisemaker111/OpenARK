@@ -159,9 +159,11 @@ pub static OPT_REGISTRY: [OptDescriptor; 22] = [
     OptDescriptor::feature(ids::BUILDFIX, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["gameplay", "lighting"], &[ids::HOOKS_ROOT], true),
     OptDescriptor::new(ids::LOADFIX, OptTier::Tier0, ReloadScope::BootOnly, &["data", "load"], &[], true),
     OptDescriptor::new(ids::LOADFIX_STREAM_FILE, OptTier::Tier0, ReloadScope::BootOnly, &["data", "streaming"], &[ids::LOADFIX], true),
-    OptDescriptor::new(ids::BOOT_MALLOCFIX, OptTier::Tier0, ReloadScope::BootOnly, &["memory", "boot"], &[], true),
-    OptDescriptor::new(ids::BOOT_TICKFIX, OptTier::Tier0, ReloadScope::BootOnly, &["computations", "boot"], &[], true),
-    OptDescriptor::new(ids::BOOT_CHUNKMERGE, OptTier::Tier1, ReloadScope::BootOnly, &["graphics", "boot"], &[], true),
+    // These three were counted as on until Dec 22 2026 while `-arkriskyfixes` kept them from ever starting. The Dec 7 2026
+    // safety audit found crashes and changed ticks in each; the README's "Client rewrites" table has the bugs left to fix.
+    OptDescriptor::new(ids::BOOT_MALLOCFIX, OptTier::Tier0, ReloadScope::BootOnly, &["memory", "boot"], &[], false),
+    OptDescriptor::new(ids::BOOT_TICKFIX, OptTier::Tier0, ReloadScope::BootOnly, &["computations", "boot"], &[], false),
+    OptDescriptor::new(ids::BOOT_CHUNKMERGE, OptTier::Tier1, ReloadScope::BootOnly, &["graphics", "boot"], &[], false),
     OptDescriptor::feature(ids::CHAT, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "chat"], &[ids::HOOKS_ROOT], false),
     OptDescriptor::feature(ids::WHEEL, OptTier::Tier2OptIn, ReloadScope::HotToggle, &["ui", "input"], &[ids::HOOKS_ROOT], true),
     // A handover reconnect without LoadMap (loadfix/keep_world.rs): off until proven on testmaps.
@@ -351,6 +353,9 @@ pub fn apply_states(states: &[bool]) {
 pub fn evaluate(override_path: Option<&Path>, streaming: bool) -> Vec<bool> {
     let mut hot = OptOverrideConfig::from_env_with_override_file(override_path);
     let mut boot = OptOverrideConfig::from_process_env();
+    if crate::has_switch("-arkriskyfixes") {
+        boot.enable_patterns.push("boot.*".into());
+    }
     let user = ark_contracts::client_options::Options::load();
     hot.disable_patterns.extend(user.disabled_hooks().filter(|id| !streaming || id != ids::LOADFIX));
     boot.disable_patterns.extend(user.disabled_hooks().filter(|id| !streaming || id != ids::LOADFIX));
@@ -555,8 +560,8 @@ mod tests {
     }
 
     /// Opts that ship off until proven in the real game; everything else defaults on.
-    const OFF_BY_DEFAULT: [&str; 6] =
-        [ids::CHAT, ids::KEEP_WORLD, ids::CPUFIX_STREAM_FETCH_AHEAD, ids::CPUFIX_GC_WALK, ids::VISFIX_NEAR_BOX, ids::SHADERFIX_TERRAIN_SHADOW];
+    const OFF_BY_DEFAULT: [&str; 9] =
+        [ids::BOOT_MALLOCFIX, ids::BOOT_TICKFIX, ids::BOOT_CHUNKMERGE, ids::CHAT, ids::KEEP_WORLD, ids::CPUFIX_STREAM_FETCH_AHEAD, ids::CPUFIX_GC_WALK, ids::VISFIX_NEAR_BOX, ids::SHADERFIX_TERRAIN_SHADOW];
 
     #[test]
     fn defaults_keep_everything_on_and_all_opts_zero_is_stock() {
@@ -583,7 +588,7 @@ mod tests {
 
         let s = evaluate_opt_states(&OPT_REGISTRY, &cfg(&[("ARK_OPT_DISABLE", "hooks.root")]));
         assert!(!s[idx(ids::GRAPHICS)] && !s[idx(ids::CPUFIX_GC_INCREMENTAL_PURGE)]);
-        assert!(s[idx(ids::LOADFIX)] && s[idx(ids::BOOT_TICKFIX)], "boot opts do not hang off hooks.root");
+        assert!(s[idx(ids::LOADFIX)] && s[idx(ids::LOADFIX_STREAM_FILE)], "boot opts do not hang off hooks.root");
     }
 
     #[test]
@@ -595,7 +600,7 @@ mod tests {
             let on = s[idx(d.id)];
             match d.reload_scope {
                 ReloadScope::HotToggle => assert!(!on, "{} must follow the sidecar", d.id),
-                ReloadScope::BootOnly => assert!(on, "{} must keep its boot state", d.id),
+                ReloadScope::BootOnly => assert_eq!(on, d.default_enabled, "{} must keep its boot state", d.id),
             }
         }
     }
@@ -609,10 +614,10 @@ mod tests {
 
         let s = evaluate_opt_states(
             &OPT_REGISTRY,
-            &cfg(&[("ARK_OPT_BISECT_LO", "12"), ("ARK_OPT_BISECT_HI", "13")]),
+            &cfg(&[("ARK_OPT_BISECT_LO", "10"), ("ARK_OPT_BISECT_HI", "11")]),
         );
         assert!(s[0], "hooks.root stays on during a slice");
-        assert!(s[12] && !s[11] && !s[13]);
+        assert!(s[10] && !s[9] && !s[11]);
 
         let candidates: Vec<&str> = OPT_REGISTRY
             .iter()

@@ -59,6 +59,21 @@ fn local_game(map: &str, mods: Option<&str>) -> Result<String, String> {
     Ok(format!("{map}?GameModIds={ids}"))
 }
 
+/// Extra payload switches for `launch --switches`: only `-vulkan` and `-ark<letters/digits>` with an optional
+/// `=<letters/digits/.,_->` value, so nothing else reaches the game.
+fn valid_switches(text: &str) -> Result<Vec<String>, String> {
+    let ok = |w: &str| {
+        let Some(rest) = w.strip_prefix("-ark") else { return w == "-vulkan" };
+        let (name, value) = rest.split_once('=').map_or((rest, None), |(n, v)| (n, Some(v)));
+        !name.is_empty()
+            && name.chars().all(|c| c.is_ascii_alphanumeric())
+            && value.is_none_or(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || ".,_-".contains(c)))
+    };
+    text.split_whitespace()
+        .map(|w| if ok(w) { Ok(w.to_string()) } else { Err(format!("Bad switch '{w}' (only -vulkan and -ark..., e.g. -arkriskyfixes).")) })
+        .collect()
+}
+
 /// Which install to start: explicit flags first, then the GUI's Tiny setting, then whatever is ready.
 fn pick_install(st: &GameStatus, tiny: bool, full: bool) -> Result<Install, String> {
     let tiny_ready = st.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready);
@@ -132,7 +147,7 @@ fn tiny_not_ready(dir_valid: bool, missing: Option<&[String]>) -> String {
     format!("Tiny is not ready: {}. Run `OpenARK.exe tiny status` for the full report.", why.join("; "))
 }
 
-fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>, unattended: bool, no_launch: bool) -> Result<Started, String> {
+fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>, password: &str, desktop: Option<&str>, unattended: bool, no_launch: bool, switches: &[String]) -> Result<Started, String> {
     let st = inspect_status(&ctx.cfg, ctx.game);
     let (root, origin) = match install {
         Install::Full => {
@@ -196,7 +211,8 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
         let exe = ctx.game.exe_path(&root);
         let mut prefs = paths::read_prefs();
         prefs.skip_intro = ark_contracts::client_options::Options::load().0[ark_contracts::client_options::SPLASH];
-        let args = game_args(prefs, origin.as_deref(), map, None, offline, unattended);
+        let mut args = game_args(prefs, origin.as_deref(), map, None, offline, unattended);
+        args.extend_from_slice(switches);
         return Ok(Started {
             pid: 0,
             via: DetachVia::NotLaunched,
@@ -238,6 +254,7 @@ fn start(ctx: &Ctx, install: Install, map: Option<&str>, server: Option<&Server>
     // Both passworded and blank-password joins travel in `openark-join-request.json` carrying `join_id`.
     // `-arkoffline` only when preflight found the feeds unreachable (offline mode), never unconditional.
     let mut args = game_args(prefs, origin.as_deref(), map, None, offline, unattended);
+    args.extend_from_slice(switches);
     // Keep the payload identical on both sides of a sampler overhead comparison.
     if unattended && desktop.is_some() && map.is_some() && server.is_none()
         && std::env::var_os("ARK_BENCH_NO_LOAD_SAMPLER").is_some_and(|v| v == "1")
@@ -425,7 +442,7 @@ impl Command for Join {
         let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
         let mut password = if a.password_stdin { read_password_line(ctx)? } else { saved_password(&server) };
         let st = inspect_status(&ctx.cfg, ctx.game);
-        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password, desktop, false, a.no_launch);
+        let started = start(ctx, pick_install(&st, a.tiny, a.full)?, None, Some(&server), &password, desktop, false, a.no_launch, &[]);
         crate::gui::passwords::wipe(&mut password);
         started
     }
@@ -458,6 +475,7 @@ pub struct LaunchArgs {
     pub mods: Option<String>,
     pub desktop: Option<String>,
     pub unattended: bool,
+    pub switches: Option<String>,
     pub no_launch: bool,
 }
 
@@ -473,6 +491,7 @@ impl Command for Launch {
         Arg::text("map", "Start a local game on this map (TheIsland, Ragnarok, ...)"),
         Arg::text("mods", "With --map: load these installed mods (comma-separated Workshop ids, ?GameModIds=)"),
         Arg::text("desktop", "Start ARK on this hidden Windows desktop (never shows on screen; the accept rig uses it)"),
+        Arg::text("switches", "Extra payload switches, space separated: -vulkan or -ark... only (e.g. \"-arkriskyfixes\")"),
         Arg::flag("unattended", "Start with -unattended: engine message dialogs auto-answer and log instead of blocking the game thread (agent/rig launches)"),
         Arg::flag("no-launch", "Report what would start after the preflight installs/repairs the patch, without starting Steam or the game"),
     ];
@@ -483,7 +502,7 @@ impl Command for Launch {
         let local = a.map.as_deref().map(|m| local_game(m, a.mods.as_deref())).transpose()?;
         let st = inspect_status(&ctx.cfg, ctx.game);
         let desktop = a.desktop.as_deref().map(valid_desktop).transpose()?;
-        start(ctx, pick_install(&st, a.tiny, a.full)?, local.as_deref(), None, "", desktop, a.unattended, a.no_launch)
+        start(ctx, pick_install(&st, a.tiny, a.full)?, local.as_deref(), None, "", desktop, a.unattended, a.no_launch, &valid_switches(a.switches.as_deref().unwrap_or(""))?)
     }
 }
 
@@ -596,6 +615,11 @@ mod tests {
             game_args(prefs, None, Some("TheIsland"), None, true, false),
             ["TheIsland?listen", "-arkoffline", "-NoBattlEye", "-nosplash"]
         );
+        assert_eq!(valid_switches("-arkriskyfixes  -vulkan -arknetlag=150,30").unwrap(), ["-arkriskyfixes", "-vulkan", "-arknetlag=150,30"]);
+        assert_eq!(valid_switches("").unwrap(), Vec::<String>::new());
+        for bad in ["-log", "-ark", "-arkx=", "-arkx=a;b", "TheIsland?listen", "-ark-x"] {
+            assert!(valid_switches(bad).is_err(), "{bad}");
+        }
         // `-unattended` only when asked (rig launches): stock FMessageDialog auto-answers.
         assert_eq!(
             game_args(prefs, None, Some("TheIsland"), None, false, true),

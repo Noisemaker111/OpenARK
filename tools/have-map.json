@@ -333,6 +333,14 @@
       "note": "Always check running maps and `cluster/wanted.json` before re-implementing a server mod feature."
     },
     {
+      "id": "parked-client-rewrites",
+      "area": "patching",
+      "status": "trap",
+      "summary": "The client's biggest finished CPU rewrites (tick list, memory allocator, base-wall merger, terrain-light copy, dino bounds, function lookups) are built but only run with `-arkriskyfixes`: a safety audit on Dec 7 2026 found crashes in them. A full Vulkan renderer is archived under git tags and `-vulkan` stops at start.",
+      "canonical": "README.md \"Client rewrites: on, off, archived, dropped\"",
+      "note": "Before any client FPS, renderer, shader or allocator work, read that table: finish a parked rewrite instead of writing a new one."
+    },
+    {
       "id": "same-basename-collisions",
       "area": "openark",
       "status": "naming-trap",

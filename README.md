@@ -54,6 +54,52 @@ Download: [openark.noisemakerjon.com](https://openark.noisemakerjon.com/). Use *
 | Server | Rust server: net packet recording & package roundtrip | `openark net record/pull`; `openark pkg roundtrip/props/fields/show/defaults` | `tools/net.ts`, `games/evolved/ark-net`, `ark-render/crates/arkfix/src/netrec.rs`, `games/evolved/ark-server-abi/src/netlayout.rs`, `games/evolved/ark-package`, `games/evolved/ue-archive`, `tools/pkg.ts`, `games/evolved/ark-server-abi/src/defaults.rs`, `ark-render/crates/arkfix/src/class_defaults.rs` |
 | Server | Tiny origin (loopback fixture only), vigil, server update | `openark vps stream-service status`, `stream-origin status`; `ark vigil status`, `update` | `ark-render/tools/vps/stream-service.ts`, `ark-render/tools/vps/stream-origin.ts`, `ark-render/crates/ark-stream/src/http_serve.rs`, `ark-render/crates/livemods/src/stream_origin.rs`, `ark-render/crates/livemods/src/vigil.rs` |
 
+## Client rewrites: on, off, archived, dropped
+
+Players run ARK's own D3D11 renderer with our patches in it. No replacement renderer ships. The switchboard is `ark-render/crates/ark-render/src/opt_registry.rs`; its log line in `ark-render.log` names everything that is off. Start-up rewrites are tried in the hidden rig with `bun tools/perf-loop.ts record --launch "-arkriskyfixes"`.
+
+**On by default**
+
+| What | What it does | Code |
+|---|---|---|
+| `visfix`, `vis_oracle` | Faster "is it in view" test, repaired hidden-object lookup; the camera snapshot now only orders texture downloads | `ark-render/crates/ark-render/src/visfix`, `ark-render/crates/ark-render/src/vis_oracle` |
+| `cpufix`, `cpufix.gc_incremental_purge` | Name, engram, fog-map and weak-pointer lookups; object clean-up spread over frames | `ark-render/crates/ark-render/src/cpufix` |
+| `loadfix`, `loadfix.stream_file` | Faster loading, Tiny Streaming | `ark-render/crates/ark-render/src/loadfix` |
+| `browserfix`, `graphics`, `hitreg`, `dino_collision`, `buildfix`, `wheel` | Server list, settings fixes, hits, collision, building, radial wheels | `ark-render/crates/ark-render/src` |
+
+**Built but OFF**
+
+| What | Measured | Why it is off, and what is left |
+|---|---|---|
+| `boot.tickfix`: rewrite of the game's tick list | The whole `-arkriskyfixes` bundle (these four rows plus the gates under Dropped), Dec 22 2026, median of three launches each way: main thread 8.4 to 7.1 ms at a base, 9.3 to 7.3 in the jungle, 10.5 to 8.5 near creatures; FPS 100 to 110, 85 to 91, 84 to 83 (the card was the limit). Alone: not measured. The list itself costs ARK 2.1 of 10.3 ms a frame at the base | **Finish first.** The Dec 7 2026 safety audit found freed tick entries read again (crash) and ticks run twice or late. Left: refresh the level list every frame, check that prerequisites are alive, skip ticks the engine already queued |
+| `boot.mallocfix`: lock-free memory allocator | Only as part of the bundle | Two races can corrupt memory. A second design without them (`mallocfix/small.rs`) sits unmerged in `t3/client-resources-first-principles`; finish that one |
+| `boot.chunkmerge`: joins base walls into 32 m pieces | 3,000-piece base, no graphics card: 2,201 to 1,414 draws | One certain crash, destroyed walls stay visible, stutter while a base loads. Left: rebuild how pieces are tracked, then compare pictures |
+| Terrain-light copy, dino bounds, interface and function lookups in `cpufix` | Only as part of the bundle | Behind `-arkriskyfixes`. Each needs a small guard (is the cached thing still alive?), then its own switch and timing |
+| `shaderfix.terrain_shadow`: ARK's mountain-shadow shader | Card time 1.5-1.8 to 0.3-0.6 ms, the same bits in nine recorded scenes; runs in the real client | **Ready next.** Left: a check in motion |
+| `cpufix.gc_walk` | Two clean-up passes 33 to 7.6 ms and 26 to 4.4 ms, offline model | Not timed in the real client |
+| `cpufix.stream_fetch_ahead` | Loop 2.4-3.8x faster, offline model; about 4% of the main thread | Not timed in the real client |
+| `visfix.near_box` | No clear gain in the rig | Pictures not compared; low value |
+| `keep_world`: keep the world through a server handover | Back in 3.0 s on a test map, no map load | Needs repeated handovers on test maps |
+| `chat`: our chat box | - | Enter opened no input on Dec 13 2026; the fix landed, nobody has confirmed it in play |
+| `-vulkan`: ARK's own Vulkan renderer fed our translated shaders (`ark-render/crates/dxbc`) | All 271,200 shaders translate; FPS never measured | Tried Dec 22 2026: stops about a second after start, every time ("More than 64 resources in one descriptor set"). It also has no sky, because ARK's sky plug-in is D3D11 only. Both must be solved before it can match the picture |
+
+**Archived** (in git, not in the product)
+
+| What | Where | State |
+|---|---|---|
+| Replacement Vulkan renderer: own materials, landscape, skinned creatures | tags `archive/ark-render/rust-renderer` (ARK side, `docs/ASE_REAL_SHADER_BRIDGE.md`) and `archive/asa-render/main` (renderer) | 4.1-4.3 ms on an RTX 3070, but it guessed materials by name and never matched ARK's picture (similarity 0.43 of 1 in its last recorded score, on ARK Ascended). **Dead end for "same picture"**; the shader translator lives on in `ark-render/crates/dxbc` |
+| Real-shader bridge: ARK's own shaders on our Vulkan runner | same tags | Designed, frame hand-off tested, never drew ARK's scene. Restarting it means finishing a renderer |
+| `t3/client-resources-first-principles` | unmerged branch, see `docs/unlanded-work.md` | Scene measuring is replaced by `openark perf-loop`. Worth porting: the second allocator and the smaller streaming index. The shared-shader and terrain-lookup pieces are offline prototypes with no in-game gain shown |
+
+**Dropped: don't rebuild**
+
+| What | Exact reason |
+|---|---|
+| `vis_oracle` skipping unseen creatures' animation, position and updates | +26.5% FPS, but distant dinos looked frozen until you got close |
+| Skipping or slowing game work: stasis timer parking, `FindFloor` cache, point-of-interest, tribe-structure and HUD overlap gates | Changes what the game does; ruled out with the row above. The code still sits behind `-arkriskyfixes` and should go |
+| Menu (Slate) shortcuts, `-arkslatefix` | Clicks and Esc became sluggish in real menus |
+| Smaller plant clumps (`foliage.MinInstancesPerOcclusionQuery`, `foliage.OcclusionMaxDepth`) | Dec 22 2026: hidden plants drawn stayed the same (720 and 716 of about 870 in the jungle) |
+
 ## Architecture
 
 | Path | Responsibility |
