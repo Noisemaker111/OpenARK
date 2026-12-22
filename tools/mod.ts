@@ -1,5 +1,12 @@
 // mod.ts — `openark mod`: the seconds-long loop for building an ARK mod without launching ARK.
 //
+//   openark mod new <name> --kind ui|server [--at <iso>] [--json]
+//       Scaffold a pure UI module (ark-ui + preview scene) or pure server module (livemods
+//       mod.rs + Linux-only live.rs), stamp target/mod-started.json, and print the
+//       `Mod-started: <iso>` commit trailer for `mod clock`.
+//   openark mod clock [<range>] [--landed <iso|now>] [--json]
+//       Check every commit in <range> (or the latest push in refs/remotes/origin/main's reflog)
+//       carrying a `Mod-started: <iso>` trailer against the 10-minute budget. Exits 1 past 10 min.
 //   openark mod ui [scene] [--backdrop <png>] [--out <dir>] [--json]
 //       Render the ark-ui preview scenes to PNG: ARK's own cooked UI textures (decoded once from
 //       the local game files into a shared cache), the exact triangles the game submits
@@ -18,7 +25,7 @@
 //       Print the loop: what each step proves and what still needs the real game.
 //
 // The game is never started or touched. During work this is the whole check; landing
-// (`openark land`) queues the one reload into Jon's game.
+// (`door`) queues the one reload into Jon's game.
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -31,11 +38,17 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const ARK_RENDER = path.join(root, "ark-render");
 const TEX_CATALOG = path.join(ARK_RENDER, "crates/ark-ui/src/tex.rs");
 
-export const modUsage = `openark mod — build an ARK mod without launching ARK
+export const MOD_BUDGET_MIN = 10;
+export const MOD_BUDGET_MS = MOD_BUDGET_MIN * 60_000;
+const FUTURE_SKEW_MS = 60_000;
 
-  openark mod ui [scene] [--backdrop <png>] [--out <dir>]   render UI scenes to PNG (ARK textures, game geometry)
-  openark mod ui --dump <file.json> [--out <png>]           render a frame the game dumped (bench script \`ui-dump\`) to PNG
-  openark mod check [filter] [--crate ark-ui|livemods|all]   the mod vs the real game API (PDBs), then its pure Rust tests
+export const modUsage = `openark mod — build an ARK mod without launching ARK (10 min budget)
+
+  openark mod new <name> --kind ui|server [--at <iso>]        scaffold a mod + stamp \`Mod-started: <iso>\` trailer
+  openark mod clock [<range>] [--landed <iso|now>]            fail (exit 1) if any Mod-started commit took > ${MOD_BUDGET_MIN} min
+  openark mod ui [scene] [--backdrop <png>] [--out <dir>]     render UI scenes to PNG (ARK textures, game geometry)
+  openark mod ui --dump <file.json> [--out <png>]             render a frame the game dumped (bench script \`ui-dump\`) to PNG
+  openark mod check [filter] [--crate ark-ui|livemods|all]    the mod vs the real game API (PDBs), then its pure Rust tests
   openark mod check --api                                     the game-API check alone
 
 Where mod code goes so this loop covers it:
@@ -46,12 +59,15 @@ Where mod code goes so this loop covers it:
 
 During work this loop is the whole check: never reload into Jon's game or The Island mid-work.
   real actors (scale, collision, net) on a test server   openark sim run <scenario> --testmap <map>
-  into Jon's game                                        landing: openark land queues the one in-game reload`;
+  into Jon's game                                        landing: door queues the one in-game reload`;
 
 export interface ModArgs {
-  sub: "ui" | "check" | "help";
+  sub: "ui" | "check" | "new" | "clock" | "help";
   filter: string;
   crate: "ark-ui" | "livemods" | "all";
+  kind?: "ui" | "server";
+  at?: string;
+  landed?: string;
   backdrop?: string;
   out?: string;
   /** `mod ui --dump <file.json>`: a frame the game wrote, instead of the scenes. */
@@ -62,14 +78,493 @@ export interface ModArgs {
 
 export function parseModArgs(args: string[]): ModArgs {
   const json = wantsJson(args);
-  const sub = args[0] === "ui" || args[0] === "check" ? args[0] : "help";
-  const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump"]);
+  const head = args[0];
+  const sub = head === "ui" || head === "check" || head === "new" || head === "clock" ? head : "help";
+  const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump", "--kind", "--landed", "--at"]);
   const positional = args.slice(1).filter((a, i, all) => !a.startsWith("--") && !valueFlags.has(all[i - 1] ?? ""));
   const crate = flagValue(args, "--crate") ?? (sub === "ui" ? "ark-ui" : "all");
   if (crate !== "ark-ui" && crate !== "livemods" && crate !== "all") throw new Error(`mod: --crate must be ark-ui, livemods or all (got ${crate})`);
   const dump = flagValue(args, "--dump");
   if (args.includes("--dump") && !dump) throw new Error("mod ui --dump takes a dump file (ui/<name>.json from a run)");
-  return { sub, filter: positional[0] ?? "", crate, backdrop: flagValue(args, "--backdrop"), out: flagValue(args, "--out"), dump, api: args.includes("--api"), json };
+  const rawKind = flagValue(args, "--kind");
+  if (sub === "new") {
+    if (!positional[0]) throw new Error("mod new: pass a mod name (`openark mod new <name> --kind ui|server`)");
+    if (rawKind !== "ui" && rawKind !== "server") throw new Error(`mod new: --kind must be ui or server (got ${rawKind ?? "none"})`);
+  }
+  const at = flagValue(args, "--at");
+  if (args.includes("--at") && (!at || !Number.isFinite(Date.parse(at)))) throw new Error(`mod new --at takes a valid ISO timestamp (got ${at ?? "none"})`);
+  const landed = flagValue(args, "--landed");
+  if (args.includes("--landed") && (!landed || (landed !== "now" && !Number.isFinite(Date.parse(landed))))) {
+    throw new Error(`mod clock --landed takes an ISO timestamp or "now" (got ${landed ?? "none"})`);
+  }
+  return {
+    sub,
+    filter: positional[0] ?? "",
+    crate,
+    kind: rawKind === "ui" || rawKind === "server" ? rawKind : undefined,
+    at,
+    landed,
+    backdrop: flagValue(args, "--backdrop"),
+    out: flagValue(args, "--out"),
+    dump,
+    api: args.includes("--api"),
+    json,
+  };
+}
+
+// ---------------------------------------------------------------- mod new (scaffold + stamp)
+
+const RUST_KEYWORDS = new Set([
+  "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+  "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+  "ref", "return", "self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use",
+  "where", "while", "abstract", "become", "box", "do", "final", "gen", "macro", "override", "priv",
+  "try", "typeof", "unsized", "virtual", "yield",
+]);
+
+export interface ModNames {
+  raw: string;
+  snake: string;
+  scene: string;
+  title: string;
+}
+
+export function modNames(raw: string): ModNames {
+  const s = raw.trim();
+  if (s.length < 2 || s.length > 40 || !/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/.test(s)) {
+    throw new Error(`mod new: name must be 2-40 lowercase ascii chars (a-z, 0-9, '-' or '_'), starting with a letter (got ${JSON.stringify(raw)})`);
+  }
+  const snake = s.replace(/-/g, "_");
+  if (RUST_KEYWORDS.has(snake)) throw new Error(`mod new: "${snake}" is a Rust keyword`);
+  const scene = s.replace(/_/g, "-");
+  const title = snake.split("_").map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ");
+  return { raw: s, snake, scene, title };
+}
+
+/** Insert `pub mod <name>;` alphabetically into a crate's `lib.rs` without splitting `#[...]` attributes from their module. */
+export function insertPubMod(src: string, name: string): string {
+  const eol = src.includes("\r\n") ? "\r\n" : "\n";
+  const lines = src.split(eol);
+  if (lines.some((l) => l.trim() === `pub mod ${name};`)) throw new Error(`pub mod ${name}; already exists`);
+  let first = -1;
+  let last = -1;
+  let insertAt = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^pub mod ([a-z_][a-z0-9_]*);$/.exec(lines[i]!);
+    if (!m) continue;
+    let start = i;
+    while (start > 0 && lines[start - 1]!.trimStart().startsWith("#[")) start--;
+    if (first < 0) first = start;
+    last = i;
+    if (insertAt < 0 && m[1]! > name) insertAt = start;
+  }
+  if (first < 0) throw new Error("could not find any `pub mod ...;` declaration");
+  if (insertAt < 0) insertAt = last + 1;
+  lines.splice(insertAt, 0, `pub mod ${name};`);
+  return lines.join(eol);
+}
+
+export function uiModTemplate(n: ModNames): string {
+  return `//! ${n.title}: plain data in, \`DrawList\` out.
+//! The payload (\`ark-render\`) reads the game into \`Model\` and calls \`draw\`;
+//! \`openark mod ui ${n.scene}\` renders its preview scene to PNG without launching ARK.
+
+use crate::color::palette;
+use crate::draw_cmd::{DrawList, TextAlign, TextStyle};
+use crate::geom::FontKind;
+use crate::widgets::{draw_ark_divider, draw_ark_tooltip_frame};
+
+/// One label/value row on the card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub label: String,
+    pub value: String,
+}
+
+/// Pure view model for ${n.title}.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    pub title: String,
+    pub rows: Vec<Row>,
+}
+
+const CARD_W: f32 = 300.0;
+const PAD: f32 = 14.0;
+const HEADER_H: f32 = 34.0;
+const ROW_H: f32 = 18.0;
+
+/// Width and height of \`m\` at \`scale\`.
+pub fn size(list: &DrawList, m: &Model, scale: f32) -> (f32, f32) {
+    let w = (CARD_W * scale).min((list.clip_x * 0.45).max(180.0));
+    let h = (HEADER_H + m.rows.len() as f32 * ROW_H + PAD) * scale;
+    (w, h)
+}
+
+/// Default placement (top-right margin).
+pub fn place(list: &DrawList, w: f32, scale: f32) -> (f32, f32) {
+    ((list.clip_x - w - 24.0 * scale).max(8.0), 54.0 * scale)
+}
+
+/// Draws \`m\` with its top-left at (\`x\`, \`y\`) at opacity \`alpha\`.
+pub fn draw(list: &mut DrawList, m: &Model, x: f32, y: f32, alpha: f32, scale: f32) {
+    if alpha <= 0.01 || m.rows.is_empty() {
+        return;
+    }
+    let (w, h) = size(list, m, scale);
+    let pad = PAD * scale;
+    let start = list.cmds.len();
+
+    draw_ark_tooltip_frame(list, x, y, w, h);
+    let title_y = y + 17.0 * scale;
+    list.draw_styled_text(x + pad, title_y, &m.title, TextStyle::HeaderGoBold, FontKind::Normal, 0.90 * scale, palette::ARK_HEADER_TEXT, TextAlign::Left, true);
+    draw_ark_divider(list, x + pad, y + (HEADER_H - 4.0) * scale, w - pad * 2.0);
+
+    let mut cy = y + HEADER_H * scale;
+    for row in &m.rows {
+        let mid_y = cy + ROW_H * 0.5 * scale;
+        list.draw_styled_text(x + pad, mid_y, &row.label, TextStyle::HudShadowed, FontKind::Small, 0.80 * scale, palette::ARK_UI_TEXT, TextAlign::Left, true);
+        list.draw_styled_text(x + w - pad, mid_y, &row.value, TextStyle::StatValue, FontKind::Small, 0.80 * scale, palette::ARK_HEADER_TEXT, TextAlign::Right, true);
+        cy += ROW_H * scale;
+    }
+    list.fade_from(start, alpha);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::draw_cmd::DrawCmd;
+
+    fn sample() -> Model {
+        Model {
+            title: "${n.title.toUpperCase()}".into(),
+            rows: vec![Row { label: "Status".into(), value: "Ready".into() }],
+        }
+    }
+
+    #[test]
+    fn nothing_drawn_when_empty_or_faded() {
+        let mut list = DrawList::new(1280.0, 720.0);
+        draw(&mut list, &Model { title: "EMPTY".into(), rows: vec![] }, 10.0, 10.0, 1.0, 1.0);
+        draw(&mut list, &sample(), 10.0, 10.0, 0.0, 1.0);
+        assert!(list.cmds.is_empty());
+    }
+
+    #[test]
+    fn draws_title_and_rows_on_screen() {
+        let mut list = DrawList::new(1280.0, 720.0);
+        let m = sample();
+        let (w, _) = size(&list, &m, 1.0);
+        let (x, y) = place(&list, w, 1.0);
+        assert!(x >= 0.0 && x + w <= 1280.0 && y > 0.0);
+        draw(&mut list, &m, x, y, 1.0, 1.0);
+        let texts: Vec<&str> = list.cmds.iter().filter_map(|c| if let DrawCmd::Text { text, .. } = c { Some(text.as_str()) } else { None }).collect();
+        assert_eq!(texts, vec!["${n.title.toUpperCase()}", "Status", "Ready"]);
+    }
+}
+`;
+}
+
+export function uiSceneFnTemplate(n: ModNames): string {
+  return `/// Sample data for \`${n.scene}\`: replace with what the payload reads into \`${n.snake}::Model\`.
+fn ${n.snake}(list: &mut DrawList) {
+    use crate::${n.snake}::{Model, Row, draw, place, size};
+    let model = Model {
+        title: "${n.title.toUpperCase()}".into(),
+        rows: vec![
+            Row { label: "Status".into(), value: "Ready".into() },
+            Row { label: "Sample row".into(), value: "42".into() },
+        ],
+    };
+    let (w, _) = size(list, &model, 1.0);
+    let (x, y) = place(list, w, 1.0);
+    draw(list, &model, x, y, 1.0, 1.0);
+}
+`;
+}
+
+/** Add one `Scene` entry to `SCENES` and its builder right before `#[cfg(test)]` in `preview/scenes.rs`. */
+export function insertScene(src: string, n: ModNames): string {
+  const eol = src.includes("\r\n") ? "\r\n" : "\n";
+  if (src.includes(`name: "${n.scene}"`)) throw new Error(`scene "${n.scene}" already exists`);
+  const scenesStart = src.indexOf("pub const SCENES:");
+  if (scenesStart < 0) throw new Error("could not find `pub const SCENES:` in preview/scenes.rs");
+  const scenesEnd = src.indexOf(`${eol}];`, scenesStart);
+  if (scenesEnd < 0) throw new Error("could not find end of SCENES array in preview/scenes.rs");
+  const entry = `${eol}    Scene { name: "${n.scene}", about: "${n.title} preview", w: 1280.0, h: 720.0, build: ${n.snake} },`;
+  const withEntry = src.slice(0, scenesEnd) + entry + src.slice(scenesEnd);
+  const testMarker = `${eol}#[cfg(test)]${eol}`;
+  const testAt = withEntry.indexOf(testMarker);
+  if (testAt < 0) throw new Error("could not find `#[cfg(test)]` in preview/scenes.rs");
+  const fnBlock = `${eol}${uiSceneFnTemplate(n).replace(/\n/g, eol)}`;
+  return withEntry.slice(0, testAt) + fnBlock + withEntry.slice(testAt);
+}
+
+export function serverModTemplate(n: ModNames): string {
+  return `//! ${n.title}: pure server rules and tests live here; game calls stay in \`live.rs\` (Linux only).
+
+/// Settings for ${n.title}.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub enabled: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+/// Pure decision rule: replace with this feature's rules so unit tests run without a server.
+pub fn should_apply(cfg: Config) -> bool {
+    cfg.enabled
+}
+
+#[cfg(target_os = "linux")]
+mod live;
+#[cfg(target_os = "linux")]
+pub use live::tick;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn respects_enabled_flag() {
+        assert!(should_apply(Config::default()));
+        assert!(!should_apply(Config { enabled: false }));
+    }
+}
+`;
+}
+
+export function serverLiveTemplate(n: ModNames): string {
+  return `//! Game-thread half of ${n.title} (Linux only).
+//! Wire \`crate::${n.snake}::tick(&st.dir);\` into \`pass()\` in \`livemods/src/lib.rs\` when active.
+
+use std::path::Path;
+
+pub fn tick(_dir: &Path) {}
+`;
+}
+
+export interface ScaffoldResult {
+  name: string;
+  module: string;
+  scene: string | null;
+  kind: "ui" | "server";
+  started: string;
+  trailer: string;
+  files: string[];
+}
+
+export function scaffoldMod(baseRoot: string, rawName: string, kind: "ui" | "server", startedIso: string): ScaffoldResult {
+  const n = modNames(rawName);
+  const trailer = `Mod-started: ${startedIso}`;
+  const files: string[] = [];
+  if (kind === "ui") {
+    const uiDir = path.join(baseRoot, "ark-render/crates/ark-ui/src");
+    const modPath = path.join(uiDir, `${n.snake}.rs`);
+    const libPath = path.join(uiDir, "lib.rs");
+    const scenesPath = path.join(uiDir, "preview/scenes.rs");
+    if (existsSync(modPath)) throw new Error(`mod new: ${path.relative(baseRoot, modPath)} already exists`);
+    const nextLib = insertPubMod(readFileSync(libPath, "utf8"), n.snake);
+    const nextScenes = insertScene(readFileSync(scenesPath, "utf8"), n);
+    writeFileSync(modPath, uiModTemplate(n));
+    writeFileSync(libPath, nextLib);
+    writeFileSync(scenesPath, nextScenes);
+    files.push(
+      `ark-render/crates/ark-ui/src/${n.snake}.rs`,
+      "ark-render/crates/ark-ui/src/lib.rs",
+      "ark-render/crates/ark-ui/src/preview/scenes.rs",
+    );
+  } else {
+    const srvDir = path.join(baseRoot, "ark-render/crates/livemods/src");
+    const modDir = path.join(srvDir, n.snake);
+    const modPath = path.join(modDir, "mod.rs");
+    const livePath = path.join(modDir, "live.rs");
+    const libPath = path.join(srvDir, "lib.rs");
+    if (existsSync(modDir) || existsSync(`${modDir}.rs`)) throw new Error(`mod new: ${path.relative(baseRoot, modDir)} already exists`);
+    const nextLib = insertPubMod(readFileSync(libPath, "utf8"), n.snake);
+    mkdirSync(modDir, { recursive: true });
+    writeFileSync(modPath, serverModTemplate(n));
+    writeFileSync(livePath, serverLiveTemplate(n));
+    writeFileSync(libPath, nextLib);
+    files.push(
+      `ark-render/crates/livemods/src/${n.snake}/mod.rs`,
+      `ark-render/crates/livemods/src/${n.snake}/live.rs`,
+      "ark-render/crates/livemods/src/lib.rs",
+    );
+  }
+  const stampDir = path.join(baseRoot, "target");
+  mkdirSync(stampDir, { recursive: true });
+  writeFileSync(path.join(stampDir, "mod-started.json"), `${JSON.stringify({ name: n.raw, module: n.snake, scene: kind === "ui" ? n.scene : null, kind, started: startedIso, trailer, files }, null, 2)}\n`);
+  return { name: n.raw, module: n.snake, scene: kind === "ui" ? n.scene : null, kind, started: startedIso, trailer, files };
+}
+
+function cmdNew(a: ModArgs): number {
+  const started = a.at ?? new Date().toISOString();
+  const res = scaffoldMod(root, a.filter, a.kind!, started);
+  if (a.json) {
+    console.log(JSON.stringify({ ok: true, ...res }, null, 2));
+    return 0;
+  }
+  console.log(`mod new: scaffolded ${res.kind} mod "${res.name}" (${res.trailer})`);
+  for (const f of res.files) console.log(`  ${f}`);
+  console.log(`next (budget: ${MOD_BUDGET_MIN} min to landed):`);
+  console.log(`  1. edit ${res.files[0]}`);
+  console.log(`  2. bun tools/openark.ts mod check ${res.module} --crate ${res.kind === "ui" ? "ark-ui" : "livemods"}`);
+  if (res.scene) console.log(`  3. bun tools/openark.ts mod ui ${res.scene}`);
+  console.log(`  ${res.scene ? "4" : "3"}. git add ${res.files.join(" ")} && git commit -m "${res.scene ?? res.module}: <what>" --trailer "${res.trailer}"`);
+  console.log(`  ${res.scene ? "5" : "4"}. door`);
+  return 0;
+}
+
+// ---------------------------------------------------------------- mod clock (10-minute gate)
+
+export interface ReflogPush {
+  sha: string;
+  at: string;
+  ms: number;
+}
+
+export interface ClockCommit {
+  sha: string;
+  subject: string;
+  body: string;
+}
+
+export interface ClockEntry {
+  sha: string;
+  subject: string;
+  started: string;
+  landed: string;
+  elapsedMs: number;
+  ok: boolean;
+  reason?: string;
+}
+
+/** Last `Mod-started: <iso>` commit trailer in a commit body, or null. */
+export function parseModStarted(body: string): string | null {
+  const matches = Array.from(body.matchAll(/^Mod-started:[ \t]*(\S+)[ \t]*$/gim), (m) => m[1]!);
+  return matches.at(-1) ?? null;
+}
+
+/** Chronological (oldest-first) `update by push` entries from `git reflog show --date=iso-strict refs/remotes/origin/main`. */
+export function parseReflogPushes(out: string): ReflogPush[] {
+  const rows: ReflogPush[] = [];
+  for (const line of out.split(/\r?\n/)) {
+    const m = /^([0-9a-f]{7,40})\s+\S+@\{([^}]+)\}:\s*(.*)$/.exec(line.trim());
+    if (!m || !m[3]!.includes("update by push")) continue;
+    const ms = Date.parse(m[2]!);
+    if (!Number.isFinite(ms)) continue;
+    rows.push({ sha: m[1]!, at: m[2]!, ms });
+  }
+  return rows.reverse();
+}
+
+/** Landing range for a bare `openark mod clock` (door `after`): previous push to newest push. */
+export function defaultClockRange(pushes: ReflogPush[], isAncestor: (a: string, b: string) => boolean): { range: string; landedAt: string } | null {
+  const latest = pushes.at(-1);
+  if (!latest) return null;
+  const prev = pushes.at(-2);
+  if (prev && prev.sha !== latest.sha && isAncestor(prev.sha, latest.sha)) {
+    return { range: `${prev.sha}..${latest.sha}`, landedAt: latest.at };
+  }
+  return { range: latest.sha, landedAt: latest.at };
+}
+
+export function formatDuration(ms: number): string {
+  const neg = ms < 0;
+  const totalSec = Math.round(Math.abs(ms) / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${neg ? "-" : ""}${m}:${String(s).padStart(2, "0")}`;
+}
+
+export function evaluateClockCommit(c: ClockCommit, landedIso: string | null): ClockEntry | null {
+  const started = parseModStarted(c.body);
+  if (!started) return null;
+  const startedMs = Date.parse(started);
+  if (!Number.isFinite(startedMs)) {
+    return { sha: c.sha, subject: c.subject, started, landed: landedIso ?? "unknown", elapsedMs: 0, ok: false, reason: `invalid Mod-started timestamp "${started}"` };
+  }
+  if (!landedIso) {
+    return { sha: c.sha, subject: c.subject, started, landed: "unlanded", elapsedMs: 0, ok: true, reason: "not in refs/remotes/origin/main push reflog yet (pass --landed now to check)" };
+  }
+  const landedMs = Date.parse(landedIso);
+  if (!Number.isFinite(landedMs)) {
+    return { sha: c.sha, subject: c.subject, started, landed: landedIso, elapsedMs: 0, ok: false, reason: `invalid landed timestamp "${landedIso}"` };
+  }
+  const elapsedMs = landedMs - startedMs;
+  if (elapsedMs < -FUTURE_SKEW_MS) {
+    return { sha: c.sha, subject: c.subject, started, landed: landedIso, elapsedMs, ok: false, reason: `Mod-started is ${formatDuration(-elapsedMs)} after landed time` };
+  }
+  if (elapsedMs > MOD_BUDGET_MS) {
+    return { sha: c.sha, subject: c.subject, started, landed: landedIso, elapsedMs, ok: false, reason: `over ${MOD_BUDGET_MIN}m budget by ${formatDuration(elapsedMs - MOD_BUDGET_MS)}` };
+  }
+  return { sha: c.sha, subject: c.subject, started, landed: landedIso, elapsedMs, ok: true };
+}
+
+function gitOut(args: string[], cwd = root): { ok: boolean; out: string; err: string } {
+  const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  return { ok: r.exitCode === 0, out: new TextDecoder().decode(r.stdout).trim(), err: new TextDecoder().decode(r.stderr).trim() };
+}
+
+function isAncestor(a: string, b: string): boolean {
+  return gitOut(["merge-base", "--is-ancestor", a, b]).ok;
+}
+
+function readCommitsForClock(spec: string): ClockCommit[] {
+  const args = spec.includes("..")
+    ? ["log", "--reverse", "--format=%H%x00%s%x00%B%x01", spec]
+    : ["log", "-1", "--format=%H%x00%s%x00%B%x01", spec];
+  const r = gitOut(args);
+  if (!r.ok) throw new Error(`mod clock: git ${args.join(" ")}: ${r.err}`);
+  return r.out
+    .split("\x01")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => {
+      const [sha, subject, body] = s.split("\x00") as [string, string, string];
+      return { sha, subject, body: body ?? "" };
+    });
+}
+
+function clock(a: ModArgs): number {
+  const landedOverride = a.landed === "now" ? new Date().toISOString() : a.landed;
+  const reflog = gitOut(["reflog", "show", "--date=iso-strict", "refs/remotes/origin/main"]);
+  const pushes = reflog.ok ? parseReflogPushes(reflog.out) : [];
+  let range = a.filter;
+  if (!range) {
+    const def = defaultClockRange(pushes, isAncestor);
+    if (!def) {
+      if (a.json) console.log(JSON.stringify({ ok: true, budget_min: MOD_BUDGET_MIN, range: null, entries: [], note: "no update by push entry in refs/remotes/origin/main reflog" }, null, 2));
+      else console.log("mod clock: no `update by push` entry in refs/remotes/origin/main reflog; nothing to check");
+      return 0;
+    }
+    range = def.range;
+  }
+  const commits = readCommitsForClock(range);
+  const entries = commits
+    .map((c) => {
+      const landedAt = landedOverride ?? pushes.find((p) => isAncestor(c.sha, p.sha))?.at ?? null;
+      return evaluateClockCommit(c, landedAt);
+    })
+    .filter((e): e is ClockEntry => e !== null);
+  const ok = entries.every((e) => e.ok);
+  if (a.json) {
+    console.log(JSON.stringify({ ok, budget_min: MOD_BUDGET_MIN, range, scanned: commits.length, entries }, null, 2));
+  } else if (!entries.length) {
+    console.log(`mod clock: ${commits.length} commit(s) in ${range}, none carry a Mod-started trailer`);
+  } else {
+    for (const e of entries) {
+      const label = e.landed === "unlanded" ? "skip" : e.ok ? "ok  " : "FAIL";
+      const dur = e.landed === "unlanded" ? "-:--" : formatDuration(e.elapsedMs);
+      console.log(`${label} ${e.sha.slice(0, 8)}  ${dur.padStart(5)} / ${MOD_BUDGET_MIN}:00  started=${e.started}  landed=${e.landed}  ${e.subject}${e.reason ? ` (${e.reason})` : ""}`);
+    }
+    if (!ok) console.log(`mod clock: FAIL — at least one mod commit exceeded the ${MOD_BUDGET_MIN}-minute budget`);
+  }
+  return ok ? 0 : 1;
 }
 
 /** Where `mod ui --dump` writes: `--out` as given, else the dump's own path as .png. */
@@ -269,6 +764,20 @@ export async function main(args: string[]): Promise<number> {
     a = parseModArgs(args);
   } catch (e) {
     return commandError(e instanceof Error ? e.message : String(e), wantsJson(args));
+  }
+  if (a.sub === "new") {
+    try {
+      return cmdNew(a);
+    } catch (e) {
+      return commandError(e instanceof Error ? e.message : String(e), a.json);
+    }
+  }
+  if (a.sub === "clock") {
+    try {
+      return clock(a);
+    } catch (e) {
+      return commandError(e instanceof Error ? e.message : String(e), a.json);
+    }
   }
   if (a.sub === "ui") return ui(a);
   if (a.sub === "check") return check(a);
