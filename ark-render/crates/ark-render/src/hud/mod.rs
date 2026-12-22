@@ -12,6 +12,7 @@ pub mod esp;
 pub mod inspect;
 pub mod modals;
 pub mod reload_card;
+pub mod settings_overlay;
 pub mod widgets;
 
 use crate::ue::sym;
@@ -139,6 +140,8 @@ unsafe extern "system" fn draw_hud_hook(hud: *mut c_void) {
     }
     capture::source("chat");
     crate::chat::draw_on_hud(&ctx);
+    capture::source("settings-overlay");
+    settings_overlay::draw_on_hud(&ctx);
     // Last, so it sits over everything else for the few seconds after a reload.
     capture::source("reload-card");
     reload_card::draw_on_hud(&ctx);

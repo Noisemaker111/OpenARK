@@ -349,6 +349,7 @@ pub async fn apply_settings(ctx: &Ctx, v: &Value, dry_run: bool) -> CmdResult {
         return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e));
     }
     app.audit(&s, &format!("changed {}", changes.join("; ")));
+    let structured_changes = crate::settings_history::diff_settings(&old, &c);
     let live = server::apply_live_settings(&c, &s.name, restart_reasons, difficulty_changed).await;
     if !live_mod_order.is_empty() {
         let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
@@ -461,7 +462,9 @@ pub async fn apply_settings(ctx: &Ctx, v: &Value, dry_run: bool) -> CmdResult {
     } else {
         "Saved. Running maps will pick up changes after one handover (to load live hot-reload).".to_string()
     };
-    Ok(json!({ "ok": true, "changes": changes, "note": note, "live": live }))
+    let live_map_names: Vec<String> = live.maps.iter().map(|m| m.map.clone()).collect();
+    let history_entry = crate::settings_history::record(&c.ark_dir, &s.name, live_map_names, structured_changes, &note);
+    Ok(json!({ "ok": true, "changes": changes, "note": note, "live": live, "history_id": history_entry.map(|e| e.id) }))
 }
 
 fn settings_changes(old: &Config, new: &Config) -> Vec<String> {

@@ -452,7 +452,7 @@ export function App() {
               <div className="pb-1 px-2.5 text-[11px] font-medium text-subtle truncate">
                 {status?.join.name || "ARK Cluster"}
               </div>
-              {ARK_TABS.map(({ id, label, Icon }) => {
+              {ARK_TABS.filter((t) => t.id !== "rates" || status?.me.owner).map(({ id, label, Icon }) => {
                 const active = tab === id;
                 const badge =
                   id === "cluster" && runningCount
@@ -643,15 +643,23 @@ export function App() {
               <GuideView status={status} clientInfo={clientInfo} onJumpTab={(t) => switchArkTab(t)} />
             ) : tab === "performance" ? (
               <PerformanceView status={status} />
-            ) : tab === "rates" && cfg ? (
-              <RatesView
-                key={`${ratesScope}:${ratesSearch}`}
-                cfg={cfg}
-                owner={status.me.owner}
-                initialScope={ratesScope}
-                initialSearch={ratesSearch}
-                onRefreshSettings={refreshSettings}
-              />
+            ) : tab === "rates" ? (
+              !status.me.owner ? (
+                <div className="rounded-lg border border-line bg-surface p-6 text-sm text-muted">
+                  Only people allowed to run the servers can view or change server settings.
+                </div>
+              ) : cfg ? (
+                <RatesView
+                  key={`${ratesScope}:${ratesSearch}`}
+                  cfg={cfg}
+                  owner={status.me.owner}
+                  initialScope={ratesScope}
+                  initialSearch={ratesSearch}
+                  onRefreshSettings={refreshSettings}
+                />
+              ) : (
+                <div className="text-xs text-muted py-8">Loading server settings…</div>
+              )
             ) : tab === "mods" && cfg ? (
               <ModsView cfg={cfg} status={status} owner={status.me.owner} onRefreshSettings={refreshSettings} />
             ) : tab === "players" ? (
@@ -678,15 +686,15 @@ export function App() {
 
       {/* Mobile bottom tab bar */}
       {scope.kind === "ark" && (
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
-          {ARK_TABS.filter((t) => t.mobile).map(({ id, short, Icon }) => {
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line flex pb-[env(safe-area-inset-bottom)]">
+          {ARK_TABS.filter((t) => t.mobile && (t.id !== "rates" || status?.me.owner)).map(({ id, short, Icon }) => {
             const active = tab === id;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => switchArkTab(id)}
-                className={`h-14 flex flex-col items-center justify-center gap-1 text-[11px] ${active ? "text-fg" : "text-subtle"}`}
+                className={`flex-1 h-14 flex flex-col items-center justify-center gap-1 text-[11px] ${active ? "text-fg" : "text-subtle"}`}
               >
                 <Icon className={`w-[18px] h-[18px] ${active ? "text-accent" : ""}`} />
                 {short}

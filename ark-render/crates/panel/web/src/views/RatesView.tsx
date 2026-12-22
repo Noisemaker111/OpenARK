@@ -1,6 +1,6 @@
 // Rates & Rules: every server setting by page (rates, breeding, stats, creatures, building, world), by search or by filter, with what the numbers mean in game.
 import { useMemo, useState, type ReactNode } from "react";
-import { AlertTriangle, Bookmark, ChevronRight, Search, Undo2, X } from "lucide-react";
+import { AlertTriangle, Bookmark, ChevronRight, History, Search, Undo2, X } from "lucide-react";
 import type { CatalogItem, CreatureSpec, LiveApplyReport, SettingsResp } from "../lib/types";
 import { durMin, post, putSettings } from "../lib/api";
 import {
@@ -37,6 +37,18 @@ import { track } from "../lib/notify";
 import { ArkIcon } from "../components/ArkIcon";
 import { type ApplyPage, type PresetCardData, PresetDrawer } from "../components/PresetDrawer";
 import { ControlRow, NumberField, SettingRow } from "../components/SettingRow";
+import { SettingsAiBar } from "../components/SettingsAiBar";
+import { SettingsHistoryDrawer } from "../components/SettingsHistoryDrawer";
+import {
+  BabyClockVisualizer,
+  BaseRegrowVisualizer,
+  CliffFallVisualizer,
+  DamageCompareVisualizer,
+  DayNightDialVisualizer,
+  DecayTimerVisualizer,
+  UnverifiedSettingNotice,
+  WildCapVisualizer,
+} from "../components/SettingVisualizers";
 import { StatMatrix } from "../components/StatMatrix";
 import { TamingPreview } from "../components/TamingPreview";
 import { Button, Card, Empty, Input, Segmented, Select, Slider, Switch } from "../components/ui";
@@ -102,6 +114,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
   const [creatureName, setCreatureName] = useState("Rex");
   const [statView, setStatView] = useState<StatView>("level");
   const [presetsOpen, setPresetsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [applyPage, setApplyPage] = useState<ApplyPage>("all");
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set<string>());
 
@@ -162,6 +175,17 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
       return next;
     });
 
+  const savedNumByName = (name: string, def: number): number => {
+    const item = itemOf(name);
+    const raw = item ? savedValue(settingKey(item)) : "";
+    const n = Number(raw);
+    return raw === "" || !Number.isFinite(n) ? def : n;
+  };
+  const savedBoolByName = (name: string, def: boolean): boolean => {
+    const item = itemOf(name);
+    const raw = item ? savedValue(settingKey(item)) : "";
+    return raw === "" ? def : /^true$/i.test(raw);
+  };
   const numByName = (name: string, def: number): number => {
     const item = itemOf(name);
     const raw = item ? currentValue(settingKey(item)) : "";
@@ -286,6 +310,28 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
       title: "Wild dinos wiped",
       description: "New spawns use the new levels.",
     });
+
+  const commitToTargets = async (patch: Record<string, string>, targetMaps: string[] | "cluster", what: string) => {
+    setSaving(true);
+    const body =
+      targetMaps === "cluster"
+        ? { settings: patch }
+        : { map_settings: Object.fromEntries(targetMaps.map((m) => [m, patch])) };
+    await track(
+      `Applying ${what}…`,
+      async () => {
+        const res = await putSettings<{ note: string; live?: LiveApplyReport }>(body);
+        await onRefreshSettings();
+        return res;
+      },
+      (res) => ({
+        title: (res.live?.restart_reasons.length ?? 0) > 0 ? "Saved, restart needed" : "Applied live",
+        description: res.note,
+        warn: (res.live?.restart_reasons.length ?? 0) > 0,
+      }),
+    );
+    setSaving(false);
+  };
 
   const commitPatch = async (patch: Record<string, string>, what: string) => {
     const prev: Record<string, string> = {};
@@ -506,10 +552,46 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
     let top: ReactNode = null;
 
     if (id === "rates") {
+      extras.harvest = {
+        tail: (
+          <BaseRegrowVisualizer
+            nowStructReplenish={savedNumByName("ResourceNoReplenishRadiusStructures", 1.0)}
+            afterStructReplenish={numByName("ResourceNoReplenishRadiusStructures", 1.0)}
+            nowStructPrevent={savedNumByName("StructurePreventResourceRadiusMultiplier", 1.0)}
+            afterStructPrevent={numByName("StructurePreventResourceRadiusMultiplier", 1.0)}
+            nowPlayerRadius={savedNumByName("ResourceNoReplenishRadiusPlayers", 1.0)}
+            afterPlayerRadius={numByName("ResourceNoReplenishRadiusPlayers", 1.0)}
+            nowRespawnPeriod={savedNumByName("ResourcesRespawnPeriodMultiplier", 1.0)}
+            afterRespawnPeriod={numByName("ResourcesRespawnPeriodMultiplier", 1.0)}
+            onPickPreset={(preset) => {
+              for (const [k, v] of Object.entries(preset.changes)) setByName(k, v);
+            }}
+          />
+        ),
+      };
       extras.taming = {
         tail: <TamingPreview creature={creature} wildLvl={maxWild} tame={tame} ko={ko} picker={creaturePicker(SORTED_CREATURES, creature.name)} />,
       };
     } else if (id === "breeding") {
+      extras.babies = {
+        lead: (
+          <BabyClockVisualizer
+            species={breedCreature}
+            nowHatch={savedNumByName("EggHatchSpeedMultiplier", 1.0)}
+            nowMature={savedNumByName("BabyMatureSpeedMultiplier", 1.0)}
+            nowCuddle={savedNumByName("BabyCuddleIntervalMultiplier", 1.0)}
+            nowImprint={savedNumByName("BabyImprintAmountMultiplier", 1.0)}
+            nowMating={savedNumByName("MatingIntervalMultiplier", 1.0)}
+            nowSp={savedBoolByName("bUseSingleplayerSettings", false)}
+            afterHatch={numByName("EggHatchSpeedMultiplier", 1.0)}
+            afterMature={numByName("BabyMatureSpeedMultiplier", 1.0)}
+            afterCuddle={numByName("BabyCuddleIntervalMultiplier", 1.0)}
+            afterImprint={numByName("BabyImprintAmountMultiplier", 1.0)}
+            afterMating={numByName("MatingIntervalMultiplier", 1.0)}
+            afterSp={sp}
+          />
+        ),
+      };
       top = (
         <Card className="overflow-hidden">
           <GroupHead
@@ -573,6 +655,23 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
         </Card>
       );
     } else if (id === "stats") {
+      extras["player-drain"] = {
+        tail: (
+          <>
+            <CliffFallVisualizer
+              nowFallMult={savedNumByName("MaxFallSpeedMultiplier", 1.0)}
+              afterFallMult={numByName("MaxFallSpeedMultiplier", 1.0)}
+              nowResist={savedNumByName("PlayerResistanceMultiplier", 1.0)}
+              afterResist={numByName("PlayerResistanceMultiplier", 1.0)}
+            />
+            <DamageCompareVisualizer
+              settingName="PlayerResistanceMultiplier"
+              nowVal={savedNumByName("PlayerResistanceMultiplier", 1.0)}
+              afterVal={numByName("PlayerResistanceMultiplier", 1.0)}
+            />
+          </>
+        ),
+      };
       top = (
         <Card className="overflow-hidden">
           <StatMatrix
@@ -588,7 +687,24 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
         </Card>
       );
     } else if (id === "dinos") {
+      extras["dino-combat"] = {
+        tail: (
+          <DamageCompareVisualizer
+            settingName="DinoResistanceMultiplier"
+            nowVal={savedNumByName("DinoResistanceMultiplier", 1.0)}
+            afterVal={numByName("DinoResistanceMultiplier", 1.0)}
+          />
+        ),
+      };
       extras.difficulty = {
+        tail: (
+          <WildCapVisualizer
+            nowOverride={savedNumByName("OverrideOfficialDifficulty", 0)}
+            nowOffset={savedNumByName("DifficultyOffset", 1.0)}
+            afterOverride={overDiff}
+            afterOffset={diffOff}
+          />
+        ),
         action: (
           <Button size="sm" onClick={() => void wipeWild()}>
             Wipe wild dinos
@@ -616,6 +732,24 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
         ),
       };
     } else if (id === "building") {
+      extras["structure-damage"] = {
+        tail: (
+          <DamageCompareVisualizer
+            settingName="StructureResistanceMultiplier"
+            nowVal={savedNumByName("StructureResistanceMultiplier", 1.0)}
+            afterVal={numByName("StructureResistanceMultiplier", 1.0)}
+          />
+        ),
+      };
+      extras["building-rules"] = {
+        tail: (
+          <DecayTimerVisualizer
+            settingName="FuelConsumptionIntervalMultiplier"
+            nowVal={savedNumByName("FuelConsumptionIntervalMultiplier", 1.0)}
+            afterVal={numByName("FuelConsumptionIntervalMultiplier", 1.0)}
+          />
+        ),
+      };
       const on = BUILD_ANYWHERE_KEYS.filter((n) => boolByName(n, false)).length;
       extras["build-anywhere"] = {
         action: (
@@ -636,20 +770,23 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
     } else if (id === "world") {
       extras.day = {
         lead: (
-          <div className="space-y-2 px-4 py-3">
-            <div className="flex justify-between gap-3 text-xs">
-              <span className="text-muted">A full day takes {durMin(dayMin + nightMin)}</span>
-              <span className="font-mono">
-                <span className="text-amber-300">Day {durMin(dayMin)}</span>
-                <span className="text-subtle"> · </span>
-                <span className="text-indigo-300">Night {durMin(nightMin)}</span>
-              </span>
-            </div>
-            <div className="flex h-1.5 overflow-hidden rounded-full bg-line-strong">
-              <div className="bg-amber-400/80" style={{ width: `${(dayMin / (dayMin + nightMin)) * 100}%` }} />
-              <div className="bg-indigo-400/70" style={{ width: `${(nightMin / (dayMin + nightMin)) * 100}%` }} />
-            </div>
-          </div>
+          <DayNightDialVisualizer
+            nowCycle={savedNumByName("DayCycleSpeedScale", 1.0)}
+            nowDay={savedNumByName("DayTimeSpeedScale", 1.0)}
+            nowNight={savedNumByName("NightTimeSpeedScale", 1.0)}
+            afterCycle={dayCycle}
+            afterDay={numByName("DayTimeSpeedScale", 1.0)}
+            afterNight={numByName("NightTimeSpeedScale", 1.0)}
+          />
+        ),
+      };
+      extras.spoil = {
+        tail: (
+          <DecayTimerVisualizer
+            settingName="GlobalSpoilingTimeMultiplier"
+            nowVal={savedNumByName("GlobalSpoilingTimeMultiplier", 1.0)}
+            afterVal={spoil}
+          />
         ),
       };
     }
@@ -693,6 +830,80 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
       ? `${matches.length} setting${matches.length === 1 ? "" : "s"} ${filterWords}`
       : `All ${cfg.catalog.length} settings, by topic`;
 
+  const searchVisual = (c: CatalogItem) => {
+    if (!c.verified) return <UnverifiedSettingNotice name={c.name} />;
+    switch (c.visual_group) {
+      case "cliff-fall":
+        return (
+          <CliffFallVisualizer
+            nowFallMult={savedNumByName("MaxFallSpeedMultiplier", 1.0)}
+            afterFallMult={numByName("MaxFallSpeedMultiplier", 1.0)}
+            nowResist={savedNumByName("PlayerResistanceMultiplier", 1.0)}
+            afterResist={numByName("PlayerResistanceMultiplier", 1.0)}
+          />
+        );
+      case "base-regrow":
+        return (
+          <BaseRegrowVisualizer
+            nowStructReplenish={savedNumByName("ResourceNoReplenishRadiusStructures", 1.0)}
+            afterStructReplenish={numByName("ResourceNoReplenishRadiusStructures", 1.0)}
+            nowStructPrevent={savedNumByName("StructurePreventResourceRadiusMultiplier", 1.0)}
+            afterStructPrevent={numByName("StructurePreventResourceRadiusMultiplier", 1.0)}
+            nowPlayerRadius={savedNumByName("ResourceNoReplenishRadiusPlayers", 1.0)}
+            afterPlayerRadius={numByName("ResourceNoReplenishRadiusPlayers", 1.0)}
+            nowRespawnPeriod={savedNumByName("ResourcesRespawnPeriodMultiplier", 1.0)}
+            afterRespawnPeriod={numByName("ResourcesRespawnPeriodMultiplier", 1.0)}
+            onPickPreset={(preset) => {
+              const patch: Record<string, string> = {};
+              for (const [name, val] of Object.entries(preset.changes)) {
+                const it = itemOf(name);
+                if (it) patch[settingKey(it)] = String(val);
+              }
+              setPending((prev) => ({ ...prev, ...patch }));
+            }}
+          />
+        );
+      case "day-dial":
+        return (
+          <DayNightDialVisualizer
+            nowCycle={savedNumByName("DayCycleSpeedScale", 1.0)}
+            nowDay={savedNumByName("DayTimeSpeedScale", 1.0)}
+            nowNight={savedNumByName("NightTimeSpeedScale", 1.0)}
+            afterCycle={numByName("DayCycleSpeedScale", 1.0)}
+            afterDay={numByName("DayTimeSpeedScale", 1.0)}
+            afterNight={numByName("NightTimeSpeedScale", 1.0)}
+          />
+        );
+      case "damage-compare":
+        return (
+          <DamageCompareVisualizer
+            settingName={c.name}
+            nowVal={savedNumByName(c.name, Number(c.default) || 1.0)}
+            afterVal={numByName(c.name, Number(c.default) || 1.0)}
+          />
+        );
+      case "decay-timer":
+        return (
+          <DecayTimerVisualizer
+            settingName={c.name}
+            nowVal={savedNumByName(c.name, Number(c.default) || 1.0)}
+            afterVal={numByName(c.name, Number(c.default) || 1.0)}
+          />
+        );
+      case "wild-level-cap":
+        return (
+          <WildCapVisualizer
+            nowOffset={savedNumByName("DifficultyOffset", 1.0)}
+            nowOverride={savedNumByName("OverrideOfficialDifficulty", 0)}
+            afterOffset={numByName("DifficultyOffset", 1.0)}
+            afterOverride={numByName("OverrideOfficialDifficulty", 0)}
+          />
+        );
+      default:
+        return null;
+    }
+  };
+
   const browseBody = (
     <Card className="overflow-hidden">
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
@@ -713,7 +924,14 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
       {matches.length === 0 ? (
         <Empty>{searching ? `No settings match “${query}”. Try the INI name or a plainer word.` : "Nothing here."}</Empty>
       ) : searching ? (
-        <div className="divide-y divide-line">{ranked.map((c) => row(c, true))}</div>
+        <div className="divide-y divide-line">
+          {ranked.map((c, idx) => (
+            <div key={settingKey(c)}>
+              {row(c, true)}
+              {idx < 3 && searchVisual(c)}
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="divide-y divide-line">
           {[...topics].map(([topic, items]) => {
@@ -777,7 +995,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
               setScope(e.target.value);
               setPending({});
             }}
-            className="min-w-0 flex-1 @2xl:w-56 @2xl:flex-none"
+            className="min-w-[8.5rem] flex-1 @2xl:w-56 @2xl:flex-none"
           >
             <option value="cluster">Every map</option>
             {cfg.official_maps
@@ -803,12 +1021,30 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
               ["pct", "150%"],
             ]}
           />
+          <Button onClick={() => setHistoryOpen(true)}>
+            <History className="h-3.5 w-3.5" />
+            <span className="hidden @2xl:inline">History & undo</span>
+          </Button>
           <Button onClick={() => setPresetsOpen(true)}>
             <Bookmark className="h-3.5 w-3.5" />
             <span className="@2xl:hidden">Presets</span>
             <span className="hidden @2xl:inline">Presets & templates</span>
           </Button>
         </div>
+
+        <SettingsAiBar
+          owner={owner}
+          scope={scope}
+          maps={cfg.official_maps}
+          catalogByName={catalogByName}
+          currentNum={savedNumByName}
+          currentRaw={(name) => {
+            const it = itemOf(name);
+            return it ? savedValue(settingKey(it)) : "";
+          }}
+          onLoadIntoDraft={(patch) => setPending((prev) => ({ ...prev, ...patch }))}
+          onApplyToMaps={commitToTargets}
+        />
         {scope !== "cluster" && (
           <p className="text-xs text-muted">
             Editing <span className="text-fg">{overrideTitle}</span> only. A value set here replaces the every-map value on that map; reset the row to go back to it.
@@ -949,15 +1185,23 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
               </Button>
               <Button
                 variant="primary"
-                disabled={saving}
+                disabled={saving || !owner}
+                title={owner ? undefined : "Only server owners can apply changes"}
                 onClick={() => void commitPatch(pending, `${pendingKeys.length} change${pendingKeys.length > 1 ? "s" : ""}`)}
               >
-                Save
+                {owner ? "Save" : "Owner only"}
               </Button>
             </div>
           </div>
         </div>
       )}
+
+      <SettingsHistoryDrawer
+        open={historyOpen}
+        owner={owner}
+        onClose={() => setHistoryOpen(false)}
+        onUndone={onRefreshSettings}
+      />
 
       <PresetDrawer
         open={presetsOpen}

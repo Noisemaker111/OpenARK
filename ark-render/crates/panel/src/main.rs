@@ -23,6 +23,8 @@ mod pack;
 mod pelican;
 mod routes;
 mod server;
+mod settings_history;
+mod settings_propose;
 mod state;
 mod steam;
 mod testmap;

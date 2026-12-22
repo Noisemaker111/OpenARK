@@ -30,6 +30,8 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "reload-card", about: "the what-changed card after a reload, top-right on a 1920x1080 HUD: Dec 21's six lines (the maps still on their way), +16 more", w: 1920.0, h: 1080.0, build: reload_card },
     Scene { name: "coords-card", about: "Coords Card preview", w: 1280.0, h: 720.0, build: coords_card },
     Scene { name: "day-badge", about: "Day Badge preview", w: 1280.0, h: 720.0, build: day_badge },
+    Scene { name: "settings-fall-hud", about: "In-world cliff ledge fall-damage HUD + MaxFallSpeedMultiplier preview panel (1.4x vs 0.5x)", w: 1920.0, h: 1080.0, build: settings_fall_hud },
+    Scene { name: "settings-regrow-world", about: "In-world base no-regrow ground boundary (50 m -> 12.5 m) + resource regrowth proposal panel", w: 1920.0, h: 1080.0, build: settings_regrow_world },
 ];
 
 /// Dec 21's reload as `tools/reload.ts` picks it (`reload --plan --since ddde4138`), read into the card the way
@@ -194,6 +196,45 @@ fn day_badge(list: &mut DrawList) {
         let (x, y) = place(list, w, 1.5);
         draw(list, m, x, y + i as f32 * (h + 14.0), 1.0, 1.5);
     }
+}
+
+fn settings_fall_hud(list: &mut DrawList) {
+    use crate::settings_viz::{FallOverlayModel, draw_fall_overlay};
+    let m = FallOverlayModel {
+        ledge_drop_m: 18.5,
+        ledge_screen: [520.0, 640.0],
+        player_hp: 100.0,
+        now_fall_mult: 1.4,
+        after_fall_mult: 0.5,
+        resistance_mult: 1.0,
+        is_admin: true,
+        ask_text: "what happens if I lower fall speed to 0.5?".into(),
+    };
+    draw_fall_overlay(list, &m);
+}
+
+fn settings_regrow_world(list: &mut DrawList) {
+    use crate::settings_viz::{RegrowOverlayModel, draw_day_dial_card, draw_regrow_overlay};
+    let m = RegrowOverlayModel {
+        now_struct_mult: 1.0,
+        after_struct_mult: 0.25,
+        now_player_mult: 1.0,
+        after_player_mult: 0.30,
+        now_respawn_mult: 1.0,
+        after_respawn_mult: 0.25,
+        is_admin: true,
+        ask_text: "more rocks and trees, growing faster & closer to my base".into(),
+        now_world_poly: vec![[120.0, 620.0], [560.0, 420.0], [1160.0, 560.0], [720.0, 880.0]],
+        after_world_poly: vec![[360.0, 610.0], [600.0, 510.0], [880.0, 585.0], [640.0, 720.0]],
+        regrow_pins: vec![
+            ([250.0, 685.0], "Tree regrows (17-29m)".into()),
+            ([840.0, 480.0], "Boulder regrows (19-38m)".into()),
+            ([965.0, 640.0], "Tree regrows (17-29m)".into()),
+            ([475.0, 775.0], "Metal regrows (38-75m)".into()),
+        ],
+    };
+    draw_regrow_overlay(list, &m);
+    draw_day_dial_card(list, 36.0, 36.0, 0.7, 2.0, 0.5, 3.0);
 }
 
 #[cfg(test)]

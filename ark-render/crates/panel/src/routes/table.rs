@@ -110,6 +110,24 @@ pub async fn settings_put(State(app): State<Shared>, h: HeaderMap, Json(v): Json
     via(&app, &h, "settings put", json!({ "patch": v }), true).await
 }
 
+#[derive(Deserialize, Default)]
+pub struct HistoryQuery {
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+pub async fn settings_history(State(app): State<Shared>, h: HeaderMap, Query(q): Query<HistoryQuery>) -> Response {
+    via(&app, &h, "settings history", json!({ "limit": q.limit.unwrap_or(30) }), false).await
+}
+
+pub async fn settings_undo(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Value>) -> Response {
+    via(&app, &h, "settings undo", v, true).await
+}
+
+pub async fn settings_propose(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Value>) -> Response {
+    via(&app, &h, "settings propose", v, true).await
+}
+
 pub async fn access(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Value>) -> Response {
     via(&app, &h, "access set", v, true).await
 }

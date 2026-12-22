@@ -53,6 +53,15 @@ export interface StatusResp {
   jobs: JobInfo[];
 }
 
+export interface CatalogRange {
+  min: number;
+  max: number;
+  sensible_min: number;
+  sensible_max: number;
+  stop_mattering_at?: number;
+  stop_mattering_note?: string;
+}
+
 export interface CatalogItem {
   file: string;
   section: string;
@@ -62,6 +71,67 @@ export interface CatalogItem {
   topic: string;
   apply_mode: "live" | "dino_wipe" | "restart";
   inverse?: boolean;
+  verified?: boolean;
+  summary?: string;
+  source?: string;
+  direction?: string;
+  more_label?: string;
+  less_label?: string;
+  units?: string;
+  range?: CatalogRange;
+  interactions?: string[];
+  visual_group?: string;
+  live_note?: string;
+}
+
+export interface SettingsHistoryChange {
+  key: string;
+  name: string;
+  scope: string;
+  from: string;
+  to: string;
+}
+
+export interface SettingsHistoryEntry {
+  id: string;
+  ts: number;
+  who: string;
+  scope: string;
+  maps: string[];
+  changes: SettingsHistoryChange[];
+  note: string;
+  undone_at?: number | null;
+  undone_by?: string | null;
+}
+
+export interface ProposedSettingChange {
+  key: string;
+  name: string;
+  from: string;
+  to: string;
+  default: string;
+  apply_mode: "live" | "dino_wipe" | "restart";
+  verified: boolean;
+  visual_group: string;
+  reason: string;
+}
+
+export interface SettingsProposalResp {
+  ok: boolean;
+  ai_available: boolean;
+  kind: "propose" | "answer" | "refuse" | "unavailable" | "quota";
+  reply: string;
+  changes: ProposedSettingChange[];
+  notes: string[];
+  remaining_today: number;
+  daily_limit: number;
+}
+
+export interface BaseFootprint {
+  map: string;
+  label: string;
+  structures: Array<{ x: number; y: number; isCore: boolean }>;
+  nodes: Array<{ x: number; y: number; kind: "tree" | "rock" | "metal" | "bush" }>;
 }
 
 export interface CustomMap {

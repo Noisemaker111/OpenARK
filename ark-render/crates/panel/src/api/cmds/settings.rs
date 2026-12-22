@@ -59,7 +59,7 @@ impl Command for SettingsGet {
     const NAME: &'static str = "settings get";
     const SUMMARY: &'static str = "every setting (the Settings page), or one setting's cluster value, per-map overrides and default";
     const ARGS: &'static [Arg] = &[Arg::optional("name", "setting name (TamingSpeedMultiplier) or full file|section|name key")];
-    const ACCESS: Access = Access::Friend;
+    const ACCESS: Access = Access::Owner;
     async fn run(ctx: Ctx, a: GetArgs) -> Result<Value, ApiError> {
         let Some(name) = a.name else { return Ok(settings_view(&ctx).await) };
         let (key, entry) = resolve_setting(&name)?;
@@ -99,7 +99,7 @@ impl Command for SettingsSet {
         Arg::text("map", "set it for this map only (a per-map override)"),
         Arg::flag("dry-run", "show what would change and whether it applies live; change nothing"),
     ];
-    const ACCESS: Access = Access::Friend;
+    const ACCESS: Access = Access::Owner;
     async fn run(ctx: Ctx, a: SetArgs) -> Result<Value, ApiError> {
         let (key, entry) = resolve_setting(&a.name)?;
         let value = setting_value(&entry, &a.value)?;
@@ -157,7 +157,7 @@ impl Command for SettingsPut {
         Arg::json("patch", "JSON object with the fields to change, as `settings get` shows them"),
         Arg::flag("dry-run", "show what would change; change nothing"),
     ];
-    const ACCESS: Access = Access::Friend;
+    const ACCESS: Access = Access::Owner;
     async fn run(ctx: Ctx, a: PutArgs) -> Result<Value, ApiError> {
         if !a.patch.is_object() {
             return Err(ApiError::bad("--patch must be a JSON object"));
@@ -166,6 +166,87 @@ impl Command for SettingsPut {
     }
     fn text(out: &Value) -> String {
         settings_text(out)
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct HistoryArgs {
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+pub struct SettingsHistory;
+impl Command for SettingsHistory {
+    type Args = HistoryArgs;
+    type Output = Value;
+    const NAME: &'static str = "settings history";
+    const SUMMARY: &'static str = "recent server settings changes with who changed what and undo state";
+    const ARGS: &'static [Arg] = &[Arg::number("limit", "max entries to return (default 30)")];
+    const ACCESS: Access = Access::Owner;
+    async fn run(ctx: Ctx, a: HistoryArgs) -> Result<Value, ApiError> {
+        let entries = crate::settings_history::list(&ctx.cfg().ark_dir, a.limit.unwrap_or(30).min(200));
+        Ok(json!({ "ok": true, "entries": entries }))
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct UndoArgs {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    dry_run: bool,
+}
+
+pub struct SettingsUndo;
+impl Command for SettingsUndo {
+    type Args = UndoArgs;
+    type Output = Value;
+    const NAME: &'static str = "settings undo";
+    const SUMMARY: &'static str = "revert a previous settings change live (defaults to the most recent non-undone change)";
+    const ARGS: &'static [Arg] = &[
+        Arg::text("id", "history entry id to undo (defaults to latest)"),
+        Arg::flag("dry-run", "preview the undo patch without applying"),
+    ];
+    const ACCESS: Access = Access::Owner;
+    async fn run(ctx: Ctx, a: UndoArgs) -> Result<Value, ApiError> {
+        let ark_dir = ctx.cfg().ark_dir.clone();
+        let (target, patch) = crate::settings_history::undo_plan(&ark_dir, a.id.as_deref())
+            .map_err(ApiError::bad)?;
+        let mut out = apply_settings(&ctx, &patch, a.dry_run).await?;
+        if !a.dry_run {
+            crate::settings_history::mark_undone(&ark_dir, &target.id, &ctx.who.name);
+        }
+        out["undone_id"] = json!(target.id);
+        Ok(out)
+    }
+    fn text(out: &Value) -> String {
+        settings_text(out)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposeArgs {
+    request: String,
+    #[serde(default)]
+    map: Option<String>,
+}
+
+pub struct SettingsPropose;
+impl Command for SettingsPropose {
+    type Args = ProposeArgs;
+    type Output = Value;
+    const NAME: &'static str = "settings propose";
+    const SUMMARY: &'static str = "translate a plain-words server setting request into a catalog-validated preview (never auto-applies)";
+    const ARGS: &'static [Arg] = &[
+        Arg::positional("request", "what you want to change in plain words"),
+        Arg::text("map", "optional map scope for reading current values"),
+    ];
+    const ACCESS: Access = Access::Owner;
+    async fn run(ctx: Ctx, a: ProposeArgs) -> Result<Value, ApiError> {
+        crate::settings_propose::propose_settings(&ctx, &a.request, a.map.as_deref()).await
     }
 }
 

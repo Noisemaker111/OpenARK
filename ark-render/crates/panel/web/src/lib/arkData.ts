@@ -661,6 +661,8 @@ export const PAGES: ReadonlyArray<SettingsPage> = [
           "PlayerHarvestingDamageMultiplier",
           "DinoHarvestingDamageMultiplier",
           "ResourcesRespawnPeriodMultiplier",
+          "ResourceNoReplenishRadiusStructures",
+          "ResourceNoReplenishRadiusPlayers",
           "CropGrowthSpeedMultiplier",
         ],
       },

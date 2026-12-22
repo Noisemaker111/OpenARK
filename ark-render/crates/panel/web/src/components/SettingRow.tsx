@@ -143,8 +143,13 @@ export function SettingRow({
   const notes: string[] = [];
   if (item.apply_mode === "restart") notes.push("Needs a map restart");
   if (item.apply_mode === "dino_wipe") notes.push("Wipe wild dinos to see it");
-  // An outcome already says which way the number goes; for damage taken, "faster" is the wrong word.
-  if (item.inverse && !outcome) notes.push(/Resistance/.test(item.name) ? "Lower takes less damage" : "Lower is faster");
+  if (item.verified === false) {
+    notes.push("Not verified against server code yet — raw value only");
+  } else if (item.summary && !outcome) {
+    notes.push(item.summary);
+  } else if (item.inverse && !outcome) {
+    notes.push(/Resistance/.test(item.name) ? "Lower takes less damage" : "Lower is faster");
+  }
   if (overrideOn) notes.push(`Set for ${overrideOn} only`);
   if (showKey) notes.push(item.name);
 
@@ -175,19 +180,22 @@ export function SettingRow({
   } else if (numeric) {
     const cur = value === "" ? Number(item.default) : Number(value);
     const curOk = Number.isFinite(cur);
-    const { min, max } = rateRange(item.name);
+    const fallbackRange = rateRange(item.name);
+    const min = item.range ? Math.max(0.001, item.range.min) : fallbackRange.min;
+    const max = item.range ? Math.max(min + 0.1, item.range.max) : fallbackRange.max;
     // The catalog holds defaults as the game prints them ("0.0099999998", "5000.0").
     const def = Number(item.default);
     const defShown = item.default === "" ? "default" : !Number.isFinite(def) ? item.default : rate ? fmtRate(def, unit) : String(+def.toFixed(4));
+    const showSlider = rate || (item.verified && Boolean(item.range));
     control = (
       <>
         {/* A thumb can't land a log slider on 3×, so narrow rows keep just the number box. */}
-        {rate && (
+        {showSlider && (
           <Slider
             label={name}
             min={0}
             max={1000}
-            value={toLogPos(curOk ? cur : 1, min, max)}
+            value={toLogPos(curOk ? cur : Math.max(min, 1), min, max)}
             onChange={(p) => onChange(iniNumber(roundRate(fromLogPos(p, min, max))))}
             className="hidden min-w-0 flex-1 @xl:block"
           />
