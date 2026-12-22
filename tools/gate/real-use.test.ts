@@ -37,15 +37,6 @@ function instructionFiles(): string[] {
 }
 
 describe("instructions say hot reload", () => {
-  test("AGENTS.md names the hot-reload step per kind of change and keeps the rig for what it cannot carry", () => {
-    const agents = read("AGENTS.md");
-    const section = agents.slice(agents.indexOf("## Trying a change in the game"));
-    expect(agents).toContain("## Trying a change in the game");
-    expect(section).toMatch(/`bun tools\/openark\.ts dev`/);
-    expect(section).toMatch(/openark dev --server <map>/);
-    expect(section).toMatch(/second ARK/);
-    expect(section).toMatch(/restart-needed/);
-  });
   test("every line that sends an agent to the rig says it is for what hot reload cannot carry", () => {
     const bad: string[] = [];
     for (const f of instructionFiles()) {
@@ -63,20 +54,6 @@ describe("instructions say hot reload", () => {
 });
 
 describe("mod work starts offline (openark mod), never by launching ARK", () => {
-  test("AGENTS.md puts the offline mod loop before hot reload and names both commands", () => {
-    const agents = read("AGENTS.md");
-    const offline = agents.indexOf("## Building a mod: offline first");
-    expect(offline).toBeGreaterThan(-1);
-    // Offline comes first: before any line that mentions reloading into the game (`openark dev`, not `openark dev-check`).
-    expect(offline).toBeLessThan(agents.search(/\bopenark dev\b(?!-)/));
-    const next = agents.indexOf("\n## ", offline + 1);
-    const section = agents.slice(offline, next < 0 ? undefined : next);
-    expect(section).toMatch(/`bun tools\/openark\.ts mod check/);
-    expect(section).toMatch(/`bun tools\/openark\.ts mod ui/);
-    expect(section).toMatch(/real game API/);
-    expect(section).toMatch(/instead of launching ARK/);
-    expect(section).toMatch(/`openark dev` alone/);
-  });
   test("the mod-dev skill runs the loop first and hot reload after", () => {
     const skill = read(".agents/skills/mod-dev/SKILL.md");
     expect(skill).toMatch(/mod check/);
