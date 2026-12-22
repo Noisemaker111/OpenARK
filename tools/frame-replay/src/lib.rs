@@ -4,6 +4,7 @@ pub mod changes;
 pub mod measure;
 #[cfg(feature = "windows-tools")]
 pub mod no_ports;
+pub mod no_shader;
 #[cfg(feature = "windows-tools")]
 pub mod ops;
 pub mod pace;

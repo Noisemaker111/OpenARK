@@ -184,15 +184,25 @@ pub fn apply(scene: &Scene, calls: &[Call], spec: &str) -> Result<Vec<Call>, Err
                 if ids.is_empty() {
                     return Err(format!("no shader {arg} in this frame").into());
                 }
-                let mut on: HashMap<(usize, bool), bool> = HashMap::new();
+                let mut filter = crate::no_shader::NoShaderState::default();
                 calls
                     .into_iter()
-                    .filter(|c| {
-                        if let Op::Shader(s @ (Stage::Ps | Stage::Cs), x) = &c.op {
-                            on.insert((c.context, *s == Stage::Cs), x.as_ref().is_some_and(|x| ids.contains(&x)));
+                    .filter(|c| match &c.op {
+                        Op::Shader(Stage::Ps, x) => {
+                            filter.set_ps(c.context, x.as_ref().is_some_and(|x| ids.contains(&x)));
+                            true
                         }
-                        let compute = matches!(c.op, Op::Dispatch(..) | Op::DispatchIndirect(..));
-                        !((compute || c.op.is_draw()) && on.get(&(c.context, compute)) == Some(&true))
+                        Op::Shader(Stage::Cs, x) => {
+                            filter.set_cs(c.context, x.as_ref().is_some_and(|x| ids.contains(&x)));
+                            true
+                        }
+                        Op::ClearState => {
+                            filter.clear_state(c.context);
+                            true
+                        }
+                        op if op.is_draw() => !filter.should_drop(c.context, false),
+                        Op::Dispatch(..) | Op::DispatchIndirect(..) => !filter.should_drop(c.context, true),
+                        _ => true,
                     })
                     .collect()
             }
