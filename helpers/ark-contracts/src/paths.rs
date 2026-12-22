@@ -45,6 +45,13 @@ pub const LIVE_SETTINGS_KV: &str = "live-settings.kv";
 /// `live-settings.kv` key: comma-separated `EngramEntry_*_C` class names hidden live on a
 /// running map (the in-memory twin of Game.ini `OverrideNamedEngramEntries=(...,EngramHidden=true)`).
 pub const LIVE_HIDDEN_ENGRAMS_KEY: &str = "OpenARKHiddenEngrams";
+/// `live-settings.kv` key: `off` | `level` | `all`.
+pub const LIVE_AUTO_ENGRAMS_KEY: &str = "OpenARKAutoEngrams";
+/// `live-settings.kv` key: comma-separated `EngramEntry_*_C` / item class names (supports `*`).
+pub const LIVE_AUTO_ENGRAMS_EXCLUDE_KEY: &str = "OpenARKAutoEngramsExclude";
+/// `live-settings.kv` key: `true` | `false` (include Tek/boss engrams in `level` mode).
+pub const LIVE_AUTO_ENGRAMS_TEK_KEY: &str = "OpenARKAutoEngramsIncludeTek";
+pub const LIVE_AUTO_ENGRAMS_JSON: &str = "auto-engrams.json";
 pub const LIVE_APPLIED_JSON: &str = "live-applied.json";
 pub const LIVE_RETRO_JSON: &str = "live-retro.json";
 pub const LIVE_DIAG_REQ: &str = "live-diag.req";

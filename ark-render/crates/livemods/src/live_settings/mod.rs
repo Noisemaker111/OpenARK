@@ -11,7 +11,7 @@ pub use expand::{expand_kv_for_engine, f32_of, format_bool, hidden_engram_change
 mod runtime {
     use super::diag::write_diag_snapshot;
     use super::expand::{expand_kv_for_engine, hidden_engram_change};
-    use super::retro::{RetroCounts, RetroPlan, force_net_update, run_actor_passes, unlock_player_engrams};
+    use super::retro::{RetroCounts, RetroPlan, force_net_update, run_actor_passes};
     use ark_contracts::kv::{atomic_write_logged, file_mtime, json_escape};
     use ark_contracts::paths::{LIVE_APPLIED_JSON, LIVE_DIAG_REQ, LIVE_RETRO_JSON, LIVE_SETTINGS_KV};
     use ark_server_abi::offsets::{WORLD_AUTH_GAME_MODE, WORLD_GAME_STATE, WORLD_TIME_SECONDS};
@@ -135,7 +135,7 @@ mod runtime {
                 }
             }
             if plan.unlock_engrams {
-                unlock_player_engrams(gs, &mut retro);
+                crate::auto_engrams::force_resync();
             }
             if gs != 0
                 && let Some((hide, unhide)) = hidden_engram_change(st.prev_raw.as_ref(), &raw)

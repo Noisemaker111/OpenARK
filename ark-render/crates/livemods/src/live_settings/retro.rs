@@ -562,25 +562,6 @@ pub fn run_actor_passes(actors: &[usize], world_time: f64, plan: &RetroPlan, ret
     }
 }
 
-pub fn unlock_player_engrams(gs: usize, retro: &mut RetroCounts) {
-    if gs == 0 {
-        return;
-    }
-    let Some(pa_off) = reflect::offset(gs, "PlayerArray") else { return };
-    let data = unsafe { *((gs + pa_off) as *const *const usize) };
-    let num = unsafe { *((gs + pa_off + 8) as *const i32) };
-    if data.is_null() || num <= 0 || num >= 512 {
-        return;
-    }
-    for i in 0..(num as usize) {
-        let ps = unsafe { *data.add(i) };
-        let pc = reflect::get::<usize>(ps, "Owner").unwrap_or(0);
-        if pc != 0 && call_by_name(pc, "GiveEngrams") {
-            retro.engrams_unlocked += 1;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

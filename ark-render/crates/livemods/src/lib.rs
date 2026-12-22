@@ -2,6 +2,7 @@
 // Ships only on Linux (Linux CI denies warnings with no allow); elsewhere only its tests build.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 pub mod atlas;
+pub mod auto_engrams;
 pub mod build_rules;
 pub mod census;
 pub mod chat_requests;
@@ -606,6 +607,7 @@ mod tick {
         timed!(first, prof, "sampler", crate::sampler::tick(&st.dir, ch));
         let settings_before = ch.has(LIVE_SETTINGS_KV).then(|| file_mtime(&st.dir.join(LIVE_APPLIED_JSON))).flatten();
         timed!(first, prof, "live_settings", crate::live_settings::tick(&st.dir, gm, ch));
+        timed!(first, prof, "auto_engrams", crate::auto_engrams::tick(&st.dir, gm, now));
         if ch.has(LIVE_SETTINGS_KV)
             && file_mtime(&st.dir.join(LIVE_APPLIED_JSON)) != settings_before
         {
