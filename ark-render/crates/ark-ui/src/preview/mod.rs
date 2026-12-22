@@ -133,14 +133,14 @@ pub fn render_with_layers(list: &DrawList, tex: &Textures, fonts: &Fonts, backdr
                     c.tri(&tri, img, blend(b));
                 }
             }
-            Lowered::Text { x, y, text, font: _, style, scale, color, align, center_y } => {
+            Lowered::Text { x, y, text, font: _, style, scale, color, align, center_y, shadow } => {
                 let Some(f) = fonts.for_style(style) else { continue };
                 let px = COOKED_FONT_PX * scale * style.ue4_font_scalar();
                 let rgba = color.to_linear();
                 match align {
-                    TextAlign::Left => c.text(f, px, x, y, text, rgba, false, center_y),
-                    TextAlign::Center => c.text(f, px, x, y, text, rgba, true, center_y),
-                    TextAlign::Right => c.text(f, px, x - text_width(f, px, text), y, text, rgba, false, center_y),
+                    TextAlign::Left => c.text(f, px, x, y, text, rgba, false, center_y, shadow),
+                    TextAlign::Center => c.text(f, px, x, y, text, rgba, true, center_y, shadow),
+                    TextAlign::Right => c.text(f, px, x - text_width(f, px, text), y, text, rgba, false, center_y, shadow),
                 }
             }
         }

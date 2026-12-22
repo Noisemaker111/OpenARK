@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   buildBlueprintUasset,
   buildDotMod,
@@ -61,5 +63,29 @@ describe("ARK cooked uasset & .mod packager", () => {
     expect(dotMod.includes(Buffer.from([0x33, 0xff, 0x22, 0xff, 0x02, 0x00, 0x00, 0x00, 0x01]))).toBe(true);
     expect(dotMod.includes(Buffer.from("/Game/Mods/DemoMod/PrimalGameData_BP_DemoMod"))).toBe(true);
     expect(info.includes(Buffer.from("DemoMod"))).toBe(true);
+  });
+
+  test("Spell Book mod manifest cooks a valid ordinary engram + item uasset for auto-engrams", () => {
+    const manifest = JSON.parse(readFileSync(resolve(import.meta.dir, "spell-book/mod.json"), "utf8"));
+    expect(manifest.folder).toBe("OpenARKSpellBook");
+    expect(manifest.engrams).toContain("EngramEntry_SpellBook");
+    const engram = manifest.assets.find((a: { name: string }) => a.name === "EngramEntry_SpellBook");
+    const item = manifest.assets.find((a: { name: string }) => a.name === "PrimalItem_SpellBook");
+    expect(engram).toBeDefined();
+    expect(item).toBeDefined();
+    expect(engram.properties.RequiredCharacterLevel.value).toBeGreaterThanOrEqual(1);
+    expect(item.properties.DescriptiveNameBase.value).toBe("Spell Book");
+
+    // Round-trip the cooked engram uasset to guarantee UE4 404/10 validity.
+    const engramBuf = buildBlueprintUasset({
+      packagePath: `/Game/Mods/${manifest.folder}/${engram.name}`,
+      assetName: engram.name,
+      parent: parseAssetRef(engram.parent),
+      properties: engram.properties,
+    });
+    const parsed = parseUasset(engramBuf);
+    expect(parsed.ue4Version).toBe(404);
+    expect(parsed.licenseeVersion).toBe(10);
+    expect(parsed.exports[2].objectName).toBe("EngramEntry_SpellBook_C");
   });
 });

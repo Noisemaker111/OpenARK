@@ -64,6 +64,7 @@ mod rhi_table;
 mod sampler;
 mod shrink_gate;
 mod self_update;
+mod spell_book;
 pub mod stream_config;
 mod symbols;
 mod tickfix;

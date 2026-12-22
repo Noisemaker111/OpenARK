@@ -201,16 +201,17 @@ impl Canvas {
     }
 
     /// Draws `text` at `px` pixels tall with its top-left at `(x, y)`, or centred on it per axis,
-    /// with a dark copy one pixel down-right first (UE's `FFontRenderInfo` shadow).
+    /// with a dark copy one pixel down-right first when `shadow` (UE's `FFontRenderInfo` shadow).
     #[allow(clippy::too_many_arguments)]
-    pub fn text(&mut self, font: &FontVec, px: f32, x: f32, y: f32, text: &str, rgba: [f32; 4], center_x: bool, center_y: bool) {
+    pub fn text(&mut self, font: &FontVec, px: f32, x: f32, y: f32, text: &str, rgba: [f32; 4], center_x: bool, center_y: bool, shadow: bool) {
         let s = self.ss as f32;
         let scaled = font.as_scaled(PxScale::from(px * s));
         let width = text_width(font, px * s, text);
         let height = scaled.ascent() - scaled.descent();
         let x0 = x * s - if center_x { width * 0.5 } else { 0.0 };
         let top = y * s - if center_y { height * 0.5 } else { 0.0 };
-        for (d, col) in [(s, [0.0, 0.0, 0.0, rgba[3] * 0.85]), (0.0, rgba)] {
+        let under = if shadow { rgba[3] * 0.85 } else { 0.0 };
+        for (d, col) in [(s, [0.0, 0.0, 0.0, under]), (0.0, rgba)] {
             let mut caret = x0 + d;
             let mut prev = None;
             for ch in text.chars() {
