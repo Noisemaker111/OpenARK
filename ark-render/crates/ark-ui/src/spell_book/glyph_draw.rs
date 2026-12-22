@@ -12,7 +12,7 @@
 use super::{CastAnimation, CastSurface, DinoGlyphSpec, EmblemKind, GlyphDirection, Locomotion, OuterMotif, SizeClass, VariantKind};
 use crate::color::Color;
 use crate::draw_cmd::{BlendMode, DrawList, TextureRef};
-use crate::geom::{FCanvasUVTri, circle_fan_tris, polyline_tris, segment_tris, solid_tri};
+use crate::geom::{FCanvasUVTri, circle_fan_tris, polyline_tris, segment_tris, solid_tri, strip_tris};
 use std::f32::consts::{PI, TAU};
 
 /// Maps a local 3D glyph point `(lx, ly, lz)` (where `lx, ly` are in `-1..1` on the glyph plane
@@ -162,6 +162,15 @@ impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
     }
 
     pub(super) fn stroke_3d(&mut self, pts: &[[f32; 3]], width_rel: f32, core: Color, glow: Color, scorch: Color) {
+        self.stroke_with(polyline_tris, pts, width_rel, core, glow, scorch);
+    }
+
+    /// `stroke_3d` for a circle or any curve without corners.
+    pub(super) fn curve_3d(&mut self, pts: &[[f32; 3]], width_rel: f32, core: Color, glow: Color, scorch: Color) {
+        self.stroke_with(strip_tris, pts, width_rel, core, glow, scorch);
+    }
+
+    fn stroke_with(&mut self, tris: fn(&[[f32; 2]], f32, Color) -> Vec<FCanvasUVTri>, pts: &[[f32; 3]], width_rel: f32, core: Color, glow: Color, scorch: Color) {
         if pts.len() < 2 {
             return;
         }
@@ -178,14 +187,14 @@ impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
         let w = (width_rel * self.base_scale * avg_s).max(0.9);
         let raw_pts: Vec<[f32; 2]> = screen.iter().map(|(p, _)| *p).collect();
         if scorch.a > 0.01 {
-            self.dark_tris.extend(polyline_tris(&raw_pts, (w * 2.15).max(w + 2.0), scorch));
+            self.dark_tris.extend(tris(&raw_pts, (w * 2.15).max(w + 2.0), scorch));
         }
         if core.a > 0.01 {
-            self.solid_tris.extend(polyline_tris(&raw_pts, w, core));
+            self.solid_tris.extend(tris(&raw_pts, w, core));
         }
         if glow.a > 0.01 {
-            self.glow_tris.extend(polyline_tris(&raw_pts, w * 2.1, glow.with_alpha(glow.a * 0.34)));
-            self.glow_tris.extend(polyline_tris(&raw_pts, (w * 0.55).max(0.75), glow.with_alpha(glow.a * 0.62)));
+            self.glow_tris.extend(tris(&raw_pts, w * 2.1, glow.with_alpha(glow.a * 0.34)));
+            self.glow_tris.extend(tris(&raw_pts, (w * 0.55).max(0.75), glow.with_alpha(glow.a * 0.62)));
         }
     }
 
@@ -258,7 +267,7 @@ impl<'a, P: GlyphProjector> Canvas3D<'a, P> {
             let a = a_start + (a_end - a_start) * t;
             pts.push([a.cos() * r, a.sin() * r, lz]);
         }
-        self.stroke_3d(&pts, width_rel, core, glow, scorch);
+        self.curve_3d(&pts, width_rel, core, glow, scorch);
     }
 
     pub(super) fn star_node(&mut self, lx: f32, ly: f32, lz: f32, size_rel: f32, col: Color, spikes: bool) {

@@ -97,7 +97,7 @@ pub fn rune_sheet(list: &mut DrawList) {
     for (i, label) in labels.iter().enumerate() {
         let (x, y) = ((i % 3) as f32 * w, (i / 3) as f32 * h);
         let radius = w * 0.19;
-        let proj = GroundPreviewProjector { cx: x + w * 0.5, cy: y + h * 0.60, radius, cam_pitch_deg: 52.0, slope_pitch_deg: 0.0, slope_roll_deg: 0.0 };
+        let proj = GroundPreviewProjector { cx: x + w * 0.5, cy: y + h * 0.57, radius, cam_pitch_deg: 52.0, slope_pitch_deg: 0.0, slope_roll_deg: 0.0 };
         let shiny = i == 5;
         let stage = if shiny { 4 } else { i as u8 + 1 };
         draw_rune(list, Rune::Dino { spec: &spec, stage, shiny }, &proj, radius, 1.3, 1.0);

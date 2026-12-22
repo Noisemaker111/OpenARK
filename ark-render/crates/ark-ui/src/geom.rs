@@ -228,6 +228,42 @@ pub fn polyline_tris(pts: &[[f32; 2]], width: f32, color: Color) -> Vec<FCanvasU
     out
 }
 
+/// A smooth curve as one mitred strip: two triangles a segment, meeting edge to edge. For circles
+/// and arcs, where `polyline_tris`'s round joints cost four times as much and show as beads when
+/// drawn additively.
+pub fn strip_tris(pts: &[[f32; 2]], width: f32, color: Color) -> Vec<FCanvasUVTri> {
+    if pts.len() < 2 {
+        return Vec::new();
+    }
+    let half = width.max(1.0) * 0.5;
+    let normal = |a: [f32; 2], b: [f32; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len = (dx * dx + dy * dy).sqrt().max(1e-4);
+        [-dy / len, dx / len]
+    };
+    let last = pts.len() - 1;
+    let closed = last > 2 && (pts[0][0] - pts[last][0]).abs() < 0.5 && (pts[0][1] - pts[last][1]).abs() < 0.5;
+    let sides: Vec<[[f32; 2]; 2]> = (0..=last)
+        .map(|i| {
+            let before = if i > 0 { normal(pts[i - 1], pts[i]) } else if closed { normal(pts[last - 1], pts[0]) } else { normal(pts[0], pts[1]) };
+            let after = if i < last { normal(pts[i], pts[i + 1]) } else if closed { normal(pts[0], pts[1]) } else { before };
+            let sum = [before[0] + after[0], before[1] + after[1]];
+            let len = (sum[0] * sum[0] + sum[1] * sum[1]).sqrt();
+            let mid = if len > 1e-3 { [sum[0] / len, sum[1] / len] } else { before };
+            // A sharp turn would throw the mitre far out, so it stops at twice the width.
+            let reach = half / (mid[0] * before[0] + mid[1] * before[1]).max(0.5);
+            let p = pts[i];
+            [[p[0] + mid[0] * reach, p[1] + mid[1] * reach], [p[0] - mid[0] * reach, p[1] - mid[1] * reach]]
+        })
+        .collect();
+    let mut out = Vec::with_capacity(last * 2);
+    for w in sides.windows(2) {
+        out.push(solid_tri(w[0][0], w[0][1], w[1][1], color));
+        out.push(solid_tri(w[0][0], w[1][1], w[1][0], color));
+    }
+    out
+}
+
 /// Crisp downward-pointing chevron/arrow with dark outline anchored at `(tip_x, tip_y)`.
 pub fn ping_arrow_tris(
     tip_x: f32,

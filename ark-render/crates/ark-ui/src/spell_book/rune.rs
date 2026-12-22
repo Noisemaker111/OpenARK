@@ -183,7 +183,7 @@ fn disc_sigil<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, at_: [f32; 3], r: f32,
         [at_[0] + a.cos() * r, at_[1] + a.sin() * r, 0.0]
     }).collect();
     c.fill_poly_3d(&ring[..20], ink.scorch.with_alpha(ink.pri.a), false);
-    c.stroke_3d(&ring, 0.018, ink.pri, ink.glow, ink.scorch);
+    c.curve_3d(&ring, 0.018, ink.pri, ink.glow, ink.scorch);
     let s = r * 0.55;
     let p = |x: f32, y: f32| [at_[0] + x * s, at_[1] + y * s, 0.0];
     let letter = match seed % 4 {
