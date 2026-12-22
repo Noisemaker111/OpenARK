@@ -5,8 +5,10 @@
 // back to a separate ARK test host or the live game host. (`server-reload` was dropped: the release's own canary
 // hot-swap covers it — one empty map first, logged, auto-rollback if wrong, then the rest.)
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { defaultRigHome, readLease, slotPaths } from "../accept/lease.ts";
+import { bootFacts, hookFailures, lastBoot } from "../accept/scenarios.ts";
 
 const root = resolve(import.meta.dir, "../..");
 
@@ -90,6 +92,19 @@ function captureDir(probeId: string): string {
   return dir;
 }
 
+/** Checks that the real game boot ran the staged payload SHA with hooks attached and zero hook failures. */
+export function verifySmokeBoot(boot: string, expectedSha12: string | null): { ok: true; facts: ReturnType<typeof bootFacts> } | { ok: false; why: string } {
+  if (!boot.trim()) return { ok: false, why: "rig ark-render.log has no boot entry" };
+  const failures = hookFailures(boot);
+  if (failures.length) return { ok: false, why: `hook failure(s) in real exe: ${failures[0]!.trim().slice(0, 200)}` };
+  const facts = bootFacts(boot);
+  if (!facts.sha12 || facts.hooks <= 0) return { ok: false, why: `loader did not report active payload hooks (sha12=${facts.sha12 ?? "none"}, hooks=${facts.hooks})` };
+  if (!expectedSha12 || facts.sha12 !== expectedSha12) {
+    return { ok: false, why: `loaded payload sha12=${facts.sha12} does not match staged build sha12=${expectedSha12 ?? "none"}` };
+  }
+  return { ok: true, facts };
+}
+
 /** Runs the `client-join` smoke probe on Jon's PC with idle gating, abort-on-return, and full cleanup. */
 export async function pcSmokeStep(args: string[]): Promise<number> {
   const probeId = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--min-idle-s") ?? "";
@@ -129,23 +144,57 @@ export async function pcSmokeStep(args: string[]): Promise<number> {
     writeLog();
     return 0;
   }
-  log(`[pc-smoke client-join] starting isolated rig-1 on hidden desktop openark-accept (no mouse/keyboard, Jon's ARK untouched)`);
+  log(`[pc-smoke client-join] installing this tree's matched payload+loader and booting isolated rig-1 into TheIsland on hidden desktop openark-accept (no mouse/keyboard, Jon's ARK untouched)`);
   const cleanup = () => {
     spawnSync(process.execPath, [rigScript, "down", "--slot", "rig-1", "--owner", "pc-smoke"], { cwd: root, timeout: 60_000 });
   };
   let code = 1;
   try {
+    const installLog: string[] = [];
+    const installCode = await runGuardedChild(
+      process.execPath,
+      [rigScript, "install", "--slot", "rig-1", "--owner", "pc-smoke", "--ttl", "1800", "--wait"],
+      p0!.inputIdleS,
+      cleanup,
+      (s) => {
+        installLog.push(s);
+        log(s);
+      },
+    );
+    if (installCode !== 0) {
+      log(`[pc-smoke client-join] FAILED during install (exit ${installCode})`);
+      code = installCode;
+      return code;
+    }
+    const rigHome = defaultRigHome();
+    const rigPaths = slotPaths("rig-1", rigHome);
+    const shaLine = [...installLog].reverse().find((l) => /\[rig-1\] rig has v\d+\.\d+\.\d+ ([0-9a-f]{12})/.test(l));
+    const stagedSha =
+      shaLine?.match(/\[rig-1\] rig has v\d+\.\d+\.\d+ ([0-9a-f]{12})/)?.[1] ??
+      readLease("rig-1", rigHome)?.build?.payloadSha12 ??
+      null;
+    log(`[pc-smoke client-join] staged payload sha12=${stagedSha ?? "none"}`);
     code = await runGuardedChild(
       process.execPath,
-      [rigScript, "up", "--slot", "rig-1", "--owner", "pc-smoke", "--ttl", "1800", "--wait"],
-      p0!.inputIdleS,
+      [rigScript, "up", "--slot", "rig-1", "--owner", "pc-smoke", "--ttl", "1800", "--map", "TheIsland", "--wait"],
+      readLocalPresence()?.inputIdleS ?? p0!.inputIdleS,
       cleanup,
       log,
     );
-    if (code === 0) {
-      log(`[pc-smoke client-join] passed on local-pc`);
+    const rawLog = existsSync(rigPaths.logFile) ? readFileSync(rigPaths.logFile, "utf8") : "";
+    const boot = lastBoot(rawLog);
+    if (boot) writeFileSync(join(out, "ark-render-boot.txt"), `${boot}\n`);
+    if (code !== 0) {
+      log(`[pc-smoke client-join] FAILED during join/world boot (exit ${code})`);
     } else {
-      log(`[pc-smoke client-join] FAILED (exit ${code})`);
+      const verified = verifySmokeBoot(boot, stagedSha);
+      if (!verified.ok) {
+        log(`[pc-smoke client-join] FAILED boot verification: ${verified.why}`);
+        code = 1;
+      } else {
+        log(`[pc-smoke client-join] loader active: ${verified.facts.version ?? "?"} sha256=${verified.facts.sha12} hooks=${verified.facts.hooks} loadfix=${verified.facts.loadfix}`);
+        log(`[pc-smoke client-join] passed on local-pc`);
+      }
     }
   } finally {
     cleanup();
