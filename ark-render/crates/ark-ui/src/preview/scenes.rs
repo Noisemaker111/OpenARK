@@ -30,6 +30,14 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "reload-card", about: "the what-changed card after a reload, top-right on a 1920x1080 HUD: Dec 21's six lines (the maps still on their way), +16 more", w: 1920.0, h: 1080.0, build: reload_card },
     Scene { name: "coords-card", about: "Coords Card preview", w: 1280.0, h: 720.0, build: coords_card },
     Scene { name: "day-badge", about: "Day Badge preview", w: 1280.0, h: 720.0, build: day_badge },
+    Scene { name: "spellbook-dir-a", about: "Spell Book Direction A (Runic Grimoire — our pick): 5 dinos + open grimoire", w: 1600.0, h: 1120.0, build: spellbook_dir_a },
+    Scene { name: "spellbook-dir-b", about: "Spell Book Direction B (Astral Star-Map): 5 dinos + celestial codex", w: 1600.0, h: 1120.0, build: spellbook_dir_b },
+    Scene { name: "spellbook-dir-c", about: "Spell Book Direction C (Primal Tek-Relic): 5 dinos + ARK glass command slate", w: 1600.0, h: 1120.0, build: spellbook_dir_c },
+    Scene { name: "spellbook-all-dinos", about: "All 160+ ARK dinos & variants with their Spell Book glyphs on one contact sheet", w: 1960.0, h: 1760.0, build: spellbook_all_dinos },
+    Scene { name: "spellbook-ui-1", about: "Spell Book page design 1: the living creature on its glyph", w: 1600.0, h: 1000.0, build: |l| crate::spell_book::page_designs::draw_design(l, 1) },
+    Scene { name: "spellbook-ui-2", about: "Spell Book page design 2: naturalist's ink and watercolour plate", w: 1600.0, h: 1000.0, build: |l| crate::spell_book::page_designs::draw_design(l, 2) },
+    Scene { name: "spellbook-ui-3", about: "Spell Book page design 3: the carved glyph that wakes on touch", w: 1600.0, h: 1000.0, build: |l| crate::spell_book::page_designs::draw_design(l, 3) },
+    Scene { name: "spellbook-ui-4", about: "Spell Book page design 4: pop-up folio, two dinos side by side", w: 1600.0, h: 1000.0, build: |l| crate::spell_book::page_designs::draw_design(l, 4) },
 ];
 
 /// Dec 21's reload as `tools/reload.ts` picks it (`reload --plan --since ddde4138`), read into the card the way
@@ -196,6 +204,22 @@ fn day_badge(list: &mut DrawList) {
     }
 }
 
+fn spellbook_dir_a(list: &mut DrawList) {
+    crate::spell_book::book_draw::draw_direction_showcase(list, crate::spell_book::GlyphDirection::RunicGrimoire, 0.58, 1.4);
+}
+
+fn spellbook_dir_b(list: &mut DrawList) {
+    crate::spell_book::book_draw::draw_direction_showcase(list, crate::spell_book::GlyphDirection::AstralStarMap, 0.58, 1.4);
+}
+
+fn spellbook_dir_c(list: &mut DrawList) {
+    crate::spell_book::book_draw::draw_direction_showcase(list, crate::spell_book::GlyphDirection::PrimalTekRelic, 0.58, 1.4);
+}
+
+fn spellbook_all_dinos(list: &mut DrawList) {
+    crate::spell_book::catalog::draw_all_dinos_sheet(list, crate::spell_book::GlyphDirection::RunicGrimoire);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,6 +275,107 @@ mod tests {
         for s in SCENES {
             assert!(seen.insert(s.name), "duplicate scene {}", s.name);
             assert!(s.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "{}", s.name);
+        }
+    }
+
+    /// Enforces Jon's rule (Dec 21): each Spell Book visual direction must have its own separate
+    /// full-size scene (same dimensions, same dinos, same angle), never a stacked combined sheet.
+    #[test]
+    fn spellbook_directions_are_separate_full_size_scenes_never_combined() {
+        assert!(!SCENES.iter().any(|s| s.name.contains("compare") || s.name.contains("combined")), "never stack multiple directions onto one combined sheet");
+        let dirs: Vec<&Scene> = SCENES.iter().filter(|s| s.name.starts_with("spellbook-dir-")).collect();
+        assert_eq!(dirs.len(), 3, "must have 3 separate full-size direction scenes");
+        for d in &dirs {
+            assert_eq!((d.w, d.h), (dirs[0].w, dirs[0].h), "all 3 directions must match canvas size");
+        }
+    }
+
+    /// When `OPENARK_SPELLBOOK_DINO` is set, renders a live offline preview PNG of ANY dino
+    /// (vanilla, variant, or modded!) with optional `OPENARK_SPELLBOOK_SETTINGS` (`spell-book.json`)
+    /// tweaks so Jon can tweak & preview glyphs in seconds without starting ARK!
+    #[test]
+    fn render_single_dino_preview() {
+        let Ok(dino_query) = std::env::var("OPENARK_SPELLBOOK_DINO") else { return };
+        if dino_query.trim().is_empty() {
+            return;
+        }
+        let out_path = env_path("OPENARK_SPELLBOOK_OUT").unwrap_or_else(|| PathBuf::from("target/ui-preview/spellbook-single.png"));
+        let mut dir = crate::spell_book::GlyphDirection::RunicGrimoire;
+        let mut spec = crate::spell_book::glyph_spec_for(&dino_query, None);
+        if let Some(cfg_path) = env_path("OPENARK_SPELLBOOK_SETTINGS") {
+            if let Ok(raw) = std::fs::read_to_string(&cfg_path) {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    if let Some(d) = v.pointer("/glyph/direction").and_then(|x| x.as_str()) {
+                        dir = match d {
+                            "astral_star_map" => crate::spell_book::GlyphDirection::AstralStarMap,
+                            "primal_tek_relic" => crate::spell_book::GlyphDirection::PrimalTekRelic,
+                            _ => crate::spell_book::GlyphDirection::RunicGrimoire,
+                        };
+                    }
+                    if let Some(ov) = v.pointer("/species_overrides").and_then(|x| x.as_object()) {
+                        let low = dino_query.to_ascii_lowercase();
+                        for (k, val) in ov {
+                            if low.contains(&k.to_ascii_lowercase()) || k.eq_ignore_ascii_case(&spec.species_key) {
+                                if let Ok(tw) = serde_json::from_value::<crate::spell_book::GlyphTweaks>(val.clone()) {
+                                    spec = crate::spell_book::catalog::apply_tweaks(spec, &tw);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut list = DrawList::new(820.0, 440.0);
+        list.fill_rect(0.0, 0.0, 820.0, 440.0, Color::hex(0x130E0B, 1.0));
+        list.draw_styled_text(24.0, 26.0, &format!("{} ({})", spec.display_name, dino_query), crate::draw_cmd::TextStyle::HeaderGoBold, crate::geom::FontKind::Big, 0.85, Color::hex(0xFFF0D0, 1.0), crate::draw_cmd::TextAlign::Left, true);
+        crate::spell_book::glyph_draw::draw_glyph_2d(&mut list, &spec, dir, 210.0, 235.0, 145.0, 1.2, true);
+        crate::spell_book::glyph_draw::draw_glyph_ground_preview(&mut list, &spec, dir, 600.0, 260.0, 155.0, crate::spell_book::CastAnimation { progress: 0.58, time_s: 1.2, slope_pitch_deg: 12.0, slope_roll_deg: -7.0, surface: crate::spell_book::CastSurface::Ground });
+        let textures = Textures::load(env_path("OPENARK_UI_TEXTURES").as_deref());
+        let fonts = Fonts::system();
+        let img = render(&list, &textures, &fonts, None);
+        img.write_png(&out_path).expect("write single dino preview png");
+    }
+
+    /// When `OPENARK_SPELLBOOK_FLOW_DIR` is set, writes the frames of the best page design's flow
+    /// (open, turn, quick cast) at 24 per second, for `ffmpeg`.
+    #[test]
+    fn page_designs_export_flow_frames() {
+        use crate::spell_book::page_designs::{FLOW_SECS, PAGE_H, PAGE_W, draw_flow_frame};
+        let Some(dir) = env_path("OPENARK_SPELLBOOK_FLOW_DIR") else { return };
+        std::fs::create_dir_all(&dir).expect("create flow frame dir");
+        let textures = Textures::load(env_path("OPENARK_UI_TEXTURES").as_deref());
+        let fonts = Fonts::system();
+        for f in 0..(FLOW_SECS * 24.0) as usize {
+            let mut list = DrawList::new(PAGE_W, PAGE_H);
+            draw_flow_frame(&mut list, f as f32 / 24.0);
+            render(&list, &textures, &fonts, None).write_png(&dir.join(format!("frame_{f:04}.png"))).expect("write flow frame");
+        }
+    }
+
+    /// When `OPENARK_SPELLBOOK_CLIP_DIR` is set, exports 3 SEPARATE animated 40-frame sequences
+    /// (`dir-a/`, `dir-b/`, `dir-c/`), one per direction, so each direction gets its own MP4 clip.
+    #[test]
+    fn export_spellbook_clip_frames() {
+        let Some(root) = env_path("OPENARK_SPELLBOOK_CLIP_DIR") else { return };
+        let textures = Textures::load(env_path("OPENARK_UI_TEXTURES").as_deref());
+        let fonts = Fonts::system();
+        let total = 40usize;
+        let dirs = [
+            ("dir-a", crate::spell_book::GlyphDirection::RunicGrimoire),
+            ("dir-b", crate::spell_book::GlyphDirection::AstralStarMap),
+            ("dir-c", crate::spell_book::GlyphDirection::PrimalTekRelic),
+        ];
+        for (tag, dir) in dirs {
+            let sub = root.join(tag);
+            std::fs::create_dir_all(&sub).expect("create clip frame dir");
+            for f in 0..total {
+                let p = f as f32 / (total - 1) as f32;
+                let time_s = f as f32 / 16.0;
+                let mut list = DrawList::new(1280.0, 440.0);
+                crate::spell_book::book_draw::draw_direction_clip_frame(&mut list, dir, p, time_s);
+                let img = render(&list, &textures, &fonts, None);
+                img.write_png(&sub.join(format!("frame_{f:03}.png"))).expect("write clip frame");
+            }
         }
     }
 }

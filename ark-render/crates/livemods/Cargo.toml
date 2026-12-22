@@ -8,7 +8,7 @@ description = "Adds Workshop mods to a running Linux ARK map; loaded and hot-swa
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-ark-contracts = { path = "../../../helpers/ark-contracts" }
+ark-contracts = { path = "../../../helpers/ark-contracts", features = ["serde"] }
 ark-metrics = { path = "../../../helpers/ark-metrics" }
 ark-modkit = { path = "../../../helpers/ark-modkit" }
 ark-server-abi = { path = "../../../games/evolved/ark-server-abi" }

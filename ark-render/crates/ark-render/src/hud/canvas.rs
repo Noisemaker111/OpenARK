@@ -133,6 +133,23 @@ pub fn texture_ptr(tex: TextureRef) -> Option<*const c_void> {
     GamePtr::<c_void>::new(tex.native_res()).map(|p| p.as_ptr())
 }
 
+/// Room for an `FFontRenderInfo` (40 bytes).
+#[repr(C, align(8))]
+struct FontInfo([u8; 128]);
+
+/// The engine's default `FFontRenderInfo` (no shadow, no glow), built once by its own constructor.
+fn plain_font_info(fns: &CanvasFns) -> *const u8 {
+    static PLAIN: OnceLock<FontInfo> = OnceLock::new();
+    PLAIN
+        .get_or_init(|| {
+            let mut info = FontInfo([0; 128]);
+            unsafe { (fns.font_info)(info.0.as_mut_ptr()) };
+            info
+        })
+        .0
+        .as_ptr()
+}
+
 /// Active per-frame HUD canvas wrapper constructed inside `AShooterHUD::DrawHUD`.
 pub struct CanvasCtx {
     pub hud: *mut c_void,
@@ -269,18 +286,19 @@ impl CanvasCtx {
         for item in lower(list, |tex| texture_ptr(tex).is_some()) {
             match item {
                 Lowered::Tris { tex, blend, mut tris } => self.draw_tris_blend(&mut tris, texture_ptr(tex), blend),
-                Lowered::Text { x, y, text, font, style, scale, color, align, center_y } => {
+                Lowered::Text { x, y, text, font, style, scale, color, align, center_y, shadow } => {
                     let (fp, eff_scale) = self.resolve_styled_font(style, font, scale);
+                    let ctx = CanvasCtx { shadow_info_ptr: if shadow { self.shadow_info_ptr } else { plain_font_info(self.fns) }, ..*self };
                     match align {
-                        TextAlign::Left if center_y => self.draw_text_centered_with_font(fp, x, y, text, eff_scale, color, false, true),
-                        TextAlign::Left => self.draw_text_with_font(fp, x, y, text, eff_scale, color),
-                        TextAlign::Center => self.draw_text_centered_with_font(fp, x, y, text, eff_scale, color, true, center_y),
+                        TextAlign::Left if center_y => ctx.draw_text_centered_with_font(fp, x, y, text, eff_scale, color, false, true),
+                        TextAlign::Left => ctx.draw_text_with_font(fp, x, y, text, eff_scale, color),
+                        TextAlign::Center => ctx.draw_text_centered_with_font(fp, x, y, text, eff_scale, color, true, center_y),
                         TextAlign::Right => {
-                            let (tw, _) = self.measure_text_with_font(fp, text, eff_scale);
+                            let (tw, _) = ctx.measure_text_with_font(fp, text, eff_scale);
                             if center_y {
-                                self.draw_text_centered_with_font(fp, x - tw, y, text, eff_scale, color, false, true);
+                                ctx.draw_text_centered_with_font(fp, x - tw, y, text, eff_scale, color, false, true);
                             } else {
-                                self.draw_text_with_font(fp, x - tw, y, text, eff_scale, color);
+                                ctx.draw_text_with_font(fp, x - tw, y, text, eff_scale, color);
                             }
                         }
                     }

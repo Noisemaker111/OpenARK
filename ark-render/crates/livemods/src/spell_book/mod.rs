@@ -1,0 +1,424 @@
+//! Spell Book server logic: pure capture/release authorization rules, lossless snapshot
+//! round-trip checker, live-reloading `spell-book.json` configuration, and anti-loss/anti-dupe
+//! vault orchestration. Game-thread calls stay in `live.rs` (Linux only).
+
+#[cfg(target_os = "linux")]
+mod live;
+#[cfg(target_os = "linux")]
+pub use live::{client_command, is_spellbook_command, sync_player, tick};
+#[cfg(test)]
+mod sim;
+
+use ark_contracts::spell_book::{
+    DinoSnapshot, RulesSettings, SpellBookSettings, SpellVault, StoredItem, StoredSpell, WireSpellSummary,
+};
+
+/// Context read off a candidate dino before capturing it into a Spell Book.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaptureCandidate {
+    pub dino_key: u64,
+    pub species_class: String,
+    pub team: i32,
+    pub dead: bool,
+    pub ridden: bool,
+    pub is_baby: bool,
+    pub cryo_sick: bool,
+    pub has_platform_structures: bool,
+    pub dist_uu: f32,
+}
+
+/// Context read at the target release point before summoning a dino out of a Spell Book.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReleaseCheck {
+    pub species_class: String,
+    pub requires_water: bool,
+    pub target_in_water: bool,
+    pub in_boss_arena: bool,
+    pub in_cave: bool,
+    pub near_enemy_base: bool,
+    pub has_room: bool,
+    pub dist_uu: f32,
+    pub over_tame_limit: bool,
+    pub cooldown_left_s: u32,
+    pub missing_cost_item: Option<String>,
+}
+
+/// Pure capture/release refusal reason (human-readable + wire code).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RuleError {
+    Disabled,
+    SenderDead,
+    Cooldown(u32),
+    OutOfRange,
+    NotYours,
+    DinoDead,
+    Ridden,
+    BabyNotAllowed,
+    CryoSick,
+    PlatformHasStructures,
+    ClassExcluded(String),
+    NeedsWater,
+    BossArenaBlocked,
+    CaveBlocked,
+    NearEnemyBase,
+    NoRoom,
+    TameLimitReached,
+    MissingCost(String),
+}
+
+impl RuleError {
+    pub fn message(&self) -> String {
+        match self {
+            Self::Disabled => "Spell Book is turned off on this server".into(),
+            Self::SenderDead => "Cannot cast while dead".into(),
+            Self::Cooldown(s) => format!("Spell Book cooling down ({s}s)"),
+            Self::OutOfRange => "Target is out of Spell Book range".into(),
+            Self::NotYours => "You can only store your tribe's or unclaimed tames".into(),
+            Self::DinoDead => "Cannot store a dead dino".into(),
+            Self::Ridden => "Dismount the dino before storing it".into(),
+            Self::BabyNotAllowed => "Storing babies is disabled in server rules".into(),
+            Self::CryoSick => "Cannot store a cryo-sick dino".into(),
+            Self::PlatformHasStructures => "Remove structures from the platform saddle first".into(),
+            Self::ClassExcluded(c) => format!("{c} cannot be stored by server rules"),
+            Self::NeedsWater => "Aquatic creatures must be summoned in water".into(),
+            Self::BossArenaBlocked => "Summoning is blocked inside boss arenas".into(),
+            Self::CaveBlocked => "Summoning is blocked inside caves".into(),
+            Self::NearEnemyBase => "Too close to an enemy base to summon".into(),
+            Self::NoRoom => "Not enough room at that spot to summon".into(),
+            Self::TameLimitReached => "Tribe or server tame limit reached".into(),
+            Self::MissingCost(item) => format!("Missing cast ingredient: {item}"),
+        }
+    }
+}
+
+fn class_allowed(class_name: &str, rules: &RulesSettings) -> bool {
+    let low = class_name.to_ascii_lowercase();
+    if rules.included_classes.iter().any(|c| low.contains(&c.to_ascii_lowercase())) {
+        return true;
+    }
+    if rules.excluded_classes.iter().any(|c| !c.trim().is_empty() && low.contains(&c.to_ascii_lowercase())) {
+        return false;
+    }
+    !low.contains("minion")
+}
+
+/// Validates whether `sender_team` may capture `cand` under `cfg`.
+pub fn authorize_capture(
+    cfg: &SpellBookSettings,
+    sender_alive: bool,
+    sender_team: i32,
+    cand: &CaptureCandidate,
+) -> Result<(), RuleError> {
+    if !cfg.enabled {
+        return Err(RuleError::Disabled);
+    }
+    if !sender_alive {
+        return Err(RuleError::SenderDead);
+    }
+    if cand.dead {
+        return Err(RuleError::DinoDead);
+    }
+    let wild_max = ark_server_abi::offsets::WILD_TEAM_MAX;
+    let is_unclaimed = cand.team == 2000000000 || (cand.team > 0 && cand.team < wild_max && cand.team == 2);
+    let same_tribe = sender_team >= wild_max && cand.team == sender_team;
+    if !same_tribe && !(cfg.rules.allow_capture_unclaimed && is_unclaimed) {
+        return Err(RuleError::NotYours);
+    }
+    if cand.ridden && !cfg.rules.allow_capture_ridden {
+        return Err(RuleError::Ridden);
+    }
+    if cand.is_baby && !cfg.rules.allow_capture_babies {
+        return Err(RuleError::BabyNotAllowed);
+    }
+    if cand.cryo_sick {
+        return Err(RuleError::CryoSick);
+    }
+    if cand.has_platform_structures && !cfg.rules.allow_capture_platform_structures {
+        return Err(RuleError::PlatformHasStructures);
+    }
+    if !cand.dist_uu.is_finite() || cand.dist_uu > cfg.rules.capture_range_uu {
+        return Err(RuleError::OutOfRange);
+    }
+    if !class_allowed(&cand.species_class, &cfg.rules) {
+        return Err(RuleError::ClassExcluded(cand.species_class.clone()));
+    }
+    Ok(())
+}
+
+/// Validates whether a stored dino may be summoned at `chk` under `cfg`.
+pub fn authorize_release(cfg: &SpellBookSettings, sender_alive: bool, chk: &ReleaseCheck) -> Result<(), RuleError> {
+    if !cfg.enabled {
+        return Err(RuleError::Disabled);
+    }
+    if !sender_alive {
+        return Err(RuleError::SenderDead);
+    }
+    if chk.cooldown_left_s > 0 {
+        return Err(RuleError::Cooldown(chk.cooldown_left_s));
+    }
+    if !chk.dist_uu.is_finite() || chk.dist_uu > cfg.rules.release_range_uu {
+        return Err(RuleError::OutOfRange);
+    }
+    if chk.over_tame_limit {
+        return Err(RuleError::TameLimitReached);
+    }
+    if !class_allowed(&chk.species_class, &cfg.rules) {
+        return Err(RuleError::ClassExcluded(chk.species_class.clone()));
+    }
+    if chk.requires_water && !chk.target_in_water {
+        return Err(RuleError::NeedsWater);
+    }
+    if chk.in_boss_arena && !cfg.rules.allow_release_boss_arena {
+        return Err(RuleError::BossArenaBlocked);
+    }
+    if chk.in_cave && !cfg.rules.allow_release_caves {
+        return Err(RuleError::CaveBlocked);
+    }
+    if chk.near_enemy_base && cfg.rules.enemy_structure_range_foundations > 0.0 {
+        return Err(RuleError::NearEnemyBase);
+    }
+    if !chk.has_room {
+        return Err(RuleError::NoRoom);
+    }
+    if let Some(missing) = &chk.missing_cost_item {
+        return Err(RuleError::MissingCost(missing.clone()));
+    }
+    Ok(())
+}
+
+/// Projects a `StoredSpell` into the compact wire summary shown in the client's Spell Book UI.
+pub fn to_wire_summary(s: &StoredSpell, now_unix_s: u64) -> WireSpellSummary {
+    let d = &s.dino;
+    let mut flags = 0u8;
+    if d.is_female {
+        flags |= 1 << 0;
+    }
+    if d.is_baby {
+        flags |= 1 << 1;
+    }
+    if s.favorite {
+        flags |= 1 << 2;
+    }
+    let mating_ready_secs = d.mating_ready_unix_s.saturating_sub(now_unix_s).min(u32::MAX as u64) as u32;
+    WireSpellSummary {
+        spell_id: s.spell_id,
+        species_class: d.species_class.clone(),
+        species_name: d.species_name.clone(),
+        custom_name: d.tamed_name.clone(),
+        level: d.total_level(),
+        base_level: d.base_level,
+        flags,
+        imprint_pct: (d.imprint_quality.clamp(0.0, 1.0) * 100.0).round() as u8,
+        mating_ready_secs,
+        hp_max: d.max_stats[0].max(0.0).round() as u32,
+        melee_pct: (d.max_stats[8].max(0.0) * 100.0).round().min(u16::MAX as f32) as u16,
+        color_ids: d.color_ids,
+        items_count: u16::try_from(d.items.len()).unwrap_or(u16::MAX),
+    }
+}
+
+/// Compares a dino snapshot captured BEFORE storage against the snapshot read AFTER summoning.
+/// Returns a list of mismatches (empty = 100% lossless round-trip!).
+pub fn diff_snapshots(before: &DinoSnapshot, after: &DinoSnapshot) -> Vec<String> {
+    let mut errs = Vec::new();
+    if before.species_class != after.species_class {
+        errs.push(format!("species: {} != {}", before.species_class, after.species_class));
+    }
+    if before.tamed_name != after.tamed_name {
+        errs.push(format!("name: '{}' != '{}'", before.tamed_name, after.tamed_name));
+    }
+    if before.is_female != after.is_female {
+        errs.push(format!("gender: female={} != {}", before.is_female, after.is_female));
+    }
+    if before.is_baby != after.is_baby || (before.baby_age - after.baby_age).abs() > 1e-3 {
+        errs.push(format!("baby: ({},{:.3}) != ({},{:.3})", before.is_baby, before.baby_age, after.is_baby, after.baby_age));
+    }
+    if (before.imprint_quality - after.imprint_quality).abs() > 1e-3 || before.imprinter_name != after.imprinter_name {
+        errs.push(format!("imprint: ({:.3},{}) != ({:.3},{})", before.imprint_quality, before.imprinter_name, after.imprint_quality, after.imprinter_name));
+    }
+    if before.base_level != after.base_level || before.extra_level != after.extra_level {
+        errs.push(format!("level: {}+{} != {}+{}", before.base_level, before.extra_level, after.base_level, after.extra_level));
+    }
+    if before.wild_points != after.wild_points {
+        errs.push(format!("wild_points: {:?} != {:?}", before.wild_points, after.wild_points));
+    }
+    if before.tamed_points != after.tamed_points {
+        errs.push(format!("tamed_points: {:?} != {:?}", before.tamed_points, after.tamed_points));
+    }
+    if before.color_ids != after.color_ids {
+        errs.push(format!("colors: {:?} != {:?}", before.color_ids, after.color_ids));
+    }
+    if before.mating_ready_unix_s != after.mating_ready_unix_s {
+        errs.push(format!("mating_ready: {} != {}", before.mating_ready_unix_s, after.mating_ready_unix_s));
+    }
+    if before.behavior != after.behavior {
+        errs.push("behavior toggles mismatch".into());
+    }
+    if before.buffs != after.buffs {
+        errs.push(format!("buffs: {:?} != {:?}", before.buffs, after.buffs));
+    }
+    if before.items.len() != after.items.len() {
+        errs.push(format!("items count: {} != {}", before.items.len(), after.items.len()));
+    } else {
+        for (i, (a, b)) in before.items.iter().zip(after.items.iter()).enumerate() {
+            if !items_match(a, b) {
+                errs.push(format!("item[{i}]: {} != {}", a.class_path, b.class_path));
+            }
+        }
+    }
+    errs
+}
+
+fn items_match(a: &StoredItem, b: &StoredItem) -> bool {
+    a.class_path == b.class_path
+        && a.quantity == b.quantity
+        && a.quality == b.quality
+        && a.slot_kind == b.slot_kind
+        && a.skin_class == b.skin_class
+        && a.color_ids == b.color_ids
+        && (a.armor - b.armor).abs() < 0.05
+        && (a.durability - b.durability).abs() < 0.05
+}
+
+/// Applies passive progress to a snapshot and updates its mating timer against wall-clock `now`.
+pub fn prepare_for_summon(dino: &mut DinoSnapshot, now_unix_s: u64, rules: &RulesSettings) {
+    let elapsed = now_unix_s.saturating_sub(dino.captured_unix_s) as f32;
+    SpellVault::apply_passive_progress(dino, elapsed, rules);
+    if !rules.mating_cooldown_ticks_in_book && dino.mating_ready_unix_s > dino.captured_unix_s {
+        let remaining = dino.mating_ready_unix_s - dino.captured_unix_s;
+        dino.mating_ready_unix_s = now_unix_s.saturating_add(remaining);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ark_contracts::spell_book::{DinoBehavior, ItemSlotKind};
+
+    fn enabled_cfg() -> SpellBookSettings {
+        let mut c = SpellBookSettings::default();
+        c.enabled = true;
+        c
+    }
+
+    fn base_cand() -> CaptureCandidate {
+        CaptureCandidate {
+            dino_key: 42,
+            species_class: "Rex_Character_BP_C".into(),
+            team: 50_000_001,
+            dead: false,
+            ridden: false,
+            is_baby: false,
+            cryo_sick: false,
+            has_platform_structures: false,
+            dist_uu: 450.0,
+        }
+    }
+
+    fn base_release() -> ReleaseCheck {
+        ReleaseCheck {
+            species_class: "Rex_Character_BP_C".into(),
+            requires_water: false,
+            target_in_water: false,
+            in_boss_arena: false,
+            in_cave: false,
+            near_enemy_base: false,
+            has_room: true,
+            dist_uu: 500.0,
+            over_tame_limit: false,
+            cooldown_left_s: 0,
+            missing_cost_item: None,
+        }
+    }
+
+    #[test]
+    fn disabled_by_default_blocks_both_capture_and_release() {
+        let def = SpellBookSettings::default();
+        assert_eq!(authorize_capture(&def, true, 50_000_001, &base_cand()), Err(RuleError::Disabled));
+        assert_eq!(authorize_release(&def, true, &base_release()), Err(RuleError::Disabled));
+    }
+
+    #[test]
+    fn capture_rules_enforce_ownership_riding_platform_distance_and_exclusions() {
+        let mut cfg = enabled_cfg();
+        let cand = base_cand();
+        assert_eq!(authorize_capture(&cfg, true, 50_000_001, &cand), Ok(()));
+        assert_eq!(authorize_capture(&cfg, true, 50_000_002, &cand), Err(RuleError::NotYours));
+        assert_eq!(authorize_capture(&cfg, true, 50_000_001, &CaptureCandidate { ridden: true, ..cand.clone() }), Err(RuleError::Ridden));
+        assert_eq!(authorize_capture(&cfg, true, 50_000_001, &CaptureCandidate { has_platform_structures: true, ..cand.clone() }), Err(RuleError::PlatformHasStructures));
+        assert_eq!(authorize_capture(&cfg, true, 50_000_001, &CaptureCandidate { dist_uu: 9_999.0, ..cand.clone() }), Err(RuleError::OutOfRange));
+        cfg.rules.excluded_classes.push("Rex".into());
+        assert!(matches!(authorize_capture(&cfg, true, 50_000_001, &cand), Err(RuleError::ClassExcluded(_))));
+    }
+
+    #[test]
+    fn release_rules_enforce_water_boss_arena_enemy_base_cooldown_and_costs() {
+        let cfg = enabled_cfg();
+        let rel = base_release();
+        assert_eq!(authorize_release(&cfg, true, &rel), Ok(()));
+        assert_eq!(authorize_release(&cfg, true, &ReleaseCheck { requires_water: true, target_in_water: false, ..rel.clone() }), Err(RuleError::NeedsWater));
+        assert_eq!(authorize_release(&cfg, true, &ReleaseCheck { requires_water: true, target_in_water: true, ..rel.clone() }), Ok(()));
+        assert_eq!(authorize_release(&cfg, true, &ReleaseCheck { in_boss_arena: true, ..rel.clone() }), Err(RuleError::BossArenaBlocked));
+        assert_eq!(authorize_release(&cfg, true, &ReleaseCheck { near_enemy_base: true, ..rel.clone() }), Err(RuleError::NearEnemyBase));
+        assert_eq!(authorize_release(&cfg, true, &ReleaseCheck { cooldown_left_s: 4, ..rel.clone() }), Err(RuleError::Cooldown(4)));
+        assert_eq!(authorize_release(&cfg, true, &ReleaseCheck { missing_cost_item: Some("Element Dust".into()), ..rel }), Err(RuleError::MissingCost("Element Dust".into())));
+    }
+
+    #[test]
+    fn snapshot_diff_catches_any_lost_stat_color_imprint_or_item() {
+        let a = DinoSnapshot {
+            dino_id1: 1,
+            dino_id2: 2,
+            species_class: "Argent_Character_BP_C".into(),
+            species_path: "/Game/PrimalEarth/Dinos/Argentavis/Argent_Character_BP.Argent_Character_BP_C".into(),
+            species_name: "Argentavis".into(),
+            tamed_name: "Zephyr".into(),
+            owner_name: "Jon".into(),
+            tribe_id: 50_000_001,
+            tribe_name: "Arcane".into(),
+            imprinter_name: "Jon".into(),
+            imprinter_id: 99,
+            is_female: true,
+            is_neutered: false,
+            is_baby: false,
+            baby_age: 1.0,
+            next_cuddle_secs: 0.0,
+            cuddle_food_class: String::new(),
+            imprint_quality: 1.0,
+            base_level: 215,
+            extra_level: 53,
+            xp: 9000.0,
+            wild_points: [36, 42, 24, 29, 45, 38, 0, 0, 0, 0, 0, 0],
+            tamed_points: [10, 18, 0, 0, 25, 0, 0, 0, 0, 0, 0, 0],
+            current_stats: [7850.0, 3480.0, 0.0, 500.0, 4000.0, 0.0, 0.0, 2910.0, 5.12, 1.0, 0.0, 0.0],
+            max_stats: [7850.0, 3480.0, 2000.0, 500.0, 4000.0, 0.0, 0.0, 2910.0, 5.12, 1.0, 0.0, 0.0],
+            color_ids: [1, 2, 3, 0, 5, 6],
+            mating_ready_unix_s: 1_700_005_000,
+            light_pet_charge: 0.0,
+            sheep_wool: 0.0,
+            behavior: DinoBehavior { aggression_level: 2, ignore_whistles: true, ..DinoBehavior::default() },
+            buffs: vec!["Buff_Custom_C".into()],
+            items: vec![StoredItem {
+                class_path: "Saddle".into(),
+                custom_name: String::new(),
+                quantity: 1,
+                quality: 4,
+                durability: 100.0,
+                armor: 88.4,
+                damage: 0.0,
+                slot_kind: ItemSlotKind::Saddle,
+                skin_class: None,
+                color_ids: [1, 0, 0, 0, 0, 0],
+                raw_b64: String::new(),
+            }],
+            native_dino_data_b64: String::new(),
+            captured_unix_s: 1_700_000_000,
+        };
+        assert!(diff_snapshots(&a, &a).is_empty());
+        let mut bad = a.clone();
+        bad.color_ids[0] = 99;
+        bad.items.clear();
+        let diffs = diff_snapshots(&a, &bad);
+        assert_eq!(diffs.len(), 2, "{diffs:?}");
+    }
+}

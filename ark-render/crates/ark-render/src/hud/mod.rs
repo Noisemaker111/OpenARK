@@ -135,6 +135,8 @@ unsafe extern "system" fn draw_hud_hook(hud: *mut c_void) {
             crate::map::draw_on_hud(&ctx, pc);
             capture::source("phone");
             crate::phone::draw_on_hud(&ctx, pc);
+            capture::source("spellbook");
+            crate::spell_book::draw_on_hud(&ctx, pc);
         }
     }
     capture::source("chat");

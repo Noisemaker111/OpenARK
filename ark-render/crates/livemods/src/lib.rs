@@ -27,6 +27,7 @@ pub mod sdk_dump;
 pub mod shrink_gate;
 pub mod skin_wardrobe;
 pub mod spawns;
+pub mod spell_book;
 pub mod stacking;
 pub mod stream_origin;
 pub mod sync;
@@ -296,6 +297,18 @@ mod tick {
             }
             return true;
         }
+        if crate::spell_book::is_spellbook_command(&text) {
+            let ctx = STATE.with(|s| {
+                let b = s.borrow();
+                let st = b.as_ref()?;
+                let p = *st.on.iter().find(|p| p.pc == pc)?;
+                Some((st.dir.clone(), st.gm, p, st.sync.capable.clone()))
+            });
+            if let Some((dir, gm, p, capable)) = ctx {
+                crate::spell_book::client_command(&dir, gm, p, &capable, &text);
+            }
+            return true;
+        }
         if let Some(ack) = crate::mod_disable::parse_mod_disabled_reply(&text) {
             STATE.with(|s| {
                 let who = s
@@ -419,6 +432,7 @@ mod tick {
             crate::map_social::sync_player(&dir, gm, p, &on);
             crate::map_beds::sync_player(gm, p);
             crate::shrink_gate::sync_player(p);
+            crate::spell_book::sync_player(p);
             for cmd in disabled_cmds {
                 let _ = players::send(p, &cmd);
             }
@@ -535,6 +549,7 @@ mod tick {
         timed!(first, prof, "map_social", crate::map_social::tick(&st.dir, gm, &st.on, &st.sync.capable, ch));
         timed!(first, prof, "map_beds", crate::map_beds::tick(&st.dir, gm, &st.sync.capable, ch));
         timed!(first, prof, "shrink_gate", crate::shrink_gate::tick(&st.dir, gm, &st.on, &st.sync.capable));
+        timed!(first, prof, "spell_book", crate::spell_book::tick(&st.dir, gm, &st.sync.capable, ch));
         timed!(first, prof, "atlas", crate::atlas::tick(&st.dir, ch));
         timed!(first, prof, "census", crate::census::tick(&st.dir, ch));
         timed!(first, prof, "probe", crate::probe::tick(&st.dir, ch));

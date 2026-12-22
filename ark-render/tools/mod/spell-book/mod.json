@@ -1,0 +1,58 @@
+{
+  "id": "999000095",
+  "name": "OpenARK Spell Book",
+  "description": "Carry a Spell Book that stores tamed dinos as elemental glyphs and summons them out of the ground.",
+  "folder": "OpenARKSpellBook",
+  "engrams": [
+    "EngramEntry_SpellBook"
+  ],
+  "assets": [
+    {
+      "name": "PrimalItem_SpellBook",
+      "parent": "/Game/PrimalEarth/CoreBlueprints/Items/Notes/PrimalItem_Note.PrimalItem_Note_C",
+      "properties": {
+        "DescriptiveNameBase": {
+          "type": "str",
+          "value": "Spell Book"
+        },
+        "ItemDescription": {
+          "type": "str",
+          "value": "An arcane grimoire that binds tamed creatures as elemental glyphs. Open to browse your spells or cast to summon a creature out of the earth."
+        },
+        "BaseItemWeight": {
+          "type": "float",
+          "value": 0.5
+        },
+        "MaxItemQuantity": {
+          "type": "int",
+          "value": 1
+        },
+        "bAllowRemovalFromInventory": {
+          "type": "bool",
+          "value": true
+        }
+      }
+    },
+    {
+      "name": "EngramEntry_SpellBook",
+      "parent": "/Script/ShooterGame.PrimalEngramEntry",
+      "properties": {
+        "BluePrintEntry": {
+          "type": "object",
+          "ref": {
+            "packagePath": "/Game/Mods/OpenARKSpellBook/PrimalItem_SpellBook",
+            "objectName": "PrimalItem_SpellBook_C"
+          }
+        },
+        "RequiredCharacterLevel": {
+          "type": "int",
+          "value": 15
+        },
+        "RequiredEngramPoints": {
+          "type": "int",
+          "value": 8
+        }
+      }
+    }
+  ]
+}

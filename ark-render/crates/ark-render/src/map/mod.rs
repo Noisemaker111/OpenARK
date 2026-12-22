@@ -871,6 +871,9 @@ unsafe extern "system" fn process_message_hook(
     if crate::hud::custom_map_ui_enabled() && crate::phone::takes_window_message(msg, wparam, lparam) {
         return 0;
     }
+    if crate::hud::custom_map_ui_enabled() && crate::spell_book::takes_window_message(msg, wparam, lparam) {
+        return 0;
+    }
     // Hold-for-wheel takes the R key and, while a wheel is open, the mouse (wheel/input.rs).
     let replay = |w, l| HOOKS.get().and_then(|h| h.orig_process_msg).map(|o| unsafe { o(this, hwnd, WM_KEYDOWN, w, l) });
     if crate::wheel::takes_window_message(msg, wparam, lparam, replay) {

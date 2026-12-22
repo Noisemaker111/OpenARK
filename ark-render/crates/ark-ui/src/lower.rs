@@ -24,6 +24,8 @@ pub enum Lowered<'a> {
         color: Color,
         align: TextAlign,
         center_y: bool,
+        /// Off for dark ink on parchment, where a drop shadow turns to mud.
+        shadow: bool,
     },
 }
 
@@ -125,7 +127,7 @@ pub fn lower<'a>(list: &'a DrawList, bound: impl Fn(TextureRef) -> bool) -> Vec<
                     }
                 }
             }
-            DrawCmd::Text { x, y, text, font, style, scale, color, align, center_y, .. } => {
+            DrawCmd::Text { x, y, text, font, style, scale, color, align, center_y, shadow } => {
                 out.push(Lowered::Text {
                     x: *x,
                     y: *y,
@@ -136,6 +138,7 @@ pub fn lower<'a>(list: &'a DrawList, bound: impl Fn(TextureRef) -> bool) -> Vec<
                     color: *color,
                     align: *align,
                     center_y: *center_y,
+                    shadow: *shadow,
                 });
             }
         }
