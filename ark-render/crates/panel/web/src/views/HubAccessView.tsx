@@ -104,7 +104,7 @@ export function HubAccessView({
   if (!ark) {
     return (
       <div className="space-y-6">
-        <h1 className="text-lg font-semibold text-fg">People</h1>
+        <h1 className="text-3xl font-extrabold text-fg">People</h1>
         <PeopleCard hub={hub} arkName={arkName} />
       </div>
     );
@@ -252,20 +252,21 @@ export function HubAccessView({
     (friends?.entries ?? []).filter((e) => e.status === "allowed").map((e) => e.steam_id),
   );
 
+  const pad = "space-y-6";
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-lg font-semibold text-fg">People</h1>
-        <p className="text-xs text-muted mt-0.5">Who can run your servers, and who can join the game.</p>
-      </div>
-
-      <PeopleCard hub={hub} arkName={arkName} />
+    <div className={pad}>
+      <div className="grid gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
+        <section>
+          <h1 className="text-3xl font-extrabold text-fg">Add someone</h1>
+          <p className="mb-4 mt-1 text-muted">They get a link, and only what you pick.</p>
+          <PeopleCard hub={hub} arkName={arkName} />
+        </section>
 
       {/* 1. ARK Cluster Friends List (Primary — Owner Only) */}
       <Card>
         <CardHeader
-          title="ARK Friends List (All 6 Maps)"
-          description="Friends type the join password once on any map and are added here automatically. After that, Steam confirms who they are and lets them into all 6 maps with no password."
+          title="Friends who can join"
+          description="They type the password once, and every map lets them in after that."
           actions={
             data.owner && friends && (
               <div className="flex items-center gap-2 text-xs text-muted">
@@ -490,6 +491,11 @@ export function HubAccessView({
         )}
       </Card>
 
+      </div>
+
+      <details className="border-t border-line pt-3">
+        <summary className="cursor-pointer text-sm font-semibold text-muted hover:text-fg">More options: exclusive join and other games</summary>
+        <div className="mt-4 space-y-6">
       {/* 3. ARK ExclusiveJoin Override (Optional, Owner Only) */}
       {data.owner && (
         <Card>
@@ -578,6 +584,8 @@ export function HubAccessView({
           </div>
         )}
       </Card>
+        </div>
+      </details>
     </div>
   );
 }

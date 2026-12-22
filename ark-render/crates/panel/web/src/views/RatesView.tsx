@@ -1,3 +1,4 @@
+import { mapArt, mapColour } from "../lib/maps";
 // Rates & Rules: every server setting by page (rates, breeding, stats, creatures, building, world), by search or by filter, with what the numbers mean in game.
 import { useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, Bookmark, ChevronRight, History, Search, Undo2, X } from "lucide-react";
@@ -986,26 +987,36 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
   return (
     <>
       <div className="@container space-y-3">
-        {/* Which maps, how multipliers read, presets */}
+        {/* Which maps these are for */}
+        <header
+          data-art={mapArt(scope === "cluster" ? "TheIsland" : scope)}
+          className="flex h-44 flex-col justify-end bg-surface bg-cover bg-center"
+          style={{ backgroundImage: `url(${mapArt(scope === "cluster" ? "TheIsland" : scope)})` }}
+        >
+          <div className="bg-gradient-to-t from-black/90 to-transparent px-4 pb-3 pt-10">
+            <h1 className="text-3xl font-extrabold text-white">{scope === "cluster" ? "Settings for every map" : `Settings for ${overrideTitle}`}</h1>
+          </div>
+        </header>
+        <div role="group" aria-label="Which maps these settings are for" className="no-scrollbar flex gap-1 overflow-x-auto">
+          {[{ map: "cluster", title: "Every map", on: true }, ...cfg.official_maps.filter((m) => m.on)].map((m) => (
+            <button
+              key={m.map}
+              type="button"
+              aria-pressed={scope === m.map}
+              onClick={() => {
+                setScope(m.map);
+                setPending({});
+              }}
+              className={`h-10 shrink-0 rounded-sm px-4 text-sm font-semibold ${scope === m.map ? "text-black" : "bg-surface text-muted hover:text-fg"}`}
+              style={scope === m.map ? { background: mapColour(m.map) } : undefined}
+            >
+              {m.title}
+            </button>
+          ))}
+        </div>
+
+        {/* How multipliers read, presets */}
         <div className="flex-wrap flex items-center gap-2">
-          <Select
-            aria-label="Which maps these settings are for"
-            value={scope}
-            onChange={(e) => {
-              setScope(e.target.value);
-              setPending({});
-            }}
-            className="min-w-[8.5rem] flex-1 @2xl:w-56 @2xl:flex-none"
-          >
-            <option value="cluster">Every map</option>
-            {cfg.official_maps
-              .filter((m) => m.on)
-              .map((m) => (
-                <option key={m.map} value={m.map}>
-                  Only {m.title}
-                </option>
-              ))}
-          </Select>
           <div className="hidden flex-1 @2xl:block" />
           {undoSnapshot && (
             <Button variant="ghost" disabled={saving} title="Undo the last save" aria-label="Undo the last save" onClick={() => void commitPatch(undoSnapshot, "undo")}>
@@ -1084,7 +1095,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
 
           <div className="@container min-w-0 space-y-3">
             {/* Stays in reach while scrolling; 52px clears the phone header. */}
-            <div className="sticky top-[52px] z-20 space-y-2 bg-bg py-2 md:top-0">
+            <div className="sticky top-[92px] z-20 space-y-2 bg-bg py-2 md:top-14">
               <div className="flex items-center gap-2">
                 <div className="relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
@@ -1158,7 +1169,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
 
       {/* Fixed pieces sit outside the @container blocks, which would otherwise become what they are positioned against. */}
       {pendingKeys.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-16 z-40 flex justify-center px-3 md:bottom-5 md:left-56">
+        <div className="pointer-events-none fixed inset-x-0 bottom-3 z-40 flex justify-center px-3 md:bottom-5 md:left-0">
           <div className="pointer-events-auto flex w-full max-w-xl items-center justify-between gap-3 rounded-lg border border-line-strong bg-surface px-4 py-2.5 shadow-2xl shadow-black/50">
             <div className="min-w-0 text-xs">
               <button

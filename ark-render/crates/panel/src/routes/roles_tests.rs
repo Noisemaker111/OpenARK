@@ -249,7 +249,7 @@ async fn every_role_against_another_games_server() {
 
 /// Addresses that need no sign-in, each for a stated reason.
 const OPEN: &[&str] = &[
-    "/", "/access", "/ark", "/server/{id}", "/assets/app.js", "/assets/app.css", "/icons/{file}", "/maps-art/{file}",
+    "/", "/access", "/ark", "/server/{id}", "/assets/app.js", "/assets/app.css", "/art/{name}", "/icons/{file}", "/maps-art/{file}",
     "/auth/google", "/auth/google/callback", "/invite/{token}", "/internal/dynamic-config", "/api/auth/info", "/api/login",
     "/api/logout",
     // The game client downloads map art and updates without a website sign-in.

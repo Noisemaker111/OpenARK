@@ -11,7 +11,7 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "dang
 type ButtonSize = "sm" | "md" | "icon";
 
 const VARIANT: Record<ButtonVariant, string> = {
-  primary: "bg-fg text-bg hover:bg-white font-semibold",
+  primary: "bg-accent text-black hover:brightness-110 font-bold",
   secondary: "border border-line-strong bg-surface-2 text-fg-2 hover:bg-hover hover:text-fg",
   ghost: "text-muted hover:text-fg hover:bg-hover",
   danger: "border border-line-strong bg-surface-2 text-red-400 hover:border-red-500/50 hover:bg-red-500/10",
@@ -20,13 +20,13 @@ const VARIANT: Record<ButtonVariant, string> = {
 };
 
 const SIZE: Record<ButtonSize, string> = {
-  sm: "h-7 px-2.5 text-xs",
-  md: "h-8 px-3 text-xs",
+  sm: "h-8 px-2.5 text-[13px]",
+  md: "h-9 px-3.5 text-sm",
   icon: "h-7 w-7",
 };
 
 export function buttonClass(variant: ButtonVariant = "secondary", size: ButtonSize = "md", extra = "") {
-  return `inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:pointer-events-none disabled:opacity-40 ${VARIANT[variant]} ${SIZE[size]} ${extra}`;
+  return `inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:pointer-events-none disabled:opacity-40 ${VARIANT[variant]} ${SIZE[size]} ${extra}`;
 }
 
 export function Button({
@@ -163,7 +163,7 @@ export function Segmented<T extends string | number>({
 }
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-lg border border-line bg-surface ${className}`}>{children}</section>;
+  return <section className={`border-t-2 border-line-strong ${className}`}>{children}</section>;
 }
 
 export function CardHeader({
@@ -176,10 +176,10 @@ export function CardHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3.5">
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold text-fg">{title}</h2>
-        {description && <p className="mt-0.5 text-xs text-muted">{description}</p>}
+        <h2 className="text-lg font-bold text-fg">{title}</h2>
+        {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
     </div>

@@ -31,6 +31,7 @@ pub fn router(app: Shared) -> Router {
         .route("/server/{id}", get(page))
         .route("/assets/app.js", get(app_js))
         .route("/assets/app.css", get(app_css))
+        .route("/art/{name}", get(art))
         .route("/icons/{file}", get(serve_icon))
         .route("/maps-art/{file}", get(serve_map_art))
         .route("/auth/google", get(auth::google_start))
@@ -122,6 +123,7 @@ pub const NOT_COMMANDS: &[(&str, &str)] = &[
     ("/server/{id}", "page"),
     ("/assets/app.js", "static asset"),
     ("/assets/app.css", "static asset"),
+    ("/art/{name}", "static asset"),
     ("/icons/{file}", "static asset"),
     ("/maps-art/{file}", "static asset"),
     ("/auth/google", "sign-in"),
@@ -224,6 +226,23 @@ async fn app_js(h: HeaderMap) -> Response {
         "no-cache",
         include_bytes!("../../static/dist/assets/app.js").to_vec(),
     )
+}
+
+/// Map pictures for the site: ARK promotional art from its Steam pages.
+async fn art(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
+    macro_rules! art {
+        ($($map:literal),*) => {
+            match name.as_str() {
+                $(concat!($map, ".jpg") => Some(include_bytes!(concat!("../../static/art/", $map, ".jpg")).as_slice()),
+                concat!($map, "-s.jpg") => Some(include_bytes!(concat!("../../static/art/", $map, "-s.jpg")).as_slice()),)*
+                _ => None,
+            }
+        };
+    }
+    match art!("TheIsland", "Ragnarok", "Aberration_P", "Extinction", "Genesis", "Gen2") {
+        Some(bytes) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "public, max-age=604800")], bytes.to_vec()).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn app_css(h: HeaderMap) -> Response {

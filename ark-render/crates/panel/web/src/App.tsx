@@ -1,18 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
-import {
-  Activity,
-  ArrowLeft,
-  BookOpen,
-  Diamond,
-  LayoutGrid,
-  LogOut,
-  PawPrint,
-  Radar,
-  Search,
-  Server,
-  ShieldCheck,
-} from "lucide-react";
 import type {
   AuthInfo,
   BackupItem,
@@ -26,9 +13,10 @@ import type {
 import { AuthRequiredError, api, post, putSettings } from "./lib/api";
 import { pickPrimaryMap } from "./lib/format";
 import { notify, track } from "./lib/notify";
+import { SITE_NAME } from "./lib/brand";
 import { canManage, isOwner } from "./lib/roles";
 import { ARK_TABS, SERVER_TABS, parseLocation, type ArkTabId, type Scope } from "./lib/routes";
-import { Input, buttonClass } from "./components/ui";
+import { Input, Select, buttonClass } from "./components/ui";
 import { PRESETS } from "./lib/arkData";
 import { CommandPalette } from "./components/CommandPalette";
 import { ClusterView } from "./views/ClusterView";
@@ -41,7 +29,7 @@ import { GuideView } from "./views/GuideView";
 import { PerformanceView } from "./views/PerformanceView";
 import { AnalyticsView } from "./views/AnalyticsView";
 import { LiveTruthView } from "./views/LiveTruthView";
-import { HubHomeView } from "./views/HubHomeView";
+import { PlayView } from "./views/PlayView";
 import { HubAccessView } from "./views/HubAccessView";
 import { GameServerView, type GameServerTab } from "./views/GameServerView";
 
@@ -160,7 +148,7 @@ export function App() {
         setSignedOut(true);
         const info = await fetch("/api/auth/info")
           .then((r) => r.json())
-          .catch(() => ({ cluster: "Game Servers", google: true, password: false }));
+          .catch(() => ({ cluster: SITE_NAME, google: true, password: false }));
         setAuth(info);
       }
     }
@@ -289,13 +277,12 @@ export function App() {
 
   if (signedOut) {
     return (
-      <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+      <div className="min-h-screen bg-bg bg-cover bg-center flex items-center justify-center p-4" style={{ backgroundImage: "url(/art/TheIsland.jpg)" }}>
         <Toaster theme="dark" position="bottom-right" richColors closeButton />
-        <div className="w-full max-w-sm bg-surface border border-line rounded-xl p-6 space-y-5">
+        <div className="w-full max-w-sm bg-bg/95 rounded-sm p-7 space-y-5">
           <div className="flex items-center gap-3">
-            <Diamond className="w-6 h-6 text-accent" />
             <div>
-              <h1 className="text-base font-semibold text-fg">Game Servers</h1>
+              <h1 className="text-2xl font-extrabold text-fg">{SITE_NAME}</h1>
               <p className="text-xs text-muted">Approved Google accounts only</p>
             </div>
           </div>
@@ -340,295 +327,114 @@ export function App() {
     );
   }
 
-  const runningCount = status?.maps.filter((m) => m.state !== "stopped").length || 0;
-  const playerCount = status?.maps.reduce((a, m) => a + m.players.length, 0) || 0;
   const activePelicanServer =
     scope.kind === "server" ? hub?.servers.find((s) => s.identifier === scope.id) || null : null;
-
-  const isTopScope = scope.kind === "hub" || scope.kind === "access";
-  const brandTitle =
-    scope.kind === "ark"
-      ? status?.join.name || "ARK Cluster"
-      : scope.kind === "access"
-        ? "People"
-        : scope.kind === "server"
-          ? activePelicanServer?.name || "Game Server"
-          : "Game Servers";
+  const hasArk = status?.me.ark !== false;
+  const at = (t: ArkTabId) => scope.kind === "ark" && tab === t;
+  const MAIN: Array<{ label: string; on: boolean; go: () => void }> = [
+    { label: "Play", on: scope.kind === "hub" || scope.kind === "server", go: goHub },
+    ...(hasArk
+      ? ([["players", "Players"], ["rates", "Settings"], ["mods", "Mods"], ["backups", "Backups"]] as const).map(([id, label]) => ({
+          label,
+          on: at(id),
+          go: () => goArk(id),
+        }))
+      : []),
+    { label: "People", on: scope.kind === "access", go: goAccess },
+  ];
+  const more = hasArk ? ARK_TABS.filter((t) => !["players", "rates", "mods", "backups"].includes(t.id)) : [];
 
   return (
-    <div className="min-h-screen bg-bg text-fg flex flex-col md:flex-row">
-      <Toaster
-        theme="dark"
-        position="bottom-right"
-        richColors
-        closeButton
-        mobileOffset={{ bottom: 72 }}
-        toastOptions={{ style: { fontSize: "13px" } }}
-      />
+    <div className="min-h-screen bg-bg text-fg">
+      <Toaster theme="dark" position="bottom-right" richColors closeButton toastOptions={{ style: { fontSize: "14px" } }} />
 
-      {/* Desktop left rail */}
-      <aside className="hidden md:flex md:flex-col w-56 shrink-0 border-r border-line bg-surface-2 sticky top-0 h-screen p-3">
-        <button
-          type="button"
-          onClick={goHub}
-          className="flex items-center gap-2.5 px-2 py-1.5 mb-3 text-left rounded-md hover:bg-hover/60 transition-colors"
-        >
-          <Diamond className="w-4 h-4 text-accent shrink-0" />
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-fg truncate">Game Servers</div>
-            {status && (
-              <div className="text-xs text-subtle truncate">
-                {status.me.name} · {status.me.role}
-              </div>
+      <header className="sticky top-0 z-30 bg-bg">
+        <div className="flex flex-wrap items-center gap-x-8 px-4 md:h-14 md:flex-nowrap md:px-10">
+          <button type="button" onClick={goHub} className="flex h-12 items-center text-lg font-extrabold text-fg md:h-14">
+            {SITE_NAME}
+          </button>
+          <nav aria-label="Pages" className="no-scrollbar order-3 -mx-4 flex w-[calc(100%+2rem)] overflow-x-auto px-2 md:order-none md:mx-0 md:w-auto md:px-0">
+            {MAIN.map((n) => (
+              <button
+                key={n.label}
+                type="button"
+                aria-current={n.on ? "page" : undefined}
+                onClick={n.go}
+                className={`h-11 shrink-0 border-b-[3px] px-3 text-[15px] font-semibold md:h-14 ${n.on ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`}
+              >
+                {n.label}
+              </button>
+            ))}
+            {more.length > 0 && (
+              <Select
+                aria-label="More tools"
+                value={more.some((t) => at(t.id)) ? tab : ""}
+                onChange={(e) => goArk(e.target.value as ArkTabId)}
+                className="ml-1 w-32 shrink-0 self-center"
+              >
+                <option value="" disabled>
+                  More
+                </option>
+                {more.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </Select>
             )}
-          </div>
-        </button>
-
-        {!isTopScope && (
-          <button
-            type="button"
-            onClick={goHub}
-            className="mb-2 h-8 px-2.5 rounded-md flex items-center gap-2 text-xs text-muted hover:text-fg hover:bg-hover transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            All servers
-          </button>
-        )}
-
-        {scope.kind === "ark" && (
-          <button
-            type="button"
-            onClick={() => setCmdOpen(true)}
-            className="mb-3 h-8 px-2.5 rounded-md border border-line-strong bg-bg flex items-center justify-between text-xs text-subtle hover:text-fg-2"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <Search className="w-3.5 h-3.5" />
-              Search
+          </nav>
+          <div className="ml-auto flex items-center gap-3 text-sm text-muted">
+            <span className="hidden sm:inline">
+              {status?.me.name} · {status?.me.role}
             </span>
-            <kbd className="font-mono text-[10px] px-1 rounded border border-line-strong">Ctrl K</kbd>
-          </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await post("/api/logout").catch(() => {});
+                setSignedOut(true);
+              }}
+              className="hover:text-fg"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+        {scope.kind === "server" && (
+          <nav aria-label="This server" className="no-scrollbar flex gap-1 overflow-x-auto border-t border-line px-2 md:px-8">
+            <span className="self-center px-2 text-sm font-bold text-fg">{activePelicanServer?.name || "Game server"}</span>
+            {SERVER_TABS.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => switchServerTab(id)}
+                className={`h-10 shrink-0 border-b-2 px-3 text-sm ${serverTab === id ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
         )}
-
-        <nav className="space-y-0.5 flex-1 overflow-y-auto">
-          {isTopScope ? (
-            <>
-              <button
-                type="button"
-                onClick={goHub}
-                aria-current={scope.kind === "hub" ? "page" : undefined}
-                className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] transition-colors ${
-                  scope.kind === "hub" ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg hover:bg-hover/60"
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <LayoutGrid className={`w-4 h-4 ${scope.kind === "hub" ? "text-accent" : ""}`} />
-                  All servers
-                </span>
-                <span className="text-xs text-subtle">{1 + (hub?.servers.length || 0)}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={goAccess}
-                aria-current={scope.kind === "access" ? "page" : undefined}
-                className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] transition-colors ${
-                  scope.kind === "access" ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg hover:bg-hover/60"
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <ShieldCheck className={`w-4 h-4 ${scope.kind === "access" ? "text-accent" : ""}`} />
-                  People
-                </span>
-              </button>
-
-              <div className="pt-3 pb-1 px-2.5 text-[11px] font-medium text-subtle">Quick jump</div>
-              {status?.me.ark !== false && (
-                <button
-                  type="button"
-                  onClick={() => goArk("cluster")}
-                  className="w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] text-muted hover:text-fg hover:bg-hover/60 transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2 truncate">
-                    <Server className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{status?.join.name || "ARK Cluster"}</span>
-                  </span>
-                  {runningCount > 0 && <span className="text-xs text-subtle">{runningCount}</span>}
-                </button>
-              )}
-              {(hub?.servers || []).map((srv) => (
-                <button
-                  key={srv.uuid}
-                  type="button"
-                  onClick={() => goServer(srv.identifier)}
-                  className="w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] text-muted hover:text-fg hover:bg-hover/60 transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2 truncate">
-                    <Server className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{srv.name}</span>
-                  </span>
-                </button>
-              ))}
-            </>
-          ) : scope.kind === "ark" ? (
-            <>
-              <div className="pb-1 px-2.5 text-[11px] font-medium text-subtle truncate">
-                {status?.join.name || "ARK Cluster"}
-              </div>
-              {ARK_TABS.map(({ id, label, Icon }) => {
-                const active = tab === id;
-                const badge =
-                  id === "cluster" && runningCount
-                    ? `${runningCount}`
-                    : id === "mods" && cfg?.mods.length
-                      ? `${cfg.mods.length}`
-                      : id === "players" && playerCount
-                        ? `${playerCount}`
-                        : "";
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => switchArkTab(id)}
-                    aria-current={active ? "page" : undefined}
-                    className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] transition-colors ${
-                      active ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg hover:bg-hover/60"
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Icon className={`w-4 h-4 ${active ? "text-accent" : ""}`} />
-                      {label}
-                    </span>
-                    {badge && <span className="text-xs text-subtle">{badge}</span>}
-                  </button>
-                );
-              })}
-            </>
-          ) : (
-            <>
-              <div className="pb-1 px-2.5 text-[11px] font-medium text-subtle truncate">
-                {activePelicanServer?.name || "Game Server"}
-              </div>
-              {SERVER_TABS.map(({ id, label, Icon }) => {
-                const active = serverTab === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => switchServerTab(id)}
-                    aria-current={active ? "page" : undefined}
-                    className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] transition-colors ${
-                      active ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg hover:bg-hover/60"
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Icon className={`w-4 h-4 ${active ? "text-accent" : ""}`} />
-                      {label}
-                    </span>
-                  </button>
-                );
-              })}
-            </>
-          )}
-        </nav>
-
-        <button
-          type="button"
-          onClick={async () => {
-            await post("/api/logout").catch(() => {});
-            setSignedOut(true);
-          }}
-          className="mt-auto h-8 px-2.5 rounded-md flex items-center gap-2 text-xs text-subtle hover:text-fg hover:bg-hover"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          Sign out
-        </button>
-      </aside>
-
-      {/* Mobile header */}
-      <header className="md:hidden sticky top-0 z-30 bg-surface-2/95 backdrop-blur border-b border-line px-4 py-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          {scope.kind !== "hub" ? (
-            <button
-              type="button"
-              onClick={goHub}
-              className="h-7 w-7 rounded-md flex items-center justify-center text-muted hover:text-fg hover:bg-hover shrink-0"
-              aria-label="Back to all servers"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-          ) : (
-            <Diamond className="w-4 h-4 text-accent shrink-0" />
-          )}
-          <span className="font-semibold text-sm text-fg truncate">{brandTitle}</span>
-        </div>
-        <div className="flex items-center gap-1">
-          {isTopScope && (
-            <button
-              type="button"
-              onClick={scope.kind === "access" ? goHub : goAccess}
-              className={buttonClass(scope.kind === "access" ? "secondary" : "ghost", "sm")}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              People
-            </button>
-          )}
-          {scope.kind === "ark" && (
-            <>
-              <button
-                type="button"
-                onClick={() => switchArkTab("live")}
-                className={buttonClass(tab === "live" ? "secondary" : "ghost", "sm")}
-              >
-                <Radar className="w-3.5 h-3.5" />
-                Live
-              </button>
-              <button
-                type="button"
-                onClick={() => switchArkTab("analytics")}
-                className={buttonClass(tab === "analytics" ? "secondary" : "ghost", "sm")}
-              >
-                <Activity className="w-3.5 h-3.5" />
-                Stats
-              </button>
-              <button
-                type="button"
-                onClick={() => switchArkTab("dinos")}
-                className={buttonClass(tab === "dinos" ? "secondary" : "ghost", "sm")}
-              >
-                <PawPrint className="w-3.5 h-3.5" />
-                Dinos
-              </button>
-              <button
-                type="button"
-                onClick={() => switchArkTab("guide")}
-                className={buttonClass(tab === "guide" ? "secondary" : "ghost", "sm")}
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                Join
-              </button>
-              <button
-                type="button"
-                onClick={() => setCmdOpen(true)}
-                className={buttonClass("ghost", "icon", "h-8 w-8")}
-                aria-label="Search"
-              >
-                <Search className="w-4 h-4" />
-              </button>
-            </>
-          )}
-        </div>
       </header>
 
-      <main className="flex-1 min-w-0 px-4 py-4 md:px-8 md:py-6 pb-28 md:pb-20 max-w-5xl w-full mx-auto">
+      <main className={scope.kind === "hub" ? "" : "mx-auto w-full max-w-6xl px-4 py-5 pb-24 md:px-10 md:py-8"}>
         {!status ? (
           <div className="text-xs text-muted py-12 text-center">Connecting to your servers…</div>
-        ) : scope.kind === "hub" || (scope.kind === "ark" && status.me.ark === false) ? (
-          <HubHomeView
+        ) : scope.kind === "hub" || (scope.kind === "ark" && !hasArk) ? (
+          <PlayView
             status={status}
+            cfg={cfg}
             hub={hub}
+            logs={logs}
+            selected={expandedMap}
+            onSelect={setExpandedMap}
+            onRefresh={refreshStatus}
             onRefreshHub={refreshHub}
-            onOpenArk={() => goArk("cluster")}
             onOpenServer={(id) => goServer(id, "console")}
+            onOpenSettings={(m) => {
+              setRatesScope(m);
+              goArk("rates");
+            }}
+            onOpenPeople={goAccess}
           />
         ) : scope.kind === "access" ? (
           <HubAccessView
@@ -650,9 +456,7 @@ export function App() {
           />
         ) : (
           <>
-            <h1 className="hidden md:block text-lg font-semibold text-fg mb-4">
-              {ARK_TABS.find((t) => t.id === tab)?.label}
-            </h1>
+            {tab !== "rates" && <h1 className="mb-5 text-3xl font-extrabold text-fg">{ARK_TABS.find((t) => t.id === tab)?.label}</h1>}
             {tab === "cluster" ? (
               <ClusterView
                 status={status}
@@ -695,8 +499,9 @@ export function App() {
               <fieldset disabled={!status.me.manage} className="min-w-0">
                 <ModsView cfg={cfg} status={status} owner={status.me.manage} onRefreshSettings={refreshSettings} />
               </fieldset>
-            ) : tab === "players" ? (
+            ) : tab === "players" || tab === "backups" ? (
               <PlayersBackupsView
+                show={tab}
                 status={status}
                 backups={backups}
                 onRefresh={refreshStatus}
@@ -716,45 +521,6 @@ export function App() {
           </>
         )}
       </main>
-
-      {/* Mobile bottom tab bar */}
-      {scope.kind === "ark" && (
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line flex pb-[env(safe-area-inset-bottom)]">
-          {ARK_TABS.filter((t) => t.mobile).map(({ id, short, Icon }) => {
-            const active = tab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => switchArkTab(id)}
-                className={`flex-1 h-14 flex flex-col items-center justify-center gap-1 text-[11px] ${active ? "text-fg" : "text-subtle"}`}
-              >
-                <Icon className={`w-[18px] h-[18px] ${active ? "text-accent" : ""}`} />
-                {short}
-              </button>
-            );
-          })}
-        </nav>
-      )}
-
-      {scope.kind === "server" && (
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
-          {SERVER_TABS.map(({ id, short, Icon }) => {
-            const active = serverTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => switchServerTab(id)}
-                className={`h-14 flex flex-col items-center justify-center gap-1 text-[11px] ${active ? "text-fg" : "text-subtle"}`}
-              >
-                <Icon className={`w-[18px] h-[18px] ${active ? "text-accent" : ""}`} />
-                {short}
-              </button>
-            );
-          })}
-        </nav>
-      )}
 
       <CommandPalette
         open={cmdOpen}

@@ -2,32 +2,37 @@
 
 /* One set of colour tokens for every screen: bg-surface, border-line, text-muted… */
 @theme {
-  --color-bg: #0a0d11;
-  --color-surface: #10151c;
-  --color-surface-2: #0c1117;
-  --color-hover: #161d27;
-  --color-line: #1f2833;
-  --color-line-strong: #2b3746;
-  --color-fg: #e6edf3;
-  --color-fg-2: #c3ceda;
-  --color-muted: #8794a5;
-  --color-subtle: #5b6878;
-  --color-accent: #2fc6dc;
+  --color-bg: #13150f;
+  --color-surface: #1d2017;
+  --color-surface-2: #181a13;
+  --color-hover: #282c20;
+  --color-line: #2c3023;
+  --color-line-strong: #434834;
+  --color-fg: #f1ecdd;
+  --color-fg-2: #d6d0bd;
+  --color-muted: #a3a18c;
+  --color-subtle: #7b7a68;
+  --color-accent: #eeae45;
 }
 
 @layer base {
   :root {
     color-scheme: dark;
-    font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-family: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
     --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   }
 
   body {
     background-color: var(--color-bg);
     color: var(--color-fg);
-    font-size: 14px;
+    font-size: 15px;
     line-height: 1.45;
     font-variant-numeric: tabular-nums;
+  }
+
+  h1,
+  h2 {
+    letter-spacing: -0.015em;
   }
 
   .font-mono {
@@ -95,7 +100,7 @@
 }
 .slider:hover::-webkit-slider-thumb,
 .slider:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 4px rgb(47 198 220 / 0.22);
+  box-shadow: 0 0 0 4px rgb(238 174 69 / 0.25);
 }
 .slider::-moz-range-track {
   height: 4px;
