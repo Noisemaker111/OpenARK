@@ -48,6 +48,7 @@ export interface StatusResp {
   join: {
     name: string;
     password: string;
+    password_set?: boolean;
   };
   maps: MapStatus[];
   jobs: JobInfo[];
@@ -515,6 +516,31 @@ export interface HubFileEntry {
 export interface ArkWhitelistEntry {
   steam_id: string;
   name: string;
+}
+
+export interface FriendEntry {
+  steam_id: string;
+  name: string;
+  status: "allowed" | "removed";
+  added_at: number;
+  added_by: string;
+  added_map?: string | null;
+  last_played_at?: number | null;
+  last_map?: string | null;
+  removed_at?: number | null;
+  removed_by?: string | null;
+}
+
+export interface FriendsResp {
+  ok: boolean;
+  entries: FriendEntry[];
+  allowed_count: number;
+  removed_count: number;
+  damaged: boolean;
+  damaged_error?: string | null;
+  server_password_set: boolean;
+  server_password: string;
+  online_players: Array<{ name: string; id: string; map: string }>;
 }
 
 export interface HubWhitelistResp {

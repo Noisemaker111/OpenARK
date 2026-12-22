@@ -1,6 +1,7 @@
 //! The command rows. Order = `ark help` order.
 mod cluster;
 mod dinos;
+mod friends;
 pub(crate) mod settings;
 mod shell;
 
@@ -97,4 +98,8 @@ pub static COMMANDS: &[Entry] = &[
     sh("save-census", "what a world save holds; with two saves, every class whose count differs", &[REST], shell::save_census),
     entry::<settings::AccessSet>(),
     entry::<settings::Password>(),
+    entry::<friends::FriendsList>(),
+    entry::<friends::FriendsAdd>(),
+    entry::<friends::FriendsRemove>(),
+    entry::<friends::FriendsAllow>(),
 ];

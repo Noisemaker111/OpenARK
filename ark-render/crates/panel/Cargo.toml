@@ -25,6 +25,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs
 
 [dev-dependencies]
 ed25519-dalek = { version = "2", features = ["rand_core"] }
+tower = { version = "0.5", features = ["util"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

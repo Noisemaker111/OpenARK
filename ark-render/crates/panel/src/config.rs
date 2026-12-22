@@ -436,6 +436,10 @@ impl Config {
         self.ark_dir.join("audit.log")
     }
 
+    pub fn friends_file(&self) -> PathBuf {
+        self.ark_dir.join(ark_contracts::friends::FRIENDS_FILE_NAME)
+    }
+
     pub fn start_script(&self, map: &str) -> PathBuf {
         self.ark_dir.join("maps").join(map).join("start.sh")
     }

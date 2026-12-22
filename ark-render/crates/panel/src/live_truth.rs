@@ -854,6 +854,7 @@ mod tests {
             sessions: Mutex::new(sessions),
             oauth_states: Mutex::default(),
             failures: Mutex::default(),
+            friends_check_limits: Mutex::default(),
             events: tokio::sync::broadcast::channel(8).0,
             live_maps: RwLock::new(Vec::new()),
             poll_nudge: tokio::sync::Notify::new(),

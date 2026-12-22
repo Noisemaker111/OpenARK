@@ -411,8 +411,8 @@ pub async fn hub_whitelist_get(State(app): State<Shared>, h: HeaderMap) -> Respo
         "friend_emails": if owner { Some(&c.friend_emails) } else { None },
         "ark": {
             "enabled": c.ark_whitelist_enabled,
-            "entries": c.ark_whitelist,
-            "admins": c.admins,
+            "entries": if owner { serde_json::to_value(&c.ark_whitelist).unwrap_or_else(|_| json!([])) } else { json!([]) },
+            "admins": if owner { serde_json::to_value(&c.admins).unwrap_or_else(|_| json!([])) } else { json!([]) },
             "online_players": online_players,
         }
     }))

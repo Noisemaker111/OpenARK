@@ -29,6 +29,8 @@ pub struct App {
     pub oauth_states: Mutex<HashMap<String, (String, Instant)>>,
     /// Failed sign-ins per address: (count, first failure). Ten wrong passwords lock out 10 min.
     pub failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+    /// Rate limiter for blinded `/api/friends/check` requests per client IP.
+    pub friends_check_limits: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     pub events: tokio::sync::broadcast::Sender<&'static str>,
     pub live_maps: RwLock<Vec<Value>>,
     pub poll_nudge: tokio::sync::Notify,

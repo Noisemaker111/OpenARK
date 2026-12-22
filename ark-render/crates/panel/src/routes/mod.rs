@@ -5,6 +5,7 @@ pub mod client;
 pub mod cluster;
 pub mod diag_reports;
 pub mod diagnostics;
+pub mod friends;
 pub mod pelican;
 pub mod settings;
 pub mod table;
@@ -82,6 +83,11 @@ pub fn router(app: Shared) -> Router {
         .route("/api/metrics/compare", get(diagnostics::metrics_compare))
         .route("/api/bob", get(diagnostics::bob_ask))
         .route("/api/passwords", post(table::passwords))
+        .route("/api/friends", get(table::friends_list))
+        .route("/api/friends/add", post(table::friends_add))
+        .route("/api/friends/remove", post(table::friends_remove))
+        .route("/api/friends/allow", post(table::friends_allow))
+        .route("/api/friends/check", post(friends::friends_check))
         .route("/api/hub/overview", get(pelican::hub_overview))
         .route("/api/hub/eggs", get(pelican::hub_eggs))
         .route("/api/hub/egg-index", get(pelican::hub_egg_index))
@@ -142,6 +148,7 @@ pub const NOT_COMMANDS: &[(&str, &str)] = &[
     ("/api/metrics/catalog", "read-only chart data for the website"),
     ("/api/metrics/compare", "read-only chart data for the website"),
     ("/api/bob", "@bob chat helper preview"),
+    ("/api/friends/check", "blinded pre-join friends check for the OpenARK app (rate-limited, zero PII)"),
     ("/api/hub/", "Pelican multi-game hub (other games, not the ARK cluster)"),
 ];
 

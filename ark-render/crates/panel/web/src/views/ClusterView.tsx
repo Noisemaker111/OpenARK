@@ -177,14 +177,14 @@ export function ClusterView({
             {primaryMap && (
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-subtle">
                 <span>{primaryMap.address}</span>
-                {pw && (
+                {status.me.owner && pw && (
                   <button
                     type="button"
                     onClick={() => copyText("pw", pw, "join password")}
                     className="inline-flex items-center gap-1 text-muted hover:text-fg"
                   >
                     {copiedKey === "pw" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                    password {pw}
+                    {copiedKey === "pw" ? "copied password" : "copy join password"}
                   </button>
                 )}
               </div>

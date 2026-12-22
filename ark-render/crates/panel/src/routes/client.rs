@@ -322,10 +322,14 @@ pub async fn client_dll(State(app): State<Shared>, h: HeaderMap) -> Response {
 }
 
 pub async fn client_pack_zip(State(app): State<Shared>, h: HeaderMap) -> Response {
-    if let Err(r) = app.session(&h, false) {
-        return r;
+    let s = match app.session(&h, false) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let mut c = app.cfg();
+    if s.role != crate::auth::Role::Owner {
+        c.game.server_password.clear();
     }
-    let c = app.cfg();
     let Ok(dll_bytes) = std::fs::read(c.client_dll()) else {
         return err(StatusCode::NOT_FOUND, "client patch DLL is not uploaded yet");
     };

@@ -178,3 +178,19 @@ pub async fn passwords(State(app): State<Shared>, h: HeaderMap, Json(p): Json<Pa
     }
     last
 }
+
+pub async fn friends_list(State(app): State<Shared>, h: HeaderMap) -> Response {
+    via(&app, &h, "friends list", json!({}), false).await
+}
+
+pub async fn friends_add(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Value>) -> Response {
+    via(&app, &h, "friends add", v, true).await
+}
+
+pub async fn friends_remove(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Value>) -> Response {
+    via(&app, &h, "friends remove", v, true).await
+}
+
+pub async fn friends_allow(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Value>) -> Response {
+    via(&app, &h, "friends allow", v, true).await
+}

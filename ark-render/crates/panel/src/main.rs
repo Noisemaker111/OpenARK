@@ -201,6 +201,7 @@ async fn main() {
                 c.save(&path).unwrap_or_else(|e| panic!("{e}"));
             }
             let _ = std::fs::create_dir_all(&c.ark_dir);
+            let _ = ark_contracts::friends::ensure_initialized(&c.friends_file());
             let token = load_token(&c.ark_dir);
             let listen = c.listen.clone();
             let google: Option<GoogleOAuth> = std::fs::read_to_string(c.ark_dir.join("google-oauth.json"))
@@ -235,6 +236,7 @@ async fn main() {
                 sessions: Mutex::new(sessions),
                 oauth_states: Mutex::default(),
                 failures: Mutex::default(),
+                friends_check_limits: Mutex::default(),
                 events: tokio::sync::broadcast::channel(64).0,
                 live_maps: RwLock::new(Vec::new()),
                 poll_nudge: tokio::sync::Notify::new(),

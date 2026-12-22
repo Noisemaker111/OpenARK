@@ -26,11 +26,18 @@ impl Command for Status {
         let maps = live_maps(&ctx, &c).await;
         let jobs = server::JOBS.lock().unwrap().clone();
         let s = &ctx.who;
+        let owner = s.role == Role::Owner;
         Ok(json!({
-            "me": { "name": s.name, "email": s.email, "picture": s.picture, "owner": s.role == Role::Owner, "console": s.role == Role::Owner || c.friends_can_use_console },
+            "me": { "name": s.name, "email": s.email, "picture": s.picture, "owner": owner, "console": owner || c.friends_can_use_console },
             "installed": c.server_exe().exists(),
             "maps": maps,
-            "join": { "password": c.game.server_password, "name": c.game.session_name, "host": c.public_host, "query_port": c.game.query_port },
+            "join": {
+                "password": if owner { c.game.server_password.as_str() } else { "" },
+                "password_set": !c.game.server_password.is_empty(),
+                "name": c.game.session_name,
+                "host": c.public_host,
+                "query_port": c.game.query_port
+            },
             "jobs": jobs,
         }))
     }

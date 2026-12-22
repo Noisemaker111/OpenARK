@@ -138,7 +138,7 @@ export function LiveTruthView({ refreshTick }: { refreshTick?: number }) {
 
       {data.drifts.length > 0 && (
         <Card>
-          <CardHeader title={`Drift Alerts (${data.drifts.length})`} subtitle="Detected automatically against cluster/wanted.json" />
+          <CardHeader title={`Drift Alerts (${data.drifts.length})`} description="Detected automatically against cluster/wanted.json" />
           <div className="divide-y divide-line">
             {data.drifts.map((d, i) => (
               <div key={`${d.kind}-${d.scope}-${i}`} className="px-4 py-2.5 flex flex-wrap items-start justify-between gap-2 text-xs">
@@ -174,7 +174,7 @@ export function LiveTruthView({ refreshTick }: { refreshTick?: number }) {
 
       {data.active_sweep && (
         <Card>
-          <CardHeader title="Sweep In Progress" subtitle="Rollout currently moving across servers and clients" />
+          <CardHeader title="Sweep In Progress" description="Rollout currently moving across servers and clients" />
           <div className="px-4 py-3 text-xs text-fg flex flex-wrap gap-4">
             <span>
               Phase: <strong className="text-accent">{data.active_sweep.phase ?? "running"}</strong>
@@ -190,7 +190,7 @@ export function LiveTruthView({ refreshTick }: { refreshTick?: number }) {
       <Card>
         <CardHeader
           title={`Running Maps (${data.maps.filter((m) => m.running).length}/${data.maps.length})`}
-          subtitle={`Panel ${short(data.panel.running_exe_sha256)} · Client feed v${data.client_feed.version ?? "?"} (${short(data.client_feed.sha256)})`}
+          description={`Panel ${short(data.panel.running_exe_sha256)} · Client feed v${data.client_feed.version ?? "?"} (${short(data.client_feed.sha256)})`}
         />
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
@@ -254,7 +254,7 @@ export function LiveTruthView({ refreshTick }: { refreshTick?: number }) {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card>
-          <CardHeader title="Mounted Mods & Replacements" subtitle="Read from running map live-mods.json" />
+          <CardHeader title="Mounted Mods & Replacements" description="Read from running map live-mods.json" />
           <div className="p-4 flex flex-wrap gap-1.5">
             {Array.from(new Set(data.maps.flatMap((m) => m.mounted_mods))).map((id) => {
               const meta = modNames.get(id);
@@ -281,7 +281,7 @@ export function LiveTruthView({ refreshTick }: { refreshTick?: number }) {
         <Card>
           <CardHeader
             title="Client Versions"
-            subtitle={`Server feed: v${data.client_feed.version ?? "?"} · ${onlinePlayers.length} online`}
+            description={`Server feed: v${data.client_feed.version ?? "?"} · ${onlinePlayers.length} online`}
           />
           <div className="p-4 space-y-2 text-xs">
             <div className="flex items-center gap-2 text-muted">
@@ -311,7 +311,7 @@ export function LiveTruthView({ refreshTick }: { refreshTick?: number }) {
       </div>
 
       <Card>
-        <CardHeader title="What Changed & When" subtitle="Recent swaps recorded by the production gate" />
+        <CardHeader title="What Changed & When" description="Recent swaps recorded by the production gate" />
         <div className="divide-y divide-line">
           {data.recent_swaps.length === 0 ? (
             <div className="p-4 text-xs text-subtle">No recent swaps logged.</div>
