@@ -41,6 +41,7 @@ import { fileURLToPath } from "node:url";
 import { testBinaries } from "./check.ts";
 import { detectChangedFiles, planDevChecks, runDevCheck } from "./dev-check.ts";
 import { apiCheck, arkpdbExamplesCached, type ApiReport } from "./mod-api.ts";
+import { formatPerfTable, runModPerf } from "./mod-perf.ts";
 import { commandError, flagValue, wantsJson } from "./openark-shared.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -64,8 +65,9 @@ export const modUsage = `openark mod — make a mod in <= ${MOD_BUDGET_MIN} min,
   openark mod add-clock --ms <ms> [--freeze-ms <ms>] [--label <name>]  check a measured add-mod duration (and longest freeze) against budgets
   openark mod ui [scene] [--backdrop <png>] [--out <dir>]     render UI scenes to PNG (ARK textures, game geometry)
   openark mod ui --dump <file.json> [--out <png>]             render a frame the game dumped (bench script \`ui-dump\`) to PNG
-  openark mod check [filter] [--crate ark-ui|livemods|all]    the mod vs the real game API (PDBs), then its pure Rust tests
+  openark mod check [filter] [--crate ark-ui|livemods|all]    the mod vs the real game API (PDBs), perf gate, then its pure Rust tests
   openark mod check --api                                     the game-API check alone
+  openark mod perf [feature] [--strict|--changed] [--gpu-replay <xml>]  measure latency/GT/RT/GPU/server/net budgets (worst first, no ARK)
 
 Where mod code goes so this loop covers it:
   client UI (menu, popup, wheel, HUD)  ark-render/crates/ark-ui: a pure draw(&Model, &mut DrawList) + a Scene in its preview module;
@@ -78,7 +80,7 @@ During work this loop is the whole check: never reload into Jon's game or The Is
   into Jon's game                                        landing: door queues the one in-game reload`;
 
 export interface ModArgs {
-  sub: "ui" | "check" | "new" | "clock" | "add-clock" | "help";
+  sub: "ui" | "check" | "perf" | "new" | "clock" | "add-clock" | "help";
   filter: string;
   crate: "ark-ui" | "livemods" | "all";
   kind?: "ui" | "server";
@@ -95,6 +97,10 @@ export interface ModArgs {
   out?: string;
   /** `mod ui --dump <file.json>`: a frame the game wrote, instead of the scenes. */
   dump?: string;
+  /** `mod perf --gpu-replay <file.zip.xml>`: optional offline GPU replay timings. */
+  gpuReplay?: string;
+  strict: boolean;
+  changed: boolean;
   api: boolean;
   localOnly: boolean;
   fast: boolean;
@@ -104,8 +110,8 @@ export interface ModArgs {
 export function parseModArgs(args: string[]): ModArgs {
   const json = wantsJson(args);
   const head = args[0];
-  const sub = head === "ui" || head === "check" || head === "new" || head === "clock" || head === "add-clock" ? head : "help";
-  const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump", "--kind", "--landed", "--at", "--started", "--done", "--ms", "--freeze-ms", "--receipt", "--suite", "--label"]);
+  const sub = head === "ui" || head === "check" || head === "perf" || head === "new" || head === "clock" || head === "add-clock" ? head : "help";
+  const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump", "--kind", "--landed", "--at", "--started", "--done", "--ms", "--freeze-ms", "--receipt", "--suite", "--label", "--gpu-replay"]);
   const positional = args.slice(1).filter((a, i, all) => !a.startsWith("--") && !valueFlags.has(all[i - 1] ?? ""));
   const crate = flagValue(args, "--crate") ?? (sub === "ui" ? "ark-ui" : "all");
   if (crate !== "ark-ui" && crate !== "livemods" && crate !== "all") throw new Error(`mod: --crate must be ark-ui, livemods or all (got ${crate})`);
@@ -168,6 +174,9 @@ export function parseModArgs(args: string[]): ModArgs {
     backdrop: flagValue(args, "--backdrop"),
     out: flagValue(args, "--out"),
     dump,
+    gpuReplay: flagValue(args, "--gpu-replay"),
+    strict: args.includes("--strict"),
+    changed: args.includes("--changed"),
     api: args.includes("--api"),
     localOnly: args.includes("--local-only"),
     fast: args.includes("--fast"),
@@ -1239,6 +1248,11 @@ async function check(a: ModArgs): Promise<number> {
       })
     : [];
   const apiReport = await api;
+  const dirtyFiles = detectChangedFiles(false);
+  const perfFiles = dirtyFiles.filter((f) => /^ark-render\/crates\/(ark-render|livemods)\/src\//.test(f));
+  const perfReport = perfFiles.length
+    ? runModPerf({ mode: "changed", changedFiles: perfFiles, onlyFeatures: a.filter ? [a.filter] : undefined })
+    : null;
   // Auto-run cross-platform remote check whenever Windows-only client files or Linux-only server files are dirty,
   // so agents never discover Windows warnings or Linux live.rs errors for the first time at `door`.
   const dirtyCross = a.localOnly
@@ -1248,13 +1262,17 @@ async function check(a: ModArgs): Promise<number> {
         /^ark-render\/crates\/livemods\/src\/.*live\.rs$/.test(f),
       );
   const crossResult = dirtyCross.length
-    ? await runDevCheck({ ...planDevChecks(dirtyCross, { filter: a.filter }), runApi: false, runHygiene: false })
+    ? await runDevCheck({ ...planDevChecks(dirtyCross, { filter: a.filter }), runApi: false, runHygiene: false, runPerf: false })
     : null;
-  const ok = b.ok && results.every((r) => r.ok) && apiReport.ok && (crossResult?.ok ?? true);
+  const ok = b.ok && results.every((r) => r.ok) && apiReport.ok && (perfReport?.ok ?? true) && (crossResult?.ok ?? true);
   const totalMs = Math.round(performance.now() - t0);
-  if (a.json) console.log(JSON.stringify({ ok, api: apiReport, build_ms: b.ms, total_ms: totalMs, results, ...(crossResult ? { cross: crossResult } : {}) }, null, 2));
+  if (a.json) console.log(JSON.stringify({ ok, api: apiReport, ...(perfReport ? { perf: perfReport } : {}), build_ms: b.ms, total_ms: totalMs, results, ...(crossResult ? { cross: crossResult } : {}) }, null, 2));
   else {
     printApi(apiReport);
+    if (perfReport) {
+      if (!perfReport.ok) console.log(formatPerfTable({ ...perfReport, features: perfReport.features.filter((f) => !f.ok) }));
+      else console.log(`ok   perf       ${perfFiles.length} changed file(s) within budget (${perfReport.ms} ms)`);
+    }
     if (!b.ok) console.error(b.log || "cargo test --no-run failed");
     for (const r of results) {
       console.log(`${r.ok ? "ok  " : "FAIL"} ${r.crate.padEnd(10)} ${r.passed} passed, ${r.failed} failed (${r.ms} ms)`);
@@ -1302,6 +1320,19 @@ export async function main(args: string[]): Promise<number> {
   }
   if (a.sub === "ui") return ui(a);
   if (a.sub === "check") return check(a);
+  if (a.sub === "perf") {
+    const mode = a.strict ? "strict" : a.changed ? "changed" : "report";
+    const changedFiles = mode === "changed" ? detectChangedFiles(false) : [];
+    const r = runModPerf({
+      mode,
+      onlyFeatures: a.filter ? a.filter.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
+      gpuReplayPath: a.gpuReplay,
+      changedFiles,
+    });
+    if (a.json) console.log(JSON.stringify(r, null, 2));
+    else console.log(formatPerfTable(r));
+    return r.ok ? 0 : 1;
+  }
   console.log(modUsage);
   return 0;
 }

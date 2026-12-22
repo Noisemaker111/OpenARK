@@ -22,6 +22,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatCargoErrors, loadSpec } from "./gate/windows-client.ts";
 import { apiCheck, ensurePregenBindings } from "./mod-api.ts";
+import { runModPerf } from "./mod-perf.ts";
 import { checkHygiene } from "./openark-hygiene.ts";
 import { commandError, flagValue, wantsJson } from "./openark-shared.ts";
 
@@ -40,6 +41,7 @@ export interface DevCheckPlan {
   files: string[];
   runApi: boolean;
   runHygiene: boolean;
+  runPerf: boolean;
   winCrates: { workspace: string; crates: string[] }[];
   linuxChecks: { workspace: string; checkCrates: string[]; testCrates: string[] }[];
   tsRoots: ("root" | "ark-render" | "panel-web")[];
@@ -67,6 +69,7 @@ export function planDevChecks(
 
   let runApi = Boolean(opts.all);
   let runHygiene = Boolean(opts.all);
+  let runPerf = Boolean(opts.all);
 
   const winArkRender = new Set<string>();
   const winInstaller = new Set<string>();
@@ -95,6 +98,9 @@ export function planDevChecks(
     // Static game-API pass covers mod/payload/server crates
     if (/^ark-render\/crates\/(ark-render|ark-loader|ark-ui|livemods|arkfix)\//.test(f)) {
       runApi = true;
+    }
+    if (/^ark-render\/crates\/(ark-render|livemods)\/src\//.test(f)) {
+      runPerf = true;
     }
 
     // ark-render workspace crates
@@ -243,6 +249,7 @@ export function planDevChecks(
     files,
     runApi,
     runHygiene,
+    runPerf,
     winCrates,
     linuxChecks,
     tsRoots: [...tsRoots].sort(),
@@ -396,6 +403,32 @@ export async function runDevCheck(plan: DevCheckPlan): Promise<{ ok: boolean; to
     );
   }
 
+  if (plan.runPerf) {
+    promises.push(
+      Promise.resolve().then(() => {
+        const perfFiles = plan.files.filter((f) => /^ark-render\/crates\/(ark-render|livemods)\/src\//.test(f));
+        const r = runModPerf({ mode: perfFiles.length ? "changed" : "report", changedFiles: perfFiles });
+        const failedRows = r.features.filter((f) => r.failed.includes(`${f.side}:${f.feature}`));
+        const details = failedRows.length
+          ? failedRows.flatMap((row) =>
+              row.findings
+                .filter((x) => x.severity === "fail")
+                .map((x) => `  ${row.side}:${row.feature} [${x.axis}/${x.code}] ${x.msg}`),
+            ).join("\n")
+          : undefined;
+        return [{
+          name: "perf",
+          ok: r.ok,
+          ms: r.ms,
+          summary: r.ok
+            ? perfFiles.length ? `${perfFiles.length} file(s) within budget` : `${r.features.length} features ranked`
+            : `${r.failed.join(", ")} over budget`,
+          details,
+        }];
+      }),
+    );
+  }
+
   if (plan.runHygiene) {
     promises.push(
       (async () => {
@@ -541,13 +574,13 @@ export async function main(args: string[]): Promise<number> {
     if (json) console.log(JSON.stringify(plan, null, 2));
     else {
       console.log(`dev-check dry-run (${plan.files.length} file(s)):`);
-      console.log(`  api=${plan.runApi} hygiene=${plan.runHygiene} ts=[${plan.tsRoots.join(",")}] bunTests=${plan.bunTests.length}`);
+      console.log(`  api=${plan.runApi} hygiene=${plan.runHygiene} perf=${plan.runPerf} ts=[${plan.tsRoots.join(",")}] bunTests=${plan.bunTests.length}`);
       for (const t of plan.remoteTasks) console.log(`  remote ${t.label}: ${t.shell}`);
     }
     return 0;
   }
 
-  if (!plan.runApi && !plan.runHygiene && !plan.tsRoots.length && !plan.bunTests.length && !plan.remoteTasks.length) {
+  if (!plan.runApi && !plan.runHygiene && !plan.runPerf && !plan.tsRoots.length && !plan.bunTests.length && !plan.remoteTasks.length) {
     if (json) console.log(JSON.stringify({ ok: true, totalMs: 0, steps: [], note: "no changed files to check" }));
     else console.log("dev-check: no changed files to check (pass file paths or --all)");
     return 0;

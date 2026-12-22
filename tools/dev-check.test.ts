@@ -9,6 +9,7 @@ describe("dev-check multi-platform planner", () => {
     ]);
     expect(plan.runApi).toBe(true);
     expect(plan.runHygiene).toBe(true);
+    expect(plan.runPerf).toBe(true);
     expect(plan.winCrates).toEqual([{ workspace: "ark-render", crates: ["ark-render"] }]);
     expect(plan.linuxChecks).toEqual([{ workspace: "ark-render", checkCrates: ["livemods"], testCrates: ["livemods"] }]);
     expect(plan.remoteTasks.map((t) => t.id)).toEqual(["win-client", "linux-server"]);

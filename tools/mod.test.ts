@@ -43,6 +43,8 @@ describe("openark mod", () => {
     expect(parseModArgs(["ui", "--out", "shots", "wheel", "--backdrop", "bg.png"])).toMatchObject({ sub: "ui", filter: "wheel", out: "shots", backdrop: "bg.png", crate: "ark-ui" });
     expect(parseModArgs(["check", "summon", "--crate", "livemods"])).toMatchObject({ sub: "check", filter: "summon", crate: "livemods", api: false });
     expect(parseModArgs(["check", "--api"])).toMatchObject({ sub: "check", filter: "", api: true });
+    expect(parseModArgs(["perf", "--strict", "pings"])).toMatchObject({ sub: "perf", filter: "pings", strict: true, changed: false });
+    expect(parseModArgs(["perf", "--changed", "--gpu-replay", "cap.xml"])).toMatchObject({ sub: "perf", changed: true, gpuReplay: "cap.xml" });
     expect(parseModArgs([]).sub).toBe("help");
     expect(() => parseModArgs(["check", "--crate", "payload"])).toThrow();
   });
