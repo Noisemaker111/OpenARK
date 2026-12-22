@@ -1,0 +1,400 @@
+{
+  "domains": [
+    {
+      "id": "mod-packing",
+      "title": "Mod packing & cooked packages",
+      "summary": "Create, pack, inspect, cook, and read/write UE4.5-ARK .uasset/.umap/.mod packages without the Dev Kit.",
+      "keywords": [
+        "pack", "packing", "uasset", "umap", "mod", "dotmod", "cook", "devkit", "dev-kit",
+        "primalgamedata", "blueprint", "engram", "remap", "item", "package", "archive", "cdo", "tagged"
+      ],
+      "startWith": [
+        "openark mod pack new",
+        "openark mod pack build",
+        "openark mod pack test",
+        "openark mod pack watch",
+        "openark mod pack cook",
+        "openark mod pack inspect",
+        "openark pkg",
+        "openark sim"
+      ],
+      "crates": [
+        "ark-package",
+        "ue-archive"
+      ],
+      "paths": [
+        "ark-render/tools/mod/mod.ts",
+        "ark-render/tools/mod/uasset.ts",
+        "ark-render/tools/mod/test.ts",
+        "tools/sim/uasset-props.ts"
+      ],
+      "reuseBeforeBuilding": [
+        "Build/pack data-only mods (.uasset/.mod/mod.info/modmeta.info) with `openark mod pack` (wraps `ark-render/tools/mod/mod.ts` + `uasset.ts`, ~10 ms, no Dev Kit).",
+        "In Rust, parse and round-trip cooked .uasset/.umap files with `games/evolved/ark-package` + `games/evolved/ue-archive` (byte-exact v404 mods + v405 stock).",
+        "In TS read-only simulators (taming, supply crates, SuperStruct inheritance), reuse `tools/sim/uasset-props.ts`."
+      ]
+    },
+    {
+      "id": "making-mods",
+      "title": "Making mods (UI, server rules, previews, studio)",
+      "summary": "Build client UI and server-side mod features offline, render previews, check API/perf budgets, and test live mod mounting.",
+      "keywords": [
+        "mod", "mods", "ui", "hud", "menu", "wheel", "phone", "popup", "scene", "preview",
+        "studio", "model", "mesh", "dino", "creature", "animation", "motion", "sound", "fx",
+        "engram", "auto-engrams", "engrams", "wireless", "shrink", "gate", "stacking", "crafting",
+        "ping", "spell-book", "spellbook", "dino-books", "dinobooks", "shiny", "chat", "tame", "summon"
+      ],
+      "startWith": [
+        "openark mod new",
+        "openark mod ui",
+        "openark mod check",
+        "openark mod perf",
+        "openark mod pack",
+        "openark dev-check",
+        "openark sim",
+        "openark chat"
+      ],
+      "crates": [
+        "ark-ui",
+        "ui-raster",
+        "livemods",
+        "ark-modkit",
+        "ark-mesh-preview",
+        "dino-motion"
+      ],
+      "paths": [
+        ".agents/skills/mod-dev/SKILL.md",
+        "ark-render/tools/mod/mod.ts",
+        "ark-render/tools/ark-assets.ts",
+        "ark-render/tools/ark-assets-render.ts",
+        "ark-render/tools/livemod/dino-behaviour.ts",
+        "docs/dino-books.md",
+        "docs/dino-books-motion.md"
+      ],
+      "reuseBeforeBuilding": [
+        "Check live mounted Workshop mods via `openark live --brief` and `cluster/wanted.json` before rebuilding a mod feature (ask 94 built `auto_engrams` while Workshop 1428596566 was still running on all 6 maps; it was later retired in `cluster/wanted.json`).",
+        "Reuse `ark-ui` + `ui-raster` for 2D game UI (`openark mod ui`), `helpers/ark-modkit` for typed studio blocks/cost cards, `ark-mesh-preview` for offline creature models, and `dino-motion` for procedural casting/audio/fx timelines.",
+        "Keep server rules pure in `ark-render/crates/livemods/src/<feature>/mod.rs` and game calls in `live.rs`."
+      ]
+    },
+    {
+      "id": "rewrite",
+      "title": "Pure-Rust server rewrite & reverse engineering",
+      "summary": "Engine symbol/layout lookup, Ghidra decompile, 1:1 port translator, movement scoreboard, difftest, wire replay, and native Rust server crates.",
+      "keywords": [
+        "rewrite", "rust-server", "ark-server", "port", "porting", "portmap", "movement", "physfalling",
+        "physwalking", "physswimming", "servermove", "decompile", "ghidra", "pseudo-c", "pdb", "lookup",
+        "offset", "offsets", "symbol", "symbols", "vtable", "xref", "sdk", "linux-reflect", "difftest",
+        "parity", "stock-compare", "replay", "wire", "net", "packet", "save", "world", "physics",
+        "bpvm", "blueprint", "ai", "navmesh", "ledger", "floor", "translate"
+      ],
+      "startWith": [
+        "openark lookup",
+        "openark pdb",
+        "openark sdk",
+        "openark map",
+        "openark decompile",
+        "openark rust-loop",
+        "openark difftest",
+        "openark stock-compare",
+        "openark server-ledger",
+        "openark net",
+        "openark floor",
+        "openark native-check"
+      ],
+      "crates": [
+        "ark-server",
+        "ark-server-net",
+        "ark-movement",
+        "ark-physics",
+        "ark-world",
+        "ark-ai",
+        "ark-gameplay",
+        "ark-bpvm",
+        "ark-bp-thunks",
+        "ark-mods-runtime",
+        "ark-handover",
+        "ark-native-diag",
+        "ark-net",
+        "ark-save",
+        "ark-package",
+        "ue-archive",
+        "ark-server-abi",
+        "arkpdb"
+      ],
+      "paths": [
+        ".agents/skills/movement-port/SKILL.md",
+        "reference.json",
+        "tools/port-factory/translate.ts",
+        "tools/port-factory/sweep.ts",
+        "tools/port-factory/coverage.ts",
+        "tools/parity/rust-engine.ts",
+        "tools/parity/floor.ts",
+        "ark-render/tools/vps/rust-engine.ts"
+      ],
+      "reuseBeforeBuilding": [
+        "Start any UE4 class/method/field lookup with `openark lookup <Class|Class::Method|field> [--src]` (<150 ms); use `openark pdb` for disasm/xrefs/vtable/linux-fields and `openark sdk build/dump-linux` to refresh the reflect JSON cache.",
+        "Check `openark-engine/portmap/notes/` and `openark-engine/ports/` before porting a stock function; never hardcode hex offsets.",
+        "Run `openark rust-loop plan` for parity scores and `openark difftest <port>` for live or replay stock-vs-Rust function checks."
+      ]
+    },
+    {
+      "id": "patching",
+      "title": "Client & server patching, loader, Tiny Streaming",
+      "summary": "Reversible Windows installer/patcher, Tiny Streaming separate folder, d3d11.dll proxy loader, signed hot-swappable payload DLL, and Linux hook/perf libraries.",
+      "keywords": [
+        "patch", "patching", "patcher", "loader", "d3d11", "proxy", "payload", "dll", "sign",
+        "ed25519", "hot-swap", "hotswap", "hook", "hooks", "prologue", "prologues", "pawn",
+        "fstring", "tiny", "stream", "streaming", "texwire", "dxbc", "vulkan", "spirv", "installer",
+        "arkhook", "arkfix", "update", "updater", "client-compile", "publish", "xwin", "fps", "perf", "freeze"
+      ],
+      "startWith": [
+        "openark client-compile",
+        "openark publish-dll",
+        "openark thin",
+        "openark seed",
+        "openark dev",
+        "openark perf-loop",
+        "openark load-profile",
+        "openark tiny-bench",
+        "openark hygiene-check"
+      ],
+      "crates": [
+        "ark-patcher",
+        "ark-loader",
+        "ark-loader-abi",
+        "ark-render",
+        "ark-stream",
+        "ark-texwire",
+        "dxbc",
+        "arkhook",
+        "arkfix",
+        "ark-net-fast",
+        "game-toolkit",
+        "steam-content",
+        "frame-replay"
+      ],
+      "paths": [
+        "ark-render/tools/symbols.ts",
+        "ark-render/tools/prologues.ts",
+        "ark-render/tools/pawn-fields.ts",
+        "ark-render/tools/publish-client-dll.ts",
+        "ark-render/tools/lib/live-guard.ts"
+      ],
+      "reuseBeforeBuilding": [
+        "Use `helpers/game-toolkit` for typed pointers/hooks/rails, `ark-render/crates/ark-render/src/ue/` for FStrings (never hand-build), and `ark-render/tools/{symbols,prologues,pawn-fields}.ts` to catch bad symbols, prologues, and riding-dino pointer reads.",
+        "Compile Windows client crates off-PC with `openark client-compile`; never touch Jon's Steam install with unsigned `ark_payload.dll`.",
+        "Reuse `ark-render/tools/lib/live-guard.ts` so deploys/reloads stay monotonic."
+      ]
+    },
+    {
+      "id": "openark",
+      "title": "OpenARK app, CLI, checks, landing & releases",
+      "summary": "The single root CLI, app/release train, multi-platform fast checks, hygiene gates, worktree hygiene, and shared tool helpers.",
+      "keywords": [
+        "openark", "cli", "commands", "app", "launcher", "exe", "rune", "onboarding", "check",
+        "dev-check", "fast-check", "hygiene", "door", "land", "release", "train", "ingame",
+        "proof", "worktree", "worktrees", "prune", "setup", "env", "usage", "timeacct", "shared", "flag", "helpers"
+      ],
+      "startWith": [
+        "openark have",
+        "openark commands",
+        "openark dev-check",
+        "openark check",
+        "openark hygiene-check",
+        "openark loop-budget",
+        "openark ship-artifacts",
+        "openark train",
+        "openark ingame",
+        "openark app-release",
+        "openark env",
+        "openark usage",
+        "openark prune-worktrees",
+        "openark setup-worktree"
+      ],
+      "crates": [
+        "ark-patcher",
+        "ark-contracts",
+        "ark-metrics"
+      ],
+      "paths": [
+        "tools/openark.ts",
+        "tools/openark-shared.ts",
+        "tools/openark-hygiene.ts",
+        "tools/have.ts",
+        "tools/have-map.json",
+        "door.json",
+        "README.md",
+        "AGENTS.md"
+      ],
+      "reuseBeforeBuilding": [
+        "Reuse CLI helpers in `tools/openark-shared.ts` (`flag`, `flagValue`, `wantsJson`, `commandError`, `gitOut`, `runCapture`) and `tools/kit/fs.ts` (`sha256File`, `writeJsonAtomic`).",
+        "Run `openark dev-check` for fast parallel cross-platform checks before `door` (never run heavy repo-wide Cargo/tsc/test sweeps locally on Jon's PC).",
+        "Check `docs/unlanded-work.md` and `openark have --audit` before building in an area that might already have an unlanded branch."
+      ]
+    },
+    {
+      "id": "server",
+      "title": "Dedicated server, live cluster, panel & swaps",
+      "summary": "Live 6-map cluster ops, owner HTTPS API/MCP, live settings, panel web UI, 30 s sweep & live truth, testmaps, profiling, and backups.",
+      "keywords": [
+        "server", "cluster", "map", "maps", "vps", "live", "truth", "sweep", "deploy", "ship",
+        "reload", "swap", "handover", "rollback", "stage", "promote", "panel", "site", "web",
+        "people", "roles", "friends", "whitelist", "settings", "rcon", "backup", "restore",
+        "testmap", "grind", "ram", "profile", "swarm", "bots", "events", "dino", "diag", "vigil", "chat"
+      ],
+      "startWith": [
+        "openark live",
+        "openark sweep",
+        "openark server",
+        "openark vps",
+        "openark ship",
+        "openark dev",
+        "openark reload",
+        "openark ram",
+        "openark grind",
+        "openark compat-scenarios",
+        "openark diag-reports",
+        "openark agent-e2e"
+      ],
+      "crates": [
+        "ark-panel",
+        "arkrcon",
+        "arkswarm",
+        "modharness",
+        "offpc",
+        "arkfix",
+        "livemods"
+      ],
+      "paths": [
+        "cluster/wanted.json",
+        "docs/live-truth-and-rollout-audit.md",
+        "ark-render/tools/vps.ts",
+        "ark-render/tools/vps/help.ts",
+        "ark-render/tools/vps/ship.ts",
+        "ark-render/tools/vps/live.ts",
+        "ark-render/tools/vps/stage.ts",
+        "tools/offsite-backup.ts"
+      ],
+      "reuseBeforeBuilding": [
+        "Read `openark live --brief` first for actual running maps/mods/versions — never trust stale prose docs or local ledgers.",
+        "Use `openark server <cmd>` or `openark vps <verb>` (never raw ssh); `openark vps` lists every verb from `ark-render/tools/vps/help.ts`.",
+        "Use `openark sweep` for 30 s in-place swaps across settings/maps/clients; never run `ark-server` (prototype) on the live cluster."
+      ]
+    }
+  ],
+  "overlaps": [
+    {
+      "id": "uasset-four-parsers",
+      "area": "mod-packing",
+      "status": "duplicate",
+      "summary": "Four separate UE4.5 .uasset parsers exist: `ark-render/tools/mod/uasset.ts` (TS read+write + .mod packager), `tools/sim/uasset-props.ts` (TS read + SuperStruct inheritance), `games/evolved/ark-package` + `ue-archive` (Rust byte-exact read+write for v404+v405), and `ark-render/crates/ark-mesh-preview/src/package.rs` (Rust read-only, built in ask 95).",
+      "canonical": "games/evolved/ark-package (Rust), ark-render/tools/mod/uasset.ts (TS mod writer), tools/sim/uasset-props.ts (TS sim reader)",
+      "note": "Do NOT write a 5th parser. `ark-mesh-preview` is in flight with ask 95/121 — leave it alone until those settle, then converge onto `ark-package`."
+    },
+    {
+      "id": "two-mod-clis",
+      "area": "making-mods",
+      "status": "merged",
+      "summary": "`tools/mod.ts` (`openark mod`) covers Rust UI/server scaffolding, PNG previews, API/perf checks, and clocks; `ark-render/tools/mod/mod.ts` covers cooked `.uasset`/`.mod` creation, build, warm-server test, watch, cook, and inspect.",
+      "canonical": "openark mod (and `openark mod pack ...` now wraps `ark-render/tools/mod/mod.ts`)",
+      "note": "Both workflows are now reachable through one command: `openark mod`."
+    },
+    {
+      "id": "symbol-lookup-stack",
+      "area": "rewrite",
+      "status": "split-roles",
+      "summary": "Three CLIs query engine types/symbols: `openark lookup` (ask 105, <150 ms unified search across openark-engine TSVs + linux reflect JSON), `openark pdb` (pdbscan disasm, xrefs, vtable, pseudo-C src, linux fields), `openark sdk` (builds/dumps the JSON SDK caches that `lookup` reads).",
+      "canonical": "openark lookup (first stop), openark pdb (deep binary queries), openark sdk (cache builder)",
+      "note": "Do not build another PDB/offset query script; extend `tools/lookup.ts` or `tools/openark-pdb.ts`."
+    },
+    {
+      "id": "preview-and-studio-crates",
+      "area": "making-mods",
+      "status": "in-flight",
+      "summary": "Four UI/preview/motion crates live side by side: `ark-ui` + `ui-raster` (2D game UI), `helpers/ark-modkit` (studio block descriptors/cost cards), `ark-mesh-preview` (ask 95 offline creature rasterizer), and `dino-motion` (ask 114 procedural casts/audio/fx_timeline), plus `ark-studio` in flight on branch `t3/sweep-live-truth-30s` (ask 121).",
+      "canonical": "ark-ui + ui-raster (2D), helpers/ark-modkit (studio registry), ark-studio (ask 121, in flight)",
+      "note": "Reuse these; do not touch in-flight ask 95/121 crates."
+    },
+    {
+      "id": "deploy-paths",
+      "area": "server",
+      "status": "overlapping",
+      "summary": "Five deploy/swap tools overlap: `openark vps ship`, `openark vps live`, `openark dev`, `openark reload`, `openark train`, and `openark sweep` (ask 104). See `docs/live-truth-and-rollout-audit.md`.",
+      "canonical": "openark live --brief (truth), openark sweep (30 s in-place swap), openark reload (post-land queue), openark train (player release)",
+      "note": "Do not add another deploy script or local 'live state' JSON ledger."
+    },
+    {
+      "id": "auto-engrams-workshop",
+      "area": "making-mods",
+      "status": "trap",
+      "summary": "Ask 94 built pure-Rust runtime auto-engrams (`livemods`) before discovering Workshop `Auto Engrams!` (1428596566) was still mounted on all 6 maps (later marked retired and replaced by `openark:auto_engrams` in `cluster/wanted.json`).",
+      "canonical": "openark live --brief",
+      "note": "Always check running maps and `cluster/wanted.json` before re-implementing a server mod feature."
+    },
+    {
+      "id": "same-basename-collisions",
+      "area": "openark",
+      "status": "naming-trap",
+      "summary": "Several unrelated tools share identical filenames: `tools/floor.ts` (stock RAM floor) vs `tools/parity/floor.ts` (route wake floor); `tools/sweep.ts` (30 s rollout sweep) vs `tools/port-factory/sweep.ts` (batched difftest sweep); `tools/parity/rust-engine.ts` (parity runner) vs `ark-render/tools/vps/rust-engine.ts` (vps handover); `tools/accept/stage.ts` (rig slot staging) vs `ark-render/tools/vps/stage.ts` (VPS staging gate); `tools/port-factory/coverage.ts` vs `ark-render/tools/vps/coverage.ts`.",
+      "canonical": "openark commands / openark have",
+      "note": "Invoke via `openark` commands rather than guessing script filenames."
+    }
+  ],
+  "siblings": [
+    {
+      "name": "openark-engine",
+      "role": "active-private",
+      "arkRelated": true,
+      "what": "Private companion repo: generated PDB maps (`map/{client,server}`), Ghidra pseudo-C (`decompile/{client,server}`), shared stock-function notes (`portmap/notes/`), and single-function Rust ports (`ports/`)."
+    },
+    {
+      "name": "ark-render",
+      "role": "stale-clone",
+      "arkRelated": true,
+      "what": "Legacy standalone repo (stopped Dec 16 on `rust-renderer`). Live code lives inside `OpenARK/ark-render/`."
+    },
+    {
+      "name": "OpenARK-integrate",
+      "role": "stale-checkout",
+      "arkRelated": true,
+      "what": "Old OpenARK checkout on `integrate/wave2` (far behind `main`). Do not build from here."
+    },
+    {
+      "name": "OpenARK-tame-summon",
+      "role": "stale-checkout",
+      "arkRelated": true,
+      "what": "Old OpenARK checkout on `t3/tame-phone` (superseded by tame-phone on `main`)."
+    },
+    {
+      "name": "tame-summon-scripts",
+      "role": "stale-scripts",
+      "arkRelated": true,
+      "what": "Loose one-off Python patch scripts (`client.py`, `server.py`) superseded by `livemods/src/map_social/tames.rs` and `ark-render/src/phone`."
+    },
+    {
+      "name": "modding-accelerator",
+      "role": "not-ark",
+      "arkRelated": false,
+      "what": "Minecraft Modding Tools (MMT, Java) — NOT ARK mod packing."
+    },
+    {
+      "name": "jonpatch",
+      "role": "not-ark",
+      "arkRelated": false,
+      "what": "Call of Duty: Black Ops 3 patcher — NOT OpenARK (even though OpenARK's README calls its loader JonsPatch)."
+    },
+    {
+      "name": "rust-craft",
+      "role": "fleet-tooling",
+      "arkRelated": false,
+      "what": "Shared fleet Rust tooling (`cargo affected`, `portmap`, `rprobe`) used across repos (parked ask 103)."
+    },
+    {
+      "name": "vigil",
+      "role": "separate-repo",
+      "arkRelated": false,
+      "what": "Standalone anticheat repo — separate from OpenARK's in-game `ark-render/crates/livemods/src/vigil.rs`."
+    }
+  ]
+}

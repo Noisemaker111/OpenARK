@@ -477,6 +477,16 @@ export function checkHygiene(root: string, opts: {
     mapProblems.length === 0 ? `README.md "${CAPABILITY_MAP_HEADING.slice(3)}" paths and commands are real` : mapProblems.join("; "),
   );
 
+  // 7. tools/have-map.json (`openark have`): every domain path, crate, and command exists when present.
+  if (exists(path.join(root, HAVE_MAP_FILE))) {
+    const haveProblems = checkHaveMap(root, { exists, readFile, walk });
+    add(
+      "have-map",
+      haveProblems.length === 0,
+      haveProblems.length === 0 ? `${HAVE_MAP_FILE} paths, crates, and commands are real` : haveProblems.join("; "),
+    );
+  }
+
   const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
   return { ok: violations.length === 0, checks, violations };
 }
@@ -590,7 +600,7 @@ export function checkCapabilityCommand(cmd: string, sets: Record<CommandKind, Se
   };
   switch (w[0]) {
     case "openark":
-      if (w[1] === "vps") return need("openark", "vps", "openark") ?? need("vps", w[2], "vps");
+      if (w[1] === "vps") return w.length === 2 ? need("openark", "vps", "openark") : need("openark", "vps", "openark") ?? need("vps", w[2], "vps");
       return need("openark", w[1], "openark");
     case "vps":
       return need("vps", w[1], "vps");
@@ -634,6 +644,79 @@ export function checkCapabilityMap(root: string, opts: {
       const e = checkCapabilityCommand(cmd, sets);
       if (e) problems.push(`${at} ${e}`);
     }
+  }
+  return problems;
+}
+
+// ---------- `openark have` domain map check ----------
+
+export const HAVE_MAP_FILE = "tools/have-map.json";
+
+interface HaveMapDomainRef {
+  id?: string;
+  title?: string;
+  summary?: string;
+  keywords?: string[];
+  startWith?: string[];
+  crates?: string[];
+  paths?: string[];
+}
+
+interface HaveMapFile {
+  domains?: HaveMapDomainRef[];
+  overlaps?: Array<{ id?: string; summary?: string; canonical?: string }>;
+}
+
+/** Collect every Cargo package `name = "..."` inside `root` (skipping target/node_modules/.git). */
+function loadCrateNames(root: string, opts: {
+  exists: (p: string) => boolean;
+  readFile: (p: string) => string;
+  walk: (dir: string) => string[];
+}): Set<string> {
+  const names = new Set<string>();
+  for (const f of opts.walk(root)) {
+    if (path.basename(f) !== "Cargo.toml") continue;
+    let text = "";
+    try { text = opts.readFile(f); } catch { continue; }
+    const nm = /^name\s*=\s*"([^"]+)"/m.exec(text)?.[1];
+    if (nm) names.add(nm);
+  }
+  return names;
+}
+
+/** Verify every path, crate, and command referenced by tools/have-map.json exists. */
+export function checkHaveMap(root: string, opts: {
+  exists?: (p: string) => boolean;
+  readFile?: (p: string) => string;
+  walk?: (dir: string) => string[];
+} = {}): string[] {
+  const exists = opts.exists ?? existsSync;
+  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+  const walk = opts.walk ?? walkFiles;
+  const mapPath = path.join(root, HAVE_MAP_FILE);
+  if (!exists(mapPath)) return [`${HAVE_MAP_FILE} is missing`];
+  let map: HaveMapFile;
+  try { map = JSON.parse(readFile(mapPath)) as HaveMapFile; } catch (e) { return [`${HAVE_MAP_FILE} invalid JSON: ${String(e)}`]; }
+  const problems: string[] = [];
+  if (!map.domains?.length) return [`${HAVE_MAP_FILE} has no domains`];
+  const sets = loadCommandSets(root, { exists, readFile, walk });
+  const crateNames = loadCrateNames(root, { exists, readFile, walk });
+  for (const d of map.domains) {
+    const at = `${HAVE_MAP_FILE} domain:${d.id ?? "?"}`;
+    if (!d.title || !d.summary || !d.keywords?.length) problems.push(`${at} needs title, summary, and keywords`);
+    for (const cmd of d.startWith ?? []) {
+      const err = checkCapabilityCommand(cmd, sets);
+      if (err) problems.push(`${at} ${err}`);
+    }
+    for (const c of d.crates ?? []) {
+      if (!crateNames.has(c)) problems.push(`${at} crate "${c}" does not exist in repo`);
+    }
+    for (const p of d.paths ?? []) {
+      if (!exists(path.join(root, p))) problems.push(`${at} path "${p}" does not exist`);
+    }
+  }
+  for (const o of map.overlaps ?? []) {
+    if (!o.id || !o.summary || !o.canonical) problems.push(`${HAVE_MAP_FILE} overlap:${o.id ?? "?"} needs id, summary, canonical`);
   }
   return problems;
 }

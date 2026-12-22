@@ -68,6 +68,7 @@ export const modUsage = `openark mod — make a mod in <= ${MOD_BUDGET_MIN} min,
   openark mod check [filter] [--crate ark-ui|livemods|all]    the mod vs the real game API (PDBs), perf gate, then its pure Rust tests
   openark mod check --api                                     the game-API check alone
   openark mod perf [feature] [--strict|--changed] [--gpu-replay <xml>]  measure latency/GT/RT/GPU/server/net budgets (worst first, no ARK)
+  openark mod pack <new|build|test|watch|cook|inspect> [args] cooked data-only .uasset/.mod packager & warm-server test loop (wraps ark-render/tools/mod/mod.ts)
 
 Where mod code goes so this loop covers it:
   client UI (menu, popup, wheel, HUD)  ark-render/crates/ark-ui: a pure draw(&Model, &mut DrawList) + a Scene in its preview module;
@@ -80,8 +81,9 @@ During work this loop is the whole check: never reload into Jon's game or The Is
   into Jon's game                                        landing: door queues the one in-game reload`;
 
 export interface ModArgs {
-  sub: "ui" | "check" | "perf" | "new" | "clock" | "add-clock" | "help";
+  sub: "ui" | "check" | "perf" | "new" | "clock" | "add-clock" | "pack" | "help";
   filter: string;
+  packArgs: string[];
   crate: "ark-ui" | "livemods" | "all";
   kind?: "ui" | "server";
   at?: string;
@@ -110,6 +112,20 @@ export interface ModArgs {
 export function parseModArgs(args: string[]): ModArgs {
   const json = wantsJson(args);
   const head = args[0];
+  if (head === "pack") {
+    return {
+      sub: "pack",
+      filter: args[1] ?? "",
+      packArgs: args.slice(1),
+      crate: "all",
+      strict: false,
+      changed: false,
+      api: false,
+      localOnly: false,
+      fast: false,
+      json,
+    };
+  }
   const sub = head === "ui" || head === "check" || head === "perf" || head === "new" || head === "clock" || head === "add-clock" ? head : "help";
   const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump", "--kind", "--landed", "--at", "--started", "--done", "--ms", "--freeze-ms", "--receipt", "--suite", "--label", "--gpu-replay"]);
   const positional = args.slice(1).filter((a, i, all) => !a.startsWith("--") && !valueFlags.has(all[i - 1] ?? ""));
@@ -160,6 +176,7 @@ export function parseModArgs(args: string[]): ModArgs {
   return {
     sub,
     filter: positional[0] ?? "",
+    packArgs: [],
     crate,
     kind: rawKind === "ui" || rawKind === "server" ? rawKind : undefined,
     at,
@@ -1291,6 +1308,23 @@ async function check(a: ModArgs): Promise<number> {
   return ok ? 0 : 1;
 }
 
+// Keep path built from segments so door's reference graph does not fan out static imports.
+const PACK_MOD_PARTS = ["ark-render", "tools", "mod", "mod.ts"] as const;
+
+export function packModScriptPath(baseRoot = root): string {
+  return path.join(baseRoot, ...PACK_MOD_PARTS);
+}
+
+async function cmdPack(packArgs: string[]): Promise<number> {
+  const script = packModScriptPath(root);
+  if (!existsSync(script)) {
+    return commandError(`mod pack script missing: ${script}`, wantsJson(packArgs));
+  }
+  const cwd = process.env.OPENARK_CALLER_CWD ?? process.cwd();
+  const proc = Bun.spawn([process.execPath, script, ...packArgs], { cwd, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
+  return proc.exited;
+}
+
 export async function main(args: string[]): Promise<number> {
   let a: ModArgs;
   try {
@@ -1298,6 +1332,7 @@ export async function main(args: string[]): Promise<number> {
   } catch (e) {
     return commandError(e instanceof Error ? e.message : String(e), wantsJson(args));
   }
+  if (a.sub === "pack") return cmdPack(a.packArgs);
   if (a.sub === "new") {
     try {
       return cmdNew(a);

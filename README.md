@@ -17,7 +17,8 @@ Download: [openark.noisemakerjon.com](https://openark.noisemakerjon.com/). Use *
 | Client | Download server Workshop mods before join | `OpenARK.exe mods status`, `mods install` | `installer/src/api/mods.rs`, `installer/src/workshop_install.rs`, `helpers/steam-content/src/steamcmd.rs`, `ark-render/crates/ark-render/src/modsync.rs`, `ark-render/crates/ark-render/src/mod_panel.rs` |
 | Client | Game status, logs, and crash report decoding | `OpenARK.exe game status`, `logs`, `game log`, `game crash` | `installer/src/game_watch.rs`, `installer/src/api/logs.rs`, `installer/src/api/game_log.rs`, `installer/src/api/game.rs`, `ark-render/crates/ark-render/src/diag/mod.rs` |
 | Client | Script/agent game control (e2e run pending) | `OpenARK.exe game state`, `ui`, `events`, `join`, `console`, `settings`; `openark agent-e2e` | `ark-render/crates/ark-render/src/agent.rs`, `installer/src/api/game_agent.rs`, `installer/src/api/game_agent/events.rs`, `installer/src/game_watch/events.rs`, `helpers/ark-contracts/src/agent.rs`, `tools/agent-e2e.ts` |
-| Both | Build a mod offline: UI rendered to PNG, client-UI and server-logic tests, no game launch | `openark mod ui [scene]`, `mod check [filter]` | `tools/mod.ts`, `ark-render/crates/ark-ui`, `ark-render/crates/ui-raster` |
+| Both | Find what already exists before building (CLIs, crates, scripts, overlaps, unlanded branches, sibling repos) | `openark have`, `openark have --domains`, `openark have --audit`, `openark have --check` | `tools/have.ts`, `tools/have-map.json` |
+| Both | Build a mod offline: UI rendered to PNG, client-UI and server-logic tests, cooked `.uasset`/`.mod` packager, no game launch | `openark mod ui [scene]`, `openark mod check [filter]`, `openark mod pack` | `tools/mod.ts`, `ark-render/tools/mod/mod.ts`, `ark-render/crates/ark-ui`, `ark-render/crates/ui-raster` |
 | Both | Live-swap current source into Tiny / Steam / server maps | `openark dev` (`--full`, `--server <maps>`) | `tools/dev.ts`, `ark-render/crates/ark-loader/src/local_swap.rs`, `ark-render/tools/vps/live.ts`, `ark-render/tools/vps/offbox.ts`, `ark-render/crates/arkfix/src/hotswap.rs` |
 | Both | Symbol/layout queries (Windows PDB + stripped Linux server) | `openark pdb where`, `client sym/xrefs/vtable`, `server callers/src/prologue`, `server-linux sym/fields/prologue` | `tools/openark-pdb.ts`, `games/evolved/arkpdb/src/bin/pdbscan.rs`, `games/evolved/arkpdb/src/query/xrefs.rs` |
 | Both | Hygiene and pattern rules check | `openark hygiene-check --rules` | `tools/openark-hygiene-rules.ts` |
@@ -72,6 +73,7 @@ Download: [openark.noisemakerjon.com](https://openark.noisemakerjon.com/). Use *
 ## Commands
 
 ```sh
+bun tools/openark.ts have <words>  # What already exists (CLIs, crates, overlaps, branches)
 bun tools/openark.ts commands       # List all CLI commands
 bun tools/openark.ts rust-loop plan # Rust server parity score & next offline batch
 bun tools/openark.ts hygiene-check  # Docs, drift, rails, FString & raw-offset gate

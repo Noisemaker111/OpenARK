@@ -76,7 +76,7 @@ export interface ModManifest {
 }
 
 function usage(): never {
-  console.log(`Usage:
+  console.log(`Usage (canonical: \`openark mod pack ...\`):
   bun tools/mod/mod.ts new <dir> --id <num> --name "<Name>" [--folder <Folder>] [--description "<Desc>"]
   bun tools/mod/mod.ts build <dir>
   bun tools/mod/mod.ts test <dir-or-id> [test.ts options...]

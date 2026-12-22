@@ -17,6 +17,7 @@ import {
   MOD_ADD_FREEZE_BUDGET_MS,
   MOD_BUDGET_MS,
   modNames,
+  packModScriptPath,
   parseModArgs,
   parseModStarted,
   parsePreviewLines,
@@ -252,6 +253,13 @@ describe("openark mod", () => {
     ]);
     expect(oneUnusable.ok).toBe(false);
     expect(oneUnusable.reason).toContain("unusable: broken (1)");
+  });
+
+  test("routes mod pack subcommands to ark-render/tools/mod/mod.ts without altering flags", () => {
+    expect(parseModArgs(["pack", "build", "my-mod", "--json"])).toMatchObject({ sub: "pack", filter: "build", packArgs: ["build", "my-mod", "--json"] });
+    expect(parseModArgs(["pack", "inspect", "foo.uasset"])).toMatchObject({ sub: "pack", filter: "inspect", packArgs: ["inspect", "foo.uasset"] });
+    expect(parseModArgs(["pack"])).toMatchObject({ sub: "pack", filter: "", packArgs: [] });
+    expect(readFileSync(packModScriptPath(path.resolve(import.meta.dir, "..")), "utf8")).toContain("buildBlueprintUasset");
   });
 
   test("tools/mod.ts does not embed lib.rs or scenes.rs suffixes that pull unrelated tests in door", () => {

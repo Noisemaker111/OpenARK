@@ -455,6 +455,7 @@ export const REGISTRY: Delegation[] = [
   { name: "maps", group: "data", blurb: "rectified map PNG art generation/upload", script: { ark: "tools/gen-map-art.ts" } },
   { name: "panel-data", group: "data", blurb: "panel settings audit (game exe vs settings.json)", script: { ark: "tools/gen-panel-data.ts" } },
   // meta & setup
+  { name: "have", group: "meta", blurb: "one way in for 'I want to do X, what do we already have?': live CLIs, crates, scripts, overlaps, openark-engine, unlanded branches & sibling repos (`<words...>`, `--domains`, `--audit`, `--check`)", script: { ark: "../tools/have.ts" }, ownsFlags: true },
   { name: "setup-worktree", group: "meta", blurb: "worktree bootstrap (links, junctions, cache)", script: { ark: "tools/worktree-setup.ts" } },
   { name: "timeacct", group: "meta", blurb: "agent wall-time accounting from transcripts", script: { ark: "tools/timeacct.ts" } },
   { name: "users-see", group: "meta", blurb: "enforce 'Users see:' line on UI/gameplay changes", script: { ark: "tools/check-users-see.ts" } },
