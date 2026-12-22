@@ -135,6 +135,8 @@ interface Switch {
   /** The pinned profile's value (BaseScalability @3, or the engine's own default). */
   off: number;
 }
+/** Not an engine setting: the processor mask of the rig's own ARK. */
+const AFFINITY = "affinity";
 const flip = (kind: Switch["kind"], name: string, cvar: string, on: number, off: number): Switch => ({ name, kind, cvar, on, off });
 export const SWITCHES: Switch[] = [
   flip("same", "hidden-object test on the graphics card", "r.HZBOcclusion", 1, 0),
@@ -143,6 +145,9 @@ export const SWITCHES: Switch[] = [
   flip("same", "early depth for large objects only", "r.MinScreenRadiusForDepthPrepass", 0.1, 0.03),
   flip("same", "early depth for plants further out", "r.MinRadiusInstancedMeshPrepass", 12000, 4000),
   flip("same", "early depth for near plants only", "r.MinRadiusInstancedMeshPrepass", 1000, 4000),
+  // Where Windows may run the game's threads, on a processor made of separate halves with their own cache (Ryzen 3900X).
+  flip("same", "all threads on one half of the processor", AFFINITY, 0xfff, 0xffffff),
+  flip("same", "one thread per core", AFFINITY, 0x555555, 0xffffff),
   // A quarter of the pixels, the same geometry: what is left is geometry and fixed cost.
   flip("cost", "three quarters of the pixels", "r.ScreenPercentage", 50, 100),
   flip("cost", "all dynamic shadows", "r.ShadowQuality", 0, 5),
@@ -258,15 +263,17 @@ async function session(lease: RigLease, kind: "clean" | "frames", scenes: Scene[
       if (!got) throw new Error(`no frame times for ${l}`);
       return got;
     };
+    const set = (w: Switch, v: number) => (w.cvar === AFFINITY ? sh(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid}).ProcessorAffinity = ${v}`]) : cmd(`${w.cvar} ${v}`));
     let before = await time("base");
     for (const [i, w] of SWITCHES.entries()) {
+      if (w.cvar === AFFINITY && cpus().length !== 24) continue;
       let on: Timing;
       try {
-        cmd(`${w.cvar} ${w.on}`);
+        set(w, w.on);
         on = await time(String(i));
         if (w.kind === "same") game("screenshot", join(out, `${scene}-switch-${i}.png`));
       } finally {
-        cmd(`${w.cvar} ${w.off}`);
+        set(w, w.off);
       }
       const after = await time("base");
       appendFileSync(join(out, "switches.jsonl"), `${JSON.stringify({ scene, name: w.name, kind: w.kind, before, on, after } satisfies SwitchRow)}\n`);
