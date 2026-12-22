@@ -140,6 +140,9 @@ impl Default for State {
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static CAN_OPEN: AtomicBool = AtomicBool::new(false);
+/// The server has the books on, or a cast is still playing. Otherwise the per-frame and per-input
+/// hooks return on this one load.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
     let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -174,6 +177,7 @@ fn poll_local_settings(st: &mut State, now: Instant) {
 pub fn forget() {
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     CAN_OPEN.store(false, Ordering::Release);
+    ACTIVE.store(false, Ordering::Release);
 }
 
 /// Handles `arkmods spellbook <arg>` from the server.
@@ -183,75 +187,81 @@ pub fn on_message(arg: &str) {
         return;
     };
     let now = now_ms();
-    with(|st| match msg {
-        SpellBookMsg::Config { enabled, book_name, direction, engram_level, engram_points, cooldown_secs, max_stored } => {
-            st.enabled = enabled;
-            st.cfg.enabled = enabled;
-            st.cfg.book_name = book_name.clone();
-            st.cfg.glyph.direction = direction;
-            st.cfg.engram_level = engram_level;
-            st.cfg.engram_points = engram_points;
-            st.cfg.rules.cast_cooldown_secs = cooldown_secs;
-            st.cfg.rules.book_slots[0] = max_stored;
-            if st.local_override.is_none() {
-                st.model.book_name = book_name;
-                st.model.direction = to_ui_dir(direction);
-            }
-            st.model.max_capacity = max_stored;
-            if !enabled {
-                st.open = false;
-            }
+    with(|st| {
+        match msg {
+            SpellBookMsg::Config { enabled, book_name, direction, engram_level, engram_points, cooldown_secs, max_stored } => {
+                st.enabled = enabled;
+                st.cfg.enabled = enabled;
+                st.cfg.book_name = book_name.clone();
+                st.cfg.glyph.direction = direction;
+                st.cfg.engram_level = engram_level;
+                st.cfg.engram_points = engram_points;
+                st.cfg.rules.cast_cooldown_secs = cooldown_secs;
+                st.cfg.rules.book_slots[0] = max_stored;
+                if st.local_override.is_none() {
+                    st.model.book_name = book_name;
+                    st.model.direction = to_ui_dir(direction);
+                }
+                st.model.max_capacity = max_stored;
+                if !enabled {
+                    st.open = false;
+                }
         }
-        SpellBookMsg::ListReset { slots } => {
-            st.model.max_capacity = slots;
-            st.model.entries.clear();
-            st.model.total_stored = 0;
-            st.model.selected = 0;
+            SpellBookMsg::ListReset { slots } => {
+                st.model.max_capacity = slots;
+                st.model.entries.clear();
+                st.model.total_stored = 0;
+                st.model.selected = 0;
         }
-        SpellBookMsg::ListAdd(v) => {
-            for w in &v {
-                st.model.entries.push(wire_to_entry(w));
-            }
-            st.model.total_stored = st.model.entries.iter().filter(|e| e.in_book).count();
+            SpellBookMsg::ListAdd(v) => {
+                for w in &v {
+                    st.model.entries.push(wire_to_entry(w));
+                }
+                st.model.total_stored = st.model.entries.iter().filter(|e| e.in_book).count();
         }
-        // Deployed: still remembered, no longer carried.
-        SpellBookMsg::ListDel(sid) => {
-            for e in st.model.entries.iter_mut().filter(|e| e.spell_id == sid) {
-                e.in_book = false;
-            }
-            st.model.total_stored = st.model.entries.iter().filter(|e| e.in_book).count();
+            // Deployed: still remembered, no longer carried.
+            SpellBookMsg::ListDel(sid) => {
+                for e in st.model.entries.iter_mut().filter(|e| e.spell_id == sid) {
+                    e.in_book = false;
+                }
+                st.model.total_stored = st.model.entries.iter().filter(|e| e.in_book).count();
         }
-        SpellBookMsg::Discover { progress, paused, .. } => {
-            st.model.status_hint = if paused {
-                "Discovery paused".into()
-            } else if progress >= 1.0 {
-                String::new()
-            } else {
-                format!("Discovering {:.0}%", progress * 100.0)
-            };
+            SpellBookMsg::Discover { progress, paused, .. } => {
+                st.model.status_hint = if paused {
+                    "Discovery paused".into()
+                } else if progress >= 1.0 {
+                    String::new()
+                } else {
+                    format!("Discovering {:.0}%", progress * 100.0)
+                };
         }
-        SpellBookMsg::Fx(fx) => {
-            let cue = st.local_override.as_ref().unwrap_or(&st.cfg).sounds.cast_sound.clone();
-            st.pending_sounds.push((fx.pos, cue));
-            st.active_casts.push(ActiveCastFx::from_wire(&fx, now));
-            while st.active_casts.len() > MAX_ACTIVE_CASTS {
-                st.active_casts.remove(0);
-            }
+            SpellBookMsg::Fx(fx) => {
+                let cue = st.local_override.as_ref().unwrap_or(&st.cfg).sounds.cast_sound.clone();
+                st.pending_sounds.push((fx.pos, cue));
+                st.active_casts.push(ActiveCastFx::from_wire(&fx, now));
+                while st.active_casts.len() > MAX_ACTIVE_CASTS {
+                    st.active_casts.remove(0);
+                }
         }
-        SpellBookMsg::Result { ok, text } => {
-            st.model.status_hint = text.clone();
-            crate::hud::activity::push_local(
-                crate::hud::activity::ActivityKind::Mod,
-                if ok { crate::hud::activity::ActivityState::Done } else { crate::hud::activity::ActivityState::Warn },
-                3_500,
-                &text,
-            );
+            SpellBookMsg::Result { ok, text } => {
+                st.model.status_hint = text.clone();
+                crate::hud::activity::push_local(
+                    crate::hud::activity::ActivityKind::Mod,
+                    if ok { crate::hud::activity::ActivityState::Done } else { crate::hud::activity::ActivityState::Warn },
+                    3_500,
+                    &text,
+                );
         }
+        }
+        ACTIVE.store(st.enabled || !st.active_casts.is_empty(), Ordering::Release);
     });
 }
 
 /// Drains outbound `arkmods spellbook ...` wire messages to the server on the game tick.
 pub fn tick(mut send: impl FnMut(&str)) {
+    if !ACTIVE.load(Ordering::Acquire) {
+        return;
+    }
     let now = Instant::now();
     let msgs = with(|st| {
         poll_local_settings(st, now);
@@ -264,7 +274,7 @@ pub fn tick(mut send: impl FnMut(&str)) {
 
 /// Keyboard handling while in-world (`F7` toggles the Spell Book; arrows/Tab/typing/Enter/Esc control it).
 pub fn takes_window_message(msg: u32, wparam: usize, lparam: isize) -> bool {
-    if msg != WM_KEYDOWN && msg != WM_KEYUP && msg != WM_CHAR {
+    if !ACTIVE.load(Ordering::Acquire) || (msg != WM_KEYDOWN && msg != WM_KEYUP && msg != WM_CHAR) {
         return false;
     }
     let can_open = CAN_OPEN.load(Ordering::Acquire) && crate::ue::ark_has_focus();
@@ -359,15 +369,15 @@ fn advance_page_turn(model: &mut BookModel, dt: f32) {
 /// Called every `AShooterHUD::DrawHUD`: draws all active 3D rising world glyphs (even when the book
 /// is closed!) and the open Spell Book UI when open.
 pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
+    if !ACTIVE.load(Ordering::Acquire) {
+        return;
+    }
     let has_pc = game_toolkit::ptr::GamePtr::<c_void>::from_ptr(pc).is_some();
     let in_world = has_pc && crate::livemods::speaks() && crate::pings::wheel_blocked(pc).is_none();
     CAN_OPEN.store(in_world, Ordering::Release);
     let now = now_ms();
 
     with(|st| {
-        if !st.enabled && st.active_casts.is_empty() {
-            return;
-        }
         // Trigger spatial 3D sounds queued by incoming cast FX.
         let sound_cfg = st.local_override.as_ref().unwrap_or(&st.cfg).sounds.clone();
         for (pos, cue) in st.pending_sounds.drain(..) {
@@ -423,6 +433,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         if !list.cmds.is_empty() {
             ctx.submit_draw_list(&list);
         }
+        ACTIVE.store(st.enabled || !st.active_casts.is_empty(), Ordering::Release);
     });
 }
 
