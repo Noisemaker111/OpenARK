@@ -10,7 +10,8 @@
 //            `systemctl restart ark-panel`, wait for /api/auth/info; on failure put ark.prev back and restart again
 // The release pointer (releases/live.json) is not touched: `ark release` still owns full releases and
 // their rollback. Same steps as the legacy post-receive install, minus the libraries.
-import { shQuote, sshRun } from "../lib/ssh.ts";
+import { REPO, shQuote, sshRun } from "../lib/ssh.ts";
+import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
 import { buildGateTools } from "./live.ts";
 
 export interface PanelInstallResult {
@@ -101,9 +102,29 @@ export async function cmdPanel(args: string[]) {
     process.exit(2);
   }
   const { dryRun, bin } = parsed;
+  const rb = parseRollbackFlags(args);
   const t0 = performance.now();
   const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1).padStart(5)}s] ${s}`);
   try {
+    let guardChecked: ReturnType<typeof checkWithLiveGuard> | null = null;
+    if (!dryRun) {
+      const curProbe = await sshRun("cat /srv/ark/releases/current.json 2>/dev/null || true", { capture: true });
+      let liveSha: string | null = null;
+      try {
+        const cur = JSON.parse(String(curProbe.stdout).trim()) as { full_sha?: string; sha?: string };
+        liveSha = cur.full_sha || cur.sha || null;
+      } catch {}
+      guardChecked = checkWithLiveGuard({
+        repo: REPO,
+        target: "openark/panel",
+        liveSha,
+        requireClean: true,
+        rollback: rb.rollback,
+        reason: rb.reason,
+        noFetch: rb.noFetch,
+      });
+      say(`live-guard ok: ${guardChecked.action} ${guardChecked.candidate?.slice(0, 9)} (live ${guardChecked.live?.slice(0, 9) ?? "none"})`);
+    }
     let b: { ark: string; swarm: string; compiled: string };
     if (bin) {
       const swarm = swarmFromBin(bin);
@@ -115,13 +136,35 @@ export async function cmdPanel(args: string[]) {
       b = await buildGateTools();
       say(`panel build: ${b.compiled}; ${b.ark}`);
     }
-    const headSha = Bun.spawnSync(["git", "rev-parse", "--short=12", "HEAD"]).stdout.toString().trim();
+    const headSha = Bun.spawnSync(["git", "rev-parse", "--short=12", "HEAD"], { cwd: REPO }).stdout.toString().trim();
     const r = await sshRun(`bash -c ${shQuote(panelInstallScript(b.ark, b.swarm, dryRun, headSha))} 2>&1`, { capture: true });
     const res = parsePanelInstall(String(r.stdout));
     const short = (h: string) => h.slice(0, 12);
-    if (res.state === "installed") say(`panel installed: ark ${short(res.oldHash)} -> ${short(res.newHash)}, ark-panel healthy ${res.restartMs} ms after restart (previous kept as /srv/ark/releases/ark.prev)`);
-    else if (res.state === "same") say(dryRun ? `panel dry run: live ark ${short(res.oldHash)}, would install ${short(res.newHash)}` : `panel already live: ark ${short(res.newHash)}`);
+    if (res.state === "installed") {
+      if (guardChecked?.candidate) {
+        recordWithLiveGuard({
+          repo: REPO,
+          target: "openark/panel",
+          commit: guardChecked.candidate,
+          prevCommit: guardChecked.live,
+          action: rb.rollback ? "rollback" : "deploy",
+          reason: rb.reason,
+          artifactSha256: res.newHash,
+        });
+      }
+      say(`panel installed: ark ${short(res.oldHash)} -> ${short(res.newHash)}, ark-panel healthy ${res.restartMs} ms after restart (previous kept as /srv/ark/releases/ark.prev)`);
+    } else if (res.state === "same") say(dryRun ? `panel dry run: live ark ${short(res.oldHash)}, would install ${short(res.newHash)}` : `panel already live: ark ${short(res.newHash)}`);
     else {
+      if (res.state === "rolled-back" && guardChecked?.live && guardChecked.candidate) {
+        recordWithLiveGuard({
+          repo: REPO,
+          target: "openark/panel",
+          commit: guardChecked.live,
+          prevCommit: guardChecked.candidate,
+          action: "auto-rollback",
+          reason: "ark-panel health check failed",
+        });
+      }
       say(`panel ${res.state}: ${res.state === "rolled-back" ? `new ark ${short(res.newHash)} failed its health check; ${short(res.oldHash)} restored` : "install failed"}\n${res.detail}`);
       process.exit(1);
     }

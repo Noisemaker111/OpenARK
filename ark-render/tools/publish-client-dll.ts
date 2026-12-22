@@ -19,6 +19,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { REPO, shQuote, sshRun, TARGET_DIR } from "./lib/ssh.ts";
+import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "./lib/live-guard.ts";
 import { runBuild } from "./vps/build.ts";
 import { versionCode, versionLabel } from "../../tools/release-version.ts";
 
@@ -537,6 +538,20 @@ async function main() {
   const noBuild = flag("no-build");
 
   if (flag("loader")) {
+    const rb = parseRollbackFlags(args);
+    let loaderGuard: ReturnType<typeof checkWithLiveGuard>;
+    try {
+      loaderGuard = checkWithLiveGuard({
+        repo: REPO,
+        target: "openark/client-loader",
+        requireClean: true,
+        rollback: rb.rollback,
+        reason: rb.reason,
+        noFetch: rb.noFetch,
+      });
+    } catch (e) {
+      die((e as Error).message);
+    }
     const dll = resolveDllPath(opt("dll"), "d3d11.dll", noBuild);
     if (!noBuild) {
       const code = await runBuild(["dll", "--release"]);
@@ -570,6 +585,17 @@ async function main() {
     console.log(
       `published one-time loader d3d11.dll v${LOADER_VERSION} (${formatGzipRatio(bytes.length, gzBytes.length)}, sha256 ${sha.slice(0, 16)})`,
     );
+    if (loaderGuard.candidate) {
+      recordWithLiveGuard({
+        repo: REPO,
+        target: "openark/client-loader",
+        commit: loaderGuard.candidate,
+        prevCommit: loaderGuard.live,
+        action: rb.rollback ? "rollback" : "deploy",
+        reason: rb.reason,
+        artifactSha256: sha,
+      });
+    }
     process.exit(0);
   }
 
@@ -681,7 +707,9 @@ async function main() {
   const { priv, pub } = loadSigningKey();
 
   const version = versionFromTag;
+  const rb = parseRollbackFlags(args);
   let remoteCurrent = 0;
+  let remoteLiveGit: string | null = null;
   {
     const q = await sshRun("if [ -f /srv/ark/client/payload-latest.json ]; then cat /srv/ark/client/payload-latest.json; fi", {
       capture: true,
@@ -689,9 +717,9 @@ async function main() {
     if (q.status !== 0) die(`failed to read live payload-latest.json from VPS (exit ${q.status})`);
     const raw = String(q.stdout).trim();
     if (raw) {
-      let parsed: { version?: unknown };
+      let parsed: { version?: unknown; note?: unknown };
       try {
-        parsed = JSON.parse(raw) as { version?: unknown };
+        parsed = JSON.parse(raw) as { version?: unknown; note?: unknown };
       } catch (e) {
         die(`live /srv/ark/client/payload-latest.json on VPS is corrupt (${e}); refusing to guess version`);
       }
@@ -700,13 +728,32 @@ async function main() {
         die(`live /srv/ark/client/payload-latest.json has invalid version '${String(parsed.version)}'`);
       }
       remoteCurrent = v;
+      const m = typeof parsed.note === "string" ? /\bgit=([0-9a-f]{7,40})\b/.exec(parsed.note) : null;
+      remoteLiveGit = m?.[1] ?? null;
     }
   }
-  if (version <= remoteCurrent && !flag("allow-same")) {
+  let payloadGuard: ReturnType<typeof checkWithLiveGuard>;
+  try {
+    payloadGuard = checkWithLiveGuard({
+      repo: REPO,
+      target: "openark/client-payload",
+      liveSha: remoteLiveGit,
+      requireClean: true,
+      rollback: rb.rollback,
+      reason: rb.reason,
+      noFetch: rb.noFetch,
+    });
+  } catch (e) {
+    die((e as Error).message);
+  }
+  if (version <= remoteCurrent && !flag("allow-same") && !rb.rollback) {
     die(`refusing to publish payload ${versionLabel(version)} (code ${version}) <= current live code ${remoteCurrent} (bump --tag to the next patch release or pass --allow-same)`);
   }
 
-  const note = opt("note", `payload ${versionLabel(version)}`);
+  const baseNote = opt("note", `payload ${versionLabel(version)}`);
+  const note = payloadGuard.candidate && !/\bgit=[0-9a-f]{7,40}\b/.test(baseNote)
+    ? `${baseNote} git=${payloadGuard.candidate.slice(0, 12)}`
+    : baseNote;
   const bytes = readFileSync(dll);
   const gzBytes = compressDllGzip9(bytes);
   const manifest = buildSignedManifest(bytes, version, note, priv, pub);
@@ -724,6 +771,17 @@ async function main() {
       `sha256sum /srv/ark/client/payloads/v${version}.dll | cut -c1-16`,
   );
   if (fin.status !== 0) process.exit(fin.status ?? 1);
+  if (payloadGuard.candidate) {
+    recordWithLiveGuard({
+      repo: REPO,
+      target: "openark/client-payload",
+      commit: payloadGuard.candidate,
+      prevCommit: payloadGuard.live,
+      action: rb.rollback ? "rollback" : "deploy",
+      reason: rb.reason,
+      artifactSha256: manifest.sha256,
+    });
+  }
   console.log(
     `published signed payload ${versionLabel(version)} (code ${version}) (${formatGzipRatio(bytes.length, gzBytes.length)}, sha256 ${manifest.sha256.slice(0, 16)}, sig ${manifest.sig.slice(0, 16)}...)`,
   );

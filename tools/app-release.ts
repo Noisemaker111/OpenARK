@@ -39,6 +39,7 @@ import { formatVerdict } from "./ingame/proof.ts";
 import { ingameVerdict, waiting } from "./train.ts";
 import { computeNextReleaseTag, latestReleaseTag, type ReleaseBump } from "./openark-ops.ts";
 import { EXE_INPUTS, PAYLOAD_INPUTS } from "./ship-inputs.ts";
+import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../ark-render/tools/lib/live-guard.ts";
 
 export const REPO = "Noisemaker111/OpenARK";
 const SITE = "https://openark.noisemakerjon.com";
@@ -517,10 +518,27 @@ async function runCli(args: string[]): Promise<number> {
         say(`   tag fetch skipped (${(e as Error).message.split("\n")[0]})`);
       }
       if (!relaxRef) {
-        const originSha = sh(["git", "rev-parse", "origin/main"]);
-        if (headSha !== originSha) {
-          throw new Error(`HEAD (${headSha.slice(0, 10)}) != origin/main (${originSha.slice(0, 10)}); land it first (commit, then run door)`);
-        }
+        const rb = parseRollbackFlags(args);
+        const liveRes = await fetch(`${SITE}/version.json`, { cache: "no-store" }).catch(() => null);
+        const liveVer = liveRes?.ok ? ((await liveRes.json().catch(() => null)) as { tag?: string } | null) : null;
+        const liveTagSha =
+          liveVer?.tag && /^v\d+\.\d+\.\d+$/.test(liveVer.tag)
+            ? (() => {
+                const r = Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", `${liveVer.tag}^{commit}`], { cwd: root, stdout: "pipe" });
+                return r.exitCode === 0 ? r.stdout.toString().trim() : null;
+              })()
+            : null;
+        checkWithLiveGuard({
+          repo: root,
+          target: "openark/app-release",
+          commit: headSha,
+          liveSha: liveTagSha,
+          exactTrunk: true,
+          requireClean: true,
+          rollback: rb.rollback,
+          reason: rb.reason,
+          noFetch: rb.noFetch,
+        });
       } else if (branch !== "main") {
         say(`   ${rehearse ? "rehearse" : "dry run"} on ${branch || "detached HEAD"} (${headSha.slice(0, 10)})`);
       }
@@ -751,6 +769,15 @@ async function runCli(args: string[]): Promise<number> {
       if (rehearse) {
         await stage("cleanup", () => cleanupDrafts());
         draftsToDelete.length = 0;
+      } else {
+        const rb = parseRollbackFlags(args);
+        recordWithLiveGuard({
+          repo: root,
+          target: "openark/app-release",
+          commit: headSha,
+          action: rb.rollback ? "rollback" : "deploy",
+          reason: rb.reason,
+        });
       }
       say(`done: ${nextTag} payload-only ${rehearse ? "rehearsed" : "published (stable latest + site payload feed advanced; no new exe)"}. Stage timings: ${ledger}`);
       return 0;
@@ -915,6 +942,15 @@ async function runCli(args: string[]): Promise<number> {
     if (rehearse) {
       await stage("cleanup", () => cleanupDrafts());
       draftsToDelete.length = 0;
+    } else {
+      const rb = parseRollbackFlags(args);
+      recordWithLiveGuard({
+        repo: root,
+        target: "openark/app-release",
+        commit: headSha,
+        action: rb.rollback ? "rollback" : "deploy",
+        reason: rb.reason,
+      });
     }
 
     say(`done: ${nextTag} ${rehearse ? "rehearsed" : "published"}${has("--no-site") ? "" : rehearse ? " (site dry-run ok)" : " and live on the site"}. Stage timings: ${ledger}`);

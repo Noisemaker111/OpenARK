@@ -26,6 +26,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { packDeltaFiles, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
+import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
 import { computeCargoBuild, prebuiltOnBox, type OffBoxBuilder, type OffBoxRequest } from "./offbox.ts";
 import {
   assertRustEngineAllowed,
@@ -127,6 +128,9 @@ export interface LiveOpts {
   stageMap: string;
   dryRun: boolean;
   note: string;
+  rollback?: boolean;
+  reason?: string;
+  noFetch?: boolean;
   /** Timed-step runner from the caller (one line per step); throws on failure. */
   step: <T>(name: string, fn: () => Promise<T> | T) => Promise<T>;
   say: (s: string) => void;
@@ -380,6 +384,25 @@ console.log(JSON.stringify({ map: "testmap:" + ${JSON.stringify(testmap)}, pid, 
 
 /** The server leg of `openark dev` and `openark train`: one row per map. Throws only on a build or gate failure. */
 export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
+  let guardChecked: ReturnType<typeof checkWithLiveGuard> | null = null;
+  if (!o.dryRun && !o.testmap) {
+    const liveProbe = await sshRun("cat /srv/ark/releases/live.json 2>/dev/null || true", { capture: true });
+    let liveSha: string | null = null;
+    try {
+      const parsed = JSON.parse(String(liveProbe.stdout).trim()) as { full_sha?: string; sha?: string; release_sha?: string };
+      liveSha = parsed.full_sha || parsed.sha || parsed.release_sha || null;
+    } catch {}
+    guardChecked = checkWithLiveGuard({
+      repo: REPO,
+      target: "openark/server-libs",
+      liveSha,
+      requireClean: true,
+      rollback: o.rollback,
+      reason: o.reason,
+      noFetch: o.noFetch,
+    });
+    o.say(`  live-guard ok: ${guardChecked.action} ${guardChecked.candidate?.slice(0, 9)} (live ${guardChecked.live?.slice(0, 9) ?? "none"})`);
+  }
   const probeScript = o.testmap ? testmapProbeScript(o.testmap) : PROBE;
   const probe = sshRun(`bun -e ${shQuote(probeScript)}`, { capture: true }).then((r) => parseMapFacts(String(r.stdout)));
   if (o.dryRun) {
@@ -444,6 +467,28 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
   for (const m of changing) {
     const r = result.get(m)!;
     rows.push({ target: `server ${m}`, version, state: r.state, reason: r.reason });
+  }
+  if (guardChecked?.candidate && !rows.some((r) => r.state === "failed")) {
+    recordWithLiveGuard({
+      repo: REPO,
+      target: "openark/server-libs",
+      commit: guardChecked.candidate,
+      prevCommit: guardChecked.live,
+      action: o.rollback ? "rollback" : "deploy",
+      reason: o.reason,
+      artifactSha256: built.hashes.livemods,
+    });
+    if (o.maps === "all") {
+      const payload = JSON.stringify({
+        sha: guardChecked.candidate.slice(0, 12),
+        full_sha: guardChecked.candidate,
+        arkfix_sha256: built.hashes.arkfix,
+        livemods_sha256: built.hashes.livemods,
+        updated_at: new Date().toISOString(),
+        source: "vps-live",
+      });
+      await sshRun(`printf '%s\\n' ${shQuote(payload)} > /srv/ark/releases/live.json.tmp && mv /srv/ark/releases/live.json.tmp /srv/ark/releases/live.json`, { capture: true });
+    }
   }
   return rows;
 }
@@ -581,6 +626,7 @@ export async function cmdLive(args: string[]) {
     p.on("exit", () => res(s.trim()));
   });
   try {
+    const rb = parseRollbackFlags(args);
     const rows = await runServerLive({
       maps: opt("--maps") ?? "all",
       libs: opt("--libs"),
@@ -588,6 +634,9 @@ export async function cmdLive(args: string[]) {
       stageMap: opt("--stage-map") ?? "TheIsland",
       dryRun: args.includes("--dry-run"),
       note: `dev ${head}`,
+      rollback: rb.rollback,
+      reason: rb.reason,
+      noFetch: rb.noFetch,
       step,
       say,
     });

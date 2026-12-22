@@ -7,6 +7,7 @@ import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { stageTestmapName } from "../lib/env.ts";
 import { repoRelativePath, toPosixPath } from "../lib/repo-paths.ts";
 import { ARK_BIN, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
+import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
 import {
   formatGzipRatio,
   signReleaseChallenges,
@@ -330,6 +331,15 @@ async function cmdShipRollback(rest: string[]) {
     console.error(`[ship] atomic rollback failed (exit ${r.status}) after ${(ms / 1000).toFixed(2)} s`);
     process.exit(r.status ?? 1);
   }
+  const st = await sshRun("cat /srv/ark/releases/live.json 2>/dev/null || true", { capture: true });
+  try {
+    const parsed = JSON.parse(String(st.stdout).trim()) as { full_sha?: string; sha?: string; release_sha?: string };
+    const sha = parsed.full_sha || parsed.sha || parsed.release_sha;
+    if (sha) {
+      const rb = parseRollbackFlags(rest);
+      recordWithLiveGuard({ repo: REPO, target: "openark/server-libs", commit: sha, action: "rollback", reason: rb.reason || "vps.ts ship rollback" });
+    }
+  } catch {}
   console.log(`[ship] atomic rollback finished in ${(ms / 1000).toFixed(2)} s`);
 }
 
@@ -416,6 +426,25 @@ export async function cmdShip(args: string[]) {
   const plan = planShip({ headSha, liveSha, clientSha, changedSinceClient, skipClient });
   for (const w of plan.why) console.log(`[ship] ${w}`);
 
+  const rb = parseRollbackFlags(args);
+  let guardChecked: ReturnType<typeof checkWithLiveGuard> | null = null;
+  if (!dryRun) {
+    try {
+      guardChecked = checkWithLiveGuard({
+        repo: REPO,
+        target: "openark/server-libs",
+        commit: headSha,
+        liveSha,
+        requireClean: true,
+        rollback: rb.rollback,
+        reason: rb.reason,
+        noFetch: rb.noFetch,
+      });
+    } catch (e) {
+      fail(`REFUSED: ${(e as Error).message}`);
+    }
+    console.log(`[ship] live-guard ok: ${guardChecked.action} ${guardChecked.candidate?.slice(0, 9)} (live ${guardChecked.live?.slice(0, 9) ?? "none"})`);
+  }
   const mode = selectShipMode(preflight, { headSha, forceLegacy, maps });
   console.log(`[ship] mode: ${mode.atomic ? "atomic (ark release)" : "legacy"} — ${mode.reason}`);
 
@@ -438,6 +467,16 @@ export async function cmdShip(args: string[]) {
       timed,
       fail,
     });
+    if (guardChecked?.candidate) {
+      recordWithLiveGuard({
+        repo: REPO,
+        target: "openark/server-libs",
+        commit: guardChecked.candidate,
+        prevCommit: guardChecked.live,
+        action: rb.rollback ? "rollback" : "deploy",
+        reason: rb.reason,
+      });
+    }
     return;
   }
 
@@ -455,6 +494,16 @@ export async function cmdShip(args: string[]) {
     timed,
     fail,
   });
+  if (!dryRun && guardChecked?.candidate) {
+    recordWithLiveGuard({
+      repo: REPO,
+      target: "openark/server-libs",
+      commit: guardChecked.candidate,
+      prevCommit: guardChecked.live,
+      action: rb.rollback ? "rollback" : "deploy",
+      reason: rb.reason,
+    });
+  }
 }
 
 async function runAtomicReleaseShip(ctx: {

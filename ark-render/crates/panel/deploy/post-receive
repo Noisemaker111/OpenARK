@@ -58,6 +58,21 @@ fi
 
 echo "deploying committed HEAD ${NEW_REF#refs/heads/} ($sha: $subj) in clean checkout"
 
+# Monotonic deploy guard for raw manual `git push ark`: refuse replacing live panel with an older/diverged commit.
+if [ -f "$A/releases/current.json" ] && [ -z "${ARK_ROLLBACK_REASON:-}" ]; then
+  cur_sha=$(python3 -c 'import json; d=json.load(open("'"$A/releases/current.json"'")); print(d.get("full_sha") or d.get("sha") or "")' 2>/dev/null || true)
+  if [ -n "$cur_sha" ] && [ "$cur_sha" != "unknown" ] && [ "$cur_sha" != "$full_sha" ]; then
+    if ! git --git-dir="$A/repo.git" cat-file -e "${cur_sha}^{commit}" 2>/dev/null; then
+      echo "REFUSED: live panel runs ${cur_sha:0:12}, which /srv/ark/repo.git does not contain. Push a descendant commit or set ARK_ROLLBACK_REASON." >&2
+      exit 1
+    fi
+    if ! git --git-dir="$A/repo.git" merge-base --is-ancestor "$cur_sha" "$full_sha" 2>/dev/null; then
+      echo "REFUSED: ${sha} does not contain currently live panel commit ${cur_sha:0:12}. Rebase onto it or set ARK_ROLLBACK_REASON." >&2
+      exit 1
+    fi
+  fi
+fi
+
 # Fresh build directory from git archive (impossible to inherit dirty working-tree files).
 # The path stays the same on every deploy: paths are compiled into the libraries, so a
 # random folder would give the same source a new hash and void its staging passes.
