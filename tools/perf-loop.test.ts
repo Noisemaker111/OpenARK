@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkSize, formatPlay, freezeBeat, freezeCauses, missing, parseFrames, readPlayEvents, saved, SCENES, SWITCH_SCENES, SWITCHES, countStarts } from "./perf-loop.ts";
+import { addUp, checkSize, formatPlay, freezeBeat, freezeCauses, lookAround, missing, parseFrames, readPlayEvents, saved, SCENES, SWITCH_SCENES, SWITCHES, countStarts } from "./perf-loop.ts";
 
 const at = (fps: number, gpu: number) => ({ fps, gpu, gt: 5, rt: 5, p99: 0 });
 
@@ -91,4 +91,15 @@ test("play prints dashes instead of NaN for slots with fewer than two heartbeats
 test("start-up crashes are counted per kind", () => {
   const at = "2026-12-22T00:00:00Z";
   expect(countStarts([{ kind: "ours", at, secs: 7, crash: "a.dmp" }, { kind: "ours", at, secs: 25 }, { kind: "off", at, secs: 25 }])).toEqual({ ours: { starts: 2, crashes: 1 }, off: { starts: 1, crashes: 0 } });
+});
+
+test("a program's engines on the card are added up, the busiest program first", () => {
+  expect(addUp(["1.5 dwm", "20 electron", "", "2.5 dwm", "x y"])).toEqual([["electron", 20], ["dwm", 4]]);
+});
+
+test("a spot is looked at from every side, and once by night", () => {
+  const views = lookAround([1, 2, 3]);
+  expect(views.map((v) => v.look[0])).toEqual([0, 90, 180, 270, 0]);
+  expect(new Set(views.map((v) => v.name)).size).toBe(5);
+  expect(views.filter((v) => v.hour)).toHaveLength(1);
 });

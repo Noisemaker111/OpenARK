@@ -2,8 +2,9 @@
 //!
 //! `cpu-record stacks <pid> <seconds> <out.txt>`   every thread's call stacks, each weighted by the processor cycles
 //!                                                 the thread really used since its previous sample (a waiting thread
-//!                                                 weighs nothing). Lines: `<thread> <samples> <cycles> <root;...;leaf>`,
-//!                                                 frames as `<module>+<hex offset>`.
+//!                                                 weighs nothing). Lines: `<thread> <samples> <cycles> <root;...;leaf> <us>`,
+//!                                                 frames as `<module>+<hex offset>`; the last number is how long it
+//!                                                 was there by the clock, working or not.
 //! `cpu-record player <pid> <out.txt> <rva>`       the same for at most 10 s on the player's own running game, only after a
 //!                                                 yes to that one run. `rva` is the game's frame counter: its frames are
 //!                                                 watched untouched first, and sampling ends at the first one that is
@@ -198,7 +199,10 @@ fn stacks(target: Target, pid: u32, secs: f64, out: &str, counter: Option<u64>) 
             let _ = unsafe { QueryThreadCycleTime(t.h, &mut t.cycles) };
         }
     }
-    let mut seen: HashMap<(u32, Vec<(u16, u32)>), (u64, u64)> = HashMap::new();
+    let mut seen: HashMap<(u32, Vec<(u16, u32)>), (u64, u64, u64)> = HashMap::new();
+    // Where each thread was last seen: until it runs again, that is where it waits.
+    let mut at: HashMap<u32, Vec<(u16, u32)>> = HashMap::new();
+    let mut round = Instant::now();
     let (start, mut next, mut listed, mut rounds) = (Instant::now(), Instant::now(), Instant::now(), 0u64);
     let mut longest = 0f64;
     'sampling: while start.elapsed().as_secs_f64() < secs {
@@ -212,10 +216,15 @@ fn stacks(target: Target, pid: u32, secs: f64, out: &str, counter: Option<u64>) 
             threads(target.0, pid, &mut ts)?;
             listed = Instant::now();
         }
+        let since = std::mem::replace(&mut round, Instant::now()).elapsed().as_micros() as u64;
         for t in &mut ts {
             let mut now = 0;
             if unsafe { QueryThreadCycleTime(t.h, &mut now) }.is_err() || now - t.cycles < OWN_COST {
-                continue; // it has not really run since its last sample
+                // It has not really run since its last sample.
+                if let Some(e) = at.get(&t.id).and_then(|here| seen.get_mut(&(t.id, here.clone()))) {
+                    e.2 += since;
+                }
+                continue;
             }
             let used = now - t.cycles;
             t.cycles = now;
@@ -234,6 +243,8 @@ fn stacks(target: Target, pid: u32, secs: f64, out: &str, counter: Option<u64>) 
             let e = seen.entry((t.id, frames.clone())).or_default();
             e.0 += 1;
             e.1 += used;
+            e.2 += since;
+            at.insert(t.id, frames.clone());
         }
         rounds += 1;
         next = (next + Duration::from_millis(1)).max(Instant::now());
@@ -244,10 +255,10 @@ fn stacks(target: Target, pid: u32, secs: f64, out: &str, counter: Option<u64>) 
     let took = start.elapsed().as_secs_f64();
     let mut f = std::io::BufWriter::new(std::fs::File::create(out)?);
     writeln!(f, "# {took:.2} s, {rounds} rounds, {} threads", ts.len())?;
-    for ((id, frames), (n, cycles)) in &seen {
+    for ((id, frames), (n, cycles, clock)) in &seen {
         let names: Vec<String> =
             frames.iter().rev().map(|(i, rva)| images.get(*i as usize).map_or("?".into(), |m| format!("{}+{rva:x}", m.name))).collect();
-        writeln!(f, "{id} {n} {cycles} {}", names.join(";"))?;
+        writeln!(f, "{id} {n} {cycles} {} {clock}", names.join(";"))?;
     }
     println!("{rounds} rounds in {took:.1} s, {} different stacks, no thread held over {longest:.2} ms", seen.len());
     if counter.is_some() {

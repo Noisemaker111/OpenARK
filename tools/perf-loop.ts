@@ -8,14 +8,16 @@
 //     --ab limit: no change of ours; each of ARK's threads held back in turn, which gives the shortest frame each of them allows
 //     --crowd N: the game and N busy programs of our own share eight processor threads, the way builds crowd the game. Eight,
 //     because compute holds everything one agent session starts to about eleven: past that the whole game is paused, not crowded
-//   bun tools/perf-loop.ts cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>]
-//                                                                        where every thread's time went, per frame
+//     --world <file.ark>: another save than the pinned one; --spot x,y,z: one place looked at from all sides instead of the scenes
+//   bun tools/perf-loop.ts cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] [--waits]
+//                                                                        where every thread's time went, per frame, or (--waits)
+//                                                                        where it stood still
 //   bun tools/perf-loop.ts gpu <session> [--scenes a,b] [--try <changes>]   recorded frames replayed: cost by pass and
 //                                                                        shader, or what each change saves
 //   bun tools/perf-loop.ts play [minutes]                                 how the player's own last hour ran: FPS and
 //                                                                        freezes per five minutes, from their log
-//   bun tools/perf-loop.ts load [minutes]                                 while the player plays: FPS and the graphics card's
-//                                                                        real work per frame, beside what else the PC runs
+//   bun tools/perf-loop.ts load [minutes] [--wait]                        while the player plays (--wait: from when they next do): FPS and the
+//                                                                        graphics card's real work per frame, beside what else the PC and the card run
 //   bun tools/perf-loop.ts switches <session>                             what each setting flipped during `record` saved
 //   bun tools/perf-loop.ts starts <n> [--secs 25] [--kinds off,moviefix] [--build] [--into <name>]
 //                                                                        starts the hidden game n times per kind and counts start-up
@@ -43,7 +45,7 @@ import { parseSymLines } from "./load-profile.ts";
 export const HOME = join(homedir(), ".openark", "perf-loop");
 const BIN = join(root, "tools", "frame-replay", "bin");
 const RECORDER = join(HOME, "quiet", "renderdoc.dll");
-const WORLD = join(HOME, "world", "SavedArks", "TheIsland.ark");
+let world = join(HOME, "world", "SavedArks", "TheIsland.ark");
 
 /** Jon's settings (ask 96 screenshot): the one benchmark profile. Audio is off because the rig must stay silent. */
 export const PROFILE: Record<string, string> = {
@@ -145,6 +147,17 @@ export const SCENES: Scene[] = [
   { name: "combat", what: "explosions among those creatures", at: [-113927, 226000, -13800], land: "fall", look: [0, -10], before: Array(4).fill(`cheat SpawnActorSpread ${GRENADE} 1500 0 200 10 1500`) },
 ];
 
+/** One place the player stood, seen in four directions by day, and in one by night. */
+export const lookAround = (at: Scene["at"]): Scene[] => [0, 90, 180, 270, 0].map((yaw, i) => ({
+  name: i < 4 ? `spot-${yaw}` : "spot-night",
+  what: "a place the player stood",
+  at,
+  land: "fall",
+  look: [yaw, -5],
+  settle: i ? 12 : 45,
+  ...(i < 4 ? {} : { hour: "23:30" }),
+}));
+
 /**
  * One engine setting changed and put back in the running rig, so a guess about cost is settled in seconds.
  * `same`: the picture should not change, so this could ship if it is faster. `cost`: something is turned off only to see
@@ -241,6 +254,21 @@ async function counters(pid: number, secs: number): Promise<{ card: number; busy
   return { card: card!, busy: (busy! / 100) * cpus().length };
 }
 
+/** Every program's share of the graphics card's 3D engine, the biggest first, and how fast the card is clocked. */
+async function cardUsers(secs: number): Promise<{ users: [string, number][]; clock: string }> {
+  const ps = `$n = @{}; Get-Process | % { $n[[string]$_.Id] = $_.ProcessName }; foreach ($s in (Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage' -SampleInterval ${secs} -MaxSamples 1).CounterSamples) { if ($s.CookedValue -gt 0.2 -and $s.InstanceName -match 'pid_(\\d+)_') { [string]::Format([cultureinfo]::InvariantCulture, '{0} {1}', $s.CookedValue, $n[$matches[1]]) } }`;
+  const read = async (cmd: string[]) => (await new Response(Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore", windowsHide: true }).stdout).text()).trim();
+  const [rows, clock] = await Promise.all([read(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps]), read(["nvidia-smi", "--query-gpu=clocks.gr,utilization.gpu,power.draw", "--format=csv,noheader,nounits"])]);
+  return { users: addUp(rows.split("\n")), clock };
+}
+
+/** `12.5 dwm` lines, one per program and engine, added up by program. */
+export function addUp(rows: string[]): [string, number][] {
+  const sum = new Map<string, number>();
+  for (const [share, name] of rows.map((r) => r.trim().split(" "))) if (name && Number.isFinite(Number(share))) sum.set(name, (sum.get(name) ?? 0) + Number(share));
+  return [...sum].sort((a, b) => b[1] - a[1]);
+}
+
 /** The player's current payload, loader and app next to the rig's own; only ever read from the player's side. */
 function stagePlayersClient(lease: RigLease): void {
   const from = join(jonTiny(), "ShooterGame", "Binaries", "Win64");
@@ -281,7 +309,7 @@ function stage(lease: RigLease, own = false): () => void {
   writeFileSync(ini, setIni(readFileSync(ini, "utf8"), PROFILE));
   renameSync(arks, arksKeep);
   mkdirSync(arks, { recursive: true });
-  copyFileSync(WORLD, join(arks, "TheIsland.ark"));
+  copyFileSync(world, join(arks, "TheIsland.ark"));
   for (const f of readdirSync(arksKeep)) if (/\.(arkprofile|arktribe)$/i.test(f)) copyFileSync(join(arksKeep, f), join(arks, f));
   say(`rig has ${own ? "its own client build" : "the player's client"}, the pinned settings and the cluster's Island`);
   return restore;
@@ -397,7 +425,7 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
   // the shortest frame that thread allows, waits it can't avoid included. The longest is the limit, the rest is what a fix can win.
   // For the card the other way round: with a quarter of the pixels to draw, what is left of the frame is what the processor needs.
   const limits = async (scene: string) => {
-    const HELD = ["none", "main", "draw", "submit", "easy-card"] as const, MORE = 6;
+    const HELD = ["none", "main", "draw", "submit", "easy-card", "no-sky"] as const, MORE = 6;
     const file = join(lease.paths.win64, "ark_opt_override.env");
     cmd("cheat slomo 0.0001");
     const runs: Record<string, Timing[]> = Object.fromEntries(HELD.map((h) => [h, []]));
@@ -417,7 +445,7 @@ async function session(lease: RigLease, kind: Kind, scenes: Scene[], out: string
     const mid = (h: string, of: (t: Timing) => number) => Number(runs[h]!.map(of).sort((x, y) => x - y)[1]!.toFixed(2));
     const ms = (t: Timing) => 1000 / t.fps;
     const least = Object.fromEntries(HELD.slice(1, 4).map((h) => [h, Number((mid(h, ms) - MORE).toFixed(2))]));
-    const row = { frame: mid("none", ms), least, easyCard: mid("easy-card", ms), card: mid("none", (t) => t.gpu), cardThen: mid("easy-card", (t) => t.gpu) };
+    const row = { frame: mid("none", ms), least, easyCard: mid("easy-card", ms), noSky: mid("no-sky", ms), card: mid("none", (t) => t.gpu), cardThen: mid("easy-card", (t) => t.gpu) };
     say(`limit ${scene}: ${JSON.stringify(row)}`);
     return { ...row, runs };
   };
@@ -546,11 +574,14 @@ export function missing(rows: string, kind: string, scenes: Scene[]): Scene[] {
 async function record(argv: string[]): Promise<void> {
   const opt = (f: string) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
   const only = opt("--only"), names = opt("--scenes")?.split(",");
-  for (const f of [RECORDER, WORLD, join(BIN, "recorder.exe"), join(BIN, "cpu-record.exe"), join(BIN, "stand-down.exe"), slotExe("rig-1")]) if (!existsSync(f)) throw new Error(`missing ${f}`);
+  world = opt("--world") ?? world;
+  const spot = opt("--spot")?.split(",").map(Number) as Scene["at"] | undefined;
+  const chosen = spot ? lookAround(spot) : SCENES;
+  for (const f of [RECORDER, world, join(BIN, "recorder.exe"), join(BIN, "cpu-record.exe"), join(BIN, "stand-down.exe"), slotExe("rig-1")]) if (!existsSync(f)) throw new Error(`missing ${f}`);
   const out = join(HOME, "sessions", opt("--into") ?? new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
   mkdirSync(out, { recursive: true });
   const rows = join(out, "scenes.jsonl");
-  const left = (kind: Kind) => missing(existsSync(rows) ? readFileSync(rows, "utf8") : "", kind, SCENES.filter((s) => (!names || names.includes(s.name)) && (kind !== "stock" || STOCK_SCENES.includes(s.name))));
+  const left = (kind: Kind) => missing(existsSync(rows) ? readFileSync(rows, "utf8") : "", kind, chosen.filter((s) => (!names || names.includes(s.name)) && (kind !== "stock" || spot || STOCK_SCENES.includes(s.name))));
   // Switches for the client, such as ARK_OPT_ENABLE=<id>: record into another session with one on to compare the two.
   const env = Object.fromEntries((opt("--env")?.split(/,(?=[A-Z_]+=)/) ?? []).map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
   let stops = 0, build = argv.includes("--build");
@@ -755,22 +786,32 @@ const fpsBetween = (a: PlayEvent, b: PlayEvent) => ((b.frames - a.frames) * 1000
 
 /** How the player's game runs beside everything else on the PC, every 15 s. Reads Windows' counters and the client's log only. */
 async function load(argv: string[]): Promise<void> {
+  // watch-run: ok (waits for a person to open their game, which announces itself nowhere)
+  while (argv.includes("--wait") && !jonPids().length) await wait(20);
   const [pid] = jonPids();
   if (!pid) throw new Error("the player's ARK is not running");
-  const user32 = dlopen("user32.dll", { GetForegroundWindow: { returns: "ptr" }, GetWindowThreadProcessId: { args: ["ptr", "ptr"], returns: "u32" } }).symbols;
+  const minutes = Number(argv.find((a) => !a.startsWith("--")) ?? 5);
+  const user32 = dlopen("user32.dll", { GetForegroundWindow: { returns: "ptr" }, GetWindowThreadProcessId: { args: ["ptr", "ptr"], returns: "u32" }, EnumDisplaySettingsW: { args: ["ptr", "i32", "ptr"], returns: "i32" } }).symbols;
+  // The main screen's refresh rate: a game held to it looks exactly like one held back by the card.
+  const hz = () => {
+    const mode = Buffer.alloc(220);
+    mode.writeUInt16LE(220, 68);
+    return user32.EnumDisplaySettingsW(null, -1, ptr(mode)) ? mode.readUInt32LE(184) : 0;
+  };
   const inFront = () => {
     const id = new Uint32Array(1);
     user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ptr(id));
     return id[0] === pid;
   };
   // A game behind another window runs slower whatever the PC does, so those rows are marked and not compared.
-  console.log("time      fps   game ms  draw ms  card ms  PC threads busy  ARK in front");
-  for (let i = 0; i < Number(argv[0] ?? 5) * 4; i++) {
-    const front = inFront(), { card, busy } = await counters(pid, 13), still = inFront();
+  console.log("time      fps   game ms  draw ms  card ms  PC threads busy  ARK in front  screen Hz  card MHz, % busy, W  others on the card (%)");
+  for (let i = 0; i < minutes * 4 && jonPids().includes(pid); i++) {
+    const front = inFront(), [{ card, busy }, { users, clock }] = await Promise.all([counters(pid, 13), cardUsers(13)]), still = inFront();
+    const others = users.filter(([n]) => n !== "ShooterGame").slice(0, 5).map(([n, v]) => `${n} ${v.toFixed(1)}`).join(", ");
     const beats = playEvents().filter((e) => e.kind === "heartbeat").slice(-3), [a, b] = [beats[0], beats.at(-1)];
-    if (!a || !b || b.frames <= a.frames || Date.now() / 1000 - b.ts > 30) { console.log("not in a world"); continue; }
+    if (!a || !b || b.frames <= a.frames || Date.now() / 1000 - b.ts > 30) { console.log(`not in a world  ${others}`); continue; }
     const fps = fpsBetween(a, b);
-    console.log(`${new Date().toTimeString().slice(0, 8)} ${fps.toFixed(1).padStart(5)} ${b.gt_ms.toFixed(1).padStart(8)} ${b.rt_ms.toFixed(1).padStart(8)} ${((card * 10) / fps).toFixed(1).padStart(8)} ${`${busy.toFixed(1)} of ${cpus().length}`.padStart(16)}  ${front && still ? "yes" : front || still ? "part" : "no"}`);
+    console.log(`${new Date().toTimeString().slice(0, 8)} ${fps.toFixed(1).padStart(5)} ${b.gt_ms.toFixed(1).padStart(8)} ${b.rt_ms.toFixed(1).padStart(8)} ${((card * 10) / fps).toFixed(1).padStart(8)} ${`${busy.toFixed(1)} of ${cpus().length}`.padStart(16)}  ${(front && still ? "yes" : front || still ? "part" : "no").padEnd(12)}  ${String(hz()).padStart(9)}  ${clock}  ${others}`);
   }
 }
 
@@ -886,7 +927,7 @@ export function symNames(rvas: string[]): Map<string, string> {
 }
 
 /** `cpu-record stacks` output with the game's functions named; other programs' frames stay `<module>`. */
-function readStacks(file: string): { secs: number; stacks: Stack[] } {
+function readStacks(file: string, waits = false): { secs: number; stacks: Stack[] } {
   const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
   const secs = Number(/^# ([\d.]+) s/.exec(lines[0]!)![1]);
   const mhz = cpus()[0]!.speed;
@@ -898,13 +939,13 @@ function readStacks(file: string): { secs: number; stacks: Stack[] } {
     return mod === "ShooterGame.exe" ? (names.get(`0x${rva}`) ?? f) : `<${mod}>`;
   };
   // Neighbouring frames of one other program are one step: only the game's own functions matter here.
-  const stacks = rows.map(([thread, , cycles, path]) => ({ thread: thread!, ms: Number(cycles) / mhz / 1000, frames: path!.split(";").map(nameOf).filter((f, i, a) => !(f.startsWith("<") && f === a[i - 1])) }));
+  const stacks = rows.map(([thread, , cycles, path, us]) => ({ thread: thread!, ms: Number(cycles) / mhz / 1000 * (waits ? -1 : 1) + (waits ? Number(us ?? 0) / 1000 : 0), frames: path!.split(";").map(nameOf).filter((f, i, a) => !(f.startsWith("<") && f === a[i - 1])) }));
   return { secs, stacks };
 }
 
 function cpu(argv: string[]): void {
   const opt = (f: string) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
-  const { secs, stacks } = readStacks(argv[0]!);
+  const { secs, stacks } = readStacks(argv[0]!, argv.includes("--waits"));
   const frames = secs * Number(opt("--fps") ?? 1); // without --fps: milliseconds per second
   const unit = opt("--fps") ? "ms/frame" : "ms/s";
   const min = Number(opt("--min") ?? (opt("--fps") ? 0.1 : 5)), under = opt("--under");
