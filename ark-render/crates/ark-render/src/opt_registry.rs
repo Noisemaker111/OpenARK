@@ -178,7 +178,7 @@ pub static OPT_REGISTRY: [OptDescriptor; 25] = [
     OptDescriptor::new(ids::VISFIX_NEAR_BOX, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "visibility"], &[ids::VISFIX], false),
     // The same bits as stock in every recorded scene, one of them in fast flight; the proof is in `tools/parity/ledger.json`.
     OptDescriptor::new(ids::SHADERFIX_TERRAIN_SHADOW, OptTier::Tier0, ReloadScope::HotToggle, &["graphics", "shaders"], &[ids::HOOKS_ROOT], true),
-    // Off until its check has run in the real client (`ARK_SEARCH_CHECK=1`: the same hits, and both times).
+    // Its check passed (`ARK_SEARCH_CHECK=1`: the same hits and the same mates). Off until a quiet run shows a gain worth its hooks.
     OptDescriptor::new(ids::CPUFIX_SEARCH_LISTS, OptTier::Tier0, ReloadScope::HotToggle, &["computations", "physics"], &[ids::CPUFIX], false),
     OptDescriptor::new(ids::CPUFIX_HUD_VIEW, OptTier::Tier0, ReloadScope::HotToggle, &["computations", "ui"], &[ids::CPUFIX], true),
     // Off until its check has run in the real client (`ARK_CULL_CHECK=1`: no pixel of a dropped draw showed, and both times).

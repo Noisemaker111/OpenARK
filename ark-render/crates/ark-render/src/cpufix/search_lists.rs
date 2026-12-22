@@ -13,8 +13,13 @@
 //! then each `PxShape::setQueryFilterData` on an object that never moves. A type is never taken back. If a mod makes a
 //! statue of type `DinoPawn`, searches for `DinoPawn` ask for both lists again from that moment.
 //!
+//! The search for a mate (`APrimalDinoCharacter::UpdateMateBoost`, every frame for every tame with a name tag) wants one
+//! yes or no, but turns every creature in reach into a result first. While it runs, creatures its own test would turn down
+//! (another species or team, the same sex, a baby, itself) are dropped before that. ARK's test still decides on the rest.
+//!
 //! `ARK_SEARCH_CHECK=1` proves it in the real game: it runs searches in turn as stock, narrowed, and as stock while
-//! counting never-moving objects the filter let through (must stay 0), and logs the counts and both times.
+//! counting never-moving objects the filter let through (must stay 0). Every mate search runs both ways and the answers are
+//! compared. It logs the counts and both times.
 
 use std::cell::Cell;
 use std::sync::OnceLock;
@@ -50,6 +55,27 @@ mod shape {
     pub const GET_ACTOR: usize = 0x80;
     pub const SET_QUERY_FILTER: usize = 0xa8;
     pub const GET_QUERY_FILTER: usize = 0xb0;
+}
+const SYM_MATE: &str = "?UpdateMateBoost@APrimalDinoCharacter@@QEAAXXZ";
+/// mov [rsp+8],rcx; push rsi; push rdi; sub rsp,168h
+const PROLOGUE_MATE: &[u8] = &[0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57, 0x48, 0x81, 0xec, 0x68, 0x01, 0x00, 0x00];
+/// The types it asks for (0073362c).
+const MATE_TYPES: u32 = 0x2000_1000;
+/// What its test reads (0073329e to 00733807, client PDB). `FEMALE` and `BABY` are valid only on a creature.
+mod dino {
+    pub const CLASS: usize = 0x10;
+    pub const TEAM: usize = 0x218;
+    pub const FEMALE: (usize, u32) = (0x14e4, 1 << 21);
+    pub const MATE_BOOST: (usize, u32) = (0x14f0, 1 << 18);
+    pub const BABY: (usize, u32) = (0x1500, 1 << 6);
+}
+/// From a PhysX object to its actor, as `ConvertQueryOverlap` goes: user data (type 1 is a body), the body's component
+/// (a weak pointer), the component's owner once it is cached.
+mod body {
+    pub const USER_DATA: usize = 0x10;
+    pub const COMPONENT: usize = 0x138;
+    pub const OWNER_KNOWN: usize = 0xb8;
+    pub const OWNER: usize = 0xc0;
 }
 /// `PxBase::mConcreteType`: what kind of object this is.
 const CONCRETE_TYPE: usize = 0x08;
@@ -105,6 +131,7 @@ type SweepFn = unsafe extern "system" fn(usize, usize, usize, usize, f32, usize,
 type OverlapFn = unsafe extern "system" fn(usize, usize, usize, usize, *const Query, usize) -> u8;
 type PreFilterFn = unsafe extern "system" fn(usize, usize, usize, usize, usize) -> i32;
 type PostFilterFn = unsafe extern "system" fn(usize, usize, usize) -> i32;
+type MateFn = unsafe extern "system" fn(usize);
 type SetFilterFn = unsafe extern "system" fn(usize, *const [u32; 4]);
 /// `getActor()` takes nothing. The spare argument is a scratch buffer, so a wrong slot that fills one in writes there.
 type GetActorFn = unsafe extern "system" fn(usize, *mut [u64; 16]) -> usize;
@@ -157,6 +184,13 @@ unsafe extern "system" fn sweep(s: usize, what: usize, at: usize, dir: usize, fa
 
 unsafe extern "system" fn overlap(s: usize, what: usize, at: usize, hits: usize, q: *const Query, filter: usize) -> u8 {
     let stock: OverlapFn = unsafe { transmute_addr(OVERLAP.load(Relaxed)) };
+    if let Some(for_mate) = MATE.take().filter(|_| unsafe { &*q }.words[1] == MATE_TYPES && slot::<usize>(filter, 0) == Some(PRE_FILTER_FN.load(Relaxed))) {
+        let Some(me) = for_mate.me else { return unsafe { stock(s, what, at, hits, q, filter) } };
+        let vtable = [fn_addr(mate_pre as PreFilterFn), fn_addr(mate_post as PostFilterFn), fn_addr(nothing as unsafe extern "system" fn(usize, u32) -> usize)];
+        let mates = MateFilter { vtable: &vtable, inner: filter, me };
+        let less = unsafe { narrow(q, filter) };
+        return unsafe { stock(s, what, at, hits, less.as_ref().map_or(q, std::ptr::from_ref), std::ptr::from_ref(&mates) as usize) };
+    }
     unsafe { search(2, q, filter, |q, filter| stock(s, what, at, hits, q, filter)) }
 }
 
@@ -164,6 +198,101 @@ unsafe extern "system" fn overlap(s: usize, what: usize, at: usize, hits: usize,
 unsafe fn search(kind: usize, q: *const Query, filter: usize, run: impl Fn(*const Query, usize) -> u8) -> u8 {
     let Some(less) = (unsafe { narrow(q, filter) }) else { return run(q, filter) };
     if checking() { check::search(kind, q, &less, filter, run) } else { run(&less, filter) }
+}
+
+/// What the mate test compares.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Creature {
+    at: usize,
+    class: usize,
+    team: i32,
+    female: bool,
+    baby: bool,
+}
+
+impl Creature {
+    fn read(at: usize) -> Option<Self> {
+        let bit = |(offset, bit): (usize, u32)| Some(field::<u32>(at, offset)? & bit != 0);
+        Some(Self { at, class: field(at, dino::CLASS)?, team: field(at, dino::TEAM)?, female: bit(dino::FEMALE)?, baby: bit(dino::BABY)? })
+    }
+
+    /// ARK's own test, on two creatures of one species.
+    fn could_mate(&self, other: &Self) -> bool {
+        other.class == self.class && other.team == self.team && other.at != self.at && !other.baby && other.female != self.female
+    }
+}
+
+/// Set just before a mate search and taken by the first overlap in it, so nothing the creature's own scripts look for
+/// afterwards is ever filtered. Without `me` that overlap is left as it is (for the check).
+#[derive(Clone, Copy)]
+struct ForMate {
+    me: Option<Creature>,
+}
+thread_local! {
+    static MATE: Cell<Option<ForMate>> = const { Cell::new(None) };
+}
+static MATE_FN: AtomicUsize = AtomicUsize::new(0);
+static OBJECTS: AtomicUsize = AtomicUsize::new(0);
+
+#[repr(C)]
+struct MateFilter {
+    vtable: *const [usize; 3],
+    inner: usize,
+    me: Creature,
+}
+
+/// The actor a PhysX object belongs to, or none when any step is not the plain case.
+fn actor_of(owner: usize) -> Option<usize> {
+    let user = field::<usize>(owner, body::USER_DATA)?;
+    if field::<u32>(user, 0)? != 1 {
+        return None;
+    }
+    let [index, serial] = field::<[i32; 2]>(field(user, 8)?, body::COMPONENT)?;
+    let all = OBJECTS.load(Relaxed);
+    if serial == 0 || !(0..field::<i32>(all, 0x24)?).contains(&index) {
+        return None;
+    }
+    let chunk = field::<usize>(field(all, 0x10)?, (index as usize >> 16) * 8)?;
+    let item = (index as usize & 0xffff) * 16;
+    let component = (field::<i32>(chunk, item + 8)? == serial).then(|| field::<usize>(chunk, item))??;
+    (field::<u32>(component, body::OWNER_KNOWN)? & 1 != 0).then(|| field(component, body::OWNER))?.filter(|a| *a != 0)
+}
+
+/// True only when ARK's test is certain to turn this object down.
+fn no_mate(me: &Creature, owner: usize) -> bool {
+    let Some(actor) = actor_of(owner) else { return false };
+    // The rest of the test may only be read from a creature, and one of my species is one.
+    field::<usize>(actor, dino::CLASS).is_some_and(|class| class != me.class) || Creature::read(actor).is_some_and(|it| !me.could_mate(&it))
+}
+
+unsafe extern "system" fn mate_pre(this: usize, q: usize, shape: usize, owner: usize, want: usize) -> i32 {
+    let Some(f) = (unsafe { mine::<MateFilter>(this) }) else { return 0 };
+    if no_mate(&f.me, owner) {
+        return 0;
+    }
+    // Only set around ARK's own filter, so this is its method.
+    let stock: PreFilterFn = unsafe { transmute_addr(PRE_FILTER_FN.load(Relaxed)) };
+    unsafe { stock(f.inner, q, shape, owner, want) }
+}
+
+unsafe extern "system" fn mate_post(this: usize, q: usize, hit: usize) -> i32 {
+    let Some(f) = (unsafe { mine::<MateFilter>(this) }) else { return 0 };
+    slot::<PostFilterFn>(f.inner, 8).map_or(0, |stock| unsafe { stock(f.inner, q, hit) })
+}
+
+unsafe extern "system" fn update_mate_boost(me: usize) {
+    let stock: MateFn = unsafe { transmute_addr(MATE_FN.load(Relaxed)) };
+    let search = |me: Option<Creature>, at: usize| {
+        let before = MATE.replace(Some(ForMate { me }));
+        // SAFETY: the engine's own call.
+        unsafe { stock(at) };
+        MATE.set(before);
+    };
+    match Creature::read(me).filter(|_| READY.load(Acquire) && opt_registry::is_enabled(ids::CPUFIX_SEARCH_LISTS)) {
+        None => unsafe { stock(me) },
+        Some(it) if checking() => check::mate(me, |mine| search(mine.then_some(it), me)),
+        it => search(it, me),
+    }
 }
 
 unsafe extern "system" fn set_query_filter(shape: usize, words: *const [u32; 4]) {
@@ -315,6 +444,12 @@ pub(super) fn install(at: &dyn Fn(&str) -> Option<usize>) {
     SCENE_FN.store(scene, Relaxed);
     PRE_FILTER_FN.store(pre, Relaxed);
     WORLD.store(world, Relaxed);
+    let (Some(objects), Some(mate)) = (at(super::SYM_GUOBJECT_ARRAY), at(SYM_MATE)) else { return };
+    OBJECTS.store(objects, Relaxed);
+    // SAFETY: a whole-instruction prologue of a method that takes nothing. Does nothing of its own until `READY`.
+    if let Err(why) = unsafe { crate::host::hook_detour(mate, PROLOGUE_MATE, fn_addr(update_mate_boost as MateFn), &MATE_FN) } {
+        crate::log(&format!("cpufix: mate search left as it is ({why})"));
+    }
 }
 
 fn checking() -> bool {
@@ -383,10 +518,34 @@ mod check {
         found
     }
 
+    /// Mate searches, answers that differed (must be 0), mates found, and nanoseconds of ARK's way and ours.
+    static MATES: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+
+    /// ARK's search, then ours. The second starts from the first one's answer, so a creature hears of a change only once.
+    pub fn mate(me: usize, search: impl Fn(bool)) {
+        let answer = || field::<u32>(me, dino::MATE_BOOST.0).map(|v| v & dino::MATE_BOOST.1 != 0);
+        let timed = |mine: bool, i: usize| {
+            let began = Instant::now();
+            search(mine);
+            MATES[i].fetch_add(began.elapsed().as_nanos() as u64, Relaxed);
+            answer()
+        };
+        // Whichever goes second finds the memory warm, so they take turns.
+        let first = MATES[0].fetch_add(1, Relaxed) % 2 == 0;
+        let (a, b) = (timed(!first, 3 + !first as usize), timed(first, 3 + first as usize));
+        MATES[1].fetch_add((a != b) as u64, Relaxed);
+        MATES[2].fetch_add((a == Some(true)) as u64, Relaxed);
+    }
+
     pub fn report() {
         static FRAMES: AtomicU64 = AtomicU64::new(0);
         if FRAMES.fetch_add(1, Relaxed) % 1000 != 999 {
             return;
+        }
+        let [n, wrong, found, ark, ours] = [0, 1, 2, 3, 4].map(|i: usize| MATES[i].load(Relaxed));
+        if n > 0 {
+            let us = |ns: u64| ns as f64 / 1e3 / n as f64;
+            crate::log(&format!("cpufix: search check mate: {n} searches, {found} found one, {wrong} answers differ (must be 0); {:.1} us ARK's way, {:.1} us ours", us(ark), us(ours)));
         }
         for (name, r) in ["ray", "sweep", "overlap"].iter().zip(&ROWS) {
             let us = |i: usize| r.ns[i].load(Relaxed) as f64 / 1e3 / r.runs[i].load(Relaxed).max(1) as f64;
@@ -421,6 +580,50 @@ mod tests {
         // Without ARK's filter, or already one list.
         assert_eq!(narrowed(&Query { lists: 0x3, ..STOCK }, 1), None);
         assert_eq!(narrowed(&Query { lists: 0xd, ..STOCK }, 1), None);
+    }
+
+    #[test]
+    fn only_a_grown_teammate_of_the_same_species_and_the_other_sex_is_a_mate() {
+        let me = Creature { at: 1, class: 7, team: 3, female: true, baby: false };
+        let mate = Creature { at: 2, female: false, ..me };
+        assert!(me.could_mate(&mate) && mate.could_mate(&me));
+        for no in [me, Creature { at: 2, ..me }, Creature { class: 8, ..mate }, Creature { team: 4, ..mate }, Creature { baby: true, ..mate }] {
+            assert!(!me.could_mate(&no), "{no:?}");
+        }
+    }
+
+    /// A PhysX object, its body, component, owner and the object table, laid out as in the game.
+    #[test]
+    fn an_object_is_dropped_only_when_its_owner_is_known_and_no_mate() {
+        let block = |n: usize| Box::leak(vec![0u64; n / 8].into_boxed_slice());
+        let at = |b: &[u64]| b.as_ptr().expose_provenance();
+        let creature = |class: u64, female: bool| {
+            let c = block(0x1600);
+            c[dino::CLASS / 8] = class;
+            c[dino::TEAM / 8] = 3;
+            c[0x14e0 / 8] = if female { (dino::FEMALE.1 as u64) << 32 } else { 0 };
+            at(c)
+        };
+        let me = Creature::read(creature(7, true)).unwrap();
+        assert!(me.female && !me.baby && me.team == 3);
+        let (all, chunks, items) = (block(0x40), block(8), block(64));
+        (all[2], all[4], chunks[0]) = (at(chunks) as u64, 4u64 << 32, at(items) as u64);
+        let object = |actor: usize, known: u64, serial: u64| {
+            let (o, user, b, c) = (block(0x18), block(16), block(0x140), block(0xc8));
+            (o[2], user[0], user[1], b[0x138 / 8]) = (at(user) as u64, 1, at(b) as u64, 2 | serial << 32);
+            (c[0xb8 / 8], c[0xc0 / 8]) = (known, actor as u64);
+            (at(o), at(c) as u64)
+        };
+        OBJECTS.store(at(all), Relaxed);
+        let mut dropped = |actor: usize, known: u64, serial: u64| {
+            let (o, component) = object(actor, known, serial);
+            (items[4], items[5]) = (component, 9);
+            no_mate(&me, o)
+        };
+        assert!(!dropped(creature(7, false), 1, 9), "a mate stays");
+        assert!(dropped(creature(7, true), 1, 9) && dropped(creature(8, false), 1, 9) && dropped(me.at, 1, 9));
+        // Owner not cached yet, or the component gone: ARK's own code decides.
+        assert!(!dropped(creature(8, false), 0, 9) && !dropped(creature(8, false), 1, 5));
     }
 
     #[test]
