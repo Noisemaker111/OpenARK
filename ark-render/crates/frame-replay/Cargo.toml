@@ -1,0 +1,61 @@
+[package]
+name = "frame-replay"
+version = "0.1.0"
+edition = "2024"
+description = "Replays recorded ARK frames (every D3D11 call and its data) without the game, to time and compare rendering changes"
+
+# Standalone: a Windows-only tool, not part of the shipped client workspace.
+[workspace]
+
+# Everything that talks to D3D11 or Windows. Off by default: the landing checks run on Linux, where only the reading
+# and safety code (and its tests) build. `build.sh` turns it on.
+[features]
+windows-tools = ["dep:windows"]
+
+[[bin]]
+name = "frame-replay"
+path = "src/main.rs"
+required-features = ["windows-tools"]
+
+[[bin]]
+name = "recorder"
+required-features = ["windows-tools"]
+
+[[bin]]
+name = "quiet-recorder"
+required-features = ["windows-tools"]
+
+[[bin]]
+name = "record-sample"
+required-features = ["windows-tools"]
+
+[dependencies]
+quick-xml = "0.41"
+zip = { version = "9.10", default-features = false, features = ["deflate"] }
+png = "0.18"
+rayon = "1.12"
+
+[dependencies.windows]
+version = "0.62"
+optional = true
+features = [
+  "Win32_Foundation",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_Performance",
+  "Win32_Security",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+debug = "line-tables-only"
+opt-level = 2
