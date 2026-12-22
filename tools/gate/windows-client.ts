@@ -406,7 +406,7 @@ function pcPdb(): string | null {
   return candidates.find((p) => existsSync(p)) ?? null;
 }
 
-async function provisionOne(r: string, spec: Spec, channel: string, main: string, url: string, hasSpecOnMain: boolean, pdbOnly: boolean): Promise<{ runner: string; ok: boolean; lines: string[] }> {
+async function provisionOne(r: string, spec: Spec, channel: string, main: string, url: string, hasSpecOnMain: boolean, pdbOnly: boolean, ahead?: { sha: string; bundle: Uint8Array }): Promise<{ runner: string; ok: boolean; lines: string[] }> {
   const out: string[] = [`${r}:`];
   const has = onRunner(r, `f="$HOME/.cache/compute-pool/inputs-v1/${spec.pdbSha256}"; [ -f "$f" ] && echo "${spec.pdbSha256}  $f" | sha256sum -c --status - && echo HAVE || echo MISSING`, { timeoutMs: 120_000 });
   if (!/HAVE/.test(has.out)) {
@@ -432,11 +432,22 @@ async function provisionOne(r: string, spec: Spec, channel: string, main: string
   out.push(`  rustup ${channel} ${spec.target}: ${tgt.out.trim().split("\n").pop()}`);
   if (pdbOnly || !hasSpecOnMain) return { runner: r, ok: true, lines: out };
   let ok = true;
+  const sha = ahead?.sha ?? main;
+  if (ahead) {
+    // The commit is not on origin yet, so hand it to the door clone as a bundle.
+    const put = onRunner(r, `cd "$HOME/door/OpenARK" && GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags '${url}' '+refs/heads/main:refs/door/trunk' && cat > "$HOME/door/warm-ahead.bundle" && git fetch -q --no-tags "$HOME/door/warm-ahead.bundle" HEAD && echo GOT`, { timeoutMs: 10 * 60_000, input: ahead.bundle });
+    if (!/GOT/.test(put.out)) {
+      out.push(`  could not send ${sha.slice(0, 10)}: ${put.out.trim().slice(-300)}`);
+      return { runner: r, ok: false, lines: out };
+    }
+  }
   const t1 = Date.now();
-  const warm = runInSeat(r, "client-warm.sh", warmSlotsScript(spec, main, url), 60 * 60_000);
+  const warm = runInSeat(r, "client-warm.sh", warmSlotsScript(spec, sha, url), 60 * 60_000);
   const lines = warm.out.trim().split("\n").filter((l) => l.startsWith("warm"));
-  out.push(`  door slots warmed at ${main.slice(0, 10)} in ${((Date.now() - t1) / 1000).toFixed(1)} s:\n${lines.map((l) => `    ${l}`).join("\n")}`);
-  if (lines.some((l) => /could not|FAILED|no door clone/.test(l))) ok = false;
+  out.push(`  door slots warmed at ${sha.slice(0, 10)} in ${((Date.now() - t1) / 1000).toFixed(1)} s:\n${lines.map((l) => `    ${l}`).join("\n")}`);
+  if (!lines.length || lines.some((l) => /could not|FAILED|no door clone/.test(l))) ok = false;
+  // A commit ahead of main is only warmed; its proof comes from landing it.
+  if (ahead) return { runner: r, ok, lines: out };
   const t0 = Date.now();
   const c = compileOn(r, main);
   out.push(c.ok ? `  origin/main ${main.slice(0, 10)} compiled in ${((Date.now() - t0) / 1000).toFixed(1)} s` : `  compile of origin/main failed${c.env ? " (runner)" : ""}:\n${c.out.trim().split("\n").slice(-20).join("\n")}`);
@@ -452,7 +463,16 @@ async function provision(args: string[] = []): Promise<number> {
   const hasSpecOnMain = git(["cat-file", "-e", `origin/main:${SPEC_FILE}`]).code === 0;
   const main = hasSpecOnMain ? git(["rev-parse", "origin/main"]).out.trim() : "";
   const url = hasSpecOnMain ? httpsUrl(git(["remote", "get-url", "origin"]).out) : "";
-  const results = await Promise.all(doorRunners().map((r) => provisionOne(r, spec, channel, main, url, hasSpecOnMain, pdbOnly)));
+  // `--at <rev>`: warm for a commit that cannot land cold (a new, heavy dependency puts door over its budget).
+  const at = args.indexOf("--at");
+  let ahead: { sha: string; bundle: Uint8Array } | undefined;
+  if (at >= 0) {
+    const sha = resolveRev(args[at + 1] ?? "HEAD");
+    const b = spawnSync("git", ["bundle", "create", "-", "origin/main..HEAD"], { cwd: root, maxBuffer: 256 << 20 });
+    if (sha !== resolveRev("HEAD") || b.status !== 0) throw new Error("--at takes the checked-out commit, ahead of origin/main");
+    ahead = { sha, bundle: b.stdout };
+  }
+  const results = await Promise.all(doorRunners().map((r) => provisionOne(r, spec, channel, main, url, hasSpecOnMain, pdbOnly, ahead)));
   for (const res of results) console.log(res.lines.join("\n"));
   return results.some((r) => !r.ok) ? 1 : 0;
 }
@@ -471,6 +491,7 @@ export const DOOR_SLOTS = ["1", "2", "3", "4", "after"];
 export const LINUX_WARM_WORKSPACES: { ws: string; excludeCheck: string[]; excludeTests: string[] }[] = [
   { ws: "", excludeCheck: [], excludeTests: [] },
   { ws: "ark-render", excludeCheck: ["ark-render", "ark-loader"], excludeTests: ["ark-render", "ark-loader", "ark-panel"] },
+  { ws: "installer/crates/openark-ui", excludeCheck: [], excludeTests: [] },
   ...[
     "games/evolved/ark-ai",
     "games/evolved/ark-bp-thunks",
@@ -572,6 +593,6 @@ if (import.meta.main) {
     process.exit(res.ok ? 0 : 1);
   }
   if (cmd === "provision") process.exit(await provision(rest));
-  console.log("usage: openark client-compile key|verify|ensure [<rev>] | provision [--pdb-only]\n       bun tools/gate/windows-client.ts run [-p <crate>]...   (door, on a runner)");
+  console.log("usage: openark client-compile key|verify|ensure [<rev>] | provision [--pdb-only | --at HEAD]\n       bun tools/gate/windows-client.ts run [-p <crate>]...   (door, on a runner)");
   process.exit(2);
 }
