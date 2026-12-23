@@ -1,0 +1,67 @@
+/// Hermetic unit tests for UE 4.5 / ARK UDP client framing, pre-connect, and A2S parser.
+namespace blood_ark_client
+
+test "ARK pre-connect packet embeds magic at 0x40 and BuildId 361 at 0x50" {
+    let pkt = build_client_ark_preconnect(ARK_NET_BUILD_ID)
+    assert pkt.len() == 0x9Cu64
+    assert pkt[0x40] == 0xF5u8 && pkt[0x41] == 0x4Fu8 && pkt[0x4F] == 0x1Du8
+    assert std.bytes.load_u32_le(pkt.view_of(), 0x50u64) == ARK_NET_BUILD_ID
+}
+
+test "UE4.5 client control channel packet framing and trailing-bit decoding round-trip" {
+    let conn = ClientNetConn.new()
+    let raw_hello = conn.frame_control_packet(true, build_nmt_hello_payload())
+    assert !raw_hello.is_empty()
+    assert raw_hello[raw_hello.len() - 1u64] != 0u8
+
+    // Parse back using ClientNetConn.receive_server_packet (identical wire framing without ack hash)
+    let rx_conn = ClientNetConn.new()
+    let bunches = rx_conn.receive_server_packet(raw_hello.view_of())?
+    assert bunches.len() == 1u64
+    assert bunches[0].ch_index == 0u32
+    assert bunches[0].ch_type == NET_CH_CONTROL
+    let br = ClientBitReader.new(bunches[0].num_bits)
+    assert br.read_u8(bunches[0].data.view_of())? == NMT_OP_HELLO
+    assert br.read_u8(bunches[0].data.view_of())? == 1u8
+    assert br.read_fstring(bunches[0].data.view_of())? == ""
+    assert br.read_i32(bunches[0].data.view_of())? == ARK_NET_MIN_VER
+    assert br.read_i32(bunches[0].data.view_of())? == ARK_NET_WIN_VER
+}
+
+test "Client A2S_INFO query builder and reply parser match Valve Source Engine format" {
+    let q = build_client_a2s_info_query()
+    assert q.len() == 25u64
+    assert q[0] == 0xFFu8 && q[4] == 84u8
+
+    // Build minimal valid A2S_INFO reply with EDF port 7777
+    let r = std.bytes.Bytes.new()
+    r.push_byte(0xFFu8); r.push_byte(0xFFu8); r.push_byte(0xFFu8); r.push_byte(0xFFu8)
+    r.push_byte(73u8) // 'I'
+    r.push_byte(0x11u8)
+    r.push_str("OpenARK Blood"); r.push_byte(0u8)
+    r.push_str("TheIsland"); r.push_byte(0u8)
+    r.push_str("ark_survival_evolved"); r.push_byte(0u8)
+    r.push_str("ARK: Survival Evolved"); r.push_byte(0u8)
+    r.push_u16_le(0u16)
+    r.push_byte(3u8)  // players
+    r.push_byte(70u8) // max_players
+    r.push_byte(0u8)  // bots
+    r.push_byte(100u8)
+    r.push_byte(108u8)
+    r.push_byte(0u8)
+    r.push_byte(1u8)
+    r.push_str("1.0.0.0"); r.push_byte(0u8)
+    r.push_byte(0x80u8) // EDF game port
+    r.push_u16_le(7777u16)
+    let raw = std.bytes.Bytes.into_vec(move r)
+
+    let .Some(info) = parse_client_a2s_info(raw.view_of()) else {
+        assert false
+        return
+    }
+    assert info.server_name == "OpenARK Blood"
+    assert info.map_name == "TheIsland"
+    assert info.players == 3u8
+    assert info.max_players == 70u8
+    assert info.game_port == .Some(7777u16)
+}

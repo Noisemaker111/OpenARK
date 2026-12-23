@@ -287,6 +287,25 @@ pub fn Ue4Package.class_of(pkg: Ue4Package, ex: ExportItem) -> str {
     "<export>"
 }
 
+/// Resolves a UE4 package object index (`<0` import, `>0` export, `0` null) to its object name.
+pub fn Ue4Package.resolve_object_name(pkg: Ue4Package, obj_index: i32) -> str {
+    if obj_index == 0i32 {
+        return ""
+    }
+    if obj_index < 0i32 {
+        let idx = (-obj_index - 1i32).to_u64()
+        if idx < pkg.imports.len() {
+            return pkg.imports[idx].object_name.clone()
+        }
+        return ""
+    }
+    let idx = (obj_index - 1i32).to_u64()
+    if idx < pkg.exports.len() {
+        return pkg.exports[idx].object_name.clone()
+    }
+    ""
+}
+
 pub fn Ue4Package.find_export_of_class(pkg: Ue4Package, class_name: str) -> Option<u64> {
     for i in 0..pkg.exports.len() {
         if str_eq_nocase(pkg.class_of(pkg.exports[i]), class_name) {
@@ -432,14 +451,21 @@ pub fn parse_package(data: [u8]) -> Ue4Package fails { Ue4Error } {
         })
     }
 
-    // Read Export table (76 bytes when UE4 ver >= 405, 68 bytes when < 405)
+    // Read Export table (76 bytes when UE4 ver >= 405 or inferred stride >= 76, else 68 bytes)
     if export_count < 0i32 || export_offset < 0i32 || export_offset.to_u64() > total_header_size {
         fail uerr("invalid Export table offset/count ($export_offset, $export_count)")
     }
-    let er = Reader.at(export_offset.to_u64(), total_header_size)
-    let wide = file_ver >= VER_ARK_64BIT_EXPORT
+    let inferred_stride = if export_count > 0i32 && _depends_offset > export_offset {
+        let span = _depends_offset - export_offset
+        if (span % export_count) == 0i32 { span / export_count } else { 0i32 }
+    } else {
+        0i32
+    }
+    let wide = file_ver >= VER_ARK_64BIT_EXPORT || inferred_stride >= 76i32
+    let stride_u64 = if inferred_stride >= 68i32 { inferred_stride.to_u64() } else if wide { 76u64 } else { 68u64 }
     let exports = Vec.with_capacity<ExportItem>(export_count.to_u64())
-    for _ in 0..export_count.to_u64() {
+    for ei in 0..export_count.to_u64() {
+        let er = Reader.at(export_offset.to_u64() + ei * stride_u64, total_header_size)
         let class_index = er.i32(data)?
         let super_index = er.i32(data)?
         let outer = er.i32(data)?
@@ -448,7 +474,6 @@ pub fn parse_package(data: [u8]) -> Ue4Package fails { Ue4Error } {
         let object_flags = er.u32(data)?
         let serial_size_i64 = if wide { er.i64(data)? } else { er.i32(data)?.to_i64() }
         let serial_offset_i64 = if wide { er.i64(data)? } else { er.i32(data)?.to_i64() }
-        er.skip(36u64)? // forced_export, not_for_client, not_for_server, guid(16), pkg_flags, not_for_editor_game
         if serial_size_i64 < 0i64 || serial_offset_i64 < 0i64 {
             fail uerr("negative export serial span ($serial_offset_i64, $serial_size_i64)")
         }
@@ -1215,6 +1240,193 @@ priv fn decode_texture2d_at(pkg: Ue4Package, data: [u8], at: u64, max_dim: u64) 
         fail uerr("no mip level <= $max_dim")
     }
     DecodedTexture { format: fmt, mips: move mips }
+}
+
+/// One raw (still block-compressed for BC1/BC3/BC5) cooked mip level for direct GPU upload.
+@derive(Eq, Show)
+pub struct RawTextureMip {
+    pub width: u64
+    pub height: u64
+    pub raw_bytes: Vec<u8>
+}
+
+/// Decoded UE 4.5 `UTexture2D` header + top raw mip (no CPU block decompression needed when GPU supports BC).
+@derive(Eq, Show)
+pub struct DecodedRawTexture {
+    pub format: PixelFormat
+    pub mip_count: u64
+    pub top_mip: RawTextureMip
+}
+
+priv fn decode_texture2d_raw_at(pkg: Ue4Package, data: [u8], at: u64, max_dim: u64) -> DecodedRawTexture fails { Ue4Error } {
+    let r = Reader.at(at, data.len())
+    let fmt_str = r.fstring(data)?
+    let fmt = if fmt_str == "PF_B8G8R8A8" {
+        PixelFormat.Bgra8
+    } else if fmt_str == "PF_G8" {
+        PixelFormat.G8
+    } else if fmt_str == "PF_DXT1" {
+        PixelFormat.Dxt1
+    } else if fmt_str == "PF_DXT5" {
+        PixelFormat.Dxt5
+    } else if fmt_str == "PF_BC5" {
+        PixelFormat.Bc5
+    } else {
+        fail uerr("unsupported pixel format $fmt_str")
+    }
+    r.skip(4u64)? // FirstMipToSerialize
+    let mip_count = r.count(data, 24u64)?
+    if mip_count == 0u64 || mip_count > 20u64 {
+        fail uerr("invalid mip count $mip_count")
+    }
+    let chosen: Option<RawTextureMip> = .None
+    for _ in 0..mip_count {
+        let _cooked = r.i32(data)?
+        let flags = r.u32(data)?
+        let _elem_count = r.i32(data)?
+        let size_i32 = r.i32(data)?
+        let offset_i64 = r.i64(data)?
+        if size_i32 < 0i32 {
+            fail uerr("negative mip bulk size $size_i32")
+        }
+        let size = size_i32.to_u64()
+        let payload_start = if (flags & BULKDATA_FORCE_INLINE_PAYLOAD) != 0u32 {
+            let s = r.pos
+            r.skip(size)?
+            s
+        } else {
+            let start_i64 = pkg.bulk_data_start.to_i64() + offset_i64
+            if start_i64 < 0i64 || start_i64.to_u64() > data.len() || size > data.len() - start_i64.to_u64() {
+                fail uerr("external bulk mip [$start_i64, +$size) outside package")
+            }
+            start_i64.to_u64()
+        }
+        let w_i32 = r.i32(data)?
+        let h_i32 = r.i32(data)?
+        if w_i32 <= 0i32 || h_i32 <= 0i32 || w_i32 > 16384i32 || h_i32 > 16384i32 {
+            fail uerr("invalid mip dimensions ${w_i32}x${h_i32}")
+        }
+        let w = w_i32.to_u64()
+        let h = h_i32.to_u64()
+        if chosen.is_none() && w <= max_dim && h <= max_dim {
+            let copy = Vec.with_capacity<u8>(size)
+            for k in 0..size {
+                copy.push(data[payload_start + k])
+            }
+            chosen = .Some(RawTextureMip { width: w, height: h, raw_bytes: move copy })
+        }
+    }
+    let .Some(top_mip) = chosen else {
+        fail uerr("no mip level <= $max_dim")
+    }
+    DecodedRawTexture { format: fmt, mip_count, top_mip: move top_mip }
+}
+
+/// Extracts the highest-resolution raw mip `<= max_dim` directly from a cooked UE 4.5 `UTexture2D` `.uasset`.
+/// Avoids CPU BC1/BC3/BC5 decompression when uploading directly to a WebGPU BC-capable device.
+pub fn decode_texture2d_raw(data: [u8], max_dim: u64) -> DecodedRawTexture fails { Ue4Error } {
+    let pkg = parse_package(data)?
+    let from = pkg.total_header_size
+    if from < 4u64 {
+        from = 4u64
+    }
+    let last_err = "not a cooked UE 4.5 Texture2D (no PF_ anchor)"
+    let i = from
+    while i + 3u64 <= data.len() {
+        if data[i] == 80u8 && data[i + 1u64] == 70u8 && data[i + 2u64] == 95u8 {
+            let res = try decode_texture2d_raw_at(pkg, data, i - 4u64, max_dim)
+            match res {
+                .Ok(tex) => return tex
+                .Err(e) => last_err = e.detail
+            }
+        }
+        i += 1u64
+    }
+    fail uerr(last_err)
+}
+
+priv fn sat_f32(v: f32) -> f32 {
+    if v < 0.0f32 { 0.0f32 } else if v > 1.0f32 { 1.0f32 } else { v }
+}
+
+priv fn min_f32(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
+priv fn max_f32(a: f32, b: f32) -> f32 {
+    if a > b { a } else { b }
+}
+
+/// Applies ARK's 6-region creature colorization mask (`*_colorize_m.uasset`) onto a decoded RGBA8 diffuse
+/// texture (`*_colorize_d.uasset`), matching `ark-mesh-preview/src/material.rs::colorize`.
+/// `region_rgb` contains 6 `(r, g, b)` linear-ish color multipliers in `[0, 1]` for R, G, B, Y, C, M.
+pub fn apply_ark_colorize_mask(
+    diff_w: u64,
+    diff_h: u64,
+    diff_rgba: [u8],
+    mask_w: u64,
+    mask_h: u64,
+    mask_rgba: [u8],
+    region_rgb: [(f32, f32, f32)],
+) -> Vec<u8> {
+    let out = Vec.filled(diff_w * diff_h * 4u64, 255u8)
+    if region_rgb.len() < 6u64 || diff_w == 0u64 || diff_h == 0u64 || mask_w == 0u64 || mask_h == 0u64 {
+        for i in 0..out.len() {
+            if i < diff_rgba.len() { out[i] = diff_rgba[i] }
+        }
+        return out
+    }
+    let (c0r, c0g, c0b) = region_rgb[0]
+    let (c1r, c1g, c1b) = region_rgb[1]
+    let (c2r, c2g, c2b) = region_rgb[2]
+    let (c3r, c3g, c3b) = region_rgb[3]
+    let (c4r, c4g, c4b) = region_rgb[4]
+    let (c5r, c5g, c5b) = region_rgb[5]
+
+    for y in 0..diff_h {
+        let my = (y * mask_h) / diff_h
+        for x in 0..diff_w {
+            let mx = (x * mask_w) / diff_w
+            let di = (y * diff_w + x) * 4u64
+            let mi = (my * mask_w + mx) * 4u64
+            let dr = diff_rgba[di].to_f32() / 255.0f32
+            let dg = diff_rgba[di + 1u64].to_f32() / 255.0f32
+            let db = diff_rgba[di + 2u64].to_f32() / 255.0f32
+            let da = diff_rgba[di + 3u64]
+
+            let mr = mask_rgba[mi].to_f32() / 255.0f32
+            let mg = mask_rgba[mi + 1u64].to_f32() / 255.0f32
+            let mb = mask_rgba[mi + 2u64].to_f32() / 255.0f32
+
+            let w0 = sat_f32(mr - mg - mb)
+            let w1 = sat_f32(mg - mr - mb)
+            let w2 = sat_f32(mb - mr - mg)
+            let w3 = min_f32(mg, mr)
+            let w4 = min_f32(mb, mg)
+            let w5 = min_f32(mb, mr)
+
+            let pr = w0 * c0r + w1 * c1r + w2 * c2r + w3 * c3r + w4 * c4r + w5 * c5r
+            let pg = w0 * c0g + w1 * c1g + w2 * c2g + w3 * c3g + w4 * c4g + w5 * c5g
+            let pb = w0 * c0b + w1 * c1b + w2 * c2b + w3 * c3b + w4 * c4b + w5 * c5b
+
+            let lr = pr * dr
+            let lg = pg * dg
+            let lb = pb * db
+            let avg = (lr + lg + lb) / 3.0f32
+            let white = min_f32(mb, min_f32(mg, mr))
+            let claimed = sat_f32(white + max_f32(mr, max_f32(mg, mb)))
+
+            let fr = dr * (1.0f32 - claimed) + sat_f32((lr - avg) * 1.2f32 + avg)
+            let fg = dg * (1.0f32 - claimed) + sat_f32((lg - avg) * 1.2f32 + avg)
+            let fb = db * (1.0f32 - claimed) + sat_f32((lb - avg) * 1.2f32 + avg)
+
+            out[di] = f32_to_u8(fr)
+            out[di + 1u64] = f32_to_u8(fg)
+            out[di + 2u64] = f32_to_u8(fb)
+            out[di + 3u64] = da
+        }
+    }
+    out
 }
 
 /// Decodes a cooked UE 4.5 / ARK `UTexture2D` `.uasset` (inline or external `FByteBulkData`).

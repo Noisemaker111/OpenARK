@@ -1,0 +1,100 @@
+/// Hermetic unit tests for UE 4.5 `USkeletalMesh` decoding, raw BC/RGBA mip extraction,
+/// and ARK 6-region dino colorization masks.
+namespace blood_ark_client
+
+priv fn skel_approx(a: f32, b: f32, eps: f32) -> bool {
+    let d = a - b
+    (if d < 0.0f32 { -d } else { d }) <= eps
+}
+
+test "UE4.5 USkeletalMesh decodes reference skeleton, rigid/soft bone weights, and f16/f32 UVs" {
+    let verts = [
+        SkelMeshVertex {
+            px: 0.0f32, py: 0.0f32, pz: 0.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 0.10f32, v: 0.20f32,
+            bone0: 0u16, bone1: 1u16, bone2: 0u16, bone3: 0u16,
+            weight0: 0.75f32, weight1: 0.25f32, weight2: 0.0f32, weight3: 0.0f32,
+        },
+        SkelMeshVertex {
+            px: 40.0f32, py: 0.0f32, pz: 10.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 0.90f32, v: 0.25f32,
+            bone0: 1u16, bone1: 0u16, bone2: 0u16, bone3: 0u16,
+            weight0: 1.0f32, weight1: 0.0f32, weight2: 0.0f32, weight3: 0.0f32,
+        },
+        SkelMeshVertex {
+            px: 20.0f32, py: 35.0f32, pz: 60.0f32,
+            nx: 0.0f32, ny: -0.5f32, nz: 0.866f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: -1.0f32,
+            u: 0.50f32, v: 0.85f32,
+            bone0: 1u16, bone1: 0u16, bone2: 0u16, bone3: 0u16,
+            weight0: 0.50f32, weight1: 0.50f32, weight2: 0.0f32, weight3: 0.0f32,
+        },
+    ]
+    let idxs = [0u32, 1u32, 2u32]
+    let secs = [SkelMeshSection { material_index: 0u32, first_index: 0u32, num_triangles: 1u32 }]
+
+    // Half-precision UVs + 4 bone influences
+    let raw4 = encode_cooked_skeletal_mesh_uasset(
+        "SK_Dino_Test4",
+        verts,
+        idxs,
+        secs,
+        SkelMeshEncodeOptions { full_precision_uvs: false, extra_influences: false },
+    )
+    let sm4 = decode_skeletal_mesh(raw4.view_of())?
+    assert sm4.object_name == "SK_Dino_Test4"
+    assert sm4.bones.len() == 2u64
+    assert sm4.bones[0].parent == .None
+    assert sm4.bones[1].parent == .Some(0u64)
+    assert skel_approx(sm4.bones[1].local.pos_z, 50.0f32, 0.01f32)
+    assert sm4.vertices.len() == 3u64
+    assert sm4.indices.len() == 3u64
+    assert sm4.max_influences == 4u32
+    assert !sm4.full_precision_uvs
+    assert sm4.vertices[0].bone0 == 0u16 && sm4.vertices[0].bone1 == 1u16
+    assert skel_approx(sm4.vertices[0].weight0, 0.75f32, 0.02f32)
+    assert skel_approx(sm4.vertices[0].weight1, 0.25f32, 0.02f32)
+    assert skel_approx(sm4.vertices[2].pz, 60.0f32, 0.01f32)
+    assert sm4.vertices[2].tangent_sign < 0.0f32
+
+    // Full-precision UVs + 8 bone influences
+    let raw8 = encode_cooked_skeletal_mesh_uasset(
+        "SK_Dino_Test8",
+        verts,
+        idxs,
+        secs,
+        SkelMeshEncodeOptions { full_precision_uvs: true, extra_influences: true },
+    )
+    let sm8 = decode_skeletal_mesh(raw8.view_of())?
+    assert sm8.max_influences == 8u32
+    assert sm8.full_precision_uvs
+    assert skel_approx(sm8.vertices[0].u, 0.10f32, 0.001f32)
+    assert skel_approx(sm8.vertices[2].v, 0.85f32, 0.001f32)
+
+    // Pack to 64-byte GPU vertex buffer with grounding
+    let gpu_m = pack_skeletal_mesh_section_to_gpu(sm4, 0i32, 0.0f32, 0.0f32, 0.0f32, 0.01f32, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32)
+    assert gpu_m.vertex_count == 3u32
+    assert gpu_m.index_count == 3u32
+    assert gpu_m.vertex_bytes.len() == 3u64 * GPU_VERTEX_STRIDE
+}
+
+test "ARK 6-region colorize mask tints claimed regions and preserves unclaimed diffuse" {
+    let diff = [200u8, 200u8, 200u8, 255u8, 180u8, 120u8, 90u8, 255u8]
+    // Pixel 0 = red region (region 0), Pixel 1 = black (unclaimed)
+    let mask = [255u8, 0u8, 0u8, 255u8, 0u8, 0u8, 0u8, 255u8]
+    let colors = [
+        (0.8f32, 0.1f32, 0.1f32),
+        (0.1f32, 0.8f32, 0.1f32),
+        (0.1f32, 0.2f32, 0.8f32),
+        (0.9f32, 0.8f32, 0.1f32),
+        (0.1f32, 0.8f32, 0.8f32),
+        (0.8f32, 0.1f32, 0.8f32),
+    ]
+    let out = apply_ark_colorize_mask(2u64, 1u64, diff, 2u64, 1u64, mask, colors)
+    assert out[0] > out[1] && out[0] > out[2]
+    assert out[4] == 180u8 && out[5] == 120u8 && out[6] == 90u8
+}

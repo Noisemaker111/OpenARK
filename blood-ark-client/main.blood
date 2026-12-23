@@ -1,8 +1,12 @@
-/// OpenARK Blood Client CLI entrypoint.
+/// OpenARK Blood Client CLI entrypoint (Slice 2).
 ///
 /// Commands:
-///   render [out.png] [--width W] [--height H] [--bench N] [--uasset FILE]
+///   showcase <out.png> [--width W] [--height H] [--bench N] [--max-tex N]
+///                      [--content-root DIR] [--cam-eye X,Y,Z] [--cam-target X,Y,Z]
+///                      [--prop "mesh=...|diff=...|norm=...|mask=...|sec=...|pos=X,Y,Z|scale=S|yaw=DEG|alpha=A|rough=R|spec=S|palette=NAME"]...
 ///   inspect <path.uasset>
+///   join <ip:game_port> [--query-port P] [--name Survivor] [--timeout MS]
+///   render [out.png] [--width W] [--height H] [--bench N] [--uasset FILE]
 ///   self-check
 namespace blood_ark_client
 
@@ -22,6 +26,35 @@ priv fn parse_u64_or(s: str, fallback: u64) -> u64 {
         std.Malformed { .. } => fallback
         std.Overflow { .. } => fallback
     }
+}
+
+priv fn parse_i64_or(s: str, fallback: i64) -> i64 {
+    try {
+        std.num.parse_i64(s)?
+    } catch {
+        std.Malformed { .. } => fallback
+        std.Overflow { .. } => fallback
+    }
+}
+
+priv fn parse_f32_or(s: str, fallback: f32) -> f32 {
+    try {
+        std.num.parse_f64(s)?.to_f32()
+    } catch {
+        std.Malformed { .. } => fallback
+    }
+}
+
+priv fn parse_vec3_csv(s: str, fx: f32, fy: f32, fz: f32) -> (f32, f32, f32) {
+    let parts = s.split(",")
+    if parts.len() < 3u64 {
+        return (fx, fy, fz)
+    }
+    (
+        parse_f32_or(parts[0].trim(), fx),
+        parse_f32_or(parts[1].trim(), fy),
+        parse_f32_or(parts[2].trim(), fz),
+    )
 }
 
 priv fn ns_to_ms(ns: u64) -> f64 {
@@ -51,9 +84,47 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
         write_line("error: failed to build & decode ARK scene")
         return 1u8
     }
+    // Verify hermetic USkeletalMesh round-trip in self-check too
+    let sk_verts = [
+        SkelMeshVertex {
+            px: 0.0f32, py: 0.0f32, pz: 0.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 0.0f32, v: 0.0f32,
+            bone0: 0u16, bone1: 0u16, bone2: 0u16, bone3: 0u16,
+            weight0: 1.0f32, weight1: 0.0f32, weight2: 0.0f32, weight3: 0.0f32,
+        },
+        SkelMeshVertex {
+            px: 10.0f32, py: 0.0f32, pz: 0.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 1.0f32, v: 0.0f32,
+            bone0: 1u16, bone1: 0u16, bone2: 0u16, bone3: 0u16,
+            weight0: 1.0f32, weight1: 0.0f32, weight2: 0.0f32, weight3: 0.0f32,
+        },
+        SkelMeshVertex {
+            px: 0.0f32, py: 10.0f32, pz: 10.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 0.5f32, v: 1.0f32,
+            bone0: 1u16, bone1: 0u16, bone2: 0u16, bone3: 0u16,
+            weight0: 1.0f32, weight1: 0.0f32, weight2: 0.0f32, weight3: 0.0f32,
+        },
+    ]
+    let sk_raw = encode_cooked_skeletal_mesh_uasset(
+        "SK_SelfCheck",
+        sk_verts,
+        [0u32, 1u32, 2u32],
+        [SkelMeshSection { material_index: 0u32, first_index: 0u32, num_triangles: 1u32 }],
+        SkelMeshEncodeOptions { full_precision_uvs: false, extra_influences: false },
+    )
+    let .Ok(sk) = try decode_skeletal_mesh(sk_raw.view_of()) else {
+        write_line("error: failed to decode self-check USkeletalMesh")
+        return 1u8
+    }
     let chk = checksum_actors_soa(scene.actors)
     write_line(
-        "blood-ark-client self-check OK (uassets=${scene.decoded_uasset_count}, bytes=${scene.decoded_total_bytes}, tris=${scene.decoded_total_tris}, actors=${scene.actors.len()}, checksum=$chk)",
+        "blood-ark-client self-check OK (uassets=${scene.decoded_uasset_count}, skel_bones=${sk.bones.len()}, bytes=${scene.decoded_total_bytes}, tris=${scene.decoded_total_tris}, actors=${scene.actors.len()}, checksum=$chk)",
     )
     0u8
 }
@@ -82,15 +153,471 @@ priv fn cmd_inspect(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         )
         return 0u8
     }
-    let tex_res = try decode_texture2d(raw.view_of(), 4096u64)
-    if tex_res is .Ok(tex) {
-        let m0 = tex.mips[0]
-        write_line("Texture2D: format=${tex.format} mips=${tex.mips.len()} top=${m0.width}x${m0.height}")
+    let sk_res = try decode_skeletal_mesh(raw.view_of())
+    if sk_res is .Ok(sk) {
+        write_line(
+            "SkeletalMesh '${sk.object_name}': bones=${sk.bones.len()} verts=${sk.vertices.len()} tris=${sk.indices.len() / 3u64} sections=${sk.sections.len()} materials=${sk.material_names.len()} full_uv=${sk.full_precision_uvs} max_infl=${sk.max_influences} radius=${sk.bounds.sphere_radius}",
+        )
+        for si in 0..sk.sections.len() {
+            let s = sk.sections[si]
+            let mname = if s.material_index.to_u64() < sk.material_names.len() {
+                sk.material_names[s.material_index.to_u64()]
+            } else {
+                ""
+            }
+            write_line("  section[$si]: mat_idx=${s.material_index} ($mname) first=${s.first_index} tris=${s.num_triangles}")
+        }
         return 0u8
     }
-    write_line("Parsed header OK (no StaticMesh or Texture2D payload matched)")
+    let tex_res = try decode_texture2d_raw(raw.view_of(), 4096u64)
+    if tex_res is .Ok(tex) {
+        write_line(
+            "Texture2D: format=${tex.format} mips=${tex.mip_count} top=${tex.top_mip.width}x${tex.top_mip.height} raw_bytes=${tex.top_mip.raw_bytes.len()}",
+        )
+        return 0u8
+    }
+    write_line("Parsed header OK (no StaticMesh, SkeletalMesh, or Texture2D payload matched)")
     0u8
 }
+
+// ============================================================================
+// Real Cooked ARK .uasset Showcase Mode (StaticMesh + SkeletalMesh + BC1/3/5)
+// ============================================================================
+
+priv struct ShowcaseProp {
+    priv mesh_path: str
+    priv diff_path: str
+    priv norm_path: str
+    priv mask_path: str
+    priv section: i32
+    priv px: f32
+    priv py: f32
+    priv pz: f32
+    priv scale: f32
+    priv yaw_deg: f32
+    priv alpha_cutoff: f32
+    priv roughness: f32
+    priv spec_strength: f32
+    priv normal_strength: f32
+    priv tint_r: f32
+    priv tint_g: f32
+    priv tint_b: f32
+    priv palette: str
+}
+
+priv fn resolve_asset_path(root: str, p: str) -> str {
+    if p.is_empty() || root.is_empty() {
+        return p.clone()
+    }
+    // Keep absolute paths (Windows drive `X:` or Unix `/`) unchanged
+    if p.len() >= 2u64 && p.byte(1u64) == 58u8 {
+        return p.clone()
+    }
+    if p.byte(0u64) == 47u8 || p.byte(0u64) == 92u8 {
+        return p.clone()
+    }
+    "$root/$p"
+}
+
+priv fn parse_prop_spec(spec: str) -> ShowcaseProp {
+    let p = ShowcaseProp {
+        mesh_path: "",
+        diff_path: "",
+        norm_path: "",
+        mask_path: "",
+        section: -1i32,
+        px: 0.0f32,
+        py: 0.0f32,
+        pz: 0.0f32,
+        scale: 0.01f32,
+        yaw_deg: 0.0f32,
+        alpha_cutoff: 0.0f32,
+        roughness: 0.58f32,
+        spec_strength: 0.42f32,
+        normal_strength: 1.0f32,
+        tint_r: 1.0f32,
+        tint_g: 1.0f32,
+        tint_b: 1.0f32,
+        palette: "",
+    }
+    let parts = spec.split("|")
+    for i in 0..parts.len() {
+        let seg = parts[i].trim()
+        let eq = seg.find("=") catch { std.NotFound { .. } => continue }
+        let k = seg[0u64..eq].trim()
+        let v = seg[(eq + 1u64)..seg.len()].trim()
+        if k == "mesh" { p.mesh_path = v.clone() }
+        else if k == "diff" { p.diff_path = v.clone() }
+        else if k == "norm" { p.norm_path = v.clone() }
+        else if k == "mask" { p.mask_path = v.clone() }
+        else if k == "sec" { p.section = parse_i64_or(v, -1i64).to_i32() }
+        else if k == "pos" {
+            let (x, y, z) = parse_vec3_csv(v, 0.0f32, 0.0f32, 0.0f32)
+            p.px = x
+            p.py = y
+            p.pz = z
+        }
+        else if k == "scale" { p.scale = parse_f32_or(v, 0.01f32) }
+        else if k == "yaw" { p.yaw_deg = parse_f32_or(v, 0.0f32) }
+        else if k == "alpha" { p.alpha_cutoff = parse_f32_or(v, 0.0f32) }
+        else if k == "rough" { p.roughness = parse_f32_or(v, 0.58f32) }
+        else if k == "spec" { p.spec_strength = parse_f32_or(v, 0.42f32) }
+        else if k == "norm_str" { p.normal_strength = parse_f32_or(v, 1.0f32) }
+        else if k == "tint" {
+            let (tr, tg, tb) = parse_vec3_csv(v, 1.0f32, 1.0f32, 1.0f32)
+            p.tint_r = tr
+            p.tint_g = tg
+            p.tint_b = tb
+        }
+        else if k == "palette" { p.palette = v.clone() }
+    }
+    p
+}
+
+priv fn dino_palette(name: str) -> Vec<(f32, f32, f32)> {
+    if name == "raptor" {
+        // Classic ARK Jungle Raptor: warm terracotta/rust back, olive flank, cream belly, bright crest
+        return [
+            (0.62f32, 0.31f32, 0.16f32),
+            (0.32f32, 0.44f32, 0.24f32),
+            (0.86f32, 0.78f32, 0.62f32),
+            (0.76f32, 0.22f32, 0.14f32),
+            (0.24f32, 0.52f32, 0.46f32),
+            (0.84f32, 0.62f32, 0.22f32),
+        ]
+    }
+    if name == "dodo" {
+        // Classic ARK Island Dodo: warm sandy-brown body, slate-blue wings, golden beak accents
+        return [
+            (0.58f32, 0.44f32, 0.30f32),
+            (0.34f32, 0.46f32, 0.58f32),
+            (0.84f32, 0.74f32, 0.56f32),
+            (0.76f32, 0.52f32, 0.24f32),
+            (0.42f32, 0.34f32, 0.28f32),
+            (0.78f32, 0.30f32, 0.22f32),
+        ]
+    }
+    if name == "dragon" {
+        // Crimson & bronze Dragon Trophy Head
+        return [
+            (0.68f32, 0.18f32, 0.12f32),
+            (0.24f32, 0.20f32, 0.18f32),
+            (0.82f32, 0.62f32, 0.30f32),
+            (0.54f32, 0.24f32, 0.14f32),
+            (0.38f32, 0.32f32, 0.26f32),
+            (0.88f32, 0.44f32, 0.16f32),
+        ]
+    }
+    [
+        (0.72f32, 0.68f32, 0.60f32),
+        (0.45f32, 0.52f32, 0.42f32),
+        (0.85f32, 0.80f32, 0.70f32),
+        (0.62f32, 0.42f32, 0.28f32),
+        (0.36f32, 0.46f32, 0.54f32),
+        (0.76f32, 0.58f32, 0.32f32),
+    ]
+}
+
+priv fn cmd_showcase(
+    out_path: str,
+    width: u32,
+    height: u32,
+    bench_frames: u64,
+    max_tex: u64,
+    content_root: str,
+    eye: math.Vec3,
+    target: math.Vec3,
+    props: Vec<ShowcaseProp>,
+) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost } {
+    if props.is_empty() {
+        write_line("error: showcase requires at least one --prop")
+        return 2u8
+    }
+
+    let .Ok(bk) = try GpuBookkeeper.new(width, height, 1u64) else {
+        write_line("error: GpuBookkeeper init failed for ${width}x${height}")
+        return 2u8
+    }
+    let init_rc = ArkWgpuHost.init(width, height)
+    if init_rc != 0i32 {
+        write_line("error: ark_wgpu_init(${width}x${height}) failed with code $init_rc")
+        return 3u8
+    }
+    defer {
+        let _ = ArkWgpuHost.shutdown()
+    }
+
+    let adapter = query_adapter_name()
+    let has_bc = ArkWgpuHost.has_bc() != 0i32
+    let _ = ArkWgpuHost.clear_all_meshes()
+
+    let t_dec0 = std.sys.Clock.now()
+    let total_verts = 0u64
+    let total_tris = 0u64
+    let slot = 0u32
+
+    for i in 0..props.len() {
+        let pr = props[i]
+        let mpath = resolve_asset_path(content_root, pr.mesh_path)
+        let raw_mesh = try {
+            std.sys.Fs.read(mpath)?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("error: cannot read mesh uasset $mpath")
+                return 4u8
+            }
+        }
+        let yaw_rad = pr.yaw_deg * (std.f32.PI / 180.0f32)
+        let gpu_buf_opt: Option<GpuMeshBuffer> = .None
+        let mesh_label = ""
+        let sm_res = try decode_static_mesh(raw_mesh.view_of())
+        if sm_res is .Ok(sm) {
+            let lod0 = sm.lods[0]
+            mesh_label = "StaticMesh '${sm.object_name}'"
+            gpu_buf_opt = .Some(pack_static_mesh_section_to_gpu(
+                lod0, pr.section, pr.px, pr.py, pr.pz, pr.scale, yaw_rad, true, pr.tint_r, pr.tint_g, pr.tint_b,
+            ))
+        } else {
+            let sk_res = try decode_skeletal_mesh(raw_mesh.view_of())
+            if sk_res is .Ok(sk) {
+                mesh_label = "SkeletalMesh '${sk.object_name}' (bones=${sk.bones.len()})"
+                gpu_buf_opt = .Some(pack_skeletal_mesh_section_to_gpu(
+                    sk, pr.section, pr.px, pr.py, pr.pz, pr.scale, yaw_rad, true, pr.tint_r, pr.tint_g, pr.tint_b,
+                ))
+            } else {
+                write_line("error: $mpath is neither a decoded StaticMesh nor SkeletalMesh")
+                return 4u8
+            }
+        }
+        let .Some(gbuf) = gpu_buf_opt else { return 4u8 }
+        if gbuf.index_count == 0u32 {
+            write_line("warning: $mesh_label section ${pr.section} has 0 indices, skipping")
+            continue
+        }
+        let tris = gbuf.index_count.to_u64() / 3u64
+        total_verts += gbuf.vertex_count.to_u64()
+        total_tris += tris
+        if !upload_slot(slot, gbuf) {
+            write_line("error: failed to upload mesh slot $slot")
+            return 5u8
+        }
+
+        // Diffuse texture (with optional ARK 6-region colorize mask)
+        let diff_desc = "none"
+        if !pr.diff_path.is_empty() {
+            let dpath = resolve_asset_path(content_root, pr.diff_path)
+            let d_bytes = try {
+                std.sys.Fs.read(dpath)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    write_line("error: cannot read diffuse texture $dpath")
+                    return 5u8
+                }
+            }
+            let .Ok(d_raw) = try decode_texture2d_raw(d_bytes.view_of(), max_tex) else {
+                write_line("error: failed to decode diffuse Texture2D $dpath")
+                return 5u8
+            }
+            diff_desc = "${d_raw.format} ${d_raw.top_mip.width}x${d_raw.top_mip.height}"
+            if !pr.mask_path.is_empty() {
+                let kpath = resolve_asset_path(content_root, pr.mask_path)
+                let k_bytes = try {
+                    std.sys.Fs.read(kpath)?
+                } catch {
+                    std.sys.IoError { .. } => {
+                        write_line("error: cannot read mask texture $kpath")
+                        return 5u8
+                    }
+                }
+                let .Ok(k_raw) = try decode_texture2d_raw(k_bytes.view_of(), max_tex) else {
+                    write_line("error: failed to decode mask Texture2D $kpath")
+                    return 5u8
+                }
+                let d_rgba = decode_texture_pixels(d_raw.format, d_raw.top_mip.raw_bytes.view_of(), d_raw.top_mip.width, d_raw.top_mip.height)
+                let k_rgba = decode_texture_pixels(k_raw.format, k_raw.top_mip.raw_bytes.view_of(), k_raw.top_mip.width, k_raw.top_mip.height)
+                let pal = dino_palette(pr.palette)
+                let tinted = apply_ark_colorize_mask(
+                    d_raw.top_mip.width, d_raw.top_mip.height, d_rgba.view_of(),
+                    k_raw.top_mip.width, k_raw.top_mip.height, k_rgba.view_of(),
+                    pal.view_of(),
+                )
+                let rc = ArkWgpuHost.set_slot_diffuse(
+                    slot, GPU_TEX_RGBA8, d_raw.top_mip.width.to_u32(), d_raw.top_mip.height.to_u32(), tinted.view_of(),
+                )
+                if rc != 0i32 {
+                    write_line("error: set_slot_diffuse(colorized) failed with code $rc")
+                    return 5u8
+                }
+                diff_desc = "${diff_desc}+mask(${k_raw.top_mip.width}x${k_raw.top_mip.height})"
+            } else {
+                if !upload_raw_texture_to_slot(slot, false, d_raw) {
+                    write_line("error: upload diffuse texture failed for slot $slot")
+                    return 5u8
+                }
+            }
+        }
+
+        // Normal map texture (direct hardware BC5 when supported!)
+        let norm_desc = "none"
+        if !pr.norm_path.is_empty() {
+            let npath = resolve_asset_path(content_root, pr.norm_path)
+            let n_bytes = try {
+                std.sys.Fs.read(npath)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    write_line("error: cannot read normal texture $npath")
+                    return 5u8
+                }
+            }
+            let .Ok(n_raw) = try decode_texture2d_raw(n_bytes.view_of(), max_tex) else {
+                write_line("error: failed to decode normal Texture2D $npath")
+                return 5u8
+            }
+            norm_desc = "${n_raw.format} ${n_raw.top_mip.width}x${n_raw.top_mip.height}"
+            if !upload_raw_texture_to_slot(slot, true, n_raw) {
+                write_line("error: upload normal texture failed for slot $slot")
+                return 5u8
+            }
+        }
+
+        let _ = ArkWgpuHost.set_slot_material(slot, pr.alpha_cutoff, pr.roughness, pr.spec_strength, pr.normal_strength, 0.0f32)
+        write_line("slot[$slot]: $mesh_label sec=${pr.section} verts=${gbuf.vertex_count} tris=$tris diff=$diff_desc norm=$norm_desc")
+        slot += 1u32
+    }
+    let t_dec1 = std.sys.Clock.now()
+
+    let cam = Camera.look_at(eye, target, width, height, 0.68f32, 220.0f32)
+    let sky = SkyParams {
+        sun_dir: math.Vec3.new(0.55f32, 0.62f32, 0.56f32).normalize_or_zero(),
+        time_sec: 1.0f32,
+        horizon_r: 0.62f32,
+        horizon_g: 0.78f32,
+        horizon_b: 0.92f32,
+        fog_density: 0.14f32,
+        zenith_r: 0.08f32,
+        zenith_g: 0.28f32,
+        zenith_b: 0.72f32,
+        exposure: 1.05f32,
+    }
+    let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
+    pack_frame_uniforms_into(cam, sky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+
+    let aligned_bpr = bk.readback_layout.aligned_bpr()
+    let bgra_len = aligned_bpr * height.to_u64()
+    let bgra_buf = Vec.filled(bgra_len, 0u8)
+
+    let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else {
+        write_line("error: frame ring submit failed")
+        return 6u8
+    }
+    let t_ren0 = std.sys.Clock.now()
+    let ren_rc = ArkWgpuHost.render_frame(
+        uni_buf.view_of(),
+        mut bgra_buf.items.slice_mut(0u64, bgra_len),
+        aligned_bpr.to_u32(),
+    )
+    let t_ren1 = std.sys.Clock.now()
+    let _ = bk.complete_frame(fence0)
+    if ren_rc != 0i32 {
+        write_line("error: ark_wgpu_render_frame failed with code $ren_rc")
+        return 6u8
+    }
+
+    let bench_avg_ms = ns_to_ms(t_ren1 - t_ren0)
+    if bench_frames > 0u64 {
+        // Warm up 2 frames before timing steady-state GPU FPS
+        for _ in 0u64..2u64 {
+            let _ = ArkWgpuHost.render_only(uni_buf.view_of())
+        }
+        let t_b0 = std.sys.Clock.now()
+        for _ in 0..bench_frames {
+            let .Ok(bfence) = try bk.begin_and_submit(UNIFORM_BYTES) else {
+                write_line("error: bench submit failed")
+                return 7u8
+            }
+            let brc = ArkWgpuHost.render_only(uni_buf.view_of())
+            let _ = bk.complete_frame(bfence)
+            if brc != 0i32 {
+                write_line("error: ark_wgpu_render_only failed with code $brc")
+                return 7u8
+            }
+        }
+        let t_b1 = std.sys.Clock.now()
+        bench_avg_ms = ns_to_ms(t_b1 - t_b0) / bench_frames.to_f64()
+    }
+
+    let t_enc0 = std.sys.Clock.now()
+    let .Ok(img) = try unpad_bgra_to_rgba_image(bk.readback_layout, bgra_buf.view_of(), width, height) else {
+        write_line("error: unpad BGRA readback failed")
+        return 8u8
+    }
+    let .Ok(png_bytes) = try image.png_encode(img) else {
+        write_line("error: PNG encode failed")
+        return 9u8
+    }
+    let t_enc1 = std.sys.Clock.now()
+    let png_len = png_bytes.len()
+    let saved = try {
+        std.sys.Fs.write(out_path, png_bytes)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !saved {
+        write_line("error: failed to write PNG to $out_path")
+        return 10u8
+    }
+    let fps = if bench_avg_ms > 0.0001f64 { 1000.0f64 / bench_avg_ms } else { 0.0f64 }
+    write_line("adapter=$adapter hw_bc=$has_bc resolution=${width}x${height} slots=$slot")
+    write_line("real_ark_geometry: verts=$total_verts tris=$total_tris")
+    write_line(
+        "timing_ms: decode_and_upload=${ns_to_ms(t_dec1 - t_dec0)} first_frame_readback=${ns_to_ms(t_ren1 - t_ren0)} bench_avg_frame=${bench_avg_ms} fps=${fps} png_encode=${ns_to_ms(t_enc1 - t_enc0)}",
+    )
+    write_line("wrote $out_path ($png_len bytes, frames_completed=${bk.frames_completed})")
+    0u8
+}
+
+// ============================================================================
+// Live UDP Join to blood-ark-server
+// ============================================================================
+
+priv fn cmd_join(
+    target_str: str,
+    query_port: u16,
+    player_name: str,
+    timeout_ms: u64,
+) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    let game_addr = try {
+        std.sys.SocketAddr.parse(target_str)?
+    } catch {
+        std.Malformed { .. } => {
+            write_line("error: invalid game address '$target_str' (expected IP:PORT)")
+            return 2u8
+        }
+    }
+    let query_addr: Option<std.sys.SocketAddr> = if query_port > 0u16 {
+        .Some(game_addr.with_port(query_port))
+    } else {
+        .None
+    }
+    let res = try join_blood_ark_server_udp(game_addr, query_addr, player_name, "76561198000000999", timeout_ms)
+    match res {
+        .Err(e) => {
+            write_line("JOIN FAIL: ${e.detail}")
+            1u8
+        }
+        .Ok(s) => {
+            write_line(
+                "JOIN OK joined=${s.joined} a2s_server='${s.a2s_server_name}' a2s_map='${s.a2s_map_name}' a2s_players=${s.a2s_players} welcome_level='${s.welcome_level}' welcome_game='${s.welcome_game}' rep_packets=${s.rep_packets} rep_actors=${s.rep_actors}",
+            )
+            if s.joined { 0u8 } else { 1u8 }
+        }
+    }
+}
+
+// ============================================================================
+// Slice 1 Island Scene Render Command (retained for regression compatibility)
+// ============================================================================
 
 priv fn cmd_render(
     out_path: str,
@@ -124,7 +651,6 @@ priv fn cmd_render(
     let adapter = query_adapter_name()
     let _ = ArkWgpuHost.clear_all_meshes()
 
-    // Upload decoded terrain, ocean, hero monuments, and hardware-instanced SoA actor archetypes
     if !upload_slot(0u32, scene.terrain_mesh) { return 4u8 }
     if !upload_slot(1u32, scene.ocean_mesh) { return 4u8 }
     if !upload_slot(2u32, scene.obelisk_mesh) { return 4u8 }
@@ -135,7 +661,6 @@ priv fn cmd_render(
     if !upload_slot(7u32, scene.boulder_mesh) { return 4u8 }
     if !upload_slot(8u32, scene.hut_mesh) { return 4u8 }
 
-    // Optional external cooked UE 4.5 StaticMesh .uasset placed prominently on the beach
     let ext_tris = 0u64
     if extra_uasset is .Some(upath) {
         let raw_opt: Option<Vec<u8>> = try {
@@ -164,7 +689,6 @@ priv fn cmd_render(
         }
     }
 
-    // Zero-alloc reusable scratch buffer for SoA GPU instance uploads
     let inst_scratch = Vec.filled(256u64 * INSTANCE_STRIDE_BYTES, 0u8)
     let n_bronto = upload_kind_instances(4u32, scene.actors, KIND_BRONTO, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
     let n_raptor = upload_kind_instances(5u32, scene.actors, KIND_RAPTOR, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
@@ -172,7 +696,6 @@ priv fn cmd_render(
     let n_boulder = upload_kind_instances(7u32, scene.actors, KIND_BOULDER, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
     let n_hut = upload_kind_instances(8u32, scene.actors, KIND_HUT, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
 
-    // Camera framing the sandy beach cove, turquoise lagoon, survivor huts, grazing brontos, palm grove, and full floating obelisk!
     let cam = Camera.look_at(
         math.Vec3.new(-34.0f32, 18.5f32, 58.0f32),
         math.Vec3.new(3.0f32, 22.0f32, -12.0f32),
@@ -185,7 +708,6 @@ priv fn cmd_render(
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
     pack_frame_uniforms_into(cam, sky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
-    // Render proof frame with BGRA readback
     let aligned_bpr = bk.readback_layout.aligned_bpr()
     let bgra_len = aligned_bpr * height.to_u64()
     let bgra_buf = Vec.filled(bgra_len, 0u8)
@@ -207,7 +729,6 @@ priv fn cmd_render(
         return 6u8
     }
 
-    // Optional multi-frame render-only benchmark (zero-alloc per-frame SoA tick + uniform pack + GPU render)
     let bench_avg_ms = ns_to_ms(t_ren1 - t_ren0)
     if bench_frames > 0u64 {
         let t_b0 = std.sys.Clock.now()
@@ -232,7 +753,6 @@ priv fn cmd_render(
         bench_avg_ms = ns_to_ms(t_b1 - t_b0) / bench_frames.to_f64()
     }
 
-    // Encode PNG via Blood `pkg/image`
     let t_enc0 = std.sys.Clock.now()
     let .Ok(img) = try unpad_bgra_to_rgba_image(bk.readback_layout, bgra_buf.view_of(), width, height) else {
         write_line("error: failed to unpad BGRA readback")
@@ -287,6 +807,79 @@ pub fn main() -> u8 {
             }
             return cmd_inspect(args[1])
         }
+        if cmd == "join" {
+            if args.len() < 2u64 {
+                write_line("usage: blood-ark-client join <ip:game_port> [--query-port P] [--name Survivor] [--timeout MS]")
+                return 2u8
+            }
+            let target_str = args[1]
+            let query_port = 0u16
+            let player_name = "BloodSurvivor"
+            let timeout_ms = 3000u64
+            let i = 2u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--query-port" && i + 1u64 < args.len() {
+                    query_port = parse_u64_or(args[i + 1u64], 0u64).to_u16()
+                    i += 2u64
+                } else if a == "--name" && i + 1u64 < args.len() {
+                    player_name = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--timeout" && i + 1u64 < args.len() {
+                    timeout_ms = parse_u64_or(args[i + 1u64], 3000u64)
+                    i += 2u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_join(target_str, query_port, player_name, timeout_ms)
+        }
+        if cmd == "showcase" {
+            let out_path = "real-ark-uasset-1080p.png"
+            let width = 1920u32
+            let height = 1080u32
+            let bench_frames = 30u64
+            let max_tex = 2048u64
+            let content_root = ""
+            let eye = math.Vec3.new(0.0f32, 3.8f32, 11.5f32)
+            let target = math.Vec3.new(0.0f32, 1.8f32, 0.0f32)
+            let props = Vec.new<ShowcaseProp>()
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--width" && i + 1u64 < args.len() {
+                    width = parse_u64_or(args[i + 1u64], 1920u64).to_u32()
+                    i += 2u64
+                } else if a == "--height" && i + 1u64 < args.len() {
+                    height = parse_u64_or(args[i + 1u64], 1080u64).to_u32()
+                    i += 2u64
+                } else if a == "--bench" && i + 1u64 < args.len() {
+                    bench_frames = parse_u64_or(args[i + 1u64], 30u64)
+                    i += 2u64
+                } else if a == "--max-tex" && i + 1u64 < args.len() {
+                    max_tex = parse_u64_or(args[i + 1u64], 2048u64)
+                    i += 2u64
+                } else if a == "--content-root" && i + 1u64 < args.len() {
+                    content_root = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--cam-eye" && i + 1u64 < args.len() {
+                    let (ex, ey, ez) = parse_vec3_csv(args[i + 1u64], 0.0f32, 3.8f32, 11.5f32)
+                    eye = math.Vec3.new(ex, ey, ez)
+                    i += 2u64
+                } else if a == "--cam-target" && i + 1u64 < args.len() {
+                    let (tx, ty, tz) = parse_vec3_csv(args[i + 1u64], 0.0f32, 1.8f32, 0.0f32)
+                    target = math.Vec3.new(tx, ty, tz)
+                    i += 2u64
+                } else if a == "--prop" && i + 1u64 < args.len() {
+                    props.push(parse_prop_spec(args[i + 1u64]))
+                    i += 2u64
+                } else {
+                    out_path = a.clone()
+                    i += 1u64
+                }
+            }
+            return cmd_showcase(out_path, width, height, bench_frames, max_tex, content_root, eye, target, props)
+        }
         if cmd == "render" {
             let out_path = "ark-client-1080p.png"
             let width = 1920u32
@@ -315,7 +908,7 @@ pub fn main() -> u8 {
             }
             return cmd_render(out_path, width, height, bench_frames, extra_uasset)
         }
-        write_line("usage: blood-ark-client [self-check | inspect <file.uasset> | render [out.png] [--width W] [--height H] [--bench N] [--uasset FILE]]")
+        write_line("usage: blood-ark-client [self-check | inspect <file.uasset> | showcase <out.png> ... | join <ip:port> ... | render [out.png] ...]")
         2u8
     }
 }

@@ -1,6 +1,6 @@
 /// Blood GPU renderer host bridge (`extern service ArkWgpuHost`), `pkg/gpu` resource
-/// bookkeeping (`LeaseTracker`, `FrameRing`, `RowLayout`, `CacheKey`), GPU vertex packing,
-/// and `pkg/image` PNG readback encoding.
+/// bookkeeping (`LeaseTracker`, `FrameRing`, `RowLayout`, `CacheKey`), GPU vertex &
+/// BC1/BC3/BC5/RGBA8 texture upload helpers, and `pkg/image` PNG readback encoding.
 namespace blood_ark_client
 
 /// Material class tags consumed by `fs_world` in `c/wgpu_shim.c`.
@@ -10,16 +10,27 @@ pub const MAT_OBELISK_STONE: u32 = 2u32
 pub const MAT_ENERGY_GLOW: u32 = 3u32
 pub const MAT_CREATURE: u32 = 4u32
 pub const MAT_FOLIAGE_STRUCT: u32 = 5u32
+pub const MAT_TEXTURED_REAL: u32 = 6u32
 
-/// Stride of one packed GPU vertex (`pos3 + normal3 + uv2 + color3 + mat_id` = 48 bytes).
-pub const GPU_VERTEX_STRIDE: u64 = 48u64
+/// Texture upload format codes matching `c/wgpu_shim.c`.
+pub const GPU_TEX_RGBA8: u32 = 0u32
+pub const GPU_TEX_BC1: u32 = 1u32
+pub const GPU_TEX_BC3: u32 = 2u32
+pub const GPU_TEX_BC5: u32 = 3u32
+
+/// Stride of one packed GPU vertex (`pos3 + normal3 + tangent4 + uv2 + color3 + mat_id` = 64 bytes).
+pub const GPU_VERTEX_STRIDE: u64 = 64u64
 
 /// Thin C11 `wgpu-native v29` dynamic-load FFI service.
 pub extern service ArkWgpuHost {
     fn init(width: u32, height: u32) -> i32 = "ark_wgpu_init"
     fn resize(width: u32, height: u32) -> i32 = "ark_wgpu_resize"
+    fn has_bc() -> i32 = "ark_wgpu_has_bc"
     fn upload_mesh_slot(slot: u32, verts: [u8], idxs: [u8], index_count: u32) -> i32 = "ark_wgpu_upload_mesh_slot"
     fn upload_instances(slot: u32, insts: [u8], count: u32) -> i32 = "ark_wgpu_upload_instances"
+    fn set_slot_diffuse(slot: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_slot_diffuse"
+    fn set_slot_normal(slot: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_slot_normal"
+    fn set_slot_material(slot: u32, alpha_cutoff: f32, roughness: f32, spec_strength: f32, normal_strength: f32, emissive_boost: f32) -> i32 = "ark_wgpu_set_slot_material"
     fn clear_mesh_slot(slot: u32) -> i32 = "ark_wgpu_clear_mesh_slot"
     fn clear_all_meshes() -> i32 = "ark_wgpu_clear_all_meshes"
     fn render_frame(uniforms: [u8], mut out_bgra: [u8], out_bpr: u32) -> i32 = "ark_wgpu_render_frame"
@@ -42,6 +53,44 @@ pub fn query_adapter_name() -> str needs { ArkWgpuHost } {
     }
 }
 
+/// Uploads a cooked `DecodedRawTexture` to `slot`'s diffuse or normal texture binding,
+/// preferring native hardware BC1/BC3/BC5 when the GPU supports `TextureCompressionBC`
+/// and automatically falling back to CPU-decoded RGBA8 otherwise.
+pub fn upload_raw_texture_to_slot(slot: u32, is_normal: bool, tex: DecodedRawTexture) -> bool needs { ArkWgpuHost } {
+    let w = tex.top_mip.width
+    let h = tex.top_mip.height
+    let bc_ok = ArkWgpuHost.has_bc() != 0i32 && (w & 3u64) == 0u64 && (h & 3u64) == 0u64
+    let gpu_fmt: Option<u32> = if bc_ok {
+        match tex.format {
+            .Dxt1 => .Some(GPU_TEX_BC1)
+            .Dxt5 => .Some(GPU_TEX_BC3)
+            .Bc5 => .Some(GPU_TEX_BC5)
+            _ => .None
+        }
+    } else {
+        .None
+    }
+    match gpu_fmt {
+        .Some(fcode) => {
+            let rc = if is_normal {
+                ArkWgpuHost.set_slot_normal(slot, fcode, w.to_u32(), h.to_u32(), tex.top_mip.raw_bytes.view_of())
+            } else {
+                ArkWgpuHost.set_slot_diffuse(slot, fcode, w.to_u32(), h.to_u32(), tex.top_mip.raw_bytes.view_of())
+            }
+            rc == 0i32
+        }
+        .None => {
+            let rgba = decode_texture_pixels(tex.format, tex.top_mip.raw_bytes.view_of(), w, h)
+            let rc = if is_normal {
+                ArkWgpuHost.set_slot_normal(slot, GPU_TEX_RGBA8, w.to_u32(), h.to_u32(), rgba.view_of())
+            } else {
+                ArkWgpuHost.set_slot_diffuse(slot, GPU_TEX_RGBA8, w.to_u32(), h.to_u32(), rgba.view_of())
+            }
+            rc == 0i32
+        }
+    }
+}
+
 /// GPU-ready packed vertex + u32 index buffers ready for `ArkWgpuHost.upload_mesh_slot`.
 pub struct GpuMeshBuffer {
     pub vertex_bytes: Vec<u8>
@@ -50,11 +99,12 @@ pub struct GpuMeshBuffer {
     pub index_count: u32
 }
 
-/// Appends one 48-byte GPU vertex into `b`.
-pub fn push_gpu_vertex(
+/// Appends one 64-byte GPU vertex with tangent frame into `b`.
+pub fn push_gpu_vertex_full(
     mut b: std.bytes.Bytes,
     px: f32, py: f32, pz: f32,
     nx: f32, ny: f32, nz: f32,
+    tx: f32, ty: f32, tz: f32, tsign: f32,
     u: f32, v: f32,
     r: f32, g: f32, bl: f32,
     mat_id: u32,
@@ -65,6 +115,10 @@ pub fn push_gpu_vertex(
     b.push_u32_le(nx.to_bits())
     b.push_u32_le(ny.to_bits())
     b.push_u32_le(nz.to_bits())
+    b.push_u32_le(tx.to_bits())
+    b.push_u32_le(ty.to_bits())
+    b.push_u32_le(tz.to_bits())
+    b.push_u32_le(tsign.to_bits())
     b.push_u32_le(u.to_bits())
     b.push_u32_le(v.to_bits())
     b.push_u32_le(r.to_bits())
@@ -73,8 +127,31 @@ pub fn push_gpu_vertex(
     b.push_u32_le(mat_id)
 }
 
+/// Appends one 64-byte GPU vertex with default +X tangent into `b`.
+pub fn push_gpu_vertex(
+    mut b: std.bytes.Bytes,
+    px: f32, py: f32, pz: f32,
+    nx: f32, ny: f32, nz: f32,
+    u: f32, v: f32,
+    r: f32, g: f32, bl: f32,
+    mat_id: u32,
+) {
+    push_gpu_vertex_full(mut b, px, py, pz, nx, ny, nz, 1.0f32, 0.0f32, 0.0f32, 1.0f32, u, v, r, g, bl, mat_id)
+}
+
+priv fn norm3_safe(x: f32, y: f32, z: f32, fx: f32, fy: f32, fz: f32) -> (f32, f32, f32) {
+    let len = std.f32.sqrt(x * x + y * y + z * z)
+    if len > 1.0e-5f32 {
+        let inv = 1.0f32 / len
+        (x * inv, y * inv, z * inv)
+    } else {
+        (fx, fy, fz)
+    }
+}
+
 /// Converts a decoded UE 4.5 `StaticMeshLod` (Unreal Z-up) into a GPU-ready Y-up mesh buffer
-/// with optional world offset, uniform scale, and material class override.
+/// with full tangent frame (`-sign` for LH->RH swizzle), optional world offset, uniform scale,
+/// and material class override.
 pub fn pack_static_mesh_lod_to_gpu(
     lod: StaticMeshLod,
     offset_x: f32,
@@ -84,7 +161,6 @@ pub fn pack_static_mesh_lod_to_gpu(
     default_mat_id: u32,
     section1_mat_id: u32,
 ) -> GpuMeshBuffer {
-    // Map each vertex to its section's material class (section 0 -> default_mat_id, section >= 1 -> section1_mat_id)
     let vert_mat = Vec.filled(lod.vertices.len(), default_mat_id)
     for si in 0..lod.sections.len() {
         let sec = lod.sections[si]
@@ -104,16 +180,14 @@ pub fn pack_static_mesh_lod_to_gpu(
     let vb = std.bytes.Bytes.with_capacity(lod.vertices.len() * GPU_VERTEX_STRIDE)
     for i in 0..lod.vertices.len() {
         let v = lod.vertices[i]
-        // UE4 Z-up (X forward, Y right, Z up) -> Renderer Y-up (X, Z, Y)
+        // UE4 LH Z-up (X, Y, Z) -> Renderer RH Y-up (X, Z, Y); reflection negates bitangent sign
         let wx = v.px * scale + offset_x
         let wy = v.pz * scale + offset_y
         let wz = v.py * scale + offset_z
-        let nlen = std.f32.sqrt(v.nx * v.nx + v.ny * v.ny + v.nz * v.nz)
-        let inv = if nlen > 1.0e-5f32 { 1.0f32 / nlen } else { 1.0f32 }
-        let nx = v.nx * inv
-        let ny = v.nz * inv
-        let nz = v.ny * inv
-        push_gpu_vertex(mut vb, wx, wy, wz, nx, ny, nz, v.u, v.v, v.r, v.g, v.b, vert_mat[i])
+        let (nx, ny, nz) = norm3_safe(v.nx, v.nz, v.ny, 0.0f32, 1.0f32, 0.0f32)
+        let (tx, ty, tz) = norm3_safe(v.tx, v.tz, v.ty, 1.0f32, 0.0f32, 0.0f32)
+        let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+        push_gpu_vertex_full(mut vb, wx, wy, wz, nx, ny, nz, tx, ty, tz, tsign, v.u, v.v, v.r, v.g, v.b, vert_mat[i])
     }
 
     let ib = std.bytes.Bytes.with_capacity(lod.indices.len() * 4u64)
@@ -126,6 +200,181 @@ pub fn pack_static_mesh_lod_to_gpu(
         index_bytes: std.bytes.Bytes.into_vec(move ib),
         vertex_count: lod.vertices.len().to_u32(),
         index_count: lod.indices.len().to_u32(),
+    }
+}
+
+/// Packs one section (or all sections when `section_filter < 0`) of a decoded UE 4.5 `StaticMeshLod`,
+/// auto-centering X/Y around bounds center and grounding Z_min at `offset_y`, using white vertex color
+/// so real diffuse textures aren't darkened by missing/tinted vertex colors.
+pub fn pack_static_mesh_section_to_gpu(
+    lod: StaticMeshLod,
+    section_filter: i32,
+    offset_x: f32,
+    offset_y: f32,
+    offset_z: f32,
+    scale: f32,
+    yaw_rad: f32,
+    center_and_ground: bool,
+    tint_r: f32,
+    tint_g: f32,
+    tint_b: f32,
+) -> GpuMeshBuffer {
+    let min_x = 1.0e9f32; let max_x = -1.0e9f32
+    let min_y = 1.0e9f32; let max_y = -1.0e9f32
+    let min_z = 1.0e9f32
+    if center_and_ground && !lod.vertices.is_empty() {
+        for i in 0..lod.vertices.len() {
+            let v = lod.vertices[i]
+            if v.px < min_x { min_x = v.px }
+            if v.px > max_x { max_x = v.px }
+            if v.py < min_y { min_y = v.py }
+            if v.py > max_y { max_y = v.py }
+            if v.pz < min_z { min_z = v.pz }
+        }
+    } else {
+        min_x = 0.0f32; max_x = 0.0f32
+        min_y = 0.0f32; max_y = 0.0f32
+        min_z = 0.0f32
+    }
+    let cx = (min_x + max_x) * 0.5f32
+    let cy = (min_y + max_y) * 0.5f32
+    let cz = min_z
+    let c_yaw = std.f32.cos(yaw_rad)
+    let s_yaw = std.f32.sin(yaw_rad)
+
+    let vb = std.bytes.Bytes.with_capacity(lod.vertices.len() * GPU_VERTEX_STRIDE)
+    for i in 0..lod.vertices.len() {
+        let v = lod.vertices[i]
+        let lx = (v.px - cx) * scale
+        let ly = (v.pz - cz) * scale
+        let lz = (v.py - cy) * scale
+        let wx = lx * c_yaw - lz * s_yaw + offset_x
+        let wy = ly + offset_y
+        let wz = lx * s_yaw + lz * c_yaw + offset_z
+        let (nx0, ny0, nz0) = norm3_safe(v.nx, v.nz, v.ny, 0.0f32, 1.0f32, 0.0f32)
+        let nx = nx0 * c_yaw - nz0 * s_yaw
+        let nz = nx0 * s_yaw + nz0 * c_yaw
+        let (tx0, ty0, tz0) = norm3_safe(v.tx, v.tz, v.ty, 1.0f32, 0.0f32, 0.0f32)
+        let tx = tx0 * c_yaw - tz0 * s_yaw
+        let tz = tx0 * s_yaw + tz0 * c_yaw
+        let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+        push_gpu_vertex_full(mut vb, wx, wy, wz, nx, ny0, nz, tx, ty0, tz, tsign, v.u, v.v, tint_r, tint_g, tint_b, MAT_TEXTURED_REAL)
+    }
+
+    let ib = std.bytes.Bytes.new()
+    let idx_count = 0u32
+    if section_filter < 0i32 || lod.sections.is_empty() {
+        for i in 0..lod.indices.len() {
+            ib.push_u32_le(lod.indices[i])
+            idx_count += 1u32
+        }
+    } else {
+        for si in 0..lod.sections.len() {
+            if si.to_i32() != section_filter { continue }
+            let sec = lod.sections[si]
+            let start = sec.first_index.to_u64()
+            let end = start + sec.num_triangles.to_u64() * 3u64
+            let k = start
+            while k < end && k < lod.indices.len() {
+                ib.push_u32_le(lod.indices[k])
+                idx_count += 1u32
+                k += 1u64
+            }
+        }
+    }
+
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: lod.vertices.len().to_u32(),
+        index_count: idx_count,
+    }
+}
+
+/// Packs one section (or all sections when `section_filter < 0`) of a decoded UE 4.5 `DecodedSkeletalMesh`
+/// into a 64B-vertex GPU buffer with full tangent frame, auto-centering X/Y and grounding Z_min at `offset_y`.
+pub fn pack_skeletal_mesh_section_to_gpu(
+    mesh: DecodedSkeletalMesh,
+    section_filter: i32,
+    offset_x: f32,
+    offset_y: f32,
+    offset_z: f32,
+    scale: f32,
+    yaw_rad: f32,
+    center_and_ground: bool,
+    tint_r: f32,
+    tint_g: f32,
+    tint_b: f32,
+) -> GpuMeshBuffer {
+    let min_x = 1.0e9f32; let max_x = -1.0e9f32
+    let min_y = 1.0e9f32; let max_y = -1.0e9f32
+    let min_z = 1.0e9f32
+    if center_and_ground && !mesh.vertices.is_empty() {
+        for i in 0..mesh.vertices.len() {
+            let v = mesh.vertices[i]
+            if v.px < min_x { min_x = v.px }
+            if v.px > max_x { max_x = v.px }
+            if v.py < min_y { min_y = v.py }
+            if v.py > max_y { max_y = v.py }
+            if v.pz < min_z { min_z = v.pz }
+        }
+    } else {
+        min_x = 0.0f32; max_x = 0.0f32
+        min_y = 0.0f32; max_y = 0.0f32
+        min_z = 0.0f32
+    }
+    let cx = (min_x + max_x) * 0.5f32
+    let cy = (min_y + max_y) * 0.5f32
+    let cz = min_z
+    let c_yaw = std.f32.cos(yaw_rad)
+    let s_yaw = std.f32.sin(yaw_rad)
+
+    let vb = std.bytes.Bytes.with_capacity(mesh.vertices.len() * GPU_VERTEX_STRIDE)
+    for i in 0..mesh.vertices.len() {
+        let v = mesh.vertices[i]
+        let lx = (v.px - cx) * scale
+        let ly = (v.pz - cz) * scale
+        let lz = (v.py - cy) * scale
+        let wx = lx * c_yaw - lz * s_yaw + offset_x
+        let wy = ly + offset_y
+        let wz = lx * s_yaw + lz * c_yaw + offset_z
+        let (nx0, ny0, nz0) = norm3_safe(v.nx, v.nz, v.ny, 0.0f32, 1.0f32, 0.0f32)
+        let nx = nx0 * c_yaw - nz0 * s_yaw
+        let nz = nx0 * s_yaw + nz0 * c_yaw
+        let (tx0, ty0, tz0) = norm3_safe(v.tx, v.tz, v.ty, 1.0f32, 0.0f32, 0.0f32)
+        let tx = tx0 * c_yaw - tz0 * s_yaw
+        let tz = tx0 * s_yaw + tz0 * c_yaw
+        let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+        push_gpu_vertex_full(mut vb, wx, wy, wz, nx, ny0, nz, tx, ty0, tz, tsign, v.u, v.v, tint_r, tint_g, tint_b, MAT_TEXTURED_REAL)
+    }
+
+    let ib = std.bytes.Bytes.new()
+    let idx_count = 0u32
+    if section_filter < 0i32 || mesh.sections.is_empty() {
+        for i in 0..mesh.indices.len() {
+            ib.push_u32_le(mesh.indices[i])
+            idx_count += 1u32
+        }
+    } else {
+        for si in 0..mesh.sections.len() {
+            if si.to_i32() != section_filter { continue }
+            let sec = mesh.sections[si]
+            let start = sec.first_index.to_u64()
+            let end = start + sec.num_triangles.to_u64() * 3u64
+            let k = start
+            while k < end && k < mesh.indices.len() {
+                ib.push_u32_le(mesh.indices[k])
+                idx_count += 1u32
+                k += 1u64
+            }
+        }
+    }
+
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: mesh.vertices.len().to_u32(),
+        index_count: idx_count,
     }
 }
 

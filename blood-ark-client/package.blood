@@ -1,9 +1,10 @@
-/// OpenARK Blood Client (Slice 1): pure-Blood UE 4.5 StaticMesh / Texture2D / Landscape
-/// decoder, zero-alloc `@derive(std.SoA)` scene simulation, and thin C11 `wgpu-native v29`
-/// dynamic-load 3D renderer.
+/// OpenARK Blood Client (Slice 2): pure-Blood UE 4.5 StaticMesh / SkeletalMesh /
+/// Texture2D (RGBA8/BC1/BC3/BC5) / Landscape decoder, UE 4.5 UDP join client,
+/// zero-alloc `@derive(std.SoA)` scene simulation, and thin C11 `wgpu-native v29`
+/// dynamic-load 3D renderer with hardware BC textures and tangent-space normal mapping.
 Package {
     name: "blood_ark_client"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "blood_ark_client.main"
     deps: [
         Dep { name: "math", source: .Blood }
@@ -14,8 +15,12 @@ Package {
         symbols: [
             "ark_wgpu_init",
             "ark_wgpu_resize",
+            "ark_wgpu_has_bc",
             "ark_wgpu_upload_mesh_slot",
             "ark_wgpu_upload_instances",
+            "ark_wgpu_set_slot_diffuse",
+            "ark_wgpu_set_slot_normal",
+            "ark_wgpu_set_slot_material",
             "ark_wgpu_clear_mesh_slot",
             "ark_wgpu_clear_all_meshes",
             "ark_wgpu_render_frame",
