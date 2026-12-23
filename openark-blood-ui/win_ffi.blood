@@ -1,6 +1,11 @@
 namespace openark_ui
 
-/// Thin Windows OS FFI backing HTTPS (winhttp.dll / Schannel TLS 1.3) and read-only Registry lookup.
+/// Thin Windows OS FFI backing:
+/// - HTTPS & streaming file downloads (`winhttp.dll` / Schannel TLS 1.3)
+/// - Read-only Registry lookup (`advapi32.dll`)
+/// - Safe URI open (`ShellExecuteW`, `steam://` / `https://` only)
+/// - Atomic file replace (`MoveFileExW`) & empty-dir prune (`RemoveDirectoryW`)
+/// - Win32 Clipboard (`CF_UNICODETEXT`), Folder Picker (`IFileOpenDialog`), and current exe path.
 @target(os = "windows")
 pub shareable extern service WinHostSys {
     fn https(
@@ -14,6 +19,17 @@ pub shareable extern service WinHostSys {
         mut out_status: u32,
     ) -> i32 = "openark_win_https"
 
+    fn download_file(
+        url: [u8],
+        headers: [u8],
+        dest_path: [u8],
+        timeout_ms: u32,
+        max_bytes: u64,
+        mut out_bytes: u64,
+        mut out_total: u64,
+        mut out_status: u32,
+    ) -> i32 = "openark_win_download_file"
+
     fn reg_sz(
         hive: u32,
         subkey: [u8],
@@ -21,11 +37,36 @@ pub shareable extern service WinHostSys {
         mut out: [u8],
         mut out_len: u64,
     ) -> i32 = "openark_win_reg_sz"
+
+    fn shell_open(uri: [u8]) -> i32 = "openark_win_shell_open"
+
+    fn move_replace(src: [u8], dst: [u8]) -> i32 = "openark_win_move_replace"
+
+    fn remove_empty_dir(path: [u8]) -> i32 = "openark_win_remove_empty_dir"
+
+    fn clipboard_set_text(text: [u8]) -> i32 = "openark_win_clipboard_set_text"
+
+    fn clipboard_get_text(mut out: [u8], mut out_len: u64) -> i32 = "openark_win_clipboard_get_text"
+
+    fn pick_folder(
+        title: [u8],
+        initial: [u8],
+        mut out: [u8],
+        mut out_len: u64,
+    ) -> i32 = "openark_win_pick_folder"
+
+    fn current_exe(mut out: [u8], mut out_len: u64) -> i32 = "openark_win_current_exe"
 }
 
 pub struct HttpReply {
     pub status: u64
     pub body: str
+}
+
+pub struct FileDownloadRaw {
+    pub status: u64
+    pub bytes_written: u64
+    pub content_length: u64
 }
 
 pub const REG_HKCU: u32 = 0u32
@@ -74,6 +115,43 @@ pub fn win_https_request(
     .Some(HttpReply { status: status.to_u64(), body: text })
 }
 
+/// Streams an HTTPS (or loopback `http://127.0.0.1`) download directly to `dest_path` on disk.
+pub fn win_download_to_file(
+    url: str,
+    headers: str,
+    dest_path: str,
+    timeout_ms: u32,
+    max_bytes: u64,
+) -> Result<FileDownloadRaw, i32> needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return .Err(-99i32)
+    }
+    let u_b = std.bytes.of_str(url)
+    let h_b = std.bytes.of_str(headers)
+    let d_b = std.bytes.of_str(dest_path)
+    let written: u64 = 0u64
+    let total: u64 = 0u64
+    let status: u32 = 0u32
+    let rc: i32 = WinHostSys.download_file(
+        u_b.view_of(),
+        h_b.view_of(),
+        d_b.view_of(),
+        timeout_ms,
+        max_bytes,
+        mut written,
+        mut total,
+        mut status,
+    )
+    if rc != 0i32 {
+        return .Err(rc)
+    }
+    .Ok(FileDownloadRaw {
+        status: status.to_u64()
+        bytes_written: written
+        content_length: total
+    })
+}
+
 /// Read-only Windows Registry REG_SZ lookup (`REG_HKCU` or `REG_HKLM`).
 pub fn win_reg_read_sz(hive: u32, subkey: str, value_name: str) -> Option<str> needs { WinHostSys } {
     if !(std.os.target() is .Windows) {
@@ -91,6 +169,94 @@ pub fn win_reg_read_sz(hive: u32, subkey: str, value_name: str) -> Option<str> n
         mut out.slice_mut(0u64, cap),
         mut got_len,
     )
+    if rc != 0i32 || got_len == 0u64 || got_len > cap {
+        return .None
+    }
+    let text = out.to_str_range(0u64, got_len) catch { std.Malformed { .. } => return .None }
+    .Some(text)
+}
+
+/// Opens a validated `steam://` or `https://` URI via Win32 `ShellExecuteW`.
+pub fn win_shell_open_uri(uri: str) -> bool needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return false
+    }
+    let b = std.bytes.of_str(uri)
+    WinHostSys.shell_open(b.view_of()) == 0i32
+}
+
+/// Atomically replaces `dst` with `src` via `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`.
+pub fn win_move_replace(src: str, dst: str) -> bool needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return false
+    }
+    let sb = std.bytes.of_str(src)
+    let db = std.bytes.of_str(dst)
+    WinHostSys.move_replace(sb.view_of(), db.view_of()) == 0i32
+}
+
+/// Removes a strictly empty directory via `RemoveDirectoryW` (returns true if removed).
+pub fn win_remove_empty_dir(path: str) -> bool needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return false
+    }
+    let b = std.bytes.of_str(path)
+    WinHostSys.remove_empty_dir(b.view_of()) == 0i32
+}
+
+/// Copies UTF-8 text onto the native Win32 clipboard (`CF_UNICODETEXT`).
+pub fn win_clipboard_set(text: str) -> bool needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return false
+    }
+    let b = std.bytes.of_str(text)
+    WinHostSys.clipboard_set_text(b.view_of()) == 0i32
+}
+
+/// Reads UTF-8 text from the native Win32 clipboard (`CF_UNICODETEXT`).
+pub fn win_clipboard_get() -> Option<str> needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return .None
+    }
+    let cap: u64 = 4096u64
+    let out = std.bytes.Bytes.zeroed(cap)
+    let got_len: u64 = 0u64
+    let rc = WinHostSys.clipboard_get_text(mut out.slice_mut(0u64, cap), mut got_len)
+    if rc != 0i32 || got_len > cap {
+        return .None
+    }
+    let text = out.to_str_range(0u64, got_len) catch { std.Malformed { .. } => return .None }
+    .Some(text)
+}
+
+/// Opens a native Windows folder picker dialog (`IFileOpenDialog` `FOS_PICKFOLDERS`).
+/// Returns `.Some(path)` on selection, `.None` on cancel or error.
+pub fn win_pick_folder(title: str, initial_dir: str) -> Option<str> needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return .None
+    }
+    let cap: u64 = 4096u64
+    let out = std.bytes.Bytes.zeroed(cap)
+    let tb = std.bytes.of_str(title)
+    let ib = std.bytes.of_str(initial_dir)
+    let got_len: u64 = 0u64
+    let rc = WinHostSys.pick_folder(tb.view_of(), ib.view_of(), mut out.slice_mut(0u64, cap), mut got_len)
+    if rc != 0i32 || got_len == 0u64 || got_len > cap {
+        return .None
+    }
+    let text = out.to_str_range(0u64, got_len) catch { std.Malformed { .. } => return .None }
+    .Some(text)
+}
+
+/// Returns the running executable's full Windows path via `GetModuleFileNameW`.
+pub fn win_current_exe_path() -> Option<str> needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return .None
+    }
+    let cap: u64 = 4096u64
+    let out = std.bytes.Bytes.zeroed(cap)
+    let got_len: u64 = 0u64
+    let rc = WinHostSys.current_exe(mut out.slice_mut(0u64, cap), mut got_len)
     if rc != 0i32 || got_len == 0u64 || got_len > cap {
         return .None
     }

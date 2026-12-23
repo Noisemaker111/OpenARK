@@ -156,7 +156,7 @@ test "blinded friends check never leaks raw steam id and parses all json statuse
     let .Some(body) = build_friends_check_body("0123456789abcdef", sid) else { assert false; return }
     assert !body.contains("76561198000000101")
     assert body.starts_with("{\"token\":\"") && body.ends_with("\"}")
-    assert body.len() == 76u64 // 10 + 64 + 2
+    assert body.len() == 76u64
     assert build_friends_check_body("bad", sid).is_none()
     assert build_friends_check_body("0123456789abcdef", 12345u64).is_none()
 
@@ -169,14 +169,23 @@ test "blinded friends check never leaks raw steam id and parses all json statuse
 }
 
 test "github releases and steam workshop json parsers extract live metadata" {
-    let gh = "[{\"tag_name\":\"v0.1.20\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"ark-payload.dll\",\"size\":8559616,\"digest\":\"sha256:aaaa\"},{\"name\":\"OpenARK-v0.1.20.exe\",\"size\":11743744,\"digest\":\"sha256:bbbb\"}]}]"
+    let gh = "[{\"tag_name\":\"v0.1.20\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"ark-payload.dll\",\"browser_download_url\":\"https://github.com/Noisemaker111/OpenARK/releases/download/v0.1.20/ark-payload.dll\",\"size\":8559616,\"digest\":\"sha256:aaaa\"},{\"name\":\"OpenARK-v0.1.20.exe\",\"browser_download_url\":\"https://github.com/Noisemaker111/OpenARK/releases/download/v0.1.20/OpenARK-v0.1.20.exe\",\"size\":11743744,\"digest\":\"sha256:bbbb\"}]}]"
     let .Some(meta) = parse_github_releases_json(gh) else { assert false; return }
     assert meta.tag == "v0.1.20"
     assert meta.asset_name == "OpenARK-v0.1.20.exe"
+    assert meta.asset_url.ends_with("OpenARK-v0.1.20.exe")
     assert meta.asset_size == 11743744u64
     assert meta.asset_sha256 == "bbbb"
     assert meta.payload_asset == "ark-payload.dll"
+    assert meta.payload_url.ends_with("ark-payload.dll")
     assert meta.payload_size == 8559616u64
+    assert meta.payload_sha256 == "aaaa"
+
+    // Semver guard: never prompt to downgrade to an older release tag
+    assert !is_newer_release_tag("v0.1.20", "v0.3.0-blood")
+    assert !is_newer_release_tag("v0.3.0", "v0.3.0-blood")
+    assert is_newer_release_tag("v0.3.1", "v0.3.0-blood")
+    assert is_newer_release_tag("v1.0.0", "v0.3.0-blood")
 
     let ws = "{\"response\":{\"result\":1,\"publishedfiledetails\":[{\"publishedfileid\":\"1404697612\",\"result\":1,\"title\":\"Awesome SpyGlass!\",\"file_size\":\"3418407\",\"subscriptions\":6140284}]}}"
     let details = parse_workshop_details_json(ws)
@@ -185,6 +194,325 @@ test "github releases and steam workshop json parsers extract live metadata" {
     assert details[0].title == "Awesome SpyGlass!"
     assert details[0].file_size == 3418407u64
     assert format_bytes_compact(3418407u64) == "3.4 MB"
+}
+
+test "launch uri builder, password redaction, join request json, and dry run work" {
+    let servers = default_servers()
+    let rag = servers[1]
+
+    // Patched OpenARK mode: steam://run/346110//... with exact flags, password only in join_request_json
+    let plan = build_launch_plan(rag, true, true, .Some("hunter2!"), 1700000000000u64, "jid-1")
+    assert plan.mode == "steam_run"
+    assert plan.game_args.len() == 4u64
+    assert plan.game_args[0] == "-NoBattlEye"
+    assert plan.game_args[1] == "-nosplash"
+    assert plan.game_args[2] == "-arkjoin=play.ark.noisemakerjon.com:7783"
+    assert plan.game_args[3] == "-arkqport=27018"
+    assert plan.steam_uri == "steam://run/346110//-NoBattlEye%20-nosplash%20-arkjoin=play.ark.noisemakerjon.com:7783%20-arkqport=27018"
+    assert !plan.steam_uri.contains("hunter2")
+    assert plan.uses_password
+    assert plan.join_request_json is .Some(jr) && jr.contains("\"join_id\":\"jid-1\"") && jr.contains("\"password\":\"hunter2!\"")
+
+    // Skip intro off drops -nosplash
+    let plan_no_splash = build_launch_plan(rag, false, true, .None, 1u64, "jid-2")
+    assert plan_no_splash.game_args.len() == 3u64
+    assert !plan_no_splash.steam_uri.contains("-nosplash")
+
+    // Unpatched vanilla Steam connect URI encodes password & redacts it in redacted_uri/JSON
+    let van = build_launch_plan(rag, true, false, .Some("my pass/1"), 1u64, "jid-3")
+    assert van.mode == "steam_connect"
+    assert van.steam_uri == "steam://connect/play.ark.noisemakerjon.com:27018/my%20pass%2F1"
+    assert van.redacted_uri == "steam://connect/play.ark.noisemakerjon.com:27018/***"
+    let dry_json = format_launch_plan_json(van)
+    assert dry_json.contains("steam://connect/play.ark.noisemakerjon.com:27018/***")
+    assert !dry_json.contains("my pass")
+
+    // Dry-run execution never spawns Steam; native URI guard rejects non-steam/https targets safely
+    provide { std.sys.Host, WinHostSys } {
+        let res = execute_launch_plan(van, .None, true)
+        assert res is .Ok(msg) && msg.contains("Dry-run launch ready")
+        assert !win_shell_open_uri("calc.exe")
+        assert !win_shell_open_uri("http://example.com/")
+        assert !win_shell_open_uri("steam://connect/1.2.3.4:27015\ncalc")
+    }
+
+    // Invite formatting and password validation
+    assert format_invite_string(rag) == "steam://connect/play.ark.noisemakerjon.com:27018"
+    assert validate_server_password("ok-pass-123") is .Ok(_)
+    assert validate_server_password("bad|pipe") is .Err(_)
+    assert validate_server_password("bad\nline") is .Err(_)
+}
+
+test "password modal state, friends bypass, and session caching work" {
+    let s = AppState {}
+    let cmds = ui.Cmds.new<Msg>()
+
+    // Locked server with friends Unavailable -> JOIN opens password modal
+    cmds = update_state(mut s, .JoinSelected, move cmds)
+    assert s.pw_modal_open
+    assert s.pending_launch.is_none()
+
+    // Empty submit reports validation error and keeps modal open
+    cmds = update_state(mut s, .PasswordSubmit, move cmds)
+    assert s.pw_modal_open && !s.pw_error.is_empty()
+
+    // Type "abc", backspace -> "ab", type '9' -> "ab9", toggle reveal
+    cmds = update_state(mut s, .PasswordChar(97u32), move cmds)
+    cmds = update_state(mut s, .PasswordChar(98u32), move cmds)
+    cmds = update_state(mut s, .PasswordChar(99u32), move cmds)
+    cmds = update_state(mut s, .PasswordBackspace, move cmds)
+    cmds = update_state(mut s, .PasswordChar(57u32), move cmds)
+    assert s.pw_input == "ab9"
+    cmds = update_state(mut s, .PasswordToggleReveal, move cmds)
+    assert s.pw_reveal
+
+    // Pipe char is rejected with inline error
+    cmds = update_state(mut s, .PasswordChar(124u32), move cmds)
+    assert s.pw_input == "ab9" && !s.pw_error.is_empty()
+
+    // Submit closes modal, clears input, caches password for session, queues launch
+    cmds = update_state(mut s, .PasswordSubmit, move cmds)
+    assert !s.pw_modal_open
+    assert s.pw_input.is_empty()
+    assert s.join_count == 1u64
+    assert s.pending_launch is .Some(pl) && pl.password is .Some(pw) && pw == "ab9"
+
+    // Second JOIN on same server reuses cached session password without reopening modal
+    s.pending_launch = .None
+    cmds = update_state(mut s, .JoinSelected, move cmds)
+    assert !s.pw_modal_open
+    assert s.join_count == 2u64
+    assert s.pending_launch is .Some(pl2) && pl2.password is .Some(pw2) && pw2 == "ab9"
+
+    // Friends-list Allowed skips password modal even for uncached server
+    s.friends_status = .Allowed
+    s.selected_server = 2u64
+    s.pending_launch = .None
+    cmds = update_state(mut s, .JoinSelected, move cmds)
+    assert !s.pw_modal_open && s.pending_launch.is_some()
+
+    // Cancel clears sensitive input
+    s.friends_status = .PasswordRequired
+    s.selected_server = 3u64
+    cmds = update_state(mut s, .JoinSelected, move cmds)
+    assert s.pw_modal_open
+    cmds = update_state(mut s, .PasswordChar(120u32), move cmds)
+    cmds = update_state(mut s, .PasswordCancel, move cmds)
+    assert !s.pw_modal_open && s.pw_input.is_empty()
+    let _ = move cmds
+}
+
+test "vdf launch options round trip preserves unrelated apps, casing, and user flags" {
+    let sample = "\"UserLocalConfigStore\"\r\n{\r\n\t\"Software\"\r\n\t{\r\n\t\t\"Valve\"\r\n\t\t{\r\n\t\t\t\"Steam\"\r\n\t\t\t{\r\n\t\t\t\t\"apps\"\r\n\t\t\t\t{\r\n\t\t\t\t\t\"730\"\r\n\t\t\t\t\t{\r\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-novid -tickrate 128\"\r\n\t\t\t\t\t}\r\n\t\t\t\t\t\"346110\"\r\n\t\t\t\t\t{\r\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"1700000000\"\r\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-USEALLAVAILABLECORES -custom=\\\"a b\\\"\"\r\n\t\t\t\t\t}\r\n\t\t\t\t}\r\n\t\t\t}\r\n\t\t}\r\n\t}\r\n}\r\n"
+
+    let .Ok(doc) = parse_vdf_mut(sample) else { assert false; return }
+    assert doc.use_crlf
+    let .Some(cur) = doc.get_launch_options("346110") else { assert false; return }
+    assert cur == "-USEALLAVAILABLECORES -custom=\"a b\""
+    assert doc.get_launch_options("730") is .Some(cs) && cs == "-novid -tickrate 128"
+
+    // Reconcile adds -NoBattlEye without touching user flags, idempotent on second run
+    let r1 = reconcile_launch_options(cur, [], ["-NoBattlEye"])
+    assert r1.launch_options == "-USEALLAVAILABLECORES -custom=\"a b\" -NoBattlEye"
+    assert r1.managed_applied.len() == 1u64 && r1.managed_applied[0] == "-NoBattlEye"
+
+    let r2 = reconcile_launch_options(r1.launch_options, r1.managed_applied, ["-NoBattlEye"])
+    assert r2.launch_options == r1.launch_options
+
+    // Uninstall removes only OpenARK's managed flag, keeping user's flags intact
+    let r3 = reconcile_launch_options(r2.launch_options, r2.managed_applied, [])
+    assert r3.launch_options == "-USEALLAVAILABLECORES -custom=\"a b\""
+
+    // Preexisting user -nobattleye is never claimed or stripped on uninstall
+    let ru = reconcile_launch_options("-nobattleye -high", [], ["-NoBattlEye"])
+    assert ru.managed_applied.len() == 0u64
+    let ru_un = reconcile_launch_options(ru.launch_options, ru.managed_applied, [])
+    assert ru_un.launch_options == "-nobattleye -high"
+
+    // Serialize round-trip preserves app 730 & updated 346110
+    assert doc.set_launch_options("346110", r1.launch_options) is .Ok(_)
+    let out = doc.serialize()
+    let .Ok(reparsed) = parse_vdf_mut(out) else { assert false; return }
+    assert reparsed.get_launch_options("730") is .Some(cs2) && cs2 == "-novid -tickrate 128"
+    assert reparsed.get_launch_options("346110") is .Some(a2) && a2.contains("-NoBattlEye")
+    assert reparsed.remove_launch_options("346110")
+    assert reparsed.get_launch_options("346110").is_none()
+}
+
+test "transactional patcher install, bad-hash abort, verify, tamper detection, and uninstall restore" {
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-blood-p3-patch")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+        let ark_dir = "${root}\\ARK"
+        let win64 = "${ark_dir}\\ShooterGame\\Binaries\\Win64"
+        let steam_root = "${root}\\Steam"
+        let vdf_dir = "${steam_root}\\userdata\\987654\\config"
+        let vdf_path = "${vdf_dir}\\localconfig.vdf"
+
+        let _ = try { std.sys.Fs.make_dir_all(win64)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.make_dir_all(vdf_dir)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.write("${win64}\\ShooterGame.exe", std.bytes.of_str("MZ_FAKE_ARK"))? } catch { std.sys.IoError { .. } => { assert false; return } }
+        // Preexisting non-OpenARK d3d11.dll (e.g. ReShade) must be backed up and restored on uninstall
+        let _ = try { std.sys.Fs.write("${win64}\\d3d11.dll", std.bytes.of_str("USER_RESHADE_SHIM"))? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let orig_vdf = "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"346110\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-high -USEALLAVAILABLECORES\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+        let _ = try { std.sys.Fs.write(vdf_path, std.bytes.of_str(orig_vdf))? } catch { std.sys.IoError { .. } => { assert false; return } }
+
+        let d3d_bytes = std.bytes.of_str("MZ_OPENARK_LOADER_V1")
+        let d3d_sha = sha256_bytes_hex(d3d_bytes.view_of())
+        let pay_bytes = std.bytes.of_str("MZ_OPENARK_PAYLOAD_V1042")
+        let pay_sha = sha256_bytes_hex(pay_bytes.view_of())
+
+        // 1. Bad SHA-256 must fail closed BEFORE modifying d3d11.dll or localconfig.vdf
+        let bad_res = install_openark_patch(
+            ark_dir,
+            .Some(steam_root.clone()),
+            1042u64,
+            [PatchPayloadFile { rel_path: "d3d11.dll", data: d3d_bytes, expected_sha256: "0000000000000000000000000000000000000000000000000000000000000000" }],
+        )
+        assert bad_res is .Err(_)
+        let untouched = try { std.sys.Fs.read_text("${win64}\\d3d11.dll")? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        assert untouched == "USER_RESHADE_SHIM"
+
+        // 2. Valid install commits files, backs up preexisting d3d11.dll, updates VDF LaunchOptions
+        let ok_res = install_openark_patch(
+            ark_dir,
+            .Some(steam_root.clone()),
+            1042u64,
+            [
+                PatchPayloadFile { rel_path: "d3d11.dll", data: std.bytes.of_str("MZ_OPENARK_LOADER_V1"), expected_sha256: d3d_sha },
+                PatchPayloadFile { rel_path: "ark-payload/payload-v1042.dll", data: pay_bytes, expected_sha256: pay_sha },
+            ],
+        )
+        assert ok_res is .Ok(sum) && sum.files_written == 4u64 && sum.vdfs_updated == 1u64
+        let installed_d3d = try { std.sys.Fs.read_text("${win64}\\d3d11.dll")? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        assert installed_d3d == "MZ_OPENARK_LOADER_V1"
+        let bak_d3d = try { std.sys.Fs.read_text("${win64}\\d3d11.dll.ark-patcher.bak")? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        assert bak_d3d == "USER_RESHADE_SHIM"
+        let vdf_after = try { std.sys.Fs.read_text(vdf_path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        let .Ok(vdf_doc) = parse_vdf_mut(vdf_after) else { assert false; return }
+        assert vdf_doc.get_launch_options("346110") is .Some(lo) && lo == "-high -USEALLAVAILABLECORES -NoBattlEye"
+
+        // 3. Verify passes cleanly, then catches file tampering
+        let v_ok = verify_openark_patch(ark_dir)
+        assert v_ok.ok && v_ok.installed && v_ok.checked_files == 4u64
+        let _ = try { std.sys.Fs.write("${win64}\\d3d11.dll", std.bytes.of_str("CORRUPTED"))? } catch { std.sys.IoError { .. } => () }
+        let v_bad = verify_openark_patch(ark_dir)
+        assert !v_bad.ok && v_bad.issues.len() >= 1u64
+
+        // 4. Uninstall removes managed files, restores USER_RESHADE_SHIM, restores VDF LaunchOptions
+        let un_res = uninstall_openark_patch(ark_dir, .Some(steam_root))
+        assert un_res is .Ok(usum) && usum.files_restored == 1u64 && usum.vdfs_updated == 1u64
+        let restored = try { std.sys.Fs.read_text("${win64}\\d3d11.dll")? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        assert restored == "USER_RESHADE_SHIM"
+        let vdf_restored = try { std.sys.Fs.read_text(vdf_path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        let .Ok(vdf_doc2) = parse_vdf_mut(vdf_restored) else { assert false; return }
+        assert vdf_doc2.get_launch_options("346110") is .Some(lo2) && lo2 == "-high -USEALLAVAILABLECORES"
+    }
+}
+
+priv fn serve_one_http_response(listen_fd: std.os.Fd, body: Vec<u8>) needs { std.sys.Net } {
+    let conn = try { std.sys.Net.accept(listen_fd)? } catch { std.sys.IoError { .. } => return }
+    defer std.sys.Net.close_quiet(move conn)
+    let req_buf = std.bytes.Bytes.with_capacity(2048u64)
+    let _ = try { std.sys.Net.recv_upto(conn, mut req_buf, 2048u64)? } catch { std.sys.IoError { .. } => 0u64 }
+    let resp = std.bytes.Bytes.with_capacity(256u64 + body.len())
+    resp.push_str("HTTP/1.1 200 OK\r\nContent-Length: ")
+    resp.push_u64(body.len())
+    resp.push_str("\r\nConnection: close\r\n\r\n")
+    resp.push_bytes(body.view_of())
+    let _ = try { std.sys.Net.send(conn, resp.view_of())? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.Net.shutdown_write(conn)? } catch { std.sys.IoError { .. } => () }
+}
+
+test "winhttp downloader verifies sha256 against local loopback server, rejects mismatch, and stages self-update" {
+    provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-blood-p3-dl")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+
+        // Non-loopback plain HTTP must always be refused
+        let non_https = download_verified_asset(
+            "http://example.com/OpenARK.exe",
+            "${dir}\\blocked.exe",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            1048576u64,
+            3000u32,
+        )
+        assert non_https is .Err(_)
+
+        // Spin up local 127.0.0.1 TCP server serving a synthetic MZ executable payload twice
+        let payload = std.bytes.of_str("MZ_OPENARK_NEW_EXE_PAYLOAD_V030_DATA")
+        let good_sha = sha256_bytes_hex(payload.view_of())
+        let bad_sha = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+
+        let lo = try { std.sys.Ipv4Addr.parse("127.0.0.1")? } catch { std.Malformed { .. } => { assert false; return } }
+        let lfd = try { std.sys.Net.listen(std.sys.SocketAddr.v4(lo, 0u16), std.sys.ListenOptions {})? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.sys.Net.close_quiet(move lfd)
+        let port = try { std.sys.Net.local_port(lfd)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let url = "http://127.0.0.1:${port}/OpenARK-v0.3.0.exe"
+
+        let fake_exe = "${dir}\\OpenARK.exe"
+        let _ = try { std.sys.Fs.write(fake_exe, std.bytes.of_str("MZ_OLD_EXE_V020"))? } catch { std.sys.IoError { .. } => { assert false; return } }
+
+        let (bad_res, good_res) = scope {
+            let srv = fork {
+                serve_one_http_response(lfd, std.bytes.of_str("MZ_OPENARK_NEW_EXE_PAYLOAD_V030_DATA"))
+                serve_one_http_response(lfd, std.bytes.of_str("MZ_OPENARK_NEW_EXE_PAYLOAD_V030_DATA"))
+            }
+            // 1. Mismatched SHA-256 must fail, clean up .part, and keep existing exe untouched
+            let r_bad = download_verified_asset(url, fake_exe, bad_sha, 1048576u64, 5000u32)
+            // 2. Valid SHA-256 stages self-update: fake_exe -> fake_exe.old, new -> fake_exe
+            let r_good = download_and_stage_self_update(url, good_sha, fake_exe, 1048576u64, 5000u32)
+            let _ = std.tasks.Task.join_ok(move srv)
+            (r_bad, r_good)
+        }
+
+        assert bad_res is .Err(em) && em.contains("SHA-256 mismatch")
+        let part_exists = try { std.sys.Fs.exists("${fake_exe}.part")? } catch { std.sys.IoError { .. } => true }
+        assert !part_exists
+        assert good_res is .Ok(_)
+
+        let cur_after = try { std.sys.Fs.read_text(fake_exe)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        let old_after = try { std.sys.Fs.read_text("${fake_exe}.old")? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        assert cur_after == "MZ_OPENARK_NEW_EXE_PAYLOAD_V030_DATA"
+        assert old_after == "MZ_OLD_EXE_V020"
+    }
+}
+
+test "config persistence round trip, corrupt fallback, and favorites sorting work" {
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-blood-p3-cfg")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let cfg_path = "${tmp.path()}\\OpenARK\\config.json"
+
+        let cfg = AppConfig {
+            custom_ark_dir: .Some("D:\\Games\\ARK")
+            favorites: ["play.ark.noisemakerjon.com:7785|27019"]
+            toggles: [true, false, true, true, true, true, true, false, true]
+            last_selected_server: .Some("play.ark.noisemakerjon.com:7785|27019")
+        }
+        assert save_config_to(cfg_path, cfg)
+
+        let loaded = load_config_from(cfg_path)
+        assert loaded.custom_ark_dir is .Some(d) && d == "D:\\Games\\ARK"
+        assert loaded.favorites.len() == 1u64 && loaded.favorites[0] == "play.ark.noisemakerjon.com:7785|27019"
+        assert !loaded.toggles[1u64] && !loaded.toggles[7u64] && loaded.toggles[0u64]
+        assert loaded.last_selected_server is .Some(ls) && ls == "play.ark.noisemakerjon.com:7785|27019"
+
+        // Applying loaded config sorts favorited Aberration (idx 2) first in ordered_server_indices
+        let st = AppState {}
+        apply_loaded_config(mut st, move loaded)
+        assert st.selected_server == 2u64
+        assert st.is_favorite(2u64)
+        let ord = st.ordered_server_indices()
+        assert ord[0] == 2u64
+
+        // Corrupt JSON gracefully returns defaults without crashing
+        let _ = try { std.sys.Fs.write(cfg_path, std.bytes.of_str("{not valid json"))? } catch { std.sys.IoError { .. } => () }
+        let fb = load_config_from(cfg_path)
+        assert fb.schema_version == 1u64 && fb.custom_ark_dir.is_none()
+    }
 }
 
 test "ui.inbox ticket lifecycle and live backend state transitions work" {
@@ -228,7 +556,7 @@ test "ui.inbox ticket lifecycle and live backend state transitions work" {
     assert s.friends_status == .Allowed
 }
 
-test "all 5 pages, filters, favorites, feature cards, and settings transitions work" {
+test "all 5 pages, filters, favorites, copy invite, uninstall confirmation, and settings work" {
     let s = AppState {}
     let cmds = ui.Cmds.new<Msg>()
 
@@ -245,13 +573,14 @@ test "all 5 pages, filters, favorites, feature cards, and settings transitions w
 
     cmds = update_state(mut s, .SelectServer(2u64), move cmds)
     assert s.selected_server == 2u64
-    cmds = update_state(mut s, .JoinSelected, move cmds)
-    assert s.join_count == 1u64 && s.status_kind == 1u64
     cmds = update_state(mut s, .CopyInvite, move cmds)
     assert s.invite_copies == 1u64 && s.status_kind == 2u64
+    assert s.copied_invite_server is .Some(ci) && ci == 2u64
+    assert s.pending_copy_invite is .Some(inv) && inv == "steam://connect/play.ark.noisemakerjon.com:27019"
+
     assert !s.is_favorite(2u64)
     cmds = update_state(mut s, .ToggleFavorite(2u64), move cmds)
-    assert s.is_favorite(2u64)
+    assert s.is_favorite(2u64) && s.config_dirty
 
     cmds = update_state(mut s, .OpenFeature(1u64), move cmds)
     assert s.selected_feature is .Some(fi) && fi == 1u64
@@ -268,11 +597,17 @@ test "all 5 pages, filters, favorites, feature cards, and settings transitions w
 
     assert s.toggles[3u64]
     cmds = update_state(mut s, .ToggleSetting(3u64), move cmds)
-    assert !s.toggles[3u64]
+    assert !s.toggles[3u64] && !s.config.toggles[3u64]
+
+    // Uninstall requires 2-step confirmation
+    cmds = update_state(mut s, .RequestUninstallPatch, move cmds)
+    assert s.uninstall_confirm_armed && !s.patch_uninstall_requested
+    cmds = update_state(mut s, .ConfirmUninstallPatch, move cmds)
+    assert !s.uninstall_confirm_armed && s.patch_uninstall_requested
     let _ = move cmds
 }
 
-test "all 5 pages lay out and paint cleanly on headless D3D12 under WARP" {
+test "all 5 pages and password modal lay out cleanly on headless D3D12 under WARP" {
     provide { ui.WindowHost } {
         let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK test", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
         defer sh.close()
@@ -289,5 +624,13 @@ test "all 5 pages lay out and paint cleanly on headless D3D12 under WARP" {
             scene.draft.finish_build()
             assert scene.draft.decl.len() > 20u64
         }
+
+        // Verify password modal layout
+        let mscene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+        let mstate = AppState { page: .Play, pw_modal_open: true, pw_input: "secret" }
+        mscene.draft.begin()
+        draw_app(mstate, mut mscene.draft)
+        mscene.draft.finish_build()
+        assert mscene.draft.decl.len() > 40u64
     }
 }

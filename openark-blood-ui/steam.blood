@@ -417,6 +417,14 @@ priv fn resolve_steam_root_live() -> Option<str> needs { std.sys.Fs, WinHostSys 
 /// active local SteamID64, and installed Workshop mods (`steamapps\workshop\content\346110`).
 /// NEVER writes, creates, or modifies any file in Steam or ARK.
 pub fn detect_steam_install(local_app_data: Option<str>) -> SteamDetection needs { std.sys.Fs, WinHostSys } {
+    detect_steam_install_with_override(local_app_data, .None)
+}
+
+/// Same strictly read-only detection, optionally honoring a user-picked `custom_ark_dir` from `config.json`.
+pub fn detect_steam_install_with_override(
+    local_app_data: Option<str>,
+    custom_ark_dir: Option<str>,
+) -> SteamDetection needs { std.sys.Fs, WinHostSys } {
     let steam_root = resolve_steam_root_live()
     let libraries: Vec<str> = []
     let active_steam_id64: Option<u64> = .None
@@ -494,17 +502,26 @@ pub fn detect_steam_install(local_app_data: Option<str>) -> SteamDetection needs
 
     let ark_dir: Option<str> = .None
     let ark_kind: str = "none"
-    match full_dir {
-        .Some(d) => {
-            ark_dir = .Some(d)
-            ark_kind = "full"
+    if custom_ark_dir is .Some(cdir) {
+        let norm = normalize_win_path(cdir)
+        if !norm.is_empty() && fs_exists(win_join(norm, "ShooterGame\\Binaries\\Win64\\ShooterGame.exe")) {
+            ark_dir = .Some(norm)
+            ark_kind = "custom"
         }
-        .None => match tiny_dir {
-            .Some(td) => {
-                ark_dir = .Some(td.clone())
-                ark_kind = "tiny"
+    }
+    if ark_dir.is_none() {
+        match full_dir {
+            .Some(d) => {
+                ark_dir = .Some(d)
+                ark_kind = "full"
             }
-            .None => {}
+            .None => match tiny_dir {
+                .Some(td) => {
+                    ark_dir = .Some(td.clone())
+                    ark_kind = "tiny"
+                }
+                .None => {}
+            }
         }
     }
 

@@ -42,7 +42,21 @@ pub enum Msg {
     SetModTab(ModTab)
     ToggleSetting(u64)
     CheckUpdates
+    InstallSelfUpdate
     RefreshLive
+    BrowseArkFolder
+    InstallOrRepairPatch
+    VerifyPatchFiles
+    RequestUninstallPatch
+    ConfirmUninstallPatch
+    CancelUninstallPatch
+    PasswordChar(u32)
+    PasswordBackspace
+    PasswordToggleReveal
+    PasswordToggleRemember
+    PasswordPaste
+    PasswordSubmit
+    PasswordCancel
     DismissBanner
     Quit
 }
@@ -92,6 +106,12 @@ pub struct ModEntry {
 pub struct SettingSpec {
     pub title: str
     pub detail: str
+}
+
+/// Queued launch request produced by UI state transitions and executed by the background worker.
+pub struct PendingLaunch {
+    pub server_idx: u64
+    pub password: Option<str>
 }
 
 pub const FEATURES: [FeatureInfo; 4] = [
@@ -208,6 +228,8 @@ pub struct AppState {
     pub servers: Vec<ServerInfo> = default_servers()
     pub mods: Vec<ModEntry> = default_mods()
     pub steam: SteamDetection = SteamDetection.empty()
+    pub config: AppConfig = AppConfig {}
+    pub config_dirty: bool = false
     pub release: Option<ReleaseMeta> = .None
     pub friends_status: FriendCheckStatus = .Unavailable
     pub friends_salt_seen: bool = false
@@ -221,18 +243,78 @@ pub struct AppState {
     pub map_filter: u64 = 0u64
     pub mod_tab: ModTab = .OnOpenArk
     pub toggles: [bool; 9] = [true, true, true, true, true, true, true, true, true]
-    pub favorites_mask: u64 = 1u64
     pub status_kind: u64 = 0u64
+    pub banner_text: str = ""
+    pub banner_is_error: bool = false
     pub join_count: u64 = 0u64
     pub invite_copies: u64 = 0u64
+    pub copied_invite_server: Option<u64> = .None
     pub update_checked: bool = false
+    pub update_staged_tag: Option<str> = .None
+    pub last_verify: Option<VerifyReport> = .None
+
+    // Password prompt modal state
+    pub pw_modal_open: bool = false
+    pub pw_modal_server: u64 = 0u64
+    pub pw_input: str = ""
+    pub pw_reveal: bool = false
+    pub pw_remember_session: bool = true
+    pub pw_error: str = ""
+    pub session_passwords: Map<str, str> = Map.new()
+
+    // Background worker requests (drained by main event loop)
+    pub pending_launch: Option<PendingLaunch> = .None
+    pub pending_copy_invite: Option<str> = .None
+    pub pw_paste_requested: bool = false
     pub refresh_requested: bool = false
     pub release_check_requested: bool = false
+    pub browse_folder_requested: bool = false
+    pub patch_install_requested: bool = false
+    pub patch_verify_requested: bool = false
+    pub patch_uninstall_requested: bool = false
+    pub uninstall_confirm_armed: bool = false
+    pub self_update_requested: bool = false
+}
+
+pub fn AppState.server_key_at(s: AppState, idx: u64) -> str {
+    if idx >= s.servers.len() { return "" }
+    let sv = s.servers[idx]
+    server_key(sv.host, sv.game_port, sv.query_port)
 }
 
 pub fn AppState.is_favorite(s: AppState, idx: u64) -> bool {
-    if idx >= 64u64 { return false }
-    ((s.favorites_mask >> idx) & 1u64) != 0u64
+    let k = s.server_key_at(idx)
+    if k.is_empty() { return false }
+    s.config.is_favorite_key(k)
+}
+
+/// Returns server indices with favorited servers sorted first (stable within each group).
+pub fn AppState.ordered_server_indices(s: AppState) -> Vec<u64> {
+    let out: Vec<u64> = Vec.with_capacity(s.servers.len())
+    for i in 0..s.servers.len() {
+        if s.is_favorite(i) { out.push(i) }
+    }
+    for i in 0..s.servers.len() {
+        if !s.is_favorite(i) { out.push(i) }
+    }
+    out
+}
+
+/// Applies loaded persistent `AppConfig` into `AppState` (toggles, favorites, last selected server).
+pub fn apply_loaded_config(mut s: AppState, move cfg: AppConfig) {
+    for i in 0..9u64 {
+        s.toggles[i] = cfg.toggles[i]
+    }
+    if cfg.last_selected_server is .Some(last_k) {
+        for i in 0..s.servers.len() {
+            if s.server_key_at(i) == last_k {
+                s.selected_server = i
+                break
+            }
+        }
+    }
+    s.config = move cfg
+    s.config_dirty = false
 }
 
 pub fn AppState.server_matches(s: AppState, idx: u64) -> bool {
@@ -281,6 +363,44 @@ pub fn AppState.online_server_count(s: AppState) -> u64 {
     n
 }
 
+priv fn parse_semver_triple(raw: str) -> Option<(u64, u64, u64)> {
+    let s = raw.trim()
+    let body = if s.starts_with("v") || s.starts_with("V") { s[1..s.len()].clone() } else { s }
+    // Strip optional -prerelease or +build suffix
+    let core_end = body.len()
+    for i in 0..body.len() {
+        let c = body.byte(i)
+        if c == '-' || c == '+' {
+            core_end = i
+            break
+        }
+    }
+    let core = body[0..core_end].clone()
+    let parts = core.split(".")
+    if parts.len() != 3u64 { return .None }
+    let maj = try { std.num.parse_u64(parts[0])? } catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    let min = try { std.num.parse_u64(parts[1])? } catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    let pat = try { std.num.parse_u64(parts[2])? } catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    .Some((maj, min, pat))
+}
+
+/// True when `candidate_tag` is a strictly newer stable semver than `current_tag` (never offers downgrades).
+pub fn is_newer_release_tag(candidate_tag: str, current_tag: str) -> bool {
+    let .Some(cand) = parse_semver_triple(candidate_tag) else { return false }
+    let .Some(cur) = parse_semver_triple(current_tag) else { return false }
+    if cand.0 != cur.0 { return cand.0 > cur.0 }
+    if cand.1 != cur.1 { return cand.1 > cur.1 }
+    cand.2 > cur.2
+}
+
+pub fn AppState.has_update_available(s: AppState) -> bool {
+    if s.update_staged_tag.is_some() { return false }
+    match s.release {
+        .Some(r) => is_newer_release_tag(r.tag, APP_VERSION) && !r.asset_url.is_empty() && is_valid_sha256_hex(r.asset_sha256)
+        .None => false
+    }
+}
+
 priv fn find_mod_idx(mods: Vec<ModEntry>, id: u64) -> Option<u64> {
     for i in 0..mods.len() {
         if mods[i].id == id { return .Some(i) }
@@ -303,38 +423,41 @@ priv fn recompute_server_downloads(mut s: AppState) {
     }
 }
 
+priv fn merge_steam_detection(mut s: AppState, move det: SteamDetection) {
+    for im in det.installed_mods {
+        if find_mod_idx(s.mods, im.id) is .Some(mi) {
+            s.mods[mi].installed = true
+            if !im.name.is_empty() && s.mods[mi].name.starts_with("Workshop Mod ") {
+                s.mods[mi].name = im.name.clone()
+            }
+            if im.local_bytes > 0u64 && s.mods[mi].file_size == 0u64 {
+                s.mods[mi].file_size = im.local_bytes
+                s.mods[mi].size_text = format_bytes_compact(im.local_bytes)
+            }
+        } else {
+            let idx = s.mods.len()
+            let label = if !im.name.is_empty() { im.name.clone() } else { "Workshop Mod ${im.id}" }
+            s.mods.push(ModEntry {
+                id: im.id
+                name: label
+                file_size: im.local_bytes
+                size_text: format_bytes_compact(im.local_bytes)
+                installed: true
+                on_island: false
+                popular: false
+                accent_rgb: mod_accent_for_idx(idx)
+            })
+        }
+    }
+    s.steam = move det
+    recompute_server_downloads(mut s)
+}
+
 /// Applies one asynchronous `BackendEvent` into `AppState` on the UI thread.
 pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
     match move ev {
         .SteamReady(det) => {
-            // Merge locally detected Workshop mods into catalog
-            for im in det.installed_mods {
-                if find_mod_idx(s.mods, im.id) is .Some(mi) {
-                    s.mods[mi].installed = true
-                    if !im.name.is_empty() && s.mods[mi].name.starts_with("Workshop Mod ") {
-                        s.mods[mi].name = im.name.clone()
-                    }
-                    if im.local_bytes > 0u64 && s.mods[mi].file_size == 0u64 {
-                        s.mods[mi].file_size = im.local_bytes
-                        s.mods[mi].size_text = format_bytes_compact(im.local_bytes)
-                    }
-                } else {
-                    let idx = s.mods.len()
-                    let label = if !im.name.is_empty() { im.name.clone() } else { "Workshop Mod ${im.id}" }
-                    s.mods.push(ModEntry {
-                        id: im.id
-                        name: label
-                        file_size: im.local_bytes
-                        size_text: format_bytes_compact(im.local_bytes)
-                        installed: true
-                        on_island: false
-                        popular: false
-                        accent_rgb: mod_accent_for_idx(idx)
-                    })
-                }
-            }
-            s.steam = move det
-            recompute_server_downloads(mut s)
+            merge_steam_detection(mut s, move det)
         }
         .ServerReply { idx, reply } => {
             if idx >= s.servers.len() { return }
@@ -411,6 +534,45 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             s.friends_status = status
             if checked_with_salt { s.friends_salt_seen = true }
         }
+        .ActionResult { text, is_error } => {
+            s.banner_text = move text
+            s.banner_is_error = is_error
+            s.status_kind = 10u64
+        }
+        .PatchVerified(rep) => {
+            let msg = if rep.ok {
+                "Verified ${rep.checked_files} OpenARK files — all SHA-256 checksums match."
+            } else if rep.issues.len() > 0u64 {
+                rep.issues[0].clone()
+            } else {
+                "OpenARK patch verification found an issue."
+            }
+            s.banner_text = msg
+            s.banner_is_error = !rep.ok
+            s.status_kind = 10u64
+            s.last_verify = .Some(move rep)
+        }
+        .PatchUpdated { text, is_error, steam } => {
+            merge_steam_detection(mut s, move steam)
+            s.uninstall_confirm_armed = false
+            s.banner_text = move text
+            s.banner_is_error = is_error
+            s.status_kind = 10u64
+        }
+        .FolderSelected { path, steam } => {
+            s.config.custom_ark_dir = .Some(path.clone())
+            s.config_dirty = true
+            merge_steam_detection(mut s, move steam)
+            s.banner_text = "ARK folder set to ${path}"
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .UpdateStaged { tag, message } => {
+            s.update_staged_tag = .Some(tag)
+            s.banner_text = move message
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
     }
 }
 
@@ -429,17 +591,20 @@ pub fn apply_live_snapshot(mut s: AppState, move snap: LiveSnapshot) {
 }
 
 pub fn status_text(s: AppState) -> str {
+    if s.status_kind == 10u64 && !s.banner_text.is_empty() {
+        return s.banner_text.clone()
+    }
     let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
     let sv = s.servers[idx]
     if s.status_kind == 1u64 {
         let access_note = match s.friends_status {
             .Allowed => "friends-list verified (no password needed)"
-            .Removed => "removed from cluster friends list"
-            _ => "ready for launcher handoff"
+            .Removed => "not on cluster friends list"
+            _ => "launching via Steam"
         }
-        "Selected ${sv.name} (${sv.host}:${sv.game_port}) — ${access_note}"
+        "Joining ${sv.name} (${sv.host}:${sv.game_port}) — ${access_note}"
     } else if s.status_kind == 2u64 {
-        "Invite target: ${sv.host}:${sv.query_port} (${sv.map})"
+        "Copied invite link to clipboard: ${format_invite_string(sv)}"
     } else if s.status_kind == 3u64 {
         match s.release {
             .Some(r) => "Running ${APP_VERSION} · Latest published release on ${r.source}: ${r.tag}"
@@ -452,25 +617,136 @@ pub fn status_text(s: AppState) -> str {
     }
 }
 
+pub fn append_pw_scalar(pw: str, ch: u32) -> str {
+    if ch < 32u32 || ch == 127u32 || ch == 124u32 || pw.len() >= 128u64 {
+        return pw.clone()
+    }
+    if ch < 128u32 {
+        let b = std.bytes.Bytes.with_capacity(pw.len() + 1u64)
+        b.push_str(pw)
+        b.push_byte(ch.to_u8())
+        return b.to_str() catch { std.Malformed { .. } => pw.clone() }
+    }
+    pw.clone()
+}
+
+priv fn pop_last_byte(s: str) -> str {
+    if s.is_empty() { return "" }
+    let end = s.floor_char_boundary(s.len() - 1u64)
+    s[0..end].clone()
+}
+
 pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .OpenPage(p) => {
             s.page = p
             s.selected_feature = .None
+            s.uninstall_confirm_armed = false
+            s.copied_invite_server = .None
         }
         .SelectServer(i) => {
-            if i < s.servers.len() { s.selected_server = i }
+            if i < s.servers.len() {
+                s.selected_server = i
+                s.copied_invite_server = .None
+                s.config.last_selected_server = .Some(s.server_key_at(i))
+                s.config_dirty = true
+            }
         }
         .ToggleFavorite(i) => {
-            if i < 64u64 { s.favorites_mask = s.favorites_mask ^ (1u64 << i) }
+            if i < s.servers.len() {
+                let k = s.server_key_at(i)
+                let _ = s.config.toggle_favorite_key(k)
+                s.config_dirty = true
+            }
         }
         .JoinSelected => {
-            s.join_count += 1u64
-            s.status_kind = 1u64
+            let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
+            let sv = s.servers[idx]
+            let key = s.server_key_at(idx)
+            let cached = s.session_passwords.lookup(key)
+            if needs_password_prompt(sv, s.friends_status, cached.is_some()) {
+                s.pw_modal_open = true
+                s.pw_modal_server = idx
+                s.pw_input = ""
+                s.pw_reveal = false
+                s.pw_error = if sv.featured && s.friends_status == .Removed {
+                    "Removed from cluster friends list — enter password to join."
+                } else {
+                    ""
+                }
+            } else {
+                s.join_count += 1u64
+                s.status_kind = 1u64
+                s.banner_is_error = false
+                s.pending_launch = .Some(PendingLaunch { server_idx: idx, password: cached })
+            }
+        }
+        .PasswordChar(ch) => {
+            if s.pw_modal_open {
+                if ch == 124u32 {
+                    s.pw_error = "Server passwords cannot contain '|'."
+                } else {
+                    s.pw_input = append_pw_scalar(s.pw_input, ch)
+                    s.pw_error = ""
+                }
+            }
+        }
+        .PasswordBackspace => {
+            if s.pw_modal_open {
+                s.pw_input = pop_last_byte(s.pw_input)
+                s.pw_error = ""
+            }
+        }
+        .PasswordToggleReveal => {
+            if s.pw_modal_open { s.pw_reveal = !s.pw_reveal }
+        }
+        .PasswordToggleRemember => {
+            if s.pw_modal_open { s.pw_remember_session = !s.pw_remember_session }
+        }
+        .PasswordPaste => {
+            if s.pw_modal_open { s.pw_paste_requested = true }
+        }
+        .PasswordSubmit => {
+            if s.pw_modal_open {
+                let idx = if s.pw_modal_server < s.servers.len() { s.pw_modal_server } else { 0u64 }
+                if s.pw_input.is_empty() {
+                    s.pw_error = "Enter the server password."
+                } else {
+                    match validate_server_password(s.pw_input) {
+                        .Err(e) => { s.pw_error = e }
+                        .Ok(_) => {
+                            let pw = s.pw_input.clone()
+                            if s.pw_remember_session {
+                                let k = s.server_key_at(idx)
+                                s.session_passwords.insert(move k, pw.clone())
+                            }
+                            s.pw_modal_open = false
+                            s.pw_input = ""
+                            s.pw_error = ""
+                            s.pw_reveal = false
+                            s.join_count += 1u64
+                            s.status_kind = 1u64
+                            s.banner_is_error = false
+                            s.pending_launch = .Some(PendingLaunch { server_idx: idx, password: .Some(pw) })
+                        }
+                    }
+                }
+            }
+        }
+        .PasswordCancel => {
+            s.pw_modal_open = false
+            s.pw_input = ""
+            s.pw_error = ""
+            s.pw_reveal = false
         }
         .CopyInvite => {
+            let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
+            let sv = s.servers[idx]
             s.invite_copies += 1u64
+            s.copied_invite_server = .Some(idx)
+            s.pending_copy_invite = .Some(format_invite_string(sv))
             s.status_kind = 2u64
+            s.banner_is_error = false
         }
         .OpenFeature(i) => {
             if i < 4u64 {
@@ -494,18 +770,64 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .SetModTab(t) => { s.mod_tab = t }
         .ToggleSetting(i) => {
-            if i < 9u64 { s.toggles[i] = !s.toggles[i] }
+            if i < 9u64 {
+                s.toggles[i] = !s.toggles[i]
+                s.config.toggles[i] = s.toggles[i]
+                s.config_dirty = true
+            }
         }
         .CheckUpdates => {
             s.update_checked = true
             s.release_check_requested = true
             s.status_kind = 3u64
+            s.banner_is_error = false
+        }
+        .InstallSelfUpdate => {
+            s.self_update_requested = true
+            s.banner_text = "Downloading verified OpenARK update via WinHTTP..."
+            s.banner_is_error = false
+            s.status_kind = 10u64
         }
         .RefreshLive => {
             s.refresh_requested = true
             s.status_kind = 4u64
+            s.banner_is_error = false
         }
-        .DismissBanner => { s.status_kind = 0u64 }
+        .BrowseArkFolder => {
+            s.browse_folder_requested = true
+        }
+        .InstallOrRepairPatch => {
+            s.uninstall_confirm_armed = false
+            s.patch_install_requested = true
+            s.banner_text = "Staging & verifying OpenARK patch files..."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .VerifyPatchFiles => {
+            s.uninstall_confirm_armed = false
+            s.patch_verify_requested = true
+            s.banner_text = "Verifying OpenARK SHA-256 checksums..."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .RequestUninstallPatch => {
+            s.uninstall_confirm_armed = true
+        }
+        .CancelUninstallPatch => {
+            s.uninstall_confirm_armed = false
+        }
+        .ConfirmUninstallPatch => {
+            s.uninstall_confirm_armed = false
+            s.patch_uninstall_requested = true
+            s.banner_text = "Removing OpenARK patch and restoring Steam LaunchOptions..."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .DismissBanner => {
+            s.status_kind = 0u64
+            s.banner_text = ""
+            s.banner_is_error = false
+        }
         .Quit => { cmds.quit() }
     }
     move cmds

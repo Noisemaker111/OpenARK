@@ -1,0 +1,191 @@
+namespace openark_ui
+
+/// Persistent user configuration saved atomically to `%LOCALAPPDATA%\OpenARK\config.json`.
+pub struct AppConfig {
+    pub schema_version: u64 = 1u64
+    pub custom_ark_dir: Option<str> = .None
+    pub favorites: Vec<str> = []
+    pub toggles: [bool; 9] = [true, true, true, true, true, true, true, true, true]
+    pub last_selected_server: Option<str> = .None
+}
+
+/// Canonical stable key for a server (`host:game_port|query_port`, matching `installer/src/launcher.rs`).
+pub fn server_key(host: str, game_port: u16, query_port: u16) -> str {
+    "${host}:${game_port}|${query_port}"
+}
+
+pub fn AppConfig.is_favorite_key(cfg: AppConfig, key: str) -> bool {
+    for f in cfg.favorites {
+        if f == key { return true }
+    }
+    false
+}
+
+/// Toggles `key` in `cfg.favorites` and returns the new favorite state (`true` = now favorited).
+pub fn AppConfig.toggle_favorite_key(mut cfg: AppConfig, key: str) -> bool {
+    let next: Vec<str> = []
+    let found = false
+    for f in cfg.favorites {
+        if f == key {
+            found = true
+        } else {
+            next.push(f.clone())
+        }
+    }
+    if !found {
+        next.push(key.clone())
+    }
+    cfg.favorites = move next
+    !found
+}
+
+/// Resolves config file path: `OPENARK_CONFIG_PATH` override (tests) or `%LOCALAPPDATA%\OpenARK\config.json`.
+pub fn resolve_config_path() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("OPENARK_CONFIG_PATH") is .Some(p) {
+        let trimmed = p.trim()
+        if !trimmed.is_empty() { return .Some(trimmed) }
+    }
+    if std.sys.Env.var("LOCALAPPDATA") is .Some(lad) {
+        let trimmed = lad.trim()
+        if !trimmed.is_empty() {
+            return .Some("${trimmed}\\OpenARK\\config.json")
+        }
+    }
+    .None
+}
+
+/// Encodes `AppConfig` as clean JSON.
+pub fn encode_config_json(cfg: AppConfig) -> str {
+    let w = std.json.Writer.with_capacity(512u64)
+    w.object { mut w =>
+        w.field_u64("schema_version", cfg.schema_version)
+        match cfg.custom_ark_dir {
+            .Some(d) => w.field_str("custom_ark_dir", d)
+            .None => { w.key("custom_ark_dir"); w.null() }
+        }
+        w.field_array("favorites") { mut w =>
+            for f in cfg.favorites {
+                w.str(f)
+            }
+        }
+        w.field_array("toggles") { mut w =>
+            for i in 0..9u64 {
+                w.bool(cfg.toggles[i])
+            }
+        }
+        match cfg.last_selected_server {
+            .Some(k) => w.field_str("last_selected_server", k)
+            .None => { w.key("last_selected_server"); w.null() }
+        }
+    }
+    let raw = w.finish()
+    let pretty = try { std.json.format_pretty(raw)? } catch { std.json.Bad { .. } => raw }
+    "${pretty}\n"
+}
+
+/// Parses `AppConfig` from JSON; returns defaults for missing/corrupt fields (never fails fatally).
+pub fn parse_config_json(raw: str) -> AppConfig {
+    let cfg = AppConfig {}
+    let bytes = std.bytes.of_str(raw)
+    let cur = std.json.Cursor.new(bytes.view_of())
+
+    let sv = try { cur.u64_or("schema_version", 1u64)? } catch { std.json.Bad { .. } => return cfg }
+    cfg.schema_version = if sv == 0u64 { 1u64 } else { sv }
+
+    let custom_opt = try { cur.opt_str("custom_ark_dir")? } catch { std.json.Bad { .. } => .None }
+    if custom_opt is .Some(d) {
+        let trimmed = d.trim()
+        if !trimmed.is_empty() {
+            cfg.custom_ark_dir = .Some(trimmed)
+        }
+    }
+
+    let favs_opt = try { cur.opt_field("favorites")? } catch { std.json.Bad { .. } => .None }
+    if favs_opt is .Some(fc) {
+        let ac = fc
+        loop {
+            let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
+            let .Some(item) = next else { break }
+            let s = try { item.as_str()? } catch { std.json.Bad { .. } => continue }
+            if !s.is_empty() && !cfg.is_favorite_key(s) {
+                cfg.favorites.push(s)
+            }
+        }
+    }
+
+    let tog_opt = try { cur.opt_field("toggles")? } catch { std.json.Bad { .. } => .None }
+    if tog_opt is .Some(tc) {
+        let ac = tc
+        let idx: u64 = 0u64
+        while idx < 9u64 {
+            let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
+            let .Some(item) = next else { break }
+            let v = try { item.as_bool()? } catch { std.json.Bad { .. } => true }
+            cfg.toggles[idx] = v
+            idx += 1u64
+        }
+    }
+
+    let last_opt = try { cur.opt_str("last_selected_server")? } catch { std.json.Bad { .. } => .None }
+    if last_opt is .Some(k) {
+        let trimmed = k.trim()
+        if !trimmed.is_empty() {
+            cfg.last_selected_server = .Some(trimmed)
+        }
+    }
+
+    cfg
+}
+
+/// Loads `AppConfig` from `path` (returns default `AppConfig` if file is missing or corrupt).
+pub fn load_config_from(path: str) -> AppConfig needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => return AppConfig {}
+        std.Malformed { .. } => return AppConfig {}
+    }
+    parse_config_json(raw)
+}
+
+priv fn parent_dir_of(path: str) -> Option<str> {
+    let i = path.len()
+    while i > 0u64 {
+        i -= 1u64
+        let c = path.byte(i)
+        if c == '\\' || c == '/' {
+            if i == 0u64 { return .None }
+            return .Some(path[0..i].clone())
+        }
+    }
+    .None
+}
+
+/// Persists `AppConfig` atomically to `path` via sibling `.tmp` + Win32 `MoveFileExW` replace.
+pub fn save_config_to(path: str, cfg: AppConfig) -> bool needs { std.sys.Fs, WinHostSys } {
+    if parent_dir_of(path) is .Some(dir) {
+        let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => return false }
+    }
+    let json = encode_config_json(cfg)
+    let tmp = "${path}.tmp"
+    let wrote = try {
+        std.sys.Fs.write(tmp, std.bytes.of_str(json))?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !wrote {
+        return false
+    }
+    if std.os.target() is .Windows {
+        if win_move_replace(tmp, path) {
+            return true
+        }
+        let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+        return false
+    }
+    let renamed = try {
+        std.sys.Fs.rename(tmp, path)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !renamed {
+        let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+    }
+    renamed
+}

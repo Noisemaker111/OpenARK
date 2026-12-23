@@ -1,12 +1,13 @@
 namespace openark_ui
 
-pub const APP_VERSION: str = "v0.2.0-blood"
+pub const APP_VERSION: str = "v0.3.0-blood"
 
 pub const INBOX_TAG_STEAM: u32 = 1u32
 pub const INBOX_TAG_SERVER: u32 = 2u32
 pub const INBOX_TAG_RELEASE: u32 = 3u32
 pub const INBOX_TAG_WORKSHOP: u32 = 4u32
 pub const INBOX_TAG_FRIENDS: u32 = 5u32
+pub const INBOX_TAG_ACTION: u32 = 6u32
 
 /// Asynchronous completion message sent from `PoolTasks` workers into the UI loop via `Channel` + `ui.inbox`.
 pub enum BackendEvent {
@@ -15,6 +16,11 @@ pub enum BackendEvent {
     ReleaseReady(Option<ReleaseMeta>)
     WorkshopReady(Vec<WorkshopDetail>)
     FriendsReady { status: FriendCheckStatus, checked_with_salt: bool }
+    ActionResult { text: str, is_error: bool }
+    PatchVerified(VerifyReport)
+    PatchUpdated { text: str, is_error: bool, steam: SteamDetection }
+    FolderSelected { path: str, steam: SteamDetection }
+    UpdateStaged { tag: str, message: str }
 }
 
 /// Complete live snapshot used by `--status --json` and `--screenshot-all`.

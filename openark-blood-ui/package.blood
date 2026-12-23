@@ -11,7 +11,7 @@ Package {
         windows: Link {
             c_sources: ["native/openark_win.c"]
             c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE"]
-            libs: ["winhttp", "advapi32"]
+            libs: ["winhttp", "advapi32", "shell32", "ole32", "user32", "uuid"]
         }
     }
 }

@@ -113,10 +113,13 @@ pub fn check_cluster_friend_status(panel_origin: str, salt: str, steam_id: u64) 
 pub struct ReleaseMeta {
     pub tag: str
     pub asset_name: str
+    pub asset_url: str = ""
     pub asset_size: u64
     pub asset_sha256: str
     pub payload_asset: str
+    pub payload_url: str = ""
     pub payload_size: u64
+    pub payload_sha256: str = ""
     pub source: str
 }
 
@@ -136,10 +139,13 @@ pub fn parse_github_releases_json(body: str) -> Option<ReleaseMeta> {
         if !tag.starts_with("v") { continue }
 
         let exe_name = ""
+        let exe_url = ""
         let exe_size: u64 = 0u64
         let exe_sha = ""
         let pay_name = ""
+        let pay_url = ""
         let pay_size: u64 = 0u64
+        let pay_sha = ""
 
         let assets_opt = try { rel.opt_field("assets")? } catch { std.json.Bad { .. } => .None }
         if assets_opt is .Some(assets_cur) {
@@ -148,27 +154,35 @@ pub fn parse_github_releases_json(body: str) -> Option<ReleaseMeta> {
                 let anext = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
                 let .Some(asset) = anext else { break }
                 let name = try { asset.str_or("name", "")? } catch { std.json.Bad { .. } => continue }
+                let dl_url = try { asset.str_or("browser_download_url", "")? } catch { std.json.Bad { .. } => "" }
                 let sz = try { asset.u64_or("size", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
                 let dig = try { asset.str_or("digest", "")? } catch { std.json.Bad { .. } => "" }
+                let sha = if dig.starts_with("sha256:") { dig[7..dig.len()].clone() } else { dig }
                 if name.starts_with("OpenARK") && name.ends_with(".exe") {
                     if exe_name.is_empty() || name.contains(tag) {
                         exe_name = name
+                        exe_url = dl_url
                         exe_size = sz
-                        exe_sha = if dig.starts_with("sha256:") { dig[7..dig.len()].clone() } else { dig }
+                        exe_sha = sha
                     }
                 } else if name == "ark-payload.dll" || (name.starts_with("payload-v") && name.ends_with(".dll")) {
                     pay_name = name
+                    pay_url = dl_url
                     pay_size = sz
+                    pay_sha = sha
                 }
             }
         }
         return .Some(ReleaseMeta {
             tag
             asset_name: exe_name
+            asset_url: exe_url
             asset_size: exe_size
             asset_sha256: exe_sha
             payload_asset: pay_name
+            payload_url: pay_url
             payload_size: pay_size
+            payload_sha256: pay_sha
             source: "github"
         })
     }
@@ -185,13 +199,18 @@ pub fn parse_site_version_json(body: str) -> Option<ReleaseMeta> {
     let size = try { cur.u64_or("size", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
     let sha = try { cur.str_or("sha256", "")? } catch { std.json.Bad { .. } => "" }
     let ptag = try { cur.str_or("payload_tag", "")? } catch { std.json.Bad { .. } => "" }
+    let psha = try { cur.str_or("payload_dll_sha256", "")? } catch { std.json.Bad { .. } => "" }
+    let aurl = if !asset.is_empty() { "https://openark.noisemakerjon.com/${asset}" } else { "" }
     .Some(ReleaseMeta {
         tag
         asset_name: asset
+        asset_url: aurl
         asset_size: size
         asset_sha256: sha
         payload_asset: ptag
+        payload_url: ""
         payload_size: 0u64
+        payload_sha256: psha
         source: "site"
     })
 }
