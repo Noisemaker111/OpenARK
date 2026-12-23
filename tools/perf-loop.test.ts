@@ -1,10 +1,35 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RigLease } from "./accept/lease.ts";
 import { GpuBrokerError } from "./kit/gpu-broker.ts";
-import { addUp, checkSize, countStarts, formatPlay, freezeBeat, freezeCauses, gpu, lookAround, missing, parseFrames, readPlayEvents, record, saved, SCENES, starts, SWITCH_SCENES, SWITCHES } from "./perf-loop.ts";
+import {
+  ACTIVE_GUARD_HOURS,
+  addUp,
+  checkSize,
+  countStarts,
+  DEFAULT_CAPTURE_AGE_HOURS,
+  DEFAULT_KEEP_CAPTURES,
+  DEFAULT_UNPACK_AGE_HOURS,
+  formatPlay,
+  formatPruneSummary,
+  freezeBeat,
+  freezeCauses,
+  gpu,
+  lookAround,
+  missing,
+  parseFrames,
+  pruneSessions,
+  readPlayEvents,
+  record,
+  resolveRetentionOptions,
+  saved,
+  SCENES,
+  starts,
+  SWITCH_SCENES,
+  SWITCHES,
+} from "./perf-loop.ts";
 
 const at = (fps: number, gpu: number) => ({ fps, gpu, gt: 5, rt: 5, p99: 0 });
 
@@ -351,6 +376,241 @@ test("perf-loop gpu acquires gpu-broker for hardware replay, releases on failure
       runCmd: () => "ok",
     });
     expect(broker.calls).toEqual([]);
+  } finally {
+    broker.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function writeAgedFile(file: string, content: string, ageHours: number, now: number): void {
+  writeFileSync(file, content);
+  const t = new Date(now - ageHours * 3_600_000);
+  utimesSync(file, t, t);
+}
+
+test("resolveRetentionOptions applies safe defaults, env overrides, CLI overrides, and enforces 6 h guard floor", () => {
+  expect(resolveRetentionOptions([], {})).toEqual({
+    keepCaptures: DEFAULT_KEEP_CAPTURES,
+    captureAgeHours: DEFAULT_CAPTURE_AGE_HOURS,
+    unpackAgeHours: DEFAULT_UNPACK_AGE_HOURS,
+    activeGuardHours: ACTIVE_GUARD_HOURS,
+    dryRun: false,
+  });
+  expect(
+    resolveRetentionOptions(["--dry-run", "--keep-captures=2", "--capture-age-hours", "24", "--unpack-age-hours", "4"], {
+      OPENARK_PERF_KEEP_CAPTURES: "5",
+      OPENARK_PERF_CAPTURE_AGE_HOURS: "72",
+      OPENARK_PERF_UNPACK_AGE_HOURS: "12",
+    }),
+  ).toEqual({
+    keepCaptures: 2,
+    captureAgeHours: 24,
+    unpackAgeHours: 4,
+    activeGuardHours: ACTIVE_GUARD_HOURS,
+    dryRun: true,
+  });
+  expect(
+    resolveRetentionOptions([], {
+      OPENARK_PERF_ACTIVE_GUARD_HOURS: "1",
+      OPENARK_PERF_CAPTURE_AGE_HOURS: "2",
+    }),
+  ).toMatchObject({
+    activeGuardHours: ACTIVE_GUARD_HOURS,
+    captureAgeHours: ACTIVE_GUARD_HOURS,
+  });
+  expect(() => resolveRetentionOptions(["--active-guard-hours", "2"], {})).toThrow(/>= 6/);
+  expect(() => resolveRetentionOptions(["--capture-age-hours", "3"], {})).toThrow(/>= 6/);
+  expect(() => resolveRetentionOptions(["--keep-captures", "0"], {})).toThrow(/>= 1/);
+  expect(() => resolveRetentionOptions(["--keep-captures", "1.5"], {})).toThrow(/whole number/);
+});
+
+test("pruneSessions keeps active, current, and newest capture sessions; prunes stale unpacked and old excess .rdc; dry-run deletes nothing", () => {
+  const rootDir = mkdtempSync(join(tmpdir(), "perf-loop-prune-"));
+  const now = Date.parse("2026-12-23T12:00:00Z");
+  try {
+    const mk = (name: string) => {
+      const p = join(rootDir, name);
+      mkdirSync(p, { recursive: true });
+      return p;
+    };
+
+    // 1. Active (<6 h guard): everything preserved.
+    const active = mk("s-active");
+    writeAgedFile(join(active, "home.rdc"), "active-rdc", 2, now);
+    writeAgedFile(join(active, "home.zip"), "active-zip", 2, now);
+    writeAgedFile(join(active, "home.zip.xml"), "active-xml", 2, now);
+
+    // 2. Metrics-only session newer than captures: must NOT consume a capture slot.
+    const metricsOnly = mk("s-metrics-only");
+    writeAgedFile(join(metricsOnly, "scenes.jsonl"), "{}", 10, now);
+
+    // 3. Capture session #2 (12 h old, inactive >=6 h): .rdc kept (newest 2), stale unpacked pruned.
+    const keptRecent = mk("s-kept-12h");
+    writeAgedFile(join(keptRecent, "home.rdc"), "kept12-rdc", 12, now);
+    writeAgedFile(join(keptRecent, "home.zip"), "kept12-zip", 12, now);
+    writeAgedFile(join(keptRecent, "home.zip.xml"), "kept12-xml", 12, now);
+    writeAgedFile(join(keptRecent, "orphan.zip"), "orphan-zip", 80, now);
+    writeAgedFile(join(keptRecent, "home-clean.png"), "png", 80, now);
+
+    // 4. Old excess capture session (72 h old, outside newest 2): .rdc AND unpacked pruned; logs/png/orphan kept.
+    const staleOld = mk("s-stale-72h");
+    writeAgedFile(join(staleOld, "jungle.rdc"), "old-rdc", 72, now);
+    writeAgedFile(join(staleOld, "jungle.zip"), "old-zip", 72, now);
+    writeAgedFile(join(staleOld, "jungle.zip.xml"), "old-xml", 72, now);
+    writeAgedFile(join(staleOld, "scenes.jsonl"), "log", 72, now);
+    writeAgedFile(join(staleOld, "jungle-clean.png"), "png", 72, now);
+    writeAgedFile(join(staleOld, "misc.zip"), "misc-orphan", 72, now);
+
+    // 5. Explicitly protected currentSession (even though 96 h old and outside newest 2).
+    const current = mk("s-current-old");
+    writeAgedFile(join(current, "home.rdc"), "cur-rdc", 96, now);
+    writeAgedFile(join(current, "home.zip.xml"), "cur-xml", 96, now);
+
+    // Hard 6 h guard cannot be bypassed by passing lower hours.
+    const dry = pruneSessions(rootDir, {
+      now,
+      keepCaptures: 2,
+      captureAgeHours: 1,
+      activeGuardHours: 1,
+      unpackAgeHours: 0,
+      currentSession: "s-current-old",
+      dryRun: true,
+    });
+    expect(dry.rules.activeGuardHours).toBe(6);
+    expect(dry.rules.captureAgeHours).toBe(6);
+    expect(dry.removed).toEqual([]);
+    expect(dry.candidates.map((c) => `${c.session}/${c.kind}:${c.path.split(/[\\/]/).at(-1)}`).sort()).toEqual([
+      "s-kept-12h/unpacked:home.zip",
+      "s-kept-12h/unpacked:home.zip.xml",
+      "s-stale-72h/capture:jungle.rdc",
+      "s-stale-72h/unpacked:jungle.zip",
+      "s-stale-72h/unpacked:jungle.zip.xml",
+    ]);
+    expect(dry.reclaimableBytes).toBeGreaterThan(0);
+    expect(formatPruneSummary(dry)).toContain("prune (dry run): would prune 4 unpacked + 1 .rdc");
+    // Dry run deleted nothing.
+    expect(existsSync(join(staleOld, "jungle.rdc"))).toBe(true);
+    expect(existsSync(join(keptRecent, "home.zip"))).toBe(true);
+
+    const applied = pruneSessions(rootDir, {
+      now,
+      keepCaptures: 2,
+      captureAgeHours: 48,
+      unpackAgeHours: 2,
+      currentSession: current,
+    });
+    expect(applied.failed).toEqual([]);
+    expect(applied.removed).toHaveLength(5);
+    expect(formatPruneSummary(applied)).toContain("prune: pruned 4 unpacked + 1 .rdc");
+
+    // Active and current sessions completely intact.
+    expect(existsSync(join(active, "home.rdc"))).toBe(true);
+    expect(existsSync(join(active, "home.zip"))).toBe(true);
+    expect(existsSync(join(active, "home.zip.xml"))).toBe(true);
+    expect(existsSync(join(current, "home.rdc"))).toBe(true);
+    expect(existsSync(join(current, "home.zip.xml"))).toBe(true);
+
+    // Kept recent capture session kept .rdc, orphan .zip, and png; pruned stale unpacked intermediates.
+    expect(existsSync(join(keptRecent, "home.rdc"))).toBe(true);
+    expect(existsSync(join(keptRecent, "home.zip"))).toBe(false);
+    expect(existsSync(join(keptRecent, "home.zip.xml"))).toBe(false);
+    expect(existsSync(join(keptRecent, "orphan.zip"))).toBe(true);
+    expect(existsSync(join(keptRecent, "home-clean.png"))).toBe(true);
+
+    // Stale old excess session pruned .rdc and unpacked intermediates; kept logs, png, and orphan.
+    expect(existsSync(join(staleOld, "jungle.rdc"))).toBe(false);
+    expect(existsSync(join(staleOld, "jungle.zip"))).toBe(false);
+    expect(existsSync(join(staleOld, "jungle.zip.xml"))).toBe(false);
+    expect(existsSync(join(staleOld, "scenes.jsonl"))).toBe(true);
+    expect(existsSync(join(staleOld, "jungle-clean.png"))).toBe(true);
+    expect(existsSync(join(staleOld, "misc.zip"))).toBe(true);
+  } finally {
+    rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test("gpu auto-prunes stale inactive sessions after finishing while protecting current session and honoring --no-prune", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "perf-loop-auto-prune-"));
+  const now = Date.parse("2026-12-23T12:00:00Z");
+  const cur = join(dir, "sessions", "cur");
+  const stale = join(dir, "sessions", "stale");
+  mkdirSync(cur, { recursive: true });
+  mkdirSync(stale, { recursive: true });
+  writeAgedFile(join(cur, "home.rdc"), "cur-rdc", 1, now);
+  writeAgedFile(join(cur, "home.zip.xml"), "cur-xml", 1, now);
+  writeAgedFile(join(stale, "old.rdc"), "stale-rdc", 72, now);
+  writeAgedFile(join(stale, "old.zip.xml"), "stale-xml", 72, now);
+  const logs: string[] = [];
+  try {
+    await gpu(["cur", "--software", "--no-prune"], {
+      home: dir,
+      bin: dir,
+      runCmd: () => "ok",
+      log: (m) => logs.push(m),
+      now: () => now,
+      retention: { keepCaptures: 1, captureAgeHours: 48, unpackAgeHours: 2, activeGuardHours: 6 },
+    });
+    expect(existsSync(join(stale, "old.rdc"))).toBe(true);
+
+    await gpu(["cur", "--software"], {
+      home: dir,
+      bin: dir,
+      runCmd: () => "ok",
+      log: (m) => logs.push(m),
+      now: () => now,
+      retention: { keepCaptures: 1, captureAgeHours: 48, unpackAgeHours: 2, activeGuardHours: 6 },
+    });
+    expect(existsSync(join(cur, "home.rdc"))).toBe(true);
+    expect(existsSync(join(cur, "home.zip.xml"))).toBe(true);
+    expect(existsSync(join(stale, "old.rdc"))).toBe(false);
+    expect(existsSync(join(stale, "old.zip.xml"))).toBe(false);
+    expect(logs.some((l) => l.includes("prune: pruned 1 unpacked + 1 .rdc"))).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("record auto-prunes stale inactive sessions after finishing while preserving current session", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "perf-loop-rec-prune-"));
+  const now = Date.parse("2026-12-23T12:00:00Z");
+  const cur = join(dir, "sessions", "cur-rec");
+  const stale = join(dir, "sessions", "stale-rec");
+  mkdirSync(cur, { recursive: true });
+  mkdirSync(stale, { recursive: true });
+  writeAgedFile(join(stale, "old.rdc"), "stale-rdc", 72, now);
+  writeAgedFile(join(stale, "old.zip"), "stale-zip", 72, now);
+  const fakeFile = join(dir, "stub");
+  writeFileSync(fakeFile, "x");
+  for (const exe of ["recorder.exe", "cpu-record.exe", "stand-down.exe"]) writeFileSync(join(dir, exe), "x");
+  const broker = startMockBroker();
+  const logs: string[] = [];
+  try {
+    await record(["--only", "clean", "--scenes", "home", "--into", "cur-rec"], {
+      brokerUrl: broker.url,
+      inheritedJobId: null,
+      log: (m) => logs.push(m),
+      jonPids: () => [],
+      home: dir,
+      bin: dir,
+      recorder: fakeFile,
+      world: fakeFile,
+      slotExe: () => fakeFile,
+      acquireRig: () => makeFakeRig(dir, []),
+      downRig: () => {},
+      stageRig: () => () => {},
+      checkMachineFree: () => {},
+      runSession: async () => {
+        writeAgedFile(join(cur, "home.rdc"), "cur-rdc", 0.1, now);
+        writeAgedFile(join(cur, "home.zip.xml"), "cur-xml", 0.1, now);
+      },
+      now: () => now,
+      retention: { keepCaptures: 1, captureAgeHours: 48, unpackAgeHours: 2, activeGuardHours: 6 },
+    });
+    expect(existsSync(join(cur, "home.rdc"))).toBe(true);
+    expect(existsSync(join(cur, "home.zip.xml"))).toBe(true);
+    expect(existsSync(join(stale, "old.rdc"))).toBe(false);
+    expect(existsSync(join(stale, "old.zip"))).toBe(false);
+    expect(logs.some((l) => l.includes("prune: pruned 1 unpacked + 1 .rdc"))).toBe(true);
   } finally {
     broker.close();
     rmSync(dir, { recursive: true, force: true });

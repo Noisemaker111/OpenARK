@@ -24,6 +24,8 @@
 //                                                                        crashes: our client on (ours), every switchable part off (off), the
 //                                                                        same from the main menu (menu) or with only the movie fix on
 //                                                                        (moviefix), or not loaded at all (bare)
+//   bun tools/perf-loop.ts prune [--dry-run] [--keep-captures N] [--capture-age-hours H] [--unpack-age-hours H]
+//                                                                        delete stale unpacked .zip/.zip.xml and old inactive .rdc captures
 //   bun tools/perf-loop.ts scenes                                        the scenes, and which are set aside
 //
 // `record` is the only step that needs the real game, and only once per game build. It runs a copy of the cluster's
@@ -32,10 +34,10 @@
 //   frames  with the recorder: one whole D3D11 frame per scene, for `frame-replay`
 //   stock   no recorder and every OpenARK speed-up off, on a few scenes: what our own client costs or saves
 // Everything it writes holds game content and stays in ~/.openark/perf-loop, never in the repo.
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dlopen, ptr } from "bun:ffi";
 import { cpus, homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { acquire, down, install, jonPids, jonTiny, openark, rigLog, root, say, setIni, sh, slotCrashFiles, slotExe, up, type RigLease } from "./accept/rig.ts";
 import { updateReceiptFile } from "./accept/stage.ts";
 import type { HiddenProcess } from "./kit/hidden-launch-core.ts";
@@ -589,6 +591,340 @@ export interface PerfLoopGpuDeps {
   world?: string;
   slotExe?: (slot: "rig-1") => string;
   runCmd?: (cmd: string[], opts?: { timeoutS?: number }) => string;
+  now?: () => number;
+  retention?: Partial<RetentionOptions>;
+}
+
+export const ACTIVE_GUARD_HOURS = 6;
+export const DEFAULT_KEEP_CAPTURES = 3;
+export const DEFAULT_CAPTURE_AGE_HOURS = 48;
+export const DEFAULT_UNPACK_AGE_HOURS = 2;
+
+export interface RetentionOptions {
+  keepCaptures: number;
+  captureAgeHours: number;
+  unpackAgeHours: number;
+  activeGuardHours: number;
+  dryRun?: boolean;
+  currentSession?: string;
+  now?: number;
+}
+
+export interface PruneCandidate {
+  path: string;
+  kind: "unpacked" | "capture";
+  session: string;
+  bytes: number;
+  mtimeMs: number;
+  reason: string;
+}
+
+export interface PruneSessionSummary {
+  name: string;
+  path: string;
+  newestMs: number;
+  rdcCount: number;
+  keepReasons: string[];
+}
+
+export interface PruneResult {
+  dryRun: boolean;
+  keep: PruneSessionSummary[];
+  candidates: PruneCandidate[];
+  removed: PruneCandidate[];
+  failed: Array<PruneCandidate & { error: string }>;
+  reclaimableBytes: number;
+  removedBytes: number;
+  rules: { keepCaptures: number; captureAgeHours: number; unpackAgeHours: number; activeGuardHours: number };
+}
+
+function parseNumberSetting(raw: string, name: string, min: number, integer = false): number {
+  const n = Number(raw);
+  if (!raw.trim() || !Number.isFinite(n) || (integer && !Number.isInteger(n)) || n < min) {
+    throw new Error(`${name} needs a ${integer ? "whole " : ""}number >= ${min} (got ${raw})`);
+  }
+  return n;
+}
+
+/** Parses retention settings from CLI flags and `OPENARK_PERF_*` env vars, enforcing the 6 h active-session floor. */
+export function resolveRetentionOptions(argv: string[] = [], env: Record<string, string | undefined> = process.env): RetentionOptions {
+  const flag = (name: string) => {
+    const eq = argv.find((a) => a.startsWith(`${name}=`));
+    if (eq !== undefined) return eq.slice(name.length + 1);
+    const i = argv.indexOf(name);
+    if (i < 0) return undefined;
+    const val = argv[i + 1];
+    if (val === undefined) throw new Error(`${name} requires a value`);
+    return val;
+  };
+  const guardRaw = flag("--active-guard-hours");
+  const envGuard = env.OPENARK_PERF_ACTIVE_GUARD_HOURS;
+  const activeGuardHours = guardRaw !== undefined
+    ? parseNumberSetting(guardRaw, "--active-guard-hours", ACTIVE_GUARD_HOURS)
+    : envGuard !== undefined
+      ? Math.max(ACTIVE_GUARD_HOURS, parseNumberSetting(envGuard, "OPENARK_PERF_ACTIVE_GUARD_HOURS", 0))
+      : ACTIVE_GUARD_HOURS;
+  const keepRaw = flag("--keep-captures");
+  const envKeep = env.OPENARK_PERF_KEEP_CAPTURES;
+  const keepCaptures = keepRaw !== undefined
+    ? parseNumberSetting(keepRaw, "--keep-captures", 1, true)
+    : envKeep !== undefined
+      ? parseNumberSetting(envKeep, "OPENARK_PERF_KEEP_CAPTURES", 1, true)
+      : DEFAULT_KEEP_CAPTURES;
+  const capRaw = flag("--capture-age-hours");
+  const envCap = env.OPENARK_PERF_CAPTURE_AGE_HOURS;
+  const captureAgeHours = capRaw !== undefined
+    ? parseNumberSetting(capRaw, "--capture-age-hours", activeGuardHours)
+    : envCap !== undefined
+      ? Math.max(activeGuardHours, parseNumberSetting(envCap, "OPENARK_PERF_CAPTURE_AGE_HOURS", 0))
+      : Math.max(activeGuardHours, DEFAULT_CAPTURE_AGE_HOURS);
+  const unpackRaw = flag("--unpack-age-hours");
+  const envUnpack = env.OPENARK_PERF_UNPACK_AGE_HOURS;
+  const unpackAgeHours = unpackRaw !== undefined
+    ? parseNumberSetting(unpackRaw, "--unpack-age-hours", 0)
+    : envUnpack !== undefined
+      ? parseNumberSetting(envUnpack, "OPENARK_PERF_UNPACK_AGE_HOURS", 0)
+      : DEFAULT_UNPACK_AGE_HOURS;
+  return {
+    keepCaptures,
+    captureAgeHours,
+    unpackAgeHours,
+    activeGuardHours,
+    dryRun: argv.includes("--dry-run"),
+  };
+}
+
+interface ScannedPerfSession {
+  name: string;
+  path: string;
+  newestMs: number;
+  rdcFiles: Array<{ path: string; bytes: number; mtimeMs: number }>;
+  unpackedFiles: Array<{ path: string; bytes: number; mtimeMs: number; rdcPath: string }>;
+}
+
+function isProtectedSession(sessionName: string, sessionPath: string, currentSession: string | undefined): boolean {
+  if (!currentSession) return false;
+  if (sessionName === currentSession) return true;
+  const target = resolve(currentSession);
+  const base = resolve(sessionPath);
+  if (target === base) return true;
+  const rel = relative(base, target);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+function scanPerfSessions(sessionsRoot: string): ScannedPerfSession[] {
+  if (!existsSync(sessionsRoot)) return [];
+  let entries;
+  try {
+    entries = readdirSync(sessionsRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const sessions: ScannedPerfSession[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+    const sessionPath = join(sessionsRoot, entry.name);
+    const rdcFiles: ScannedPerfSession["rdcFiles"] = [];
+    const unpackedFiles: ScannedPerfSession["unpackedFiles"] = [];
+    let newestFile = 0;
+    let dirMtime = 0;
+    const stack = [sessionPath];
+    while (stack.length) {
+      const dir = stack.pop()!;
+      try {
+        const dst = lstatSync(dir);
+        if (dst.isSymbolicLink()) continue;
+        if (dst.mtimeMs > dirMtime) dirMtime = dst.mtimeMs;
+      } catch {
+        continue;
+      }
+      let children;
+      try {
+        children = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const child of children) {
+        const full = join(dir, child.name);
+        let st;
+        try {
+          st = lstatSync(full);
+        } catch {
+          continue;
+        }
+        if (st.isSymbolicLink()) continue;
+        if (st.isDirectory()) {
+          stack.push(full);
+          continue;
+        }
+        if (!st.isFile()) continue;
+        if (st.mtimeMs > newestFile) newestFile = st.mtimeMs;
+        if (/\.rdc$/i.test(child.name)) {
+          rdcFiles.push({ path: full, bytes: st.size, mtimeMs: st.mtimeMs });
+        } else if (/\.zip(\.xml)?$/i.test(child.name)) {
+          const rdcPath = join(dir, child.name.replace(/\.zip(\.xml)?$/i, ".rdc"));
+          if (existsSync(rdcPath)) unpackedFiles.push({ path: full, bytes: st.size, mtimeMs: st.mtimeMs, rdcPath });
+        }
+      }
+    }
+    sessions.push({ name: entry.name, path: sessionPath, newestMs: newestFile > 0 ? newestFile : dirMtime, rdcFiles, unpackedFiles });
+  }
+  return sessions.sort((a, b) => b.newestMs - a.newestMs || b.name.localeCompare(a.name));
+}
+
+/**
+ * Safely prunes stale unpacked `.zip`/`.zip.xml` intermediates (with sibling `.rdc`) and old raw `.rdc` captures from
+ * inactive perf-loop sessions. Never touches the current session, anything touched within the 6 h active guard, the
+ * newest `keepCaptures` capture-bearing sessions' `.rdc` files, logs, summaries, screenshots, or orphan archives.
+ */
+export function pruneSessions(sessionsRoot = join(HOME, "sessions"), opts: Partial<RetentionOptions> = {}): PruneResult {
+  const now = opts.now ?? Date.now();
+  const activeGuardHours = Math.max(ACTIVE_GUARD_HOURS, opts.activeGuardHours ?? ACTIVE_GUARD_HOURS);
+  const keepCaptures = Math.max(1, Math.floor(opts.keepCaptures ?? DEFAULT_KEEP_CAPTURES));
+  const captureAgeHours = Math.max(activeGuardHours, opts.captureAgeHours ?? DEFAULT_CAPTURE_AGE_HOURS);
+  const unpackAgeHours = Math.max(0, opts.unpackAgeHours ?? DEFAULT_UNPACK_AGE_HOURS);
+  const dryRun = Boolean(opts.dryRun);
+  const guardCutoff = now - activeGuardHours * 3_600_000;
+  const captureCutoff = now - captureAgeHours * 3_600_000;
+  const unpackCutoff = now - unpackAgeHours * 3_600_000;
+
+  const sessions = scanPerfSessions(sessionsRoot);
+  const keep: PruneSessionSummary[] = [];
+  const candidates: PruneCandidate[] = [];
+  let captureRank = 0;
+
+  for (const s of sessions) {
+    const isCapture = s.rdcFiles.length > 0;
+    const rank = isCapture ? captureRank++ : -1;
+    const hardKeep: string[] = [];
+    if (isProtectedSession(s.name, s.path, opts.currentSession)) hardKeep.push("current session");
+    if (s.newestMs > guardCutoff) hardKeep.push(`active <${activeGuardHours} h guard`);
+
+    if (hardKeep.length) {
+      keep.push({ name: s.name, path: s.path, newestMs: s.newestMs, rdcCount: s.rdcFiles.length, keepReasons: hardKeep });
+      continue;
+    }
+
+    for (const u of s.unpackedFiles) {
+      if (u.mtimeMs > unpackCutoff) continue;
+      candidates.push({
+        path: u.path,
+        kind: "unpacked",
+        session: s.name,
+        bytes: u.bytes,
+        mtimeMs: u.mtimeMs,
+        reason: `stale unpacked intermediate (>${unpackAgeHours} h, inactive >=${activeGuardHours} h, sibling .rdc present)`,
+      });
+    }
+
+    if (!isCapture) continue;
+    const captureKeep: string[] = [];
+    if (s.newestMs > captureCutoff) captureKeep.push(`within ${captureAgeHours} h`);
+    if (rank < keepCaptures) captureKeep.push(`newest ${keepCaptures} capture session(s)`);
+
+    if (captureKeep.length) {
+      keep.push({ name: s.name, path: s.path, newestMs: s.newestMs, rdcCount: s.rdcFiles.length, keepReasons: captureKeep });
+    } else {
+      for (const f of s.rdcFiles) {
+        candidates.push({
+          path: f.path,
+          kind: "capture",
+          session: s.name,
+          bytes: f.bytes,
+          mtimeMs: f.mtimeMs,
+          reason: `inactive >${captureAgeHours} h and outside newest ${keepCaptures} capture session(s)`,
+        });
+      }
+    }
+  }
+
+  // Delete unpacked intermediates before their sibling .rdc files so each sibling check holds at delete time.
+  candidates.sort((a, b) => (a.kind === b.kind ? b.bytes - a.bytes : a.kind === "unpacked" ? -1 : 1));
+  const reclaimableBytes = candidates.reduce((sum, c) => sum + c.bytes, 0);
+  const removed: PruneCandidate[] = [];
+  const failed: Array<PruneCandidate & { error: string }> = [];
+  let removedBytes = 0;
+
+  if (!dryRun) {
+    for (const c of candidates) {
+      try {
+        const st = lstatSync(c.path);
+        if (st.isSymbolicLink() || !st.isFile()) continue;
+        if (st.mtimeMs > guardCutoff) {
+          failed.push({ ...c, error: "modified within active guard since scan" });
+          continue;
+        }
+        if (c.kind === "unpacked") {
+          if (st.mtimeMs > unpackCutoff) {
+            failed.push({ ...c, error: "modified since scan" });
+            continue;
+          }
+          const rdcPath = c.path.replace(/\.zip(\.xml)?$/i, ".rdc");
+          if (!existsSync(rdcPath)) {
+            failed.push({ ...c, error: "sibling .rdc disappeared" });
+            continue;
+          }
+        }
+        rmSync(c.path, { force: true });
+        removed.push(c);
+        removedBytes += st.size;
+      } catch (e) {
+        failed.push({ ...c, error: (e as Error).message });
+      }
+    }
+  }
+
+  return {
+    dryRun,
+    keep,
+    candidates,
+    removed,
+    failed,
+    reclaimableBytes,
+    removedBytes,
+    rules: { keepCaptures, captureAgeHours, unpackAgeHours, activeGuardHours },
+  };
+}
+
+function fmtSize(bytes: number): string {
+  if (bytes >= 2 ** 30) return `${(bytes / 2 ** 30).toFixed(2)} GB`;
+  if (bytes >= 2 ** 20) return `${(bytes / 2 ** 20).toFixed(1)} MB`;
+  return `${bytes} B`;
+}
+
+export function formatPruneSummary(res: PruneResult): string {
+  const unpacked = (res.dryRun ? res.candidates : res.removed).filter((c) => c.kind === "unpacked").length;
+  const captures = (res.dryRun ? res.candidates : res.removed).filter((c) => c.kind === "capture").length;
+  const verb = res.dryRun ? "would prune" : "pruned";
+  const bytes = res.dryRun ? res.reclaimableBytes : res.removedBytes;
+  const r = res.rules;
+  const extra = res.failed.length ? `, ${res.failed.length} skipped` : "";
+  return `prune${res.dryRun ? " (dry run)" : ""}: ${verb} ${unpacked} unpacked + ${captures} .rdc (${fmtSize(bytes)})${extra}; kept ${res.keep.length} session(s) [guard ${r.activeGuardHours} h, keep newest ${r.keepCaptures}, .rdc >${r.captureAgeHours} h, unpacked >${r.unpackAgeHours} h]`;
+}
+
+function maybeAutoPrune(sessionsRoot: string, currentSession: string, deps: PerfLoopGpuDeps, argv: string[], log: (msg: string) => void): void {
+  if (argv.includes("--no-prune") || process.env.OPENARK_PERF_NO_PRUNE === "1") return;
+  try {
+    const base = resolveRetentionOptions([], process.env);
+    const result = pruneSessions(sessionsRoot, {
+      ...base,
+      ...deps.retention,
+      currentSession,
+      now: deps.now?.() ?? Date.now(),
+    });
+    if (result.removed.length || result.failed.length) log(formatPruneSummary(result));
+  } catch (e) {
+    log(`prune skipped: ${(e as Error).message}`);
+  }
+}
+
+function prune(argv: string[]): void {
+  const opts = resolveRetentionOptions(argv, process.env);
+  const sessionsRoot = join(HOME, "sessions");
+  const res = pruneSessions(sessionsRoot, opts);
+  console.log(formatPruneSummary(res));
+  for (const c of res.candidates) console.log(`  ${res.dryRun ? "would remove" : "remove"} [${c.kind}] ${fmtSize(c.bytes).padStart(9)}  ${relative(sessionsRoot, c.path)}  (${c.reason})`);
+  for (const f of res.failed) console.log(`  skipped [${f.kind}] ${f.session}: ${f.error}`);
 }
 
 async function waitForOtherArk(): Promise<void> {
@@ -673,6 +1009,7 @@ export async function record(argv: string[], deps: PerfLoopGpuDeps = {}): Promis
       }
     }
   }
+  maybeAutoPrune(join(home, "sessions"), out, deps, argv, log);
   log(`done: ${out}`);
 }
 
@@ -791,6 +1128,7 @@ export async function starts(argv: string[], deps: PerfLoopGpuDeps = {}): Promis
       await wait(60);
     }
   }
+  maybeAutoPrune(join(home, "sessions"), out, deps, argv, log);
   log(`done: ${out}`);
 }
 
@@ -1013,20 +1351,21 @@ export async function gpu(argv: string[], deps: PerfLoopGpuDeps = {}): Promise<v
   };
   if (software) {
     replayAll();
-    return;
+  } else {
+    await withGpuBrokerLease(
+      {
+        label: "openark-perf-loop-gpu",
+        pid: process.pid,
+        summary: `perf-loop gpu ${argv[0]}`,
+        wait: true,
+        url: deps.brokerUrl,
+        inheritedJobId: deps.inheritedJobId,
+        log,
+      },
+      replayAll,
+    );
   }
-  await withGpuBrokerLease(
-    {
-      label: "openark-perf-loop-gpu",
-      pid: process.pid,
-      summary: `perf-loop gpu ${argv[0]}`,
-      wait: true,
-      url: deps.brokerUrl,
-      inheritedJobId: deps.inheritedJobId,
-      log,
-    },
-    replayAll,
-  );
+  maybeAutoPrune(join(home, "sessions"), dir, deps, argv, log);
 }
 
 interface Stack { thread: string; ms: number; frames: string[] }
@@ -1100,9 +1439,10 @@ if (import.meta.main) {
   else if (verb === "load") await load(rest);
   else if (verb === "player-stacks") await playerStacks(rest);
   else if (verb === "switches" && rest[0]) switches(rest);
+  else if (verb === "prune") prune(rest);
   else if (verb === "scenes") for (const s of SCENES) console.log(`${s.name.padEnd(16)} ${s.aside ? "set aside" : "tuned on "}  ${s.what}`);
   else {
-    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id>|limit [--build | --own-client]] [--scenes a,b] [--crowd <busy programs>] [--into <name>] [--env NAME=value,...] [--console '<command>;<command>'] [--launch '<game switches>'] | starts <n> [--secs N] [--kinds off,moviefix] [--build] | gpu <session> [--scenes a,b] [--try <changes>]... [--swap <shader hash>=<rewrite.hlsl>]... [--waste] [--drop] [--runs N] [--software] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
+    console.error("usage: bun tools/perf-loop.ts record [--only clean|frames|stock | --ab <opt id>|limit [--build | --own-client]] [--scenes a,b] [--crowd <busy programs>] [--into <name>] [--env NAME=value,...] [--console '<command>;<command>'] [--launch '<game switches>'] [--no-prune] | starts <n> [--secs N] [--kinds off,moviefix] [--build] | gpu <session> [--scenes a,b] [--try <changes>]... [--swap <shader hash>=<rewrite.hlsl>]... [--waste] [--drop] [--runs N] [--software] [--no-prune] | prune [--dry-run] [--keep-captures N] [--capture-age-hours H] [--unpack-age-hours H] [--active-guard-hours H] | cpu <file.stacks> [--fps N] [--thread N] [--under <function>] [--min <ms>] | switches <session> | play [minutes] | load [minutes] | player-stacks <out.stacks> --approved | shader-names | scenes");
     process.exit(2);
   }
 }
