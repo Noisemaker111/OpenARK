@@ -23,19 +23,19 @@ Lives in `helpers/ark-contracts/src/dino_motion.rs` so ask 95 and ask 114 stay d
   - Players **without** OpenARK's client do not see the custom procedural hand bones (they see the world rune/dino spawn/vanish).
   - No custom cooked `.uasset` animations or sounds; instead we layer our 48 kHz stereo synthesized magic audio (`waveOut` sleeping thread, 0% CPU when idle) over ARK's real cooked species `USoundCue`s (`PlaySoundAtLocation`).
 
-## Compositional Hand Grammar (`dino-motion/src/hand_grammar.rs`)
+## Compositional Hand Grammar (`ark-render/crates/dino-motion/src/hand_grammar.rs`)
 
 - 5 `HandMode` × 10 `GestureForm` × 6 `SpatialPath` × 6 `FingerStyle` × 6 `TimingStyle` × 5 `BodyAttitude` = 54,000 combinations.
 - Curated 144-entry maximally spread catalog checked against pairwise 96-D trajectory L2 distance (`>= 1.40`): **TPV 127/144** accepted (`17` failed, accepted min `1.475`, all-144 min `0.576`, all-144 avg `7.627`), **FPV 114/144** accepted (`30` failed, accepted min `1.415`, all-144 min `0.365`, all-144 avg `5.587`), **114/144 passing BOTH TPV and FPV simultaneously**. Hard inter-hand wrist separation clamp (`TPV >= 24.0 cm`, `FPV >= 19.0 cm`), wrist bend `<= 24°`, axial twist `<= 52°` (62% distributed along forearm twist bones in component space).
 - `Reclaim` reverses energy vector & polarity; `RuneStage` (`1..=5`), `is_shiny`, and `book_tier` (`1=Metal, 2=Fabricator, 3=Tek`) scale gesture arc, anticipation tremor, flourish, and chord richness.
 
-## Species Discover Scenes & Safe Camera (`dino-motion/src/discover.rs`)
+## Species Discover Scenes & Safe Camera (`ark-render/crates/dino-motion/src/discover.rs`)
 
 - Hand-tuned beats for Rex, Dodo, Argentavis, Giganotosaurus, Wyvern/Griffin/Phoenix, flyers, swimmers, climbers/raptors, and sauropods.
 - Automatic trait-driven generator for every other vanilla & unseen modded creature (`size`, `locomotion`, `temperament`, `variant`).
 - Hard-bounded camera offsets (`yaw <= 14°`, `pitch <= 8°`, `fov <= 6°`, `offset <= 110 uu`), player-heading-relative, instant breakout on pause/hit/walk.
 
-## Ground-Up Rune-Driven Effects (`dino-motion/src/fx_timeline.rs` / `openark-blood-studio/`)
+## Ground-Up Rune-Driven Effects (`ark-render/crates/dino-motion/src/fx_timeline.rs` / `openark-blood-studio/`)
 
 - `sample_species_fx(&CastShowEvent, progress_01) -> SpeciesFxFrame` emits pure data mirrored in `openark-blood-studio/timeline.blood` (never launching the game; verify against real read-only cooked ARK `.uasset` meshes/textures):
   - `rune_build`: progressive piece-by-piece reveal of ask 95's carved ground rune (shared `spell_book::rune` geometry, 5 stages + Shiny crystals + `fade`).

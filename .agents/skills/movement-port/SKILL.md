@@ -1,9 +1,11 @@
 ---
 name: movement-port
-description: Brief templates for porting and independently checking stock ASE movement functions in ark-movement / ark-server. Use when handing a movement subtree to a worker or a line-by-line review to a reviewer.
+description: PAUSED Rust reference - brief templates for porting and independently checking stock ASE movement functions in ark-movement / ark-server. Don't hand out new Rust ports; for Blood movement work reuse the porting and review rules.
 ---
 
 # Movement port briefs
+
+> **Paused Rust.** `games/evolved/` (`ark-movement`, `ark-server`) is reference only: don't hand out new Rust ports. Movement work now happens in Blood (`blood-ark-core/movement.blood`, `blood-ark-server/`): decompile with `openark pdb server src <Class::Function>`, test with `blood-t3 <pkg> -- test`. The porting and independent-review rules below still apply; the `rust-loop`, `portmap` tag and `cargo` steps do not apply to Blood.
 
 The movement scoreboard is `bun tools/openark.ts rust-loop port`: stock functions under the ServerMove RPCs copied into Rust and checked line by line by someone other than the porter. Replay differing replies (`stock-compare moves`) is the final gate only. Hand out work by subtree (`rust-loop port --subtree <Class::Function>`), never by first replay divergence.
 

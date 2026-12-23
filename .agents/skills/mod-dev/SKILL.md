@@ -1,9 +1,19 @@
 ---
 name: mod-dev
-description: How to build an ARK mod in OpenARK without launching ARK - where client UI, server logic and cooked data go, the seconds-long verify loop (openark mod check / mod ui), and what still needs the game. Use for any new mod, menu, popup, wheel, structure, engram or gameplay effect.
+description: How to build an ARK mod in OpenARK without launching ARK. New work is Blood (Mod Studio, blood-ark-server); the Rust shim loop (openark mod check / mod ui) is only for maintaining features already live in stock ARK. Use for any new mod, menu, popup, wheel, structure, engram or gameplay effect.
 ---
 
 # Mod dev loop
+
+> **Blood era: the Rust trees are paused.** New menus, tools, client and server work are Blood. Everything under the "Rust shim loop" heading below is only for maintaining features already shipped inside stock `ShooterGame.exe` / `ShooterGameServer`.
+
+## Blood (new work)
+
+- **Assets and previews:** `openark-blood-studio` on real read-only cooked assets: `inspect-uasset <file>`, `render3d <out_dir> --asset <asset>`, `render-ui <uasset> --out <png>`, `validate-mod --mod-id <id>`. It is a generic engine for any cooked ARK or mod asset; don't add per-dino or per-mod scenes.
+- **Client UI:** `blood-ark-client/`, built from the real cooked UMG widgets. **Server logic:** `blood-ark-server/`, tried on cloned testmaps; live maps stay on stock C++.
+- **Loop:** `blood-t3 <pkg> -- test` (the studio is in the root `workspace.blood`, so run `blood-t3 -- test` from the repo root).
+
+## Rust shim loop (maintenance only)
 
 During work, verify offline only. Before building anything new, run `bun tools/openark.ts have <words>` (reusable crates, scripts, overlaps, unlanded branches). Start any engine research with `bun tools/openark.ts lookup <Class|Class::Method|field> [--match <re>] [--src]` (<350 ms unified client + server + linux + OpenARK bindings). After every edit, run `bun tools/openark.ts dev-check` (auto-detects touched files and checks the real game API, hygiene, Windows client, Linux server + tests, and TS in parallel off Jon's PC, reporting all errors at once) or `bun tools/openark.ts mod check [filter]` (also auto-checks dirty `ark-render`/`live.rs`/`arkfix` cross-platform). For UI, `bun tools/openark.ts mod ui [scene]` renders PNG screenshots over a real ARK in-game HUD backdrop in ~0.3 s cached (~0.2 s `--fast`, ~2–4 s after an edit; `--backdrop none` for flat gradient). Both take seconds warm and never start ARK. Never reload into Jon's game or The Island mid-work: landing (`door`) queues the one end-of-work in-game reload that puts the change into his game and records whether it worked in play.
 

@@ -140,10 +140,18 @@ Head-to-head parity & benchmark on real OpenARK `origin/main` (1,971 files, 1,11
    - Compiled release binary: `openark-panel` (`7.23 MiB` / `7,577,968 B` stripped; `55.1 s` release build, `99 ms` warm cached build).
    - Live shadow-port smoke test on the Linux build host (isolated temp `/tmp` state dir, zero touches to live `/srv/ark`) verified idempotent double-run `openark-panel migrate`, live gzipped `/assets/app.js` + `/api/map/TheIsland/atlas.json` + precompressed `/api/client/payload/v/1022/dll` (`gzip -t` valid), `/icons/*` & `/maps-art/*` + traversal `404`, `X-Ark-Panel` CSRF `403` vs `.token` Bearer `200`, atomic INI preservation (`[StructuresPlus]` intact) + `live-settings.kv`, `/internal/dynamic-config` loopback gate, `/api/diag-report`, `/api/live-truth`, `/api/events` SSE, `/api/mods/status`, and `/api/cluster/backup` + `/api/backups`.
 
-### Remaining Parity Gaps Before Live `ark-panel` Cutover (Rust -> Blood)
-1. **Long-lived push SSE vs `retry: 4000` SSE**: Blood's `@derive(http.Api)` / `http.App` returns buffered `http.Response` values (`Empty | Text | Bytes`), so `/api/events` emits a valid WHATWG `text/event-stream` response with `retry: 4000` (browser `EventSource` auto-reconnects every 4 s) rather than holding a persistent background push socket open.
-2. **Optional / secondary Rust routes not yet ported**: Pelican multi-game hub (`/api/hub/*`), `@bob` chat helper (`/api/bob`), `JonsPatch.zip` dynamic ZIP packager (`/api/client/pack.zip`), seamless zero-downtime handover orchestrator (`/api/cluster/restart-running` / `handover`), Steam Workshop search/auto-staging gate, and full `/api/v1/{*cmd}` generic CLI/MCP table (core `/api/v1/people*` and REST endpoints are covered).
-3. **Not yet tried live**: cutover against real `/srv/ark` state, live Caddy TLS + real Google OAuth callback roundtrip against Google's endpoints, live `systemctl` mutations or live RCON `ForceUpdateDynamicConfig` against running ARK maps, and live `tar` cluster backup/restore on real world saves (all intentionally excluded from Phase 4 to keep live `/srv/ark` untouched).
-4. **Public desktop app & CLI integration**:
-   - The native Windows Blood desktop app has landed at `openark-blood-ui/` (`pkg/ui`, D3D12) and is the public all-players replacement for the legacy app (universal server browser, direct IP/invite, universal Workshop mods, zero hardcoded personal servers).
-   - Wire compiled `openark-cli hygiene-check` into `tools/openark.ts` so `openark hygiene-check` runs natively in ~120 ms.
+## Current State (after cutover)
+
+Phases 1-4 above are a historical log; where they disagree with this section, this section is current.
+
+- **Blood `openark-panel` is live in production.** `ark-panel.service` runs it (`ark-render/crates/panel/deploy/install.sh` falls back to the Rust panel only when the Blood binary is absent). On 2026-12-23 the public `/api/health` answered as `openark-panel-blood` `0.4.0`.
+- **`/api/events` is a persistent SSE stream** (`blood/panel/live_runtime.blood`, `PanelExchange`): heartbeats, push on status/settings changes and a client cap. This replaces the `retry: 4000` reconnect described in Phase 4.
+- **`/api/v1/status`, `/api/v1/players` and `/api/v1/backup` are live**, alongside `/api/v1/people*`.
+- **`openark-cli hygiene-check` is wired into `tools/openark.ts`** (`tools/openark-native.ts`): `openark hygiene-check` uses the native binary when installed and falls back to Bun otherwise (or for `--tighten`, or with `OPENARK_CLI_RUNTIME=bun`).
+- **Desktop app:** the Blood app is at `openark-blood-ui/`; its release status is in [README.md](../README.md).
+
+### Still Missing
+
+1. **Most `ark` commands do not work against the Blood panel.** The server's `ark` command and MCP post to `/api/v1/<command>`, but only `status`, `players`, `backup` and `people*` are ported. `start`, `stop`, `restart`, `save`, `update`, `logs`, `backups`, `settings`, `mods` and the rest are not. On 2026-12-23 `/api/v1/backups` and `/api/v1/logs` returned `404` in production (`/api/v1/status` returned `401`, as expected without a token).
+2. **Other Rust routes not ported:** hub actions beyond the disabled overview, `@bob` chat helper (`/api/bob`), `JonsPatch.zip` packager (`/api/client/pack.zip`), zero-downtime handover orchestration and Workshop search/auto-staging.
+3. **No recorded live proof** in this document of the Google OAuth round trip, panel-driven map start/stop, live settings apply or restoring a real backup.
