@@ -1,0 +1,248 @@
+namespace openark_ui
+
+pub const ARK_STEAM_APP_ID: str = "346110"
+pub const JOIN_REQUEST_FILENAME: str = "openark-join-request.json"
+
+/// Complete, testable launch plan produced before touching Steam or `ShellExecuteW`.
+pub struct LaunchPlan {
+    pub server_name: str
+    pub host: str
+    pub game_port: u16
+    pub query_port: u16
+    pub map: str
+    /// `"steam_run"` when OpenARK patch/flags are active; `"steam_connect"` for vanilla Steam connect.
+    pub mode: str
+    /// Exact `steam://...` URI handed to Win32 `ShellExecuteW` in live mode.
+    pub steam_uri: str
+    /// Safe log/display URI with any password segment redacted (`***`).
+    pub redacted_uri: str
+    /// Exact OpenARK game arguments matching `installer/src/launcher.rs::launch_args`.
+    pub game_args: Vec<str>
+    pub uses_password: bool
+    /// Optional `openark-join-request.json` payload handed to OpenARK's in-game payload (passwords never enter argv).
+    pub join_request_json: Option<str>
+}
+
+/// Validates that a server password contains no control characters or `|` delimiter.
+pub fn validate_server_password(pw: str) -> Result<(), str> {
+    if pw.len() > 128u64 {
+        return .Err("Server password is too long (max 128 characters).")
+    }
+    for i in 0..pw.len() {
+        let b = pw.byte(i)
+        if b < 32u8 || b == 127u8 || b == '|' {
+            return .Err("Server passwords cannot contain '|' or control characters.")
+        }
+    }
+    .Ok(())
+}
+
+/// True when clicking JOIN on `sv` should open the in-app password prompt modal first.
+pub fn needs_password_prompt(
+    sv: ServerInfo,
+    friends_status: FriendCheckStatus,
+    has_cached_password: bool,
+) -> bool {
+    if sv.featured && friends_status == .Allowed {
+        return false
+    }
+    if has_cached_password {
+        return false
+    }
+    if sv.featured && friends_status == .PasswordRequired {
+        return true
+    }
+    sv.has_password
+}
+
+/// Formats a clean clickable invite string copied by the "Copy invite" button.
+pub fn format_invite_string(sv: ServerInfo) -> str {
+    "steam://connect/${sv.host}:${sv.query_port}"
+}
+
+priv fn is_uri_unreserved(b: u8) -> bool {
+    (b >= 'A' && b <= 'Z')
+        || (b >= 'a' && b <= 'z')
+        || (b >= '0' && b <= '9')
+        || b == '-'
+        || b == '_'
+        || b == '.'
+        || b == '~'
+        || b == ':'
+        || b == '='
+}
+
+/// Percent-encodes a URI segment or Steam run argument string safely.
+pub fn percent_encode_uri(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 16u64)
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if is_uri_unreserved(b) {
+            out.push_byte(b)
+        } else {
+            out.push_byte('%')
+            out.push_hex(b.to_u64(), 2u64, std.enc.Case.Upper)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+/// Exact OpenARK game arguments matching `installer/src/launcher.rs::launch_args`:
+/// `["-NoBattlEye", "-nosplash"?, "-arkjoin=<host>:<game_port>", "-arkqport=<query_port>"]`.
+pub fn build_openark_game_args(sv: ServerInfo, skip_intro: bool) -> Vec<str> {
+    let args: Vec<str> = ["-NoBattlEye"]
+    if skip_intro {
+        args.push("-nosplash")
+    }
+    args.push("-arkjoin=${sv.host}:${sv.game_port}")
+    args.push("-arkqport=${sv.query_port}")
+    args
+}
+
+/// Builds the JSON payload for `<win64>\openark-join-request.json` (schema 1, matching `ark_contracts::join::JoinRequest`).
+pub fn build_join_request_json(
+    sv: ServerInfo,
+    password: Option<str>,
+    started_unix_ms: u64,
+    join_id: str,
+) -> str {
+    let w = std.json.Writer.with_capacity(320u64)
+    w.object { mut w =>
+        w.field_u64("schema", 1u64)
+        w.field_str("join_id", join_id)
+        w.field_str("source", "app_join")
+        w.field_str("server_label", if !sv.map.is_empty() { sv.map } else { sv.name })
+        w.field_str("address", "${sv.host}:${sv.game_port}")
+        w.field_u64("query_port", sv.query_port.to_u64())
+        if !sv.map.is_empty() {
+            w.field_str("expected_map", sv.map)
+        } else {
+            w.key("expected_map")
+            w.null()
+        }
+        match password {
+            .Some(pw) if !pw.is_empty() => w.field_str("password", pw)
+            _ => { w.key("password"); w.null() }
+        }
+        w.field_u64("started_unix_ms", started_unix_ms)
+    }
+    w.finish()
+}
+
+/// Builds the complete `LaunchPlan` for joining `sv`:
+/// - When `patch_installed` is true: uses `steam://run/346110//<encoded OpenARK flags>` and passes any
+///   password via `openark-join-request.json` (never in argv or URI!).
+/// - When `patch_installed` is false: uses `steam://connect/<host>:<query_port>` (or `/<encoded_password>`).
+pub fn build_launch_plan(
+    sv: ServerInfo,
+    skip_intro: bool,
+    patch_installed: bool,
+    password: Option<str>,
+    started_unix_ms: u64,
+    join_id: str,
+) -> LaunchPlan {
+    let game_args = build_openark_game_args(sv, skip_intro)
+    let has_pw = match password {
+        .Some(pw) => !pw.is_empty()
+        .None => false
+    }
+
+    if patch_installed {
+        let joined_args = std.text.join(game_args, " ")
+        let encoded_args = percent_encode_uri(joined_args)
+        let uri = "steam://run/${ARK_STEAM_APP_ID}//${encoded_args}"
+        let req_json = build_join_request_json(sv, password, started_unix_ms, join_id)
+        return LaunchPlan {
+            server_name: sv.name.clone()
+            host: sv.host.clone()
+            game_port: sv.game_port
+            query_port: sv.query_port
+            map: sv.map.clone()
+            mode: "steam_run"
+            steam_uri: uri.clone()
+            redacted_uri: uri
+            game_args
+            uses_password: has_pw
+            join_request_json: .Some(req_json)
+        }
+    }
+
+    let steam_uri = match password {
+        .Some(pw) if !pw.is_empty() => "steam://connect/${sv.host}:${sv.query_port}/${percent_encode_uri(pw)}"
+        _ => "steam://connect/${sv.host}:${sv.query_port}"
+    }
+    let redacted_uri = if has_pw {
+        "steam://connect/${sv.host}:${sv.query_port}/***"
+    } else {
+        steam_uri.clone()
+    }
+    LaunchPlan {
+        server_name: sv.name.clone()
+        host: sv.host.clone()
+        game_port: sv.game_port
+        query_port: sv.query_port
+        map: sv.map.clone()
+        mode: "steam_connect"
+        steam_uri
+        redacted_uri
+        game_args
+        uses_password: has_pw
+        join_request_json: .None
+    }
+}
+
+/// Serializes `LaunchPlan` as safe JSON for `--dry-run-launch` (always uses `redacted_uri`, never logs passwords).
+pub fn format_launch_plan_json(plan: LaunchPlan) -> str {
+    let w = std.json.Writer.with_capacity(512u64)
+    w.object { mut w =>
+        w.field_bool("dry_run", true)
+        w.field_str("mode", plan.mode)
+        w.field_str("server_name", plan.server_name)
+        w.field_str("host", plan.host)
+        w.field_u64("game_port", plan.game_port.to_u64())
+        w.field_u64("query_port", plan.query_port.to_u64())
+        w.field_str("map", plan.map)
+        w.field_str("steam_uri", plan.redacted_uri)
+        w.field_bool("uses_password", plan.uses_password)
+        w.field_bool("writes_join_request", plan.join_request_json.is_some())
+        w.field_array("game_args") { mut w =>
+            for a in plan.game_args {
+                w.str(a)
+            }
+        }
+    }
+    w.finish()
+}
+
+/// Executes a `LaunchPlan` via Win32 `ShellExecuteW` (or returns the redacted URI in `dry_run` mode
+/// without spawning Steam or touching disk).
+pub fn execute_launch_plan(
+    plan: LaunchPlan,
+    ark_dir: Option<str>,
+    dry_run: bool,
+) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    if dry_run {
+        return .Ok("Dry-run launch ready: ${plan.redacted_uri}")
+    }
+    if plan.join_request_json is .Some(jjson) {
+        if ark_dir is .Some(adir) {
+            let win64 = "${adir}\\ShooterGame\\Binaries\\Win64"
+            let req_path = "${win64}\\${JOIN_REQUEST_FILENAME}"
+            let tmp_path = "${win64}\\.${JOIN_REQUEST_FILENAME}.tmp"
+            let wrote = try {
+                std.sys.Fs.write(tmp_path, std.bytes.of_str(jjson))?
+                true
+            } catch { std.sys.IoError { .. } => false }
+            if wrote {
+                if !win_move_replace(tmp_path, req_path) {
+                    let _ = try { std.sys.Fs.remove(tmp_path)? } catch { std.sys.IoError { .. } => () }
+                }
+            }
+        }
+    }
+    if win_shell_open_uri(plan.steam_uri) {
+        .Ok("Launched Steam: ${plan.redacted_uri}")
+    } else {
+        .Err("Could not open Steam URI (${plan.redacted_uri}). Make sure Steam is installed.")
+    }
+}

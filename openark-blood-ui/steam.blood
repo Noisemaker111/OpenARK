@@ -1,0 +1,598 @@
+namespace openark_ui
+
+/// Minimal flat-tree Valve KeyValues (VDF) parser (handles BOM, CRLF/LF, `//` comments, quoted escapes).
+pub struct VdfEntry {
+    pub key: str
+    pub is_map: bool
+    pub str_val: str
+    pub parent: i64
+}
+
+pub struct VdfDoc {
+    pub nodes: Vec<VdfEntry>
+}
+
+priv struct VdfTok {
+    pub kind: u8 // 0=EOF, 1=Str, 2=LBrace, 3=RBrace
+    pub text: str
+}
+
+priv fn vdf_is_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+priv fn vdf_next_tok(src: [u8], mut pos: u64) -> VdfTok {
+    let n = src.len()
+    loop {
+        while pos < n && vdf_is_ws(src[pos]) {
+            pos += 1u64
+        }
+        if pos + 1u64 < n && src[pos] == '/' && src[pos + 1u64] == '/' {
+            while pos < n && src[pos] != '\n' {
+                pos += 1u64
+            }
+            continue
+        }
+        break
+    }
+    if pos >= n {
+        return VdfTok { kind: 0u8, text: "" }
+    }
+    let ch = src[pos]
+    if ch == '{' {
+        pos += 1u64
+        return VdfTok { kind: 2u8, text: "{" }
+    }
+    if ch == '}' {
+        pos += 1u64
+        return VdfTok { kind: 3u8, text: "}" }
+    }
+    if ch == '"' {
+        pos += 1u64
+        let out = std.bytes.Bytes.with_capacity(64u64)
+        while pos < n {
+            let c = src[pos]
+            if c == '"' {
+                pos += 1u64
+                break
+            }
+            if c == '\\' && pos + 1u64 < n {
+                pos += 1u64
+                let esc = src[pos]
+                pos += 1u64
+                if esc == 'n' { out.push_byte('\n') }
+                else if esc == 't' { out.push_byte('\t') }
+                else if esc == 'r' { out.push_byte('\r') }
+                else if esc == '"' { out.push_byte('"') }
+                else if esc == '\\' { out.push_byte('\\') }
+                else {
+                    out.push_byte('\\')
+                    out.push_byte(esc)
+                }
+            } else {
+                out.push_byte(c)
+                pos += 1u64
+            }
+        }
+        let s = out.to_str() catch { std.Malformed { .. } => out.into_str_lossy() }
+        return VdfTok { kind: 1u8, text: s }
+    }
+    // Unquoted token
+    let start = pos
+    while pos < n {
+        let c = src[pos]
+        if vdf_is_ws(c) || c == '{' || c == '}' || c == '"' { break }
+        pos += 1u64
+    }
+    let s = std.text.from_utf8_slice(src[start..pos]) catch { std.Malformed { .. } => "" }
+    VdfTok { kind: 1u8, text: s }
+}
+
+/// Parses a Valve KeyValues VDF document into an indexed node table (`parent == -1` for root entries).
+pub fn parse_vdf(raw: str) -> VdfDoc {
+    let bytes = std.bytes.of_str(raw)
+    let src = bytes.view_of()
+    let pos: u64 = 0u64
+    // Strip optional UTF-8 BOM
+    if src.len() >= 3u64 && src[0] == 0xEFu8 && src[1] == 0xBBu8 && src[2] == 0xBFu8 {
+        pos = 3u64
+    }
+    let nodes: Vec<VdfEntry> = []
+    let stack: Vec<i64> = []
+    let cur_parent: i64 = -1i64
+
+    loop {
+        let tok = vdf_next_tok(src, mut pos)
+        if tok.kind == 0u8 { break }
+        if tok.kind == 3u8 {
+            if stack.len() > 0u64 {
+                cur_parent = stack.pop() catch { NotFound { .. } => -1i64 }
+            }
+            continue
+        }
+        if tok.kind != 1u8 { continue }
+        let key = tok.text
+        let val = vdf_next_tok(src, mut pos)
+        if val.kind == 1u8 {
+            nodes.push(VdfEntry { key, is_map: false, str_val: val.text, parent: cur_parent })
+        } else if val.kind == 2u8 {
+            let idx = nodes.len().to_i64()
+            nodes.push(VdfEntry { key, is_map: true, str_val: "", parent: cur_parent })
+            stack.push(cur_parent)
+            cur_parent = idx
+        } else if val.kind == 3u8 {
+            if stack.len() > 0u64 {
+                cur_parent = stack.pop() catch { NotFound { .. } => -1i64 }
+            }
+        } else {
+            break
+        }
+    }
+    VdfDoc { nodes }
+}
+
+pub fn VdfDoc.find_child(doc: VdfDoc, parent: i64, key: str) -> Option<i64> {
+    for i in 0..doc.nodes.len() {
+        let n = doc.nodes[i]
+        if n.parent == parent && eq_ascii_ci(n.key, key) {
+            return .Some(i.to_i64())
+        }
+    }
+    .None
+}
+
+pub fn VdfDoc.get_str_2(doc: VdfDoc, k0: str, k1: str) -> Option<str> {
+    let .Some(p0) = doc.find_child(-1i64, k0) else { return .None }
+    let .Some(p1) = doc.find_child(p0, k1) else { return .None }
+    let leaf = doc.nodes[p1.to_u64()]
+    if !leaf.is_map { .Some(leaf.str_val.clone()) } else { .None }
+}
+
+priv fn is_all_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return false }
+    }
+    true
+}
+
+priv fn normalize_win_path(raw: str) -> str {
+    let clean = raw.trim().replace("/", "\\")
+    while clean.len() > 3u64 && clean.ends_with("\\") {
+        clean = clean[0..(clean.len() - 1u64)].clone()
+    }
+    clean
+}
+
+priv fn push_unique_path(mut list: Vec<str>, path: str) {
+    let norm = normalize_win_path(path)
+    if norm.is_empty() { return }
+    let norm_low = ascii_lower(norm)
+    for existing in list {
+        if ascii_lower(existing) == norm_low { return }
+    }
+    list.push(norm)
+}
+
+/// Parses Steam's `libraryfolders.vdf` (both modern `"0" { "path" "..." }` and legacy `"1" "..."`).
+pub fn parse_library_folders_vdf(raw: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let doc = parse_vdf(raw)
+    let .Some(root_idx) = doc.find_child(-1i64, "libraryfolders") else { return out }
+    for i in 0..doc.nodes.len() {
+        let node = doc.nodes[i]
+        if node.parent != root_idx || !is_all_digits(node.key) { continue }
+        if !node.is_map {
+            push_unique_path(mut out, node.str_val)
+        } else {
+            if doc.find_child(i.to_i64(), "path") is .Some(pi) {
+                let pnode = doc.nodes[pi.to_u64()]
+                if !pnode.is_map {
+                    push_unique_path(mut out, pnode.str_val)
+                }
+            }
+        }
+    }
+    out
+}
+
+pub struct AppManifestInfo {
+    pub install_dir: str
+    pub size_on_disk: u64
+    pub build_id: str
+}
+
+/// Parses `appmanifest_346110.acf`.
+pub fn parse_appmanifest_acf(raw: str) -> Option<AppManifestInfo> {
+    let doc = parse_vdf(raw)
+    let .Some(dir) = doc.get_str_2("AppState", "installdir") else { return .None }
+    let size_s = doc.get_str_2("AppState", "SizeOnDisk") ?? "0"
+    let size_on_disk = try { std.num.parse_u64(size_s)? } catch {
+        std.Malformed { .. } => 0u64
+        std.Overflow { .. } => 0u64
+    }
+    let build_id = doc.get_str_2("AppState", "buildid") ?? ""
+    .Some(AppManifestInfo { install_dir: dir, size_on_disk, build_id })
+}
+
+/// Extracts the most-recently signed-in valid SteamID64 from `config/loginusers.vdf`.
+pub fn parse_loginusers_vdf(raw: str) -> Option<u64> {
+    let doc = parse_vdf(raw)
+    let .Some(users_idx) = doc.find_child(-1i64, "users") else { return .None }
+    let best_id: u64 = 0u64
+    let best_recent: bool = false
+    let best_ts: u64 = 0u64
+    for i in 0..doc.nodes.len() {
+        let node = doc.nodes[i]
+        if node.parent != users_idx || !node.is_map { continue }
+        let sid = try { std.num.parse_u64(node.key.trim())? } catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        if !is_valid_steam64(sid) { continue }
+        let recent = false
+        let ts: u64 = 0u64
+        if doc.find_child(i.to_i64(), "MostRecent") is .Some(mi) {
+            recent = doc.nodes[mi.to_u64()].str_val.trim() == "1"
+        }
+        if doc.find_child(i.to_i64(), "Timestamp") is .Some(ti) {
+            ts = try { std.num.parse_u64(doc.nodes[ti.to_u64()].str_val.trim())? } catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow { .. } => 0u64
+            }
+        }
+        let better = best_id == 0u64
+            || (recent && !best_recent)
+            || (recent == best_recent && ts > best_ts)
+        if better {
+            best_id = sid
+            best_recent = recent
+            best_ts = ts
+        }
+    }
+    if best_id != 0u64 { .Some(best_id) } else { .None }
+}
+
+pub struct InstalledModInfo {
+    pub id: u64
+    pub name: str
+    pub local_bytes: u64
+    pub in_workshop_dir: bool
+    pub in_game_mods_dir: bool
+}
+
+/// Parses `appworkshop_346110.acf` (`WorkshopItemsInstalled`) for local Workshop mod IDs and sizes.
+pub fn parse_appworkshop_acf(raw: str) -> Vec<InstalledModInfo> {
+    let out: Vec<InstalledModInfo> = []
+    let doc = parse_vdf(raw)
+    let .Some(root) = doc.find_child(-1i64, "AppWorkshop") else { return out }
+    let .Some(inst) = doc.find_child(root, "WorkshopItemsInstalled") else { return out }
+    for i in 0..doc.nodes.len() {
+        let node = doc.nodes[i]
+        if node.parent != inst || !node.is_map { continue }
+        let id = try { std.num.parse_u64(node.key.trim())? } catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        if id == 0u64 { continue }
+        let bytes: u64 = 0u64
+        if doc.find_child(i.to_i64(), "size") is .Some(si) {
+            bytes = try { std.num.parse_u64(doc.nodes[si.to_u64()].str_val.trim())? } catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow { .. } => 0u64
+            }
+        }
+        out.push(InstalledModInfo {
+            id
+            name: ""
+            local_bytes: bytes
+            in_workshop_dir: true
+            in_game_mods_dir: false
+        })
+    }
+    out
+}
+
+/// Parses `ark-payload/state.json` for `active_version`.
+pub fn parse_payload_state_version(raw: str) -> Option<u64> {
+    let bytes = std.bytes.of_str(raw)
+    let cur = std.json.Cursor.new(bytes.view_of())
+    let v = try { cur.u64_or("active_version", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+    if v > 0u64 { .Some(v) } else { .None }
+}
+
+/// Read-only snapshot of Steam, ARK (`ShooterGame`), OpenARK `d3d11.dll`/payload status, and installed Workshop mods.
+pub struct SteamDetection {
+    pub steam_root: Option<str>
+    pub libraries: Vec<str>
+    pub ark_dir: Option<str>
+    pub ark_kind: str // "full", "tiny", or "none"
+    pub tiny_dir: Option<str>
+    pub d3d11_installed: bool
+    pub payload_active_version: Option<u64>
+    pub active_steam_id64: Option<u64>
+    pub installed_mods: Vec<InstalledModInfo>
+}
+
+pub fn SteamDetection.empty() -> SteamDetection {
+    SteamDetection {
+        steam_root: .None
+        libraries: []
+        ark_dir: .None
+        ark_kind: "none"
+        tiny_dir: .None
+        d3d11_installed: false
+        payload_active_version: .None
+        active_steam_id64: .None
+        installed_mods: []
+    }
+}
+
+priv fn read_mod_info_name(path: str, offset: u64) -> str needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read_regular_bounded(path, 1040u64)? } catch {
+        std.sys.IoError { .. } => return ""
+    }
+    let slice = bytes.view_of()
+    if slice.len() < offset + 4u64 { return "" }
+    let len_u32 = slice[offset].to_u32()
+        | (slice[offset + 1u64].to_u32() << 8u32)
+        | (slice[offset + 2u64].to_u32() << 16u32)
+        | (slice[offset + 3u64].to_u32() << 24u32)
+    let len_i32 = len_u32.to_i32()
+    if len_i32 <= 0i32 || len_i32 > 512i32 { return "" }
+    let n = len_i32.to_u64()
+    if offset + 4u64 + n > slice.len() { return "" }
+    let end = if n > 0u64 && slice[offset + 4u64 + n - 1u64] == 0u8 { n - 1u64 } else { n }
+    let raw = std.text.from_utf8_slice(slice[(offset + 4u64)..(offset + 4u64 + end)]) catch {
+        std.Malformed { .. } => return ""
+    }
+    raw.trim()
+}
+
+priv fn fs_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn upsert_installed_mod(
+    mut list: Vec<InstalledModInfo>,
+    id: u64,
+    name: str,
+    bytes: u64,
+    in_workshop: bool,
+    in_game: bool,
+) {
+    for i in 0..list.len() {
+        if list[i].id == id {
+            let cur_name = list[i].name.clone()
+            let cur_bytes = list[i].local_bytes
+            let cur_ws = list[i].in_workshop_dir
+            let cur_gm = list[i].in_game_mods_dir
+            let next_name = if !cur_name.is_empty() { cur_name } else { name.clone() }
+            let next_bytes = if cur_bytes > 0u64 { cur_bytes } else { bytes }
+            list[i] = InstalledModInfo {
+                id
+                name: next_name
+                local_bytes: next_bytes
+                in_workshop_dir: cur_ws || in_workshop
+                in_game_mods_dir: cur_gm || in_game
+            }
+            return
+        }
+    }
+    list.push(InstalledModInfo {
+        id
+        name: name.clone()
+        local_bytes: bytes
+        in_workshop_dir: in_workshop
+        in_game_mods_dir: in_game
+    })
+}
+
+priv fn win_join(a: str, b: str) -> str {
+    if a.ends_with("\\") || a.ends_with("/") { "${a}${b}" } else { "${a}\\${b}" }
+}
+
+priv fn resolve_steam_root_live() -> Option<str> needs { std.sys.Fs, WinHostSys } {
+    if win_reg_read_sz(REG_HKCU, "Software\\Valve\\Steam", "SteamPath") is .Some(p) {
+        let norm = normalize_win_path(p)
+        if fs_exists(norm) { return .Some(norm) }
+    }
+    if win_reg_read_sz(REG_HKLM, "SOFTWARE\\WOW6432Node\\Valve\\Steam", "InstallPath") is .Some(p) {
+        let norm = normalize_win_path(p)
+        if fs_exists(norm) { return .Some(norm) }
+    }
+    if win_reg_read_sz(REG_HKLM, "SOFTWARE\\Valve\\Steam", "InstallPath") is .Some(p) {
+        let norm = normalize_win_path(p)
+        if fs_exists(norm) { return .Some(norm) }
+    }
+    let d1 = "C:\\Program Files (x86)\\Steam"
+    if fs_exists(d1) { return .Some(d1) }
+    let d2 = "C:\\Program Files\\Steam"
+    if fs_exists(d2) { return .Some(d2) }
+    .None
+}
+
+/// Strictly read-only detection of Steam, ARK (`ShooterGame`), OpenARK `d3d11.dll` / `ark-payload` status,
+/// active local SteamID64, and installed Workshop mods (`steamapps\workshop\content\346110`).
+/// NEVER writes, creates, or modifies any file in Steam or ARK.
+pub fn detect_steam_install(local_app_data: Option<str>) -> SteamDetection needs { std.sys.Fs, WinHostSys } {
+    detect_steam_install_with_override(local_app_data, .None)
+}
+
+/// Same strictly read-only detection, optionally honoring a user-picked `custom_ark_dir` from `config.json`.
+pub fn detect_steam_install_with_override(
+    local_app_data: Option<str>,
+    custom_ark_dir: Option<str>,
+) -> SteamDetection needs { std.sys.Fs, WinHostSys } {
+    let steam_root = resolve_steam_root_live()
+    let libraries: Vec<str> = []
+    let active_steam_id64: Option<u64> = .None
+
+    if steam_root is .Some(root) {
+        push_unique_path(mut libraries, root)
+        let vdf_path = win_join(root, "steamapps\\libraryfolders.vdf")
+        let vdf_raw = try { std.sys.Fs.read_text(vdf_path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        if !vdf_raw.is_empty() {
+            let parsed = parse_library_folders_vdf(vdf_raw)
+            for lib in parsed {
+                push_unique_path(mut libraries, lib)
+            }
+        }
+        let login_path = win_join(root, "config\\loginusers.vdf")
+        let login_raw = try { std.sys.Fs.read_text(login_path)? } catch {
+            std.sys.IoError { .. } => ""
+            std.Malformed { .. } => ""
+        }
+        if !login_raw.is_empty() {
+            active_steam_id64 = parse_loginusers_vdf(login_raw)
+        }
+    }
+
+    // 1. Detect full Steam ARK install via appmanifest_346110.acf or common\ARK\ShooterGame
+    let full_dir: Option<str> = .None
+    for lib in libraries {
+        let acf_path = win_join(lib, "steamapps\\appmanifest_346110.acf")
+        let acf_raw = try { std.sys.Fs.read_text(acf_path)? } catch {
+            std.sys.IoError { .. } => ""
+            std.Malformed { .. } => ""
+        }
+        if !acf_raw.is_empty() {
+            if parse_appmanifest_acf(acf_raw) is .Some(info) {
+                let cand = win_join(lib, "steamapps\\common\\${info.install_dir}")
+                if fs_exists(win_join(cand, "ShooterGame")) {
+                    full_dir = .Some(cand)
+                    break
+                }
+            }
+        }
+        let fallback = win_join(lib, "steamapps\\common\\ARK")
+        if fs_exists(win_join(fallback, "ShooterGame\\Binaries\\Win64\\ShooterGame.exe")) {
+            full_dir = .Some(fallback)
+            break
+        }
+    }
+
+    // 2. Detect OpenARK Tiny Install (`ARK (Stream)`) in libraries or %LOCALAPPDATA%\OpenARK\tiny-folder.json
+    let tiny_dir: Option<str> = .None
+    if local_app_data is .Some(lad) {
+        let hint_path = win_join(lad, "OpenARK\\tiny-folder.json")
+        let hint_raw = try { std.sys.Fs.read_text(hint_path)? } catch {
+            std.sys.IoError { .. } => ""
+            std.Malformed { .. } => ""
+        }
+        if !hint_raw.is_empty() {
+            let b = std.bytes.of_str(hint_raw)
+            let cur = std.json.Cursor.new(b.view_of())
+            let hinted = try { cur.as_str()? } catch { std.json.Bad { .. } => "" }
+            if !hinted.is_empty() && fs_exists(win_join(hinted, "ShooterGame\\Binaries\\Win64\\ShooterGame.exe")) {
+                tiny_dir = .Some(normalize_win_path(hinted))
+            }
+        }
+    }
+    if tiny_dir.is_none() {
+        for lib in libraries {
+            let cand = win_join(lib, "steamapps\\common\\ARK (Stream)")
+            if fs_exists(win_join(cand, "ShooterGame\\Binaries\\Win64\\ShooterGame.exe")) {
+                tiny_dir = .Some(cand)
+                break
+            }
+        }
+    }
+
+    let ark_dir: Option<str> = .None
+    let ark_kind: str = "none"
+    if custom_ark_dir is .Some(cdir) {
+        let norm = normalize_win_path(cdir)
+        if !norm.is_empty() && fs_exists(win_join(norm, "ShooterGame\\Binaries\\Win64\\ShooterGame.exe")) {
+            ark_dir = .Some(norm)
+            ark_kind = "custom"
+        }
+    }
+    if ark_dir.is_none() {
+        match full_dir {
+            .Some(d) => {
+                ark_dir = .Some(d)
+                ark_kind = "full"
+            }
+            .None => match tiny_dir {
+                .Some(td) => {
+                    ark_dir = .Some(td.clone())
+                    ark_kind = "tiny"
+                }
+                .None => {}
+            }
+        }
+    }
+
+    // 3. Inspect OpenARK d3d11.dll & ark-payload/state.json (read-only)
+    let d3d11_installed = false
+    let payload_active_version: Option<u64> = .None
+    if ark_dir is .Some(adir) {
+        let win64 = win_join(adir, "ShooterGame\\Binaries\\Win64")
+        d3d11_installed = fs_exists(win_join(win64, "d3d11.dll"))
+        let state_raw = try { std.sys.Fs.read_text(win_join(win64, "ark-payload\\state.json"))? } catch {
+            std.sys.IoError { .. } => ""
+            std.Malformed { .. } => ""
+        }
+        if !state_raw.is_empty() {
+            payload_active_version = parse_payload_state_version(state_raw)
+        }
+    }
+
+    // 4. Scan installed Workshop mods across all libraries + ShooterGame\Content\Mods (read-only)
+    let installed_mods: Vec<InstalledModInfo> = []
+    for lib in libraries {
+        let acf_raw = try { std.sys.Fs.read_text(win_join(lib, "steamapps\\workshop\\appworkshop_346110.acf"))? } catch {
+            std.sys.IoError { .. } => ""
+            std.Malformed { .. } => ""
+        }
+        if !acf_raw.is_empty() {
+            for m in parse_appworkshop_acf(acf_raw) {
+                upsert_installed_mod(mut installed_mods, m.id, m.name, m.local_bytes, true, false)
+            }
+        }
+        let content_dir = win_join(lib, "steamapps\\workshop\\content\\346110")
+        let entries = try { std.sys.Fs.list(content_dir)? } catch { std.sys.IoError { .. } => [] }
+        for ent in entries {
+            let id = try { std.num.parse_u64(ent.name)? } catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow { .. } => 0u64
+            }
+            if id > 0u64 {
+                let mod_info_p = win_join(content_dir, "${ent.name}\\mod.info")
+                let name = read_mod_info_name(mod_info_p, 0u64)
+                upsert_installed_mod(mut installed_mods, id, name, 0u64, true, false)
+            }
+        }
+    }
+    if ark_dir is .Some(adir) {
+        let mods_dir = win_join(adir, "ShooterGame\\Content\\Mods")
+        let entries = try { std.sys.Fs.list(mods_dir)? } catch { std.sys.IoError { .. } => [] }
+        for ent in entries {
+            if ent.name.ends_with(".mod") && ent.name.len() > 4u64 {
+                let stem = ent.name[0..(ent.name.len() - 4u64)].clone()
+                let id = try { std.num.parse_u64(stem)? } catch {
+                    std.Malformed { .. } => 0u64
+                    std.Overflow { .. } => 0u64
+                }
+                if id > 0u64 {
+                    let name = read_mod_info_name(win_join(mods_dir, ent.name), 8u64)
+                    upsert_installed_mod(mut installed_mods, id, name, 0u64, false, true)
+                }
+            }
+        }
+    }
+
+    SteamDetection {
+        steam_root
+        libraries
+        ark_dir
+        ark_kind
+        tiny_dir
+        d3d11_installed
+        payload_active_version
+        active_steam_id64
+        installed_mods
+    }
+}

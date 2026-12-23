@@ -1,0 +1,774 @@
+// Native Windows OS shim for OpenARK Blood desktop app:
+// 1. HTTPS requests & streaming file download via winhttp.dll (Schannel TLS 1.3 + OS cert store).
+// 2. Read-only Registry REG_SZ lookup via advapi32.dll (SteamPath / InstallPath).
+// 3. Safe URI launch via ShellExecuteW (steam:// and https:// only).
+// 4. Atomic file replace via MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) + retry.
+// 5. Empty-directory prune via RemoveDirectoryW.
+// 6. Win32 Clipboard CF_UNICODETEXT set/get.
+// 7. Native folder picker via IFileOpenDialog (FOS_PICKFOLDERS) with SHBrowseForFolderW fallback.
+// 8. Current executable path via GetModuleFileNameW.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+
+#include <windows.h>
+#include <winhttp.h>
+#include <shellapi.h>
+#include <objbase.h>
+#include <shobjidl.h>
+#include <shlobj.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+static wchar_t *utf8_to_wide(const uint8_t *s, size_t len) {
+    if (s == NULL || len == 0u) {
+        wchar_t *empty = (wchar_t *)calloc(1u, sizeof(wchar_t));
+        return empty;
+    }
+    int need = MultiByteToWideChar(CP_UTF8, 0, (const char *)s, (int)len, NULL, 0);
+    if (need <= 0) {
+        return NULL;
+    }
+    wchar_t *w = (wchar_t *)calloc((size_t)need + 1u, sizeof(wchar_t));
+    if (w == NULL) {
+        return NULL;
+    }
+    if (MultiByteToWideChar(CP_UTF8, 0, (const char *)s, (int)len, w, need) <= 0) {
+        free(w);
+        return NULL;
+    }
+    w[need] = L'\0';
+    return w;
+}
+
+static int32_t wide_to_utf8_buf(const wchar_t *w, uint8_t *out_ptr, size_t out_cap, uint64_t *out_len) {
+    if (w == NULL || out_len == NULL) {
+        return -1;
+    }
+    *out_len = 0u;
+    if (w[0] == L'\0') {
+        return 0;
+    }
+    if (out_cap == 0u || out_ptr == NULL) {
+        return -4;
+    }
+    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, (char *)out_ptr, (int)out_cap, NULL, NULL);
+    if (n <= 1) {
+        return -4;
+    }
+    *out_len = (uint64_t)(n - 1);
+    return 0;
+}
+
+static bool is_allowed_http_url(const URL_COMPONENTS *uc, const wchar_t *host) {
+    if (uc->nScheme == INTERNET_SCHEME_HTTPS) {
+        return true;
+    }
+    if (uc->nScheme == INTERNET_SCHEME_HTTP && wcscmp(host, L"127.0.0.1") == 0) {
+        return true;
+    }
+    return false;
+}
+
+// Performs an HTTPS (or loopback http://127.0.0.1) request via Windows winhttp.dll.
+// Returns 0 on HTTP exchange completion (*out_status holds HTTP status code, *out_len holds bytes read),
+// or negative error code on invalid argument / network failure.
+int32_t openark_win_https(
+    const uint8_t *method_ptr, size_t method_len,
+    const uint8_t *url_ptr, size_t url_len,
+    const uint8_t *headers_ptr, size_t headers_len,
+    const uint8_t *body_ptr, size_t body_len,
+    uint32_t timeout_ms,
+    uint8_t *out_ptr, size_t out_cap,
+    uint64_t *out_len,
+    uint32_t *out_status
+) {
+    if (out_len == NULL || out_status == NULL || url_ptr == NULL || url_len == 0u ||
+        method_ptr == NULL || method_len == 0u || (out_cap > 0u && out_ptr == NULL)) {
+        return -1;
+    }
+    *out_len = 0u;
+    *out_status = 0u;
+
+    wchar_t *w_method = utf8_to_wide(method_ptr, method_len);
+    wchar_t *w_url = utf8_to_wide(url_ptr, url_len);
+    wchar_t *w_headers = (headers_ptr != NULL && headers_len > 0u)
+        ? utf8_to_wide(headers_ptr, headers_len)
+        : NULL;
+    if (w_method == NULL || w_url == NULL || (headers_len > 0u && w_headers == NULL)) {
+        free(w_method);
+        free(w_url);
+        free(w_headers);
+        return -2;
+    }
+
+    URL_COMPONENTS uc;
+    memset(&uc, 0, sizeof(uc));
+    uc.dwStructSize = sizeof(uc);
+    wchar_t host[256];
+    wchar_t path[2048];
+    uc.lpszHostName = host;
+    uc.dwHostNameLength = 256u;
+    uc.lpszUrlPath = path;
+    uc.dwUrlPathLength = 2048u;
+
+    int32_t rc = -3;
+    HINTERNET h_session = NULL;
+    HINTERNET h_connect = NULL;
+    HINTERNET h_req = NULL;
+
+    if (!WinHttpCrackUrl(w_url, 0u, 0u, &uc)) {
+        goto cleanup;
+    }
+    if (!is_allowed_http_url(&uc, host)) {
+        rc = -4;
+        goto cleanup;
+    }
+    bool is_https = (uc.nScheme == INTERNET_SCHEME_HTTPS);
+
+    h_session = WinHttpOpen(
+        L"OpenARK-launcher/0.3",
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS,
+        0u
+    );
+    if (h_session == NULL) {
+        rc = -5;
+        goto cleanup;
+    }
+
+    int t = (timeout_ms == 0u) ? 5000 : (int)timeout_ms;
+    WinHttpSetTimeouts(h_session, t, t, t, t);
+
+    h_connect = WinHttpConnect(h_session, host, uc.nPort, 0u);
+    if (h_connect == NULL) {
+        rc = -6;
+        goto cleanup;
+    }
+
+    DWORD flags = is_https ? WINHTTP_FLAG_SECURE : 0u;
+    h_req = WinHttpOpenRequest(
+        h_connect,
+        w_method,
+        (uc.dwUrlPathLength > 0u) ? path : L"/",
+        NULL,
+        WINHTTP_NO_REFERER,
+        WINHTTP_DEFAULT_ACCEPT_TYPES,
+        flags
+    );
+    if (h_req == NULL) {
+        rc = -7;
+        goto cleanup;
+    }
+
+    if (w_headers != NULL && w_headers[0] != L'\0') {
+        WinHttpAddRequestHeaders(h_req, w_headers, (DWORD)-1L, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+    }
+
+    LPVOID send_body = (body_ptr != NULL && body_len > 0u) ? (LPVOID)body_ptr : WINHTTP_NO_REQUEST_DATA;
+    if (!WinHttpSendRequest(h_req, WINHTTP_NO_ADDITIONAL_HEADERS, 0u, send_body, (DWORD)body_len, (DWORD)body_len, 0u)) {
+        rc = -8;
+        goto cleanup;
+    }
+    if (!WinHttpReceiveResponse(h_req, NULL)) {
+        rc = -9;
+        goto cleanup;
+    }
+
+    DWORD status = 0u;
+    DWORD status_sz = sizeof(status);
+    if (!WinHttpQueryHeaders(
+            h_req,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            WINHTTP_HEADER_NAME_BY_INDEX,
+            &status,
+            &status_sz,
+            WINHTTP_NO_HEADER_INDEX)) {
+        rc = -10;
+        goto cleanup;
+    }
+    *out_status = (uint32_t)status;
+
+    size_t total = 0u;
+    for (;;) {
+        DWORD avail = 0u;
+        if (!WinHttpQueryDataAvailable(h_req, &avail)) {
+            rc = -11;
+            goto cleanup;
+        }
+        if (avail == 0u) {
+            break;
+        }
+        if (total >= out_cap) {
+            break;
+        }
+        DWORD to_read = avail;
+        if ((size_t)to_read > out_cap - total) {
+            to_read = (DWORD)(out_cap - total);
+        }
+        DWORD got = 0u;
+        if (!WinHttpReadData(h_req, out_ptr + total, to_read, &got)) {
+            rc = -12;
+            goto cleanup;
+        }
+        if (got == 0u) {
+            break;
+        }
+        total += (size_t)got;
+    }
+    *out_len = (uint64_t)total;
+    rc = 0;
+
+cleanup:
+    if (h_req != NULL) { WinHttpCloseHandle(h_req); }
+    if (h_connect != NULL) { WinHttpCloseHandle(h_connect); }
+    if (h_session != NULL) { WinHttpCloseHandle(h_session); }
+    free(w_method);
+    free(w_url);
+    free(w_headers);
+    return rc;
+}
+
+// Streams an HTTPS (or loopback http://127.0.0.1) asset directly to `dest_path` (e.g. a `.part` temp file)
+// in 64 KiB chunks, enforcing `max_bytes`, flushing to disk before close, and reporting bytes written,
+// optional Content-Length (`*out_total`), and HTTP status (`*out_status`).
+// Returns 0 on HTTP exchange completion (even for non-200 status; file is only written on HTTP 200),
+// or negative error code on network/disk/size-limit failure.
+int32_t openark_win_download_file(
+    const uint8_t *url_ptr, size_t url_len,
+    const uint8_t *headers_ptr, size_t headers_len,
+    const uint8_t *dest_ptr, size_t dest_len,
+    uint32_t timeout_ms,
+    uint64_t max_bytes,
+    uint64_t *out_bytes,
+    uint64_t *out_total,
+    uint32_t *out_status
+) {
+    if (url_ptr == NULL || url_len == 0u || dest_ptr == NULL || dest_len == 0u ||
+        out_bytes == NULL || out_total == NULL || out_status == NULL) {
+        return -1;
+    }
+    *out_bytes = 0u;
+    *out_total = 0u;
+    *out_status = 0u;
+
+    wchar_t *w_url = utf8_to_wide(url_ptr, url_len);
+    wchar_t *w_dest = utf8_to_wide(dest_ptr, dest_len);
+    wchar_t *w_headers = (headers_ptr != NULL && headers_len > 0u)
+        ? utf8_to_wide(headers_ptr, headers_len)
+        : NULL;
+    if (w_url == NULL || w_dest == NULL || (headers_len > 0u && w_headers == NULL)) {
+        free(w_url);
+        free(w_dest);
+        free(w_headers);
+        return -2;
+    }
+
+    URL_COMPONENTS uc;
+    memset(&uc, 0, sizeof(uc));
+    uc.dwStructSize = sizeof(uc);
+    wchar_t host[256];
+    wchar_t path[2048];
+    uc.lpszHostName = host;
+    uc.dwHostNameLength = 256u;
+    uc.lpszUrlPath = path;
+    uc.dwUrlPathLength = 2048u;
+
+    int32_t rc = -3;
+    HINTERNET h_session = NULL;
+    HINTERNET h_connect = NULL;
+    HINTERNET h_req = NULL;
+    HANDLE h_file = INVALID_HANDLE_VALUE;
+    uint8_t *chunk = NULL;
+    bool delete_partial = false;
+
+    if (!WinHttpCrackUrl(w_url, 0u, 0u, &uc)) {
+        goto cleanup;
+    }
+    if (!is_allowed_http_url(&uc, host)) {
+        rc = -4;
+        goto cleanup;
+    }
+    bool is_https = (uc.nScheme == INTERNET_SCHEME_HTTPS);
+
+    h_session = WinHttpOpen(
+        L"OpenARK-launcher/0.3",
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS,
+        0u
+    );
+    if (h_session == NULL) {
+        rc = -5;
+        goto cleanup;
+    }
+
+    int t = (timeout_ms == 0u) ? 30000 : (int)timeout_ms;
+    WinHttpSetTimeouts(h_session, t, t, t, t);
+
+    h_connect = WinHttpConnect(h_session, host, uc.nPort, 0u);
+    if (h_connect == NULL) {
+        rc = -6;
+        goto cleanup;
+    }
+
+    DWORD flags = is_https ? WINHTTP_FLAG_SECURE : 0u;
+    h_req = WinHttpOpenRequest(
+        h_connect,
+        L"GET",
+        (uc.dwUrlPathLength > 0u) ? path : L"/",
+        NULL,
+        WINHTTP_NO_REFERER,
+        WINHTTP_DEFAULT_ACCEPT_TYPES,
+        flags
+    );
+    if (h_req == NULL) {
+        rc = -7;
+        goto cleanup;
+    }
+
+    if (w_headers != NULL && w_headers[0] != L'\0') {
+        WinHttpAddRequestHeaders(h_req, w_headers, (DWORD)-1L, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+    }
+
+    if (!WinHttpSendRequest(h_req, WINHTTP_NO_ADDITIONAL_HEADERS, 0u, WINHTTP_NO_REQUEST_DATA, 0u, 0u, 0u)) {
+        rc = -8;
+        goto cleanup;
+    }
+    if (!WinHttpReceiveResponse(h_req, NULL)) {
+        rc = -9;
+        goto cleanup;
+    }
+
+    DWORD status = 0u;
+    DWORD status_sz = sizeof(status);
+    if (!WinHttpQueryHeaders(
+            h_req,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            WINHTTP_HEADER_NAME_BY_INDEX,
+            &status,
+            &status_sz,
+            WINHTTP_NO_HEADER_INDEX)) {
+        rc = -10;
+        goto cleanup;
+    }
+    *out_status = (uint32_t)status;
+
+    wchar_t cl_buf[64];
+    DWORD cl_sz = sizeof(cl_buf);
+    if (WinHttpQueryHeaders(
+            h_req,
+            WINHTTP_QUERY_CONTENT_LENGTH,
+            WINHTTP_HEADER_NAME_BY_INDEX,
+            cl_buf,
+            &cl_sz,
+            WINHTTP_NO_HEADER_INDEX)) {
+        cl_buf[63] = L'\0';
+        *out_total = (uint64_t)_wcstoui64(cl_buf, NULL, 10);
+    }
+
+    if (status != 200u) {
+        rc = 0;
+        goto cleanup;
+    }
+
+    uint64_t cap = (max_bytes == 0u) ? (64ull * 1024ull * 1024ull) : max_bytes;
+    if (*out_total > 0u && *out_total > cap) {
+        rc = -13;
+        goto cleanup;
+    }
+
+    h_file = CreateFileW(
+        w_dest,
+        GENERIC_WRITE,
+        0u,
+        NULL,
+        CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        NULL
+    );
+    if (h_file == INVALID_HANDLE_VALUE) {
+        rc = -14;
+        goto cleanup;
+    }
+    delete_partial = true;
+
+    const size_t chunk_cap = 65536u;
+    chunk = (uint8_t *)malloc(chunk_cap);
+    if (chunk == NULL) {
+        rc = -15;
+        goto cleanup;
+    }
+
+    uint64_t written_total = 0u;
+    for (;;) {
+        DWORD avail = 0u;
+        if (!WinHttpQueryDataAvailable(h_req, &avail)) {
+            rc = -11;
+            goto cleanup;
+        }
+        if (avail == 0u) {
+            break;
+        }
+        DWORD to_read = (avail > (DWORD)chunk_cap) ? (DWORD)chunk_cap : avail;
+        DWORD got = 0u;
+        if (!WinHttpReadData(h_req, chunk, to_read, &got)) {
+            rc = -12;
+            goto cleanup;
+        }
+        if (got == 0u) {
+            break;
+        }
+        if (written_total + (uint64_t)got > cap) {
+            rc = -13;
+            goto cleanup;
+        }
+        DWORD written = 0u;
+        if (!WriteFile(h_file, chunk, got, &written, NULL) || written != got) {
+            rc = -16;
+            goto cleanup;
+        }
+        written_total += (uint64_t)written;
+    }
+
+    FlushFileBuffers(h_file);
+    CloseHandle(h_file);
+    h_file = INVALID_HANDLE_VALUE;
+    delete_partial = false;
+    *out_bytes = written_total;
+    rc = 0;
+
+cleanup:
+    free(chunk);
+    if (h_file != INVALID_HANDLE_VALUE) {
+        CloseHandle(h_file);
+    }
+    if (delete_partial && w_dest != NULL) {
+        DeleteFileW(w_dest);
+    }
+    if (h_req != NULL) { WinHttpCloseHandle(h_req); }
+    if (h_connect != NULL) { WinHttpCloseHandle(h_connect); }
+    if (h_session != NULL) { WinHttpCloseHandle(h_session); }
+    free(w_url);
+    free(w_dest);
+    free(w_headers);
+    return rc;
+}
+
+// Read-only Windows Registry REG_SZ lookup.
+// hive: 0 = HKEY_CURRENT_USER, 1 = HKEY_LOCAL_MACHINE.
+int32_t openark_win_reg_sz(
+    uint32_t hive,
+    const uint8_t *subkey_ptr, size_t subkey_len,
+    const uint8_t *value_ptr, size_t value_len,
+    uint8_t *out_ptr, size_t out_cap,
+    uint64_t *out_len
+) {
+    if (out_len == NULL || subkey_ptr == NULL || value_ptr == NULL || (out_cap > 0u && out_ptr == NULL)) {
+        return -1;
+    }
+    *out_len = 0u;
+    HKEY root = (hive == 0u) ? HKEY_CURRENT_USER : HKEY_LOCAL_MACHINE;
+    wchar_t *w_sub = utf8_to_wide(subkey_ptr, subkey_len);
+    wchar_t *w_val = utf8_to_wide(value_ptr, value_len);
+    if (w_sub == NULL || w_val == NULL) {
+        free(w_sub);
+        free(w_val);
+        return -2;
+    }
+
+    wchar_t wbuf[1024];
+    DWORD cb = (DWORD)sizeof(wbuf);
+    LSTATUS st = RegGetValueW(root, w_sub, w_val, RRF_RT_REG_SZ, NULL, wbuf, &cb);
+    free(w_sub);
+    free(w_val);
+    if (st != ERROR_SUCCESS || cb < sizeof(wchar_t)) {
+        return -3;
+    }
+    wbuf[1023] = L'\0';
+    return wide_to_utf8_buf(wbuf, out_ptr, out_cap, out_len);
+}
+
+// Opens a validated `steam://` or `https://` URI via Win32 ShellExecuteW.
+// Rejects arbitrary executables, file paths, and shell metacharacters.
+int32_t openark_win_shell_open(const uint8_t *uri_ptr, size_t uri_len) {
+    if (uri_ptr == NULL || uri_len < 8u) {
+        return -1;
+    }
+    bool ok_scheme =
+        (uri_len >= 8u && memcmp(uri_ptr, "steam://", 8u) == 0) ||
+        (uri_len >= 8u && memcmp(uri_ptr, "https://", 8u) == 0);
+    if (!ok_scheme) {
+        return -2;
+    }
+    for (size_t i = 0u; i < uri_len; ++i) {
+        uint8_t c = uri_ptr[i];
+        if (c < 32u || c == 127u) {
+            return -3;
+        }
+    }
+    wchar_t *w_uri = utf8_to_wide(uri_ptr, uri_len);
+    if (w_uri == NULL) {
+        return -4;
+    }
+    HINSTANCE res = ShellExecuteW(NULL, L"open", w_uri, NULL, NULL, SW_SHOWNORMAL);
+    free(w_uri);
+    return ((INT_PTR)res > 32) ? 0 : -5;
+}
+
+// Atomic file replace using MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
+// with bounded retry on transient Windows sharing violations.
+int32_t openark_win_move_replace(
+    const uint8_t *src_ptr, size_t src_len,
+    const uint8_t *dst_ptr, size_t dst_len
+) {
+    if (src_ptr == NULL || src_len == 0u || dst_ptr == NULL || dst_len == 0u) {
+        return -1;
+    }
+    wchar_t *w_src = utf8_to_wide(src_ptr, src_len);
+    wchar_t *w_dst = utf8_to_wide(dst_ptr, dst_len);
+    if (w_src == NULL || w_dst == NULL) {
+        free(w_src);
+        free(w_dst);
+        return -2;
+    }
+    int32_t rc = -3;
+    DWORD backoff = 40u;
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        if (MoveFileExW(w_src, w_dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            rc = 0;
+            break;
+        }
+        DWORD err = GetLastError();
+        if (attempt < 4 && (err == ERROR_SHARING_VIOLATION || err == ERROR_ACCESS_DENIED || err == ERROR_LOCK_VIOLATION)) {
+            Sleep(backoff);
+            backoff *= 2u;
+        } else {
+            rc = -(int32_t)(err & 0x7FFF);
+            if (rc == 0) { rc = -3; }
+            break;
+        }
+    }
+    free(w_src);
+    free(w_dst);
+    return rc;
+}
+
+// Removes a strictly empty directory via RemoveDirectoryW (never deletes non-empty dirs).
+int32_t openark_win_remove_empty_dir(const uint8_t *path_ptr, size_t path_len) {
+    if (path_ptr == NULL || path_len == 0u) {
+        return -1;
+    }
+    wchar_t *w_path = utf8_to_wide(path_ptr, path_len);
+    if (w_path == NULL) {
+        return -2;
+    }
+    BOOL ok = RemoveDirectoryW(w_path);
+    free(w_path);
+    return ok ? 0 : -3;
+}
+
+// Writes UTF-8 text to the Win32 clipboard as CF_UNICODETEXT.
+int32_t openark_win_clipboard_set_text(const uint8_t *text_ptr, size_t text_len) {
+    if (text_len > 0u && text_ptr == NULL) {
+        return -1;
+    }
+    wchar_t *w_text = utf8_to_wide(text_ptr, text_len);
+    if (w_text == NULL) {
+        return -2;
+    }
+    size_t wlen = wcslen(w_text);
+    size_t bytes = (wlen + 1u) * sizeof(wchar_t);
+
+    HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (hmem == NULL) {
+        free(w_text);
+        return -3;
+    }
+    void *dst = GlobalLock(hmem);
+    if (dst == NULL) {
+        GlobalFree(hmem);
+        free(w_text);
+        return -4;
+    }
+    memcpy(dst, w_text, bytes);
+    GlobalUnlock(hmem);
+    free(w_text);
+
+    bool opened = false;
+    for (int i = 0; i < 4; ++i) {
+        if (OpenClipboard(NULL)) {
+            opened = true;
+            break;
+        }
+        Sleep(15u);
+    }
+    if (!opened) {
+        GlobalFree(hmem);
+        return -5;
+    }
+    if (!EmptyClipboard()) {
+        CloseClipboard();
+        GlobalFree(hmem);
+        return -6;
+    }
+    if (SetClipboardData(CF_UNICODETEXT, hmem) == NULL) {
+        CloseClipboard();
+        GlobalFree(hmem);
+        return -7;
+    }
+    CloseClipboard();
+    return 0;
+}
+
+// Reads CF_UNICODETEXT from the Win32 clipboard into a UTF-8 buffer.
+int32_t openark_win_clipboard_get_text(uint8_t *out_ptr, size_t out_cap, uint64_t *out_len) {
+    if (out_len == NULL || (out_cap > 0u && out_ptr == NULL)) {
+        return -1;
+    }
+    *out_len = 0u;
+    if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) {
+        return 1;
+    }
+    if (!OpenClipboard(NULL)) {
+        return -2;
+    }
+    HANDLE hdata = GetClipboardData(CF_UNICODETEXT);
+    if (hdata == NULL) {
+        CloseClipboard();
+        return -3;
+    }
+    const wchar_t *w = (const wchar_t *)GlobalLock(hdata);
+    if (w == NULL) {
+        CloseClipboard();
+        return -4;
+    }
+    int32_t rc = wide_to_utf8_buf(w, out_ptr, out_cap, out_len);
+    GlobalUnlock(hdata);
+    CloseClipboard();
+    return rc;
+}
+
+// Native Windows folder picker using IFileOpenDialog (FOS_PICKFOLDERS), falling back to SHBrowseForFolderW.
+// Returns 0 on selection (*out_len > 0), 1 on cancel, negative on error.
+int32_t openark_win_pick_folder(
+    const uint8_t *title_ptr, size_t title_len,
+    const uint8_t *initial_ptr, size_t initial_len,
+    uint8_t *out_ptr, size_t out_cap,
+    uint64_t *out_len
+) {
+    if (out_len == NULL || out_ptr == NULL || out_cap == 0u) {
+        return -1;
+    }
+    *out_len = 0u;
+
+    wchar_t *w_title = (title_ptr != NULL && title_len > 0u)
+        ? utf8_to_wide(title_ptr, title_len)
+        : utf8_to_wide((const uint8_t *)"Select ARK folder", 17u);
+    wchar_t *w_init = (initial_ptr != NULL && initial_len > 0u)
+        ? utf8_to_wide(initial_ptr, initial_len)
+        : NULL;
+
+    HRESULT hr_com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    bool com_uninit = SUCCEEDED(hr_com);
+
+    IFileOpenDialog *pfd = NULL;
+    HRESULT hr = CoCreateInstance(
+        &CLSID_FileOpenDialog,
+        NULL,
+        CLSCTX_INPROC_SERVER,
+        &IID_IFileOpenDialog,
+        (void **)&pfd
+    );
+    if (SUCCEEDED(hr) && pfd != NULL) {
+        DWORD opts = 0u;
+        if (SUCCEEDED(pfd->lpVtbl->GetOptions(pfd, &opts))) {
+            pfd->lpVtbl->SetOptions(pfd, opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        }
+        if (w_title != NULL) {
+            pfd->lpVtbl->SetTitle(pfd, w_title);
+        }
+        if (w_init != NULL && w_init[0] != L'\0') {
+            IShellItem *init_item = NULL;
+            if (SUCCEEDED(SHCreateItemFromParsingName(w_init, NULL, &IID_IShellItem, (void **)&init_item)) && init_item != NULL) {
+                pfd->lpVtbl->SetFolder(pfd, init_item);
+                init_item->lpVtbl->Release(init_item);
+            }
+        }
+        HRESULT show_hr = pfd->lpVtbl->Show(pfd, NULL);
+        int32_t rc = 1;
+        if (SUCCEEDED(show_hr)) {
+            IShellItem *item = NULL;
+            if (SUCCEEDED(pfd->lpVtbl->GetResult(pfd, &item)) && item != NULL) {
+                PWSTR psz = NULL;
+                if (SUCCEEDED(item->lpVtbl->GetDisplayName(item, SIGDN_FILESYSPATH, &psz)) && psz != NULL) {
+                    rc = wide_to_utf8_buf(psz, out_ptr, out_cap, out_len);
+                    CoTaskMemFree(psz);
+                } else {
+                    rc = -3;
+                }
+                item->lpVtbl->Release(item);
+            } else {
+                rc = -2;
+            }
+        } else if (show_hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+            rc = 1;
+        } else {
+            rc = -4;
+        }
+        pfd->lpVtbl->Release(pfd);
+        if (com_uninit) { CoUninitialize(); }
+        free(w_title);
+        free(w_init);
+        return rc;
+    }
+
+    // Fallback: SHBrowseForFolderW
+    BROWSEINFOW bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.lpszTitle = (w_title != NULL) ? w_title : L"Select ARK folder";
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
+    int32_t rc = 1;
+    if (pidl != NULL) {
+        wchar_t path_buf[MAX_PATH];
+        if (SHGetPathFromIDListW(pidl, path_buf)) {
+            rc = wide_to_utf8_buf(path_buf, out_ptr, out_cap, out_len);
+        } else {
+            rc = -5;
+        }
+        CoTaskMemFree(pidl);
+    }
+    if (com_uninit) { CoUninitialize(); }
+    free(w_title);
+    free(w_init);
+    return rc;
+}
+
+// Returns the current executable's full UTF-8 path via GetModuleFileNameW.
+int32_t openark_win_current_exe(uint8_t *out_ptr, size_t out_cap, uint64_t *out_len) {
+    if (out_len == NULL || out_ptr == NULL || out_cap == 0u) {
+        return -1;
+    }
+    *out_len = 0u;
+    wchar_t wbuf[2048];
+    DWORD n = GetModuleFileNameW(NULL, wbuf, 2048u);
+    if (n == 0u || n >= 2048u) {
+        return -2;
+    }
+    wbuf[n] = L'\0';
+    return wide_to_utf8_buf(wbuf, out_ptr, out_cap, out_len);
+}

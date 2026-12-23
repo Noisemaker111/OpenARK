@@ -1,0 +1,171 @@
+namespace openark_ui
+
+pub const MAX_RELEASE_ASSET_BYTES: u64 = 64u64 * 1024u64 * 1024u64
+
+/// Result of a verified WinHTTP file download.
+pub struct VerifiedDownload {
+    pub path: str
+    pub bytes: u64
+    pub content_length: u64
+    pub sha256: str
+}
+
+/// Streams `url` to `<dest_path>.part` via native WinHTTP, verifies HTTP 200 + streaming SHA-256
+/// against `expected_sha256`, and atomically commits `.part` -> `dest_path`.
+/// On HTTP error, network error, or SHA-256 mismatch, deletes `.part` and leaves `dest_path` untouched.
+pub fn download_verified_asset(
+    url: str,
+    dest_path: str,
+    expected_sha256: str,
+    max_bytes: u64,
+    timeout_ms: u32,
+) -> Result<VerifiedDownload, str> needs { std.sys.Fs, WinHostSys } {
+    if !is_valid_sha256_hex(expected_sha256) {
+        return .Err("Invalid expected SHA-256 checksum (must be 64 hex chars).")
+    }
+    let want = ascii_lower(expected_sha256)
+    let cap = if max_bytes == 0u64 { MAX_RELEASE_ASSET_BYTES } else { max_bytes }
+    let t_ms = if timeout_ms == 0u32 { 30000u32 } else { timeout_ms }
+
+    if path_parent_dir(dest_path) is .Some(dir) {
+        let _ = try { std.sys.Fs.make_dir_all(dir)? } catch {
+            std.sys.IoError { .. } => return .Err("Failed creating download directory ${dir}")
+        }
+    }
+
+    let part_path = "${dest_path}.part"
+    let headers = "Cache-Control: no-cache\r\n"
+    let raw = match win_download_to_file(url, headers, part_path, t_ms, cap) {
+        .Ok(r) => r
+        .Err(code) => {
+            let _ = try { std.sys.Fs.remove(part_path)? } catch { std.sys.IoError { .. } => () }
+            if code == -4i32 {
+                return .Err("Refused non-HTTPS download URL (only https:// or loopback 127.0.0.1 allowed).")
+            }
+            if code == -13i32 {
+                return .Err("Download exceeded maximum allowed size (${cap} bytes).")
+            }
+            return .Err("Download failed (WinHTTP error ${code}).")
+        }
+    }
+
+    if raw.status != 200u64 {
+        let _ = try { std.sys.Fs.remove(part_path)? } catch { std.sys.IoError { .. } => () }
+        return .Err("Download returned HTTP ${raw.status}.")
+    }
+
+    let (actual_hash, disk_bytes) = match sha256_file_hex(part_path) {
+        .Ok(pair) => pair
+        .Err(e) => {
+            let _ = try { std.sys.Fs.remove(part_path)? } catch { std.sys.IoError { .. } => () }
+            return .Err(e)
+        }
+    }
+
+    if actual_hash != want {
+        let _ = try { std.sys.Fs.remove(part_path)? } catch { std.sys.IoError { .. } => () }
+        return .Err("SHA-256 mismatch (expected ${want}, got ${actual_hash}); kept existing file untouched.")
+    }
+
+    if !win_move_replace(part_path, dest_path) {
+        let _ = try { std.sys.Fs.remove(part_path)? } catch { std.sys.IoError { .. } => () }
+        return .Err("Could not commit verified download to ${dest_path}.")
+    }
+
+    .Ok(VerifiedDownload {
+        path: dest_path.clone()
+        bytes: disk_bytes
+        content_length: raw.content_length
+        sha256: actual_hash
+    })
+}
+
+priv fn file_starts_with_mz(path: str) -> bool needs { std.sys.Fs } {
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Read)? } catch {
+        std.sys.IoError { .. } => return false
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    let head = std.bytes.Bytes.with_capacity(2u64)
+    let _ = try { std.sys.Fs.read_some_max(fd, mut head, 2u64)? } catch {
+        std.sys.IoError { .. } => return false
+    }
+    let v = head.view_of()
+    v.len() >= 2u64 && v[0] == 'M' && v[1] == 'Z'
+}
+
+/// Safe Windows running-exe self-update staging:
+/// 1. Verifies `staged_new_exe` has valid PE `MZ` header and matches `expected_sha256`.
+/// 2. Renames running `current_exe` -> `current_exe.old` (allowed by Windows while exe is running).
+/// 3. Moves `staged_new_exe` -> `current_exe`.
+/// 4. On failure of step 3, rolls back `current_exe.old` -> `current_exe` so the app is never missing!
+pub fn stage_self_update_swap(
+    current_exe: str,
+    staged_new_exe: str,
+    expected_sha256: str,
+) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    if !is_valid_sha256_hex(expected_sha256) {
+        return .Err("Invalid expected SHA-256 for self-update.")
+    }
+    if !file_starts_with_mz(staged_new_exe) {
+        let _ = try { std.sys.Fs.remove(staged_new_exe)? } catch { std.sys.IoError { .. } => () }
+        return .Err("Downloaded update is not a valid Windows executable (missing MZ header).")
+    }
+    let (actual, _) = match sha256_file_hex(staged_new_exe) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    if actual != ascii_lower(expected_sha256) {
+        let _ = try { std.sys.Fs.remove(staged_new_exe)? } catch { std.sys.IoError { .. } => () }
+        return .Err("Staged update SHA-256 mismatch; kept current executable.")
+    }
+
+    let old_exe = "${current_exe}.old"
+    if fs_path_exists(old_exe) {
+        let _ = try { std.sys.Fs.remove(old_exe)? } catch { std.sys.IoError { .. } => () }
+    }
+
+    let had_current = fs_path_exists(current_exe)
+    if had_current {
+        if !win_move_replace(current_exe, old_exe) {
+            let _ = try { std.sys.Fs.remove(staged_new_exe)? } catch { std.sys.IoError { .. } => () }
+            return .Err("Could not move current executable aside to ${old_exe}. Check folder permissions.")
+        }
+    }
+
+    if !win_move_replace(staged_new_exe, current_exe) {
+        if had_current {
+            let _ = win_move_replace(old_exe, current_exe)
+        }
+        let _ = try { std.sys.Fs.remove(staged_new_exe)? } catch { std.sys.IoError { .. } => () }
+        return .Err("Could not place updated executable at ${current_exe}; rolled back previous version.")
+    }
+
+    .Ok("Update staged at ${current_exe}. Restart OpenARK to run the new version.")
+}
+
+/// Downloads a new `OpenARK.exe` to `<current_exe>.new`, verifies SHA-256 + PE `MZ` header,
+/// and atomically swaps `<current_exe>` -> `<current_exe>.old` and `<current_exe>.new` -> `<current_exe>`.
+pub fn download_and_stage_self_update(
+    url: str,
+    expected_sha256: str,
+    current_exe: str,
+    max_bytes: u64,
+    timeout_ms: u32,
+) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let staged_new = "${current_exe}.new"
+    let _dl = match download_verified_asset(url, staged_new, expected_sha256, max_bytes, timeout_ms) {
+        .Ok(r) => r
+        .Err(e) => return .Err(e)
+    }
+    stage_self_update_swap(current_exe, staged_new, expected_sha256)
+}
+
+/// Best-effort startup cleanup of any `<current_exe>.old` left behind by a previous self-update.
+pub fn cleanup_stale_old_exe() needs { std.sys.Fs, WinHostSys } {
+    if win_current_exe_path() is .Some(exe) {
+        let old_p = "${exe}.old"
+        if fs_path_exists(old_p) {
+            let _ = try { std.sys.Fs.remove(old_p)? } catch { std.sys.IoError { .. } => () }
+        }
+    }
+}

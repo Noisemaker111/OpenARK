@@ -1,0 +1,709 @@
+namespace openark_ui
+
+pub const WIN_W: f32 = 1200.0
+pub const WIN_H: f32 = 720.0
+
+pub fn page_from_name(name: str) -> Option<Page> {
+    if name == "play" { return .Some(.Play) }
+    if name == "servers" { return .Some(.Servers) }
+    if name == "mods" { return .Some(.Mods) }
+    if name == "host" { return .Some(.Host) }
+    if name == "settings" { return .Some(.Settings) }
+    .None
+}
+
+pub fn parse_start_page(args: Vec<str>) -> Page needs { std.sys.Env } {
+    if std.sys.Env.var("OPENARK_PAGE") is .Some(v) {
+        if page_from_name(v) is .Some(p) { return p }
+    }
+    let i: u64 = 0u64
+    while i < args.len() {
+        if args[i] == "--page" && i + 1u64 < args.len() {
+            if page_from_name(args[i + 1u64]) is .Some(p) { return p }
+        }
+        i += 1u64
+    }
+    .Play
+}
+
+priv fn has_flag(args: Vec<str>, flag: str) -> bool {
+    for a in args {
+        if a == flag { return true }
+    }
+    false
+}
+
+priv fn find_flag_value(args: Vec<str>, flag: str) -> Option<str> {
+    let i: u64 = 0u64
+    while i < args.len() {
+        if args[i] == flag && i + 1u64 < args.len() {
+            return .Some(args[i + 1u64].clone())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Prints the OpenARK Blood desktop app version without launching a GUI window.
+pub fn run_version_cli() -> u8 needs { std.sys.Stdio } {
+    let line = "OpenARK ${APP_VERSION}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    0u8
+}
+
+/// Prints real live A2S server status + read-only Steam/ARK/Workshop detection + GitHub release + friends check as JSON.
+pub fn run_status_cli() -> u8
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let snap = run_live_snapshot(1800u64)
+    let json = format_status_json(snap)
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    0u8
+}
+
+/// Prints exact Steam launch URI & OpenARK game arguments as JSON without spawning Steam or `ShooterGame.exe`.
+pub fn run_dry_run_launch_cli(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys }
+{
+    let servers = default_servers()
+    let idx: u64 = 0u64
+    if find_flag_value(args, "--server") is .Some(sel) {
+        let parsed = try { std.num.parse_u64(sel)? } catch {
+            std.Malformed { .. } => 999u64
+            std.Overflow { .. } => 999u64
+        }
+        if parsed < servers.len() {
+            idx = parsed
+        } else {
+            let low = ascii_lower(sel)
+            for i in 0..servers.len() {
+                if ascii_lower(servers[i].map).contains(low) {
+                    idx = i
+                    break
+                }
+            }
+        }
+    }
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir.clone())
+    let pw = find_flag_value(args, "--password")
+    let now_ms = std.sys.Clock.now() / 1_000_000u64
+    let plan = build_launch_plan(
+        servers[idx],
+        cfg.toggles[7u64],
+        det.d3d11_installed,
+        pw,
+        now_ms,
+        "dry-run-${now_ms}",
+    )
+    let json = format_launch_plan_json(plan)
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    0u8
+}
+
+/// Headless WARP screenshot exporter for all 5 pages + Password Prompt modal.
+pub fn render_all_pages(out_dir: str, offline: bool) -> u8
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
+{
+    let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+
+    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+    let state = AppState {}
+    // Seed Island as favorite in visual capture so favorite badging/sorting is visible cleanly
+    let _ = state.config.toggle_favorite_key(state.server_key_at(0u64))
+    if !offline {
+        let snap = run_live_snapshot(1800u64)
+        apply_live_snapshot(mut state, move snap)
+    }
+
+    let pages: [Page; 5] = [.Play, .Servers, .Mods, .Host, .Settings]
+    let names: [str; 5] = ["play", "servers", "mods", "host", "settings"]
+
+    for i in 0..5u64 {
+        let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+        scene.prefer(.Instant)
+        state.page = pages[i]
+        state.pw_modal_open = false
+        let kind = scene.step_host_with(state, mut sh, draw_app)
+        let _ = sh.present_offscreen(mut scene, kind, false)
+        let path = "${out_dir}/openark-${names[i]}.png"
+        if !sh.screenshot(path) { return 3u8 }
+    }
+
+    // 6th proof screenshot: Play page with Password Prompt Modal open on JOIN
+    let modal_scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+    modal_scene.prefer(.Instant)
+    state.page = .Play
+    state.pw_modal_open = true
+    state.pw_modal_server = 0u64
+    state.pw_input = "secret12"
+    state.pw_reveal = false
+    state.pw_remember_session = true
+    state.pw_error = ""
+    let mkind = modal_scene.step_host_with(state, mut sh, draw_app)
+    let _ = sh.present_offscreen(mut modal_scene, mkind, false)
+    if !sh.screenshot("${out_dir}/openark-password-modal.png") { return 3u8 }
+
+    0u8
+}
+
+priv enum WorkerCmd {
+    InitialLoad { custom_ark_dir: Option<str> }
+    RefreshServers { custom_ark_dir: Option<str> }
+    CheckRelease
+    ExecuteLaunch {
+        server: ServerInfo
+        skip_intro: bool
+        patch_installed: bool
+        password: Option<str>
+        ark_dir: Option<str>
+        dry_run: bool
+    }
+    CopyInviteText { text: str }
+    SaveConfig { path: str, cfg: AppConfig }
+    BrowseArkFolder { initial_dir: str, local_app_data: Option<str> }
+    VerifyPatch { ark_dir: str }
+    InstallPatch { ark_dir: str, steam_root: Option<str>, release: Option<ReleaseMeta>, local_app_data: Option<str> }
+    UninstallPatch { ark_dir: str, steam_root: Option<str>, local_app_data: Option<str>, custom_ark_dir: Option<str> }
+    RunSelfUpdate { release: Option<ReleaseMeta> }
+}
+
+priv fn reserve_ticket(
+    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
+    ep: ui.inbox.Endpoint,
+) -> Option<ui.inbox.Ticket> {
+    let res = std.sync.Shared.with_mutex<ui.inbox.TicketTable, Result<ui.inbox.Ticket, ui.inbox.ReserveError>>(inbox, |mut t: ui.inbox.TicketTable| {
+        t.reserve(ep)
+    })
+    match res {
+        .Ok(tk) => .Some(tk)
+        .Err(_) => .None
+    }
+}
+
+priv fn finish_ticket(
+    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
+    ticket_opt: Option<ui.inbox.Ticket>,
+    tag: u32,
+    payload_id: u64,
+) {
+    if ticket_opt is .Some(tk) {
+        let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, ui.inbox.FinishStatus>(inbox, |mut t: ui.inbox.TicketTable| {
+            t.finish(tk, ui.inbox.Outcome.Ready { tag, payload_id })
+        })
+    }
+}
+
+priv fn run_parallel_servers_to_sink(
+    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
+    ep: ui.inbox.Endpoint,
+    sink: std.sync.Sink<BackendEvent>,
+) -> Option<str>
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock }
+{
+    let targets = cluster_targets()
+    let replies = query_servers_parallel(targets, 1800u64)
+    let salt_out: Option<str> = .None
+    let idx: u64 = 0u64
+    for rep in move replies {
+        let tk = reserve_ticket(inbox, ep)
+        if salt_out.is_none() {
+            if rep is .Some(r) {
+                if r.rules is .Some(rules) {
+                    if rules.friends_salt is .Some(s) {
+                        salt_out = .Some(s.clone())
+                    }
+                }
+            }
+        }
+        let _ = sink.try_send(.ServerReply { idx, reply: move rep })
+        finish_ticket(inbox, tk, INBOX_TAG_SERVER, idx)
+        idx += 1u64
+    }
+    salt_out
+}
+
+priv fn run_initial_load(
+    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
+    ep: ui.inbox.Endpoint,
+    sink: std.sync.Sink<BackendEvent>,
+    local_app_data: Option<str>,
+    custom_ark_dir: Option<str>,
+) needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, WinHostSys } {
+    let (sid_opt, salt_opt) = scope {
+        let t_steam = fork {
+            let tk = reserve_ticket(inbox, ep)
+            let det = detect_steam_install_with_override(local_app_data.clone(), custom_ark_dir.clone())
+            let sid = det.active_steam_id64
+            let _ = sink.try_send(.SteamReady(move det))
+            finish_ticket(inbox, tk, INBOX_TAG_STEAM, 0u64)
+            sid
+        }
+        let t_rel = fork {
+            let tk = reserve_ticket(inbox, ep)
+            let rel = fetch_latest_release_meta()
+            let _ = sink.try_send(.ReleaseReady(move rel))
+            finish_ticket(inbox, tk, INBOX_TAG_RELEASE, 0u64)
+        }
+        let t_ws = fork {
+            let tk = reserve_ticket(inbox, ep)
+            let det = fetch_workshop_details(seed_workshop_ids())
+            let _ = sink.try_send(.WorkshopReady(move det))
+            finish_ticket(inbox, tk, INBOX_TAG_WORKSHOP, 0u64)
+        }
+        let t_a2s = fork {
+            run_parallel_servers_to_sink(inbox, ep, sink)
+        }
+        let sid = std.tasks.Task.join_ok(move t_steam)
+        let _ = std.tasks.Task.join_ok(move t_rel)
+        let _ = std.tasks.Task.join_ok(move t_ws)
+        let salt = std.tasks.Task.join_ok(move t_a2s)
+        (sid, salt)
+    }
+
+    if salt_opt is .Some(salt) {
+        if sid_opt is .Some(sid) {
+            let tk = reserve_ticket(inbox, ep)
+            let st = check_cluster_friend_status(DEFAULT_FRIENDS_PANEL_ORIGIN, salt, sid)
+            let _ = sink.try_send(.FriendsReady { status: st, checked_with_salt: true })
+            finish_ticket(inbox, tk, INBOX_TAG_FRIENDS, 0u64)
+        }
+    }
+}
+
+/// Interactive desktop GUI with non-blocking `PoolTasks` + `ui.inbox` background worker.
+pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
+{
+    cleanup_stale_old_exe()
+
+    let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+
+    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+    let inbox = std.sync.Shared.new_mutex<ui.inbox.TicketTable>(ui.inbox.TicketTable.new(8u32, 64u32))
+    defer std.sync.Shared.release_mutex<ui.inbox.TicketTable>(move inbox)
+
+    let ep_opt = std.sync.Shared.with_mutex<ui.inbox.TicketTable, Option<ui.inbox.Endpoint>>(inbox, |mut t: ui.inbox.TicketTable| {
+        t.open_endpoint()
+    })
+    let .Some(ep) = ep_opt else { return 5u8 }
+
+    let ev_ch = std.sync.Channel.new<BackendEvent>(64u64)
+    let ev_sink = ev_ch.sink()
+    let cmd_ch = std.sync.Channel.new<WorkerCmd>(32u64)
+    let cmd_sink = cmd_ch.sink()
+    defer {
+        std.sync.Sink.release<WorkerCmd>(move cmd_sink)
+        std.sync.Channel.release<WorkerCmd>(move cmd_ch)
+        std.sync.Sink.release<BackendEvent>(move ev_sink)
+        std.sync.Channel.release<BackendEvent>(move ev_ch)
+    }
+
+    let state = AppState { page: start_page }
+    let config_path = resolve_config_path()
+    if config_path is .Some(cp) {
+        let loaded = load_config_from(cp)
+        apply_loaded_config(mut state, move loaded)
+    }
+
+    let _ = cmd_sink.try_send(.InitialLoad { custom_ark_dir: state.config.custom_ark_dir.clone() })
+
+    let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+    let text = ui.OutlineText {}
+    let empty_ev = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }
+    let ev_buf: Vec<ui.engine.HostEvent> = Vec.with_capacity(32u64)
+    for _ in 0..32u64 { ev_buf.push(empty_ev) }
+    let drained_tickets: Vec<ui.inbox.Completed> = Vec.with_capacity(32u64)
+    let local_app_data = std.sys.Env.var("LOCALAPPDATA")
+
+    scope {
+        let worker = fork {
+            loop {
+                let cmd = try { cmd_ch.recv()? } catch { std.sync.ChannelClosed { .. } => break }
+                match move cmd {
+                    .InitialLoad { custom_ark_dir } => {
+                        run_initial_load(inbox, ep, ev_sink, local_app_data.clone(), custom_ark_dir)
+                    }
+                    .RefreshServers { custom_ark_dir } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let det = detect_steam_install_with_override(local_app_data.clone(), custom_ark_dir)
+                        let _ = ev_sink.try_send(.SteamReady(move det))
+                        finish_ticket(inbox, tk, INBOX_TAG_STEAM, 1u64)
+                        let _ = run_parallel_servers_to_sink(inbox, ep, ev_sink)
+                    }
+                    .CheckRelease => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let rel = fetch_latest_release_meta()
+                        let _ = ev_sink.try_send(.ReleaseReady(move rel))
+                        finish_ticket(inbox, tk, INBOX_TAG_RELEASE, 1u64)
+                    }
+                    .ExecuteLaunch { server, skip_intro, patch_installed, password, ark_dir, dry_run } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let now_ms = std.sys.Clock.now() / 1_000_000u64
+                        let plan = build_launch_plan(server, skip_intro, patch_installed, password, now_ms, "app-${now_ms}")
+                        match execute_launch_plan(plan, ark_dir, dry_run) {
+                            .Ok(msg) => { let _ = ev_sink.try_send(.ActionResult { text: msg, is_error: false }) }
+                            .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true }) }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 1u64)
+                    }
+                    .CopyInviteText { text } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        if win_clipboard_set(text) {
+                            let _ = ev_sink.try_send(.ActionResult { text: "Copied invite link: ${text}", is_error: false })
+                        } else {
+                            let _ = ev_sink.try_send(.ActionResult { text: "Could not access Windows clipboard.", is_error: true })
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 2u64)
+                    }
+                    .SaveConfig { path, cfg } => {
+                        let _ = save_config_to(path, cfg)
+                    }
+                    .BrowseArkFolder { initial_dir, local_app_data } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        match win_pick_folder("Select your ARK: Survival Evolved folder", initial_dir) {
+                            .Some(picked) => {
+                                match validate_ark_dir(picked) {
+                                    .Ok(_) => {
+                                        let det = detect_steam_install_with_override(local_app_data, .Some(picked.clone()))
+                                        let _ = ev_sink.try_send(.FolderSelected { path: picked, steam: move det })
+                                    }
+                                    .Err(e) => {
+                                        let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true })
+                                    }
+                                }
+                            }
+                            .None => {}
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 3u64)
+                    }
+                    .VerifyPatch { ark_dir } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let rep = verify_openark_patch(ark_dir)
+                        let _ = ev_sink.try_send(.PatchVerified(move rep))
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 4u64)
+                    }
+                    .InstallPatch { ark_dir, steam_root, release, local_app_data } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        match validate_ark_dir(ark_dir) {
+                            .Err(e) => {
+                                let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true })
+                            }
+                            .Ok(win64) => {
+                                let staged_files: Vec<PatchPayloadFile> = []
+                                let dl_err = ""
+                                if release is .Some(rel) {
+                                    if !rel.payload_url.is_empty() && is_valid_sha256_hex(rel.payload_sha256) {
+                                        let tmp_dl = "${win64}\\ark-payload\\download-payload.dll"
+                                        match download_verified_asset(rel.payload_url, tmp_dl, rel.payload_sha256, MAX_RELEASE_ASSET_BYTES, 30000u32) {
+                                            .Ok(vd) => {
+                                                let bytes = try { std.sys.Fs.read(vd.path)? } catch { std.sys.IoError { .. } => [] }
+                                                let _ = try { std.sys.Fs.remove(vd.path)? } catch { std.sys.IoError { .. } => () }
+                                                if bytes.len() > 0u64 {
+                                                    let pname = if !rel.payload_asset.is_empty() { rel.payload_asset } else { "ark-payload.dll" }
+                                                    staged_files.push(PatchPayloadFile {
+                                                        rel_path: "ark-payload/${pname}"
+                                                        data: bytes
+                                                        expected_sha256: vd.sha256
+                                                    })
+                                                }
+                                            }
+                                            .Err(e) => { dl_err = e }
+                                        }
+                                    }
+                                }
+                                if !dl_err.is_empty() {
+                                    let _ = ev_sink.try_send(.ActionResult { text: dl_err, is_error: true })
+                                } else if staged_files.len() == 0u64 {
+                                    let rep = verify_openark_patch(ark_dir)
+                                    let _ = ev_sink.try_send(.PatchVerified(move rep))
+                                } else {
+                                    match install_openark_patch(ark_dir, steam_root, 1u64, staged_files) {
+                                        .Ok(sum) => {
+                                            let det = detect_steam_install_with_override(local_app_data, .Some(ark_dir))
+                                            let _ = ev_sink.try_send(.PatchUpdated { text: sum.message, is_error: false, steam: move det })
+                                        }
+                                        .Err(e) => {
+                                            let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 5u64)
+                    }
+                    .UninstallPatch { ark_dir, steam_root, local_app_data, custom_ark_dir } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        match uninstall_openark_patch(ark_dir, steam_root) {
+                            .Ok(sum) => {
+                                let det = detect_steam_install_with_override(local_app_data, custom_ark_dir)
+                                let _ = ev_sink.try_send(.PatchUpdated { text: sum.message, is_error: false, steam: move det })
+                            }
+                            .Err(e) => {
+                                let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true })
+                            }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 6u64)
+                    }
+                    .RunSelfUpdate { release } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        match release {
+                            .Some(rel) => {
+                                if rel.asset_url.is_empty() || !is_valid_sha256_hex(rel.asset_sha256) {
+                                    let _ = ev_sink.try_send(.ActionResult { text: "Latest release ${rel.tag} has no SHA-256 pinned Windows asset.", is_error: true })
+                                } else {
+                                    match win_current_exe_path() {
+                                        .Some(exe) => {
+                                            match download_and_stage_self_update(rel.asset_url, rel.asset_sha256, exe, MAX_RELEASE_ASSET_BYTES, 60000u32) {
+                                                .Ok(msg) => { let _ = ev_sink.try_send(.UpdateStaged { tag: rel.tag, message: msg }) }
+                                                .Err(e) => { let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true }) }
+                                            }
+                                        }
+                                        .None => {
+                                            let _ = ev_sink.try_send(.ActionResult { text: "Could not locate running executable path for self-update.", is_error: true })
+                                        }
+                                    }
+                                }
+                            }
+                            .None => {
+                                let _ = ev_sink.try_send(.ActionResult { text: "Check for updates first to fetch release metadata.", is_error: true })
+                            }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 7u64)
+                    }
+                }
+            }
+        }
+
+        // Non-blocking UI event loop: poll window (16ms), drain ui.inbox + Channel, dispatch commands, step & present
+        loop {
+            drained_tickets.clear()
+            let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
+                t.drain(mut drained_tickets, 32u32)
+            })
+            let got_backend = false
+            loop {
+                match ev_ch.try_recv() {
+                    .Ok(ev) => {
+                        apply_backend_event(mut state, move ev)
+                        got_backend = true
+                    }
+                    .Err(_) => break
+                }
+            }
+
+            if state.pw_paste_requested {
+                state.pw_paste_requested = false
+                if state.pw_modal_open {
+                    if win_clipboard_get() is .Some(clip) {
+                        for i in 0..clip.len() {
+                            let b = clip.byte(i)
+                            if b >= 32u8 && b != 127u8 && b != '|' {
+                                state.pw_input = append_pw_scalar(state.pw_input, b.to_u32())
+                            }
+                        }
+                        got_backend = true
+                    }
+                }
+            }
+
+            let pending_l: Option<PendingLaunch> = std.mem.replace(mut state.pending_launch, .None)
+            if pending_l is .Some(req) {
+                if req.server_idx < state.servers.len() {
+                    let sv = state.servers[req.server_idx]
+                    let sv_copy = ServerInfo {
+                        host: sv.host.clone()
+                        game_port: sv.game_port
+                        query_port: sv.query_port
+                        name: sv.name.clone()
+                        map: sv.map.clone()
+                        map_upper: sv.map_upper.clone()
+                        subtitle: sv.subtitle.clone()
+                        players: sv.players
+                        max_players: sv.max_players
+                        ping_ms: sv.ping_ms
+                        day: sv.day
+                        is_pvp: sv.is_pvp
+                        mod_ids: []
+                        download_mb: sv.download_mb
+                        has_password: sv.has_password
+                        battleye: sv.battleye
+                        featured: sv.featured
+                        runs_openark: sv.runs_openark
+                        queried: sv.queried
+                        online: sv.online
+                        accent_rgb: sv.accent_rgb
+                    }
+                    let _ = cmd_sink.try_send(.ExecuteLaunch {
+                        server: sv_copy
+                        skip_intro: state.toggles[7u64]
+                        patch_installed: state.steam.d3d11_installed
+                        password: req.password
+                        ark_dir: state.steam.ark_dir.clone()
+                        dry_run: dry_run_launch
+                    })
+                }
+            }
+
+            let pending_inv: Option<str> = std.mem.replace(mut state.pending_copy_invite, .None)
+            if pending_inv is .Some(text_to_copy) {
+                let _ = cmd_sink.try_send(.CopyInviteText { text: text_to_copy })
+            }
+
+            if state.config_dirty {
+                state.config_dirty = false
+                if config_path is .Some(cp) {
+                    let favs_copy: Vec<str> = []
+                    for f in state.config.favorites { favs_copy.push(f.clone()) }
+                    let cfg_snap = AppConfig {
+                        schema_version: state.config.schema_version
+                        custom_ark_dir: state.config.custom_ark_dir.clone()
+                        favorites: favs_copy
+                        toggles: state.config.toggles
+                        last_selected_server: state.config.last_selected_server.clone()
+                    }
+                    let _ = cmd_sink.try_send(.SaveConfig { path: cp.clone(), cfg: cfg_snap })
+                }
+            }
+
+            if state.browse_folder_requested {
+                state.browse_folder_requested = false
+                let init_dir = state.steam.ark_dir.clone() ?? ""
+                let _ = cmd_sink.try_send(.BrowseArkFolder { initial_dir: init_dir, local_app_data: local_app_data.clone() })
+            }
+            if state.patch_verify_requested {
+                state.patch_verify_requested = false
+                let adir = state.steam.ark_dir.clone() ?? ""
+                let _ = cmd_sink.try_send(.VerifyPatch { ark_dir: adir })
+            }
+            if state.patch_install_requested {
+                state.patch_install_requested = false
+                let adir = state.steam.ark_dir.clone() ?? ""
+                let rel_copy: Option<ReleaseMeta> = match state.release {
+                    .Some(r) => .Some(ReleaseMeta {
+                        tag: r.tag.clone()
+                        asset_name: r.asset_name.clone()
+                        asset_url: r.asset_url.clone()
+                        asset_size: r.asset_size
+                        asset_sha256: r.asset_sha256.clone()
+                        payload_asset: r.payload_asset.clone()
+                        payload_url: r.payload_url.clone()
+                        payload_size: r.payload_size
+                        payload_sha256: r.payload_sha256.clone()
+                        source: r.source.clone()
+                    })
+                    .None => .None
+                }
+                let _ = cmd_sink.try_send(.InstallPatch {
+                    ark_dir: adir
+                    steam_root: state.steam.steam_root.clone()
+                    release: rel_copy
+                    local_app_data: local_app_data.clone()
+                })
+            }
+            if state.patch_uninstall_requested {
+                state.patch_uninstall_requested = false
+                let adir = state.steam.ark_dir.clone() ?? ""
+                let _ = cmd_sink.try_send(.UninstallPatch {
+                    ark_dir: adir
+                    steam_root: state.steam.steam_root.clone()
+                    local_app_data: local_app_data.clone()
+                    custom_ark_dir: state.config.custom_ark_dir.clone()
+                })
+            }
+            if state.self_update_requested {
+                state.self_update_requested = false
+                let rel_copy: Option<ReleaseMeta> = match state.release {
+                    .Some(r) => .Some(ReleaseMeta {
+                        tag: r.tag.clone()
+                        asset_name: r.asset_name.clone()
+                        asset_url: r.asset_url.clone()
+                        asset_size: r.asset_size
+                        asset_sha256: r.asset_sha256.clone()
+                        payload_asset: r.payload_asset.clone()
+                        payload_url: r.payload_url.clone()
+                        payload_size: r.payload_size
+                        payload_sha256: r.payload_sha256.clone()
+                        source: r.source.clone()
+                    })
+                    .None => .None
+                }
+                let _ = cmd_sink.try_send(.RunSelfUpdate { release: rel_copy })
+            }
+            if state.release_check_requested {
+                state.release_check_requested = false
+                let _ = cmd_sink.try_send(.CheckRelease)
+            }
+            if state.refresh_requested {
+                state.refresh_requested = false
+                let _ = cmd_sink.try_send(.RefreshServers { custom_ark_dir: state.config.custom_ark_dir.clone() })
+            }
+            if got_backend {
+                scene.invalidate()
+            }
+
+            let kind = scene.step_host_with(state, mut sh, draw_app)
+            let active = scene.wants_frame()
+            if !(kind is ui.engine.FrameKind.Idle) || sh.has_pending_submit() {
+                let _ = sh.present(mut scene, kind, active)
+            }
+            if scene.quit { break }
+
+            let alive = sh.poll_inputs_with(
+                16u64,
+                mut ev_buf.items.slice_mut(0u64, 32u64),
+                mut scene,
+                mut state,
+                text,
+                draw_app,
+                update_state,
+            )
+            if !alive || scene.quit { break }
+        }
+
+        std.sync.Channel.close<WorkerCmd>(cmd_ch)
+        let dropped: Vec<ui.inbox.Completed> = []
+        let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
+            t.close_endpoint(ep, mut dropped)
+        })
+        let _ = std.tasks.Task.join_ok(move worker)
+    }
+
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
+        let args = std.os.args()
+        if has_flag(args, "--version") || has_flag(args, "-V") {
+            return run_version_cli()
+        }
+        if has_flag(args, "--status") {
+            return run_status_cli()
+        }
+        if has_flag(args, "--dry-run-launch") {
+            return run_dry_run_launch_cli(args)
+        }
+        if find_flag_value(args, "--screenshot-all") is .Some(dir) {
+            return render_all_pages(dir, has_flag(args, "--offline"))
+        }
+        let start_page = parse_start_page(args)
+        run_app(start_page, has_flag(args, "--dry-run"))
+    }
+}
