@@ -4,6 +4,7 @@ mod failures;
 pub mod liveprofile;
 pub mod loadprofile;
 pub mod report;
+mod screen;
 pub mod spin;
 pub mod telemetry;
 
@@ -715,8 +716,9 @@ fn handle_bg_task(task: BgTask) {
                 &rt_diff,
             );
             let extra = format!(
-                "\"frames\":{total_frames},\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"hitches\":{hitches}{}{hot_json}",
+                "\"frames\":{total_frames},\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"hitches\":{hitches}{}{}{hot_json}",
                 ctx.json,
+                screen::heartbeat_json(),
             );
             event("heartbeat", "10s frame & thread telemetry", &extra);
             let phase = crate::report::Phase::from_flags(ctx.loading, ctx.in_body).name();
@@ -780,6 +782,7 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
 
 pub fn on_deactivate() {
     crash::remove();
+    screen::close();
     IN_WORLD.store(false, Relaxed);
     IS_LOADING.store(false, Relaxed);
     WORLD_FRAMES.store(0, Relaxed);

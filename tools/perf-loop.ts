@@ -719,6 +719,11 @@ export interface PlayEvent {
   gt_ms: number;
   rt_ms: number;
   gpu_ms: number;
+  /** Heartbeats of clients from Dec 22 2026 on: how much of the card ARK and everything else really used, and what else was going on. */
+  card_ark_pct?: number | null;
+  card_others_pct?: number | null;
+  screen_hz?: number;
+  pc_busy_pct?: number | null;
   /** `Caller > Callee > Leaf (48%)`: what each thread did during a freeze, by share of its samples. */
   gt_chains?: string[];
   rt_chains?: string[];
@@ -842,13 +847,13 @@ export function formatPlay(all: PlayEvent[], minutes = 60, resolveNames: (rvas: 
     const n = nums[nums.length >> 1];
     return (n !== undefined ? n.toFixed(1) : "-").padStart(w);
   };
-  const lines = ["from   fps    game ms  draw ms  wait ms  freezes over 100 ms (longest)"];
+  const lines = ["from   fps    game ms  draw ms  card ms  card % ARK  others  screen Hz  PC busy %  freezes over 100 ms (longest)"];
   for (const slot of new Set(events.map((e) => Math.floor(e.ts / 300)))) {
     const here = events.filter((e) => Math.floor(e.ts / 300) === slot);
     const beats = here.filter((e) => e.kind === "heartbeat"), freezes = here.filter((e) => e.kind === "hitch");
     const fps = beats.slice(1).map((b, i) => fpsBetween(beats[i]!, b)).filter((f) => Number.isFinite(f) && f > 0);
     const beat = freezeBeat(freezes.map((f) => f.frames));
-    lines.push(`${new Date(slot * 300_000).toTimeString().slice(0, 5)}  ${fmt(fps, 5)} ${fmt(beats.map((b) => b.gt_ms), 8)} ${fmt(beats.map((b) => b.rt_ms), 8)} ${fmt(beats.map((b) => b.gpu_ms), 8)}  ${freezes.length}${freezes.length ? ` (${Math.max(...freezes.map((f) => f.frame_ms))} ms)` : ""}${beat ? `  <- ${Math.round(beat.share * 100)}% are a multiple of ${beat.every} frames apart: some code's own timer` : ""}`);
+    lines.push(`${new Date(slot * 300_000).toTimeString().slice(0, 5)}  ${fmt(fps, 5)} ${fmt(beats.map((b) => b.gt_ms), 8)} ${fmt(beats.map((b) => b.rt_ms), 8)} ${fmt(beats.map((b) => b.gpu_ms), 8)} ${fmt(beats.map((b) => b.card_ark_pct ?? Number.NaN), 11)} ${fmt(beats.map((b) => b.card_others_pct ?? Number.NaN), 7)} ${fmt(beats.map((b) => b.screen_hz ?? Number.NaN), 10)} ${fmt(beats.map((b) => b.pc_busy_pct ?? Number.NaN), 9)}  ${freezes.length}${freezes.length ? ` (${Math.max(...freezes.map((f) => f.frame_ms))} ms)` : ""}${beat ? `  <- ${Math.round(beat.share * 100)}% are a multiple of ${beat.every} frames apart: some code's own timer` : ""}`);
   }
   const causes = freezeCauses(events.filter((e) => e.kind === "hitch")).slice(0, 15);
   const rvas = [...new Set(causes.flatMap((c) => c.what.match(/0x[0-9a-f]+/g) ?? []))];

@@ -77,15 +77,15 @@ test("play prints dashes instead of NaN for slots with fewer than two heartbeats
     { kind: "hitch", ts: 1_700_000_300, t_ms: 301_000, frames: 500, frame_ms: 250, gt_ms: 0, rt_ms: 0, gpu_ms: 0 },
   ]);
   expect(lines.join("\n")).not.toContain("NaN");
-  expect(lines[1]).toMatch(/^\d\d:\d\d\s+-\s+10\.0\s+8\.0\s+14\.0\s+0$/);
-  expect(lines[2]).toMatch(/^\d\d:\d\d\s+-\s+-\s+-\s+-\s+1 \(250 ms\)$/);
+  expect(lines[1]).toMatch(/^\d\d:\d\d\s+-\s+10\.0\s+8\.0\s+14\.0\s+-\s+-\s+-\s+-\s+0$/);
+  expect(lines[2]).toMatch(/^\d\d:\d\d\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+-\s+1 \(250 ms\)$/);
   // Two heartbeats with identical timestamps produce non-finite fps -> still "-" instead of Infinity/NaN.
   const sameTs = formatPlay([
     { kind: "heartbeat", ts: 1_700_000_000, t_ms: 1000, frames: 100, frame_ms: 16, gt_ms: 10, rt_ms: 8, gpu_ms: 14 },
     { kind: "heartbeat", ts: 1_700_000_010, t_ms: 1000, frames: 200, frame_ms: 16, gt_ms: 10, rt_ms: 8, gpu_ms: 14 },
   ]);
   expect(sameTs.join("\n")).not.toMatch(/NaN|Infinity/);
-  expect(sameTs[1]).toMatch(/^\d\d:\d\d\s+-\s+10\.0\s+8\.0\s+14\.0\s+0$/);
+  expect(sameTs[1]).toMatch(/^\d\d:\d\d\s+-\s+10\.0\s+8\.0\s+14\.0\s+-\s+-\s+-\s+-\s+0$/);
 });
 
 test("start-up crashes are counted per kind", () => {
@@ -102,4 +102,9 @@ test("a spot is looked at from every side, and once by night", () => {
   expect(views.map((v) => v.look[0])).toEqual([0, 90, 180, 270, 0]);
   expect(new Set(views.map((v) => v.name)).size).toBe(5);
   expect(views.filter((v) => v.hour)).toHaveLength(1);
+});
+
+test("play shows who used the card, the screen's rate and the PC's load where the client logs them", () => {
+  const beat = (t: number) => ({ kind: "heartbeat", ts: 1_800_000_000 + t, t_ms: t * 1000, frames: t * 60, frame_ms: 16, gt_ms: 9, rt_ms: 8, gpu_ms: 16.5, card_ark_pct: 60, card_others_pct: 5, screen_hz: 60, pc_busy_pct: 40 });
+  expect(formatPlay([beat(0), beat(10), beat(20)])[1]).toMatch(/60\.0\s+9\.0\s+8\.0\s+16\.5\s+60\.0\s+5\.0\s+60\.0\s+40\.0\s+0$/);
 });
