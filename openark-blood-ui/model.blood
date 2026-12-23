@@ -17,11 +17,17 @@ pub enum ModeFilter {
 }
 
 @derive(Copy, Eq, Show)
+pub enum SortBy {
+    Players
+    Ping
+    Name
+}
+
+@derive(Copy, Eq, Show)
 pub enum ModTab {
-    OnOpenArk
-    OnIsland
-    MostPopular
-    OnThisPc
+    SelectedServer
+    Installed
+    AllDiscovered
 }
 
 @derive(Copy, Eq, Show)
@@ -29,17 +35,44 @@ pub enum Msg {
     OpenPage(Page)
     SelectServer(u64)
     ToggleFavorite(u64)
+    ToggleSaveServer(u64)
     JoinSelected
     CopyInvite
     OpenFeature(u64)
     CloseFeature
     SetModeFilter(ModeFilter)
+    SetSortBy(SortBy)
     ToggleNoPass
     ToggleHasPlayers
     ToggleFavFilter
     ToggleOpenArkFilter
     SetMapFilter(u64)
+    SearchFocus
+    SearchBlur
+    SearchChar(u32)
+    SearchBackspace
+    SearchClear
+    ServerPagePrev
+    ServerPageNext
+    OpenAddServerModal
+    CloseAddServerModal
+    AddServerChar(u32)
+    AddServerBackspace
+    AddServerPaste
+    AddServerSubmit
     SetModTab(ModTab)
+    ModPagePrev
+    ModPageNext
+    OpenWorkshopMod(u64)
+    OpenDocs
+    OpenConfiguredPanel
+    OpenPanelModal
+    ClosePanelModal
+    PanelChar(u32)
+    PanelBackspace
+    PanelPaste
+    PanelSubmit
+    ClearPanelUrl
     ToggleSetting(u64)
     CheckUpdates
     InstallSelfUpdate
@@ -82,7 +115,41 @@ pub struct ServerInfo {
     pub runs_openark: bool
     pub queried: bool
     pub online: bool
+    pub a2s_verified: bool
+    pub is_saved: bool
+    pub country: str
     pub accent_rgb: u32
+}
+
+pub fn ServerInfo.clone_info(sv: ServerInfo) -> ServerInfo {
+    let mids: Vec<u64> = []
+    for m in sv.mod_ids { mids.push(m) }
+    ServerInfo {
+        host: sv.host.clone()
+        game_port: sv.game_port
+        query_port: sv.query_port
+        name: sv.name.clone()
+        map: sv.map.clone()
+        map_upper: sv.map_upper.clone()
+        subtitle: sv.subtitle.clone()
+        players: sv.players
+        max_players: sv.max_players
+        ping_ms: sv.ping_ms
+        day: sv.day
+        is_pvp: sv.is_pvp
+        mod_ids: mids
+        download_mb: sv.download_mb
+        has_password: sv.has_password
+        battleye: sv.battleye
+        featured: sv.featured
+        runs_openark: sv.runs_openark
+        queried: sv.queried
+        online: sv.online
+        a2s_verified: sv.a2s_verified
+        is_saved: sv.is_saved
+        country: sv.country.clone()
+        accent_rgb: sv.accent_rgb
+    }
 }
 
 pub struct FeatureInfo {
@@ -98,7 +165,6 @@ pub struct ModEntry {
     pub file_size: u64
     pub size_text: str
     pub installed: bool
-    pub on_island: bool
     pub popular: bool
     pub accent_rgb: u32
 }
@@ -153,52 +219,27 @@ pub const SETTINGS: [SettingSpec; 9] = [
     SettingSpec { title: "Mod download progress", detail: "Shows what is downloading while joining." },
 ]
 
-pub const MAP_FILTERS: [str; 6] = [
-    "All maps", "The Island", "Ragnarok", "Aberration", "Extinction", "Genesis",
+pub const MAP_FILTERS: [str; 8] = [
+    "All maps", "The Island", "Ragnarok", "Fjordur", "Aberration", "Extinction", "Genesis", "The Center",
 ]
 
-priv fn make_cluster_server(
-    map: str,
-    map_upper: str,
-    game_port: u16,
-    query_port: u16,
-    accent_rgb: u32,
-) -> ServerInfo {
-    ServerInfo {
-        host: "play.ark.noisemakerjon.com"
-        game_port
-        query_port
-        name: "Noisemakerjon - ${map}"
-        map: map.clone()
-        map_upper: map_upper.clone()
-        subtitle: "Noisemakerjon - ${map}"
-        players: 0u64
-        max_players: 10u64
-        ping_ms: 0u64
-        day: 0u64
-        is_pvp: false
-        mod_ids: []
-        download_mb: 0u64
-        has_password: true
-        battleye: false
-        featured: true
-        runs_openark: true
-        queried: false
-        online: false
-        accent_rgb
-    }
-}
+pub const SERVERS_PER_PAGE: u64 = 10u64
+pub const MODS_PER_PAGE: u64 = 8u64
 
-/// Live-backed initial server list: Jon's 6 OpenARK cluster servers (updated by live A2S UDP queries).
-pub fn default_servers() -> Vec<ServerInfo> {
-    [
-        make_cluster_server("The Island", "THE ISLAND", 7777u16, 27015u16, 0x3A95A8u32),
-        make_cluster_server("Ragnarok", "RAGNAROK", 7783u16, 27018u16, 0xC87A34u32),
-        make_cluster_server("Aberration", "ABERRATION", 7785u16, 27019u16, 0x8F4DD6u32),
-        make_cluster_server("Extinction", "EXTINCTION", 7787u16, 27020u16, 0x4EA6C4u32),
-        make_cluster_server("Genesis", "GENESIS", 7791u16, 27022u16, 0xD4623Bu32),
-        make_cluster_server("Genesis Part 2", "GENESIS PART 2", 7795u16, 27024u16, 0x49B59Au32),
-    ]
+pub fn map_accent_rgb(map_name: str) -> u32 {
+    let low = ascii_lower(map_name)
+    if low.starts_with("ragnarok") { return 0xC87A34u32 }
+    if low.starts_with("aberration") { return 0x8F4DD6u32 }
+    if low.starts_with("extinction") { return 0x4EA6C4u32 }
+    if low.starts_with("genesis part 2") || low == "gen2" { return 0x49B59Au32 }
+    if low.starts_with("genesis") { return 0xD4623Bu32 }
+    if low.starts_with("fjordur") { return 0x4C8AC4u32 }
+    if low.starts_with("scorched") { return 0xD4933Bu32 }
+    if low.starts_with("valguero") { return 0x5B9E5Fu32 }
+    if low.starts_with("crystal") { return 0xC75E9Cu32 }
+    if low.starts_with("lost") { return 0x4AA372u32 }
+    if low.starts_with("the center") || low == "thecenter" { return 0x538AA8u32 }
+    0x3A95A8u32
 }
 
 priv fn mod_accent_for_idx(idx: u64) -> u32 {
@@ -209,39 +250,98 @@ priv fn mod_accent_for_idx(idx: u64) -> u32 {
     palette[idx % 8u64]
 }
 
-/// Seeded Workshop mods catalog (enriched live by local Steam detection + Steam Workshop HTTPS API + A2S_RULES).
-pub fn default_mods() -> Vec<ModEntry> {
-    [
-        ModEntry { id: 1404697612u64, name: "Awesome SpyGlass!", file_size: 3_418_407u64, size_text: "3.4 MB", installed: false, on_island: true, popular: true, accent_rgb: 0x2F9EB3u32 },
-        ModEntry { id: 562231559u64, name: "Bright Torches", file_size: 403_456u64, size_text: "403 KB", installed: false, on_island: true, popular: false, accent_rgb: 0xD98B2Bu32 },
-        ModEntry { id: 1967741708u64, name: "Lethals Reusables", file_size: 760_832u64, size_text: "761 KB", installed: false, on_island: true, popular: true, accent_rgb: 0xC77028u32 },
-        ModEntry { id: 569786012u64, name: "Meat Spoiler", file_size: 9_000_000u64, size_text: "9.0 MB", installed: false, on_island: true, popular: false, accent_rgb: 0x8F4ED6u32 },
-        ModEntry { id: 761535755u64, name: "Ultra Stacks", file_size: 1_700_000u64, size_text: "1.7 MB", installed: false, on_island: true, popular: true, accent_rgb: 0x5B9E5Fu32 },
-        ModEntry { id: 731604991u64, name: "Structures Plus (S+)", file_size: 60_000_000u64, size_text: "60 MB", installed: false, on_island: true, popular: true, accent_rgb: 0x4E86B8u32 },
-        ModEntry { id: 1428596566u64, name: "Workshop Mod 1428596566", file_size: 0u64, size_text: "—", installed: false, on_island: true, popular: true, accent_rgb: 0xD95C88u32 },
-        ModEntry { id: 2863707757u64, name: "Workshop Mod 2863707757", file_size: 0u64, size_text: "—", installed: false, on_island: false, popular: false, accent_rgb: 0x4BB8B2u32 },
-    ]
+/// Converts a live public directory record into a `ServerInfo` row.
+pub fn server_from_public_record(rec: PublicServerRecord, is_saved: bool) -> ServerInfo {
+    let mp = if rec.map_pretty.is_empty() { "The Island" } else { rec.map_pretty.clone() }
+    ServerInfo {
+        host: rec.host.clone()
+        game_port: rec.game_port
+        query_port: rec.query_port
+        name: rec.name.clone()
+        map: mp.clone()
+        map_upper: ascii_upper(mp)
+        subtitle: rec.name.clone()
+        players: rec.players
+        max_players: rec.max_players
+        ping_ms: 0u64
+        day: 0u64
+        is_pvp: rec.is_pvp
+        mod_ids: []
+        download_mb: 0u64
+        has_password: rec.has_password
+        battleye: rec.battleye
+        featured: false
+        runs_openark: false
+        queried: false
+        online: rec.online
+        a2s_verified: false
+        is_saved
+        country: rec.country.clone()
+        accent_rgb: map_accent_rgb(mp)
+    }
+}
+
+/// Converts a saved server config entry into an initial `ServerInfo` row (enriched live via UDP A2S).
+pub fn server_from_saved_config(sv: SavedServerConfig) -> ServerInfo {
+    let mp = if sv.map.is_empty() { "ARK Server" } else { pretty_ark_map(sv.map) }
+    let nm = if sv.name.is_empty() { "${sv.host}:${sv.game_port}" } else { sv.name.clone() }
+    ServerInfo {
+        host: sv.host.clone()
+        game_port: sv.game_port
+        query_port: sv.query_port
+        name: nm.clone()
+        map: mp.clone()
+        map_upper: ascii_upper(mp)
+        subtitle: nm
+        players: 0u64
+        max_players: 70u64
+        ping_ms: 0u64
+        day: 0u64
+        is_pvp: false
+        mod_ids: []
+        download_mb: 0u64
+        has_password: false
+        battleye: false
+        featured: false
+        runs_openark: false
+        queried: false
+        online: false
+        a2s_verified: false
+        is_saved: true
+        country: ""
+        accent_rgb: map_accent_rgb(mp)
+    }
 }
 
 pub struct AppState {
     pub page: Page = .Play
-    pub servers: Vec<ServerInfo> = default_servers()
-    pub mods: Vec<ModEntry> = default_mods()
+    pub servers: Vec<ServerInfo> = []
+    pub public_loaded: bool = false
+    pub mods: Vec<ModEntry> = []
     pub steam: SteamDetection = SteamDetection.empty()
     pub config: AppConfig = AppConfig {}
     pub config_dirty: bool = false
     pub release: Option<ReleaseMeta> = .None
     pub friends_status: FriendCheckStatus = .Unavailable
-    pub friends_salt_seen: bool = false
     pub selected_server: u64 = 0u64
     pub selected_feature: Option<u64> = .None
+
+    // Public Server Browser search, filters, sorting, and pagination
+    pub search_query: str = ""
+    pub search_focused: bool = false
     pub mode_filter: ModeFilter = .All
+    pub sort_by: SortBy = .Players
     pub only_no_pass: bool = false
     pub only_has_players: bool = false
     pub only_favorites: bool = false
     pub only_openark: bool = false
     pub map_filter: u64 = 0u64
-    pub mod_tab: ModTab = .OnOpenArk
+    pub server_page: u64 = 0u64
+
+    // Universal Mods Manager
+    pub mod_tab: ModTab = .Installed
+    pub mod_page: u64 = 0u64
+
     pub toggles: [bool; 9] = [true, true, true, true, true, true, true, true, true]
     pub status_kind: u64 = 0u64
     pub banner_text: str = ""
@@ -262,10 +362,26 @@ pub struct AppState {
     pub pw_error: str = ""
     pub session_passwords: Map<str, str> = Map.new()
 
+    // + Add Server / Direct Connect modal state
+    pub add_modal_open: bool = false
+    pub add_input: str = ""
+    pub add_error: str = ""
+    pub add_probing: bool = false
+
+    // Host Panel URL configuration modal state (opt-in, zero hardcoded personal URLs)
+    pub panel_modal_open: bool = false
+    pub panel_input: str = ""
+    pub panel_error: str = ""
+
     // Background worker requests (drained by main event loop)
     pub pending_launch: Option<PendingLaunch> = .None
     pub pending_copy_invite: Option<str> = .None
+    pub pending_add_probe: Option<ParsedServerAddress> = .None
+    pub pending_probe_server: Option<ServerTarget> = .None
+    pub pending_open_url: Option<str> = .None
     pub pw_paste_requested: bool = false
+    pub add_paste_requested: bool = false
+    pub panel_paste_requested: bool = false
     pub refresh_requested: bool = false
     pub release_check_requested: bool = false
     pub browse_folder_requested: bool = false
@@ -276,10 +392,21 @@ pub struct AppState {
     pub self_update_requested: bool = false
 }
 
+pub fn AppState.has_text_modal_or_focus(s: AppState) -> bool {
+    s.pw_modal_open || s.add_modal_open || s.panel_modal_open || s.search_focused
+}
+
 pub fn AppState.server_key_at(s: AppState, idx: u64) -> str {
     if idx >= s.servers.len() { return "" }
     let sv = s.servers[idx]
     server_key(sv.host, sv.game_port, sv.query_port)
+}
+
+pub fn AppState.find_server_by_key(s: AppState, key: str) -> Option<u64> {
+    for i in 0..s.servers.len() {
+        if s.server_key_at(i) == key { return .Some(i) }
+    }
+    .None
 }
 
 pub fn AppState.is_favorite(s: AppState, idx: u64) -> bool {
@@ -288,38 +415,85 @@ pub fn AppState.is_favorite(s: AppState, idx: u64) -> bool {
     s.config.is_favorite_key(k)
 }
 
-/// Returns server indices with favorited servers sorted first (stable within each group).
-pub fn AppState.ordered_server_indices(s: AppState) -> Vec<u64> {
-    let out: Vec<u64> = Vec.with_capacity(s.servers.len())
+pub fn AppState.is_saved_server(s: AppState, idx: u64) -> bool {
+    if idx >= s.servers.len() { return false }
+    let k = s.server_key_at(idx)
+    s.servers[idx].is_saved || s.config.is_saved_key(k)
+}
+
+pub fn AppState.is_recent_server(s: AppState, idx: u64) -> bool {
+    let k = s.server_key_at(idx)
+    if k.is_empty() { return false }
+    s.config.is_recent_key(k)
+}
+
+pub fn AppState.is_personal_server(s: AppState, idx: u64) -> bool {
+    s.is_favorite(idx) || s.is_saved_server(idx) || s.is_recent_server(idx)
+}
+
+/// Returns indices of the player's own servers (favorites -> saved -> recent), or empty on a clean first run.
+pub fn AppState.personal_server_indices(s: AppState) -> Vec<u64> {
+    let out: Vec<u64> = []
     for i in 0..s.servers.len() {
         if s.is_favorite(i) { out.push(i) }
     }
     for i in 0..s.servers.len() {
-        if !s.is_favorite(i) { out.push(i) }
+        if !s.is_favorite(i) && s.is_saved_server(i) { out.push(i) }
+    }
+    for rk in s.config.recent_servers {
+        if s.find_server_by_key(rk) is .Some(i) {
+            if !s.is_favorite(i) && !s.is_saved_server(i) {
+                out.push(i)
+            }
+        }
     }
     out
 }
 
-/// Applies loaded persistent `AppConfig` into `AppState` (toggles, favorites, last selected server).
+/// Applies loaded persistent `AppConfig` into `AppState` (seeds user's saved servers, toggles, last selection).
 pub fn apply_loaded_config(mut s: AppState, move cfg: AppConfig) {
     for i in 0..9u64 {
         s.toggles[i] = cfg.toggles[i]
     }
+    for saved in cfg.saved_servers {
+        let k = saved.key()
+        if s.find_server_by_key(k).is_none() {
+            s.servers.push(server_from_saved_config(saved))
+        }
+    }
     if cfg.last_selected_server is .Some(last_k) {
-        for i in 0..s.servers.len() {
-            if s.server_key_at(i) == last_k {
-                s.selected_server = i
-                break
-            }
+        if s.find_server_by_key(last_k) is .Some(idx) {
+            s.selected_server = idx
         }
     }
     s.config = move cfg
     s.config_dirty = false
 }
 
+priv fn map_matches_filter(map_name: str, filter_idx: u64) -> bool {
+    if filter_idx == 0u64 || filter_idx >= 8u64 { return true }
+    let wanted = ascii_lower(MAP_FILTERS[filter_idx])
+    let got = ascii_lower(map_name)
+    if got.starts_with(wanted) { return true }
+    if wanted == "genesis" && (got.starts_with("gen") || got.contains("genesis")) { return true }
+    if wanted == "the island" && got == "theisland" { return true }
+    if wanted == "the center" && got == "thecenter" { return true }
+    false
+}
+
 pub fn AppState.server_matches(s: AppState, idx: u64) -> bool {
     if idx >= s.servers.len() { return false }
     let sv = s.servers[idx]
+    if !s.search_query.is_empty() {
+        let q = ascii_lower(s.search_query.trim())
+        if !q.is_empty() {
+            let hit = ascii_lower(sv.name).contains(q)
+                || ascii_lower(sv.map).contains(q)
+                || ascii_lower(sv.host).contains(q)
+                || ascii_lower(sv.country).contains(q)
+            if !hit { return false }
+        }
+    }
     match s.mode_filter {
         .All => {}
         .Pve => { if sv.is_pvp { return false } }
@@ -327,23 +501,109 @@ pub fn AppState.server_matches(s: AppState, idx: u64) -> bool {
     }
     if s.only_no_pass && sv.has_password { return false }
     if s.only_has_players && sv.players == 0u64 { return false }
-    if s.only_favorites && !s.is_favorite(idx) { return false }
+    if s.only_favorites && !s.is_personal_server(idx) { return false }
     if s.only_openark && !sv.runs_openark { return false }
-    if s.map_filter > 0u64 && s.map_filter < 6u64 {
-        let wanted = MAP_FILTERS[s.map_filter]
-        if !sv.map.starts_with(wanted) { return false }
-    }
+    if !map_matches_filter(sv.map, s.map_filter) { return false }
     true
+}
+
+priv fn server_comes_before(s: AppState, a_idx: u64, b_idx: u64) -> bool {
+    let fav_a = s.is_favorite(a_idx)
+    let fav_b = s.is_favorite(b_idx)
+    if fav_a != fav_b { return fav_a }
+
+    let a = s.servers[a_idx]
+    let b = s.servers[b_idx]
+    match s.sort_by {
+        .Players => {
+            if a.players != b.players { return a.players > b.players }
+            if a.online != b.online { return a.online }
+            a_idx < b_idx
+        }
+        .Ping => {
+            let pa = if a.a2s_verified && a.ping_ms > 0u64 { a.ping_ms } else { 99999u64 }
+            let pb = if b.a2s_verified && b.ping_ms > 0u64 { b.ping_ms } else { 99999u64 }
+            if pa != pb { return pa < pb }
+            if a.players != b.players { return a.players > b.players }
+            a_idx < b_idx
+        }
+        .Name => {
+            let na = ascii_lower(a.name)
+            let nb = ascii_lower(b.name)
+            if na != nb { return na < nb }
+            a_idx < b_idx
+        }
+    }
+}
+
+/// Returns filtered server indices sorted by favorites first + current `SortBy` mode.
+pub fn AppState.filtered_sorted_server_indices(s: AppState) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.servers.len() {
+        if s.server_matches(i) {
+            out.push(i)
+        }
+    }
+    // Insertion sort (stable, fast for <=100 servers, zero closures needed)
+    let i: u64 = 1u64
+    while i < out.len() {
+        let key_idx = out[i]
+        let j = i
+        while j > 0u64 && server_comes_before(s, key_idx, out[j - 1u64]) {
+            out[j] = out[j - 1u64]
+            j -= 1u64
+        }
+        out[j] = key_idx
+        i += 1u64
+    }
+    out
+}
+
+/// Returns top server indices for Play page rail (user's own servers if any, else top A2S-verified populated public servers).
+pub fn AppState.play_rail_indices(s: AppState) -> Vec<u64> {
+    let personal = s.personal_server_indices()
+    if personal.len() > 0u64 {
+        return personal
+    }
+    // Clean first-run experience: show top A2S-verified populated public ARK servers first
+    let out: Vec<u64> = []
+    for i in 0..s.servers.len() {
+        out.push(i)
+    }
+    let i: u64 = 1u64
+    while i < out.len() {
+        let key_idx = out[i]
+        let j = i
+        while j > 0u64 {
+            let a = s.servers[key_idx]
+            let b = s.servers[out[j - 1u64]]
+            let better = (a.a2s_verified != b.a2s_verified && a.a2s_verified)
+                || (a.a2s_verified == b.a2s_verified && a.players > b.players)
+            if !better { break }
+            out[j] = out[j - 1u64]
+            j -= 1u64
+        }
+        out[j] = key_idx
+        i += 1u64
+    }
+    out
+}
+
+pub fn AppState.selected_server_has_mod(s: AppState, mod_id: u64) -> bool {
+    if s.selected_server >= s.servers.len() { return false }
+    for mid in s.servers[s.selected_server].mod_ids {
+        if mid == mod_id { return true }
+    }
+    false
 }
 
 pub fn AppState.mod_matches(s: AppState, idx: u64) -> bool {
     if idx >= s.mods.len() { return false }
     let m = s.mods[idx]
     match s.mod_tab {
-        .OnOpenArk => true
-        .OnIsland => m.on_island
-        .MostPopular => m.popular
-        .OnThisPc => m.installed
+        .SelectedServer => s.selected_server_has_mod(m.id)
+        .Installed => m.installed
+        .AllDiscovered => true
     }
 }
 
@@ -366,7 +626,6 @@ pub fn AppState.online_server_count(s: AppState) -> u64 {
 priv fn parse_semver_triple(raw: str) -> Option<(u64, u64, u64)> {
     let s = raw.trim()
     let body = if s.starts_with("v") || s.starts_with("V") { s[1..s.len()].clone() } else { s }
-    // Strip optional -prerelease or +build suffix
     let core_end = body.len()
     for i in 0..body.len() {
         let c = body.byte(i)
@@ -401,7 +660,7 @@ pub fn AppState.has_update_available(s: AppState) -> bool {
     }
 }
 
-priv fn find_mod_idx(mods: Vec<ModEntry>, id: u64) -> Option<u64> {
+pub fn find_mod_idx(mods: Vec<ModEntry>, id: u64) -> Option<u64> {
     for i in 0..mods.len() {
         if mods[i].id == id { return .Some(i) }
     }
@@ -443,7 +702,6 @@ priv fn merge_steam_detection(mut s: AppState, move det: SteamDetection) {
                 file_size: im.local_bytes
                 size_text: format_bytes_compact(im.local_bytes)
                 installed: true
-                on_island: false
                 popular: false
                 accent_rgb: mod_accent_for_idx(idx)
             })
@@ -453,63 +711,146 @@ priv fn merge_steam_detection(mut s: AppState, move det: SteamDetection) {
     recompute_server_downloads(mut s)
 }
 
+priv fn apply_a2s_reply_to_idx(mut s: AppState, idx: u64, move reply: Option<LiveServerReply>) {
+    if idx >= s.servers.len() { return }
+    s.servers[idx].queried = true
+    match move reply {
+        .Some(rep) => {
+            s.servers[idx].online = true
+            s.servers[idx].a2s_verified = true
+            if !rep.info.server_name.is_empty() {
+                s.servers[idx].name = rep.info.server_name.clone()
+                s.servers[idx].subtitle = rep.info.server_name.clone()
+            }
+            if !rep.info.map_pretty.is_empty() {
+                s.servers[idx].map = rep.info.map_pretty.clone()
+                s.servers[idx].map_upper = ascii_upper(rep.info.map_pretty)
+                s.servers[idx].accent_rgb = map_accent_rgb(rep.info.map_pretty)
+            }
+            s.servers[idx].players = rep.info.players
+            s.servers[idx].max_players = rep.info.max_players
+            s.servers[idx].ping_ms = rep.info.ping_ms
+            s.servers[idx].has_password = rep.info.locked
+            if rep.rules is .Some(rules) {
+                if rules.day is .Some(d) { s.servers[idx].day = d }
+                if rules.is_pve is .Some(pve) { s.servers[idx].is_pvp = !pve }
+                if rules.battleye is .Some(be) { s.servers[idx].battleye = be }
+                if rules.stream_origin.is_some() || rules.friends_salt.is_some() {
+                    s.servers[idx].runs_openark = true
+                }
+                let mids: Vec<u64> = []
+                for am in rules.mods {
+                    mids.push(am.id)
+                    if find_mod_idx(s.mods, am.id).is_none() {
+                        let midx = s.mods.len()
+                        s.mods.push(ModEntry {
+                            id: am.id
+                            name: "Workshop Mod ${am.id}"
+                            file_size: 0u64
+                            size_text: "—"
+                            installed: false
+                            popular: false
+                            accent_rgb: mod_accent_for_idx(midx)
+                        })
+                    }
+                }
+                s.servers[idx].mod_ids = move mids
+            }
+            recompute_server_downloads(mut s)
+        }
+        .None => {
+            if s.servers[idx].is_saved && !s.servers[idx].a2s_verified {
+                s.servers[idx].online = false
+            }
+        }
+    }
+}
+
 /// Applies one asynchronous `BackendEvent` into `AppState` on the UI thread.
 pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
     match move ev {
         .SteamReady(det) => {
             merge_steam_detection(mut s, move det)
         }
-        .ServerReply { idx, reply } => {
-            if idx >= s.servers.len() { return }
-            s.servers[idx].queried = true
-            match move reply {
-                .Some(rep) => {
-                    s.servers[idx].online = true
-                    if !rep.info.server_name.is_empty() {
-                        s.servers[idx].name = rep.info.server_name.clone()
-                        s.servers[idx].subtitle = rep.info.server_name.clone()
+        .PublicServersReady(records) => {
+            s.public_loaded = true
+            for rec in move records {
+                let k = server_key(rec.host, rec.game_port, rec.query_port)
+                if s.find_server_by_key(k) is .Some(existing_idx) {
+                    if !s.servers[existing_idx].a2s_verified {
+                        s.servers[existing_idx].players = rec.players
+                        s.servers[existing_idx].max_players = rec.max_players
+                        s.servers[existing_idx].online = rec.online
+                        s.servers[existing_idx].is_pvp = rec.is_pvp
+                        s.servers[existing_idx].has_password = rec.has_password
+                        s.servers[existing_idx].battleye = rec.battleye
                     }
-                    if !rep.info.map_pretty.is_empty() {
-                        s.servers[idx].map = rep.info.map_pretty.clone()
-                        s.servers[idx].map_upper = ascii_upper(rep.info.map_pretty)
+                    if s.servers[existing_idx].country.is_empty() {
+                        s.servers[existing_idx].country = rec.country.clone()
                     }
-                    s.servers[idx].players = rep.info.players
-                    s.servers[idx].max_players = rep.info.max_players
-                    s.servers[idx].ping_ms = rep.info.ping_ms
-                    s.servers[idx].has_password = rep.info.locked
-                    if rep.rules is .Some(rules) {
-                        if rules.day is .Some(d) { s.servers[idx].day = d }
-                        if rules.is_pve is .Some(pve) { s.servers[idx].is_pvp = !pve }
-                        if rules.battleye is .Some(be) { s.servers[idx].battleye = be }
-                        if rules.friends_salt.is_some() { s.friends_salt_seen = true }
-                        let mids: Vec<u64> = []
-                        for am in rules.mods {
-                            mids.push(am.id)
-                            if find_mod_idx(s.mods, am.id) is .Some(mi) {
-                                if idx == 0u64 { s.mods[mi].on_island = true }
-                            } else {
-                                let midx = s.mods.len()
-                                s.mods.push(ModEntry {
-                                    id: am.id
-                                    name: "Workshop Mod ${am.id}"
-                                    file_size: 0u64
-                                    size_text: "—"
-                                    installed: false
-                                    on_island: idx == 0u64
-                                    popular: false
-                                    accent_rgb: mod_accent_for_idx(midx)
-                                })
-                            }
-                        }
-                        s.servers[idx].mod_ids = move mids
-                    }
-                    recompute_server_downloads(mut s)
-                }
-                .None => {
-                    s.servers[idx].online = false
-                    s.servers[idx].ping_ms = 0u64
+                } else {
+                    let is_sv = s.config.is_saved_key(k)
+                    s.servers.push(server_from_public_record(rec, is_sv))
                 }
             }
+            if s.config.last_selected_server is .Some(last_k) {
+                if s.find_server_by_key(last_k) is .Some(idx) {
+                    s.selected_server = idx
+                }
+            } else if s.selected_server >= s.servers.len() && s.servers.len() > 0u64 {
+                s.selected_server = 0u64
+            }
+        }
+        .ServerReplyByKey { key, reply } => {
+            if s.find_server_by_key(key) is .Some(idx) {
+                apply_a2s_reply_to_idx(mut s, idx, move reply)
+            }
+        }
+        .AddedServerProbed { host, game_port, query_port, reply, save_to_config } => {
+            s.add_probing = false
+            let k = server_key(host, game_port, query_port)
+            let idx = match s.find_server_by_key(k) {
+                .Some(i) => {
+                    s.servers[i].is_saved = true
+                    i
+                }
+                .None => {
+                    let ni = s.servers.len()
+                    s.servers.push(server_from_saved_config(SavedServerConfig {
+                        host: host.clone()
+                        game_port
+                        query_port
+                        name: "${host}:${game_port}"
+                        map: ""
+                    }))
+                    ni
+                }
+            }
+            let responded = reply.is_some()
+            apply_a2s_reply_to_idx(mut s, idx, move reply)
+            let sv_now = s.servers[idx]
+            if save_to_config {
+                s.config.upsert_saved_server(SavedServerConfig {
+                    host: sv_now.host.clone()
+                    game_port: sv_now.game_port
+                    query_port: sv_now.query_port
+                    name: sv_now.name.clone()
+                    map: sv_now.map.clone()
+                })
+                s.config.last_selected_server = .Some(k)
+                s.config_dirty = true
+            }
+            s.selected_server = idx
+            s.add_modal_open = false
+            s.add_input = ""
+            s.add_error = ""
+            s.banner_text = if responded {
+                "Added ${sv_now.name} (${sv_now.map}, ${sv_now.players}/${sv_now.max_players} players, ${sv_now.ping_ms} ms)."
+            } else {
+                "Saved ${sv_now.host}:${sv_now.game_port} (server did not answer UDP A2S yet — you can still join)."
+            }
+            s.banner_is_error = false
+            s.status_kind = 10u64
         }
         .ReleaseReady(meta) => {
             s.release = move meta
@@ -526,13 +867,20 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
                     if d.subscriptions >= 500_000u64 {
                         s.mods[mi].popular = true
                     }
+                } else {
+                    let midx = s.mods.len()
+                    s.mods.push(ModEntry {
+                        id: d.id
+                        name: d.title.clone()
+                        file_size: d.file_size
+                        size_text: format_bytes_compact(d.file_size)
+                        installed: false
+                        popular: d.subscriptions >= 500_000u64
+                        accent_rgb: mod_accent_for_idx(midx)
+                    })
                 }
             }
             recompute_server_downloads(mut s)
-        }
-        .FriendsReady { status, checked_with_salt } => {
-            s.friends_status = status
-            if checked_with_salt { s.friends_salt_seen = true }
         }
         .ActionResult { text, is_error } => {
             s.banner_text = move text
@@ -578,43 +926,51 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
 
 /// Applies a complete `LiveSnapshot` (used by `--screenshot-all` and tests).
 pub fn apply_live_snapshot(mut s: AppState, move snap: LiveSnapshot) {
-    let salt_seen = snap.friends_salt_seen.is_some()
     apply_backend_event(mut s, .SteamReady(move snap.steam))
-    let i: u64 = 0u64
-    for rep in move snap.servers {
-        apply_backend_event(mut s, .ServerReply { idx: i, reply: move rep })
-        i += 1u64
+    let recs: Vec<PublicServerRecord> = []
+    let replies: Vec<(str, Option<LiveServerReply>)> = []
+    for sv in move snap.servers {
+        let k = server_key(sv.record.host, sv.record.game_port, sv.record.query_port)
+        recs.push(move sv.record)
+        replies.push((k, move sv.a2s))
+    }
+    apply_backend_event(mut s, .PublicServersReady(move recs))
+    for pair in move replies {
+        if pair.1.is_some() {
+            apply_backend_event(mut s, .ServerReplyByKey { key: pair.0, reply: move pair.1 })
+        }
     }
     apply_backend_event(mut s, .ReleaseReady(move snap.release))
     apply_backend_event(mut s, .WorkshopReady(move snap.workshop))
-    apply_backend_event(mut s, .FriendsReady { status: snap.friends_status, checked_with_salt: salt_seen })
+    // Default hero to the top populated public/saved server
+    let rail = s.play_rail_indices()
+    if rail.len() > 0u64 {
+        s.selected_server = rail[0]
+    }
 }
 
 pub fn status_text(s: AppState) -> str {
     if s.status_kind == 10u64 && !s.banner_text.is_empty() {
         return s.banner_text.clone()
     }
-    let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
-    let sv = s.servers[idx]
-    if s.status_kind == 1u64 {
-        let access_note = match s.friends_status {
-            .Allowed => "friends-list verified (no password needed)"
-            .Removed => "not on cluster friends list"
-            _ => "launching via Steam"
-        }
-        "Joining ${sv.name} (${sv.host}:${sv.game_port}) — ${access_note}"
-    } else if s.status_kind == 2u64 {
-        "Copied invite link to clipboard: ${format_invite_string(sv)}"
-    } else if s.status_kind == 3u64 {
-        match s.release {
+    if s.status_kind == 1u64 && s.selected_server < s.servers.len() {
+        let sv = s.servers[s.selected_server]
+        return "Joining ${sv.name} (${sv.host}:${sv.game_port}) via Steam..."
+    }
+    if s.status_kind == 2u64 && s.selected_server < s.servers.len() {
+        let sv = s.servers[s.selected_server]
+        return "Copied invite link to clipboard: ${format_invite_string(sv)}"
+    }
+    if s.status_kind == 3u64 {
+        return match s.release {
             .Some(r) => "Running ${APP_VERSION} · Latest published release on ${r.source}: ${r.tag}"
             .None => "Running ${APP_VERSION} · Checking GitHub Releases..."
         }
-    } else if s.status_kind == 4u64 {
-        "Refreshing live A2S server pings, Steam install, and Workshop metadata..."
-    } else {
-        ""
     }
+    if s.status_kind == 4u64 {
+        return "Refreshing live public ARK servers, UDP A2S pings, and Steam Workshop metadata..."
+    }
+    ""
 }
 
 pub fn append_pw_scalar(pw: str, ch: u32) -> str {
@@ -630,6 +986,19 @@ pub fn append_pw_scalar(pw: str, ch: u32) -> str {
     pw.clone()
 }
 
+pub fn append_text_scalar(cur: str, ch: u32, max_len: u64) -> str {
+    if ch < 32u32 || ch == 127u32 || cur.len() >= max_len {
+        return cur.clone()
+    }
+    if ch < 128u32 {
+        let b = std.bytes.Bytes.with_capacity(cur.len() + 1u64)
+        b.push_str(cur)
+        b.push_byte(ch.to_u8())
+        return b.to_str() catch { std.Malformed { .. } => cur.clone() }
+    }
+    cur.clone()
+}
+
 priv fn pop_last_byte(s: str) -> str {
     if s.is_empty() { return "" }
     let end = s.floor_char_boundary(s.len() - 1u64)
@@ -641,15 +1010,26 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .OpenPage(p) => {
             s.page = p
             s.selected_feature = .None
+            s.search_focused = false
             s.uninstall_confirm_armed = false
             s.copied_invite_server = .None
         }
         .SelectServer(i) => {
             if i < s.servers.len() {
                 s.selected_server = i
+                s.search_focused = false
                 s.copied_invite_server = .None
                 s.config.last_selected_server = .Some(s.server_key_at(i))
                 s.config_dirty = true
+                // Trigger on-demand live A2S ping & rules probe if not yet verified
+                if !s.servers[i].a2s_verified {
+                    let sv = s.servers[i]
+                    s.pending_probe_server = .Some(ServerTarget {
+                        host: sv.host.clone()
+                        game_port: sv.game_port
+                        query_port: sv.query_port
+                    })
+                }
             }
         }
         .ToggleFavorite(i) => {
@@ -659,26 +1039,57 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.config_dirty = true
             }
         }
-        .JoinSelected => {
-            let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
-            let sv = s.servers[idx]
-            let key = s.server_key_at(idx)
-            let cached = s.session_passwords.lookup(key)
-            if needs_password_prompt(sv, s.friends_status, cached.is_some()) {
-                s.pw_modal_open = true
-                s.pw_modal_server = idx
-                s.pw_input = ""
-                s.pw_reveal = false
-                s.pw_error = if sv.featured && s.friends_status == .Removed {
-                    "Removed from cluster friends list — enter password to join."
+        .ToggleSaveServer(i) => {
+            if i < s.servers.len() {
+                let k = s.server_key_at(i)
+                if s.is_saved_server(i) {
+                    let _ = s.config.remove_saved_key(k)
+                    s.servers[i].is_saved = false
+                    s.banner_text = "Removed ${s.servers[i].name} from Your Servers."
                 } else {
-                    ""
+                    let sv_host = s.servers[i].host.clone()
+                    let sv_gp = s.servers[i].game_port
+                    let sv_qp = s.servers[i].query_port
+                    let sv_name = s.servers[i].name.clone()
+                    let sv_map = s.servers[i].map.clone()
+                    s.config.upsert_saved_server(SavedServerConfig {
+                        host: sv_host
+                        game_port: sv_gp
+                        query_port: sv_qp
+                        name: sv_name.clone()
+                        map: sv_map
+                    })
+                    s.servers[i].is_saved = true
+                    s.banner_text = "Saved ${sv_name} to Your Servers."
                 }
-            } else {
-                s.join_count += 1u64
-                s.status_kind = 1u64
                 s.banner_is_error = false
-                s.pending_launch = .Some(PendingLaunch { server_idx: idx, password: cached })
+                s.status_kind = 10u64
+                s.config_dirty = true
+            }
+        }
+        .JoinSelected => {
+            if s.servers.len() == 0u64 {
+                s.add_modal_open = true
+                s.add_error = ""
+            } else {
+                let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
+                let sv = s.servers[idx]
+                let key = s.server_key_at(idx)
+                let cached = s.session_passwords.lookup(key)
+                if needs_password_prompt(sv, s.friends_status, cached.is_some()) {
+                    s.pw_modal_open = true
+                    s.pw_modal_server = idx
+                    s.pw_input = ""
+                    s.pw_reveal = false
+                    s.pw_error = ""
+                } else {
+                    s.join_count += 1u64
+                    s.status_kind = 1u64
+                    s.banner_is_error = false
+                    s.config.record_recent_key(key)
+                    s.config_dirty = true
+                    s.pending_launch = .Some(PendingLaunch { server_idx: idx, password: cached })
+                }
             }
         }
         .PasswordChar(ch) => {
@@ -707,7 +1118,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             if s.pw_modal_open { s.pw_paste_requested = true }
         }
         .PasswordSubmit => {
-            if s.pw_modal_open {
+            if s.pw_modal_open && s.servers.len() > 0u64 {
                 let idx = if s.pw_modal_server < s.servers.len() { s.pw_modal_server } else { 0u64 }
                 if s.pw_input.is_empty() {
                     s.pw_error = "Enter the server password."
@@ -716,10 +1127,12 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                         .Err(e) => { s.pw_error = e }
                         .Ok(_) => {
                             let pw = s.pw_input.clone()
+                            let k = s.server_key_at(idx)
                             if s.pw_remember_session {
-                                let k = s.server_key_at(idx)
-                                s.session_passwords.insert(move k, pw.clone())
+                                s.session_passwords.insert(k.clone(), pw.clone())
                             }
+                            s.config.record_recent_key(k)
+                            s.config_dirty = true
                             s.pw_modal_open = false
                             s.pw_input = ""
                             s.pw_error = ""
@@ -740,13 +1153,15 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             s.pw_reveal = false
         }
         .CopyInvite => {
-            let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
-            let sv = s.servers[idx]
-            s.invite_copies += 1u64
-            s.copied_invite_server = .Some(idx)
-            s.pending_copy_invite = .Some(format_invite_string(sv))
-            s.status_kind = 2u64
-            s.banner_is_error = false
+            if s.selected_server < s.servers.len() {
+                let idx = s.selected_server
+                let sv = s.servers[idx]
+                s.invite_copies += 1u64
+                s.copied_invite_server = .Some(idx)
+                s.pending_copy_invite = .Some(format_invite_string(sv))
+                s.status_kind = 2u64
+                s.banner_is_error = false
+            }
         }
         .OpenFeature(i) => {
             if i < 4u64 {
@@ -760,15 +1175,165 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .CloseFeature => { s.selected_feature = .None }
         .SetModeFilter(m) => {
             s.mode_filter = if s.mode_filter == m { .All } else { m }
+            s.server_page = 0u64
         }
-        .ToggleNoPass => { s.only_no_pass = !s.only_no_pass }
-        .ToggleHasPlayers => { s.only_has_players = !s.only_has_players }
-        .ToggleFavFilter => { s.only_favorites = !s.only_favorites }
-        .ToggleOpenArkFilter => { s.only_openark = !s.only_openark }
+        .SetSortBy(sb) => {
+            s.sort_by = sb
+            s.server_page = 0u64
+        }
+        .ToggleNoPass => { s.only_no_pass = !s.only_no_pass; s.server_page = 0u64 }
+        .ToggleHasPlayers => { s.only_has_players = !s.only_has_players; s.server_page = 0u64 }
+        .ToggleFavFilter => { s.only_favorites = !s.only_favorites; s.server_page = 0u64 }
+        .ToggleOpenArkFilter => { s.only_openark = !s.only_openark; s.server_page = 0u64 }
         .SetMapFilter(i) => {
-            if i < 6u64 { s.map_filter = i }
+            if i < 8u64 { s.map_filter = i; s.server_page = 0u64 }
         }
-        .SetModTab(t) => { s.mod_tab = t }
+        .SearchFocus => { s.search_focused = true }
+        .SearchBlur => { s.search_focused = false }
+        .SearchChar(ch) => {
+            if s.search_focused {
+                s.search_query = append_text_scalar(s.search_query, ch, 64u64)
+                s.server_page = 0u64
+            }
+        }
+        .SearchBackspace => {
+            if s.search_focused {
+                s.search_query = pop_last_byte(s.search_query)
+                s.server_page = 0u64
+            }
+        }
+        .SearchClear => {
+            s.search_query = ""
+            s.search_focused = false
+            s.server_page = 0u64
+        }
+        .ServerPagePrev => {
+            if s.server_page > 0u64 { s.server_page -= 1u64 }
+        }
+        .ServerPageNext => {
+            let total = s.filtered_sorted_server_indices().len()
+            let max_page = if total == 0u64 { 0u64 } else { (total - 1u64) / SERVERS_PER_PAGE }
+            if s.server_page < max_page { s.server_page += 1u64 }
+        }
+        .OpenAddServerModal => {
+            s.add_modal_open = true
+            s.add_error = ""
+            s.add_probing = false
+            s.search_focused = false
+        }
+        .CloseAddServerModal => {
+            s.add_modal_open = false
+            s.add_input = ""
+            s.add_error = ""
+            s.add_probing = false
+        }
+        .AddServerChar(ch) => {
+            if s.add_modal_open {
+                s.add_input = append_text_scalar(s.add_input, ch, 180u64)
+                s.add_error = ""
+            }
+        }
+        .AddServerBackspace => {
+            if s.add_modal_open {
+                s.add_input = pop_last_byte(s.add_input)
+                s.add_error = ""
+            }
+        }
+        .AddServerPaste => {
+            if s.add_modal_open { s.add_paste_requested = true }
+        }
+        .AddServerSubmit => {
+            if s.add_modal_open {
+                match parse_server_address_input(s.add_input) {
+                    .Err(e) => { s.add_error = e }
+                    .Ok(parsed) => {
+                        if parsed.password is .Some(pw) {
+                            let k = server_key(parsed.host, parsed.game_port, parsed.query_port)
+                            s.session_passwords.insert(move k, pw.clone())
+                        }
+                        s.add_probing = true
+                        s.add_error = ""
+                        s.pending_add_probe = .Some(move parsed)
+                    }
+                }
+            }
+        }
+        .SetModTab(t) => {
+            s.mod_tab = t
+            s.mod_page = 0u64
+        }
+        .ModPagePrev => {
+            if s.mod_page > 0u64 { s.mod_page -= 1u64 }
+        }
+        .ModPageNext => {
+            let total: u64 = 0u64
+            for i in 0..s.mods.len() {
+                if s.mod_matches(i) { total += 1u64 }
+            }
+            let max_page = if total == 0u64 { 0u64 } else { (total - 1u64) / MODS_PER_PAGE }
+            if s.mod_page < max_page { s.mod_page += 1u64 }
+        }
+        .OpenWorkshopMod(mod_id) => {
+            if mod_id > 0u64 {
+                s.pending_open_url = .Some(format_workshop_mod_url(mod_id))
+            }
+        }
+        .OpenDocs => {
+            s.pending_open_url = .Some(OPENARK_DOCS_URL)
+        }
+        .OpenConfiguredPanel => {
+            if s.config.host_panel_url is .Some(u) {
+                s.pending_open_url = .Some(u.clone())
+            }
+        }
+        .OpenPanelModal => {
+            s.panel_modal_open = true
+            s.panel_input = s.config.host_panel_url.clone() ?? "https://"
+            s.panel_error = ""
+            s.search_focused = false
+        }
+        .ClosePanelModal => {
+            s.panel_modal_open = false
+            s.panel_error = ""
+        }
+        .PanelChar(ch) => {
+            if s.panel_modal_open {
+                s.panel_input = append_text_scalar(s.panel_input, ch, 180u64)
+                s.panel_error = ""
+            }
+        }
+        .PanelBackspace => {
+            if s.panel_modal_open {
+                s.panel_input = pop_last_byte(s.panel_input)
+                s.panel_error = ""
+            }
+        }
+        .PanelPaste => {
+            if s.panel_modal_open { s.panel_paste_requested = true }
+        }
+        .PanelSubmit => {
+            if s.panel_modal_open {
+                let clean = s.panel_input.trim()
+                if !clean.starts_with("https://") || clean.len() < 12u64 {
+                    s.panel_error = "Enter a valid https:// panel URL."
+                } else {
+                    s.config.host_panel_url = .Some(clean.clone())
+                    s.config_dirty = true
+                    s.panel_modal_open = false
+                    s.panel_error = ""
+                    s.banner_text = "Saved server panel URL: ${clean}"
+                    s.banner_is_error = false
+                    s.status_kind = 10u64
+                }
+            }
+        }
+        .ClearPanelUrl => {
+            s.config.host_panel_url = .None
+            s.config_dirty = true
+            s.banner_text = "Cleared custom server panel URL."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
         .ToggleSetting(i) => {
             if i < 9u64 {
                 s.toggles[i] = !s.toggles[i]

@@ -1,11 +1,31 @@
 namespace openark_ui
 
-pub const DEFAULT_FRIENDS_PANEL_ORIGIN: str = "https://gameservers.noisemakerjon.com"
+/// Public GitHub Releases feed for OpenARK binaries & signed client payload.
 pub const GITHUB_RELEASES_API: str = "https://api.github.com/repos/Noisemaker111/OpenARK/releases?per_page=10"
-pub const SITE_VERSION_JSON_URL: str = "https://openark.noisemakerjon.com/version.json"
+pub const OPENARK_DOCS_URL: str = "https://github.com/Noisemaker111/OpenARK"
+/// Free, zero-API-key public ARK: Survival Evolved (AppID 346110) community server directory.
+pub const PUBLIC_ARK_SERVERS_API: str = "https://gamemonitoring.net/api/servers?app_id=346110&limit=50"
+/// Steam Web API endpoint for public Steam Workshop item details (free, no key needed).
 pub const STEAM_WORKSHOP_DETAILS_URL: str = "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/"
 
-/// Blinded pre-join friends check result (`POST /api/friends/check`, Ask 108).
+/// Public community ARK server record parsed from the live directory API.
+pub struct PublicServerRecord {
+    pub host: str
+    pub game_port: u16
+    pub query_port: u16
+    pub name: str
+    pub map_raw: str
+    pub map_pretty: str
+    pub players: u64
+    pub max_players: u64
+    pub is_pvp: bool
+    pub has_password: bool
+    pub battleye: bool
+    pub country: str
+    pub online: bool
+}
+
+/// Blinded pre-join friends check result (`POST /api/friends/check`, only used if a server advertises one).
 @derive(Copy, Eq, Show)
 pub enum FriendCheckStatus {
     Allowed
@@ -42,74 +62,191 @@ pub fn valid_friends_salt(salt: str) -> bool {
     true
 }
 
-priv fn hex_lower_32(digest: [u8; 32]) -> str {
-    let b = std.bytes.Bytes.with_capacity(64u64)
-    for i in 0..32u64 {
-        b.push_hex(digest[i].to_u64(), 2u64, std.enc.Case.Lower)
-    }
-    b.to_str() catch { std.Malformed { .. } => "" }
+priv fn parse_opt_bool_flag(cur: std.json.Cursor, key: str) -> Option<bool> {
+    let f_opt = try { cur.opt_field(key)? } catch { std.json.Bad { .. } => return .None }
+    let .Some(fc) = f_opt else { return .None }
+    let b_opt: Option<bool> = try { .Some(fc.as_bool()?) } catch { std.json.Bad { .. } => .None }
+    if b_opt is .Some(b) { return .Some(b) }
+    let n_opt: Option<u64> = try { .Some(fc.as_u64()?) } catch { std.json.Bad { .. } => .None }
+    if n_opt is .Some(n) { return .Some(n != 0u64) }
+    .None
 }
 
-/// Computes the exact 64-hex-char SHA-256 blinded token matching `ark_contracts::friends::friend_check_token`:
-/// `SHA-256("openark-friends-check-v1:" + salt + ":" + steam_id)`. Raw SteamID64 never leaves the PC.
-pub fn friend_check_token(salt: str, steam_id: u64) -> Option<str> {
-    if !valid_friends_salt(salt) || !is_valid_steam64(steam_id) {
-        return .None
-    }
-    let msg = std.bytes.Bytes.with_capacity(64u64)
-    msg.push_str("openark-friends-check-v1:")
-    msg.push_str(salt)
-    msg.push_byte(':')
-    msg.push_u64(steam_id)
-    let digest = std.crypto.sha256(msg.view_of())
-    .Some(hex_lower_32(digest))
+priv fn infer_pvp_from_name(name: str) -> bool {
+    let low = ascii_lower(name)
+    if low.contains("pve") { return false }
+    if low.contains("pvp") { return true }
+    false
 }
 
-/// Builds the blinded JSON request body `{"token":"<64-hex>"}`. Never contains the raw SteamID.
-pub fn build_friends_check_body(salt: str, steam_id: u64) -> Option<str> {
-    let .Some(tok) = friend_check_token(salt, steam_id) else { return .None }
-    .Some("{\"token\":\"${tok}\"}")
+priv fn clean_public_name(raw: str) -> str {
+    let trimmed = raw.trim()
+    let limit = if trimmed.len() > 80u64 { trimmed.floor_char_boundary(80u64) } else { trimmed.len() }
+    trimmed[0..limit].clone()
 }
 
-/// Parses the JSON status returned by `POST /api/friends/check`. Fails safe to `.Unavailable`.
-pub fn parse_friends_check_response(status_code: u64, body: str) -> FriendCheckStatus {
-    if status_code != 200u64 {
-        return .Unavailable
-    }
+/// Parses the public GameMonitoring JSON server directory (`GET /api/servers?app_id=346110&limit=50`).
+pub fn parse_gamemonitoring_servers_json(body: str) -> Vec<PublicServerRecord> {
+    let out: Vec<PublicServerRecord> = []
     let bytes = std.bytes.of_str(body)
-    let cur = std.json.Cursor.new(bytes.view_of())
-    let st = try { cur.opt_str("status")? } catch { std.json.Bad { .. } => return .Unavailable }
-    match st {
-        .Some(v) => {
-            if v == "allowed" { .Allowed }
-            else if v == "password_required" { .PasswordRequired }
-            else if v == "removed" { .Removed }
-            else if v == "open" { .Open }
-            else { .Unavailable }
+    let root = std.json.Cursor.new(bytes.view_of())
+    let resp_opt = try { root.opt_field("response")? } catch { std.json.Bad { .. } => return out }
+    let .Some(resp) = resp_opt else { return out }
+    let items_opt = try { resp.opt_field("items")? } catch { std.json.Bad { .. } => return out }
+    let .Some(items_cur) = items_opt else { return out }
+
+    let ic = items_cur
+    loop {
+        let next = try { ic.next_elem()? } catch { std.json.Bad { .. } => break }
+        let .Some(item) = next else { break }
+
+        let status = try { item.bool_or("status", true)? } catch { std.json.Bad { .. } => true }
+        if !status { continue }
+
+        let ip = try { item.str_or("ip", "")? } catch { std.json.Bad { .. } => continue }
+        let clean_ip = ip.trim()
+        if clean_ip.is_empty() { continue }
+
+        let port_u = try { item.u64_or("port", 7777u64)? } catch { std.json.Bad { .. } => 7777u64 }
+        let query_u = try { item.u64_or("query", 27015u64)? } catch { std.json.Bad { .. } => 27015u64 }
+        if port_u == 0u64 || port_u > 65535u64 || query_u == 0u64 || query_u > 65535u64 { continue }
+
+        let raw_name = try { item.str_or("name", "")? } catch { std.json.Bad { .. } => "" }
+        let name = clean_public_name(raw_name)
+        if name.is_empty() { continue }
+
+        let map_raw = try { item.str_or("map", "TheIsland")? } catch { std.json.Bad { .. } => "TheIsland" }
+        let map_clean = map_raw.trim()
+        let map_pretty = if map_clean.is_empty() { "The Island" } else { pretty_ark_map(map_clean) }
+
+        let players = try { item.u64_or("numplayers", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        let max_players = try { item.u64_or("maxplayers", 70u64)? } catch { std.json.Bad { .. } => 70u64 }
+        let has_password = try { item.bool_or("private", false)? } catch { std.json.Bad { .. } => false }
+        let battleye = try { item.bool_or("secured", false)? } catch { std.json.Bad { .. } => false }
+        let country = try { item.str_or("country", "")? } catch { std.json.Bad { .. } => "" }
+
+        let is_pvp = match parse_opt_bool_flag(item, "pvp") {
+            .Some(v) => v
+            .None => match parse_opt_bool_flag(item, "pve") {
+                .Some(pve) => !pve
+                .None => infer_pvp_from_name(name)
+            }
         }
-        .None => .Unavailable
+
+        // Deduplicate by ip + query_port
+        let dup = false
+        for ex in out {
+            if ex.host == clean_ip && ex.query_port == query_u.to_u16() {
+                dup = true
+                break
+            }
+        }
+        if dup { continue }
+
+        out.push(PublicServerRecord {
+            host: clean_ip
+            game_port: port_u.to_u16()
+            query_port: query_u.to_u16()
+            name
+            map_raw: map_clean
+            map_pretty
+            players
+            max_players: if max_players == 0u64 { 70u64 } else { max_players }
+            is_pvp
+            has_password
+            battleye
+            country: ascii_upper(country.trim())
+            online: true
+        })
+    }
+    out
+}
+
+/// Parses BattleMetrics-compatible JSON (`{"data":[{"attributes":{...}}]}`) when an optional directory feed uses that format.
+pub fn parse_battlemetrics_servers_json(body: str) -> Vec<PublicServerRecord> {
+    let out: Vec<PublicServerRecord> = []
+    let bytes = std.bytes.of_str(body)
+    let root = std.json.Cursor.new(bytes.view_of())
+    let data_opt = try { root.opt_field("data")? } catch { std.json.Bad { .. } => return out }
+    let .Some(data_cur) = data_opt else { return out }
+
+    let dc = data_cur
+    loop {
+        let next = try { dc.next_elem()? } catch { std.json.Bad { .. } => break }
+        let .Some(item) = next else { break }
+        let attr_opt = try { item.opt_field("attributes")? } catch { std.json.Bad { .. } => continue }
+        let .Some(attr) = attr_opt else { continue }
+
+        let st = try { attr.str_or("status", "online")? } catch { std.json.Bad { .. } => "online" }
+        if st != "online" { continue }
+
+        let ip = try { attr.str_or("ip", "")? } catch { std.json.Bad { .. } => continue }
+        let clean_ip = ip.trim()
+        if clean_ip.is_empty() { continue }
+
+        let port_u = try { attr.u64_or("port", 7777u64)? } catch { std.json.Bad { .. } => 7777u64 }
+        let query_u = try { attr.u64_or("portQuery", 27015u64)? } catch { std.json.Bad { .. } => 27015u64 }
+        if port_u == 0u64 || port_u > 65535u64 || query_u == 0u64 || query_u > 65535u64 { continue }
+
+        let name = clean_public_name(try { attr.str_or("name", "")? } catch { std.json.Bad { .. } => "" })
+        if name.is_empty() { continue }
+
+        let players = try { attr.u64_or("players", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        let max_players = try { attr.u64_or("maxPlayers", 70u64)? } catch { std.json.Bad { .. } => 70u64 }
+        let country = try { attr.str_or("country", "")? } catch { std.json.Bad { .. } => "" }
+
+        let map_raw = "TheIsland"
+        let is_pvp = infer_pvp_from_name(name)
+        let has_password = false
+        let battleye = false
+
+        let det_opt = try { attr.opt_field("details")? } catch { std.json.Bad { .. } => .None }
+        if det_opt is .Some(det) {
+            let m = try { det.str_or("map", "")? } catch { std.json.Bad { .. } => "" }
+            if !m.is_empty() { map_raw = m }
+            if parse_opt_bool_flag(det, "pve") is .Some(pve) { is_pvp = !pve }
+            if parse_opt_bool_flag(det, "password") is .Some(pw) { has_password = pw }
+            if parse_opt_bool_flag(det, "battleye") is .Some(be) { battleye = be }
+        }
+
+        out.push(PublicServerRecord {
+            host: clean_ip
+            game_port: port_u.to_u16()
+            query_port: query_u.to_u16()
+            name
+            map_raw: map_raw.clone()
+            map_pretty: pretty_ark_map(map_raw)
+            players
+            max_players: if max_players == 0u64 { 70u64 } else { max_players }
+            is_pvp
+            has_password
+            battleye
+            country: ascii_upper(country.trim())
+            online: true
+        })
+    }
+    out
+}
+
+/// Fetches real live public ARK: Survival Evolved community servers over native Windows Schannel HTTPS (`winhttp.dll`).
+/// Free, zero-API-key, works out of the box for any player. Supports optional `directory_url_override`.
+pub fn fetch_public_ark_servers(directory_url_override: Option<str>) -> Vec<PublicServerRecord> needs { WinHostSys } {
+    let url = match directory_url_override {
+        .Some(u) if u.starts_with("https://") || u.starts_with("http://127.0.0.1") => u
+        _ => PUBLIC_ARK_SERVERS_API
+    }
+    let headers = "Accept: application/json\r\n"
+    match win_https_request("GET", url, headers, "", 6000u32, 524288u64) {
+        .Some(reply) if reply.status == 200u64 => {
+            let gm = parse_gamemonitoring_servers_json(reply.body)
+            if gm.len() > 0u64 { return gm }
+            parse_battlemetrics_servers_json(reply.body)
+        }
+        _ => []
     }
 }
 
-/// Calls `POST {origin}/api/friends/check` over Windows Schannel TLS (`winhttp.dll`) with a 1.5 s bound.
-pub fn check_cluster_friend_status(panel_origin: str, salt: str, steam_id: u64) -> FriendCheckStatus needs { WinHostSys } {
-    let .Some(body) = build_friends_check_body(salt, steam_id) else {
-        return .Unavailable
-    }
-    let clean = panel_origin.trim()
-    let origin = if clean.ends_with("/") { clean[0..(clean.len() - 1u64)].clone() } else { clean }
-    if !origin.starts_with("https://") && !origin.starts_with("http://127.0.0.1") {
-        return .Unavailable
-    }
-    let url = "${origin}/api/friends/check"
-    let headers = "Content-Type: application/json\r\nAccept: application/json\r\n"
-    match win_https_request("POST", url, headers, body, 1500u32, 4096u64) {
-        .Some(reply) => parse_friends_check_response(reply.status, reply.body)
-        .None => .Unavailable
-    }
-}
-
-/// Live OpenARK release / payload metadata fetched from GitHub Releases or `version.json`.
+/// Live OpenARK release / payload metadata fetched from GitHub Releases.
 pub struct ReleaseMeta {
     pub tag: str
     pub asset_name: str
@@ -189,33 +326,7 @@ pub fn parse_github_releases_json(body: str) -> Option<ReleaseMeta> {
     .None
 }
 
-/// Parses `https://openark.noisemakerjon.com/version.json`.
-pub fn parse_site_version_json(body: str) -> Option<ReleaseMeta> {
-    let bytes = std.bytes.of_str(body)
-    let cur = std.json.Cursor.new(bytes.view_of())
-    let tag = try { cur.str_or("tag", "")? } catch { std.json.Bad { .. } => return .None }
-    if tag.is_empty() { return .None }
-    let asset = try { cur.str_or("asset", "")? } catch { std.json.Bad { .. } => "" }
-    let size = try { cur.u64_or("size", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
-    let sha = try { cur.str_or("sha256", "")? } catch { std.json.Bad { .. } => "" }
-    let ptag = try { cur.str_or("payload_tag", "")? } catch { std.json.Bad { .. } => "" }
-    let psha = try { cur.str_or("payload_dll_sha256", "")? } catch { std.json.Bad { .. } => "" }
-    let aurl = if !asset.is_empty() { "https://openark.noisemakerjon.com/${asset}" } else { "" }
-    .Some(ReleaseMeta {
-        tag
-        asset_name: asset
-        asset_url: aurl
-        asset_size: size
-        asset_sha256: sha
-        payload_asset: ptag
-        payload_url: ""
-        payload_size: 0u64
-        payload_sha256: psha
-        source: "site"
-    })
-}
-
-/// Fetches live release/payload metadata from GitHub Releases (falling back to site `version.json`).
+/// Fetches live release/payload metadata from public GitHub Releases over WinHTTP HTTPS.
 pub fn fetch_latest_release_meta() -> Option<ReleaseMeta> needs { WinHostSys } {
     let gh_headers = "Accept: application/vnd.github+json\r\n"
     if win_https_request("GET", GITHUB_RELEASES_API, gh_headers, "", 4000u32, 524288u64) is .Some(reply) {
@@ -223,11 +334,6 @@ pub fn fetch_latest_release_meta() -> Option<ReleaseMeta> needs { WinHostSys } {
             if parse_github_releases_json(reply.body) is .Some(meta) {
                 return .Some(meta)
             }
-        }
-    }
-    if win_https_request("GET", SITE_VERSION_JSON_URL, "Accept: application/json\r\n", "", 3000u32, 65536u64) is .Some(reply) {
-        if reply.status == 200u64 {
-            return parse_site_version_json(reply.body)
         }
     }
     .None
@@ -303,10 +409,9 @@ pub fn parse_workshop_details_json(body: str) -> Vec<WorkshopDetail> {
     out
 }
 
-/// Fetches Steam Workshop titles and file sizes for a batch of Workshop IDs over WinHTTP HTTPS.
-pub fn fetch_workshop_details(ids: Vec<u64>) -> Vec<WorkshopDetail> needs { WinHostSys } {
-    if ids.len() == 0u64 { return [] }
-    let count = if ids.len() > 32u64 { 32u64 } else { ids.len() }
+priv fn fetch_workshop_batch(ids: Vec<u64>, start: u64, end: u64) -> Vec<WorkshopDetail> needs { WinHostSys } {
+    if end <= start { return [] }
+    let count = end - start
     let form = std.bytes.Bytes.with_capacity(256u64)
     form.push_str("itemcount=")
     form.push_u64(count)
@@ -314,7 +419,7 @@ pub fn fetch_workshop_details(ids: Vec<u64>) -> Vec<WorkshopDetail> needs { WinH
         form.push_str("&publishedfileids[")
         form.push_u64(i)
         form.push_str("]=")
-        form.push_u64(ids[i])
+        form.push_u64(ids[start + i])
     }
     let body = form.to_str() catch { std.Malformed { .. } => return [] }
     let headers = "Content-Type: application/x-www-form-urlencoded\r\nAccept: application/json\r\n"
@@ -324,4 +429,21 @@ pub fn fetch_workshop_details(ids: Vec<u64>) -> Vec<WorkshopDetail> needs { WinH
         }
         .None => []
     }
+}
+
+/// Fetches Steam Workshop titles and file sizes for any list of Workshop IDs (chunked in batches of 32, up to 128).
+pub fn fetch_workshop_details(ids: Vec<u64>) -> Vec<WorkshopDetail> needs { WinHostSys } {
+    if ids.len() == 0u64 { return [] }
+    let limit = if ids.len() > 128u64 { 128u64 } else { ids.len() }
+    let all: Vec<WorkshopDetail> = []
+    let pos: u64 = 0u64
+    while pos < limit {
+        let next_end = if pos + 32u64 < limit { pos + 32u64 } else { limit }
+        let batch = fetch_workshop_batch(ids, pos, next_end)
+        for item in move batch {
+            all.push(move item)
+        }
+        pos = next_end
+    }
+    all
 }

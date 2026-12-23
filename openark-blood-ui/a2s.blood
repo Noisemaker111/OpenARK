@@ -47,18 +47,19 @@ priv const MAX_RULES_REPLY_LEN: u64 = 65536u64
 priv const MAX_CHALLENGE_ROUNDS: u64 = 2u64
 
 pub fn pretty_ark_map(raw: str) -> str {
-    if raw == "TheIsland" { return "The Island" }
-    if raw == "Aberration_P" { return "Aberration" }
-    if raw == "Genesis" { return "Genesis" }
-    if raw == "Gen2" { return "Genesis Part 2" }
-    if raw == "ScorchedEarth_P" { return "Scorched Earth" }
-    if raw == "TheCenter" { return "The Center" }
-    if raw == "Valguero_P" { return "Valguero" }
-    if raw == "CrystalIsles" { return "Crystal Isles" }
-    if raw == "LostIsland" { return "Lost Island" }
-    if raw == "Fjordur" { return "Fjordur" }
-    if raw == "Ragnarok" { return "Ragnarok" }
-    if raw == "Extinction" { return "Extinction" }
+    let low = ascii_lower(raw.trim())
+    if low == "theisland" || low == "the island" { return "The Island" }
+    if low == "aberration_p" || low == "aberration" { return "Aberration" }
+    if low == "genesis" || low == "gen1" || low == "genesis part 1" { return "Genesis" }
+    if low == "gen2" || low == "genesis2" || low == "genesis part 2" { return "Genesis Part 2" }
+    if low == "scorchedearth_p" || low == "scorchedearth" || low == "scorched earth" { return "Scorched Earth" }
+    if low == "thecenter" || low == "the center" { return "The Center" }
+    if low == "valguero_p" || low == "valguero" { return "Valguero" }
+    if low == "crystalisles" || low == "crystal isles" { return "Crystal Isles" }
+    if low == "lostisland" || low == "lost island" { return "Lost Island" }
+    if low == "fjordur" { return "Fjordur" }
+    if low == "ragnarok" { return "Ragnarok" }
+    if low == "extinction" { return "Extinction" }
     raw.clone()
 }
 

@@ -1,21 +1,29 @@
 namespace openark_ui
 
-pub const APP_VERSION: str = "v0.3.0-blood"
+pub const APP_VERSION: str = "v0.4.0-blood"
 
 pub const INBOX_TAG_STEAM: u32 = 1u32
 pub const INBOX_TAG_SERVER: u32 = 2u32
 pub const INBOX_TAG_RELEASE: u32 = 3u32
 pub const INBOX_TAG_WORKSHOP: u32 = 4u32
-pub const INBOX_TAG_FRIENDS: u32 = 5u32
+pub const INBOX_TAG_PUBLIC_LIST: u32 = 5u32
 pub const INBOX_TAG_ACTION: u32 = 6u32
+pub const INBOX_TAG_PROBE_ADDED: u32 = 7u32
 
 /// Asynchronous completion message sent from `PoolTasks` workers into the UI loop via `Channel` + `ui.inbox`.
 pub enum BackendEvent {
     SteamReady(SteamDetection)
-    ServerReply { idx: u64, reply: Option<LiveServerReply> }
+    PublicServersReady(Vec<PublicServerRecord>)
+    ServerReplyByKey { key: str, reply: Option<LiveServerReply> }
+    AddedServerProbed {
+        host: str
+        game_port: u16
+        query_port: u16
+        reply: Option<LiveServerReply>
+        save_to_config: bool
+    }
     ReleaseReady(Option<ReleaseMeta>)
     WorkshopReady(Vec<WorkshopDetail>)
-    FriendsReady { status: FriendCheckStatus, checked_with_salt: bool }
     ActionResult { text: str, is_error: bool }
     PatchVerified(VerifyReport)
     PatchUpdated { text: str, is_error: bool, steam: SteamDetection }
@@ -23,40 +31,20 @@ pub enum BackendEvent {
     UpdateStaged { tag: str, message: str }
 }
 
+/// One live-verified server entry in `LiveSnapshot` (used by `--status --json` and `--screenshot-all`).
+pub struct SnapshotServer {
+    pub record: PublicServerRecord
+    pub a2s: Option<LiveServerReply>
+    pub is_saved: bool
+}
+
 /// Complete live snapshot used by `--status --json` and `--screenshot-all`.
 pub struct LiveSnapshot {
     pub steam: SteamDetection
-    pub servers: Vec<Option<LiveServerReply>>
+    pub servers: Vec<SnapshotServer>
+    pub saved_count: u64
     pub release: Option<ReleaseMeta>
     pub workshop: Vec<WorkshopDetail>
-    pub friends_status: FriendCheckStatus
-    pub friends_salt_seen: Option<str>
-}
-
-/// Jon's 6 live OpenARK cluster endpoints (same order as `installer/src/launcher.rs`).
-pub fn cluster_targets() -> Vec<ServerTarget> {
-    [
-        ServerTarget { host: "play.ark.noisemakerjon.com", game_port: 7777u16, query_port: 27015u16 },
-        ServerTarget { host: "play.ark.noisemakerjon.com", game_port: 7783u16, query_port: 27018u16 },
-        ServerTarget { host: "play.ark.noisemakerjon.com", game_port: 7785u16, query_port: 27019u16 },
-        ServerTarget { host: "play.ark.noisemakerjon.com", game_port: 7787u16, query_port: 27020u16 },
-        ServerTarget { host: "play.ark.noisemakerjon.com", game_port: 7791u16, query_port: 27022u16 },
-        ServerTarget { host: "play.ark.noisemakerjon.com", game_port: 7795u16, query_port: 27024u16 },
-    ]
-}
-
-/// Default OpenARK cluster Workshop mod IDs (seeded so Workshop details fetch works even offline from A2S).
-pub fn seed_workshop_ids() -> Vec<u64> {
-    [
-        1404697612u64, // Awesome SpyGlass!
-        562231559u64,  // Bright Torches / Super Spyglass
-        1967741708u64, // Lethals Reusables
-        569786012u64,  // Meat Spoiler
-        761535755u64,  // Ultra Stacks
-        731604991u64,  // Structures Plus (S+)
-        1428596566u64, // Auto Engrams / Shiny
-        2863707757u64, // Dino Storage / cluster mod
-    ]
 }
 
 priv fn push_unique_u64(mut xs: Vec<u64>, v: u64) {
@@ -67,11 +55,11 @@ priv fn push_unique_u64(mut xs: Vec<u64>, v: u64) {
     xs.push(v)
 }
 
-/// Collects a deduplicated list of Workshop mod IDs across live A2S rules, local Steam install, and seeds.
-pub fn collect_workshop_ids(steam: SteamDetection, servers: Vec<Option<LiveServerReply>>) -> Vec<u64> {
+/// Collects a deduplicated list of Workshop mod IDs across live A2S rules and locally installed Steam Workshop mods.
+pub fn collect_workshop_ids_from_snapshot(steam: SteamDetection, servers: Vec<SnapshotServer>) -> Vec<u64> {
     let ids: Vec<u64> = []
-    for rep_opt in servers {
-        if rep_opt is .Some(rep) {
+    for sv in servers {
+        if sv.a2s is .Some(rep) {
             if rep.rules is .Some(rules) {
                 for m in rules.mods {
                     push_unique_u64(mut ids, m.id)
@@ -82,75 +70,152 @@ pub fn collect_workshop_ids(steam: SteamDetection, servers: Vec<Option<LiveServe
     for m in steam.installed_mods {
         push_unique_u64(mut ids, m.id)
     }
-    for id in seed_workshop_ids() {
-        push_unique_u64(mut ids, id)
-    }
     ids
 }
 
-/// Finds the first cluster `ARKWL_s` friends salt advertised by any responding cluster server.
-pub fn first_friends_salt(servers: Vec<Option<LiveServerReply>>) -> Option<str> {
-    for rep_opt in servers {
-        if rep_opt is .Some(rep) {
-            if rep.rules is .Some(rules) {
-                if rules.friends_salt is .Some(salt) {
-                    return .Some(salt.clone())
-                }
-            }
-        }
-    }
-    .None
-}
-
-/// Runs all live backend probes concurrently (parallel A2S + read-only Steam + WinHTTP Releases +
-/// Workshop details + blinded friends check). Safe, read-only, bounded timeouts.
+/// Runs all live public backend probes concurrently:
+/// 1. Read-only Steam/ARK/Workshop install detection
+/// 2. Live public ARK: Survival Evolved community server directory (WinHTTP HTTPS, zero API key)
+/// 3. Parallel live UDP A2S_INFO + A2S_RULES verification on saved servers + top public servers
+/// 4. Public GitHub Releases metadata + Steam Workshop details for local & server mods.
 pub fn run_live_snapshot(a2s_timeout_ms: u64) -> LiveSnapshot
     needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
 {
     let local_app_data = std.sys.Env.var("LOCALAPPDATA")
-    let targets = cluster_targets()
-    let (steam, servers, release) = scope {
-        let t_steam = fork { detect_steam_install(local_app_data.clone()) }
-        let t_rel = fork { fetch_latest_release_meta() }
-        let t_a2s = fork { query_servers_parallel(targets, a2s_timeout_ms) }
-        (std.tasks.Task.join_ok(move t_steam), std.tasks.Task.join_ok(move t_a2s), std.tasks.Task.join_ok(move t_rel))
+    let dir_override = std.sys.Env.var("OPENARK_DIRECTORY_URL")
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
     }
 
-    let mod_ids = collect_workshop_ids(steam, servers)
-    let salt_opt = first_friends_salt(servers)
-    let sid_opt = steam.active_steam_id64
+    let (steam, pub_list, release) = scope {
+        let t_steam = fork { detect_steam_install_with_override(local_app_data.clone(), cfg.custom_ark_dir.clone()) }
+        let t_pub = fork { fetch_public_ark_servers(dir_override.clone()) }
+        let t_rel = fork { fetch_latest_release_meta() }
+        (
+            std.tasks.Task.join_ok(move t_steam),
+            std.tasks.Task.join_ok(move t_pub),
+            std.tasks.Task.join_ok(move t_rel),
+        )
+    }
 
-    let (workshop, friends_status) = scope {
-        let t_ws = fork { fetch_workshop_details(mod_ids) }
-        let t_fr = fork {
-            if salt_opt is .Some(salt) {
-                if sid_opt is .Some(sid) {
-                    check_cluster_friend_status(DEFAULT_FRIENDS_PANEL_ORIGIN, salt, sid)
-                } else {
-                    FriendCheckStatus.Unavailable
-                }
-            } else {
-                FriendCheckStatus.Unavailable
+    // Build combined server list: user's saved servers first, then live public servers (deduplicated)
+    let combined: Vec<SnapshotServer> = []
+    for sv in cfg.saved_servers {
+        let map_p = if sv.map.is_empty() { "The Island" } else { pretty_ark_map(sv.map) }
+        let nm = if sv.name.is_empty() { "${sv.host}:${sv.game_port}" } else { sv.name.clone() }
+        combined.push(SnapshotServer {
+            record: PublicServerRecord {
+                host: sv.host.clone()
+                game_port: sv.game_port
+                query_port: sv.query_port
+                name: nm
+                map_raw: sv.map.clone()
+                map_pretty: map_p
+                players: 0u64
+                max_players: 70u64
+                is_pvp: false
+                has_password: false
+                battleye: false
+                country: ""
+                online: false
+            }
+            a2s: .None
+            is_saved: true
+        })
+    }
+
+    for rec in move pub_list {
+        let k = server_key(rec.host, rec.game_port, rec.query_port)
+        let dup = false
+        for ex in combined {
+            if server_key(ex.record.host, ex.record.game_port, ex.record.query_port) == k {
+                dup = true
+                break
             }
         }
-        (std.tasks.Task.join_ok(move t_ws), std.tasks.Task.join_ok(move t_fr))
+        if !dup {
+            combined.push(SnapshotServer { record: move rec, a2s: .None, is_saved: false })
+        }
     }
+
+    // Run live parallel UDP A2S verification on all saved servers + top 16 public servers by player count
+    let pub_order: Vec<u64> = []
+    for i in 0..combined.len() {
+        if !combined[i].is_saved { pub_order.push(i) }
+    }
+    let oi: u64 = 1u64
+    while oi < pub_order.len() {
+        let k_idx = pub_order[oi]
+        let oj = oi
+        while oj > 0u64 && combined[k_idx].record.players > combined[pub_order[oj - 1u64]].record.players {
+            pub_order[oj] = pub_order[oj - 1u64]
+            oj -= 1u64
+        }
+        pub_order[oj] = k_idx
+        oi += 1u64
+    }
+
+    let probe_indices: Vec<u64> = []
+    let targets: Vec<ServerTarget> = []
+    for i in 0..combined.len() {
+        if combined[i].is_saved {
+            probe_indices.push(i)
+            targets.push(ServerTarget {
+                host: combined[i].record.host.clone()
+                game_port: combined[i].record.game_port
+                query_port: combined[i].record.query_port
+            })
+        }
+    }
+    let top_n = if pub_order.len() < 16u64 { pub_order.len() } else { 16u64 }
+    for p in 0..top_n {
+        let idx = pub_order[p]
+        probe_indices.push(idx)
+        targets.push(ServerTarget {
+            host: combined[idx].record.host.clone()
+            game_port: combined[idx].record.game_port
+            query_port: combined[idx].record.query_port
+        })
+    }
+
+    if targets.len() > 0u64 {
+        let replies = query_servers_parallel(targets, a2s_timeout_ms)
+        let j: u64 = 0u64
+        for rep in move replies {
+            let idx = probe_indices[j]
+            combined[idx].a2s = move rep
+            j += 1u64
+        }
+    }
+
+    let mod_ids = collect_workshop_ids_from_snapshot(steam, combined)
+    let workshop = fetch_workshop_details(mod_ids)
 
     LiveSnapshot {
         steam
-        servers
+        servers: combined
+        saved_count: cfg.saved_servers.len()
         release
         workshop
-        friends_status
-        friends_salt_seen: salt_opt
     }
 }
 
 /// Formats `LiveSnapshot` as compact, machine-readable JSON for `--status --json`.
 pub fn format_status_json(snap: LiveSnapshot) -> str {
-    let w = std.json.Writer.with_capacity(4096u64)
+    let w = std.json.Writer.with_capacity(8192u64)
     w.object { mut w =>
         w.field_str("app_version", APP_VERSION)
+        w.field_str("mode", "public_production")
+        w.field_u64("saved_server_count", snap.saved_count)
+        w.field_u64("public_server_count", snap.servers.len())
+
+        let a2s_ok: u64 = 0u64
+        for sv in snap.servers {
+            if sv.a2s.is_some() { a2s_ok += 1u64 }
+        }
+        w.field_u64("a2s_verified_count", a2s_ok)
+
         w.field_object("steam") { mut w =>
             match snap.steam.steam_root {
                 .Some(p) => w.field_str("steam_root", p)
@@ -180,40 +245,51 @@ pub fn format_status_json(snap: LiveSnapshot) -> str {
             }
         }
 
-        let targets = cluster_targets()
         w.field_array("servers") { mut w =>
-            for i in 0..targets.len() {
-                let t = targets[i]
+            let cap = if snap.servers.len() < 30u64 { snap.servers.len() } else { 30u64 }
+            for i in 0..cap {
+                let sv = snap.servers[i]
                 w.object { mut w =>
-                    w.field_str("host", t.host)
-                    w.field_u64("game_port", t.game_port.to_u64())
-                    w.field_u64("query_port", t.query_port.to_u64())
-                    if i < snap.servers.len() && snap.servers[i] is .Some(rep) {
-                        w.field_bool("online", true)
-                        w.field_str("name", rep.info.server_name)
-                        w.field_str("map", rep.info.map_pretty)
-                        w.field_str("map_raw", rep.info.map_raw)
-                        w.field_u64("players", rep.info.players)
-                        w.field_u64("max_players", rep.info.max_players)
-                        w.field_u64("ping_ms", rep.info.ping_ms)
-                        w.field_bool("password", rep.info.locked)
-                        if rep.rules is .Some(r) {
-                            w.field_u64("mod_count", r.mods.len())
-                            w.field_bool("has_friends_salt", r.friends_salt.is_some())
-                            match r.day {
-                                .Some(d) => w.field_u64("day", d)
-                                .None => { w.key("day"); w.null() }
+                    w.field_str("host", sv.record.host)
+                    w.field_u64("game_port", sv.record.game_port.to_u64())
+                    w.field_u64("query_port", sv.record.query_port.to_u64())
+                    w.field_bool("saved", sv.is_saved)
+                    w.field_str("country", sv.record.country)
+                    match sv.a2s {
+                        .Some(rep) => {
+                            w.field_bool("online", true)
+                            w.field_bool("a2s_verified", true)
+                            w.field_str("name", if !rep.info.server_name.is_empty() { rep.info.server_name } else { sv.record.name })
+                            w.field_str("map", if !rep.info.map_pretty.is_empty() { rep.info.map_pretty } else { sv.record.map_pretty })
+                            w.field_u64("players", rep.info.players)
+                            w.field_u64("max_players", rep.info.max_players)
+                            w.field_u64("ping_ms", rep.info.ping_ms)
+                            w.field_bool("password", rep.info.locked)
+                            if rep.rules is .Some(r) {
+                                w.field_u64("mod_count", r.mods.len())
+                                w.field_bool("runs_openark", r.stream_origin.is_some() || r.friends_salt.is_some())
+                                match r.day {
+                                    .Some(d) => w.field_u64("day", d)
+                                    .None => { w.key("day"); w.null() }
+                                }
+                            } else {
+                                w.field_u64("mod_count", 0u64)
+                                w.field_bool("runs_openark", false)
                             }
-                            match r.stream_origin {
-                                .Some(o) => w.field_str("stream_origin", o)
-                                .None => { w.key("stream_origin"); w.null() }
-                            }
-                        } else {
-                            w.field_u64("mod_count", 0u64)
-                            w.field_bool("has_friends_salt", false)
                         }
-                    } else {
-                        w.field_bool("online", false)
+                        .None => {
+                            w.field_bool("online", sv.record.online)
+                            w.field_bool("a2s_verified", false)
+                            w.field_str("name", sv.record.name)
+                            w.field_str("map", sv.record.map_pretty)
+                            w.field_u64("players", sv.record.players)
+                            w.field_u64("max_players", sv.record.max_players)
+                            w.key("ping_ms")
+                            w.null()
+                            w.field_bool("password", sv.record.has_password)
+                            w.field_u64("mod_count", 0u64)
+                            w.field_bool("runs_openark", false)
+                        }
                     }
                 }
             }
@@ -234,12 +310,6 @@ pub fn format_status_json(snap: LiveSnapshot) -> str {
                     w.field_bool("ok", false)
                 }
             }
-        }
-
-        w.field_object("friends_check") { mut w =>
-            w.field_str("status", snap.friends_status.as_str())
-            w.field_bool("salt_advertised", snap.friends_salt_seen.is_some())
-            w.field_bool("steam_account_detected", snap.steam.active_steam_id64.is_some())
         }
 
         w.field_array("workshop_details") { mut w =>

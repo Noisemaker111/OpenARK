@@ -55,9 +55,145 @@ pub fn needs_password_prompt(
     sv.has_password
 }
 
+/// Parsed result from user direct-connect / invite link input:
+/// accepts `host:port`, `host:game_port|query_port`, `steam://connect/host:port[/pass]`,
+/// or `openark://join/host:game_port[?qport=27015]`.
+pub struct ParsedServerAddress {
+    pub host: str
+    pub game_port: u16
+    pub query_port: u16
+    pub password: Option<str>
+}
+
+priv fn is_valid_host_char(b: u8) -> bool {
+    (b >= 'a' && b <= 'z')
+        || (b >= 'A' && b <= 'Z')
+        || (b >= '0' && b <= '9')
+        || b == '.'
+        || b == '-'
+}
+
+priv fn parse_port_str(raw: str) -> Option<u16> {
+    let t = raw.trim()
+    if t.is_empty() { return .None }
+    let n = try { std.num.parse_u64(t)? } catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    if n == 0u64 || n > 65535u64 { return .None }
+    .Some(n.to_u16())
+}
+
+/// Parses `host:port`, `steam://connect/host:port`, or `openark://join/host:port?qport=...` into endpoints.
+pub fn parse_server_address_input(raw: str) -> Result<ParsedServerAddress, str> {
+    let s = raw.trim()
+    if s.is_empty() {
+        return .Err("Enter a server address (e.g. 203.0.113.10:27015 or steam://connect/...).")
+    }
+
+    let is_steam_connect = false
+    let is_openark_join = false
+    let body = s.clone()
+    let pw: Option<str> = .None
+    let explicit_qport: Option<u16> = .None
+
+    let low = ascii_lower(body)
+    if low.starts_with("steam://connect/") {
+        is_steam_connect = true
+        body = body[16..body.len()].clone()
+    } else if low.starts_with("openark://join/") {
+        is_openark_join = true
+        body = body[15..body.len()].clone()
+    } else if low.contains("://") {
+        return .Err("Unsupported link scheme. Use host:port, steam://connect/..., or openark://join/....")
+    }
+
+    // Extract optional ?qport=... query string (for openark://join/host:7777?qport=27015)
+    let q_idx = try { body.find("?")? } catch { NotFound { .. } => body.len() }
+    if q_idx < body.len() {
+        let qs = body[(q_idx + 1u64)..body.len()].clone()
+        body = body[0..q_idx].clone()
+        for part in qs.split("&") {
+            let eq = try { part.find("=")? } catch { NotFound { .. } => part.len() }
+            if eq < part.len() {
+                let k = ascii_lower(part[0..eq].trim())
+                let v = part[(eq + 1u64)..part.len()].trim()
+                if k == "qport" || k == "query_port" {
+                    if parse_port_str(v) is .Some(qp) {
+                        explicit_qport = .Some(qp)
+                    }
+                }
+            }
+        }
+    }
+
+    // Extract optional trailing /password (for steam://connect/host:port/password)
+    let slash_idx = try { body.find("/")? } catch { NotFound { .. } => body.len() }
+    if slash_idx < body.len() {
+        let tail = body[(slash_idx + 1u64)..body.len()].trim()
+        body = body[0..slash_idx].clone()
+        if !tail.is_empty() && is_steam_connect {
+            pw = .Some(tail)
+        }
+    }
+
+    // Support optional `|query_port` suffix (canonical key format `host:7777|27015`)
+    let pipe_idx = try { body.find("|")? } catch { NotFound { .. } => body.len() }
+    if pipe_idx < body.len() {
+        let q_str = body[(pipe_idx + 1u64)..body.len()].clone()
+        body = body[0..pipe_idx].clone()
+        match parse_port_str(q_str) {
+            .Some(qp) => { explicit_qport = .Some(qp) }
+            .None => return .Err("Invalid query port after '|'. Use a number between 1 and 65535.")
+        }
+    }
+
+    let colon_idx = try { body.find(":")? } catch { NotFound { .. } => body.len() }
+    let host = if colon_idx < body.len() { body[0..colon_idx].trim() } else { body.trim() }
+    if host.is_empty() || host.len() > 253u64 {
+        return .Err("Enter a valid hostname or IPv4 address.")
+    }
+    for i in 0..host.len() {
+        if !is_valid_host_char(host.byte(i)) {
+            return .Err("Hostname contains invalid characters. Use an IP or domain like ark.example.com:27015.")
+        }
+    }
+
+    let game_port: u16 = 7777u16
+    let query_port: u16 = 27015u16
+    if colon_idx < body.len() {
+        let port_part = body[(colon_idx + 1u64)..body.len()].clone()
+        let .Some(p) = parse_port_str(port_part) else {
+            return .Err("Invalid port number. Use a port between 1 and 65535.")
+        }
+        if is_steam_connect {
+            query_port = p
+            game_port = if p >= 27015u16 && p <= 27099u16 { 7777u16 + (p - 27015u16) * 2u16 } else { 7777u16 }
+        } else if is_openark_join || explicit_qport.is_some() {
+            game_port = p
+            query_port = explicit_qport ?? 27015u16
+        } else if p >= 27000u16 && p <= 27999u16 {
+            query_port = p
+            game_port = if p >= 27015u16 && p <= 27099u16 { 7777u16 + (p - 27015u16) * 2u16 } else { 7777u16 }
+        } else {
+            game_port = p
+            query_port = 27015u16
+        }
+    } else if explicit_qport is .Some(qp) {
+        query_port = qp
+    }
+
+    .Ok(ParsedServerAddress { host, game_port, query_port, password: pw })
+}
+
 /// Formats a clean clickable invite string copied by the "Copy invite" button.
 pub fn format_invite_string(sv: ServerInfo) -> str {
     "steam://connect/${sv.host}:${sv.query_port}"
+}
+
+/// Formats a Steam Workshop page URL for opening a mod in the player's browser.
+pub fn format_workshop_mod_url(mod_id: u64) -> str {
+    "https://steamcommunity.com/sharedfiles/filedetails/?id=${mod_id}"
 }
 
 priv fn is_uri_unreserved(b: u8) -> bool {
