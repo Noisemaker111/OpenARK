@@ -1,0 +1,770 @@
+namespace openark_ui
+
+/// Top-level draw function for the 5-page OpenARK desktop app.
+pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
+    let root_st = v.style(ui.Style { bg: .Some(c_bg()) })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
+        // Global hotkeys: 1-5 jump between pages, Esc closes feature detail or quits
+        v.key(ui.KeyIn.Char { ch: 49u32 }, ui.Mods {}, .OpenPage(.Play))
+        v.key(ui.KeyIn.Char { ch: 50u32 }, ui.Mods {}, .OpenPage(.Servers))
+        v.key(ui.KeyIn.Char { ch: 51u32 }, ui.Mods {}, .OpenPage(.Mods))
+        v.key(ui.KeyIn.Char { ch: 52u32 }, ui.Mods {}, .OpenPage(.Host))
+        v.key(ui.KeyIn.Char { ch: 53u32 }, ui.Mods {}, .OpenPage(.Settings))
+        if s.selected_feature is .Some(_) {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseFeature)
+        } else {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, .Quit)
+        }
+
+        draw_top_bar(s, mut v)
+
+        if s.status_kind != 0u64 {
+            draw_status_banner(s, mut v)
+        }
+
+        match s.page {
+            .Play => draw_play_page(s, mut v)
+            .Servers => draw_servers_page(s, mut v)
+            .Mods => draw_mods_page(s, mut v)
+            .Host => draw_host_page(s, mut v)
+            .Settings => draw_settings_page(s, mut v)
+        }
+    }
+}
+
+priv fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
+    let bar_st = v.style(ui.Style {
+        bg: .Some(c_bar())
+        pad: ui.Insets.xy(20.0, 0.0)
+    })
+    let line_st = v.style(ui.Style { bg: .Some(c_line()) })
+
+    v.col("topbar_wrap", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        v.row("topbar", ui.Box { w: .Fill, h: .Fixed(54.0), gap: 24.0, align: .Center, style: bar_st }) { mut v =>
+            // Brand lockup: GPU-rendered IMPLANT crystal + OPENARK
+            v.row("brand", ui.Box { w: .Hug, h: .Fixed(36.0), gap: 9.0, align: .Center }) { mut v =>
+                v.on_click(.OpenPage(.Play))
+                v.canvas_static("implant", ui.Size { w: 22.0, h: 25.0 }) { mut c =>
+                    paint_implant(mut c, 22.0, 25.0)
+                }
+                v.text("wordmark", "OPENARK", st_display(mut v, 22.0, c_ink()))
+            }
+
+            draw_nav_tab(mut v, "nav_play", "PLAY", s.page == .Play, .OpenPage(.Play))
+            draw_nav_tab(mut v, "nav_servers", "SERVERS", s.page == .Servers, .OpenPage(.Servers))
+            draw_nav_tab(mut v, "nav_mods", "MODS", s.page == .Mods, .OpenPage(.Mods))
+            draw_nav_tab(mut v, "nav_host", "SERVER HOSTING", s.page == .Host, .OpenPage(.Host))
+
+            v.space()
+
+            // Native Blood badge (subtle proof of engine)
+            let chip_st = v.style(ui.Style {
+                bg: .Some(c_cyan_dim())
+                border: .Some(ui.Color.from_rgb(0x74D6E6u32, 0.35))
+                border_w: 1.0
+                radius: 2.0
+                pad: ui.Insets.xy(8.0, 3.0)
+            })
+            v.row("engine_chip", ui.Box { w: .Hug, h: .Hug, style: chip_st }) { mut v =>
+                v.text("lbl", "BLOOD D3D12", st_mono(mut v, 10.5, c_cyan()))
+            }
+
+            // Settings button
+            let on_set = s.page == .Settings
+            let set_st = v.style(ui.Style {
+                bg: .Some(if on_set { c_amber_dim() } else { ui.Color.clear() })
+                hover_bg: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.06))
+                border: .Some(if on_set { c_amber() } else { ui.Color.clear() })
+                border_w: if on_set { 1.0 } else { 0.0 }
+                radius: 2.0
+                pad: ui.Insets.xy(10.0, 6.0)
+            })
+            v.row("nav_settings", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center, style: set_st }) { mut v =>
+                v.on_click(.OpenPage(.Settings))
+                v.text("icon", "⚙", st_body(mut v, 13.0, ui.FACE_REGULAR, if on_set { c_amber() } else { c_ink2() }))
+                v.text("lbl", "Settings", st_body(mut v, 13.0, ui.FACE_MEDIUM, if on_set { c_amber() } else { c_ink2() }))
+            }
+        }
+        v.rect("bar_line", ui.Box { w: .Fill, h: .Fixed(1.0), style: line_st })
+    }
+}
+
+priv fn draw_nav_tab(mut v: ui.View<Msg>, key: str, label: str, active: bool, move msg: Msg) {
+    let tab_st = v.style(ui.Style {
+        hover_bg: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.04))
+        pad: ui.Insets.xy(4.0, 0.0)
+    })
+    let bar_st = v.style(ui.Style {
+        bg: .Some(if active { c_amber() } else { ui.Color.clear() })
+    })
+    v.col(key, ui.Box { w: .Hug, h: .Fixed(54.0), justify: .SpaceBetween, align: .Center, style: tab_st }) { mut v =>
+        v.on_click(move msg)
+        v.rect("top_pad", ui.Box { w: .Fixed(24.0), h: .Fixed(3.0) })
+        v.text("lbl", label, st_display_semi(mut v, 16.0, if active { c_ink() } else { c_ink3() }))
+        v.rect("indicator", ui.Box { w: .Fill, h: .Fixed(3.0), style: bar_st })
+    }
+}
+
+priv fn draw_status_banner(s: AppState, mut v: ui.View<Msg>) {
+    let bg = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x16242Cu32, 1.0))
+        border: .Some(c_cyan())
+        border_w: 1.0
+        pad: ui.Insets.xy(20.0, 8.0)
+    })
+    v.row("status_banner", ui.Box { w: .Fill, h: .Hug, align: .Center, style: bg }) { mut v =>
+        v.text("msg", status_text(s), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_cyan()))
+        v.space()
+        let dismiss_st = v.style(ui.Style {
+            hover_bg: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.08))
+            radius: 2.0
+            pad: ui.Insets.xy(8.0, 2.0)
+        })
+        v.row("dismiss", ui.Box { w: .Hug, h: .Hug, style: dismiss_st }) { mut v =>
+            v.on_click(.DismissBanner)
+            v.text("x", "Dismiss", st_body(mut v, 11.5, ui.FACE_MEDIUM, c_ink2()))
+        }
+    }
+}
+
+priv fn draw_tag(mut v: ui.View<Msg>, key: str, label: str, col: ui.Color) {
+    let st = v.style(ui.Style {
+        border: .Some(ui.Color { r: col.r, g: col.g, b: col.b, a: 0.55 })
+        border_w: 1.0
+        radius: 2.0
+        pad: ui.Insets.xy(6.0, 2.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, style: st }) { mut v =>
+        v.text("t", label, st_body(mut v, 10.5, ui.FACE_SEMIBOLD, col))
+    }
+}
+
+priv fn draw_primary_btn(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(c_amber())
+        hover_bg: .Some(c_amber_hover())
+        pressed_bg: .Some(c_amber_press())
+        radius: 2.0
+        pad: ui.Insets.xy(26.0, 11.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(44.0), gap: 8.0, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.text("tri", "▶", st_body(mut v, 12.0, ui.FACE_BOLD, c_amber_ink()))
+        v.text("lbl", label, st_display(mut v, 19.0, c_amber_ink()))
+    }
+}
+
+priv fn draw_outline_btn(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x0B0F12u32, 0.72))
+        hover_bg: .Some(ui.Color.from_rgb(0x1E2930u32, 0.9))
+        border: .Some(c_line_bright())
+        border_w: 1.0
+        radius: 2.0
+        pad: ui.Insets.xy(16.0, 10.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(44.0), align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.text("lbl", label, st_body(mut v, 13.5, ui.FACE_MEDIUM, c_ink()))
+    }
+}
+
+priv fn draw_stat_cell(mut v: ui.View<Msg>, key: str, label: str, value: str, val_col: ui.Color) {
+    v.col(key, ui.Box { w: .Hug, h: .Hug, gap: 3.0 }) { mut v =>
+        v.text("k", label, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+        v.text("v", value, st_display_semi(mut v, 19.0, val_col))
+    }
+}
+
+// ============================================================================
+// PAGE 1: PLAY
+// ============================================================================
+
+priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
+    let sv = SERVERS[s.selected_server]
+    let fav = s.is_favorite(s.selected_server)
+
+    v.col("play_page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        // Top split: Hero stage (left) + Your Servers rail (right)
+        v.row("hero_split", ui.Box { w: .Fill, h: .Fixed(388.0) }) { mut v =>
+            // Left hero stack with GPU-painted ARK backdrop
+            v.stack("hero_stage", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.canvas_static("backdrop", ui.Size { w: 880.0, h: 388.0 }) { mut c =>
+                    paint_ark_backdrop(mut c, 880.0, 388.0, sv.accent_rgb, 0.76)
+                }
+
+                let hero_pad = v.style(ui.Style { pad: ui.Insets { left: 32.0, top: 44.0, right: 32.0, bottom: 28.0 } })
+                v.col("hero_fg", ui.Box { w: .Fill, h: .Fill, gap: 14.0, style: hero_pad }) { mut v =>
+                    v.text("recent", "You played here 2 hours ago", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+                    v.text("map_title", sv.map_upper, st_display(mut v, 48.0, c_ink()))
+
+                    v.row("sub_row", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                        v.text("sv_name", sv.subtitle, st_body(mut v, 15.0, ui.FACE_MEDIUM, c_ink2()))
+                        if sv.featured { draw_tag(mut v, "feat_tag", "Featured", c_cyan()) }
+                        if sv.runs_openark { draw_tag(mut v, "oa_tag", "OpenARK", c_amber()) }
+                    }
+
+                    // Telemetry strip
+                    v.row("stats", ui.Box { w: .Hug, h: .Hug, gap: 28.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 8.0 } }) { mut v =>
+                        draw_stat_cell(mut v, "st_players", "Players", "${sv.players} / ${sv.max_players}", c_ink())
+                        draw_stat_cell(mut v, "st_ping", "Ping", "${sv.ping_ms} ms", ping_color(sv.ping_ms))
+                        draw_stat_cell(mut v, "st_day", "In-game day", "${sv.day}", c_ink())
+                        draw_stat_cell(mut v, "st_mode", "Mode", if sv.is_pvp { "PvP" } else { "PvE" }, c_ink())
+                        let mod_txt = if sv.download_mb > 0u64 { "${sv.download_mb} MB to get" } else { "All ready" }
+                        let mod_col = if sv.download_mb > 0u64 { c_amber() } else { c_good() }
+                        draw_stat_cell(mut v, "st_mods", "Mods", mod_txt, mod_col)
+                        let acc_txt = if sv.has_password { "Password" } else if sv.battleye { "BattlEye" } else { "Open" }
+                        draw_stat_cell(mut v, "st_acc", "Access", acc_txt, c_ink())
+                    }
+
+                    // Action bar: JOIN + Copy invite + Favorite star
+                    v.row("actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        draw_primary_btn(mut v, "btn_join", "JOIN", .JoinSelected)
+                        draw_outline_btn(mut v, "btn_invite", "Copy invite", .CopyInvite)
+                        let star_st = v.style(ui.Style {
+                            bg: .Some(ui.Color.from_rgb(0x0B0F12u32, 0.72))
+                            hover_bg: .Some(ui.Color.from_rgb(0x1E2930u32, 0.9))
+                            border: .Some(if fav { c_amber() } else { c_line_bright() })
+                            border_w: 1.0
+                            radius: 2.0
+                        })
+                        v.row("btn_fav", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: star_st }) { mut v =>
+                            v.on_click(.ToggleFavorite(s.selected_server))
+                            v.text("star", if fav { "★" } else { "☆" }, st_body(mut v, 17.0, ui.FACE_BOLD, if fav { c_amber() } else { c_ink2() }))
+                        }
+                    }
+                }
+            }
+
+            // Right rail: YOUR SERVERS
+            let rail_st = v.style(ui.Style {
+                bg: .Some(c_panel())
+                border: .Some(c_line())
+                border_w: 1.0
+                pad: ui.Insets.all(14.0)
+            })
+            v.col("your_servers", ui.Box { w: .Fixed(320.0), h: .Fill, gap: 6.0, style: rail_st }) { mut v =>
+                v.row("rail_head", ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 6.0 } }) { mut v =>
+                    v.text("title", "YOUR SERVERS", st_display(mut v, 16.0, c_ink()))
+                    v.space()
+                    let all_st = v.style(ui.Style {
+                        hover_bg: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.06))
+                        radius: 2.0
+                        pad: ui.Insets.xy(4.0, 2.0)
+                    })
+                    v.row("all_link", ui.Box { w: .Hug, h: .Hug, style: all_st }) { mut v =>
+                        v.on_click(.OpenPage(.Servers))
+                        v.text("lbl", "All 123 servers", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_amber()))
+                    }
+                }
+
+                for i in 0..6u64 {
+                    let row_sv = SERVERS[i]
+                    let is_sel = s.selected_server == i
+                    let row_st = v.style(ui.Style {
+                        bg: .Some(if is_sel { c_raised() } else { ui.Color.clear() })
+                        hover_bg: .Some(c_panel_hover())
+                        border: .Some(if is_sel { c_amber() } else { c_line() })
+                        border_w: if is_sel { 1.0 } else { 0.0 }
+                        radius: 2.0
+                        pad: ui.Insets.xy(10.0, 7.0)
+                    })
+                    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(50.0), gap: 10.0, align: .Center, style: row_st }) { mut v =>
+                        v.on_click(.SelectServer(i))
+                        let sw_st = v.style(ui.Style {
+                            bg: .Some(ui.Color.from_rgb(row_sv.accent_rgb, 0.85))
+                            radius: 2.0
+                        })
+                        v.rect("swatch", ui.Box { w: .Fixed(4.0), h: .Fixed(30.0), style: sw_st })
+                        v.col("meta", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                            v.text("map", row_sv.map, st_body(mut v, 13.5, ui.FACE_SEMIBOLD, c_ink()))
+                            v.text("sub", "Noisemakerjon  ·  Featured", st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
+                        }
+                        v.col("right", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .End }) { mut v =>
+                            v.text("pl", "${row_sv.players} / ${row_sv.max_players}", st_mono(mut v, 12.0, c_ink()))
+                            v.text("pg", "${row_sv.ping_ms} ms", st_mono(mut v, 11.0, ping_color(row_sv.ping_ms)))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Divider
+        v.rect("mid_line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
+
+        // Bottom strip: WHAT OPENARK ADDS
+        let feat_pad = v.style(ui.Style { pad: ui.Insets.xy(24.0, 16.0) })
+        v.col("features_section", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: feat_pad }) { mut v =>
+            v.row("feat_head", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Baseline }) { mut v =>
+                v.text("title", "WHAT OPENARK ADDS", st_display(mut v, 18.0, c_ink()))
+                v.text("sub", "in your game", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+                v.space()
+                if s.selected_feature is .Some(fi) {
+                    let f = FEATURES[fi]
+                    v.text("sel_detail", "${f.title}: ${f.detail}", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_cyan()))
+                }
+            }
+
+            v.row("feat_cards", ui.Box { w: .Fill, h: .Fill, gap: 14.0 }) { mut v =>
+                for i in 0..4u64 {
+                    let f = FEATURES[i]
+                    let is_open = s.selected_feature is .Some(cur) && cur == i
+                    let card_st = v.style(ui.Style {
+                        bg: .Some(c_panel())
+                        hover_bg: .Some(c_panel_hover())
+                        border: .Some(if is_open { c_amber() } else { c_line() })
+                        border_w: 1.0
+                        radius: 2.0
+                        clip_children: true
+                    })
+                    v.col_ix(i, ui.Box { w: .Fill, h: .Fill, style: card_st }) { mut v =>
+                        v.on_click(.OpenFeature(i))
+                        v.canvas_static("art", ui.Size { w: 274.0, h: 112.0 }) { mut c =>
+                            paint_feature_preview(mut c, 274.0, 112.0, i)
+                        }
+                        let body_st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 10.0) })
+                        v.col("txt", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: body_st }) { mut v =>
+                            v.row("h", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                                v.text("name", f.title, st_display_semi(mut v, 16.0, c_ink()))
+                                v.space()
+                                if f.needs_server {
+                                    v.text("oa", "OpenARK servers", st_body(mut v, 10.5, ui.FACE_MEDIUM, c_cyan()))
+                                }
+                            }
+                            v.text("line", f.line, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// PAGE 2: SERVERS
+// ============================================================================
+
+priv fn draw_filter_pill(mut v: ui.View<Msg>, key: str, label: str, active: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(if active { c_amber_dim() } else { c_panel() })
+        hover_bg: .Some(c_raised())
+        border: .Some(if active { c_amber() } else { c_line() })
+        border_w: 1.0
+        radius: 2.0
+        pad: ui.Insets.xy(10.0, 5.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.text("t", label, st_body(mut v, 12.0, ui.FACE_MEDIUM, if active { c_amber() } else { c_ink2() }))
+    }
+}
+
+priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
+    let sel = SERVERS[s.selected_server]
+    let fav = s.is_favorite(s.selected_server)
+
+    v.col("servers_page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        // Featured Noisemakerjon cluster strip
+        let feat_strip = v.style(ui.Style {
+            bg: .Some(c_panel())
+            pad: ui.Insets.xy(20.0, 12.0)
+        })
+        v.row("cluster_strip", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, style: feat_strip }) { mut v =>
+            v.col("cl_title", ui.Box { w: .Fixed(156.0), h: .Hug, gap: 4.0 }) { mut v =>
+                draw_tag(mut v, "ft", "Featured", c_cyan())
+                v.text("nm", "Noisemakerjon", st_display(mut v, 20.0, c_ink()))
+                v.text("by", "Run by the OpenARK team", st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
+            }
+            for i in 0..6u64 {
+                let sv = SERVERS[i]
+                let active = s.selected_server == i
+                let card = v.style(ui.Style {
+                    bg: .Some(if active { c_raised() } else { c_bg() })
+                    hover_bg: .Some(c_raised_hover())
+                    border: .Some(if active { c_amber() } else { c_line() })
+                    border_w: 1.0
+                    radius: 2.0
+                    pad: ui.Insets.xy(10.0, 8.0)
+                })
+                v.col_ix(i, ui.Box { w: .Fill, h: .Fixed(64.0), justify: .SpaceBetween, style: card }) { mut v =>
+                    v.on_click(.SelectServer(i))
+                    v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                        v.rect("dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(sv.accent_rgb, 1.0)), radius: 3.0 }) })
+                        v.text("m", sv.map, st_body(mut v, 12.5, ui.FACE_SEMIBOLD, c_ink()))
+                    }
+                    v.text("st", "${sv.players}/${sv.max_players}  ·  ${sv.ping_ms} ms", st_mono(mut v, 11.0, ping_color(sv.ping_ms)))
+                }
+            }
+        }
+        v.rect("sv_div1", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
+
+        // Main split: filter + table (left) and inspector (right)
+        v.row("sv_body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            // Left column: filters + table
+            let left_pad = v.style(ui.Style { pad: ui.Insets.all(16.0) })
+            v.col("sv_left", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: left_pad }) { mut v =>
+                v.row("filters1", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    draw_filter_pill(mut v, "f_pve", "PvE", s.mode_filter == .Pve, .SetModeFilter(.Pve))
+                    draw_filter_pill(mut v, "f_pvp", "PvP", s.mode_filter == .Pvp, .SetModeFilter(.Pvp))
+                    draw_filter_pill(mut v, "f_nopass", "No password", s.only_no_pass, .ToggleNoPass)
+                    draw_filter_pill(mut v, "f_players", "Has players", s.only_has_players, .ToggleHasPlayers)
+                    draw_filter_pill(mut v, "f_fav", "Favorites", s.only_favorites, .ToggleFavFilter)
+                    draw_filter_pill(mut v, "f_oa", "Runs OpenARK", s.only_openark, .ToggleOpenArkFilter)
+                }
+
+                v.row("filters2", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    for mi in 0..6u64 {
+                        draw_filter_pill(mut v, "mf_${mi}", MAP_FILTERS[mi], s.map_filter == mi, .SetMapFilter(mi))
+                    }
+                }
+
+                // Table header
+                let th_st = v.style(ui.Style {
+                    pad: ui.Insets.xy(10.0, 6.0)
+                    bg: .Some(c_bar())
+                })
+                v.row("th", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: th_st }) { mut v =>
+                    v.text_box("h_star", "", .Fixed(22.0), .Hug, st_body(mut v, 11.0, ui.FACE_SEMIBOLD, c_ink3()))
+                    v.text_box("h_name", "Server", .Fill, .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
+                    v.text_box("h_map", "Map", .Fixed(110.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
+                    v.text_box("h_pl", "Players", .Fixed(62.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
+                    v.text_box("h_pg", "Ping", .Fixed(58.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
+                    v.text_box("h_day", "Day", .Fixed(48.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
+                    v.text_box("h_mode", "Mode", .Fixed(46.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
+                    v.text_box("h_acc", "Access", .Fixed(72.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
+                }
+
+                // Server rows
+                v.col("rows", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) { mut v =>
+                    let shown: u64 = 0u64
+                    for i in 0..8u64 {
+                        if s.server_matches(i) {
+                            shown += 1u64
+                            let sv = SERVERS[i]
+                            let is_sel = s.selected_server == i
+                            let is_fav = s.is_favorite(i)
+                            let rst = v.style(ui.Style {
+                                bg: .Some(if is_sel { c_raised() } else { c_panel() })
+                                hover_bg: .Some(c_raised_hover())
+                                border: .Some(if is_sel { c_amber() } else { ui.Color.clear() })
+                                border_w: if is_sel { 1.0 } else { 0.0 }
+                                pad: ui.Insets.xy(10.0, 9.0)
+                            })
+                            v.row_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, style: rst }) { mut v =>
+                                v.on_click(.SelectServer(i))
+                                v.row("fav_hit", ui.Box { w: .Fixed(22.0), h: .Hug }) { mut v =>
+                                    v.on_click(.ToggleFavorite(i))
+                                    v.text("st", if is_fav { "★" } else { "☆" }, st_body(mut v, 13.0, ui.FACE_BOLD, if is_fav { c_amber() } else { c_ink3() }))
+                                }
+                                v.text_box("nm", sv.name, .Fill, .Hug, st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
+                                v.text_box("mp", sv.map, .Fixed(110.0), .Hug, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
+                                v.text_box("pl", "${sv.players} / ${sv.max_players}", .Fixed(62.0), .Hug, st_mono(mut v, 12.0, c_ink()))
+                                v.text_box("pg", "${sv.ping_ms} ms", .Fixed(58.0), .Hug, st_mono(mut v, 12.0, ping_color(sv.ping_ms)))
+                                v.text_box("dy", "${sv.day}", .Fixed(48.0), .Hug, st_mono(mut v, 12.0, c_ink2()))
+                                v.text_box("md", if sv.is_pvp { "PvP" } else { "PvE" }, .Fixed(46.0), .Hug, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
+                                let acc = if sv.has_password { "Password" } else if sv.battleye { "BattlEye" } else { "Open" }
+                                v.text_box("ac", acc, .Fixed(72.0), .Hug, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                            }
+                        }
+                    }
+                    if shown == 0u64 {
+                        let empty_st = v.style(ui.Style { pad: ui.Insets.all(24.0) })
+                        v.row("empty", ui.Box { w: .Fill, h: .Hug, style: empty_st }) { mut v =>
+                            v.text("msg", "No servers match those filters. Click any active pill to clear it.", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink3()))
+                        }
+                    }
+                }
+            }
+
+            // Right detail inspector
+            let insp_st = v.style(ui.Style {
+                bg: .Some(c_panel())
+                border: .Some(c_line())
+                border_w: 1.0
+            })
+            v.col("sv_inspector", ui.Box { w: .Fixed(336.0), h: .Fill, style: insp_st }) { mut v =>
+                v.canvas_static("insp_art", ui.Size { w: 334.0, h: 112.0 }) { mut c =>
+                    paint_ark_backdrop(mut c, 334.0, 112.0, sel.accent_rgb, 0.78)
+                }
+                let pad_st = v.style(ui.Style { pad: ui.Insets.all(18.0) })
+                v.col("insp_body", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: pad_st }) { mut v =>
+                    v.text("title", sel.map_upper, st_display(mut v, 28.0, c_ink()))
+                    v.text("sub", sel.name, st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink2()))
+
+                    v.row("st_row1", ui.Box { w: .Fill, h: .Hug, gap: 28.0 }) { mut v =>
+                        draw_stat_cell(mut v, "p", "Players", "${sel.players} / ${sel.max_players}", c_ink())
+                        draw_stat_cell(mut v, "g", "Ping", "${sel.ping_ms} ms", ping_color(sel.ping_ms))
+                    }
+                    v.row("st_row2", ui.Box { w: .Fill, h: .Hug, gap: 28.0 }) { mut v =>
+                        draw_stat_cell(mut v, "d", "In-game day", "${sel.day}", c_ink())
+                        draw_stat_cell(mut v, "m", "Mode", if sel.is_pvp { "PvP" } else { "PvE" }, c_ink())
+                    }
+
+                    v.row("insp_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        draw_primary_btn(mut v, "i_join", "JOIN", .JoinSelected)
+                        draw_outline_btn(mut v, "i_inv", "Copy invite", .CopyInvite)
+                        let fs = v.style(ui.Style {
+                            bg: .Some(c_bg())
+                            border: .Some(if fav { c_amber() } else { c_line_bright() })
+                            border_w: 1.0
+                            radius: 2.0
+                        })
+                        v.row("i_fav", ui.Box { w: .Fixed(40.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: fs }) { mut v =>
+                            v.on_click(.ToggleFavorite(s.selected_server))
+                            v.text("s", if fav { "★" } else { "☆" }, st_body(mut v, 16.0, ui.FACE_BOLD, if fav { c_amber() } else { c_ink2() }))
+                        }
+                    }
+
+                    v.rect("m_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
+
+                    v.row("m_head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                        v.text("ml", "MODS", st_display(mut v, 15.0, c_ink()))
+                        v.space()
+                        let dl_str = if sel.download_mb > 0u64 { "${sel.download_mb} MB to get" } else { "All installed" }
+                        v.text("md", dl_str, st_body(mut v, 11.5, ui.FACE_MEDIUM, if sel.download_mb > 0u64 { c_amber() } else { c_good() }))
+                    }
+
+                    for mi in 0..6u64 {
+                        let m = WORKSHOP_MODS[mi]
+                        v.row_ix(mi, ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                            v.text("mn", m.name, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
+                            v.space()
+                            v.text("ms", m.size_text, st_mono(mut v, 11.0, c_ink3()))
+                            v.spacer("sp", .Fixed(8.0), .Fixed(1.0))
+                            v.text("ok", if m.installed { "On this PC" } else { "Downloads on join" }, st_body(mut v, 11.0, ui.FACE_MEDIUM, if m.installed { c_good() } else { c_ink3() }))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// PAGE 3: MODS
+// ============================================================================
+
+priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
+    let pad = v.style(ui.Style { pad: ui.Insets.all(24.0) })
+    v.col("mods_page", ui.Box { w: .Fill, h: .Fill, gap: 20.0, style: pad }) { mut v =>
+        // Top built-in features strip
+        v.col("builtin", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+            v.row("bh", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Baseline }) { mut v =>
+                v.text("t", "WHAT OPENARK ADDS", st_display(mut v, 20.0, c_ink()))
+                v.text("s", "built in, no Workshop needed", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+            }
+            v.row("b_cards", ui.Box { w: .Fill, h: .Fixed(196.0), gap: 14.0 }) { mut v =>
+                for i in 0..4u64 {
+                    let f = FEATURES[i]
+                    let card_st = v.style(ui.Style {
+                        bg: .Some(c_panel())
+                        hover_bg: .Some(c_panel_hover())
+                        border: .Some(if i == 0u64 { c_amber() } else { c_line() })
+                        border_w: 1.0
+                        radius: 2.0
+                        clip_children: true
+                    })
+                    v.col_ix(i, ui.Box { w: .Fill, h: .Fill, style: card_st }) { mut v =>
+                        v.on_click(.OpenFeature(i))
+                        v.canvas_static("art", ui.Size { w: 274.0, h: 112.0 }) { mut c =>
+                            paint_feature_preview(mut c, 274.0, 112.0, i)
+                        }
+                        v.col("tx", ui.Box { w: .Fill, h: .Fill, gap: 4.0, pad: ui.Insets.xy(12.0, 10.0) }) { mut v =>
+                            v.text("nm", f.title, st_display_semi(mut v, 16.0, c_ink()))
+                            v.text("ln", f.line, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Workshop Mods catalog
+        v.col("workshop", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { mut v =>
+            v.row("wh", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                v.text("t", "WORKSHOP MODS", st_display(mut v, 20.0, c_ink()))
+                draw_filter_pill(mut v, "mt_oa", "On OpenARK servers", s.mod_tab == .OnOpenArk, .SetModTab(.OnOpenArk))
+                draw_filter_pill(mut v, "mt_is", "On The Island", s.mod_tab == .OnIsland, .SetModTab(.OnIsland))
+                draw_filter_pill(mut v, "mt_pop", "Most popular", s.mod_tab == .MostPopular, .SetModTab(.MostPopular))
+                draw_filter_pill(mut v, "mt_pc", "On this PC", s.mod_tab == .OnThisPc, .SetModTab(.OnThisPc))
+            }
+
+            v.text("wsub", "8 Workshop mods run on OpenARK servers. Joining downloads any you don't have.", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+
+            // Two 4-column rows of Workshop mod cards
+            v.row("mod_row_1", ui.Box { w: .Fill, h: .Fixed(132.0), gap: 14.0 }) { mut v =>
+                for i in 0..4u64 {
+                    if s.mod_matches(i) { draw_mod_card(mut v, i) }
+                }
+            }
+            v.row("mod_row_2", ui.Box { w: .Fill, h: .Fixed(132.0), gap: 14.0 }) { mut v =>
+                for i in 4..8u64 {
+                    if s.mod_matches(i) { draw_mod_card(mut v, i) }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_mod_card(mut v: ui.View<Msg>, idx: u64) {
+    let m = WORKSHOP_MODS[idx]
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_panel())
+        hover_bg: .Some(c_panel_hover())
+        border: .Some(c_line())
+        border_w: 1.0
+        radius: 2.0
+        clip_children: true
+    })
+    let bar_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(m.accent_rgb, 0.9)) })
+    v.col_ix(idx, ui.Box { w: .Fill, h: .Fill, style: card_st }) { mut v =>
+        v.rect("stripe", ui.Box { w: .Fill, h: .Fixed(5.0), style: bar_st })
+        v.col("b", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, pad: ui.Insets.all(14.0) }) { mut v =>
+            v.col("top", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                v.text("nm", m.name, st_display_semi(mut v, 17.0, c_ink()))
+                v.text("tag", if m.on_island { "Steam Workshop  ·  The Island" } else { "Steam Workshop  ·  Cluster" }, st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
+            }
+            v.row("foot", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                v.text("st", if m.installed { "On this PC" } else { "Downloads on join" }, st_body(mut v, 11.5, ui.FACE_MEDIUM, if m.installed { c_good() } else { c_amber() }))
+                v.space()
+                v.text("sz", m.size_text, st_mono(mut v, 11.5, c_ink2()))
+            }
+        }
+    }
+}
+
+// ============================================================================
+// PAGE 4: SERVER HOSTING
+// ============================================================================
+
+priv fn draw_host_page(_s: AppState, mut v: ui.View<Msg>) {
+    v.stack("host_page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.canvas_static("host_bg", ui.Size { w: 1200.0, h: 665.0 }) { mut c =>
+            paint_ark_backdrop(mut c, 1200.0, 665.0, 0xD98B2Bu32, 0.66)
+        }
+
+        let pad = v.style(ui.Style { pad: ui.Insets { left: 48.0, top: 64.0, right: 48.0, bottom: 48.0 } })
+        v.col("host_fg", ui.Box { w: .Fixed(600.0), h: .Fill, gap: 18.0, style: pad }) { mut v =>
+            v.text("h1", "YOUR OWN ARK SERVER", st_display(mut v, 44.0, c_ink()))
+            v.text("intro", "From the people who make OpenARK. A server running OpenARK can do things a normal ARK server can't:", st_body(mut v, 14.0, ui.FACE_REGULAR, c_ink2()))
+
+            v.col("perks", ui.Box { w: .Fill, h: .Hug, gap: 14.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 8.0 } }) { mut v =>
+                draw_perk(mut v, "p1", "Change rates while people play", "Gather, taming and baby timers update without a restart.")
+                draw_perk(mut v, "p2", "Add mods to a running map", "The map switches over to the new mod by itself.")
+                draw_perk(mut v, "p3", "Craft from the box you have open", "Your inventory and the storage count together.")
+                draw_perk(mut v, "p4", "Call your tames", "See your tribe's tames on the map, and call one to your side from the phone.")
+                draw_perk(mut v, "p5", "Your shots count", "An arrow that hits on your screen hits on the server too.")
+            }
+
+            let box_st = v.style(ui.Style {
+                bg: .Some(ui.Color.from_rgb(0x0B0F12u32, 0.86))
+                border: .Some(c_amber())
+                border_w: 1.0
+                radius: 2.0
+                pad: ui.Insets.xy(20.0, 18.0)
+            })
+            v.col("not_open", ui.Box { w: .Fixed(490.0), h: .Hug, gap: 6.0, style: box_st }) { mut v =>
+                v.text("nh", "NOT OPEN YET", st_display(mut v, 20.0, c_amber()))
+                v.text("nb", "No plans, prices or ordering yet. We're still building it, starting with ARK.", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+            }
+        }
+    }
+}
+
+priv fn draw_perk(mut v: ui.View<Msg>, key: str, title: str, detail: str) {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Start }) { mut v =>
+        v.text("ck", "✓", st_body(mut v, 15.0, ui.FACE_BOLD, c_cyan()))
+        v.col("tx", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            v.text("t", title, st_body(mut v, 14.0, ui.FACE_SEMIBOLD, c_ink()))
+            v.text("d", detail, st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+        }
+    }
+}
+
+// ============================================================================
+// PAGE 5: SETTINGS
+// ============================================================================
+
+priv fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(28.0, 24.0) })
+    let div_st = v.style(ui.Style { bg: .Some(c_line()) })
+
+    v.row("settings_page", ui.Box { w: .Fill, h: .Fill, gap: 44.0, style: pad }) { mut v =>
+        // Left column: IN GAME
+        v.col("in_game", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            v.text("h", "IN GAME", st_display(mut v, 20.0, c_ink()))
+            v.spacer("sp", .Fixed(1.0), .Fixed(10.0))
+            v.rect("top_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+
+            for i in 0..9u64 {
+                let spec = SETTINGS[i]
+                let on = s.toggles[i]
+                let row_st = v.style(ui.Style {
+                    hover_bg: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.03))
+                    pad: ui.Insets.xy(4.0, 10.0)
+                })
+                v.row_ix(i, ui.Box { w: .Fill, h: .Hug, align: .Center, style: row_st }) { mut v =>
+                    v.on_click(.ToggleSetting(i))
+                    v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                        v.text("t", spec.title, st_body(mut v, 13.5, ui.FACE_MEDIUM, c_ink()))
+                        v.text("d", spec.detail, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                    }
+                    // Square-cornered OpenARK amber toggle switch matching 5-settings.png
+                    let track_st = v.style(ui.Style {
+                        bg: .Some(if on { c_amber() } else { c_raised() })
+                        border: .Some(if on { c_amber() } else { c_line_bright() })
+                        border_w: 1.0
+                        radius: 2.0
+                        pad: ui.Insets.all(2.0)
+                    })
+                    let knob_st = v.style(ui.Style {
+                        bg: .Some(if on { c_amber_ink() } else { c_ink3() })
+                        radius: 1.5
+                    })
+                    v.row("sw", ui.Box { w: .Fixed(38.0), h: .Fixed(20.0), align: .Center, justify: if on { .End } else { .Start }, style: track_st }) { mut v =>
+                        v.rect("knob", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: knob_st })
+                    }
+                }
+                v.rect("div_${i}", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+            }
+        }
+
+        // Right column: THIS PC
+        v.col("this_pc", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            v.text("h", "THIS PC", st_display(mut v, 20.0, c_ink()))
+            v.spacer("sp", .Fixed(1.0), .Fixed(10.0))
+            v.rect("top_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+
+            draw_pc_row(mut v, "pc_ark", "ARK folder", "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK", "Change", .CheckUpdates)
+            v.rect("pd1", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+            let ver_sub = if s.update_checked { "0.2.0-blood  (up to date)" } else { "0.2.0-blood" }
+            draw_pc_row(mut v, "pc_ver", "OpenARK version", ver_sub, "Check for updates", .CheckUpdates)
+            v.rect("pd2", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+            draw_pc_row(mut v, "pc_src", "Source code", "OpenARK is open source on GitHub.", "Open", .CopyInvite)
+            v.rect("pd3", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+            draw_pc_row(mut v, "pc_rm", "Remove OpenARK from ARK", "Puts your Steam copy of ARK back the way it was.", "Remove", .DismissBanner)
+            v.rect("pd4", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+        }
+    }
+}
+
+priv fn draw_pc_row(mut v: ui.View<Msg>, key: str, title: str, detail: str, btn_label: str, move msg: Msg) {
+    let row_st = v.style(ui.Style { pad: ui.Insets.xy(4.0, 14.0) })
+    let btn_st = v.style(ui.Style {
+        bg: .Some(c_panel())
+        hover_bg: .Some(c_raised_hover())
+        border: .Some(c_line_bright())
+        border_w: 1.0
+        radius: 2.0
+        pad: ui.Insets.xy(14.0, 7.0)
+    })
+    v.row(key, ui.Box { w: .Fill, h: .Hug, align: .Center, style: row_st }) { mut v =>
+        v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            v.text("t", title, st_body(mut v, 13.5, ui.FACE_MEDIUM, c_ink()))
+            v.text("d", detail, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+        }
+        v.row("btn", ui.Box { w: .Hug, h: .Hug, style: btn_st }) { mut v =>
+            v.on_click(move msg)
+            v.text("l", btn_label, st_body(mut v, 12.0, ui.FACE_MEDIUM, c_ink()))
+        }
+    }
+}

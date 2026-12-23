@@ -1,0 +1,87 @@
+namespace openark_ui
+
+pub const WIN_W: f32 = 1200.0
+pub const WIN_H: f32 = 720.0
+
+pub fn page_from_name(name: str) -> Option<Page> {
+    if name == "play" { return .Some(.Play) }
+    if name == "servers" { return .Some(.Servers) }
+    if name == "mods" { return .Some(.Mods) }
+    if name == "host" { return .Some(.Host) }
+    if name == "settings" { return .Some(.Settings) }
+    .None
+}
+
+pub fn parse_start_page(args: Vec<str>) -> Page needs { std.sys.Env } {
+    if std.sys.Env.var("OPENARK_PAGE") is .Some(v) {
+        if page_from_name(v) is .Some(p) { return p }
+    }
+    let i: u64 = 0u64
+    while i < args.len() {
+        if args[i] == "--page" && i + 1u64 < args.len() {
+            if page_from_name(args[i + 1u64]) is .Some(p) { return p }
+        }
+        i += 1u64
+    }
+    .Play
+}
+
+priv fn find_flag_value(args: Vec<str>, flag: str) -> Option<str> {
+    let i: u64 = 0u64
+    while i < args.len() {
+        if args[i] == flag && i + 1u64 < args.len() {
+            return .Some(args[i + 1u64].clone())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn render_all_pages(out_dir: str) -> u8 needs { ui.WindowHost } {
+    let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+
+    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+    let pages: [Page; 5] = [.Play, .Servers, .Mods, .Host, .Settings]
+    let names: [str; 5] = ["play", "servers", "mods", "host", "settings"]
+
+    for i in 0..5u64 {
+        let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+        scene.prefer(.Instant)
+        let state = AppState { page: pages[i] }
+        let kind = scene.step_host_with(state, mut sh, draw_app)
+        let _ = sh.present_offscreen(mut scene, kind, false)
+        let path = "${out_dir}/openark-${names[i]}.png"
+        if !sh.screenshot(path) { return 3u8 }
+    }
+    0u8
+}
+
+pub fn run_app(start_page: Page) -> u8 needs { ui.WindowHost } {
+    let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+
+    // Register condensed geometric display faces on Windows (Bahnschrift) with clean fallback.
+    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+    let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+    let state = AppState { page: start_page }
+    sh.run_with(mut scene, mut state, 16u64, draw_app, update_state)
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.SystemEnv } {
+        let args = std.os.args()
+        if find_flag_value(args, "--screenshot-all") is .Some(dir) {
+            return render_all_pages(dir)
+        }
+        let start_page = parse_start_page(args)
+        run_app(start_page)
+    }
+}

@@ -1,0 +1,223 @@
+namespace openark_ui
+
+/// Display font slots registered via DirectWrite on startup (falls back to system bold/semibold if unavailable).
+pub const FACE_DISPLAY: u8 = ui.FACE_USER
+pub const FACE_DISPLAY_SEMI: u8 = 17u8
+
+pub fn c_bg() -> ui.Color { ui.Color.from_rgb(0x0B0F12u32, 1.0) }
+pub fn c_bar() -> ui.Color { ui.Color.from_rgb(0x0A0D10u32, 1.0) }
+pub fn c_panel() -> ui.Color { ui.Color.from_rgb(0x11171Bu32, 1.0) }
+pub fn c_panel_hover() -> ui.Color { ui.Color.from_rgb(0x161E24u32, 1.0) }
+pub fn c_raised() -> ui.Color { ui.Color.from_rgb(0x1A2328u32, 1.0) }
+pub fn c_raised_hover() -> ui.Color { ui.Color.from_rgb(0x222E35u32, 1.0) }
+pub fn c_line() -> ui.Color { ui.Color.from_rgb(0x242F36u32, 1.0) }
+pub fn c_line_bright() -> ui.Color { ui.Color.from_rgb(0x3A4A54u32, 1.0) }
+pub fn c_ink() -> ui.Color { ui.Color.from_rgb(0xEEF2F3u32, 1.0) }
+pub fn c_ink2() -> ui.Color { ui.Color.from_rgb(0xB3C0C5u32, 1.0) }
+pub fn c_ink3() -> ui.Color { ui.Color.from_rgb(0x7A8A92u32, 1.0) }
+pub fn c_amber() -> ui.Color { ui.Color.from_rgb(0xEAA23Au32, 1.0) }
+pub fn c_amber_hover() -> ui.Color { ui.Color.from_rgb(0xF5B552u32, 1.0) }
+pub fn c_amber_press() -> ui.Color { ui.Color.from_rgb(0xD48C28u32, 1.0) }
+pub fn c_amber_dim() -> ui.Color { ui.Color.from_rgb(0xEAA23Au32, 0.16) }
+pub fn c_amber_ink() -> ui.Color { ui.Color.from_rgb(0x181004u32, 1.0) }
+pub fn c_cyan() -> ui.Color { ui.Color.from_rgb(0x74D6E6u32, 1.0) }
+pub fn c_cyan_dim() -> ui.Color { ui.Color.from_rgb(0x74D6E6u32, 0.14) }
+pub fn c_good() -> ui.Color { ui.Color.from_rgb(0x8FC97Au32, 1.0) }
+pub fn c_warn() -> ui.Color { ui.Color.from_rgb(0xE8C15Au32, 1.0) }
+pub fn c_bad() -> ui.Color { ui.Color.from_rgb(0xE8806Bu32, 1.0) }
+
+pub fn ping_color(ms: u64) -> ui.Color {
+    if ms <= 80u64 { c_good() }
+    else if ms <= 160u64 { c_warn() }
+    else { c_bad() }
+}
+
+pub fn st_display<Msg>(mut v: ui.View<Msg>, pt: f32, col: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(pt, FACE_DISPLAY), color: .Some(col) })
+}
+
+pub fn st_display_semi<Msg>(mut v: ui.View<Msg>, pt: f32, col: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(pt, FACE_DISPLAY_SEMI), color: .Some(col) })
+}
+
+pub fn st_body<Msg>(mut v: ui.View<Msg>, pt: f32, face: u8, col: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(pt, face), color: .Some(col) })
+}
+
+pub fn st_mono<Msg>(mut v: ui.View<Msg>, pt: f32, col: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(pt, ui.FACE_TABULAR_MONO), color: .Some(col) })
+}
+
+priv fn pt(x: f32, y: f32, sx: f32, sy: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(x * sx, y * sy)
+}
+
+/// Paints the faceted OpenARK survivor IMPLANT crystal (exact geometry from `site/implant.svg`, viewBox 88x100)
+/// natively on the GPU using vertex-colored triangles and crisp edge strokes.
+pub fn paint_implant(mut c: ui.canvas.Ctx, w: f32, h: f32) {
+    let sx = w / 88.0
+    let sy = h / 100.0
+
+    let top = pt(44.0, 1.0, sx, sy)
+    let right = pt(84.0, 50.0, sx, sy)
+    let bot = pt(44.0, 99.0, sx, sy)
+    let left = pt(4.0, 50.0, sx, sy)
+    let mid_l = pt(13.0, 50.0, sx, sy)
+    let mid_r = pt(75.0, 50.0, sx, sy)
+
+    let in_t = pt(44.0, 19.0, sx, sy)
+    let in_r = pt(68.0, 50.0, sx, sy)
+    let in_b = pt(44.0, 81.0, sx, sy)
+    let in_l = pt(20.0, 50.0, sx, sy)
+
+    let core_t = pt(44.0, 26.0, sx, sy)
+    let core_r = pt(62.0, 50.0, sx, sy)
+    let core_b = pt(44.0, 74.0, sx, sy)
+    let core_l = pt(26.0, 50.0, sx, sy)
+    let center = pt(44.0, 50.0, sx, sy)
+
+    // Outer steel bevel gradient
+    let steel_hi = ui.Color.from_rgb(0xEDFAFFu32, 1.0)
+    let steel_mid = ui.Color.from_rgb(0x8DABB2u32, 1.0)
+    let steel_lo = ui.Color.from_rgb(0x4B6B78u32, 1.0)
+    let steel_dark = ui.Color.from_rgb(0x213B48u32, 1.0)
+    let steel_glint = ui.Color.from_rgb(0xE4FFFFu32, 1.0)
+
+    // Base diamond with metallic gradient
+    c.tri(top, right, center, steel_hi, steel_mid, steel_lo, 0u32)
+    c.tri(right, bot, center, steel_mid, steel_lo, steel_dark, 0u32)
+    c.tri(bot, left, center, steel_lo, steel_mid, steel_dark, 0u32)
+    c.tri(left, top, center, steel_glint, steel_hi, steel_mid, 0u32)
+
+    // Side shadow & glint facets
+    c.tri_solid(top, mid_r, in_r, steel_dark, 0u32)
+    c.tri_solid(top, in_r, in_t, steel_dark, 0u32)
+    c.tri_solid(left, in_l, in_b, steel_dark, 0u32)
+    c.tri_solid(left, in_b, bot, steel_dark, 0u32)
+    c.tri_solid(left, top, mid_l, steel_glint, 0u32)
+    c.tri_solid(right, bot, mid_r, steel_glint, 0u32)
+
+    // Inner dark socket
+    let socket = ui.Color.from_rgb(0x0B3846u32, 1.0)
+    c.tri_solid(in_t, in_r, in_b, socket, 0u32)
+    c.tri_solid(in_t, in_b, in_l, socket, 0u32)
+
+    // Glowing cyan crystal core (4 facets)
+    c.tri_solid(core_t, center, core_l, ui.Color.from_rgb(0xEFFFFFu32, 1.0), 0u32)
+    c.tri_solid(core_t, core_r, center, ui.Color.from_rgb(0x62FFFFu32, 1.0), 0u32)
+    c.tri_solid(center, core_r, core_b, ui.Color.from_rgb(0x05819Du32, 1.0), 0u32)
+    c.tri_solid(core_l, center, core_b, ui.Color.from_rgb(0x00C9E1u32, 1.0), 0u32)
+
+    // Crisp rim outline
+    let rim = ui.canvas.StrokeStyle { width: 1.2, ink: ui.Color.from_rgb(0x86E4EBu32, 0.9), caps: ui.CAP_ROUND }
+    c.line(top, right, rim)
+    c.line(right, bot, rim)
+    c.line(bot, left, rim)
+    c.line(left, top, rim)
+}
+
+/// Atmospheric ARK twilight & obelisk backdrop painted directly with GPU triangles & strokes (zero image bloat).
+pub fn paint_ark_backdrop(mut c: ui.canvas.Ctx, w: f32, h: f32, accent_rgb: u32, obelisk_x: f32) {
+    let sky_top = ui.Color.from_rgb(0x0E1A22u32, 1.0)
+    let sky_mid = ui.Color.from_rgb(0x162936u32, 1.0)
+    let horizon = ui.Color.from_rgb(accent_rgb, 0.42)
+    let ground = ui.Color.from_rgb(0x0B0F12u32, 1.0)
+    let ridge1 = ui.Color.from_rgb(0x132028u32, 1.0)
+    let ridge2 = ui.Color.from_rgb(0x0D1419u32, 1.0)
+
+    // Sky gradient quad
+    let tl = ui.canvas.Pt.new(0.0, 0.0)
+    let tr = ui.canvas.Pt.new(w, 0.0)
+    let ml = ui.canvas.Pt.new(0.0, h * 0.58)
+    let mr = ui.canvas.Pt.new(w, h * 0.58)
+    let bl = ui.canvas.Pt.new(0.0, h)
+    let br = ui.canvas.Pt.new(w, h)
+    c.tri(tl, tr, mr, sky_top, sky_mid, horizon, 0u32)
+    c.tri(tl, mr, ml, sky_top, horizon, sky_mid, 0u32)
+    c.tri(ml, mr, br, ridge1, horizon, ground, 0u32)
+    c.tri(ml, br, bl, ridge1, ground, ground, 0u32)
+
+    // Distant volcanic island silhouette
+    c.tri_solid(ui.canvas.Pt.new(w * 0.28, h * 0.72), ui.canvas.Pt.new(w * 0.52, h * 0.34), ui.canvas.Pt.new(w * 0.78, h * 0.72), ridge1, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(w * 0.56, h * 0.76), ui.canvas.Pt.new(w * 0.80, h * 0.40), ui.canvas.Pt.new(w * 1.02, h * 0.76), ridge2, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(-20.0, h * 0.82), ui.canvas.Pt.new(w * 0.25, h * 0.54), ui.canvas.Pt.new(w * 0.55, h * 0.86), ridge2, 0u32)
+
+    // Floating ARK Obelisk + sky beam
+    let ox = w * obelisk_x
+    let oy = h * 0.26
+    let beam_hi = ui.Color.from_rgb(accent_rgb, 0.55)
+    let beam_lo = ui.Color.from_rgb(accent_rgb, 0.0)
+    c.tri(ui.canvas.Pt.new(ox - 2.0, 0.0), ui.canvas.Pt.new(ox + 2.0, 0.0), ui.canvas.Pt.new(ox + 18.0, h * 0.72), beam_lo, beam_lo, beam_hi, 0u32)
+    c.tri(ui.canvas.Pt.new(ox - 2.0, 0.0), ui.canvas.Pt.new(ox + 18.0, h * 0.72), ui.canvas.Pt.new(ox - 18.0, h * 0.72), beam_lo, beam_hi, beam_lo, 0u32)
+
+    // Obelisk spire geometry
+    let ob_hi = ui.Color.from_rgb(0x88AAB6u32, 0.9)
+    let ob_lo = ui.Color.from_rgb(0x1E2F38u32, 0.95)
+    c.tri_solid(ui.canvas.Pt.new(ox, oy - 38.0), ui.canvas.Pt.new(ox + 11.0, oy + 12.0), ui.canvas.Pt.new(ox, oy + 24.0), ob_hi, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(ox, oy - 38.0), ui.canvas.Pt.new(ox, oy + 24.0), ui.canvas.Pt.new(ox - 11.0, oy + 12.0), ob_lo, 0u32)
+    let glow_st = ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.from_rgb(accent_rgb, 0.9), caps: ui.CAP_ROUND }
+    c.line(ui.canvas.Pt.new(ox, oy - 26.0), ui.canvas.Pt.new(ox, oy + 16.0), glow_st)
+
+    // Left + bottom dark editorial scrim so foreground text always has high contrast
+    let scrim_solid = ui.Color.from_rgb(0x0B0F12u32, 0.92)
+    let scrim_mid = ui.Color.from_rgb(0x0B0F12u32, 0.55)
+    let scrim_clear = ui.Color.from_rgb(0x0B0F12u32, 0.0)
+    c.tri(tl, ui.canvas.Pt.new(w * 0.62, 0.0), ui.canvas.Pt.new(w * 0.62, h), scrim_solid, scrim_clear, scrim_clear, 0u32)
+    c.tri(tl, ui.canvas.Pt.new(w * 0.62, h), bl, scrim_solid, scrim_clear, scrim_solid, 0u32)
+    c.tri(ui.canvas.Pt.new(0.0, h * 0.65), ui.canvas.Pt.new(w, h * 0.65), br, scrim_clear, scrim_mid, scrim_solid, 0u32)
+    c.tri(ui.canvas.Pt.new(0.0, h * 0.65), br, bl, scrim_clear, scrim_solid, scrim_solid, 0u32)
+}
+
+/// Mini vector preview for each of the 4 OpenARK feature cards (Ammo wheel, Knockout card, Order wheel, Tame phone).
+pub fn paint_feature_preview(mut c: ui.canvas.Ctx, w: f32, h: f32, kind: u64) {
+    let bg_a = ui.Color.from_rgb(0x13222Bu32, 1.0)
+    let bg_b = ui.Color.from_rgb(0x0D1419u32, 1.0)
+    c.tri(ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(w, 0.0), ui.canvas.Pt.new(w, h), bg_a, bg_b, bg_b, 0u32)
+    c.tri(ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(w, h), ui.canvas.Pt.new(0.0, h), bg_a, bg_b, bg_a, 0u32)
+
+    let cx = w * 0.5
+    let cy = h * 0.5
+    let ring_bg = ui.canvas.StrokeStyle { width: 10.0, ink: ui.Color.from_rgb(0x1D303Au32, 0.9), caps: ui.CAP_ROUND }
+    let cyan_st = ui.canvas.StrokeStyle { width: 10.0, ink: c_cyan(), caps: ui.CAP_ROUND }
+    let amber_st = ui.canvas.StrokeStyle { width: 8.0, ink: c_amber(), caps: ui.CAP_ROUND }
+    let thin = ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.from_rgb(0x74D6E6u32, 0.6), caps: ui.CAP_ROUND }
+
+    if kind == 0u64 {
+        // Ammo wheel
+        c.arc(ui.canvas.Pt.new(cx, cy), 28.0, 0.0, 6.28, ring_bg)
+        c.arc(ui.canvas.Pt.new(cx, cy), 28.0, -0.7, 0.9, cyan_st)
+        c.arc(ui.canvas.Pt.new(cx, cy), 14.0, 0.0, 6.28, thin)
+    } else if kind == 1u64 {
+        // Knockout card: dino torpor bar + health bar
+        let card_bg = ui.Color.from_rgb(0x18252Eu32, 0.95)
+        c.tri_solid(ui.canvas.Pt.new(18.0, 18.0), ui.canvas.Pt.new(w - 18.0, 18.0), ui.canvas.Pt.new(w - 18.0, h - 18.0), card_bg, 0u32)
+        c.tri_solid(ui.canvas.Pt.new(18.0, 18.0), ui.canvas.Pt.new(w - 18.0, h - 18.0), ui.canvas.Pt.new(18.0, h - 18.0), card_bg, 0u32)
+        let hp = ui.canvas.StrokeStyle { width: 5.0, ink: c_good(), caps: ui.CAP_ROUND }
+        let torp = ui.canvas.StrokeStyle { width: 5.0, ink: ui.Color.from_rgb(0x9C6ADEu32, 1.0), caps: ui.CAP_ROUND }
+        c.line(ui.canvas.Pt.new(28.0, cy - 8.0), ui.canvas.Pt.new(w - 42.0, cy - 8.0), hp)
+        c.line(ui.canvas.Pt.new(28.0, cy + 8.0), ui.canvas.Pt.new(w - 64.0, cy + 8.0), torp)
+        c.line(ui.canvas.Pt.new(28.0, cy + 20.0), ui.canvas.Pt.new(w - 86.0, cy + 20.0), amber_st)
+    } else if kind == 2u64 {
+        // Order wheel: segmented tactical radial
+        c.arc(ui.canvas.Pt.new(cx, cy), 28.0, 0.0, 6.28, ring_bg)
+        c.arc(ui.canvas.Pt.new(cx, cy), 28.0, 0.2, 1.3, cyan_st)
+        c.arc(ui.canvas.Pt.new(cx, cy), 28.0, 2.1, 3.2, amber_st)
+        c.line(ui.canvas.Pt.new(cx - 20.0, cy), ui.canvas.Pt.new(cx + 20.0, cy), thin)
+        c.line(ui.canvas.Pt.new(cx, cy - 20.0), ui.canvas.Pt.new(cx, cy + 20.0), thin)
+    } else {
+        // Tame phone: upright handset + tame list lines
+        let px0 = cx - 24.0
+        let px1 = cx + 24.0
+        let py0 = 10.0
+        let py1 = h - 10.0
+        let phone = ui.Color.from_rgb(0x16242Du32, 1.0)
+        c.tri_solid(ui.canvas.Pt.new(px0, py0), ui.canvas.Pt.new(px1, py0), ui.canvas.Pt.new(px1, py1), phone, 0u32)
+        c.tri_solid(ui.canvas.Pt.new(px0, py0), ui.canvas.Pt.new(px1, py1), ui.canvas.Pt.new(px0, py1), phone, 0u32)
+        let row_st = ui.canvas.StrokeStyle { width: 3.0, ink: c_cyan(), caps: ui.CAP_ROUND }
+        let row_dim = ui.canvas.StrokeStyle { width: 2.5, ink: ui.Color.from_rgb(0x55717Eu32, 0.9), caps: ui.CAP_ROUND }
+        c.line(ui.canvas.Pt.new(px0 + 8.0, py0 + 16.0), ui.canvas.Pt.new(px1 - 10.0, py0 + 16.0), row_st)
+        c.line(ui.canvas.Pt.new(px0 + 8.0, py0 + 30.0), ui.canvas.Pt.new(px1 - 14.0, py0 + 30.0), row_dim)
+        c.line(ui.canvas.Pt.new(px0 + 8.0, py0 + 44.0), ui.canvas.Pt.new(px1 - 12.0, py0 + 44.0), row_dim)
+        c.line(ui.canvas.Pt.new(px0 + 8.0, py0 + 58.0), ui.canvas.Pt.new(px1 - 18.0, py0 + 58.0), row_dim)
+    }
+}

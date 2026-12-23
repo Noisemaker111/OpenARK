@@ -1,0 +1,409 @@
+namespace openark_ui
+
+@derive(Copy, Eq, Show)
+pub enum Page {
+    Play
+    Servers
+    Mods
+    Host
+    Settings
+}
+
+@derive(Copy, Eq, Show)
+pub enum ModeFilter {
+    All
+    Pve
+    Pvp
+}
+
+@derive(Copy, Eq, Show)
+pub enum ModTab {
+    OnOpenArk
+    OnIsland
+    MostPopular
+    OnThisPc
+}
+
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    OpenPage(Page)
+    SelectServer(u64)
+    ToggleFavorite(u64)
+    JoinSelected
+    CopyInvite
+    OpenFeature(u64)
+    CloseFeature
+    SetModeFilter(ModeFilter)
+    ToggleNoPass
+    ToggleHasPlayers
+    ToggleFavFilter
+    ToggleOpenArkFilter
+    SetMapFilter(u64)
+    SetModTab(ModTab)
+    ToggleSetting(u64)
+    CheckUpdates
+    DismissBanner
+    Quit
+}
+
+pub struct ServerInfo {
+    pub name: str
+    pub map: str
+    pub map_upper: str
+    pub subtitle: str
+    pub players: u64
+    pub max_players: u64
+    pub ping_ms: u64
+    pub day: u64
+    pub is_pvp: bool
+    pub mod_count: u64
+    pub download_mb: u64
+    pub has_password: bool
+    pub battleye: bool
+    pub featured: bool
+    pub runs_openark: bool
+    pub accent_rgb: u32
+}
+
+pub struct FeatureInfo {
+    pub title: str
+    pub line: str
+    pub detail: str
+    pub needs_server: bool
+}
+
+pub struct ModEntry {
+    pub name: str
+    pub size_text: str
+    pub installed: bool
+    pub on_island: bool
+    pub popular: bool
+    pub accent_rgb: u32
+}
+
+pub struct SettingSpec {
+    pub title: str
+    pub detail: str
+}
+
+pub const SERVERS: [ServerInfo; 8] = [
+    ServerInfo {
+        name: "Noisemakerjon - The Island"
+        map: "The Island"
+        map_upper: "THE ISLAND"
+        subtitle: "Noisemakerjon - The Island"
+        players: 1u64
+        max_players: 10u64
+        ping_ms: 48u64
+        day: 305u64
+        is_pvp: false
+        mod_count: 8u64
+        download_mb: 212u64
+        has_password: true
+        battleye: false
+        featured: true
+        runs_openark: true
+        accent_rgb: 0x3A95A8u32
+    },
+    ServerInfo {
+        name: "Noisemakerjon - Ragnarok"
+        map: "Ragnarok"
+        map_upper: "RAGNAROK"
+        subtitle: "Noisemakerjon - Ragnarok"
+        players: 0u64
+        max_players: 10u64
+        ping_ms: 34u64
+        day: 194u64
+        is_pvp: false
+        mod_count: 8u64
+        download_mb: 0u64
+        has_password: true
+        battleye: false
+        featured: true
+        runs_openark: true
+        accent_rgb: 0xC87A34u32
+    },
+    ServerInfo {
+        name: "Noisemakerjon - Aberration"
+        map: "Aberration"
+        map_upper: "ABERRATION"
+        subtitle: "Noisemakerjon - Aberration"
+        players: 0u64
+        max_players: 10u64
+        ping_ms: 57u64
+        day: 88u64
+        is_pvp: false
+        mod_count: 8u64
+        download_mb: 0u64
+        has_password: true
+        battleye: false
+        featured: true
+        runs_openark: true
+        accent_rgb: 0x8F4DD6u32
+    },
+    ServerInfo {
+        name: "Noisemakerjon - Extinction"
+        map: "Extinction"
+        map_upper: "EXTINCTION"
+        subtitle: "Noisemakerjon - Extinction"
+        players: 0u64
+        max_players: 10u64
+        ping_ms: 55u64
+        day: 142u64
+        is_pvp: false
+        mod_count: 8u64
+        download_mb: 0u64
+        has_password: true
+        battleye: false
+        featured: true
+        runs_openark: true
+        accent_rgb: 0x4EA6C4u32
+    },
+    ServerInfo {
+        name: "Noisemakerjon - Genesis"
+        map: "Genesis"
+        map_upper: "GENESIS"
+        subtitle: "Noisemakerjon - Genesis"
+        players: 0u64
+        max_players: 10u64
+        ping_ms: 62u64
+        day: 64u64
+        is_pvp: false
+        mod_count: 8u64
+        download_mb: 0u64
+        has_password: true
+        battleye: false
+        featured: true
+        runs_openark: true
+        accent_rgb: 0xD4623Bu32
+    },
+    ServerInfo {
+        name: "Noisemakerjon - Genesis Part 2"
+        map: "Genesis Part 2"
+        map_upper: "GENESIS PART 2"
+        subtitle: "Noisemakerjon - Genesis Part 2"
+        players: 0u64
+        max_players: 10u64
+        ping_ms: 30u64
+        day: 51u64
+        is_pvp: false
+        mod_count: 8u64
+        download_mb: 0u64
+        has_password: true
+        battleye: false
+        featured: true
+        runs_openark: true
+        accent_rgb: 0x49B59Au32
+    },
+    ServerInfo {
+        name: "LearnARK [PvE] SS - AwesomeSpyglass [Fjordur]"
+        map: "Fjordur"
+        map_upper: "FJORDUR"
+        subtitle: "LearnARK [PvE] SS - AwesomeSpyglass"
+        players: 4u64
+        max_players: 70u64
+        ping_ms: 51u64
+        day: 703u64
+        is_pvp: false
+        mod_count: 3u64
+        download_mb: 14u64
+        has_password: false
+        battleye: false
+        featured: false
+        runs_openark: false
+        accent_rgb: 0x5789B5u32
+    },
+    ServerInfo {
+        name: "Maelstrom Gaming [SOTF][FFA] - The Island"
+        map: "The Island"
+        map_upper: "THE ISLAND"
+        subtitle: "Maelstrom Gaming PvP"
+        players: 6u64
+        max_players: 70u64
+        ping_ms: 118u64
+        day: 54u64
+        is_pvp: true
+        mod_count: 4u64
+        download_mb: 68u64
+        has_password: false
+        battleye: true
+        featured: false
+        runs_openark: false
+        accent_rgb: 0xC44B3Fu32
+    },
+]
+
+pub const FEATURES: [FeatureInfo; 4] = [
+    FeatureInfo {
+        title: "Ammo wheel"
+        line: "Hold reload and pick the ammo in your weapon."
+        detail: "Every ammo you carry for the weapon in your hands, with what is loaded marked. Swap mid-tame without opening inventory."
+        needs_server: false
+    },
+    FeatureInfo {
+        title: "Knockout card"
+        line: "Ping a wild dino and see how many shots drop it."
+        detail: "Shots left for bow, crossbow and longneck from current torpor, plus health, level and holding traps on one card."
+        needs_server: false
+    },
+    FeatureInfo {
+        title: "Order wheel"
+        line: "Click to ping. Hold to order your tames."
+        detail: "Quick middle-click drops a ping. Hold to open one radial for tame orders on one side and tools + Waypoint on the other."
+        needs_server: false
+    },
+    FeatureInfo {
+        title: "Tame phone"
+        line: "Press Up, pick a tame, and it lands beside you."
+        detail: "Your tribe's tames in one list or right-click on the map. Needs a powered generator or Tek transmitter at base."
+        needs_server: true
+    },
+]
+
+pub const WORKSHOP_MODS: [ModEntry; 8] = [
+    ModEntry { name: "Awesome SpyGlass!", size_text: "3.4 MB", installed: true, on_island: true, popular: true, accent_rgb: 0x2F9EB3u32 },
+    ModEntry { name: "Bright Torches", size_text: "394 KB", installed: true, on_island: true, popular: false, accent_rgb: 0xD98B2Bu32 },
+    ModEntry { name: "Lethals Reusables", size_text: "743 KB", installed: true, on_island: true, popular: true, accent_rgb: 0xC77028u32 },
+    ModEntry { name: "Meat Spoiler", size_text: "9.0 MB", installed: true, on_island: true, popular: false, accent_rgb: 0x8F4ED6u32 },
+    ModEntry { name: "Ultra Stacks", size_text: "1.7 MB", installed: true, on_island: true, popular: true, accent_rgb: 0x5B9E5Fu32 },
+    ModEntry { name: "Structures Plus (S+)", size_text: "60 MB", installed: true, on_island: true, popular: true, accent_rgb: 0x4E86B8u32 },
+    ModEntry { name: "Shiny! Dinos", size_text: "184 MB", installed: false, on_island: true, popular: true, accent_rgb: 0xD95C88u32 },
+    ModEntry { name: "Wireless Power Generator", size_text: "27 MB", installed: false, on_island: false, popular: false, accent_rgb: 0x4BB8B2u32 },
+]
+
+pub const SETTINGS: [SettingSpec; 9] = [
+    SettingSpec { title: "Better FPS", detail: "Fixes stutter and frame drops." },
+    SettingSpec { title: "Graphics fixes", detail: "Repairs broken lighting and shadows." },
+    SettingSpec { title: "Faster loading", detail: "Shorter waits when joining." },
+    SettingSpec { title: "Server browser fixes", detail: "The in-game list loads and sorts properly." },
+    SettingSpec { title: "Dino collision", detail: "Tames stop snagging on each other." },
+    SettingSpec { title: "Arrow registration", detail: "Hits count where you aimed." },
+    SettingSpec { title: "Building fixes", detail: "Snapping and placement behave." },
+    SettingSpec { title: "Skip intro videos", detail: "Straight to the menu." },
+    SettingSpec { title: "Mod download progress", detail: "Shows what is downloading while joining." },
+]
+
+pub const MAP_FILTERS: [str; 6] = [
+    "All maps", "The Island", "Ragnarok", "Fjordur", "Extinction", "Genesis",
+]
+
+pub struct AppState {
+    pub page: Page = .Play
+    pub selected_server: u64 = 0u64
+    pub selected_feature: Option<u64> = .None
+    pub mode_filter: ModeFilter = .All
+    pub only_no_pass: bool = false
+    pub only_has_players: bool = false
+    pub only_favorites: bool = false
+    pub only_openark: bool = false
+    pub map_filter: u64 = 0u64
+    pub mod_tab: ModTab = .OnOpenArk
+    pub toggles: [bool; 9] = [true, true, true, true, true, true, true, true, true]
+    pub favorites_mask: u64 = 1u64
+    pub status_kind: u64 = 0u64
+    pub join_count: u64 = 0u64
+    pub invite_copies: u64 = 0u64
+    pub update_checked: bool = false
+}
+
+pub fn AppState.is_favorite(s: AppState, idx: u64) -> bool {
+    if idx >= 64u64 { return false }
+    ((s.favorites_mask >> idx) & 1u64) != 0u64
+}
+
+pub fn AppState.server_matches(s: AppState, idx: u64) -> bool {
+    if idx >= 8u64 { return false }
+    let sv = SERVERS[idx]
+    match s.mode_filter {
+        .All => {}
+        .Pve => { if sv.is_pvp { return false } }
+        .Pvp => { if !sv.is_pvp { return false } }
+    }
+    if s.only_no_pass && sv.has_password { return false }
+    if s.only_has_players && sv.players == 0u64 { return false }
+    if s.only_favorites && !s.is_favorite(idx) { return false }
+    if s.only_openark && !sv.runs_openark { return false }
+    if s.map_filter > 0u64 && s.map_filter < 6u64 {
+        let wanted = MAP_FILTERS[s.map_filter]
+        if !sv.map.starts_with(wanted) { return false }
+    }
+    true
+}
+
+pub fn AppState.mod_matches(s: AppState, idx: u64) -> bool {
+    if idx >= 8u64 { return false }
+    let m = WORKSHOP_MODS[idx]
+    match s.mod_tab {
+        .OnOpenArk => true
+        .OnIsland => m.on_island
+        .MostPopular => m.popular
+        .OnThisPc => m.installed
+    }
+}
+
+pub fn status_text(s: AppState) -> str {
+    let sv = SERVERS[s.selected_server]
+    if s.status_kind == 1u64 {
+        "Ready to launch ${sv.name} (Blood vertical slice — wire launcher next)"
+    } else if s.status_kind == 2u64 {
+        "Copied invite link for ${sv.name}"
+    } else if s.status_kind == 3u64 {
+        "OpenARK 0.2.0-blood is up to date"
+    } else {
+        ""
+    }
+}
+
+pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .OpenPage(p) => {
+            s.page = p
+            s.selected_feature = .None
+        }
+        .SelectServer(i) => {
+            if i < 8u64 { s.selected_server = i }
+        }
+        .ToggleFavorite(i) => {
+            if i < 64u64 { s.favorites_mask = s.favorites_mask ^ (1u64 << i) }
+        }
+        .JoinSelected => {
+            s.join_count += 1u64
+            s.status_kind = 1u64
+        }
+        .CopyInvite => {
+            s.invite_copies += 1u64
+            s.status_kind = 2u64
+        }
+        .OpenFeature(i) => {
+            if i < 4u64 {
+                if s.selected_feature is .Some(cur) && cur == i {
+                    s.selected_feature = .None
+                } else {
+                    s.selected_feature = .Some(i)
+                }
+            }
+        }
+        .CloseFeature => { s.selected_feature = .None }
+        .SetModeFilter(m) => {
+            s.mode_filter = if s.mode_filter == m { .All } else { m }
+        }
+        .ToggleNoPass => { s.only_no_pass = !s.only_no_pass }
+        .ToggleHasPlayers => { s.only_has_players = !s.only_has_players }
+        .ToggleFavFilter => { s.only_favorites = !s.only_favorites }
+        .ToggleOpenArkFilter => { s.only_openark = !s.only_openark }
+        .SetMapFilter(i) => {
+            if i < 6u64 { s.map_filter = i }
+        }
+        .SetModTab(t) => { s.mod_tab = t }
+        .ToggleSetting(i) => {
+            if i < 9u64 { s.toggles[i] = !s.toggles[i] }
+        }
+        .CheckUpdates => {
+            s.update_checked = true
+            s.status_kind = 3u64
+        }
+        .DismissBanner => { s.status_kind = 0u64 }
+        .Quit => { cmds.quit() }
+    }
+    move cmds
+}

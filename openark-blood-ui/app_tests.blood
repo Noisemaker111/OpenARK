@@ -1,0 +1,73 @@
+namespace openark_ui
+
+test "all 5 pages, filters, favorites, feature cards, and settings transitions work" {
+    let s = AppState {}
+    let cmds = ui.Cmds.new<Msg>()
+
+    // Switch through all 5 pages
+    cmds = update_state(mut s, .OpenPage(.Servers), move cmds)
+    assert s.page == .Servers
+    cmds = update_state(mut s, .OpenPage(.Mods), move cmds)
+    assert s.page == .Mods
+    cmds = update_state(mut s, .OpenPage(.Host), move cmds)
+    assert s.page == .Host
+    cmds = update_state(mut s, .OpenPage(.Settings), move cmds)
+    assert s.page == .Settings
+    cmds = update_state(mut s, .OpenPage(.Play), move cmds)
+    assert s.page == .Play
+
+    // Select server + Join + Copy invite + Favorite
+    cmds = update_state(mut s, .SelectServer(2u64), move cmds)
+    assert s.selected_server == 2u64
+    cmds = update_state(mut s, .JoinSelected, move cmds)
+    assert s.join_count == 1u64 && s.status_kind == 1u64
+    cmds = update_state(mut s, .CopyInvite, move cmds)
+    assert s.invite_copies == 1u64 && s.status_kind == 2u64
+    assert !s.is_favorite(2u64)
+    cmds = update_state(mut s, .ToggleFavorite(2u64), move cmds)
+    assert s.is_favorite(2u64)
+
+    // Feature card toggle
+    cmds = update_state(mut s, .OpenFeature(1u64), move cmds)
+    assert s.selected_feature is .Some(fi) && fi == 1u64
+    cmds = update_state(mut s, .OpenFeature(1u64), move cmds)
+    assert s.selected_feature is .None
+
+    // Server filters
+    cmds = update_state(mut s, .SetModeFilter(.Pvp), move cmds)
+    assert !s.server_matches(0u64) && s.server_matches(7u64)
+    cmds = update_state(mut s, .SetModeFilter(.Pvp), move cmds)
+    assert s.server_matches(0u64)
+    cmds = update_state(mut s, .ToggleNoPass, move cmds)
+    assert !s.server_matches(0u64) && s.server_matches(6u64)
+
+    // Mod tabs
+    cmds = update_state(mut s, .SetModTab(.OnThisPc), move cmds)
+    assert s.mod_matches(0u64) && !s.mod_matches(6u64)
+
+    // Settings switch toggle
+    assert s.toggles[3u64]
+    cmds = update_state(mut s, .ToggleSetting(3u64), move cmds)
+    assert !s.toggles[3u64]
+    let _ = move cmds
+}
+
+test "all 5 pages lay out and paint cleanly on headless D3D12 under WARP" {
+    provide { ui.WindowHost } {
+        let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK test", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+        defer sh.close()
+        assert sh.is_open()
+        let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+        let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+        let pages: [Page; 5] = [.Play, .Servers, .Mods, .Host, .Settings]
+        for p in pages {
+            let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+            let state = AppState { page: p }
+            scene.draft.begin()
+            draw_app(state, mut scene.draft)
+            scene.draft.finish_build()
+            assert scene.draft.decl.len() > 20u64
+        }
+    }
+}
